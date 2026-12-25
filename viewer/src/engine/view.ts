@@ -65,6 +65,8 @@ export interface View {
   pixel(clientX: number, clientY: number, pane?: number): { x: number; y: number; width: number; height: number };
   /** The camera of the sight the view goes to. */
   camera(): CameraState;
+  /** A camera of its own for another sight, seen through the same lens. */
+  cameraOf(sight: Sight): THREE.Camera;
   /** The camera of a state, at once. */
   setCamera(state: CameraState): void;
   /** Theme, floor and background of the picture. */
@@ -139,12 +141,28 @@ export function createView(
   function put() {
     const camera = state.camera;
     const span = Math.max(shown.span, least);
-    const away = camera === persp ? distanceOf({ span }, lens()) : DISTANCE;
-    camera.position.copy(shown.target).addScaledVector(axesOf(shown).out, away);
-    camera.rotation.set(-shown.elevation, shown.azimuth, 0, "YXZ");
+    place(camera, { ...shown, span });
     fit(span);
     camera.updateMatrixWorld();
     state.dirty = true;
+  }
+
+  function place(camera: View["state"]["camera"], sight: Sight) {
+    const away = state.camera === persp ? distanceOf(sight, lens()) : DISTANCE;
+    camera.position.copy(sight.target).addScaledVector(axesOf(sight).out, away);
+    camera.rotation.set(-sight.elevation, sight.azimuth, 0, "YXZ");
+  }
+
+  function cameraOf(sight: Sight) {
+    const deep = state.camera === persp;
+    const camera = deep // without the light that goes along with it
+      ? new THREE.PerspectiveCamera().copy(persp, false)
+      : new THREE.OrthographicCamera().copy(ortho, false);
+    place(camera, sight);
+    if (!deep) camera.zoom = (2 * ortho.top) / sight.span;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    return camera;
   }
 
   // The cameras' pictures in the shape of a pane.
@@ -298,6 +316,7 @@ export function createView(
     ray: screen.ray,
     pixel: screen.pixel,
     camera,
+    cameraOf,
     setCamera,
     setLook,
     stand,

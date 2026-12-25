@@ -456,6 +456,17 @@ export class Figure {
     return cornersOf(this.#standing(() => cellsBox(this.model, cells, this.meta.palette.cells)));
   }
 
+  /** How much is seen of some structures, by cell, through each of some cameras, as the figure stands. */
+  seenBy(cameras: THREE.Camera[], cells: number[]): number[] {
+    const { mode } = this.#choices;
+    const lit = paintedCells(new Set(cells), mode, this.surfaceOf);
+    const patches = (this.meta.patches ?? []).filter((p) =>
+      [p.covering, ...(mode === "normal" ? p.deep : [])].some((id) => lit.has(this.cellOf.get(id)!)),
+    );
+    const all = new Set([...lit, ...patches.map((p) => p.cell)]);
+    return this.#standing(() => this.pickers[this.variant]!.count(all, cameras));
+  }
+
   // What `read` finds on the bones as the figure stands, also while they are drawn on the way there.
   #standing<T>(read: () => T): T {
     const drawn = this.#passage && model.currentPose(this.model);

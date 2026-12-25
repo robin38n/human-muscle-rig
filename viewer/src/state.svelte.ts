@@ -5,13 +5,13 @@ import { FPS } from "./engine/keys";
 import type { Head, Lang, Mode, Variant, ViewSpec } from "./engine/meta";
 import * as model from "./engine/model";
 import type { Opened } from "./engine/motionfile";
-import { type CameraAction, type ScrollUse, type ViewNote, noteOf } from "./engine/navigate";
+import { type CameraAction, type ScrollUse, type ViewNote, noteOf, sideOf } from "./engine/navigate";
 import { type Pane } from "./engine/panes";
 import { type Picker, surfaceAt } from "./engine/pick";
 import type { Angles } from "./engine/rig";
 import { type Handle, drag, handlePoint, handles } from "./engine/solver";
 import { type Role, ROLES } from "./engine/roles";
-import { type Side, axesOf } from "./engine/sight";
+import { type Side, type Sight, axesOf } from "./engine/sight";
 import { wireStage } from "./engine/stage";
 import { type View, createView } from "./engine/view";
 import * as look from "./look";
@@ -142,6 +142,7 @@ export class Viewer {
   #bent: Angles | null = null; // the own pose the view was last held to
   #over: { x: number; y: number; since: number; asked: number | null } | null = null; // the pointer over the stage
   #asking = false; // what lies under it is being looked up
+  #picked: number[] = []; // what the last click took, by cell: a second one at once goes for the same
   #drag: { handle: Handle; plane: THREE.Plane; pane: number; start: Angles } | null = null;
   #shows = false; // handles or marks were placed in the last frame (#place)
   #history: History; // undo and redo (state/undo.ts)
@@ -550,22 +551,20 @@ export class Viewer {
   }
 
   /**
-   * Move the camera (the pointer, the stage's keys, the View menu). "frame" fits the highlighted part, or else the figure.
-   * With `say` the live region tells where the view ends. `step`: a move of its own, to which the view glides; else one
-   * of many that make a movement.
+   * Move the camera (the pointer, the stage's keys, the View menu). "frame" shows the whole figure, and where that is in
+   * the picture already, what is highlighted. With `say` the live region tells where the view ends. `step`: a move of its
+   * own, to which the view glides; else one of many that make a movement.
    */
   navigate(action: CameraAction, say = true, step = say) {
-    const cells = action.kind === "frame" ? [...this.highlight] : [];
-    this.#navigate(action, cells, step);
-    if (!say) return;
-    this.viewNote = { ...noteOf(action, this.#view.shotView(), cells.length > 0), n: (this.viewNote?.n ?? 0) + 1 };
+    if (action.kind === "frame" && this.highlight.size && this.#framing.fits)
+      return this.comeTo([...this.highlight], true);
+    if (action.kind === "reset") this.resetView();
+    else this.#framing.navigate(action, step);
+    if (say) this.#tell(noteOf(action, this.#view.shotView()));
   }
 
-  // The view moved as asked; "frame" fits what is drawn of `cells`.
-  #navigate(action: CameraAction, cells: number[], step: boolean) {
-    if (action.kind === "reset") return this.resetView();
-    const drawn = cells.flatMap((c) => [c, ...(this.figure.surfaceOf.get(c) ?? [])]);
-    this.#framing.navigate(action, step, this.figure.cornersOf(new Set(drawn)));
+  #tell(note: ViewNote) {
+    this.viewNote = { ...note, n: (this.viewNote?.n ?? 0) + 1 };
   }
 
   render() {
@@ -755,16 +754,16 @@ export class Viewer {
 
   /**
    * A click on the figure: select the structure, or mark the point while the Debug tab is marking. A second one at once
-   * (`twice`) comes close to the structure, which stays selected, and beside the figure shows all of it. In the comparison
-   * the pane clicked in says which model is asked; what is selected counts in both.
+   * (`twice`) comes close to the structure the first one took, which stays selected, and beside the figure shows all of
+   * it. In the comparison the pane clicked in says which model is asked; what is selected counts in both.
    */
   click(clientX: number, clientY: number, twice = false) {
     const pane = this.#view.paneAt(clientX, clientY);
     const use = this.paneUses[pane] ?? this.paneUses[0];
     if (!(this.marking && this.tab === "debug")) {
-      const cell = this.#cellAt(use, pane, clientX, clientY);
-      if (twice) this.comeTo(cell);
-      else this.#pickCell(cell);
+      if (twice) return this.comeTo(this.#picked);
+      this.#picked = this.#pickedBy(this.#cellAt(use, pane, clientX, clientY));
+      if (this.#picked.length) this.toggleHighlight(this.#picked);
       return;
     }
     if (use.figure === "other") return; // a mark is on this body's skin
@@ -790,18 +789,45 @@ export class Viewer {
     this.asked = { cell: (cell === null ? null : this.figure.named(cell))?.cell ?? null, x, y };
   }
 
-  /** Close to the structure of a cell, which is highlighted; the whole figure without one. */
-  comeTo(cell: number | null) {
-    const named = cell === null ? null : this.figure.named(cell);
-    if (named) this.setHighlight([...this.highlight, named.cell]);
-    this.#navigate({ kind: "frame" }, named ? [named.cell] : [], true);
+  /**
+   * Close to the structures of some cells, which are highlighted; the whole figure without any. `byName`: they were
+   * chosen by name, not pointed at, so that the view turns to them where this side hardly shows them, and the live region
+   * tells it.
+   */
+  comeTo(cells: number[], byName = false) {
+    const named = cells.flatMap((cell) => this.figure.named(cell)?.cell ?? []);
+    if (named.length) this.setHighlight([...this.highlight, ...named]);
+    const drawn = named.flatMap((c) => [c, ...(this.figure.surfaceOf.get(c) ?? [])]);
+    const part = this.figure.cornersOf(new Set(drawn));
+    const { azimuth, elevation } = this.#view.sight;
+    if (part.length) this.#framing.comeTo(part, byName ? (from) => this.#seen(named, from) : undefined);
+    else this.#framing.navigate({ kind: "frame" }, true);
+    if (!byName) return;
+    const [now, view] = [this.#view.sight, this.#view.shotView()];
+    const turned = now.azimuth !== azimuth || now.elevation !== elevation;
+    this.#tell(turned ? sideOf(view.azimuth, view.elevation) : noteOf({ kind: "frame" }, view, part.length > 0));
   }
 
-  #pickCell(cell: number | null) {
-    if (cell === null) return;
+  // The structures that a click on a cell takes.
+  #pickedBy(cell: number | null): number[] {
+    if (cell === null) return [];
     const patch = this.figure.patchOf.get(cell);
-    if (patch) this.toggleHighlight(patchPick(patch, this.figure.cellOf, this.highlight));
-    else if (this.figure.structureOf.has(cell)) this.toggleHighlight([cell]);
+    if (patch) return patchPick(patch, this.figure.cellOf, this.highlight);
+    return this.figure.structureOf.has(cell) ? [cell] : [];
+  }
+
+  // How much is seen of some structures from each of some sights, in the pose and the view chosen.
+  #seen(cells: number[], from: Sight[]): number[] {
+    this.#drawOnly(
+      this.paneUses.find((use) => use.figure === "this")!,
+      true,
+    );
+    try {
+      const cameras = from.map((sight) => this.#view.cameraOf(sight));
+      return this.figure.seenBy(cameras, cells);
+    } finally {
+      this.#drawOnly(null);
+    }
   }
 
   removeMark(index: number) {

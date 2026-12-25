@@ -140,6 +140,7 @@ export function figureParts(
     sync: vi.fn(),
     cell: () => (picks.push(on()), hits[v]),
     cellSoon: async () => (picks.push(on()), hits[v]),
+    count: (_, cameras) => cameras.map(() => 1), // as much from every side
   });
   const pickers = { full: picker("full"), lite: picker("lite") };
   const palette = createPaletteTexture(meta.palette);

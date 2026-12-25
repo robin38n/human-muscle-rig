@@ -10,10 +10,16 @@ describe.skipIf(!meta)("the pointer on the figure", () => {
   const m = meta;
   const [chest, belly] = ["pectoralis_major_sternocostal_r", "rectus_abdominis_r"].map((id) => cellOf(m, id));
 
-  it("comes close to what is pressed twice, and shows the whole figure again beside it", () => {
-    const { v, view, click, whole } = viewer(m);
+  /** A viewer whose chest muscle is drawn, at a height of 1.3 m. */
+  const chested = () => {
+    const w = viewer(m);
     const there = [new THREE.Vector3(-0.15, 1.2, 0.1), new THREE.Vector3(0, 1.4, 0.15)];
-    vi.spyOn(v.figure, "cornersOf").mockImplementation((cells) => (cells.has(chest) ? there : []));
+    vi.spyOn(w.v.figure, "cornersOf").mockImplementation((cells) => (cells.has(chest) ? there : []));
+    return w;
+  };
+
+  it("comes close to what is pressed twice, and shows the whole figure again beside it", () => {
+    const { v, view, click, whole } = chested();
     click(chest);
     expect([v.highlight.has(chest), whole()]).toEqual([true, true]);
     click(chest); // the first press of the two takes the highlight away, the second gives it back
@@ -21,8 +27,55 @@ describe.skipIf(!meta)("the pointer on the figure", () => {
     expect(v.highlight).toEqual(new Set([chest]));
     expect(view.sight.target.y).toBeCloseTo(1.3, 1);
     expect(whole()).toBe(false);
+    click(null);
     click(null, 0, true);
     expect([v.highlight, whole()]).toEqual([new Set([chest]), true]);
+  });
+
+  it.each(["isolate", "xray"] as const)("comes close in %s, where the first press takes it from sight", (mode) => {
+    const { v, view, click, whole } = chested();
+    v.setHighlight([chest]);
+    v.setMode(mode);
+    const { span } = view.sight;
+    click(chest);
+    expect(v.highlight.size).toBe(0);
+    click(null, 0, true); // it is not drawn any more
+    expect([v.highlight, whole()]).toEqual([new Set([chest]), false]);
+    expect(view.sight.span).toBeLessThan(0.5 * span);
+  });
+
+  it("comes close to the deep muscle that a red patch shows, as a press on it takes that", () => {
+    const { v, click } = viewer(m);
+    const patch = m.patches!.find((p) => p.variants.includes("full"))!;
+    const deep = cellOf(m, patch.deep[0]);
+    v.setHighlight([deep]);
+    click(patch.cell);
+    click(patch.cell, 0, true);
+    expect(v.highlight).toEqual(new Set([deep]));
+  });
+
+  it("leads out to the whole figure by Fit, and by the next one to what is highlighted", () => {
+    const { v, view, whole } = chested();
+    const fit = () => v.navigate({ kind: "frame" });
+    v.comeTo([chest]);
+    v.navigate({ kind: "orbit", left: 1, up: 0 });
+    const { azimuth } = view.sight;
+    expect(whole()).toBe(false);
+    fit();
+    expect([whole(), view.sight.azimuth, v.viewNote!.text]).toEqual([true, azimuth, "framedFigure"]);
+    fit();
+    expect([whole(), view.sight.azimuth, v.viewNote!.text]).toEqual([false, azimuth, "framedPart"]);
+    expect(view.sight.target.y).toBeCloseTo(1.3, 1);
+    v.setHighlight([]);
+    fit();
+    const { sight } = view;
+    expect(whole()).toBe(true);
+    fit();
+    expect(view.sight).toEqual(sight);
+    v.setHighlight([chest]);
+    v.navigate({ kind: "zoom", factor: 0.4 }); // whole, but small: larger first
+    fit();
+    expect(view.sight).toEqual(sight);
   });
 
   it("asks for the menu of a structure, of the cover a patch lies on, and of the view beside the figure", () => {

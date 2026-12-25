@@ -274,6 +274,58 @@ describe.skipIf(!meta)("the figure in the picture", () => {
     });
   });
 
+  describe("come close to by name", () => {
+    const cell = m.structures[0].cell;
+    /** Close to a part as large from every side, of which `seen` tells how much is seen from a direction. */
+    const close = (seen: (out: THREE.Vector3) => number, before = (_: ReturnType<typeof framed>["v"]) => {}) => {
+      const w = framed();
+      const corners = [-0.05, 0.05].map((x) => new THREE.Vector3(x, 1.2 + x, x));
+      vi.spyOn(w.v.figure, "cornersOf").mockReturnValue(corners);
+      w.pickers.full.count = vi.fn((_, cameras: THREE.Camera[]) =>
+        cameras.map((camera) => seen(camera.getWorldDirection(new THREE.Vector3()).negate())),
+      );
+      before(w.v);
+      const was = w.view.sight;
+      w.v.comeTo([cell], true);
+      const { azimuth, elevation, span } = w.view.sight;
+      const turned = Math.round(THREE.MathUtils.radToDeg(azimuth - was.azimuth));
+      expect([span < 0.5, w.v.highlight]).toEqual([true, new Set([cell])]);
+      return { ...w, turned, elevation: THREE.MathUtils.radToDeg(elevation), kept: elevation === was.elevation };
+    };
+    const behind = ({ z }: THREE.Vector3) => 100 * Math.max(-z, 0);
+
+    it("turns by as little as shows it, where this side does not", () => {
+      const { turned, kept, v } = close(behind);
+      expect([turned, kept]).toEqual([135, true]);
+      expect(v.viewNote).toMatchObject({ text: "viewFrom", side: "sideBackLeft" });
+      expect(close(({ x }) => 100 * Math.max(-x, 0)).turned).toBe(-90); // the shorter way round
+    });
+
+    it("stays where half of the most is seen already, or nothing from any side", () => {
+      expect(close(({ z }) => (z > 0 ? 6 : 10)).turned).toBe(0);
+      const none = close(() => 0);
+      expect([none.turned, none.v.viewNote!.text]).toEqual([0, "framedPart"]);
+    });
+
+    it("comes down from straight above to the sides round the figure", () => {
+      const above = (v: ReturnType<typeof framed>["v"]) => v.navigate({ kind: "preset", preset: "top" });
+      const { turned, elevation } = close(behind, above);
+      expect([Math.abs(turned), elevation]).toEqual([135, expect.closeTo(30)]);
+      expect(close(({ y }) => 100 * y, above).elevation).toBeGreaterThan(89); // it is seen from there
+    });
+
+    it("keeps the side for what is pointed at, from pose to pose the one it turned to", () => {
+      const { v, view, pickers } = close(behind);
+      v.navigate({ kind: "frame" });
+      v.selectPose("side_bend_left");
+      expect(THREE.MathUtils.radToDeg(view.sight.azimuth)).toBeCloseTo(151, 0);
+      const { azimuth } = view.sight;
+      vi.mocked(pickers.full.count).mockClear();
+      v.comeTo([cell]);
+      expect([view.sight.azimuth, vi.mocked(pickers.full.count).mock.calls.length]).toEqual([azimuth, 0]);
+    });
+  });
+
   it("leaves a camera set by a state as it is, until it is moved by hand", () => {
     const { v, view } = framed();
     void v.setState({ camera: { type: "perspective", position: [0.3, 0.4, 0.9], target: [0, 0.3, 0], fov: 35 } });

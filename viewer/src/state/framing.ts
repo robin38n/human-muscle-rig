@@ -60,6 +60,9 @@ const WHOLE: Fill = { x: 1.03, y: 1.03 }; // a figure cut by no more than this c
 const SNUG: Fill = { x: 0.97, y: 0.97 }; // what keeps it whole while it is turned round
 const PART: Fill = { x: 0.62, y: 0.62 }; // how much of a pane a part looked at fills
 const CLOSE = 0.32; // metres a part is shown in at least, so that what is round it can be told
+const HARDLY = 0.55; // a side that shows less of a part than this share of what the best one round the figure does is left
+const ENOUGH = 0.7; // for the nearest one that shows this share of it
+const LEVEL = degToRad(30); // the sides round the figure are looked from no higher and no lower than this
 const LONG = 0.8; // how long a figure has to look from a side, of the most it does from any, for that side to show it
 const HIDDEN = 0.1; // how much of a figure its equipment may hide from the side that shows it
 const BESIDE = 1.25; // times the span its figure takes, up to which the equipment is in the picture too
@@ -137,13 +140,10 @@ export class Framing {
     const { fill, lens } = this.#room();
     const points = this.#subject().extent();
     const side = this.#chosen ? sight : this.#telling(points);
-    const next = this.#fitted(side, true);
-    const aside = Math.hypot(next.target.x - sight.target.x, next.target.z - sight.target.z);
     const stays =
       Math.abs(side.azimuth - sight.azimuth) < 1e-3 &&
       spanFor(points, sight, lens, fill) <= sight.span &&
-      next.span > SMALL * sight.span &&
-      aside < ASIDE * sight.span;
+      this.#well(this.#fitted(side, true));
     if (stays) this.#look({}, 0, "whole");
     else this.#frame(true, side, seconds);
   }
@@ -172,12 +172,31 @@ export class Framing {
     if (this.#keeps !== "whole") this.#keeps = null; // a place on one side is another one on the other
   }
 
+  /** Whether the whole figure is in the picture already, about as "frame" would show it. */
+  get fits(): boolean {
+    return this.#keeping === "whole" && this.#well(this.#fitted(this.#view.sight, false));
+  }
+
   /**
-   * Move the view as asked, gliding there where it is a `step` and not a share of a movement. `part`: the points of what
-   * "frame" fits; without any it fits the figure.
+   * Close to a part of the figure, by points round it as the figure stands. The side stays, unless `seen` tells how much
+   * is seen of the part from each of some sights: then the view turns where this side hardly shows it.
    */
-  navigate(action: CameraAction, step: boolean, part: THREE.Vector3[] = []) {
+  comeTo(part: THREE.Vector3[], seen?: (from: Sight[]) => number[]) {
     const { lens, fill } = this.#room();
+    const close = (side: Side): Sight => {
+      const next = fitted(part, side, lens, { x: PART.x * fill.x, y: PART.y * fill.y });
+      return { ...next, span: Math.max(next.span, CLOSE) };
+    };
+    const next = seen ? this.#showing(close, seen) : close(this.#view.sight);
+    // the part is where the figure stands, which may still be on its way there: the view goes to it, and along with it
+    const spot = this.#subject().spotAt(next.target, false);
+    this.#chosen ||= next.azimuth !== this.#view.sight.azimuth;
+    this.#moved({ ...next, target: this.#subject().whereIs(spot, true) }, TURN);
+    [this.#keeps, this.#aimed] = [spot, true];
+  }
+
+  /** Move the view as asked, gliding there where it is a `step` and not a share of a movement. */
+  navigate(action: CameraAction, step: boolean) {
     const view = this.#view;
     switch (action.kind) {
       case "orbit": {
@@ -189,7 +208,7 @@ export class Framing {
       }
       case "pan": {
         // a key's step: a share of the figure, at most of the height in view, so that a close-up keeps its place
-        const tall = fitted(this.#subject().extent(), view.sight, lens).span;
+        const tall = fitted(this.#subject().extent(), view.sight, view.lens()).span;
         const { height } = view.panes()[0];
         const by = action.unit === "pixel" ? view.sight.span / height : PAN_STEP * Math.min(tall, view.sight.span);
         return this.#moved(this.#near(moved(view.sight, action.right * by, action.up * by)), step ? STEP : 0);
@@ -200,16 +219,8 @@ export class Framing {
         return this.#from(PRESETS[action.preset]);
       case "side":
         return this.#from(action);
-      case "frame": {
-        if (!part.length) return this.#frame(false, view.sight, TURN);
-        // the part is where the figure stands, which may still be on its way there: the view goes to it, and along with it
-        const next = fitted(part, view.sight, lens, { x: PART.x * fill.x, y: PART.y * fill.y });
-        const spot = this.#subject().spotAt(next.target, false);
-        const target = this.#subject().whereIs(spot, true);
-        this.#moved({ ...next, target, span: Math.max(next.span, CLOSE) }, TURN);
-        [this.#keeps, this.#aimed] = [spot, true];
-        return;
-      }
+      case "frame":
+        return this.#frame(false, view.sight, TURN);
       case "reset":
         return; // the viewer's (`reset`), which knows the side shown
     }
@@ -264,6 +275,13 @@ export class Framing {
       this.#mine = this.#view.sight;
     }
     return this.#keeps;
+  }
+
+  // Whether the figure is about as large in the picture as `next` would show it, and about where.
+  #well(next: Sight): boolean {
+    const { target, span } = this.#view.sight;
+    const aside = Math.hypot(next.target.x - target.x, next.target.z - target.z);
+    return next.span > SMALL * span && aside < ASIDE * span;
   }
 
   #isWhole(lens = this.#view.lens()): boolean {
@@ -334,6 +352,25 @@ export class Framing {
     const from = (turn: number) => ({ azimuth: azimuth + turn, elevation });
     const telling = sides.filter((s) => s.size >= LONG * most).map((s) => from(s.turn));
     return telling.find((side) => this.#subject().hiddenFrom(axesOf(side).out) < HIDDEN) ?? telling[0];
+  }
+
+  // Of a part's sights from eight sides round the figure the one from the nearest that shows it, by how much is `seen` of
+  // it from each; the one from the side there is, unless that shows much less.
+  #showing(close: (side: Side) => Sight, seen: (from: Sight[]) => number[]): Sight {
+    const { azimuth, elevation } = this.#view.sight;
+    const level = clamp(elevation, -LEVEL, LEVEL);
+    const turns = [0, 1, -1, 2, -2, 3, -3, 4].map((turn) => ({
+      turn: Math.abs(turn),
+      sight: close({ azimuth: azimuth + (turn * Math.PI) / 4, elevation: level }),
+    }));
+    if (level === elevation) turns.shift(); // the side there is, but from high above or below
+    const sides = [{ turn: 0, sight: close(this.#view.sight) }, ...turns];
+    const counts = seen(sides.map((side) => side.sight));
+    const shown = sides.map((side, i) => ({ ...side, area: counts[i] * side.sight.span ** 2 })); // each as close as it goes
+    const best = Math.max(...shown.map((side) => side.area));
+    if (shown[0].area >= HARDLY * best) return shown[0].sight;
+    const enough = shown.filter((side) => side.area >= ENOUGH * best);
+    return enough.sort((a, b) => a.turn - b.turn || b.area - a.area)[0].sight;
   }
 
   #widen() {

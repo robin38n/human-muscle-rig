@@ -30,4 +30,27 @@ describe("the picker", () => {
     drawn = [2, 0, 255, 255];
     expect(await picker.cellSoon(new THREE.PerspectiveCamera(), 0, 0, 10, 10)).toBe(2);
   });
+
+  it("counts how much is seen of some cells through each camera", () => {
+    const cameras = [1, 2, 3].map(() => new THREE.PerspectiveCamera());
+    const seen: THREE.Camera[] = [];
+    const renderer = {
+      getClearAlpha: () => 1,
+      // of cell 1 two pixels in the first picture and one in the last, one of cell 3 there too, and steel in the second
+      readRenderTargetPixels: (
+        ...[, , , width, height, into]: [unknown, unknown, unknown, number, number, Uint8Array]
+      ) => {
+        const picture = (4 * width * height) / cameras.length;
+        for (const at of [0, 40, 2 * picture]) into.set([1, 0, 255, 255], at);
+        into.set([3, 0, 255, 255], 2 * picture + 4);
+        into.set([1, 0, 126, 255], picture + 8);
+      },
+      render: (_: THREE.Scene, camera: THREE.Camera) => seen.push(camera),
+      ...Object.fromEntries(["getClearColor", "setRenderTarget", "setClearColor", "clear"].map((k) => [k, vi.fn()])),
+    } as unknown as THREE.WebGLRenderer;
+    const picker = createPicker(renderer, new THREE.Scene(), { layers: {} } as Model, meta);
+    expect(picker.count(new Set([1]), cameras)).toEqual([2, 0, 1]);
+    expect(picker.count(new Set([1, 3]), cameras)).toEqual([2, 0, 2]);
+    expect(seen).toEqual([...cameras, ...cameras]);
+  });
 });

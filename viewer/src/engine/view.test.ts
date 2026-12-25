@@ -206,6 +206,20 @@ describe("where the view looks", () => {
     expect(view.camera().type).toBe("perspective");
   });
 
+  it("has a camera for another sight, as it would draw that itself, and goes nowhere", () => {
+    const sight = { target: new THREE.Vector3(0.1, 1.2, 0), azimuth: 2, elevation: 0.3, span: 0.6 };
+    const point = new THREE.Vector3(0.2, 1.1, -0.1);
+    for (const parallel of [false, true]) {
+      const view = made(1000, 800);
+      view.setParallel(parallel);
+      const { position } = view.camera();
+      const there = point.clone().project(view.cameraOf(sight)).toArray();
+      expect(view.camera().position).toEqual(position);
+      view.look(sight);
+      expect(there).toEqual(near(point.clone().project(view.state.camera).toArray()));
+    }
+  });
+
   it("tells when its panes have another shape, and through what they were seen before", () => {
     const view = made(1000, 800);
     const shapes: number[][] = [];

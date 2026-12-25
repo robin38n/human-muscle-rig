@@ -37,7 +37,7 @@
     const about: Item[] =
       cell === undefined
         ? [
-            { label: "wholeFigureView", icon: ScanSearch, hint: "F", run: () => viewer.comeTo(null) },
+            { label: "wholeFigureView", icon: ScanSearch, hint: "F", run: () => viewer.comeTo([]) },
             { label: "resetView", icon: House, hint: "0", run: () => viewer.resetView() },
           ]
         : [
@@ -47,7 +47,7 @@
               hint: t(lang, "aClick"),
               run: () => viewer.toggleHighlight([cell]),
             },
-            { label: "comeToIt", icon: ScanSearch, hint: t(lang, "twoClicks"), run: () => viewer.comeTo(cell) },
+            { label: "comeToIt", icon: ScanSearch, hint: t(lang, "twoClicks"), run: () => viewer.comeTo([cell]) },
             { label: "hideIt", icon: EyeOff, off: lite, run: () => viewer.hide([cell]) },
             {
               label: "isolateIt",

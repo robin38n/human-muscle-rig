@@ -41,7 +41,7 @@
     {#if selection.length}
       <div class="tray-head">
         <span>{t(lang, "highlighted")}</span>
-        <button class="link" onclick={() => viewer.navigate({ kind: "frame" })}>{t(lang, "comeToIt")}</button>
+        <button class="link" onclick={() => viewer.comeTo([...viewer.highlight], true)}>{t(lang, "comeToIt")}</button>
         {#if !viewer.solidOnly}
           <button class="link" onclick={() => viewer.hide([...viewer.highlight])}>{t(lang, "hideIt")}</button>
         {/if}

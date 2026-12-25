@@ -185,7 +185,7 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     );
     v.selectPose("squat_bottom");
     frame(20, 8);
-    click(m.structures[0].cell, 0, true);
+    for (const twice of [false, true]) click(m.structures[0].cell, 0, twice);
     let last = view.shown.target.clone();
     for (let i = 0; i < 100; i++) {
       frame();
