@@ -3,7 +3,7 @@
 .stage {
   position: fixed;
   inset: 0 var(--panel) 0 0;
-  container-type: size;
+  container: stage / size;
   pointer-events: none;
 }
 .float {
@@ -346,6 +346,7 @@
 }
 
 .stage-foot {
+  container: foot / inline-size; /* what lies in it asks for the stage's width by name */
   position: absolute;
   left: 12px;
   right: 12px;

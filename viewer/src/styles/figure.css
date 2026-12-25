@@ -111,7 +111,7 @@
   color: var(--ink);
 }
 /* clear of the corner where the player would reach it, and of the rail where it reaches the foot */
-@container (max-width: 827px) {
+@container stage (max-width: 827px) {
   .stage-foot {
     right: 64px;
   }
@@ -124,12 +124,13 @@
     left: 138px;
   }
 }
-@container (max-width: 600px) {
+/* the player closes up by the room it has */
+@container foot (max-width: 524px) {
   .transport .clip-name {
     display: none;
   }
 }
-@container (max-width: 430px) {
+@container foot (max-width: 398px) {
   .transport {
     gap: 6px;
   }
