@@ -116,6 +116,7 @@ MIN_FAT = 0.00035  # keep the two faces distinct even where the fat is compresse
 UNCROSS = 40  # rounds of thinning layers that cross
 THIN_BODY = 0.0012  # and the skin of the body where two folds of it lie close together
 SLIM = 0.05  # metres from the end of the armpit's fold within which the skin of the body gives way as well
+FOLD_PLAIN = 0.02, 0.055  # and up to which it takes no relief, and from which on all: uneven it left the fat no place
 THIN_SKIN = 0.0006  # what the skin of head, hands, feet and armpit keeps where there is little room over a muscle
 FAIR = {"eyebrows": 20, "lips": 8}  # rounds of evening out a border's points along it, 6 for the others
 FADES = (0.0, 0.5, 1.0)  # shares of the way over which the hair thins out at which lines run round it
@@ -513,6 +514,14 @@ def _apart(V, F, N, out, mirror):
         there[crossing] = there[mirror[crossing]] = 1
         out = out * (1 - 0.5 * np.maximum(np.clip(3 * _diffuse(V, F, there, WIDE[1]), 0, 1), there))
     raise RuntimeError(f"The skin crosses itself at {(moved[crossing[:5]] * 1000).round(1).tolist()} mm")
+
+
+def _ahead(V, F, N, far=0.02):
+    """Metres from the points of a skin along their ways out N to the skin before them, in the armpit the other side of
+    its fold; endless where there is none within `far`."""
+    tree = meshops.triangle_tree(V, F)
+    off = [tree.ray_cast(v + 1e-6 * n, n, far)[3] for v, n in zip(V, N)]
+    return np.array([np.inf if d is None else d for d in off])
 
 
 def _unit(v):
@@ -1119,7 +1128,7 @@ def _assemble(log):
         those of the muscle beneath the belly, neither where the thighs part: what points rise and what normals lose."""
         if stands is None:
             return [(np.zeros(len(V)), np.zeros(V.shape))] * 2
-        arm = fold.query(_right(V), workers=-1)[0] / SLIM
+        arm = (fold.query(_right(V), workers=-1)[0] - FOLD_PLAIN[0]) / (FOLD_PLAIN[1] - FOLD_PLAIN[0])
         thighs = np.maximum(np.abs(V[:, 0]), V[:, 1] - _crotch(body)) / THIGHS_ROUND
         arm, thighs = (t**2 * (3 - 2 * t) for t in np.clip([arm, thighs], 0, 1))
         return [(rise * far, tilt * far[:, None])
@@ -1197,7 +1206,13 @@ def _assemble(log):
         asked = (asked + asked[mirror]) / 2
         down = beneath.room(V) - dermis - _by_segment(V, F, vertex_seg, shown, "leaves") * fat
         down = _diffuse(V, F, np.maximum(np.minimum(down, down[mirror]), 0), FURROWS)
-        taken = _apart(V, F, N, asked * relief.within(asked, down, dermis + fat), mirror)
+        # the fold of the armpit stays open, by a limit that does not jump from point to point
+        up = np.clip((_ahead(V, F, N) - unfold.APART) / 2, 0, dermis + fat)
+        up, (i, j) = np.minimum(up, up[mirror]), _edges(F)[0].T
+        least = up.copy()
+        np.minimum.at(least, i, up[j])
+        up = np.minimum(up, np.maximum(_diffuse(V, F, least, FURROWS), 0))
+        taken = _apart(V, F, N, asked * relief.within(asked, down, up), mirror)
         share = taken / np.where(asked == 0, 1, asked)
         V, rise, tilt = V + taken[:, None] * N, (share * short)[:, None] * N, share[:, None] * tilt
         mirror, N = _symmetric(V, F)

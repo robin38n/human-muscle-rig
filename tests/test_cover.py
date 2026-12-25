@@ -642,6 +642,15 @@ def test_the_skin_s_faces_follow_the_furrows_of_its_relief():
     assert missed(V2, F2).max() < missed(V, F).max() / 2
 
 
+def test_the_skin_sees_how_far_the_other_side_of_a_fold_is():
+    P, F = box((-0.02, 0.0, 0.0), (-0.002, 0.03, 0.03))
+    Q, G = box((0.002, 0.0, 0.0), (0.02, 0.03, 0.03))  # 4 mm beside it
+    middle, away = np.array([[-0.002, 0.012, 0.011]]), np.array([[-0.02, 0.012, 0.011]])
+    V, faces = np.concatenate([P, Q, middle, away]), np.concatenate([F, G + len(P)])
+    N = np.concatenate([np.tile([0.0, 0.0, 1.0], (len(V) - 2, 1)), [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0]]])
+    assert np.isclose(cover._ahead(V, faces, N)[-2], 0.004, atol=1e-5) and np.isinf(cover._ahead(V, faces, N)[-1])
+
+
 def test_a_slanted_column_keeps_its_volume():
     bottom = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
     faces = np.array([[0, 1, 2], [0, 2, 3]])
