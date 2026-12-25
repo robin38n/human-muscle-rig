@@ -58,6 +58,14 @@
   --use-light: #fffc87;
   --stretched-light: #7db4fa;
   --ramp-line: rgb(28 33 38 / 0.5); /* round a colour of the figure, which can be as light as the surface */
+  /* the model's axes, and the quieter tone of each where it points away: a red-green colour-blind eye too tells them from
+     the highlight and the stretched colour (look.test.ts) */
+  --axis-x: #950c2b;
+  --axis-y: #15825f;
+  --axis-z: #2936b7;
+  --axis-x-far: #a06577;
+  --axis-y-far: #4e8070;
+  --axis-z-far: #676a83;
   --panel: 360px;
   --radius: 6px;
   --lift: 0 0 0 1px rgb(28 33 38 / 0.07), 0 1px 2px rgb(28 33 38 / 0.06), 0 4px 12px rgb(28 33 38 / 0.07);
@@ -105,6 +113,12 @@
   --shade: rgb(0 0 0 / 0.5);
   --scrim: rgb(0 0 0 / 0.5);
   --ramp-line: rgb(230 232 235 / 0.5);
+  --axis-x: #ef697e;
+  --axis-y: #79dd9a;
+  --axis-z: #8f97f7;
+  --axis-x-far: #a86d83;
+  --axis-y-far: #4e8975;
+  --axis-z-far: #7c8bb1;
   --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23121416' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 6.2 2.4 2.4 4.6-5'/%3E%3C/svg%3E");
 }
 

@@ -258,11 +258,13 @@
   width: 44px;
   height: 44px;
 }
-.phone .cube-box {
+/* as wide as a finger's room round the knobs */
+.phone .view-axes {
   position: absolute;
-  top: calc(env(safe-area-inset-top) + 54px);
-  right: -4px;
-  scale: 0.9;
+  top: calc(env(safe-area-inset-top) + 48px);
+  right: 0;
+  width: 108px;
+  height: 108px;
 }
 .phone .stage-menu button {
   min-height: 44px;

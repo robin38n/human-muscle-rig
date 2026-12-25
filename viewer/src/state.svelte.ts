@@ -78,7 +78,7 @@ export class Viewer {
   pointed = $state.raw<{ cell: number; x: number; y: number } | null>(null);
   /** What the menu was asked for of: the structure there, by cell, or none, and where on the page. */
   asked = $state.raw<{ cell: number | null; x: number; y: number } | null>(null);
-  /** The side the picture shows, in radians (engine/sight.ts), for the cube that shows it too. */
+  /** The side the picture shows, in radians (engine/sight.ts), for the axes that show it too. */
   side = $state.raw<Side>({ azimuth: 0, elevation: 0 });
   /** The picture is without perspective. */
   parallel = $state(false);

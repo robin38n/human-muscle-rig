@@ -133,6 +133,12 @@ export async function openBrowser({
 export const drawn = (page) =>
   page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 
+// Where the knob of the model's axes that is named after a side is on the page.
+export async function knobAt(page, side) {
+  const { x, y, width, height } = await page.locator(`.view-axes .knob.${side}`).boundingBox();
+  return [x + width / 2, y + height / 2];
+}
+
 // Opens the viewer on a body, by default the one the tools work on. Returns { page, errors, close }. `errors` collects
 // page errors and console errors.
 export async function openViewer(options = {}) {

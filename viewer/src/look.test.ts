@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ABOUT, type DebugState } from "./debug";
-import { STAGE, THEMES } from "./engine/backdrop";
+import { STAGE, THEMES, TONES } from "./engine/backdrop";
 import { INK, PAPER } from "./engine/mass";
 import { ROLE_COLORS, ROLE_LIGHT } from "./engine/roles";
 import { REFERENCE, remember, resolveTheme, startScene, startTheme, stateLook } from "./look";
+import { VISION, distance } from "./vision";
 
 function storage(entries: Record<string, string> = {}) {
   const map = new Map(Object.entries(entries));
@@ -190,6 +191,35 @@ describe.each(THEMES)("%s theme", (theme) => {
       const line = rgb(color["ramp-line"], rgb(color[ground]));
       expect(contrast(line, rgb(color[ground])), `--ramp-line on --${ground}`).toBeGreaterThanOrEqual(3);
     }
+  });
+
+  // the model's axes (ui/ViewAxes.svelte), in the tone of what points at the viewer and the one of what points away
+  it.each(["axis-x", "axis-y", "axis-z"])(
+    "shows --%s on every backdrop, its letter on it, and as no other mark",
+    (axis) => {
+      const { top, glow, lit } = TONES[theme];
+      const behind = [STAGE[theme], top, glow, lit].map((hex) => `#${hex.toString(16).padStart(6, "0")}`);
+      for (const name of [axis, `${axis}-far`]) {
+        for (const ground of [...behind, color.surface]) {
+          expect(contrast(rgb(color[name]), rgb(ground)), `--${name} on ${ground}`).toBeGreaterThanOrEqual(3);
+        }
+        expect(contrast(rgb(color["on-ink"]), rgb(color[name])), `the letter on --${name}`).toBeGreaterThanOrEqual(4.5);
+        for (const [vision, seen] of Object.entries(VISION)) {
+          for (const mark of ["accent", "stretched"]) {
+            expect(distance(color[name], color[mark], seen), `--${name} and --${mark}, ${vision}`).toBeGreaterThan(0.1);
+          }
+        }
+      }
+    },
+  );
+
+  it.each(Object.entries(VISION))("tells the three axes from each other by their tones with %s", (_, vision) => {
+    for (const [a, b] of [
+      ["x", "y"],
+      ["x", "z"],
+      ["y", "z"],
+    ])
+      expect(distance(color[`axis-${a}`], color[`axis-${b}`], vision), `${a} and ${b}`).toBeGreaterThan(0.1);
   });
 
   it("paints the stage in the colour the page has around it", () => {

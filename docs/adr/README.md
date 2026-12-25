@@ -69,7 +69,7 @@ The terms: [GLOSSARY.md](../../GLOSSARY.md). How to run: [README.md](../../READM
 ## The viewer
 
 - [Purpose and principles](viewer-purpose-and-principles.md): What the viewer is for: minimal, only the figure and its view move, a desktop window or a phone.
-- [Camera](viewer-camera.md): What keeps the figure in the picture; mouse, trackpad, keys, cube and View menu: each a way to every view.
+- [Camera](viewer-camera.md): What keeps the figure in the picture; mouse, trackpad, keys, axes and View menu: each a way to every view.
 - [Code structure](viewer-code-structure.md): How the viewer's code is organised: engine, state, tests.
 - [Compare](viewer-compare.md): The split stage: full model left, lighter right, everything shared.
 - [Hosting](viewer-hosting.md): Where the viewer is online, what it shows, when and how it is published.

@@ -34,7 +34,7 @@ export const STAGE: Record<Theme, number> = { light: 0xe9ebee, dark: 0x121416 };
 // the glow with the distance. The shadow is in `shade`, as dark as `depth` says; the lines of the grid are in `ink`, those
 // a metre apart at the opacity `coarse`, the ones between them at `fine`.
 type Tones = Record<"top" | "glow" | "lit" | "shade" | "ink" | "depth" | "coarse" | "fine", number>;
-const TONES: Record<Theme, Tones> = {
+export const TONES: Record<Theme, Tones> = {
   light: { top: 0xd6dae0, glow: 0xeceef1, lit: 0xf5f6f8, shade: 0x2a3038, ink: 0x1c2126, depth: 0.7, coarse: 0.24, fine: 0.11 }, // prettier-ignore
   dark: { top: 0x0c0e10, glow: 0x1d2125, lit: 0x2a2f35, shade: 0x020303, ink: 0xe6e8eb, depth: 0.86, coarse: 0.2, fine: 0.09 }, // prettier-ignore
 };

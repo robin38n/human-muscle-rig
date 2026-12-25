@@ -1,4 +1,4 @@
-/* how the figure is looked at (ui/ViewBar.svelte), in the stage's top right corner: the cube of its sides, and under it
+/* how the figure is looked at (ui/ViewBar.svelte), in the stage's top right corner: the model's axes, and under them
    the buttons of the view in the rail's look */
 .view-bar {
   position: absolute;
@@ -14,107 +14,94 @@
   padding: 4px;
 }
 
-/* The cube (ui/ViewCube.svelte): six faces of nine pieces, drawn by CSS as it lies. A face is the lighter the more it is
-   turned to the front, as if lit from there; the piece under the pointer is what a press would show. */
-.cube-box {
-  --size: 58px;
-  --edge: 14px;
+/* The model's axes (ui/ViewAxes.svelte), as the camera sees them. Each is drawn in its tone, which goes over into a quieter
+   one as it points away; the gap round a knob keeps it off what lies behind it. The round ground shows while they are
+   pointed at or turned. */
+.view-axes {
+  --ground: var(--stage);
   position: relative;
   width: 96px;
   height: 96px;
-  perspective: 420px;
+  border-radius: 50%;
   pointer-events: auto;
   touch-action: none;
-  cursor: pointer;
+  cursor: grab;
   user-select: none;
   -webkit-user-select: none;
 }
-.cube-box.turning {
+.view-axes.over {
+  cursor: pointer;
+}
+.view-axes.turning {
   cursor: grabbing;
 }
-.cube {
+.view-axes svg {
   position: absolute;
-  inset: calc(50% - var(--size) / 2);
-  transform-style: preserve-3d;
+  inset: calc(50% - 48px);
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  pointer-events: none; /* a press stays with the box, whatever changes places in the drawing */
 }
-.cube .face {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  grid-template: var(--edge) 1fr var(--edge) / var(--edge) 1fr var(--edge);
-  transform: var(--turn) translateZ(calc(var(--size) / 2));
-  backface-visibility: hidden;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
+.view-axes.turning svg {
+  --ground: var(--surface);
+  background: var(--ground);
+  box-shadow: var(--lift);
 }
-.cube .face::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--line);
-  opacity: calc(0.75 * (1 - var(--lit)));
+@media (hover: hover) {
+  .view-axes:hover svg {
+    --ground: var(--surface);
+    background: var(--ground);
+    box-shadow: var(--lift);
+  }
 }
-.cube i {
-  position: relative; /* over the shade of its face */
+.view-axes g {
+  --tone: color-mix(in srgb, var(--far) var(--away), var(--near));
 }
-.cube i.on {
-  background: var(--ink);
-  opacity: 0.18;
+.view-axes .axis-x {
+  --near: var(--axis-x);
+  --far: var(--axis-x-far);
 }
-.cube .face span {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  color: var(--ink-2);
+.view-axes .axis-y {
+  --near: var(--axis-y);
+  --far: var(--axis-y-far);
+}
+.view-axes .axis-z {
+  --near: var(--axis-z);
+  --far: var(--axis-z-far);
+}
+.view-axes .gap {
+  fill: var(--ground);
+}
+.view-axes line {
+  stroke: var(--tone);
+}
+.view-axes .knob {
+  fill: color-mix(in srgb, var(--tone) 25%, var(--ground));
+  stroke: var(--tone);
+  stroke-width: 1.5;
+}
+.view-axes .knob.lettered {
+  fill: var(--tone);
+}
+.view-axes text {
+  fill: var(--on-ink);
   font-size: var(--text-3);
   font-weight: 600;
+  text-anchor: middle;
+}
+.view-axes .rail-label {
+  display: block;
+  right: calc(100% + 4px);
+  left: auto;
   pointer-events: none;
 }
-/* to the faces beside one that is seen straight on, while the pointer is at the cube */
-.cube-arrow {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 18px;
-  border-radius: 5px;
-  color: var(--ink-3);
-  opacity: 0;
-}
-.cube-box:hover .cube-arrow {
-  opacity: 1;
-}
-.cube-arrow:hover {
-  background: var(--surface);
-  color: var(--ink);
-}
-.cube-arrow.up,
-.cube-arrow.down {
-  left: calc(50% - 12px);
-  top: 0;
-}
-.cube-arrow.down {
-  top: auto;
-  bottom: 0;
-}
-.cube-arrow.left,
-.cube-arrow.right {
-  top: calc(50% - 12px);
-  left: 0;
-  width: 18px;
-  height: 24px;
-}
-.cube-arrow.right {
-  left: auto;
-  right: 0;
-}
-/* a stage too low for the cube, the buttons under it and the one for full screen */
+/* a stage too low for the axes, the buttons under them and the one for full screen */
 @container (max-height: 380px) {
   .view-bar {
     top: 12px;
   }
-  .view-bar .cube-box {
+  .view-bar .view-axes {
     display: none;
   }
 }

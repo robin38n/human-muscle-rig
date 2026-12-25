@@ -1,12 +1,12 @@
 // Goes through the built viewer as a desktop and as a phone shows it: a muscle picked, a pose shown to its other side and
 // back and on the other body and back, every tab opened, the poses and clips shown (all of them once, on the desktop),
 // each whole in the picture, or refused where the released model is known not to take it, a joint chosen; on the desktop the
-// tools over the figure beside the player on short stages, and on the phone the figure turned by a finger. The phone's
-// goes with motion, as most visitors see the viewer. Any error of the page fails it.
+// knobs of the model's axes and the tools over the figure beside the player on short stages, and on the phone the figure
+// turned by a finger. The phone's goes with motion, as most visitors see the viewer. Any error of the page fails it.
 // CI runs it on the viewer with the model of the last release, which move apart between releases, before the two go
 // online together (docs/adr/viewer-hosting.md).
 // Usage: node tools/viewer-tour.mjs   (VIEWER_BUILT=1: the viewer as it lies in viewer/dist/)
-import { drawn, openViewer } from "./viewer-session.mjs";
+import { drawn, knobAt, openViewer } from "./viewer-session.mjs";
 
 // What the model of the last release cannot take, though the library has it: any other refusal is a fault. To be emptied
 // with the next release.
@@ -34,6 +34,23 @@ async function turnByFinger(page) {
   await page.waitForFunction((from) => Math.abs(window.hmr.state().view.azimuth - from) > 40, before, {
     timeout: 5000,
   });
+}
+
+// Every knob of the model's axes shows the figure from the side that its key shows.
+async function knobsLead(page) {
+  const view = () =>
+    page.evaluate(() => {
+      const { azimuth, elevation } = window.hmr.state().view;
+      return `${Math.round(azimuth)}, ${Math.round(elevation)}`;
+    });
+  for (const [i, side] of ["front", "back", "left", "right", "top", "bottom"].entries()) {
+    await drawn(page);
+    await page.mouse.click(...(await knobAt(page, side)));
+    const shown = await view();
+    await page.locator("#view").press(String(i + 1));
+    if (shown !== (await view())) throw new Error(`the ${side} knob shows ${shown}, its key ${await view()}`);
+    await page.locator(".view-tools .reset > .rail-button").click();
+  }
 }
 
 // The other side by its switch, on the rail or in a phone's View tab: the hips change places, and back.
@@ -89,7 +106,7 @@ async function toolsFit(page) {
     await page.setViewportSize({ width, height });
     await drawn(page);
     const [stage, ...tools] = await page.evaluate(() =>
-      [".stage", ".rail", ".cube-box", ".view-tools", ".corner", ".transport"].map((name) => {
+      [".stage", ".rail", ".view-axes", ".view-tools", ".corner", ".transport"].map((name) => {
         const { left, top, right, bottom } = document.querySelector(name).getBoundingClientRect();
         return { name, left, top, right, bottom };
       }),
@@ -180,7 +197,7 @@ async function tour(page, rows) {
 for (const { name, rows, ...screen } of SCREENS) {
   const { page, errors, close } = await openViewer(screen);
   try {
-    if (screen.touch) await turnByFinger(page);
+    await (screen.touch ? turnByFinger : knobsLead)(page);
     const shown = await tour(page, rows);
     if (!screen.touch) await toolsFit(page);
     if (errors.length) throw new Error(errors.join("\n"));

@@ -45,8 +45,8 @@ interface GestureLike extends UIEvent {
   clientY: number;
 }
 
-const SLIP = 5; // pixels a mouse may move while pressed for a click
-const TOUCH_SLIP = 10; // a finger is less exact
+/** Pixels a press may move and still be a click: a finger is less exact than a mouse. */
+export const slipOf = ({ pointerType }: PointerEvent) => (pointerType === "touch" ? 10 : 5);
 const TWICE = 400; // ms within which a second click makes a double click
 const REST = 500; // ms a finger rests on the stage before it asks for the menu
 
@@ -81,8 +81,7 @@ function wirePointer(canvas: HTMLCanvasElement, input: StageInput) {
     if (down.size > 1) return;
     // a Mac's right click is one with Ctrl too
     const menu = e.button === 2 || (e.ctrlKey && /Mac/.test(navigator.platform));
-    const slip = touch ? TOUCH_SLIP : SLIP;
-    press = { ...at, id: e.pointerId, button: e.button, drag, slip, moving: false, menu };
+    press = { ...at, id: e.pointerId, button: e.button, drag, slip: slipOf(e), moving: false, menu };
     if (!touch) return;
     resting = setTimeout(() => {
       end();

@@ -3,7 +3,7 @@
 //          [--lang en,de] [--theme light,dark]    (--phone: a phone's layout, --size 390x664,844x340,320x454)
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { drawn, openViewer, root } from "./viewer-session.mjs";
+import { drawn, knobAt, openViewer, root } from "./viewer-session.mjs";
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -23,9 +23,9 @@ const rail = (page, kind) => page.locator(`:is(.rail, .view-tools) .${kind} > .r
 // beside the rail.
 const away = (page) => page.mouse.move(0, 0);
 
-// The scenes that show the pointer at work: the name of what it rests on, the menu of it, a handle's tag where it is
-// pointed at, and a handle held by the drag.
-const POINTER = new Set(["name", "menu", "joints-selected", "joints-drag", "compare-joints-drag"]);
+// The scenes that show the pointer at work: the name of what it rests on, the menu of it, a knob of the axes and a
+// handle's tag where they are pointed at, and a handle held by the drag.
+const POINTER = new Set(["name", "menu", "axes", "joints-selected", "joints-drag", "compare-joints-drag"]);
 
 // Click an item of the rail, then move the pointer away.
 async function press(page, kind) {
@@ -85,11 +85,13 @@ const SCENES = [
     },
   ],
   [
-    "cube", // a corner of it pressed
+    "axes", // one knob pressed, the view straight along it, and another pointed at
     async (page) => {
       await rail(page, "view-menu").click();
-      const corner = page.locator('.cube .face:first-child [data-piece="-1,1,1"]');
-      if (await corner.isVisible()) await corner.click(); // a low stage has no cube
+      if (!(await page.locator(".view-axes").isVisible())) return; // a low stage has none
+      await page.mouse.click(...(await knobAt(page, "left")));
+      await drawn(page);
+      await page.mouse.move(...(await knobAt(page, "back")));
     },
   ],
   [

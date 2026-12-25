@@ -11,10 +11,10 @@
   import RailMenu from "./RailMenu.svelte";
   import { roving } from "./roving";
   import { onMac } from "./stagekeys";
-  import ViewCube from "./ViewCube.svelte";
+  import ViewAxes from "./ViewAxes.svelte";
   import ViewSteps from "./ViewSteps.svelte";
 
-  // How the figure is looked at, in the stage's top right corner, where CAD has it: the cube of its sides, and under it
+  // How the figure is looked at, in the stage's top right corner, where CAD has it: the model's axes, and under them
   // the way back to the start, what fits the picture, closer and farther (held, they move on), and the menu with every
   // step and view. A toolbar of one stop of Tab, as the rail on the left.
   let { viewer }: { viewer: Viewer } = $props();
@@ -31,7 +31,7 @@
 </script>
 
 <div class="view-bar">
-  <ViewCube {viewer} />
+  <ViewAxes {viewer} />
   <div class="view-tools float" role="toolbar" aria-orientation="vertical" aria-label={t(lang, "viewMenu")} use:roving>
     {#each TOOLS as tool (tool.id)}
       {@const k = row(tool.id)}

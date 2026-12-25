@@ -113,13 +113,13 @@ const UI = {
     "Orbit, pan, zoom and the views, by button or key; with perspective or without",
     "Kreisen, Verschieben, Zoom und die Ansichten, per Knopf oder Taste; mit Perspektive oder ohne",
   ],
-  // the faces of the cube beside the figure: the figure's own sides
-  cubeFront: ["Front", "Vorn"],
-  cubeBack: ["Back", "Hinten"],
-  cubeLeft: ["Left", "Links"],
-  cubeRight: ["Right", "Rechts"],
-  cubeTop: ["Top", "Oben"],
-  cubeBottom: ["Bottom", "Unten"],
+  // the ends of the model's axes beside the figure: the figure's own sides
+  axisFront: ["Front", "Vorn"],
+  axisBack: ["Back", "Hinten"],
+  axisLeft: ["Left", "Links"],
+  axisRight: ["Right", "Rechts"],
+  axisTop: ["Top", "Oben"],
+  axisBottom: ["Bottom", "Unten"],
   projection: ["Projection", "Projektion"],
   perspectiveNote: [
     "What is nearer looks larger, as to the eye.",
