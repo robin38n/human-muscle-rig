@@ -1,7 +1,11 @@
 """What the tests on the built model share, taken once a run; a test that asks for it is skipped without a build. They
 are read as they are: a test that changes one takes a copy."""
 
+import os
+
 import pytest
+
+os.environ.setdefault("PIPELINE_JOBS", "2")  # `pipeline test` runs several of these processes at once
 
 from pipeline.paths import BUILD, DIST
 
