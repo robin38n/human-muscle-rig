@@ -6,7 +6,7 @@
 //            commit before it
 // Each run keeps its views in .cache/progress/<topic>/ and lays out the columns that are there.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -21,11 +21,13 @@ if (!topic || !state) {
 
 // A row: `label`, over it; `body`, male if left out; what the figure does: `pose`, or `clip` and `time` in seconds, or
 // `angles` as in a motion file with the `root`'s place; `layers`, those shown, else what the viewer shows at first;
-// `highlight`, structure ids; `view`, azimuth and elevation in degrees, and `center` and `height` in metres.
+// `highlight`, structure ids; `view`, azimuth and elevation in degrees, and `center` and `height` in metres. Any of them
+// may say it for each state by its name: { "before": ..., "after": ... }.
 const folder = join(root, "docs/progress");
 const { states, rows } = JSON.parse(readFileSync(join(folder, `${topic}.json`), "utf8"));
 if (!states.includes(state)) throw new Error(`${topic}.json has the states ${states.join(", ")}, not ${state}`);
 const bodyOf = (row) => row.body ?? "male";
+const inState = (row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value?.[state] ?? value]));
 
 const TILE = 520; // pixels, a view's width and height
 const BYTES = 400e3; // the most a picture has
@@ -33,7 +35,8 @@ const views = join(root, ".cache/progress", topic);
 const viewOf = (column, row) => join(views, `${states.indexOf(column)}-${row}.png`);
 mkdirSync(views, { recursive: true });
 
-process.env.VIEWER_LIBRARY = ""; // the examples only, never a library the checkout links (read when the viewer is built)
+// the checkout's own moves beside the examples, never a library it links (read when the viewer is built)
+process.env.VIEWER_LIBRARY = ["motion", "motion/female"].map((moves) => join(checkout, moves)).join(delimiter);
 const { drawn, openViewer } = await import(pathToFileURL(join(checkout, "tools/viewer-session.mjs")).href);
 
 // Shows a row in the viewer; the layers it asks for that this model does not have.
@@ -86,7 +89,7 @@ for (const body of bodies) {
     await page.evaluate(() => window.hmr.setUiVisible(false));
     for (const [i, row] of rows.entries()) {
       if (bodyOf(row) !== body) continue;
-      const lacks = await page.evaluate(show, row);
+      const lacks = await page.evaluate(show, inState(row));
       if (lacks.length) {
         rmSync(viewOf(state, i), { force: true });
         console.log(`${state}: no ${lacks.join(", ")} in this model, "${row.label}" stays empty`);
