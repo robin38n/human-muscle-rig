@@ -14,9 +14,9 @@ One flat folder, every name beginning with `human-muscle-rig` (`…` below). Tak
 |---|---|---|---|---|---|
 | `human-muscle-rig` | the figure: muscles, bones, tendons and fasciae, a smooth head | 8.2 MB | 1.9 MB | 7.6 MB | 206,696 |
 | `….face` | muscles of face and jaw, eyes, teeth, ears; lies beside the figure | 1.6 MB | 0.3 MB | 0.9 MB | 47,732 |
-| `….cover` | skin, hair and fat; lies beside the figure | 25.9 MB | 5.6 MB | 20.2 MB | 275,548 |
-| `….complete` | all three in one file | 35.5 MB | – | 28.6 MB | 522,944 |
-| `….lite` | the lighter model, which ends with 1.x; also `.lite.noclips.usdz` (1.5 MB) | 2.2 MB | 0.7 MB | 3.6 MB | 39,320 |
+| `….cover` | skin, hair and fat; lies beside the figure | 25.2 MB | 5.3 MB | 19.7 MB | 274,550 |
+| `….complete` | all three in one file | 34.7 MB | – | 28.1 MB | 521,952 |
+| `….lite` | the lighter model, which ends with 1.x; also `.lite.noclips.usdz` (1.5 MB) | 2.2 MB | 0.7 MB | 3.5 MB | 39,320 |
 
 Beside the models:
 
