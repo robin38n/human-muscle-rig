@@ -5,11 +5,11 @@
   import type { Later } from "../state/figure.svelte";
   import { phone } from "./phone.svelte";
   import { SHOW_AFTER, SHOW_AT_LEAST, fill } from "./progress";
+  import { library as shelf } from "./shared.svelte";
   import { tip } from "./tip";
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  let left = $state(false); // the library is not waited for: an open list goes without it
   // what is waited for, by name: the body chosen, else a part of the figure that something chosen takes, a clip whose
   // frames are placed, or the library while a list that shows it is open
   const wait = $derived.by((): { name: string; done: number; stop: () => void } | null => {
@@ -20,9 +20,9 @@
     const [part] = Object.keys(viewer.wanted) as Later[];
     if (part) return { name: laterName(lang, part), done: figure.missing[part]?.share ?? 1, stop };
     if (figure.loading) return { name: clipName(lang, figure.loading.clip), done: figure.loading.done, stop };
-    if (!library || library.problem || left) return null;
+    if (!library || library.problem || shelf.left) return null;
     if ((tab !== "poses" && tab !== "moves") || (phone.on && !phone.open)) return null;
-    return { name: laterName(lang, "library"), done: library.share, stop: () => (left = true) };
+    return { name: laterName(lang, "library"), done: library.share, stop: () => (shelf.left = true) };
   });
   const loading = $derived(wait?.name ?? null);
   const done = $derived(wait?.done ?? 1);

@@ -31,7 +31,7 @@
   import type { Origin } from "../state/files";
   import { shelved } from "./lists";
   import { phone } from "./phone.svelte";
-  import { filters, setFold } from "./shared.svelte";
+  import { filters, library as shelf, setFold } from "./shared.svelte";
   import Shelf from "./Shelf.svelte";
   import { tip } from "./tip";
   import { domId, focusTree, tree } from "./tree";
@@ -82,6 +82,8 @@
     return () => clearTimeout(listed);
   });
   const library = $derived(viewer.figure.missing.library); // while it is on its way, or cannot come
+  // the whole list waits for it, so that no row moves from under the pointer
+  const waits = $derived(library && !library.problem && !shelf.left);
   $effect(() => void untrack(() => viewer.figure.bring("library")).catch(() => {})); // tried again where it could not
 
   const options = {
@@ -126,7 +128,7 @@
   {/if}
 {/snippet}
 
-{#if total > 10}
+{#if total > 10 && !waits}
   <div class="search filter">
     <Search size={15} strokeWidth={1.75} />
     <input
@@ -164,7 +166,7 @@
     {#if shelves.length || (library && !filter)}
       <div role="group" aria-label={t(lang, "library")} aria-busy={library && !library.problem}>
         <div class="list-head" aria-hidden="true"><span>{t(lang, "library")}</span></div>
-        {#each shelves as shelf (shelf.id)}
+        {#each waits ? [] : shelves as shelf (shelf.id)}
           {@const n = keysOf(shelf).length}
           <Shelf
             id="{words.word} {shelf.id}"
@@ -186,7 +188,7 @@
         {/if}
       </div>
     {/if}
-    {#if examples}
+    {#if examples && !waits}
       <div role="group" aria-label={t(lang, "examples")}>
         {#if file || shelves.length || library}
           <div class="list-head" aria-hidden="true"><span>{t(lang, "examples")}</span></div>

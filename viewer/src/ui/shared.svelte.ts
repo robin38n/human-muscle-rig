@@ -47,6 +47,9 @@ export const railShown = () => stored<boolean>(RAIL_KEY, true) !== false;
 
 export const rememberRail = (open: boolean) => save(RAIL_KEY, JSON.stringify(open));
 
+/** The library on its way is not waited for (the cross of its bar): an open list goes without it. */
+export const library = $state({ left: false });
+
 /** A message for the status region that no change of the viewer's state says: copied, a file opened or not. */
 export const said = $state({ text: "", n: 0 });
 
