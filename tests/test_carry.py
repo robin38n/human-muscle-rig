@@ -11,7 +11,7 @@ import sys
 import numpy as np
 import pytest
 
-from pipeline import anchors, carry, motionfile, placing, pose
+from pipeline import anchors, carry, limits, motionfile, placing, pose
 from pipeline.paths import BODIES, RIG, ROOT, build_of, dist_of
 from tests.shapes import chain_skeleton
 
@@ -103,6 +103,24 @@ def test_a_passed_key_is_reached_where_the_shared_clock_shows_its_time():
     assert s * s * (3 - 2 * s) == pytest.approx(1 / 3, abs=0.01) and f > 90
 
 
+def test_a_solve_that_the_svd_gives_up_on_starts_again_beside_it(monkeypatch):
+    real, tried = carry.least_squares, []
+
+    def fails_once(residual, x, *rest, **options):
+        tried.append(x[0])
+        if len(tried) == 1:
+            raise np.linalg.LinAlgError("SVD did not converge")
+        return real(residual, x, *rest, **options)
+
+    monkeypatch.setattr(carry, "least_squares", fails_once)
+    bounds = np.full(2, -1.0), np.full(2, 1.0)
+    x = carry._least(lambda x: x - (0.5, 0.2), np.full(2, 0.1), lambda x: np.eye(2), bounds)
+    assert x == pytest.approx([0.5, 0.2], abs=1e-3) and 0 < tried[1] - tried[0] < 1e-8
+    monkeypatch.setattr(carry, "least_squares", lambda *_, **__: np.linalg.cholesky(-np.eye(2)))
+    with pytest.raises(np.linalg.LinAlgError):
+        carry._least(None, np.zeros(2), None, bounds)
+
+
 # ---- the examples on her
 
 
@@ -181,6 +199,7 @@ def test_a_file_of_his_is_carried_to_her_by_the_command(tmp_path):
         "poses": {
             "hang_wide": {"base": "chin_up_hang", "upper_arm": {"abduction": -3}},  # on an example, in its setup
             "on_knuckles": {"base": "plank", "hold": {"knuckle": "floor", "ball": "floor"}},  # on a place of its own
+            "bent_wrists": {"base": "plank", "hand": {"flexion": -90, "deviation": 25}},  # at the end of a rule
             "under_the_bar": {"setup": "low_bar"},
         },
         # one of its keys is the examples'
@@ -203,6 +222,13 @@ def test_a_file_of_his_is_carried_to_her_by_the_command(tmp_path):
     assert 0.9 < size < 0.95 and bar["radius"] == 0.014 and bar["length"] == pytest.approx(1.2 * size, abs=1e-6)
     assert hers["anchors"]["knuckle"]["joint"] == "forearm"
     assert hers["poses"]["on_knuckles"]["hold"] == {"knuckle": {"prop": "floor"}, "ball": {"prop": "floor"}}
+    # fitted to her without the rules of the joints her wrists ended 2.5 degrees past theirs, his lie 0.1 past it
+    sk = pickle.loads((HERS / "model.pkl").read_bytes()).skeleton
+    sk.body = "female"
+    motion = pose.Motion(sk, [HERS / "motion.json", tmp_path / "hers.json"], anchors=anchors.load(sk))
+    together = limits.Together(sk)
+    past = together.excess_of(motion.local("bent_wrists")[0][None])[0]
+    assert all(breach.by < 0.5 for breach in together.breaches(past) if breach.rule != limits.CONTACT)
 
 
 @made

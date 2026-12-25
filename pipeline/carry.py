@@ -44,6 +44,7 @@ TURN = 1.5  # degrees an angle changes by
 HELD, ALONG = 0.5e-3, 2e-3  # metres a held place lies off what holds it, and along it off where his lies
 BEARS, SPREAD = 2e-3, 10e-3  # metres bearing skin lies nearer or further than his, and a joint's of it off its place
 CENTRE = 3e-3  # metres the centre of mass lies off its place over what carries it
+RULED = 0.1  # degrees past a rule of the joints (limits.rules)
 DEEPER = 0.5e-3  # metres other skin lies deeper in something than it may
 LOOSE = 20.0, 0.2  # degrees and metres the figure as a whole turns and moves by where its holds leave it free
 NEAR = 0.015  # metres: skin this near the floor or a prop is watched ...
@@ -278,6 +279,18 @@ def _bent(him, name, q, root, hold):
     return out
 
 
+def _least(residual, start, slope, bounds):
+    """The least squares of a fit. The svd of macOS gives up on a sound matrix now and then, and not on those beside it:
+    then it starts a hair further on."""
+    for nudge in (0, 1e-9, 1e-7):
+        try:
+            x = np.clip(start + nudge, *bounds)
+            return least_squares(residual, x, slope, bounds, x_scale="jac", max_nfev=12, ftol=1e-4, xtol=1e-5).x
+        except np.linalg.LinAlgError as problem:
+            failed = problem
+    raise failed
+
+
 def _turn(v):
     """Rotation by a vector (its axis, as long as its angle in radians)."""
     angle = float(np.linalg.norm(v))
@@ -311,6 +324,7 @@ class Fit:
         self.even = self._even()
         self.put = sk.offsets[0] - size * him_offset  # from his root joint at her size to hers, as both are put down
         self.x = np.zeros(len(self.free) + 6 * len(self.seen))
+        self.rules = limits.Together(sk)
         self.over = [size * touch.over for touch in self.seen]  # where the centre of mass is to lie
         resting = {name for touch in self.seen for name, *_, rests in touch.held if rests}
         self.under = {name: her.under(her.motion.anchors[name]) for name in resting}
@@ -416,6 +430,19 @@ class Fit:
             high.append(hi + 1e-9)
         bounds = np.r_[low, np.full(6 * count, -np.inf)], np.r_[high, np.full(6 * count, np.inf)]
 
+        # what the joints allow each other and where the limbs lie in each other: no further past it than as written
+        contact = np.array([rule == limits.CONTACT for rule, _ in self.rules.terms])
+        unit, inside = np.where(contact, DEEPER, RULED), np.where(contact, 1e-3, limits.SLACK / 2)
+
+        def past(poses):
+            found = self.rules.excess(poses)
+            return np.where(np.isfinite(found), found, -np.inf)
+
+        had = np.maximum(past([self.base])[0] + inside, 0.0)
+
+        def ruled(poses):
+            return np.maximum(past(poses) + inside - had, 0.0) / unit
+
         def owns(x):
             return x[n:].reshape(count, 6)
 
@@ -423,14 +450,16 @@ class Fit:
             return [self.rows(k, q, own) for k, own in enumerate(owns(x))]
 
         def residual(x):
-            return np.concatenate([x[:n] / TURN, *parts(self.local(x[:n])[0], x)])
+            q, angles = self.local(x[:n])
+            return np.concatenate([x[:n] / TURN, ruled([angles])[0], *parts(q, x)])
 
         def slope(x):
             angles, q = self._composed(x[:n])
             driven = motion.driven(angles, q.copy())
             owns_x = owns(x)
             now = [self.rows(k, driven, own) for k, own in enumerate(owns_x)]
-            first = np.cumsum([n, *map(len, now)])
+            first = np.cumsum([n + len(unit), *map(len, now)])
+            others, steps = [angles], []
             J = np.zeros((first[-1], len(x)))
             J[np.arange(n), np.arange(n)] = 1 / TURN
             for i, (joints, rotation) in enumerate(self.free):
@@ -438,7 +467,13 @@ class Fit:
                 for j in joints:
                     changed[j] = {**angles[j], rotation: angles[j][rotation] + step}
                     turned[sk.index(j)] = motion._compose(j, changed[j])
-                J[n:, i] = np.concatenate([a - b for a, b in zip(parts(motion.driven(changed, turned), x), now)]) / step
+                J[first[0] :, i] = (
+                    np.concatenate([a - b for a, b in zip(parts(motion.driven(changed, turned), x), now)]) / step
+                )
+                others.append(changed)
+                steps.append(step)
+            rules = ruled(others)
+            J[n : first[0], :n] = ((rules[1:] - rules[0]) / np.array(steps)[:, None]).T
             for i in range(n, len(x)):
                 k, d = divmod(i - n, 6)
                 own = owns_x[k].copy()
@@ -446,8 +481,7 @@ class Fit:
                 J[first[k] : first[k + 1], i] = (self.rows(k, driven, own) - now[k]) / 1e-4
             return J
 
-        found = least_squares(residual, self.x, slope, bounds, x_scale="jac", max_nfev=12, ftol=1e-4, xtol=1e-5)
-        self.x = found.x
+        self.x = _least(residual, self.x, slope, bounds)
 
     def _wrong(self):
         """What a solve left wrong, put right for the next: the skin that came to lie deeper than it may is watched, and
