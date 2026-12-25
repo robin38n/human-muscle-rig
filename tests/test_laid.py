@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+from scipy.spatial import cKDTree
 
 from pipeline import drape, laid, meshops, pose, rig
 from pipeline.checks import body
@@ -119,7 +120,7 @@ def test_no_broad_muscle_stands_off_the_body_like_a_wing_or_lets_the_ribs_throug
     sinking in at a hundredth of its cost, a fifth to a quarter of the looks at it in a hang met ribs."""
     lying, sk = body.Lying(built), built.skeleton
     assert {name for name, *_ in lying.muscles} == {
-        f"{name}_{side}" for name in ("latissimus_dorsi", "trapezius", "deltoid") for side in "rl"
+        f"{name}_{side}" for name in ("latissimus_dorsi", "trapezius", "pectoralis_major", "deltoid") for side in "rl"
     }
     arms = [{"abduction": 80}, {"abduction": 120, "rotation": 30}, {"abduction": 150, "rotation": 40}, {"flexion": 160},
             {"abduction": 90, "horizontal": 60}]  # fmt: skip
@@ -150,6 +151,29 @@ def test_the_deltoid_keeps_its_bulk_all_round_the_shoulder(built):
         V = pose.skin(rest, layer.joints, layer.weights, drape.matrices(sk, spec))
         left = [meshops.volume(V, F) / meshops.volume(rest, F) for F in faces]
         assert (np.array(left) >= least).all(), (spec, np.round(left, 2))
+
+
+def test_the_chest_stays_closed_under_raised_arms(built):
+    """Points of the pectoral's clavicular and sternal heads that touch at rest. Each strung by itself they came 28 mm
+    apart in a hang, with ribs bare between them, and of the clavicular head 0.46 was left."""
+    layer, sk = built.layers["muscles"], built.skeleton
+    rest = layer.V.astype(np.float64)
+    upper, lower = (
+        np.flatnonzero(layer.cell == next(i.cell for i in built.instances if i.id == f"pectoralis_major_{part}_r"))
+        for part in ("clavicular", "sternocostal")
+    )
+    away, nearest = cKDTree(rest[lower]).query(rest[upper])
+    beside = away < 0.0025
+    upper, lower = upper[beside], lower[nearest[beside]]
+    faces = layer.F[layer.cell[layer.F[:, 0]] == layer.cell[upper[0]]].astype(np.int64)
+    for spec in (
+        {"shoulder": {"elevation": 21}, "upper_arm": {"flexion": 157, "abduction": -6, "rotation": -6}},
+        {"shoulder": {"elevation": 21}, "upper_arm": {"flexion": 11, "abduction": 143, "rotation": 53}},
+        {"upper_arm": {"flexion": 160, "abduction": 10, "rotation": -20}},
+    ):
+        V = pose.skin(rest, layer.joints, layer.weights, drape.matrices(sk, spec))
+        assert np.median(np.linalg.norm(V[upper] - V[lower], axis=1)) < 0.008, spec
+        assert meshops.volume(V, faces) > 0.85 * meshops.volume(rest, faces), spec
 
 
 def test_the_check_finds_a_muscle_that_stands_off(built):

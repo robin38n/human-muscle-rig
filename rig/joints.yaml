@@ -483,6 +483,8 @@ binding:
   # besides 0.23.
   #   muscles  the parts of one sheet, which hold together where they touch; without it the entry's name
   #   under    the structures it lies on
+  #   crosses  those it goes over on its way to the arm: it is not laid on them, but may lie on them (the check of how it
+  #            lies)
   #   joints   what may carry it, beside what `strung` has it carried by
   #   ends     `bones` that hold it as it is, where it lies `within` so many metres of them and moves with these `joints`
   #   midline  metres from the body's midline up to which it stays as it is
@@ -573,6 +575,21 @@ binding:
         closed: 0.020
         trunk: true
         volume: [80, 12]
+      pectoralis_major:
+        muscles: [pectoralis_major_clavicular, pectoralis_major_sternocostal, pectoralis_major_abdominal]
+        under: [sternum, ribs, costal_cartilage, intercostals, clavicle, scapula, pectoralis_minor, serratus_anterior,
+                external_oblique, rectus_abdominis, subscapularis]
+        crosses: [humerus, coracobrachialis, biceps_brachii_short, biceps_brachii_long]
+        joints: [spine_03, spine_04, spine_05, shoulder, clavicle, acromion, scapula, coracoid, upper_arm,
+                 upper_arm_ease1, upper_arm_ease2, pectoral_inner, pectoral_outer, pectoral_upper, pectoral_middle,
+                 pectoral_lower]
+        ends:
+          - {bones: [sternum, costal_cartilage, external_oblique, rectus_abdominis], within: 0.004,
+             joints: [spine_01, spine_02, spine_03, spine_04, spine_05]}
+          - {bones: [clavicle], within: 0.004, joints: [clavicle, pectoral_inner, pectoral_outer]}
+          - {bones: [humerus], within: 0.006, joints: [upper_arm, pectoral_upper, pectoral_middle, pectoral_lower]}
+        closed: 0.012
+        trunk: true
       deltoid:
         muscles: [deltoid_anterior, deltoid_lateral, deltoid_posterior]
         under: [clavicle, scapula, humerus, supraspinatus, infraspinatus, teres_minor, subscapularis, teres_major,

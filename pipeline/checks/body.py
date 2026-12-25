@@ -622,14 +622,16 @@ class Lying:
             if "poses" in spec:  # not by the arm
                 continue
             for side in "rl":
-                own, under = of(spec.get("muscles", [name]), side), of(spec["under"], side)
+                own, laid_on = of(spec.get("muscles", [name]), side), of(spec["under"], side)
+                under = of([*spec["under"], *spec.get("crosses", ())], side)
                 away, nearest = cKDTree(V[under]).query(V[own])
                 inner = np.einsum("ij,ij->i", V[under][nearest] - V[own], N[own]) > 0.5 * away
                 if inner.sum() < POINTS:
                     continue
                 shows = None
                 if spec.get("trunk"):
-                    faces, below = (np.searchsorted(k, F[np.isin(F[:, 0], k)]) for k in (own, under))
+                    faces = np.searchsorted(own, F[np.isin(F[:, 0], own)])
+                    below = np.searchsorted(under, F[np.isin(F[:, 0], laid_on)])
                     faces = faces[~inner[faces].any(axis=1)]
                     shows = faces[_come_through(V[own][None], faces, V[under][None], below)[1][0] == 0], below
                 moving = [pose.Skinned(m.skeleton, V[k], joints[k], weights[k]) for k in (own, under)]
