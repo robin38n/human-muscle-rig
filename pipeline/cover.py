@@ -98,7 +98,7 @@ FOLD_TIGHT = 0.008  # metres: where the fold leaves less to the nearer structure
 # round the lids and the lips, all toes, what lies round the ends of the two folds
 TRIANGLES = (25_000, 10_500, 6_500, 4_500, 3_300, 5_700, 7_000)
 # the top of the shoulder: its middle from the shoulder's centre, the metres round it and those of an edge halved there
-CROWN = (0.055, 0.05, -0.03), 0.08, 0.006
+CROWN = (0.055, 0.05, -0.03), 0.07, 0.006
 FURROWS = 0.006  # metres over which it is evened out how deep a furrow may go
 HALVED = 0.005, 0.1  # metres of an edge, and how far the relief leans otherwise over it, from which on it is halved
 # metres along the skin over which the relief of one segment passes into the next one's, and over which the chest's ends

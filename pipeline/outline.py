@@ -271,7 +271,7 @@ class Filled:
             begins = BEGINS[0] + (BEGINS[1] - BEGINS[0]) * _step((shoulder[1] - x[:, 1]) / OVER + 0.5)
             share = _step((shoulder[0] + begins - x[:, 0]) / OVER)
             above = (x[:, 1] - neck[1]) / OVER
-            corner = CORNER * _step(above) * _step(3 - above)
+            corner = CORNER * _step(above) * _step(2 - above)
             some = (share > 0) | (corner > 0)
             at, x, share, corner = tuple(cells[some].T), x[some], share[some], corner[some]
             wide = ndimage.map_coordinates(wide, grid.index(x).T, order=1, mode="nearest")

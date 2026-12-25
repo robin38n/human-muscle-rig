@@ -388,6 +388,7 @@ def _welded(built, spec):
 
 
 UP = {"upper_arm": {"flexion": 178, "rotation": -50}}  # straight up as people hold it, turned in
+HANGING = {"upper_arm": {"flexion": 163, "abduction": 12, "rotation": -57}, "shoulder": {"elevation": 21}}
 
 
 def test_the_turn_of_a_raised_arm_runs_out_over_the_whole_upper_arm(built):
@@ -423,6 +424,16 @@ def test_no_furrow_runs_from_a_raised_arm_s_pit_to_the_top_of_the_shoulder(built
     deep = outline.Filled(morphs._headless(P, W, sk, M), F, P[near])(P[near])[0]
     share = np.bincount(F.ravel(), np.repeat(meshops.face_areas(P, F), 3), len(P))[near]
     assert np.average(deep < -0.003, weights=share) < 0.0075  # 0.85 and 1.6 % on him before
+
+
+def test_a_raised_arm_leaves_the_skin_under_the_hair_in_its_place(built):
+    """The hair has no morphs: moved by 3 to 5 mm the skin of her nape showed in flecks between it."""
+    sk, hair = built.skeleton, cKDTree(built.layers["hair"].V)
+    for spec in (UP, HANGING):
+        V, P, _, W, M = _welded(built, spec)
+        under = (hair.query(V)[0] < 0.004) & (V[:, 1] > sk.positions[sk.index("neck_02"), 1])
+        joints = np.einsum("nj,jab,nb->na", W, M[:, :3], np.c_[V, np.ones(len(V))])
+        assert under.sum() > 1000 and np.linalg.norm(P - joints, axis=1)[under].max() < 0.002
 
 
 def test_a_packed_file_holds_what_the_morphs_do_to_the_normals(built):

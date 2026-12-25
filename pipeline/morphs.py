@@ -31,7 +31,8 @@ RULES = (("upper_arm", 0, 1), ("upper_arm", 0, 2), ("upper_arm", 1, 1), ("upper_
 ARM, CHEST = "upper_arm", "spine_05"
 # metres from the shoulder, of which those up and down count less, and from the midline, over which it runs out
 REACHES, RUNS, FLAT, MIDDLE = 0.34, 0.10, 0.75, 0.02
-BENT = {"forearm_r": (0.0, 0.3), "head": (0.35, 0.85)}  # and with a point's weight on what turns by itself
+BENT = {"forearm_r": (0.0, 0.3), "head": (0.1, 0.5)}  # and with a point's weight on what turns by itself, that
+EVEN = 0.012  # evened out over so many metres of the skin: from point to point it goes up and down
 # an arm keeps its surface while its bone points up by less than the first, or if it points out to the side by the
 # second, than the last
 UP, ASIDE, LOW = 0.0, 0.7, -0.4
@@ -44,7 +45,9 @@ POINT = 3e-5  # square metres of skin that a point stands for there at least: so
 FARTHEST = 0.012  # metres off that surface from which on it draws no harder, and up to which a hollow at rest stays
 FACE = (0.2, 0.6)  # a point's weight on the head between which that surface comes to count no more
 ROUNDS, STEPS, WAY = 15, 30, 0.8  # rounds of the search, steps to solve each, and the share of its way that it goes
-LIGHT, SOFT = 0.0085, 0.004  # metres over which the normals are evened out that the morphs give, and how small they are
+# metres over which the normals are evened out that the morphs give, or a crease a millimetre deep shows as a line, and
+# how small they are
+LIGHT, SOFT = 0.018, 0.004
 # where arm and trunk part, from the shoulder's centre, and the metres round it within which a point's joints are mixed
 # anew (`remixed`), and from which on not
 CROTCH, ROUND = (0.0, -0.085, 0.008), (0.05, 0.11)
@@ -84,12 +87,20 @@ def _raised(skeleton, matrices):
 
 def _patch(V, F, W, skeleton, still):
     """The part of the skin that takes morphs on the right, round the shoulder, with a ring round it that stays;
-    `still`: how far each point goes with what lies beneath it, 1 wholly."""
+    `still`: how far each point goes with what lies beneath it, 1 wholly. With `face`, the weight they have on the
+    head."""
     far = np.linalg.norm((V - skeleton.positions[skeleton.index(ARM + "_r")]) * [1, FLAT, 1], axis=1)
     near = _step((REACHES - far) / RUNS) * _step(-V[:, 0] / MIDDLE) * (1 - still)
+    patch = unfold._Patch(V, F, near)
+    even = patch.evening(V[patch.at], EVEN)
+    held = {name: even(_held(W[patch.at], skeleton, name)) for name in BENT}
     for name, (low, high) in BENT.items():
-        near *= _step((high - _held(W, skeleton, name)) / (high - low))
-    return unfold._Patch(V, F, near)
+        near[patch.at] *= _step((high - held[name]) / (high - low))
+    face = np.zeros(len(V))
+    face[patch.at] = held["head"]
+    patch = unfold._Patch(V, F, near)
+    patch.face = face[patch.at]
+    return patch
 
 
 def _held(W, skeleton, name):
@@ -116,13 +127,15 @@ class _Arms:
         beside = coo_matrix((np.ones(len(i)), (i, j)), shape=(len(rest), len(rest))).tocsr()
         self.beside = (identity(len(rest)) - diags(1 / np.asarray(beside.sum(axis=1)).ravel()) @ beside).tocsr()
         area = np.bincount(patch.F.ravel(), np.repeat(meshops.face_areas(rest, patch.F) / 3, 3), len(rest))
-        face = _held(w, skeleton, "head")
         self.firm = LAID * np.maximum(area, POINT) * np.clip(2 * patch.near, 0, 1)
-        self.firm *= _step((FACE[1] - face) / (FACE[1] - FACE[0]))
+        self.firm *= _step((FACE[1] - patch.face) / (FACE[1] - FACE[0]))
         self.stay = area * (KEPT * np.where(self.up, 0, 1)[:, None] * patch.near + KEPT * (1 - patch.near) ** 4) + 1e-9
         self.small = SMALL * area[patch.near > 0].mean() * count
         rough = ROUGH / LAID * self.firm
         self.rough = (self.beside.T @ diags(rough) @ self.beside).tocsr()  # what differs from the mean round it
+        # towards the head, where that surface does not count, points go as those round them do
+        along = ROUGH * np.maximum(area, POINT) * _step((patch.face - FACE[0]) / (FACE[1] - FACE[0]))
+        self.along = (self.beside.T @ diags(along) @ self.beside).tocsr()
         near = patch.at[patch.near > 0]
 
         def filled(m):
@@ -195,15 +208,14 @@ class _Search:
         hold, way, off = np.zeros((count, n)), np.zeros(x.shape), np.zeros((count, n))
 
         def one(p):
-            out = None
             if arms.skins[p] is None:  # the skin may slide along the one that the joints give it
                 hold[p], way[p] = arms.firm, arms.outs[p]
                 off[p] = ((x[p] - arms.placed[p]) * way[p]).sum(axis=1)
             else:
                 metres, way[p], here = arms.skins[p](x[p])
                 off[p] = np.clip(metres - arms.hollow, -FARTHEST, FARTHEST)
-                hold[p], out = arms.firm * here, way[p][arms.F].sum(axis=1)
-            stiff, slopes[p] = arms.sheet.asked(arms.slopes @ x[p], out)
+                hold[p] = arms.firm * here
+            stiff, slopes[p] = arms.sheet.asked(arms.slopes @ x[p], way[p][arms.F].sum(axis=1))
             firm[p] = np.repeat(stiff * arms.sheet.area, 2)
 
         self.each(lambda part: [one(p) for p in range(part.start, part.stop)])
@@ -231,6 +243,7 @@ class _Search:
             def some(part):
                 x = arms.moved(D, part)
                 force = _each(arms.back, firm[part][..., None] * _each(arms.slopes, x)) + arms.stay[part][..., None] * x
+                force += _each(arms.along, x)
                 return arms.asks(force + held(part, (way[part] * x).sum(axis=2)), part)
 
             return sum(self.each(some)) + arms.small * D
@@ -253,7 +266,7 @@ class _Search:
         """The inverse of what a point's own morphs ask, without those round it."""
         arms, squares = self.arms, self.arms.back.multiply(self.arms.back).tocsr()
         n, count = arms.placed.shape[1], arms.much.shape[1]
-        own = (squares @ firm.T).T + arms.stay
+        own = (squares @ firm.T).T + arms.stay + arms.along.diagonal()
 
         def some(part):
             block = own[part][..., None, None] * np.eye(3)
@@ -364,11 +377,11 @@ def _turned(patch, V, ways, W, D, skeleton, matrices):
 
 def of_layer(skeleton, moves, turns):
     """The morphs of a layer, from what its points and their normals gain (n, morphs, 3): of each the points that it
-    moves by a hundredth of a millimetre or more."""
+    moves by a twentieth of a millimetre or more, or whose normals it turns by some 0.3 degrees."""
     out = []
     for k, rule in enumerate(rules(skeleton, "_r") + rules(skeleton, "_l")):
         joint, _, row, column = rule
-        at = np.flatnonzero((np.abs(moves[:, k]) > 1e-5).any(axis=1) | (np.abs(turns[:, k]) > 1e-3).any(axis=1))
+        at = np.flatnonzero((np.abs(moves[:, k]) > 5e-5).any(axis=1) | (np.abs(turns[:, k]) > 5e-3).any(axis=1))
         out.append(model.Morph(f"{skeleton.names[joint]}_{row}{column}", rule, at.astype(np.uint32),
                                moves[at, k].astype(np.float32), turns[at, k].astype(np.float32)))  # fmt: skip
     return out

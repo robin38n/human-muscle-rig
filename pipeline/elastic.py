@@ -13,6 +13,7 @@ from scipy.sparse import csr_matrix
 REST = 0.9  # share of its length at rest that skin has without load
 FREE, STIFF, MOST = 0.35, 6.0, 2.5  # stretched beyond FREE its cost grows by STIFF times the square of that, up to MOST
 LEAST, FIRM = 0.5, 6.0  # share of its length under which a face resists so much more firmly
+TURNED = 10.0  # times that a face counts more that lies inside out: small ones stayed so, a lap at the armpit's end
 THIN = 0.0004  # metres that a face counts as high at least: at rest some in the closed armpit are next to nothing
 
 
@@ -57,8 +58,9 @@ class Sheet:
         ways = np.stack([np.cos(turn), np.sin(turn)], axis=1), np.stack([-np.sin(turn), np.cos(turn)], axis=1)
         costs = [_cost(t) for t in times]
         firm = np.maximum(costs[0][1], costs[1][1])
+        counts = np.where(times[1] < 0, TURNED, 1)
         goes = 0
         for t, (slope, _), way in zip(times, costs, ways):
             share = (t - slope / (2 * firm)) / np.where(np.abs(t) < 1e-6, np.where(t < 0, -1e-6, 1e-6), t)
             goes = goes + share[:, None, None] * way[:, :, None] * way[:, None, :]
-        return firm, (goes @ J).reshape(-1, 3)
+        return counts * firm, (goes @ J).reshape(-1, 3)

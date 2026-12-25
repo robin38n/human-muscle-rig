@@ -35,8 +35,10 @@ def test_what_a_face_asks_for_draws_it_together_and_turns_it_back():
     _, asked = sheet.asked(slopes, out)
     long, wide = (np.abs(asked[:, k]).max() / np.abs(slopes[:, k]).max() for k in (0, 1))
     assert long < 1 and abs(wide - elastic.REST) < 0.1
-    _, asked = sheet.asked(sheet.slopes @ (V * [-1, 1, 1]), out)  # lying inside out
+    turned = sheet.slopes @ (V * [-1, 1, 1])  # lying inside out
+    firm, asked = sheet.asked(turned, out)
     assert (np.cross(asked[0::2], asked[1::2])[:, 2] > 0).all()
+    assert (firm > 5 * sheet.asked(turned)[0]).all()  # and that counts for more, or small ones stay so
 
 
 def test_drawn_out_between_two_ends_every_face_takes_its_share_whatever_its_size():
