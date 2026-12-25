@@ -41,6 +41,7 @@ describe("the keys on the stage", () => {
       expect(stageKey(key(h, { shiftKey: true }))).toEqual({ showAll: true });
     }
     for (const i of ["i", "I"]) expect(stageKey(key(i))).toEqual({ isolate: true });
+    for (const r of ["r", "R"]) expect(stageKey(key(r))).toEqual({ resetAll: true });
     expect(stageKey(key("?", { shiftKey: true }))).toEqual({ help: true });
   });
 

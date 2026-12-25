@@ -5,8 +5,8 @@
   import { onMac } from "./stagekeys";
   import { tip } from "./tip";
 
-  // The six sides, fit, reset and the view before, two by two, each naming its key on the stage: in the View menu, and near
-  // the head of a phone's View tab, as the model's axes go there while a sheet is open.
+  // The six sides, fit, reset, the view before and all reset, two by two, each naming its key on the stage: in the View
+  // menu, and near the head of a phone's View tab, as the model's axes go there while a sheet is open.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const mac = onMac();
@@ -25,10 +25,14 @@
       onclick={() => !off && viewer.navigate(k.action)}
       use:tip={id === "frame" ? { note: t(lang, k.label) } : null}
     >
-      <span>{t(lang, id === "frame" ? "fit" : id === "reset" ? "resetShort" : k.label)}</span>
+      <span>{t(lang, id === "frame" ? "fit" : k.label)}</span>
       <kbd aria-hidden="true">{k.keys.map((c) => keyText(c, mac)).join(" ")}</kbd>
     </button>
   {/each}
+  <button aria-keyshortcuts="R" onclick={() => viewer.resetAll()} use:tip={{ note: t(lang, "resetAllNote") }}>
+    <span>{t(lang, "resetAll")}</span>
+    <kbd aria-hidden="true">R</kbd>
+  </button>
 </div>
 
 <style>

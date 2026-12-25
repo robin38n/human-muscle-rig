@@ -14,6 +14,7 @@ type StageAction =
   | { hide: true }
   | { isolate: true }
   | { showAll: true }
+  | { resetAll: true }
   | { help: true };
 
 interface KeyLike {
@@ -28,8 +29,8 @@ interface KeyLike {
  * The action of a key pressed while the stage has focus, or null for one that is not the lists' (left to the view's
  * keys and the browser): the arrows step through the list shown, PageUp and PageDown by file, Home and End to its
  * ends, Space plays or pauses, "," and "." step a frame, "S" shows the other side, "H" hides what is highlighted or under
- * the pointer and with Shift shows all again, "I" isolates it, "?" opens the help. Without `steps` (the Joints tab is open) the keys that step do nothing: they
- * would replace the pose being shaped.
+ * the pointer and with Shift shows all again, "I" isolates it, "R" resets all, "?" opens the help. Without `steps` (the
+ * Joints tab is open) the keys that step do nothing: they would replace the pose being shaped.
  */
 export function stageKey(e: KeyLike, steps = true): StageAction | null {
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
@@ -51,6 +52,7 @@ export function stageKey(e: KeyLike, steps = true): StageAction | null {
   if (e.key === "," || e.key === ".") return { frame: e.key === "," ? -1 : 1 };
   if (e.key.toUpperCase() === "S") return { otherSide: true };
   if (e.key.toUpperCase() === "I") return { isolate: true };
+  if (e.key.toUpperCase() === "R") return { resetAll: true };
   return null;
 }
 
@@ -134,6 +136,7 @@ export function keyRows(mac: boolean): { title: Key; note?: Key; rows: KeyRow[] 
         { keys: ["I"], label: "keyIsolate" },
         { keys: [mac ? "⇧ H" : "Shift H"], label: "keyShowAll" },
         { keys: ["Esc"], label: "keyBack" },
+        { keys: ["R"], label: "keyResetAll" },
         { keys: ["?"], label: "keyHelp" },
       ],
     },

@@ -13,6 +13,7 @@ const base: Seen = {
   highlight: 0,
   hidden: 0,
   mode: "normal",
+  resets: 0,
   file: null,
 };
 const said = (was: Partial<Seen>, now: Partial<Seen>, lang: "en" | "de" = "en") =>
@@ -62,6 +63,7 @@ describe("what the status region says", () => {
       "Nichts ausgeblendet",
       "Darstellung: Röntgen",
     ]);
+    expect(said({ highlight: 1, hidden: 2, mode: "isolate", otherSide: true }, { resets: 1 })).toEqual(["All reset"]);
   });
 
   it("counts what is highlighted, and names the file opened or closed", () => {

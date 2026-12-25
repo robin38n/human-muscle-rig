@@ -18,17 +18,19 @@ export interface Seen {
   highlight: number; // structures highlighted
   hidden: number; // structures taken away
   mode: Mode;
+  resets: number; // how often all was reset
   file: string | null; // the motion file open
 }
 
 /** A message by what it is about: a later one of the same kind takes the place of one not yet said. */
 type News = [
-  kind: "body" | "shown" | "play" | "side" | "load" | "fail" | "highlight" | "hidden" | "mode" | "file",
+  kind: "body" | "shown" | "play" | "side" | "load" | "fail" | "highlight" | "hidden" | "mode" | "reset" | "file",
   text: string,
 ];
 
 /** What changed from `was` to `now`, in words. */
 export function news(lang: Lang, was: Seen, now: Seen): News[] {
+  if (now.resets !== was.resets) return [["reset", t(lang, "sayAllReset")]]; // which says the rest
   const out: News[] = [];
   if (now.body !== was.body) {
     out.push(["body", figureName(lang, now.body)]);

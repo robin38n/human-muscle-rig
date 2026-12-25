@@ -45,6 +45,7 @@
       highlight: viewer.highlight.size,
       hidden: viewer.hidden.size,
       mode: viewer.mode,
+      resets: viewer.resets,
       file: viewer.figure.opened?.name ?? null,
     };
     const lang = untrack(() => viewer.lang);

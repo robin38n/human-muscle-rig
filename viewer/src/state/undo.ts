@@ -20,6 +20,11 @@ export interface Drawn {
   highlight: ReadonlySet<number>;
   hidden: ReadonlySet<number>;
   mode: Mode;
+  opacity: number;
+  layers: Record<string, boolean>;
+  useShown: boolean;
+  stretchShown: boolean;
+  otherSide: boolean;
 }
 
 /** What the Viewer does for the history: it says how things stand, and puts them back. */

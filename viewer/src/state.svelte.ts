@@ -41,6 +41,7 @@ const PARALLEL_KEY = "hmr.parallel";
 const RESTS = 0.09; // seconds the pointer rests on the figure before the name of what is there shows
 const AGAIN = 0.12; // and before it is asked again as the figure moves under it
 const LEAP = 0.32; // seconds a figure takes to where a single edit of its pose puts it
+const OPACITY = 0.22; // of the X-ray veil at first
 
 /** How fast a clip runs at a share of the figure's way to it: it begins as the figure arrives, not before. */
 const begun = (share: number) => THREE.MathUtils.smoothstep(share, 0.6, 1);
@@ -64,7 +65,7 @@ interface Kept {
  */
 export class Viewer {
   mode = $state<Mode>("normal");
-  opacity = $state(0.22);
+  opacity = $state(OPACITY);
   /** In X-ray a click selects the frontmost structure, soft tissue included; off: only what is drawn solid. */
   xrayPick = $state(saved(XRAY_PICK_KEY, ["0", "1"], "0") === "1");
   /** What a two-finger scroll on the stage does; a mouse wheel's notch zooms either way (engine/navigate.ts). */
@@ -81,6 +82,8 @@ export class Viewer {
    * were not pointed at on the figure, `from` has the focus back: the row or chip that has their `name`, or the figure.
    */
   asked = $state.raw<{ cells: number[]; x: number; y: number; name?: string; from?: HTMLElement } | null>(null);
+  /** Counts how often all was reset (`resetAll`), for the status region. */
+  resets = $state(0);
   /** The side the picture shows, in radians (engine/sight.ts), for the axes that show it too. */
   side = $state.raw<Side>({ azimuth: 0, elevation: 0 });
   /** The picture is without perspective. */
@@ -221,7 +224,7 @@ export class Viewer {
       show: (variant, compare) => this.#show(variant, compare),
       applyLook: () => this.#applyLook(),
     });
-    this.layers = Object.fromEntries(this.figure.meta.layers.map((l) => [l.id, !l.cover])); // the cover only when asked
+    this.layers = this.#firstLayers();
     this.#applyLook();
     look.watchSystemTheme(() => this.#applyLook());
     this.setMode("normal");
@@ -521,13 +524,39 @@ export class Viewer {
   }
 
   #drawn(parts: (keyof Drawn)[]): Partial<Drawn> {
-    return Object.fromEntries(parts.map((part) => [part, this[part]]));
+    return Object.fromEntries(parts.map((part) => [part, part === "layers" ? { ...this.layers } : this[part]]));
   }
 
-  #redraw({ highlight, hidden, mode }: Partial<Drawn>) {
+  #redraw({ highlight, hidden, mode = this.mode, opacity, layers, ...shows }: Partial<Drawn>) {
     if (highlight) this.setHighlight(highlight);
-    if (mode && this.modes.includes(mode)) this.setMode(mode);
+    if (layers) this.setLayers(layers);
+    if (this.modes.includes(mode) && (mode !== this.mode || opacity !== undefined)) this.setMode(mode, opacity);
     if (hidden) this.setHidden(hidden);
+    if (shows.useShown !== undefined) this.setUseShown(shows.useShown);
+    if (shows.stretchShown !== undefined) this.setStretchShown(shows.stretchShown);
+    if (shows.otherSide !== undefined) this.setOtherSide(shows.otherSide);
+  }
+
+  // The layers of a first visit: the cover only when asked for.
+  #firstLayers(): Record<string, boolean> {
+    return Object.fromEntries(this.figure.meta.layers.map((l) => [l.id, !l.cover]));
+  }
+
+  /**
+   * What is drawn, and the view of it, as at a first visit. What was chosen to look at stays, the pose or clip, the body,
+   * the model and the files, and so does what is remembered. Undo gives back all but the view, "previous" the view.
+   */
+  resetAll() {
+    const first: Drawn = {
+      ...{ highlight: new Set(), hidden: new Set(), mode: "normal", opacity: OPACITY, layers: this.#firstLayers() },
+      ...{ useShown: false, stretchShown: false, otherSide: false },
+    };
+    const told = (value: unknown) => JSON.stringify(value instanceof Set ? [...value] : value);
+    const parts = (Object.keys(first) as (keyof Drawn)[]).filter((part) => told(this[part]) !== told(first[part]));
+    if (parts.length) this.#keepDrawn(...parts);
+    this.#redraw(Object.fromEntries(parts.map((part) => [part, first[part]])));
+    this.resetView();
+    this.resets++;
   }
 
   setStretchShown(on: boolean) {

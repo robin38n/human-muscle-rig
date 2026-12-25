@@ -499,6 +499,39 @@ describe.skipIf(!meta)("what the panel and the keys ask of the viewer", () => {
     expect(v.figure.clip).toBeNull();
   });
 
+  it("resets all to a first visit but what was chosen to look at, and gives back all but the view in one step", () => {
+    const { v, view } = viewer(m);
+    const { v: first, view: start } = viewer(m);
+    for (const each of [v, first]) {
+      void each.selectClip("turn");
+      each.scrub(1);
+    }
+    first.resetView();
+    v.setTheme("dark");
+    v.setHead("plain", false);
+    v.setHighlight([cellOf(m, "rectus_abdominis_r")]);
+    v.setHidden([cellOf(m, "soleus_r"), cellOf(m, "soleus_l")]);
+    v.setMode("xray", 0.6);
+    v.setLayers({ skin: true, bones: false });
+    v.setUseShown(true);
+    v.setOtherSide(true);
+    v.navigate({ kind: "orbit", left: 1, up: 0.3 });
+    const drawn = ({ highlight, hidden, mode, opacity, layers, useShown, stretchShown, otherSide }: Viewer) => ({
+      ...{ highlight: [...highlight], hidden: [...hidden], mode, opacity, layers: { ...layers } },
+      ...{ useShown, stretchShown, otherSide },
+    });
+    const looked = ({ figure, head, theme }: Viewer) => [figure.clip, figure.time, figure.variant, head, theme];
+    const [before, chosen] = [drawn(v), looked(v)];
+    v.resetAll();
+    v.resetAll(); // nothing left to reset, and so no step
+    expect(drawn(v)).toEqual(drawn(first));
+    expect(looked(v)).toEqual(chosen);
+    for (const part of ["azimuth", "elevation", "span"] as const) {
+      expect(view.sight[part]).toBeCloseTo(start.sight[part], 3);
+    }
+    expect([v.undo(), drawn(v), v.undo()]).toEqual([true, before, false]);
+  });
+
   it("reads the page in the language chosen, and remembers the tab", () => {
     const stored: Record<string, string> = {};
     vi.stubGlobal("localStorage", {

@@ -4,6 +4,7 @@
   import Focus from "@lucide/svelte/icons/focus";
   import Highlighter from "@lucide/svelte/icons/highlighter";
   import House from "@lucide/svelte/icons/house";
+  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import ScanSearch from "@lucide/svelte/icons/scan-search";
   import { type Component, tick } from "svelte";
   import type { Action } from "svelte/action";
@@ -45,6 +46,7 @@
       ? [
           { label: "wholeFigureView", icon: ScanSearch, hint: "F", run: () => viewer.comeTo([]) },
           { label: "resetView", icon: House, hint: "0", run: () => viewer.resetView() },
+          { label: "resetAll", icon: RotateCcw, hint: "R", run: () => viewer.resetAll() },
         ]
       : [
           {
