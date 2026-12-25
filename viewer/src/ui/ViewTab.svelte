@@ -73,5 +73,6 @@
     </div>
   </section>
   <section><ViewSteps {viewer} /></section>
+  <section><p class="hint">{t(lang, "touchHint")}</p></section>
   <button class="link" aria-haspopup="dialog" onclick={() => (about.open = true)}>{t(lang, "creditShort")}</button>
 </div>

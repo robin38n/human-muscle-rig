@@ -546,6 +546,15 @@ const UI = {
     "Bild verschieben; auch mit der mittleren Taste oder Umschalt",
   ],
   doesZoom: ["Zoom to the pointer; so does a drag with Ctrl", "Zum Zeiger zoomen; auch Ziehen mit Strg"],
+  helpTrackpad: ["On a trackpad", "Auf dem Trackpad"],
+  padShift: ["Shift with it", "Dabei Umschalt"],
+  padPinch: ["Pinch", "Aufziehen"],
+  doesTurnOrZoom: [
+    "Turn the figure or zoom, as set in the View menu",
+    "Figur drehen oder zoomen, wie im Menü Ansicht eingestellt",
+  ],
+  doesPan: ["Move the picture", "Bild verschieben"],
+  doesPinch: ["Zoom to the pointer", "Zum Zeiger zoomen"],
   doesPick: ["Highlight a structure, or no longer", "Struktur hervorheben oder nicht mehr"],
   doesCome: ["Come close to it; beside the figure, show all of it", "Heranholen; neben der Figur alles zeigen"],
   doesAsk: ["Hide it, isolate it and more", "Ausblenden, Isolieren und mehr"],
@@ -587,8 +596,8 @@ const UI = {
   ],
   keyRedo: ["Redo", "Wiederholen"],
   keysHint: [
-    "Drag turns the figure, the wheel zooms to the pointer, a double-click comes close, a right-click shows more.",
-    "Ziehen dreht die Figur, das Mausrad zoomt zum Zeiger, ein Doppelklick holt heran, ein Rechtsklick zeigt mehr.",
+    "Drag turns the figure, the wheel or a pinch zooms, a double-click comes close, a right-click shows more.",
+    "Ziehen dreht die Figur, Mausrad oder Aufziehen zoomt, ein Doppelklick holt heran, ein Rechtsklick zeigt mehr.",
   ],
   keysHintMore: ["Mouse and keys", "Maus und Tasten"],
   touchHint: [

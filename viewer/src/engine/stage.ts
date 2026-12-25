@@ -178,7 +178,12 @@ export function wireStage(canvas: HTMLCanvasElement, input: StageInput) {
     (e) => {
       e.preventDefault();
       if (!input.free() || (pinching && e.ctrlKey)) return;
-      const action = wheelAction(e, input.scrollUse(), notch(e, e.timeStamp), canvas.clientHeight || 1);
+      const action = wheelAction(
+        e,
+        input.scrollUse(),
+        notch(e, e.timeStamp, window.devicePixelRatio),
+        canvas.clientHeight || 1,
+      );
       if (action) input.act(action, false, action.kind === "zoom" && !!action.notch);
     },
     { passive: false },

@@ -174,6 +174,13 @@ describe("the wheel on the stage", () => {
     wheel(-3, 5000);
     expect(acts.map((a) => [a.kind, a.step])).toEqual([["zoom", true], ["orbit", false]]); // prettier-ignore
   });
+
+  it("knows a notch on a screen that Windows draws at 150 %", () => {
+    vi.stubGlobal("window", Object.assign(target(), { devicePixelRatio: 1.5 }));
+    const { acts, canvas } = wired();
+    canvas.send("wheel", { deltaX: 0, deltaY: -66.66666793823242, deltaMode: 0 });
+    expect(acts).toMatchObject([{ kind: "zoom", factor: Math.exp(0.15), step: true }]);
+  });
 });
 
 describe("Safari's pinch", () => {

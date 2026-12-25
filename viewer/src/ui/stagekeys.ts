@@ -92,6 +92,10 @@ export function keyRows(mac: boolean): { title: Key; note?: Key; rows: KeyRow[] 
       ],
     },
     {
+      title: "helpTrackpad",
+      rows: [pointer("scrollUse", "doesTurnOrZoom"), pointer("padShift", "doesPan"), pointer("padPinch", "doesPinch")],
+    },
+    {
       title: "helpLists",
       rows: [
         { keys: [k.up, k.down], label: "keyUpDown" },

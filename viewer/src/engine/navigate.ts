@@ -175,8 +175,9 @@ export function pinchActions(was: { x: number; y: number }[], now: { x: number; 
 const LINE = 16; // pixels a line of wheel delta counts for, as three.js has it
 const PINCH = 0.01; // a pinch's delta is about -100 ln(scale): this follows the fingers
 const PINCH_MOST = 10; // per event, so that Ctrl and a mouse wheel's big notches do not jump
-const SCROLL_ZOOM = 0.003; // two-finger scroll set to zoom: 50 px, or a mouse wheel's notch, by a sixth
-const SCROLL_MOST = 50;
+const SCROLL_ZOOM = 0.003; // two-finger scroll set to zoom, and a mouse wheel's lines: 50 px by a sixth
+const NOTCH_ZOOM = 0.0125; // a wheel's pixels: a slow notch on a Mac, which is 4 of them, by a twentieth
+const ZOOM_MOST = 0.15; // an event, by a sixth: a fast notch, or a whole one on Windows
 const TURN = Math.PI; // radians a scroll over the canvas's height turns: a full turn over two heights
 const TURN_MOST = 100;
 
@@ -188,9 +189,24 @@ function wheelPixels(e: WheelLike, pageHeight: number): { x: number; y: number }
   return { x: e.deltaX * unit, y: e.deltaY * unit };
 }
 
-/** Whether a wheel event looks like a mouse wheel's notch: lines or pages, or a large whole step straight down or up. */
-export function looksLikeNotch(e: WheelLike): boolean {
-  return e.deltaMode !== 0 || (e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50);
+// Pixels of the screen that browsers make of the least notch on a Mac, and of a line of one on Windows (3 a notch).
+const MAC_NOTCH = 4.000244140625;
+const WINDOWS_LINE = 100 / 3;
+
+/**
+ * Whether a wheel event looks like a mouse wheel's notch: straight down or up, in lines or pages, a large whole step, or
+ * one that on the screen, which has `ratio` pixels to each of the page's, is a whole number of a Mac's least notches or
+ * of Windows' lines. A trackpad's steps are none of these: a whole 4 px is off a Mac's notch by more than is let pass.
+ */
+export function looksLikeNotch(e: WheelLike, ratio = 1): boolean {
+  const lines = e.deltaMode !== 0; // asked first, or Firefox gives pixels
+  const step = Math.abs(e.deltaY);
+  if (e.deltaX || !step) return false;
+  const whole = (unit: number) => {
+    const count = (step * ratio) / unit;
+    return Math.abs(count / Math.round(count) - 1) < 1e-5;
+  };
+  return lines || (Number.isInteger(step) && step >= 50) || whole(MAC_NOTCH) || whole(WINDOWS_LINE);
 }
 
 /**
@@ -200,8 +216,8 @@ export function looksLikeNotch(e: WheelLike): boolean {
 export function wheelSense(quiet = 250) {
   let last = -Infinity;
   let notch = false;
-  return (e: WheelLike, now: number): boolean => {
-    if (now - last > quiet) notch = looksLikeNotch(e);
+  return (e: WheelLike, now: number, ratio?: number): boolean => {
+    if (now - last > quiet) notch = looksLikeNotch(e, ratio);
     last = now;
     return notch;
   };
@@ -219,9 +235,8 @@ export function wheelAction(e: WheelLike, use: ScrollUse, notch: boolean, height
   if (e.ctrlKey || e.metaKey) return y ? { kind: "zoom", factor: Math.exp(-clamp(y, PINCH_MOST) * PINCH), at } : null;
   if (e.shiftKey) return x || y ? { kind: "pan", right: x, up: -y, unit: "pixel" } : null;
   if (notch || use === "zoom") {
-    return y
-      ? { kind: "zoom", factor: Math.exp(-clamp(y, SCROLL_MOST) * SCROLL_ZOOM), at, ...(notch && { notch }) }
-      : null;
+    const by = clamp(y * (notch && !e.deltaMode ? NOTCH_ZOOM : SCROLL_ZOOM), ZOOM_MOST);
+    return y ? { kind: "zoom", factor: Math.exp(-by), at, ...(notch && { notch }) } : null;
   }
   if (!x && !y) return null;
   const k = TURN / Math.max(height, TURN_HEIGHT);
