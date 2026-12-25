@@ -18,7 +18,7 @@
   - each finger bends at three joints of its own, about its row's line turned square to the bone it moves, so it bends in its own plane (bent as one row about the knuckle line they wound round the bar like a screw; owner); `fingers_01` to `_03` are chains that give a row one angle;
   - the thumb has `thumb_03`, hinges square to its bones, and `abduction` and `rotation` at its base, so its pad faces the bar;
   - elbow and knee hand their tissue to the in-between joints after the evening out (pronator teres 0.34 → 0.49 of its volume at 140°, at the price of a sharper crease); shoulder, hip and the forearm's twist do not, as they distort more that way;
-  - "limbs out of the trunk" exists because the forearms lay 19.5 mm in the chest unseen by "structures stay apart", which follows only surfaces facing at rest;
+  - "limbs out of the trunk" exists because the forearms lay 19.5 mm in the chest unseen by "structures stay apart", which follows only surfaces facing at rest. A point is read by the trunk's own structures: by the head of triceps on the blade a kneecap 5 cm off the body lay 23 mm in it. And only where the way back into rest keeps its distance from what reads it, or tissue shrunk between two joints takes one in the open 86 mm deep;
   - blade and arm slerped apart leave the keys' path (the hands slid 49 mm), so `chin_up` passes a key halfway (`pass: true`: keys between two stops share one ease on a Catmull-Rom curve of slerps). Rejected: interpolating arm with blade (it changes every clip), a stopping key (the hands halt);
   - a neutral grip passes the deformation check, but this bar would press 12 mm into it.
 - **Open:** arms interpolated with their blades in every clip (the floor clips would need refitting).

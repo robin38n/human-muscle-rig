@@ -31,6 +31,7 @@ CONTACT_LIMITS = dict.fromkeys(("clip", "pose"), 0.035)
 # looks sunk into it. From elbow and knee down a limb only touches the trunk: 10.4 mm where the forearm rests on that
 # flank; an arm drawn in 15 reaches 49 mm with the forearm, which looks wrong.
 LIMB_LIMITS = {"upper": 0.036, "thigh": 0.037, "lower": 0.012}
+TURNED = 0.5  # share by which the way back may change the distance of a limb's point from what it is read by (`Limbs`)
 FILLED = 0.2  # share by which the volume a lattice holds of a closed surface may differ from the surface's own
 # metres further than at rest from what is beneath it at which a point of a broad muscle (`laid` in rig/joints.yaml)
 # stands off it, with the arm of its side over the shoulder and under it, and the share of such points that the inner
@@ -403,8 +404,11 @@ class Limbs:
     lighter one. The full model has no inside of its own, since small muscles of hand and foot have open edges and the
     face lets the outside into the chest. Each cell of the body in the rest pose goes to the trunk or a limb by its
     nearest vertex; the trunk's cells keep their depth below its surface. A posed limb point is taken back
-    into the rest pose by the skinning of the trunk point nearest to it and reads the depth there. Points
-    within `joined` of the limb's joint are left out: there limb and trunk are one piece of tissue. Each
+    into the rest pose by the skinning of the trunk point nearest to it and reads the depth there. By the
+    trunk's own structures alone, those that lie mostly on it: by the head of triceps on the blade a kneecap
+    5 cm off the body lay 23 mm in it. And only where the way back keeps the distance between the two
+    (TURNED): tissue between joints that are turned far apart shrinks, and one 3 cm off was read 86 mm deep.
+    Points within `joined` of the limb's joint are left out: there limb and trunk are one piece of tissue. Each
     point belongs to one part: `upper` (the limb's joint, an upper arm), `thigh` or `lower` (all below it);
     `parts`: {part: which of the points are of it}.
     """
@@ -440,7 +444,9 @@ class Limbs:
         # farther than this from all trunk tissue a point lies outside the trunk: no place in it is deeper
         self.reach = float(self.depth_field.max()) + 0.02
         self.skeleton, self.surface, self.cell = sk, surface, surface.cell
-        self.trunk = near = np.flatnonzero(trunk)[::step]  # enough to find the nearest trunk tissue and how it moved
+        which = np.unique(surface.cell, return_inverse=True)[1]
+        of_trunk = (np.bincount(which, in_limbs > 0.5) / np.bincount(which) < 0.5)[which]
+        self.trunk = near = np.flatnonzero(trunk & of_trunk)[::step]  # enough to find the nearest and how it moved
         self.points, part = np.concatenate(points), np.concatenate(part)
         self.parts = {name: part == name for name in LIMB_LIMITS}
         own = np.concatenate([near, self.points])  # the trunk's vertices, then the limbs'
@@ -477,19 +483,21 @@ class Limbs:
         tree = cKDTree(at, leafsize=32, balanced_tree=False, compact_nodes=False)
         distance, nearest = tree.query(P[close], distance_upper_bound=self.reach)
         near = np.isfinite(distance)
-        close, nearest = close[near], nearest[near]
+        close, nearest, distance = close[near], nearest[near], distance[near]
         # back into the rest pose by the skinning of the trunk's vertex, whose own place it keeps
         turn = (self.carries @ matrices[:, :3, :3].reshape(len(matrices), 9))[nearest].T.reshape(3, 3, -1)
         x, y, z = turn[:, 0], turn[:, 1], turn[:, 2]
         off = (P[close] - at[nearest]).T
         across = _cross(y, z), _cross(z, x), _cross(x, y)
         back = np.stack([_dot(row, off) for row in across], axis=1) / _dot(x, across[0])[:, None]
-        out[close] = depth = self._read(self.surface.V[self.trunk[nearest]] + back)
+        turned = np.abs(np.linalg.norm(back, axis=1) - distance) < TURNED * distance + TIE
+        out[close] = depth = np.where(turned, self._read(self.surface.V[self.trunk[nearest]] + back), 0.0)
         # what `deepest` picks from: of each part the deepest points, and the first of all where a part has none
         top = close == 0
         for part in self.parts.values():
             own = part[close]
             top |= own & (depth > 0) & (depth >= depth[own].max(initial=0.0) - TIE)
+        top &= turned
         if top.any():
             M, _ = self._moved(self.trunk[nearest[top]], matrices)
             _, P = self._moved(self.points[close[top]], matrices)

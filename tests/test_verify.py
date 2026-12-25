@@ -321,7 +321,7 @@ def armed_trunk():
     joints[:, 0] = np.concatenate(Js)
     weights = np.zeros((len(V), 4), np.float32)
     weights[:, 0] = 1.0
-    cell, shade = np.full(len(V), 128, np.uint16), np.ones(len(V), np.float32)
+    cell, shade = np.where(joints[:, 0] > 0, 130, 128).astype(np.uint16), np.ones(len(V), np.float32)
     layer = model.Layer("muscles", V.astype(np.float32), V.astype(np.float32), model.uv_for(cell, shade), joints,
                         weights, np.concatenate(Fs).astype(np.uint32), cell, shade)  # fmt: skip
     return model.Model(sk, {"muscles": layer}, [])
@@ -342,6 +342,22 @@ def test_a_forearm_swung_into_the_trunk_is_measured_and_fails_the_check(tmp_path
     path.write_text("poses:\n  rest: {public: true}\n  reach: {forearm: {flexion: -35}}\n")
     ok, detail = verify.check_limbs(m, [], pose.Motion(m.skeleton, path))
     assert not ok and detail.startswith("pose reach, a limb 6") and "mm in the trunk (limit 12)" in detail
+
+
+def test_a_limb_is_read_by_structures_of_the_trunk_where_their_tissue_keeps_its_distance():
+    m = armed_trunk()
+    layer = m.layers["muscles"]
+    beside = np.flatnonzero((layer.cell == 128) & (layer.V[:, 0] > 0.099))  # the side of the trunk beside the arm
+    layer.joints[beside, 1], layer.weights[beside, :2] = 1, (0.6, 0.4)
+    layer.cell[beside[::7]] = 130  # where a muscle of the arm begins: most of its structure lies on the arm
+    limbs = verify.Limbs(m)
+    assert set(layer.cell[limbs.trunk]) == {128}
+    limbs._read = lambda places: np.full(len(places), 0.05)  # wherever a point is taken back to
+    q = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
+    near = limbs.depth(q) == 0.05
+    assert near.sum() > 1000
+    q[1] = pose.quat((0, 1, 0), 180)  # the arm turned about itself: the tissue between it and the trunk shrinks to 0.2
+    assert (limbs.depth(q)[near] == 0).all()
 
 
 def test_a_body_that_cannot_be_filled_is_refused_not_taken_for_a_hollow_one():
@@ -382,11 +398,13 @@ def test_the_values_that_name_a_frame_are_those_of_the_frame_posed_vertex_by_ver
         near, depth = np.isfinite(distance), np.zeros(len(limbs.points))
         T = M[limbs.trunk[nearest[near]]]
         back = np.linalg.solve(T[:, :3, :3], (P[limbs.points[near]] - T[:, :3, 3])[..., None])[..., 0]
-        depth[near] = limbs._read(back)
+        off = np.linalg.norm(back - V.V[limbs.trunk[nearest[near]]], axis=1)
+        depth[near] = np.where(np.abs(off / distance[near] - 1) < body.TURNED, limbs._read(back), 0)
         assert body.deepest(limbs, depths) == body.deepest(limbs, depth)
         P, Q = (pose.skin(s.V, s.joints, s.weights, matrices) for s in (V, L))
-        cell = np.zeros(len(F), int)
-        assert volume == {128: body._volumes(P, F, cell)[0] / body._volumes(V.V, F, cell)[0]}
+        cell = (V.cell[F[:, 0]] == 130).astype(int)
+        share = body._volumes(P, F, cell) / body._volumes(V.V, F, cell)
+        assert volume == {128: share[0], 130: share[1]}
         moved = np.abs(cKDTree(P).query(Q)[0] - rest)
         assert (k, change) == (moved.argmax(), moved.max())
 
