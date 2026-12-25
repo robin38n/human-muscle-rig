@@ -1,3 +1,4 @@
+import dataclasses
 import pickle
 import subprocess
 import sys
@@ -434,6 +435,34 @@ def test_a_raised_arm_leaves_the_skin_under_the_hair_in_its_place(built):
         under = (hair.query(V)[0] < 0.004) & (V[:, 1] > sk.positions[sk.index("neck_02"), 1])
         joints = np.einsum("nj,jab,nb->na", W, M[:, :3], np.c_[V, np.ones(len(V))])
         assert under.sum() > 1000 and np.linalg.norm(P - joints, axis=1)[under].max() < 0.002
+
+
+def test_a_blade_moved_on_its_own_tears_no_skin(built):
+    """Found with the blade only where the arm sets it, the morphs grew without bounds where a pose moves it: the skin
+    before the shoulder broke into plates, 60 to 170 cm2 of it inside out."""
+    pushed = (
+        {"upper_arm": {"flexion": 51}, "scapula": {"protraction": 20}},
+        {"upper_arm": {"flexion": 115}, "scapula": {"protraction": 18}},
+        {"upper_arm": {"flexion": 80}, "scapula": {"protraction": -18, "elevation": -9}},
+        {"upper_arm": {"abduction": 136, "rotation": -18}, "scapula": {"protraction": 11, "elevation": 13}},
+    )
+    matrices = np.array([drape.matrices(built.skeleton, spec) for spec in pushed])
+    assert max(cover_check.turned_over(built.layers["skin"], built.skeleton)(matrices)) < 10
+
+
+def test_the_check_of_raised_arms_sees_skin_that_a_pose_turns_over():
+    x, y = (a.ravel() for a in np.meshgrid(np.linspace(-0.1, 0.1, 21), np.linspace(-0.1, 0.1, 21)))
+    corner = np.arange(20 * 21).reshape(20, 21)[:, :20].ravel()  # of every square centimetre
+    V = np.column_stack([x, y, np.zeros(len(x))])
+    F = np.concatenate([corner[:, None] + (0, 1, 22), corner[:, None] + (0, 22, 21)])
+    middle = np.flatnonzero((np.abs(x) < 0.015) & (np.abs(y) < 0.015))  # four of them, as an arm turns by 90 degrees
+    turn = model.Morph("", (1, 0, 1, 0), middle.astype(np.uint32), np.float32(V[middle] * [-2, 0, 0]), np.zeros((9, 3)))
+    names = ["spine_05", "upper_arm_r", "upper_arm_l"]
+    sk = SimpleNamespace(names=names, index=names.index, positions=np.array([[0, -0.2, 0], [0, 0, 0], [1, 0, 0]]))
+    M = np.tile(np.eye(4), (2, 3, 1, 1))
+    M[1, 1, :3, :3] = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
+    still, turned = cover_check.turned_over(dataclasses.replace(_layer(V, F), morphs=[turn]), sk)(M)
+    assert still == 0 and 4 <= turned < 12
 
 
 def test_a_packed_file_holds_what_the_morphs_do_to_the_normals(built):

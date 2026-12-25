@@ -135,7 +135,8 @@ def built(request):
 
 def test_each_shoulder_has_its_own_morphs_the_left_the_right_one_s_mirror_image(built):
     skin, sk = built.layers["skin"], built.skeleton
-    assert [morph.name for morph in skin.morphs] == [morph.name for morph in built.layers["fat"].morphs]
+    names = [morph.name for morph in skin.morphs]
+    assert len(set(names)) == len(names) and names == [morph.name for morph in built.layers["fat"].morphs]
     right, left = (drape.matrices(sk, {f"upper_arm_{side}": {"abduction": 120}}) for side in "rl")
     P, Q = pose.skinned(skin, right), pose.skinned(skin, left)
     assert cKDTree(Q * [-1, 1, 1]).query(P)[0].max() < 1e-5

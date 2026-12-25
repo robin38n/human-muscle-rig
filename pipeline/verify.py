@@ -217,7 +217,7 @@ def covered(source, values):
 
 
 def raised(source, values):
-    return check_raised(source.release())
+    return check_raised(source.release(), source.motion)
 
 
 def shoulders(source, values):

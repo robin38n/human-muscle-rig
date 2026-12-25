@@ -5,8 +5,10 @@ it covers them at rest; and under raised arms the skin of armpit and flank share
 from functools import partial
 
 import numpy as np
+from scipy.sparse import csr_matrix
 
-from .. import cover, drape, gpu, pose, rays
+from .. import compact, cover, drape, gpu, pose, rays
+from ..paths import BODIES, ROOT
 from . import body, keep_worst
 
 # share of the rays from the directions an app views from (rays.VIEWED) that meet the layer from behind or something
@@ -93,8 +95,48 @@ RAISED = {name: {"upper_arm": arm} for name, arm in ARMS.items()} | {
 }
 
 
-def check_raised(release):
-    """What raised arms do to the skin (cover.drawn_out)."""
+# cm2 of the skin within so many metres of a shoulder's centre that a pose may turn over: with 10 it looks whole, with
+# 20 it is torn at the armpit
+TURNED, ROUND = 12, 0.24
+
+
+def turned_over(skin, skeleton):
+    """A function that gives for skin matrices (F, J, 4, 4) how many cm2 of the skin round both shoulders lie inside
+    out in each frame: faces that look the other way than the skin round them."""
+    _, first, same = np.unique(skin.V, axis=0, return_index=True, return_inverse=True)  # as one beyond its colours
+    centres = skeleton.positions[[skeleton.index("upper_arm" + side) for side in ("_r", "_l")]]
+    near = (np.linalg.norm(skin.V[:, None] - centres, axis=2) < ROUND).any(axis=1)
+    F = same.reshape(-1)[skin.F[near[skin.F].all(axis=1)].astype(np.int64)]
+    at = csr_matrix((np.ones(F.size), F.ravel(), np.arange(len(F) + 1) * 3), shape=(len(F), len(first)))
+    beside, corners = at.T.tocsr(), first[F]
+    posed = pose.Skinned(skeleton, skin.V, skin.joints, skin.weights, skin.morphs)
+
+    def area(P):
+        a, b, c = P[corners].transpose(1, 0, 2)
+        looks = np.cross(b - a, c - a) / 2
+        round_ = looks
+        for _ in range(4):
+            round_ = at @ (beside @ round_)
+        return 1e4 * np.linalg.norm(looks[(looks * round_).sum(axis=1) < 0], axis=1).sum()
+
+    return lambda matrices: [area(P) for P in posed.each(matrices)]
+
+
+def _moves(skeleton):
+    """{clip and frame: local rotations} of the moves of motion/ on this body, as they were baked."""
+    folder, out = ROOT / "motion" / ("" if skeleton.body == BODIES[0] else skeleton.body), {}
+    for path in sorted(folder.glob("*/*.json.deflate")):
+        clip = compact.unpack(path.read_bytes())
+        frames = np.tile(pose.IDENTITY, (clip["frames"], len(skeleton.names), 1))
+        for joint, turns in clip["rotations"].items():
+            frames[:, skeleton.index(joint)] = turns
+        out |= {f"{clip['name']} frame {f}": q for f, q in enumerate(frames)}
+    return out
+
+
+def check_raised(release, motion):
+    """What raised arms do to the skin (cover.drawn_out), and how much of it any pose and frame of the examples and of
+    motion/ turns over round the shoulders (turned_over)."""
     skin, sk = release.cover.layers["skin"], release.cover.skeleton
     found = {name: cover.drawn_out(skin, drape.matrices(sk, spec)) for name, spec in RAISED.items()}
     parts, ok = [], True
@@ -102,4 +144,11 @@ def check_raised(release):
         worst = max(found, key=lambda name: found[name][k])
         ok &= found[worst][k] <= limit
         parts.append(f"{found[worst][k]:.2%} {what} ({worst}; limit {limit:.2%})")
-    return ok, f"arms raised {len(RAISED)} ways: at most " + ", ".join(parts)
+    frames = {f"pose {name}": motion.local(name)[0] for name in motion.poses} | _moves(sk)
+    frames |= {f"{clip['name']} frame {f}": q for clip in release.clips for f, q in enumerate(clip["rotations"])}
+    over = dict(zip(frames, body.each_frame(sk, list(frames.values()), turned_over(skin, sk))))
+    worst = max(over, key=over.get)
+    return ok and over[worst] <= TURNED, (
+        f"arms raised {len(RAISED)} ways: at most " + ", ".join(parts) + f"; {len(frames)} poses and frames: at most "
+        f"{over[worst]:.0f} cm2 round the shoulders turned over ({worst}; limit {TURNED})"
+    )

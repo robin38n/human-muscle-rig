@@ -7,12 +7,13 @@ takes: an entry of one joint's rotation against another's, less the entry at res
 search never saw as well, and as they are plain functions of the pose nothing jumps where one key pose would give way to
 the next.
 
-All of them are found at once, over arms all round the shoulder (`shaped` in rig/drape.yaml), each over the easy range
-of its turn. With them the skin of every raised arm is an elastic sheet (elastic.py) that lies on what a ball sees of
-the skin as its joints have it (outline.Filled): what lay deep in a fold comes to lie on the ball's surface, and what
-the fold lacks in skin comes from all round it, down to the waist and the elbow. An arm that hangs, or is held forward
-or behind the body, keeps the surface that its joints give it, as there arm and chest press the armpit closed: its skin
-may slide along that.
+All of them are found at once, over arms all round the shoulder (`shaped` in rig/drape.yaml), half of them with the
+blade moved on its own, as a push forwards or a shrug does: found over arms that set their blade themselves, the morphs
+grew without bounds wherever a pose moved it. With them the skin of every raised arm is an elastic sheet (elastic.py)
+that lies on what a ball sees of the skin as its joints have it (outline.Filled): what lay deep in a fold comes to lie
+on the ball's surface, and what the fold lacks in skin comes from all round it, down to the waist and the elbow. An arm
+that hangs, or is held forward or behind the body, keeps the surface that its joints give it, as there arm and chest
+press the armpit closed: its skin may slide along that.
 """
 
 import numpy as np
@@ -21,14 +22,14 @@ from scipy.sparse import coo_matrix, diags, identity
 
 from . import drape, elastic, meshops, model, outline, parallel, pose, unfold
 
-# (joint, row, column) of the entries that they go by, as the chest sees them. Of the 18 mm that the arms ask for the
-# arm's own nine left 5.5, these thirteen leave 2.4: the joints on the way there turn by a third and by two thirds of
-# it, and so tell the last of the way up from an arm held forward, and that from one behind the body
-RULES = (("upper_arm", 0, 1), ("upper_arm", 0, 2), ("upper_arm", 1, 1), ("upper_arm", 1, 2), ("upper_arm", 2, 0),
-         ("upper_arm_ease1", 0, 0), ("upper_arm_ease1", 0, 2), ("upper_arm_ease1", 1, 2), ("upper_arm_ease1", 2, 0),
-         ("upper_arm_ease2", 0, 1), ("upper_arm_ease2", 0, 2), ("upper_arm_ease2", 1, 2), ("upper_arm_ease2", 2, 0),
-         )  # fmt: skip
-ARM, CHEST = "upper_arm", "spine_05"
+ARM, CHEST, BLADE = "upper_arm", "spine_05", "scapula"
+# (joint, the one that sees it, row, column) of the entries that they go by: of all those of the arm, of the joints on
+# the way there, which turn by a third and by two thirds of it, and of the blade the ones that best serve an arm that
+# the search has not seen (ADR 44)
+RULES = (("upper_arm", CHEST, 1, 0), ("upper_arm", CHEST, 1, 2), ("upper_arm", BLADE, 0, 1), ("upper_arm", BLADE, 2, 1),
+         ("upper_arm", BLADE, 2, 2), ("upper_arm_ease1", CHEST, 1, 1), ("upper_arm_ease1", CHEST, 2, 2),
+         ("upper_arm_ease1", BLADE, 0, 1), ("upper_arm_ease1", BLADE, 2, 1), ("upper_arm_ease1", BLADE, 2, 2),
+         ("upper_arm_ease2", CHEST, 0, 1), ("upper_arm_ease2", CHEST, 2, 2), ("scapula", CHEST, 0, 0))  # fmt: skip
 # metres from the shoulder, of which those up and down count less, and from the midline, over which it runs out
 REACHES, RUNS, FLAT, MIDDLE = 0.34, 0.10, 0.75, 0.02
 BENT = {"forearm_r": (0.0, 0.3), "head": (0.1, 0.5)}  # and with a point's weight on what turns by itself, that
@@ -37,8 +38,8 @@ EVEN = 0.012  # evened out over so many metres of the skin: from point to point 
 # second, than the last
 UP, ASIDE, LOW = 0.0, 0.7, -0.4
 # per square metre: what it costs beside a stretch that the skin lies off the surface it is to lie on, that it slides
-# where an arm keeps its surface, and that a morph is large
-LAID, KEPT, SMALL = 3e5, 3e3, 0.02
+# where an arm keeps its surface, that a morph is large, and that a blade turned on its own changes what they do
+LAID, KEPT, SMALL, MOVED = 3e5, 3e3, 0.02, 2e4
 ROUGH = 2e6  # and that it lies off it otherwise than the skin round it does, which showed as steps in the outline
 POINT = 3e-5  # square metres of skin that a point stands for there at least: some at the end of the closed fold have
 # next to none, and where a raised arm draws them out they lay in a dent
@@ -68,14 +69,29 @@ def _step(t):
 
 def rules(skeleton, side):
     """The rules (model.Morph) of the morphs of one side, "_r" or "_l"."""
-    return [(skeleton.index(joint + side), skeleton.index(CHEST), row, column) for joint, row, column in RULES]
+    return [(skeleton.index(joint + side), skeleton.index(other if other == CHEST else other + side), row, column)
+            for joint, other, row, column in RULES]  # fmt: skip
 
 
 def arms():
     """The arms of `shaped` in rig/drape.yaml, as rig/motion/ writes them."""
-    names = ("flexion", "abduction", "horizontal", "rotation")
-    return [{"upper_arm": dict(zip(names, (*place, turn))), "shoulder": {"elevation": raised}}
-            for *place, raised, turns in drape.load()["shaped"] for turn in turns]  # fmt: skip
+    names, out = ("flexion", "abduction", "horizontal", "rotation"), []
+    for *place, raised, turns in drape.load()["shaped"]:
+        for turn, *blade in (turn if isinstance(turn, list) else [turn] for turn in turns):
+            out.append({"upper_arm": dict(zip(names, (*place, turn))), "shoulder": {"elevation": raised},
+                        "scapula": dict(zip(("protraction", "elevation", "upward"), blade))})  # fmt: skip
+    return out
+
+
+def _blades(skeleton):
+    """What a blade that a pose turns on its own (`blades`) changes in what the arms take of the morphs, a row for each
+    arm and turn."""
+    names, own = ("protraction", "elevation", "upward"), []
+    for turn in (None, *drape.load()["blades"]):
+        blade = {} if turn is None else {"scapula": dict(zip(names, turn))}
+        own.append(np.array([drape.matrices(skeleton, {**arm, "scapula": {}} | blade) for arm in arms()]))
+    still, *moved = (pose.morph_weights(rules(skeleton, "_r"), M) for M in own)
+    return np.concatenate([m - still for m in moved])
 
 
 def _raised(skeleton, matrices):
@@ -111,7 +127,8 @@ def _held(W, skeleton, name):
 class _Arms:
     """What each of the arms asks of the points of the patch: `matrices` their skin matrices."""
 
-    def __init__(self, patch, V, F, W, skeleton, matrices):
+    def __init__(self, patch, V, F, W, skeleton, matrices, moved=None):
+        """`moved`: what a blade turned on its own changes in what arms take of the morphs (_blades)."""
         M = np.asarray(matrices)
         self.up, count = _raised(skeleton, M), len(M)
         w, rest = W[patch.at], V[patch.at]
@@ -130,7 +147,11 @@ class _Arms:
         self.firm = LAID * np.maximum(area, POINT) * np.clip(2 * patch.near, 0, 1)
         self.firm *= _step((FACE[1] - patch.face) / (FACE[1] - FACE[0]))
         self.stay = area * (KEPT * np.where(self.up, 0, 1)[:, None] * patch.near + KEPT * (1 - patch.near) ** 4) + 1e-9
-        self.small = SMALL * area[patch.near > 0].mean() * count
+        self.small = SMALL * np.eye(len(self.scale))
+        if moved is not None:
+            moved = moved / self.scale
+            self.small += MOVED * moved.T @ moved / len(moved)
+        self.small *= area[patch.near > 0].mean() * count
         rough = ROUGH / LAID * self.firm
         self.rough = (self.beside.T @ diags(rough) @ self.beside).tocsr()  # what differs from the mean round it
         # towards the head, where that surface does not count, points go as those round them do
@@ -199,6 +220,7 @@ class _Search:
         if alone:
             count, n = len(arms.placed), arms.placed.shape[1]
             arms.much, arms.scale, arms.turns = np.eye(count), np.ones(count), np.tile(np.eye(3), (count, n, 1, 1))
+            arms.small = arms.small[0, 0] * np.eye(count)
 
     def pulled(self, x):
         """At the points x (p, n, 3): how firm every face is and the slopes it would have (elastic.Sheet.asked), and how
@@ -246,7 +268,7 @@ class _Search:
                 force += _each(arms.along, x)
                 return arms.asks(force + held(part, (way[part] * x).sum(axis=2)), part)
 
-            return sum(self.each(some)) + arms.small * D
+            return sum(self.each(some)) + np.einsum("kl,nla->nka", arms.small, D)
 
         block = self.blocks(firm, hold + there * arms.rough.diagonal(), way)
         near = lambda r: (block @ r.reshape(len(r), -1, 1)).reshape(r.shape)  # noqa: E731
@@ -276,7 +298,7 @@ class _Search:
             return (pairs.T @ block.reshape(len(block), -1)).reshape(count, count, n, 3, 3)
 
         block = sum(self.each(some)).transpose(2, 0, 3, 1, 4).reshape(n, 3 * count, -1)
-        return np.linalg.inv(block * arms.free[:, None, None] ** 2 + arms.small * np.eye(3 * count))
+        return np.linalg.inv(block * arms.free[:, None, None] ** 2 + np.kron(arms.small, np.eye(3)))
 
     def run(self):
         """The morphs (n, morphs, 3), and how far off the surfaces that the arms ask for the skin lies without and with
@@ -338,12 +360,12 @@ def fitted(V, F, ways, W, still, mirror, skeleton, log=print):
     way out of the posed skin: [metres, *directions], each (n, morphs, 3). `still`: how far each point goes with what
     lies beneath it, as her breasts do with the ribs: there a raised arm draws no skin over them."""
     patch, M = _patch(V, F, W, skeleton, still), np.array([drape.matrices(skeleton, spec) for spec in arms()])
-    D, before, after = _Search(_Arms(patch, V, F, W, skeleton, M)).run()
+    D, before, after = _Search(_Arms(patch, V, F, W, skeleton, M, _blades(skeleton))).run()
     log(f"skin of {len(M)} arms: the raised ones' {before * 1000:.1f} mm off where it is to lie, with its morphs "
         f"{after * 1000:.1f}")  # fmt: skip
     turns = _turned(patch, V, ways, W, D, skeleton, M)
     out = np.zeros((1 + len(ways), len(V), 2 * len(RULES), 3))
-    signs = np.array([(-1.0) ** ((row == 0) + (column == 0)) for _, row, column in RULES])
+    signs = np.array([(-1.0) ** ((row == 0) + (column == 0)) for *_, row, column in RULES])
     left = mirror[patch.at]
     for whole, part in zip(out, (D, *turns)):
         whole[patch.at, : len(RULES)] = part
@@ -380,8 +402,9 @@ def of_layer(skeleton, moves, turns):
     moves by a twentieth of a millimetre or more, or whose normals it turns by some 0.3 degrees."""
     out = []
     for k, rule in enumerate(rules(skeleton, "_r") + rules(skeleton, "_l")):
-        joint, _, row, column = rule
+        joint, other, row, column = rule
+        by = "" if skeleton.names[other] == CHEST else "_blade"  # the chest may see the same entry
         at = np.flatnonzero((np.abs(moves[:, k]) > 5e-5).any(axis=1) | (np.abs(turns[:, k]) > 5e-3).any(axis=1))
-        out.append(model.Morph(f"{skeleton.names[joint]}_{row}{column}", rule, at.astype(np.uint32),
+        out.append(model.Morph(f"{skeleton.names[joint]}_{row}{column}{by}", rule, at.astype(np.uint32),
                                moves[at, k].astype(np.float32), turns[at, k].astype(np.float32)))  # fmt: skip
     return out
