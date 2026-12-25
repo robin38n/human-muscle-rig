@@ -324,7 +324,7 @@ class Fit:
         self.even = self._even()
         self.put = sk.offsets[0] - size * him_offset  # from his root joint at her size to hers, as both are put down
         self.x = np.zeros(len(self.free) + 6 * len(self.seen))
-        self.rules = limits.Together(sk)
+        self.rules, self.ruled = limits.Together(sk), False
         self.over = [size * touch.over for touch in self.seen]  # where the centre of mass is to lie
         resting = {name for touch in self.seen for name, *_, rests in touch.held if rests}
         self.under = {name: her.under(her.motion.anchors[name]) for name in resting}
@@ -441,6 +441,8 @@ class Fit:
         had = np.maximum(past([self.base])[0] + inside, 0.0)
 
         def ruled(poses):
+            if not self.ruled:
+                return np.zeros((len(poses), len(unit)))
             return np.maximum(past(poses) + inside - had, 0.0) / unit
 
         def owns(x):
@@ -482,6 +484,11 @@ class Fit:
             return J
 
         self.x = _least(residual, self.x, slope, bounds)
+        # the rules join in where a solve ends past one: from within one their rows do not say where it begins, and a
+        # step over it and back took the solve's rounds
+        if not self.ruled and (past([self.local(self.x[:n])[1]])[0] + inside > had + RULED * (~contact)).any():
+            self.ruled = True
+            self.x = _least(residual, self.x, slope, bounds)
 
     def _wrong(self):
         """What a solve left wrong, put right for the next: the skin that came to lie deeper than it may is watched, and
