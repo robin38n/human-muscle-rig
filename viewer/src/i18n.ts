@@ -532,8 +532,8 @@ const UI = {
   helpLists: ["In a list", "In einer Liste"],
   helpStage: ["On the figure", "Auf der Figur"],
   helpStageNote: [
-    "Click the figure or move to it with Tab first. While Joints is open, the keys that change the pose do nothing.",
-    "Zuerst die Figur anklicken oder mit Tab ansteuern. Solange Gelenke offen ist, tun die Tasten, die die Pose wechseln, nichts.",
+    "They work from the start. After using the panel, click the figure or a tool over it, or go there with Tab. While Joints is open, the keys that change the pose do nothing.",
+    "Sie wirken von Anfang an. Nach der Arbeit im Bedienfeld die Figur oder ein Werkzeug über ihr anklicken oder mit Tab ansteuern. Solange Gelenke offen ist, tun die Tasten, die die Pose wechseln, nichts.",
   ],
   helpView: ["The view", "Die Ansicht"],
   helpEdit: ["Editing", "Bearbeiten"],

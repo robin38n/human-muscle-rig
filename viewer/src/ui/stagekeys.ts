@@ -52,6 +52,17 @@ export function stageKey(e: KeyLike, steps = true): StageAction | null {
   return null;
 }
 
+/**
+ * Whether a control over the stage that has the focus uses a key itself; any other goes to the figure. A slider moves by
+ * the arrows, Home, End and the page keys, a button or a box acts by Space and Enter, and the plain arrows go along the
+ * buttons.
+ */
+export function ownKey({ key, shiftKey, altKey }: KeyLike, slider: boolean): boolean {
+  if (key === " ") return !slider;
+  if (/^(Arrow|Home|End|Page)/.test(key)) return slider || !(shiftKey || altKey);
+  return key === "Enter" || key === "Escape" || key === "Tab";
+}
+
 /** A row of the help: the keys, each shown as a key cap, or what the pointer does (`press`), and what that is for. */
 interface KeyRow {
   keys: string[];

@@ -180,6 +180,10 @@ button:disabled {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
+/* the figure has the focus from the start and keeps it as the mouse is used (ui/figurekeys.ts) */
+#view.by-mouse {
+  outline: none;
+}
 svg.lucide {
   flex: none;
 }

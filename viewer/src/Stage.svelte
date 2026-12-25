@@ -7,6 +7,7 @@
   import { untrack } from "svelte";
   import { type Key, clipName, poseName, t } from "./i18n";
   import type { Viewer } from "./state.svelte";
+  import { figureKeys } from "./ui/figurekeys";
   import { Fold } from "./ui/fold";
   import { FullScreen } from "./ui/fullscreen";
   import Highlighted from "./ui/Highlighted.svelte";
@@ -133,7 +134,7 @@
 </script>
 
 {#if viewer.uiVisible}
-  <div class="stage" class:quiet bind:this={stage}>
+  <div class="stage" class:quiet bind:this={stage} use:figureKeys={viewer.canvas}>
     <h1 class="sr-only">{t(lang, "pageTitle", { name: viewer.figure.meta.name })}</h1>
     <Overlay {viewer} clear={12 + rail} />
     <!-- what the figure is doing, at the top in the middle, in sight with the rail folded too -->

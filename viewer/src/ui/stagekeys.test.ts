@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keyRows, stageKey } from "./stagekeys";
+import { keyRows, ownKey, stageKey } from "./stagekeys";
 import { TABLES } from "../i18n";
 
 const key = (key: string, mods: Partial<Record<"shiftKey" | "altKey" | "ctrlKey" | "metaKey", boolean>> = {}) => ({
@@ -48,6 +48,17 @@ describe("the keys on the stage", () => {
       for (const k of ["ArrowLeft", "s"]) expect(stageKey(key(k, mods))).toBeNull();
     }
     for (const k of ["1", "0", "+", "-", "=", "f", "F", "Tab", "Escape", "Enter"]) expect(stageKey(key(k))).toBeNull();
+  });
+
+  it("go to the figure from a control over it that has no use for them", () => {
+    for (const slider of [true, false]) {
+      for (const k of ["Tab", "Escape", "Enter", "ArrowLeft", "Home", "PageDown"]) {
+        expect(ownKey(key(k), slider)).toBe(true);
+      }
+      for (const k of ["1", "0", "+", "f", ","]) expect(ownKey(key(k), slider)).toBe(false);
+      expect(ownKey(key(" "), slider)).toBe(!slider); // a button acts by it, a slider leaves it to the player
+      expect(ownKey(key("ArrowLeft", { shiftKey: true }), slider)).toBe(slider); // else it turns the figure
+    }
   });
 
   it("are all named in the help, in both languages", () => {

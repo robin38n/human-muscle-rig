@@ -1,9 +1,9 @@
 // Goes through the built viewer as a desktop and as a phone shows it: the view moved, on the phone by a finger, and gone
 // back to, a muscle picked, a pose shown to its other side and back and on the other body and back, every tab opened, the
 // poses and clips shown (all of them once, on the desktop), each whole in the picture, or refused where the released model
-// is known not to take it, a joint chosen; on the desktop the knobs of the model's axes and the tools over the figure
-// beside the player on short stages. The phone's goes with motion, as most visitors see the viewer. Any error of the page
-// fails it.
+// is known not to take it, a joint chosen; on the desktop the keys of the stage, the knobs of the model's axes and the
+// tools over the figure beside the player on short stages. The phone's goes with motion, as most visitors see the viewer.
+// Any error of the page fails it.
 // CI runs it on the viewer with the model of the last release, which move apart between releases, before the two go
 // online together (docs/adr/viewer-hosting.md).
 // Usage: node tools/viewer-tour.mjs   (VIEWER_BUILT=1: the viewer as it lies in viewer/dist/)
@@ -55,6 +55,31 @@ async function wayBack(page, move) {
 }
 const turnByKey = (page) => page.locator("#view").press("2");
 
+// The keys are the figure's without a press on it, also after one on a tool over it, and on the player's track those that
+// the track has no use for.
+async function keysAtOnce(page) {
+  const shows = async (key, side) => {
+    await page.keyboard.press(key);
+    const azimuth = await page.evaluate(() => window.hmr.state().view.azimuth);
+    if (Math.abs(Math.abs(azimuth) - side) > 0.1) throw new Error(`key ${key} shows ${azimuth}, not ${side}`);
+  };
+  await shows("3", 90);
+  for (const tool of ["reset", "frame", "zoom-in", "use", "use"]) {
+    await page.locator(`:is(.view-tools, .rail) .${tool} > .rail-button`).click();
+    await shows("2", 180);
+  }
+  await page.evaluate(() => window.hmr.setPose({ clip: "squat" }));
+  await page.locator(".transport .range").click();
+  await shows("3", 90);
+  const time = () => page.evaluate(() => window.hmr.state().clip.time);
+  const before = await time();
+  await page.keyboard.press(",");
+  const back = await time();
+  await page.keyboard.press("ArrowRight");
+  if (!(back < before && back < (await time()))) throw new Error("the track's keys do not step or move it");
+  await page.locator(".view-tools .reset > .rail-button").click();
+}
+
 // Every knob of the model's axes shows the figure from the side that its key shows.
 async function knobsLead(page) {
   const view = () =>
@@ -66,7 +91,7 @@ async function knobsLead(page) {
     await drawn(page);
     await page.mouse.click(...(await knobAt(page, side)));
     const shown = await view();
-    await page.locator("#view").press(String(i + 1));
+    await page.keyboard.press(String(i + 1));
     if (shown !== (await view())) throw new Error(`the ${side} knob shows ${shown}, its key ${await view()}`);
     await page.locator(".view-tools .reset > .rail-button").click();
   }
@@ -220,8 +245,13 @@ async function tour(page, rows) {
 for (const { name, rows, ...screen } of SCREENS) {
   const { page, errors, close } = await openViewer(screen);
   try {
+    const focused = await page.evaluate(() => document.activeElement.id);
+    if (focused !== (screen.touch ? "" : "view")) throw new Error(`the focus is on "${focused}" at the start`);
     await wayBack(page, screen.touch ? turnByFinger : turnByKey);
-    if (!screen.touch) await knobsLead(page);
+    if (!screen.touch) {
+      await keysAtOnce(page);
+      await knobsLead(page);
+    }
     const shown = await tour(page, rows);
     if (!screen.touch) await toolsFit(page);
     if (errors.length) throw new Error(errors.join("\n"));
