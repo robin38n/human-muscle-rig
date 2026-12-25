@@ -428,6 +428,15 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(v.figure.own.holds).toBeNull(); // the own pose let go of the bar, which is gone
   });
 
+  it("shows the equipment chosen for it at once, under an own pose", () => {
+    const { v, view } = posed();
+    v.maker.makeClip();
+    v.figure.takeOver();
+    v.render();
+    v.maker.setClipSetup("pullup_bar");
+    expect([v.figure.setups.get("pullup_bar")!.visible, view.state.dirty]).toEqual([true, true]);
+  });
+
   it("saves the clip and its poses into the file, which opens again with the same clip", async () => {
     const { v } = posed();
     squat(v);

@@ -839,6 +839,7 @@ export class Figure {
     if (name) this.setups.get(name)!.scale.x = this.#choices.otherSide ? -1 : 1; // turned over with what is in it
     this.setup = name;
     showSetup(this.setups, this.#equipment);
+    this.#hooks.redraw();
   }
 
   // The rings of the setup on stage where the hands that hold them put them, else hanging (engine/rings.ts): the hold
