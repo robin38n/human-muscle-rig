@@ -4,13 +4,6 @@
 #   KES  Kesterke et al. 2016 (PMC4841054), 3D photographs of 582 adults of 22 to 25: the nose
 #   JUNG  Jung et al. 2015 (PMC4659990), 300 adults: the nails' width over their length, thumb 1.04, fingers 0.93 to 0.95
 #        in men; their widths follow the model's digits, those of the toes are not measured
-#   KAS  Kashiyama et al. 2021 (PMC8367035), 456 adults of 20 to 39, by tape along the skin: 66.5 mm from between the brows
-#        to the hairline in men and 62 in women, 158 and 149 from temple to temple, 44 and 42 from the outer corner of the
-#        eye back to the hair
-#   BIR  Birnbaum et al. 2017 (PMC6219221): 214 to 230 hairs on a cm2; TRI  23 adults, by two ways of counting (PMC9113037):
-#        163 and 215 on a cm2 at the back of the head, a hair 0.075 and 0.069 mm thick
-#   PAR  Park et al. 2022 (10.20402/ajbc.2022.0015), 300 men: brows 54 mm long and 8 to 12 mm high
-#   LAS  Kikuchi 2015 (Global Dermatology), 50 adults: upper lashes of 7.3 mm in men and 7.5 in women
 #   WAN  Wang, Xiao et al. 2015 (Color and Imaging Conference 23), 188 people at ten places: hue of skin 53 to 60 degrees in
 #        CIELAB, cheeks, nose and fingertips redder than the forearm by up to 12 of a*
 #   KUM  Kumar et al. 2015, GOO  Gooding et al. 1986, CHA  Chao et al. 2011, in the review of Khor et al. 2021
@@ -99,66 +92,6 @@ tone:                      # where the skin is flushed: a little darker, and in 
     - [toes, [0, 12, 30], 45, 0.35, [0, 0.96, 0.29]]
     - [foot, [0, -45, -45], 30, 0.55, [0, -0.2, -0.98]]             # the heel
   sole: [12, 0.55]         # over how much from the floor up, and how much
-
-hair:                      # pipeline/hair.py; places on the source's man, her values where they are hers
-  seed: 4                  # of the dice that make no two strands alike
-  middle: [0, 1545, 75]    # from where the hairline is seen
-  uneven: 1.3              # how far it goes in and out
-  # the hairline from the middle of the forehead round the right ear to the middle of the nape: a point, how far the hair
-  # thins out there, and whether that is the front, by the ear or the nape
-  line:                    # 60 mm over the brows in him and 54 in her, a little under the average, as from temple to temple (KAS)
-    male: [[0, 1597.6, 170, 9, front], [-15, 1598.3, 167, 9, front], [-28, 1600.5, 160.5, 10, front], [-39, 1601.5, 151.5, 11, front],
-           [-47.5, 1597.5, 145.5, 11, front], [-53, 1588, 145, 11, front], [-56.5, 1575, 147, 11, front],
-           [-59, 1560, 148, 11, front], [-62, 1542, 142.5, 11, front], [-65, 1524, 132, 11, front],
-           [-69, 1508, 120, 11, front], [-73, 1497, 110, 11, front], [-75, 1502, 101, 9, ear], [-76, 1530, 100, 7, ear],
-           [-78, 1545, 90, 7, ear], [-79, 1546, 72, 8, ear], [-77, 1530, 56, 10, ear], [-70, 1502, 51, 12, ear],
-           [-61, 1481, 47, 15, nape], [-48, 1466, 36, 18, nape], [-28, 1458, 24, 20, nape], [0, 1455, 16, 20, nape]]
-    female: [[0, 1594.5, 170.8, 9, front], [-14, 1594.5, 168.5, 9, front], [-28, 1593, 163.5, 9, front], [-41, 1589, 156, 9, front],
-             [-50.5, 1582, 151.5, 9, front], [-56, 1570, 150.5, 9, front], [-58.3, 1555, 151, 10, front],
-             [-60.5, 1539, 146, 10, front], [-64.5, 1522, 133.5, 10, front], [-69, 1509, 120, 10, front],
-             [-73, 1502, 110, 9, front], [-75, 1509, 101, 8, ear], [-76, 1531, 100, 7, ear], [-78, 1545, 90, 7, ear],
-             [-79, 1546, 72, 8, ear], [-77, 1530, 56, 9, ear], [-70, 1502, 51, 10, ear], [-61, 1481, 47, 11, nape],
-             [-46, 1466, 35, 12, nape], [-26, 1460, 23, 12, nape], [0, 1459, 16, 12, nape]]
-  parting: {male: null, female: [[12, 1597, 170], [13, 1612, 158.5], [13, 1625, 144], [12, 1634, 125], [9, 1639, 106], [4, 1641, 88]]}
-  parted: {wide: 1.4, tone: 1.0}          # how wide the line is, and how light at the most
-  # how far the hair stands off the skin at places: little where the head can rest, at its top and its back
-  stands:
-    male: [[0, 1641, 85, 5.5], [0, 1553, -24, 3], [0, 1618, 4, 9], [0, 1611, 160, 17], [-35, 1609, 148, 16], [-55, 1598, 118, 9],
-           [-70, 1580, 80, 5], [-78, 1550, 80, 3], [-70, 1545, 118, 3], [-60, 1520, 20, 3], [0, 1500, -8, 2.6], [0, 1465, 12, 1.4]]
-    female: [[0, 1641, 85, 6], [0, 1553, -24, 1.2], [-24, 1548, -20, 1.2], [0, 1618, 4, 12], [-30, 1612, 10, 11.5],
-             [-20, 1614, 156, 10], [-45, 1603, 143, 10], [-62, 1588, 110, 9.5], [-75, 1562, 75, 8], [-66, 1560, 20, 7.5],
-             [-50, 1525, 5, 6.5], [0, 1512, -13, 5], [-45, 1480, 28, 4.5]]
-  rises: {male: 12, female: 20}   # millimetres of its way over which it gets there
-  tone: 0.44               # of the shell, of the palette's shades
-  # his: the heights over which the locks begin to show, and how far forward; how far apart, long, wide and high they are,
-  # degrees by which they are brushed aside, and by which each goes its own way
-  locks: {over: [1558, 1596], before: [-14, 22], apart: 14, long: 64, wide: 16, rise: 3.6, aside: 38, wild: 13}
-  tie: {male: null, female: [0, 1482, 5]}   # where long hair is tied, how wide it runs together there, columns and rows
-  ring: 16
-  columns: 150
-  rows: 31
-  ridges: 2.8              # and of that what lies between the furrows and the ridges
-  tail:                    # height, half its width and half its depth, how far it lies off the skin: thin where the nape and the
-                           # back rest on the floor
-    rows: [[1477, 10.5, 7, 0.5], [1466, 17, 8.5, 0.5], [1446, 22.5, 8.6, 0.5], [1425, 24.5, 6.5, 0.5], [1400, 24.5, 3.4, 0.4],
-           [1375, 23, 1.7, 0.3], [1345, 20, 1.6, 0.4], [1310, 16.5, 1.7, 0.4], [1275, 12, 1.9, 0.4], [1245, 7, 1.5, 0.4],
-           [1222, 2, 0.8, 0.4]]
-    out: 7.5               # how far from the head the band lies, and how high it is
-    band: 5
-    spans: [14, 8]         # over how much it bridges a hollow of the neck
-    steps: 27
-    round: 30
-    sway: 10
-    grooves: 0.8
-    locks: [[0.58, 0.95, 55, 0.5], [0.52, 1.03, 95, 0.42], [0.60, 0.90, 132, 0.5]]   # from which share of its length to which, over
-                           # which place of it (90: its back), and how wide, in radians
-
-brows:                     # single hairs over the brows' soft ground, a side (PAR)
-  hairs: 90
-  long: [6, 8.5, 8.5, 6.5]             # from the nose outwards, and how many degrees over the level they rise there
-  lean: [76, 40, 8, -20]
-  wide: 0.55
-lashes: {hairs: 26, long: 6.2, wide: 0.48}     # of the upper lid (LAS); a little shorter, as none of them is bent here
 
 plain:                     # the head without a face that can take the place of all this (pipeline/plain.py)
   seam: 5                  # where the skin of the head begins, over the cut of the head above

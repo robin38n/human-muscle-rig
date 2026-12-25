@@ -94,7 +94,7 @@ def test_the_hair_is_a_light_part_of_its_own(built):
 
 def test_the_hairline_lies_where_people_have_it(built):
     """From between the brows to the hair 6.1 to 6.7 cm in men along the skin and 5.8 to 6.2 in women, a twentieth less
-    straight up; from temple to temple 15.8 and 14.9 (catalog/skin.yaml). Set a little under these."""
+    straight up; from temple to temple 15.8 and 14.9 (catalog/hair.yaml). Set a little under these."""
     skin, tall = built.layers["skin"], np.ptp(built.layers["skin"].V[:, 1])
     scalp, brows = _of(skin, "scalp"), _of(skin, "eyebrows")
     brow = np.median(brows[np.abs(brows[:, 0]) < np.quantile(np.abs(brows[:, 0]), 0.2), 1])

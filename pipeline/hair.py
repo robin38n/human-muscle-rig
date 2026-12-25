@@ -4,7 +4,7 @@ The skin within the hairline is a structure of its own, `scalp`, that passes int
 out (`share`). What stands off it is form, with its shade in the palette and none of it in the normals alone, which some
 renderers work out anew: a close shell with locks over the top (`cut`, his), a sheet of ridges that run as the hair
 does to where it is tied, and the tail from there (`tied`, hers). The way it runs is the slope of a field over the
-smooth head without a face (plain.py). The numbers are `hair`, `brows` and `lashes` in catalog/skin.yaml.
+smooth head without a face (plain.py). The numbers are those of catalog/hair.yaml.
 """
 
 import functools
@@ -16,9 +16,9 @@ from scipy.sparse import coo_matrix, diags
 from scipy.sparse.linalg import spsolve
 from scipy.spatial import cKDTree
 
-from . import detail, lids, meshops, shade
+from . import detail, lids, meshops, shade, tables
 from .detail import smooth
-from .paths import BODY
+from .paths import BODY, CATALOG
 
 CREST = 0.002  # metres between the points of the hairline
 STEP = 0.002  # metres of a step along the way of the hair
@@ -35,9 +35,14 @@ def unit(v):
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
 
 
+@functools.cache
+def load():
+    return tables.read(CATALOG / "hair.yaml")
+
+
 def own(body=BODY):
-    """`hair` of catalog/skin.yaml as a body has it."""
-    return {k: v[body] if isinstance(v, dict) and body in v else v for k, v in detail.spec()["hair"].items()}
+    """`hair` of catalog/hair.yaml as a body has it."""
+    return {k: v[body] if isinstance(v, dict) and body in v else v for k, v in load()["hair"].items()}
 
 
 def _mm():
@@ -607,7 +612,7 @@ def _both(V, F, tone):
 def brows(ground, skin):
     """Single hairs over the soft ground of the brows: slender, up from the nose, down outwards. `ground`, `skin`: (V,
     F) of the brows' own faces and of these with the skin round them."""
-    spec, mm, rng = detail.spec()["brows"], _mm(), np.random.default_rng(11)
+    spec, mm, rng = load()["brows"], _mm(), np.random.default_rng(11)
     V, F = meshops.compact(ground[0], ground[1][(ground[0][ground[1]][:, :, 0] < 0).all(axis=1)])
     rim, tree = cKDTree(V[np.unique(meshops.rim(F, len(V)))]), meshops.triangle_tree(*skin)
     spots, _ = meshops.surface_points(V, F, 0.001)
@@ -648,7 +653,7 @@ def _slender(count):
 
 def lashes():
     """The lashes of the upper lids: a line on the lid's edge, soft upwards, and single ones that stand out of it."""
-    spec, rng, full = detail.spec()["lashes"], np.random.default_rng(2), detail.fades("eyelashes")
+    spec, rng, full = load()["lashes"], np.random.default_rng(2), detail.fades("eyelashes")
     size, margin = detail.scale("eyeball") / 1000, lids.margins()[0]
 
     def places(t):
