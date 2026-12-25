@@ -403,8 +403,9 @@
   min-height: 48px;
 }
 .view-tab .setting {
+  flex-wrap: wrap; /* a choice wider than what its name leaves goes under it */
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
 }
 .view-tab .option {
   gap: 12px;
