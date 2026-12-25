@@ -421,18 +421,15 @@
   align-items: center;
   gap: 6px;
 }
-/* where two names of views have no room side by side the longest go over two lines */
+/* three rows, so that the switches under them show as the sheet opens; the longest names go over two lines */
 .phone .view-tab .views {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .phone .view-tab .views button {
-  padding: 4px 8px;
+  padding: 4px 2px 4px 8px;
   hyphens: auto;
   text-align: start;
   white-space: normal;
-}
-.phone .view-tab .views button:last-child {
-  grid-column: 1 / -1; /* apart from the others, as it changes the most */
 }
 /* why a model or a body cannot be shown goes under its choice */
 .view-tab .models-row .reason {
