@@ -1,4 +1,4 @@
-"""The build record in dist/ (docs/INTEGRATION.md, The build record): commit, changes, time, version and hashes."""
+"""The build record in dist/ (docs/integration/versions.md): commit, changes, time, version and hashes."""
 
 import hashlib
 import json

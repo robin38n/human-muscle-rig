@@ -176,7 +176,7 @@ def test_each_finish_has_a_look_and_the_schemas_and_the_guide_name_it():
     assert schema["$defs"]["finish"]["enum"] == motion["$defs"]["finish"]["enum"] == [*props.FINISHES, props.UNSEEN]
     drawn = {material for prop in DRAWN.values() for material in prop["triangles"]}
     assert drawn <= set(props.materials()) and props.materials()["wood_deep"]["color"] == looks["wood"]["deep"]
-    text = (ROOT / "docs" / "INTEGRATION.md").read_text(encoding="utf-8")
+    text = (ROOT / "docs/integration/prop-looks.md").read_text(encoding="utf-8")
     for name, look in looks.items():
         dark = look.get("dark", {})
         tones = [look["color"], look.get("deep"), dark.get("color"), dark.get("deep")]

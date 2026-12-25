@@ -149,7 +149,7 @@ def test_the_shipped_metadata_validates_and_so_does_a_copy_with_the_stubs_fields
     metadata.validate(data)
 
 
-# ---- the key of the skeleton (docs/INTEGRATION.md, Versions)
+# ---- the key of the skeleton (docs/integration/versions.md)
 
 
 def skeleton(**extra):
@@ -171,8 +171,8 @@ def skeleton(**extra):
 
 def test_the_key_of_a_file_with_every_kind_of_value_is_what_the_definition_gives():
     """0 and 0.0 and -0.0, exponents, escapes, non-ASCII text, keys out of order, null, booleans and a number past 64
-    bits: the value was worked out from the definition in INTEGRATION (Python's json.dumps, sorted keys, no spaces, no
-    ASCII escapes) and is what a consumer's own implementation reads from the same text."""
+    bits: the value was worked out from the definition in docs/integration/versions.md (Python's json.dumps, sorted
+    keys, no spaces, no ASCII escapes) and is what a consumer's own implementation reads from the same text."""
     hard = {
         "joints": [
             {"name": "root", "path": "root", "parent": None, "position": [0, 0.0, -0.0]},

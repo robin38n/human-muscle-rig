@@ -12,8 +12,11 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 ADR = ROOT / "docs/adr"
 PROGRESS = ROOT / "docs/progress"
+GUIDE = ROOT / "docs/INTEGRATION.md"
+PAGES = ROOT / "docs/integration"
 DOCS = [ROOT / n for n in ("README.md", "CLAUDE.md", "CHANGELOG.md", "NOTICE.md")]
 DOCS += sorted((ROOT / "docs").glob("*.md")) + sorted(ADR.glob("*.md")) + sorted(PROGRESS.glob("*.md"))
+DOCS += sorted(PAGES.glob("*.md"))
 CODE_DIRS = ("pipeline/", "tests/", "tools/", "viewer/src/", "rig/", "catalog/", "schema/")
 CODE_SUFFIXES = {".py", ".ts", ".svelte", ".mjs", ".js", ".swift", ".yaml", ".yml", ".json", ".css", ".md"}
 TEXT = CODE_SUFFIXES | {".txt", ".toml"}
@@ -29,11 +32,22 @@ CITED = re.compile(rf"\bADR ({NUMBER}(?:, {NUMBER})*)(?:, (D\d))?")
 LINKED = re.compile(rf"\[ADR ({NUMBER})[^\]]*\]\(([^)\s#]+)")
 # the files the design record was kept in before docs/adr/, and the section marks that cited them
 OLD_FORM = re.compile(r"(?:docs|viewer)/DESIGN\.md|\bDESIGN\s*§|§\s?\d")
+# a section of the guide named in code: INTEGRATION.md, "Equipment"; INTEGRATION.md ("Testing a port")
+SECTION = re.compile(r'INTEGRATION(?:\.md)?,? \(?\\?"([^"\\]+)')
 
 
 def prose(path):
     """A document without its fenced code blocks."""
     return re.sub(r"^```.*?^```", "", path.read_text(encoding="utf-8"), flags=re.S | re.M)
+
+
+def headings(path):
+    return re.findall(r"^#+ (.+)$", prose(path), flags=re.M)
+
+
+def anchors(path):
+    """What GitHub calls the headings of a document in a link."""
+    return {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in headings(path)}
 
 
 def tracked():
@@ -78,6 +92,10 @@ def test_links_paths_and_names_exist(doc):
         link = target.split("#")[0]
         if link and not re.match(r"(https?:|mailto:)", link) and not (here / link).exists():
             bad.append(f"link {target}")
+        page = here / link if link else doc
+        if "#" in target and page.suffix == ".md" and page.is_file() and not re.match(r"https?:", target):
+            if target.split("#")[1] not in anchors(page):
+                bad.append(f"section {target}")
     for token in [] if history else re.findall(r"`([^`\n]+)`", text):
         path = re.sub(r":\d+(?:-\d+)?$", "", token)
         if not re.fullmatch(r"[\w./-]+", path) or path.startswith(NOT_TRACKED) or "/" not in path:
@@ -144,6 +162,22 @@ def test_decisions_cited_as_adr_name_a_file():
     assert cited and not bad, f"decisions that docs/adr/ does not have: {sorted(set(bad))}"
 
 
+def test_sections_of_the_guide_named_in_code_are_there():
+    named = {}
+    for path in tracked_code():
+        text = re.sub(r"\s*\n\s*(?:#|//|\*)?\s*", " ", path.read_text(encoding="utf-8"))
+        for name in SECTION.findall(text):
+            named.setdefault(name, path.relative_to(ROOT).as_posix())
+    assert named and not {name: path for name, path in named.items() if name not in headings(GUIDE)}
+
+
+def test_the_guide_stays_short_and_lists_every_page():
+    text = GUIDE.read_text(encoding="utf-8")
+    assert len(text.splitlines()) <= 250
+    listed = re.findall(r"^\| \[.+?\]\(integration/([\w-]+\.md)\)", text, flags=re.M)
+    assert sorted(listed) == sorted(p.name for p in PAGES.glob("*.md"))
+
+
 def test_no_reference_to_the_old_design_files_is_left():
     assert not (ROOT / "docs/DESIGN.md").exists() and not (ROOT / "viewer/DESIGN.md").exists()
     listed = tracked()
@@ -164,7 +198,7 @@ def test_the_version_is_one():
         "CHANGELOG.md": r"^## (\d+\.\d+\.\d+)",
         "README.md": r"last release, (\d+\.\d+\.\d+)",
         "docs/progress/README.md": r"^## (\d+\.\d+\.\d+)",
-        "docs/INTEGRATION.md": r'^ "version": "(.+)"',
+        "docs/integration/versions.md": r'^ "version": "(.+)"',
         ".github/ISSUE_TEMPLATE/bug_report.yml": r"placeholder: (\d+\.\d+\.\d+)",
     }
     for path, pattern in named.items():
@@ -173,14 +207,15 @@ def test_the_version_is_one():
 
 
 @pytest.mark.parametrize(
-    "heading, source",
-    [("### Motion files", "Motion"), ("### Compact clip files", "Compact"), ("## Equipment", "Rings"),
-     ("## Testing a port", "Ports"), ("## Skin and fat", "Cover")],
+    "page, heading, source",
+    [("motion-files", "In Swift", "Motion"), ("animation", "Compact clip files", "Compact"),
+     ("prop-looks", "Finish: what it is made of", "Rings"), ("equipment", "Rings", "Rings"),
+     ("equipment", "A band", "Rings"), ("testing-a-port", "In Swift", "Ports"), ("skin-and-face", "Morphs", "Cover")],
 )  # fmt: skip
-def test_the_swift_of_the_guide_is_what_the_realitykit_check_compiles(heading, source):
-    """Every line of Swift under a heading of docs/INTEGRATION.md, in its order, is in the file of tools/rkcheck that
+def test_the_swift_of_the_guide_is_what_the_realitykit_check_compiles(page, heading, source):
+    """Every line of Swift under a heading of a page of the guide, in its order, is in the file of tools/rkcheck that
     the RealityKit check builds and runs (comments aside)."""
-    text = (ROOT / "docs" / "INTEGRATION.md").read_text(encoding="utf-8").split(f"\n{heading}\n", 1)[1]
+    text = (PAGES / f"{page}.md").read_text(encoding="utf-8").split(f"\n## {heading}\n", 1)[1]
     section = text.split("\n## ", 1)[0]
 
     def code(text):

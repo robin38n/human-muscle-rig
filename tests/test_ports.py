@@ -179,7 +179,7 @@ def test_every_clip_has_a_value_for_each_frame():
 
 
 def taken(name, meta, surfaces, gltf, accessor):
-    """The surface points of an anchor, or of the floor rule, as docs/INTEGRATION.md "Testing a port" takes them: from
+    """The surface points of an anchor, or of the floor rule, as docs/integration/testing-a-port.md takes them: from
     the GLB and the metadata alone."""
     index = {j["name"]: k for k, j in enumerate(meta["joints"])}
     anchor = meta["anchors"].get(name)

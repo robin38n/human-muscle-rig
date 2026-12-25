@@ -19,7 +19,7 @@ describe("the grain of foam", () => {
 
   it("is the same every time, and at the pixels the guide gives as it says", () => {
     expect(beads(COLOR)).toEqual({ color, normal });
-    const guide = readFileSync(new URL("../../../docs/INTEGRATION.md", import.meta.url), "utf8");
+    const guide = readFileSync(new URL("../../../docs/integration/prop-looks.md", import.meta.url), "utf8");
     const said = guide.split("To check a port, the colour")[1].split("\n")[0];
     const pixels = [...said.matchAll(/\((\d+), (\d+)\)[^;]*? (\d+, \d+, \d+) and (\d+, \d+, \d+)/g)];
     expect(pixels.length).toBe(4);
