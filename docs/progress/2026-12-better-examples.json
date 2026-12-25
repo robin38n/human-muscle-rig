@@ -1,0 +1,59 @@
+{
+  "states": ["before", "after"],
+  "rows": [
+    {
+      "label": "The crunch at its highest",
+      "body": "male",
+      "clip": {
+        "before": "crunch",
+        "after": "library/basics.json/crunch"
+      },
+      "time": {
+        "before": 1.15,
+        "after": 1.6
+      },
+      "view": [80, 5],
+      "center": [0, 0.25, -0.82],
+      "height": 1.86
+    },
+    {
+      "label": "The squat at its lowest",
+      "body": "female",
+      "clip": {
+        "before": "squat",
+        "after": "library/basics.json/squat"
+      },
+      "time": {
+        "before": 1.75,
+        "after": 1.95
+      },
+      "view": [70, 5],
+      "center": [0, 0.6, 0.27],
+      "height": 1.34
+    },
+    {
+      "label": "The push-up at its lowest",
+      "body": "female",
+      "clip": {
+        "before": "push_up",
+        "after": "library/basics.json/push_up"
+      },
+      "time": 2.15,
+      "view": [80, 5],
+      "center": [0, 0.22, 0.77],
+      "height": 1.89
+    },
+    {
+      "label": "The push-up from a pike at its lowest",
+      "body": "male",
+      "clip": {
+        "before": "pike_push_up",
+        "after": "library/basics.json/pike_push_up"
+      },
+      "time": 2.15,
+      "view": [80, 5],
+      "center": [0, 0.41, 0.77],
+      "height": 1.62
+    }
+  ]
+}
