@@ -25,7 +25,7 @@
 <script lang="ts">
   import Search from "@lucide/svelte/icons/search";
   import X from "@lucide/svelte/icons/x";
-  import { type Snippet, untrack } from "svelte";
+  import { type Snippet, tick, untrack } from "svelte";
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import type { Origin } from "../state/files";
@@ -85,6 +85,20 @@
   // the whole list waits for it, so that no row moves from under the pointer
   const waits = $derived(library && !library.problem && !shelf.left);
   $effect(() => void untrack(() => viewer.figure.bring("library")).catch(() => {})); // tried again where it could not
+
+  // what a step on the stage shows is in the list's sight: the list alone scrolls, as the page may hold the figure
+  let last = untrack(() => shown);
+  $effect(() => {
+    if (shown === last) return;
+    last = shown;
+    void tick().then(() => {
+      const row = list?.querySelector('[aria-selected="true"]')?.getBoundingClientRect();
+      const pane = list?.parentElement;
+      if (!row || !pane) return;
+      const { top, bottom } = pane.getBoundingClientRect();
+      pane.scrollTop += Math.min(0, row.top - top - 6) || Math.max(0, row.bottom - bottom + 6);
+    });
+  });
 
   const options = {
     onfocus: (id: string, row: HTMLElement) => row.dataset.kind === words.entry && onfocus?.(id),

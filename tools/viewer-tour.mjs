@@ -1,9 +1,9 @@
 // Goes through the built viewer as a desktop and as a phone shows it: the view moved, on the phone by a finger, and gone
 // back to, a muscle picked, a pose shown to its other side and back and on the other body and back, every tab opened, the
 // poses and clips shown (all of them once, on the desktop), each whole in the picture, or refused where the released model
-// is known not to take it, a joint chosen; on the desktop the keys of the stage, Escape, the knobs of the model's axes, the
-// tools over the figure beside the player on short stages, in full screen too, and the start with what was chosen last
-// time. The phone's goes with motion, as most visitors see the viewer.
+// is known not to take it, a joint chosen; on the desktop the keys of the stage, Escape, the knobs of the model's axes, a
+// list that follows the keys, the tools over the figure beside the player on short stages, in full screen too, and the
+// start with what was chosen last time. The phone's goes with motion, as most visitors see the viewer.
 // Any error of the page fails it.
 // CI runs it on the viewer with the model of the last release, which move apart between releases, before the two go
 // online together (docs/adr/viewer-hosting.md).
@@ -218,6 +218,18 @@ async function changeBody(page) {
   if (await item.count()) await item.click();
 }
 
+// A step on the figure past the list's start goes to its last row, which the list then shows.
+async function listFollows(page) {
+  await page.evaluate(() => window.hmr.setPose({ clip: "squat" }));
+  await page.locator("#tab-poses").click();
+  await page.locator("#view").press("PageUp");
+  await page.waitForFunction(() => {
+    const row = [...document.querySelectorAll(".choice")].at(-1);
+    const [{ top, bottom }, list] = [row, row.closest(".scroll")].map((node) => node.getBoundingClientRect());
+    return row.ariaSelected === "true" && top >= list.top && bottom <= list.bottom;
+  });
+}
+
 // What stands over the figure stands in the stage and clear of the rest, whatever its height, with the way back to the
 // view before among the view's buttons, and in full screen the way to the credit.
 async function toolsFit(page) {
@@ -351,6 +363,7 @@ for (const { name, rows, ...screen } of SCREENS) {
     }
     const shown = await tour(page, rows);
     if (!screen.touch) {
+      await listFollows(page);
       await toolsFit(page);
       await startsAsLeft(page);
     }
