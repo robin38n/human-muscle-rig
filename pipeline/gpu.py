@@ -8,7 +8,7 @@ Only the checks ask here. What the build makes with rays (the lighter model, the
 machine, so that no file of a release depends on a card.
 
 The card is used where Warp (the dependency group `gpu`, which uv installs on Windows) finds one. Without it, with
-PIPELINE_GPU=0 and from the moment the card fails, everything runs in NumPy.
+PIPELINE_GPU=0 and from the moment the card fails, the processor casts, compiled where it can (native.py).
 """
 
 import os
@@ -17,7 +17,7 @@ import threading
 
 import numpy as np
 
-from . import rays, trace
+from . import native, rays, trace
 
 NONE = np.iinfo(np.int64).max  # on a line that meets no face
 _turn = threading.Lock()  # the card casts for one thread at a time, while the others pose their next frames
@@ -107,9 +107,9 @@ def card():
 
 
 def looks(V, F, directions, step):
-    """`rays.looks`, on the graphics card where there is one."""
+    """`rays.looks`, on the graphics card where there is one, else compiled (native.py)."""
     if card() is None or not len(F):
-        return rays.looks(V, F, directions, step)
+        return native.looks(V, F, directions, step)
     V = np.ascontiguousarray(V, np.float64)
     asked = _asked(V, directions, step)
     try:
@@ -117,9 +117,9 @@ def looks(V, F, directions, step):
             return _cast(V, F, *asked)
     except RuntimeError as why:  # its memory is full, its driver was started anew
         if not _failed:
-            print(f"the graphics card failed, the rays go on in NumPy: {why}", file=sys.stderr, flush=True)
+            print(f"the graphics card failed, the rays go on without it: {why}", file=sys.stderr, flush=True)
         _failed.append(why)
-        return rays.looks(V, F, directions, step)
+        return native.looks(V, F, directions, step)
 
 
 def _asked(V, directions, step):
@@ -144,10 +144,7 @@ def _lines(directions, step):
             continue
         open_[d] = len(axes)
         takes.append((len(axes), 0))
-        d = np.asarray(d) / np.linalg.norm(d)  # the axes as in rays._crossings
-        t = np.cross(d, (1.0, 0.0, 0.0) if abs(d[0]) < 0.9 else (0.0, 1.0, 0.0))
-        t /= np.linalg.norm(t)
-        axes.append(np.stack([t / step, np.cross(d, t) / step, d]))
+        axes.append(rays.across(d, step))
     return takes, np.array(axes)
 
 

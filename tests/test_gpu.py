@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from pipeline import cover, gpu, pose, rays, subcutis
+from pipeline import cover, gpu, native, pose, rays, subcutis
 from pipeline.checks import cover as check
 
 from .shapes import armed_model, box, sphere
@@ -69,6 +69,7 @@ def test_the_cover_is_measured_alike_on_the_card_in_threads_and_in_processes(pro
     monkeypatch.setenv("PIPELINE_JOBS", "2")
     if processes:
         monkeypatch.setattr(gpu, "_card", lambda: None)
+        monkeypatch.setattr(native, "library", lambda: None)
         monkeypatch.setattr(rays, "FEW", 0)
     m = armed_model()
     sk, layer = m.skeleton, m.layers["muscles"]
@@ -92,10 +93,10 @@ def test_the_cover_is_measured_alike_on_the_card_in_threads_and_in_processes(pro
     assert len({fat for _, fat in expected.values()}) > 1 and max(fat for _, fat in expected.values()) > 0
 
 
-def test_without_a_card_the_rays_are_cast_in_numpy(without_card, monkeypatch):
+def test_without_a_card_the_processor_casts_the_rays(without_card, monkeypatch):
     V, F = _scene()[0]
-    asked, looks = [], rays.looks
-    monkeypatch.setattr(rays, "looks", lambda *args: asked.append(1) or looks(*args))
+    asked, looks = [], native.looks
+    monkeypatch.setattr(native, "looks", lambda *args: asked.append(1) or looks(*args))
     assert gpu.card() is None
     assert rays.see_through(V, F)[0] > 0 and rays.seen(V, F).any()
     assert len(asked) == 2

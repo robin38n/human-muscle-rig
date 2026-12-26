@@ -98,15 +98,20 @@ def _corners(V, F):
     return np.array([[axis[corner] for axis in axes] for corner in corners])
 
 
+def across(direction, step):
+    """The axes of the lines along `direction`, `step` metres apart: two across them, a step long, and the one along."""
+    d = np.asarray(direction, float) / np.linalg.norm(direction)
+    t = np.cross(d, (1.0, 0.0, 0.0) if abs(d[0]) < 0.9 else (0.0, 1.0, 0.0))
+    t /= np.linalg.norm(t)
+    return np.stack([t / step, np.cross(d, t) / step, d])
+
+
 def _crossings(corners, direction, step, asked=None):
     """Where the lines along `direction`, `step` metres apart, go through the faces: (line, numbered across the grid;
     depth along the direction in 1e-7 metres; whether the face turns its back on the direction; face). `asked`: which
     faces to look at, told from the first and last line through the box round each both ways (i0, i1, j0, j1) and from
     its area as the direction sees it, below 0 from the front."""
-    d = np.asarray(direction, float) / np.linalg.norm(direction)
-    t = np.cross(d, (1.0, 0.0, 0.0) if abs(d[0]) < 0.9 else (0.0, 1.0, 0.0))
-    t /= np.linalg.norm(t)
-    axes, count = np.stack([t / step, np.cross(d, t) / step, d]), corners.shape[2]
+    axes, count = across(direction, step), corners.shape[2]
     size = FACES if parallel.jobs() == 1 and asked is None else max(count, 1)  # threads work better in long steps
     found = [
         _laid(axes @ corners[:, :, some], asked, some.start) for some in parallel.runs(count, size) or [slice(0, 0)]
@@ -276,12 +281,12 @@ def _looked(surface, faces, look, stack):
 def casting(surfaces, frames):
     """For `surfaces` {name: (a pose.Skinned, its faces, `look`)} a function of a name and a stack of skin matrices
     (F, J, 4, 4) that gives `look(P, faces)` of the surface in each frame. The threads of `parallel.tmap` ask it for
-    their blocks, of so many `frames` in all. With a graphics card they pose while it casts for one of them. Without one
-    NumPy casts, whose steps are so short that threads wait for each other at Python's lock: each block goes to a
-    process of its own, where there are enough of them."""
-    from . import gpu  # here, not above: see `see_through`
+    their blocks, of so many `frames` in all. With a graphics card they pose while it casts for one of them; compiled,
+    each casts for itself. Without either NumPy casts, whose steps are so short that threads wait for each other at
+    Python's lock: each block goes to a process of its own, where there are enough of them."""
+    from . import gpu, native  # here, not above: see `see_through`
 
-    if gpu.card() or frames <= FEW or parallel.jobs() == 1:
+    if gpu.card() or native.library() or frames <= FEW or parallel.jobs() == 1:
         yield lambda name, stack: _looked(*surfaces[name], stack)
         return
     with parallel.Pool(_pose_these, (surfaces,)) as pool:

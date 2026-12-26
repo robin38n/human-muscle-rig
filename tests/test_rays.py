@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from pipeline import build, check_run, fixtures, gpu, kept, parallel, patches, pose, rays, verify
+from pipeline import build, check_run, fixtures, gpu, kept, native, parallel, patches, pose, rays, verify
 from tests.shapes import armed_model, box, sphere
 
 
@@ -111,10 +111,11 @@ def test_the_build_measures_each_posing_of_the_body_once_however_many_frames_hol
 
 
 def test_processes_that_cast_alone_see_what_threads_see(monkeypatch):
-    """Without a graphics card many frames go to processes, which lay the lines through a few faces at a time."""
+    """With NumPy alone many frames go to processes, which lay the lines through a few faces at a time."""
     m = armed_model()
     sk, surface = m.skeleton, pose.Surface(m)
     monkeypatch.setattr(gpu, "_card", lambda: None)
+    monkeypatch.setattr(native, "library", lambda: None)
     monkeypatch.setenv("PIPELINE_JOBS", "2")
     q = np.tile(pose.IDENTITY, (12, len(sk.names), 1))
     q[:, sk.index("arm_r")] = [pose.quat((1, 0, 0), 15 * k) for k in range(12)]

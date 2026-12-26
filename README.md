@@ -90,7 +90,7 @@ uv run pytest
 - `dist/` and `dist-female/` hold the last release, the files an app pins by their checksums: a build leaves them alone, and a release moves the files it verified from `unreleased/` there ([ADR 4.4](docs/adr/04.4-deliverables.md)).
 - `--body female` works on the female body on any stage ([ADR 43](docs/adr/43-female-body-derived-from-the-male.md)); `motion` carries a file to her first, and `carry` writes the carried file alone.
 - `--jobs N` sets the number of workers. A second run waits for the first.
-- On Windows the checks cast their rays on an NVIDIA card where there is one, with the same results; `PIPELINE_GPU=0` keeps them on the processor.
+- The checks cast their rays with C code that the machine's compiler (`cc`) makes once, or without one in NumPy, which takes four times as long; on Windows on an NVIDIA card where there is one. The results are the same; `PIPELINE_GPU=0` keeps them on the processor.
 - A run ends with the wall time, CPU time and peak memory of its steps and checks (those of a second or more; all of them in `build/timing/<stage>.json`).
 - `record` makes the values of the last run the record, after a change that moves them on purpose ([ADR 36](docs/adr/36-limits-by-what-shows.md)).
 - Viewer: `pnpm check`, `pnpm test`; `pnpm viewer:build` builds it with the release in `dist/`, which `node tools/last-release.mjs` fetches; `pnpm viewer:publish` has GitHub put the viewer on `main` online with that release ([Hosting](docs/adr/viewer-hosting.md)). In the viewer, `?` on the figure lists what the mouse and every key do.
