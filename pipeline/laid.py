@@ -77,22 +77,23 @@ class Beneath:
         u, v, w = (axis - whole for axis, whole in zip(at, cell))
         across = shape[1] * shape[2], shape[2], 1
         first = np.arange(poses) * (shape[0] * across[0]) + sum(whole * step for whole, step in zip(cell, across))
-        read = fields.reshape(-1).take
+        values = fields.reshape(-1)  # read by index, which takes a fifth of the time of `take`
 
         def between(corner):
             """Along x from one corner of the cells on: the value there and its slope."""
-            begin = read(corner)
-            rise = read(corner + across[0]) - begin
+            begin = values[corner]
+            rise = values[corner + across[0]] - begin
             return begin + u * rise, rise
 
         (a, ax), (b, bx) = between(first), between(first + across[1])
         (c, cx), (d, dx) = between(first + 1), between(first + across[1] + 1)
-        near, far = a + v * (b - a), c + v * (d - c)
-        slope = np.empty(x.shape)
+        ab, cd = b - a, d - c
+        near, far = a + v * ab, c + v * cd
+        slope, rise = np.empty(x.shape), far - near
         slope[..., 0] = (1 - w) * (ax + v * (bx - ax)) + w * (cx + v * (dx - cx))
-        slope[..., 1] = (1 - w) * (b - a) + w * (d - c)
-        slope[..., 2] = far - near
-        return near + w * (far - near), slope / H
+        slope[..., 1] = (1 - w) * ab + w * cd
+        slope[..., 2] = rise
+        return near + w * rise, slope / H
 
 
 def posed(V, W, M):
@@ -100,6 +101,11 @@ def posed(V, W, M):
     W = sparse.csr_matrix(W).tocoo()
     moved = np.einsum("nij,nj->ni", M[W.col, :3, :3], V[W.row]) + M[W.col, :3, 3]
     return np.stack([np.bincount(W.row, W.data * moved[:, a], minlength=len(V)) for a in range(3)], axis=1)
+
+
+def _times(much, ways):
+    """Each of the ways (n, poses, 3) times its number of `much` (n, poses)."""
+    return ways * np.repeat(much, 3, axis=1).reshape(ways.shape)  # numbers beside each other: no loop of three
 
 
 class Sheet:
@@ -167,7 +173,8 @@ class Sheet:
         """How thick the muscle posed at x (n, poses, 3) is at the points with another side, times how much its surface
         is stretched there, which its volume keeps the same; and the way out by which it is taken."""
         a, b, c = (x[self.F[:, k]] for k in range(3))
-        faces = np.cross(b - a, c - a)
+        (px, py, pz), (qx, qy, qz) = np.moveaxis(b - a, 2, 0), np.moveaxis(c - a, 2, 0)
+        faces = np.stack([py * qz - pz * qy, pz * qx - px * qz, px * qy - py * qx], axis=2)
         out = (self.fan @ faces.reshape(len(faces), -1)).reshape(-1, *x.shape[1:])
         way = (self.across @ x.reshape(len(x), -1)).reshape(out.shape)
         return np.einsum("npk,npk->np", way, out), out
@@ -218,19 +225,20 @@ class Fit:
             return (matrix @ values.reshape(len(values), -1)).reshape(-1, *values.shape[1:])
 
         way = at(sheet.step, x)
-        now = np.sqrt((way * way).sum(axis=2) + 1e-12)
+        a, b, c = np.moveaxis(way, 2, 0)
+        now = np.sqrt(a * a + b * b + c * c + 1e-12)
         change = now - sheet.length[:, None]
         rate = sheet.cost[:, None] * np.where(change > 0, 1.0, sheet.short[:, None])
-        slope = at(sheet.back["step"], (2 * rate * change / now)[..., None] * way)
+        slope = at(sheet.back["step"], _times(2 * rate * change / now, way))
         off, out = self.beneath(at(sheet.places, x), part)
         sunk = np.maximum(self.least - off, 0)
         stands = np.where(self.inner[:, None], np.maximum(off - self.most, 0), 0)
         sink, lift = self.contact
-        slope += at(sheet.back["places"], (2 * sheet.shares[:, None] * (lift * stands - sink * sunk))[..., None] * out)
+        slope += at(sheet.back["places"], _times(2 * sheet.shares[:, None] * (lift * stands - sink * sunk), out))
         thick, out = sheet.thickness(x)  # its way out counts as given
         change = thick - sheet.thick
         rate = sheet.stiff * np.where(change < 0, *VOLUME)
-        return slope + at(sheet.back["across"], (2 * rate * change)[..., None] * out)
+        return slope + at(sheet.back["across"], _times(2 * rate * change, out))
 
     def slope(self, w, each=map):
         """The slope of what the weights w cost over the poses, by each of them; `each(fn, parts)` runs a function over
