@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, dist, name } from "./body.mjs";
 import { libraryFolders, pruneShots } from "./viewer-assets.mjs";
-import { bundleKey, openBrowser, root } from "./viewer-session.mjs";
+import { bundleKey, openBrowser, picture, root } from "./viewer-session.mjs";
 
 const outArg = process.argv.indexOf("--out");
 const onlyArg = process.argv.indexOf("--only");
@@ -144,7 +144,7 @@ if (todo.length > 0) {
           { shot, variant, opacity: fixture.xrayOpacity },
         );
         rmSync(stamp, { force: true });
-        await page.locator("canvas").screenshot({ path: file });
+        writeFileSync(file, await picture(page));
         rendered.push(item);
         console.log(`${shot.name.padEnd(18)} ${variant.padEnd(4)} ${shot.mode.padEnd(8)} -> ${file}`);
       }

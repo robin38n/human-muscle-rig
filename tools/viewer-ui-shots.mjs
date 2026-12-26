@@ -1,9 +1,9 @@
 // Screenshots of the interface in its main states, to review a change to it by eye.
 // Usage: node tools/viewer-ui-shots.mjs [--phone] [--out build/renders/ui] [--size 1440x900,900x700,640x800]
 //          [--lang en,de] [--theme light,dark]    (--phone: a phone's layout, --size 390x664,844x340,320x454)
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { drawn, knobAt, openViewer, root } from "./viewer-session.mjs";
+import { drawn, knobAt, openBrowser, picture, root } from "./viewer-session.mjs";
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -14,6 +14,7 @@ const outDir = resolve(root, arg("out", "build/renders/ui"));
 const sizes = arg("size", phone ? "390x664,844x340,320x454" : "1440x900,900x700,640x800").split(",");
 const langs = arg("lang", "en").split(",");
 const themes = arg("theme", "light,dark").split(",");
+const PAGES = 3; // at once, each some 500 MB
 
 // An item of the rail over the figure by its kind (mode, models, layers, scene, other-side, use, stretch, centre), or of
 // the view's buttons at its right (previous, reset, frame, zoom-in, zoom-out, view-menu, full-screen).
@@ -442,38 +443,41 @@ const PHONE = [
   ],
 ];
 
-mkdirSync(outDir, { recursive: true });
-const { page, errors, close } = await openViewer({ touch: phone });
-try {
-  for (const size of sizes) {
-    const [width, height] = size.split("x").map(Number);
-    for (const lang of langs) {
-      for (const theme of themes) {
-        await page.setViewportSize({ width, height });
-        // every run starts as a first visit, in its language and theme
-        await page.evaluate(
-          ([lang, theme]) => {
-            localStorage.clear();
-            localStorage.setItem("hmr.lang", lang);
-            localStorage.setItem("hmr.theme", theme);
-          },
-          [lang, theme],
-        );
-        await page.reload();
-        await page.evaluate(() => window.hmr.ready);
-        await page.mouse.move(0, 0); // off the panel, where it would leave a hover
-        for (const [i, [name, act]] of (phone ? PHONE : SCENES).entries()) {
-          const after = await act(page);
-          if (!POINTER.has(name)) await away(page); // the interface at rest: no row or button drawn pointed at
-          await drawn(page);
-          const file = join(outDir, `${size}-${lang}-${theme}-${String(i + 1).padStart(2, "0")}-${name}.png`);
-          await page.screenshot({ path: file });
-          if (typeof after === "function") await after();
-          console.log(file);
-        }
-      }
-    }
+// Each run is a first visit in its window size, language and theme.
+async function shoot(page, size, lang, theme) {
+  const [width, height] = size.split("x").map(Number);
+  await page.setViewportSize({ width, height });
+  await page.evaluate(
+    ([lang, theme]) => {
+      localStorage.clear();
+      localStorage.setItem("hmr.lang", lang);
+      localStorage.setItem("hmr.theme", theme);
+    },
+    [lang, theme],
+  );
+  await page.reload();
+  await page.evaluate(() => window.hmr.ready);
+  await page.mouse.move(0, 0); // off the panel, where it would leave a hover
+  for (const [i, [name, act]] of (phone ? PHONE : SCENES).entries()) {
+    const after = await act(page);
+    if (!POINTER.has(name)) await away(page); // the interface at rest: no row or button drawn pointed at
+    await drawn(page);
+    const file = join(outDir, `${size}-${lang}-${theme}-${String(i + 1).padStart(2, "0")}-${name}.png`);
+    writeFileSync(file, await picture(page));
+    if (typeof after === "function") await after();
+    console.log(file);
   }
+}
+
+mkdirSync(outDir, { recursive: true });
+const runs = sizes.flatMap((size) => langs.flatMap((lang) => themes.map((theme) => [size, lang, theme])));
+const { newPage, errors, close } = await openBrowser({ touch: phone });
+try {
+  const pages = Array.from({ length: Math.min(PAGES, runs.length) }, async () => {
+    const page = await newPage();
+    while (runs.length) await shoot(page, ...runs.shift());
+  });
+  await Promise.all(pages);
 } finally {
   await close();
 }
