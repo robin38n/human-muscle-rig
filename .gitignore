@@ -13,5 +13,6 @@ unreleased/
 .pytest_cache/
 viewer/public/model/
 viewer/public/library/
+viewer/.svelte-check/
 .claude/settings.local.json
 .claude/worktrees/
