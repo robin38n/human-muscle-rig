@@ -23,9 +23,9 @@ ROLE_SEEN = 0.001  # share of the image a role must cover, seen, to be judged; l
 # region (regions.Regions.judge) may cover at most this much; islands none
 CLEAN_OUT = 1e-4
 # metres: outlines inside a structure at the closest view (ADR 23): the root mean square of how far they stray from
-# themselves averaged along their length (regions.outlines). Cut along its borders either model reads 0.85 to 0.87 mm on
-# any mesh; its borders drawn towards the triangles' edges look right up to 0.94 and show teeth from 0.98 on; along the
-# edges 1.24 to 1.31
+# themselves averaged along their length (regions.outlines). Cut along the borders the models read 0.80 to 0.89 mm, by
+# the draw of the meshes; with the borders drawn towards the triangles' edges they look right up to 0.94 and show rows
+# of teeth from 0.98 on; along the edges they read 1.24 to 1.32
 OUTLINE_LIMIT = 0.96e-3
 
 
