@@ -113,10 +113,19 @@ def border_field(label, radius=2, blur=1.2):
     """Where two soft-tissue structures meet on the lattice, blurred. Compute once and pass to `borders`."""
     big = np.iinfo(label.dtype).max
     size = 2 * radius + 1
-    highest = ndimage.maximum_filter(label, size=size)
-    lowest = ndimage.minimum_filter(np.where(label == 0, big, label), size=size)
-    interface = (lowest != big) & (highest != lowest)
-    return voxel.smoothed(interface.astype(np.float32), blur)
+    interface = np.empty(label.shape, np.float32)
+
+    def meets(part):
+        """Some planes, taken from a block that goes as far beyond them as the filters look."""
+        first = max(part.start - radius, 0)
+        block = label[:, first : part.stop + radius]
+        highest = ndimage.maximum_filter(block, size=size)
+        lowest = ndimage.minimum_filter(np.where(block == 0, big, block), size=size)
+        found = (lowest != big) & (highest != lowest)
+        interface[:, part] = found[:, part.start - first :][:, : part.stop - part.start]
+
+    parallel.tmap(meets, parallel.runs(label.shape[1], 32))
+    return voxel.smoothed(interface, blur)
 
 
 def borders(points, field, grid):
