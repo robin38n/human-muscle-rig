@@ -9,7 +9,7 @@ from ..patches import load as load_patches
 
 ISLAND = 4e-4  # square metres: a region of one colour in a structure smaller than this is an island
 ALIKE = 0.02  # colours less than this apart in OKLab read as one
-STRAY = 0.01  # metres: an outline is judged against itself averaged along its length with a Gaussian this wide
+STRAY = 0.006  # metres: an outline is judged against itself averaged along its length with a Gaussian this wide
 
 
 def _owners_of_cells(model_, entries):
@@ -137,8 +137,8 @@ def outlines(model_, variant, lattice=None, entries=None):
     through its vertices, split where three cells meet, sampled every millimetre. A sample strays by its distance from
     its path averaged along itself with a Gaussian of STRAY (`_stray`); within STRAY of a junction, where an outline
     turns, it is not judged. Returns {structure id: (strays (m), samples)};
-    a millimetre of outline per sample. Steps of the triangles a border follows stray by about half their height, a
-    spike by most of its length, a smooth bend of radius r by about STRAY² / 2r."""
+    a millimetre of outline per sample. Steps of the triangles a border follows and spikes stray by a good part of their
+    height, a smooth bend of radius r by about STRAY² / 2r, 2 mm at the corner of a small patch."""
     entries = load_patches() if entries is None else entries
     names, structure_of = _owners_of_cells(model_, entries)
     found = {}

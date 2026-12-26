@@ -22,12 +22,11 @@ ROLE_SEEN = 0.001  # share of the image a role must cover, seen, to be judged; l
 # colours that read clean (ADR 19): per structure, colouring and frame, the seen faces that stick out of their
 # region (regions.Regions.judge) may cover at most this much; islands none
 CLEAN_OUT = 1e-4
-# outlines inside a structure at the closest view (ADR 23): the share of their length that strays from the outline
-# averaged along itself (regions.outlines) by more than 3 mm, a step, and by more than 5 mm, a spike. Measured: the full
-# model cut along its borders 7.8 % and 0.31 %, along its edges as before 18 % and 3.8 %; the lighter model cut
-# 6.1 % and 0.40 %, along its edges 17 % and 3.4 %
-OUTLINE_STRAY = {"steps": 0.003, "spikes": 0.005}
-OUTLINE_LIMITS = {"full": {"steps": 0.09, "spikes": 0.005}, "lite": {"steps": 0.07, "spikes": 0.006}}
+# metres: outlines inside a structure at the closest view (ADR 23): the root mean square of how far they stray from
+# themselves averaged along their length (regions.outlines). Cut along its borders either model reads 0.85 to 0.87 mm on
+# any mesh; its borders drawn towards the triangles' edges look right up to 0.94 and show teeth from 0.98 on; along the
+# edges 1.24 to 1.31
+OUTLINE_LIMIT = 0.96e-3
 
 
 def highlight_fraction(pixels):
@@ -263,22 +262,19 @@ def check_clean(regions, colourings, fronts):
 
 
 def check_outlines(m, variant, lattice):
-    """Outlines inside a structure read smooth at the closest view (ADR 23): of the borders between its cells on the
-    outside, at most OUTLINE_LIMITS of the length strays by more than OUTLINE_STRAY from the border averaged along
-    itself (`regions.outlines`)."""
+    """Outlines inside a structure read smooth at the closest view (ADR 23): the borders between its cells on the
+    outside stray from themselves averaged along their length (`regions.outlines`) by at most OUTLINE_LIMIT, the root
+    mean square over all of them."""
     from .regions import outlines
 
     found = outlines(m, variant, lattice)
-    stray = np.concatenate([s for s, _ in found.values()]) if found else np.zeros(0)
-    shares = {kind: float((stray > d).mean()) if len(stray) else 0.0 for kind, d in OUTLINE_STRAY.items()}
-    limits = OUTLINE_LIMITS[variant]
-    worst = max(found, key=lambda s: (found[s][0] > OUTLINE_STRAY["spikes"]).sum(), default="none")
-    kinds = ", ".join(
-        f"{kind} (over {OUTLINE_STRAY[kind] * 1000:g} mm) {shares[kind]:.2%} (limit {limits[kind] * 100:g}%)"
-        for kind in OUTLINE_STRAY
-    )
+    strays = {s: float(np.sqrt(np.mean(stray**2))) for s, (stray, _) in found.items() if len(stray)}
+    every = np.concatenate([stray for stray, _ in found.values()]) if strays else np.zeros(1)
+    mean = float(np.sqrt(np.mean(every**2)))
+    worst = max(strays, key=strays.get, default="none")
     detail = (
-        f"{len(stray) / 1000:.1f} m of outline in {len(found)} structures; {kinds}; most strays "
-        f"{stray.max(initial=0) * 1000:.1f} mm, most spikes on {worst}"
+        f"{len(every) / 1000:.1f} m of outline in {len(found)} structures strays {mean * 1000:.3f} mm "
+        f"(root mean square, limit {OUTLINE_LIMIT * 1000:g} mm), {every.max() * 1000:.1f} mm at most; "
+        f"roughest on {worst} ({strays.get(worst, 0.0) * 1000:.2f} mm)"
     )
-    return all(shares[k] <= limits[k] for k in limits), detail
+    return mean <= OUTLINE_LIMIT, detail

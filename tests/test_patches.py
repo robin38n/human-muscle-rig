@@ -511,6 +511,27 @@ def test_a_patch_that_is_covered_or_not_drawn_fails_the_check(tmp_path, monkeypa
     assert not ok and detail.startswith("never seen: cover_r over deep_r, cover_l over deep_l; "), detail
 
 
+def test_outlines_along_the_edges_of_the_triangles_fail_the_check_and_cut_ones_pass(monkeypatch):
+    from pipeline.checks import colour
+
+    entries = [entry(["deep"], [("cover", 334)], depth=90)]
+    monkeypatch.setattr(regions, "load_patches", lambda: entries)
+
+    def check(size=3):  # tiles of 15 mm
+        m, lattice = scene("muscles")
+        sloped(lattice)
+        m.layers["muscles"].V[:] *= size
+        lattice.grid = voxel.Grid(lattice.grid.lo, lattice.grid.shape, H * size)
+        patches.apply(m, "lite", entries, lattice)
+        return colour.check_outlines(m, "lite", lattice)
+
+    ok, detail = check()
+    assert ok, detail
+    monkeypatch.setattr(patches, "_along", lambda layer, cell, *_, **__: (layer, cell, None))
+    ok, detail = check()
+    assert not ok, detail
+
+
 def test_a_straight_outline_does_not_stray_steps_and_spikes_do():
     t = np.linspace(0, 0.1, 21)
     line = np.c_[t, 0.3 * t, 0 * t]
@@ -519,7 +540,7 @@ def test_a_straight_outline_does_not_stray_steps_and_spikes_do():
     assert regions._stray(steps, False)[1].max() > 0.002
     spike = np.r_[np.c_[np.linspace(0, 0.05, 6), np.zeros((6, 2))], [[0.051, 0.015, 0]],
                   np.c_[np.linspace(0.052, 0.1, 6), np.zeros((6, 2))]]  # fmt: skip
-    assert regions._stray(spike, False)[1].max() > 0.005
+    assert regions._stray(spike, False)[1].max() > 0.004
     a = np.linspace(0, 2 * np.pi, 60, endpoint=False)
     samples, stray = regions._stray(0.05 * np.c_[np.cos(a), np.sin(a), 0 * a], True)
     assert stray.max() < regions.STRAY**2 / (2 * 0.05) + 3e-4 and len(samples) == pytest.approx(314, abs=2)
