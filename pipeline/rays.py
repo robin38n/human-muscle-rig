@@ -286,7 +286,7 @@ def casting(surfaces, frames):
     Python's lock: each block goes to a process of its own, where there are enough of them."""
     from . import gpu, native  # here, not above: see `see_through`
 
-    if gpu.card() or native.library() or frames <= FEW or parallel.jobs() == 1:
+    if gpu.card() or native.cast() or frames <= FEW or parallel.jobs() == 1:
         yield lambda name, stack: _looked(*surfaces[name], stack)
         return
     with parallel.Pool(_pose_these, (surfaces,)) as pool:

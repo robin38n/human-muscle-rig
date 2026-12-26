@@ -69,7 +69,7 @@ def test_the_cover_is_measured_alike_on_the_card_in_threads_and_in_processes(pro
     monkeypatch.setenv("PIPELINE_JOBS", "2")
     if processes:
         monkeypatch.setattr(gpu, "_card", lambda: None)
-        monkeypatch.setattr(native, "library", lambda: None)
+        monkeypatch.setattr(native, "cast", lambda: None)
         monkeypatch.setattr(rays, "FEW", 0)
     m = armed_model()
     sk, layer = m.skeleton, m.layers["muscles"]

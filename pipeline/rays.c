@@ -1,7 +1,7 @@
-// The rays of rays.looks (native.py): of the lines that run along one direction, a step apart, the first face each meets
-// on its way and the first on its way back, by the least of depth, front before back and number. The steps are those of
-// rays._laid and rays._nearest, in the same precision and order. Whether a box holds a line and whether a line goes
-// through a face are no branches: either is as good as a coin, and a wrong guess costs more than the steps it saves.
+// The rays of rays.looks (native.looks): of the lines that run along one direction, a step apart, the first face each
+// meets on its way and the first on its way back, by the least of depth, front before back and number. The steps are
+// those of rays._laid and rays._nearest, in the same precision and order. Whether a box holds a line and whether a line
+// goes through a face are no branches: either is as good as a coin, and a wrong guess costs more than it saves.
 #include <math.h>
 #include <stdint.h>
 
@@ -36,7 +36,8 @@ void cast(const double *u, const double *w, const double *z, const int64_t *F, i
                     const double b1 = (qu * e1w - qw * e1u) / area, b2 = (e0u * qw - e0w * qu) / area;
                     const int in = (b1 >= -1e-9) & (b2 >= -1e-9) & (b1 + b2 <= 1 + 1e-9);
                     const int64_t depth = (int64_t)rint((z[a] + b1 * (z[b] - z[a]) + b2 * (z[c] - z[a])) * 1e7);
-                    const int64_t own = ((depth * 2 + behind) << bits) + n, far = ((-depth * 2 + 1 - behind) << bits) + n;
+                    const int64_t own = ((depth * 2 + behind) << bits) + n;
+                    const int64_t far = ((-depth * 2 + 1 - behind) << bits) + n;
                     const int64_t line = ((int64_t)i - i_first) * wide + (int64_t)j - j_first;
                     there[line] = (in & (own < there[line])) ? own : there[line];
                     back[line] = (in & (far < back[line])) ? far : back[line];

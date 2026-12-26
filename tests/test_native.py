@@ -9,7 +9,7 @@ from pipeline import gpu, native, rays
 
 from .test_gpu import _scene
 
-compiled = pytest.mark.skipif(native.library() is None, reason="needs a C compiler")
+needs_compiler = pytest.mark.skipif(native.cast() is None, reason="needs a C compiler")
 
 
 def _alike(expected, got):
@@ -17,7 +17,7 @@ def _alike(expected, got):
         assert np.array_equal(face, its_face) and np.array_equal(behind, its_behind)
 
 
-@compiled
+@needs_compiler
 def test_compiled_rays_are_those_of_numpy_one_by_one_in_their_order():
     lone = [(0.2, -0.7, 0.4), (0.0, 0.0, 2.0), (0.0, 0.0, -2.0), (0.0, 0.0, 2.0)]  # opposite ones take turns
     for V, F in _scene():
@@ -25,7 +25,7 @@ def test_compiled_rays_are_those_of_numpy_one_by_one_in_their_order():
             _alike(list(rays.looks(V, F, directions, step)), list(native.looks(V, F, directions, step)))
 
 
-@compiled
+@needs_compiler
 def test_compiled_rays_on_faces_of_every_size_and_turn_are_those_of_numpy():
     rng = np.random.default_rng(0)
     for size in (0.002, 0.02, 0.2):
@@ -35,18 +35,19 @@ def test_compiled_rays_on_faces_of_every_size_and_turn_are_those_of_numpy():
                list(native.looks(V, np.arange(2700).reshape(-1, 3), rays.DIRECTIONS, 0.01)))  # fmt: skip
 
 
-@compiled
+@needs_compiler
 def test_threads_that_ask_first_at_once_each_get_the_compiled_rays(monkeypatch, tmp_path):
     monkeypatch.setattr(native, "CACHE", tmp_path)
+    monkeypatch.setattr(native, "compiled", native.compiled.__wrapped__)
     with ThreadPoolExecutor(4) as pool:
-        assert all(pool.map(lambda _: native.library.__wrapped__(), range(4)))
+        assert all(pool.map(lambda _: native.cast(), range(4)))
     assert [p.suffix for p in tmp_path.iterdir()] == [".so"]
 
 
 def test_without_a_compiler_numpy_casts(monkeypatch):
     monkeypatch.setattr(gpu, "_card", lambda: None)
     monkeypatch.setattr(native, "COMPILE", ("no-such-compiler",))
-    monkeypatch.setattr(native, "library", native.library.__wrapped__)
+    monkeypatch.setattr(native, "compiled", native.compiled.__wrapped__)
     V, F = _scene()[0]
-    assert native.library() is None
+    assert native.cast() is None
     _alike(list(rays.looks(V, F, rays.DIRECTIONS, 0.01)), list(gpu.looks(V, F, rays.DIRECTIONS, 0.01)))

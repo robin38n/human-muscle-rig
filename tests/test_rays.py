@@ -115,7 +115,7 @@ def test_processes_that_cast_alone_see_what_threads_see(monkeypatch):
     m = armed_model()
     sk, surface = m.skeleton, pose.Surface(m)
     monkeypatch.setattr(gpu, "_card", lambda: None)
-    monkeypatch.setattr(native, "library", lambda: None)
+    monkeypatch.setattr(native, "cast", lambda: None)
     monkeypatch.setenv("PIPELINE_JOBS", "2")
     q = np.tile(pose.IDENTITY, (12, len(sk.names), 1))
     q[:, sk.index("arm_r")] = [pose.quat((1, 0, 0), 15 * k) for k in range(12)]
