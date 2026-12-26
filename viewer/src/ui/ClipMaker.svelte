@@ -12,6 +12,7 @@
   import { type LetGoNo, type LetGoRefused, keyTime } from "../engine/making";
   import { type Key, anchorLabel, fallback, poseName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import { clipName } from "../state/making.svelte";
   import LetGoRows from "./LetGoRows.svelte";
   import ReachRows from "./ReachRows.svelte";
   import { say } from "./shared.svelte";
@@ -35,11 +36,6 @@
   );
   let typed = $state<number | null>(null); // a time typed for the next key
   const setups = $derived(viewer.figure.motion.setupNames);
-  const name = (input: string) =>
-    input
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9_]+/g, "_");
 
   function play() {
     if (shown) viewer.togglePlay();
@@ -121,7 +117,7 @@
       aria-label={t(lang, "moveName")}
       use:tip={{ name: t(lang, "moveName"), note: t(lang, "moveNameNote") }}
       onchange={(e) => {
-        viewer.maker.renameClip(name(e.currentTarget.value));
+        viewer.maker.renameClip(clipName(e.currentTarget.value));
         e.currentTarget.value = viewer.maker.making!.name;
       }}
     />

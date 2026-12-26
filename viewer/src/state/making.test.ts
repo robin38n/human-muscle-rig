@@ -4,8 +4,21 @@ import type { DebugState } from "../debug";
 import type { MotionFile, Vec3 } from "../engine/meta";
 import type { Viewer } from "../state.svelte";
 import { bone, examples, meta, rebuilt, stubBrowser, surfaces, viewer } from "./harness";
+import { clipName } from "./making.svelte";
 
 stubBrowser();
+
+describe("the name typed for a clip", () => {
+  it("loses its accents and what stands before its first letter", () => {
+    expect(["Übung", "2 Schritte", " Gesäß 2 ", "_my clip", "42"].map(clipName)).toEqual([
+      "ubung",
+      "schritte",
+      "gesass_2",
+      "my_clip",
+      "",
+    ]);
+  });
+});
 
 // ---- clips made in the viewer, from own poses as keys
 

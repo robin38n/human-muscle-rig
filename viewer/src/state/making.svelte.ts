@@ -21,10 +21,18 @@ import {
 import type { Clip, Hold, MotionFile, PoseSpec } from "../engine/meta";
 import { based, legsSpec, played, poseOf, resolved, spelled } from "../engine/motionfile";
 import type { Angles } from "../engine/rig";
+import { fold } from "../selection";
 import type { Viewer } from "../state.svelte";
 import type { Figure } from "./figure.svelte";
 import { FILE, MAKING } from "./names";
 import type { Snapshot } from "./undo";
+
+/** A name typed for a clip as `renameClip` takes it; empty where nothing of it can be one. */
+export const clipName = (typed: string) =>
+  fold(typed)
+    .trim()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .replace(/^[^a-z]+/, "");
 
 // What the clip maker sets of the Viewer its figure is shown in: the clip shown, and its side.
 type Uses = Pick<Viewer, "playing" | "loop" | "closeClip" | "setOtherSide">;
