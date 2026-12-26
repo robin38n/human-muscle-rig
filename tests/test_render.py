@@ -20,6 +20,13 @@ def test_a_run_that_draws_nothing_works_out_no_scene_where_no_render_lies(tmp_pa
     assert len(asked) == 2
 
 
+def test_with_one_job_the_pictures_are_drawn_in_this_process(monkeypatch):
+    """One that bakes many motion files in turn loads Blender once, not for each of them."""
+    monkeypatch.setenv("PIPELINE_JOBS", "1")
+    with render.drawing() as draw:
+        assert draw is render._draw
+
+
 def test_the_scenes_are_those_of_the_release_given(monkeypatch, tmp_path):
     monkeypatch.setattr(render, "BUILD", tmp_path)
     monkeypatch.setattr(render.pose.Motion, "of", lambda rigged: pytest.fail(f"asked for {rigged}"))

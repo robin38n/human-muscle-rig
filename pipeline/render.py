@@ -1,14 +1,17 @@
 """Reference renders of the verification shots, straight from the pipeline's own skinning (Blender Cycles)."""
 
 import json
-from pathlib import Path
+import os
+from contextlib import contextmanager
+from functools import partial
 
 import numpy as np
 
-from . import anchors, build, catalog, fixtures, kept, model, pose, props
+from . import anchors, build, catalog, fixtures, kept, model, parallel, pose, props
 from .paths import BUILD
 
 SOFT = ("muscles", "connective", "shell")
+THREADS = 2  # of a picture: Blender takes over a gigabyte for each, however many cores draw it
 
 
 def shot_layers(release, motion, shot, spec, variant="full", patches=()):
@@ -75,19 +78,43 @@ def prop_layers(setup, drawn=None):
     ]
 
 
-def drawn(name, path, layers, view, draw=True, made=None):
+def _on(threads):
+    """In each process of `drawing` first: how many cores Blender takes there."""
+    os.environ["PIPELINE_JOBS"] = str(threads)
+
+
+def _draw(picture):
+    """A picture (its layers, its path, its view), as Blender draws it."""
+    from . import blender_ops  # loaded only when something is drawn
+
+    layers, path, view = picture
+    blender_ops.render(layers, path, *view)
+
+
+@contextmanager
+def drawing():
+    """What draws the pictures that the threads of `parallel.tmap` ask for: Blender in processes of its own, which start
+    with the first picture and keep it loaded, on THREADS cores each; with one job in this process, where it stays
+    loaded from one call to the next."""
+    jobs = parallel.jobs()
+    if jobs == 1:
+        yield _draw
+        return
+    with parallel.Pool(_on, (THREADS,), max_workers=jobs // THREADS) as pool:
+        yield partial(pool.call, _draw)
+
+
+def drawn(name, path, layers, view, draw, made):
     """The Blender render of a scene (`shot_layers` and a view) at `path`, kept by `name` while the scene and the code
-    that draws it are as they were (kept.file); appended to `made` where it is drawn. Without `draw` Blender does not
-    run: a render that no longer matches its scene is removed, and None returned."""
+    that draws it are as they were (kept.file); appended to `made` where `draw` (of `drawing`) draws it. Without `draw`
+    Blender does not run: a render that no longer matches its scene is removed, and None returned."""
     if not draw and not kept.stands(name, layers, view, made=[path]):
         path.unlink(missing_ok=True)
         return None
 
     def draw_it(tmp):
-        from . import blender_ops  # loaded only when something is drawn
-
-        blender_ops.render(layers, tmp, *view)
-        (made if made is not None else []).append(path)
+        draw((layers, tmp, view))
+        made.append(path)
 
     return kept.file(name, path, draw_it, layers, view)
 
@@ -104,7 +131,7 @@ def run(only=None, release=None, draw=True):
     # without Blender a render that is there may be outdated; where none is, no scene has to be worked out
     files, made, removed = _matching(out, only, release, draw) if draw or any(out.glob("*.png")) else ([], [], 0)
     with open(out / "index.json", "w", encoding="utf-8") as f:
-        json.dump([Path(p).name for p in files], f)
+        json.dump([p.name for p in files], f)
     note = "" if draw else f"; Blender skipped (--blender draws), {removed} outdated removed"
     print(f"{len(files)} renders in {out}: {len(made)} drawn, {len(files) - len(made)} unchanged{note}")
     return files
@@ -129,35 +156,35 @@ def _matching(out, only, release, draw):
         name: kept.key([(p_name, prop.describe()) for p_name, prop in sorted(setup.items())])
         for name, setup in motion.setups.items()
     }
-    files, made, removed = [], [], 0
-    for variant, shots in (("full", spec["shots"]), ("lite", spec["lite"])):
-        for shot in shots:
-            path = out / f"{shot['name']}.png"
-            existed = path.exists()
-            if only and not shot["name"].startswith(only) or not (draw or existed):
-                continue
-            view = (
-                shot["view"]["azimuth"],
-                shot["view"]["elevation"],
-                shot["frame"]["center"],
-                shot["frame"]["height"],
-                tuple(spec["size"]),
-            )
-            q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
-            setup_name = shot.get("setup")
-            held_sig = [
-                (a.name, t.kind, t.point, t.direction, t.tilt, prop_id)
-                for a, t, prop_id in shot_held(release.clips, motion, shot)
-            ]
-            given = (model_digests[variant], q, root, shot, look, patches, cell_of, surfaces_digest, anchors_digest,
-                     setup_digests.get(setup_name), held_sig, view)  # fmt: skip
+    made = []
+    shown = [(v, s, out / f"{s['name']}.png") for v, k in (("full", "shots"), ("lite", "lite")) for s in spec[k]]
+    shown = [(v, s, p) for v, s, p in shown if s["name"].startswith(only or "") and (draw or p.exists())]
 
-            def scene(shot=shot, variant=variant, view=view, path=path):
-                layers = shot_layers(release, motion, shot, spec, variant, patches)
-                return drawn(f"renders/{shot['name']}", path, layers, view, draw, made)
+    def matches(one, draw):
+        variant, shot, path = one
+        view = (
+            shot["view"]["azimuth"],
+            shot["view"]["elevation"],
+            shot["frame"]["center"],
+            shot["frame"]["height"],
+            tuple(spec["size"]),
+        )
+        q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
+        setup_name = shot.get("setup")
+        held_sig = [
+            (a.name, t.kind, t.point, t.direction, t.tilt, prop_id)
+            for a, t, prop_id in shot_held(release.clips, motion, shot)
+        ]
+        given = (model_digests[variant], q, root, shot, look, patches, cell_of, surfaces_digest, anchors_digest,
+                 setup_digests.get(setup_name), held_sig, view)  # fmt: skip
 
-            if kept.result(f"renders/{shot['name']}.scene", scene, *given, made=[path], keep=bool):
-                files.append(str(path))
-            else:
-                removed += existed
-    return files, made, removed
+        def scene():
+            layers = shot_layers(release, motion, shot, spec, variant, patches)
+            return drawn(f"renders/{shot['name']}", path, layers, view, draw, made)
+
+        return kept.result(f"renders/{shot['name']}.scene", scene, *given, made=[path], keep=bool)
+
+    with drawing() as engine:
+        found = parallel.tmap(partial(matches, draw=draw and engine), shown)
+    files = [path for (_, _, path), stands in zip(shown, found) if stands]
+    return files, made, len(shown) - len(files)

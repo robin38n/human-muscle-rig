@@ -6,9 +6,11 @@ pose may start from an example by `base` and a clip may name one in its keys; a 
 example's. Only what the files define is baked, checked and rendered, into a folder of its own, never into dist/.
 """
 
+import itertools
 import json
 import pickle
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +24,7 @@ from . import (
     lite,
     metadata,
     model,
+    parallel,
     pose,
     tables,
     timing,
@@ -99,16 +102,19 @@ def renders(release, motion, poses, out, log):
                           "view": VIEW})  # fmt: skip
     folder = out / "renders"
     folder.mkdir(parents=True, exist_ok=True)
-    drawn, made = [], []
-    for variant, shown in (("full", release.rigged), ("lite", release.lite)):
-        for shot in shots:
-            framed = fixtures._shot(
-                shot, shown, release.rigged.instances, release.rigged, release.clips, motion, width, height
-            )
-            layers = render.shot_layers(release, motion, framed, look, variant)
-            view = (*VIEW, framed["frame"]["center"], framed["frame"]["height"], (width, height))
-            path = folder / f"{shot['name']}{'' if variant == 'full' else '_lite'}.png"
-            drawn.append(render.drawn(f"motion/{out.name}/{path.stem}", path, layers, view, made=made))
+    made = []
+
+    def picture(one, draw):
+        variant, shot = one
+        m = release.model(variant)
+        framed = fixtures._shot(shot, m, release.rigged.instances, release.rigged, release.clips, motion, width, height)
+        layers = render.shot_layers(release, motion, framed, look, variant)
+        view = (*VIEW, framed["frame"]["center"], framed["frame"]["height"], (width, height))
+        path = folder / f"{shot['name']}{'' if variant == 'full' else '_lite'}.png"
+        return render.drawn(f"motion/{out.name}/{path.stem}", path, layers, view, draw, made)
+
+    with render.drawing() as draw:
+        drawn = parallel.tmap(partial(picture, draw=draw), itertools.product(("full", "lite"), shots))
     for old in folder.glob("*.png"):
         if old not in drawn:
             old.unlink()
