@@ -781,12 +781,13 @@ def of(used):
     in it and what that asks of top levels (the files imported before it opened count by those pieces, not whole), and
     what it read; `changed` tells when it no longer holds. The recordings open in this thread are told all of it."""
     used.told = True
-    record = used.record()
-    used.told = True
-    names = used.names()
-    for outer in _targets():
-        outer.add(names)
-    return record
+    try:
+        return used.record()
+    finally:  # a record that cannot be made still hands on: theirs cannot be made either
+        used.told = True
+        names = used.names()
+        for outer in _targets():
+            outer.add(names)
 
 
 def once(fn):

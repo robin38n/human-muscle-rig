@@ -558,6 +558,21 @@ def test_code_that_changes_while_the_work_runs_gives_no_record(repo):
     assert done.returncode and "pipeline/a.py changed while the work ran" in done.stderr
 
 
+def test_work_around_other_work_whose_record_cannot_be_made_is_told_what_that_used(repo):
+    work = """
+        import subprocess, sys
+        with trace.recording(callers=0) as inner:
+            open("rig/data.yaml").read()
+        subprocess.run([sys.executable, "-c", "open('rig/data.yaml', 'a').write('more: 1')"], check=True)
+        try:
+            trace.of(inner)
+        except trace.Changed:
+            pass
+    """
+    done = run(repo, work, check=False)
+    assert done.returncode and "Changed: rig/data.yaml changed while the work ran" in done.stderr
+
+
 def test_pieces_of_work_apart_in_one_process_each_record_what_they_would_in_a_process_of_their_own(repo):
     """What the first left in memory is made again (a functools cache) or counted with all that made it: what importing
     a module ran, and what `once` hands on."""
