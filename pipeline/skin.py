@@ -251,20 +251,10 @@ def body_field(log=print, body=BODY):
     """The weight field of a body, as build/ holds it: solved anew when something its solving used has changed
     (kept.apart). Both models of a body take their weights from it, and another body's tissue is carried by the male
     one's (shape.py)."""
-    return Field.load(_stored(log, body))
-
-
-def structure_limb(log=print, body=BODY):
-    """Of the weight field of a body only the limb of every structure, by its lattice label."""
-    with np.load(_stored(log, body)) as data:
-        return data["structure_limb"]
-
-
-def _stored(log, body):
     rig.frame(log, body)
     stored = build_of(body) / "field.npz"
     kept.apart("field", "skin._store", [stored], log, body)
-    return stored
+    return Field.load(stored)
 
 
 def _store():
@@ -272,9 +262,16 @@ def _store():
     solve_field(skeleton, rig.bone_weights(skeleton, geometry.load_meshes())).save(BUILD / "field.npz")
 
 
-def solve_field(skeleton, bone_weights, log=print):
-    """Solve the weight field of the right half-body on the coarse lattice."""
-    grid, label, inside, part, parts, ids = geometry.load_body()
+def structure_limb(skeleton):
+    """The limb of every structure, by its lattice label, as the weight field has it but long before that is solved."""
+    return _coarse(skeleton, rig.bone_weights(skeleton, geometry.load_meshes()), geometry.load_body())[-1]
+
+
+def _coarse(skeleton, bone_weights, lattice):
+    """The coarse lattice before the solves: how the fine one (geometry.load_body) is padded for it, the cells with
+    tissue, those of bone, the joints that bones hang on, the weights bone cells have of them, and the limb of every
+    cell and of every structure."""
+    _, label, inside, part, parts, ids = lattice
     f = FACTOR
     # pad so coarse cells end exactly at the midline (the mirror plane) and cover the whole grid
     pads = [((-n) % f, 0) if axis == 0 else (0, (-n) % f) for axis, n in enumerate(label.shape)]
@@ -284,15 +281,23 @@ def solve_field(skeleton, bone_weights, log=print):
     bone_fraction = _block_mean((part > 0).astype(np.float32), pads)
     is_bone = bone_fraction >= 4 / 27
     domain = (_block_mean(inside.astype(np.float32), pads) > 0.5) | is_bone
-    shape = domain.shape
     joints = [j for j in range(len(skeleton.names)) if table[:, j].any()]
     dirichlet = _of_bones(part, table[:, joints], bone_fraction, pads)
     free = domain & ~is_bone
-    index = np.full(shape, -1, np.int64)
+    index = np.full(domain.shape, -1, np.int64)
     index[free] = np.arange(free.sum())
-
     owner = np.pad(label, pads)[f // 2 :: f, f // 2 :: f, f // 2 :: f]  # the structure at the centre of each cell
-    limb, structure_limb = _cell_limbs(skeleton, joints, domain, free, index, dirichlet, owner, len(ids))
+    limbs = _cell_limbs(skeleton, joints, domain, free, index, dirichlet, owner, len(ids))
+    return pads, domain, is_bone, joints, dirichlet, *limbs
+
+
+def solve_field(skeleton, bone_weights, log=print):
+    """Solve the weight field of the right half-body on the coarse lattice."""
+    lattice = geometry.load_body()
+    pads, domain, is_bone, joints, dirichlet, limb, structure_limb = _coarse(skeleton, bone_weights, lattice)
+    grid, _, _, part, parts, _ = lattice
+    del lattice
+    f, shape, free = FACTOR, domain.shape, domain & ~is_bone
     for sid, metres in skeleton.config["binding"].get("reach", {}).items():
         # trunk tissue lying on this bone is fixed to it like the bone itself, unless another bone is nearer:
         # what lies on the ribs under the shoulder blade stays with the ribs
@@ -303,9 +308,9 @@ def solve_field(skeleton, bone_weights, log=print):
         grown = free & (limb == 0) & (distance * grid.h * f <= metres) & (distance < others)
         dirichlet[grown] = dirichlet[tuple(n[grown] for n in nearest)]
         free &= ~grown
-    index[:] = -1
-    index[free] = np.arange(free.sum())
     n = int(free.sum())
+    index = np.full(shape, -1, np.int64)
+    index[free] = np.arange(n)
     origin = (np.array(grid.lo) - [p[0] for p in pads]) * grid.h
     one_piece = _one_piece(skeleton, shape, origin, grid.h * f)
     rows, cols, diag, rhs = _assemble(domain, index, dirichlet, limb, one_piece)

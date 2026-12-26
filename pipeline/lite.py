@@ -1027,8 +1027,10 @@ def _drop_in_pairs(W, skeleton, k=skin.MAX_INFLUENCES):
 def _surfaced(log):
     """(vertices, faces, normals, the mirror image of each vertex, the kinds of the extremities, each face's cell and
     structure, each vertex's shade)."""
+    skeleton = rig.frame(log)
+    limbs = skin.structure_limb(skeleton)
     body = Body()
-    occ, smoothing, extremities = solid(body, rig.frame(log), skin.structure_limb(log), log)
+    occ, smoothing, extremities = solid(body, skeleton, limbs, log)
 
     def extremity(points):
         return extremity_distance(body, extremities, points)[0]
