@@ -6,7 +6,7 @@ import json
 import numpy as np
 
 from .. import fixtures, parallel, pose, rays
-from ..paths import BUILD
+from ..paths import BUILD, CARRIED
 from . import TIE, keep_worst
 from .body import _sampled, each_frame
 from .files import _metadata
@@ -116,6 +116,7 @@ def check_seen(release, variant, motion, lattice, moving):
     front by rays from 14 directions at rest, or along the view of a shot in its pose (all shots, both models'),
     on a grid of rays.SEEN_STEP; or among `moving`, the faces the see-through rays met from the front in the
     authored poses, clip frames and range sweeps ("never seen" is judged over the range of motion, ADR 13).
+    Every patch of the list is drawn, but for those the other body lacks on its lighter model (build.listed_patches).
     The pairs the patch list leaves out are named, as a note."""
     from .. import patches
 
@@ -141,6 +142,9 @@ def check_seen(release, variant, motion, lattice, moving):
         seen |= mask
     listed = {p["cell"]: f"{p['covering']} over {'+'.join(p['deep'])}" for p in meta.get("patches", ())
               if variant in p["variants"]}  # fmt: skip
+    named = {c.cell + left: f"{c.structure} over {'+'.join(e.deep)}" for e in patches.load() for c in e.covering
+             if variant in c.variants for left in (0, 1)}  # fmt: skip
+    lacking = sorted(set(named) - set(listed)) if variant == "full" or not CARRIED else ()
     wanted = set(listed) | (set(np.unique(cell).tolist()) if variant == "lite" else set())
     name = {s["cell"]: s["id"] for s in meta["structures"]} | listed
     shot_seen = set(np.unique(cell[seen]).tolist())
@@ -153,7 +157,9 @@ def check_seen(release, variant, motion, lattice, moving):
     what = f"{len(wanted) - len(unseen)} of {len(wanted)} {'cells' if variant == 'lite' else 'listed patches'}"
     detail = (f"{what} seen at rest or in {len(shown)} shots, {later} of them only in poses, clip frames or range "
               f"sweeps; unlisted pairs, not drawn (right side): {note or 'none'}")  # fmt: skip
-    return not unseen, (f"never seen: {', '.join(unseen)}; " if unseen else "") + detail
+    problems = [f"not drawn: {', '.join(dict.fromkeys(named[c] for c in lacking))}"] if lacking else []
+    problems += [f"never seen: {', '.join(unseen)}"] if unseen else []
+    return not problems, "; ".join(problems + [detail])
 
 
 def follower(full, lite):

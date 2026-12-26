@@ -1,4 +1,5 @@
 import copy
+import dataclasses
 import pickle
 
 import numpy as np
@@ -475,6 +476,39 @@ def test_a_region_that_the_cut_would_take_below_the_least_area_stays(monkeypatch
     assert drawn(least, patches._along) == [0, 0]
     right, mirrored = drawn(least, whole)
     assert right >= least and mirrored == pytest.approx(right)
+
+
+def test_a_patch_that_is_covered_or_not_drawn_fails_the_check(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from pipeline.checks import surface
+
+    entries = [entry(["deep"], [("cover", 334)], variants=("full",))]
+    m, lattice = scene("muscles")
+    found = [p for p in patches.apply(m, "full", entries, lattice) if p["faces"]]
+    (tmp_path / "verify").mkdir()
+    (tmp_path / "verify" / "shots.json").write_text('{"shots": [], "lite": []}')
+    monkeypatch.setattr(surface, "BUILD", tmp_path)
+    monkeypatch.setattr(patches, "load", lambda: entries)
+    monkeypatch.setattr(patches, "unlisted", lambda *_, **__: [])
+
+    def check(m, listed):
+        monkeypatch.setattr(surface, "_metadata", lambda: {"patches": listed, "structures": []})
+        faces = sum(len(layer.F) for layer in m.layers.values())
+        return surface.check_seen(SimpleNamespace(model=lambda _: m), "full", None, lattice, np.zeros(faces, bool))
+
+    ok, detail = check(m, found)
+    assert ok and detail.startswith("2 of 2 listed patches seen"), detail
+    ok, detail = check(m, [])
+    assert not ok and detail.startswith("not drawn: cover over deep; "), detail
+    V, F = tiled_box((-0.2, -0.1, -0.1), (0.2, 0.2, 0.1), tile=0.1)  # round all of it
+    layer, n = m.layers["muscles"], len(V)
+    arrays = [V, V, np.zeros((n, 2)), np.zeros((n, 4)), np.tile([1.0, 0, 0, 0], (n, 1)), F, np.full(n, CELL["other"]),
+              np.ones(n)]  # fmt: skip
+    kinds = (getattr(layer, f.name).dtype for f in dataclasses.fields(layer) if f.name != "name")
+    m.layers["shell"] = model.Layer("shell", *(a.astype(kind) for a, kind in zip(arrays, kinds)))
+    ok, detail = check(m, found)
+    assert not ok and detail.startswith("never seen: cover_r over deep_r, cover_l over deep_l; "), detail
 
 
 def test_a_straight_outline_does_not_stray_steps_and_spikes_do():
