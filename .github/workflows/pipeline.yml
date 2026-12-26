@@ -24,4 +24,4 @@ jobs:
       - run: uv sync --locked --no-install-package bpy # Blender: large, and only a build needs it
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync ruff format --check .
-      - run: uv run --no-sync python -m pipeline test --jobs "$(nproc)" # by itself it leaves half the cores to other work
+      - run: uv run --no-sync python -m pipeline test --jobs "$(nproc)" # by itself it leaves a quarter of the cores to other work

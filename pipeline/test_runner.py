@@ -1,7 +1,8 @@
-"""`pipeline test`: pytest on every test file, each in a process of its own, as many at a time as there are jobs."""
+"""`pipeline test`: pytest on every test file, each in a process of its own, as many at a time as `_at_once` says."""
 
 import json
 import math
+import os
 import subprocess
 import sys
 import time
@@ -25,6 +26,11 @@ def _every():
     return sorted(files, key=lambda p: (took.get(p.name, math.inf), p.stat().st_size), reverse=True)
 
 
+def _at_once():
+    """How many files run at a time: PIPELINE_JOBS, or three quarters of the cores."""
+    return parallel.jobs() if os.environ.get("PIPELINE_JOBS") else max(1, (os.cpu_count() or 2) * 3 // 4)
+
+
 def run(paths=(), log=print):
     """Run pytest on each of `paths` (files or tests; default: every test file)."""
     every = not paths
@@ -39,7 +45,7 @@ def run(paths=(), log=print):
         return done.returncode == 0
 
     start = time.monotonic()
-    with ThreadPoolExecutor(parallel.jobs()) as pool:
+    with ThreadPoolExecutor(_at_once()) as pool:
         passed = list(pool.map(passes, paths))
     log(f"{sum(passed)} of {len(passed)} passed in {time.monotonic() - start:.0f} s")
     if every:
