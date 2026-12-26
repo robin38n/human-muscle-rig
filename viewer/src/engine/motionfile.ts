@@ -145,7 +145,16 @@ const pose = object({
   use,
 });
 const key = object(
-  { time: number(0), pose: name, hold, reach: names, pass: flag, hop: number(0, false), letGo: names, plumb: flag },
+  {
+    time: number(0),
+    pose: name,
+    hold,
+    reach: names,
+    pass: flag,
+    hop: number(0, false),
+    letGo: (v, at) => (list(name, 1)(v, at), names(v, at)),
+    plumb: flag,
+  },
   ["time", "pose"],
 );
 const clip: Check = (v, at) => {

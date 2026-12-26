@@ -381,6 +381,7 @@ describe.skipIf(!examples || !surfaces)("motion files on the built model", { tim
       },
     });
     fails(letting(["flat_palm"]), /clip c at 0 s: lets go of flat_palm_r, which it does not hold/);
+    fails(letting([]), /clips\/c\/keys\/0\/letGo: needs at least 1/);
     expect(() => opened(letting(["heel", "ball"]))).not.toThrow(); // it flies and lands at 1 s on the squat's hold
     const flying = (landing: object) => ({
       ...letting([]),
