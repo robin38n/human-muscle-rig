@@ -144,11 +144,7 @@ def _assemble(log):
     skeleton = rig.build()
     bone_weights = rig.bone_weights(skeleton, meshes)
     field_ = skin.body_field(log)
-    grid, label, _, part, _, ids = geometry.load_body()
-    number = {sid: i for i, sid in enumerate(ids, start=1)}  # lattice label of every structure
-    density_all = shade.density(label > 0)
-    density_bone = shade.density(part > 0)
-    border = shade.border_field(np.where(part > 0, 0, label))  # borders between soft-tissue structures only
+    number = {sid: i for i, sid in enumerate(geometry.load_ids(), start=1)}  # lattice label of every structure
 
     def handed(s, V):
         """Weights of a structure handed over along its length (`along`), through the in-between joints."""
@@ -223,6 +219,7 @@ def _assemble(log):
         evened |= _split(parts, W)
     flat = skeleton.config["binding"].get("laid", {})  # and the broad ones over all of those, each on the ones before
     matrices = np.array([drape.matrices(skeleton, spec) for spec in ({}, *flat.get("poses", ()))])
+    limbs, field_ = field_.structure_limb, None  # lets 0.7 GB go: the search takes a minute
     for name, spec in flat.get("sheets", {}).items():
         parts = [((sid, key), V, F) for sid in spec.get("muscles", [name]) for key, V, F in meshes[sid]]
         under = [(V, F, carried_by((sid, key), V)) for sid in spec["under"] for key, V, F in meshes[sid]]
@@ -231,7 +228,7 @@ def _assemble(log):
         evened |= _split(parts, W)
         log(f"laid over what is beneath: {name}, {len(W)} points in {len(matrices)} poses")
 
-    model = Model(skeleton, structure_limb=field_.structure_limb)
+    model = Model(skeleton, structure_limb=limbs)
     buckets = {name: [] for name in LAYER_ORDER}
     for s in structures:
         if s.id not in meshes:
@@ -256,6 +253,10 @@ def _assemble(log):
                 buckets[s.layer].append((V, N, F, joints, weights, cells, ao, line, s.id))
                 instance.triangles += len(F)
             model.instances.append(instance)
+    grid, label, _, part, *_ = geometry.load_body()
+    density_all, density_bone = (shade.density(owner > 0) for owner in (label, part))
+    border = shade.border_field(np.where(part > 0, 0, label))  # borders between soft-tissue structures only
+    del label, part, _
     for name, items in buckets.items():
         V, N = (np.concatenate([np.zeros((0, 3)), *(item[k] for item in items)]) for k in (0, 1))
         ao = shade.occlusion(V, N, density_bone if name == "bones" else density_all, grid) ** AO_GAMMA

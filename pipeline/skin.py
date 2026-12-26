@@ -174,7 +174,13 @@ class Field:
     limb: np.ndarray  # (nx, ny, nz) limb of every cell with weights; -1 for bone and for cells without
     structure_limb: np.ndarray  # limb of every structure, indexed by its lattice label
     one_piece: np.ndarray | None = None  # (nx, ny, nz) cells where trunk and limb are one piece of tissue
+    # those with weights by their place in the flat lattice, a fifth of it: the rest of `values` is memory never touched
+    cells: np.ndarray | None = None
     _nearest: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        if self.cells is None:
+            self.cells = np.flatnonzero(self.values.any(axis=-1))
 
     def joined(self, points):
         """Whether points lie where the weights spread freely between trunk and limb (either body side)."""
@@ -190,7 +196,8 @@ class Field:
     def _cells(self, limb):
         """For every cell the nearest cell that belongs to `limb` or is bone."""
         if limb not in self._nearest:
-            usable = (self.limb == limb) | ((self.limb == -1) & (self.values.sum(-1) > 0.5))
+            usable, bone = self.limb == limb, self.cells[self.limb.reshape(-1)[self.cells] == -1]
+            usable.reshape(-1)[bone] = self.values.reshape(-1, self.values.shape[-1])[bone].sum(-1) > 0.5
             self._nearest[limb] = ndimage.distance_transform_edt(
                 ~usable, return_distances=False, return_indices=True
             ).astype(np.int32)
@@ -223,10 +230,10 @@ class Field:
 
     def save(self, path):
         """Write the field to a file, of its weights those of the cells and the joints that have any."""
-        cells = np.flatnonzero(self.values.any(axis=-1))
-        weights = self.values.reshape(-1, self.values.shape[-1])[cells]
+        weights = self.values.reshape(-1, self.values.shape[-1])[self.cells]
         joints = np.flatnonzero(weights.any(axis=0))
-        found = {"shape": np.array(self.values.shape), "cells": cells, "joints": joints, "weights": weights[:, joints]}
+        weights = weights[:, joints]
+        found = {"shape": np.array(self.values.shape), "cells": self.cells, "joints": joints, "weights": weights}
         rest = ("origin", "spacing", "limb", "structure_limb", "one_piece")
         geometry.savez(path, found | {name: np.asarray(getattr(self, name)) for name in rest})
 
@@ -234,10 +241,10 @@ class Field:
     def load(cls, path):
         """The field that `save` wrote."""
         with np.load(path) as data:
-            values = np.zeros(data["shape"], np.float32)
-            values.reshape(-1, values.shape[-1])[np.ix_(data["cells"], data["joints"])] = data["weights"]
+            values, cells = np.zeros(data["shape"], np.float32), data["cells"]
+            values.reshape(-1, values.shape[-1])[np.ix_(cells, data["joints"])] = data["weights"]
             rest = (data[name] for name in ("limb", "structure_limb", "one_piece"))
-            return cls(values, data["origin"], float(data["spacing"]), *rest)
+            return cls(values, data["origin"], float(data["spacing"]), *rest, cells)
 
 
 def body_field(log=print, body=BODY):
@@ -301,22 +308,28 @@ def solve_field(skeleton, bone_weights, log=print):
     for k, j in enumerate(joints):
         tasks += [(system, k, j) for system in ((even,) if int(skeleton.mirror[j]) == j else (even, odd))]
     solved = iter(parallel.tmap(lambda task: _solve(task[0], rhs[:, task[1]], skeleton.names[task[2]]), tasks))
-    full = np.zeros(shape + (len(skeleton.names),), np.float32)
+    given = np.flatnonzero(free | dirichlet.any(axis=-1))  # the cells that get weights: no other is touched
+    unknown, fixed = free.reshape(-1)[given], dirichlet.reshape(-1, len(joints))[given]
+    own = np.zeros((len(given), len(skeleton.names)), np.float32)
     for k, j in enumerate(joints):
         twin = int(skeleton.mirror[j])
-        sum_field = dirichlet[..., k].copy()
-        sum_field[free] = next(solved)
+        sum_field = fixed[:, k].copy()
+        sum_field[unknown] = next(solved)
         if twin == j:
-            full[..., j] = sum_field
+            own[:, j] = sum_field
             continue
-        difference = dirichlet[..., k].copy()
-        difference[free] = next(solved)
-        full[..., j] = (sum_field + difference) / 2
-        full[..., twin] = (sum_field - difference) / 2
+        difference = fixed[:, k].copy()
+        difference[unknown] = next(solved)
+        own[:, j] = (sum_field + difference) / 2
+        own[:, twin] = (sum_field - difference) / 2
     log(f"weight field {shape}, {n / 1e3:.0f}k unknowns, {len(joints)} joints")
     # pockets cut off from every bone have no weights: they count as outside
-    limb = np.where(free & (full.sum(-1) > 0.5), limb, -1)
-    return Field(full, origin, grid.h * f, limb, structure_limb, one_piece)
+    held = np.zeros(shape, bool)
+    held.reshape(-1)[given] = unknown & (own.sum(-1) > 0.5)
+    full = np.zeros(shape + (len(skeleton.names),), np.float32)
+    full.reshape(-1, full.shape[-1])[given] = own
+    limb, cells = np.where(held, limb, -1), given[own.any(axis=-1)]
+    return Field(full, origin, grid.h * f, limb, structure_limb, one_piece, cells)
 
 
 def allowed(skeleton, structure):

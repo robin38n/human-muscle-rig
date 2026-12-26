@@ -97,7 +97,7 @@ def test_a_weight_field_read_from_its_file_is_the_one_written(tmp_path):
     made = skin.Field(values, np.array([-0.2, 0.1, 0.3]), 0.00375, limb, np.arange(9), one)
     made.save(tmp_path / "field.npz")
     read = skin.Field.load(tmp_path / "field.npz")
-    for name in ("values", "origin", "limb", "structure_limb", "one_piece"):
+    for name in ("values", "origin", "limb", "structure_limb", "one_piece", "cells"):
         a, b = getattr(made, name), getattr(read, name)
         assert a.dtype == b.dtype and np.array_equal(a, b), name
     assert read.spacing == made.spacing

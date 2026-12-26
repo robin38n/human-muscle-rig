@@ -406,6 +406,11 @@ def load_body(folder=BUILD):
     return grid, label, data["inside"], data["part"], parts, list(data["ids"])
 
 
+def load_ids(folder=BUILD):
+    """The structures by their label on the saved lattice, from 1 on."""
+    return list(np.load(folder / "body.npz")["ids"])
+
+
 def load_solids(folder=BUILD):
     """Structures meshed whole on the saved lattice (the head): {structure id: (grid of its block, mask)}."""
     data = np.load(folder / "body.npz")
