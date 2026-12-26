@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { Meta, Palette, Rgb } from "./meta";
 import { ROLES, type Roles, intensities, roleColor } from "./roles";
 
-/** Highlight colour; the UI accent (--accent in app.css) is the same red. */
+/** Highlight colour; the UI accent (--accent in styles/base.css) is the same red. */
 export const HIGHLIGHT: Rgb = [214, 48, 38];
 
 const SOFT_LAYERS = ["muscles", "connective", "shell", "fat", "skin"];
@@ -38,7 +38,6 @@ function defaultCellColors(meta: Meta) {
 export interface PaintOptions {
   highlight: ReadonlySet<number>;
   solidOnly?: boolean;
-  color?: Rgb;
   /** Cells in colours of their own (engine/roles.ts), shown like highlighted ones; the highlight wins. */
   colored?: ReadonlyMap<number, Rgb>;
   /** The cells behind `colored`, by role: a patch takes the strongest role among its structures, then intensity. */
@@ -47,7 +46,7 @@ export interface PaintOptions {
   atWork?: boolean;
   /** Patch cells copy their covering cell: isolate and x-ray, the veil of x-ray too. Default: with `solidOnly`. */
   copyPatches?: boolean;
-  /** Cells left out whatever else applies: what a shown cover hides (state.svelte.ts). */
+  /** Cells left out whatever else applies: what a shown cover hides (state/figure.svelte.ts). */
   hidden?: ReadonlySet<number>;
   /** Cells on the brighter shade ramp in any mode: deep structures that what was taken away may bare. */
   bared?: ReadonlySet<number>;
@@ -64,7 +63,7 @@ interface Paint {
 // paint. Isolate and x-ray copy the covering cell, so that the deep structure shows itself there.
 function paintPatches(paints: Paint[], meta: Meta, options: PaintOptions) {
   if (!meta.patches?.length) return;
-  const { highlight, color = HIGHLIGHT, colored, roles, atWork, solidOnly, copyPatches = solidOnly } = options;
+  const { highlight, colored, roles, atWork, solidOnly, copyPatches = solidOnly } = options;
   const cellOf = new Map(meta.structures.map((s) => [s.id, s.cell]));
   const byRole = ROLES.map((role) => intensities(roles?.[role]));
   const shown = { alpha: 255, floor: meta.palette.shadeMin };
@@ -75,7 +74,7 @@ function paintPatches(paints: Paint[], meta: Meta, options: PaintOptions) {
     if (copyPatches) continue;
     const cells = [cover, ...patch.deep.map((id) => cellOf.get(id)).filter((c): c is number => c !== undefined)];
     if (cells.some((c) => highlight.has(c))) {
-      paints[patch.cell] = { ...shown, base: color };
+      paints[patch.cell] = { ...shown, base: HIGHLIGHT };
       continue;
     }
     for (const [i, role] of ROLES.entries()) {
@@ -93,13 +92,13 @@ function paintPatches(paints: Paint[], meta: Meta, options: PaintOptions) {
 // coloured get alpha 0, and the shown ones use a brighter shade ramp: their baked occlusion came from
 // neighbours that are hidden or translucent then. So do the `bared` ones, whose neighbours were taken away.
 export function paintPalette(texture: THREE.DataTexture, meta: Meta, options: PaintOptions) {
-  const { highlight, solidOnly = false, color = HIGHLIGHT, colored } = options;
+  const { highlight, solidOnly = false, colored } = options;
   const { cells, cellPixels, rows, width, shadeMin, isolateShadeMin } = meta.palette;
   const { colors, soft } = defaultCellColors(meta);
   const data = texture.image.data as Uint8Array;
   const paints: Paint[] = [];
   for (let c = 0; c < cells; c++) {
-    const own = highlight.has(c) ? color : colored?.get(c);
+    const own = highlight.has(c) ? HIGHLIGHT : colored?.get(c);
     const lit = own !== undefined;
     paints.push({
       base: own ?? colors[c],

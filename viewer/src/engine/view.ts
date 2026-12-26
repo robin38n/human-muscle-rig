@@ -100,7 +100,7 @@ export interface View {
 export function createView(
   canvas: HTMLCanvasElement,
   scene: THREE.Scene,
-  density = window.devicePixelRatio,
+  density: number,
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true }),
 ): View {
   renderer.setPixelRatio(density);

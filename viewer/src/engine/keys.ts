@@ -277,8 +277,8 @@ export interface Played {
  * takes the `hold` and `reach` written with it, else its pose's, else the one before; they apply from its time on.
  * `hang` is not solved here: a pose that writes it is taken by its angles.
  */
-export function playClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile, name: string, fps = FPS): Played {
-  return placeAll(holds, planClip(rig, holds, meta, motion, name, fps));
+export function playClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile, name: string): Played {
+  return placeAll(holds, planClip(rig, holds, meta, motion, name));
 }
 
 /** Every frame of a plan placed at once, where `placeClip` places them one at a time. */
@@ -302,7 +302,7 @@ export interface ClipPlan extends HeldClip {
 }
 
 /** A clip of a motion file up to placing its frames (`playClip`); throws where the file does not hold together. */
-export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile, name: string, fps = FPS): ClipPlan {
+export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile, name: string): ClipPlan {
   const clip = motion.clips?.[name];
   if (!clip) throw new Error(`no clip ${name}`);
   const label = `clip ${name}`;
@@ -311,7 +311,7 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
   const poses = Object.fromEntries(
     names.filter((pose) => motion.poses?.[pose]).map((pose) => [pose, solvePose(rig, motion, pose)]),
   );
-  const frames = sample(clip.keys, poses, fps, label);
+  const frames = sample(clip.keys, poses, FPS, label);
   const props = clip.setup ? motion.setups![clip.setup].props : [];
   const places = placesOf(rig, meta, motion.anchors);
   holds.define(places);
@@ -404,7 +404,7 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
     get lift() {
       return frames.lift;
     },
-    ...{ holds: timeline, reach: legs, places, fps, keys, plumb, props },
+    ...{ holds: timeline, reach: legs, places, fps: FPS, keys, plumb, props },
   };
 }
 

@@ -411,13 +411,13 @@ export function currentPose(model: Model): Pose {
   return { rotations, rootTranslation: model.root.position.clone().sub(model.rest[i].p).toArray() as Vec3 };
 }
 
-/** Height of the lowest point of the posed figure, from every `stride`-th vertex of every layer but the cover's. */
-export function lowestPoint(model: Model, stride = 11): number {
+/** Height of the lowest point of the posed figure, from every 11th vertex of every layer but the cover's. */
+export function lowestPoint(model: Model): number {
   let lowest = Infinity;
   for (const { mesh, cover } of Object.values(model.layers)) {
     if (cover) continue; // the pipeline places the figure by the layers beneath (ADR 44)
     const count = mesh.geometry.attributes.position.count;
-    for (let i = 0; i < count; i += stride) {
+    for (let i = 0; i < count; i += 11) {
       mesh.getVertexPosition(i, _v);
       lowest = Math.min(lowest, mesh.localToWorld(_v).y);
     }

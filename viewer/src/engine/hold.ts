@@ -53,10 +53,6 @@ export class Hold {
     this.#clock = clock;
   }
 
-  get moving() {
-    return this.#action !== null;
-  }
-
   press(action: CameraAction) {
     this.release();
     this.#act(action, true);

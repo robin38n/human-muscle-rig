@@ -43,7 +43,7 @@ export function bodyFrame(position: THREE.Vector3, rotation: THREE.Quaternion): 
 }
 
 const frameOf = (rig: Rig, world: World) => {
-  const pelvis = rig.index.get("pelvis") ?? 0;
+  const pelvis = rig.index.get("pelvis")!;
   return bodyFrame(world.position[pelvis], world.rotation[pelvis]);
 };
 

@@ -59,7 +59,7 @@ describe("holding a press", () => {
     const before = acts.length;
     t.run(500);
     expect(acts.length).toBe(before);
-    expect(hold.moving).toBe(false);
+    expect(t.pending).toBe(false);
   });
 
   it("zooms by a steady factor a second", () => {
@@ -94,7 +94,7 @@ describe("holding a press", () => {
     hold.press({ kind: "preset", preset: "back" });
     t.run(2000);
     expect(acts).toEqual([{ kind: "preset", preset: "back" }]);
-    expect(hold.moving).toBe(false);
+    expect(t.pending).toBe(false);
     expect(holds({ kind: "reset" })).toBe(false);
     expect(holds({ kind: "frame" })).toBe(false);
   });

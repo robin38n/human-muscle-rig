@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { Key } from "../i18n";
 import type { Model } from "./model";
 
-// Camera steps of the stage keys and the View menu (3.8 research, section 3).
+// Camera steps of the stage keys and the View menu.
 export const ORBIT_STEP = THREE.MathUtils.degToRad(15); // 24 presses a circle
 export const ZOOM_STEP = 1.25; // a quarter closer per press
 export const PAN_STEP = 0.05; // of the figure's size, at most of the height in view

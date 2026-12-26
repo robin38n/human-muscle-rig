@@ -27,7 +27,7 @@ export const REFERENCE: Look = { theme: "light", floor: "off", background: "plai
  */
 export const BACKDROP_LAYER = 1;
 
-/** The plain background: --stage in app.css. */
+/** The plain background: --stage in styles/base.css. */
 export const STAGE: Record<Theme, number> = { light: 0xe9ebee, dark: 0x121416 };
 
 // The studio: `top` is the wall high up, `glow` where it meets the floor, which is `lit` round the figure and goes over into

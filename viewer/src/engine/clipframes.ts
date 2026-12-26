@@ -122,12 +122,11 @@ function fixedBy(held: Held[], soft: Set<string>): M3 {
  * turns has no such axis.
  */
 export function* clipFrames(holds: Holds, clip: HeldClip): Generator<Placement, void, undefined> {
-  const { rotations: frames, holds: timeline, fps = 30, plumb = [] } = clip;
+  const { rotations: frames, fps = 30, plumb = [] } = clip;
   if (!plumb.some((stop) => stop.plumb)) {
     yield* heldFrames(holds, clip);
     return;
   }
-  if (!timeline.length) throw new Error("plumb needs a hold: it turns the figure about the axis its holds leave free");
   const at = plumb.map(({ time }) => Math.round(time * fps));
   const placedBy: [Held[], Limb[]][] = [];
   const placed: Placement[] = [];

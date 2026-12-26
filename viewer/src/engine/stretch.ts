@@ -117,7 +117,8 @@ export class Stretch {
    * Palette cells of the structures that the pose lengthens to at least `threshold` times their rest length, each
    * with how far beyond: 0 at the threshold, 1 from `full` on (`stretch.full`; without it 1 throughout).
    */
-  stretchedCells(q: THREE.Quaternion[], threshold = this.threshold): Map<number, number> {
+  stretchedCells(q: THREE.Quaternion[]): Map<number, number> {
+    const { threshold } = this;
     const lengths = this.#lengths(q);
     const out = new Map<number, number>();
     this.#paths.forEach((path, i) => {
