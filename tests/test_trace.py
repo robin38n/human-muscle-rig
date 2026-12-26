@@ -11,6 +11,7 @@ import sys
 import textwrap
 import threading
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -378,12 +379,13 @@ def test_what_a_def_or_a_class_does_when_its_module_runs_counts_with_its_name(re
     assert trace.changed(run(repo, "from pipeline import a\na.f(1)")) == []
 
 
-def test_every_name_of_a_top_level_that_the_pipelines_bytecode_loads_is_one_that_its_piece_asks_for():
+def test_every_name_of_a_top_level_that_the_pipelines_bytecode_loads_is_one_that_its_piece_asks_for(monkeypatch):
+    if importlib.util.find_spec("bpy") is None:  # GitHub installs no Blender
+        for name in ("bpy", "mathutils"):
+            monkeypatch.setitem(sys.modules, name, MagicMock())
     seen, missed = 0, []
     for path in sorted(REAL.rglob("*.py")):
         file = path.relative_to(REAL.parent).as_posix()
-        if path.name == "blender_ops.py" and importlib.util.find_spec("bpy") is None:
-            continue  # GitHub installs no Blender
         module = importlib.import_module(file.removesuffix(".py").removesuffix("/__init__").replace("/", "."))
         known, classes, _ = trace._pieces(file)
         for code in _codes(compile(path.read_text(encoding="utf-8"), file, "exec")):
