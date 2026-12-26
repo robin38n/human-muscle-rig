@@ -653,15 +653,20 @@ def carry_over(structures, log=print):
 
 def _source_of(grid, way, origin, spacing):
     """The points of the source that the voxels of a block of the carried lattice come from, (3, nx, ny, nz), by the
-    `way` back into it of a limb."""
-    at = np.meshgrid(*(grid.centers(a) for a in range(3)), indexing="ij")
-    at = [(c - o) / spacing - 0.5 for c, o in zip(at, origin)]
-    return np.stack([ndimage.map_coordinates(way[..., k], at, order=1, mode="nearest") for k in range(3)])
+    `way` back into it of a limb: linear between its cells, along one axis after the other."""
+    at = [np.clip((grid.centers(a) - origin[a]) / spacing - 0.5, 0, way.shape[a] - 1) for a in range(3)]
+    low = [np.minimum(axis.astype(int), count - 2) for axis, count in zip(at, way.shape)]
+    out = np.moveaxis(way[tuple(slice(cell[0], cell[-1] + 2) for cell in low)], -1, 0).astype(float)
+    for a in range(3):
+        share, own = (at[a] - low[a]).reshape(-1, *(1,) * (2 - a)), low[a] - low[a][0]
+        below = out.take(own, a + 1)
+        out = below + share * (out.take(own + 1, a + 1) - below)
+    return out.astype(np.float32)
 
 
-def _come_from(lo, occ, points):
+def _come_from(lo, occ, block, back):
     """The voxels of a block of the carried lattice that a structure takes: (flat indices into it, distances).
-    `occ`: its solid in the source's lattice from the cell `lo` on, `points` where in the source the block's voxels
+    `occ`: its solid in the source's lattice from the cell `lo` on, `back` (of a grid) where in the source its voxels
     come from. `_lattice` gives each voxel to the structure it lies deepest in, as the source's were given."""
     own = voxel.Grid(tuple(int(v) for v in lo), occ.shape, H)
     occ = np.pad(occ, 3)
@@ -669,10 +674,15 @@ def _come_from(lo, occ, points):
     if own.lo[0] + own.shape[0] > 0:  # up to the midline the solid goes on into its mirror image
         occ[-3:] = occ[-6:-3][::-1]
     distance = voxel.sdf(occ, H, smooth=0, reach=3)
-    at = [p / H - o - 0.5 for p, o in zip(points, own.lo)]
-    d = ndimage.map_coordinates(distance, at, order=1, mode="nearest")
-    found = np.flatnonzero(d <= 0)
-    return found, d.ravel()[found]
+    found, depth, plane = [], [], block.shape[1] * block.shape[2]
+    for part in parallel.runs(block.shape[0], 16):  # a few planes at a time stay in a core's cache
+        slab = voxel.Grid((block.lo[0] + part.start, *block.lo[1:]), (part.stop - part.start, *block.shape[1:]), H)
+        at = [p / H - o - 0.5 for p, o in zip(back(slab), own.lo)]
+        d = ndimage.map_coordinates(distance, at, order=1, mode="nearest").ravel()
+        found.append(np.flatnonzero(d <= 0))
+        depth.append(d[found[-1]])
+        found[-1] += part.start * plane
+    return np.concatenate(found), np.concatenate(depth)
 
 
 def _lattice(structures, lattice, solids, carried, tissue, limb, size, log):
@@ -738,7 +748,8 @@ def _lattice(structures, lattice, solids, carried, tissue, limb, size, log):
         sid, n, k, lo, hi = job
         block = block_of(k, lo, hi)
         occ = solids[sid][1] if n < 0 else label[tuple(slice(a, b) for a, b in zip(lo, hi))] == n
-        return block, *_come_from(np.add(grid.lo, lo), occ, _source_of(block, back[k], new.origin, spacing))
+        source_of = functools.partial(_source_of, way=back[k], origin=new.origin, spacing=spacing)
+        return block, *_come_from(np.add(grid.lo, lo), occ, block, source_of)
 
     for (sid, n, *_), (block, at, d) in zip(jobs, parallel.tmap(taken, jobs)):
         at = np.unravel_index(at, block.shape)
