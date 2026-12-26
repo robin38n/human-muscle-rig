@@ -56,7 +56,7 @@
       {min}
       {max}
       value={toCm(now[axis])}
-      zero={Math.min(max, Math.max(min, 0))}
+      zero={0}
       changed={moved(now[axis], start[axis])}
       oninput={(cm) => move(axis, cm)}
       onchange={release}

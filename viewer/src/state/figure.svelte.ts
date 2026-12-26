@@ -1021,7 +1021,7 @@ export class Figure {
   }
 
   /** The own pose, else what is shown, as an entry for rig/motion.yaml. */
-  poseText(name = "my_pose"): string {
+  poseText(): string {
     const { own } = this;
     const kept = own.angles &&
       own.holds?.length && {
@@ -1030,7 +1030,7 @@ export class Figure {
         props: this.props(),
         reach: own.reach,
       };
-    return poseSpec(name, own.angles ?? this.currentAngles(), kept || undefined);
+    return poseSpec("my_pose", own.angles ?? this.currentAngles(), kept || undefined);
   }
 
   // The surface points an anchor rests with (engine/holds.ts `Surface`), from the figure in the rest pose; read once.

@@ -35,7 +35,7 @@
     max={row.max}
     free={row.free}
     value={row.value}
-    zero={Math.min(row.max, Math.max(row.min, 0))}
+    zero={0}
     changed={differs(angles, start, [row])}
     oninput={(v) => own.setAngle(row.joint, row.dof, v)}
     onchange={() => own.end()}

@@ -103,7 +103,7 @@
   const options = {
     onfocus: (id: string, row: HTMLElement) => row.dataset.kind === words.entry && onfocus?.(id),
     onactivate: (id: string, row: HTMLElement) => row.dataset.kind === words.entry && onactivate(id),
-    onfold: (id: string, open: boolean) => setFold(id, open),
+    onfold: setFold,
     onfilter: () => search?.focus(),
     ondigit: (e: KeyboardEvent) => viewer.canvas.dispatchEvent(new KeyboardEvent("keydown", e)),
   };

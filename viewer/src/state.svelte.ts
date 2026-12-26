@@ -1222,7 +1222,7 @@ export class Viewer {
       picker: (drawn) => createPicker(this.#view.renderer, this.#stage as THREE.Scene, drawn, parts.meta),
       joined: () => this.#dress(figure),
     });
-    maker = new ClipMaker(this, figure, { record: (kind) => this.#history.record(kind) });
+    maker = new ClipMaker(this, figure, { record: () => this.#history.record() });
     return { figure, maker, marks: [] };
   }
 

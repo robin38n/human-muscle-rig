@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { atWorkRamp } from "../engine/roles";
+  import { ROLES, atWorkRamp } from "../engine/roles";
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
 
   // how to read the colours of the switches In use and Stretched: each colour from none (light, or the grey of a muscle at
   // rest) to full (dark)
   let { viewer }: { viewer: Viewer } = $props();
-  const ACTIVATION = ["drives", "assists", "holds"] as const;
+  const ACTIVATION = ROLES.filter((role) => role !== "stretched");
   const lang = $derived(viewer.lang);
   const use = $derived(viewer.useShown ? viewer.figure.use : null);
   const roles = $derived(ACTIVATION.filter((role) => use?.[role]));

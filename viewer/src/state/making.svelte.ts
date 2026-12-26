@@ -39,8 +39,8 @@ type Uses = Pick<Viewer, "playing" | "loop" | "closeClip" | "setOtherSide">;
 
 /** What the Viewer does for the clip maker: keeps what an edit is about to change. */
 export interface MakerHooks {
-  /** Keep what an edit is about to change, for undo; edits of one `kind` in a run are one step (state/undo.ts). */
-  record(kind?: string | null): void;
+  /** Keep what an edit is about to change, for undo. */
+  record(): void;
 }
 
 /**
