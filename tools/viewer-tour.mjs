@@ -7,8 +7,12 @@
 // Any error of the page fails it.
 // CI runs it on the viewer with the model of the last release, which move apart between releases, before the two go
 // online together (docs/adr/viewer-hosting.md).
-// Usage: node tools/viewer-tour.mjs   (VIEWER_BUILT=1: the viewer as it lies in viewer/dist/)
+// Usage: node tools/viewer-tour.mjs   (VIEWER_BUILT=1: the viewer as it lies in viewer/dist/; VIEWER_LIBRARY=<folder>:
+// with the poses and clips of a library instead of the repository's own)
+import { PUBLIC_MOVES } from "./body.mjs";
 import { drawn, knobAt, openViewer } from "./viewer-session.mjs";
+
+process.env.VIEWER_LIBRARY ??= PUBLIC_MOVES; // a library the checkout links may be made for another model
 
 // What the model of the last release cannot take, though motion/ has it already for the next one: poses and clips by key,
 // or a whole file ("library/bars.json"). Any other refusal is a fault, and so is each of these where the viewer is about

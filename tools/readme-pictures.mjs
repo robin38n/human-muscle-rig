@@ -5,8 +5,8 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
-import { BODIES, filesOf, motionOf } from "./body.mjs";
+import { join, resolve } from "node:path";
+import { BODIES, filesOf, PUBLIC_MOVES } from "./body.mjs";
 import { drawn, openViewer, root } from "./viewer-session.mjs";
 
 // The banner's figures, left to right, all at one scale. pose, by its file where it is one of motion/, or clip and time
@@ -110,7 +110,7 @@ const CENTRE = [0, 1.0, 0];
 const outArg = process.argv.indexOf("--out");
 const out = resolve(root, outArg > 0 ? process.argv[outArg + 1] : "docs/img");
 // the repository's own files as online, never a library the checkout links (read when the viewer is built)
-process.env.VIEWER_LIBRARY = BODIES.map(motionOf).join(delimiter);
+process.env.VIEWER_LIBRARY = PUBLIC_MOVES;
 
 const shown = filesOf(BODIES[0]); // the pictures show the male figure
 const meta = JSON.parse(readFileSync(join(root, shown.dist, `${shown.name}.json`), "utf8"));

@@ -1,6 +1,6 @@
 // The body a tool works on: PIPELINE_BODY, which `pipeline --body` sets for what it starts (pipeline/paths.py), or the
 // male one. Each body has folders and file names of its own.
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The repository. */
@@ -25,4 +25,7 @@ export const filesOf = (id) => {
 };
 /** The folder of the repository's motion files as a body plays them: another body than the male one has them carried. */
 export const motionOf = (id) => join(root, "motion", id === BODIES[0] ? "" : id);
+/** The repository's own moves, those online, as VIEWER_LIBRARY names them for a tool that leaves out a library which the
+ * checkout links: set it before the viewer is built. */
+export const PUBLIC_MOVES = BODIES.map(motionOf).join(delimiter);
 export const { name, dist, build } = filesOf(body);

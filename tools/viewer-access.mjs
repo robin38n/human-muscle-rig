@@ -6,7 +6,10 @@
 // Usage: AXE_CORE=/path/to/axe.min.js node tools/viewer-access.mjs [--lang en,de] [--theme light,dark]
 // Exits 1 and lists the violations, or says none were found.
 import { readFileSync } from "node:fs";
+import { PUBLIC_MOVES } from "./body.mjs";
 import { drawn, openViewer } from "./viewer-session.mjs";
+
+process.env.VIEWER_LIBRARY ??= PUBLIC_MOVES;
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
