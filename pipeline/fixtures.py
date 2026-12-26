@@ -67,7 +67,7 @@ def highlight_cells(instances, highlight, mode, surfaces=None):
     cells = {i.cell for i in chosen}
     if mode == "normal":
         if surfaces is None:
-            surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values()))
+            surfaces = catalog.surfaces([i.structure for i in instances])
         cells |= {cell for i in chosen for _, cell in surfaces[i.id]}
     return sorted(cells)
 
@@ -130,7 +130,7 @@ def shots(release, motion=None, attachments=None):
     width, height = spec["size"]
     names = {i.id for i in m.instances}
     instances = m.instances + [i for i in release.lite.instances if i.id not in names]  # hands and feet
-    surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values()))
+    surfaces = catalog.surfaces([i.structure for i in instances])
     use = metadata.usage(instances, motion)
     paths = dict(attachments) if attachments is not None else {}  # stretch paths, worked out on demand if not given
     out = {"shots": [], "lite": []}

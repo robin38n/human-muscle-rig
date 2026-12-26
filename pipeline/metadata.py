@@ -192,7 +192,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
     lite_instances = lite.instances if lite else []
     lite_triangles = {i.id: i.triangles for i in lite_instances}
     instances = own + [i for i in lite_instances if i.id not in full_ids]  # hands and feet: the lighter model's
-    surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values()))
+    surfaces = catalog.surfaces([i.structure for i in instances])
     for inst in instances:
         s = inst.structure
         if s.group not in known_groups:

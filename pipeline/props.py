@@ -63,7 +63,7 @@ class Target(NamedTuple):
 @dataclass(frozen=True)
 class Prop:
     id: str
-    kind: str  # box | cylinder | ring
+    kind: str  # box | cylinder | ring | band
     at: tuple  # its centre; a ring's: the point overhead its strap hangs from
     size: tuple = ()  # box: extent along x, y and z
     axis: str = ""  # cylinder: the model axis it lies along

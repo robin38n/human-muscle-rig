@@ -29,7 +29,7 @@ def shot_layers(release, motion, shot, spec, variant="full", patches=()):
     solid_only = shot["mode"] in ("isolate", "xray")  # soft tissue: only highlighted structures are drawn solid
     colors = {}
     if shot.get("roles"):  # normal view only: the fasciae over a structure take its role too
-        surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values()))
+        surfaces = catalog.surfaces([i.structure for i in instances])
         colors = fixtures.role_paint(shot["roles"], spec["roleColors"], patches, cell_of, surfaces)
     colors |= {c: tuple(spec["highlightColor"]) for c in cells}
     palette = model.palette_image(colors, sorted(cells) if solid_only else ())
@@ -153,7 +153,7 @@ def _matching(out, only, release, draw):
     look = {k: spec[k] for k in ("size", "highlightColor", "roleColors", "xrayOpacity")} | {"props": props.materials()}
     instances = release.rigged.instances + release.lite.instances
     cell_of = {i.id: i.cell for i in instances}
-    surfaces_digest = kept.key(catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values())))
+    surfaces_digest = kept.key(catalog.surfaces([i.structure for i in instances]))
     anchors_digest = kept.key([(n, a.joint, a.offset, a.along, a.back) for n, a in sorted(motion.anchors.items())])
     model_digests = {v: kept.key(release.model(v)) for v in ("full", "lite")}
     setup_digests = {

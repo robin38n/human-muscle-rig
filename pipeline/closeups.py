@@ -19,14 +19,14 @@ import time
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import anchors, build, kept, metadata, parallel, pose, runtime, stretch
+from . import anchors, build, kept, metadata, parallel, pose, rays, runtime, stretch
 from .paths import BUILD, DIST, ROOT
 
 OUT = BUILD / "closeups"
 # the camera range an app is advised (docs/INTEGRATION.md "Camera"): metres of the body in the view's height at the
 # point the camera orbits, the closest about half the figure, the farthest the whole figure with its arms overhead
 CLOSE, FAR = 0.9, 2.4
-ELEVATION = (-15, 60)  # degrees, from below to above
+ELEVATION = rays.ELEVATION
 FOV = {"viewer": 35.0, "realitykit": 60.0}  # vertical field of view, degrees: the web viewer's, RealityKit's default
 AZIMUTHS = tuple(range(0, 360, 45))
 ELEVATIONS = (-15, 45)

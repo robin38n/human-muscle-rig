@@ -29,7 +29,9 @@ DIRECTIONS = np.array(
 DIRECTIONS /= np.linalg.norm(DIRECTIONS, axis=1, keepdims=True)
 # rays travelling along d come from a camera at the elevation asin(-d.y): the level ones and those from 35 degrees
 # above are an app's views; from straight above or below and from 35 degrees below no app looks
-VIEWED = (np.degrees(np.arcsin(-DIRECTIONS[:, 1])) >= -15) & (np.degrees(np.arcsin(-DIRECTIONS[:, 1])) <= 60)
+ELEVATION = (-15, 60)  # degrees, from below to above
+_ELEVATIONS = np.degrees(np.arcsin(-DIRECTIONS[:, 1]))
+VIEWED = (_ELEVATIONS >= ELEVATION[0]) & (_ELEVATIONS <= ELEVATION[1])
 FIST = {"fingers_01": {"flexion": 90}, "fingers_02": {"flexion": 110}, "fingers_03": {"flexion": 80},
         "thumb_01": {"flexion": 50}, "thumb_02": {"flexion": 80}}  # fmt: skip
 # the combined sweeps of ADR 13.1, beside each single rotation at both ends of its range and halfway; an angle of the
