@@ -11,7 +11,7 @@ from functools import partial
 from pathlib import Path
 
 from . import kept, parallel, stages, trace
-from .paths import BODIES, BUILD, DIST, NAME, ROOT, build_of, lite_files
+from .paths import BUILD, DIST, NAME, ROOT, lite_files
 
 # what the viewer is built from, as tools/viewer-session.mjs keys its bundle (BUNDLE_INPUTS)
 VIEWER = (
@@ -45,15 +45,6 @@ def viewer():
     return [p for p in stages.files(*VIEWER) if not p.name.endswith(".test.ts")]
 
 
-def library():
-    """The folders whose motion files the viewer bundles, as tools/viewer-assets.mjs reads them: those VIEWER_LIBRARY
-    names (separated as PATH is, relative to the repository) when it is set, else every body's library folder
-    (build/library/, build/<body>/library/)."""
-    named = os.environ.get("VIEWER_LIBRARY")
-    each = os.pathsep.join((build_of(body) / "library").relative_to(ROOT).as_posix() for body in BODIES)
-    return [f for f in (named if named is not None else each).split(os.pathsep) if f]
-
-
 @functools.cache
 def node_version():
     """The Node the checks outside Python run on, or None where there is none."""
@@ -61,11 +52,6 @@ def node_version():
         return subprocess.run(["node", "--version"], capture_output=True, text=True).stdout.strip()
     except OSError:
         return None
-
-
-def _viewer_sources():
-    """What the viewer is built from and bundles: its sources and every body's library."""
-    return [*viewer(), *stages.files(*library())]
 
 
 def _read_meta():
@@ -168,7 +154,7 @@ def _web():
             ["node", "tools/viewer-shots.mjs", "--out", shots_out],
             (
                 node,
-                *_viewer_sources(),
+                *viewer(),
                 *tools("viewer-shots", "viewer-session", "viewer-assets", "serve", "library"),
                 *_existing(
                     meta_path,
