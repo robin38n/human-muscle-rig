@@ -95,14 +95,18 @@ def check_see_through(counts, kinds, variant, place=None, values=None):
     limit, problems, parts = SEE_THROUGH[variant], [], []
     for kind, names in kinds.items():
         share = {name: counts[name][0] / max(counts[name][1], 1) for name in names}
+        frames = {}  # each pose and clip: its worst frame
         for name in names if kind != "range sweep" else ():
             example = name if kind == "pose" else f"clip {name.rsplit(' frame ', 1)[0]}"
             keep_worst(values, example, variant, "see_through", share[name])
+            if example not in frames or share[name] > share[frames[example]]:
+                frames[example] = name
         worst = max(share, key=share.get)
         total = sum(counts[name][0] for name in names) / max(sum(counts[name][1] for name in names), 1)
-        if kind != "range sweep" and share[worst] > limit:
-            at = f", most on {place(worst)}" if place else ""
-            problems.append(f"{worst}: {share[worst]:.3%} of the rays (limit {limit:.2%}){at}")
+        for name in sorted(frames.values(), key=share.get, reverse=True):
+            if share[name] > limit:
+                at = f", most on {place(name)}" if place else ""
+                problems.append(f"{name}: {share[name]:.3%} of the rays (limit {limit:.2%}){at}")
         parts.append(f"{len(names)} {kind}s at most {share[worst]:.3%} ({worst}), {total:.3%} of all rays")
     return not problems, "; ".join(problems + parts) + " (sweeps not limited)"
 
