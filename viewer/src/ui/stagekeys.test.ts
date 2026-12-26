@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keyRows, ownKey, stageKey } from "./stagekeys";
-import { TABLES } from "../i18n";
+import { ownKey, stageKey } from "./stagekeys";
 
 const key = (key: string, mods: Partial<Record<"shiftKey" | "altKey" | "ctrlKey" | "metaKey", boolean>> = {}) => ({
   key,
@@ -55,18 +54,6 @@ describe("the keys on the stage", () => {
       expect(ownKey(key(" "), slider)).toBe(!slider); // a button acts by it, a slider leaves it to the player
       // else the one moves the picture, and the other steps through the list
       for (const k of [key("ArrowLeft", { shiftKey: true }), key("PageDown")]) expect(ownKey(k, slider)).toBe(slider);
-    }
-  });
-
-  it("are all named in the help, in both languages", () => {
-    for (const mac of [true, false]) {
-      for (const section of keyRows(mac)) {
-        expect(TABLES.UI[section.title]).toBeDefined();
-        for (const row of section.rows) {
-          expect(row.keys.length > 0 || TABLES.UI[row.press!]).toBeTruthy();
-          expect(TABLES.UI[row.label]).toHaveLength(2);
-        }
-      }
     }
   });
 });

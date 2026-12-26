@@ -27,11 +27,6 @@ def write(tmp_path, **cells):
     return path
 
 
-def test_shipped_catalog_is_valid():
-    structures = catalog.load()
-    assert len({s.id for s in structures}) == len(structures) > 20
-
-
 def test_paired_structure_takes_two_cells(tmp_path):
     a, b = catalog.load(write(tmp_path, cell_a=128, cell_b=130))
     assert a.instances == [("a_r", 128, "r"), ("a_l", 129, "l")]

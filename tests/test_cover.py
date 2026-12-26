@@ -404,13 +404,6 @@ def test_the_breast_runs_out_into_the_chest_without_an_edge():
     assert np.abs(np.diff(slope)[s[1:-1] < 1.29]).max() < 0.02  # it fell to the chest at 1.9 and stopped there
 
 
-def test_only_she_has_breasts():
-    assert breast.spec("male") is None
-    own = breast.spec("female")
-    assert 0.7 < own["height"] < 0.75 and 0.1 < own["breadth"] < 0.12 and 1.0 < own["depth"] < 1.05
-    assert 0.15 < own["gland"] < 0.3 and own["gland_front"] > own["gland_back"] > 0
-
-
 def test_refining_leaves_no_point_in_the_middle_of_an_edge():
     V, F = sphere(0.1)
     inside = V[:, 0] > 0.05

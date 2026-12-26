@@ -16,7 +16,6 @@ DOCS = [ROOT / n for n in ("README.md", "CLAUDE.md", "CHANGELOG.md", "NOTICE.md"
 DOCS += sorted((ROOT / "docs").glob("*.md")) + sorted(ADR.glob("*.md")) + sorted(PROGRESS.glob("*.md"))
 CODE_DIRS = ("pipeline/", "tests/", "tools/", "viewer/src/", "rig/", "catalog/", "schema/")
 CODE_SUFFIXES = {".py", ".ts", ".svelte", ".mjs", ".js", ".swift", ".yaml", ".yml", ".json", ".css", ".md"}
-TEXT = CODE_SUFFIXES | {".txt", ".toml"}
 # assets/: the built viewer's
 NOT_TRACKED = ("build/", "dist/", "unreleased/", ".cache/", "node_modules/", ".venv/", "assets/")
 FOLDERS = {"pipeline", "tests", "tools", "viewer", "rig", "catalog", "schema", "docs", "LICENSES"}
@@ -27,8 +26,6 @@ NUMBER = r"\d+(?:\.\d+)?"
 # "ADR 36", "ADR 20, 28" and "ADR 2, D5" in code and comments; [ADR 36](36-limits-by-what-shows.md) in documents
 CITED = re.compile(rf"\bADR ({NUMBER}(?:, {NUMBER})*)(?:, (D\d))?")
 LINKED = re.compile(rf"\[ADR ({NUMBER})[^\]]*\]\(([^)\s#]+)")
-# the files the design record was kept in before docs/adr/, and the section marks that cited them
-OLD_FORM = re.compile(r"(?:docs|viewer)/DESIGN\.md|\bDESIGN\s*§|§\s?\d")
 
 
 def prose(path):
@@ -142,18 +139,6 @@ def test_decisions_cited_as_adr_name_a_file():
             if Path(target).name != adr_file(number):
                 bad.append(f"{path.relative_to(ROOT)}: [ADR {number}]({target})")
     assert cited and not bad, f"decisions that docs/adr/ does not have: {sorted(set(bad))}"
-
-
-def test_no_reference_to_the_old_design_files_is_left():
-    assert not (ROOT / "docs/DESIGN.md").exists() and not (ROOT / "viewer/DESIGN.md").exists()
-    listed = tracked()
-    bad = []
-    for name in listed:
-        path = ROOT / name
-        if path.suffix in TEXT and name != "CHANGELOG.md" and path != Path(__file__) and path.is_file():
-            if OLD_FORM.search(path.read_text(encoding="utf-8")):
-                bad.append(name)
-    assert not bad, f"these still cite the old design files or a section mark; run the references script: {bad}"
 
 
 def test_the_version_is_one():

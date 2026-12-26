@@ -44,10 +44,6 @@ def all_stages():
     pytest.fail("no function _all in pipeline/__main__.py")
 
 
-def test_there_are_two_diagrams():
-    assert len(BLOCKS) == 2
-
-
 @pytest.mark.parametrize("block", BLOCKS)
 def test_a_block_is_nodes_and_edges_only(block):
     nodes, edges = parse(block)

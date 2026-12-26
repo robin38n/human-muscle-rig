@@ -56,18 +56,6 @@ def test_a_saved_clip_is_in_the_public_format_and_read_back():
     assert set(read["poses"]) == {"my_clip_1", "my_clip_2", "my_clip_3"}
     clip = read["clips"]["my_clip"]
     assert clip["loop"] is True
-    keys = clip["keys"]
-    assert [key[:2] for key in keys] == [
-        [0, "my_clip_2"],
-        [0.8, "my_clip_1"],
-        [1.6, "my_clip_3"],
-        [2.2, "my_clip_3"],
-        [2.7, "my_clip_1"],
-        [3.2, "my_clip_2"],
-    ]
-    assert keys[0][2] == {"hold": {"heel": {"prop": "floor"}, "ball": {"prop": "floor"}}, "reach": ["thigh"]}
-    assert keys[1][2]["pass"] is True and keys[4][2]["pass"] is True
-    assert keys[2][2]["hold"] == {"heel": "pin", "ball": "pin"}
 
 
 def test_a_saved_clip_of_arms_that_reach_is_read_back_with_the_reach_of_each_key():

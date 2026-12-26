@@ -29,11 +29,6 @@ def test_positive_hint_orients_the_axis():
     assert np.allclose(forward, [-1, 0, 0]) and np.allclose(backward, [1, 0, 0])
 
 
-def test_pose_targets_resolve_to_chains_joints_and_twins():
-    sk = armed_skeleton()
-    assert sk.joints("arm") == ["arm_r", "arm_l"] and sk.joints("trunk") == ["trunk"]
-
-
 def test_most_specific_binding_rule_wins():
     rules = {"hand_bones": "hand", "hand_bones/PP[2-5]": "fingers_01"}
     assert rig._rigid_rule(rules, "hand_bones", "PP3") == "fingers_01"

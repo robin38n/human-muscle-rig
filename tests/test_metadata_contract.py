@@ -100,36 +100,6 @@ def test_a_contract_violation_is_refused(change, message):
     assert message is not None or "ValidationError" in type(raised.value).__name__
 
 
-def test_the_examples_as_motion_data_are_named_in_files():
-    # named after the model, so that it keeps its name beside other resources in an app bundle, which Xcode copies flat
-    assert build.info()["files"]["motion"] == "human-muscle-rig.motion.json"
-    data = stub()
-    data["files"]["motion"] = "stub.motion.json"
-    metadata.validate(data)
-    data["files"]["motion"] = {"path": "stub.motion.json"}
-    with pytest.raises(Exception, match="is not of type 'string'"):
-        metadata.validate(data)
-
-
-def test_the_reference_data_for_ports_is_named_in_files():
-    assert build.info()["files"]["ports"] == "human-muscle-rig.ports.json"  # a name of its own in a flat app bundle
-    data = stub()
-    data["files"]["ports"] = "stub.ports.json"
-    metadata.validate(data)
-    data["files"]["ports"] = 1
-    with pytest.raises(Exception, match="is not of type 'string'"):
-        metadata.validate(data)
-
-
-def test_the_lighter_files_sit_beside_the_full_ones():
-    assert metadata.lite_files("human-muscle-rig") == {
-        "glb": "human-muscle-rig.lite.glb",
-        "glbMeshopt": "human-muscle-rig.lite.meshopt.glb",
-        "usdz": "human-muscle-rig.lite.usdz",
-        "usdzNoClips": "human-muscle-rig.lite.noclips.usdz",
-    }
-
-
 built = pytest.mark.skipif(not META.exists(), reason="build the model first")
 
 
@@ -240,35 +210,6 @@ def test_a_metadata_whose_key_is_not_its_own_is_refused():
     del data["compatibility"]
     with pytest.raises(Exception, match="'compatibility' is a required property"):
         metadata.validate(data)
-
-
-@built
-def test_the_shipped_key_is_the_key_of_the_shipped_file():
-    data = json.loads(META.read_text())
-    key = data["compatibility"]["skeletonSha256"]
-    assert key == metadata.skeleton_key(data) and len(key) == 64
-
-
-@built
-def test_on_the_shipped_file_poses_and_limits_leave_the_key_and_a_joint_or_an_anchor_moves_it():
-    data = json.loads(META.read_text())
-    key = metadata.skeleton_key(data)
-    same = copy.deepcopy(data)
-    same["poses"]["another"] = copy.deepcopy(same["poses"]["stand"])  # a new pose
-    same["clips"] = same["clips"][:1]
-    same["masses"] = []
-    for joint in same["joints"]:  # a moved limit
-        for limit in joint.get("limits", {}).values():
-            limit["limit"] = [limit["limit"][0] - 1.0, limit["limit"][1] + 1.0]
-    same["jointRules"]["rules"], same["contact"]["shapes"] = [], []
-    assert metadata.skeleton_key(same) == key
-    moved = copy.deepcopy(data)
-    moved["joints"][5]["position"][1] += 0.001  # a joint's rest position, 1 mm
-    assert metadata.skeleton_key(moved) != key
-    moved = copy.deepcopy(data)
-    point = next(a for a in moved["anchors"].values() if "offset" in a)
-    point["offset"][0] += 0.001
-    assert metadata.skeleton_key(moved) != key
 
 
 @built

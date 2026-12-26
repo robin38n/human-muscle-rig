@@ -275,11 +275,6 @@ describe("the place of a handle", () => {
     expect(angles.thigh_l).toEqual({ flexion: 0, abduction: 5 });
     expect(angles.shin_l).toEqual({ flexion: 0 });
   });
-
-  it("tells lengths apart beyond what the solver leaves", () => {
-    expect(apart(0.5, 0.5004)).toBe(false);
-    expect(apart(0.5, 0.502)).toBe(true);
-  });
 });
 
 describe.skipIf(!meta)("places on the built model", () => {

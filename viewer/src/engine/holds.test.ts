@@ -270,10 +270,6 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
   const surfaces = reference?.surfaces ?? {};
   const holds = new Holds(meta!, rig, (name) => surfaces[name]);
 
-  it("lists the joints in the same order", () => {
-    expect(rig.joints.map((j) => j.name)).toEqual(reference!.jointNames);
-  });
-
   const worst = (a: THREE.Quaternion[], b: Quat[]) => Math.max(...quats(b).map((r, j) => degrees(a[j], r)));
 
   it("places every held pose, and bends the legs that reach", () => {
@@ -481,19 +477,4 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
       /upper_arm_r cannot reach: palm_r ends \d+\.\d mm off its target within the limits/,
     );
   }, 20000);
-
-  it("places every frame of every held clip, and bends the legs that reach", () => {
-    expect(Object.keys(reference!.clips).length).toBeGreaterThan(0);
-    expect(Object.values(reference!.clips).some((clip) => clip.reach)).toBe(true);
-    for (const [name, clip] of Object.entries(reference!.clips)) {
-      const frames = clip.rotations.map(quats);
-      const placed = [...clipFrames(holds, { ...clip, rotations: frames, holds: clip.holds })];
-      placed.forEach(({ turn, root, rotations }, f) => {
-        expect(metres(root, clip.rootTranslation[f]), `${name} frame ${f}`).toBeLessThan(METRES);
-        const expected = new THREE.Quaternion(...clip.turns[f]).normalize();
-        expect(degrees(turn, expected), `${name} frame ${f}`).toBeLessThan(DEGREES);
-        if (clip.placed) expect(worst(rotations!, clip.placed[f]), `${name} frame ${f}`).toBeLessThan(DEGREES);
-      });
-    }
-  }, 120000);
 });

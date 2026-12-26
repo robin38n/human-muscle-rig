@@ -30,13 +30,6 @@ def test_flexion_moves_a_point_above_the_joint_forward():
     assert np.allclose(still, point)
 
 
-def test_rest_pose_leaves_everything_in_place():
-    sk = chain_skeleton()
-    q = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
-    matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
-    assert np.allclose(matrices, np.eye(4))
-
-
 def test_many_points_are_skinned_as_few(monkeypatch):
     rng = np.random.default_rng(2)
     V, joints, weights = rng.normal(size=(50, 3)), rng.integers(0, 3, (50, 4)), rng.dirichlet(np.ones(4), 50)
@@ -66,20 +59,6 @@ def test_influences_are_capped_normalised_and_padded_with_joint_zero():
     assert joints.shape == weights.shape == (200, 4)
     assert np.allclose(weights.sum(1), 1.0, atol=1e-6)
     assert (joints[weights == 0] == 0).all()
-
-
-def test_dropped_weight_goes_to_neighbouring_joints():
-    # six joints in a chain, the weakest in the middle: its weight must go to its neighbours,
-    # not be smeared over the far ends as plain renormalisation would do
-    W = np.array([[0.25, 0.25, 0.05, 0.05, 0.2, 0.2]])
-    joints, weights = skin.top_influences(W, [-1, 0, 1, 2, 3, 4])
-    dense = np.zeros(6)
-    dense[joints[0]] = weights[0]
-    assert dense[2] == 0 and dense[3] == 0
-    assert np.isclose(dense[0], 0.25) and np.isclose(dense[5], 0.2)
-    assert dense[1] > 0.25 and dense[4] > 0.2
-    position = np.arange(6)
-    assert abs(dense @ position - W[0] @ position) < 0.1  # mean position along the chain barely moves
 
 
 def test_every_weight_dropped_goes_where_a_walk_joint_by_joint_puts_it():

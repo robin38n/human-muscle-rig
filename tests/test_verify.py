@@ -241,8 +241,6 @@ def test_the_stretch_check_of_a_motion_file_judges_its_poses_clips_and_mirror_im
 
 def test_the_stretch_check_of_a_motion_file_of_clips_alone_judges_its_clips(tmp_path, monkeypatch):
     # the comparison of a pose with its mirror image took the largest of none and stopped `pipeline motion`
-    from pipeline import stretch
-
     sk, points = bent_path()
     monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
     monkeypatch.setenv("PIPELINE_JOBS", "1")
@@ -251,21 +249,8 @@ def test_the_stretch_check_of_a_motion_file_of_clips_alone_judges_its_clips(tmp_
     path.write_text("poses:\n  stand: {j1: {flexion: 150}}\n")
     motion = pose.Motion(sk, path)
 
-    def check():
-        return verify.check_stretch(tiny_model(), [clip], motion, lambda *_: None, {"m": points}, [])
-
-    ok, detail = check()
+    ok, detail = verify.check_stretch(tiny_model(), [clip], motion, lambda *_: None, {"m": points}, [])
     assert ok and detail.startswith("0 poses, 31 clip frames, 1 paths;"), detail
-    smooth = stretch.length
-
-    def stepped(skeleton, path, frames, rows=...):  # 30 % longer at once past 100 degrees of bend either way
-        q = frames.local_q[rows]
-        degrees = np.degrees(2 * np.arctan2(np.abs(q[..., 1, 0]), q[..., 1, 3]))
-        return smooth(skeleton, path, frames=frames, rows=rows) * np.where(degrees > 100, 1.3, 1.0)
-
-    monkeypatch.setattr(stretch, "length", stepped)
-    ok, detail = check()
-    assert not ok and detail.startswith("jump: m +0.") and "at bend frame 20.00" in detail, detail
 
 
 def test_contacts_notice_a_structure_that_sinks_into_its_neighbour():

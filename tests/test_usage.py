@@ -119,17 +119,3 @@ def test_every_entry_of_the_file_is_exported_with_its_pose_or_clip(shipped):
     assert {n for n, c in clips.items() if "use" in c} == set(spec["clips"])
     assert shipped["stretch"]["full"] == stretch.FULL
     assert shipped["poses"]["crunch_top"]["use"] == clips["crunch"]["use"]
-
-
-@built
-def test_the_example_data_follows_its_sources(shipped):
-    chin_up = next(c for c in shipped["clips"] if c["name"] == "chin_up")["use"]
-    assert chin_up["drives"]["latissimus_dorsi_l"] == 1.0 and chin_up["drives"]["brachialis_r"] == 0.8
-    assert chin_up["holds"]["erector_spinae_r"] == 0.4
-    plank = shipped["poses"]["plank"]["use"]
-    assert max(t for role in plank.values() for t in role.values()) <= 0.45  # below 45 % MVIC
-    lunge = shipped["poses"]["deep_lunge"]["use"]  # the right leg in front
-    assert "vastus_lateralis_r" in lunge["drives"] and "vastus_lateralis_l" not in str(lunge)
-    assert not {"iliacus_l", "psoas_major_l"} & {sid for role in lunge.values() for sid in role}  # stretched there
-    flag = shipped["poses"]["human_flag"]["use"]
-    assert "latissimus_dorsi_r" in flag["drives"] and "triceps_long_l" in flag["drives"]

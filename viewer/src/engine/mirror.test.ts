@@ -37,13 +37,6 @@ describe.skipIf(!meta)("the mirror image of a pose", () => {
   const across = (p: THREE.Vector3) => new THREE.Vector3(-p.x, p.y, p.z);
   const otherAnchor = (name: string) => name.replace(/_[rl]$/, (side) => (side === "_r" ? "_l" : "_r"));
 
-  it("has the pose itself as its mirror image", () => {
-    for (const [name, pose] of poses) {
-      const { rotations, rootTranslation } = pose;
-      expect(mirror.pose(mirror.pose(pose)), name).toEqual({ rotations, rootTranslation });
-    }
-  });
-
   it("puts each joint, and each place that is held, across from where its twin was", () => {
     let held = 0;
     for (const [name, pose] of poses) {

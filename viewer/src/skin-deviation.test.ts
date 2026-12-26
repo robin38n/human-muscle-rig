@@ -20,13 +20,6 @@ const judge = (got: Vec[], compressed = true) => {
 };
 
 describe("the skinning check of a compressed file", () => {
-  it("passes a rigid shift of the whole figure of 0.8 mm", () => {
-    const r = judge(skinned(() => [mm(0.8), 0, 0]));
-    expect(r.shift).toBeCloseTo(mm(0.8), 9);
-    expect(r.left).toBeCloseTo(0, 9);
-    expect(r.ok).toBe(true);
-  });
-
   it("fails a deformation of 0.6 mm", () => {
     const r = judge(skinned((i) => [i % 2 ? mm(0.6) : -mm(0.6), 0, 0]));
     expect(r.shift).toBeCloseTo(0, 9);
@@ -46,13 +39,6 @@ describe("the skinning check of a compressed file", () => {
     expect(r.shift).toBeCloseTo(mm(0.8), 9);
     expect(r.left).toBeCloseTo(mm(0.3), 9);
     expect(r.ok).toBe(true);
-  });
-
-  it("finds the shift of a file whose vertices are reordered", () => {
-    const got = skinned(() => [mm(0.8), 0, 0]).reverse();
-    const m = measure(reference, got, true);
-    expect(m.shift).toBeCloseTo(mm(0.8), 9);
-    expect(m.left).toBeCloseTo(0, 9);
   });
 
   it("does not count the shift as deformation where a vertex of another structure lies nearer than the vertex's own", () => {

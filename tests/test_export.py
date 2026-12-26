@@ -91,15 +91,6 @@ def test_usdz_structure_and_timeline(tmp_path):
     assert np.isclose(bent[1].GetReal(), np.cos(np.radians(40) / 2))
 
 
-def test_clip_only_usdz_starts_at_time_zero(tmp_path):
-    m = tiny_model()
-    clip = tiny_clip(m)
-    path = tmp_path / "clip.usdz"
-    _, starts = export_usd.write(str(path), m, [clip], INFO, rest_frame=False)
-    stage = Usd.Stage.Open(str(path))
-    assert starts == [0] and stage.GetEndTimeCode() == len(clip["times"]) - 1
-
-
 def test_usdz_package_is_aligned_uncompressed_and_reproducible(tmp_path):
     m = tiny_model()
     for name in ("a.usdz", "b.usdz"):

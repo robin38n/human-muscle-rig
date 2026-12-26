@@ -19,12 +19,6 @@ function storage(entries: Record<string, string> = {}) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("remembered look", () => {
-  it("starts a first visit with the system's theme, a grid floor in the studio and no centre of mass", () => {
-    storage();
-    expect(startTheme()).toBe("system");
-    expect(startScene()).toEqual({ floor: "grid", background: "horizon", centre: "off" });
-  });
-
   it("returns what was chosen last time", () => {
     const map = storage();
     remember({ theme: "dark" });

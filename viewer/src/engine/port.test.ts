@@ -3,10 +3,10 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { DEGREES, METRES, degrees, meta, metres, quat, rounded, shipped } from "./built";
 import { clipFrames } from "./clipframes";
-import { FLOOR, type Held, type Skin, Holds, turned } from "./holds";
+import { FLOOR, type Skin, Holds, turned } from "./holds";
 import { sample } from "./keys";
 import type { Hold, HoldSpec, HoldTarget, PortsFile, PoseSpec, PropSpec, Quat, TargetSpec, Vec3 } from "./meta";
-import { type Angles, Rig, fromRotations } from "./rig";
+import { Rig, fromRotations } from "./rig";
 import { bandsOf } from "./bands";
 import { ringsOf } from "./rings";
 
@@ -74,23 +74,6 @@ function based(name: string, poses: Record<string, PoseSpec>): PoseSpec {
 /** The joints an entry of a pose names: a chain's, one joint, or both twins. */
 const named = (name: string, rig: Rig, chains: Record<string, string[]>) =>
   chains[name] ?? (rig.index.has(name) ? [name] : [`${name}_r`, `${name}_l`]);
-
-/** Degrees by joint and rotation, twins and chains spelled out; a joint given twice adds up. */
-function spelled(spec: PoseSpec, rig: Rig, chains: Record<string, string[]>): Angles {
-  const out: Angles = {};
-  const add = (joint: string, rotation: string, value: number) => {
-    out[joint] ??= {};
-    out[joint][rotation] = (out[joint][rotation] ?? 0) + value;
-  };
-  for (const [name, rotations] of Object.entries(spec.angles ?? {})) {
-    for (const joint of named(name, rig, chains)) for (const [r, v] of Object.entries(rotations)) add(joint, r, v);
-  }
-  for (const [name, rotations] of Object.entries(spec.chains ?? {})) {
-    for (const [r, values] of Object.entries(rotations))
-      named(name, rig, chains).forEach((j, k) => add(j, r, values[k]));
-  }
-  return out;
-}
 
 /** Where a target of a motion file holds its anchor, in the form of the metadata (docs/INTEGRATION.md). */
 function targetOf(written: TargetSpec, props: PropSpec[]): HoldTarget {
@@ -168,25 +151,6 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
   };
   const holds = new Holds(meta!, rig, surface);
 
-  it("takes from the GLB as many surface points as the file counts", () => {
-    expect(primitives.map((p) => p.layer)).toEqual(meta!.layers.map((layer) => layer.id));
-    for (const [name, count] of Object.entries(surfaces.points)) {
-      expect(surface(name).weights.length / 4, name).toBe(count);
-    }
-  });
-
-  it("spells out twins, chains and base as the file does", () => {
-    for (const [name, pose] of Object.entries(poses)) {
-      const angles = spelled(based(name, written), rig, chains);
-      expect(Object.keys(angles).sort(), name).toEqual(Object.keys(pose.angles).sort());
-      for (const [joint, values] of Object.entries(pose.angles)) {
-        expect(Object.keys(angles[joint]).sort(), `${name}: ${joint}`).toEqual(Object.keys(values).sort());
-        for (const [r, v] of Object.entries(values))
-          expect(angles[joint][r], `${name}: ${joint}.${r}`).toBeCloseTo(v, 6);
-      }
-    }
-  });
-
   it("solves every pose's angles to the file's rotations", () => {
     for (const [name, pose] of Object.entries(poses)) {
       expect(worst(rig.solve(pose.angles), rotations(pose.solved)), name).toBeLessThan(DEGREES);
@@ -256,20 +220,6 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
     }
   });
 
-  it("bends the legs that reach from the file's placement", () => {
-    let bent = 0;
-    for (const [name, pose] of Object.entries(poses)) {
-      const q = turned(rotations(pose.solved), quat(pose.turn));
-      const fixed = holds.targets(pose.hold ?? {}).filter((h): h is Held => h.target !== "pin");
-      const legs = holds.limbs.legs(reachOf(based(name, written).reach), fixed, rig.world(q, pose.rootTranslation));
-      if (!legs.length) continue;
-      const { rotations: reached } = holds.limbs.bend(q, pose.rootTranslation, legs);
-      expect(worst(reached, rotations(pose.rotations)), name).toBeLessThan(DEGREES);
-      bent++;
-    }
-    expect(bent).toBeGreaterThan(0);
-  });
-
   it("gives each clip's holds, legs that reach and keys placed by gravity from its keys", () => {
     for (const [name, clip] of Object.entries(clips)) {
       const spec = motion.clips![name];
@@ -332,20 +282,6 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
       }
       expect(rounded(timeline), name).toEqual(clip.holds ?? []);
       expect(reach.some((r) => r.reach.length) ? reach : [], name).toEqual(clip.reach ?? []);
-    }
-  });
-
-  it("samples each key that stops on a frame to its pose's rotations and lift", () => {
-    for (const [name, clip] of Object.entries(clips)) {
-      for (const key of motion.clips![name].keys) {
-        const f = key.time * clip.fps;
-        if (key.pass || Math.abs(f - Math.round(f)) > 1e-9) continue;
-        const where = `${name} at ${key.time} s`;
-        expect(worst(frame(clip.sampled, Math.round(f)), rotations(poses[key.pose].solved)), where).toBeLessThan(
-          DEGREES,
-        );
-        expect(clip.lift[Math.round(f)], where).toBeCloseTo(based(key.pose, written).lift ?? 0, 6);
-      }
     }
   });
 

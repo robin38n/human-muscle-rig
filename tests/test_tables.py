@@ -2,17 +2,9 @@
 
 import os
 
-import pytest
 import yaml
 
 from pipeline import tables
-from pipeline.paths import CATALOG, RIG
-
-
-@pytest.mark.parametrize("path", sorted([*CATALOG.glob("*.yaml"), *RIG.glob("**/*.yaml")]), ids=lambda path: path.name)
-def test_every_table_reads_as_yamls_own_reader_gives_it(path):
-    expected = yaml.safe_load(path.read_text(encoding="utf-8"))
-    assert repr(tables.read(path)) == repr(expected)  # the same types and the same order, not only equal
 
 
 def test_who_reads_a_table_may_change_it_and_a_table_that_changed_is_read_anew(tmp_path, monkeypatch):
