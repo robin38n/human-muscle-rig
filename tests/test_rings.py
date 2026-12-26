@@ -96,7 +96,7 @@ def test_a_ring_hold_is_a_point_with_its_tilt_and_the_hands_lines_are_in_the_anc
 
 
 def test_holds_on_rings_that_a_strap_cannot_give_fail_by_name_and_the_dip_on_the_rings_passes(models, tmp_path):
-    _, results = judged(DATA / "rings_wrong.yaml", tmp_path)
+    _, results = judged(DATA / "rings_wrong.yaml", tmp_path, rays=False)
     held = results["anchors and props"]["detail"]  # the worst strap: 8 cm too short
     assert "pose rings_too_low: ring_r's strap shorter than it is: it would push (a strap sags) by 66.9 mm" in held
     assert {"anchors and props", "anchors and props, lite", "grip on a bar"} <= set(failed(results))
@@ -106,7 +106,7 @@ def test_holds_on_rings_that_a_strap_cannot_give_fail_by_name_and_the_dip_on_the
     data = yaml.safe_load((DATA / "rings_wrong.yaml").read_text())
     data["poses"] = {"rings_too_high": data["poses"]["rings_too_high"]}
     (tmp_path / "high.yaml").write_text(yaml.safe_dump(data))
-    _, high = judged(tmp_path / "high.yaml", tmp_path / "high")
+    _, high = judged(tmp_path / "high.yaml", tmp_path / "high", rays=False)
     stretched = r"pose rings_too_high: ring_[rl]'s strap longer than it is: it would stretch by 26\.3 mm \(limit 5\)"
     assert re.search(stretched, high["anchors and props"]["detail"])
     # the dip, and the rings moved apart and together under the support, the arms reaching them
@@ -133,7 +133,7 @@ poses:
 
 
 def test_bands_that_are_slack_overstretched_or_run_through_the_body_or_a_prop_fail_by_name(models, tmp_path):
-    _, results = judged(DATA / "bands_wrong.yaml", tmp_path)
+    _, results = judged(DATA / "bands_wrong.yaml", tmp_path, rays=False)
     assert failed(results) == ["bands"], results
     detail = results["bands"]["detail"]
     for problem in (
@@ -148,7 +148,7 @@ def test_bands_that_are_slack_overstretched_or_run_through_the_body_or_a_prop_fa
 def test_a_bar_through_a_limb_or_a_thumb_fails_where_the_body_s_points_read_it_clear(models, tmp_path):
     _, results = judged(DATA / "against_the_body.yaml", tmp_path / "against")
     assert not failed(results), results
-    solved, results = judged(DATA / "through_the_body.yaml", tmp_path / "through")
+    solved, results = judged(DATA / "through_the_body.yaml", tmp_path / "through", rays=False)
     assert failed(results) == ["anchors and props", "anchors and props, lite"], results
     for name in failed(results):
         detail = results[name]["detail"]

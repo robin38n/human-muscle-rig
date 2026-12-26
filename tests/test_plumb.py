@@ -126,5 +126,5 @@ def test_a_file_placed_by_gravity_passes_every_check_and_fails_by_the_balance_al
     for spec in data["clips"].values():
         spec["keys"] = [key[:2] for key in spec["keys"]]
     (tmp_path / "written.yaml").write_text(yaml.safe_dump(data))
-    _, results = judged(tmp_path / "written.yaml", tmp_path / "written")
+    _, results = judged(tmp_path / "written.yaml", tmp_path / "written", rays=False)
     assert failed(results) == ["balance"], results

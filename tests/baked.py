@@ -19,9 +19,17 @@ def motion_of(m, *paths):
     return pose.Motion(m.skeleton, [RIG / "motion", *paths], body=pose.Body(m), anchors=anchors.load(m.skeleton))
 
 
-def judged(path, out):
-    """What was solved of a motion file (bake.Solved) and {check: its result}, also where a check fails."""
+def judged(path, out, rays=True):
+    """What was solved of a motion file (bake.Solved) and {check: its result}, also where a check fails. Without `rays`
+    the see-through is left out, more than half of the time: for a file that is wrong in its holds, whose twin that is
+    right has it."""
     solved, m, light = bake.solve(path, out, quiet)
+    if not rays:
+        checks = [name for name in bake.CHECKED if not name.startswith("see-through")]
+        results, _ = check_run.run(
+            check_run.Placed(m, light, solved.motion, solved.placed, solved.clips), checks, quiet
+        )
+        return solved, {r["name"]: r for r in results}
     try:
         results = bake.check(solved, m, light, out, log=quiet)
     except SystemExit:  # after writing them

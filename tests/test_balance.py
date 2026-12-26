@@ -315,7 +315,7 @@ def squats(models, tmp_path_factory):
 
 
 def test_a_squat_of_two_poses_that_passes_behind_the_heels_halfway_fails_through_the_command(squats):
-    _, results = judged(squats / "without.yaml", squats / "out_without")
+    _, results = judged(squats / "without.yaml", squats / "out_without", rays=False)
     assert failed(results) == ["balance"], results
     detail = results["balance"]["detail"]
     assert detail.startswith("my_squat frame ") and "inside the support (at least 10)" in detail, detail
@@ -425,7 +425,7 @@ def inside(models, solved, name, still=False, kind=balance.KINDS[1]):
 def test_figures_a_bar_holds_pass_where_it_carries_them_and_fail_by_name_where_they_float(models, tmp_path):
     right, results = judged(DATA / "held.yaml", tmp_path / "held")
     assert not failed(results), results
-    wrong, results = judged(DATA / "held_wrong.yaml", tmp_path / "wrong")
+    wrong, results = judged(DATA / "held_wrong.yaml", tmp_path / "wrong", rays=False)
     assert failed(results) == ["balance"], results
     detail = results["balance"]["detail"]
     assert detail.startswith("pose tuck_beside_bar: centre of mass 705.")
@@ -460,7 +460,7 @@ def test_a_pull_over_the_bar_holds_as_it_passes_quickly_and_fails_where_it_pause
 def test_a_throw_onto_the_hands_holds_by_its_momentum_and_fails_at_half_the_speed_or_paused(models, tmp_path):
     right, results = judged(DATA / "thrown.yaml", tmp_path / "thrown")
     assert not failed(results), results
-    wrong, results = judged(DATA / "thrown_wrong.yaml", tmp_path / "wrong")
+    wrong, results = judged(DATA / "thrown_wrong.yaml", tmp_path / "wrong", rays=False)
     assert failed(results) == ["balance"], results
     on = balance.KINDS[0]
     thrown, at_rest = (inside(models, right, "thrown", still, on)[0] for still in (False, True))
@@ -472,7 +472,7 @@ def test_a_throw_onto_the_hands_holds_by_its_momentum_and_fails_at_half_the_spee
 def test_a_pull_above_a_push_below_holds_the_turn_where_the_face_pushes_and_not_where_it_would_pull(models, tmp_path):
     right, results = judged(DATA / "pull_and_push.yaml", tmp_path / "right")
     assert not failed(results), results
-    wrong, results = judged(DATA / "pull_and_push_wrong.yaml", tmp_path / "wrong")
+    wrong, results = judged(DATA / "pull_and_push_wrong.yaml", tmp_path / "wrong", rays=False)
     assert failed(results) == ["balance"], results
     assert inside(models, right, "body_out_to_the_side")[0] > 0.03  # 39 mm inside the strip the face's push leaves open
     for name in ("body_out_upside_down", "palm_on_nothing"):  # 93.4 and 247.4 mm off
@@ -482,7 +482,7 @@ def test_a_pull_above_a_push_below_holds_the_turn_where_the_face_pushes_and_not_
 def test_a_body_lying_on_a_box_is_carried_by_what_lies_on_it_and_not_by_what_lies_beyond_its_end(models, tmp_path):
     right, results = judged(DATA / "beyond_the_end.yaml", tmp_path / "right")
     assert not failed(results), results
-    wrong, results = judged(DATA / "beyond_the_end_wrong.yaml", tmp_path / "wrong")
+    wrong, results = judged(DATA / "beyond_the_end_wrong.yaml", tmp_path / "wrong", rays=False)
     assert failed(results) == ["balance"], results
     assert "towards the feet" in results["balance"]["detail"]
     on = balance.KINDS[0]
