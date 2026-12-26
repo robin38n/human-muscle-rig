@@ -31,13 +31,11 @@ struct Metadata: Decodable {
         let cell: Int
         let covering: String
         let deep: [String]
-        let variants: [String]
     }
     /// The lighter model: one part, double-sided, normal view only.
     struct Lite: Decodable {
         struct Files: Decodable {
-            let glb, glbMeshopt, usdz: String
-            let usdzNoClips: String?  // the same without the examples' timeline
+            let usdzNoClips: String?  // the USDZ without the examples' timeline
         }
         struct Layer: Decodable {
             let id: String
@@ -46,7 +44,6 @@ struct Metadata: Decodable {
         }
         let files: Files
         let layers: [Layer]
-        let modes: [String]
         let doubleSided: Bool
     }
     struct Variants: Decodable { let lite: Lite? }
@@ -167,7 +164,6 @@ struct Reference: Decodable {
         let rotations: [[Float]]
         let rootTranslation: [Float]
     }
-    let tolerance: Double
     let jointNames: [String]
     let jointSamples: [JointSample]
 }

@@ -54,7 +54,7 @@ struct LiteShots: Decodable { let lite: [Shots.Shot]? }
         let scene = try FigureScene(usdz: usdz, meta: meta, size: shots.size)
         guard let model = scene.rig.model else { throw RKError("rig has no model") }
         let mapping = Materials.mapLayers(layers, model: model)
-        let checker = Checker(scene: scene, meta: meta, reference: reference, mapping: mapping, layers: layers)
+        let checker = Checker(scene: scene, meta: meta, reference: reference, layers: layers)
 
         // restPose must run before anything plays
         let restPose = checker.restPose()

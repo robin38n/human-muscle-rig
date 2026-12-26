@@ -45,7 +45,6 @@ struct Comparison {
     let scene: FigureScene
     let meta: Metadata
     let reference: Reference
-    let mapping: LayerMapping
     /// The file's layers: the metadata's, or the lighter model's one.
     let layers: [Metadata.Layer]
 

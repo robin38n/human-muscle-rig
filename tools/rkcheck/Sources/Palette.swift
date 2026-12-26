@@ -9,17 +9,6 @@ enum PaletteBuilder {
         let light: [Int]
         let cells: [Int: Double]
 
-        init(color: [Int], light: [Int], cells: [Int: Double]) {
-            self.color = color
-            self.light = light
-            self.cells = cells
-        }
-
-        /// Every cell at intensity 1.
-        init(color: [Int], cells: Set<Int>) {
-            self.init(color: color, light: color, cells: Dictionary(uniqueKeysWithValues: cells.map { ($0, 1.0) }))
-        }
-
         /// The colour at an intensity, rounded half up as the viewer does.
         func color(at intensity: Double) -> [Int] {
             zip(light, color).map { Int((Double($0) + Double($1 - $0) * intensity + 0.5).rounded(.down)) }

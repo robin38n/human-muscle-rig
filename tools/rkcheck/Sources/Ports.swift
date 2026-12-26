@@ -98,11 +98,8 @@ struct TimedPlumb: Codable {
 extension Checker {
     /// The rings of a case drawn by Rings.swift from the case's rotations, against the reference (1e-4).
     func ringsMet(_ rings: [String: PortRing], props: [Metadata.Setup.Prop], case values: PortPose, label: String) -> [String] {
-        var local = scene.restTransforms
-        for (j, joint) in meta.joints.enumerated() {
-            if let q = values.rotations[joint.name] { local[j].rotation = simd_quatf(ix: q[0], iy: q[1], iz: q[2], r: q[3]) }
-        }
-        local[0].translation += SIMD3<Float>(values.rootTranslation)
+        let local = jointTransforms(of: BakedPose(rotations: values.rotations, rootTranslation: values.rootTranslation),
+                                    joints: meta.joints.map(\.name), rest: scene.restTransforms)
         let drawn = ringParts(meta, props: props, hold: values.hold, world: jointWorld(meta, local))
         var failures: [String] = []
         for (id, reference) in rings {
@@ -124,11 +121,8 @@ extension Checker {
 extension Checker {
     /// The bands of a case drawn by Rings.swift from the case's rotations, against the reference (1e-4).
     func bandsMet(_ bands: [String: PortBand], props: [Metadata.Setup.Prop], case values: PortPose, label: String) -> [String] {
-        var local = scene.restTransforms
-        for (j, joint) in meta.joints.enumerated() {
-            if let q = values.rotations[joint.name] { local[j].rotation = simd_quatf(ix: q[0], iy: q[1], iz: q[2], r: q[3]) }
-        }
-        local[0].translation += SIMD3<Float>(values.rootTranslation)
+        let local = jointTransforms(of: BakedPose(rotations: values.rotations, rootTranslation: values.rootTranslation),
+                                    joints: meta.joints.map(\.name), rest: scene.restTransforms)
         let drawn = bandParts(meta, props: props, world: jointWorld(meta, local))
         var failures: [String] = []
         for (id, reference) in bands {
@@ -229,7 +223,6 @@ extension Checker {
         let frames = ports.clips.values.reduce(0) { $0 + $1.frames }
         let detail = "\(ports.poses.count) poses, \(ports.clips.count) clips of \(frames) frames, "
             + "\(ports.surfaces.points.count) surfaces"
-        return .init(name: name, ok: failures.isEmpty,
-                     detail: failures.isEmpty ? detail : detail + "; FAIL " + failures.prefix(8).joined(separator: "; "))
+        return .init(name: name, detail: detail, failures: failures)
     }
 }
