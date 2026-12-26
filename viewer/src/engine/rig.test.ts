@@ -35,9 +35,11 @@ describe("a joint that turns about two axes", () => {
     ]) {
       const off = misfit(rig.compose(0, rig.decompose(0, target)), target);
       expect(off).toBeGreaterThan(1e-4);
+      let least = Infinity;
       for (let flexion = -180; flexion < 180; flexion += 4)
         for (let deviation = -180; deviation < 180; deviation += 4)
-          expect(misfit(rig.compose(0, { flexion, deviation }), target)).toBeGreaterThanOrEqual(off);
+          least = Math.min(least, misfit(rig.compose(0, { flexion, deviation }), target));
+      expect(least).toBeGreaterThanOrEqual(off);
     }
   });
 });

@@ -1,5 +1,6 @@
 """Room for the skin between the hanging arm and the flank (pipeline/parting.py)."""
 
+import functools
 from types import SimpleNamespace
 
 import numpy as np
@@ -43,14 +44,22 @@ def apart(body, height):
     return (ndimage.distance_transform_edt(~arm)[(label > 0) & ~arm]).min() * body.grid.h
 
 
+LENGTH = SHOULDER[1] - ELBOW[1]
+UNDER, ABOVE = SHOULDER[1] - 0.5 * LENGTH, SHOULDER[1] - 0.2 * LENGTH
+
+
+@functools.cache
+def parted():
+    body, meshes = touching()
+    before = apart(body, UNDER)
+    return body, meshes, parting.part(body, meshes, SHOULDER, ELBOW, lambda *_: None), before
+
+
 @with_blender
 def test_arm_and_flank_give_way_to_each_other_under_the_fold_and_not_above_it():
-    body, meshes = touching()
-    length = SHOULDER[1] - ELBOW[1]
-    under, above = SHOULDER[1] - 0.5 * length, SHOULDER[1] - 0.2 * length
-    assert apart(body, under) <= H + 1e-9
-    out = parting.part(body, meshes, SHOULDER, ELBOW, lambda *_: None)
-    assert apart(body, under) > 2 * parting.ROOM - 2 * H and apart(body, above) <= H + 1e-9
+    body, meshes, out, before = parted()
+    assert before <= H + 1e-9
+    assert apart(body, UNDER) > 2 * parting.ROOM - 2 * H and apart(body, ABOVE) <= H + 1e-9
 
     def moved(sid):
         return out[sid][0][1] - meshes[sid][0][1]
@@ -60,17 +69,16 @@ def test_arm_and_flank_give_way_to_each_other_under_the_fold_and_not_above_it():
     for sid, way in (("triceps_long", -1), ("biceps_brachii_short", -1), ("latissimus_dorsi", 1)):
         V, _ = meshes[sid][0][1:]
         by = moved(sid)
-        face = (np.abs(V[:, 0] + 0.12) < 1e-6) & (np.abs(V[:, 1] - under) < 0.03) & (np.abs(V[:, 2]) < 0.02)
+        face = (np.abs(V[:, 0] + 0.12) < 1e-6) & (np.abs(V[:, 1] - UNDER) < 0.03) & (np.abs(V[:, 2]) < 0.02)
         assert face.any() and np.allclose(way * by[face, 0], parting.ROOM, atol=0.0012), sid
-        assert np.abs(by[V[:, 1] > above]).max() < 1e-4  # where the two run into each other
+        assert np.abs(by[V[:, 1] > ABOVE]).max() < 1e-4  # where the two run into each other
         assert np.linalg.norm(by, axis=1).max() < 2 * parting.ROOM
         faces = out[sid][0][2]
         assert not len(meshops.crossing(out[sid][0][1], faces)), sid
 
 
 def test_what_lies_deeper_moves_less():
-    body, meshes = touching()
-    out = parting.part(body, meshes, SHOULDER, ELBOW, lambda *_: None)
+    _, meshes, out, _ = parted()
     V, W = meshes["latissimus_dorsi"][0][1], out["latissimus_dorsi"][0][1]
     level = np.abs(V[:, 1] - 0.25) < 0.02
     by = [np.abs((W - V)[level & (np.abs(V[:, 0] - x) < 1e-6), 0]).mean() for x in (-0.12, -0.11, -0.10, -0.08)]

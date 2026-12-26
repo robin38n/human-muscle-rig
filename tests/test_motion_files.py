@@ -401,15 +401,6 @@ def test_a_new_pose_within_the_limits_passes(passing):
     pose.check(json.loads((out / "motion.json").read_text()), "motion.json")
 
 
-def test_a_pose_beyond_a_limit_fails_the_range_of_motion(models, tmp_path):
-    folder = mine(tmp_path / "mine", {"far.json": {"poses": {"too_far": {"angles": {"forearm_r": {"flexion": 155}}}}}})
-    with pytest.raises(SystemExit, match=r"check\(s\) failed"):
-        bake.run(folder, tmp_path / "out", log=lambda *_: None)
-    report = {r["name"]: r for r in json.loads((tmp_path / "out" / "report.json").read_text())}
-    assert not report["range of motion"]["ok"]
-    assert report["range of motion"]["detail"].startswith("pose too_far: forearm_r.flexion 155 outside -8..150")
-
-
 def test_an_error_in_a_check_fails_the_command_there_after_those_before_it(models, tmp_path, monkeypatch):
     def broken(*_):
         raise RuntimeError("the rays broke")
@@ -432,17 +423,18 @@ def test_the_stretch_of_the_new_poses_and_clips_is_judged_by_the_builds_bounds(p
     assert "neutral" not in stretch["detail"] and "sweeps" not in stretch["detail"]  # the model's, judged by the build
 
 
-def test_a_pose_that_stretches_a_muscle_past_the_bounds_fails_the_stretch_and_no_body_takes_it(
-    models, tmp_path, monkeypatch
-):
+def test_poses_past_a_limit_and_past_the_bounds_of_the_stretch_fail_by_name(models, tmp_path, monkeypatch):
     monkeypatch.setattr(lengths, "STRETCH_BOUNDS", (0.25, 2.0))  # no pose within the ranges is known to pass 2.5
     arm = {  # each rotation within its range: of 3000 random poses the rules leave none stretches a muscle past 1.9
         "upper_arm": {"horizontal": -45, "flexion": 80, "abduction": 170, "rotation": 30},
         "scapula": {"protraction": -20, "upward": 60},
     }
-    folder = mine(tmp_path / "mine", {"far.json": {"poses": {"overhead": {"angles": arm}}}})
+    far = {"too_far": {"angles": {"forearm_r": {"flexion": 155}}}, "overhead": {"angles": arm}}
+    folder = mine(tmp_path / "mine", {"far.json": {"poses": far}})
     _, report = judged(folder, tmp_path / "out")
-    assert not report["range of motion"]["ok"] and "past its end by arm_turn" in report["range of motion"]["detail"]
+    detail = report["range of motion"]["detail"]
+    assert not report["range of motion"]["ok"] and "past its end by arm_turn" in detail
+    assert detail.startswith("pose too_far: forearm_r.flexion 155 outside -8..150")
     assert not report["stretch"]["ok"]
     assert re.match(r"\w+ in pose overhead 2\.\d\d outside \(0\.25, 2\.0\);", report["stretch"]["detail"])
 

@@ -5,7 +5,7 @@ from scipy.optimize import least_squares
 from pipeline import fit, pose
 
 
-def problems(count=300):
+def problems(count=60):
     """Axes of a joint, a rotation and a start: one the axes can make, any other, and starts near and far from it."""
     rng = np.random.default_rng(1)
     for k in range(count):

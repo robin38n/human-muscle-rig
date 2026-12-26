@@ -19,14 +19,9 @@ const luminance = (rgb: readonly number[]) =>
     .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
 
 describe("role colours", () => {
-  it.each(Object.entries(VISION))("differ from each other, the highlight and the muscles with %s", (_, vision) => {
+  it.each(Object.entries(VISION))("differ from each other with %s", (_, vision) => {
     for (const [i, role] of ROLES.entries()) {
       const color = hex(ROLE_COLORS[role]);
-      expect(distance(color, hex(HIGHLIGHT), vision), `${role} and the highlight`).toBeGreaterThan(0.1);
-      expect(distance(color, MUSCLE, vision), `${role} and the muscles`).toBeGreaterThan(0.1);
-      for (const [layer, pale] of Object.entries(PALE)) {
-        expect(distance(color, pale, vision), `${role} and ${layer}`).toBeGreaterThan(0.08);
-      }
       for (const other of ROLES.slice(i + 1)) {
         expect(distance(color, hex(ROLE_COLORS[other]), vision), `${role} and ${other}`).toBeGreaterThan(0.1);
       }

@@ -562,7 +562,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
 
   it("makes a new clip's poses its own, and keeps the name of another clip of the file", () => {
     const { v } = posed();
-    squat(v);
+    pike(v);
     v.figure.motion.saveFile();
     v.maker.goToKey(0);
     v.maker.makeClip(); // the pose of my_clip's key is not this clip's
@@ -579,7 +579,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
 
   it("records the clip being made, and a state rebuilds it", () => {
     const { v } = posed();
-    squat(v);
+    pike(v);
     v.maker.goToKey(2);
     const state = JSON.parse(v.stateText()) as DebugState;
     expect(state.making).toEqual({ ...v.maker.making, key: 2 });

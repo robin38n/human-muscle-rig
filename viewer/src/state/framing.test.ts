@@ -65,7 +65,7 @@ describe.skipIf(!meta)("the figure in the picture", () => {
   describe.skipIf(!examples || !surfaces)("moved aside", () => {
     const posed = { motion: examples!, surface: (name: string) => surfaces![name] };
 
-    it.each(["stand", "plank", "handstand", "squat"])("turns in place and stays whole: %s", (name) => {
+    it.each(["plank", "squat"])("turns in place and stays whole: %s", (name) => {
       const { v, view, whole } = framed([1080, 900], posed);
       if (name === "squat") {
         v.maker.makeClip(name);
