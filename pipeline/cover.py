@@ -41,6 +41,7 @@ from . import (
     lite,
     meshops,
     model,
+    parallel,
     plain,
     shade,
     skin,
@@ -512,7 +513,7 @@ def _beneath(V, F, N, mirror, m, extremity):
     Wt = np.concatenate([la.weights for la in layers]).astype(np.float64)
     right = np.flatnonzero(V[:, 0] <= 0)
     sample = V - N * np.where(extremity, 0.002, 0.007)[:, None]
-    distance, nearest = cKDTree(P).query(sample[right], k=BENEATH, workers=-1)
+    distance, nearest = cKDTree(P).query(sample[right], k=BENEATH, workers=parallel.cores())
     share = 1 / np.maximum(distance, 1e-4) ** 2
     share /= share.sum(axis=1, keepdims=True)
     W = np.zeros((len(V), len(skeleton.names)))
@@ -859,7 +860,7 @@ def _assemble(log):
     def region(P):
         """As `owner`, but that the skin round the end of a fold is a part of its own, the last."""
         part = owner(P)
-        part[(part == 0) & (fold.query(_right(P), workers=-1)[0] < FOLD_WIDE)] = len(TRIANGLES) - 1
+        part[(part == 0) & (fold.query(_right(P), workers=parallel.cores())[0] < FOLD_WIDE)] = len(TRIANGLES) - 1
         return part
 
     V, F = _refined(*graft.lidded(*graft.thinned(V, F, region, TRIANGLES, log), log), log)
@@ -1188,7 +1189,7 @@ def measure(m, cover, frames, patches=()):
     """{frame: (share of the rays that meet the skin from behind first, folded through itself, as nothing else is
     drawn under it; the same for the fat, or a structure of the full model it does not hide where it covers it at
     rest)} in frames {name: local rotations}. `patches`: those cut into `m` (drawn_under_fat)."""
-    from . import parallel, pose
+    from . import pose
 
     inner = drawn_under_fat(m, cover, patches)
     fat = _depots(cover)
@@ -1401,7 +1402,6 @@ if __name__ == "__main__":
     import sys
     from pathlib import Path
 
-    from . import parallel
     from .paths import CACHE, ROOT
 
     target = Path(sys.argv[1]) if len(sys.argv) > 1 else BUILD / "renders" / "cover"

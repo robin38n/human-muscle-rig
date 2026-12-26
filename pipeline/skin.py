@@ -414,7 +414,9 @@ def held(points, bones, mirror, full=0.002, reach=0.006):
     W[lying] = (pull[lying] @ np.array(vectors)) / pull[lying].sum(axis=1).A
     hold[lying] = np.clip((reach - nearest[lying]) / (reach - full), 0.0, 1.0)
     if samples[False]:
-        other = cKDTree(np.concatenate(samples[False])).query(points[lying], distance_upper_bound=4 * reach)[0]
+        other = cKDTree(np.concatenate(samples[False])).query(
+            points[lying], distance_upper_bound=4 * reach, workers=parallel.cores()
+        )[0]
         hold[lying] /= 1 + (nearest[lying] / np.maximum(other, 1e-9)) ** 4
     return hold, W
 

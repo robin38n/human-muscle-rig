@@ -146,11 +146,16 @@ def threads(count=None):
     return ThreadPoolExecutor(count or jobs(), initializer=begin)
 
 
+def cores():
+    """How many threads a step of this thread's work may start: `jobs`, and in one of `threads` only itself."""
+    return 1 if getattr(_thread, "busy", False) else jobs()
+
+
 def tmap(fn, items, max_workers=None):
     """`fn(item)` in worker threads, in order: zero spawn/pickle overhead for NumPy/SciPy C loops and subprocesses."""
     items = list(items)
-    workers = jobs() if max_workers is None else min(jobs(), max_workers)
-    if workers <= 1 or len(items) < 2 or getattr(_thread, "busy", False):
+    workers = cores() if max_workers is None else min(cores(), max_workers)
+    if workers <= 1 or len(items) < 2:
         return [fn(item) for item in items]
     with threads(min(workers, len(items))) as pool:
         return list(pool.map(fn, items))

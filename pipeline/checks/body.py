@@ -437,7 +437,7 @@ class Limbs:
         trunk = in_limbs < 0.5
         self.grid, inside = solid(closed or m, spacing)
         cells = np.argwhere(inside)
-        nearest = cKDTree(V).query(self.grid.world(cells), workers=parallel.jobs())[1]
+        nearest = cKDTree(V).query(self.grid.world(cells), workers=parallel.cores())[1]
         inside[tuple(cells[~trunk[nearest]].T)] = False
         box = [slice(own.min() - 1, own.max() + 2) for own in np.nonzero(inside)]  # nothing of the trunk is outside
         self.corner = [own.start for own in box]

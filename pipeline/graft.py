@@ -9,7 +9,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 from skimage import measure
 
-from . import detail, geometry, lite, meshops, voxel
+from . import detail, geometry, lite, meshops, parallel, voxel
 
 PAD = 8  # mirrored slices beyond the midline, so that the head's surface runs straight across it
 SMOOTH = 0.6  # Gaussian sigma in voxels of a part's distance field
@@ -153,7 +153,7 @@ def grafted(V, F, occ, grid, rough, drawn, log=print):
     tree, label = cKDTree(V[used]), label[used]
 
     def owner(points):
-        return label[tree.query(np.c_[-np.abs(points[:, 0]), points[:, 1:]], workers=-1)[1]]
+        return label[tree.query(np.c_[-np.abs(points[:, 0]), points[:, 1:]], workers=parallel.cores())[1]]
 
     V, F = meshops.symmetrize_x(V, F)
     if meshops.edge_stats(F) != (0, 0):
@@ -211,10 +211,10 @@ class _Dense:
         self.tree = cKDTree(self.points)
 
     def normal(self, P):
-        return self.normals[self.tree.query(P, workers=-1)[1]]
+        return self.normals[self.tree.query(P, workers=parallel.cores())[1]]
 
     def onto(self, P):
-        k = self.tree.query(P, workers=-1)[1]
+        k = self.tree.query(P, workers=parallel.cores())[1]
         q, n = self.points[k], self.normals[k]
         return P - np.einsum("ij,ij->i", P - q, n)[:, None] * n
 
@@ -348,7 +348,7 @@ def _zones(V, owner, count):
     nearest, beside = np.full(len(body), SEAM), np.zeros(len(body), zone.dtype)
     for number in (*range(1, len(detail.PARTS) + 1), count - 1):
         if (zone == number).any():
-            off = cKDTree(V[zone == number]).query(V[body], distance_upper_bound=SEAM, workers=-1)[0]
+            off = cKDTree(V[zone == number]).query(V[body], distance_upper_bound=SEAM, workers=parallel.cores())[0]
             beside[off < nearest] = number
             nearest = np.minimum(nearest, off)
     zone[body] = beside

@@ -2,8 +2,10 @@ import threading
 
 import numpy as np
 import pytest
+from scipy.spatial import cKDTree
 
 from pipeline import parallel
+from pipeline.paths import ROOT
 
 
 def test_results_keep_their_order_in_workers(monkeypatch):
@@ -40,6 +42,22 @@ def test_work_that_threads_share_starts_no_threads_of_its_own(monkeypatch):
 
     assert who() not in parallel.tmap(who, range(4))
     assert parallel.tmap(lambda _: set(parallel.tmap(who, range(4))) == {who()}, range(4)) == 4 * [True]
+
+
+def test_a_search_takes_the_threads_it_may_and_finds_the_same_with_any_number(monkeypatch):
+    monkeypatch.setenv("PIPELINE_JOBS", "3")
+    assert parallel.cores() == 3 and parallel.tmap(lambda _: parallel.cores(), range(4)) == 4 * [1]
+    monkeypatch.setenv("PIPELINE_JOBS", "1")
+    assert parallel.cores() == 1
+    rng = np.random.default_rng(0)
+    points, asked = (rng.integers(0, 20, (n, 3)).astype(float) for n in (4000, 9000))  # many of them as near
+    one, *others = (cKDTree(points).query(asked, k=8, workers=n) for n in (1, 3, -1))
+    assert all(np.array_equal(a, b) for other in others for a, b in zip(one, other))
+
+
+def test_no_search_takes_every_core_whatever_the_jobs():
+    for path in (ROOT / "pipeline").rglob("*.py"):
+        assert "workers=-1" not in path.read_text(encoding="utf-8"), path.name
 
 
 def test_runs_cut_a_count_into_parts_in_order():
