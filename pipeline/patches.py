@@ -563,7 +563,7 @@ def apply(model_, variant, entries=None, lattice=None, structures=None, like=Non
         groups = [(np.flatnonzero(outside & np.isin(sid, sheet) & (side == "r")),
                    np.flatnonzero(outside & np.isin(sid, sheet) & (side == "l"))) for sheet in sheets]  # fmt: skip
         groups = [g for g in groups if len(g[0])]
-        layer, fcell, alike = _along(layer, fcell, groups, lattice, MIN_AREA[variant], variant == "lite", alike)
+        layer, fcell, alike = _whole(layer, fcell, groups, lattice, MIN_AREA[variant], variant == "lite", alike)
         if variant == "full":
             outside = _near(lattice, lattice.exterior(), layer.V[layer.F].astype(np.float64).mean(1))
             model_.outside = {**model_.outside, name: outside}
@@ -617,7 +617,27 @@ def _sewn(layer, order):
     return {**arrays, **{k: np.concatenate([arrays[k], out[k]]) for k in per_vertex}}
 
 
-def _along(layer, face_cell, groups, lattice, least, seams=False, alike=None):
+def _whole(layer, face_cell, groups, lattice, least, seams=False, alike=None):
+    """`_along` that keeps every region: the cut averages them once more, which takes half of a small one on some meshes
+    and leaves it under `least`, where the clean-up gives it to its neighbour. One that was at least that large weighs
+    more then, in steps of a tenth, until it stays."""
+    weight = {}
+
+    def areas(layer, cell):
+        area = meshops.face_areas(layer.V.astype(np.float64), layer.F.astype(np.int64))
+        return np.bincount(cell, weights=area, minlength=catalog.PALETTE_CELLS)
+
+    large = areas(layer, np.asarray(face_cell)) >= least
+    for _ in range(10):
+        found = _along(layer, face_cell, groups, lattice, least, seams, alike, weight)
+        lost = np.flatnonzero(large & (areas(*found[:2]) < least)).tolist()
+        if not lost:
+            break
+        weight |= {c: weight.get(c, 1.0) * 1.1 for c in lost}
+    return found
+
+
+def _along(layer, face_cell, groups, lattice, least, seams=False, alike=None, weight=None):
     """`layer` and its face cells with the faces of each group cut along the borders between their cells, so that an
     outline is a smooth line across the faces rather than a path along their edges (ADR 19).
 
@@ -630,7 +650,7 @@ def _along(layer, face_cell, groups, lattice, least, seams=False, alike=None):
     in the order of the right's. Then the clean-up of `_regions` again (`least`), on the outside as `Regions` takes it.
     With `seams` (a closed surface) a cut edge also cuts the faces across a seam, where the vertices are copied (a
     cell's border), so that the surface stays closed. `alike`: a layer with the same faces that gets the same cuts.
-    Returns the layer, its face cells and `alike`."""
+    `weight`: {cell: how much more than the others it covers}. Returns the layer, its face cells and `alike`."""
     F, V = layer.F.astype(np.int64), layer.V.astype(np.float64)
     U, W = _weld(V, F)
     surface = Faces.of(V, F, W)
@@ -677,6 +697,7 @@ def _along(layer, face_cell, groups, lattice, least, seams=False, alike=None):
         i, j, w = on.kernel(SMOOTH)
         share = np.array([np.bincount(i, weights=w * (cell[right][j] == c), minlength=len(right)) for c in cells])
         share /= share.sum(0)
+        share *= np.array([(weight or {}).get(c, 1.0) for c in cells.tolist()])[:, None]
         at, count = np.zeros((len(cells), len(U))), np.zeros(len(U))
         for k in range(3):
             np.add.at(at.T, W[right, k], share.T)

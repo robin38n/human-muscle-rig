@@ -456,6 +456,27 @@ def test_on_the_lighter_model_the_border_between_a_muscle_and_its_aponeurosis_is
     assert strays["lite"] < 1.5e-3 < strays["full"]  # which has two meshes there, each with its own border
 
 
+def test_a_region_that_the_cut_would_take_below_the_least_area_stays(monkeypatch):
+    entries = [entry(["deep"], [("cover", 334)], variants=("full",))]
+
+    def drawn(least, whole=patches._whole):
+        m, lattice = scene("muscles")
+        monkeypatch.setitem(patches.MIN_AREA, "full", least)
+        monkeypatch.setattr(patches, "_whole", whole)
+        patches.apply(m, "full", entries, lattice)
+        layer = m.layers["muscles"]
+        return [meshops.area(layer.V, layer.F[layer.cell[layer.F[:, 0]] == cell]) for cell in (334, 335)]
+
+    whole = patches._whole
+    region = drawn(1e-6, lambda layer, cell, *_: (layer, cell, None))[0]  # before the cut, along the tiles
+    left = drawn(1e-6)[0]
+    assert left < 0.95 * region  # the cut takes some of it
+    least = (left + region) / 2
+    assert drawn(least, patches._along) == [0, 0]
+    right, mirrored = drawn(least, whole)
+    assert right >= least and mirrored == pytest.approx(right)
+
+
 def test_a_straight_outline_does_not_stray_steps_and_spikes_do():
     t = np.linspace(0, 0.1, 21)
     line = np.c_[t, 0.3 * t, 0 * t]
