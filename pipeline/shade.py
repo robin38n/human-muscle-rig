@@ -48,22 +48,29 @@ def _together(points, normals, share):
     return np.concatenate([np.zeros(0), *parts])
 
 
+def _met(density, grid, start, way, steps, mirrored=False):
+    """For each point which of the `steps` (metres) along its way is the first in the solid, or how many they are where
+    none is. `mirrored`: the solid goes on over the midline, up to which the lattice holds it."""
+    first, free = np.full(len(start), len(steps)), np.arange(len(start))
+    for k, metres in enumerate(steps):
+        q = start[free] + way[free] * metres
+        if mirrored:
+            q[:, 0] = -np.abs(q[:, 0])
+        hit = ndimage.map_coordinates(density, grid.index(q).T, order=1, mode="nearest") > 0.5
+        first[free[hit]], free = k, free[~hit]
+    return first
+
+
 def occlusion(points, normals, density, grid):
     """Fraction of sky visible from each vertex, 0 (buried) to 1 (open)."""
+    blocked = np.append(1 - DISTANCES / (DISTANCES[-1] * 1.5), 0)  # near blockers count more
 
     def share(p, n):
         flip = p[:, 0] > 0  # the lattice holds the right half: mirror left-side vertices onto it
         p[flip, 0] *= -1
         n[flip, 0] *= -1
-        p0, clear = p + n * START, 0
-        for direction in _round(n, RAYS):
-            blocked = np.zeros(len(p))
-            for dist in DISTANCES:
-                q = p0 + direction * dist
-                hit = ndimage.map_coordinates(density, grid.index(q).T, order=1, mode="nearest") > 0.5
-                blocked = np.maximum(blocked, hit * (1 - dist / (DISTANCES[-1] * 1.5)))  # near blockers count more
-            clear += 1 - blocked
-        return clear / RAYS
+        start = p + n * START
+        return sum(1 - blocked[_met(density, grid, start, way, DISTANCES)] for way in _round(n, RAYS)) / RAYS
 
     return _together(points, normals, share)
 
@@ -212,18 +219,8 @@ def open_sky(points, normals, density, grid):
     """Share of RAYS directions around each normal along which the body's solid is not met within SKY."""
 
     def share(p, n):
-        p0, clear = p + n * START, np.zeros(len(p))
-        for direction in _round(n, RAYS):
-            active = np.arange(len(p))
-            for dist in SKY:
-                if not len(active):
-                    break
-                q = p0[active] + direction[active] * dist
-                q[:, 0] = -np.abs(q[:, 0])  # the lattice holds the right half
-                hit = ndimage.map_coordinates(density, grid.index(q).T, order=1, mode="nearest") > 0.5
-                active = active[~hit]
-            clear[active] += 1
-        return clear / RAYS
+        start = p + n * START
+        return sum(_met(density, grid, start, way, SKY, mirrored=True) == len(SKY) for way in _round(n, RAYS)) / RAYS
 
     return _together(points, normals, share)
 
