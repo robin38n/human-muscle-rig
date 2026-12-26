@@ -275,10 +275,10 @@
   padding: 0 8px;
   font-size: var(--text-2);
 }
-.rail .models .seg {
+.rail :is(.models, .sex) .seg {
   display: flex;
 }
-.rail .models .seg button {
+.rail :is(.models, .sex) .seg button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
