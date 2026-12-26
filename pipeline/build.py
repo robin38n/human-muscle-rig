@@ -86,8 +86,9 @@ def source_state(root=ROOT):
 
 def write_record(path, meta, data, now=None):
     """The build record (`files.build`): the commit the files were built from, whether the tree had changes, when, and
-    what the build is (version, hashes of the metadata and of the skeleton). The one file that differs between two
-    builds of the same sources; no other file refers to it, and it is written last, so the sums list it."""
+    what the build is (version, hashes of the metadata and of the skeleton, and that it lacks the cover, `--no-cover`,
+    as no release may). The one file that differs between two builds of the same sources; no other file refers to it,
+    and it is written last, so the sums list it."""
     commit, modified = source_state()
     record = {
         "name": meta["name"],
@@ -97,6 +98,7 @@ def write_record(path, meta, data, now=None):
         "builtAt": (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "metadataSha256": hashlib.sha256((path.parent / f"{NAME}.json").read_bytes()).hexdigest(),
         "skeletonSha256": data["compatibility"]["skeletonSha256"],
+        **({} if any(layer.get("cover") for layer in data.get("layers", ())) else {"cover": False}),
     }
     path.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8", newline="\n")
     return record
@@ -309,6 +311,8 @@ def patched(log=print, body=BODY):
 
 def models(log=print, *, rigged=None):
     """Both models with their patches cut in, and the clips, without writing files."""
+    from . import stages  # it needs this module
+
     if rigged is None:
         rigged = timing.timed("model", model.build, log)
         if CARRIED:
@@ -320,11 +324,11 @@ def models(log=print, *, rigged=None):
     with parallel.threads(1) as pool:  # beside the other models, which take minutes where they are made anew
         clips = pool.submit(timing.timed, "clips", example_clips, log)
         full, light, found = timing.timed("patches", patched, log)
-        over = timing.timed("cover", cover.build, log)
+        over = timing.timed("cover", cover.build, log) if stages.COVERED else None
         clips = clips.result()
     for variant, listed in found.items():
         log(f"patches on the {variant} model: {len(listed)} cells, {sum(p['faces'] for p in listed)} faces")
-    return Release(rigged, full, light, clips, found, over, cover.head(log))
+    return Release(rigged, full, light, clips, found, over, cover.head(log) if over else None)
 
 
 def listed_patches(found):
@@ -379,7 +383,7 @@ def run(log=print):
     release = timing.timed("build: models", models, log, rigged=rigged)
     m, light, clips = release.rigged, release.lite, release.clips
     meta = info()
-    lighter, plain_head = metadata.lite_files(NAME), metadata.head_files(NAME)
+    lighter, plain_head = metadata.lite_files(NAME), metadata.head_files(NAME) if release.head else {}
     DIST.mkdir(parents=True, exist_ok=True)
 
     shipped = release.shipped()
@@ -416,12 +420,13 @@ def run(log=print):
                 lite_digest,
                 meta,
             )
-            _cached_file(
-                plain_head["usdz"],
-                partial(export_usd.write, m=release.head, clips=[], info=meta, animated=False),
-                head_digest,
-                meta,
-            )
+            if release.head:
+                _cached_file(
+                    plain_head["usdz"],
+                    partial(export_usd.write, m=release.head, clips=[], info=meta, animated=False),
+                    head_digest,
+                    meta,
+                )
         with timing.step("build: clip USDZ"):
             for clip, c_digest in zip(clips, clip_digests):
                 fname = metadata.clip_files(meta["name"], clip["name"])["usdz"]
@@ -463,12 +468,13 @@ def run(log=print):
                 clip_digests,
                 meta,
             )
-            _cached_file(
-                plain_head["glb"],
-                partial(export_glb.write, m=release.head, clips=[], info=meta),
-                head_digest,
-                meta,
-            )
+            if release.head:
+                _cached_file(
+                    plain_head["glb"],
+                    partial(export_glb.write, m=release.head, clips=[], info=meta),
+                    head_digest,
+                    meta,
+                )
             glb_bytes, lite_glb = full_glb_file.stat().st_size, lite_glb_file.stat().st_size
         with timing.step("build: meshopt"):
             meshopt_jobs = [

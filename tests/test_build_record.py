@@ -8,8 +8,10 @@ from datetime import UTC, datetime
 
 import pytest
 
-from pipeline import build, kept
-from pipeline.paths import DIST
+from pipeline import build, kept, stages
+from pipeline.paths import BODIES, DIST, ROOT, dist_of
+
+from .shapes import built_whole
 
 NAME = build.NAME
 META = DIST / f"{NAME}.json"
@@ -58,7 +60,7 @@ def test_the_state_of_a_checkout_is_its_commit_and_whether_the_tree_has_changes(
 
 def test_the_record_names_what_was_built_and_only_its_time_differs_between_two_runs(tmp_path):
     meta = build.info()
-    data = {"compatibility": {"skeletonSha256": "ab" * 32}}
+    data = {"compatibility": {"skeletonSha256": "ab" * 32}, "layers": [{"id": "skin", "cover": True}]}
     (tmp_path / f"{NAME}.json").write_text("{}\n", newline="\n")
     path = tmp_path / meta["files"]["build"]
     first = build.write_record(path, meta, data, now=datetime(2026, 12, 3, 21, 0, 5, tzinfo=UTC))
@@ -68,7 +70,16 @@ def test_the_record_names_what_was_built_and_only_its_time_differs_between_two_r
     assert first["name"] == meta["name"] and first["version"] == meta["version"]
     second = build.write_record(path, meta, data, now=datetime(2026, 12, 3, 21, 7, 9, tzinfo=UTC))
     assert {k: v for k, v in first.items() if k != "builtAt"} == {k: v for k, v in second.items() if k != "builtAt"}
-    assert text.replace("21:00:05", "21:07:09") == path.read_text()
+    assert text.replace("21:00:05", "21:07:09") == path.read_text() and built_whole(tmp_path)
+    without = build.write_record(path, meta, data | {"layers": [{"id": "bones"}]})
+    assert without["cover"] is False and not built_whole(tmp_path)
+
+
+@pytest.mark.skipif(not stages.COVERED, reason="a build without the skin and the fat, tested as such (--no-cover)")
+@pytest.mark.parametrize("body", BODIES)
+def test_what_a_release_takes_has_the_skin_and_the_fat(body):
+    for folder in (dist_of(body), ROOT / dist_of(body).name):  # built for the next release, and the last one
+        assert built_whole(folder), f"{folder} was built with --no-cover: `pipeline all` without it builds it whole"
 
 
 @pytest.mark.skipif(not kept.where("build").exists(), reason="build the model first")
@@ -83,7 +94,9 @@ def test_the_shipped_record_is_listed_summed_and_describes_the_shipped_files():
     meta = json.loads(META.read_text())
     assert meta["files"]["build"] == f"{NAME}.build.json"
     record = json.loads((DIST / meta["files"]["build"]).read_text())
-    assert list(record) == ["name", "version", "commit", "modified", "builtAt", "metadataSha256", "skeletonSha256"]
+    keys = ["name", "version", "commit", "modified", "builtAt", "metadataSha256", "skeletonSha256"]
+    assert list(record) == keys + ([] if built_whole(DIST) else ["cover"])
+    assert built_whole(DIST) == any(layer.get("cover") for layer in meta["layers"])
     assert record["name"] == meta["name"] and record["version"] == meta["version"]
     assert record["skeletonSha256"] == meta["compatibility"]["skeletonSha256"]
     assert record["metadataSha256"] == hashlib.sha256(META.read_bytes()).hexdigest()

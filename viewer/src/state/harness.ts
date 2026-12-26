@@ -20,6 +20,8 @@ import type { Shelved } from "./files";
 export { examples, meta };
 // what the figure rests with, for the motion files and the holds of the own pose
 export const surfaces = restedSurfaces();
+/** Whether that model has the skin and the fat, which the pipeline leaves out with `--no-cover`. */
+export const covered = !!meta?.layers.some((l) => l.cover);
 
 class NoObserver {
   observe() {}

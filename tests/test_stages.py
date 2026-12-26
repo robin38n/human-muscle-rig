@@ -70,8 +70,9 @@ def repo(tmp_path):
 
 
 def ask(repo, code, **env):
-    """What this prints in a process of its own in the repository."""
-    done = subprocess.run([sys.executable, "-c", code], cwd=repo, capture_output=True, text=True, env=os.environ | env)
+    """What this prints in a process of its own in the repository, without the cover only where `env` says so."""
+    env = {name: value for name, value in os.environ.items() if name != "PIPELINE_COVER"} | env
+    done = subprocess.run([sys.executable, "-c", code], cwd=repo, capture_output=True, text=True, env=env)
     assert not done.returncode, done.stderr
     return done.stdout.strip()
 
@@ -80,9 +81,9 @@ def stale(repo):
     return ask(repo, "from pipeline import kept, stages\nprint(kept.why('build', made=stages.built()))")
 
 
-def make(repo):
+def make(repo, **env):
     """Whether the build ran."""
-    return ask(repo, "from pipeline import stages\nprint(stages.build(lambda line: None))")
+    return ask(repo, "from pipeline import stages\nprint(stages.build(lambda line: None))", **env)
 
 
 def checks(repo):
@@ -134,6 +135,16 @@ def test_a_stage_after_the_build_stands_when_the_build_runs_again_and_writes_the
     edit(repo, "pipeline/shape.py", "return LIMIT * text.strip()", "return LIMIT * text.strip().upper()")
     make(repo)
     assert set(trace.changed(used)) == {"file unreleased/dist/model.json", "file build/release.pkl"}
+
+
+def test_a_build_without_the_cover_and_one_with_it_are_never_taken_for_each_other(repo):
+    edit(repo, "pipeline/build.py", "from . import shape", "from . import shape, stages")
+    read = '(RIG / "data.yaml").read_text())'
+    edit(repo, "pipeline/build.py", read, f'{read} + "+" * stages.COVERED')
+    for env, text in (({}, "aa+"), ({"PIPELINE_COVER": "0"}, "aa"), ({}, "aa+")):
+        assert make(repo, **env) == "True" and make(repo, **env) == "False"
+        assert (repo / "unreleased" / "dist" / "model.json").read_text() == text
+        assert ask(repo, "from pipeline import stages\nprint(stages.release_stands())") == "True"  # whichever it was
 
 
 VERIFY = """from pipeline import kept, stages, trace

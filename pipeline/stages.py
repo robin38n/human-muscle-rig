@@ -5,11 +5,18 @@ recording, so that each one's record holds all that ran there up to its end (kep
 are kept one by one (runtime.py).
 """
 
+import dataclasses
+import os
 import pickle
 
 from . import kept, timing, trace
 from .paths import BUILD, DIST, NAME, ROOT
 
+# Whether a build makes the skin and the fat: not with `--no-cover`, which sets PIPELINE_COVER=0 for the processes a run
+# starts as well. Only build.models and `release` ask, and each of the two builds is kept by a name of its own, as no
+# record sees the environment; what comes after goes by the files they leave, alike but for what is over the figure.
+COVERED = os.environ.get("PIPELINE_COVER") != "0"
+BUILDS = {True: "build", False: "build-no-cover"}
 RELEASE = BUILD / "release.pkl"  # build.Release as the build stage worked it out
 # what every build writes anew: when it was built and from which commit, and the sums that list that file
 REWRITTEN = (DIST / f"{NAME}.build.json", DIST / f"{NAME}.SHA256SUMS")
@@ -38,7 +45,7 @@ def built():
 def build(log=print):
     """The build as it last ran while all it used stands, else anew; the build record and the sums, which name the
     commit, are written anew either way. Returns whether it ran."""
-    if kept.apart("build", "stages._build", built(), log, leave=REWRITTEN):
+    if kept.apart(BUILDS[COVERED], "stages._build", built(), log, leave=REWRITTEN):
         return True
     from . import build as building
 
@@ -61,8 +68,8 @@ def _build():
 
 
 def release_stands():
-    """Whether the build stands, and with it the models and clips it left (`release`)."""
-    return kept.stands("build", made=built())
+    """Whether the build that ran last stands, and with it the models and clips it left (`release`)."""
+    return any(kept.stands(name, made=built()) for name in BUILDS.values())
 
 
 _release = {}
@@ -76,7 +83,8 @@ def release():
         with open(RELEASE, "rb") as file:
             _release.update(sign=(at.st_mtime_ns, at.st_size), value=pickle.load(file))
     trace.read(RELEASE)
-    return _release["value"]
+    whole = _release["value"]
+    return whole if COVERED else dataclasses.replace(whole, cover=None, head=None)
 
 
 MADE = {  # what the stages after the build write

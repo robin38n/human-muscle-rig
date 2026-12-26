@@ -7,7 +7,9 @@ import numpy as np
 
 from pipeline import lite, meshops, rig, unfold, voxel
 
-from .shapes import with_blender
+from .shapes import needs_cover, with_blender
+
+pytestmark = needs_cover
 
 H = 0.006
 SHOULDER, ELBOW, SLIT, END = (-0.18, 0.44), (-0.18, 0.14), -0.15, 0.36  # x and y; the slit's x and its upper end

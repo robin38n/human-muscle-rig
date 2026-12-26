@@ -80,15 +80,10 @@ describe("what the page asks for before its script", () => {
     "is served under those names for the %s body",
     (id) => {
       const meta = JSON.parse(readFileSync(built(id), "utf8"));
-      const [, metadata, model, head] = asked({ "hmr.body": id, "hmr.head": "plain" });
-      expect([metadata, model, head]).toEqual([
-        `${filesOf(id).name}.json`,
-        meta.files.glbMeshopt,
-        meta.plainHead.files.glb,
-      ]);
-      expect(servedFiles(meta, filesOf(id).name, { publish: true })).toEqual(
-        expect.arrayContaining([metadata, model, head]),
-      );
+      const names = [`${filesOf(id).name}.json`, meta.files.glbMeshopt];
+      if (meta.plainHead) names.push(meta.plainHead.files.glb); // not of a model built with `--no-cover`
+      expect(asked({ "hmr.body": id, "hmr.head": "plain" }).slice(1)).toEqual(expect.arrayContaining(names));
+      expect(servedFiles(meta, filesOf(id).name, { publish: true })).toEqual(expect.arrayContaining(names));
     },
   );
 });

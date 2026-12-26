@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { type FigureParts, type Later, loadFigure } from "./figure.svelte";
-import { FEMALE, MALE, bone, examples, figureParts, meta, stubBrowser, surfaces, viewer } from "./harness";
+import { FEMALE, MALE, bone, covered, examples, figureParts, meta, stubBrowser, surfaces, viewer } from "./harness";
 
 // What joins a figure after its first picture, and what is chosen before it is there.
 stubBrowser();
@@ -105,22 +105,25 @@ describe.skipIf(!meta)("a part of the figure that is on its way", () => {
     expect([v.figure.missing, on()]).toEqual([{}, ["lite"]]);
   });
 
-  it("leaves the face on until the plain head is there, and gives it back where that cannot come", async () => {
-    const { later, asked } = held();
-    const { v, figures } = viewer(m, "full", undefined, { later: { head: later } });
-    const plain = () => figures.full.layers.head.mesh.visible;
-    v.setHead("plain");
-    expect([v.head, v.figure.head, plain()]).toEqual(["plain", "face", false]);
-    asked[0].end(new Error("no way there"));
-    await settled();
-    expect([v.head, v.figure.head, plain()]).toEqual(["face", "face", false]);
-    v.setHead("plain");
-    asked[1].end();
-    await settled();
-    expect([v.head, v.figure.head, plain()]).toEqual(["plain", "plain", true]);
-  });
+  it.skipIf(!covered)(
+    "leaves the face on until the plain head is there, and gives it back where that cannot come",
+    async () => {
+      const { later, asked } = held();
+      const { v, figures } = viewer(m, "full", undefined, { later: { head: later } });
+      const plain = () => figures.full.layers.head.mesh.visible;
+      v.setHead("plain");
+      expect([v.head, v.figure.head, plain()]).toEqual(["plain", "face", false]);
+      asked[0].end(new Error("no way there"));
+      await settled();
+      expect([v.head, v.figure.head, plain()]).toEqual(["face", "face", false]);
+      v.setHead("plain");
+      asked[1].end();
+      await settled();
+      expect([v.head, v.figure.head, plain()]).toEqual(["plain", "plain", true]);
+    },
+  );
 
-  it("covers nothing while the skin is on its way", async () => {
+  it.skipIf(!covered)("covers nothing while the skin is on its way", async () => {
     const { later, asked } = held(async () => void Object.assign(figures.full.layers, cover));
     const { v, figures } = viewer(m, "full", undefined, { later: { cover: later } });
     const { fat, skin, ...own } = figures.full.layers;
@@ -192,7 +195,7 @@ describe.skipIf(!meta)("a part of the figure that is on its way", () => {
     expect([v.figure.body, v.figure.missing]).toEqual(["female", {}]);
   });
 
-  it("is not asked for where a complete file has it already", async () => {
+  it.skipIf(!covered)("is not asked for where a complete file has it already", async () => {
     vi.stubGlobal("self", globalThis);
     vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1, close() {} }));
     const { fetch } = globalThis; // for the palette's picture, which lies in the file

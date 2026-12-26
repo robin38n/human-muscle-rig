@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
-import { cellOf, meta, running, stubBrowser, viewer } from "./harness";
+import { cellOf, covered, meta, running, stubBrowser, viewer } from "./harness";
 
 stubBrowser();
 
@@ -160,7 +160,7 @@ describe.skipIf(!meta)("the pointer on the figure", () => {
       const w = viewer(m);
       const { layers } = w.figures.full;
       const patches = m.patches!.filter((p) => p.variants.includes("full")).map((p) => p.cell);
-      for (const id of ["muscles", "head_skin"]) {
+      for (const id of ["muscles", ...(covered ? ["head_skin"] : [])]) {
         layers[id].mesh.geometry = faces([...inLayer(id === "muscles" ? id : "skin"), ...(id === "muscles" ? patches : [])]); // prettier-ignore
       }
       const drawn = (id = "muscles") => {
@@ -192,7 +192,7 @@ describe.skipIf(!meta)("the pointer on the figure", () => {
       expect([drawn(), darkest(deep)]).toEqual([all, dark]);
     });
 
-    it("shows what lay under the skin and the fat", () => {
+    it.skipIf(!covered)("shows what lay under the skin and the fat", () => {
       const { v, layers, alpha } = full();
       const muscle = m.structures.find((s) => s.layer === "muscles" && s.coveredBy?.length)!;
       v.setLayers({ skin: true });
@@ -205,7 +205,7 @@ describe.skipIf(!meta)("the pointer on the figure", () => {
       expect(alpha(muscle.cell)).toBe(255);
     });
 
-    it("takes the plain head away too, which stands for the one with a face", () => {
+    it.skipIf(!covered)("takes the plain head away too, which stands for the one with a face", () => {
       const { v, drawn } = full();
       const head = cellOf(m, "skin_head");
       v.setHead("plain", false);

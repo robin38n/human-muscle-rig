@@ -8,7 +8,9 @@ import pytest
 from pipeline import form, meshops
 from pipeline.paths import BODIES, build_of
 
-from .shapes import box, with_blender
+from .shapes import box, needs_cover, with_blender
+
+pytestmark = needs_cover
 
 HERS = BODIES[1]
 made = pytest.mark.skipif(

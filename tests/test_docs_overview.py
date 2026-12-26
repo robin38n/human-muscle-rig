@@ -11,6 +11,8 @@ import pytest
 from pipeline import pose
 from pipeline.paths import DIST, ROOT
 
+from .shapes import needs_cover
+
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 BLOCKS = re.findall(r"```mermaid\n(.*?)```", README, re.S)
 NODE = re.compile(r'(\w+)\["([^"]+)"\]')
@@ -75,6 +77,7 @@ def test_every_path_label_exists(block):
 
 
 @pytest.mark.skipif(not (DIST / "human-muscle-rig.json").exists(), reason="build the model first")
+@needs_cover
 def test_the_counts_named_are_the_models():
     meta = json.loads((DIST / "human-muscle-rig.json").read_text(encoding="utf-8"))
     for word in ("structures", "joints"):

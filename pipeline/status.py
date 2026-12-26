@@ -5,9 +5,10 @@ import json
 
 from . import kept, runtime, sources
 from .paths import BODY, BUILD, CARRIED, DIST, NAME, ROOT
+from .stages import BUILDS, COVERED
 
 # what only `all` keeps: its stages after the geometry, and the checks outside Python
-KEPT_BY_ALL = ("build", "render", "runtime", "verify")
+KEPT_BY_ALL = (BUILDS[COVERED], "render", "runtime", "verify")
 
 
 def _sources_status():
@@ -38,7 +39,7 @@ def collect():
     elif all(items[name]["status"] == "fresh" for name in ("geometry", "examples", *KEPT_BY_ALL) if name in items):
         info["next"] = "up to date"
     else:  # `all` without --only, --no-runtime or --no-record: the one command that keeps every stage it runs
-        info["next"] = "uv run python -m pipeline all" + ("" if not CARRIED else f" --body {BODY}")
+        info["next"] = "uv run python -m pipeline all" + f" --body {BODY}" * CARRIED + " --no-cover" * (not COVERED)
     info["distFiles"] = sum(1 for p in DIST.rglob("*") if p.is_file()) if DIST.exists() else 0
     info["releaseMeta"] = (DIST / f"{NAME}.json").exists()
     return info

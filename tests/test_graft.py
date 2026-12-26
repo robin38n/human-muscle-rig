@@ -4,7 +4,9 @@ import numpy as np
 
 from pipeline import graft, meshops
 
-from .shapes import box, sphere, with_blender
+from .shapes import box, needs_cover, sphere, with_blender
+
+pytestmark = needs_cover
 
 
 @with_blender

@@ -50,7 +50,7 @@ def shares(m, over, frames, patches=()):
 def check_cover(release, motion):
     m, over = release.full, release.cover
     if over is None:
-        return None, "no cover"
+        return None, "none: without the cover"
     frames = {f"pose {name}": motion.local(name)[0] for name in motion.poses}
     for clip in release.clips:
         frames |= {f"{clip['name']} frame {f}": q for f, q in enumerate(clip["rotations"])}

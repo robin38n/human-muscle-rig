@@ -10,7 +10,9 @@ from scipy.spatial import Delaunay, cKDTree
 from pipeline import breast, catalog, cover, drape, meshops, model, pose, rays, subcutis, unfold
 from pipeline.paths import BODIES, ROOT, build_of
 
-from .shapes import box, sphere
+from .shapes import box, needs_cover, sphere
+
+pytestmark = needs_cover
 
 
 def _layer(V, F, cell=504):

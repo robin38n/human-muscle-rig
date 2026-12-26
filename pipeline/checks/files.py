@@ -418,6 +418,8 @@ def check_plain_head(variant="full"):
     from .. import meshops
 
     meta = _metadata()
+    if "plainHead" not in meta:
+        return None, "none: without the cover"
     head, problems = meta["plainHead"], []
     gltf, accessor = read_glb(DIST / head["files"]["glb"])
     body, body_accessor = read_glb(DIST / FILES[variant]["glb"])

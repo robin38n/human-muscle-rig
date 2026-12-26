@@ -12,6 +12,8 @@ import yaml
 from pipeline import anchors, balance, catalog, geometry, meshops, rig, shape
 from pipeline.paths import BODIES, DIST, RIG, build_of, dist_of
 
+from .shapes import built_whole, needs_cover
+
 HIS, HERS = (build_of(body) for body in BODIES)
 both = pytest.mark.skipif(
     not all((folder / "model.pkl").exists() for folder in (HIS, HERS)),
@@ -155,12 +157,16 @@ def test_her_anchors_lie_on_her_skin_and_a_bar_as_proud_of_her_palm_as_of_his():
     assert set(his) == set(hers)
     for name in his:
         assert hers[name] == pytest.approx(his[name], abs=0.003), name
-    # the middle of a bar of 28 mm, as far from her skin as its radius and more from the layers beneath, which lack the
-    # palm's soft tissue
+    assert hers["palm_r"] > 0.020  # more than the radius of a bar of 28 mm: the layers lack the palm's soft tissue
+
+
+@both
+@needs_cover
+def test_a_bar_in_her_palm_lies_as_far_from_her_skin_as_its_radius():
+    _, m = models()
     palm = anchors.load(m.skeleton)["palm_r"]
     skin = pickle.loads((HERS / "cover.pkl").read_bytes()).layers["skin"].V
     assert 0.010 < np.linalg.norm(skin - (m.skeleton.positions[palm.joint] + palm.offset), axis=1).min() < 0.020
-    assert hers["palm_r"] > 0.020
 
 
 @both
@@ -194,6 +200,8 @@ def test_her_files_are_marked_and_named_after_her():
     assert meta["body"] == motion["body"] == "female"
     male = json.loads((DIST / "human-muscle-rig.json").read_text())
     assert "body" not in male and "body" not in json.loads((DIST / male["files"]["motion"]).read_text())
+    if built_whole(folder) != built_whole(DIST):
+        pytest.skip("one of the two bodies was built with --no-cover")
     assert meta["compatibility"] != male["compatibility"]
     for key in ("poses", "setups", "anchors"):
         assert set(meta[key]) == set(male[key]), key
@@ -201,5 +209,5 @@ def test_her_files_are_marked_and_named_after_her():
     assert [j["name"] for j in meta["joints"]] == [j["name"] for j in male["joints"]]
     hers = [(s["id"], s["cell"]) for s in meta["structures"]]
     his = [(s["id"], s["cell"]) for s in male["structures"]]
-    assert [s for s in hers if s[0] != "mammary_gland"] == his  # her breasts' gland is hers alone
-    assert "mammary_gland" in dict(hers) and "mammary_gland" not in dict(his)
+    assert [s for s in hers if s[0] != "mammary_gland"] == his  # her breasts' gland is hers alone, a part of the cover
+    assert ("mammary_gland" in dict(hers)) == built_whole(folder) and "mammary_gland" not in dict(his)

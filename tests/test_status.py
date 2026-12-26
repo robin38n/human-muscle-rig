@@ -5,14 +5,15 @@ import sys
 
 from pipeline import kept, runtime, sources, status
 
-KEPT = {"geometry": (1, 0, None), "build": (1, 0, None), "render": (1, 0, None), "runtime": (7, 0, None)}
+KEPT = {name: (1, 0, None) for name in ("geometry", *status.KEPT_BY_ALL[:2])} | {"runtime": (7, 0, None)}
+ALL = "uv run python -m pipeline all" + ("" if status.COVERED else " --no-cover")  # as the tests themselves are run
 
 
 def test_status_collect_reports_body_and_items(monkeypatch):
     monkeypatch.setattr(kept, "overview", lambda: {"geometry": (1, 0, None), "renders": (3, 1, "code changed")})
     info = status.collect()
     assert info["body"] in ("male", "female")
-    assert {"sources", "geometry", "renders", "build", "verify"} <= set(info["items"])
+    assert {"sources", "geometry", "renders", *status.KEPT_BY_ALL} <= set(info["items"])
     assert info["items"]["geometry"] == {"status": "fresh", "kept": 1}
     assert info["items"]["renders"] == {"status": "stale", "kept": 3, "reason": "code changed"}
     assert info["items"]["verify"] == {"status": "stale", "reason": "never kept"}
@@ -29,7 +30,7 @@ def test_status_reports_up_to_date_when_every_stage_of_all_stands(monkeypatch):
     stale.append("web-shots")  # by a file it reads, which its record does not hold
     info = status.collect()
     assert info["items"]["runtime"] == {"status": "stale", "kept": 7, "reason": "to run again: web-shots"}
-    assert info["next"] == "uv run python -m pipeline all"
+    assert info["next"] == ALL
 
 
 def test_status_sends_a_stage_that_does_not_stand_or_was_never_kept_to_all(monkeypatch):
@@ -37,9 +38,9 @@ def test_status_sends_a_stage_that_does_not_stand_or_was_never_kept_to_all(monke
     monkeypatch.setattr(status, "CARRIED", False)
     monkeypatch.setattr(runtime, "stale", lambda: [])
     monkeypatch.setattr(kept, "overview", lambda: KEPT | {"verify": (1, 1, "file unreleased/dist/x.glb changed")})
-    assert status.collect()["next"] == "uv run python -m pipeline all"
+    assert status.collect()["next"] == ALL
     monkeypatch.setattr(kept, "overview", lambda: KEPT)  # only `all` keeps the checks
-    assert status.collect()["next"] == "uv run python -m pipeline all"
+    assert status.collect()["next"] == ALL
 
 
 def test_status_loads_none_of_the_code_that_builds():

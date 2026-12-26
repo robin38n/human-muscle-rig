@@ -2,18 +2,31 @@
 
 import functools
 import importlib.util
+import json
 import subprocess
 import sys
 
 import numpy as np
 import pytest
 
-from pipeline import model, rig, sources
-from pipeline.paths import CACHE, ROOT
+from pipeline import model, rig, sources, stages
+from pipeline.paths import BODIES, CACHE, ROOT, dist_of
 
 needs_source = pytest.mark.skipif(
     not all((CACHE / "sources" / s["file"]).exists() for s in sources.SOURCES.values()),
     reason="fetch the source data first",
+)
+
+
+def built_whole(folder):
+    """Whether the files in a release's folder have the skin and the fat, which a build with `--no-cover` lacks."""
+    return all(json.loads(path.read_text()).get("cover", True) for path in folder.glob("*.build.json"))
+
+
+# beside a build without the skin and the fat an older cover may lie, of another model
+needs_cover = pytest.mark.skipif(
+    not (stages.COVERED and all(built_whole(dist_of(body)) for body in BODIES)),
+    reason="of the skin and the fat, which --no-cover leaves out",
 )
 
 

@@ -12,7 +12,9 @@ from scipy import ndimage
 from pipeline import bp3d, catalog, cover, detail, eyes, geometry, lids, meshops, solids, voxel
 from pipeline.paths import BODIES, build_of
 
-from .shapes import box, needs_source, with_blender
+from .shapes import box, needs_cover, needs_source, with_blender
+
+pytestmark = needs_cover
 
 MARKS = ("lips", "eyebrows", "nails", "eye_front", "iris_front", "pupil_front")
 FRONT = eyes.spec()["front"]

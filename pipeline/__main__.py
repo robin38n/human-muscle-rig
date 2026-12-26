@@ -45,6 +45,11 @@ def main():
         "--body",
         help="the body to work on: male (default) or female, each with folders of its own; all: also both, in turn",
     )
+    parser.add_argument(
+        "--no-cover",
+        action="store_true",
+        help="build, all, render, verify, test: without the skin and the fat, for work on what lies beneath them",
+    )
     parser.add_argument("--limb", action="append", choices=["arm", "leg", "trunk"], help="space: a limb (default all)")
     parser.add_argument("--level", choices=["easy", "limit"], help="space: one level of the limits (default both)")
     parser.add_argument("--samples", type=int, help="space: random poses inside each limb's box (default 256)")
@@ -66,6 +71,8 @@ def main():
         parser.error("--body both goes with the stage all")
     if args.body and args.body != "both":
         os.environ["PIPELINE_BODY"] = args.body  # before anything imports paths.py; the processes started inherit it
+    if args.no_cover:
+        os.environ["PIPELINE_COVER"] = "0"  # as the body is
     if args.jobs:
         os.environ["PIPELINE_JOBS"] = str(args.jobs)  # the workers read it too
     if args.fresh:
