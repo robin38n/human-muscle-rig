@@ -18,15 +18,11 @@ def _turned(V, degrees, shift):
     return V @ R.T + shift
 
 
-def test_what_lies_between_two_moved_bones_goes_along(monkeypatch):
+def test_what_lies_between_two_moved_bones_goes_along():
     low, high = _bone((0, 0.9, 0)), _bone((0, 1.2, 0))
     moved = [(_turned(low[0], 0, [0.01, 0, 0]), low[1]), (_turned(high[0], 0, [0.01, 0.02, 0]), high[1])]
-    monkeypatch.setattr(older, "_shared_parts", lambda: iter([(True, low, moved[0]), (True, high, moved[1])]))
-    older.carry.cache_clear()
-    try:
-        between = older.carry()(np.array([[0.0, 0.9, 0.0], [0.0, 1.05, 0.0], [0.0, 1.2, 0.0]]))
-    finally:
-        older.carry.cache_clear()
+    warp = older.carry([(True, low, moved[0]), (True, high, moved[1])])
+    between = warp(np.array([[0.0, 0.9, 0.0], [0.0, 1.05, 0.0], [0.0, 1.2, 0.0]]))
     assert np.allclose(between, [[0.01, 0.9, 0], [0.01, 1.06, 0], [0.01, 1.22, 0]], atol=0.002)
 
 

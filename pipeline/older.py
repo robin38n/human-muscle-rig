@@ -13,7 +13,8 @@ import numpy as np
 from scipy.interpolate import RBFInterpolator
 from scipy.spatial import cKDTree
 
-from . import bp3d, catalog, meshops, parallel, sources
+from . import bp3d, catalog, kept, meshops, parallel, sources
+from .paths import BODIES
 
 ZIP_DIR = "BodyParts3D_3.0_obj_99"
 HEIGHTS = (0.76, 1.40)  # metres in 3.0: the trunk, from the groin to the shoulders
@@ -108,20 +109,18 @@ def _laid(P, surface, Q, rounds=40, trim=0.9):
     return R, t
 
 
-def _shared_parts():
-    """(whether a bone, mesh in 3.0, mesh in 4.0) of what drives the map: the parts of 4.0 that 3.0 has as well."""
+def _both(parts):
+    """(whether a bone, mesh in 3.0, mesh in 4.0) of those of the parts (`_carried`) that 3.0 has as well."""
     files = set(_archive().namelist())
-    for s in catalog.load():
-        for part in s.parts if s.id in BONES | MUSCLES else ():
-            if part.older or _file(fma := bp3d.fma_id(part.element, part.name)) not in files:
-                continue
-            V, F = bp3d.load(part.element, part.name)
-            yield s.id in BONES, load(fma), meshops.symmetrize_x(V, F) if s.side == "midline" else (V, F)
+    for bone, midline, element, name in parts:
+        if _file(fma := bp3d.fma_id(element, name)) in files:
+            V, F = bp3d.load(element, name)
+            yield bone, load(fma), meshops.symmetrize_x(V, F) if midline else (V, F)
 
 
-@functools.cache
-def carry():
-    """The map from release 3.0 to 4.0: points (n, 3) in metres to points.
+def carry(shared):
+    """The map from release 3.0 to 4.0: points (n, 3) in metres to points. `shared`: (whether a bone, mesh in 3.0, mesh
+    in 4.0) of what drives it.
 
     A bone's points go where laying the whole bone onto its namesake takes them; a muscle's go to the nearest place of
     its namesake that faces the same way, seen from where the bones alone would take them.
@@ -141,7 +140,7 @@ def carry():
         same = (np.einsum("ij,ij->i", N @ R.T, normal) > LIKE) & (off < 0.008)
         return bone, (P[same], place[same])
 
-    found = [(bone, points) for bone, points in parallel.tmap(matched, _shared_parts()) if points]
+    found = [(bone, points) for bone, points in parallel.tmap(matched, shared) if points]
     source, goal = (list(side) for side in zip(*(points for bone, points in found if bone)))
     muscles = [points for bone, points in found if not bone]
     warp = _plate(source, goal)
@@ -165,9 +164,23 @@ def _plate(source, goal):
 
 
 @functools.cache
+def _carried():
+    """{FMA ID: mesh} of all that the catalog takes from release 3.0, on the skeleton of 4.0; kept (kept.result) while
+    the parts that drive the map are the same."""
+    structures = catalog.load()
+    wanted = sorted({part.element for s in structures for part in s.parts if part.older})
+    shared = [(s.id in BONES, s.side == "midline", part.element, part.name)
+              for s in structures if s.id in BONES | MUSCLES for part in s.parts if not part.older]  # fmt: skip
+
+    def moved():
+        warp, meshes = carry(_both(shared)), {fma: load(fma) for fma in wanted}
+        return {fma: (warp(V), F) for fma, (V, F) in meshes.items()}
+
+    return kept.result("older", moved, wanted, shared, body=BODIES[0])
+
+
 def carried(fma, name):
     """A part of release 3.0 on the skeleton of 4.0. `name` is what the catalog believes this file holds."""
     if names().get(fma) != name:
         raise ValueError(f"{fma} is {names().get(fma)!r} in release 3.0, catalog expects {name!r}")
-    V, F = load(fma)
-    return carry()(V), F
+    return _carried()[fma]
