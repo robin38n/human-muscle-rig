@@ -7,9 +7,9 @@ import { type Holds, type Placement, placesOf, turned } from "./holds";
 import { subtree } from "./limbs";
 import type { Hold, HoldSpec, HoldTarget, KeySpec, Meta, MotionFile, PropSpec, TargetSpec, Vec3 } from "./meta";
 import type { Rig } from "./rig";
-import { ringGrip } from "./rings";
+import { FPS, ringGrip } from "./rings";
 
-export const FPS = 30; // frames per second of a baked clip
+export { FPS };
 
 type Q = [number, number, number, number];
 
@@ -54,7 +54,7 @@ function through(poses: Q[][], times: number[], k: number, first: number, last: 
   return slerpAll(b1, b2, (t - t1) / (t2 - t1));
 }
 
-const clamp = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
+const { clamp } = THREE.MathUtils;
 /** Numbers of `values` that are at most `x`: numpy's searchsorted(values, x, side="right"). */
 const upTo = (values: number[], x: number) => values.filter((v) => v <= x).length;
 // Python's round: halves go to the even number
@@ -106,7 +106,7 @@ function between(keys: KeySpec[], poses: Record<string, KeyPose>, at: number[], 
     const run = clamp(upTo(stopAt, t) - 1, 0, stops.length - 2);
     const [a, b] = [stops[run], stops[run + 1]];
     const s = clamp((t - at[a]) / (at[b] - at[a]), 0, 1);
-    const u = s * s * (3 - 2 * s); // ease in and out
+    const u = THREE.MathUtils.smoothstep(s, 0, 1); // ease in and out
     let [k, v, q] = [a, u, null as Q[] | null];
     if (b === a + 1) {
       q = slerpAll(local[a], local[a + 1], u);

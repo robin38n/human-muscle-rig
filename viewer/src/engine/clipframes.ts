@@ -17,7 +17,7 @@ import { type Limb, trouble } from "./limbs";
 import { centreOfMass } from "./mass";
 import type { Hold, PropSpec, Vec3 } from "./meta";
 import type { Rig } from "./rig";
-import { ringTargets } from "./rings";
+import { FPS, ringTargets } from "./rings";
 
 /** A clip's legs and arms that reach, by their thigh and upper arm joints, each from `time` (seconds) until the next. */
 export type Reach = { time: number; reach: string[] }[];
@@ -50,7 +50,7 @@ const nextKey = (keys: number[], f: number, fps: number) => keys.find((t) => Mat
 function keep(f: number, start: number, end: number, fps: number): number {
   const span = end - start / fps;
   const s = span > 0 ? Math.min(1, (f - start) / fps / span) : Number(f > start);
-  return 1 - s * s * (3 - 2 * s);
+  return 1 - THREE.MathUtils.smoothstep(s, 0, 1);
 }
 
 /**
@@ -122,7 +122,7 @@ function fixedBy(held: Held[], soft: Set<string>): M3 {
  * turns has no such axis.
  */
 export function* clipFrames(holds: Holds, clip: HeldClip): Generator<Placement, void, undefined> {
-  const { rotations: frames, fps = 30, plumb = [] } = clip;
+  const { rotations: frames, fps = FPS, plumb = [] } = clip;
   if (!plumb.some((stop) => stop.plumb)) {
     yield* heldFrames(holds, clip);
     return;
@@ -150,7 +150,7 @@ export function* clipFrames(holds: Holds, clip: HeldClip): Generator<Placement, 
       if (angles.length < k + 2) break;
       const span = at[k + 1] - at[k];
       const s = span ? Math.min(1, Math.max(0, (next - at[k]) / span)) : 1;
-      const u = s * s * (3 - 2 * s);
+      const u = THREE.MathUtils.smoothstep(s, 0, 1);
       const turns = (u < 1 && plumb[k].plumb) || (u > 0 && plumb[k + 1].plumb);
       yield turns ? plumbed(next, (1 - u) * angles[k] + u * angles[k + 1]).placed : placed[next];
     }
@@ -161,7 +161,7 @@ export function* clipFrames(holds: Holds, clip: HeldClip): Generator<Placement, 
 // targets that place it and the limbs that reach them (none in the air).
 function* heldFrames(
   holds: Holds,
-  { rotations: frames, holds: timeline, lift, fps = 30, reach = [], keys = [], props = [] }: HeldClip,
+  { rotations: frames, holds: timeline, lift, fps = FPS, reach = [], keys = [], props = [] }: HeldClip,
   placedBy?: [Held[], Limb[]][],
 ): Generator<Placement, void, undefined> {
   if (!timeline.length) {

@@ -10,6 +10,12 @@ export const SHADED = 2;
 const PIXELS = 512; // along a side of the square
 const PHONE_PIXELS = 256;
 
+export const fullTriangle = () =>
+  new THREE.BufferGeometry().setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3),
+  );
+
 const CAST_VERTEX = /* glsl */ `
   #include <common>
   #include <skinning_pars_vertex>
@@ -107,10 +113,7 @@ export function createShade(renderer: THREE.WebGLRenderer): Shade {
     pixels: { value: pixels / (2 * SHADED) },
   };
   const blur = new THREE.Mesh(
-    new THREE.BufferGeometry().setAttribute(
-      "position",
-      new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3),
-    ),
+    fullTriangle(),
     new THREE.ShaderMaterial({
       uniforms,
       vertexShader: BLUR_VERTEX,

@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { solveLinear } from "./algebra";
 import type { Meta, RotationSum, RuleTable } from "./meta";
 import type { Angles, Rig } from "./rig";
+import { copyAngles } from "./solver";
 
 export type Level = "easy" | "limit";
 
@@ -274,7 +275,7 @@ export class Together {
     const most = this.#most(from);
     if (this.#inside(next, most)) return next;
     const H = 0.25; // degrees, for the numerical derivative
-    const pose = copy(next);
+    const pose = copyAngles(next);
     const refs = yielding.map((y) => {
       const [low, high] = this.#rig.limit(this.#rig.index.get(y.joint)!, y.dof);
       const was = from[y.joint]?.[y.dof] ?? 0;
@@ -497,12 +498,9 @@ export class Together {
   }
 }
 
-const copy = (angles: Angles): Angles =>
-  Object.fromEntries(Object.entries(angles).map(([joint, turns]) => [joint, { ...turns }]));
-
 /** The pose a share of the way from one to another, angle by angle. */
 function mixed(from: Angles, to: Angles, share: number): Angles {
-  const out = copy(from);
+  const out = copyAngles(from);
   for (const joint of new Set([...Object.keys(from), ...Object.keys(to)])) {
     for (const dof of new Set([...Object.keys(from[joint] ?? {}), ...Object.keys(to[joint] ?? {})])) {
       const was = from[joint]?.[dof] ?? 0;

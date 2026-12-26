@@ -41,7 +41,7 @@ export function pinvSym(a: M3): M3 {
 
 // Eigenvalues and unit eigenvectors of a symmetric 3×3 matrix (cyclic Jacobi).
 function eigenSym(m: M3) {
-  const a = [m.slice(0, 3), m.slice(3, 6), m.slice(6, 9)];
+  const a = rows(m);
   const v = [
     [1, 0, 0],
     [0, 1, 0],

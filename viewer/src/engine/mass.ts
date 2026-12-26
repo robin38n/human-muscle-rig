@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { Line2 } from "three/addons/lines/Line2.js";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
-import type { Theme } from "./backdrop";
+import { type Theme, raw } from "./backdrop";
 import type { Meta } from "./meta";
 import type { Rig } from "./rig";
 
@@ -56,9 +56,6 @@ const HALO = 4.5; // pixels, the line with the paper round it
 const MARK = 16; // pixels across
 const FOOT = 7; // where the line meets the floor
 const TOP = 0.25; // metres of line above the highest joint
-
-// The shaders write display colours as they are, like the floor's (engine/backdrop.ts).
-const raw = (hex: number) => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
 
 const DOT_VERTEX = /* glsl */ `
   uniform float size; // CSS pixels across

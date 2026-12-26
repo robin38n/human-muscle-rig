@@ -1,7 +1,7 @@
 // What stands behind and under the figure: a wall and a floor in the colours of the theme, without an edge between them, as
 // the cove of a photographer's studio; on the floor the shadow of what stands there, and a grid to measure by.
 import * as THREE from "three";
-import { SHADED } from "./shade";
+import { SHADED, fullTriangle } from "./shade";
 
 export const THEMES = ["light", "dark"] as const;
 export const FLOORS = ["off", "shadow", "grid"] as const;
@@ -40,7 +40,7 @@ export const TONES: Record<Theme, Tones> = {
 };
 
 // The shaders write display colours as they are: no lighting, no tone mapping, no colour conversion.
-const raw = (hex: number) => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
+export const raw = (hex: number) => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
 
 const VERTEX = /* glsl */ `
   uniform mat4 toWorld; // from clip space
@@ -167,10 +167,7 @@ export function createBackdrop(scene: THREE.Scene): Backdrop {
   };
   // One triangle over the whole picture, drawn before everything: the colour of each pixel follows its view ray.
   const mesh = new THREE.Mesh(
-    new THREE.BufferGeometry().setAttribute(
-      "position",
-      new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3),
-    ),
+    fullTriangle(),
     new THREE.ShaderMaterial({
       uniforms,
       vertexShader: VERTEX,

@@ -3,6 +3,8 @@
 import * as THREE from "three";
 import type { Anchor, Hold, HoldTarget, PropSpec, Vec3 } from "./meta";
 
+export const FPS = 30; // frames per second of a baked clip
+
 /** A ring's strap as drawn: its width and thickness, metres. */
 export const STRAP = { width: 0.038, thickness: 0.003 };
 
@@ -42,7 +44,7 @@ type Ring = Extract<HoldTarget, { kind: "point" }>;
  * time to the hold's own, its swing (where its point lies from straight below `at`) and tilt eased as the keys ease
  * (u = s² (3 - 2s)), its point where its strap holds it taut. The frame a hold begins in has its rings there.
  */
-export function ringTargets(holds: { time: number; hold: Hold }[], props: PropSpec[], frame: number, fps = 30): Hold {
+export function ringTargets(holds: { time: number; hold: Hold }[], props: PropSpec[], frame: number, fps = FPS): Hold {
   const t = frame / fps;
   const out: Hold = {};
   for (const [k, entry] of holds.entries()) {
@@ -51,7 +53,7 @@ export function ringTargets(holds: { time: number; hold: Hold }[], props: PropSp
       const ring = props.find((p) => p.id === e.prop)!;
       const was = holds[k - 1].hold[name] as Ring;
       const s = Math.min(1, Math.max(0, (t - e.from) / (entry.time - e.from)));
-      const u = s * s * (3 - 2 * s);
+      const u = THREE.MathUtils.smoothstep(s, 0, 1);
       const swing = [0, 2].map((i) => (1 - u) * (was.point[i] - ring.at[i]) + u * (e.point[i] - ring.at[i]));
       const tilt = (1 - u) * was.tilt! + u * e.tilt!;
       out[name] = { kind: "point", prop: e.prop, point: ringGrip(ring, swing as [number, number], tilt), tilt };
@@ -61,7 +63,7 @@ export function ringTargets(holds: { time: number; hold: Hold }[], props: PropSp
 }
 
 /** The hold of a clip in force at `time`, with each ring that moves then where it is (`ringTargets`). */
-export function ringHold(holds: { time: number; hold: Hold }[], props: PropSpec[], time: number, fps = 30) {
+export function ringHold(holds: { time: number; hold: Hold }[], props: PropSpec[], time: number, fps = FPS) {
   const f = Math.round(time * fps);
   const now = holds.filter((h) => Math.round(h.time * fps) <= f).at(-1)?.hold;
   return now && { ...now, ...ringTargets(holds, props, f, fps) };
