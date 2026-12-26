@@ -252,14 +252,16 @@ def each(name, measure, items, *given, prune=False, body=BODY):
     return [known[k] for k in keys]
 
 
-def apart(name, work, made, log=print, body=BODY, *, given=(), leave=()):
+def apart(name, work, made, log=print, body=BODY, *, given=(), leave=(), tight=False):
     """The files `made` as `work` last wrote them (a function of the pipeline without arguments, as "module.function",
     which returns the files it wrote where they are known only once it ran), while everything it used then is as it
     was; else written anew, in a process of its own, so that its record holds all it used and nothing that ran before
     it. Whoever asks is recorded as reading the files, whatever made them: a result that comes out the same leaves what
     was made from it standing. `given`: values from outside that tell this result from others by its name (`result`).
     `leave`: files the work writes anew every time and reads, which are no input of it. `body`: the body the work is
-    for (paths.py), whose folder holds the files. Returns whether the work ran."""
+    for (paths.py), whose folder holds the files. `tight`: on macOS, that what the work frees goes back to the system
+    at once instead of being held for what comes next: less than half the memory, but slower where large arrays come and
+    go. Returns whether the work ran."""
     stamp = _stamp(name, body)
     with trace.aside():
         hashed = key(*given)
@@ -269,7 +271,7 @@ def apart(name, work, made, log=print, body=BODY, *, given=(), leave=()):
                 why, held = _why(stamp, hashed, made)
                 if why:
                     log(f"{name}: making it anew ({why})")
-                    _anew(name, stamp, work, hashed, made, leave, log, body)
+                    _anew(name, stamp, work, hashed, made, leave, log, body, tight)
                     held = json.loads(stamp.read_text(encoding="utf-8"))
     if not why:
         named = list(held["made"])
@@ -280,11 +282,11 @@ def apart(name, work, made, log=print, body=BODY, *, given=(), leave=()):
     return bool(why)
 
 
-def _anew(name, stamp, work, given, made, leave, log, body):
+def _anew(name, stamp, work, given, made, leave, log, body, tight):
     """The process of `apart`, which leaves the files and their stamp."""
     asked = json.dumps({"given": given, "made": [str(p) for p in made], "leave": [str(p) for p in leave]})
     command = [sys.executable, "-c", _MAKE, str(stamp), work, asked]
-    env = os.environ | {"PIPELINE_BODY": body}
+    env = os.environ | {"PIPELINE_BODY": body} | ({"MallocLargeCache": "0"} if tight else {})
     with subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True) as run:
         for line in run.stdout:
             log(line.rstrip())

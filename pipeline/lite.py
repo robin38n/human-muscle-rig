@@ -66,6 +66,18 @@ def _store():
     (BUILD / "lite.pkl").write_bytes(pickle.dumps(_assemble(print), protocol=pickle.HIGHEST_PROTOCOL))
 
 
+def surfaced(log=print, body=BODY):
+    """The surface of a body's lighter model with its cells and its shade (`_surfaced`), kept by itself (kept.apart):
+    most of the work, and as it asks nothing of the full model it is done beside that one."""
+    stored = build_of(body) / "surface.pkl"
+    kept.apart("surface", "lite._store_surface", [stored], log, body, tight=True)
+    return pickle.loads(stored.read_bytes())
+
+
+def _store_surface():
+    (BUILD / "surface.pkl").write_bytes(pickle.dumps(_surfaced(print), protocol=pickle.HIGHEST_PROTOCOL))
+
+
 class Body:
     """The saved lattice with what the lighter model needs to know about it."""
 
@@ -1011,13 +1023,11 @@ def _drop_in_pairs(W, skeleton, k=skin.MAX_INFLUENCES):
 # ------------------------------------------------------------------------------------------------- model
 
 
-def _assemble(log):
+def _surfaced(log):
+    """(vertices, faces, normals, the mirror image of each vertex, the kinds of the extremities, each face's cell and
+    structure, each vertex's shade)."""
     body = Body()
-    skeleton = rig.build()
-    meshes = geometry.load_meshes()
-    bone_weights = rig.bone_weights(skeleton, meshes)
-    full = model.build(log)
-    occ, smoothing, extremities = solid(body, skeleton, full.structure_limb, log)
+    occ, smoothing, extremities = solid(body, rig.build(), skin.structure_limb(log), log)
 
     def extremity(points):
         return extremity_distance(body, extremities, points)[0]
@@ -1029,9 +1039,14 @@ def _assemble(log):
     log(f"faces no ray meets at rest: {(~seen).sum()}")
     face_cell, found = face_cells(body, V, F, extremities, {s.id: s for s in kinds}, seen)
     N = meshops.vertex_normals(V, F)
-    occlusion = shading(body, occ, V, F, N, face_cell)
-    del occ
-    field_ = skin.body_field(log)  # not before: it takes 1.8 GB, beside what the surface needs
+    return V, F, N, mirror, [s.id for s in kinds], face_cell, found, shading(body, occ, V, F, N, face_cell)
+
+
+def _assemble(log):
+    V, F, N, mirror, kinds, face_cell, found, occlusion = surfaced(log)
+    body, skeleton, meshes = Body(), rig.build(), geometry.load_meshes()
+    kinds, bone_weights = [body.structures[kind] for kind in kinds], rig.bone_weights(skeleton, meshes)
+    full, field_ = model.build(log), skin.body_field(log)
     joints, w = weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror, kinds, full)
     source, cell, faces = split(F, face_cell, mirror)
     layer = model.Layer(

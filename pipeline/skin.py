@@ -251,9 +251,19 @@ def body_field(log=print, body=BODY):
     """The weight field of a body, as build/ holds it: solved anew when something its solving used has changed
     (kept.apart). Both models of a body take their weights from it, and another body's tissue is carried by the male
     one's (shape.py)."""
+    return Field.load(_stored(log, body))
+
+
+def structure_limb(log=print, body=BODY):
+    """Of the weight field of a body only the limb of every structure, by its lattice label."""
+    with np.load(_stored(log, body)) as data:
+        return data["structure_limb"]
+
+
+def _stored(log, body):
     stored = build_of(body) / "field.npz"
     kept.apart("field", "skin._store", [stored], log, body)
-    return Field.load(stored)
+    return stored
 
 
 def _store():
