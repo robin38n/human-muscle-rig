@@ -613,7 +613,7 @@ def carry_over(structures, log=print):
     """(the lattice, {structure id: [(part key, V, F)]}) of this body: the male one's, carried. Writes into its folder
     the bones as carried (bones.npz, which `geometry.part_mesh` reads) and the map (shape.npz, for `place`)."""
     spec, source, by_id = load(), build_of(BODIES[0]), {s.id: s for s in structures}
-    skeleton = rig.build(mesh=geometry.source_mesh)
+    skeleton = rig.frame(log, BODIES[0])
     lattice, meshes = geometry.load_body(source), geometry.load_meshes(source)
     number = {sid: i for i, sid in enumerate(lattice[5], start=1)}
     maps = bone_maps(

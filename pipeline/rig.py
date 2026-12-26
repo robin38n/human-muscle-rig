@@ -1,13 +1,14 @@
 """Skeleton and rigid bone binding, derived from the bone meshes and rig/joints.yaml."""
 
 import fnmatch
+import pickle
 from dataclasses import dataclass, field, replace
 
 import numpy as np
 from scipy.spatial import cKDTree
 
-from . import catalog, geometry, tables
-from .paths import BODIES, BODY, RIG
+from . import catalog, geometry, kept, tables
+from .paths import BODIES, BODY, BUILD, RIG, build_of
 
 MIRROR_AXIS = np.array([1.0, -1.0, -1.0])  # a rotation axis seen in the mirror (x -> -x) is a pseudo-vector
 MIRROR_POINT = np.array([-1.0, 1.0, 1.0])
@@ -282,6 +283,26 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
     driven = tuple(name for name in names if base.get(name[:-2], base.get(name, {})).get("spec", {}).get("driven"))
     made = Skeleton(names, parents, positions, axes, chains, mirror, config, eases, follows, twists, {}, driven, body)
     return _with_riders(made, config.get("riders", {}))
+
+
+# what the geometry, the weight field and the lighter model's surface ask of `binding`
+FRAME = ("rigid", "along_chain", "follow_structure", "follow", "reach")
+
+
+def frame(log=print, body=BODY):
+    """A body's skeleton with no more of joints.yaml than the geometry, the weight field and the lighter model's surface
+    ask for, kept by itself (kept.apart): an edit of the rest of that table (how muscles are held, strung and laid, what
+    drives the joints) leaves them standing. It is brought up to date before one of them is asked for."""
+    stored = build_of(body) / "frame.pkl"
+    kept.apart("frame", "rig._store_frame", [stored], log, body)
+    return pickle.loads(stored.read_bytes())
+
+
+def _store_frame():
+    whole = build()
+    binding = {name: found for name, found in whole.config["binding"].items() if name in FRAME}
+    made = replace(whole, config={"limbs": whole.config["limbs"], "binding": binding})
+    (BUILD / "frame.pkl").write_bytes(pickle.dumps(made, protocol=pickle.HIGHEST_PROTOCOL))
 
 
 def _with_riders(skeleton, specs):

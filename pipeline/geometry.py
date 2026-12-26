@@ -344,6 +344,9 @@ def bone_mesh(s, part):
 def run(log=print):
     """All meshes built into build/, anew when something building them used has changed (kept.apart); those of another
     body than the source's after the male ones, which they are carried from."""
+    from . import rig  # which needs this module
+
+    rig.frame(log, BODIES[0])
     for body in dict.fromkeys((BODIES[0], BODY)):
         folder, names = build_of(body), ["meshes.npz", "body.npz"]
         names += [] if body == BODIES[0] else ["bones.npz", "shape.npz"]
@@ -383,7 +386,7 @@ def _build(log=print):
             log(f"{s.id:32s} {len(out[s.id]):2d} part(s) {tris:6d} tris")
     from . import parting, rig  # which needs this module
 
-    skeleton = rig.build(mesh=source_mesh)
+    skeleton = rig.frame(log)
     ends = (skeleton.positions[skeleton.index(name)] for name in ("upper_arm_r", "forearm_r"))
     save(body, parting.part(body, out, *ends, log))
 

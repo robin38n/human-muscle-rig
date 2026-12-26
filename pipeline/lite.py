@@ -69,6 +69,7 @@ def _store():
 def surfaced(log=print, body=BODY):
     """The surface of a body's lighter model with its cells and its shade (`_surfaced`), kept by itself (kept.apart):
     most of the work, and as it asks nothing of the full model it is done beside that one."""
+    rig.frame(log, body)
     stored = build_of(body) / "surface.pkl"
     kept.apart("surface", "lite._store_surface", [stored], log, body, tight=True)
     return pickle.loads(stored.read_bytes())
@@ -1027,7 +1028,7 @@ def _surfaced(log):
     """(vertices, faces, normals, the mirror image of each vertex, the kinds of the extremities, each face's cell and
     structure, each vertex's shade)."""
     body = Body()
-    occ, smoothing, extremities = solid(body, rig.build(), skin.structure_limb(log), log)
+    occ, smoothing, extremities = solid(body, rig.frame(log), skin.structure_limb(log), log)
 
     def extremity(points):
         return extremity_distance(body, extremities, points)[0]

@@ -261,13 +261,14 @@ def structure_limb(log=print, body=BODY):
 
 
 def _stored(log, body):
+    rig.frame(log, body)
     stored = build_of(body) / "field.npz"
     kept.apart("field", "skin._store", [stored], log, body)
     return stored
 
 
 def _store():
-    skeleton = rig.build()
+    skeleton = rig.frame()
     solve_field(skeleton, rig.bone_weights(skeleton, geometry.load_meshes())).save(BUILD / "field.npz")
 
 

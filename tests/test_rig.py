@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -76,6 +77,19 @@ def test_the_skeleton_is_stored_in_the_same_bytes_by_every_process():
         for seed in ("1", "2")
     ]  # fmt: skip
     assert said[0] == said[1]
+
+
+def test_the_frame_stays_as_it_is_through_an_edit_of_what_the_first_stages_do_not_ask_for(monkeypatch, tmp_path):
+    monkeypatch.setattr(rig, "BUILD", tmp_path)
+
+    def stored(drivers, **binding):
+        made = replace(armed_skeleton(), config={"limbs": {"arm": {}}, "binding": binding, "drivers": drivers})
+        monkeypatch.setattr(rig, "build", lambda: made)
+        rig._store_frame()
+        return (tmp_path / "frame.pkl").read_bytes()
+
+    assert stored({}, rigid={"bone": "arm"}, held={"muscle": 1}) == stored({"with": {}}, rigid={"bone": "arm"}, laid={})
+    assert stored({}, rigid={"bone": "arm"}) != stored({}, rigid={"bone": "trunk"})
 
 
 def test_limits_spell_out_twins_and_reject_ranges_that_do_not_nest(tmp_path):
