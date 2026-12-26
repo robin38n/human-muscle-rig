@@ -91,7 +91,7 @@ class _Sheet:
 def _near(V, meshes, bones):
     """Metres from the points V to the surfaces of bones, given by the ids of their structures."""
     parts = [skin._surface_points(P, F, SAMPLING) for sid in bones for _, P, F in meshes[sid]]
-    return cKDTree(np.concatenate(parts)).query(V)[0]
+    return skin.apart(V, np.concatenate(parts))
 
 
 def _along(line, points):

@@ -389,6 +389,14 @@ def _surface_points(V, F, spacing):
     return np.concatenate(points)
 
 
+def apart(points, others, reach=np.inf):
+    """Metres from each of `points` to the nearest of `others`, infinite beyond `reach`. The tree of `others` is split
+    in the middle of its boxes: over the millions of points of the bones a balanced one takes four times as long to
+    build and is asked no faster."""
+    tree = cKDTree(others, balanced_tree=False, compact_nodes=False)
+    return tree.query(points, distance_upper_bound=reach, workers=parallel.cores())[0]
+
+
 def held(points, bones, mirror, full=0.002, reach=0.006):
     """How firmly bones hold the tissue lying on them: (hold (n,), weights (n, J)) for soft-tissue points.
 
@@ -423,9 +431,7 @@ def held(points, bones, mirror, full=0.002, reach=0.006):
     W[lying] = (pull[lying] @ np.array(vectors)) / pull[lying].sum(axis=1).A
     hold[lying] = np.clip((reach - nearest[lying]) / (reach - full), 0.0, 1.0)
     if samples[False]:
-        other = cKDTree(np.concatenate(samples[False])).query(
-            points[lying], distance_upper_bound=4 * reach, workers=parallel.cores()
-        )[0]
+        other = apart(points[lying], np.concatenate(samples[False]), 4 * reach)
         hold[lying] /= 1 + (nearest[lying] / np.maximum(other, 1e-9)) ** 4
     return hold, W
 
