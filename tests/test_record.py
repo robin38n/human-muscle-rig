@@ -48,11 +48,11 @@ def test_worse_counts_what_got_worse_beyond_the_noise_and_what_is_on_one_side():
     within = {"pose a": {"full": {"flipped": 0.01 + noise["flipped"] / 2, "balance": 0.02 - noise["balance"] / 2}},
               "clip b": {"lite": {"see_through": 0.001 + noise["see_through"] / 2}}}  # fmt: skip
     assert record.worse(within, was) == []
-    lines = record.worse({"pose a": {"full": {"flipped": 0.012, "balance": 0.015}}}, was)
+    lines = record.worse({"pose a": {"full": {"flipped": 0.013, "balance": 0.01}}}, was)
     assert lines == [
         "clip b: not in this run",
-        "pose a, full: balance 0.015, recorded 0.02",
-        "pose a, full: flipped 0.012, recorded 0.01",
+        "pose a, full: balance 0.01, recorded 0.02",
+        "pose a, full: flipped 0.013, recorded 0.01",
     ]
     lines = record.worse({**was, "pose c": {}, "pose a": {"full": {"flipped": 0.01}, "lite": {}}}, was)
     assert lines == ["pose a, full: balance not measured in this run", "pose c: not recorded"]

@@ -24,18 +24,16 @@ def files_of(body):
 
 
 VALUES, RECORD = files_of(BODY)
-# how much a value may come out worse than recorded without counting: the run-to-run noise. Two runs on this machine
-# give the same values. Every rest position moved by one float32 step at random, as another machine's arithmetic may
-# move it, changed the shares of distorted and flipped triangles by up to 2.5e-5 (a triangle of the lighter model),
-# see-through by 1.5e-4 (rays at a face's edge), distances by 1e-6 m and nothing else; these allow about three times
-# that, or a few triangles, points or tenths of a millimetre (ADR 36)
+# how much worse than recorded a value may come out: a third more than it moves while nothing that matters changes. A
+# float32 step on the input of Blender's simplification, another machine or any edit of the geometry makes it collapse
+# other edges, and every value of the model's surfaces moves with them (ADR 36)
 NOISE = {
-    "distorted": 1e-4, "flipped": 1e-4, "crossing": 1e-4, "see_through": 5e-4, "follow": 1e-4,
-    "volume_low": 1e-4, "volume_high": 1e-4, "stretch_low": 1e-4, "stretch_high": 1e-4, "stretch_step": 1e-4,
-    "limbs_upper": 1e-4, "limbs_lower": 1e-4, "miss": 1e-4, "gap": 1e-4, "sunk": 1e-4, "pressed": 1e-4, "loop": 1e-4,
-    "off": 1e-4, "slide": 1e-4, "roll": 0.05, "inside": 1e-4, "outside": 1e-4, "grip": 0.05, "grip_slide": 1e-4,
-    "balance": 1e-4, "balance_held": 1e-4, "strap": 1e-4, "band_short": 1e-4, "band_over": 1e-4, "band_body": 1e-4,
-    "band_props": 1e-4, "standing_off": 4e-3, "come_through": 5e-3,
+    "distorted": 1.8e-3, "flipped": 2e-3, "crossing": 2.1e-3, "see_through": 7.5e-4, "follow": 1.5e-3,
+    "volume_low": 0.125, "volume_high": 0.09, "stretch_low": 0.12, "stretch_high": 0.065, "stretch_step": 3.4e-3,
+    "limbs_upper": 0.014, "limbs_lower": 8.5e-3, "miss": 1e-4, "gap": 3.4e-3, "sunk": 1e-3, "pressed": 1e-3,
+    "loop": 1e-4, "off": 1e-4, "slide": 1e-4, "roll": 0.05, "inside": 4e-4, "outside": 1e-4, "grip": 0.05,
+    "grip_slide": 1e-4, "balance": 5.5e-3, "balance_held": 1e-4, "strap": 1e-4, "band_short": 1e-4, "band_over": 1e-4,
+    "band_body": 1e-4, "band_props": 1e-4, "standing_off": 0.015, "come_through": 0.013,
 }  # fmt: skip
 DIGITS = 6
 
