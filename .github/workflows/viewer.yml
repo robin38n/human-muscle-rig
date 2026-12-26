@@ -11,6 +11,7 @@ on:
       - tools/**
       - "!tools/rkcheck/**"
       - tests/data/**
+      - docs/INTEGRATION.md
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
