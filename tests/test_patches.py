@@ -221,6 +221,15 @@ def test_the_full_model_counts_only_faces_on_the_outside_of_the_solid(exact):
         assert np.allclose(V[..., 2], 0.02)
 
 
+def test_the_free_space_of_a_saved_lattice_is_kept_as_it_was_found(monkeypatch, tmp_path):
+    _, lattice = scene()
+    monkeypatch.setattr(patches, "BUILD", tmp_path)
+    monkeypatch.setattr(patches, "build_of", lambda body: tmp_path)
+    monkeypatch.setattr(patches.Lattice, "load", lambda: lattice)
+    monkeypatch.setattr(patches.kept, "apart", lambda *_: patches._store_exterior())
+    assert np.array_equal(patches.exterior(), lattice.exterior()) and 0 < lattice.exterior().mean() < 1
+
+
 def test_the_first_entry_wins_where_two_reach_the_same_face(exact, uncut):
     m, lattice = scene()
     fill(lattice, ((-0.08, 0.03, -0.04), (-0.06, 0.07, -0.02)), 4)

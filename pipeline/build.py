@@ -288,11 +288,13 @@ class Release:
 
 def _store_patched():
     """Cut the patches into both models and keep them alongside the list of patches found."""
-    with parallel.threads(1) as pool:  # the lighter one, of which most is its surface, is made beside the full one
-        light, full = pool.submit(lite.build, print), model.build(print)
+    # beside the full model: the lighter one, of which most is its surface, and the space round the lattice
+    with parallel.threads(2) as pool:
+        light, around, full = pool.submit(lite.build, print), pool.submit(patches.exterior, print), model.build(print)
         with timing.step("patches"):
+            around.result()
             entries, lattice = patches.load(), patches.Lattice.load()
-            source = (model.build(print, BODIES[0]), patches.Lattice.load(build_of(BODIES[0]))) if CARRIED else None
+            source = (model.build(print, BODIES[0]), patches.Lattice.load(BODIES[0])) if CARRIED else None
             found = {"full": patches.apply(full, "full", entries, lattice, like=source)}
             light = light.result()
             found["lite"] = patches.apply(light, "lite", entries, lattice)
