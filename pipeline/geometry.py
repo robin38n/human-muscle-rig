@@ -11,6 +11,7 @@ Another body than the source's is the male one's lattice and meshes, carried to 
 
 import functools
 import io
+import os
 import pickle
 import zipfile
 
@@ -373,6 +374,7 @@ def _build(log=print):
     todo = [(s, boxes[body.index[s.id] - 1]) for s in structures
             if s.id in body.index and s.id not in made and "full" in s.variants]  # fmt: skip
     out = {}
+    os.environ["MallocLargeCache"] = "0"  # the workers give back at once what they free (`tight` of kept.apart)
     with parallel.shared(label=body.label, depth=body.depth) as folder:
         meshed = parallel.imap(_meshed, todo, _take, (folder, body.grid, body.index, body.solid))
         for s in structures:

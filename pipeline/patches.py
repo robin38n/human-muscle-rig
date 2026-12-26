@@ -185,7 +185,7 @@ class Lattice:
 def exterior(log=print, body=BODY):
     """`Lattice.exterior` of a body's saved lattice, kept by itself (kept.apart): only the geometry changes it."""
     stored = build_of(body) / "exterior.npz"
-    kept.apart("exterior", "patches._store_exterior", [stored], log, body)
+    kept.apart("exterior", "patches._store_exterior", [stored], log, body, tight=True)
     data = np.load(stored)
     return np.unpackbits(data["free"], axis=-1, count=int(data["deep"])).view(bool)
 

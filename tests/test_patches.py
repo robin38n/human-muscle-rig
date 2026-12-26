@@ -226,7 +226,7 @@ def test_the_free_space_of_a_saved_lattice_is_kept_as_it_was_found(monkeypatch, 
     monkeypatch.setattr(patches, "BUILD", tmp_path)
     monkeypatch.setattr(patches, "build_of", lambda body: tmp_path)
     monkeypatch.setattr(patches.Lattice, "load", lambda: lattice)
-    monkeypatch.setattr(patches.kept, "apart", lambda *_: patches._store_exterior())
+    monkeypatch.setattr(patches.kept, "apart", lambda *_, **__: patches._store_exterior())
     assert np.array_equal(patches.exterior(), lattice.exterior()) and 0 < lattice.exterior().mean() < 1
 
 
