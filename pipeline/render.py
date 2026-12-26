@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 from contextlib import contextmanager
 from functools import partial
 
@@ -11,7 +12,7 @@ from . import anchors, build, catalog, fixtures, kept, model, parallel, pose, pr
 from .paths import BUILD
 
 SOFT = ("muscles", "connective", "shell")
-THREADS = 2  # of a picture: Blender takes over a gigabyte for each, however many cores draw it
+THREADS = 2  # of a picture on the processor: Blender takes over a gigabyte for each, however many cores draw it
 
 
 def shot_layers(release, motion, shot, spec, variant="full", patches=()):
@@ -81,6 +82,7 @@ def prop_layers(setup, drawn=None):
 def _on(threads):
     """In each process of `drawing` first: how many cores Blender takes there."""
     os.environ["PIPELINE_JOBS"] = str(threads)
+    os.environ["CYCLES_CONCURRENT_STATES_FACTOR"] = "0.25"  # of the 4 million paths kept on the card: 1 GB less
 
 
 def _draw(picture):
@@ -94,13 +96,15 @@ def _draw(picture):
 @contextmanager
 def drawing():
     """What draws the pictures that the threads of `parallel.tmap` ask for: Blender in processes of its own, which start
-    with the first picture and keep it loaded, on THREADS cores each; with one job in this process, where it stays
-    loaded from one call to the next."""
+    with the first picture and keep it loaded, on THREADS cores each, or in one where a Mac's graphics card draws; with
+    one job in this process, where it stays loaded from one call to the next."""
     jobs = parallel.jobs()
     if jobs == 1:
         yield _draw
         return
-    with parallel.Pool(_on, (THREADS,), max_workers=jobs // THREADS) as pool:
+    card = sys.platform == "darwin" and os.environ.get("PIPELINE_GPU") != "0"  # as blender_ops._on_card
+    threads = jobs if card else THREADS  # on the card a process holds 2.5 GB
+    with parallel.Pool(_on, (threads,), max_workers=jobs // threads) as pool:
         yield partial(pool.call, _draw)
 
 
