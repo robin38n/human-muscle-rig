@@ -66,13 +66,17 @@ class _Sheet:
         depth, gives = (ndimage.map_coordinates(a, points.T, order=1, mode="nearest") for a in (self.depth, self.gives))
         lack = ndimage.map_coordinates(self.lack[trunk], points.T[1:], order=1, mode="nearest")
         way = np.stack([ndimage.map_coordinates(a, points.T, order=1, mode="nearest") for a in self.way], axis=1)
-        sign = 1 if trunk else -1
-        much = lack * gives * np.clip(1 - np.maximum(sign * depth, 0) / REACH, 0, 1) ** 2
-        return sign * much[:, None] * way
+        return (1 if trunk else -1) * self._much(depth, gives, lack, trunk)[:, None] * way
+
+    def _much(self, depth, gives, lack, trunk):
+        return lack * gives * np.clip(1 - np.maximum(depth if trunk else -depth, 0) / REACH, 0, 1) ** 2
 
     def moved(self, label, own, trunk):
         """The labels of one side (`own`, its cells) after the move, 0 where it is no longer."""
-        at = np.argwhere(np.abs(self.depth) < REACH + ROOM).astype(np.float64)
+        lack = np.broadcast_to(self.lack[trunk], self.depth.shape)
+        moves = np.abs(self.depth) < REACH + ROOM
+        moves[moves] = self._much(self.depth[moves], self.gives[moves], lack[moves], trunk) > 0  # the others stay
+        at = np.argwhere(moves).astype(np.float64)
 
         def came_from(part):
             source = at[part]
