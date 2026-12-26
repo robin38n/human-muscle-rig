@@ -1,6 +1,8 @@
 """The parts of the pipeline that use Blender: mesh simplification and reference renders."""
 
 import math
+import os
+import sys
 
 import bpy
 import numpy as np
@@ -76,6 +78,18 @@ def reset_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
+def _on_card():
+    """Has Cycles draw on a Mac's graphics card and says whether it does; `PIPELINE_GPU=0` keeps it off."""
+    if sys.platform != "darwin" or os.environ.get("PIPELINE_GPU") == "0":
+        return False
+    cycles = bpy.context.preferences.addons["cycles"].preferences
+    cycles.compute_device_type = "METAL"
+    cycles.get_devices()
+    for device in cycles.devices:
+        device.use = device.type == "METAL"
+    return any(device.use for device in cycles.devices)
+
+
 def render(layers, path, azimuth, elevation, center, height, resolution, samples=24, background=(0.949, 0.949, 0.957)):
     """Cycles reference render of one orthographic view.
 
@@ -134,7 +148,9 @@ def render(layers, path, azimuth, elevation, center, height, resolution, samples
     scene.render.engine = "CYCLES"
     scene.cycles.samples = samples
     scene.cycles.use_denoising = True
-    scene.cycles.device = "CPU"
+    card = _on_card()
+    scene.cycles.device = "GPU" if card else "CPU"
+    scene.cycles.denoising_use_gpu = card
     scene.render.threads_mode = "FIXED"  # as many threads as worker processes: leave cores for other work
     scene.render.threads = parallel.jobs()
     scene.cycles.seed = 0

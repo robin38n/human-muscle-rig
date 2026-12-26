@@ -86,8 +86,12 @@ export function ensureBuilt() {
   return true;
 }
 
-// WebGL in headless Chromium needs the software (SwiftShader) rasteriser on machines without a usable GPU.
-const CHROMIUM_ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
+// On a Mac the graphics card draws, elsewhere (a machine at GitHub has none) and with PIPELINE_GPU=0 the software
+// rasteriser. The two smooth edges differently: compare only pictures drawn by the same one.
+const CHROMIUM_ARGS =
+  process.platform === "darwin" && process.env.PIPELINE_GPU !== "0"
+    ? ["--use-angle=metal", "--ignore-gpu-blocklist"]
+    : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
 
 // Opens a browser + local server ready to open one or more viewer pages in parallel. `touch`: as a phone or tablet does;
 // `motion`: the figure and the view go from one place to the next as for a visitor, else they are there at once.
