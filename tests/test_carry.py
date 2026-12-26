@@ -113,8 +113,7 @@ def test_her_examples_are_his_by_name_with_angles_near_his():
     for section in ("poses", "clips", "setups"):
         assert set(hers[section]) == set(his[section]), section
     m = pickle.loads((build_of(BODIES[0]) / "model.pkl").read_bytes())
-    sk = m.skeleton
-    motion = pose.Motion(sk, RIG / "motion", body=pose.Body(m), anchors=anchors.load(sk))
+    motion = pose.Motion.of(m)
     most = {}
     for name, spec in hers["poses"].items():
         q = motion.solve({j: r for j, r in spec.items() if j != "root"})
@@ -130,7 +129,7 @@ def test_what_holds_her_turns_her_as_it_turns_him_and_hardly_where_that_is_much(
     turns = []
     for body in BODIES:
         m = pickle.loads((build_of(body) / "model.pkl").read_bytes())
-        motion = pose.Motion(m.skeleton, body=pose.Body(m), anchors=anchors.load(m.skeleton))
+        motion = pose.Motion.of(m)
         held = [name for name in motion.poses if anchors.pose_hold(motion, name)[1]]
         placed = {name: anchors.place_pose(m, motion, name)[0][0] for name in held}
         turns.append({name: pose.qmul(q, pose.qconj(motion.local(name)[0][0])) for name, q in placed.items()})

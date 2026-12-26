@@ -85,11 +85,6 @@ def entry(deep, covering, depth=30, variants=("full", "lite")):
                          tuple(patches.Covering(s, c, tuple(variants)) for s, c in covering))  # fmt: skip
 
 
-def faces_by_cell(layer):
-    cells, counts = np.unique(layer.cell[layer.F[:, 0]], return_counts=True)
-    return dict(zip(cells.tolist(), counts.tolist()))
-
-
 @pytest.fixture
 def exact(monkeypatch):
     """Regions as the rays reach them, face by face: no averaging and nothing that sticks out (the cut itself)."""

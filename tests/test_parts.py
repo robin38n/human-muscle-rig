@@ -32,8 +32,7 @@ def _claimed(lattice, meshes, **settings):
     g, at, _, raw = geometry._candidates(lattice, s)
     out = np.zeros(g.shape, bool)
     out.ravel()[at] = True
-    on_grid = [voxel.crop(m, g, lattice.grid) if m is not None else None for m in (out, raw)]
-    return on_grid
+    return [voxel.crop(m, g, lattice.grid) if m is not None else None for m in (out, raw)]
 
 
 def test_a_muscle_beside_another_leaves_out_what_lies_nearer_the_midline(lattice):

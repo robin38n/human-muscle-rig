@@ -47,7 +47,7 @@ def tube(start, end, radius, rings=24, sides=10):
 
 
 def moved(sk, V, W, **angles):
-    q = pose.Motion(sk, []).solve({joint: turns for joint, turns in angles.items()})
+    q = pose.Motion(sk, []).solve(angles)
     M = pose.skin_matrices(sk, pose.world_matrices(sk, q))
     return pose.skin(V, np.tile(np.arange(W.shape[1]), (len(V), 1)), W, M), M
 

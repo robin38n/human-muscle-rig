@@ -15,13 +15,13 @@ from .shapes import box, needs_cover, sphere
 pytestmark = needs_cover
 
 
-def _layer(V, F, cell=504):
+def _layer(V, F):
     """A layer of one mesh, rigid on joint 0."""
     n = len(V)
     weights = np.zeros((n, 4), np.float32)
     weights[:, 0] = 1
     return model.Layer("test", V.astype(np.float32), np.zeros((n, 3), np.float32), np.zeros((n, 2), np.float32),
-                       np.zeros((n, 4), np.uint16), weights, F.astype(np.uint32), np.full(n, cell, np.uint16),
+                       np.zeros((n, 4), np.uint16), weights, F.astype(np.uint32), np.full(n, 504, np.uint16),
                        np.ones(n, np.float32))  # fmt: skip
 
 
@@ -94,7 +94,7 @@ def test_the_fat_of_the_trunk_runs_smoothly_round_it_and_up(body):
 
 
 def test_a_place_on_head_hand_or_foot_has_its_own_values():
-    if not all((build_of(body) / "bones.npz").exists() for body in BODIES[:1]):
+    if not (build_of("male") / "bones.npz").exists():
         pytest.skip("build the geometry first")
     spec = subcutis.load("male")["places"]
     for name, places in spec.items():

@@ -1,6 +1,6 @@
 import numpy as np
 
-from pipeline import fixtures, pose, props
+from pipeline import fixtures, pose, props, render
 from pipeline.props import Prop
 from tests.shapes import chain_skeleton, tiny_clip, tiny_model
 
@@ -43,8 +43,6 @@ def test_the_picture_of_a_shot_holds_the_figure_and_its_equipment():
 
 
 def test_props_are_drawn_as_solid_layers_in_the_colours_of_what_they_are_made_of():
-    from pipeline import render  # loads Blender
-
     bar = Prop("bar", "cylinder", (0.0, 2.0, 0.1), axis="x", radius=0.02, length=1.0)
     box = Prop("box", "box", (0.6, 0.25, 0.1), size=(0.4, 0.5, 0.6), finish="wood")
     layer, sides, slot = render.prop_layers({"bar": bar, "box": box})

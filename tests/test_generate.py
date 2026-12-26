@@ -64,7 +64,7 @@ def test_the_fascia_lies_on_the_back_of_the_muscles_and_takes_what_of_them_comes
     sheet = body.mask("thoracolumbar_fascia")
     assert sheet[40:50, 90:100, 8:12].all() and body.mask("erector_spinae")[30:70, 20:140, 15:30].all()
     behind = np.logical_or.accumulate(sheet[:, :, ::-1], axis=2)[:, :, ::-1]
-    assert sheet.any() and not (behind & body.mask("erector_spinae")).any()
+    assert not (behind & body.mask("erector_spinae")).any()
     assert not sheet[:, :, 35:].any()  # nor does it run forward beside them, through the belly
 
 

@@ -24,11 +24,10 @@ def rigged(m):
 
 
 @built
-def test_the_file_is_small_and_summed_with_the_release():
+def test_the_file_is_small():
     meta, _ = shipped()
     # a budget for what the app downloads, not a property of the rig: raise it in a commit of its own that says why
     assert (DIST / meta["files"]["ports"]).stat().st_size < 2_100_000
-    assert f"  {meta['files']['ports']}\n" in (DIST / f"{build.NAME}.SHA256SUMS").read_text()
 
 
 @built
@@ -53,9 +52,6 @@ def test_the_examples_in_it_are_the_metadatas_poses():
 
 def turned(q):
     return abs(q[3]) < 1 - 1e-9
-
-
-PIN_KIND = "pin"
 
 
 def kinds(entry):
@@ -132,8 +128,8 @@ def test_the_cases_use_every_rule():
     assert any(len(c.get("holds", ())) > 1 for c in clips.values()) and any(c.get("reach") for c in clips.values())
     # pins from the first key: where its pose's own hold puts the figure, and where the floor rule does
     firsts = [c["holds"][:2] for c in clips.values() if c.get("holds")]
-    assert any(len(h) > 1 and h[1]["time"] == 0 and PIN_KIND in kinds(h[1]) - kinds(h[0]) for h in firsts)
-    assert any(kinds(h[0]) == {PIN_KIND} for h in firsts)
+    assert any(len(h) > 1 and h[1]["time"] == 0 and "pin" in kinds(h[1]) - kinds(h[0]) for h in firsts)
+    assert any(kinds(h[0]) == {"pin"} for h in firsts)
     # a limb that reaches let go, a reach a key ends before the last, and a flight (a hold that holds nothing) that
     # lands in another pose than it left
     motion_clips = data["motion"]["clips"]

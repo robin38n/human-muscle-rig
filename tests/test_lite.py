@@ -148,10 +148,6 @@ def test_variants_default_to_both_and_lite_only_needs_no_source(tmp_path):
 
 def _lattice(h, lo, shape, parts, bones):
     """A body of bone parts on a lattice for the hand and foot construction: `bones` gives each part's mask."""
-    from types import SimpleNamespace
-
-    from pipeline import voxel
-
     body = SimpleNamespace(grid=voxel.Grid(lo, shape, h), parts=parts)
     body.sub = lambda block: lite.Body.sub(body, block)
     centres = np.meshgrid(*(body.grid.centers(a) for a in range(3)), indexing="ij", sparse=True)

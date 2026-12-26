@@ -118,5 +118,4 @@ def test_no_lines_through_sheets(built):
         away = faces[cKDTree(points[owner != codes[name]]).query(V[F[faces]].mean(1))[0] > AWAY]
         dark = line[F[away]].mean(1) > DARK
         shares[name] = area[away][dark].sum() / area[away].sum()
-    print({name: round(share, 4) for name, share in shares.items()})
     assert all(shares[name] <= limit for name, limit in SHEETS.items()), shares

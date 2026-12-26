@@ -12,7 +12,7 @@ import yaml
 from pipeline import bake, build, check_run, compact, examples, pose
 from pipeline.checks import lengths
 from pipeline.paths import BUILD, DIST, RIG, ROOT
-from tests.baked import failed, judged
+from tests.baked import failed, judged, motion_of
 from tests.shapes import armed_model, chain_skeleton
 
 # ---- the format
@@ -481,8 +481,7 @@ BASE_RULE = ROOT / "tests" / "data" / "base-rule.motion.json"  # the viewer's te
 
 
 def test_a_base_is_the_example_as_written_and_the_viewer_gives_the_same_angles(m):
-    repo = pose.Motion.of(m)
-    mine = pose.Motion(m.skeleton, [RIG / "motion", BASE_RULE], body=repo.body, anchors=repo.anchors)
+    mine = motion_of(m, BASE_RULE)
     expected = json.loads(BASE_RULE.with_name("base-rule.angles.json").read_text())
     for name, joints in expected.items():
         got = {joint: angles for joint, angles in mine.resolved(name).items() if joint in m.skeleton.names}

@@ -93,8 +93,6 @@ def test_the_frame_stays_as_it_is_through_an_edit_of_what_the_first_stages_do_no
 
 
 def test_limits_spell_out_twins_and_reject_ranges_that_do_not_nest(tmp_path):
-    import pytest
-
     from pipeline import limits
 
     sk = armed_skeleton()

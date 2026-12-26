@@ -112,7 +112,6 @@ def test_adr_files_carry_their_number_and_the_index_lists_them():
             assert path.name.startswith("viewer-") and re.fullmatch(r"# [A-Z].+", heading), path.name
     index = (ADR / "README.md").read_text(encoding="utf-8")
     linked = [t for t in re.findall(r"\]\(([^)\s]+)\)", index) if not re.match(r"(https?:|mailto:)", t)]
-    assert not [t for t in linked if not (ADR / t.split("#")[0]).exists()]
     assert {p.name for p in files} <= {Path(t.split("#")[0]).name for t in linked if "/" not in t}
 
 

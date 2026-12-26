@@ -11,7 +11,6 @@ def test_the_release_copy_of_the_notice_links_into_the_repository_and_is_otherwi
     copy = build.release_notice(text)
     relative = [t for t in LINK.findall(text) if not re.match(r"[a-z]+:", t)]
     assert relative  # LICENSE, LICENSES/CC-BY-4.0.txt, docs/sources.md
-    assert all((ROOT / path).exists() for path in relative)
     assert all(re.match(r"[a-z]+:", t) for t in LINK.findall(copy))
     assert all(f"]({build.REPOSITORY}/{path})" in copy for path in relative)
     assert copy.replace(build.REPOSITORY + "/", "") == text

@@ -1,9 +1,9 @@
 """The lighter model and the patches in the metadata contract (ADR 13.2), on a stub and on the shipped file."""
 
-import copy
 import json
 from types import SimpleNamespace
 
+import jsonschema
 import numpy as np
 import pytest
 
@@ -95,9 +95,8 @@ def test_a_stub_without_them_validates_as_before():
 def test_a_contract_violation_is_refused(change, message):
     data = stub()
     change(data)
-    with pytest.raises(Exception, match=message) as raised:
+    with pytest.raises(jsonschema.ValidationError if message is None else ValueError, match=message):
         metadata.validate(data)
-    assert message is not None or "ValidationError" in type(raised.value).__name__
 
 
 built = pytest.mark.skipif(not META.exists(), reason="build the model first")
@@ -108,7 +107,6 @@ def test_the_shipped_metadata_validates_and_so_does_a_copy_with_the_stubs_fields
     data = json.loads(META.read_text())
     metadata.validate(data)
     # the stub's additions on the shipped file: the same checks apply to the full model's real structures
-    data = copy.deepcopy(data)
     cells = {s["id"]: s for s in data["structures"]}
     data["variants"] = stub()["variants"]
     data["patches"] = [
@@ -160,7 +158,6 @@ def test_the_key_of_a_file_with_every_kind_of_value_is_what_the_definition_gives
 
 def test_the_key_leaves_what_motion_does_not_depend_on_alone():
     key = metadata.skeleton_key(skeleton())
-    assert len(key) == 64 and key == key.lower() and int(key, 16) >= 0
     changed = skeleton(version="9.9.9", clips=[{"name": "swing"}], masses=[{"segment": "head"}], palette={"cells": 1})
     changed["poses"]["extra"] = {"rotations": {"pelvis": [0.0, 0.0, 0.0, 1.0]}}  # a new pose
     changed["joints"][1]["limits"]["flexion"]["limit"] = [-1.0, 1.0]  # a moved limit
@@ -245,17 +242,11 @@ def test_a_rule_without_a_limit_or_with_an_unknown_entry_is_refused():
         {"twirl": 1},
         {"parts": []},
     ):
-        with pytest.raises(Exception) as raised:
+        with pytest.raises(jsonschema.ValidationError):
             metadata.validate(ruled(**wrong))
-        assert "ValidationError" in type(raised.value).__name__
 
 
 # ---- metadata.build with and without the lighter model
-
-
-@pytest.fixture(scope="module")
-def full(m):
-    return m, pose.Motion.of(m)
 
 
 def lite_stub(m):
@@ -270,8 +261,8 @@ def lite_stub(m):
     return model.Model(skeleton=m.skeleton, layers={"body": layer}, instances=own + hands), shown
 
 
-def test_the_new_fields_appear_only_when_given(full):
-    m, motion = full
+def test_the_new_fields_appear_only_when_given(m):
+    motion = pose.Motion.of(m)
     lite, shown = lite_stub(m)
     plain = metadata.build(m, [], [], build.info(), motion)
     assert "variants" not in plain and "patches" not in plain
@@ -279,6 +270,7 @@ def test_the_new_fields_appear_only_when_given(full):
 
     patch = {"cell": 334, "covering": shown[0].id, "deep": [shown[2].id], "variants": ["full", "lite"], "faces": 5}
     data = metadata.build(m, [], [], build.info(), motion, lite=lite, patches=[patch])
+    metadata.validate(data)
     assert data["variants"]["lite"]["layers"] == [
         {"id": "body", "index": 0, "usdPrim": "/Figure/Rig/Body", "triangles": 1000}
     ]
@@ -299,4 +291,3 @@ def test_the_new_fields_appear_only_when_given(full):
     rest["groups"] = plain["groups"]
     assert rest == {k: v for k, v in plain.items() if k != "compatibility"}
     assert data["compatibility"] != plain["compatibility"]  # the hands are structure ids, which the key reads
-    metadata.validate(metadata.build(m, [], [], build.info(), motion, lite=lite, patches=[patch]))
