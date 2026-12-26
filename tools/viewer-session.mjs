@@ -140,15 +140,15 @@ export const drawn = (page) =>
 
 const devtools = new WeakMap();
 
-// The page as a PNG, to the pixel that of page.screenshot() in a quarter of its time: Playwright cannot tell Chromium to
-// pack it quickly, which makes the file two thirds larger.
+// The page as a PNG, to the pixel that of page.screenshot() in a quarter of its time: Playwright cannot tell Chromium
+// to pack it quickly, which makes the file two thirds larger.
 export async function picture(page) {
   if (!devtools.has(page)) devtools.set(page, await page.context().newCDPSession(page));
-  const fullScreen = await page.evaluate(() => {
+  const emulated = await page.evaluate(() => {
     document.activeElement?.style.setProperty("caret-color", "transparent", "important"); // a cursor in a field blinks
-    return document.fonts.ready.then(() => !!document.fullscreenElement);
+    return document.fonts.ready.then(() => devicePixelRatio !== 1 || !!document.fullscreenElement);
   });
-  if (fullScreen) return page.screenshot(); // the window's size, not the viewport's, is all this session knows there
+  if (emulated) return page.screenshot(); // its session alone knows the density, and the viewport in full screen
   const { data } = await devtools.get(page).send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true });
   return Buffer.from(data, "base64");
 }
