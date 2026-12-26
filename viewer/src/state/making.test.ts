@@ -577,6 +577,30 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(v.maker.making!.name).toBe("stretch");
   });
 
+  it("has its Loops switch, undo and redo of it too, change how it plays where it is shown", () => {
+    const { v } = posed();
+    v.selectPose("stand");
+    v.maker.makeClip();
+    v.maker.addKey(0);
+    v.maker.addKey(1);
+    void v.selectClip(v.maker.madeKey);
+    expect(v.loop).toBe(false);
+    v.maker.setClipLoop(true);
+    expect(v.loop).toBe(true);
+    v.undo();
+    expect([v.maker.making!.clip.loop ?? false, v.loop]).toEqual([false, false]);
+    v.redo();
+    expect([v.maker.making!.clip.loop, v.loop]).toEqual([true, true]);
+
+    void v.selectClip("turn"); // another clip: its loop is its own
+    v.loop = true;
+    v.maker.setClipLoop(false);
+    expect(v.loop).toBe(true);
+    v.loop = false;
+    v.undo();
+    expect([v.maker.making!.clip.loop, v.loop]).toEqual([true, false]);
+  });
+
   it("records the clip being made, and a state rebuilds it", () => {
     const { v } = posed();
     pike(v);

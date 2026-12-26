@@ -27,7 +27,7 @@ import { FILE, MAKING } from "./names";
 import type { Snapshot } from "./undo";
 
 // What the clip maker sets of the Viewer its figure is shown in: the clip shown, and its side.
-type Uses = Pick<Viewer, "playing" | "closeClip" | "setOtherSide">;
+type Uses = Pick<Viewer, "playing" | "loop" | "closeClip" | "setOtherSide">;
 
 /** What the Viewer does for the clip maker: keeps what an edit is about to change. */
 export interface MakerHooks {
@@ -343,6 +343,7 @@ export class ClipMaker {
     this.#hooks.record();
     this.making = withLoop(this.making, on);
     if (this.made) this.made = { ...this.made, loop: on };
+    if (this.#figure.clip === this.madeKey) this.#viewer.loop = on;
   }
 
   /**
@@ -415,6 +416,7 @@ export class ClipMaker {
   #remake(next: Making | null, reshow = true, tried = this.#play(next)) {
     const shown = this.#figure.clip !== null && this.#figure.clip === this.madeKey;
     const was = this.making?.name;
+    if (shown && next && !next.clip.loop !== !this.making!.clip.loop) this.#viewer.loop = !!next.clip.loop;
     this.making = next;
     [this.made, this.madeProblem] = [tried.made, tried.problem];
     this.#figure.setMade();
