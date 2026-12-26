@@ -414,7 +414,7 @@ class Limbs:
     `parts`: {part: which of the points are of it}.
     """
 
-    def __init__(self, m, closed=None, surface=None, spacing=0.004, step=3):
+    def __init__(self, m, closed=None, surface=None, spacing=0.004):
         from scipy import ndimage, sparse
         from scipy.spatial import cKDTree
 
@@ -445,7 +445,7 @@ class Limbs:
         # farther than this from all trunk tissue a point lies outside the trunk: no place in it is deeper
         self.reach = float(self.depth_field.max()) + 0.02
         self.skeleton, self.surface, self.cell = sk, surface, surface.cell
-        self.trunk = near = np.flatnonzero(trunk)[::step]  # enough to find the nearest trunk tissue and how it moved
+        self.trunk = near = np.flatnonzero(trunk)
         self.order = native.beside(V[near])
         self.points, part = np.concatenate(points), np.concatenate(part)
         self.parts = {name: part == name for name in LIMB_LIMITS}

@@ -99,7 +99,7 @@ def test_without_a_card_the_processor_casts_the_rays(without_card, monkeypatch):
     monkeypatch.setattr(native, "looks", lambda *args: asked.append(1) or looks(*args))
     assert gpu.card() is None
     assert rays.see_through(V, F)[0] > 0 and rays.seen(V, F).any()
-    assert len(asked) == 2
+    assert len(asked) == 3  # the see-through looks twice, as more than rays.DOUBT are met from behind
 
 
 def test_warp_is_not_asked_for_where_it_is_switched_off_or_missing(monkeypatch):

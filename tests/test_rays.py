@@ -26,6 +26,14 @@ def test_a_face_inside_another_is_never_seen_and_shows_as_see_through_where_the_
     assert 0 < back < hit  # through the hole: the sphere's inside, from behind
 
 
+def test_a_small_hole_shows_the_same_share_wherever_the_rays_happen_to_lie():
+    V, F = sphere(0.2)
+    F = F[np.linalg.norm(V[F].mean(axis=1) - (0, 0, 0.2), axis=1) > 0.016]  # without two of its faces
+    looks = [rays.see_through(V + at, F, fronts=False) for at in np.random.default_rng(0).uniform(0, rays.STEP, (8, 3))]
+    shares = [back / hit for back, hit, _ in looks]  # by the rays STEP apart alone: 0.0013 to 0.0017
+    assert min(shares) > rays.DOUBT and max(shares) - min(shares) < 0.0001
+
+
 def _first_hits_by_lexsort(V, F, direction, step):
     """rays.first_hits as it was before its sort became one integer key: the three keys to np.lexsort."""
     d = np.asarray(direction, float) / np.linalg.norm(direction)
