@@ -1324,8 +1324,10 @@ export async function loadFigure(
     files[start] = glb;
   }
   const examples = async (): Promise<MotionFile> => {
-    const found = meta.files.motion && (await fetch(base + meta.files.motion));
-    return found && found.ok ? found.json() : {};
+    if (!meta.files.motion) return {};
+    const found = await fetch(base + meta.files.motion);
+    if (!found.ok) throw new Error(`motion file not found (${found.status})`);
+    return found.json();
   };
   const materials = new Materials(meta.finishes);
   const load = (v: Variant, hears?: (share: number) => void) =>

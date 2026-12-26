@@ -195,6 +195,13 @@ describe.skipIf(!meta)("a part of the figure that is on its way", () => {
     expect([v.figure.body, v.figure.missing]).toEqual(["female", {}]);
   });
 
+  it("does not start without the examples its metadata names", async () => {
+    const there = { [MALE.metadata]: Response.json({ ...m, setups: {} }), [m.files.motion!]: new Response(null, { status: 404 }) }; // prettier-ignore
+    const never = new Promise<Response>(() => {}); // the models
+    vi.stubGlobal("fetch", async (url: string) => there[url.split("/").at(-1)!] ?? never);
+    await expect(loadFigure("http://rig/", "http://rig/library/", MALE)).rejects.toThrow("404");
+  });
+
   it.skipIf(!covered)("is not asked for where a complete file has it already", async () => {
     vi.stubGlobal("self", globalThis);
     vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1, close() {} }));
