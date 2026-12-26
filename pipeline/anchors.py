@@ -105,7 +105,7 @@ def load(skeleton, path=RIG / "anchors.yaml"):
     return out
 
 
-def parse(skeleton, specs, where="anchor"):
+def parse(skeleton, specs):
     """{name: Anchor} of anchors as rig/anchors.yaml and the `anchors` of a motion file write them.
 
     An anchor on a paired joint exists twice, `<name>_r` as written and `<name>_l` mirrored. So does one whose point
@@ -114,14 +114,14 @@ def parse(skeleton, specs, where="anchor"):
     out = {}
     for name, spec in specs.items():
         if unknown := set(spec) - set(ENTRIES):
-            raise ValueError(f"{where} {name}: unknown entries {sorted(unknown)}")
+            raise ValueError(f"anchor {name}: unknown entries {sorted(unknown)}")
         if "joint" not in spec and not spec.get("region"):
-            raise ValueError(f"{where} {name} needs a joint or a region")
+            raise ValueError(f"anchor {name} needs a joint or a region")
         if "within" in spec and not ("joint" in spec and spec.get("region") and spec["within"] > 0):
-            raise ValueError(f"{where} {name}: `within` takes a point, a region and a distance")
+            raise ValueError(f"anchor {name}: `within` takes a point, a region and a distance")
         facing = None if spec.get("facing") is None else np.array(spec["facing"], float)
         if facing is not None and ("joint" not in spec or facing.shape != (3,) or not np.linalg.norm(facing)):
-            raise ValueError(f"{where} {name}: `facing` takes a point and a direction")
+            raise ValueError(f"anchor {name}: `facing` takes a point and a direction")
         on = [spec["joint"]] if "joint" in spec else spec["region"]
         middle = "joint" in spec and spec["joint"] in skeleton.names and not spec["joint"].endswith(("_r", "_l"))
         off_middle = middle and spec.get("at", (0.0,))[0] != 0
@@ -132,13 +132,13 @@ def parse(skeleton, specs, where="anchor"):
             if "joint" in spec:
                 joint_name = spec["joint"] if off_middle else spec["joint"] + side
                 if joint_name not in skeleton.names:
-                    raise ValueError(f"{where} {name}: no joint {spec['joint']!r}")
+                    raise ValueError(f"anchor {name}: no joint {spec['joint']!r}")
                 joint = skeleton.index(joint_name)
             offset = np.array(spec.get("at", (0.0, 0.0, 0.0)), float) * flip
             try:
                 region = _region(skeleton, spec.get("region", ()), side)
             except (KeyError, ValueError):
-                raise ValueError(f"{where} {name}: its region names a joint the skeleton lacks") from None
+                raise ValueError(f"anchor {name}: its region names a joint the skeleton lacks") from None
             within = float(spec.get("within", 0.0))
             turned = None if facing is None else tuple(pose.rounded(facing / np.linalg.norm(facing) * flip))
             out[name + side] = Anchor(name + side, joint, tuple(float(v) for v in offset), region, within, turned)

@@ -421,12 +421,11 @@ class Frames:
         return self._turned[joint]
 
 
-def length(skeleton, points, local_q=None, world=None, frames=None, rows=...):
-    """Length of a path in each frame of the local joint rotations (..., J, 4); at rest without them. `world`: their
-    pose.world_matrices, where they are at hand. In place of both, for many paths: `frames` (Frames) and the `rows` of
-    them that this path is measured in."""
+def length(skeleton, points, local_q=None, frames=None, rows=...):
+    """Length of a path in each frame of the local joint rotations (..., J, 4); at rest without them. In place of
+    them, for many paths: `frames` (Frames) and the `rows` of them that this path is measured in."""
     if frames is None:
-        frames = Frames(skeleton, _still(skeleton) if local_q is None else local_q, world)
+        frames = Frames(skeleton, _still(skeleton) if local_q is None else local_q)
     world = frames.world
     P = [world[rows, p.joint, :3, :3] @ p.offset + world[rows, p.joint, :3, 3] for p in points]
     total = 0.0
@@ -458,16 +457,11 @@ def ratios(skeleton, paths, local_q):
     }
 
 
-def stretched(by_id, threshold=STRETCHED):
-    """Ids of the structures at least `threshold` times their rest length, sorted."""
-    return sorted(sid for sid, ratio in by_id.items() if ratio >= threshold)
-
-
-def intensity(ratio, threshold=STRETCHED, full=FULL):
+def intensity(ratio):
     """How far a stretch lies beyond the threshold: 0 there, 1 from `full` on; None below the threshold."""
-    if ratio < threshold:
+    if ratio < STRETCHED:
         return None
-    return min((ratio - threshold) / (full - threshold), 1.0)
+    return min((ratio - STRETCHED) / (FULL - STRETCHED), 1.0)
 
 
 def write_fixture(path, skeleton, paths, motion):

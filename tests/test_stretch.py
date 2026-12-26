@@ -126,7 +126,7 @@ def test_a_muscle_on_two_bones_attaches_to_both_and_lengthens_on_the_outside_of_
     # round the hinge at about 2.5 cm: some 2.6 cm longer for 60 degrees
     assert 1.04 < longer < 1.09
     assert shorter < 0.98
-    assert stretch.stretched({"front": longer}) == ["front"]
+    assert longer >= stretch.STRETCHED
 
 
 def test_the_stretch_check_poses_each_frame_once_for_all_its_paths_and_measures_what_a_path_alone_does(monkeypatch):
@@ -185,7 +185,7 @@ def shipped():
 
 
 def stretched(ratios, threshold=stretch.STRETCHED):
-    return set(stretch.stretched(ratios, threshold))
+    return {sid for sid, ratio in ratios.items() if ratio >= threshold}
 
 
 @built

@@ -82,10 +82,10 @@ def load(skeleton, path=PATH):
     return _kept("ranges", skeleton, path, make)
 
 
-def spans(skeleton, path=PATH):
+def spans(skeleton):
     """{target: {rotation: {"limit": [low, high], "easy": [low, high]}}} by the names a pose uses: each chain, whose
     ends are those of its joints summed, twins by their common name, and every other joint."""
-    ranges, out = load(skeleton, path), {}
+    ranges, out = load(skeleton), {}
     chained = {joint for joints in skeleton.chains.values() for joint in joints}
     for target in [*skeleton.chains, *(joint for joint in skeleton.names if joint not in chained)]:
         joints = skeleton.joints(target)
@@ -101,13 +101,13 @@ def spans(skeleton, path=PATH):
     return out
 
 
-def shared(skeleton, target, rotation, degrees, path=PATH):
+def shared(skeleton, target, rotation, degrees):
     """What a pose writes for a rotation of a target of `spans`: the angle itself, or for a chain, whose joints differ,
     a list that gives each its share of the way to its own end."""
     joints = skeleton.chains.get(target, ())
     if not joints or joints[0][-2:] in SIDES:
         return degrees
-    ranges = load(skeleton, path)
+    ranges = load(skeleton)
     ends = [ranges[joint][rotation]["limit"][degrees > 0] for joint in joints]
     return [degrees * end / sum(ends) for end in ends]
 
@@ -137,11 +137,7 @@ class _Names:
 
     def joints(self, target, rotation, side):
         """The joints of `target` on a side (all of them that have none), each with the rotation."""
-        try:
-            named = self.skeleton.joints(target)
-        except KeyError as problem:
-            raise ValueError(problem.args[0]) from None
-        named = [j for j in named if not side or j[-2:] not in SIDES or j.endswith(side)]
+        named = [j for j in self.joints_of(target) if not side or j[-2:] not in SIDES or j.endswith(side)]
         for joint in named:
             known = (*self.skeleton.axes.get(joint, ()), *(ARM if joint in self.arms else ()))
             if rotation not in known:
@@ -381,10 +377,10 @@ def _limb(skeleton, joint):
     return skeleton.names[j] if j >= 0 else None
 
 
-def described(skeleton, path=PATH):
+def described(skeleton):
     """The metadata's `jointRules` ({"arms": {upper arm: {"bone", "fore"}}, "rules"}: the arms' directions that
     `Together.arm` measures by) and `contact`; nothing for a skeleton without rules or shapes."""
-    ruled, touching = rules(skeleton, path), contact(skeleton, path)
+    ruled, touching = rules(skeleton), contact(skeleton)
     measured = {
         arm: {name: pose.rounded(v) for name, v in zip(("bone", "fore"), arm_bones(skeleton, arm))}
         for arm in arms(skeleton)
@@ -594,9 +590,9 @@ class Together:
         X = self.rows(poses)
         return self._past(X, self._turns(X), level)
 
-    def excess_of(self, q, level="limit"):
+    def excess_of(self, q):
         """(N, terms) of frames given by their joint rotations (N, joints, 4), everything the sampler adds included."""
-        return self._past(self.named(q), {j: q[:, j] for j in self._needed}, level)
+        return self._past(self.named(q), {j: q[:, j] for j in self._needed}, "limit")
 
     def _past(self, X, turns, level):
         low, high = self._ends[level].T
@@ -758,14 +754,14 @@ class Together:
             out.append(float(values[-1]))
         return out
 
-    def settled(self, angles, keep=(), level="limit"):
+    def settled(self, angles, keep=()):
         """The angles of a pose near `angles` that lies inside everything: what the rules and the shapes ask gives way,
         as little as it can and as a share of its range, but none of `keep`, [(joint, rotation)]. None where a few
         dozen steps towards the inside do not get there."""
         ranged = np.array(self._ranged)
         kept = {self.column[f"{joint}.{rotation}"] for joint, rotation in keep}
         moving = np.array([k for k, column in enumerate(self._ranged) if column not in kept])
-        columns, (low, high) = ranged[moving], self._ends[level][moving].T
+        columns, (low, high) = ranged[moving], self._ends["limit"][moving].T
         row = self.rows([angles])
         row[0, columns] = np.clip(row[0, columns], low, high)
         least = (high - low) ** 2
@@ -773,7 +769,7 @@ class Together:
             X = np.repeat(self._measured(row), len(columns) + 1, axis=0)
             X[np.arange(1, len(X)), columns] += 0.25
             self._measured(X)
-            past = self._past(X, self._turns(X), level)
+            past = self._past(X, self._turns(X), "limit")
             bad = past[0] > SLACK
             if not bad.any():
                 named = {}
