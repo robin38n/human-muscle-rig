@@ -547,6 +547,7 @@ def handed():
     """In a worker process, which records for as long as it lives: what it used since it was last asked, for the
     `add` of the recording that waits for its results; None for nothing new."""
     names = _live[0].names()
+    sys.monitoring.restart_events()  # what the next item runs again is told again: another piece of work may ask for it
     return names if any(names[k] for k in ("code", "files", "folders", "paths", "ran", "wrote")) else None
 
 

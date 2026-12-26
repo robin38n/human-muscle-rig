@@ -320,6 +320,19 @@ def test_worker_processes_hand_back_what_they_ran_and_read(repo, monkeypatch):
     assert "rig/data.yaml" in used["files"] and "read" in used["code"]["pipeline/c.py"]
 
 
+def test_each_piece_of_work_that_shares_a_worker_is_told_all_the_worker_ran_for_it(repo):
+    work = """
+        from pipeline import parallel, trace
+        from pipeline.b import double
+        with parallel.Pool(max_workers=1) as pool:
+            for x in (1, 2):
+                with trace.recording(callers=0) as each:
+                    pool.call(double, x)
+                assert "double" in trace.of(each)["code"]["pipeline/b.py"], x
+    """
+    run(repo, work)
+
+
 def test_a_thread_that_opened_no_recording_is_recorded_with_the_work_that_is_open(repo):
     work = """
         from concurrent.futures import ThreadPoolExecutor
