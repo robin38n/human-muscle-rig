@@ -75,7 +75,7 @@ def usd_samples(path):
     animation = UsdSkel.Animation(stage.GetPrimAtPath("/Figure/Rig/Skel/Clips"))
     rotations, translations = animation.GetRotationsAttr(), animation.GetTranslationsAttr()
     times = np.array(rotations.GetTimeSamples())
-    q = np.array([[(*r.GetImaginary(), r.GetReal()) for r in rotations.Get(t)] for t in times], float)
+    q = np.array([np.asarray(rotations.Get(t)) for t in times], float)  # x, y, z, w, as OpenUSD keeps them
     return times, q, np.array([list(translations.Get(t)[0]) for t in times], float)
 
 
