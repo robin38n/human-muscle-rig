@@ -108,9 +108,10 @@ def test_the_cells_of_the_weight_field_take_the_mean_of_their_bones():
     part = rng.integers(0, 4, (6, 9, 12)) * (rng.uniform(size=(6, 9, 12)) < 0.4)
     table = np.vstack([np.zeros(5), rng.dirichlet(np.ones(5), 3)]).astype(np.float32)
     pads = [(0, 0)] * 3
-    fraction = skin._block_mean((part > 0).astype(np.float32), pads)
+    fraction = skin._block_mean(part > 0, pads)
+    assert np.array_equal(fraction, skin._blocks((part > 0).astype(np.float32), pads).mean(axis=(1, 3, 5)))
     found = skin._of_bones(part, table, fraction, pads)
-    expected = np.stack([skin._block_mean(table[part, j], pads) for j in range(5)], axis=-1)
+    expected = np.stack([skin._blocks(table[part, j], pads).mean(axis=(1, 3, 5)) for j in range(5)], axis=-1)
     assert np.allclose(found, expected / np.maximum(fraction, 1e-6)[..., None], atol=1e-6)
 
 

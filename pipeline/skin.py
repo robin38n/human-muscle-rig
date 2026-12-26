@@ -34,8 +34,11 @@ def _blocks(a, pads):
     return a.reshape(nx, f, ny, f, nz, f)
 
 
-def _block_mean(a, pads):
-    return _blocks(a, pads).mean(axis=(1, 3, 5))
+def _block_mean(mask, pads):
+    """How much of each coarse cell a mask of the fine lattice fills, 0 to 1."""
+    blocks, f = _blocks(mask, pads), FACTOR
+    filled = sum(blocks[:, i, :, j, :, k].astype(np.uint8) for i, j, k in np.ndindex(f, f, f))
+    return filled / np.float32(f**3)
 
 
 def _of_bones(part, table, fraction, pads):
@@ -46,7 +49,7 @@ def _of_bones(part, table, fraction, pads):
     out = np.zeros((*fraction.shape, table.shape[1]), np.float32)
     for k, given in enumerate(table.T):
         rows = given[own].sum(axis=-1).reshape(len(own), -1)
-        out[(*at, k)] = rows.cumsum(axis=1)[:, -1] / FACTOR**3 / fraction[at]  # added up in `_block_mean`'s order
+        out[(*at, k)] = rows.cumsum(axis=1)[:, -1] / FACTOR**3 / fraction[at]  # one by one: `sum` adds in pairs
     return out
 
 
@@ -278,9 +281,9 @@ def _coarse(skeleton, bone_weights, lattice):
     table = np.zeros((len(parts) + 1, len(skeleton.names)), np.float32)
     for i, key in enumerate(parts, start=1):
         table[i] = bone_weights[key]
-    bone_fraction = _block_mean((part > 0).astype(np.float32), pads)
+    bone_fraction = _block_mean(part > 0, pads)
     is_bone = bone_fraction >= 4 / 27
-    domain = (_block_mean(inside.astype(np.float32), pads) > 0.5) | is_bone
+    domain = (_block_mean(inside, pads) > 0.5) | is_bone
     joints = [j for j in range(len(skeleton.names)) if table[:, j].any()]
     dirichlet = _of_bones(part, table[:, joints], bone_fraction, pads)
     free = domain & ~is_bone
@@ -302,7 +305,7 @@ def solve_field(skeleton, bone_weights, log=print):
         # trunk tissue lying on this bone is fixed to it like the bone itself, unless another bone is nearer:
         # what lies on the ribs under the shoulder blade stays with the ribs
         own = np.isin(part, [i for i, key in enumerate(parts, start=1) if key[0] == sid])
-        bone = _block_mean(own.astype(np.float32), pads) >= 4 / 27
+        bone = _block_mean(own, pads) >= 4 / 27
         distance, nearest = ndimage.distance_transform_edt(~bone, return_indices=True)
         others = ndimage.distance_transform_edt(~(is_bone & ~bone))
         grown = free & (limb == 0) & (distance * grid.h * f <= metres) & (distance < others)

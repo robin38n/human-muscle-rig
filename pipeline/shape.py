@@ -404,7 +404,7 @@ class Tissue:
         pads = [((-n) % f, 0) if axis == 0 else (0, (-n) % f) for axis, n in enumerate(label.shape)]
         blocks = np.pad(part, pads)
         nx, ny, nz = (n // f for n in blocks.shape)
-        fraction = skin._block_mean((part > 0).astype(np.float32), pads)
+        fraction = skin._block_mean(part > 0, pads)
         self.bone = fraction >= 4 / 27  # as the weights take a cell for bone
         self.part = blocks.reshape(nx, f, ny, f, nz, f).max(axis=(1, 3, 5))  # two bones of a cell agree at their joint
         self.owner = np.pad(label, pads)[f // 2 :: f, f // 2 :: f, f // 2 :: f]
@@ -705,7 +705,7 @@ def _lattice(structures, lattice, solids, carried, tissue, limb, size, log):
     # inside the skin: every limb's own share of it
     f = skin.FACTOR
     pads = [((-n) % f, 0) if axis == 0 else (0, (-n) % f) for axis, n in enumerate(label.shape)]
-    filled = skin._block_mean(inside.astype(np.float32), pads)
+    filled = skin._block_mean(inside, pads)
     within = np.zeros(new.shape, bool)
     shares = [np.pad(np.where(own, filled, 0.0), ((0, 1), (0, 0), (0, 0)), mode="edge") for own in tissue.usable()]
 
