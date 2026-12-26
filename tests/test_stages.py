@@ -6,13 +6,15 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from pipeline import kept, stages, trace
-from pipeline.__main__ import main
+from pipeline import contact, geometry, kept, runtime, stages, trace, verify
+from pipeline.__main__ import _all, main
 
 REAL = Path(stages.__file__).parent
 BUILD = '''import time
@@ -152,6 +154,81 @@ def test_a_stage_after_the_build_is_kept_by_the_recording_of_its_process_with_wh
     make(repo)
     assert ask(repo, WHY).startswith("None |")  # the build wrote what it wrote before
     assert ask(repo, WHY, PIPELINE_FRESH=str(time.time_ns())).startswith("--fresh |")
+
+
+RENDER = """from .paths import BUILD
+
+
+def run(release):
+    out = BUILD / "renders" / "blender"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "front.png").write_text(release["made"])
+"""
+
+
+def test_the_renders_are_drawn_in_a_process_of_their_own_and_stand_for_a_run_with_blender(repo):
+    (repo / "pipeline" / "render.py").write_text(RENDER)
+    make(repo)
+    draw, why = "from pipeline import stages\nstages.render()", WHY.replace("verify", "render")
+    assert ask(repo, draw) == "render: making it anew (never kept)"
+    assert ask(repo, why) == "made from other values | None"
+    assert ask(repo, draw).startswith("render unchanged")
+    (repo / "rig" / "data.yaml").write_text("b\n")
+    make(repo)
+    assert ask(repo, why).endswith("| file build/release.pkl changed")
+    ask(repo, draw)
+    assert (repo / "build" / "renders" / "blender" / "front.png").read_text() == "bb"
+
+
+@pytest.fixture
+def whole_run(monkeypatch):
+    """(`pipeline all --blender` with everything to do anew, as a function of what draws the renders and of the checks,
+    which take what waits for the renders; what it did beside those two)."""
+    did = []
+    monkeypatch.setitem(sys.modules, "bpy", SimpleNamespace())
+    monkeypatch.setattr(geometry, "run", lambda: None)
+    monkeypatch.setattr(stages, "build", lambda: None)
+    monkeypatch.setattr(stages, "why", lambda stage, blender: "changed")
+    monkeypatch.setattr(stages, "keep", lambda stage, *_: did.append(f"{stage} kept"))
+    monkeypatch.setattr(runtime, "stale", lambda: ["web-shots"])
+    monkeypatch.setattr(runtime, "web", lambda log: None)
+    monkeypatch.setattr(runtime, "realitykit", lambda log: None)
+    monkeypatch.setattr(contact, "run", lambda: did.append("contact sheets"))
+
+    def run(draw, judge):
+        monkeypatch.setattr(stages, "render", draw)
+        monkeypatch.setattr(verify, "run", lambda rendered, **_: judge(rendered))
+        _all(SimpleNamespace(blender=True, no_runtime=False, no_record=False, only=None), None)
+
+    return run, did
+
+
+def test_the_checks_begin_while_blender_draws_and_wait_for_it_before_the_first_that_reads_the_renders(whole_run):
+    run, did = whole_run
+    judging = threading.Event()
+
+    def draw():
+        assert judging.wait(20)
+        did.append("drawn")
+
+    def judge(rendered):
+        judging.set()
+        rendered()
+        did.append("judged")
+
+    run(draw, judge)
+    assert did == ["drawn", "contact sheets", "judged", "verify kept"]
+
+
+def test_renders_that_cannot_be_made_fail_the_run_though_no_check_waited_for_them(whole_run):
+    run, did = whole_run
+
+    def draw():
+        raise SystemExit("render could not be made")
+
+    with pytest.raises(SystemExit, match="could not be made"):
+        run(draw, lambda rendered: None)
+    assert not did
 
 
 def test_listing_what_a_stamp_names_is_no_input_of_the_work_that_lists_it():

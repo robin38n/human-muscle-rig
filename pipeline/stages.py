@@ -89,6 +89,20 @@ MADE = {  # what the stages after the build write
 }
 
 
+def render(log=print):
+    """The renders as Blender last drew them, while all they show stands, else anew: in a process of its own, so that
+    the checks can run beside it."""
+    kept.apart("render", "stages._render", MADE["render"](), log, given=(True,))
+
+
+def _render():
+    """In the process `render` starts."""
+    from . import render as rendering
+
+    rendering.run(release=release())
+    return MADE["render"]()
+
+
 def why(stage, blender):
     """Why the stage `render` or `verify`, run with Blender or without, must run, or None while it stands."""
     return kept.why(stage, blender, made=MADE[stage]())

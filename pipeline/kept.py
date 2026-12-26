@@ -252,22 +252,24 @@ def each(name, measure, items, *given, prune=False, body=BODY):
     return [known[k] for k in keys]
 
 
-def apart(name, work, made, log=print, body=BODY, *, leave=()):
+def apart(name, work, made, log=print, body=BODY, *, given=(), leave=()):
     """The files `made` as `work` last wrote them (a function of the pipeline without arguments, as "module.function",
     which returns the files it wrote where they are known only once it ran), while everything it used then is as it
     was; else written anew, in a process of its own, so that its record holds all it used and nothing that ran before
     it. Whoever asks is recorded as reading the files, whatever made them: a result that comes out the same leaves what
-    was made from it standing. `leave`: files the work writes anew every time and reads, which are no input of it.
-    `body`: the body the work is for (paths.py), whose folder holds the files. Returns whether the work ran."""
+    was made from it standing. `given`: values from outside that tell this result from others by its name (`result`).
+    `leave`: files the work writes anew every time and reads, which are no input of it. `body`: the body the work is
+    for (paths.py), whose folder holds the files. Returns whether the work ran."""
     stamp = _stamp(name, body)
     with trace.aside():
-        why, held = _why(stamp, key(), made)
+        hashed = key(*given)
+        why, held = _why(stamp, hashed, made)
         if why:  # of several processes that ask at once, one makes it and the others wait and take that
             with parallel.one_run_at_a_time(stamp.with_suffix(".lock"), f"pid {os.getpid()}: {name}"):
-                why, held = _why(stamp, key(), made)
+                why, held = _why(stamp, hashed, made)
                 if why:
                     log(f"{name}: making it anew ({why})")
-                    _anew(name, stamp, work, made, leave, log, body)
+                    _anew(name, stamp, work, hashed, made, leave, log, body)
                     held = json.loads(stamp.read_text(encoding="utf-8"))
     if not why:
         named = list(held["made"])
@@ -278,10 +280,10 @@ def apart(name, work, made, log=print, body=BODY, *, leave=()):
     return bool(why)
 
 
-def _anew(name, stamp, work, made, leave, log, body):
+def _anew(name, stamp, work, given, made, leave, log, body):
     """The process of `apart`, which leaves the files and their stamp."""
-    files = json.dumps({"made": [str(p) for p in made], "leave": [str(p) for p in leave]})
-    command = [sys.executable, "-c", _MAKE, str(stamp), work, files]
+    asked = json.dumps({"given": given, "made": [str(p) for p in made], "leave": [str(p) for p in leave]})
+    command = [sys.executable, "-c", _MAKE, str(stamp), work, asked]
     env = os.environ | {"PIPELINE_BODY": body}
     with subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True) as run:
         for line in run.stdout:
@@ -290,14 +292,14 @@ def _anew(name, stamp, work, made, leave, log, body):
         raise SystemExit(f"{name} could not be made")
 
 
-def _make(used, stamp, work, files):
+def _make(used, stamp, work, asked):
     """In the process `apart` starts: the work, then the record of what it used and the hashes of what it wrote."""
-    files = json.loads(files)
+    asked = json.loads(asked)
     module, function = work.rsplit(".", 1)
     wrote = getattr(importlib.import_module(f"{__package__}.{module}"), function)()
-    made = [Path(p) for p in (files["made"] if wrote is None else wrote)]
-    record = used.record(leave=[_relative(p) for p in [*made, *map(Path, files["leave"])]])
-    _store(Path(stamp), record, key(), made)
+    made = [Path(p) for p in (asked["made"] if wrote is None else wrote)]
+    record = used.record(leave=[_relative(p) for p in [*made, *map(Path, asked["leave"])]])
+    _store(Path(stamp), record, asked["given"], made)
 
 
 def recorded(name, used, made, *given, value=None, leave=(), body=BODY):
