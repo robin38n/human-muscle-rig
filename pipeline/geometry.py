@@ -11,6 +11,7 @@ Another body than the source's is the male one's lattice and meshes, carried to 
 
 import functools
 import io
+import pickle
 import zipfile
 
 import numpy as np
@@ -144,6 +145,17 @@ def build_body(structures, log=print):
 
 
 MADE = ("sheet", "eye", "ear")  # generators that make a mesh, not a region of the lattice
+
+
+def _made(log):
+    """`made_meshes`, kept by themselves (kept.apart): they ask nothing of the lattice and are made beside it."""
+    stored = BUILD / "made.pkl"
+    kept.apart("made", "geometry._store_made", [stored], log)
+    return pickle.loads(stored.read_bytes())
+
+
+def _store_made():
+    (BUILD / "made.pkl").write_bytes(pickle.dumps(made_meshes(_structures()), protocol=pickle.HIGHEST_PROTOCOL))
 
 
 def made_meshes(structures, log=print):
@@ -301,10 +313,25 @@ def _surface(body, s, box):
 
 
 def simplify(s, V, F):
-    from . import blender_ops  # imported here so the workers, which never simplify, do not load Blender
+    from . import blender_ops  # imported here: Blender loads only where meshes are simplified
 
     target = max(MIN_TRIS[s.layer], int(meshops.area(V, F) / (s.triangle_mm2 * 1e-6 or TRI_AREA[s.layer])))
     return blender_ops.decimate(V, F, target)
+
+
+_body = {}  # in a worker of `_build`: the lattice whose structures it meshes
+
+
+def _take(folder, grid, index, solid):
+    _body["it"] = Body(grid, dist=None, inside=None, index=index, solid=solid, **parallel.attach(folder))
+
+
+def _meshed(item):
+    """[(part key, V, F)] of a structure as the full model has it, simplified."""
+    s, box = item
+    if s.layer == "bones":
+        return [(p.key or s.id, *bone_mesh(s, p)) for p in s.parts]
+    return [(s.id, *simplify(s, *_surface(_body["it"], s, box)))]
 
 
 def bone_mesh(s, part):
@@ -323,34 +350,35 @@ def run(log=print):
         kept.apart("geometry", "geometry._build", [folder / name for name in names], log, body)
 
 
+def _structures():
+    return [s for s in catalog.load() if s.layer not in catalog.COVER]  # those are made over the body by cover.py
+
+
 def _build(log=print):
-    structures = [s for s in catalog.load() if s.layer not in catalog.COVER]  # made over the body by cover.py
+    structures = _structures()
     if CARRIED:
         from . import shape  # it needs this module
 
         save(*shape.carry_over(structures, log))
         return
-    body = build_body(structures, log)
-    made = made_meshes(structures, log)
+    with parallel.threads(1) as pool:
+        made = pool.submit(_made, log)
+        body = build_body(structures, log)
+        made = made.result()
     claim_made(body, made)
-    soft = [s for s in structures if s.layer != "bones" and s.id in body.index and s.id not in made]
-    soft = [s for s in soft if "full" in s.variants]  # the lighter model's own forms are meshed with it
     boxes = ndimage.find_objects(body.label, max_label=len(body.index))
+    todo = [(s, boxes[body.index[s.id] - 1]) for s in structures
+            if s.id in body.index and s.id not in made and "full" in s.variants]  # fmt: skip
     out = {}
-    with parallel.threads() as pool:
-        surfaces = pool.map(lambda s: _surface(body, s, boxes[body.index[s.id] - 1]), soft)
-        for s in structures:  # Blender simplifies here while the threads mesh the next structures
-            if "full" not in s.variants:  # made on the lighter model only
+    with parallel.shared(label=body.label, depth=body.depth) as folder:
+        meshed = parallel.imap(_meshed, todo, _take, (folder, body.grid, body.index, body.solid))
+        for s in structures:
+            if "full" not in s.variants:  # made on the lighter model only, whose own forms are meshed with it
                 continue
-            if s.layer == "bones":
-                out[s.id] = [(p.key or s.id, *bone_mesh(s, p)) for p in s.parts]
-            elif s.id in made:
-                out[s.id] = [(s.id, *made[s.id])]
-            elif s.id not in body.index:
+            if s.id not in body.index:
                 log(f"{s.id:32s} SKIPPED (no voxels)")
                 continue
-            else:
-                out[s.id] = [(s.id, *simplify(s, *next(surfaces)))]
+            out[s.id] = [(s.id, *made[s.id])] if s.id in made else next(meshed)
             tris = sum(len(F) for _, _, F in out[s.id])
             log(f"{s.id:32s} {len(out[s.id]):2d} part(s) {tris:6d} tris")
     from . import parting, rig  # which needs this module
