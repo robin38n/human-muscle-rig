@@ -18,6 +18,7 @@ NEAR_FINE = (0.0004, 0.0016)  # the same on the thin sheets and small parts of t
 SAMPLE = 0.002  # metres between the points taken on the faces on the outside
 OPENED = 0.0025  # metres between the points of the lattice on which poses are compared (freed)
 TOGETHER = 8_000  # points whose rays a thread follows at once: what it holds of them stays in its core's cache
+CELLS = 2_000  # cells whose faces a thread takes at once, each some twenty
 
 
 def _hemisphere(n):
@@ -169,15 +170,15 @@ def hidden(points, normals, code, V, F, face_code, size=0.01):
     order = np.argsort(fk, kind="stable")
     fk, fi = fk[order], fi[order]
     start, stop = np.searchsorted(fk, qk), np.searchsorted(fk, qk, "right")
-    count = stop - start
-    q = np.repeat(qi, count)
-    f = fi[np.repeat(start - np.cumsum(count) + count, count) + np.arange(count.sum())]
-    others = face_code[f] != code[q]
-    q, f = q[others], f[others]
 
     def met(some):
-        """The points whose normal meets a face, and how far off, negative leaving it (Möller-Trumbore)."""
-        qq, ff = q[some], f[some]
+        """The points whose normal meets a face, and how far off, negative leaving it (Möller-Trumbore): of `some` of
+        the cells that the normals pass."""
+        count = stop[some] - start[some]
+        qq = np.repeat(qi[some], count)
+        ff = fi[np.repeat(start[some] - np.cumsum(count) + count, count) + np.arange(count.sum())]
+        others = face_code[ff] != code[qq]
+        qq, ff = qq[others], ff[others]
         d, e1, e2 = normals[qq], B[ff] - A[ff], C[ff] - A[ff]
         p = np.cross(d, e2)
         det = (e1 * p).sum(1)
@@ -188,7 +189,7 @@ def hidden(points, normals, code, V, F, face_code, size=0.01):
         hit = (u >= 0) & (w >= 0) & (u + w <= 1) & (along > 0) & (along <= INSIDE)
         return qq[hit], np.where(det[hit] < 0, -along[hit], along[hit])
 
-    found = [met(slice(0)), *parallel.tmap(met, parallel.runs(len(q), parallel.BLOCK // 3))]
+    found = [met(slice(0)), *parallel.tmap(met, parallel.runs(len(qi), CELLS))]
     hits, signed = (np.concatenate(part) for part in zip(*found))
     order = np.lexsort((np.abs(signed), hits))
     hits, signed = hits[order], signed[order]
