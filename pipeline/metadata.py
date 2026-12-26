@@ -6,7 +6,6 @@ import json
 import re
 
 import jsonschema
-import numpy as np
 
 from . import (
     anchors,
@@ -74,7 +73,7 @@ def _lite_variant(info, lite):
             {
                 "id": name,
                 "index": i,
-                "usdPrim": f"/Figure/Rig/{export_glb.LAYER_PRIM.get(name, name.capitalize())}",
+                "usdPrim": f"/Figure/Rig/{export_glb.LAYER_PRIM[name]}",
                 "triangles": len(layer.F),
             }
             for i, (name, layer) in enumerate(lite.layers.items())
@@ -388,9 +387,3 @@ def write(path, data):
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
         f.write("\n")
-
-
-def default(value):
-    if isinstance(value, np.generic):
-        return value.item()
-    raise TypeError(type(value))

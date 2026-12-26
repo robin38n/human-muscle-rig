@@ -28,12 +28,6 @@ class Grid:
         hi = np.ceil(np.asarray(hi_world) / h).astype(int) + pad
         return cls(tuple(int(v) for v in lo), tuple(int(v) for v in hi - lo), h)
 
-    @classmethod
-    def union(cls, grids):
-        lo = np.min([g.lo for g in grids], axis=0)
-        hi = np.max([np.add(g.lo, g.shape) for g in grids], axis=0)
-        return cls(tuple(int(v) for v in lo), tuple(int(v) for v in hi - lo), grids[0].h)
-
     @property
     def origin(self):
         """World position of the corner of voxel (0, 0, 0)."""
@@ -66,9 +60,9 @@ def paste(target, target_grid, block, block_grid, op=np.logical_or):
     target[ts] = op(target[ts], block[bs])
 
 
-def crop(array, array_grid, grid, fill=False):
-    """Read the part of `array` that lies in `grid` (padding with `fill` outside)."""
-    out = np.full(grid.shape, fill, dtype=array.dtype)
+def crop(array, array_grid, grid):
+    """Read the part of `array` that lies in `grid` (zero outside)."""
+    out = np.zeros(grid.shape, dtype=array.dtype)
     paste(out, grid, array, array_grid, op=lambda a, b: b)
     return out
 
@@ -182,10 +176,10 @@ def ball(radius_vox):
     return x * x + y * y + z * z <= radius_vox * radius_vox
 
 
-def sample(field, grid, points, order=1, outside=0.0):
+def sample(field, grid, points, outside=0.0):
     """Interpolate a grid at world points."""
     idx = grid.index(points).T
-    return ndimage.map_coordinates(field, idx, order=order, mode="constant", cval=outside)
+    return ndimage.map_coordinates(field, idx, order=1, mode="constant", cval=outside)
 
 
 # ------------------------------------------------------------------------------------------------- distances

@@ -363,21 +363,21 @@ def _inward(V, F):
     return -n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
 
 
-def _tidy(region, pairs, rounds=TIDY_ROUNDS):
+def _tidy(region, pairs):
     face, beside = np.concatenate(pairs), np.concatenate(pairs[::-1])
-    for _ in range(rounds):
+    for _ in range(TIDY_ROUNDS):
         count = np.bincount(face, region[beside], len(region))
         region = np.where(count >= 2, True, np.where(count == 0, False, region))
     return region
 
 
-def _near(lattice, exterior, points, distance=OUTSIDE):
-    """Points within `distance` of the exterior: sampled at the point and on two shells around it."""
+def _near(lattice, exterior, points):
+    """Points within OUTSIDE of the exterior: sampled at the point and on two shells around it."""
     dirs = np.array([(x, y, z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1) if x or y or z], float)
     dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
     near = lattice.at(points, exterior).astype(bool)
     pending = np.flatnonzero(~near)
-    for r in (distance / 2, distance):
+    for r in (OUTSIDE / 2, OUTSIDE):
         for d in dirs:
             if not len(pending):
                 return near

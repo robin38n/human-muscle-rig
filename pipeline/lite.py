@@ -771,11 +771,11 @@ def seen_structures(V, F, found, seen):
     return out
 
 
-def face_cells(body, V, F, extremities, structures_of_kind, seen=None):
+def face_cells(body, V, F, extremities, structures_of_kind, seen):
     """Palette cell of every face, regions of fewer than MIN_REGION faces given to their neighbours, and the
     structure beneath every face (for the weights).
 
-    With `seen` (seen_at_rest) a structure none of whose faces a ray reaches, as it lies only in the gaps carved between
+    By `seen` (seen_at_rest) a structure none of whose faces a ray reaches, as it lies only in the gaps carved between
     limb and trunk, shows the cells of the nearest faces one does.
     """
     found = face_structures(body, V, F, extremities)
@@ -823,7 +823,7 @@ def face_cells(body, V, F, extremities, structures_of_kind, seen=None):
             changed = True
         if not changed:
             break
-    return cells(found if seen is None else seen_structures(V, F, found, seen)), found
+    return cells(seen_structures(V, F, found, seen)), found
 
 
 def split(F, face_cell, mirror):

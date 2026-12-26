@@ -709,8 +709,8 @@ def _neighbours(parents):
     return _neighbours_cached(tuple(parents))
 
 
-def top_influences(W, parents, k=MAX_INFLUENCES):
-    """Reduce every vertex to its k strongest joints. Returns (joint indices (n, k), weights (n, k)).
+def top_influences(W, parents):
+    """Reduce every vertex to its k = MAX_INFLUENCES strongest joints. Returns (joint indices (n, k), weights (n, k)).
 
     The weight of a dropped joint moves to the kept joints nearest to it in the skeleton, closer ones
     receiving more. Neighbouring joints have similar transforms, so the vertex barely moves, and two
@@ -720,7 +720,7 @@ def top_influences(W, parents, k=MAX_INFLUENCES):
     W = np.array(W, dtype=np.float64)
     W[W < 1e-4] = 0
     near, hops = _hops(tuple(parents))
-    many = np.flatnonzero((W > 0).sum(axis=1) > k)
+    many = np.flatnonzero((W > 0).sum(axis=1) > MAX_INFLUENCES)
     while len(many):  # the weakest joint of every such vertex at once
         w, row = W[many], np.arange(len(many))
         drop = np.where(w > 0, w, np.inf).argmin(axis=1)
@@ -735,8 +735,8 @@ def top_influences(W, parents, k=MAX_INFLUENCES):
         w[row, near[drop, first]] += share * (one / (one + two))
         w[row, near[drop, second]] += share * (two / (one + two))
         W[many] = w
-        many = many[(w > 0).sum(axis=1) > k]
-    order = np.argsort(-W, axis=1)[:, :k]
+        many = many[(w > 0).sum(axis=1) > MAX_INFLUENCES]
+    order = np.argsort(-W, axis=1)[:, :MAX_INFLUENCES]
     top = np.take_along_axis(W, order, axis=1)
     order[top == 0] = 0
     return order.astype(np.uint16), (top / top.sum(axis=1, keepdims=True)).astype(np.float32)

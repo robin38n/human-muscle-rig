@@ -39,9 +39,8 @@ def test_mesh_from_sdf_is_closed_and_keeps_volume():
 
 
 def test_grids_share_one_lattice():
-    a = voxel.Grid.around((0.0, 0.0, 0.0), (0.01, 0.01, 0.01), H)
     b = voxel.Grid.around((0.004, 0.004, 0.004), (0.02, 0.02, 0.02), H)
-    u = voxel.Grid.union([a, b])
+    u = voxel.Grid.around((0.0, 0.0, 0.0), (0.02, 0.02, 0.02), H)
     block = np.ones(b.shape, bool)
     target = np.zeros(u.shape, bool)
     voxel.paste(target, u, block, b)

@@ -270,9 +270,9 @@ def merge(meshes):
     return np.concatenate(Vs), np.concatenate(Fs)
 
 
-def clip_halfspace_x(V, F, keep_negative=True):
-    """Cut a mesh at x = 0 and keep one half (open along the cut)."""
-    s = V[:, 0] if keep_negative else -V[:, 0]
+def clip_halfspace_x(V, F):
+    """Cut a mesh at x = 0 and keep the half x <= 0 (open along the cut)."""
+    s = V[:, 0]
     inside = s <= 0
     n_in = inside[F].sum(axis=1)
     out_V = [V]
@@ -309,6 +309,6 @@ def clip_halfspace_x(V, F, keep_negative=True):
 def symmetrize_x(V, F, tol=1e-6):
     """Make a midline mesh mirror-symmetric: right half (x <= 0) plus its mirror image, welded at x = 0. A face in that
     plane goes, as it would lie on its own image."""
-    Vh, Fh = clip_halfspace_x(V, F, keep_negative=True)
+    Vh, Fh = clip_halfspace_x(V, F)
     Vh, Fh = compact(Vh, Fh[(Vh[Fh][:, :, 0] < -tol / 2).any(axis=1)])
     return weld(*merge([(Vh, Fh), mirror_x(Vh, Fh)]), tol=tol)

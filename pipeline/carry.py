@@ -189,13 +189,11 @@ def _reached(keys, k, frames):
     return min(int(round(time * pose.FPS)), frames - 1)
 
 
-def touches(him, poses, clips, keyed=None):
+def touches(him, poses, clips, keyed):
     """[Touch] of these poses by themselves and of the keys of these clips, on the male figure: each key's pose placed
     by what holds the clip there, as it is before the limbs that reach bend. A key of a clip that has no hold of its own
-    is placed by its clips alone. `keyed`: the poses the clips being carried key (default: those of every clip)."""
+    is placed by its clips alone. `keyed`: the poses the clips being carried key."""
     motion, sk, layers, out = him.motion, him.sk, him.m.layers, []
-    if keyed is None:
-        keyed = {key[1] for name in motion.clips for key in motion.clips[name]["keys"]}
 
     def seen(name, still, q, root, setup, hold, bent=None):
         by = pose.qmul(q[0], pose.qconj(motion.local(name)[0][0]))

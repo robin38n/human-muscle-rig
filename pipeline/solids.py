@@ -75,13 +75,13 @@ def ellipsoid(grid, centre, radii, axes, affine=None):
     return in_slabs(off, *coords(grid))
 
 
-def distance(mesh, grid, inside, band=1.6, reach=np.inf):
+def distance(mesh, grid, inside, reach=np.inf):
     """Signed distance to a closed mesh: exact near it, from the lattice's voxels `inside` it further off, outside up to
     `reach` voxels (voxel.sdf). The side a point lies on is read off the nearest triangle, so of a thin wall only the
     outer face counts."""
     field = voxel.sdf(inside, grid.h, smooth=0, reach=reach)
     find = meshops.triangle_tree(*mesh).find_nearest
-    near = np.argwhere(np.abs(field) < band * grid.h)
+    near = np.argwhere(np.abs(field) < 1.6 * grid.h)
     value = np.empty(len(near))
     for i, p in enumerate(grid.world(near)):
         q, n, _, d = find(p)

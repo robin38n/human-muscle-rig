@@ -41,7 +41,7 @@ class _Buffer:
         self.views.append(view)
         return len(self.views) - 1
 
-    def accessor(self, array, component, kind, target=None, bounds=False, normalized=False):
+    def accessor(self, array, component, kind, target=None, bounds=False):
         array = np.ascontiguousarray(array)
         accessor = {
             "bufferView": self.view(array.tobytes(), target),
@@ -49,8 +49,6 @@ class _Buffer:
             "count": len(array),
             "type": kind,
         }
-        if normalized:
-            accessor["normalized"] = True
         if bounds:
             flat = array.reshape(len(array), -1)
             accessor["min"] = [float(v) for v in flat.min(0)]

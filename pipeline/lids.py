@@ -68,11 +68,11 @@ def _greater(a, b, k):
 
 
 @functools.cache
-def margins(n=801):
+def margins():
     """(upper, lower): points along the margins from the inner corner to the outer, metres outwards and upwards."""
     own = spec()
     (start, low), (end, high) = own["inner"][:2], own["outer"][:2]
-    t = np.linspace(0, 1, n)
+    t = np.linspace(0, 1, 801)
     line = lambda at: low + (high - low) * at  # noqa: E731
     out = []
     for at, height in (own["upper"], own["lower"]):

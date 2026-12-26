@@ -668,9 +668,8 @@ def _come_from(lo, occ, block, back):
     """The voxels of a block of the carried lattice that a structure takes: (flat indices into it, distances).
     `occ`: its solid in the source's lattice from the cell `lo` on, `back` (of a grid) where in the source its voxels
     come from. `_lattice` gives each voxel to the structure it lies deepest in, as the source's were given."""
-    own = voxel.Grid(tuple(int(v) for v in lo), occ.shape, H)
     occ = np.pad(occ, 3)
-    own = voxel.Grid(tuple(v - 3 for v in own.lo), occ.shape, H)
+    own = voxel.Grid(tuple(int(v) - 3 for v in lo), occ.shape, H)
     if own.lo[0] + own.shape[0] > 0:  # up to the midline the solid goes on into its mirror image
         occ[-3:] = occ[-6:-3][::-1]
     distance = voxel.sdf(occ, H, smooth=0, reach=3)

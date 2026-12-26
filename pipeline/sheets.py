@@ -75,13 +75,13 @@ class Surface:
 # ------------------------------------------------------------------------------------------------- a net of fibres
 
 
-def _curve(points, n, closed=False):
+def _curve(points, n):
     """n points evenly spaced along a smooth curve through the control points."""
     P = np.asarray(points, float)
     if len(P) == 2:
         return P[0] + np.linspace(0, 1, n)[:, None] * (P[1] - P[0])
     t = np.r_[0, np.cumsum(np.sqrt(np.linalg.norm(np.diff(P, axis=0), axis=1)))]  # centripetal: it makes no loops
-    fine = CubicSpline(t, P, bc_type="periodic" if closed else "natural")(np.linspace(0, t[-1], 400))
+    fine = CubicSpline(t, P, bc_type="natural")(np.linspace(0, t[-1], 400))
     s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(fine, axis=0), axis=1))]
     return np.stack([np.interp(np.linspace(0, s[-1], n), s, fine[:, k]) for k in range(3)], axis=1)
 

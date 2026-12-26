@@ -89,9 +89,9 @@ def among(points, normals, tree, far=None, rays=RAYS):
     return 1 - blocked / rays
 
 
-def freed(parts, poses, h=OPENED):
+def freed(parts, poses):
     """What the poses open: for every point of the parts [(V, N, F, joints, weights)] how much more of the sky it sees
-    in the one of them that shows it best than in the rest pose, both on a lattice of `h` metres. `poses`: the skin
+    in the one of them that shows it best than in the rest pose, both on a lattice of OPENED metres. `poses`: the skin
     matrices of each, in which left and right move alike. A muscle that another covers at rest is dark; where a raised
     arm draws that one off it, it would show as a black hole."""
     from . import meshops, pose
@@ -105,10 +105,10 @@ def freed(parts, poses, h=OPENED):
     V = V.astype(np.float64)
 
     def seen(P):
-        right = np.flatnonzero((P[F, 0] < h).any(axis=1))
+        right = np.flatnonzero((P[F, 0] < OPENED).any(axis=1))
         lo, hi = P.min(axis=0), P.max(axis=0)
-        grid = voxel.Grid.around(lo, [0.0, *hi[1:]], h)
-        grid = voxel.Grid(grid.lo, (-grid.lo[0], *grid.shape[1:]), h)  # the right half, up to the midline
+        grid = voxel.Grid.around(lo, [0.0, *hi[1:]], OPENED)
+        grid = voxel.Grid(grid.lo, (-grid.lo[0], *grid.shape[1:]), OPENED)  # the right half, up to the midline
         solid = voxel.voxelize(P, F[right], grid) | voxel.surface(P, F[right], grid)
         return occlusion(P, meshops.vertex_normals(P, F), density(solid), grid)
 
