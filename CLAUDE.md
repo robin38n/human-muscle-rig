@@ -15,12 +15,12 @@ A rigged muscle figure built by script from BodyParts3D 4.0, exported as GLB, US
 
 ## Verify
 
-- While working, run the tests of what changed and `uv run python -m pipeline verify --only <checks>`, and `pipeline all --no-runtime` when the models have to be built again; the whole pipeline is for the end. `pipeline all` reuses unchanged stages and skips Blender; `pipeline status` names what is stale.
+- While working, run the tests of what changed and `uv run python -m pipeline verify --only <checks>`, and `pipeline all --no-runtime` when the models have to be built again; the whole pipeline is for the end. Leave out the skin and the fat with `--no-cover` (`build`, `all`, `render`, `verify`, `test`) while a change does not touch them, as making them takes half of a build; the last run before a change is done has them, and so has every release, which a test holds. `pipeline all` reuses unchanged stages and skips Blender; `pipeline status` names what is stale.
 - Before calling a change done, or once at the end of a batch of changes, run what it can affect: `uv run python -m pipeline all --blender --body both` when `pipeline/`, `rig/`, `catalog/` or `schema/` changed; the tests of what changed (`uv run pytest tests/test_<module>.py`; tests read `build/` and `unreleased/`); `uv run ruff check . && uv run ruff format --check .` when Python changed; `pnpm check && pnpm test` when the viewer or `tools/` changed. Run the full suite (`uv run python -m pipeline test`) before a release and at the end of an unattended run.
 - After a push look at its runs (`gh run list`): GitHub checks what needs no built model ([ADR 4.6](docs/adr/04.6-verification.md)), which replaces none of the above.
 - A check limit moves only when it fails what looks right, on a measurement and renders looked at; never to pass.
 - Re-record `tests/data/record.json` only on purpose (`uv run python -m pipeline record`), in a commit that says why.
-- GPU rendering was measured and rejected.
+- On a Mac the graphics card draws Blender's renders and the viewer's pictures, with `PIPELINE_GPU=0` the processor ([ADR 4.5](docs/adr/04.5-pipeline.md)): compare only pictures of the viewer that the same one drew.
 - Interface-only viewer changes must leave the verification shots pixel-identical.
 
 ## Viewer
