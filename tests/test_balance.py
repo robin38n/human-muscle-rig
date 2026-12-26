@@ -201,7 +201,7 @@ def test_the_poses_on_the_floor_are_judged_on_all_that_touches_it_those_lying_on
         else:
             left_out[name] = next(reason for reason, n in counts.items() if n)
     assert STANDING <= set(judged)
-    assert all(judged[name] > 0.02 for name in STANDING), judged  # as before ADR 28: the deep lunge's 22.9 mm the least
+    assert all(judged[name] > 0.02 for name in STANDING), judged  # the deep lunge's 22.9 mm the least
     # on hands, knees, the seat and the legs (ADR 28)
     assert {"handstand", "plank", "planche", "half_kneeling_stretch", "front_split", "side_split", "pancake"} <= set(
         judged

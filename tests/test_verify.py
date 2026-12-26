@@ -4,7 +4,22 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pipeline import anchors, build, export_glb, kept, model, pose, props, runtime, stages, verify
+from pipeline import (
+    anchors,
+    build,
+    export_glb,
+    fixtures,
+    kept,
+    meshops,
+    model,
+    pose,
+    props,
+    rig,
+    runtime,
+    stages,
+    stretch,
+    verify,
+)
 from pipeline.anchors import Anchor
 from pipeline.checks import body, files, holds, lengths, surface
 from pipeline.props import Prop
@@ -50,15 +65,11 @@ def role_picture(paint):
 
 
 def shares(paint, intensity):
-    from pipeline import fixtures
-
     colors = {role: [fixtures.role_color(RAMPS, role, i)] for role, i in intensity.items()}
     return verify.role_shares(role_picture(paint), colors, dict.fromkeys(intensity, 900), RED)
 
 
 def test_each_role_shows_in_its_hue_however_its_colour_is_lit():
-    from pipeline import fixtures
-
     intensity = {"drives": 0.8, "assists": 0.5, "holds": 0.3, "stretched": 0.1}
     paint = {role: fixtures.role_color(RAMPS, role, i) for role, i in intensity.items()}
     got = shares(paint, intensity)
@@ -68,8 +79,6 @@ def test_each_role_shows_in_its_hue_however_its_colour_is_lit():
 
 
 def test_a_picture_without_a_role_or_with_a_role_in_another_colour_fails():
-    from pipeline import fixtures
-
     intensity = {"drives": 0.8, "assists": 0.5, "holds": 0.3, "stretched": 0.4}
     right = {role: fixtures.role_color(RAMPS, role, i) for role, i in intensity.items()}
     low, high = verify.ROLE_SHARE
@@ -85,8 +94,6 @@ def test_a_picture_without_a_role_or_with_a_role_in_another_colour_fails():
 
 
 def test_roles_that_meet_in_their_light_colour_count_together():
-    from pipeline import fixtures
-
     faint = fixtures.role_color(RAMPS, "holds", 0.05)
     got = shares({"drives": faint, "holds": faint}, {"drives": 0.0, "holds": 0.05})
     assert list(got) == [("drives", "holds")]
@@ -110,8 +117,6 @@ def bent_path():
     """On the chain of tiny_model: a path from below the middle joint to a point beside it, near the axis it bends
     about, where the side the path passes on turns square to its plane as the joint bends: the old rule flipped the
     wrap to the long way round at once there, 50 % longer (ADR 11)."""
-    from pipeline import stretch
-
     sk = chain_skeleton()
     return sk, stretch._with_wraps(sk, [(0, np.array([0.0, 0.1, -0.02])), (1, np.array([0.03, 0.32, -0.015]))])
 
@@ -129,8 +134,6 @@ def jumps(sk, points, rest, Q, ratio):
 
 
 def test_a_bend_that_turns_the_side_square_to_the_path_lengthens_it_without_a_jump():
-    from pipeline import stretch
-
     sk, points = bent_path()
     rest = stretch.length(sk, points)
     ratio = {d: stretch.length(sk, points, bent(d)) / rest for d in range(-150, 151, 5)}
@@ -143,8 +146,6 @@ def test_a_bend_that_turns_the_side_square_to_the_path_lengthens_it_without_a_ju
 
 
 def test_a_jump_is_found_where_it_happens_and_a_steep_smooth_change_is_none(monkeypatch):
-    from pipeline import stretch
-
     sk, points = bent_path()
     rest = stretch.length(sk, points)
     smooth = stretch.length
@@ -166,8 +167,6 @@ def test_a_jump_is_found_where_it_happens_and_a_steep_smooth_change_is_none(monk
 
 
 def test_the_stretch_check_fails_a_jump_in_a_clip_or_a_sweep_and_a_neutral_pose_that_stretches(tmp_path, monkeypatch):
-    from pipeline import stretch
-
     sk, points = bent_path()
     meta = {"structures": [{"id": "m", "attachments": stretch.describe(sk, {"m": points})["m"]}]}
     monkeypatch.setattr(lengths, "_metadata", lambda: meta)
@@ -203,8 +202,6 @@ def test_the_stretch_check_fails_a_jump_in_a_clip_or_a_sweep_and_a_neutral_pose_
 def test_the_stretch_check_of_a_motion_file_judges_its_poses_clips_and_mirror_images_not_the_models_sweeps(
     tmp_path, monkeypatch
 ):
-    from pipeline import stretch
-
     sk, points = bent_path()
     monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
     monkeypatch.setattr(lengths.rays, "sweeps", lambda motion: pytest.fail("the sweeps are the model's"))
@@ -220,10 +217,10 @@ def test_the_stretch_check_of_a_motion_file_judges_its_poses_clips_and_mirror_im
     ok, detail = check()
     assert ok and detail.startswith("1 poses, 31 clip frames, 1 paths;"), detail
     assert "neutral" not in detail and "sweeps" not in detail and not (tmp_path / "verify").exists()
-    monkeypatch.setattr(lengths, "STRETCH_BOUNDS", (0.9, 1.05))
-    ok, detail = check()
-    assert not ok and detail.startswith("m in pose stand 1.") and "outside (0.9, 1.05)" in detail
-    monkeypatch.undo()
+    with monkeypatch.context() as tighter:
+        tighter.setattr(lengths, "STRETCH_BOUNDS", (0.9, 1.05))
+        ok, detail = check()
+        assert not ok and detail.startswith("m in pose stand 1.") and "outside (0.9, 1.05)" in detail
     smooth = stretch.length
 
     def stepped(skeleton, path, frames, rows=...):  # 30 % longer at once past 100 degrees of bend either way
@@ -232,8 +229,6 @@ def test_the_stretch_check_of_a_motion_file_judges_its_poses_clips_and_mirror_im
         return smooth(skeleton, path, frames=frames, rows=rows) * np.where(degrees > 100, 1.3, 1.0)
 
     monkeypatch.setattr(stretch, "length", stepped)
-    monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
-    monkeypatch.setenv("PIPELINE_JOBS", "1")
     ok, detail = check()
     assert not ok and detail.startswith("jump: m +0.") and "at bend frame 20.00" in detail, detail
     assert "jumps: 1 in clip frames (" in detail
@@ -254,11 +249,6 @@ def test_the_stretch_check_of_a_motion_file_of_clips_alone_judges_its_clips(tmp_
 
 
 def test_contacts_notice_a_structure_that_sinks_into_its_neighbour():
-    import numpy as np
-
-    from pipeline import model, pose
-    from tests.shapes import box, chain_skeleton
-
     sk = chain_skeleton()
     parts = [(box((-0.05, 0.0, -0.05), (0.05, 0.6, 0.05)), 0), (box((0.052, 0.0, -0.05), (0.15, 0.6, 0.05)), 1)]
     V = np.concatenate([v for (v, _), _ in parts])
@@ -283,9 +273,6 @@ def test_contacts_notice_a_structure_that_sinks_into_its_neighbour():
 
 def armed_trunk():
     """A trunk block with an arm hanging 5 cm beside it: upper arm and forearm, the elbow 30 cm above the floor."""
-    from pipeline import rig
-    from tests.shapes import box
-
     axes = {"trunk": {}, "arm": {}, "forearm": {"flexion": np.array([0.0, 0.0, 1.0])}}
     positions = np.array([[0.0, 0.0, 0.0], [0.17, 0.55, 0.0], [0.17, 0.3, 0.0]])
     config = {"limbs": {"arm": {"joined": 0.0}}}
@@ -628,8 +615,6 @@ def test_the_check_fails_a_looping_clip_that_ends_turned_where_it_began(tmp_path
 
 
 def test_a_patch_on_the_left_must_mirror_its_twin_on_the_right():
-    from pipeline import meshops, model
-
     V, F = box((-0.2, 0.0, -0.05), (-0.1, 0.3, 0.05))  # the right side lies at negative x
     W, G = meshops.mirror_x(V, F)
     cell = np.repeat([334, 335], 8).astype(np.uint16)

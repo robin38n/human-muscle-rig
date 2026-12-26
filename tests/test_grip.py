@@ -21,12 +21,12 @@ def hand():
     return sk, Anchor("palm_r", joint=0, offset=(0.0, -0.06, 0.04))
 
 
-def turned(degrees, along=0.0):
-    """World matrices of the hand turned about y by `degrees`, its palm `along` metres along the bar."""
+def turned(degrees):
+    """World matrices of the hand turned about y by `degrees`, its palm on the bar."""
     a = np.radians(degrees)
     world = np.tile(np.eye(4), (3, 1, 1))
     world[:, :3, :3] = [[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]]
-    world[:, :3, 3] = [along, 2.0, 0.0]
+    world[:, :3, 3] = [0.0, 2.0, 0.0]
     return world
 
 
@@ -47,7 +47,7 @@ def test_a_hold_that_is_no_bar_or_no_grip_anchor_is_not_measured():
     assert not holds.on_bars(sk, turned(40), [(palm, BAR.target(), None)], {})
 
 
-def clip(xs, turn=0.0):
+def clip(xs):
     sk, palm = hand()
     rotations = np.tile([0.0, 0.0, 0.0, 1.0], (len(xs), 3, 1))
     root = np.array([[x, 0.0, 0.0] for x in xs])

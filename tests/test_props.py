@@ -16,6 +16,8 @@ BOX = Prop("box", "box", (0.0, 0.25, 0.0), size=(0.4, 0.5, 0.6))
 RING = Prop("ring", "ring", (-0.25, 3.0, 0.0), radius=0.104, strap=0.5, tube=0.014)
 DRAWN = json.loads((ROOT / "tests" / "data" / "equipment.json").read_text(encoding="utf-8"))
 DRAWN.pop("$comment")
+SCHEMA = json.loads((ROOT / "schema" / "metadata.schema.json").read_text(encoding="utf-8"))
+SETUPS = {**SCHEMA["properties"]["setups"], "$defs": SCHEMA["$defs"]}
 
 
 def test_distance_is_measured_to_the_surface_and_negative_inside():
@@ -100,14 +102,12 @@ def test_a_prop_that_is_not_a_box_or_a_cylinder_with_a_size_is_an_error(prop, pr
 
 
 def test_props_are_listed_in_the_form_the_metadata_schema_asks_for():
-    schema = json.load(open(ROOT / "schema" / "metadata.schema.json", encoding="utf-8"))
-    setups = {**schema["properties"]["setups"], "$defs": schema["$defs"]}
     listed = {"files": props.files("rack"), "props": [BAR.describe(), POST.describe(), BOX.describe()]}
-    jsonschema.validate({"rack": listed}, setups)
+    jsonschema.validate({"rack": listed}, SETUPS)
     with pytest.raises(jsonschema.ValidationError):
-        jsonschema.validate({"rack": {**listed, "props": [{**BOX.describe(), "radius": 1.0}]}}, setups)
+        jsonschema.validate({"rack": {**listed, "props": [{**BOX.describe(), "radius": 1.0}]}}, SETUPS)
     with pytest.raises(jsonschema.ValidationError):
-        jsonschema.validate({"rack": {"props": listed["props"]}}, setups)  # without files
+        jsonschema.validate({"rack": {"props": listed["props"]}}, SETUPS)  # without files
 
 
 def test_static_meshes_sit_about_their_own_centre_with_unit_normals():
@@ -168,12 +168,11 @@ def test_a_bent_bar_is_solid_along_its_curves_and_holds_a_hand_on_its_straight_p
 def test_each_finish_has_a_look_and_the_schemas_and_the_guide_name_it():
     looks = props.finishes()
     assert set(looks) == {props.PLAIN, *props.FINISHES}
-    schema = json.load(open(ROOT / "schema" / "metadata.schema.json", encoding="utf-8"))
-    jsonschema.validate(looks, {**schema["properties"]["finishes"], "$defs": schema["$defs"]})
+    jsonschema.validate(looks, {**SCHEMA["properties"]["finishes"], "$defs": SCHEMA["$defs"]})
     motion = json.load(open(ROOT / "schema" / "motion.schema.json", encoding="utf-8"))
     for words in ("finish", "edge", "bend"):
-        assert schema["$defs"][words].keys() == motion["$defs"][words].keys()
-    assert schema["$defs"]["finish"]["enum"] == motion["$defs"]["finish"]["enum"] == [*props.FINISHES, props.UNSEEN]
+        assert SCHEMA["$defs"][words].keys() == motion["$defs"][words].keys()
+    assert SCHEMA["$defs"]["finish"]["enum"] == motion["$defs"]["finish"]["enum"] == [*props.FINISHES, props.UNSEEN]
     drawn = {material for prop in DRAWN.values() for material in prop["triangles"]}
     assert drawn <= set(props.materials()) and props.materials()["wood_deep"]["color"] == looks["wood"]["deep"]
     text = (ROOT / "docs" / "INTEGRATION.md").read_text(encoding="utf-8")
@@ -282,9 +281,7 @@ def test_a_hold_on_a_ring_that_cannot_be_is_an_error(options, problem):
 
 
 def test_a_ring_is_listed_as_the_metadata_schema_asks_and_its_files_hold_ring_and_strap_under_its_node():
-    schema = json.load(open(ROOT / "schema" / "metadata.schema.json", encoding="utf-8"))
-    setups = {**schema["properties"]["setups"], "$defs": schema["$defs"]}
-    jsonschema.validate({"rings": {"files": props.files("rings"), "props": [RING.describe()]}}, setups)
+    jsonschema.validate({"rings": {"files": props.files("rings"), "props": [RING.describe()]}}, SETUPS)
     (node,) = props.static_meshes({"ring": RING})
     assert node["name"] == "ring" and node["at"] == RING.at
     assert [c["name"] for c in node["children"]] == ["ring", "strap"]
@@ -319,9 +316,7 @@ def test_a_band_is_drawn_taut_between_its_ends_and_thins_as_it_stretches():
         band.target()
     (node,) = [n for n in props.static_meshes({"band": band}) if n["name"] == "band"]
     assert node == {"name": "band", "at": tuple(BAND["at"]), "children": []}  # empty: nothing shows where unknown
-    schema = json.loads((ROOT / "schema" / "metadata.schema.json").read_text())
-    setups = {**schema["properties"]["setups"], "$defs": schema["$defs"]}
-    jsonschema.validate({"s": {"files": props.files("s"), "props": [BAND]}}, setups)
+    jsonschema.validate({"s": {"files": props.files("s"), "props": [BAND]}}, SETUPS)
 
 
 @pytest.mark.parametrize(

@@ -3,7 +3,7 @@ import pytest
 from scipy.spatial import cKDTree
 
 from pipeline import pose, rig, skin
-from tests.shapes import armed_skeleton, box, chain_skeleton, tiny_model
+from tests.shapes import armed_model, armed_skeleton, box, chain_skeleton, needs_source, tiny_model
 
 
 def test_quaternion_product_matches_matrix_product():
@@ -334,8 +334,6 @@ def test_limbs_take_everything_hanging_on_their_first_joint():
 
 def eased_skeleton(steps):
     """trunk -> limb -> tip, with in-between joints on the limb."""
-    from pipeline import rig
-
     names, parents = ["trunk", "limb"], [-1, 0]
     helpers = list(range(2, 2 + steps))
     names += [f"limb_ease{k + 1}" for k in range(steps)] + ["tip"]
@@ -540,8 +538,6 @@ def test_a_hanging_arm_points_down_whatever_the_trunk_does(tmp_path):
 
 
 def test_a_hanging_arm_rests_against_the_body_instead_of_passing_through_it(tmp_path):
-    from tests.shapes import armed_model
-
     m = armed_model()  # a broad hip block below the shoulders: an arm hanging straight down would be inside it
     sk = m.skeleton
     path = tmp_path / "motion.yaml"
@@ -555,8 +551,6 @@ def test_a_hanging_arm_rests_against_the_body_instead_of_passing_through_it(tmp_
 
 
 def test_a_following_joint_keeps_pointing_at_its_point_on_the_leader(tmp_path):
-    from pipeline import rig
-
     positions = np.array([[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]])
     axes = {"trunk": {}, "strut": {}, "blade": {"turn": np.array([0.0, 0.0, 1.0])}}
     point = np.array([1.0, 1.0, 0.0])  # on the blade, straight above its joint
@@ -567,14 +561,12 @@ def test_a_following_joint_keeps_pointing_at_its_point_on_the_leader(tmp_path):
     assert np.allclose(pose.qrotate(q[1], [1.0, 0.0, 0.0]), [0.0, -1.0, 0.0], atol=1e-9)
 
 
+@needs_source
 def test_the_fingers_round_the_bar_stay_together_at_their_joints():
     # the shipped rig and grip: a bone parts from the one before it where its joint lies off the line it turns
     # about (turned as a row of four about one line, the little finger's last bone was 15 mm off)
-    from pipeline import catalog, rig, sources
-    from pipeline.paths import CACHE
+    from pipeline import catalog
 
-    if not all((CACHE / "sources" / s["file"]).exists() for s in sources.SOURCES.values()):
-        pytest.skip("needs the BodyParts3D source files in .cache/sources")
     sk = rig.build()
     structures = {s.id: s for s in catalog.load()}
     q, _ = pose.Motion(sk).local("bar_grip")

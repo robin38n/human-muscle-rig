@@ -59,7 +59,6 @@ def test_a_clip_pinned_from_its_first_key_starts_where_its_poses_hold_puts_it_an
     assert {e["kind"] for e in holds[1]["hold"].values()} == {PIN}
     alone, at = anchors.place_pose(m, motion, "plank")  # the first frame is the plank as it is shown by itself
     assert np.abs(root[0] - at).max() < 1e-5 and degrees_between(q[0], alone).max() < 1e-3
-    # before, the floor rule set it down on its lowest point: 822 mm off balance in the first frame
     assert "least 223" in results["balance"]["detail"]
 
 
@@ -134,7 +133,7 @@ def test_an_arm_whose_reach_a_key_ends_keeps_its_bend_in_that_frame_and_lets_it_
     bent = degrees_between(q[:, arm], rotations[:, arm])  # each joint off the frame's own rotation
     turn = degrees_between(q[1:, arm], q[:-1, arm]) - degrees_between(rotations[1:, arm], rotations[:-1, arm])
     assert bent[42].max() > 2  # the reach ends at 1.4 s (frame 42) with the hand bent 2.1 degrees
-    assert turn.max() < 0.5  # which it dropped in that frame before
+    assert turn.max() < 0.5
     assert bent[60].max() < 1e-6  # and let go of by the next key, at 2.0 s
 
 
@@ -150,8 +149,8 @@ def test_a_hand_taken_again_by_an_arm_that_reaches_comes_down_on_its_target_and_
     taken, still = round(last["time"] * pose.FPS), round((last["time"] + 0.2) * pose.FPS)
     palm = motion.anchors["flat_palm_r"]
     heights = [palm.at(sk, m.layers, pose.world_matrices(sk, q[f], root[f]))[1] for f in range(taken, len(q))]
-    assert np.abs(heights).max() < 1e-6  # on the floor from where it is taken again: pinned 53.9 mm above it before
-    # the second held once the root has eased out the shift of the hand taken again: it crept 8.7 mm before
+    assert np.abs(heights).max() < 1e-6  # on the floor from where it is taken again
+    # the second held once the root has eased out the shift of the hand taken again
     assert np.linalg.norm(root[still:] - root[still], axis=1).max() < 1e-6
 
 
@@ -197,7 +196,6 @@ def test_a_hop_comes_down_with_its_centre_of_mass_where_it_left_whatever_pose_it
     up, down = 18, 27  # the last frame on the floor and the first again, at 0.6 and 0.9 s
     mass = balance.Mass(sk)
     centre = [mass.centre(pose.world_matrices(sk, q[f], root[f])) for f in (up, down)]
-    # the root kept its place before, and the bent knees put the feet and the centre of mass 623 mm further on
     assert np.linalg.norm((centre[1] - centre[0])[[0, 2]]) < 1e-4
     heel = motion.anchors["heel_r"]
     feet = [heel.at(sk, m.layers, pose.world_matrices(sk, q[f], root[f])) for f in (up, down)]

@@ -170,8 +170,8 @@ def test_the_arms_own_angles_say_where_it_points(built):
     assert arm(flexion=-80)[3] < 0  # the blade turns down under an arm behind
 
 
-def random_poses(together, n, seed=5):
-    rng = np.random.default_rng(seed)
+def random_poses(together, n):
+    rng = np.random.default_rng(5)
 
     def some(r):
         return float(rng.uniform(*r["limit"]) * rng.choice([0, 0.4, 0.8]))
@@ -228,7 +228,8 @@ def test_a_pose_settles_inside_everything_and_keeps_what_it_is_told_to(built):
         assert together.outside(angles)
         settled = together.settled(angles, [(joint, rotation)])
         assert settled[joint][rotation] == degrees and together.outside(settled) == []
-    assert together.settled(CASES["allowed"][0]["angles"]) is not None
+    allowed = CASES["allowed"][0]["angles"]
+    assert together.settled(allowed) == allowed
 
 
 def test_the_shapes_overlap_by_what_a_limb_lies_in_the_body(built):

@@ -8,6 +8,7 @@ from pipeline.checks import body
 from pipeline.paths import BUILD
 
 ROTS = [("a", "x", -10.0, 20.0), ("b", "y", -5.0, 5.0), ("c", "z", 0.0, 30.0)]
+pickled = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
 
 
 def test_each_rotation_alone_each_pair_and_every_corner_are_posed_once_then_random_poses_inside_the_box():
@@ -38,11 +39,10 @@ def test_an_end_the_rules_do_not_leave_is_posed_as_far_as_a_body_gets_and_random
     assert space.cornered(ROTS, towards).sum() == 8  # each corner of the box still has its pose
 
 
+@pickled
 def test_a_chain_takes_the_sum_over_its_joints_and_shares_it_out():
     from pipeline import limits
 
-    if not (BUILD / "model.pkl").exists():
-        pytest.skip("build the model first")
     sk = space.load()[0].skeleton
     rots = {(target, rotation): ends for target, rotation, *ends in space.rotations(sk, "trunk", "limit")}
     ranges = limits.load(sk)
@@ -81,9 +81,6 @@ def test_the_map_names_a_pair_where_neither_rotation_fails_alone_and_a_rotation_
     assert by["crossing"]["corners"] == 4 / 8 and by["crossing"]["space"] == pytest.approx(turned)
     assert by["stretch low"]["corners"] == 0.0  # lower bounds pass at 1
     assert rows[0]["measure"] == "crossing"  # the broader failure first
-
-
-pickled = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
 
 
 @pickled

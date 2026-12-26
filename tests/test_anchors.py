@@ -89,10 +89,10 @@ FLOOR = Target("plane", np.zeros(3), Y)
 MET = pose.MET  # the turn is solved until every hold is met this closely
 
 
-def lying(degrees=80.0, turn=pose.IDENTITY):
-    """The column tipped forward about its foot, `turn` on top."""
+def lying(degrees):
+    """The column tipped forward about its foot."""
     q = REST.copy()
-    q[0] = pose.qmul(turn, pose.quat((1, 0, 0), degrees))
+    q[0] = pose.quat((1, 0, 0), degrees)
     return q
 
 

@@ -458,7 +458,7 @@ def test_the_locked_packages_the_pipeline_runs_on_count_and_not_its_tools_or_its
     assert trace.changed(used) == ["lock"]
 
 
-def test_worker_processes_hand_back_what_they_ran_and_read(repo, monkeypatch):
+def test_worker_processes_hand_back_what_they_ran_and_read(repo):
     work = """
         import os
         os.environ["PIPELINE_JOBS"] = "2"
@@ -618,14 +618,13 @@ def test_a_later_piece_of_work_is_not_recorded_on_code_that_changed_after_the_pr
     assert done.returncode and "pipeline/a.py changed while the work ran" in done.stderr
 
 
-def kept(repo, work="made.write", output="made.txt", outer=""):
+def kept(repo, work="made.write", output="made.txt"):
     """kept.apart in a process: (the lines it logged, the record of the process that asked)."""
     script = f"""
         from pipeline import kept
         from pipeline.paths import BUILD
         lines = []
         kept.apart("{output.split(".")[0]}", "{work}", [BUILD / "{output}"], lines.append)
-        {outer}
     """
     script = "import json\nfrom pipeline import trace\nwith trace.recording() as used:\n" + textwrap.indent(
         textwrap.dedent(script), "    "

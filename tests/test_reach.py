@@ -197,7 +197,7 @@ def test_a_hand_that_reaches_a_bar_stays_where_it_came_down_and_only_rolls_about
 
 def test_arms_that_reach_the_end_of_their_range_on_a_bar_hold_the_figure_still_where_the_keys_stop(armed, monkeypatch):
     # the fixture's turn into the hang behind the body, held a second (ADR 41): the root and the arms are solved
-    # together in every frame of that second; turned about the root joint, the figure crept 91 mm off the bar in it
+    # together in every frame of that second
     m, motion = armed
     sk = m.skeleton
     path = DATA / "shoulder_behind.yaml"
@@ -216,7 +216,7 @@ def test_arms_that_reach_the_end_of_their_range_on_a_bar_hold_the_figure_still_w
     assert len(q) - held == 31 and len(solves) > 31
     mass = balance.Mass(sk)
     centre = np.array([mass.centre(pose.world_matrices(sk, q[f], root[f])) for f in range(held, len(q))])
-    # a micrometre: each frame of the hold solves to where the one before lay (it crept 91 mm in that second before)
+    # a micrometre: each frame of the hold solves to where the one before lay
     assert np.linalg.norm(root[held:] - root[held], axis=1).max() < 1e-6
     assert np.linalg.norm(centre - centre[0], axis=1).max() < 1e-6
 

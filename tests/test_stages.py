@@ -15,6 +15,7 @@ import pytest
 
 from pipeline import contact, geometry, kept, runtime, stages, trace, verify
 from pipeline.__main__ import _all, main
+from tests.test_trace import edit
 
 REAL = Path(stages.__file__).parent
 BUILD = '''import time
@@ -91,12 +92,6 @@ def checks(repo):
     script = "import json\nfrom pipeline import trace\nwith trace.recording() as used:\n"
     script += "".join(f"    {line}\n" for line in CHECKS.splitlines()) + "print(json.dumps(used.record()))"
     return json.loads(ask(repo, script).splitlines()[-1])
-
-
-def edit(repo, name, old, new):
-    text = (repo / name).read_text()
-    assert old in text
-    (repo / name).write_text(text.replace(old, new))
 
 
 def test_the_build_runs_in_a_process_of_its_own_and_stands_while_what_it_used_and_wrote_stay(repo):
