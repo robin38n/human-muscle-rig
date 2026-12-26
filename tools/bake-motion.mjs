@@ -7,8 +7,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { BODIES, filesOf, motionOf } from "./body.mjs";
+import { BODIES, filesOf, motionOf, root } from "./body.mjs";
 import { BAKED, SKELETON, isMotion } from "./library.mjs";
 
 // Clips that fail a check on a body (what shows through, a muscle's volume, a hand in the floor): left out of its files
@@ -33,7 +32,6 @@ const TURNED = {
   ],
 };
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const source = motionOf(BODIES[0]);
 const files = readdirSync(source).filter((f) => f.endsWith(".json") && isMotion(join(source, f)));
 const scratch = mkdtempSync(join(tmpdir(), "bake-motion-"));

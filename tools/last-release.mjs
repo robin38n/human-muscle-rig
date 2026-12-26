@@ -5,11 +5,9 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { BODIES, filesOf } from "./body.mjs";
+import { join } from "node:path";
+import { BODIES, filesOf, root } from "./body.mjs";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const run = (command, ...args) => execFileSync(command, args, { cwd: root, stdio: "inherit" });
 
 const scratch = mkdtempSync(join(tmpdir(), "last-release-"));

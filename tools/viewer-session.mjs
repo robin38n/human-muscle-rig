@@ -1,7 +1,7 @@
 // Shared by the viewer tools: build the viewer, serve viewer/dist/, open it in headless Chromium.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright";
@@ -68,20 +68,10 @@ export function ensureBuilt() {
     return false;
   }
   const viteJs = join(root, "viewer", "node_modules", "vite", "bin", "vite.js");
-  if (existsSync(viteJs)) {
-    execFileSync(process.execPath, [viteJs, "build", "--logLevel", "warn"], {
-      cwd: join(root, "viewer"),
-      stdio: "inherit",
-    });
-  } else {
-    const vite = join(root, "viewer", "node_modules", ".bin", process.platform === "win32" ? "vite.cmd" : "vite");
-    execFileSync(vite, ["build", "--logLevel", "warn"], {
-      cwd: join(root, "viewer"),
-      stdio: "inherit",
-      shell: process.platform === "win32",
-    });
-  }
-  mkdirSync(distDir, { recursive: true });
+  execFileSync(process.execPath, [viteJs, "build", "--logLevel", "warn"], {
+    cwd: join(root, "viewer"),
+    stdio: "inherit",
+  });
   writeFileSync(stamp, key);
   return true;
 }

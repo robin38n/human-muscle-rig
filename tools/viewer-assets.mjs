@@ -7,11 +7,9 @@
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, delimiter, dirname, extname, join, relative, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { BODIES, body, filesOf, motionOf } from "./body.mjs";
+import { pathToFileURL } from "node:url";
+import { BODIES, body, filesOf, motionOf, root } from "./body.mjs";
 import { BAKED, SKELETON, bodyOf, isMotion } from "./library.mjs";
-
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 function fileHash(path) {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -79,15 +77,13 @@ export function pruneShots(dir, names) {
 export function syncDir(srcDir, dstDir) {
   mkdirSync(dstDir, { recursive: true });
   const keep = new Set();
-  let copied = 0;
   for (const rel of walkFiles(srcDir)) {
     const src = join(srcDir, rel);
     const dst = join(dstDir, rel);
     keep.add(dst);
-    if (syncFile(src, dst)) copied++;
+    syncFile(src, dst);
   }
   pruneDir(dstDir, keep);
-  return copied;
 }
 
 // The folders whose motion files the viewer bundles: those VIEWER_LIBRARY names (separated as PATH is), else a library
