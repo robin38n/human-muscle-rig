@@ -1,5 +1,9 @@
 """trace.py and kept.apart on a small repository of their own: the real modules, with work written here."""
 
+import dis
+import importlib
+import inspect
+import itertools
 import json
 import shutil
 import subprocess
@@ -164,9 +168,9 @@ def edit(repo, name, old, new):
     path.write_text(text.replace(old, new))
 
 
-def test_a_record_names_the_functions_that_ran_and_the_top_level_of_their_modules(repo):
+def test_a_record_names_the_functions_that_ran_and_what_they_mention_of_the_top_level(repo):
     used = run(repo, "from pipeline import a\na.f(1)")
-    assert set(used["code"]["pipeline/a.py"]) == {"<module>", "f"}
+    assert set(used["code"]["pipeline/a.py"]) == {"<module>", "f", "LIMIT=", "b="}
     # at_import ran when b was imported: it made a value the module keeps
     assert set(used["code"]["pipeline/b.py"]) == {"<module>", "g", "at_import"}
     assert used["code"]["pipeline/trace.py"].keys() == {"*"}  # imported before the recording opened
@@ -189,7 +193,7 @@ def test_comments_docstrings_and_formatting_change_no_record(repo):
 
 def test_a_source_is_taken_apart_once_for_all_processes_and_again_when_it_changes(repo, monkeypatch):
     apart, asked = trace.pieces, []
-    monkeypatch.setattr(trace, "pieces", lambda source: asked.append(source) or apart(source))
+    monkeypatch.setattr(trace, "pieces", lambda source, file: asked.append(source) or apart(source, file))
 
     def later():  # as a process that begins now
         monkeypatch.setattr(trace, "_parsed", {})
@@ -231,22 +235,141 @@ def test_an_edit_counts_where_the_code_ran_and_only_there(repo):
     assert trace.changed(used) == []
     edit(repo, "pipeline/b.py", "return x + 1", "return 1 + x")
     assert trace.changed(used) == ["code pipeline/b.py g"]
-    edit(repo, "pipeline/a.py", "LIMIT = 3", "LIMIT = 4")  # a constant of the module: its top level
-    assert trace.changed(used) == ["code pipeline/a.py <module>", "code pipeline/b.py g"]
+    edit(repo, "pipeline/a.py", "LIMIT = 3", "LIMIT = 4")  # a constant that f mentions
+    assert trace.changed(used) == ["code pipeline/a.py LIMIT", "code pipeline/b.py g"]
 
 
-def test_what_a_def_does_when_its_module_runs_is_the_modules_top_level(repo):
+def test_a_name_that_nothing_which_ran_mentions_may_come_go_and_change(repo):
     used = run(repo, "from pipeline import a\na.f(1)")
-    edit(repo, "pipeline/a.py", "def unused(x):", "def unused(x, more=None, n=3):")  # constants: nothing is computed
+    edit(repo, "pipeline/a.py", "LIMIT = 3", "import os\n\nOTHER = os.sep\nLIMIT = 3")
+    edit(repo, "pipeline/a.py", "class Thing:", "class More:\n    SIDES = ()\n\n\nclass Thing:")
+    edit(repo, "pipeline/a.py", "def unused(x):", "@functools.cache\ndef unused(x, more=OTHER):")
+    edit(repo, "pipeline/a.py", "def reads():", "def renamed():")
+    edit(repo, "pipeline/b.py", "SEEN = []", "SEEN = [0]")
     assert trace.changed(used) == []
-    edit(repo, "pipeline/a.py", "def unused(x, more=None, n=3):", "def unused(x, more=LIMIT):")
-    assert trace.changed(used) == ["code pipeline/a.py <module>"]
+
+
+@pytest.mark.parametrize(
+    "old, new",
+    [
+        ("LIMIT = 3", "LIMIT = 3\nprint(LIMIT)"),
+        ("LIMIT = 3", "LIMIT = 3\nfor side in Path('.').iterdir():\n    LIMIT += 1"),
+        ("def unused(x):", "@b.setup\ndef unused(x):"),  # who knows what else it does with the function
+        ("def unused(x):", "def sum(x):"),  # f would mean another one by a builtin's name
+    ],
+)
+def test_what_a_top_level_does_besides_giving_names_always_counts(repo, old, new):
     used = run(repo, "from pipeline import a\na.f(1)")
-    edit(repo, "pipeline/a.py", "def reads():", "def renamed():")  # a name the module binds
+    edit(repo, "pipeline/a.py", old, new)
     assert trace.changed(used) == ["code pipeline/a.py <module>"]
-    used = run(repo, "from pipeline import a\na.f(1)")
+
+
+SIZES = """
+    from .paths import ROOT
+
+    BASE = 2
+
+
+    def doubled(x):
+        return 2 * x
+
+
+    def unused():
+        return BASE
+
+
+    WIDE = doubled(BASE)
+    READ = (ROOT / "rig" / "data.yaml").read_text()
+"""
+AGAIN = """
+    from . import sizes
+    from .sizes import WIDE as BROAD
+"""
+USERS = """
+    from . import again, sizes
+    from .sizes import BASE as SMALL
+
+
+    def by_attribute():
+        return sizes.WIDE
+
+
+    def by_name():
+        return SMALL
+
+
+    def by_another_module():
+        return again.BROAD
+
+
+    def through_another_module():
+        return again.sizes.BASE
+
+
+    def by_an_import_of_its_own():
+        from .sizes import BASE
+
+        return BASE
+
+
+    def by_a_module_handed_on():
+        return getattr(sizes, "BA" + "SE")
+
+
+    def by_a_name_worked_out():
+        return globals()["SM" + "ALL"]
+"""
+
+
+def test_a_result_kept_inside_other_work_counts_the_names_it_takes_from_other_modules_and_what_gave_them(repo):
+    """What imported the modules is not in its record: the functions that gave a name as its module was imported count
+    with the name."""
+    for name, text in (("sizes", SIZES), ("users", USERS), ("again", AGAIN)):
+        (repo / "pipeline" / f"{name}.py").write_text(textwrap.dedent(text))
+    script = """
+        import inspect, json
+        from pipeline import trace
+        records = {}
+        with trace.recording():
+            from pipeline import users
+            for name, work in inspect.getmembers(users, inspect.isfunction):
+                with trace.recording(callers=0) as used:
+                    work()
+                records[name] = trace.of(used)
+        print(json.dumps(records))
+    """
+    done = subprocess.run([sys.executable, "-c", textwrap.dedent(script)], cwd=repo, capture_output=True, text=True)
+    assert not done.returncode, done.stderr
+    records = json.loads(done.stdout)
+    path = repo / "pipeline" / "sizes.py"
+    text = path.read_text()
+
+    def moved(old, new):
+        """The work whose result no longer stands after an edit of sizes.py."""
+        edit(repo, "pipeline/sizes.py", old, new)
+        found = {name.removeprefix("by_") for name, record in records.items() if trace.changed(record)}
+        path.write_text(text)
+        return found
+
+    all_of_them = {name.removeprefix("by_") for name in records}
+    assert len(all_of_them) == 7 and moved("return BASE", "return 0") == set()
+    assert moved("BASE = 2", "BASE = 3") == moved("return 2 * x", "return x + x") == all_of_them
+    assert moved("BASE = 2", "BASE = 2\nMORE = 1") == {"a_module_handed_on"}
+    assert moved("WIDE = doubled(BASE)", "WIDE = BASE * 2") == {"attribute", "another_module", "a_module_handed_on"}
+    assert all("rig/data.yaml" in record["files"] for record in records.values())
+
+
+def test_what_a_def_or_a_class_does_when_its_module_runs_counts_with_its_name(repo):
+    used = run(repo, "from pipeline import a, b\nb.table()")
+    edit(repo, "pipeline/b.py", "@functools.cache\n", "")
+    assert trace.changed(used) == ["code pipeline/b.py table", "code pipeline/b.py table"]  # its `def` and its code
+    method = run(repo, "from pipeline import a\na.Thing().size()")
+    (repo / "thing.pkl").write_bytes(b"cpipeline.a\nThing\n.")  # the class by its name, as in a pickled instance
+    loaded = run(repo, "import pickle\nlen(pickle.loads(open('thing.pkl', 'rb').read()).SIDES)")
+    other = run(repo, "from pipeline import a\na.f(1)")
     edit(repo, "pipeline/a.py", '("left", "right")', '("left",)')  # a class body runs with its module
-    assert trace.changed(used) == ["code pipeline/a.py <module>"]
+    assert all(trace.changed(used) == ["code pipeline/a.py Thing"] for used in (method, loaded))
+    assert trace.changed(other) == []
     used = run(repo, "from pipeline import a\na.f(1)")
     edit(repo, "pipeline/a.py", "return len(self.SIDES)", "return 2")  # a method nobody called
     assert trace.changed(used) == []
@@ -255,13 +378,47 @@ def test_what_a_def_does_when_its_module_runs_is_the_modules_top_level(repo):
     assert trace.changed(run(repo, "from pipeline import a\na.f(1)")) == []
 
 
+def test_every_name_of_a_top_level_that_the_pipelines_bytecode_loads_is_one_that_its_piece_asks_for():
+    seen, missed = 0, []
+    for path in sorted(REAL.rglob("*.py")):
+        file = path.relative_to(REAL.parent).as_posix()
+        if path.name == "blender_ops.py" and importlib.util.find_spec("bpy") is None:
+            continue  # GitHub installs no Blender
+        module = importlib.import_module(file.removesuffix(".py").removesuffix("/__init__").replace("/", "."))
+        known, classes, _ = trace._pieces(file)
+        for code in _codes(compile(path.read_text(encoding="utf-8"), file, "exec")):
+            piece = trace.piece_of(code.co_qualname, known, classes)
+            asked = {(f, p) for f, p, _ in trace._asks(file, piece, False)} | {(file, piece)}
+            for op, then in itertools.pairwise(dis.get_instructions(code)):
+                if op.opname not in ("LOAD_GLOBAL", "LOAD_NAME"):
+                    continue
+                loaded, value = [(file, op.argval)], vars(module).get(op.argval)
+                if inspect.ismodule(value) and value.__name__.startswith("pipeline.") and then.opname == "LOAD_ATTR":
+                    loaded.append((Path(value.__file__).relative_to(REAL.parent).as_posix(), then.argval))
+                for there, name in loaded:
+                    seen += 1
+                    if f"{name}=" in trace._pieces(there)[0] and (there, f"{name}=") not in asked:
+                        missed.append(f"{file} {piece}: {there} {name}")
+    assert not missed and seen > 5000
+
+
+def _codes(module):
+    """The code of every function and class body of a module, those within others too."""
+    for code in module.co_consts:
+        if inspect.iscode(code):
+            yield code
+            yield from _codes(code)
+
+
 def test_code_nested_in_a_function_belongs_to_it_and_unaccounted_code_to_the_whole_file():
-    known, classes = trace.pieces("class C:\n    def m(self):\n        return [lambda: 1]\n\ndef f():\n    pass\n")
-    assert set(known) == {"*", "<module>", "C.m", "f"} and classes == {"C"}
+    source = "class C:\n    def m(self):\n        return [lambda: 1]\n\ndef f():\n    pass\n"
+    known, classes, _ = trace.pieces(source, "pipeline/c.py")
+    assert set(known) == {"*", "=", "<module>", "C=", "C.m", "f"} and classes == {"C"}
     assert trace.piece_of("C.m.<locals>.<lambda>", known, classes) == "C.m"
     assert trace.piece_of("f.<locals>.Inner.method", known, classes) == "f"
-    assert trace.piece_of("<module>", known, classes) == trace.piece_of("C", known, classes) == "<module>"
-    assert trace.piece_of("C.<lambda>", known, classes) == trace.piece_of("<genexpr>", known, classes) == "<module>"
+    assert trace.piece_of("<module>", known, classes) == "<module>"
+    assert trace.piece_of("C", known, classes) == trace.piece_of("C.<lambda>", known, classes) == "C="
+    assert trace.piece_of("<lambda>", known, classes) == "="  # it may be in what any name of the top level holds
     assert trace.piece_of("made_elsewhere", known, classes) == "*"
     assert trace.piece_of("C.added_later", known, classes) == "*"
 
@@ -371,7 +528,7 @@ def test_the_threads_of_a_pool_are_recorded_with_the_work_that_started_them_and_
 
 def test_what_happens_aside_is_in_no_record(repo):
     used = run(repo, "from pipeline import a\nwith trace.aside():\n    a.reads()\n    a.f(1)\na.lists()")
-    assert set(used["code"]["pipeline/a.py"]) == {"<module>", "lists"} and used["files"] == {}
+    assert set(used["code"]["pipeline/a.py"]) == {"<module>", "lists", "ROOT="} and used["files"] == {}
     assert "g" not in used["code"]["pipeline/b.py"]
 
 
@@ -415,11 +572,19 @@ def test_pieces_of_work_apart_in_one_process_each_record_what_they_would_in_a_pr
     )
     assert not done.returncode, done.stderr
     first, second = json.loads(done.stdout)
-    assert set(second["code"]["pipeline/b.py"]) == {"<module>", "g", "table", "at_import"}
+    assert set(second["code"]["pipeline/b.py"]) == {
+        "<module>",
+        "g",
+        "table",
+        "table=",
+        "functools=",
+        "SEEN=",
+        "at_import",
+    }
     assert second == first and "rig/data.yaml" in second["files"]
     edit(repo, "pipeline/a.py", "LIMIT = 3", "LIMIT = 4")
     edit(repo, "pipeline/b.py", "return 5", "return 6")
-    assert trace.changed(second) == ["code pipeline/a.py <module>", "code pipeline/b.py at_import"]
+    assert trace.changed(second) == ["code pipeline/a.py LIMIT", "code pipeline/b.py at_import"]
 
 
 def test_a_later_piece_of_work_is_not_recorded_on_code_that_changed_after_the_process_began(repo):
@@ -607,4 +772,4 @@ def test_a_line_shown_for_a_warning_is_not_the_work_reading_the_pipelines_code()
     with trace.recording() as used:
         used.told = True
         assert '"""' in warnings.formatwarning("shown", RuntimeWarning, carry.__file__, 1)
-    assert "pipeline/carry.py" not in used.record()["code"]
+    assert "*" not in used.record()["code"].get("pipeline/carry.py", {})

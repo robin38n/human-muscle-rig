@@ -115,7 +115,7 @@ def test_the_build_runs_in_a_process_of_its_own_and_stands_while_what_it_used_an
     assert stale(repo) == "file rig/data.yaml changed"
     make(repo)
     edit(repo, "pipeline/shape.py", "LIMIT = 2", "LIMIT = 3")
-    assert stale(repo) == "code pipeline/shape.py <module> changed"
+    assert stale(repo) == "code pipeline/shape.py LIMIT changed"
     make(repo)
     (dist / "more.json").write_text("{}")
     assert stale(repo) == "made other files"

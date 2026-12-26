@@ -63,6 +63,15 @@ def test_a_result_stays_while_what_it_read_and_ran_is_as_it_was_and_the_taker_re
     assert take(repo, work.replace("size, 1", "size, 2"))[0] == ["made", "7"]  # other values given
 
 
+def test_a_constant_that_a_result_takes_from_another_module_counts(repo):  # noqa: F811
+    (repo / "pipeline" / "limits.py").write_text("HIGH = 7\n")
+    (repo / "pipeline" / "measure.py").write_text("from . import limits\n\n\ndef high():\n    return limits.HIGH\n")
+    work = 'from pipeline import kept, measure\nprint(kept.result("high", measure.high), kept.ran("high"))'
+    assert take(repo, work)[0] == ["7 1"] and take(repo, work)[0] == ["7 0"]
+    edit(repo, "pipeline/limits.py", "HIGH = 7", "HIGH = 10")  # another size: Python tells its bytecode by that
+    assert take(repo, work)[0] == ["10 1"]
+
+
 def test_values_kept_per_item_count_what_worker_processes_read_and_ran(repo):  # noqa: F811
     work = 'from pipeline import kept, measure\nprint(kept.each("twice", measure.each, {items}))'
     assert take(repo, work.format(items=[1, 2, 3]))[0] == ["measured 3", "[7, 9, 11]"]

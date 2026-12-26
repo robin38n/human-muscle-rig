@@ -56,7 +56,7 @@ def test_runtime_rk_files_outputs_and_thread_aside_isolation(monkeypatch, tmp_pa
             )
     assert ok
     rec = used.record()
-    assert "pipeline/runtime.py" not in rec["code"]
+    assert not {"_run_subtasks", "_run"} & rec["code"]["pipeline/runtime.py"].keys()
     assert not used.wrote and not rec["ran"]
 
 

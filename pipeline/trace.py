@@ -3,10 +3,11 @@
 A record names the pipeline's code that ran, the files of the repository that were read (by content), the folders
 that were listed (by the names in them), the paths that were only asked about (there or not), the commands that were
 started, the results kept apart (kept.apart) that were taken, the locked dependencies the pipeline runs on and the
-Python. Code counts by what it means: a function by its
-syntax tree, which comments, docstrings and formatting leave as it is, and a module by its own top level (its
-statements, class bodies and the names, decorators and computed defaults of its functions) as one more piece. A
-function that did not run is in no record, so an edit to it leaves the result standing.
+Python. Code counts by what it means: a function by its syntax tree, which comments, docstrings and formatting leave as
+it is, and of a module's top level each constant, import and class by itself, as far as what ran mentions it, in its own
+module or through an import (`_reached`). A function that did not run is in no record, nor is a name that nothing which
+ran mentions, so an edit to it leaves the result standing. What the top level does besides giving names always counts,
+and all of it where code asks for a name that it works out (`globals`, a module handed on as a value).
 
 The work is recorded from its first line: `with trace.recording() as used:` before it imports what it runs. What an
 earlier piece of work left in memory would feed it unrecorded: it gets a process of its own, or it follows others in one
@@ -20,6 +21,7 @@ clock, and a file's time.
 
 import ast
 import atexit
+import builtins
 import functools
 import hashlib
 import json
@@ -33,8 +35,14 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parent
 ROOT = PACKAGE.parent
-FORMAT = 1
-WHOLE, TOP = "*", "<module>"  # a file's pieces beside its functions: all of it, and its own top level
+FORMAT = 2
+# a file's pieces beside its functions: all of it, all of its top level, and what that does besides giving names; and
+# "NAME=" for each name it gives: a constant, an import, a class without its methods, what else a `def` does there
+WHOLE, LEVEL, TOP = "*", "=", "<module>"
+QUIET = {"cache", "cached_property", "contextmanager", "dataclass", "lru_cache", "once"}  # decorators that only give
+HIDES = {*dir(builtins)}  # a name of these changes what code means that does not know the top level gives it
+ANY = {"eval", "exec", "globals"}  # what finds a name of the top level that no code says
+_FUNCTION = 1  # inspect.CO_OPTIMIZED: the flag of a function's code, which a class body's has not
 _EVENTS = sys.monitoring.events.PY_START | sys.monitoring.events.PY_RESUME
 _TOOL = sys.monitoring.PROFILER_ID
 _live = ()  # the recordings open in this process, in any thread: another tuple for each that opens or closes
@@ -45,6 +53,7 @@ _before = None  # the pipeline's files imported before the first recording: coun
 _beginning = threading.Lock()
 _began = None  # what the files of the pipeline's code were when the first recording opened: the code in memory
 _stat = os.stat
+_follows = {}  # {(file, piece, whether an import runs it): the pieces it asks for}, while the sources stay (`_pieces`)
 _imports = {}  # {module: the names of what importing it ran and read}, of those imported since
 _parsed = {}
 KNOWN = Path(".cache") / "pieces.json"  # the pieces of the sources as earlier processes found them (`_split`)
@@ -69,7 +78,7 @@ class _Split(ast.NodeTransformer):
         self.path, self.functions, self.classes = [], {}, set()
 
     def visit_FunctionDef(self, node):
-        self.functions.setdefault(".".join([*self.path, node.name]), []).append(ast.dump(node))
+        self.functions.setdefault(".".join([*self.path, node.name]), []).append(node)
         a = node.args
         every = [*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg]
         computed = [
@@ -92,9 +101,84 @@ class _Split(ast.NodeTransformer):
         return node
 
 
-def pieces(source):
-    """{piece: hash} of a module's source: every function and method by its qualified name, the module's own top level
-    (TOP), and all of it (WHOLE); and its classes' qualified names. Comments, docstrings and formatting change none."""
+def _given(node):
+    """{name: what gives it} for a statement of a top level, or None for one that does something else."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return {node.name: node}
+    if isinstance(node, ast.Import):
+        return {(a.asname or a.name).split(".")[0]: ast.Import([a]) for a in node.names}
+    if isinstance(node, ast.ImportFrom):
+        return {a.asname or a.name: ast.ImportFrom(node.module, [a], node.level) for a in node.names}
+    if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        targets = [*targets, *(x.target for x in ast.walk(node) if isinstance(x, ast.NamedExpr))]
+        found = [x for t in targets for x in ast.walk(t)]
+        if all(isinstance(x, (ast.Name, ast.Tuple, ast.List, ast.Starred, ast.expr_context)) for x in found):
+            return {x.id: node for x in found if isinstance(x, ast.Name)}
+    return None
+
+
+def _imported(node, file):
+    """{name: (the module it is taken from, its name there)} of what the imports in `node` take from the pipeline."""
+    out, package = {}, PACKAGE.name
+    for x in ast.walk(node):
+        if isinstance(x, ast.ImportFrom):
+            folder = file.split("/")[:-1]
+            at = [*(folder[: len(folder) + 1 - x.level] if x.level else ()), *(x.module or "").split(".")]
+            if at[0] == package:
+                out |= {a.asname or a.name: ("/".join(filter(None, at)), a.name) for a in x.names}
+        elif isinstance(x, ast.Import):
+            for path, name in ((a.name.split("."), a.asname) for a in x.names):
+                if path[0] == package:
+                    out[name or package] = ("/".join(path[:-1]), path[-1]) if name else ("", package)
+    return out
+
+
+def _loaded(code, inside=None):
+    """{function: the names its code takes from outside, or asks of a value} for the code of a module."""
+    out = {}
+    for c in code.co_consts:
+        if isinstance(c, type(code)):
+            function = inside or (c.co_qualname if c.co_flags & _FUNCTION else None)
+            for name, names in [(function, c.co_names), *_loaded(c, function).items()]:
+                out.setdefault(name, set()).update(names)
+    return out
+
+
+def _mentions(nodes, file, given, imported, loaded=None):
+    """What code says of top levels: the names of its own (those `given` there), and "module:name.name" for what it
+    asks of one it imports, "module:name" too for one it hands on as a value. `loaded`: for a function, `_loaded` of it:
+    any other name it says is its own."""
+    out = set()
+    if loaded is not None:
+        given, imported = given & loaded, {name: at for name, at in imported.items() if name in loaded}
+    for node in nodes:
+        known, said = imported | _imported(node, file), set()
+        if isinstance(node, (ast.Import, ast.ImportFrom)):  # it hands on a name; to import a module asks nothing of it
+            out |= {f"{at}:{name}?" for at, name in _imported(node, file).values()}
+            continue
+        for x in ast.walk(node):  # an attribute comes before what it is asked of
+            if id(x) in said:
+                continue
+            path, root = [], x
+            while isinstance(root, ast.Attribute):
+                path, root = [root.attr, *path], root.value
+                said.add(id(root))
+            if isinstance(root, ast.Name):
+                out |= {root.id} & given | ({LEVEL} if root.id in ANY - given else set())
+                if root.id in known:
+                    at, name = known[root.id]
+                    out.add(f"{at}:{'.'.join([name, *path])}")
+            elif isinstance(x, ast.AnnAssign):
+                said.add(id(x.target))  # a field of a class may be called as a module is
+    return sorted(out)
+
+
+def pieces(source, file):
+    """{piece: hash} of the source of a module, the file of this path: every function and method by its qualified name,
+    every name its top level gives ("NAME="), what that does besides (TOP), all of it (LEVEL) and the whole file
+    (WHOLE); its classes' qualified names; and what each piece mentions of top levels (`_mentions`). Comments,
+    docstrings and formatting change none."""
     tree = ast.parse(source)
     for node in ast.walk(tree):
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -105,30 +189,51 @@ def pieces(source):
                 and isinstance(first.value.value, str)
             ):
                 del node.body[0]
-    whole, split = _hash(ast.dump(tree)), _Split()
-    top = _hash(ast.dump(split.visit(tree)))
-    return {WHOLE: whole, TOP: top} | {name: _hash(*dumps) for name, dumps in split.functions.items()}, split.classes
+    whole, split, names, does = _hash(ast.dump(tree)), _Split(), {}, []
+    imported = {}
+    for k, node in enumerate(tree.body):
+        if isinstance(node, ast.If) and ast.unparse(node.test) == "__name__ == '__main__'":
+            continue  # no import runs it
+        given, wraps = _given(node), getattr(node, "decorator_list", ())
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            imported |= _imported(node, file)
+        called = [d.func if isinstance(d, ast.Call) else d for d in wraps]
+        quiet = all(getattr(d, "attr", getattr(d, "id", None)) in QUIET for d in called)
+        left = tree.body[k] = split.visit(node)
+        if given is None or not quiet or given.keys() & HIDES:
+            does.append(left)
+        for name, what in (given or {}).items():
+            names.setdefault(name, []).append(left if what is node else what)
+    given = {*names, *split.functions}
+    # a `def` that gives no more than its name is all in its function's piece
+    plain = {n for n, by in names.items() if all(isinstance(x, ast.Expr) and len(x.value.elts) == 1 for x in by)}
+    parts = split.functions | {f"{name}=": by for name, by in names.items() if name not in plain} | {TOP: does}
+    found = {WHOLE: whole, LEVEL: _hash(ast.dump(tree))} | {p: _hash(*map(ast.dump, by)) for p, by in parts.items()}
+    loaded = _loaded(compile(source, file, "exec")) | {None: None}
+    mentions = {p: _mentions(by, file, given, imported, loaded.get(p)) for p, by in parts.items()}
+    return found, split.classes, mentions
 
 
 def piece_of(qualname, known, classes):
-    """The piece that the code object of this qualified name belongs to: its function, with all that is nested in
-    it; the module's top level for the module itself, a class body and a lambda or generator written there; and
-    the whole file for code that no `def` of the file accounts for."""
+    """The piece that the code object of this qualified name belongs to: its function, with all that is nested in it;
+    its class for a class body and a lambda or generator written there; the module's top level for one written there;
+    and the whole file for code that no `def` of the file accounts for."""
     name = qualname.split(".<locals>", 1)[0]
     if name in known:
         return name
-    parts = name.split(".")
-    inside = ".".join(parts[:-1])
-    if parts[-1].startswith("<"):  # <module>, or a <lambda> or <genexpr> of the module or of a class body
-        return TOP if not inside or inside in classes else WHOLE
-    return TOP if name in classes else WHOLE
+    inside, _, last = name.rpartition(".")
+    if name in classes or last.startswith("<") and (not inside or inside in classes):
+        own = f"{name.split('.')[0]}="
+        return own if own in known else LEVEL
+    return WHOLE
 
 
 _SPLITTER = _hash(Path(__file__).read_bytes(), sys.version)  # what else the pieces of a source come from
 
 
 def _left():
-    """{file: [what its pieces come from, the pieces, the classes]}, as earlier processes left them (KNOWN)."""
+    """{file: [what its pieces come from, the pieces, the classes, what they mention]}, as earlier processes left them
+    (KNOWN)."""
     try:
         return json.loads((ROOT / KNOWN).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -144,10 +249,10 @@ def _split(file, source):
         if _known is None:
             _known = _left()
         if _known.get(file, [None])[0] != made_from:
-            found, classes = pieces(source)
-            _known[file] = _found[file] = [made_from, found, sorted(classes)]
-        _, found, classes = _known[file]
-    return found, set(classes)
+            found, classes, mentions = pieces(source, file)
+            _known[file] = _found[file] = [made_from, found, sorted(classes), mentions]
+        _, found, classes, mentions = _known[file]
+    return found, set(classes), mentions
 
 
 def _hand_on():
@@ -176,7 +281,83 @@ def _pieces(file):
     found = _parsed.get(file)
     if not found or found[0] != (at.st_mtime_ns, at.st_size):
         found = _parsed[file] = ((at.st_mtime_ns, at.st_size), _split(file, path.read_text(encoding="utf-8")))
+        _follows.clear()
     return found[1]
+
+
+def _module(at):
+    """The file of the module at this path from the repository, or None."""
+    return next((f for f in (f"{at}.py", f"{at}/__init__.py") if (ROOT / f).is_file()), None)
+
+
+def _asked_of(at, path):
+    """Where "name.name", asked of the module at `at`, leads: [(the file of a module, the name asked of it, or None for
+    the module itself)], more than one where a module has the name from another."""
+    names = path.split(".")
+    while names and _module(below := f"{at}/{names[0]}".lstrip("/")):
+        at, names = below, names[1:]
+    if (there := _module(at)) is None or not names:
+        return [(there, None)] if there else []
+    found = [(there, names[0])]
+    for said in _pieces(there)[2].get(f"{names[0]}=", ()):
+        if said.endswith("?"):
+            its, _, given = said[:-1].partition(":")
+            found += _asked_of(its, ".".join([given, *names[1:]]))
+    return found
+
+
+def _at_import(file):
+    """What ran and was read as the module of a file was imported (`names`), or None where no recording saw it. Nothing
+    for one that this process has not imported: a worker or the record of a kept result named it with all of that."""
+    name = file.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+    return _imports.get(name) if name in sys.modules else {"code": {}, "files": {}, "folders": ()}
+
+
+def _asks(file, piece, importing):
+    """What a piece of a file asks of top levels, as (file, piece, whether an import runs it): the names that its code
+    mentions, and where an import ran it that no recording saw, the functions and classes it names too."""
+    if (known := _follows.get((file, piece, importing))) is not None:
+        return known
+    pieces, _, mentions = _pieces(file)
+    asked = set()
+    if piece in (WHOLE, LEVEL):
+        for part in mentions:
+            if (given := part == TOP or part.endswith("=")) or piece == WHOLE:
+                asked |= _asks(file, part, importing or given)
+    if f"{(own := piece.split('.')[0])}=" in pieces:  # of a function what its `def` does, of a method its class
+        asked.add((file, f"{own}=", True))
+    for said in mentions.get(piece, ()):
+        at, elsewhere, path = said.partition(":")
+        for there, name in _asked_of(at, path.rstrip("?")) if elsewhere else [(file, said)]:
+            if name is None or name == LEVEL:
+                asked |= set() if path.endswith("?") else {(there, LEVEL, True)}
+                continue
+            theirs = _pieces(there)[0]
+            asked |= {(there, p, True) for p in (TOP, f"{name}=") if p in theirs and (elsewhere or p != TOP)}
+            if importing and not _at_import(file):
+                asked |= {(there, p, True) for p in theirs if p == name or p.startswith(f"{name}.")}
+    _follows[file, piece, importing] = asked
+    return asked
+
+
+def _reached(code):
+    """{file: its pieces} of what ran, with all that it asks of top levels and what giving those names asks for in turn;
+    always with what the top level of its file does besides."""
+    todo = [(file, p, p == TOP or p.endswith("=")) for file, ran in code.items() for p in {*ran, TOP}]
+    done, imported = set(), set()
+    while todo:
+        if (one := todo.pop()) in done:
+            continue
+        done.add(one)
+        todo += _asks(*one)
+        if one[2] and one[0] not in imported and (seen := _at_import(one[0])):  # the functions that gave its names
+            imported.add(one[0])
+            for file, ran in seen["code"].items():
+                todo += [(file, piece_of(n, *_pieces(file)[:2]), False) for n in ran if n != TOP]
+    out = {}
+    for file, piece, _ in done:
+        out.setdefault(file, set()).add(piece)
+    return {file: {WHOLE} if WHOLE in found else found for file, found in out.items()}
 
 
 def lock():
@@ -226,11 +407,12 @@ def _relative(path):
     return "/".join(parts)
 
 
-def _targets():
+def _targets(stack=None):
     """The recordings that what happens in this thread belongs to: the one it opened last (none inside an aside), or,
     for a thread that opened none, those of the thread whose work it does (`heirs`); where none was named, every open
-    one but those opened aside, which take their own thread's work only."""
-    stack = getattr(_own, "stack", None)
+    one but those opened aside, which take their own thread's work only. `stack`: what it opened, where not all of it
+    counts."""
+    stack = getattr(_own, "stack", None) if stack is None else stack
     if stack:
         return () if stack[-1] is None else (stack[-1],)
     heir = getattr(_own, "heir", None)
@@ -312,6 +494,10 @@ def _audit(event, args):
         name = _relative(args[0] if args[0] is not None else ".")
         for recording in _targets() if name else ():
             recording.folders.add(name)
+    elif event == "pickle.find_class" and args[0].split(".")[0] == PACKAGE.name:  # no code names the class it loads
+        file = _module(args[0].replace(".", "/"))
+        for recording in _targets() if file else ():
+            recording.named.setdefault(file, set()).add(args[1])
     elif event == "subprocess.Popen":
         command = args[1][0] if isinstance(args[1], (list, tuple)) and args[1] else args[0]
         if command is None and isinstance(args[1], str) and args[1].strip():
@@ -353,11 +539,17 @@ class _Importer:
 
             def exec_module(module):
                 with recording(callers=0) as used:
+                    used.alone = used.imports = True
                     run(module)
                 used.told = True
-                _imports[name] = used.names()
-                for outer in _targets():
-                    outer.add(_imports[name])
+                _imports[name] = names = used.names()
+                _follows.clear()
+                if (own := _relative(spec.origin)) in names["code"]:  # a generator written there is in what it gives
+                    ran = names["code"][own]
+                    names["code"][own] = [n for n in ran if n == TOP or not n.startswith("<")]
+                # not to the module that imports this one: what that one's own import ran and read stays apart
+                for outer in _targets([r for r in _own.stack if r is None or not r.imports]):
+                    outer.add(names)
 
             spec.loader.exec_module = exec_module
         return spec
@@ -398,6 +590,7 @@ class recording:
         self.covered = False  # a recording opened above it in its thread takes what happens there
         self.alone = False  # opened aside (beside other work, as the checks outside Python): its thread's work only
         self.told = False  # whether `names` has given the files imported before any recording
+        self.imports = False  # of an import (_Importer)
 
     def __enter__(self):
         global _before, _began
@@ -456,6 +649,8 @@ class recording:
         codes, named, code = self.codes, self.named, {}
         self.codes, self.named = set(), {}  # first: what runs meanwhile, here or in another thread, is for the next
         for c in codes:
+            if not c.co_flags & _FUNCTION and c.co_name != TOP:
+                continue  # a class body runs as its module is imported: the class counts where it is asked for
             file = _relative(c.co_filename)
             if file and file.endswith(".py") and c.co_filename != __file__:  # this file counts whole (_before)
                 code.setdefault(file, set()).add(c.co_qualname)
@@ -498,10 +693,16 @@ class recording:
             for file, found in names["code"].items():
                 if _source(file) != self.sources.get(file):
                     raise Changed(f"{file} changed while the work ran")
-                known, classes = _pieces(file)
-                code[file] = {
-                    p: known[p] for p in sorted({n if n == WHOLE else piece_of(n, known, classes) for n in found})
-                }
+                known, classes, _ = _pieces(file)
+                code[file] = {piece_of(n, known, classes) for n in found}
+            for file, found in (code := _reached(code)).items():
+                if _source(file) != self.sources.get(file):
+                    raise Changed(f"{file} changed while the work ran")
+                known = _pieces(file)[0]
+                code[file] = {p: known[p] for p in sorted(found)}
+                if seen := _at_import(file):  # a name it gives may come from what it read there
+                    names["files"] = seen["files"] | names["files"]
+                    names["folders"] = [*names["folders"], *seen["folders"]]
             _hand_on()
             files = set(names["files"]) - set(leave)
             for file in sorted(files - set(names["wrote"])):
@@ -576,17 +777,16 @@ def taken(record):
 
 
 def of(used):
-    """The record of what `used`, a recording opened inside the work of this thread and closed, used: the code that
-    ran in it with the top level of each of its files, whose constants its functions read (the files imported before
-    it opened count by those pieces, not whole), and what it read; `changed` tells when it no longer holds. The
-    recordings open in this thread are told all of it."""
+    """The record of what `used`, a recording opened inside the work of this thread and closed, used: the code that ran
+    in it and what that asks of top levels (the files imported before it opened count by those pieces, not whole), and
+    what it read; `changed` tells when it no longer holds. The recordings open in this thread are told all of it."""
     used.told = True
     record = used.record()
     used.told = True
     names = used.names()
     for outer in _targets():
         outer.add(names)
-    return {**record, "code": {file: {**pieces, TOP: _pieces(file)[0][TOP]} for file, pieces in record["code"].items()}}
+    return record
 
 
 def once(fn):
@@ -685,7 +885,8 @@ def changed(record, now=None):
         return ["format"]
     out = [name for name in ("python", "lock") if record[name] != now[name]]
     for file, found in record["code"].items():
-        out += [f"code {file} {piece}" for piece, was in found.items() if now["code"].get(file, {}).get(piece) != was]
+        moved = [piece for piece, was in found.items() if now["code"].get(file, {}).get(piece) != was]
+        out += [f"code {file} {piece.rstrip('=') or TOP}" for piece in moved]
     for section, word in (("files", "file"), ("folders", "folder"), ("paths", "path")):
         out += [f"{word} {name}" for name, was in record[section].items() if now[section].get(name) != was]
     # a result kept apart stands while its own record does: an edit to code that ran only where it was made counts too
