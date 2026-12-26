@@ -4,6 +4,7 @@ import json
 
 from PIL import Image, ImageDraw
 
+from . import parallel
 from .paths import BUILD
 
 SOURCES = (
@@ -55,15 +56,10 @@ def write_sheets(groups, out):
     """Numbered sheets of ROWS_PER_SHEET shots each, one group of (sources, shot names) after the other;
     sheets of an earlier run that this one did not write are removed."""
     out.mkdir(parents=True, exist_ok=True)
-    files = []
-    for sources, shots in groups:
-        for first in range(0, len(shots), ROWS_PER_SHEET):
-            sheet = _sheet(shots[first : first + ROWS_PER_SHEET], sources)
-            if sheet is None:
-                continue
-            path = out / f"contact_{len(files) + 1:02d}.png"
-            sheet.save(path)
-            files.append(path)
+    parts = [(shots[part], sources) for sources, shots in groups for part in parallel.runs(len(shots), ROWS_PER_SHEET)]
+    sheets = [sheet for sheet in parallel.tmap(lambda part: _sheet(*part), parts) if sheet]
+    files = [out / f"contact_{n:02d}.png" for n in range(1, len(sheets) + 1)]
+    parallel.tmap(lambda made: made[0].save(made[1]), zip(sheets, files))
     for stale in set(out.glob("contact_*.png")) - set(files):
         stale.unlink()
     return files
