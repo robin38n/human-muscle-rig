@@ -36,7 +36,6 @@ SOURCES = {
         "bytes": 49_357,
     },
 }
-LICENSE = "CC BY 4.0"
 ATTRIBUTION = "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International"
 
 

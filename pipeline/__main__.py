@@ -175,7 +175,6 @@ def _run(args):
         verify.run(
             blender=args.blender,
             only=args.only,
-            list_checks=args.list_checks,
             measure_record=not args.no_record,
         )
     elif args.stage == "all":

@@ -124,11 +124,16 @@ def tiny_model():
     """A column skinned to a three-joint chain, in one layer."""
     sk = chain_skeleton()
     V, F = box((-0.05, 0.0, -0.05), (0.05, 0.9, 0.05))
+    N = V / np.linalg.norm(V, axis=1, keepdims=True).clip(1e-9)
+    return _muscles(sk, V, F, N, np.where(V[:, 1] > 0.5, 2, 0))
+
+
+def _muscles(sk, V, F, N, joint):
+    """A model of one muscle layer, each vertex following its `joint` alone."""
     joints = np.zeros((len(V), 4), np.uint16)
     weights = np.zeros((len(V), 4), np.float32)
-    joints[:, 0] = np.where(V[:, 1] > 0.5, 2, 0)
+    joints[:, 0] = joint
     weights[:, 0] = 1.0
-    N = V / np.linalg.norm(V, axis=1, keepdims=True).clip(1e-9)
     cell = np.full(len(V), 128, np.uint16)
     occlusion = np.ones(len(V), np.float32)
     layer = model.Layer("muscles", V.astype(np.float32), N.astype(np.float32), model.uv_for(cell, occlusion), joints,
@@ -165,12 +170,4 @@ def armed_model():
         Js.append(np.full(len(Vs[-1]), joint))
         offset += len(Vs[-1])
     V = np.concatenate(Vs)
-    joints = np.zeros((len(V), 4), np.uint16)
-    joints[:, 0] = np.concatenate(Js)
-    weights = np.zeros((len(V), 4), np.float32)
-    weights[:, 0] = 1.0
-    cell = np.full(len(V), 128, np.uint16)
-    occlusion = np.ones(len(V), np.float32)
-    layer = model.Layer("muscles", V.astype(np.float32), V.astype(np.float32), model.uv_for(cell, occlusion), joints,
-                        weights, np.concatenate(Fs).astype(np.uint32), cell, occlusion)  # fmt: skip
-    return model.Model(sk, {"muscles": layer}, [])
+    return _muscles(sk, V, np.concatenate(Fs), V, np.concatenate(Js))

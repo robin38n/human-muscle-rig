@@ -122,11 +122,6 @@ def imap(fn, items, setup=None, args=()):
     is being recorded (trace), the workers record what they run and read, and it is added to the caller's.
     """
     items = list(items)
-    if jobs() == 1 or len(items) < 2:
-        if setup is not None:
-            setup(*args)
-        yield from map(fn, items)
-        return
     with Pool(setup, args, max_workers=len(items)) as pool:
         yield from pool.imap(fn, items)
 

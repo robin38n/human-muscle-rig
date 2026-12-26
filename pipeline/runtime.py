@@ -105,8 +105,8 @@ def stale():
 def _run_subtasks(tasks, log, *, max_workers=4, prepare=None):
     """Each task (`_task`) as `_run` runs it, kept while what it reads is as it was (kept.result; a task that passed
     only); those that do not stand at once, after `prepare`."""
-    if _stale(tasks) and prepare is not None and not prepare():
-        return False
+    if prepare is not None and _stale(tasks):
+        prepare()
 
     def _exec(task):
         name, cmd, given, made = task

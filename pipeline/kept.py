@@ -77,13 +77,9 @@ def key(*values):
     return digest.hexdigest()
 
 
-def _stamp(name, body):
-    return build_of(body) / "kept" / f"{name}.json"
-
-
 def where(name, body=BODY):
     """The stamp of the result kept by `name`."""
-    return _stamp(name, body)
+    return build_of(body) / "kept" / f"{name}.json"
 
 
 def _relative(path):
@@ -160,7 +156,7 @@ def _read(*given):
 def why(name, *given, made=(), body=BODY):
     """Why the result `name` does not stand for these values and files (`result`), or None; without taking it."""
     with trace.aside():
-        return _why(_stamp(name, body), key(*given), made)[0]
+        return _why(where(name, body), key(*given), made)[0]
 
 
 def stands(name, *given, made=(), body=BODY):
@@ -171,19 +167,19 @@ def stands(name, *given, made=(), body=BODY):
 def value(name, body=BODY):
     """The value kept beside the result `name`, as it is: for one that `why` finds standing."""
     with trace.aside():
-        return pickle.loads(_stamp(name, body).with_suffix(".pkl").read_bytes())
+        return pickle.loads(where(name, body).with_suffix(".pkl").read_bytes())
 
 
 def ran(name, body=BODY):
     """How much the last ask for the result `name` in this process made rather than took as kept: 1 or 0 for
     `result` and `file`, the items measured for `each`."""
-    return _ran.get(_stamp(name, body), 0)
+    return _ran.get(where(name, body), 0)
 
 
 def result(name, make, *given, made=(), keep=None, body=BODY):
     """`make()`, kept by `name` while the values `given` and what `make` read and ran are as they were, and the files
     `made`, which `make` writes, are those it wrote. `keep(value)`: whether to keep a value (all by default)."""
-    stamp = _stamp(name, body)
+    stamp = where(name, body)
     with trace.aside():
         hashed = key(*given)
         why, held = _why(stamp, hashed, made)
@@ -230,7 +226,7 @@ def each(name, measure, items, *given, prune=False, body=BODY):
     """The value of each item, kept per item (by its `key`) in the store `name` while the values `given` and what
     measuring read and ran are as they were: `measure([item])` gives the values of the items not yet kept, in their
     order. `prune`: the store keeps these items only."""
-    stamp, keys = _stamp(name, body), [key(item) for item in items]
+    stamp, keys = where(name, body), [key(item) for item in items]
     with trace.aside():
         hashed = key(*given)
         why, held = _why(stamp, hashed)
@@ -262,7 +258,7 @@ def apart(name, work, made, log=print, body=BODY, *, given=(), leave=(), tight=F
     for (paths.py), whose folder holds the files. `tight`: on macOS, that what the work frees goes back to the system
     at once instead of being held for what comes next: less than half the memory, but slower where large arrays come and
     go. Returns whether the work ran."""
-    stamp = _stamp(name, body)
+    stamp = where(name, body)
     with trace.aside():
         hashed = key(*given)
         why, held = _why(stamp, hashed, made)
@@ -308,7 +304,7 @@ def recorded(name, used, made, *given, value=None, leave=(), body=BODY):
     """Keep what the recording `used`, open since its process began, made so far: the files `made`, from the values
     `given`, with `value` beside them. For work that takes what ran before it in its process, which a recording of its
     own would not see (the renders and checks of `pipeline all`); `leave`: files it reads that are no input of it."""
-    stamp = _stamp(name, body)
+    stamp = where(name, body)
     try:
         record = used.record(leave=[_relative(p) for p in leave])
     except trace.Changed as why:

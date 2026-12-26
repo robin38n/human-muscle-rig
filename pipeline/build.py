@@ -185,13 +185,13 @@ def _meshopt_tool():
     ]
 
 
-def _cached_file(filename, writer, *given, out=DIST):
-    """`out`/`filename` as `writer(path)` makes it from the values `given`, kept in build/artifacts/ (kept.file) and
-    written to `out` only where it differs there. Returns the kept file."""
+def _cached_file(filename, writer, *given):
+    """`filename` of dist/ as `writer(path)` makes it from the values `given`, kept in build/artifacts/ (kept.file)
+    and written to dist/ only where it differs there. Returns the kept file."""
     cached = kept.file(f"artifacts/{filename}", BUILD / "artifacts" / filename, writer, *given)
     with trace.aside():
         made = cached.read_bytes()
-    _write_if_changed(out / filename, made)
+    _write_if_changed(DIST / filename, made)
     return cached
 
 
