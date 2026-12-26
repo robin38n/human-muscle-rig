@@ -1,5 +1,6 @@
 """Assemble the model: both body sides, four layers, skin weights, palette coordinates."""
 
+import functools
 import pickle
 from dataclasses import dataclass, field
 
@@ -224,7 +225,10 @@ def _assemble(log):
         parts = [((sid, key), V, F) for sid in spec.get("muscles", [name]) for key, V, F in meshes[sid]]
         under = [(V, F, carried_by((sid, key), V)) for sid in spec["under"] for key, V, F in meshes[sid]]
         W = np.concatenate([evened[part] for part, *_ in parts])
-        W = laid.weights(skeleton, spec, [(V, F) for _, V, F in parts], W, under, meshes, matrices)
+        ends = {sid: meshes[sid] for end in spec["ends"] for sid in end["bones"]}
+        given = spec, [(V, F) for _, V, F in parts], W, under, ends, matrices
+        search = functools.partial(laid.weights, skeleton, *given)
+        W = kept.result(f"laid/{name}", search, *given, skeleton.names, skeleton.chains)  # all it asks the skeleton
         evened |= _split(parts, W)
         log(f"laid over what is beneath: {name}, {len(W)} points in {len(matrices)} poses")
 
