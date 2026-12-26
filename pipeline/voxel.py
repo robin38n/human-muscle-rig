@@ -146,12 +146,16 @@ def surface(V, F, grid):
 def sdf(occ, h, smooth=0.8, reach=np.inf, depth=np.inf):
     """Signed distance (positive outside) from an occupancy grid, lightly smoothed. Voxels further than `reach` voxels
     outside or `depth` inside count as just beyond that."""
-    outside = np.minimum(distance(occ, reach), reach + 1) - 0.5
-    inside = np.minimum(distance(~occ, depth), depth + 1) - 0.5
-    d = np.where(occ, -inside, outside)
+    d, inside = distance(occ, reach), distance(~occ, depth)
+    for side, last in ((d, reach + 1), (inside, depth + 1)):  # over themselves: of a body each takes 1.5 GB
+        np.minimum(side, last, out=side)
+        side -= 0.5
+    np.negative(inside, out=d, where=occ)
+    del inside, side
     if smooth:
         d = smoothed(d, smooth)
-    return (d * h).astype(np.float32)
+    d *= h
+    return d.astype(np.float32)
 
 
 def felt(sigma):
