@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { VISION, distance, hex } from "../vision";
+import { VISION, distance, hex, luminance } from "../vision";
 import { built } from "./built";
 import { HIGHLIGHT } from "./palette";
 import { ROLES, ROLE_COLORS, ROLE_LIGHT, atWorkRamp, intensities, roleColor, roleColors } from "./roles";
@@ -10,13 +10,6 @@ const STEPS = Array.from({ length: 21 }, (_, i) => i / 20); // intensities from 
 const ACTIVATION = ROLES.filter((r) => r !== "stretched");
 // the pipeline's shots (run it first); the test of their colours skips without them
 const shots: { roleColors: Record<string, unknown> } | null = built("build/verify/shots.json");
-
-/** Relative luminance of an sRGB colour. */
-const luminance = (rgb: readonly number[]) =>
-  rgb
-    .map((c) => c / 255)
-    .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
-    .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
 
 describe("role colours", () => {
   it.each(Object.entries(VISION))("differ from each other with %s", (_, vision) => {

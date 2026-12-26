@@ -38,6 +38,9 @@ const reference: {
 
 const quats = (rotations: Quat[]) => rotations.map((q) => new THREE.Quaternion(...q).normalize());
 const plane = (y: number): HoldTarget => ({ kind: "plane", prop: "floor", point: [0, y, 0], normal: [0, 1, 0] });
+const bar: HoldTarget = { kind: "line", prop: "bar", point: [0, 2.3, 0], axis: [1, 0, 0] };
+const twins = (angles: Angles): Angles =>
+  Object.fromEntries(Object.entries(angles).flatMap(([joint, a]) => [`${joint}_r`, `${joint}_l`].map((j) => [j, a])));
 
 describe.skipIf(!meta)("holds on the built model", () => {
   if (!meta) return;
@@ -72,7 +75,6 @@ describe.skipIf(!meta)("holds on the built model", () => {
       thigh_r: { flexion: 90 },
       thigh_l: { flexion: 90 },
     });
-    const bar: HoldTarget = { kind: "line", prop: "bar", point: [0, 2.3, 0], axis: [1, 0, 0] };
     const segments = segmentsOf(meta!, rig);
     const centre = ({ turn, root }: { turn: THREE.Quaternion; root: Vec3 }) =>
       centreOfMass(segments, rig.world(turned(q, turn), root));
@@ -98,7 +100,6 @@ describe.skipIf(!meta)("holds on the built model", () => {
 
   it("keeps a hold that a translation meets without turning, and turns where it does not", () => {
     const q = rig.solve({ thigh_r: { flexion: 40 } });
-    const bar: HoldTarget = { kind: "line", prop: "bar", point: [0, 2.3, 0], axis: [1, 0, 0] };
     const hang = holds.pose(q, { palm_r: bar, palm_l: bar });
     expect(hang.turn.equals(new THREE.Quaternion())).toBe(true);
     const floor = plane(0);
@@ -115,18 +116,6 @@ describe.skipIf(!meta)("holds on the built model", () => {
 
   it("rests the heel of the palm on top of a bar and rolls a hand in the false grip over it at its angle to the bar", () => {
     // the poses of tests/data/muscle_up.yaml without legs and head (ADR 30)
-    const bar: HoldTarget = { kind: "line", prop: "bar", point: [0, 2.3, 0], axis: [1, 0, 0] };
-    const sides = (angles: Angles): Angles =>
-      Object.fromEntries(
-        Object.entries(angles).flatMap(([j, a]) =>
-          j === "root"
-            ? [[j, a]]
-            : [
-                [`${j}_r`, a],
-                [`${j}_l`, a],
-              ],
-        ),
-      );
     const written: Angles[] = [
       { upper_arm: { abduction: 160, flexion: 10 }, radius: { supination: -5 }, hand: { flexion: 55, deviation: -15 } },
       {
@@ -153,7 +142,7 @@ describe.skipIf(!meta)("holds on the built model", () => {
         hand: { flexion: -32.3, deviation: 8.8 },
       },
     ];
-    const keys = written.map((angles) => rig.solve(sides(angles)));
+    const keys = written.map(({ root, ...rest }) => rig.solve({ root, ...twins(rest) }));
     const offBar = (p: THREE.Vector3) => Math.hypot(p.y - 2.3, p.z);
     const support = holds.pose(keys[3], { palm_heel_r: bar, palm_heel_l: bar });
     const onTop = rig.world(turned(keys[3], support.turn), support.root);
@@ -267,13 +256,12 @@ describe.skipIf(!meta)("holds on the built model", () => {
 describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
   if (!meta || !reference) return;
   const rig = new Rig(meta);
-  const surfaces = reference?.surfaces ?? {};
+  const surfaces = reference!.surfaces;
   const holds = new Holds(meta!, rig, (name) => surfaces[name]);
 
   const worst = (a: THREE.Quaternion[], b: Quat[]) => Math.max(...quats(b).map((r, j) => degrees(a[j], r)));
 
   it("places every held pose, and bends the legs that reach", () => {
-    expect(Object.keys(reference!.poses).length).toBeGreaterThan(0);
     expect(Object.values(reference!.poses).some((pose) => pose.reach)).toBe(true);
     for (const [name, pose] of Object.entries(reference!.poses)) {
       const q = quats(pose.rotations);
@@ -418,8 +406,6 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     const clip = { rotations, holds: [{ time: 0, hold }], lift: [0, 0], reach: [{ time: 0, reach }] };
     return [...clipFrames(holds, clip)][1];
   };
-  const twins = (angles: Angles): Angles =>
-    Object.fromEntries(Object.entries(angles).flatMap(([joint, a]) => [`${joint}_r`, `${joint}_l`].map((j) => [j, a])));
 
   it("solves root and limbs from where the limbs reached alone: hands and feet flat, then the elbows bent 30°", () => {
     const straight = {
@@ -462,7 +448,6 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
       hand: { flexion: 2.9, deviation: -18.8 },
       foot: { dorsiflexion: -20 },
     });
-    const bar: HoldTarget = { kind: "line", prop: "bar", point: [0, 2.3, 0], axis: [1, 0, 0] };
     const bent = { ...hang, upper_arm_r: { flexion: 240, rotation: 60 }, forearm_r: { flexion: 150 } };
     expect(() => second(hang, bent, { palm_r: bar, palm_l: bar }, ["upper_arm_r", "upper_arm_l"])).toThrow(
       /frame 1\): upper_arm_r cannot reach: palm_r ends \d+\.\d mm off/,

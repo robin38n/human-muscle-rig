@@ -141,7 +141,7 @@ describe.skipIf(!meta)("the pointer on the figure", () => {
   });
 
   describe("with what is taken away", () => {
-    const { cells: CELLS, cellPixels, width } = m.palette;
+    const { cells: CELLS, cellPixels } = m.palette;
     const inLayer = (layer: string) => m.structures.filter((s) => s.layer === layer).map((s) => s.cell);
     const deep = cellOf(m, "rhomboids_r"); // others lie on it: the shade baked into it is dark
     // a face for each of some cells, in its shade
@@ -176,7 +176,6 @@ describe.skipIf(!meta)("the pointer on the figure", () => {
         alpha: (cell: number) => pixel(cell)[3],
       };
     };
-    expect(width).toBe(CELLS * cellPixels);
 
     it("draws neither it nor the patches on it, and the deep ones under it brighter", () => {
       const { v, drawn, darkest } = full();

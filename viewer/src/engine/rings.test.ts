@@ -40,7 +40,11 @@ describe("rings (pipeline/props.py Prop.grip and Prop.held)", () => {
       const reach = 2 * 0.104 * Math.cos(phi) + Math.sqrt(0.25 - (2 * 0.104 * Math.sin(phi)) ** 2);
       expect(v(moved.point).distanceTo(v(RING.at))).toBeCloseTo(reach, 12);
     }
-    expect(ringHold(holds, [RING], 0.5)!.palm_r).toEqual({ ...to, from: undefined, point: expect.anything() });
+    expect(ringHold(holds, [RING], 0.5)!.palm_r).toEqual({
+      ...to,
+      from: undefined,
+      point: to.point.map((x) => expect.closeTo(x, 12)),
+    });
     expect(ringTargets(holds.slice(0, 1), [RING], 7)).toEqual({}); // a ring that does not move
   });
 

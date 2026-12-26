@@ -450,6 +450,15 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect([v.figure.setups.get("pullup_bar")!.visible, view.state.dirty]).toEqual([true, true]);
   });
 
+  const reopensAsMade = (v: Viewer, saved: { text: string; name: string }) => {
+    const other = posed().v;
+    other.figure.motion.openFile(saved.text, saved.name);
+    const again = other.figure.opened!.clips.find((c) => c.name === "my_clip")!;
+    expect(again.frames.rotations).toEqual(v.maker.made!.frames.rotations);
+    expect(again.holds).toEqual(v.maker.made!.holds);
+    expect(again.frames.reach).toEqual(v.maker.made!.frames.reach);
+  };
+
   it("saves the clip and its poses into the file, which opens again with the same clip", async () => {
     const { v } = posed();
     squat(v);
@@ -463,11 +472,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(v.maker.making).not.toBeNull(); // still making it
     await expect(saved.text).toMatchFileSnapshot("../../../tests/data/viewer-clip.motion.json");
 
-    const other = posed().v;
-    other.figure.motion.openFile(saved.text, saved.name);
-    const again = other.figure.opened!.clips.find((c) => c.name === "my_clip")!;
-    expect(again.frames.rotations).toEqual(v.maker.made!.frames.rotations);
-    expect(again.holds).toEqual(v.maker.made!.holds);
+    reopensAsMade(v, saved);
     // an own pose is not saved while a clip is made, and a file of its own takes the clip's name
     v.maker.goToKey(1);
     v.figure.own.setAngle("spine_02", "flexion", 5);
@@ -487,12 +492,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
       ["upper_arm"],
     ]);
     await expect(saved.text).toMatchFileSnapshot("../../../tests/data/viewer-arms.motion.json");
-    const other = posed().v;
-    other.figure.motion.openFile(saved.text, saved.name);
-    const again = other.figure.opened!.clips.find((c) => c.name === "my_clip")!;
-    expect(again.frames.rotations).toEqual(v.maker.made!.frames.rotations);
-    expect(again.holds).toEqual(v.maker.made!.holds);
-    expect(again.frames.reach).toEqual(v.maker.made!.frames.reach);
+    reopensAsMade(v, saved);
   });
 
   it("saves a clip whose right hand is let go at a key, lifted and set down again, which opens again with the same clip", async () => {
@@ -532,12 +532,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
       undefined,
     ]);
     await expect(saved.text).toMatchFileSnapshot("../../../tests/data/viewer-letgo.motion.json");
-    const other = posed().v;
-    other.figure.motion.openFile(saved.text, saved.name);
-    const again = other.figure.opened!.clips.find((c) => c.name === "my_clip")!;
-    expect(again.frames.rotations).toEqual(v.maker.made!.frames.rotations);
-    expect(again.holds).toEqual(v.maker.made!.holds);
-    expect(again.frames.reach).toEqual(v.maker.made!.frames.reach);
+    reopensAsMade(v, saved);
   });
 
   it("goes on with a clip of the file or the examples, shown on as made, and back to the file's when it ends", async () => {

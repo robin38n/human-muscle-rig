@@ -5,7 +5,7 @@ import { type DebugState, nameOf } from "../debug";
 import type { MotionFile, Vec3 } from "../engine/meta";
 import type { Viewer } from "../state.svelte";
 import { readLibrary } from "./files";
-import { bone, examples, meta, rebuilt, stubBrowser, surfaces, viewer } from "./harness";
+import { FEMALE, bone, examples, meta, rebuilt, stubBrowser, surfaces, viewer } from "./harness";
 
 stubBrowser();
 
@@ -158,12 +158,11 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", { tim
     v.setTab("joints");
     expect("body" in JSON.parse(v.figure.motion.saveFile().text)).toBe(false);
     // the male metadata serves: what counts is the body the viewer is told it shows
-    const body = { id: "female" as const, metadata: "human-muscle-rig.female.json" };
     const library = [
       { name: "his.json", text },
       { name: "hers.json", text: hers },
     ];
-    const shown = { body, motion: examples!, surface: (name: string) => surfaces![name], library };
+    const shown = { body: FEMALE, motion: examples!, surface: (name: string) => surfaces![name], library };
     const { v: her } = viewer(m, "full", new Map(), shown);
     expect(her.figure.motion.library.map((s) => s.problem)).toEqual([
       "written on the male body, shown is the female one",

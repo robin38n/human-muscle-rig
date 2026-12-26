@@ -21,7 +21,7 @@ import { type Own, based, checked, formatFile, holdSpec, open, spelled, withPose
 import { type Angles, Rig, fromRotations } from "./rig";
 
 // Motion files in the viewer: read as the pipeline reads them, opened on top of the examples, and the own pose saved
-// into them. The tests on the built model skip without it (dist/, build/verify/).
+// into them. The tests on the built model skip without it (unreleased/dist/, build/verify/).
 const surfaces = restedSurfaces();
 const ports: PortsFile | null = shipped(meta?.files.ports);
 
@@ -127,7 +127,10 @@ describe("reading a motion file", () => {
     ['{"poses": {"a": {"public": true}}}', "poses/a: unknown entry 'public'"],
     ['{"poses": {"a": {"hold": {"palm": "bar"}}}}', "poses/a/hold/palm"],
     ['{"clips": {"c": {"keys": [[0, "a"], [1, "a"]]}}}', "clips/c/keys/0"],
-    ['{"clips": {"c": {"check_at": [1], "keys": [{"time": 0, "pose": "a"}, {"time": 1, "pose": "a"}]}}}', "c"],
+    [
+      '{"clips": {"c": {"check_at": [1], "keys": [{"time": 0, "pose": "a"}, {"time": 1, "pose": "a"}]}}}',
+      "clips/c: unknown entry 'check_at'",
+    ],
     ['{"poses": {"Big": {}}}', "'Big' is no name"],
     ['{"setups": {"s": {"props": [{"id": "floor", "kind": "box", "at": [0, 0, 0], "size": [1, 1, 1]}]}}}', "id"],
     ['{"setups": {"s": {"props": [{"id": "c", "kind": "cylinder", "at": [0, 0, 0], "axis": "w"}]}}}', "props/0"],

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { meta } from "./built";
 import type { Meta } from "./meta";
 import { Rig, fromRotations } from "./rig";
-import { drag, gripOf, handlePoint, handles, setGrip } from "./solver";
+import { drag, handlePoint, handles } from "./solver";
 
 const deg = (rad: number) => (rad * 180) / Math.PI;
 const misfit = (a: THREE.Quaternion, b: THREE.Quaternion) => 1 - Math.abs(a.dot(b));
@@ -224,15 +224,9 @@ describe.skipIf(!meta)("rig on the built model", () => {
 
   it("stops at the limit when the target is out of reach", () => {
     const knee = handles(rig).find((h) => h.id === "knee_r")!;
-    const far = new THREE.Vector3(0, 5, 3);
+    const far = new THREE.Vector3(0, 5, 0.8);
     const angles = drag(rig, {}, [0, 0, 0], knee, far, 60);
     const [, hi] = rig.limit(rig.index.get("thigh_r")!, "flexion");
-    expect(angles.thigh_r.flexion).toBeLessThanOrEqual(hi);
-  });
-
-  it("closes and reads back the grip", () => {
-    const wrist = handles(rig).find((h) => h.id === "wrist_l")!;
-    expect(wrist.grip.length).toBeGreaterThan(0);
-    expect(gripOf(rig, setGrip(rig, {}, wrist.grip, 0.6), wrist.grip)).toBeCloseTo(0.6, 6);
+    expect(angles.thigh_r.flexion).toBe(hi);
   });
 });

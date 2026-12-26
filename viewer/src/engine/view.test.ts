@@ -44,7 +44,7 @@ const TARGET = new THREE.Vector3(0, 0.88, 0); // the camera looks here from the 
 const near = (place: number[]) => place.map((x) => expect.closeTo(x, 6));
 
 describe("the view with two panes", () => {
-  it("draws once over the whole canvas, as before", () => {
+  it("draws once over the whole canvas", () => {
     const view = made(1000, 800);
     view.render();
     expect(draws).toHaveLength(1);

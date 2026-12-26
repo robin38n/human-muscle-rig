@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { meta } from "../engine/built";
 import type { Handle } from "../engine/solver";
-import { VISION, distance } from "../vision";
+import { HIGHLIGHT } from "../engine/palette";
+import { VISION, distance, hex } from "../vision";
 import { TABLES } from "../i18n";
 import { HANDLE_COLORS, STARTS, cmRange, handleColor, jointRows, moved, nearest, placeText, toCm } from "./joints";
 
 describe("handle colours", () => {
-  const ACCENT = "#d63026"; // --accent in app.css: the highlight on the figure
   const kinds = Object.entries(HANDLE_COLORS);
 
   it.each(Object.entries(VISION))("differ from each other and from the highlight with %s", (_, vision) => {
     for (const [i, [kind, color]] of kinds.entries()) {
-      expect(distance(color, ACCENT, vision), `${kind} and the highlight`).toBeGreaterThan(0.1);
+      expect(distance(color, hex(HIGHLIGHT), vision), `${kind} and the highlight`).toBeGreaterThan(0.1);
       for (const [other, otherColor] of kinds.slice(i + 1)) {
         expect(distance(color, otherColor, vision), `${kind} and ${other}`).toBeGreaterThan(0.1);
       }

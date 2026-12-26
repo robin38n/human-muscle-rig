@@ -321,7 +321,7 @@ describe.skipIf(!meta)("places on the built model", () => {
   });
 
   it("puts the right hand to the right and the left hand to the left of a standing figure", () => {
-    const pose = meta!.poses.stand ?? meta!.poses.rest;
+    const pose = meta!.poses.stand;
     const world = rig.world(fromRotations(rig, pose.rotations), pose.rootTranslation);
     expect(placeOf(rig, world, byId.wrist_r).side).toBeLessThan(-0.1);
     expect(placeOf(rig, world, byId.wrist_l).side).toBeGreaterThan(0.1);

@@ -67,7 +67,11 @@ describe("the outline of a figure", () => {
     const { max, min } = new THREE.Box3().setFromPoints(
       Outline.bare(meta!).points(whole.world(fromRotations(whole, {}))),
     );
-    expect(max.y - min.y).toBeGreaterThan(1.6);
+    const height = (name: string) => meta!.joints.find((j) => j.name === name)!.position[1];
+    const { joint, offset } = meta!.anchors.crown;
+    expect([min.y, max.y]).toEqual(
+      [height("toes_r") - 0.06, height(joint!) + offset![1]].map((y) => expect.closeTo(y, 6)),
+    );
   });
 });
 

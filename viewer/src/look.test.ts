@@ -5,7 +5,7 @@ import { STAGE, THEMES, TONES } from "./engine/backdrop";
 import { INK, PAPER } from "./engine/mass";
 import { ROLE_COLORS, ROLE_LIGHT } from "./engine/roles";
 import { REFERENCE, remember, resolveTheme, startScene, startTheme, stateLook } from "./look";
-import { VISION, distance } from "./vision";
+import { VISION, distance, luminance } from "./vision";
 
 function storage(entries: Record<string, string> = {}) {
   const map = new Map(Object.entries(entries));
@@ -116,10 +116,6 @@ function rgb(color: string, ground?: Rgb): Rgb {
 
 /** WCAG contrast ratio of two colours. */
 function contrast(a: Rgb, b: Rgb) {
-  const luminance = (color: Rgb) => {
-    const [r, g, b] = color.map((c) => c / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }

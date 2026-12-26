@@ -20,10 +20,13 @@ export const VISION = {
   ],
 };
 
-const linear = (hex: string) =>
-  [1, 3, 5]
-    .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+const linear = (v: number) => {
+  const c = v / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+
+/** Relative luminance of an sRGB colour. */
+export const luminance = ([r, g, b]: readonly number[]) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 
 function oklab([r, g, b]: number[]) {
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
@@ -40,7 +43,7 @@ function oklab([r, g, b]: number[]) {
 export function distance(a: string, b: string, vision: number[][]) {
   const clamp = (v: number) => Math.min(1, Math.max(0, v));
   const seen = (hex: string) => {
-    const [r, g, b] = linear(hex);
+    const [r, g, b] = [1, 3, 5].map((i) => linear(parseInt(hex.slice(i, i + 2), 16)));
     return oklab(vision.map((row) => clamp(row[0] * r + row[1] * g + row[2] * b)));
   };
   const [p, q] = [seen(a), seen(b)];

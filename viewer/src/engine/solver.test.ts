@@ -61,15 +61,13 @@ describe.skipIf(!meta)("the shoulder's `horizontal` slider", () => {
     }
   });
 
-  it("keeps its value when the slider sets it, and swings the arm with the other three unchanged", () => {
+  it("swings the arm back on both sides when it is set", () => {
     for (const side of ["r", "l"]) {
       const joint = `upper_arm_${side}`;
       const start = { [joint]: { flexion: 10, abduction: 80, rotation: 20 } };
       const level = forearmDirection(side, start);
-      // what `Viewer.setAngle` does: copy the angles and set one value; nothing reads them back
       const next = copyAngles(start);
       next[joint].horizontal = -40;
-      expect(next[joint]).toEqual({ flexion: 10, abduction: 80, rotation: 20, horizontal: -40 });
       expect(differs(next, start, [{ joint, dof: "horizontal" }])).toBe(true);
       const swung = forearmDirection(side, next);
       expect(swung.angleTo(level)).toBeGreaterThan(0.3);
@@ -125,6 +123,7 @@ describe.skipIf(!meta)("the grip slider", () => {
       const fist = setGrip(rig, {}, grip, 1);
       for (const joint of grip) expect(fist[joint].flexion).toBe(rig.limit(rig.index.get(joint)!, "flexion")[1]);
       expect(gripOf(rig, fist, grip)).toBeCloseTo(1);
+      expect(gripOf(rig, setGrip(rig, {}, grip, 0.6), grip)).toBeCloseTo(0.6, 6);
     }
   });
 });

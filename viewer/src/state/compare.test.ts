@@ -26,8 +26,7 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
       [0, ["full"], []],
       [1, [], ["full"]], // each pane draws its body's figure only
     ]);
-    const shown = (o: object) => (o as { visible: boolean }).visible;
-    expect(Object.values(her().models).some((f) => shown(f!.scene))).toBe(false); // in its pane only
+    expect(Object.values(her().models).some((f) => f!.scene.visible)).toBe(false); // in its pane only
     await his.v.setCompareBodies(false);
     expect([his.v.compareBodies, his.v.beside, hers.on(), hers.figures.full.scene.parent]).toEqual([false, null, [], null]); // prettier-ignore
     await his.v.setCompareBodies(true); // there at once

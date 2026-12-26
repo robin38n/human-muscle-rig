@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEGREES, METRES, built, degrees, examples, meta, quat } from "./built";
+import { DEGREES, METRES, built, degrees, examples, meta, metres, quat } from "./built";
 import { type Skin, Holds } from "./holds";
 import {
   type Making,
@@ -211,8 +211,7 @@ describe.each(FIXTURES)("%s saved by the viewer, as the pipeline bakes it", (fix
           const given = reference.rotations[rig!.joints[j].name];
           off = Math.max(off, degrees(q, quat(given?.[f] ?? [0, 0, 0, 1])));
         });
-        const [a, b] = [clip.frames.rootTranslation[f], reference.rootTranslation[f]];
-        away = Math.max(away, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));
+        away = Math.max(away, metres(clip.frames.rootTranslation[f], reference.rootTranslation[f]));
       });
       expect(off, clip.name).toBeLessThan(DEGREES);
       expect(away, clip.name).toBeLessThan(METRES);

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Vec3 } from "../engine/meta";
 import { currentPose } from "../engine/model";
 import { seen, spanFor } from "../engine/sight";
-import { FEMALE, MALE, bone, examples, figureParts, meta, running, stubBrowser, surfaces, viewer } from "./harness";
+import { FEMALE, MALE, bone, figureParts, meta, running, stubBrowser, viewer } from "./harness";
 
 // What is chosen while the viewer draws its frames: the figure goes there from where it is, and the view with it
 // (Viewer.#go, Figure.pass). The way itself is engine/passage.test.ts's.
@@ -301,7 +301,7 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     expect(v.figure.arrived).toBe(1);
   });
 
-  it.skipIf(!examples || !surfaces)("goes there on both bodies side by side, together", async () => {
+  it("goes there on both bodies side by side, together", async () => {
     const hers = figureParts(m, "full", setups(), { body: FEMALE });
     const w = viewer(m, "full", setups(), { body: MALE, bodies: [MALE, FEMALE], openOther: async () => hers.parts });
     const frame = running(w);

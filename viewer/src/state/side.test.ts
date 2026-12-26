@@ -1,18 +1,15 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import type { Body } from "../bodies";
 import type { DebugState } from "../debug";
 import type { Meta, Pose, PropSpec } from "../engine/meta";
 import { Mirror } from "../engine/mirror";
 import { currentPose } from "../engine/model";
-import { examples, figureParts, meta, rebuilt, stubBrowser, surfaces, viewer } from "./harness";
+import { FEMALE, MALE, examples, figureParts, meta, rebuilt, stubBrowser, surfaces, viewer } from "./harness";
 
 // The other side of what is shown (Viewer.setOtherSide): its mirror image in everything that reads the shown pose. The
 // image itself is engine/mirror.test.ts's.
 stubBrowser();
 
-const MALE: Body = { id: "male", metadata: "human-muscle-rig.json" };
-const FEMALE: Body = { id: "female", metadata: "human-muscle-rig.female.json" };
 const across = (p: THREE.Vector3) => new THREE.Vector3(-p.x, p.y, p.z);
 
 describe.skipIf(!meta)("the other side", () => {

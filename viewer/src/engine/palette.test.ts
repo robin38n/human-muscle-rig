@@ -13,8 +13,8 @@ const meta = {
 } as unknown as Meta;
 
 // RGBA of cell `c`, shade row `r`, first pixel.
-function pixel(data: Uint8Array, c: number, r: number) {
-  const i = (r * meta.palette.width + c * meta.palette.cellPixels) * 4;
+function pixel(data: Uint8Array, c: number, r: number, palette = meta.palette) {
+  const i = (r * palette.width + c * palette.cellPixels) * 4;
   return [...data.slice(i, i + 4)];
 }
 
@@ -120,10 +120,7 @@ function painted(options: Options) {
   const texture = createPaletteTexture(patched.palette);
   paintPalette(texture, patched, options);
   const data = texture.image.data as Uint8Array;
-  return (c: number, r = 2) => {
-    const i = (r * patched.palette.width + c * patched.palette.cellPixels) * 4;
-    return [...data.slice(i, i + 4)];
-  };
+  return (c: number, r = 2) => pixel(data, c, r, patched.palette);
 }
 
 const roles = (given: Parameters<typeof roleColors>[0]) => ({
