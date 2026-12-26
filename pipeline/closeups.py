@@ -145,7 +145,7 @@ def render(listed, log=print):
                 raise RuntimeError(f"rkcheck on the {variant} model: {result.stdout[-2000:]}{result.stderr[-2000:]}")
             list(parallel.imap(_jpeg, [folder / f"{s['name']}.png" for s in shots[variant]]))
 
-        given = (usdz, meta_path, binary, shots[variant], spec["size"], spec["roleColors"])
+        given = (usdz, meta_path, binary, shots[variant], looks)
         made = [folder / f"{s['name']}.jpg" for s in shots[variant]]
         kept.result(f"closeups/{variant}", draw, *given, made=made)
         seconds[variant] = time.time() - start if ran else 0.0

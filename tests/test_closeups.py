@@ -5,7 +5,7 @@ import json
 import numpy as np
 import pytest
 
-from pipeline import build, closeups, pose
+from pipeline import build, closeups, kept, pose
 from pipeline.paths import DIST
 
 
@@ -14,6 +14,31 @@ def test_the_closest_view_is_about_half_the_figure_at_each_field_of_view():
     assert closeups.distance(closeups.CLOSE, closeups.FOV["realitykit"]) == pytest.approx(0.779, abs=1e-3)
     assert closeups.distance(closeups.FAR, 35) > 3 * closeups.distance(closeups.CLOSE, 60)
     assert closeups.ELEVATION[0] <= min(closeups.ELEVATIONS) < max(closeups.ELEVATIONS) <= closeups.ELEVATION[1]
+
+
+def test_a_new_highlight_colour_or_x_ray_veil_draws_both_models_again(tmp_path, monkeypatch):
+    spec = {"size": [800, 600], "highlightColor": [1, 2, 3], "roleColors": {}, "xrayOpacity": 0.1}
+    (tmp_path / "verify").mkdir()
+    for name in ("reference.json", "reference-lite.json", "baked.json"):
+        (tmp_path / "verify" / name).write_text("{}")
+    for name, path in (("BUILD", tmp_path), ("DIST", tmp_path), ("OUT", tmp_path / "closeups")):
+        monkeypatch.setattr(closeups, name, path)
+    monkeypatch.setattr(closeups.build, "info", lambda: {"files": {"usdz": "full.usdz"}})
+    monkeypatch.setattr(closeups.metadata, "lite_files", lambda name: {"usdz": "lite.usdz"})
+    monkeypatch.setattr(closeups.runtime, "built_checker", lambda: tmp_path / "rkcheck")
+    keys = []
+    monkeypatch.setattr(closeups.kept, "result", lambda name, make, *given, made: keys.append(kept.key(*given)))
+
+    def drawn_from(**changed):
+        (tmp_path / "verify" / "shots.json").write_text(json.dumps(spec | changed))
+        keys.clear()
+        closeups.render([], log=lambda *_: None)
+        return list(keys)
+
+    as_before = drawn_from()
+    assert len(as_before) == 2 and drawn_from() == as_before
+    for changed in ({"highlightColor": [4, 5, 6]}, {"xrayOpacity": 0.2}):
+        assert all(a != b for a, b in zip(as_before, drawn_from(**changed))), changed
 
 
 def test_turned_is_the_angle_between_rotations():
