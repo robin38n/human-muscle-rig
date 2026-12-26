@@ -99,7 +99,7 @@ try {
       const own = id === BODIES[0] ? forBody(id, file) : carried(id, forBody(id, file));
       const args = ["run", "python", "-m", "pipeline", "motion", own, "--body", id, "--out", out];
       const { status } = spawnSync("uv", args, { cwd: root, stdio: "inherit" });
-      if (status && !shows(id, join(out, "report.json"))) process.exit(status);
+      if (status !== 0 && !(status && shows(id, join(out, "report.json")))) process.exit(status ?? 1);
       if (id !== BODIES[0]) copyFileSync(join(out, "motion.json"), join(folder, file));
       const frames = join(folder, basename(file, ".json"));
       rmSync(frames, { recursive: true, force: true });
