@@ -111,7 +111,7 @@ def check_see_through(counts, kinds, variant, place=None, values=None):
     return not problems, "; ".join(problems + parts) + " (sweeps not limited)"
 
 
-def check_seen(release, variant, motion, lattice, moving=None):
+def check_seen(release, variant, motion, lattice, moving):
     """Every cell of the lighter model and every listed patch of the variant has faces seen: met first from the
     front by rays from 14 directions at rest, or along the view of a shot in its pose (all shots, both models'),
     on a grid of rays.SEEN_STEP; or among `moving`, the faces the see-through rays met from the front in the
@@ -126,7 +126,7 @@ def check_seen(release, variant, motion, lattice, moving=None):
     F.flags.writeable = False  # the same in every shot (gpu.py)
     cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in m.layers.values()]).astype(int)
     seen = rays.seen(V, F)
-    shown = shots["shots"] + shots.get("lite", [])
+    shown = shots["shots"] + shots["lite"]
     shot_tasks = []
     for shot in shown:
         q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
@@ -144,8 +144,7 @@ def check_seen(release, variant, motion, lattice, moving=None):
     wanted = set(listed) | (set(np.unique(cell).tolist()) if variant == "lite" else set())
     name = {s["cell"]: s["id"] for s in meta["structures"]} | listed
     shot_seen = set(np.unique(cell[seen]).tolist())
-    if moving is not None:
-        seen |= moving
+    seen |= moving
     unseen = [name.get(c, f"cell {c}") for c in sorted(wanted - set(np.unique(cell[seen]).tolist()))]
     later = len(wanted - shot_seen) - len(unseen)
     found = patches.unlisted(m, variant, lattice=lattice)

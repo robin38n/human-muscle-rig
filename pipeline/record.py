@@ -54,7 +54,7 @@ def write(found):
     return examples
 
 
-def worse(values, recorded, noise=NOISE):
+def worse(values, recorded):
     """What `values` has worse than `recorded` (both {example: {variant: {measure: value}}}) by more than the noise,
     and what is on one side only, as lines."""
     lines = []
@@ -70,7 +70,7 @@ def worse(values, recorded, noise=NOISE):
                     lines.append(f"{example}, {variant}: {measure} {side}")
                     continue
                 sign = -1 if measure in LOWER_WORSE else 1
-                if (got[measure] - was[measure]) * sign > noise[measure]:
+                if (got[measure] - was[measure]) * sign > NOISE[measure]:
                     lines.append(f"{example}, {variant}: {measure} {got[measure]:.6g}, recorded {was[measure]:.6g}")
     return lines
 

@@ -27,7 +27,7 @@ HOLD_LIMITS = {"miss": 0.005, "gap": 0.005, "sunk": 0.008, "pressed": 0.015, "lo
 # of a squat to thighs level on feet 30 degrees out lie 80 mm inside the feet's lines, of the examples' 70 mm, where
 # the knees fallen together lay 179 mm; `outside`, half a foot's width, puts the knee beyond the foot's outer edge
 STANCE_LIMITS = {"off": 0.005, "slide": 0.005, "roll": 3.0, "inside": 0.10, "outside": 0.05}
-TOUCH = 0.01
+TOUCH = balance.TOUCH
 
 
 def _note(worst, measure, value, where):
@@ -366,7 +366,7 @@ def flat_on_floor(entries, side):
     return True
 
 
-def stance(m, named, setups, poses, clips, shown=None, not_bearing=None, feet=None, per_example=None):
+def stance(m, named, setups, poses, clips, shown=None, not_bearing=None, per_example=None):
     """The worst of each measure of STANCE_LIMITS as {measure: (value, where)}, and how many feet it judged.
 
     Arguments as check_anchors takes them. The anchors are those of `m`, which places the figure; the surface is that of
@@ -374,7 +374,7 @@ def stance(m, named, setups, poses, clips, shown=None, not_bearing=None, feet=No
     is that does not.
     `per_example`, when given (a dict), is filled with {example: (worst, judged)} per pose and clip.
     """
-    feet = Feet(m, named, shown) if feet is None else feet
+    feet = Feet(m, named, shown)
     worst = dict.fromkeys(STANCE_LIMITS, (0.0, ""))
     judged = 0
 
@@ -461,7 +461,7 @@ def stance_detail(worst, judged, not_bearing=()):
     return not problems, "; ".join(problems + [detail])
 
 
-def check_stance(m, named, setups, poses, clips, shown=None, feet=None, values=None, variant="full"):
+def check_stance(m, named, setups, poses, clips, shown=None, values=None, variant="full"):
     """Feet held flat on the floor stay flat and in place, the knees over them; feet standing unheld do not slide.
 
     Arguments as check_anchors takes them (`written` reads them from dist/): the anchors are those of `m`, the full
@@ -469,7 +469,7 @@ def check_stance(m, named, setups, poses, clips, shown=None, feet=None, values=N
     `values`: the worst per example judged, on `variant` (checks.keep_worst).
     """
     not_bearing, each = [], {}
-    found = stance(m, named, setups, poses, clips, shown, not_bearing, feet=feet, per_example=each)
+    found = stance(m, named, setups, poses, clips, shown, not_bearing, per_example=each)
     for example, (worst, judged) in each.items():
         for measure, (value, _) in worst.items() if judged else ():
             keep_worst(values, example, variant, measure, value)
@@ -656,15 +656,15 @@ class Solid:
         return metres, nearest
 
 
-def meets(low, high, box, margin=0.0):
-    """Whether the box low-high comes within `margin` of `box` (low, high)."""
-    return bool(np.all(high >= box[0] - margin) and np.all(low <= box[1] + margin))
+def meets(low, high, box):
+    """Whether the box low-high meets `box` (low, high)."""
+    return bool(np.all(high >= box[0]) and np.all(low <= box[1]))
 
 
-def through(solid, cores, step=THROUGH_STEP):
+def through(solid, cores):
     """Where the lines of a prop's solid (props.Prop.cores) lie inside the closed surface of `solid` (a Solid):
-    [(metres, nearest vertex)] of points along them `step` apart, each the line's radius and the point's distance to
-    the surface: how far the prop would have to move to leave the body there, its radius where a line just enters."""
+    [(metres, nearest vertex)] of points along them THROUGH_STEP apart, each the line's radius and the point's distance
+    to the surface: how far the prop would have to move to leave the body there, its radius where a line just enters."""
     cores = [(points, radius) for points, radius in cores if meets(points.min(axis=0), points.max(axis=0), solid.box)]
     if not cores:
         return []
@@ -681,7 +681,7 @@ def through(solid, cores, step=THROUGH_STEP):
             for k in range(len(t) + 1):
                 if (k % 2 == 0) != inside:
                     continue
-                n = max(2, int(np.ceil((cuts[k + 1] - cuts[k]) * np.linalg.norm(b - a) / step)) + 1)
+                n = max(2, int(np.ceil((cuts[k + 1] - cuts[k]) * np.linalg.norm(b - a) / THROUGH_STEP)) + 1)
                 s = np.linspace(cuts[k], cuts[k + 1], n)
                 metres, nearest = solid.depth(a + np.outer(s, b - a))
                 deepest = int(np.argmax(metres))  # on a ridge of the distance, between two points: looked at closer

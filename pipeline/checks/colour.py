@@ -40,7 +40,7 @@ def check_highlights():
     """A shot that highlights something must show it, in every renderer and every mode, on both models."""
     spec = json.load(open(BUILD / "verify" / "shots.json"))
     seen, missing = 0, []
-    for sources, shots in ((contact.SOURCES, spec["shots"]), (contact.LITE_SOURCES, spec.get("lite", ()))):
+    for sources, shots in ((contact.SOURCES, spec["shots"]), (contact.LITE_SOURCES, spec["lite"])):
         for (title, folder), shot in ((source, shot) for source in sources for shot in shots):
             path = folder / f"{shot['name']}.png"
             if not shot["highlightCells"] or not path.exists():
