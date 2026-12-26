@@ -1,4 +1,4 @@
-"""The compiled rays are those of NumPy; where nothing compiles them NumPy casts."""
+"""What the checks work out in C is what NumPy and SciPy give, which do it where nothing compiles."""
 
 from concurrent.futures import ThreadPoolExecutor
 
@@ -35,6 +35,29 @@ def test_compiled_rays_on_faces_of_every_size_and_turn_are_those_of_numpy():
                list(native.looks(V, np.arange(2700).reshape(-1, 3), rays.DIRECTIONS, 0.01)))  # fmt: skip
 
 
+def _nearest_by_hand(points, asked, reach):
+    apart = ((asked[:, None] - points[None]) ** 2).sum(axis=2)
+    return np.where(apart.min(axis=1) < reach**2, apart.argmin(axis=1), -1)
+
+
+@needs_compiler
+@pytest.mark.parametrize("count", [1, 16, 17, 300, 1500])  # a box begun, full, and more than one of the larger ones
+def test_the_nearest_points_are_the_nearest_by_hand_and_by_scipy_however_the_points_have_moved(count):
+    rng = np.random.default_rng(count)
+    points, asked = rng.random((count, 3)), 3 * rng.random((400, 3)) - 1
+    order = native.beside(points)
+    for moved in (points, points @ np.linalg.qr(rng.random((3, 3)))[0], rng.random((count, 3))):  # no neighbours left
+        for reach in (0.02, 0.3, 9.0):
+            expected = _nearest_by_hand(moved, asked, reach)
+            assert np.array_equal(native.nearest(moved, order, asked, reach), expected)
+            assert np.array_equal(native._nearest(moved, asked, reach), expected)
+    assert len(native.nearest(points, order, asked[:0], 1.0)) == 0
+    points[count // 2, 1] = np.nan
+    for find in (native.nearest, lambda points, order, *how: native._nearest(points, *how)):
+        with pytest.raises(ValueError, match="must be finite"):
+            find(points, order, asked, 1.0)
+
+
 @needs_compiler
 def test_threads_that_ask_first_at_once_each_get_the_compiled_rays(monkeypatch, tmp_path):
     monkeypatch.setattr(native, "CACHE", tmp_path)
@@ -44,10 +67,11 @@ def test_threads_that_ask_first_at_once_each_get_the_compiled_rays(monkeypatch, 
     assert [p.suffix for p in tmp_path.iterdir()] == [".so"]
 
 
-def test_without_a_compiler_numpy_casts(monkeypatch):
+def test_without_a_compiler_numpy_casts_and_scipy_searches(monkeypatch):
     monkeypatch.setattr(gpu, "_card", lambda: None)
     monkeypatch.setattr(native, "COMPILE", ("no-such-compiler",))
     monkeypatch.setattr(native, "compiled", native.compiled.__wrapped__)
     V, F = _scene()[0]
-    assert native.cast() is None
+    assert native.cast() is None and native.search() is None
+    assert native.nearest(V, native.beside(V), V[:9] + 1e-6, 0.01).tolist() == list(range(9))
     _alike(list(rays.looks(V, F, rays.DIRECTIONS, 0.01)), list(gpu.looks(V, F, rays.DIRECTIONS, 0.01)))

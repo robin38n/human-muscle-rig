@@ -1,8 +1,8 @@
-"""What the checks work out in C (ADR 4.5): the rays of `rays.looks`. rays.c does for one face after the other what
-NumPy does step by step for all of them, in a quarter of the time. The rays come out as they do there, one by one and
-in the same order (tests/test_native.py).
+"""What takes the checks longest, in C (ADR 4.5): the rays of `rays.looks` (rays.c), in a quarter of the time that NumPy
+takes for them step by step, and the points nearest to others (nearest.c), in half of SciPy's. The results are the same,
+one by one and in the same order (tests/test_native.py).
 
-The machine's C compiler makes each file once and leaves it in .cache/. Without one, everything runs in NumPy.
+The machine's C compiler makes each file once and leaves it in .cache/. Without one, everything runs in NumPy and SciPy.
 """
 
 import ctypes
@@ -75,3 +75,41 @@ def _looks(axes, F, directions, step):
             cast()(u, w, z, F, len(F), i, j, wide, bits, keys, kept[d])
         keys = keys[keys != NONE]
         yield keys & ((1 << bits) - 1), (keys >> bits) & 1 == 1
+
+
+def search():
+    """What finds the points nearest to others, or None."""
+    return compiled("nearest", "nearest", REALS, WHOLES, WHOLE, REALS, WHOLE, REAL, WHOLES)
+
+
+def beside(points):
+    """The points' numbers in an order that puts neighbours beside each other, for `nearest`."""
+    from scipy.spatial import cKDTree
+
+    return cKDTree(points, leafsize=1).indices.astype(np.int64)
+
+
+def nearest(points, order, asked, reach):
+    """For each place of `asked` the number of the one of `points` nearest to it, or -1 where none is closer than
+    `reach`; of two at the same place either. `order`: `beside` of the points, in this pose or in another."""
+    points, asked = (np.ascontiguousarray(a, np.float64) for a in (points, asked))
+    if search() is None:
+        return _nearest(points, asked, reach)
+    if not np.isfinite(points).all():
+        raise ValueError("points must be finite")  # as SciPy says; compared in C they would only never be the nearest
+    found = np.empty(len(asked), np.int64)
+    search()(points, order, len(points), asked, len(asked), reach, found)
+    return found
+
+
+def _nearest(points, asked, reach):
+    from scipy.spatial import cKDTree
+
+    found = np.full(len(asked), -1)
+    low, high = points.min(axis=0) - reach, points.max(axis=0) + reach
+    close = np.flatnonzero(np.all((asked > low) & (asked < high), axis=1))
+    # a tree split in the middle of its boxes: built and asked sooner than a balanced one
+    tree = cKDTree(points, leafsize=32, balanced_tree=False, compact_nodes=False)
+    distance, number = tree.query(asked[close], distance_upper_bound=reach)
+    found[close] = np.where(np.isfinite(distance), number, -1)
+    return found
