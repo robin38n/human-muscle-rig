@@ -1835,7 +1835,6 @@ structures:
     names: {la: Caput, en: Head, de: Kopf}
     variants: [lite]
     generate: head
-    smooth: 4.5
   - id: hand
     cell: 485
     layer: shell

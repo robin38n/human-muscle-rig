@@ -20,6 +20,7 @@ LINEAR, CLAMP = 9729, 33071
 LAYER_PRIM = {"muscles": "Muscles", "bones": "Bones", "connective": "Connective", "shell": "Shell", "fat": "Fat",
               "skin": "Skin", "body": "Body", "head": "Head", "head_skin": "HeadSkin"}  # fmt: skip
 SHORT_INDICES = 65_536  # a primitive with fewer vertices takes 16-bit indices (65,535 itself is primitive restart)
+ROUGHNESS, METALLIC = 0.8, 0.0  # of the body's materials, in every format
 
 
 class _Buffer:
@@ -116,6 +117,15 @@ def palette_png(image):
     return out.getvalue()
 
 
+def _asset(info):
+    return {
+        "version": "2.0",
+        "generator": f"{info['name']} pipeline",
+        "copyright": info["copyright"],
+        "extras": {"license": info["license"], "attribution": info["attribution"], "version": info["version"]},
+    }
+
+
 def write(path, m, clips, info, double_sided=False):
     """Write the GLB.
 
@@ -164,8 +174,8 @@ def write(path, m, clips, info, double_sided=False):
                 "name": name,
                 "pbrMetallicRoughness": {
                     "baseColorTexture": {"index": 0},
-                    "metallicFactor": 0.0,
-                    "roughnessFactor": 0.8,
+                    "metallicFactor": METALLIC,
+                    "roughnessFactor": ROUGHNESS,
                 },
                 **({"doubleSided": True} if double_sided else {}),
             }
@@ -184,12 +194,7 @@ def write(path, m, clips, info, double_sided=False):
 
     image_view = buf.view(palette_png(model_module.palette_image()))
     gltf = {
-        "asset": {
-            "version": "2.0",
-            "generator": f"{info['name']} pipeline",
-            "copyright": info["copyright"],
-            "extras": {"license": info["license"], "attribution": info["attribution"], "version": info["version"]},
-        },
+        "asset": _asset(info),
         "scene": 0,
         "scenes": [{"name": info["name"], "nodes": [0, mesh_node]}],
         "nodes": nodes,
@@ -267,12 +272,7 @@ def write_static(path, name, meshes, materials, info):
     for mesh in meshes:
         add(mesh, 0)
     gltf = {
-        "asset": {
-            "version": "2.0",
-            "generator": f"{info['name']} pipeline",
-            "copyright": info["copyright"],
-            "extras": {"license": info["license"], "attribution": info["attribution"], "version": info["version"]},
-        },
+        "asset": _asset(info),
         "scene": 0,
         "scenes": [{"name": name, "nodes": [0]}],
         "nodes": nodes,
