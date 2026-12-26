@@ -13,7 +13,7 @@ from scipy import ndimage, sparse
 from scipy.spatial import ConvexHull, cKDTree
 from skimage import measure
 
-from . import catalog, geometry, kept, meshops, model, parallel, rig, shade, skin, strung, voxel
+from . import catalog, geometry, kept, meshops, model, native, parallel, rig, shade, skin, strung, voxel
 from .paths import BODY, BUILD, build_of
 
 TRIANGLES = 36_750  # the whole surface after decimation
@@ -737,13 +737,11 @@ def _neighbours(F):
 def seen_at_rest(V, F, mirror):
     """Faces that a ray from outside meets first, from the front, at rest: SEEN_DIRECTIONS directions and their
     mirror images, SEEN_STEP apart; alike on both sides (`mirror`: every vertex's mirror image)."""
-    from . import parallel, rays
-
     directions = _directions(SEEN_DIRECTIONS)
     all_dirs = np.concatenate([directions, directions * [-1.0, 1.0, 1.0]])
 
     def cast(d):
-        face, behind = rays.first_hits(V, F, d, SEEN_STEP)
+        ((face, behind),) = native.looks(V, F, [d], SEEN_STEP)
         return face[~behind]
 
     seen = np.zeros(len(F), bool)
