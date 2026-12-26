@@ -87,24 +87,39 @@ export function syncDir(srcDir, dstDir) {
 }
 
 // The folders whose motion files the viewer bundles: those VIEWER_LIBRARY names (separated as PATH is), else a library
-// of one's own in every body's build/<body>/library/, else the repository's, which a viewer to `publish` takes anyhow.
-export function libraryFolders({ publish = false } = {}) {
+// of one's own in every body's build/<body>/library/, else the repository's. A viewer to `publish` takes the repository's
+// anyhow, for each body it shows those made for its skeleton (`skeletons`, by body).
+export function libraryFolders({ publish = false, skeletons } = {}) {
   const named = process.env.VIEWER_LIBRARY?.split(delimiter).filter(Boolean);
   if (named) return named.map((f) => resolve(root, f));
   const own = BODIES.map((id) => join(root, filesOf(id).build, "library"));
-  return !publish && own.some((f) => existsSync(f)) ? own : BODIES.map((id) => motionOf(id));
+  if (!publish) return own.some((f) => existsSync(f)) ? own : BODIES.map((id) => motionOf(id));
+  return [...skeletons].map(([id, skeleton]) => {
+    const folder = bakedOn(skeleton, [motionOf(id), motionOf(id, true)]);
+    if (!folder) throw new Error(`motion/ has no moves for the skeleton of the released ${id} model`);
+    return folder;
+  });
 }
+
+const keyOf = (folder) => {
+  const key = join(folder, SKELETON);
+  return existsSync(key) ? readFileSync(key, "utf8").trim() : null;
+};
+
+// The first of these folders whose frames were baked on this skeleton.
+export const bakedOn = (skeleton, folders) => folders.find((folder) => keyOf(folder) === skeleton);
 
 // Whether the viewer lists what these folders hold among the examples, in one list: the repository's own files. Those of
 // a library keep a row each.
-export const flatOf = (folders) => folders.every((folder) => BODIES.some((id) => motionOf(id) === folder));
+export const flatOf = (folders) =>
+  folders.every((folder) => BODIES.some((id) => [motionOf(id), motionOf(id, true)].includes(folder)));
 
 // The clips of a motion file whose frames lie baked beside it (tools/bake-motion.mjs), by name: none where they were
 // baked on another skeleton than the model shown, for the viewer then places them itself.
 export function bakedBeside(folder, file, skeleton) {
-  const [frames, on] = [join(folder, basename(file, ".json")), join(folder, SKELETON)];
-  if (!existsSync(frames) || !existsSync(on)) return [];
-  if (readFileSync(on, "utf8").trim() !== skeleton) {
+  const [frames, key] = [join(folder, basename(file, ".json")), keyOf(folder)];
+  if (!existsSync(frames) || !key) return [];
+  if (key !== skeleton) {
     console.warn(`${relative(root, frames)}: baked on another skeleton, left out`);
     return [];
   }
@@ -182,7 +197,7 @@ export function syncAssets({ publish = false } = {}) {
   const shelfOf = (id) => (id === BODIES[0] ? shelf : join(shelf, id));
   const keepShelf = new Set();
   for (const id of BODIES) mkdirSync(shelfOf(id), { recursive: true });
-  const folders = libraryFolders({ publish });
+  const folders = libraryFolders({ publish, skeletons });
   for (const folder of folders) {
     if (!existsSync(folder)) continue;
     const files = readdirSync(folder).filter((f) => extname(f) === ".json" && isMotion(join(folder, f)));

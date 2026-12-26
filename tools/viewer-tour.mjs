@@ -1,24 +1,18 @@
 // Goes through the built viewer as a desktop and as a phone shows it: the view moved, on the phone by a finger, and gone
 // back to, a muscle picked, a pose shown to its other side and back and on the other body and back, every tab opened, the
-// poses and clips shown (all of them once, on the desktop), each whole in the picture, or refused where the released model
-// is known not to take it, a joint chosen; on the desktop the keys of the stage, Escape, the knobs of the model's axes, a
-// list that follows the keys, the tools over the figure beside the player on short stages, in full screen too, and the
-// start with what was chosen last time. The phone's goes with motion, as most visitors see the viewer.
+// poses and clips shown (all of them once, on the desktop), each whole in the picture, a joint chosen; on the desktop the
+// keys of the stage, Escape, the knobs of the model's axes, a list that follows the keys, the tools over the figure beside
+// the player on short stages, in full screen too, and the start with what was chosen last time. The phone's goes with
+// motion, as most visitors see the viewer.
 // Any error of the page fails it.
-// CI runs it on the viewer with the model of the last release, which move apart between releases, before the two go
-// online together (docs/adr/viewer-hosting.md).
+// CI runs it on the viewer with the model of the last release and the moves made for that one, before they go online
+// together (docs/adr/viewer-hosting.md).
 // Usage: node tools/viewer-tour.mjs   (VIEWER_BUILT=1: the viewer as it lies in viewer/dist/; VIEWER_LIBRARY=<folder>:
 // with the poses and clips of a library instead of the repository's own)
 import { PUBLIC_MOVES } from "./body.mjs";
 import { drawn, knobAt, openViewer } from "./viewer-session.mjs";
 
 process.env.VIEWER_LIBRARY ??= PUBLIC_MOVES; // a library the checkout links may be made for another model
-
-// What the model of the last release cannot take, though motion/ has it already for the next one: poses and clips by key,
-// or a whole file ("library/bars.json"). Any other refusal is a fault, and so is each of these where the viewer is about
-// to go online (PUBLISHES), which would lack them.
-const REFUSED = new Set([]);
-const known = (id) => REFUSED.has(id) && process.env.PUBLISHES !== "true";
 
 const SCREENS = [
   { name: "desktop", viewport: { width: 1280, height: 800 }, rows: Infinity },
@@ -309,16 +303,13 @@ async function tour(page, rows) {
   await turnOver(page);
   await changeBody(page);
   await page.locator(":is(.view-tools .reset > .rail-button, .stage > .reset)").click(); // what was set above moved no camera
-  let [shown, refused] = [0, 0];
+  let shown = 0;
   for (const tab of await page.locator(".tabs button").all()) {
     await tab.click();
     const folded = page.locator('.shelf-head[aria-expanded="false"]'); // the files of the library
     while (await folded.count()) await folded.first().click();
-    for (const file of await page.locator(".shelf-head.flat").all()) {
-      // one of which the model takes nothing
-      if (!known(await file.getAttribute("data-id"))) throw new Error(await file.getAttribute("aria-label"));
-      refused++;
-    }
+    const none = page.locator(".shelf-head.flat"); // a file of which the model takes nothing
+    if (await none.count()) throw new Error(await none.first().getAttribute("aria-label"));
     for (const row of (await page.locator(".choice").all()).slice(0, rows)) {
       await row.click();
       const { id, kind } = await row.evaluate((e) => ({ ...e.dataset }));
@@ -333,11 +324,7 @@ async function tour(page, rows) {
         [id, kind],
       );
       const said = await answer.jsonValue();
-      if (said !== "shown") {
-        if (!known(id)) throw new Error(said);
-        refused++;
-        continue;
-      }
+      if (said !== "shown") throw new Error(said);
       for (const time of kind === "clip" ? [0, 0.5, 1, 2, 1e3] : [null]) {
         if (time !== null) await page.evaluate((request) => window.hmr.setPose(request), { clip: id, time });
         if (!(await whole(page))) throw new Error(`${id} is cut by an edge of the picture`);
@@ -349,7 +336,7 @@ async function tour(page, rows) {
   await page.locator("#tab-joints").click();
   await page.locator(".legend .side").first().click();
   await page.locator(".inspector .range").first().waitFor();
-  return `${shown} poses and clips${refused ? `, ${refused} refused` : ""}`;
+  return `${shown} poses and clips`;
 }
 
 for (const { name, rows, ...screen } of SCREENS) {

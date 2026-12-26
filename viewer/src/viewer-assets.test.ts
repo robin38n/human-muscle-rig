@@ -6,10 +6,10 @@ import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 // What the shot tool removes from the folder it renders into, and the library a viewer takes along
 // (tools/viewer-assets.mjs, used by tools/viewer-shots.mjs and `pnpm viewer:build`).
-const { bakedBeside, flatOf, libraryFolders, pruneShots, servedFiles } = await import(
+const { bakedBeside, bakedOn, flatOf, libraryFolders, pruneShots, servedFiles } = await import(
   new URL("../../tools/viewer-assets.mjs", import.meta.url).href
 );
-const { BODIES, filesOf } = await import(new URL("../../tools/body.mjs", import.meta.url).href);
+const { BODIES, filesOf, motionOf } = await import(new URL("../../tools/body.mjs", import.meta.url).href);
 const dir = mkdtempSync(join(tmpdir(), "shots-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -91,19 +91,41 @@ describe("what the page asks for before its script", () => {
 describe("the library of a viewer to put online", () => {
   afterAll(() => vi.unstubAllEnvs());
 
+  const keys = BODIES.map((id: string) => [id, readFileSync(join(motionOf(id), "skeleton.sha256"), "utf8").trim()]);
+  const online = { publish: true, skeletons: new Map(keys) };
+
   it("is the repository's, and another only where VIEWER_LIBRARY names one", () => {
     vi.stubEnv("VIEWER_LIBRARY", undefined);
     const motion = fileURLToPath(new URL("../../motion", import.meta.url));
-    expect(libraryFolders({ publish: true }).map((f: string) => resolve(f))).toEqual([motion, join(motion, "female")]);
+    expect(libraryFolders(online).map((f: string) => resolve(f))).toEqual([motion, join(motion, "female")]);
     vi.stubEnv("VIEWER_LIBRARY", "/moves");
-    expect(libraryFolders({ publish: true })).toEqual([resolve("/moves")]);
+    expect(libraryFolders(online)).toEqual([resolve("/moves")]);
     vi.stubEnv("VIEWER_LIBRARY", "");
-    expect(libraryFolders({ publish: true })).toEqual([]);
+    expect(libraryFolders(online)).toEqual([]);
+  });
+
+  it("is made for the skeletons of the bodies shown, or there is no viewer", () => {
+    vi.stubEnv("VIEWER_LIBRARY", undefined);
+    expect(libraryFolders({ publish: true, skeletons: new Map(keys.slice(0, 1)) })).toEqual([motionOf("male")]);
+    const another = new Map([["male", "a skeleton that nothing was baked on"]]);
+    expect(() => libraryFolders({ publish: true, skeletons: another })).toThrow("no moves for the skeleton");
+
+    const [built, released, bare] = ["built", "released", "bare"].map((name) => mkdtempSync(join(tmpdir(), name)));
+    onTestFinished(() => [built, released, bare].forEach((f) => rmSync(f, { recursive: true, force: true })));
+    writeFileSync(join(built, "skeleton.sha256"), "new\n");
+    writeFileSync(join(released, "skeleton.sha256"), "old\n");
+    expect(["new", "old", undefined].map((key) => bakedOn(key, [built, released]))).toEqual([
+      built,
+      released,
+      undefined,
+    ]);
+    expect(bakedOn("old", [bare])).toBeUndefined();
   });
 
   it("is one list with the examples where it is the repository's, and a row for each file where it is another", () => {
     vi.stubEnv("VIEWER_LIBRARY", undefined);
-    expect(flatOf(libraryFolders({ publish: true }))).toBe(true);
+    expect(flatOf(libraryFolders(online))).toBe(true);
+    expect(flatOf(BODIES.map((id: string) => motionOf(id, true)))).toBe(true);
     vi.stubEnv("VIEWER_LIBRARY", "/moves");
     expect(flatOf(libraryFolders())).toBe(false);
   });

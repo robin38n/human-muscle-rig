@@ -23,9 +23,11 @@ export const filesOf = (id) => {
     build: own ? "build" : `build/${id}`,
   };
 };
-/** The folder of the repository's motion files as a body plays them: another body than the male one has them carried. */
-export const motionOf = (id) => join(root, "motion", id === BODIES[0] ? "" : id);
+/** The folder of the repository's motion files as a body plays them, another body than the male one carried: those for the
+ * model built here, or those for the last `released` one, kept while its skeleton is another. */
+export const motionOf = (id, released = false) =>
+  join(root, "motion", released ? "released" : "", id === BODIES[0] ? "" : id);
 /** The repository's own moves, those online, as VIEWER_LIBRARY names them for a tool that leaves out a library which the
  * checkout links: set it before the viewer is built. */
-export const PUBLIC_MOVES = BODIES.map(motionOf).join(delimiter);
+export const PUBLIC_MOVES = BODIES.map((id) => motionOf(id)).join(delimiter);
 export const { name, dist, build } = filesOf(body);
