@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from pipeline import drape, laid, meshops, pose, rig
+from pipeline import drape, laid, meshops, native, pose, rig
 from pipeline.checks import body
 from pipeline.paths import BODIES, build_of
 
@@ -102,6 +102,23 @@ def test_a_laid_muscle_is_to_be_thinner_where_it_is_stretched():
     turned = np.concatenate([V[n:], V[:n]])
     thick = sheet.thickness(np.stack([longer, half * [1, 2, 1], turned], axis=1))[0][middle] / sheet.thick[middle]
     assert np.allclose(thick, [2, 1, -1], atol=0.06)
+
+
+@pytest.mark.skipif(laid._in_c() is None, reason="needs a C compiler")
+def test_the_forces_worked_out_in_c_are_those_of_numpy(monkeypatch):
+    under, M = [(*trunk(), np.ones((len(trunk()[0]), 1)))], np.tile(np.eye(4), (5, 1, 1, 1))
+
+    def pulled():
+        sheet = laid.Sheet([muscle()[:2]])
+        beneath = laid.Beneath(under, M, sheet.V.min(axis=0) - 0.03, sheet.V.max(axis=0) + 0.03, 0.008, True)
+        fit = laid.Fit(sheet, beneath, M, np.ones((len(sheet.V), 1)), [0], np.zeros(len(sheet.V), bool))
+        x = sheet.V[:, None] + np.random.default_rng(0).normal(scale=0.01, size=(len(sheet.V), 5, 3))
+        x[:2] += 1  # beyond the lattice
+        return fit._pulled(x, slice(0, 5))
+
+    fast = pulled()
+    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    assert np.array_equal(fast, pulled()) and np.abs(fast).min(axis=(0, 1)).all()
 
 
 @pytest.fixture(scope="module", params=BODIES)
