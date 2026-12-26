@@ -767,6 +767,8 @@ def _along(layer, face_cell, groups, lattice, least, seams=False, alike=None, we
         mine = np.flatnonzero(np.isin(cell, cells))
         faces = mine[_near(lattice, lattice.exterior(), surface.C[mine])]
         cell[faces] = surface.part(faces).settled(cell[faces], least)
+        if seams:  # of which `Regions` judges every face
+            cell[mine] = surface.part(mine)._merge_small(cell[mine], least)
         theirs = np.flatnonzero(np.isin(cell, cells + 1))
         d, k = cKDTree(surface.C[theirs]).query(surface.C[mine] * [-1, 1, 1])
         cell[theirs[k[d < 1e-6]]] = cell[mine[d < 1e-6]] + 1
