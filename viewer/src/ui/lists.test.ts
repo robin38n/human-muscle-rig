@@ -18,6 +18,12 @@ describe("the lists of poses and moves", () => {
     expect(matches("  ", "anything")).toBe(true);
   });
 
+  it("match German names typed without their accents, and ß as ss", () => {
+    expect(matches("ruckenlage", "Rückenlage")).toBe(true);
+    expect(matches("gesass", "Gesäß")).toBe(true);
+    expect(matches("Gesäß", "gesass")).toBe(true);
+  });
+
   it("keep what the filter leaves, by the shown name or the key's own, and drop origins left empty", () => {
     const names: Record<string, string> = { stand: "Standing", plank: "Plank", squat_bottom: "Squat, bottom" };
     const kept = listed(origins, "poses", "reach", (key) => names[key] ?? key);

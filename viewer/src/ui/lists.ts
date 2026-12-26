@@ -1,4 +1,5 @@
 import { nameOf } from "../debug";
+import { fold } from "../selection";
 import type { Origin } from "../state/files";
 
 // The lists of poses and moves as the panel shows them and the keys on the stage step through them.
@@ -7,8 +8,8 @@ type Kind = "poses" | "clips";
 
 /** Whether names match what is typed into a list's filter: every word of it, in any case, "_" read as a space. */
 export function matches(filter: string, ...names: string[]): boolean {
-  const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const text = names.join(" ").toLowerCase().replaceAll("_", " ");
+  const words = fold(filter.trim()).split(/\s+/).filter(Boolean);
+  const text = fold(names.join(" ")).replaceAll("_", " ");
   return words.every((word) => text.includes(word));
 }
 
