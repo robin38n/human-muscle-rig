@@ -35,7 +35,7 @@ INSET = 0.9
 # short way and the way round the side, so that it turns from one to the other without a jump (ADR 11)
 BLEND = 0.1
 # Default for "stretched": halfway between the most a structure lengthens in the neutral poses (1.039,
-# supinator with the forearm turned in `stand`) and the least the known stretches need (1.050, psoas of
+# supinator with the forearm turned in `stand`) and the least the known stretches need (1.050, iliacus of
 # the back leg in `deep_lunge`).
 STRETCHED = 1.045
 # From this ratio on the stretched colour is at its full strength: the hamstrings of the front leg in `front_split`
