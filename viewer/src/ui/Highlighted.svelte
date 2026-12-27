@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import Eye from "@lucide/svelte/icons/eye";
   import X from "@lucide/svelte/icons/x";
   import { t } from "../i18n";
@@ -39,7 +40,7 @@
           class="cross"
           aria-label="{t(lang, 'remove')}: {chip.name}"
           onclick={() => viewer.toggleHighlight(chip.cells)}
-          use:tip={t(lang, "remove")}
+          {@attach fromAction(tip, () => t(lang, "remove"))}
         >
           <X size={12} />
         </button>
@@ -77,7 +78,7 @@
             class="chip"
             aria-label="{t(lang, 'showIt')}: {chip.name}"
             onclick={() => viewer.showAgain(chip.cells)}
-            use:tip={t(lang, "showIt")}
+            {@attach fromAction(tip, () => t(lang, "showIt"))}
           >
             {chip.name}<Eye size={12} />
           </button>

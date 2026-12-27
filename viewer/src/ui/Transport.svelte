@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import Pause from "@lucide/svelte/icons/pause";
   import Play from "@lucide/svelte/icons/play";
   import Repeat from "@lucide/svelte/icons/repeat";
@@ -24,7 +25,7 @@
     aria-label={playLabel}
     aria-keyshortcuts="Space"
     onclick={() => viewer.togglePlay()}
-    use:tip={t(lang, "withKey", { label: playLabel, key: t(lang, "spaceKey") })}
+    {@attach fromAction(tip, () => t(lang, "withKey", { label: playLabel, key: t(lang, "spaceKey") }))}
   >
     {#if viewer.playing}
       <Pause size={15} fill="currentColor" strokeWidth={0} />
@@ -64,11 +65,16 @@
     aria-pressed={viewer.loop}
     aria-label={t(lang, "loop")}
     onclick={() => (viewer.loop = !viewer.loop)}
-    use:tip={t(lang, "loop")}
+    {@attach fromAction(tip, () => t(lang, "loop"))}
   >
     <Repeat size={16} strokeWidth={1.75} />
   </button>
-  <button class="icon-btn" aria-label={t(lang, "close")} onclick={() => viewer.closeClip()} use:tip={t(lang, "close")}>
+  <button
+    class="icon-btn"
+    aria-label={t(lang, "close")}
+    onclick={() => viewer.closeClip()}
+    {@attach fromAction(tip, () => t(lang, "close"))}
+  >
     <X size={16} strokeWidth={1.75} />
   </button>
 </div>

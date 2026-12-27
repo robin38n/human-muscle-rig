@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import Check from "@lucide/svelte/icons/check";
   import Copy from "@lucide/svelte/icons/copy";
   import type { Lang } from "../engine/meta";
@@ -39,7 +40,7 @@
   }
 </script>
 
-<button class="btn" class:primary onclick={copy} use:tip={{ note: hint }}>
+<button class={["btn", { primary }]} onclick={copy} {@attach fromAction(tip, () => ({ note: hint }))}>
   {#if copied}
     <Check size={15} />{t(lang, "copied")}
   {:else}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import Circle from "@lucide/svelte/icons/circle";
   import Contrast from "@lucide/svelte/icons/contrast";
   import Focus from "@lucide/svelte/icons/focus";
@@ -58,7 +59,7 @@
   });
 </script>
 
-<div class="rail float" bind:clientWidth={width} use:edges>
+<div class="rail float" bind:clientWidth={width} {@attach fromAction(edges)}>
   <div class="rail-item">
     <button
       class="rail-button fold"
@@ -84,7 +85,7 @@
     aria-label={t(lang, "tools")}
     hidden={!open}
     bind:this={tools}
-    use:roving
+    {@attach fromAction(roving)}
   >
     <!-- what is drawn: the view mode with its options, the model, the layers, the scene -->
     <RailMenu
@@ -94,7 +95,7 @@
       label="{t(lang, 'viewMode')}: {t(lang, viewer.mode)}"
     >
       {#snippet icon()}
-        {@const solid = viewer.mode === "normal"}
+        {const solid = $derived(viewer.mode === "normal")}
         <ModeIcon size={solid ? 14 : 16} strokeWidth={1.75} fill={solid ? "currentColor" : "none"} />
       {/snippet}
       <ModeChoice {viewer} />
@@ -145,9 +146,9 @@
            legend is at the bottom right), and where its centre of mass lies -->
     <div class="rail-rule" role="separator"></div>
     {#each SHOWS as show (show.id)}
-      {@const label = t(lang, show.label)}
-      {@const name = show.key ? t(lang, "withKey", { label, key: show.key }) : label}
-      {@const off = show.off?.(viewer) ?? null}
+      {const label = $derived(t(lang, show.label))}
+      {const name = $derived(show.key ? t(lang, "withKey", { label, key: show.key }) : label)}
+      {const off = $derived(show.off?.(viewer) ?? null)}
       <div class="rail-item {show.id}">
         <button
           class="rail-button"

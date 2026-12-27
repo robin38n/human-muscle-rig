@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import Pause from "@lucide/svelte/icons/pause";
   import PencilLine from "@lucide/svelte/icons/pencil-line";
   import Play from "@lucide/svelte/icons/play";
@@ -49,14 +50,18 @@
   {/snippet}
 </MotionList>
 <div class="tab-foot files rows">
-  <button class="btn" onclick={() => viewer.maker.makeClip()} use:tip={{ note: t(lang, "newMoveHint") }}>
+  <button
+    class="btn"
+    onclick={() => viewer.maker.makeClip()}
+    {@attach fromAction(tip, () => ({ note: t(lang, "newMoveHint") }))}
+  >
     <Plus size={15} strokeWidth={1.75} />{t(lang, "newMove")}
   </button>
   <button
     class="btn"
     disabled={!viewer.figure.clip || viewer.figure.clip === viewer.maker.madeKey}
     onclick={() => viewer.maker.makeClip(viewer.figure.clip)}
-    use:tip={{ note: t(lang, "editMoveHint") }}
+    {@attach fromAction(tip, () => ({ note: t(lang, "editMoveHint") }))}
   >
     <PencilLine size={15} strokeWidth={1.75} />{t(lang, "editMove")}
   </button>
@@ -66,7 +71,7 @@
       class="btn"
       disabled={!viewer.figure.motion.savable}
       onclick={save}
-      use:tip={{ note: t(lang, "saveFileHint") }}
+      {@attach fromAction(tip, () => ({ note: t(lang, "saveFileHint") }))}
     >
       <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
     </button>

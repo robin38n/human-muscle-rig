@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import X from "@lucide/svelte/icons/x";
   import { formatState, summarize } from "../debug";
   import { clipName, layerName, poseName, t } from "../i18n";
@@ -174,7 +175,7 @@
               class="icon-btn"
               aria-label={t(lang, "remove")}
               onclick={() => viewer.removeMark(i)}
-              use:tip={t(lang, "remove")}
+              {@attach fromAction(tip, () => t(lang, "remove"))}
             >
               <X size={14} />
             </button>

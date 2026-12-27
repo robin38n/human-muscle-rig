@@ -86,10 +86,9 @@
   {/if}
   {#each columns as { pane, at, shown } (pane)}
     {#each shown as h (h.id)}
-      {@const [x, y] = at[h.id]}
+      {const [x, y] = $derived(at[h.id])}
       <g
-        class="handle"
-        class:pivot={isPivot(h)}
+        class={["handle", { pivot: isPivot(h) }]}
         transform="translate({x} {y})"
         style="--c: {handleColor(h.part)}"
         role="presentation"
@@ -106,7 +105,7 @@
       </g>
     {/each}
     {#each shown.filter((h) => h.id === viewer.handle) as h (h.id)}
-      {@const [x, y] = at[h.id]}
+      {const [x, y] = $derived(at[h.id])}
       <circle class="selection" cx={x} cy={y} r="11.5" />
     {/each}
     {#each viewer.screen.marks[pane] ?? [] as p, i (i)}
@@ -127,12 +126,10 @@
   {/each}
 {/if}
 {#each tags as { pane, h } (`${pane}/${h.id}`)}
-  {@const { at, middle } = columns[pane]}
-  {@const [x, y] = at[h.id]}
+  {const { at, middle } = $derived(columns[pane])}
+  {const [x, y] = $derived(at[h.id])}
   <span
-    class="tag"
-    class:selected={h.id === viewer.handle}
-    class:left={tagLeft(x, pane, middle)}
+    class={["tag", { selected: h.id === viewer.handle, left: tagLeft(x, pane, middle) }]}
     style="left: {x}px; top: {y}px"
     aria-hidden="true"
   >

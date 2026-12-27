@@ -46,9 +46,9 @@
 <svelte:window onpointerup={release} onpointercancel={release} />
 
 {#each AXES as axis (axis)}
-  {@const name = t(lang, AXIS_LABEL[axis])}
+  {const name = $derived(t(lang, AXIS_LABEL[axis]))}
   {#if ranges}
-    {@const [min, max] = cmRange(ranges[axis])}
+    {const [min, max] = $derived(cmRange(ranges[axis]))}
     <SliderRow
       {lang}
       {name}

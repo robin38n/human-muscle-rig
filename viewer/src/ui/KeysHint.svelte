@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import X from "@lucide/svelte/icons/x";
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
@@ -22,7 +23,12 @@
     {#if !phone.on}
       <button class="link" onclick={() => (help.open = true)}>{t(lang, "keysHintMore")}</button>
     {/if}
-    <button class="icon-btn" aria-label={t(lang, "closeHint")} onclick={hintSeen} use:tip={t(lang, "closeHint")}>
+    <button
+      class="icon-btn"
+      aria-label={t(lang, "closeHint")}
+      onclick={hintSeen}
+      {@attach fromAction(tip, () => t(lang, "closeHint"))}
+    >
       <X size={14} strokeWidth={1.75} />
     </button>
   </div>

@@ -1,4 +1,5 @@
 <script lang="ts" generics="Id extends string | number | boolean">
+  import { fromAction } from "svelte/attachments";
   import type { Component } from "svelte";
   import type { Lang } from "../engine/meta";
   import { tip } from "./tip";
@@ -33,7 +34,7 @@
       disabled={option.off}
       lang={option.lang}
       onclick={() => onchoose(option.id)}
-      use:tip={option.note ? { note: option.note } : null}
+      {@attach fromAction(tip, () => (option.note ? { note: option.note } : null))}
     >
       {#if option.icon}
         <option.icon size={15} strokeWidth={1.75} />

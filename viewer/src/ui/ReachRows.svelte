@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { type Key, partName, t } from "../i18n";
   import type { Lang } from "../engine/meta";
   import { tip } from "./tip";
@@ -31,15 +32,15 @@
   {#if row.joints.length}
     <span class="name">{t(lang, row.label)}</span>
     {#each row.joints as joint (joint)}
-      {@const limb = partName(lang, row.part, joint.slice(-1))}
-      {@const letter = joint.endsWith("_r") ? "R" : "L"}
+      {const limb = $derived(partName(lang, row.part, joint.slice(-1)))}
+      {const letter = $derived(joint.endsWith("_r") ? "R" : "L")}
       <button
         class="side"
         aria-label="{letter}, {limb}"
         aria-pressed={reaching.includes(joint)}
         aria-disabled={!can(joint) || undefined}
         onclick={() => can(joint) && set(joint, !reaching.includes(joint))}
-        use:tip={{ note: t(lang, can(joint) ? row.on : row.off, { [row.name]: limb }) }}
+        {@attach fromAction(tip, () => ({ note: t(lang, can(joint) ? row.on : row.off, { [row.name]: limb }) }))}
       >
         {letter}
       </button>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import Eye from "@lucide/svelte/icons/eye";
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import Focus from "@lucide/svelte/icons/focus";
@@ -148,7 +149,7 @@
 </script>
 
 {#if asked}
-  {@const title = asked.name ?? (named ? structureName(named, lang) : t(lang, "viewMenu"))}
+  {const title = $derived(asked.name ?? (named ? structureName(named, lang) : t(lang, "viewMenu")))}
   <div
     class="stage-menu float"
     popover="manual"
@@ -156,7 +157,7 @@
     tabindex="-1"
     aria-label={title}
     oncontextmenu={(e) => e.preventDefault()}
-    use:menu={asked}
+    {@attach fromAction(menu, () => asked)}
   >
     <p class="menu-title" aria-hidden="true">
       {title}

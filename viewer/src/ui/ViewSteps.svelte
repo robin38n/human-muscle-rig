@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
@@ -51,12 +52,12 @@
     <span class="name" id="view-{step.id}">{t(lang, step.label)}</span>
     <div class="seg" role="group" aria-labelledby="view-{step.id}">
       {#each ARROWS as arrow (arrow.dir)}
-        {@const k = row(`${step.id}-${arrow.dir}`)}
+        {const k = $derived(row(`${step.id}-${arrow.dir}`))}
         <button
           aria-label={t(lang, k.label)}
           aria-keyshortcuts={ariaKeys(k.keys)}
-          use:held={k.action}
-          use:tip={`${t(lang, k.label)} (${keysOf(k)})`}
+          {@attach fromAction(held, () => k.action)}
+          {@attach fromAction(tip, () => `${t(lang, k.label)} (${keysOf(k)})`)}
         >
           <arrow.icon size={14} strokeWidth={2} />
         </button>
@@ -69,12 +70,12 @@
   <span class="name" id="view-zoom">{t(lang, "viewZoom")}</span>
   <div class="seg" role="group" aria-labelledby="view-zoom">
     {#each ZOOMS as zoom (zoom.id)}
-      {@const k = row(zoom.id)}
+      {const k = $derived(row(zoom.id))}
       <button
         aria-label={t(lang, k.label)}
         aria-keyshortcuts={ariaKeys(k.keys)}
-        use:held={k.action}
-        use:tip={`${t(lang, k.label)} (${keysOf(k)})`}
+        {@attach fromAction(held, () => k.action)}
+        {@attach fromAction(tip, () => `${t(lang, k.label)} (${keysOf(k)})`)}
       >
         <zoom.icon size={14} strokeWidth={2} />
       </button>

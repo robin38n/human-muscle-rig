@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import BicepsFlexed from "@lucide/svelte/icons/biceps-flexed";
   import Bug from "@lucide/svelte/icons/bug";
   import CirclePlay from "@lucide/svelte/icons/circle-play";
@@ -70,7 +71,7 @@
   const helpLabel = $derived(t(lang, "withKey", { label: t(lang, "keysHelp"), key: "?" }));
 </script>
 
-<aside id="panel" aria-label={t(lang, "panel")} use:buttonKeys={viewer.canvas}>
+<aside id="panel" aria-label={t(lang, "panel")} {@attach fromAction(buttonKeys, () => viewer.canvas)}>
   <header class="panel-head">
     <p class="product">{viewer.figure.meta.name} <span class="version">{viewer.figure.meta.version}</span></p>
     <div class="head-tools">
@@ -79,7 +80,7 @@
         aria-label={t(lang, "keysHelp")}
         aria-keyshortcuts="?"
         onclick={() => (help.open = true)}
-        use:tip={helpLabel}
+        {@attach fromAction(tip, () => helpLabel)}
       >
         <Keyboard size={15} strokeWidth={1.75} />
       </button>
@@ -89,7 +90,7 @@
   </header>
   <div class="tabs" role="tablist">
     {#each tabs as tab (tab)}
-      {@const Icon = ICONS[tab]}
+      {const Icon = $derived(ICONS[tab])}
       <button
         role="tab"
         id="tab-{tab}"

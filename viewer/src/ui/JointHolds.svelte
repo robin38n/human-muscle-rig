@@ -32,8 +32,8 @@
   {#each rows as row (row.name)}
     <span class="name">{anchorName(lang, row.name)}</span>
     {#each row.anchors as anchor (anchor)}
-      {@const on = viewer.figure.own.heldOn(anchor)}
-      <label class="select" class:on={on !== null} class:both={row.anchors.length === 1}>
+      {const on = $derived(viewer.figure.own.heldOn(anchor))}
+      <label class={["select", { on: on !== null, both: row.anchors.length === 1 }]}>
         <select
           aria-label={t(lang, "heldOn", { anchor: sideName(anchor, row.name) })}
           value={on ?? ""}

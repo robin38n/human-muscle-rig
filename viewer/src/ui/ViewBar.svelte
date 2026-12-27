@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import Maximize from "@lucide/svelte/icons/maximize";
@@ -29,15 +30,15 @@
 </script>
 
 {#snippet button(id: string, Icon: typeof Plus, note = "")}
-  {@const k = row(id)}
-  {@const name = t(lang, "withKey", { label: t(lang, k.label), key: keyText(k.keys[0], mac) })}
+  {const k = $derived(row(id))}
+  {const name = $derived(t(lang, "withKey", { label: t(lang, k.label), key: keyText(k.keys[0], mac) }))}
   <div class="rail-item {id}">
     <button
       class="rail-button"
       aria-label={t(lang, k.label)}
       aria-describedby={note ? `${id}-note` : undefined}
       aria-keyshortcuts={ariaKeys(k.keys)}
-      use:held={k.action}
+      {@attach fromAction(held, () => k.action)}
     >
       <Icon size={16} strokeWidth={1.75} />
     </button>
@@ -47,7 +48,13 @@
   </div>
 {/snippet}
 
-<div class="view-tools float" role="toolbar" aria-orientation="vertical" aria-label={t(lang, "viewMenu")} use:roving>
+<div
+  class="view-tools float"
+  role="toolbar"
+  aria-orientation="vertical"
+  aria-label={t(lang, "viewMenu")}
+  {@attach fromAction(roving)}
+>
   {#if viewer.goesBack}{@render button("previous", ArrowLeft)}{/if}
   {@render button("reset", RotateCcw)}
   {@render button("frame", ScanSearch, t(lang, "fitNote"))}

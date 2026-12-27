@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { fromAction } from "svelte/attachments";
   // which groups of the joint panel are open: kept for every joint, and over a visit to another tab
   const open = $state({ rotations: true, position: true, holds: false });
 </script>
@@ -82,7 +83,7 @@
   <section class="source">
     <div class="setting-row">
       <span>{t(lang, "startFrom")}</span>
-      <label class="select" use:tip={{ note: t(lang, "startFromHint") }}>
+      <label class="select" {@attach fromAction(tip, () => ({ note: t(lang, "startFromHint") }))}>
         <select
           aria-label={t(lang, "startFrom")}
           value={from?.kind === "pose" ? from.name : ""}
@@ -116,7 +117,7 @@
           class="icon-btn"
           aria-label={t(lang, "closeFile")}
           onclick={() => viewer.figure.motion.closeFile()}
-          use:tip={t(lang, "closeFile")}
+          {@attach fromAction(tip, () => t(lang, "closeFile"))}
         >
           <X size={14} />
         </button>
@@ -128,7 +129,7 @@
         class="btn"
         disabled={!viewer.figure.motion.savable}
         onclick={save}
-        use:tip={{ note: t(lang, "saveFileHint") }}
+        {@attach fromAction(tip, () => ({ note: t(lang, "saveFileHint") }))}
       >
         <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
       </button>
@@ -143,7 +144,7 @@
       <button
         class="btn"
         onclick={() => viewer.leap(() => viewer.figure.own.letGo())}
-        use:tip={{ note: t(lang, "letGoHint") }}
+        {@attach fromAction(tip, () => ({ note: t(lang, "letGoHint") }))}
       >
         {t(lang, "letGo")}
       </button>
@@ -153,10 +154,10 @@
   <!-- the legend of the handle colours, and the way to a joint without aiming at its handle -->
   <ul class="legend">
     {#each rows as row (row.part)}
-      {@const sides = [row.right, row.left].filter((h) => h !== undefined)}
-      <li class:on={[row.mid, ...sides].some((h) => h?.id === viewer.handle)}>
+      {const sides = $derived([row.right, row.left].filter((h) => h !== undefined))}
+      <li class={{ on: [row.mid, ...sides].some((h) => h?.id === viewer.handle) }}>
         {#if row.mid}
-          {@const h = row.mid}
+          {const h = $derived(row.mid)}
           <button class="row-main" aria-pressed={viewer.handle === h.id} onclick={() => toggle(h)}>
             <JointGlyph color={row.color} pivot={row.pivot} />
             {partName(lang, row.part)}
@@ -172,7 +173,7 @@
             {partName(lang, row.part)}
           </button>
           {#each sides as h (h.id)}
-            {@const letter = h.side === "r" ? "R" : "L"}
+            {const letter = $derived(h.side === "r" ? "R" : "L")}
             <button
               class="side"
               aria-pressed={viewer.handle === h.id}
@@ -205,14 +206,14 @@
 <!-- below the list and always in view, so the sliders are at hand whichever joint is picked -->
 <section class="inspector" bind:this={inspector} onscroll={(e) => (scrolled = e.currentTarget.scrollTop > 0)}>
   {#if handle}
-    <header class:over={scrolled}>
+    <header class={{ over: scrolled }}>
       <JointGlyph color={handleColor(handle.part)} pivot={isPivot(handle)} />
       <h2>{partName(lang, handle.part, handle.side)}</h2>
       <button
         class="icon-btn"
         aria-label={t(lang, "deselect")}
         onclick={() => (viewer.handle = null)}
-        use:tip={t(lang, "deselect")}
+        {@attach fromAction(tip, () => t(lang, "deselect"))}
       >
         <X size={16} strokeWidth={1.75} />
       </button>
@@ -243,7 +244,7 @@
     class="btn"
     disabled={!viewer.figure.own.edited}
     onclick={() => viewer.leap(() => viewer.figure.own.reset())}
-    use:tip={{ note: t(lang, "resetPoseHint") }}
+    {@attach fromAction(tip, () => ({ note: t(lang, "resetPoseHint") }))}
   >
     <RotateCcw size={15} strokeWidth={1.75} />{t(lang, "resetPose")}
   </button>

@@ -13,11 +13,9 @@
 </script>
 
 {#if at && named && stage}
-  {@const [x, y] = [at.x - stage.left, at.y - stage.top]}
+  {const [x, y] = $derived([at.x - stage.left, at.y - stage.top])}
   <div
-    class="named"
-    class:left={x > stage.width - 260}
-    class:above={y > stage.height - 72}
+    class={["named", { left: x > stage.width - 260, above: y > stage.height - 72 }]}
     style="left: {x}px; top: {y}px"
     aria-hidden="true"
   >

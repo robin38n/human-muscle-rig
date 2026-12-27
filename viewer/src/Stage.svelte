@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Info from "@lucide/svelte/icons/info";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
@@ -143,7 +144,7 @@
 </script>
 
 {#if viewer.uiVisible}
-  <div class="stage" class:quiet bind:this={stage} use:figureKeys={viewer.canvas}>
+  <div class={["stage", { quiet }]} bind:this={stage} {@attach fromAction(figureKeys, () => viewer.canvas)}>
     <h1 class="sr-only">{t(lang, "pageTitle", { name: viewer.figure.meta.name })}</h1>
     <Overlay {viewer} clear={12 + rail} below={note} />
     <Away {viewer} listed={viewer.tab === "anatomy" && !phone.on && !full} bind:height={note} />

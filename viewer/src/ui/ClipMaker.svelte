@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
@@ -103,7 +104,13 @@
 
 <section class="maker">
   <div class="maker-head">
-    <button class="icon-btn" aria-label={playLabel} disabled={!viewer.maker.made} onclick={play} use:tip={playLabel}>
+    <button
+      class="icon-btn"
+      aria-label={playLabel}
+      disabled={!viewer.maker.made}
+      onclick={play}
+      {@attach fromAction(tip, () => playLabel)}
+    >
       {#if shown && viewer.playing}
         <Pause size={14} fill="currentColor" strokeWidth={0} />
       {:else}
@@ -115,7 +122,7 @@
       value={making.name}
       spellcheck="false"
       aria-label={t(lang, "moveName")}
-      use:tip={{ name: t(lang, "moveName"), note: t(lang, "moveNameNote") }}
+      {@attach fromAction(tip, () => ({ name: t(lang, "moveName"), note: t(lang, "moveNameNote") }))}
       onchange={(e) => {
         viewer.maker.renameClip(clipName(e.currentTarget.value));
         e.currentTarget.value = viewer.maker.making!.name;
@@ -128,7 +135,7 @@
       class="icon-btn"
       aria-label={t(lang, "endMove")}
       onclick={() => viewer.maker.endClip()}
-      use:tip={{ name: t(lang, "endMove"), note: t(lang, "endMoveNote") }}
+      {@attach fromAction(tip, () => ({ name: t(lang, "endMove"), note: t(lang, "endMoveNote") }))}
     >
       <X size={14} />
     </button>
@@ -152,7 +159,7 @@
   {/if}
 
   {#if k !== null}
-    {@const key = keys[k]}
+    {const key = $derived(keys[k])}
     <div class="key-tools">
       <input
         class="field num"
@@ -161,10 +168,10 @@
         aria-label={t(lang, "keyTime")}
         aria-describedby={why("key") ? "key-time-why" : undefined}
         onchange={(e) => retime(e.currentTarget, k)}
-        use:tip={t(lang, "keyTime")}
+        {@attach fromAction(tip, () => t(lang, "keyTime"))}
       />
       <span class="unit">{t(lang, "seconds")}</span>
-      <label class="check-label" use:tip={{ note: t(lang, "passesHint") }}>
+      <label class="check-label" {@attach fromAction(tip, () => ({ note: t(lang, "passesHint") }))}>
         <input
           class="check"
           type="checkbox"
@@ -180,7 +187,7 @@
           aria-label={t(lang, "earlier")}
           disabled={k === 0}
           onclick={() => viewer.maker.moveKey(k, -1)}
-          use:tip={{ name: t(lang, "earlier"), note: t(lang, "earlierNote") }}
+          {@attach fromAction(tip, () => ({ name: t(lang, "earlier"), note: t(lang, "earlierNote") }))}
         >
           <ArrowUp size={15} strokeWidth={1.75} />
         </button>
@@ -189,7 +196,7 @@
           aria-label={t(lang, "later")}
           disabled={k === last}
           onclick={() => viewer.maker.moveKey(k, 1)}
-          use:tip={{ name: t(lang, "later"), note: t(lang, "laterNote") }}
+          {@attach fromAction(tip, () => ({ name: t(lang, "later"), note: t(lang, "laterNote") }))}
         >
           <ArrowDown size={15} strokeWidth={1.75} />
         </button>
@@ -197,7 +204,7 @@
           class="icon-btn"
           aria-label={t(lang, "removeKey")}
           onclick={() => viewer.maker.removeKey(k)}
-          use:tip={t(lang, "removeKey")}
+          {@attach fromAction(tip, () => t(lang, "removeKey"))}
         >
           <Trash size={15} strokeWidth={1.75} />
         </button>
@@ -243,11 +250,11 @@
       class="btn"
       disabled={k === null || !viewer.figure.own.angles}
       onclick={() => viewer.maker.putBack()}
-      use:tip={{ note: t(lang, "putBackHint") }}
+      {@attach fromAction(tip, () => ({ note: t(lang, "putBackHint") }))}
     >
       <Import size={15} strokeWidth={1.75} />{t(lang, "putBack")}
     </button>
-    <button class="btn" onclick={add} use:tip={{ note: t(lang, "addKeyHint") }}>
+    <button class="btn" onclick={add} {@attach fromAction(tip, () => ({ note: t(lang, "addKeyHint") }))}>
       <ListPlus size={15} strokeWidth={1.75} />{t(lang, "addKey")}
     </button>
     <input
@@ -262,7 +269,7 @@
         judge("add", at, typed ?? undefined);
         e.currentTarget.value = (typed ?? next).toFixed(2);
       }}
-      use:tip={t(lang, "addAt")}
+      {@attach fromAction(tip, () => t(lang, "addAt"))}
     />
     <span class="unit">{t(lang, "seconds")}</span>
   </div>
@@ -281,7 +288,7 @@
   </label>
   <div class="setting-row">
     <span>{t(lang, "equipment")}</span>
-    <label class="select" class:on={!!making.clip.setup}>
+    <label class={["select", { on: !!making.clip.setup }]}>
       <select
         aria-label={t(lang, "equipment")}
         value={making.clip.setup ?? ""}

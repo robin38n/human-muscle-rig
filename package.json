@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Web viewer and runtime checks for human-muscle-rig",
   "license": "MIT",
-  "packageManager": "pnpm@12.21.0",
+  "packageManager": "pnpm@12.31.0",
   "engines": {
     "node": ">=22.18"
   },
@@ -26,8 +26,8 @@
   "devDependencies": {
     "@gltf-transform/cli": "4.5.1",
     "gltf-validator": "2.0.0-dev.3.10",
-    "playwright": "1.65.1",
-    "prettier": "3.10.1",
+    "playwright": "1.66.1",
+    "prettier": "3.10.3",
     "prettier-plugin-svelte": "4.2.0"
   }
 }

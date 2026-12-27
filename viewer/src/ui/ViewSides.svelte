@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { CAMERA_KEYS, ariaKeys, keyText } from "../engine/navigate";
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
@@ -19,14 +20,14 @@
 
 <div class="seg views">
   {#each views as id (id)}
-    {@const k = CAMERA_KEYS.find((key) => key.id === id)!}
-    {@const off = id === "previous" && !viewer.goesBack}
+    {const k = $derived(CAMERA_KEYS.find((key) => key.id === id)!)}
+    {const off = $derived(id === "previous" && !viewer.goesBack)}
     <!-- named by its word; the key hidden from assistive technology, which hears aria-keyshortcuts -->
     <button
       aria-keyshortcuts={ariaKeys(k.keys)}
       aria-disabled={off || undefined}
       onclick={() => !off && viewer.navigate(k.action)}
-      use:tip={id === "frame" ? { note: t(lang, "fitNote") } : null}
+      {@attach fromAction(tip, () => (id === "frame" ? { note: t(lang, "fitNote") } : null))}
     >
       <span>{t(lang, k.label)}</span>
       <kbd aria-hidden="true">{k.keys.map((c) => keyText(c, mac)).join(" ")}</kbd>
@@ -35,7 +36,11 @@
   {#if phone.on}
     <button onclick={() => !viewer.undo() && say(t(lang, "sayNoUndo"))}>{t(lang, "undo")}</button>
   {/if}
-  <button aria-keyshortcuts="R" onclick={() => viewer.resetAll()} use:tip={{ note: t(lang, "resetAllNote") }}>
+  <button
+    aria-keyshortcuts="R"
+    onclick={() => viewer.resetAll()}
+    {@attach fromAction(tip, () => ({ note: t(lang, "resetAllNote") }))}
+  >
     <span>{t(lang, "resetAll")}</span>
     <kbd aria-hidden="true">R</kbd>
   </button>

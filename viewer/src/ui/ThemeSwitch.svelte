@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import Monitor from "@lucide/svelte/icons/monitor";
   import Moon from "@lucide/svelte/icons/moon";
   import Sun from "@lucide/svelte/icons/sun";
@@ -18,21 +19,21 @@
   let open = $state(false);
 </script>
 
-<div class="menu theme" use:disclosure={() => (open = false)}>
+<div class="menu theme" {@attach fromAction(disclosure, () => () => (open = false))}>
   <button
     class="icon-btn"
     aria-label={label}
     aria-expanded={open}
     aria-controls="theme-menu"
     onclick={() => (open = !open)}
-    use:tip={label}
+    {@attach fromAction(tip, () => label)}
   >
     <Current size={15} strokeWidth={1.75} />
   </button>
   {#if open}
     <div class="popover float" id="theme-menu" role="group" aria-label={t(lang, "theme")}>
       {#each THEME_CHOICES as choice (choice)}
-        {@const Icon = ICONS[choice]}
+        {const Icon = $derived(ICONS[choice])}
         <button
           class="choice"
           value={choice}

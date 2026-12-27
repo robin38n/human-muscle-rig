@@ -20,7 +20,7 @@ export function roveTo(key: string, at: number, count: number): number | null {
  * one stop of Tab, the item last focused; the arrows, Home and End move along them. What a flyout of an item holds
  * keeps its keys.
  */
-export const roving: Action<HTMLElement> = (node) => {
+export const roving: Action<HTMLElement, void> = (node) => {
   let current: HTMLElement | undefined;
   let place = 0; // of it in the list, for the one that takes over as it goes
   const items = () => [...node.querySelectorAll<HTMLElement>(":scope > * > .rail-button")];

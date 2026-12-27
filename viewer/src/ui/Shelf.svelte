@@ -43,7 +43,7 @@
 
 <div class="shelf">
   {#if problem}
-    {@const why = t(lang, "cannotShow", { reason: problem })}
+    {const why = $derived(t(lang, "cannotShow", { reason: problem }))}
     <div
       class="shelf-head flat"
       role="treeitem"

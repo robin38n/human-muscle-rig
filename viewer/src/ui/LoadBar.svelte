@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import X from "@lucide/svelte/icons/x";
   import { clipName, figureName, laterName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
@@ -46,7 +47,7 @@
 </script>
 
 {#if shown !== null}
-  {@const label = t(lang, "loading", { name: shown })}
+  {const label = $derived(t(lang, "loading", { name: shown }))}
   <div class="loadbar float">
     <span class="load-name">{label}</span>
     <div
@@ -63,7 +64,7 @@
       class="icon-btn"
       aria-label={t(lang, "cancelLoad")}
       onclick={() => wait?.stop()}
-      use:tip={t(lang, "cancelLoad")}
+      {@attach fromAction(tip, () => t(lang, "cancelLoad"))}
     >
       <X size={16} strokeWidth={1.75} />
     </button>

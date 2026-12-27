@@ -21,9 +21,7 @@
 
 <div class="group">
   <div
-    class="group-head"
-    class:lit={lit === "all"}
-    class:away
+    class={["group-head", { lit: lit === "all", away }]}
     role="treeitem"
     data-id={id}
     data-name={name}

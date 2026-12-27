@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Search from "@lucide/svelte/icons/search";
   import X from "@lucide/svelte/icons/x";
@@ -81,7 +82,7 @@
       class="icon-btn"
       aria-label={t(lang, "clearSearch")}
       onclick={() => (query = "")}
-      use:tip={t(lang, "clearSearch")}
+      {@attach fromAction(tip, () => t(lang, "clearSearch"))}
     >
       <X size={14} />
     </button>
@@ -89,7 +90,13 @@
 </div>
 
 <div class="scroll structure-list">
-  <div class="anatomy-tree" role="tree" aria-label={t(lang, "anatomy")} bind:this={treeNode} use:tree={options}>
+  <div
+    class="anatomy-tree"
+    role="tree"
+    aria-label={t(lang, "anatomy")}
+    bind:this={treeNode}
+    {@attach fromAction(tree, () => options)}
+  >
     {#if query.trim()}
       {#if found.groups.length}
         <div class="found" role="group" aria-labelledby="found-groups">
@@ -115,7 +122,9 @@
       {/if}
     {:else}
       {#each nested as section (section.key)}
-        {@const name = section.kind === "region" ? regionName(lang, section.key) : layerName(lang, section.key)}
+        {const name = $derived(
+          section.kind === "region" ? regionName(lang, section.key) : layerName(lang, section.key),
+        )}
         <div class="anatomy-section">
           <div
             class="section-head"

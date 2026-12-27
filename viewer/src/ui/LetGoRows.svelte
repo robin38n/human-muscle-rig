@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { anchorLabel, anchorName, t } from "../i18n";
   import type { Lang } from "../engine/meta";
   import { tip } from "./tip";
@@ -38,15 +39,14 @@
   <span class="name">{anchorName(lang, row.name)}</span>
   {#each row.alone ? [row.alone] : [row.r, row.l] as anchor, i (i)}
     {#if anchor}
-      {@const on = letting.includes(anchor)}
-      {@const label = anchorLabel(lang, anchor)}
+      {const on = $derived(letting.includes(anchor))}
+      {const label = $derived(anchorLabel(lang, anchor))}
       <button
-        class="side"
-        class:wide={!!row.alone}
+        class={["side", { wide: !!row.alone }]}
         aria-label={t(lang, "letsGoRow", { anchor: label })}
         aria-pressed={on}
         onclick={() => set(anchor, !on)}
-        use:tip={{ note: t(lang, on ? "letsGoOff" : "letsGoOn", { anchor: label }) }}
+        {@attach fromAction(tip, () => ({ note: t(lang, on ? "letsGoOff" : "letsGoOn", { anchor: label }) }))}
       >
         {row.alone ? t(lang, "letsGo") : i === 0 ? "R" : "L"}
       </button>

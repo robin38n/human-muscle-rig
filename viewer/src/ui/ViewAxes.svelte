@@ -47,9 +47,7 @@
 </script>
 
 <div
-  class="view-axes"
-  class:turning
-  class:over
+  class={["view-axes", { turning, over }]}
   aria-hidden="true"
   role="presentation"
   onpointerdown={down}
@@ -60,14 +58,14 @@
 >
   <svg viewBox="-48 -48 96 96">
     {#each ends as end (end.side)}
-      {@const pointed = end.side === over?.side}
-      {@const away = pointed ? 0 : end.away}
-      {@const lettered = end.way > 0 || pointed}
-      {@const size = pointed ? 11 : lettered ? 9.5 : 5.5}
+      {const pointed = $derived(end.side === over?.side)}
+      {const away = $derived(pointed ? 0 : end.away)}
+      {const lettered = $derived(end.way > 0 || pointed)}
+      {const size = $derived(pointed ? 11 : lettered ? 9.5 : 5.5)}
       <g class="axis-{end.axis}" transform="translate({end.x} {end.y})" style="--away: {away * 100}%">
         <circle class="gap" r={size + 1.5} />
         {#if end.way > 0}<line x1={-end.x} y1={-end.y} stroke-width={2 - 0.75 * away} />{/if}
-        <circle class="knob {end.side}" class:lettered r={size - 0.75} />
+        <circle class={["knob", end.side, { lettered }]} r={size - 0.75} />
         {#if lettered}<text dy="0.35em">{end.way > 0 ? "" : "−"}{end.axis.toUpperCase()}</text>{/if}
       </g>
     {/each}

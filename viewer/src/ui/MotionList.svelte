@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { fromAction } from "svelte/attachments";
   import { clipName, poseName } from "../i18n";
 
   // The words of the two lists; `word` also leads the ids under which a list's open files are kept over a reload.
@@ -118,7 +119,7 @@
 
 {#snippet entries(origin: Origin, level = 1)}
   {#each keysOf(origin) as key (key)}
-    {@const why = viewer.figure.failed[kind][key]}
+    {const why = $derived(viewer.figure.failed[kind][key])}
     <div
       class="choice"
       role="treeitem"
@@ -160,7 +161,7 @@
         class="icon-btn"
         aria-label={t(lang, "clearFilter")}
         onclick={() => ((filters[kind] = ""), search?.focus())}
-        use:tip={t(lang, "clearFilter")}
+        {@attach fromAction(tip, () => t(lang, "clearFilter"))}
       >
         <X size={14} />
       </button>
@@ -171,7 +172,13 @@
 {/if}
 <div class="scroll">
   {@render above?.()}
-  <div class="choices" role="tree" aria-label={t(lang, words.word)} bind:this={list} use:tree={options}>
+  <div
+    class="choices"
+    role="tree"
+    aria-label={t(lang, words.word)}
+    bind:this={list}
+    {@attach fromAction(tree, () => options)}
+  >
     {#if file}
       <div role="group" aria-label={file.name}>
         <div class="list-head" aria-hidden="true"><span class="file-name">{file.name}</span></div>
@@ -184,7 +191,7 @@
           <div class="list-head" aria-hidden="true"><span>{t(lang, "library")}</span></div>
         {/if}
         {#each waits ? [] : shelves as shelf (shelf.id)}
-          {@const n = keysOf(shelf).length}
+          {const n = $derived(keysOf(shelf).length)}
           <Shelf
             id="{words.word} {shelf.id}"
             name={shelf.name}

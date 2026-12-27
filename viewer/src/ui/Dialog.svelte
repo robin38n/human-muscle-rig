@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import X from "@lucide/svelte/icons/x";
   import type { Snippet } from "svelte";
   import { t } from "../i18n";
@@ -47,7 +48,7 @@
       class="icon-btn"
       aria-label={t(lang, "closeDialog")}
       onclick={() => (of.open = false)}
-      use:tip={t(lang, "closeDialog")}
+      {@attach fromAction(tip, () => t(lang, "closeDialog"))}
     >
       <X size={16} strokeWidth={1.75} />
     </button>

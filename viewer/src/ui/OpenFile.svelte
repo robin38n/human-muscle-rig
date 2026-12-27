@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import FolderOpen from "@lucide/svelte/icons/folder-open";
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
@@ -27,6 +28,6 @@
 </script>
 
 <input type="file" accept=".json,application/json" hidden bind:this={input} onchange={choose} />
-<button class="btn" onclick={() => input?.click()} use:tip={{ note: t(lang, "openFileHint") }}>
+<button class="btn" onclick={() => input?.click()} {@attach fromAction(tip, () => ({ note: t(lang, "openFileHint") }))}>
   <FolderOpen size={15} strokeWidth={1.75} />{t(lang, "openFile")}
 </button>

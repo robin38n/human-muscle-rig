@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import type { Snippet } from "svelte";
   import { beside } from "./beside";
   import { disclosure } from "./disclosure";
@@ -39,7 +40,7 @@
   }
 </script>
 
-<div class="rail-item {kind}" use:disclosure={() => (open = false)}>
+<div class="rail-item {kind}" {@attach fromAction(disclosure, () => () => (open = false))}>
   <button
     class="rail-button"
     aria-label={text}
@@ -59,7 +60,7 @@
     {#if note}<small id="{id}-note">{note}</small>{/if}
   </span>
   {#if open && !off}
-    <div class="popover float" {id} role="group" aria-label={name} use:beside>
+    <div class="popover float" {id} role="group" aria-label={name} {@attach fromAction(beside)}>
       {@render children()}
     </div>
   {/if}
