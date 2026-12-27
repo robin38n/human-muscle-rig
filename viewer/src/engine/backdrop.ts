@@ -1,7 +1,8 @@
 // What stands behind and under the figure: a wall and a floor in the colours of the theme, without an edge between them, as
 // the cove of a photographer's studio; on the floor the shadow of what stands there, and a grid to measure by.
 import * as THREE from "three";
-import { SHADED, fullTriangle } from "./shade";
+import { fullTriangle } from "./aside";
+import { SHADED } from "./shade";
 
 export const THEMES = ["light", "dark"] as const;
 export const FLOORS = ["off", "shadow", "grid"] as const;

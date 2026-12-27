@@ -3,18 +3,13 @@
 // picture whose four channels tell what is lower than four heights; each is then blurred as far as a shadow from that
 // height spreads. The floor (backdrop.ts) puts them together.
 import * as THREE from "three";
+import { aside, everyPixel } from "./aside";
 import { SHADE_LAYER, sample } from "./model";
 
 /** Metres from the middle of the shaded square to its sides: more than a body reaches from its own middle. */
 export const SHADED = 2;
 const PIXELS = 512; // along a side of the square
 const PHONE_PIXELS = 256;
-
-export const fullTriangle = () =>
-  new THREE.BufferGeometry().setAttribute(
-    "position",
-    new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3),
-  );
 
 const CAST_VERTEX = /* glsl */ `
   #include <common>
@@ -35,14 +30,6 @@ const CAST_FRAGMENT = /* glsl */ `
   varying float height;
   void main() {
     gl_FragColor = 1.0 - smoothstep(vec4(0.0, 0.02, 0.12, 0.45), vec4(0.05, 0.24, 0.85, 2.5), vec4(height));
-  }
-`;
-
-const BLUR_VERTEX = /* glsl */ `
-  varying vec2 at;
-  void main() {
-    at = position.xy * 0.5 + 0.5;
-    gl_Position = vec4(position.xy, 0.0, 1.0);
   }
 `;
 
@@ -112,25 +99,11 @@ export function createShade(renderer: THREE.WebGLRenderer): Shade {
     way: { value: new THREE.Vector2() },
     pixels: { value: pixels / (2 * SHADED) },
   };
-  const blur = new THREE.Mesh(
-    fullTriangle(),
-    new THREE.ShaderMaterial({
-      uniforms,
-      vertexShader: BLUR_VERTEX,
-      fragmentShader: BLUR_FRAGMENT,
-      depthTest: false,
-      depthWrite: false,
-      blending: THREE.NoBlending,
-    }),
-  );
-  blur.frustumCulled = false;
-  blur.layers.set(SHADE_LAYER);
-  const flat = new THREE.Scene().add(blur);
-  const clear = new THREE.Color();
+  const blur = everyPixel(uniforms, BLUR_FRAGMENT);
 
   const figure = sample(casts);
   renderer.setRenderTarget(cast); // a program is made for what it draws into
-  for (const drawn of [figure, new THREE.Mesh(figure.geometry, casts), flat]) renderer.compile(drawn, eye);
+  for (const drawn of [figure, new THREE.Mesh(figure.geometry, casts), blur]) renderer.compile(drawn, eye);
   renderer.setRenderTarget(null);
 
   return {
@@ -141,12 +114,7 @@ export function createShade(renderer: THREE.WebGLRenderer): Shade {
       const at: [number, number] = [Math.round(x / step) * step, Math.round(z / step) * step];
       eye.position.set(at[0], -0.1, at[1]);
       eye.lookAt(at[0], 1, at[1]);
-      const { background, overrideMaterial } = scene;
-      const alpha = renderer.getClearAlpha();
-      renderer.getClearColor(clear);
-      try {
-        [scene.background, scene.overrideMaterial] = [null, casts];
-        renderer.setClearColor(0x000000, 0);
+      aside(renderer, scene, casts, () => {
         renderer.setRenderTarget(cast);
         renderer.render(scene, eye);
         for (const [from, to, wx, wy] of [
@@ -156,20 +124,15 @@ export function createShade(renderer: THREE.WebGLRenderer): Shade {
           uniforms.map.value = from.texture;
           uniforms.way.value.set(wx, wy).divideScalar(2 * SHADED);
           renderer.setRenderTarget(to);
-          renderer.render(flat, eye);
+          renderer.render(blur, eye);
         }
-      } finally {
-        renderer.setRenderTarget(null);
-        renderer.setClearColor(clear, alpha);
-        Object.assign(scene, { background, overrideMaterial });
-      }
+      });
       return at;
     },
     dispose() {
       for (const target of [cast, across, along]) target.dispose();
       casts.dispose();
-      blur.geometry.dispose();
-      blur.material.dispose();
+      blur.dispose();
     },
   };
 }
