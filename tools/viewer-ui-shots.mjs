@@ -456,7 +456,11 @@ async function shoot(page, size, lang, theme) {
     [lang, theme],
   );
   await page.reload();
-  await page.evaluate(() => window.hmr.ready);
+  await page.evaluate(async () => {
+    await window.hmr.ready;
+    // else the viewer takes a coarser one somewhere on the way, as no graphics card draws here
+    await window.hmr.setState({ scene: { ...window.hmr.state().scene, shading: "fine" } });
+  });
   await page.mouse.move(0, 0); // off the panel, where it would leave a hover
   for (const [i, [name, act]] of (phone ? PHONE : SCENES).entries()) {
     const after = await act(page);

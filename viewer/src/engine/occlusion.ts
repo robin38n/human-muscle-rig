@@ -208,8 +208,16 @@ export interface Occlusion {
   dispose(): void;
 }
 
-/** Its programs are made from here on, while the page goes on. */
-export function createOcclusion(renderer: THREE.WebGLRenderer): Occlusion {
+// A pane's picture goes into a target of its size or a little larger: the two halves of an odd width differ by a pixel, and
+// a target of another size is made anew.
+function fit(target: THREE.WebGLRenderTarget, width: number, height: number) {
+  const room = (has: number, needs: number) => (needs <= has && has < needs + 8 ? has : needs);
+  target.setSize(room(target.width, width), room(target.height, height));
+  target.viewport.set(0, 0, width, height);
+}
+
+/** Its programs are made from here on, while the page goes on, for what stands in the scene and its lights. */
+export function createOcclusion(renderer: THREE.WebGLRenderer, scene: THREE.Scene): Occlusion {
   const nearest = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter } as const;
   const depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
   const faces = new THREE.WebGLRenderTarget(1, 1, { ...nearest, depthTexture });
@@ -240,7 +248,7 @@ export function createOcclusion(renderer: THREE.WebGLRenderer): Occlusion {
     lens: shade.shadeLens,
     wide: { value: new THREE.Vector2() },
     deep: { value: true },
-    size: { value: new THREE.Vector2() },
+    size: shade.shadeSize,
     line: { value: LINE },
     picture: { value: null as THREE.Texture | null },
     way: { value: new THREE.Vector2() },
@@ -251,14 +259,20 @@ export function createOcclusion(renderer: THREE.WebGLRenderer): Occlusion {
   const blur = everyPixel(uniforms, BLUR_FRAGMENT);
   const eye = new THREE.Camera();
 
+  // a program is made for what it draws into, for the lights about, though it takes none, and for the sides it draws
   const figure = sample(tells);
-  for (const [into, things] of [
-    [faces, [figure, new THREE.Mesh(figure.geometry, tells)]],
-    [thin, [thins]],
-    [first, [look, blur]],
+  renderer.setRenderTarget(faces);
+  tells.side = THREE.DoubleSide; // the lighter model
+  renderer.compile(figure, eye, scene);
+  tells.side = THREE.FrontSide;
+  for (const thing of [figure, new THREE.Mesh(figure.geometry, tells)]) renderer.compile(thing, eye, scene);
+  for (const [into, thing] of [
+    [thin, thins],
+    [first, look],
+    [first, blur],
   ] as const) {
-    renderer.setRenderTarget(into); // a program is made for what it draws into
-    for (const thing of things) renderer.compile(thing, eye);
+    renderer.setRenderTarget(into);
+    renderer.compile(thing, eye);
   }
   renderer.setRenderTarget(null);
 
@@ -266,8 +280,8 @@ export function createOcclusion(renderer: THREE.WebGLRenderer): Occlusion {
     draw(scene, camera, pane, per) {
       const { size, wide, deep } = uniforms;
       size.value.set(Math.ceil(pane.z / per), Math.ceil(pane.w / per));
-      for (const target of [faces, first, second]) target.setSize(size.value.x, size.value.y);
-      thin.setSize(Math.ceil(size.value.x / EACH), Math.ceil(size.value.y / EACH));
+      for (const target of [faces, first, second]) fit(target, size.value.x, size.value.y);
+      fit(thin, Math.ceil(size.value.x / EACH), Math.ceil(size.value.y / EACH));
       const e = camera.projectionMatrix.elements;
       deep.value = e[15] === 0;
       shade.shadeLens.value.set(e[10], e[14], e[11], e[15]);

@@ -51,6 +51,8 @@ export interface DebugHooks {
   show(variant: Variant, compare: boolean): void;
   /** The theme on the page and on the stage, and the scene options. */
   applyLook(): void;
+  /** The shading stays as the state has it, whether the graphics card keeps up or not. */
+  keepShading(): void;
 }
 
 /** The debug state (debug.ts): the view as the Debug tab copies it, and the view rebuilt from one. */
@@ -167,6 +169,7 @@ export class DebugStates {
     const { theme, ...scene } = look.stateLook(s); // shown, not remembered
     if (theme) this.#viewer.theme = theme;
     Object.assign(this.#viewer.scene, scene);
+    if (scene.shading) this.#hooks.keepShading();
     this.#hooks.applyLook();
     if (s.marks) this.#viewer.marks = s.marks;
     this.#figure.restretch();

@@ -88,6 +88,8 @@ export interface View {
   expectRoom(): Promise<void>;
   /** Called when the GPU was taken away and is back: the `room` is another one then. */
   setRestored(restored: () => void): void;
+  /** Whether the graphics card is still at the picture drawn last. */
+  readonly busy: boolean;
   /** Lets the GPU go: the drawing ends with it. */
   dispose(): void;
   /** The sight the view goes to, as the camera of a verification shot (orthographic, by azimuth and elevation). */
@@ -142,13 +144,13 @@ export function createView(
   }
 
   let shading: Shading = "baked";
-  let occlusion: Occlusion | null = createOcclusion(renderer);
+  let occlusion: Occlusion | null = createOcclusion(renderer, scene);
   const pane = new THREE.Vector4();
   // the shade on what the pane drawn next shows
   function occlude() {
     figureShade.shadeOn.value = 0;
     if (shading === "baked") return;
-    occlusion ??= createOcclusion(renderer);
+    occlusion ??= createOcclusion(renderer, scene);
     const per = Math.max(1, Math.round(density)) * (shading === "coarse" ? 2 : 1);
     occlusion.draw(scene, state.camera, renderer.getCurrentViewport(pane), per);
   }
@@ -281,9 +283,13 @@ export function createView(
     cut({ target: new THREE.Vector3(...center), ...side, span: height }, ortho);
   }
 
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  let drawing: WebGLSync | null = null; // passed by the graphics card once it has the picture drawn last
   function render(each?: (pane: number) => void) {
     screen.render(each);
     dirty = false;
+    gl.deleteSync(drawing);
+    drawing = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   }
 
   function camera(): CameraState {
@@ -330,7 +336,7 @@ export function createView(
   // a phone takes the GPU from a page in the background; three.js sets it up again, but not what was drawn there, and
   // nothing else asks for a frame
   canvas.addEventListener("webglcontextrestored", () => {
-    [room, shade, occlusion] = [null, null, null];
+    [room, shade, occlusion, drawing] = [null, null, null, null];
     restored?.();
     state.dirty = true;
   });
@@ -383,10 +389,14 @@ export function createView(
     shotView,
     state,
     renderer,
+    get busy() {
+      return !!drawing && gl.getSyncParameter(drawing, gl.SYNC_STATUS) === gl.UNSIGNALED;
+    },
     dispose() {
       sized.disconnect();
       room?.dispose();
       shade?.dispose();
+      occlusion?.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },

@@ -231,15 +231,33 @@ describe.skipIf(!meta)("muscles in use and stretched, with their intensity", () 
 
 describe.skipIf(!meta)("the shade on the figure", () => {
   it("asks less of a graphics card that falls behind, step by step down to the baked one, and says so in a state", () => {
-    const { v } = viewer(meta!);
+    const { v, card } = viewer(meta!);
     const frame = running({ v });
     frame(16, 30);
     const turn = (ms: number) => {
-      for (let i = 0; i < 30; i++) (v.navigate({ kind: "orbit", left: 0.01, up: 0 }), frame(ms));
-      return v.state().scene!.shading;
+      const seen = new Set<string>();
+      for (let i = 0; i < 80; i++) {
+        v.navigate({ kind: "orbit", left: 0.01, up: 0 });
+        frame(ms);
+        seen.add(v.scene.shading);
+      }
+      return [...seen];
     };
-    expect(turn(16)).toBe("fine");
-    expect([turn(50), turn(50), turn(50)]).toEqual(["coarse", "baked", "baked"]);
+    expect(turn(16)).toEqual(["fine"]);
+    expect(turn(50)).toEqual(["fine"]); // held up by the page, as the card is done
+    card.busy = true;
+    expect(turn(50)).toEqual(["fine", "coarse", "baked"]);
+    expect(v.state().scene!.shading).toBe("baked");
+  });
+
+  it("stays as a state has it, however slow the card is", async () => {
+    const { v, card } = viewer(meta!);
+    const frame = running({ v });
+    frame(16, 30);
+    card.busy = true;
+    await v.setState({ scene: { ...v.state().scene!, shading: "fine" } });
+    for (let i = 0; i < 60; i++) (v.navigate({ kind: "orbit", left: 0.01, up: 0 }), frame(50));
+    expect(v.scene.shading).toBe("fine");
   });
 
   it("is the baked one in the pictures of the checks", () => {

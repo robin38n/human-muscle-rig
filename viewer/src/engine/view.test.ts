@@ -211,6 +211,8 @@ describe("the shade on the figure", () => {
     view.render();
     expect(shades).toEqual([[500, 800], [500, 800]]); // prettier-ignore
     expect(shade.shadePane.value.x).toBe(500);
+    view.sized(1001);
+    expect(after(() => view.render())).toEqual([[500, 800], [501, 800]]); // prettier-ignore
   });
 });
 

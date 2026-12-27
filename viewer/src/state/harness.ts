@@ -45,6 +45,7 @@ export function blankCanvas(
   const size = new THREE.Vector2();
   const viewport = new THREE.Vector4(0, 0, width, height);
   let target: THREE.WebGLRenderTarget | null = null; // what is drawn into, null for the canvas
+  const card = { busy: false }; // with the picture drawn last
   const renderer = {
     ...{
       setPixelRatio() {},
@@ -55,6 +56,10 @@ export function blankCanvas(
       compile() {},
       compileAsync: async () => {},
       info: { programs: [] },
+      getContext: () => ({
+        ...{ UNSIGNALED: 0, fenceSync: () => ({}), deleteSync() {} },
+        getSyncParameter: () => +!card.busy,
+      }),
     },
     setViewport: (...at: [number, number, number, number]) => viewport.set(...at),
     getCurrentViewport: (to: THREE.Vector4) => to.copy(viewport),
@@ -67,12 +72,13 @@ export function blankCanvas(
       else if (!scene.overrideMaterial)
         return; // worked out from what was drawn before
       else if (camera.layers.isEnabled(SHADE_LAYER)) cast();
-      else shaded(target.width, target.height);
+      else shaded(target.viewport.z, target.viewport.w);
     },
   };
   return {
     canvas: canvas as unknown as HTMLCanvasElement & { clientWidth: number; clientHeight: number },
     renderer: renderer as unknown as THREE.WebGLRenderer,
+    card,
   };
 }
 
@@ -195,7 +201,7 @@ export function viewer(
   let others = (): Variant[] => [];
   const touched = { pane: 0, rays: [] as (number | undefined)[], picks, drawn: [] as Drawn[], shadows: 0 };
   let drawing = 0; // the pane drawn
-  const { canvas, renderer } = blankCanvas(
+  const { canvas, renderer, card } = blankCanvas(
     ...size,
     (camera) =>
       touched.drawn.push({
@@ -223,6 +229,7 @@ export function viewer(
     v,
     view,
     canvas,
+    card, // whether the graphics card is still busy
     figures,
     on, // which models are drawn
     hits, // what each model's picker finds
@@ -287,6 +294,7 @@ export function running({ v }: { v: Viewer }, still = false) {
   let next: (now: number) => void = () => {};
   let now = performance.now();
   const listens = { addEventListener() {} };
+  vi.stubGlobal("performance", { now: () => now }); // no time but that of the frames, however slow the machine is
   vi.stubGlobal("requestAnimationFrame", (run: (now: number) => void) => ((next = run), 1));
   vi.stubGlobal("cancelAnimationFrame", () => {});
   vi.stubGlobal("window", listens);

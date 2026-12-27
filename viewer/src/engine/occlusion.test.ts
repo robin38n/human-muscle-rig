@@ -8,21 +8,23 @@ import { createOcclusion } from "./occlusion";
 function made() {
   let [target, alpha] = [null as THREE.WebGLRenderTarget | null, 1];
   const color = new THREE.Color(0x123456);
-  const drawn: { size: number[]; material: unknown; layers: number; background: unknown }[] = [];
-  const compiled: { target: unknown; skinned: boolean }[] = [];
+  const drawn: { size: number[]; of: number; material: unknown; layers: number; background: unknown }[] = [];
+  const compiled: { target: unknown; skinned: boolean; lit: boolean }[] = [];
+  const stage = new THREE.Scene();
   const renderer = {
-    compile: (object: THREE.Object3D) => compiled.push({ target, skinned: object instanceof THREE.SkinnedMesh }),
+    compile: (object: THREE.Object3D, _eye: THREE.Camera, about?: THREE.Scene) =>
+      compiled.push({ target, skinned: object instanceof THREE.SkinnedMesh, lit: about === stage }),
     getClearAlpha: () => alpha,
     getClearColor: (to: THREE.Color) => to.copy(color),
     setClearColor: (to: THREE.ColorRepresentation, a: number) => (color.set(to), (alpha = a)),
     setRenderTarget: (to: THREE.WebGLRenderTarget | null) => (target = to),
     render: (scene: THREE.Scene, eye: THREE.Camera) =>
       drawn.push({
-        ...{ size: [target!.width, target!.height], material: scene.overrideMaterial },
+        ...{ size: target!.viewport.toArray().slice(2), of: target!.width, material: scene.overrideMaterial },
         ...{ layers: eye.layers.mask, background: scene.background },
       }),
   };
-  const occlusion = createOcclusion(renderer as never);
+  const occlusion = createOcclusion(renderer as never, stage);
   return { occlusion, drawn, compiled, state: () => ({ target, alpha, color: color.getHex() }) };
 }
 
@@ -34,7 +36,9 @@ const camera = () => {
 
 it("has its programs made before it draws: for the figure, the equipment and what is worked out", () => {
   const { compiled, drawn, state } = made();
-  expect(compiled.map(({ skinned }) => skinned)).toEqual([true, false, false, false, false]);
+  expect(compiled.map(({ skinned }) => skinned)).toEqual([true, true, false, false, false, false]);
+  // three.js tells programs apart by the lights about: without the stage's, these would be made again at their first use
+  expect(compiled.map(({ lit }) => lit)).toEqual([true, true, true, false, false, false]);
   expect(compiled.every(({ target }) => target)).toBe(true); // as for a picture, not for the canvas
   expect([drawn, state().target]).toEqual([[], null]);
 });
@@ -61,6 +65,17 @@ it("tells the materials where its pixels lie on the canvas, of a pane that is no
   const { x, y, z, w } = shade.shadePane.value;
   expect([x, y]).toEqual([501, 0]);
   expect([501 * z, 801 * w]).toEqual([expect.closeTo(251), expect.closeTo(401)]); // corner to corner
+});
+
+it("keeps its pictures for two panes that differ by a pixel, and takes new ones for another size", () => {
+  const { occlusion, drawn } = made();
+  const of = (width: number) => {
+    occlusion.draw(new THREE.Scene(), camera(), new THREE.Vector4(0, 0, width, 800), 1);
+    const { size, of } = drawn.at(-5)!;
+    return [size[0], of];
+  };
+  expect([of(540), of(541), of(540), of(541)]).toEqual([[540, 540], [541, 541], [540, 541], [541, 541]]); // prettier-ignore
+  expect([of(300), of(900)]).toEqual([[300, 300], [900, 900]]); // prettier-ignore
 });
 
 it("turns the depth of a pixel into metres, with perspective and without", () => {

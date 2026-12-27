@@ -7,6 +7,8 @@ export const shade = {
   shadeOn: { value: 0 }, // 1, or 0 for the baked one
   shadePicture: { value: null as THREE.Texture | null },
   shadeDepth: { value: null as THREE.Texture | null },
+  /** How many pixels of it the pane has: the picture may be larger. */
+  shadeSize: { value: new THREE.Vector2() },
   /** Where the pane begins on the canvas, and how many pixels of the shade there are to one of its. */
   shadePane: { value: new THREE.Vector4() },
   /** The numbers of the projection that make a depth of the picture one in metres. */
@@ -27,6 +29,7 @@ const TAKE = /* glsl */ `
   uniform float shadeOn;
   uniform sampler2D shadePicture;
   uniform highp sampler2D shadeDepth;
+  uniform vec2 shadeSize;
   uniform vec4 shadePane;
   uniform vec4 shadeLens;
   uniform vec2 shadePixel;
@@ -42,7 +45,7 @@ const TAKE = /* glsl */ `
   // What none of them shows, a sliver between two pixels, keeps the baked shade.
   float shadeHere(float baked) {
     vec2 at = (gl_FragCoord.xy - shadePane.xy) * shadePane.zw - 0.5;
-    ivec2 last = textureSize(shadePicture, 0) - 1;
+    ivec2 last = ivec2(shadeSize) - 1;
     vec2 part = fract(at);
     float sum = 0.0;
     float all = 0.0;

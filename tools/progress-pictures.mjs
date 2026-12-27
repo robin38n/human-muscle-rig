@@ -21,8 +21,9 @@ if (!topic || !state) {
 
 // A row: `label`, over it; `body`, male if left out; what the figure does: `pose`, or `clip` and `time` in seconds, or
 // `angles` as in a motion file with the `root`'s place; `layers`, those shown, else what the viewer shows at first;
-// `highlight`, structure ids; `shading`, "fine" for the viewer's own shade instead of the baked one; `view`, azimuth and elevation in degrees, and `center` and `height` in metres. Any of them
-// may say it for each state by its name: { "before": ..., "after": ... }.
+// `highlight`, structure ids; `shading`, "fine" for the viewer's own shade instead of the baked one; `view`, azimuth and
+// elevation in degrees, and `center` and `height` in metres. Any of them may say it for each state by its name:
+// { "before": ..., "after": ... }.
 const folder = join(root, "docs/progress");
 const { states, rows } = JSON.parse(readFileSync(join(folder, `${topic}.json`), "utf8"));
 if (!states.includes(state)) throw new Error(`${topic}.json has the states ${states.join(", ")}, not ${state}`);
