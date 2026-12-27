@@ -7,7 +7,7 @@ import { FPS } from "./engine/keys";
 import { Materials } from "./engine/props";
 import { ROLE_COLORS, roleColor } from "./engine/roles";
 import type { Viewer } from "./state.svelte";
-import { cellOf, colour, examples, meta, stubBrowser, surfaces, viewer } from "./state/harness";
+import { cellOf, colour, examples, meta, running, stubBrowser, surfaces, viewer } from "./state/harness";
 
 // The Viewer: the models, their display and the comparison, the own pose's holds, and what the panel asks of it. The
 // parts in state/ have their tests beside them.
@@ -226,6 +226,29 @@ describe.skipIf(!meta)("muscles in use and stretched, with their intensity", () 
     const psoas = cellOf(m, "psoas_major_l");
     expect(colour(m, palette, psoas)).toEqual(roleColor("stretched", v.figure.stretched.get(psoas)));
     expect(v.figure.stretched.get(psoas)).toBeLessThan(0.5);
+  });
+});
+
+describe.skipIf(!meta)("the shade on the figure", () => {
+  it("asks less of a graphics card that falls behind, step by step down to the baked one, and says so in a state", () => {
+    const { v } = viewer(meta!);
+    const frame = running({ v });
+    frame(16, 30);
+    const turn = (ms: number) => {
+      for (let i = 0; i < 30; i++) (v.navigate({ kind: "orbit", left: 0.01, up: 0 }), frame(ms));
+      return v.state().scene!.shading;
+    };
+    expect(turn(16)).toBe("fine");
+    expect([turn(50), turn(50), turn(50)]).toEqual(["coarse", "baked", "baked"]);
+  });
+
+  it("is the baked one in the pictures of the checks", () => {
+    const { v } = viewer(meta!);
+    expect(v.scene.shading).toBe("fine");
+    v.setUiVisible(false);
+    expect(v.scene.shading).toBe("baked");
+    v.setUiVisible(true);
+    expect(v.scene.shading).toBe("fine");
   });
 });
 

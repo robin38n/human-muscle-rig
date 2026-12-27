@@ -60,10 +60,39 @@ it("takes the parts of the face on its own bones, hidden until they are asked fo
     boneByName: new Map([["pelvis", pelvis]]),
   } as unknown as Model;
   const face = { file: "a.face.glb", layers: [{ id: "face_muscles", index: 0, with: "muscles" }] };
-  addBeside(model, face, [skinned()], new THREE.Texture(), new THREE.Texture());
+  addBeside(model, meta, face, [skinned()], new THREE.Texture(), new THREE.Texture());
   const { id, of, beside, visible, mesh } = model.layers.face_muscles;
   expect([id, of, beside, visible]).toEqual(["face_muscles", "muscles", true, false]);
   expect(mesh.skeleton.bones[0]).toBe(pelvis);
+});
+
+it("tells each vertex its structure, a patch that of what covers it and the bones none", () => {
+  const own = new THREE.SkinnedMesh(layer("", [1, 2, 5, 9])[1].mesh.geometry);
+  own.geometry.computeBoundingSphere();
+  own.bind(new THREE.Skeleton([Object.assign(new THREE.Bone(), { name: "pelvis" })]));
+  new THREE.Group().add(own);
+  const model = {
+    layers: { muscles: { mesh: own, prepassMesh: {}, veilMesh: {} } },
+    boneByName: new Map([["pelvis", own.skeleton.bones[0]]]),
+  };
+  const structures = [
+    { id: "hip", cell: 1, layer: "bones" },
+    { id: "psoas", cell: 2, layer: "muscles" },
+    { id: "sartorius", cell: 5, layer: "muscles" },
+  ];
+  const known = { ...meta, structures, patches: [{ cell: 9, covering: "sartorius", deep: ["psoas"] }] };
+  const parts = { file: "", layers: [{ id: "more", index: 0 }] };
+  addBeside(
+    model as unknown as Model,
+    known as unknown as Meta,
+    parts,
+    [own],
+    new THREE.Texture(),
+    new THREE.Texture(),
+  );
+  const { array } = own.geometry.attributes.structure;
+  const names = [0, 1, 2, 3].map((face) => array[6 * face] + (array[6 * face + 1] << 8));
+  expect(names).toEqual([0, 3, 6, 6]);
 });
 
 it("finds what lies deep by the shade baked into it", () => {

@@ -9,7 +9,7 @@ export function createScreen(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: () => THREE.Camera,
-  before: () => void, // what is drawn for a pane before it, with its figure on
+  before: () => void, // what is drawn aside for a pane before it, with its figure on and its place on the canvas set
 ) {
   let halved = false;
   const panes = (): Pane[] => panesOf(canvas.clientWidth || 1, canvas.clientHeight || 1, halved);
@@ -33,9 +33,9 @@ export function createScreen(
       renderer.setScissorTest(true);
       panes().forEach((p, i) => {
         each?.(i);
-        before();
         renderer.setViewport(p.x, height - p.y - p.height, p.width, p.height); // from the bottom left
         renderer.setScissor(p.x, height - p.y - p.height, p.width, p.height);
+        before();
         renderer.render(scene, camera());
       });
       renderer.setScissorTest(false);

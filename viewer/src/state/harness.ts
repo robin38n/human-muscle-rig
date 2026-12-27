@@ -4,7 +4,7 @@ import type { DebugState } from "../debug";
 import { examples, meta, restedSurfaces } from "../engine/built";
 import type { Surface } from "../engine/holds";
 import { type Meta, type MotionFile, type Variant } from "../engine/meta";
-import type { Model } from "../engine/model";
+import { type Model, SHADE_LAYER } from "../engine/model";
 import { createPaletteTexture } from "../engine/palette";
 import type { Picker } from "../engine/pick";
 import type { Materials } from "../engine/props";
@@ -27,14 +27,15 @@ class NoObserver {
 }
 
 /**
- * A canvas of a size, and a renderer that draws nothing on it but tells `drawn` of each picture asked of it, and `cast` of
- * each shadow.
+ * A canvas of a size, and a renderer that draws nothing on it but tells `drawn` of each picture asked of it, `cast` of each
+ * shadow on the floor and `shaded` of each shade on the figure, with the size of its picture.
  */
 export function blankCanvas(
   width: number,
   height: number,
   drawn: (camera: THREE.Camera) => void = () => {},
   cast: () => void = () => {},
+  shaded: (width: number, height: number) => void = () => {},
 ) {
   const listens = { addEventListener() {}, removeEventListener() {} };
   const canvas = {
@@ -42,11 +43,11 @@ export function blankCanvas(
     getBoundingClientRect: () => ({ left: 0, top: 0, width: canvas.clientWidth, height: canvas.clientHeight }),
   };
   const size = new THREE.Vector2();
-  let target: unknown = null; // what is drawn into, null for the canvas
+  const viewport = new THREE.Vector4(0, 0, width, height);
+  let target: THREE.WebGLRenderTarget | null = null; // what is drawn into, null for the canvas
   const renderer = {
     ...{
       setPixelRatio() {},
-      setViewport() {},
       setScissor() {},
       setScissorTest() {},
       dispose() {},
@@ -55,13 +56,18 @@ export function blankCanvas(
       compileAsync: async () => {},
       info: { programs: [] },
     },
-    setSize: (w: number, h: number) => size.set(w, h),
+    setViewport: (...at: [number, number, number, number]) => viewport.set(...at),
+    getCurrentViewport: (to: THREE.Vector4) => to.copy(viewport),
+    setSize: (w: number, h: number) => (size.set(w, h), viewport.set(0, 0, w, h)),
     getSize: (to: THREE.Vector2) => to.copy(size),
     ...{ getClearAlpha: () => 1, getClearColor() {}, setClearColor() {} },
-    setRenderTarget: (to: unknown) => (target = to),
+    setRenderTarget: (to: THREE.WebGLRenderTarget | null) => (target = to),
     render(scene: THREE.Scene, camera: THREE.Camera) {
       if (!target) drawn(camera);
-      else if (scene.overrideMaterial) cast(); // engine/shade.ts, before it blurs what it cast
+      else if (!scene.overrideMaterial)
+        return; // worked out from what was drawn before
+      else if (camera.layers.isEnabled(SHADE_LAYER)) cast();
+      else shaded(target.width, target.height);
     },
   };
   return {

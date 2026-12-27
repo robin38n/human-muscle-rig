@@ -281,7 +281,7 @@ export class Figure {
 
   /** Layers from a file beside its own on its full model. */
   addBeside(beside: model.Beside, parts: THREE.SkinnedMesh[]) {
-    model.addBeside(this.models.full!, beside, parts, this.palette, this.veilPalette);
+    model.addBeside(this.models.full!, this.meta, beside, parts, this.palette, this.veilPalette);
     this.#deep = undefined;
   }
 

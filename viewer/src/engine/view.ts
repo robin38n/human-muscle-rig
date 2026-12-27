@@ -3,6 +3,8 @@ import { type Look, createBackdrop } from "./backdrop";
 import { Glide } from "./glide";
 import type { Vec3, ViewSpec } from "./meta";
 import { FARTHEST, NEAREST } from "./navigate";
+import { type Occlusion, type Shading, createOcclusion } from "./occlusion";
+import { shade as figureShade } from "./occluded";
 import type { Pane } from "./panes";
 import { createRoom, prepareRoom } from "./props";
 import { createScreen } from "./screen";
@@ -138,7 +140,25 @@ export function createView(
     backdrop.setShadow(shade.texture, shade.draw(scene, ...stands));
     shaded = alone;
   }
-  const screen = createScreen(canvas, renderer, scene, () => state.camera, shadow);
+
+  let shading: Shading = "baked";
+  let occlusion: Occlusion | null = createOcclusion(renderer);
+  const pane = new THREE.Vector4();
+  // the shade on what the pane drawn next shows
+  function occlude() {
+    figureShade.shadeOn.value = 0;
+    if (shading === "baked") return;
+    occlusion ??= createOcclusion(renderer);
+    const per = Math.max(1, Math.round(density)) * (shading === "coarse" ? 2 : 1);
+    occlusion.draw(scene, state.camera, renderer.getCurrentViewport(pane), per);
+  }
+  const screen = createScreen(
+    canvas,
+    renderer,
+    scene,
+    () => state.camera,
+    () => (shadow(), occlude()),
+  );
   const { panes } = screen;
 
   const tan = () => Math.tan(THREE.MathUtils.degToRad(persp.fov / 2));
@@ -301,6 +321,7 @@ export function createView(
 
   function setLook(look: Look) {
     backdrop.set(look);
+    shading = look.shading;
     state.dirty = true;
   }
 
@@ -309,7 +330,7 @@ export function createView(
   // a phone takes the GPU from a page in the background; three.js sets it up again, but not what was drawn there, and
   // nothing else asks for a frame
   canvas.addEventListener("webglcontextrestored", () => {
-    [room, shade] = [null, null];
+    [room, shade, occlusion] = [null, null, null];
     restored?.();
     state.dirty = true;
   });

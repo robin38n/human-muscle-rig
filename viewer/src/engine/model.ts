@@ -2,10 +2,15 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { type Head, type Meta, type Mode, type Pose, type Quat, type Variant, type Vec3, withoutOn } from "./meta";
+import { shaded } from "./occluded";
 import { SOFT_LAYERS } from "./palette";
 
 /** The three.js layer of what throws a shadow (shade.ts), besides being drawn. */
 export const SHADE_LAYER = 3;
+
+// Metres to either side of the lines between the lighter model's structures (occlusion.ts). It is one closed surface without
+// the grooves between them, for which its lines stand; and they follow its edges, which a fine line shows as cracks.
+const LITE_LINE = 0.01;
 
 const _v = new THREE.Vector3();
 
@@ -47,8 +52,28 @@ function skinnedOf(scene: THREE.Group): THREE.SkinnedMesh[] {
   return found;
 }
 
+/**
+ * Tell each vertex its structure, in two bytes, for the lines between them (occlusion.ts): the cell of the structure on the
+ * outside and one, as a patch is a part of what covers it; nothing for the bones, which take no lines.
+ */
+function nameStructures({ attributes }: THREE.BufferGeometry, meta: Meta) {
+  const { cells } = meta.palette;
+  const names = new Uint16Array(cells);
+  for (const s of meta.structures) if (SOFT_LAYERS.has(s.layer)) names[s.cell] = s.cell + 1;
+  const cellOf = new Map(meta.structures.map((s) => [s.id, s.cell]));
+  for (const patch of meta.patches ?? []) names[patch.cell] = names[cellOf.get(patch.covering)!];
+  const { uv } = attributes;
+  const of = new Uint8Array(2 * uv.count);
+  for (let i = 0; i < uv.count; i++) {
+    const name = names[Math.floor(uv.getX(i) * cells)];
+    [of[2 * i], of[2 * i + 1]] = [name & 255, name >> 8];
+  }
+  attributes.structure = new THREE.BufferAttribute(of, 2, true);
+}
+
 /** A skinned mesh as a layer of a model, with materials of its own that share the palette textures. */
 function layerOf(
+  meta: Meta,
   { id, with: of = id }: { id: string; with?: string },
   mesh: THREE.SkinnedMesh,
   materials: Materials,
@@ -58,6 +83,7 @@ function layerOf(
   mesh.frustumCulled = false;
   mesh.name = id;
   mesh.layers.enable(SHADE_LAYER);
+  nameStructures(mesh.geometry, meta);
   return {
     id,
     of,
@@ -117,7 +143,9 @@ export async function loadModel(
   const layers: Record<string, ModelLayer> = {};
   gltf.scene.updateMatrixWorld(true);
   skinned.forEach((mesh, i) => {
-    layers[byIndex[i].id] = layerOf(byIndex[i], mesh, makeMaterials(palette, veilPalette, lite?.doubleSided), false);
+    const materials = makeMaterials(palette, veilPalette, lite?.doubleSided);
+    if (lite) mesh.userData.line = LITE_LINE;
+    layers[byIndex[i].id] = layerOf(meta, byIndex[i], mesh, materials, false);
   });
 
   const bones: THREE.Bone[] = [];
@@ -161,6 +189,7 @@ export async function loadBeside(
 /** The `parts` of a file beside the figure's as more layers of the full model, on its bones and hidden until asked for. */
 export function addBeside(
   model: Model,
+  meta: Meta,
   { layers }: Beside,
   parts: THREE.SkinnedMesh[],
   palette: THREE.Texture,
@@ -173,7 +202,7 @@ export function addBeside(
     const skeleton = new THREE.Skeleton(bones, mesh.skeleton.boneInverses); // a compressed file has its scale in its own
     beside.add(mesh);
     mesh.bind(skeleton, mesh.bindMatrix);
-    model.layers[layer.id] = layerOf(layer, mesh, makeMaterials(palette, veilPalette), true);
+    model.layers[layer.id] = layerOf(meta, layer, mesh, makeMaterials(palette, veilPalette), true);
   }
   applyVisibility(model);
 }
@@ -262,6 +291,7 @@ function makeMaterials(map: THREE.Texture, veilMap: THREE.Texture, doubleSided =
     depthFunc: THREE.LessEqualDepth,
   });
   if (doubleSided) for (const material of [opaque, cutout, veil]) material.onBeforeCompile = litAsItsFront;
+  for (const material of [opaque, cutout]) shaded(material); // the veil keeps the shade baked into it
   const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, transparent: true });
   return { opaque, cutout, veil, depthOnly };
 }

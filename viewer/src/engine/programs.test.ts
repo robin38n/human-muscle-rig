@@ -38,7 +38,7 @@ describe.skipIf(!meta)("the programs made while the model is on its way", () => 
       const model = await loadModel(`http://rig/${file}`, meta!, ...palettes, variant);
       if (variant === "full" && meta!.face) {
         const face = { file: meta!.face.files.glbMeshopt, layers: meta!.face.layers };
-        addBeside(model, face, await loadBeside("http://rig/", face), ...palettes);
+        addBeside(model, meta!, face, await loadBeside("http://rig/", face), ...palettes);
       }
       const drawn = ({ mesh, opaque }: ModelLayer) => new THREE.SkinnedMesh(mesh.geometry, opaque);
       const ahead = kind(sampleLayer(variant === "lite" && lite!.doubleSided));

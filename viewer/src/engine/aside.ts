@@ -1,5 +1,5 @@
 // Pictures that are drawn beside the canvas, for what the canvas shows to be worked out from them: the shadow on the floor
-// (shade.ts).
+// (shade.ts) and the shade on the figure (occlusion.ts).
 import * as THREE from "three";
 
 export const fullTriangle = () =>

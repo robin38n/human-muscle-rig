@@ -1,17 +1,20 @@
 import * as THREE from "three";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { blankCanvas } from "../state/harness";
+import { shade } from "./occluded";
 import { HOME, createView } from "./view";
 
 // What the renderer is asked to draw; there is no GPU here.
 const draws: { camera: THREE.Camera; position: number[]; aspect: number; viewport: number[]; scissor: boolean }[] = [];
 const scissors: boolean[] = [];
 let shadows = 0;
+const shades: number[][] = []; // the sizes of the pictures the shade on the figure is worked out from
 
 beforeEach(() => {
   draws.length = 0;
   scissors.length = 0;
   shadows = 0;
+  shades.length = 0;
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
   vi.stubGlobal(
     "ResizeObserver",
@@ -21,18 +24,23 @@ beforeEach(() => {
   );
 });
 
-function made(width: number, height: number) {
+function made(width: number, height: number, density = 1) {
   let viewport = [0, 0, 0, 0];
   const drawn = (camera: THREE.Camera) => {
     const { aspect } = camera as THREE.PerspectiveCamera;
     draws.push({ camera, position: camera.position.toArray(), aspect, viewport, scissor: scissors.at(-1) ?? false });
   };
-  const { canvas, renderer } = blankCanvas(width, height, drawn, () => shadows++);
+  const { canvas, renderer } = blankCanvas(
+    ...([width, height, drawn] as const),
+    () => shadows++,
+    (...size) => shades.push(size),
+  );
+  const { setViewport } = renderer;
   Object.assign(renderer, {
-    setViewport: (...v: number[]) => (viewport = v),
+    setViewport: (...v: Parameters<typeof setViewport>) => (setViewport(...v), (viewport = v as number[])),
     setScissorTest: (on: boolean) => scissors.push(on),
   });
-  const view = createView(canvas, new THREE.Scene(), 1, renderer);
+  const view = createView(canvas, new THREE.Scene(), density, renderer);
   const sized = (width: number, height = canvas.clientHeight) => {
     Object.assign(canvas, { clientWidth: width, clientHeight: height, width, height });
     view.resize();
@@ -128,7 +136,7 @@ describe("the view with two panes", () => {
 });
 
 describe("the shadow on the floor", () => {
-  const FLOOR = { theme: "light", floor: "shadow", background: "plain" } as const;
+  const FLOOR = { theme: "light", floor: "shadow", background: "plain", shading: "baked" } as const;
   const lit = () => {
     const view = made(1000, 800);
     view.setLook(FLOOR);
@@ -164,6 +172,45 @@ describe("the shadow on the floor", () => {
     view.look({ elevation: -1.2 }); // from below, where the floor does not show
     expect(shown(() => (view.state.dirty = true))).toBe(0);
     expect(shown(() => view.look({ elevation: 0.3 }))).toBe(1);
+  });
+});
+
+describe("the shade on the figure", () => {
+  const look = (shading: "fine" | "coarse" | "baked") =>
+    ({ theme: "light", floor: "off", background: "plain", shading }) as const;
+  const after = (change: () => void) => (shades.splice(0), change(), [...shades]);
+
+  it("is worked out for every picture, and not where the baked one shows", () => {
+    const view = made(1000, 800);
+    expect(after(() => view.render())).toEqual([]); // the reference picture
+    view.setLook(look("fine"));
+    expect(after(() => (view.render(), view.look({ azimuth: 1 }), view.render()))).toEqual([[1000, 800], [1000, 800]]); // prettier-ignore
+    expect(shade.shadeOn.value).toBe(1);
+    view.setLook(look("baked"));
+    expect(after(() => view.render())).toEqual([]);
+    expect(shade.shadeOn.value).toBe(0);
+  });
+
+  it("has a value for a CSS pixel however dense the display is, or for four", () => {
+    for (const [density, shading, size] of [
+      [1, "coarse", [500, 400]],
+      [2, "fine", [500, 400]],
+      [2, "coarse", [250, 200]],
+      [1.25, "fine", [1000, 800]],
+    ] as const) {
+      const view = made(1000, 800, density); // pixels of the canvas
+      view.setLook(look(shading));
+      expect(after(() => view.render())).toEqual([size]);
+    }
+  });
+
+  it("is that of each pane's own figure, where the pane lies", () => {
+    const view = made(1000, 800);
+    view.setLook(look("fine"));
+    view.split(true);
+    view.render();
+    expect(shades).toEqual([[500, 800], [500, 800]]); // prettier-ignore
+    expect(shade.shadePane.value.x).toBe(500);
   });
 });
 

@@ -30,13 +30,13 @@ describe("remembered look", () => {
       "hmr.centre": "on",
     });
     expect(startTheme()).toBe("dark");
-    expect(startScene()).toEqual({ floor: "shadow", background: "plain", centre: "on" });
+    expect(startScene()).toEqual({ floor: "shadow", background: "plain", centre: "on", shading: "fine" });
   });
 
   it("ignores saved values it does not know", () => {
     storage({ "hmr.theme": "sepia", "hmr.floor": "marble", "hmr.background": "plain", "hmr.centre": "maybe" });
     expect(startTheme()).toBe("system");
-    expect(startScene()).toEqual({ floor: "grid", background: "plain", centre: "off" });
+    expect(startScene()).toEqual({ floor: "grid", background: "plain", centre: "off", shading: "fine" });
   });
 
   it("works without storage", () => {
@@ -62,30 +62,31 @@ describe("look of a debug state", () => {
   it("is what the state names, and the reference picture for one copied before theme and scene existed", () => {
     const old: Partial<DebugState> = { about: ABOUT, mode: "normal" };
     expect(stateLook(old)).toEqual(REFERENCE);
-    expect(REFERENCE).toEqual({ theme: "light", floor: "off", background: "plain", centre: "off" });
-    const scene = { floor: "grid", background: "horizon", centre: "on" } as const;
+    expect(REFERENCE).toEqual({
+      ...{ theme: "light", floor: "off", background: "plain" },
+      ...{ centre: "off", shading: "baked" },
+    });
+    const scene = { floor: "grid", background: "horizon", centre: "on", shading: "coarse" } as const;
     expect(stateLook({ ...old, theme: "dark", scene })).toEqual({ theme: "dark", ...scene });
-    // a state copied before the centre of mass was recorded has none marked
-    const { centre, ...before } = scene;
+    // a state copied before the centre of mass and the shading were recorded has none marked and the baked shade
+    const { centre, shading, ...before } = scene;
     expect(stateLook({ ...old, theme: "dark", scene: before as DebugState["scene"] })).toEqual({
       theme: "dark",
       ...before,
       centre: "off",
+      shading: "baked",
     });
     // values of a later version it does not know
-    expect(stateLook({ ...old, theme: "sepia", scene: { floor: "marble", centre: "maybe" } } as never)).toEqual(
-      REFERENCE,
-    );
+    expect(
+      stateLook({ ...old, theme: "sepia", scene: { floor: "marble", centre: "maybe", shading: "traced" } } as never),
+    ).toEqual(REFERENCE);
   });
 
   it("leaves alone what a few parts of a state do not name", () => {
     expect(stateLook({ mode: "xray" })).toEqual({});
     expect(stateLook({ theme: "dark" })).toEqual({ theme: "dark" });
-    expect(stateLook({ scene: { floor: "off", background: "horizon", centre: "on" } })).toEqual({
-      floor: "off",
-      background: "horizon",
-      centre: "on",
-    });
+    const scene = { floor: "off", background: "horizon", centre: "on", shading: "fine" } as const;
+    expect(stateLook({ scene })).toEqual(scene);
     expect(stateLook({ scene: { floor: "off", background: "horizon" } as DebugState["scene"] })).toEqual({
       floor: "off",
       background: "horizon",

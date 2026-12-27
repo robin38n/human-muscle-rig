@@ -7,6 +7,8 @@ import { type Head, type Lang, type Mode, type Variant, type ViewSpec } from "./
 import * as model from "./engine/model";
 import type { Opened } from "./engine/motionfile";
 import { type CameraAction, type ScrollUse, type ViewNote, noteOf, sideOf } from "./engine/navigate";
+import { SHADINGS } from "./engine/occlusion";
+import { Pace } from "./engine/pace";
 import { type Pane } from "./engine/panes";
 import { type Picker, createPicker, surfaceAt } from "./engine/pick";
 import type { Angles } from "./engine/rig";
@@ -346,7 +348,7 @@ export class Viewer {
   }
 
   /** Floor, background and centre of mass of the stage; remembered. */
-  setScene(options: Partial<look.SceneOptions>) {
+  setScene(options: Partial<Omit<look.SceneOptions, "shading">>) {
     Object.assign(this.scene, options);
     look.remember(options);
     this.#applyLook();
@@ -1024,14 +1026,18 @@ export class Viewer {
   start() {
     this.#runs = true;
     let last = performance.now();
+    const pace = new Pace();
     const frame = (now: number) => {
       const seconds = (now - last) / 1000;
       last = now;
+      if (pace.behind(seconds)) this.#shadeCoarser();
+      const began = performance.now();
       if (this.playing && this.figure.clip) this.#play(seconds);
       for (const figure of this.#figures()) figure.tick(now / 1000);
       this.#view.tick(now / 1000);
       this.#framing.tick(seconds);
       this.#holdBent();
+      pace.end(this.#view.state.dirty, (performance.now() - began) / 1000);
       if (this.#view.state.dirty) this.render();
       this.#nameUnder(now / 1000);
       requestAnimationFrame(frame);
@@ -1160,9 +1166,17 @@ export class Viewer {
   #applyLook() {
     const theme = look.resolveTheme(this.theme);
     document.documentElement.dataset.theme = theme;
-    const { floor, background } = this.scene;
-    this.#view.setLook({ theme, floor, background });
+    const { floor, background, shading } = this.scene;
+    this.#view.setLook({ theme, floor, background, shading });
     for (const figure of this.#figures()) this.#dress(figure);
+  }
+
+  // The graphics card does not keep up: the next shading, which asks less of it, for as long as the page is open.
+  #shadeCoarser() {
+    const next = SHADINGS[SHADINGS.indexOf(this.scene.shading) + 1];
+    if (!next) return;
+    this.scene.shading = next;
+    this.#applyLook();
   }
 
   // The scene as it shows on a figure and its equipment.

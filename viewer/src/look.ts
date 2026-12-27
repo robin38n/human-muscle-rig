@@ -4,10 +4,12 @@ import { BACKGROUNDS, FLOORS, REFERENCE as BACKDROP, THEMES } from "./engine/bac
 import type { Background, Floor, Look, Theme } from "./engine/backdrop";
 import { CENTRES } from "./engine/mass";
 import type { Centre } from "./engine/mass";
+import { SHADINGS } from "./engine/occlusion";
+import type { Shading } from "./engine/occlusion";
 import type { Key } from "./i18n";
 import { save, saved } from "./storage";
 
-/** What the stage shows: the backdrop, and whether the centre of mass is marked. */
+/** What the stage shows: the backdrop, how the figure is shaded, and whether the centre of mass is marked. */
 export type StageLook = Look & { centre: Centre };
 
 /** The picture of the verification shots: no centre of mass either. */
@@ -20,6 +22,8 @@ export interface SceneOptions {
   floor: Floor;
   background: Background;
   centre: Centre;
+  /** Not chosen: the finest that the graphics card keeps up with (engine/pace.ts). */
+  shading: Shading;
 }
 
 export const THEME_TEXT: Record<ThemeChoice, Key> = { light: "themeLight", dark: "themeDark", system: "themeSystem" };
@@ -38,9 +42,10 @@ export const startScene = (): SceneOptions => ({
   floor: saved(KEYS.floor, FLOORS, "grid"),
   background: saved(KEYS.background, BACKGROUNDS, "horizon"),
   centre: saved(KEYS.centre, CENTRES, "off"),
+  shading: SHADINGS[0],
 });
 
-export function remember(choice: Partial<{ theme: ThemeChoice } & SceneOptions>) {
+export function remember(choice: Partial<{ theme: ThemeChoice } & Omit<SceneOptions, "shading">>) {
   for (const [name, value] of Object.entries(choice)) save(KEYS[name as keyof typeof KEYS], value);
 }
 
@@ -67,5 +72,6 @@ export function stateLook(state: Partial<DebugState>): Partial<StageLook> {
   if (scene?.floor && FLOORS.includes(scene.floor)) look.floor = scene.floor;
   if (scene?.background && BACKGROUNDS.includes(scene.background)) look.background = scene.background;
   if (scene?.centre && CENTRES.includes(scene.centre)) look.centre = scene.centre;
+  if (scene?.shading && SHADINGS.includes(scene.shading)) look.shading = scene.shading;
   return look;
 }

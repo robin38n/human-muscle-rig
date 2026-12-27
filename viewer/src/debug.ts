@@ -55,7 +55,7 @@ export interface DebugState {
   mode: Mode;
   opacity: number;
   theme?: Theme; // as shown, with "system" resolved
-  scene?: SceneOptions; // states copied before theme and scene were recorded lack both, before the centre of mass lack that
+  scene?: SceneOptions; // states copied before theme and scene were recorded lack both, before the centre of mass or the shading lack that
   layers: Record<string, boolean>;
   head?: Head; // the full model's head, with its face or plain; without it as it is
   highlight: string[]; // structure ids
