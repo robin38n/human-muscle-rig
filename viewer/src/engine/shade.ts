@@ -40,19 +40,19 @@ const BLUR_FRAGMENT = /* glsl */ `
   uniform vec2 way; // one metre along it, in the picture
   uniform float pixels; // to a metre
   varying vec2 at;
-  const vec4 WIDE = vec4(0.012, 0.05, 0.15, 0.4); // metres
   void main() {
+    vec4 wide = vec4(max(0.007, 0.9 / pixels), 0.05, 0.15, 0.4); // metres, and no less than a pixel, or it shows its steps
     vec4 sum = vec4(0.0);
     float all = 0.0;
-    vec4 from = log2(max(WIDE * pixels / 2.4, 1.0));
+    vec4 from = log2(max(wide * pixels / 2.4, 1.0));
     for (int i = -6; i <= 6; i++) {
       float x = float(i) / 2.4;
       float share = exp(-0.5 * x * x);
       sum += share * vec4(
-        textureLod(map, at + way * WIDE.r * x, from.r).r,
-        textureLod(map, at + way * WIDE.g * x, from.g).g,
-        textureLod(map, at + way * WIDE.b * x, from.b).b,
-        textureLod(map, at + way * WIDE.a * x, from.a).a
+        textureLod(map, at + way * wide.r * x, from.r).r,
+        textureLod(map, at + way * wide.g * x, from.g).g,
+        textureLod(map, at + way * wide.b * x, from.b).b,
+        textureLod(map, at + way * wide.a * x, from.a).a
       );
       all += share;
     }
