@@ -44,7 +44,7 @@ if (beside) {
   // the complete model's parts have the names of the layers, and stand in for the figure's own here
   const layers = meta[beside].layers.map((layer, index) => (typeof layer === "string" ? { id: layer, index } : layer));
   const parts = { file: urlOf(file), layers };
-  addBeside(model, parts, await loadBeside("", parts), null, null);
+  addBeside(model, meta, parts, await loadBeside("", parts), null, null);
 }
 
 // the layers of a frame are measured together: the figure has one shift, and a layer off the others is deformation

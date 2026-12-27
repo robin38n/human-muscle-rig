@@ -33,7 +33,7 @@ VIEWER = (
 # and what of it the skin checks run in Node, without a bundle (tools/viewer-skin-check.mjs): the engine's loading and
 # posing of a model, and the three.js it runs on
 ENGINE = (
-    *(f"viewer/src/engine/{name}.ts" for name in ("model", "meta", "palette", "roles")),
+    *(f"viewer/src/engine/{name}.ts" for name in ("model", "meta", "occluded", "palette", "roles")),
     "viewer/package.json",
     "pnpm-lock.yaml",
 )
