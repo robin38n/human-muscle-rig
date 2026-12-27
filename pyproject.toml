@@ -7,7 +7,7 @@ license = { text = "MIT" }
 authors = [{ name = "Robin Neubauer" }]
 requires-python = "==3.13.*"
 dependencies = [
-    "bpy==5.3.0",
+    "bpy==5.3.1",
     "usd-core==26.11",
     "numpy>=2.3,<3",
     "scipy>=1.16,<2",
