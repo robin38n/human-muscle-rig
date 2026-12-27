@@ -80,6 +80,7 @@ The terms: [GLOSSARY.md](../../GLOSSARY.md). How to run: [README.md](../../READM
 - [The other side](viewer-other-side.md): The switch that shows a pose or clip mirrored: where, the camera, editing.
 - [Patches](viewer-patches.md): How patch cells are painted in each view mode.
 - [Pose editing](viewer-pose-editing.md): The Joints tab, handles, starting from another pose, holds.
+- [Shading](viewer-shading.md): The shade on the figure, worked out for every picture: how, where the baked one stays, slow graphics cards.
 - [Tabs](viewer-tabs.md): The tabs, motion files, the library, clips made in the viewer, keys.
 - [Theme and scene](viewer-theme-and-scene.md): Theme, the studio, the shadow on the floor, the grid and the centre of mass mark.
 - [Transitions](viewer-transitions.md): How the figure and the view get from one pose or clip to the next.

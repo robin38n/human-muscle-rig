@@ -2,6 +2,10 @@
 
 What one can see change on the model, by the release that brought it, newest first. All of it is rendered from the model itself. How a thing works today, and why, is in the [design decisions](../adr/README.md); a page here stays as it was written.
 
+## Since the last release
+
+- [The shade between the muscles](2026-12-shading.md): in the viewer it is worked out for every picture, fine and without smears.
+
 ## 1.2.0 (2026-12-27)
 
 - [Shoulders and back with the arms raised](2026-12-shoulders.md): collarbone and shoulder blade turn as in a body and stay together, and the armpit hardly opens any more.

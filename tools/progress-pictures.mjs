@@ -21,7 +21,7 @@ if (!topic || !state) {
 
 // A row: `label`, over it; `body`, male if left out; what the figure does: `pose`, or `clip` and `time` in seconds, or
 // `angles` as in a motion file with the `root`'s place; `layers`, those shown, else what the viewer shows at first;
-// `highlight`, structure ids; `view`, azimuth and elevation in degrees, and `center` and `height` in metres. Any of them
+// `highlight`, structure ids; `shading`, "fine" for the viewer's own shade instead of the baked one; `view`, azimuth and elevation in degrees, and `center` and `height` in metres. Any of them
 // may say it for each state by its name: { "before": ..., "after": ... }.
 const folder = join(root, "docs/progress");
 const { states, rows } = JSON.parse(readFileSync(join(folder, `${topic}.json`), "utf8"));
@@ -40,7 +40,7 @@ process.env.VIEWER_LIBRARY = ["motion", "motion/female"].map((moves) => join(che
 const { drawn, openViewer } = await import(pathToFileURL(join(checkout, "tools/viewer-session.mjs")).href);
 
 // Shows a row in the viewer; the layers it asks for that this model does not have.
-async function show({ pose, clip, time, angles, root, layers, highlight, view, center, height }) {
+async function show({ pose, clip, time, angles, root, layers, highlight, shading, view, center, height }) {
   const { hmr } = window;
   window.first ??= hmr.state().layers;
   const lacks = (layers ?? []).filter((id) => !(id in window.first));
@@ -49,7 +49,7 @@ async function show({ pose, clip, time, angles, root, layers, highlight, view, c
   else await hmr.setPose({ pose: pose ?? null, clip: clip ?? null, time: time ?? 0 });
   const shown = Object.entries(window.first).map(([id, on]) => [id, layers ? layers.includes(id) : on]);
   hmr.setLayers(Object.fromEntries(shown));
-  await hmr.setState({ highlight: highlight ?? [] });
+  await hmr.setState({ highlight: highlight ?? [], scene: { shading: shading ?? "baked" } });
   hmr.setView({ azimuth: view[0], elevation: view[1], center, height });
   hmr.render();
   return [];

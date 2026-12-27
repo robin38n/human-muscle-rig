@@ -1,0 +1,29 @@
+{
+  "states": ["1.2.0", "Since"],
+  "rows": [
+    {
+      "label": "The shoulder, close up",
+      "pose": "stand",
+      "shading": { "1.2.0": "baked", "Since": "fine" },
+      "view": [30, 10],
+      "center": [0.15, 1.33, 0.05],
+      "height": 0.36
+    },
+    {
+      "label": "The back",
+      "pose": "stand",
+      "shading": { "1.2.0": "baked", "Since": "fine" },
+      "view": [190, 8],
+      "center": [0, 1.2, 0],
+      "height": 0.75
+    },
+    {
+      "label": "With the arms raised",
+      "pose": "arms_overhead",
+      "shading": { "1.2.0": "baked", "Since": "fine" },
+      "view": [200, 8],
+      "center": [0, 1.35, 0],
+      "height": 0.85
+    }
+  ]
+}
