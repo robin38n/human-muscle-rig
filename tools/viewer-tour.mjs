@@ -4,6 +4,7 @@
 // keys of the stage, Escape, the knobs of the model's axes, a list that follows the keys, the tools over the figure beside
 // the player on short stages, in full screen too, and the start with what was chosen last time. The phone's goes with
 // motion, as most visitors see the viewer.
+// The shade on the figure is held against the one baked into the model.
 // Any error of the page fails it.
 // CI runs it on the viewer with the model of the last release and the moves made for that one, before they go online
 // together (docs/adr/viewer-hosting.md).
@@ -297,6 +298,68 @@ const whole = (page) =>
       () => false,
     );
 
+// The shade that the viewer works out for a picture is another than the baked one and tells of the same grooves: as bright
+// over the figure, and dark in the same places, in one pane and in either half of the comparison.
+async function shadesFigure(page) {
+  const draw = (shading, compare) =>
+    page.evaluate(
+      async ([shading, compare]) => {
+        const { hmr } = window;
+        hmr.setCompare(compare);
+        await hmr.setPose({ pose: "stand" });
+        await hmr.setState({ scene: { floor: "off", background: "plain", centre: "off", shading } });
+        hmr.setView({ azimuth: 190, elevation: 8, center: [0, 1.15, 0], height: 0.8 });
+        hmr.render();
+        const { width, height } = document.querySelector("#view");
+        const copy = Object.assign(document.createElement("canvas"), { width, height }).getContext("2d");
+        copy.drawImage(document.querySelector("#view"), 0, 0);
+        const { data } = copy.getImageData(0, 0, width, height);
+        window.pictures = { ...window.pictures, [shading]: { data, width } };
+      },
+      [shading, compare],
+    );
+  const compared = (from, to) =>
+    page.evaluate(
+      ([from, to]) => {
+        const { baked, fine } = window.pictures;
+        const pairs = [];
+        for (let i = 0; i < baked.data.length; i += 4) {
+          const x = ((i / 4) % baked.width) / baked.width;
+          if (x < from || x >= to) continue;
+          const [r, g, b] = baked.data.subarray(i, i + 3);
+          if (r === 0xe9 && g === 0xeb && b === 0xee) continue; // the stage
+          pairs.push([g, fine.data[i + 1]]);
+        }
+        const mean = (of) => of.reduce((sum, v) => sum + v, 0) / of.length;
+        const [a, b] = [mean(pairs.map((p) => p[0])), mean(pairs.map((p) => p[1]))];
+        const along = (f) => mean(pairs.map(f));
+        const spread = Math.sqrt(along((p) => (p[0] - a) ** 2) * along((p) => (p[1] - b) ** 2));
+        return {
+          brightness: b / a,
+          changed: along((p) => +(Math.abs(p[0] - p[1]) > 6)),
+          alike: along((p) => (p[0] - a) * (p[1] - b)) / spread,
+        };
+      },
+      [from, to],
+    );
+  for (const [compare, ...panes] of [
+    [false, [0, 1]],
+    [true, [0, 0.5], [0.5, 1]],
+  ]) {
+    for (const shading of ["baked", "fine"]) await draw(shading, compare);
+    for (const [from, to] of panes) {
+      const is = await compared(from, to);
+      // measured: 1.01, 0.26 to 0.29 and 0.946 to 0.953; with a sign turned round in the shader, or without its lines or
+      // its grooves, 0.93 to 0.937 alike, with the shade of the other pane 0.03 changed
+      if (Math.abs(is.brightness - 1) > 0.03 || is.changed < 0.15 || is.alike < 0.94)
+        throw new Error(
+          `the shade on the figure${compare ? `, pane from ${from},` : ""} is off: ${JSON.stringify(is)}`,
+        );
+    }
+  }
+  await page.evaluate(() => window.hmr.setCompare(false));
+}
+
 async function tour(page, rows) {
   await page.mouse.click(...(await belly(page)));
   if (!(await page.evaluate(() => window.hmr.state().highlight.length))) throw new Error("a click picked no muscle");
@@ -354,6 +417,7 @@ for (const { name, rows, ...screen } of SCREENS) {
     }
     const shown = await tour(page, rows);
     if (!screen.touch) {
+      await shadesFigure(page);
       await listFollows(page);
       await toolsFit(page);
       await startsAsLeft(page);
