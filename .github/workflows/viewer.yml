@@ -31,6 +31,7 @@ permissions:
 
 jobs:
   check:
+    name: types, tests, browser tour
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

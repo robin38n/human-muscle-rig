@@ -40,7 +40,7 @@ env:
 
 jobs:
   model:
-    name: ${{ matrix.body == 'male' && 'model' || 'model-female' }}
+    name: ${{ matrix.body == 'male' && 'build and checks' || 'build and checks (female)' }}
     if: github.event.action != 'labeled' || github.event.label.name == 'male' || github.event.label.name == 'female'
     strategy:
       fail-fast: false
