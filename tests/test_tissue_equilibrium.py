@@ -1,0 +1,223 @@
+"""Cages round surfaces, and bodies that come to rest between moving bones."""
+
+import itertools
+
+import numpy as np
+import pytest
+
+from pipeline import meshops
+from pipeline.tissue import cage, cells, equilibrium, law, touch
+
+MU = 1000.0
+
+
+def box(low, high, n):
+    """A closed box of squares cut in two, n of them along each side; outward."""
+    low, high, V, F = np.asarray(low, float), np.asarray(high, float), [], []
+    for axis in range(3):
+        u, v = (axis + 1) % 3, (axis + 2) % 3
+        across = np.meshgrid(np.arange(n[u] + 1) / n[u], np.arange(n[v] + 1) / n[v], indexing="ij")
+        g = np.stack(across, -1).reshape(-1, 2)
+        i, j = (q.ravel() for q in np.meshgrid(np.arange(n[u]), np.arange(n[v]), indexing="ij"))
+        a, wide = i * (n[v] + 1) + j, n[v] + 1
+        quads = np.concatenate([np.stack([a, a + wide, a + wide + 1], 1), np.stack([a, a + wide + 1, a + 1], 1)])
+        for side in (0, 1):
+            P = np.empty((len(g), 3))
+            P[:, axis], P[:, u], P[:, v] = side, g[:, 0], g[:, 1]
+            F.append((quads if side else quads[:, [0, 2, 1]]) + sum(map(len, V)))
+            V.append(P)
+    V, F = meshops.weld(np.concatenate(V), np.concatenate(F))
+    return low + V * (high - low), F
+
+
+def soft(name, V, F, h, hold=lambda X: np.full(len(X), -1), mu=MU, bulk=50.0, m=(0, 1.0, 0), k=0.0, r=1.0):
+    around = cage.around(V, F, h)
+    shape = around.kept.shape
+    m = np.broadcast_to(np.asarray(m, float), (*shape, 3))
+    of = lambda value: np.full(shape, float(value))  # noqa: E731
+    a, stiff = np.stack([m / r, m], axis=2), np.stack([of(k * mu), of(0)], axis=2)
+    own = cells.Cells(around.X, around.corners, around.filled, law.matrix(of(mu), m, of(r)), a, stiff,
+                      np.full(shape[0], bulk * mu), np.full(shape[0], 0.05 * bulk * mu))  # fmt: skip
+    return equilibrium.Soft(name, V, F, own, around.nodes, around.share, around.cell, hold(around.X))
+
+
+def moved(*ways):
+    """The path of bones that each slide by their way (3,) as s goes from 0 to 1."""
+
+    def at(s):
+        T = np.tile(np.eye(4), (len(ways), 1, 1))
+        T[:, :3, 3] = s * np.array(ways)
+        return T
+
+    return at
+
+
+def test_a_cage_carries_every_point_with_shares_that_are_never_negative():
+    V, F = box([0.0013, 0.0021, 0.0032], [0.0313, 0.0521, 0.0232], (6, 10, 4))
+    own = cage.around(V, F, 0.008)
+    assert (own.share >= 0).all() and np.allclose(own.share.sum(1), 1)
+    assert np.allclose((own.share[:, :, None] * own.X[own.nodes]).sum(1), V, atol=1e-12)
+    found = own.described()
+    assert found["volume"] == pytest.approx(meshops.volume(V, F), rel=0.03)
+    R = np.linalg.qr(np.random.default_rng(1).normal(size=(3, 3)))[0]
+    A, t = R @ np.diag([1.2, 0.9, 1.1]), np.array([0.3, -2, 5])
+    assert np.allclose((own.share[:, :, None] * (own.X @ A.T + t)[own.nodes]).sum(1), V @ A.T + t, atol=1e-8 * 0.05)
+    cube, tet, share = own.find(np.array([[0.016, 0.03, 0.012], [0.5, 0.5, 0.5]]))
+    assert cube[0] >= 0 and cube[1] == -1
+    nodes = own.corners[cube[0]][cells.KUHN[tet[0]]]
+    assert np.allclose(share[0] @ own.X[nodes], [0.016, 0.03, 0.012])
+
+
+def test_parts_that_share_a_cube_without_touching_are_not_joined():
+    """Two plates 3 mm apart in cubes of 8: no cube makes a bridge between them (specification 2.1)."""
+    one = box([0.001, 0.001, 0.001], [0.03, 0.03, 0.0035], (4, 4, 1))
+    other = box([0.001, 0.001, 0.0065], [0.03, 0.03, 0.0075], (4, 4, 1))
+    V, F = meshops.merge([one, other])
+    own = cage.around(V, F, 0.008)
+    first, second = (set(own.nodes[part].ravel()) for part in (slice(0, len(one[0])), slice(len(one[0]), None)))
+    assert not first & second
+    assert len(own.corners) == 2 * len(np.unique(own.low, axis=0))
+
+
+@pytest.fixture(scope="module")
+def pressed():
+    """A block that stands fixed on a plate, and a plate that comes down on it and stops 25 % lower."""
+    V, F = box([0.001, 0.001, 0.0005], [0.039, 0.039, 0.0395], (6, 6, 6))
+    block = soft("block", V, F, 0.01, lambda X: np.where(X[:, 2] < 0.005, 0, -1))
+    block.tied = np.full((len(V), 2), -1)
+    block.tied[V[:, 2] < 0.01, 0] = 1
+    floor = equilibrium.Bone("floor", *box([-0.02, -0.02, -0.01], [0.06, 0.06, -0.0002], (3, 3, 1)))
+    plate = equilibrium.Bone("plate", *box([-0.021, -0.019, 0.0402], [0.061, 0.062, 0.05], (3, 3, 1)))
+    system = equilibrium.System([block], [floor, plate], MU, 0.0005)
+    path = moved((0, 0, 0), (0, 0, -0.01))
+    return system, path, list(system.follow(path, system.X, step=0.1))
+
+
+def test_a_pressed_block_comes_to_rest_without_being_passed(pressed):
+    system, path, places = pressed
+    assert [r.settled for *_, r in places] == [True] * len(places) and places[-1][0] == 1.0
+    s, x, last = places[-1]
+    assert last.residual <= equilibrium.FORCE and last.move <= equilibrium.MOVE
+    P = system.points(x, path(1.0))
+    top = P[: system.soft_points][system.rest[: system.soft_points, 2] > 0.039]
+    assert 0 < 0.0302 - top[:, 2].max() < 0.0005  # the plate's underside
+    assert last.gap > 0 and last.least_volume > 0.5
+    J, mean = cells.volumes(system.cells, x)
+    whole = (system.cells.volume * J).sum() / system.cells.volume.sum()
+    assert abs(whole - 1) < 0.02
+    assert np.ptp(P[: system.soft_points, 0]) > 1.02 * 0.038  # it gives way to the sides
+
+
+def test_the_bones_are_pushed_apart_by_the_same_force(pressed):
+    system, path, places = pressed
+    force = system.reactions(places[-1][1], path(1.0))
+    down, up = force["floor"][0], force["plate"][0]
+    assert up[2] > 0 and down[2] < 0
+    assert np.linalg.norm(up + down) < 1e-3 * np.linalg.norm(up)
+
+
+def test_a_gap_too_narrow_for_the_tissue_is_said_and_not_passed_off_as_reached():
+    """The plates come together to nothing: the last place that holds is given with why it went no further (4.3)."""
+    V, F = box([0.001, 0.001, 0.0005], [0.019, 0.019, 0.0195], (3, 3, 3))
+    floor = equilibrium.Bone("floor", *box([-0.02, -0.02, -0.01], [0.04, 0.04, -0.0002], (2, 2, 1)))
+    plate = equilibrium.Bone("plate", *box([-0.021, -0.019, 0.0202], [0.041, 0.042, 0.03], (2, 2, 1)))
+    block = soft("block", V, F, 0.005, lambda X: np.where(X[:, 2] < 0.002, 0, -1))
+    block.tied = np.where((V[:, 2] < 0.005)[:, None], [1, -1], -1)
+    system = equilibrium.System([block], [floor, plate], MU, 0.0005)
+    places = list(system.follow(moved((0, 0, 0), (0, 0, -0.03)), system.X, step=0.1))
+    s, x, last = places[-1]
+    assert not last.settled and last.why and 0.3 < s < 0.68  # at 0.673 the plates would meet
+    assert last.gap > 0 and last.least_volume > 0
+    assert all(r.settled for *_, r in places[:-1])
+
+
+def _turning(angle, about):
+    """The path of two bones: the first stands, the second turns by `angle` about an axis along z."""
+
+    def at(s):
+        c, w, T = np.cos(s * angle), np.sin(s * angle), np.tile(np.eye(4), (2, 1, 1))
+        T[1, :2, :2] = [[c, -w], [w, c]]
+        T[1, :3, 3] = about - T[1, :3, :3] @ about
+        return T
+
+    return at
+
+
+def test_a_bone_that_swings_out_is_met_on_its_arc_though_the_straight_way_misses():
+    """The tip of a rod goes a quarter turn about its end: the chord of the turn passes a block that the arc meets."""
+    V, F = box([0.069, 0.069, 0.001], [0.099, 0.099, 0.019], (4, 4, 3))
+    block = soft("block", V, F, 0.01, lambda X: np.where(X[:, :2].sum(1) > 0.185, 0, -1))
+    wall = equilibrium.Bone("wall", *box([0.2, 0.2, 0], [0.22, 0.22, 0.02], (1, 1, 1)))
+    rod = equilibrium.Bone("rod", *box([0.0, -0.004, 0.004], [0.108, 0.004, 0.016], (10, 1, 1)))
+    system = equilibrium.System([block], [wall, rod], MU, 0.0005)
+    path = _turning(np.pi / 2, np.zeros(3))
+    x, P = system.placed(path(0.0))
+    D = system.points(x, path(1.0)) - P
+    half = system.points(x, path(0.5))
+    bow = np.linalg.norm(half - (P + D / 2), axis=1).max()
+    assert touch.safe_step(system.on, P, D) == 1.0 and touch.safe_step(system.on, P, D, 1.5 * bow) < 1.0
+    places = list(system.follow(path, system.X, step=0.05, most=0.05))
+    assert places[-1][0] == 1.0 and all(r.settled and r.gap > 0 and r.least_volume > 0 for *_, r in places)
+    pushed = max(np.abs(y - system.X).max() for _, y, _ in places)
+    assert pushed > 0.004  # the rod reaches 108 mm, the block's corner lay at 98
+
+
+def _mirrored(body, hold):
+    """A soft body seen in the mirror x = 0, on a mirrored cage: with y and z of each cube changing places its
+    tetrahedra are the images of those of the body, and lie the right way out."""
+    swap = [0, 2, 1, 3, 4, 6, 5, 7]
+    ways = list(itertools.permutations(range(3)))
+    twin = [ways.index(tuple({0: 0, 1: 2, 2: 1}[axis] for axis in way)) for way in ways]
+    own, M = body.cells, np.array([-1.0, 1.0, 1.0])
+    made = cells.Cells(own.X * M, own.corners[:, swap], own.volume[:, twin], own.S[:, twin] * np.outer(M, M),
+                       own.a[:, twin] * M, own.k[:, twin], own.bulk, own.loose)  # fmt: skip
+    return equilibrium.Soft("twin", body.V * M, body.F[:, [0, 2, 1]], made, body.nodes, body.share, body.cell, hold)
+
+
+def test_what_is_built_and_loaded_as_a_mirror_image_comes_to_rest_as_one():
+    """Specification 4.3: at most 0.1 mm and 0.5 % of the reaction apart."""
+    V, F = box([0.021, 0.001, 0.0005], [0.049, 0.029, 0.0395], (4, 4, 6))
+    right = soft("block", V, F, 0.01, lambda X: np.where(X[:, 2] < 0.005, 0, -1), m=(0.6, 0, 0.8), k=4, r=0.95)
+    left = _mirrored(right, np.where(right.held >= 0, 1, -1))
+    floor = box([0.0, -0.02, -0.02], [0.07, 0.06, -0.01], (3, 3, 1))
+    plate = box([0.0, -0.02, 0.04], [0.07, 0.06, 0.05], (3, 3, 1))
+    M, bones = np.array([-1.0, 1, 1]), []
+    for V, F in (floor, plate):
+        bones += [equilibrium.Bone("right", V, F), equilibrium.Bone("left", V * M - [0.002, 0, 0], F[:, [0, 2, 1]])]
+    bones = [bones[0], bones[1], bones[2], bones[3]]
+    for bone, name in zip(bones, ("floor right", "floor left", "plate right", "plate left")):
+        bone.name = name
+    system = equilibrium.System([right, left], bones, MU, 0.0005)
+    path = moved((0, 0, 0), (0, 0, 0), (0.002, 0.001, -0.007), (-0.002, 0.001, -0.007))
+    s, x, last = list(system.follow(path, system.X, step=0.1))[-1]
+    assert s == 1.0 and last.settled
+    ours, theirs = x[system.of_soft[0]], x[system.of_soft[1]] * M
+    assert np.abs(ours - theirs).max() <= 1e-4
+    force = system.reactions(x, path(1.0))
+    ours, theirs = force["plate right"][0], force["plate left"][0] * M
+    assert np.linalg.norm(ours - theirs) <= 0.005 * np.linalg.norm(ours)
+
+
+def test_muscle_and_tendon_in_a_row_pull_as_two_springs():
+    """A small lengthening: F = dL / sum(L / (E A)), and the two ends pull alike (specification 4.2). Without a strain
+    across, bulk = 2/3 mu and E = 2 mu, as the two are springs only where neither holds the other's sides."""
+    from .test_tissue_cells import block, settle
+
+    row, soft_, stiff = block((40, 2, 2)), 1.0, 5.0
+    tendon = row.X[row.corners][:, :, 0].mean(1) > 20
+    mu = np.where(tendon, stiff, soft_)
+    row.S = np.ascontiguousarray(mu[:, None, None, None] * np.broadcast_to(np.eye(3), row.S.shape))
+    row.bulk, row.loose = 2 / 3 * mu, 0.05 * mu
+    free = np.ones(row.X.shape, bool)
+    ends = (row.X[:, 0] < 1e-9) | (row.X[:, 0] > 40 - 1e-9)
+    free[ends, 0] = False
+    middle = np.abs(row.X[:, 1:] - 1) < 1e-9
+    free[middle.all(1), 1:] = False
+    free[middle[:, 1] & (row.X[:, 1] > 2 - 1e-9), 2] = False
+    longer = 0.02
+    x = settle(row, row.X * [1 + longer / 40, 1, 1], free)
+    pull = cells.evaluate(row, x, stiffness=False)[1][:, 0]
+    left, right = pull[row.X[:, 0] < 1e-9].sum(), pull[row.X[:, 0] > 40 - 1e-9].sum()
+    E = 2 * np.array([soft_, stiff])
+    expected = longer / (20 / (E * 4)).sum()
+    assert right == pytest.approx(expected, rel=0.005) and left == pytest.approx(-right, rel=0.001)

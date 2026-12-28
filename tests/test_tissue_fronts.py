@@ -13,7 +13,7 @@ def _system(shape, seed=0):
     x = body.X + 0.05 * np.random.default_rng(seed).uniform(-1, 1, body.X.shape)
     free = body.X[:, 0] > 1e-9
     K = cells.evaluate(body, x)[2]
-    matrix = fronts.Matrix(body.X, free, [body.corners])
+    matrix = fronts.Matrix(body.X, free, [(body.corners, body.corners)])
     matrix.add_cells(body.corners, K)
     whole = np.zeros((body.X.size, body.X.size))
     for own, part in zip(body.corners, K):
@@ -51,7 +51,7 @@ def test_pairs_of_points_act_on_the_nodes_that_carry_them():
     pairs = rng.permutation(30)[:28].reshape(7, 4)
     A = rng.normal(size=(7, 12, 12))
     H = A @ np.swapaxes(A, 1, 2)
-    matrix = fronts.Matrix(body.X, free, [nodes[pairs].reshape(7, 16)])
+    matrix = fronts.Matrix(body.X, free, [2 * (nodes[pairs].reshape(7, 16),)])
     matrix.add_pairs(pairs, H, nodes, share)
     W = np.zeros((90, body.X.size))
     for p, (own, part) in enumerate(zip(nodes, share)):
@@ -65,4 +65,4 @@ def test_pairs_of_points_act_on_the_nodes_that_carry_them():
     own = (matrix.order[:, None] * 3 + np.arange(3)).ravel()
     assert np.allclose(matrix.whole().toarray(), (W.T @ whole @ W)[np.ix_(own, own)], atol=1e-9)
     with pytest.raises(KeyError, match="outside the pattern"):
-        fronts.Matrix(body.X, free, [body.corners[:1]]).add_pairs(pairs, H, nodes, share)
+        fronts.Matrix(body.X, free, [(body.corners[:1], body.corners[:1])]).add_pairs(pairs, H, nodes, share)

@@ -443,7 +443,8 @@ void distances(int kind, const double *x, const int64_t *pairs, int64_t from, in
     }
 }
 
-/* mode 0: the energy of the barrier, 1: its derivatives as well, 2: the second one without negative eigenvalues */
+/* mode 0: the energy of the barrier and its gradient, 1: the exact stiffness as well, 2: that without negative
+   eigenvalues */
 void press(int kind, const double *x, const int64_t *pairs, const double *reach, const double *weight,
            const double *parallel, int64_t from, int64_t to, int mode, double *energy, double *force, double *stiffness)
 {
@@ -476,8 +477,6 @@ void press(int kind, const double *x, const int64_t *pairs, const double *reach,
             }
         }
         energy[p] = part * B;
-        if (!mode)
-            continue;
         const int(*own)[2] = WAY[kind][which];
         way(at, own[0], u);
         way(at, own[1], v);
@@ -487,7 +486,7 @@ void press(int kind, const double *x, const int64_t *pairs, const double *reach,
         double M[9] = {0}, T[81] = {0};
         if (part1 != 0 || part2 != 0)
             carry(EDGES, 2, by, twice, 6, M, T);
-        for (int i = 0; i < 9; i++)
+        for (int i = 0; i < 9 && mode; i++)
             for (int j = 0; j < 9; j++)
                 K[9 * i + j] = part * (B2 * G[i] * G[j] + B1 * K[9 * i + j]) + part2 * B * M[i] * M[j] +
                                part1 * (B * T[9 * i + j] + B1 * (M[i] * G[j] + G[i] * M[j]));
@@ -495,10 +494,13 @@ void press(int kind, const double *x, const int64_t *pairs, const double *reach,
             G[i] = part * B1 * G[i] + part1 * B * M[i];
         if (mode == 2 && !definite(K, 9))
             positive(K, 9);
-        double *out = force + 12 * p, *S = stiffness + 144 * p;
+        double *out = force + 12 * p;
         for (int k = 0; k < 3; k++)
             out[k] = -(G[k] + G[3 + k] + G[6 + k]);
         memcpy(out + 3, G, sizeof G);
+        if (!mode)
+            continue;
+        double *S = stiffness + 144 * p;
         for (int i = 0; i < 9; i++) {
             memcpy(S + 12 * (i + 3) + 3, K + 9 * i, 9 * sizeof(double));
             for (int k = 0; k < 3; k++)

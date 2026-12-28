@@ -98,19 +98,18 @@ class Matrix:
     other: made once, filled and factorized often."""
 
     def __init__(self, X, free, groups):
-        """X (n, 3): the nodes' places, by which they are cut; free (n,): whether a node may move; groups: arrays (g, k)
-        of nodes that act on each other, -1 for none."""
+        """X (n, 3): the nodes' places, by which they are cut; free (n,): whether a node may move; groups: pairs of
+        arrays (g, a), (g, b) of nodes, each row of the one acting on the same row of the other, -1 for none."""
         n = len(X)
         self.nodes = np.flatnonzero(free)
         count, small = len(self.nodes), np.full(n + 1, -1)
         small[self.nodes] = np.arange(count)
         keys = [np.arange(count) * (count + 1)]
-        for group in groups:
-            own = small[group]
-            for i in range(own.shape[1]):
-                for j in range(own.shape[1]):
-                    both = (own[:, i] >= 0) & (own[:, j] >= 0)
-                    keys.append(np.unique(own[both, i] * count + own[both, j]))
+        for one, other in groups:
+            a, b = np.broadcast_arrays(small[one][:, :, None], small[other][:, None, :])
+            both = (a >= 0) & (b >= 0)
+            a, b = a[both], b[both]
+            keys += [np.unique(a * count + b), np.unique(b * count + a)]
         keys = np.unique(np.concatenate(keys))
         row, column = keys // count, keys % count
         begin = np.concatenate([[0], np.cumsum(np.bincount(row, minlength=count))])

@@ -36,6 +36,22 @@ def _kuhn():
 
 
 KUHN = _kuhn()
+
+
+def locate(u):
+    """The tetrahedron of a cube that holds each point u (n, 3), 0 to 1 along every side, and the point's shares (n, 4)
+    of its four corners as KUHN lists them: none is negative, and they carry every affine motion exactly."""
+    order = np.argsort(-u, axis=1, kind="stable")
+    high, middle, low = np.take_along_axis(u, order, axis=1).T
+    shares = np.stack([1 - high, high - middle, middle - low, low], axis=1)
+    number = np.array([0, 1, 2, 3, 4, 5])[2 * order[:, 0] + (order[:, 1] > order[:, 2])]
+    odd = np.isin(number, ODD)
+    shares[odd] = shares[odd][:, [0, 2, 1, 3]]
+    return number, shares
+
+
+# those of KUHN, in the order of itertools.permutations, whose two middle corners change places
+ODD = (1, 2, 5)
 RUN = 512  # cubes a thread works out at once
 
 
