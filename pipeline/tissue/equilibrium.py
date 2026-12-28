@@ -57,9 +57,11 @@ GROWTH = (2, 2.0), (8, 1.5), (16, 1.0), (np.inf, 0.7)  # by how much the next st
 # unbalanced force from which on more of the exact stiffness is tried; further off it says little, and with 0.3 nearly
 # every second factor failed
 NEAR = 0.05
-# shares of the stiffness without negative eigenvalues in that which a step is taken with, the least first that the
-# matrix can bear: with all of it the way to rest is several times as long, with none the energy may not fall
-BLENDS = 0.0, 0.03, 0.15, 0.5, 1.0
+# shares of the stiffness without negative eigenvalues in that which a step is taken with, of the elements and of the
+# contacts, the least first that the matrix can bear: with all of it the way to rest is several times as long, with none
+# the energy may not fall. A contact always has some, as what it presses may slide off, and most elements have none:
+# with one share for both a single muscle took 25 steps where it takes 7
+BLENDS = (0.0, 0.0), (0.0, 1.0), (0.03, 1.0), (0.15, 1.0), (0.5, 1.0), (1.0, 1.0)
 ROUNDS = 8  # of conjugate gradients for what stands beside the factor (System._solved)
 POWERS = 30  # of the stiffness beside its factor, to find a way that it does not bear (System._off_the_ridge)
 # times the stress, against a change of the volume that the visible surface of a closed body holds: the cubes keep the
@@ -483,17 +485,18 @@ class System:
         self._order = self.matrix.fronts
         self._least = min(self._least, float(self.matrix.work.sum()))
 
-    def _factorized(self, state, x, P, share=1.0):
-        """The factor of the stiffness without negative eigenvalues, or of a `share` of it and the rest of the exact."""
+    def _factorized(self, state, x, P, shares=(1.0, 1.0)):
+        """The factor of the stiffness without negative eigenvalues, or of `shares` of it, of the elements and of the
+        contacts, and the rest of the exact."""
         K, sharp = state.exact
         for again in (False, True):
             if self.matrix is None or again:
                 self._pattern(x, P)
             self.matrix.clear()
             try:
-                self.matrix.add_cells(self.cells.corners, state.K, K, share)
+                self.matrix.add_cells(self.cells.corners, state.K, K, shares[0])
                 for (pairs, H), exact in zip(state.contacts, sharp):
-                    self.matrix.add_pairs(pairs, H, self.nodes, self.share, exact, share)
+                    self.matrix.add_pairs(pairs, H, self.nodes, self.share, exact, shares[1])
                 break
             except KeyError:  # the surfaces have slid past those they were near
                 if again:
@@ -512,7 +515,7 @@ class System:
         if near:
             # what says that a place is at rest is a step by the exact one, which alone tells how far off it still is
             level = 0 if self.residual(state) <= 10 * FORCE else max(self._blend - 1, 0)
-            while BLENDS[level] < 1:
+            while level < len(BLENDS) - 1:
                 try:
                     self._factorized(state, x, P, BLENDS[level])
                     # far from rest the pressure it goes with says nothing yet, and it may leave no stiffness
