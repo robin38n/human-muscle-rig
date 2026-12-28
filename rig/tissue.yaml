@@ -8,6 +8,9 @@
 #   tip    a muscle that ends in another's tendon is joined to it only within so many metres of the last place they touch
 #   upto   one that lies along the bone it comes from is fixed to it up to this share of the way to its other end, and
 #          slides on it beyond
+# And one is known: `short`, how many metres before the joint an origin on the shaft stops. That of the medial head of the
+# triceps ends 2.5 cm above the elbow (Gray, Anatomy of the Human Body, 1918), where it lies on the bone down to it here;
+# plantaris comes from the femur above the condyle and slides over this.
 
 ends:
   # the arm
@@ -17,7 +20,7 @@ ends:
   brachialis: {from: [humerus], to: [ulna]}
   triceps_long: {from: [scapula], to: [ulna]}
   triceps_lateral: {from: [humerus], to: [ulna]}
-  triceps_medial: {from: [humerus], to: [ulna]}
+  triceps_medial: {from: [humerus], to: [ulna], short: 0.025}
   anconeus: {from: [humerus], to: [ulna]}
   brachioradialis: {from: [humerus], to: [radius]}
   pronator_teres: {from: [humerus, ulna], to: [radius]}
@@ -57,7 +60,7 @@ ends:
   # the leg
   gastrocnemius_medial: {from: [femur], to: [calcaneal_tendon]}
   gastrocnemius_lateral: {from: [femur], to: [calcaneal_tendon]}
-  soleus: {from: [tibia, fibula], to: [calcaneal_tendon]}  # with plantaris, whose upper end the model leaves free
+  soleus: {from: [tibia, fibula, femur], to: [calcaneal_tendon], short: 0.03}  # with plantaris, which is from the femur
   calcaneal_tendon: {from: [gastrocnemius_medial, gastrocnemius_lateral, soleus], to: [foot_bones]}
   popliteus: {from: [femur], to: [tibia]}
   biceps_femoris_long: {from: [hip_bone], to: [fibula]}

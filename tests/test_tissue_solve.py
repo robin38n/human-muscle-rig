@@ -1,5 +1,6 @@
 """The order in which the poses of a region are worked out, and what a belly's sections are measured as."""
 
+import itertools
 import types
 
 import numpy as np
@@ -62,3 +63,24 @@ def test_the_sections_of_a_bar_are_its_own(longer):
         assert section["area"] == pytest.approx(wide * thick / longer, rel=1e-3)
         assert np.allclose(section["axes"], [4 * side / 12**0.5 / longer**0.5 for side in (thick, wide)], rtol=1e-3)
         assert section["stretch"] == pytest.approx(longer, rel=1e-3) and section["J"] == pytest.approx(1, abs=1e-9)
+
+
+def _region(shift=0.0):
+    """What `solve.carried` asks of a region: two bodies of a cube each, side by side, the second meshed `shift` off."""
+    cube = np.array(list(itertools.product((0, 0.01), repeat=3)))
+    X = np.concatenate([cube, cube + [0.02 + shift, 0, 0]])
+    system = types.SimpleNamespace(X=X, n=16, of_soft=[np.arange(8), np.arange(8, 16)], first_cell=np.array([0, 1, 2]),
+                                   softs=[types.SimpleNamespace(name=n) for n in ("one", "other")],
+                                   cells=types.SimpleNamespace(corners=np.arange(16).reshape(2, 8)))  # fmt: skip
+    return types.SimpleNamespace(system=system, none=lambda: np.ones((2, 6)))
+
+
+def test_a_place_is_carried_on_to_a_region_meshed_a_little_differently():
+    before, now = _region(), _region(0.0004)
+    moved, r = np.repeat([[0.0, 0.003, 0], [0.001, 0, 0]], 8, axis=0), np.repeat([[0.8], [0.9]], 6, axis=1)
+    place = solve.Place((30.0,), "reference", before.system.X + moved, r, None, frame=solve._frame(before))
+    assert solve.carried(place, before) is place
+    there = solve.carried(place, now)
+    assert np.allclose(there.x, now.system.X + moved) and np.allclose(there.r, r)
+    now.system.softs[1].name = "a third"
+    assert solve.carried(place, now) is None

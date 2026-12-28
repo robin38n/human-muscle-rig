@@ -841,7 +841,7 @@ class System:
                 step, tries = abs(ahead - s) * max(0.1, 0.8 * share), tries + 1
                 continue
             elif eased <= EASES:  # what is left of the forces may bar the way: some steps towards rest, then rest
-                how = (AFTER, FORCE, MOVE) if eased == EASES else (EASING, *EASED)
+                how = (AFTER, *NEARLY) if eased == EASES else (EASING, *EASED)
                 y, report = self.settle(x, T, s, *how)
                 eased, tries, state = EASES if report.settled and eased < EASES else eased + 1, 0, None
                 if report.settled or eased <= EASES:
@@ -855,7 +855,7 @@ class System:
                 and state is not None
                 and self._give_up(s, P, D, bow, 0.0 if last else CRUSHED)
             ):
-                y, report = self.settle(x, T, s, AFTER)
+                y, report = self.settle(x, T, s, AFTER, *NEARLY)
                 if report.settled:
                     x, state, step = y, None, abs(ahead - s)
                     P = self.points(x, T)

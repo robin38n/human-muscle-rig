@@ -5,7 +5,7 @@
 First the weights alone, fitted to the poses worked out: none negative, their sum 1, at most four joints a point, and
 near alike on neighbours. Then shapes `d` in the rest pose, moved before the skinning, for what is left; they are found
 in this forward model, so that no blend of turns has to be inverted. How much of each shape a pose takes, `c`, is read
-off its joint turns by a smooth interpolation that is 0 in the rest pose (`Drive`).
+off its joint turns by a smooth interpolation that is 0 in the rest pose (`forms.Form`).
 
 Joints that move alike in all of the region's poses cannot be told apart by them: they are fitted as one, and what one
 such group has of a point is shared out among its joints as before. So a region leaves alone what other joints do.
@@ -21,7 +21,6 @@ ALIKE = 1e-9  # difference of two joints' matrices below which they move alike
 SMOOTH = 3e-6  # m2, price of a difference of weights between neighbours, beside the squared distance it saves
 STAY = 1e-7  # m2, price of a weight other than before
 ROUNDS = 800
-FLAT = 0.35  # width of the interpolation's kernel, in units of the range of a turn
 
 
 @dataclass
@@ -152,37 +151,3 @@ def fit_shapes(X, W, samples, count, area, tiny=1e-4, rounds=12):
         c = np.linalg.solve(G + 1e-9 * scale * np.eye(G.shape[1]), h[..., None])[..., 0]
     size = np.maximum(np.abs(c).max(0), 1e-300)
     return D * size[:, None, None], c / size
-
-
-@dataclass
-class Drive:
-    """How much of each shape a pose takes: c(q) = a + sum over the poses r of b_r sqrt(|t(q) - t_r|^2 + FLAT^2), with t
-    the region's turns, each over its range. Smooth, exact at the poses it was made from, 0 at rest, and held at the
-    rim of the range, beyond which nothing was worked out."""
-
-    turns: list  # [(joint, rotation)]
-    low: np.ndarray
-    high: np.ndarray
-    places: np.ndarray  # (r, t) the poses it was made from, 0 to 1 over the range
-    b: np.ndarray  # (r, k)
-    a: np.ndarray  # (k,)
-
-    @classmethod
-    def of(cls, turns, angles, c, low, high):
-        """`angles` (r, t) of the poses, the rest pose among them, and what each takes of the shapes c (r, k)."""
-        low, high = np.asarray(low, float), np.asarray(high, float)
-        places = (np.asarray(angles, float) - low) / (high - low)
-        n = len(places)
-        K = np.zeros((n + 1, n + 1))
-        K[:n, :n], K[n, :n], K[:n, n] = cls._kernel(places, places), 1, 1
-        x = np.linalg.solve(K, np.concatenate([c, np.zeros((1, c.shape[1]))]))
-        return cls(turns, low, high, places, x[:n], x[n])
-
-    @staticmethod
-    def _kernel(a, b):
-        return np.sqrt(((a[:, None] - b[None]) ** 2).sum(2) + FLAT**2)
-
-    def __call__(self, angles):
-        """(q, k) for the angles (q, t) of poses, in degrees."""
-        at = np.clip((np.atleast_2d(np.asarray(angles, float)) - self.low) / (self.high - self.low), 0, 1)
-        return self._kernel(at, self.places) @ self.b + self.a

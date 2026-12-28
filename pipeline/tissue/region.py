@@ -33,6 +33,9 @@ CLEFT = 0.005  # metres to a second bone that moves by itself below which a poin
 # lies that close to the humerus at rest, and the triceps is fixed to it
 CRUSH = 0.002
 CLEAR = 0.012  # metres of a muscle that stay free between points fixed to bones that move against each other
+# metres to which two bones that move by themselves come to each other in some pose where nothing is asked to keep clear
+# of them: a body has cartilage and capsule there, the figure muscle, which was caught in the elbow from 125 degrees on
+ARTICULAR = 0.004
 # What a fibre between two fixed points is taken to be able to do over a region's poses: it shortens to this share of
 # its length at rest and lengthens to that many times it. A technical bound; beyond it the point is taken to slide
 SHORTEST, LONGEST = 0.5, 1.6
@@ -187,12 +190,25 @@ def _nearest_bone(half, points, own, others, placed):
     return out
 
 
-def _cleared(half, V, ends, bones, placed):
+def _worn(half, bones, placed):
+    """{bone: its faces without those that lie nearer than ARTICULAR to another that moves by itself in one of the poses
+    (`placed`: {bone: its matrices (q, 4, 4)}): the surfaces of a joint}."""
+    joint, out = {name: int(half.weights[name].argmax()) for name in bones}, {}
+    for name in bones:
+        V, F = half.bones[name]
+        others = [other for other in bones if joint[other] != joint[name]]
+        near = _nearest_bone(half, V, name, others, placed) < ARTICULAR
+        out[name] = F[~near[F].all(1)]
+    return out
+
+
+def _cleared(half, V, ends, bones, placed, short=0.0):
     """The ends without the points that a second of the `bones`, one that moves by itself, comes nearer to than CRUSH in
     one of the poses (`placed`), each point carried by the bone it is fixed to: in the joint, or where the joint closes,
-    what is fixed to the one is crushed by the other. And without those nearer than CLEAR to a point fixed to such a
-    bone, as what lies between the two would have no length to give: a broad origin does not go on up to the joint. Of
-    two sides the one with more points gives way, and never all of them."""
+    what is fixed to the one is crushed by the other. At rest such a bone stays `short` metres away from an origin,
+    where the table says that it stops that far before the joint. And without those nearer than CLEAR to a point fixed
+    to such a bone, as what lies between the two would have no length to give: a broad origin does not go on up to the
+    joint. Of two sides the one with more points gives way, and never all of them."""
     joint = lambda name: int(half.weights[name].argmax()) if name in half.weights else name  # noqa: E731
     owned = {}
     for end, own in ends.items():
@@ -204,6 +220,9 @@ def _cleared(half, V, ends, bones, placed):
         others = [name for name in bones if joint(name) != j] if not isinstance(j, str) else []
         if others:
             far = _nearest_bone(half, V[points], owned[j][0][1], others, placed)
+            if short and any(end == "from" for end, *_ in owned[j]):
+                gap = np.min([anatomy.away(V[points], *half.bones[name]) for name in others], axis=0)
+                far = np.where(gap < short, 0.0, far)
             kept[j] = points[(far >= CRUSH) | (far > np.sort(far)[-min(stretch.MIN_CONTACTS + 1, len(far))])]
     for one, other in itertools.combinations(sorted(whole, key=lambda j: (-len(whole[j]), str(j))), 2):
         if isinstance(one, str) or isinstance(other, str):  # joined to another muscle or a tendon: they go along
@@ -301,7 +320,7 @@ def fixed(half, names, bones, poses=()):
     for name in names:
         V = half.soft[name][0]
         lasting = _lasting(half, V, anatomy.ends(half, name, table[name]), placed)
-        ends[name] = _cleared(half, V, lasting, bones, placed)
+        ends[name] = _cleared(half, V, lasting, bones, placed, table[name].get("short", 0.0))
         for partner, at in (item for own in ends[name].values() for item in own.items()):
             if partner not in bones and partner not in names:
                 continue
@@ -449,7 +468,12 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
             both = [(n, where.get(tuple(q))) for n, q in enumerate(cages[name].place)]
             ours, theirs = set(ours.tolist()), set(theirs.tolist())
             glue += [(first[a] + n, first[b] + m) for n, m in both if m is not None and (n in ours or m in theirs)]
-    bodies = [equilibrium.Bone(n, *half.bones[n], on.tied[starts[number[n]] : starts[number[n] + 1]]) for n in bones]
+    matrices = [half.bone_matrices(bones, pose.matrices(half.skeleton, spec)) for spec in ({}, *poses)]
+    faces = _worn(half, bones, {name: np.array([T[b] for T in matrices]) for b, name in enumerate(bones)})
+    worn = sum(len(half.bones[n][1]) - len(faces[n]) for n in bones)
+    log(f"{worn} faces of bones lie in joints, where nothing is asked to keep clear of them")
+    bodies = [equilibrium.Bone(n, half.bones[n][0], faces[n], on.tied[starts[number[n]] : starts[number[n] + 1]])
+              for n in bones]  # fmt: skip
     system = equilibrium.System(softs, bodies, MU, reach, glue)
     log(f"{system.n} nodes, {int((system.cells.volume > 0).sum())} tetrahedra, {len(glue)} nodes joined, "
         f"{len(system.bonds)} points bound to bones, {system.start[-1]} points on the surfaces")  # fmt: skip

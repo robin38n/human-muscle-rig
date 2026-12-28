@@ -53,7 +53,7 @@ def test_a_point_that_a_bone_holds_keeps_to_its_joint():
     assert found[p, 2:].sum() == pytest.approx(1)
 
 
-def test_shapes_make_up_for_what_the_weights_leave_and_interpolate_between_the_poses():
+def test_shapes_make_up_for_what_the_weights_leave():
     X, F, W, parents, matrices = _limb()
     bump = np.zeros_like(X)
     bump[:, 2] = 0.012 * np.exp(-(((X[:, 1] - 0.2) / 0.05) ** 2))
@@ -63,12 +63,6 @@ def test_shapes_make_up_for_what_the_weights_leave_and_interpolate_between_the_p
     D, c = transfer.fit_shapes(X, W, samples, 1, np.ones(len(X)))
     for s, own in zip(samples, c):
         assert np.linalg.norm(transfer.skinned(X, W, s.matrices, np.tensordot(own, D, 1)) - s.Y, axis=1).max() < 1e-5
-    drive = transfer.Drive.of([("lower", "flexion")], angles, c, [0], [120])
-    assert np.allclose(drive(angles), c, atol=1e-9) and abs(drive([[0.0]])).max() < 1e-9
-    M = np.stack([np.eye(4), np.eye(4), _turn(75, [0.02, 0.2, 0.02]), _turn(75, [0.02, 0.2, 0.02])])
-    y = transfer.skinned(X, W, M, take(75) * bump)
-    assert np.linalg.norm(transfer.skinned(X, W, M, np.tensordot(drive([[75.0]])[0], D, 1)) - y, axis=1).max() < 3e-4
-    assert np.allclose(drive([[200.0]]), drive([[120.0]]))  # nothing is guessed beyond the range
 
 
 def test_a_shape_turns_with_the_joint_that_carries_its_point():

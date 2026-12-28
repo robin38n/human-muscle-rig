@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from multiprocessing import get_context
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from .. import kept, parallel
 from ..paths import BUILD
@@ -38,6 +39,7 @@ class Place:
     given: list = field(default_factory=list)  # contacts given up on all the way from rest
     source: tuple | None = None  # the (angles, load) it was reached from
     key: str = ""
+    frame: tuple | None = None  # what it was worked out on (`_frame`)
 
     @property
     def id(self):
@@ -73,7 +75,8 @@ SHAPING = {  # the numbers that the form at rest depends on: the others only say
     law: ("TOE",),
     fibres: ("FAINT", "BINS", "BELLY", "TENDON", "ALONG", "ACROSS"),
     region: ("MU", "FIBRE", "TENDON_MATRIX", "TENDON_FIBRE", "FASCIA", "THICK", "BULK", "LOOSE", "FIRM", "REACH",
-             "CLEFT", "CRUSH", "CLEAR", "SHORTEST", "LONGEST", "TONE", "WAKING", "LEAST", "TOUCHING", "BRIDGE"),
+             "CLEFT", "CRUSH", "CLEAR", "ARTICULAR", "SHORTEST", "LONGEST", "TONE", "WAKING", "LEAST", "TOUCHING",
+             "BRIDGE"),
     wrap: ("ROUND", "ALONG", "OFF"),
 }  # fmt: skip
 
@@ -98,6 +101,39 @@ def _stamp(own):
     s = own.system
     shapes = [(b.name, b.V, b.F, b.cells.corners, b.cells.volume, b.nodes, b.share, b.bound) for b in s.softs]
     return kept.key(VERSION, numbers(), shapes, [(b.name, b.V, b.F) for b in s.bones], s.on.tied, s.on.reach)
+
+
+def _frame(own):
+    """(names of the soft bodies, that of each node, the nodes at rest, that of each cube, their middles): by what a
+    place is carried on to a region that is meshed a little differently."""
+    s, own_nodes = own.system, np.zeros(own.system.n, np.int16)
+    for k, nodes in enumerate(s.of_soft):
+        own_nodes[nodes] = k
+    on = s.cells.corners >= 0
+    middle = np.where(on[..., None], s.X[s.cells.corners], 0).sum(1) / on.sum(1)[:, None]
+    cube = np.repeat(np.arange(len(s.softs), dtype=np.int16), np.diff(s.first_cell))
+    return [b.name for b in s.softs], own_nodes, s.X.astype(np.float32), cube, middle.astype(np.float32)
+
+
+def carried(place, own):
+    """A Place of the same pose, worked out on a region that was meshed a little differently, on this one: every node
+    goes as far from where it lay at rest as the nearest of its body did there. None where that says nothing."""
+    now, before = _frame(own), place.frame
+    if before is None:
+        return place if place.x.shape == now[2].shape and place.r.shape == own.none().shape else None
+    if all(np.array_equal(a, b) for a, b in zip(now, before)):
+        return place
+    x, r = own.system.X.copy(), own.none()
+    for k, name in enumerate(now[0]):
+        if name not in before[0]:
+            return None
+        j = before[0].index(name)
+        for new, old, to, source in ((1, 2, x, place.x - before[2]), (3, 4, r, place.r)):
+            ours, theirs = np.flatnonzero(now[new] == k), np.flatnonzero(before[new] == j)
+            if len(ours):
+                near = cKDTree(before[old][theirs]).query(now[old][ours])[1]
+                to[ours] = source[theirs][near] + (x[ours] if new == 1 else 0)
+    return dataclasses.replace(place, x=x, r=r, frame=now)
 
 
 def _key(stamp, own, place, source):
@@ -140,13 +176,13 @@ def reach(own, place, source, key="", before=None, **steps):
     from other numbers, from where it is tried first; `steps`: as `System.follow` takes them, in place of the usual."""
     begin, system, count = time.perf_counter(), own.system, [0, 0]
     way, size = own.way(source.id, source.r, place), max(far(place, source.id), 1e-9)
-    taut, tell = place[1] == "reference", steps.pop("log", None)
+    taut, tell, frame = place[1] == "reference", steps.pop("log", None), _frame(own)
 
     def made(x, load, report):
         report = dataclasses.replace(report, seconds=time.perf_counter() - begin)
         # what it was told to shorten to, as far as it came on the way there
         r = load.r if load else (1 - report.at) * source.r + report.at * own.under(place[1])
-        return Place(*place, x, r, report, list(system.given), source.id, key)
+        return Place(*place, x, r, report, list(system.given), source.id, key, frame)
 
     def log(report):
         count[0], count[1] = count[0] + 1, count[1] + report.steps
@@ -154,7 +190,7 @@ def reach(own, place, source, key="", before=None, **steps):
             tell(report)
 
     with parallel.pooled():
-        if before is not None and before.x.shape == system.X.shape and before.r.shape == source.r.shape:
+        if before is not None and (before := carried(before, own)) is not None:
             system.begin(source.given)
             own.hold(before.r)
             load = region.Taut(own, before.r, source.angles, place[0]) if taut else None
@@ -234,7 +270,7 @@ def run(name, sets=ALL, load="reference", workers=2, log=print, side=None, folde
                         log(f"  {name} {named(place)}: kept, {'at rest' if held.reached else held.report.why}")
                         break
                     if len(running) < workers:
-                        last = held if held and held.stands and getattr(held, "r", None) is not None else None
+                        last = held if held and held.stands and hasattr(held, "r") else None
                         running[pool.submit(_reach, path, place, done[source], key, last)] = place, source
                         going.add(place)
                 else:
