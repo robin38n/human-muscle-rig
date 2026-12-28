@@ -1,5 +1,4 @@
-# Checks the viewer, alone and with the model of the last release, and puts the two online at a release or when asked
-# to (pnpm viewer:publish; docs/adr/viewer-hosting.md).
+# Checks the viewer, alone and with the model of the last release. publish.yml calls it before it puts the two online.
 name: Viewer
 
 on:
@@ -18,9 +17,7 @@ on:
       - .github/workflows/viewer.yml
   pull_request:
     paths: *paths
-  release:
-    types: [published]
-  workflow_dispatch:
+  workflow_call:
 
 concurrency:
   group: viewer-${{ github.event_name }}-${{ github.ref }}
@@ -55,19 +52,3 @@ jobs:
         if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
         with:
           path: viewer/dist
-
-  publish:
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
-    needs: check
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    concurrency: pages
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - uses: actions/deploy-pages@v5
-        id: deploy
