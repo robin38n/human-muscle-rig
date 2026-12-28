@@ -54,9 +54,10 @@ WORTH, SHORT = 0.25, 0.9
 # times as hard as at the place that was asked for it is drawn out of a bone on the way: flesh that gives needs little,
 # and with a tenth a place on the way of the knee took 15 steps instead of 5
 LEAD = 0.002
-# share of the longest step below which flesh that gives and bars the way is let go past the bones, and metres round
-# that place within which it is (System._let_by)
-CREEPS, ROUND = 1 / 32, 0.008
+# share of the longest step below which flesh that gives bars the way, how many steps one after the other that is borne
+# before it is let go past the bones, and metres round that place within which it is (System._let_by). Mostly the way is
+# free again after a few: let by at once, the end of subscapularis stayed caught in the humerus at 45 degrees
+CREEPS, PATIENCE, ROUND = 1 / 32, 6, 0.008
 STEADY = 1.0  # times the matrix's shear stiffness that flesh which gives has on the way (System._steadied)
 STRIDE = 0.004  # metres that a node goes at most in one Newton step
 IDLE = 12  # steps one after the other that take next to nothing off the energy, after which a place is given up
@@ -1023,7 +1024,7 @@ class System:
             return
         self._hold(self._held_at(x, P))
         # how often a shorter way was tried from here, and how often it has been eased (EASES); one more for rest
-        state, tries, eased = None, 0, EASES + 1
+        state, tries, eased, creeps = None, 0, EASES + 1, 0
         while ends:
             step = min(step, most)
             ahead = s + sign * min(step, abs(ends[0] - s))
@@ -1057,10 +1058,14 @@ class System:
                     best = move, D, share
                 if share >= 1:
                     break
-            if shut and best[2] < 1 and best[2] * abs(ahead - s) < CREEPS * most:
+            # before the end every step is short: there only one that hardly gets on is barred
+            barred = best[2] < (WORTH if abs(ends[0] - s) < CREEPS * most else 1)
+            barred &= best[2] * abs(ahead - s) < CREEPS * most
+            creeps = creeps + 1 if barred else 0
+            if shut and creeps > PATIENCE:
                 if self._let_by(x, P, *best[:2], bow, shut(T1, "parted"), shut(T1, "tight")):
                     self.cover(bare)
-                    step, state = max(step, CREEPS * most), None
+                    step, state, creeps = max(step, CREEPS * most), None, 0
                     continue
             move, D, share = best
             if WORTH <= best[2] < 1:  # as far as that goes, a little less far: nothing new is asked
