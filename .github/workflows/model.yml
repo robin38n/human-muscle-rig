@@ -51,7 +51,7 @@ jobs:
           || !contains(github.event.pull_request.labels.*.name, 'female') && '["male"]'
           || contains(github.event.pull_request.labels.*.name, 'male') && '["male", "female"]'
           || '["female"]') }}
-    runs-on: xcode-27 # macOS 27: the record was made with its math library, and another one's last digits differ
+    runs-on: macos-latest # tests/data/record.json holds what a Mac measures
     timeout-minutes: 90
     steps:
       - name: Check out the code
