@@ -67,7 +67,7 @@ def check_tissue(m):
         for angles, held, Y in places:
             matrices, at = pose.matrices(m.skeleton, forms.spec_of(turns, angles)), " ".join(f"{a:g}" for a in angles)
             P = np.concatenate([pose.skinned(layer, matrices, mine) for layer, mine in own])
-            worst[held] = max(worst[held], (*forms.off(Y, P, area), at))
+            worst[held] = max(worst[held], (*forms.between(Y, P, F, area), at))
             change = np.array([meshops.volume(P, f) for f in F]) / rest - 1
             k = int(np.abs(change).argmax())
             volume = max(volume, (abs(float(change[k])), f"{names[k]} at {at}"))

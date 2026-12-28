@@ -167,3 +167,19 @@ def test_what_changed_since_is_left_out(tmp_path, monkeypatch):
     assert shapes.shape == (9, 4, 6) and not shapes[:, :2].any() and np.allclose(shapes[:, 2, 0], -1)
     with pytest.raises(FileNotFoundError):
         np.load(tmp_path / "female.npz")
+
+
+def test_a_surface_that_slides_along_itself_is_where_it_was():
+    from .test_tissue_equilibrium import box
+
+    V, F = box([0, 0, 0], [0.1, 0.06, 0.004], (20, 12, 1))  # a sheet of four millimetres
+    inner = ((V[:, :2] > 0.001) & (V[:, :2] < [0.099, 0.059])).all(1)
+    slid = V + inner[:, None] * np.random.default_rng(0).uniform(-0.002, 0.002, V.shape) * [1, 1, 0]
+    area = np.ones(2 * len(V))
+    both = np.concatenate([F, F + len(V)])  # and a second one beside it, which stays
+    Y = np.concatenate([V, V + [0, 0, 0.005]])
+    Z = np.concatenate([slid, V + [0, 0, 0.005]])
+    assert forms.off(Y, Z, area)[1] > 0.002 and forms.between(Y, Z, [both[: len(F)], both[len(F) :]], area)[1] < 1e-9
+    # its far side is no part of the near one, though it lies nearer than where this has gone to
+    thick = V + (V[:, 2] > 0.002)[:, None] * [0, 0, 0.003]
+    assert forms.between(V, thick, [F], area[: len(V)])[1] == pytest.approx(0.003, abs=1e-9)

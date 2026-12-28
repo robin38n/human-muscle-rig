@@ -76,14 +76,14 @@ def _weights(half, m, n, told):
     return skin.top_influences(W, half.skeleton.parents)
 
 
-def _shapes(t, X, W, area):
+def _shapes(t, X, W, faces, area):
     """(shapes (k, n, 3), how much of each the fitted places take): as few as do for `MEANT` and `LARGEST`."""
     samples = [transfer.Sample(t.matrices[k], t.Y[k]) for k in t.some]
     still = [t.at[n].start + p for n in t.names for p in t.fixed[n]]
     for count in range(1, SHAPES + 1):
         D, c = transfer.fit_shapes(X, W, samples, count, area)
         D[:, still] = 0.0
-        found = [forms.off(s.Y, transfer.skinned(X, W, s.matrices, np.tensordot(take, D, 1)), area)
+        found = [forms.between(s.Y, transfer.skinned(X, W, s.matrices, np.tensordot(take, D, 1)), faces, area)
                  for s, take in zip(samples, c)]  # fmt: skip
         if all(p <= MEANT and most <= LARGEST for p, most in found) or count >= len(samples):
             break
@@ -122,10 +122,11 @@ def run(names, m, log=print):
     for t in told:
         X = np.concatenate([half.soft[n][0] for n in t.names])
         W = np.concatenate([dense(out[f"{n}/joints"], out[f"{n}/weights"], count) for n in t.names])
-        F = np.concatenate([half.soft[n][1] + t.at[n].start for n in t.names])
+        faces = [half.soft[n][1] + t.at[n].start for n in t.names]
+        F = np.concatenate(faces)
         area = np.bincount(F.ravel(), np.repeat(meshops.face_areas(X, F) / 3, 3), len(X))
         today = np.concatenate([raw.soft[n][0] for n in t.names]), np.concatenate([before(m, n) for n in t.names])
-        D, c = _shapes(t, X, W, area)
+        D, c = _shapes(t, X, W, faces, area)
         rest_ = t.rotations([0.0] * len(t.turns))
         poses = np.stack([rest_, *(t.rotations(t.places[k].angles) for k in t.some)])
         form = forms.Form.of(t.name, half.skeleton, t.joints, poses, np.concatenate([np.zeros((1, c.shape[1])), c]))
@@ -133,11 +134,12 @@ def run(names, m, log=print):
         for k, (place, M, Y) in enumerate(zip(t.places, t.matrices, t.Y)):
             taken = np.tensordot(form(t.rotations(place.angles)), D, 1)
             row = {"angles": place.angles, "fitted": k in t.some, "stands": place.stands}
-            row |= {"today": forms.off(Y, transfer.skinned(*today, M), area)}
-            row |= {"weights": forms.off(Y, transfer.skinned(X, W, M), area)}
-            row |= {"shapes": forms.off(Y, transfer.skinned(X, W, M, taken), area)}
+            placed = {"today": transfer.skinned(*today, M), "weights": transfer.skinned(X, W, M),
+                      "shapes": transfer.skinned(X, W, M, taken)}  # fmt: skip
+            row |= {key: forms.between(Y, P, faces, area) for key, P in placed.items()}
+            row["points"] = forms.off(Y, placed["shapes"], area)  # which may have slid along the surface
             table[t.name].append(row)
-            size = [f"{key} {row[key][0] * 1e3:.2f}/{row[key][1] * 1e3:.1f}" for key in ("today", "weights", "shapes")]
+            size = [f"{key} {row[key][0] * 1e3:.2f}/{row[key][1] * 1e3:.1f}" for key in (*placed, "points")]
             kind = "" if row["fitted"] else "HELD BACK "
             log(f"  {t.name} {place.angles} {kind}mm off (95 %/most): {', '.join(size)}")
         own = {"names": np.array(t.names), "shapes": D.astype(np.float32), "joints": np.array(t.joints),
