@@ -106,6 +106,7 @@ wraps:
 #   pilot  the poses the specification asks for (4.3), `activation` the shares of a full one they are asked with
 #   fit    what weights and shapes may be fitted to
 #   held   kept back until the last check, no neighbours of those above
+#   prove  worked out again in other ways, to see that they come out the same (pipeline/tissue/prove.py)
 regions:
   arm:
     soft: [biceps_brachii_long, biceps_brachii_short, coracobrachialis, brachialis, triceps_long, triceps_lateral,
@@ -123,6 +124,7 @@ regions:
           [0, -80], [30, -80], [60, -80], [90, -80], [120, -80], [150, -80],
           [0, -160], [30, -160], [60, -160], [90, -160], [120, -160], [150, -160]]
     held: [[45, -40], [75, -120], [105, -40], [135, -120], [135, 0]]
+    prove: [[31.5, 0], [71, 0]]
   leg:
     soft: [gastrocnemius_medial, gastrocnemius_lateral, soleus, calcaneal_tendon, popliteus, biceps_femoris_long,
            biceps_femoris_short, semitendinosus, semimembranosus, gracilis, sartorius, adductor_magnus]
@@ -135,6 +137,7 @@ regions:
     fit: [[0, -60], [0, 30], [40, -60], [40, 0], [40, 40], [80, -60], [80, 0], [80, 40],
           [120, -60], [120, 0], [120, 40], [160, -60], [160, 0], [160, 40]]
     held: [[20, -30], [60, 20], [100, -30], [140, 20]]
+    prove: [[40, 0], [80, 0]]
   # Chosen the same day, before anything of them was worked out: from the ranges of rig/limits.yaml, a pose at a time that
   # single turns and their mixtures reach.
   shoulder:

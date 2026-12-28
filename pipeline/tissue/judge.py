@@ -62,55 +62,62 @@ def passes(row):
     return fails + (["ends"] if row["slip"] > SLIP else [])
 
 
-def sections(own, place, muscle, count=SECTIONS, at_rest=False):
-    """The cross-sections of a belly in a place: at each share of its midline (by the potential of its fibres, of the
-    flesh alone) the area, the two axes, the fibres' stretch and the mean J."""
+def sections(own, place, muscle, shares=SECTIONS, at_rest=False):
+    """The cross-sections of a belly in a place: at each share of its midline, by the potential of its fibres within the
+    flesh, the area and the two axes of the visible surface, and of the elements there the fibres' stretch and J."""
     k = own.names.index(muscle)
     s, box, way = own.system, own.cages[muscle], own.fibres[muscle]
     x = (s.X if at_rest else place.x)[s.of_soft[k]]
-    tets, phi, w = box.corners[:, cells.KUHN], way.potential, box.filled
-    on = (w > 0) & way.clear & (way.tendon < 0.5)
-    c, t = np.nonzero(on)
-    nodes = tets[c, t]
-    level = phi[nodes].mean(1)
-    low, high = np.nanpercentile(level, [2, 98])
-    own_cells = cells.Cells(box.X, box.corners, w, *(np.zeros(shape) for shape in _shapes(len(box.corners))))
-    F = cells.gradients(own_cells, x)[c, t]
-    m, X = way.direction[c, t], x[nodes].mean(1)
-    J, y = np.linalg.det(F), np.einsum("nij,nj->ni", F, m)
-    stretch, along = np.linalg.norm(y, axis=1), y / np.linalg.norm(y, axis=1, keepdims=True)
+    c, t = np.nonzero((box.filled > 0) & way.clear & (way.tendon < 0.5))
+    nodes, w = box.corners[:, cells.KUHN][c, t], box.filled[c, t]
+    level, X0, X = way.potential[nodes].mean(1), box.X[nodes], x[nodes]
+    edges = [np.swapaxes(q[:, 1:] - q[:, :1], 1, 2) for q in (X0, X)]
+    F = edges[1] @ np.linalg.inv(edges[0])
+    J, along = np.linalg.det(F), np.einsum("nij,nj->ni", F, way.direction[c, t])
+    stretch = np.linalg.norm(along, axis=1)
+    P = np.einsum("pk,pki->pi", box.share, x[box.nodes])  # the visible surface
+    low, high = _percentile(level, w, 0.02), _percentile(level, w, 0.98)
     out = []
-    for share in count:
-        wide = 0.05 * (high - low)
-        near = np.abs(level - (low + share * (high - low))) < wide
-        v = w[c, t][near] * J[near]
-        if near.sum() < 4:
-            out.append(None)
-            continue
+    for share in shares:
+        near = np.abs(level - (low + share * (high - low))) < 0.06 * (high - low)
+        v = w[near] * J[near]
         axis = (along[near] * v[:, None]).sum(0)
         axis /= np.linalg.norm(axis)
-        middle = (X[near] * v[:, None]).sum(0) / v.sum()
-        off = X[near] - middle
-        flat = off - (off @ axis)[:, None] * axis
-        spread = np.linalg.eigvalsh((flat * v[:, None]).T @ flat / v.sum())
-        # a slab of tissue between two levels of the potential: its volume over its thickness along the belly
-        steep = np.abs(_slope(phi, own_cells, x, c, t)[near] @ axis)
-        thick = float((2 * wide / np.maximum(steep, 1e-9) * v).sum() / v.sum())
+        middle = (X[near].mean(1) * v[:, None]).sum(0) / v.sum()
+        area, axes = _cut(P, own.half.soft[muscle][1], middle, axis)
         mean = lambda q: float((q[near] * v).sum() / v.sum())  # noqa: B023, E731
-        out.append({"at": share, "area": float(v.sum()) / thick, "axes": (4 * np.sqrt(spread[1:])).tolist(),
-                    "stretch": mean(stretch), "J": mean(J), "middle": middle.tolist()})  # fmt: skip
+        out.append({"at": share, "area": area, "axes": axes, "stretch": mean(stretch), "J": mean(J),
+                    "middle": middle.tolist()})  # fmt: skip
     return out
 
 
-def _shapes(c):
-    return (c, 6, 3, 3), (c, 6, 2, 3), (c, 6, 2), (c,), (c,)
+def _cut(P, F, middle, axis):
+    """(area, the lengths of the two axes of an ellipse that spreads as it does) of a closed surface cut by a plane."""
+    side = np.cross(axis, np.eye(3)[np.abs(axis).argmin()])
+    side /= np.linalg.norm(side)
+    flat = np.stack([side, np.cross(axis, side)])
+    height = (P - middle) @ axis
+    H, V = height[F], (P - middle)[F] @ flat.T
+    ends = []
+    for a in range(3):  # where each side of a face passes through the plane, upwards or downwards
+        b = (a + 1) % 3
+        up = (H[:, a] < 0) & (H[:, b] >= 0)
+        down = (H[:, a] >= 0) & (H[:, b] < 0)
+        t = np.divide(H[:, a], H[:, a] - H[:, b], out=np.zeros(len(F)), where=up | down)
+        ends.append((up, down, V[:, a] + t[:, None] * (V[:, b] - V[:, a])))
+    cut = np.any([up for up, *_ in ends], axis=0)
+    p = sum(np.where(up[:, None], at, 0) for up, _, at in ends)[cut]
+    q = sum(np.where(down[:, None], at, 0) for _, down, at in ends)[cut]
+    turn = p[:, 0] * q[:, 1] - q[:, 0] * p[:, 1]
+    area = turn.sum() / 2
+    first = ((p + q) * turn[:, None]).sum(0) / 6
+    second = np.einsum("n,nij->ij", turn, _outer(p, p) + _outer(q, q) + _outer(p + q, p + q)) / 24
+    spread = second / area - np.outer(first, first) / area**2
+    return float(abs(area)), (4 * np.sqrt(np.maximum(np.linalg.eigvalsh(spread), 0))).tolist()
 
 
-def _slope(phi, own, x, c, t):
-    """The gradient of a potential in the posed elements."""
-    tets = own.corners[:, cells.KUHN][c, t]
-    edges = x[tets[:, 1:]] - x[tets[:, :1]]
-    return np.linalg.solve(edges, (phi[tets[:, 1:]] - phi[tets[:, :1]])[..., None])[..., 0]
+def _outer(a, b):
+    return a[:, :, None] * b[:, None, :]
 
 
 def table(name, log=print):

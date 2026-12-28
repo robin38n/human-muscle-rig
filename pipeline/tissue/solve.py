@@ -80,10 +80,10 @@ def numbers():
     return {f"{module.__name__}.{name}": getattr(module, name) for module, names in SHAPING.items() for name in names}
 
 
-def build(name, halves=None, log=print, side=None):
+def build(name, halves=None, log=print, side=None, spec=None):
     """The region.Region of this name, for all its poses; `halves`: as rest.load gives them; `side`: metres, other cubes
-    than the table's."""
-    spec = anatomy.table()["regions"][name]
+    than the table's; `spec`: another entry than the table's."""
+    spec = spec or anatomy.table()["regions"][name]
     before, half = (anatomy.stilled(one, spec.get("still", {})) for one in halves or rest.load(log=log))
     from .. import model
 

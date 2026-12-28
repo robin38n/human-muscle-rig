@@ -4,6 +4,7 @@
     uv run python -m pipeline tissue --region arm --only solve,judge     one region, without a new fit
     uv run python -m pipeline tissue --region arm --set activation       the pilot's activations
     uv run python -m pipeline tissue --region arm --only bench           how long a place takes, cold and warm
+    uv run python -m pipeline tissue --region arm --only prove           finer cubes, shorter steps, the way back, ...
 
 What is kept in build/tissue/ is taken as it is, so a run that was stopped goes on where it was. `--jobs`: places worked
 out beside each other (2).
@@ -12,7 +13,7 @@ out beside each other (2).
 import statistics
 import time
 
-from . import anatomy, fit, judge, solve
+from . import anatomy, fit, judge, prove, solve
 
 STEPS = "solve", "judge", "fit"
 WARM = 20  # repeats of a warm start for the benchmark
@@ -22,7 +23,7 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
     log = log or (lambda *a: print(*a, flush=True))
     known, steps = list(anatomy.table()["regions"]), (only or ",".join(STEPS)).split(",")
     regions = regions or known
-    if unknown := (set(regions) - set(known)) | (set(steps) - {*STEPS, "bench"}):
+    if unknown := (set(regions) - set(known)) | (set(steps) - {*STEPS, "bench", "prove"}):
         raise SystemExit(f"tissue: {', '.join(sorted(unknown))}: no region of rig/tissue.yaml and no step")
     load = float(load) if load and load.replace(".", "", 1).isdigit() else load or "reference"
     for name in regions:
@@ -35,6 +36,8 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
             judge.table(name, log)
         if "bench" in steps:
             bench(name, log)
+        for angles in anatomy.table()["regions"][name].get("prove", ()) if "prove" in steps else ():
+            prove.prove(name, angles, log)
     if "fit" in steps:
         from .. import model
 

@@ -63,7 +63,10 @@ def load(half=None, log=print):
     """(the right half of the body (anatomy.load), the same with the muscles of the regions apart), worked out where it
     is not kept for this figure and table."""
     half, table = half or anatomy.load(), anatomy.table()
-    given = [table["regions"], table["ends"], half.soft, half.bones, half.weights, half.skeleton.positions]
+    asked = [
+        [spec.get(key) for key in ("soft", "bones", "still", "turns", *POSES)] for spec in table["regions"].values()
+    ]
+    given = [asked, table["ends"], half.soft, half.bones, half.weights, half.skeleton.positions]
     sizes = {k: v for k, v in vars(apart).items() if k.isupper()}
     key = kept.key(VERSION, sizes, *given)
     if KEPT.exists():

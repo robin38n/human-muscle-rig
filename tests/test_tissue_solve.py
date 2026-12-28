@@ -1,0 +1,63 @@
+"""The order in which the poses of a region are worked out, and what a belly's sections are measured as."""
+
+import types
+
+import numpy as np
+import pytest
+
+from pipeline.tissue import anatomy, cage, fibres, judge, solve
+
+from .test_tissue_equilibrium import box
+
+REST = ((0.0, 0.0), "reference")
+
+
+def at(*angles, load="reference"):
+    return tuple(map(float, angles)), load
+
+
+def test_every_pose_is_reached_from_the_nearest_one_before_it():
+    wanted = [at(90, 0), at(30, 0), at(60, 0), at(60, -80)]
+    assert solve.plan(wanted, {REST: None}) == [
+        (at(30, 0), REST), (at(60, 0), at(30, 0)), (at(90, 0), at(60, 0)), (at(60, -80), at(60, 0))]  # fmt: skip
+
+
+def test_a_way_that_failed_is_gone_round_and_none_is_left_open():
+    wanted = [at(30, 0), at(60, 0)]
+    around = solve.plan(wanted, {REST: None}, {(at(60, 0), at(30, 0))})
+    assert around == [(at(30, 0), REST), (at(60, 0), REST)]
+    assert solve.plan([at(60, 0)], {REST: None}, {(at(60, 0), REST)}) == []
+
+
+def test_a_load_counts_as_a_way_of_its_own():
+    assert solve.far(at(0, 0, load=0.0), at(0, 0, load=1.0)) == solve.LOAD
+    assert solve.far(at(0, 0, load=0.0), at(0, 0, load=0.5)) == solve.LOAD / 2
+    assert solve.far(at(3, 0), at(0, 4)) == 5
+
+
+def test_the_regions_of_the_table_name_what_they_need():
+    table = anatomy.table()
+    for name, spec in table["regions"].items():
+        assert set(spec["soft"]) <= set(table["ends"]), name
+        assert not {tuple(a) for a in spec["fit"]} & {tuple(a) for a in spec["held"]}, name
+        kept_back = len(spec["held"]) / (len(spec["fit"]) + len(spec["held"]))
+        assert kept_back >= 0.19, f"{name}: a fifth of the poses is kept back from the fit"
+        for kind in ("fit", "pilot", "held"):
+            assert all(len(angles) == len(spec["turns"]) for angles in spec[kind])
+        assert all(turn.count(".") == 1 for turn in spec["turns"])
+
+
+@pytest.mark.parametrize("longer", [1.0, 1.25])
+def test_the_sections_of_a_bar_are_its_own(longer):
+    V, F = box([0, 0, 0], [0.024, 0.12, 0.016], (3, 14, 2))
+    own = cage.around(V, F, 0.008)
+    ends = [np.flatnonzero(np.abs(own.X[:, 1] - y) < 1e-9) for y in (0.0, own.X[:, 1].max())]
+    way = fibres.of(own, *ends, tendon=0.0)
+    x = own.X * [longer**-0.5, longer, longer**-0.5]
+    system = types.SimpleNamespace(X=own.X, of_soft=[np.arange(len(own.X))])
+    half = types.SimpleNamespace(soft={"bar": (V, F)})
+    region = types.SimpleNamespace(names=["bar"], cages={"bar": own}, fibres={"bar": way}, system=system, half=half)
+    for section in judge.sections(region, types.SimpleNamespace(x=x), "bar"):
+        assert section["area"] == pytest.approx(0.024 * 0.016 / longer, rel=0.02)
+        assert np.allclose(section["axes"], [4 * side / 12**0.5 / longer**0.5 for side in (0.016, 0.024)], rtol=0.02)
+        assert section["stretch"] == pytest.approx(longer, rel=1e-3) and section["J"] == pytest.approx(1, abs=1e-9)
