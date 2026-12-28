@@ -14,7 +14,9 @@ from ..paths import BUILD, RIG
 from . import anatomy, region, rest, solve, transfer
 
 MEANT, LARGEST = forms.MEANT, forms.LARGEST
-SHAPES = 6  # of a region at most
+SHAPES = 10  # of a region at most
+# metres by which a shape has to move a point to be told of it: of an arm's points a third moved less, of a leg's 13 %
+LITTLE = 5e-5
 FADES = 12  # rounds of evening out with the neighbouring points over which a wall's hold on its weights ends
 VERSION = 1
 
@@ -107,6 +109,7 @@ def _shapes(t, X, W, faces, area):
     for count in range(1, SHAPES + 1):
         D, c = transfer.fit_shapes(X, W, samples, count, area)
         D[:, still] = 0.0
+        D[np.linalg.norm(D, axis=2) < LITTLE] = 0.0
         found = [forms.between(s.Y, transfer.skinned(X, W, s.matrices, np.tensordot(take, D, 1)), faces, area)
                  for s, take in zip(samples, c)]  # fmt: skip
         if all(p <= MEANT and most <= LARGEST for p, most in found) or count >= len(samples):
