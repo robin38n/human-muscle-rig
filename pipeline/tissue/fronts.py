@@ -42,7 +42,7 @@ def _kernel(name):
         "gather_pairs": [reals, wholes, whole, wholes, reals, wholes, wholes, reals],
         "factorize": [wholes, whole, *8 * [wholes], reals, reals, *4 * [pointer]],
         "release": [pointer, whole],
-        "substitute": [whole, *4 * [wholes], reals, reals, whole, reals, pointer, pointer],
+        "substitute": [whole, *4 * [wholes], reals, reals, whole, reals, ctypes.c_int, pointer, pointer],
     }[name]
     found = native.compiled("tissue/kernels", name, *takes)
     if found is not None and name in ("gather_cells", "gather_pairs", "factorize"):
@@ -280,17 +280,32 @@ class Matrix:
         """`solve` for each of b (m, n, 3) at once, which takes far less than one after the other."""
         out = np.zeros_like(b, dtype=np.float64)
         if isinstance(self._lu, np.ndarray):
-            blas = [_address(cython_blas, "dtrsm"), _address(cython_blas, "dgemm")]
-
-            def run(part):
-                y = np.ascontiguousarray(b[part][:, self.order], np.float64)
-                _kernel("substitute")(len(self.fronts), self.first, self.reach, self.bound, self.panel, self._lu,
-                                      y, len(y), np.empty(self.widest * len(y)), *blas)  # fmt: skip
-                out[part.start : part.stop, self.order] = y
-
-            size = max(SIDES, -(-len(b) // parallel.cores()))
-            parallel.tmap(run, [slice(k, min(k + size, len(b))) for k in range(0, len(b), size)])
+            out[:, self.order] = self._substituted(b, False).reshape(len(b), -1, 3)
         elif len(b):
             y = self._lu.solve(b[:, self.order].reshape(len(b), -1).T)
             out[:, self.order] = y.T.reshape(len(b), -1, 3)
         return out
+
+    def _substituted(self, b, half):
+        """Each of b (m, n, 3) worked through the factor, in the order of elimination, or half the way."""
+        blas = [_address(cython_blas, "dtrsm"), _address(cython_blas, "dgemm")]
+        out = np.ascontiguousarray(b[:, self.order], np.float64).reshape(len(b), 3 * len(self.order))
+
+        def run(part):
+            held = np.empty(self.widest * (part.stop - part.start))
+            _kernel("substitute")(len(self.fronts), self.first, self.reach, self.bound, self.panel, self._lu, out[part],
+                                  part.stop - part.start, held, half, *blas)  # fmt: skip
+
+        size = max(SIDES, -(-len(b) // parallel.cores()))
+        parallel.tmap(run, [slice(k, min(k + size, len(b))) for k in range(0, len(b), size)])
+        return out
+
+    def half(self, b):
+        """What `across` asks of each of b (m, n, 3): half the way to its answer, for far less than all of it."""
+        return self._substituted(b, True) if isinstance(self._lu, np.ndarray) else b
+
+    def across(self, a, b):
+        """(m, k): how far each of the forces a (their `half`) goes along with what each of b asks for."""
+        if isinstance(self._lu, np.ndarray):
+            return a @ b.T
+        return a.reshape(len(a), -1) @ self.solve_all(b).reshape(len(b), -1).T

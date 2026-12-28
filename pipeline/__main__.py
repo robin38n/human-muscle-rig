@@ -14,7 +14,7 @@ HELD = "PIPELINE_HELD"
 def main():
     parser = argparse.ArgumentParser(prog="pipeline")
     stages = ["fetch", "geometry", "preview", "render", "build", "verify", "all", "motion", "space", "closeups"]
-    stages += ["carry", "record", "status", "test"]
+    stages += ["carry", "record", "status", "test", "tissue"]
     parser.add_argument("stage", choices=stages)
     parser.add_argument(
         "path",
@@ -28,7 +28,7 @@ def main():
     parser.add_argument(
         "--only",
         help="preview: comma-separated structure ids; render: shot name prefix; verify: comma-separated check filters; "
-        "record: cost, to leave the values of the checks as they are recorded",
+        "tissue: some of solve, judge, fit, bench (default the first three)",
     )
     parser.add_argument("--list", action="store_true", dest="list_checks", help="verify: list checks and cache status")
     parser.add_argument(
@@ -49,6 +49,9 @@ def main():
         "--body",
         help="the body to work on: male (default) or female, each with its own folders; all: also both, side by side",
     )
+    parser.add_argument("--region", action="append", help="tissue: a region of rig/tissue.yaml (default all)")
+    parser.add_argument("--set", help="tissue: comma-separated sets of its poses: fit, pilot, held, activation")
+    parser.add_argument("--load", help="tissue: reference (default), passive or an activation from 0 to 1")
     parser.add_argument("--limb", action="append", choices=["arm", "leg", "trunk"], help="space: a limb (default all)")
     parser.add_argument("--level", choices=["easy", "limit"], help="space: one level of the limits (default both)")
     parser.add_argument("--samples", type=int, help="space: random poses inside each limb's box (default 256)")
@@ -107,7 +110,12 @@ def main():
         space.run(args.limb or list(space.LIMBS), levels, samples, blender=args.blender)
         print(f"space done in {time.monotonic() - start:.1f}s")
         return
-    if args.stage == "record":
+    if args.stage == "tissue":  # reads the built model, writes build/tissue/ and rig/tissue/; takes hours, not the lock
+        from .tissue import run
+
+        run.run(args.region, args.only, args.set, args.load, args.jobs)
+        return
+    if args.stage == "record":  # the values of the last run become tests/data/record.json: no turn in the lock
         from . import record
 
         record.record(args.only)

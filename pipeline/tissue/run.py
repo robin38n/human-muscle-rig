@@ -1,0 +1,60 @@
+"""`pipeline tissue`: works the regions out, judges what came to rest, and fits what the model takes (ADR 46).
+
+    uv run python -m pipeline tissue                                     every region, every step
+    uv run python -m pipeline tissue --region arm --only solve,judge     one region, without a new fit
+    uv run python -m pipeline tissue --region arm --set activation       the pilot's activations
+    uv run python -m pipeline tissue --region arm --only bench           how long a place takes, cold and warm
+
+What is kept in build/tissue/ is taken as it is, so a run that was stopped goes on where it was. `--jobs`: places worked
+out beside each other (2).
+"""
+
+import statistics
+import time
+
+from . import anatomy, fit, judge, solve
+
+STEPS = "solve", "judge", "fit"
+WARM = 20  # repeats of a warm start for the benchmark
+
+
+def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
+    log = log or (lambda *a: print(*a, flush=True))
+    known, steps = list(anatomy.table()["regions"]), (only or ",".join(STEPS)).split(",")
+    regions = regions or known
+    if unknown := (set(regions) - set(known)) | (set(steps) - {*STEPS, "bench"}):
+        raise SystemExit(f"tissue: {', '.join(sorted(unknown))}: no region of rig/tissue.yaml and no step")
+    load = float(load) if load and load.replace(".", "", 1).isdigit() else load or "reference"
+    for name in regions:
+        if "solve" in steps:
+            begin = time.perf_counter()
+            _, found = solve.run(name, tuple(sets.split(",")) if sets else solve.ALL, load, jobs or 2, log)
+            reached = sum(place.reached for place in found.values())
+            log(f"{name}: {reached} of {len(found)} places reached, {time.perf_counter() - begin:.0f}s")
+        if "judge" in steps:
+            judge.table(name, log)
+        if "bench" in steps:
+            bench(name, log)
+    if "fit" in steps:
+        from .. import model
+
+        fit.run([n for n in known if (solve.KEPT / n / "region.pkl").exists()], model.build(log=log), log)
+
+
+def bench(name, log):
+    """How long a place of a region takes from rest and again from where it was, and whether it comes out the same."""
+    own, found = solve.kept_places(name)
+    rest = next(p for p in found.values() if not p.source)
+    near = min((p for p in found.values() if p.source == rest.id), key=lambda p: solve.far(p.id, rest.id))
+    path, begin = solve.KEPT / name / "region.pkl", time.perf_counter()
+    cold, told = solve._reach(path, near.id, rest, near.key)
+    log(f"{name} {solve.named(near.id)} cold, region read in: {time.perf_counter() - begin:.1f}s, {told}")
+    took, off = [], 0.0
+    for _ in range(WARM):
+        begin = time.perf_counter()
+        again, _ = solve._reach(path, near.id, rest, near.key, before=cold.x)
+        took.append(time.perf_counter() - begin)
+        off = max(off, float(abs(again.x - cold.x).max()))
+    took.sort()
+    log(f"{name} {solve.named(near.id)} warm, {WARM} times: median {statistics.median(took):.2f}s, 95th percentile "
+        f"{took[int(0.95 * (WARM - 1))]:.2f}s; nodes at most {off * 1e3:.1e} mm apart")  # fmt: skip

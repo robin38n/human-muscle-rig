@@ -37,6 +37,13 @@ def test_the_factor_solves_what_a_dense_matrix_does(compiled, monkeypatch):
     x = matrix.solve(b)
     expected = np.linalg.solve(whole[np.ix_(at, at)], b.ravel()[at])
     assert np.allclose(x.ravel()[at], expected, atol=1e-9 * np.abs(expected).max()) and not x[~free].any()
+    # many at once, and how far some forces go along with what others ask for
+    many = np.random.default_rng(2).normal(size=(11, *body.X.shape))
+    many[3:] *= np.random.default_rng(4).random((8, len(body.X), 1)) < 0.05  # pushes at a few nodes only
+    alone = np.stack([matrix.solve(one) for one in many])
+    assert np.allclose(matrix.solve_all(many), alone, atol=1e-12 * np.abs(alone).max())
+    asked = many[:5].reshape(5, -1) @ alone.reshape(11, -1).T
+    assert np.allclose(matrix.across(matrix.half(many[:5]), matrix.half(many)), asked, atol=1e-9 * np.abs(asked).max())
     matrix.values[matrix.start[len(matrix.order) // 2]] -= 1e6 * np.eye(3)
     with pytest.raises(fronts.NotPositive):
         matrix.factorize()

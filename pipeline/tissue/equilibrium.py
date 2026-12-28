@@ -7,22 +7,23 @@ steps under the same bounds. A step that does not settle is taken back and halve
 place is not reached, and that is what `follow` says.
 """
 
+import functools
 import time
 from dataclasses import dataclass, field
 
 import numpy as np
 from scipy import sparse
 
-from .. import meshops
-from . import cells, fronts, sheet, touch
+from .. import meshops, native
+from . import cells, fronts, measure, sheet, touch
 
 FORCE = 1e-4  # unbalanced force left at rest, over the greater of the internal force and stress times section
 MOVE = 1e-5  # last move at rest, over the length of the bodies
-STEPS = 40  # Newton steps before a place on the way counts as not settled
+STEPS = 15  # Newton steps at most that a place on the way is given
 MARGIN = 0.0001  # metres beyond the reach of the contact up to which surfaces count as neighbours in the matrix
-# Pa/m, the stiffness over its area of what binds a muscle's end to its bone (K_b of specification 2.3): some 8000
-# times that of the matrix over a cube of 8 mm, so that a pull of 100 kPa takes an end 0.1 mm off its place
-BOND = 1e9
+# Pa/m, the stiffness over its area of what binds a muscle's end to its bone (K_b of specification 2.3): with a fifth of
+# it the tendon of the biceps femoris came 0.18 mm off the fibula with the knee at 60 degrees, of the 0.2 allowed
+BOND = 5e9
 # share of it at the rim of such an end, at points with a neighbour that is free: there 10 kPa make a millimetre, so
 # that two ends on bones that move against each other can pass
 RIM = 0.01
@@ -38,8 +39,9 @@ LEAST = 2e-5  # share of a path's step that is no longer halved
 # unbalanced force with which a place on the way is left for the next, whatever the last move: nothing meets and no
 # element turns there either, but only the places asked for are at rest
 PASSING = 0.5, None
-# the same, one after the other, where the next steps are barred; the last is rest, and only then is a contact given up
-EASED = (5e-2, None), (2e-3, None), (FORCE, MOVE)
+# where the next steps are barred: how often a place takes some more steps towards such a rest (EASED), and how many;
+# then it comes to rest altogether, and only after that is a contact given up
+EASES, EASING, EASED = 4, 8, (2e-3, None)
 TRIES = 2  # shorter ways tried before that
 # rounds in which a step is told of the contacts it runs into, how many at a time, and what share of their reach they
 # are asked to keep (System._ahead)
@@ -125,17 +127,26 @@ def _turning(P, F):
     return out
 
 
-def _pushed(A, b, rounds=200):
+@functools.cache
+def _kernel():
+    real, whole = native.REALS, native.WHOLE
+    return native.compiled("tissue/kernels", "pushes", real, real, real, whole, whole, native.REAL)
+
+
+def _pushed(A, b, rounds=200, tight=1e-9):
     """The pushes f, none of them negative, for which A f reaches b where one is, and is no less elsewhere."""
-    A = A + 1e-6 * np.diag(np.diag(A)) + 1e-300 * np.eye(len(A))
+    A = np.ascontiguousarray(A + 1e-6 * np.diag(np.diag(A)) + 1e-300 * np.eye(len(A)))
     f, own = np.zeros(len(b)), np.diag(A)
+    if (kernel := _kernel()) is not None:
+        kernel(A, np.ascontiguousarray(b, np.float64), f, len(b), rounds, tight)
+        return f
     for _ in range(rounds):
         most = 0.0
         for k in range(len(b)):
             new = max(f[k] + (b[k] - A[k] @ f) / own[k], 0.0)
             most = max(most, abs(new - f[k]) * own[k])
             f[k] = new
-        if most < 1e-9:
+        if most < tight:
             break
     return f
 
@@ -420,8 +431,9 @@ class System:
         self._wide, self._turned = None, []
         if state.wide:
             v = np.stack([np.where(self.free[:, None], own, 0) for _, own in state.wide])
+            half = self.matrix.half(v)
             v, z = (q.reshape(len(q), -1) for q in (v, self.matrix.solve_all(v)))
-            self._wide = v, z, np.linalg.inv(np.diag([1 / c for c, _ in state.wide]) + v @ z.T)
+            self._wide = v, z, np.linalg.inv(np.diag([1 / c for c, _ in state.wide]) + v @ z.T), half
 
     def _stiffened(self, state, x, P, near):
         """The factor of as exact a stiffness as has none but positive eigenvalues (BLENDS). What served last is where
@@ -480,7 +492,7 @@ class System:
         many = b if b.ndim == 3 else b[None]
         x = self.matrix.solve_all(many)
         if self._wide is not None:
-            v, z, small = self._wide
+            v, z, small, _ = self._wide
             x -= (((x.reshape(len(x), -1) @ v.T) @ small) @ z).reshape(x.shape)
         return x if b.ndim == 3 else x[0]
 
@@ -499,7 +511,7 @@ class System:
         there = self.carry @ first
         there[self.soft_points :] = bones
         pairs, shares, ways = np.zeros((0, 4), np.int64), np.zeros((0, 4)), np.zeros((0, 3))
-        Z = np.zeros((0, 3 * self.n))  # how the nodes answer a push of each pair apart
+        halves, matrix = [], np.zeros((0, 0))  # round by round, a push of 1 that parts each pair (fronts.Matrix.half)
         for _ in range(AHEAD):
             met = touch.meeting(self.on, P, D, bow)
             order = np.argsort(np.concatenate([t for *_, t in met]))[:MET] if met else []
@@ -507,25 +519,34 @@ class System:
                 break
             new = [np.concatenate(q)[order] for q in zip(*((p, s, n) for _, p, s, n, _ in met))]
             pairs, shares, ways = (np.concatenate(q) for q in zip((pairs, shares, ways), new))
-            Z = np.concatenate([Z, self._by_factor(self._pushes(*new)).reshape(len(order), -1)])
-            answer = np.stack([self.carry @ z.reshape(-1, 3) for z in Z])[:, pairs]  # (pushes, pairs, 4, 3)
-            matrix = np.einsum("mnki,nk,ni->nm", answer, shares, ways, optimize=True)
+            halves.append(self.matrix.half(self._pushes(np.ones(len(order)), *new, apart=True)))
+            block = np.concatenate([self._across(halves[-1], half) for half in halves], axis=1)
+            matrix = np.block([[matrix, block[:, : len(matrix)].T], [block]])  # how far each push parts every pair
             gap = np.einsum("nk,nki,ni->n", shares, (P + there)[pairs], ways)
-            other = first + (_pushed(matrix, LEFT * self.on.reach[pairs].min(1) - gap) @ Z).reshape(-1, 3)
+            push = _pushed(matrix, LEFT * self.on.reach[pairs].min(1) - gap)
+            other = first + self._by_factor(self._pushes(push, pairs, shares, ways))
             if not np.abs(other).max() <= FURTHEST * max(np.abs(first).max(), STRIDE):
                 break  # no way round what it runs into
             move, D = other, self.carry @ other
             D[self.soft_points :] = bones
         return move, D, self.allowed(x, move, P, D, bow)
 
-    def _pushes(self, pairs, shares, ways):
-        """The forces (m, n, 3) on the free nodes of a push of 1 that parts each pair."""
-        out = np.zeros((len(pairs), self.n, 3))
-        nodes = self.nodes[pairs]  # (m, 4, 4)
-        push = (shares[:, :, None] * self.share[pairs])[..., None] * ways[:, None, None]
-        on = nodes >= 0
-        np.add.at(out, (np.nonzero(on)[0], nodes[on]), push[on])
-        return out * self.free[:, None]
+    def _across(self, a, b):
+        """`fronts.Matrix.across` with what stands beside the factor for good."""
+        out = self.matrix.across(a, b)
+        if self._wide is not None:
+            *_, small, half = self._wide
+            out -= self.matrix.across(a, half) @ small @ self.matrix.across(b, half).T
+        return out
+
+    def _pushes(self, size, pairs, shares, ways, apart=False):
+        """The forces (n, 3) on the free nodes of pushes of a `size` that part these pairs, or `apart` those of each."""
+        nodes, on = self.nodes[pairs], self.nodes[pairs] >= 0  # (m, 4, 4)
+        push = (size[:, None, None] * shares[:, :, None] * self.share[pairs])[..., None] * ways[:, None, None]
+        out = np.zeros((len(pairs) if apart else 1, self.n, 3))
+        np.add.at(out, (np.nonzero(on)[0] * apart, nodes[on]), push[on])
+        out *= self.free[:, None]
+        return out if apart else out[0]
 
     def residual(self, state):
         return float(np.linalg.norm(state.gradient[self.free])) / max(np.linalg.norm(state.elastic), self.force)
@@ -648,6 +669,17 @@ class System:
         return Report(at, settled, why, steps, residual, move, float(J.min()), gap, slip, state.count,
                       time.perf_counter() - begin, where)  # fmt: skip
 
+    def again(self, x, T, made, at=1.0):
+        """(x, Report) at rest from where the nodes lay in the same pose before some number changed, or None where they
+        cannot begin there: something passes through something else, or a tetrahedron is inside out."""
+        if made is not None:
+            self.cells.S, self.cells.a = made
+        x, P = self.placed(T, x)
+        if cells.volumes(self.cells, x)[0][self.cells.volume > 0].min() <= 0 or len(measure.crossings(self.on, P)):
+            return None
+        x, report = self.settle(x, T, at)
+        return (x, report) if report.settled else None
+
     # ---- along a path
 
     def follow(self, path, x, start=0.0, stop=1.0, step=0.05, stations=(), most=0.2, log=None, yielding=False):
@@ -668,8 +700,8 @@ class System:
             self.cells.S, self.cells.a = made
         x, P = self.placed(T, x)
         self._hold(self._held_at(x, P))
-        # how often a shorter way was tried from here, and how many of EASED the place has been brought through
-        state, tries, eased = None, 0, len(EASED)
+        # how often a shorter way was tried from here, and how often it has been eased (EASES); one more for rest
+        state, tries, eased = None, 0, EASES + 1
         while ends:
             if state is None:
                 state = self.state(x, P)
@@ -708,9 +740,9 @@ class System:
                 asked = ahead == ends[0]
                 how = (AFTER, FORCE, MOVE) if asked else (STEPS, *PASSING)
                 y, report = self.settle(x1 + (move - d), T1, ahead, *how)
-                if report.settled:
+                if report.settled or not asked:  # on the way what is left of the forces is taken along
                     s, x, state, tries = ahead, y, None, 0
-                    eased = len(EASED) if asked else 0
+                    eased = EASES + 1 if asked else 0
                     T, P = T1, self.points(x, T1)
                     if log:
                         log(report)
@@ -726,20 +758,18 @@ class System:
             elif tries < TRIES and step > FINE * most:  # the same answer of the tissue for a shorter way
                 step, tries = abs(ahead - s) * max(0.1, 0.8 * share), tries + 1
                 continue
-            else:  # what is left of the forces may be what bars the way, however short that is: it is brought down
-                while eased < len(EASED) - 1 and self.residual(state) <= EASED[eased][0]:
-                    eased += 1
-                if eased < len(EASED):
-                    y, report = self.settle(x, T, s, AFTER, *EASED[eased])
-                    eased, tries, state = eased + 1, 0, None  # the matrix is no longer that of this place
-                    if report.settled:
-                        x, P = y, self.points(y, T)
-                        continue
+            elif eased <= EASES:  # what is left of the forces may bar the way: some steps towards rest, then rest
+                how = (AFTER, FORCE, MOVE) if eased == EASES else (EASING, *EASED)
+                y, report = self.settle(x, T, s, *how)
+                eased, tries, state = EASES if report.settled and eased < EASES else eased + 1, 0, None
+                if report.settled or eased <= EASES:
+                    x, P = y, self.points(y, T)
+                    continue
             step = abs(ahead - s) * max(0.25, min(0.8 * share, 0.5))
             last = step < LEAST * abs(stop - start)  # the way is barred, however little is asked
             if (
                 yielding
-                and eased == len(EASED)
+                and eased > EASES
                 and state is not None
                 and self._give_up(s, P, D, bow, 0.0 if last else CRUSHED)
             ):

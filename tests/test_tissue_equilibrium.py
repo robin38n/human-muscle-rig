@@ -296,3 +296,19 @@ def test_what_a_bone_is_said_not_to_press_on_it_does_not():
         system = equilibrium.System([soft("block", V, F, 0.01)], [floor], MU, 0.0005)
         state = system.state(system.X, system.points(system.X, np.eye(4)[None]), stiffness=False)
         assert (state.count > 0) == pressed_
+
+
+def test_pushes_part_what_is_too_near_and_never_pull(monkeypatch):
+    """The pushes of a step: each reaches what it is asked for or is 0 where there is more already."""
+    rng = np.random.default_rng(6)
+    A = rng.normal(size=(12, 12))
+    A, b = A @ A.T + np.eye(12), rng.normal(size=12)
+    found = []
+    for compiled in (True, False):
+        if not compiled:
+            monkeypatch.setattr(equilibrium, "_kernel", lambda: None)
+        f = equilibrium._pushed(A, b, rounds=2000)
+        left = A @ f - b
+        assert f.min() >= 0 and left.min() > -1e-4 and np.abs(f * left).max() < 1e-4
+        found.append(f)
+    assert np.allclose(*found, atol=1e-9)

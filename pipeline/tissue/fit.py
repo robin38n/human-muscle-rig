@@ -1,0 +1,140 @@
+"""From the places a region came to rest in to what the model takes: the surface at rest, skin weights, shapes (ADR 46).
+
+Weights first, for each muscle over the poses of all regions it lies in; then the shapes of each region for what they
+leave there, and what drives them (`forms.Form`). The poses kept back (`held`) are measured and never fitted. The result
+is kept in rig/tissue/<body>.npz, in the repository: a build takes it as it is (`forms.load`), as the places take hours.
+"""
+
+import json
+
+import numpy as np
+
+from .. import forms, meshops, pose, skin
+from ..paths import BUILD, RIG
+from . import anatomy, region, rest, solve, transfer
+
+MEANT, LARGEST = 0.001, 0.003  # metres off the tissue at rest, 95 % of the surface and all of it (specification 4.1)
+SHAPES = 6  # of a region at most
+VERSION = 1
+
+
+def dense(joints, weights, count):
+    out = np.zeros((len(joints), count))
+    np.add.at(out, (np.arange(len(joints))[:, None], joints), weights)
+    return out
+
+
+def before(m, structure):
+    """Weights (n, J) of a structure's right side as the model has them without anything of the tissue."""
+    if structure in m.plain:
+        return dense(*m.plain[structure], len(m.skeleton.names))
+    own = next(i for i in m.instances if i.structure.id == structure and i.side != "l")
+    layer = m.layers[own.structure.layer]
+    mine = layer.cell == own.cell
+    return dense(layer.joints[mine], layer.weights[mine], len(m.skeleton.names))
+
+
+def off(Y, Z, area):
+    """(95th percentile over the surface, most) of the distance between two places of it, metres."""
+    d = np.linalg.norm(Y - Z, axis=1)
+    order = np.argsort(d)
+    share = np.cumsum(area[order])
+    return float(d[order][np.searchsorted(share, 0.95 * share[-1])]), float(d.max())
+
+
+class Told:
+    """What one region has to tell: how its muscles lie in each place it came to rest in, and what holds them."""
+
+    def __init__(self, name, half):
+        self.own, found = solve.kept_places(name)
+        s, skeleton, spec = self.own.system, half.skeleton, anatomy.table()["regions"][name]
+        self.name, self.names, self.turns = name, self.own.names, spec["turns"]
+        self.at = {n: slice(s.start[k], s.start[k + 1]) for k, n in enumerate(self.names)}
+        self.places = [p for p in found.values() if p.load == "reference" and p.reached and any(p.angles)]
+        self.matrices = [pose.matrices(skeleton, region.spec_of(self.turns, p.angles)) for p in self.places]
+        self.Y = [s.points(p.x, self.own.matrices(region.spec_of(self.turns, p.angles)))[: self.at[self.names[-1]].stop]
+                  for p in self.places]  # fmt: skip
+        asked = {tuple(map(float, a)) for kind in ("fit", "pilot") for a in spec[kind]}
+        self.some = [k for k, p in enumerate(self.places) if p.angles in asked]  # what may be fitted to
+        self.joints = list(dict.fromkeys(f"{turn.split('.')[0]}_r" for turn in self.turns))
+        self.index = [skeleton.index(j) for j in self.joints]
+        self.motion = pose.Motion(skeleton, [])
+        # the points in the core of an end go with their bone and nothing else: {structure: {point: joint}}
+        self.fixed = {n: {} for n in self.names}
+        for (point, anchor, *_), core in zip(s.bonds, s.core):
+            weight = half.weights[s.bones[s.bone_of[anchor]].name]
+            k = int(np.searchsorted(s.start, point, "right")) - 1
+            if core and k < len(self.names) and weight.max() > 0.999:
+                self.fixed[self.names[k]][int(point - s.start[k])] = int(weight.argmax())
+
+    def rotations(self, angles):
+        """The local rotations (j, 4) of the joints that drive the region in a pose."""
+        return self.motion.solve(region.spec_of(self.turns, angles))[self.index]
+
+
+def _weights(half, m, n, told):
+    """(joints (n, 4), weights (n, 4)) of a structure, fitted to what all regions tell of it."""
+    X, F = half.soft[n]
+    samples, fixed = [transfer.Sample(pose.matrices(half.skeleton, {}), X)], {}
+    for t in told:
+        if n in t.at:
+            samples += [transfer.Sample(t.matrices[k], t.Y[k][t.at[n]]) for k in t.some]
+            fixed |= t.fixed[n]
+    W = transfer.fit_weights(X, F, before(m, n), samples, half.skeleton.parents, fixed)
+    return skin.top_influences(W, half.skeleton.parents)
+
+
+def _shapes(t, X, W, area):
+    """(shapes (k, n, 3), how much of each the fitted places take): as few as do for `MEANT` and `LARGEST`."""
+    samples = [transfer.Sample(t.matrices[k], t.Y[k]) for k in t.some]
+    still = [t.at[n].start + p for n in t.names for p in t.fixed[n]]
+    for count in range(1, SHAPES + 1):
+        D, c = transfer.fit_shapes(X, W, samples, count, area)
+        D[:, still] = 0.0
+        found = [off(s.Y, transfer.skinned(X, W, s.matrices, np.tensordot(take, D, 1)), area)
+                 for s, take in zip(samples, c)]  # fmt: skip
+        if all(p <= MEANT and most <= LARGEST for p, most in found) or count >= len(samples):
+            break
+    return D, c
+
+
+def run(names, m, log=print):
+    """Fits what `solve.run` has kept of these regions and writes it (`forms.path`); {region: [how far off it is]}."""
+    raw, half = rest.load(log=log)
+    told, table, out = [Told(name, half) for name in names], {}, {}
+    structures = list(dict.fromkeys(n for t in told for n in t.names))
+    count = len(half.skeleton.names)
+    for n in structures:
+        joints, weights = _weights(half, m, n, told)
+        out |= {f"{n}/of": forms.digest(*raw.soft[n]), f"{n}/V": half.soft[n][0].astype(np.float32),
+                f"{n}/joints": joints.astype(np.uint8), f"{n}/weights": weights.astype(np.float32)}  # fmt: skip
+    for t in told:
+        X = np.concatenate([half.soft[n][0] for n in t.names])
+        W = np.concatenate([dense(out[f"{n}/joints"], out[f"{n}/weights"], count) for n in t.names])
+        F = np.concatenate([half.soft[n][1] + t.at[n].start for n in t.names])
+        area = np.bincount(F.ravel(), np.repeat(meshops.face_areas(X, F) / 3, 3), len(X))
+        today = np.concatenate([raw.soft[n][0] for n in t.names]), np.concatenate([before(m, n) for n in t.names])
+        D, c = _shapes(t, X, W, area)
+        rest_ = t.rotations([0.0] * len(t.turns))
+        poses = np.stack([rest_, *(t.rotations(t.places[k].angles) for k in t.some)])
+        form = forms.Form.of(t.name, half.skeleton, t.joints, poses, np.concatenate([np.zeros((1, c.shape[1])), c]))
+        table[t.name] = []
+        for k, (place, M, Y) in enumerate(zip(t.places, t.matrices, t.Y)):
+            taken = np.tensordot(form(t.rotations(place.angles)), D, 1)
+            row = {"angles": place.angles, "fitted": k in t.some, "stands": place.stands}
+            row |= {"today": off(Y, transfer.skinned(*today, M), area)}
+            row |= {"weights": off(Y, transfer.skinned(X, W, M), area)}
+            row |= {"shapes": off(Y, transfer.skinned(X, W, M, taken), area)}
+            table[t.name].append(row)
+            size = [f"{key} {row[key][0] * 1e3:.2f}/{row[key][1] * 1e3:.1f}" for key in ("today", "weights", "shapes")]
+            kind = "" if row["fitted"] else "HELD BACK "
+            log(f"  {t.name} {place.angles} {kind}mm off (95 %/most): {', '.join(size)}")
+        own = {"names": np.array(t.names), "shapes": D.astype(np.float32), "joints": np.array(t.joints),
+               "poses": form.poses, "scale": form.scale, "offset": form.offset, "factors": form.factors}  # fmt: skip
+        out |= {f"form/{t.name}/{key}": value for key, value in own.items()}
+        log(f"{t.name}: {len(form.offset)} shapes of {len(X)} points, {len(t.names)} structures")
+    forms.FITTED.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(forms.path(), version=VERSION, structures=np.array(structures), regions=np.array(names), **out)
+    (BUILD / "tissue" / "fit.json").write_text(json.dumps(table, indent=1), encoding="utf-8")
+    log(f"{forms.path().relative_to(RIG.parent).as_posix()}: {forms.path().stat().st_size / 1e6:.2f} MB")
+    return table

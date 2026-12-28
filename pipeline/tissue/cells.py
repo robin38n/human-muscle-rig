@@ -189,10 +189,25 @@ def _polynomial(cells, x, move):
                      np.linalg.det(D)])  # fmt: skip
 
 
+@functools.cache
+def _keeps():
+    real, whole = native.REALS, native.WHOLES
+    found = native.compiled("tissue/kernels", "keeps", real, real, whole, whole, real, real, native.REAL, native.WHOLE,
+                            native.WHOLE)  # fmt: skip
+    if found is not None:
+        found.restype = native.REAL
+    return found
+
+
 def safe_step(cells, x, move, rounds=60):
     """How far along `move` (0 to 1) every tetrahedron surely keeps KEPT of its volume, all the way and not only at the
     end: J is a cubic in t whose slope no t in 0..1 takes beyond the sum of its coefficients', so a step of what is left
     of J over that slope never passes the first root."""
+    if (kernel := _keeps()) is not None and len(cells.corners):
+        x, move = (np.ascontiguousarray(q, np.float64) for q in (x, move))
+        given = x, move, cells.corners, np.ascontiguousarray(KUHN, np.int64), cells.inverse, cells.volume, KEPT
+        runs = parallel.runs(len(cells.corners), RUN)
+        return float(min(parallel.tmap(lambda part: kernel(*given, part.start, part.stop), runs)))
     c = _polynomial(cells, x, move).reshape(4, -1)
     c = c[:, (cells.volume > 0).ravel()]
     slope = np.abs(c[1]) + 2 * np.abs(c[2]) + 3 * np.abs(c[3])

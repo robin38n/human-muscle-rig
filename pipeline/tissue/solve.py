@@ -19,7 +19,7 @@ import numpy as np
 
 from .. import kept, stretch
 from ..paths import BUILD
-from . import anatomy, cage, equilibrium, region, rest, sheet, touch, wrap
+from . import anatomy, cage, equilibrium, law, region, rest, wrap
 
 KEPT = BUILD / "tissue"
 VERSION = 1  # raised when the same region would come to rest in another form
@@ -65,11 +65,19 @@ def far(a, b):
     return float(np.linalg.norm([*np.subtract(a[0], b[0]), LOAD * load]))
 
 
+SHAPING = {  # the numbers that the form at rest depends on: the others only say how it is reached
+    cage: ("FINE", "LEAST"),
+    equilibrium: ("FORCE", "MOVE", "BOND", "RIM", "CONTACT", "WHOLE"),
+    law: ("TOE",),
+    region: ("MU", "FIBRE", "TENDON_MATRIX", "TENDON_FIBRE", "FASCIA", "THICK", "BULK", "LOOSE", "REACH", "CLEFT",
+             "CRUSH", "CLEAR", "SHORTEST", "LONGEST", "TONE", "LEAST", "TOUCHING", "BRIDGE"),
+    wrap: ("ROUND", "ALONG", "OFF"),
+}  # fmt: skip
+
+
 def numbers():
-    """The numbers the form depends on, of all modules that work it out."""
-    kinds = int, float, tuple
-    return {f"{m.__name__}.{k}": v for m in (cage, equilibrium, region, sheet, touch, wrap)
-            for k, v in vars(m).items() if k.isupper() and isinstance(v, kinds)}  # fmt: skip
+    """The numbers of SHAPING by their names."""
+    return {f"{module.__name__}.{name}": getattr(module, name) for module, names in SHAPING.items() for name in names}
 
 
 def build(name, halves=None, log=print, side=None):
@@ -79,7 +87,7 @@ def build(name, halves=None, log=print, side=None):
     before, half = (anatomy.stilled(one, spec.get("still", {})) for one in halves or rest.load(log=log))
     from .. import model
 
-    paths = stretch.cached_attachments(model.build(log=lambda *_: None))
+    paths = stretch.cached_attachments(model.untouched(model.build(log=lambda *_: None)))
     poses = region.poses_of(spec, "pilot", "fit", "held")
     given = spec["wraps"], spec["turns"], side or spec["side"]
     return region.build(half, spec["soft"], spec["bones"], poses, paths, *given, log, before)
@@ -107,11 +115,19 @@ def _region(path):
     return _open["region"]
 
 
-def _reach(path, place, source, key):
-    """Works out a place from another, in a worker; (Place, what it took)."""
+def _reach(path, place, source, key, before=None):
+    """Works out a place from another, in a worker; (Place, what it took). `before`: where the nodes came to rest in the
+    same place when it was worked out from other numbers, from where it is tried first."""
     own, begin = _region(path), time.perf_counter()
     own.system.begin(source.given)
     size, count = max(far(place, source.id), 1e-9), [0, 0]
+    if before is not None and before.shape == own.system.X.shape:
+        found = own.system.again(before, *own.way(source.id, place)(1.0))
+        if found:
+            x, report = found
+            report = dataclasses.replace(report, seconds=time.perf_counter() - begin)
+            return Place(*place, x, report, list(own.system.given), source.id, key), f"{report.steps} steps from before"
+        own.system.begin(source.given)
 
     def log(report):
         count[0], count[1] = count[0] + 1, count[1] + report.steps
@@ -121,13 +137,11 @@ def _reach(path, place, source, key):
                   f"{report.gap * 1e3:.4f} mm, {time.perf_counter() - begin:.0f}s", flush=True)  # fmt: skip
 
     way = own.way(source.id, place)
-    way(0.0)
     steps = dict(step=min(FIRST / size, 1.0), most=min(MOST / size, 1.0), yielding=True, log=log)
     *_, (_, x, report) = own.system.follow(way, source.x, **steps)
     report = dataclasses.replace(report, seconds=time.perf_counter() - begin)
-    return Place(
-        *place, x, report, list(own.system.given), source.id, key
-    ), f"{count[0]} places on the way, {count[1]} steps"
+    place = Place(*place, x, report, list(own.system.given), source.id, key)
+    return place, f"{count[0]} places on the way, {count[1]} steps"
 
 
 def plan(places, done, barred=()):
@@ -144,7 +158,7 @@ def plan(places, done, barred=()):
     return out
 
 
-def places_of(spec, sets=("fit", "pilot", "held"), load="reference"):
+def places_of(spec, sets, load="reference"):
     """The places of a region's sets of poses under a load; those of `pilot` with `activation` under each of its."""
     out = [(tuple(map(float, angles)), load) for kind in sets if kind != "activation" for angles in spec[kind]]
     if "activation" in sets:
@@ -153,7 +167,10 @@ def places_of(spec, sets=("fit", "pilot", "held"), load="reference"):
     return [p for p in dict.fromkeys(out) if p not in rest]
 
 
-def run(name, sets=("fit", "pilot", "held"), load="reference", workers=2, log=print, side=None, folder=None, threads=None):
+ALL = "fit", "pilot", "held"
+
+
+def run(name, sets=ALL, load="reference", workers=2, log=print, side=None, folder=None, threads=None):
     """{(angles, load): Place} of a region, each worked out or taken as it was kept."""
     folder = folder or KEPT / name
     folder.mkdir(parents=True, exist_ok=True)
@@ -189,12 +206,14 @@ def run(name, sets=("fit", "pilot", "held"), load="reference", workers=2, log=pr
                     if source not in done or place in going:
                         continue
                     key, file = _key(stamp, own, place, done[source]), folder / f"{named(place)}.pkl"
-                    if file.exists() and (held := pickle.loads(file.read_bytes())).key == key:
+                    held = pickle.loads(file.read_bytes()) if file.exists() else None
+                    if held and held.key == key:
                         noted(place, held)
                         log(f"  {name} {named(place)}: kept, {'at rest' if held.reached else held.report.why}")
                         break
                     if len(running) < workers:
-                        running[pool.submit(_reach, path, place, done[source], key)] = place, source
+                        before = held.x if held and held.reached and not held.given else None
+                        running[pool.submit(_reach, path, place, done[source], key, before)] = place, source
                         going.add(place)
                 else:
                     if not running:
@@ -209,6 +228,23 @@ def run(name, sets=("fit", "pilot", "held"), load="reference", workers=2, log=pr
         for k, v in before.items():
             os.environ.pop(k) if v is None else os.environ.__setitem__(k, v)
     return own, {**{p: q for p, q in missed.items() if p not in done}, **done}
+
+
+def kept_places(name, folder=None):
+    """(the region, {(angles, load): Place}) as `run` left them: every place that this very region was worked out in, on
+    a way of such places."""
+    folder = folder or KEPT / name
+    own = pickle.loads((folder / "region.pkl").read_bytes())
+    stamp, rest, still = _stamp(own), tuple(0.0 for _ in own.turns), equilibrium.Report(1.0, True)
+    found = {(rest, load): Place(rest, load, own.system.X, still, key=stamp) for load in ("reference", "passive", 0.0)}
+    left = [pickle.loads(p.read_bytes()) for p in sorted(folder.glob("*.pkl")) if p.name != "region.pkl"]
+    while True:
+        on = [p.source in found and found[p.source].reached and p.key == _key(stamp, own, p.id, found[p.source])
+              for p in left]  # fmt: skip
+        if not any(on):
+            return own, found
+        found |= {p.id: p for p, good in zip(left, on) if good}
+        left = [p for p, good in zip(left, on) if not good]
 
 
 def _told(place):

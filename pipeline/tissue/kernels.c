@@ -236,6 +236,82 @@ void cells(const double *x, const int64_t *corners, const int64_t *tets, const d
     }
 }
 
+/* How far along a move the tetrahedra of these cubes surely keep the share `keep` of their volume: cells.safe_step. */
+double keeps(const double *x, const double *move, const int64_t *corners, const int64_t *tets, const double *inverse,
+             const double *volume, double keep, int64_t from, int64_t to)
+{
+    double least = 1;
+    for (int64_t c = from; c < to; c++)
+        for (int t = 0; t < 6; t++) {
+            if (volume[6 * c + t] <= 0)
+                continue;
+            const int64_t *own = corners + 8 * c;
+            const double *B = inverse + 9 * (6 * c + t);
+            double F[9] = {0}, D[9] = {0}, a[9], b[9];
+            for (int e = 0; e < 3; e++)
+                for (int i = 0; i < 3; i++) {
+                    int64_t to_ = 3 * own[tets[4 * t + e + 1]] + i, from_ = 3 * own[tets[4 * t]] + i;
+                    double u = x[to_] - x[from_], v = move[to_] - move[from_];
+                    for (int j = 0; j < 3; j++) {
+                        F[3 * i + j] += u * B[3 * e + j];
+                        D[3 * i + j] += v * B[3 * e + j];
+                    }
+                }
+            for (int i = 0; i < 3; i++) {
+                cross(F + 3 * ((i + 1) % 3), F + 3 * ((i + 2) % 3), a + 3 * i);
+                cross(D + 3 * ((i + 1) % 3), D + 3 * ((i + 2) % 3), b + 3 * i);
+            }
+            double c0 = 0, c1 = 0, c2 = 0, c3 = 0, at = 0;
+            for (int j = 0; j < 3; j++) {
+                c0 += F[j] * a[j];
+                c3 += D[j] * b[j];
+            }
+            for (int i = 0; i < 9; i++) {
+                c1 += a[i] * D[i];
+                c2 += b[i] * F[i];
+            }
+            double slope = fabs(c1) + 2 * fabs(c2) + 3 * fabs(c3);
+            if ((1 - keep) * c0 >= slope)
+                continue;
+            for (int round = 0; round < 60; round++) {
+                double left = c0 * (1 - keep) + at * (c1 + at * (c2 + at * c3));
+                double ahead = at + (left > 0 ? left : 0) / slope, gain;
+                if (ahead > 1)
+                    ahead = 1;
+                gain = ahead - at;
+                at = ahead;
+                if (ahead >= 1 || gain <= 1e-6 * ahead)
+                    break;
+            }
+            if (at < least)
+                least = at;
+        }
+    return least;
+}
+
+/* The pushes f that never pull, for which A f reaches b wherever one is: one after the other, round and round. */
+void pushes(const double *A, const double *b, double *f, int64_t count, int64_t rounds, double tight)
+{
+    for (int64_t round = 0; round < rounds; round++) {
+        double most = 0;
+        for (int64_t k = 0; k < count; k++) {
+            const double *row = A + k * count;
+            double left = b[k];
+            for (int64_t j = 0; j < count; j++)
+                left -= row[j] * f[j];
+            double now = f[k] + left / row[k];
+            if (now < 0)
+                now = 0;
+            double change = fabs(now - f[k]) * row[k];
+            if (change > most)
+                most = change;
+            f[k] = now;
+        }
+        if (most < tight)
+            break;
+    }
+}
+
 /* ---- contact: kind 0 is a point and a face, kind 1 two edges; four points each, and one of these cases ---- */
 
 static const int FORM[2][9] = {{0, 0, 0, 1, 1, 1, 2, 0, 0}, {0, 0, 0, 0, 1, 1, 1, 1, 2}};
@@ -569,7 +645,7 @@ void advance(int kind, const double *x, const double *move, const int64_t *pairs
 
 /* ---- which boxes overlap, by a uniform grid over those of B ---- */
 
-#define TIES 4 /* bodies a point may be joined to (touch.TIES) */
+#define TIES 6 /* bodies a point may be joined to (touch.TIES) */
 
 static void range(const double *low, const double *high, const double *origin, double cell, const int64_t *shape,
                   int64_t *a, int64_t *b)
@@ -834,13 +910,14 @@ void release(double **update, int64_t count)
 }
 
 /* L L^T x = b in place for as many `sides` as there are, one below the other, in the order of elimination. On the way down
-   a front that none of them has reached yet is passed over: a push at a few nodes meets only the fronts above them. */
+   a front that none of them has reached yet is passed over: a push at a few nodes meets only the fronts above them. With
+   `half` it ends there, at L^-1 b. */
 void substitute(int64_t count, const int64_t *first, const int64_t *reach, const int64_t *bound, const int64_t *panel,
-                double *L, double *x, int64_t sides, double *held, trsm_ trsm, gemm_ gemm)
+                double *L, double *x, int64_t sides, double *held, int half, trsm_ trsm, gemm_ gemm)
 {
     double one = 1, minus = -1, zero = 0;
     int m = (int)sides, n = (int)(3 * first[count]);
-    for (int back = 0; back < 2; back++)
+    for (int back = 0; back < (half ? 1 : 2); back++)
         for (int64_t q = 0; q < count; q++) {
             int64_t s = back ? count - 1 - q : q;
             const int64_t *later = bound + reach[s];

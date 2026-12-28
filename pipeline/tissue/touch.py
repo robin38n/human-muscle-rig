@@ -17,7 +17,7 @@ from .. import native, parallel
 from . import law
 
 FACE, EDGE = 0, 1
-TIES = 4  # bodies a point may be joined to
+TIES = 6  # bodies a point may be joined to
 PARALLEL = 1e-3  # squared sine of the angle below which edges count as nearly parallel
 SLACK = 0.2  # share of its distance that a pair keeps in one step
 RUN = 4096  # pairs a thread works out at once

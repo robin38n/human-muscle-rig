@@ -185,3 +185,15 @@ def test_no_tetrahedron_turns_inside_out_on_the_way_a_step_allows():
     assert cells.safe_step(body, body.X, np.full(body.X.shape, 0.3)) == 1.0
     turn = body.X @ np.diag([-1.0, -1.0, 1.0]) - body.X  # half a turn: volumes as before, and flat halfway
     assert cells.volumes(body, body.X + turn)[0].min() > 0 and cells.safe_step(body, body.X, turn) < 0.5
+
+
+def test_the_compiled_step_that_keeps_the_volume_is_that_of_numpy(monkeypatch):
+    if cells._keeps() is None:
+        pytest.skip("needs a C compiler")
+    body = block((4, 3, 3), move=0.1)
+    rng = np.random.default_rng(5)
+    moves = [size * rng.normal(size=body.X.shape) for size in (0.01, 0.2, 0.6, 2.0)]
+    found = [cells.safe_step(body, body.X, move) for move in moves]
+    monkeypatch.setattr(cells, "_keeps", lambda: None)
+    assert np.allclose(found, [cells.safe_step(body, body.X, move) for move in moves], rtol=1e-9)
+    assert found[0] == 1 and found[-1] < 0.5
