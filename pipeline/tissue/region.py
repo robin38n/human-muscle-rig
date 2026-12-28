@@ -45,6 +45,14 @@ CLEAR = 0.012  # metres of a muscle that stay free between points fixed to bones
 # metres between two bones that move by themselves below which nothing is asked to keep clear of them, in the pose they
 # are in, nor where one lies in the other: a body has cartilage and capsule there, the figure muscle, which was caught
 SHUT, FACING = 0.002, 0.5  # and the cosine of the angle within which one faces the other
+# the same two from which on their faces are asked for again on the way: with one limit for both a tenth of those of the
+# shoulder blade came and went with every degree, and what lay there was let go, met again and drawn out until no step
+# was left. And those within which, whichever way a face looks, there is no room for flesh that gives either, which lies
+# up to 10 mm thick at rest: the shoulder blade leaves 2 to 7 mm over the ribs
+WIDER = {"parted": (0.004, 0.25), "tight": (0.008, -1.0)}
+# what counts between two walls: neighbours that are held stiff, but are flesh and would give. At 160 degrees those that
+# go with the shin and those of the thigh come within 0.4 mm, and biceps femoris lies between them
+WIDENED = {"closed": "parted", "parted": "tight", "tight": "tight"}
 # metres, the longest side of a bone's faces there: each is let go or held as a whole, and with sides of up to 15 mm the
 # triceps stayed caught in the humerus under two of them as the elbow bent
 FINER = 0.003
@@ -100,25 +108,27 @@ class Region:
         """What takes the region's bones from rest to a pose, given by its turns."""
         return self.half.bone_matrices(self.bones, pose.matrices(self.half.skeleton, spec_of(self.turns, angles)))
 
-    def shut(self, T):
+    def shut(self, T, how="closed"):
         """(f,) of all faces of the surfaces those of a bone that lie under another, one that moves against it: nearer
-        to it than SHUT and facing it (FACING), or inside it, with the bones at T. What faces outward beside such a
-        place still holds what comes along there: with every face within SHUT left out, plantaris and popliteus slid
-        over the rim of the tibia into it as the knee bent, 17 mm at 160 degrees."""
+        to it than SHUT and facing it (FACING), or as WIDER says, or inside it, with the bones at T. What faces outward
+        beside such a place still holds what comes along there: with every face within SHUT left out, plantaris and
+        popliteus slid over the rim of the tibia into it as the knee bent, 17 mm at 160 degrees."""
         s, out = self.system, np.zeros(len(self.system.on.faces), bool)
         for a, b in self.joints:
             one, (W, G) = s.bones[a], self.half.bones[self.bones[b]]
+            walls = one.name.startswith("beside/") and self.bones[b].startswith("beside/")
+            reach, facing = WIDER.get(WIDENED[how] if walls else how, (SHUT, FACING))
             M = np.linalg.solve(T[b], T[a])
             corners = (one.V @ M[:3, :3].T + M[:3, 3])[one.F]  # as the other bone sees them
             at = corners.mean(1)
-            near = np.flatnonzero(((at > W.min(0) - SHUT) & (at < W.max(0) + SHUT)).all(1))
+            near = np.flatnonzero(((at > W.min(0) - reach) & (at < W.max(0) + reach)).all(1))
             if not len(near):
                 continue
-            far, place = anatomy.nearest(at[near], W, G, SHUT)
+            far, place = anatomy.nearest(at[near], W, G, reach)
             outward = np.cross(corners[near, 1] - corners[near, 0], corners[near, 2] - corners[near, 0])
             across = np.einsum("ni,ni->n", outward, place - at[near])
-            under = far < SHUT
-            under[under] = across[under] > FACING * np.linalg.norm(outward[under], axis=1) * far[under]
+            under = far < reach
+            under[under] = across[under] > facing * np.linalg.norm(outward[under], axis=1) * far[under]
             under[~under] = measure.winding(at[near[~under]], W, G) > 0.5
             out[s.first_face[len(s.softs) + a] + near[under]] = True
         return out
@@ -182,18 +192,21 @@ def lost(half, names, ends):
 
 
 def _grown(half, names, ends):
-    """{(muscle, another of its group): the points of the first that lie on the second} near the common origin of the
-    groups in rig/tissue.yaml."""
+    """{(muscle, another of its group): the points of the first that lie on the second} of the groups in
+    rig/tissue.yaml: near the common origin of one that has it, or everywhere."""
     out = {}
     for group in anatomy.table()["grown"].values():
         own = [name for name in group["muscles"] if name in names]
         if len(own) < 2:
             continue
-        origin = np.concatenate([half.soft[n][0][p] for n in own for bone, p in ends[n]["from"].items()
-                                 if bone.partition("/")[0] == group["from"]]).mean(0)  # fmt: skip
+        origin, within = 0.0, np.inf
+        if "from" in group:
+            within = group["within"]
+            origin = np.concatenate([half.soft[n][0][p] for n in own for bone, p in ends[n]["from"].items()
+                                     if bone.partition("/")[0] == group["from"]]).mean(0)  # fmt: skip
         for one, other in itertools.permutations(own, 2):
             V = half.soft[one][0]
-            near = np.flatnonzero(np.linalg.norm(V - origin, axis=1) < group["within"])
+            near = np.flatnonzero(np.linalg.norm(V - origin, axis=1) < within)
             if len(near := near[anatomy.away(V[near], *half.soft[other]) < stretch.CONTACT]):
                 out[one, other] = near
     return out

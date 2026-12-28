@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 from scipy import sparse
+from scipy.spatial import cKDTree
 
 from .. import meshops, native
 from . import cells, expel, fronts, measure, sheet, touch
@@ -48,6 +49,15 @@ TRIES = 2  # shorter ways tried before that
 # rounds in which a step is told of the contacts it runs into, how many at a time, and what share of their reach they
 # are asked to keep (System._ahead)
 AHEAD, MET, LEFT = 4, 60, 0.95
+# share of a barred step from which on that much of it is taken, and how much less far than it could go
+WORTH, SHORT = 0.25, 0.9
+# times as hard as at the place that was asked for it is drawn out of a bone on the way: flesh that gives needs little,
+# and with a tenth a place on the way of the knee took 15 steps instead of 5
+LEAD = 0.002
+# share of the longest step below which flesh that gives and bars the way is let go past the bones, and metres round
+# that place within which it is (System._let_by)
+CREEPS, ROUND = 1 / 32, 0.008
+STEADY = 1.0  # times the matrix's shear stiffness that flesh which gives has on the way (System._steadied)
 STRIDE = 0.004  # metres that a node goes at most in one Newton step
 IDLE = 12  # steps one after the other that take next to nothing off the energy, after which a place is given up
 CORRECTIONS, BETTER = 6, 0.6  # moves by the same factor after a step, and what they have to bring the forces down to
@@ -253,6 +263,10 @@ class State:
 class System:
     out = None  # what is on its way out of a bone (expel.Out)
     through = 0  # how often something passes through an open face of one, away from its closed ones
+    passing = False  # whether it comes to a place on the way, for which `_steadied` helps
+    _steady = None  # (which cubes that is for, the stiffness they are given)
+    tight = None, None  # (f,) faces of bones near which there is no room for flesh, and for such that gives
+    by = ()  # (points, number of the bone) of flesh that is let go past a bone on the way (_let_by)
 
     def __init__(self, softs, bones, stress, reach, glue=()):
         """`stress`: Pa, the scale of the contact's pressure and of the residual, the matrix's shear stiffness; `reach`:
@@ -469,6 +483,25 @@ class System:
             out += c * float((v * d).sum()) * v
         return out + self.carry.T @ pushed
 
+    def _steadied(self, state):
+        """`state` with flesh that gives as hard to shear as if its cubes were full of other flesh (STEADY), for the
+        way: beside a rim a corner of such a cube has next to no stiffness by itself. It was foretold to go by up to 20
+        mm where the bones go by a tenth of one, into what lies beside it, and no step was left."""
+        if self._steady is None:
+            c, own = self.cells, self.straying.any() * (self.straying == 0) * (self.cells.volume > 0).any(1)
+            some = np.flatnonzero(own)
+            ways = np.concatenate([-c.inverse[some].sum(2, keepdims=True), c.inverse[some]], axis=2)
+            each = np.einsum("ct,ctia,ctja->ctij", STEADY * self.stress * c.whole[some], ways, ways)
+            shear = np.zeros((len(some), 8, 8))
+            for t, corners in enumerate(cells.KUHN):
+                shear[:, corners[:, None], corners] += each[:, t]
+            self._steady = some, np.einsum("cij,ab->ciajb", shear, np.eye(3)).reshape(-1, 24, 24)
+        some, more = self._steady
+        if len(some):
+            state.K = state.K.copy()
+            state.K[some] += more
+        return state
+
     def _pattern(self, x, P):
         """A matrix in which the surfaces that press on each other now, or soon will, act on each other. The order of
         elimination is kept from one to the next while it serves: contacts come and go, the bodies stay."""
@@ -683,6 +716,7 @@ class System:
             if load is not None and (made := load(x, at, STILL)) is not None:
                 self.cells.S, self.cells.a = made
             state = self.state(x, P)
+            state = self._steadied(state) if self.passing else state
             residual = self.residual(state)
             if residual <= force and move is None:
                 return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
@@ -934,7 +968,8 @@ class System:
         """(x, Report) at rest from where the nodes lay in the same pose before some number changed, or None where they
         cannot begin there: something passes through something else, or a tetrahedron is inside out."""
         x, P = self.placed(T, x)
-        if self._unfit(x, P, closed := shut and shut(T)) or self.through:
+        closed, self.tight = (shut(T), (shut(T, "parted"), shut(T, "tight"))) if shut else (None, (None, None))
+        if self._unfit(x, P, closed) or self.through:
             return None
         rest = self._cleared(x, T, at, closed, load) if shut else self.settle(x, T, at, AFTER, FORCE, MOVE, load)
         return rest if rest[1].settled else None
@@ -943,6 +978,8 @@ class System:
         """Why nothing can begin with the nodes at x and the points at P, or "" where it can. `faces`: those that are
         left out of the contact there (`cover`); with them go those of bones that something passes through now."""
         self.out, self.through = None, 0
+        if self.by:
+            self._held_again()
         if faces is not None:
             self.meet(faces, P)
         J = cells.volumes(self.cells, x)[0][self.cells.volume > 0]
@@ -963,7 +1000,7 @@ class System:
         way, which are at rest only so far that the next can follow (PASSING). `yielding`: a contact that is crushed
         and leaves the bones no way is given up and written down in `given`, instead of ending there. `load(x, s)`:
         gives the elements' (S, a) for where the nodes are, None where they need no change; asked at every place, and
-        at those that are yielded until the two agree. `shut(T)`: (f,) the faces of bones that nothing has to keep
+        at those that are yielded until the two agree. `shut(T, how)`: (f,) the faces of bones that nothing has to keep
         clear of with the bones at T; what lay between them goes out of the bones again as they part (`expel`)."""
 
         def there(s):
@@ -993,23 +1030,16 @@ class System:
             if shut and self.cover(self.on.bare | closed):
                 state = None
             if state is None:
-                state = self.state(x, P)
+                state = self._steadied(self.state(x, P))
                 try:
                     self._factorized(state, x, P)
                 except fronts.NotPositive:
                     now, why = time.perf_counter(), "a body is held so little that it turns or slides as a whole"
                     yield s, x, self.report(x, P, state, s, False, why, 0, self.residual(state), np.nan, now)
                     return
-            half, _ = there((s + ahead) / 2)
-            x1, P1 = self.placed(T1, x)
-            d = x1 - x
-            D = self.carry @ d
-            D[self.soft_points :] = (P1 - P)[self.soft_points :]
-            middle = self.points(x, half)[self.soft_points :] - (P + D / 2)[self.soft_points :]
-            bow = np.zeros(len(P))  # metres off the chord halfway, and some more: far from the axis of a turn the most
-            bow[self.soft_points :] = 1.5 * np.linalg.norm(middle, axis=1)
+            x1, d, D, bow = self._carried(there, s, ahead, x, P)
             along, rest = self._solved(-self._product(state, d, D)) + d, self._solved(-state.gradient)
-            bones, why = D[self.soft_points :].copy(), "contact leaves the bones no way"
+            bones, why, best = D[self.soft_points :].copy(), "contact leaves the bones no way", (None, None, -1.0)
             # with the answer to the bones' way goes what is left of the forces, unless that bars it: then it stays
             for move in (along + rest, along):
                 D = self.carry @ move
@@ -1017,21 +1047,42 @@ class System:
                 share = self.allowed(x, move, P, D, bow)
                 if share < 1:
                     move, D, share = self._ahead(x, P, move, D, bow, share)
+                if share > best[2]:
+                    best = move, D, share
                 if share >= 1:
                     break
+            if shut and best[2] < 1 and best[2] * abs(ahead - s) < CREEPS * most:
+                if self._let_by(x, P, *best[:2], bow, shut(T1, "parted"), shut(T1, "tight")):
+                    step, state = max(step, CREEPS * most), None
+                    continue
+            if WORTH <= best[2] < 1:  # as far as that goes, a little less far: nothing new is asked
+                near = s + sign * SHORT * best[2] * abs(ahead - s)
+                x2, d2, D2, bow2 = self._carried(there, s, near, x, P)
+                move2 = np.where(self.free[:, None], SHORT * best[2] * best[0], d2)
+                D2 = np.concatenate([(self.carry @ move2)[: self.soft_points], D2[self.soft_points :]])
+                if self.allowed(x, move2, P, D2, bow2) >= 1:
+                    ahead, x1, d, move, D, bow, share = near, x2, d2, move2, D2, bow2, 1.0
+                    T1, made = there(near)
+                    if shut:
+                        closed = shut(T1)
+                        self.cover(self.on.bare | closed)
             if share >= 1:
-                before = self.cells.S, self.cells.a, self.out
+                before = self.cells.S, self.cells.a, self.on.bare, self.on.tied.copy(), self.by, self.out
                 if made is not None:
                     self.cells.S, self.cells.a = made
                 asked, y = ahead == ends[0], x1 + (move - d)
                 if shut and asked:
+                    self.tight = shut(T1, "parted"), shut(T1, "tight")
                     y, report = self._cleared(y, T1, ahead, closed, load)
                 elif shut:
-                    self._draw_out(self.points(y, T1), closed)
+                    parted = shut(T1, "parted") | closed
+                    self._draw_out(self.points(y, T1), parted, LEAD)
+                    self.passing = True
                     y, report = self.settle(y, T1, ahead, STEPS, *PASSING)
+                    self.passing = False
                     P1 = self.points(y, T1)
-                    self.uncover(closed, P1)
-                    self._draw_out(P1, closed)
+                    self.uncover(parted, P1)
+                    self._draw_out(P1, parted, LEAD)
                 else:
                     y, report = self.settle(y, T1, ahead, *(AFTER, FORCE, MOVE, load) if asked else (STEPS, *PASSING))
                 if report.settled or not asked:  # on the way what is left of the forces is taken along
@@ -1048,7 +1099,8 @@ class System:
                     # what barred a step is mostly a contact that had not begun: once it presses, the way is free again
                     step *= next(more for steps, more in GROWTH if report.steps <= steps)
                     continue
-                self.cells.S, self.cells.a, self.out = before
+                self.cells.S, self.cells.a, self.on.bare, self.on.tied, self.by, self.out = before
+                self._last, self.on.looked = (None, None), None
                 share, why = 0.5, report.why
                 state = None  # the matrix is that of the place that did not settle
             elif tries < TRIES and step > FINE * most:  # the same answer of the tissue for a shorter way
@@ -1084,6 +1136,18 @@ class System:
                 yield s, x, last
                 return
 
+    def _carried(self, there, s, ahead, x, P):
+        """What the bones' way from `s` to `ahead` takes along by itself: (the nodes there, their move, that of the
+        points, by how many metres that of each may leave the straight one)."""
+        x1, P1 = self.placed(there(ahead)[0], x)
+        d = x1 - x
+        D = self.carry @ d
+        D[self.soft_points :] = (P1 - P)[self.soft_points :]
+        middle = self.points(x, there((s + ahead) / 2)[0])[self.soft_points :] - (P + D / 2)[self.soft_points :]
+        bow = np.zeros(len(P))  # metres off the chord halfway, and some more: far from the axis of a turn the most
+        bow[self.soft_points :] = 1.5 * np.linalg.norm(middle, axis=1)
+        return x1, d, D, bow
+
     def cover(self, faces):
         """Leaves these `faces` (f,) of the surfaces out of the contact, and no others; whether that changes any."""
         if np.array_equal(faces, self.on.bare):
@@ -1099,13 +1163,59 @@ class System:
         while late.any():
             found, on = measure.crossings(self.on, P), self.on
             if not (on.bare & ~faces).any():
-                self.through = int((~expel.at_joints(on, P, found)).sum())
+                self.through = int((~expel.at_joints(on, P, found, self.yields, *self.tight)).sum())
             still = np.isin(on.key(on.faces[:, touch.SIDES]), on.key(on.edges[found[:, 0]])).any(1)
             still[found[:, 1]] = True
             if not (still & late & ~on.bare).any():
                 break
             self.cover(on.bare | (still & late))
         return not np.array_equal(self.on.bare, before)
+
+    @functools.cached_property
+    def beds(self):
+        """(p,) number of the bone that a point of flesh which `yields` lies nearest to at rest, -1 for the others."""
+        out, bones = np.full(len(self.rest), -1), np.flatnonzero((self.on.rigid > 0) & (self.on.area > 0))
+        some = np.flatnonzero(self.yields)
+        if len(some) and len(bones):
+            out[some] = self.on.body[bones[cKDTree(self.rest[bones]).query(self.rest[some])[1]]]
+        return out
+
+    def _let_by(self, x, P, move, D, bow, parted, tight):
+        """Lets flesh go past a bone round the place where it bars the bones' way D, up to the place that was asked for
+        (`_held_again`); whether that is new for any. What gives (`yields`) may where another bone is as near as at the
+        `tight` faces (f,), other flesh only right beside `parted` ones. The rim of a closed cleft faces nothing and
+        pushed such flesh along before itself, until no way was left: the lower end of the shoulder blade over the ribs
+        at 52 degrees, the shin at 150. First the bone that it lies on lets it in (`beds`), as one that comes along
+        would go through a thin sheet of it, and only where that is not enough the others."""
+        on, pair = self.on, touch.stopping(self.on, P, D, bow)
+        if pair is None:
+            flat = np.where(self.cells.volume > 0, cells.volumes(self.cells, x + move)[0], np.inf)
+            corners = self.cells.corners[int(flat.argmin()) // flat.shape[1]]
+            place = x[corners[corners >= 0]].mean(0)
+        else:
+            place = P[pair].mean(0)
+        flesh = self.yields & (np.linalg.norm(P - place, axis=1) < ROUND)
+        if pair is not None:  # and what is caught there beside it
+            flesh[pair[on.rigid[pair] == 0]] = True
+        flesh = np.flatnonzero(flesh)
+        faces, around = (tight, ROUND) if self.yields[flesh].any() else (parted, expel.RIM)
+        near = on.faces[faces]
+        corners = np.concatenate([P[near], P[near].mean(1, keepdims=True)], axis=1)
+        bones = np.unique(on.body[near[(np.linalg.norm(corners - place, axis=2) < around).any(1), 0]])
+        for b in sorted(bones, key=lambda b: -(self.beds[flesh] == b).sum()):
+            new = flesh[(on.tied[flesh] != b).all(1) & (on.tied[flesh] < 0).any(1)]
+            if len(new):
+                on.tied[new, (on.tied[new] < 0).argmax(1)] = b
+                self.by, self._last, on.looked = (*self.by, (new, b)), (None, None), None
+                return True
+        return False
+
+    def _held_again(self):
+        """Ends what `_let_by` began: every bone is asked for again, but for what something passes through now."""
+        for points, b in self.by:
+            self.on.tied[points] = np.where(self.on.tied[points] == b, -1, self.on.tied[points])
+        self.by, self._last, self.on.looked = (), (None, None), None
+        self.on.bare = self.on.rigid[self.on.faces[:, 0]] > 0
 
     def meet(self, faces, P):
         """The contact as it is where the points came to rest at P: without the closed `faces` (f,), and without those
@@ -1117,7 +1227,8 @@ class System:
     def _draw_out(self, P, closed, times=1.0):
         """Finds anew what is to go out of the bones: the points at P that lie in faces which lie bare though they are
         no longer `closed` (f,). `times`: how much harder than usual it is drawn."""
-        self.out = expel.places(self.on, P, self.on.bare & ~closed, closed, times * CONTACT * self.stress)
+        hard = times * CONTACT * self.stress
+        self.out = expel.places(self.on, P, self.on.bare & ~closed, closed, hard, self.by)
 
     def _cleared(self, x, T, at, closed, load):
         """(x, Report) at rest at a place that was asked for, once nothing passes through a face of a bone that is not
@@ -1126,6 +1237,8 @@ class System:
         not come out in DRAWN rounds is left where it is, for the judge to find."""
         nearly, strictly = (AFTER, *NEARLY, load), (AFTER, FORCE, MOVE, load)
         times, how, rounds, tries = 1.0, nearly, 0, 0
+        if self.by:
+            self._held_again()
         while tries < LAST:
             P = self.points(x, T)
             goes_on = self.uncover(closed, P) or self.through > 0
@@ -1176,7 +1289,7 @@ class System:
         """Forgets a path it was taken along: the contacts are those at rest, without the `given` ones."""
         self.on.tied[:], self.given, self.matrix, self._last = self._tied, [], None, (None, None)
         self._blend, self.on.bare = len(BLENDS) - 1, np.zeros(len(self.on.faces), bool)
-        self.out, self.through = None, 0
+        self.out, self.through, self.by, self.tight = None, 0, (), (None, None)
         self.let_go(list(given))
 
     def _is_face(self, points):

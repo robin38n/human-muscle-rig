@@ -376,30 +376,12 @@ def _spans(x, within, move):
     return low - wide, high + wide
 
 
-def _paired(one, other, same, on):
-    """`_overlapping` of two sets of boxes (lowest, highest, points), in the same order. Bone against bone is not looked
-    at at all: where bones lie in each other their many small faces took most of the search."""
-    a, b = (on.rigid[of[:, 0]] > 0 for *_, of in (one, other))
-    if not (a.any() and b.any()):
-        return _overlapping(*one, *other, same, on)
-    of = lambda boxes, some: [np.ascontiguousarray(part[some]) for part in boxes]  # noqa: E731
-    a, hard_a, b, hard_b = (np.flatnonzero(q) for q in (~a, a, ~b, b))
-    found = [(a, b, _overlapping(*of(one, a), *of(other, b), same, on))]
-    turned = _overlapping(*of(other, hard_b), *of(one, a), False, on)  # the grid is that of the few soft ones
-    found.append((a, hard_b, turned[:, ::-1]))
-    if not same:
-        found.append((hard_a, b, _overlapping(*of(one, hard_a), *of(other, b), False, on)))
-    found = np.concatenate([np.stack([p[own[:, 0]], q[own[:, 1]]], axis=1) for p, q, own in found])
-    found = np.sort(found, axis=1) if same else found
-    return np.ascontiguousarray(found[np.lexsort((found[:, 1], found[:, 0]))])
-
-
 def _near(on, low, high):
     used = np.flatnonzero(on.area > 0)[:, None]
     points, faces, edges = (_boxes(low, high, of) for of in (used, on.faces, on.edges))
     out, gone = [], on.covered()
     for (one, other), same in (((points, faces), False), ((edges, edges), True)):
-        found = _paired(one, other, same, on)
+        found = _overlapping(*one, *other, same, on)
         if gone is not None:
             a, b = (gone[1], gone[1]) if same else (gone[0][used[:, 0]], gone[2])
             found = found[~(a[found[:, 0]] | b[found[:, 1]])]

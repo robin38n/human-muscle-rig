@@ -99,12 +99,16 @@ ends:
 # Muscles that come from one tendon and from the septa between them: near it they are grown together and do not slide on
 # each other, so where two of a group lie on each other within so many metres of the middle of their origin they are one.
 # That they are is known of any body; how far down it goes is not known of this figure and set by judgement, a quarter of
-# the forearm.
+# the forearm. The parts of one muscle are one all over: they are parts for the sake of what an app shows, and with the
+# arm drawn back those of the deltoid stood apart over the joint.
 grown:
   flexors: {from: humerus, within: 0.06, muscles: [pronator_teres, flexor_carpi_radialis, palmaris_longus,
                                                    flexor_digitorum_superficialis, flexor_carpi_ulnaris]}
   extensors: {from: humerus, within: 0.06, muscles: [extensor_carpi_radialis_brevis, extensor_digitorum,
                                                      extensor_carpi_ulnaris]}
+  deltoid: {muscles: [deltoid_anterior, deltoid_lateral, deltoid_posterior]}
+  pectoralis_major: {muscles: [pectoralis_major_clavicular, pectoralis_major_sternocostal, pectoralis_major_abdominal]}
+  trapezius: {muscles: [trapezius_upper, trapezius_middle, trapezius_lower]}
 
 # Sleeves of deep fascia round the muscles of a segment (pipeline/tissue/wrap.py), from one share of the way between two
 # joints to another, `held` to the bone at their rims, or along its edge as that of the forearm is to the back of the
@@ -113,6 +117,7 @@ grown:
 wraps:
   upper_arm: {along: [upper_arm, forearm], from: 0.25, to: 0.86, bone: humerus, held: rims}
   forearm: {along: [forearm, hand], from: 0.08, to: 0.90, bone: ulna, held: edge}
+  thigh: {along: [thigh, shin], from: 0.22, to: 0.84, bone: femur, held: rims}
 
 # The regions, each worked out as one: `soft` muscles and tendons whole, all of them that touch where it bends, round
 # the `bones` that carry them, with `wraps` from above. `beside` are the soft structures next to them that none of its
@@ -201,7 +206,7 @@ regions:
     beside: [external_oblique, internal_oblique, transversus_abdominis, rectus_abdominis, quadratus_lumborum,
              erector_spinae, latissimus_dorsi, biceps_femoris_short, gastrocnemius_medial, gastrocnemius_lateral,
              popliteus]
-    wraps: []
+    wraps: [thigh]
     side: 0.012
     turns: [thigh.flexion, thigh.abduction, thigh.rotation]
     pilot: []

@@ -77,21 +77,28 @@ def stretch(sheet, P, stiffness=True, project=True):
     gradient = np.einsum("f,fij,faj->fai", scale, F - S, N)
     if not stiffness:
         return energy, gradient, None
-    A = np.zeros((len(F), 3, 2, 3, 2))
-    for k in range(3):
-        for m in range(2):
-            dF = np.zeros((3, 2))
-            dF[k, m] = 1
-            dC = np.swapaxes(F, 1, 2) @ dF
-            dC = dC + np.swapaxes(dC, 1, 2)
-            turned = back @ dC @ back
-            grown = np.einsum("fij,fji->f", back, dC)[:, None, None]
-            A[:, :, :, k, m] = dF - (dF @ back - F @ turned) / D[:, None, None] + S * grown
-    A = A.reshape(-1, 6, 6)
+    n = len(F)
+    FB = F @ back  # (n, 3, 2)
+    FBF = FB @ np.swapaxes(F, 1, 2)  # (n, 3, 3)
+    invD = (1 / D)[:, None, None, None, None]
+    eye3, eye2 = np.eye(3)[None, :, None, :, None], np.eye(2)[None, None, :, None, :]
+    B_ = back[:, None, :, None, :]
+    A = (
+        eye3 * (eye2 - B_ * invD)
+        + (
+            FBF[:, :, None, :, None] * B_
+            + FB[:, :, None, None, :] * np.swapaxes(FB, 1, 2)[:, None, :, :, None]
+            + 2 * FB[:, :, :, None, None] * FB[:, None, None, :, :]
+        )
+        * invD
+    )
+    A = A.reshape(n, 6, 6)
+    Nt = np.swapaxes(N, 1, 2)  # (n, 2, 3)
 
     def carried(A):
-        K = np.einsum("f,fijkl,faj,fbl->faibk", scale, A.reshape(-1, 3, 2, 3, 2), N, N, optimize=True)
-        return K.reshape(-1, 9, 9)
+        T = (N[:, None] @ A.reshape(n, 3, 2, 6)).reshape(n, 27, 2)
+        K = (T @ Nt).reshape(n, 3, 3, 3, 3).transpose(0, 2, 1, 4, 3).reshape(n, 9, 9)
+        return scale[:, None, None] * K
 
     if project is None:
         return energy, gradient, (carried(law.positive(A)), carried(A))

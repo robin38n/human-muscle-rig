@@ -43,7 +43,8 @@ def judge(own, place):
         off.append(_percentile(np.abs(J[a:b][flesh] - 1), w[a:b][flesh], 0.99))
         least.append(float(J[a:b][on].min()))
     through = measure.crossings(s.on, P)  # what is asked for contact and still passes through
-    joints = expel.at_joints(s.on, P, through)  # told apart: where bones lie in each other there is no room for flesh
+    # told apart: where bones lie in each other, or all but do, there is no room for flesh
+    joints = expel.at_joints(s.on, P, through, s.yields, own.shut(T, "parted"), own.shut(T, "tight"))
     crossed = measure.between(s.on, through[~joints])
     every = [b.name for b in [*s.softs, *s.bones]]
     worst = lambda values: int(np.argmax(np.abs(values)))  # noqa: E731
@@ -189,13 +190,15 @@ def shown(name, m, log=print):
     every = [b.name for b in [*s.softs, *s.bones]]
     rest = {key: _posed(own, figure, (0.0,) * len(own.turns)) for key, figure in (("before", before), ("now", m))}
     for angles in sorted({p.angles for p in found.values()}):
-        s.cover(own.shut(own.matrices(angles)))
+        T = own.matrices(angles)
+        s.cover(own.shut(T))
+        room = own.shut(T, "parted"), own.shut(T, "tight")
         for key, figure in (("before", before), ("now", m)):
             P = _posed(own, figure, angles)
             volumes = (measure.volumes(s.on, q, count)[: len(own.names)] for q in (P, rest[key]))
             kept = np.divide(*volumes) - 1
             through = measure.crossings(s.on, np.where(np.isnan(P), 1e3, P))
-            through = through[~expel.at_joints(s.on, P, through)]
+            through = through[~expel.at_joints(s.on, P, through, s.yields, *room)]
             pairs = {pair: n for pair, n in measure.between(s.on, through).items() if not set(pair) & set(sleeves)}
             deep = {pair: d for pair, d in measure.depths(s.on, P, through).items() if not set(pair) & set(sleeves)}
             worst, k = max(deep, key=deep.get, default=None), int(np.abs(kept).argmax())

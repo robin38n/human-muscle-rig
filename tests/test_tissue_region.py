@@ -182,6 +182,10 @@ def test_muscles_of_one_tendon_are_one_near_their_origin_and_slide_further_down(
         V = sides[one][0][points]
         assert 0.02 < V[:, 1].max() <= 0.03 and np.ptp(V[:, 0]) == 0  # of each the side that lies on the other
     assert not region._grown(types.SimpleNamespace(soft=sides), ["a"], ends)
+    group = {"muscles": ["a", "b"]}  # parts of one muscle are one all along
+    monkeypatch.setattr(anatomy, "table", lambda: {"grown": {"both": group}})
+    grown = region._grown(types.SimpleNamespace(soft=sides), ["a", "b"], {})
+    assert all(sides[one][0][points][:, 1].max() == pytest.approx(0.1) for (one, _), points in grown.items())
 
 
 def test_an_end_that_the_table_names_and_nothing_holds_is_told(monkeypatch):
@@ -215,7 +219,8 @@ def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and
     on.bare = region.Region.shut(own, T)
     flat = np.ptp(points[on.faces][:, :, 2], axis=1) == 0
     level = points[on.faces][:, :, 2].mean(1)
-    assert np.array_equal(on.bare, flat & ((np.abs(level - 0.02) < 1e-9) | (np.abs(level - 0.021) < 1e-9)))
+    facing = flat & ((np.abs(level - 0.02) < 1e-9) | (np.abs(level - 0.021) < 1e-9))
+    assert np.array_equal(on.bare, facing)
     gone, edges, _ = on.covered()
     inner = ((points[:, :2] > 0.001) & (points[:, :2] < 0.039)).all(1)
     between = (points[:, 2] > 0.019) & (points[:, 2] < 0.022)
@@ -231,6 +236,13 @@ def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and
     T[1, 2, 3] = 0.003  # they part
     on.bare = region.Region.shut(own, T)
     assert on.covered() is None
+    T[1, 2, 3] = 0.002  # on the way they are not asked for again yet, and two that would give are still closed
+    assert not region.Region.shut(own, T).any()
+    assert np.array_equal(region.Region.shut(own, T, "parted"), facing)
+    assert region.Region.shut(own, T, "tight").sum() > facing.sum()
+    system.bones = [equilibrium.Bone(f"beside/{one.name}", one.V, one.F) for one in solid]
+    half.bones, own.bones = {f"beside/{name}": mesh for name, mesh in half.bones.items()}, ["beside/low", "beside/high"]
+    assert np.array_equal(region.Region.shut(own, T), facing)
 
 
 def test_flesh_where_bones_close_on_each_other_gives_way_and_the_rest_does_not():

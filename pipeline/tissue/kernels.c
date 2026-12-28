@@ -1232,10 +1232,10 @@ typedef struct {
 typedef struct {
     const double *lowA, *highA, *lowB, *highB;
     const int64_t *A, *B, *body, *rigid, *tied;
-    int na, nb, same, ties;
+    int na, nb, same, ties, has_softB;
     int64_t many;
-    double origin[3], cell;
-    int64_t shape[3], *start, *held;
+    double origin[3], end[3], softB_low[3], softB_high[3], cell;
+    int64_t shape[3], *start, *mid, *held;
     listed *lists;
     atomic_int failed;
     meeting all;
@@ -1253,20 +1253,28 @@ static void reached(const double *low, const double *high, const double *origin,
     }
 }
 
-static int kept_apart(const searching *q, const int64_t *pa, const int64_t *pb)
+static inline int kept_apart(const searching *q, const int64_t *pa, const int64_t *pb)
 {
-    int out = 0;
-    if (q->body[pa[0]] == q->body[pb[0]])
+    int64_t ba = q->body[pa[0]], bb = q->body[pb[0]];
+    if (ba == bb)
         for (int i = 0; i < q->na; i++)
             for (int j = 0; j < q->nb; j++)
-                out |= pa[i] == pb[j];
-    for (int n = 0; n < q->ties; n++) {
-        for (int i = 0; i < q->na; i++)
-            out |= q->tied[q->ties * pa[i] + n] == q->body[pb[0]];
-        for (int j = 0; j < q->nb; j++)
-            out |= q->tied[q->ties * pb[j] + n] == q->body[pa[0]];
+                if (pa[i] == pb[j])
+                    return 1;
+    int ties = q->ties;
+    for (int i = 0; i < q->na; i++) {
+        const int64_t *ta = q->tied + ties * pa[i];
+        for (int n = 0; n < ties; n++)
+            if (ta[n] == bb)
+                return 1;
     }
-    return out;
+    for (int j = 0; j < q->nb; j++) {
+        const int64_t *tb = q->tied + ties * pb[j];
+        for (int n = 0; n < ties; n++)
+            if (tb[n] == ba)
+                return 1;
+    }
+    return 0;
 }
 
 static void searched(void *with, int me)
@@ -1280,23 +1288,41 @@ static void searched(void *with, int me)
             const double *la = q->lowA + 3 * n, *ha = q->highA + 3 * n;
             const int64_t *pa = q->A + q->na * n;
             int64_t before = l.count, held = q->rigid[pa[0]];
+            if (q->same) {
+                if (held)
+                    continue;
+                if (la[0] > q->end[0] || la[1] > q->end[1] || la[2] > q->end[2] || ha[0] < q->origin[0] ||
+                    ha[1] < q->origin[1] || ha[2] < q->origin[2])
+                    continue;
+            } else if (held) {
+                if (!q->has_softB || la[0] > q->softB_high[0] || la[1] > q->softB_high[1] || la[2] > q->softB_high[2] ||
+                    ha[0] < q->softB_low[0] || ha[1] < q->softB_low[1] || ha[2] < q->softB_low[2])
+                    continue;
+            } else if (la[0] > q->end[0] || la[1] > q->end[1] || la[2] > q->end[2] || ha[0] < q->origin[0] ||
+                       ha[1] < q->origin[1] || ha[2] < q->origin[2])
+                continue;
             reached(la, ha, q->origin, q->cell, q->shape, a, b);
             for (int64_t i = a[0]; i <= b[0]; i++)
                 for (int64_t j = a[1]; j <= b[1]; j++)
                     for (int64_t k = a[2]; k <= b[2]; k++) {
                         int64_t at = (i * q->shape[1] + j) * q->shape[2] + k;
-                        for (int64_t h = q->start[at]; h < q->start[at + 1]; h++) {
+                        int64_t mid_h = q->mid[at], end_h = held ? mid_h : q->start[at + 1];
+                        for (int64_t h = q->start[at]; h < end_h; h++) {
                             int64_t m = q->held[h];
+                            if (q->same && h < mid_h && m <= n)
+                                continue;
                             const double *lb = q->lowB + 3 * m, *hb = q->highB + 3 * m;
+                            if (la[0] > hb[0] || la[1] > hb[1] || la[2] > hb[2] || ha[0] < lb[0] ||
+                                ha[1] < lb[1] || ha[2] < lb[2])
+                                continue;
                             const int64_t *pb = q->B + q->nb * m;
-                            if ((q->same && m <= n) || la[0] > hb[0] || la[1] > hb[1] || la[2] > hb[2] || ha[0] < lb[0] ||
-                                ha[1] < lb[1] || ha[2] < lb[2] || (held && q->rigid[pb[0]]))
+                            if (kept_apart(q, pa, pb))
                                 continue;
                             /* the pair counts in the cell where the common box begins, and in no other */
                             double corner[3] = {fmax(la[0], lb[0]), fmax(la[1], lb[1]), fmax(la[2], lb[2])};
                             int64_t c[3], d[3];
                             reached(corner, corner, q->origin, q->cell, q->shape, c, d);
-                            if (c[0] != i || c[1] != j || c[2] != k || kept_apart(q, pa, pb))
+                            if (c[0] != i || c[1] != j || c[2] != k)
                                 continue;
                             if (l.count == l.room) {
                                 int64_t *more = realloc(l.at, (size_t)(l.room = 2 * l.room + 256) * 2 * sizeof *more);
@@ -1307,15 +1333,22 @@ static void searched(void *with, int me)
                                 }
                                 l.at = more;
                             }
-                            l.at[2 * l.count] = n;
-                            l.at[2 * l.count++ + 1] = m;
+                            if (q->same && m < n) {
+                                l.at[2 * l.count] = m;
+                                l.at[2 * l.count++ + 1] = n;
+                            } else {
+                                l.at[2 * l.count] = n;
+                                l.at[2 * l.count++ + 1] = m;
+                            }
                         }
                     }
-            for (int64_t i = before + 1; i < l.count; i++) { /* the few it has, in order */
-                int64_t m = l.at[2 * i + 1], j = i;
-                for (; j > before && l.at[2 * j - 1] > m; j--)
-                    l.at[2 * j + 1] = l.at[2 * j - 1];
-                l.at[2 * j + 1] = m;
+            if (!q->same) {
+                for (int64_t i = before + 1; i < l.count; i++) { /* the few it has, in order */
+                    int64_t m = l.at[2 * i + 1], j = i;
+                    for (; j > before && l.at[2 * j - 1] > m; j--)
+                        l.at[2 * j + 1] = l.at[2 * j - 1];
+                    l.at[2 * j + 1] = m;
+                }
             }
         }
         q->lists[g] = l;
@@ -1333,64 +1366,200 @@ int64_t overlaps(int threads, const double *lowA, const double *highA, const int
 {
     searching q = {.lowA = lowA, .highA = highA, .lowB = lowB, .highB = highB, .A = A, .B = B, .body = body, .rigid = rigid,
                    .tied = tied, .na = na, .nb = nb, .same = same, .ties = ties, .many = many};
-    double end[3];
-    int64_t cells_ = 1, total = -1, groups = (many + GROUP - 1) / GROUP, a[3], b[3];
+    double softA_low[3] = {INFINITY, INFINITY, INFINITY}, softA_high[3] = {-INFINITY, -INFINITY, -INFINITY};
+    int has_softA = 0;
+    int64_t cells_ = 1, total = -1, activeB = 0, groups = (many + GROUP - 1) / GROUP, a[3], b[3];
     if (!many || !count)
         return 0;
     for (int i = 0; i < 3; i++) {
-        q.origin[i] = INFINITY;
-        end[i] = -INFINITY;
-        for (int64_t n = 0; n < count; n++) {
-            q.origin[i] = fmin(q.origin[i], lowB[3 * n + i]);
-            end[i] = fmax(end[i], highB[3 * n + i]);
+        q.origin[i] = q.softB_low[i] = INFINITY;
+        q.end[i] = q.softB_high[i] = -INFINITY;
+    }
+    for (int64_t n = 0; n < many; n++)
+        if (!rigid[A[na * n]]) {
+            has_softA = 1;
+            for (int i = 0; i < 3; i++) {
+                softA_low[i] = fmin(softA_low[i], lowA[3 * n + i]);
+                softA_high[i] = fmax(softA_high[i], highA[3 * n + i]);
+            }
         }
+    if (same) {
+        q.has_softB = has_softA;
+        memcpy(q.softB_low, softA_low, sizeof softA_low);
+        memcpy(q.softB_high, softA_high, sizeof softA_high);
+    } else {
+        for (int64_t n = 0; n < count; n++)
+            if (!rigid[B[nb * n]]) {
+                q.has_softB = 1;
+                for (int i = 0; i < 3; i++) {
+                    q.softB_low[i] = fmin(q.softB_low[i], lowB[3 * n + i]);
+                    q.softB_high[i] = fmax(q.softB_high[i], highB[3 * n + i]);
+                }
+            }
+    }
+    if (!has_softA && !q.has_softB)
+        return 0;
+    unsigned char *useB = malloc((size_t)(count + 1));
+    if (!useB)
+        return -1;
+    for (int64_t n = 0; n < count; n++) {
+        const double *lb = lowB + 3 * n, *hb = highB + 3 * n;
+        unsigned char kind = 0;
+        if (!rigid[B[nb * n]])
+            kind = 1;
+        else if (has_softA && lb[0] <= softA_high[0] && lb[1] <= softA_high[1] && lb[2] <= softA_high[2] &&
+                 hb[0] >= softA_low[0] && hb[1] >= softA_low[1] && hb[2] >= softA_low[2])
+            kind = 2;
+        useB[n] = kind;
+        if (kind) {
+            activeB++;
+            for (int i = 0; i < 3; i++) {
+                q.origin[i] = fmin(q.origin[i], lb[i]);
+                q.end[i] = fmax(q.end[i], hb[i]);
+            }
+        }
+    }
+    if (!activeB) {
+        free(useB);
+        return 0;
     }
     for (q.cell = wide;; q.cell *= 1.25) { /* few cells for each box: to clear and to pass over the empty ones takes time */
         cells_ = 1;
         for (int i = 0; i < 3; i++)
-            cells_ *= q.shape[i] = (int64_t)floor((end[i] - q.origin[i]) / q.cell) + 1;
-        if (cells_ <= 4 * count + 4096)
+            cells_ *= q.shape[i] = (int64_t)floor((q.end[i] - q.origin[i]) / q.cell) + 1;
+        if (cells_ <= 4 * activeB + 4096)
             break;
     }
     q.start = calloc(cells_ + 2, sizeof *q.start);
+    q.mid = calloc(cells_ + 1, sizeof *q.mid);
     q.lists = calloc(groups, sizeof *q.lists);
-    for (int pass = 0; pass < 2 && q.start && q.lists; pass++) {
+    unsigned char *cell_softA = has_softA ? calloc((size_t)cells_, 1) : 0;
+    int64_t *pos = 0;
+    if (q.start && q.mid && q.lists && (!has_softA || cell_softA)) {
+        if (has_softA) {
+            for (int64_t n = 0; n < many; n++) {
+                if (rigid[A[na * n]])
+                    continue;
+                reached(lowA + 3 * n, highA + 3 * n, q.origin, q.cell, q.shape, a, b);
+                for (int64_t i = a[0]; i <= b[0]; i++)
+                    for (int64_t j = a[1]; j <= b[1]; j++) {
+                        unsigned char *row = cell_softA + (i * q.shape[1] + j) * q.shape[2];
+                        if (a[2] <= b[2])
+                            memset(row + a[2], 1, (size_t)(b[2] - a[2] + 1));
+                    }
+            }
+        }
         for (int64_t n = 0; n < count; n++) {
+            unsigned char kind = useB[n];
+            if (!kind)
+                continue;
             reached(lowB + 3 * n, highB + 3 * n, q.origin, q.cell, q.shape, a, b);
             for (int64_t i = a[0]; i <= b[0]; i++)
                 for (int64_t j = a[1]; j <= b[1]; j++)
                     for (int64_t k = a[2]; k <= b[2]; k++) {
                         int64_t at = (i * q.shape[1] + j) * q.shape[2] + k;
-                        if (pass)
-                            q.held[q.start[at + 1]++] = n;
-                        else
-                            q.start[at + 2]++;
+                        if (kind == 1)
+                            q.mid[at]++;
+                        else if (cell_softA[at])
+                            q.start[at + 1]++;
                     }
         }
-        if (pass)
-            break;
-        for (int64_t i = 0; i < cells_; i++)
-            q.start[i + 2] += q.start[i + 1];
-        q.held = malloc((size_t)(q.start[cells_ + 1] + 1) * sizeof *q.held);
-        if (!q.held)
-            break;
+        int64_t acc = 0;
+        for (int64_t i = 0; i < cells_; i++) {
+            int64_t sc = q.mid[i], rc = q.start[i + 1];
+            q.start[i] = acc;
+            q.mid[i] = acc + sc;
+            acc += sc + rc;
+        }
+        q.start[cells_] = acc;
+        q.held = malloc((size_t)(acc + 1) * sizeof *q.held);
+        pos = malloc((size_t)(2 * cells_ + 2) * sizeof *pos);
+        if (q.held && pos) {
+            for (int64_t i = 0; i < cells_; i++) {
+                pos[2 * i] = q.start[i];
+                pos[2 * i + 1] = q.mid[i];
+            }
+            for (int64_t n = 0; n < count; n++) {
+                unsigned char kind = useB[n];
+                if (!kind)
+                    continue;
+                reached(lowB + 3 * n, highB + 3 * n, q.origin, q.cell, q.shape, a, b);
+                for (int64_t i = a[0]; i <= b[0]; i++)
+                    for (int64_t j = a[1]; j <= b[1]; j++)
+                        for (int64_t k = a[2]; k <= b[2]; k++) {
+                            int64_t at = (i * q.shape[1] + j) * q.shape[2] + k;
+                            if (kind == 1)
+                                q.held[pos[2 * at]++] = n;
+                            else if (cell_softA[at])
+                                q.held[pos[2 * at + 1]++] = n;
+                        }
+            }
+        } else {
+            free(q.held);
+            q.held = 0;
+        }
     }
+    free(cell_softA);
+    free(pos);
+    free(useB);
     if (q.held) {
         threads = q.all.all = taken_pool(many < 2 * GROUP ? 1 : threads);
         together(threads, searched, &q);
         total = 0;
-        for (int64_t g = 0; g < groups; g++) {
-            if (total + q.lists[g].count <= room)
-                memcpy(out + 2 * total, q.lists[g].at, (size_t)q.lists[g].count * 2 * sizeof *out);
+        for (int64_t g = 0; g < groups; g++)
             total += q.lists[g].count;
-        }
         if (atomic_load(&q.failed))
             total = -1;
+        else if (total <= room && total > 0) {
+            if (!same) {
+                int64_t cur = 0;
+                for (int64_t g = 0; g < groups; g++) {
+                    memcpy(out + 2 * cur, q.lists[g].at, (size_t)q.lists[g].count * 2 * sizeof *out);
+                    cur += q.lists[g].count;
+                }
+            } else {
+                int64_t *off = calloc((size_t)(many + 1), sizeof *off);
+                int64_t *cur = malloc((size_t)(many + 1) * sizeof *cur);
+                if (!off || !cur) {
+                    total = -1;
+                } else {
+                    for (int64_t g = 0; g < groups; g++) {
+                        const int64_t *p = q.lists[g].at;
+                        for (int64_t k = 0; k < q.lists[g].count; k++)
+                            off[p[2 * k] + 1]++;
+                    }
+                    for (int64_t i = 0; i < many; i++)
+                        off[i + 1] += off[i];
+                    memcpy(cur, off, (size_t)(many + 1) * sizeof *cur);
+                    for (int64_t g = 0; g < groups; g++) {
+                        const int64_t *p = q.lists[g].at;
+                        for (int64_t k = 0; k < q.lists[g].count; k++) {
+                            int64_t u = p[2 * k], v = p[2 * k + 1];
+                            int64_t dst = cur[u]++;
+                            out[2 * dst] = u;
+                            out[2 * dst + 1] = v;
+                        }
+                    }
+                    for (int64_t u = 0; u < many; u++) {
+                        int64_t s0 = off[u], s1 = off[u + 1];
+                        for (int64_t i = s0 + 1; i < s1; i++) {
+                            int64_t v = out[2 * i + 1], j = i;
+                            for (; j > s0 && out[2 * j - 1] > v; j--)
+                                out[2 * j + 1] = out[2 * j - 1];
+                            out[2 * j + 1] = v;
+                        }
+                    }
+                }
+                free(off);
+                free(cur);
+            }
+        }
     }
     for (int64_t g = 0; q.lists && g < groups; g++)
         free(q.lists[g].at);
     free(q.lists);
     free(q.start);
+    free(q.mid);
     free(q.held);
     return total;
 }

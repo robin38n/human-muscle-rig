@@ -55,65 +55,82 @@ class Out:
         return replace(self, pairs=np.ascontiguousarray(number[self.pairs[own]]), **its) if own.any() else None
 
 
-def places(on, P, late, closed, stress):
+def places(on, P, late, closed, stress, by=()):
     """The places to be drawn out (Out) of the bones' faces `late` (f,), which are left out of the contact though no
     other bone lies over them any more, with the points at P; None for none. What is nearer by STAYS to a face that is
-    still `closed` (f,) stays where it is. `stress`: Pa, of the contact where it begins to press."""
-    if not late.any():
-        return None
-    lowest, highest, _ = touch._boxes(P, P, on.faces)
-    some = touch.around(lowest[late] - ROOM, highest[late] + ROOM, lowest, highest, CELL)
-    some &= on.rigid[on.faces[:, 0]] == 0
-    i, j = np.array([(i, j) for i in range(SIDE + 1) for j in range(SIDE + 1 - i)]).T
-    shares, out = np.stack([SIDE - i - j, i, j], axis=1) / SIDE, []
-    for b in np.unique(on.body[on.faces[late, 0]]):
-        its = on.body[on.faces[:, 0]] == b
-        soft = np.flatnonzero(some & ~(on.tied[on.faces] == b).any((1, 2)))
-        corners = P[on.faces[soft]]
-        Q = np.einsum("sk,fki->fsi", shares, corners).reshape(-1, 3)
-        face, place = np.repeat(np.arange(len(soft)), len(shares)), np.tile(np.arange(len(shares)), len(soft))
-        low, high = lowest[late & its].min(0) - ROOM, highest[late & its].max(0) + ROOM
-        near = np.flatnonzero(((Q > low) & (Q < high)).all(1))
-        open_, shut = np.flatnonzero(late & its), np.flatnonzero(closed & its)
-        if not len(near):
-            continue
-        far, to, of = _nearest(Q[near], P, on.faces[open_])
-        goes = far < ROOM
-        if len(shut):
-            goes &= _nearest(Q[near], P, on.faces[shut])[0] + STAYS >= far
-        near, far, to, of = (a[goes] for a in (near, far, to, of))
-        inside = measure.winding(Q[near], P, on.faces[its]) > 0.5
-        due = inside | (far < CLEAR)
-        near, far, to, of, inside = (a[due] for a in (near, far, to, of, inside))
-        if not len(near):
-            continue
-        T = P[on.faces[open_[of]]]
-        flat = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
-        flat /= np.maximum(np.linalg.norm(flat, axis=1, keepdims=True), 1e-300)
-        ways = np.where(inside[:, None], to - Q[near], Q[near] - to) / np.maximum(far, 1e-300)[:, None]
-        ways = np.where((far > 1e-6)[:, None], ways, flat)
-        now = np.einsum("ni,ni->n", Q[near], ways)
-        levels = np.minimum(np.einsum("ni,ni->n", to, ways) + CLEAR, now + STEP)
-        area = np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1) / 2
-        pairs = np.concatenate([on.faces[soft[face[near]]], on.faces[open_[of], :1]], axis=1)
-        own = np.concatenate([shares[place[near]], np.full((len(near), 1), -1.0)], axis=1)
-        out.append((pairs, own, ways, levels, area[face[near]] / len(shares) * stress / CLEAR))
+    still `closed` (f,) stays where it is. `stress`: Pa, of the contact where it begins to press. `by`: [(points,
+    number of a bone)] of flesh that is let go past a bone: it is drawn out through every face that is not closed."""
+    soft, body, asked = on.rigid[on.faces[:, 0]] == 0, on.body[on.faces[:, 0]], []  # (bone, flesh, where it gets out)
+    if late.any():
+        lowest, highest, _ = touch._boxes(P, P, on.faces)
+        some = touch.around(lowest[late] - ROOM, highest[late] + ROOM, lowest, highest, CELL)
+        for b in np.unique(body[late]):
+            asked.append((b, some & soft & ~(on.tied[on.faces] == b).any((1, 2)), late & (body == b)))
+    for b in {b for _, b in by}:
+        let = np.zeros(len(P), bool)
+        let[np.concatenate([points for points, other in by if other == b])] = True
+        fixed = (on.tied[on.faces] == b).any(2) & ~let[on.faces]
+        asked.append((b, soft & let[on.faces].any(1) & ~fixed.any(1), (body == b) & ~closed))
+    out = [_drawn(on, P, own, body == b, open_, closed & (body == b), stress) for b, own, open_ in asked]
+    out = [one for one in out if one is not None]
     return Out(*(np.ascontiguousarray(np.concatenate(q)) for q in zip(*out))) if out else None
 
 
-def at_joints(on, P, found):
-    """(n,) which of the crossings `found` (measure.crossings) are of flesh with a bone within RIM of its closed faces,
-    those that are `bare`."""
+def _drawn(on, P, own, bone, open_, shut, stress):
+    """What an Out holds of the faces `own` (f,) of flesh that lie in a `bone` (f,), on their way through those of its
+    faces that are `open_` (f,), None for none."""
+    i, j = np.array([(i, j) for i in range(SIDE + 1) for j in range(SIDE + 1 - i)]).T
+    shares = np.stack([SIDE - i - j, i, j], axis=1) / SIDE
+    own, open_, shut = (np.flatnonzero(q) for q in (own, open_, shut))
+    if not len(own) or not len(open_):
+        return None
+    corners, ends = P[on.faces[own]], P[on.faces[open_]].reshape(-1, 3)
+    Q = np.einsum("sk,fki->fsi", shares, corners).reshape(-1, 3)
+    face, place = np.repeat(np.arange(len(own)), len(shares)), np.tile(np.arange(len(shares)), len(own))
+    near = np.flatnonzero(((Q > ends.min(0) - ROOM) & (Q < ends.max(0) + ROOM)).all(1))
+    if not len(near):
+        return None
+    far, to, of = _nearest(Q[near], P, on.faces[open_])
+    goes = far < ROOM
+    if len(shut):
+        goes &= _nearest(Q[near], P, on.faces[shut])[0] + STAYS >= far
+    near, far, to, of = (a[goes] for a in (near, far, to, of))
+    inside = measure.winding(Q[near], P, on.faces[bone]) > 0.5
+    due = inside | (far < CLEAR)
+    near, far, to, of, inside = (a[due] for a in (near, far, to, of, inside))
+    if not len(near):
+        return None
+    T = P[on.faces[open_[of]]]
+    flat = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+    flat /= np.maximum(np.linalg.norm(flat, axis=1, keepdims=True), 1e-300)
+    ways = np.where(inside[:, None], to - Q[near], Q[near] - to) / np.maximum(far, 1e-300)[:, None]
+    ways = np.where((far > 1e-6)[:, None], ways, flat)
+    now = np.einsum("ni,ni->n", Q[near], ways)
+    levels = np.minimum(np.einsum("ni,ni->n", to, ways) + CLEAR, now + STEP)
+    area = np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1) / 2
+    pairs = np.concatenate([on.faces[own[face[near]]], on.faces[open_[of], :1]], axis=1)
+    held = np.concatenate([shares[place[near]], np.full((len(near), 1), -1.0)], axis=1)
+    return pairs, held, ways, levels, area[face[near]] / len(shares) * stress / CLEAR
+
+
+def at_joints(on, P, found, gives=None, parted=None, tight=None):
+    """(n,) which of the crossings `found` (measure.crossings) are of flesh with a bone where there is no room for it:
+    within RIM of the bone's closed faces, those that are `bare`, or of those (f,) near which another bone leaves too
+    little (region.WIDER): the `parted` ones, and for flesh that `gives` (p,) the `tight` ones as well."""
     ours, theirs = on.edges[found[:, 0]], on.faces[found[:, 1]]
     edge = on.rigid[ours[:, 0]] > 0
     at = np.where(edge[:, None], P[ours].mean(1), P[theirs].mean(1))
     bones = np.where(edge, on.body[ours[:, 0]], on.body[theirs[:, 0]])
-    out = np.zeros(len(found), bool)
+    out, soft = np.zeros(len(found), bool), np.zeros(len(found), bool)
+    if tight is not None:
+        soft = gives[ours].any(1) | gives[theirs].any(1)
+    shuts = on.bare if parted is None else on.bare | parted
     for b in np.unique(bones[edge | (on.rigid[theirs[:, 0]] > 0)]):
-        shut = on.faces[on.bare & (on.body[on.faces[:, 0]] == b)]
-        if len(shut):
-            its = cKDTree(np.concatenate([P[np.unique(shut)], P[shut].mean(1)]))
-            out[bones == b] = its.query(at[bones == b], distance_upper_bound=RIM)[0] < np.inf
+        for faces, some in ((shuts, bones == b), (tight, (bones == b) & soft)):
+            shut = on.faces[faces & (on.body[on.faces[:, 0]] == b)] if some.any() else ()
+            if len(shut):
+                its = cKDTree(np.concatenate([P[np.unique(shut)], P[shut].mean(1)]))
+                out[some] |= its.query(at[some], distance_upper_bound=RIM)[0] < np.inf
     return out
 
 

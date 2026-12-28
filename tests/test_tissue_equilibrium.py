@@ -273,7 +273,7 @@ def test_bones_that_all_but_meet_are_let_through_the_tissue_and_met_again_as_the
     block.tied = np.where((V[:, 2] < 0.005)[:, None], [1, -1], -1)
     system = equilibrium.System([block], [floor, plate], MU, 0.0005)
 
-    def shut(T):
+    def shut(T, how="closed"):
         """Both plates, once less than 12 mm are between them."""
         return (np.arange(len(system.on.faces)) >= system.first_face[1]) & (0.0204 + T[1, 2, 3] < 0.012)
 
@@ -295,7 +295,7 @@ def test_what_bones_closed_on_is_drawn_out_of_them_as_soon_as_they_part():
     block.tied = np.where((V[:, 2] < 0.005)[:, None], [1, -1], -1)
     system = equilibrium.System([block], [floor, plate], MU, 0.0003)
 
-    def shut(T):
+    def shut(T, how="closed"):
         """Both plates, once less than 18 mm are between them."""
         return (np.arange(len(system.on.faces)) >= system.first_face[1]) & (0.0204 + T[1, 2, 3] < 0.018)
 
@@ -309,6 +309,39 @@ def test_what_bones_closed_on_is_drawn_out_of_them_as_soon_as_they_part():
     assert s == 0.4 and last.settled and system.out is None and not system.on.bare.any()
     assert not len(measure.crossings(system.on, P)) and P[: len(V), 2].max() < 0.0188
     assert np.abs(x - there).max() < 5e-5
+
+
+def test_flesh_that_gives_is_let_go_past_the_bone_it_lies_on_first_and_drawn_out_of_it_again():
+    """Where such flesh bars the way beside a closed cleft it no longer meets the floor it lies on, and only when that
+    was not enough the plate that comes along, both until the place that was asked for."""
+    V, F = box([0.001, 0.001, 0.0005], [0.019, 0.019, 0.0025], (6, 6, 1))
+    floor = equilibrium.Bone("floor", *box([-0.02, -0.02, -0.01], [0.04, 0.04, 0.0], (15, 15, 1)))
+    plate = equilibrium.Bone("plate", *box([-0.021, -0.019, 0.0055], [0.041, 0.042, 0.02], (15, 15, 1)))
+    system = equilibrium.System([soft("block", V, F, 0.005)], [floor, plate], MU, 0.0003)
+    P, x, closed = system.rest.copy(), system.X, np.zeros(len(system.on.faces), bool)
+    move, D, bow = np.zeros_like(x), np.zeros_like(P), np.zeros(len(P))
+    D[system.start[2] : system.start[3], 2] = -0.004  # the plate comes down into the block
+    beds = lambda: {int(b) for b in system.on.tied[: len(V)].ravel() if b > 0}  # noqa: E731
+    before = system.on.tied.copy()
+    assert not system._let_by(x, P, move, D, bow, closed, closed)  # none of it gives
+    system.yields[: len(V)] = True
+    assert not system._let_by(x, P, move, D, bow, closed, closed) and not beds()  # and nowhere has a cleft closed
+    closed[system.first_face[1] :] = True
+    assert system._let_by(x, P, move, D, bow, closed, closed) and beds() == {1}
+    points = system.by[0][0]
+    assert (np.linalg.norm(P[points] - P[points].mean(0), axis=1) < 2 * equilibrium.ROUND).all()
+    assert system._let_by(x, P, move, D, bow, closed, closed) and beds() == {1, 2}
+    system._held_again()
+    assert np.array_equal(system.on.tied, before) and not system.by
+    # what is let by and lies in the floor is drawn up through its faces, but for those that are closed
+    let = np.flatnonzero(V[:, 2] < 0.001)
+    system.on.tied[let, 1] = 1
+    P[: len(V), 2] -= 0.0015
+    out = expel.places(system.on, P, ~closed & closed, ~closed & closed, MU, [(let, 1)])
+    at = np.einsum("nk,nki->ni", out.shares[:, :3], P[out.pairs[:, :3]])
+    assert (at[:, 2] < expel.CLEAR).all() and np.allclose(out.ways, [0, 0, 1], atol=1e-6)
+    assert np.allclose(out.levels, np.minimum(expel.CLEAR, at[:, 2] + expel.STEP))
+    assert expel.places(system.on, P, ~closed & closed, closed, MU, [(let, 1)]) is None
 
 
 def test_the_forces_and_stiffness_of_what_draws_tissue_out_are_those_of_its_energy():
