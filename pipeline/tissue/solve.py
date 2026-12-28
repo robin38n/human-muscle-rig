@@ -32,7 +32,7 @@ TRIES = 2  # ways on which a place is tried
 @dataclass
 class Place:
     angles: tuple  # degrees by the region's turns
-    load: object  # "reference", or as of region.Region.under
+    load: object  # "reference", "passive", or an activation from 0 to 1 (region.Taut)
     x: np.ndarray  # the nodes as they came to rest, or as far as they came
     r: np.ndarray  # (c, 6) the share of its length that the flesh of each element is shortened to by itself there
     report: equilibrium.Report
@@ -93,7 +93,7 @@ def build(name, halves=None, log=print, side=None, spec=None):
     before, half = (anatomy.stilled(one, spec.get("still", {})) for one in halves or rest.load(log=log))
     poses = region.poses_of(spec, "pilot", "fit", "held")
     given = spec["wraps"], spec["turns"], side or spec["side"]
-    return region.build(half, spec["soft"], spec["bones"], poses, *given, log, before)
+    return region.build(half, spec["soft"], spec["bones"], poses, *given, log, before, spec.get("active", ()))
 
 
 def _stamp(own):
@@ -138,8 +138,10 @@ def carried(place, own):
 
 def _key(stamp, own, place, source):
     """Of a place: its region, its way, and the place it began from."""
-    way = own.way(source.id, source.r, place)
-    return kept.key(stamp, source.key, place, [way(q) for q in (0.0, 0.5, 1.0)])
+    way, told = own.way(source.id, source.r, place), ()
+    if place[1] not in ("reference", "passive"):
+        told = region.FULL, own.active
+    return kept.key(stamp, source.key, place, [way(q) for q in (0.0, 0.5, 1.0)], *told)
 
 
 def at_rest(own, load="reference", key=""):
@@ -176,12 +178,11 @@ def reach(own, place, source, key="", before=None, **steps):
     from other numbers, from where it is tried first; `steps`: as `System.follow` takes them, in place of the usual."""
     begin, system, count = time.perf_counter(), own.system, [0, 0]
     way, size = own.way(source.id, source.r, place), max(far(place, source.id), 1e-9)
-    taut, tell, frame = place[1] == "reference", steps.pop("log", None), _frame(own)
+    taut, tell, frame = place[1] != "passive", steps.pop("log", None), _frame(own)
 
     def made(x, load, report):
         report = dataclasses.replace(report, seconds=time.perf_counter() - begin)
-        # what it was told to shorten to, as far as it came on the way there
-        r = load.r if load else (1 - report.at) * source.r + report.at * own.under(place[1])
+        r = load.r if load else (1 - report.at) * source.r + report.at * own.none()
         return Place(*place, x, r, report, list(system.given), source.id, key, frame)
 
     def log(report):
@@ -193,12 +194,12 @@ def reach(own, place, source, key="", before=None, **steps):
         if before is not None and (before := carried(before, own)) is not None:
             system.begin(source.given)
             own.hold(before.r)
-            load = region.Taut(own, before.r, source.angles, place[0]) if taut else None
+            load = region.Taut(own, before.r, source.id, place) if taut else None
             if found := system.again(before.x, own.matrices(place[0]), load):
                 return made(found[0], load, found[1]), f"{found[1].steps} steps from before"
         system.begin(source.given)
         own.hold(source.r)
-        load = region.Taut(own, source.r, source.angles, place[0]) if taut else None
+        load = region.Taut(own, source.r, source.id, place) if taut else None
         usual = {"step": min(FIRST / size, 1.0), "most": min(MOST / size, 1.0), "yielding": True}
         *_, (_, x, report) = system.follow(way, source.x, log=log, load=load, **usual | steps)
         return made(x, load, report), f"{count[0]} places on the way, {count[1]} steps"

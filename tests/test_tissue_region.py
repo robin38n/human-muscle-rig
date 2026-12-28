@@ -10,6 +10,7 @@ from pipeline.tissue import cage, cells, equilibrium, fibres, region
 from .test_tissue_equilibrium import box
 
 LONG, HALF = 0.16, 0.005  # metres, of a bar thin enough to bow out when its ends come together
+BENT = ((0.0,), "reference"), ((90.0,), "reference")  # a way that wakes it
 
 
 @pytest.fixture(scope="module")
@@ -28,7 +29,7 @@ def bar():
     soft = equilibrium.Soft("bar", V, F, body, own.nodes, own.share, own.cell, np.full(len(own.X), -1), bound)
     system = equilibrium.System([soft], bones, region.MU, region.REACH)
     made = region.Region(system, ["bar"], ["low", "high"], None, {"bar": own}, {"bar": way},
-                         evens={"bar": fibres.Even(own, way)}, held={"bar": ([0], [1])})  # fmt: skip
+                         evens={"bar": fibres.Even(own, way)}, held={"bar": ([0], [1])}, active=["bar"])  # fmt: skip
 
     def matrices(angles):
         """The upper bone turns by the only angle; where the ends go is up to the path."""
@@ -51,7 +52,7 @@ def _come_together(share):
 
 def test_flesh_whose_ends_come_together_stays_straight_under_the_reference_load(bar):
     system, bowed, path = bar.system, {}, _come_together(0.15)
-    for load in (None, region.Taut(bar, bar.none(), [0.0], [90.0])):
+    for load in (None, region.Taut(bar, bar.none(), *BENT)):
         system.begin()
         bar.hold(bar.none())
         s, x, last = list(system.follow(path, system.X, step=0.1, load=load))[-1]
@@ -67,7 +68,7 @@ def test_flesh_whose_ends_come_together_stays_straight_under_the_reference_load(
 
 
 def test_flesh_that_is_longer_than_at_rest_does_nothing_by_itself(bar):
-    system, load = bar.system, region.Taut(bar, bar.none(), [0.0], [90.0])
+    system, load = bar.system, region.Taut(bar, bar.none(), *BENT)
     system.begin()
     bar.hold(bar.none())
     *_, (_, x, last) = system.follow(_come_together(-0.1), system.X, step=0.25, load=load)
@@ -76,9 +77,20 @@ def test_flesh_that_is_longer_than_at_rest_does_nothing_by_itself(bar):
     assert load(system.X, 0.1, 1e-3) is not None and load.r.min() > 1 - region.TONE  # and it comes in bit by bit
 
 
-def test_an_activation_shortens_all_flesh_alike(bar):
-    assert np.allclose(bar.under(0.0), 1) and np.allclose(bar.under("passive"), 1)
-    assert np.allclose(bar.under(1.0), region.LEAST) and np.allclose(bar.under(0.5), (1 + region.LEAST) / 2)
+def test_an_activation_shortens_the_muscles_it_is_asked_of_whatever_length_they_have(bar):
+    system, pull, still = bar.system, {}, lambda s: np.tile(np.eye(4), (2, 1, 1))
+    flesh = bar.cages["bar"].kept & bar.fibres["bar"].clear
+    for share in (0.0, 0.5, 1.0):
+        load = region.Taut(bar, bar.none(), ((0.0,), "reference"), ((0.0,), share))
+        system.begin()
+        bar.hold(bar.none())
+        *_, (_, x, last) = system.follow(still, system.X, step=0.25, load=load)
+        assert last.settled and np.allclose(load.r[flesh], 1 - share * (1 - region.FULL))
+        pull[share] = system.reactions(x, still(1.0))["low"][0][1]
+    assert abs(pull[0.0]) < 1e-3 * pull[1.0] and 0.3 < pull[0.5] / pull[1.0] < 0.6
+    bar.active = []  # one it is not asked of stays under the reference load
+    assert not region.Taut(bar, bar.none(), ((0.0,), "reference"), ((0.0,), 1.0)).told
+    bar.active = ["bar"]
 
 
 def test_a_muscle_wakes_as_the_bones_at_its_ends_turn_against_each_other(bar):

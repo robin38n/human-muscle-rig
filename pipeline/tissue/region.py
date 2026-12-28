@@ -43,7 +43,10 @@ SHORTEST, LONGEST = 0.5, 1.6
 # shorter by itself than it is in the tissue, and the degrees of that turn over which this comes in from nothing at
 # rest. So it pulls a little, always as much. Without it a muscle whose ends come together lies bowed and slides about
 TONE, WAKING = 0.03, 30.0
-LEAST = 0.5  # share of its length to which a muscle shortens by itself at most, r_min of specification 3.2
+LEAST = 0.5  # share of its length to which a muscle shortens by itself at most under that load
+# r_min of specification 3.2, the share to which a muscle would shorten at full activation if nothing held it. A
+# technical choice, as nothing tells it for this figure: with the pose held, a belly draws its tendon out by part of that
+FULL = 0.8
 # metres below which two surfaces count as not come apart at rest: the contact would begin at less than half of that,
 # and nothing but steps of its size would bring the bones on
 TOUCHING = 0.00005
@@ -69,6 +72,7 @@ class Region:
     turns: list = field(default_factory=list)  # joint.rotation of the angles its poses are told by
     evens: dict = field(default_factory=dict)  # {structure: its fibres.Even}
     held: dict = field(default_factory=dict)  # {structure: (the numbers of the bones at its origin, at its insertion)}
+    active: list = field(default_factory=list)  # the structures that an activation shortens
 
     def matrices(self, angles):
         """What takes the region's bones from rest to a pose, given by its turns."""
@@ -77,10 +81,6 @@ class Region:
     def none(self):
         """(c, 6) the share of its length that the flesh of each element shortens to by itself where nothing does."""
         return np.ones((int(self.system.first_cell[len(self.names)]), 6))
-
-    def under(self, load):
-        """`none` under "passive", or an activation from 0 to 1, by which all flesh shortens towards LEAST."""
-        return self.none() * (1.0 if load == "passive" else 1 - load * (1 - LEAST))
 
     def reference(self, x, angles):
         """`none` under the declared reference load, in a pose and with the nodes at x: every fibre of a muscle between
@@ -103,13 +103,12 @@ class Region:
 
     def way(self, here, r, there):
         """The path (`System.follow`) from a place (angles by `turns`, load), where the flesh is shortened to `r`, to
-        another: straight between the angles. Under the reference load the tissue itself says on the way how far it
-        shortens (`Taut`), under any other what it is told, and the way there is straight too."""
-        there_r = None if there[1] == "reference" else self.under(there[1])
+        another: straight between the angles. How far the flesh shortens on the way the tissue says itself (`Taut`);
+        "passive" it goes back to its length at rest."""
 
         def at(q):
             T = self.matrices([(1 - q) * a + q * b for a, b in zip(here[0], there[0])])
-            return T if there_r is None else (T, self.shapes((1 - q) * r + q * there_r))
+            return T if there[1] != "passive" else (T, self.shapes((1 - q) * r + q * self.none()))
 
         return at
 
@@ -134,15 +133,24 @@ def _apart(R, ones, others):
 
 
 class Taut:
-    """The reference load along a way between two poses: what `System.follow` asks wherever it has come to."""
+    """The load along a way between two places (angles, load), from where the flesh is shortened to r: what
+    `System.follow` asks wherever it has come to. It is the reference load; under an activation from 0 to 1 the
+    `active` muscles shorten by what that says instead, whatever length they have: towards FULL."""
 
     def __init__(self, own, r, here, there):
-        self.own, self.r, self.here, self.there = own, r, np.array(here, float), np.array(there, float)
+        self.own, self.r, self.here, self.there = own, r, np.array(here[0], float), np.array(there[0], float)
+        self.told, s = [], own.system
+        for k, name in enumerate(own.names if there[1] != "reference" else ()):
+            if name in own.active:
+                at = slice(s.first_cell[k], s.first_cell[k + 1])
+                self.told.append((at, r[at].copy(), 1 - there[1] * (1 - FULL)))
 
     def __call__(self, x, s, still=0.0):
         """(S, a) for the nodes at x and the share s of the way, or None where no element's own length would change by
         more than `still`."""
         r = self.own.reference(x, (1 - s) * self.here + s * self.there)
+        for at, before, after in self.told:
+            r[at] = (1 - s) * before + s * after
         if np.abs(r - self.r).max() <= still:
             return None
         self.r = r
@@ -365,11 +373,11 @@ def _loose(system, names):
     return [name for name, own in zip(names, system.of_soft) if np.isin(piece[own], free).any()]
 
 
-def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print, before=None):
+def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print, before=None, active=()):
     """The Region of these soft structures round the bones `frame` (structure ids), to be moved through `poses` (as in
     rig/motion/), which say how far a muscle has to give between its ends. `wraps`: names of the sleeves in
     rig/tissue.yaml; `turns`: what its poses will be told by; `before`: the half before its muscles were moved apart
-    (rest.py), which says where they lie on what."""
+    (rest.py), which says where they lie on what; `active`: the muscles that an activation shortens."""
     bones = [part for name in frame for part in half.parts(name)]
     sleeves = {}
     for name in wraps:
@@ -485,4 +493,5 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
     unclear = {k: sorted(v) for k, v in unclear.items()}
     evens = {name: fibres.Even(cages[name], ways[name]) for name in names}
     held = _held(half, names, bones)
-    return Region(system, names, bones, half, cages, ways, unclear, bridges, list(sleeves), list(turns), evens, held)
+    return Region(system, names, bones, half, cages, ways, unclear, bridges, list(sleeves), list(turns), evens, held,
+                  list(active))  # fmt: skip
