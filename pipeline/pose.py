@@ -520,11 +520,15 @@ def _near(angle, low, high):
 def _decomposed(axes, q, ends):
     size, found = fit.norm(q), []
     q = tuple(v / size for v in q)
+    # where the first seed ends at the least that two axes leave of q, no other does better
+    least = fit.least(axes, q) if len(axes) == 2 else 0.0
     for used in (3, 4) if len(axes) > 3 else (len(axes),):
         for seed in itertools.product((0.0, -90.0, 90.0), repeat=used):
             theta = [_near(angle, *end) for angle, end in zip(fit.angles(axes[-used:], q, seed), ends[-used:])]
             error = fit.norm(fit.off(axes[-used:], q, theta))
             if error < ROUNDED and all(lo - LEAST <= v <= hi + LEAST for v, (lo, hi) in zip(theta, ends[-used:])):
+                return theta
+            if not found and least > 2 * ROUNDED and error < least + ROUNDED / 2:
                 return theta
             found.append((error, theta))
     least = min(error for error, _ in found)
