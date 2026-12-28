@@ -20,13 +20,18 @@ def _part(layer, mine, name):
     return dataclasses.replace(layer, name=name, F=(np.cumsum(mine) - 1)[F].astype(np.uint32), **arrays)
 
 
+def _still(layer):
+    """A layer without shapes: what no limb's shapes move."""
+    return dataclasses.replace(layer, shapes=None, drive=None, limb=None)
+
+
 def _limbs(layers):
     """The layers, and after them what of them moves with a limb's shapes: {limb_layer: its part}."""
     out, apart = {}, {}
     for name, layer in layers.items():
         limb = np.zeros(len(layer.V), np.uint8) if layer.limb is None else layer.limb
         rest = _part(layer, limb == 0, name) if limb.any() else layer
-        out[name] = dataclasses.replace(rest, shapes=None, drive=None, limb=None)
+        out[name] = _still(rest)
         for k, side in enumerate(forms.limbs()):
             if k and (mine := limb == k).any():
                 part = _part(layer, mine, f"{side}_{name}")
@@ -64,5 +69,5 @@ def complete(full):
 def face(full):
     cells = [i.cell for i in of_face(full.instances)]
     parts = {name: np.isin(layer.cell, cells) for name, layer in full.layers.items()}
-    layers = {FACE + name: _part(full.layers[name], mine, FACE + name) for name, mine in parts.items()}
+    layers = {FACE + name: _still(_part(full.layers[name], mine, FACE + name)) for name, mine in parts.items()}
     return model.Model(full.skeleton, layers)
