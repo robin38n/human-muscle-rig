@@ -139,7 +139,7 @@ def rest(skeleton, layers, local_q, anchor, target, near=(0.0, 0.0, 0.0)):
     world = pose.world_matrices(skeleton, local_q, near)
     c, height = masses.segments(skeleton).centre(world), float(target.point[1])
     held, matrices = anchor._held(skeleton, layers), pose.skin_matrices(skeleton, world)
-    x, y, z = every = np.array([held.along(matrices, axis) for axis in np.eye(3)])
+    x, y, z = every = held.posed(matrices).T
     low = y - y.min()
     squares = ((x - x.min()) / REST_WIDE).astype(int) + 1000 * ((z - z.min()) / REST_WIDE).astype(int)
     lowest = np.full(squares.max() + 1, np.inf)

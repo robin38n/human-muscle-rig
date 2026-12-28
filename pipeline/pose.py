@@ -652,11 +652,23 @@ class Skinned:
 
     def each(self, stack):
         """Positions (n, 3) in each frame of skin matrices (F, J, 4, 4), one after the other."""
-        for k in range(0, len(stack), BLOCK):
-            block = stack[k : k + BLOCK]
-            P = self.blend @ block[:, :, :3].transpose(1, 3, 0, 2).reshape(-1, 3 * len(block))
-            for f in range(len(block)):
-                yield P[:, 3 * f : 3 * f + 3]
+        from . import native  # here, not above: a model would be made anew with what is compiled for the checks
+
+        blend, start = self.blend, 0
+        compiled = native.posed() if blend.indices.dtype == np.int32 else None
+        while start < len(stack):
+            count = min(BLOCK, len(stack) - start)
+            if compiled and count < BLOCK:  # compiled for whole blocks and for single frames
+                count = 1
+            matrices = stack[start : start + count, :, :3].transpose(1, 3, 0, 2).reshape(-1, 3 * count)
+            if compiled:
+                P = np.empty((count, len(self.V), 3))
+                compiled(len(self.V), count, blend.indptr, blend.indices, blend.data, matrices, P)
+                yield from P
+            else:
+                P = blend @ matrices
+                yield from (P[:, 3 * f : 3 * f + 3] for f in range(count))
+            start += count
 
     def skinned(self, some, matrices):
         """Positions of some of the vertices for skin matrices (J, 4, 4), each summed by itself (`skin`)."""

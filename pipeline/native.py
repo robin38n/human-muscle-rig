@@ -1,7 +1,7 @@
 """What takes the checks longest, in C (ADR 4.5): the rays of `rays.looks` (rays.c) and the looks at a muscle that meet
-what it lies on before it (through.c), in a quarter of the time that NumPy takes for them step by step, and the points
-nearest to others (nearest.c), in a fifth of SciPy's. The results are the same, one by one and in the same order
-(tests/test_native.py).
+what it lies on before it (through.c), in a quarter of the time that NumPy takes for them step by step, the points
+nearest to others (nearest.c) and a surface in several frames (posed.c), in a fifth and a third of SciPy's. The results
+are the same, one by one and in the same order (tests/test_native.py).
 
 The machine's C compiler makes each file once and leaves it in .cache/. Without one, everything runs in NumPy and SciPy.
 """
@@ -83,6 +83,12 @@ def through():
     return compiled(
         "through", "through", WHOLE, REALS, WHOLE, WHOLES, WHOLE, REALS, WHOLE, WHOLES, WHOLE, REAL, WHOLES, WHOLES
     )
+
+
+def posed():
+    """What poses the points of a surface in several frames at once (pose.Skinned.each), or None."""
+    small = np.ctypeslib.ndpointer(np.int32, flags="C_CONTIGUOUS")
+    return compiled("posed", "posed", WHOLE, WHOLE, small, small, REALS, REALS, REALS)
 
 
 def search():

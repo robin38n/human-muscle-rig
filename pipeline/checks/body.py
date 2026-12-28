@@ -478,7 +478,6 @@ class Limbs:
         return M, np.einsum("nij,nj->ni", M[:, :3, :3], self.surface.V[vertices]) + M[:, :3, 3]
 
     def _depth(self, P, matrices):
-        P = np.ascontiguousarray(P)
         at, P = P[: len(self.trunk)], P[len(self.trunk) :]
         out = np.zeros(len(P))
         nearest = native.nearest(at, self.order, P, self.reach, self.turn)

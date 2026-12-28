@@ -5,9 +5,10 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pytest
 
-from pipeline import gpu, native, rays
+from pipeline import gpu, native, pose, rays
 from pipeline.checks import body
 
+from .shapes import tiny_model
 from .test_gpu import _scene
 
 needs_compiler = pytest.mark.skipif(native.cast() is None, reason="needs a C compiler")
@@ -62,6 +63,26 @@ def test_the_nearest_points_are_the_nearest_by_hand_and_by_scipy_however_the_poi
             find(points, order, asked, 1.0)
 
 
+def _turned(skeleton, frames):
+    q = np.tile(pose.IDENTITY, (frames, len(skeleton.names), 1)) + 0.4 * np.random.default_rng(7).normal(
+        size=(frames, len(skeleton.names), 4)
+    )
+    q /= np.linalg.norm(q, axis=2, keepdims=True)
+    return pose.skin_matrices(skeleton, pose.world_matrices(skeleton, q))
+
+
+@needs_compiler
+@pytest.mark.parametrize("frames", [1, 3, pose.BLOCK, 2 * pose.BLOCK + 2])
+def test_points_posed_in_c_lie_where_scipy_puts_them(monkeypatch, frames):
+    rng, skeleton = np.random.default_rng(8), tiny_model().skeleton
+    weights = rng.random((500, 3)) * (rng.random((500, 3)) < 0.7)
+    skinned = pose.Skinned(skeleton, rng.random((500, 3)), rng.integers(0, len(skeleton.names), (500, 3)), weights)
+    stack = _turned(skeleton, frames)
+    compiled = np.array(list(skinned.each(stack)))
+    monkeypatch.setattr(native, "posed", lambda: None)
+    assert np.allclose(compiled, list(skinned.each(stack)), rtol=0, atol=1e-14) and len(compiled) == frames
+
+
 @needs_compiler
 def test_the_looks_at_a_muscle_counted_in_c_are_those_that_numpy_counts():
     rng = np.random.default_rng(6)
@@ -93,6 +114,6 @@ def test_without_a_compiler_numpy_casts_and_scipy_searches(monkeypatch):
     monkeypatch.setattr(native, "COMPILE", ("no-such-compiler",))
     monkeypatch.setattr(native, "compiled", native.compiled.__wrapped__)
     V, F = _scene()[0]
-    assert native.cast() is None and native.search() is None and native.through() is None
+    assert not any(find() for find in (native.cast, native.search, native.through, native.posed))
     assert native.nearest(V, native.beside(V), V[:9] + 1e-6, 0.01).tolist() == list(range(9))
     _alike(list(rays.looks(V, F, rays.DIRECTIONS, 0.01)), list(gpu.looks(V, F, rays.DIRECTIONS, 0.01)))

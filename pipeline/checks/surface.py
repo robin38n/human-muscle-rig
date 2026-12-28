@@ -180,7 +180,6 @@ def follower(full, lite):
     def follows(stack):
         out = []
         for P, Q, matrices in zip(full.each(stack), lite.each(stack), stack):
-            P = np.ascontiguousarray(P)
             # none lies farther off than the vertex nearest at rest does now: that rules most out
             most = np.maximum(np.linalg.norm(Q - P[near], axis=1) - rest, rest)
             far = np.sort(np.argpartition(most, -FAR)[-FAR:])
