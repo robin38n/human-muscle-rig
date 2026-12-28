@@ -79,6 +79,30 @@ def test_parts_that_share_a_cube_without_touching_are_not_joined():
     assert len(own.corners) == 2 * len(np.unique(own.low, axis=0))
 
 
+@pytest.mark.parametrize("seed", range(6))
+def test_nothing_in_a_cage_hangs_as_on_a_hinge(seed):
+    """Thin strands that wind across the cubes: held at one end, the stiffness at rest resists every other motion."""
+    rng, ways = np.random.default_rng(seed), []
+    for _ in range(3):
+        at = 0.02 + np.cumsum(rng.normal(size=(9, 3)) * 0.007, axis=0)
+        ways.append(np.concatenate([a + np.linspace(0, 1, 60)[:, None] * (b - a) for a, b in zip(at, at[1:])]))
+        ways.append(np.linspace([0.02, 0.02, 0.02], at[0], 60))
+    V, F = box([0.0161, 0.0162, 0.0163], [0.0239, 0.0237, 0.0238], (2, 2, 2))
+    own = cage.around(V, F, 0.008, also=np.concatenate(ways))
+    m = np.zeros((*own.kept.shape, 3))
+    m[..., 0] = 1
+    stiff = np.zeros((*own.kept.shape, 2))
+    S = law.matrix(np.full(own.kept.shape, MU), m, np.ones(own.kept.shape))
+    bulk = np.full(len(own.corners), 50 * MU)
+    body = cells.Cells(own.X, own.corners, own.filled, S, np.stack([m, m], 2), stiff, bulk, 0.05 * bulk)
+    whole = np.zeros((own.X.size, own.X.size))
+    for corners, part in zip(own.corners, cells.evaluate(body, own.X)[2]):
+        rows = (np.maximum(corners, 0)[:, None] * 3 + np.arange(3)).ravel()
+        whole[np.ix_(rows, rows)] += part
+    values = np.linalg.eigvalsh(whole)
+    assert (values[:6] < 1e-9 * values[-1]).all() and values[6] > 1e-9 * values[-1]  # a rigid body's six, and no more
+
+
 @pytest.fixture(scope="module")
 def pressed():
     """A block that stands fixed on a plate, and a plate that comes down on it and stops 25 % lower."""
@@ -221,3 +245,24 @@ def test_muscle_and_tendon_in_a_row_pull_as_two_springs():
     E = 2 * np.array([soft_, stiff])
     expected = longer / (20 / (E * 4)).sum()
     assert right == pytest.approx(expected, rel=0.005) and left == pytest.approx(-right, rel=0.001)
+
+
+def test_a_bond_holds_its_points_to_the_bone_and_hands_its_force_on():
+    """A block hangs bound between two plates that draw apart: its ends stay within 0.2 mm of their places, and both are
+    pulled alike (specification 2.3 and 4.1)."""
+    V, F = box([0.001, 0.001, 0.0005], [0.029, 0.029, 0.0395], (4, 4, 6))
+    block = soft("block", V, F, 0.01)
+    low, high = V[:, 2] < 0.001, V[:, 2] > 0.039
+    block.bound = np.where(low, 0, np.where(high, 1, -1))
+    block.tied = np.where(low, 1, np.where(high, 2, -1))[:, None]
+    floor = equilibrium.Bone("floor", *box([-0.02, -0.02, -0.01], [0.05, 0.05, 0.0], (2, 2, 1)))
+    plate = equilibrium.Bone("plate", *box([-0.02, -0.02, 0.04], [0.05, 0.05, 0.05], (2, 2, 1)))
+    system = equilibrium.System([block], [floor, plate], MU, 0.0003)
+    path = moved((0, 0, 0), (0.004, 0, 0.008))
+    s, x, last = list(system.follow(path, system.X, step=0.25, most=0.5))[-1]
+    assert s == 1.0 and last.settled and 0 < last.slip <= 2e-4
+    P = system.points(x, path(1.0))[: system.soft_points]
+    assert np.abs(P[high] - V[high] - [0.004, 0, 0.008]).max() <= 2e-4 and np.abs(P[low] - V[low]).max() <= 2e-4
+    force = system.reactions(x, path(1.0))
+    down, up = force["floor"][0], force["plate"][0]
+    assert up[2] < 0 < down[2] and np.linalg.norm(up + down) < 1e-3 * np.linalg.norm(up)

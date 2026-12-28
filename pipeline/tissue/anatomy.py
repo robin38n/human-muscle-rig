@@ -1,0 +1,113 @@
+"""What the mechanics take from the figure: the right half of a body at rest, and where its muscles are fixed (ADR 46).
+
+A muscle's ends are chosen in `rig/tissue.yaml` among the bones and tendons it lies on in the model, as stretch.py finds
+them; how far such an end reaches is told from the model alone: the points of its surface that lie on that bone. An end
+the table names and the model does not have is refused.
+"""
+
+import functools
+from dataclasses import dataclass
+
+import numpy as np
+from scipy.spatial import cKDTree
+
+from .. import catalog, lattice, meshops, rig, stretch, tables
+from ..paths import RIG
+
+TABLE = RIG / "tissue.yaml"
+SAMPLING = 0.001  # metres between the points that stand for a surface
+ENOUGH = 6  # points of an end from which on nothing further off is looked for
+
+
+@dataclass
+class Half:
+    skeleton: rig.Skeleton
+    soft: dict  # structure id -> (V, F)
+    bones: dict  # structure id, or structure/part -> (V, F)
+    weights: dict  # the same names -> weights (J,) of the joints that carry the bone
+
+    def parts(self, structure):
+        """The names of a bone's parts."""
+        return [name for name in self.bones if name.partition("/")[0] == structure]
+
+    def bone_matrices(self, names, matrices):
+        """What takes each of these bones from rest to a pose, for its skin matrices (J, 4, 4)."""
+        return np.einsum("bj,jik->bik", np.array([self.weights[name] for name in names]), matrices)
+
+
+def load():
+    """The right half of the body at work, midline structures whole, as the geometry stage left it."""
+    layer = {s.id: s.layer for s in catalog.load()}
+    meshes, skeleton = lattice.load_meshes(), rig.build()
+    soft, bones, weights = {}, {}, {}
+    fixed = rig.bone_weights(skeleton, meshes)
+    for sid, parts in meshes.items():
+        for key, V, F in parts:
+            V, F = V.astype(np.float64), F.astype(np.int64)
+            if layer[sid] == "bones":
+                name = sid if key == sid else f"{sid}/{key}"
+                bones[name], weights[name] = (V, F), fixed[(sid, key)]
+            else:
+                soft[sid] = V, F
+    return Half(skeleton, soft, bones, weights)
+
+
+@functools.cache
+def _tree(V, F):
+    return cKDTree(meshops.surface_points(V.it, F.it, SAMPLING)[0])
+
+
+class _Same:
+    """An array as the key of a cache: itself."""
+
+    def __init__(self, it):
+        self.it = it
+
+    def __hash__(self):
+        return id(self.it)
+
+    def __eq__(self, other):
+        return self.it is other.it
+
+
+def away(P, V, F):
+    """The distance of points from a surface, to about half of SAMPLING."""
+    return _tree(_Same(V), _Same(F)).query(P)[0]
+
+
+def ends(half, structure, spec):
+    """{"from": {partner: points}, "to": ...} of a structure: which points of its surface each end holds, by the bone's
+    part or the soft structure it is joined to. The distance that counts as lying on it is that of stretch.py, wider
+    only where so few points lie there."""
+    V, out = half.soft[structure][0], {}
+    for end in ("from", "to"):
+        partners = [part for name in spec[end] for part in (half.parts(name) or [name])]
+        for name in partners:
+            if name not in half.bones and name not in half.soft:
+                raise ValueError(f"{structure}: {end} names {name!r}, which the figure does not have")
+        d = {name: away(V, *(half.bones.get(name) or half.soft[name])) for name in partners}
+        for reach in (stretch.CONTACT, *stretch.REACH):
+            found = {name: np.flatnonzero(near < reach) for name, near in d.items()}
+            if sum(map(len, found.values())) >= ENOUGH:
+                break
+        if sum(map(len, found.values())) < stretch.MIN_CONTACTS:  # the least that stretch.py calls an attachment
+            raise ValueError(f"{structure} does not lie on {', '.join(spec[end])}: its end is not defined")
+        out[end] = {name: at for name, at in found.items() if len(at)}
+    middle = {end: V[np.concatenate(list(own.values()))].mean(0) for end, own in out.items()}
+    if "tip" in spec:  # joined to its partner only as far as this from the last place where they touch
+        at = np.concatenate(list(out["to"].values()))
+        last = V[at[np.linalg.norm(V[at] - middle["from"], axis=1).argmax()]]
+        out["to"] = {n: p[np.linalg.norm(V[p] - last, axis=1) <= spec["tip"]] for n, p in out["to"].items()}
+    if "upto" in spec:  # beyond this share of the way it lies on the bone and is not fixed to it
+        at = np.concatenate(list(out["from"].values()))
+        first = V[at[np.linalg.norm(V[at] - middle["to"], axis=1).argmax()]]
+        way = middle["to"] - first
+        share = {n: (V[p] - first) @ way / (way @ way) for n, p in out["from"].items()}
+        out["from"] = {
+            n: p[share[n] <= spec["upto"]] for n, p in out["from"].items() if (share[n] <= spec["upto"]).any()
+        }
+    return out
+
+
+def table():
+    return tables.read(TABLE)

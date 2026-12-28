@@ -564,6 +564,8 @@ void advance(int kind, const double *x, const double *move, const int64_t *pairs
 
 /* ---- which boxes overlap, by a uniform grid over those of B ---- */
 
+#define TIES 4 /* bodies a point may be joined to (touch.TIES) */
+
 static void range(const double *low, const double *high, const double *origin, double cell, const int64_t *shape,
                   int64_t *a, int64_t *b)
 {
@@ -643,11 +645,14 @@ int64_t overlaps(const double *lowA, const double *highA, const int64_t *A, int 
                             for (int p = 0; p < na; p++)
                                 for (int q = 0; q < nb; q++)
                                     out_of |= pa[p] == pb[q];
-                        } else {
-                            for (int p = 0; p < na; p++)
-                                out_of |= tied[2 * pa[p]] == body[pb[0]] || tied[2 * pa[p] + 1] == body[pb[0]];
-                            for (int q = 0; q < nb; q++)
-                                out_of |= tied[2 * pb[q]] == body[pa[0]] || tied[2 * pb[q] + 1] == body[pa[0]];
+                        }
+                        {
+                            for (int n_ = 0; n_ < TIES; n_++) {
+                                for (int p = 0; p < na; p++)
+                                    out_of |= tied[TIES * pa[p] + n_] == body[pb[0]];
+                                for (int q = 0; q < nb; q++)
+                                    out_of |= tied[TIES * pb[q] + n_] == body[pa[0]];
+                            }
                         }
                         if (out_of)
                             continue;

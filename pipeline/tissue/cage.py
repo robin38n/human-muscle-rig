@@ -10,6 +10,7 @@ import itertools
 from dataclasses import dataclass
 
 import numpy as np
+from scipy import ndimage
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
@@ -51,6 +52,7 @@ class Cage:
         return self.low * self.h
 
     low: np.ndarray = None  # (c, 3) the cubes' places on the lattice
+    _nearest: np.ndarray = None  # of every voxel the nearest one of the body
 
     def find(self, points):
         """(cube, tetrahedron, shares (n, 4)) of points inside the body; cube -1 for one that lies in none."""
@@ -61,6 +63,21 @@ class Cage:
         number, share = cells.locate(np.clip(points / self.h - np.floor(points / self.h), 0, 1))
         cube[(cube >= 0) & ~self.kept[cube, number]] = -1
         return cube, number, share
+
+    def within(self, points):
+        """(places, cube, tetrahedron, metres off) of points, each that lies outside the body brought back to the
+        nearest voxel of it."""
+        if self._nearest is None:
+            off = self.member < 0
+            self._nearest = ndimage.distance_transform_edt(off, return_distances=False, return_indices=True)
+        fine, shape = round(self.h / self.grid.h), np.array(self.member.shape)
+        at = np.clip(np.floor(points / self.grid.h).astype(np.int64) - self.grid.lo, 0, shape - 1)
+        out = self.member[tuple(at.T)] < 0
+        at[out] = self._nearest[(slice(None), *at[out].T)].T
+        middle = (at + self.grid.lo + 0.5) * self.grid.h
+        places = np.where(out[:, None], middle, points)
+        off = np.linalg.norm(places - points, axis=1)
+        return places, self.member[tuple(at.T)], cells.locate((at % fine + 0.5) / fine)[0], off
 
     def described(self):
         """What says how good the cage is: every tetrahedron has one shape, so their fill and number are left."""
@@ -76,16 +93,77 @@ class Cage:
         }
 
 
-def around(V, F, h, fine=FINE):
-    """The cage of a closed surface V, F on the lattice of cubes h wide."""
+def _stepped(solid):
+    """The voxels with those between that touch by an edge or a corner alone, so that each is joined by its sides."""
+    at = np.argwhere(solid)
+    shape, more = np.array(solid.shape), []
+    for way in (np.array(w) for w in WAYS):
+        axes = np.flatnonzero(way)
+        if len(axes) < 2:
+            continue
+        beside = at + way
+        both = ((beside >= 0) & (beside < shape)).all(1)
+        both[both] = solid[tuple(beside[both].T)]
+        a = at[both]
+        between = [
+            way * np.isin(range(3), some) for n in range(1, len(axes)) for some in itertools.combinations(axes, n)
+        ]
+        met = np.any([solid[tuple((a + step).T)] for step in between], axis=0) if len(a) else np.zeros(0, bool)
+        more += [a[~met] + way * (np.arange(3) <= axis) for axis in axes[:-1]]
+    out = solid.copy()
+    for places in more:
+        out[tuple(places.T)] = True
+    return out
+
+
+SIDES = [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]]
+
+
+def _braced(node, kept):
+    """What is kept (s, 6) of cubes with the corners `node` (s, 8), with whole cubes where a tetrahedron would hang on
+    the others by an edge or a corner alone: it could turn about it as on a hinge, and nothing would hold it."""
+    kept = kept.copy()
+    while True:
+        cube, tet = np.nonzero(kept)
+        corners, count = node[cube[:, None], cells.KUHN[tet]], len(cube)
+        sides = np.sort(np.concatenate([corners[:, k] for k in SIDES]), axis=1)
+        side = np.unique(sides, axis=0, return_inverse=True)[1].ravel()
+
+        def parts(of, count=count):
+            """The tetrahedra that hang together by what `of` (n, count) numbers for each."""
+            rows, size = np.tile(np.arange(count), len(of) // count), count + int(of.max()) + 1
+            graph = coo_matrix((np.ones(len(of)), (rows, count + of)), shape=(size, size))
+            return np.unique(connected_components(graph, directed=False)[1][:count], return_inverse=True)[1]
+
+        firm, joined = parts(side), parts(corners.T.ravel())
+        size = np.bincount(firm)
+        of_piece = np.zeros(joined.max() + 1, np.int64)
+        for part in np.argsort(size, kind="stable"):  # the greatest last
+            of_piece[joined[np.flatnonzero(firm == part)[0]]] = part
+        loose = firm != of_piece[joined]
+        if not loose.any():
+            return kept
+        near = np.unique(cube[np.isin(corners, corners[loose]).any(1)])
+        if kept[near].all():
+            raise ValueError("a part of the cage hangs on the rest by an edge")
+        kept[near] = True
+
+
+def around(V, F, h, fine=FINE, also=()):
+    """The cage of a closed surface V, F on the lattice of cubes h wide. `also`: places beside it that belong to the
+    body though its surface leaves them out, a tendon that was lost between two parts."""
+    also = np.reshape(np.asarray(also, float), (-1, 3))
     V, step = np.asarray(V, float), h / fine
-    low = np.floor(V.min(0) / h).astype(np.int64)
-    size = np.floor(V.max(0) / h).astype(np.int64) + 1 - low
+    whole = np.concatenate([V, also])
+    low = np.floor(whole.min(0) / h).astype(np.int64)
+    size = np.floor(whole.max(0) / h).astype(np.int64) + 1 - low
     grid = voxel.Grid(tuple(int(v) for v in low * fine), tuple(int(v) for v in size * fine), step)
     inside = voxel.voxelize(V, F, grid)
     solid = inside | voxel.surface(V, F, grid)
     own = np.minimum(np.floor(V / step).astype(np.int64) - grid.lo, np.array(grid.shape) - 1)
     solid[tuple(own.T)] = True
+    solid[tuple((np.floor(also / step).astype(np.int64) - grid.lo).T)] = True
+    solid = _stepped(solid)
 
     ids = np.flatnonzero(solid)
     at = np.stack(np.unravel_index(ids, solid.shape), axis=1)
@@ -128,12 +206,15 @@ def around(V, F, h, fine=FINE):
     middle = (np.stack(np.meshgrid(*3 * [np.arange(fine)], indexing="ij"), -1).reshape(-1, 3) + 0.5) / fine
     whole = np.bincount(cells.locate(middle)[0], minlength=6)
     full = inside.ravel()[ids]
-    tet = cells.locate((at[full] % fine + 0.5) / fine)[0]
-    fill = np.bincount(6 * member[full] + tet, minlength=6 * len(places)).reshape(-1, 6) / whole
+    tet = cells.locate((at % fine + 0.5) / fine)[0]
+    count = lambda some: np.bincount(6 * member[some] + tet[some], minlength=6 * len(places)).reshape(-1, 6)  # noqa: E731
+    fill = count(full) / whole
+    # and those only the surface passes through: a thin tendon runs between the voxels' middles, and would fall apart
+    kept = count(slice(None)) > 0
     where = member[number[own @ strides]]
     tet, share = cells.locate(np.clip(V / h - (places[where] + low), 0, 1))
-    kept = fill > 0
     kept[where, tet] = True
+    kept = _braced(node.reshape(-1, 8), kept)
 
     corners = np.full((len(places), 8), -1)
     for t, tetrahedron in enumerate(cells.KUHN):

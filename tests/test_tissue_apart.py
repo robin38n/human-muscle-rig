@@ -1,0 +1,59 @@
+"""Surfaces that overlap at rest come apart, and what a pose is judged by tells when they do not."""
+
+import numpy as np
+import pytest
+
+from pipeline.tissue import apart, measure, touch
+
+from .test_tissue_equilibrium import box
+
+
+def _on(*meshes, rigid=(), tied=None):
+    V = np.concatenate([V for V, _ in meshes])
+    starts = np.cumsum([0, *(len(V) for V, _ in meshes)])
+    F = np.concatenate([F + s for (_, F), s in zip(meshes, starts)])
+    body = np.repeat(np.arange(len(meshes)), np.diff(starts))
+    bond = np.full((len(V), 1), -1) if tied is None else tied(V, body)
+    return V, touch.Surfaces.of(V, F, body, np.isin(body, rigid), bond, np.full(len(V), 3e-4))
+
+
+BLOCKS = box([0, 0, 0], [0.04, 0.04, 0.02], (5, 5, 3)), box([0.0011, 0.0007, 0.019], [0.0391, 0.0407, 0.04], (6, 4, 3))
+
+
+@pytest.mark.parametrize("kind", [touch.FACE, touch.EDGE])
+def test_the_shares_of_the_nearest_places_make_the_way_between_them(kind):
+    x = np.random.default_rng(3).uniform(-1, 1, (500, 4, 3))
+    share = touch.foot(kind, x)
+    way = np.einsum("nk,nki->ni", share, x)
+    assert np.allclose(np.linalg.norm(way, axis=1), touch.distance(kind, x), atol=1e-9)
+    assert np.allclose(share.sum(1), 0) and (np.abs(share) <= 1 + 1e-9).all()
+
+
+def test_volume_crossings_and_depth_of_two_blocks_that_overlap_by_a_millimetre():
+    V, on = _on(*BLOCKS)
+    assert measure.volumes(on, V, 2) == pytest.approx([3.2e-5, 0.038 * 0.04 * 0.021], rel=1e-9)
+    found = measure.crossings(on, V)
+    assert set(measure.between(on, found)) == {(0, 1)} and len(found) > 10
+    assert max(measure.depths(on, V, found).values()) == pytest.approx(0.001, rel=0.02)
+    apart_ = V + np.where(on.body[:, None] == 1, [0, 0, 0.002], 0)
+    assert not len(measure.crossings(on, apart_)) and not measure.depths(on, apart_, measure.crossings(on, apart_))
+    inner = np.array([[0.02, 0.02, 0.01], [0.02, 0.02, 0.05]])
+    assert np.allclose(measure.winding(inner, V, on.faces[on.body[on.faces[:, 0]] == 0]), [1, 0], atol=1e-9)
+
+
+def test_neighbours_that_overlap_come_apart_by_as_little_as_it_takes():
+    V, on = _on(*BLOCKS)
+    made = apart.separate(V, on)
+    assert made.before > 10 and not made.left and made.nearest >= 0.8 * apart.GAP
+    moved = np.linalg.norm(made.V - V, axis=1)
+    assert moved.max() < 0.0012  # they overlap by 1 mm and keep 0.3: a good half each
+    assert np.allclose(measure.volumes(on, made.V, 2), measure.volumes(on, V, 2), rtol=0.05)
+
+
+def test_a_bone_stays_and_what_is_joined_is_left_as_it_is():
+    V, on = _on(*BLOCKS, rigid=(0,))
+    made = apart.separate(V, on)
+    assert np.array_equal(made.V[on.body == 0], V[on.body == 0]) and not made.left
+    V, on = _on(*BLOCKS, tied=lambda V, body: np.where(body == 0, 1, 0)[:, None])
+    made = apart.separate(V, on)
+    assert made.before == 0 and np.array_equal(made.V, V)

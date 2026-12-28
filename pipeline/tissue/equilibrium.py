@@ -18,7 +18,11 @@ from . import cells, fronts, touch
 FORCE = 1e-4  # unbalanced force left at rest, over the greater of the internal force and stress times section
 MOVE = 1e-5  # last move at rest, over the length of the bodies
 STEPS = 60  # Newton steps before a place counts as not settled
-MARGIN = 0.002  # metres beyond the reach of the contact up to which surfaces count as neighbours in the matrix
+MARGIN = 0.0001  # metres beyond the reach of the contact up to which surfaces count as neighbours in the matrix
+# Pa/m, the stiffness over its area of what binds a muscle's end to its bone (K_b of specification 2.3): some 800 times
+# that of the matrix over a cube of 8 mm, so that a pull of 10 kPa takes an end 0.1 mm off its place
+BOND = 1e8
+GROWN = 1.5  # times the work of the best order of elimination from which on another one is looked for
 LEAST = 1e-4  # share of a path's step that is no longer halved
 
 
@@ -34,7 +38,10 @@ class Soft:
     share: np.ndarray
     cell: np.ndarray  # (p,) cube of each point
     held: np.ndarray  # (n,) number of the bone each node is fixed to, -1 for a free one
-    tied: np.ndarray = None  # (p, 2) numbers of the bodies a point is joined to (bones count on after the soft ones)
+    bound: np.ndarray = None  # (p,) number of the bone each point is bound to by a stiff bond, -1 for none
+    tied: np.ndarray = (
+        None  # (p, up to touch.TIES) numbers of the bodies a point is joined to (bones count on after the soft ones)
+    )
 
 
 @dataclass
@@ -42,6 +49,10 @@ class Bone:
     name: str
     V: np.ndarray
     F: np.ndarray
+
+
+def points_of(softs):
+    return np.concatenate([b.V for b in softs])
 
 
 @dataclass
@@ -56,6 +67,7 @@ class Report:
     move: float = np.nan
     least_volume: float = np.nan  # smallest J of any tetrahedron
     gap: float = np.nan  # smallest distance of two surfaces, metres; infinite where none is within reach
+    slip: float = 0.0  # metres that the point furthest off its bond lies from its place on the bone
     contacts: int = 0
     seconds: float = 0.0
 
@@ -100,31 +112,41 @@ class System:
         # the surfaces: the soft ones first, then the bones
         points = [*(b.V for b in softs), *(b.V for b in bones)]
         start = np.cumsum([0, *map(len, points)])
-        self.rest = np.concatenate(points)
-        self.start = start
+        self.start, self.soft_points = start, start[len(softs)]
         number = np.repeat(np.arange(len(points)), np.diff(start))
-        self.soft_points = start[len(softs)]
+        # each bound point has an anchor, a point of the bone at its place that no face has and nothing touches
+        bound = np.concatenate([np.full(len(b.V), -1) if b.bound is None else b.bound for b in softs])
+        ours = np.flatnonzero(bound >= 0)
+        self.bonds = np.stack([ours, *3 * [start[-1] + np.arange(len(ours))]], axis=1).astype(np.int64)
+        self.rest = np.concatenate([*points, points_of(softs)[ours]])
+        number = np.concatenate([number, bound[ours] + len(softs)])
         self.nodes, self.share = np.full((len(self.rest), 4), -1), np.zeros((len(self.rest), 4))
         self.cell = np.full(len(self.rest), -1)
-        tied = np.full((len(self.rest), 2), -1)
+        tied = np.full((len(self.rest), touch.TIES), -1)
         for k, (b, own) in enumerate(zip(softs, self.of_soft)):
             at = slice(start[k], start[k + 1])
             self.nodes[at], self.share[at], self.cell[at] = own[b.nodes], b.share, b.cell + self.first_cell[k]
             if b.tied is not None:
-                tied[at] = b.tied
+                tied[at, : b.tied.shape[1]] = b.tied
         self.bone_of = number - len(softs)  # of each point; below 0 for the soft ones
         faces = np.concatenate([b.F + s for b, s in zip([*softs, *bones], start)])
-        self.on = touch.Surfaces.of(self.rest, faces, number, number >= len(softs), tied,
-                                    np.broadcast_to(np.asarray(reach, float), len(self.rest)))  # fmt: skip
+        reach = np.broadcast_to(np.asarray(reach, float), start[-1])
+        reach = np.concatenate([reach, np.zeros(len(ours))])
+        self.on = touch.Surfaces.of(self.rest, faces, number, number >= len(softs), tied, reach)
         rows = np.repeat(np.arange(self.soft_points), 4)
         self.carry = sparse.csr_matrix(
             (self.share[: self.soft_points].ravel(), (rows, self.nodes[: self.soft_points].ravel())),
             shape=(len(self.rest), self.n),
         )
+        firm = BOND * self.on.area[ours]
+        self.firm = np.zeros((len(ours), 12, 12))
+        for i in range(3):
+            self.firm[:, i, i] = self.firm[:, i + 3, i + 3] = firm
+            self.firm[:, i, i + 3] = self.firm[:, i + 3, i] = -firm
         low, high = self.X.min(0), self.X.max(0)
         self.length = float(np.linalg.norm(high - low))
         self.force = stress * float(self.cells.volume.sum()) / self.length  # stress times the mean section
-        self.matrix = None
+        self.matrix, self._order, self._least = None, None, np.inf
 
     # ---- where everything is
 
@@ -173,6 +195,13 @@ class System:
                 pushed[:, i] += np.bincount(pairs.ravel(), g[:, :, i].ravel(), len(P))
             contacts.append((pairs, H if stiffness else None))
             count += len(pairs)
+        if len(self.bonds):
+            ours, anchor = self.bonds[:, 0], self.bonds[:, 1]
+            pull = self.firm[:, :1, 0] * (P[ours] - P[anchor])
+            energy += 0.5 * float((pull * (P[ours] - P[anchor])).sum())
+            pushed[ours] += pull
+            pushed[anchor] -= pull
+            contacts.append((self.bonds, self.firm if stiffness else None))
         return State(energy, gradient + self.carry.T @ pushed, gradient, K, contacts, pushed, count)
 
     def _product(self, state, d, D):
@@ -194,16 +223,19 @@ class System:
         return out + self.carry.T @ pushed
 
     def _pattern(self, x, P):
-        """A matrix in which all that lies near each other now may act on each other."""
-        faces, edges, *_ = touch.near(self.on, P, self.on.reach + MARGIN)
-        cell = np.concatenate([self.cell[faces], self.cell[edges]])
-        pairs = [np.stack([cell[:, i], cell[:, j]], 1) for i in range(4) for j in range(i)]
-        pairs = np.concatenate(pairs)
-        pairs = np.sort(pairs[(pairs >= 0).all(1)], axis=1)
-        key = np.unique(pairs[:, 0] * len(self.cells.corners) + pairs[:, 1])
-        both = np.stack([key // len(self.cells.corners), key % len(self.cells.corners)], 1)
-        corners = self.cells.corners
-        self.matrix = fronts.Matrix(x, self.free, [(corners, corners), (corners[both[:, 0]], corners[both[:, 1]])])
+        """A matrix in which the surfaces that press on each other now, or soon will, act on each other. The order of
+        elimination is kept from one to the next while it serves: contacts come and go, the bodies stay."""
+        groups = [(self.cells.corners, self.cells.corners)]
+        for kind, pairs in zip((touch.FACE, touch.EDGE), touch.near(self.on, P, self.on.reach + MARGIN)[:2]):
+            close = touch.distances(kind, P, pairs) < self.on.reach[pairs].min(1) + MARGIN
+            nodes = self.nodes[pairs[close]].reshape(-1, 16)
+            groups.append((nodes, nodes))
+        self.matrix = fronts.Matrix(x, self.free, groups, self._order)
+        if self._order is not None and self.matrix.work.sum() > GROWN * self._least:
+            self.matrix = fronts.Matrix(x, self.free, groups)
+            self._least = np.inf
+        self._order = self.matrix.fronts
+        self._least = min(self._least, float(self.matrix.work.sum()))
 
     def _factorized(self, state, x, P):
         for again in (False, True):
@@ -272,7 +304,8 @@ class System:
         J = cells.volumes(self.cells, x)[0][self.cells.volume > 0]
         near = [touch.distances(kind, P, pairs).min() for kind, pairs, *_ in self._pairs(P) if len(pairs)]
         gap = min(near, default=np.inf)
-        return Report(at, settled, why, steps, residual, move, float(J.min()), float(gap), state.count,
+        slip = float(np.linalg.norm(P[self.bonds[:, 0]] - P[self.bonds[:, 1]], axis=1).max(initial=0))
+        return Report(at, settled, why, steps, residual, move, float(J.min()), float(gap), slip, state.count,
                       time.perf_counter() - begin)  # fmt: skip
 
     # ---- along a path

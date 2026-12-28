@@ -1,32 +1,68 @@
-share:
-  male: {leg: 1, back: 1}
-  female: {leg: 0.77, back: 0.64}
+# What the regional muscle mechanics (ADR 46, pipeline/tissue) are told of the figure.
+#
+# `ends`: the bones and tendons each muscle or tendon is fixed to. They are chosen by hand among those the structure lies
+# on in the model (pipeline/stretch.py measures the same contact), so a bone a muscle only passes over is not named: the
+# femur under semimembranosus, the humerus under biceps. How far an end reaches comes from the model's surfaces alone, not
+# from a measured footprint. Two things correct that where the field of the fibres would have no direction otherwise
+# (specification 2.2), both set by judgement:
+#   tip    a muscle that ends in another's tendon is joined to it only within so many metres of the last place they touch
+#   upto   one that lies along the bone it comes from is fixed to it up to this share of the way to its other end, and
+#          slides on it beyond
 
-leg:
-  - part: hip
-    what: flexion
-    most: 40
-    rest: 8.072
-    pulls:
-      - {torque: 4.33, by: {thigh.flexion: -0.075, shin.flexion: -0.0034}}
-      - {torque: -3.82, by: {thigh.flexion: 0.0305, shin.flexion: -0.0226}}
-  - part: knee
-    what: flexion
-    most: 40
-    rest: -4.82
-    pulls:
-      - {torque: 6.05, by: {thigh.flexion: 0.0217, shin.flexion: -0.0352, foot.dorsiflexion: 0.046}}
-      - {torque: -0.0189, by: {thigh.flexion: -0.0128, shin.flexion: 0.0495, foot.dorsiflexion: 0.0004}}
-      - {torque: 9.207, by: {shin.flexion: -0.15}}
-  - part: ankle
-    what: dorsiflexion
-    most: 30
-    rest: 1.792
-    pulls:
-      - {torque: -8.179, by: {shin.flexion: -0.0176, foot.dorsiflexion: 0.0843}}
-      - {torque: 0.000343, by: {shin.flexion: 0.0008, foot.dorsiflexion: -0.1949}}
+ends:
+  # the arm
+  biceps_brachii_long: {from: [scapula], to: [radius]}
+  biceps_brachii_short: {from: [scapula], to: [biceps_brachii_long], tip: 0.03}  # it ends in the tendon of the other
+  coracobrachialis: {from: [scapula], to: [humerus]}
+  brachialis: {from: [humerus], to: [ulna]}
+  triceps_long: {from: [scapula], to: [ulna]}
+  triceps_lateral: {from: [humerus], to: [ulna]}
+  triceps_medial: {from: [humerus], to: [ulna]}
+  anconeus: {from: [humerus], to: [ulna]}
+  brachioradialis: {from: [humerus], to: [radius]}
+  pronator_teres: {from: [humerus, ulna], to: [radius]}
+  supinator: {from: [humerus, ulna], to: [radius]}
+  extensor_carpi_radialis_longus: {from: [humerus], to: [hand_bones]}
+  extensor_carpi_radialis_brevis: {from: [humerus], to: [hand_bones]}
+  flexor_carpi_radialis: {from: [humerus], to: [hand_bones]}
+  palmaris_longus: {from: [humerus], to: [hand_bones]}
+  flexor_carpi_ulnaris: {from: [humerus, ulna], to: [hand_bones], upto: 0.5}
+  flexor_digitorum_superficialis: {from: [humerus, ulna, radius], to: [hand_bones]}
+  extensor_digitorum: {from: [humerus], to: [hand_bones]}
+  extensor_carpi_ulnaris: {from: [humerus, ulna], to: [hand_bones], upto: 0.5}
+  # the leg
+  gastrocnemius_medial: {from: [femur], to: [calcaneal_tendon]}
+  gastrocnemius_lateral: {from: [femur], to: [calcaneal_tendon]}
+  soleus: {from: [tibia, fibula], to: [calcaneal_tendon]}  # with plantaris, whose upper end the model leaves free
+  calcaneal_tendon: {from: [gastrocnemius_medial, gastrocnemius_lateral, soleus], to: [foot_bones]}
+  popliteus: {from: [femur], to: [tibia]}
+  biceps_femoris_long: {from: [hip_bone], to: [fibula]}
+  biceps_femoris_short: {from: [femur], to: [fibula]}
+  semitendinosus: {from: [hip_bone], to: [tibia]}
+  semimembranosus: {from: [hip_bone], to: [tibia]}
+  gracilis: {from: [hip_bone], to: [tibia]}
+  sartorius: {from: [hip_bone], to: [tibia]}
+  adductor_magnus: {from: [hip_bone], to: [femur]}
 
-back:
-  - {part: spine_01, what: flexion, most: 120, rest: 2.239, pulls: [{torque: -2.239, by: {spine_01.flexion: 0.2222}}]}
-  - {part: spine_02, what: flexion, most: 120, rest: 2.239, pulls: [{torque: -2.239, by: {spine_02.flexion: 0.2222}}]}
-  - {part: spine_03, what: flexion, most: 120, rest: 2.239, pulls: [{torque: -2.239, by: {spine_03.flexion: 0.2222}}]}
+# The poses each region is judged by, chosen on 2026-12-28 before any weight or shape was fitted (ADR 46). Angles as in
+# rig/motion/, on the right side, within what a body can take: a straight knee lets the foot up to 30, a bent one to 40.
+#   pilot  the poses the specification asks for (4.3)
+#   fit    what weights and shapes may be fitted to
+#   held   kept back until the last check, no neighbours of those above
+# `clips` are kept back as whole movements: nothing is fitted to them or to their like.
+cases:
+  arm:
+    turns: [forearm.flexion, radius.supination]
+    pilot: [[-8, 0], [31.5, 0], [71, 0], [110.5, 0], [150, 0]]
+    activation: [0, 0.5, 1]
+    fit: [[-8, 0], [30, 0], [60, 0], [90, 0], [120, 0], [150, 0],
+          [0, -80], [30, -80], [60, -80], [90, -80], [120, -80], [150, -80],
+          [0, -160], [30, -160], [60, -160], [90, -160], [120, -160], [150, -160]]
+    held: [[45, -40], [75, -120], [105, -40], [135, -120], [135, 0]]
+  leg:
+    turns: [shin.flexion, foot.dorsiflexion]
+    pilot: [[0, -60], [0, 0], [0, 30], [80, -60], [80, 0], [80, 40], [160, -60], [160, 0], [160, 40]]
+    fit: [[0, -60], [0, 0], [0, 30], [40, -60], [40, 0], [40, 40], [80, -60], [80, 0], [80, 40],
+          [120, -60], [120, 0], [120, 40], [160, -60], [160, 0], [160, 40]]
+    held: [[20, -30], [60, 20], [100, -30], [140, 20]]
+  clips: [squat, chin_up, box_pike_push_up, kick_up, wall_handstand_push_up, wall_walk]

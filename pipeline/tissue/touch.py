@@ -17,6 +17,7 @@ from .. import native, parallel
 from . import law
 
 FACE, EDGE = 0, 1
+TIES = 4  # bodies a point may be joined to
 PARALLEL = 1e-3  # squared sine of the angle below which edges count as nearly parallel
 SLACK = 0.2  # share of its distance that a pair keeps in one step
 RUN = 4096  # pairs a thread works out at once
@@ -170,6 +171,39 @@ def distance(kind, x):
     return np.sqrt(f)
 
 
+def foot(kind, x):
+    """The shares (n, 4) of the four points in the way between the nearest places: to the point from the face, or to the
+    first edge from the second."""
+    which, out = case(kind, x), np.zeros((len(x), 4))
+
+    def along(p, a, b):
+        """How far along the edge from point a to point b its place nearest to point p lies."""
+        way = x[:, b] - x[:, a]
+        return _dot(x[:, p] - x[:, a], way) / np.maximum(_dot(way, way), 1e-300)
+
+    none, one = np.zeros(len(x)), np.ones(len(x))
+    if kind == FACE:
+        u, v, w = x[:, 2] - x[:, 1], x[:, 3] - x[:, 1], x[:, 0] - x[:, 1]
+        uu, vv, uv, wu, wv = _dot(u, u), _dot(v, v), _dot(u, v), _dot(w, u), _dot(w, v)
+        size = np.maximum(uu * vv - uv**2, 1e-300)
+        b, c = (vv * wu - uv * wv) / size, (uu * wv - uv * wu) / size
+        first, second, third = along(0, 1, 2), along(0, 2, 3), along(0, 3, 1)
+        own = [(one, none, none), (none, one, none), (none, none, one), (1 - first, first, none),
+               (none, 1 - second, second), (third, none, 1 - third), (1 - b - c, b, c)]  # fmt: skip
+        out[:, 0] = 1
+        for number, shares in enumerate(own):
+            on = which == number
+            out[on, 1:] = -np.stack(shares, axis=1)[on]
+        return out
+    u, v, w = x[:, 1] - x[:, 0], x[:, 3] - x[:, 2], x[:, 0] - x[:, 2]
+    a, e, f, c, b = _dot(u, u), _dot(v, v), _dot(v, w), _dot(u, w), _dot(u, v)
+    inner = (b * f - c * e) / np.maximum(a * e - b * b, 1e-300)
+    s = np.select([which < 4, which < 6, which < 8], [which // 2, which - 4, 0.0], inner)
+    s = np.where(which == 6, along(2, 0, 1), np.where(which == 7, along(3, 0, 1), s))
+    t = np.select([which < 4, (which == 6) | (which == 7)], [which % 2, which - 6], (b * s + f) / e)
+    return np.stack([1 - s, s, t - 1, -t], axis=1)
+
+
 def advance(kind, x, move, apart, slack=SLACK, rounds=10_000):
     """In NumPy: how far (n,), 0 to 1, each pair x (n, 4, 3) goes along `move` and surely keeps `slack` of its distance
     beyond `apart`: steps that add up, each no longer than what is left over the most the two can come nearer."""
@@ -223,7 +257,7 @@ class Surfaces:
     edges: np.ndarray  # (e, 2)
     body: np.ndarray  # (p,) number of the body each point belongs to
     rigid: np.ndarray  # (p,) whether that is a bone
-    tied: np.ndarray  # (p, 2) bodies the point is joined to, which it does not press on; -1 for none
+    tied: np.ndarray  # (p, TIES) bodies the point is joined to and does not press on, its own among them; -1 for none
     reach: np.ndarray  # (p,) distance from which on a point is pressed away
     area: np.ndarray  # (p,) surface a point stands for at rest
     edge_area: np.ndarray  # (e,) surface an edge stands for at rest
@@ -242,8 +276,10 @@ class Surfaces:
         for side in ([0, 1], [1, 2], [2, 0]):
             of_edge += np.bincount(np.searchsorted(key(edges), key(faces[:, side])), whole / 3, len(edges))
         length = np.linalg.norm(X[edges[:, 1]] - X[edges[:, 0]], axis=1)
+        bonds = np.full((len(X), TIES), -1)
+        bonds[:, : np.shape(tied)[1]] = tied
         of = lambda a, kind: np.ascontiguousarray(a, kind)  # noqa: E731
-        return cls(faces, of(edges, np.int64), of(body, np.int64), of(rigid, np.int64), of(tied, np.int64),
+        return cls(faces, of(edges, np.int64), of(body, np.int64), of(rigid, np.int64), of(bonds, np.int64),
                    of(reach, np.float64), area, of_edge, length)  # fmt: skip
 
 
@@ -289,7 +325,7 @@ def _overlapping_by_hand(lowA, highA, A, lowB, highB, B, same, on):
         joined = (on.tied[a].ravel()[None] == on.body[b[:, 0]][:, None]).any(1)
         joined |= (on.tied[b] == on.body[a[0]]).any((1, 2))
         bones = (on.rigid[a[0]] == 1) & (on.rigid[b[:, 0]] == 1)
-        m = m[~(bones | np.where(alike, shared, joined))]
+        m = m[~(bones | joined | (alike & shared))]
         out.append(np.stack([np.full(len(m), n), m], 1))
     return np.concatenate([np.empty((0, 2), np.int64), *out])
 

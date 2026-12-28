@@ -97,9 +97,10 @@ class Matrix:
     """A symmetric matrix of 3 x 3 blocks over the free nodes of a region, for one set of nodes that may act on each
     other: made once, filled and factorized often."""
 
-    def __init__(self, X, free, groups):
+    def __init__(self, X, free, groups, order=None):
         """X (n, 3): the nodes' places, by which they are cut; free (n,): whether a node may move; groups: pairs of
-        arrays (g, a), (g, b) of nodes, each row of the one acting on the same row of the other, -1 for none."""
+        arrays (g, a), (g, b) of nodes, each row of the one acting on the same row of the other, -1 for none.
+        `order`: the fronts of another matrix on the same nodes, to be eliminated in the same order."""
         n = len(X)
         self.nodes = np.flatnonzero(free)
         count, small = len(self.nodes), np.full(n + 1, -1)
@@ -113,8 +114,8 @@ class Matrix:
         keys = np.unique(np.concatenate(keys))
         row, column = keys // count, keys % count
         begin = np.concatenate([[0], np.cumsum(np.bincount(row, minlength=count))])
-        self.fronts = dissect(X[self.nodes], begin, column)
-        order = np.concatenate([nodes for nodes, _ in self.fronts])
+        self.fronts = order or [nodes for nodes, _ in dissect(X[self.nodes], begin, column)]
+        order = np.concatenate(self.fronts)
         place = np.empty(count, np.int64)
         place[order] = np.arange(count)
         self.order = self.nodes[order]  # node of each place in the order of elimination
@@ -132,18 +133,16 @@ class Matrix:
     def _analyse(self):
         """What each front reaches beyond its own nodes, and where its columns stand in the factor."""
         count = len(self.fronts)
-        self.first = np.concatenate([[0], np.cumsum([len(nodes) for nodes, _ in self.fronts])]).astype(np.int64)
-        parent, bound = np.array([p for _, p in self.fronts]), []
-        kids = [[] for _ in range(count)]
+        self.first = np.concatenate([[0], np.cumsum([len(nodes) for nodes in self.fronts])]).astype(np.int64)
+        parent, bound, kids = np.full(count, -1), [], [[] for _ in range(count)]
         for s in range(count):
             begin, end = self.first[s], self.first[s + 1]
             reach = self.rows[self.start[begin] : self.start[end]]
             reach = np.unique(np.concatenate([reach, *(bound[k] for k in kids[s])]))
             bound.append(reach[reach >= end])
-            if parent[s] >= 0:
+            if len(bound[s]):  # it goes into the front that holds the first node it reaches
+                parent[s] = np.searchsorted(self.first, bound[s][0], "right") - 1
                 kids[parent[s]].append(s)
-            elif len(bound[s]):
-                raise AssertionError("a front reaches nodes that none of its parents holds")
         size = np.diff(self.first)
         self.children = np.concatenate([[0], np.cumsum([len(k) for k in kids])]).astype(np.int64)
         self.child = np.array([k for own in kids for k in own] or [0], np.int64)

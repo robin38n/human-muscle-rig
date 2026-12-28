@@ -1,0 +1,65 @@
+# 46. Regional muscle mechanics
+
+Muscles and tendons as volumes that come to rest between the moving bones, worked out before a release (`pipeline/tissue/`, `rig/tissue.yaml`). An app gets skin weights and a few local shapes from it and computes nothing. **In progress on `feature/muscle-mechanics`: not part of the build yet, and no release file has changed.** It follows a specification of the owner's, whose stage 2 it is; [ADR 5](05-rejected-alternatives.md) and [ADR 9](09-shoulder-weights-and-body.md) had ruled out corrective shapes, which this takes up again.
+
+## Why
+
+Skinning keeps no volume and knows no neighbour. Today's right side, in the poses below:
+
+| Pose | Least volume of a muscle, of that at rest | Edges through a neighbour's face | Deepest point in a neighbour |
+|---|---|---|---|
+| at rest, arm | 1 | 3,630 | 4.0 mm |
+| elbow 150 | pronator teres 0.46, brachioradialis 0.58, brachialis 0.76 | 6,585 | 13.3 mm |
+| at rest, leg | 1 | 3,458 | 3.3 mm |
+| knee 160 | biceps femoris, short head 0.81, popliteus 0.84 | 6,392 | 21.1 mm |
+
+## How
+
+- **Cages** (`cage.py`): the cubes of one lattice round each muscle, cut into tetrahedra of one shape, so none is flat; each counts with the tissue that fills it. The visible points ride in them with shares that are never negative. Parts that a cube holds without joining them get nodes of their own.
+- **One start without overlap** (`apart.py`): the muscles are meshed 0.3 mm too wide and simplified to faces of some 9 mm, which cut through each other at rest. They are moved apart, 0.3 to 0.4 mm in the mean. What does not come apart is left out of the contact there and named (`Region.unclear`).
+- **Ends** (`anatomy.py`): the bones a muscle is fixed to are chosen among those it lies on in the model. Its points there are bound to the bone by a stiff bond over their area. Fixing whole tetrahedra instead tied some to both bones of the elbow, and the bend stopped at 7. Where a thin tendon was lost on the lattice (long head of the biceps, coracobrachialis) a strand bridges the 5 to 6 mm.
+- **Fibres** (`fibres.py`): the harmonic field between the two ends. Derived, not measured; unclear places pull and shorten nothing.
+- **Material** (`law.py`, `cells.py`): the reduced law of the specification with active shortening that keeps volume. The volume is held as the mean of each cube, with one pressure eliminated, as single linear tetrahedra lock.
+- **Contact** (`touch.py`): the logarithmic barrier between points and faces and between edges, on the visible surface itself, without friction. A step goes no further than nothing meets anywhere on its way, the bow of a turning bone included, and no tetrahedron loses more than 0.8 of its volume.
+- **Rest** (`equilibrium.py`, `fronts.py`): damped Newton steps along the pose. A place that is not reached is given back with the reason, never passed off as reached.
+- **NumPy is the reference** of every step; `kernels.c` does the same where there is a compiler. The solver is the project's own Cholesky factor by nested dissection: 0.3 s for 30,000 unknowns where SciPy's SuperLU takes 7.8.
+
+Only ratios shape the tissue, as nothing but the bones drives it. Forces are therefore no estimate of what a muscle pulls.
+
+| Number (`region.py`, `equilibrium.py`) | Value | Where it is from | What it does |
+|---|---|---|---|
+| shear stiffness `MU` | 1 kPa | technical choice | scales forces, not shapes |
+| passive fibre `FIBRE` | 5 MU | technical choice | how a lengthened muscle shares out its strain |
+| tendon `TENDON_MATRIX`, `TENDON_FIBRE` | 5 and 200 MU | technical choice, far softer than a body's | keeps tendons long; stiffer ones slow the solver |
+| volume `BULK`, `LOOSE` | 60 MU, 5 % of it | technical choice | lower keeps less volume, higher stiffens the bend |
+| bond `BOND` | 100 MPa/m | from a pull of 10 kPa and 0.1 mm | how far an end slips |
+| reach of the contact `REACH` | 0.3 mm | what the muscles are meshed too wide | higher presses at rest |
+| cubes `SIDE` | 8 mm | technical choice | halved for the check of refinement |
+
+## Judged by
+
+Set on 2026-12-28, before anything was fitted, and not to be moved to pass. For each structure, pose, body and platform:
+
+| | Limit |
+|---|---|
+| volume of a muscle's belly | within 2 % |
+| J of the elements off 1, 99th percentile | 8 % |
+| tetrahedra inside out or flat | 0 |
+| a fixed end off its place, after export | 0.2 mm |
+| faces that cut, bodies inside others, depth | 0 |
+| exported surface off the solved one, 95th percentile and most | 1 and 3 mm |
+| unbalanced force, last move, at rest | 1e-4, 1e-5 |
+| halved cubes, halved steps, twice the steps, a wider region | surface 0.5 mm (95th percentile), reactions 5 % |
+| fibres that reach the end they lead to, calf | 99 % |
+
+The poses are `cases` in `rig/tissue.yaml`: those of the two pilots, those that weights and shapes may be fitted to, and some kept back until the last check, with six whole movements.
+
+## State
+
+Brought up to date with each commit of the branch.
+
+- **Holds in tests:** rigid motion, shear of a distorted patch, a cylinder's bulge, two springs in a row, the field of a straight block, a swinging bone, a gap too narrow, a mirror image, a step through a surface and through an inside-out element.
+- **First region:** the arm, 19 muscles on 31 bones. The elbow bends in equilibrium, past 16 so far.
+- **Open:** some 180 crossings of the arm at rest that do not come apart; thin forearm muscles come out up to 15 % smaller than on the lattice; few fibres of coracobrachialis and palmaris longus arrive; steps of half a degree at a second each are too slow.
+- **Next:** the whole bend of the elbow with its three activations, the knee, then weights, shapes, GLB and USDZ, the other regions and the female body.
+- **Not checked:** RealityKit, which needs a Mac.
