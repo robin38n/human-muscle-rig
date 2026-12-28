@@ -1,14 +1,21 @@
 """The material law and the volume elements against what is known of them by hand, and against finite differences."""
 
+import shutil
+
 import numpy as np
 import pytest
+from scipy.sparse import coo_matrix
+from scipy.sparse.linalg import splu
 
-from pipeline.tissue import cells, law
+from pipeline import native
+from pipeline.tissue import cells, law, region
 
-needs_compiler = pytest.mark.skipif(cells._kernel() is None, reason="needs a C compiler")
+COMPILER = any(map(shutil.which, native.COMPILERS))
+needs_compiler = pytest.mark.skipif(not COMPILER, reason="needs a C compiler")
 
 
-def block(shape, h=1.0, mu=1.0, bulk=100.0, loose=5.0, m=(1.0, 0.0, 0.0), r=1.0, k=0.0, slack=1.0, move=0.0, seed=0):
+def block(shape, h=1.0, mu=1.0, bulk=100.0, loose=5.0, m=(1.0, 0.0, 0.0), r=1.0, k=0.0, slack=1.0, move=0.0, seed=0,
+          firm=0.0):  # fmt: skip
     """A block of cubes; `move`: how far its inner nodes lie off the lattice, as a share of h."""
     nodes = np.stack(np.meshgrid(*(np.arange(n + 1) for n in shape), indexing="ij"), -1).reshape(-1, 3)
     X, strides = nodes * h, np.array([(shape[1] + 1) * (shape[2] + 1), shape[2] + 1, 1])
@@ -22,7 +29,7 @@ def block(shape, h=1.0, mu=1.0, bulk=100.0, loose=5.0, m=(1.0, 0.0, 0.0), r=1.0,
     a = np.stack([m / (r * slack), m], axis=2)
     stiff = np.stack([of(k), of(0)], axis=2)
     return cells.Cells(X, corners, volume, law.matrix(of(mu), m, of(r)), a, stiff, np.full(len(low), float(bulk)),
-                       np.full(len(low), float(loose)))  # fmt: skip
+                       np.full(len(low), float(loose)), np.full(len(low), float(firm)))  # fmt: skip
 
 
 def _rotation(seed):
@@ -67,7 +74,7 @@ def test_the_energy_does_not_see_a_rotation_and_an_active_shape_is_free_of_stres
 
 @pytest.mark.parametrize("r", [1.0, 0.7])
 def test_the_forces_and_the_stiffness_of_the_elements_are_the_derivatives_of_their_energy(r):
-    body = block((2, 1, 2), m=(0.6, 0.0, 0.8), r=r, k=8, slack=0.95, move=0.15)
+    body = block((2, 1, 2), m=(0.6, 0.0, 0.8), r=r, k=8, slack=0.95, move=0.15, firm=300)
     rng = np.random.default_rng(2)
     x = body.X @ (np.eye(3) + 0.1 * rng.uniform(-1, 1, (3, 3))) + 0.03 * rng.uniform(-1, 1, body.X.shape)
     _, gradient, K = cells.reference(body, x, project=False)
@@ -83,15 +90,14 @@ def test_the_forces_and_the_stiffness_of_the_elements_are_the_derivatives_of_the
 
 
 @needs_compiler
-@pytest.mark.parametrize("project", [False, True])
-def test_the_compiled_elements_are_those_of_numpy(project):
-    body = block((3, 2, 2), m=(0.0, 0.6, 0.8), r=0.8, k=20, slack=0.9, move=0.2)
+def test_the_compiled_elements_are_those_of_numpy():
+    body = block((3, 2, 2), m=(0.0, 0.6, 0.8), r=0.8, k=20, slack=0.9, move=0.2, firm=80)
     body.volume[0, 2] = body.volume[4, 5] = 0.0  # tetrahedra outside the tissue
     rng = np.random.default_rng(5)
     x = body.X + 0.12 * rng.uniform(-1, 1, body.X.shape)
     assert cells.volumes(body, x)[0].min() > 0
-    expected, got = cells.reference(body, x, project), cells.evaluate(body, x, project=project)
-    for mine, theirs in zip(expected, got):
+    expected = *cells.reference(body, x), cells.reference(body, x, project=False)[2]
+    for mine, theirs in zip(expected, cells.evaluate(body, x), strict=True):
         assert np.allclose(mine, theirs, rtol=1e-9, atol=1e-9 * np.abs(mine).max())
     x[0] += 3  # through the opposite face
     assert cells.evaluate(body, x)[0] == np.inf
@@ -100,7 +106,7 @@ def test_the_compiled_elements_are_those_of_numpy(project):
 def test_a_rigid_motion_costs_nothing_and_keeps_every_volume():
     body = block((4, 3, 3), h=0.01, k=10, move=0.2)
     x = body.X @ _rotation(7).T + [0.3, -1.2, 0.7]
-    energy, gradient, _ = cells.evaluate(body, x, stiffness=False)
+    energy, gradient, *_ = cells.evaluate(body, x, stiffness=False)
     J, mean = cells.volumes(body, x)
     assert abs(energy) < 1e-12 * body.volume.sum() and np.abs(gradient).max() < 1e-12
     assert np.abs(J - 1).max() < 1e-8 and np.abs(mean - 1).max() < 1e-8
@@ -110,7 +116,7 @@ def settle(body, x, free, steps=60, most=1e-12):
     """The equilibrium with every node that is not `free` where it is, by plain Newton steps on a dense matrix."""
     at = np.flatnonzero(free.ravel())
     for _ in range(steps):
-        energy, gradient, K = cells.evaluate(body, x)
+        energy, gradient, K, _ = cells.evaluate(body, x)
         whole = np.zeros((x.size, x.size))
         for own, part in zip(body.corners, K):
             rows = (own[:, None] * 3 + np.arange(3)).ravel()
@@ -197,3 +203,31 @@ def test_the_compiled_step_that_keeps_the_volume_is_that_of_numpy(monkeypatch):
     monkeypatch.setattr(cells, "_keeps", lambda: None)
     assert np.allclose(found, [cells.safe_step(body, body.X, move) for move in moves], rtol=1e-9)
     assert found[0] == 1 and found[-1] < 0.5
+
+
+def test_a_thin_bar_of_the_tissue_bends_nearly_as_easily_as_beams_do():
+    """Linear tetrahedra that each keep their volume lock (specification 3.2): the numbers of the regions must not. A
+    bar fixed at one end, against the beam that bends and shears."""
+    thick, long, bulk = 3, 30, region.BULK
+    body = block((long, thick, thick), bulk=bulk, loose=region.LOOSE * bulk, firm=region.FIRM * bulk)
+    K = cells.evaluate(body, body.X)[3]
+    rows = (body.corners[:, :, None] * 3 + np.arange(3)).reshape(len(K), 24)
+    at = np.repeat(rows, 24, 1).ravel(), np.tile(rows, (1, 24)).ravel()
+    A = coo_matrix((K.ravel(), at), shape=(body.X.size, body.X.size)).tocsr()
+    u, free = np.zeros(body.X.shape), (body.X[:, :1] > 1e-9) & np.ones(3, bool)
+    tip = body.X[:, 0] > long - 1e-9
+    u[tip, 2], free[tip, 2] = 1.0, False
+    free, u = np.flatnonzero(free.ravel()), u.ravel()
+    u[free] = splu(A[free][:, free].tocsc()).solve(-(A[free] @ u))
+    beam = 1 / (long**3 / (3 * 3 * thick**4 / 12) + long / (5 / 6 * thick**2))
+    assert 1 < (A @ u).reshape(-1, 3)[tip, 2].sum() / beam < 1.6
+
+
+def test_a_tetrahedron_is_free_within_what_it_may_spare_and_held_beyond():
+    off = np.linspace(-0.15, 0.15, 3001)
+    w, push, stiff = law.beyond(off, cells.SPARE, cells.TOE)
+    assert not (w + np.abs(push) + stiff)[np.abs(off) < cells.SPARE].any()
+    assert (push * off >= 0).all() and stiff[0] == stiff[-1] == 1
+    step = off[1] - off[0]
+    assert np.allclose(np.diff(w) / step, (push[1:] + push[:-1]) / 2, atol=1e-6)
+    assert np.allclose(np.diff(push) / step, (stiff[1:] + stiff[:-1]) / 2, atol=3e-3)

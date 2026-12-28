@@ -94,10 +94,12 @@ ends:
   iliotibial_tract: {from: [hip_bone], to: [tibia]}
 
 # Sleeves of deep fascia round the muscles of a segment (pipeline/tissue/wrap.py), from one share of the way between two
-# joints to another, their rims held to the bone. The figure has none: assumed, never shown, and there only to hold the
-# muscles to the limb. Not over the joint, where a fascia folds.
+# joints to another, `held` to the bone at their rims, or along its edge as that of the forearm is to the back of the
+# ulna. The figure has none: assumed, never shown, and there only to hold the muscles to the limb. Not over the joint,
+# where a fascia folds.
 wraps:
-  upper_arm: {along: [upper_arm, forearm], from: 0.25, to: 0.86, bone: humerus}
+  upper_arm: {along: [upper_arm, forearm], from: 0.25, to: 0.86, bone: humerus, held: rims}
+  forearm: {along: [forearm, hand], from: 0.08, to: 0.90, bone: ulna, held: edge}
 
 # The regions, each worked out as one: `soft` muscles and tendons whole, all of them that touch where it bends, round
 # the `bones` that carry them, with `wraps` from above. `turns` are what its poses are told by, in degrees as in
@@ -115,7 +117,7 @@ regions:
            flexor_digitorum_superficialis, extensor_digitorum, extensor_carpi_ulnaris, flexor_digitorum_profundus,
            flexor_pollicis_longus, pronator_quadratus, thumb_extensors]
     bones: [scapula, humerus, radius, ulna, hand_bones]
-    wraps: [upper_arm]
+    wraps: [upper_arm, forearm]
     side: 0.008  # metres, cubes of the cages
     turns: [forearm.flexion, radius.supination]
     pilot: [[-8, 0], [31.5, 0], [71, 0], [110.5, 0], [150, 0]]

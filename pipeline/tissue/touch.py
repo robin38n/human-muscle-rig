@@ -21,6 +21,7 @@ TIES = 6  # bodies a point may be joined to
 PARALLEL = 1e-3  # squared sine of the angle below which edges count as nearly parallel
 SLACK = 0.2  # share of its distance that a pair keeps in one step
 RUN = 4096  # pairs a thread works out at once
+PAD = 0.00025  # metres on every side by which `about` looks further than it is asked
 
 # the cases of either kind by which places are nearest: (form, u, v, w), each a difference of two of the four points.
 # Form 0: two points w apart; 1: a point w from the start of an edge u; 2: w between two edges u and v, or from a corner
@@ -242,6 +243,8 @@ def _kernel(name):
         "advance": [number, real, real, wholes, real, native.REAL, whole, whole, real],
         "place": [real, real, whole, real, native.REAL, wholes, wholes, ctypes.c_void_p],
         "overlaps": [*boxes, whole, whole, *boxes, number, real, native.REAL, *6 * [wholes], wholes, whole],
+        "boxes": [real, real, wholes, number, whole, real, real],
+        "leeway": [real, wholes, wholes, real, whole, whole, real],
     }[name]
     found = native.compiled("tissue/kernels", name, *takes)
     if found is not None and name in ("place", "overlaps"):
@@ -262,6 +265,7 @@ class Surfaces:
     area: np.ndarray  # (p,) surface a point stands for at rest
     edge_area: np.ndarray  # (e,) surface an edge stands for at rest
     length: np.ndarray  # (e,) length of an edge at rest
+    looked: tuple = None  # the last look of `about`: the least and the greatest place of each point, and what it found
 
     @classmethod
     def of(cls, X, faces, body, rigid, tied, reach):
@@ -293,6 +297,8 @@ def _grid(low, high):
 def _overlapping(lowA, highA, A, lowB, highB, B, same, on):
     if _kernel("overlaps") is None:
         return _overlapping_by_hand(lowA, highA, A, lowB, highB, B, same, on)
+    if on.tied.shape[1] != TIES:
+        raise ValueError(f"surfaces with {on.tied.shape[1]} ties a point where the kernels read {TIES}: made before")
     origin, cell, shape = _grid(lowB, highB)
     start = np.zeros(int(shape.prod()) + 1, np.int64)
     count = _kernel("place")(lowB, highB, len(B), origin, cell, shape, start, None)
@@ -310,8 +316,8 @@ def _overlapping(lowA, highA, A, lowB, highB, B, same, on):
                 return out[:found]
             room = found
 
-    found = np.concatenate([np.empty((0, 2), np.int64), *parallel.tmap(some, parallel.runs(len(A), RUN))])
-    return found[np.lexsort((found[:, 1], found[:, 0]))]  # an order that no grid decides
+    # each comes in the order of A and then of B, which no grid decides
+    return np.concatenate([np.empty((0, 2), np.int64), *parallel.tmap(some, parallel.runs(len(A), RUN))])
 
 
 def _overlapping_by_hand(lowA, highA, A, lowB, highB, B, same, on):
@@ -330,19 +336,45 @@ def _overlapping_by_hand(lowA, highA, A, lowB, highB, B, same, on):
     return np.concatenate([np.empty((0, 2), np.int64), *out])
 
 
+def _boxes(low, high, of):
+    """(lowest, highest, of): the boxes of primitives with the points `of` (n, k), from the box of each point."""
+    if (kernel := _kernel("boxes")) is None:
+        return low[of].min(1), high[of].max(1), of
+    lowest, highest = np.empty((len(of), 3)), np.empty((len(of), 3))
+    kernel(low, high, of, of.shape[1], len(of), lowest, highest)
+    return lowest, highest, of
+
+
+def _spans(x, within, move):
+    """The box of each point along its `move`, wider by half of `within` on every side."""
+    wide = np.broadcast_to(np.asarray(within, float) / 2, len(x))[:, None]
+    low, high = (x, x) if move is None else (np.minimum(x, x + move), np.maximum(x, x + move))
+    return low - wide, high + wide
+
+
+def _near(on, low, high):
+    used = np.flatnonzero(on.area > 0)[:, None]
+    points, faces, edges = (_boxes(low, high, of) for of in (used, on.faces, on.edges))
+    a = _overlapping(*points, *faces, False, on)
+    b = _overlapping(*edges, *edges, True, on)
+    return (np.concatenate([used[a[:, 0]], on.faces[a[:, 1]]], axis=1),
+            np.concatenate([on.edges[b[:, 0]], on.edges[b[:, 1]]], axis=1), a, b)  # fmt: skip
+
+
 def near(on, x, within, move=None):
     """The pairs of either kind, as points (n, 4), whose boxes come closer than `within` (a number, or one for each
     point), anywhere along `move` where there is one."""
-    low, high = (x, x) if move is None else (np.minimum(x, x + move), np.maximum(x, x + move))
-    wide = np.broadcast_to(np.asarray(within, float) / 2, len(x))[:, None]
-    low, high = low - wide, high + wide
-    points = np.arange(len(x), dtype=np.int64)[:, None]
-    boxes = lambda of: (low[of].min(1), high[of].max(1), of)  # noqa: E731
-    used = points[on.area > 0]
-    a = _overlapping(*boxes(used), *boxes(on.faces), False, on)
-    b = _overlapping(*boxes(on.edges), *boxes(on.edges), True, on)
-    return (np.concatenate([used[a[:, 0]], on.faces[a[:, 1]]], axis=1),
-            np.concatenate([on.edges[b[:, 0]], on.edges[b[:, 1]]], axis=1), a, b)  # fmt: skip
+    return _near(on, *_spans(x, within, move))
+
+
+def about(on, x, within, move=None):
+    """`near`'s pairs and some more, in the same order: those of the last look where it covers what is asked now, and
+    else of a new one, wider by PAD. A step asks for its way, for what presses along it and for what does at its end."""
+    low, high = _spans(x, within, move)
+    if on.looked is None or (low < on.looked[0]).any() or (high > on.looked[1]).any():
+        low, high = low - PAD, high + PAD
+        on.looked = low, high, *_near(on, low, high)
+    return on.looked[2:]
 
 
 def distances(kind, x, pairs):
@@ -416,19 +448,25 @@ def _candidates(on, x, move, bow):
     """[(kind, pairs, metres they stay apart beyond none)] of what may meet along `move`. `bow`: metres, for all or for
     each point, by which the bones' real way, a turn, may leave the straight one."""
     bow = np.where(on.rigid > 0, bow, 0.0)
-    faces, edges, *_ = near(on, x, 2 * float(bow.max(initial=0)) + 1e-9, move)
-    out = []
-    for kind, pairs in ((FACE, faces), (EDGE, edges)):
-        apart = np.zeros(len(pairs))
-        if bow.any():
-            some = np.flatnonzero(on.rigid[pairs[:, [0, 2]]].any(1))  # one point of each side
-            way = move[pairs[some]]
-            off = np.linalg.norm(way - way.mean(1, keepdims=True), axis=2).max(1, initial=0)
-            far = np.linalg.norm(way, axis=2).max(1, initial=0)
-            # what goes along with the bone turns as it does: only as much of the bow counts as the two move apart
-            apart[some] = bow[pairs[some]].max(1, initial=0) * np.minimum(2 * off / np.maximum(far, 1e-300), 1.0)
-        out.append((kind, pairs, apart))
-    return out
+    faces, edges, *_ = about(on, x, 2 * bow + 1e-9, move)
+    return [(kind, pairs, _leeway(on, move, pairs, bow) if bow.any() else np.zeros(len(pairs)))
+            for kind, pairs in ((FACE, faces), (EDGE, edges))]  # fmt: skip
+
+
+def _leeway(on, move, pairs, bow):
+    """Metres that each pair stays apart beyond none for the way of a turning bone, which leaves the straight one by
+    `bow` (p,): what goes along with the bone turns as it does, so only as much of it counts as the two move apart."""
+    apart = np.zeros(len(pairs))
+    if (kernel := _kernel("leeway")) is not None:
+        parallel.tmap(lambda s: kernel(move, pairs, on.rigid, bow, s.start, s.stop, apart),
+                      parallel.runs(len(pairs), RUN))  # fmt: skip
+        return apart
+    some = np.flatnonzero(on.rigid[pairs[:, [0, 2]]].any(1))  # one point of each side
+    way = move[pairs[some]]
+    off = np.linalg.norm(way - way.mean(1, keepdims=True), axis=2).max(1, initial=0)
+    far = np.linalg.norm(way, axis=2).max(1, initial=0)
+    apart[some] = bow[pairs[some]].max(1, initial=0) * np.minimum(2 * off / np.maximum(far, 1e-300), 1.0)
+    return apart
 
 
 def safe_step(on, x, move, bow=0.0):

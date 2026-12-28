@@ -2,8 +2,8 @@
 
 The figure has no fascia of arm and thigh, and without one a muscle that shortens lifts off the bone. This one is made
 up from what is known of any: it lies taut round all muscles of a segment, so across the limb it is their convex hull.
-Its rims are held to the segment's bone, as by the septa between the muscle groups. It is never shown or exported, and
-nothing but the form of what lies within asks for it.
+It is held to the segment's bone at its rims, as by the septa between the muscle groups, or along the bone's edge under
+the skin (`edge`). It is never shown or exported, and nothing but the form of what lies within asks for it.
 """
 
 import numpy as np
@@ -52,3 +52,11 @@ def sleeve(points, start, stop):
     rim = np.zeros(len(V), bool)
     rim[:ROUND] = rim[-ROUND:] = True
     return V, F, rim
+
+
+def edge(far):
+    """Of a sleeve's points the nearest to its bone in every row, by their distances `far` from it."""
+    rows = far.reshape(-1, ROUND)
+    held = np.zeros(rows.shape, bool)
+    held[np.arange(len(rows)), rows.argmin(1)] = True
+    return held.ravel()

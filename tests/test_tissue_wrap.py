@@ -30,6 +30,13 @@ def test_a_sleeve_lies_outside_of_all_it_goes_round_and_looks_inwards():
     assert rim.sum() == 2 * wrap.ROUND and np.ptp(W[rim, 1]) > 0.07
 
 
+def test_a_sleeve_held_along_an_edge_is_held_once_a_row_where_the_bone_is_nearest():
+    _, _, (W, _, _) = _in_a_sleeve()
+    held = wrap.edge(np.linalg.norm(W[:, [0, 2]] - [0.02, 0.02], axis=1))
+    assert (held.reshape(-1, wrap.ROUND).sum(1) == 1).all()
+    assert (W[held][:, [0, 2]] > HALF).all()  # the corner of the bar on that side
+
+
 def test_a_sleeve_holds_back_a_bar_that_its_ends_push_out():
     """The bar's ends come together by a tenth of its length: by itself it bows out, in the sleeve far less."""
     bowed = []

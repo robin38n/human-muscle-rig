@@ -55,7 +55,7 @@ def bench(name, log):
     took, off = [], 0.0
     for _ in range(WARM):
         begin = time.perf_counter()
-        again, _ = solve._reach(path, near.id, rest, near.key, before=cold.x)
+        again, _ = solve._reach(path, near.id, rest, near.key, before=cold)
         took.append(time.perf_counter() - begin)
         off = max(off, float(abs(again.x - cold.x).max()))
     took.sort()

@@ -7,7 +7,7 @@ import json
 import numpy as np
 
 from ..paths import BUILD
-from . import cells, measure, region, solve
+from . import cells, measure, solve
 
 # limits of the specification, not to be moved to pass
 VOLUME = 0.02  # of a muscle's belly, on its surface and in its elements
@@ -26,7 +26,7 @@ def judge(own, place):
     """What one place is like: {name: number}, with the muscle or pair where it is worst."""
     s, names = own.system, own.names
     s.begin(place.given)
-    T = own.matrices(region.spec_of(own.turns, place.angles))
+    T = own.matrices(place.angles)
     P, count = s.points(place.x, T), len(s.softs) + len(s.bones)
     kept = (measure.volumes(s.on, P, count)[: len(names)] / measure.volumes(s.on, s.rest, count)[: len(names)]) - 1
     J, w = cells.volumes(s.cells, place.x)[0], s.cells.volume

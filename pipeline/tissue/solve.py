@@ -17,12 +17,12 @@ from multiprocessing import get_context
 
 import numpy as np
 
-from .. import kept, stretch
+from .. import kept, parallel
 from ..paths import BUILD
-from . import anatomy, cage, equilibrium, law, region, rest, wrap
+from . import anatomy, cage, cells, equilibrium, fibres, law, region, rest, wrap
 
 KEPT = BUILD / "tissue"
-VERSION = 1  # raised when the same region would come to rest in another form
+VERSION = 2  # raised when the same region would come to rest in another form
 LOAD = 30.0  # degrees that count as far as a load from none to all does
 FIRST, MOST = 0.5, 8.0  # degrees of a path's first and longest step
 TRIES = 2  # ways on which a place is tried
@@ -31,8 +31,9 @@ TRIES = 2  # ways on which a place is tried
 @dataclass
 class Place:
     angles: tuple  # degrees by the region's turns
-    load: object  # as of region.Region.shortened
+    load: object  # "reference", or as of region.Region.under
     x: np.ndarray  # the nodes as they came to rest, or as far as they came
+    r: np.ndarray  # (c, 6) the share of its length that the flesh of each element is shortened to by itself there
     report: equilibrium.Report
     given: list = field(default_factory=list)  # contacts given up on all the way from rest
     source: tuple | None = None  # the (angles, load) it was reached from
@@ -67,10 +68,12 @@ def far(a, b):
 
 SHAPING = {  # the numbers that the form at rest depends on: the others only say how it is reached
     cage: ("FINE", "LEAST"),
+    cells: ("SPARE", "TOE"),
     equilibrium: ("FORCE", "MOVE", "BOND", "RIM", "CONTACT", "WHOLE"),
     law: ("TOE",),
-    region: ("MU", "FIBRE", "TENDON_MATRIX", "TENDON_FIBRE", "FASCIA", "THICK", "BULK", "LOOSE", "REACH", "CLEFT",
-             "CRUSH", "CLEAR", "SHORTEST", "LONGEST", "TONE", "LEAST", "TOUCHING", "BRIDGE"),
+    fibres: ("FAINT", "BINS", "BELLY", "TENDON", "ALONG", "ACROSS"),
+    region: ("MU", "FIBRE", "TENDON_MATRIX", "TENDON_FIBRE", "FASCIA", "THICK", "BULK", "LOOSE", "FIRM", "REACH",
+             "CLEFT", "CRUSH", "CLEAR", "SHORTEST", "LONGEST", "TONE", "WAKING", "LEAST", "TOUCHING", "BRIDGE"),
     wrap: ("ROUND", "ALONG", "OFF"),
 }  # fmt: skip
 
@@ -85,12 +88,9 @@ def build(name, halves=None, log=print, side=None, spec=None):
     than the table's; `spec`: another entry than the table's."""
     spec = spec or anatomy.table()["regions"][name]
     before, half = (anatomy.stilled(one, spec.get("still", {})) for one in halves or rest.load(log=log))
-    from .. import model
-
-    paths = stretch.cached_attachments(model.untouched(model.build(log=lambda *_: None)))
     poses = region.poses_of(spec, "pilot", "fit", "held")
     given = spec["wraps"], spec["turns"], side or spec["side"]
-    return region.build(half, spec["soft"], spec["bones"], poses, paths, *given, log, before)
+    return region.build(half, spec["soft"], spec["bones"], poses, *given, log, before)
 
 
 def _stamp(own):
@@ -102,8 +102,14 @@ def _stamp(own):
 
 def _key(stamp, own, place, source):
     """Of a place: its region, its way, and the place it began from."""
-    way = own.way(source.id, place)
-    return kept.key(stamp, source.key, [way(q) for q in (0.0, 0.5, 1.0)])
+    way = own.way(source.id, source.r, place)
+    return kept.key(stamp, source.key, place, [way(q) for q in (0.0, 0.5, 1.0)])
+
+
+def at_rest(own, load="reference", key=""):
+    """The Place that every way of a region begins at."""
+    angles, report = tuple(0.0 for _ in own.turns), equilibrium.Report(1.0, True)
+    return Place(angles, load, own.system.X, own.none(), report, key=key)
 
 
 _open = {}  # the region a worker holds, as it is asked for the places of one after the other
@@ -116,32 +122,50 @@ def _region(path):
 
 
 def _reach(path, place, source, key, before=None):
-    """Works out a place from another, in a worker; (Place, what it took). `before`: where the nodes came to rest in the
-    same place when it was worked out from other numbers, from where it is tried first."""
-    own, begin = _region(path), time.perf_counter()
-    own.system.begin(source.given)
-    size, count = max(far(place, source.id), 1e-9), [0, 0]
-    if before is not None and before.shape == own.system.X.shape:
-        found = own.system.again(before, *own.way(source.id, place)(1.0))
-        if found:
-            x, report = found
-            report = dataclasses.replace(report, seconds=time.perf_counter() - begin)
-            return Place(*place, x, report, list(own.system.given), source.id, key), f"{report.steps} steps from before"
-        own.system.begin(source.given)
+    """`reach` in a worker, which tells every tenth place on the way."""
+    own, count, begin = _region(path), [0], time.perf_counter()
 
     def log(report):
-        count[0], count[1] = count[0] + 1, count[1] + report.steps
+        count[0] += 1
         if count[0] % 10 == 0:
             told = " ".join(f"{(1 - report.at) * a + report.at * b:.1f}" for a, b in zip(source.angles, place[0]))
             print(f"    {path.parent.name} {named(place)}: at {told}, {report.contacts} contacts, gap "
                   f"{report.gap * 1e3:.4f} mm, {time.perf_counter() - begin:.0f}s", flush=True)  # fmt: skip
 
-    way = own.way(source.id, place)
-    steps = dict(step=min(FIRST / size, 1.0), most=min(MOST / size, 1.0), yielding=True, log=log)
-    *_, (_, x, report) = own.system.follow(way, source.x, **steps)
-    report = dataclasses.replace(report, seconds=time.perf_counter() - begin)
-    place = Place(*place, x, report, list(own.system.given), source.id, key)
-    return place, f"{count[0]} places on the way, {count[1]} steps"
+    return reach(own, place, source, key, before, log=log)
+
+
+def reach(own, place, source, key="", before=None, **steps):
+    """Works out a place of a region from another; (Place, what it took). `before`: the same place as it was worked out
+    from other numbers, from where it is tried first; `steps`: as `System.follow` takes them, in place of the usual."""
+    begin, system, count = time.perf_counter(), own.system, [0, 0]
+    way, size = own.way(source.id, source.r, place), max(far(place, source.id), 1e-9)
+    taut, tell = place[1] == "reference", steps.pop("log", None)
+
+    def made(x, load, report):
+        report = dataclasses.replace(report, seconds=time.perf_counter() - begin)
+        # what it was told to shorten to, as far as it came on the way there
+        r = load.r if load else (1 - report.at) * source.r + report.at * own.under(place[1])
+        return Place(*place, x, r, report, list(system.given), source.id, key)
+
+    def log(report):
+        count[0], count[1] = count[0] + 1, count[1] + report.steps
+        if tell:
+            tell(report)
+
+    with parallel.pooled():
+        if before is not None and before.x.shape == system.X.shape and before.r.shape == source.r.shape:
+            system.begin(source.given)
+            own.hold(before.r)
+            load = region.Taut(own, before.r, source.angles, place[0]) if taut else None
+            if found := system.again(before.x, own.matrices(place[0]), load):
+                return made(found[0], load, found[1]), f"{found[1].steps} steps from before"
+        system.begin(source.given)
+        own.hold(source.r)
+        load = region.Taut(own, source.r, source.angles, place[0]) if taut else None
+        usual = {"step": min(FIRST / size, 1.0), "most": min(MOST / size, 1.0), "yielding": True}
+        *_, (_, x, report) = system.follow(way, source.x, log=log, load=load, **usual | steps)
+        return made(x, load, report), f"{count[0]} places on the way, {count[1]} steps"
 
 
 def plan(places, done, barred=()):
@@ -178,11 +202,9 @@ def run(name, sets=ALL, load="reference", workers=2, log=print, side=None, folde
     stamp, path = _stamp(own), folder / "region.pkl"
     own.system.matrix = own.system._order = None
     path.write_bytes(pickle.dumps(own, protocol=pickle.HIGHEST_PROTOCOL))
-    spec, still = anatomy.table()["regions"][name], equilibrium.Report(1.0, True)
-    begin = (tuple(0.0 for _ in spec["turns"]), load)
-    done = {begin: Place(*begin, own.system.X, still, key=stamp)}
-    if "activation" in sets:
-        done[begin[0], 0.0] = Place(begin[0], 0.0, own.system.X, still, key=stamp)
+    spec = anatomy.table()["regions"][name]
+    begin = [at_rest(own, given, stamp) for given in dict.fromkeys((load, *((0.0,) * ("activation" in sets))))]
+    done = {place.id: place for place in begin}
     wanted, barred, missed = places_of(spec, sets, load), set(), {}
     threads = threads or max(1, (os.cpu_count() or 2) // workers)
     given = {"PIPELINE_JOBS": str(threads), "OPENBLAS_NUM_THREADS": str(threads)}
@@ -212,8 +234,8 @@ def run(name, sets=ALL, load="reference", workers=2, log=print, side=None, folde
                         log(f"  {name} {named(place)}: kept, {'at rest' if held.reached else held.report.why}")
                         break
                     if len(running) < workers:
-                        before = held.x if held and held.reached and not held.given else None
-                        running[pool.submit(_reach, path, place, done[source], key, before)] = place, source
+                        last = held if held and held.stands and getattr(held, "r", None) is not None else None
+                        running[pool.submit(_reach, path, place, done[source], key, last)] = place, source
                         going.add(place)
                 else:
                     if not running:
@@ -235,8 +257,8 @@ def kept_places(name, folder=None):
     a way of such places."""
     folder = folder or KEPT / name
     own = pickle.loads((folder / "region.pkl").read_bytes())
-    stamp, rest, still = _stamp(own), tuple(0.0 for _ in own.turns), equilibrium.Report(1.0, True)
-    found = {(rest, load): Place(rest, load, own.system.X, still, key=stamp) for load in ("reference", "passive", 0.0)}
+    stamp = _stamp(own)
+    found = {place.id: place for load in ("reference", "passive", 0.0) for place in (at_rest(own, load, stamp),)}
     left = [pickle.loads(p.read_bytes()) for p in sorted(folder.glob("*.pkl")) if p.name != "region.pkl"]
     while True:
         on = [p.source in found and found[p.source].reached and p.key == _key(stamp, own, p.id, found[p.source])

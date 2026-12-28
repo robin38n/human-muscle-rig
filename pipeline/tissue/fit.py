@@ -44,7 +44,7 @@ class Told:
         self.at = {n: slice(s.start[k], s.start[k + 1]) for k, n in enumerate(self.names)}
         self.places = [p for p in found.values() if p.load == "reference" and p.reached and any(p.angles)]
         self.matrices = [pose.matrices(skeleton, region.spec_of(self.turns, p.angles)) for p in self.places]
-        self.Y = [s.points(p.x, self.own.matrices(region.spec_of(self.turns, p.angles)))[: self.at[self.names[-1]].stop]
+        self.Y = [s.points(p.x, self.own.matrices(p.angles))[: self.at[self.names[-1]].stop]
                   for p in self.places]  # fmt: skip
         asked = {tuple(map(float, a)) for kind in ("fit", "pilot") for a in spec[kind]}
         self.some = [k for k, p in enumerate(self.places) if p.angles in asked]  # what may be fitted to

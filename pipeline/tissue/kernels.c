@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* whether a symmetric matrix of n rows is positive definite, by its Cholesky factor */
@@ -98,16 +99,42 @@ static void bend(const double *F, double scale, double *A)
     }
 }
 
-/* mode 0: energy and forces, 1: the exact stiffness as well, 2: that without negative eigenvalues */
+/* K and, where there is one, L (24 x 24) += v times the stiffness of a tetrahedron of a cube whose second derivative by F
+   is A (9 x 9); N: the gradients of its four corners */
+static void add_tet(const double *A, double v, const double (*N)[3], const int64_t *tet, double *K, double *L)
+{
+    for (int n = 0; n < 4; n++) {
+        int row = 3 * (int)tet[n];
+        double half[3][9]; /* the rows of node n: N(n, j) A(ij, kl) */
+        for (int i = 0; i < 3; i++)
+            for (int q = 0; q < 9; q++)
+                half[i][q] = v * (N[n][0] * A[9 * (3 * i) + q] + N[n][1] * A[9 * (3 * i + 1) + q] +
+                                  N[n][2] * A[9 * (3 * i + 2) + q]);
+        for (int m = 0; m < 4; m++) {
+            int column = 3 * (int)tet[m];
+            for (int i = 0; i < 3; i++)
+                for (int l = 0; l < 3; l++) {
+                    double own = half[i][3 * l] * N[m][0] + half[i][3 * l + 1] * N[m][1] + half[i][3 * l + 2] * N[m][2];
+                    K[24 * (row + i) + column + l] += own;
+                    if (L)
+                        L[24 * (row + i) + column + l] += own;
+                }
+        }
+    }
+}
+
+/* mode 0: energy and forces, 1: the exact stiffness as well, 2: that without negative eigenvalues, 3: this and in
+   `exact` the other */
 void cells(const double *x, const int64_t *corners, const int64_t *tets, const double *inverse, const double *volume,
            const double *S, const double *a, const double *k, const double *bulk, const double *loose,
-           const double *lift, const double *lifts, double toe, int64_t from, int64_t to, int mode, double *energy,
-           double *force, double *stiffness)
+           const double *firm, const double *lift, const double *lifts, double spare, double after, double toe,
+           int64_t from, int64_t to, int mode, double *energy, double *force, double *stiffness, double *exact)
 {
     for (int64_t c = from; c < to; c++) {
         const int64_t *own = corners + 8 * c;
         double F[6][9], cof[6][9], J[6], N[6][4][3], g[24] = {0};
-        double total = 0, mean = 0, W = 0, *f = force + 24 * c, *K = mode ? stiffness + 576 * c : 0;
+        double total = 0, mean = 0, W = 0, *f = force + 24 * c, *K = mode ? stiffness + 576 * c : 0,
+               *E = mode == 3 ? exact + 576 * c : 0;
         int flat = 0;
         for (int t = 0; t < 6; t++) {
             double v = volume[6 * c + t];
@@ -154,16 +181,24 @@ void cells(const double *x, const int64_t *corners, const int64_t *tets, const d
                     trace += FS[3 * i + l] * Ft[3 * i + l];
                 }
             double root = 1 / cbrt(j), scale = root * root, each = loose[c] * (j - 1) + push,
-                   own_lift = lifts[6 * c + t];
+                   own_lift = lifts[6 * c + t], past = fabs(j - 1) - spare, held = 0, stiffer = 0;
+            if (past > 0) { /* off by more than a tetrahedron may be */
+                int soft = past < after;
+                double side = j > 1 ? firm[c] : -firm[c];
+                held = firm[c] * (soft ? past * past * past / (6 * after)
+                                       : past * past / 2 - after * past / 2 + after * after / 6);
+                each += side * (soft ? past * past / (2 * after) : past - after / 2);
+                stiffer = firm[c] * (soft ? past / after : 1);
+            }
             each += own_lift;
             double detS = s[0] * (s[4] * s[8] - s[5] * s[7]) - s[1] * (s[3] * s[8] - s[5] * s[6]) +
                           s[2] * (s[3] * s[7] - s[4] * s[6]);
-            W += v * (0.5 * scale * trace - 1.5 * cbrt(detS) + (0.5 * loose[c] * (j - 1) + own_lift) * (j - 1));
+            W += v * (0.5 * scale * trace - 1.5 * cbrt(detS) + (0.5 * loose[c] * (j - 1) + own_lift) * (j - 1) + held);
             for (int i = 0; i < 9; i++)
                 P[i] = scale * (FS[i] - trace / (3 * j) * co[i]) + each * co[i];
             double bending = each - scale * trace / (3 * j);
             if (mode) {
-                double both = -2 * scale / (3 * j), twice = 5 * scale * trace / (9 * j * j) + loose[c];
+                double both = -2 * scale / (3 * j), twice = 5 * scale * trace / (9 * j * j) + loose[c] + stiffer;
                 for (int p = 0; p < 9; p++)
                     for (int q = 0; q < 9; q++)
                         A[9 * p + q] = both * (FS[p] * co[q] + co[p] * FS[q]) + twice * co[p] * co[q] +
@@ -209,30 +244,23 @@ void cells(const double *x, const int64_t *corners, const int64_t *tets, const d
             if (!mode)
                 continue;
             bend(Ft, bending, A);
-            if (mode == 2 && !definite(A, 9))
+            if (mode == 1 || definite(A, 9))
+                add_tet(A, v, N[t], tets + 4 * t, K, E);
+            else {
+                if (E)
+                    add_tet(A, v, N[t], tets + 4 * t, E, 0);
                 positive(A, 9);
-            for (int n = 0; n < 4; n++) {
-                int row = 3 * (int)tets[4 * t + n];
-                double half[3][9]; /* the rows of node n: N(n, j) A(ij, kl) */
-                for (int i = 0; i < 3; i++)
-                    for (int q = 0; q < 9; q++)
-                        half[i][q] = v * (N[t][n][0] * A[9 * (3 * i) + q] + N[t][n][1] * A[9 * (3 * i + 1) + q] +
-                                          N[t][n][2] * A[9 * (3 * i + 2) + q]);
-                for (int m = 0; m < 4; m++) {
-                    int column = 3 * (int)tets[4 * t + m];
-                    for (int i = 0; i < 3; i++)
-                        for (int l = 0; l < 3; l++)
-                            K[24 * (row + i) + column + l] += half[i][3 * l] * N[t][m][0] +
-                                                              half[i][3 * l + 1] * N[t][m][1] +
-                                                              half[i][3 * l + 2] * N[t][m][2];
-                }
+                add_tet(A, v, N[t], tets + 4 * t, K, 0);
             }
         }
         energy[c] = W;
         if (mode)
             for (int p = 0; p < 24; p++)
-                for (int q = 0; q < 24; q++)
+                for (int q = 0; q < 24; q++) {
                     K[24 * p + q] += rest / total * g[p] * g[q];
+                    if (E)
+                        E[24 * p + q] += rest / total * g[p] * g[q];
+                }
     }
 }
 
@@ -643,6 +671,32 @@ void advance(int kind, const double *x, const double *move, const int64_t *pairs
     }
 }
 
+/* how far each pair has to stay apart for the way of a turning bone, which leaves the straight one by `bow`: as much of
+   it as the pair moves apart in, since what goes along with the bone turns as it does */
+void leeway(const double *move, const int64_t *pairs, const int64_t *rigid, const double *bow, int64_t from, int64_t to,
+            double *out)
+{
+    for (int64_t p = from; p < to; p++) {
+        const int64_t *q = pairs + 4 * p; /* q[0] and q[2] lie on either side */
+        double by[12], mean[3] = {0}, off = 0, far = 0, most = 0;
+        out[p] = 0;
+        if (!rigid[q[0]] && !rigid[q[2]])
+            continue;
+        four(move, q, by);
+        for (int i = 0; i < 12; i++)
+            mean[i % 3] += by[i] / 4;
+        for (int k = 0; k < 4; k++) {
+            double apart[3];
+            for (int i = 0; i < 3; i++)
+                apart[i] = by[3 * k + i] - mean[i];
+            off = fmax(off, dot(apart, apart));
+            far = fmax(far, dot(by + 3 * k, by + 3 * k));
+            most = fmax(most, bow[q[k]]);
+        }
+        out[p] = far > 0 ? most * fmin(2 * sqrt(off / far), 1) : 0;
+    }
+}
+
 /* ---- which boxes overlap, by a uniform grid over those of B ---- */
 
 #define TIES 6 /* bodies a point may be joined to (touch.TIES) */
@@ -687,9 +741,26 @@ int64_t place(const double *low, const double *high, int64_t count, const double
     return start[cells];
 }
 
+/* the boxes of primitives of `n` points each, from the box of every point */
+void boxes(const double *low, const double *high, const int64_t *of, int n, int64_t count, double *lowest,
+           double *highest)
+{
+    for (int64_t p = 0; p < count; p++)
+        for (int i = 0; i < 3; i++) {
+            double a = low[3 * of[n * p] + i], b = high[3 * of[n * p] + i];
+            for (int k = 1; k < n; k++) {
+                double c = low[3 * of[n * p + k] + i], d = high[3 * of[n * p + k] + i];
+                a = c < a ? c : a;
+                b = d > b ? d : b;
+            }
+            lowest[3 * p + i] = a;
+            highest[3 * p + i] = b;
+        }
+}
+
 /* Pairs of a primitive of A (points of `na` each) and one of B (`nb`) whose boxes overlap, up to `room` of them;
    returns how many there are. Not two bones, not two that share a point, and none where a point of one is tied to the
-   body of the other. With `same` A and B are one set and each pair comes once. */
+   body of the other. With `same` A and B are one set and each pair comes once. They come in the order of A, and of B. */
 int64_t overlaps(const double *lowA, const double *highA, const int64_t *A, int na, int64_t from, int64_t to,
                  const double *lowB, const double *highB, const int64_t *B, int nb, int same, const double *origin,
                  double cell, const int64_t *shape, const int64_t *start, const int64_t *held, const int64_t *body,
@@ -697,6 +768,7 @@ int64_t overlaps(const double *lowA, const double *highA, const int64_t *A, int 
 {
     int64_t found = 0, a[3], b[3];
     for (int64_t n = from; n < to; n++) {
+        int64_t before = found;
         const double *la = lowA + 3 * n, *ha = highA + 3 * n;
         const int64_t *pa = A + na * n;
         range(la, ha, origin, cell, shape, a, b);
@@ -744,11 +816,358 @@ int64_t overlaps(const double *lowA, const double *highA, const int64_t *A, int 
                         found++;
                     }
                 }
+        for (int64_t i = before + 1; i < found && found <= room; i++) { /* the few it has, in order */
+            int64_t m = out[2 * i + 1], j = i;
+            for (; j > before && out[2 * j - 1] > m; j--)
+                out[2 * j + 1] = out[2 * j - 1];
+            out[2 * j + 1] = m;
+        }
     }
     return found;
 }
 
 /* ---- a sparse matrix of 3 x 3 blocks, its lower half by columns, and its Cholesky factor by dense fronts ---- */
+
+/* Which of `count` nodes stand beside each other in one of the sets, member[first[s]] to member[first[s + 1]], -1 for
+   none: those of node i, itself among them, are out[begin[i]] to out[begin[i + 1]] in rising order, with `low` only from
+   itself on. Returns how many there are; more than `room` are not written. -1 where memory ends. */
+int64_t beside(int64_t count, int64_t sets, const int64_t *first, const int64_t *member, int low, int64_t *begin,
+               int64_t *out, int64_t room)
+{
+    int64_t *of = calloc(count + 1, sizeof *of), *own = malloc((first[sets] + 1) * sizeof *own),
+            *mark = malloc((count + 1) * sizeof *mark), total = -1;
+    if (of && own && mark) {
+        for (int64_t m = 0; m < first[sets]; m++) /* the sets of each node */
+            if (member[m] >= 0)
+                of[member[m] + 1]++;
+        for (int64_t i = 0; i < count; i++)
+            of[i + 1] += of[i];
+        for (int64_t s = 0; s < sets; s++)
+            for (int64_t m = first[s]; m < first[s + 1]; m++)
+                if (member[m] >= 0)
+                    own[of[member[m]]++] = s;
+        memmove(of + 1, of, count * sizeof *of);
+        of[0] = 0;
+        memset(begin, 0, (count + 1) * sizeof *begin);
+        for (int pass = 0; pass < 2; pass++) { /* i goes to the end of the row of each node beside it, so rows rise */
+            for (int64_t i = 0; i < count; i++)
+                mark[i] = -1;
+            for (int64_t i = 0; i < count; i++) {
+                mark[i] = i;
+                if (pass)
+                    out[begin[i]++] = i;
+                else
+                    begin[i + 1]++;
+                for (int64_t q = of[i]; q < of[i + 1]; q++)
+                    for (int64_t m = first[own[q]]; m < first[own[q] + 1]; m++) {
+                        int64_t j = member[m];
+                        if (j < 0 || mark[j] == i)
+                            continue;
+                        mark[j] = i;
+                        if (low && i < j)
+                            continue;
+                        if (pass)
+                            out[begin[j]++] = i;
+                        else
+                            begin[j + 1]++;
+                    }
+            }
+            if (!pass) {
+                for (int64_t i = 0; i < count; i++)
+                    begin[i + 1] += begin[i];
+                total = begin[count];
+                if (total > room)
+                    break;
+            } else {
+                memmove(begin + 1, begin, count * sizeof *begin);
+                begin[0] = 0;
+            }
+        }
+    }
+    free(of);
+    free(own);
+    free(mark);
+    return total;
+}
+
+/* ---- an order of elimination ---- */
+
+static double work(double pivots, double beyond) /* of a front */
+{
+    return 27 * (pivots * pivots * pivots / 3 + pivots * pivots * beyond + pivots * beyond * beyond);
+}
+
+/* An order in which the factor of a symmetric matrix stays small: always the node next that then joins the fewest, by
+   the approximate degrees of Amestoy, Davis and Duff (1996). A node once eliminated is an "element", the set of those it
+   joined; a set within the one of a later pivot goes into that. Nodes with the same neighbours are one from then on.
+   Row i of the pattern is beside[begin[i]] to beside[begin[i + 1]]. `order` gets the nodes, order[first[s]] to
+   order[first[s + 1]] those of front s, children before parents; a front goes into its parent's where the two together
+   are at most `over` operations more. Returns the number of fronts, -1 where memory ends. */
+int64_t ordered(int64_t n, const int64_t *begin, const int64_t *beside, double over, int64_t *order, int64_t *first)
+{
+    enum { AT, LEN, ELEN, NV, DEG, HEAD, NEXT, LAST, W, SIZE, FROM, COUNT, INTO, LINK, TAIL, HASH, HHEAD, HNEXT, SEEN,
+           SEQ, OWN, ALL };
+    int64_t *room = malloc(((n + 1) * ALL + begin[n] + 1) * sizeof *room), *v[ALL], fronts = -1;
+    int64_t space = 4 * begin[n] + n + 64, *sets = malloc(space * sizeof *sets);
+    if (!room || !sets)
+        goto end;
+    for (int k = 0; k < ALL; k++)
+        v[k] = room + (n + 1) * k;
+    int64_t *list = room + (n + 1) * ALL, *at = v[AT], *len = v[LEN], *elen = v[ELEN], *nv = v[NV], *deg = v[DEG],
+            *head = v[HEAD], *next = v[NEXT], *last = v[LAST], *w = v[W], *size = v[SIZE], *from = v[FROM],
+            *count = v[COUNT], *into = v[INTO], *link = v[LINK], *tail = v[TAIL], *hash = v[HASH], *hhead = v[HHEAD],
+            *hnext = v[HNEXT], *seen = v[SEEN], *seq = v[SEQ], *own = v[OWN];
+    int64_t filled = 0, used = 0, least = 0, done = 0, pivots = 0, mark = 2, tag = 1;
+    for (int64_t i = 0; i <= n; i++)
+        head[i] = hhead[i] = -1;
+    for (int64_t i = 0; i < n; i++) { /* each node's elements come first in its list, none at the start */
+        at[i] = filled;
+        for (int64_t k = begin[i]; k < begin[i + 1]; k++)
+            if (beside[k] != i)
+                list[filled++] = beside[k];
+        len[i] = deg[i] = filled - at[i];
+        elen[i] = w[i] = size[i] = seen[i] = 0;
+        nv[i] = 1;
+        into[i] = link[i] = -1;
+        tail[i] = i;
+        last[i] = -1;
+        next[i] = head[deg[i]];
+        if (next[i] >= 0)
+            last[next[i]] = i;
+        head[deg[i]] = i;
+    }
+    while (done < n) {
+        while (head[least] < 0)
+            least++;
+        int64_t p = head[least], its = nv[p], joined = 0, start = used, need = len[p] - elen[p];
+        head[least] = next[p];
+        if (next[p] >= 0)
+            last[next[p]] = -1;
+        for (int64_t k = at[p]; k < at[p] + elen[p]; k++)
+            need += w[list[k]] ? count[list[k]] : 0;
+        if (used + need > space) {
+            int64_t *more = realloc(sets, (space = 2 * space + need) * sizeof *sets);
+            if (!more)
+                goto end;
+            sets = more;
+        }
+        nv[p] = -its;
+        for (int64_t k = at[p]; k < at[p] + len[p]; k++) { /* whom p joins: a node in its set has nv below 0 */
+            int element = k < at[p] + elen[p];
+            int64_t q = list[k];
+            if (element && !w[q])
+                continue;
+            for (int64_t m = 0; m < (element ? count[q] : 1); m++) {
+                int64_t i = element ? sets[from[q] + m] : q;
+                if (nv[i] <= 0)
+                    continue;
+                joined += nv[i];
+                nv[i] = -nv[i];
+                sets[used++] = i;
+                if (last[i] >= 0)
+                    next[last[i]] = next[i];
+                else
+                    head[deg[i]] = next[i];
+                if (next[i] >= 0)
+                    last[next[i]] = last[i];
+            }
+            if (element) {
+                w[q] = 0;
+                into[q] = p;
+            }
+        }
+        for (int64_t q = start; q < used; q++) { /* w[e] - mark: how many of element e are not in the set of p */
+            int64_t i = sets[q];
+            for (int64_t k = at[i]; k < at[i] + elen[i]; k++) {
+                int64_t e = list[k];
+                if (w[e])
+                    w[e] = (w[e] >= mark ? w[e] : size[e] + mark) + nv[i];
+            }
+        }
+        for (int64_t q = start; q < used; q++) {
+            int64_t i = sets[q], a = at[i], to = a, middle, d = 0, h = p;
+            for (int64_t k = a; k < a + elen[i]; k++) {
+                int64_t e = list[k];
+                if (!w[e])
+                    continue;
+                if (w[e] > mark) {
+                    d += w[e] - mark;
+                    h += e;
+                    list[to++] = e;
+                } else { /* all of it is in the set of p */
+                    w[e] = 0;
+                    into[e] = p;
+                }
+            }
+            middle = to;
+            for (int64_t k = a + elen[i]; k < a + len[i]; k++) {
+                int64_t j = list[k];
+                if (nv[j] > 0) {
+                    d += nv[j];
+                    h += j;
+                    list[to++] = j;
+                }
+            }
+            if (!d) { /* it joins no other than p does and is eliminated with it */
+                its -= nv[i];
+                joined += nv[i];
+                nv[i] = 0;
+                link[tail[p]] = i;
+                tail[p] = tail[i];
+                continue;
+            }
+            list[to] = list[middle]; /* p among its elements: something has left the list, so there is room */
+            list[middle] = list[a];
+            list[a] = p;
+            elen[i] = middle - a + 1;
+            len[i] = to - a + 1;
+            deg[i] = d < deg[i] ? d : deg[i];
+            hash[i] = h % n;
+            hnext[i] = hhead[hash[i]];
+            hhead[hash[i]] = i;
+        }
+        mark += n + 1;
+        for (int64_t q = start; q < used; q++) { /* those with the same list become one */
+            int64_t i = sets[q];
+            if (!nv[i])
+                continue;
+            int64_t first_of = hhead[hash[i]];
+            hhead[hash[i]] = -1;
+            for (i = first_of; i >= 0 && hnext[i] >= 0; i = hnext[i], tag++) {
+                for (int64_t k = at[i] + 1; k < at[i] + len[i]; k++)
+                    seen[list[k]] = tag;
+                for (int64_t before = i, j = hnext[i]; j >= 0; j = hnext[before]) {
+                    int same = len[j] == len[i] && elen[j] == elen[i];
+                    for (int64_t k = at[j] + 1; same && k < at[j] + len[j]; k++)
+                        same = seen[list[k]] == tag;
+                    if (same) {
+                        nv[i] += nv[j];
+                        nv[j] = 0;
+                        link[tail[i]] = j;
+                        tail[i] = tail[j];
+                        hnext[before] = hnext[j];
+                    } else
+                        before = j;
+                }
+            }
+        }
+        done += its;
+        int64_t kept = start;
+        for (int64_t q = start; q < used; q++) {
+            int64_t i = sets[q];
+            if (!nv[i])
+                continue;
+            nv[i] = -nv[i];
+            int64_t d = deg[i] + joined - nv[i], most = n - done - nv[i];
+            deg[i] = d = d < most ? d : most;
+            next[i] = head[d];
+            last[i] = -1;
+            if (next[i] >= 0)
+                last[next[i]] = i;
+            head[d] = i;
+            least = d < least ? d : least;
+            sets[kept++] = i;
+        }
+        from[p] = start;
+        count[p] = kept - start;
+        used = kept;
+        size[p] = joined;
+        w[p] = kept > start;
+        nv[p] = 0;
+        own[p] = its;
+        seq[pivots++] = p;
+    }
+    /* fronts into their parents, from the leaves up: `hash` is now the front each pivot went into */
+    for (int64_t k = 0; k < pivots; k++)
+        hash[seq[k]] = seq[k];
+    for (int64_t k = 0; k < pivots; k++) {
+        int64_t s = seq[k], q = into[s];
+        if (q >= 0 && work(own[s] + own[q], size[q]) <= work(own[s], size[s]) + work(own[q], size[q]) + over) {
+            own[q] += own[s];
+            hash[s] = q;
+        }
+    }
+    for (int64_t k = pivots - 1; k >= 0; k--) /* parents before children */
+        hash[seq[k]] = hash[hash[seq[k]]];
+    fronts = filled = 0;
+    for (int64_t k = 0; k < pivots; k++)
+        if (hash[seq[k]] == seq[k]) {
+            first[fronts++] = filled;
+            at[seq[k]] = filled;
+            filled += own[seq[k]];
+        }
+    first[fronts] = filled;
+    for (int64_t k = 0; k < pivots; k++)
+        for (int64_t i = seq[k]; i >= 0; i = link[i])
+            order[at[hash[seq[k]]]++] = i;
+end:
+    free(room);
+    free(sets);
+    return fronts;
+}
+
+static int rising(const void *a, const void *b)
+{
+    int64_t p = *(const int64_t *)a, q = *(const int64_t *)b;
+    return (p > q) - (p < q);
+}
+
+/* adds to the `total` numbers in `bound` those from `end` on that front s has not taken yet; -1 beyond `room` */
+static int64_t taken(const int64_t *from, const int64_t *to, int64_t end, int64_t s, int64_t *mark, int64_t *bound,
+                     int64_t total, int64_t room)
+{
+    for (; from < to; from++) {
+        if (*from < end || mark[*from] == s)
+            continue;
+        if (total == room)
+            return -1;
+        mark[*from] = s;
+        bound[total++] = *from;
+    }
+    return total;
+}
+
+/* What each front reaches beyond its own nodes when the ones before it are eliminated: bound[reach[s]] to
+   bound[reach[s + 1]], rising, and the front that the first of them belongs to (`parent`), -1 where there is none.
+   Returns how many there are, or -1 where `room` is too small and -2 where memory ends. */
+int64_t reaches(int64_t count, const int64_t *first, const int64_t *start, const int64_t *rows, int64_t *parent,
+                int64_t *reach, int64_t *bound, int64_t room)
+{
+    int64_t nodes = first[count], total = 0;
+    int64_t *mark = malloc((nodes + 1) * sizeof *mark), *front = malloc((nodes + 1) * sizeof *front),
+            *kid = malloc((count + 1) * sizeof *kid), *next = malloc((count + 1) * sizeof *next);
+    if (mark && front && kid && next) {
+        reach[0] = 0;
+        for (int64_t s = 0; s < count; s++) {
+            kid[s] = -1;
+            for (int64_t i = first[s]; i < first[s + 1]; i++) {
+                mark[i] = -1;
+                front[i] = s;
+            }
+        }
+        for (int64_t s = 0; s < count; s++) {
+            int64_t end = first[s + 1];
+            total = taken(rows + start[first[s]], rows + start[end], end, s, mark, bound, total, room);
+            for (int64_t k = kid[s]; k >= 0 && total >= 0; k = next[k])
+                total = taken(bound + reach[k], bound + reach[k + 1], end, s, mark, bound, total, room);
+            if (total < 0)
+                break;
+            qsort(bound + reach[s], total - reach[s], sizeof *bound, rising);
+            reach[s + 1] = total;
+            parent[s] = total > reach[s] ? front[bound[reach[s]]] : -1;
+            if (parent[s] >= 0) {
+                next[s] = kid[parent[s]];
+                kid[parent[s]] = s;
+            }
+        }
+    } else
+        total = -2;
+    free(mark);
+    free(front);
+    free(kid);
+    free(next);
+    return total;
+}
 
 /* where the block (row, column) stands, both in the order of elimination and row >= column; -1 where there is none */
 static int64_t slot(const int64_t *start, const int64_t *rows, int64_t row, int64_t column)

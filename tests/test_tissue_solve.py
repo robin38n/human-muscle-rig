@@ -49,7 +49,8 @@ def test_the_regions_of_the_table_name_what_they_need():
 
 @pytest.mark.parametrize("longer", [1.0, 1.25])
 def test_the_sections_of_a_bar_are_its_own(longer):
-    V, F = box([0, 0, 0], [0.024, 0.12, 0.016], (3, 14, 2))
+    wide, thick = 0.0237, 0.0154  # and as long as whole cubes, so that the fibres run straight along it
+    V, F = box([0.0002, 0, 0.0003], [0.0002 + wide, 0.12 - 1e-9, 0.0003 + thick], (3, 14, 2))
     own = cage.around(V, F, 0.008)
     ends = [np.flatnonzero(np.abs(own.X[:, 1] - y) < 1e-9) for y in (0.0, own.X[:, 1].max())]
     way = fibres.of(own, *ends, tendon=0.0)
@@ -58,6 +59,6 @@ def test_the_sections_of_a_bar_are_its_own(longer):
     half = types.SimpleNamespace(soft={"bar": (V, F)})
     region = types.SimpleNamespace(names=["bar"], cages={"bar": own}, fibres={"bar": way}, system=system, half=half)
     for section in judge.sections(region, types.SimpleNamespace(x=x), "bar"):
-        assert section["area"] == pytest.approx(0.024 * 0.016 / longer, rel=0.02)
-        assert np.allclose(section["axes"], [4 * side / 12**0.5 / longer**0.5 for side in (0.016, 0.024)], rtol=0.02)
+        assert section["area"] == pytest.approx(wide * thick / longer, rel=1e-3)
+        assert np.allclose(section["axes"], [4 * side / 12**0.5 / longer**0.5 for side in (thick, wide)], rtol=1e-3)
         assert section["stretch"] == pytest.approx(longer, rel=1e-3) and section["J"] == pytest.approx(1, abs=1e-9)

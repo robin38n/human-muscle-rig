@@ -56,6 +56,18 @@ def pull(over):
     )
 
 
+def beyond(over, spare, toe):
+    """(w, w', w'') of what holds a share `over` of a volume, more or less than all of it, once it is past `spare`: a
+    stiffness of 1 that comes in over the next `toe`."""
+    z, side = np.maximum(np.abs(over) - spare, 0.0), np.sign(over)
+    soft = z < toe
+    return (
+        np.where(soft, z**3 / (6 * toe), z**2 / 2 - toe * z / 2 + toe**2 / 6),
+        side * np.where(soft, z**2 / (2 * toe), z - toe / 2),
+        np.where(soft, z / toe, 1.0),
+    )
+
+
 def isochoric(F, S, a, k):
     """(W, P, A) for F (n, 3, 3), S (n, 3, 3) and the fibres a (n, f, 3), k (n, f): energy, dW/dF (n, 3, 3) and
     d2W/dF2 (n, 9, 9). W counts from the unstrained matrix, 3/2 cbrt(det S)."""

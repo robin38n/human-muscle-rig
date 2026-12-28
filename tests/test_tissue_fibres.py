@@ -1,9 +1,11 @@
 """The harmonic field against its solution in a straight block, and fibres that get where they lead."""
 
+import pickle
+
 import numpy as np
 import pytest
 
-from pipeline.tissue import cage, fibres, region
+from pipeline.tissue import cage, cells, fibres, region
 
 from .test_tissue_equilibrium import box
 
@@ -131,3 +133,24 @@ def test_a_point_that_another_bone_runs_into_is_no_end():
     assert far[0] > 0.05 and far[1] < region.CLEFT and far[2] == 0  # clear of it, beside it, run through
     still = region._nearest_bone(Half, points, "upper", ["lower"], {name: T[:1] for name, T in placed.items()})
     assert still[2] > region.CLEFT  # at rest nothing shows it
+
+
+def test_a_value_spreads_along_the_fibres_and_hardly_across_them():
+    V, F = box([0.0, 0.0011, 0.0013], [0.24 - 1e-9, 0.1589, 0.0087], (24, 16, 1))
+    own = cage.around(V, F, 0.01)
+    found = fibres.of(own, np.flatnonzero(own.X[:, 0] < 1e-6), np.flatnonzero(own.X[:, 0] > 0.24 - 1e-6), tendon=0.0)
+    even, middle = fibres.Even(own, found), own.X[np.maximum(own.corners, 0)][:, cells.KUHN].mean(2)
+    on = own.kept & (own.filled > 0)
+    assert np.allclose(even(np.full(on.shape, 0.8))[on], 0.8)
+    waves = lambda axis, long: 1 + 0.2 * np.cos(2 * np.pi * middle[..., axis] / long)  # noqa: E731
+    along, across = even(waves(0, 0.08)), even(waves(1, 0.158))
+    assert np.abs(along - 1)[on].max() < 0.02  # eight times up and down along a fibre is nothing to it
+    assert np.corrcoef(across[on], waves(1, 0.158)[on])[0, 1] > 0.99 and np.ptp(across[on]) > 0.25
+    again = pickle.loads(pickle.dumps(even))
+    assert np.array_equal(again(waves(0, 0.08)), along)
+
+
+def test_what_is_tendon_has_no_say_in_what_spreads():
+    own, start, stop = _bar()
+    found = fibres.of(own, start, stop, tendon=1.0)
+    assert np.allclose(fibres.Even(own, found)(np.full(own.kept.shape, 0.5)), 1.0)

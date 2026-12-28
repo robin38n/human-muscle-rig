@@ -9,7 +9,7 @@ place is not reached, and that is what `follow` says.
 
 import functools
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from scipy import sparse
@@ -34,11 +34,11 @@ RIM = 0.01
 CONTACT = 200.0
 MOST_GIVEN = 30  # contacts given up on a path after which it ends
 AFTER = 200  # Newton steps to come to rest once one is given up, and at a place that was asked for
-GROWN = 1.5  # times the work of the best order of elimination from which on another one is looked for
+GROWN = 1.15  # times the work of the best order of elimination from which on another one is looked for
 LEAST = 2e-5  # share of a path's step that is no longer halved
 # unbalanced force with which a place on the way is left for the next, whatever the last move: nothing meets and no
 # element turns there either, but only the places asked for are at rest
-PASSING = 0.5, None
+PASSING = 0.2, None
 # where the next steps are barred: how often a place takes some more steps towards such a rest (EASED), and how many;
 # then it comes to rest altogether, and only after that is a contact given up
 EASES, EASING, EASED = 4, 8, (2e-3, None)
@@ -57,6 +57,7 @@ NEAR = 0.3  # unbalanced force from which on more of the exact stiffness is trie
 # matrix can bear: with all of it the way to rest is several times as long, with none the energy may not fall
 BLENDS = 0.0, 0.03, 0.15, 0.5, 1.0
 ROUNDS = 8  # of conjugate gradients for what stands beside the factor (System._solved)
+POWERS = 30  # of the stiffness beside its factor, to find a way that it does not bear (System._off_the_ridge)
 # times the stress, against a change of the volume that the visible surface of a closed body holds: the cubes keep the
 # tissue's volume, yet the flat faces of a coarse surface cut across them and lost up to 3 % of it in a bend. One
 # pressure for the whole body, 1 % of its volume at 20 kPa
@@ -66,6 +67,10 @@ WHOLE = 2000.0
 # in the volume after each step that is worth more than what the step was made for. A place that was asked for comes to
 # rest with all of the stiffness and no pressure beside it.
 EASY = 0.1
+# A load that the tissue's own form decides (`follow`): how often at most it comes to rest anew under what its last rest
+# asks for, the most that may still change of an element's own length, and the unbalanced force and last move with which
+# such a rest is left for the next
+TURNS, STILL, NEARLY = 40, 4e-3, (1e-2, 1e-3)
 # times the pressure of the contact (CONTACT): what bars the way under so much is crushed, to some 3 % of its reach, and
 # `follow` may give it up; a pair that only comes near fast asks for smaller steps
 CRUSHED = 30.0
@@ -199,6 +204,8 @@ class State:
     wide: list = field(default_factory=list)
     # [(faces, (f, 9, 9))]: how that pressure's push changes as the surface turns, also beside the factor
     turned: list = field(default_factory=list)
+    # K and the stiffness of each of `contacts` as they are; in those no element and no pair has a negative eigenvalue
+    exact: tuple = None
 
 
 class System:
@@ -220,7 +227,8 @@ class System:
         join = lambda name: np.concatenate([getattr(b.cells, name) for b in softs])  # noqa: E731
         corners = np.concatenate([np.where(b.cells.corners >= 0, own[b.cells.corners], -1)
                                   for b, own in zip(softs, self.of_soft)])  # fmt: skip
-        self.cells = cells.Cells(self.X, corners, *(join(name) for name in ("volume", "S", "a", "k", "bulk", "loose")))
+        names = "volume", "S", "a", "k", "bulk", "loose", "firm"
+        self.cells = cells.Cells(self.X, corners, *(join(name) for name in names))
         self.first_cell = np.cumsum([0, *(len(b.cells.corners) for b in softs)])
         self.held = np.full(self.n, -1)
         for b, own in zip(softs, self.of_soft):
@@ -270,8 +278,10 @@ class System:
         for k, b in enumerate(softs):
             if b.shell is None and 2 * len(meshops.adjacent(b.F)[0]) == 3 * len(b.F):
                 self.whole.append((b.F + start[k], _volume(self.rest, b.F + start[k])[0]))
-        # the stiffness against a change of volume of cubes, tetrahedra and whole bodies, and the pressures drawn so far
+        # the stiffness against a change of volume of cubes, tetrahedra and whole bodies, with the pressures drawn so
+        # far, and that against single tetrahedra that stray too far, which has none
         self.firmness = (self.cells.bulk - self.cells.loose, self.cells.loose[:, None], WHOLE * stress)
+        self.straying = self.cells.firm.copy()
         self._hold([np.zeros(len(corners)), np.zeros((len(corners), 6)), np.zeros(len(self.whole))])
         self.firm = np.zeros((len(ours), 12, 12))
         for i in range(3):
@@ -309,7 +319,7 @@ class System:
         asked last, as energy, stiffness and report ask in turn."""
         if self._last[0] is P:
             return self._last[1]
-        faces, edges, a, b = touch.near(self.on, P, self.on.reach)
+        faces, edges, a, b = touch.about(self.on, P, self.on.reach)
         out = []
         for kind, pairs, of in ((touch.FACE, faces, a), (touch.EDGE, edges, b)):
             reach = self.on.reach[pairs].min(1)
@@ -325,21 +335,22 @@ class System:
         self._last = P, out
         return out
 
-    def state(self, x, P, stiffness=True, project=True):
-        energy, gradient, K = cells.evaluate(self.cells, x, stiffness, project)
+    def state(self, x, P, stiffness=True):
+        energy, gradient, K, exact = cells.evaluate(self.cells, x, stiffness)
         if not np.isfinite(energy):
             return State(np.inf, None, None, None)
-        pushed, contacts, count = np.zeros_like(P), [], 0
-        for kind, pairs, reach, weight, below in self._pairs(P):
-            E, g, H = touch.pressed(kind, P, pairs, reach, weight, below, stiffness, project)
+        pushed, contacts, count, sharp = np.zeros_like(P), [], 0, []
+        for kind, pairs, *given in self._pairs(P):
+            E, g, H = touch.pressed(kind, P, pairs, *given, stiffness)
             energy += float(E.sum())
             for i in range(3):
                 pushed[:, i] += np.bincount(pairs.ravel(), g[:, :, i].ravel(), len(P))
             contacts.append((pairs, H if stiffness else None))
+            sharp.append(touch.pressed(kind, P, pairs, *given, True, False)[2] if stiffness else None)
             count += len(pairs)
         for first, shell in self.shells:
             its = P[first : first + int(shell.faces.max()) + 1]
-            E, g, H = sheet.stretch(shell, its, stiffness, project)
+            E, g, H = sheet.stretch(shell, its, stiffness)
             if not np.isfinite(E):
                 return State(np.inf, None, None, None)
             E2, g2, H2 = sheet.bend(shell, its, stiffness)
@@ -349,10 +360,10 @@ class System:
                 for i in range(3):
                     pushed[:, i] += np.bincount(index.ravel(), push[:, :, i].ravel(), len(P))
             if stiffness:
-                wide = np.zeros((len(faces), 12, 12))
-                wide[:, :9, :9] = H
-                contacts.append((np.concatenate([faces, faces[:, 2:]], axis=1), wide))
-                contacts.append((hinges, H2))
+                own, wide = np.zeros((2, len(faces), 12, 12))
+                own[:, :9, :9], wide[:, :9, :9] = sheet.stretch(shell, its, True, False)[2], H
+                contacts += (np.concatenate([faces, faces[:, 2:]], axis=1), wide), (hinges, H2)
+                sharp += own, H2
         wide, turned = [], []
         for (faces, rest), lent in zip(self.whole, self.lent):
             volume, g = _volume(P, faces)
@@ -373,8 +384,9 @@ class System:
             pushed[ours] += pull
             pushed[anchor] -= pull
             contacts.append((self.bonds, self.firm if stiffness else None))
-        return State(energy, gradient + self.carry.T @ pushed, gradient, K, contacts, pushed, count, wide,
-                     turned)  # fmt: skip
+            sharp.append(self.firm)
+        return State(energy, gradient + self.carry.T @ pushed, gradient, K, contacts, pushed, count, wide, turned,
+                     (exact, sharp))  # fmt: skip
 
     def _product(self, state, d, D):
         """The stiffness times a move d of the nodes and D of the points: the forces it asks for on the nodes."""
@@ -399,17 +411,13 @@ class System:
     def _pattern(self, x, P):
         """A matrix in which the surfaces that press on each other now, or soon will, act on each other. The order of
         elimination is kept from one to the next while it serves: contacts come and go, the bodies stay."""
-        groups = [(self.cells.corners, self.cells.corners)]
-        for first, shell in self.shells:
-            nodes = self.nodes[first + shell.hinges, 0]
-            groups.append((nodes, nodes))
-        for kind, pairs in zip((touch.FACE, touch.EDGE), touch.near(self.on, P, self.on.reach + MARGIN)[:2]):
+        sets = [self.cells.corners, *(self.nodes[first + shell.hinges, 0] for first, shell in self.shells)]
+        for kind, pairs in zip((touch.FACE, touch.EDGE), touch.about(self.on, P, self.on.reach + MARGIN)[:2]):
             close = touch.distances(kind, P, pairs) < self.on.reach[pairs].min(1) + MARGIN
-            nodes = self.nodes[pairs[close]].reshape(-1, 16)
-            groups.append((nodes, nodes))
-        self.matrix = fronts.Matrix(x, self.free, groups, self._order)
+            sets.append(self.nodes[pairs[close]].reshape(-1, 16))
+        self.matrix = fronts.Matrix(self.free, sets, self._order)
         if self._order is not None and self.matrix.work.sum() > GROWN * self._least:
-            self.matrix = fronts.Matrix(x, self.free, groups)
+            self.matrix = fronts.Matrix(self.free, sets)
             self._least = np.inf
         self._order = self.matrix.fronts
         self._least = min(self._least, float(self.matrix.work.sum()))
@@ -440,14 +448,14 @@ class System:
         """The factor of as exact a stiffness as has none but positive eigenvalues (BLENDS). What served last is where
         it starts, one better at a time."""
         if near:
-            exact = self.state(x, P, project=False)
+            K, sharp = state.exact
             # what says that a place is at rest is a step by the exact one, which alone tells how far off it still is
             level = 0 if self.residual(state) <= 10 * FORCE else max(self._blend - 1, 0)
             while BLENDS[level] < 1:
                 share = BLENDS[level]
                 mixed = lambda H, soft: H + share * (soft - H) if share else H  # noqa: B023, E731
-                contacts = [(pairs, mixed(H, soft)) for (pairs, H), (_, soft) in zip(exact.contacts, state.contacts)]
-                now = State(0.0, None, None, mixed(exact.K, state.K), contacts, wide=state.wide, turned=state.turned)
+                contacts = [(pairs, mixed(H, soft)) for (pairs, soft), H in zip(state.contacts, sharp)]
+                now = State(0.0, None, None, mixed(K, state.K), contacts, wide=state.wide, turned=state.turned)
                 try:
                     self._factorized(now, x, P)
                     # far from rest the pressure it goes with says nothing yet, and it may leave no stiffness
@@ -504,13 +512,12 @@ class System:
             return 0.0
         return min(cells.safe_step(self.cells, x, move), touch.safe_step(self.on, P, D, bow))
 
-    def _ahead(self, x, P, move, D, bow):
+    def _ahead(self, x, P, move, D, bow, share=0.0):
         """(move of the nodes, of the points, how far it can be gone) with the contacts that a step by the tangent runs
         into: the tangent knows what presses, not what is about to. Of all that meets on the way a distance is asked for
-        at its end, by pushes that never pull; what then meets instead is added, some rounds over."""
-        first, bones = move, D[self.soft_points :].copy()
-        there = self.carry @ first
-        there[self.soft_points :] = bones
+        at its end, by pushes that never pull; what then meets instead is added, some rounds over. What goes furthest of
+        these and of the move itself, whose `share` is, is taken."""
+        first, there, bones, best = move, D, D[self.soft_points :].copy(), (move, D, share)
         pairs, shares, ways, now = np.zeros((0, 4), np.int64), np.zeros((0, 4)), np.zeros((0, 3)), np.zeros(0)
         halves, matrix = [], np.zeros((0, 0))  # round by round, a push of 1 that parts each pair (fronts.Matrix.half)
         for _ in range(AHEAD):
@@ -529,9 +536,14 @@ class System:
             other = first + self._by_factor(self._pushes(push, pairs, shares, ways))
             if not np.abs(other).max() <= FURTHEST * max(np.abs(first).max(), STRIDE):
                 break  # no way round what it runs into
-            move, D = other, self.carry @ other
+            D = self.carry @ other
             D[self.soft_points :] = bones
-        return move, D, self.allowed(x, move, P, D, bow)
+            share = self.allowed(x, other, P, D, bow)
+            if share > best[2]:
+                best = other, D, share
+            if share >= 1:
+                break
+        return best
 
     def _across(self, a, b):
         """`fronts.Matrix.across` with what stands beside the factor for good."""
@@ -570,6 +582,7 @@ class System:
         self.cells.lift, self.cells.lifts, self.lent = (np.ascontiguousarray(p / (1 + EASY)) for p in beside)
         self.cells.bulk = (self.firmness[0] + self.firmness[1][:, 0]) * self.taken
         self.cells.loose = self.firmness[1][:, 0] * self.taken
+        self.cells.firm = self.straying * self.taken
 
     def _held_at(self, x, P):
         """The pressures that the volumes at x ask for."""
@@ -608,12 +621,15 @@ class System:
             d = self._solved(-state.gradient)
             last = float(np.abs(d).max()) / self.length
             if residual <= force and move is not None and last <= move:
-                return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
+                if self._blend == 0 or (down := self._off_the_ridge(x, P, state)) is None:
+                    return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
+                x, P = down
+                continue
             d *= min(1.0, STRIDE / max(float(np.abs(d).max()), 1e-300))
             D = self.carry @ d
             found, ways, whole = None, [(d, D, self.allowed(x, d, P, D))], 0.0
             if ways[0][2] < 1:  # what it would run into kept apart, and where that leads nowhere as far as it goes
-                ways.insert(0, self._ahead(x, P, d, D, 0.0))
+                ways.insert(0, self._ahead(x, P, d, D, 0.0, ways[0][2]))
             for d, D, share in ways:
                 whole = max(whole, share)
                 one = self._downhill(x, P, state, residual, d, D, share)
@@ -632,6 +648,31 @@ class System:
         state = self.state(x, P, stiffness=False)
         why = f"not at rest after {most} steps"
         return x, self.report(x, P, state, at, False, why, most, self.residual(state), last, begin)
+
+    def _off_the_ridge(self, x, P, state):
+        """(nodes, points) a step down from where the forces balance and the tissue would yet leave at the least push,
+        as a bar does that is pressed together and still straight; None where the exact stiffness bears every move. The
+        way is the one that it bears least of all beside the factor at hand, found by powers of the two."""
+        K, sharp = state.exact
+        exact = State(0.0, None, None, K, [(pairs, H) for (pairs, _), H in zip(state.contacts, sharp)], wide=state.wide)
+        bears = lambda v: self._product(exact, v, self.carry @ v) + self._turning_of(v)  # noqa: E731
+        v = np.where(self.free[:, None], np.random.default_rng(0).normal(size=x.shape), 0.0)
+        for _ in range(POWERS):
+            v = v - self._by_factor(np.where(self.free[:, None], bears(v), 0.0))
+            v /= np.abs(v).max()
+        if float((v * bears(v)).sum()) >= 0:
+            return None
+        best = None
+        for d in (STRIDE / 4 * v, -STRIDE / 4 * v):
+            D, share = self.carry @ d, 1.0
+            share = self.allowed(x, d, P, D)
+            while share > 1e-3:
+                there = self.state(x + share * d, P + share * D, stiffness=False)
+                if there.energy < state.energy and (best is None or there.energy < best[0]):
+                    best = there.energy, x + share * d, P + share * D
+                    break
+                share /= 2
+        return best and best[1:]
 
     def _downhill(self, x, P, state, residual, d, D, share):
         """(nodes, points, state, share of the move d) as far along it as the energy falls enough, None for nowhere."""
@@ -683,25 +724,46 @@ class System:
         return Report(at, settled, why, steps, residual, move, float(J.min()), gap, slip, state.count,
                       time.perf_counter() - begin, where)  # fmt: skip
 
-    def again(self, x, T, made, at=1.0):
+    def again(self, x, T, load=None, at=1.0):
         """(x, Report) at rest from where the nodes lay in the same pose before some number changed, or None where they
         cannot begin there: something passes through something else, or a tetrahedron is inside out."""
-        if made is not None:
-            self.cells.S, self.cells.a = made
         x, P = self.placed(T, x)
         if cells.volumes(self.cells, x)[0][self.cells.volume > 0].min() <= 0 or len(measure.crossings(self.on, P)):
             return None
-        x, report = self.settle(x, T, at)
+        x, report = self._evened(*self.settle(x, T, at, AFTER, *(NEARLY if load else (FORCE, MOVE))), T, load)
         return (x, report) if report.settled else None
+
+    def _evened(self, x, report, T, load):
+        """(x, Report) at rest under a `load` that the form decides (`follow`), from nearly at rest (NEARLY): in turns
+        until neither changes."""
+        if load is None:
+            return x, report
+        steps, made = report.steps, None
+        for _ in range(TURNS):
+            if not report.settled:
+                break
+            made = load(x, report.at, STILL)
+            if made is not None:
+                self.cells.S, self.cells.a = made
+            elif report.residual <= FORCE and report.move <= MOVE:
+                break
+            x, report = self.settle(x, T, report.at, AFTER, *(NEARLY if made is not None else (FORCE, MOVE)))
+            steps += report.steps
+        else:
+            report = replace(report, settled=False, why="the load that the form asks for does not come to rest")
+        return x, replace(report, steps=steps)
 
     # ---- along a path
 
-    def follow(self, path, x, start=0.0, stop=1.0, step=0.05, stations=(), most=0.2, log=None, yielding=False):
+    def follow(self, path, x, start=0.0, stop=1.0, step=0.05, stations=(), most=0.2, log=None, yielding=False,
+               load=None):  # fmt: skip
         """Takes the tissue along `path(s)` (the bones' matrices, or those and the elements' (S, a) there) from its rest
         x at `start` to `stop`. Yields (s, x, Report) at rest at each of the `stations` and at `stop`, and last, where
         it cannot go on, the place it reached with a report that says why. `log` is given a report of every place on the
         way, which are at rest only so far that the next can follow (PASSING). `yielding`: a contact that is crushed
-        and leaves the bones no way is given up and written down in `given`, instead of ending there."""
+        and leaves the bones no way is given up and written down in `given`, instead of ending there. `load(x, s)`:
+        gives the elements' (S, a) for where the nodes are, None where they need no change; asked at every place, and
+        at those that are yielded until the two agree."""
 
         def there(s):
             given = path(s)
@@ -738,26 +800,32 @@ class System:
             middle = self.points(x, half)[self.soft_points :] - (P + D / 2)[self.soft_points :]
             bow = np.zeros(len(P))  # metres off the chord halfway, and some more: far from the axis of a turn the most
             bow[self.soft_points :] = 1.5 * np.linalg.norm(middle, axis=1)
-            move = self._solved(-state.gradient - self._product(state, d, D)) + d
-            bones = D[self.soft_points :].copy()
-            D = self.carry @ move
-            D[self.soft_points :] = bones
-            share, why = self.allowed(x, move, P, D, bow), "contact leaves the bones no way"
-            if share < 1:
-                other = self._ahead(x, P, move, D, bow)
-                if other[2] > share:
-                    move, D, share = other
+            along, rest = self._solved(-self._product(state, d, D)) + d, self._solved(-state.gradient)
+            bones, why = D[self.soft_points :].copy(), "contact leaves the bones no way"
+            # with the answer to the bones' way goes what is left of the forces, unless that bars it: then it stays
+            for move in (along + rest, along):
+                D = self.carry @ move
+                D[self.soft_points :] = bones
+                share = self.allowed(x, move, P, D, bow)
+                if share < 1:
+                    move, D, share = self._ahead(x, P, move, D, bow, share)
+                if share >= 1:
+                    break
             if share >= 1:
                 before = self.cells.S, self.cells.a
                 if made is not None:
                     self.cells.S, self.cells.a = made
                 asked = ahead == ends[0]
-                how = (AFTER, FORCE, MOVE) if asked else (STEPS, *PASSING)
+                how = (AFTER, *(NEARLY if load else (FORCE, MOVE))) if asked else (STEPS, *PASSING)
                 y, report = self.settle(x1 + (move - d), T1, ahead, *how)
+                if asked:
+                    y, report = self._evened(y, report, T1, load)
                 if report.settled or not asked:  # on the way what is left of the forces is taken along
                     s, x, state, tries = ahead, y, None, 0
                     eased = EASES + 1 if asked else 0
                     T, P = T1, self.points(x, T1)
+                    if load is not None and not asked and (own := load(x, s)) is not None:
+                        self.cells.S, self.cells.a = own
                     if log:
                         log(report)
                     if asked:
@@ -830,7 +898,7 @@ class System:
                     if other != self.on.body[p] and other not in self.on.tied[p] and len(free):
                         self.on.tied[p, free[0]] = other
         self.given += given
-        self._last = None, None
+        self._last, self.on.looked = (None, None), None
 
     def begin(self, given=()):
         """Forgets a path it was taken along: the contacts are those at rest, without the `given` ones."""

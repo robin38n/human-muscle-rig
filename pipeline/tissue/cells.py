@@ -7,7 +7,8 @@ the tissue fills of it. Linear tetrahedra that each keep their volume lock, so t
     sum over cubes of (bulk - loose)/2 v (mean J - 1)^2 + sum over tetrahedra of loose/2 v (J - 1)^2,
 
 the mixed form with one pressure p = bulk (1 - mean J) a cube, eliminated, and with `loose` holding the tetrahedra to
-the mean of their cube.
+the mean of their cube. That has to be weak: at 0.4 of `bulk` a bar two cubes thick was 40 times too stiff to bend, at
+0.003 twice. So that no tetrahedron strays far, one that gives or takes more than SPARE of its volume is held by `firm`.
 """
 
 import ctypes
@@ -53,6 +54,9 @@ def locate(u):
 # those of KUHN, in the order of itertools.permutations, whose two middle corners change places
 ODD = (1, 2, 5)
 RUN = 512  # cubes a thread works out at once
+# share of its volume that a tetrahedron may give to the others of its cube, and over how much more `firm` comes in: the
+# limit for the 99th percentile is 0.08
+SPARE, TOE = 0.04, 0.02
 
 
 @dataclass
@@ -67,15 +71,17 @@ class Cells:
     k: np.ndarray  # (c, 6, 2)
     bulk: np.ndarray  # (c,) stiffness against a change of the cube's volume
     loose: np.ndarray  # (c,) the same of each of its tetrahedra
+    firm: np.ndarray = None  # (c,) and that of one which is off by more than SPARE; None for none
     # pressures (c,) and (c, 6) that go with a cube and a tetrahedron beside what their volumes ask for (equilibrium.py)
     lift: np.ndarray = None
     lifts: np.ndarray = None
 
     def __post_init__(self):
         self.corners = np.ascontiguousarray(self.corners, np.int64)
+        self.firm = np.zeros(len(self.corners)) if self.firm is None else self.firm
         self.lift = np.zeros(len(self.corners)) if self.lift is None else self.lift
         self.lifts = np.zeros((len(self.corners), 6)) if self.lifts is None else self.lifts
-        for name in ("X", "volume", "S", "a", "k", "bulk", "loose", "lift", "lifts"):
+        for name in ("X", "volume", "S", "a", "k", "bulk", "loose", "firm", "lift", "lifts"):
             setattr(self, name, np.ascontiguousarray(getattr(self, name), np.float64))
         on = self.volume > 0
         at = self.X[self.corners][:, KUHN]  # a corner that is -1 is read only where no volume asks for it
@@ -92,11 +98,11 @@ class Cells:
         return self.corners >= 0
 
 
-def gradients(cells, x):
-    """F (c, 6, 3, 3) of every tetrahedron; the identity where one is left out."""
-    at = x[cells.corners][:, KUHN]
-    F = np.einsum("ctai,ctaj->ctij", at[:, :, 1:] - at[:, :, :1], cells.inverse)
-    return np.where((cells.volume > 0)[..., None, None], F, np.eye(3))
+def gradients(cells, x, some=slice(None)):
+    """F (c, 6, 3, 3) of every tetrahedron, or of `some` of the cubes; the identity where one is left out."""
+    at = x[cells.corners[some]][:, KUHN]
+    F = np.einsum("ctai,ctaj->ctij", at[:, :, 1:] - at[:, :, :1], cells.inverse[some])
+    return np.where((cells.volume[some] > 0)[..., None, None], F, np.eye(3))
 
 
 def volumes(cells, x):
@@ -115,12 +121,13 @@ def reference(cells, x, project=True):
     cof = law.cofactor(F)
     W, P, A = law.isochoric(F.reshape(-1, 3, 3), *(q.reshape(-1, *q.shape[2:]) for q in (cells.S, cells.a, cells.k)))
     push = (cells.bulk - cells.loose) * (mean - 1) + cells.lift
-    each = cells.loose[:, None] * (J - 1) + cells.lifts + push[:, None]
-    energy = (v.ravel() * W).sum() + ((0.5 * cells.loose[:, None] * (J - 1) + cells.lifts) * v * (J - 1)).sum()
+    w, w1, w2 = (cells.firm[:, None] * q for q in law.beyond(J - 1, SPARE, TOE))
+    each = cells.loose[:, None] * (J - 1) + cells.lifts + push[:, None] + w1
+    energy = (v.ravel() * W).sum() + ((0.5 * cells.loose[:, None] * (J - 1) + cells.lifts) * v * (J - 1) + v * w).sum()
     energy += ((0.5 * (cells.bulk - cells.loose) * (mean - 1) + cells.lift) * v.sum(1) * (mean - 1)).sum()
     P = P.reshape(c, 6, 3, 3) + each[..., None, None] * cof
     flat = cof.reshape(-1, 9)
-    A = A + np.repeat(cells.loose, 6)[:, None, None] * flat[:, :, None] * flat[:, None, :]
+    A = A + (cells.loose[:, None] + w2).reshape(-1, 1, 1) * flat[:, :, None] * flat[:, None, :]
     A += each.reshape(-1, 1, 1) * law.bent(F).reshape(-1, 9, 9)
     if project:
         A = law.positive(A)
@@ -146,37 +153,39 @@ def reference(cells, x, project=True):
 @functools.cache
 def _kernel():
     real, whole = native.REALS, native.WHOLES
-    given = [real, whole, whole, *9 * [real], native.REAL, native.WHOLE, native.WHOLE, ctypes.c_int]
-    return native.compiled("tissue/kernels", "cells", *given, *3 * [real])
+    given = [real, whole, whole, *10 * [real], *3 * [native.REAL], native.WHOLE, native.WHOLE, ctypes.c_int]
+    return native.compiled("tissue/kernels", "cells", *given, *4 * [real])
 
 
-def evaluate(cells, x, stiffness=True, project=True):
-    """`reference`, compiled where there is a compiler: (energy, gradient (n, 3), stiffness (c, 24, 24) or None).
-    The energy is infinite where a tetrahedron is flat or inside out."""
+def evaluate(cells, x, stiffness=True):
+    """`reference`, compiled where there is a compiler: (energy, gradient (n, 3), stiffness (c, 24, 24) without negative
+    eigenvalues, the exact one), the last two None unless asked for. The energy is infinite where a tetrahedron is flat
+    or inside out."""
     kernel = _kernel()
     if kernel is None:
         if volumes(cells, x)[0].min() <= 0:
-            return np.inf, None, None
-        energy, gradient, K = reference(cells, x, project)
-        return energy, gradient, K if stiffness else None
+            return np.inf, None, None, None
+        energy, gradient, K = reference(cells, x)
+        return energy, gradient, *((K, reference(cells, x, False)[2]) if stiffness else (None, None))
     c, x = len(cells.corners), np.ascontiguousarray(x, np.float64)
     energy, force = np.zeros(c), np.zeros((c, 24))
-    K = np.zeros((c, 24, 24) if stiffness else (1, 1, 1))
-    mode = (1 + project) if stiffness else 0
+    K, exact = (np.zeros((c, 24, 24) if stiffness else (1, 1, 1)) for _ in range(2))
+    mode = 3 if stiffness else 0
     tets = np.ascontiguousarray(KUHN, np.int64)
 
     def run(part):
         kernel(x, cells.corners, tets, cells.inverse, cells.volume, cells.S, cells.a, cells.k, cells.bulk, cells.loose,
-               cells.lift, cells.lifts, law.TOE, part.start, part.stop, mode, energy, force, K)  # fmt: skip
+               cells.firm, cells.lift, cells.lifts, SPARE, TOE, law.TOE, part.start, part.stop, mode, energy, force, K,
+               exact)  # fmt: skip
 
     parallel.tmap(run, parallel.runs(c, RUN))
     if not np.isfinite(energy).all():
-        return np.inf, None, None
+        return np.inf, None, None, None
     on, gradient = cells.held, np.zeros_like(x)
     at, force = cells.corners[on], force.reshape(c, 8, 3)[on]
     for i in range(3):
         gradient[:, i] = np.bincount(at, force[:, i], len(x))
-    return float(energy.sum()), gradient, K if stiffness else None
+    return float(energy.sum()), gradient, *((K, exact) if stiffness else (None, None))
 
 
 KEPT = 0.2  # share of its volume that a tetrahedron keeps at least on the way of one step

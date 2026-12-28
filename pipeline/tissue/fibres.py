@@ -6,6 +6,7 @@ this is derived and not measured. Where the gradient all but vanishes, or a part
 direction is unclear: there no fibre pulls and nothing shortens.
 """
 
+import functools
 from dataclasses import dataclass
 
 import numpy as np
@@ -18,6 +19,7 @@ from . import cells
 FAINT = 0.05  # share of the median gradient below which a direction is unclear
 BINS = 40  # sections between the ends whose area is told
 BELLY, TENDON = 0.35, 0.15  # share of the greatest section above which all is muscle, and below which all is tendon
+ALONG, ACROSS = 0.10, 0.010  # metres over which `Even` spreads a value along the fibres and across them
 
 
 @dataclass
@@ -99,6 +101,45 @@ def of(cage, start, stop, tendon=None):
     known = ~np.isnan(muscle)
     fleshy = float((way * muscle)[known].sum() / max(way[known].sum(), 1e-300))
     return Fibres(phi, direction, size, clear, share, section, fleshy)
+
+
+class Even:
+    """Spreads a value of the elements over their neighbours, along the fibres ten times as far as across them, so that
+    it belongs to the fibres and not to single elements: the field r on the nodes with the least sum over elements of
+
+        v ( flesh (mean r - value)^2 + ALONG^2 (m . grad r)^2 + ACROSS^2 |grad r - m (m . grad r)|^2 ).
+
+    What is all tendon has no value of its own, nor what has no clear direction; where nothing has one it is 1."""
+
+    def __init__(self, cage, fibres):
+        self.cube, self.tet = np.nonzero(cage.kept & (cage.filled > 0))
+        cube, tet = self.cube, self.tet
+        N, m, v = _gradients(cage)[cube, tet], fibres.direction[cube, tet], cage.filled[cube, tet]
+        self.flesh = np.where(fibres.clear, 1 - fibres.tendon, 0.0)[cube, tet]
+        used, own = np.unique(cage.corners[cube[:, None], cells.KUHN[tet]], return_inverse=True)
+        self.nodes, self.weight = own.reshape(-1, 4), v * np.maximum(self.flesh, 1e-6)
+        slope = np.einsum("tai,ti->ta", N, m)
+        part = ACROSS**2 * np.einsum("t,tai,tbi->tab", v, N, N)
+        part += (ALONG**2 - ACROSS**2) * np.einsum("t,ta,tb->tab", v, slope, slope)
+        part += (self.weight / 16)[:, None, None]
+        rows, columns = np.repeat(self.nodes, 4, 1).ravel(), np.tile(self.nodes, (1, 4)).ravel()
+        self.matrix = sparse.csc_matrix((part.ravel(), (rows, columns)), shape=(len(used), len(used)))
+        self.shape = cage.kept.shape
+
+    def __getstate__(self):
+        return {key: value for key, value in vars(self).items() if key != "factor"}
+
+    @functools.cached_property
+    def factor(self):
+        return splu(self.matrix)
+
+    def __call__(self, value):
+        """The spread value (c, 6) of one of the elements (c, 6); 1 outside the tissue."""
+        own = np.where(self.flesh > 0, value[self.cube, self.tet], 1.0) * self.weight / 4
+        r = self.factor.solve(np.bincount(self.nodes.ravel(), np.repeat(own, 4), self.matrix.shape[0]))
+        out = np.ones(self.shape)
+        out[self.cube, self.tet] = r[self.nodes].mean(1)
+        return out
 
 
 def lines(cage, fibres, points, step=0.25, most=4000):

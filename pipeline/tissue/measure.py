@@ -27,9 +27,9 @@ def crossings(on, P):
     beside = np.cross(off, u)
     dot = lambda x, y: np.einsum("ij,ij->i", x, y)  # noqa: E731
     size = dot(u, across)
-    with np.errstate(divide="ignore", invalid="ignore"):
+    with np.errstate(divide="ignore", invalid="ignore"):  # an edge along the plane of a face passes through nowhere
         s, t, r = dot(off, across) / size, dot(way, beside) / size, dot(v, beside) / size
-    return pairs[(s >= 0) & (t >= 0) & (s + t <= 1) & (r >= 0) & (r <= 1)]
+        return pairs[(s >= 0) & (t >= 0) & (s + t <= 1) & (r >= 0) & (r <= 1)]
 
 
 def between(on, found):

@@ -23,9 +23,10 @@ FIBRE = 5.0  # pull of the muscle's passive fibres
 TENDON_MATRIX, TENDON_FIBRE = 5.0, 200.0  # a tendon beside the muscle: far stiffer, yet not by the thousand of a body
 FASCIA, THICK = 300.0, 0.001  # shear stiffness beside the muscle's, and metres: a sleeve that hardly gives
 BULK = 900.0  # against a change of volume; 1 % of it costs what a shear of three times the length does
-# share of that which each tetrahedron keeps by itself. With 60 and 0.05 single ones lost 17 % of their volume with the
-# elbow at 60 degrees (99th percentile) while every cube kept its own to 2 %; the limit is 8
-LOOSE = 0.4
+# Shares of that which each tetrahedron keeps by itself: of any change, and of what goes beyond cells.SPARE. With all of
+# FIRM from the first per cent on a muscle bent as if it were 15 to 40 times as stiff, with none of it single ones lost
+# 17 % of their volume with the elbow at 60 degrees (99th percentile) while every cube kept its own; the limit is 8
+LOOSE, FIRM = 0.003, 0.4
 REACH = 0.0003  # metres from which on surfaces are pressed apart, less where they lie closer at rest
 CLEFT = 0.005  # metres to a second bone that moves by itself below which a point lies in the joint between them
 # metres to which such a bone may come to a point fixed to another in some pose. Less than CLEFT: the tip of the elbow
@@ -35,9 +36,10 @@ CLEAR = 0.012  # metres of a muscle that stay free between points fixed to bones
 # What a fibre between two fixed points is taken to be able to do over a region's poses: it shortens to this share of
 # its length at rest and lengthens to that many times it. A technical bound; beyond it the point is taken to slide
 SHORTEST, LONGEST = 0.5, 1.6
-# what the reference load shortens a muscle by beyond what its path does, as a share of that: so it pulls a little. One
-# that is just as long as its path has no tension that keeps it straight, and slid about for want of any
-TONE = 0.25
+# The reference load: the share of its length by which a muscle over a turned joint is shorter by itself than it is in
+# the tissue, and the degrees of that turn over which this comes in from nothing at rest. So it pulls a little, and
+# always as much. Without it a muscle whose ends come together lies as long as at rest, bowed, and slides about
+TONE, WAKING = 0.03, 30.0
 LEAST = 0.5  # share of its length to which a muscle shortens by itself at most, r_min of specification 3.2
 # metres below which two surfaces count as not come apart at rest: the contact would begin at less than half of that,
 # and nothing but steps of its size would bring the bones on
@@ -60,56 +62,87 @@ class Region:
     fibres: dict
     unclear: dict = field(default_factory=dict)  # {(body, body): points whose contact is left out, as they still cross}
     bridges: dict = field(default_factory=dict)  # {structure: [metres of each gap a tendon was put into]}
-    paths: dict = field(default_factory=dict)  # {structure: its path through its attachments (stretch.py)}
     wraps: list = field(default_factory=list)  # the sleeves of fascia, soft bodies after the muscles
     turns: list = field(default_factory=list)  # joint.rotation of the angles its poses are told by
-    # {structure: the one whose path tells how far it shortens}: itself, or where it ends in another muscle's tendon and
-    # has no path of its own in the rig, that one
-    along: dict = field(default_factory=dict)
+    evens: dict = field(default_factory=dict)  # {structure: its fibres.Even}
+    # {structure: (t,) 1 for each of the `turns` whose joint lies between the bones that its ends go to, else 0}
+    crossed: dict = field(default_factory=dict)
 
-    def matrices(self, spec):
-        """What takes the region's bones from rest to a pose given as in rig/motion/."""
-        return self.half.bone_matrices(self.bones, pose.matrices(self.half.skeleton, spec))
+    def matrices(self, angles):
+        """What takes the region's bones from rest to a pose, given by its turns."""
+        return self.half.bone_matrices(self.bones, pose.matrices(self.half.skeleton, spec_of(self.turns, angles)))
 
-    def reference(self, spec):
-        """{structure: r} of the declared reference load: each muscle whose path is shorter in a pose than at rest
-        shortens by itself by as much, its flesh for the tendon too, and one whose path is longer does nothing. It is an
-        assumption for the form, that a muscle stays taut and does not crumple: no activation is measured or meant."""
-        skeleton = self.half.skeleton
-        q = pose.Motion(skeleton, []).solve(spec)
-        ratio = stretch.ratios(skeleton, self.paths, q)
-        fleshy = {name: max(self.fibres[name].fleshy, 1e-3) for name in self.along}
-        short = {n: max(1 - ratio[of], 0.0) * (1 + TONE) for n, of in self.along.items()}
-        return {n: float(max(1 - short[n] / fleshy[n], LEAST)) for n in short}
+    def none(self):
+        """(c, 6) the share of its length that the flesh of each element shortens to by itself where nothing does."""
+        return np.ones((int(self.system.first_cell[len(self.names)]), 6))
 
-    def shortened(self, spec, load):
-        """{structure: the share of its length its flesh is shortened to} in a pose. `load`: "passive", nothing shortens
-        by itself; "reference" (`reference`); or an activation from 0 to 1, by which all of it shortens towards
-        LEAST."""
-        if load == "passive":
-            return dict.fromkeys(self.names, 1.0)
-        return self.reference(spec) if load == "reference" else dict.fromkeys(self.names, 1 - load * (1 - LEAST))
+    def under(self, load):
+        """`none` under "passive", or an activation from 0 to 1, by which all flesh shortens towards LEAST."""
+        return self.none() * (1.0 if load == "passive" else 1 - load * (1 - LEAST))
 
-    def way(self, here, there):
-        """The path (`System.follow`) from one place (angles by `turns`, load) to another: straight between the
-        angles, and between what either load shortens the muscles to."""
+    def reference(self, x, angles):
+        """`none` under the declared reference load, in a pose and with the nodes at x: every fibre of a muscle over a
+        joint that is turned is by itself TONE shorter than it is there, and never longer than at rest. So a muscle
+        whose ends come together stays taut and does not crumple. That is an assumption for the form: no activation is
+        measured or meant."""
+        s, out = self.system, self.none()
+        for k, name in enumerate(self.names):
+            turned = min(np.linalg.norm(self.crossed[name] * angles) / WAKING, 1.0)
+            if not turned:
+                continue
+            at = slice(s.first_cell[k], s.first_cell[k + 1])
+            F = cells.gradients(s.cells, x, at)
+            way = self.fibres[name]
+            long = np.linalg.norm(np.einsum("ctij,ctj->cti", F, way.direction), axis=2)
+            long = self.evens[name](long / np.cbrt(np.linalg.det(F)))
+            own = np.clip((1 - TONE * turned**2 * (3 - 2 * turned)) * long, LEAST, 1.0)
+            out[at] = np.where(way.clear & (way.tendon < 1), own, 1.0)
+        return out
+
+    def way(self, here, r, there):
+        """The path (`System.follow`) from a place (angles by `turns`, load), where the flesh is shortened to `r`, to
+        another: straight between the angles. Under the reference load the tissue itself says on the way how far it
+        shortens (`Taut`), under any other what it is told, and the way there is straight too."""
+        there_r = None if there[1] == "reference" else self.under(there[1])
 
         def at(q):
-            spec = spec_of(self.turns, [(1 - q) * a + q * b for a, b in zip(here[0], there[0])])
-            r, r1 = self.shortened(spec, here[1]), self.shortened(spec, there[1])
-            return self.matrices(spec), self.shapes({n: (1 - q) * r.get(n, 1.0) + q * r1.get(n, 1.0) for n in r | r1})
+            T = self.matrices([(1 - q) * a + q * b for a, b in zip(here[0], there[0])])
+            return T if there_r is None else (T, self.shapes((1 - q) * r + q * there_r))
 
         return at
 
     def shapes(self, r):
-        """(S, a) of the elements with the muscles shortened to the shares `r` {structure: 0 to 1} of their length."""
-        made = [_material(self.cages[n], self.fibres[n], r.get(n, 1.0))[:2] for n in self.names]
+        """(S, a) of the elements with their flesh shortened to the shares r (c, 6) of its length."""
+        s, made = self.system, []
+        for k, name in enumerate(self.names):
+            own = r[s.first_cell[k] : s.first_cell[k + 1]]
+            made.append(_material(self.cages[name], self.fibres[name], own)[:2])
         return tuple(np.ascontiguousarray(np.concatenate(parts)) for parts in zip(*made))
+
+    def hold(self, r):
+        """Shortens the flesh of the region's elements to the shares r (c, 6)."""
+        self.system.cells.S, self.system.cells.a = self.shapes(r)
+
+
+class Taut:
+    """The reference load along a way between two poses: what `System.follow` asks wherever it has come to."""
+
+    def __init__(self, own, r, here, there):
+        self.own, self.r, self.here, self.there = own, r, np.array(here, float), np.array(there, float)
+
+    def __call__(self, x, s, still=0.0):
+        """(S, a) for the nodes at x and the share s of the way, or None where no element's own length would change by
+        more than `still`."""
+        r = self.own.reference(x, (1 - s) * self.here + s * self.there)
+        if np.abs(r - self.r).max() <= still:
+            return None
+        self.r = r
+        return self.own.shapes(r)
 
 
 def _material(own, way, r=1.0):
-    """(S, a, k, bulk, loose) of the elements of a cage. Only the muscle's share is shortened, and only where the
-    direction is clear."""
+    """(S, a, k, bulk, loose, firm) of the elements of a cage whose flesh is shortened to the share `r`, one number or
+    (c, 6). Only the muscle's share is, and only where the direction is clear."""
     w, m = way.tendon, way.direction
     m = np.where(way.clear[..., None], m, [1.0, 0.0, 0.0])
     active = np.where(way.clear, r, 1.0)
@@ -119,7 +152,7 @@ def _material(own, way, r=1.0):
     volume = np.maximum(own.filled.sum(1), 1e-300)
     mu = ((1 - w) + w * TENDON_MATRIX) * MU
     bulk = BULK * (own.filled * mu).sum(1) / volume
-    return S, a, k, bulk, LOOSE * bulk
+    return S, a, k, bulk, LOOSE * bulk, FIRM * bulk
 
 
 def _closest(on, V, reach):
@@ -280,6 +313,27 @@ def fixed(half, names, bones, poses=()):
     return ends, joined, between
 
 
+def _crossed(half, names, turns):
+    """{structure: (t,) 1 for each of the turns (joint.rotation) whose joint lies between the bones its ends go to}.
+    What ends in another muscle or a tendon goes on to where that ends."""
+    table, skeleton = anatomy.table()["ends"], half.skeleton
+
+    def carried(name, end):
+        """The joints that carry the bones at one end of a structure."""
+        out = set()
+        for partner in table[name][end]:
+            parts = half.parts(partner)
+            out |= {int(half.weights[part].argmax()) for part in parts} if parts else carried(partner, end)
+        return out
+
+    joints, out = [skeleton.index(f"{turn.partition('.')[0]}_r") for turn in turns], {}
+    for name in names:
+        between = {j for a in carried(name, "from") for b in carried(name, "to") if a != b
+                   for j in stretch.crossed(skeleton.parents, a, b)}  # fmt: skip
+        out[name] = np.array([float(j in between) for j in joints])
+    return out
+
+
 def _loose(system, names):
     """The bodies of which a part hangs on nothing: neither on a bone nor on another body."""
     corners = system.cells.corners
@@ -292,20 +346,21 @@ def _loose(system, names):
     return [name for name, own in zip(names, system.of_soft) if np.isin(piece[own], free).any()]
 
 
-def build(half, names, frame, poses=(), paths=None, wraps=(), turns=(), side=SIDE, log=print, before=None):
+def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print, before=None):
     """The Region of these soft structures round the bones `frame` (structure ids), to be moved through `poses` (as in
-    rig/motion/), which say how far a muscle has to give between its ends. `paths`: {structure id with its side: path}
-    of the model (stretch.py), for the reference load. `wraps`: names of the sleeves in rig/tissue.yaml; `turns`: what
-    its poses will be told by; `before`: the half before its muscles were moved apart (rest.py), which says where they
-    lie on what."""
-    table = anatomy.table()["ends"]
+    rig/motion/), which say how far a muscle has to give between its ends. `wraps`: names of the sleeves in
+    rig/tissue.yaml; `turns`: what its poses will be told by; `before`: the half before its muscles were moved apart
+    (rest.py), which says where they lie on what."""
     bones = [part for name in frame for part in half.parts(name)]
     sleeves = {}
     for name in wraps:
         spec = anatomy.table()["wraps"][name]
         a, b = (half.skeleton.positions[half.skeleton.index(f"{joint}_r")] for joint in spec["along"])
         inside = np.concatenate([half.soft[n][0] for n in names] + [half.bones[p][0] for p in half.parts(spec["bone"])])
-        sleeves[name] = wrap.sleeve(inside, a + spec["from"] * (b - a), a + spec["to"] * (b - a))
+        W, G, held = wrap.sleeve(inside, a + spec["from"] * (b - a), a + spec["to"] * (b - a))
+        if spec["held"] == "edge":
+            held = wrap.edge(np.min([anatomy.away(W, *half.bones[p]) for p in half.parts(spec["bone"])], axis=0))
+        sleeves[name] = W, G, held
     softs_ = [*names, *sleeves]
     number = {name: k for k, name in enumerate([*softs_, *bones])}
     meshes = [*(half.soft[n] for n in names), *(s[:2] for s in sleeves.values()), *(half.bones[n] for n in bones)]
@@ -374,15 +429,14 @@ def build(half, names, frame, poses=(), paths=None, wraps=(), turns=(), side=SID
         for partner, points in (item for own in ends[name].values() for item in own.items()):
             if partner in half.bones:
                 bound[points] = number[partner] - len(softs_)
-        S, a, stiff, bulk, loose = _material(box, way)
-        body_ = cells.Cells(box.X, box.corners, box.filled, S, a, stiff, bulk, loose)
+        body_ = cells.Cells(box.X, box.corners, box.filled, *_material(box, way))
         softs.append(equilibrium.Soft(name, X, half.soft[name][1], body_, box.nodes, box.share, box.cell,
                                       np.full(len(box.X), -1), bound, tied=on.tied[at]))  # fmt: skip
         cages[name], ways[name] = box, way
-    for name, (_, F_, rim) in sleeves.items():
+    for name, (_, F_, held) in sleeves.items():
         at = slice(starts[number[name]], starts[number[name] + 1])
         bone = number[half.parts(anatomy.table()["wraps"][name]["bone"])[0]] - len(softs_)
-        softs.append(equilibrium.thin(name, V[at], F_, THICK, FASCIA * MU, np.where(rim, bone, -1), on.tied[at]))
+        softs.append(equilibrium.thin(name, V[at], F_, THICK, FASCIA * MU, np.where(held, bone, -1), on.tied[at]))
     glue, first = [], np.cumsum([0, *(len(s.cells.X) for s in softs)])
     for name in names:
         for partner, points in (item for own in ends[name].values() for item in own.items()):
@@ -405,8 +459,6 @@ def build(half, names, frame, poses=(), paths=None, wraps=(), turns=(), side=SID
     if hanging := _loose(system, names):
         raise ValueError(f"a part of {', '.join(hanging)} is fixed to nothing")
     unclear = {k: sorted(v) for k, v in unclear.items()}
-    paths = {name: paths[f"{name}_r"] for name in names if f"{name}_r" in (paths or {})}
-    along = {n: next((q for q in (n, *table[n]["to"], *table[n]["from"]) if q in paths), None) for n in names}
-    along = {n: of for n, of in along.items() if of}
-    return Region(system, names, bones, half, cages, ways, unclear, bridges, paths, list(sleeves),
-                  list(turns), along)  # fmt: skip
+    evens = {name: fibres.Even(cages[name], ways[name]) for name in names}
+    return Region(system, names, bones, half, cages, ways, unclear, bridges, list(sleeves), list(turns), evens,
+                  _crossed(half, names, turns))  # fmt: skip

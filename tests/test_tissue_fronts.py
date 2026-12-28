@@ -13,7 +13,7 @@ def _system(shape, seed=0):
     x = body.X + 0.05 * np.random.default_rng(seed).uniform(-1, 1, body.X.shape)
     free = body.X[:, 0] > 1e-9
     K = cells.evaluate(body, x)[2]
-    matrix = fronts.Matrix(body.X, free, [(body.corners, body.corners)])
+    matrix = fronts.Matrix(free, [body.corners])
     matrix.add_cells(body.corners, K)
     whole = np.zeros((body.X.size, body.X.size))
     for own, part in zip(body.corners, K):
@@ -58,7 +58,7 @@ def test_pairs_of_points_act_on_the_nodes_that_carry_them():
     pairs = rng.permutation(30)[:28].reshape(7, 4)
     A = rng.normal(size=(7, 12, 12))
     H = A @ np.swapaxes(A, 1, 2)
-    matrix = fronts.Matrix(body.X, free, [2 * (nodes[pairs].reshape(7, 16),)])
+    matrix = fronts.Matrix(free, [nodes[pairs].reshape(7, 16)])
     matrix.add_pairs(pairs, H, nodes, share)
     W = np.zeros((90, body.X.size))
     for p, (own, part) in enumerate(zip(nodes, share)):
@@ -72,4 +72,34 @@ def test_pairs_of_points_act_on_the_nodes_that_carry_them():
     own = (matrix.order[:, None] * 3 + np.arange(3)).ravel()
     assert np.allclose(matrix.whole().toarray(), (W.T @ whole @ W)[np.ix_(own, own)], atol=1e-9)
     with pytest.raises(KeyError, match="outside the pattern"):
-        fronts.Matrix(body.X, free, [(body.corners[:1], body.corners[:1])]).add_pairs(pairs, H, nodes, share)
+        fronts.Matrix(free, [body.corners[:1]]).add_pairs(pairs, H, nodes, share)
+
+
+@pytest.mark.parametrize("low", [False, True])
+def test_the_pattern_and_what_the_fronts_reach_are_the_same_compiled_and_by_hand(low, monkeypatch):
+    if fronts._kernel("beside") is None:
+        pytest.skip("needs a C compiler")
+    rng = np.random.default_rng(5)
+    sets = [rng.integers(-1, 50, (30, 4)), rng.integers(-1, 50, (9, 7))]
+    body, _, matrix, _ = _system((7, 4, 3))
+    names, of_it = ("start", "rows", "reach", "bound", "children", "child", "panel"), matrix.fronts
+    compiled = fronts.beside(50, sets, low), [getattr(matrix, name) for name in names]
+    monkeypatch.setattr(fronts, "_kernel", lambda name: None)
+    by_hand = fronts.beside(50, sets, low)
+    assert all(np.array_equal(a, b) for a, b in zip(compiled[0], by_hand))
+    beside = {(i, int(j)) for i in range(50) for j in by_hand[1][by_hand[0][i] : by_hand[0][i + 1]]}
+    pairs = {(int(a), int(b)) for own in sets for row in own for a in row for b in row if a >= 0 <= b}
+    assert beside == {(a, b) for a, b in pairs | {(i, i) for i in range(50)} if b >= a or not low}
+    again = fronts.Matrix(body.X[:, 0] > 1e-9, [body.corners], of_it)
+    assert all(np.array_equal(a, getattr(again, name)) for a, name in zip(compiled[1], names))
+
+
+def test_the_order_takes_every_node_once_and_little_work():
+    if fronts._kernel("ordered") is None:
+        pytest.skip("needs a C compiler")
+    for shape in ((24, 2, 2), (12, 9, 2), (7, 6, 6)):
+        body, free, matrix, _ = _system(shape)
+        assert np.array_equal(np.sort(np.concatenate(matrix.fronts)), np.arange(free.sum()))
+        row_by_row = fronts.Matrix(free, [body.corners], np.array_split(np.arange(free.sum()), len(matrix.fronts)))
+        assert matrix.work.sum() <= row_by_row.work.sum()
+    assert matrix.work.sum() < 0.8 * row_by_row.work.sum()  # the thicker the block, the more it saves

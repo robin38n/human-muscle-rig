@@ -155,9 +155,31 @@ def test_the_grid_finds_the_pairs_that_every_box_against_every_box_does(monkeypa
     V, on = _two(first, second)
     V = V + 0.03 * rng.uniform(-1, 1, V.shape)
     move = 0.1 * rng.uniform(-1, 1, V.shape)
+    on.rigid[on.body == 1] = 1
+    bow = np.where(on.rigid > 0, rng.uniform(0, 0.01, len(V)), 0.0)
     found = touch.near(on, V, 0.05, move)
+    apart = touch._leeway(on, move, found[1], bow)
     monkeypatch.setattr(touch, "_kernel", lambda name: None)
     by_hand = touch.near(on, V, 0.05, move)
+    assert apart.max() > 0 and np.allclose(apart, touch._leeway(on, move, found[1], bow), rtol=1e-12)
     assert len(found[0]) > 50 and len(found[1]) > 50
     for mine, theirs in zip(found, by_hand):
         assert np.array_equal(mine, theirs)
+
+
+def test_one_look_serves_a_whole_step_and_a_new_one_what_lies_beyond_it():
+    rng = np.random.default_rng(12)
+    V, on = _two(_sheet(0.0, 5), _sheet(0.02, 4, 0.8))
+    V = V + 0.03 * rng.uniform(-1, 1, V.shape)
+    move = 0.1 * rng.uniform(-1, 1, V.shape)
+    looked = touch.about(on, V, 1e-9, move)
+    as_set = lambda pairs: {tuple(p) for p in pairs.tolist()}  # noqa: E731
+    for share in (0.0, 0.3, 1.0):
+        there = V + share * move
+        again = touch.about(on, there, touch.PAD)
+        assert again[0] is looked[0]
+        for mine, theirs in zip(touch.near(on, there, touch.PAD)[:2], again[:2]):
+            assert as_set(mine) <= as_set(theirs)
+    further = touch.about(on, V + 2 * move, 1e-9)
+    assert further[0] is not looked[0]
+    assert as_set(touch.near(on, V + 2 * move, 1e-9)[1]) <= as_set(further[1])
