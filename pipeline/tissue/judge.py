@@ -7,12 +7,13 @@ import json
 import numpy as np
 
 from ..paths import BUILD
-from . import cells, measure, solve
+from . import cells, fibres, measure, solve
 
 # limits of the specification, not to be moved to pass
 VOLUME = 0.02  # of a muscle's belly, on its surface and in its elements
 ELEMENT = 0.08  # of |J - 1|, 99th percentile of the worst muscle, by volume at rest
 SLIP = 0.0002  # metres of an end off its bone
+ARRIVE = 0.99  # share of a muscle's fibres that get from one end to the other
 SECTIONS = 0.1, 0.3, 0.5, 0.7, 0.9  # shares of the way along a belly
 
 
@@ -120,10 +121,27 @@ def _outer(a, b):
     return a[:, :, None] * b[:, None, :]
 
 
+def arrive(own, muscle, count=400):
+    """The share of the fibres that get from one end of a muscle to the other, begun at its origin as densely as they
+    lie there."""
+    box, way = own.cages[muscle], own.fibres[muscle]
+    cube, tet = np.nonzero((box.filled > 0) & way.clear)
+    nodes = box.corners[cube[:, None], cells.KUHN[tet]]
+    first = np.flatnonzero(way.potential[nodes].min(1) <= 0)  # those with a corner on the origin
+    flow, rng = (box.filled * way.slope)[cube, tet][first], np.random.default_rng(0)
+    some = nodes[first[rng.choice(len(first), count, p=flow / flow.sum())]]
+    begin = np.einsum("pk,pki->pi", rng.dirichlet(np.ones(4), count), box.X[some])
+    return float(np.mean([end for _, end, _ in fibres.lines(box, way, begin)]))
+
+
 def table(name, log=print):
-    """Judges every kept place of a region, writes build/tissue/<region>/judged.json and tells it line by line."""
+    """Judges every kept place of a region and the fibres of its muscles, writes build/tissue/<region>/judged.json and
+    tells it line by line."""
     own, found = solve.kept_places(name)
-    rows = []
+    ways, rows = {muscle: arrive(own, muscle) for muscle in own.names}, []
+    lost = [f"{muscle} {share * 100:.1f} %" for muscle, share in ways.items() if share < ARRIVE]
+    log(f"  {name}: at least {ARRIVE * 100:.0f} % of the fibres get to the other end in "
+        f"{len(ways) - len(lost)} of {len(ways)} muscles{', not in ' * bool(lost)}{', '.join(lost)}")  # fmt: skip
     for place in sorted((p for p in found.values() if p.source), key=lambda p: (str(p.load), p.angles)):
         rows.append(judge(own, place))
         r, fails = rows[-1], passes(rows[-1])
@@ -132,6 +150,8 @@ def table(name, log=print):
                 f"crossings {r['crossings']}", f"slip {r['slip'] * 1e3:.3f} mm"]  # fmt: skip
         said.append("FAILS: " + ", ".join(fails) if fails else "passes")
         log(f"  {name} {solve.named(place.id):26s} {' '.join(said)}")
-    (BUILD / "tissue" / name / "judged.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")
+    (BUILD / "tissue" / name / "judged.json").write_text(
+        json.dumps({"places": rows, "fibres that arrive": ways}, indent=1), encoding="utf-8"
+    )
     log(f"{name}: {sum(not passes(r) for r in rows)} of {len(rows)} places pass")
     return rows

@@ -7,6 +7,7 @@ direction is unclear: there no fibre pulls and nothing shortens.
 """
 
 import functools
+import itertools
 from dataclasses import dataclass
 
 import numpy as np
@@ -19,6 +20,7 @@ from . import cells
 FAINT = 0.05  # share of the median gradient below which a direction is unclear
 BINS = 40  # sections between the ends whose area is told
 BELLY, TENDON = 0.35, 0.15  # share of the greatest section above which all is muscle, and below which all is tendon
+LAST = 0.98  # potential from which on a way has got to the insertion
 ALONG, ACROSS = 0.10, 0.010  # metres over which `Even` spreads a value along the fibres and across them
 
 
@@ -142,25 +144,55 @@ class Even:
         return out
 
 
-def lines(cage, fibres, points, step=0.25, most=4000):
+class _Field:
+    """The direction of the fibres and their potential at any place of a body, evened out over the nodes: from one
+    tetrahedron to the next the direction jumps, and where two lead against each other a way would go to and fro."""
+
+    def __init__(self, cage, fibres):
+        cube, tet = np.nonzero(fibres.clear & (cage.filled > 0))
+        nodes, flow = cage.corners[cube[:, None], cells.KUHN[tet]], (cage.filled * fibres.slope)[cube, tet]
+        self.cage, self.shapes, self.phi = cage, _gradients(cage)[0], np.nan_to_num(fibres.potential)
+        self.way, weight = np.zeros_like(cage.X), np.zeros(len(cage.X))
+        for k in range(4):
+            np.add.at(self.way, nodes[:, k], flow[:, None] * fibres.direction[cube, tet])
+            np.add.at(weight, nodes[:, k], cage.filled[cube, tet])
+        self.way /= np.maximum(weight, 1e-300)[:, None]
+
+    def __call__(self, x):
+        """(places inside the body, unit directions, potentials, metres that a point lay outside)."""
+        x, cube, tet, off = self.cage.within(x)
+        nodes = self.cage.corners[cube[:, None], cells.KUHN[tet]]
+        share = np.einsum("pki,pi->pk", self.shapes[tet], x - self.cage.X[nodes[:, 0]]) + [1, 0, 0, 0]
+        share = np.maximum(share, 0) / np.maximum(share, 0).sum(1, keepdims=True)
+        way = np.einsum("pk,pki->pi", share, self.way[nodes])
+        way /= np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-300)
+        return x, way, (share * self.phi[nodes]).sum(1), off
+
+
+def lines(cage, fibres, points, step=0.25, most=2000):
     """The ways of fibres that begin at `points`: [(places (k, 3), whether it got to the insertion, metres it strayed)].
-    A way goes along the direction where it is, a quarter of a cube at a time. No flux leaves the sides, but one
-    direction a tetrahedron leads past them by a little: there it is brought back, and the most it strayed is told."""
-    phi, x = np.nan_to_num(fibres.potential), np.array(points, float)
-    x = cage.within(x)[0]
-    ways, arrived, strayed = [[p] for p in x], np.zeros(len(x), bool), np.zeros(len(x))
-    going = np.arange(len(x))
+    A way follows the direction a quarter of a cube at a time. No flux leaves the sides, but a direction may lead past
+    them by a little: there the way is brought back, and the most it strayed is told; and where that leads no further
+    up, as before a step in the side, it goes along the side to where the potential around it is highest."""
+    field, around = _Field(cage, fibres), np.array([d for d in itertools.product((-1, 0, 1), repeat=3) if any(d)])
+    around = around / np.linalg.norm(around, axis=1)[:, None] * step * cage.h
+    x, way, phi, _ = field(np.array(points, float))
+    ways, arrived, strayed = [[p] for p in x], phi >= LAST, np.zeros(len(x))
+    going = np.flatnonzero(~arrived)
     for _ in range(most):
         if not len(going):
             break
-        x[going], cube, tet, off = cage.within(x[going])
+        to, there, level, off = field(x[going] + step * cage.h * way[going])
         strayed[going] = np.maximum(strayed[going], off)
-        way, first = fibres.direction[cube, tet], cage.corners[cube, cells.KUHN[tet, 0]]
-        there = phi[first] + fibres.slope[cube, tet] * ((x[going] - cage.X[first]) * way).sum(1) >= 0.98
-        arrived[going[there]] = True
-        on = ~there & (np.abs(way).sum(1) > 0)
-        going = going[on]
-        x[going] += step * cage.h * way[on]
+        if len(held := np.flatnonzero(level <= phi[going])):
+            near = field((x[going[held], None] + around).reshape(-1, 3))
+            best = near[2].reshape(-1, len(around)).argmax(1) + len(around) * np.arange(len(held))
+            to[held], there[held], level[held] = (q[best] for q in near[:3])
+        up = level > phi[going]  # nowhere further up: it ends here
+        going = going[up]
+        x[going], way[going], phi[going] = to[up], there[up], level[up]
         for g in going:
             ways[g].append(x[g].copy())
+        arrived[going] = phi[going] >= LAST
+        going = going[~arrived[going]]
     return [(np.array(way), bool(end), float(off)) for way, end, off in zip(ways, arrived, strayed)]

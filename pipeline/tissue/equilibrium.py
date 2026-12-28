@@ -21,12 +21,12 @@ FORCE = 1e-4  # unbalanced force left at rest, over the greater of the internal 
 MOVE = 1e-5  # last move at rest, over the length of the bodies
 STEPS = 15  # Newton steps at most that a place on the way is given
 MARGIN = 0.0001  # metres beyond the reach of the contact up to which surfaces count as neighbours in the matrix
-# Pa/m, the stiffness over its area of what binds a muscle's end to its bone (K_b of specification 2.3): with a fifth of
-# it the tendon of the biceps femoris came 0.18 mm off the fibula with the knee at 60 degrees, of the 0.2 allowed
-BOND = 5e9
-# share of it at the rim of such an end, at points with a neighbour that is free: there 10 kPa make a millimetre, so
+# Pa/m, the stiffness over its area of what binds a muscle's end to its bone (K_b of specification 2.3): with a quarter of
+# it the tendon of the biceps femoris came 0.14 mm off the fibula with the knee at 100 degrees, of the 0.2 allowed
+BOND = 2e10
+# share of it at the rim of such an end, at points with a neighbour that is free: there 50 kPa make a millimetre, so
 # that two ends on bones that move against each other can pass
-RIM = 0.01
+RIM = 0.0025
 # times the scale of the stress, the pressure of the contact where its distance is about half its reach. With 1 a
 # pressed pair came to within a hundredth of it, and a gap of a micrometre lets the bones move by 0.2 degrees at a time;
 # with 20 a block slid 0.3 mm further between two plates than its mirror image, whose cubes are cut the other way, and

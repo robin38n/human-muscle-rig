@@ -23,10 +23,10 @@ FIBRE = 5.0  # pull of the muscle's passive fibres
 TENDON_MATRIX, TENDON_FIBRE = 5.0, 200.0  # a tendon beside the muscle: far stiffer, yet not by the thousand of a body
 FASCIA, THICK = 300.0, 0.001  # shear stiffness beside the muscle's, and metres: a sleeve that hardly gives
 BULK = 900.0  # against a change of volume; 1 % of it costs what a shear of three times the length does
-# Shares of that which each tetrahedron keeps by itself: of any change, and of what goes beyond cells.SPARE. With all of
-# FIRM from the first per cent on a muscle bent as if it were 15 to 40 times as stiff, with none of it single ones lost
-# 17 % of their volume with the elbow at 60 degrees (99th percentile) while every cube kept its own; the limit is 8
-LOOSE, FIRM = 0.003, 0.4
+# Shares of that which each tetrahedron keeps by itself: of any change, and of what goes beyond cells.SPARE. With 0.4
+# for any change a muscle bent as if it were 15 to 40 times as stiff. With 0.4 for what goes beyond, single ones were
+# 14 % off with the elbow at 71 degrees (99th percentile) while every cube kept its volume, with this 6.5; 8 is allowed
+LOOSE, FIRM = 0.003, 5.0
 REACH = 0.0003  # metres from which on surfaces are pressed apart, less where they lie closer at rest
 CLEFT = 0.005  # metres to a second bone that moves by itself below which a point lies in the joint between them
 # metres to which such a bone may come to a point fixed to another in some pose. Less than CLEFT: the tip of the elbow
