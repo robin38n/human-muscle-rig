@@ -191,6 +191,10 @@ export function addBeside(
     mesh.bind(skeleton, mesh.bindMatrix);
     model.layers[layer.id] = layerOf(meta, layer, mesh, makeMaterials(palette, veilPalette), true);
   }
+  // the complete model's limbs, for the checks: the face has no shapes
+  const shaped = meta.layers.filter((l) => l.shapes && layers.some((own) => own.id === l.id));
+  const meshes = new Map(shaped.map((l) => [l.id, model.layers[l.id].mesh]));
+  if (shaped.length) model.forms = new Forms(meta.shapes!, shaped, meshes, model.boneByName);
   applyVisibility(model);
 }
 

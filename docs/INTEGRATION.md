@@ -166,6 +166,8 @@ rig.jointTransforms = transforms
 
 For poses of your own, write angles by name or set them in the viewer, and let the pipeline bake and check them: `uv run python -m pipeline motion my-poses.json` ([Bake and check](integration/baking-and-checks.md)). The result plays like the examples. An app that turns angles into rotations itself needs six more rules, for the shoulder and the joints in between: [Poses and clips](integration/poses.md).
 
+Where arms and legs bend, a few shapes beside the skin weights keep the muscles in form. The clips key them; for a pose of your own work out how much it takes of each, from the rotations of a few joints: [Shapes of the limbs](integration/shapes.md).
+
 ### The other side
 
 A one-sided pose or clip is mirrored by the app as it shows it: [a few lines](integration/poses.md#the-other-side).
@@ -226,6 +228,7 @@ Releases follow SemVer on the metadata: a major version may rename structures or
 | [Face](integration/face.md) | loading it, what to leave out | an app that shows the muscles of the face |
 | [Playing clips](integration/animation.md) | keys in the files, one timeline, compact clip files | an app that scrubs clips or plays many |
 | [Poses and clips](integration/poses.md) | angles to rotations, the six rules, mirroring | an app that poses at runtime |
+| [Shapes of the limbs](integration/shapes.md) | what keeps the muscles of a bent limb in form | an app that poses at runtime |
 | [Motion files](integration/motion-files.md) | the format, its Swift types | authors of poses; an app that reads them |
 | [Bake and check](integration/baking-and-checks.md) | the command, its output, contact, stance and balance | authors of poses |
 | [Limits of a pose](integration/limits.md) | rules between joints, contact | an app whose users pose the figure |

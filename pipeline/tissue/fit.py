@@ -13,7 +13,7 @@ from .. import forms, meshops, pose, skin
 from ..paths import BUILD, RIG
 from . import anatomy, region, rest, solve, transfer
 
-MEANT, LARGEST = 0.001, 0.003  # metres off the tissue at rest, 95 % of the surface and all of it (specification 4.1)
+MEANT, LARGEST = forms.MEANT, forms.LARGEST
 SHAPES = 6  # of a region at most
 VERSION = 1
 
@@ -32,14 +32,6 @@ def before(m, structure):
     layer = m.layers[own.structure.layer]
     mine = layer.cell == own.cell
     return dense(layer.joints[mine], layer.weights[mine], len(m.skeleton.names))
-
-
-def off(Y, Z, area):
-    """(95th percentile over the surface, most) of the distance between two places of it, metres."""
-    d = np.linalg.norm(Y - Z, axis=1)
-    order = np.argsort(d)
-    share = np.cumsum(area[order])
-    return float(d[order][np.searchsorted(share, 0.95 * share[-1])]), float(d.max())
 
 
 class Told:
@@ -91,11 +83,27 @@ def _shapes(t, X, W, area):
     for count in range(1, SHAPES + 1):
         D, c = transfer.fit_shapes(X, W, samples, count, area)
         D[:, still] = 0.0
-        found = [off(s.Y, transfer.skinned(X, W, s.matrices, np.tensordot(take, D, 1)), area)
+        found = [forms.off(s.Y, transfer.skinned(X, W, s.matrices, np.tensordot(take, D, 1)), area)
                  for s, take in zip(samples, c)]  # fmt: skip
         if all(p <= MEANT and most <= LARGEST for p, most in found) or count >= len(samples):
             break
     return D, c
+
+
+def _proof(t):
+    """The tissue at rest in the poses that the fit is judged by, those of the pilot and those kept back, for the check
+    of a build (checks/tissue.py): positions in steps of `forms.STEP` about the middle of the region."""
+    asked = anatomy.table()["regions"][t.name]
+    wanted = {tuple(map(float, a)) for kind in ("pilot", "held") for a in asked[kind]}
+    some = [k for k, place in enumerate(t.places) if place.angles in wanted]
+    if not some:
+        return {}
+    Y = np.stack([t.Y[k] for k in some])
+    middle = Y.mean((0, 1)).round(3)
+    return {f"proof/{t.name}/turns": np.array(t.turns), f"proof/{t.name}/middle": middle,
+            f"proof/{t.name}/angles": np.array([t.places[k].angles for k in some]),
+            f"proof/{t.name}/held": np.array([k not in t.some for k in some]),
+            f"proof/{t.name}/surface": np.round((Y - middle) / forms.STEP).astype(np.int16)}  # fmt: skip
 
 
 def run(names, m, log=print):
@@ -122,16 +130,16 @@ def run(names, m, log=print):
         for k, (place, M, Y) in enumerate(zip(t.places, t.matrices, t.Y)):
             taken = np.tensordot(form(t.rotations(place.angles)), D, 1)
             row = {"angles": place.angles, "fitted": k in t.some, "stands": place.stands}
-            row |= {"today": off(Y, transfer.skinned(*today, M), area)}
-            row |= {"weights": off(Y, transfer.skinned(X, W, M), area)}
-            row |= {"shapes": off(Y, transfer.skinned(X, W, M, taken), area)}
+            row |= {"today": forms.off(Y, transfer.skinned(*today, M), area)}
+            row |= {"weights": forms.off(Y, transfer.skinned(X, W, M), area)}
+            row |= {"shapes": forms.off(Y, transfer.skinned(X, W, M, taken), area)}
             table[t.name].append(row)
             size = [f"{key} {row[key][0] * 1e3:.2f}/{row[key][1] * 1e3:.1f}" for key in ("today", "weights", "shapes")]
             kind = "" if row["fitted"] else "HELD BACK "
             log(f"  {t.name} {place.angles} {kind}mm off (95 %/most): {', '.join(size)}")
         own = {"names": np.array(t.names), "shapes": D.astype(np.float32), "joints": np.array(t.joints),
                "poses": form.poses, "scale": form.scale, "offset": form.offset, "factors": form.factors}  # fmt: skip
-        out |= {f"form/{t.name}/{key}": value for key, value in own.items()}
+        out |= {f"form/{t.name}/{key}": value for key, value in own.items()} | _proof(t)
         log(f"{t.name}: {len(form.offset)} shapes of {len(X)} points, {len(t.names)} structures")
     forms.FITTED.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(forms.path(), version=VERSION, structures=np.array(structures), regions=np.array(names), **out)

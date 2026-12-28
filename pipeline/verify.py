@@ -81,6 +81,7 @@ from .checks.surface import (  # noqa: F401
     check_seen,
     closed_manifold,
 )
+from .checks.tissue import check_shapes_in_step, check_tissue
 from .fixtures import reference_path as _reference
 from .paths import BUILD, DIST, NAME
 
@@ -217,8 +218,16 @@ def limits_hold(source, values):
     )
 
 
-def symmetry(source, values):
-    return check_symmetry(source.full, source.listed())
+def shapes_in_step(source, values):
+    return check_shapes_in_step()
+
+
+def tissue(source, values):
+    return check_tissue(source.rigged)
+
+
+def symmetry(source, values, variant="full"):
+    return check_symmetry(source.model(variant), source.listed())
 
 
 def closed(source, values):
@@ -296,9 +305,12 @@ def _table():
             _files(check_usd_checker),
             lambda s: (_meta(), _usdz(), *_beside("usdz"), *s.setup_paths("usdz"), shutil.which("usdchecker")),
         ),
-        FileCheck("OpenUSD skinning", _files(check_usd_skinning), lambda s: (_usdz(), _meta(), _reference("full"))),
-        FileCheck("files beside the figure", beside, lambda s: (_meta(), _glb(), *_beside("glb", "usdz"))),
-        FileCheck("smooth head", smooth_head, lambda s: (_meta(), _glb())),
+        FileCheck(
+            "OpenUSD skinning", _files(check_usd_skinning), lambda s: (_usdz("full"), _meta(), _reference("full"))
+        ),
+        FileCheck("shapes in step", shapes_in_step, lambda s: (_meta(), _glb("full"))),
+        FileCheck("files beside the figure", beside, lambda s: (_meta(), _glb("full"), *_beside("glb", "usdz"))),
+        FileCheck("smooth head", smooth_head, lambda s: (_meta(), _glb("full"))),
         FileCheck("setup files", setup_files, lambda s: (_meta(), *s.setup_paths("glb"), *s.setup_paths("usdz"))),
         FileCheck("Blender import skinning", blender_import, lambda s: (_glb(), _reference("full"), s.blender)),
         "deformation",
@@ -311,6 +323,7 @@ def _table():
         FileCheck("muscles smooth place by place", places, reads=MODELS),
         FileCheck("muscles smooth everywhere", everywhere, reads=MODELS),
         FileCheck("limits hold", limits_hold),
+        FileCheck("muscles as the tissue rests", tissue),
         "anchors and props",
         "grip on a bar",
         "bands",

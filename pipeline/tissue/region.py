@@ -13,6 +13,7 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 from .. import meshops, pose, stretch
+from ..forms import spec_of
 from . import anatomy, cage, cells, equilibrium, fibres, law, measure, touch, wrap
 
 SIDE = 0.008  # metres, cubes of the cages
@@ -42,15 +43,6 @@ LEAST = 0.5  # share of its length to which a muscle shortens by itself at most,
 # and nothing but steps of its size would bring the bones on
 TOUCHING = 0.00005
 BRIDGE = 0.03  # metres between two parts of a muscle up to which a tendon is taken to have been lost there
-
-
-def spec_of(turns, angles):
-    """A pose as in rig/motion/, on the right side: `turns` (joint.rotation) of a region by these angles."""
-    out = {}
-    for turn, angle in zip(turns, angles):
-        joint, rotation = turn.split(".")
-        out.setdefault(f"{joint}_r", {})[rotation] = angle
-    return out
 
 
 def poses_of(spec, *kinds):

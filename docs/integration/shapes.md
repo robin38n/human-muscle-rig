@@ -1,0 +1,63 @@
+# Shapes of the limbs
+
+For an app that poses the figure itself: where arms and legs bend, skin weights alone let a muscle lose its volume and pass through its neighbour. A few shapes beside them move the muscle's points in the rest pose, before the skinning, so that it comes out as the pipeline worked it out ([ADR 46](../adr/46-regional-muscle-mechanics.md)).
+
+**A clip from the files needs nothing:** it keys the shapes in step with the joints, as morph target weights in the GLB and as blend shape weights in the USDZ. An app that leaves them out shows the figure as the weights alone pose it.
+
+## Where they are
+
+What of a layer has shapes is a part of its own beside the figure's mesh, one for each limb and side: `arm_r_muscles`, `leg_l_connective` and so on, each an entry of `layers[]` `with` the layer it is shown with, whose colour, cells and view modes it shares. Its `shapes` are the names of its morph targets, in their order. A structure in such a part names it as its `part`.
+
+## How much of each a pose takes
+
+`shapes[]` at the top of the metadata has an entry for each region and side: `names` of its shapes, the `joints` that drive it, and the numbers of a smooth function of those joints' local rotations alone. It is 0 in the rest pose. For each shape k
+
+    c[k] = offset[k] + sum over the poses r of factors[r][k] * sqrt(width² + sum over the joints j of scale[j] * (1 - dot(q[j], poses[r][j])²))
+
+with `q[j]` the joint's local rotation as a unit quaternion x, y, z, w; `q` and `-q` give the same. The left side has an entry of its own. A shape may take less than 0 or a little more than 1; do not clamp it.
+
+```js
+function shares(shape, rotationOf) {                              // rotationOf(name) → [x, y, z, w]
+  const q = shape.joints.map(rotationOf);
+  const out = [...shape.offset];
+  shape.poses.forEach((pose, r) => {
+    let far = shape.width ** 2;
+    pose.forEach((p, j) => (far += shape.scale[j] * (1 - p.reduce((sum, v, i) => sum + v * q[j][i], 0) ** 2)));
+    out.forEach((_, k) => (out[k] += shape.factors[r][k] * Math.sqrt(far)));
+  });
+  return out;
+}
+
+// three.js: after the bones are set, before the frame is drawn
+const taken = new Map();
+for (const shape of meta.shapes) {
+  shares(shape, (name) => bones.get(name).quaternion.toArray()).forEach((c, k) => taken.set(shape.names[k], c));
+}
+scene.traverse((o) => {
+  if (!o.morphTargetDictionary) return;
+  for (const [name, k] of Object.entries(o.morphTargetDictionary)) o.morphTargetInfluences[k] = taken.get(name) ?? 0;
+});
+```
+
+three.js keeps every target for every vertex of a part, some 32 bytes each; with the limbs apart that is a few megabytes. The [viewer](../../viewer/src/engine/forms.ts) adds the shapes to the vertices itself instead and gives the graphics card none.
+
+**RealityKit (iOS 18, not checked: no Mac took part).** The USDZ holds them as `BlendShape` prims under each limb's mesh. The mapping is made once from the mesh, the weights set each frame:
+
+```swift
+let mapping = BlendShapeWeightsMapping(meshResource: rig.model!.mesh)
+rig.components.set(BlendShapeWeightsComponent(weightsMapping: mapping))
+
+// after rig.jointTransforms is set
+var weights = rig.components[BlendShapeWeightsComponent.self]!
+for i in weights.weightSet.indices {
+    let names = weights.weightSet[i].weightNames
+    weights.weightSet[i].weights = BlendShapeWeights(names.map { taken[$0] ?? 0 })
+}
+rig.components.set(weights)
+```
+
+Developers report that weights set this way stop showing while `playAnimation` runs: an app that mixes both should look at that first, or set joints and weights itself ([Compact clip files](animation.md#compact-clip-files)).
+
+## What is worked out without them
+
+The floor rule and the solver that keeps a figure on its holds take the surface without shapes, in the pipeline, in `human-muscle-rig.ports.json` and in the viewer: hands, feet and seat have none, and lying on a limb is off by a millimetre or two. The lighter model has the weights and not the shapes.

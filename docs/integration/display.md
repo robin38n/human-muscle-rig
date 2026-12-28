@@ -4,11 +4,11 @@ For an app that does more than recolour single muscles: how structures are liste
 
 ## Structures and groups
 
-The mesh has one part per layer, in the order of `layers[].index`: `muscles`, `bones`, `connective` (tendons, fasciae, cartilages, larynx) and `shell` (the smooth head; on the lighter model head, hands and feet as smooth forms). What makes a face lies in files of its own ([Face](face.md)). The complete files have the same four layers, there with the face in place of the smooth head (`complete.layers`). Each layer has its own material; all materials sample the same palette texture.
+The mesh has one part per layer, in the order of `layers[].index`: `muscles`, `bones`, `connective` (tendons, fasciae, cartilages, larynx) and `shell` (the smooth head; on the lighter model head, hands and feet as smooth forms). After them come the parts of the limbs that have shapes, each `with` one of these layers ([Shapes of the limbs](shapes.md)). What makes a face lies in files of its own ([Face](face.md)). The complete files have the same parts, there with the face in place of the smooth head (`complete.layers`). Each layer has its own material; all materials sample the same palette texture.
 
 This describes the full model; the lighter one has one part, `Body`, and shares everything else ([The lighter model](lighter-model-and-patches.md)).
 
-Every highlightable structure is listed in `structures[]` with a stable `id`, its `layer`, its palette `cell`, `side`, `group` and names in Latin, English and German. Paired structures exist as `<base>_r` and `<base>_l`; `mirror` names the twin. A structure with `part` lies in the face's files, any other in the figure's.
+Every highlightable structure is listed in `structures[]` with a stable `id`, its `layer`, its palette `cell`, `side`, `group` and names in Latin, English and German. Paired structures exist as `<base>_r` and `<base>_l`; `mirror` names the twin. A structure with `part` lies in that part, of the face's files or a limb of the figure's, any other in its layer's.
 
 `groups[]` collects structures under training terms (`abs`, `lats`, …) and maps terms of free-exercise-db and react-native-body-highlighter onto them. A structure has one `group` of its own, but a group's `structures` list can hold more: gluteus medius is a glute and also listed under `hip_abductors`. Highlight a group by painting every cell in its list. `region` (`upper_body`, `core`, `lower_body`, `whole_body`) is there for sorting a muscle list.
 

@@ -20,6 +20,9 @@ from . import meshops
 from .paths import BODY, RIG
 
 FITTED = RIG / "tissue"  # what pipeline/tissue/fit.py worked out, a file for each body
+# metres that a model may be off the tissue it was fitted to, 95 % of the surface and all of it (specification 4.1), and
+# the steps that the tissue's own positions are kept in
+MEANT, LARGEST, STEP = 0.001, 0.003, 5e-5
 LIMBS = {"arm": ("arm", "shoulder"), "leg": ("leg", "hip")}  # the parts the figure's files hold apart: {limb: regions}
 WIDTH = 0.35  # width of a pose's influence, where the furthest of the poses is about 1 away
 
@@ -121,6 +124,37 @@ def digest(V, F):
     from . import kept
 
     return kept.key(np.asarray(V, np.float32), np.asarray(F, np.int64))[:16]
+
+
+def spec_of(turns, angles):
+    """A pose as in rig/motion/, on the right side: `turns` (joint.rotation) of a region by these angles."""
+    out = {}
+    for turn, angle in zip(turns, angles):
+        joint, rotation = turn.split(".")
+        out.setdefault(f"{joint}_r", {})[rotation] = angle
+    return out
+
+
+def off(Y, Z, area):
+    """(95th percentile over the surface, most) of the distance between two places of it, metres."""
+    d = np.linalg.norm(Y - Z, axis=1)
+    order = np.argsort(d)
+    share = np.cumsum(area[order])
+    return float(d[order][np.searchsorted(share, 0.95 * share[-1])]), float(d.max())
+
+
+def proofs(body=BODY):
+    """{region: (its structures, its turns, [(angles, whether it was kept back, positions (n, 3))])}: the tissue at rest
+    in the poses that the model is judged by."""
+    out = {}
+    if path(body).exists():
+        with np.load(path(body)) as data:
+            for region in data["regions"].tolist():
+                get = lambda key: data[f"proof/{region}/{key}"]  # noqa: B023, E731
+                if f"proof/{region}/surface" in data:
+                    places = zip(get("angles").tolist(), get("held").tolist(), get("surface") * STEP + get("middle"))
+                    out[region] = data[f"form/{region}/names"].tolist(), get("turns").tolist(), list(places)
+    return out
 
 
 @dataclass
