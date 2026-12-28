@@ -124,11 +124,11 @@ def away(P, V, F):
     return nearest(P, V, F)[0]
 
 
-def nearest(P, V, F):
-    """That distance, and the place on the surface."""
+def nearest(P, V, F, within=np.inf):
+    """That distance, and the place on the surface; no further `within`, beyond it none: inf, and any place."""
     tree = _tree(_Same(V), _Same(F))
-    far, which = tree.query(P)
-    return far, tree.data[which]
+    far, which = tree.query(P, distance_upper_bound=within)
+    return far, tree.data[np.minimum(which, len(tree.data) - 1)]
 
 
 def ends(half, structure, spec):

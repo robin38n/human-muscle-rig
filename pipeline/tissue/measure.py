@@ -6,6 +6,7 @@ judged alike.
 
 import numpy as np
 
+from .. import parallel
 from . import touch
 
 PLANE = 1e-9  # share of the volume that an edge and two sides of a face could span, below which they lie in one plane
@@ -48,6 +49,13 @@ def between(on, found):
 def winding(points, V, F):
     """How often a surface goes round each point: 1 inside a closed one, 0 outside, between where it is open."""
     out, corners = np.zeros(len(points)), V[F]
+    if (kernel := touch._kernel("winding")) is not None:
+        full = np.zeros((-(-len(F) // 8) * 8, 9))  # eights of them, filled up with faces of no size
+        full[: len(F)] = corners.reshape(-1, 9)
+        T = np.ascontiguousarray(full.reshape(-1, 8, 9).transpose(0, 2, 1))
+        points, some = np.ascontiguousarray(points, float), max(1, 500_000 // max(len(F), 1))
+        parallel.tmap(lambda s: kernel(points, T, len(T), s.start, s.stop, out), parallel.runs(len(points), some))
+        return out
     for at in range(0, len(points), 256):
         a, b, c = np.moveaxis(corners[None] - points[at : at + 256, None, None], 2, 0)
         la, lb, lc = (np.linalg.norm(q, axis=2) for q in (a, b, c))

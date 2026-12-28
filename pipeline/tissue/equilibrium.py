@@ -15,15 +15,15 @@ import numpy as np
 from scipy import sparse
 
 from .. import meshops, native
-from . import cells, fronts, measure, sheet, touch
+from . import cells, expel, fronts, measure, sheet, touch
 
 FORCE = 1e-4  # unbalanced force left at rest, over the greater of the internal force and stress times section
 MOVE = 1e-5  # last move at rest, over the length of the bodies
 STEPS = 15  # Newton steps at most that a place on the way is given
 MARGIN = 0.0001  # metres beyond the reach of the contact up to which surfaces count as neighbours in the matrix
-# Pa/m, the stiffness over its area of what binds a muscle's end to its bone (K_b of specification 2.3): with a quarter
-# of it the tendon of the biceps femoris came 0.14 mm off the fibula with the knee at 100 degrees, of the 0.2 allowed
-BOND = 2e10
+# Pa/m, the stiffness over its area of what binds a muscle's end to its bone (K_b of specification 2.3): with two fifths
+# of it the tendon of the biceps femoris came 0.31 mm off the fibula with the knee at 140 degrees, of the 0.2 allowed
+BOND = 5e10
 # share of it at the rim of such an end, at points with a neighbour that is free: there 50 kPa make a millimetre, so
 # that two ends on bones that move against each other can pass
 RIM = 0.0025
@@ -86,6 +86,8 @@ COST = 0.003, 8e-6, 1 / 1.2e11
 # times the pressure of the contact (CONTACT): what bars the way under so much is crushed, to some 3 % of its reach, and
 # `follow` may give it up; a pair that only comes near fast asks for smaller steps
 CRUSHED = 30.0
+# times at most that tissue is drawn on out of a bone at a place that was asked for (`expel`), each so much harder
+DRAWN, HARDER = 12, 2.0
 
 
 @dataclass
@@ -241,6 +243,9 @@ class State:
 
 
 class System:
+    out = None  # what is on its way out of a bone (expel.Out)
+    through = 0  # how often something passes through an open face of one, away from its closed ones
+
     def __init__(self, softs, bones, stress, reach, glue=()):
         """`stress`: Pa, the scale of the contact's pressure and of the residual, the matrix's shear stiffness; `reach`:
         metres, or one for each point, from which on surfaces are pressed apart; `glue`: pairs of nodes, numbered
@@ -424,6 +429,13 @@ class System:
             pushed[anchor] -= pull
             contacts.append((self.bonds, self.firm if stiffness else None))
             sharp.append(self.firm)
+        if self.out is not None:
+            E, g, H = self.out.pressed(P, stiffness)
+            energy += E
+            for i in range(3):
+                pushed[:, i] += np.bincount(self.out.pairs.ravel(), g[:, :, i].ravel(), len(P))
+            contacts.append((self.out.pairs, H))
+            sharp.append(H)
         return State(energy, gradient + self.carry.T @ pushed, gradient, K, contacts, pushed, count, wide, turned,
                      (exact, sharp))  # fmt: skip
 
@@ -455,6 +467,8 @@ class System:
         for kind, pairs in zip((touch.FACE, touch.EDGE), touch.about(self.on, P, self.on.reach + MARGIN)[:2]):
             close = touch.distances(kind, P, pairs) < self.on.reach[pairs].min(1) + MARGIN
             sets.append(self.nodes[pairs[close]].reshape(-1, 16))
+        if self.out is not None:
+            sets.append(self.nodes[self.out.pairs].reshape(-1, 16))
         self.matrix = fronts.Matrix(self.free, sets, self._order)
         if self._order is not None and self.matrix.work.sum() > GROWN * self._least:
             self.matrix = fronts.Matrix(self.free, sets)
@@ -780,6 +794,8 @@ class System:
             points[own] = True
         bonds = np.flatnonzero(goes[self.bonds[:, 0]])
         points[self.bonds[bonds]] = True
+        if self.out is not None:
+            points[self.out.pairs[goes[self.out.pairs].any(1)]] = True
         shells = []
         for first, shell in self.shells:
             f, h = (np.flatnonzero(goes[first + of].any(1)) for of in (shell.faces, shell.hinges))
@@ -812,6 +828,7 @@ class System:
         q.on = touch.Surfaces(faces, edges, of(s.body), held, of(s.tied), of(s.reach), of(s.area),
                               s.edge_area[chosen[1]], s.length[chosen[1]], None, s.bare[chosen[0]])  # fmt: skip
         q.bonds, q.firm = np.ascontiguousarray(point[self.bonds[bonds]]), self.firm[bonds]
+        q.out = self.out and self.out.part(goes, point)
         q.shells = [(0, replace(
             shell, faces=np.ascontiguousarray(point[first + shell.faces[f]]), inverse=shell.inverse[f],
             volume=shell.volume[f], hinges=np.ascontiguousarray(point[first + shell.hinges[h]]), angle=shell.angle[h],
@@ -907,17 +924,20 @@ class System:
         """(x, Report) at rest from where the nodes lay in the same pose before some number changed, or None where they
         cannot begin there: something passes through something else, or a tetrahedron is inside out."""
         x, P = self.placed(T, x)
-        if self._unfit(x, P, shut and shut(T)):
+        if self._unfit(x, P, closed := shut and shut(T)) or self.through:
             return None
-        x, report = self.settle(x, T, at, AFTER, FORCE, MOVE, load)
+        how = AFTER, FORCE, MOVE, load
+        x, report = self.settle(x, T, at, *how)
+        if shut:
+            x, report = self._cleared(x, T, at, how, closed, report)
         return (x, report) if report.settled else None
 
     def _unfit(self, x, P, faces=None):
         """Why nothing can begin with the nodes at x and the points at P, or "" where it can. `faces`: those that are
         left out of the contact there (`cover`); with them go those of bones that something passes through now."""
+        self.out, self.through = None, 0
         if faces is not None:
-            self.on.bare = self.on.rigid[self.on.faces[:, 0]] > 0
-            self.uncover(faces, P)
+            self.meet(faces, P)
         J = cells.volumes(self.cells, x)[0][self.cells.volume > 0]
         if not np.isfinite(x).all() or J.min(initial=np.inf) <= 0:
             return "a tetrahedron is flat or inside out where it begins"
@@ -937,7 +957,7 @@ class System:
         and leaves the bones no way is given up and written down in `given`, instead of ending there. `load(x, s)`:
         gives the elements' (S, a) for where the nodes are, None where they need no change; asked at every place, and
         at those that are yielded until the two agree. `shut(T)`: (f,) the faces of bones that nothing has to keep
-        clear of with the bones at T."""
+        clear of with the bones at T; what lay between them goes out of the bones again as they part (`expel`)."""
 
         def there(s):
             given = path(s)
@@ -993,14 +1013,20 @@ class System:
                 if share >= 1:
                     break
             if share >= 1:
-                before = self.cells.S, self.cells.a
+                before = self.cells.S, self.cells.a, self.out
                 if made is not None:
                     self.cells.S, self.cells.a = made
-                asked = ahead == ends[0]
+                asked, y = ahead == ends[0], x1 + (move - d)
                 how = (AFTER, FORCE, MOVE, load) if asked else (STEPS, *PASSING)
-                y, report = self.settle(x1 + (move - d), T1, ahead, *how)
-                if shut and (report.settled or not asked) and self.uncover(closed, self.points(y, T1)) and asked:
-                    y, report = self.settle(y, T1, ahead, *how)
+                if shut:
+                    self._draw_out(self.points(y, T1), closed)
+                y, report = self.settle(y, T1, ahead, *how)
+                if shut and asked:
+                    y, report = self._cleared(y, T1, ahead, how, closed, report)
+                elif shut:
+                    P1 = self.points(y, T1)
+                    self.uncover(closed, P1)
+                    self._draw_out(P1, closed)
                 if report.settled or not asked:  # on the way what is left of the forces is taken along
                     s, x, state, tries = ahead, y, None, 0
                     eased = EASES + 1 if asked else 0
@@ -1015,7 +1041,7 @@ class System:
                     # what barred a step is mostly a contact that had not begun: once it presses, the way is free again
                     step *= next(more for steps, more in GROWTH if report.steps <= steps)
                     continue
-                self.cells.S, self.cells.a = before
+                self.cells.S, self.cells.a, self.out = before
                 share, why = 0.5, report.why
                 state = None  # the matrix is that of the place that did not settle
             elif tries < TRIES and step > FINE * most:  # the same answer of the tissue for a shorter way
@@ -1060,16 +1086,44 @@ class System:
 
     def uncover(self, faces, P):
         """`cover` with the points at P, where what lay bare and is asked for again stays out while something still
-        passes through it."""
-        late, changed = self.on.bare & ~faces, self.cover(faces)
+        passes through it. Counts in `through` what does so away from the closed joints (`expel.at_joints`)."""
+        late, changed, self.through = self.on.bare & ~faces, self.cover(faces), 0
         while late.any():
             found, on = measure.crossings(self.on, P), self.on
+            if not (on.bare & ~faces).any():
+                self.through = int((~expel.at_joints(on, P, found)).sum())
             still = np.isin(on.key(on.faces[:, touch.SIDES]), on.key(on.edges[found[:, 0]])).any(1)
             still[found[:, 1]] = True
             if not (still & late & ~on.bare).any():
                 break
             changed |= self.cover(on.bare | (still & late))
         return changed
+
+    def meet(self, faces, P):
+        """The contact as it is where the points came to rest at P: without the closed `faces` (f,), and without those
+        of bones that something passes through there, out of which it is drawn."""
+        self.on.bare = self.on.rigid[self.on.faces[:, 0]] > 0
+        self.uncover(faces, P)
+        self._draw_out(P, faces)
+
+    def _draw_out(self, P, closed, times=1.0):
+        """Finds anew what is to go out of the bones: the points at P that lie in faces which lie bare though they are
+        no longer `closed` (f,). `times`: how much harder than usual it is drawn."""
+        self.out = expel.places(self.on, P, self.on.bare & ~closed, closed, times * CONTACT * self.stress)
+
+    def _cleared(self, x, T, at, how, closed, report):
+        """`settle` again, from its x and `report`, until nothing passes through a face that is not `closed` (f,) any
+        more, but beside those that are, and what came out of a bone is met by it again. What does not come out in DRAWN
+        rounds is left where it is, for the judge to find."""
+        times = 1.0
+        for _ in range(DRAWN):
+            P = self.points(x, T)
+            if not report.settled or not self.uncover(closed, P) and not self.through:
+                break
+            self._draw_out(P, closed, times)
+            x, report = self.settle(x, T, at, *how)
+            times *= HARDER  # a tendon that is drawn tight over the bone gives way only to more than that
+        return x, report
 
     def _give_up(self, at, P, D, bow, least):
         """Leaves out of the contact what bars the way D of the points under at least so many times the pressure of the
@@ -1105,6 +1159,7 @@ class System:
         """Forgets a path it was taken along: the contacts are those at rest, without the `given` ones."""
         self.on.tied[:], self.given, self.matrix, self._last = self._tied, [], None, (None, None)
         self._blend, self.on.bare = len(BLENDS) - 1, np.zeros(len(self.on.faces), bool)
+        self.out, self.through = None, 0
         self.let_go(list(given))
 
     def _is_face(self, points):

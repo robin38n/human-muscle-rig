@@ -10,7 +10,7 @@ import numpy as np
 from .. import model, pose
 from ..forms import spec_of
 from ..paths import BUILD
-from . import cells, fibres, measure, solve
+from . import cells, expel, fibres, measure, solve
 
 # limits of the specification, not to be moved to pass
 VOLUME = 0.02  # of a muscle's belly, on its surface and in its elements
@@ -36,12 +36,15 @@ def judge(own, place):
     kept = (measure.volumes(s.on, P, count)[: len(names)] / measure.volumes(s.on, s.rest, count)[: len(names)]) - 1
     J, w = cells.volumes(s.cells, place.x)[0], s.cells.volume
     inner, off, least = [], [], []
-    for a, b in zip(s.first_cell, s.first_cell[1 : len(names) + 1]):
+    for name, a, b in zip(names, s.first_cell, s.first_cell[1:]):
         on = w[a:b] > 0
+        flesh = on & (own.gives[name] == 1)[:, None]  # and not what stands for the capsule of a joint
         inner.append(float((J[a:b][on] * w[a:b][on]).sum() / w[a:b][on].sum()) - 1)
-        off.append(_percentile(np.abs(J[a:b][on] - 1), w[a:b][on], 0.99))
+        off.append(_percentile(np.abs(J[a:b][flesh] - 1), w[a:b][flesh], 0.99))
         least.append(float(J[a:b][on].min()))
-    crossed = measure.between(s.on, measure.crossings(s.on, P))  # what is asked for contact and still passes through
+    through = measure.crossings(s.on, P)  # what is asked for contact and still passes through
+    joints = expel.at_joints(s.on, P, through)  # told apart: where bones lie in each other there is no room for flesh
+    crossed = measure.between(s.on, through[~joints])
     every = [b.name for b in [*s.softs, *s.bones]]
     worst = lambda values: int(np.argmax(np.abs(values)))  # noqa: E731
     r = place.report
@@ -52,7 +55,7 @@ def judge(own, place):
         "element": max(off), "element of": names[int(np.argmax(off))],
         "least J": min(least), "least J of": names[int(np.argmin(least))],
         "crossings": int(sum(crossed.values())),
-        "crossing": sorted(f"{every[a]} - {every[b]}" for a, b in crossed)[:6],
+        "crossing": sorted(f"{every[a]} - {every[b]}" for a, b in crossed)[:6], "at joints": int(joints.sum()),
         "gap": r.gap, "slip": r.slip, "residual": float(r.residual), "move": r.move, "steps": r.steps,
         "seconds": r.seconds, "why": r.why,
     }  # fmt: skip
@@ -191,6 +194,7 @@ def shown(name, m, log=print):
             volumes = (measure.volumes(s.on, q, count)[: len(own.names)] for q in (P, rest[key]))
             kept = np.divide(*volumes) - 1
             through = measure.crossings(s.on, np.where(np.isnan(P), 1e3, P))
+            through = through[~expel.at_joints(s.on, P, through)]
             pairs = {pair: n for pair, n in measure.between(s.on, through).items() if not set(pair) & set(sleeves)}
             deep = {pair: d for pair, d in measure.depths(s.on, P, through).items() if not set(pair) & set(sleeves)}
             worst, k = max(deep, key=deep.get, default=None), int(np.abs(kept).argmax())

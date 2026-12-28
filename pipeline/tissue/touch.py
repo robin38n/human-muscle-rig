@@ -261,6 +261,7 @@ def _kernel(name):
         "boxes": [real, real, wholes, number, whole, real, real],
         "beside_boxes": [real, real, whole, native.REAL, real, real, whole, wholes],
         "leeway": [real, wholes, wholes, real, whole, whole, real],
+        "winding": [real, real, whole, whole, whole, real],
     }[name]
     found = native.compiled("tissue/kernels", name, *takes)
     if found is not None and name in ("contacts", "overlaps", "beside_boxes"):

@@ -27,10 +27,10 @@ def _walk(own, place, source=None, **steps):
 def _like(own, names, place):
     """(points of the muscles `names`, area of each, the forces on the bones) as they came to rest in a Place."""
     s, T = own.system, own.matrices(place.angles)
-    s.begin(place.given)
-    s.cover(own.shut(T))
-    own.hold(place.r)
     P = s.points(place.x, T)
+    s.begin(place.given)
+    s.meet(own.shut(T), P)
+    own.hold(place.r)
     parts = [slice(s.start[own.names.index(n)], s.start[own.names.index(n) + 1]) for n in names]
     X = [s.rest[part] for part in parts]
     area = [np.bincount(b.F.ravel(), np.repeat(meshops.face_areas(V, b.F) / 3, 3), len(V))
@@ -64,11 +64,12 @@ def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", 
         half = solve.MOST / 2 / max(solve.far(place, solve.at_rest(own, place[1]).id), 1e-9)
         tell("steps", own, _walk(own, place, most=min(half, 1.0), step=min(half / 16, 1.0)))
     if "stricter" in what:  # twice the steps and a hundredth of the forces left
+        T = own.matrices(kept.angles)
         own.system.begin(kept.given)
-        own.system.cover(own.shut(own.matrices(kept.angles)))
+        own.system.meet(own.shut(T), own.system.points(kept.x, T))
         own.hold(kept.r)
         given = 1.0, 2 * equilibrium.AFTER, equilibrium.FORCE / 100, 1e-7
-        x, report = own.system.settle(kept.x, own.matrices(kept.angles), *given)
+        x, report = own.system.settle(kept.x, T, *given)
         tell("stricter", own, dataclasses.replace(kept, x=x, report=report), (0.0001, 0.01))
     if "back" in what:  # from the furthest place that was reached from it
         beyond = [p for p in found.values() if p.source == place and p.reached]

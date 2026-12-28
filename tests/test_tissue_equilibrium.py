@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from pipeline import meshops
-from pipeline.tissue import cage, cells, equilibrium, law, measure, touch
+from pipeline.tissue import cage, cells, equilibrium, expel, law, measure, touch
 
 MU = 1000.0
 
@@ -283,6 +283,51 @@ def test_bones_that_all_but_meet_are_let_through_the_tissue_and_met_again_as_the
     s, x, last = list(system.follow(path, x, start=1.0, stop=0.0, step=0.1, shut=shut))[-1]
     assert s == 0 and last.settled and not system.on.bare.any()
     assert np.abs(x - system.X).max() < 2e-4 and not len(measure.crossings(system.on, system.points(x, path(0.0))))
+
+
+def test_what_bones_closed_on_is_drawn_out_of_them_as_soon_as_they_part():
+    """A plate goes through the top of a block unasked and halfway back: the block lies 0.7 mm deep in it when it has to
+    keep clear of it again, and comes to lie as it does where the plate only came that far."""
+    V, F = box([0.001, 0.001, 0.0005], [0.019, 0.019, 0.0195], (3, 3, 3))
+    floor = equilibrium.Bone("floor", *box([-0.02, -0.02, -0.01], [0.04, 0.04, -0.0002], (2, 2, 1)))
+    plate = equilibrium.Bone("plate", *box([-0.021, -0.019, 0.0202], [0.041, 0.042, 0.03], (2, 2, 1)))
+    block = soft("block", V, F, 0.005, lambda X: np.where(X[:, 2] < 0.002, 0, -1))
+    block.tied = np.where((V[:, 2] < 0.005)[:, None], [1, -1], -1)
+    system = equilibrium.System([block], [floor, plate], MU, 0.0003)
+
+    def shut(T):
+        """Both plates, once less than 18 mm are between them."""
+        return (np.arange(len(system.on.faces)) >= system.first_face[1]) & (0.0204 + T[1, 2, 3] < 0.018)
+
+    path = moved((0, 0, 0), (0, 0, -0.004))
+    _, there, _ = list(system.follow(path, system.X, stop=0.4, step=0.1, shut=shut))[-1]
+    s, x, last = list(system.follow(path, there, start=0.4, step=0.1, shut=shut))[-1]
+    P = system.points(x, path(1.0))
+    assert s == 1 and last.settled and P[: len(V), 2].max() > P[system.start[2] : system.start[3], 2].min() + 0.002
+    s, x, last = list(system.follow(path, x, start=1.0, stop=0.4, step=0.1, shut=shut))[-1]
+    P = system.points(x, path(0.4))
+    assert s == 0.4 and last.settled and system.out is None and not system.on.bare.any()
+    assert not len(measure.crossings(system.on, P)) and P[: len(V), 2].max() < 0.0188
+    assert np.abs(x - there).max() < 5e-5
+
+
+def test_the_forces_and_stiffness_of_what_draws_tissue_out_are_those_of_its_energy():
+    rng = np.random.default_rng(2)
+    P, ways = rng.normal(size=(9, 3)), rng.normal(size=(5, 3))
+    ways /= np.linalg.norm(ways, axis=1, keepdims=True)
+    shares = np.concatenate([rng.dirichlet(np.ones(3), 5), -np.ones((5, 1))], axis=1)
+    pairs = np.array([[0, 1, 2, 8], [1, 2, 3, 8], [4, 5, 6, 7], [2, 5, 6, 7], [0, 3, 6, 8]])
+    at = np.einsum("nk,nki,ni->n", shares[:, :3], P[pairs[:, :3]], ways)
+    out = expel.Out(pairs, shares, ways, at + [0.3, 0.2, -0.1, 0.5, 0.1], rng.uniform(1, 2, 5))
+    E, g, H = out.pressed(P)
+    assert g[2].any() == 0 and H[2].any() == 0 and g[[0, 1, 3, 4]].any((1, 2)).all()  # nothing draws the third
+    assert np.allclose(g.sum(1), 0)
+    d, e = rng.normal(size=P.shape), 1e-6
+    d[7:] = 0  # the ways stay as they are: the bone is held
+    slope = (out.pressed(P + e * d, False)[0] - out.pressed(P - e * d, False)[0]) / (2 * e)
+    assert np.isclose(slope, np.einsum("nki,nki->", g, d[pairs]), rtol=1e-6)
+    bend = (out.pressed(P + e * d, False)[1] - out.pressed(P - e * d, False)[1]) / (2 * e)
+    assert np.allclose(bend.reshape(5, 12), np.einsum("nij,nj->ni", H, d[pairs].reshape(5, 12)), atol=1e-6)
 
 
 def test_nothing_begins_where_surfaces_already_pass_through_each_other_or_an_element_is_inside_out():

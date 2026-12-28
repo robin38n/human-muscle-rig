@@ -23,7 +23,7 @@ from ..paths import BUILD
 from . import anatomy, cage, cells, equilibrium, fibres, law, region, rest, wrap
 
 KEPT = BUILD / "tissue"
-VERSION = 2  # raised when the same region would come to rest in another form
+VERSION = 3  # raised when the same region would come to rest in another form
 LOAD = 30.0  # degrees that count as far as a load from none to all does
 FIRST, MOST = 0.5, 8.0  # degrees of a path's first and longest step
 TRIES = 2  # ways on which a place is tried
@@ -76,8 +76,8 @@ SHAPING = {  # the numbers that the form at rest depends on: the others only say
     law: ("TOE", "TAUT"),
     fibres: ("FAINT", "BINS", "BELLY", "TENDON", "ALONG", "ACROSS"),
     region: ("MU", "FIBRE", "TENDON_MATRIX", "TENDON_FIBRE", "FASCIA", "THICK", "BULK", "LOOSE", "FIRM", "REACH",
-             "CLEFT", "CRUSH", "CLEAR", "SHUT", "FACING", "SHORTEST", "LONGEST", "TONE", "WAKING", "MOST", "LEAST",
-             "TOUCHING", "BRIDGE", "FAR", "FREE"),
+             "CLEFT", "PARTLY", "GIVES", "ROUND", "CRUSH", "CLEAR", "SHUT", "FACING", "FINER", "SHORTEST", "LONGEST",
+             "TONE", "WAKING", "MOST", "LEAST", "TOUCHING", "BRIDGE", "FAR", "FREE"),
     wrap: ("ROUND", "ALONG", "OFF"),
 }  # fmt: skip
 

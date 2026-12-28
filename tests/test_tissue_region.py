@@ -5,6 +5,7 @@ import types
 import numpy as np
 import pytest
 
+from pipeline import meshops
 from pipeline.tissue import anatomy, cage, cells, equilibrium, fibres, region, touch
 
 from .test_tissue_equilibrium import box
@@ -35,7 +36,8 @@ def _bar(thick=0.0):
     system = equilibrium.System([soft], bones, region.MU, region.REACH)
     evens, tones = {"bar": fibres.Even(own, way)}, {"bar": region._Tone(way, own)}
     made = region.Region(system, ["bar"], ["low", "high"], None, {"bar": own}, {"bar": way}, evens=evens, tones=tones,
-                         held={"bar": ([([0], 1.0)], [([1], 1.0)])}, active=["bar"])  # fmt: skip
+                         held={"bar": ([([0], 1.0)], [([1], 1.0)])}, gives={"bar": np.ones(len(own.corners))},
+                         active=["bar"])  # fmt: skip
 
     def matrices(angles):
         """The upper bone turns by the only angle; where the ends go is up to the path."""
@@ -202,24 +204,77 @@ def test_a_muscle_fixed_to_its_bone_all_along_has_its_tone_where_it_is_free():
 
 def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and_the_rims_still_hold():
     V, F = box([0, 0, 0], [0.04, 0.04, 0.02], (4, 4, 2))
-    half = types.SimpleNamespace(bones={"low": (V, F), "high": (V + [0, 0, 0.022], F)})
-    points = np.concatenate([V, V + [0, 0, 0.022]])
+    half = types.SimpleNamespace(bones={"low": (V, F), "high": (V + [0, 0, 0.021], F)})
+    points = np.concatenate([V, V + [0, 0, 0.021]])
     body, none = np.repeat([0, 1], len(V)), np.full((2 * len(V), 1), -1)
     on = touch.Surfaces.of(points, np.concatenate([F, F + len(V)]), body, body >= 0, none, np.zeros(len(points)))
-    system = types.SimpleNamespace(on=on, first_face=[0, len(F)], softs=[])
+    solid = [equilibrium.Bone(name, *half.bones[name]) for name in ("low", "high")]
+    system = types.SimpleNamespace(on=on, first_face=[0, len(F)], softs=[], bones=solid)
     own = types.SimpleNamespace(system=system, bones=["low", "high"], half=half, joints=[(0, 1), (1, 0)])
     T = np.tile(np.eye(4), (2, 1, 1))
     on.bare = region.Region.shut(own, T)
     flat = np.ptp(points[on.faces][:, :, 2], axis=1) == 0
     level = points[on.faces][:, :, 2].mean(1)
-    assert np.array_equal(on.bare, flat & ((np.abs(level - 0.02) < 1e-9) | (np.abs(level - 0.022) < 1e-9)))
+    assert np.array_equal(on.bare, flat & ((np.abs(level - 0.02) < 1e-9) | (np.abs(level - 0.021) < 1e-9)))
     gone, edges, _ = on.covered()
     inner = ((points[:, :2] > 0.001) & (points[:, :2] < 0.039)).all(1)
-    between = (points[:, 2] > 0.019) & (points[:, 2] < 0.023)
+    between = (points[:, 2] > 0.019) & (points[:, 2] < 0.022)
     assert np.array_equal(gone, inner & between)
     ends = points[on.edges][:, :, :2]
     rim = (np.isin(ends.round(6), [0, 0.04]) & (np.ptp(ends, axis=1, keepdims=True) < 1e-9)).any((1, 2))
     assert not edges[rim].any() and edges[gone[on.edges].any(1)].all()
+    T[1, 2, 3] = -0.006  # the one comes to lie in the other: there its sides are left out as well
+    on.bare = region.Region.shut(own, T)
+    middle = on.faces[on.bare]
+    level = (points[middle][:, :, 2] + np.where(middle[:, :1] >= len(V), -0.006, 0)).mean(1)
+    assert level.min() > 0.0149 and level.max() < 0.0201 and np.ptp(points[middle][:, :, 2], axis=1).any()
     T[1, 2, 3] = 0.003  # they part
     on.bare = region.Region.shut(own, T)
     assert on.covered() is None
+
+
+def test_flesh_where_bones_close_on_each_other_gives_way_and_the_rest_does_not():
+    """Two plates 1 mm apart at one end of a bar, 30 at the other; then the far end closes too."""
+    V, F = box([0.0002, -0.0135, 0.0002], [0.1598, 0.0135, 0.0008], (20, 3, 1))
+    V = np.where(V[:, :1] > 0.05, V * [1, 1, 8], V)  # thin in the cleft, thick beyond it
+    own, bones, alone = cage.around(V, F, 0.008), ["low", "near", "far"], np.array([0, 1, 2])
+    half = types.SimpleNamespace(bones={
+        "low": box([-0.01, -0.02, -0.02], [0.2, 0.02, 0.0], (24, 4, 2)),
+        "near": box([-0.01, -0.02, 0.001], [0.045, 0.02, 0.02], (6, 4, 2)),
+        "far": box([0.1, -0.02, 0.03], [0.2, 0.02, 0.05], (10, 4, 2))})  # fmt: skip
+    still = np.tile(np.eye(4), (2, 1, 1))
+    down = still.copy()
+    down[1, 2, 3] = -0.029
+    middle = own.X[np.maximum(own.corners, 0)].mean(1)[:, 0]
+    cleft, beyond = (middle > 0.005) & (middle < 0.025), (middle > 0.06) & (middle < 0.09)
+    placed = dict.fromkeys(bones, still)
+    shut = region._squeezed(half, own, bones, alone, placed)
+    assert shut[cleft].all() and not shut[middle > 0.06].any()
+    closed = region._squeezed(half, own, bones, alone, placed | {"far": down})
+    assert closed[cleft].all() and closed[middle > 0.12].any() and not closed[beyond].any()
+    assert not region._squeezed(half, own, bones, 0 * alone, placed | {"far": down}).any()  # all of them one bone
+    along = np.tile([1.0, 0, 0], (*own.kept.shape, 1))
+    way = types.SimpleNamespace(tendon=np.zeros(own.kept.shape), direction=along, clear=own.kept)
+    firm, soft = (region._material(own, way, gives=np.where(shut, g, 1.0)) for g in (1.0, region.GIVES))
+    assert np.allclose(soft[0][shut], region.GIVES * firm[0][shut]) and np.array_equal(soft[0][~shut], firm[0][~shut])
+    assert np.allclose(soft[3][shut], region.GIVES * firm[3][shut])
+
+
+def test_the_faces_of_a_bone_are_cut_finer_where_another_comes_and_its_surface_stays_the_same():
+    V, F = box([0, 0, 0], [0.09, 0.03, 0.01], (6, 2, 1))
+    half = types.SimpleNamespace(bones={"low": (V, F), "high": box([0, 0, 0.03], [0.02, 0.03, 0.05], (1, 1, 1)),
+                                        "with": box([0.08, 0, 0.012], [0.09, 0.03, 0.02], (1, 1, 1))})  # fmt: skip
+    still, down = np.eye(4), np.eye(4)
+    down[2, 3] = -0.022
+    placed = {"low": [still, still], "high": [still, down], "with": [still, still]}
+    placed = {name: np.array(T) for name, T in placed.items()}
+    W, G = region._finer(half, ["low", "high", "with"], np.array([0, 1, 0]), placed)["low"]
+    side = np.linalg.norm(W[G] - W[np.roll(G, 1, axis=1)], axis=2).max(1)
+    middle = W[G].mean(1)
+    top = middle[:, 2] > 0.0099
+    assert side[top & (middle[:, 0] < 0.02)].max() <= region.FINER and side[middle[:, 0] > 0.06].min() > 0.01
+    was, now = (meshops.face_areas(*mesh).sum() for mesh in ((V, F), (W, G)))
+    assert np.array_equal(W[: len(V)], V) and now == pytest.approx(was)
+    assert 2 * len(meshops.edges_of(G)[0]) == 3 * len(G)  # still closed, no side with a point in its middle
+    flat = np.abs(W[len(V) :] - np.clip(W[len(V) :], [0, 0, 0], [0.09, 0.03, 0.01])).max()
+    assert flat < 1e-15 and np.isclose(W, [0, 0, 0]).any(1)[len(V) :].any()

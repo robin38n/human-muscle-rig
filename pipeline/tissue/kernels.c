@@ -869,6 +869,49 @@ void distances(int kind, const double *x, const int64_t *pairs, int64_t from, in
     }
 }
 
+/* the angles of the points (x, y), to 1e-11 */
+static inline V angle8(V y, V x)
+{
+    static const double c[13] = {0.99999999999,    -0.333333329951, 0.199999803537,   -0.142852624925, 0.111056561898,
+                                 -0.0905113725117, 0.0750223136191, -0.0603854842686, 0.0439028681509, -0.0262715738659,
+                                 0.0116023227962,  -0.00326148581319, 0.000430164748343};
+    V wide = abs8(x), high = abs8(y), steep = (V)(high > wide);
+    V t = SEL(steep, wide, high) / (SEL(steep, high, wide) + 1e-300), q = t * t, s = all8(c[12]);
+    for (int i = 11; i >= 0; i--)
+        s = s * q + c[i];
+    s *= t;
+    s = SEL(steep, 1.5707963267948966 - s, s);
+    s = SEL(x < 0, 3.141592653589793 - s, s);
+    return SEL(y < 0, -s, s);
+}
+
+/* how often a surface goes round each of the points (measure.winding): T (count, 9, 8), eight of its faces at a time */
+void winding(const double *points, const double *T, int64_t count, int64_t from, int64_t to, double *out)
+{
+    for (int64_t p = from; p < to; p++) {
+        V sum = all8(0);
+        for (int64_t f = 0; f < count; f++) {
+            V a[3], b[3], c[3];
+            for (int i = 0; i < 3; i++) {
+                V own[3];
+                for (int k = 0; k < 3; k++)
+                    memcpy(own + k, T + 72 * f + 8 * (3 * k + i), sizeof(V));
+                a[i] = own[0] - points[3 * p + i], b[i] = own[1] - points[3 * p + i], c[i] = own[2] - points[3 * p + i];
+            }
+            V la = root8(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]), lb = root8(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
+            V lc = root8(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+            V ab = a[0] * b[0] + a[1] * b[1] + a[2] * b[2], bc = b[0] * c[0] + b[1] * c[1] + b[2] * c[2];
+            V ca = c[0] * a[0] + c[1] * a[1] + c[2] * a[2];
+            V size = a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) +
+                     a[2] * (b[0] * c[1] - b[1] * c[0]);
+            sum += angle8(size, la * lb * lc + ab * lc + bc * la + ca * lb);
+        }
+        double all = 0;
+        EACH(k) all += sum[k];
+        out[p] = all / 6.283185307179586;
+    }
+}
+
 /* mode 0: the energy of the barrier and its gradient, 1: the exact stiffness as well, 2: that without negative
    eigenvalues */
 void press(int kind, const double *x, const int64_t *pairs, const double *reach, const double *weight,

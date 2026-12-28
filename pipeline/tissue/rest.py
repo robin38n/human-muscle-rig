@@ -17,7 +17,7 @@ from . import anatomy, apart, measure, region, touch
 KEPT = BUILD / "tissue" / "rest.npz"
 POSES = "pilot", "fit", "held"
 WAY = 0.004  # metres that a point of what only lies beside the regions' muscles moves at most, as it moves alone
-VERSION = 2  # raised when the same figure would come apart in another way
+VERSION = 3  # raised when the same figure would come apart in another way
 
 
 def _regions(half):
@@ -36,7 +36,7 @@ def _work(half, log):
     every = [*names, *half.bones]
     number, asked, joined = {name: k for k, name in enumerate(every)}, {}, {}
     for soft, bones, poses in regions:
-        _, own, _ = region.fixed(half, soft, bones, poses)
+        _, own = region.fixed(half, soft, bones, poses)
         for name in soft:
             asked[name] = asked.get(name, 0) + 1
         for at, others in own.items():

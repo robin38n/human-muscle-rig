@@ -29,7 +29,7 @@ def test_the_shares_of_the_nearest_places_make_the_way_between_them(kind):
     assert np.allclose(share.sum(1), 0) and (np.abs(share) <= 1 + 1e-9).all()
 
 
-def test_volume_crossings_and_depth_of_two_blocks_that_overlap_by_a_millimetre():
+def test_volume_crossings_and_depth_of_two_blocks_that_overlap_by_a_millimetre(monkeypatch):
     V, on = _on(*BLOCKS)
     assert measure.volumes(on, V, 2) == pytest.approx([3.2e-5, 0.038 * 0.04 * 0.021], rel=1e-9)
     found = measure.crossings(on, V)
@@ -38,7 +38,12 @@ def test_volume_crossings_and_depth_of_two_blocks_that_overlap_by_a_millimetre()
     apart_ = V + np.where(on.body[:, None] == 1, [0, 0, 0.002], 0)
     assert not len(measure.crossings(on, apart_)) and not measure.depths(on, apart_, measure.crossings(on, apart_))
     inner = np.array([[0.02, 0.02, 0.01], [0.02, 0.02, 0.05]])
-    assert np.allclose(measure.winding(inner, V, on.faces[on.body[on.faces[:, 0]] == 0]), [1, 0], atol=1e-9)
+    faces = on.faces[on.body[on.faces[:, 0]] == 0]
+    assert np.allclose(measure.winding(inner, V, faces), [1, 0], atol=1e-9)
+    some = np.random.default_rng(1).uniform(-0.01, 0.05, (300, 3))
+    found = measure.winding(some, V, faces[3:])  # open: a share of a turn
+    monkeypatch.setattr(touch, "_kernel", lambda name: None)
+    assert np.allclose(found, measure.winding(some, V, faces[3:]), atol=1e-8) and np.ptp(found) > 0.9
 
 
 def test_neighbours_that_overlap_come_apart_by_as_little_as_it_takes():
