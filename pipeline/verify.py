@@ -121,7 +121,7 @@ class Files(check_run.Released):
 
         super().__init__(release, log)
         self.blender, self.ran = blender, ran
-        self.stale = functools.cache(runtime.stale)
+        self.stale, self.realitykit = functools.cache(runtime.stale), runtime.has_realitykit()
         self.listed = trace.once(_listed)
         self.lattice = trace.once(_lattice)
         self.colourings = trace.once(self._colourings)
@@ -267,6 +267,9 @@ def three_js(source, values, report):
 
 
 def realitykit(source, values, folder):
+    if not source.realitykit:
+        return None, "not run: needs macOS and its graphics card"
+
     def passed(d):
         return f"{sum(c['ok'] for c in d['checks'])}/{len(d['checks'])} checks passed"
 
@@ -286,7 +289,7 @@ def _outside(name, check, *reads):
             return False if source.ran else None, f"not passed on these files: {', '.join(lacking)}"
         return check(source, values)
 
-    return FileCheck(name, judged, lambda source: (source.lacking(reads),), runtime=True)
+    return FileCheck(name, judged, lambda source: (source.lacking(reads), source.realitykit), runtime=True)
 
 
 RENDERERS = ("web-shots", "realitykit", "realitykit-lite")  # the checks outside Python that render the shots

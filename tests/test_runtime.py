@@ -4,8 +4,9 @@ import json
 import os
 import re
 import sys
+from types import SimpleNamespace
 
-from pipeline import kept, runtime, trace
+from pipeline import kept, runtime, trace, verify
 
 
 def test_runtime_rk_files_outputs_and_thread_aside_isolation(monkeypatch, tmp_path):
@@ -60,6 +61,23 @@ def test_runtime_rk_files_outputs_and_thread_aside_isolation(monkeypatch, tmp_pa
     assert not used.wrote and not rec["ran"]
 
 
+def test_where_realitykit_is_denied_none_of_it_runs_and_an_older_report_counts_for_nothing(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime.platform, "system", lambda: "Darwin")
+    (tmp_path / "verify" / "realitykit").mkdir(parents=True)
+    (tmp_path / "verify" / "realitykit" / "rkcheck.json").write_text('{"ok": true, "checks": []}', encoding="utf-8")
+    monkeypatch.setattr(verify, "BUILD", tmp_path)
+    check = next(c for c in verify.RUN if not isinstance(c, str) and c.name == "RealityKit")
+    given = []
+    for denied, ok in (("", True), ("0", None)):
+        monkeypatch.setenv("PIPELINE_REALITYKIT", denied)
+        source = SimpleNamespace(lacking=lambda names: [], realitykit=runtime.has_realitykit(), ran=True)
+        assert check.check(source, {})[0] is ok
+        given.append(check.given(source))
+    assert given[0] != given[1]  # nor is it kept as passed
+    lines = []
+    assert not runtime._realitykit() and runtime.realitykit(lines.append) is None and "skip" in lines[0]
+
+
 def test_a_tool_that_fails_is_logged_with_all_it_printed(tmp_path):
     tool, lines = tmp_path / "tool.py", []
     tool.write_text("print('the page threw')\nprint('Node.js v0')\nraise SystemExit(1)\n")
@@ -101,6 +119,7 @@ def test_the_realitykit_checker_is_built_anew_when_its_build_script_is_newer(mon
     for name, value in (("ROOT", tmp_path), ("DIST", tmp_path / "dist"), ("BUILD", tmp_path / "build")):
         monkeypatch.setattr(runtime, name, value)
     monkeypatch.setattr(runtime.platform, "system", lambda: "Darwin")
+    monkeypatch.delenv("PIPELINE_REALITYKIT", raising=False)
     built = []
     monkeypatch.setattr(runtime.subprocess, "run", lambda command, **_: built.append(command))
     monkeypatch.setattr(runtime, "_run_subtasks", lambda tasks, log, **options: options["prepare"]())
