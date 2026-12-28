@@ -229,7 +229,7 @@ def test_steps_of_the_few_between_those_of_all_come_to_the_same_rest_in_no_more_
     x = places[-1][1] + np.where(system.free[:, None], 0.0004 * np.sin(300 * system.X[:, [1, 2, 0]]), 0)
     x = places[-1][1] + 0.3 * (x - places[-1][1])
     found, real, parts = [], equilibrium.System._part, []
-    monkeypatch.setattr(equilibrium, "STEPS", 0)  # from the first step on
+    monkeypatch.setattr(equilibrium, "SOON", 0)  # from the first step on
     monkeypatch.setattr(equilibrium.System, "_part", lambda self, *given: parts.append(1) or real(self, *given))
     for levels in ((), equilibrium.LEVELS):
         monkeypatch.setattr(equilibrium, "LEVELS", levels)

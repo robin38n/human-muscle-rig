@@ -20,7 +20,9 @@ from . import cells, expel, fronts, measure, sheet, touch
 FORCE = 1e-4  # unbalanced force left at rest, over the greater of the internal force and stress times section
 MOVE = 1e-5  # last move at rest, over the length of the bodies
 STEPS = 15  # Newton steps at most that a place on the way is given
-MARGIN = 0.0001  # metres beyond the reach of the contact up to which surfaces count as neighbours in the matrix
+# metres beyond the reach of the contact up to which surfaces count as neighbours in the matrix. With five times as much
+# it had to be made anew less often, and each factor took twice the work
+MARGIN = 0.00002
 # Pa/m, the stiffness over its area of what binds a muscle's end to its bone (K_b of specification 2.3): with two fifths
 # of it the tendon of the biceps femoris came 0.31 mm off the fibula with the knee at 140 degrees, of the 0.2 allowed
 BOND = 5e10
@@ -52,7 +54,9 @@ CORRECTIONS, BETTER = 6, 0.6  # moves by the same factor after a step, and what 
 FURTHEST = 3.0  # times the move of a step that it may become longer by these
 FINE = 1 / 256  # share of the longest step below which none is tried before it
 GROWTH = (2, 2.0), (8, 1.5), (16, 1.0), (np.inf, 0.7)  # by how much the next step is longer after so many Newton steps
-NEAR = 0.3  # unbalanced force from which on more of the exact stiffness is tried; further off it says little
+# unbalanced force from which on more of the exact stiffness is tried; further off it says little, and with 0.3 nearly
+# every second factor failed
+NEAR = 0.05
 # shares of the stiffness without negative eigenvalues in that which a step is taken with, the least first that the
 # matrix can bear: with all of it the way to rest is several times as long, with none the energy may not fall
 BLENDS = 0.0, 0.03, 0.15, 0.5, 1.0
@@ -73,10 +77,10 @@ EASY = 0.1
 STILL = 4e-3
 NEARLY = 1e-2, 1e-3  # unbalanced force and last move with which a place counts as at rest where the way is barred
 # After some Newton steps of all nodes most of them are at rest and a few go on, where two muscles slide or a fold
-# opens: a hundredth of the nodes had four fifths of what the next step was worth. So from as many steps on as a place
-# on the way is given (STEPS), steps of those alone follow each one of all, the others held, and of the fewer that go on
-# after them, on two levels: what is still to be moved by more than so many metres, so many nodes at least, so many
-# steps at most
+# opens: a hundredth of the nodes had four fifths of what the next step was worth. So after SOON of them steps of those
+# alone follow each one of all, the others held, and of the fewer that go on after them, on two levels: what is still to
+# be moved by more than so many metres, so many nodes at least, so many steps at most
+SOON = 6
 LEVELS = (5e-5, 600, 4), (2e-4, 150, 15)
 FAR, LITTLE = 0.008, 0.0005  # metres that a point may go in these steps, in which they know what is held; too few
 CELL = 0.006  # metres, of the grid by which that is found
@@ -697,7 +701,7 @@ class System:
                 return x, self.report(x, P, state, at, False, why, n, residual, last, begin)
             x, P, energy = self._corrected(*found[:3])
             # by then most of it is at rest; and close to rest all of it goes there together, faster with every step
-            if n >= STEPS and residual > 10 * FORCE:
+            if n >= SOON and residual > 10 * FORCE:
                 x, P = self._eased(x, P, state, asked, (state.energy - energy) / self._cost())
         state = self.state(x, P, stiffness=False)
         why = f"not at rest after {most} steps"
