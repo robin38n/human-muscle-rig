@@ -245,6 +245,23 @@ def test_a_body_held_by_its_whole_surface_rolls_to_rest_on_its_front_and_side_an
     assert np.allclose(root[-1], root[0], atol=1e-9) and np.allclose(q[-1], q[0], atol=1e-9)
 
 
+def test_a_body_in_any_tilt_rolls_to_rest_on_a_few_of_its_vertices_as_on_all_of_them(m):
+    sk, body, floor = m.skeleton, motion_of(m).anchors["body"], props.floor()
+    rng, mass, held = np.random.default_rng(5), masses.segments(sk), body._held(sk, m.layers)
+    for _ in range(12):
+        q = np.tile(pose.IDENTITY, (len(sk.names), 1))
+        q[0], q[1:, 0] = rng.normal(size=4), rng.uniform(-0.1, 0.1, len(q) - 1)
+        q /= np.linalg.norm(q, axis=1, keepdims=True)
+        world = pose.world_matrices(sk, q)
+        P = held.skinned(np.arange(len(held.V)), pose.skin_matrices(sk, world))
+        R, T = placing._rolled(P, mass.centre(world), 0.0)[0][-1]
+        turn, root = placing.rest(sk, m.layers, q, body, floor)
+        assert (
+            np.allclose(pose.qmat(turn), R, atol=1e-9)
+            and abs((R @ sk.offsets[0] + T)[1] - sk.offsets[0][1] - root[1]) < 1e-9
+        )
+
+
 def test_a_headstand_on_the_crown_and_a_tripod_with_the_knees_on_the_upper_arms_pass_every_check_of_pipeline_motion(
     models, tmp_path
 ):

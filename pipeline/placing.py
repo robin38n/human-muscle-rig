@@ -105,6 +105,8 @@ def placement(skeleton, layers, local_q, lift=0.0, held=(), near=(0.0, 0.0, 0.0)
 
 
 REST_TOUCH = 1e-6  # metres: a vertex this near the plane touches it while a lying figure rolls
+# metres: `rest` rolls a figure on the vertices that come this near the plane and the lowest one of every square so wide
+REST_NEAR, REST_WIDE = 0.003, 0.05
 REST_STEPS = 100  # rolls at most; each brings one more vertex down, and a figure lying on its trunk rests within ten
 
 
@@ -128,15 +130,43 @@ def rest(skeleton, layers, local_q, anchor, target, near=(0.0, 0.0, 0.0)):
     within the convex hull of what touches (every vertex within REST_TOUCH of the plane) seen from above. The root
     stays above `near`, at the height that keeps the lowest vertex on the plane. Worked out from the frame's own
     tilt, never from the frame before, a pose rests the same way in every frame of a clip, and a loop closes.
+
+    It rolls on few of the vertices (`_rolled`), those that lie low; where another one would have touched the plane on
+    the way, once more with that.
     """
 
     near = np.asarray(near, float)
     world = pose.world_matrices(skeleton, local_q, near)
-    P = anchor.surface(skeleton, layers, world)
-    c = masses.segments(skeleton).centre(world)
-    height = float(target.point[1])
-    R, T = np.eye(3), np.array([0.0, height - P[:, 1].min(), 0.0])  # the figure's move so far: x -> R x + T
-    P, c = P + T, c + T
+    c, height = masses.segments(skeleton).centre(world), float(target.point[1])
+    held, matrices = anchor._held(skeleton, layers), pose.skin_matrices(skeleton, world)
+    x, y, z = every = np.array([held.along(matrices, axis) for axis in np.eye(3)])
+    low = y - y.min()
+    squares = ((x - x.min()) / REST_WIDE).astype(int) + 1000 * ((z - z.min()) / REST_WIDE).astype(int)
+    lowest = np.full(squares.max() + 1, np.inf)
+    np.minimum.at(lowest, squares, low)
+    some, missed = low == lowest[squares], True
+    while missed:
+        some |= low < REST_NEAR
+        rolling = np.flatnonzero(some)
+        rolling = np.resize(rolling, -(-len(rolling) // 16) * 16)  # BLAS rounds the rows left over in its own way
+        moves, stopped = _rolled(held.skinned(rolling, matrices), c, height)
+        low = np.min([R[1] @ every + T[1] for R, T in moves], axis=0) - height
+        if stopped:  # another vertex may lie that way: on all of them
+            low[:] = 0.0
+        missed = (low < REST_TOUCH + 1e-9)[~some].any()
+    R, T = moves[-1]
+    o = skeleton.offsets[0] + near  # the root joint where the figure was set down
+    root = near + R @ o + T - o
+    root[[0, 2]] = near[[0, 2]]
+    return pose.mat_quat(R), root
+
+
+def _rolled(P, c, height):
+    """The moves (R, T), x -> R x + T, that set points P (n, 3) with the centre of mass c down on the level plane at
+    `height` and, one roll after the other, bring them to rest (`rest`), and whether they end where no point lies the
+    way it rolls."""
+    R, T = np.eye(3), np.array([0.0, height - P[:, 1].min(), 0.0])
+    P, c, moves = P + T, c + T, [(R, T)]
     for _ in range(REST_STEPS):
         touching = P[:, 1] < height + REST_TOUCH
         tip = _tip(_hull(P[touching][:, [0, 2]]), c[[0, 2]])
@@ -151,7 +181,7 @@ def rest(skeleton, layers, local_q, anchor, target, near=(0.0, 0.0, 0.0)):
         u, w = (P - p) @ out, P[:, 1] - height
         beyond = (u > 1e-12) & ~touching
         if not beyond.any():
-            break
+            return moves, True
         angle = float(np.arctan2(w[beyond], u[beyond]).min())  # the turn that brings the first of them down
         step = pose.qmat(pose.quat(np.cross([0.0, 1.0, 0.0], out), np.degrees(angle)))
         P, c, R, T = (P - p) @ step.T + p, step @ (c - p) + p, step @ R, step @ (T - p) + p
@@ -159,10 +189,8 @@ def rest(skeleton, layers, local_q, anchor, target, near=(0.0, 0.0, 0.0)):
         P[:, 1] += down
         c[1] += down
         T[1] += down
-    o = skeleton.offsets[0] + near  # the root joint where the figure was set down
-    root = near + R @ o + T - o
-    root[[0, 2]] = near[[0, 2]]
-    return pose.mat_quat(R), root
+        moves.append((R, T))
+    return moves, False
 
 
 def _hull(points):
