@@ -1,5 +1,6 @@
-# Builds both bodies with a change and checks them, by the commands used at home. What fails stands in the summary of
-# the run, and the viewer's pictures of it, before beside after, are attached there.
+# Builds the model with a change and checks it, by the commands used at home: the male body for every pull request, the
+# female one too on main and where a pull request has the label "female". What fails stands in the summary of the run,
+# and the viewer's pictures of it, before beside after, are attached there.
 name: Model
 
 on:
@@ -17,11 +18,12 @@ on:
       - uv.lock
       - .github/workflows/model.yml
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths: *paths
   workflow_dispatch:
 
 concurrency:
-  group: model-${{ github.ref }}
+  group: model-${{ github.ref }}-${{ github.event.label.name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -37,7 +39,17 @@ env:
   PIPELINE_REALITYKIT: 0 # and RealityKit draws on nothing else
 
 jobs:
-  check:
+  model:
+    name: ${{ matrix.body == 'male' && 'model' || 'model-female' }}
+    if: github.event.action != 'labeled' || github.event.label.name == 'female'
+    strategy:
+      fail-fast: false
+      matrix:
+        body: >-
+          ${{ fromJSON(github.event_name != 'pull_request' && '["male", "female"]'
+          || github.event.action == 'labeled' && '["female"]'
+          || contains(github.event.pull_request.labels.*.name, 'female') && '["male", "female"]'
+          || '["male"]') }}
     runs-on: macos-latest # tests/data/record.json holds what a Mac measures
     timeout-minutes: 90
     steps:
@@ -55,32 +67,31 @@ jobs:
             .cache/sources
             build
             unreleased
-          key: model-${{ github.sha }}
-          restore-keys: model-
+          key: model-${{ matrix.body }}-${{ github.sha }}
+          restore-keys: model-${{ matrix.body }}-
       - name: Source data, from our copies
         run: gh release download v1.1.0 --skip-existing --dir .cache/sources --pattern "*obj_99.zip" --pattern "*.txt"
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Pictures before the change
         run: |
-          for body in build build/female; do
-            rm -rf $body/renders/before
-            [ ! -d $body/renders/web ] || cp -R $body/renders/web $body/renders/before
-          done
-      - name: Male body
-        run: uv run --no-sync python -m pipeline all 2>&1 | tee male.log
-      - name: Female body
+          cd build/${{ matrix.body == 'female' && 'female/' || '' }}renders 2> /dev/null || exit 0
+          rm -rf before
+          [ ! -d web ] || cp -R web before
+      - name: The male models, which hers are made from
+        if: matrix.body == 'female'
+        run: uv run --no-sync python -m pipeline all --no-runtime --only budgets
+      - name: Build and checks
+        run: uv run --no-sync python -m pipeline all --body ${{ matrix.body }} 2>&1 | tee checks.log
+      - name: Moves of motion/
         if: ${{ !cancelled() }}
-        run: uv run --no-sync python -m pipeline all --body female 2>&1 | tee female.log
-      - name: Moves of motion/, male
-        if: ${{ !cancelled() }}
-        run: uv run --no-sync python -m pipeline motion motion 2>&1 | tee moves-male.log
-      - name: Moves of motion/, female
-        if: ${{ !cancelled() }}
-        run: uv run --no-sync python -m pipeline motion motion/female --body female 2>&1 | tee moves-female.log
+        run: uv run --no-sync python -m pipeline motion ${{ matrix.body == 'male' && 'motion' || 'motion/female' }} --body ${{ matrix.body }} 2>&1 | tee moves.log
       - name: Tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.body == 'male' }}
         run: uv run --no-sync python -m pipeline test 2>&1 | tee tests.log
+      - name: Tests of the female body
+        if: ${{ !cancelled() && matrix.body == 'female' }}
+        run: uv run --no-sync pytest -q -k "female or test_shape or test_carry" 2>&1 | tee tests.log
       - name: What fails
         if: failure()
         run: |
@@ -96,13 +107,11 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: pictures
-          path: |
-            build/renders/contact
-            build/female/renders/contact
+          name: pictures-${{ matrix.body }}
+          path: build/${{ matrix.body == 'female' && 'female/' || '' }}renders/contact
           retention-days: 14
       - uses: actions/cache/save@v6
         if: ${{ github.ref == 'refs/heads/main' && !cancelled() }}
         with:
           path: *kept
-          key: model-${{ github.sha }}
+          key: model-${{ matrix.body }}-${{ github.sha }}
