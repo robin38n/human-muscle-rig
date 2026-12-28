@@ -15,6 +15,7 @@ from . import anatomy, region, rest, solve, transfer
 
 MEANT, LARGEST = forms.MEANT, forms.LARGEST
 SHAPES = 6  # of a region at most
+FADES = 12  # rounds of evening out with the neighbouring points over which a wall's hold on its weights ends
 VERSION = 1
 
 
@@ -76,6 +77,27 @@ def _weights(half, m, n, told):
     return skin.top_influences(W, half.skeleton.parents)
 
 
+def _wall(half, m, n, regions):
+    """(joints (n, 4), weights (n, 4)) of a structure that none of the `regions` works out but some have beside them: as
+    it had them, without the joints that would carry it off where it stands there as a wall (anatomy.beside)."""
+    W, near = before(m, n), meshops.neighbour_mean(meshops.edges_of(half.soft[n][1])[0], len(half.soft[n][0]))
+    for spec in (spec for spec in regions if n in spec["beside"]):
+        own = anatomy.stilled(half, spec.get("still", {}))
+        bones = [part for name in spec["bones"] for part in own.parts(name)]
+        poses = {}, *region.poses_of(spec, "pilot", "fit", "held")
+        M = np.array([pose.matrices(half.skeleton, at) for at in poses])
+        alike = anatomy.ways([own.bone_matrices(bones, at) for at in M])
+        way, stands = anatomy.goes_with(own, n, bones, alike)
+        bone = own.weights[bones[int(np.argmax(alike == way))]]
+        moves = np.abs(M - np.einsum("j,pjab->pab", bone, M)[:, None]).max((0, 2, 3)) > transfer.ALIKE
+        for _ in range(FADES):
+            stands = (stands + near @ stands) / 2
+        W = np.where(moves, W * (1 - stands[:, None]), W)
+        W[W.sum(1) < 1e-6] = bone
+        W /= W.sum(1, keepdims=True)
+    return skin.top_influences(W, half.skeleton.parents)
+
+
 def _shapes(t, X, W, faces, area):
     """(shapes (k, n, 3), how much of each the fitted places take): as few as do for `MEANT` and `LARGEST`."""
     samples = [transfer.Sample(t.matrices[k], t.Y[k]) for k in t.some]
@@ -115,8 +137,14 @@ def run(names, m, log=print):
     for n in structures:
         joints, weights = _weights(half, m, n, told)
         out |= {f"{n}/joints": joints.astype(np.uint8), f"{n}/weights": weights.astype(np.float32)}
+    regions = [anatomy.table()["regions"][name] for name in names]
+    walls = [n for n in dict.fromkeys(n for spec in regions for n in spec["beside"]) if n not in structures]
+    for n in walls:
+        joints, weights = _wall(half, m, n, regions)
+        out |= {f"{n}/joints": joints.astype(np.uint8), f"{n}/weights": weights.astype(np.float32)}
     # all came apart together, so what no region told of takes its surface at rest too
-    moved = [n for n, (V, _) in half.soft.items() if n in structures or not np.array_equal(V, raw.soft[n][0])]
+    told_of = {*structures, *walls}
+    moved = [n for n, (V, _) in half.soft.items() if n in told_of or not np.array_equal(V, raw.soft[n][0])]
     for n in moved:
         out |= {f"{n}/of": forms.digest(*raw.soft[n]), f"{n}/V": half.soft[n][0].astype(np.float32)}
     for t in told:

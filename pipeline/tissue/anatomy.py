@@ -51,6 +51,16 @@ def ways(matrices):
     return np.unique(np.round(goes, 9) + 0.0, axis=0, return_inverse=True)[1].ravel()
 
 
+def goes_with(half, name, bones, alike):
+    """(the number in `alike` (b,) of those of the `bones` that most of a soft structure's surface lies nearest to, the
+    points (n,) that do)."""
+    V, F = half.soft[name]
+    way = alike[np.argmin([away(V, *half.bones[bone]) for bone in bones], axis=0)]
+    whole = (way[F] == way[F[:, :1]]).all(1)
+    main = int(np.bincount(way[F[whole, 0]], meshops.face_areas(V, F)[whole]).argmax())
+    return main, way == main
+
+
 def beside(half, names, bones, matrices):
     """The half with some soft structures that a region does not work out as walls round it, bones of the name `beside/`
     and that of the bone they go with. Each point goes with that of the region's `bones` which it lies nearest to, and
@@ -59,10 +69,8 @@ def beside(half, names, bones, matrices):
     alike, walls = ways(matrices), {}
     for name in names:
         V, F = half.soft[name]
-        goes = alike[np.argmin([away(V, *half.bones[bone]) for bone in bones], axis=0)][F]
-        goes = np.where((goes == goes[:, :1]).all(1), goes[:, 0], -1)
-        way = int(np.bincount(goes[goes >= 0], meshops.face_areas(V, F)[goes >= 0]).argmax())
-        used, at = np.unique(F[goes == way], return_inverse=True)
+        way, own = goes_with(half, name, bones, alike)
+        used, at = np.unique(F[own[F].all(1)], return_inverse=True)
         walls.setdefault(way, []).append((V[used], at.reshape(-1, 3)))
     shapes, weights = dict(half.bones), dict(half.weights)
     for way, parts in walls.items():

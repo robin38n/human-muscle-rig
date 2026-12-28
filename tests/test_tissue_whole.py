@@ -2,13 +2,14 @@
 beside it as a wall, the bones and the muscles boxes."""
 
 import dataclasses
+import types
 
 import numpy as np
 import pytest
 
 from pipeline import pose, rig
 from pipeline.forms import spec_of
-from pipeline.tissue import anatomy, judge, region, rest, solve
+from pipeline.tissue import anatomy, fit, judge, region, rest, solve
 
 from .test_tissue_equilibrium import box
 
@@ -107,3 +108,17 @@ def test_what_lies_beside_the_muscles_moves_out_of_them_and_they_stay(half, monk
     assert "0 left" in said[0] and found["brachialis"] is half.soft["brachialis"][0]
     way = np.linalg.norm(moved - into.soft["biceps"][0], axis=1)
     assert 0.0009 < way.max() < 0.0025 and way[V[:, 2] > V[:, 2].max() - 1e-6].max() < 0.0005
+
+
+def test_a_wall_keeps_still_in_the_model_too(half, monkeypatch):
+    monkeypatch.setattr(anatomy, "table", lambda: TABLE)
+    V, _ = half.soft["biceps"]
+    of = half.skeleton.index
+    joints = np.tile([of("upper_arm_r"), of("forearm_r"), 0, 0], (len(V), 1))  # half of each, as evened out weights are
+    plain = {"biceps": (joints, np.tile([0.5, 0.5, 0, 0], (len(V), 1)))}
+    m = types.SimpleNamespace(plain=plain, skeleton=half.skeleton)
+    W = fit.dense(*fit._wall(half, m, "biceps", TABLE["regions"].values()), len(half.skeleton.names))
+    up = V[:, 1] - half.skeleton.positions[of("forearm_r")][1]
+    assert np.allclose(W.sum(1), 1)
+    assert W[up > 0.08, of("forearm_r")].max() < 0.01  # it stands beside the humerus
+    assert np.allclose(W[up < -0.045, of("forearm_r")], 0.5, atol=0.06)  # and what lies past the elbow is as before
