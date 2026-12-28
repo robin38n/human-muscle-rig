@@ -1,7 +1,8 @@
-"""What takes the checks longest, in C (ADR 4.5): the rays of `rays.looks` (rays.c) and the looks at a muscle that meet
-what it lies on before it (through.c), in a quarter of the time that NumPy takes for them step by step, the points
-nearest to others (nearest.c) and a surface in several frames (posed.c), in a fifth and a third of SciPy's. The results
-are the same, one by one and in the same order (tests/test_native.py).
+"""What takes the checks longest, in C (ADR 4.5): the rays of `rays.looks` (rays.c), the looks at a muscle that meet
+what it lies on before it (through.c) and how a posed face compares with itself at rest (folded.c), in a quarter to half
+of the time that NumPy takes for them step by step; the points nearest to others (nearest.c) and a surface in several
+frames (posed.c), in a fifth and a third of SciPy's. The results are the same, one by one and in the same order
+(tests/test_native.py).
 
 The machine's C compiler makes each file once and leaves it in .cache/. Without one, everything runs in NumPy and SciPy.
 """
@@ -89,6 +90,29 @@ def posed():
     """What poses the points of a surface in several frames at once (pose.Skinned.each), or None."""
     small = np.ctypeslib.ndpointer(np.int32, flags="C_CONTIGUOUS")
     return compiled("posed", "posed", WHOLE, WHOLE, small, small, REALS, REALS, REALS)
+
+
+def folded():
+    """What compares the faces of a posed figure with those at rest (checks/body.Faces.judged), or None."""
+    columns, flags = np.ctypeslib.ndpointer(np.int64, flags="F_CONTIGUOUS"), np.ctypeslib.ndpointer(bool)
+    at_rest = REALS, REALS, flags, WHOLES, WHOLES
+    return compiled(
+        "folded",
+        "folded",
+        REALS,
+        columns,
+        WHOLE,
+        *at_rest,
+        REALS,
+        REAL,
+        REAL,
+        WHOLES,
+        WHOLE,
+        flags,
+        flags,
+        REALS,
+        REALS,
+    )
 
 
 def search():

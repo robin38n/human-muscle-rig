@@ -84,6 +84,20 @@ def test_points_posed_in_c_lie_where_scipy_puts_them(monkeypatch, frames):
 
 
 @needs_compiler
+def test_faces_compared_in_c_are_distorted_and_flipped_as_numpy_finds_them():
+    m = tiny_model()
+    faces, stack = body.Faces(m), _turned(m.skeleton, 12)
+    stack[::2, :, :3, :3] *= 1.7  # some past the areas a face may have
+    seen = np.zeros(2, int)
+    for P, matrices in zip(faces.surface.each(stack), stack):
+        compiled, by_numpy = faces._compared(P, matrices), faces._compared_by_numpy(P, matrices)
+        assert all(np.array_equal(a, b) for a, b in zip(compiled[:2], by_numpy[:2]))
+        assert np.allclose(compiled[2], by_numpy[2], rtol=1e-12, atol=1e-18)
+        seen += [kind.sum() for kind in compiled[:2]]
+    assert seen.all()
+
+
+@needs_compiler
 def test_the_looks_at_a_muscle_counted_in_c_are_those_that_numpy_counts():
     rng = np.random.default_rng(6)
     for size, faces, below in ((0.004, 200, 2000), (0.03, 300, 300), (0.2, 4, 40)):
@@ -114,6 +128,6 @@ def test_without_a_compiler_numpy_casts_and_scipy_searches(monkeypatch):
     monkeypatch.setattr(native, "COMPILE", ("no-such-compiler",))
     monkeypatch.setattr(native, "compiled", native.compiled.__wrapped__)
     V, F = _scene()[0]
-    assert not any(find() for find in (native.cast, native.search, native.through, native.posed))
+    assert not any(find() for find in (native.cast, native.search, native.through, native.folded, native.posed))
     assert native.nearest(V, native.beside(V), V[:9] + 1e-6, 0.01).tolist() == list(range(9))
     _alike(list(rays.looks(V, F, rays.DIRECTIONS, 0.01)), list(gpu.looks(V, F, rays.DIRECTIONS, 0.01)))

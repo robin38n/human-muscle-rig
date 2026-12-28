@@ -129,7 +129,7 @@ class Faces:
         self.F = np.asfortranarray(surface.faces[order])
         ends = np.searchsorted(lead[order], np.arange(len(m.skeleton.names) + 1))
         self.carried = [(j, slice(a, b)) for j, (a, b) in enumerate(zip(ends, ends[1:])) if a < b]
-        self.cell = surface.cell[self.F[:, 0]]
+        self.lead, self.cell = lead[order].astype(np.int64), surface.cell[self.F[:, 0]].astype(np.int64)
         corners = _corners(surface.V, self.F)
         self.normals = np.array(_across(*corners))
         area = np.sqrt(_dot(self.normals, self.normals)) / 2
@@ -181,19 +181,32 @@ class Faces:
     def judged(self, P, matrices):
         """Of a frame with the vertices at P and these skin matrices, per face whether it is distorted and whether it
         has flipped, and the volume change of every structure (cell)."""
+        distorted, flipped, enclosed = (self._compared if native.folded() else self._compared_by_numpy)(P, matrices)
+        volume = dict(zip(self.solids, (enclosed[list(self.solids)] / self.volume).tolist()))
+        low, high = min(volume.values()) + TIE, max(volume.values()) - TIE
+        for c in [c for c, v in volume.items() if v <= low or v >= high]:
+            own, faces, at_rest = self.solids[c]
+            volume[c] = float(self._volume(self.surface.skinned(own, matrices), faces) / at_rest)
+        return distorted, flipped, volume
+
+    def _compared(self, P, matrices):
+        """Per face whether it is distorted and whether it has flipped, and six times what each cell's enclose."""
+        distorted, flipped = np.empty((2, len(self.F)), bool)
+        middle, enclosed = np.empty((len(self.count), 3)), np.empty(len(self.count))
+        P, turns = np.ascontiguousarray(P), np.ascontiguousarray(matrices[:, :3, :3])
+        at_rest = self.normals, self.area, self.counted, self.lead, self.cell
+        native.folded()(P, self.F, len(self.F), *at_rest, turns, *STRETCH_LIMIT, self.count, len(self.count),
+                        distorted, flipped, middle, enclosed)  # fmt: skip
+        return distorted, flipped, enclosed
+
+    def _compared_by_numpy(self, P, matrices):
         corners = _corners(P, self.F)
         distorted, flipped, n = self._folded(corners, matrices)
         middle = [
             (np.bincount(self.cell, a + b + c) / self.count)[self.cell] for a, b, c in zip(*corners)
         ]  # as _volumes
         inside = _dot([a - m for a, m in zip(corners[0], middle)], n)
-        volume = np.bincount(self.cell, inside)[list(self.solids)] / self.volume
-        volume = dict(zip(self.solids, volume.tolist()))
-        low, high = min(volume.values()) + TIE, max(volume.values()) - TIE
-        for c in [c for c, v in volume.items() if v <= low or v >= high]:
-            own, faces, at_rest = self.solids[c]
-            volume[c] = float(self._volume(self.surface.skinned(own, matrices), faces) / at_rest)
-        return distorted, flipped, volume
+        return distorted, flipped, np.bincount(self.cell, inside)
 
     def __call__(self, stack):
         """`judged` of each frame of a stack of skin matrices (F, J, 4, 4)."""
