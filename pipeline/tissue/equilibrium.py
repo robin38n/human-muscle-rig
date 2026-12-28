@@ -260,6 +260,7 @@ class System:
         reach = np.broadcast_to(np.asarray(reach, float), start[-1])
         reach = np.concatenate([reach, np.zeros(len(ours))])
         self.on = touch.Surfaces.of(self.rest, faces, number, number >= len(softs), tied, reach)
+        self.on.bare = np.zeros(len(self.rest), bool)
         rows = np.repeat(np.arange(self.soft_points), 4)
         self.carry = sparse.csr_matrix(
             (self.share[: self.soft_points].ravel(), (rows, self.nodes[: self.soft_points].ravel())),
@@ -724,10 +725,12 @@ class System:
         return Report(at, settled, why, steps, residual, move, float(J.min()), gap, slip, state.count,
                       time.perf_counter() - begin, where)  # fmt: skip
 
-    def again(self, x, T, load=None, at=1.0):
+    def again(self, x, T, load=None, at=1.0, shut=None):
         """(x, Report) at rest from where the nodes lay in the same pose before some number changed, or None where they
         cannot begin there: something passes through something else, or a tetrahedron is inside out."""
         x, P = self.placed(T, x)
+        if shut:
+            self.cover(shut(T))
         if cells.volumes(self.cells, x)[0][self.cells.volume > 0].min() <= 0 or len(measure.crossings(self.on, P)):
             return None
         x, report = self._evened(*self.settle(x, T, at, AFTER, *(NEARLY if load else (FORCE, MOVE))), T, load)
@@ -756,14 +759,15 @@ class System:
     # ---- along a path
 
     def follow(self, path, x, start=0.0, stop=1.0, step=0.05, stations=(), most=0.2, log=None, yielding=False,
-               load=None):  # fmt: skip
+               load=None, shut=None):  # fmt: skip
         """Takes the tissue along `path(s)` (the bones' matrices, or those and the elements' (S, a) there) from its rest
         x at `start` to `stop`. Yields (s, x, Report) at rest at each of the `stations` and at `stop`, and last, where
         it cannot go on, the place it reached with a report that says why. `log` is given a report of every place on the
         way, which are at rest only so far that the next can follow (PASSING). `yielding`: a contact that is crushed
         and leaves the bones no way is given up and written down in `given`, instead of ending there. `load(x, s)`:
         gives the elements' (S, a) for where the nodes are, None where they need no change; asked at every place, and
-        at those that are yielded until the two agree."""
+        at those that are yielded until the two agree. `shut(T)`: (p,) the points of bones that nothing has to keep
+        clear of with the bones at T."""
 
         def there(s):
             given = path(s)
@@ -776,9 +780,18 @@ class System:
             self.cells.S, self.cells.a = made
         x, P = self.placed(T, x)
         self._hold(self._held_at(x, P))
+        if shut:
+            self.cover(shut(T))
         # how often a shorter way was tried from here, and how often it has been eased (EASES); one more for rest
         state, tries, eased = None, 0, EASES + 1
         while ends:
+            step = min(step, most)
+            ahead = s + sign * min(step, abs(ends[0] - s))
+            if abs(ends[0] - ahead) < 0.2 * step:
+                ahead = ends[0]
+            T1, made = there(ahead)
+            if shut and self.cover(self.on.bare | shut(T1)):
+                state = None
             if state is None:
                 state = self.state(x, P)
                 try:
@@ -787,11 +800,6 @@ class System:
                     now, why = time.perf_counter(), "a body is held so little that it turns or slides as a whole"
                     yield s, x, self.report(x, P, state, s, False, why, 0, self.residual(state), np.nan, now)
                     return
-            step = min(step, most)
-            ahead = s + sign * min(step, abs(ends[0] - s))
-            if abs(ends[0] - ahead) < 0.2 * step:
-                ahead = ends[0]
-            T1, made = there(ahead)
             half, _ = there((s + ahead) / 2)
             x1, P1 = self.placed(T1, x)
             d = x1 - x
@@ -818,6 +826,8 @@ class System:
                 asked = ahead == ends[0]
                 how = (AFTER, *(NEARLY if load else (FORCE, MOVE))) if asked else (STEPS, *PASSING)
                 y, report = self.settle(x1 + (move - d), T1, ahead, *how)
+                if shut and (report.settled or not asked) and self.uncover(shut(T1), self.points(y, T1)) and asked:
+                    y, report = self.settle(y, T1, ahead, *how)
                 if asked:
                     y, report = self._evened(y, report, T1, load)
                 if report.settled or not asked:  # on the way what is left of the forces is taken along
@@ -870,6 +880,25 @@ class System:
                 yield s, x, last
                 return
 
+    def cover(self, points):
+        """Leaves these `points` (p,) of the surfaces out of the contact, and no others; whether that changes any."""
+        if np.array_equal(points, self.on.bare):
+            return False
+        self.on.bare, self.on.looked, self._last = points, None, (None, None)
+        return True
+
+    def uncover(self, points, P):
+        """`cover` with the points at P, where what lay bare and is asked for again stays out while something still
+        passes through it."""
+        late, changed = self.on.bare & ~points, self.cover(points)
+        while late.any():
+            found, still = measure.crossings(self.on, P), np.zeros(len(P), bool)
+            still[np.concatenate([self.on.edges[found[:, 0]].ravel(), self.on.faces[found[:, 1]].ravel()])] = True
+            if not (still & late).any():
+                break
+            changed |= self.cover(self.on.bare | (still & late))
+        return changed
+
     def _give_up(self, at, P, D, bow, least):
         """Leaves out of the contact what bars the way D of the points under at least so many times the pressure of the
         contact, and writes it down; False where nothing does."""
@@ -903,7 +932,7 @@ class System:
     def begin(self, given=()):
         """Forgets a path it was taken along: the contacts are those at rest, without the `given` ones."""
         self.on.tied[:], self.given, self.matrix, self._last = self._tied, [], None, (None, None)
-        self._blend = len(BLENDS) - 1
+        self._blend, self.on.bare = len(BLENDS) - 1, np.zeros(len(self.rest), bool)
         self.let_go(list(given))
 
     def _is_face(self, points):

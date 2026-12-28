@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from pipeline import meshops
-from pipeline.tissue import cage, cells, equilibrium, law, touch
+from pipeline.tissue import cage, cells, equilibrium, law, measure, touch
 
 MU = 1000.0
 
@@ -153,6 +153,28 @@ def test_a_gap_too_narrow_for_the_tissue_is_said_and_not_passed_off_as_reached()
     assert not last.settled and last.why and 0.3 < s < 0.68  # at 0.673 the plates would meet
     assert last.gap > 0 and last.least_volume > 0
     assert all(r.settled for *_, r in places[:-1])
+
+
+def test_bones_that_all_but_meet_are_let_through_the_tissue_and_met_again_as_they_part():
+    V, F = box([0.001, 0.001, 0.0005], [0.019, 0.019, 0.0195], (3, 3, 3))
+    floor = equilibrium.Bone("floor", *box([-0.02, -0.02, -0.01], [0.04, 0.04, -0.0002], (2, 2, 1)))
+    plate = equilibrium.Bone("plate", *box([-0.021, -0.019, 0.0202], [0.041, 0.042, 0.03], (2, 2, 1)))
+    block = soft("block", V, F, 0.005, lambda X: np.where(X[:, 2] < 0.002, 0, -1))
+    block.tied = np.where((V[:, 2] < 0.005)[:, None], [1, -1], -1)
+    system = equilibrium.System([block], [floor, plate], MU, 0.0005)
+
+    def shut(T):
+        """Both plates, once less than 12 mm are between them."""
+        out = np.zeros(len(system.rest), bool)
+        out[system.soft_points : system.start[-1]] = 0.0204 + T[1, 2, 3] < 0.012
+        return out
+
+    path = moved((0, 0, 0), (0, 0, -0.018))
+    s, x, last = list(system.follow(path, system.X, step=0.1, shut=shut))[-1]
+    assert s == 1 and last.settled and system.on.bare.any()
+    s, x, last = list(system.follow(path, x, start=1.0, stop=0.0, step=0.1, shut=shut))[-1]
+    assert s == 0 and last.settled and not system.on.bare.any()
+    assert np.abs(x - system.X).max() < 2e-4 and not len(measure.crossings(system.on, system.points(x, path(0.0))))
 
 
 def _turning(angle, about):

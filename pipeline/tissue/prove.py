@@ -28,6 +28,7 @@ def _like(own, names, place):
     """(points of the muscles `names`, area of each, the forces on the bones) as they came to rest in a Place."""
     s, T = own.system, own.matrices(place.angles)
     s.begin(place.given)
+    s.cover(own.shut(T))
     own.hold(place.r)
     P = s.points(place.x, T)
     parts = [slice(s.start[own.names.index(n)], s.start[own.names.index(n) + 1]) for n in names]
@@ -64,6 +65,7 @@ def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", 
         tell("steps", own, _walk(own, place, most=min(half, 1.0), step=min(half / 16, 1.0)))
     if "stricter" in what:  # twice the steps and a hundredth of the forces left
         own.system.begin(kept.given)
+        own.system.cover(own.shut(own.matrices(kept.angles)))
         own.hold(kept.r)
         given = 1.0, 2 * equilibrium.AFTER, equilibrium.FORCE / 100, 1e-7
         x, report = own.system.settle(kept.x, own.matrices(kept.angles), *given)

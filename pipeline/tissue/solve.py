@@ -75,7 +75,7 @@ SHAPING = {  # the numbers that the form at rest depends on: the others only say
     law: ("TOE",),
     fibres: ("FAINT", "BINS", "BELLY", "TENDON", "ALONG", "ACROSS"),
     region: ("MU", "FIBRE", "TENDON_MATRIX", "TENDON_FIBRE", "FASCIA", "THICK", "BULK", "LOOSE", "FIRM", "REACH",
-             "CLEFT", "CRUSH", "CLEAR", "ARTICULAR", "SHORTEST", "LONGEST", "TONE", "WAKING", "LEAST", "TOUCHING",
+             "CLEFT", "CRUSH", "CLEAR", "SHUT", "SHORTEST", "LONGEST", "TONE", "WAKING", "LEAST", "TOUCHING",
              "BRIDGE"),
     wrap: ("ROUND", "ALONG", "OFF"),
 }  # fmt: skip
@@ -195,13 +195,13 @@ def reach(own, place, source, key="", before=None, **steps):
             system.begin(source.given)
             own.hold(before.r)
             load = region.Taut(own, before.r, source.id, place) if taut else None
-            if found := system.again(before.x, own.matrices(place[0]), load):
+            if found := system.again(before.x, own.matrices(place[0]), load, shut=own.shut):
                 return made(found[0], load, found[1]), f"{found[1].steps} steps from before"
         system.begin(source.given)
         own.hold(source.r)
         load = region.Taut(own, source.r, source.id, place) if taut else None
         usual = {"step": min(FIRST / size, 1.0), "most": min(MOST / size, 1.0), "yielding": True}
-        *_, (_, x, report) = system.follow(way, source.x, log=log, load=load, **usual | steps)
+        *_, (_, x, report) = system.follow(way, source.x, log=log, load=load, shut=own.shut, **usual | steps)
         return made(x, load, report), f"{count[0]} places on the way, {count[1]} steps"
 
 

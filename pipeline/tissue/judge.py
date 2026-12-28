@@ -28,6 +28,7 @@ def judge(own, place):
     s, names = own.system, own.names
     s.begin(place.given)
     T = own.matrices(place.angles)
+    s.cover(own.shut(T))
     P, count = s.points(place.x, T), len(s.softs) + len(s.bones)
     kept = (measure.volumes(s.on, P, count)[: len(names)] / measure.volumes(s.on, s.rest, count)[: len(names)]) - 1
     J, w = cells.volumes(s.cells, place.x)[0], s.cells.volume

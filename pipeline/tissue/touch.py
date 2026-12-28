@@ -266,6 +266,7 @@ class Surfaces:
     edge_area: np.ndarray  # (e,) surface an edge stands for at rest
     length: np.ndarray  # (e,) length of an edge at rest
     looked: tuple = None  # the last look of `about`: the least and the greatest place of each point, and what it found
+    bare: np.ndarray = None  # (p,) points that nothing is asked to keep clear of now, as another bone lies on them
 
     @classmethod
     def of(cls, X, faces, body, rigid, tied, reach):
@@ -355,10 +356,15 @@ def _spans(x, within, move):
 def _near(on, low, high):
     used = np.flatnonzero(on.area > 0)[:, None]
     points, faces, edges = (_boxes(low, high, of) for of in (used, on.faces, on.edges))
-    a = _overlapping(*points, *faces, False, on)
-    b = _overlapping(*edges, *edges, True, on)
-    return (np.concatenate([used[a[:, 0]], on.faces[a[:, 1]]], axis=1),
-            np.concatenate([on.edges[b[:, 0]], on.edges[b[:, 1]]], axis=1), a, b)  # fmt: skip
+    out = []
+    for (one, other), same in (((points, faces), False), ((edges, edges), True)):
+        found = _overlapping(*one, *other, same, on)
+        pairs = np.concatenate([one[2][found[:, 0]], other[2][found[:, 1]]], axis=1)
+        if on.bare is not None and on.bare.any():
+            some = ~on.bare[pairs].any(1)
+            pairs, found = pairs[some], found[some]
+        out.append((pairs, found))
+    return out[0][0], out[1][0], out[0][1], out[1][1]
 
 
 def near(on, x, within, move=None):

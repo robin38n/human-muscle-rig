@@ -33,9 +33,9 @@ CLEFT = 0.005  # metres to a second bone that moves by itself below which a poin
 # lies that close to the humerus at rest, and the triceps is fixed to it
 CRUSH = 0.002
 CLEAR = 0.012  # metres of a muscle that stay free between points fixed to bones that move against each other
-# metres to which two bones that move by themselves come to each other in some pose where nothing is asked to keep clear
-# of them: a body has cartilage and capsule there, the figure muscle, which was caught in the elbow from 125 degrees on
-ARTICULAR = 0.004
+# metres between two bones that move by themselves below which nothing is asked to keep clear of them, in the pose they
+# are in: a body has cartilage and capsule there, the figure muscle, which was caught in the elbow from 125 degrees on
+SHUT = 0.004
 # What a fibre between two fixed points is taken to be able to do over a region's poses: it shortens to this share of
 # its length at rest and lengthens to that many times it. A technical bound; beyond it the point is taken to slide
 SHORTEST, LONGEST = 0.5, 1.6
@@ -73,10 +73,25 @@ class Region:
     evens: dict = field(default_factory=dict)  # {structure: its fibres.Even}
     held: dict = field(default_factory=dict)  # {structure: (the numbers of the bones at its origin, at its insertion)}
     active: list = field(default_factory=list)  # the structures that an activation shortens
+    joints: list = field(default_factory=list)  # [(bone, bone)] by number, of those that come near each other
 
     def matrices(self, angles):
         """What takes the region's bones from rest to a pose, given by its turns."""
         return self.half.bone_matrices(self.bones, pose.matrices(self.half.skeleton, spec_of(self.turns, angles)))
+
+    def shut(self, T):
+        """(p,) of all points of the surfaces those of a bone that another, one that moves by itself, lies nearer to
+        than SHUT, with the bones at T."""
+        s, out = self.system, np.zeros(len(self.system.rest), bool)
+        for a, b in self.joints:
+            V, (W, F) = self.half.bones[self.bones[a]][0], self.half.bones[self.bones[b]]
+            M = np.linalg.solve(T[b], T[a])
+            at = V @ M[:3, :3].T + M[:3, 3]  # as the other bone sees them
+            near = np.flatnonzero(((at > W.min(0) - SHUT) & (at < W.max(0) + SHUT)).all(1))
+            if len(near):
+                close = near[anatomy.away(at[near], W, F) < SHUT]
+                out[s.start[len(s.softs) + a] + close] = True
+        return out
 
     def none(self):
         """(c, 6) the share of its length that the flesh of each element shortens to by itself where nothing does."""
@@ -198,16 +213,18 @@ def _nearest_bone(half, points, own, others, placed):
     return out
 
 
-def _worn(half, bones, placed):
-    """{bone: its faces without those that lie nearer than ARTICULAR to another that moves by itself in one of the poses
-    (`placed`: {bone: its matrices (q, 4, 4)}): the surfaces of a joint}."""
-    joint, out = {name: int(half.weights[name].argmax()) for name in bones}, {}
-    for name in bones:
-        V, F = half.bones[name]
-        others = [other for other in bones if joint[other] != joint[name]]
-        near = _nearest_bone(half, V, name, others, placed) < ARTICULAR
-        out[name] = F[~near[F].all(1)]
-    return out
+def _joints(half, bones, matrices):
+    """[(one, other)] by number of the bones that move by themselves and whose boxes come within 2 cm of each other in
+    one of the poses (their matrices (b, 4, 4))."""
+    joint, out = [int(half.weights[name].argmax()) for name in bones], set()
+    corners = [np.array(list(itertools.product(*zip(V.min(0), V.max(0))))) for V, _ in map(half.bones.get, bones)]
+    for T in matrices:
+        placed = [c @ M[:3, :3].T + M[:3, 3] for c, M in zip(corners, T)]
+        low, high = np.array([c.min(0) for c in placed]) - 0.01, np.array([c.max(0) for c in placed]) + 0.01
+        for a, b in itertools.permutations(range(len(bones)), 2):
+            if joint[a] != joint[b] and (low[a] < high[b]).all() and (low[b] < high[a]).all():
+                out.add((a, b))
+    return sorted(out)
 
 
 def _cleared(half, V, ends, bones, placed, short=0.0):
@@ -476,12 +493,7 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
             both = [(n, where.get(tuple(q))) for n, q in enumerate(cages[name].place)]
             ours, theirs = set(ours.tolist()), set(theirs.tolist())
             glue += [(first[a] + n, first[b] + m) for n, m in both if m is not None and (n in ours or m in theirs)]
-    matrices = [half.bone_matrices(bones, pose.matrices(half.skeleton, spec)) for spec in ({}, *poses)]
-    faces = _worn(half, bones, {name: np.array([T[b] for T in matrices]) for b, name in enumerate(bones)})
-    worn = sum(len(half.bones[n][1]) - len(faces[n]) for n in bones)
-    log(f"{worn} faces of bones lie in joints, where nothing is asked to keep clear of them")
-    bodies = [equilibrium.Bone(n, half.bones[n][0], faces[n], on.tied[starts[number[n]] : starts[number[n] + 1]])
-              for n in bones]  # fmt: skip
+    bodies = [equilibrium.Bone(n, *half.bones[n], on.tied[starts[number[n]] : starts[number[n] + 1]]) for n in bones]
     system = equilibrium.System(softs, bodies, MU, reach, glue)
     log(f"{system.n} nodes, {int((system.cells.volume > 0).sum())} tetrahedra, {len(glue)} nodes joined, "
         f"{len(system.bonds)} points bound to bones, {system.start[-1]} points on the surfaces")  # fmt: skip
@@ -493,5 +505,6 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
     unclear = {k: sorted(v) for k, v in unclear.items()}
     evens = {name: fibres.Even(cages[name], ways[name]) for name in names}
     held = _held(half, names, bones)
+    matrices = [half.bone_matrices(bones, pose.matrices(half.skeleton, spec)) for spec in ({}, *poses)]
     return Region(system, names, bones, half, cages, ways, unclear, bridges, list(sleeves), list(turns), evens, held,
-                  list(active))  # fmt: skip
+                  list(active), _joints(half, bones, matrices))  # fmt: skip
