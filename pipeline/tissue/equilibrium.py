@@ -31,11 +31,12 @@ CONTACT = 20.0
 MOST_GIVEN = 3  # contacts given up on a path after which it ends: one draws the next after it
 GROWN = 1.5  # times the work of the best order of elimination from which on another one is looked for
 LEAST = 1e-4  # share of a path's step that is no longer halved
-# unbalanced force and last move with which a place on the way is left for the next: nothing meets and no element turns
-# there either, but only the places asked for are at rest
-PASSING = 1e-2, 1e-3
-# times the scale of the stress: what bars the way under so much pressure is crushed, and `follow` may give it up; a
-# pair that only comes near fast asks for smaller steps
+# unbalanced force with which a place on the way is left for the next, whatever the last move: nothing meets and no
+# element turns there either, but only the places asked for are at rest
+PASSING = 1e-2, None
+NEAR = 1e-2  # unbalanced force from which on the exact stiffness is tried, which may let the energy rise further off
+# times the pressure of the contact (CONTACT): what bars the way under so much is crushed, to some 3 % of its reach, and
+# `follow` may give it up; a pair that only comes near fast asks for smaller steps
 CRUSHED = 30.0
 
 
@@ -298,20 +299,25 @@ class System:
 
     def settle(self, x, T, at=0.0, most=STEPS, force=FORCE, move=MOVE):
         """(x, Report) at rest with the bones where they are."""
-        begin, P, project = time.perf_counter(), self.points(x, T), False
-        residual = last = np.inf
+        begin, P, exact = time.perf_counter(), self.points(x, T), True
+        last, whole_step = np.inf, True
         for n in range(most):
-            state = self.state(x, P, project=project)
+            state = self.state(x, P)
             residual = self.residual(state)
-            try:
-                self._factorized(state, x, P)
-            except fronts.NotPositive:  # not near rest: a stiffness that lets the energy fall
-                project = True
-                state = self.state(x, P)
+            if residual <= force and move is None:
+                return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
+            if exact and residual <= NEAR and whole_step:
+                state = self.state(x, P, project=False)
+                try:
+                    self._factorized(state, x, P)
+                except fronts.NotPositive:  # a stiffness without negative eigenvalues lets the energy fall
+                    exact, state = False, self.state(x, P)
+                    self._factorized(state, x, P)
+            else:
                 self._factorized(state, x, P)
             d = self.matrix.solve(-state.gradient)
             last = float(np.abs(d).max()) / self.length
-            if residual <= force and last <= move:
+            if residual <= force and move is not None and last <= move:
                 return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
             D = self.carry @ d
             slope, share = float((state.gradient * d).sum()), self.allowed(x, d, P, self.carry @ d)
@@ -330,7 +336,7 @@ class System:
                 return x, self.report(x, P, state, at, False, why, n, residual, last, begin)
             x = x + share * d
             P = self.points(x, T)
-            project = project and share < 1  # the exact stiffness again after a whole step
+            whole_step = share >= 1
         state = self.state(x, P, stiffness=False)
         why = f"not at rest after {most} steps"
         return x, self.report(x, P, state, at, False, why, most, self.residual(state), last, begin)
@@ -426,8 +432,12 @@ class System:
             step = abs(ahead - s) * max(0.25, min(0.8 * share, 0.5))
             last = step < LEAST * abs(stop - start)  # the way is barred, however little is asked
             if yielding and firm and state is not None and self._give_up(s, P, D, bow, 0.0 if last else CRUSHED):
-                step, state = abs(ahead - s), None
-                continue
+                y, report = self.settle(x, T, s)
+                if report.settled:
+                    x, state, step = y, None, abs(ahead - s)
+                    P = self.points(x, T)
+                    continue
+                why = f"not at rest after a contact was given up: {report.why}"
             if step < LEAST * abs(stop - start):
                 state = self.state(x, P, stiffness=False)
                 last = self.report(x, P, state, s, False, why, 0, self.residual(state), np.nan, time.perf_counter())
@@ -438,8 +448,8 @@ class System:
                 return
 
     def _give_up(self, at, P, D, bow, least):
-        """Leaves out of the contact what bars the way D of the points under at least so many times the scale of the
-        stress, and writes it down; False where nothing does."""
+        """Leaves out of the contact what bars the way D of the points under at least so many times the pressure of the
+        contact, and writes it down; False where nothing does."""
         pair = touch.stopping(self.on, P, D, bow)
         if pair is None or len(self.given) >= MOST_GIVEN:
             return False
@@ -450,7 +460,7 @@ class System:
         gap = float(touch.distances(kind, P, pair[None])[0])
         z = min(gap / max(float(self.on.reach[pair].min()), 1e-300), 1.0)
         pressure = CONTACT * self.stress * ((1 - z) ** 2 / z - 2 * (1 - z) * np.log(z)) if z > 0 else np.inf
-        if pressure < least * self.stress:
+        if pressure < least * CONTACT * self.stress:
             return False
         names = [body.name for body in [*self.softs, *self.bones]]
         for points, other in ((first, b), (second, a)):

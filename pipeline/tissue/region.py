@@ -24,6 +24,9 @@ BULK = 60.0  # against a change of volume; 1 % of it costs what a shear of some 
 LOOSE = 0.05  # share of that which each tetrahedron keeps by itself
 REACH = 0.0003  # metres from which on surfaces are pressed apart, less where they lie closer at rest
 CLEFT = 0.005  # metres to a second bone that moves by itself below which a point lies in the joint between them
+# metres to which such a bone may come to a point fixed to another in some pose. Less than CLEFT: the tip of the elbow
+# lies that close to the humerus at rest, and the triceps is fixed to it
+CRUSH = 0.002
 CLEAR = 0.012  # metres of a muscle that stay free between points fixed to bones that move against each other
 # What a fibre between two fixed points is taken to be able to do over a region's poses: it shortens to this share of
 # its length at rest and lengthens to that many times it. A technical bound; beyond it the point is taken to slide
@@ -128,7 +131,7 @@ def _nearest_bone(half, points, own, others, placed):
 
 
 def _cleared(half, V, ends, bones, placed):
-    """The ends without the points that a second of the `bones`, one that moves by itself, comes nearer to than CLEFT in
+    """The ends without the points that a second of the `bones`, one that moves by itself, comes nearer to than CRUSH in
     one of the poses (`placed`), each point carried by the bone it is fixed to: in the joint, or where the joint closes,
     what is fixed to the one is crushed by the other. And without those nearer than CLEAR to a point fixed to such a
     bone, as what lies between the two would have no length to give: a broad origin does not go on up to the joint. Of
@@ -144,7 +147,7 @@ def _cleared(half, V, ends, bones, placed):
         others = [name for name in bones if joint(name) != j] if not isinstance(j, str) else []
         if others:
             far = _nearest_bone(half, V[points], owned[j][0][1], others, placed)
-            kept[j] = points[(far >= CLEFT) | (far > np.sort(far)[-min(stretch.MIN_CONTACTS + 1, len(far))])]
+            kept[j] = points[(far >= CRUSH) | (far > np.sort(far)[-min(stretch.MIN_CONTACTS + 1, len(far))])]
     for one, other in itertools.combinations(sorted(whole, key=lambda j: (-len(whole[j]), str(j))), 2):
         if isinstance(one, str) or isinstance(other, str):  # joined to another muscle or a tendon: they go along
             continue
