@@ -182,7 +182,7 @@ def follower(full, lite):
         for P, Q, matrices in zip(full.each(stack), lite.each(stack), stack):
             # none lies farther off than the vertex nearest at rest does now: that rules most out
             most = np.maximum(np.linalg.norm(Q - P[near], axis=1) - rest, rest)
-            far = np.sort(np.argpartition(most, -FAR)[-FAR:])
+            far = np.sort(np.argpartition(most, -min(FAR, len(most)))[-FAR:])
             asked = np.flatnonzero(most > min(FOLLOW, looked(P, Q, far)[1].max()) - 2 * TIE)
             nearest, change = looked(P, Q, asked)
             top = np.flatnonzero(change >= change.max() - TIE)
