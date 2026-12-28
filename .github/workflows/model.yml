@@ -1,6 +1,6 @@
-# Builds the model with a change and checks it, by the commands used at home: the male body for every pull request, the
-# female one too on main and where a pull request has the label "female". What fails stands in the summary of the run,
-# and the viewer's pictures of it, before beside after, are attached there.
+# Builds the model with a change and checks it, by the commands used at home: on main both bodies, for a pull request the
+# one that its labels "male" and "female" name, without a label the male one. What fails stands in the summary of the
+# run, and the viewer's pictures of it, before beside after, are attached there.
 name: Model
 
 on:
@@ -41,15 +41,16 @@ env:
 jobs:
   model:
     name: ${{ matrix.body == 'male' && 'model' || 'model-female' }}
-    if: github.event.action != 'labeled' || github.event.label.name == 'female'
+    if: github.event.action != 'labeled' || github.event.label.name == 'male' || github.event.label.name == 'female'
     strategy:
       fail-fast: false
       matrix:
         body: >-
           ${{ fromJSON(github.event_name != 'pull_request' && '["male", "female"]'
-          || github.event.action == 'labeled' && '["female"]'
-          || contains(github.event.pull_request.labels.*.name, 'female') && '["male", "female"]'
-          || '["male"]') }}
+          || github.event.action == 'labeled' && format('["{0}"]', github.event.label.name)
+          || !contains(github.event.pull_request.labels.*.name, 'female') && '["male"]'
+          || contains(github.event.pull_request.labels.*.name, 'male') && '["male", "female"]'
+          || '["female"]') }}
     runs-on: macos-latest # tests/data/record.json holds what a Mac measures
     timeout-minutes: 90
     steps:
