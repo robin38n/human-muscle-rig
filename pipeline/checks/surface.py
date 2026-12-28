@@ -1,3 +1,7 @@
+"""Checks on the surfaces as seen: the lighter one closed, neither seen through, every cell and patch seen, and the
+lighter surface following the full one."""
+
+import copy
 import json
 
 import numpy as np
@@ -125,3 +129,59 @@ def check_seen(release, motion, lattice, moving):
     problems = [f"not drawn: {', '.join(dict.fromkeys(named[c] for c in lacking))}"] if lacking else []
     problems += [f"never seen: {', '.join(unseen)}"] if unseen else []
     return not problems, "; ".join(problems + [detail])
+
+
+def follower(full, lite):
+    """A function of a stack of skin matrices (F, J, 4, 4), on the surfaces (pose.Surface) of the two models. Per
+    frame: the share of the lighter vertices that moved more than FOLLOW towards or away from the full model's nearest
+    vertex against the rest pose, the index of the vertex that moved most and how much. The lighter model has the full
+    one's weights and none of its shapes (forms.py), so it is asked beside what the weights alone do."""
+    from scipy.spatial import cKDTree
+
+    full = copy.copy(full)
+    full.shaped = ()
+    rest, near = cKDTree(full.V).query(lite.V)
+
+    def follows(stack):
+        out = []
+        for P, Q, matrices in zip(full.each(stack), lite.each(stack), stack):
+            # a tree split in the middle of its boxes: built and asked sooner than a balanced one
+            tree = cKDTree(P, leafsize=32, balanced_tree=False, compact_nodes=False)
+            # none lies farther off than the vertex nearest at rest does now: that rules most out
+            most = np.maximum(np.linalg.norm(Q - P[near], axis=1) - rest, rest)
+            for asked in (np.flatnonzero(most > FOLLOW - TIE), np.arange(len(Q))):  # all where none moved that far
+                distance, nearest = tree.query(Q[asked])
+                change = np.abs(distance - rest[asked])
+                if change.max(initial=0.0) > FOLLOW:
+                    break
+            top = np.flatnonzero(change >= change.max() - TIE)
+            alone = cKDTree(full.skinned(nearest[top], matrices)).query(lite.skinned(asked[top], matrices))[0]
+            change[top] = np.abs(alone - rest[asked[top]])
+            k = int(change.argmax())
+            out.append((float((change > FOLLOW).sum() / len(Q)), int(asked[k]), float(change[k])))
+        return out
+
+    return follows
+
+
+def check_follows(full, lite, clips, motion, values=None, follows=None):
+    """The lighter surface follows the full model's: each lighter vertex keeps its distance from the nearest
+    vertex of the full model, posed as at rest (sampled clip frames and every pose)."""
+    cell = np.concatenate([layer.cell for layer in lite.layers.values()])
+    name = {i.cell: i.id for i in lite.instances}
+    follows = follows or follower(pose.Surface(full), pose.Surface(lite))
+    frames = _sampled(clips, motion)
+    share, most = (0.0, ""), (0.0, "")
+    found = each_frame(full.skeleton, [q for *_, q in frames], follows)
+    for (_, example, where, _), (off, k, change) in zip(frames, found):
+        keep_worst(values, example, "lite", "follow", off)
+        if off > share[0]:
+            share = (off, where)
+        if change > most[0]:
+            most = (change, f"{name.get(int(cell[k]), 'a patch')} in {where}")
+    ok = share[0] <= FOLLOW_SHARE
+    return ok, (
+        f"{len(frames)} poses and frames; at most {share[0]:.2%} of the vertices move over {FOLLOW * 1000:g} mm "
+        f"towards or away from the full model ({share[1]}; limit {FOLLOW_SHARE:.1%}), "
+        f"the most {most[0] * 1000:.1f} mm ({most[1]})"
+    )
