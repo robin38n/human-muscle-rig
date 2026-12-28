@@ -8,7 +8,9 @@ the tissue fills of it. Linear tetrahedra that each keep their volume lock, so t
 
 the mixed form with one pressure p = bulk (1 - mean J) a cube, eliminated, and with `loose` holding the tetrahedra to
 the mean of their cube. That has to be weak: at 0.4 of `bulk` a bar two cubes thick was 40 times too stiff to bend, at
-0.003 twice. So that no tetrahedron strays far, one that gives or takes more than SPARE of its volume is held by `firm`.
+0.003 twice. So that no tetrahedron strays far, one that gives or takes more than SPARE of its volume is held by `firm`,
+and one that is pressed to less than FLAT of it by what grows without end: flesh between closing bones was pressed to
+0.002 of its volume, from where every step that does not turn it inside out is as small.
 """
 
 import ctypes
@@ -56,8 +58,10 @@ def locate(u):
 ODD = (1, 2, 5)
 RUN = 512  # cubes a thread looks at at once
 # share of its volume that a tetrahedron may give to the others of its cube, and over how much more `firm` comes in: the
-# limit for the 99th percentile is 0.08
-SPARE, TOE = 0.04, 0.02
+# limit for the 99th percentile is 0.08. Where it comes in at once, over 0.02, a step shoots past it in a few cubes and
+# is cut to a tenth for all of them: a place took 65 steps to come to rest, and 45 with this
+SPARE, TOE = 0.04, 0.08
+FLAT = 0.25  # share of its volume below which a tetrahedron resists being pressed flat, by `bulk` at first
 
 
 @dataclass
@@ -125,7 +129,8 @@ def reference(cells, x, project=True):
     cof = law.cofactor(F)
     W, P, A = law.isochoric(F.reshape(-1, 3, 3), *(q.reshape(-1, *q.shape[2:]) for q in (cells.S, cells.a, cells.k)))
     push = (cells.bulk - cells.loose) * (mean - 1) + cells.lift
-    w, w1, w2 = (cells.firm[:, None] * q for q in law.beyond(J - 1, SPARE, TOE))
+    held, flat_ = law.beyond(J - 1, SPARE, TOE), law.flattened(J, FLAT)
+    w, w1, w2 = (cells.firm[:, None] * p + cells.bulk[:, None] * q for p, q in zip(held, flat_))
     each = cells.loose[:, None] * (J - 1) + cells.lifts + push[:, None] + w1
     energy = (v.ravel() * W).sum() + ((0.5 * cells.loose[:, None] * (J - 1) + cells.lifts) * v * (J - 1) + v * w).sum()
     energy += ((0.5 * (cells.bulk - cells.loose) * (mean - 1) + cells.lift) * v.sum(1) * (mean - 1)).sum()
@@ -157,7 +162,7 @@ def reference(cells, x, project=True):
 @functools.cache
 def _kernel():
     real, whole, number = native.REALS, native.WHOLES, ctypes.c_int
-    given = [number, real, whole, whole, *11 * [real], *2 * [native.REAL], real, native.WHOLE, number]
+    given = [number, real, whole, whole, *11 * [real], *3 * [native.REAL], real, native.WHOLE, number]
     return native.compiled("tissue/kernels", "cells", *given, *4 * [real])
 
 
@@ -182,7 +187,7 @@ def evaluate(cells, x, stiffness=True):
     K, exact = (np.empty((c, 24, 24) if stiffness else (1, 1, 1)) for _ in range(2))
     kernel(parallel.cores(), x, cells.corners, np.ascontiguousarray(KUHN, np.int64), cells.inverse, cells.volume,
            cells.S, cells._root, cells.a, cells.k, cells.bulk, cells.loose, cells.firm, cells.lift, cells.lifts, SPARE,
-           TOE, np.array(law.TOES), c, 3 if stiffness else 0, energy, force, K, exact)  # fmt: skip
+           TOE, FLAT, np.array(law.TOES), c, 3 if stiffness else 0, energy, force, K, exact)  # fmt: skip
     if not np.isfinite(total := float(energy.sum())):
         return np.inf, None, None, None
     return total, cells._gather @ force.reshape(8 * c, 3), *((K, exact) if stiffness else (None, None))

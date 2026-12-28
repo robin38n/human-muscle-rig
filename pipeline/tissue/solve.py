@@ -71,7 +71,7 @@ def far(a, b):
 
 SHAPING = {  # the numbers that the form at rest depends on: the others only say how it is reached
     cage: ("FINE", "LEAST"),
-    cells: ("SPARE", "TOE"),
+    cells: ("SPARE", "TOE", "FLAT"),
     equilibrium: ("FORCE", "MOVE", "BOND", "RIM", "CONTACT", "WHOLE"),
     law: ("TOE", "TAUT"),
     fibres: ("FAINT", "BINS", "BELLY", "TENDON", "ALONG", "ACROSS"),

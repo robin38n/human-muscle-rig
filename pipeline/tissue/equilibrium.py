@@ -86,8 +86,9 @@ COST = 0.003, 8e-6, 1 / 1.2e11
 # times the pressure of the contact (CONTACT): what bars the way under so much is crushed, to some 3 % of its reach, and
 # `follow` may give it up; a pair that only comes near fast asks for smaller steps
 CRUSHED = 30.0
-# times at most that tissue is drawn on out of a bone at a place that was asked for (`expel`), each so much harder
-DRAWN, HARDER = 12, 2.0
+# times at most that tissue is drawn on out of a bone at a place that was asked for (`expel`), each so much harder, and
+# that all comes to rest after that, as what met the bone again may have to be drawn once more
+DRAWN, HARDER, LAST = 10, 2.0, 3
 
 
 @dataclass
@@ -926,11 +927,8 @@ class System:
         x, P = self.placed(T, x)
         if self._unfit(x, P, closed := shut and shut(T)) or self.through:
             return None
-        how = AFTER, FORCE, MOVE, load
-        x, report = self.settle(x, T, at, *how)
-        if shut:
-            x, report = self._cleared(x, T, at, how, closed, report)
-        return (x, report) if report.settled else None
+        rest = self._cleared(x, T, at, closed, load) if shut else self.settle(x, T, at, AFTER, FORCE, MOVE, load)
+        return rest if rest[1].settled else None
 
     def _unfit(self, x, P, faces=None):
         """Why nothing can begin with the nodes at x and the points at P, or "" where it can. `faces`: those that are
@@ -1017,16 +1015,16 @@ class System:
                 if made is not None:
                     self.cells.S, self.cells.a = made
                 asked, y = ahead == ends[0], x1 + (move - d)
-                how = (AFTER, FORCE, MOVE, load) if asked else (STEPS, *PASSING)
-                if shut:
-                    self._draw_out(self.points(y, T1), closed)
-                y, report = self.settle(y, T1, ahead, *how)
                 if shut and asked:
-                    y, report = self._cleared(y, T1, ahead, how, closed, report)
+                    y, report = self._cleared(y, T1, ahead, closed, load)
                 elif shut:
+                    self._draw_out(self.points(y, T1), closed)
+                    y, report = self.settle(y, T1, ahead, STEPS, *PASSING)
                     P1 = self.points(y, T1)
                     self.uncover(closed, P1)
                     self._draw_out(P1, closed)
+                else:
+                    y, report = self.settle(y, T1, ahead, *(AFTER, FORCE, MOVE, load) if asked else (STEPS, *PASSING))
                 if report.settled or not asked:  # on the way what is left of the forces is taken along
                     s, x, state, tries = ahead, y, None, 0
                     eased = EASES + 1 if asked else 0
@@ -1111,18 +1109,25 @@ class System:
         no longer `closed` (f,). `times`: how much harder than usual it is drawn."""
         self.out = expel.places(self.on, P, self.on.bare & ~closed, closed, times * CONTACT * self.stress)
 
-    def _cleared(self, x, T, at, how, closed, report):
-        """`settle` again, from its x and `report`, until nothing passes through a face that is not `closed` (f,) any
-        more, but beside those that are, and what came out of a bone is met by it again. What does not come out in DRAWN
-        rounds is left where it is, for the judge to find."""
-        times = 1.0
-        for _ in range(DRAWN):
+    def _cleared(self, x, T, at, closed, load):
+        """(x, Report) at rest at a place that was asked for, once nothing passes through a face of a bone that is not
+        `closed` (f,), but beside those that are, and each of them is met again. As long as something is drawn out of a
+        bone or a face comes back all comes nearly to rest, the drawing harder each time, and then altogether. What does
+        not come out in DRAWN rounds is left where it is, for the judge to find."""
+        nearly, strictly = (AFTER, *NEARLY, load), (AFTER, FORCE, MOVE, load)
+        times, how = 1.0, nearly
+        for n in range(DRAWN + LAST):
             P = self.points(x, T)
-            if not report.settled or not self.uncover(closed, P) and not self.through:
-                break
+            goes_on = self.uncover(closed, P) or self.through > 0
             self._draw_out(P, closed, times)
+            if how is strictly and not goes_on:
+                break
+            if n >= DRAWN or not goes_on and (n or not (self.on.bare & ~closed).any()):
+                how = strictly
             x, report = self.settle(x, T, at, *how)
-            times *= HARDER  # a tendon that is drawn tight over the bone gives way only to more than that
+            if not report.settled:
+                break
+            times *= HARDER if self.through else 1.0  # a tendon drawn tight over the bone asks for more than the first
         return x, report
 
     def _give_up(self, at, P, D, bow, least):

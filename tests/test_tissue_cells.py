@@ -105,15 +105,27 @@ def test_the_forces_and_the_stiffness_of_the_elements_are_the_derivatives_of_the
     assert np.allclose(slope, whole @ d.ravel(), atol=1e-6 * np.abs(slope).max())
 
 
+def test_what_is_pressed_flat_resists_by_the_derivative_of_its_energy_and_without_end():
+    J = np.array([0.02, 0.1, 0.2, 0.2499, 0.26, 1.0])
+    w, slope, bend = law.flattened(J, 0.25)
+    up, down = (law.flattened(J + step, 0.25) for step in (1e-7, -1e-7))
+    assert np.allclose((up[0] - down[0]) / 2e-7, slope, rtol=1e-5, atol=1e-6)
+    assert np.allclose((up[1] - down[1]) / 2e-7, bend, rtol=1e-5, atol=1e-3)
+    assert not np.any(np.array([w, slope, bend])[:, 4:]) and (bend[:4] > 0).all()
+    assert law.flattened(np.array([1e-9]), 0.25)[1] < -1e8
+
+
 @needs_compiler
-def test_the_compiled_elements_are_those_of_numpy():
+@pytest.mark.parametrize("flat", [1.0, 0.12])
+def test_the_compiled_elements_are_those_of_numpy(flat):
     body = block((3, 2, 2), m=(0.0, 0.6, 0.8), r=0.8, k=20, slack=0.9, move=0.2, firm=80)
     body.volume[0, 2] = body.volume[4, 5] = 0.0  # tetrahedra outside the tissue
     body.a[:, :, 1] *= 1 + law.TAUT  # and a tendon beside the muscle, which has a toe of its own
     body.k[:, :, 1] = 30
     rng = np.random.default_rng(5)
-    x = body.X + 0.12 * rng.uniform(-1, 1, body.X.shape)
-    assert cells.volumes(body, x)[0].min() > 0
+    x = (body.X + 0.12 * flat * rng.uniform(-1, 1, body.X.shape)) * [1, flat, 1]
+    least = cells.volumes(body, x)[0].min()
+    assert 0 < least and (least < cells.FLAT / 2) == (flat < 1)
     expected = *cells.reference(body, x), cells.reference(body, x, project=False)[2]
     for mine, theirs in zip(expected, cells.evaluate(body, x), strict=True):
         assert np.allclose(mine, theirs, rtol=1e-9, atol=1e-9 * np.abs(mine).max())

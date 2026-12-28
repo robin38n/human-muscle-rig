@@ -339,7 +339,7 @@ typedef struct {
     const double *x, *inverse, *volume, *S, *a, *k, *bulk, *loose, *firm, *lift, *lifts, *root; /* root: cbrt det S */
     const int64_t *corners, *tets;
     const double *toes; /* of the two fibres of an element */
-    double spare, after;
+    double spare, after, below;
     int64_t count;
     int mode; /* 0: energy and forces, 3: the stiffness without negative eigenvalues and the exact one as well */
     double *energy, *force, *stiffness, *exact;
@@ -460,6 +460,14 @@ static void eight(const evaluating *e, int64_t begin, int many)
                                         past * past / 2 - after * past / 2 + after * after / 6), zero_);
         each += SEL(beyond, SEL(j > 1, firm, -firm) * SEL(soft, past * past / (2 * after), past - after / 2), zero_);
         V stiffer = SEL(beyond, firm * SEL(soft, past / after, all8(1)), zero_);
+        M thin = (M)(j < e->below);
+        if (any8(thin)) { /* pressed nearly flat */
+            V z = SEL(thin, j / e->below, all8(1)), left = 1 - z, over = left / z, ln;
+            EACH(n) ln[n] = thin[n] ? log(z[n]) : 0;
+            held -= bulk * left * left * ln;
+            each += bulk * (2 * left * ln - left * over) / e->below;
+            stiffer += SEL(thin, bulk * (4 * over - 2 * ln + over * over) / (e->below * e->below), zero_);
+        }
         each += own_lift;
         W += v[t] * (0.5 * scale * trace - 1.5 * base + (0.5 * loose * (j - 1) + own_lift) * (j - 1) + held);
         V third = trace * over_j / 3;
@@ -573,11 +581,11 @@ static void evaluated(void *with, int me)
 void cells(int threads, const double *x, const int64_t *corners, const int64_t *tets, const double *inverse,
               const double *volume, const double *S, const double *root, const double *a, const double *k,
               const double *bulk, const double *loose, const double *firm, const double *lift, const double *lifts,
-              double spare, double after, const double *toes, int64_t count, int mode, double *energy, double *force,
-              double *stiffness, double *exact)
+              double spare, double after, double below, const double *toes, int64_t count, int mode, double *energy,
+              double *force, double *stiffness, double *exact)
 {
     evaluating e = {x, inverse, volume, S, a, k, bulk, loose, firm, lift, lifts, root, corners, tets, toes, spare, after,
-                    count, mode, energy, force, stiffness, exact};
+                    below, count, mode, energy, force, stiffness, exact};
     threads = e.all.all = taken_pool(threads);
     together(threads, evaluated, &e);
 }

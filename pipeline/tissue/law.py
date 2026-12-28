@@ -81,6 +81,18 @@ def beyond(over, spare, toe):
     )
 
 
+def flattened(J, below):
+    """(w, w', w'') of what keeps a tetrahedron from being pressed flat: nothing from the share `below` of its volume
+    on, and more than any pressure as J goes to 0."""
+    z = np.minimum(J / below, 1.0)
+    left, ln = 1 - z, np.log(z)
+    return (
+        -(left**2) * ln,
+        (2 * left * ln - left**2 / z) / below,
+        (-2 * ln + 4 * left / z + (left / z) ** 2) / below**2,
+    )
+
+
 def isochoric(F, S, a, k):
     """(W, P, A) for F (n, 3, 3), S (n, 3, 3) and the fibres a (n, f, 3), k (n, f): energy, dW/dF (n, 3, 3) and
     d2W/dF2 (n, 9, 9). W counts from the unstrained matrix, 3/2 cbrt(det S)."""

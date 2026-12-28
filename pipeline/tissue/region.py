@@ -28,8 +28,9 @@ BULK = 900.0  # against a change of volume; 1 % of it costs what a shear of thre
 # Shares of that which each tetrahedron keeps by itself: of any change, and of what goes beyond cells.SPARE. With 0.4
 # for any change a muscle bent as if it were 15 to 40 times as stiff. With 8 for what goes beyond, single ones between
 # the two ends of pronator teres were 12.4 % off with the elbow at 120 degrees (99th percentile), with 32 9.1 and with
-# 64 8.1, while every cube kept its volume; 8 are allowed
-LOOSE, FIRM = 0.003, 128.0
+# 64 8.1, while every cube kept its volume; 8 are allowed. That was with a TOE of 0.02: over 0.08 this holds as hard
+# there as 85 did
+LOOSE, FIRM = 0.003, 256.0
 REACH = 0.0003  # metres from which on surfaces are pressed apart, less where they lie closer at rest
 # Metres between two bones that move against each other below which, in one of a region's poses, the flesh between them
 # stands for what a body has in its joints: the lattice gave that space to the muscle beside it. A cube with so much of
@@ -268,7 +269,9 @@ def _material(own, way, r=1.0, gives=1.0):
     volume, gives = np.maximum(own.filled.sum(1), 1e-300), np.broadcast_to(gives, len(own.filled))
     mu = ((1 - w) + w * TENDON_MATRIX) * MU
     bulk = BULK * (own.filled * mu).sum(1) / volume * gives
-    return S * gives[:, None, None, None], a, k * gives[:, None, None], bulk, LOOSE * bulk, FIRM * bulk
+    # flesh that has to give is held by its cube's volume alone, and against being pressed flat (cells.FLAT)
+    firm = np.where(gives < 1, 0.0, FIRM * bulk)
+    return S * gives[:, None, None, None], a, k * gives[:, None, None], bulk, LOOSE * bulk, firm
 
 
 def _finer(half, bones, alike, placed):
