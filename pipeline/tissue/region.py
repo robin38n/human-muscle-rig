@@ -45,7 +45,7 @@ SHORTEST, LONGEST = 0.5, 1.6
 TONE, WAKING = 0.03, 30.0
 LEAST = 0.5  # share of its length to which a muscle shortens by itself at most under that load
 # r_min of specification 3.2, the share to which a muscle would shorten at full activation if nothing held it. A
-# technical choice, as nothing tells it for this figure: with the pose held, a belly draws its tendon out by part of that
+# technical choice, as nothing tells it for this figure: with the pose held, a belly draws its tendon out by less
 FULL = 0.8
 # metres below which two surfaces count as not come apart at rest: the contact would begin at less than half of that,
 # and nothing but steps of its size would bring the bones on
