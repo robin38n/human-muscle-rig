@@ -64,6 +64,12 @@ def test_a_damaged_download_is_removed(server, tmp_path):
     assert sources.fetch("a").read_bytes() == DATA and server.asked == [(ARCHIVE, 0)]
 
 
+def test_a_machine_that_asks_for_the_copies_leaves_the_archive_alone(server):
+    sources.take_copies()
+    sources.take_copies()
+    assert sources.fetch("a").read_bytes() == DATA and server.asked == [(COPY, 0)]
+
+
 @pytest.mark.parametrize("archive", [None, b"x" + DATA[1:], DATA[:500], DATA + b"x"])
 def test_our_copy_stands_in_where_the_archive_has_not_this_file(server, archive):
     server.has[ARCHIVE] = archive

@@ -1,8 +1,12 @@
-"""`pipeline test`: pytest on every test file, each in a process of its own, as many at a time as `_at_once` says."""
+"""`pipeline test`: pytest on every test file, each in a process of its own, as many at a time as `_at_once` says; on
+another body than the male one only the tests that take that body's build. What pytest finds is left in build/tests/ for
+`pipeline report`, in the folder of the body."""
 
 import json
 import math
 import os
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -10,9 +14,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import parallel, timing
-from .paths import BUILD, ROOT
+from .paths import BODIES, BODY, BUILD, CARRIED, ROOT
 
 TIMES = BUILD / "timing" / "test.json"
+FOUND = BUILD / "tests"
+# the tests of a body carried from the male one: those named after it, and those of how it is carried
+ITS_OWN = ("-k", f"{BODY} or test_shape or test_carry") if CARRIED else ()
+NONE = 5  # what pytest ends with where it ran no test
 
 
 def _every():
@@ -35,14 +43,20 @@ def run(paths=(), log=print):
     """Run pytest on each of `paths` (files or tests; default: every test file)."""
     every = not paths
     paths = paths or _every()
+    shutil.rmtree(FOUND, ignore_errors=True)
+    env = os.environ | {"PIPELINE_BODY": BODIES[0]}  # a test names the body it takes
 
     def passes(path):
-        command, name = [sys.executable, "-m", "pytest", "-q", str(path)], Path(path).name
+        name = Path(path).name
+        found = FOUND / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', name)}.xml"
+        command = [sys.executable, "-m", "pytest", "-q", *ITS_OWN, f"--junitxml={found}", str(path)]
         with timing.step(name):
-            done = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        output = done.stdout.strip()
-        log(f"FAIL {name}\n{output}" if done.returncode else f"PASS {name}: {output.splitlines()[-1]}")
-        return done.returncode == 0
+            done = subprocess.run(
+                command, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+            )
+        output, passed = done.stdout.strip(), done.returncode == 0 or bool(ITS_OWN) and done.returncode == NONE
+        log(f"PASS {name}: {output.splitlines()[-1]}" if passed else f"FAIL {name}\n{output}")
+        return passed
 
     start = time.monotonic()
     with ThreadPoolExecutor(_at_once()) as pool:
