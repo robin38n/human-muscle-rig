@@ -18,6 +18,7 @@ from scipy.sparse.linalg import splu
 from .. import native, parallel
 
 LEAF = 40  # nodes that are no longer cut
+SIDES = 8  # right-hand sides that a thread takes at least
 
 
 class NotPositive(ArithmeticError):
@@ -41,7 +42,7 @@ def _kernel(name):
         "gather_pairs": [reals, wholes, whole, wholes, reals, wholes, wholes, reals],
         "factorize": [wholes, whole, *8 * [wholes], reals, reals, *4 * [pointer]],
         "release": [pointer, whole],
-        "substitute": [whole, *4 * [wholes], reals, reals, reals, pointer, pointer],
+        "substitute": [whole, *4 * [wholes], reals, reals, whole, reals, pointer, pointer],
     }[name]
     found = native.compiled("tissue/kernels", name, *takes)
     if found is not None and name in ("gather_cells", "gather_pairs", "factorize"):
@@ -273,12 +274,23 @@ class Matrix:
 
     def solve(self, b):
         """x (n, 3) with K x = b on the free nodes, 0 on the others."""
-        out, y = np.zeros_like(b, dtype=np.float64), np.ascontiguousarray(b[self.order], np.float64).ravel()
+        return self.solve_all(b[None])[0]
+
+    def solve_all(self, b):
+        """`solve` for each of b (m, n, 3) at once, which takes far less than one after the other."""
+        out = np.zeros_like(b, dtype=np.float64)
         if isinstance(self._lu, np.ndarray):
-            blas = [_address(cython_blas, "dtrsv"), _address(cython_blas, "dgemv")]
-            _kernel("substitute")(len(self.fronts), self.first, self.reach, self.bound, self.panel, self._lu, y,
-                                  np.empty(self.widest), *blas)  # fmt: skip
-        else:
-            y = self._lu.solve(y)
-        out[self.order] = y.reshape(-1, 3)
+            blas = [_address(cython_blas, "dtrsm"), _address(cython_blas, "dgemm")]
+
+            def run(part):
+                y = np.ascontiguousarray(b[part][:, self.order], np.float64)
+                _kernel("substitute")(len(self.fronts), self.first, self.reach, self.bound, self.panel, self._lu,
+                                      y, len(y), np.empty(self.widest * len(y)), *blas)  # fmt: skip
+                out[part.start : part.stop, self.order] = y
+
+            size = max(SIDES, -(-len(b) // parallel.cores()))
+            parallel.tmap(run, [slice(k, min(k + size, len(b))) for k in range(0, len(b), size)])
+        elif len(b):
+            y = self._lu.solve(b[:, self.order].reshape(len(b), -1).T)
+            out[:, self.order] = y.T.reshape(len(b), -1, 3)
         return out

@@ -100,8 +100,9 @@ static void bend(const double *F, double scale, double *A)
 
 /* mode 0: energy and forces, 1: the exact stiffness as well, 2: that without negative eigenvalues */
 void cells(const double *x, const int64_t *corners, const int64_t *tets, const double *inverse, const double *volume,
-           const double *S, const double *a, const double *k, const double *bulk, const double *loose, int64_t from,
-           int64_t to, int mode, double *energy, double *force, double *stiffness)
+           const double *S, const double *a, const double *k, const double *bulk, const double *loose,
+           const double *lift, const double *lifts, double toe, int64_t from, int64_t to, int mode, double *energy,
+           double *force, double *stiffness)
 {
     for (int64_t c = from; c < to; c++) {
         const int64_t *own = corners + 8 * c;
@@ -139,8 +140,8 @@ void cells(const double *x, const int64_t *corners, const int64_t *tets, const d
             continue;
         }
         mean /= total;
-        double rest = bulk[c] - loose[c], push = rest * (mean - 1);
-        W = 0.5 * rest * total * (mean - 1) * (mean - 1);
+        double rest = bulk[c] - loose[c], push = rest * (mean - 1) + lift[c];
+        W = total * (0.5 * rest * (mean - 1) + lift[c]) * (mean - 1);
         for (int t = 0; t < 6; t++) {
             double v = volume[6 * c + t];
             if (v <= 0)
@@ -152,10 +153,12 @@ void cells(const double *x, const int64_t *corners, const int64_t *tets, const d
                     FS[3 * i + l] = Ft[3 * i] * s[l] + Ft[3 * i + 1] * s[3 + l] + Ft[3 * i + 2] * s[6 + l];
                     trace += FS[3 * i + l] * Ft[3 * i + l];
                 }
-            double root = 1 / cbrt(j), scale = root * root, each = loose[c] * (j - 1) + push;
+            double root = 1 / cbrt(j), scale = root * root, each = loose[c] * (j - 1) + push,
+                   own_lift = lifts[6 * c + t];
+            each += own_lift;
             double detS = s[0] * (s[4] * s[8] - s[5] * s[7]) - s[1] * (s[3] * s[8] - s[5] * s[6]) +
                           s[2] * (s[3] * s[7] - s[4] * s[6]);
-            W += v * (0.5 * scale * trace - 1.5 * cbrt(detS) + 0.5 * loose[c] * (j - 1) * (j - 1));
+            W += v * (0.5 * scale * trace - 1.5 * cbrt(detS) + (0.5 * loose[c] * (j - 1) + own_lift) * (j - 1));
             for (int i = 0; i < 9; i++)
                 P[i] = scale * (FS[i] - trace / (3 * j) * co[i]) + each * co[i];
             double bending = each - scale * trace / (3 * j);
@@ -176,19 +179,21 @@ void cells(const double *x, const int64_t *corners, const int64_t *tets, const d
                 double length = sqrt(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]), over = root * length - 1;
                 if (over <= 0)
                     continue;
+                double pull = over < toe ? over * over / (2 * toe) : over - toe / 2, rise = over < toe ? over / toe : 1;
                 for (int i = 0; i < 9; i++) {
                     ya[i] = y[i / 3] * own_a[i % 3];
                     D[i] = root * (ya[i] / length - length / (3 * j) * co[i]);
-                    P[i] += stiff * over * D[i];
+                    P[i] += stiff * pull * D[i];
                 }
-                W += v * 0.5 * stiff * over * over;
+                W += v * stiff * (over < toe ? over * over * over / (6 * toe)
+                                             : over * over / 2 - toe * over / 2 + toe * toe / 6);
                 if (!mode)
                     continue;
-                double w = stiff * over * root;
+                double w = stiff * pull * root;
                 bending -= w * length / (3 * j);
                 for (int p = 0; p < 9; p++)
                     for (int q = 0; q < 9; q++)
-                        A[9 * p + q] += stiff * D[p] * D[q] +
+                        A[9 * p + q] += stiff * rise * D[p] * D[q] +
                                         w * ((p / 3 == q / 3 ? own_a[p % 3] * own_a[q % 3] / length : 0) -
                                              ya[p] * ya[q] / (length * length * length) -
                                              (ya[p] * co[q] + co[p] * ya[q]) / (3 * j * length) +
@@ -741,8 +746,8 @@ int64_t gather_pairs(const double *H, const int64_t *pairs, int64_t count, const
 typedef void (*potrf_)(char *, int *, double *, int *, int *);
 typedef void (*trsm_)(char *, char *, char *, char *, int *, int *, double *, double *, int *, double *, int *);
 typedef void (*syrk_)(char *, char *, int *, int *, double *, double *, int *, double *, double *, int *);
-typedef void (*trsv_)(char *, char *, char *, int *, double *, int *, double *, int *);
-typedef void (*gemv_)(char *, int *, int *, double *, double *, int *, double *, int *, double *, double *, int *);
+typedef void (*gemm_)(char *, char *, int *, int *, int *, double *, double *, int *, double *, int *, double *, double *,
+                      int *);
 
 /* Fronts in the order of elimination, each after its children: `first` their pivots (blocks), `bound` the later blocks
    they reach, `panel` where the columns of each begin in L (by columns, pivots and then bound). `own`: the fronts to
@@ -828,30 +833,40 @@ void release(double **update, int64_t count)
     }
 }
 
-/* L L^T x = b in place, b in the order of elimination */
+/* L L^T x = b in place for as many `sides` as there are, one below the other, in the order of elimination. On the way down
+   a front that none of them has reached yet is passed over: a push at a few nodes meets only the fronts above them. */
 void substitute(int64_t count, const int64_t *first, const int64_t *reach, const int64_t *bound, const int64_t *panel,
-                double *L, double *x, double *held, trsv_ trsv, gemv_ gemv)
+                double *L, double *x, int64_t sides, double *held, trsm_ trsm, gemm_ gemm)
 {
     double one = 1, minus = -1, zero = 0;
-    int step = 1;
+    int m = (int)sides, n = (int)(3 * first[count]);
     for (int back = 0; back < 2; back++)
         for (int64_t q = 0; q < count; q++) {
-            int64_t s = back ? count - 1 - q : q, beyond = reach[s + 1] - reach[s];
+            int64_t s = back ? count - 1 - q : q;
             const int64_t *later = bound + reach[s];
-            int n1 = (int)(3 * (first[s + 1] - first[s])), n2 = (int)(3 * beyond), tall = n1 + n2;
+            int n1 = (int)(3 * (first[s + 1] - first[s])), n2 = (int)(3 * (reach[s + 1] - reach[s])), tall = n1 + n2;
             double *P = L + panel[s], *y = x + 3 * first[s];
             if (!back) {
-                trsv("L", "N", "N", &n1, P, &tall, y, &step);
-                if (n2)
-                    gemv("N", &n2, &n1, &one, P + n1, &tall, y, &step, &zero, held, &step);
-                for (int64_t i = 0; i < n2; i++)
-                    x[3 * later[i / 3] + i % 3] -= held[i];
+                int some = 0;
+                for (int64_t k = 0; k < m && !some; k++)
+                    for (int i = 0; i < n1 && !some; i++)
+                        some = y[k * n + i] != 0;
+                if (!some)
+                    continue;
+                trsm("L", "L", "N", "N", &n1, &m, &one, P, &tall, y, &n);
+                if (!n2)
+                    continue;
+                gemm("N", "N", &n2, &m, &n1, &one, P + n1, &tall, y, &n, &zero, held, &n2);
+                for (int64_t k = 0; k < m; k++)
+                    for (int64_t i = 0; i < n2; i++)
+                        x[k * n + 3 * later[i / 3] + i % 3] -= held[k * n2 + i];
             } else {
-                for (int64_t i = 0; i < n2; i++)
-                    held[i] = x[3 * later[i / 3] + i % 3];
+                for (int64_t k = 0; k < m; k++)
+                    for (int64_t i = 0; i < n2; i++)
+                        held[k * n2 + i] = x[k * n + 3 * later[i / 3] + i % 3];
                 if (n2)
-                    gemv("T", &n2, &n1, &minus, P + n1, &tall, held, &step, &one, y, &step);
-                trsv("L", "T", "N", &n1, P, &tall, y, &step);
+                    gemm("T", "N", &n1, &m, &n2, &minus, P + n1, &tall, held, &n2, &one, y, &n);
+                trsm("L", "L", "T", "N", &n1, &m, &one, P, &tall, y, &n);
             }
         }
 }

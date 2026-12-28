@@ -1,16 +1,19 @@
 """The material law of soft tissue, per reference volume (ADR 46).
 
-    W = 1/2 (J^(-2/3) tr(F S F^T) - tr S0) + sum over fibres of k/2 <J^(-1/3) |F a| - 1>+^2
+    W = 1/2 (J^(-2/3) tr(F S F^T) - tr S0) + sum over fibres of k w(J^(-1/3) |F a| - 1)
 
 S holds the shear stiffness of the matrix in its own shape: mu Fa^-1 Fa^-T, where Fa = r M + r^(-1/2) (I - M) is the
 volume-keeping shortening by r along the fibre direction m, M = m m^T. A fibre pulls from its slack stretch on, so
 a = Fa^-1 m / slack. As W is linear in S, muscle and tendon that share an element add up by their shares, and only the
-muscle's share is shortened. What changes the volume is left to the elements (cells.py). Tangents are the exact second
-derivatives; a 3 x 3 tensor counts row by row where it is one side of a 9 x 9 one.
+muscle's share is shortened. w(z) is <z>+^2 / 2 as in the specification, but it begins as z^3 / (6 TOE) up to a stretch
+of TOE, as a real tendon does: with a stiffness that comes at once a tendon that is just taut went slack and taut again
+from one Newton step to the next. What changes the volume is left to the elements (cells.py). Tangents are the exact
+second derivatives; a 3 x 3 tensor counts row by row where it is one side of a 9 x 9 one.
 """
 
 import numpy as np
 
+TOE = 0.02  # stretch of a fibre over which its stiffness comes in
 EPSILON = np.zeros((3, 3, 3))
 for _i, _j, _k in ((0, 1, 2), (1, 2, 0), (2, 0, 1)):
     EPSILON[_i, _j, _k], EPSILON[_i, _k, _j] = 1.0, -1.0
@@ -43,6 +46,16 @@ def matrix(mu, m, r):
     return np.asarray(mu, float)[..., None, None] * (G @ np.swapaxes(G, -1, -2))
 
 
+def pull(over):
+    """(w, w', w'') of a fibre stretched by `over` beyond its slack length, not below 0."""
+    toe = over < TOE
+    return (
+        np.where(toe, over**3 / (6 * TOE), over**2 / 2 - TOE * over / 2 + TOE**2 / 6),
+        np.where(toe, over**2 / (2 * TOE), over - TOE / 2),
+        np.where(toe, over / TOE, 1.0),
+    )
+
+
 def isochoric(F, S, a, k):
     """(W, P, A) for F (n, 3, 3), S (n, 3, 3) and the fibres a (n, f, 3), k (n, f): energy, dW/dF (n, 3, 3) and
     d2W/dF2 (n, 9, 9). W counts from the unstrained matrix, 3/2 cbrt(det S)."""
@@ -70,14 +83,15 @@ def isochoric(F, S, a, k):
         L, j, c, q = length[on], J[on], cof[on], root[on]
         ya = _outer(y[on], own[on]).reshape(-1, 9)
         D = q[:, None] * (ya / L[:, None] - (L / (3 * j))[:, None] * c)
-        W[on] += 0.5 * stiff[on] * over[on] ** 2
-        P[on] += (stiff[on] * over[on])[:, None] * D
+        stored, force, slope = pull(over[on])
+        W[on] += stiff[on] * stored
+        P[on] += (stiff[on] * force)[:, None] * D
         twice = np.einsum("ik,nj,nl->nijkl", np.eye(3), own[on], own[on]).reshape(-1, 9, 9) / L[:, None, None]
         twice -= _outer(ya, ya) / (L**3)[:, None, None]
         mixed = _outer(ya, c)
         twice -= (1 / (3 * j * L))[:, None, None] * (mixed + np.swapaxes(mixed, 1, 2))
         twice += (4 * L / (9 * j**2))[:, None, None] * _outer(c, c) - (L / (3 * j))[:, None, None] * second[on]
-        A[on] += stiff[on][:, None, None] * _outer(D, D) + (stiff[on] * over[on] * q)[:, None, None] * twice
+        A[on] += (stiff[on] * slope)[:, None, None] * _outer(D, D) + (stiff[on] * force * q)[:, None, None] * twice
     return W, P.reshape(n, 3, 3), A
 
 

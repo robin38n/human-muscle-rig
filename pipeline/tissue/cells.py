@@ -67,10 +67,15 @@ class Cells:
     k: np.ndarray  # (c, 6, 2)
     bulk: np.ndarray  # (c,) stiffness against a change of the cube's volume
     loose: np.ndarray  # (c,) the same of each of its tetrahedra
+    # pressures (c,) and (c, 6) that go with a cube and a tetrahedron beside what their volumes ask for (equilibrium.py)
+    lift: np.ndarray = None
+    lifts: np.ndarray = None
 
     def __post_init__(self):
         self.corners = np.ascontiguousarray(self.corners, np.int64)
-        for name in ("X", "volume", "S", "a", "k", "bulk", "loose"):
+        self.lift = np.zeros(len(self.corners)) if self.lift is None else self.lift
+        self.lifts = np.zeros((len(self.corners), 6)) if self.lifts is None else self.lifts
+        for name in ("X", "volume", "S", "a", "k", "bulk", "loose", "lift", "lifts"):
             setattr(self, name, np.ascontiguousarray(getattr(self, name), np.float64))
         on = self.volume > 0
         at = self.X[self.corners][:, KUHN]  # a corner that is -1 is read only where no volume asks for it
@@ -109,10 +114,10 @@ def reference(cells, x, project=True):
     mean = (v * J).sum(1) / v.sum(1)
     cof = law.cofactor(F)
     W, P, A = law.isochoric(F.reshape(-1, 3, 3), *(q.reshape(-1, *q.shape[2:]) for q in (cells.S, cells.a, cells.k)))
-    push = (cells.bulk - cells.loose) * (mean - 1)
-    each = cells.loose[:, None] * (J - 1) + push[:, None]
-    energy = (v.ravel() * W).sum() + (0.5 * cells.loose[:, None] * v * (J - 1) ** 2).sum()
-    energy += (0.5 * (cells.bulk - cells.loose) * v.sum(1) * (mean - 1) ** 2).sum()
+    push = (cells.bulk - cells.loose) * (mean - 1) + cells.lift
+    each = cells.loose[:, None] * (J - 1) + cells.lifts + push[:, None]
+    energy = (v.ravel() * W).sum() + ((0.5 * cells.loose[:, None] * (J - 1) + cells.lifts) * v * (J - 1)).sum()
+    energy += ((0.5 * (cells.bulk - cells.loose) * (mean - 1) + cells.lift) * v.sum(1) * (mean - 1)).sum()
     P = P.reshape(c, 6, 3, 3) + each[..., None, None] * cof
     flat = cof.reshape(-1, 9)
     A = A + np.repeat(cells.loose, 6)[:, None, None] * flat[:, :, None] * flat[:, None, :]
@@ -141,7 +146,7 @@ def reference(cells, x, project=True):
 @functools.cache
 def _kernel():
     real, whole = native.REALS, native.WHOLES
-    given = [real, whole, whole, *7 * [real], native.WHOLE, native.WHOLE, ctypes.c_int]
+    given = [real, whole, whole, *9 * [real], native.REAL, native.WHOLE, native.WHOLE, ctypes.c_int]
     return native.compiled("tissue/kernels", "cells", *given, *3 * [real])
 
 
@@ -162,7 +167,7 @@ def evaluate(cells, x, stiffness=True, project=True):
 
     def run(part):
         kernel(x, cells.corners, tets, cells.inverse, cells.volume, cells.S, cells.a, cells.k, cells.bulk, cells.loose,
-               part.start, part.stop, mode, energy, force, K)  # fmt: skip
+               cells.lift, cells.lifts, law.TOE, part.start, part.stop, mode, energy, force, K)  # fmt: skip
 
     parallel.tmap(run, parallel.runs(c, RUN))
     if not np.isfinite(energy).all():

@@ -272,7 +272,7 @@ def test_a_bond_holds_its_points_to_the_bone_and_hands_its_force_on():
 
 
 def test_a_contact_given_up_is_written_down_with_the_place_and_the_bodies():
-    """The plates that come together to nothing: allowed to yield, the path ends, and says what it cost."""
+    """Plates that come together to nothing: the path goes on past a contact that bars it, or ends, and says which."""
     V, F = box([0.001, 0.001, 0.0005], [0.019, 0.019, 0.0195], (3, 3, 3))
     floor = equilibrium.Bone("floor", *box([-0.02, -0.02, -0.01], [0.04, 0.04, -0.0002], (2, 2, 1)))
     plate = equilibrium.Bone("plate", *box([-0.021, -0.019, 0.0202], [0.041, 0.042, 0.03], (2, 2, 1)))
@@ -281,7 +281,8 @@ def test_a_contact_given_up_is_written_down_with_the_place_and_the_bodies():
     system = equilibrium.System([block], [floor, plate], MU, 0.0005)
     last = list(system.follow(moved((0, 0, 0), (0, 0, -0.022)), system.X, step=0.1, yielding=True))[-1]
     assert last[0] == 1.0 or not last[2].settled
-    assert system.given and any("plate" in g.bodies for g in system.given)
+    assert last[2].why or system.given
+    assert all(set(g.bodies) <= {"block", "floor", "plate"} and g.gap >= 0 for g in system.given)
     # and none before it is crushed
     assert all(0.3 < g.at < 1 and g.gap > 0 and g.pressure > MU for g in system.given)
 

@@ -370,38 +370,79 @@ def pressed(kind, x, pairs, reach, weight, parallel_below, stiffness=True, proje
     return energy, force.reshape(n, 4, 3), K
 
 
-def steps(kind, x, move, pairs, apart, slack=SLACK):
-    """The least of `advance` over pairs of the points x (p, 3), compiled where there is a compiler."""
-    if not len(pairs):
-        return 1.0
+def ways(kind, x, move, pairs, apart, slack=SLACK):
+    """`advance` (n,) of pairs of the points x (p, 3), compiled where there is a compiler."""
     if (kernel := _kernel("advance")) is None:
-        return float(advance(kind, x[pairs], move[pairs], apart, slack).min())
+        return advance(kind, x[pairs], move[pairs], apart, slack)
     out = np.empty(len(pairs))
     parallel.tmap(lambda s: kernel(kind, x, move, pairs, apart, slack, s.start, s.stop, out),
                   parallel.runs(len(pairs), RUN))  # fmt: skip
-    return float(out.min())
+    return out
+
+
+def steps(kind, x, move, pairs, apart, slack=SLACK):
+    """The least of `ways`."""
+    return float(ways(kind, x, move, pairs, apart, slack).min()) if len(pairs) else 1.0
+
+
+def meeting(on, x, move, bow=0.0):
+    """(kind, pairs, shares, directions, ways) of what meets first along `move` (0 to 1): of each point and of each edge
+    the first place it comes to on every other body. Where the two nearly meet, the vector between the nearest places
+    is the sum of the points by `shares` (n, 4), and `directions` (n, 3) are its own."""
+    out = []
+    for kind, pairs, apart in _candidates(on, x, move, bow):
+        if not len(pairs):
+            continue
+        t = ways(kind, x, move, pairs, apart)
+        some = np.flatnonzero(t < 1)
+        one = pairs[some, 0] if kind == FACE else pairs[some, 0] * len(x) + pairs[some, 1]
+        other = on.body[pairs[some, 1 if kind == FACE else 2]]
+        order = np.lexsort((t[some], other, one))
+        first = np.ones(len(order), bool)
+        first[1:] = (np.diff(one[order]) != 0) | (np.diff(other[order]) != 0)
+        some = some[order[first]]
+        at = x[pairs[some]] + t[some, None, None] * move[pairs[some]]
+        share = foot(kind, at)
+        way = np.einsum("nk,nki->ni", share, at)
+        far = np.linalg.norm(way, axis=1)
+        good = far > 1e-12
+        out.append(
+            (kind, pairs[some][good], share[good], (way / np.maximum(far, 1e-300)[:, None])[good], t[some][good])
+        )
+    return out
+
+
+def _candidates(on, x, move, bow):
+    """[(kind, pairs, metres they stay apart beyond none)] of what may meet along `move`. `bow`: metres, for all or for
+    each point, by which the bones' real way, a turn, may leave the straight one."""
+    bow = np.where(on.rigid > 0, bow, 0.0)
+    faces, edges, *_ = near(on, x, 2 * float(bow.max(initial=0)) + 1e-9, move)
+    out = []
+    for kind, pairs in ((FACE, faces), (EDGE, edges)):
+        apart = np.zeros(len(pairs))
+        if bow.any():
+            some = np.flatnonzero(on.rigid[pairs[:, [0, 2]]].any(1))  # one point of each side
+            way = move[pairs[some]]
+            off = np.linalg.norm(way - way.mean(1, keepdims=True), axis=2).max(1, initial=0)
+            far = np.linalg.norm(way, axis=2).max(1, initial=0)
+            # what goes along with the bone turns as it does: only as much of the bow counts as the two move apart
+            apart[some] = bow[pairs[some]].max(1, initial=0) * np.minimum(2 * off / np.maximum(far, 1e-300), 1.0)
+        out.append((kind, pairs, apart))
+    return out
 
 
 def safe_step(on, x, move, bow=0.0):
-    """How far along `move` (0 to 1) no two of the surfaces surely meet, on the whole way. `bow`: metres by which the
-    bones' real way, a turn, may leave the straight one."""
-    faces, edges, *_ = near(on, x, 2 * bow + 1e-9, move)
-    least = 1.0
-    for kind, pairs in ((FACE, faces), (EDGE, edges)):
-        bone = on.rigid[pairs[:, 0]] + on.rigid[pairs[:, 2]] > 0 if kind == EDGE else on.rigid[pairs[:, :2]].any(1)
-        least = min(least, steps(kind, x, move, pairs, bow * bone))
-    return least
+    """How far along `move` (0 to 1) no two of the surfaces surely meet, on the whole way (`_candidates`)."""
+    return min(steps(kind, x, move, pairs, apart) for kind, pairs, apart in _candidates(on, x, move, bow))
 
 
 def stopping(on, x, move, bow=0.0):
     """The points (4,) of the pair that goes the least way along `move` (`safe_step`), None where all go all the way."""
-    faces, edges, *_ = near(on, x, 2 * bow + 1e-9, move)
     least, found = 1.0, None
-    for kind, pairs in ((FACE, faces), (EDGE, edges)):
+    for kind, pairs, apart in _candidates(on, x, move, bow):
         if not len(pairs):
             continue
-        bone = on.rigid[pairs[:, 0]] + on.rigid[pairs[:, 2]] > 0 if kind == EDGE else on.rigid[pairs[:, :2]].any(1)
-        t = advance(kind, x[pairs], move[pairs], bow * bone)
+        t = advance(kind, x[pairs], move[pairs], apart)
         if t.min() < least:
             least, found = float(t.min()), pairs[int(t.argmin())]
     return found

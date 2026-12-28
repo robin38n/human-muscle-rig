@@ -35,6 +35,16 @@ class Half:
         return np.einsum("bj,jik->bik", np.array([self.weights[name] for name in names]), matrices)
 
 
+def stilled(half, still):
+    """The half with some soft structures as bones: what does not move in a region's poses, as the fascia of the back
+    does not when the arm goes round the shoulder. `still`: {structure: joint that carries it}."""
+    soft, bones, weights = dict(half.soft), dict(half.bones), dict(half.weights)
+    for name, joint in still.items():
+        bones[name] = soft.pop(name)
+        weights[name] = np.eye(len(half.skeleton.names))[half.skeleton.index(joint)]
+    return Half(half.skeleton, soft, bones, weights)
+
+
 def load():
     """The right half of the body at work, midline structures whole, as the geometry stage left it."""
     layer = {s.id: s.layer for s in catalog.load()}

@@ -30,6 +30,30 @@ ends:
   flexor_digitorum_superficialis: {from: [humerus, ulna, radius], to: [hand_bones]}
   extensor_digitorum: {from: [humerus], to: [hand_bones]}
   extensor_carpi_ulnaris: {from: [humerus, ulna], to: [hand_bones], upto: 0.5}
+  flexor_digitorum_profundus: {from: [ulna], to: [hand_bones]}
+  flexor_pollicis_longus: {from: [radius], to: [hand_bones]}
+  pronator_quadratus: {from: [ulna], to: [radius]}
+  thumb_extensors: {from: [radius, ulna], to: [hand_bones]}
+  # the shoulder
+  deltoid_anterior: {from: [clavicle, scapula], to: [humerus]}
+  deltoid_lateral: {from: [scapula], to: [humerus]}
+  deltoid_posterior: {from: [scapula], to: [humerus]}
+  pectoralis_major_clavicular: {from: [clavicle], to: [humerus]}
+  pectoralis_major_sternocostal: {from: [sternum, costal_cartilage], to: [humerus]}
+  pectoralis_major_abdominal: {from: [costal_cartilage], to: [humerus]}
+  pectoralis_minor: {from: [ribs], to: [scapula]}
+  latissimus_dorsi: {from: [thoracolumbar_fascia, hip_bone, ribs], to: [humerus]}
+  teres_major: {from: [scapula], to: [humerus]}
+  teres_minor: {from: [scapula], to: [humerus]}
+  infraspinatus: {from: [scapula], to: [humerus]}
+  supraspinatus: {from: [scapula], to: [humerus]}
+  subscapularis: {from: [scapula], to: [humerus]}
+  serratus_anterior: {from: [ribs], to: [scapula]}
+  trapezius_upper: {from: [skull, cervical_vertebrae], to: [clavicle]}
+  trapezius_middle: {from: [thoracic_vertebrae], to: [scapula, clavicle]}
+  trapezius_lower: {from: [thoracic_vertebrae], to: [scapula]}
+  rhomboids: {from: [thoracic_vertebrae], to: [scapula]}
+  levator_scapulae: {from: [cervical_vertebrae], to: [scapula]}
   # the leg
   gastrocnemius_medial: {from: [femur], to: [calcaneal_tendon]}
   gastrocnemius_lateral: {from: [femur], to: [calcaneal_tendon]}
@@ -43,6 +67,31 @@ ends:
   gracilis: {from: [hip_bone], to: [tibia]}
   sartorius: {from: [hip_bone], to: [tibia]}
   adductor_magnus: {from: [hip_bone], to: [femur]}
+  tibialis_posterior: {from: [tibia, fibula], to: [foot_bones]}
+  flexor_digitorum_longus: {from: [tibia], to: [foot_bones]}
+  flexor_hallucis_longus: {from: [fibula], to: [foot_bones]}
+  tibialis_anterior: {from: [tibia], to: [foot_bones]}
+  extensor_digitorum_longus: {from: [tibia, fibula], to: [foot_bones]}
+  extensor_hallucis_longus: {from: [fibula], to: [foot_bones]}
+  fibularis_longus: {from: [fibula], to: [foot_bones]}
+  fibularis_brevis: {from: [fibula], to: [foot_bones]}
+  # the hip and the front of the thigh
+  gluteus_maximus: {from: [sacrum, hip_bone], to: [femur, iliotibial_tract]}
+  gluteus_medius: {from: [hip_bone], to: [femur]}
+  gluteus_minimus: {from: [hip_bone], to: [femur]}
+  tensor_fasciae_latae: {from: [hip_bone], to: [iliotibial_tract]}
+  piriformis: {from: [sacrum], to: [femur]}
+  deep_hip_rotators: {from: [hip_bone], to: [femur]}
+  iliacus: {from: [hip_bone], to: [femur]}
+  psoas_major: {from: [lumbar_vertebrae, thoracic_vertebrae], to: [femur]}
+  pectineus: {from: [hip_bone], to: [femur]}
+  adductor_longus: {from: [hip_bone], to: [femur]}
+  adductor_brevis: {from: [hip_bone], to: [femur]}
+  rectus_femoris: {from: [hip_bone], to: [patella]}
+  vastus_lateralis: {from: [femur], to: [patella]}
+  vastus_medialis: {from: [femur], to: [patella]}
+  vastus_intermedius: {from: [femur], to: [patella]}
+  iliotibial_tract: {from: [hip_bone], to: [tibia]}
 
 # Sleeves of deep fascia round the muscles of a segment (pipeline/tissue/wrap.py), from one share of the way between two
 # joints to another, their rims held to the bone. The figure has none: assumed, never shown, and there only to hold the
@@ -50,14 +99,23 @@ ends:
 wraps:
   upper_arm: {along: [upper_arm, forearm], from: 0.25, to: 0.86, bone: humerus}
 
-# The poses each region is judged by, chosen on 2026-12-28 before any weight or shape was fitted (ADR 46). Angles as in
+# The regions, each worked out as one: `soft` muscles and tendons whole, all of them that touch where it bends, round
+# the `bones` that carry them, with `wraps` from above. `turns` are what its poses are told by, in degrees as in
 # rig/motion/, on the right side, within what a body can take: a straight knee lets the foot up to 30, a bent one to 40.
-#   pilot  the poses the specification asks for (4.3)
+# The poses were chosen on 2026-12-28 before any weight or shape was fitted (ADR 46):
+#   pilot  the poses the specification asks for (4.3), `activation` the shares of a full one they are asked with
 #   fit    what weights and shapes may be fitted to
 #   held   kept back until the last check, no neighbours of those above
-# `clips` are kept back as whole movements: nothing is fitted to them or to their like.
-cases:
+regions:
   arm:
+    soft: [biceps_brachii_long, biceps_brachii_short, coracobrachialis, brachialis, triceps_long, triceps_lateral,
+           triceps_medial, anconeus, brachioradialis, pronator_teres, supinator, extensor_carpi_radialis_longus,
+           extensor_carpi_radialis_brevis, flexor_carpi_radialis, palmaris_longus, flexor_carpi_ulnaris,
+           flexor_digitorum_superficialis, extensor_digitorum, extensor_carpi_ulnaris, flexor_digitorum_profundus,
+           flexor_pollicis_longus, pronator_quadratus, thumb_extensors]
+    bones: [scapula, humerus, radius, ulna, hand_bones]
+    wraps: [upper_arm]
+    side: 0.008  # metres, cubes of the cages
     turns: [forearm.flexion, radius.supination]
     pilot: [[-8, 0], [31.5, 0], [71, 0], [110.5, 0], [150, 0]]
     activation: [0, 0.5, 1]
@@ -66,9 +124,51 @@ cases:
           [0, -160], [30, -160], [60, -160], [90, -160], [120, -160], [150, -160]]
     held: [[45, -40], [75, -120], [105, -40], [135, -120], [135, 0]]
   leg:
+    soft: [gastrocnemius_medial, gastrocnemius_lateral, soleus, calcaneal_tendon, popliteus, biceps_femoris_long,
+           biceps_femoris_short, semitendinosus, semimembranosus, gracilis, sartorius, adductor_magnus]
+    bones: [hip_bone, femur, tibia, fibula, foot_bones]
+    wraps: []
+    side: 0.008
     turns: [shin.flexion, foot.dorsiflexion]
     pilot: [[0, -60], [0, 0], [0, 30], [80, -60], [80, 0], [80, 40], [160, -60], [160, 0], [160, 40]]
-    fit: [[0, -60], [0, 0], [0, 30], [40, -60], [40, 0], [40, 40], [80, -60], [80, 0], [80, 40],
+    activation: [0]
+    fit: [[0, -60], [0, 30], [40, -60], [40, 0], [40, 40], [80, -60], [80, 0], [80, 40],
           [120, -60], [120, 0], [120, 40], [160, -60], [160, 0], [160, 40]]
     held: [[20, -30], [60, 20], [100, -30], [140, 20]]
-  clips: [squat, chin_up, box_pike_push_up, kick_up, wall_handstand_push_up, wall_walk]
+  # Chosen the same day, before anything of them was worked out: from the ranges of rig/limits.yaml, a pose at a time that
+  # single turns and their mixtures reach.
+  shoulder:
+    soft: [deltoid_anterior, deltoid_lateral, deltoid_posterior, pectoralis_major_clavicular,
+           pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_minor, latissimus_dorsi, teres_major,
+           teres_minor, infraspinatus, supraspinatus, subscapularis, serratus_anterior, trapezius_upper,
+           trapezius_middle, trapezius_lower, rhomboids, levator_scapulae, biceps_brachii_long, biceps_brachii_short,
+           coracobrachialis, triceps_long, triceps_lateral, triceps_medial, brachialis]
+    bones: [scapula, clavicle, humerus, ulna, radius, ribs, costal_cartilage, sternum, thoracic_vertebrae,
+            cervical_vertebrae, skull, hip_bone, thoracolumbar_fascia]
+    still: {thoracolumbar_fascia: spine_01}  # soft, but it stays where it is in all of these poses: taken as a bone
+    wraps: []
+    side: 0.010
+    turns: [upper_arm.flexion, upper_arm.abduction, upper_arm.horizontal, upper_arm.rotation]
+    pilot: []
+    activation: []
+    fit: [[0, 45, 0, 0], [0, 90, 0, 0], [0, 130, 0, 30], [0, 165, 0, 50], [45, 0, 0, 0], [90, 0, 0, 0], [130, 0, 0, 0],
+          [170, 0, 0, 0], [-40, 0, 0, 0], [-80, 0, 0, 0], [0, 90, 60, 0], [0, 90, -30, 0], [90, 0, 45, 0], [0, 0, 0, 60],
+          [0, 0, 0, -60], [0, 90, 0, 60], [0, 90, 0, -45], [90, 0, 0, 30], [90, 0, 0, -45]]
+    held: [[0, 70, 0, 20], [60, 0, 0, -20], [110, 0, 20, 0], [0, 110, -15, 30], [-60, 0, 0, 0]]
+  hip:
+    soft: [gluteus_maximus, gluteus_medius, gluteus_minimus, tensor_fasciae_latae, iliotibial_tract, piriformis,
+           deep_hip_rotators, iliacus, psoas_major, pectineus, adductor_longus, adductor_brevis, adductor_magnus,
+           gracilis, sartorius, rectus_femoris, vastus_lateralis, vastus_medialis, vastus_intermedius,
+           biceps_femoris_long, semitendinosus, semimembranosus]
+    bones: [hip_bone, sacrum, lumbar_vertebrae, thoracic_vertebrae, femur, patella, tibia, fibula]
+    wraps: []
+    side: 0.012
+    turns: [thigh.flexion, thigh.abduction, thigh.rotation]
+    pilot: []
+    activation: []
+    fit: [[45, 0, 0], [90, 0, 0], [120, 0, 0], [-25, 0, 0], [-50, 0, 0], [0, 30, 0], [0, 60, 0], [0, -20, 0],
+          [90, 45, 0], [90, 0, -40], [90, 0, 40], [45, 30, 30], [0, 0, 40], [0, 0, -40], [45, 0, -30]]
+    held: [[70, 20, 0], [105, 0, -20], [20, 45, 0], [-35, 0, 20]]
+
+# Whole movements that are kept back: nothing is fitted to them or to their like.
+held_clips: [squat, chin_up, box_pike_push_up, kick_up, wall_handstand_push_up, wall_walk]

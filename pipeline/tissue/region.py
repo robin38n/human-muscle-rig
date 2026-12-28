@@ -13,7 +13,7 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 from .. import meshops, pose, stretch
-from . import anatomy, apart, cage, cells, equilibrium, fibres, law, measure, touch, wrap
+from . import anatomy, cage, cells, equilibrium, fibres, law, measure, touch, wrap
 
 SIDE = 0.008  # metres, cubes of the cages
 # Pa and ratios to it; technical choices, none of them measured on this figure
@@ -21,8 +21,10 @@ MU = 1000.0  # shear stiffness of the muscle's matrix
 FIBRE = 5.0  # pull of the muscle's passive fibres
 TENDON_MATRIX, TENDON_FIBRE = 5.0, 200.0  # a tendon beside the muscle: far stiffer, yet not by the thousand of a body
 FASCIA, THICK = 300.0, 0.001  # shear stiffness beside the muscle's, and metres: a sleeve that hardly gives
-BULK = 60.0  # against a change of volume; 1 % of it costs what a shear of some 80 % does
-LOOSE = 0.05  # share of that which each tetrahedron keeps by itself
+BULK = 900.0  # against a change of volume; 1 % of it costs what a shear of three times the length does
+# share of that which each tetrahedron keeps by itself. With 60 and 0.05 single ones lost 17 % of their volume with the
+# elbow at 60 degrees (99th percentile) while every cube kept its own to 2 %; the limit is 8
+LOOSE = 0.4
 REACH = 0.0003  # metres from which on surfaces are pressed apart, less where they lie closer at rest
 CLEFT = 0.005  # metres to a second bone that moves by itself below which a point lies in the joint between them
 # metres to which such a bone may come to a point fixed to another in some pose. Less than CLEFT: the tip of the elbow
@@ -32,6 +34,9 @@ CLEAR = 0.012  # metres of a muscle that stay free between points fixed to bones
 # What a fibre between two fixed points is taken to be able to do over a region's poses: it shortens to this share of
 # its length at rest and lengthens to that many times it. A technical bound; beyond it the point is taken to slide
 SHORTEST, LONGEST = 0.5, 1.6
+# what the reference load shortens a muscle by beyond what its path does, as a share of that: so it pulls a little. One
+# that is just as long as its path has no tension that keeps it straight, and slid about for want of any
+TONE = 0.25
 LEAST = 0.5  # share of its length to which a muscle shortens by itself at most, r_min of specification 3.2
 # metres below which two surfaces count as not come apart at rest: the contact would begin at less than half of that,
 # and nothing but steps of its size would bring the bones on
@@ -39,11 +44,18 @@ TOUCHING = 0.00005
 BRIDGE = 0.03  # metres between two parts of a muscle up to which a tendon is taken to have been lost there
 
 
-def poses_of(case, *kinds):
-    """The poses of a region's case in rig/tissue.yaml, as in rig/motion/, on the right side."""
-    turns = [turn.split(".") for turn in case["turns"]]
-    return [{f"{joint}_r": {rotation: angle} for (joint, rotation), angle in zip(turns, angles)}
-            for kind in kinds for angles in case[kind]]  # fmt: skip
+def spec_of(turns, angles):
+    """A pose as in rig/motion/, on the right side: `turns` (joint.rotation) of a region by these angles."""
+    out = {}
+    for turn, angle in zip(turns, angles):
+        joint, rotation = turn.split(".")
+        out.setdefault(f"{joint}_r", {})[rotation] = angle
+    return out
+
+
+def poses_of(spec, *kinds):
+    """The poses of a region of rig/tissue.yaml."""
+    return [spec_of(spec["turns"], angles) for kind in kinds for angles in spec[kind]]
 
 
 @dataclass
@@ -54,11 +66,14 @@ class Region:
     half: anatomy.Half
     cages: dict
     fibres: dict
-    apart: apart.Apart
     unclear: dict = field(default_factory=dict)  # {(body, body): points whose contact is left out, as they still cross}
     bridges: dict = field(default_factory=dict)  # {structure: [metres of each gap a tendon was put into]}
     paths: dict = field(default_factory=dict)  # {structure: its path through its attachments (stretch.py)}
     wraps: list = field(default_factory=list)  # the sleeves of fascia, soft bodies after the muscles
+    turns: list = field(default_factory=list)  # joint.rotation of the angles its poses are told by
+    # {structure: the one whose path tells how far it shortens}: itself, or where it ends in another muscle's tendon and
+    # has no path of its own in the rig, that one
+    along: dict = field(default_factory=dict)
 
     def matrices(self, spec):
         """What takes the region's bones from rest to a pose given as in rig/motion/."""
@@ -71,21 +86,28 @@ class Region:
         skeleton = self.half.skeleton
         q = pose.Motion(skeleton, []).solve(spec)
         ratio = stretch.ratios(skeleton, self.paths, q)
-        fleshy = {name: max(self.fibres[name].fleshy, 1e-3) for name in self.paths}
-        return {n: float(np.clip(1 - (1 - ratio[n]) / fleshy[n], LEAST, 1.0)) for n in self.paths}
+        fleshy = {name: max(self.fibres[name].fleshy, 1e-3) for name in self.along}
+        short = {n: max(1 - ratio[of], 0.0) * (1 + TONE) for n, of in self.along.items()}
+        return {n: float(max(1 - short[n] / fleshy[n], LEAST)) for n in short}
 
-    def along(self, spec, load="passive"):
-        """The path (`System.follow`) through the poses `spec(s)`. `load`: "passive", nothing shortens by itself;
-        "reference" (`reference`); or an activation from 0 to 1 by which every muscle's flesh shortens towards LEAST."""
+    def shortened(self, spec, load):
+        """{structure: the share of its length its flesh is shortened to} in a pose. `load`: "passive", nothing shortens
+        by itself; "reference" (`reference`); or an activation from 0 to 1, by which all of it shortens towards
+        LEAST."""
+        if load == "passive":
+            return dict.fromkeys(self.names, 1.0)
+        return self.reference(spec) if load == "reference" else dict.fromkeys(self.names, 1 - load * (1 - LEAST))
 
-        def there(s):
-            T = self.matrices(spec(s))
-            if load == "passive":
-                return T
-            r = self.reference(spec(s)) if load == "reference" else dict.fromkeys(self.names, 1 - load * (1 - LEAST))
-            return T, self.shapes(r)
+    def way(self, here, there):
+        """The path (`System.follow`) from one place (angles by `turns`, load) to another: straight between the
+        angles, and between what either load shortens the muscles to."""
 
-        return there
+        def at(q):
+            spec = spec_of(self.turns, [(1 - q) * a + q * b for a, b in zip(here[0], there[0])])
+            r, r1 = self.shortened(spec, here[1]), self.shortened(spec, there[1])
+            return self.matrices(spec), self.shapes({n: (1 - q) * r.get(n, 1.0) + q * r1.get(n, 1.0) for n in r | r1})
+
+        return at
 
     def shapes(self, r):
         """(S, a) of the elements with the muscles shortened to the shares `r` {structure: 0 to 1} of their length."""
@@ -174,7 +196,7 @@ def _lasting(half, V, ends, placed):
     that lies on its bone down to the joint is fixed to it only further up, and slides below (specification 2.3)."""
     out = {end: dict(own) for end, own in ends.items()}
     for end, other in (("from", "to"), ("to", "from")):
-        far = [(name, points) for name, points in out[other].items() if name in half.bones]
+        far = [(name, points) for name, points in out[other].items() if name in placed]
         if not far:
             continue  # joined to another muscle there, which goes along
         anchor = np.concatenate([V[points] for _, points in far])
@@ -182,7 +204,7 @@ def _lasting(half, V, ends, placed):
                    for name, points in far]  # fmt: skip
         moved = np.concatenate(carried, axis=1).mean(1)
         for name, points in list(out[end].items()):
-            if name not in half.bones:
+            if name not in placed:
                 continue
             T = placed[name]
             way = np.einsum("qij,nj->qni", T[:, :3, :3], V[points]) + T[:, None, :3, 3] - moved[:, None]
@@ -238,6 +260,34 @@ def _bridged(V, F, ends, step):
     return np.concatenate(places) if places else np.empty((0, 3)), gaps
 
 
+def fixed(half, names, bones, poses=()):
+    """What a region's muscles are joined to, for its poses (as in rig/motion/): ({structure: its ends}, {(structure,
+    point): the bodies it is joined to or lies with in a joint}, {(structure, point): the bones of that joint})."""
+    table = anatomy.table()["ends"]
+    matrices = [half.bone_matrices(bones, pose.matrices(half.skeleton, spec)) for spec in ({}, *poses)]
+    placed = {name: np.array([T[b] for T in matrices]) for b, name in enumerate(bones)}
+    ends, joined, between = {}, {}, {}
+    for name in names:
+        V = half.soft[name][0]
+        lasting = _lasting(half, V, anatomy.ends(half, name, table[name]), placed)
+        ends[name] = _cleared(half, V, lasting, bones, placed)
+        for partner, at in (item for own in ends[name].values() for item in own.items()):
+            if partner not in bones and partner not in names:
+                continue
+            for p in at:
+                joined.setdefault((name, int(p)), set()).add(partner)
+            if partner in half.soft:  # and what of the partner lies on it
+                its = half.soft[partner][0]
+                near = anatomy.away(its, *half.soft[name]) < stretch.CONTACT
+                near &= cKDTree(V[at]).query(its)[0] < CLEAR
+                for p in np.flatnonzero(near):
+                    joined.setdefault((partner, int(p)), set()).add(name)
+        for p, own in _in_joints(half, V, bones).items():
+            joined.setdefault((name, p), set()).update(own)
+            between[name, p] = own
+    return ends, joined, between
+
+
 def _loose(system, names):
     """The bodies of which a part hangs on nothing: neither on a bone nor on another body."""
     corners = system.cells.corners
@@ -250,10 +300,12 @@ def _loose(system, names):
     return [name for name, own in zip(names, system.of_soft) if np.isin(piece[own], free).any()]
 
 
-def build(half, names, frame, poses=(), paths=None, wraps=(), side=SIDE, log=print):
+def build(half, names, frame, poses=(), paths=None, wraps=(), turns=(), side=SIDE, log=print, before=None):
     """The Region of these soft structures round the bones `frame` (structure ids), to be moved through `poses` (as in
     rig/motion/), which say how far a muscle has to give between its ends. `paths`: {structure id with its side: path}
-    of the model (stretch.py), for the reference load. `wraps`: names of the sleeves in rig/tissue.yaml."""
+    of the model (stretch.py), for the reference load. `wraps`: names of the sleeves in rig/tissue.yaml; `turns`: what
+    its poses will be told by; `before`: the half before its muscles were moved apart (rest.py), which says where they
+    lie on what."""
     table = anatomy.table()["ends"]
     bones = [part for name in frame for part in half.parts(name)]
     sleeves = {}
@@ -268,30 +320,13 @@ def build(half, names, frame, poses=(), paths=None, wraps=(), side=SIDE, log=pri
     starts = np.cumsum([0, *(len(V) for V, _ in meshes)])
     V, body = np.concatenate([V for V, _ in meshes]), np.repeat(np.arange(len(meshes)), np.diff(starts))
     F = np.concatenate([F + s for (_, F), s in zip(meshes, starts)])
-
-    matrices = [half.bone_matrices(bones, pose.matrices(half.skeleton, spec)) for spec in ({}, *poses)]
-    placed = {name: np.array([T[b] for T in matrices]) for b, name in enumerate(bones)}
-    ends, tied, unclear, every = {}, [set() for _ in V], {}, [*softs_, *bones]
-    for name in names:
-        its = half.soft[name][0]
-        ends[name] = _cleared(
-            half, its, _lasting(half, its, anatomy.ends(half, name, table[name]), placed), bones, placed
-        )
-        for partner, at in (item for own in ends[name].values() for item in own.items() if item[0] in number):
-            for p in at:
-                tied[starts[number[name]] + p].add(number[partner])
-            if partner in half.soft:  # and what of the partner lies on it
-                its = half.soft[partner][0]
-                near = anatomy.away(its, *half.soft[name]) < stretch.CONTACT
-                near &= cKDTree(half.soft[name][0][at]).query(its)[0] < CLEAR
-                for p in np.flatnonzero(near):
-                    tied[starts[number[partner]] + p].add(number[name])
-
-    soft_points = starts[len(names)]
-    for p, own in _in_joints(half, V[:soft_points], bones).items():
-        for name in own:
-            tied[p].add(number[name])
-            unclear.setdefault(tuple(sorted((every[body[p]], name))), set()).add(p)
+    ends, joined, between = fixed(before or half, names, bones, poses)
+    tied, unclear, every = [set() for _ in V], {}, [*softs_, *bones]
+    for (name, p), others in joined.items():
+        tied[starts[number[name]] + p].update(number[other] for other in others)
+    for (name, p), own in between.items():
+        for bone in own:
+            unclear.setdefault(tuple(sorted((name, bone))), set()).add(int(starts[number[name]] + p))
 
     def surfaces(X, reach):
         bond = np.full((len(V), touch.TIES), -1)
@@ -301,8 +336,7 @@ def build(half, names, frame, poses=(), paths=None, wraps=(), side=SIDE, log=pri
         return touch.Surfaces.of(X, F, body, body >= len(softs_), bond, np.broadcast_to(reach, len(V)))
 
     on = surfaces(V, REACH)
-    made = apart.separate(V, on)
-    left = measure.crossings(on, made.V)
+    left = measure.crossings(on, V)
     for edge, face in left:  # what does not come apart is not asked for contact, and is named
         ours, theirs = on.edges[edge], on.faces[face]
         a, b = int(body[ours[0]]), int(body[theirs[0]])
@@ -312,8 +346,8 @@ def build(half, names, frame, poses=(), paths=None, wraps=(), side=SIDE, log=pri
             tied[p].add(b)
         for p in theirs:
             tied[p].add(a)
-    for kind, pairs in zip((touch.FACE, touch.EDGE), touch.near(on, made.V, TOUCHING)[:2]):
-        for pair in pairs[touch.distances(kind, made.V, pairs) < TOUCHING]:
+    for kind, pairs in zip((touch.FACE, touch.EDGE), touch.near(on, V, TOUCHING)[:2]):
+        for pair in pairs[touch.distances(kind, V, pairs) < TOUCHING]:
             ours, theirs = (pair[:1], pair[1:]) if kind == touch.FACE else (pair[:2], pair[2:])
             a, b = int(body[ours[0]]), int(body[theirs[0]])
             unclear.setdefault(tuple(sorted((every[a], every[b]))), set()).update(pair.tolist())
@@ -321,11 +355,10 @@ def build(half, names, frame, poses=(), paths=None, wraps=(), side=SIDE, log=pri
                 tied[p].add(b)
             for p in theirs:
                 tied[p].add(a)
-    on = surfaces(made.V, REACH)
+    on = surfaces(V, REACH)
     own = [p for p in range(len(V)) if body[p] < len(softs_)]
-    log(f"{len(names)} soft bodies, {len(bones)} bones: {made.before} crossings at rest, {len(left)} left; "
-        f"moved by {np.linalg.norm(made.V - V, axis=1)[own].mean() * 1e3:.2f} mm in the mean")  # fmt: skip
-    reach = _closest(on, made.V, REACH)
+    log(f"{len(names)} soft bodies, {len(bones)} bones, {len(left)} crossings at rest")
+    reach = _closest(on, V, REACH)
     wide = np.percentile(reach[own] * 1e3, [5, 25, 50])
     log(f"contact begins at {wide[0]:.2f}, {wide[1]:.2f} and {wide[2]:.2f} mm (5, 25, 50 % of the points)")
 
@@ -333,7 +366,7 @@ def build(half, names, frame, poses=(), paths=None, wraps=(), side=SIDE, log=pri
     for name in names:
         k = number[name]
         at = slice(starts[k], starts[k + 1])
-        X = made.V[at]
+        X = V[at]
         try:
             also, gaps = _bridged(X, half.soft[name][1], ends[name], side / (2 * cage.FINE))
         except ValueError as problem:
@@ -357,7 +390,7 @@ def build(half, names, frame, poses=(), paths=None, wraps=(), side=SIDE, log=pri
     for name, (_, F_, rim) in sleeves.items():
         at = slice(starts[number[name]], starts[number[name] + 1])
         bone = number[half.parts(anatomy.table()["wraps"][name]["bone"])[0]] - len(softs_)
-        softs.append(equilibrium.thin(name, made.V[at], F_, THICK, FASCIA * MU, np.where(rim, bone, -1), on.tied[at]))
+        softs.append(equilibrium.thin(name, V[at], F_, THICK, FASCIA * MU, np.where(rim, bone, -1), on.tied[at]))
     glue, first = [], np.cumsum([0, *(len(s.cells.X) for s in softs)])
     for name in names:
         for partner, points in (item for own in ends[name].values() for item in own.items()):
@@ -381,4 +414,7 @@ def build(half, names, frame, poses=(), paths=None, wraps=(), side=SIDE, log=pri
         raise ValueError(f"a part of {', '.join(hanging)} is fixed to nothing")
     unclear = {k: sorted(v) for k, v in unclear.items()}
     paths = {name: paths[f"{name}_r"] for name in names if f"{name}_r" in (paths or {})}
-    return Region(system, names, bones, half, cages, ways, made, unclear, bridges, paths, list(sleeves))
+    along = {n: next((q for q in (n, *table[n]["to"], *table[n]["from"]) if q in paths), None) for n in names}
+    along = {n: of for n, of in along.items() if of}
+    return Region(system, names, bones, half, cages, ways, unclear, bridges, paths, list(sleeves),
+                  list(turns), along)  # fmt: skip

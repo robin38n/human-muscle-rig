@@ -16,14 +16,15 @@ Skinning keeps no volume and knows no neighbour. Today's right side, in the pose
 ## How
 
 - **Cages** (`cage.py`): the cubes of one lattice round each muscle, cut into tetrahedra of one shape, so none is flat; each counts with the tissue that fills it. The visible points ride in them with shares that are never negative. Parts that a cube holds without joining them get nodes of their own.
-- **One start without overlap** (`apart.py`): the muscles are meshed 0.3 mm too wide and simplified to faces of some 9 mm, which cut through each other at rest. They are moved apart, 0.3 to 0.4 mm in the mean. What does not come apart is left out of the contact there and named (`Region.unclear`).
+- **One start without overlap** (`apart.py`, `rest.py`): the muscles are meshed 0.3 mm too wide and simplified to faces of some 9 mm, which cut through each other at rest. Those of all regions are moved apart together, as an app shows one surface at rest and a muscle may lie in two regions: 21,393 crossings become 2,880, by 0.45 mm in the mean. What does not come apart is left out of the contact there and named (`Region.unclear`).
 - **Ends** (`anatomy.py`): the bones a muscle is fixed to are chosen among those it lies on in the model. Its points there are bound to the bone by a stiff bond over their area. Fixing whole tetrahedra instead tied some to both bones of the elbow, and the bend stopped at 7. A point counts as fixed only where its distance from the other end stays between 0.5 and 1.6 of that at rest over the region's poses: a muscle that lies on its bone down to the joint slides there. Nor where a second bone comes nearer than 5 mm to it in any pose: a point of pronator teres on the humerus lay 13 mm below the joint, where the ulna swings to. The rim of an end is bound a hundred times softer than its core. Where a thin tendon was lost on the lattice (long head of the biceps, coracobrachialis) a strand bridges the 5 to 6 mm.
 - **Fibres** (`fibres.py`): the harmonic field between the two ends. Derived, not measured; unclear places pull and shorten nothing.
-- **Material** (`law.py`, `cells.py`): the reduced law of the specification with active shortening that keeps volume. The volume is held as the mean of each cube, with one pressure eliminated, as single linear tetrahedra lock.
+- **Material** (`law.py`, `cells.py`): the reduced law of the specification with active shortening that keeps volume. The volume is held as the mean of each cube, with one pressure eliminated, as single linear tetrahedra lock. One more pressure for each whole muscle holds what its visible surface encloses, which lost up to 3 % though every cube kept its own: the flat faces cut across them. The pull of a fibre begins softly over the first 2 % of its stretch, as a tendon's does.
 - **Fascia** (`sheet.py`, `wrap.py`): a shell with thickness that resists stretch and bending. The figure has no deep fascia of arm or thigh, and a muscle that shortened stood off the bone; a sleeve lies taut round the muscles of a segment, its rims held to the bone. It is assumed and never shown.
-- **Load:** passive, an activation from 0 to 1 for the pilots, or the declared reference load, by which each muscle shortens by itself as far as its path in the rig does. That keeps it taut; it says nothing of force.
+- **Load:** passive, an activation from 0 to 1 for the pilots, or the declared reference load, by which each muscle shortens by itself as far as its path in the rig does and a quarter more. That keeps it taut; it says nothing of force. One that ends in another's tendon goes along with that one.
 - **Contact** (`touch.py`): the logarithmic barrier between points and faces and between edges, on the visible surface itself, without friction. A step goes no further than nothing meets anywhere on its way, the bow of a turning bone included, and no tetrahedron loses more than 0.8 of its volume.
-- **Rest** (`equilibrium.py`, `fronts.py`): damped Newton steps along the pose. A place that is not reached is given back with the reason, never passed off as reached. A contact that is crushed between bones and bars every way may be given up; it is written down with bodies, angle and pressure (`System.given`), and no pose after it counts as passed.
+- **The way** (`solve.py`): each pose is reached from the nearest one reached before. A step moves the bones and the tissue as the stiffness answers; what it would run into is found first and kept apart by pushes that never pull, which made steps three times as long.
+- **Rest** (`equilibrium.py`, `fronts.py`): damped Newton steps, with as much of the exact stiffness as still has a factor. A place that is not reached is given back with the reason, never passed off as reached. A contact that is crushed between bones and bars every way may be given up; it is written down with bodies, angle and pressure (`System.given`), and no pose after it counts as passed.
 - **NumPy is the reference** of every step; `kernels.c` does the same where there is a compiler. The solver is the project's own Cholesky factor by nested dissection: 0.3 s for 30,000 unknowns where SciPy's SuperLU takes 7.8.
 
 Only ratios shape the tissue, as nothing but the bones drives it. Forces are therefore no estimate of what a muscle pulls.
@@ -33,7 +34,11 @@ Only ratios shape the tissue, as nothing but the bones drives it. Forces are the
 | shear stiffness `MU` | 1 kPa | technical choice | scales forces, not shapes |
 | passive fibre `FIBRE` | 5 MU | technical choice | how a lengthened muscle shares out its strain |
 | tendon `TENDON_MATRIX`, `TENDON_FIBRE` | 5 and 200 MU | technical choice, far softer than a body's | keeps tendons long; stiffer ones slow the solver |
-| volume `BULK`, `LOOSE` | 60 MU, 5 % of it | technical choice | lower keeps less volume, higher stiffens the bend |
+| volume `BULK`, `LOOSE` | 900 MU, 40 % of it for each tetrahedron | from the limit of 8 % for single elements, which 60 MU and 5 % failed at 17 % | higher makes rest slower to reach |
+| volume of a whole muscle `WHOLE` | 2 MPa | from the limit of 2 % | keeps it to 0.01 % |
+| toe of a fibre `TOE` | 2 % | technical choice, of the size known of tendons | a stiffness that comes at once keeps the solver going to and fro |
+| contact `CONTACT` | 200 kPa | from a mirror image that has to rest alike within 0.1 mm | with 20 it was 0.3 mm off |
+| tone `TONE` | a quarter | technical choice | how taut a shortened muscle is |
 | bond `BOND` | 1 GPa/m | from a pull of 100 kPa and 0.1 mm | how far an end slips |
 | reach of the contact `REACH` | 0.3 mm | what the muscles are meshed too wide | higher presses at rest |
 | cubes `SIDE` | 8 mm | technical choice | halved for the check of refinement |
@@ -54,15 +59,15 @@ Set on 2026-12-28, before anything was fitted, and not to be moved to pass. For 
 | halved cubes, halved steps, twice the steps, a wider region | surface 0.5 mm (95th percentile), reactions 5 % |
 | fibres that reach the end they lead to, calf | 99 % |
 
-The poses are `cases` in `rig/tissue.yaml`: those of the two pilots, those that weights and shapes may be fitted to, and some kept back until the last check, with six whole movements.
+The poses stand with their `regions` in `rig/tissue.yaml`: those of the two pilots, those that weights and shapes may be fitted to, and some kept back until the last check, with six whole movements.
 
 ## State
 
 Brought up to date with each commit of the branch.
 
 - **Holds in tests:** rigid motion, shear of a distorted patch, a cylinder's bulge, two springs in a row, the field of a straight block, a swinging bone, a gap too narrow, a mirror image, a step through a surface and through an inside-out element.
-- **First region:** the arm, 19 muscles on 31 bones and a sleeve of fascia. Under the reference load the elbow is at rest at 31.5, 45 and 60 degrees with no contact given up, and at 71 with one; its ends lie within 0.01 mm. The least volume at 60 is 97.4 % (pronator teres), 0.6 short of the limit, and the change of volume in single elements is still over its own.
+- **First region:** the arm, 23 muscles on 31 bones and a sleeve of fascia, at rest with the elbow at 30 and 60 degrees with no contact given up; every muscle keeps its volume within 0.02 %, and single elements theirs within 7 % (99th percentile of the worst muscle). Before that the volume was 2.6 % short.
 - **First fit:** weights and four shapes give the places held back within 1.1 to 1.8 mm (95th percentile), of 1.
-- **Open:** some 180 crossings of the arm at rest that do not come apart; thin forearm muscles come out up to 15 % smaller than on the lattice; few fibres of coracobrachialis and palmaris longus arrive; steps of a third of a degree make the bend slow, though one takes 0.3 s now.
-- **Next:** the whole bend of the elbow with its three activations, the knee, then weights, shapes, GLB and USDZ, the other regions and the female body.
+- **Open:** thin forearm muscles come out up to 15 % smaller than on the lattice; few fibres of coracobrachialis and palmaris longus arrive; a degree of a joint takes some 4 seconds, coming to rest at the end of a way another minute, most of it for slack muscles of the forearm that slide on each other.
+- **Next:** all poses of arm and leg, then weights, shapes, GLB and USDZ, shoulder, hip and the female body.
 - **Not checked:** RealityKit, which needs a Mac.
