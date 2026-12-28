@@ -90,7 +90,7 @@ paint(lat.cell, [214, 48, 38]);
 
 ```swift
 let root = try await Entity(contentsOf: usdzURL)
-let rig = root.findEntity(named: "Rig") as! ModelEntity      // one ModelEntity, one material per layer
+let rig = root.findEntity(named: "Rig") as! ModelEntity      // one ModelEntity, one material per entry of layers[]
 var model = rig.model!
 
 let texture = try await TextureResource(image: paletteImage,  // CGImage built with the formula above, sRGB

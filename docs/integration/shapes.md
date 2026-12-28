@@ -41,7 +41,7 @@ scene.traverse((o) => {
 
 three.js keeps every target for every vertex of a part, some 32 bytes each; with the limbs apart that is a few megabytes. The [viewer](../../viewer/src/engine/forms.ts) adds the shapes to the vertices itself instead and gives the graphics card none.
 
-**RealityKit (iOS 18, not checked: no Mac took part).** The USDZ holds them as `BlendShape` prims under each limb's mesh. The mapping is made once from the mesh, the weights set each frame:
+**RealityKit (iOS 18, not checked: no Mac took part).** The USDZ holds them as `BlendShape` prims under each limb's mesh. A limb should come as a part of the same `ModelEntity` with a material of its own, after those of the layers: give each the texture and the mask of its `with`. The mapping is made once from the mesh, the weights set each frame:
 
 ```swift
 let mapping = BlendShapeWeightsMapping(meshResource: rig.model!.mesh)
