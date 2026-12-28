@@ -28,9 +28,10 @@ RIM = 0.01
 # times the scale of the stress, the pressure of the contact where its distance is about half its reach. With 1 a
 # pressed pair came to within a hundredth of it, and a gap of a micrometre lets the bones move by 0.2 degrees at a time
 CONTACT = 20.0
-MOST_GIVEN = 3  # contacts given up on a path after which it ends: one draws the next after it
+MOST_GIVEN = 30  # contacts given up on a path after which it ends
+AFTER = 200  # Newton steps to come to rest again once one is given up
 GROWN = 1.5  # times the work of the best order of elimination from which on another one is looked for
-LEAST = 1e-4  # share of a path's step that is no longer halved
+LEAST = 2e-5  # share of a path's step that is no longer halved
 # unbalanced force with which a place on the way is left for the next, whatever the last move: nothing meets and no
 # element turns there either, but only the places asked for are at rest
 PASSING = 1e-2, None
@@ -432,7 +433,7 @@ class System:
             step = abs(ahead - s) * max(0.25, min(0.8 * share, 0.5))
             last = step < LEAST * abs(stop - start)  # the way is barred, however little is asked
             if yielding and firm and state is not None and self._give_up(s, P, D, bow, 0.0 if last else CRUSHED):
-                y, report = self.settle(x, T, s)
+                y, report = self.settle(x, T, s, AFTER)
                 if report.settled:
                     x, state, step = y, None, abs(ahead - s)
                     P = self.points(x, T)

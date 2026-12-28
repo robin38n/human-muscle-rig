@@ -1,0 +1,81 @@
+"""Weights and shapes found back from surfaces that were made with some, and the order of shape and skinning."""
+
+import numpy as np
+import pytest
+
+from pipeline import skin
+from pipeline.tissue import transfer
+
+from .test_tissue_equilibrium import box
+
+
+def _turn(degrees, about):
+    a = np.radians(degrees)
+    T = np.eye(4)
+    T[:3, :3] = [[1, 0, 0], [0, np.cos(a), -np.sin(a)], [0, np.sin(a), np.cos(a)]]
+    T[:3, 3] = about - T[:3, :3] @ about
+    return T
+
+
+def _limb():
+    """A bar along y over a joint at its middle: joints trunk, upper, lower and hand, which goes with lower."""
+    X, F = box([0.0, 0.0, 0.0], [0.04, 0.4, 0.04], (2, 20, 2))
+    joint, parents = np.array([0.02, 0.2, 0.02]), [-1, 0, 1, 2]
+    t = np.clip((0.26 - X[:, 1]) / 0.12, 0, 1)
+    W = np.zeros((len(X), 4))
+    W[:, 0], W[:, 1], W[:, 2] = 0.25 * (1 - t), 0.75 * (1 - t), t
+    W[X[:, 1] < 0.08] = [0, 0, 0.4, 0.6]
+    matrices = [np.stack([np.eye(4), np.eye(4), _turn(a, joint), _turn(a, joint)]) for a in (0, 30, 60, 90, 120)]
+    return X, F, W, parents, matrices
+
+
+def test_weights_are_found_back_and_joints_that_move_alike_keep_their_shares():
+    X, F, W, parents, matrices = _limb()
+    samples = [transfer.Sample(M, transfer.skinned(X, W, M)) for M in matrices]
+    assert transfer.groups(samples).tolist() == [0, 0, 1, 1]
+    start = W.copy()
+    moved = (X[:, 1] > 0.1) & (X[:, 1] < 0.3)
+    start[moved, 2] = 0.5
+    start[moved, 0], start[moved, 1] = 0.125, 0.375
+    found = transfer.fit_weights(X, F, start, samples, parents, smooth=1e-9, stay=1e-10, rounds=3000)
+    assert np.allclose(found.sum(1), 1) and found.min() >= 0 and ((found > 0).sum(1) <= skin.MAX_INFLUENCES).all()
+    off = max(np.linalg.norm(transfer.skinned(X, found, s.matrices) - s.Y, axis=1).max() for s in samples)
+    assert off < 1e-4
+    upper = moved & (found[:, :2].sum(1) > 1e-3)
+    assert np.allclose(found[upper, 0] / found[upper, :2].sum(1), 0.25)  # trunk and upper as they were to each other
+
+
+def test_a_point_that_a_bone_holds_keeps_to_its_joint():
+    X, F, W, parents, matrices = _limb()
+    samples = [transfer.Sample(M, transfer.skinned(X, W, M)) for M in matrices]
+    p = int(np.abs(X[:, 1] - 0.2).argmin())
+    found = transfer.fit_weights(X, F, W, samples, parents, fixed={p: 2})
+    assert found[p, 2:].sum() == pytest.approx(1)
+
+
+def test_shapes_make_up_for_what_the_weights_leave_and_interpolate_between_the_poses():
+    X, F, W, parents, matrices = _limb()
+    bump = np.zeros_like(X)
+    bump[:, 2] = 0.012 * np.exp(-(((X[:, 1] - 0.2) / 0.05) ** 2))
+    angles = np.array([[0.0], [30], [60], [90], [120]])
+    take = lambda a: (np.asarray(a) / 120) ** 2  # noqa: E731
+    samples = [transfer.Sample(M, transfer.skinned(X, W, M, take(a[0]) * bump)) for M, a in zip(matrices, angles)]
+    D, c = transfer.fit_shapes(X, W, samples, 1, np.ones(len(X)))
+    for s, own in zip(samples, c):
+        assert np.linalg.norm(transfer.skinned(X, W, s.matrices, np.tensordot(own, D, 1)) - s.Y, axis=1).max() < 1e-5
+    drive = transfer.Drive.of([("lower", "flexion")], angles, c, [0], [120])
+    assert np.allclose(drive(angles), c, atol=1e-9) and abs(drive([[0.0]])).max() < 1e-9
+    M = np.stack([np.eye(4), np.eye(4), _turn(75, [0.02, 0.2, 0.02]), _turn(75, [0.02, 0.2, 0.02])])
+    y = transfer.skinned(X, W, M, take(75) * bump)
+    assert np.linalg.norm(transfer.skinned(X, W, M, np.tensordot(drive([[75.0]])[0], D, 1)) - y, axis=1).max() < 3e-4
+    assert np.allclose(drive([[200.0]]), drive([[120.0]]))  # nothing is guessed beyond the range
+
+
+def test_a_shape_turns_with_the_joint_that_carries_its_point():
+    """A millimetre on a point of a joint turned by 90 degrees, taken by 0, a half and all (specification 4.4)."""
+    X, W, d = np.array([[0.02, 0.1, 0.02]]), np.array([[0.0, 1.0]]), np.array([[0.0, 0.0, 0.001]])
+    M = np.stack([np.eye(4), _turn(90, np.zeros(3))])
+    base = transfer.skinned(X, W, M)
+    for share in (0.0, 0.5, 1.0):
+        off = transfer.skinned(X, W, M, share * d) - base
+        assert np.linalg.norm(off - [0, -0.001 * share, 0]) <= 1e-5  # what pointed forward points down

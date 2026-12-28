@@ -32,7 +32,9 @@ CLEAR = 0.012  # metres of a muscle that stay free between points fixed to bones
 # its length at rest and lengthens to that many times it. A technical bound; beyond it the point is taken to slide
 SHORTEST, LONGEST = 0.5, 1.6
 LEAST = 0.5  # share of its length to which a muscle shortens by itself at most, r_min of specification 3.2
-TOUCHING = 0.00002  # metres below which two surfaces count as not come apart at rest
+# metres below which two surfaces count as not come apart at rest: the contact would begin at less than half of that,
+# and nothing but steps of its size would bring the bones on
+TOUCHING = 0.00005
 BRIDGE = 0.03  # metres between two parts of a muscle up to which a tendon is taken to have been lost there
 
 
