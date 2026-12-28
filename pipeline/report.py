@@ -489,11 +489,12 @@ def _listed(tests):
     return [*lines[:LINES], *([f"- … and {len(lines) - LINES} more"] if len(lines) > LINES else [])]
 
 
-def _pictured(changed, compared):
+def _pictured(changed, compared, broken):
     if not compared:
         return []
     most = ", ".join(f"{shot} ({who}) {share:.1%}" for share, who, shot in changed[: 2 * NAMES])
-    more = f": before beside after in pictures.html, most in {most}" if changed else ""
+    where = "before beside after in pictures.html, " if broken else ""
+    more = f": {where}most in {most}" if changed else ""
     return ["### Pictures", "", f"{len(changed)} of {compared} pictures changed{more}.", ""]
 
 
@@ -549,7 +550,7 @@ def written(told, changed, compared, against):
     if not told.worse and not told.better and not told.stopped:
         out += ["No example and no move measures differently by more than the noise of a build.", ""]
     out += ["### Tests that fail", "", *_listed(told.tests), ""] if told.tests else []
-    out += _pictured(changed, compared)
+    out += _pictured(changed, compared, broken)
     known = (
         [*_table(judged, _judged(told.known)), "", *_listed(told.known_tests)] if told.known or told.known_tests else []
     )

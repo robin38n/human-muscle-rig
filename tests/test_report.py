@@ -273,5 +273,8 @@ def test_pictures_that_changed_are_shown_before_beside_after(built):
     Image.fromarray(grey + 3).save(web / "noise.png")
     text, fails = told()
     assert not fails and "1 of 3 pictures changed" in text and "front (man) 25.0%" in text
+    assert "pictures.html" not in text and "pictures.html" in "".join(
+        report._pictured([(0.25, "man", "front")], 3, "1")
+    )
     page = (report.OUT / "pictures.html").read_text(encoding="utf-8")
     assert page.count("<figure>") == 1 and page.count("data:image/jpeg;base64,") == 3

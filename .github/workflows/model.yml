@@ -158,11 +158,11 @@ jobs:
       - if: env.SAME != 'true'
         run: uv run --no-sync python -m pipeline report --body both | tee "$GITHUB_STEP_SUMMARY"
       - id: pictures
-        if: ${{ !cancelled() && hashFiles('build/report/pictures.html') != '' }}
+        if: ${{ failure() && hashFiles('build/report/pictures.html') != '' }} # to find what broke
         uses: actions/upload-artifact@v7
         with:
           path: build/report/pictures.html
           archive: false
           retention-days: 14
-      - if: ${{ !cancelled() && steps.pictures.outputs.artifact-url != '' }}
+      - if: ${{ failure() && steps.pictures.outputs.artifact-url != '' }}
         run: echo "**[pictures.html](${{ steps.pictures.outputs.artifact-url }})** - before beside after" >> "$GITHUB_STEP_SUMMARY"
