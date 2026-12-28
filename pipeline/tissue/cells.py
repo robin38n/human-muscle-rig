@@ -153,7 +153,7 @@ def reference(cells, x, project=True):
 @functools.cache
 def _kernel():
     real, whole = native.REALS, native.WHOLES
-    given = [real, whole, whole, *10 * [real], *3 * [native.REAL], native.WHOLE, native.WHOLE, ctypes.c_int]
+    given = [real, whole, whole, *10 * [real], *2 * [native.REAL], real, native.WHOLE, native.WHOLE, ctypes.c_int]
     return native.compiled("tissue/kernels", "cells", *given, *4 * [real])
 
 
@@ -171,11 +171,11 @@ def evaluate(cells, x, stiffness=True):
     energy, force = np.zeros(c), np.zeros((c, 24))
     K, exact = (np.zeros((c, 24, 24) if stiffness else (1, 1, 1)) for _ in range(2))
     mode = 3 if stiffness else 0
-    tets = np.ascontiguousarray(KUHN, np.int64)
+    tets, toes = np.ascontiguousarray(KUHN, np.int64), np.array(law.TOES)
 
     def run(part):
         kernel(x, cells.corners, tets, cells.inverse, cells.volume, cells.S, cells.a, cells.k, cells.bulk, cells.loose,
-               cells.firm, cells.lift, cells.lifts, SPARE, TOE, law.TOE, part.start, part.stop, mode, energy, force, K,
+               cells.firm, cells.lift, cells.lifts, SPARE, TOE, toes, part.start, part.stop, mode, energy, force, K,
                exact)  # fmt: skip
 
     parallel.tmap(run, parallel.runs(c, RUN))

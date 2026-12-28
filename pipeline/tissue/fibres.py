@@ -42,28 +42,53 @@ def _gradients(cage):
     return np.broadcast_to(one, (len(cage.corners), 6, 4, 3))
 
 
-def harmonic(cage, start, stop):
-    """The potential at the nodes with 0 at the nodes `start` and 1 at `stop`, and its gradient in every tetrahedron."""
+def _laplace(cage):
+    """(matrix of the harmonic field on a cage's nodes, the number of the connected part that each lies in)."""
     n, N, volume = len(cage.X), _gradients(cage), cage.filled
     cube, tet = np.nonzero(cage.kept)
     nodes = cage.corners[cube[:, None], cells.KUHN[tet]]
     part = np.einsum("t,tai,tbi->tab", volume[cube, tet], N[cube, tet], N[cube, tet])
     rows, columns = np.repeat(nodes, 4, 1).ravel(), np.tile(nodes, (1, 4)).ravel()
     K = sparse.csr_matrix((part.ravel(), (rows, columns)), shape=(n, n))
-    held = np.full(n, np.nan)
-    held[start], held[stop] = 0.0, 1.0
-    pieces = connected_components(K, directed=False)[1]
-    whole = np.isin(pieces, pieces[start]) & np.isin(pieces, pieces[stop])  # a part that has both ends
-    fixed = whole & ~np.isnan(held)
-    free = np.flatnonzero(whole & ~fixed)
-    phi = np.full(n, np.nan)
-    phi[fixed] = held[fixed]
+    return K, connected_components(K, directed=False)[1]
+
+
+def _between(K, held, within):
+    """The fields (n, f) at the nodes `within` that take the values `held`, nan where they are free; nan elsewhere."""
+    fixed = within & ~np.isnan(held[:, 0])
+    free, known, out = np.flatnonzero(within & ~fixed), np.flatnonzero(fixed), np.full(held.shape, np.nan)
+    out[known] = held[known]
     if len(free):
-        known = np.flatnonzero(fixed)
-        phi[free] = splu(K[free][:, free].tocsc()).solve(-(K[free][:, known] @ phi[known]))
+        out[free] = splu(K[free][:, free].tocsc()).solve(-(K[free][:, known] @ out[known]))
+    return out
+
+
+def harmonic(cage, start, stop):
+    """The potential at the nodes with 0 at the nodes `start` and 1 at `stop`, and its gradient in every tetrahedron."""
+    (K, pieces), held = _laplace(cage), np.full((len(cage.X), 1), np.nan)
+    held[start], held[stop] = 0.0, 1.0
+    whole = np.isin(pieces, pieces[start]) & np.isin(pieces, pieces[stop])  # a part that has both ends
+    phi = _between(K, held, whole)[:, 0]
+    cube, tet = np.nonzero(cage.kept)
+    nodes = cage.corners[cube[:, None], cells.KUHN[tet]]
     gradient = np.zeros((*cage.kept.shape, 3))
-    gradient[cube, tet] = np.nan_to_num(np.einsum("ta,tai->ti", phi[nodes], N[cube, tet]))
+    gradient[cube, tet] = np.nan_to_num(np.einsum("ta,tai->ti", phi[nodes], _gradients(cage)[cube, tet]))
     return phi, gradient
+
+
+def shares(cage, sets):
+    """Of an end that is fixed in several places, sets of nodes, how much of each element (c, 6) belongs to each of
+    them: the harmonic fields that are 1 on the one and 0 on the others. They add up to 1."""
+    if len(sets) == 1:
+        return [np.ones(cage.kept.shape)]
+    (K, pieces), held = _laplace(cage), np.full((len(cage.X), len(sets)), np.nan)
+    held[np.concatenate(sets)] = 0.0
+    for k, nodes in enumerate(sets):
+        held[nodes, k] = 1.0
+    field = np.nan_to_num(_between(K, held, np.isin(pieces, pieces[np.concatenate(sets)])))
+    field[field.sum(1) == 0] = 1.0  # a part that lies at none of them belongs to all alike
+    field /= field.sum(1, keepdims=True)
+    return list(np.moveaxis(field[np.maximum(cage.corners, 0)][:, cells.KUHN].mean(2), -1, 0))
 
 
 def _sections(phi, flow):

@@ -127,7 +127,7 @@ static void add_tet(const double *A, double v, const double (*N)[3], const int64
    `exact` the other */
 void cells(const double *x, const int64_t *corners, const int64_t *tets, const double *inverse, const double *volume,
            const double *S, const double *a, const double *k, const double *bulk, const double *loose,
-           const double *firm, const double *lift, const double *lifts, double spare, double after, double toe,
+           const double *firm, const double *lift, const double *lifts, double spare, double after, const double *toes,
            int64_t from, int64_t to, int mode, double *energy, double *force, double *stiffness, double *exact)
 {
     for (int64_t c = from; c < to; c++) {
@@ -206,7 +206,7 @@ void cells(const double *x, const int64_t *corners, const int64_t *tets, const d
             }
             for (int n = 0; n < 2; n++) {
                 const double *own_a = a + 3 * (2 * (6 * c + t) + n);
-                double stiff = k[2 * (6 * c + t) + n], y[3], ya[9], D[9];
+                double stiff = k[2 * (6 * c + t) + n], toe = toes[n], y[3], ya[9], D[9];
                 if (stiff <= 0)
                     continue;
                 for (int i = 0; i < 3; i++)

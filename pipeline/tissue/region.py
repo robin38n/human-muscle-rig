@@ -20,7 +20,9 @@ SIDE = 0.008  # metres, cubes of the cages
 # Pa and ratios to it; technical choices, none of them measured on this figure
 MU = 1000.0  # shear stiffness of the muscle's matrix
 FIBRE = 5.0  # pull of the muscle's passive fibres
-TENDON_MATRIX, TENDON_FIBRE = 5.0, 200.0  # a tendon beside the muscle: far stiffer, yet not by the thousand of a body
+# a tendon beside the muscle: far stiffer, yet not by the many thousand of a body. With 200 that of the calf gave 3.5 %,
+# a centimetre, to the tone of its muscles; with 1000 it keeps its length within 0.5 %, and 2000 changes nothing more
+TENDON_MATRIX, TENDON_FIBRE = 5.0, 1000.0
 FASCIA, THICK = 300.0, 0.001  # shear stiffness beside the muscle's, and metres: a sleeve that hardly gives
 BULK = 900.0  # against a change of volume; 1 % of it costs what a shear of three times the length does
 # Shares of that which each tetrahedron keeps by itself: of any change, and of what goes beyond cells.SPARE. With 0.4
@@ -71,7 +73,9 @@ class Region:
     wraps: list = field(default_factory=list)  # the sleeves of fascia, soft bodies after the muscles
     turns: list = field(default_factory=list)  # joint.rotation of the angles its poses are told by
     evens: dict = field(default_factory=dict)  # {structure: its fibres.Even}
-    held: dict = field(default_factory=dict)  # {structure: (the numbers of the bones at its origin, at its insertion)}
+    # {structure: (its origin, its insertion)}, each [(the numbers of bones it is fixed to, the share (c, 6) that this
+    # place has of each element)], a place for all bones that move alike
+    held: dict = field(default_factory=dict)
     active: list = field(default_factory=list)  # the structures that an activation shortens
     joints: list = field(default_factory=list)  # [(bone, bone)] by number, of those that come near each other
 
@@ -98,14 +102,18 @@ class Region:
         return np.ones((int(self.system.first_cell[len(self.names)]), 6))
 
     def reference(self, x, angles):
-        """`none` under the declared reference load, in a pose and with the nodes at x: every fibre of a muscle between
-        bones that are turned against each other is by itself TONE shorter than it is there, and never longer than at
-        rest. So a muscle whose ends come together stays taut and does not crumple. That is an assumption for the form:
-        no activation is measured or meant."""
+        """`none` under the declared reference load, in a pose and with the nodes at x: every fibre between bones that
+        are turned against each other is by itself TONE shorter than it is there, and never longer than at rest. So a
+        muscle whose ends come together stays taut and does not crumple. That is an assumption for the form: no
+        activation is measured or meant. A muscle that is fixed to several bones wakes only as far as each of its fibres
+        belongs to those that turn: soleus sleeps as the knee bends, though plantaris, a part of it here, comes from the
+        femur."""
         s, out, R = self.system, self.none(), self.matrices(angles)[:, :3, :3]
         for k, name in enumerate(self.names):
-            turned = min(_apart(R, *self.held[name]) / WAKING, 1.0)
-            if turned < 1e-6:
+            ones, others = self.held[name]
+            turned = sum(a * b * _apart(R, one, other) for one, a in ones for other, b in others)
+            turned = np.minimum(turned / WAKING, 1.0)
+            if np.max(turned) < 1e-6:
                 continue
             at = slice(s.first_cell[k], s.first_cell[k + 1])
             F = cells.gradients(s.cells, x, at)
@@ -203,9 +211,10 @@ def _material(own, way, r=1.0):
     w, m = way.tendon, way.direction
     m = np.where(way.clear[..., None], m, [1.0, 0.0, 0.0])
     active = np.where(way.clear, r, 1.0)
-    S = law.matrix((1 - w) * MU, m, active) + (w * TENDON_MATRIX * MU)[..., None, None] * np.eye(3)
-    a = np.stack([m / active[..., None], m], axis=2)
     k = np.stack([(1 - w) * FIBRE * MU, w * TENDON_FIBRE * MU], axis=2) * way.clear[..., None]
+    taut, beside = law.tendon(m, k[..., 1])
+    S = law.matrix((1 - w) * MU, m, active) + (w * TENDON_MATRIX * MU)[..., None, None] * np.eye(3) + beside
+    a = np.stack([m / active[..., None], taut], axis=2)
     volume = np.maximum(own.filled.sum(1), 1e-300)
     mu = ((1 - w) + w * TENDON_MATRIX) * MU
     bulk = BULK * (own.filled * mu).sum(1) / volume
@@ -392,19 +401,30 @@ def fixed(half, names, bones, poses=()):
     return ends, joined, between
 
 
-def _held(half, names, bones):
-    """{structure: (the numbers of the `bones` at its origin, at its insertion)}. What ends in another muscle or a
-    tendon goes on to where that ends."""
+def _held(half, bones, alike, ends, cages):
+    """`Region.held` for the `ends` of some muscles, by the numbers of the `bones` that move `alike` (b,). What ends in
+    another muscle or a tendon goes on to where that ends."""
     table = anatomy.table()["ends"]
 
-    def at(name, end):
-        out = set()
-        for partner in table[name][end]:
-            out |= set(half.parts(partner)) or at(partner, end)
-        return out
+    def at(partner, end):
+        parts = half.parts(partner) or [partner]
+        found = {k for k, bone in enumerate(bones) if bone in parts}
+        return found or set().union(*(at(next_, end) for next_ in table.get(partner, {}).get(end, ())))
 
-    return {name: tuple([k for k, bone in enumerate(bones) if bone in at(name, end)] for end in ("from", "to"))
-            for name in names}  # fmt: skip
+    out = {}
+    for name, own in ends.items():
+        places = []
+        for end in ("from", "to"):
+            groups = {}
+            for partner, points in own[end].items():
+                held = at(partner, end)
+                group = groups.setdefault(tuple(sorted({int(alike[k]) for k in held})), (set(), []))
+                group[0].update(held)
+                group[1].append(cages[name].nodes[points].ravel())
+            shares = fibres.shares(cages[name], [np.unique(np.concatenate(nodes)) for _, nodes in groups.values()])
+            places.append([(sorted(held), share) for (held, _), share in zip(groups.values(), shares)])
+        out[name] = tuple(places)
+    return out
 
 
 def _loose(system, names):
@@ -546,6 +566,7 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         raise ValueError(f"a part of {', '.join(hanging)} is fixed to nothing")
     unclear = {k: sorted(v) for k, v in unclear.items()}
     evens = {name: fibres.Even(cages[name], ways[name]) for name in names}
-    held, joints = _held(half, names, bones), _joints(half, hard, [half.bone_matrices(hard, M) for M in placed])
+    held = _held(half, bones, anatomy.ways([half.bone_matrices(bones, M) for M in placed]), ends, cages)
+    joints = _joints(half, hard, [half.bone_matrices(hard, M) for M in placed])
     return Region(system, names, hard, half, cages, ways, unclear, bridges, list(sleeves), list(turns), evens, held,
                   list(active), joints)  # fmt: skip

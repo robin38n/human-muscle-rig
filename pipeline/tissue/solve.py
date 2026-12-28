@@ -72,7 +72,7 @@ SHAPING = {  # the numbers that the form at rest depends on: the others only say
     cage: ("FINE", "LEAST"),
     cells: ("SPARE", "TOE"),
     equilibrium: ("FORCE", "MOVE", "BOND", "RIM", "CONTACT", "WHOLE"),
-    law: ("TOE",),
+    law: ("TOE", "TAUT"),
     fibres: ("FAINT", "BINS", "BELLY", "TENDON", "ALONG", "ACROSS"),
     region: ("MU", "FIBRE", "TENDON_MATRIX", "TENDON_FIBRE", "FASCIA", "THICK", "BULK", "LOOSE", "FIRM", "REACH",
              "CLEFT", "CRUSH", "CLEAR", "SHUT", "SHORTEST", "LONGEST", "TONE", "WAKING", "LEAST", "TOUCHING",

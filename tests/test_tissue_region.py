@@ -28,8 +28,9 @@ def bar():
     bones = [equilibrium.Bone("low", *far), equilibrium.Bone("high", far[0] + [0.1, 0, 0], far[1])]
     soft = equilibrium.Soft("bar", V, F, body, own.nodes, own.share, own.cell, np.full(len(own.X), -1), bound)
     system = equilibrium.System([soft], bones, region.MU, region.REACH)
-    made = region.Region(system, ["bar"], ["low", "high"], None, {"bar": own}, {"bar": way},
-                         evens={"bar": fibres.Even(own, way)}, held={"bar": ([0], [1])}, active=["bar"])  # fmt: skip
+    evens, held = {"bar": fibres.Even(own, way)}, {"bar": ([([0], 1.0)], [([1], 1.0)])}
+    made = region.Region(system, ["bar"], ["low", "high"], None, {"bar": own}, {"bar": way}, evens=evens, held=held,
+                         active=["bar"])  # fmt: skip
 
     def matrices(angles):
         """The upper bone turns by the only angle; where the ends go is up to the path."""
@@ -103,8 +104,36 @@ def test_a_muscle_wakes_as_the_bones_at_its_ends_turn_against_each_other(bar):
 
 def test_what_ends_in_another_muscle_is_held_by_the_bones_that_this_one_goes_to():
     half = types.SimpleNamespace(parts=lambda name: [name] if name in ("scapula", "radius", "ulna", "humerus") else [])
-    held = region._held(half, ["biceps_brachii_short", "brachialis"], ["humerus", "scapula", "radius", "ulna"])
-    assert held == {"biceps_brachii_short": ([1], [2]), "brachialis": ([0], [3])}
+    one = types.SimpleNamespace(nodes=np.arange(12).reshape(3, 4), kept=np.ones((2, 6), bool))
+    ends = {"biceps_brachii_short": {"from": {"scapula": [0]}, "to": {"biceps_brachii_long": [1]}},
+            "brachialis": {"from": {"humerus": [0]}, "to": {"ulna": [2]}}}  # fmt: skip
+    bones = ["humerus", "scapula", "radius", "ulna"]
+    held = region._held(half, bones, np.arange(4), ends, dict.fromkeys(ends, one))
+    bones_of = {name: tuple([k for k, _ in place] for place in places) for name, places in held.items()}
+    assert bones_of == {"biceps_brachii_short": ([[1]], [[2]]), "brachialis": ([[0]], [[3]])}
+    assert all((share == 1).all() for places in held.values() for place in places for _, share in place)
+
+
+def test_only_the_fibres_that_come_from_the_bone_that_turns_wake(bar, monkeypatch):
+    box_, V = bar.cages["bar"], bar.system.softs[0].V
+    low, high = np.flatnonzero(V[:, 1] < 0.001), np.flatnonzero(V[:, 1] > LONG - 0.001)
+    side = low[V[low, 0] < 0], low[V[low, 0] > 0]
+    ends = {"bar": {"from": {"still": side[0], "turns": side[1]}, "to": {"high": high}}}
+    half = types.SimpleNamespace(parts=lambda name: [name])
+    monkeypatch.setattr(anatomy, "table", lambda: {"ends": {}})
+    held = region._held(half, ["still", "high", "turns"], np.arange(3), ends, bar.cages)
+    (_, still), (_, turns) = held["bar"][0]
+    flesh, x = box_.kept & bar.fibres["bar"].clear, bar.system.X[box_.corners[:, cells.KUHN]].mean(2)
+    assert np.allclose((still + turns)[flesh], 1)
+    near = box_.kept & (x[..., 1] < 0.006)
+    assert turns[near & (x[..., 0] > 0.006)].min() > 0.6 and turns[near & (x[..., 0] < 0)].max() < 0.1
+    # far from the origin the two have mixed
+    mixed = turns[flesh & (x[..., 1] > 0.1)]
+    assert np.ptp(mixed) < 0.01 and 0.05 < mixed.mean() < 0.95
+    R = np.tile(np.eye(3), (3, 1, 1))
+    R[2] = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
+    turned = sum(a * b * region._apart(R, one, other) for one, a in held["bar"][0] for other, b in held["bar"][1])
+    assert np.allclose(turned, 90 * turns)
 
 
 def test_muscles_of_one_tendon_are_one_near_their_origin_and_slide_further_down(monkeypatch):

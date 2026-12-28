@@ -5,15 +5,18 @@
 S holds the shear stiffness of the matrix in its own shape: mu Fa^-1 Fa^-T, where Fa = r M + r^(-1/2) (I - M) is the
 volume-keeping shortening by r along the fibre direction m, M = m m^T. A fibre pulls from its slack stretch on, so
 a = Fa^-1 m / slack. As W is linear in S, muscle and tendon that share an element add up by their shares, and only the
-muscle's share is shortened. w(z) is <z>+^2 / 2 as in the specification, but it begins as z^3 / (6 TOE) up to a stretch
-of TOE, as a real tendon does: with a stiffness that comes at once a tendon that is just taut went slack and taut again
-from one Newton step to the next. What changes the volume is left to the elements (cells.py). Tangents are the exact
-second derivatives; a 3 x 3 tensor counts row by row where it is one side of a 9 x 9 one.
+muscle's share is shortened. w(z) is <z>+^2 / 2 as in the specification, but it begins as z^3 / (6 toe) up to a stretch
+of `toe`: with a stiffness that comes at once a tendon that is just taut went slack and taut again from one Newton step
+to the next. A muscle lies at the beginning of its toe at rest, a tendon at the end of its own (`tendon`). What changes
+the volume is left to the elements (cells.py). Tangents are the exact second derivatives; a 3 x 3 tensor counts row by
+row where it is one side of a 9 x 9 one.
 """
 
 import numpy as np
 
-TOE = 0.02  # stretch of a fibre over which its stiffness comes in
+TOE = 0.02  # stretch of a muscle's fibre over which its stiffness comes in
+TAUT = 0.004  # and of a tendon's, over which it goes slack below its length at rest
+TOES = TOE, TAUT  # of the two fibres of an element
 EPSILON = np.zeros((3, 3, 3))
 for _i, _j, _k in ((0, 1, 2), (1, 2, 0), (2, 0, 1)):
     EPSILON[_i, _j, _k], EPSILON[_i, _k, _j] = 1.0, -1.0
@@ -46,14 +49,24 @@ def matrix(mu, m, r):
     return np.asarray(mu, float)[..., None, None] * (G @ np.swapaxes(G, -1, -2))
 
 
-def pull(over):
+def pull(over, toe=TOE):
     """(w, w', w'') of a fibre stretched by `over` beyond its slack length, not below 0."""
-    toe = over < TOE
+    soft = over < toe
     return (
-        np.where(toe, over**3 / (6 * TOE), over**2 / 2 - TOE * over / 2 + TOE**2 / 6),
-        np.where(toe, over**2 / (2 * TOE), over - TOE / 2),
-        np.where(toe, over / TOE, 1.0),
+        np.where(soft, over**3 / (6 * toe), over**2 / 2 - toe * over / 2 + toe**2 / 6),
+        np.where(soft, over**2 / (2 * toe), over - toe / 2),
+        np.where(soft, over / toe, 1.0),
     )
+
+
+def tendon(m, stiff):
+    """(a, S) of a tendon's fibres along the unit directions m (..., 3): slack from TAUT below their length at rest on,
+    and all their stiffness from there on. With a toe that began at rest a tendon gave its first 2 % to the least pull:
+    the calf slid up the leg by a centimetre as its muscles tightened. What they pull at rest is taken off the matrix
+    beside them, so that they rest there; its shear stiffness has to be more than `stiff` TAUT / 2."""
+    over = 1 + TAUT
+    force = np.asarray(stiff, float) * pull(np.float64(TAUT), TAUT)[1] * over
+    return over * m, -force[..., None, None] * _outer(m, m)
 
 
 def beyond(over, spare, toe):
@@ -95,7 +108,7 @@ def isochoric(F, S, a, k):
         L, j, c, q = length[on], J[on], cof[on], root[on]
         ya = _outer(y[on], own[on]).reshape(-1, 9)
         D = q[:, None] * (ya / L[:, None] - (L / (3 * j))[:, None] * c)
-        stored, force, slope = pull(over[on])
+        stored, force, slope = pull(over[on], TOES[f])
         W[on] += stiff[on] * stored
         P[on] += (stiff[on] * force)[:, None] * D
         twice = np.einsum("ik,nj,nl->nijkl", np.eye(3), own[on], own[on]).reshape(-1, 9, 9) / L[:, None, None]

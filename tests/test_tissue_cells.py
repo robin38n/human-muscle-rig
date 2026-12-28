@@ -72,6 +72,22 @@ def test_the_energy_does_not_see_a_rotation_and_an_active_shape_is_free_of_stres
     assert abs(W[0]) < 1e-12 and np.abs(P).max() < 1e-12
 
 
+def test_a_tendon_rests_at_its_length_and_is_stiff_from_there_on_and_slack_below():
+    m, stiff, M = np.array([[0.0, 0.6, 0.8]]), np.array([1000.0]), np.outer([0, 0.6, 0.8], [0, 0.6, 0.8])
+    a, beside = law.tendon(m, stiff)
+    S, a, k = 5 * np.eye(3) + beside, np.stack([m, a], axis=1), np.stack([0 * stiff, stiff], axis=1)
+    assert np.linalg.eigvalsh(S).min() > 0
+
+    def force(s):
+        """What it takes to hold it at the stretch s, its volume kept."""
+        F, along = s * M + (np.eye(3) - M) / np.sqrt(s), M - (np.eye(3) - M) / (2 * s**1.5)
+        return (law.isochoric(F[None], S, a, k)[1][0] * along).sum()
+
+    assert np.abs(law.isochoric(np.eye(3)[None], S, a, k)[1]).max() < 1e-9 * stiff[0]
+    assert force(1.001) == pytest.approx(1.0, rel=0.03) and force(1.02) == pytest.approx(20.0, rel=0.03)
+    assert -1.0 < force(0.999) < -0.8 and -3.0 < force(0.95) < -1.8  # 50 if it were as stiff there
+
+
 @pytest.mark.parametrize("r", [1.0, 0.7])
 def test_the_forces_and_the_stiffness_of_the_elements_are_the_derivatives_of_their_energy(r):
     body = block((2, 1, 2), m=(0.6, 0.0, 0.8), r=r, k=8, slack=0.95, move=0.15, firm=300)
@@ -93,6 +109,8 @@ def test_the_forces_and_the_stiffness_of_the_elements_are_the_derivatives_of_the
 def test_the_compiled_elements_are_those_of_numpy():
     body = block((3, 2, 2), m=(0.0, 0.6, 0.8), r=0.8, k=20, slack=0.9, move=0.2, firm=80)
     body.volume[0, 2] = body.volume[4, 5] = 0.0  # tetrahedra outside the tissue
+    body.a[:, :, 1] *= 1 + law.TAUT  # and a tendon beside the muscle, which has a toe of its own
+    body.k[:, :, 1] = 30
     rng = np.random.default_rng(5)
     x = body.X + 0.12 * rng.uniform(-1, 1, body.X.shape)
     assert cells.volumes(body, x)[0].min() > 0
