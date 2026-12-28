@@ -6,6 +6,7 @@ in an opening are met from outside; and it limits only the examples, not the end
 import numpy as np
 
 from .. import meshops, pose, rays
+from . import keep_worst
 
 # both arms raised, forwards and out to the side, to the end; sideways they have to turn out from about 120 degrees on
 # (`arm_turn` in rig/limits.yaml)
@@ -80,9 +81,13 @@ def measure(m, arm):
     }
 
 
-def check_shoulders(m):
+def check_shoulders(m, values=None):
+    """`values`: what each way of raising them measures (checks.keep_worst)."""
     found = {name: measure(m, arm) for name, arm in ARMS.items()}
     found["as in a hang"] = {"armpit": measure(m, HANG)["armpit"]}
+    for arm, by in found.items():
+        for what, value in by.items():
+            keep_worst(values, f"arms {arm}", "full", f"raised_{what}", value)
     parts, ok = [], True
     for what, (text, scale) in SAID.items():
         worst = max((arm for arm in found if what in found[arm]), key=lambda arm: found[arm][what])

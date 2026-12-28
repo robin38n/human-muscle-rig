@@ -34,13 +34,15 @@ NOISE = {
     "pressed": 1e-3, "loop": 1e-4, "off": 1e-4, "slide": 1e-4, "roll": 0.05, "inside": 4e-4, "outside": 1e-4,
     "grip": 0.05, "grip_slide": 1e-4, "balance": 5.5e-3, "balance_held": 1e-4, "strap": 1e-4, "band_short": 1e-4,
     "band_over": 1e-4, "band_body": 1e-4, "band_props": 1e-4, "standing_off": 0.015, "come_through": 0.013,
+    "raised_open": 5e-5, "raised_armpit": 5e-5, "raised_creased": 7e-3,
 }  # fmt: skip
 DIGITS = 6
 
 
-def write(found):
+def write(found, path=None):
     """The values the checks gave with their results ([{example: {variant: {measure: value}}}], checks.keep_worst) as
-    one, rounded to DIGITS and written to VALUES; returns them."""
+    one, rounded to DIGITS and written to `path` (default VALUES); returns them."""
+    path = path or VALUES
     merged = {}
     for values in found:
         for example, by in values.items():
@@ -49,8 +51,8 @@ def write(found):
                     keep_worst(merged, example, variant, measure, value)
     examples = {e: {v: {k: round(x, DIGITS) for k, x in sorted(vals.items())} for v, vals in sorted(by.items())}
                 for e, by in sorted(merged.items())}  # fmt: skip
-    VALUES.parent.mkdir(parents=True, exist_ok=True)
-    VALUES.write_text(json.dumps({"examples": examples}, indent=1, sort_keys=True) + "\n")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"examples": examples}, indent=1, sort_keys=True) + "\n")
     return examples
 
 

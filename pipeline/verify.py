@@ -208,7 +208,7 @@ def blender_import(source, values, variant="full"):
 
 
 def shoulders(source, values):
-    return check_shoulders(source.rigged)
+    return check_shoulders(source.rigged, values)
 
 
 def limits_hold(source, values, variant="full"):

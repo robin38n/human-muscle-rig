@@ -28,6 +28,7 @@ from . import (
     parallel,
     placing,
     pose,
+    record,
     tables,
     timing,
     trace,
@@ -224,11 +225,12 @@ def taken(file, rigged, light):
 
 
 def check(solved, rigged, light, out, blender=False, log=print):
-    """The second half of `run`: the check run over what `solve` placed and baked (check_run.Placed), report.json
-    written and, with `blender`, the renders; exits non-zero on a failed check."""
+    """The second half of `run`: the check run over what `solve` placed and baked (check_run.Placed), report.json and
+    values.json (record.write) written and, with `blender`, the renders; exits non-zero on a failed check."""
     source = check_run.Placed(rigged, light, solved.motion, solved.placed, solved.clips)
-    results, _ = check_run.run(source, CHECKED, log)
+    results, values = check_run.run(source, CHECKED, log)
     (out / "report.json").write_text(json.dumps(results, indent=1) + "\n")
+    record.write(values, out / "values.json")
     if blender:
         release = build.Release(rigged, rigged, light, solved.clips, {})
         timing.timed("renders", renders, release, solved.motion, solved.placed, out, log)
