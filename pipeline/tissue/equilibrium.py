@@ -19,11 +19,21 @@ FORCE = 1e-4  # unbalanced force left at rest, over the greater of the internal 
 MOVE = 1e-5  # last move at rest, over the length of the bodies
 STEPS = 60  # Newton steps before a place counts as not settled
 MARGIN = 0.0001  # metres beyond the reach of the contact up to which surfaces count as neighbours in the matrix
-# Pa/m, the stiffness over its area of what binds a muscle's end to its bone (K_b of specification 2.3): some 800 times
-# that of the matrix over a cube of 8 mm, so that a pull of 10 kPa takes an end 0.1 mm off its place
-BOND = 1e8
+# Pa/m, the stiffness over its area of what binds a muscle's end to its bone (K_b of specification 2.3): some 8000
+# times that of the matrix over a cube of 8 mm, so that a pull of 100 kPa takes an end 0.1 mm off its place
+BOND = 1e9
+# share of it at the rim of such an end, at points with a neighbour that is free: there 10 kPa make a millimetre, so
+# that two ends on bones that move against each other can pass
+RIM = 0.01
+MOST_GIVEN = 3  # contacts given up on a path after which it ends: one draws the next after it
 GROWN = 1.5  # times the work of the best order of elimination from which on another one is looked for
 LEAST = 1e-4  # share of a path's step that is no longer halved
+# unbalanced force and last move with which a place on the way is left for the next: nothing meets and no element turns
+# there either, but only the places asked for are at rest
+PASSING = 1e-2, 1e-3
+# times the scale of the stress: what bars the way under so much pressure is crushed, and `follow` may give it up; a
+# pair that only comes near fast asks for smaller steps
+CRUSHED = 30.0
 
 
 @dataclass
@@ -67,9 +77,22 @@ class Report:
     move: float = np.nan
     least_volume: float = np.nan  # smallest J of any tetrahedron
     gap: float = np.nan  # smallest distance of two surfaces, metres; infinite where none is within reach
-    slip: float = 0.0  # metres that the point furthest off its bond lies from its place on the bone
+    slip: float = 0.0  # metres that a point in the core of an end lies off its place on the bone, at most
     contacts: int = 0
     seconds: float = 0.0
+    where: dict = field(default_factory=dict)  # the bodies in which the least J, the gap and the slip lie
+
+
+@dataclass
+class Given:
+    """A contact given up on the way, as the bones left it no room: from there on the two may pass through each other
+    round these points, and no place after it counts as free of that."""
+
+    at: float
+    bodies: tuple
+    points: list
+    gap: float  # metres between the two when they were let go
+    pressure: float  # Pa, by the barrier
 
 
 @dataclass
@@ -138,7 +161,13 @@ class System:
             (self.share[: self.soft_points].ravel(), (rows, self.nodes[: self.soft_points].ravel())),
             shape=(len(self.rest), self.n),
         )
-        firm = BOND * self.on.area[ours]
+        free = np.zeros(len(self.rest), bool)
+        free[: self.soft_points] = bound < 0
+        rim = np.zeros(len(self.rest), bool)
+        for a, b in ((0, 1), (1, 0)):
+            rim[self.on.edges[free[self.on.edges[:, a]], b]] = True
+        self.core = ~rim[ours]  # of the bound points those that no free one is beside
+        firm = BOND * self.on.area[ours] * np.where(self.core, 1.0, RIM)
         self.firm = np.zeros((len(ours), 12, 12))
         for i in range(3):
             self.firm[:, i, i] = self.firm[:, i + 3, i + 3] = firm
@@ -147,6 +176,7 @@ class System:
         self.length = float(np.linalg.norm(high - low))
         self.force = stress * float(self.cells.volume.sum()) / self.length  # stress times the mean section
         self.matrix, self._order, self._least = None, None, np.inf
+        self.given = []  # contacts given up on the way (Given)
 
     # ---- where everything is
 
@@ -301,19 +331,31 @@ class System:
         return x, self.report(x, P, state, at, False, why, most, self.residual(state), last, begin)
 
     def report(self, x, P, state, at, settled, why, steps, residual, move, begin):
-        J = cells.volumes(self.cells, x)[0][self.cells.volume > 0]
-        near = [touch.distances(kind, P, pairs).min() for kind, pairs, *_ in self._pairs(P) if len(pairs)]
-        gap = min(near, default=np.inf)
-        slip = float(np.linalg.norm(P[self.bonds[:, 0]] - P[self.bonds[:, 1]], axis=1).max(initial=0))
-        return Report(at, settled, why, steps, residual, move, float(J.min()), float(gap), slip, state.count,
-                      time.perf_counter() - begin)  # fmt: skip
+        names, where = [b.name for b in [*self.softs, *self.bones]], {}
+        J = np.where(self.cells.volume > 0, cells.volumes(self.cells, x)[0], np.inf)
+        least = int(J.argmin()) // J.shape[1]
+        where["volume"] = names[int(np.searchsorted(self.first_cell, least, "right")) - 1]
+        gap = np.inf
+        for kind, pairs, *_ in self._pairs(P):
+            if len(pairs) and (d := touch.distances(kind, P, pairs)).min() < gap:
+                pair, gap = pairs[int(d.argmin())], float(d.min())
+                other = pair[1] if kind == touch.FACE else pair[2]
+                where["gap"] = names[self.on.body[pair[0]]], names[self.on.body[other]]
+        off, slip = np.linalg.norm(P[self.bonds[:, 0]] - P[self.bonds[:, 1]], axis=1) * self.core, 0.0
+        if len(off):
+            point, slip = self.bonds[int(off.argmax()), 0], float(off.max())
+            where["slip"] = names[self.on.body[point]], names[self.on.body[self.bonds[int(off.argmax()), 1]]]
+        return Report(at, settled, why, steps, residual, move, float(J.min()), gap, slip, state.count,
+                      time.perf_counter() - begin, where)  # fmt: skip
 
     # ---- along a path
 
-    def follow(self, path, x, start=0.0, stop=1.0, step=0.05, stations=(), most=0.2, log=None):
+    def follow(self, path, x, start=0.0, stop=1.0, step=0.05, stations=(), most=0.2, log=None, yielding=False):
         """Takes the tissue along `path(s)` (the bones' matrices, or those and the elements' (S, a) there) from its rest
-        x at `start` to `stop`. Yields (s, x, Report) at each place it settles, among them `stations`, and last, where
-        it cannot go on, the place it reached with a report that says why."""
+        x at `start` to `stop`. Yields (s, x, Report) at rest at each of the `stations` and at `stop`, and last, where
+        it cannot go on, the place it reached with a report that says why. `log` is given a report of every place on the
+        way, which are at rest only so far that the next can follow (PASSING). `yielding`: a contact that is crushed
+        and leaves the bones no way is given up and written down in `given`, instead of ending there."""
 
         def there(s):
             given = path(s)
@@ -323,7 +365,7 @@ class System:
         ends = sorted({float(q) for q in (*stations, stop) if sign * (q - start) > 0}, key=lambda q: sign * q)
         T, _ = there(s)
         x, P = self.placed(T, x)
-        state = None
+        state, firm = None, True  # whether the place is at rest to the full
         while ends:
             if state is None:
                 state = self.state(x, P)
@@ -354,26 +396,68 @@ class System:
                 before = self.cells.S, self.cells.a
                 if made is not None:
                     self.cells.S, self.cells.a = made
-                y, report = self.settle(x1 + (move - d), T1, ahead)
+                asked = ahead == ends[0]
+                y, report = self.settle(x1 + (move - d), T1, ahead, STEPS, *((FORCE, MOVE) if asked else PASSING))
                 if report.settled:
-                    s, x, state = ahead, y, None
+                    s, x, state, firm = ahead, y, None, asked
                     T, P = T1, self.points(x, T1)
                     if log:
                         log(report)
-                    if s == ends[0]:
+                    if asked:
                         ends.pop(0)
-                    yield s, x, report
+                        yield s, x, report
                     step *= 1.5 if report.steps <= 8 else 1.0 if report.steps <= 16 else 0.7
                     continue
                 self.cells.S, self.cells.a = before
                 share, why = 0.5, report.why
                 state = None  # the matrix is that of the place that did not settle
+            elif not firm:  # what is left of the forces where it is tight may be what bars the way
+                y, report = self.settle(x, T, s)
+                firm = True
+                if report.settled:
+                    x, state = y, None
+                    P = self.points(x, T)
+                    continue
             step = abs(ahead - s) * max(0.25, min(0.8 * share, 0.5))
+            last = step < LEAST * abs(stop - start)  # the way is barred, however little is asked
+            if yielding and firm and state is not None and self._give_up(s, P, D, bow, 0.0 if last else CRUSHED):
+                step, state = abs(ahead - s), None
+                continue
             if step < LEAST * abs(stop - start):
                 state = self.state(x, P, stiffness=False)
-                now = time.perf_counter()
-                yield s, x, self.report(x, P, state, s, False, why, 0, self.residual(state), np.nan, now)
+                last = self.report(x, P, state, s, False, why, 0, self.residual(state), np.nan, time.perf_counter())
+                if (pair := touch.stopping(self.on, P, D, bow)) is not None:
+                    names = [b.name for b in [*self.softs, *self.bones]]
+                    last.where["stop"] = sorted({names[self.on.body[p]] for p in pair})
+                yield s, x, last
                 return
+
+    def _give_up(self, at, P, D, bow, least):
+        """Leaves out of the contact what bars the way D of the points under at least so many times the scale of the
+        stress, and writes it down; False where nothing does."""
+        pair = touch.stopping(self.on, P, D, bow)
+        if pair is None or len(self.given) >= MOST_GIVEN:
+            return False
+        kind = touch.FACE if self.on.body[pair[1]] == self.on.body[pair[2]] and self._is_face(pair[1:]) else touch.EDGE
+        first = pair[:1] if kind == touch.FACE else pair[:2]
+        second = pair[len(first) :]
+        a, b = int(self.on.body[first[0]]), int(self.on.body[second[0]])
+        gap = float(touch.distances(kind, P, pair[None])[0])
+        z = min(gap / max(float(self.on.reach[pair].min()), 1e-300), 1.0)
+        pressure = self.stress * ((1 - z) ** 2 / z - 2 * (1 - z) * np.log(z)) if z > 0 else np.inf
+        if pressure < least * self.stress:
+            return False
+        names = [body.name for body in [*self.softs, *self.bones]]
+        for points, other in ((first, b), (second, a)):
+            for p in points:
+                free = np.flatnonzero(self.on.tied[p] < 0)
+                if other not in self.on.tied[p] and len(free):
+                    self.on.tied[p, free[0]] = other
+        self.given.append(Given(at, (names[a], names[b]), pair.tolist(), gap, float(pressure)))
+        return True
+
+    def _is_face(self, points):
+        return bool((np.sort(self.on.faces, axis=1) == np.sort(points)).all(1).any())
 
     # ---- what comes out
 

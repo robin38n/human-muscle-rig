@@ -65,7 +65,9 @@ def test_a_tendon_thinner_than_what_tells_the_filling_still_joins_the_two_ends()
     found = fibres.of(own, np.flatnonzero(own.X[:, 0] < 0.005), np.flatnonzero(own.X[:, 0] > 0.135))
     assert not np.isnan(found.potential).any()
     thin = own.kept & (np.abs(own.middle[..., 0] - 0.07) < 0.02)
-    assert (found.tendon[thin] > 0.9).all()
+    assert (
+        found.tendon[thin] > 0.9
+    ).all() and 0.1 < found.fleshy < 0.6  # the strand is 90 mm of the 130 between the ends
     thick = own.kept & (own.middle[..., 0] < 0.02)
     assert (found.tendon[thick & (own.fill > 0.9)] < 0.5).any()
 
@@ -88,3 +90,44 @@ def test_a_tendon_that_was_lost_is_bridged_and_one_too_far_is_not_guessed():
         region._bridged(far, F, ends, 0.0007)
     whole = {"from": {"a": np.arange(len(V))}, "to": {"b": np.arange(len(V))}}
     assert not region._bridged(V, F, whole, 0.0007)[1]  # each part has both ends, as those between the ribs
+
+
+def test_a_point_is_fixed_only_where_a_fibre_could_follow_the_whole_movement():
+    """A muscle along a bone of 0.2 m whose far end goes round the joint with the next bone: near it, it slides."""
+
+    class Half:
+        bones = {"upper": None, "lower": None}
+
+    low = [[0.01, -0.03, 0.0], [0.012, -0.03, 0.0], [0.01, -0.032, 0.0]]
+    V = np.array([[0.01, y, 0.0] for y in np.linspace(0.2, 0.01, 20)] + low)
+    turn, lower = np.radians(np.linspace(0, 140, 8)), np.tile(np.eye(4), (8, 1, 1))
+    lower[:, 0, 0] = lower[:, 1, 1] = np.cos(turn)
+    lower[:, 1, 0] = np.sin(turn)
+    lower[:, 0, 1] = -lower[:, 1, 0]
+    ends = {"from": {"upper": np.arange(20)}, "to": {"lower": np.arange(20, 23)}}
+    out = region._lasting(Half, V, ends, {"upper": np.tile(np.eye(4), (8, 1, 1)), "lower": lower})
+    far = np.einsum("qij,j->qi", lower[:, :3, :3], V[20:].mean(0))
+    share = np.linalg.norm(V[:20, None] - far, axis=2)
+    share /= share[:, :1]
+    fits = (share.max(1) <= region.LONGEST) & (share.min(1) >= region.SHORTEST)
+    assert 5 < fits.sum() < 18 and np.array_equal(out["from"]["upper"], np.flatnonzero(fits))
+    assert V[:20][fits, 1].min() > V[:20][~fits, 1].max() and len(out["to"]["lower"]) == 3
+
+
+def test_a_point_that_another_bone_runs_into_is_no_end():
+    """Two bars that meet at a joint; the second turns up beside the first, over points fixed low on that."""
+
+    class Half:
+        bones = {"upper": box([-0.005, 0.0, -0.005], [0.005, 0.2, 0.005], (1, 6, 1)),
+                 "lower": box([-0.005, -0.2, -0.005], [0.005, -0.001, 0.005], (1, 6, 1))}  # fmt: skip
+
+    points = np.array([[0.012, 0.15, 0.0], [0.012, 0.004, 0.0], [0.012, -0.012, 0.0]])
+    turn, lower = np.radians(np.linspace(0, 120, 9)), np.tile(np.eye(4), (9, 1, 1))
+    lower[:, 0, 0] = lower[:, 1, 1] = np.cos(turn)
+    lower[:, 1, 0] = np.sin(turn)
+    lower[:, 0, 1] = -lower[:, 1, 0]
+    placed = {"upper": np.tile(np.eye(4), (9, 1, 1)), "lower": lower}
+    far = region._nearest_bone(Half, points, "upper", ["lower"], placed)
+    assert far[0] > 0.05 and far[1] < region.CLEFT and far[2] == 0  # clear of it, beside it, run through
+    still = region._nearest_bone(Half, points, "upper", ["lower"], {name: T[:1] for name, T in placed.items()})
+    assert still[2] > region.CLEFT  # at rest nothing shows it

@@ -23,8 +23,20 @@ TENDON_MATRIX, TENDON_FIBRE = 5.0, 200.0  # a tendon beside the muscle: far stif
 BULK = 60.0  # against a change of volume; 1 % of it costs what a shear of some 80 % does
 LOOSE = 0.05  # share of that which each tetrahedron keeps by itself
 REACH = 0.0003  # metres from which on surfaces are pressed apart, less where they lie closer at rest
+CLEFT = 0.005  # metres to a second bone that moves by itself below which a point lies in the joint between them
 CLEAR = 0.012  # metres of a muscle that stay free between points fixed to bones that move against each other
+# What a fibre between two fixed points is taken to be able to do over a region's poses: it shortens to this share of
+# its length at rest and lengthens to that many times it. A technical bound; beyond it the point is taken to slide
+SHORTEST, LONGEST = 0.5, 1.6
+LEAST = 0.5  # share of its length to which a muscle shortens by itself at most, r_min of specification 3.2
 BRIDGE = 0.03  # metres between two parts of a muscle up to which a tendon is taken to have been lost there
+
+
+def poses_of(case, *kinds):
+    """The poses of a region's case in rig/tissue.yaml, as in rig/motion/, on the right side."""
+    turns = [turn.split(".") for turn in case["turns"]]
+    return [{f"{joint}_r": {rotation: angle} for (joint, rotation), angle in zip(turns, angles)}
+            for kind in kinds for angles in case[kind]]  # fmt: skip
 
 
 @dataclass
@@ -38,10 +50,34 @@ class Region:
     apart: apart.Apart
     unclear: dict = field(default_factory=dict)  # {(body, body): points whose contact is left out, as they still cross}
     bridges: dict = field(default_factory=dict)  # {structure: [metres of each gap a tendon was put into]}
+    paths: dict = field(default_factory=dict)  # {structure: its path through its attachments (stretch.py)}
 
     def matrices(self, spec):
         """What takes the region's bones from rest to a pose given as in rig/motion/."""
         return self.half.bone_matrices(self.bones, pose.matrices(self.half.skeleton, spec))
+
+    def reference(self, spec):
+        """{structure: r} of the declared reference load: each muscle whose path is shorter in a pose than at rest
+        shortens by itself by as much, its flesh for the tendon too, and one whose path is longer does nothing. It is an
+        assumption for the form, that a muscle stays taut and does not crumple: no activation is measured or meant."""
+        skeleton = self.half.skeleton
+        q = pose.Motion(skeleton, []).solve(spec)
+        ratio = stretch.ratios(skeleton, self.paths, q)
+        fleshy = {name: max(self.fibres[name].fleshy, 1e-3) for name in self.paths}
+        return {n: float(np.clip(1 - (1 - ratio[n]) / fleshy[n], LEAST, 1.0)) for n in self.paths}
+
+    def along(self, spec, load="passive"):
+        """The path (`System.follow`) through the poses `spec(s)`. `load`: "passive", nothing shortens by itself;
+        "reference" (`reference`); or an activation from 0 to 1 by which every muscle's flesh shortens towards LEAST."""
+
+        def there(s):
+            T = self.matrices(spec(s))
+            if load == "passive":
+                return T
+            r = self.reference(spec(s)) if load == "reference" else dict.fromkeys(self.names, 1 - load * (1 - LEAST))
+            return T, self.shapes(r)
+
+        return there
 
     def shapes(self, r):
         """(S, a) of the elements with the muscles shortened to the shares `r` {structure: 0 to 1} of their length."""
@@ -74,10 +110,28 @@ def _closest(on, V, reach):
     return out
 
 
-def _cleared(half, V, ends):
-    """The ends without the points that lie nearer than CLEAR to one fixed to another bone that moves by itself: a broad
-    origin does not go on up to the joint, as what lies between the two would have no length to give. The side with more
-    points gives way, and never all of them."""
+def _nearest_bone(half, points, own, others, placed):
+    """How near (n,) any of the bones `others` comes to points that the bone `own` carries, over the poses; 0 inside."""
+    out = np.full(len(points), np.inf)
+    for name in others:
+        W, F = half.bones[name]
+        low, high, back = W.min(0) - CLEFT, W.max(0) + CLEFT, np.linalg.inv(placed[name])
+        for T in back @ placed[own]:
+            at = points @ T[:3, :3].T + T[:3, 3]  # as the other bone sees them
+            close = np.flatnonzero(((at > low) & (at < high)).all(1))
+            if len(close):
+                far = anatomy.away(at[close], W, F)
+                far[measure.winding(at[close], W, F) > 0.5] = 0.0
+                out[close] = np.minimum(out[close], far)
+    return out
+
+
+def _cleared(half, V, ends, bones, placed):
+    """The ends without the points that a second of the `bones`, one that moves by itself, comes nearer to than CLEFT in
+    one of the poses (`placed`), each point carried by the bone it is fixed to: in the joint, or where the joint closes,
+    what is fixed to the one is crushed by the other. And without those nearer than CLEAR to a point fixed to such a
+    bone, as what lies between the two would have no length to give: a broad origin does not go on up to the joint. Of
+    two sides the one with more points gives way, and never all of them."""
     joint = lambda name: int(half.weights[name].argmax()) if name in half.weights else name  # noqa: E731
     owned = {}
     for end, own in ends.items():
@@ -85,6 +139,11 @@ def _cleared(half, V, ends):
             owned.setdefault(joint(name), []).append((end, name, points))
     whole = {j: np.unique(np.concatenate([p for *_, p in parts])) for j, parts in owned.items()}
     kept = dict(whole)
+    for j, points in whole.items():
+        others = [name for name in bones if joint(name) != j] if not isinstance(j, str) else []
+        if others:
+            far = _nearest_bone(half, V[points], owned[j][0][1], others, placed)
+            kept[j] = points[(far >= CLEFT) | (far > np.sort(far)[-min(stretch.MIN_CONTACTS + 1, len(far))])]
     for one, other in itertools.combinations(sorted(whole, key=lambda j: (-len(whole[j]), str(j))), 2):
         if isinstance(one, str) or isinstance(other, str):  # joined to another muscle or a tendon: they go along
             continue
@@ -99,6 +158,48 @@ def _cleared(half, V, ends):
             if len(points := np.intersect1d(points, kept[j])):
                 out[end][name] = points
     return out
+
+
+def _lasting(half, V, ends, placed):
+    """The ends without the points that no fibre could be fixed at: whose distance from the middle of the other end
+    leaves SHORTEST to LONGEST of that at rest in one of the poses (`placed`: {bone: its matrices (q, 4, 4)}). A muscle
+    that lies on its bone down to the joint is fixed to it only further up, and slides below (specification 2.3)."""
+    out = {end: dict(own) for end, own in ends.items()}
+    for end, other in (("from", "to"), ("to", "from")):
+        far = [(name, points) for name, points in out[other].items() if name in half.bones]
+        if not far:
+            continue  # joined to another muscle there, which goes along
+        anchor = np.concatenate([V[points] for _, points in far])
+        carried = [np.einsum("qij,nj->qni", placed[name][:, :3, :3], V[points]) + placed[name][:, None, :3, 3]
+                   for name, points in far]  # fmt: skip
+        moved = np.concatenate(carried, axis=1).mean(1)
+        for name, points in list(out[end].items()):
+            if name not in half.bones:
+                continue
+            T = placed[name]
+            way = np.einsum("qij,nj->qni", T[:, :3, :3], V[points]) + T[:, None, :3, 3] - moved[:, None]
+            share = np.linalg.norm(way, axis=2) / np.linalg.norm(V[points] - anchor.mean(0), axis=1)
+            over = np.maximum(share.max(0) / LONGEST, SHORTEST / share.min(0))
+            enough = np.sort(over)[min(stretch.MIN_CONTACTS, len(over)) - 1]  # never all of them
+            out[end][name] = points[over <= max(1.0, enough)]
+    return out
+
+
+def _in_joints(half, V, bones):
+    """{point: bones} of the points that lie nearer than CLEFT to two bones that move by themselves. The lattice gave
+    the space of a joint to a muscle beside it; a body has cartilage and capsule there, and as the joint turns nothing
+    could lie between its bones."""
+    joints, far = np.array([half.weights[name].argmax() for name in bones]), []
+    for name in bones:
+        W, _ = half.bones[name]
+        near = ((V > W.min(0) - CLEFT) & (V < W.max(0) + CLEFT)).all(1)
+        d = np.full(len(V), np.inf)
+        if near.any():
+            d[near] = anatomy.away(V[near], *half.bones[name])
+        far.append(d)
+    close = np.array(far) < CLEFT
+    return {int(p): [bones[b] for b in np.flatnonzero(close[:, p])] for p in np.flatnonzero(close.any(0))
+            if len(set(joints[close[:, p]].tolist())) > 1}  # fmt: skip
 
 
 def _bridged(V, F, ends, step):
@@ -141,8 +242,10 @@ def _loose(system, names):
     return [name for name, own in zip(names, system.of_soft) if np.isin(piece[own], free).any()]
 
 
-def build(half, names, frame, side=SIDE, log=print):
-    """The Region of these soft structures round the bones `frame` (structure ids)."""
+def build(half, names, frame, poses=(), paths=None, side=SIDE, log=print):
+    """The Region of these soft structures round the bones `frame` (structure ids), to be moved through `poses` (as in
+    rig/motion/), which say how far a muscle has to give between its ends. `paths`: {structure id with its side: path}
+    of the model (stretch.py), for the reference load."""
     table = anatomy.table()["ends"]
     bones = [part for name in frame for part in half.parts(name)]
     number = {name: k for k, name in enumerate([*names, *bones])}
@@ -151,9 +254,14 @@ def build(half, names, frame, side=SIDE, log=print):
     V, body = np.concatenate([V for V, _ in meshes]), np.repeat(np.arange(len(meshes)), np.diff(starts))
     F = np.concatenate([F + s for (_, F), s in zip(meshes, starts)])
 
-    ends, tied = {}, [set() for _ in V]
+    matrices = [half.bone_matrices(bones, pose.matrices(half.skeleton, spec)) for spec in ({}, *poses)]
+    placed = {name: np.array([T[b] for T in matrices]) for b, name in enumerate(bones)}
+    ends, tied, unclear, every = {}, [set() for _ in V], {}, [*names, *bones]
     for name in names:
-        ends[name] = _cleared(half, half.soft[name][0], anatomy.ends(half, name, table[name]))
+        its = half.soft[name][0]
+        ends[name] = _cleared(
+            half, its, _lasting(half, its, anatomy.ends(half, name, table[name]), placed), bones, placed
+        )
         for partner, at in (item for own in ends[name].values() for item in own.items() if item[0] in number):
             for p in at:
                 tied[starts[number[name]] + p].add(number[partner])
@@ -164,6 +272,12 @@ def build(half, names, frame, side=SIDE, log=print):
                 for p in np.flatnonzero(near):
                     tied[starts[number[partner]] + p].add(number[name])
 
+    soft_points = starts[len(names)]
+    for p, own in _in_joints(half, V[:soft_points], bones).items():
+        for name in own:
+            tied[p].add(number[name])
+            unclear.setdefault(tuple(sorted((every[body[p]], name))), set()).add(p)
+
     def surfaces(X, reach):
         bond = np.full((len(V), touch.TIES), -1)
         for p, own in enumerate(tied):
@@ -173,7 +287,7 @@ def build(half, names, frame, side=SIDE, log=print):
 
     on = surfaces(V, REACH)
     made = apart.separate(V, on)
-    left, unclear, every = measure.crossings(on, made.V), {}, [*names, *bones]
+    left = measure.crossings(on, made.V)
     for edge, face in left:  # what does not come apart is not asked for contact, and is named
         ours, theirs = on.edges[edge], on.faces[face]
         a, b = int(body[ours[0]]), int(body[theirs[0]])
@@ -188,6 +302,8 @@ def build(half, names, frame, side=SIDE, log=print):
     log(f"{len(names)} soft bodies, {len(bones)} bones: {made.before} crossings at rest, {len(left)} left; "
         f"moved by {np.linalg.norm(made.V - V, axis=1)[own].mean() * 1e3:.2f} mm in the mean")  # fmt: skip
     reach = _closest(on, made.V, REACH)
+    wide = np.percentile(reach[own] * 1e3, [5, 25, 50])
+    log(f"contact begins at {wide[0]:.2f}, {wide[1]:.2f} and {wide[2]:.2f} mm (5, 25, 50 % of the points)")
 
     softs, cages, ways, bridges = [], {}, {}, {}
     for name in names:
@@ -233,4 +349,5 @@ def build(half, names, frame, side=SIDE, log=print):
     if hanging := _loose(system, names):
         raise ValueError(f"a part of {', '.join(hanging)} is fixed to nothing")
     unclear = {k: sorted(v) for k, v in unclear.items()}
-    return Region(system, names, bones, half, cages, ways, made, unclear, bridges)
+    paths = {name: paths[f"{name}_r"] for name in names if f"{name}_r" in (paths or {})}
+    return Region(system, names, bones, half, cages, ways, made, unclear, bridges, paths)

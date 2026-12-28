@@ -1,7 +1,7 @@
 """The stiffness of a region as a sparse matrix, and its Cholesky factor (ADR 46).
 
-The nodes are eliminated by nested dissection: a region is cut across its longest side into two halves that only the
-nodes of the cut join, those come last, and each half is cut again. So the factor is worked out in dense fronts, one for
+The nodes are eliminated by nested dissection: a region is cut into two halves that only the nodes of the cut join, as
+few as it takes, those come last, and each half is cut again. So the factor is worked out in dense fronts, one for
 each cut, by the BLAS that SciPy brings; a limb is long and thin and its cuts are small. Where nothing compiles, SciPy's
 SuperLU solves the same matrix.
 """
@@ -12,6 +12,7 @@ import functools
 import numpy as np
 from scipy import sparse
 from scipy.linalg import cython_blas, cython_lapack
+from scipy.sparse.csgraph import maximum_bipartite_matching
 from scipy.sparse.linalg import splu
 
 from .. import native, parallel
@@ -54,10 +55,30 @@ def _ranges(start, stop):
     return np.arange(size.sum()) - np.repeat(np.cumsum(size) - size - start, size)
 
 
+def _cover(a, b, count_a, count_b):
+    """(which of A, which of B) the fewest nodes that every pair (a, b) has one of: Koenig's cover from a greatest
+    matching, by the nodes that ways alternating between its pairs and others reach from those without a partner."""
+    links = sparse.csr_matrix((np.ones(len(a), np.int8), (a, b)), shape=(count_a, count_b))
+    partner = maximum_bipartite_matching(links, perm_type="column")  # of each of A, or -1
+    owner = np.full(count_b, -1)
+    owner[partner[partner >= 0]] = np.flatnonzero(partner >= 0)
+    reached_a, reached_b = partner < 0, np.zeros(count_b, bool)
+    fresh = reached_a.copy()
+    while fresh.any():
+        ahead = (links.T @ fresh.astype(np.int32) > 0) & ~reached_b
+        reached_b |= ahead
+        back = owner[ahead]
+        fresh = np.zeros(count_a, bool)
+        fresh[back[back >= 0]] = True
+        fresh &= ~reached_a
+        reached_a |= fresh
+    return ~reached_a & (partner >= 0), reached_b
+
+
 def dissect(X, begin, beside):
     """The nodes in fronts, [(nodes, the front they are eliminated into or -1)], children first. `begin`, `beside`: the
     neighbours of node i are beside[begin[i]:begin[i + 1]]."""
-    fronts, side = [], np.zeros(len(X), np.int8)
+    fronts, side, number = [], np.zeros(len(X), np.int8), np.zeros(len(X), np.int64)
 
     def cut(nodes):
         """Adds the fronts of some nodes and returns the numbers of those without a parent yet."""
@@ -66,21 +87,23 @@ def dissect(X, begin, beside):
                 return []
             fronts.append([nodes, -1])
             return [len(fronts) - 1]
-        at = X[nodes]
-        along = at[:, int(np.argmax(np.ptp(at, axis=0)))]
-        order = np.argsort(along, kind="stable")
-        halves = [nodes[order[: len(nodes) // 2]], nodes[order[len(nodes) // 2 :]]]
-        side[halves[0]], side[halves[1]] = 1, 2
-        touching = []
-        for own, other in ((0, 2), (1, 1)):
-            of = halves[own]
-            size = begin[of + 1] - begin[of]
-            meets = side[beside[_ranges(begin[of], begin[of + 1])]] == other
-            touching.append(np.unique(np.repeat(np.arange(len(of)), size)[meets]))
-        side[nodes] = 0
-        thin = int(len(touching[1]) < len(touching[0]))
-        between = halves[thin][touching[thin]]
-        halves[thin] = np.delete(halves[thin], touching[thin])
+        at, best = X[nodes], None
+        for axis in np.argsort(-np.ptp(at, axis=0), kind="stable")[: 3 if len(nodes) > 4 * LEAF else 1]:
+            order = np.argsort(at[:, axis], kind="stable")
+            for share in (0.5, 0.42, 0.58):
+                first = int(share * len(nodes))
+                ours, theirs = nodes[order[:first]], nodes[order[first:]]
+                side[theirs] = 1
+                number[theirs] = np.arange(len(theirs))
+                size = begin[ours + 1] - begin[ours]
+                to = beside[_ranges(begin[ours], begin[ours + 1])]
+                over = side[to] == 1
+                side[theirs] = 0
+                a, b = _cover(np.repeat(np.arange(len(ours)), size)[over], number[to[over]], len(ours), len(theirs))
+                cost = (a.sum() + b.sum()) * (1 + 2 * abs(share - 0.5))
+                if best is None or cost < best[0]:
+                    best = cost, ours[~a], theirs[~b], np.concatenate([ours[a], theirs[b]])
+        _, *halves, between = best
         roots = cut(halves[0]) + cut(halves[1])
         if not len(between):
             return roots

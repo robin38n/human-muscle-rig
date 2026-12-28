@@ -28,6 +28,7 @@ class Fibres:
     clear: np.ndarray  # (c, 6)
     tendon: np.ndarray  # (c, 6) share of tendon, derived from how thin the section is there
     section: np.ndarray  # (BINS,) area across the fibres from one end to the other
+    fleshy: float  # share of the way between the ends that is muscle and no tendon
 
 
 def _gradients(cage):
@@ -91,7 +92,13 @@ def of(cage, start, stop, tendon=None):
         thin[: most + 1] = np.minimum.accumulate(thin[: most + 1][::-1])[::-1]
         t = np.clip((BELLY - thin) / (BELLY - TENDON), 0, 1)
         share = np.where(cage.kept, (t * t * (3 - 2 * t))[number], 0.0)
-    return Fibres(phi, direction, size, clear, share, section)
+    steep = _sections(at[clear], (volume * size**2)[clear]) / np.maximum(section, 1e-300)  # mean slope of each step
+    way, own = np.where(section > 0, 1 / np.maximum(steep, 1e-300), 0.0), np.where(cage.kept & clear, 1 - share, np.nan)
+    muscle = np.array([np.nanmean(own[clear & (number == k)]) if (clear & (number == k)).any() else np.nan
+                       for k in range(BINS)])  # fmt: skip
+    known = ~np.isnan(muscle)
+    fleshy = float((way * muscle)[known].sum() / max(way[known].sum(), 1e-300))
+    return Fibres(phi, direction, size, clear, share, section, fleshy)
 
 
 def lines(cage, fibres, points, step=0.25, most=4000):

@@ -111,7 +111,7 @@ def separate(V, on, gap=GAP, rounds=ROUNDS, log=None):
     key = lambda e: np.minimum(e[..., 0], e[..., 1]) * len(x) + np.maximum(e[..., 0], e[..., 1])  # noqa: E731
     sides = np.stack([np.searchsorted(key(on.edges), key(on.faces[:, s])) for s in ([0, 1], [1, 2], [2, 0])], axis=1)
     beside, n = meshops.neighbour_mean(on.edges, len(x)), 0
-    best, fewest, since = x.copy(), before, 0
+    best, fewest, since = x.copy(), np.inf, 0
     for n in range(rounds):
         if n % AGAIN == 0:
             faces, edges, a, b = touch.near(on, x, LOOK)
@@ -120,7 +120,7 @@ def separate(V, on, gap=GAP, rounds=ROUNDS, log=None):
             other = on.body[edges[:, 0]] != on.body[edges[:, 2]]
             edges, b = np.ascontiguousarray(edges[other]), b[other]
         normals = _normals(on, x, sides)
-        moves, weight, worst = np.zeros_like(x), np.zeros(len(x)), 0.0
+        moves, weight, worst, tight = np.zeros_like(x), np.zeros(len(x)), 0.0, 0
         pushes = _face_pushes(on, x, faces, a[:, 1], sides, normals, gap), _edge_pushes(x, edges, b, normals, gap)
         for pairs, share, out, missing in pushes:
             some = missing > 0
@@ -128,6 +128,7 @@ def separate(V, on, gap=GAP, rounds=ROUNDS, log=None):
             if not len(pairs):
                 continue
             worst = max(worst, float(missing.max()))
+            tight += int((missing > gap / 2).sum())
             give = (loose[pairs] * share**2).sum(1)
             step = np.where(give > 0, missing / np.maximum(give, 1e-300), 0.0)
             for k in range(4):
@@ -137,8 +138,11 @@ def separate(V, on, gap=GAP, rounds=ROUNDS, log=None):
                 weight += np.bincount(pairs[:, k], heavy, len(x))
         if n % AGAIN == 0:
             count = len(measure.crossings(on, x))
-            if count < fewest or not count:
-                best, fewest, since = x.copy(), count, n
+            score = (
+                count + tight / 10 + worst / gap / 1000
+            )  # ten places too narrow count as much as one that is crossed
+            if score < fewest:
+                best, fewest, since = x.copy(), score, n
             if log and n % 50 == 0:
                 log(f"  round {n}: {count} crossings, {worst * 1e3:.2f} mm missing at most")
             if (not count and worst <= 0.1 * gap) or n - since > PATIENCE:

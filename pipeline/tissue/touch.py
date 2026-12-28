@@ -391,3 +391,17 @@ def safe_step(on, x, move, bow=0.0):
         bone = on.rigid[pairs[:, 0]] + on.rigid[pairs[:, 2]] > 0 if kind == EDGE else on.rigid[pairs[:, :2]].any(1)
         least = min(least, steps(kind, x, move, pairs, bow * bone))
     return least
+
+
+def stopping(on, x, move, bow=0.0):
+    """The points (4,) of the pair that goes the least way along `move` (`safe_step`), None where all go all the way."""
+    faces, edges, *_ = near(on, x, 2 * bow + 1e-9, move)
+    least, found = 1.0, None
+    for kind, pairs in ((FACE, faces), (EDGE, edges)):
+        if not len(pairs):
+            continue
+        bone = on.rigid[pairs[:, 0]] + on.rigid[pairs[:, 2]] > 0 if kind == EDGE else on.rigid[pairs[:, :2]].any(1)
+        t = advance(kind, x[pairs], move[pairs], bow * bone)
+        if t.min() < least:
+            least, found = float(t.min()), pairs[int(t.argmin())]
+    return found

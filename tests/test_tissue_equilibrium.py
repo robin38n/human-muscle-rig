@@ -180,7 +180,10 @@ def test_a_bone_that_swings_out_is_met_on_its_arc_though_the_straight_way_misses
     half = system.points(x, path(0.5))
     bow = np.linalg.norm(half - (P + D / 2), axis=1).max()
     assert touch.safe_step(system.on, P, D) == 1.0 and touch.safe_step(system.on, P, D, 1.5 * bow) < 1.0
-    places = list(system.follow(path, system.X, step=0.05, most=0.05))
+    way = []
+    stations = np.linspace(0.1, 0.9, 9)
+    places = list(system.follow(path, system.X, step=0.05, stations=stations, most=0.05, log=way.append))
+    assert len(places) == 10 and len(way) >= 20 and all(r.gap > 0 and r.least_volume > 0 for r in way)
     assert places[-1][0] == 1.0 and all(r.settled and r.gap > 0 and r.least_volume > 0 for *_, r in places)
     pushed = max(np.abs(y - system.X).max() for _, y, _ in places)
     assert pushed > 0.004  # the rod reaches 108 mm, the block's corner lay at 98
@@ -266,3 +269,18 @@ def test_a_bond_holds_its_points_to_the_bone_and_hands_its_force_on():
     force = system.reactions(x, path(1.0))
     down, up = force["floor"][0], force["plate"][0]
     assert up[2] < 0 < down[2] and np.linalg.norm(up + down) < 1e-3 * np.linalg.norm(up)
+
+
+def test_a_contact_given_up_is_written_down_with_the_place_and_the_bodies():
+    """The plates that come together to nothing: allowed to yield, the path ends, and says what it cost."""
+    V, F = box([0.001, 0.001, 0.0005], [0.019, 0.019, 0.0195], (3, 3, 3))
+    floor = equilibrium.Bone("floor", *box([-0.02, -0.02, -0.01], [0.04, 0.04, -0.0002], (2, 2, 1)))
+    plate = equilibrium.Bone("plate", *box([-0.021, -0.019, 0.0202], [0.041, 0.042, 0.03], (2, 2, 1)))
+    block = soft("block", V, F, 0.01, lambda X: np.where(X[:, 2] < 0.002, 0, -1))
+    block.tied = np.where((V[:, 2] < 0.005)[:, None], [1, -1], -1)
+    system = equilibrium.System([block], [floor, plate], MU, 0.0005)
+    last = list(system.follow(moved((0, 0, 0), (0, 0, -0.022)), system.X, step=0.1, yielding=True))[-1]
+    assert last[0] == 1.0 or not last[2].settled
+    assert system.given and any("plate" in g.bodies for g in system.given)
+    # and none before it is crushed
+    assert all(0.3 < g.at < 1 and g.gap > 0 and g.pressure > MU for g in system.given)
