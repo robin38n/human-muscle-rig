@@ -8,7 +8,7 @@
     uv run python -m pipeline tissue --only shown                        what the model shows with the fit, and without
 
 What is kept in build/tissue/ is taken as it is, so a run that was stopped goes on where it was. `--jobs`: places worked
-out beside each other (2).
+out beside each other, of all regions asked for (half as many as there are cores), some 0.7 GB each.
 """
 
 import statistics
@@ -27,12 +27,13 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
     if unknown := (set(regions) - set(known)) | (set(steps) - {*STEPS, "bench", "prove", "shown"}):
         raise SystemExit(f"tissue: {', '.join(sorted(unknown))}: no region of rig/tissue.yaml and no step")
     load = float(load) if load and load.replace(".", "", 1).isdigit() else load or "reference"
+    if "solve" in steps:
+        begin = time.perf_counter()
+        asked = tuple(sets.split(",")) if sets else solve.ALL
+        for name, (_, found) in solve.run(regions, asked, load, jobs, log).items():
+            log(f"{name}: {sum(place.reached for place in found.values())} of {len(found)} places reached")
+        log(f"worked out in {time.perf_counter() - begin:.0f}s")
     for name in regions:
-        if "solve" in steps:
-            begin = time.perf_counter()
-            _, found = solve.run(name, tuple(sets.split(",")) if sets else solve.ALL, load, jobs or 2, log)
-            reached = sum(place.reached for place in found.values())
-            log(f"{name}: {reached} of {len(found)} places reached, {time.perf_counter() - begin:.0f}s")
         if "judge" in steps:
             judge.table(name, log)
         if "bench" in steps:

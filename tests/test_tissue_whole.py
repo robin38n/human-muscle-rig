@@ -50,7 +50,7 @@ def elbow(half, monkeypatch):
 
 def test_a_region_is_worked_out_kept_taken_again_and_judged(elbow, half, tmp_path, monkeypatch):
     said = []
-    own, found = solve.run("elbow", workers=1, folder=tmp_path, log=said.append, threads=2)
+    own, found = solve.run(["elbow"], workers=2, folder=tmp_path, log=said.append)["elbow"]
     places = {p.angles[0]: p for p in found.values() if p.source}
     assert sorted(places) == [20, 30, 40] and all(p.stands for p in places.values()), said
     assert places[30].source == ((20.0,), "reference") and places[40].source == ((30.0,), "reference")
@@ -90,7 +90,7 @@ def test_a_region_is_worked_out_kept_taken_again_and_judged(elbow, half, tmp_pat
     monkeypatch.setattr(rest, "load", lambda half_=None, log=print: (half, half))
 
     said.clear()  # the same again takes what is kept, and a further pose begins from it
-    _, again = solve.run("elbow", workers=1, folder=tmp_path, log=said.append, threads=2)
+    _, again = solve.run(["elbow"], workers=1, folder=tmp_path, log=said.append, threads=2)["elbow"]
     assert sum("kept, at rest" in line for line in said) == 3
     assert all(np.array_equal(again[k].x, found[k].x) for k in found)
     kept = solve.kept_places("elbow", tmp_path)[1]

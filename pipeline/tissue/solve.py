@@ -241,62 +241,88 @@ def places_of(spec, sets, load="reference"):
 ALL = "fit", "pilot", "held"
 
 
-def run(name, sets=ALL, load="reference", workers=2, log=print, side=None, folder=None, threads=None):
-    """{(angles, load): Place} of a region, each worked out or taken as it was kept."""
-    folder = folder or KEPT / name
-    folder.mkdir(parents=True, exist_ok=True)
-    own = build(name, log=log, side=side)
-    stamp, path = _stamp(own), folder / "region.pkl"
-    own.system.matrix = own.system._order = None
-    path.write_bytes(pickle.dumps(own, protocol=pickle.HIGHEST_PROTOCOL))
-    spec = anatomy.table()["regions"][name]
-    begin = [at_rest(own, given, stamp) for given in dict.fromkeys((load, *((0.0,) * ("activation" in sets))))]
-    done = {place.id: place for place in begin}
-    wanted, barred, missed = places_of(spec, sets, load), set(), {}
-    threads = threads or max(1, (os.cpu_count() or 2) // workers)
-    given = {"PIPELINE_JOBS": str(threads), "OPENBLAS_NUM_THREADS": str(threads)}
-    before = {k: os.environ.get(k) for k in given}
-    os.environ.update(given)  # what the workers start with
-    running = {}
+class _Work:
+    """What there is to do of one region: its places, those that are done, and what became of the others."""
 
-    def noted(place, found):
+    def __init__(self, name, sets, load, side, folder, log):
+        self.name, self.log, self.busy = name, log, set()
+        self.folder = folder or KEPT / name
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.own = build(name, log=log, side=side)
+        self.stamp, self.path = _stamp(self.own), self.folder / "region.pkl"
+        self.own.system.matrix = self.own.system._order = None
+        self.path.write_bytes(pickle.dumps(self.own, protocol=pickle.HIGHEST_PROTOCOL))
+        loads = dict.fromkeys((load, *((0.0,) * ("activation" in sets))))
+        self.done = {p.id: p for p in (at_rest(self.own, given, self.stamp) for given in loads)}
+        self.wanted = places_of(anatomy.table()["regions"][name], sets, load)
+        self.barred, self.missed = set(), {}
+
+    def noted(self, place, found):
         if found.reached:
-            done[place] = found
+            self.done[place] = found
         else:  # another way is tried, from the next nearest place, and that is all
-            barred.add((place, found.source))
-            missed[place] = found
+            self.barred.add((place, found.source))
+            self.missed[place] = found
 
+    def next(self):
+        """(place, source, what `_reach` takes) of one that can be worked out now, None for none; what is kept is taken
+        on the way there."""
+        while True:
+            asked = [p for p in self.wanted if sum(p == q for q, _ in self.barred) < TRIES]
+            for place, source in plan(asked, self.done, self.barred):
+                if source not in self.done or place in self.busy:
+                    continue
+                file = self.folder / f"{named(place)}.pkl"
+                key = _key(self.stamp, self.own, place, self.done[source])
+                held = pickle.loads(file.read_bytes()) if file.exists() else None
+                if held and held.key == key:
+                    self.noted(place, held)
+                    self.log(f"  {self.name} {named(place)}: kept, {'at rest' if held.reached else held.report.why}")
+                    break  # and planned anew
+                last = held if held and held.stands and hasattr(held, "r") else None
+                return place, source, (self.path, place, self.done[source], key, last)
+            else:
+                return None
+
+    def came(self, place, source, found, told):
+        (self.folder / f"{named(place)}.pkl").write_bytes(pickle.dumps(found, protocol=4))
+        self.noted(place, found)
+        self.log(f"  {self.name} {named(place)} from {named(source)}: {_told(found)}; {told}")
+
+    def places(self):
+        return {**{p: q for p, q in self.missed.items() if p not in self.done}, **self.done}
+
+
+def run(names, sets=ALL, load="reference", workers=None, log=print, side=None, folder=None, threads=1):
+    """{name: (the region, {(angles, load): Place})} of some regions, each place worked out or taken as it was kept.
+    `workers` places at a time, half as many as there are cores by default, each some 0.7 GB and with so many `threads`:
+    three with one each get on half as fast again as one with four."""
+    works = [_Work(name, sets, load, side, folder, log) for name in names]
+    workers = workers or max(1, (os.cpu_count() or 2) // 2)
+    given = {"PIPELINE_JOBS": str(threads), "OPENBLAS_NUM_THREADS": str(threads)}
+    before, running = {k: os.environ.get(k) for k in given}, {}
+    os.environ.update(given)  # what the workers start with
     try:
         with ProcessPoolExecutor(workers, mp_context=get_context("spawn")) as pool:
             while True:
-                going = {place for place, _ in running.values()}
-                asked = [p for p in wanted if sum(p == q for q, _ in barred) < TRIES]
-                for place, source in plan(asked, done, barred):
-                    if source not in done or place in going:
-                        continue
-                    key, file = _key(stamp, own, place, done[source]), folder / f"{named(place)}.pkl"
-                    held = pickle.loads(file.read_bytes()) if file.exists() else None
-                    if held and held.key == key:
-                        noted(place, held)
-                        log(f"  {name} {named(place)}: kept, {'at rest' if held.reached else held.report.why}")
+                while len(running) < workers:  # the region with the fewest first, so that all get on
+                    ready = ((work, work.next()) for work in sorted(works, key=lambda work: len(work.busy)))
+                    work, asked = next(((work, asked) for work, asked in ready if asked), (None, None))
+                    if work is None:
                         break
-                    if len(running) < workers:
-                        last = held if held and held.stands and hasattr(held, "r") else None
-                        running[pool.submit(_reach, path, place, done[source], key, last)] = place, source
-                        going.add(place)
-                else:
-                    if not running:
-                        break
-                    for future in wait(running, return_when=FIRST_COMPLETED).done:
-                        place, source = running.pop(future)
-                        found, told = future.result()
-                        (folder / f"{named(place)}.pkl").write_bytes(pickle.dumps(found, protocol=4))
-                        noted(place, found)
-                        log(f"  {name} {named(place)} from {named(source)}: {_told(found)}; {told}")
+                    place, source, given_ = asked
+                    work.busy.add(place)
+                    running[pool.submit(_reach, *given_)] = work, place, source
+                if not running:
+                    break
+                for future in wait(running, return_when=FIRST_COMPLETED).done:
+                    work, place, source = running.pop(future)
+                    work.busy.discard(place)
+                    work.came(place, source, *future.result())
     finally:
         for k, v in before.items():
             os.environ.pop(k) if v is None else os.environ.__setitem__(k, v)
-    return own, {**{p: q for p, q in missed.items() if p not in done}, **done}
+    return {work.name: (work.own, work.places()) for work in works}
 
 
 def kept_places(name, folder=None):
