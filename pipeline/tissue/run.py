@@ -1,4 +1,4 @@
-"""`pipeline tissue`: works the regions out, judges what came to rest, and fits what the model takes (ADR 46).
+"""`pipeline tissue`: works the regions out, judges what came to rest, and fits what the model takes (ADR 62).
 
     uv run python -m pipeline tissue                                     every region, every step
     uv run python -m pipeline tissue --region arm --only solve,judge     one region, without a new fit

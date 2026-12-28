@@ -1,4 +1,4 @@
-"""What the mechanics take from the figure: the right half of a body at rest, and where its muscles are fixed (ADR 46).
+"""What the mechanics take from the figure: the right half of a body at rest, and where its muscles are fixed (ADR 62).
 
 A muscle's ends are chosen in `rig/tissue.yaml` among the bones and tendons it lies on in the model, as stretch.py finds
 them; how far such an end reaches is told from the model alone: the points of its surface that lie on that bone. An end

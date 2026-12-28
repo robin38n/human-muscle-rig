@@ -207,6 +207,6 @@ def test_without_a_compiler_numpy_casts_and_scipy_searches(monkeypatch):
     monkeypatch.setattr(native, "COMPILERS", ("no-such-compiler",))
     monkeypatch.setattr(native, "compiled", native.compiled.__wrapped__)
     V, F = _scene()[0]
-    assert native.cast() is None and native.search() is None
+    assert not any(find() for find in (native.cast, native.search, native.through, native.folded, native.posed))
     assert native.nearest(V, native.beside(V), V[:9] + 1e-6, 0.01).tolist() == list(range(9))
     _alike(list(rays.looks(V, F, rays.DIRECTIONS, 0.01)), list(gpu.looks(V, F, rays.DIRECTIONS, 0.01)))

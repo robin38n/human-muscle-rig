@@ -1,4 +1,4 @@
-"""The shape of soft bodies between moving bones, at rest at every place of a movement (ADR 46).
+"""The shape of soft bodies between moving bones, at rest at every place of a movement (ADR 62).
 
 A `System` holds soft bodies in their cages, some of their nodes fixed to bones, and the surfaces that may touch.
 `follow` takes it along a path: a step moves the bones a little and the tissue as the tangent stiffness answers, no

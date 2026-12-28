@@ -141,19 +141,21 @@ def follower(full, lite):
     full = copy.copy(full)
     full.shaped = ()
     rest, near = cKDTree(full.V).query(lite.V)
+    order, place = native.beside(full.V), np.argsort(native.beside(lite.V))
+
+    def looked(P, Q, asked):
+        """Of these lighter vertices, the full model's vertex nearest to each and how much their distance changed."""
+        nearest = native.nearest(P, order, Q[asked], np.inf, np.argsort(place[asked]), near[asked])
+        return nearest, np.abs(np.linalg.norm(Q[asked] - P[nearest], axis=1) - rest[asked])
 
     def follows(stack):
         out = []
         for P, Q, matrices in zip(full.each(stack), lite.each(stack), stack):
-            # a tree split in the middle of its boxes: built and asked sooner than a balanced one
-            tree = cKDTree(P, leafsize=32, balanced_tree=False, compact_nodes=False)
             # none lies farther off than the vertex nearest at rest does now: that rules most out
             most = np.maximum(np.linalg.norm(Q - P[near], axis=1) - rest, rest)
-            for asked in (np.flatnonzero(most > FOLLOW - TIE), np.arange(len(Q))):  # all where none moved that far
-                distance, nearest = tree.query(Q[asked])
-                change = np.abs(distance - rest[asked])
-                if change.max(initial=0.0) > FOLLOW:
-                    break
+            far = np.sort(np.argpartition(most, -min(FAR, len(most)))[-FAR:])
+            asked = np.flatnonzero(most > min(FOLLOW, looked(P, Q, far)[1].max()) - 2 * TIE)
+            nearest, change = looked(P, Q, asked)
             top = np.flatnonzero(change >= change.max() - TIE)
             alone = cKDTree(full.skinned(nearest[top], matrices)).query(lite.skinned(asked[top], matrices))[0]
             change[top] = np.abs(alone - rest[asked[top]])

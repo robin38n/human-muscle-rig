@@ -1,4 +1,4 @@
-"""What posed surfaces are judged by: the volume they hold, where they pass through each other and how deep (ADR 46).
+"""What posed surfaces are judged by: the volume they hold, where they pass through each other and how deep (ADR 62).
 
 It asks nothing of how a pose was made, so that the figure's skinning, the tissue at rest and what an app shows are
 judged alike.

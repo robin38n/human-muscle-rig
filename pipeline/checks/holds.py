@@ -554,12 +554,12 @@ def against_bands(skeleton, closed, named, frames):
 
 class Solid:
     """A closed surface posed in one frame, to find the parts of lines that lie inside it: by the parity of the line's
-    crossings with it, counted from a point whose own side a ray straight up from it gives."""
+    crossings with it, counted from a point whose own side a ray straight up from it gives. `order`: native.beside of
+    its vertices, in this frame or in another."""
 
-    def __init__(self, V, F):
-        self.V, self.F = V, F
-        self.box = V.min(axis=0), V.max(axis=0)
-        self._tree = None
+    def __init__(self, V, F, order):
+        self.V, self.F, self.order = V, F, order
+        self.box = tuple(np.array([side(V[:, axis]) for axis in range(3)]) for side in (np.min, np.max))
 
     def near(self, low, high, faces=None):
         """The faces (of `faces`, indices into F) whose bounding boxes meet the box low-high."""
@@ -580,11 +580,8 @@ class Solid:
 
     def depth(self, X):
         """(metres to the surface, nearest vertex) of points X (k, 3)."""
-        if self._tree is None:
-            from scipy.spatial import cKDTree
-
-            self._tree = cKDTree(self.V)
-        reach, nearest = self._tree.query(X)
+        nearest = native.nearest(self.V, self.order, X, np.inf)
+        reach = np.linalg.norm(X - self.V[nearest], axis=1)
         F = self.F[self.near(X.min(axis=0) - reach.max(), X.max(axis=0) + reach.max())]
         A, B, C = (self.V[F[:, k]] for k in range(3))
         chunk = max(1, 100_000 // len(F))  # points at a time, to keep the arrays of point and triangle small

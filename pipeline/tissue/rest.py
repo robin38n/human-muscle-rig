@@ -1,4 +1,4 @@
-"""The muscles and tendons of all regions moved apart at rest, once for all of them (ADR 46).
+"""The muscles and tendons of all regions moved apart at rest, once for all of them (ADR 62).
 
 What an app shows at rest is one surface, and a muscle may lie in two regions: so they come apart together, each point
 joined only to what it is joined to in every region it lies in. What lies beside them and is worked out in no region

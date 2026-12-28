@@ -1,4 +1,4 @@
-"""Works out the regions of rig/tissue.yaml pose by pose and keeps how the tissue came to rest (ADR 46).
+"""Works out the regions of rig/tissue.yaml pose by pose and keeps how the tissue came to rest (ADR 62).
 
 A place is a pose of a region under a load. Each is reached from the nearest one reached before, beginning at rest, on
 the straight way between them: the places form a tree, and branches of it are worked out beside each other, each in a

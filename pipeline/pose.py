@@ -476,17 +476,28 @@ class Skinned:
 
     def each(self, stack):
         """Positions (n, 3) in each frame of skin matrices (F, J, 4, 4), one after the other."""
-        for k in range(0, len(stack), BLOCK):
-            block = stack[k : k + BLOCK]
-            stacked = block[:, :, :3].transpose(1, 3, 0, 2).reshape(-1, 3 * len(block))
-            P = self.blend @ stacked
-            for drive, moves in self.shaped:
-                shares = drive.of_matrices(block)
-                for share, (rows, blend) in zip(shares.T, moves):
-                    if np.abs(share).max() > 1e-6:
-                        P[rows] += (blend @ stacked) * np.repeat(share, 3)
-            for f in range(len(block)):
-                yield P[:, 3 * f : 3 * f + 3]
+        from . import native  # here, not above: a model would be made anew with what is compiled for the checks
+
+        blend, start = self.blend, 0
+        compiled = native.posed() if blend.indices.dtype == np.int32 and not self.shaped else None
+        while start < len(stack):
+            count = min(BLOCK, len(stack) - start)
+            if compiled and count < BLOCK:  # compiled for whole blocks and for single frames
+                count = 1
+            block = stack[start : start + count]
+            matrices = block[:, :, :3].transpose(1, 3, 0, 2).reshape(-1, 3 * count)
+            if compiled:
+                P = np.empty((count, len(self.V), 3))
+                compiled(len(self.V), count, blend.indptr, blend.indices, blend.data, matrices, P)
+                yield from P
+            else:
+                P = blend @ matrices
+                for drive, moves in self.shaped:
+                    for share, (rows, moved) in zip(drive.of_matrices(block).T, moves):
+                        if np.abs(share).max() > 1e-6:
+                            P[rows] += (moved @ matrices) * np.repeat(share, 3)
+                yield from (P[:, 3 * f : 3 * f + 3] for f in range(count))
+            start += count
 
     def skinned(self, some, matrices):
         return skin(self.V[some], self.joints[some], self.weights[some], matrices)

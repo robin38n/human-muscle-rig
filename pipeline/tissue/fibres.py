@@ -1,4 +1,4 @@
-"""The way the fibres run inside a muscle, from the surfaces it is fixed at (ADR 46).
+"""The way the fibres run inside a muscle, from the surfaces it is fixed at (ADR 62).
 
 The harmonic field of specification 2.2: a potential that is 0 where the muscle begins and 1 where it ends, without flux
 through its sides; its gradient is the fibres' direction. The hull of a muscle does not say how its fascicles lie, so
