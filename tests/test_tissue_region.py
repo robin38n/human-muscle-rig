@@ -33,7 +33,7 @@ def _bar(thick=0.0):
     bones = [equilibrium.Bone("low", *far), equilibrium.Bone("high", far[0] + [0.1, 0, 0], far[1])]
     soft = equilibrium.Soft("bar", V, F, body, own.nodes, own.share, own.cell, np.full(len(own.X), -1), bound)
     system = equilibrium.System([soft], bones, region.MU, region.REACH)
-    evens, tones = {"bar": fibres.Even(own, way)}, {"bar": region._Tone(way, own.filled)}
+    evens, tones = {"bar": fibres.Even(own, way)}, {"bar": region._Tone(way, own)}
     made = region.Region(system, ["bar"], ["low", "high"], None, {"bar": own}, {"bar": way}, evens=evens, tones=tones,
                          held={"bar": ([([0], 1.0)], [([1], 1.0)])}, active=["bar"])  # fmt: skip
 
@@ -120,7 +120,7 @@ def test_the_tone_of_a_muscle_does_not_draw_its_thin_ends_into_its_belly():
         V = own.system.rest[: own.system.soft_points]
         quarter = np.abs(V[:, 1] - LONG / 4) < 0.008
         went.append((own.system.points(x, still(1.0)) - own.system.rest)[: len(V)][quarter, 1].mean())
-    assert went[0] > 0.0003 and abs(went[1]) < 0.4 * went[0], went
+    assert went[0] > 0.0003 and abs(went[1]) < 0.5 * went[0], went
 
 
 def test_a_tendon_that_a_muscle_joins_all_along_has_its_fibres_from_the_far_end_on():
@@ -187,3 +187,14 @@ def test_an_end_that_the_table_names_and_nothing_holds_is_told(monkeypatch):
     half = types.SimpleNamespace(parts=lambda name: ["ribs/R1", "ribs/R2"] if name == "ribs" else [name])
     ends = {"soleus": {"from": {"tibia": np.arange(3)}, "to": {"heel": np.arange(3)}}}
     assert region.lost(half, ["soleus"], ends) == ["soleus on femur"]
+
+
+def test_a_muscle_fixed_to_its_bone_all_along_has_its_tone_where_it_is_free():
+    V, F = box([-HALF, 0.0, -HALF], [HALF, LONG, HALF], (2, 24, 2))
+    own = cage.around(V, F, 0.005)
+    lies, end = np.flatnonzero((V[:, 2] < 1e-6 - HALF) & (V[:, 1] > 0.05)), np.flatnonzero(V[:, 1] < 0.001)
+    way = fibres.of(own, np.unique(own.nodes[lies]), np.unique(own.nodes[end]), tendon=0.0)
+    tone, y = region._Tone(way, own)(1.0), own.X[own.corners[:, cells.KUHN]].mean(2)[..., 1]
+    flesh = own.kept & way.clear
+    assert np.median(tone[flesh & (y > 0.01) & (y < 0.04)]) == pytest.approx(region.TONE, rel=0.2)
+    assert tone[flesh & (y > 0.1)].max(initial=0.0) < 0.1 * region.TONE

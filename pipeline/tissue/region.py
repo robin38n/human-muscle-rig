@@ -46,7 +46,7 @@ SHORTEST, LONGEST = 0.5, 1.6
 # turn over which this comes in from nothing at rest. So it pulls a little, always as much. Without it a muscle whose
 # ends come together lies bowed and slides about
 TONE, WAKING = 0.03, 30.0
-MOST = 0.10  # that share at most, where a muscle is thin (_Tone)
+MOST, FREE = 0.10, 0.1  # that share at most, where a muscle is thin; the share of the potential that counts as an end
 LEAST = 0.5  # share of its length to which a muscle shortens by itself at most under that load
 # r_min of specification 3.2, the share to which a muscle would shorten at full activation if nothing held it. A
 # technical choice, as nothing tells it for this figure: with the pose held, a belly draws its tendon out by less
@@ -188,12 +188,15 @@ def _apart(R, ones, others):
 class _Tone:
     """By how much the flesh of each element of a muscle is shorter by itself than it is in the tissue, for a share of
     the whole tone. The same force goes on along a fibre, and where the muscle is thin its fibres lie closer: the stress
-    asked for is as many times that of TONE as the potential of the fibres is steeper than in the mean. With the same
-    stress everywhere the thick belly draws in the thin ends, that of the calf by up to a millimetre."""
+    asked for is as many times that of TONE as the potential of the fibres is steeper than in the mean between the two
+    ends (FREE). With the same stress everywhere the thick belly draws in the thin ends, that of the calf by up to a
+    millimetre. Where a muscle lies on its bone and is fixed to it all along, as brachialis, little is asked."""
 
-    def __init__(self, way, filled):
-        flesh = filled * way.clear * (1 - way.tendon)
-        mean = (way.slope * flesh).sum() / max(flesh.sum(), 1e-300)
+    def __init__(self, way, cage):
+        flesh = cage.filled * way.clear * (1 - way.tendon)
+        level = np.nan_to_num(way.potential)[np.maximum(cage.corners, 0)][:, cells.KUHN].mean(2)
+        free = flesh * ((level > FREE) & (level < 1 - FREE))
+        mean = (way.slope * free).sum() / max(free.sum(), 1e-300)
         self.steep = np.where(flesh > 0, way.slope / max(mean, 1e-300), 0.0)
 
     @staticmethod
@@ -602,7 +605,7 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         raise ValueError(f"a part of {', '.join(hanging)} is fixed to nothing")
     unclear = {k: sorted(v) for k, v in unclear.items()}
     evens = {name: fibres.Even(cages[name], ways[name]) for name in names}
-    tones = {name: _Tone(ways[name], cages[name].filled) for name in names}
+    tones = {name: _Tone(ways[name], cages[name]) for name in names}
     held = _held(half, bones, anatomy.ways([half.bone_matrices(bones, M) for M in placed]), ends, cages)
     joints = _joints(half, hard, [half.bone_matrices(hard, M) for M in placed])
     made = cages, ways, unclear, bridges, list(sleeves), list(turns), evens, tones, held, list(active), joints
