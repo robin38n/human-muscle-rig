@@ -163,5 +163,6 @@ jobs:
         with:
           path: build/report/pictures.html
           archive: false
+          retention-days: 14
       - if: ${{ !cancelled() && steps.pictures.outputs.artifact-url != '' }}
         run: echo "**[pictures.html](${{ steps.pictures.outputs.artifact-url }})** - before beside after" >> "$GITHUB_STEP_SUMMARY"
