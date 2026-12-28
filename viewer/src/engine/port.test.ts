@@ -40,14 +40,15 @@ function vertices(data: Buffer) {
     const size = a.count * (a.type === "VEC3" ? 3 : 4) * type.BYTES_PER_ELEMENT;
     return new type(new Uint8Array(data.subarray(start, start + size)).buffer);
   };
-  return (gltf.meshes[0].primitives as { attributes: Record<string, number>; extras: { layer: string } }[]).map(
-    ({ attributes, extras }) => ({
-      layer: extras.layer,
-      positions: accessor(attributes.POSITION),
-      joints: accessor(attributes.JOINTS_0),
-      weights: accessor(attributes.WEIGHTS_0),
-    }),
-  );
+  type Primitive = { attributes: Record<string, number>; extras: { layer: string } };
+  // the layers in one mesh, then each part with shapes in its own
+  const primitives = (gltf.meshes as { primitives: Primitive[] }[]).flatMap((mesh) => mesh.primitives);
+  return primitives.map(({ attributes, extras }) => ({
+    layer: extras.layer,
+    positions: accessor(attributes.POSITION),
+    joints: accessor(attributes.JOINTS_0),
+    weights: accessor(attributes.WEIGHTS_0),
+  }));
 }
 
 function based(name: string, poses: Record<string, PoseSpec>): PoseSpec {
