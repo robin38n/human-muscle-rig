@@ -49,7 +49,8 @@ def judge(own, place):
     worst = lambda values: int(np.argmax(np.abs(values)))  # noqa: E731
     r = place.report
     return {
-        "angles": place.angles, "load": place.load, "reached": place.reached, "given": len(place.given),
+        "angles": place.angles, "load": place.load, "reached": place.reached,
+        "given": sum(not one.joint for one in place.given), "given in joints": sum(one.joint for one in place.given),
         "volume": float(kept[worst(kept)]), "volume of": names[worst(kept)],
         "inner volume": inner[worst(inner)], "inner volume of": names[worst(inner)],
         "element": max(off), "element of": names[int(np.argmax(off))],

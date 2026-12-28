@@ -481,7 +481,11 @@ def test_a_contact_given_up_is_written_down_with_the_place_and_the_bodies():
     assert last[2].why or system.given
     assert all(set(g.bodies) <= {"block", "floor", "plate"} and g.gap >= 0 for g in system.given)
     # and none before it is crushed
-    assert all(0.3 < g.at < 1 and g.gap > 0 and g.pressure > MU for g in system.given)
+    assert all(0.3 < g.at < 1 and g.gap > 0 and g.pressure > MU and not g.joint for g in system.given)
+    system.begin()
+    system.yields[: system.soft_points] = True  # the same of flesh that has no room there is told apart
+    list(system.follow(moved((0, 0, 0), (0, 0, -0.022)), system.X, step=0.1, yielding=True))
+    assert all(g.joint for g in system.given)
 
 
 def test_what_a_bone_is_said_not_to_press_on_it_does_not():

@@ -278,3 +278,23 @@ def test_the_faces_of_a_bone_are_cut_finer_where_another_comes_and_its_surface_s
     assert 2 * len(meshops.edges_of(G)[0]) == 3 * len(G)  # still closed, no side with a point in its middle
     flat = np.abs(W[len(V) :] - np.clip(W[len(V) :], [0, 0, 0], [0.09, 0.03, 0.01])).max()
     assert flat < 1e-15 and np.isclose(W, [0, 0, 0]).any(1)[len(V) :].any()
+
+
+def test_a_wall_is_open_where_a_bone_that_moves_against_it_comes_by():
+    V, F = box([0, 0, 0], [0.2, 0.02, 0.01], (20, 2, 1))
+    bones = {"stands": box([0, 0, -0.05], [0.2, 0.02, -0.03], (4, 1, 1)), "beside/stands": (V, F),
+             "comes": box([0.0, 0, 0.06], [0.04, 0.02, 0.08], (2, 1, 1))}  # fmt: skip
+    half = anatomy.Half(None, {}, bones, dict.fromkeys(bones, np.ones(1)))
+    still, down = np.eye(4), np.eye(4)
+    down[2, 3] = -0.045
+    placed = {"stands": np.array([still, still]), "comes": np.array([still, down])}
+    alike = np.array([0, 1])
+
+    def of(placed, room):
+        return region._opened(half, ["stands", "comes"], alike, placed, room).bones["beside/stands"]
+
+    W, G = of(placed, 0.01)
+    top = W[W[:, 2] > 0.009, 0]
+    assert 0.04 < top.min() < 0.06 and top.max() == 0.2 and set(np.unique(G)) == set(range(len(W)))
+    assert (W[:, 2] == 0).sum() == (V[:, 2] == 0).sum()  # the side turned away is as far off as before
+    assert len(of(placed, 0.004)[1]) == len(of(dict(placed, comes=np.array([still, still])), 0.01)[1]) == len(F)

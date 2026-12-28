@@ -223,6 +223,7 @@ class Given:
     points: list
     gap: float  # metres between the two when they were let go
     pressure: float  # Pa, by the barrier
+    joint: bool = False  # whether it is of flesh that has no room between two bones (region._squeezed)
 
 
 @dataclass
@@ -332,6 +333,7 @@ class System:
         self.force = stress * float(self.cells.volume.sum()) / self.length  # stress times the mean section
         self.matrix, self._order, self._least = None, None, np.inf
         self.given = []  # contacts given up on the way (Given)
+        self.yields = np.zeros(len(self.rest), bool)  # the points of flesh that has to give (region._squeezed)
         self._last, self._turned = (None, None), []
         self._blend, self._wide, self._tied = len(BLENDS) - 1, None, self.on.tied.copy()
 
@@ -1146,7 +1148,8 @@ class System:
         if pressure < least * CONTACT * self.stress:
             return False
         names = [body.name for body in [*self.softs, *self.bones]]
-        self.let_go([Given(float(at), (names[a], names[b]), pair.tolist(), gap, float(pressure))])
+        joint = bool(self.yields[pair].any())
+        self.let_go([Given(float(at), (names[a], names[b]), pair.tolist(), gap, float(pressure), joint)])
         return True
 
     def let_go(self, given):

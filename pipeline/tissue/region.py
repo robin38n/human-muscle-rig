@@ -5,7 +5,7 @@ stiffness MU sets the size of the forces and not the form. Forces are therefore 
 """
 
 import itertools
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from scipy.sparse import coo_matrix
@@ -48,6 +48,7 @@ SHUT, FACING = 0.002, 0.5  # and the cosine of the angle within which one faces 
 # metres, the longest side of a bone's faces there: each is let go or held as a whole, and with sides of up to 15 mm the
 # triceps stayed caught in the humerus under two of them as the elbow bent
 FINER = 0.003
+OPENS = 0.004  # metres to a bone that moves against it from which on a wall is open, unless the table says more
 # What a fibre between two fixed points is taken to be able to do over a region's poses: it shortens to this share of
 # its length at rest and lengthens to that many times it. A technical bound; beyond it the point is taken to slide
 SHORTEST, LONGEST = 0.5, 1.6
@@ -272,6 +273,21 @@ def _material(own, way, r=1.0, gives=1.0):
     # flesh that has to give is held by its cube's volume alone, and against being pressed flat (cells.FLAT)
     firm = np.where(gives < 1, 0.0, FIRM * bulk)
     return S * gives[:, None, None, None], a, k * gives[:, None, None], bulk, LOOSE * bulk, firm
+
+
+def _opened(half, bones, alike, placed, room):
+    """The half with its walls (anatomy.beside) open where a bone that moves against them comes nearer than `room` in
+    one of the poses (`placed`): it takes along what is fixed to it, and a wall does not give way to that as the muscle
+    it stands for would."""
+    shapes = dict(half.bones)
+    for name in half.parts("beside"):
+        (V, F), own = shapes.pop(name), name.partition("/")[2]
+        others = [other for other, way in zip(bones, alike) if way != alike[bones.index(own)]]
+        stays = _nearest_bone(half, V, own, others, placed) >= room
+        if len(F := F[stays[F].all(1)]):
+            used, at = np.unique(F, return_inverse=True)
+            shapes[name] = V[used], at.reshape(-1, 3)
+    return replace(half, bones=shapes)
 
 
 def _finer(half, bones, alike, placed):
@@ -526,17 +542,19 @@ def _loose(system, names):
     return [name for name, own in zip(names, system.of_soft) if np.isin(piece[own], free).any()]
 
 
-def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print, before=None, active=(), beside=()):
+def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print, before=None, active=(), beside=(),
+          opens=OPENS):  # fmt: skip
     """The Region of these soft structures round the bones `frame` (structure ids), to be moved through `poses` (as in
     rig/motion/), which say how far a muscle has to give between its ends. `wraps`: names of the sleeves in
     rig/tissue.yaml; `turns`: what its poses will be told by; `before`: the half before its muscles were moved apart
     (rest.py), which says where they lie on what; `active`: the muscles that an activation shortens; `beside`: those
-    that go with the bones as walls (anatomy.beside)."""
+    that go with the bones as walls (anatomy.beside), `opens`: metres to a bone that moves against them, from which on
+    there are none."""
     bones = [part for name in frame for part in half.parts(name)]
     placed = [pose.matrices(half.skeleton, spec) for spec in ({}, *poses)]
     own = [half.bone_matrices(bones, M) for M in placed]
     alike, poses_of_bones = anatomy.ways(own), {name: np.array([T[b] for T in own]) for b, name in enumerate(bones)}
-    half = anatomy.beside(half, beside, bones, own)
+    half = _opened(anatomy.beside(half, beside, bones, own), bones, alike, poses_of_bones, opens)
     solid = {**half.bones, **_finer(half, bones, alike, poses_of_bones)}
     hard, sleeves = [*bones, *half.parts("beside")], {}
     for name in wraps:
@@ -647,6 +665,8 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         glue += [(first[a] + n, first[b] + m) for n, m in both if m is not None and (n in ours or m in theirs)]
     bodies = [equilibrium.Bone(n, *solid[n], on.tied[starts[number[n]] : starts[number[n] + 1]]) for n in hard]
     system = equilibrium.System(softs, bodies, MU, reach, glue)
+    given = np.concatenate([gives.get(body_.name, np.ones(len(body_.cells.corners))) for body_ in softs])
+    system.yields[: system.soft_points] = given[system.cell[: system.soft_points]] < 1
     log(f"{system.n} nodes, {int((system.cells.volume > 0).sum())} tetrahedra, {len(glue)} nodes joined, "
         f"{len(system.bonds)} points bound to bones, {system.start[-1]} points on the surfaces")  # fmt: skip
     still = system.state(system.X, system.points(system.X, np.tile(np.eye(4), (len(hard), 1, 1))), stiffness=False)

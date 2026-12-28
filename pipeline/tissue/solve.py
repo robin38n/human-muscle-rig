@@ -53,8 +53,8 @@ class Place:
 
     @property
     def stands(self):
-        """Reached, and on a way on which no contact was given up."""
-        return self.reached and not self.given
+        """Reached, and on a way on which no contact was given up but of flesh that has no room in a joint."""
+        return self.reached and all(one.joint for one in self.given)
 
 
 def named(place):
@@ -76,8 +76,8 @@ SHAPING = {  # the numbers that the form at rest depends on: the others only say
     law: ("TOE", "TAUT"),
     fibres: ("FAINT", "BINS", "BELLY", "TENDON", "ALONG", "ACROSS"),
     region: ("MU", "FIBRE", "TENDON_MATRIX", "TENDON_FIBRE", "FASCIA", "THICK", "BULK", "LOOSE", "FIRM", "REACH",
-             "CLEFT", "PARTLY", "GIVES", "ROUND", "CRUSH", "CLEAR", "SHUT", "FACING", "FINER", "SHORTEST", "LONGEST",
-             "TONE", "WAKING", "MOST", "LEAST", "TOUCHING", "BRIDGE", "FAR", "FREE"),
+             "CLEFT", "PARTLY", "GIVES", "ROUND", "CRUSH", "CLEAR", "SHUT", "FACING", "FINER", "OPENS", "SHORTEST",
+             "LONGEST", "TONE", "WAKING", "MOST", "LEAST", "TOUCHING", "BRIDGE", "FAR", "FREE"),
     wrap: ("ROUND", "ALONG", "OFF"),
 }  # fmt: skip
 
@@ -94,7 +94,7 @@ def build(name, halves=None, log=print, side=None, spec=None):
     before, half = (anatomy.stilled(one, spec.get("still", {})) for one in halves or rest.load(log=log))
     poses = region.poses_of(spec, "pilot", "fit", "held")
     given = spec["wraps"], spec["turns"], side or spec["side"]
-    others = spec.get("active", ()), spec["beside"]
+    others = spec.get("active", ()), spec["beside"], spec.get("opens", region.OPENS)
     return region.build(half, spec["soft"], spec["bones"], poses, *given, log, before, *others)
 
 
@@ -346,5 +346,6 @@ def _told(place):
     r = place.report
     how = "at rest" if place.reached else f"NOT REACHED, {r.at:.3f} of the way: {r.why}"
     given = f", {len(place.given)} contacts given up" if place.given else ""
+    given += f", {sum(one.joint for one in place.given)} of them in joints" if place.given else ""
     return (f"{how} in {r.seconds:.0f}s, least J {r.least_volume:.2f}, gap {r.gap * 1e3:.4f} mm, "
             f"slip {r.slip * 1e3:.3f} mm{given}")  # fmt: skip
