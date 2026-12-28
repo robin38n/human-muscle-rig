@@ -22,12 +22,27 @@ def _from_blender(points):
     return np.stack([p[:, 0], p[:, 2], -p[:, 1]], axis=1)
 
 
+def _edges(F):
+    """The edges (n, 2) of triangles and the one that begins at each corner, in the order that Blender finds them in on
+    8 to 15 cores: left to itself it takes another on fewer or more, and a collapse then leaves other triangles."""
+    ends = np.sort(np.stack([np.roll(F, 1, axis=1), F], axis=2).reshape(-1, 2).astype(np.int64), axis=1)
+    _, first, which = np.unique(ends[:, 0] << 32 | ends[:, 1], return_index=True, return_inverse=True)
+    order = np.lexsort((first, ends[first, 0] % (8 if len(F) >= 1000 else 1)))
+    place = np.empty_like(order)
+    place[order] = np.arange(len(order))
+    return ends[first[order]], np.roll(place[which].reshape(-1, 3), -1, axis=1)
+
+
 def _new_mesh(name, V, F):
+    edges, begins = _edges(F)
     me = bpy.data.meshes.new(name)
     me.vertices.add(len(V))
     me.vertices.foreach_set("co", np.ascontiguousarray(V, dtype=np.float32).ravel())
     me.loops.add(len(F) * 3)
     me.loops.foreach_set("vertex_index", np.ascontiguousarray(F, dtype=np.int32).ravel())
+    me.edges.add(len(edges))
+    me.edges.foreach_set("vertices", edges.astype(np.int32).ravel())
+    me.loops.foreach_set("edge_index", begins.astype(np.int32).ravel())
     me.polygons.add(len(F))
     me.polygons.foreach_set("loop_start", np.arange(0, len(F) * 3, 3, dtype=np.int32))
     me.polygons.foreach_set("loop_total", np.full(len(F), 3, dtype=np.int32))
