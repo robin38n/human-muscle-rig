@@ -297,7 +297,7 @@ contact:
     neck: {joint: neck_01, ends: [[0, 1.366, 0.068], [0, 1.429, 0.076]], radius: 0.034}
     head: {joint: head, ends: [[0, 1.514, 0.100], [0, 1.564, 0.067]], radius: 0.077}
     upper_arm: {along: [upper_arm, forearm], from: 0.1, to: 1, radius: 0.039}
-    forearm: {along: [forearm, hand], from: 0, to: 0.95, radius: 0.034}
+    forearm: {along: [forearm, hand], from: 0, to: 0.95, radius: 0.035}
     hand: {along: [hand, middle_01], from: 0.2, to: 1, radius: 0.030}
     fingers: {along: [middle_01, middle_02], from: 0, to: 1, radius: 0.012}
     fingertips: {along: [middle_02, middle_03], from: 0, to: 1.5, radius: 0.012}
