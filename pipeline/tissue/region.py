@@ -36,9 +36,9 @@ CLEAR = 0.012  # metres of a muscle that stay free between points fixed to bones
 # What a fibre between two fixed points is taken to be able to do over a region's poses: it shortens to this share of
 # its length at rest and lengthens to that many times it. A technical bound; beyond it the point is taken to slide
 SHORTEST, LONGEST = 0.5, 1.6
-# The reference load: the share of its length by which a muscle over a turned joint is shorter by itself than it is in
-# the tissue, and the degrees of that turn over which this comes in from nothing at rest. So it pulls a little, and
-# always as much. Without it a muscle whose ends come together lies as long as at rest, bowed, and slides about
+# The reference load: the share of its length by which a muscle between bones that are turned against each other is
+# shorter by itself than it is in the tissue, and the degrees of that turn over which this comes in from nothing at
+# rest. So it pulls a little, always as much. Without it a muscle whose ends come together lies bowed and slides about
 TONE, WAKING = 0.03, 30.0
 LEAST = 0.5  # share of its length to which a muscle shortens by itself at most, r_min of specification 3.2
 # metres below which two surfaces count as not come apart at rest: the contact would begin at less than half of that,
@@ -65,8 +65,7 @@ class Region:
     wraps: list = field(default_factory=list)  # the sleeves of fascia, soft bodies after the muscles
     turns: list = field(default_factory=list)  # joint.rotation of the angles its poses are told by
     evens: dict = field(default_factory=dict)  # {structure: its fibres.Even}
-    # {structure: (t,) 1 for each of the `turns` whose joint lies between the bones that its ends go to, else 0}
-    crossed: dict = field(default_factory=dict)
+    held: dict = field(default_factory=dict)  # {structure: (the numbers of the bones at its origin, at its insertion)}
 
     def matrices(self, angles):
         """What takes the region's bones from rest to a pose, given by its turns."""
@@ -81,14 +80,14 @@ class Region:
         return self.none() * (1.0 if load == "passive" else 1 - load * (1 - LEAST))
 
     def reference(self, x, angles):
-        """`none` under the declared reference load, in a pose and with the nodes at x: every fibre of a muscle over a
-        joint that is turned is by itself TONE shorter than it is there, and never longer than at rest. So a muscle
-        whose ends come together stays taut and does not crumple. That is an assumption for the form: no activation is
-        measured or meant."""
-        s, out = self.system, self.none()
+        """`none` under the declared reference load, in a pose and with the nodes at x: every fibre of a muscle between
+        bones that are turned against each other is by itself TONE shorter than it is there, and never longer than at
+        rest. So a muscle whose ends come together stays taut and does not crumple. That is an assumption for the form:
+        no activation is measured or meant."""
+        s, out, R = self.system, self.none(), self.matrices(angles)[:, :3, :3]
         for k, name in enumerate(self.names):
-            turned = min(np.linalg.norm(self.crossed[name] * angles) / WAKING, 1.0)
-            if not turned:
+            turned = min(_apart(R, *self.held[name]) / WAKING, 1.0)
+            if turned < 1e-6:
                 continue
             at = slice(s.first_cell[k], s.first_cell[k + 1])
             F = cells.gradients(s.cells, x, at)
@@ -122,6 +121,13 @@ class Region:
     def hold(self, r):
         """Shortens the flesh of the region's elements to the shares r (c, 6)."""
         self.system.cells.S, self.system.cells.a = self.shapes(r)
+
+
+def _apart(R, ones, others):
+    """Degrees that any of some bones, whose rotations are R (b, 3, 3), is turned against any of others, at most."""
+    turn = np.einsum("aji,bjk->abik", R[ones], R[others])
+    cosine = (np.trace(turn, axis1=2, axis2=3) - 1) / 2
+    return float(np.degrees(np.arccos(np.clip(cosine, -1, 1))).max(initial=0.0))
 
 
 class Taut:
@@ -313,25 +319,19 @@ def fixed(half, names, bones, poses=()):
     return ends, joined, between
 
 
-def _crossed(half, names, turns):
-    """{structure: (t,) 1 for each of the turns (joint.rotation) whose joint lies between the bones its ends go to}.
-    What ends in another muscle or a tendon goes on to where that ends."""
-    table, skeleton = anatomy.table()["ends"], half.skeleton
+def _held(half, names, bones):
+    """{structure: (the numbers of the `bones` at its origin, at its insertion)}. What ends in another muscle or a
+    tendon goes on to where that ends."""
+    table = anatomy.table()["ends"]
 
-    def carried(name, end):
-        """The joints that carry the bones at one end of a structure."""
+    def at(name, end):
         out = set()
         for partner in table[name][end]:
-            parts = half.parts(partner)
-            out |= {int(half.weights[part].argmax()) for part in parts} if parts else carried(partner, end)
+            out |= set(half.parts(partner)) or at(partner, end)
         return out
 
-    joints, out = [skeleton.index(f"{turn.partition('.')[0]}_r") for turn in turns], {}
-    for name in names:
-        between = {j for a in carried(name, "from") for b in carried(name, "to") if a != b
-                   for j in stretch.crossed(skeleton.parents, a, b)}  # fmt: skip
-        out[name] = np.array([float(j in between) for j in joints])
-    return out
+    return {name: tuple([k for k, bone in enumerate(bones) if bone in at(name, end)] for end in ("from", "to"))
+            for name in names}  # fmt: skip
 
 
 def _loose(system, names):
@@ -460,5 +460,5 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         raise ValueError(f"a part of {', '.join(hanging)} is fixed to nothing")
     unclear = {k: sorted(v) for k, v in unclear.items()}
     evens = {name: fibres.Even(cages[name], ways[name]) for name in names}
-    return Region(system, names, bones, half, cages, ways, unclear, bridges, list(sleeves), list(turns), evens,
-                  _crossed(half, names, turns))  # fmt: skip
+    held = _held(half, names, bones)
+    return Region(system, names, bones, half, cages, ways, unclear, bridges, list(sleeves), list(turns), evens, held)

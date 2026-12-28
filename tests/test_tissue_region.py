@@ -1,5 +1,7 @@
 """The reference load, by which the flesh shortens as the tissue itself says it has."""
 
+import types
+
 import numpy as np
 import pytest
 
@@ -25,8 +27,17 @@ def bar():
     bones = [equilibrium.Bone("low", *far), equilibrium.Bone("high", far[0] + [0.1, 0, 0], far[1])]
     soft = equilibrium.Soft("bar", V, F, body, own.nodes, own.share, own.cell, np.full(len(own.X), -1), bound)
     system = equilibrium.System([soft], bones, region.MU, region.REACH)
-    return region.Region(system, ["bar"], ["low", "high"], None, {"bar": own}, {"bar": way},
-                         evens={"bar": fibres.Even(own, way)}, crossed={"bar": np.array([1.0])})  # fmt: skip
+    made = region.Region(system, ["bar"], ["low", "high"], None, {"bar": own}, {"bar": way},
+                         evens={"bar": fibres.Even(own, way)}, held={"bar": ([0], [1])})  # fmt: skip
+
+    def matrices(angles):
+        """The upper bone turns by the only angle; where the ends go is up to the path."""
+        T, a = np.tile(np.eye(4), (2, 1, 1)), np.radians(angles[0])
+        T[1, :2, :2] = [[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]]
+        return T
+
+    made.matrices = matrices
+    return made
 
 
 def _come_together(share):
@@ -68,3 +79,17 @@ def test_flesh_that_is_longer_than_at_rest_does_nothing_by_itself(bar):
 def test_an_activation_shortens_all_flesh_alike(bar):
     assert np.allclose(bar.under(0.0), 1) and np.allclose(bar.under("passive"), 1)
     assert np.allclose(bar.under(1.0), region.LEAST) and np.allclose(bar.under(0.5), (1 + region.LEAST) / 2)
+
+
+def test_a_muscle_wakes_as_the_bones_at_its_ends_turn_against_each_other(bar):
+    turned = [bar.reference(bar.system.X, [a]) for a in (0.0, 10.0, 30.0, 170.0)]
+    flesh = bar.cages["bar"].kept & bar.fibres["bar"].clear
+    least = [r[flesh].min() for r in turned]
+    assert least[0] == 1 and 1 - region.TONE < least[1] < 1
+    assert np.allclose(least[2:], 1 - region.TONE)
+
+
+def test_what_ends_in_another_muscle_is_held_by_the_bones_that_this_one_goes_to():
+    half = types.SimpleNamespace(parts=lambda name: [name] if name in ("scapula", "radius", "ulna", "humerus") else [])
+    held = region._held(half, ["biceps_brachii_short", "brachialis"], ["humerus", "scapula", "radius", "ulna"])
+    assert held == {"biceps_brachii_short": ([1], [2]), "brachialis": ([0], [3])}
