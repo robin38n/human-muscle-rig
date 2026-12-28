@@ -727,6 +727,7 @@ def test_what_a_tool_outside_python_left_counts_only_while_it_passed_on_these_fi
 
 def test_the_checks_of_what_the_tools_outside_python_wrote_name_those_tools(monkeypatch):
     monkeypatch.setattr(runtime.platform, "system", lambda: "Darwin")
+    monkeypatch.delenv("PIPELINE_REALITYKIT", raising=False)
     asked = SimpleNamespace(lacking=tuple)
     checks = [c for c in verify.RUN if isinstance(c, verify.FileCheck) and c.runtime]
     named = {tool for check in checks for tool in check.given(asked)[0]}

@@ -108,6 +108,7 @@ def test_the_realitykit_checker_is_built_anew_when_its_build_script_is_newer(mon
     for name, value in (("ROOT", tmp_path), ("DIST", tmp_path / "dist"), ("BUILD", tmp_path / "build")):
         monkeypatch.setattr(runtime, name, value)
     monkeypatch.setattr(runtime.platform, "system", lambda: "Darwin")
+    monkeypatch.delenv("PIPELINE_REALITYKIT", raising=False)
     built = []
     monkeypatch.setattr(runtime.subprocess, "run", lambda command, **_: built.append(command))
     monkeypatch.setattr(runtime, "_run_subtasks", lambda tasks, log, **options: options["prepare"]())
