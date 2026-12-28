@@ -156,11 +156,13 @@ def test_what_changed_since_is_left_out(tmp_path, monkeypatch):
             f"{name}/joints": joints,
             f"{name}/weights": weights,
         }
-    np.savez(tmp_path / "male.npz", structures=np.array(["a", "b"]), regions=np.array(["arm"]), **data)
+    data |= {"c/of": forms.digest(V, F), "c/V": V.astype(np.float32) + 1}  # it lies beside the region
+    np.savez(tmp_path / "male.npz", structures=np.array(["a", "b", "c"]), regions=np.array(["arm"]), **data)
     said = []
-    found = forms.load(skeleton(), {n: [(n, V, F)] for n in "ab"}, said.append, "male")
-    assert found.changed == ["b"] and list(found.rest) == ["a"] and "b" in said[0]
-    assert found.limb("a") == 1 and found.limb("b") == 0
+    found = forms.load(skeleton(), {n: [(n, V, F)] for n in "abc"}, said.append, "male")
+    assert found.changed == ["b"] and list(found.rest) == ["a", "c"] and "b" in said[0]
+    assert found.limb("a") == 1 and found.limb("b") == found.limb("c") == 0
+    assert list(found.weights) == ["a"] and not found.shapes("c", "r", V, F).any()
     shapes = found.shapes("a", "l", V, F)
     assert shapes.shape == (9, 4, 6) and not shapes[:, :2].any() and np.allclose(shapes[:, 2, 0], -1)
     with pytest.raises(FileNotFoundError):

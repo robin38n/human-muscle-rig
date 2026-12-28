@@ -161,8 +161,8 @@ def proofs(body=BODY):
 class Fitted:
     """What the tissue worked out before gives a model: the right sides' surfaces at rest, weights and shapes."""
 
-    rest: dict = field(default_factory=dict)  # {structure: V (n, 3)}
-    weights: dict = field(default_factory=dict)  # {structure: (joints (n, 4), weights (n, 4))}
+    rest: dict = field(default_factory=dict)  # {structure: V (n, 3)}, those that lie beside a region too
+    weights: dict = field(default_factory=dict)  # {structure of a region: (joints (n, 4), weights (n, 4))}
     forms: Forms = field(default_factory=lambda: Forms([]))  # each region's right side and after it its left
     moves: dict = field(default_factory=dict)  # {(structure, region): (k, n, 3)}
     changed: list = field(default_factory=list)  # structures whose mesh is no longer the one they were worked out for
@@ -204,7 +204,8 @@ def load(skeleton, meshes, log=print, body=BODY):
                 out.changed.append(name)
                 continue
             out.rest[name] = data[f"{name}/V"]
-            out.weights[name] = data[f"{name}/joints"].astype(np.uint16), data[f"{name}/weights"]
+            if f"{name}/joints" in data:
+                out.weights[name] = data[f"{name}/joints"].astype(np.uint16), data[f"{name}/weights"]
         both = []
         for region in data["regions"].tolist():
             get = lambda key: data[f"form/{region}/{key}"]  # noqa: B023, E731

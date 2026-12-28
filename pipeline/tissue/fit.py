@@ -114,8 +114,11 @@ def run(names, m, log=print):
     count = len(half.skeleton.names)
     for n in structures:
         joints, weights = _weights(half, m, n, told)
-        out |= {f"{n}/of": forms.digest(*raw.soft[n]), f"{n}/V": half.soft[n][0].astype(np.float32),
-                f"{n}/joints": joints.astype(np.uint8), f"{n}/weights": weights.astype(np.float32)}  # fmt: skip
+        out |= {f"{n}/joints": joints.astype(np.uint8), f"{n}/weights": weights.astype(np.float32)}
+    # all came apart together, so what no region told of takes its surface at rest too
+    moved = [n for n, (V, _) in half.soft.items() if n in structures or not np.array_equal(V, raw.soft[n][0])]
+    for n in moved:
+        out |= {f"{n}/of": forms.digest(*raw.soft[n]), f"{n}/V": half.soft[n][0].astype(np.float32)}
     for t in told:
         X = np.concatenate([half.soft[n][0] for n in t.names])
         W = np.concatenate([dense(out[f"{n}/joints"], out[f"{n}/weights"], count) for n in t.names])
@@ -142,7 +145,7 @@ def run(names, m, log=print):
         out |= {f"form/{t.name}/{key}": value for key, value in own.items()} | _proof(t)
         log(f"{t.name}: {len(form.offset)} shapes of {len(X)} points, {len(t.names)} structures")
     forms.FITTED.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(forms.path(), version=VERSION, structures=np.array(structures), regions=np.array(names), **out)
+    np.savez_compressed(forms.path(), version=VERSION, structures=np.array(moved), regions=np.array(names), **out)
     (BUILD / "tissue" / "fit.json").write_text(json.dumps(table, indent=1), encoding="utf-8")
     log(f"{forms.path().relative_to(RIG.parent).as_posix()}: {forms.path().stat().st_size / 1e6:.2f} MB")
     return table
