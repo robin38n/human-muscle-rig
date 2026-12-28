@@ -15,8 +15,13 @@ BENT = ((0.0,), "reference"), ((90.0,), "reference")  # a way that wakes it
 
 @pytest.fixture(scope="module")
 def bar():
-    """A Region of one muscle, a bar that is bound to two bones by its ends."""
+    return _bar()
+
+
+def _bar(thick=0.0):
+    """A Region of one muscle, a bar that is bound to two bones by its ends, by the share `thick` thicker half way."""
     V, F = box([-HALF, 0.0, -HALF], [HALF, LONG, HALF], (2, 24, 2))
+    V = V * (1 + thick * np.sin(np.pi * V[:, 1:2] / LONG) * [1, 0, 1])
     V = V + 0.0004 * np.sin(np.pi * V[:, 1:2] / LONG) * [1, 0, 0]  # so that it knows which way to bow
     own = cage.around(V, F, 0.005)
     low, high = V[:, 1] < 0.001, V[:, 1] > LONG - 0.001
@@ -28,9 +33,9 @@ def bar():
     bones = [equilibrium.Bone("low", *far), equilibrium.Bone("high", far[0] + [0.1, 0, 0], far[1])]
     soft = equilibrium.Soft("bar", V, F, body, own.nodes, own.share, own.cell, np.full(len(own.X), -1), bound)
     system = equilibrium.System([soft], bones, region.MU, region.REACH)
-    evens, held = {"bar": fibres.Even(own, way)}, {"bar": ([([0], 1.0)], [([1], 1.0)])}
-    made = region.Region(system, ["bar"], ["low", "high"], None, {"bar": own}, {"bar": way}, evens=evens, held=held,
-                         active=["bar"])  # fmt: skip
+    evens, tones = {"bar": fibres.Even(own, way)}, {"bar": region._Tone(way, own.filled)}
+    made = region.Region(system, ["bar"], ["low", "high"], None, {"bar": own}, {"bar": way}, evens=evens, tones=tones,
+                         held={"bar": ([([0], 1.0)], [([1], 1.0)])}, active=["bar"])  # fmt: skip
 
     def matrices(angles):
         """The upper bone turns by the only angle; where the ends go is up to the path."""
@@ -99,7 +104,35 @@ def test_a_muscle_wakes_as_the_bones_at_its_ends_turn_against_each_other(bar):
     flesh = bar.cages["bar"].kept & bar.fibres["bar"].clear
     least = [r[flesh].min() for r in turned]
     assert least[0] == 1 and 1 - region.TONE < least[1] < 1
-    assert np.allclose(least[2:], 1 - region.TONE)
+    assert least[2] == least[3] and np.median(turned[2][flesh]) == pytest.approx(1 - region.TONE, abs=1e-3)
+
+
+def test_the_tone_of_a_muscle_does_not_draw_its_thin_ends_into_its_belly():
+    own, still, went = _bar(thick=1.0), lambda s: np.tile(np.eye(4), (2, 1, 1)), []
+    tone = own.tones["bar"]
+    for held in (lambda share: np.full(tone.steep.shape, region.TONE * float(np.max(share))), tone):
+        own.tones["bar"] = held
+        own.system.begin()
+        own.hold(own.none())
+        load = region.Taut(own, own.none(), *BENT)
+        *_, (_, x, last) = own.system.follow(still, own.system.X, step=0.5, load=load)
+        assert last.settled
+        V = own.system.rest[: own.system.soft_points]
+        quarter = np.abs(V[:, 1] - LONG / 4) < 0.008
+        went.append((own.system.points(x, still(1.0)) - own.system.rest)[: len(V)][quarter, 1].mean())
+    assert went[0] > 0.0003 and abs(went[1]) < 0.4 * went[0], went
+
+
+def test_a_tendon_that_a_muscle_joins_all_along_has_its_fibres_from_the_far_end_on():
+    V, F = box([-HALF, 0.0, -HALF], [HALF, LONG, HALF], (2, 24, 2))
+    own, along = cage.around(V, F, 0.005), []
+    joined, heel = np.flatnonzero((V[:, 0] > HALF - 1e-6) & (V[:, 1] > 0.01)), np.flatnonzero(V[:, 1] < 0.001)
+    begins = region._beginning(V, joined, heel)
+    assert V[begins, 1].min() > 0.8 * LONG and len(begins) > 3
+    for start in (joined, begins):
+        way = fibres.of(own, np.unique(own.nodes[start]), np.unique(own.nodes[heel]), tendon=1.0)
+        along.append((own.filled * np.abs(way.direction[..., 1])).sum() / own.filled.sum())
+    assert along[0] < 0.4 and along[1] > 0.8, along
 
 
 def test_what_ends_in_another_muscle_is_held_by_the_bones_that_this_one_goes_to():

@@ -75,8 +75,8 @@ SHAPING = {  # the numbers that the form at rest depends on: the others only say
     law: ("TOE", "TAUT"),
     fibres: ("FAINT", "BINS", "BELLY", "TENDON", "ALONG", "ACROSS"),
     region: ("MU", "FIBRE", "TENDON_MATRIX", "TENDON_FIBRE", "FASCIA", "THICK", "BULK", "LOOSE", "FIRM", "REACH",
-             "CLEFT", "CRUSH", "CLEAR", "SHUT", "SHORTEST", "LONGEST", "TONE", "WAKING", "LEAST", "TOUCHING",
-             "BRIDGE"),
+             "CLEFT", "CRUSH", "CLEAR", "SHUT", "SHORTEST", "LONGEST", "TONE", "WAKING", "MOST", "LEAST", "TOUCHING",
+             "BRIDGE", "FAR"),
     wrap: ("ROUND", "ALONG", "OFF"),
 }  # fmt: skip
 

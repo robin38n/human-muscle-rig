@@ -20,8 +20,8 @@ SIDE = 0.008  # metres, cubes of the cages
 # Pa and ratios to it; technical choices, none of them measured on this figure
 MU = 1000.0  # shear stiffness of the muscle's matrix
 FIBRE = 5.0  # pull of the muscle's passive fibres
-# a tendon beside the muscle: far stiffer, yet not by the many thousand of a body. With 200 that of the calf gave 3.5 %,
-# a centimetre, to the tone of its muscles; with 1000 it keeps its length within 0.5 %, and 2000 changes nothing more
+# a tendon beside the muscle: far stiffer, yet not by the many thousand of a body. With 200 that of the calf gave 2 to
+# 3 mm more as the foot is drawn up
 TENDON_MATRIX, TENDON_FIBRE = 5.0, 1000.0
 FASCIA, THICK = 300.0, 0.001  # shear stiffness beside the muscle's, and metres: a sleeve that hardly gives
 BULK = 900.0  # against a change of volume; 1 % of it costs what a shear of three times the length does
@@ -42,9 +42,11 @@ SHUT = 0.004
 # its length at rest and lengthens to that many times it. A technical bound; beyond it the point is taken to slide
 SHORTEST, LONGEST = 0.5, 1.6
 # The reference load: the share of its length by which a muscle between bones that are turned against each other is
-# shorter by itself than it is in the tissue, and the degrees of that turn over which this comes in from nothing at
-# rest. So it pulls a little, always as much. Without it a muscle whose ends come together lies bowed and slides about
+# shorter by itself than it is in the tissue, where its section is as in the mean (`_Tone`), and the degrees of that
+# turn over which this comes in from nothing at rest. So it pulls a little, always as much. Without it a muscle whose
+# ends come together lies bowed and slides about
 TONE, WAKING = 0.03, 30.0
+MOST = 0.10  # that share at most, where a muscle is thin (_Tone)
 LEAST = 0.5  # share of its length to which a muscle shortens by itself at most under that load
 # r_min of specification 3.2, the share to which a muscle would shorten at full activation if nothing held it. A
 # technical choice, as nothing tells it for this figure: with the pose held, a belly draws its tendon out by less
@@ -53,6 +55,8 @@ FULL = 0.8
 # and nothing but steps of its size would bring the bones on
 TOUCHING = 0.00005
 BRIDGE = 0.03  # metres between two parts of a muscle up to which a tendon is taken to have been lost there
+# share of the greatest distance from its insertion from which on what joins a tendon is where its fibres begin
+FAR = 0.85
 
 
 def poses_of(spec, *kinds):
@@ -73,6 +77,7 @@ class Region:
     wraps: list = field(default_factory=list)  # the sleeves of fascia, soft bodies after the muscles
     turns: list = field(default_factory=list)  # joint.rotation of the angles its poses are told by
     evens: dict = field(default_factory=dict)  # {structure: its fibres.Even}
+    tones: dict = field(default_factory=dict)  # {structure: its _Tone}
     # {structure: (its origin, its insertion)}, each [(the numbers of bones it is fixed to, the share (c, 6) that this
     # place has of each element)], a place for all bones that move alike
     held: dict = field(default_factory=dict)
@@ -120,7 +125,7 @@ class Region:
             way = self.fibres[name]
             long = np.linalg.norm(np.einsum("ctij,ctj->cti", F, way.direction), axis=2)
             long = self.evens[name](long / np.cbrt(np.linalg.det(F)))
-            own = np.clip((1 - TONE * turned**2 * (3 - 2 * turned)) * long, LEAST, 1.0)
+            own = np.clip((1 - self.tones[name](turned**2 * (3 - 2 * turned))) * long, LEAST, 1.0)
             out[at] = np.where(way.clear & (way.tendon < 1), own, 1.0)
         return out
 
@@ -180,6 +185,28 @@ def _apart(R, ones, others):
     return float(np.degrees(np.arccos(np.clip(cosine, -1, 1))).max(initial=0.0))
 
 
+class _Tone:
+    """By how much the flesh of each element of a muscle is shorter by itself than it is in the tissue, for a share of
+    the whole tone. The same force goes on along a fibre, and where the muscle is thin its fibres lie closer: the stress
+    asked for is as many times that of TONE as the potential of the fibres is steeper than in the mean. With the same
+    stress everywhere the thick belly draws in the thin ends, that of the calf by up to a millimetre."""
+
+    def __init__(self, way, filled):
+        flesh = filled * way.clear * (1 - way.tendon)
+        mean = (way.slope * flesh).sum() / max(flesh.sum(), 1e-300)
+        self.steep = np.where(flesh > 0, way.slope / max(mean, 1e-300), 0.0)
+
+    @staticmethod
+    def _stress(short):
+        """Of flesh that is shorter by itself by this share than it is, in MU."""
+        long = 1 / (1 - short)
+        return FIBRE * law.pull(long - 1)[1] * long + long**2 - 1 / long
+
+    def __call__(self, share):
+        short = np.linspace(0, MOST, 201)
+        return np.interp(share * self.steep * self._stress(TONE), self._stress(short), short)
+
+
 class Taut:
     """The load along a way between two places (angles, load), from where the flesh is shortened to r: what
     `System.follow` asks wherever it has come to. It is the reference load; under an activation from 0 to 1 the
@@ -219,6 +246,13 @@ def _material(own, way, r=1.0):
     mu = ((1 - w) + w * TENDON_MATRIX) * MU
     bulk = BULK * (own.filled * mu).sum(1) / volume
     return S, a, k, bulk, LOOSE * bulk, FIRM * bulk
+
+
+def _beginning(X, start, stop):
+    """Of the points `start` that join a tendon to its muscles those furthest from its insertion `stop`, where its
+    fibres begin. Soleus is joined to its tendon all along, and a field from there leaves it without any."""
+    far = np.linalg.norm(X[start] - X[stop].mean(0), axis=1)
+    return start[far >= FAR * far.max()]
 
 
 def _closest(on, V, reach):
@@ -527,10 +561,12 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         if gaps:
             bridges[name] = gaps
         box = cage.around(X, half.soft[name][1], side, also=also)
-        carried = {end: np.unique(np.concatenate([box.nodes[p].ravel() for p in own.values()]))
-                   for end, own in ends[name].items()}  # fmt: skip
+        held = {end: np.unique(np.concatenate(list(own.values()))) for end, own in ends[name].items()}
+        if tendon := name.endswith("tendon"):
+            held["from"] = _beginning(X, held["from"], held["to"])
+        carried = {end: np.unique(box.nodes[points]) for end, points in held.items()}
         stop = np.setdiff1d(carried["to"], carried["from"])
-        way = fibres.of(box, carried["from"], stop, tendon=1.0 if name.endswith("tendon") else None)
+        way = fibres.of(box, carried["from"], stop, tendon=1.0 if tendon else None)
         bound = np.full(len(X), -1)
         for partner, points in (item for own in ends[name].values() for item in own.items()):
             if partner in half.bones:
@@ -566,7 +602,8 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         raise ValueError(f"a part of {', '.join(hanging)} is fixed to nothing")
     unclear = {k: sorted(v) for k, v in unclear.items()}
     evens = {name: fibres.Even(cages[name], ways[name]) for name in names}
+    tones = {name: _Tone(ways[name], cages[name].filled) for name in names}
     held = _held(half, bones, anatomy.ways([half.bone_matrices(bones, M) for M in placed]), ends, cages)
     joints = _joints(half, hard, [half.bone_matrices(hard, M) for M in placed])
-    return Region(system, names, hard, half, cages, ways, unclear, bridges, list(sleeves), list(turns), evens, held,
-                  list(active), joints)  # fmt: skip
+    made = cages, ways, unclear, bridges, list(sleeves), list(turns), evens, tones, held, list(active), joints
+    return Region(system, names, hard, half, *made)

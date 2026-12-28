@@ -61,9 +61,9 @@ def pull(over, toe=TOE):
 
 def tendon(m, stiff):
     """(a, S) of a tendon's fibres along the unit directions m (..., 3): slack from TAUT below their length at rest on,
-    and all their stiffness from there on. With a toe that began at rest a tendon gave its first 2 % to the least pull:
-    the calf slid up the leg by a centimetre as its muscles tightened. What they pull at rest is taken off the matrix
-    beside them, so that they rest there; its shear stiffness has to be more than `stiff` TAUT / 2."""
+    and all their stiffness from there on, as with a toe that began at rest a tendon would give its first 2 % to the
+    least pull. What they pull at rest is taken off the matrix beside them, so that they rest there; its shear stiffness
+    has to be more than `stiff` TAUT / 2."""
     over = 1 + TAUT
     force = np.asarray(stiff, float) * pull(np.float64(TAUT), TAUT)[1] * over
     return over * m, -force[..., None, None] * _outer(m, m)
