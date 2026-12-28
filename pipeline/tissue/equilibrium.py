@@ -690,7 +690,7 @@ class System:
             asked = self._solved(-state.gradient)
             last = float(np.abs(asked).max()) / self.length
             if residual <= force and move is not None and last <= move:
-                if self._blend == 0 or (down := self._off_the_ridge(x, P, state)) is None:
+                if self._blend == 0 or move > MOVE or (down := self._off_the_ridge(x, P, state)) is None:
                     return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
                 x, P = down
                 continue
@@ -1094,7 +1094,8 @@ class System:
     def uncover(self, faces, P):
         """`cover` with the points at P, where what lay bare and is asked for again stays out while something still
         passes through it. Counts in `through` what does so away from the closed joints (`expel.at_joints`)."""
-        late, changed, self.through = self.on.bare & ~faces, self.cover(faces), 0
+        before, late, self.through = self.on.bare, self.on.bare & ~faces, 0
+        self.cover(faces)
         while late.any():
             found, on = measure.crossings(self.on, P), self.on
             if not (on.bare & ~faces).any():
@@ -1103,8 +1104,8 @@ class System:
             still[found[:, 1]] = True
             if not (still & late & ~on.bare).any():
                 break
-            changed |= self.cover(on.bare | (still & late))
-        return changed
+            self.cover(on.bare | (still & late))
+        return not np.array_equal(self.on.bare, before)
 
     def meet(self, faces, P):
         """The contact as it is where the points came to rest at P: without the closed `faces` (f,), and without those
@@ -1124,18 +1125,19 @@ class System:
         bone or a face comes back all comes nearly to rest, the drawing harder each time, and then altogether. What does
         not come out in DRAWN rounds is left where it is, for the judge to find."""
         nearly, strictly = (AFTER, *NEARLY, load), (AFTER, FORCE, MOVE, load)
-        times, how = 1.0, nearly
-        for n in range(DRAWN + LAST):
+        times, how, rounds, tries = 1.0, nearly, 0, 0
+        while tries < LAST:
             P = self.points(x, T)
             goes_on = self.uncover(closed, P) or self.through > 0
             self._draw_out(P, closed, times)
             if how is strictly and not goes_on:
                 break
-            if n >= DRAWN or not goes_on and (n or not (self.on.bare & ~closed).any()):
+            if rounds >= DRAWN or not goes_on and (rounds or not (self.on.bare & ~closed).any()):
                 how = strictly
             x, report = self.settle(x, T, at, *how)
             if not report.settled:
                 break
+            rounds, tries = rounds + 1, tries + (how is strictly)
             times *= HARDER if self.through else 1.0  # a tendon drawn tight over the bone asks for more than the first
         return x, report
 
