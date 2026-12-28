@@ -55,8 +55,8 @@ def _sheet(names, sources):
 
 
 def there(sources):
-    """Of these sources and BEFORE those with a folder."""
-    return [source for source in (*sources, BEFORE) if source[1].exists()]
+    """Of these sources and BEFORE those that have pictures."""
+    return [source for source in (*sources, BEFORE) if any(source[1].glob("*.png"))]
 
 
 def write_sheets(groups, out):
