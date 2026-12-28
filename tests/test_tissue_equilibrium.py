@@ -177,6 +177,28 @@ def test_bones_that_all_but_meet_are_let_through_the_tissue_and_met_again_as_the
     assert np.abs(x - system.X).max() < 2e-4 and not len(measure.crossings(system.on, system.points(x, path(0.0))))
 
 
+def test_nothing_begins_where_surfaces_already_pass_through_each_other_or_an_element_is_inside_out():
+    """Specification 4.3, negative tests: the state is refused and said to be so, not mended in silence."""
+    low, high = box([0.001, 0.001, 0.001], [0.019, 0.019, 0.019], (3, 3, 3)), box([0.021] * 3, [0.039] * 3, (3, 3, 3))
+    stand = equilibrium.Bone("stand", *box([0.1, 0, 0], [0.11, 0.01, 0.01], (1, 1, 1)))
+    softs = [soft(name, *mesh, 0.01, lambda X: np.where(X[:, 2] == X[:, 2].min(), 0, -1))
+             for name, mesh in (("low", low), ("high", high))]  # fmt: skip
+    system = equilibrium.System(softs, [stand], MU, 0.0005)
+    path, x = moved((0, 0, 0)), system.X.copy()
+    ((s, _, fine),) = system.follow(path, x, step=1.0)
+    assert s == 1 and fine.settled
+    x[system.of_soft[1]] -= 0.008  # into the other one
+    system.softs[0].held[:], system.softs[1].held[:] = -1, -1
+    system.held[:], system.free[:] = -1, True
+    ((s, _, crossed),) = system.follow(path, x, step=1.0)
+    assert s == 0 and not crossed.settled and "low and high" in crossed.why
+    assert system.again(x, path(0.0)) is None
+    x = system.X.copy()
+    x[0] = x[7] + (x[7] - x[0])
+    ((s, _, turned),) = system.follow(path, x, step=1.0)
+    assert s == 0 and not turned.settled and "inside out" in turned.why
+
+
 def _turning(angle, about):
     """The path of two bones: the first stands, the second turns by `angle` about an axis along z."""
 

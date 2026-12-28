@@ -729,12 +729,24 @@ class System:
         """(x, Report) at rest from where the nodes lay in the same pose before some number changed, or None where they
         cannot begin there: something passes through something else, or a tetrahedron is inside out."""
         x, P = self.placed(T, x)
-        if shut:
-            self.cover(shut(T))
-        if cells.volumes(self.cells, x)[0][self.cells.volume > 0].min() <= 0 or len(measure.crossings(self.on, P)):
+        if self._unfit(x, P, shut and shut(T)):
             return None
         x, report = self._evened(*self.settle(x, T, at, AFTER, *(NEARLY if load else (FORCE, MOVE))), T, load)
         return (x, report) if report.settled else None
+
+    def _unfit(self, x, P, points=None):
+        """Why nothing can begin with the nodes at x and the points at P, or "" where it can. `points`: those that are
+        left out of the contact there (`cover`); with them go those of bones that something passes through now."""
+        if points is not None:
+            self.on.bare = self.on.rigid > 0
+            self.uncover(points, P)
+        J = cells.volumes(self.cells, x)[0][self.cells.volume > 0]
+        if not np.isfinite(x).all() or J.min(initial=np.inf) <= 0:
+            return "a tetrahedron is flat or inside out where it begins"
+        found = measure.between(self.on, measure.crossings(self.on, P))
+        names = [b.name for b in [*self.softs, *self.bones]]
+        pairs = ", ".join(sorted({f"{names[a]} and {names[b]}" for a, b in found}))
+        return f"surfaces pass through each other where it begins: {pairs}" if found else ""
 
     def _evened(self, x, report, T, load):
         """(x, Report) at rest under a `load` that the form decides (`follow`), from nearly at rest (NEARLY): in turns
@@ -779,9 +791,11 @@ class System:
         if made is not None:
             self.cells.S, self.cells.a = made
         x, P = self.placed(T, x)
+        if why := self._unfit(x, P, shut and shut(T)):
+            nothing = State(np.inf, None, None, None)
+            yield s, x, self.report(x, P, nothing, s, False, why, 0, np.nan, np.nan, time.perf_counter())
+            return
         self._hold(self._held_at(x, P))
-        if shut:
-            self.cover(shut(T))
         # how often a shorter way was tried from here, and how often it has been eased (EASES); one more for rest
         state, tries, eased = None, 0, EASES + 1
         while ends:

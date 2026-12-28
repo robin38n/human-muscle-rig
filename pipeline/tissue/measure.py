@@ -8,6 +8,8 @@ import numpy as np
 
 from . import touch
 
+PLANE = 1e-9  # share of the volume that an edge and two sides of a face could span, below which they lie in one plane
+
 
 def volumes(on, P, count):
     """The volume inside the surface of each of `count` bodies; it says something of a closed surface only."""
@@ -29,9 +31,11 @@ def crossings(on, P):
     beside = np.cross(off, u)
     dot = lambda x, y: np.einsum("ij,ij->i", x, y)  # noqa: E731
     size = dot(u, across)
-    with np.errstate(divide="ignore", invalid="ignore"):  # an edge along the plane of a face passes through nowhere
-        s, t, r = dot(off, across) / size, dot(way, beside) / size, dot(v, beside) / size
-        return pairs[(s >= 0) & (t >= 0) & (s + t <= 1) & (r >= 0) & (r <= 1)]
+    # an edge in the plane of a face passes through nowhere, and what rounding leaves of the volume says nothing
+    flat = np.abs(size) <= PLANE * np.sqrt(dot(way, way) * dot(u, u) * dot(v, v))
+    size = np.where(flat, np.inf, size)
+    s, t, r = dot(off, across) / size, dot(way, beside) / size, dot(v, beside) / size
+    return pairs[~flat & (s >= 0) & (t >= 0) & (s + t <= 1) & (r >= 0) & (r <= 1)]
 
 
 def between(on, found):
