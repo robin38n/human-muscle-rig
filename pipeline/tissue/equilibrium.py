@@ -47,6 +47,7 @@ TRIES = 2  # shorter ways tried before that
 # are asked to keep (System._ahead)
 AHEAD, MET, LEFT = 4, 60, 0.95
 STRIDE = 0.004  # metres that a node goes at most in one Newton step
+IDLE = 12  # steps one after the other that take next to nothing off the energy, after which a place is given up
 CORRECTIONS, BETTER = 6, 0.6  # moves by the same factor after a step, and what they have to bring the forces down to
 FURTHEST = 3.0  # times the move of a step that it may become longer by these
 FINE = 1 / 256  # share of the longest step below which none is tried before it
@@ -510,20 +511,21 @@ class System:
         first, bones = move, D[self.soft_points :].copy()
         there = self.carry @ first
         there[self.soft_points :] = bones
-        pairs, shares, ways = np.zeros((0, 4), np.int64), np.zeros((0, 4)), np.zeros((0, 3))
+        pairs, shares, ways, now = np.zeros((0, 4), np.int64), np.zeros((0, 4)), np.zeros((0, 3)), np.zeros(0)
         halves, matrix = [], np.zeros((0, 0))  # round by round, a push of 1 that parts each pair (fronts.Matrix.half)
         for _ in range(AHEAD):
             met = touch.meeting(self.on, P, D, bow)
             order = np.argsort(np.concatenate([t for *_, t in met]))[:MET] if met else []
             if not len(order):
                 break
-            new = [np.concatenate(q)[order] for q in zip(*((p, s, n) for _, p, s, n, _ in met))]
-            pairs, shares, ways = (np.concatenate(q) for q in zip((pairs, shares, ways), new))
+            *new, far = [np.concatenate(q)[order] for q in list(zip(*met))[:4]]
+            pairs, shares, ways, now = (np.concatenate(q) for q in zip((pairs, shares, ways, now), (*new, far)))
             halves.append(self.matrix.half(self._pushes(np.ones(len(order)), *new, apart=True)))
             block = np.concatenate([self._across(halves[-1], half) for half in halves], axis=1)
             matrix = np.block([[matrix, block[:, : len(matrix)].T], [block]])  # how far each push parts every pair
             gap = np.einsum("nk,nki,ni->n", shares, (P + there)[pairs], ways)
-            push = _pushed(matrix, LEFT * self.on.reach[pairs].min(1) - gap)
+            # what presses already is held where it is: asked for more, a step would lead uphill
+            push = _pushed(matrix, np.minimum(LEFT * self.on.reach[pairs].min(1), now) - gap)
             other = first + self._by_factor(self._pushes(push, pairs, shares, ways))
             if not np.abs(other).max() <= FURTHEST * max(np.abs(first).max(), STRIDE):
                 break  # no way round what it runs into
@@ -596,7 +598,7 @@ class System:
     def _come(self, x, T, at, most, force, move):
         """`settle` with the volumes held as they are."""
         begin, P = time.perf_counter(), self.points(x, T)
-        last = np.inf
+        last, idle = np.inf, 0
         for n in range(most):
             state = self.state(x, P)
             residual = self.residual(state)
@@ -609,29 +611,41 @@ class System:
                 return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
             d *= min(1.0, STRIDE / max(float(np.abs(d).max()), 1e-300))
             D = self.carry @ d
-            share = self.allowed(x, d, P, D)
-            if share < 1:
-                other = self._ahead(x, P, d, D, 0.0)
-                if other[2] > share:
-                    d, D, share = other
-            slope, whole = float((state.gradient * d).sum()), share
-            while share > 1e-10:
-                ahead_P = P + share * D
-                ahead = self.state(x + share * d, ahead_P, stiffness=False)
-                # close to rest the energy no longer tells its last digits: there the force has to fall
-                small = abs(slope) * share < 1e-11 * max(abs(state.energy), abs(ahead.energy), 1e-30)
-                if ahead.energy <= state.energy + 1e-4 * share * slope or (
-                    small and self.residual(ahead) <= residual * (1 + 1e-9)
-                ):
+            found, ways, whole = None, [(d, D, self.allowed(x, d, P, D))], 0.0
+            if ways[0][2] < 1:  # what it would run into kept apart, and where that leads nowhere as far as it goes
+                ways.insert(0, self._ahead(x, P, d, D, 0.0))
+            for d, D, share in ways:
+                whole = max(whole, share)
+                one = self._downhill(x, P, state, residual, d, D, share)
+                if one and (found is None or one[2].energy < found[2].energy):
+                    found = one
+                if one and one[3] >= 0.1 * share:
                     break
-                share /= 2
-            else:
+            if found is None:
                 why = "contact leaves no way" if whole < 1e-8 else "the energy no longer falls"
                 return x, self.report(x, P, state, at, False, why, n, residual, last, begin)
-            x, P = self._corrected(x + share * d, ahead_P, ahead)
+            idle = idle + 1 if state.energy - found[2].energy < 1e-9 * abs(state.energy) and residual > 1e-2 else 0
+            if idle > IDLE:
+                why = "the energy hardly falls and the forces do not"
+                return x, self.report(x, P, state, at, False, why, n, residual, last, begin)
+            x, P = self._corrected(*found[:3])
         state = self.state(x, P, stiffness=False)
         why = f"not at rest after {most} steps"
         return x, self.report(x, P, state, at, False, why, most, self.residual(state), last, begin)
+
+    def _downhill(self, x, P, state, residual, d, D, share):
+        """(nodes, points, state, share of the move d) as far along it as the energy falls enough, None for nowhere."""
+        slope = float((state.gradient * d).sum())
+        while share > 1e-10:
+            ahead = self.state(x + share * d, P + share * D, stiffness=False)
+            # close to rest the energy no longer tells its last digits: there the force has to fall
+            small = abs(slope) * share < 1e-11 * max(abs(state.energy), abs(ahead.energy), 1e-30)
+            if ahead.energy <= state.energy + 1e-4 * share * slope or (
+                small and self.residual(ahead) <= residual * (1 + 1e-9)
+            ):
+                return x + share * d, P + share * D, ahead, share
+            share /= 2
+        return None
 
     def _corrected(self, x, P, state):
         """(x, P) moved on by the factor at hand as long as that takes off most of the forces that a step has left. A

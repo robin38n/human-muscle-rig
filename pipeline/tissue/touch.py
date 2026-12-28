@@ -386,9 +386,10 @@ def steps(kind, x, move, pairs, apart, slack=SLACK):
 
 
 def meeting(on, x, move, bow=0.0):
-    """(kind, pairs, shares, directions, ways) of what meets first along `move` (0 to 1): of each point and of each edge
-    the first place it comes to on every other body. Where the two nearly meet, the vector between the nearest places
-    is the sum of the points by `shares` (n, 4), and `directions` (n, 3) are its own."""
+    """[(pairs, shares, directions, distances, ways)] of what meets first along `move` (0 to 1): of each point and each
+    edge the first place it comes to on every other body, how far apart the two are now and how far along they meet.
+    Where they nearly do, the vector between the nearest places is the sum of the points by `shares` (n, 4), and
+    `directions` (n, 3) are its own."""
     out = []
     for kind, pairs, apart in _candidates(on, x, move, bow):
         if not len(pairs):
@@ -406,9 +407,8 @@ def meeting(on, x, move, bow=0.0):
         way = np.einsum("nk,nki->ni", share, at)
         far = np.linalg.norm(way, axis=1)
         good = far > 1e-12
-        out.append(
-            (kind, pairs[some][good], share[good], (way / np.maximum(far, 1e-300)[:, None])[good], t[some][good])
-        )
+        way, some = way[good] / far[good, None], some[good]
+        out.append((pairs[some], share[good], way, distances(kind, x, pairs[some]), t[some]))
     return out
 
 
