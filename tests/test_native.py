@@ -50,6 +50,9 @@ def test_the_nearest_points_are_the_nearest_by_hand_and_by_scipy_however_the_poi
         for reach in (0.02, 0.3, 9.0):
             expected = _nearest_by_hand(moved, asked, reach)
             assert np.array_equal(native.nearest(moved, order, asked, reach), expected)
+            for start in (None, rng.integers(-1, count, len(asked))):  # near them or not, or none
+                found = native.nearest(moved, order, asked, reach, native.beside(asked), start)
+                assert np.array_equal(found, expected)
             assert np.array_equal(native._nearest(moved, asked, reach), expected)
     assert len(native.nearest(points, order, asked[:0], 1.0)) == 0
     points[count // 2, 1] = np.nan

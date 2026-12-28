@@ -452,6 +452,7 @@ class Limbs:
         self.trunk = near = np.flatnonzero(trunk & of_trunk)
         self.order = native.beside(V[near])
         self.points, part = np.concatenate(points), np.concatenate(part)
+        self.turn = native.beside(V[self.points])
         self.parts = {name: part == name for name in LIMB_LIMITS}
         own = np.concatenate([near, self.points])  # the trunk's vertices, then the limbs'
         self.moving = pose.Skinned(sk, V[own], joints[own], weights[own])
@@ -477,9 +478,10 @@ class Limbs:
         return M, np.einsum("nij,nj->ni", M[:, :3, :3], self.surface.V[vertices]) + M[:, :3, 3]
 
     def _depth(self, P, matrices):
-        at, P = np.ascontiguousarray(P[: len(self.trunk)]), P[len(self.trunk) :]
+        P = np.ascontiguousarray(P)
+        at, P = P[: len(self.trunk)], P[len(self.trunk) :]
         out = np.zeros(len(P))
-        nearest = native.nearest(at, self.order, P, self.reach)
+        nearest = native.nearest(at, self.order, P, self.reach, self.turn)
         close = np.flatnonzero(nearest >= 0)
         nearest = nearest[close]
         # back into the rest pose by the skinning of the trunk's vertex, whose own place it keeps
@@ -622,8 +624,8 @@ class Lying:
             return np.flatnonzero(np.isin(cell, here))
 
         self.skeleton = m.skeleton
-        # (name, its points, what it lies on; which of the points are its inner side, metres between the two at rest;
-        # its faces that show at rest and those of what it lies on, or None)
+        # (name, its points, what it lies on, the order of that (native.beside); which of the points are its inner
+        # side, metres between the two at rest; its faces that show at rest and those of what it lies on, or None)
         self.muscles = []
         for name, spec in m.skeleton.config["binding"].get("laid", {}).get("sheets", {}).items():
             if "poses" in spec or name in COVERED:  # the first are not laid by the arm
@@ -646,7 +648,8 @@ class Lying:
                     P, on = (V[k][None] - m.skeleton.positions[m.skeleton.index("spine_05")] for k in (own, under))
                     shows = faces[_come_through(P, faces, on, below)[1][0] == 0], below
                 moving = [pose.Skinned(m.skeleton, V[k], joints[k], weights[k]) for k in (own, under)]
-                self.muscles.append((f"{name}_{side}", *moving, np.flatnonzero(inner), away[inner], shows))
+                order = native.beside(V[under])
+                self.muscles.append((f"{name}_{side}", *moving, order, np.flatnonzero(inner), away[inner], shows))
 
     def raised(self, stack, side):
         """Per frame whether the arm of a side points up from its shoulder, as the trunk stands."""
@@ -658,17 +661,15 @@ class Lying:
     def __call__(self, stack):
         """Per frame of a stack of skin matrices (F, J, 4, 4): (the greatest share of one that stands off, its name) and
         (the greatest share of the looks at one that meet what it lies on first, its name)."""
-        from scipy.spatial import cKDTree
-
         worst = [[(0.0, ""), (0.0, "")] for _ in stack]
-        for name, own, under, inner, away, shows in self.muscles:
+        for name, own, under, order, inner, away, shows in self.muscles:
             off = np.where(self.raised(stack, name[-1]), *OFF)
             trunk = self.skeleton.index("spine_05")
             turns, places = stack[:, trunk, :3, :3], stack[:, trunk, :3] @ [*self.skeleton.positions[trunk], 1.0]
             shares, stood = np.zeros((2, len(stack))), []
             for f, (P, on) in enumerate(zip(own.each(stack), under.each(stack))):
-                tree = cKDTree(np.ascontiguousarray(on), leafsize=32, balanced_tree=False, compact_nodes=False)
-                shares[0, f] = (tree.query(P[inner])[0] - away > off[f]).mean()
+                apart = P[inner] - on[native.nearest(on, order, P[inner], np.inf)]
+                shares[0, f] = (np.linalg.norm(apart, axis=1) - away > off[f]).mean()
                 if shows:  # the looks go round the trunk as if it stood, however and wherever the body lies
                     stood.append(((P - places[f]) @ turns[f], (on - places[f]) @ turns[f]))
             for part in parallel.runs(len(stood), max(parallel.BLOCK // len(shows[1]), 1)) if stood else ():

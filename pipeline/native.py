@@ -1,6 +1,6 @@
 """What takes the checks longest, in C (ADR 4.5): the rays of `rays.looks` (rays.c), in a quarter of the time that NumPy
-takes for them step by step, and the points nearest to others (nearest.c), in half of SciPy's. The results are the same,
-one by one and in the same order (tests/test_native.py).
+takes for them step by step, and the points nearest to others (nearest.c), in a fifth of SciPy's. The results are the
+same, one by one and in the same order (tests/test_native.py).
 
 The machine's C compiler makes each file once and leaves it in .cache/. Without one, everything runs in NumPy and SciPy.
 """
@@ -79,7 +79,7 @@ def _looks(axes, F, directions, step):
 
 def search():
     """What finds the points nearest to others, or None."""
-    return compiled("nearest", "nearest", REALS, WHOLES, WHOLE, REALS, WHOLE, REAL, WHOLES)
+    return compiled("nearest", "nearest", REALS, WHOLES, WHOLE, REALS, WHOLES, WHOLE, REAL, WHOLES)
 
 
 def beside(points):
@@ -89,16 +89,19 @@ def beside(points):
     return cKDTree(points, leafsize=1).indices.astype(np.int64)
 
 
-def nearest(points, order, asked, reach):
+def nearest(points, order, asked, reach, turn=None, start=None):
     """For each place of `asked` the number of the one of `points` nearest to it, or -1 where none is closer than
-    `reach`; of two at the same place either. `order`: `beside` of the points, in this pose or in another."""
+    `reach`; of two at the same place either. `order`: `beside` of the points, in this pose or in another; `turn`: that
+    of the places, where they do not lie beside each other as they are; `start`: for each place the number of a point
+    that may lie near it, which spares most of the search."""
     points, asked = (np.ascontiguousarray(a, np.float64) for a in (points, asked))
     if search() is None:
         return _nearest(points, asked, reach)
     if not np.isfinite(points).all():
         raise ValueError("points must be finite")  # as SciPy says; compared in C they would only never be the nearest
-    found = np.empty(len(asked), np.int64)
-    search()(points, order, len(points), asked, len(asked), reach, found)
+    found = np.full(len(asked), -1) if start is None else np.array(start, np.int64)
+    turn = np.arange(len(asked)) if turn is None else turn
+    search()(points, order, len(points), asked, turn, len(asked), reach, found)
     return found
 
 
