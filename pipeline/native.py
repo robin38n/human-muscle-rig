@@ -18,6 +18,11 @@ from .paths import CACHE
 COMPILERS = ("cc", "gcc", "clang")
 # a product and a sum are rounded each by itself, as in NumPy
 COMPILE = ("-O3", "-ffp-contract=off", "-fPIC", "-shared")
+# What else a source is compiled with, before its name and after it, one way after the other until one compiles it: the
+# kernels of the tissue run on threads of their own and may use all that this processor has. Windows gives a thread's
+# stack no more than 16 bytes of alignment: there vectors are moved as if they had none, and its threads are linked in
+_THREADS = (("-static", "-Wa,-muse-unaligned-vector-move"), ("-lpthread",)) if os.name == "nt" else (("-pthread",), ())
+MORE = {"tissue/kernels": [((*own, "-fno-math-errno", *_THREADS[0]), _THREADS[1]) for own in (("-march=native",), ())]}
 WHOLE, REAL = ctypes.c_int64, ctypes.c_double
 WHOLES, REALS = (np.ctypeslib.ndpointer(kind, flags="C_CONTIGUOUS") for kind in (np.int64, np.float64))
 NONE = np.iinfo(np.int64).max  # on a line that meets no face
@@ -31,14 +36,22 @@ def compiled(name, function, *takes):
     compiler = next(filter(None, map(shutil.which, COMPILERS)), None)
     if compiler is None:
         return None
+    ways = MORE.get(name, [((), ())])
     command = (Path(compiler).stem, *COMPILE)
+    if name in MORE:  # and for what processor
+        command = (*command, ways, platform.processor())
     made_from = hashlib.sha256(source.read_bytes() + repr((command, platform.platform())).encode()).hexdigest()
     made = CACHE / f"{name.replace('/', '-')}-{made_from[:16]}.so"
     try:
         if not made.exists():
             tmp = made.with_name(f".tmp.{os.getpid()}.{threading.get_ident()}.{made.name}")
             made.parent.mkdir(exist_ok=True)
-            subprocess.run([compiler, *COMPILE, "-o", tmp, source, "-lm"], check=True, capture_output=True)
+            for before, after in ways:
+                command = [compiler, *COMPILE, *before, "-o", tmp, source, "-lm", *after]
+                done = subprocess.run(command, capture_output=True)
+                if not done.returncode:
+                    break
+            done.check_returncode()
             try:
                 os.replace(tmp, made)
             except OSError:  # Windows, where another thread was first and has it loaded

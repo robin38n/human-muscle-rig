@@ -67,10 +67,22 @@ WHOLE = 2000.0
 # in the volume after each step that is worth more than what the step was made for. A place that was asked for comes to
 # rest with all of the stiffness and no pressure beside it.
 EASY = 0.1
-# A load that the tissue's own form decides (`follow`): how often at most it comes to rest anew under what its last rest
-# asks for, the most that may still change of an element's own length, and the unbalanced force and last move with which
-# such a rest is left for the next
-TURNS, STILL, NEARLY = 40, 4e-3, (1e-2, 1e-3)
+# The most that a load which the tissue's own form decides (`follow`) may still change of an element's own length at
+# rest. It follows the form at every step: in turns, each time to rest under what the last rest asked for, that took
+# half as many steps again
+STILL = 4e-3
+NEARLY = 1e-2, 1e-3  # unbalanced force and last move with which a place counts as at rest where the way is barred
+# After some Newton steps of all nodes most of them are at rest and a few go on, where two muscles slide or a fold
+# opens: a hundredth of the nodes had four fifths of what the next step was worth. So from as many steps on as a place
+# on the way is given (STEPS), steps of those alone follow each one of all, the others held, and of the fewer that go on
+# after them, on two levels: what is still to be moved by more than so many metres, so many nodes at least, so many
+# steps at most
+LEVELS = (5e-5, 600, 4), (2e-4, 150, 15)
+FAR, LITTLE = 0.008, 0.0005  # metres that a point may go in these steps, in which they know what is held; too few
+CELL = 0.006  # metres, of the grid by which that is found
+# what a step costs, in seconds: any, each cube, and each operation of the factor. A level is left when a step of it
+# takes less energy off a second than the last one of the level above
+COST = 0.003, 8e-6, 1 / 1.2e11
 # times the pressure of the contact (CONTACT): what bars the way under so much is crushed, to some 3 % of its reach, and
 # `follow` may give it up; a pair that only comes near fast asks for smaller steps
 CRUSHED = 30.0
@@ -114,17 +126,18 @@ class Bone:
     tied: np.ndarray = None  # as of a Soft: the bodies that a point of it does not press on
 
 
-def _volume(P, F):
-    """The volume within the faces F of the points P, and its gradient (f, 3, 3) on their corners."""
-    middle = P[F[:, 0]].mean(0)
+def _volume(P, F, middle=None):
+    """The volume within the faces F of the points P, and its gradient (f, 3, 3) on their corners. `middle`: a place
+    that stays, for some faces of a closed surface: what the others hold is then the same wherever these go."""
+    middle = P[F[:, 0]].mean(0) if middle is None else middle
     a, b, c = (P[F[:, k]] - middle for k in range(3))
     g = np.stack([np.cross(b, c), np.cross(c, a), np.cross(a, b)], axis=1) / 6
     return float((a * g[:, 0]).sum()), g
 
 
-def _turning(P, F):
+def _turning(P, F, middle=None):
     """The second derivative (f, 9, 9) of the volume within the faces F by their corners."""
-    middle = P[F[:, 0]].mean(0)
+    middle = P[F[:, 0]].mean(0) if middle is None else middle
     out = np.zeros((len(F), 9, 9))
     for i, j, k, sign in ((0, 1, 2, -1), (1, 2, 0, -1), (2, 0, 1, -1), (0, 2, 1, 1), (1, 0, 2, 1), (2, 1, 0, 1)):
         x, y, z = ((P[F[:, k]] - middle) * sign / 6).T
@@ -133,17 +146,35 @@ def _turning(P, F):
     return out
 
 
+def _enclosed(P, F, middle=None):
+    """The volume within the faces F, as `_volume` sees it, and its gradient (p, 3) on all the points P."""
+    middle, out = P[F[:, 0]].mean(0) if middle is None else middle, np.zeros_like(P)
+    if (kernel := _kernel("enclosed")) is not None:
+        return kernel(P, np.ascontiguousarray(F), len(F), middle, out), out
+    volume, g = _volume(P, F, middle)
+    for i in range(3):
+        out[:, i] = np.bincount(F.ravel(), g[:, :, i].ravel(), len(P))
+    return volume, out
+
+
 @functools.cache
-def _kernel():
+def _kernel(name):
     real, whole = native.REALS, native.WHOLE
-    return native.compiled("tissue/kernels", "pushes", real, real, real, whole, whole, native.REAL)
+    takes = {
+        "pushes": [real, real, real, whole, whole, native.REAL],
+        "enclosed": [real, native.WHOLES, whole, real, real],
+    }[name]
+    found = native.compiled("tissue/kernels", name, *takes)
+    if found is not None and name == "enclosed":
+        found.restype = native.REAL
+    return found
 
 
 def _pushed(A, b, rounds=200, tight=1e-9):
     """The pushes f, none of them negative, for which A f reaches b where one is, and is no less elsewhere."""
     A = np.ascontiguousarray(A + 1e-6 * np.diag(np.diag(A)) + 1e-300 * np.eye(len(A)))
     f, own = np.zeros(len(b)), np.diag(A)
-    if (kernel := _kernel()) is not None:
+    if (kernel := _kernel("pushes")) is not None:
         kernel(A, np.ascontiguousarray(b, np.float64), f, len(b), rounds, tight)
         return f
     for _ in range(rounds):
@@ -202,7 +233,8 @@ class State:
     count: int = 0
     # what the volumes of whole bodies add to the stiffness: the sum of c v v' over (c, v (n, 3))
     wide: list = field(default_factory=list)
-    # [(faces, (f, 9, 9))]: how that pressure's push changes as the surface turns, also beside the factor
+    # [(faces, the push of that pressure, the place it is seen from)]: how it changes as the surface turns, also beside
+    # the factor (System._turned)
     turned: list = field(default_factory=list)
     # K and the stiffness of each of `contacts` as they are; in those no element and no pair has a negative eigenvalue
     exact: tuple = None
@@ -337,22 +369,28 @@ class System:
         self._last = P, out
         return out
 
+    def _pressed(self, P, stiffness):
+        """`touch.contacts`, in NumPy where there is no compiler."""
+        if (found := touch.contacts(self.on, P, CONTACT * self.stress, stiffness)) is not None:
+            return found
+        parts = []
+        for kind, pairs, *given in self._pairs(P):
+            E, g, H = touch.pressed(kind, P, pairs, *given, stiffness)
+            parts.append((pairs, E, g, H, touch.pressed(kind, P, pairs, *given, True, False)[2]))
+        return [np.concatenate(q) for q in zip(*parts)]
+
     def state(self, x, P, stiffness=True):
         energy, gradient, K, exact = cells.evaluate(self.cells, x, stiffness)
         if not np.isfinite(energy):
             return State(np.inf, None, None, None)
-        pushed, contacts, count, sharp = np.zeros_like(P), [], 0, []
-        for kind, pairs, *given in self._pairs(P):
-            E, g, H = touch.pressed(kind, P, pairs, *given, stiffness)
-            energy += float(E.sum())
-            for i in range(3):
-                pushed[:, i] += np.bincount(pairs.ravel(), g[:, :, i].ravel(), len(P))
-            contacts.append((pairs, H if stiffness else None))
-            sharp.append(touch.pressed(kind, P, pairs, *given, True, False)[2] if stiffness else None)
-            count += len(pairs)
+        pairs, E, g, soft, sharp = self._pressed(P, stiffness)
+        pushed, energy, count = np.zeros_like(P), energy + float(E.sum()), len(pairs)
+        for i in range(3):
+            pushed[:, i] += np.bincount(pairs.ravel(), g[:, :, i].ravel(), len(P))
+        contacts, sharp = [(pairs, soft if stiffness else None)], [sharp if stiffness else None]
         for first, shell in self.shells:
-            its = P[first : first + int(shell.faces.max()) + 1]
-            E, g, H = sheet.stretch(shell, its, stiffness)
+            its = P[first : first + int(max(shell.faces.max(), shell.hinges.max(initial=0))) + 1]
+            E, g, H = sheet.stretch(shell, its, stiffness, None)
             if not np.isfinite(E):
                 return State(np.inf, None, None, None)
             E2, g2, H2 = sheet.bend(shell, its, stiffness)
@@ -363,22 +401,21 @@ class System:
                     pushed[:, i] += np.bincount(index.ravel(), push[:, :, i].ravel(), len(P))
             if stiffness:
                 own, wide = np.zeros((2, len(faces), 12, 12))
-                own[:, :9, :9], wide[:, :9, :9] = sheet.stretch(shell, its, True, False)[2], H
+                wide[:, :9, :9], own[:, :9, :9] = H
                 contacts += (np.concatenate([faces, faces[:, 2:]], axis=1), wide), (hinges, H2)
                 sharp += own, H2
         wide, turned = [], []
-        for (faces, rest), lent in zip(self.whole, self.lent):
-            volume, g = _volume(P, faces)
+        for (faces, rest, *part), lent in zip(self.whole, self.lent):
+            middle, others = part or (None, 0.0)  # of a part of the system: what the faces that are held enclose
+            volume, own = _enclosed(P, faces, middle)
+            volume += others
             stiff, off = self.firmness[2] * self.taken, volume / rest - 1
             energy += (0.5 * stiff * off + lent) * rest * off
             push = stiff * off + lent
-            own = np.zeros_like(P)
-            for i in range(3):
-                own[:, i] = np.bincount(faces.ravel(), g[:, :, i].ravel(), len(P))
             pushed += push * own
             if stiffness:
                 wide.append((stiff / rest, self.carry.T @ own))
-                turned.append((faces, push * _turning(P, faces)))
+                turned.append((faces, push, middle))
         if len(self.bonds):
             ours, anchor = self.bonds[:, 0], self.bonds[:, 1]
             pull = self.firm[:, :1, 0] * (P[ours] - P[anchor])
@@ -396,6 +433,7 @@ class System:
         on = corners >= 0
         own = np.where(on[:, :, None], d[corners], 0).reshape(len(corners), 24)
         moved = np.abs(own).max(1) > 0
+        moved = slice(None) if moved.all() else moved  # a choice of them is a copy
         f = np.zeros_like(own)
         f[moved] = np.einsum("cij,cj->ci", state.K[moved], own[moved])
         f = f.reshape(-1, 8, 3)[on]
@@ -424,15 +462,17 @@ class System:
         self._order = self.matrix.fronts
         self._least = min(self._least, float(self.matrix.work.sum()))
 
-    def _factorized(self, state, x, P):
+    def _factorized(self, state, x, P, share=1.0):
+        """The factor of the stiffness without negative eigenvalues, or of a `share` of it and the rest of the exact."""
+        K, sharp = state.exact
         for again in (False, True):
             if self.matrix is None or again:
                 self._pattern(x, P)
             self.matrix.clear()
             try:
-                self.matrix.add_cells(self.cells.corners, state.K)
-                for pairs, H in state.contacts:
-                    self.matrix.add_pairs(pairs, H, self.nodes, self.share)
+                self.matrix.add_cells(self.cells.corners, state.K, K, share)
+                for (pairs, H), exact in zip(state.contacts, sharp):
+                    self.matrix.add_pairs(pairs, H, self.nodes, self.share, exact, share)
                 break
             except KeyError:  # the surfaces have slid past those they were near
                 if again:
@@ -441,27 +481,22 @@ class System:
         # the volumes of whole bodies join every point of one to every other: they go beside the factor (Woodbury)
         self._wide, self._turned = None, []
         if state.wide:
-            v = np.stack([np.where(self.free[:, None], own, 0) for _, own in state.wide])
-            half = self.matrix.half(v)
-            v, z = (q.reshape(len(q), -1) for q in (v, self.matrix.solve_all(v)))
-            self._wide = v, z, np.linalg.inv(np.diag([1 / c for c, _ in state.wide]) + v @ z.T), half
+            half = self.matrix.half(np.stack([np.where(self.free[:, None], own, 0) for _, own in state.wide]))
+            ease = np.diag([1 / c for c, _ in state.wide])
+            self._wide = np.linalg.inv(ease + self.matrix.across(half, half)), half
 
     def _stiffened(self, state, x, P, near):
         """The factor of as exact a stiffness as has none but positive eigenvalues (BLENDS). What served last is where
         it starts, one better at a time."""
         if near:
-            K, sharp = state.exact
             # what says that a place is at rest is a step by the exact one, which alone tells how far off it still is
             level = 0 if self.residual(state) <= 10 * FORCE else max(self._blend - 1, 0)
             while BLENDS[level] < 1:
-                share = BLENDS[level]
-                mixed = lambda H, soft: H + share * (soft - H) if share else H  # noqa: B023, E731
-                contacts = [(pairs, mixed(H, soft)) for (pairs, soft), H in zip(state.contacts, sharp)]
-                now = State(0.0, None, None, mixed(K, state.K), contacts, wide=state.wide, turned=state.turned)
                 try:
-                    self._factorized(now, x, P)
+                    self._factorized(state, x, P, BLENDS[level])
                     # far from rest the pressure it goes with says nothing yet, and it may leave no stiffness
-                    self._blend, self._turned = level, state.turned
+                    self._blend = level
+                    self._turned = [(faces, push * _turning(P, faces, middle)) for faces, push, middle in state.turned]
                     return
                 except fronts.NotPositive:
                     level += 1
@@ -501,10 +536,12 @@ class System:
     def _by_factor(self, b):
         """What the forces b (n, 3), or each of (m, n, 3), ask for by the factor and what stands beside it for good."""
         many = b if b.ndim == 3 else b[None]
-        x = self.matrix.solve_all(many)
-        if self._wide is not None:
-            v, z, small, _ = self._wide
-            x -= (((x.reshape(len(x), -1) @ v.T) @ small) @ z).reshape(x.shape)
+        if self._wide is None:
+            x = self.matrix.solve_all(many)
+        else:  # it is taken off half the way there
+            small, half = self._wide
+            own = self.matrix.half(many)
+            x = self.matrix.back(own - np.tensordot(self.matrix.across(own, half) @ small, half, 1))
         return x if b.ndim == 3 else x[0]
 
     def allowed(self, x, move, P, D, bow=0.0):
@@ -529,7 +566,7 @@ class System:
                 break
             *new, far = [np.concatenate(q)[order] for q in list(zip(*met))[:4]]
             pairs, shares, ways, now = (np.concatenate(q) for q in zip((pairs, shares, ways, now), (*new, far)))
-            halves.append(self.matrix.half(self._pushes(np.ones(len(order)), *new, apart=True)))
+            halves.append(self.matrix.half_at(*self._pushes(np.ones(len(order)), *new, apart=True)))
             block = np.concatenate([self._across(halves[-1], half) for half in halves], axis=1)
             matrix = np.block([[matrix, block[:, : len(matrix)].T], [block]])  # how far each push parts every pair
             gap = np.einsum("nk,nki,ni->n", shares, (P + there)[pairs], ways)
@@ -551,18 +588,21 @@ class System:
         """`fronts.Matrix.across` with what stands beside the factor for good."""
         out = self.matrix.across(a, b)
         if self._wide is not None:
-            *_, small, half = self._wide
+            small, half = self._wide
             out -= self.matrix.across(a, half) @ small @ self.matrix.across(b, half).T
         return out
 
     def _pushes(self, size, pairs, shares, ways, apart=False):
-        """The forces (n, 3) on the free nodes of pushes of a `size` that part these pairs, or `apart` those of each."""
-        nodes, on = self.nodes[pairs], self.nodes[pairs] >= 0  # (m, 4, 4)
+        """The forces (n, 3) on the free nodes of pushes of a `size` that part these pairs, or `apart` those of each at
+        the nodes that carry it: (nodes (m, 16), forces (m, 16, 3))."""
+        nodes = self.nodes[pairs].reshape(-1, 16)
         push = (size[:, None, None] * shares[:, :, None] * self.share[pairs])[..., None] * ways[:, None, None]
-        out = np.zeros((len(pairs) if apart else 1, self.n, 3))
-        np.add.at(out, (np.nonzero(on)[0] * apart, nodes[on]), push[on])
-        out *= self.free[:, None]
-        return out if apart else out[0]
+        push = push.reshape(-1, 16, 3)
+        if apart:
+            return nodes, push
+        out = np.zeros((self.n, 3))
+        np.add.at(out, nodes[nodes >= 0], push[nodes >= 0])
+        return out * self.free[:, None]
 
     def residual(self, state):
         return float(np.linalg.norm(state.gradient[self.free])) / max(np.linalg.norm(state.elastic), self.force)
@@ -595,9 +635,9 @@ class System:
         self._hold([(EASY * firm * q + p) / (1 + EASY)
                     for firm, q, p in zip(self.firmness, self._off(x, P), self.pressures)])  # fmt: skip
 
-    def settle(self, x, T, at=0.0, most=AFTER, force=FORCE, move=MOVE):
+    def settle(self, x, T, at=0.0, most=AFTER, force=FORCE, move=MOVE, load=None):
         """(x, Report) at rest with the bones where they are; without a last `move` asked for only as far as the forces
-        say, the volumes held as on the way."""
+        say, the volumes held as on the way. `load` (as of `follow`) is asked before every step."""
         P = self.points(x, T)
         if move is None:
             if self.pressures is None:
@@ -606,39 +646,31 @@ class System:
             self._draw(x, self.points(x, T))
         else:
             self._hold()
-            x, report = self._come(x, T, at, most, force, move)
+            x, report = self._come(x, T, at, most, force, move, load)
             self._hold(self._held_at(x, self.points(x, T)))
         return x, report
 
-    def _come(self, x, T, at, most, force, move):
+    def _come(self, x, T, at, most, force, move, load=None):
         """`settle` with the volumes held as they are."""
         begin, P = time.perf_counter(), self.points(x, T)
         last, idle = np.inf, 0
         for n in range(most):
+            # what the tissue's own form decides goes along with it, step by step: at rest both are
+            if load is not None and (made := load(x, at, STILL)) is not None:
+                self.cells.S, self.cells.a = made
             state = self.state(x, P)
             residual = self.residual(state)
             if residual <= force and move is None:
                 return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
             self._stiffened(state, x, P, residual <= NEAR)
-            d = self._solved(-state.gradient)
-            last = float(np.abs(d).max()) / self.length
+            asked = self._solved(-state.gradient)
+            last = float(np.abs(asked).max()) / self.length
             if residual <= force and move is not None and last <= move:
                 if self._blend == 0 or (down := self._off_the_ridge(x, P, state)) is None:
                     return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
                 x, P = down
                 continue
-            d *= min(1.0, STRIDE / max(float(np.abs(d).max()), 1e-300))
-            D = self.carry @ d
-            found, ways, whole = None, [(d, D, self.allowed(x, d, P, D))], 0.0
-            if ways[0][2] < 1:  # what it would run into kept apart, and where that leads nowhere as far as it goes
-                ways.insert(0, self._ahead(x, P, d, D, 0.0, ways[0][2]))
-            for d, D, share in ways:
-                whole = max(whole, share)
-                one = self._downhill(x, P, state, residual, d, D, share)
-                if one and (found is None or one[2].energy < found[2].energy):
-                    found = one
-                if one and one[3] >= 0.1 * share:
-                    break
+            found, whole = self._stepped(x, P, state, residual, asked)
             if found is None:
                 why = "contact leaves no way" if whole < 1e-8 else "the energy no longer falls"
                 return x, self.report(x, P, state, at, False, why, n, residual, last, begin)
@@ -646,10 +678,155 @@ class System:
             if idle > IDLE:
                 why = "the energy hardly falls and the forces do not"
                 return x, self.report(x, P, state, at, False, why, n, residual, last, begin)
-            x, P = self._corrected(*found[:3])
+            x, P, energy = self._corrected(*found[:3])
+            # by then most of it is at rest; and close to rest all of it goes there together, faster with every step
+            if n >= STEPS and residual > 10 * FORCE:
+                x, P = self._eased(x, P, state, asked, (state.energy - energy) / self._cost())
         state = self.state(x, P, stiffness=False)
         why = f"not at rest after {most} steps"
         return x, self.report(x, P, state, at, False, why, most, self.residual(state), last, begin)
+
+    def _stepped(self, x, P, state, residual, asked):
+        """(what `_downhill` finds along the move that was `asked` for, None for nothing; how far that may be gone)."""
+        d = asked * min(1.0, STRIDE / max(float(np.abs(asked).max()), 1e-300))
+        D = self.carry @ d
+        found, ways, whole = None, [(d, D, self.allowed(x, d, P, D))], 0.0
+        if ways[0][2] < 1:  # what it would run into kept apart, and where that leads nowhere as far as it goes
+            ways.insert(0, self._ahead(x, P, d, D, 0.0, ways[0][2]))
+        for d, D, share in ways:
+            whole = max(whole, share)
+            one = self._downhill(x, P, state, residual, d, D, share)
+            if one and (found is None or one[2].energy < found[2].energy):
+                found = one
+            if one and one[3] >= 0.1 * share:
+                break
+        return found, whole
+
+    # ---- the few that go on
+
+    def _cost(self):
+        """Seconds that a step of all its nodes takes, reckoned and not measured: a run has to come out as the last."""
+        some, cube, operation = COST
+        return some + cube * len(self.cells.corners) + operation * (self.matrix.total if self.matrix else 0.0)
+
+    def _eased(self, x, P, state, asked, rate, level=0, room=FAR):
+        """(x, P) after steps of the nodes alone that the last step `asked` to move, the others held: as long as these
+        take more energy off for their cost than that one did, at the `rate`. The bounds of every step are the same, and
+        no point goes further than `room`: beyond may lie what the part, or the one it is a part of, does not know."""
+        if level == len(LEVELS) or room < LITTLE:
+            return x, P
+        least, count, steps = LEVELS[level]
+        moved = np.where(self.free, np.linalg.norm(asked, axis=1), 0.0)
+        if not moved.any():
+            return x, P
+        on = moved > min(least, 0.3 * moved.max())
+        many = int(np.clip(on.sum(), min(count, len(moved)), max(len(moved) // 4, 1)))
+        on = self._beside(moved >= max(np.partition(moved, -many)[-many], 1e-300)) & self.free
+        if on.sum() > 0.8 * self.free.sum():
+            return x, P
+        part, nodes, points = self._part(on, P, state)
+        y, Q = x[nodes], P[points]
+        begin = Q.copy()
+        for _ in range(steps):
+            now = part.state(y, Q)
+            residual = part.residual(now)
+            part._stiffened(now, y, Q, residual <= NEAR)
+            own = part._solved(-now.gradient)
+            found, _ = part._stepped(y, Q, now, residual, own)
+            if found is None:
+                break
+            z, R, energy = part._corrected(*found[:3])
+            if (gone := float(np.abs(R - begin).max())) > room:
+                break
+            y, Q, its = z, R, (now.energy - energy) / part._cost()
+            y, Q = part._eased(y, Q, now, own, its, level + 1, room - gone)
+            if its < rate:
+                break
+        x, P = x.copy(), P.copy()
+        x[nodes], P[points] = y, Q
+        return x, P
+
+    def _beside(self, on):
+        """The nodes `on` (n,) and those that share a cube or a hinge of a shell with one of them."""
+        corners, out = self.cells.corners, on.copy()
+        some = corners[(on[corners] & (corners >= 0)).any(1)]
+        out[some[some >= 0]] = True
+        for first, shell in self.shells:
+            hinges = self.nodes[first + shell.hinges, 0]
+            some = hinges[(on[hinges] & (hinges >= 0)).any(1)]
+            out[some[some >= 0]] = True
+        return out
+
+    def _part(self, on, P, state):
+        """(a System of the nodes `on` alone, its nodes and its points among these): it has the cubes, faces, bonds and
+        volumes that move with them, and of the others the faces and edges that lie within FAR of those, held."""
+        c, s, corners = self.cells, self.on, self.cells.corners
+        cubes = np.flatnonzero((on[corners] & (corners >= 0)).any(1))
+        goes = (on[self.nodes] & (self.nodes >= 0) & (self.share > 0)).any(1)
+        kept, chosen, near = [], [], FAR + float(s.reach.max()) + touch.PAD
+        moving = [np.flatnonzero(goes[of].any(1)) for of in (s.faces, s.edges)]
+        boxes = [touch._boxes(P, P, of)[:2] for of in (s.faces, s.edges)]
+        low, high = (np.concatenate([b[k][m] for b, m in zip(boxes, moving)]) for k in (0, 1))
+        for of, m, (lowest, highest) in zip((s.faces, s.edges), moving, boxes):
+            some = touch.around(low - near, high + near, lowest, highest, CELL)
+            some[m] = True
+            chosen.append(some)
+            some = of[some]
+            # one that moves comes first: by its first point the search tells what moves from what is held
+            first = goes[some].argmax(1)
+            kept.append(some[np.arange(len(some))[:, None], (first[:, None] + np.arange(of.shape[1])) % of.shape[1]])
+        points, nodes = goes.copy(), np.zeros(self.n, bool)
+        for own in kept:
+            points[own] = True
+        bonds = np.flatnonzero(goes[self.bonds[:, 0]])
+        points[self.bonds[bonds]] = True
+        shells = []
+        for first, shell in self.shells:
+            f, h = (np.flatnonzero(goes[first + of].any(1)) for of in (shell.faces, shell.hinges))
+            if len(f):
+                shells.append((first, shell, f, h))
+                points[first + shell.hinges[h]] = True
+        its = corners[cubes]
+        nodes[its[its >= 0]] = True
+        nodes[self.nodes[goes][self.nodes[goes] >= 0]] = True
+        nodes, points = np.flatnonzero(nodes), np.flatnonzero(points)
+        node, point = np.full(self.n + 1, -1), np.full(len(goes), -1)
+        node[nodes], point[points] = np.arange(len(nodes)), np.arange(len(points))
+
+        q = object.__new__(System)
+        q.n, q.free, q.X, q.rest = len(nodes), on[nodes], self.X[nodes], self.rest[points]
+        q.stress, q.length = self.stress, self.length
+        q.force = max(float(np.linalg.norm(state.elastic)), self.force)  # as large as in the whole
+        q.cells = object.__new__(cells.Cells)
+        q.cells.corners = np.ascontiguousarray(node[its])
+        for name in "volume", "S", "a", "k", "bulk", "loose", "firm", "lift", "lifts", "inverse", "whole":
+            setattr(q.cells, name, np.ascontiguousarray(getattr(c, name)[cubes]))
+        q.nodes = np.where(goes[points][:, None], node[self.nodes[points]], -1)
+        q.share = np.where(q.nodes >= 0, self.share[points], 0.0)
+        rows, columns = np.nonzero(q.nodes >= 0)
+        q.carry = sparse.csr_matrix((q.share[rows, columns], (rows, q.nodes[rows, columns])), shape=(len(points), q.n))
+        q.soft_points = int(np.searchsorted(points, self.soft_points))
+        of = lambda a: np.ascontiguousarray(a[points])  # noqa: E731
+        held = np.ascontiguousarray(~goes[points], np.int64)
+        faces, edges = (np.ascontiguousarray(point[own]) for own in kept)
+        q.on = touch.Surfaces(faces, edges, of(s.body), held, of(s.tied), of(s.reach), of(s.area),
+                              s.edge_area[chosen[1]], s.length[chosen[1]], None, s.bare[chosen[0]])  # fmt: skip
+        q.bonds, q.firm = np.ascontiguousarray(point[self.bonds[bonds]]), self.firm[bonds]
+        q.shells = [(0, replace(
+            shell, faces=np.ascontiguousarray(point[first + shell.faces[f]]), inverse=shell.inverse[f],
+            volume=shell.volume[f], hinges=np.ascontiguousarray(point[first + shell.hinges[h]]), angle=shell.angle[h],
+            stiff=shell.stiff[h])) for first, shell, f, h in shells]  # fmt: skip
+        q.whole, q.lent = [], []
+        for (faces, rest, *part), lent in zip(self.whole, self.lent):
+            if len(m := np.flatnonzero(goes[faces].any(1))):
+                middle, others = part or (P[faces[:, 0]].mean(0), 0.0)
+                others += _volume(P, faces, middle)[0] - _volume(P, faces[m], middle)[0]
+                q.whole.append((point[faces[m]], rest, middle, others))
+                q.lent.append(lent)
+        q.firmness, q.taken = self.firmness, self.taken
+        q.matrix, q._order, q._least, q._last, q._turned = None, None, np.inf, (None, None), []
+        q._blend, q._wide, q.given = self._blend, None, []
+        return q, nodes, points
 
     def _off_the_ridge(self, x, P, state):
         """(nodes, points) a step down from where the forces balance and the tissue would yet leave at the least push,
@@ -691,9 +868,9 @@ class System:
         return None
 
     def _corrected(self, x, P, state):
-        """(x, P) moved on by the factor at hand as long as that takes off most of the forces that a step has left. A
-        step goes straight on where what keeps its volume or its length would turn, and is off by the square of its
-        size; that is stiff but near, and the factor of the place before still knows it."""
+        """(x, P, energy) moved on by the factor at hand as long as that takes off most of the forces that a step has
+        left. A step goes straight on where what keeps its volume or its length would turn, and is off by the square of
+        its size; that is stiff but near, and the factor of the place before still knows it."""
         left = self.residual(state)
         for _ in range(CORRECTIONS):
             d = self._solved(-state.gradient)
@@ -706,7 +883,7 @@ class System:
             if not (ahead.energy <= state.energy and now < BETTER * left):
                 break
             x, P, state, left = x + d, there, ahead, now
-        return x, P
+        return x, P, state.energy
 
     def report(self, x, P, state, at, settled, why, steps, residual, move, begin):
         names, where = [b.name for b in [*self.softs, *self.bones]], {}
@@ -732,7 +909,7 @@ class System:
         x, P = self.placed(T, x)
         if self._unfit(x, P, shut and shut(T)):
             return None
-        x, report = self._evened(*self.settle(x, T, at, AFTER, *(NEARLY if load else (FORCE, MOVE))), T, load)
+        x, report = self.settle(x, T, at, AFTER, FORCE, MOVE, load)
         return (x, report) if report.settled else None
 
     def _unfit(self, x, P, faces=None):
@@ -748,26 +925,6 @@ class System:
         names = [b.name for b in [*self.softs, *self.bones]]
         pairs = ", ".join(sorted({f"{names[a]} and {names[b]}" for a, b in found}))
         return f"surfaces pass through each other where it begins: {pairs}" if found else ""
-
-    def _evened(self, x, report, T, load):
-        """(x, Report) at rest under a `load` that the form decides (`follow`), from nearly at rest (NEARLY): in turns
-        until neither changes."""
-        if load is None:
-            return x, report
-        steps, made = report.steps, None
-        for _ in range(TURNS):
-            if not report.settled:
-                break
-            made = load(x, report.at, STILL)
-            if made is not None:
-                self.cells.S, self.cells.a = made
-            elif report.residual <= FORCE and report.move <= MOVE:
-                break
-            x, report = self.settle(x, T, report.at, AFTER, *(NEARLY if made is not None else (FORCE, MOVE)))
-            steps += report.steps
-        else:
-            report = replace(report, settled=False, why="the load that the form asks for does not come to rest")
-        return x, replace(report, steps=steps)
 
     # ---- along a path
 
@@ -805,7 +962,8 @@ class System:
             if abs(ends[0] - ahead) < 0.2 * step:
                 ahead = ends[0]
             T1, made = there(ahead)
-            if shut and self.cover(self.on.bare | shut(T1)):
+            closed = shut(T1) if shut else None
+            if shut and self.cover(self.on.bare | closed):
                 state = None
             if state is None:
                 state = self.state(x, P)
@@ -839,12 +997,10 @@ class System:
                 if made is not None:
                     self.cells.S, self.cells.a = made
                 asked = ahead == ends[0]
-                how = (AFTER, *(NEARLY if load else (FORCE, MOVE))) if asked else (STEPS, *PASSING)
+                how = (AFTER, FORCE, MOVE, load) if asked else (STEPS, *PASSING)
                 y, report = self.settle(x1 + (move - d), T1, ahead, *how)
-                if shut and (report.settled or not asked) and self.uncover(shut(T1), self.points(y, T1)) and asked:
+                if shut and (report.settled or not asked) and self.uncover(closed, self.points(y, T1)) and asked:
                     y, report = self.settle(y, T1, ahead, *how)
-                if asked:
-                    y, report = self._evened(y, report, T1, load)
                 if report.settled or not asked:  # on the way what is left of the forces is taken along
                     s, x, state, tries = ahead, y, None, 0
                     eased = EASES + 1 if asked else 0

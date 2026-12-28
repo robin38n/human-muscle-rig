@@ -17,6 +17,7 @@ import itertools
 from dataclasses import dataclass
 
 import numpy as np
+from scipy import sparse
 
 from .. import native, parallel
 from . import law
@@ -53,7 +54,7 @@ def locate(u):
 
 # those of KUHN, in the order of itertools.permutations, whose two middle corners change places
 ODD = (1, 2, 5)
-RUN = 512  # cubes a thread works out at once
+RUN = 512  # cubes a thread looks at at once
 # share of its volume that a tetrahedron may give to the others of its cube, and over how much more `firm` comes in: the
 # limit for the 99th percentile is 0.08
 SPARE, TOE = 0.04, 0.02
@@ -91,6 +92,9 @@ class Cells:
         self.whole = np.where(on, np.linalg.det(edges) / 6, 0.0)  # volume of the tetrahedra, tissue or not
         if (self.whole[on] <= 0).any():
             raise ValueError("a tetrahedron lies inside out at rest")
+
+    def __getstate__(self):
+        return {key: value for key, value in vars(self).items() if key not in ("_root", "_of", "_gather")}
 
     @property
     def held(self):
@@ -152,8 +156,8 @@ def reference(cells, x, project=True):
 
 @functools.cache
 def _kernel():
-    real, whole = native.REALS, native.WHOLES
-    given = [real, whole, whole, *10 * [real], *2 * [native.REAL], real, native.WHOLE, native.WHOLE, ctypes.c_int]
+    real, whole, number = native.REALS, native.WHOLES, ctypes.c_int
+    given = [number, real, whole, whole, *11 * [real], *2 * [native.REAL], real, native.WHOLE, number]
     return native.compiled("tissue/kernels", "cells", *given, *4 * [real])
 
 
@@ -167,25 +171,21 @@ def evaluate(cells, x, stiffness=True):
             return np.inf, None, None, None
         energy, gradient, K = reference(cells, x)
         return energy, gradient, *((K, reference(cells, x, False)[2]) if stiffness else (None, None))
-    c, x = len(cells.corners), np.ascontiguousarray(x, np.float64)
-    energy, force = np.zeros(c), np.zeros((c, 24))
-    K, exact = (np.zeros((c, 24, 24) if stiffness else (1, 1, 1)) for _ in range(2))
-    mode = 3 if stiffness else 0
-    tets, toes = np.ascontiguousarray(KUHN, np.int64), np.array(law.TOES)
-
-    def run(part):
-        kernel(x, cells.corners, tets, cells.inverse, cells.volume, cells.S, cells.a, cells.k, cells.bulk, cells.loose,
-               cells.firm, cells.lift, cells.lifts, SPARE, TOE, toes, part.start, part.stop, mode, energy, force, K,
-               exact)  # fmt: skip
-
-    parallel.tmap(run, parallel.runs(c, RUN))
-    if not np.isfinite(energy).all():
+    c, x, own = len(cells.corners), np.ascontiguousarray(x, np.float64), vars(cells)
+    if own.get("_of") is not cells.S:  # the matrix at rest, from which the energy counts, changes with the load alone
+        own["_root"], own["_of"] = np.cbrt(np.linalg.det(cells.S)), cells.S
+    if "_gather" not in own:
+        on = cells.held
+        at = cells.corners[on], np.flatnonzero(on)
+        own["_gather"] = sparse.csr_matrix((np.ones(len(at[0])), at), shape=(len(x), 8 * c))
+    energy, force = np.empty(c), np.empty((c, 24))
+    K, exact = (np.empty((c, 24, 24) if stiffness else (1, 1, 1)) for _ in range(2))
+    kernel(parallel.cores(), x, cells.corners, np.ascontiguousarray(KUHN, np.int64), cells.inverse, cells.volume,
+           cells.S, cells._root, cells.a, cells.k, cells.bulk, cells.loose, cells.firm, cells.lift, cells.lifts, SPARE,
+           TOE, np.array(law.TOES), c, 3 if stiffness else 0, energy, force, K, exact)  # fmt: skip
+    if not np.isfinite(total := float(energy.sum())):
         return np.inf, None, None, None
-    on, gradient = cells.held, np.zeros_like(x)
-    at, force = cells.corners[on], force.reshape(c, 8, 3)[on]
-    for i in range(3):
-        gradient[:, i] = np.bincount(at, force[:, i], len(x))
-    return float(energy.sum()), gradient, *((K, exact) if stiffness else (None, None))
+    return total, cells._gather @ force.reshape(8 * c, 3), *((K, exact) if stiffness else (None, None))
 
 
 KEPT = 0.2  # share of its volume that a tetrahedron keeps at least on the way of one step

@@ -167,6 +167,18 @@ def test_the_grid_finds_the_pairs_that_every_box_against_every_box_does(monkeypa
         assert np.array_equal(mine, theirs)
 
 
+@pytest.mark.parametrize("compiled", [True, False])
+def test_every_box_that_touches_one_of_some_others_is_told(compiled, monkeypatch):
+    if not compiled:
+        monkeypatch.setattr(touch, "_kernel", lambda name: None)
+    rng = np.random.default_rng(13)
+    low, lowest = rng.uniform(0, 0.1, (9, 3)), rng.uniform(-0.3, 0.4, (4000, 3))
+    high, highest = low + rng.uniform(0, 0.02, low.shape), lowest + rng.uniform(0, 0.05, lowest.shape)
+    touched = ((lowest[:, None] <= high) & (highest[:, None] >= low)).all(2).any(1)
+    told = touch.around(low, high, lowest, highest, 0.01)
+    assert touched.any() and told[touched].all() and told.mean() < 0.5
+
+
 def test_one_look_serves_a_whole_step_and_a_new_one_what_lies_beyond_it():
     rng = np.random.default_rng(12)
     V, on = _two(_sheet(0.0, 5), _sheet(0.02, 4, 0.8))

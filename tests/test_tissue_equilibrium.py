@@ -132,9 +132,119 @@ def test_a_pressed_block_comes_to_rest_without_being_passed(pressed):
     assert np.ptp(P[: system.soft_points, 0]) > 1.02 * 0.038  # it gives way to the sides
 
 
+def _bent(pressed, seed=0):
+    """(the system, nodes, points) of the pressed block, its free nodes strewn by some micrometres."""
+    system, path, places = pressed
+    x = places[-1][1] + np.where(
+        system.free[:, None], np.random.default_rng(seed).normal(size=system.X.shape) * 5e-6, 0
+    )
+    return system, x, system.points(x, path(1.0))
+
+
+def test_what_presses_and_what_a_body_encloses_are_those_of_numpy(pressed, monkeypatch):
+    if touch._kernel("contacts") is None:
+        pytest.skip("needs a C compiler")
+    system, x, P = _bent(pressed)
+    compiled = system.state(x, P), system._pressed(P, True)
+    real, system._last = touch._kernel, (None, None)
+    monkeypatch.setattr(touch, "_kernel", lambda name: None if name == "contacts" else real(name))
+    monkeypatch.setattr(equilibrium, "_kernel", lambda name: None)
+    by_hand = system.state(x, P), system._pressed(P, True)
+    assert compiled[0].count == by_hand[0].count > 20 and np.array_equal(compiled[1][0], by_hand[1][0])
+    for mine, theirs in zip(compiled[1][1:], by_hand[1][1:]):
+        assert np.allclose(mine, theirs, atol=1e-9 * np.abs(theirs).max())
+    assert compiled[0].energy == pytest.approx(by_hand[0].energy, rel=1e-12)
+    assert np.allclose(compiled[0].gradient, by_hand[0].gradient, atol=1e-10 * np.abs(by_hand[0].gradient).max())
+
+
+def test_a_part_of_a_system_has_the_forces_of_the_whole_and_what_its_energy_changes_by(pressed):
+    system, x, P = _bent(pressed)
+    state = system.state(x, P)
+    on = system.free & (np.linalg.norm(x - x[system.free].max(0), axis=1) < 0.02)
+    part, nodes, points = system._part(on, P, state)
+    assert 10 < on.sum() < system.free.sum() and np.array_equal(nodes[part.free], np.flatnonzero(on))
+    own = part.state(x[nodes], P[points])
+    assert np.allclose(own.gradient[part.free], state.gradient[on], atol=1e-11 * np.abs(state.gradient).max())
+    d = np.where(on[:, None], np.random.default_rng(1).normal(size=x.shape) * 2e-6, 0)
+    D = system.carry @ d
+    assert np.allclose(part.carry @ d[nodes], D[points], atol=1e-18) and not np.delete(D, points, axis=0).any()
+    whole = system.state(x + d, P + D, stiffness=False).energy - state.energy
+    assert part.state(x[nodes] + d[nodes], P[points] + D[points], False).energy - own.energy == pytest.approx(
+        whole, rel=1e-6
+    )
+    far = 400 * d  # what the part lets go is what the whole does
+    assert part.allowed(x[nodes], far[nodes], P[points], part.carry @ far[nodes]) == pytest.approx(
+        system.allowed(x, far, P, system.carry @ far), rel=1e-9)  # fmt: skip
+
+
+def test_the_few_that_go_on_take_energy_off_and_leave_the_others_and_what_they_do_not_know(pressed, monkeypatch):
+    system, x, P = _bent(pressed)
+    rng, on = np.random.default_rng(2), system.free & (system.X[:, 0] > 0.03)
+    way = np.where(on[:, None], rng.uniform(-1, 1, x.shape) * 4e-4, 0)
+    way *= system.allowed(x, way, P, system.carry @ way)
+    y, Q = x + way, P + system.carry @ way
+    state, seen, real = system.state(y, Q), [], equilibrium.System._part
+
+    def part(self, *given):
+        seen.append(real(self, *given))
+        return seen[-1]
+
+    monkeypatch.setattr(equilibrium.System, "_part", part)
+    monkeypatch.setattr(equilibrium, "LEVELS", ((5e-5, 60, 4), (2e-4, 5, 6)))  # a part, and parts of it
+    monkeypatch.setattr(equilibrium, "LITTLE", 0.0)
+    z, R = system._eased(y, Q, state, -way, 0.0)
+    gone = np.abs(R - Q).max()
+    assert len(seen) > 2 and system.state(z, R, stiffness=False).energy < state.energy
+    outside = np.setdiff1d(np.arange(system.n), seen[0][1][seen[0][0].free])
+    assert len(outside) and np.array_equal(z[outside], y[outside])
+    assert np.allclose(R, Q + system.carry @ (z - y), atol=1e-12) and not len(measure.crossings(system.on, R))
+    for share in (0.9, 0.5):  # with less room no point goes beyond it, a part and the parts of it together
+        z, R = system._eased(y, Q, state, -way, 0.0, room=share * gone)
+        assert 0 < np.abs(R - Q).max() <= share * gone * (1 + 1e-9) or np.array_equal(R, Q)
+
+
+def test_a_load_that_follows_the_form_comes_to_rest_with_it(pressed):
+    """The wider the block becomes, the narrower it is by itself."""
+    system, path, places = pressed
+    before, asked, shape = (system.cells.S, system.cells.a), [1.0], system.cells.volume.shape
+
+    def load(x, s, still=0.0):
+        r = 2 - np.ptp(x[:, 0]) / np.ptp(system.X[:, 0])
+        if abs(r - asked[-1]) <= still:
+            return None
+        asked.append(r)
+        across = np.broadcast_to([1.0, 0, 0], (*shape, 3))
+        return np.ascontiguousarray(law.matrix(np.full(shape, MU), across, np.full(shape, r))), system.cells.a
+
+    try:
+        x, report = system.settle(places[-1][1], path(1.0), load=load)
+        assert report.settled and report.residual <= equilibrium.FORCE and report.move <= equilibrium.MOVE
+        assert len(asked) > 2 and asked[-1] < 0.99 and load(x, 1.0, equilibrium.STILL) is None
+    finally:
+        system.cells.S, system.cells.a = before
+
+
+def test_steps_of_the_few_between_those_of_all_come_to_the_same_rest_in_no_more_of_these(pressed, monkeypatch):
+    system, path, places = pressed
+    x = places[-1][1] + np.where(system.free[:, None], 0.0004 * np.sin(300 * system.X[:, [1, 2, 0]]), 0)
+    x = places[-1][1] + 0.3 * (x - places[-1][1])
+    found, real, parts = [], equilibrium.System._part, []
+    monkeypatch.setattr(equilibrium, "STEPS", 0)  # from the first step on
+    monkeypatch.setattr(equilibrium.System, "_part", lambda self, *given: parts.append(1) or real(self, *given))
+    for levels in ((), equilibrium.LEVELS):
+        monkeypatch.setattr(equilibrium, "LEVELS", levels)
+        system.begin()
+        found.append(system.settle(x, path(1.0)))
+    (one, first), (other, second) = found
+    assert parts and first.settled and second.settled and second.steps <= first.steps
+    assert np.abs(one - other).max() < 2e-6
+
+
 def test_the_bones_are_pushed_apart_by_the_same_force(pressed):
     system, path, places = pressed
-    force = system.reactions(places[-1][1], path(1.0))
+    system.begin()
+    x, _ = system.settle(places[-1][1], path(1.0))
+    force = system.reactions(x, path(1.0))
     down, up = force["floor"][0], force["plate"][0]
     assert up[2] > 0 and down[2] < 0
     assert np.linalg.norm(up + down) < 1e-3 * np.linalg.norm(up)
@@ -348,7 +458,7 @@ def test_pushes_part_what_is_too_near_and_never_pull(monkeypatch):
     found = []
     for compiled in (True, False):
         if not compiled:
-            monkeypatch.setattr(equilibrium, "_kernel", lambda: None)
+            monkeypatch.setattr(equilibrium, "_kernel", lambda name: None)
         f = equilibrium._pushed(A, b, rounds=2000)
         left = A @ f - b
         assert f.min() >= 0 and left.min() > -1e-4 and np.abs(f * left).max() < 1e-4

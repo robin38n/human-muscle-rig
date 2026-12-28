@@ -22,7 +22,7 @@ SIDES = np.array([[0, 1], [1, 2], [2, 0]])  # of a face
 PARALLEL = 1e-3  # squared sine of the angle below which edges count as nearly parallel
 SLACK = 0.2  # share of its distance that a pair keeps in one step
 RUN = 4096  # pairs a thread works out at once
-PAD = 0.00025  # metres on every side by which `about` looks further than it is asked
+PAD = 0.0005  # metres on every side by which `about` looks further than it is asked
 
 # the cases of either kind by which places are nearest: (form, u, v, w), each a difference of two of the four points.
 # Form 0: two points w apart; 1: a point w from the start of an edge u; 2: w between two edges u and v, or from a corner
@@ -242,13 +242,28 @@ def _kernel(name):
         "distances": [number, real, wholes, whole, whole, real],
         "press": [number, real, wholes, real, real, real, whole, whole, number, real, real, real],
         "advance": [number, real, real, wholes, real, native.REAL, whole, whole, real],
-        "place": [real, real, whole, real, native.REAL, wholes, wholes, ctypes.c_void_p],
-        "overlaps": [*boxes, whole, whole, *boxes, number, real, native.REAL, *6 * [wholes], wholes, whole],
+        "contacts": [
+            number,
+            real,
+            wholes,
+            whole,
+            wholes,
+            wholes,
+            whole,
+            *4 * [real],
+            *2 * [native.REAL],
+            number,
+            wholes,
+            *4 * [real],
+            whole,
+        ],
+        "overlaps": [number, *2 * [*boxes, whole], number, *3 * [wholes], number, native.REAL, wholes, whole],
         "boxes": [real, real, wholes, number, whole, real, real],
+        "beside_boxes": [real, real, whole, native.REAL, real, real, whole, wholes],
         "leeway": [real, wholes, wholes, real, whole, whole, real],
     }[name]
     found = native.compiled("tissue/kernels", name, *takes)
-    if found is not None and name in ("place", "overlaps"):
+    if found is not None and name in ("contacts", "overlaps", "beside_boxes"):
         found.restype = whole
     return found
 
@@ -310,37 +325,22 @@ class Surfaces:
         return edges.min(-1) * len(self.body) + edges.max(-1)
 
 
-def _grid(low, high):
-    """Origin, cell and shape of a uniform grid over boxes: cells as wide as a common box, not too many of them."""
-    origin, end = low.min(0), high.max(0)
-    cell = max(float(np.median((high - low).max(1))) * 1.5, float((end - origin).max()) / 400, 1e-9)
-    return origin, cell, np.floor((end - origin) / cell).astype(np.int64) + 1
-
-
 def _overlapping(lowA, highA, A, lowB, highB, B, same, on):
-    if _kernel("overlaps") is None:
+    if (kernel := _kernel("overlaps")) is None:
         return _overlapping_by_hand(lowA, highA, A, lowB, highB, B, same, on)
     if on.tied.shape[1] != TIES:
         raise ValueError(f"surfaces with {on.tied.shape[1]} ties a point where the kernels read {TIES}: made before")
-    origin, cell, shape = _grid(lowB, highB)
-    start = np.zeros(int(shape.prod()) + 1, np.int64)
-    count = _kernel("place")(lowB, highB, len(B), origin, cell, shape, start, None)
-    held = np.zeros(max(count, 1), np.int64)
-    _kernel("place")(lowB, highB, len(B), origin, cell, shape, start, held.ctypes.data)
-
-    def some(part):
-        room = 4096
-        while True:
-            out = np.empty((room, 2), np.int64)
-            found = _kernel("overlaps")(lowA, highA, A, A.shape[1], part.start, part.stop, lowB, highB, B, B.shape[1],
-                                        int(same), origin, cell, shape, start, held, on.body, on.rigid, on.tied, out,
-                                        room)  # fmt: skip
-            if found <= room:
-                return out[:found]
-            room = found
-
-    # each comes in the order of A and then of B, which no grid decides
-    return np.concatenate([np.empty((0, 2), np.int64), *parallel.tmap(some, parallel.runs(len(A), RUN))])
+    A, wide = np.ascontiguousarray(A, np.int64), 1.5 * float(np.median((highB - lowB).max(1))) if len(B) else 1.0
+    room = 8 * len(A) + 4096
+    while True:
+        out = np.empty((room, 2), np.int64)
+        found = kernel(parallel.cores(), lowA, highA, A, A.shape[1], len(A), lowB, highB, B, B.shape[1], len(B),
+                       int(same), on.body, on.rigid, on.tied, TIES, max(wide, 1e-9), out, room)  # fmt: skip
+        if found < 0:
+            raise MemoryError("no room for what lies near")
+        if found <= room:
+            return out[:found]
+        room = found
 
 
 def _overlapping_by_hand(lowA, highA, A, lowB, highB, B, same, on):
@@ -388,6 +388,17 @@ def _near(on, low, high):
     return out[0][0], out[1][0], out[0][1], out[1][1]
 
 
+def around(low, high, lowest, highest, cell):
+    """(n,) which of the boxes lowest, highest may touch one of the boxes low, high, and some more: those in a `cell` of
+    a grid with one of them."""
+    if (kernel := _kernel("beside_boxes")) is None:
+        return ((lowest <= high.max(0)) & (highest >= low.min(0))).all(1) if len(low) else np.zeros(len(lowest), bool)
+    flag = np.zeros(len(lowest), np.int64)
+    if kernel(low, high, len(low), cell, lowest, highest, len(lowest), flag) < 0:
+        raise MemoryError("no room for the cells round some boxes")
+    return flag > 0
+
+
 def near(on, x, within, move=None):
     """The pairs of either kind, as points (n, 4), whose boxes come closer than `within` (a number, or one for each
     point), anywhere along `move` where there is one."""
@@ -427,6 +438,29 @@ def pressed(kind, x, pairs, reach, weight, parallel_below, stiffness=True, proje
 
     parallel.tmap(run, parallel.runs(n, RUN))
     return energy, force.reshape(n, 4, 3), K
+
+
+def contacts(on, x, size, stiffness=True):
+    """(pairs (n, 4), their energies, forces (n, 4, 3), stiffness (n, 12, 12) without negative eigenvalues, the exact
+    one) of all that presses at the points x, the points on faces first: `barrier` for what is closer than its reach,
+    with `size` Pa. None where there is no compiler."""
+    if (kernel := _kernel("contacts")) is None:
+        return None
+    faces, edges, _, of = about(on, x, on.reach)
+    room = 2048
+    while True:
+        chosen, energy, force = np.empty(room, np.int64), np.empty(room), np.empty((room, 12))
+        soft, exact = (np.empty((room if stiffness else 1, 12, 12)) for _ in range(2))
+        found = kernel(parallel.cores(), x, faces, len(faces), edges, of, len(edges), on.reach, on.area, on.edge_area,
+                       on.length, size, PARALLEL, int(stiffness), chosen, energy, force, soft, exact, room)  # fmt: skip
+        if found < 0:
+            raise MemoryError("no room for what presses")
+        if found <= room:
+            break
+        room = found
+    chosen, first = chosen[:found], int(np.searchsorted(chosen[:found], len(faces)))
+    pairs = np.concatenate([faces[chosen[:first]], edges[chosen[first:] - len(faces)]])
+    return pairs, energy[:found], force[:found].reshape(-1, 4, 3), soft[:found], exact[:found]
 
 
 def ways(kind, x, move, pairs, apart, slack=SLACK):

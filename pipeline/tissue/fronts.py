@@ -6,8 +6,11 @@ join: this order takes a sixth of the work of cutting a limb into halves. Where 
 the same matrix.
 """
 
+import contextlib
 import ctypes
 import functools
+import sys
+from pathlib import Path
 
 import numpy as np
 from scipy import sparse
@@ -17,7 +20,7 @@ from scipy.sparse.linalg import splu
 from .. import native, parallel
 
 TOGETHER = 2e5  # operations more at which a front is still worked out together with the one it goes into
-SIDES = 8  # right-hand sides that a thread takes at least
+ALONE = 3e7  # operations up to which one thread does it by itself
 
 
 class NotPositive(ArithmeticError):
@@ -35,21 +38,46 @@ def _address(module, name):
 
 @functools.cache
 def _kernel(name):
-    whole, wholes, reals, pointer = native.WHOLE, native.WHOLES, native.REALS, ctypes.c_void_p
+    whole, wholes, reals, pointer, number = native.WHOLE, native.WHOLES, native.REALS, ctypes.c_void_p, ctypes.c_int
     takes = {
-        "gather_cells": [reals, wholes, whole, wholes, wholes, reals],
-        "gather_pairs": [reals, wholes, whole, wholes, reals, wholes, wholes, reals],
-        "factorize": [wholes, whole, *8 * [wholes], reals, reals, *4 * [pointer]],
-        "release": [pointer, whole],
-        "substitute": [whole, *4 * [wholes], reals, reals, whole, reals, ctypes.c_int, pointer, pointer],
+        "gather": [number, pointer, pointer, native.REAL, pointer, pointer, wholes, whole, wholes, wholes, reals],
+        "factorize": [number, whole, *8 * [wholes], reals, reals, wholes, wholes, whole, whole, *4 * [pointer]],
+        "substitute": [number, whole, *7 * [wholes], *4 * [whole], reals, reals, whole, number, *4 * [pointer]],
         "beside": [whole, whole, wholes, wholes, ctypes.c_int, wholes, wholes, whole],
         "reaches": [whole, *6 * [wholes], whole],
         "ordered": [whole, wholes, wholes, native.REAL, wholes, wholes],
     }[name]
     found = native.compiled("tissue/kernels", name, *takes)
-    if found is not None and name not in ("release", "substitute"):
+    if found is not None:
         found.restype = whole
     return found
+
+
+@functools.cache
+def _library():
+    """SciPy's own OpenBLAS, or None where it brings another."""
+    root = Path(sys.modules["scipy"].__file__).parent
+    for file in (*(root.parent / "scipy.libs").glob("*openblas*"), *(root / ".dylibs").glob("*openblas*")):
+        with contextlib.suppress(OSError):
+            library = ctypes.CDLL(str(file))
+            if hasattr(library, "scipy_openblas_set_num_threads"):
+                return library
+    return None
+
+
+@contextlib.contextmanager
+def _undivided():
+    """While the block runs, SciPy's BLAS works in the thread that calls it: the kernels share their work out
+    themselves, and threads that each start more of them wait for one another."""
+    library = _library()
+    before = library.scipy_openblas_get_num_threads() if library else 1
+    if before != 1:
+        library.scipy_openblas_set_num_threads(1)
+    try:
+        yield
+    finally:
+        if before != 1:
+            library.scipy_openblas_set_num_threads(before)
 
 
 def beside(count, sets, low=False):
@@ -120,7 +148,7 @@ class Matrix:
         self.children = np.zeros(len(size) + 1, np.int64)
         self.children[1:] = np.cumsum(np.bincount(parent[kids], minlength=len(size)))
         self.panel = np.concatenate([[0], np.cumsum(9 * size * (size + beyond))]).astype(np.int64)
-        self.widest = int(3 * beyond.max(initial=0)) + 1
+        self.widest = int(3 * max(beyond.max(initial=0), size.max(initial=0))) + 1
         self.work = 27.0 * (size**3 / 3 + size**2 * beyond + size * beyond**2)
         self._levels(parent)
 
@@ -153,7 +181,8 @@ class Matrix:
         return parent
 
     def _levels(self, parent):
-        """Which fronts are worked out by threads beside each other: whole branches of the tree, and then its trunk."""
+        """Which fronts are worked out by threads beside each other, whole branches of the tree, and which by all of
+        them together after that, its trunk."""
         total = self.work.copy()
         for s, p in enumerate(parent):
             if p >= 0:
@@ -168,30 +197,52 @@ class Matrix:
         order = np.argsort(branch, kind="stable")
         trunk = np.flatnonzero(branch < 0)
         cuts = np.flatnonzero(np.diff(branch[order])) + 1
-        self.branches = [own for own in np.split(order, cuts) if len(own) and branch[own[0]] >= 0]
-        self.branches.sort(key=lambda own: -self.work[own].sum())
-        self.trunk = trunk
+        branches = [own for own in np.split(order, cuts) if len(own) and branch[own[0]] >= 0]
+        branches.sort(key=lambda own: -self.work[own].sum())
+        # the fronts of all branches and then those of the trunk, where each branch begins, and the place of each node
+        # among those of the trunk, -1 for one of a branch
+        self.branch, self.trunk = np.concatenate([*branches, trunk]).astype(np.int64), len(trunk)
+        self.branches = np.concatenate([[0], np.cumsum([len(own) for own in branches])]).astype(np.int64)
+        size = np.diff(self.first)[trunk]
+        own = np.repeat(self.first[trunk] - np.cumsum(size) + size, size) + np.arange(size.sum())
+        self.compact = np.full(self.first[-1], -1)
+        self.compact[own] = np.arange(len(own))
+        self.inside, self.total = 3 * len(own), float(self.work.sum())
 
     def clear(self):
         self.values[:] = 0
 
-    def add_cells(self, corners, K):
-        """Adds the stiffness (c, 24, 24) of cubes with these corners."""
+    def add_cells(self, corners, K, exact=None, share=1.0):
+        """Adds the stiffness (c, 24, 24) of cubes with these corners: `share` of K and the rest of the `exact` one."""
         at = np.ascontiguousarray(self.place[corners])
-        if (kernel := _kernel("gather_cells")) is None:
-            return self._add(at, K.reshape(len(K), 8, 3, 8, 3))
-        self._found(kernel(K, at, len(at), self.start, self.rows, self.values))
+        if self._gathered(K, exact, share, None, None, at, len(at)):
+            K = K if share == 1 else exact + share * (K - exact)
+            self._add(at, K.reshape(len(K), 8, 3, 8, 3))
 
-    def add_pairs(self, pairs, H, nodes, share):
-        """Adds the stiffness (p, 12, 12) of pairs of points, each carried by its `nodes` (n, 4) with its `share`."""
+    def add_pairs(self, pairs, H, nodes, shares, exact=None, share=1.0):
+        """Adds the stiffness (p, 12, 12) of pairs of points, each carried by its `nodes` (n, 4) with its `shares`:
+        `share` of H and the rest of the `exact` one."""
         if not len(pairs):
             return
         at = np.ascontiguousarray(self.place[nodes])
-        if (kernel := _kernel("gather_pairs")) is None:
-            own, part = at[pairs].reshape(len(pairs), 16), share[pairs].reshape(len(pairs), 16)
+        if self._gathered(H, exact, share, pairs, shares, at, len(pairs)):
+            H = H if share == 1 else exact + share * (H - exact)
+            own, part = at[pairs].reshape(len(pairs), 16), shares[pairs].reshape(len(pairs), 16)
             wide = np.repeat(np.repeat(H.reshape(-1, 4, 3, 4, 3), 4, 1), 4, 3)
-            return self._add(own, part[:, :, None, None, None] * wide * part[:, None, None, :, None])
-        self._found(kernel(H, np.ascontiguousarray(pairs), len(pairs), at, share, self.start, self.rows, self.values))
+            self._add(own, part[:, :, None, None, None] * wide * part[:, None, None, :, None])
+
+    def _gathered(self, K, exact, share, pairs, shares, at, count):
+        """Whether that is still to be done, as there is no compiler."""
+        if (kernel := _kernel("gather")) is None:
+            return True
+        given = [
+            None if a is None else np.ascontiguousarray(a) for a in (K, exact if share != 1 else None, pairs, shares)
+        ]
+        K, exact, pairs, shares = (None if a is None else a.ctypes.data for a in given)
+        self._found(
+            kernel(parallel.cores(), K, exact, share, pairs, shares, at, count, self.start, self.rows, self.values)
+        )
+        return False
 
     def _add(self, at, blocks):
         """In NumPy: adds blocks (g, k, 3, k, 3) between the places `at` (g, k)."""
@@ -229,21 +280,15 @@ class Matrix:
             return
         if self._lu is None:
             self._lu = np.empty(int(self.panel[-1]))
-        update = (ctypes.c_void_p * len(self.fronts))()
-        lapack = [_address(cython_lapack, "dpotrf"), _address(cython_blas, "dtrsm"), _address(cython_blas, "dsyrk")]
-
-        def run(own):
-            return kernel(np.ascontiguousarray(own, np.int64), len(own), self.first, self.reach, self.bound,
-                          self.children, self.child, self.panel, self.start, self.rows, self.values, self._lu, update,
-                          *lapack)  # fmt: skip
-
-        failed = [*parallel.tmap(run, self.branches)]
-        if not any(failed):
-            failed.append(run(self.trunk))
-        if any(failed):
-            _kernel("release")(update, len(self.fronts))
-            if min(failed) < 0:
-                raise MemoryError("no room for a front")
+        blas = _address(cython_lapack, "dpotrf"), *(_address(cython_blas, name) for name in ("dtrsm", "dsyrk", "dgemm"))
+        threads = parallel.cores() if self.total > ALONE else 1
+        with _undivided():
+            failed = kernel(threads, len(self.fronts), self.first, self.reach, self.bound, self.children, self.child,
+                            self.panel, self.start, self.rows, self.values, self._lu, self.branch, self.branches,
+                            len(self.branches) - 1, self.trunk, *blas)  # fmt: skip
+        if failed < 0:
+            raise MemoryError("no room for a front")
+        if failed:
             raise NotPositive("the stiffness has a direction it does not resist")
 
     def solve(self, b):
@@ -252,31 +297,54 @@ class Matrix:
 
     def solve_all(self, b):
         """`solve` for each of b (m, n, 3) at once, which takes far less than one after the other."""
-        out = np.zeros_like(b, dtype=np.float64)
         if isinstance(self._lu, np.ndarray):
-            out[:, self.order] = self._substituted(b, False).reshape(len(b), -1, 3)
-        elif len(b):
-            y = self._lu.solve(b[:, self.order].reshape(len(b), -1).T)
-            out[:, self.order] = y.T.reshape(len(b), -1, 3)
+            return self._placed(self._substituted(np.ascontiguousarray(b[:, self.order], np.float64), 0))
+        return self._placed(self._lu.solve(b[:, self.order].reshape(len(b), -1).T).T if len(b) else b[:, self.order])
+
+    def _placed(self, x):
+        """What stands in the order of elimination (m, 3 count) at the nodes (m, n, 3), 0 at those that are held."""
+        out = np.zeros((len(x), len(self.place) - 1, 3))
+        out[:, self.order] = x.reshape(len(x), len(self.order), 3)
         return out
 
-    def _substituted(self, b, half):
-        """Each of b (m, n, 3) worked through the factor, in the order of elimination, or half the way."""
-        blas = [_address(cython_blas, "dtrsm"), _address(cython_blas, "dgemm")]
-        out = np.ascontiguousarray(b[:, self.order], np.float64).reshape(len(b), 3 * len(self.order))
-
-        def run(part):
-            held = np.empty(self.widest * (part.stop - part.start))
-            _kernel("substitute")(len(self.fronts), self.first, self.reach, self.bound, self.panel, self._lu, out[part],
-                                  part.stop - part.start, held, half, *blas)  # fmt: skip
-
-        size = max(SIDES, -(-len(b) // parallel.cores()))
-        parallel.tmap(run, [slice(k, min(k + size, len(b))) for k in range(0, len(b), size)])
-        return out
+    def _substituted(self, x, way):
+        """Each of x (m, count, 3), in the order of elimination, worked through the factor in place: down and up again,
+        or with `way` 1 only down and with -1 only up. (m, 3 count)"""
+        x = x.reshape(len(x), 3 * len(self.order))
+        if len(x):
+            blas = [_address(cython_blas, name) for name in ("dtrsm", "dgemm", "dtrsv", "dgemv")]
+            threads = parallel.cores() if self.total * len(x) > ALONE else 1
+            with _undivided():
+                failed = _kernel("substitute")(
+                    threads, len(self.fronts), self.first, self.reach, self.bound, self.panel, self.branch,
+                    self.branches, self.compact, len(self.branches) - 1, self.trunk, self.widest, self.inside, self._lu,
+                    x, len(x), way, *blas)  # fmt: skip
+            if failed:
+                raise MemoryError("no room to solve")
+        return x
 
     def half(self, b):
-        """What `across` asks of each of b (m, n, 3): half the way to its answer, for far less than all of it."""
-        return self._substituted(b, True) if isinstance(self._lu, np.ndarray) else b
+        """What `across` asks of each of b (m, n, 3): half the way to its answer, for far less than all of it. Half ways
+        add up as the forces do, and `back` goes the rest."""
+        return (
+            self._substituted(np.ascontiguousarray(b[:, self.order], np.float64), 1)
+            if isinstance(self._lu, np.ndarray)
+            else b
+        )
+
+    def half_at(self, nodes, forces):
+        """`half` of forces that each act at a few nodes alone: (m, k, 3) at `nodes` (m, k), -1 for none. Written out
+        for all nodes they would take longer than the way itself."""
+        ours, on = isinstance(self._lu, np.ndarray), self.place[nodes] >= 0
+        x = np.zeros((len(nodes), len(self.order) if ours else len(self.place) - 1, 3))
+        np.add.at(x, (np.nonzero(on)[0], (self.place[nodes] if ours else nodes)[on]), forces[on])
+        return self._substituted(x, 1) if ours else x
+
+    def back(self, a):
+        """The answer (m, n, 3) to the forces of which a (m, ...) are the `half`."""
+        return (
+            self._placed(self._substituted(np.array(a), -1)) if isinstance(self._lu, np.ndarray) else self.solve_all(a)
+        )
 
     def across(self, a, b):
         """(m, k): how far each of the forces a (their `half`) goes along with what each of b asks for."""

@@ -1,79 +1,309 @@
-/* What cells.py and touch.py do in NumPy, one element and one pair at a time. */
+/* What cells.py, touch.py and fronts.py do in NumPy, on threads of its own where it takes long. */
 
 #include <math.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* whether a symmetric matrix of n rows is positive definite, by its Cholesky factor */
-static int definite(const double *A, int n)
+/* ---- threads that stay from one call to the next: starting them takes longer than many a call ---- */
+
+#if defined(__x86_64__) || defined(_M_X64)
+#define PAUSE() __builtin_ia32_pause()
+#else
+#define PAUSE() ((void)0)
+#endif
+
+#define MOST 32
+typedef void (*job)(void *, int);
+static struct {
+    pthread_mutex_t lock, turn;
+    pthread_cond_t go;
+    atomic_int called, left;
+    int made, wanted;
+    job run;
+    void *with;
+} pool = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER};
+
+static void *worker(void *number)
 {
-    double L[81];
-    for (int i = 0; i < n; i++)
-        for (int j = 0; j <= i; j++) {
-            double s = A[i * n + j];
-            for (int k = 0; k < j; k++)
-                s -= L[i * n + k] * L[j * n + k];
-            if (i == j) {
-                if (s <= 0)
-                    return 0;
-                L[i * n + i] = sqrt(s);
-            } else
-                L[i * n + j] = s / L[j * n + j];
+    int me = (int)(intptr_t)number, seen = 0;
+    for (;;) {
+        for (int spin = 0; atomic_load_explicit(&pool.called, memory_order_acquire) == seen; spin++) {
+            if (spin < 20000)
+                PAUSE();
+            else {
+                pthread_mutex_lock(&pool.lock);
+                while (atomic_load(&pool.called) == seen)
+                    pthread_cond_wait(&pool.go, &pool.lock);
+                pthread_mutex_unlock(&pool.lock);
+            }
         }
-    return 1;
+        seen = atomic_load(&pool.called);
+        if (me < pool.wanted)
+            pool.run(pool.with, me);
+        atomic_fetch_sub(&pool.left, 1);
+    }
+    return 0;
 }
 
-/* a symmetric matrix of n rows with its negative eigenvalues set to 0, by Jacobi's rotations */
-static void positive(double *A, int n)
+/* takes the pool for `threads` of them; returns how many there will be, 1 where another thread holds it */
+static int taken_pool(int threads)
 {
-    double V[81] = {0}, size = 0;
-    for (int i = 0; i < n * n; i++)
-        size += A[i] * A[i];
-    for (int i = 0; i < n; i++)
-        V[i * n + i] = 1;
-    for (int sweep = 0; sweep < 30; sweep++) {
-        double off = 0;
-        for (int i = 0; i < n; i++)
-            for (int j = 0; j < i; j++)
-                off += A[i * n + j] * A[i * n + j];
-        if (off <= 1e-30 * size)
+    if (threads > MOST)
+        threads = MOST;
+    if (threads <= 1 || pthread_mutex_trylock(&pool.turn))
+        return 1;
+    pthread_mutex_lock(&pool.lock);
+    while (pool.made < threads - 1) {
+        pthread_t it;
+        if (pthread_create(&it, 0, worker, (void *)(intptr_t)(pool.made + 1)))
             break;
-        for (int p = 0; p < n - 1; p++)
-            for (int q = p + 1; q < n; q++) {
-                double apq = A[p * n + q];
-                if (apq == 0)
-                    continue;
-                double theta = (A[q * n + q] - A[p * n + p]) / (2 * apq);
-                double t = (theta >= 0 ? 1 : -1) / (fabs(theta) + sqrt(theta * theta + 1));
-                double c = 1 / sqrt(t * t + 1), s = t * c;
-                for (int k = 0; k < n; k++) {
-                    double akp = A[k * n + p], akq = A[k * n + q];
-                    A[k * n + p] = c * akp - s * akq;
-                    A[k * n + q] = s * akp + c * akq;
-                }
-                for (int k = 0; k < n; k++) {
-                    double apk = A[p * n + k], aqk = A[q * n + k];
-                    A[p * n + k] = c * apk - s * aqk;
-                    A[q * n + k] = s * apk + c * aqk;
-                }
-                for (int k = 0; k < n; k++) {
-                    double vkp = V[k * n + p], vkq = V[k * n + q];
-                    V[k * n + p] = c * vkp - s * vkq;
-                    V[k * n + q] = s * vkp + c * vkq;
+        pthread_detach(it);
+        pool.made++;
+    }
+    if (threads > pool.made + 1)
+        threads = pool.made + 1;
+    pthread_mutex_unlock(&pool.lock);
+    if (threads == 1)
+        pthread_mutex_unlock(&pool.turn);
+    return threads;
+}
+
+/* run(with, 0 .. threads - 1) beside each other, as many as `taken_pool` gave, and gives the pool back */
+static void together(int threads, job run, void *with)
+{
+    if (threads <= 1) {
+        run(with, 0);
+        return;
+    }
+    pthread_mutex_lock(&pool.lock);
+    pool.run = run;
+    pool.with = with;
+    pool.wanted = threads;
+    atomic_store(&pool.left, pool.made);
+    atomic_fetch_add(&pool.called, 1);
+    pthread_cond_broadcast(&pool.go);
+    pthread_mutex_unlock(&pool.lock);
+    run(with, 0);
+    for (int spin = 0; atomic_load_explicit(&pool.left, memory_order_acquire) > 0; spin++)
+        if (spin < 20000)
+            PAUSE();
+        else
+            sched_yield();
+    pthread_mutex_unlock(&pool.turn);
+}
+
+/* where threads of a job wait for each other; the last one sets the counter of the next loop back */
+typedef struct {
+    atomic_int come, turn;
+    atomic_llong next;
+    int all;
+} meeting;
+
+static void meet(meeting *m)
+{
+    int turn = atomic_load_explicit(&m->turn, memory_order_acquire);
+    if (atomic_fetch_add(&m->come, 1) == m->all - 1) {
+        atomic_store(&m->come, 0);
+        atomic_store(&m->next, 0);
+        atomic_store_explicit(&m->turn, turn + 1, memory_order_release);
+        return;
+    }
+    for (int spin = 0; atomic_load_explicit(&m->turn, memory_order_acquire) == turn; spin++)
+        if (spin < 20000)
+            PAUSE();
+        else
+            sched_yield();
+}
+
+static int64_t next(meeting *m)
+{
+    return atomic_fetch_add_explicit(&m->next, 1, memory_order_relaxed);
+}
+
+/* ---- memory that is kept from one factor to the next: fetching it anew costs more than the work in it ---- */
+
+typedef struct {
+    double *p;
+    size_t size;
+} block;
+static block spare[8192];
+static int spares;
+static pthread_mutex_t spare_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static double *take(size_t n)
+{
+    int best = -1;
+    pthread_mutex_lock(&spare_lock);
+    for (int k = 0; k < spares; k++)
+        if (spare[k].size >= n && spare[k].size <= 2 * n + 4096 && (best < 0 || spare[k].size < spare[best].size))
+            best = k;
+    block it = {0, n + n / 8 + 64};
+    if (best >= 0) {
+        it = spare[best];
+        spare[best] = spare[--spares];
+    }
+    pthread_mutex_unlock(&spare_lock);
+    if (!it.p) {
+        double *raw = malloc((it.size + 16) * sizeof(double));
+        if (!raw)
+            return 0;
+        it.p = (double *)(((uintptr_t)raw + 64 + 63) & ~(uintptr_t)63);
+        ((double **)it.p)[-1] = raw;
+        ((size_t *)it.p)[-2] = it.size;
+    }
+    return it.p;
+}
+
+static void give(double *p)
+{
+    if (!p)
+        return;
+    pthread_mutex_lock(&spare_lock);
+    if (spares < 8192) {
+        spare[spares].p = p;
+        spare[spares++].size = ((size_t *)p)[-2];
+        p = 0;
+    }
+    pthread_mutex_unlock(&spare_lock);
+    if (p)
+        free(((double **)p)[-1]);
+}
+
+/* ---- eight numbers at a time ---- */
+
+typedef double V __attribute__((vector_size(64)));
+typedef int64_t M __attribute__((vector_size(64)));
+#define SEL(m, a, b) ((V)(((M)(m) & (M)(a)) | (~(M)(m) & (M)(b))))
+#define EACH(k) for (int k = 0; k < 8; k++)
+
+static inline V all8(double a)
+{
+    return (V){a, a, a, a, a, a, a, a};
+}
+
+static inline V root8(V a)
+{
+    V r;
+    EACH(k) r[k] = __builtin_sqrt(a[k]);
+    return r;
+}
+
+static inline V cube8(V a)
+{
+    V r;
+    EACH(k) r[k] = cbrt(a[k]);
+    return r;
+}
+
+static inline V abs8(V a)
+{
+    return (V)((M)a & 0x7fffffffffffffffLL);
+}
+
+static inline int any8(M m)
+{
+    int64_t r = 0;
+    EACH(k) r |= m[k];
+    return r != 0;
+}
+
+static inline V high8(V a, V b)
+{
+    return SEL(a > b, a, b);
+}
+
+/* which of eight symmetric matrices are positive definite, by their Cholesky factors */
+static M definite8(const V A[9][9])
+{
+    V L[9][9];
+    M good = ~(M){0};
+    for (int j = 0; j < 9; j++) {
+        V d = A[j][j];
+        for (int k = 0; k < j; k++)
+            d -= L[j][k] * L[j][k];
+        good &= (M)(d > 0);
+        d = SEL(d > 0, d, all8(1));
+        V over = 1 / root8(d);
+        for (int i = j + 1; i < 9; i++) {
+            V s = A[i][j];
+            for (int k = 0; k < j; k++)
+                s -= L[i][k] * L[j][k];
+            L[i][j] = s * over;
+        }
+    }
+    return good;
+}
+
+/* eight symmetric matrices with their negative eigenvalues set to 0, by Jacobi's rotations */
+static void positive8(const V given[9][9], V out[9][9])
+{
+    V A[9][9], E[9][9], size = all8(0);
+    memcpy(A, given, sizeof A);
+    memset(E, 0, sizeof E);
+    for (int i = 0; i < 9; i++) {
+        E[i][i] = all8(1);
+        for (int j = 0; j < 9; j++)
+            size += A[i][j] * A[i][j];
+    }
+    for (int sweep = 0; sweep < 30; sweep++) {
+        V off = all8(0);
+        for (int i = 0; i < 9; i++)
+            for (int j = 0; j < i; j++)
+                off += A[i][j] * A[i][j];
+        if (!any8((M)(off > 1e-26 * size)))
+            break;
+        for (int p = 0; p < 8; p++)
+            for (int q = p + 1; q < 9; q++) {
+                V apq = A[p][q];
+                M none = (M)(apq == 0);
+                V theta = (A[q][q] - A[p][p]) / (2 * SEL(none, all8(1), apq));
+                V t = SEL(theta >= 0, all8(1), all8(-1)) / (abs8(theta) + root8(theta * theta + 1));
+                t = SEL(none, all8(0), t);
+                V c = 1 / root8(t * t + 1), s = t * c;
+                A[p][p] -= t * apq;
+                A[q][q] += t * apq;
+                A[p][q] = A[q][p] = all8(0);
+                for (int k = 0; k < 9; k++) {
+                    if (k != p && k != q) {
+                        V kp = A[k][p], kq = A[k][q];
+                        A[k][p] = A[p][k] = c * kp - s * kq;
+                        A[k][q] = A[q][k] = s * kp + c * kq;
+                    }
+                    V kp = E[p][k], kq = E[q][k]; /* rows are the vectors */
+                    E[p][k] = c * kp - s * kq;
+                    E[q][k] = s * kp + c * kq;
                 }
             }
     }
-    double value[9];
-    for (int i = 0; i < n; i++)
-        value[i] = A[i * n + i] > 0 ? A[i * n + i] : 0;
-    for (int i = 0; i < n; i++)
+    for (int i = 0; i < 9; i++)
         for (int j = 0; j <= i; j++) {
-            double s = 0;
-            for (int k = 0; k < n; k++)
-                s += V[i * n + k] * value[k] * V[j * n + k];
-            A[i * n + j] = A[j * n + i] = s;
+            V s = all8(0);
+            for (int k = 0; k < 9; k++)
+                s += E[k][i] * high8(A[k][k], all8(0)) * E[k][j];
+            out[i][j] = out[j][i] = s;
         }
+}
+
+/* up to eight 9 x 9 matrices, n of them, without their negative eigenvalues */
+static void positives(double (*K)[81], int n)
+{
+    V A[9][9], Q[9][9];
+    for (int i = 0; i < 9; i++)
+        for (int j = 0; j < 9; j++)
+            EACH(k) A[i][j][k] = K[k < n ? k : 0][9 * i + j];
+    M good = definite8((const V(*)[9])A);
+    if (!any8(~good))
+        return;
+    positive8((const V(*)[9])A, Q);
+    for (int i = 0; i < 9; i++)
+        for (int j = 0; j < 9; j++)
+            for (int k = 0; k < n; k++)
+                if (!good[k])
+                    K[k][9 * i + j] = Q[i][j][k];
 }
 
 static void cross(const double *a, const double *b, double *out)
@@ -83,187 +313,273 @@ static void cross(const double *a, const double *b, double *out)
     out[2] = a[0] * b[1] - a[1] * b[0];
 }
 
-/* A += scale * (second derivative of det F) */
-static void bend(const double *F, double scale, double *A)
-{
-    static const int next[3] = {1, 2, 0};
-    for (int i = 0; i < 3; i++) {
-        int k = next[i], m = next[k];
-        const double *v = F + 3 * m; /* the block (i, k) is eps(j, l, n) v[n], the block (k, i) its negative */
-        double X[9] = {0, v[2], -v[1], -v[2], 0, v[0], v[1], -v[0], 0};
-        for (int j = 0; j < 3; j++)
-            for (int l = 0; l < 3; l++) {
-                A[(3 * i + j) * 9 + 3 * k + l] += scale * X[3 * j + l];
-                A[(3 * k + j) * 9 + 3 * i + l] -= scale * X[3 * j + l];
-            }
-    }
-}
+/* ---- the elements, eight cubes at a time ---- */
 
-/* K and, where there is one, L (24 x 24) += v times the stiffness of a tetrahedron of a cube whose second derivative by F
-   is A (9 x 9); N: the gradients of its four corners */
-static void add_tet(const double *A, double v, const double (*N)[3], const int64_t *tet, double *K, double *L)
+/* K += v N A N for the four corners of a tetrahedron: only blocks (n, m) with n >= m of the cube's corners */
+static void add_tet8(const V A[9][9], V v, V N[4][3], const int64_t *tet, V K[24][24])
 {
     for (int n = 0; n < 4; n++) {
-        int row = 3 * (int)tet[n];
-        double half[3][9]; /* the rows of node n: N(n, j) A(ij, kl) */
+        V half[3][9], a = v * N[n][0], b = v * N[n][1], c = v * N[n][2];
         for (int i = 0; i < 3; i++)
             for (int q = 0; q < 9; q++)
-                half[i][q] = v * (N[n][0] * A[9 * (3 * i) + q] + N[n][1] * A[9 * (3 * i + 1) + q] +
-                                  N[n][2] * A[9 * (3 * i + 2) + q]);
+                half[i][q] = a * A[3 * i][q] + b * A[3 * i + 1][q] + c * A[3 * i + 2][q];
         for (int m = 0; m < 4; m++) {
-            int column = 3 * (int)tet[m];
+            if (tet[n] < tet[m])
+                continue;
             for (int i = 0; i < 3; i++)
-                for (int l = 0; l < 3; l++) {
-                    double own = half[i][3 * l] * N[m][0] + half[i][3 * l + 1] * N[m][1] + half[i][3 * l + 2] * N[m][2];
-                    K[24 * (row + i) + column + l] += own;
-                    if (L)
-                        L[24 * (row + i) + column + l] += own;
-                }
+                for (int l = 0; l < 3; l++)
+                    K[3 * tet[n] + i][3 * tet[m] + l] +=
+                        half[i][3 * l] * N[m][0] + half[i][3 * l + 1] * N[m][1] + half[i][3 * l + 2] * N[m][2];
         }
     }
 }
 
-/* mode 0: energy and forces, 1: the exact stiffness as well, 2: that without negative eigenvalues, 3: this and in
-   `exact` the other */
-void cells(const double *x, const int64_t *corners, const int64_t *tets, const double *inverse, const double *volume,
-           const double *S, const double *a, const double *k, const double *bulk, const double *loose,
-           const double *firm, const double *lift, const double *lifts, double spare, double after, const double *toes,
-           int64_t from, int64_t to, int mode, double *energy, double *force, double *stiffness, double *exact)
+typedef struct {
+    const double *x, *inverse, *volume, *S, *a, *k, *bulk, *loose, *firm, *lift, *lifts, *root; /* root: cbrt det S */
+    const int64_t *corners, *tets;
+    const double *toes; /* of the two fibres of an element */
+    double spare, after;
+    int64_t count;
+    int mode; /* 0: energy and forces, 3: the stiffness without negative eigenvalues and the exact one as well */
+    double *energy, *force, *stiffness, *exact;
+    meeting all;
+} evaluating;
+
+static void cross8(const V *a, const V *b, V *out)
 {
-    for (int64_t c = from; c < to; c++) {
-        const int64_t *own = corners + 8 * c;
-        double F[6][9], cof[6][9], J[6], N[6][4][3], g[24] = {0};
-        double total = 0, mean = 0, W = 0, *f = force + 24 * c, *K = mode ? stiffness + 576 * c : 0,
-               *E = mode == 3 ? exact + 576 * c : 0;
-        int flat = 0;
-        for (int t = 0; t < 6; t++) {
-            double v = volume[6 * c + t];
-            if (v <= 0)
-                continue;
-            const double *B = inverse + 9 * (6 * c + t), *x0 = x + 3 * own[tets[4 * t]];
-            for (int j = 0; j < 3; j++) {
-                N[t][0][j] = -(B[j] + B[3 + j] + B[6 + j]);
-                for (int e = 0; e < 3; e++)
-                    N[t][e + 1][j] = B[3 * e + j];
-            }
-            memset(F[t], 0, sizeof F[t]);
-            for (int e = 0; e < 3; e++) {
-                const double *xe = x + 3 * own[tets[4 * t + e + 1]];
-                for (int i = 0; i < 3; i++)
-                    for (int j = 0; j < 3; j++)
-                        F[t][3 * i + j] += (xe[i] - x0[i]) * B[3 * e + j];
-            }
-            cross(F[t] + 3, F[t] + 6, cof[t]);
-            cross(F[t] + 6, F[t], cof[t] + 3);
-            cross(F[t], F[t] + 3, cof[t] + 6);
-            J[t] = F[t][0] * cof[t][0] + F[t][1] * cof[t][1] + F[t][2] * cof[t][2];
-            if (!(J[t] > 0))
-                flat = 1;
-            total += v;
-            mean += v * J[t];
-        }
-        if (flat) {
-            energy[c] = INFINITY;
-            continue;
-        }
-        mean /= total;
-        double rest = bulk[c] - loose[c], push = rest * (mean - 1) + lift[c];
-        W = total * (0.5 * rest * (mean - 1) + lift[c]) * (mean - 1);
-        for (int t = 0; t < 6; t++) {
-            double v = volume[6 * c + t];
-            if (v <= 0)
-                continue;
-            const double *s = S + 9 * (6 * c + t), *Ft = F[t], *co = cof[t];
-            double j = J[t], FS[9], P[9], A[81], trace = 0;
-            for (int i = 0; i < 3; i++)
-                for (int l = 0; l < 3; l++) {
-                    FS[3 * i + l] = Ft[3 * i] * s[l] + Ft[3 * i + 1] * s[3 + l] + Ft[3 * i + 2] * s[6 + l];
-                    trace += FS[3 * i + l] * Ft[3 * i + l];
-                }
-            double root = 1 / cbrt(j), scale = root * root, each = loose[c] * (j - 1) + push,
-                   own_lift = lifts[6 * c + t], past = fabs(j - 1) - spare, held = 0, stiffer = 0;
-            if (past > 0) { /* off by more than a tetrahedron may be */
-                int soft = past < after;
-                double side = j > 1 ? firm[c] : -firm[c];
-                held = firm[c] * (soft ? past * past * past / (6 * after)
-                                       : past * past / 2 - after * past / 2 + after * after / 6);
-                each += side * (soft ? past * past / (2 * after) : past - after / 2);
-                stiffer = firm[c] * (soft ? past / after : 1);
-            }
-            each += own_lift;
-            double detS = s[0] * (s[4] * s[8] - s[5] * s[7]) - s[1] * (s[3] * s[8] - s[5] * s[6]) +
-                          s[2] * (s[3] * s[7] - s[4] * s[6]);
-            W += v * (0.5 * scale * trace - 1.5 * cbrt(detS) + (0.5 * loose[c] * (j - 1) + own_lift) * (j - 1) + held);
-            for (int i = 0; i < 9; i++)
-                P[i] = scale * (FS[i] - trace / (3 * j) * co[i]) + each * co[i];
-            double bending = each - scale * trace / (3 * j);
-            if (mode) {
-                double both = -2 * scale / (3 * j), twice = 5 * scale * trace / (9 * j * j) + loose[c] + stiffer;
-                for (int p = 0; p < 9; p++)
-                    for (int q = 0; q < 9; q++)
-                        A[9 * p + q] = both * (FS[p] * co[q] + co[p] * FS[q]) + twice * co[p] * co[q] +
-                                       (p / 3 == q / 3 ? scale * s[3 * (p % 3) + q % 3] : 0);
-            }
-            for (int n = 0; n < 2; n++) {
-                const double *own_a = a + 3 * (2 * (6 * c + t) + n);
-                double stiff = k[2 * (6 * c + t) + n], toe = toes[n], y[3], ya[9], D[9];
-                if (stiff <= 0)
-                    continue;
-                for (int i = 0; i < 3; i++)
-                    y[i] = Ft[3 * i] * own_a[0] + Ft[3 * i + 1] * own_a[1] + Ft[3 * i + 2] * own_a[2];
-                double length = sqrt(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]), over = root * length - 1;
-                if (over <= 0)
-                    continue;
-                double pull = over < toe ? over * over / (2 * toe) : over - toe / 2, rise = over < toe ? over / toe : 1;
-                for (int i = 0; i < 9; i++) {
-                    ya[i] = y[i / 3] * own_a[i % 3];
-                    D[i] = root * (ya[i] / length - length / (3 * j) * co[i]);
-                    P[i] += stiff * pull * D[i];
-                }
-                W += v * stiff * (over < toe ? over * over * over / (6 * toe)
-                                             : over * over / 2 - toe * over / 2 + toe * toe / 6);
-                if (!mode)
-                    continue;
-                double w = stiff * pull * root;
-                bending -= w * length / (3 * j);
-                for (int p = 0; p < 9; p++)
-                    for (int q = 0; q < 9; q++)
-                        A[9 * p + q] += stiff * rise * D[p] * D[q] +
-                                        w * ((p / 3 == q / 3 ? own_a[p % 3] * own_a[q % 3] / length : 0) -
-                                             ya[p] * ya[q] / (length * length * length) -
-                                             (ya[p] * co[q] + co[p] * ya[q]) / (3 * j * length) +
-                                             4 * length / (9 * j * j) * co[p] * co[q]);
-            }
-            for (int n = 0; n < 4; n++) {
-                int at = 3 * (int)tets[4 * t + n];
-                for (int i = 0; i < 3; i++) {
-                    f[at + i] += v * (P[3 * i] * N[t][n][0] + P[3 * i + 1] * N[t][n][1] + P[3 * i + 2] * N[t][n][2]);
-                    g[at + i] += v * (co[3 * i] * N[t][n][0] + co[3 * i + 1] * N[t][n][1] + co[3 * i + 2] * N[t][n][2]);
-                }
-            }
-            if (!mode)
-                continue;
-            bend(Ft, bending, A);
-            if (mode == 1 || definite(A, 9))
-                add_tet(A, v, N[t], tets + 4 * t, K, E);
-            else {
-                if (E)
-                    add_tet(A, v, N[t], tets + 4 * t, E, 0);
-                positive(A, 9);
-                add_tet(A, v, N[t], tets + 4 * t, K, 0);
-            }
-        }
-        energy[c] = W;
-        if (mode)
-            for (int p = 0; p < 24; p++)
-                for (int q = 0; q < 24; q++) {
-                    K[24 * p + q] += rest / total * g[p] * g[q];
-                    if (E)
-                        E[24 * p + q] += rest / total * g[p] * g[q];
-                }
+    out[0] = a[1] * b[2] - a[2] * b[1];
+    out[1] = a[2] * b[0] - a[0] * b[2];
+    out[2] = a[0] * b[1] - a[1] * b[0];
+}
+
+static void bend8(const V *F, V scale, V A[9][9])
+{
+    static const int after[3] = {1, 2, 0};
+    for (int i = 0; i < 3; i++) {
+        int k = after[i], m = after[k];
+        V x = scale * F[3 * m], y = scale * F[3 * m + 1], z = scale * F[3 * m + 2];
+        int r = 3 * i, c = 3 * k;
+        A[r][c + 1] += z, A[r][c + 2] -= y, A[r + 1][c] -= z, A[r + 1][c + 2] += x, A[r + 2][c] += y, A[r + 2][c + 1] -= x;
+        A[c + 1][r] += z, A[c + 2][r] -= y, A[c][r + 1] -= z, A[c + 2][r + 1] += x, A[c][r + 2] += y, A[c + 1][r + 2] -= x;
     }
 }
 
+static void unpacked(const V from[24][24], double *to, const int64_t *cube, int many)
+{
+    for (int a = 0; a < 8; a++)
+        for (int b = 0; b <= a; b++)
+            for (int i = 0; i < 3; i++)
+                for (int j = 0; j < 3; j++) {
+                    int p = 3 * a + i, q = 3 * b + j;
+                    V v = from[p][q];
+                    for (int n = 0; n < many; n++) {
+                        double *own = to + 576 * cube[n];
+                        own[24 * p + q] = own[24 * q + p] = v[n];
+                    }
+                }
+}
+
+static void eight(const evaluating *e, int64_t begin, int many)
+{
+    int64_t cube[8];
+    EACH(n) cube[n] = begin + (n < many ? n : many - 1);
+    V x[8][3], K[24][24], E[24][24], g[24], f[24], W = all8(0), total = W, mean = W;
+    V F[6][9], cof[6][9], J[6], N[6][4][3], v[6];
+    M flat = (M){0};
+    memset(g, 0, sizeof g);
+    memset(f, 0, sizeof f);
+    if (e->mode) {
+        memset(K, 0, sizeof K);
+        memset(E, 0, sizeof E);
+    }
+    for (int c = 0; c < 8; c++)
+        EACH(n) {
+            int64_t node = e->corners[8 * cube[n] + c];
+            for (int i = 0; i < 3; i++)
+                x[c][i][n] = node < 0 ? 0 : e->x[3 * node + i];
+        }
+    for (int t = 0; t < 6; t++) {
+        const int64_t *tet = e->tets + 4 * t;
+        EACH(n) v[t][n] = e->volume[6 * cube[n] + t];
+        M off = (M)(v[t] <= 0);
+        V B[9];
+        for (int i = 0; i < 9; i++)
+            EACH(n) B[i][n] = e->inverse[9 * (6 * cube[n] + t) + i];
+        for (int j = 0; j < 3; j++) {
+            N[t][0][j] = -(B[j] + B[3 + j] + B[6 + j]);
+            for (int q = 0; q < 3; q++)
+                N[t][q + 1][j] = B[3 * q + j];
+        }
+        for (int i = 0; i < 3; i++) {
+            V u = x[tet[1]][i] - x[tet[0]][i], s = x[tet[2]][i] - x[tet[0]][i], w = x[tet[3]][i] - x[tet[0]][i];
+            for (int j = 0; j < 3; j++)
+                F[t][3 * i + j] = SEL(off, all8(i == j), u * B[j] + s * B[3 + j] + w * B[6 + j]);
+        }
+        cross8(F[t] + 3, F[t] + 6, cof[t]);
+        cross8(F[t] + 6, F[t], cof[t] + 3);
+        cross8(F[t], F[t] + 3, cof[t] + 6);
+        J[t] = F[t][0] * cof[t][0] + F[t][1] * cof[t][1] + F[t][2] * cof[t][2];
+        flat |= ~(M)(J[t] > 0);
+        J[t] = SEL(J[t] > 0, J[t], all8(1));
+        v[t] = SEL(off, all8(0), v[t]);
+        total += v[t];
+        mean += v[t] * J[t];
+    }
+    mean /= total;
+    V bulk, loose, firm, lift;
+    EACH(n) {
+        bulk[n] = e->bulk[cube[n]];
+        loose[n] = e->loose[cube[n]];
+        firm[n] = e->firm[cube[n]];
+        lift[n] = e->lift[cube[n]];
+    }
+    V rest = bulk - loose, push = rest * (mean - 1) + lift;
+    W = total * (0.5 * rest * (mean - 1) + lift) * (mean - 1);
+    for (int t = 0; t < 6 && !(!e->mode && many == 1 && flat[0]); t++) {
+        const int64_t *tet = e->tets + 4 * t;
+        V s[9], own_lift, base, FS[9], P[9], A[9][9], trace = all8(0), *Ft = F[t], *co = cof[t], j = J[t];
+        if (!any8((M)(v[t] > 0)))
+            continue;
+        for (int i = 0; i < 9; i++)
+            EACH(n) s[i][n] = e->S[9 * (6 * cube[n] + t) + i];
+        EACH(n) {
+            own_lift[n] = e->lifts[6 * cube[n] + t];
+            base[n] = e->root[6 * cube[n] + t];
+        }
+        for (int i = 0; i < 3; i++)
+            for (int l = 0; l < 3; l++) {
+                FS[3 * i + l] = Ft[3 * i] * s[l] + Ft[3 * i + 1] * s[3 + l] + Ft[3 * i + 2] * s[6 + l];
+                trace += FS[3 * i + l] * Ft[3 * i + l];
+            }
+        V root = 1 / cube8(j), scale = root * root, each = loose * (j - 1) + push, past = abs8(j - 1) - e->spare,
+          zero_ = all8(0), over_j = 1 / j;
+        M beyond = (M)(past > 0), soft = (M)(past < e->after);
+        double after = e->after;
+        V held = SEL(beyond, firm * SEL(soft, past * past * past / (6 * after),
+                                        past * past / 2 - after * past / 2 + after * after / 6), zero_);
+        each += SEL(beyond, SEL(j > 1, firm, -firm) * SEL(soft, past * past / (2 * after), past - after / 2), zero_);
+        V stiffer = SEL(beyond, firm * SEL(soft, past / after, all8(1)), zero_);
+        each += own_lift;
+        W += v[t] * (0.5 * scale * trace - 1.5 * base + (0.5 * loose * (j - 1) + own_lift) * (j - 1) + held);
+        V third = trace * over_j / 3;
+        for (int i = 0; i < 9; i++)
+            P[i] = scale * (FS[i] - third * co[i]) + each * co[i];
+        V bending = each - scale * third;
+        if (e->mode) {
+            V both = -2 * scale * over_j / 3, twice = 5 * scale * trace * over_j * over_j / 9 + loose + stiffer;
+            for (int p = 0; p < 9; p++)
+                for (int q = 0; q <= p; q++) {
+                    V a = both * (FS[p] * co[q] + co[p] * FS[q]) + twice * co[p] * co[q];
+                    if (p / 3 == q / 3)
+                        a += scale * s[3 * (p % 3) + q % 3];
+                    A[p][q] = a;
+                }
+        }
+        for (int n_ = 0; n_ < 2; n_++) {
+            V own_a[3], stiff, y[3], ya[9], D[9];
+            EACH(n) stiff[n] = e->k[2 * (6 * cube[n] + t) + n_];
+            if (!any8((M)(stiff > 0)))
+                continue;
+            for (int i = 0; i < 3; i++)
+                EACH(n) own_a[i][n] = e->a[3 * (2 * (6 * cube[n] + t) + n_) + i];
+            for (int i = 0; i < 3; i++)
+                y[i] = Ft[3 * i] * own_a[0] + Ft[3 * i + 1] * own_a[1] + Ft[3 * i + 2] * own_a[2];
+            V length = root8(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]), over = root * length - 1;
+            M on = (M)(over > 0) & (M)(stiff > 0);
+            if (!any8(on))
+                continue;
+            length = SEL(on, length, all8(1));
+            stiff = SEL(on, stiff, zero_);
+            double toe = e->toes[n_];
+            M young = (M)(over < toe);
+            V pull = SEL(young, over * over / (2 * toe), over - toe / 2), rise = SEL(young, over / toe, all8(1));
+            V over_l = 1 / length, part = length * over_j / 3;
+            for (int i = 0; i < 9; i++) {
+                ya[i] = y[i / 3] * own_a[i % 3];
+                D[i] = root * (ya[i] * over_l - part * co[i]);
+                P[i] += stiff * pull * D[i];
+            }
+            W += v[t] * stiff * SEL(young, over * over * over / (6 * toe), over * over / 2 - toe * over / 2 + toe * toe / 6);
+            if (!e->mode)
+                continue;
+            V w = stiff * pull * root, up = stiff * rise, l3 = over_l * over_l * over_l, mixed = over_j * over_l / 3,
+              own4 = 4 * length * over_j * over_j / 9;
+            bending -= w * part;
+            for (int p = 0; p < 9; p++)
+                for (int q = 0; q <= p; q++) {
+                    V a = -ya[p] * ya[q] * l3 - (ya[p] * co[q] + co[p] * ya[q]) * mixed + own4 * co[p] * co[q];
+                    if (p / 3 == q / 3)
+                        a += own_a[p % 3] * own_a[q % 3] * over_l;
+                    A[p][q] += up * D[p] * D[q] + w * a;
+                }
+        }
+        for (int n = 0; n < 4; n++) {
+            int at = 3 * (int)tet[n];
+            for (int i = 0; i < 3; i++) {
+                f[at + i] += v[t] * (P[3 * i] * N[t][n][0] + P[3 * i + 1] * N[t][n][1] + P[3 * i + 2] * N[t][n][2]);
+                g[at + i] += v[t] * (co[3 * i] * N[t][n][0] + co[3 * i + 1] * N[t][n][1] + co[3 * i + 2] * N[t][n][2]);
+            }
+        }
+        if (!e->mode)
+            continue;
+        for (int p = 0; p < 9; p++)
+            for (int q = 0; q < p; q++)
+                A[q][p] = A[p][q];
+        bend8(Ft, bending, A);
+        add_tet8(A, v[t], N[t], tet, E);
+        M good = definite8(A) | (M)(v[t] <= 0) | flat;
+        if (any8(~good)) {
+            V Q[9][9];
+            positive8(A, Q);
+            for (int p = 0; p < 9; p++)
+                for (int q = 0; q < 9; q++)
+                    A[p][q] = SEL(good, A[p][q], Q[p][q]);
+        }
+        add_tet8(A, v[t], N[t], tet, K);
+    }
+    for (int n = 0; n < many; n++) {
+        e->energy[cube[n]] = flat[n] ? INFINITY : W[n];
+        for (int i = 0; i < 24; i++)
+            e->force[24 * cube[n] + i] = flat[n] ? 0 : f[i][n];
+    }
+    if (e->mode) {
+        V share = rest / total;
+        for (int p = 0; p < 24; p++)
+            for (int q = 0; q <= p + 2 - p % 3; q++) {
+                V a = share * g[p] * g[q];
+                K[p][q] += a;
+                E[p][q] += a;
+            }
+        unpacked(K, e->stiffness, cube, many);
+        unpacked(E, e->exact, cube, many);
+    }
+}
+
+#define CUBES 64 /* that a thread takes at once */
+
+static void evaluated(void *with, int me)
+{
+    evaluating *e = with;
+    int64_t b;
+    (void)me;
+    while ((b = CUBES * next(&e->all)) < e->count)
+        for (int64_t c = b; c < b + CUBES && c < e->count; c += 8)
+            eight(e, c, (int)(e->count - c < 8 ? e->count - c : 8));
+}
+
+/* mode 0: energy and forces of cubes, 3: their stiffness without negative eigenvalues and in `exact` the exact one too;
+   `root`: the cube root of det S */
+void cells(int threads, const double *x, const int64_t *corners, const int64_t *tets, const double *inverse,
+              const double *volume, const double *S, const double *root, const double *a, const double *k,
+              const double *bulk, const double *loose, const double *firm, const double *lift, const double *lifts,
+              double spare, double after, const double *toes, int64_t count, int mode, double *energy, double *force,
+              double *stiffness, double *exact)
+{
+    evaluating e = {x, inverse, volume, S, a, k, bulk, loose, firm, lift, lifts, root, corners, tets, toes, spare, after,
+                    count, mode, energy, force, stiffness, exact};
+    threads = e.all.all = taken_pool(threads);
+    together(threads, evaluated, &e);
+}
 /* How far along a move the tetrahedra of these cubes surely keep the share `keep` of their volume: cells.safe_step. */
 double keeps(const double *x, const double *move, const int64_t *corners, const int64_t *tets, const double *inverse,
              const double *volume, double keep, int64_t from, int64_t to)
@@ -601,8 +917,8 @@ void press(int kind, const double *x, const int64_t *pairs, const double *reach,
                                part1 * (B * T[9 * i + j] + B1 * (M[i] * G[j] + G[i] * M[j]));
         for (int i = 0; i < 9; i++)
             G[i] = part * B1 * G[i] + part1 * B * M[i];
-        if (mode == 2 && !definite(K, 9))
-            positive(K, 9);
+        if (mode == 2)
+            positives((double(*)[81])K, 1);
         double *out = force + 12 * p;
         for (int k = 0; k < 3; k++)
             out[k] = -(G[k] + G[3 + k] + G[6 + k]);
@@ -697,12 +1013,186 @@ void leeway(const double *move, const int64_t *pairs, const int64_t *rigid, cons
     }
 }
 
-/* ---- which boxes overlap, by a uniform grid over those of B ---- */
+/* ---- what presses, of all that may ---- */
 
-#define TIES 8 /* bodies a point may be joined to (touch.TIES) */
+typedef struct {
+    const double *x, *reach, *area, *edge_area, *length;
+    const int64_t *pairs[2], *of; /* the candidates of either kind; the two edges of each of the second */
+    int64_t count[2], *chosen;    /* the ones that press */
+    double size, flat;
+    int mode;
+    int64_t total;       /* how many of them there are, 0 while they are looked for */
+    unsigned char *near; /* whether each candidate is one */
+    double *energy, *force, *soft, *exact;
+    meeting all;
+} pressing;
 
-static void range(const double *low, const double *high, const double *origin, double cell, const int64_t *shape,
-                  int64_t *a, int64_t *b)
+#define SHARE 2048
+
+/* whether the boxes of the two sides of a pair come nearer than `far` */
+static int close_by(int kind, const double *x, const int64_t *p, double far)
+{
+    const double *a = x + 3 * p[0], *b = x + 3 * p[1], *c = x + 3 * p[2], *d = x + 3 * p[3];
+    int out = 0;
+    for (int i = 0; i < 3; i++) {
+        double low, high, l, h;
+        if (kind == 0) {
+            low = high = a[i];
+            l = fmin(b[i], fmin(c[i], d[i]));
+            h = fmax(b[i], fmax(c[i], d[i]));
+        } else {
+            low = fmin(a[i], b[i]);
+            high = fmax(a[i], b[i]);
+            l = fmin(c[i], d[i]);
+            h = fmax(c[i], d[i]);
+        }
+        out |= (l - high >= far) | (low - h >= far);
+    }
+    return !out;
+}
+
+static double least_reach(const double *reach, const int64_t *p)
+{
+    return fmin(fmin(reach[p[0]], reach[p[1]]), fmin(reach[p[2]], reach[p[3]]));
+}
+
+static void put(double *S, const double *K)
+{
+    for (int i = 0; i < 9; i++) {
+        memcpy(S + 12 * (i + 3) + 3, K + 9 * i, 9 * sizeof(double));
+        for (int k = 0; k < 3; k++)
+            S[12 * (i + 3) + k] = S[12 * k + i + 3] = -(K[9 * i + k] + K[9 * i + 3 + k] + K[9 * i + 6 + k]);
+    }
+    for (int k = 0; k < 3; k++)
+        for (int m = 0; m < 3; m++)
+            S[12 * k + m] = -(S[12 * k + 3 + m] + S[12 * k + 6 + m] + S[12 * k + 9 + m]);
+}
+
+static void pressed(void *with, int me)
+{
+    pressing *q = with;
+    int64_t g, first = q->count[0], every = q->count[0] + q->count[1];
+    (void)me;
+    if (!q->total) { /* which are near enough */
+        while ((g = next(&q->all)) * SHARE < every)
+            for (int64_t n = g * SHARE; n < (g + 1) * SHARE && n < every; n++) {
+                int kind = n >= first, which;
+                const int64_t *p = q->pairs[kind] + 4 * (kind ? n - first : n);
+                double at[12], reach = least_reach(q->reach, p);
+                q->near[n] = 0;
+                if (!close_by(kind, q->x, p, reach))
+                    continue;
+                four(q->x, p, at);
+                q->near[n] = sqrt(nearest_places(kind, at, &which)) < reach;
+            }
+        return;
+    }
+    while ((g = 8 * next(&q->all)) < q->total) {
+        double K[8][81];
+        int many = (int)(q->total - g < 8 ? q->total - g : 8);
+        for (int k = 0; k < many; k++) {
+            int64_t n = q->chosen[g + k];
+            int kind = n >= first;
+            const int64_t *p = q->pairs[kind] + 4 * (kind ? n - first : n);
+            double reach = least_reach(q->reach, p), weight, flat = 0, none[144];
+            if (kind == 0)
+                weight = q->size * (q->area[p[0]] / 2) * reach;
+            else {
+                const int64_t *of = q->of + 2 * (n - first);
+                weight = q->size * ((q->edge_area[of[0]] + q->edge_area[of[1]]) / 4) * reach;
+                flat = q->length[of[0]] * q->length[of[1]];
+                flat = q->flat * (flat * flat);
+            }
+            press(kind, q->x, p, &reach, &weight, &flat, 0, 1, q->mode ? 1 : 0, q->energy + g + k, q->force + 12 * (g + k),
+                  q->mode ? q->exact + 144 * (g + k) : none);
+            for (int i = 0; i < 9 && q->mode; i++) /* by the points 1, 2, 3 with point 0 held: that is made positive */
+                memcpy(K[k] + 9 * i, q->exact + 144 * (g + k) + 12 * (i + 3) + 3, 9 * sizeof(double));
+        }
+        if (!q->mode)
+            continue;
+        positives(K, many);
+        for (int k = 0; k < many; k++)
+            put(q->soft + 144 * (g + k), K[k]);
+    }
+}
+
+/* What presses among the candidates of either kind at the points x: their energies, forces (12) and, with `mode`, their
+   stiffness (12 x 12) without negative eigenvalues and as it is. `size`: the pressure's scale; `flat`: PARALLEL.
+   `chosen` gets their numbers, the edges' counted on after the faces'. Returns how many there are, -1 where memory ends;
+   more than `room` are not worked out. */
+int64_t contacts(int threads, const double *x, const int64_t *faces, int64_t many, const int64_t *edges, const int64_t *of,
+                 int64_t more, const double *reach, const double *area, const double *edge_area, const double *length,
+                 double size, double flat, int mode, int64_t *chosen, double *energy, double *force, double *soft,
+                 double *exact, int64_t room)
+{
+    pressing q = {.x = x, .reach = reach, .area = area, .edge_area = edge_area, .length = length, .pairs = {faces, edges},
+                  .of = of, .count = {many, more}, .chosen = chosen, .size = size, .flat = flat, .mode = mode,
+                  .near = malloc((size_t)(many + more + 1)), .energy = energy, .force = force, .soft = soft,
+                  .exact = exact};
+    int64_t total = 0;
+    if (!q.near)
+        return -1;
+    int all = q.all.all = taken_pool(many + more < 2 * SHARE ? 1 : threads);
+    together(all, pressed, &q);
+    for (int64_t n = 0; n < many + more; n++)
+        if (q.near[n]) {
+            if (total < room)
+                chosen[total] = n;
+            total++;
+        }
+    free(q.near);
+    if (total > room || !total)
+        return total;
+    q.total = total;
+    atomic_store(&q.all.next, 0);
+    all = q.all.all = taken_pool(total < (mode ? 32 : 512) ? 1 : threads);
+    together(all, pressed, &q);
+    return total;
+}
+
+/* the volume within some faces, seen from `middle`; its gradient is added to that of the points */
+double enclosed(const double *x, const int64_t *faces, int64_t count, const double *middle, double *gradient)
+{
+    double volume = 0;
+    for (int64_t f = 0; f < count; f++) {
+        const int64_t *p = faces + 3 * f;
+        double v[3][3], g[3];
+        for (int k = 0; k < 3; k++)
+            for (int i = 0; i < 3; i++)
+                v[k][i] = x[3 * p[k] + i] - middle[i];
+        for (int k = 0; k < 3; k++) {
+            cross(v[(k + 1) % 3], v[(k + 2) % 3], g);
+            if (!k)
+                volume += dot(v[0], g) / 6;
+            for (int i = 0; i < 3; i++)
+                gradient[3 * p[k] + i] += g[i] / 6;
+        }
+    }
+    return volume;
+}
+
+/* ---- which boxes overlap ---- */
+
+typedef struct {
+    int64_t *at, count, room;
+} listed;
+
+typedef struct {
+    const double *lowA, *highA, *lowB, *highB;
+    const int64_t *A, *B, *body, *rigid, *tied;
+    int na, nb, same, ties;
+    int64_t many;
+    double origin[3], cell;
+    int64_t shape[3], *start, *held;
+    listed *lists;
+    atomic_int failed;
+    meeting all;
+} searching;
+
+#define GROUP 256 /* that a thread takes at once */
+
+static void reached(const double *low, const double *high, const double *origin, double cell, const int64_t *shape,
+                    int64_t *a, int64_t *b)
 {
     for (int i = 0; i < 3; i++) {
         int64_t from = (int64_t)floor((low[i] - origin[i]) / cell), to = (int64_t)floor((high[i] - origin[i]) / cell);
@@ -711,34 +1201,192 @@ static void range(const double *low, const double *high, const double *origin, d
     }
 }
 
-/* where each cell's boxes begin in `held` (as many as cells, and one); with `held` null only their number is counted */
-int64_t place(const double *low, const double *high, int64_t count, const double *origin, double cell,
-              const int64_t *shape, int64_t *start, int64_t *held)
+static int kept_apart(const searching *q, const int64_t *pa, const int64_t *pb)
 {
-    int64_t cells = shape[0] * shape[1] * shape[2], a[3], b[3];
-    memset(start, 0, (cells + 1) * sizeof *start);
-    for (int pass = 0; pass < (held ? 2 : 1); pass++) {
-        for (int64_t n = 0; n < count; n++) {
-            range(low + 3 * n, high + 3 * n, origin, cell, shape, a, b);
+    int out = 0;
+    if (q->body[pa[0]] == q->body[pb[0]])
+        for (int i = 0; i < q->na; i++)
+            for (int j = 0; j < q->nb; j++)
+                out |= pa[i] == pb[j];
+    for (int n = 0; n < q->ties; n++) {
+        for (int i = 0; i < q->na; i++)
+            out |= q->tied[q->ties * pa[i] + n] == q->body[pb[0]];
+        for (int j = 0; j < q->nb; j++)
+            out |= q->tied[q->ties * pb[j] + n] == q->body[pa[0]];
+    }
+    return out;
+}
+
+static void searched(void *with, int me)
+{
+    searching *q = with;
+    int64_t g, a[3], b[3];
+    (void)me;
+    while ((g = next(&q->all)) * GROUP < q->many) {
+        listed l = {0};
+        for (int64_t n = g * GROUP; n < (g + 1) * GROUP && n < q->many; n++) {
+            const double *la = q->lowA + 3 * n, *ha = q->highA + 3 * n;
+            const int64_t *pa = q->A + q->na * n;
+            int64_t before = l.count, held = q->rigid[pa[0]];
+            reached(la, ha, q->origin, q->cell, q->shape, a, b);
             for (int64_t i = a[0]; i <= b[0]; i++)
                 for (int64_t j = a[1]; j <= b[1]; j++)
                     for (int64_t k = a[2]; k <= b[2]; k++) {
-                        int64_t at = (i * shape[1] + j) * shape[2] + k;
-                        if (pass)
-                            held[start[at]++] = n;
-                        else
-                            start[at + 1]++;
+                        int64_t at = (i * q->shape[1] + j) * q->shape[2] + k;
+                        for (int64_t h = q->start[at]; h < q->start[at + 1]; h++) {
+                            int64_t m = q->held[h];
+                            const double *lb = q->lowB + 3 * m, *hb = q->highB + 3 * m;
+                            const int64_t *pb = q->B + q->nb * m;
+                            if ((q->same && m <= n) || la[0] > hb[0] || la[1] > hb[1] || la[2] > hb[2] || ha[0] < lb[0] ||
+                                ha[1] < lb[1] || ha[2] < lb[2] || (held && q->rigid[pb[0]]))
+                                continue;
+                            /* the pair counts in the cell where the common box begins, and in no other */
+                            double corner[3] = {fmax(la[0], lb[0]), fmax(la[1], lb[1]), fmax(la[2], lb[2])};
+                            int64_t c[3], d[3];
+                            reached(corner, corner, q->origin, q->cell, q->shape, c, d);
+                            if (c[0] != i || c[1] != j || c[2] != k || kept_apart(q, pa, pb))
+                                continue;
+                            if (l.count == l.room) {
+                                int64_t *more = realloc(l.at, (size_t)(l.room = 2 * l.room + 256) * 2 * sizeof *more);
+                                if (!more) {
+                                    atomic_store(&q->failed, 1);
+                                    free(l.at);
+                                    return;
+                                }
+                                l.at = more;
+                            }
+                            l.at[2 * l.count] = n;
+                            l.at[2 * l.count++ + 1] = m;
+                        }
                     }
+            for (int64_t i = before + 1; i < l.count; i++) { /* the few it has, in order */
+                int64_t m = l.at[2 * i + 1], j = i;
+                for (; j > before && l.at[2 * j - 1] > m; j--)
+                    l.at[2 * j + 1] = l.at[2 * j - 1];
+                l.at[2 * j + 1] = m;
+            }
         }
-        if (!pass)
-            for (int64_t i = 0; i < cells; i++)
-                start[i + 1] += start[i];
-        else {
-            memmove(start + 1, start, cells * sizeof *start);
-            start[0] = 0;
+        q->lists[g] = l;
+    }
+}
+
+/* Pairs of a primitive of A (points of `na` each) and one of B (`nb`) whose boxes overlap, by a uniform grid over those of
+   B with cells about as `wide` as given, up to `room` of them; returns how many there are, -1 where memory ends. Not two
+   that are rigid by their first points, not two that share a point, and none where a point of one is tied to the body of
+   the other. With `same` A and B are one set and each pair comes once. They come in the order of A, and of B. */
+int64_t overlaps(int threads, const double *lowA, const double *highA, const int64_t *A, int na, int64_t many,
+                 const double *lowB, const double *highB, const int64_t *B, int nb, int64_t count, int same,
+                 const int64_t *body, const int64_t *rigid, const int64_t *tied, int ties, double wide, int64_t *out,
+                 int64_t room)
+{
+    searching q = {.lowA = lowA, .highA = highA, .lowB = lowB, .highB = highB, .A = A, .B = B, .body = body, .rigid = rigid,
+                   .tied = tied, .na = na, .nb = nb, .same = same, .ties = ties, .many = many};
+    double end[3];
+    int64_t cells_ = 1, total = -1, groups = (many + GROUP - 1) / GROUP, a[3], b[3];
+    if (!many || !count)
+        return 0;
+    for (int i = 0; i < 3; i++) {
+        q.origin[i] = INFINITY;
+        end[i] = -INFINITY;
+        for (int64_t n = 0; n < count; n++) {
+            q.origin[i] = fmin(q.origin[i], lowB[3 * n + i]);
+            end[i] = fmax(end[i], highB[3 * n + i]);
         }
     }
-    return start[cells];
+    for (q.cell = wide;; q.cell *= 1.25) { /* few cells for each box: to clear and to pass over the empty ones takes time */
+        cells_ = 1;
+        for (int i = 0; i < 3; i++)
+            cells_ *= q.shape[i] = (int64_t)floor((end[i] - q.origin[i]) / q.cell) + 1;
+        if (cells_ <= 4 * count + 4096)
+            break;
+    }
+    q.start = calloc(cells_ + 2, sizeof *q.start);
+    q.lists = calloc(groups, sizeof *q.lists);
+    for (int pass = 0; pass < 2 && q.start && q.lists; pass++) {
+        for (int64_t n = 0; n < count; n++) {
+            reached(lowB + 3 * n, highB + 3 * n, q.origin, q.cell, q.shape, a, b);
+            for (int64_t i = a[0]; i <= b[0]; i++)
+                for (int64_t j = a[1]; j <= b[1]; j++)
+                    for (int64_t k = a[2]; k <= b[2]; k++) {
+                        int64_t at = (i * q.shape[1] + j) * q.shape[2] + k;
+                        if (pass)
+                            q.held[q.start[at + 1]++] = n;
+                        else
+                            q.start[at + 2]++;
+                    }
+        }
+        if (pass)
+            break;
+        for (int64_t i = 0; i < cells_; i++)
+            q.start[i + 2] += q.start[i + 1];
+        q.held = malloc((size_t)(q.start[cells_ + 1] + 1) * sizeof *q.held);
+        if (!q.held)
+            break;
+    }
+    if (q.held) {
+        threads = q.all.all = taken_pool(many < 2 * GROUP ? 1 : threads);
+        together(threads, searched, &q);
+        total = 0;
+        for (int64_t g = 0; g < groups; g++) {
+            if (total + q.lists[g].count <= room)
+                memcpy(out + 2 * total, q.lists[g].at, (size_t)q.lists[g].count * 2 * sizeof *out);
+            total += q.lists[g].count;
+        }
+        if (atomic_load(&q.failed))
+            total = -1;
+    }
+    for (int64_t g = 0; q.lists && g < groups; g++)
+        free(q.lists[g].at);
+    free(q.lists);
+    free(q.start);
+    free(q.held);
+    return total;
+}
+
+/* which boxes come into a cell of a grid that one of some others (low, high) touches */
+int64_t beside_boxes(const double *low, const double *high, int64_t some, double cell, const double *lowest,
+                     const double *highest, int64_t count, int64_t *flag)
+{
+    double origin[3] = {INFINITY, INFINITY, INFINITY}, end[3] = {-INFINITY, -INFINITY, -INFINITY};
+    int64_t shape[3], found = 0;
+    for (int64_t n = 0; n < some; n++)
+        for (int i = 0; i < 3; i++) {
+            origin[i] = fmin(origin[i], low[3 * n + i]);
+            end[i] = fmax(end[i], high[3 * n + i]);
+        }
+    for (int i = 0; i < 3; i++)
+        shape[i] = (int64_t)floor((end[i] - origin[i]) / cell) + 1;
+    unsigned char *on = calloc((size_t)(shape[0] * shape[1] * shape[2]), 1);
+    if (!on)
+        return -1;
+    for (int pass = 0; pass < 2; pass++) {
+        const double *l = pass ? lowest : low, *h = pass ? highest : high;
+        for (int64_t n = 0; n < (pass ? count : some); n++) {
+            int64_t a[3], b[3], out = 0, hit = 0;
+            for (int i = 0; i < 3; i++) {
+                a[i] = (int64_t)floor((l[3 * n + i] - origin[i]) / cell);
+                b[i] = (int64_t)floor((h[3 * n + i] - origin[i]) / cell);
+                a[i] = a[i] < 0 ? 0 : a[i];
+                b[i] = b[i] >= shape[i] ? shape[i] - 1 : b[i];
+                out |= a[i] > b[i];
+            }
+            for (int64_t i = a[0]; i <= b[0] && !out && !hit; i++)
+                for (int64_t j = a[1]; j <= b[1] && !hit; j++) {
+                    unsigned char *row = on + (i * shape[1] + j) * shape[2];
+                    if (!pass)
+                        memset(row + a[2], 1, (size_t)(b[2] - a[2] + 1));
+                    else
+                        for (int64_t k = a[2]; k <= b[2]; k++)
+                            hit |= row[k];
+                }
+            if (pass) {
+                flag[n] = hit;
+                found += hit;
+            }
+        }
+    }
+    free(on);
+    return found;
 }
 
 /* the boxes of primitives of `n` points each, from the box of every point */
@@ -756,74 +1404,6 @@ void boxes(const double *low, const double *high, const int64_t *of, int n, int6
             lowest[3 * p + i] = a;
             highest[3 * p + i] = b;
         }
-}
-
-/* Pairs of a primitive of A (points of `na` each) and one of B (`nb`) whose boxes overlap, up to `room` of them;
-   returns how many there are. Not two bones, not two that share a point, and none where a point of one is tied to the
-   body of the other. With `same` A and B are one set and each pair comes once. They come in the order of A, and of B. */
-int64_t overlaps(const double *lowA, const double *highA, const int64_t *A, int na, int64_t from, int64_t to,
-                 const double *lowB, const double *highB, const int64_t *B, int nb, int same, const double *origin,
-                 double cell, const int64_t *shape, const int64_t *start, const int64_t *held, const int64_t *body,
-                 const int64_t *rigid, const int64_t *tied, int64_t *out, int64_t room)
-{
-    int64_t found = 0, a[3], b[3];
-    for (int64_t n = from; n < to; n++) {
-        int64_t before = found;
-        const double *la = lowA + 3 * n, *ha = highA + 3 * n;
-        const int64_t *pa = A + na * n;
-        range(la, ha, origin, cell, shape, a, b);
-        for (int64_t i = a[0]; i <= b[0]; i++)
-            for (int64_t j = a[1]; j <= b[1]; j++)
-                for (int64_t k = a[2]; k <= b[2]; k++) {
-                    int64_t at = (i * shape[1] + j) * shape[2] + k;
-                    for (int64_t h = start[at]; h < start[at + 1]; h++) {
-                        int64_t m = held[h];
-                        const double *lb = lowB + 3 * m, *hb = highB + 3 * m;
-                        const int64_t *pb = B + nb * m;
-                        if (same && m <= n)
-                            continue;
-                        if (rigid[pa[0]] && rigid[pb[0]])
-                            continue;
-                        if (la[0] > hb[0] || la[1] > hb[1] || la[2] > hb[2] || ha[0] < lb[0] || ha[1] < lb[1] ||
-                            ha[2] < lb[2])
-                            continue;
-                        /* the pair counts in the cell where the common box begins, and in no other */
-                        double corner[3] = {fmax(la[0], lb[0]), fmax(la[1], lb[1]), fmax(la[2], lb[2])};
-                        int64_t c[3], d[3];
-                        range(corner, corner, origin, cell, shape, c, d);
-                        if (c[0] != i || c[1] != j || c[2] != k)
-                            continue;
-                        int out_of = 0;
-                        if (body[pa[0]] == body[pb[0]]) {
-                            for (int p = 0; p < na; p++)
-                                for (int q = 0; q < nb; q++)
-                                    out_of |= pa[p] == pb[q];
-                        }
-                        {
-                            for (int n_ = 0; n_ < TIES; n_++) {
-                                for (int p = 0; p < na; p++)
-                                    out_of |= tied[TIES * pa[p] + n_] == body[pb[0]];
-                                for (int q = 0; q < nb; q++)
-                                    out_of |= tied[TIES * pb[q] + n_] == body[pa[0]];
-                            }
-                        }
-                        if (out_of)
-                            continue;
-                        if (found < room) {
-                            out[2 * found] = n;
-                            out[2 * found + 1] = m;
-                        }
-                        found++;
-                    }
-                }
-        for (int64_t i = before + 1; i < found && found <= room; i++) { /* the few it has, in order */
-            int64_t m = out[2 * i + 1], j = i;
-            for (; j > before && out[2 * j - 1] > m; j--)
-                out[2 * j + 1] = out[2 * j - 1];
-            out[2 * j + 1] = m;
-        }
-    }
-    return found;
 }
 
 /* ---- a sparse matrix of 3 x 3 blocks, its lower half by columns, and its Cholesky factor by dense fronts ---- */
@@ -1183,60 +1763,91 @@ static int64_t slot(const int64_t *start, const int64_t *rows, int64_t row, int6
     return a < start[column + 1] && rows[a] == row ? a : -1;
 }
 
-/* adds the stiffness of cubes (24 x 24); `at`: the place of each corner in the order, -1 for one that is held. Returns
-   how many blocks had no place. */
-int64_t gather_cells(const double *K, const int64_t *at, int64_t count, const int64_t *start, const int64_t *rows,
-                     double *values)
-{
-    int64_t lost = 0;
-    for (int64_t c = 0; c < count; c++)
-        for (int a = 0; a < 8; a++)
-            for (int b = 0; b < 8; b++) {
-                int64_t row = at[8 * c + a], column = at[8 * c + b];
-                if (row < column || column < 0)
-                    continue;
-                int64_t s = slot(start, rows, row, column);
-                if (s < 0) {
-                    lost++;
-                    continue;
-                }
-                const double *from = K + 576 * c + 24 * 3 * a + 3 * b;
-                for (int i = 0; i < 3; i++)
-                    for (int j = 0; j < 3; j++)
-                        values[9 * s + 3 * i + j] += from[24 * i + j];
-            }
-    return lost;
-}
+typedef struct {
+    const double *K, *exact, *share;
+    double mix;
+    const int64_t *pairs, *at, *start, *rows;
+    double *values;
+    int64_t count;
+    int threads;
+    atomic_llong lost;
+} filling;
 
-/* adds the stiffness of pairs of points (12 x 12), each point carried by four nodes with its shares of them */
-int64_t gather_pairs(const double *H, const int64_t *pairs, int64_t count, const int64_t *at, const double *share,
-                     const int64_t *start, const int64_t *rows, double *values)
+/* every thread adds the blocks of its own columns, so that no two write to the same */
+static void cubes_filled(void *with, int me)
 {
-    int64_t lost = 0;
-    for (int64_t p = 0; p < count; p++)
-        for (int m = 0; m < 16; m++) {
-            int64_t row = at[4 * pairs[4 * p + m / 4] + m % 4];
-            double sm = share[4 * pairs[4 * p + m / 4] + m % 4];
-            if (row < 0 || sm == 0)
+    filling *f = with;
+    int64_t lost = 0, blocks = f->start[0];
+    (void)blocks;
+    for (int64_t c = 0; c < f->count; c++)
+        for (int b = 0; b < 8; b++) {
+            int64_t column = f->at[8 * c + b];
+            if (column < 0 || column % f->threads != me)
                 continue;
-            for (int n = 0; n < 16; n++) {
-                int64_t column = at[4 * pairs[4 * p + n / 4] + n % 4];
-                double both = sm * share[4 * pairs[4 * p + n / 4] + n % 4];
-                if (column < 0 || row < column || both == 0)
+            for (int a = 0; a < 8; a++) {
+                int64_t row = f->at[8 * c + a];
+                if (row < column)
                     continue;
-                int64_t s = slot(start, rows, row, column);
+                int64_t s = slot(f->start, f->rows, row, column);
                 if (s < 0) {
                     lost++;
                     continue;
                 }
-                const double *from = H + 144 * p + 12 * 3 * (m / 4) + 3 * (n / 4);
+                const double *k = f->K + 576 * c + 72 * a + 3 * b, *e = f->exact ? f->exact + 576 * c + 72 * a + 3 * b : 0;
+                double *to = f->values + 9 * s;
                 for (int i = 0; i < 3; i++)
                     for (int j = 0; j < 3; j++)
-                        values[9 * s + 3 * i + j] += both * from[12 * i + j];
+                        to[3 * i + j] += e ? e[24 * i + j] + f->mix * (k[24 * i + j] - e[24 * i + j]) : k[24 * i + j];
             }
         }
-    return lost;
+    atomic_fetch_add(&f->lost, lost);
 }
+
+static void pairs_filled(void *with, int me)
+{
+    filling *f = with;
+    int64_t lost = 0;
+    for (int64_t p = 0; p < f->count; p++)
+        for (int n = 0; n < 16; n++) {
+            int64_t column = f->at[4 * f->pairs[4 * p + n / 4] + n % 4];
+            if (column < 0 || column % f->threads != me)
+                continue;
+            double sn = f->share[4 * f->pairs[4 * p + n / 4] + n % 4];
+            if (sn == 0)
+                continue;
+            for (int m = 0; m < 16; m++) {
+                int64_t row = f->at[4 * f->pairs[4 * p + m / 4] + m % 4];
+                double both = sn * f->share[4 * f->pairs[4 * p + m / 4] + m % 4];
+                if (row < column || both == 0)
+                    continue;
+                int64_t s = slot(f->start, f->rows, row, column);
+                if (s < 0) {
+                    lost++;
+                    continue;
+                }
+                const double *k = f->K + 144 * p + 36 * (m / 4) + 3 * (n / 4),
+                             *e = f->exact ? f->exact + 144 * p + 36 * (m / 4) + 3 * (n / 4) : 0;
+                double *to = f->values + 9 * s;
+                for (int i = 0; i < 3; i++)
+                    for (int j = 0; j < 3; j++)
+                        to[3 * i + j] += both * (e ? e[12 * i + j] + f->mix * (k[12 * i + j] - e[12 * i + j]) : k[12 * i + j]);
+            }
+        }
+    atomic_fetch_add(&f->lost, lost);
+}
+
+/* adds the stiffness of cubes (24 x 24), or with `pairs` that of pairs of points (12 x 12) carried by four nodes each with
+   their shares; where there is an `exact` one, it and `mix` of what K has more. Returns how many blocks had no place. */
+int64_t gather(int threads, const double *K, const double *exact, double mix, const int64_t *pairs, const double *share,
+             const int64_t *at, int64_t count, const int64_t *start, const int64_t *rows, double *values)
+{
+    filling f = {K, exact, share, mix, pairs, at, start, rows, values, count};
+    threads = f.threads = taken_pool(count < 64 ? 1 : threads);
+    together(threads, pairs ? pairs_filled : cubes_filled, &f);
+    return atomic_load(&f.lost);
+}
+
+/* ---- the factor ---- */
 
 typedef void (*potrf_)(char *, int *, double *, int *, int *);
 typedef void (*trsm_)(char *, char *, char *, char *, int *, int *, double *, double *, int *, double *, int *);
@@ -1244,125 +1855,516 @@ typedef void (*syrk_)(char *, char *, int *, int *, double *, double *, int *, d
 typedef void (*gemm_)(char *, char *, int *, int *, int *, double *, double *, int *, double *, int *, double *, double *,
                       int *);
 
-/* Fronts in the order of elimination, each after its children: `first` their pivots (blocks), `bound` the later blocks
-   they reach, `panel` where the columns of each begin in L (by columns, pivots and then bound). `own`: the fronts to
-   work on; `update` holds what each leaves for its parent. Returns 0, or 1 + the front that is not positive. */
-int64_t factorize(const int64_t *own, int64_t count, const int64_t *first, const int64_t *reach, const int64_t *bound,
-                  const int64_t *children, const int64_t *child, const int64_t *panel, const int64_t *start,
-                  const int64_t *rows, const double *values, double *L, double **update, potrf_ potrf, trsm_ trsm,
-                  syrk_ syrk)
+typedef void (*trsv_)(char *, char *, char *, int *, double *, int *, double *, int *);
+typedef void (*gemv_)(char *, int *, int *, double *, double *, int *, double *, int *, double *, double *, int *);
+
+typedef struct {
+    const int64_t *first, *reach, *bound, *children, *child, *panel, *start, *rows;
+    const double *values;
+    double *L, **update;
+    const int64_t *branch, *branches; /* the fronts of the branches one after the other, and where each begins */
+    int64_t count, trunk;             /* how many branches; the fronts of the trunk follow them, so many */
+    potrf_ potrf;
+    trsm_ trsm;
+    syrk_ syrk;
+    gemm_ gemm;
+    meeting all;
+    atomic_llong failed;
+    /* the front of the trunk that is worked on */
+    double *P, *U;
+    int64_t **place, **end;
+} factoring;
+
+static double one = 1, minus = -1, zero = 0;
+
+/* where the rows of a child of front s stand in it, and where each run of them ends */
+static int placed(const factoring *f, int64_t s, int64_t from, int64_t **place, int64_t **end)
 {
-    double one = 1, minus = -1;
-    for (int64_t q = 0; q < count; q++) {
-        int64_t s = own[q], begin = first[s], pivots = first[s + 1] - begin, beyond = reach[s + 1] - reach[s];
-        const int64_t *later = bound + reach[s];
-        int n1 = (int)(3 * pivots), n2 = (int)(3 * beyond), tall = n1 + n2, info = 0;
-        double *P = L + panel[s], *U = n2 ? calloc((size_t)n2 * n2, sizeof *U) : 0;
-        if (n2 && !U)
-            return -1;
-        memset(P, 0, (size_t)tall * n1 * sizeof *P);
-        for (int64_t c = 0; c < pivots; c++) { /* the matrix's own blocks: rows and bound both rise */
-            int64_t k = 0;
-            for (int64_t b = start[begin + c]; b < start[begin + c + 1]; b++) {
-                int64_t row = rows[b], at;
-                if (row < begin + pivots)
-                    at = row - begin;
-                else {
-                    while (later[k] < row)
-                        k++;
-                    at = pivots + k;
-                }
-                for (int i = 0; i < 3; i++)
-                    for (int j = 0; j < 3; j++)
-                        P[(3 * c + j) * tall + 3 * at + i] = values[9 * b + 3 * i + j];
-            }
-        }
-        for (int64_t n = children[s]; n < children[s + 1]; n++) {
-            int64_t from = child[n], size = reach[from + 1] - reach[from], k = 0;
-            const int64_t *its = bound + reach[from];
-            double *V = update[from];
-            if (!size)
-                continue;
-            int64_t *place_ = malloc(size * sizeof *place_);
-            if (!place_)
-                return -1;
-            for (int64_t i = 0; i < size; i++) {
-                if (its[i] < begin + pivots)
-                    place_[i] = 3 * (its[i] - begin);
-                else {
-                    while (later[k] < its[i])
-                        k++;
-                    place_[i] = 3 * (pivots + k);
-                }
-            }
-            for (int64_t j = 0; j < size; j++)
-                for (int b = 0; b < 3; b++) {
-                    int64_t column = place_[j] + b;
-                    double *to = column < n1 ? P + column * tall : U + (column - n1) * n2 - n1;
-                    const double *source = V + (3 * j + b) * 3 * size;
-                    for (int64_t i = j; i < size; i++)
-                        for (int a = 0; a < 3; a++)
-                            to[place_[i] + a] += source[3 * i + a];
-                }
-            free(place_);
-            free(V);
-            update[from] = 0;
-        }
-        update[s] = U;
-        potrf("L", &n1, P, &tall, &info);
-        if (info)
-            return 1 + s;
-        if (n2) {
-            trsm("R", "L", "T", "N", &n2, &n1, &one, P, &tall, P + n1, &tall);
-            syrk("L", "N", &n2, &n1, &minus, P + n1, &tall, &one, U, &n2);
+    int64_t begin = f->first[s], pivots = f->first[s + 1] - begin, size = f->reach[from + 1] - f->reach[from], k = 0;
+    const int64_t *its = f->bound + f->reach[from], *later = f->bound + f->reach[s];
+    int64_t *p = malloc((2 * size + 1) * sizeof *p), *e = p + size;
+    if (!p)
+        return 0;
+    for (int64_t i = 0; i < size; i++) {
+        if (its[i] < begin + pivots)
+            p[i] = 3 * (its[i] - begin);
+        else {
+            while (later[k] < its[i])
+                k++;
+            p[i] = 3 * (pivots + k);
         }
     }
+    for (int64_t i = size - 1; i >= 0; i--)
+        e[i] = i + 1 < size && p[i + 1] == p[i] + 3 && (p[i] >= 3 * pivots) == (p[i + 1] >= 3 * pivots) ? e[i + 1] : i + 1;
+    *place = p;
+    *end = e;
+    return 1;
+}
+
+/* adds columns j0 to j1 (blocks) of what a child leaves to the front: those that are its pivots, or the others */
+static void added(const double *V, int64_t size, const int64_t *place, const int64_t *end, int64_t j0, int64_t j1,
+                  double *P, int64_t tall, double *U, int64_t n1, int64_t n2)
+{
+    for (int64_t j = j0; j < j1; j++)
+        for (int b = 0; b < 3; b++) {
+            int64_t column = place[j] + b;
+            double *to = column < n1 ? P + column * tall : U + (column - n1) * n2 - n1;
+            const double *from = V + (3 * j + b) * 3 * size;
+            for (int64_t i = j, over = b; i < size; i = end[i], over = 0) { /* nothing stands above the diagonal */
+                double *restrict t = to + place[i] + over;
+                const double *restrict v = from + 3 * i + over;
+                int64_t long_ = 3 * (end[i] - i) - over;
+                for (int64_t q = 0; q < long_; q++)
+                    t[q] += v[q];
+            }
+        }
+}
+
+static void own_blocks(const factoring *f, int64_t s, double *P, int64_t tall, int64_t c0, int64_t c1)
+{
+    int64_t begin = f->first[s], pivots = f->first[s + 1] - begin;
+    const int64_t *later = f->bound + f->reach[s];
+    memset(P + 3 * c0 * tall, 0, (size_t)(3 * (c1 - c0) * tall) * sizeof *P);
+    for (int64_t c = c0; c < c1; c++) {
+        int64_t k = 0;
+        for (int64_t b = f->start[begin + c]; b < f->start[begin + c + 1]; b++) {
+            int64_t row = f->rows[b], at;
+            if (row < begin + pivots)
+                at = row - begin;
+            else {
+                while (later[k] < row)
+                    k++;
+                at = pivots + k;
+            }
+            for (int i = 0; i < 3; i++)
+                for (int j = 0; j < 3; j++)
+                    P[(3 * c + j) * tall + 3 * at + i] = f->values[9 * b + 3 * i + j];
+        }
+    }
+}
+
+/* how many of a child's blocks are pivots of its parent */
+static int64_t inner(const int64_t *place, int64_t size, int64_t n1)
+{
+    int64_t j = 0;
+    while (j < size && place[j] < n1)
+        j++;
+    return j;
+}
+
+/* a front by one thread alone */
+static int alone(factoring *f, int64_t s)
+{
+    int64_t pivots = f->first[s + 1] - f->first[s], beyond = f->reach[s + 1] - f->reach[s];
+    int n1 = (int)(3 * pivots), n2 = (int)(3 * beyond), tall = n1 + n2, info = 0;
+    int64_t kids = f->children[s + 1] - f->children[s];
+    double *P = f->L + f->panel[s], *U = 0;
+    int64_t *place[kids + 1], *end[kids + 1];
+    own_blocks(f, s, P, tall, 0, pivots);
+    for (int64_t n = 0; n < kids; n++) {
+        int64_t from = f->child[f->children[s] + n], size = f->reach[from + 1] - f->reach[from];
+        place[n] = 0;
+        if (!size)
+            continue;
+        if (!placed(f, s, from, &place[n], &end[n]))
+            return -1;
+        added(f->update[from], size, place[n], end[n], 0, inner(place[n], size, n1), P, tall, 0, n1, n2);
+    }
+    f->potrf("L", &n1, P, &tall, &info);
+    if (info)
+        for (int64_t n = 0; n < kids; n++)
+            free(place[n]);
+    if (info)
+        return 1;
+    if (n2) {
+        U = take((size_t)n2 * n2);
+        if (!U)
+            return -1;
+        f->trsm("R", "L", "T", "N", &n2, &n1, &one, P, &tall, P + n1, &tall);
+        f->syrk("L", "N", &n2, &n1, &minus, P + n1, &tall, &zero, U, &n2);
+    }
+    for (int64_t n = 0; n < kids; n++) {
+        int64_t from = f->child[f->children[s] + n], size = f->reach[from + 1] - f->reach[from];
+        if (!size)
+            continue;
+        added(f->update[from], size, place[n], end[n], inner(place[n], size, n1), size, P, tall, U, n1, n2);
+        free(place[n]);
+        give(f->update[from]);
+        f->update[from] = 0;
+    }
+    f->update[s] = U;
     return 0;
 }
 
-void release(double **update, int64_t count)
+#define WIDE 128 /* columns of a panel */
+#define TILE 192
+
+static int least(int a, int b)
 {
-    for (int64_t s = 0; s < count; s++) {
-        free(update[s]);
-        update[s] = 0;
+    return a < b ? a : b;
+}
+
+/* a front of the trunk by all threads beside each other */
+static void shared(factoring *f, int64_t s, int me)
+{
+    meeting *m = &f->all;
+    int64_t pivots = f->first[s + 1] - f->first[s], beyond = f->reach[s + 1] - f->reach[s], c, k0 = f->children[s];
+    int n1 = (int)(3 * pivots), n2 = (int)(3 * beyond), tall = n1 + n2;
+    int64_t kids = f->children[s + 1] - k0;
+    double *P = f->L + f->panel[s];
+    if (!me) {
+        f->place = calloc(2 * (kids + 1), sizeof *f->place);
+        f->end = f->place + kids + 1;
+        for (int64_t n = 0; n < kids; n++) {
+            int64_t from = f->child[k0 + n];
+            if (f->reach[from + 1] > f->reach[from] && !placed(f, s, from, &f->place[n], &f->end[n]))
+                atomic_store(&f->failed, -1);
+        }
+        f->U = n2 ? take((size_t)n2 * n2) : 0;
+        if (n2 && !f->U)
+            atomic_store(&f->failed, -1);
+    }
+    meet(m);
+    if (atomic_load(&f->failed))
+        return;
+    while ((c = 16 * next(m)) < pivots)
+        own_blocks(f, s, P, tall, c, c + 16 < pivots ? c + 16 : pivots);
+    meet(m);
+    for (int64_t n = 0; n < kids; n++) { /* child by child, as two of them may add to the same column */
+        int64_t from = f->child[k0 + n], size = f->reach[from + 1] - f->reach[from];
+        if (!size)
+            continue;
+        int64_t in = inner(f->place[n], size, n1);
+        if (in) {
+            while ((c = 8 * next(m)) < in)
+                added(f->update[from], size, f->place[n], f->end[n], c, c + 8 < in ? c + 8 : in, P, tall, 0, n1, n2);
+            meet(m);
+        }
+    }
+    for (int k = 0; k < n1; k += WIDE) {
+        int wide = least(WIDE, n1 - k), below = tall - k - wide, info = 0;
+        double *D = P + (size_t)k * tall + k;
+        if (!me) {
+            f->potrf("L", &wide, D, &tall, &info);
+            if (info)
+                atomic_store(&f->failed, 1 + s);
+        }
+        meet(m);
+        if (atomic_load(&f->failed))
+            return;
+        if (!below)
+            break;
+        while ((c = TILE * next(m)) < below) {
+            int rows = least(TILE, below - (int)c);
+            f->trsm("R", "L", "T", "N", &rows, &wide, &one, D, &tall, D + wide + c, &tall);
+        }
+        meet(m);
+        int left = n1 - k - wide; /* columns of the panel still to come */
+        if (left <= 0)
+            continue;
+        int across = (left + WIDE - 1) / WIDE, down = (below + TILE - 1) / TILE;
+        while ((c = next(m)) < (int64_t)across * down) {
+            int j = (int)(c / down) * WIDE, i = (int)(c % down) * TILE;
+            int columns = least(WIDE, left - j), rows = least(TILE, below - i);
+            if (i + rows <= j)
+                continue;
+            f->gemm("N", "T", &rows, &columns, &wide, &minus, D + wide + i, &tall, D + wide + j, &tall, &one,
+                    D + (size_t)(wide + j) * tall + wide + i, &tall);
+        }
+        meet(m);
+    }
+    if (n2) {
+        double *A = P + n1, *U = f->U;
+        int tiles = (n2 + TILE - 1) / TILE;
+        while ((c = next(m)) < (int64_t)tiles * (tiles + 1) / 2) {
+            int row = 0;
+            while ((int64_t)(row + 1) * (row + 2) / 2 <= c)
+                row++;
+            int column = (int)(c - (int64_t)row * (row + 1) / 2), i = row * TILE, j = column * TILE;
+            int rows = least(TILE, n2 - i), columns = least(TILE, n2 - j);
+            if (row == column)
+                f->syrk("L", "N", &rows, &n1, &minus, A + i, &tall, &zero, U + (size_t)j * n2 + i, &n2);
+            else
+                f->gemm("N", "T", &rows, &columns, &n1, &minus, A + i, &tall, A + j, &tall, &zero,
+                        U + (size_t)j * n2 + i, &n2);
+        }
+        meet(m);
+        for (int64_t n = 0; n < kids; n++) {
+            int64_t from = f->child[k0 + n], size = f->reach[from + 1] - f->reach[from];
+            if (!size)
+                continue;
+            int64_t in = inner(f->place[n], size, n1), rest = size - in;
+            if (rest) {
+                while ((c = 8 * next(m)) < rest)
+                    added(f->update[from], size, f->place[n], f->end[n], in + c, in + (c + 8 < rest ? c + 8 : rest), P,
+                          tall, U, n1, n2);
+                meet(m);
+            }
+        }
+    }
+    if (!me) {
+        for (int64_t n = 0; n < kids; n++) {
+            int64_t from = f->child[k0 + n];
+            free(f->place[n]);
+            give(f->update[from]);
+            f->update[from] = 0;
+        }
+        free(f->place);
+        f->update[s] = f->U;
+    }
+    meet(m);
+}
+
+static void factored(void *with, int me)
+{
+    factoring *f = with;
+    int64_t b;
+    while ((b = next(&f->all)) < f->count && !atomic_load(&f->failed))
+        for (int64_t q = f->branches[b]; q < f->branches[b + 1]; q++) {
+            int bad = alone(f, f->branch[q]);
+            if (bad) {
+                atomic_store(&f->failed, bad < 0 ? -1 : 1 + f->branch[q]);
+                break;
+            }
+        }
+    meet(&f->all);
+    for (int64_t q = 0; q < f->trunk && !atomic_load(&f->failed); q++)
+        shared(f, f->branch[f->branches[f->count] + q], me);
+}
+
+/* The Cholesky factor by fronts (fronts.py). Returns 0, 1 + the front that is not positive, or -1 without memory. */
+int64_t factorize(int threads, int64_t fronts, const int64_t *first, const int64_t *reach, const int64_t *bound,
+               const int64_t *children, const int64_t *child, const int64_t *panel, const int64_t *start,
+               const int64_t *rows, const double *values, double *L, const int64_t *branch, const int64_t *branches,
+               int64_t count, int64_t trunk, void *potrf, void *trsm, void *syrk, void *gemm)
+{
+    factoring f = {first, reach, bound, children, child, panel, start, rows, values, L, calloc(fronts + 1, sizeof(double *)),
+                   branch, branches, count, trunk, (potrf_)potrf, (trsm_)trsm, (syrk_)syrk, (gemm_)gemm};
+    if (!f.update)
+        return -1;
+    threads = f.all.all = taken_pool(threads);
+    together(threads, factored, &f);
+    int64_t failed = atomic_load(&f.failed);
+    for (int64_t s = 0; s < fronts; s++)
+        give(f.update[s]);
+    free(f.update);
+    return failed;
+}
+
+/* ---- solves ---- */
+
+typedef struct {
+    int64_t fronts;
+    const int64_t *first, *reach, *bound, *panel, *branch, *branches, *compact; /* place of each node in the trunk, or -1 */
+    int64_t count, trunk, widest, inside; /* rows of the trunk's nodes */
+    const double *L;
+    double *x, *own; /* what the branches of each thread take off the trunk */
+    int64_t sides, long_;
+    int half;
+    trsm_ trsm;
+    gemm_ gemm;
+    trsv_ trsv;
+    gemv_ gemv;
+    meeting all;
+    double *held;
+    unsigned char *told; /* which sides each group has taken something off */
+    int *which, some;
+} solving;
+
+static int unit = 1;
+
+/* the sides that a front has something of, side by side in `near`: a push at a few nodes meets only the fronts above them */
+static int gathered(const solving *v, int64_t s, int n1, int *which, double *near)
+{
+    int many = 0;
+    for (int64_t k = 0; k < v->sides; k++) {
+        const double *y = v->x + k * v->long_ + 3 * v->first[s];
+        int some = 0;
+        for (int i = 0; i < n1 && !some; i++)
+            some = y[i] != 0;
+        if (some) {
+            memcpy(near + (size_t)many * n1, y, n1 * sizeof *y);
+            which[many++] = (int)k;
+        }
+    }
+    return many;
+}
+
+static void down(const solving *v, int64_t s, double *own, unsigned char *told, double *held)
+{
+    const int64_t *later = v->bound + v->reach[s];
+    int n1 = (int)(3 * (v->first[s + 1] - v->first[s])), n2 = (int)(3 * (v->reach[s + 1] - v->reach[s])), tall = n1 + n2;
+    int n = (int)v->long_, which[v->sides];
+    double *P = (double *)v->L + v->panel[s], *near = held + v->widest * v->sides;
+    int m = gathered(v, s, n1, which, near);
+    if (!m)
+        return;
+    if (m == 1)
+        v->trsv("L", "N", "N", &n1, P, &tall, near, &unit);
+    else
+        v->trsm("L", "L", "N", "N", &n1, &m, &one, P, &tall, near, &n1);
+    for (int k = 0; k < m; k++)
+        memcpy(v->x + (int64_t)which[k] * n + 3 * v->first[s], near + (size_t)k * n1, n1 * sizeof *near);
+    if (!n2)
+        return;
+    if (m == 1)
+        v->gemv("N", &n2, &n1, &one, P + n1, &tall, near, &unit, &zero, held, &unit);
+    else
+        v->gemm("N", "N", &n2, &m, &n1, &one, P + n1, &tall, near, &n1, &zero, held, &n2);
+    for (int64_t k = 0; k < m; k++) {
+        double *mine = own ? own + which[k] * v->inside : 0;
+        if (mine && !told[which[k]]) {
+            memset(mine, 0, (size_t)v->inside * sizeof *mine);
+            told[which[k]] = 1;
+        }
+        for (int64_t i = 0; i < n2 / 3; i++) {
+            int64_t at = v->compact[later[i]];
+            double *to = mine && at >= 0 ? mine + 3 * at : v->x + (int64_t)which[k] * n + 3 * later[i];
+            for (int a = 0; a < 3; a++)
+                to[a] -= held[k * n2 + 3 * i + a];
+        }
     }
 }
 
-/* L L^T x = b in place for as many `sides` as there are, one below the other, in the order of elimination. On the way down
-   a front that none of them has reached yet is passed over: a push at a few nodes meets only the fronts above them. With
-   `half` it ends there, at L^-1 b. */
-void substitute(int64_t count, const int64_t *first, const int64_t *reach, const int64_t *bound, const int64_t *panel,
-                double *L, double *x, int64_t sides, double *held, int half, trsm_ trsm, gemm_ gemm)
+static void up(const solving *v, int64_t s, double *held)
 {
-    double one = 1, minus = -1, zero = 0;
-    int m = (int)sides, n = (int)(3 * first[count]);
-    for (int back = 0; back < (half ? 1 : 2); back++)
-        for (int64_t q = 0; q < count; q++) {
-            int64_t s = back ? count - 1 - q : q;
-            const int64_t *later = bound + reach[s];
-            int n1 = (int)(3 * (first[s + 1] - first[s])), n2 = (int)(3 * (reach[s + 1] - reach[s])), tall = n1 + n2;
-            double *P = L + panel[s], *y = x + 3 * first[s];
+    const int64_t *later = v->bound + v->reach[s];
+    int n1 = (int)(3 * (v->first[s + 1] - v->first[s])), n2 = (int)(3 * (v->reach[s + 1] - v->reach[s])), tall = n1 + n2;
+    int m = (int)v->sides, n = (int)v->long_;
+    double *P = (double *)v->L + v->panel[s], *y = v->x + 3 * v->first[s];
+    for (int64_t k = 0; k < m; k++)
+        for (int64_t i = 0; i < n2 / 3; i++)
+            for (int a = 0; a < 3; a++)
+                held[k * n2 + 3 * i + a] = v->x[k * n + 3 * later[i] + a];
+    if (m == 1) {
+        if (n2)
+            v->gemv("T", &n2, &n1, &minus, P + n1, &tall, held, &unit, &one, y, &unit);
+        v->trsv("L", "T", "N", &n1, P, &tall, y, &unit);
+        return;
+    }
+    if (n2)
+        v->gemm("T", "N", &n1, &m, &n2, &minus, P + n1, &tall, held, &n2, &one, y, &n);
+    v->trsm("L", "L", "T", "N", &n1, &m, &one, P, &tall, y, &n);
+}
+
+/* Branches go down in so many groups, whatever the threads: what each takes off the trunk is added up group by group, so
+   that the last digits are the same however many threads there are and whoever is first. */
+#define GROUPS 6
+
+static void solved(void *with, int me)
+{
+    solving *v = with;
+    meeting *all = &v->all;
+    double *held = v->held + (int64_t)me * 2 * v->widest * v->sides;
+    int64_t b, m = v->sides, n = v->long_;
+    while ((b = next(all)) < (v->half < 0 ? 0 : GROUPS)) {
+        double *own = v->own + b * v->inside * m;
+        memset(v->told + b * m, 0, (size_t)m);
+        for (int64_t k = 0; k < v->count; k++) /* the greatest come first: to and fro over the groups */
+            if ((k / GROUPS % 2 ? GROUPS - 1 - k % GROUPS : k % GROUPS) == b)
+                for (int64_t q = v->branches[k]; q < v->branches[k + 1]; q++)
+                    down(v, v->branch[q], own, v->told + b * m, held);
+    }
+    meet(all);
+    const int64_t *trunk = v->branch + v->branches[v->count];
+    if (!me && v->half >= 0) {
+        for (int64_t q = 0, at = 0; q < v->trunk; q++) {
+            int64_t s = trunk[q], size = 3 * (v->first[s + 1] - v->first[s]);
+            for (int t = 0; t < GROUPS; t++)
+                for (int64_t k = 0; k < m; k++)
+                    for (int64_t i = 0; i < size && v->told[t * m + k]; i++)
+                        v->x[k * n + 3 * v->first[s] + i] += v->own[(t * m + k) * v->inside + at + i];
+            at += size;
+        }
+    }
+    meet(all);
+    for (int back = v->half < 0; back < (v->half > 0 ? 1 : 2); back++)
+        for (int64_t q = 0; q < v->trunk; q++) {
+            int64_t s = trunk[back ? v->trunk - 1 - q : q], c;
+            const int64_t *later = v->bound + v->reach[s];
+            int n1 = (int)(3 * (v->first[s + 1] - v->first[s])), n2 = (int)(3 * (v->reach[s + 1] - v->reach[s])),
+                tall = n1 + n2, sides = (int)m, ld = (int)n;
+            if ((int64_t)n1 * tall * m < 200000) { /* too little to share */
+                if (!me) {
+                    if (back)
+                        up(v, s, v->held);
+                    else
+                        down(v, s, 0, 0, v->held);
+                }
+                meet(all);
+                continue;
+            }
+            double *P = (double *)v->L + v->panel[s], *y = v->x + 3 * v->first[s], *shared_ = v->held;
             if (!back) {
-                int some = 0;
-                for (int64_t k = 0; k < m && !some; k++)
-                    for (int i = 0; i < n1 && !some; i++)
-                        some = y[k * n + i] != 0;
-                if (!some)
-                    continue;
-                trsm("L", "L", "N", "N", &n1, &m, &one, P, &tall, y, &n);
-                if (!n2)
-                    continue;
-                gemm("N", "N", &n2, &m, &n1, &one, P + n1, &tall, y, &n, &zero, held, &n2);
-                for (int64_t k = 0; k < m; k++)
-                    for (int64_t i = 0; i < n2; i++)
-                        x[k * n + 3 * later[i / 3] + i % 3] -= held[k * n2 + i];
+                double *near = shared_ + v->widest * m;
+                if (!me) {
+                    v->some = gathered(v, s, n1, v->which, near);
+                    if (v->some)
+                        v->trsm("L", "L", "N", "N", &n1, &v->some, &one, P, &tall, near, &n1);
+                    for (int k = 0; k < v->some; k++)
+                        memcpy(v->x + (int64_t)v->which[k] * n + 3 * v->first[s], near + (size_t)k * n1, n1 * sizeof *near);
+                }
+                meet(all);
+                while ((c = 256 * next(all)) < n2 && v->some) {
+                    int part = least(256, n2 - (int)c);
+                    v->gemm("N", "N", &part, &v->some, &n1, &one, P + n1 + c, &tall, near, &n1, &zero, shared_ + c, &n2);
+                }
+                meet(all);
+                if (!me)
+                    for (int64_t k = 0; k < v->some; k++)
+                        for (int64_t i = 0; i < n2 / 3; i++)
+                            for (int a = 0; a < 3; a++)
+                                v->x[v->which[k] * n + 3 * later[i] + a] -= shared_[k * n2 + 3 * i + a];
+                meet(all);
             } else {
-                for (int64_t k = 0; k < m; k++)
-                    for (int64_t i = 0; i < n2; i++)
-                        held[k * n2 + i] = x[k * n + 3 * later[i / 3] + i % 3];
+                if (!me)
+                    for (int64_t k = 0; k < m; k++)
+                        for (int64_t i = 0; i < n2 / 3; i++)
+                            for (int a = 0; a < 3; a++)
+                                shared_[k * n2 + 3 * i + a] = v->x[k * n + 3 * later[i] + a];
+                meet(all);
                 if (n2)
-                    gemm("T", "N", &n1, &m, &n2, &minus, P + n1, &tall, held, &n2, &one, y, &n);
-                trsm("L", "L", "T", "N", &n1, &m, &one, P, &tall, y, &n);
+                    while ((c = 48 * next(all)) < n1) {
+                        int part = least(48, n1 - (int)c);
+                        v->gemm("T", "N", &part, &sides, &n2, &minus, P + n1 + c * tall, &tall, shared_, &n2, &one, y + c,
+                                &ld);
+                    }
+                meet(all);
+                if (!me)
+                    v->trsm("L", "L", "T", "N", &n1, &sides, &one, P, &tall, y, &ld);
+                meet(all);
             }
         }
+    if (v->half > 0)
+        return;
+    while ((b = next(all)) < v->count)
+        for (int64_t q = v->branches[b + 1] - 1; q >= v->branches[b]; q--)
+            up(v, v->branch[q], held);
+}
+
+/* L L^T x = b in place, or with `half` above 0 only L x = b and below 0 only L^T x = b, for as many `sides` as there are,
+   one below the other. `widest`: no front has more rows of its own nodes nor of those it reaches. */
+int64_t substitute(int threads, int64_t fronts, const int64_t *first, const int64_t *reach, const int64_t *bound,
+              const int64_t *panel, const int64_t *branch, const int64_t *branches, const int64_t *compact, int64_t count,
+              int64_t trunk, int64_t widest, int64_t inside, const double *L, double *x, int64_t sides, int half,
+              void *trsm, void *gemm, void *trsv, void *gemv)
+{
+    double *own = take((size_t)(GROUPS * inside * sides + 1)), *held = take((size_t)(2 * threads * widest * sides + 1));
+    unsigned char told[GROUPS * sides];
+    int which[sides];
+    if (!own || !held)
+        return -1;
+    memset(told, 0, sizeof told);
+    threads = taken_pool(threads);
+    solving v = {fronts, first, reach, bound, panel, branch, branches, compact, count, trunk, widest, inside, L, x, 0, sides,
+                 3 * first[fronts], half, (trsm_)trsm, (gemm_)gemm, (trsv_)trsv, (gemv_)gemv};
+    v.all.all = threads;
+    v.own = own;
+    v.held = held;
+    v.told = told;
+    v.which = which;
+    together(threads, solved, &v);
+    give(v.own);
+    give(v.held);
+    return 0;
 }

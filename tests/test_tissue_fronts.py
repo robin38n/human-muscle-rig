@@ -49,6 +49,57 @@ def test_the_factor_solves_what_a_dense_matrix_does(compiled, monkeypatch):
         matrix.factorize()
 
 
+@pytest.mark.parametrize("compiled", [True, False])
+def test_the_half_ways_add_up_and_lead_on_to_the_answer(compiled, monkeypatch):
+    if not compiled:
+        monkeypatch.setattr(fronts, "_kernel", lambda name: None)
+    body, _, matrix, _ = _system((9, 4, 3))
+    matrix.factorize()
+    b = np.random.default_rng(6).normal(size=(3, *body.X.shape))
+    expected = matrix.solve_all(b[:1] - 2 * b[1:2] + b[2:])
+    first, second, third = (matrix.half(one[None]) for one in b)
+    kept = first.copy()
+    assert np.allclose(matrix.back(first - 2 * second + third), expected, atol=1e-12 * np.abs(expected).max())
+    assert np.array_equal(first, kept)
+
+
+def test_the_factor_and_its_answers_are_the_same_to_the_last_digit_however_many_threads_there_are(monkeypatch):
+    """A matrix that takes branches and a trunk: a run has to come out as the last one."""
+    if fronts._kernel("factorize") is None:
+        pytest.skip("needs a C compiler")
+    body, _, matrix, _ = _system((14, 11, 9))
+    assert matrix.total > 10 * fronts.ALONE and len(matrix.branches) > 3 and matrix.trunk > 1
+    b, found = np.random.default_rng(7).normal(size=(9, *body.X.shape)), []
+    b[4:] *= np.random.default_rng(8).random((5, len(body.X), 1)) < 0.01
+    for jobs in ("1", "3", "4"):
+        monkeypatch.setenv("PIPELINE_JOBS", jobs)
+        matrix.factorize()
+        found.append((matrix._lu.copy(), matrix.solve_all(b[:1]), matrix.solve_all(b), matrix.half(b)))
+    assert all(np.array_equal(a, b) for other in found[1:] for a, b in zip(found[0], other))
+
+
+@pytest.mark.parametrize("compiled", [True, False])
+def test_a_share_of_one_stiffness_and_the_rest_of_another_is_added(compiled, monkeypatch):
+    if not compiled:
+        monkeypatch.setattr(fronts, "_kernel", lambda name: None)
+    body, free, matrix, _ = _system((3, 3, 3))
+    rng = np.random.default_rng(9)
+    K, exact, H, sharp = (q + np.swapaxes(q, 1, 2) for q in (rng.normal(size=(n, k, k)) for n, k in (
+        (len(body.corners), 24), (len(body.corners), 24), (5, 12), (5, 12))))  # fmt: skip
+    pairs, nodes = rng.integers(0, len(body.X), (5, 4)), np.repeat(np.arange(len(body.X))[:, None], 4, 1)
+    shares, found = np.tile([1.0, 0, 0, 0], (len(body.X), 1)), []
+    for at_once in (True, False):
+        own = fronts.Matrix(free, [body.corners, pairs])
+        if at_once:
+            own.add_cells(body.corners, K, exact, 0.15)
+            own.add_pairs(pairs, H, nodes, shares, sharp, 0.15)
+        else:
+            own.add_cells(body.corners, exact + 0.15 * (K - exact))
+            own.add_pairs(pairs, sharp + 0.15 * (H - sharp), nodes, shares)
+        found.append(own.values)
+    assert np.allclose(*found, atol=1e-13 * np.abs(found[0]).max())
+
+
 def test_pairs_of_points_act_on_the_nodes_that_carry_them():
     body, free, matrix, _ = _system((3, 3, 3))
     rng = np.random.default_rng(3)

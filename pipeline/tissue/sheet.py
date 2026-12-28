@@ -63,7 +63,7 @@ class Sheet:
 
 def stretch(sheet, P, stiffness=True, project=True):
     """(energy, gradient (f, 3, 3), stiffness (f, 9, 9)) of the triangles for points P; the energy is infinite where one
-    has no area left."""
+    has no area left. With `project` None both stiffnesses, that without negative eigenvalues and the exact one."""
     F = sheet._gradient(P)
     C = np.swapaxes(F, 1, 2) @ F
     D = np.linalg.det(C)
@@ -88,10 +88,14 @@ def stretch(sheet, P, stiffness=True, project=True):
             grown = np.einsum("fij,fji->f", back, dC)[:, None, None]
             A[:, :, :, k, m] = dF - (dF @ back - F @ turned) / D[:, None, None] + S * grown
     A = A.reshape(-1, 6, 6)
-    if project:
-        A = law.positive(A)
-    K = np.einsum("f,fijkl,faj,fbl->faibk", scale, A.reshape(-1, 3, 2, 3, 2), N, N, optimize=True)
-    return energy, gradient, K.reshape(-1, 9, 9)
+
+    def carried(A):
+        K = np.einsum("f,fijkl,faj,fbl->faibk", scale, A.reshape(-1, 3, 2, 3, 2), N, N, optimize=True)
+        return K.reshape(-1, 9, 9)
+
+    if project is None:
+        return energy, gradient, (carried(law.positive(A)), carried(A))
+    return energy, gradient, carried(law.positive(A) if project else A)
 
 
 def _angles(x):
