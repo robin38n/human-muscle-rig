@@ -1423,11 +1423,22 @@ int64_t overlaps(int threads, const double *lowA, const double *highA, const int
         free(useB);
         return 0;
     }
-    for (q.cell = wide;; q.cell *= 1.25) { /* few cells for each box: to clear and to pass over the empty ones takes time */
+    const int64_t limit = 4 * activeB + 4096;
+    for (q.cell = wide;; q.cell *= 1.25) { /* coarsen before a dimension or their product can overflow */
         cells_ = 1;
-        for (int i = 0; i < 3; i++)
-            cells_ *= q.shape[i] = (int64_t)floor((q.end[i] - q.origin[i]) / q.cell) + 1;
-        if (cells_ <= 4 * activeB + 4096)
+        for (int i = 0; i < 3; i++) {
+            double span = (q.end[i] - q.origin[i]) / q.cell;
+            if (!isfinite(span)) {
+                free(useB);
+                return -1;
+            }
+            if (span >= limit / cells_) {
+                cells_ = 0;
+                break;
+            }
+            cells_ *= q.shape[i] = (int64_t)floor(span) + 1;
+        }
+        if (cells_)
             break;
     }
     q.start = calloc(cells_ + 2, sizeof *q.start);
@@ -1514,6 +1525,8 @@ int64_t overlaps(int threads, const double *lowA, const double *highA, const int
             if (!same) {
                 int64_t cur = 0;
                 for (int64_t g = 0; g < groups; g++) {
+                    if (!q.lists[g].count)
+                        continue;
                     memcpy(out + 2 * cur, q.lists[g].at, (size_t)q.lists[g].count * 2 * sizeof *out);
                     cur += q.lists[g].count;
                 }

@@ -128,7 +128,8 @@ class Region:
             outward = np.cross(corners[near, 1] - corners[near, 0], corners[near, 2] - corners[near, 0])
             across = np.einsum("ni,ni->n", outward, place - at[near])
             under = far < reach
-            under[under] = across[under] > facing * np.linalg.norm(outward[under], axis=1) * far[under]
+            if facing > -1:  # tight includes even a face pointing straight away
+                under[under] = across[under] > facing * np.linalg.norm(outward[under], axis=1) * far[under]
             under[~under] = measure.winding(at[near[~under]], W, G) > 0.5
             out[s.first_face[len(s.softs) + a] + near[under]] = True
         return out

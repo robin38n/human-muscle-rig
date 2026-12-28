@@ -119,18 +119,31 @@ def at_joints(on, P, found, gives=None, parted=None, tight=None):
     little (region.WIDER): the `parted` ones, and for flesh that `gives` (p,) the `tight` ones as well."""
     ours, theirs = on.edges[found[:, 0]], on.faces[found[:, 1]]
     edge = on.rigid[ours[:, 0]] > 0
-    at = np.where(edge[:, None], P[ours].mean(1), P[theirs].mean(1))
+    # An intersection can be a whole face away from its centre. crossings has excluded parallel edges.
+    p, q = P[ours[:, 0]], P[ours[:, 1]]
+    a, b, c = (P[theirs[:, i]] for i in range(3))
+    normal = np.cross(b - a, c - a)
+    along = ((a - p) * normal).sum(1) / ((q - p) * normal).sum(1)
+    at = p + along[:, None] * (q - p)
     bones = np.where(edge, on.body[ours[:, 0]], on.body[theirs[:, 0]])
     out, soft = np.zeros(len(found), bool), np.zeros(len(found), bool)
-    if tight is not None:
+    if tight is not None and gives is not None:
         soft = gives[ours].any(1) | gives[theirs].any(1)
     shuts = on.bare if parted is None else on.bare | parted
     for b in np.unique(bones[edge | (on.rigid[theirs[:, 0]] > 0)]):
         for faces, some in ((shuts, bones == b), (tight, (bones == b) & soft)):
             shut = on.faces[faces & (on.body[on.faces[:, 0]] == b)] if some.any() else ()
             if len(shut):
-                its = cKDTree(np.concatenate([P[np.unique(shut)], P[shut].mean(1)]))
-                out[some] |= its.query(at[some], distance_upper_bound=RIM)[0] < np.inf
+                # Bound each triangle by a ball, then measure to the triangle itself.
+                T = P[shut]
+                middle = T.mean(1)
+                radius = np.linalg.norm(T - middle[:, None], axis=2).max(1)
+                hits = cKDTree(at[some]).query_ball_point(middle, radius + RIM)
+                i = np.repeat(np.arange(len(T)), [len(h) for h in hits])
+                if len(i):
+                    j = np.flatnonzero(some)[np.concatenate(hits).astype(np.intp)]
+                    near = meshops.on_triangles(at[j], T[i])
+                    out[j[np.linalg.norm(near - at[j], axis=1) < RIM]] = True
     return out
 
 

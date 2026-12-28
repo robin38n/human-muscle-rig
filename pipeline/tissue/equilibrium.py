@@ -983,6 +983,8 @@ class System:
             self._held_again()
         if faces is not None:
             self.meet(faces, P)
+        else:
+            self.cover(np.zeros(len(self.on.faces), bool))
         J = cells.volumes(self.cells, x)[0][self.cells.volume > 0]
         if not np.isfinite(x).all() or J.min(initial=np.inf) <= 0:
             return "a tetrahedron is flat or inside out where it begins"
@@ -1014,6 +1016,7 @@ class System:
         if made is not None:
             self.cells.S, self.cells.a = made
         x, P = self.placed(T, x)
+        self.tight = None, None
         if why := self._unfit(x, P, shut and shut(T)):
             nothing = State(np.inf, None, None, None)
             yield s, x, self.report(x, P, nothing, s, False, why, 0, np.nan, np.nan, time.perf_counter())
@@ -1027,6 +1030,7 @@ class System:
             if abs(ends[0] - ahead) < 0.2 * step:
                 ahead = ends[0]
             T1, made = there(ahead)
+            bare = self.on.bare
             closed = shut(T1) if shut else None
             if shut and self.cover(self.on.bare | closed):
                 state = None
@@ -1035,6 +1039,7 @@ class System:
                 try:
                     self._factorized(state, x, P)
                 except fronts.NotPositive:
+                    self.cover(bare)
                     now, why = time.perf_counter(), "a body is held so little that it turns or slides as a whole"
                     yield s, x, self.report(x, P, state, s, False, why, 0, self.residual(state), np.nan, now)
                     return
@@ -1054,21 +1059,30 @@ class System:
                     break
             if shut and best[2] < 1 and best[2] * abs(ahead - s) < CREEPS * most:
                 if self._let_by(x, P, *best[:2], bow, shut(T1, "parted"), shut(T1, "tight")):
+                    self.cover(bare)
                     step, state = max(step, CREEPS * most), None
                     continue
+            move, D, share = best
             if WORTH <= best[2] < 1:  # as far as that goes, a little less far: nothing new is asked
                 near = s + sign * SHORT * best[2] * abs(ahead - s)
                 x2, d2, D2, bow2 = self._carried(there, s, near, x, P)
                 move2 = np.where(self.free[:, None], SHORT * best[2] * best[0], d2)
                 D2 = np.concatenate([(self.carry @ move2)[: self.soft_points], D2[self.soft_points :]])
+                T2, made2 = there(near)
+                if shut:
+                    closed = shut(T2)
+                    if self.cover(bare | closed):
+                        state = None
                 if self.allowed(x, move2, P, D2, bow2) >= 1:
                     ahead, x1, d, move, D, bow, share = near, x2, d2, move2, D2, bow2, 1.0
-                    T1, made = there(near)
-                    if shut:
-                        closed = shut(T1)
-                        self.cover(self.on.bare | closed)
+                    T1, made = T2, made2
+            blocked = share < 1
+            if blocked and self.cover(bare):
+                state = None
             if share >= 1:
-                before = self.cells.S, self.cells.a, self.on.bare, self.on.tied.copy(), self.by, self.out
+                before = self.cells.S, self.cells.a, self.on.tied.copy(), self.by, self.out
+                pressures, tight, through = self.pressures, self.tight, self.through
+                previous = getattr(load, "r", None)  # region.Taut remembers the length that made S and a
                 if made is not None:
                     self.cells.S, self.cells.a = made
                 asked, y = ahead == ends[0], x1 + (move - d)
@@ -1079,8 +1093,10 @@ class System:
                     parted = shut(T1, "parted") | closed
                     self._draw_out(self.points(y, T1), parted, LEAD)
                     self.passing = True
-                    y, report = self.settle(y, T1, ahead, STEPS, *PASSING)
-                    self.passing = False
+                    try:
+                        y, report = self.settle(y, T1, ahead, STEPS, *PASSING)
+                    finally:
+                        self.passing = False
                     P1 = self.points(y, T1)
                     self.uncover(parted, P1)
                     self._draw_out(P1, parted, LEAD)
@@ -1100,7 +1116,11 @@ class System:
                     # what barred a step is mostly a contact that had not begun: once it presses, the way is free again
                     step *= next(more for steps, more in GROWTH if report.steps <= steps)
                     continue
-                self.cells.S, self.cells.a, self.on.bare, self.on.tied, self.by, self.out = before
+                self.cells.S, self.cells.a, self.on.tied, self.by, self.out = before
+                self.on.bare, self.tight, self.through = bare, tight, through
+                self._hold(pressures)
+                if previous is not None:
+                    load.r = previous
                 self._last, self.on.looked = (None, None), None
                 share, why = 0.5, report.why
                 state = None  # the matrix is that of the place that did not settle
@@ -1109,25 +1129,28 @@ class System:
                 continue
             elif eased <= EASES:  # what is left of the forces may bar the way: some steps towards rest, then rest
                 how = (AFTER, *NEARLY) if eased == EASES else (EASING, *EASED)
+                pressures = self.pressures
                 y, report = self.settle(x, T, s, *how)
                 eased, tries, state = EASES if report.settled and eased < EASES else eased + 1, 0, None
                 if report.settled or eased <= EASES:
                     x, P = y, self.points(y, T)
                     continue
+                self._hold(pressures)
             step = abs(ahead - s) * max(0.25, min(0.8 * share, 0.5))
             last = step < LEAST * abs(stop - start)  # the way is barred, however little is asked
-            if (
-                yielding
-                and eased > EASES
-                and state is not None
-                and self._give_up(s, P, D, bow, 0.0 if last else CRUSHED)
-            ):
-                y, report = self.settle(x, T, s, AFTER, *NEARLY)
-                if report.settled:
-                    x, state, step = y, None, abs(ahead - s)
-                    P = self.points(x, T)
-                    continue
-                why = f"not at rest after a contact was given up: {report.why}"
+            if yielding and eased > EASES and blocked:
+                tied, pressures, given = self.on.tied.copy(), self.pressures, len(self.given)
+                if self._give_up(s, P, D, bow, 0.0 if last else CRUSHED):
+                    y, report = self.settle(x, T, s, AFTER, *NEARLY)
+                    state = None  # the factor is for the released contact, even on failure
+                    if report.settled:
+                        x, step = y, abs(ahead - s)
+                        P = self.points(x, T)
+                        continue
+                    del self.given[given:]
+                    self.on.tied, self._last, self.on.looked = tied, (None, None), None
+                    self._hold(pressures)
+                    why = f"not at rest after a contact was given up: {report.why}"
             if step < LEAST * abs(stop - start):
                 state = self.state(x, P, stiffness=False)
                 last = self.report(x, P, state, s, False, why, 0, self.residual(state), np.nan, time.perf_counter())
@@ -1221,7 +1244,7 @@ class System:
     def meet(self, faces, P):
         """The contact as it is where the points came to rest at P: without the closed `faces` (f,), and without those
         of bones that something passes through there, out of which it is drawn."""
-        self.on.bare = self.on.rigid[self.on.faces[:, 0]] > 0
+        self.cover(self.on.rigid[self.on.faces[:, 0]] > 0)
         self.uncover(faces, P)
         self._draw_out(P, faces)
 

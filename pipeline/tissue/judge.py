@@ -29,7 +29,9 @@ def _percentile(values, weight, share):
 def judge(own, place):
     """What one place is like: {name: number}, with the muscle or pair where it is worst."""
     s, names = own.system, own.names
-    s.begin(place.given)
+    # A release on the way may have been in a joint that is now open. Only permanent ties
+    # excuse a crossing here. Count the releases separately, at the place they were made.
+    s.begin()
     T = own.matrices(place.angles)
     s.cover(own.shut(T))
     P, count = s.points(place.x, T), len(s.softs) + len(s.bones)
