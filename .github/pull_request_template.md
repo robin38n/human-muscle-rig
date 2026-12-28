@@ -1,5 +1,11 @@
-<!-- What changes and why, in a few sentences. Does it close an issue: Closes #... -->
+## Description
 
-<!-- If one can see it: a picture before and after. -->
+<!-- What changes and why, in a few sentences. Closes #... -->
 
-**Made with:** <!-- the AI and its model, as Claude Opus 5.6, or: by hand -->
+## Changes
+
+<!-- Before and after, where one can see it. Nothing to show: delete this section. -->
+
+## Made with
+
+<!-- The AI and its model, as Claude Opus 5.6, or: by hand -->
