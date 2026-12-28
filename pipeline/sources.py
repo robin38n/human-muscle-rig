@@ -66,16 +66,6 @@ def fetch(name):
     return path
 
 
-def take_copies():
-    """Our copies of the files that are not cached, for a machine that starts from nothing time and again, as those of
-    GitHub do: the archive is slow, and its terms forbid heavy load."""
-    for src in SOURCES.values():
-        path = CACHE / "sources" / src["file"]
-        if not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            _download(src, COPIES + src["file"], path.with_suffix(path.suffix + ".copy")).rename(path)
-
-
 def _download(src, url, part):
     """`part` holding the whole verified file, on one connection."""
     have = part.stat().st_size if part.exists() else 0

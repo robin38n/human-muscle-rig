@@ -1,11 +1,12 @@
 """Checks on the figure on its equipment and the floor, read from dist/: anchors and props, and the stance."""
 
+import functools
 import itertools
 import pickle
 
 import numpy as np
 
-from .. import anchors, balance, limbs, masses, parallel, pose, props
+from .. import anchors, balance, limbs, masses, native, parallel, pose, props
 from ..paths import DIST
 from . import keep_worst
 from .files import FILES, _metadata, glb_clips
@@ -27,7 +28,7 @@ HOLD_LIMITS = {"miss": 0.005, "gap": 0.005, "sunk": 0.008, "pressed": 0.015, "lo
 # of a squat to thighs level on feet 30 degrees out lie 80 mm inside the feet's lines, of the examples' 70 mm, where
 # the knees fallen together lay 179 mm; `outside`, half a foot's width, puts the knee beyond the foot's outer edge
 STANCE_LIMITS = {"off": 0.005, "slide": 0.005, "roll": 3.0, "inside": 0.10, "outside": 0.05}
-TOUCH = balance.TOUCH
+TOUCH, UP = balance.TOUCH, np.array([0.0, 1.0, 0.0])
 
 
 def _note(worst, measure, value, where):
@@ -36,12 +37,18 @@ def _note(worst, measure, value, where):
         worst[measure] = (float(value), where)
 
 
+@functools.lru_cache(maxsize=8)
+def _beside(surface):
+    """The order of a surface's vertices in which neighbours lie beside each other (native.beside)."""
+    return native.beside(surface.it.V)
+
+
 def props_inside(closed, Q, shapes):
     """Where the solid of props lies inside a closed surface (pose.Surface) with its vertices at Q: [(id of the prop,
     metres, nearest vertex)] (`through`)."""
-    cores, box = {on: shape.cores() for on, shape in shapes.items()}, (Q.min(axis=0), Q.max(axis=0))
-    near = {on: c for on, c in cores.items() if any(meets(p.min(axis=0), p.max(axis=0), box) for p, _ in c)}
-    solid = Solid(Q, closed.faces) if near else None
+    cores = {on: shape.cores() for on, shape in shapes.items()}
+    solid = Solid(Q, closed.faces, _beside(pose.Own(closed))) if cores else None
+    near = {on: c for on, c in cores.items() if any(meets(p.min(axis=0), p.max(axis=0), solid.box) for p, _ in c)}
     return [(on, metres, v) for on, c in near.items() for metres, v in through(solid, c)]
 
 
@@ -283,10 +290,11 @@ class Feet:
             self.sides[side] = {
                 "heel": heel, "ball": ball, "shin": sk.index(f"shin{side}"), "foot": foot[0],
                 "across": limbs.across(sk, heel, ball),
-                "under": [np.concatenate(p) for p in zip(*under)], "sole": [np.concatenate(p) for p in zip(*sole)],
+                **{name: pose.Skinned(sk, *(np.concatenate(part) for part in zip(*picks)))
+                   for name, picks in (("under", under), ("sole", sole))},
             }  # fmt: skip
             # how far from each joint the foot's vertices lie at rest: none lies lower than a joint less that
-            V, joints, weights = self.sides[side]["sole"]
+            V, joints, weights = (getattr(self.sides[side]["sole"], name) for name in ("V", "joints", "weights"))
             reach = np.full(len(sk.names), -np.inf)
             for k in range(joints.shape[1]):
                 own = weights[:, k] > 0
@@ -313,10 +321,11 @@ class Feet:
             places = [j for name in others for j in self.named[name].region]
             feet = [self.sk.index(part + side) for side in sides for part in ("foot", "toes")]
             on = (W * np.isin(J, places)).sum(axis=1) > 0.5
-            self.resting[key] = on & ((W * np.isin(J, feet)).sum(axis=1) <= 0.5)
-        own = self.resting[key]
-        world = pose.world_matrices(self.sk, q, root)
-        P = pose.skin(V[own], J[own], W[own], pose.skin_matrices(self.sk, world))
+            own = on & ((W * np.isin(J, feet)).sum(axis=1) <= 0.5)
+            self.resting[key] = pose.Skinned(self.sk, V[own], J[own], W[own])
+        resting, world = self.resting[key], pose.world_matrices(self.sk, q, root)
+        matrices = pose.skin_matrices(self.sk, world)
+        P = resting.skinned(np.flatnonzero(resting.along(matrices, UP) < 2 * TOUCH), matrices)
         support = balance.hull(P[P[:, 1] < TOUCH][:, [0, 2]])
         return balance.inside(support, self.mass.centre(world)[[0, 2]]) < balance.MARGIN
 
@@ -340,10 +349,10 @@ class Feet:
         return {
             "heel": heel,
             "ball": ball,
-            "low": (pose.skin(*s["under"], matrices)[:, 1].min(), ball[1]),
+            "low": (s["under"].lowest(matrices, UP)[1], ball[1]),
             "roll": float(np.degrees(np.arcsin(min(1.0, abs(across[1]))))),
             "knee": float((world[s["shin"], :3, 3] - heel) @ normal),
-            "touch": float(pose.skin(*s["sole"], matrices)[:, 1].min()),
+            "touch": float(s["sole"].lowest(matrices, UP)[1]),
         }
 
 
@@ -613,12 +622,12 @@ THROUGH_STEP = 0.002
 
 class Solid:
     """A closed surface posed in one frame, to find the parts of lines that lie inside it: by the parity of the line's
-    crossings with it, counted from a point whose own side a ray straight up from it gives."""
+    crossings with it, counted from a point whose own side a ray straight up from it gives. `order`: native.beside of
+    its vertices, in this frame or in another."""
 
-    def __init__(self, V, F):
-        self.V, self.F = V, F
-        self.box = V.min(axis=0), V.max(axis=0)
-        self._tree = None
+    def __init__(self, V, F, order):
+        self.V, self.F, self.order = V, F, order
+        self.box = tuple(np.array([side(V[:, axis]) for axis in range(3)]) for side in (np.min, np.max))
 
     def near(self, low, high, faces=None):
         """The faces (of `faces`, indices into F) whose bounding boxes meet the box low-high."""
@@ -639,11 +648,8 @@ class Solid:
 
     def depth(self, X):
         """(metres to the surface, nearest vertex) of points X (k, 3)."""
-        if self._tree is None:
-            from scipy.spatial import cKDTree
-
-            self._tree = cKDTree(self.V)
-        reach, nearest = self._tree.query(X)
+        nearest = native.nearest(self.V, self.order, X, np.inf)
+        reach = np.linalg.norm(X - self.V[nearest], axis=1)
         F = self.F[self.near(X.min(axis=0) - reach.max(), X.max(axis=0) + reach.max())]
         A, B, C = (self.V[F[:, k]] for k in range(3))
         chunk = max(1, 100_000 // len(F))  # points at a time, to keep the arrays of point and triangle small

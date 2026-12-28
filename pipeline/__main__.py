@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 def main():
     parser = argparse.ArgumentParser(prog="pipeline")
     stages = ["fetch", "geometry", "preview", "render", "build", "verify", "all", "motion", "space", "closeups"]
-    stages += ["carry", "record", "report", "status", "test"]
+    stages += ["carry", "record", "status", "test"]
     parser.add_argument("stage", choices=stages)
     parser.add_argument(
         "path",
@@ -38,18 +38,12 @@ def main():
         help="all, verify: skip measuring per-example record values (build/verify/values.json)",
     )
     parser.add_argument("--json", action="store_true", dest="as_json", help="status: emit machine-readable JSON")
-    parser.add_argument("--copies", action="store_true", help="fetch: from our copies at GitHub, not from the archive")
-    parser.add_argument(
-        "--keep",
-        action="store_true",
-        help="report: put aside what the last run found, for the next one to compare with",
-    )
     parser.add_argument("--name", default="preview")
     parser.add_argument("--fresh", action="store_true", help="ignore results in build/ kept for unchanged inputs")
     parser.add_argument("--jobs", type=int, help="worker processes (default: PIPELINE_JOBS, or half the cores)")
     parser.add_argument(
         "--body",
-        help="the body to work on: male (default) or female, each with folders of its own; all, report: also both",
+        help="the body to work on: male (default) or female, each with folders of its own; all: also both, in turn",
     )
     parser.add_argument("--limb", action="append", choices=["arm", "leg", "trunk"], help="space: a limb (default all)")
     parser.add_argument("--level", choices=["easy", "limit"], help="space: one level of the limits (default both)")
@@ -58,11 +52,6 @@ def main():
         "--blender",
         action="store_true",
         help="all, verify: also run the Blender checks (reference renders, glTF import); motion, space: render",
-    )
-    parser.add_argument(
-        "--no-renders",
-        action="store_true",
-        help="all: of the Blender checks the import alone, not the renders, which take minutes without a graphics card",
     )
     args = parser.parse_args()
     if args.stage in ("motion", "carry"):
@@ -73,8 +62,8 @@ def main():
         if args.path:
             parser.error(f"{args.stage} takes no positional path argument")
         args.path = None
-    if args.body == "both" and args.stage not in ("all", "report"):
-        parser.error("--body both goes with the stages all and report")
+    if args.body == "both" and args.stage != "all":
+        parser.error("--body both goes with the stage all")
     if args.body and args.body != "both":
         os.environ["PIPELINE_BODY"] = args.body  # before anything imports paths.py; the processes started inherit it
     if args.jobs:
@@ -84,11 +73,6 @@ def main():
 
         kept.fresh = time.time_ns()  # what was kept before is made anew, here and in the processes this run starts
         os.environ[kept.FRESH] = str(kept.fresh)
-    if args.stage == "report":  # reads what the last run left and writes only build/report/: no turn in the lock
-        from . import report
-        from .paths import BODIES, BODY
-
-        return (report.keep if args.keep else report.run)(BODIES if args.body == "both" else [BODY])
     if args.body == "both":
         return _both([a for a in sys.argv[1:] if a != "--fresh"])  # their environment says since when
     if args.stage == "status":  # read-only cache overview: takes no turn in the lock
@@ -160,8 +144,6 @@ def _run(args):
     if args.stage == "fetch":
         from . import sources
 
-        if args.copies:
-            sources.take_copies()
         for name in sources.SOURCES:
             print(sources.fetch(name))
     elif args.stage == "geometry":
@@ -217,8 +199,7 @@ def _all(args, used):
         release = release or timing.timed("models", stages.release)
         return release
 
-    draws = args.blender and not args.no_renders
-    redraw, recheck = stages.why("render", draws), stages.why("verify", args.blender)
+    redraw, recheck = stages.why("render", args.blender), stages.why("verify", args.blender)
     fast_mode = args.no_runtime or args.no_record or bool(args.only)
     need_runtime = not args.no_runtime
     if need_runtime and args.only:
@@ -255,7 +236,7 @@ def _all(args, used):
             print("runtime checks skipped (--no-runtime)")
         if not redraw:
             print("renders unchanged: reusing build/renders/blender/")
-        elif draws:  # Blender checks only now and then, and before work is done
+        elif args.blender:  # Blender checks only now and then, and before work is done
             beside.append(pool.submit(drawing))
         else:
             print(f"render: running it ({redraw})")

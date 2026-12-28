@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pipeline import contact, geometry, kept, render, runtime, stages, trace, verify
+from pipeline import contact, geometry, kept, runtime, stages, trace, verify
 from pipeline.__main__ import _all, main
 from tests.test_trace import edit
 
@@ -191,11 +191,10 @@ def whole_run(monkeypatch):
     monkeypatch.setattr(runtime, "realitykit", lambda log: None)
     monkeypatch.setattr(contact, "run", lambda: did.append("contact sheets"))
 
-    def run(draw, judge, **asked):
+    def run(draw, judge):
         monkeypatch.setattr(stages, "render", draw)
         monkeypatch.setattr(verify, "run", lambda rendered, **_: judge(rendered))
-        asked = dict(blender=True, no_renders=False, no_runtime=False, no_record=False, only=None) | asked
-        _all(SimpleNamespace(**asked), None)
+        _all(SimpleNamespace(blender=True, no_runtime=False, no_record=False, only=None), None)
 
     return run, did
 
@@ -226,14 +225,6 @@ def test_renders_that_cannot_be_made_fail_the_run_though_no_check_waited_for_the
     with pytest.raises(SystemExit, match="could not be made"):
         run(draw, lambda rendered: None)
     assert not did
-
-
-def test_without_the_renders_blender_draws_nothing_and_takes_old_ones_away(whole_run, monkeypatch):
-    run, did = whole_run
-    monkeypatch.setattr(stages, "release", lambda: None)
-    monkeypatch.setattr(render, "run", lambda release, draw: did.append(f"drawn: {draw}"))
-    run(lambda: did.append("drawn"), lambda rendered: rendered(), no_renders=True)
-    assert did == ["drawn: False", "render kept", "contact sheets", "verify kept"]
 
 
 def test_listing_what_a_stamp_names_is_no_input_of_the_work_that_lists_it():

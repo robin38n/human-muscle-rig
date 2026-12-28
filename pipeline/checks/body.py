@@ -129,7 +129,7 @@ class Faces:
         self.F = np.asfortranarray(surface.faces[order])
         ends = np.searchsorted(lead[order], np.arange(len(m.skeleton.names) + 1))
         self.carried = [(j, slice(a, b)) for j, (a, b) in enumerate(zip(ends, ends[1:])) if a < b]
-        self.cell = surface.cell[self.F[:, 0]]
+        self.lead, self.cell = lead[order].astype(np.int64), surface.cell[self.F[:, 0]].astype(np.int64)
         corners = _corners(surface.V, self.F)
         self.normals = np.array(_across(*corners))
         area = np.sqrt(_dot(self.normals, self.normals)) / 2
@@ -181,19 +181,32 @@ class Faces:
     def judged(self, P, matrices):
         """Of a frame with the vertices at P and these skin matrices, per face whether it is distorted and whether it
         has flipped, and the volume change of every structure (cell)."""
+        distorted, flipped, enclosed = (self._compared if native.folded() else self._compared_by_numpy)(P, matrices)
+        volume = dict(zip(self.solids, (enclosed[list(self.solids)] / self.volume).tolist()))
+        low, high = min(volume.values()) + TIE, max(volume.values()) - TIE
+        for c in [c for c, v in volume.items() if v <= low or v >= high]:
+            own, faces, at_rest = self.solids[c]
+            volume[c] = float(self._volume(self.surface.skinned(own, matrices), faces) / at_rest)
+        return distorted, flipped, volume
+
+    def _compared(self, P, matrices):
+        """Per face whether it is distorted and whether it has flipped, and six times what each cell's enclose."""
+        distorted, flipped = np.empty((2, len(self.F)), bool)
+        middle, enclosed = np.empty((len(self.count), 3)), np.empty(len(self.count))
+        P, turns = np.ascontiguousarray(P), np.ascontiguousarray(matrices[:, :3, :3])
+        at_rest = self.normals, self.area, self.counted, self.lead, self.cell
+        native.folded()(P, self.F, len(self.F), *at_rest, turns, *STRETCH_LIMIT, self.count, len(self.count),
+                        distorted, flipped, middle, enclosed)  # fmt: skip
+        return distorted, flipped, enclosed
+
+    def _compared_by_numpy(self, P, matrices):
         corners = _corners(P, self.F)
         distorted, flipped, n = self._folded(corners, matrices)
         middle = [
             (np.bincount(self.cell, a + b + c) / self.count)[self.cell] for a, b, c in zip(*corners)
         ]  # as _volumes
         inside = _dot([a - m for a, m in zip(corners[0], middle)], n)
-        volume = np.bincount(self.cell, inside)[list(self.solids)] / self.volume
-        volume = dict(zip(self.solids, volume.tolist()))
-        low, high = min(volume.values()) + TIE, max(volume.values()) - TIE
-        for c in [c for c, v in volume.items() if v <= low or v >= high]:
-            own, faces, at_rest = self.solids[c]
-            volume[c] = float(self._volume(self.surface.skinned(own, matrices), faces) / at_rest)
-        return distorted, flipped, volume
+        return distorted, flipped, np.bincount(self.cell, inside)
 
     def __call__(self, stack):
         """`judged` of each frame of a stack of skin matrices (F, J, 4, 4)."""
@@ -452,6 +465,7 @@ class Limbs:
         self.trunk = near = np.flatnonzero(trunk & of_trunk)
         self.order = native.beside(V[near])
         self.points, part = np.concatenate(points), np.concatenate(part)
+        self.turn = native.beside(V[self.points])
         self.parts = {name: part == name for name in LIMB_LIMITS}
         own = np.concatenate([near, self.points])  # the trunk's vertices, then the limbs'
         self.moving = pose.Skinned(sk, V[own], joints[own], weights[own])
@@ -477,9 +491,9 @@ class Limbs:
         return M, np.einsum("nij,nj->ni", M[:, :3, :3], self.surface.V[vertices]) + M[:, :3, 3]
 
     def _depth(self, P, matrices):
-        at, P = np.ascontiguousarray(P[: len(self.trunk)]), P[len(self.trunk) :]
+        at, P = P[: len(self.trunk)], P[len(self.trunk) :]
         out = np.zeros(len(P))
-        nearest = native.nearest(at, self.order, P, self.reach)
+        nearest = native.nearest(at, self.order, P, self.reach, self.turn)
         close = np.flatnonzero(nearest >= 0)
         nearest = nearest[close]
         # back into the rest pose by the skinning of the trunk's vertex, whose own place it keeps
@@ -548,7 +562,23 @@ def check_limbs(m, clips, motion, limbs=None, values=None):
 def _come_through(P, faces, U, below):
     """For each of the faces of a muscle, of points P (frames, n, 3), how many looks of an app's views meet it from
     outside in every frame, and how many of those meet a face of what it lies on (`below`, of points U) at most THROUGH
-    metres before it. The frames of a block go through each step at once: a step for each held up the other threads."""
+    metres before it."""
+    if (count := native.through()) is None:
+        return _come_through_by_numpy(P, faces, U, below)
+    looks, late = np.zeros((2, len(P), len(faces)), np.int64)
+    P, U = (np.ascontiguousarray(X.transpose(0, 2, 1)) for X in (P, U))
+    faces, below = (np.ascontiguousarray(F, np.int64) for F in (faces, below))
+    for direction in rays.DIRECTIONS[rays.VIEWED]:
+        axes = rays.across(direction, LOOKS)
+        own, under = axes @ P, axes @ U
+        count(len(P), own, own.shape[2], faces, len(faces), under, under.shape[2], below, len(below), THROUGH * 1e7,
+              looks, late)  # fmt: skip
+    return looks, late
+
+
+def _come_through_by_numpy(P, faces, U, below):
+    """`_come_through` where nothing compiles. The frames of a block go through each step at once: a step for each held
+    up the other threads."""
     frames = len(P)
 
     def corners(X, F):
@@ -622,8 +652,8 @@ class Lying:
             return np.flatnonzero(np.isin(cell, here))
 
         self.skeleton = m.skeleton
-        # (name, its points, what it lies on; which of the points are its inner side, metres between the two at rest;
-        # its faces that show at rest and those of what it lies on, or None)
+        # (name, its points, what it lies on, the order of that (native.beside); which of the points are its inner
+        # side, metres between the two at rest; its faces that show at rest and those of what it lies on, or None)
         self.muscles = []
         for name, spec in m.skeleton.config["binding"].get("laid", {}).get("sheets", {}).items():
             if "poses" in spec or name in COVERED:  # the first are not laid by the arm
@@ -646,7 +676,8 @@ class Lying:
                     P, on = (V[k][None] - m.skeleton.positions[m.skeleton.index("spine_05")] for k in (own, under))
                     shows = faces[_come_through(P, faces, on, below)[1][0] == 0], below
                 moving = [pose.Skinned(m.skeleton, V[k], joints[k], weights[k]) for k in (own, under)]
-                self.muscles.append((f"{name}_{side}", *moving, np.flatnonzero(inner), away[inner], shows))
+                order = native.beside(V[under])
+                self.muscles.append((f"{name}_{side}", *moving, order, np.flatnonzero(inner), away[inner], shows))
 
     def raised(self, stack, side):
         """Per frame whether the arm of a side points up from its shoulder, as the trunk stands."""
@@ -658,17 +689,15 @@ class Lying:
     def __call__(self, stack):
         """Per frame of a stack of skin matrices (F, J, 4, 4): (the greatest share of one that stands off, its name) and
         (the greatest share of the looks at one that meet what it lies on first, its name)."""
-        from scipy.spatial import cKDTree
-
         worst = [[(0.0, ""), (0.0, "")] for _ in stack]
-        for name, own, under, inner, away, shows in self.muscles:
+        for name, own, under, order, inner, away, shows in self.muscles:
             off = np.where(self.raised(stack, name[-1]), *OFF)
             trunk = self.skeleton.index("spine_05")
             turns, places = stack[:, trunk, :3, :3], stack[:, trunk, :3] @ [*self.skeleton.positions[trunk], 1.0]
             shares, stood = np.zeros((2, len(stack))), []
             for f, (P, on) in enumerate(zip(own.each(stack), under.each(stack))):
-                tree = cKDTree(np.ascontiguousarray(on), leafsize=32, balanced_tree=False, compact_nodes=False)
-                shares[0, f] = (tree.query(P[inner])[0] - away > off[f]).mean()
+                apart = P[inner] - on[native.nearest(on, order, P[inner], np.inf)]
+                shares[0, f] = (np.linalg.norm(apart, axis=1) - away > off[f]).mean()
                 if shows:  # the looks go round the trunk as if it stood, however and wherever the body lies
                     stood.append(((P - places[f]) @ turns[f], (on - places[f]) @ turns[f]))
             for part in parallel.runs(len(stood), max(parallel.BLOCK // len(shows[1]), 1)) if stood else ():

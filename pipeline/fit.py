@@ -55,9 +55,22 @@ def compose(axes, theta):
 
 def off(axes, q, theta):
     """What is left between the rotation of `theta` and q or -q, whichever is nearer."""
-    c = compose(axes, theta)
-    sign = math.copysign(1.0, _dot(c, q) or 1.0)
-    return [a - sign * b for a, b in zip(c, q)]
+    a, b, c, d = compose(axes, theta)
+    x, y, z, w = q
+    if a * x + b * y + c * z + d * w < 0:
+        return [a + x, b + y, c + z, d + w]
+    return [a - x, b - y, c - z, d - w]
+
+
+def least(axes, q):
+    """The least length of `off` over all angles about two axes: a composed rotation goes with the cosine and the sine
+    of half of each angle, so how far it goes with q is at most the larger singular value of a matrix of two by two."""
+    first, second = ((*axis, 0.0) for axis in axes)
+    (a, b), (c, d) = (
+        [sum(x * y for x, y in zip(q, multiply(left, right))) for right in (IDENTITY, second)]
+        for left in (IDENTITY, first)
+    )
+    return math.sqrt(max(0.0, 2 - math.hypot(a + d, b - c) - math.hypot(a - d, b + c)))
 
 
 def _dot(a, b):
@@ -116,11 +129,11 @@ def _within(uf, s, V, radius, alpha):
 def angles(axes, q, seed):
     """Angles (degrees) about `axes` from `seed` at which the composed rotation comes nearest to the quaternion q."""
     theta = [float(x) for x in seed]
-    f = off(axes, q, theta)
+    f = np.array(off(axes, q, theta))
     cost, radius, alpha = 0.5 * _dot(f, f), norm(theta) or 1.0, 0.0
     tried, most = 1, 100 * len(theta)
     while True:
-        J = _slopes(axes, q, theta, f)
+        J = _slopes(axes, q, theta, f.tolist())
         g = J.T.dot(f)
         if np.abs(g).max() < TOLERANCE or tried == most:
             return theta
@@ -131,7 +144,7 @@ def angles(axes, q, seed):
             Js = J.dot(step)
             expected = -(0.5 * _dot(Js, Js) + _dot(step, g))
             new = [x + d for x, d in zip(theta, step.tolist())]
-            f_new = off(axes, q, new)
+            f_new = np.array(off(axes, q, new))
             tried += 1
             length = norm(step)
             cost_new = 0.5 * _dot(f_new, f_new)

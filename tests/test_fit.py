@@ -24,6 +24,25 @@ def test_a_fit_ends_on_the_bits_that_scipys_least_squares_ends_on():
         assert fit.angles(axes, q, seed) == found.x.tolist()
 
 
+def test_no_angles_about_two_axes_leave_less_than_the_least_and_the_best_of_them_leave_that():
+    rng = np.random.default_rng(2)
+    for axes, q, _ in [p for p in problems(120) if len(p[0]) == 2]:
+        some = [fit.norm(fit.off(axes, q, theta)) for theta in rng.uniform(-180, 180, (200, 2)).tolist()]
+        best = min(fit.norm(fit.off(axes, q, fit.angles(axes, q, seed))) for seed in ((0, 0), (90, 0), (0, 90)))
+        assert min(some) > fit.least(axes, q) - 1e-9 and best == pytest.approx(fit.least(axes, q), abs=1e-7)
+
+
+def test_a_rotation_that_two_axes_do_not_make_is_read_from_the_seed_that_all_of_them_would_pick(monkeypatch):
+    rng = np.random.default_rng(3)
+    axes = {"flexion": np.array([1.0, 0.0, 0.0]), "rotation": np.array([0.0, 0.8, 0.6])}
+    near = [pose.qmul(pose.quat((1, 0, 0), a), pose.quat((0, 0, 1), b)) for a, b in rng.uniform(-60, 60, (20, 2))]
+    found = [pose.decompose(axes, q) for q in near]
+    pose._decomposed.cache_clear()
+    monkeypatch.setattr(fit, "least", lambda axes, q: 0.0)  # which looks at every seed
+    assert found == [pose.decompose(axes, q) for q in near]
+    pose._decomposed.cache_clear()
+
+
 def test_the_rotation_composed_on_plain_numbers_is_that_of_the_poses():
     for axes, _, seed in problems(40):
         out = pose.IDENTITY

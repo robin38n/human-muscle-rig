@@ -1,52 +1,5 @@
 {
  "examples": {
-  "arms abduction 120": {
-   "full": {
-    "raised_armpit": 7.6e-05,
-    "raised_creased": 0.050305,
-    "raised_open": 0.000112
-   }
-  },
-  "arms abduction 150 rotation 45": {
-   "full": {
-    "raised_armpit": 0.000124,
-    "raised_creased": 0.067845,
-    "raised_open": 4.8e-05
-   }
-  },
-  "arms abduction 170 rotation 55": {
-   "full": {
-    "raised_armpit": 6.8e-05,
-    "raised_creased": 0.070279,
-    "raised_open": 2.8e-05
-   }
-  },
-  "arms as in a hang": {
-   "full": {
-    "raised_armpit": 4e-05
-   }
-  },
-  "arms flexion 120": {
-   "full": {
-    "raised_armpit": 2.4e-05,
-    "raised_creased": 0.042794,
-    "raised_open": 0.000112
-   }
-  },
-  "arms flexion 150": {
-   "full": {
-    "raised_armpit": 1.2e-05,
-    "raised_creased": 0.059293,
-    "raised_open": 6.4e-05
-   }
-  },
-  "arms flexion 180": {
-   "full": {
-    "raised_armpit": 2.8e-05,
-    "raised_creased": 0.07551,
-    "raised_open": 6.4e-05
-   }
-  },
   "clip chin_up": {
    "full": {
     "balance_held": -0.060226,
