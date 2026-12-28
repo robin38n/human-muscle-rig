@@ -127,9 +127,18 @@ class Figure:
         return {props.FLOOR: None, **{name: p for name, p in props_ if p.kind not in ("ring", "band")}}
 
 
-def _off(prop, P):
-    """Metres from points to a prop, or to the floor (None); negative inside."""
-    return P[:, 1] if prop is None else prop.distance(P)
+def _off(prop, P, near=None):
+    """Metres from points to a prop, or to the floor (None); negative inside. `near`: worked out only for the points in
+    the box so many metres round the prop; the others are farther off than that and count as infinitely far."""
+    if prop is None:
+        return P[:, 1]
+    if near is None:
+        return prop.distance(P)
+    (low, high), more = prop.bounds(), near + prop.radius  # a bent bar's curve ends in a dome beyond them
+    close = np.flatnonzero(((P > low - more) & (P < high + more)).all(axis=1))
+    out = np.full(len(P), np.inf)
+    out[close] = prop.distance(P[close])
+    return out
 
 
 @dataclass
@@ -176,7 +185,7 @@ def _stands(figure, world, solids):
     for prop in solids.values():
         if prop is None or prop.kind == "box":
             top = 0.0 if prop is None else prop.at[1] + prop.half[1]
-            under |= (np.abs(_off(prop, P)) < balance.TOUCH) & (P[:, 1] > top - balance.TOUCH)
+            under |= (np.abs(_off(prop, P, balance.TOUCH)) < balance.TOUCH) & (P[:, 1] > top - balance.TOUCH)
     at = figure.mass.centre(world)[[0, 2]]
     return (at, *balance.within(P[under][:, [0, 2]], at)) if np.any(under) else None
 
@@ -227,7 +236,7 @@ def touches(him, poses, clips, keyed):
             (a.name, b.name, a.point(world) - b.point(world)) for a, b in anchors.touches(hold, motion.anchors)
         ]
         for on, prop in solids.items():
-            d = _off(prop, P)
+            d = _off(prop, P, NEAR)
             near = np.flatnonzero(d < NEAR)
             few = _few(him, P, d, near)
             touch.near[on] = dict(zip(near.tolist(), d[near].tolist()))
@@ -374,16 +383,16 @@ class Fit:
         angles, q = self._composed(x)
         return self.her.motion.driven(angles, q), angles
 
-    def placed(self, touch, q, own):
-        """Joint world matrices where a touch has the figure, its root turned and moved by `own` from the male's."""
-        q = q.copy()
-        q[0] = pose.qmul(_turn(own[:3]), touch.turn)
-        return pose.world_matrices(self.her.sk, q, self.size * touch.hip + own[3:] - self.her.sk.offsets[0])
+    def placed(self, touch, qs, owns):
+        """Joint world matrices (n, J, 4, 4) where a touch has the figure with the rotations `qs` (n, J, 4), its root
+        turned and moved by `owns` (n, 6) from the male's: all at once."""
+        qs, roots = np.array(qs), self.size * touch.hip + np.array(owns)[:, 3:] - self.her.sk.offsets[0]
+        qs[:, 0] = [pose.qmul(_turn(own[:3]), touch.turn) for own in owns]
+        return pose.world_matrices(self.her.sk, qs, roots)
 
-    def rows(self, k, q, own):
-        """The residuals of one touch."""
+    def rows(self, k, world, own):
+        """The residuals of one touch with the figure's joints at `world`, where `own` moved its root."""
         touch, named = self.seen[k], self.her.motion.anchors
-        world = self.placed(touch, q, own)
 
         def at(name):
             return named[name].point(world)
@@ -446,39 +455,40 @@ class Fit:
         def owns(x):
             return x[n:].reshape(count, 6)
 
-        def parts(q, x):
-            return [self.rows(k, q, own) for k, own in enumerate(owns(x))]
+        def parts(qs, x):
+            """The residuals of every touch, for each of the rotations `qs`."""
+            worlds = [self.placed(t, qs, np.tile(own, (len(qs), 1))) for t, own in zip(self.seen, owns(x))]
+            return [[self.rows(k, w[i], own) for k, (w, own) in enumerate(zip(worlds, owns(x)))]
+                    for i in range(len(qs))]  # fmt: skip
 
         def residual(x):
             q, angles = self.local(x[:n])
-            return np.concatenate([x[:n] / TURN, ruled([angles])[0], *parts(q, x)])
+            return np.concatenate([x[:n] / TURN, ruled([angles])[0], *parts([q], x)[0]])
 
         def slope(x):
             angles, q = self._composed(x[:n])
             driven = motion.driven(angles, q.copy())
-            owns_x = owns(x)
-            now = [self.rows(k, driven, own) for k, own in enumerate(owns_x)]
-            first = np.cumsum([n + len(unit), *map(len, now)])
-            others, steps = [angles], []
-            J = np.zeros((first[-1], len(x)))
-            J[np.arange(n), np.arange(n)] = 1 / TURN
+            others, steps, qs = [angles], [], [driven]
             for i, (joints, rotation) in enumerate(self.free):
                 step, changed, turned = 0.02 if x[i] + 0.02 < bounds[1][i] else -0.02, {**angles}, q.copy()
                 for j in joints:
                     changed[j] = {**angles[j], rotation: angles[j][rotation] + step}
                     turned[sk.index(j)] = motion._compose(j, changed[j])
-                J[first[0] :, i] = (
-                    np.concatenate([a - b for a, b in zip(parts(motion.driven(changed, turned), x), now)]) / step
-                )
+                qs.append(motion.driven(changed, turned))
                 others.append(changed)
                 steps.append(step)
+            now, *moved = parts(qs, x)
+            first = np.cumsum([n + len(unit), *map(len, now)])
+            J = np.zeros((first[-1], len(x)))
+            J[np.arange(n), np.arange(n)] = 1 / TURN
+            for i, (there, step) in enumerate(zip(moved, steps)):
+                J[first[0] :, i] = np.concatenate([a - b for a, b in zip(there, now)]) / step
             rules = ruled(others)
             J[n : first[0], :n] = ((rules[1:] - rules[0]) / np.array(steps)[:, None]).T
-            for i in range(n, len(x)):
-                k, d = divmod(i - n, 6)
-                own = owns_x[k].copy()
-                own[d] += 1e-4
-                J[first[k] : first[k + 1], i] = (self.rows(k, driven, own) - now[k]) / 1e-4
+            for k, own in enumerate(owns(x)):
+                nudged = own + 1e-4 * np.eye(6)
+                for d, world in enumerate(self.placed(self.seen[k], [driven] * 6, nudged)):
+                    J[first[k] : first[k + 1], n + 6 * k + d] = (self.rows(k, world, nudged[d]) - now[k]) / 1e-4
             return J
 
         self.x = _least(residual, self.x, slope, bounds)
@@ -493,17 +503,19 @@ class Fit:
         the centre of mass that lies too near the edge of what carries it goes further in. Whether there was any."""
         q, found = self.local(self.x[: len(self.free)])[0], False
         for k, (touch, own) in enumerate(zip(self.seen, self.x[len(self.free) :].reshape(-1, 6))):
-            world, solids = self.placed(touch, q, own), self.her.solids(touch.setup)
+            (world,), solids = self.placed(touch, [q], [own]), self.her.solids(touch.setup)
             if touch.stands and (stands := _stands(self.her, world, solids)) and stands[1] < 0.9 * INSIDE:
                 found, (_, inside, out) = True, stands
                 self.over[k] = self.over[k] - (INSIDE - inside) * out
             P = self.her.posed(world)
             for on, prop in solids.items():
-                d, allowed, (few, points) = _off(prop, P), np.zeros(len(P)), touch.watched[on]
+                d, allowed, (few, points) = _off(prop, P, 0.0), np.zeros(len(P)), touch.watched[on]
                 if near := touch.near[on]:
                     allowed[list(near)] = np.minimum(0.0, list(near.values()))
                 allowed[np.isin(self.her.lead, list(touch.round_it.get(on, ())))] = -np.inf
-                new = []
+                if not (d <= allowed - SUNK).any():
+                    continue
+                d, new = _off(prop, P), []
                 for v in np.argsort(d - allowed)[:400]:
                     if d[v] > allowed[v] - SUNK or len(new) == 2 * WATCHED:
                         break
