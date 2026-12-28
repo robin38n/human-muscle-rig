@@ -102,9 +102,10 @@ COST = 0.003, 8e-6, 1 / 1.2e11
 # times the pressure of the contact (CONTACT): what bars the way under so much is crushed, to some 3 % of its reach, and
 # `follow` may give it up; a pair that only comes near fast asks for smaller steps
 CRUSHED = 30.0
-# times at most that tissue is drawn on out of a bone at a place that was asked for (`expel`), each so much harder, and
-# that all comes to rest after that, as what met the bone again may have to be drawn once more
-DRAWN, HARDER, LAST = 10, 2.0, 3
+# times at most that tissue is drawn on out of a bone at a place that was asked for (`expel`), each so much harder, that
+# all comes to rest after that, as what met the bone again may have to be drawn once more, and rounds without any
+# progress after which it is left
+DRAWN, HARDER, LAST, STUCK = 10, 2.0, 3, 3
 
 
 @dataclass
@@ -1234,18 +1235,20 @@ class System:
         """(x, Report) at rest at a place that was asked for, once nothing passes through a face of a bone that is not
         `closed` (f,), but beside those that are, and each of them is met again. As long as something is drawn out of a
         bone or a face comes back all comes nearly to rest, the drawing harder each time, and then altogether. What does
-        not come out in DRAWN rounds is left where it is, for the judge to find."""
+        not come out in DRAWN rounds, or in STUCK none of it, is left where it is, for the judge to find."""
         nearly, strictly = (AFTER, *NEARLY, load), (AFTER, FORCE, MOVE, load)
-        times, how, rounds, tries = 1.0, nearly, 0, 0
+        times, how, rounds, tries, least, idle = 1.0, nearly, 0, 0, None, 0
         if self.by:
             self._held_again()
         while tries < LAST:
             P = self.points(x, T)
             goes_on = self.uncover(closed, P) or self.through > 0
             self._draw_out(P, closed, times)
-            if how is strictly and not goes_on:
+            left = self.through, int((self.on.bare & ~closed).sum())
+            least, idle = (left, 0) if least is None or left < least else (least, idle + 1)
+            if how is strictly and (not goes_on or idle >= STUCK):
                 break
-            if rounds >= DRAWN or not goes_on and (rounds or not (self.on.bare & ~closed).any()):
+            if rounds >= DRAWN or idle >= STUCK or not goes_on and (rounds or not left[1]):
                 how = strictly
             x, report = self.settle(x, T, at, *how)
             if not report.settled:
