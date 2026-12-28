@@ -18,6 +18,7 @@ from . import law
 
 FACE, EDGE = 0, 1
 TIES = 8  # bodies a point may be joined to
+SIDES = np.array([[0, 1], [1, 2], [2, 0]])  # of a face
 PARALLEL = 1e-3  # squared sine of the angle below which edges count as nearly parallel
 SLACK = 0.2  # share of its distance that a pair keeps in one step
 RUN = 4096  # pairs a thread works out at once
@@ -266,7 +267,8 @@ class Surfaces:
     edge_area: np.ndarray  # (e,) surface an edge stands for at rest
     length: np.ndarray  # (e,) length of an edge at rest
     looked: tuple = None  # the last look of `about`: the least and the greatest place of each point, and what it found
-    bare: np.ndarray = None  # (p,) points that nothing is asked to keep clear of now, as another bone lies on them
+    bare: np.ndarray = None  # (f,) faces that nothing is asked to keep clear of now, as another bone lies over them
+    gone: tuple = None  # those it was last worked out for, and what `covered` gave
 
     @classmethod
     def of(cls, X, faces, body, rigid, tied, reach):
@@ -286,6 +288,26 @@ class Surfaces:
         of = lambda a, kind: np.ascontiguousarray(a, kind)  # noqa: E731
         return cls(faces, of(edges, np.int64), of(body, np.int64), of(rigid, np.int64), of(bonds, np.int64),
                    of(reach, np.float64), area, of_edge, length)  # fmt: skip
+
+    def covered(self):
+        """((p,) points, (e,) edges, (f,) faces) that are out of the contact now, None for none: the faces that are
+        `bare`, and a point or an edge none of whose faces is left. So the rim of such a place still stops what lies
+        outside it."""
+        if self.bare is None or not self.bare.any():
+            return None
+        if self.gone is None or self.gone[0] is not self.bare:
+            points, left = np.zeros(len(self.body), bool), self.faces[~self.bare]
+            points[self.faces[self.bare]] = True
+            some = np.flatnonzero(points[self.edges].all(1))  # only these can have lost both their faces
+            points[left] = False
+            edges = np.zeros(len(self.edges), bool)
+            edges[some] = ~np.isin(self.key(self.edges[some]), self.key(left[:, SIDES]))
+            self.gone = self.bare, (points, edges, self.bare)
+        return self.gone[1]
+
+    def key(self, edges):
+        """A number (...) for each pair of points (..., 2), the same whichever comes first."""
+        return edges.min(-1) * len(self.body) + edges.max(-1)
 
 
 def _grid(low, high):
@@ -356,14 +378,13 @@ def _spans(x, within, move):
 def _near(on, low, high):
     used = np.flatnonzero(on.area > 0)[:, None]
     points, faces, edges = (_boxes(low, high, of) for of in (used, on.faces, on.edges))
-    out = []
+    out, gone = [], on.covered()
     for (one, other), same in (((points, faces), False), ((edges, edges), True)):
         found = _overlapping(*one, *other, same, on)
-        pairs = np.concatenate([one[2][found[:, 0]], other[2][found[:, 1]]], axis=1)
-        if on.bare is not None and on.bare.any():
-            some = ~on.bare[pairs].any(1)
-            pairs, found = pairs[some], found[some]
-        out.append((pairs, found))
+        if gone is not None:
+            a, b = (gone[1], gone[1]) if same else (gone[0][used[:, 0]], gone[2])
+            found = found[~(a[found[:, 0]] | b[found[:, 1]])]
+        out.append((np.concatenate([one[2][found[:, 0]], other[2][found[:, 1]]], axis=1), found))
     return out[0][0], out[1][0], out[0][1], out[1][1]
 
 

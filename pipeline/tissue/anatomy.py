@@ -121,7 +121,14 @@ class _Same:
 
 def away(P, V, F):
     """The distance of points from a surface, to about half of SAMPLING."""
-    return _tree(_Same(V), _Same(F)).query(P)[0]
+    return nearest(P, V, F)[0]
+
+
+def nearest(P, V, F):
+    """That distance, and the place on the surface."""
+    tree = _tree(_Same(V), _Same(F))
+    far, which = tree.query(P)
+    return far, tree.data[which]
 
 
 def ends(half, structure, spec):

@@ -165,9 +165,7 @@ def test_bones_that_all_but_meet_are_let_through_the_tissue_and_met_again_as_the
 
     def shut(T):
         """Both plates, once less than 12 mm are between them."""
-        out = np.zeros(len(system.rest), bool)
-        out[system.soft_points : system.start[-1]] = 0.0204 + T[1, 2, 3] < 0.012
-        return out
+        return (np.arange(len(system.on.faces)) >= system.first_face[1]) & (0.0204 + T[1, 2, 3] < 0.012)
 
     path = moved((0, 0, 0), (0, 0, -0.018))
     s, x, last = list(system.follow(path, system.X, step=0.1, shut=shut))[-1]

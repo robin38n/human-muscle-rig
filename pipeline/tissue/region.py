@@ -37,7 +37,7 @@ CRUSH = 0.002
 CLEAR = 0.012  # metres of a muscle that stay free between points fixed to bones that move against each other
 # metres between two bones that move by themselves below which nothing is asked to keep clear of them, in the pose they
 # are in: a body has cartilage and capsule there, the figure muscle, which was caught in the elbow from 125 degrees on
-SHUT = 0.004
+SHUT, FACING = 0.004, 0.5  # and the cosine of the angle within which one faces the other
 # What a fibre between two fixed points is taken to be able to do over a region's poses: it shortens to this share of
 # its length at rest and lengthens to that many times it. A technical bound; beyond it the point is taken to slide
 SHORTEST, LONGEST = 0.5, 1.6
@@ -89,17 +89,24 @@ class Region:
         return self.half.bone_matrices(self.bones, pose.matrices(self.half.skeleton, spec_of(self.turns, angles)))
 
     def shut(self, T):
-        """(p,) of all points of the surfaces those of a bone that another, one that moves by itself, lies nearer to
-        than SHUT, with the bones at T."""
-        s, out = self.system, np.zeros(len(self.system.rest), bool)
+        """(f,) of all faces of the surfaces those of a bone that lie under another, one that moves against it: nearer
+        to it than SHUT and facing it (FACING), with the bones at T. What faces outward beside such a place still holds
+        what comes along there: with every face within SHUT left out, plantaris and popliteus slid over the rim of the
+        tibia into it as the knee bent, 17 mm at 160 degrees."""
+        s, out = self.system, np.zeros(len(self.system.on.faces), bool)
         for a, b in self.joints:
-            V, (W, F) = self.half.bones[self.bones[a]][0], self.half.bones[self.bones[b]]
+            (V, F), (W, G) = self.half.bones[self.bones[a]], self.half.bones[self.bones[b]]
             M = np.linalg.solve(T[b], T[a])
-            at = V @ M[:3, :3].T + M[:3, 3]  # as the other bone sees them
+            corners = (V @ M[:3, :3].T + M[:3, 3])[F]  # as the other bone sees them
+            at = corners.mean(1)
             near = np.flatnonzero(((at > W.min(0) - SHUT) & (at < W.max(0) + SHUT)).all(1))
-            if len(near):
-                close = near[anatomy.away(at[near], W, F) < SHUT]
-                out[s.start[len(s.softs) + a] + close] = True
+            if not len(near):
+                continue
+            far, place = anatomy.nearest(at[near], W, G)
+            outward = np.cross(corners[near, 1] - corners[near, 0], corners[near, 2] - corners[near, 0])
+            across = np.einsum("ni,ni->n", outward, place - at[near])
+            faces = across > FACING * np.linalg.norm(outward, axis=1) * far
+            out[s.first_face[len(s.softs) + a] + near[(far < SHUT) & faces]] = True
         return out
 
     def none(self):

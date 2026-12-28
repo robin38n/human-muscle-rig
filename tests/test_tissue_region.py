@@ -5,7 +5,7 @@ import types
 import numpy as np
 import pytest
 
-from pipeline.tissue import anatomy, cage, cells, equilibrium, fibres, region
+from pipeline.tissue import anatomy, cage, cells, equilibrium, fibres, region, touch
 
 from .test_tissue_equilibrium import box
 
@@ -198,3 +198,28 @@ def test_a_muscle_fixed_to_its_bone_all_along_has_its_tone_where_it_is_free():
     flesh = own.kept & way.clear
     assert np.median(tone[flesh & (y > 0.01) & (y < 0.04)]) == pytest.approx(region.TONE, rel=0.2)
     assert tone[flesh & (y > 0.1)].max(initial=0.0) < 0.1 * region.TONE
+
+
+def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and_the_rims_still_hold():
+    V, F = box([0, 0, 0], [0.04, 0.04, 0.02], (4, 4, 2))
+    half = types.SimpleNamespace(bones={"low": (V, F), "high": (V + [0, 0, 0.022], F)})
+    points = np.concatenate([V, V + [0, 0, 0.022]])
+    body, none = np.repeat([0, 1], len(V)), np.full((2 * len(V), 1), -1)
+    on = touch.Surfaces.of(points, np.concatenate([F, F + len(V)]), body, body >= 0, none, np.zeros(len(points)))
+    system = types.SimpleNamespace(on=on, first_face=[0, len(F)], softs=[])
+    own = types.SimpleNamespace(system=system, bones=["low", "high"], half=half, joints=[(0, 1), (1, 0)])
+    T = np.tile(np.eye(4), (2, 1, 1))
+    on.bare = region.Region.shut(own, T)
+    flat = np.ptp(points[on.faces][:, :, 2], axis=1) == 0
+    level = points[on.faces][:, :, 2].mean(1)
+    assert np.array_equal(on.bare, flat & ((np.abs(level - 0.02) < 1e-9) | (np.abs(level - 0.022) < 1e-9)))
+    gone, edges, _ = on.covered()
+    inner = ((points[:, :2] > 0.001) & (points[:, :2] < 0.039)).all(1)
+    between = (points[:, 2] > 0.019) & (points[:, 2] < 0.023)
+    assert np.array_equal(gone, inner & between)
+    ends = points[on.edges][:, :, :2]
+    rim = (np.isin(ends.round(6), [0, 0.04]) & (np.ptp(ends, axis=1, keepdims=True) < 1e-9)).any((1, 2))
+    assert not edges[rim].any() and edges[gone[on.edges].any(1)].all()
+    T[1, 2, 3] = 0.003  # they part
+    on.bare = region.Region.shut(own, T)
+    assert on.covered() is None
