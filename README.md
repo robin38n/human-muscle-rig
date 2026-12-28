@@ -86,6 +86,7 @@ uv run pytest
 - `status` (`--body female`, `--json`) reports which stages and kept results are fresh or stale without modifying files.
 - Fast iteration: `all --no-runtime` skips web/RealityKit checks; `verify --only <filters>` runs only matching checks (`--list` shows cached/stale status; `--no-record` skips `build/verify/values.json`).
 - Tests in parallel on any platform: `uv run python -m pipeline test` (every file, or those named, several at a time).
+- How the muscles of the limbs come to rest as they bend: `uv run python -m pipeline tissue` works it out region by region, for hours, and fits skin weights and shapes to it. A build takes what it left in `rig/tissue/` and needs none of this ([ADR 46](docs/adr/46-regional-muscle-mechanics.md#run-it)).
 - Blender's reference renders and its import check run only with `--blender`.
 - Single stages: `geometry`, `build`, `render`, `verify`. `preview --only <ids>` renders chosen structures on the bones.
 - `dist/` and `dist-female/` hold the last release, the files an app pins by their checksums: a build leaves them alone, and a release moves the files it verified from `unreleased/` there ([ADR 4.4](docs/adr/04.4-a-release-is-a-contract.md)).

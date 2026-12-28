@@ -44,6 +44,23 @@ Only ratios shape the tissue, as nothing but the bones drives it. Forces are the
 | reach of the contact `REACH` | 0.3 mm | what the muscles are meshed too wide | higher presses at rest |
 | cubes `SIDE` | 8 mm | technical choice | halved for the check of refinement |
 
+## Run it
+
+```sh
+uv run python -m pipeline tissue                                    # all regions: work out, judge, fit (hours)
+uv run python -m pipeline tissue --region arm                       # one region; only what changed is worked out
+uv run python -m pipeline tissue --region arm --only solve,judge    # without a new fit
+uv run python -m pipeline tissue --region arm --only solve --set activation   # the pilot's activations
+uv run python -m pipeline tissue --region arm --only prove          # finer cubes, shorter steps, the way back, thrice
+uv run python -m pipeline tissue --region arm --only bench          # cold, and twenty times warm
+uv run python -m pipeline tissue --body female                      # the other body, in folders of its own
+uv run python -m pipeline all --no-runtime                          # build with it, export and check
+uv run python -m pipeline verify --only tissue,shapes               # the checks of its result alone
+uv run pytest tests/test_tissue_*.py tests/test_forms.py
+```
+
+Every place is kept in `build/tissue/<region>/` under all that it was worked out from, so a run that was stopped goes on, and a change of numbers begins at the last result. Between regions nothing is shared but the rest: a change to one leaves the others as they are.
+
 ## Judged by
 
 Set on 2026-12-28, before anything was fitted, and not to be moved to pass. For each structure, pose, body and platform:
