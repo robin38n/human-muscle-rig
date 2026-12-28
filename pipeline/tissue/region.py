@@ -29,6 +29,7 @@ CLEAR = 0.012  # metres of a muscle that stay free between points fixed to bones
 # its length at rest and lengthens to that many times it. A technical bound; beyond it the point is taken to slide
 SHORTEST, LONGEST = 0.5, 1.6
 LEAST = 0.5  # share of its length to which a muscle shortens by itself at most, r_min of specification 3.2
+TOUCHING = 0.00002  # metres below which two surfaces count as not come apart at rest
 BRIDGE = 0.03  # metres between two parts of a muscle up to which a tendon is taken to have been lost there
 
 
@@ -297,6 +298,15 @@ def build(half, names, frame, poses=(), paths=None, side=SIDE, log=print):
             tied[p].add(b)
         for p in theirs:
             tied[p].add(a)
+    for kind, pairs in zip((touch.FACE, touch.EDGE), touch.near(on, made.V, TOUCHING)[:2]):
+        for pair in pairs[touch.distances(kind, made.V, pairs) < TOUCHING]:
+            ours, theirs = (pair[:1], pair[1:]) if kind == touch.FACE else (pair[:2], pair[2:])
+            a, b = int(body[ours[0]]), int(body[theirs[0]])
+            unclear.setdefault(tuple(sorted((every[a], every[b]))), set()).update(pair.tolist())
+            for p in ours:
+                tied[p].add(b)
+            for p in theirs:
+                tied[p].add(a)
     on = surfaces(made.V, REACH)
     own = [p for p in range(len(V)) if body[p] < len(names)]
     log(f"{len(names)} soft bodies, {len(bones)} bones: {made.before} crossings at rest, {len(left)} left; "
@@ -342,10 +352,13 @@ def build(half, names, frame, poses=(), paths=None, side=SIDE, log=print):
             both = [(n, where.get(tuple(q))) for n, q in enumerate(cages[name].place)]
             ours, theirs = set(ours.tolist()), set(theirs.tolist())
             glue += [(first[a] + n, first[b] + m) for n, m in both if m is not None and (n in ours or m in theirs)]
-    bodies = [equilibrium.Bone(n, *half.bones[n]) for n in bones]
+    bodies = [equilibrium.Bone(n, *half.bones[n], on.tied[starts[number[n]] : starts[number[n] + 1]]) for n in bones]
     system = equilibrium.System(softs, bodies, MU, reach, glue)
     log(f"{system.n} nodes, {int((system.cells.volume > 0).sum())} tetrahedra, {len(glue)} nodes joined, "
         f"{len(system.bonds)} points bound to bones, {system.start[-1]} points on the surfaces")  # fmt: skip
+    still = system.state(system.X, system.points(system.X, np.tile(np.eye(4), (len(bones), 1, 1))), stiffness=False)
+    if still.count:
+        raise AssertionError(f"{still.count} contacts press at rest")
     if hanging := _loose(system, names):
         raise ValueError(f"a part of {', '.join(hanging)} is fixed to nothing")
     unclear = {k: sorted(v) for k, v in unclear.items()}

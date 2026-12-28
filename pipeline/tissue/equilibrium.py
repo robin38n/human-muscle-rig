@@ -25,6 +25,9 @@ BOND = 1e9
 # share of it at the rim of such an end, at points with a neighbour that is free: there 10 kPa make a millimetre, so
 # that two ends on bones that move against each other can pass
 RIM = 0.01
+# times the scale of the stress, the pressure of the contact where its distance is about half its reach. With 1 a
+# pressed pair came to within a hundredth of it, and a gap of a micrometre lets the bones move by 0.2 degrees at a time
+CONTACT = 20.0
 MOST_GIVEN = 3  # contacts given up on a path after which it ends: one draws the next after it
 GROWN = 1.5  # times the work of the best order of elimination from which on another one is looked for
 LEAST = 1e-4  # share of a path's step that is no longer halved
@@ -59,6 +62,7 @@ class Bone:
     name: str
     V: np.ndarray
     F: np.ndarray
+    tied: np.ndarray = None  # as of a Soft: the bodies that a point of it does not press on
 
 
 def points_of(softs):
@@ -149,8 +153,9 @@ class System:
         for k, (b, own) in enumerate(zip(softs, self.of_soft)):
             at = slice(start[k], start[k + 1])
             self.nodes[at], self.share[at], self.cell[at] = own[b.nodes], b.share, b.cell + self.first_cell[k]
+        for k, b in enumerate([*softs, *bones]):
             if b.tied is not None:
-                tied[at, : b.tied.shape[1]] = b.tied
+                tied[start[k] : start[k + 1], : b.tied.shape[1]] = b.tied
         self.bone_of = number - len(softs)  # of each point; below 0 for the soft ones
         faces = np.concatenate([b.F + s for b, s in zip([*softs, *bones], start)])
         reach = np.broadcast_to(np.asarray(reach, float), start[-1])
@@ -210,7 +215,7 @@ class System:
             else:
                 area = (self.on.edge_area[of[:, 0]] + self.on.edge_area[of[:, 1]]) / 4
                 below = touch.PARALLEL * (self.on.length[of[:, 0]] * self.on.length[of[:, 1]]) ** 2
-            out.append((kind, pairs, reach, self.stress * area * reach, below))
+            out.append((kind, pairs, reach, CONTACT * self.stress * area * reach, below))
         return out
 
     def state(self, x, P, stiffness=True, project=True):
@@ -444,7 +449,7 @@ class System:
         a, b = int(self.on.body[first[0]]), int(self.on.body[second[0]])
         gap = float(touch.distances(kind, P, pair[None])[0])
         z = min(gap / max(float(self.on.reach[pair].min()), 1e-300), 1.0)
-        pressure = self.stress * ((1 - z) ** 2 / z - 2 * (1 - z) * np.log(z)) if z > 0 else np.inf
+        pressure = CONTACT * self.stress * ((1 - z) ** 2 / z - 2 * (1 - z) * np.log(z)) if z > 0 else np.inf
         if pressure < least * self.stress:
             return False
         names = [body.name for body in [*self.softs, *self.bones]]

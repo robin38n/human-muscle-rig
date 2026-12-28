@@ -284,3 +284,14 @@ def test_a_contact_given_up_is_written_down_with_the_place_and_the_bodies():
     assert system.given and any("plate" in g.bodies for g in system.given)
     # and none before it is crushed
     assert all(0.3 < g.at < 1 and g.gap > 0 and g.pressure > MU for g in system.given)
+
+
+def test_what_a_bone_is_said_not_to_press_on_it_does_not():
+    """The tie is on the bone's points alone, as where a muscle crosses it at rest and does not come apart."""
+    V, F = box([0.001, 0.001, 0.0005], [0.019, 0.019, 0.0195], (3, 3, 3))
+    under = box([-0.02, -0.02, -0.01], [0.04, 0.04, 0.0004], (2, 2, 1))
+    for tied, pressed_ in ((None, True), (np.zeros((len(under[0]), 1), int), False)):
+        floor = equilibrium.Bone("floor", *under, tied)
+        system = equilibrium.System([soft("block", V, F, 0.01)], [floor], MU, 0.0005)
+        state = system.state(system.X, system.points(system.X, np.eye(4)[None]), stiffness=False)
+        assert (state.count > 0) == pressed_
