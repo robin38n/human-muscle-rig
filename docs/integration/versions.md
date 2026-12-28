@@ -4,6 +4,14 @@ For an app that pins a release, keeps motion or muscle lists of its own, or move
 
 The release version follows SemVer on this contract. Major: a structure ID, joint name, the rest pose or the palette layout changed, or how the key of the skeleton is computed, or files were left out. Minor: structures, joints, clips, poses, equipment, files or metadata fields were added. Patch: mesh, weights or shading improved. Palette cells are never renumbered. Pin a version and check the files against `human-muscle-rig.SHA256SUMS`. What each release brought: [CHANGELOG](../../CHANGELOG.md). The male figure's key of the skeleton is the same in 1.0.0, 1.1.0 and 1.1.1, so motion baked against one fits all three.
 
+## After 1.2
+
+Not released yet. The skeleton, the ids and the palette stay, so motion baked on 1.2 fits and an app that plays the clips on the GLB or USDZ changes nothing but its drawing.
+
+- **Muscles of the limbs are parts of their own** beside the four layers: `arm_r_muscles`, `leg_l_connective` and so on, entries of `layers[]` `with` the layer they are shown with. An app that takes a layer by its index in the mesh, or gives each layer a material of its own, gives a part the material of that layer, and hides and shows them together. Up to ten draw calls instead of four.
+- **Shapes** beside the skin weights, so that a bent limb keeps its muscles' volume. The clips key them; an app that poses the figure itself works out how much of each a pose takes, or leaves them out and shows what the weights alone give ([Shapes of the limbs](shapes.md)).
+- **Another rest surface** by half a millimetre: the muscles of a limb no longer cut through each other there.
+
 ## From 1.1 to 1.2
 
 - **Another skeleton, so another key.** 118 joints instead of 76. The 76 keep their names and places, but shoulder blade and collarbone hang on three new ones on either side, `girdle`, `shoulder` (which a pose may turn: a hang and a shrug draw it up) and `acromion`, and 36 more ride on bones to carry the muscles across the shoulder ([Shoulder rhythm, Riders](poses.md#six-rules-beside-the-angles)). Motion baked on 1.1 or before has to be baked again: on this model its raised arms cross over the head and holes open at the shoulders. Files of the two releases do not go together, and an app that turns named angles into rotations itself follows the two rules.
