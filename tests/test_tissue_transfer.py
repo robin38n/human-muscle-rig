@@ -45,6 +45,14 @@ def test_weights_are_found_back_and_joints_that_move_alike_keep_their_shares():
     assert np.allclose(found[upper, 0] / found[upper, :2].sum(1), 0.25)  # trunk and upper as they were to each other
 
 
+def test_a_share_that_a_point_had_none_of_goes_to_the_joint_nearest_to_its_own():
+    parents, number = np.array([-1, 0, 1, 2]), np.array([0, 0, 1, 1])  # trunk, upper, lower and hand
+    assert transfer._steps(parents)[2].tolist() == [2, 1, 0, 1]
+    W = np.array([[0.0, 0, 1, 0], [0, 0, 0, 1], [0.6, 0.2, 0.2, 0]])
+    found = transfer._spread(np.array([[0.3, 0.7], [0.2, 0.8], [0.4, 0.6]]), W, number, parents)
+    assert np.allclose(found, [[0, 0.3, 0.7, 0], [0, 0.2, 0, 0.8], [0.3, 0.1, 0.6, 0]])
+
+
 def test_a_point_that_a_bone_holds_keeps_to_its_joint():
     X, F, W, parents, matrices = _limb()
     samples = [transfer.Sample(M, transfer.skinned(X, W, M)) for M in matrices]

@@ -53,12 +53,12 @@ def ways(matrices):
 
 def goes_with(half, name, bones, alike):
     """(the number in `alike` (b,) of those of the `bones` that most of a soft structure's surface lies nearest to, the
-    points (n,) that do)."""
+    one that each of its points (n,) does)."""
     V, F = half.soft[name]
-    way = alike[np.argmin([away(V, *half.bones[bone]) for bone in bones], axis=0)]
+    nearest = np.argmin([away(V, *half.bones[bone]) for bone in bones], axis=0)
+    way = alike[nearest]
     whole = (way[F] == way[F[:, :1]]).all(1)
-    main = int(np.bincount(way[F[whole, 0]], meshops.face_areas(V, F)[whole]).argmax())
-    return main, way == main
+    return int(np.bincount(way[F[whole, 0]], meshops.face_areas(V, F)[whole]).argmax()), nearest
 
 
 def beside(half, names, bones, matrices):
@@ -69,8 +69,8 @@ def beside(half, names, bones, matrices):
     alike, walls = ways(matrices), {}
     for name in names:
         V, F = half.soft[name]
-        way, own = goes_with(half, name, bones, alike)
-        used, at = np.unique(F[own[F].all(1)], return_inverse=True)
+        way, nearest = goes_with(half, name, bones, alike)
+        used, at = np.unique(F[(alike[nearest] == way)[F].all(1)], return_inverse=True)
         walls.setdefault(way, []).append((V[used], at.reshape(-1, 3)))
     shapes, weights = dict(half.bones), dict(half.weights)
     for way, parts in walls.items():

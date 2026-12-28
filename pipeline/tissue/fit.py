@@ -78,8 +78,9 @@ def _weights(half, m, n, told):
 
 
 def _wall(half, m, n, regions):
-    """(joints (n, 4), weights (n, 4)) of a structure that none of the `regions` works out but some have beside them: as
-    it had them, without the joints that would carry it off where it stands there as a wall (anatomy.beside)."""
+    """(joints (n, 4), weights (n, 4)) of a structure that no region of the table works out but some of the `regions`
+    have beside them. Where it stands there as a wall (anatomy.beside) it does not go with the joints that would carry
+    it off: what these had of a point goes to the bone it lies nearest to."""
     W, near = before(m, n), meshops.neighbour_mean(meshops.edges_of(half.soft[n][1])[0], len(half.soft[n][0]))
     for spec in (spec for spec in regions if n in spec["beside"]):
         own = anatomy.stilled(half, spec.get("still", {}))
@@ -87,14 +88,15 @@ def _wall(half, m, n, regions):
         poses = {}, *region.poses_of(spec, "pilot", "fit", "held")
         M = np.array([pose.matrices(half.skeleton, at) for at in poses])
         alike = anatomy.ways([own.bone_matrices(bones, at) for at in M])
-        way, stands = anatomy.goes_with(own, n, bones, alike)
-        bone = own.weights[bones[int(np.argmax(alike == way))]]
-        moves = np.abs(M - np.einsum("j,pjab->pab", bone, M)[:, None]).max((0, 2, 3)) > transfer.ALIKE
+        way, nearest = anatomy.goes_with(own, n, bones, alike)
+        rides = np.array([own.weights[bone] for bone in bones])
+        stand = np.einsum("j,pjab->pab", rides[int(np.argmax(alike == way))], M)
+        moves = np.abs(M - stand[:, None]).max((0, 2, 3)) > transfer.ALIKE
+        stands = (alike[nearest] == way).astype(float)
         for _ in range(FADES):
             stands = (stands + near @ stands) / 2
-        W = np.where(moves, W * (1 - stands[:, None]), W)
-        W[W.sum(1) < 1e-6] = bone
-        W /= W.sum(1, keepdims=True)
+        off = W * moves * stands[:, None]
+        W = W - off + off.sum(1, keepdims=True) * rides[nearest]
     return skin.top_influences(W, half.skeleton.parents)
 
 
@@ -137,8 +139,9 @@ def run(names, m, log=print):
     for n in structures:
         joints, weights = _weights(half, m, n, told)
         out |= {f"{n}/joints": joints.astype(np.uint8), f"{n}/weights": weights.astype(np.float32)}
-    regions = [anatomy.table()["regions"][name] for name in names]
-    walls = [n for n in dict.fromkeys(n for spec in regions for n in spec["beside"]) if n not in structures]
+    every = anatomy.table()["regions"]
+    regions, solved = [every[name] for name in names], {n for spec in every.values() for n in spec["soft"]}
+    walls = [n for n in dict.fromkeys(n for spec in regions for n in spec["beside"]) if n not in solved]
     for n in walls:
         joints, weights = _wall(half, m, n, regions)
         out |= {f"{n}/joints": joints.astype(np.uint8), f"{n}/weights": weights.astype(np.float32)}

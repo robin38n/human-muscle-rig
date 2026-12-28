@@ -63,16 +63,33 @@ def _shares(W, number):
     return out
 
 
+def _steps(parents):
+    """How many bones lie between every two joints of a skeleton (j, j)."""
+    count = len(parents)
+    ways = [[j] for j in range(count)]
+    for way in ways:
+        while parents[way[-1]] >= 0:
+            way.append(int(parents[way[-1]]))
+    out = np.zeros((count, count), int)
+    for a, up in enumerate(ways):
+        for b, other in enumerate(ways):
+            meet = next((n for n, j in enumerate(up) if j in other), len(up))
+            out[a, b] = meet + (other.index(up[meet]) if meet < len(up) else len(other))
+    return out
+
+
 def _spread(U, W, number, parents):
     """Weights (n, j) of the joints from the shares U of the groups: as W has them within a group, and where W has none
-    of it the joint of the group that comes first in the skeleton."""
-    out, own = np.zeros_like(W), _shares(W, number)
+    of it that joint of the group which lies nearest to the one that has most of the point: what of the calf begins to
+    go with the thigh is given to the thigh, though the hips and all above them move alike as the knee bends."""
+    out, own, steps, most = np.zeros_like(W), _shares(W, number), _steps(parents), W.argmax(1)
     for k in range(U.shape[1]):
-        joints = np.flatnonzero(number == k)
+        joints, none = np.flatnonzero(number == k), np.flatnonzero(own[:, k] <= 1e-6)
         part = np.divide(
             W[:, joints], own[:, k : k + 1], out=np.zeros((len(W), len(joints))), where=own[:, k : k + 1] > 1e-6
         )
-        part[own[:, k] <= 1e-6, 0] = 1.0
+        part[none] = 0.0
+        part[none, steps[most[none]][:, joints].argmin(1)] = 1.0
         out[:, joints] = U[:, k : k + 1] * part
     return out
 
