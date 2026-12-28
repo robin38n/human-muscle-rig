@@ -231,9 +231,14 @@ def _checker():
     return folder / "rkcheck", sorted((folder / "Sources").glob("*.swift")), folder / "build.sh"
 
 
+def _draws():
+    """Whether RealityKit runs here: on macOS, but on none without a graphics card (PIPELINE_REALITYKIT=0)."""
+    return platform.system() == "Darwin" and os.environ.get("PIPELINE_REALITYKIT") != "0"
+
+
 def _realitykit():
-    """RealityKit load, clip and render checks of both models' USDZ, as tasks (`_task`); none but on macOS."""
-    if platform.system() != "Darwin":
+    """RealityKit load, clip and render checks of both models' USDZ, as tasks (`_task`), where it runs."""
+    if not _draws():
         return []
     binary, sources, script = _checker()
     meta, fixtures = DIST / f"{NAME}.json", BUILD / "verify"
@@ -275,8 +280,8 @@ def built_checker():
 
 def realitykit(log=print):
     """The RealityKit checks (`_realitykit`); macOS only."""
-    if platform.system() != "Darwin":
-        log("skip RealityKit check (needs macOS)")
+    if not _draws():
+        log("skip RealityKit check (needs macOS and a graphics card)")
         return None
     tasks = _realitykit()
     return _run_subtasks(tasks, log, max_workers=len(tasks), prepare=built_checker)

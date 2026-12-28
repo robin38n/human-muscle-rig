@@ -1,19 +1,28 @@
-# Builds the model of both bodies with a change and says what the change breaks, makes worse or makes better, with the
-# pictures before and after: `python -m pipeline report`, docs/adr/04.6-verification.md. "report" is the job to require:
-# it answers every pull request, one that leaves the model as it is at once.
+# Builds both bodies with a change and checks them, by the commands used at home. What fails stands in the summary of
+# the run, and the viewer's pictures of it, before beside after, are attached there.
 name: Model
 
 on:
   push:
     branches: [main]
+    paths: &paths
+      - pipeline/**
+      - catalog/**
+      - rig/**
+      - schema/**
+      - motion/**
+      - tests/**
+      - tools/**
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/model.yml
   pull_request:
-  schedule:
-    - cron: "23 4 * * 1,4" # GitHub drops a cache that nothing took for a week
+    paths: *paths
   workflow_dispatch:
 
 concurrency:
   group: model-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # a run on main keeps what the next ones start from
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -23,51 +32,14 @@ defaults:
     shell: bash # with pipefail
 
 env:
-  PIPELINE_JOBS: 3 # every core of the runner: by itself the pipeline leaves half of them to other work
-  PIPELINE_GPU: 0 # nor has it a graphics card to count on: the processor draws the pictures,
-  PIPELINE_REALITYKIT: 0 # and RealityKit, which draws on a card alone, is left out
-  UV_RELEASE: uv==0.13.9
-  UV_MANAGED_PYTHON: 1 # the very Python that this uv brings: what is kept stands for no other
+  PIPELINE_JOBS: 3 # every core of the runner
+  PIPELINE_GPU: 0 # it has no graphics card to count on,
+  PIPELINE_REALITYKIT: 0 # and RealityKit draws on nothing else
 
 jobs:
-  changed:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      key: ${{ steps.files.outputs.key }}
-      model: ${{ steps.male.outputs.cache-hit != 'true' || steps.female.outputs.cache-hit != 'true' }}
-    steps:
-      - uses: actions/checkout@v7
-      - id: files # what the model, its checks and its pictures are made from
-        run: echo "key=${{ hashFiles('pipeline/**', 'catalog/**', 'rig/**', 'schema/**', 'motion/**', 'tests/**', 'tools/**', 'viewer/**', 'package.json', 'pnpm-*.yaml', 'pyproject.toml', 'uv.lock', '.github/workflows/model.yml') }}" >> "$GITHUB_OUTPUT"
-      - id: male # there: main was built and checked from the same files
-        uses: actions/cache/restore@v6
-        with:
-          path: &kept |
-            build
-            unreleased
-          key: model-male-${{ steps.files.outputs.key }}
-          lookup-only: true
-      - id: female
-        uses: actions/cache/restore@v6
-        with:
-          path: *kept
-          key: model-female-${{ steps.files.outputs.key }}
-          lookup-only: true
-
-  build:
-    needs: changed
-    if: needs.changed.outputs.model == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { body: male, build: build, moves: motion }
-          - { body: female, build: build/female, moves: motion/female }
-    runs-on: macos-latest # the arithmetic the record was made with (docs/adr/04.6-verification.md)
+  check:
+    runs-on: macos-latest # tests/data/record.json holds what a Mac measures
     timeout-minutes: 90
-    env:
-      PIPELINE_BODY: ${{ matrix.body }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -76,93 +48,61 @@ jobs:
       - run: npm install --global --allow-scripts=pnpm "$(jq -r .packageManager package.json)"
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --only-shell chromium
-      - run: pipx install "$UV_RELEASE" && uv sync --locked
-      - id: sources
-        uses: actions/cache/restore@v6
+      - run: pipx install uv && uv sync --locked
+      - uses: actions/cache/restore@v6 # what the last run on main built: only what a change touches is made anew
         with:
-          path: &sources .cache/sources
-          key: sources-${{ hashFiles('pipeline/sources.py') }}
-      - id: kept
-        uses: actions/cache/restore@v6
-        with:
-          path: *kept
-          key: model-${{ matrix.body }}-${{ needs.changed.outputs.key }}
-          restore-keys: model-${{ matrix.body }}-
-      - run: uv run --no-sync python -m pipeline report --keep
-      - run: uv run --no-sync python -m pipeline fetch --copies
-      # what fails from here on is for the report to judge, which knows what fails on main too
-      - name: The male body, whom the female one is carried from
-        if: matrix.body == 'female'
-        continue-on-error: true
-        run: uv run --no-sync python -m pipeline all --body male --no-runtime --only budgets
-      - name: Build and checks
-        continue-on-error: true
-        run: uv run --no-sync python -m pipeline all --blender --no-renders 2>&1 | tee "${{ matrix.build }}/all.log"
-      - name: The moves of motion/
-        continue-on-error: true
-        run: uv run --no-sync python -m pipeline motion "${{ matrix.moves }}" 2>&1 | tee "${{ matrix.build }}/moves.log"
-      - name: Tests
-        continue-on-error: true
-        run: uv run --no-sync python -m pipeline test
-      - uses: actions/upload-artifact@v7
+          path: &kept |
+            .cache/sources
+            build
+            unreleased
+          key: model-${{ github.sha }}
+          restore-keys: model-
+      - name: Source data, from our copies
+        run: gh release download v1.1.0 --skip-existing --dir .cache/sources --pattern "*obj_99.zip" --pattern "*.txt"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Pictures before the change
+        run: |
+          for body in build build/female; do
+            rm -rf $body/renders/before
+            [ ! -d $body/renders/web ] || cp -R $body/renders/web $body/renders/before
+          done
+      - name: Male body
+        run: uv run --no-sync python -m pipeline all 2>&1 | tee male.log
+      - name: Female body
         if: ${{ !cancelled() }}
+        run: uv run --no-sync python -m pipeline all --body female 2>&1 | tee female.log
+      - name: Moves of motion/, male
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync python -m pipeline motion motion 2>&1 | tee moves-male.log
+      - name: Moves of motion/, female
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync python -m pipeline motion motion/female --body female 2>&1 | tee moves-female.log
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync python -m pipeline test 2>&1 | tee tests.log
+      - name: What fails
+        if: failure()
+        run: |
+          {
+            echo "## What fails"
+            for log in *.log; do
+              if lines=$(grep -E "^(FAIL|E  )" "$log"); then
+                printf '\n**%s**\n\n```text\n%s\n```\n' "${log%.log}" "$(cut -c1-700 <<< "$lines" | head -60)"
+              fi
+            done
+            echo "A step that stopped without such a line says why at the end of its log. The pictures before and after are attached below."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: failure()
         with:
-          name: found-${{ matrix.body }}
+          name: pictures
           path: |
-            ${{ matrix.build }}/verify/report.json
-            ${{ matrix.build }}/verify/values.json
-            ${{ matrix.build }}/motion/*/report.json
-            ${{ matrix.build }}/motion/*/values.json
-            ${{ matrix.build }}/renders/web/*.png
-            ${{ matrix.build }}/tests/*.xml
-            ${{ matrix.build }}/*.log
-            build/before/${{ matrix.body }}
-          retention-days: 7
-      # by main alone, as a pull request leaves nothing that another run takes, and only what was checked to the end:
-      # where these files are kept, `changed` takes the model for built and checked
+            build/renders/contact
+            build/female/renders/contact
+          retention-days: 14
       - uses: actions/cache/save@v6
-        if: github.ref == 'refs/heads/main' && steps.sources.outputs.cache-hit != 'true' && matrix.body == 'male'
-        with:
-          path: *sources
-          key: ${{ steps.sources.outputs.cache-primary-key }}
-      - uses: actions/cache/save@v6
-        if: >-
-          github.ref == 'refs/heads/main' && steps.kept.outputs.cache-hit != 'true'
-          && hashFiles(format('{0}/verify/report.json', matrix.build)) != ''
-          && hashFiles(format('{0}/motion/*/report.json', matrix.build)) != ''
-          && hashFiles(format('{0}/tests/*.xml', matrix.build)) != ''
+        if: ${{ github.ref == 'refs/heads/main' && !cancelled() }}
         with:
           path: *kept
-          key: ${{ steps.kept.outputs.cache-primary-key }}
-
-  report:
-    needs: [changed, build]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      SAME: ${{ needs.changed.result == 'success' && needs.build.result == 'skipped' }}
-    steps:
-      - if: env.SAME == 'true'
-        run: echo "Nothing the model is made from differs from main, where it was built and checked." >> "$GITHUB_STEP_SUMMARY"
-      - if: env.SAME != 'true'
-        uses: actions/checkout@v7
-      - if: env.SAME != 'true'
-        uses: actions/download-artifact@v8
-        with:
-          pattern: found-*
-          path: build
-          merge-multiple: true
-      - if: env.SAME != 'true'
-        run: pipx install "$UV_RELEASE" && uv sync --locked --no-install-package bpy
-      - if: env.SAME != 'true'
-        run: uv run --no-sync python -m pipeline report --body both | tee "$GITHUB_STEP_SUMMARY"
-      - id: pictures
-        if: ${{ failure() && hashFiles('build/report/pictures.html') != '' }} # to find what broke
-        uses: actions/upload-artifact@v7
-        with:
-          path: build/report/pictures.html
-          archive: false
-          retention-days: 14
-      - if: ${{ failure() && steps.pictures.outputs.artifact-url != '' }}
-        run: echo "**[pictures.html](${{ steps.pictures.outputs.artifact-url }})** - before beside after" >> "$GITHUB_STEP_SUMMARY"
+          key: model-${{ github.sha }}

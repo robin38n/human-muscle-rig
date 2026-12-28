@@ -1,4 +1,5 @@
-"""Contact sheets: every verification shot as rendered by Blender, three.js and RealityKit, side by side."""
+"""Contact sheets: every verification shot as rendered by Blender, three.js and RealityKit, side by side, and as
+three.js rendered it before a change where those pictures were put aside (.github/workflows/model.yml)."""
 
 import json
 
@@ -17,6 +18,7 @@ LITE_SOURCES = (
     ("lighter GLB in three.js", BUILD / "renders" / "web"),
     ("lighter USDZ in RealityKit", BUILD / "verify" / "realitykit-lite"),
 )
+BEFORE = ("three.js before the change", BUILD / "renders" / "before")
 ROWS_PER_SHEET = 3
 SCALE = 0.5
 LABEL = 18
@@ -52,6 +54,11 @@ def _sheet(names, sources):
     return sheet
 
 
+def there(sources):
+    """Of these sources and BEFORE those with a folder."""
+    return [source for source in (*sources, BEFORE) if source[1].exists()]
+
+
 def write_sheets(groups, out):
     """Numbered sheets of ROWS_PER_SHEET shots each, one group of (sources, shot names) after the other;
     sheets of an earlier run that this one did not write are removed."""
@@ -68,7 +75,8 @@ def write_sheets(groups, out):
 def run(log=print):
     spec = json.load(open(BUILD / "verify" / "shots.json"))
     groups = [
-        (source, [s["name"] for s in spec.get(key, ())]) for source, key in ((SOURCES, "shots"), (LITE_SOURCES, "lite"))
+        (there(source), [s["name"] for s in spec.get(key, ())])
+        for source, key in ((SOURCES, "shots"), (LITE_SOURCES, "lite"))
     ]
     out = BUILD / "renders" / "contact"
     files = write_sheets(groups, out)

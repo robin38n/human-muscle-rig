@@ -60,6 +60,13 @@ def test_runtime_rk_files_outputs_and_thread_aside_isolation(monkeypatch, tmp_pa
     assert not used.wrote and not rec["ran"]
 
 
+def test_a_mac_without_a_graphics_card_leaves_realitykit_out(monkeypatch):
+    monkeypatch.setattr(runtime.platform, "system", lambda: "Darwin")
+    monkeypatch.setenv("PIPELINE_REALITYKIT", "0")
+    lines = []
+    assert runtime._realitykit() == [] and runtime.realitykit(lines.append) is None and "skip" in lines[0]
+
+
 def test_a_tool_that_fails_is_logged_with_all_it_printed(tmp_path):
     tool, lines = tmp_path / "tool.py", []
     tool.write_text("print('the page threw')\nprint('Node.js v0')\nraise SystemExit(1)\n")

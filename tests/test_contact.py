@@ -52,6 +52,15 @@ def test_lite_shots_follow_the_full_ones_and_read_the_lite_folders(tmp_path):
     assert _cell(Image.open(files[1]), 0, 0) == (10, 10, 10)
 
 
+def test_the_pictures_before_a_change_stand_beside_the_new_ones_and_no_column_is_empty(tmp_path, monkeypatch):
+    sources = _sources(tmp_path)
+    monkeypatch.setattr(contact, "BEFORE", ("before", tmp_path / "before"))
+    _png(sources[1][1] / "shot.png", (1, 2, 3))
+    assert contact.there(sources) == [sources[1]]
+    _png(tmp_path / "before" / "shot.png", (4, 5, 6))
+    assert contact.there(sources) == [sources[1], contact.BEFORE]
+
+
 def test_stale_sheets_of_an_earlier_run_are_removed(tmp_path):
     sources = _sources(tmp_path)
     for _, folder in sources:
