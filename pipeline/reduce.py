@@ -4,8 +4,15 @@ import numpy as np
 
 from . import native, trace
 
-ROTATION_BOUND = 0.002
-TRANSLATION_BOUND = 1e-5
+ROTATION_BOUND = 0.002  # degrees, per joint and frame
+TRANSLATION_BOUND = 1e-5  # metres, of the root and frame
+SHARE_BOUND = 2e-3  # of a shape's full size, some 0.02 mm of its largest move
+
+
+def _angle(a, b):
+    """Degrees between the rotations of unit quaternions (rows of the same shape)."""
+    dot = np.abs((a * b).sum(-1)).clip(0.0, 1.0)
+    return np.degrees(2 * np.arccos(dot))
 
 
 def slerp(a, b, t):
@@ -45,6 +52,13 @@ def _rotation_keys(rotations, bound):
 
 def translation_keys(v, bound=TRANSLATION_BOUND):
     return _keys("places", v, bound)
+
+
+def value_keys(v, bound=SHARE_BOUND):
+    """Frames of values v (F, k), each mixed linearly, that stay as keys, every one within `bound`."""
+    if len(v) < 2 or (v == v[0]).all():
+        return [0]
+    return _keys(v, bound, lambda a, b, t: a + (b - a) * t[:, None], lambda e, x: np.abs(e - x).max(axis=-1))
 
 
 def continuous(q):

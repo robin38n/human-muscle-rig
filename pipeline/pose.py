@@ -4,7 +4,7 @@ import threading
 
 import numpy as np
 
-from . import motionfile, native, props
+from . import fit, forms, motionfile, props
 from .paths import BODIES
 
 FPS = 30
@@ -451,10 +451,16 @@ BLOCK = 8
 
 
 def skinned(layer, matrices, points=slice(None)):
-    return skin(layer.V[points].astype(np.float64), layer.joints[points], layer.weights[points], matrices)
+    """Positions of a layer's points, or some of them, for skin matrices (J, 4, 4), with its shapes (forms.py)."""
+    return skin(forms.moved(layer, matrices, points), layer.joints[points], layer.weights[points], matrices)
 
 
 class Skinned:
+    """Vertices that move with joints of a skeleton (`joints` and `weights`, (n, k) each), set up to be posed in many
+    frames: as one sparse product, their weighted rest positions times the stacked skin matrices."""
+
+    shaped = ()  # [(forms.Forms, [(the points a shape moves, its moves as `blend`)])], for a surface with shapes
+
     def __init__(self, skeleton, V, joints, weights):
         assert joints.max(initial=0) < len(skeleton.names), "a point hangs on a joint the skeleton lacks"
         self.V, self.joints, self.weights = V.astype(np.float64), joints, weights.astype(np.float64)
@@ -469,14 +475,18 @@ class Skinned:
         return next(self.each(matrices[None]))
 
     def each(self, stack):
-        posed, start = native.compiled("posed"), 0
-        while start < len(stack):
-            count = BLOCK if len(stack) - start >= BLOCK else 1
-            matrices = stack[start : start + count, :, :3].transpose(1, 3, 0, 2)
-            P = np.empty((count, len(self.V), 3))
-            posed(*self.carried, np.ascontiguousarray(matrices, float).reshape(-1, 3), P)
-            yield from P
-            start += count
+        """Positions (n, 3) in each frame of skin matrices (F, J, 4, 4), one after the other."""
+        for k in range(0, len(stack), BLOCK):
+            block = stack[k : k + BLOCK]
+            stacked = block[:, :, :3].transpose(1, 3, 0, 2).reshape(-1, 3 * len(block))
+            P = self.blend @ stacked
+            for drive, moves in self.shaped:
+                shares = drive.of_matrices(block)
+                for share, (rows, blend) in zip(shares.T, moves):
+                    if np.abs(share).max() > 1e-6:
+                        P[rows] += (blend @ stacked) * np.repeat(share, 3)
+            for f in range(len(block)):
+                yield P[:, 3 * f : 3 * f + 3]
 
     def skinned(self, some, matrices):
         return skin(self.V[some], self.joints[some], self.weights[some], matrices)
@@ -496,12 +506,27 @@ class Surface(Skinned):
         super().__init__(m.skeleton, V, joints, weights)
         self.cell = np.concatenate([la.cell for la in layers])
         starts = np.cumsum([0] + [len(la.V) for la in layers[:-1]])
+        self.shaped = [
+            (la.drive, [self._moves(la.shapes[:, k, :3], start) for k in range(la.shapes.shape[1])])
+            for la, start in zip(layers, starts)
+            if la.shapes is not None
+        ]
+        # column by column, as the faces are read; the same in every frame, which who looks at many can go by (gpu.py)
         self.faces = np.asfortranarray(np.concatenate([la.F.astype(np.int64) + s for la, s in zip(layers, starts)]))
         self.faces.flags.writeable = False
         self._bound = {}
         self._lock = threading.Lock()
 
-    def __getstate__(self):
+    def _moves(self, moves, start):
+        """(the points from `start` on that a shape moves, its moves (n, 3) weighted as `blend` holds positions)."""
+        own = np.flatnonzero(np.abs(moves).max(axis=1) > 0)
+        rows = start + own
+        joints, values = self.joints[rows], self.weights[rows][:, :, None] * moves[own][:, None, :]
+        columns = joints[:, :, None].astype(np.int64) * 4 + np.arange(3)
+        ends = np.arange(len(own) + 1) * 3 * joints.shape[1]
+        return rows, sparse.csr_matrix((values.ravel(), columns.ravel(), ends), shape=(len(own), self.blend.shape[1]))
+
+    def __getstate__(self):  # for a worker process: a lock stays where it is
         return {name: value for name, value in vars(self).items() if name != "_lock"}
 
     def __setstate__(self, state):

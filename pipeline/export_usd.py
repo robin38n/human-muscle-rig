@@ -27,8 +27,13 @@ def timeline(clips, rest_frame=True):
     return starts, frame - GAP - 1 if clips else 0
 
 
-def frames_needed(clip):
+def frames_needed(clip, forms=None):
+    """The frames of a clip that get a sample, every joint and shape at once: those where the root's translation, the
+    rotation of some joint or how much a pose takes of some shape needs a key (reduce.py); a clip's first and last frame
+    always do."""
     keys = set(reduce.translation_keys(clip["root_translation"]))
+    if forms:
+        keys.update(reduce.value_keys(forms.of_rotations(clip["rotations"])))
     for j in range(clip["rotations"].shape[1]):
         keys.update(reduce.rotation_keys(clip["rotations"][:, j]))
     return sorted(keys | {0, len(clip["times"]) - 1})
@@ -61,6 +66,20 @@ def _repack(source, target):
             if padding:
                 entry.extra = struct.pack("<HH", 0x1986, padding - 4) + bytes(padding - 4)
             dst.writestr(entry, src.read(name))
+
+
+def _blend_shapes(stage, binding, prim, layer):
+    """The shapes of a part (forms.py) as blend shapes, each with the points that it moves alone."""
+    targets = []
+    for k, name in enumerate(layer.drive.names):
+        some = np.flatnonzero(np.linalg.norm(layer.shapes[:, k, :3], axis=1) > export_glb.STILL)
+        shape = UsdSkel.BlendShape.Define(stage, f"{prim}/{name}")
+        shape.CreateOffsetsAttr(_vec3(layer.shapes[some, k, :3]))
+        shape.CreateNormalOffsetsAttr(_vec3(layer.shapes[some, k, 3:]))
+        shape.CreatePointIndicesAttr(Vt.IntArray.FromNumpy(some.astype(np.int32)))
+        targets.append(shape.GetPath())
+    binding.CreateBlendShapesAttr(layer.drive.names)
+    binding.CreateBlendShapeTargetsRel().SetTargets(targets)
 
 
 def write(path, m, clips, info, rest_frame=True, animated=True):
@@ -102,20 +121,29 @@ def write(path, m, clips, info, rest_frame=True, animated=True):
             anim.CreateJointsAttr(joints)
             anim.CreateScalesAttr(Vt.Vec3hArray([Gf.Vec3h(1, 1, 1)] * len(joints)))
             rotations, translations = anim.CreateRotationsAttr(), anim.CreateTranslationsAttr()
+            shapes = model_module.shapes_of(m)
+            if shapes:
+                anim.CreateBlendShapesAttr(shapes.names)
+                shares = anim.CreateBlendShapeWeightsAttr()
             identity = np.tile([0.0, 0.0, 0.0, 1.0], (len(joints), 1))
             if rest_frame:
                 rotations.Set(_quats(identity), 0)
                 translations.Set(_vec3(sk.offsets), 0)
+                if shapes:
+                    shares.Set(Vt.FloatArray(len(shapes.names), 0.0), 0)
             for clip, start in zip(clips, starts):
                 offsets = sk.offsets.copy()
-                for f in frames_needed(clip):
+                taken = shapes.of_rotations(clip["rotations"]).astype(np.float32) if shapes else None
+                for f in frames_needed(clip, shapes):
+                    if shapes:
+                        shares.Set(Vt.FloatArray.FromNumpy(np.ascontiguousarray(taken[f])), start + f)
                     offsets[0] = sk.offsets[0] + clip["root_translation"][f]
                     rotations.Set(_quats(clip["rotations"][f]), start + f)
                     translations.Set(_vec3(offsets), start + f)
             UsdSkel.BindingAPI.Apply(skel.GetPrim()).CreateAnimationSourceRel().SetTargets([anim.GetPath()])
 
         for name, layer in m.layers.items():
-            prim = f"/Figure/Rig/{export_glb.LAYER_PRIM[name]}"
+            prim = f"/Figure/Rig/{export_glb.prim(name)}"
             mesh = UsdGeom.Mesh.Define(stage, prim)
             mesh.CreatePointsAttr(_vec3(layer.V))
             mesh.CreateFaceVertexCountsAttr(Vt.IntArray.FromNumpy(np.full(len(layer.F), 3, np.int32)))
@@ -140,7 +168,10 @@ def write(path, m, clips, info, rest_frame=True, animated=True):
             )
             binding.CreateGeomBindTransformAttr(Gf.Matrix4d(1.0))
 
-            base = f"/Figure/Materials/{export_glb.LAYER_PRIM[name]}"
+            if layer.shapes is not None:
+                _blend_shapes(stage, binding, prim, layer)
+
+            base = f"/Figure/Materials/{export_glb.prim(name)}"
             material = UsdShade.Material.Define(stage, base)
             surface = UsdShade.Shader.Define(stage, f"{base}/Surface")
             surface.CreateIdAttr("UsdPreviewSurface")

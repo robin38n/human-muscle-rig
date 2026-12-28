@@ -52,8 +52,8 @@ def see_through_frames(release, motion):
 
 def see_through_place(m, q):
     sk = m.skeleton
-    V, J, W, F = rays.joined(m)
-    P = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
+    *_, F = rays.joined(m)
+    P = rays.placed(m, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
     cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in m.layers.values()]).astype(int)
     met = [face[behind] for face, behind in rays.looks(P, F, rays.DIRECTIONS[rays.VIEWED], rays.STEP)]
     cells = cell[np.concatenate(met)]
@@ -90,8 +90,8 @@ def check_seen(release, motion, lattice, moving):
     meta, shots = _metadata(), json.load(open(BUILD / "verify" / "shots.json"))
     m = release.full
     sk = m.skeleton
-    V, J, W, F = rays.joined(m)
-    F.flags.writeable = False
+    V, *_, F = rays.joined(m)
+    F.flags.writeable = False  # the same in every shot (gpu.py)
     cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in m.layers.values()]).astype(int)
     seen = rays.seen(V, F)
     shot_tasks = []
@@ -101,7 +101,7 @@ def check_seen(release, motion, lattice, moving):
 
     def _shot_seen(task):
         q, root, view = task
-        P = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
+        P = rays.placed(m, pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
         return rays.seen(P, F, [view])
 
     for mask in parallel.tmap(_shot_seen, shot_tasks):

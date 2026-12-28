@@ -38,7 +38,7 @@ def measure(m, arm):
     layers = [layer for name, layer in m.layers.items() if name != "shell"]
     matrices = pose.matrices(sk, arm)
     V, F = meshops.merge([(layer.V.astype(float), layer.F.astype(np.int64)) for layer in layers])
-    P = np.concatenate([pose.skin(la.V.astype(float), la.joints, la.weights, matrices) for la in layers])
+    P = np.concatenate([pose.skinned(la, matrices) for la in layers])
     cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in layers])
 
     def of(*ids):

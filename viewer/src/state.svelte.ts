@@ -3,7 +3,7 @@ import { type Body, type BodyId, bodiesIn, rememberBody, startBody } from "./bod
 import { type DebugState, type Mark } from "./debug";
 import { FPS } from "./engine/keys";
 import type { Centre } from "./engine/mass";
-import { type Head, type Lang, type Mode, type Variant, type ViewSpec } from "./engine/meta";
+import { type Head, type Lang, type Mode, type Variant, type ViewSpec, layersOf } from "./engine/meta";
 import * as model from "./engine/model";
 import type { Opened } from "./engine/motionfile";
 import { type CameraAction, type ScrollUse, type ViewNote, noteOf, sideOf } from "./engine/navigate";
@@ -494,7 +494,7 @@ export class Viewer {
   }
 
   #firstLayers(): Record<string, boolean> {
-    return Object.fromEntries(this.figure.meta.layers.map((l) => [l.id, true]));
+    return Object.fromEntries(layersOf(this.figure.meta).map((l) => [l.id, true]));
   }
 
   resetAll() {
@@ -615,6 +615,7 @@ export class Viewer {
   render() {
     const { azimuth, elevation } = this.#view.shown;
     for (const figure of this.#figures()) {
+      figure.shape();
       figure.placeEquipment();
       figure.placeGuides();
       figure.seenFrom(this.uiVisible ? axesOf({ azimuth, elevation }).out : null);

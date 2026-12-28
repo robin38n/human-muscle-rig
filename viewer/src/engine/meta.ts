@@ -18,13 +18,34 @@ export interface Layer {
   cells: [number, number];
   moreCells?: [number, number][];
   defaultColor: Rgb;
+  /** The layer it is shown with, where it is no choice of its own: a part of the face or of a limb with its layer. */
   with?: string;
+  /** The names of its morph targets (engine/forms.ts). */
+  shapes?: string[];
 }
+
+/** The shapes of a region on one side of the body, and what tells how much of each a pose takes (engine/forms.ts). */
+export interface Shape {
+  id: string;
+  names: string[];
+  joints: string[];
+  width: number;
+  scale: number[];
+  /** Local rotations of its joints in the poses the shapes were made from. */
+  poses: Quat[][];
+  offset: number[];
+  /** For each pose one for each shape. */
+  factors: number[][];
+}
+
+/** The layers one can choose from: a part that is shown with another is none. */
+export const layersOf = (meta: Meta): Layer[] => meta.layers.filter((layer) => !layer.with);
 
 export interface Structure {
   id: string;
   cell: number;
   layer: string;
+  /** The part that holds it where that is not its layer's: of the face's file (`Meta.face`) or of a limb. */
   part?: string;
   defaultColor?: Rgb;
   side?: string;
@@ -366,7 +387,9 @@ export interface Meta {
   attribution: string;
   files: { glb: string; glbMeshopt: string; motion?: string; ports?: string; notice?: string };
   palette: Palette;
+  /** The parts of the file: the layers, and what of them has shapes apart (`with`). */
   layers: Layer[];
+  shapes?: Shape[];
   variants?: { lite?: LiteVariant };
   face?: Face;
   patches?: Patch[];

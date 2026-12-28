@@ -368,8 +368,9 @@ export class Figure {
     const full = this.models.full!;
     model.leaveOut(full, this.meta, this.head, this.#hidden());
     const face = (this.meta.face?.layers ?? []).map((l) => [l.id, this.head === "face" && !!on[l.with!]]);
-    model.setLayerVisibility(full, { ...on, ...Object.fromEntries(face) });
-    model.setMode(full, this.#choices.mode, this.#choices.opacity, this.#seesThrough);
+    const limbs = this.meta.layers.filter((l) => l.with).map((l) => [l.id, !!on[l.with!]]);
+    model.setLayerVisibility(full, { ...on, ...Object.fromEntries([...limbs, ...face]) });
+    model.setMode(full, this.#choices.mode, this.#choices.opacity);
     this.#hooks.redraw();
   }
 
@@ -643,6 +644,12 @@ export class Figure {
     return !setup || this.setups.has(setup);
   }
 
+  /** Gives the models the shapes that their bones as they stand take (engine/forms.ts), before they are drawn. */
+  shape() {
+    for (const shown of Object.values(this.models)) shown?.forms?.update();
+  }
+
+  /** The positions of a layer of the model drawn as it is posed, for the checks in tools/ (api.ts). */
   skinnedPositions(layer: string, indices?: number[] | null) {
     return model.skinnedPositions(this.model, layer, indices);
   }

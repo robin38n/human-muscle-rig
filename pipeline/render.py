@@ -27,7 +27,7 @@ def shot_layers(release, motion, shot, spec, patches=()):
     for name, layer in m.layers.items():
         row = np.clip(np.round(layer.occlusion * (model.PALETTE_ROWS - 1)).astype(int), 0, model.PALETTE_ROWS - 1)
         color = palette[row, layer.cell.astype(int) * model.CELL_PX, :3] / 255.0
-        V = pose.skin(layer.V.astype(np.float64), layer.joints, layer.weights, matrices)
+        V = pose.skinned(layer, matrices)
         if solid_only and name in SOFT:
             lit = np.isin(layer.cell[layer.F[:, 0]], list(cells))
             out.append({"V": V, "F": layer.F[lit], "color": color, "alpha": 1.0})

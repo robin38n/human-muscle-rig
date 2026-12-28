@@ -1,0 +1,201 @@
+"""The shapes beside the skin weights (ADR 46): moves of a surface's points in the rest pose, before the skinning, for
+what weights alone cannot do in a deep bend, and how much of each a pose takes.
+
+The shapes of a region belong to one side of the body and are driven by the turns of its few joints alone:
+
+    c(q) = offset + sum over the poses r of factors_r sqrt(width^2 + d_r(q)),
+    d_r(q) = sum over the joints j of scale_j (1 - <q_j, q_rj>^2)
+
+with q the joints' local rotations as unit quaternions and q_r those of the poses the shapes were made from. It is
+smooth, the same for q and -q, 0 at rest and exact in those poses. 1 - <q, q_r>^2 is the squared sine of half the angle
+between two turns, so it is bounded, and nothing runs off beyond the poses. An app needs no angles, only the rotations
+it sets itself.
+"""
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from . import meshops
+from .paths import BODY, RIG
+
+FITTED = RIG / "tissue"  # what pipeline/tissue/fit.py worked out, a file for each body
+LIMBS = {"arm": ("arm", "shoulder"), "leg": ("leg", "hip")}  # the parts the figure's files hold apart: {limb: regions}
+WIDTH = 0.35  # width of a pose's influence, where the furthest of the poses is about 1 away
+
+
+@dataclass
+class Form:
+    id: str  # the region and its side, arm_r; its shapes are arm_r_1, arm_r_2, ...
+    joints: list  # names of the joints that drive it
+    index: np.ndarray  # (j,) their numbers in the skeleton
+    parents: np.ndarray  # (j,) and those of their parents
+    poses: np.ndarray  # (r, j, 4) their local rotations (x, y, z, w) in the poses it was made from, the rest pose first
+    scale: np.ndarray  # (j,)
+    offset: np.ndarray  # (k,)
+    factors: np.ndarray  # (r, k)
+    width: float = WIDTH
+
+    @property
+    def names(self):
+        return [f"{self.id}_{k + 1}" for k in range(len(self.offset))]
+
+    def __call__(self, turns):
+        """How much of each shape (..., k) the joints' local rotations (..., j, 4) take."""
+        return self._kernel(turns, self.poses, self.scale, self.width) @ self.factors + self.offset
+
+    @staticmethod
+    def _kernel(turns, poses, scale, width):
+        near = np.einsum("...ji,rji->...rj", np.asarray(turns, float), poses)
+        return np.sqrt(np.maximum((1 - near**2) @ scale, 0) + width**2)
+
+    @classmethod
+    def of(cls, name, skeleton, joints, poses, wanted, width=WIDTH):
+        """The form that takes `wanted` (r, k) in the poses (r, j, 4), the first of which is the rest pose, with 0."""
+        index = np.array([skeleton.index(joint) for joint in joints])
+        far = 1 - np.einsum("rji,sji->rsj", poses, poses) ** 2
+        scale = 1 / np.maximum(far.max((0, 1)), 1e-6)
+        n = len(poses)
+        K = np.zeros((n + 1, n + 1))
+        K[:n, :n], K[n, :n], K[:n, n] = cls._kernel(poses, poses, scale, width), 1, 1
+        x = np.linalg.solve(K, np.concatenate([wanted, np.zeros((1, wanted.shape[1]))]))
+        parents = np.array(skeleton.parents)[index]
+        return cls(name, list(joints), index, parents, np.asarray(poses, float), scale, x[n], x[:n], width)
+
+    def mirrored(self, name, skeleton):
+        """The same for the other side of the body."""
+        joints = [skeleton.names[skeleton.mirror[i]] for i in self.index]
+        index = np.array([skeleton.index(joint) for joint in joints])
+        poses = self.poses * [1.0, -1.0, -1.0, 1.0]
+        return Form(name, joints, index, np.array(skeleton.parents)[index], poses, self.scale, self.offset,
+                    self.factors, self.width)  # fmt: skip
+
+
+def quaternions(R):
+    """Unit quaternions (..., 4), x, y, z, w, of rotation matrices (..., 3, 3)."""
+    R = np.asarray(R, float)
+    m = np.moveaxis(R.reshape(*R.shape[:-2], 9), -1, 0)
+    xx, xy, xz, yx, yy, yz, zx, zy, zz = m
+    four = np.stack([1 + xx - yy - zz, 1 - xx + yy - zz, 1 - xx - yy + zz, 1 + xx + yy + zz], -1)
+    rows = np.stack([
+        np.stack([four[..., 0], xy + yx, xz + zx, zy - yz], -1),
+        np.stack([xy + yx, four[..., 1], yz + zy, xz - zx], -1),
+        np.stack([xz + zx, yz + zy, four[..., 2], yx - xy], -1),
+        np.stack([zy - yz, xz - zx, yx - xy, four[..., 3]], -1)], -2)  # fmt: skip
+    best = np.take_along_axis(rows, four.argmax(-1)[..., None, None], -2)[..., 0, :]
+    return best / np.linalg.norm(best, axis=-1, keepdims=True)
+
+
+@dataclass
+class Forms:
+    """All shapes of a model in the order in which its layers hold them (`model.Layer.shapes`)."""
+
+    forms: list
+
+    @property
+    def names(self):
+        return [name for form in self.forms for name in form.names]
+
+    def of_rotations(self, rotations):
+        """How much of each shape (..., k) local rotations of all joints (..., J, 4) take."""
+        return np.concatenate([form(np.asarray(rotations)[..., form.index, :]) for form in self.forms], axis=-1)
+
+    def of_matrices(self, matrices):
+        """The same for skin matrices (..., J, 4, 4): the bind pose turns no joint, so they hold the world rotations."""
+        R = np.asarray(matrices)[..., :3, :3]
+        return np.concatenate(
+            [
+                form(quaternions(np.swapaxes(R[..., form.parents, :, :], -1, -2) @ R[..., form.index, :, :]))
+                for form in self.forms
+            ],
+            axis=-1,
+        )
+
+
+def path(body=BODY):
+    return FITTED / f"{body}.npz"
+
+
+def digest(V, F):
+    """What tells a mesh that shapes were worked out for from one that has changed since."""
+    from . import kept
+
+    return kept.key(np.asarray(V, np.float32), np.asarray(F, np.int64))[:16]
+
+
+@dataclass
+class Fitted:
+    """What the tissue worked out before gives a model: the right sides' surfaces at rest, weights and shapes."""
+
+    rest: dict = field(default_factory=dict)  # {structure: V (n, 3)}
+    weights: dict = field(default_factory=dict)  # {structure: (joints (n, 4), weights (n, 4))}
+    forms: Forms = field(default_factory=lambda: Forms([]))  # each region's right side and after it its left
+    moves: dict = field(default_factory=dict)  # {(structure, region): (k, n, 3)}
+    changed: list = field(default_factory=list)  # structures whose mesh is no longer the one they were worked out for
+
+    def limb(self, structure):
+        """The number of the limb a structure is held apart with, 1 and on by LIMBS and side, 0 for none."""
+        own = {region for name, region in self.moves if name == structure}
+        return next((2 * k + 1 for k, regions in enumerate(LIMBS.values()) if own & set(regions)), 0)
+
+    def shapes(self, structure, side, V, F):
+        """Each shape's move and turn of the normals (n, K, 6) of a structure's points on one side of the body."""
+        out, at = np.zeros((len(V), len(self.forms.names), 6), np.float32), 0
+        N = meshops.vertex_normals(V, F)
+        for form in self.forms.forms:
+            region, own = form.id.rsplit("_", 1)
+            moves = self.moves.get((structure, region)) if own == side else None
+            for k in range(len(form.offset)):
+                if moves is not None:
+                    out[:, at, :3] = moves[k] * ([-1.0, 1.0, 1.0] if side == "l" else 1.0)
+                    out[:, at, 3:] = meshops.vertex_normals(V + out[:, at, :3], F) - N
+                at += 1
+        return out
+
+
+def limbs():
+    """The names of the limbs by their number (`Fitted.limb`), side by side."""
+    return ["", *(f"{limb}_{side}" for limb in LIMBS for side in "rl")]
+
+
+def load(skeleton, meshes, log=print, body=BODY):
+    """What is kept for a body (`Fitted`), for `meshes` {structure: [(key, V, F)]}; nothing where there is none."""
+    if not path(body).exists():
+        return Fitted()
+    out = Fitted()
+    with np.load(path(body)) as data:
+        for name in data["structures"].tolist():
+            _, V, F = meshes[name][0] if len(meshes.get(name, ())) == 1 else (None, np.empty((0, 3)), np.empty((0, 3)))
+            if digest(V, F) != str(data[f"{name}/of"]):
+                out.changed.append(name)
+                continue
+            out.rest[name] = data[f"{name}/V"]
+            out.weights[name] = data[f"{name}/joints"].astype(np.uint16), data[f"{name}/weights"]
+        both = []
+        for region in data["regions"].tolist():
+            get = lambda key: data[f"form/{region}/{key}"]  # noqa: B023, E731
+            joints = get("joints").tolist()
+            index = np.array([skeleton.index(joint) for joint in joints])
+            right = Form(f"{region}_r", joints, index, np.array(skeleton.parents)[index], get("poses"), get("scale"),
+                         get("offset"), get("factors"))  # fmt: skip
+            both += [right, right.mirrored(f"{region}_l", skeleton)]
+            at = 0
+            for name in get("names").tolist():
+                size = int(data[f"{name}/V"].shape[0])
+                if name in out.rest:
+                    out.moves[name, region] = get("shapes")[:, at : at + size]
+                at += size
+        out.forms = Forms(both)
+    if out.changed:
+        log(f"changed since their tissue was worked out, and left as they are: {', '.join(out.changed)}")
+    return out
+
+
+def moved(layer, matrices, points=slice(None)):
+    """The rest positions (n, 3) of a layer's points with what a pose takes of its shapes."""
+    V = layer.V[points].astype(np.float64)
+    if layer.shapes is None:
+        return V
+    share = layer.drive.of_matrices(matrices)
+    some = np.flatnonzero(np.abs(share) > 1e-9)
+    return V + np.einsum("k,nki->ni", share[some], layer.shapes[points][:, some, :3], optimize=True)

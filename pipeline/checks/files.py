@@ -11,11 +11,13 @@ from ..paths import DIST, NAME, ROOT
 FILES = {"full": {"glb": f"{NAME}.glb", "glbMeshopt": f"{NAME}.meshopt.glb", "usdz": f"{NAME}.usdz"},
          "lite": metadata.lite_files(NAME)}  # fmt: skip
 VALIDATOR = ROOT / "tools" / "validate-gltf.mjs"
-BUDGET = {"triangles": 215_000, "joints": 128, "influences": 4, "draw_calls": 4,
+# limits for a release build: the figure's files, and those beside them (ADR 45) by their entry in the metadata
+# four layers, and a part for each limb whose shapes no other needs (ADR 46): muscles of arms and legs, tendons of legs
+BUDGET = {"triangles": 215_000, "joints": 128, "influences": 4, "draw_calls": 10,
           "glb_mb": 9.0, "glb_meshopt_mb": 2.1, "usdz_mb": 9.0}  # fmt: skip
 BESIDE = {
     "face": {"triangles": 50_000, "draw_calls": 4, "glb_mb": 1.8, "glb_meshopt_mb": 0.35, "usdz_mb": 1.1},
-    "complete": {"triangles": 265_000, "draw_calls": 4, "glb_mb": 10.8, "usdz_mb": 10.1},
+    "complete": {"triangles": 265_000, "draw_calls": 10, "glb_mb": 10.8, "usdz_mb": 10.1},
 }
 LITE_BUDGET = {"triangles": 45_000, "joints": 128, "influences": 4, "draw_calls": 1,
                "glb_mb": 2.6, "glb_meshopt_mb": 0.9, "usdz_mb": 5.0, "usdz_noclips_mb": 3.0}  # fmt: skip
@@ -32,15 +34,53 @@ def read_glb(path):
     gltf = json.loads(data[20 : 20 + json_len])
     binary = data[20 + json_len + 8 :]
 
+    def read(view, offset, kind, count):
+        start = gltf["bufferViews"][view].get("byteOffset", 0) + offset
+        return np.frombuffer(binary, COMPONENT[kind], count, start)
+
     def accessor(index):
         a = gltf["accessors"][index]
-        view = gltf["bufferViews"][a["bufferView"]]
         width = WIDTH[a["type"]]
-        start = view.get("byteOffset", 0) + a.get("byteOffset", 0)
-        array = np.frombuffer(binary, COMPONENT[a["componentType"]], a["count"] * width, start)
-        return array.reshape(a["count"], width) if width > 1 else array
+        if "bufferView" in a:
+            array = read(a["bufferView"], a.get("byteOffset", 0), a["componentType"], a["count"] * width)
+        else:  # nothing but 0 where nothing else is said
+            array = np.zeros(a["count"] * width, COMPONENT[a["componentType"]])
+        array = array.reshape(a["count"], width)
+        if some := a.get("sparse"):
+            array, at, values = array.copy(), some["indices"], some["values"]
+            rows = read(at["bufferView"], at.get("byteOffset", 0), at["componentType"], some["count"])
+            found = read(values["bufferView"], values.get("byteOffset", 0), a["componentType"], some["count"] * width)
+            array[rows.astype(np.int64)] = found.reshape(-1, width)
+        return array if width > 1 else array[:, 0]
 
     return gltf, accessor
+
+
+def glb_parts(gltf):
+    """[(id of the part in the metadata, its primitive)] in their order: the layers of the figure's mesh, then the
+    meshes of the parts that have shapes."""
+    first, *beside = gltf["meshes"]
+    layers = [(p["extras"]["layer"], p) for p in first["primitives"]]
+    return layers + [(mesh["name"], p) for mesh in beside for p in mesh["primitives"]]
+
+
+def glb_shares(path):
+    """{clip name: {part with shapes: how much of each the clip takes (F, k)}} at every frame, as `glb_clips`."""
+    gltf, accessor = read_glb(path)
+    counts = {mesh["name"]: len(mesh["weights"]) for mesh in gltf["meshes"] if "weights" in mesh}
+    clips = {}
+    for animation in gltf.get("animations", ()):
+        found, end = {}, 0.0
+        for channel in animation["channels"]:
+            sampler = animation["samplers"][channel["sampler"]]
+            times = accessor(sampler["input"]).astype(np.float64)
+            end = max(end, times[-1])
+            if channel["target"]["path"] == "weights":
+                name = gltf["nodes"][channel["target"]["node"]]["name"]
+                found[name] = times, accessor(sampler["output"]).astype(np.float64).reshape(len(times), counts[name])
+        at = np.arange(round(end * pose.FPS) + 1) / pose.FPS
+        clips[animation["name"]] = {name: reduce.sample_translations(*own, at) for name, own in found.items()}
+    return clips
 
 
 def glb_clips(path):
@@ -72,11 +112,17 @@ def _reference():
     return json.load(open(fixtures.reference_path("full")))
 
 
-def expected_cells(meta):
-    own = {layer["id"] for layer in meta["layers"]}
-    there = [s for s in meta["structures"] if s["layer"] in own and "part" not in s]
-    shown = {s["cell"] for s in there if "full" in s.get("variants", ["full"])}
-    return shown | {p["cell"] for p in meta.get("patches", ()) if "full" in p["variants"]}
+def _variant(meta, variant):
+    """The metadata's entry of a variant: `files`, `layers` and, for the lighter one, `doubleSided`."""
+    return meta if variant == "full" else meta["variants"][variant]
+
+
+def expected_cells(meta, variant):
+    """Cells the variant's mesh carries: its structures' and its patches'."""
+    own = {layer["id"] for layer in meta["layers"]}  # the face lies in a file of its own
+    there = [s for s in meta["structures"] if s["layer"] in own and s.get("part", s["layer"]) in own]
+    shown = {s["cell"] for s in there if variant in s.get("variants", ["full"])}
+    return shown | {p["cell"] for p in meta.get("patches", ()) if variant in p["variants"]}
 
 
 def setup_paths(kind):
@@ -111,10 +157,12 @@ def check_glb_structure():
     meta = _metadata()
     gltf, accessor = read_glb(DIST / FILES["full"]["glb"])
     problems = []
-    primitives = gltf["meshes"][0]["primitives"]
-    layers = [p["extras"]["layer"] for p in primitives]
-    if layers != [layer["id"] for layer in meta["layers"]]:
+    layers, primitives = zip(*glb_parts(gltf))
+    if list(layers) != [layer["id"] for layer in spec["layers"]]:
         problems.append(f"primitive layers {layers} differ from the metadata")
+    named = {mesh["name"]: mesh["extras"]["targetNames"] for mesh in gltf["meshes"] if "weights" in mesh}
+    if named != {layer["id"]: layer["shapes"] for layer in spec["layers"] if "shapes" in layer}:
+        problems.append("the morph targets are not the shapes that the metadata names")
     seen_cells, triangles = set(), 0
     ranges = _cell_ranges(meta)
     for primitive, layer in zip(primitives, layers):
@@ -166,7 +214,7 @@ def _weighed(files):
     keys = {"glb": "glb_mb", "glbMeshopt": "glb_meshopt_mb", "usdz": "usdz_mb", "usdzNoClips": "usdz_noclips_mb"}
     sizes = {key: (DIST / files[kind]).stat().st_size / 1e6 for kind, key in keys.items() if kind in files}
     gltf, _ = read_glb(DIST / files["glb"])
-    drawn = gltf["meshes"][0]["primitives"]
+    drawn = [primitive for _, primitive in glb_parts(gltf)]
     triangles = sum(gltf["accessors"][primitive["indices"]]["count"] // 3 for primitive in drawn)
     return {"triangles": triangles, "draw_calls": len(drawn), "influences": 4, **sizes}
 
@@ -248,7 +296,22 @@ def check_setup_files():
     return not problems, "; ".join(problems) or f"{len(meta['setups'])} setups, each prop at its place in both files"
 
 
-def check_usd_skinning():
+def _blended(skeleton, skinning, points, time):
+    """Moves the points of a mesh by its blend shapes, as OpenUSD does before it skins them."""
+    from pxr import UsdSkel
+
+    shares = skeleton.GetAnimQuery().ComputeBlendShapeWeights(time)
+    mapper = skinning.GetBlendShapeMapper()
+    if mapper is not None and not mapper.IsNull():  # the animation has the shapes of every part
+        shares = mapper.Remap(shares)
+    query = UsdSkel.BlendShapeQuery(UsdSkel.BindingAPI(skinning.GetPrim()))
+    found = query.ComputeSubShapeWeights(shares)
+    rows, offsets = query.ComputeBlendShapePointIndices(), query.ComputeSubShapePointOffsets()
+    query.ComputeDeformedPoints(*found, rows, offsets, points)
+
+
+def check_usd_skinning(variant="full"):
+    """OpenUSD's own skinning of the USDZ must reproduce the reference positions."""
     from pxr import Usd, UsdGeom, UsdSkel, Vt
 
     meta, ref = _metadata(), _reference()
@@ -280,6 +343,8 @@ def check_usd_skinning():
             xforms = xforms_by_time[time] = skel_query.ComputeSkinningTransforms(time)
         skinning, base_points = layer_data[sample["layer"]]
         points = Vt.Vec3fArray(base_points)
+        if skinning.HasBlendShapes():
+            _blended(skel_query, skinning, points, time)
         skinning.ComputeSkinnedPoints(xforms, points, time)
         got = np.array(points)[sample["indices"]]
         worst = max(worst, float(np.linalg.norm(got - np.array(sample["positions"]), axis=1).max()))
@@ -299,11 +364,14 @@ def _layers(meta, key):
 
 
 def _cells_in(meta, key, layer):
+    """The cells in a part of these files: those of its structures, and of its patches where it is no part of a face."""
     name, structures, by_id = layer["id"], meta["structures"], {s["id"]: s for s in meta["structures"]}
     if key == "face":
         return {s["cell"] for s in structures if s.get("part") == name}
-    there = [s for s in structures if s["layer"] == name and "full" in s.get("variants", ["full"])]
-    patches = [p for p in meta.get("patches", ()) if "full" in p["variants"] and by_id[p["covering"]]["layer"] == name]
+    limbs = {layer["id"] for layer in meta["layers"]}
+    part = lambda s: s["part"] if s.get("part") in limbs else s["layer"]  # noqa: E731
+    there = [s for s in structures if part(s) == name and "full" in s.get("variants", ["full"])]
+    patches = [p for p in meta.get("patches", ()) if "full" in p["variants"] and part(by_id[p["covering"]]) == name]
     return {s["cell"] for s in there if s["id"] not in meta["face"]["replaces"]} | {p["cell"] for p in patches}
 
 
@@ -312,11 +380,10 @@ def _beside(meta, key):
 
     entry, layers, problems = meta[key], _layers(meta, key), []
     gltf, accessor = read_glb(DIST / entry["files"]["glb"])
-    primitives = gltf["meshes"][0]["primitives"]
     parts = {
-        p["extras"]["layer"]: {name: accessor(index) for name, index in p["attributes"].items()}
+        part: {name: accessor(index) for name, index in p["attributes"].items()}
         | {"F": accessor(p["indices"]).astype(np.int64).reshape(-1, 3)}
-        for p in primitives
+        for part, p in glb_parts(gltf)
     }
     if list(parts) != [layer["id"] for layer in layers]:
         return {}, [f"its parts {list(parts)} differ from the metadata"]
@@ -356,11 +423,11 @@ def check_beside():
     if problems:
         return False, "; ".join(problems)
     gltf, accessor = read_glb(DIST / meta["files"]["glb"])
-    figure = [
-        {"POSITION": accessor(p["attributes"]["POSITION"]), "F": accessor(p["indices"]).reshape(-1, 3)}
-        for p in gltf["meshes"][0]["primitives"]
-    ]
-    sets = figure, held["face"].values(), figure[-1:], held["complete"].values()
+    figure = {
+        part: {"POSITION": accessor(p["attributes"]["POSITION"]), "F": accessor(p["indices"]).reshape(-1, 3)}
+        for part, p in glb_parts(gltf)
+    }
+    sets = figure.values(), held["face"].values(), [figure["shell"]], held["complete"].values()
     own, face, smooth, whole = (np.unique(found) for found in _triangles(*sets))
     if twice := len(np.intersect1d(own, face)):
         problems.append(f"{twice} triangles lie in the files of both figure and face")
@@ -382,24 +449,59 @@ def check_smooth_head():
     return True, f"{len(F)} triangles, closed; takes the place of the face"
 
 
-def check_blender_import():
-    ref, path = _reference(), DIST / FILES["full"]["glb"]
-    gltf, accessor = read_glb(path)
-    offsets, total = {}, 0
-    for primitive in gltf["meshes"][0]["primitives"]:
-        offsets[primitive["extras"]["layer"]] = total
-        total += len(accessor(primitive["attributes"]["POSITION"]))
-    samples = [(s["clip"], s["time"], np.array(s["indices"]) + offsets[s["layer"]]) for s in ref["vertexSamples"]]
-    count, clips, places = blender.played(path, pose.FPS, samples)
-    if count != total:
-        return False, f"importer changed the vertex count ({count} vs {total})"
-    if missing := [clip for clip, _, _ in samples if clip not in clips]:
-        return False, f"no action for clip {missing[0]} (found {clips})"
-    if len(places) != len(samples):
-        return False, f"only {len(places)} of {len(samples)} samples ask for vertices that are there"
-    asked = [np.array(s["positions"]) for s in ref["vertexSamples"]]
-    worst = max(float(np.linalg.norm(at - to, axis=1).max()) for at, to in zip(places, asked))
-    return worst <= ref["tolerance"], f"max deviation {worst * 1000:.4f} mm over {len(samples)} samples"
+def check_blender_import(variant="full"):
+    """Blender's glTF importer must reproduce the reference positions when it plays the clips."""
+    import bpy
+
+    from .. import blender_ops
+
+    ref = _reference(variant)
+    blender_ops.reset_scene()
+    bpy.context.scene.render.fps = pose.FPS
+    bpy.ops.import_scene.gltf(filepath=str(DIST / FILES[variant]["glb"]))
+    armature = next(o for o in bpy.context.scene.objects if o.type == "ARMATURE")
+    gltf, accessor = read_glb(DIST / FILES[variant]["glb"])
+    shares, objects = glb_shares(DIST / FILES[variant]["glb"]), {}
+    first, offsets, totals = gltf["meshes"][0]["name"], {}, {}
+    for part, primitive in glb_parts(gltf):
+        name = part if "targets" in primitive else first  # the figure's own layers are one mesh
+        offsets[part] = name, totals.get(name, 0)
+        totals[name] = totals.get(name, 0) + len(accessor(primitive["attributes"]["POSITION"]))
+    for o in bpy.context.scene.objects:
+        if o.type == "MESH":
+            objects[o.name] = o
+            for key in o.data.shape_keys.key_blocks if o.data.shape_keys else ():
+                key.slider_min, key.slider_max = -10, 10
+    if found := {name for name, total in totals.items() if len(objects[name].data.vertices) != total}:
+        return False, f"importer changed the vertex count of {sorted(found)}"
+    actions = {a.name: a for a in bpy.data.actions}
+    # the importer also puts every clip on an NLA track; mute them so only the chosen action plays
+    for track in armature.animation_data.nla_tracks:
+        track.mute = True
+    worst = 0.0
+    for sample in ref["vertexSamples"]:
+        action = actions.get(sample["clip"])
+        if action is None:
+            return False, f"no action for clip {sample['clip']} (found {sorted(actions)})"
+        for bone in armature.pose.bones:  # Blender keeps the last pose of bones the next action does not key
+            bone.rotation_quaternion, bone.location = (1, 0, 0, 0), (0, 0, 0)
+        armature.animation_data.action = action
+        armature.animation_data.action_slot = action.slots[0]
+        frame = int(round(sample["time"] * pose.FPS))
+        bpy.context.scene.frame_set(frame)
+        name, offset = offsets[sample["layer"]]
+        mesh = objects[name]
+        if name in shares[sample["clip"]]:
+            for key, value in zip(mesh.data.shape_keys.key_blocks[1:], shares[sample["clip"]][name][frame]):
+                key.value = value
+        evaluated = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        co = np.empty(len(evaluated.data.vertices) * 3, np.float32)
+        evaluated.data.vertices.foreach_get("co", co)
+        world = np.array(evaluated.matrix_world)
+        points = co.reshape(-1, 3)[np.array(sample["indices"]) + offset]
+        points = blender_ops._from_blender(points @ world[:3, :3].T + world[:3, 3])
+        worst = max(worst, float(np.linalg.norm(points - np.array(sample["positions"]), axis=1).max()))
+    return worst <= ref["tolerance"], f"max deviation {worst * 1000:.4f} mm over {len(ref['vertexSamples'])} samples"
 
 
 def check_external(path, summary):

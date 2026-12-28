@@ -222,7 +222,7 @@ def _clip_carrier(m):
         first.cell[:3],
         first.occlusion[:3],
     )
-    return model.Model(m.skeleton, {first.name: triangle_for_realitykit_to_bind}, [])
+    return model.Model(m.skeleton, {first.name: stub}, [], shapes=model.shapes_of(m))
 
 
 def write_clip_files(m, clips, meta, out=DIST):
@@ -256,8 +256,13 @@ class Release:
     def face(self):
         return pack.face(self.full)
 
+    @functools.cached_property
+    def complete(self):
+        return pack.complete(self.full)
+
     def written(self, name):
-        return getattr(self, {"full": "figure", "complete": "full"}.get(name, name))
+        """What the files of `full`, `lite`, `face` or `complete` hold."""
+        return getattr(self, {"full": "figure"}.get(name, name))
 
 
 def _store_patched():
@@ -348,7 +353,7 @@ def run(release=None, log=print):
     packed = [
         (meta["files"], release.figure, True),
         (metadata.face_files(NAME), release.face, False),
-        (metadata.complete_files(NAME), release.full, True),
+        (metadata.complete_files(NAME), release.complete, True),
         (lighter, light, True),
     ]
     DIST.mkdir(parents=True, exist_ok=True)

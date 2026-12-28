@@ -1,0 +1,167 @@
+"""The shapes beside the skin weights: how much of each a pose takes, on both sides of the body, and in the files."""
+
+import types
+
+import numpy as np
+import pytest
+
+from pipeline import export_glb, forms, model, pack, pose
+from pipeline.checks import files
+
+NAMES = ["root", "upper_r", "upper_l", "lower_r", "lower_l"]
+
+
+def skeleton():
+    at = np.array([[0, 1.0, 0], [-0.2, 1.0, 0], [0.2, 1.0, 0], [-0.5, 1.0, 0], [0.5, 1.0, 0]])
+    parents = [-1, 0, 0, 1, 2]
+    offsets = at - np.where(np.array(parents)[:, None] >= 0, at[np.maximum(parents, 0)], 0)
+    return types.SimpleNamespace(names=NAMES, parents=parents, mirror=np.array([0, 2, 1, 4, 3]), index=NAMES.index,
+                                 positions=at, offsets=offsets)  # fmt: skip
+
+
+def turn(axis, degrees):
+    return pose.quat(axis, degrees)
+
+
+def form(sk, wanted=((0.0, 0.0), (0.4, -0.2), (1.0, 0.5))):
+    poses = np.array([[turn([0, 0, 1], a)] for a in (0, 60, 120)])
+    return forms.Form.of("arm_r", sk, ["lower_r"], poses, np.array(wanted))
+
+
+def test_a_form_gives_its_poses_back_and_nothing_at_rest():
+    own = form(skeleton())
+    assert np.allclose(own(own.poses), [[0, 0], [0.4, -0.2], [1, 0.5]], atol=1e-12)
+    assert np.allclose(own(-own.poses), own(own.poses))  # q and -q are one turn
+
+
+def test_between_and_beyond_its_poses_a_form_stays_smooth_and_bounded():
+    own = form(skeleton())
+    way = own(np.array([[turn([0, 0, 1], a)] for a in np.linspace(-180, 360, 1081)]))
+    assert np.abs(np.diff(way, axis=0)).max() < 0.02 and np.abs(way).max() < 1.6
+
+
+def test_the_left_side_takes_of_a_mirrored_turn_what_the_right_takes():
+    sk = skeleton()
+    right = form(sk)
+    left = right.mirrored("arm_l", sk)
+    assert left.joints == ["lower_l"] and left.names == ["arm_l_1", "arm_l_2"]
+    for q in (turn([0, 0, 1], 80), turn([0.6, 0, 0.8], 35)):
+        assert np.allclose(right(q[None]), left((q * [1, -1, -1, 1])[None]))
+
+
+def test_the_turns_are_read_off_the_skin_matrices():
+    sk, rng = skeleton(), np.random.default_rng(3)
+    q = rng.normal(size=(6, len(NAMES), 4))
+    q /= np.linalg.norm(q, axis=-1, keepdims=True)
+    own = forms.Forms([form(sk), form(sk).mirrored("arm_l", sk)])
+    world = np.zeros((6, len(NAMES), 4, 4))
+    for f in range(6):
+        for j, parent in enumerate(sk.parents):
+            R = pose.qmat(q[f, j])
+            world[f, j, :3, :3] = R if parent < 0 else world[f, parent, :3, :3] @ R
+    assert np.allclose(own.of_matrices(world), own.of_rotations(q))
+    turns = pose.qmat(forms.quaternions(pose.qmat(q)))
+    assert np.allclose(turns, pose.qmat(q))
+
+
+def shaped(sk, seed=0):
+    """A model of one layer whose points move with two shapes on the right and two on the left."""
+    rng = np.random.default_rng(seed)
+    V = rng.uniform([-0.6, 0.9, -0.05], [0.6, 1.1, 0.05], (60, 3)).astype(np.float32)
+    F = np.arange(60).reshape(-1, 3).astype(np.uint32)
+    V[F] = V[F[:, :1]] + rng.uniform(-0.02, 0.02, (20, 3, 3)).astype(np.float32)
+    right = V[F].mean(1)[:, 0] < 0
+    side = np.repeat(np.where(right, 1, 2), 3).astype(np.uint8)
+    side[:6] = 0
+    joints = np.where(side[:, None] == 2, [2, 4, 0, 0], [1, 3, 0, 0]).astype(np.uint16)
+    w = rng.uniform(0.1, 0.9, 60)
+    weights = np.stack([w, 1 - w, 0 * w, 0 * w], 1).astype(np.float32)
+    shapes = np.zeros((60, 4, 6), np.float32)
+    for limb, columns in ((1, (0, 1)), (2, (2, 3))):
+        for k in columns:
+            shapes[side == limb, k] = rng.normal(0, 0.01, ((side == limb).sum(), 6))
+    drive = forms.Forms([form(sk), form(sk).mirrored("arm_l", sk)])
+    N = np.tile(np.float32([0, 0, 1]), (60, 1))
+    beside = np.full((60, 2), 0.25, np.float32), joints, weights, F, np.zeros(60, np.uint16), np.ones(60, np.float32)
+    layer = model.Layer("muscles", V, N, *beside, shapes, drive, side)
+    return model.Model(sk, {"muscles": layer})
+
+
+def test_each_limb_lies_apart_with_the_shapes_it_needs():
+    m = shaped(skeleton())
+    layers = pack._limbs(m.layers)
+    assert list(layers) == ["muscles", "arm_r_muscles", "arm_l_muscles"]
+    assert layers["muscles"].shapes is None and sum(len(la.V) for la in layers.values()) == 60
+    assert (
+        layers["arm_r_muscles"].drive.names == ["arm_r_1", "arm_r_2"] and layers["arm_l_muscles"].shapes.shape[1] == 2
+    )
+    assert [pack.layer_of(name) for name in layers] == [None, "muscles", "muscles"]
+
+
+def test_a_glb_holds_the_shapes_so_that_a_player_poses_them_as_the_model_does(tmp_path):
+    """Specification 4.2: after shapes and turned joints at most 0.01 mm off."""
+    sk = skeleton()
+    m = shaped(sk)
+    packed = model.Model(sk, pack._limbs(m.layers))
+    times = np.arange(61) / 30
+    turns = np.tile([0.0, 0, 0, 1], (61, len(NAMES), 1))
+    for f, t in enumerate(times):
+        turns[f, 3], turns[f, 4] = turn([0, 0, 1], 60 * t), turn([0, 0, -1], 45 * t)
+        turns[f, 0], turns[f, 1] = turn([0, 1, 0], 90 * t), turn([1, 0, 0], -30 * t)
+    clip = {"name": "bend", "times": times, "rotations": turns, "root_translation": np.zeros((61, 3))}
+    info = {"name": "test", "copyright": "c", "license": "l", "attribution": "a", "version": "0.0.0"}
+    export_glb.write(tmp_path / "it.glb", packed, [clip], info)
+    gltf, accessor = files.read_glb(tmp_path / "it.glb")
+    shares, (played, _) = files.glb_shares(tmp_path / "it.glb")["bend"], files.glb_clips(tmp_path / "it.glb")["bend"]
+    parts = dict(files.glb_parts(gltf))
+    assert list(parts) == list(packed.layers)
+    for f in (0, 17, 60):
+        world = np.zeros((len(NAMES), 4, 4))
+        for j, parent in enumerate(sk.parents):
+            own = np.eye(4)
+            own[:3, :3], own[:3, 3] = pose.qmat(played[f, j]), sk.offsets[j]
+            world[j] = own if parent < 0 else world[parent] @ own
+        back = np.tile(np.eye(4), (len(NAMES), 1, 1))
+        back[:, :3, 3] = -sk.positions
+        matrices = world @ back
+        for name, layer in packed.layers.items():
+            attributes, V = parts[name]["attributes"], accessor(parts[name]["attributes"]["POSITION"]).astype(float)
+            for k, target in enumerate(parts[name].get("targets", ())):
+                V = V + shares[name][f, k] * accessor(target["POSITION"])
+            got = pose.skin(V, accessor(attributes["JOINTS_0"]), accessor(attributes["WEIGHTS_0"]), matrices)
+            off = np.linalg.norm(got - pose.skinned(layer, matrices), axis=1).max()
+            assert off < (1e-5 if f in (0, 60) else 5e-5)  # between the keys as far as reduce.py lets it
+
+
+def test_a_surface_posed_in_many_frames_has_its_shapes():
+    m = shaped(skeleton())
+    stack = np.tile(np.eye(4), (3, len(NAMES), 1, 1))
+    stack[1, 3, :3, :3], stack[2, 4, :3, :3] = pose.qmat(turn([0, 0, 1], 90)), pose.qmat(turn([0, 0, 1], -50))
+    for P, matrices in zip(pose.Surface(m).each(stack), stack):
+        assert np.allclose(P, pose.skinned(m.layers["muscles"], matrices), atol=1e-7)
+
+
+def test_what_changed_since_is_left_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(forms, "FITTED", tmp_path)
+    V, F = np.random.default_rng(0).normal(size=(9, 3)), np.arange(9).reshape(3, 3)
+    joints, weights = np.zeros((9, 4), np.uint8), np.tile(np.float32([1, 0, 0, 0]), (9, 1))
+    own = form(skeleton())
+    region = {"names": np.array(["a", "b"]), "shapes": np.ones((2, 18, 3), np.float32), "joints": np.array(["lower_r"]),
+              "poses": own.poses, "scale": own.scale, "offset": own.offset, "factors": own.factors}  # fmt: skip
+    data = {f"form/arm/{key}": value for key, value in region.items()}
+    for name, of in (("a", forms.digest(V, F)), ("b", "another")):
+        data |= {
+            f"{name}/of": of,
+            f"{name}/V": V.astype(np.float32),
+            f"{name}/joints": joints,
+            f"{name}/weights": weights,
+        }
+    np.savez(tmp_path / "male.npz", structures=np.array(["a", "b"]), regions=np.array(["arm"]), **data)
+    said = []
+    found = forms.load(skeleton(), {n: [(n, V, F)] for n in "ab"}, said.append, "male")
+    assert found.changed == ["b"] and list(found.rest) == ["a"] and "b" in said[0]
+    assert found.limb("a") == 1 and found.limb("b") == 0
+    shapes = found.shapes("a", "l", V, F)
+    assert shapes.shape == (9, 4, 6) and not shapes[:, :2].any() and np.allclose(shapes[:, 2, 0], -1)
+    with pytest.raises(FileNotFoundError):
+        np.load(tmp_path / "female.npz")

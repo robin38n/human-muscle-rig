@@ -1,28 +1,11 @@
 import functools
 import pickle
-from collections import ChainMap
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
 import numpy as np
 
-from . import (
-    catalog,
-    geometry,
-    handed,
-    kept,
-    laid,
-    lattice,
-    meshops,
-    parallel,
-    pose,
-    rig,
-    shade,
-    shaping,
-    skin,
-    strapped,
-    strung,
-)
+from . import catalog, forms, geometry, kept, laid, lattice, meshops, parallel, pose, rig, shade, skin, strung
 from .paths import BODY, BUILD, build_of
 from .tree import Surface, Tree
 
@@ -45,14 +28,19 @@ BORDER_STRENGTH = 0.55
 @dataclass
 class Layer:
     name: str
-    V: np.ndarray
-    N: np.ndarray
-    UV: np.ndarray
-    joints: np.ndarray
-    weights: np.ndarray
-    F: np.ndarray
-    cell: np.ndarray
-    occlusion: np.ndarray
+    V: np.ndarray  # (n, 3) float32 rest positions
+    N: np.ndarray  # (n, 3) float32 normals
+    UV: np.ndarray  # (n, 2) float32: u selects the palette cell, v the shade
+    joints: np.ndarray  # (n, 4) uint16
+    weights: np.ndarray  # (n, 4) float32
+    F: np.ndarray  # (m, 3) uint32
+    cell: np.ndarray  # (n,) uint16 palette cell of each vertex
+    occlusion: np.ndarray  # (n,) float32
+    # what is added to position and normal before the skinning (n, k, 6) float32, a pose taking so much of each of the
+    # k shapes as `drive` says; None on both where the layer has none
+    shapes: np.ndarray | None = None
+    drive: forms.Forms | None = None
+    limb: np.ndarray | None = None  # (n,) uint8 the limb a vertex is held apart with in the files (forms.limbs)
 
 
 @dataclass
@@ -70,11 +58,43 @@ class Model:
     layers: dict = field(default_factory=dict)
     instances: list = field(default_factory=list)
     outside: dict = field(default_factory=dict)
-    lighter: dict = field(default_factory=dict)
+    # {structure: (joints, weights) of its right side before what the tissue says of it}, of those it says something of
+    plain: dict = field(default_factory=dict)
+    shapes: forms.Forms | None = None  # of a model without a surface that has them: those its clips still drive
 
     @property
     def triangles(self):
         return sum(len(layer.F) for layer in self.layers.values())
+
+
+def shapes_of(m):
+    """The shapes (forms.Forms) that the layers of a model have between them, None for none."""
+    if m.shapes:
+        return m.shapes
+    found = {form.id: form for layer in m.layers.values() if layer.drive for form in layer.drive.forms}
+    return forms.Forms(list(found.values())) if found else None
+
+
+def untouched(m):
+    """The model as it is without what the tissue says of it (forms.py): the tissue is worked out from it, and what came
+    of that must not change where it begins."""
+    if not m.plain:
+        return m
+    meshes, layers = lattice.load_meshes(), {name: replace(layer) for name, layer in m.layers.items()}
+    for name in {i.structure.layer for i in m.instances if i.structure.id in m.plain}:
+        layer = layers[name]
+        layer.V, layer.joints, layer.weights = layer.V.copy(), layer.joints.copy(), layer.weights.copy()
+        layer.shapes = layer.drive = layer.limb = None
+    for i in m.instances:
+        if i.structure.id in m.plain:
+            layer, (joints, weights) = layers[i.structure.layer], m.plain[i.structure.id]
+            _, V, F = meshes[i.structure.id][0]
+            if i.side == "l":
+                V, _ = meshops.mirror_x(V, F)
+                joints = np.where(weights > 0, m.skeleton.mirror[joints], 0).astype(np.uint16)
+            mine = layer.cell == i.cell
+            layer.V[mine], layer.joints[mine], layer.weights[mine] = V, joints, weights
+    return replace(m, layers=layers, plain={})
 
 
 def uv_for(cell, occlusion):
@@ -316,12 +336,24 @@ def _weights(structures, meshes, skeleton, log):
     }
 
 
+def _moved(fitted, piece):
+    """The shapes (n, k, 6) of a piece's vertices: nothing where the tissue says nothing of it."""
+    if piece.structure.id not in fitted.rest:
+        return np.zeros((len(piece.V), len(fitted.forms.names), 6), np.float32)
+    return fitted.shapes(piece.structure.id, piece.instance.side, piece.V.astype(np.float64), piece.F)
+
+
 def _assemble(log):
     structures, meshes, skeleton = catalog.load(), _meshes(), rig.build()
     with parallel.threads(1) as pool:
         shaded = pool.submit(_shaded, log)
         weights, lighter = _weights(structures, meshes, skeleton, log)
         ao, line = shaded.result()
+    # what the tissue worked out before says of some of them (ADR 46): their surface at rest, weights and shapes
+    fitted = forms.load(skeleton, meshes, log)
+    plain = {sid: weights[sid, meshes[sid][0][0]] for sid in fitted.rest}
+    weights |= {(sid, meshes[sid][0][0]): own for sid, own in fitted.weights.items()}
+    meshes = {**meshes, **{sid: [(meshes[sid][0][0], V, meshes[sid][0][2])] for sid, V in fitted.rest.items()}}
     instances, pieces = _pieces(structures, meshes)
     moving = []
     for piece in pieces:
@@ -332,11 +364,7 @@ def _assemble(log):
     opened = [pose.matrices(skeleton, spec) for spec in skeleton.config["opened"]]
     ao = np.minimum(ao + np.concatenate(shade.freed(moving, opened)), 1) * (1 - BORDER_STRENGTH * line)
 
-    model = Model(skeleton, instances=instances)
-    for piece in pieces:
-        if piece.instance.side == "r" and piece.part in lighter:
-            assert piece.structure.id not in model.lighter, "one mesh a muscle"
-            model.lighter[piece.structure.id] = piece.V, *lighter[piece.part]
+    model = Model(skeleton, instances=instances, plain=plain)
     ao = np.split(ao, np.cumsum([len(piece.V) for piece in pieces])[:-1])
     for name in LAYER_ORDER:
         own = [k for k, piece in enumerate(pieces) if piece.structure.layer == name]
@@ -346,6 +374,12 @@ def _assemble(log):
         N, joints, weights = (np.concatenate([moving[k][i] for k in own]) for i in (1, 3, 4))
         cell = np.concatenate([pieces[k].full(pieces[k].instance.cell) for k in own]).astype(np.uint16)
         shown = np.concatenate([ao[k] for k in own]).astype(np.float32)
+        beside = {}
+        if any(pieces[k].structure.id in fitted.rest for k in own):
+            beside = dict(shapes=np.concatenate([_moved(fitted, pieces[k]) for k in own]), drive=fitted.forms)
+            limb = [fitted.limb(p.structure.id) for p in (pieces[k] for k in own)]
+            limb = [n + (n > 0 and pieces[k].instance.side == "l") for n, k in zip(limb, own)]
+            beside["limb"] = np.concatenate([pieces[k].full(n) for k, n in zip(own, limb)]).astype(np.uint8)
         model.layers[name] = Layer(
             name,
             V.astype(np.float32),
@@ -356,6 +390,7 @@ def _assemble(log):
             F.astype(np.uint32),
             cell,
             shown,
+            **beside,
         )
         log(f"layer {name:11s} {len(model.layers[name].V):6d} verts {len(model.layers[name].F):6d} tris")
     return model

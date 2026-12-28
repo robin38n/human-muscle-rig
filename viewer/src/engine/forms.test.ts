@@ -1,0 +1,68 @@
+import * as THREE from "three";
+import { describe, expect, it } from "vitest";
+import { Forms, sharesOf } from "./forms";
+import type { Layer, Shape } from "./meta";
+
+const about = (degrees: number) => [0, 0, Math.sin((degrees * Math.PI) / 360), Math.cos((degrees * Math.PI) / 360)];
+
+// c = offset + factors . sqrt(width^2 + sin^2(angle / 2)), by hand for one joint, two poses and one shape
+const shape: Shape = {
+  id: "arm_r",
+  names: ["arm_r_1"],
+  joints: ["lower_r"],
+  width: 0.5,
+  scale: [1],
+  poses: [[about(0)], [about(180)]] as Shape["poses"],
+  offset: [0.25],
+  factors: [[-1], [0.5]],
+};
+
+function part() {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+  geometry.morphAttributes.position = [new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 2, 0, 0, 0], 3)];
+  geometry.morphAttributes.normal = [new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 0, 0], 3)];
+  const mesh = new THREE.Mesh(geometry);
+  const bone = Object.assign(new THREE.Bone(), { name: "lower_r" });
+  const layers = [{ id: "arm_r_muscles", shapes: ["arm_r_1"] }] as Layer[];
+  const forms = new Forms([shape], layers, new Map([["arm_r_muscles", mesh]]), new Map([["lower_r", bone]]));
+  return { mesh, bone, forms, at: () => [...mesh.geometry.attributes.position.array] };
+}
+
+describe("shapes", () => {
+  it("are taken by the turns of their joints, alike for q and -q", () => {
+    const wanted = (a: number) => {
+      const [near, far] = [Math.sin((a * Math.PI) / 360) ** 2, Math.cos((a * Math.PI) / 360) ** 2];
+      return 0.25 - Math.sqrt(0.25 + near) + 0.5 * Math.sqrt(0.25 + far);
+    };
+    for (const a of [0, 40, 180, 300]) {
+      expect(sharesOf(shape, [about(a)])[0]).toBeCloseTo(wanted(a), 12);
+      expect(sharesOf(shape, [about(a).map((v) => -v)])[0]).toBeCloseTo(wanted(a), 12);
+    }
+  });
+
+  it("move their vertices with the bones as they stand, and only those", () => {
+    const { mesh, bone, forms, at } = part();
+    bone.quaternion.fromArray(about(180));
+    expect(forms.update()).toBe(true);
+    const share = sharesOf(shape, [about(180)])[0];
+    expect(at()[5]).toBeCloseTo(2 * share, 6);
+    expect(at().filter((_, i) => i !== 5)).toEqual([0, 0, 0, 1, 0, 0, 1, 0]);
+    const n = new THREE.Vector3().fromBufferAttribute(mesh.geometry.attributes.normal as THREE.BufferAttribute, 1);
+    expect(n.length()).toBeCloseTo(1, 6);
+    expect(n.x / n.z).toBeCloseTo(share, 5);
+    expect(forms.update()).toBe(false); // nothing turned since
+  });
+
+  it("are put back for what is worked out without them, and leave the graphics card no targets", () => {
+    const { mesh, bone, forms, at } = part();
+    bone.quaternion.fromArray(about(90));
+    forms.update();
+    forms.still();
+    expect(at()).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+    expect(forms.update()).toBe(true);
+    expect(mesh.geometry.morphAttributes).toEqual({});
+    expect(mesh.morphTargetInfluences).toBeUndefined();
+  });
+});

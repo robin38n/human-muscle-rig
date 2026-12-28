@@ -223,8 +223,8 @@ def with_a_face():
     [
         (lambda d: None, None),
         (lambda d: d["face"].update(replaces=["nose"]), "not structures"),
-        (lambda d: d["structures"][-1].update(part="face_bones"), "no parts of the face's file"),
-        (lambda d: d.pop("face"), "no parts of the face's file"),
+        (lambda d: d["structures"][-1].update(part="face_bones"), "no parts of the figure's or the face's file"),
+        (lambda d: d.pop("face"), "no parts of the figure's or the face's file"),
         (lambda d: d["face"].pop("replaces"), "required property"),
         (lambda d: d["complete"].update(layers=[]), "non-empty|too short"),
     ],

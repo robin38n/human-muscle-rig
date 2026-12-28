@@ -6,6 +6,7 @@
   import Layers from "@lucide/svelte/icons/layers";
   import PanelLeftClose from "@lucide/svelte/icons/panel-left-close";
   import PanelLeftOpen from "@lucide/svelte/icons/panel-left-open";
+  import { layersOf } from "../engine/meta";
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import HeadChoice from "./HeadChoice.svelte";
@@ -31,8 +32,8 @@
   const model = $derived(modelShown(viewer));
   const sex = $derived(sexShown(viewer));
   const ModeIcon = $derived(MODE_ICONS[viewer.mode]);
-  const total = $derived(viewer.figure.meta.layers.length);
-  const shown = $derived(viewer.figure.meta.layers.filter((l) => viewer.layers[l.id]).length);
+  const total = $derived(layersOf(viewer.figure.meta).length);
+  const shown = $derived(layersOf(viewer.figure.meta).filter((l) => viewer.layers[l.id]).length);
 
   function edges(rail: HTMLElement) {
     const measure = () => {
