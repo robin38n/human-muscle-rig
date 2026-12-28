@@ -78,6 +78,31 @@ def test_the_factor_and_its_answers_are_the_same_to_the_last_digit_however_many_
     assert all(np.array_equal(a, b) for other in found[1:] for a, b in zip(found[0], other))
 
 
+def test_a_front_whose_children_all_end_in_it_is_worked_out_by_all_threads_as_by_one(monkeypatch):
+    """One of them had given the children's places back while the others still looked at them, seldom and to no harm but
+    where other memory took their room."""
+    if fronts._kernel("factorize") is None:
+        pytest.skip("needs a C compiler")
+    inner, middle, root = np.split(np.arange(510), [150, 210])
+    sets = [np.concatenate([inner, middle])[None], np.concatenate([middle, root])[None]]
+    for k in range(12):
+        sets.append(np.concatenate([510 + 60 * k + np.arange(60), 10 * k + np.arange(40)])[None])
+    matrix = fronts.Matrix(np.ones(510 + 12 * 60, bool), sets)
+    trunk = matrix.branch[matrix.branches[-1]]
+    kids = matrix.child[matrix.children[trunk] : matrix.children[trunk + 1]]
+    assert len(kids) == 12 and matrix.reach[trunk + 1] > matrix.reach[trunk]
+    assert all((matrix.bound[matrix.reach[k] : matrix.reach[k + 1]] < matrix.first[trunk + 1]).all() for k in kids)
+    matrix.values[:] = -1.0
+    matrix.values[matrix.start[:-1]] = 1e4 * np.eye(3)
+    monkeypatch.setenv("PIPELINE_JOBS", "1")
+    matrix.factorize()
+    alone = matrix._lu.copy()
+    monkeypatch.setenv("PIPELINE_JOBS", "6")
+    for _ in range(20):
+        matrix.factorize()
+        assert np.array_equal(matrix._lu, alone)
+
+
 @pytest.mark.parametrize("compiled", [True, False])
 def test_a_share_of_one_stiffness_and_the_rest_of_another_is_added(compiled, monkeypatch):
     if not compiled:

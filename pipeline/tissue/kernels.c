@@ -27,9 +27,9 @@ static struct {
     void *with;
 } pool = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER};
 
-static void *worker(void *number)
+static void *worker(void *given)
 {
-    int me = (int)(intptr_t)number, seen = 0;
+    int me = (int)((intptr_t)given % (2 * MOST)), seen = (int)((intptr_t)given / (2 * MOST));
     for (;;) {
         for (int spin = 0; atomic_load_explicit(&pool.called, memory_order_acquire) == seen; spin++) {
             if (spin < 20000)
@@ -58,8 +58,9 @@ static int taken_pool(int threads)
         return 1;
     pthread_mutex_lock(&pool.lock);
     while (pool.made < threads - 1) {
-        pthread_t it;
-        if (pthread_create(&it, 0, worker, (void *)(intptr_t)(pool.made + 1)))
+        pthread_t it; /* its number, and how many jobs there were before it: it waits for the next */
+        intptr_t before = atomic_load(&pool.called);
+        if (pthread_create(&it, 0, worker, (void *)(before * 2 * MOST + pool.made + 1)))
             break;
         pthread_detach(it);
         pool.made++;
@@ -2102,6 +2103,7 @@ static void shared(factoring *f, int64_t s, int me)
             }
         }
     }
+    meet(m); /* a child that is all pivots is passed by without waiting, and its place is looked at for that */
     if (!me) {
         for (int64_t n = 0; n < kids; n++) {
             int64_t from = f->child[k0 + n];
