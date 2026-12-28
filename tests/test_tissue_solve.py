@@ -23,6 +23,14 @@ def test_every_pose_is_reached_from_the_nearest_one_before_it():
         (at(30, 0), REST), (at(60, 0), at(30, 0)), (at(90, 0), at(60, 0)), (at(60, -80), at(60, 0))]  # fmt: skip
 
 
+def test_no_pose_is_reached_from_a_deeper_one_where_another_way_leads_there():
+    wanted = [at(140, 20), at(120, 40), at(80, 40), at(80, 0), at(120, 0), at(0, -60), at(20, -30)]
+    ways = dict(solve.plan(wanted, {REST: None}))
+    assert ways[at(120, 40)] == at(80, 40)  # 40 degrees away, and (140, 20) is only 28
+    assert ways[at(140, 20)] == at(120, 0) and ways[at(0, -60)] == REST
+    assert dict(solve.plan(wanted, {REST: None}, {(at(0, -60), REST)}))[at(0, -60)] == at(20, -30)
+
+
 def test_a_way_that_failed_is_gone_round_and_none_is_left_open():
     wanted = [at(30, 0), at(60, 0)]
     around = solve.plan(wanted, {REST: None}, {(at(60, 0), at(30, 0))})

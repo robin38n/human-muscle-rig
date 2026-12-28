@@ -27,6 +27,7 @@ VERSION = 2  # raised when the same region would come to rest in another form
 LOAD = 30.0  # degrees that count as far as a load from none to all does
 FIRST, MOST = 0.5, 8.0  # degrees of a path's first and longest step
 TRIES = 2  # ways on which a place is tried
+BACK = 3.0  # times that a degree counts which a way goes back towards rest
 
 
 @dataclass
@@ -206,12 +207,20 @@ def reach(own, place, source, key="", before=None, **steps):
         return made(x, load, report), f"{count[0]} places on the way, {count[1]} steps"
 
 
+def _undone(p, q):
+    """The degrees of the place q that a way from there to p takes back."""
+    return sum(abs(b) - (min(abs(a), abs(b)) if a * b > 0 else 0.0) for a, b in zip(p[0], q[0]))
+
+
 def plan(places, done, barred=()):
     """[(place, the one it is reached from)] in the order in which they can be, each from the nearest: the least tree
-    over the places from those that are `done`, without the ways `barred`."""
+    over the places from those that are `done`, without the ways `barred`. It leads away from rest where it can (BACK):
+    a muscle that a deep bend has squeezed out to one side may stay there on the way back, and a pose that is reached
+    that way does not fit those beside it."""
     known, left, out = list(done), [p for p in places if p not in done], []
     while left:
-        ways = [(far(p, q), n, m) for n, p in enumerate(left) for m, q in enumerate(known) if (p, q) not in barred]
+        ways = [(far(p, q) + BACK * _undone(p, q), n, m) for n, p in enumerate(left) for m, q in enumerate(known)
+                if (p, q) not in barred]  # fmt: skip
         if not ways:
             break
         _, n, m = min(ways)
