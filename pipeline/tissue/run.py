@@ -5,6 +5,7 @@
     uv run python -m pipeline tissue --region arm --set activation       the pilot's activations
     uv run python -m pipeline tissue --region arm --only bench           how long a place takes, cold and warm
     uv run python -m pipeline tissue --region arm --only prove           finer cubes, shorter steps, the way back, ...
+    uv run python -m pipeline tissue --only shown                        what the model shows with the fit, and without
 
 What is kept in build/tissue/ is taken as it is, so a run that was stopped goes on where it was. `--jobs`: places worked
 out beside each other (2).
@@ -23,7 +24,7 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
     log = log or (lambda *a: print(*a, flush=True))
     known, steps = list(anatomy.table()["regions"]), (only or ",".join(STEPS)).split(",")
     regions = regions or known
-    if unknown := (set(regions) - set(known)) | (set(steps) - {*STEPS, "bench", "prove"}):
+    if unknown := (set(regions) - set(known)) | (set(steps) - {*STEPS, "bench", "prove", "shown"}):
         raise SystemExit(f"tissue: {', '.join(sorted(unknown))}: no region of rig/tissue.yaml and no step")
     load = float(load) if load and load.replace(".", "", 1).isdigit() else load or "reference"
     for name in regions:
@@ -42,6 +43,12 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
         from .. import model
 
         fit.run([n for n in known if (solve.KEPT / n / "region.pkl").exists()], model.build(log=log), log)
+    if "shown" in steps:
+        from .. import model
+
+        m = model.build(log=log)
+        for name in regions:
+            judge.shown(name, m, log)
 
 
 def bench(name, log):

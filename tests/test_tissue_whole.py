@@ -48,7 +48,7 @@ def elbow(half, monkeypatch):
     monkeypatch.setattr(rest, "load", lambda half_=None, log=print: (half, half))
 
 
-def test_a_region_is_worked_out_kept_taken_again_and_judged(elbow, tmp_path):
+def test_a_region_is_worked_out_kept_taken_again_and_judged(elbow, half, tmp_path, monkeypatch):
     said = []
     own, found = solve.run("elbow", workers=1, folder=tmp_path, log=said.append, threads=2)
     places = {p.angles[0]: p for p in found.values() if p.source}
@@ -68,6 +68,26 @@ def test_a_region_is_worked_out_kept_taken_again_and_judged(elbow, tmp_path):
     # the more it bends the shorter the flesh is by itself
     flesh = own.cages["brachialis"].kept & own.fibres["brachialis"].clear
     assert places[40].r[flesh].mean() < places[20].r[flesh].mean() < 1
+
+    # and what a model shows of it by weights alone, beside itself
+    V, F = half.soft["brachialis"]
+    share = np.clip((V[:, 1] - half.skeleton.positions[half.skeleton.index("forearm_r")][1]) / 0.02 + 0.5, 0, 1)
+    joints = np.tile([half.skeleton.index("upper_arm_r"), half.skeleton.index("forearm_r"), 0, 0], (len(V), 1))
+    weights, cell = np.stack([share, 1 - share, 0 * share, 0 * share], axis=1), np.zeros(len(V), int)
+    layer = types.SimpleNamespace(V=V, joints=joints, weights=weights, cell=cell, shapes=None, drive=None)
+    shown_as = types.SimpleNamespace(
+        structure=types.SimpleNamespace(id="brachialis", layer="muscles"), side="r", cell=0
+    )
+    m = types.SimpleNamespace(plain={}, skeleton=half.skeleton, layers={"muscles": layer}, instances=[shown_as])
+    monkeypatch.setattr(solve, "kept_places", lambda name, folder=None: (own, found))
+    monkeypatch.setattr(judge, "BUILD", tmp_path)
+    (tmp_path / "tissue" / "elbow").mkdir(parents=True)
+    rows = {row["angles"]: row for row in judge.shown("elbow", m, said.append) if row["model"] == "now"}
+    assert rows[(0.0,)]["crossings"] == 0 and rows[(0.0,)]["volume"] == 0 and rows[(0.0,)]["ends off"] < 1e-9
+    assert rows[(40.0,)]["volume"] < -0.005 and rows[(40.0,)]["volume of"] == "brachialis"  # skinning keeps no volume
+    monkeypatch.undo()
+    monkeypatch.setattr(anatomy, "table", lambda: TABLE)
+    monkeypatch.setattr(rest, "load", lambda half_=None, log=print: (half, half))
 
     said.clear()  # the same again takes what is kept, and a further pose begins from it
     _, again = solve.run("elbow", workers=1, folder=tmp_path, log=said.append, threads=2)

@@ -1,11 +1,14 @@
 """What a place that a region came to rest in is judged by (ADR 46, specification 4): volumes, elements, contact, ends
-and sections, each beside its limit. It asks the solved surface and elements alone, not how they came about.
+and sections, each beside its limit. It asks the solved surface and elements alone, not how they came about. And what an
+app shows of it (`shown`), beside what it showed before.
 """
 
 import json
 
 import numpy as np
 
+from .. import model, pose
+from ..forms import spec_of
 from ..paths import BUILD
 from . import cells, fibres, measure, solve
 
@@ -155,4 +158,53 @@ def table(name, log=print):
         json.dumps({"places": rows, "fibres that arrive": ways}, indent=1), encoding="utf-8"
     )
     log(f"{name}: {sum(not passes(r) for r in rows)} of {len(rows)} places pass")
+    return rows
+
+
+def _posed(own, m, angles):
+    """The points of a region's surfaces as the model `m` shows them in a pose: the muscles by their weights and shapes,
+    the bones, and the made up sleeves where nothing meets them."""
+    s, M = own.system, pose.matrices(m.skeleton, spec_of(own.turns, angles))
+    P = s.points(s.X, own.half.bone_matrices(own.bones, M))
+    P[s.start[len(own.names)] : s.soft_points] = np.nan
+    for i in m.instances:
+        if i.structure.id in own.names and i.side != "l":
+            layer, k = m.layers[i.structure.layer], own.names.index(i.structure.id)
+            P[s.start[k] : s.start[k + 1]] = pose.skinned(layer, M, np.flatnonzero(layer.cell == i.cell))
+    return P
+
+
+def shown(name, m, log=print):
+    """Judges what the model `m` shows in every pose a region was worked out in, beside what it shows without anything
+    of the tissue: volumes, what passes through what and how deep, ends off their bones. Writes
+    build/tissue/<region>/shown.json."""
+    own, found = solve.kept_places(name)
+    s, rows, before = own.system, [], model.untouched(m)
+    count, sleeves = len(s.softs) + len(s.bones), range(len(own.names), len(s.softs))
+    bonds = s.bonds[s.core]
+    every = [b.name for b in [*s.softs, *s.bones]]
+    rest = {key: _posed(own, figure, (0.0,) * len(own.turns)) for key, figure in (("before", before), ("now", m))}
+    for angles in sorted({p.angles for p in found.values()}):
+        s.cover(own.shut(own.matrices(angles)))
+        for key, figure in (("before", before), ("now", m)):
+            P = _posed(own, figure, angles)
+            volumes = (measure.volumes(s.on, q, count)[: len(own.names)] for q in (P, rest[key]))
+            kept = np.divide(*volumes) - 1
+            through = measure.crossings(s.on, np.where(np.isnan(P), 1e3, P))
+            pairs = {pair: n for pair, n in measure.between(s.on, through).items() if not set(pair) & set(sleeves)}
+            deep = {pair: d for pair, d in measure.depths(s.on, P, through).items() if not set(pair) & set(sleeves)}
+            worst, k = max(deep, key=deep.get, default=None), int(np.abs(kept).argmax())
+            off = np.linalg.norm(P[bonds[:, 0]] - P[bonds[:, 1]], axis=1)
+            rows.append({
+                "angles": angles, "model": key, "volume": float(kept[k]), "volume of": own.names[k],
+                "crossings": int(sum(pairs.values())), "deepest": deep[worst] if worst else 0.0,
+                "deepest at": f"{every[worst[0]]} in {every[worst[1]]}" if worst else "",
+                "ends off": float(off.max(initial=0.0)),
+            })  # fmt: skip
+        a, b = rows[-2:]
+        log(f"  {name} {' '.join(f'{q:g}' for q in angles):16s} volume {a['volume'] * 100:+.0f} -> "
+            f"{b['volume'] * 100:+.1f} % {b['volume of']}, through others {a['crossings']} -> {b['crossings']} edges, "
+            f"{a['deepest'] * 1e3:.1f} -> {b['deepest'] * 1e3:.1f} mm {b['deepest at']}, "
+            f"ends {a['ends off'] * 1e3:.2f} -> {b['ends off'] * 1e3:.2f} mm")  # fmt: skip
+    (BUILD / "tissue" / name / "shown.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")
     return rows
