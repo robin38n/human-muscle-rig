@@ -44,6 +44,12 @@ ends:
   sartorius: {from: [hip_bone], to: [tibia]}
   adductor_magnus: {from: [hip_bone], to: [femur]}
 
+# Sleeves of deep fascia round the muscles of a segment (pipeline/tissue/wrap.py), from one share of the way between two
+# joints to another, their rims held to the bone. The figure has none: assumed, never shown, and there only to hold the
+# muscles to the limb. Not over the joint, where a fascia folds.
+wraps:
+  upper_arm: {along: [upper_arm, forearm], from: 0.25, to: 0.86, bone: humerus}
+
 # The poses each region is judged by, chosen on 2026-12-28 before any weight or shape was fitted (ADR 46). Angles as in
 # rig/motion/, on the right side, within what a body can take: a straight knee lets the foot up to 30, a bent one to 40.
 #   pilot  the poses the specification asks for (4.3)

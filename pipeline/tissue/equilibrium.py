@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy import sparse
 
-from . import cells, fronts, touch
+from . import cells, fronts, sheet, touch
 
 FORCE = 1e-4  # unbalanced force left at rest, over the greater of the internal force and stress times section
 MOVE = 1e-5  # last move at rest, over the length of the bodies
@@ -29,7 +29,7 @@ RIM = 0.01
 # pressed pair came to within a hundredth of it, and a gap of a micrometre lets the bones move by 0.2 degrees at a time
 CONTACT = 20.0
 MOST_GIVEN = 30  # contacts given up on a path after which it ends
-AFTER = 200  # Newton steps to come to rest again once one is given up
+AFTER = 200  # Newton steps to come to rest once one is given up, and at a place that was asked for
 GROWN = 1.5  # times the work of the best order of elimination from which on another one is looked for
 LEAST = 2e-5  # share of a path's step that is no longer halved
 # unbalanced force with which a place on the way is left for the next, whatever the last move: nothing meets and no
@@ -54,9 +54,21 @@ class Soft:
     cell: np.ndarray  # (p,) cube of each point
     held: np.ndarray  # (n,) number of the bone each node is fixed to, -1 for a free one
     bound: np.ndarray = None  # (p,) number of the bone each point is bound to by a stiff bond, -1 for none
+    shell: sheet.Sheet = None  # what it is made of where it is thin and has no cage
+    loose: bool = False  # whether all its bonds are as soft as those of a rim
     tied: np.ndarray = (
         None  # (p, up to touch.TIES) numbers of the bodies a point is joined to (bones count on after the soft ones)
     )
+
+
+def thin(name, V, F, thick, mu, bound=None, tied=None):
+    """A Soft that is a shell: its points are its nodes, and no cube carries them."""
+    none = np.zeros
+    empty = none((0, 6)), none((0, 6, 3, 3)), none((0, 6, 2, 3)), none((0, 6, 2)), none(0), none(0)
+    own = cells.Cells(V, np.zeros((0, 8), np.int64), *empty)
+    nodes, share = np.repeat(np.arange(len(V))[:, None], 4, axis=1), np.tile([1.0, 0, 0, 0], (len(V), 1))
+    return Soft(name, V, F, own, nodes, share, np.full(len(V), -1), np.full(len(V), -1), bound,
+                sheet.Sheet.of(V, F, thick, mu), True, tied)  # fmt: skip
 
 
 @dataclass
@@ -174,7 +186,9 @@ class System:
         for a, b in ((0, 1), (1, 0)):
             rim[self.on.edges[free[self.on.edges[:, a]], b]] = True
         self.core = ~rim[ours]  # of the bound points those that no free one is beside
+        self.core &= ~np.concatenate([np.full(len(b.V), b.loose) for b in softs])[ours]
         firm = BOND * self.on.area[ours] * np.where(self.core, 1.0, RIM)
+        self.shells = [(start[k], b.shell) for k, b in enumerate(softs) if b.shell is not None]
         self.firm = np.zeros((len(ours), 12, 12))
         for i in range(3):
             self.firm[:, i, i] = self.firm[:, i + 3, i + 3] = firm
@@ -232,6 +246,22 @@ class System:
                 pushed[:, i] += np.bincount(pairs.ravel(), g[:, :, i].ravel(), len(P))
             contacts.append((pairs, H if stiffness else None))
             count += len(pairs)
+        for first, shell in self.shells:
+            its = P[first : first + int(shell.faces.max()) + 1]
+            E, g, H = sheet.stretch(shell, its, stiffness, project)
+            if not np.isfinite(E):
+                return State(np.inf, None, None, None)
+            E2, g2, H2 = sheet.bend(shell, its, stiffness)
+            energy += E + E2
+            faces, hinges = first + shell.faces, first + shell.hinges
+            for index, push in ((faces, g), (hinges, g2)):
+                for i in range(3):
+                    pushed[:, i] += np.bincount(index.ravel(), push[:, :, i].ravel(), len(P))
+            if stiffness:
+                wide = np.zeros((len(faces), 12, 12))
+                wide[:, :9, :9] = H
+                contacts.append((np.concatenate([faces, faces[:, 2:]], axis=1), wide))
+                contacts.append((hinges, H2))
         if len(self.bonds):
             ours, anchor = self.bonds[:, 0], self.bonds[:, 1]
             pull = self.firm[:, :1, 0] * (P[ours] - P[anchor])
@@ -263,6 +293,9 @@ class System:
         """A matrix in which the surfaces that press on each other now, or soon will, act on each other. The order of
         elimination is kept from one to the next while it serves: contacts come and go, the bodies stay."""
         groups = [(self.cells.corners, self.cells.corners)]
+        for first, shell in self.shells:
+            nodes = self.nodes[first + shell.hinges, 0]
+            groups.append((nodes, nodes))
         for kind, pairs in zip((touch.FACE, touch.EDGE), touch.near(self.on, P, self.on.reach + MARGIN)[:2]):
             close = touch.distances(kind, P, pairs) < self.on.reach[pairs].min(1) + MARGIN
             nodes = self.nodes[pairs[close]].reshape(-1, 16)
@@ -409,7 +442,8 @@ class System:
                 if made is not None:
                     self.cells.S, self.cells.a = made
                 asked = ahead == ends[0]
-                y, report = self.settle(x1 + (move - d), T1, ahead, STEPS, *((FORCE, MOVE) if asked else PASSING))
+                how = (AFTER, FORCE, MOVE) if asked else (STEPS, *PASSING)
+                y, report = self.settle(x1 + (move - d), T1, ahead, *how)
                 if report.settled:
                     s, x, state, firm = ahead, y, None, asked
                     T, P = T1, self.points(x, T1)
