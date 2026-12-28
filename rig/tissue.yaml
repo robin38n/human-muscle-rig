@@ -96,6 +96,16 @@ ends:
   vastus_intermedius: {from: [femur], to: [patella]}
   iliotibial_tract: {from: [hip_bone], to: [tibia]}
 
+# Muscles that come from one tendon and from the septa between them: near it they are grown together and do not slide on
+# each other, so where two of a group lie on each other within so many metres of the middle of their origin they are one.
+# That they are is known of any body; how far down it goes is not known of this figure and set by judgement, a quarter of
+# the forearm.
+grown:
+  flexors: {from: humerus, within: 0.06, muscles: [pronator_teres, flexor_carpi_radialis, palmaris_longus,
+                                                   flexor_digitorum_superficialis, flexor_carpi_ulnaris]}
+  extensors: {from: humerus, within: 0.06, muscles: [extensor_carpi_radialis_brevis, extensor_digitorum,
+                                                     extensor_carpi_ulnaris]}
+
 # Sleeves of deep fascia round the muscles of a segment (pipeline/tissue/wrap.py), from one share of the way between two
 # joints to another, `held` to the bone at their rims, or along its edge as that of the forearm is to the back of the
 # ulna. The figure has none: assumed, never shown, and there only to hold the muscles to the limb. Not over the joint,
@@ -105,7 +115,9 @@ wraps:
   forearm: {along: [forearm, hand], from: 0.08, to: 0.90, bone: ulna, held: edge}
 
 # The regions, each worked out as one: `soft` muscles and tendons whole, all of them that touch where it bends, round
-# the `bones` that carry them, with `wraps` from above. `turns` are what its poses are told by, in degrees as in
+# the `bones` that carry them, with `wraps` from above. `beside` are the soft structures next to them that none of its
+# turns bends or draws out: walls that go with the bone they lie nearest to. Without them the muscles of a region would
+# spread to where these are. `turns` are what its poses are told by, in degrees as in
 # rig/motion/, on the right side, within what a body can take: a straight knee lets the foot up to 30, a bent one to 40.
 # The poses were chosen on 2026-12-28 before any weight or shape was fitted (ADR 46):
 #   pilot  the poses the specification asks for (4.3), `activation` the shares of a full one they are asked with, of the
@@ -121,6 +133,9 @@ regions:
            flexor_digitorum_superficialis, extensor_digitorum, extensor_carpi_ulnaris, flexor_digitorum_profundus,
            flexor_pollicis_longus, pronator_quadratus, thumb_extensors]
     bones: [scapula, humerus, radius, ulna, hand_bones]
+    beside: [deltoid_anterior, deltoid_lateral, deltoid_posterior, pectoralis_major_clavicular,
+             pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_minor, latissimus_dorsi, teres_major,
+             teres_minor, infraspinatus, supraspinatus, subscapularis]
     wraps: [upper_arm, forearm]
     side: 0.008  # metres, cubes of the cages
     turns: [forearm.flexion, radius.supination]
@@ -136,6 +151,9 @@ regions:
     soft: [gastrocnemius_medial, gastrocnemius_lateral, soleus, calcaneal_tendon, popliteus, biceps_femoris_long,
            biceps_femoris_short, semitendinosus, semimembranosus, gracilis, sartorius, adductor_magnus]
     bones: [hip_bone, femur, tibia, fibula, foot_bones]
+    beside: [gluteus_maximus, adductor_longus, adductor_brevis, deep_hip_rotators, rectus_femoris, vastus_lateralis,
+             vastus_medialis, vastus_intermedius, iliotibial_tract, tibialis_posterior, flexor_digitorum_longus,
+             flexor_hallucis_longus, fibularis_longus, fibularis_brevis]
     wraps: []
     side: 0.008
     turns: [shin.flexion, foot.dorsiflexion]
@@ -156,6 +174,8 @@ regions:
     bones: [scapula, clavicle, humerus, ulna, radius, ribs, costal_cartilage, sternum, thoracic_vertebrae,
             cervical_vertebrae, skull, hip_bone, thoracolumbar_fascia]
     still: {thoracolumbar_fascia: spine_01}  # soft, but it stays where it is in all of these poses: taken as a bone
+    beside: [erector_spinae, deep_spinal_muscles, splenius, semispinalis_capitis, scalenes, sternocleidomastoid,
+             serratus_posterior_inferior, intercostals, external_oblique, rectus_abdominis]
     wraps: []
     side: 0.010
     turns: [upper_arm.flexion, upper_arm.abduction, upper_arm.horizontal, upper_arm.rotation]
@@ -171,6 +191,9 @@ regions:
            gracilis, sartorius, rectus_femoris, vastus_lateralis, vastus_medialis, vastus_intermedius,
            biceps_femoris_long, semitendinosus, semimembranosus]
     bones: [hip_bone, sacrum, lumbar_vertebrae, thoracic_vertebrae, femur, patella, tibia, fibula]
+    beside: [external_oblique, internal_oblique, transversus_abdominis, rectus_abdominis, quadratus_lumborum,
+             erector_spinae, latissimus_dorsi, biceps_femoris_short, gastrocnemius_medial, gastrocnemius_lateral,
+             popliteus]
     wraps: []
     side: 0.012
     turns: [thigh.flexion, thigh.abduction, thigh.rotation]

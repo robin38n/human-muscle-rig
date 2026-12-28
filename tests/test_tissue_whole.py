@@ -1,20 +1,24 @@
-"""A region from its table entry to places that are judged and kept: one muscle over the elbow of the rig, the bones and
-the muscle boxes."""
+"""A region from its table entry to places that are judged and kept: one muscle over the elbow of the rig with a second
+beside it as a wall, the bones and the muscles boxes."""
+
+import dataclasses
 
 import numpy as np
 import pytest
 
-from pipeline import rig
-from pipeline.tissue import anatomy, judge, rest, solve
+from pipeline import pose, rig
+from pipeline.forms import spec_of
+from pipeline.tissue import anatomy, judge, region, rest, solve
 
 from .test_tissue_equilibrium import box
 
 TABLE = {
     "ends": {"brachialis": {"from": ["humerus"], "to": ["ulna"]}},
+    "grown": {},
     "wraps": {},
     "regions": {
         "elbow": {
-            "soft": ["brachialis"], "bones": ["humerus", "ulna"], "wraps": [], "side": 0.01,
+            "soft": ["brachialis"], "bones": ["humerus", "ulna"], "beside": ["biceps"], "wraps": [], "side": 0.01,
             "turns": ["forearm.flexion"], "pilot": [], "activation": [], "fit": [[20], [40]], "held": [[30]],
         }
     },
@@ -30,7 +34,10 @@ def half():
         "humerus": box([x - 0.012, y + 0.012, z - 0.016], [x + 0.012, y + 0.15, z + 0.004], (2, 10, 2)),
         "ulna": box([x - 0.012, y - 0.15, z - 0.016], [x + 0.012, y - 0.012, z + 0.004], (2, 10, 2)),
     }
-    soft = {"brachialis": box([x - 0.0141, y - 0.071, z + 0.0052], [x + 0.0139, y + 0.139, z + 0.0252], (3, 16, 2))}
+    soft = {
+        "brachialis": box([x - 0.0141, y - 0.071, z + 0.0052], [x + 0.0139, y + 0.139, z + 0.0252], (3, 16, 2)),
+        "biceps": box([x - 0.02, y - 0.05, z + 0.0257], [x + 0.02, y + 0.13, z + 0.04], (3, 18, 2)),
+    }
     return anatomy.Half(skeleton, soft, bones, {"humerus": of("upper_arm_r"), "ulna": of("forearm_r")})
 
 
@@ -50,6 +57,13 @@ def test_a_region_is_worked_out_kept_taken_again_and_judged(elbow, tmp_path):
         row = judge.judge(own, place)
         assert not judge.passes(row), row
         assert row["crossings"] == 0 and abs(row["volume"]) < 1e-3
+    # it swells as it bends until it lies on the wall in front of it, half a millimetre further, and not through it
+    P = own.system.points(places[40].x, own.matrices((40.0,)))
+    wall = own.half.bones["beside/humerus"][0]
+    low, high = wall.min(0), wall.max(0)
+    before = P[: own.system.start[1]]
+    before = before[((before > low) & (before < high))[:, :2].all(1)]
+    assert low[2] - region.REACH < before[:, 2].max() < low[2]
     # the more it bends the shorter the flesh is by itself
     flesh = own.cages["brachialis"].kept & own.fibres["brachialis"].clear
     assert places[40].r[flesh].mean() < places[20].r[flesh].mean() < 1
@@ -68,3 +82,28 @@ def test_a_pose_that_is_worked_out_anew_begins_where_it_came_to_rest_before(elbo
     again, told_again = solve.reach(own, ((20.0,), "reference"), solve.at_rest(own), before=first)
     assert "places on the way" in told and "from before" in told_again
     assert np.abs(again.x - first.x).max() < 1e-6 and again.report.steps < 5
+
+
+def test_what_lies_beside_a_region_goes_with_its_bone_as_a_wall_that_ends_at_the_joint(half):
+    turned = [spec_of(["forearm.flexion"], [angle]) for angle in (0.0, 40.0)]
+    matrices = [half.bone_matrices(["humerus", "ulna"], pose.matrices(half.skeleton, spec)) for spec in turned]
+    assert len(set(anatomy.ways(matrices))) == 2 and len(set(anatomy.ways(matrices[:1]))) == 1
+    walls = anatomy.beside(half, ["biceps"], ["humerus", "ulna"], matrices)
+    assert walls.parts("beside") == ["beside/humerus"] and "beside/humerus" not in half.bones
+    V, whole = walls.bones["beside/humerus"][0], half.soft["biceps"][0]
+    elbow = half.skeleton.positions[half.skeleton.index("forearm_r")][1]
+    assert elbow - 0.001 < V[:, 1].min() < elbow + 0.012 and V[:, 1].max() == whole[:, 1].max()
+    # where nothing turns it is all of one piece
+    still = anatomy.beside(half, ["biceps"], ["humerus", "ulna"], matrices[:1])
+    assert len(still.bones["beside/humerus"][0]) == len(whole)
+
+
+def test_what_lies_beside_the_muscles_moves_out_of_them_and_they_stay(half, monkeypatch):
+    monkeypatch.setattr(anatomy, "table", lambda: TABLE)
+    V, F = half.soft["biceps"]
+    into = dataclasses.replace(half, soft={**half.soft, "biceps": (V - [0, 0, 0.0015], F)})  # a millimetre into it
+    found, said = {"brachialis": half.soft["brachialis"][0]}, []
+    moved = rest._beside(into, found, said.append)["biceps"]
+    assert "0 left" in said[0] and found["brachialis"] is half.soft["brachialis"][0]
+    way = np.linalg.norm(moved - into.soft["biceps"][0], axis=1)
+    assert 0.0009 < way.max() < 0.0025 and way[V[:, 2] > V[:, 2].max() - 1e-6].max() < 0.0005

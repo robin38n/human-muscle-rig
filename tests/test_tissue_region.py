@@ -5,7 +5,7 @@ import types
 import numpy as np
 import pytest
 
-from pipeline.tissue import cage, cells, equilibrium, fibres, region
+from pipeline.tissue import anatomy, cage, cells, equilibrium, fibres, region
 
 from .test_tissue_equilibrium import box
 
@@ -105,3 +105,23 @@ def test_what_ends_in_another_muscle_is_held_by_the_bones_that_this_one_goes_to(
     half = types.SimpleNamespace(parts=lambda name: [name] if name in ("scapula", "radius", "ulna", "humerus") else [])
     held = region._held(half, ["biceps_brachii_short", "brachialis"], ["humerus", "scapula", "radius", "ulna"])
     assert held == {"biceps_brachii_short": ([1], [2]), "brachialis": ([0], [3])}
+
+
+def test_muscles_of_one_tendon_are_one_near_their_origin_and_slide_further_down(monkeypatch):
+    sides = {name: box([x, 0.0, 0.0], [x + 0.01, 0.1, 0.01], (1, 20, 1)) for name, x in (("a", 0.0), ("b", 0.0103))}
+    group = {"from": "humerus", "within": 0.03, "muscles": ["a", "b", "elsewhere"]}
+    monkeypatch.setattr(anatomy, "table", lambda: {"grown": {"both": group}})
+    ends = {name: {"from": {"humerus": np.flatnonzero(V[:, 1] < 0.001)}} for name, (V, _) in sides.items()}
+    grown = region._grown(types.SimpleNamespace(soft=sides), ["a", "b"], ends)
+    assert set(grown) == {("a", "b"), ("b", "a")}
+    for (one, _), points in grown.items():
+        V = sides[one][0][points]
+        assert 0.02 < V[:, 1].max() <= 0.03 and np.ptp(V[:, 0]) == 0  # of each the side that lies on the other
+    assert not region._grown(types.SimpleNamespace(soft=sides), ["a"], ends)
+
+
+def test_an_end_that_the_table_names_and_nothing_holds_is_told(monkeypatch):
+    monkeypatch.setattr(anatomy, "table", lambda: {"ends": {"soleus": {"from": ["tibia", "femur"], "to": ["heel"]}}})
+    half = types.SimpleNamespace(parts=lambda name: ["ribs/R1", "ribs/R2"] if name == "ribs" else [name])
+    ends = {"soleus": {"from": {"tibia": np.arange(3)}, "to": {"heel": np.arange(3)}}}
+    assert region.lost(half, ["soleus"], ends) == ["soleus on femur"]

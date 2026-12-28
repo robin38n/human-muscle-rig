@@ -45,6 +45,37 @@ def stilled(half, still):
     return Half(half.skeleton, soft, bones, weights)
 
 
+def ways(matrices):
+    """(b,) one number for all bones that move alike, by their `matrices` (b, 4, 4) in each of some poses."""
+    goes = np.stack(matrices, axis=1).reshape(len(matrices[0]), -1)
+    return np.unique(np.round(goes, 9) + 0.0, axis=0, return_inverse=True)[1].ravel()
+
+
+def beside(half, names, bones, matrices):
+    """The half with some soft structures that a region does not work out as walls round it, bones of the name `beside/`
+    and that of the bone they go with. Each point goes with that of the region's `bones` which it lies nearest to, and
+    the structure as most of its surface does; those that go alike in all poses (`matrices`) make one wall. What of a
+    structure lies nearer to a bone that goes another way is left out: a wall is open where a joint turns."""
+    alike, walls = ways(matrices), {}
+    for name in names:
+        V, F = half.soft[name]
+        goes = alike[np.argmin([away(V, *half.bones[bone]) for bone in bones], axis=0)][F]
+        goes = np.where((goes == goes[:, :1]).all(1), goes[:, 0], -1)
+        way = int(np.bincount(goes[goes >= 0], meshops.face_areas(V, F)[goes >= 0]).argmax())
+        used, at = np.unique(F[goes == way], return_inverse=True)
+        walls.setdefault(way, []).append((V[used], at.reshape(-1, 3)))
+    shapes, weights = dict(half.bones), dict(half.weights)
+    for way, parts in walls.items():
+        bone = bones[int(np.argmax(alike == way))]
+        starts = np.cumsum([0, *(len(V) for V, _ in parts)])
+        shapes[f"beside/{bone}"] = (
+            np.concatenate([V for V, _ in parts]),
+            np.concatenate([F + start for (_, F), start in zip(parts, starts)]),
+        )
+        weights[f"beside/{bone}"] = half.weights[bone]
+    return Half(half.skeleton, half.soft, shapes, weights)
+
+
 def load():
     """The right half of the body at work, midline structures whole, as the geometry stage left it."""
     layer = {s.id: s.layer for s in catalog.load()}

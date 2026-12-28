@@ -104,8 +104,9 @@ def _edge_pushes(x, pairs, edges, normals, gap):
     return pairs, share, out, missing
 
 
-def separate(V, on, gap=GAP, rounds=ROUNDS, log=None):
-    """The points V of the surfaces `on`, moved until no two bodies are nearer to each other than `gap` (Apart)."""
+def separate(V, on, gap=GAP, rounds=ROUNDS, log=None, most=MOST):
+    """The points V of the surfaces `on`, moved until no two bodies are nearer to each other than `gap` (Apart), none
+    of them further than `most`."""
     x, loose = np.array(V, dtype=np.float64), np.where(on.rigid > 0, 0.0, 1.0)
     before = len(measure.crossings(on, x))
     key = lambda e: np.minimum(e[..., 0], e[..., 1]) * len(x) + np.maximum(e[..., 0], e[..., 1])  # noqa: E731
@@ -152,7 +153,7 @@ def separate(V, on, gap=GAP, rounds=ROUNDS, log=None):
         U = x - V + moves * np.minimum(1.0, LARGE / np.maximum(size, 1e-300))
         U += loose[:, None] * SMOOTH * (beside @ U - U)  # so that no single point is drawn out
         U -= (loose * (weight == 0) * BACK)[:, None] * U
-        x = V + U * np.minimum(1.0, MOST / np.maximum(np.linalg.norm(U, axis=1, keepdims=True), 1e-300))
+        x = V + U * np.minimum(1.0, most / np.maximum(np.linalg.norm(U, axis=1, keepdims=True), 1e-300))
     x = best
     left = measure.crossings(on, x)
     faces, edges, *_ = touch.near(on, x, 2 * gap)

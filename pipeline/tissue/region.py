@@ -62,7 +62,7 @@ def poses_of(spec, *kinds):
 class Region:
     system: equilibrium.System
     names: list  # the soft structures, in the order of the system's bodies
-    bones: list
+    bones: list  # and after them the walls beside it
     half: anatomy.Half
     cages: dict
     fibres: dict
@@ -140,6 +140,31 @@ class Region:
         self.system.cells.S, self.system.cells.a = self.shapes(r)
 
 
+def lost(half, names, ends):
+    """["muscle on bone"] of the ends that rig/tissue.yaml names and of which nothing is left that could be held."""
+    table = anatomy.table()["ends"]
+    return [f"{name} on {partner}" for name in names for end in ("from", "to") for partner in table[name][end]
+            if not any(own in ends[name][end] for own in (half.parts(partner) or [partner]))]  # fmt: skip
+
+
+def _grown(half, names, ends):
+    """{(muscle, another of its group): the points of the first that lie on the second} near the common origin of the
+    groups in rig/tissue.yaml."""
+    out = {}
+    for group in anatomy.table()["grown"].values():
+        own = [name for name in group["muscles"] if name in names]
+        if len(own) < 2:
+            continue
+        origin = np.concatenate([half.soft[n][0][p] for n in own for bone, p in ends[n]["from"].items()
+                                 if bone.partition("/")[0] == group["from"]]).mean(0)  # fmt: skip
+        for one, other in itertools.permutations(own, 2):
+            V = half.soft[one][0]
+            near = np.flatnonzero(np.linalg.norm(V - origin, axis=1) < group["within"])
+            if len(near := near[anatomy.away(V[near], *half.soft[other]) < stretch.CONTACT]):
+                out[one, other] = near
+    return out
+
+
 def _apart(R, ones, others):
     """Degrees that any of some bones, whose rotations are R (b, 3, 3), is turned against any of others, at most."""
     turn = np.einsum("aji,bjk->abik", R[ones], R[others])
@@ -214,15 +239,15 @@ def _nearest_bone(half, points, own, others, placed):
 
 
 def _joints(half, bones, matrices):
-    """[(one, other)] by number of the bones that move by themselves and whose boxes come within 2 cm of each other in
-    one of the poses (their matrices (b, 4, 4))."""
-    joint, out = [int(half.weights[name].argmax()) for name in bones], set()
+    """[(one, other)] by number of the bones that move against each other in the poses (their matrices (b, 4, 4)) and
+    whose boxes come within 2 cm of each other in one of them."""
+    alike, out = anatomy.ways(matrices), set()
     corners = [np.array(list(itertools.product(*zip(V.min(0), V.max(0))))) for V, _ in map(half.bones.get, bones)]
     for T in matrices:
         placed = [c @ M[:3, :3].T + M[:3, 3] for c, M in zip(corners, T)]
         low, high = np.array([c.min(0) for c in placed]) - 0.01, np.array([c.max(0) for c in placed]) + 0.01
         for a, b in itertools.permutations(range(len(bones)), 2):
-            if joint[a] != joint[b] and (low[a] < high[b]).all() and (low[b] < high[a]).all():
+            if alike[a] != alike[b] and (low[a] < high[b]).all() and (low[b] < high[a]).all():
                 out.add((a, b))
     return sorted(out)
 
@@ -248,7 +273,11 @@ def _cleared(half, V, ends, bones, placed, short=0.0):
             if short and any(end == "from" for end, *_ in owned[j]):
                 gap = np.min([anatomy.away(V[points], *half.bones[name]) for name in others], axis=0)
                 far = np.where(gap < short, 0.0, far)
-            kept[j] = points[(far >= CRUSH) | (far > np.sort(far)[-min(stretch.MIN_CONTACTS + 1, len(far))])]
+            stays = (far >= CRUSH) | (far > np.sort(far)[-min(stretch.MIN_CONTACTS + 1, len(far))])
+            if not stays.any():  # the bones close on all of it in some pose: what lies furthest from the joint stays
+                gap = np.min([anatomy.away(V[points], *half.bones[name]) for name in others], axis=0)
+                stays = gap >= (short or np.sort(gap)[-min(stretch.MIN_CONTACTS, len(gap))])
+            kept[j] = points[stays]
     for one, other in itertools.combinations(sorted(whole, key=lambda j: (-len(whole[j]), str(j))), 2):
         if isinstance(one, str) or isinstance(other, str):  # joined to another muscle or a tendon: they go along
             continue
@@ -390,13 +419,16 @@ def _loose(system, names):
     return [name for name, own in zip(names, system.of_soft) if np.isin(piece[own], free).any()]
 
 
-def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print, before=None, active=()):
+def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print, before=None, active=(), beside=()):
     """The Region of these soft structures round the bones `frame` (structure ids), to be moved through `poses` (as in
     rig/motion/), which say how far a muscle has to give between its ends. `wraps`: names of the sleeves in
     rig/tissue.yaml; `turns`: what its poses will be told by; `before`: the half before its muscles were moved apart
-    (rest.py), which says where they lie on what; `active`: the muscles that an activation shortens."""
+    (rest.py), which says where they lie on what; `active`: the muscles that an activation shortens; `beside`: those
+    that go with the bones as walls (anatomy.beside)."""
     bones = [part for name in frame for part in half.parts(name)]
-    sleeves = {}
+    placed = [pose.matrices(half.skeleton, spec) for spec in ({}, *poses)]
+    half = anatomy.beside(half, beside, bones, [half.bone_matrices(bones, M) for M in placed])
+    hard, sleeves = [*bones, *half.parts("beside")], {}
     for name in wraps:
         spec = anatomy.table()["wraps"][name]
         a, b = (half.skeleton.positions[half.skeleton.index(f"{joint}_r")] for joint in spec["along"])
@@ -406,15 +438,25 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
             held = wrap.edge(np.min([anatomy.away(W, *half.bones[p]) for p in half.parts(spec["bone"])], axis=0))
         sleeves[name] = W, G, held
     softs_ = [*names, *sleeves]
-    number = {name: k for k, name in enumerate([*softs_, *bones])}
-    meshes = [*(half.soft[n] for n in names), *(s[:2] for s in sleeves.values()), *(half.bones[n] for n in bones)]
+    every = [*softs_, *hard]
+    number = {name: k for k, name in enumerate(every)}
+    meshes = [*(half.soft[n] for n in names), *(s[:2] for s in sleeves.values()), *(half.bones[n] for n in hard)]
     starts = np.cumsum([0, *(len(V) for V, _ in meshes)])
     V, body = np.concatenate([V for V, _ in meshes]), np.repeat(np.arange(len(meshes)), np.diff(starts))
     F = np.concatenate([F + s for (_, F), s in zip(meshes, starts)])
     ends, joined, between = fixed(before or half, names, bones, poses)
-    tied, unclear, every = [set() for _ in V], {}, [*softs_, *bones]
+    if gone := lost(before or half, names, ends):
+        log(f"ends that nothing holds: {', '.join(gone)}")
+    grown = _grown(before or half, names, ends)
+    for (name, partner), points in grown.items():
+        for p in points:
+            joined.setdefault((name, int(p)), set()).add(partner)
+    tied, unclear = [set() for _ in V], {}
     for (name, p), others in joined.items():
         tied[starts[number[name]] + p].update(number[other] for other in others)
+    for name in sleeves:  # made up, and only round the region's own muscles: it passes through what lies beside these
+        for own in tied[starts[number[name]] : starts[number[name] + 1]]:
+            own.update(range(len(every) - len(hard) + len(bones), len(every)))
     for (name, p), own in between.items():
         for bone in own:
             unclear.setdefault(tuple(sorted((name, bone))), set()).add(int(starts[number[name]] + p))
@@ -482,29 +524,28 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         bone = number[half.parts(anatomy.table()["wraps"][name]["bone"])[0]] - len(softs_)
         softs.append(equilibrium.thin(name, V[at], F_, THICK, FASCIA * MU, np.where(held, bone, -1), on.tied[at]))
     glue, first = [], np.cumsum([0, *(len(s.cells.X) for s in softs)])
-    for name in names:
-        for partner, points in (item for own in ends[name].values() for item in own.items()):
-            if partner not in cages:
-                continue
-            a, b = number[name], number[partner]
-            back = np.flatnonzero((on.tied[starts[b] : starts[b + 1]] == a).any(1))
-            ours, theirs = np.unique(cages[name].nodes[points]), np.unique(cages[partner].nodes[back])
-            where = {tuple(q): n for n, q in enumerate(cages[partner].place)}
-            both = [(n, where.get(tuple(q))) for n, q in enumerate(cages[name].place)]
-            ours, theirs = set(ours.tolist()), set(theirs.tolist())
-            glue += [(first[a] + n, first[b] + m) for n, m in both if m is not None and (n in ours or m in theirs)]
-    bodies = [equilibrium.Bone(n, *half.bones[n], on.tied[starts[number[n]] : starts[number[n] + 1]]) for n in bones]
+    links = [(name, *item) for name in names for own in ends[name].values() for item in own.items()]
+    for name, partner, points in [*links, *((*pair, points) for pair, points in grown.items())]:
+        if partner not in cages:
+            continue
+        a, b = number[name], number[partner]
+        back = grown.get((partner, name), np.flatnonzero((on.tied[starts[b] : starts[b + 1]] == a).any(1)))
+        ours, theirs = np.unique(cages[name].nodes[points]), np.unique(cages[partner].nodes[back])
+        where = {tuple(q): n for n, q in enumerate(cages[partner].place)}
+        both = [(n, where.get(tuple(q))) for n, q in enumerate(cages[name].place)]
+        ours, theirs = set(ours.tolist()), set(theirs.tolist())
+        glue += [(first[a] + n, first[b] + m) for n, m in both if m is not None and (n in ours or m in theirs)]
+    bodies = [equilibrium.Bone(n, *half.bones[n], on.tied[starts[number[n]] : starts[number[n] + 1]]) for n in hard]
     system = equilibrium.System(softs, bodies, MU, reach, glue)
     log(f"{system.n} nodes, {int((system.cells.volume > 0).sum())} tetrahedra, {len(glue)} nodes joined, "
         f"{len(system.bonds)} points bound to bones, {system.start[-1]} points on the surfaces")  # fmt: skip
-    still = system.state(system.X, system.points(system.X, np.tile(np.eye(4), (len(bones), 1, 1))), stiffness=False)
+    still = system.state(system.X, system.points(system.X, np.tile(np.eye(4), (len(hard), 1, 1))), stiffness=False)
     if still.count:
         raise AssertionError(f"{still.count} contacts press at rest")
     if hanging := _loose(system, names):
         raise ValueError(f"a part of {', '.join(hanging)} is fixed to nothing")
     unclear = {k: sorted(v) for k, v in unclear.items()}
     evens = {name: fibres.Even(cages[name], ways[name]) for name in names}
-    held = _held(half, names, bones)
-    matrices = [half.bone_matrices(bones, pose.matrices(half.skeleton, spec)) for spec in ({}, *poses)]
-    return Region(system, names, bones, half, cages, ways, unclear, bridges, list(sleeves), list(turns), evens, held,
-                  list(active), _joints(half, bones, matrices))  # fmt: skip
+    held, joints = _held(half, names, bones), _joints(half, hard, [half.bone_matrices(hard, M) for M in placed])
+    return Region(system, names, hard, half, cages, ways, unclear, bridges, list(sleeves), list(turns), evens, held,
+                  list(active), joints)  # fmt: skip

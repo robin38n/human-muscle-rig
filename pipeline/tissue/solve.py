@@ -93,7 +93,8 @@ def build(name, halves=None, log=print, side=None, spec=None):
     before, half = (anatomy.stilled(one, spec.get("still", {})) for one in halves or rest.load(log=log))
     poses = region.poses_of(spec, "pilot", "fit", "held")
     given = spec["wraps"], spec["turns"], side or spec["side"]
-    return region.build(half, spec["soft"], spec["bones"], poses, *given, log, before, spec.get("active", ()))
+    others = spec.get("active", ()), spec["beside"]
+    return region.build(half, spec["soft"], spec["bones"], poses, *given, log, before, *others)
 
 
 def _stamp(own):

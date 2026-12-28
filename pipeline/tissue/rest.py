@@ -1,8 +1,9 @@
 """The muscles and tendons of all regions moved apart at rest, once for all of them (ADR 46).
 
 What an app shows at rest is one surface, and a muscle may lie in two regions: so they come apart together, each point
-joined only to what it is joined to in every region it lies in. The result is kept in build/tissue/rest.npz; the regions
-begin from it, and the model takes it as its surface at rest.
+joined only to what it is joined to in every region it lies in. What lies beside them and is worked out in no region
+then moves out of them by itself. The result is kept in build/tissue/rest.npz; the regions begin from it, and the model
+takes it as its surface at rest.
 """
 
 import dataclasses
@@ -15,7 +16,8 @@ from . import anatomy, apart, measure, region, touch
 
 KEPT = BUILD / "tissue" / "rest.npz"
 POSES = "pilot", "fit", "held"
-VERSION = 1  # raised when the same figure would come apart in another way
+WAY = 0.004  # metres that a point of what only lies beside the regions' muscles moves at most, as it moves alone
+VERSION = 2  # raised when the same figure would come apart in another way
 
 
 def _regions(half):
@@ -59,21 +61,40 @@ def _work(half, log):
     return {name: made.V[a:b] for name, a, b in zip(names, starts, starts[1:])}
 
 
+def _beside(half, found, log):
+    """{structure: its points} of those that lie beside a region's muscles and are worked out in none, each moved out of
+    the muscles as they came apart (`found`), which stay. With each other and with the bones it is as in the figure."""
+    asked = [name for spec in anatomy.table()["regions"].values() for name in spec["beside"]]
+    out, solved = {}, [(V, half.soft[name][1]) for name, V in found.items()]
+    for name in dict.fromkeys(name for name in asked if name not in found):
+        meshes = [half.soft[name], *solved]
+        starts = np.cumsum([0, *(len(V) for V, _ in meshes)])
+        V, body = np.concatenate([V for V, _ in meshes]), np.repeat(np.arange(len(meshes)), np.diff(starts))
+        F = np.concatenate([F + s for (_, F), s in zip(meshes, starts)])
+        on = touch.Surfaces.of(V, F, body, body > 0, np.full((len(V), touch.TIES), -1), np.full(len(V), region.REACH))
+        made = apart.separate(V, on, most=WAY)
+        out[name] = made.V[: starts[1]]
+        moved = np.linalg.norm(out[name] - half.soft[name][0], axis=1).max() * 1e3
+        log(f"  {name} beside them: {made.before} crossings at rest, {sum(made.left.values())} left, moved by "
+            f"{moved:.2f} mm at most")  # fmt: skip
+    return out
+
+
 def load(half=None, log=print):
-    """(the right half of the body (anatomy.load), the same with the muscles of the regions apart), worked out where it
-    is not kept for this figure and table."""
+    """(the right half of the body (anatomy.load), the same with the muscles of the regions apart and what lies beside
+    them), worked out where it is not kept for this figure and table."""
     half, table = half or anatomy.load(), anatomy.table()
-    asked = [
-        [spec.get(key) for key in ("soft", "bones", "still", "turns", *POSES)] for spec in table["regions"].values()
-    ]
+    told = "soft", "bones", "still", "beside", "turns", *POSES
+    asked = [[spec.get(key) for key in told] for spec in table["regions"].values()]
     given = [asked, table["ends"], half.soft, half.bones, half.weights, half.skeleton.positions]
     sizes = {k: v for k, v in vars(apart).items() if k.isupper()}
-    key = kept.key(VERSION, sizes, *given)
+    key = kept.key(VERSION, sizes, WAY, *given)
     if KEPT.exists():
         with np.load(KEPT) as data:
             if str(data["key"]) == key:
                 return half, _with(half, {name: data[name] for name in data.files if name != "key"})
     found = _work(half, log)
+    found |= _beside(half, found, log)
     KEPT.parent.mkdir(parents=True, exist_ok=True)
     np.savez(KEPT, key=key, **found)
     return half, _with(half, found)

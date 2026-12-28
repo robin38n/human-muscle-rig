@@ -699,7 +699,7 @@ void leeway(const double *move, const int64_t *pairs, const int64_t *rigid, cons
 
 /* ---- which boxes overlap, by a uniform grid over those of B ---- */
 
-#define TIES 6 /* bodies a point may be joined to (touch.TIES) */
+#define TIES 8 /* bodies a point may be joined to (touch.TIES) */
 
 static void range(const double *low, const double *high, const double *origin, double cell, const int64_t *shape,
                   int64_t *a, int64_t *b)
