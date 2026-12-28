@@ -53,15 +53,22 @@ jobs:
     runs-on: macos-latest # tests/data/record.json holds what a Mac measures
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - name: Check out the code
+        uses: actions/checkout@v7
+      - name: Install Node
+        uses: actions/setup-node@v7
         with:
           node-version: lts/*
-      - run: npm install --global --allow-scripts=pnpm "$(jq -r .packageManager package.json)"
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --only-shell chromium
-      - run: pipx install uv && uv sync --locked
-      - uses: actions/cache/restore@v6 # what the last run on main built: only what a change touches is made anew
+      - name: Install Node packages
+        run: |
+          npm install --global --allow-scripts=pnpm "$(jq -r .packageManager package.json)"
+          pnpm install --frozen-lockfile
+      - name: Install the browser
+        run: pnpm exec playwright install --only-shell chromium
+      - name: Install Python packages
+        run: pipx install uv && uv sync --locked
+      - name: Restore the last build of main # only what a change touches is made anew
+        uses: actions/cache/restore@v6
         with:
           path: &kept |
             .cache/sources
@@ -69,34 +76,34 @@ jobs:
             unreleased
           key: model-${{ matrix.body }}-${{ github.sha }}
           restore-keys: model-${{ matrix.body }}-
-      - name: Source data, from our copies
+      - name: Download the source data
         run: gh release download v1.1.0 --skip-existing --dir .cache/sources --pattern "*obj_99.zip" --pattern "*.txt"
         env:
           GH_TOKEN: ${{ github.token }}
-      - name: Pictures before the change
+      - name: Keep the pictures of main
         run: |
           cd build/${{ matrix.body == 'female' && 'female/' || '' }}renders 2> /dev/null || exit 0
           rm -rf before
           [ ! -d web ] || cp -R web before
-      - name: The male models, which hers are made from
+      - name: Build the male model first # hers is made from it
         if: matrix.body == 'female'
         run: uv run --no-sync python -m pipeline all --no-runtime --only budgets
-      - name: Build and checks
+      - name: Build and check the model
         run: uv run --no-sync python -m pipeline all --body ${{ matrix.body }} 2>&1 | tee checks.log
-      - name: Moves of motion/
+      - name: Check the public moves
         if: ${{ !cancelled() }}
         run: uv run --no-sync python -m pipeline motion ${{ matrix.body == 'male' && 'motion' || 'motion/female' }} --body ${{ matrix.body }} 2>&1 | tee moves.log
-      - name: Tests
+      - name: Run the tests
         if: ${{ !cancelled() && matrix.body == 'male' }}
         run: uv run --no-sync python -m pipeline test 2>&1 | tee tests.log
-      - name: Tests of the female body
+      - name: Run the tests of the female body
         if: ${{ !cancelled() && matrix.body == 'female' }}
         run: uv run --no-sync pytest -q -k "female or test_shape or test_carry" 2>&1 | tee tests.log
-      - name: What fails
+      - name: Write the failure summary
         if: failure()
         run: |
           {
-            echo "## What fails"
+            echo "## Failed checks"
             for log in *.log; do
               if lines=$(grep -E "^(FAIL|E  )" "$log"); then
                 printf '\n**%s**\n\n```text\n%s\n```\n' "${log%.log}" "$(cut -c1-700 <<< "$lines" | head -60)"
@@ -104,13 +111,15 @@ jobs:
             done
             echo "A step that stopped without such a line says why at the end of its log. The pictures before and after are attached below."
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - name: Upload the pictures
         if: failure()
+        uses: actions/upload-artifact@v7
         with:
           name: pictures-${{ matrix.body }}
           path: build/${{ matrix.body == 'female' && 'female/' || '' }}renders/contact
           retention-days: 14
-      - uses: actions/cache/save@v6
+      - name: Save this build for pull requests
+        uses: actions/cache/save@v6
         if: ${{ github.ref == 'refs/heads/main' && !cancelled() }}
         with:
           path: *kept
