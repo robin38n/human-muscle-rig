@@ -1,0 +1,357 @@
+"""What keeps surfaces apart: the barrier between a point and a face and between two edges, and how far a step may go
+before any of them would meet (ADR 46).
+
+A pair is four points: one and the three of a face (kind 0, FACE), or the two of either edge (kind 1, EDGE). Its
+energy is weight * b(d / reach) with b(z) = -(1 - z)^2 ln z below 1, which grows without bound as the distance d goes
+to 0; that of nearly parallel edges is taken down smoothly, as their nearest places jump. `safe_step` bounds the whole
+way of a step.
+"""
+
+import ctypes
+import functools
+from dataclasses import dataclass
+
+import numpy as np
+
+from .. import native, parallel
+from . import law
+
+FACE, EDGE = 0, 1
+PARALLEL = 1e-3  # squared sine of the angle below which edges count as nearly parallel
+SLACK = 0.2  # share of its distance that a pair keeps in one step
+RUN = 4096  # pairs a thread works out at once
+
+# the cases of either kind by which places are nearest: (form, u, v, w), each a difference of two of the four points.
+# Form 0: two points w apart; 1: a point w from the start of an edge u; 2: w between two edges u and v, or from a corner
+# of the face u, v to the point
+NONE = (0, 0)
+CASES = (
+    ((0, NONE, NONE, (0, 1)), (0, NONE, NONE, (0, 2)), (0, NONE, NONE, (0, 3)), (1, (2, 1), NONE, (0, 1)),
+     (1, (3, 2), NONE, (0, 2)), (1, (1, 3), NONE, (0, 3)), (2, (2, 1), (3, 1), (0, 1))),
+    ((0, NONE, NONE, (0, 2)), (0, NONE, NONE, (0, 3)), (0, NONE, NONE, (1, 2)), (0, NONE, NONE, (1, 3)),
+     (1, (3, 2), NONE, (0, 2)), (1, (3, 2), NONE, (1, 2)), (1, (1, 0), NONE, (2, 0)), (1, (1, 0), NONE, (3, 0)),
+     (2, (1, 0), (3, 2), (2, 0))),
+)  # fmt: skip
+
+
+def _dot(a, b):
+    return np.einsum("...i,...i->...", a, b)
+
+
+def case(kind, x):
+    """Which of CASES the nearest places of each pair are, for points x (n, 4, 3)."""
+    if kind == FACE:
+        u, v = x[:, 2] - x[:, 1], x[:, 3] - x[:, 1]
+        d1, d3, d5 = (_dot(u, x[:, 0] - x[:, k]) for k in (1, 2, 3))
+        d2, d4, d6 = (_dot(v, x[:, 0] - x[:, k]) for k in (1, 2, 3))
+        vc, vb, va = d1 * d4 - d3 * d2, d5 * d2 - d1 * d6, d3 * d6 - d5 * d4
+        return np.select(
+            [(d1 <= 0) & (d2 <= 0), (d3 >= 0) & (d4 <= d3), (d6 >= 0) & (d5 <= d6), (vc <= 0) & (d1 >= 0) & (d3 <= 0),
+             (va <= 0) & (d4 - d3 >= 0) & (d5 - d6 >= 0), (vb <= 0) & (d2 >= 0) & (d6 <= 0)],
+            range(6), 6)  # fmt: skip
+    u, v, w = x[:, 1] - x[:, 0], x[:, 3] - x[:, 2], x[:, 0] - x[:, 2]
+    a, e, f, c, b = _dot(u, u), _dot(v, v), _dot(v, w), _dot(u, w), _dot(u, v)
+    across = a * e - b * b
+    apart = across > 1e-12 * a * e
+    s = np.where(apart, np.clip((b * f - c * e) / np.where(apart, across, 1), 0, 1), 0)
+    t = (b * s + f) / e
+    s = np.where(t < 0, np.clip(-c / a, 0, 1), np.where(t > 1, np.clip((b - c) / a, 0, 1), s))
+    of = lambda q: np.where(q <= 0, 0, np.where(q >= 1, 1, 2))  # noqa: E731
+    s, t = of(s), of(t)
+    return np.select([(s < 2) & (t < 2), s < 2, t < 2], [2 * s + t, 4 + s, 6 + t], 8)
+
+
+def _squared(form, u, v, w):
+    """The squared distance of a form, its derivatives by (u, v, w): (n,), (n, 9), (n, 9, 9)."""
+    n, one = len(w), np.eye(3)
+    g, H = np.zeros((n, 3, 3)), np.zeros((n, 3, 3, 3, 3))  # H by (vector, component, vector, component)
+    if form == 0:
+        g[:, 2], H[:, 2, :, 2, :] = 2 * w, 2 * one
+        return _dot(w, w), g.reshape(n, 9), H.reshape(n, 9, 9)
+    outer = lambda a, b: a[:, :, None] * b[:, None, :]  # noqa: E731
+    if form == 1:
+        m, p = _dot(u, u)[:, None], (_dot(u, w) / _dot(u, u))[:, None]
+        g[:, 2], g[:, 0] = 2 * (w - p * u), 2 * p * (p * u - w)
+        m, p = m[:, :, None], p[:, :, None]
+        H[:, 2, :, 2, :] = 2 * one - 2 / m * outer(u, u)
+        H[:, 2, :, 0, :] = -2 * (outer(u, w - 2 * p[:, 0] * u) / m + p * one)
+        H[:, 0, :, 2, :] = np.swapaxes(H[:, 2, :, 0, :], 1, 2)
+        H[:, 0, :, 0, :] = (-2 * outer(w, w) + 4 * p * (outer(w, u) + outer(u, w)) - 8 * p**2 * outer(u, u)) / m
+        H[:, 0, :, 0, :] += 2 * p**2 * one
+        return _dot(w, w) - _dot(u, w) ** 2 / _dot(u, u), g.reshape(n, 9), H.reshape(n, 9, 9)
+    normal = np.cross(u, v)
+    m, dm, twice = _spread(u, v)
+    ds = np.concatenate([np.cross(v, w), np.cross(w, u), normal], axis=1)
+    dm = np.concatenate([dm, np.zeros((n, 3))], axis=1)
+    p = _dot(w, normal) / m
+    g = 2 * p[:, None] * ds - (p**2)[:, None] * dm
+    m, p = m[:, None, None], p[:, None, None]
+    H = 2 / m * (outer(ds, ds) - p * (outer(ds, dm) + outer(dm, ds)) + p**2 * outer(dm, dm))
+    H[:, :6, :6] -= p**2 * twice
+    for b, third in enumerate((w, u, v)):
+        X = np.einsum("jkl,nl->njk", law.EPSILON, third)
+        row, column = slice(3 * b, 3 * b + 3), slice(3 * ((b + 1) % 3), 3 * ((b + 1) % 3) + 3)
+        H[:, row, column] += 2 * p * X
+        H[:, column, row] += 2 * p * np.swapaxes(X, 1, 2)
+    return (_dot(w, normal) ** 2) / m[:, 0, 0], g, H
+
+
+def _spread(u, v):
+    """|u x v|^2 and its derivatives by (u, v)."""
+    uu, vv, uv, one = _dot(u, u)[:, None], _dot(v, v)[:, None], _dot(u, v)[:, None], np.eye(3)
+    outer = lambda a, b: a[:, :, None] * b[:, None, :]  # noqa: E731
+    g = np.concatenate([2 * (vv * u - uv * v), 2 * (uu * v - uv * u)], axis=1)
+    uu, vv, uv = uu[:, :, None], vv[:, :, None], uv[:, :, None]
+    H = np.zeros((len(u), 6, 6))
+    H[:, :3, :3], H[:, 3:, 3:] = 2 * (vv * one - outer(v, v)), 2 * (uu * one - outer(u, u))
+    H[:, :3, 3:] = 4 * outer(u, v) - 2 * outer(v, u) - 2 * uv * one
+    H[:, 3:, :3] = np.swapaxes(H[:, :3, 3:], 1, 2)
+    normal = np.cross(u, v)  # not uu vv - uv^2, which loses all its digits where the two are nearly parallel
+    return _dot(normal, normal), g, H
+
+
+def _lead(ways):
+    """The matrix (3 vectors, 9) that makes the differences `ways` of the points 1, 2, 3 with point 0 held."""
+    L = np.zeros((len(ways), 4))
+    for row, (to, start) in zip(L, ways):
+        row[to] += 1
+        row[start] -= 1
+    return np.kron(L[:, 1:], np.eye(3))
+
+
+def barrier(kind, x, reach, weight, parallel_below, project=True):
+    """In NumPy: (energy (n,), gradient (n, 4, 3), stiffness (n, 12, 12)) of pairs with points x (n, 4, 3). With
+    `project` no stiffness has a negative eigenvalue, else it is the exact second derivative."""
+    n, which = len(x), case(kind, x)
+    f, G, K = np.zeros(n), np.zeros((n, 9)), np.zeros((n, 9, 9))
+    for number, (form, *ways) in enumerate(CASES[kind]):
+        if len(on := np.flatnonzero(which == number)):
+            f[on], g, H = _squared(form, *(x[on, to] - x[on, start] for to, start in ways))
+            L = _lead(ways)
+            G[on], K[on] = g @ L, L.T @ H @ L
+    d = np.sqrt(f)
+    z = d / reach
+    on = z < 1
+    z = np.where(on, z, 1.0)
+    ln, o = np.log(z), 1 - z
+    B = -weight * o**2 * ln
+    first, second = weight * (2 * o * ln - o**2 / z), weight * (-2 * ln + 4 * o / z + o**2 / z**2)
+    B1, B2 = first / (2 * reach * d), (second / reach - first / d) / (4 * reach * f)
+    part, part1, part2, M, T = np.ones(n), np.zeros(n), np.zeros(n), np.zeros((n, 9)), np.zeros((n, 9, 9))
+    if kind == EDGE:
+        c, g, H = _spread(x[:, 1] - x[:, 0], x[:, 3] - x[:, 2])
+        L, q = _lead(((1, 0), (3, 2))), np.minimum(c / parallel_below, 1)
+        part, part1 = q * (2 - q), 2 * (1 - q) / parallel_below
+        part2 = np.where(q < 1, -2 / parallel_below**2, 0)
+        M, T = g @ L, L.T @ H @ L
+    outer = lambda a, b: a[:, :, None] * b[:, None, :]  # noqa: E731
+    wide = lambda a: a[:, None, None]  # noqa: E731
+    K = wide(part) * (wide(B2) * outer(G, G) + wide(B1) * K) + wide(part2 * B) * outer(M, M)
+    K += wide(part1) * (wide(B) * T + wide(B1) * (outer(M, G) + outer(G, M)))
+    G = (part * B1)[:, None] * G + (part1 * B)[:, None] * M
+    G, K = G * on[:, None], K * wide(on)
+    if project:
+        K = law.positive(K)
+    whole = np.kron(np.concatenate([-np.ones((3, 1)), np.eye(3)], axis=1), np.eye(3))  # the points to the differences
+    return np.where(on, part * B, 0.0), (G @ whole).reshape(n, 4, 3), whole.T @ K @ whole
+
+
+def distance(kind, x):
+    """The distance of each pair, for points x (n, 4, 3)."""
+    which, f = case(kind, x), np.zeros(len(x))
+    for number, (form, *ways) in enumerate(CASES[kind]):
+        if len(on := np.flatnonzero(which == number)):
+            u, v, w = (x[on, to] - x[on, start] for to, start in ways)
+            if form == 0:
+                f[on] = _dot(w, w)
+            else:
+                n = np.cross(u, w if form == 1 else v)
+                f[on] = _dot(n, n) / _dot(u, u) if form == 1 else _dot(w, n) ** 2 / _dot(n, n)
+    return np.sqrt(f)
+
+
+def advance(kind, x, move, apart, slack=SLACK, rounds=10_000):
+    """In NumPy: how far (n,), 0 to 1, each pair x (n, 4, 3) goes along `move` and surely keeps `slack` of its distance
+    beyond `apart`: steps that add up, each no longer than what is left over the most the two can come nearer."""
+    move = move - move.mean(axis=1, keepdims=True)
+    length = np.linalg.norm(move, axis=2)
+    fast = length[:, 0] + length[:, 1:].max(1) if kind == FACE else length[:, :2].max(1) + length[:, 2:].max(1)
+    left = distance(kind, x) - apart
+    keep, t = slack * left, np.where(left > 0, 1.0, 0.0)
+    on = np.flatnonzero((fast > (1 - slack) * left) & (left > 0))
+    t[on] = 0.0
+    step = (1 - slack) * left[on] / fast[on]
+    for _ in range(rounds):
+        if not len(on):
+            break
+        ahead = t[on] + step
+        left = distance(kind, x[on] + ahead[:, None, None] * move[on]) - apart[on]
+        going = (left >= keep[on]) | (t[on] == 0)
+        t[on[going]] = np.minimum(ahead[going], 1.0)
+        step = 0.9 * left / fast[on]
+        going &= (ahead < 1) & (step >= 1e-7)
+        on, step = on[going], step[going]
+    return t
+
+
+# ---- the same compiled
+
+
+@functools.cache
+def _kernel(name):
+    real, wholes, whole = native.REALS, native.WHOLES, native.WHOLE
+    number = ctypes.c_int
+    boxes = [real, real, wholes, number]
+    takes = {
+        "distances": [number, real, wholes, whole, whole, real],
+        "press": [number, real, wholes, real, real, real, whole, whole, number, real, real, real],
+        "advance": [number, real, real, wholes, real, native.REAL, whole, whole, real],
+        "place": [real, real, whole, real, native.REAL, wholes, wholes, ctypes.c_void_p],
+        "overlaps": [*boxes, whole, whole, *boxes, number, real, native.REAL, *6 * [wholes], wholes, whole],
+    }[name]
+    found = native.compiled("tissue/kernels", name, *takes)
+    if found is not None and name in ("place", "overlaps"):
+        found.restype = whole
+    return found
+
+
+@dataclass
+class Surfaces:
+    """The surfaces of bones and soft bodies that may touch, all on common points."""
+
+    faces: np.ndarray  # (f, 3) points of each face, outward by the right hand
+    edges: np.ndarray  # (e, 2)
+    body: np.ndarray  # (p,) number of the body each point belongs to
+    rigid: np.ndarray  # (p,) whether that is a bone
+    tied: np.ndarray  # (p, 2) bodies the point is joined to, which it does not press on; -1 for none
+    reach: np.ndarray  # (p,) distance from which on a point is pressed away
+    area: np.ndarray  # (p,) surface a point stands for at rest
+    edge_area: np.ndarray  # (e,) surface an edge stands for at rest
+    length: np.ndarray  # (e,) length of an edge at rest
+
+    @classmethod
+    def of(cls, X, faces, body, rigid, tied, reach):
+        faces = np.ascontiguousarray(faces, np.int64)
+        edges = np.unique(
+            np.sort(np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]]), axis=1), axis=0
+        )
+        whole = np.linalg.norm(np.cross(X[faces[:, 1]] - X[faces[:, 0]], X[faces[:, 2]] - X[faces[:, 0]]), axis=1) / 2
+        area = np.bincount(faces.ravel(), np.repeat(whole / 3, 3), len(X))
+        key = lambda e: np.minimum(e[:, 0], e[:, 1]) * len(X) + np.maximum(e[:, 0], e[:, 1])  # noqa: E731
+        of_edge = np.zeros(len(edges))
+        for side in ([0, 1], [1, 2], [2, 0]):
+            of_edge += np.bincount(np.searchsorted(key(edges), key(faces[:, side])), whole / 3, len(edges))
+        length = np.linalg.norm(X[edges[:, 1]] - X[edges[:, 0]], axis=1)
+        of = lambda a, kind: np.ascontiguousarray(a, kind)  # noqa: E731
+        return cls(faces, of(edges, np.int64), of(body, np.int64), of(rigid, np.int64), of(tied, np.int64),
+                   of(reach, np.float64), area, of_edge, length)  # fmt: skip
+
+
+def _grid(low, high):
+    """Origin, cell and shape of a uniform grid over boxes: cells as wide as a common box, not too many of them."""
+    origin, end = low.min(0), high.max(0)
+    cell = max(float(np.median((high - low).max(1))) * 1.5, float((end - origin).max()) / 400, 1e-9)
+    return origin, cell, np.floor((end - origin) / cell).astype(np.int64) + 1
+
+
+def _overlapping(lowA, highA, A, lowB, highB, B, same, on):
+    if _kernel("overlaps") is None:
+        return _overlapping_by_hand(lowA, highA, A, lowB, highB, B, same, on)
+    origin, cell, shape = _grid(lowB, highB)
+    start = np.zeros(int(shape.prod()) + 1, np.int64)
+    count = _kernel("place")(lowB, highB, len(B), origin, cell, shape, start, None)
+    held = np.zeros(max(count, 1), np.int64)
+    _kernel("place")(lowB, highB, len(B), origin, cell, shape, start, held.ctypes.data)
+
+    def some(part):
+        room = 4096
+        while True:
+            out = np.empty((room, 2), np.int64)
+            found = _kernel("overlaps")(lowA, highA, A, A.shape[1], part.start, part.stop, lowB, highB, B, B.shape[1],
+                                        int(same), origin, cell, shape, start, held, on.body, on.rigid, on.tied, out,
+                                        room)  # fmt: skip
+            if found <= room:
+                return out[:found]
+            room = found
+
+    found = np.concatenate([np.empty((0, 2), np.int64), *parallel.tmap(some, parallel.runs(len(A), RUN))])
+    return found[np.lexsort((found[:, 1], found[:, 0]))]  # an order that no grid decides
+
+
+def _overlapping_by_hand(lowA, highA, A, lowB, highB, B, same, on):
+    out = []
+    for n in range(len(A)):
+        m = np.flatnonzero((lowA[n] <= highB).all(1) & (highA[n] >= lowB).all(1))
+        m = m[m > n] if same else m
+        a, b = A[n], B[m]
+        alike = on.body[a[0]] == on.body[b[:, 0]]
+        shared = (b[:, :, None] == a).any((1, 2))
+        joined = (on.tied[a].ravel()[None] == on.body[b[:, 0]][:, None]).any(1)
+        joined |= (on.tied[b] == on.body[a[0]]).any((1, 2))
+        bones = (on.rigid[a[0]] == 1) & (on.rigid[b[:, 0]] == 1)
+        m = m[~(bones | np.where(alike, shared, joined))]
+        out.append(np.stack([np.full(len(m), n), m], 1))
+    return np.concatenate([np.empty((0, 2), np.int64), *out])
+
+
+def near(on, x, within, move=None):
+    """The pairs of either kind, as points (n, 4), whose boxes come closer than `within` (a number, or one for each
+    point), anywhere along `move` where there is one."""
+    low, high = (x, x) if move is None else (np.minimum(x, x + move), np.maximum(x, x + move))
+    wide = np.broadcast_to(np.asarray(within, float) / 2, len(x))[:, None]
+    low, high = low - wide, high + wide
+    points = np.arange(len(x), dtype=np.int64)[:, None]
+    boxes = lambda of: (low[of].min(1), high[of].max(1), of)  # noqa: E731
+    used = points[on.area > 0]
+    a = _overlapping(*boxes(used), *boxes(on.faces), False, on)
+    b = _overlapping(*boxes(on.edges), *boxes(on.edges), True, on)
+    return (np.concatenate([used[a[:, 0]], on.faces[a[:, 1]]], axis=1),
+            np.concatenate([on.edges[b[:, 0]], on.edges[b[:, 1]]], axis=1), a, b)  # fmt: skip
+
+
+def distances(kind, x, pairs):
+    """`distance` of pairs of the points x (p, 3), compiled where there is a compiler."""
+    if (kernel := _kernel("distances")) is None:
+        return distance(kind, x[pairs])
+    out = np.empty(len(pairs))
+    parallel.tmap(lambda s: kernel(kind, x, pairs, s.start, s.stop, out), parallel.runs(len(pairs), RUN))
+    return out
+
+
+def pressed(kind, x, pairs, reach, weight, parallel_below, stiffness=True, project=True):
+    """`barrier` of pairs of the points x (p, 3), compiled where there is a compiler."""
+    if (kernel := _kernel("press")) is None:
+        return barrier(kind, x[pairs], reach, weight, parallel_below, project)
+    n = len(pairs)
+    energy, force = np.zeros(n), np.zeros((n, 12))
+    K = np.zeros((n, 12, 12) if stiffness else (1, 12, 12))
+    mode = (1 + project) if stiffness else 0
+
+    def run(s):
+        kernel(kind, x, pairs, reach, weight, parallel_below, s.start, s.stop, mode, energy, force, K)
+
+    parallel.tmap(run, parallel.runs(n, RUN))
+    return energy, force.reshape(n, 4, 3), K
+
+
+def steps(kind, x, move, pairs, apart, slack=SLACK):
+    """The least of `advance` over pairs of the points x (p, 3), compiled where there is a compiler."""
+    if not len(pairs):
+        return 1.0
+    if (kernel := _kernel("advance")) is None:
+        return float(advance(kind, x[pairs], move[pairs], apart, slack).min())
+    out = np.empty(len(pairs))
+    parallel.tmap(lambda s: kernel(kind, x, move, pairs, apart, slack, s.start, s.stop, out),
+                  parallel.runs(len(pairs), RUN))  # fmt: skip
+    return float(out.min())
+
+
+def safe_step(on, x, move, bow=0.0):
+    """How far along `move` (0 to 1) no two of the surfaces surely meet, on the whole way. `bow`: metres by which the
+    bones' real way, a turn, may leave the straight one."""
+    faces, edges, *_ = near(on, x, 2 * bow + 1e-9, move)
+    least = 1.0
+    for kind, pairs in ((FACE, faces), (EDGE, edges)):
+        bone = on.rigid[pairs[:, 0]] + on.rigid[pairs[:, 2]] > 0 if kind == EDGE else on.rigid[pairs[:, :2]].any(1)
+        least = min(least, steps(kind, x, move, pairs, bow * bone))
+    return least

@@ -1,0 +1,163 @@
+"""The contact between surfaces: distances by hand, forces against finite differences, and steps that nothing passes."""
+
+import itertools
+
+import numpy as np
+import pytest
+
+from pipeline.tissue import touch
+from pipeline.tissue.touch import EDGE, FACE
+
+needs_compiler = pytest.mark.skipif(touch._kernel("press") is None, reason="needs a C compiler")
+KINDS = pytest.mark.parametrize("kind", [FACE, EDGE])
+
+
+def _pairs(n, seed, size=1.0):
+    return np.random.default_rng(seed).uniform(-size, size, (n, 4, 3))
+
+
+def _nearly_parallel(n, seed):
+    """Edges side by side, turned against each other by 1e-9 to 1e-2."""
+    rng = np.random.default_rng(seed)
+    u, off = rng.normal(size=(n, 3)), rng.normal(size=(n, 3))
+    v = u + rng.normal(size=(n, 3)) * 10.0 ** rng.uniform(-9, -2, (n, 1))
+    start = off + rng.uniform(-0.5, 0.5, (n, 1)) * u
+    return np.stack([np.zeros((n, 3)), u, start, start + v], axis=1)
+
+
+def _by_hand(kind, x, steps=60):
+    s = np.linspace(0, 1, steps)
+    if kind == EDGE:
+        a = x[0] + s[:, None] * (x[1] - x[0])
+        b = x[2] + s[:, None] * (x[3] - x[2])
+    else:
+        a = x[:1]
+        u, v = (q.ravel() for q in np.meshgrid(s, s))
+        on = u + v <= 1 + 1e-12
+        b = x[1] + u[on, None] * (x[2] - x[1]) + v[on, None] * (x[3] - x[1])
+    return np.linalg.norm(a[:, None] - b[None], axis=2).min()
+
+
+@KINDS
+def test_distances_are_those_of_the_nearest_places(kind):
+    x = np.concatenate([_pairs(300, 1), _nearly_parallel(60, 2) if kind == EDGE else _pairs(60, 3, 0.1)])
+    d = touch.distance(kind, x)
+    dense = np.array([_by_hand(kind, one) for one in x])
+    size = np.linalg.norm(x[:, 1:] - x[:, :1], axis=2).max(1)
+    assert (d <= dense + 1e-9).all()  # places on a grid are never nearer
+    assert (dense - d <= 0.04 * size).all()
+    assert set(touch.case(kind, x)) == set(range(len(touch.CASES[kind])))
+
+
+@KINDS
+@pytest.mark.parametrize("parallel_below", [1e-12, 50.0])  # no edges, and all of them, count as nearly parallel
+def test_the_barriers_forces_and_stiffness_are_its_derivatives(kind, parallel_below):
+    x = _pairs(400, 4)
+    d = touch.distance(kind, x)
+    x = x[d > 0.05]
+    n = len(x)
+    reach, weight, below = np.full(n, 2.5), np.linspace(1, 3, n), np.full(n, parallel_below)
+    E, g, H = touch.barrier(kind, x, reach, weight, below, project=False)
+    assert (E > 0).sum() > n / 2 and np.allclose(H, np.swapaxes(H, 1, 2), atol=1e-9 * np.abs(H).max())
+    which, step = touch.case(kind, x), 1e-6
+    for i, k in itertools.product(range(4), range(3)):
+        move = np.zeros((4, 3))
+        move[i, k] = step
+        up, down = (touch.barrier(kind, x + s * move, reach, weight, below, project=False) for s in (1, -1))
+        same = (touch.case(kind, x + move) == which) & (touch.case(kind, x - move) == which)
+        size = np.abs(g).max((1, 2)) + 1e-9
+        assert (np.abs((up[0] - down[0]) / (2 * step) - g[:, i, k]) < 2e-6 * size + 1e-7).all()
+        slope, size = (up[1] - down[1]).reshape(n, 12) / (2 * step), np.abs(H).max((1, 2)) + 1e-9
+        assert (np.abs(slope - H[:, 3 * i + k]).max(1)[same] < 1e-5 * size[same] + 1e-6).all()
+    values = np.linalg.eigvalsh(touch.barrier(kind, x, reach, weight, below)[2])
+    assert (values.min(1) >= -1e-9 * values.max(1) - 1e-12).all()
+
+
+@needs_compiler
+@KINDS
+@pytest.mark.parametrize("project", [False, True])
+def test_the_compiled_contact_is_that_of_numpy(kind, project):
+    x = np.concatenate([_pairs(500, 5), _nearly_parallel(100, 6) if kind == EDGE else _pairs(100, 7, 0.3)])
+    n, flat = len(x), x.reshape(-1, 3)
+    pairs = np.arange(4 * n).reshape(n, 4)
+    u, v = x[:, 1] - x[:, 0], x[:, 3] - x[:, 2]
+    below = touch.PARALLEL * (u**2).sum(1) * (v**2).sum(1)
+    assert np.allclose(touch.distances(kind, flat, pairs), touch.distance(kind, x), rtol=1e-9, atol=1e-12)
+    expected = touch.barrier(kind, x, np.full(n, 1.5), np.ones(n), below, project)
+    got = touch.pressed(kind, flat, pairs, np.full(n, 1.5), np.ones(n), below, project=project)
+    whole = touch.barrier(kind, x, np.full(n, 1.5), np.ones(n), np.full(n, 1e-30), project)
+    for mine, theirs, untouched in zip(expected, got, whole):  # one nearly parallel is a small part of its whole
+        size, most = (np.abs(q).reshape(n, -1).max(1) for q in (mine, untouched))
+        assert (np.abs(mine - theirs).reshape(n, -1).max(1) <= 1e-6 * size + 1e-9 * most + 1e-15).all()
+    move = _pairs(n, 8).reshape(-1, 3)
+    slowest = touch.advance(kind, x, move.reshape(n, 4, 3), np.zeros(n)).min()
+    assert touch.steps(kind, flat, move, pairs, np.zeros(n)) == pytest.approx(slowest, rel=1e-6)
+
+
+@KINDS
+def test_no_pair_meets_on_the_way_a_step_allows_and_one_that_never_would_goes_all_of_it(kind):
+    x, move = _pairs(400, 9), _pairs(400, 10, 2.0)
+    t = touch.advance(kind, x, move, np.zeros(len(x)))
+    start = touch.distance(kind, x)
+    way = np.stack([touch.distance(kind, x + s * move) for s in np.linspace(0, 1, 400)])
+    for share in np.linspace(0, 1, 50):
+        d = touch.distance(kind, x + (share * t)[:, None, None] * move)
+        assert (d >= 0.99 * touch.SLACK * start).all()
+    clear = way.min(0) > 2 * touch.SLACK * start
+    assert clear.sum() > 20 and (t[clear] == 1).all()
+    assert (t < 1).sum() > 20
+
+
+def _sheet(z, n=4, size=1.0):
+    """A square of 2 n^2 faces at height z."""
+    g = np.linspace(-size, size, n + 1)
+    V = np.stack([*(q.ravel() for q in np.meshgrid(g, g, indexing="ij")), np.full((n + 1) ** 2, z)], axis=1)
+    i, j = (q.ravel() for q in np.meshgrid(range(n), range(n), indexing="ij"))
+    a = i * (n + 1) + j
+    return V, np.concatenate([np.stack([a, a + n + 1, a + n + 2], 1), np.stack([a, a + n + 2, a + 1], 1)])
+
+
+def _two(first, second, rigid=(False, False), tied=-1):
+    V = np.concatenate([first[0], second[0]])
+    F = np.concatenate([first[1], second[1] + len(first[0])])
+    body = np.repeat([0, 1], [len(first[0]), len(second[0])])
+    bond = np.full((len(V), 2), -1)
+    bond[body == 0, 0] = tied
+    return V, touch.Surfaces.of(V, F, body, np.array(rigid)[body], bond, np.full(len(V), 0.1))
+
+
+def test_a_step_that_ends_apart_but_passes_through_is_stopped_on_its_way():
+    """Two sheets change sides: both ends of the step are free of contact (specification 4.3, negative tests)."""
+    V, on = _two(_sheet(0.0), _sheet(0.5, n=3))
+    move = np.zeros_like(V)
+    move[on.body == 1, 2] = -1.0
+    share = touch.safe_step(on, V, move)
+    assert 0.3 < share < 0.5
+    assert (V + share * move)[on.body == 1, 2].min() >= 0.99 * touch.SLACK * 0.5
+    assert touch.safe_step(on, V, -move) == 1.0
+    V, joined = _two(_sheet(0.0), _sheet(0.5, n=3), tied=1)  # what is joined does not press on each other
+    assert touch.safe_step(joined, V, move) == 1.0
+
+
+def test_two_bones_are_not_asked_and_the_bow_of_a_turn_takes_from_the_way():
+    V, on = _two(_sheet(0.0), _sheet(0.5, n=3), rigid=(True, True))
+    move = np.zeros_like(V)
+    move[on.body == 1, 2] = -1.0
+    assert touch.safe_step(on, V, move) == 1.0
+    V, on = _two(_sheet(0.0), _sheet(0.5, n=3), rigid=(False, True))
+    assert touch.safe_step(on, V, move, bow=0.2) < touch.safe_step(on, V, move) - 0.1
+
+
+@needs_compiler
+def test_the_grid_finds_the_pairs_that_every_box_against_every_box_does(monkeypatch):
+    rng = np.random.default_rng(11)
+    first, second = _sheet(0.0, 5), _sheet(0.02, 4, 0.8)
+    V, on = _two(first, second)
+    V = V + 0.03 * rng.uniform(-1, 1, V.shape)
+    move = 0.1 * rng.uniform(-1, 1, V.shape)
+    found = touch.near(on, V, 0.05, move)
+    monkeypatch.setattr(touch, "_kernel", lambda name: None)
+    by_hand = touch.near(on, V, 0.05, move)
+    assert len(found[0]) > 50 and len(found[1]) > 50
+    for mine, theirs in zip(found, by_hand):
+        assert np.array_equal(mine, theirs)

@@ -1,0 +1,187 @@
+"""The material law and the volume elements against what is known of them by hand, and against finite differences."""
+
+import numpy as np
+import pytest
+
+from pipeline.tissue import cells, law
+
+needs_compiler = pytest.mark.skipif(cells._kernel() is None, reason="needs a C compiler")
+
+
+def block(shape, h=1.0, mu=1.0, bulk=100.0, loose=5.0, m=(1.0, 0.0, 0.0), r=1.0, k=0.0, slack=1.0, move=0.0, seed=0):
+    """A block of cubes; `move`: how far its inner nodes lie off the lattice, as a share of h."""
+    nodes = np.stack(np.meshgrid(*(np.arange(n + 1) for n in shape), indexing="ij"), -1).reshape(-1, 3)
+    X, strides = nodes * h, np.array([(shape[1] + 1) * (shape[2] + 1), shape[2] + 1, 1])
+    inner = ((nodes > 0) & (nodes < np.array(shape))).all(1)
+    X = X + move * h * inner[:, None] * np.random.default_rng(seed).uniform(-1, 1, X.shape)
+    low = np.stack(np.meshgrid(*(np.arange(n) for n in shape), indexing="ij"), -1).reshape(-1, 1, 3)
+    corners, m = (low + cells.CORNERS) @ strides, np.broadcast_to(np.asarray(m, float), (len(low), 6, 3))
+    at = X[corners][:, cells.KUHN]
+    volume = np.linalg.det(at[:, :, 1:] - at[:, :, :1]) / 6
+    of = lambda value: np.full((len(low), 6), float(value))  # noqa: E731
+    a = np.stack([m / (r * slack), m], axis=2)
+    stiff = np.stack([of(k), of(0)], axis=2)
+    return cells.Cells(X, corners, volume, law.matrix(of(mu), m, of(r)), a, stiff, np.full(len(low), float(bulk)),
+                       np.full(len(low), float(loose)))  # fmt: skip
+
+
+def _rotation(seed):
+    Q = np.linalg.qr(np.random.default_rng(seed).normal(size=(3, 3)))[0]
+    return Q * np.sign(np.linalg.det(Q))
+
+
+def _strained(n=40, seed=1):
+    rng = np.random.default_rng(seed)
+    F = np.eye(3) + 0.25 * rng.uniform(-1, 1, (n, 3, 3))
+    m = rng.normal(size=(n, 3))
+    m /= np.linalg.norm(m, axis=1, keepdims=True)
+    r = rng.uniform(0.6, 1.0, n)
+    S = law.matrix(rng.uniform(0.5, 2, n), m, r)
+    a = np.stack([m / (r[:, None] * 1.05), m], axis=1)
+    return F, S, a, rng.uniform(1, 9, (n, 2))
+
+
+def test_stress_and_tangent_are_the_derivatives_of_the_energy():
+    F, S, a, k = _strained()
+    W, P, A = law.isochoric(F, S, a, k)
+    assert np.allclose(A, np.swapaxes(A, 1, 2), atol=1e-12)
+    step = 1e-5
+    for i in range(9):
+        d = np.zeros(9)
+        d[i] = step
+        up, down = (law.isochoric(F + sign * d.reshape(3, 3), S, a, k) for sign in (1, -1))
+        assert np.allclose((up[0] - down[0]) / (2 * step), P.reshape(-1, 9)[:, i], atol=2e-8 * np.abs(P).max())
+        assert np.allclose((up[1] - down[1]).reshape(-1, 9) / (2 * step), A[:, i], atol=2e-7 * np.abs(A).max())
+
+
+def test_the_energy_does_not_see_a_rotation_and_an_active_shape_is_free_of_stress():
+    F, S, a, k = _strained()
+    R = _rotation(3)
+    assert np.allclose(law.isochoric(R @ F, S, a, k)[0], law.isochoric(F, S, a, k)[0], rtol=1e-12)
+    m, r = np.array([[0.6, 0.0, 0.8]]), np.array([0.7])
+    own = np.linalg.inv(law.own_shape(m, r))
+    W, P, _ = law.isochoric(own, law.matrix(np.ones(1), m, r), (m / r)[:, None], np.ones((1, 1)))
+    assert np.linalg.det(own) == pytest.approx(1, abs=1e-12)
+    assert abs(W[0]) < 1e-12 and np.abs(P).max() < 1e-12
+
+
+@pytest.mark.parametrize("r", [1.0, 0.7])
+def test_the_forces_and_the_stiffness_of_the_elements_are_the_derivatives_of_their_energy(r):
+    body = block((2, 1, 2), m=(0.6, 0.0, 0.8), r=r, k=8, slack=0.95, move=0.15)
+    rng = np.random.default_rng(2)
+    x = body.X @ (np.eye(3) + 0.1 * rng.uniform(-1, 1, (3, 3))) + 0.03 * rng.uniform(-1, 1, body.X.shape)
+    _, gradient, K = cells.reference(body, x, project=False)
+    whole = np.zeros((body.X.size, body.X.size))
+    for own, part in zip(body.corners, K):
+        at = (own[:, None] * 3 + np.arange(3)).ravel()
+        whole[np.ix_(at, at)] += part
+    d, step = rng.normal(size=x.shape), 1e-5
+    up, down = (cells.reference(body, x + sign * step * d, project=False) for sign in (1, -1))
+    assert (up[0] - down[0]) / (2 * step) == pytest.approx((gradient * d).sum(), rel=1e-6)
+    slope = (up[1] - down[1]).ravel() / (2 * step)
+    assert np.allclose(slope, whole @ d.ravel(), atol=1e-6 * np.abs(slope).max())
+
+
+@needs_compiler
+@pytest.mark.parametrize("project", [False, True])
+def test_the_compiled_elements_are_those_of_numpy(project):
+    body = block((3, 2, 2), m=(0.0, 0.6, 0.8), r=0.8, k=20, slack=0.9, move=0.2)
+    body.volume[0, 2] = body.volume[4, 5] = 0.0  # tetrahedra outside the tissue
+    rng = np.random.default_rng(5)
+    x = body.X + 0.12 * rng.uniform(-1, 1, body.X.shape)
+    assert cells.volumes(body, x)[0].min() > 0
+    expected, got = cells.reference(body, x, project), cells.evaluate(body, x, project=project)
+    for mine, theirs in zip(expected, got):
+        assert np.allclose(mine, theirs, rtol=1e-9, atol=1e-9 * np.abs(mine).max())
+    x[0] += 3  # through the opposite face
+    assert cells.evaluate(body, x)[0] == np.inf
+
+
+def test_a_rigid_motion_costs_nothing_and_keeps_every_volume():
+    body = block((4, 3, 3), h=0.01, k=10, move=0.2)
+    x = body.X @ _rotation(7).T + [0.3, -1.2, 0.7]
+    energy, gradient, _ = cells.evaluate(body, x, stiffness=False)
+    J, mean = cells.volumes(body, x)
+    assert abs(energy) < 1e-12 * body.volume.sum() and np.abs(gradient).max() < 1e-12
+    assert np.abs(J - 1).max() < 1e-8 and np.abs(mean - 1).max() < 1e-8
+
+
+def settle(body, x, free, steps=60, most=1e-12):
+    """The equilibrium with every node that is not `free` where it is, by plain Newton steps on a dense matrix."""
+    at = np.flatnonzero(free.ravel())
+    for _ in range(steps):
+        energy, gradient, K = cells.evaluate(body, x)
+        whole = np.zeros((x.size, x.size))
+        for own, part in zip(body.corners, K):
+            rows = (own[:, None] * 3 + np.arange(3)).ravel()
+            whole[np.ix_(rows, rows)] += part
+        move = np.zeros(x.size)
+        move[at] = np.linalg.solve(whole[np.ix_(at, at)], -gradient.ravel()[at])
+        share, slope = 1.0, gradient.ravel() @ move
+        most_now = lambda share: energy + 1e-4 * share * slope  # noqa: E731, B023
+        while cells.evaluate(body, x + share * move.reshape(x.shape), stiffness=False)[0] > most_now(share):
+            share /= 2
+            if share < 1e-9:
+                return x
+        x = x + share * move.reshape(x.shape)
+        if np.abs(move).max() < most:
+            break
+    return x
+
+
+def test_patch_of_distorted_elements_shears_evenly():
+    """Affine shear by 0.2 at the rim: J = 1 and a shear stress of mu times 0.2 inside (specification 4.2)."""
+    shear, mu = 0.2, 3.0
+    body = block((3, 3, 3), mu=mu, bulk=100 * mu, loose=5 * mu, move=0.2)
+    F = np.eye(3)
+    F[0, 1] = shear
+    rim = ((body.X < 1e-9) | (body.X > 3 - 1e-9)).any(1)
+    off = 0.05 * np.random.default_rng(1).uniform(-1, 1, body.X.shape)
+    x = body.X @ F.T + ~rim[:, None] * off
+    x = settle(body, x, np.repeat(~rim[:, None], 3, 1))
+    at = cells.gradients(body, x).reshape(-1, 3, 3)
+    J = np.linalg.det(at)
+    P = law.isochoric(at, *(q.reshape(-1, *q.shape[2:]) for q in (body.S, body.a, body.k)))[1]
+    stress = np.einsum("nij,nkj->nik", P, at) / J[:, None, None]
+    assert np.abs(J - 1).max() <= 1e-4
+    assert np.abs(stress[:, 0, 1] / (mu * shear) - 1).max() <= 1e-3
+
+
+def test_a_cylinder_shortened_to_80_percent_bulges_as_its_volume_asks():
+    """Free sides, ends that only keep their distance: A/A0 = 1.25 and R/R0 = 1.11803 (specification 4.2)."""
+    body = block((6, 8, 8), bulk=1000, loose=50)
+    radius = np.linalg.norm(body.X[:, 1:] - 4, axis=1)
+    square = np.abs(body.X[:, 1:] - 4).max(1)
+    X = body.X.copy()
+    X[:, 1:] = 4 + (body.X[:, 1:] - 4) * np.where(radius > 0, square / np.maximum(radius, 1e-9), 1)[:, None]
+    body = cells.Cells(X, body.corners, body.volume, body.S, body.a, body.k, body.bulk, body.loose)
+    body.volume = body.whole.copy()
+    free = np.ones(X.shape, bool)
+    ends = (X[:, 0] < 1e-9) | (X[:, 0] > 6 - 1e-9)
+    free[ends, 0] = False
+    middle = np.flatnonzero(np.linalg.norm(X[:, 1:] - 4, axis=1) < 1e-9)
+    free[middle, 1:] = False  # neither slides nor turns as a whole
+    free[np.flatnonzero((np.abs(X[:, 2] - 4) < 1e-9) & (X[:, 1] > 8 - 1e-9)), 2] = False
+    x = X * [0.8, 1, 1]
+    x[:, 1:] = 4 + (x[:, 1:] - 4) * 1.05
+    x = settle(body, x, free, most=1e-9)
+    rim = np.linalg.norm(X[:, 1:] - 4, axis=1) > 4 - 1e-9
+    wide = np.linalg.norm(x[rim, 1:] - 4, axis=1) / 4
+    volume = cells.volumes(body, x)[0]
+    area = (volume * body.volume).sum() / body.volume.sum() / 0.8
+    assert np.abs(wide / 1.25**0.5 - 1).max() <= 0.01
+    assert abs(area / 1.25 - 1) <= 0.01
+
+
+def test_no_tetrahedron_turns_inside_out_on_the_way_a_step_allows():
+    """A corner passes through the opposite face and back out: J is positive at both ends of the step (spec 2.5)."""
+    body = block((2, 2, 2), move=0.1)
+    rng = np.random.default_rng(4)
+    for _ in range(20):
+        move = rng.normal(size=body.X.shape)
+        share = cells.safe_step(body, body.X, move)
+        at = [cells.volumes(body, body.X + s * share * move)[0].min() for s in np.linspace(0, 1, 60)]
+        assert 0 < share < 1 and min(at) >= 0.99 * cells.KEPT * 0.9
+    assert cells.safe_step(body, body.X, np.full(body.X.shape, 0.3)) == 1.0
+    turn = body.X @ np.diag([-1.0, -1.0, 1.0]) - body.X  # half a turn: volumes as before, and flat halfway
+    assert cells.volumes(body, body.X + turn)[0].min() > 0 and cells.safe_step(body, body.X, turn) < 0.5

@@ -3,7 +3,7 @@ import hashlib
 import math
 import os
 import platform
-import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -14,95 +14,41 @@ import numpy as np
 from . import parallel, rust, trace
 from .paths import CACHE
 
-HERE = Path(__file__).parent
-COMPILE = ("--edition=2024", "--crate-type=cdylib", "-Copt-level=3", "-Ccodegen-units=1", "-Cpanic=abort")
-if platform.machine() in ("x86_64", "AMD64"):
-    COMPILE += ("-Ctarget-cpu=x86-64-v3",)
-KINDS = {
-    "f64": np.float64, "f32": np.float32, "usize": np.int64, "i64": np.int64, "i32": np.int32,
-    "u32": np.uint32, "u16": np.uint16, "u8": np.uint8, "bool": np.bool_, "AtomicBool": np.bool_,
-}  # fmt: skip
-NONE = np.iinfo(np.int64).max
-
-
-class Handed(ctypes.Structure):
-    _fields_ = [("at", ctypes.c_void_p), ("many", ctypes.c_int64)]
-
-
-def handed(array, row=()):
-    fits = array.shape[array.ndim - len(row) :] == row
-    if not (fits and array.flags.c_contiguous and array.flags.aligned):
-        raise TypeError(f"{array.dtype} {array.shape} is not made of rows {row} in one piece")
-    return Handed(array.ctypes.data, array.size // math.prod(row))
-
-
-def _array(kind, row):
-    def from_param(array):
-        if array.dtype != kind:
-            raise TypeError(f"{array.dtype} is not {np.dtype(kind)}")
-        return handed(array, row)
-
-    return SimpleNamespace(from_param=from_param)
-
-
-def _row(kind):
-    def from_param(numbers):
-        if len(numbers) != kind._length_:
-            raise TypeError(f"{len(numbers)} numbers are not {kind._length_}")
-        return kind(*numbers)
-
-    return SimpleNamespace(from_param=from_param)
-
-
-def _rows(rust):
-    if array := re.fullmatch(r"(?:Given|Filled|Shared)<(?:'a, )?\[*(\w+)([^>]*)>", rust):
-        return KINDS[array[1]], tuple(map(int, re.findall(r"\d+", array[2])))[::-1]
-
-
-def _numbers(rust):
-    if row := re.fullmatch(r"&?\[(\w+); (\d+)\]", rust):
-        return np.ctypeslib.as_ctypes_type(KINDS[row[1]]) * int(row[2])
-    return np.ctypeslib.as_ctypes_type(KINDS[rust]) if rust in KINDS else ctypes.c_void_p
-
-
-def _taken(rust):
-    if rows := _rows(rust):
-        return _array(*rows)
-    return _row(_numbers(rust)) if rust.startswith("&[") else _numbers(rust)
-
-
-def sources(name, home=HERE):
-    own = Path(home, f"{name}.rs")
-    text = (own if own.exists() else HERE / own.name).read_text(encoding="utf-8")
-    parts = (sources(part, home) for part in re.findall(r"^mod (\w+);", text, re.M))
-    return {own.name: text} | {file: found for part in parts for file, found in part.items()}
-
-
-def made(name, home=HERE):
-    files = sources(name, home)
-    made_from = hashlib.sha256(repr((files, rust.version(), COMPILE, platform.platform())).encode()).hexdigest()
-    library = CACHE / f"{name}-{made_from[:16]}.so"
-    if not library.exists():
-        library.parent.mkdir(exist_ok=True)
-        own = tempfile.TemporaryDirectory(dir=library.parent)
-        with parallel.alone(library.with_name(f"{name}.lock")), own as folder:
-            if not library.exists():
-                for file, text in files.items():
-                    Path(folder, file).write_text(text, encoding="utf-8")
-                fresh = Path(folder, library.name)
-                subprocess.run([rust.RUSTC, *COMPILE, "-o", fresh, Path(folder, f"{name}.rs")], check=True)
-                os.replace(fresh, library)
-    return library
+# the first of these the machine has: MinGW on Windows brings gcc and no cc
+COMPILERS = ("cc", "gcc", "clang")
+# a product and a sum are rounded each by itself, as in NumPy
+COMPILE = ("-O3", "-ffp-contract=off", "-fPIC", "-shared")
+WHOLE, REAL = ctypes.c_int64, ctypes.c_double
+WHOLES, REALS = (np.ctypeslib.ndpointer(kind, flags="C_CONTIGUOUS") for kind in (np.int64, np.float64))
+NONE = np.iinfo(np.int64).max  # on a line that meets no face
 
 
 @trace.once
-def compiled(name, function=None, home=HERE):
-    function = function or name
-    found = getattr(ctypes.CDLL(str(made(name, home))), function)
-    exported = rf"C\" fn {function}(?:<'a>)?\((.*?)\)(?: -> (.*?))? {{\n"
-    asked, given = re.search(exported, sources(name, home)[f"{name}.rs"], re.S).groups()
-    found.argtypes = [_taken(kind.strip()) for kind in re.findall(r": ([^,]+)", asked)]
-    found.restype = given and _taken(given)
+def compiled(name, function, *takes):
+    """`function` of <name>.c, which takes these types, or None where nothing compiles it. Who calls it is recorded as
+    reading that file."""
+    source = Path(__file__).parent / f"{name}.c"
+    compiler = next(filter(None, map(shutil.which, COMPILERS)), None)
+    if compiler is None:
+        return None
+    command = (Path(compiler).stem, *COMPILE)
+    made_from = hashlib.sha256(source.read_bytes() + repr((command, platform.platform())).encode()).hexdigest()
+    made = CACHE / f"{name.replace('/', '-')}-{made_from[:16]}.so"
+    try:
+        if not made.exists():
+            tmp = made.with_name(f".tmp.{os.getpid()}.{threading.get_ident()}.{made.name}")
+            made.parent.mkdir(exist_ok=True)
+            subprocess.run([compiler, *COMPILE, "-o", tmp, source, "-lm"], check=True, capture_output=True)
+            try:
+                os.replace(tmp, made)
+            except OSError:  # Windows, where another thread was first and has it loaded
+                tmp.unlink(missing_ok=True)
+                if not made.exists():
+                    raise
+        found = getattr(ctypes.CDLL(str(made)), function)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    found.argtypes, found.restype = takes, None
     return found
 
 

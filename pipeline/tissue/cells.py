@@ -1,0 +1,190 @@
+"""Volume elements of soft tissue: cubes of six tetrahedra whose mean change of volume is held (ADR 46).
+
+A cube is cut along its diagonal from corner 0 to corner 7 into the six tetrahedra of `KUHN`; corner 4i + 2j + k lies at
+(i, j, k). A tetrahedron outside the tissue has no volume and is left out, one that the surface cuts has the volume
+the tissue fills of it. Linear tetrahedra that each keep their volume lock, so the volume term is
+
+    sum over cubes of (bulk - loose)/2 v (mean J - 1)^2 + sum over tetrahedra of loose/2 v (J - 1)^2,
+
+the mixed form with one pressure p = bulk (1 - mean J) a cube, eliminated, and with `loose` holding the tetrahedra to
+the mean of their cube.
+"""
+
+import ctypes
+import functools
+import itertools
+from dataclasses import dataclass
+
+import numpy as np
+
+from .. import native, parallel
+from . import law
+
+CORNERS = np.array(list(itertools.product((0, 1), repeat=3)))
+
+
+def _kuhn():
+    tets = []
+    for order in itertools.permutations(range(3)):
+        at, way = np.zeros(3, int), [0]
+        for axis in order:
+            at[axis] = 1
+            way.append(int(at @ [4, 2, 1]))
+        even = np.linalg.det(np.eye(3)[list(order)]) > 0
+        tets.append(way if even else [way[0], way[2], way[1], way[3]])
+    return np.array(tets)
+
+
+KUHN = _kuhn()
+RUN = 512  # cubes a thread works out at once
+
+
+@dataclass
+class Cells:
+    """The cubes of one or more bodies on common nodes."""
+
+    X: np.ndarray  # (n, 3) nodes at rest
+    corners: np.ndarray  # (c, 8) nodes of each cube, -1 where no tetrahedron asks for one
+    volume: np.ndarray  # (c, 6) tissue in each tetrahedron, 0 for one that is left out
+    S: np.ndarray  # (c, 6, 3, 3) matrix, as law.matrix gives it
+    a: np.ndarray  # (c, 6, 2, 3) fibres of muscle and tendon
+    k: np.ndarray  # (c, 6, 2)
+    bulk: np.ndarray  # (c,) stiffness against a change of the cube's volume
+    loose: np.ndarray  # (c,) the same of each of its tetrahedra
+
+    def __post_init__(self):
+        self.corners = np.ascontiguousarray(self.corners, np.int64)
+        for name in ("X", "volume", "S", "a", "k", "bulk", "loose"):
+            setattr(self, name, np.ascontiguousarray(getattr(self, name), np.float64))
+        on = self.volume > 0
+        at = self.X[self.corners][:, KUHN]  # a corner that is -1 is read only where no volume asks for it
+        edges = np.where(on[..., None, None], at[:, :, 1:] - at[:, :, :1], np.eye(3))
+        # rows are the gradients of the shape functions of the last three corners
+        self.inverse = np.ascontiguousarray(np.swapaxes(np.linalg.inv(edges), -1, -2))
+        self.whole = np.where(on, np.linalg.det(edges) / 6, 0.0)  # volume of the tetrahedra, tissue or not
+        if (self.whole[on] <= 0).any():
+            raise ValueError("a tetrahedron lies inside out at rest")
+
+    @property
+    def held(self):
+        """The nodes of each cube that count, (c, 8)."""
+        return self.corners >= 0
+
+
+def gradients(cells, x):
+    """F (c, 6, 3, 3) of every tetrahedron; the identity where one is left out."""
+    at = x[cells.corners][:, KUHN]
+    F = np.einsum("ctai,ctaj->ctij", at[:, :, 1:] - at[:, :, :1], cells.inverse)
+    return np.where((cells.volume > 0)[..., None, None], F, np.eye(3))
+
+
+def volumes(cells, x):
+    """(J of every tetrahedron (c, 6), mean J of every cube (c,))."""
+    J = np.linalg.det(gradients(cells, x))
+    return J, (cells.volume * J).sum(1) / cells.volume.sum(1)
+
+
+def reference(cells, x, project=True):
+    """(energy, forces' negative (n, 3), stiffness (c, 24, 24)) in NumPy; with `project` each element's stiffness has no
+    negative eigenvalue, without it it is the exact second derivative."""
+    c = len(cells.corners)
+    F, v = gradients(cells, x), cells.volume
+    J = np.linalg.det(F)
+    mean = (v * J).sum(1) / v.sum(1)
+    cof = law.cofactor(F)
+    W, P, A = law.isochoric(F.reshape(-1, 3, 3), *(q.reshape(-1, *q.shape[2:]) for q in (cells.S, cells.a, cells.k)))
+    push = (cells.bulk - cells.loose) * (mean - 1)
+    each = cells.loose[:, None] * (J - 1) + push[:, None]
+    energy = (v.ravel() * W).sum() + (0.5 * cells.loose[:, None] * v * (J - 1) ** 2).sum()
+    energy += (0.5 * (cells.bulk - cells.loose) * v.sum(1) * (mean - 1) ** 2).sum()
+    P = P.reshape(c, 6, 3, 3) + each[..., None, None] * cof
+    flat = cof.reshape(-1, 9)
+    A = A + np.repeat(cells.loose, 6)[:, None, None] * flat[:, :, None] * flat[:, None, :]
+    A += each.reshape(-1, 1, 1) * law.bent(F).reshape(-1, 9, 9)
+    if project:
+        A = law.positive(A)
+    N = np.concatenate([-cells.inverse.sum(2, keepdims=True), cells.inverse], axis=2)  # (c, 6, 4, 3)
+    pull = np.einsum("ct,ctij,ctaj->ctai", v, P, N)
+    grow = np.einsum("ct,ctij,ctaj->ctai", v, cof, N)
+    A = np.einsum("ct,ctijkl,ctaj,ctbl->ctaibk", v, A.reshape(c, 6, 3, 3, 3, 3), N, N, optimize=True)
+    force, g, K = np.zeros((c, 8, 3)), np.zeros((c, 8, 3)), np.zeros((c, 8, 3, 8, 3))
+    for t, tet in enumerate(KUHN):
+        for a, i in enumerate(tet):
+            force[:, i] += pull[:, t, a]
+            g[:, i] += grow[:, t, a]
+            for b, j in enumerate(tet):
+                K[:, i, :, j] += A[:, t, a, :, b]
+    g = g.reshape(c, 24)
+    K = K.reshape(c, 24, 24) + ((cells.bulk - cells.loose) / v.sum(1))[:, None, None] * g[:, :, None] * g[:, None, :]
+    total = np.zeros_like(x)
+    on = cells.held
+    np.add.at(total, cells.corners[on], force[on])
+    return energy, total, K
+
+
+@functools.cache
+def _kernel():
+    real, whole = native.REALS, native.WHOLES
+    given = [real, whole, whole, *7 * [real], native.WHOLE, native.WHOLE, ctypes.c_int]
+    return native.compiled("tissue/kernels", "cells", *given, *3 * [real])
+
+
+def evaluate(cells, x, stiffness=True, project=True):
+    """`reference`, compiled where there is a compiler: (energy, gradient (n, 3), stiffness (c, 24, 24) or None).
+    The energy is infinite where a tetrahedron is flat or inside out."""
+    kernel = _kernel()
+    if kernel is None:
+        if volumes(cells, x)[0].min() <= 0:
+            return np.inf, None, None
+        energy, gradient, K = reference(cells, x, project)
+        return energy, gradient, K if stiffness else None
+    c, x = len(cells.corners), np.ascontiguousarray(x, np.float64)
+    energy, force = np.zeros(c), np.zeros((c, 24))
+    K = np.zeros((c, 24, 24) if stiffness else (1, 1, 1))
+    mode = (1 + project) if stiffness else 0
+    tets = np.ascontiguousarray(KUHN, np.int64)
+
+    def run(part):
+        kernel(x, cells.corners, tets, cells.inverse, cells.volume, cells.S, cells.a, cells.k, cells.bulk, cells.loose,
+               part.start, part.stop, mode, energy, force, K)  # fmt: skip
+
+    parallel.tmap(run, parallel.runs(c, RUN))
+    if not np.isfinite(energy).all():
+        return np.inf, None, None
+    on, gradient = cells.held, np.zeros_like(x)
+    at, force = cells.corners[on], force.reshape(c, 8, 3)[on]
+    for i in range(3):
+        gradient[:, i] = np.bincount(at, force[:, i], len(x))
+    return float(energy.sum()), gradient, K if stiffness else None
+
+
+KEPT = 0.2  # share of its volume that a tetrahedron keeps at least on the way of one step
+
+
+def _polynomial(cells, x, move):
+    """Coefficients (4, c, 6) of J of every tetrahedron along x + t move, a cubic in t."""
+    F, D = gradients(cells, x), gradients(cells, x + move) - gradients(cells, x)
+    return np.stack([np.linalg.det(F), (law.cofactor(F) * D).sum((2, 3)), (law.cofactor(D) * F).sum((2, 3)),
+                     np.linalg.det(D)])  # fmt: skip
+
+
+def safe_step(cells, x, move, rounds=60):
+    """How far along `move` (0 to 1) every tetrahedron surely keeps KEPT of its volume, all the way and not only at the
+    end: J is a cubic in t whose slope no t in 0..1 takes beyond the sum of its coefficients', so a step of what is left
+    of J over that slope never passes the first root."""
+    c = _polynomial(cells, x, move).reshape(4, -1)
+    c = c[:, (cells.volume > 0).ravel()]
+    slope = np.abs(c[1]) + 2 * np.abs(c[2]) + 3 * np.abs(c[3])
+    t = np.zeros(c.shape[1])
+    open_ = np.flatnonzero((1 - KEPT) * c[0] < slope)  # the others keep it wherever they go
+    t[:] = 1.0
+    t[open_] = 0.0
+    for _ in range(rounds):
+        if not len(open_):
+            break
+        a, at = c[:, open_], t[open_]
+        left = a[0] * (1 - KEPT) + at * (a[1] + at * (a[2] + at * a[3]))
+        ahead = np.minimum(at + np.maximum(left, 0) / slope[open_], 1.0)
+        t[open_] = ahead
+        open_ = open_[(ahead < 1) & (ahead - at > 1e-6 * ahead)]
+    return float(t.min(initial=1.0))

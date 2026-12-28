@@ -1,0 +1,68 @@
+"""The sparse Cholesky factor against dense algebra and against SciPy."""
+
+import numpy as np
+import pytest
+
+from pipeline.tissue import cells, fronts
+
+from .test_tissue_cells import block
+
+
+def _system(shape, seed=0):
+    body = block(shape, m=(0.6, 0.0, 0.8), k=5, move=0.15)
+    x = body.X + 0.05 * np.random.default_rng(seed).uniform(-1, 1, body.X.shape)
+    free = body.X[:, 0] > 1e-9
+    K = cells.evaluate(body, x)[2]
+    matrix = fronts.Matrix(body.X, free, [body.corners])
+    matrix.add_cells(body.corners, K)
+    whole = np.zeros((body.X.size, body.X.size))
+    for own, part in zip(body.corners, K):
+        at = (own[:, None] * 3 + np.arange(3)).ravel()
+        whole[np.ix_(at, at)] += part
+    return body, free, matrix, whole
+
+
+@pytest.mark.parametrize("compiled", [True, False])
+def test_the_factor_solves_what_a_dense_matrix_does(compiled, monkeypatch):
+    if not compiled:
+        monkeypatch.setattr(fronts, "_kernel", lambda name: None)
+    elif fronts._kernel("factorize") is None:
+        pytest.skip("needs a C compiler")
+    body, free, matrix, whole = _system((9, 4, 3))
+    at = np.flatnonzero(np.repeat(free, 3))
+    own = (matrix.order[:, None] * 3 + np.arange(3)).ravel()
+    assert np.allclose(matrix.whole().toarray(), whole[np.ix_(own, own)], atol=1e-9 * np.abs(whole).max())
+    b = np.random.default_rng(1).normal(size=body.X.shape)
+    matrix.factorize()
+    x = matrix.solve(b)
+    expected = np.linalg.solve(whole[np.ix_(at, at)], b.ravel()[at])
+    assert np.allclose(x.ravel()[at], expected, atol=1e-9 * np.abs(expected).max()) and not x[~free].any()
+    matrix.values[matrix.start[len(matrix.order) // 2]] -= 1e6 * np.eye(3)
+    with pytest.raises(fronts.NotPositive):
+        matrix.factorize()
+
+
+def test_pairs_of_points_act_on_the_nodes_that_carry_them():
+    body, free, matrix, _ = _system((3, 3, 3))
+    rng = np.random.default_rng(3)
+    nodes = np.array([body.corners[rng.integers(len(body.corners)), cells.KUHN[rng.integers(6)]] for _ in range(30)])
+    share = rng.dirichlet(np.ones(4), 30)
+    nodes[-1], share[-1] = -1, 0  # a point of a bone, which no node carries
+    pairs = rng.permutation(30)[:28].reshape(7, 4)
+    A = rng.normal(size=(7, 12, 12))
+    H = A @ np.swapaxes(A, 1, 2)
+    matrix = fronts.Matrix(body.X, free, [nodes[pairs].reshape(7, 16)])
+    matrix.add_pairs(pairs, H, nodes, share)
+    W = np.zeros((90, body.X.size))
+    for p, (own, part) in enumerate(zip(nodes, share)):
+        for node, w in zip(own, part):
+            if node >= 0:
+                W[3 * p : 3 * p + 3, 3 * node : 3 * node + 3] += w * np.eye(3)
+    whole = np.zeros((90, 90))
+    for pair, h in zip(pairs, H):
+        at = (pair[:, None] * 3 + np.arange(3)).ravel()
+        whole[np.ix_(at, at)] += h
+    own = (matrix.order[:, None] * 3 + np.arange(3)).ravel()
+    assert np.allclose(matrix.whole().toarray(), (W.T @ whole @ W)[np.ix_(own, own)], atol=1e-9)
+    with pytest.raises(KeyError, match="outside the pattern"):
+        fronts.Matrix(body.X, free, [body.corners[:1]]).add_pairs(pairs, H, nodes, share)

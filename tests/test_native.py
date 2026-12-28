@@ -202,36 +202,11 @@ def test_threads_that_ask_first_at_once_each_get_the_rays_which_are_compiled_onc
     assert len(asked) == 1 and sorted(p.suffix for p in tmp_path.iterdir()) == [".lock", ".so"]
 
 
-def test_without_rust_the_pipeline_says_how_to_get_it(monkeypatch):
-    monkeypatch.setattr(rust, "RUSTC", None)
-    with pytest.raises(SystemExit, match="rustup.rs"):
-        rust.version.__wrapped__()
-
-
-def test_a_kernel_of_another_folder_compiles_with_the_modules_of_the_pipeline(tmp_path):
-    (tmp_path / "doubled.rs").write_text(
-        "mod handed;\n\nuse handed::{Filled, Given};\n\n#[unsafe(no_mangle)]\n"
-        'pub extern "C" fn doubled(given: Given<f64>, mut out: Filled<f64>) {\n'
-        "    for (out, x) in out.iter_mut().zip(given.iter()) {\n        *out = 2.0 * x;\n    }\n}\n"
-    )
-    out = np.zeros(3)
-    native.compiled("doubled", None, tmp_path)(np.arange(3.0), out)
-    assert out.tolist() == [0, 2, 4]
-
-
-def test_joints_stand_where_their_parents_and_their_turns_put_them():
-    skeleton, rng = chain_skeleton(), np.random.default_rng(3)
-    n = len(skeleton.names)
-    q, root = rng.normal(size=(5, n, 4)), rng.normal(size=(5, 3))
-    q /= np.linalg.norm(q, axis=-1, keepdims=True)
-    world = pose.world_matrices(skeleton, q, root)
-    at_rest = np.tile(np.eye(4), (n, 1, 1))
-    at_rest[:, :3, 3] = -skeleton.positions
-    for f in range(5):
-        by_hand = []
-        for j, parent in enumerate(skeleton.parents):
-            own = np.eye(4)
-            own[:3, :3], own[:3, 3] = pose.qmat(q[f, j]), skeleton.offsets[j] + (root[f] if j == 0 else 0)
-            by_hand.append(own if parent < 0 else by_hand[parent] @ own)
-        np.testing.assert_allclose(world[f], by_hand, rtol=0, atol=1e-14)
-    np.testing.assert_allclose(pose.skin_matrices(skeleton, world), world @ at_rest, rtol=0, atol=1e-14)
+def test_without_a_compiler_numpy_casts_and_scipy_searches(monkeypatch):
+    monkeypatch.setattr(gpu, "_card", lambda: None)
+    monkeypatch.setattr(native, "COMPILERS", ("no-such-compiler",))
+    monkeypatch.setattr(native, "compiled", native.compiled.__wrapped__)
+    V, F = _scene()[0]
+    assert native.cast() is None and native.search() is None
+    assert native.nearest(V, native.beside(V), V[:9] + 1e-6, 0.01).tolist() == list(range(9))
+    _alike(list(rays.looks(V, F, rays.DIRECTIONS, 0.01)), list(gpu.looks(V, F, rays.DIRECTIONS, 0.01)))
