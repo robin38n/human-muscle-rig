@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from pipeline import gpu, native, rays
+from pipeline.checks import body
 
 from .test_gpu import _scene
 
@@ -62,6 +63,23 @@ def test_the_nearest_points_are_the_nearest_by_hand_and_by_scipy_however_the_poi
 
 
 @needs_compiler
+def test_the_looks_at_a_muscle_counted_in_c_are_those_that_numpy_counts():
+    rng = np.random.default_rng(6)
+    for size, faces, below in ((0.004, 200, 2000), (0.03, 300, 300), (0.2, 4, 40)):
+        P, U = (rng.uniform(-0.1, 0.1, (3, n, 1, 3)) + size * rng.standard_normal((3, n, 3, 3)) for n in (faces, below))
+        P, U = (X.reshape(3, -1, 3) for X in (P, U))
+        U[1:, ::3] = np.round(U[1:, ::3], 3)  # corners on the lines
+        given = P, np.arange(3 * faces).reshape(-1, 3), U, np.arange(3 * below).reshape(-1, 3)
+        counted, by_numpy = body._come_through(*given), body._come_through_by_numpy(*given)
+        assert np.array_equal(counted[0], by_numpy[0]) and np.array_equal(counted[1], by_numpy[1])
+        assert counted[1].any() and (counted[1] < counted[0]).any()
+    nothing = np.zeros((0, 3), int)
+    assert (
+        body._come_through(P, given[1], U, nothing)[1].sum() == 0 == body._come_through(P, nothing, U, given[3])[0].size
+    )
+
+
+@needs_compiler
 def test_threads_that_ask_first_at_once_each_get_the_compiled_rays(monkeypatch, tmp_path):
     monkeypatch.setattr(native, "CACHE", tmp_path)
     monkeypatch.setattr(native, "compiled", native.compiled.__wrapped__)
@@ -75,6 +93,6 @@ def test_without_a_compiler_numpy_casts_and_scipy_searches(monkeypatch):
     monkeypatch.setattr(native, "COMPILE", ("no-such-compiler",))
     monkeypatch.setattr(native, "compiled", native.compiled.__wrapped__)
     V, F = _scene()[0]
-    assert native.cast() is None and native.search() is None
+    assert native.cast() is None and native.search() is None and native.through() is None
     assert native.nearest(V, native.beside(V), V[:9] + 1e-6, 0.01).tolist() == list(range(9))
     _alike(list(rays.looks(V, F, rays.DIRECTIONS, 0.01)), list(gpu.looks(V, F, rays.DIRECTIONS, 0.01)))

@@ -1,6 +1,7 @@
-"""What takes the checks longest, in C (ADR 4.5): the rays of `rays.looks` (rays.c), in a quarter of the time that NumPy
-takes for them step by step, and the points nearest to others (nearest.c), in a fifth of SciPy's. The results are the
-same, one by one and in the same order (tests/test_native.py).
+"""What takes the checks longest, in C (ADR 4.5): the rays of `rays.looks` (rays.c) and the looks at a muscle that meet
+what it lies on before it (through.c), in a quarter of the time that NumPy takes for them step by step, and the points
+nearest to others (nearest.c), in a fifth of SciPy's. The results are the same, one by one and in the same order
+(tests/test_native.py).
 
 The machine's C compiler makes each file once and leaves it in .cache/. Without one, everything runs in NumPy and SciPy.
 """
@@ -75,6 +76,13 @@ def _looks(axes, F, directions, step):
             cast()(u, w, z, F, len(F), i, j, wide, bits, keys, kept[d])
         keys = keys[keys != NONE]
         yield keys & ((1 << bits) - 1), (keys >> bits) & 1 == 1
+
+
+def through():
+    """What counts the looks at a muscle that meet what it lies on before it (checks/body._come_through), or None."""
+    return compiled(
+        "through", "through", WHOLE, REALS, WHOLE, WHOLES, WHOLE, REALS, WHOLE, WHOLES, WHOLE, REAL, WHOLES, WHOLES
+    )
 
 
 def search():

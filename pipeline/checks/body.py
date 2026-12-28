@@ -550,7 +550,23 @@ def check_limbs(m, clips, motion, limbs=None, values=None):
 def _come_through(P, faces, U, below):
     """For each of the faces of a muscle, of points P (frames, n, 3), how many looks of an app's views meet it from
     outside in every frame, and how many of those meet a face of what it lies on (`below`, of points U) at most THROUGH
-    metres before it. The frames of a block go through each step at once: a step for each held up the other threads."""
+    metres before it."""
+    if (count := native.through()) is None:
+        return _come_through_by_numpy(P, faces, U, below)
+    looks, late = np.zeros((2, len(P), len(faces)), np.int64)
+    P, U = (np.ascontiguousarray(X.transpose(0, 2, 1)) for X in (P, U))
+    faces, below = (np.ascontiguousarray(F, np.int64) for F in (faces, below))
+    for direction in rays.DIRECTIONS[rays.VIEWED]:
+        axes = rays.across(direction, LOOKS)
+        own, under = axes @ P, axes @ U
+        count(len(P), own, own.shape[2], faces, len(faces), under, under.shape[2], below, len(below), THROUGH * 1e7,
+              looks, late)  # fmt: skip
+    return looks, late
+
+
+def _come_through_by_numpy(P, faces, U, below):
+    """`_come_through` where nothing compiles. The frames of a block go through each step at once: a step for each held
+    up the other threads."""
     frames = len(P)
 
     def corners(X, F):
