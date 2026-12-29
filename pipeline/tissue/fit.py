@@ -62,12 +62,14 @@ class Told:
         about = [turn.split(".") for turn in self.turns]
         alone = [(f"{joint}_r", turn) for joint, turn in about if sum(joint == other for other, _ in about) == 1]
         self.axes = {joint: skeleton.axes[joint][turn] for joint, turn in alone if len(skeleton.axes[joint]) > 1}
-        # the points in the core of an end go with their bone and nothing else: {structure: {point: joint}}
+        # the points in the core of an end go with their bone and nothing else: {structure: {point: joint}}. What only
+        # stands still in these poses, as the fascia of the back does (`still` in the table), follows several joints: an
+        # end on it keeps the weights that it has
         self.fixed = {n: {} for n in self.names}
         for (point, anchor, *_), core in zip(s.bonds, s.core):
-            weight = half.weights[s.bones[s.bone_of[anchor]].name]
+            weight = half.weights.get(s.bones[s.bone_of[anchor]].name)
             k = int(np.searchsorted(s.start, point, "right")) - 1
-            if core and k < len(self.names) and weight.max() > 0.999:
+            if core and k < len(self.names) and weight is not None and weight.max() > 0.999:
                 self.fixed[self.names[k]][int(point - s.start[k])] = int(weight.argmax())
 
     def rotations(self, angles, index=None):

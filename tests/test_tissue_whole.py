@@ -117,6 +117,20 @@ def test_an_end_that_the_table_calls_slack_is_held_softly_and_told_apart(elbow, 
     assert told["slid of"] == "brachialis on ulna" and not judge.judge(firm, solve.at_rest(firm))["slid of"]
 
 
+def test_an_end_on_what_only_stands_still_there_is_tied_to_no_joint(half, monkeypatch):
+    # as latissimus hangs on the fascia of the back, which is no bone and follows several joints of the spine
+    soft, bones = half.soft | {"fascia": half.bones["humerus"]}, {"ulna": half.bones["ulna"]}
+    sheet = dataclasses.replace(half, soft=soft, bones=bones, weights={"ulna": half.weights["ulna"]})
+    spec = TABLE["regions"]["elbow"] | {"bones": ["fascia", "ulna"], "still": {"fascia": "upper_arm_r"}}
+    ends = {"brachialis": {"from": ["fascia"], "to": ["ulna"]}}
+    monkeypatch.setattr(anatomy, "table", lambda: {**TABLE, "ends": ends, "regions": {"elbow": spec}})
+    own = solve.build("elbow", (sheet, sheet), log=lambda *_: None)
+    monkeypatch.setattr(solve, "kept_places", lambda name: (own, {}))
+    fixed, up = fit.Told("elbow", sheet).fixed["brachialis"], half.soft["brachialis"][0][:, 1]
+    assert fixed and set(fixed.values()) == {half.skeleton.index("forearm_r")}
+    assert up[list(fixed)].max() < half.skeleton.positions[half.skeleton.index("forearm_r")][1]
+
+
 def test_what_lies_beside_a_region_goes_with_its_bone_as_a_wall_that_ends_at_the_joint(half):
     turned = [spec_of(["forearm.flexion"], [angle]) for angle in (0.0, 40.0)]
     matrices = [half.bone_matrices(["humerus", "ulna"], pose.matrices(half.skeleton, spec)) for spec in turned]
