@@ -1316,6 +1316,11 @@ static inline int kept_apart(const searching *q, const int64_t *pa, const int64_
     return 0;
 }
 
+static int beyond_first(int64_t i, int64_t j, int64_t k, const int64_t *a)
+{
+    return (i > a[0]) | ((j > a[1]) << 1) | ((k > a[2]) << 2);
+}
+
 static void searched(void *with, int me)
 {
     searching *q = with;
@@ -1345,9 +1350,13 @@ static void searched(void *with, int me)
                 for (int64_t j = a[1]; j <= b[1]; j++)
                     for (int64_t k = a[2]; k <= b[2]; k++) {
                         int64_t at = (i * q->shape[1] + j) * q->shape[2] + k;
+                        int later = beyond_first(i, j, k, a);
                         int64_t mid_h = q->mid[at], end_h = held ? mid_h : q->start[at + 1];
                         for (int64_t h = q->start[at]; h < end_h; h++) {
-                            int64_t m = q->held[h];
+                            int64_t item = q->held[h];
+                            if (item & later)
+                                continue;
+                            int64_t m = item >> 3;
                             if (q->same && h < mid_h && m <= n)
                                 continue;
                             const double *lb = q->lowB + 3 * m, *hb = q->highB + 3 * m;
@@ -1358,11 +1367,6 @@ static void searched(void *with, int me)
                             if (kept_apart(q, pa, pb))
                                 continue;
 
-                            double corner[3] = {fmax(la[0], lb[0]), fmax(la[1], lb[1]), fmax(la[2], lb[2])};
-                            int64_t c[3], d[3];
-                            reached(corner, corner, q->origin, q->cell, q->shape, c, d);
-                            if (c[0] != i || c[1] != j || c[2] != k)
-                                continue;
                             if (l.count == l.room) {
                                 int64_t *more = realloc(l.at, (size_t)(l.room = 2 * l.room + 256) * 2 * sizeof *more);
                                 if (!more) {
@@ -1534,10 +1538,11 @@ int64_t overlaps(int threads, const double *lowA, const double *highA, const int
                     for (int64_t j = a[1]; j <= b[1]; j++)
                         for (int64_t k = a[2]; k <= b[2]; k++) {
                             int64_t at = (i * q.shape[1] + j) * q.shape[2] + k;
+                            int64_t item = (n << 3) | beyond_first(i, j, k, a);
                             if (kind == 1)
-                                q.held[pos[2 * at]++] = n;
+                                q.held[pos[2 * at]++] = item;
                             else if (cell_softA[at])
-                                q.held[pos[2 * at + 1]++] = n;
+                                q.held[pos[2 * at + 1]++] = item;
                         }
             }
         } else {

@@ -181,6 +181,21 @@ def test_the_grid_finds_the_pairs_that_every_box_against_every_box_does(monkeypa
         assert np.array_equal(mine, theirs)
 
 
+@needs_compiler
+@pytest.mark.parametrize("rigid", [(True, False), (False, True), (False, False)])
+def test_pairs_with_many_shared_cells_are_returned_once_in_the_same_order(monkeypatch, rigid):
+    V, on = _two(_sheet(0, 6), _sheet(0.01, 5), rigid)
+    move = np.zeros_like(V)
+    move[0::11] = [1.5, 0.5, 1.0]
+    move[4::13] = [-1.0, -1.5, 1.0]
+    move[6::17] = [0.5, 1.0, -1.5]
+    found = touch.near(on, V, 0.02, move)
+    monkeypatch.setattr(touch, "_kernel", lambda name: None)
+    for mine, theirs in zip(found, touch.near(on, V, 0.02, move)):
+        assert len(mine) > 0
+        np.testing.assert_array_equal(mine, theirs)
+
+
 @pytest.mark.parametrize("compiled", [True, False])
 def test_every_box_that_touches_one_of_some_others_is_told(compiled, monkeypatch):
     if not compiled:
