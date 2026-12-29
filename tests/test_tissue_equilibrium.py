@@ -503,6 +503,25 @@ def test_a_bond_holds_its_points_to_the_bone_and_hands_its_force_on():
     assert up[2] < 0 < down[2] and np.linalg.norm(up + down) < 1e-3 * np.linalg.norm(up)
 
 
+def test_an_end_of_a_few_points_is_held_as_well_as_a_wide_one():
+    """All of its points but one have free ones beside them: three hold it, and what they are off its place is told."""
+    V, F = box([0.001, 0.001, 0.0005], [0.029, 0.029, 0.0395], (4, 4, 6))
+    block = soft("block", V, F, 0.01)
+    low, high = (V[:, 2] < 0.001) & (np.abs(V[:, :2] - 0.015) < 0.009).all(1), V[:, 2] > 0.039
+    block.bound = np.where(low, 0, np.where(high, 1, -1))
+    block.tied = np.where(V[:, 2] < 0.001, 1, np.where(high, 2, -1))[:, None]
+    floor = equilibrium.Bone("floor", *box([-0.02, -0.02, -0.01], [0.05, 0.05, 0.0], (2, 2, 1)))
+    plate = equilibrium.Bone("plate", *box([-0.02, -0.02, 0.04], [0.05, 0.05, 0.05], (2, 2, 1)))
+    system = equilibrium.System([block], [floor, plate], MU, 0.0003)
+    held = system.bonds[system.core, 0]
+    few = held[low[held]]
+    assert len(few) == equilibrium.HOLD < low.sum() == 9
+    path = moved((0, 0, 0), (0.0, 0, 0.004))
+    s, x, last = list(system.follow(path, system.X, step=0.25, most=0.5))[-1]
+    off = np.linalg.norm(system.points(x, path(1.0))[held] - V[held] - np.outer(high[held], [0, 0, 0.004]), axis=1)
+    assert s == 1.0 and last.settled and off.max() <= 2e-4 and last.slip == pytest.approx(off.max(), rel=1e-6)
+
+
 def test_a_contact_given_up_is_written_down_with_the_place_and_the_bodies():
     """Plates that come together to nothing: the path goes on past a contact that bars it, or ends, and says which."""
     V, F = box([0.001, 0.001, 0.0005], [0.019, 0.019, 0.0195], (3, 3, 3))

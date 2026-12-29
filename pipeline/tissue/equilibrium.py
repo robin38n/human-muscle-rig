@@ -28,8 +28,9 @@ MARGIN = 0.00002
 # of it the tendon of the biceps femoris came 0.31 mm off the fibula with the knee at 140 degrees, of the 0.2 allowed
 BOND = 5e10
 # share of it at the rim of such an end, at points with a neighbour that is free: there 50 kPa make a millimetre, so
-# that two ends on bones that move against each other can pass
-RIM = 0.0025
+# that two ends on bones that move against each other can pass. An end of a few points is all rim, and that of the
+# triceps slid 4 mm off the ulna with the elbow at 120 degrees: so many of each hold as if they were not
+RIM, HOLD = 0.0025, 3
 # times the scale of the stress, the pressure of the contact where its distance is about half its reach. With 1 a
 # pressed pair came to within a hundredth of it, and a gap of a micrometre lets the bones move by 0.2 degrees at a time;
 # with 20 a block slid 0.3 mm further between two plates than its mirror image, whose cubes are cut the other way, and
@@ -348,7 +349,14 @@ class System:
         for a, b in ((0, 1), (1, 0)):
             rim[self.on.edges[free[self.on.edges[:, a]], b]] = True
         self.core = ~rim[ours]  # of the bound points those that no free one is beside
-        self.core &= ~np.concatenate([np.full(len(b.V), b.loose) for b in softs])[ours]
+        loose = np.concatenate([np.full(len(b.V), b.loose) for b in softs])[ours]
+        ends = np.unique(np.stack([number[ours], number[start[-1] :]], axis=1), axis=0, return_inverse=True)[1].ravel()
+        for end in range(ends.max(initial=-1) + 1):
+            own = np.flatnonzero(ends == end)  # one that is nearly all rim is held by those nearest to its middle too
+            far = np.linalg.norm(self.rest[ours[own]] - self.rest[ours[own]].mean(0), axis=1)
+            first = own[np.lexsort((far, ~self.core[own]))[:HOLD]]
+            self.core[first] = True
+        self.core &= ~loose
         firm = BOND * self.on.area[ours] * np.where(self.core, 1.0, RIM)
         self.shells = [(start[k], b.shell) for k, b in enumerate(softs) if b.shell is not None]
         self.whole = []  # (faces, their volume at rest) of the bodies whose surface is closed
