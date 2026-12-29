@@ -1253,8 +1253,10 @@ class System:
             least, idle = (
                 (left, 0) if least is None or left < least else (least, idle + (LESS if how is briefly else 1))
             )
-            if how is strictly and not changed and (not goes_on or idle >= STUCK):
+            if how is strictly and not goes_on:
                 break
+            if how is strictly and self.through and (idle >= STUCK or rounds >= DRAWN):
+                times, how, rounds, idle = 1.0, briefly, 0, 0
             if how is not strictly:
                 how = briefly if self.through else nearly
             if rounds >= DRAWN or idle >= STUCK or not goes_on and (rounds or not left[1]):

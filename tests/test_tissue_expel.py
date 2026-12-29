@@ -127,3 +127,30 @@ def test_the_last_rest_is_drawn_no_harder_than_at_first(monkeypatch, last):
     s.settle = lambda x, T, at, most, force, *_: rests.append((force, s.out)) or (x, equilibrium.Report(at, True))
     s._cleared(None, None, 1.0, np.array([False]), None)
     assert rests[-1] == (equilibrium.FORCE, 1.0) and s.out == 1.0
+
+
+@pytest.mark.parametrize("releases", [False, True])
+def test_a_fold_left_after_strict_balance_gets_another_bounded_attempt(releases):
+    s = object.__new__(equilibrium.System)
+    s.on = SimpleNamespace(bare=np.array([True]))
+    s.points = lambda x, T: x
+    s._draw_out = lambda P, closed, times=1.0, found=None: setattr(s, "out", times)
+    rests = []
+
+    def uncover(closed, P):
+        s.through = int(not P)
+        return False
+
+    def settle(x, T, at, most, force, *_):
+        retry = any(f == equilibrium.FORCE for f, _ in rests)
+        rests.append((force, s.out))
+        released = releases and retry and s.out == equilibrium.HARDEST
+        return x or released, equilibrium.Report(at, True)
+
+    s.uncover, s.settle = uncover, settle
+    free, _ = s._cleared(False, None, 1.0, np.array([False]), None)
+    assert free is releases
+    assert [factor for force, factor in rests if force == equilibrium.FORCE] == [1.0] * (
+        2 if releases else equilibrium.LAST
+    )
+    assert rests[-1] == (equilibrium.FORCE, 1.0)
