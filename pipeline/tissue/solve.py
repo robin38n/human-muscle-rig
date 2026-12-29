@@ -290,6 +290,10 @@ class _Work:
         self.noted(place, found)
         self.log(f"  {self.name} {named(place)} from {named(source)}: {_told(found)}; {told}")
 
+    def share(self):
+        """How many are at it, with one more, for each place that is left."""
+        return (len(self.busy) + 1) / (1 + sum(p not in self.done and p not in self.missed for p in self.wanted))
+
     def places(self):
         return {**{p: q for p, q in self.missed.items() if p not in self.done}, **self.done}
 
@@ -306,8 +310,8 @@ def run(names, sets=ALL, load="reference", workers=None, log=print, side=None, f
     try:
         with ProcessPoolExecutor(workers, mp_context=get_context("spawn")) as pool:
             while True:
-                while len(running) < workers:  # the region with the fewest first, so that all get on
-                    ready = ((work, work.next()) for work in sorted(works, key=lambda work: len(work.busy)))
+                while len(running) < workers:  # first the region with the most left for each that is at it
+                    ready = ((work, work.next()) for work in sorted(works, key=_Work.share))
                     work, asked = next(((work, asked) for work, asked in ready if asked), (None, None))
                     if work is None:
                         break
