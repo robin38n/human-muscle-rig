@@ -1,4 +1,4 @@
-"""What two bones closed on goes out of them again as they part (ADR 62).
+"""What two bones closed on goes out of them again as they part (ADR 63).
 
 Where two bones that move against each other all but meet, or lie in each other, nothing is asked to keep clear of their
 faces (`region.Region.shut`), and flesh between them comes to lie in one of them. When the bones have parted the contact

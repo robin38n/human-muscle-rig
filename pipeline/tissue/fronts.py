@@ -1,4 +1,4 @@
-"""The stiffness of a region as a sparse matrix, and its Cholesky factor (ADR 62).
+"""The stiffness of a region as a sparse matrix, and its Cholesky factor (ADR 63).
 
 The nodes are eliminated in an order of least degree, those with the same neighbours together, so that the factor is
 worked out in dense fronts by the BLAS that SciPy brings. Muscles lie beside each other as thin layers that few nodes

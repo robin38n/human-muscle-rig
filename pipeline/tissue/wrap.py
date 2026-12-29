@@ -1,4 +1,4 @@
-"""The deep fascia of a limb as a sleeve round its muscles (ADR 62).
+"""The deep fascia of a limb as a sleeve round its muscles (ADR 63).
 
 The figure has no fascia of arm and thigh, and without one a muscle that shortens lifts off the bone. This one is made
 up from what is known of any: it lies taut round all muscles of a segment, so across the limb it is their convex hull.

@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import { type Meta, type Palette, type Rgb, layersOf } from "./meta";
-import { ROLES, type Roles, intensities, roleColor } from "./roles";
 
 export const HIGHLIGHT: Rgb = [214, 48, 38];
 

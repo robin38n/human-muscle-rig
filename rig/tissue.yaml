@@ -1,4 +1,4 @@
-# What the regional muscle mechanics (ADR 62, pipeline/tissue) are told of the figure.
+# What the regional muscle mechanics (ADR 63, pipeline/tissue) are told of the figure.
 #
 # `ends`: the bones and tendons each muscle or tendon is fixed to. They are chosen by hand among those the structure lies
 # on in the model (pipeline/stretch.py measures the same contact), so a bone a muscle only passes over is not named: the
@@ -205,7 +205,7 @@ wraps:
 # wide. `tone`: by how much a muscle between turned bones is shorter by itself, where that is not region.TONE. `turns` are
 # what its poses are told by, in degrees as in rig/motion/, on the right side, within what a body can
 # take: a straight knee lets the foot up to 30, a bent one to 40.
-# The poses were chosen on 2026-12-28 before any weight or shape was fitted (ADR 62), and on the day after, before any of
+# The poses were chosen on 2026-12-28 before any weight or shape was fitted (ADR 63), and on the day after, before any of
 # them was worked out, those in the lines after the first: half way between two poses 40 degrees apart a blend of them
 # was 1 to 5 mm off, in the deepest bends 14, and that falls with about the 1.5th power of how far apart they are. Those
 # of the shoulder and the hip lie where the range within the easy limits was furthest from all others

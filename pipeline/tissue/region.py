@@ -1,4 +1,4 @@
-"""A region of the figure made ready to be moved: whole muscles in cages, fixed, joined and beside each other (ADR 62).
+"""A region of the figure made ready to be moved: whole muscles in cages, fixed, joined and beside each other (ADR 63).
 
 The tissue is told by four numbers, of which only the ratios shape it: nothing but the bones drives it, so the shear
 stiffness MU sets the size of the forces and not the form. Forces are therefore no estimate of what a muscle pulls.

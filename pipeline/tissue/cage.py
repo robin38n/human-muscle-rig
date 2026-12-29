@@ -1,4 +1,4 @@
-"""A cage of tetrahedra round a closed surface, which carries the surface's points (ADR 62).
+"""A cage of tetrahedra round a closed surface, which carries the surface's points (ADR 63).
 
 The cubes of one lattice that the body fills or its surface passes through, cut into tetrahedra (cells.KUHN), all of one
 shape. Each tetrahedron knows how much of it the body fills. Parts of a body that a cube holds without joining them, two

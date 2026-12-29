@@ -1,4 +1,4 @@
-"""Thin tissue as a shell with a thickness: fasciae and flat tendons (ADR 62, specification 2.1).
+"""Thin tissue as a shell with a thickness: fasciae and flat tendons (ADR 63, specification 2.1).
 
 A mesh of triangles that resists being stretched in its plane and being bent. The stretch is that of a thin layer which
 keeps its volume, W = mu/2 (tr C + 1/det C - 3) a rest volume, with C the metric of the triangle: where its surface

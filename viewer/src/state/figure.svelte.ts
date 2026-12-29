@@ -370,7 +370,7 @@ export class Figure {
     const face = (this.meta.face?.layers ?? []).map((l) => [l.id, this.head === "face" && !!on[l.with!]]);
     const limbs = this.meta.layers.filter((l) => l.with).map((l) => [l.id, !!on[l.with!]]);
     model.setLayerVisibility(full, { ...on, ...Object.fromEntries([...limbs, ...face]) });
-    model.setMode(full, this.#choices.mode, this.#choices.opacity);
+    model.setMode(full, this.#choices.mode, this.#choices.opacity, this.#seesThrough);
     this.#hooks.redraw();
   }
 
