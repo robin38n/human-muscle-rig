@@ -1,14 +1,12 @@
-"""The parts of the pipeline that use Blender: mesh simplification and reference renders."""
+"""The parts of the pipeline that use Blender: mesh simplification, reference renders and the import of a model."""
 
 import math
-import os
-import sys
 
 import bpy
 import numpy as np
 from mathutils import Vector
 
-from . import meshops, parallel
+from . import blender, meshops, parallel
 
 
 def _to_blender(points):
@@ -125,14 +123,15 @@ def _empty_scene():
 
 
 def _on_card():
-    """Has Cycles draw on a Mac's graphics card and says whether it does; `PIPELINE_GPU=0` keeps it off."""
-    if sys.platform != "darwin" or os.environ.get("PIPELINE_GPU") == "0":
+    """Has Cycles draw on the graphics card (`blender.card`) and says whether it does."""
+    way = blender.card()
+    if way is None:
         return False
     cycles = bpy.context.preferences.addons["cycles"].preferences
-    cycles.compute_device_type = "METAL"
+    cycles.compute_device_type = way
     cycles.get_devices()
     for device in cycles.devices:
-        device.use = device.type == "METAL"
+        device.use = device.type == way
     return any(device.use for device in cycles.devices)
 
 
@@ -215,3 +214,34 @@ def render(layers, path, azimuth, elevation, center, height, resolution, samples
     scene.render.filepath = str(path)
     bpy.ops.render.render(write_still=True)
     return scene.render.filepath
+
+
+def played(path, fps, samples):
+    """A GLB as Blender's importer reads it: (its number of vertices, the names of its clips, the places in model space
+    of the vertices asked for). `samples`: [(clip, seconds, indices of vertices)]; the places end at the first of them
+    that the importer has no clip or no vertices for."""
+    reset_scene()
+    scene = bpy.context.scene
+    scene.render.fps = fps
+    bpy.ops.import_scene.gltf(filepath=str(path))
+    armature = next(o for o in scene.objects if o.type == "ARMATURE")
+    mesh = next(o for o in scene.objects if o.type == "MESH")
+    actions, count = {a.name: a for a in bpy.data.actions}, len(mesh.data.vertices)
+    # the importer also puts every clip on an NLA track; mute them so only the chosen action plays
+    for track in armature.animation_data.nla_tracks:
+        track.mute = True
+    places = []
+    for clip, seconds, indices in samples:
+        if clip not in actions or indices.max() >= count:
+            break
+        for bone in armature.pose.bones:  # Blender keeps the last pose of bones the next action does not key
+            bone.rotation_quaternion, bone.location = (1, 0, 0, 0), (0, 0, 0)
+        armature.animation_data.action = actions[clip]
+        armature.animation_data.action_slot = actions[clip].slots[0]
+        scene.frame_set(int(round(seconds * fps)))
+        evaluated = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        co = np.empty(len(evaluated.data.vertices) * 3, np.float32)
+        evaluated.data.vertices.foreach_get("co", co)
+        world = np.array(evaluated.matrix_world)
+        places.append(_from_blender(co.reshape(-1, 3)[indices] @ world[:3, :3].T + world[:3, 3]))
+    return count, sorted(actions), places

@@ -8,7 +8,7 @@ import subprocess
 
 import numpy as np
 
-from .. import export_glb, fixtures, metadata, parallel, pose, props, reduce
+from .. import blender, export_glb, fixtures, metadata, parallel, pose, props, reduce
 from ..paths import DIST, NAME, ROOT
 
 FILES = {"full": {"glb": f"{NAME}.glb", "glbMeshopt": f"{NAME}.meshopt.glb", "usdz": f"{NAME}.usdz"},
@@ -527,45 +527,21 @@ def check_smooth_head():
 
 def check_blender_import(variant="full"):
     """Blender's glTF importer must reproduce the reference positions when it plays the clips."""
-    import bpy
-
-    from .. import blender_ops
-
-    ref = _reference(variant)
-    blender_ops.reset_scene()
-    bpy.context.scene.render.fps = pose.FPS
-    bpy.ops.import_scene.gltf(filepath=str(DIST / FILES[variant]["glb"]))
-    armature = next(o for o in bpy.context.scene.objects if o.type == "ARMATURE")
-    mesh = next(o for o in bpy.context.scene.objects if o.type == "MESH")
-    gltf, accessor = read_glb(DIST / FILES[variant]["glb"])
+    ref, path = _reference(variant), DIST / FILES[variant]["glb"]
+    gltf, accessor = read_glb(path)
     offsets, total = {}, 0
     for primitive in gltf["meshes"][0]["primitives"]:
         offsets[primitive["extras"]["layer"]] = total
         total += len(accessor(primitive["attributes"]["POSITION"]))
-    if len(mesh.data.vertices) != total:
-        return False, f"importer changed the vertex count ({len(mesh.data.vertices)} vs {total})"
-    actions = {a.name: a for a in bpy.data.actions}
-    # the importer also puts every clip on an NLA track; mute them so only the chosen action plays
-    for track in armature.animation_data.nla_tracks:
-        track.mute = True
-    worst = 0.0
-    for sample in ref["vertexSamples"]:
-        action = actions.get(sample["clip"])
-        if action is None:
-            return False, f"no action for clip {sample['clip']} (found {sorted(actions)})"
-        for bone in armature.pose.bones:  # Blender keeps the last pose of bones the next action does not key
-            bone.rotation_quaternion, bone.location = (1, 0, 0, 0), (0, 0, 0)
-        armature.animation_data.action = action
-        armature.animation_data.action_slot = action.slots[0]
-        bpy.context.scene.frame_set(int(round(sample["time"] * pose.FPS)))
-        evaluated = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        co = np.empty(len(evaluated.data.vertices) * 3, np.float32)
-        evaluated.data.vertices.foreach_get("co", co)
-        world = np.array(evaluated.matrix_world)
-        points = co.reshape(-1, 3)[np.array(sample["indices"]) + offsets[sample["layer"]]]
-        points = blender_ops._from_blender(points @ world[:3, :3].T + world[:3, 3])
-        worst = max(worst, float(np.linalg.norm(points - np.array(sample["positions"]), axis=1).max()))
-    return worst <= ref["tolerance"], f"max deviation {worst * 1000:.4f} mm over {len(ref['vertexSamples'])} samples"
+    samples = [(s["clip"], s["time"], np.array(s["indices"]) + offsets[s["layer"]]) for s in ref["vertexSamples"]]
+    count, clips, places = blender.played(path, pose.FPS, samples)
+    if count != total:
+        return False, f"importer changed the vertex count ({count} vs {total})"
+    if missing := [clip for clip, _, _ in samples if clip not in clips]:
+        return False, f"no action for clip {missing[0]} (found {clips})"
+    asked = [np.array(s["positions"]) for s in ref["vertexSamples"]]
+    worst = max(float(np.linalg.norm(at - to, axis=1).max()) for at, to in zip(places, asked))
+    return worst <= ref["tolerance"], f"max deviation {worst * 1000:.4f} mm over {len(samples)} samples"
 
 
 def check_external(path, summary):

@@ -380,7 +380,7 @@ def test_what_a_def_or_a_class_does_when_its_module_runs_counts_with_its_name(re
 
 
 def test_every_name_of_a_top_level_that_the_pipelines_bytecode_loads_is_one_that_its_piece_asks_for(monkeypatch):
-    if importlib.util.find_spec("bpy") is None:  # GitHub installs no Blender
+    if importlib.util.find_spec("bpy") is None or sys.platform == "win32":  # there OpenUSD bars it
         for name in ("bpy", "mathutils"):
             monkeypatch.setitem(sys.modules, name, MagicMock())
     seen, missed = 0, []

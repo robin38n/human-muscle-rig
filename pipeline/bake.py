@@ -17,6 +17,7 @@ import numpy as np
 
 from . import (
     anchors,
+    blender,
     build,
     check_run,
     effort,
@@ -115,7 +116,7 @@ def renders(release, motion, poses, out, log):
         path = folder / f"{shot['name']}{'' if variant == 'full' else '_lite'}.png"
         return render.drawn(f"motion/{out.name}/{path.stem}", path, layers, view, draw, made)
 
-    with render.drawing() as draw:
+    with blender.drawing() as draw:
         drawn = parallel.tmap(partial(picture, draw=draw), itertools.product(("full", "lite"), shots))
     for old in folder.glob("*.png"):
         if old not in drawn:

@@ -35,8 +35,8 @@ def test_a_picture_shows_nothing_of_the_one_drawn_before_it():
     assert np.array_equal(first, picture(small))
 
 
+@with_blender
 def test_the_edges_of_a_mesh_are_ours_and_not_sorted_by_the_number_of_cores():
-    pytest.importorskip("bpy")
     from pipeline import blender_ops
 
     n = 30

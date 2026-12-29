@@ -422,7 +422,7 @@ def renders(rigged, light, charts, log=print):
     """Blender close-ups, CLOSE metres high, of the first row of each measure in the map of each limb and level (at most
     RENDERS of them), on both models, the structure the row names highlighted (in x-ray where it loses its volume), in
     build/space/renders/."""
-    from . import blender_ops, fixtures, render
+    from . import blender, fixtures, render
 
     shots = tables.read(RIG / "shots.yaml")
     look = {"highlightColor": shots["highlight_color"], "roleColors": shots["role_colors"],
@@ -433,24 +433,26 @@ def renders(rigged, light, charts, log=print):
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.glob("*.png"):
         old.unlink()
-    for (limb, level), c in charts.items():
-        drawn = set()
-        for row in c["rows"]:
-            if row["measure"] in drawn or len(drawn) == RENDERS:
-                continue
-            drawn.add(row["measure"])
-            name = f"{limb}_{level}_{len(drawn)}"
-            motion.poses[name] = spec(c["rotations"], row["angles"], rigged.skeleton)
-            q, root = fixtures.shot_pose(rigged, [], motion, {"pose": name})
-            centre, view = close_up(rigged, q, root, row["where"], LIMBS[limb][0])
-            mode = "xray" if row["measure"].startswith("volume") else "normal"  # a structure that collapses lies deep
-            cells = fixtures.highlight_cells(rigged.instances, {"structures": [row["where"]]}, mode)
-            shot = {"name": name, "pose": name, "mode": mode, "highlightCells": cells}
-            for variant in ("full", "lite"):
-                path = folder / f"{name}{'' if variant == 'full' else '_lite'}.png"
-                layers = render.shot_layers(release, motion, shot, look, variant)
-                blender_ops.render(layers, path, *view, tuple(centre), CLOSE, tuple(shots["size"]))
-            row["render"] = f"renders/{name}.png"
+    with blender.drawing() as draw:
+        for (limb, level), c in charts.items():
+            drawn = set()
+            for row in c["rows"]:
+                if row["measure"] in drawn or len(drawn) == RENDERS:
+                    continue
+                drawn.add(row["measure"])
+                name = f"{limb}_{level}_{len(drawn)}"
+                motion.poses[name] = spec(c["rotations"], row["angles"], rigged.skeleton)
+                q, root = fixtures.shot_pose(rigged, [], motion, {"pose": name})
+                centre, view = close_up(rigged, q, root, row["where"], LIMBS[limb][0])
+                # a structure that collapses lies deep
+                mode = "xray" if row["measure"].startswith("volume") else "normal"
+                cells = fixtures.highlight_cells(rigged.instances, {"structures": [row["where"]]}, mode)
+                shot = {"name": name, "pose": name, "mode": mode, "highlightCells": cells}
+                for variant in ("full", "lite"):
+                    path = folder / f"{name}{'' if variant == 'full' else '_lite'}.png"
+                    layers = render.shot_layers(release, motion, shot, look, variant)
+                    draw((layers, path, (*view, tuple(centre), CLOSE, tuple(shots["size"]))))
+                row["render"] = f"renders/{name}.png"
     log(f"renders in {folder}")
 
 

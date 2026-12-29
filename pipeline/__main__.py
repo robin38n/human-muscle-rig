@@ -224,11 +224,6 @@ def _all(args, used):
         with trace.aside():
             timing.timed("render", stages.render)
 
-    if args.blender and (redraw or need_runtime and not outside_stands):
-        # before the other threads start processes: Blender's libraries take Python's lock while they load, and a
-        # process that starts then holds it and waits for the loader, so that neither goes on
-        import bpy  # noqa: F401
-
     with ThreadPoolExecutor(2) as pool:
         if need_runtime:
             beside.append(pool.submit(outside_python))
