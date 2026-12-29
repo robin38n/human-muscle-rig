@@ -31,6 +31,7 @@ from .checks.body import (  # noqa: F401
     Limbs,
     check_contacts,
     check_deformation,
+    check_flecks,
     check_limbs,
     check_limits,
     check_symmetry,
@@ -207,6 +208,10 @@ def blender_import(source, values, variant="full"):
     return check_blender_import(variant)
 
 
+def covered(source, values):
+    return check_flecks(source.rigged, source.clips, source.motion)
+
+
 def shoulders(source, values):
     return check_shoulders(source.rigged)
 
@@ -320,6 +325,7 @@ def _table():
         "structures stay apart",
         "broad muscles lie close",
         "limbs out of the trunk",
+        FileCheck("covered muscle parts stay covered", covered),
         FileCheck("muscles of raised arms", shoulders),
         FileCheck("limits hold", limits_hold),
         "anchors and props",

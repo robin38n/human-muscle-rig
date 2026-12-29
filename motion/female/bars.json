@@ -987,7 +987,7 @@
    "setup": "pullup_bar",
    "hold": {"palm": {"prop": "bar"}},
    "angles": {
-    "root": {"flexion": 3.427, "side_bend": 0, "rotation": 0},
+    "root": {"flexion": 3.428, "side_bend": 0, "rotation": 0},
     "spine_01": {"flexion": 2.6},
     "spine_02": {"flexion": 2.6},
     "spine_03": {"flexion": 2.6},
@@ -996,16 +996,16 @@
     "neck_01": {"flexion": 2.358},
     "neck_02": {"flexion": 2.358},
     "head": {"flexion": 2.358},
-    "scapula_r": {"elevation": -5.23, "protraction": -8.172},
-    "scapula_l": {"elevation": -5.23, "protraction": -8.172},
+    "scapula_r": {"elevation": -5.23, "protraction": -8.173},
+    "scapula_l": {"elevation": -5.23, "protraction": -8.173},
     "upper_arm_r": {
-     "flexion": -37.034,
+     "flexion": -37.035,
      "abduction": 22.012,
      "rotation": 31.825,
      "horizontal": -0.81
     },
     "upper_arm_l": {
-     "flexion": -37.034,
+     "flexion": -37.035,
      "abduction": 22.012,
      "rotation": 31.825,
      "horizontal": -0.81
@@ -3182,19 +3182,19 @@
    "hold": {"palm": {"prop": "bar"}, "heel": {"prop": "floor"}},
    "reach": ["upper_arm"],
    "angles": {
-    "root": {"flexion": -52.901, "side_bend": 0, "rotation": 0},
-    "spine_01": {"flexion": 1.466},
-    "spine_02": {"flexion": 1.466},
-    "spine_03": {"flexion": 0.466},
-    "spine_04": {"flexion": -2.534},
-    "spine_05": {"flexion": -3.534},
-    "neck_01": {"flexion": -1.737},
-    "neck_02": {"flexion": -1.737},
-    "head": {"flexion": -1.737},
-    "scapula_r": {"elevation": -5.307, "protraction": -19.395},
-    "scapula_l": {"elevation": -5.307, "protraction": -19.395},
-    "upper_arm_r": {"horizontal": 0, "flexion": -34.191, "abduction": 32.729, "rotation": 31.772},
-    "upper_arm_l": {"horizontal": 0, "flexion": -34.191, "abduction": 32.729, "rotation": 31.772},
+    "root": {"flexion": -52.899, "side_bend": 0, "rotation": 0},
+    "spine_01": {"flexion": 1.465},
+    "spine_02": {"flexion": 1.465},
+    "spine_03": {"flexion": 0.465},
+    "spine_04": {"flexion": -2.535},
+    "spine_05": {"flexion": -3.535},
+    "neck_01": {"flexion": -1.739},
+    "neck_02": {"flexion": -1.739},
+    "head": {"flexion": -1.739},
+    "scapula_r": {"elevation": -5.307, "protraction": -19.396},
+    "scapula_l": {"elevation": -5.307, "protraction": -19.396},
+    "upper_arm_r": {"horizontal": 0, "flexion": -34.193, "abduction": 32.728, "rotation": 31.773},
+    "upper_arm_l": {"horizontal": 0, "flexion": -34.193, "abduction": 32.728, "rotation": 31.773},
     "forearm_r": {"flexion": 118.311},
     "forearm_l": {"flexion": 118.311},
     "radius_r": {"supination": -123.71},
@@ -3235,8 +3235,8 @@
     "thigh_l": {"flexion": -3.417, "abduction": -1.74, "rotation": -16},
     "shin_r": {"flexion": -0.721},
     "shin_l": {"flexion": -0.721},
-    "foot_r": {"dorsiflexion": 0.642, "inversion": -0.257},
-    "foot_l": {"dorsiflexion": 0.642, "inversion": -0.257}
+    "foot_r": {"dorsiflexion": 0.643, "inversion": -0.257},
+    "foot_l": {"dorsiflexion": 0.643, "inversion": -0.257}
    }
   },
   "dip_1": {
