@@ -21,6 +21,14 @@ def _percentile(values, weight, share):
 
 
 def judge(own, place):
+    r = place.report
+    if not place.reached and r.at == 0 and not r.steps and r.why.startswith("no room"):
+        return {
+            "angles": place.angles, "load": place.load, "reached": False, "blocked": True,
+            "why": r.why, "at": r.at, "steps": r.steps, "seconds": r.seconds, "where": r.where,
+            "residual": r.residual, "move": r.move, "gap": r.gap, "slip": None, "volume": None,
+            "inner volume": None, "element": None, "least J": None, "corners": None, "crossings": None,
+        }  # fmt: skip
     s, names = own.system, own.names
     s.begin()
     angles = place.angles
@@ -49,7 +57,6 @@ def judge(own, place):
         if not s.core[of].any():
             point, anchor = s.bonds[np.flatnonzero(of)[0], :2]
             slid[f"{every[s.on.body[point]]} on {every[s.on.body[anchor]]}"] = float(np.median(lies[of]))
-    r = place.report
     return {
         "angles": place.angles, "load": place.load, "reached": place.reached,
         "given": sum(not one.joint for one in place.given), "given in joints": sum(one.joint for one in place.given),
@@ -68,6 +75,8 @@ def judge(own, place):
 
 
 def passes(row):
+    if not row["reached"] and row.get("blocked"):
+        return ["not reached"]
     fails = [] if row["reached"] and not row["given"] else ["not reached" if not row["reached"] else "contact given up"]
     if not (abs(row["volume"]) <= VOLUME and abs(row["inner volume"]) <= VOLUME):
         fails.append("volume")
@@ -180,6 +189,9 @@ def review(own, place, checked=None):
 
 
 def describe(name, place, r, fails):
+    if r.get("blocked"):
+        return (f"{BODY} {name} {solve.named(place.id):26s} FAILS: not reached; {r['why']}; step 0; "
+                "residual, least J and gap not measured")  # fmt: skip
     said = [f"volume {r['volume'] * 100:+.2f} % {r['volume of']}",
             f"elements {r['element'] * 100:.1f} % {r['element of']}",
             f"least J {r['least J']:.4f} {r['least J of']}",
@@ -200,7 +212,7 @@ def _record(value):
     return value
 
 
-def table(name, log=print, checked=None):
+def table(name, log=print, checked=None, expected=()):
     own, found = solve.kept_places(name)
     ways, rows = {muscle: arrive(own, muscle) for muscle in own.names}, []
     lost = [f"{muscle} {share * 100:.1f} %" for muscle, share in ways.items() if share < ARRIVE]
@@ -210,11 +222,14 @@ def table(name, log=print, checked=None):
         rows.append(review(own, place, checked))
         r, fails = rows[-1], passes(rows[-1])
         log("  " + describe(name, place, r, fails))
-    report = _record({"body": BODY, "places": rows, "fibres that arrive": ways})
+    missing = [{"angles": angles, "load": load} for angles, load in expected if (angles, load) not in found]
+    for row in missing:
+        log(f"  {BODY} {name} {solve.named((row['angles'], row['load']))}: FAILS: no result")
+    report = _record({"body": BODY, "places": rows, "missing": missing, "fibres that arrive": ways})
     (BUILD / "tissue" / name / "judged.json").write_text(
         json.dumps(report, indent=1, allow_nan=False), encoding="utf-8"
     )
-    log(f"{name}: {sum(not passes(r) for r in rows)} of {len(rows)} places pass")
+    log(f"{name}: {sum(not passes(r) for r in rows)} of {len(rows) + len(missing)} places pass")
     return rows
 
 

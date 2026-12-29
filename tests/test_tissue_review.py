@@ -73,11 +73,15 @@ def test_a_pose_without_room_writes_a_readable_failure_without_inventing_measure
     monkeypatch.setattr(judge, "BUILD", tmp_path)
     folder = tmp_path / "tissue" / "arm"
     folder.mkdir(parents=True)
-    (row,) = judge.table("arm")
+    (row,) = judge.table("arm", expected=[place.id, ((2,), "reference")])
     assert "not reached" in judge.passes(row) and np.isnan(row["residual"])
-    (saved,) = json.loads((folder / "judged.json").read_text())["places"]
+    report = json.loads((folder / "judged.json").read_text())
+    assert report["missing"] == [{"angles": [2], "load": "reference"}]
+    (saved,) = report["places"]
     assert not saved["reached"] and saved["why"] == "no room" and saved["at"] == 0
     assert saved["residual"] is saved["move"] is saved["gap"] is None
+    assert saved["blocked"] and saved["volume"] is saved["least J"] is saved["slip"] is saved["corners"] is None
+    assert judge.passes(saved) == ["not reached"]
 
 
 def test_a_settled_pose_still_needs_finite_errors_within_the_limits():

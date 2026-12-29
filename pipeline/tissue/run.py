@@ -14,9 +14,11 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
     if unknown := (set(regions) - set(known)) | (set(steps) - {*STEPS, "bench", "prove", "shown"}):
         raise SystemExit(f"tissue: {', '.join(sorted(unknown))}: no region of rig/tissue.yaml and no step")
     load = float(load) if load and load.replace(".", "", 1).isdigit() else load or "reference"
+    asked = tuple(sets.split(",")) if sets else solve.ALL
+    if unknown := set(asked) - {*solve.ALL, "activation"}:
+        raise SystemExit(f"tissue: unknown pose sets: {', '.join(sorted(unknown))}")
     if "solve" in steps:
         begin = time.perf_counter()
-        asked = tuple(sets.split(",")) if sets else solve.ALL
         for name, (_, found) in solve.run(regions, asked, load, jobs, log).items():
             log(f"{name}: {sum(place.reached for place in found.values())} of {len(found)} places reached")
         log(f"worked out in {time.perf_counter() - begin:.0f}s")
@@ -24,8 +26,10 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
     failed, proofs = [], 0
     for name in regions:
         if "judge" in steps:
-            rows = judge.table(name, log, checked)
-            if not rows or any(judge.passes(row) for row in rows):
+            expected = solve.places_of(anatomy.table()["regions"][name], asked, load)
+            rows = judge.table(name, log, checked, expected)
+            missing = set(expected) - {(tuple(r["angles"]), r["load"]) for r in rows}
+            if not rows or missing or any(judge.passes(row) for row in rows):
                 failed.append(f"{name} judge")
         if "bench" in steps:
             bench(name, log)
