@@ -1159,6 +1159,17 @@ typedef struct {
 
 #define SHARE 2048
 
+/* For finite coordinates and reaches, keep these comparisons in the loop. Each fmin or fmax may call libm. */
+static inline double smaller(double a, double b)
+{
+    return a < b ? a : b;
+}
+
+static inline double larger(double a, double b)
+{
+    return a > b ? a : b;
+}
+
 /* whether the boxes of the two sides of a pair come nearer than `far` */
 static int close_by(int kind, const double *x, const int64_t *p, double far)
 {
@@ -1168,13 +1179,13 @@ static int close_by(int kind, const double *x, const int64_t *p, double far)
         double low, high, l, h;
         if (kind == 0) {
             low = high = a[i];
-            l = fmin(b[i], fmin(c[i], d[i]));
-            h = fmax(b[i], fmax(c[i], d[i]));
+            l = smaller(b[i], smaller(c[i], d[i]));
+            h = larger(b[i], larger(c[i], d[i]));
         } else {
-            low = fmin(a[i], b[i]);
-            high = fmax(a[i], b[i]);
-            l = fmin(c[i], d[i]);
-            h = fmax(c[i], d[i]);
+            low = smaller(a[i], b[i]);
+            high = larger(a[i], b[i]);
+            l = smaller(c[i], d[i]);
+            h = larger(c[i], d[i]);
         }
         out |= (l - high >= far) | (low - h >= far);
     }
@@ -1183,7 +1194,7 @@ static int close_by(int kind, const double *x, const int64_t *p, double far)
 
 static double least_reach(const double *reach, const int64_t *p)
 {
-    return fmin(fmin(reach[p[0]], reach[p[1]]), fmin(reach[p[2]], reach[p[3]]));
+    return smaller(smaller(reach[p[0]], reach[p[1]]), smaller(reach[p[2]], reach[p[3]]));
 }
 
 static void put(double *S, const double *K)

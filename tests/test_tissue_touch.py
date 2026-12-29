@@ -214,3 +214,23 @@ def test_one_look_serves_a_whole_step_and_a_new_one_what_lies_beyond_it():
     further = touch.about(on, V + 2 * move, 1e-9)
     assert further[0] is not looked[0]
     assert as_set(touch.near(on, V + 2 * move, 1e-9)[1]) <= as_set(further[1])
+
+
+@needs_compiler
+def test_the_contact_box_filter_keeps_every_pair_inside_its_shortest_reach():
+    V, on = _two(_sheet(0.0), _sheet(0.0625))
+    on.reach[:] = 0.0625
+    on.reach[::4] *= 2
+    for axis in range(3):
+        X = np.roll(V, axis, axis=1)
+        for apart in (0.0625, 0.0624, 0.0626):
+            X[on.body == 1, (axis + 2) % 3] = apart
+            candidates = touch.about(on, X, on.reach)
+            kept = []
+            for kind, pairs in enumerate(candidates[:2]):
+                reach = on.reach[pairs].min(1)
+                kept.append(pairs[touch.distances(kind, X, pairs) < reach])
+            if apart == 0.0624:
+                assert all(len(group) for group in kept)
+            got = touch.contacts(on, X, 1.0, stiffness=False)[0]
+            assert np.array_equal(got, np.concatenate(kept))
