@@ -218,3 +218,16 @@ def test_the_order_takes_every_node_once_and_little_work():
         row_by_row = fronts.Matrix(free, [body.corners], np.array_split(np.arange(free.sum()), len(matrix.fronts)))
         assert matrix.work.sum() <= row_by_row.work.sum()
     assert matrix.work.sum() < 0.8 * row_by_row.work.sum()  # the thicker the block, the more it saves
+
+
+def test_gathering_for_the_factor_keeps_the_inputs_and_the_order_of_every_force():
+    if fronts._kernel("factorize") is None:
+        pytest.skip("needs a C compiler")
+    body, _, matrix, _ = _system((4, 2, 2))
+    matrix.factorize()
+    b = np.random.default_rng(8).normal(size=(7, *body.X.shape)).astype(np.float32)
+    before = b.copy()
+    for forces in (b, b[::-2], b[:1], b[:0]):
+        ordered = np.ascontiguousarray(forces[:, matrix.order], np.float64)
+        assert np.array_equal(matrix.half(forces), matrix._substituted(ordered, 1))
+    assert np.array_equal(b, before)

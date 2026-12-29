@@ -27,6 +27,7 @@ class NotPositive(ArithmeticError):
     """The matrix has a direction without stiffness."""
 
 
+@functools.cache
 def _address(module, name):
     """Where SciPy's own BLAS or LAPACK has a function."""
     api, capsule = ctypes.pythonapi, module.__pyx_capi__[name]
@@ -300,8 +301,12 @@ class Matrix:
     def solve_all(self, b):
         """`solve` for each of b (m, n, 3) at once, which takes far less than one after the other."""
         if isinstance(self._lu, np.ndarray):
-            return self._placed(self._substituted(np.ascontiguousarray(b[:, self.order], np.float64), 0))
+            return self._placed(self._substituted(self._ordered(b), 0))
         return self._placed(self._lu.solve(b[:, self.order].reshape(len(b), -1).T).T if len(b) else b[:, self.order])
+
+    def _ordered(self, b):
+        """Gather free nodes directly in the contiguous order the factor overwrites, without a transposed copy."""
+        return np.take(np.asarray(b, dtype=np.float64), self.order, axis=1)
 
     def _placed(self, x):
         """What stands in the order of elimination (m, 3 count) at the nodes (m, n, 3), 0 at those that are held."""
@@ -328,11 +333,7 @@ class Matrix:
     def half(self, b):
         """What `across` asks of each of b (m, n, 3): half the way to its answer, for far less than all of it. Half ways
         add up as the forces do, and `back` goes the rest."""
-        return (
-            self._substituted(np.ascontiguousarray(b[:, self.order], np.float64), 1)
-            if isinstance(self._lu, np.ndarray)
-            else b
-        )
+        return self._substituted(self._ordered(b), 1) if isinstance(self._lu, np.ndarray) else b
 
     def half_at(self, nodes, forces):
         """`half` of forces that each act at a few nodes alone: (m, k, 3) at `nodes` (m, k), -1 for none. Written out
