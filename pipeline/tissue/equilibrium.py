@@ -463,7 +463,6 @@ class System:
             self._steady = some, np.einsum("cij,ab->ciajb", shear, np.eye(3)).reshape(-1, 24, 24)
         some, more = self._steady
         if len(some):
-            state.K = state.K.copy()
             state.K[some] += more
         return state
 
