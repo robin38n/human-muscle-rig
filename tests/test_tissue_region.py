@@ -298,6 +298,19 @@ def test_the_faces_of_a_bone_are_cut_finer_where_another_comes_and_its_surface_s
     assert flat < 1e-15 and np.isclose(W, [0, 0, 0]).any(1)[len(V) :].any()
 
 
+def test_a_wall_closes_only_where_the_other_comes_near_and_holds_where_it_does_not():
+    """A face of 30 mm with another wall 0.3 mm over a corner of it: its middle is 10 mm away and would not close."""
+    V, F = np.array([[0, 0, 0], [30, 0, 0], [0, 30, 0]]) * 0.001, np.array([[0, 1, 2]])
+    names, T = ["beside/a", "beside/b"], np.tile(np.eye(4), (2, 1, 1))
+    half = types.SimpleNamespace(bones=dict(zip(names, [(V, F), (V[[0, 2, 1]] / 5 + [0, 0, 0.0003], F)])))
+    W, G = region._finer(half, names, [0, 1], {name: T[k : k + 1] for k, name in enumerate(names)}, 0.008)[names[0]]
+    system = types.SimpleNamespace(softs=[], first_face=[0], bones=[equilibrium.Bone(names[0], W, G)],
+                                   on=types.SimpleNamespace(faces=G))  # fmt: skip
+    shut = region.Region(system, [], names, half, {}, {}, joints=[(0, 1)]).shut(T)
+    assert shut[(G == 0).any(1)].all() and not shut[(G == 1).any(1)].any()
+    assert meshops.face_areas(W, G).sum() == pytest.approx(meshops.face_areas(V, F).sum())
+
+
 def test_a_wall_is_open_where_a_bone_that_moves_against_it_comes_by():
     V, F = box([0, 0, 0], [0.2, 0.02, 0.01], (20, 2, 1))
     bones = {"stands": box([0, 0, -0.05], [0.2, 0.02, -0.03], (4, 1, 1)), "beside/stands": (V, F),

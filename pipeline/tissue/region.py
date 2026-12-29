@@ -32,9 +32,9 @@ BULK = 900.0  # against a change of volume; 1 % of it costs what a shear of thre
 # Shares of that which each tetrahedron keeps by itself: of any change, and of what goes beyond cells.SPARE. With 0.4
 # for any change a muscle bent as if it were 15 to 40 times as stiff. With 8 for what goes beyond, single ones between
 # the two ends of pronator teres were 12.4 % off with the elbow at 120 degrees (99th percentile), with 32 9.1 and with
-# 64 8.1, while every cube kept its volume; 8 are allowed. That was with a TOE of 0.02: over 0.08 this holds as hard
-# there as 85 did
-LOOSE, FIRM = 0.003, 256.0
+# 64 8.1, while every cube kept its volume; 8 are allowed. That was with a TOE of 0.02: over 0.08 it takes three times
+# as much to hold as hard there. With 256 they were 9.0 % off at 135 degrees, with 1024 7.2 in no more time
+LOOSE, FIRM = 0.003, 2048.0
 REACH = 0.0003  # metres from which on surfaces are pressed apart, less where they lie closer at rest
 # Metres between two bones that move against each other below which, in one of a region's poses, the flesh between them
 # stands for what a body has in its joints: the lattice gave that space to the muscle beside it. A cube with so much of
@@ -57,8 +57,9 @@ WIDER = {"parted": (0.004, 0.25), "tight": (0.008, -1.0)}
 # what counts between two walls: neighbours that are held stiff, but are flesh and would give. At 160 degrees those that
 # go with the shin and those of the thigh come within 0.4 mm, and biceps femoris lies between them
 WIDENED = {"closed": "parted", "parted": "tight", "tight": "tight"}
-# metres, the longest side of a bone's faces there: each is let go or held as a whole, and with sides of up to 15 mm the
-# triceps stayed caught in the humerus under two of them as the elbow bent
+# metres, the longest side of a bone's faces there, and of a wall's where another comes near: each is let go or held as
+# a whole, by its middle, and with sides of up to 15 mm the triceps stayed caught in the humerus under two of them as
+# the elbow bent. Of the muscles that go with the shin two thirds of the faces had a corner over 8 mm from the middle
 FINER = 0.003
 OPENS = 0.004  # metres to a bone that moves against it from which on a wall is open, unless the table says more
 # What a fibre between two fixed points is taken to be able to do over a region's poses: it shortens to this share of
@@ -327,9 +328,9 @@ def _opened(half, bones, alike, placed, room):
     return replace(half, bones=shapes)
 
 
-def _finer(half, bones, alike, placed):
+def _finer(half, bones, alike, placed, within=SHUT):
     """{bone: (vertices, faces)}: the same surfaces of the `bones`, with sides of FINER at most where another, which
-    does not move `alike` (b,), comes within SHUT or lies over them in one of the poses (`placed`)."""
+    does not move `alike` (b,), comes `within` so many metres or lies over them in one of the poses (`placed`)."""
     out = {}
     for b, name in enumerate(bones):
         (V, F), others = half.bones[name], [other for other, way in zip(bones, alike) if way != alike[b]]
@@ -338,8 +339,9 @@ def _finer(half, bones, alike, placed):
             edges, which = meshops.edges_of(F)
             size = np.linalg.norm(V[edges[:, 0]] - V[edges[:, 1]], axis=1)
             some = np.flatnonzero((size[which] > FINER).any(1) & near[F].any(1))
-            far = _nearest_bone(half, V[F[some]].mean(1), name, others, placed)
-            some = some[far < SHUT + size[which[some]].max(1) / 2]
+            wide = size[which[some]].max(1) * (0.5 if within == SHUT else 2 / 3)  # to the furthest corner at most
+            far = _nearest_bone(half, V[F[some]].mean(1), name, others, placed, wide=within + wide.max(initial=0.0))
+            some = some[far < within + wide]
             split = np.zeros(len(edges), bool)
             split[which[some]] = True
             if not (split := split & (size > FINER)).any():
@@ -392,13 +394,13 @@ def _closest(on, V, reach):
     return out
 
 
-def _nearest_bone(half, points, own, others, placed, deep=False):
+def _nearest_bone(half, points, own, others, placed, deep=False, wide=0.0):
     """How near (n,) any of the bones `others` comes to points that the bone `own` carries, over the poses; inside one 0
-    or, where it is asked how `deep`, so much less."""
-    out = np.full(len(points), np.inf)
+    or, where it is asked how `deep`, so much less; nothing is said of what is further than 2 ROUND or `wide` metres."""
+    out, wide = np.full(len(points), np.inf), max(wide, 2 * ROUND)
     for name in others:
         W, F = half.bones[name]
-        low, high, back = W.min(0) - 2 * ROUND, W.max(0) + 2 * ROUND, np.linalg.inv(placed[name])
+        low, high, back = W.min(0) - wide, W.max(0) + wide, np.linalg.inv(placed[name])
         ways = (back @ placed[own]).reshape(-1, 16)
         for T in ways[np.unique(np.round(ways, 7), axis=0, return_index=True)[1]].reshape(-1, 4, 4):
             at = points @ T[:3, :3].T + T[:3, 3]  # as the other bone sees them
@@ -593,7 +595,10 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
     alike, poses_of_bones = anatomy.ways(own), {name: np.array([T[b] for T in own]) for b, name in enumerate(bones)}
     half = _opened(anatomy.beside(half, beside, bones, own), bones, alike, poses_of_bones, opens)
     solid = {**half.bones, **_finer(half, bones, alike, poses_of_bones)}
-    hard, sleeves = [*bones, *half.parts("beside")], {}
+    walls = {wall: bones.index(wall.partition("/")[2]) for wall in half.parts("beside")}
+    placed_walls = {wall: poses_of_bones[bones[b]] for wall, b in walls.items()}
+    solid |= _finer(half, list(walls), alike[list(walls.values())], placed_walls, max(far for far, _ in WIDER.values()))
+    hard, sleeves = [*bones, *walls], {}
     for name in wraps:
         spec = anatomy.table()["wraps"][name]
         a, b = (half.skeleton.positions[half.skeleton.index(f"{joint}_r")] for joint in spec["along"])
