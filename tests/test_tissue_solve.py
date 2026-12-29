@@ -85,6 +85,33 @@ def test_a_failure_on_one_way_is_not_taken_for_that_on_another(tmp_path, monkeyp
     assert second[:2] == (goal, slack if first == REST else REST)
 
 
+class _Pressed:
+    """A region of which one pose brings the arm into the ribs."""
+
+    turns, system = ["flexion", "abduction"], types.SimpleNamespace(X=np.zeros((4, 3)), matrix=None)
+
+    def clash(self, angles):
+        return [("ribs", "humerus"), ("humerus", "ribs")] if angles == (20.0, -20.0) else []
+
+    def none(self):
+        return np.ones((1, 6))
+
+
+def test_a_pose_without_room_is_told_at_once_and_no_way_leads_to_it_or_on_from_it(tmp_path, monkeypatch):
+    table, said = {"turns": _Pressed.turns, "fit": [[10, -10], [20, -20], [30, -30]]}, []
+    monkeypatch.setattr(anatomy, "table", lambda: {"regions": {"shoulder": table}})
+    monkeypatch.setattr(solve, "build", lambda *_, **__: _Pressed())
+    monkeypatch.setattr(solve, "_stamp", lambda _: "")
+    monkeypatch.setattr(solve, "_key", lambda *_: "")
+    own = solve._Work("shoulder", ("fit",), "reference", None, tmp_path, said.append)
+    near, pressed, far = at(10, -10), at(20, -20), at(30, -30)
+    assert own.ways == [(near, REST), (far, near)]
+    found = own.places()[pressed]
+    assert not found.reached and found.report.why == "no room, humerus and ribs lie in each other"
+    assert len(said) == 1 and found.report.why in said[0]
+    assert solve.pickle.loads((tmp_path / f"{solve.named(pressed)}.pkl").read_bytes()).id == pressed
+
+
 def test_a_load_counts_as_a_way_of_its_own():
     assert solve.far(at(0, 0, load=0.0), at(0, 0, load=1.0)) == solve.LOAD
     assert solve.far(at(0, 0, load=0.0), at(0, 0, load=0.5)) == solve.LOAD / 2

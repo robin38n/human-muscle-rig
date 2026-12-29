@@ -256,9 +256,23 @@ class _Work:
         self.path.write_bytes(pickle.dumps(self.own, protocol=pickle.HIGHEST_PROTOCOL))
         loads = dict.fromkeys((load, *((0.0,) * ("activation" in sets))))
         self.done = {p.id: p for p in (at_rest(self.own, given, self.stamp) for given in loads)}
-        self.wanted = places_of(anatomy.table()["regions"][name], sets, load)
         self.barred, self.missed = set(), {}
+        wanted = places_of(anatomy.table()["regions"][name], sets, load)
+        self.wanted = [place for place in wanted if not self._without_room(place)]
         self.ways = plan(self.wanted, self.done)
+
+    def _without_room(self, place):
+        """Whether two bones that no joint closes lie in each other in a place. No way is begun to it then, and it is
+        kept as missed for that reason."""
+        pairs = sorted({tuple(sorted(pair)) for pair in self.own.clash(place[0])})
+        if pairs:
+            start = next(iter(self.done.values()))
+            why = "no room, " + ", ".join(f"{one} and {other} lie in each other" for one, other in pairs)
+            report, key = equilibrium.Report(0.0, False, why), _key(self.stamp, self.own, place, start)
+            self.missed[place] = found = Place(*place, start.x, start.r, report, source=start.id, key=key)
+            (self.folder / f"{named(place)}.pkl").write_bytes(pickle.dumps(found, protocol=4))
+            self.log(f"  {self.name} {named(place)}: {_told(found)}")
+        return bool(pairs)
 
     def noted(self, place, found):
         if found.reached:

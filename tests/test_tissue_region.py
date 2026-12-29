@@ -251,6 +251,23 @@ def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and
     assert np.array_equal(walls.shut(T), facing)
 
 
+def test_bones_that_no_joint_closes_are_told_where_one_lies_in_the_other(monkeypatch):
+    block = lambda z: box([0, 0, z], [0.03, 0.03, z + 0.03], (3, 3, 3))  # noqa: E731
+    names = ["humerus", "ulna", "ribs/R7", "beside/ribs"]  # 2 mm from the first, 30 mm, and a wall there
+    half = types.SimpleNamespace(bones=dict(zip(names, map(block, (0, 0.032, 0.06, 0.06)))))
+    joints = [(a, b) for a in range(4) for b in range(4) if a != b]
+    own = region.Region(None, [], names, half, {}, {}, joints=joints)
+
+    def moved(_, down):
+        T = np.tile(np.eye(4), (4, 1, 1))
+        T[1:, 2, 3] = np.multiply([-0.2, -1, -1], down)
+        return T
+
+    monkeypatch.setattr(region.Region, "matrices", moved)
+    assert own.clash(0.0) == own.clash(0.025) == []  # 5 mm are left, and the joint has closed
+    assert {frozenset(pair) for pair in own.clash(0.04)} == {frozenset(("humerus", "ribs/R7"))}
+
+
 def test_flesh_where_bones_close_on_each_other_gives_way_and_the_rest_does_not():
     """Two plates 1 mm apart at one end of a bar, 30 at the other; then the far end closes too."""
     V, F = box([0.0002, -0.0135, 0.0002], [0.1598, 0.0135, 0.0008], (20, 3, 1))

@@ -13,7 +13,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
-from .. import meshops, pose, stretch
+from .. import catalog, meshops, pose, stretch
 from ..forms import spec_of
 from . import anatomy, cage, cells, equilibrium, fibres, law, measure, sheet, touch, wrap
 
@@ -46,6 +46,7 @@ ROUND = 0.008  # metres from a bone within which flesh is taken to go along with
 # humerus from 60 degrees on, as the surfaces were moved apart after that was measured
 CRUSH = 0.003
 CLEAR = 0.012  # metres of a muscle that stay free between points fixed to bones that move against each other
+JOINED = 0.02  # metres between two bones at rest up to which a joint may close them
 # metres between two bones that move by themselves below which nothing is asked to keep clear of them, in the pose they
 # are in, nor where one lies in the other: a body has cartilage and capsule there, the figure muscle, which was caught
 SHUT, FACING = 0.002, 0.5  # and the cosine of the angle within which one faces the other
@@ -117,6 +118,23 @@ class Region:
     def matrices(self, angles):
         """What takes the region's bones from rest to a pose, given by its turns."""
         return self.half.bone_matrices(self.bones, pose.matrices(self.half.skeleton, spec_of(self.turns, angles)))
+
+    def clash(self, angles):
+        """[(bone, bone)] of those further than JOINED from each other at rest of which one lies in the other in a pose.
+        Nothing between them has any room there, however it moves. With the arm drawn to the chest the elbow came to
+        lie in the ribs, and the way there got on by a tenth of a degree in a quarter of an hour."""
+        T, bones, out = self.matrices(angles), self.half.bones, []
+        layer = {s.id: s.layer for s in catalog.load()}
+        for a, b in self.joints:
+            one, other = self.bones[a], self.bones[b]
+            if any(layer.get(name.partition("/")[0]) != "bones" for name in (one, other)):
+                continue  # a wall gives
+            (V, _), (W, G), M = bones[one], bones[other], np.linalg.solve(T[b], T[a])
+            at = V @ M[:3, :3].T + M[:3, 3]  # as the other bone sees it
+            at = at[((at >= W.min(0)) & (at <= W.max(0))).all(1)]
+            if len(at) and (measure.winding(at, W, G) > 0.5).any() and anatomy.away(V, W, G).min() > JOINED:
+                out.append((one, other))
+        return out
 
     def shut(self, T, how="closed"):
         """(f,) of all faces of the surfaces those of a bone that lie under another, one that moves against it: nearer
