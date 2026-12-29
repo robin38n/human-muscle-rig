@@ -10,6 +10,12 @@ with q the joints' local rotations as unit quaternions and q_r those of the pose
 smooth, the same for q and -q, 0 at rest and exact in those poses. 1 - <q, q_r>^2 is the squared sine of half the angle
 between two turns, so it is bounded, and nothing runs off beyond the poses. An app needs no angles, only the rotations
 it sets itself.
+
+A joint may stand there three times: as it is, and with as much less than nothing for no turn and for half a turn about
+its axis. That is for one which turns about a single axis in all of the poses and about others besides, as the knee
+about the shin's length and the foot to its side. The three add up to scale_j (|p|^2 - <q, q_r>^2) with p what q has of
+turns about that axis, so that a turn of which no pose says anything takes next to nothing from the shapes: with the
+knee at 90 degrees and turned by 20 it had moved points by 2.8 mm (95 %), and by 0.5 now.
 """
 
 from dataclasses import dataclass, field
@@ -52,20 +58,28 @@ class Form:
     @staticmethod
     def _kernel(turns, poses, scale, width):
         near = np.einsum("...ji,rji->...rj", np.asarray(turns, float), poses)
-        return np.sqrt(np.maximum((1 - near**2) @ scale, 0) + width**2)
+        return np.sqrt(np.maximum((1 - near**2) @ scale + width**2, 0))
 
     @classmethod
-    def of(cls, name, skeleton, joints, poses, wanted, width=WIDTH):
-        """The form that takes `wanted` (r, k) in the poses (r, j, 4), the first of which is the rest pose, with 0."""
-        index = np.array([skeleton.index(joint) for joint in joints])
-        far = 1 - np.einsum("rji,sji->rsj", poses, poses) ** 2
+    def of(cls, name, skeleton, joints, poses, wanted, width=WIDTH, axes=None):
+        """The form that takes `wanted` (r, k) in the poses (r, j, 4), the first of which is the rest pose, with 0.
+        `axes`: {joint: (3,)} of those that turn about one axis in all of them and about others besides."""
+        turns = poses = np.asarray(poses, float)
+        joints, far = list(joints), 1 - np.einsum("rji,sji->rsj", poses, poses) ** 2
         scale = 1 / np.maximum(far.max((0, 1)), 1e-6)
+        for joint, axis in (axes or {}).items():
+            j, half = joints.index(joint), np.append(np.asarray(axis) / np.linalg.norm(axis), 0.0)
+            two = np.tile([[0.0, 0.0, 0.0, 1.0], half], (len(poses), 1, 1))
+            poses, turns = np.append(poses, two, axis=1), np.append(turns, turns[:, [j, j]], axis=1)
+            joints, scale = [*joints, joint, joint], np.append(scale, [-scale[j], -scale[j]])
+            width = float(np.sqrt(width**2 + scale[j]))
+        index = np.array([skeleton.index(joint) for joint in joints])
         n = len(poses)
         K = np.zeros((n + 1, n + 1))
-        K[:n, :n], K[n, :n], K[:n, n] = cls._kernel(poses, poses, scale, width), 1, 1
+        K[:n, :n], K[n, :n], K[:n, n] = cls._kernel(turns, poses, scale, width), 1, 1
         x = np.linalg.solve(K, np.concatenate([wanted, np.zeros((1, wanted.shape[1]))]))
         parents = np.array(skeleton.parents)[index]
-        return cls(name, list(joints), index, parents, np.asarray(poses, float), scale, x[n], x[:n], width)
+        return cls(name, joints, index, parents, poses, scale, x[n], x[:n], width)
 
     def mirrored(self, name, skeleton):
         """The same for the other side of the body."""
@@ -232,7 +246,7 @@ def load(skeleton, meshes, log=print, body=BODY):
             joints = get("joints").tolist()
             index = np.array([skeleton.index(joint) for joint in joints])
             right = Form(f"{region}_r", joints, index, np.array(skeleton.parents)[index], get("poses"), get("scale"),
-                         get("offset"), get("factors"))  # fmt: skip
+                         get("offset"), get("factors"), float(get("width")))  # fmt: skip
             both += [right, right.mirrored(f"{region}_l", skeleton)]
             at = 0
             for name in get("names").tolist():

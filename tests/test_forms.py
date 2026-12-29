@@ -49,6 +49,27 @@ def test_the_left_side_takes_of_a_mirrored_turn_what_the_right_takes():
         assert np.allclose(right(q[None]), left((q * [1, -1, -1, 1])[None]))
 
 
+def test_a_hinge_that_is_turned_aside_keeps_nearly_all_its_shapes():
+    """Of turns about another axis than that of all poses nothing is known: they change next to nothing."""
+    sk, z = skeleton(), [0, 0, 1]
+    poses, wanted = np.array([[turn(z, a)] for a in (0, 60, 120)]), np.array([[0.0, 0.0], [0.4, -0.2], [1.0, 0.5]])
+    plain = forms.Form.of("arm_r", sk, ["lower_r"], poses, wanted)
+    own = forms.Form.of("arm_r", sk, ["lower_r"], poses, wanted, axes={"lower_r": [0, 0, 2.0]})
+    assert own.joints == ["lower_r"] * 3 and own.poses.shape == (3, 3, 4)
+    whole = lambda q: np.repeat(np.atleast_2d(q)[:, None], 3, axis=1)  # noqa: E731
+    way = np.array([turn(z, a) for a in np.linspace(-20, 170, 96)])
+    assert np.allclose(own(whole(way)), plain(way[:, None]), atol=1e-12)
+    for aside in (turn([0, 1, 0], 25), turn([0.6, 0.8, 0], -25)):
+        both = np.array([pose.qmul(q, aside) for q in way])
+        off, before = (np.abs(f - plain(way[:, None])).max() for f in (own(whole(both)), plain(both[:, None])))
+        assert off < 0.02 and before > 3 * off
+    left, q = own.mirrored("arm_l", sk), pose.qmul(turn(z, 80), turn([0, 1, 0], 15))
+    assert left.joints == ["lower_l"] * 3 and np.allclose(own(whole(q)), left(whole(q * [1, -1, -1, 1])))
+    turned = np.tile([0.0, 0, 0, 1], (len(NAMES), 1))
+    turned[NAMES.index("lower_r")] = q
+    assert np.allclose(forms.Forms([own]).of_rotations(turned), own(whole(q))[0])
+
+
 def test_the_turns_are_read_off_the_skin_matrices():
     sk, rng = skeleton(), np.random.default_rng(3)
     q = rng.normal(size=(6, len(NAMES), 4))
@@ -149,7 +170,8 @@ def test_what_changed_since_is_left_out(tmp_path, monkeypatch):
     joints, weights = np.zeros((9, 4), np.uint8), np.tile(np.float32([1, 0, 0, 0]), (9, 1))
     own = form(skeleton())
     region = {"names": np.array(["a", "b"]), "shapes": np.ones((2, 18, 3), np.float32), "joints": np.array(["lower_r"]),
-              "poses": own.poses, "scale": own.scale, "offset": own.offset, "factors": own.factors}  # fmt: skip
+              "poses": own.poses, "scale": own.scale, "width": own.width, "offset": own.offset,
+              "factors": own.factors}  # fmt: skip
     data = {f"form/arm/{key}": value for key, value in region.items()}
     for name, of in (("a", forms.digest(V, F)), ("b", "another")):
         data |= {

@@ -18,7 +18,7 @@ SHAPES = 16  # of a region at most
 # metres by which a shape has to move a point to be told of it: of an arm's points a third moved less, of a leg's 13 %
 LITTLE = 5e-5
 FADES = 12  # rounds of evening out with the neighbouring points over which a wall's hold on its weights ends
-VERSION = 1
+VERSION = 2
 
 
 def dense(joints, weights, count):
@@ -54,6 +54,10 @@ class Told:
         self.joints = list(dict.fromkeys(f"{turn.split('.')[0]}_r" for turn in self.turns))
         self.index = [skeleton.index(j) for j in self.joints]
         self.motion = pose.Motion(skeleton, [])
+        # {joint: its axis} of those that turn about one in all of the region's poses and can turn about others
+        about = [turn.split(".") for turn in self.turns]
+        alone = [(f"{joint}_r", turn) for joint, turn in about if sum(joint == other for other, _ in about) == 1]
+        self.axes = {joint: skeleton.axes[joint][turn] for joint, turn in alone if len(skeleton.axes[joint]) > 1}
         # the points in the core of an end go with their bone and nothing else: {structure: {point: joint}}
         self.fixed = {n: {} for n in self.names}
         for (point, anchor, *_), core in zip(s.bonds, s.core):
@@ -62,9 +66,9 @@ class Told:
             if core and k < len(self.names) and weight.max() > 0.999:
                 self.fixed[self.names[k]][int(point - s.start[k])] = int(weight.argmax())
 
-    def rotations(self, angles):
-        """The local rotations (j, 4) of the joints that drive the region in a pose."""
-        return self.motion.solve(region.spec_of(self.turns, angles))[self.index]
+    def rotations(self, angles, index=None):
+        """The local rotations (j, 4) of the joints that drive the region in a pose, or of the joints `index` (j,)."""
+        return self.motion.solve(region.spec_of(self.turns, angles))[self.index if index is None else index]
 
 
 def _weights(half, m, n, told):
@@ -163,10 +167,11 @@ def run(names, m, log=print):
         D, c = _shapes(t, X, W, faces, area)
         rest_ = t.rotations([0.0] * len(t.turns))
         poses = np.stack([rest_, *(t.rotations(t.places[k].angles) for k in t.some)])
-        form = forms.Form.of(t.name, half.skeleton, t.joints, poses, np.concatenate([np.zeros((1, c.shape[1])), c]))
+        wanted = np.concatenate([np.zeros((1, c.shape[1])), c])
+        form = forms.Form.of(t.name, half.skeleton, t.joints, poses, wanted, axes=t.axes)
         table[t.name] = []
         for k, (place, M, Y) in enumerate(zip(t.places, t.matrices, t.Y)):
-            taken = np.tensordot(form(t.rotations(place.angles)), D, 1)
+            taken = np.tensordot(form(t.rotations(place.angles, form.index)), D, 1)
             row = {"angles": place.angles, "fitted": k in t.some, "stands": place.stands}
             placed = {"today": transfer.skinned(*today, M), "weights": transfer.skinned(X, W, M),
                       "shapes": transfer.skinned(X, W, M, taken)}  # fmt: skip
@@ -176,8 +181,9 @@ def run(names, m, log=print):
             size = [f"{key} {row[key][0] * 1e3:.2f}/{row[key][1] * 1e3:.1f}" for key in (*placed, "points")]
             kind = "" if row["fitted"] else "HELD BACK "
             log(f"  {t.name} {place.angles} {kind}mm off (95 %/most): {', '.join(size)}")
-        own = {"names": np.array(t.names), "shapes": D.astype(np.float32), "joints": np.array(t.joints),
-               "poses": form.poses, "scale": form.scale, "offset": form.offset, "factors": form.factors}  # fmt: skip
+        own = {"names": np.array(t.names), "shapes": D.astype(np.float32), "joints": np.array(form.joints),
+               "poses": form.poses, "scale": form.scale, "width": form.width, "offset": form.offset,
+               "factors": form.factors}  # fmt: skip
         out |= {f"form/{t.name}/{key}": value for key, value in own.items()} | _proof(t)
         log(f"{t.name}: {len(form.offset)} shapes of {len(X)} points, {len(t.names)} structures")
     forms.FITTED.mkdir(parents=True, exist_ok=True)
