@@ -90,4 +90,75 @@ What the ranges and rules of `rig/limits.yaml` go by, in degrees unless it says 
 - **Arm behind the body:** passive 73 ± 12 beside the 61 ± 14 and 91 ± 10 above, all with the blade held apart. No measurement of a hang behind the body was found, and none by direction for an arm raised behind the plane of the shoulders.
 - **A relaxed hang:** no measurement was found. How far it draws the shoulders up is derived from how far a hanging arm's shoulder can be pushed up (25 ± 5), from the 12 that are left of it with the arm overhead (J Biomech 2007, as above) and from photographs.
 
-The studies of how collarbone and blade turn with the arm are named in `rig/joints.yaml` (`girdle`), those of the muscles' volumes in `catalog/` and `rig/bodies/`.
+## How the shoulder moves with the arm
+
+What the `shoulder_rhythm` of `rig/joints.yaml` and `tests/test_strung.py` go by, in degrees, against the trunk with the arm raised to about 145.
+
+| Where | Measured | Source |
+|---|---|---|
+| blade | by bone pins: turned up 49, tipped back 10, turned in 33 to 43 | [J Shoulder Elbow Surg 2009;18:960](https://doi.org/10.1016/j.jse.2009.02.001) |
+| blade | from rest, in eight people: tipped back by 30, turned out by 24 | [J Shoulder Elbow Surg 2001;10:269](https://doi.org/10.1067/mse.2001.112954) |
+| collarbone | drawn back 35 to 44, up 12 to 23 | [J Bone Joint Surg Am 2009;91:378](https://doi.org/10.2106/JBJS.G.01483), [Clin Biomech 2005;20:700](https://doi.org/10.1016/j.clinbiomech.2005.03.008) |
+
+## The weight of the body's parts
+
+What `rig/balance.yaml` and the `balance` of `rig/bodies/female.yaml` go by.
+
+| What | Measured | Source |
+|---|---|---|
+| mass and centre of each part | in percent of the body's mass and of the part's length, for men and for women; the three parts of the trunk, from the shoulders down, are 170.7, 215.5 and 145.7 mm long in men and 142.5, 205.3 and 181.5 in women | [J Biomech 1996;29:1223](https://doi.org/10.1016/0021-9290(95)00178-6), tables 4 and 5, after Zatsiorsky and Seluyanov |
+
+## The muscles of head and foot, the eyes and the lids
+
+What `catalog/sheets.yaml` goes by, in mm unless it says otherwise. Only single numbers are used, no text, table or picture. Where a study has men and women apart, his are taken. No thickness was found for the risorius, the nasalis, the muscles of the ear and the occipitalis.
+
+| Where | Measured | Source |
+|---|---|---|
+| size of the head | it hardly follows stature: heads of men of 1.72 m are 0.2 to 0.7 % smaller than of men of 1.76 m | ANSUR II, as below |
+| order of the layers | origins and insertions of the muscles of the face, a review | [Swiss Dent J 2018;128:678](https://doi.org/10.61872/sdj-2018-09-442) |
+| frontalis | its bellies part 47 over the notch above the eye; length and width; its outer border 11 past the temporal line | [Ophthalmic Plast Reconstr Surg 2015;31:66](https://doi.org/10.1097/iop.0000000000000244), [Aesthetic Plast Surg 2021;45:164](https://doi.org/10.1007/s00266-020-01937-2), [Plast Reconstr Surg 2019;143:293e](https://doi.org/10.1097/prs.0000000000005202) |
+| frontalis, procerus, corrugator, orbicularis oculi | thickness by ultrasound of 127 adults: frontalis 1.04; orbicularis oculi 1.07 in the upper lid and 1.19 at the rim, 1.5 and 1.65 below | [Toxins 2025;17:595](https://pmc.ncbi.nlm.nih.gov/articles/PMC12737698/) |
+| orbicularis oculi | it reaches 14 above, 12 below and 25 beside the rim of the orbit | [Ophthalmic Plast Reconstr Surg 2014;30:198](https://doi.org/10.1097/iop.0000000000000027) |
+| corrugator; procerus | size of the one, width of the other | [Aesthetic Plast Surg 2026;50:5530](https://pmc.ncbi.nlm.nih.gov/articles/PMC13433588/); [Toxins 2019;11:560](https://pmc.ncbi.nlm.nih.gov/articles/PMC6832436/) |
+| occipitalis | 61 by 32, 30 off the midline | [Surg Radiol Anat 2015;37:1087](https://doi.org/10.1007/s00276-015-1458-z) |
+| muscles of the ear | size and place | [Aesthetic Plast Surg 2021;45:309](https://doi.org/10.1007/s00266-020-02045-x), [World Neurosurg 2024;186:e721](https://doi.org/10.1016/j.wneu.2024.04.040) |
+| levator labii superioris | size | [Rev Assoc Med Bras 1997;43:185](https://doi.org/10.1590/s0104-42301997000300003), [Aesthet Surg J 2018;38:463](https://pmc.ncbi.nlm.nih.gov/articles/PMC5888959/) |
+| zygomaticus major and minor | size and place, on 150 and 40 halves of a face | [Biomedicines 2026;14:1906](https://pmc.ncbi.nlm.nih.gov/articles/PMC13604665/), [Clin Anat 2026;39:662](https://pmc.ncbi.nlm.nih.gov/articles/PMC13472269/) |
+| muscles that raise the lip | their lines of pull | [Ann Plast Surg 2018;81:203](https://doi.org/10.1097/sap.0000000000001507) |
+| depressor anguli oris, depressor labii inferioris | size and place | [Surg Radiol Anat 2008;30:403](https://doi.org/10.1007/s00276-008-0343-4), [J Craniofac Surg 2021;32:2230](https://doi.org/10.1097/scs.0000000000007622), [J Plast Reconstr Aesthet Surg 2024;88:296](https://doi.org/10.1016/j.bjps.2023.11.008), [Plast Reconstr Surg 2014;134:917](https://doi.org/10.1097/prs.0000000000000589), [Cosmetics 2019;6:65](https://doi.org/10.3390/cosmetics6040065) |
+| mentalis | size and place | [Toxins 2021;13:96](https://pmc.ncbi.nlm.nih.gov/articles/PMC7911364/) |
+| orbicularis oris | 3.7 to 5.0 thick, its deep layer 1.6 | [Int J Clin Exp Med 2015;8:3391](https://pmc.ncbi.nlm.nih.gov/articles/PMC4443063/) |
+| modiolus | 15.8 beside and 1.5 under the corner of the mouth, in 53 people in their twenties | [Plast Reconstr Surg 2026;158:938e](https://doi.org/10.1097/prs.0000000000012745) |
+| chewing muscles | volume and sections by MRI of 22 adults; in seven men of 1.80 m the masseter has 34 cm³, the temporalis 63, the medial pterygoid 13, the lateral 10 | [Front Bioeng Biotechnol 2026;14:1888163](https://pmc.ncbi.nlm.nih.gov/articles/PMC13617056/) |
+| temporalis; masseter | size of the one; thickness of the other at rest | [Biomed Res Int 2026;2026:3179553](https://pmc.ncbi.nlm.nih.gov/articles/PMC12856366/); [Acta Acad Med Sin 2001;23:60](https://pubmed.ncbi.nlm.nih.gov/12905821/) |
+| eye | the globe by CT of 250 people; width of the cornea; its front 18.8 ± 2.8 before the outer rim of the orbit | [J Ophthalmol 2014;2014:503645](https://pmc.ncbi.nlm.nih.gov/articles/PMC4238270/), [PeerJ 2025;13:e19227](https://pmc.ncbi.nlm.nih.gov/articles/PMC11970417/), [Can J Ophthalmol 2023;58:461](https://doi.org/10.1016/j.jcjo.2022.05.004) |
+| opening of the lids | 28.6 ± 1.8 long in men, 27.7 in women; the margins 3.7 ± 0.8 over and 5.6 ± 0.8 under the middle of the pupil; the corners 36 and 39 degrees | [Biol Sex Differ 2016;7:23](https://pmc.ncbi.nlm.nih.gov/articles/PMC4841054/), [Int Ophthalmol 2023;43:2695](https://pmc.ncbi.nlm.nih.gov/articles/PMC10371930/), [Quant Imaging Med Surg 2025;15:882](https://pmc.ncbi.nlm.nih.gov/articles/PMC11744102/) |
+| plates of the lids | height towards the nose, in the middle and beside: 6.2, 9.3 and 7.1 above, 3.9, 4.6 and 3.8 below | [J Craniofac Surg 2016;27:496](https://doi.org/10.1097/scs.0000000000002369) |
+| sole of the foot | the plantar aponeurosis and its five slips, on 8 feet | [PLoS One 2014;9:e84347](https://pmc.ncbi.nlm.nih.gov/articles/PMC3879302/) |
+
+## The female body
+
+What `rig/bodies/female.yaml` goes by: how a measure of women stands to that of men. Only single numbers are used, no text or table.
+
+| Where | Measured, women to men | Source |
+|---|---|---|
+| proportions | stature 1629 against 1761 mm. Beside that, at the same stature: height of the ankle 0.945, of the tenth rib 1.017; length of the foot 0.981; breadth of the shoulders 0.959, of the pelvis at its crests 1.067; girth of the neck 0.920 | ANSUR II, the survey of the US Army of 2012 (Gordon and others, NATICK/TR-15/007): the 586 women and 688 men of 20 to 30 with a body mass index of 18.5 to 24.9 |
+| chest | the rib cage 10 to 12 % smaller in section at the same height | [Am J Respir Crit Care Med 2003;168:305](https://doi.org/10.1164/rccm.200208-876oc) |
+| pelvis | by CT, in mm: the inlet 6 % wider, the ischial spines 19 % further apart, the outlet 17 to 25 % wider, the arch under the symphysis 34 degrees more open, the height from the front of the crest to the sit bone 9 % less | [Int J Legal Med 2024;138:1381](https://pmc.ncbi.nlm.nih.gov/articles/PMC11164820/), [Sci Rep 2025;15:33800](https://pmc.ncbi.nlm.nih.gov/articles/PMC12484652/) |
+| bones | head of the femur 42 to 43 against 48 mm; size of the vertebral bodies | IJSS 2020; [Sci Rep 2025;15:20756](https://pmc.ncbi.nlm.nih.gov/articles/PMC12218285/) |
+| face | breadth between the angles of the jaw 0.929, of the forehead 0.941, of the nose 0.899, of the mouth 0.948, between the eyes 0.947; height from the root of the nose to the mouth 0.954, to the chin 0.935, skin of the upper lip 0.893, under the lower 0.877, red of the lips 0.99; depth from the ear to the root of the nose 0.939, under it 0.935, to the chin 0.919 | [Biol Sex Differ 2016;7:23](https://pmc.ncbi.nlm.nih.gov/articles/PMC4841054/) |
+| cheekbones, ears | breadth of the cheekbones 0.950; how far the ears stand out 0.892 | ANSUR II |
+| brow, chin | the brow stands out 6.3 against 7.6 mm over the nose; the chin is pointed in 82 % of women, square or round in 79 % of men | [Cureus 2026;18:e111376](https://pmc.ncbi.nlm.nih.gov/articles/PMC13395399/), [Medicina 2026;62:398](https://pmc.ncbi.nlm.nih.gov/articles/PMC12943783/) |
+| volume of the muscles | 0.60 above the hips, 0.67 below; of all their muscle women have a smaller share in the chest, a little smaller in deltoid and triceps, larger in the glutes | [J Appl Physiol 2000;89:81](https://doi.org/10.1152/jappl.2000.89.1.81), [J Appl Physiol 2026;140:1](https://doi.org/10.1152/japplphysiol.00772.2025) |
+| volume of single muscles | extensors of the forearm 0.59, quadriceps 0.64, hamstrings and adductors 0.72, calf 0.83, psoas 0.64, iliacus 0.77, gluteus medius 0.77; masseter 0.70, temporalis 0.74, medial pterygoid 0.61, lateral 0.67 | MRI and ultrasound of rowers, sprinters and untrained adults, the chewing muscles by MRI; the studies were not written down |
+
+## What the viewer goes by
+
+| What | Goes by | Source |
+|---|---|---|
+| grid of the floor | a line is never drawn thinner than a pixel but fainter, and crowded lines settle into their average | Ben Golus, [The Best Darn Grid Shader (Yet)](https://bgolus.medium.com/the-best-darn-grid-shader-yet-727f9278b9d8) |
+| shade in the hollows | each pixel looks round itself for what stands out in front of its surface | McGuire, Mara and Luebke, [Scalable Ambient Obscurance](https://diglib.eg.org/handle/10.2312/EGGH.HPG12.097-103), 2012 |
+| colour vision | what people without red or green cones see | [IEEE Trans Vis Comput Graph 2009;15:1291](https://doi.org/10.1109/tvcg.2009.113) |
+| from one pose to the next | the new pose counts at once and the rest of the way fades, along the course of a person's own reach | D. Bollo, [Inertialization](https://www.youtube.com/watch?v=BYyv4KTegJI), GDC 2018; [J Neurosci 1985;5:1688](https://doi.org/10.1523/jneurosci.05-07-01688.1985) |
+| when a wait shows a bar | up to a second a wait keeps the flow of thought; past it, it needs feedback | [Miller 1968](https://doi.org/10.1145/1476589.1476628), [Card, Robertson and Mackinlay 1991](https://doi.org/10.1145/108844.108874), Nielsen 1993 |
+| how the bar fills | one that gets faster towards the end is judged shorter; ribs that run back against it make it feel about 11 % shorter | [Harrison and others 2007](https://doi.org/10.1145/1294211.1294231), [Harrison, Yeo and Hudson 2010](https://doi.org/10.1145/1753326.1753556) |
