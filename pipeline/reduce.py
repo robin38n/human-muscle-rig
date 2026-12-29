@@ -6,7 +6,7 @@ from . import native, trace
 
 ROTATION_BOUND = 0.002  # degrees, per joint and frame
 TRANSLATION_BOUND = 1e-5  # metres, of the root and frame
-SHARE_BOUND = 2e-3  # of a shape's full size, some 0.02 mm of its largest move
+SHARE_BOUND = 3e-5  # of a shape, leaving room for the rounding of its moves and for other shapes on the same point
 
 
 def _angle(a, b):

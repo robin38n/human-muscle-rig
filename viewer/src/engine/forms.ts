@@ -13,7 +13,7 @@ interface Shaped {
   moves: Float32Array[];
 }
 
-const LEAST = 1e-4; // share of a shape below which nothing is moved again
+const LEAST = 1e-7; // shares are kept as single precision after a pose is worked out
 
 /**
  * How much of each of a region's shapes a pose takes, from the local rotations of its joints alone (docs/integration/shapes.md).
@@ -140,5 +140,8 @@ function taken(mesh: THREE.Mesh, at: number[]): Shaped {
   geometry.morphTargetsRelative = false;
   mesh.morphTargetInfluences = undefined;
   mesh.morphTargetDictionary = undefined;
-  return { geometry, at, vertices, rest: six(position.array, normal.array), moves: all.map(([p, n]) => six(p, n)) };
+  // The compressed file puts part of the move in its keyed weight. Here the driver supplies the unscaled share.
+  const scale = mesh.userData.shapeScale ?? 1;
+  const moves = all.map(([p, n]) => six(p, n).map((v) => v * scale));
+  return { geometry, at, vertices, rest: six(position.array, normal.array), moves };
 }

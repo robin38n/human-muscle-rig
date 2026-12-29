@@ -8,13 +8,19 @@ For an app that poses the figure itself: where arms and legs bend, skin weights 
 
 What of a layer has shapes is a part of its own beside the figure's mesh, one for each limb and side: `arm_r_muscles`, `leg_l_connective` and so on, each an entry of `layers[]` `with` the layer it is shown with, whose colour, cells and view modes it shares. Its `shapes` are the names of its morph targets, in their order. A structure in such a part names it as its `part`.
 
+Both GLBs with shapes need `KHR_mesh_quantization`. The compressed one also needs `EXT_meshopt_compression`. A reader of the plain file must read sparse accessors and the stride of each vertex attribute. Moves and turns are signed normalized shorts. The two can share the same list of point numbers. Normals at rest are signed normalized bytes or shorts, skin weights unsigned normalized shorts or floats.
+
+The two sides can share the points and moves of a limb. Add the moves and turns in the mesh's own units before skinning. Use the inverse bind matrices of **that mesh's skin**. They take its points to metres and can reflect them across the middle of the body. In USD use `primvars:skel:geomBindTransform`. The triangles and joints are already those of the right side or the left. Normalize the resulting normals.
+
 ## How much of each a pose takes
 
 `shapes[]` at the top of the metadata has an entry for each region and side: `names` of its shapes, the `joints` that drive it, and the numbers of a smooth function of those joints' local rotations alone. It is 0 in the rest pose. For each shape k
 
     c[k] = offset[k] + sum over the poses r of factors[r][k] * sqrt(width² + sum over the joints j of scale[j] * (1 - dot(q[j], poses[r][j])²))
 
-with `q[j]` the joint's local rotation as a unit quaternion x, y, z, w; `q` and `-q` give the same. The left side has an entry of its own. A shape may take less than 0 or a little more than 1; do not clamp it.
+with `q[j]` the joint's local rotation as a unit quaternion x, y, z, w. `q` and `-q` give the same. The left side has an entry of its own. Work in double precision until the sum is complete. A shape may take less than 0 or more than 1. Do not clamp it.
+
+Use the result directly in USD. In a GLB multiply it by the mesh's `extras.shapeScale` (1 if absent, `userData.shapeScale` in three.js). Only do this for a pose you set yourself. The weights keyed in a clip already include it.
 
 ```js
 function shares(shape, rotationOf) {                              // rotationOf(name) → [x, y, z, w]
@@ -35,7 +41,8 @@ for (const shape of meta.shapes) {
 }
 scene.traverse((o) => {
   if (!o.morphTargetDictionary) return;
-  for (const [name, k] of Object.entries(o.morphTargetDictionary)) o.morphTargetInfluences[k] = taken.get(name) ?? 0;
+  const scale = o.userData.shapeScale ?? 1;
+  for (const [name, k] of Object.entries(o.morphTargetDictionary)) o.morphTargetInfluences[k] = (taken.get(name) ?? 0) * scale;
 });
 ```
 

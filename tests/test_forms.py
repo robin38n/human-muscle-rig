@@ -1,5 +1,6 @@
 """The shapes beside the skin weights: how much of each a pose takes, on both sides of the body, and in the files."""
 
+import dataclasses
 import types
 
 import numpy as np
@@ -131,6 +132,43 @@ def test_each_limb_lies_apart_with_the_shapes_it_needs():
     assert [pack.layer_of(name) for name in layers] == [None, "muscles", "muscles"]
 
 
+def test_mirrored_shapes_share_their_bytes_but_have_their_own_binds_and_weights(tmp_path):
+    from tests.shapes import INFO
+
+    sk = skeleton()
+    right = pack._limbs(shaped(sk).layers)
+    arm = right["arm_r_muscles"]
+    arm.shapes[0, 0, :3] = [0.09, 0, 0]
+    arm.shapes[0, 0, 3:] = [0, 0, -2]
+    flip = np.array([-1, 1, 1], np.float32)
+    right["arm_l_muscles"] = dataclasses.replace(
+        arm,
+        name="arm_l_muscles",
+        V=arm.V * flip,
+        N=arm.N * flip,
+        shapes=arm.shapes * np.tile(flip, 2),
+        drive=right["arm_l_muscles"].drive,
+        F=arm.F[:, [0, 2, 1]],
+        joints=sk.mirror[arm.joints],
+    )
+    path = tmp_path / "pair.glb"
+    export_glb.write(path, model.Model(sk, right), [], INFO)
+    g, read = files.read_glb(path)
+    _, (_, a), (_, b) = files.glb_parts(g)
+    assert a["targets"] == b["targets"]
+    assert g["meshes"][1]["extras"]["targetNames"] != g["meshes"][2]["extras"]["targetNames"]
+    assert np.array_equal(files.glb_bind(g, read, a) * flip, files.glb_bind(g, read, b))
+    for t in a["targets"]:
+        pos, normal = (g["accessors"][t[key]] for key in ("POSITION", "NORMAL"))
+        assert pos["sparse"]["indices"] == normal["sparse"]["indices"]
+        assert pos["normalized"] and normal["normalized"]
+        assert pos["componentType"] == normal["componentType"] == export_glb.SHORT
+    target = a["targets"][0]
+    assert np.isclose(read(target["POSITION"])[0, 0], 1)
+    assert np.isclose(read(target["NORMAL"])[0, 2] * 0.09 * pack.UNITS, -2, atol=5e-5)
+    assert np.isclose(arm.shapes[0, 0, 0], 0.09)  # writing a file does not change the model
+
+
 def test_a_glb_holds_the_shapes_so_that_a_player_poses_them_as_the_model_does(tmp_path):
     """Specification 4.2: after shapes and turned joints at most 0.01 mm off."""
     sk = skeleton()
@@ -163,6 +201,8 @@ def test_a_glb_holds_the_shapes_so_that_a_player_poses_them_as_the_model_does(tm
             for k, target in enumerate(parts[name].get("targets", ())):
                 move = accessor(target["POSITION"])
                 V, left = V + shares[name][f, k] * move, left + np.linalg.norm(move, axis=1).max() * reduce.SHARE_BOUND
+            bind = files.glb_bind(gltf, accessor, parts[name])
+            V, left = V @ bind, left * np.linalg.norm(bind[0])
             got = pose.skin(V, accessor(attributes["JOINTS_0"]), accessor(attributes["WEIGHTS_0"]), matrices)
             off = np.linalg.norm(got - pose.skinned(layer, matrices), axis=1).max()
             assert off < 1e-5 + (f not in (0, 60)) * left

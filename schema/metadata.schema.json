@@ -414,7 +414,7 @@
         "cells": {"$ref": "#/$defs/cellRange"},
         "moreCells": {"description": "Further ranges of cells of the layer, each first and last, beside `cells`.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/cellRange"}},
         "with": {"description": "Shown with this layer, not one of those to choose from: a part of the face or of a limb with its layer.", "$ref": "#/$defs/id"},
-        "shapes": {"description": "The names of its morph targets (glTF) and blend shapes (USD), in their order; `shapes` at the top says how much of each a pose takes.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+        "shapes": {"description": "The names of its morph targets (glTF) and blend shapes (USD), in their order. `shapes` at the top says how much of each a pose takes; in glTF multiply that by the mesh's extras.shapeScale (1 if absent), which the keys of the clips include. Moves and turns are added before the part's own inverse binds (USD: geomBindTransform), which can reflect the limb.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
         "triangles": {"type": "integer"}
       }
     },

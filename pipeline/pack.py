@@ -10,7 +10,9 @@ import numpy as np
 
 from . import catalog, forms, model
 
-FACE = "face_"
+FACE = "face_"  # before the name of a layer: the part of it that lies in the face's file
+UNITS = 32  # per metre in a GLB limb's bind space, so a signed short spans steps of about a micrometre
+STILL = 3e-6  # metres below which a shape leaves a point where it is
 
 
 def _part(layer, mine, name):
@@ -44,10 +46,57 @@ def _limbs(layers):
     return {**out, **apart}
 
 
+def scaled(m):
+    """Keep both the move and the turn in [-1, 1] in the GLB. The same share multiplies both, in every part that
+    uses a shape. Put its scale in the function of the pose, so clips and apps use the same numbers in both formats.
+    """
+    parts = {
+        name: dataclasses.replace(layer, shapes=layer.shapes.copy())
+        for name, layer in m.layers.items()
+        if layer.shapes is not None
+    }
+    sizes = {}
+    for part in parts.values():
+        moves = part.shapes
+        moves[np.linalg.norm(moves[:, :, :3], axis=2) <= STILL] = 0
+        largest = np.abs(moves).max(axis=0)
+        needed = np.maximum(UNITS * largest[:, :3].max(1), largest[:, 3:].max(1))
+        for name, size in zip(part.drive.names, needed):
+            sizes[name] = max(sizes.get(name, 1.0), float(size))
+
+    def scaled(form):
+        scale = np.array([sizes[name] for name in form.names])
+        return dataclasses.replace(form, offset=form.offset * scale, factors=form.factors * scale)
+
+    for part in parts.values():
+        part.shapes /= np.array([sizes[name] for name in part.drive.names], np.float32)[:, None]
+        part.drive = forms.Forms([scaled(form) for form in part.drive.forms])
+    return dataclasses.replace(m, layers=m.layers | parts)
+
+
 def layer_of(name):
     """The layer that a part of a file is shown with, None for a layer itself."""
     limb = next((limb for limb in forms.limbs()[1:] if name.startswith(f"{limb}_")), None)
     return name[len(limb) + 1 :] if limb else catalog.SHOWN_WITH.get(name)
+
+
+def bind_space(layer, layers):
+    """The surface to store and whether its bind reflects x. Equal moves on the two sides can share the same bytes,
+    while indices of triangles and joints, palette cells and how much of a shape a clip takes stay each side's own.
+    """
+    if layer.shapes is not None and "_l_" in layer.name:
+        right = layers.get(layer.name.replace("_l_", "_r_"))
+        flip = np.array([-1, 1, 1], np.float32)
+        if (
+            right is not None
+            and right.shapes is not None
+            and right.shapes.shape == layer.shapes.shape
+            and np.array_equal(right.V * flip, layer.V)
+            and np.allclose(right.N * flip, layer.N, atol=1e-6, rtol=0)
+            and np.allclose(right.shapes * np.tile(flip, 2), layer.shapes, atol=1e-12, rtol=0)
+        ):
+            return right, True
+    return layer, False
 
 
 def of_face(instances):

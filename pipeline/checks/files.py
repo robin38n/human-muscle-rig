@@ -42,7 +42,10 @@ def read_glb(path):
         a = gltf["accessors"][index]
         width = WIDTH[a["type"]]
         if "bufferView" in a:
-            array = read(a["bufferView"], a.get("byteOffset", 0), a["componentType"], a["count"] * width)
+            view, kind = gltf["bufferViews"][a["bufferView"]], a["componentType"]
+            stride = view["byteStride"] // np.dtype(COMPONENT[kind]).itemsize if "byteStride" in view else width
+            array = read(a["bufferView"], a.get("byteOffset", 0), kind, a["count"] * stride)
+            array = array.reshape(-1, stride)[:, :width]
         else:  # nothing but 0 where nothing else is said
             array = np.zeros(a["count"] * width, COMPONENT[a["componentType"]])
         array = array.reshape(a["count"], width)
@@ -51,6 +54,8 @@ def read_glb(path):
             rows = read(at["bufferView"], at.get("byteOffset", 0), at["componentType"], some["count"])
             found = read(values["bufferView"], values.get("byteOffset", 0), a["componentType"], some["count"] * width)
             array[rows.astype(np.int64)] = found.reshape(-1, width)
+        if a.get("normalized"):
+            array = np.maximum(array.astype(float) / np.iinfo(array.dtype).max, -1.0)
         return array if width > 1 else array[:, 0]
 
     return gltf, accessor
@@ -62,6 +67,13 @@ def glb_parts(gltf):
     first, *beside = gltf["meshes"]
     layers = [(p["extras"]["layer"], p) for p in first["primitives"]]
     return layers + [(mesh["name"], p) for mesh in beside for p in mesh["primitives"]]
+
+
+def glb_bind(gltf, accessor, primitive):
+    """Linear part of the mesh's bind in the figure, including its units and any reflection (row vectors)."""
+    mesh = next(i for i, m in enumerate(gltf["meshes"]) if primitive in m["primitives"])
+    skin = next(n["skin"] for n in gltf["nodes"] if n.get("mesh") == mesh)
+    return accessor(gltf["skins"][skin]["inverseBindMatrices"])[0].reshape(4, 4)[:3, :3]
 
 
 def glb_shares(path):
@@ -232,9 +244,21 @@ def check_budgets(variant="full"):
 
 def check_usd_checker():
     tool = shutil.which("usdchecker")
+    figures = [DIST / path for key, path in FILES[variant].items() if key.startswith("usdz")]  # the lighter has two
+    more = with_full("usdz") if variant == "full" else []
+    paths = [*figures, *more]
     if not tool:
-        return None, "usdchecker not installed (macOS only)"
-    paths = [DIST / FILES["full"]["usdz"], *with_full("usdz")]
+        from pxr import Usd, UsdValidation
+
+        checks = UsdValidation.ValidationRegistry().GetOrLoadAllValidators()
+        context = UsdValidation.ValidationContext(checks)
+        problems = []
+        for path in paths:
+            for error in context.Validate(Usd.Stage.Open(str(path))):
+                problems.append(f"{path.name}: {error.GetErrorAsString()}")
+        return not problems, "; ".join(problems) or (
+            f"{len(checks)} OpenUSD validators on {len(paths)} files (usdchecker --arkit unavailable)"
+        )
     results = parallel.tmap(
         lambda path: subprocess.run([tool, "--arkit", str(path)], capture_output=True, text=True), paths
     )
@@ -376,7 +400,9 @@ def _cells_in(meta, key, layer):
 
 
 def _beside(meta, key):
-    from pxr import Usd, UsdGeom
+    """(what the GLB of `face` or `complete` holds, {layer id: {attribute or "F": array}}, and what is wrong
+    with it and its USDZ): its parts, joints, weights and cells as the metadata says, the same points in both files."""
+    from pxr import Usd, UsdGeom, UsdSkel
 
     entry, layers, problems = meta[key], _layers(meta, key), []
     gltf, accessor = read_glb(DIST / entry["files"]["glb"])
@@ -387,6 +413,8 @@ def _beside(meta, key):
     }
     if list(parts) != [layer["id"] for layer in layers]:
         return {}, [f"its parts {list(parts)} differ from the metadata"]
+    for name, primitive in glb_parts(gltf):
+        parts[name]["POSITION"] = parts[name]["POSITION"] @ glb_bind(gltf, accessor, primitive)
     if [gltf["nodes"][j]["name"] for j in gltf["skins"][0]["joints"]] != [j["name"] for j in meta["joints"]]:
         problems.append("its joints differ from the full model's")
     stage = Usd.Stage.Open(str(DIST / entry["files"]["usdz"]))
@@ -403,6 +431,9 @@ def _beside(meta, key):
         if not mesh or {mesh.GetDoubleSidedAttr().Get(), sided[name]} != {layer.get("doubleSided", False)}:
             problems.append(f"{name}: not drawn from the sides the metadata says")
         points = np.array(mesh.GetPointsAttr().Get() or []) if mesh else np.zeros(0)
+        if mesh:
+            bind = np.array(UsdSkel.BindingAPI(mesh.GetPrim()).GetGeomBindTransformAttr().Get())
+            points = points @ bind[:3, :3] + bind[3, :3]
         if points.shape != part["POSITION"].shape or np.abs(points - part["POSITION"]).max() > 1e-6:
             problems.append(f"{name}: the USDZ's points differ")
     return parts, problems
@@ -424,7 +455,10 @@ def check_beside():
         return False, "; ".join(problems)
     gltf, accessor = read_glb(DIST / meta["files"]["glb"])
     figure = {
-        part: {"POSITION": accessor(p["attributes"]["POSITION"]), "F": accessor(p["indices"]).reshape(-1, 3)}
+        part: {
+            "POSITION": accessor(p["attributes"]["POSITION"]) @ glb_bind(gltf, accessor, p),
+            "F": accessor(p["indices"]).reshape(-1, 3),
+        }
         for part, p in glb_parts(gltf)
     }
     sets = figure.values(), held["face"].values(), [figure["shell"]], held["complete"].values()

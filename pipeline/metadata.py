@@ -160,10 +160,11 @@ def _shapes(shapes):
             "names": form.names,
             "joints": form.joints,
             "width": form.width,
-            "scale": pose.rounded(form.scale),
-            "poses": [[pose.rounded(q) for q in turns] for turns in form.poses],
-            "offset": pose.rounded(form.offset),
-            "factors": [pose.rounded(row) for row in form.factors],
+            # Neighbouring poses can have large factors of opposite sign. Rounding their rotations spoils the sum.
+            "scale": form.scale.tolist(),
+            "poses": form.poses.tolist(),
+            "offset": form.offset.tolist(),
+            "factors": form.factors.tolist(),
         }
         for form in shapes.forms
     ]
@@ -224,6 +225,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
         for name in motion.public
     }
     width = catalog.PALETTE_CELLS * model.CELL_PX
+    figure = release.figure if release else m
     data = {
         "name": info["name"],
         **({"body": BODY} if CARRIED else {}),
@@ -244,8 +246,8 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
             "isolateShadeMin": model.ISOLATE_SHADE_MIN,
             "uv": "glTF: u = (cell + 0.5) / cells, v = (0.5 + shade * (rows - 1)) / rows; USD: v flipped (1 - v)",
         },
-        "layers": _layers(release.figure if release else m),
-        **({"shapes": _shapes(shapes)} if (shapes := model.shapes_of(m)) else {}),
+        "layers": _layers(figure),
+        **({"shapes": _shapes(shapes)} if (shapes := model.shapes_of(pack.scaled(figure))) else {}),
         "structures": structures,
         "groups": [
             {

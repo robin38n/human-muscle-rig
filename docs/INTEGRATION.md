@@ -10,7 +10,7 @@ Metres, +Y up, +Z is the figure's front, +X its left. The rest pose is the anato
 
 A release has two archives for each body: `human-muscle-rig-male-<version>.zip` with the figure and its smooth head, and `human-muscle-rig-male-head-muscles-<version>.zip` with the figure that has the muscles of its head, `complete` below, and its face. The female ones have `female` in their names. The figure is attached by itself too, as `human-muscle-rig.male.glb` and `.usdz` (in the archive `human-muscle-rig.glb`, without the body). The lighter model lies beside the figure alone; clips, equipment and metadata are in both.
 
-One flat folder, every name beginning with `human-muscle-rig` (`…` below). Take one format of each: the compressed GLB for web and Android (needs `EXT_meshopt_compression` and `KHR_mesh_quantization`), the plain GLB for a loader without them, the USDZ for RealityKit and AR Quick Look.
+One flat folder, every name beginning with `human-muscle-rig` (`…` below). Take one format of each: the compressed GLB for web and Android (needs `EXT_meshopt_compression` and `KHR_mesh_quantization`), the plain GLB for a loader without the first (a figure with [shapes](integration/shapes.md) needs the second there too), the USDZ for RealityKit and AR Quick Look.
 
 | File | What it holds | `.glb` | `.meshopt.glb` | `.usdz` | Triangles |
 |---|---|---|---|---|---|

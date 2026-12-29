@@ -1,8 +1,7 @@
 """Write the model as a binary glTF 2.0 file (GLB), byte for byte reproducible.
 
 One skinned mesh with a primitive per layer, a mesh of its own for each part that has shapes (forms.py) as morph
-targets, one skin for all, one animation per clip and the default palette as the only texture. Nothing in here depends
-on Blender.
+targets, one skeleton for all, one animation per clip and the default palette as the only texture.
 """
 
 import io
@@ -16,6 +15,7 @@ from . import model as model_module
 from . import pack, reduce
 
 FLOAT, UBYTE, USHORT, UINT = 5126, 5121, 5123, 5125
+BYTE, SHORT = 5120, 5122
 ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER = 34962, 34963
 LINEAR, CLAMP = 9729, 33071
 LAYER_PRIM = {"muscles": "Muscles", "bones": "Bones", "connective": "Connective", "shell": "Shell", "body": "Body",
@@ -67,21 +67,26 @@ class _Buffer:
         self.accessors.append(accessor)
         return len(self.accessors) - 1
 
-    def sparse(self, moves, least=0.0):
-        """An accessor (n, 3) of floats that stores nothing where nothing moves by more than `least`: it is 0 there."""
-        some = np.flatnonzero(np.abs(moves).max(axis=1) > least)
-        moves = np.ascontiguousarray(moves[some], "<f4")
-        accessor = {"componentType": FLOAT, "count": 0, "type": "VEC3"}
-        if len(some):
-            short = some[-1] < SHORT_INDICES - 1
+    def normalized(self, array, component, kind):
+        index = self.accessor(array, component, kind, ARRAY_BUFFER)
+        self.accessors[index]["normalized"] = True
+        if kind == "VEC3":  # vertex attributes start on four-byte boundaries
+            self.views[-1]["byteStride"] = array.strides[0]
+        return index
+
+    def sparse(self, values, count, indices, bounds=False):
+        """A move or a turn, zero except at the same points for both. Bounds are of the integers as stored."""
+        accessor = {"componentType": SHORT, "normalized": True, "count": count, "type": "VEC3"}
+        if len(values):
             accessor["sparse"] = {
-                "count": len(some),
-                "indices": {"bufferView": self.view(some.astype("<u2" if short else "<u4").tobytes()), "byteOffset": 0,
-                            "componentType": USHORT if short else UINT},
-                "values": {"bufferView": self.view(moves.tobytes()), "byteOffset": 0},
-            }  # fmt: skip
-        low, high = (f(np.zeros(3), f.reduce(moves, axis=0, initial=0)) for f in (np.minimum, np.maximum))
-        accessor["min"], accessor["max"] = ([float(np.float32(v)) for v in side] for side in (low, high))
+                "count": len(values),
+                "indices": indices,
+                "values": {"bufferView": self.view(values.tobytes())},
+            }
+        if bounds:
+            extra = {"initial": 0} if len(values) < count else {}
+            accessor["min"] = values.min(0, **extra).tolist()
+            accessor["max"] = values.max(0, **extra).tolist()
         self.accessors.append(accessor)
         return len(self.accessors) - 1
 
@@ -105,19 +110,43 @@ class _Buffer:
                 accessor["bufferView"] = view
 
 
-STILL = 3e-6  # metres below which a shape leaves a point where it is
-
-
 def _targets(buf, layer):
     """The morph targets of a part: each shape's moves of the points and turns of the normals."""
     out = []
-    for k in range(layer.shapes.shape[1]):
-        moves = np.where(np.linalg.norm(layer.shapes[:, k, :3], axis=1, keepdims=True) > STILL, layer.shapes[:, k], 0)
-        target = {"POSITION": buf.sparse(moves[:, :3]), "NORMAL": buf.sparse(moves[:, 3:], 1e-3)}
-        for index in target.values():
-            buf.accessors[index]["count"] = len(layer.V)
-        out.append(target)
+    for moves in layer.shapes.transpose(1, 0, 2):
+        some = np.flatnonzero(moves.any(axis=1))
+        indices = None
+        if len(some):
+            short = some[-1] < SHORT_INDICES - 1
+            indices = {"componentType": USHORT if short else UINT,
+                       "bufferView": buf.view(some.astype("<u2" if short else "<u4").tobytes())}  # fmt: skip
+        points = np.rint(moves[some, :3] * (32767 * pack.UNITS)).astype("<i2")
+        normals = np.rint(moves[some, 3:] * 32767).astype("<i2")
+        out.append({"POSITION": buf.sparse(points, len(moves), indices, bounds=True),
+                    "NORMAL": buf.sparse(normals, len(moves), indices)})  # fmt: skip
     return out
+
+
+def _weights(layer, sk):
+    """Round to 16 bits, giving the last units to the largest remainders so the sum stays exactly one."""
+    weights = layer.weights
+    scaled = weights.astype(float) * 65535
+    counts = scaled.astype("<u2")
+    order = np.argsort(np.argsort(counts - scaled, axis=1), axis=1)
+    counts += order < 65535 - counts.sum(axis=1, keepdims=True)
+    # A small change of weight can still move a point a long way if the joint is far from it.
+    reach = np.linalg.norm(layer.V[:, None] - sk.positions[layer.joints], axis=2)
+    if (reach * np.abs(counts / 65535 - weights)).sum(1).max() > 1e-5:
+        return weights
+    return counts
+
+
+def _normals(buf, layer):
+    # Where several shapes turn a normal almost back on itself, the direction needs the finer steps.
+    limb = layer.shapes is not None
+    normals = np.zeros((len(layer.N), 4), "<i2" if limb else "i1")
+    normals[:, :3] = np.rint(layer.N * (32767 if limb else 127))
+    return buf.normalized(normals, SHORT if limb else BYTE, "VEC3")
 
 
 def _animation(buf, sk, clip, shaped=()):
@@ -173,6 +202,11 @@ def _asset(info):
 
 
 def write(path, m, clips, info):
+    """Write the GLB.
+
+    clips: [{"name", "times", "rotations" (F, J, 4), "root_translation" (F, 3)}]; info: asset metadata.
+    """
+    m = pack.scaled(m)
     sk = m.skeleton
     buf = _Buffer()
     n_joints = len(sk.names)
@@ -188,16 +222,35 @@ def write(path, m, clips, info):
     nodes.append({"name": info["name"], "mesh": 0, "skin": 0})
 
     primitives, materials, beside, shaped = [], [], [], []
+    surfaces, binds = {}, [(1, False)]  # units per metre and reflection of each skin, the figure's own first
+    quantized = any(layer.shapes is not None for layer in m.layers.values())
+
     joint_type = UBYTE if n_joints <= 256 else USHORT
     for name, layer in m.layers.items():
+        surface, reflected = pack.bind_space(layer, m.layers)
+        units = pack.UNITS if layer.shapes is not None else 1
+        if surface.name not in surfaces:
+            surfaces[surface.name] = (
+                buf.accessor((surface.V * units).astype("<f4"), FLOAT, "VEC3", ARRAY_BUFFER, bounds=True),
+                _normals(buf, surface)
+                if quantized
+                else buf.accessor(surface.N.astype("<f4"), FLOAT, "VEC3", ARRAY_BUFFER),
+                _targets(buf, surface) if surface.shapes is not None else None,
+            )
+        position, normal, targets = surfaces[surface.name]
+        weights = _weights(layer, sk) if quantized else layer.weights
+        shorts = weights.dtype == np.uint16
+        joints = np.where(weights, layer.joints, 0) if shorts else layer.joints
         attributes = {
-            "POSITION": buf.accessor(layer.V.astype("<f4"), FLOAT, "VEC3", ARRAY_BUFFER, bounds=True),
-            "NORMAL": buf.accessor(layer.N.astype("<f4"), FLOAT, "VEC3", ARRAY_BUFFER),
+            "POSITION": position,
+            "NORMAL": normal,
             "TEXCOORD_0": buf.accessor(layer.UV.astype("<f4"), FLOAT, "VEC2", ARRAY_BUFFER),
             "JOINTS_0": buf.accessor(
-                layer.joints.astype("u1" if joint_type == UBYTE else "<u2"), joint_type, "VEC4", ARRAY_BUFFER
+                joints.astype("u1" if joint_type == UBYTE else "<u2"), joint_type, "VEC4", ARRAY_BUFFER
             ),
-            "WEIGHTS_0": buf.accessor(layer.weights.astype("<f4"), FLOAT, "VEC4", ARRAY_BUFFER),
+            "WEIGHTS_0": buf.normalized(weights, USHORT, "VEC4")
+            if shorts
+            else buf.accessor(weights.astype("<f4"), FLOAT, "VEC4", ARRAY_BUFFER),
         }
         short = len(layer.V) < SHORT_INDICES
         indices = layer.F.astype("<u2" if short else "<u4").reshape(-1)
@@ -210,9 +263,11 @@ def write(path, m, clips, info):
         if layer.shapes is None:
             primitives.append(primitive)
         else:  # its targets are for it alone, and all primitives of a mesh have the same ones
-            primitive |= {"targets": _targets(buf, layer), "extras": {"layer": pack.layer_of(name) or name}}
+            primitive |= {"targets": targets, "extras": {"layer": pack.layer_of(name) or name}}
             shaped.append((len(nodes), layer.drive))
-            nodes.append({"name": name, "mesh": 1 + len(beside), "skin": 0})
+            if (units, reflected) not in binds:
+                binds.append((units, reflected))
+            nodes.append({"name": name, "mesh": 1 + len(beside), "skin": binds.index((units, reflected))})
             beside.append({"name": name, "primitives": [primitive], "weights": [0.0] * layer.shapes.shape[1],
                            "extras": {"targetNames": layer.drive.names}})  # fmt: skip
         materials.append(
@@ -227,13 +282,15 @@ def write(path, m, clips, info):
             }
         )
 
-    inverse_bind = np.tile(np.eye(4, dtype="<f4"), (n_joints, 1, 1))
-    inverse_bind[:, 3, :3] = -sk.positions
-    skin = {
-        "joints": list(range(n_joints)),
-        "skeleton": 0,
-        "inverseBindMatrices": buf.accessor(inverse_bind, FLOAT, "MAT4"),
-    }
+    skins = []
+    for units, reflected in binds:  # a skinned node's transform places nothing: these take its points to joint space
+        inverse = np.tile(np.eye(4, dtype="<f4"), (n_joints, 1, 1))
+        inverse[:, :3, :3] /= units
+        if reflected:
+            inverse[:, 0, 0] *= -1
+        inverse[:, 3, :3] = -sk.positions  # column-major storage: translation in the last row of the array
+        skins.append({"joints": list(range(n_joints)), "skeleton": 0,
+                      "inverseBindMatrices": buf.accessor(inverse, FLOAT, "MAT4")})  # fmt: skip
 
     animations = [_animation(buf, sk, clip, shaped) for clip in clips]
     buf.flush()
@@ -245,7 +302,7 @@ def write(path, m, clips, info):
         "scenes": [{"name": info["name"], "nodes": [0, *range(mesh_node, len(nodes))]}],
         "nodes": nodes,
         "meshes": [{"name": info["name"], "primitives": primitives}, *beside],
-        "skins": [skin],
+        "skins": skins,
         "materials": materials,
         "textures": [{"sampler": 0, "source": 0, "name": "palette"}],
         "samplers": [{"magFilter": LINEAR, "minFilter": LINEAR, "wrapS": CLAMP, "wrapT": CLAMP}],
@@ -255,6 +312,8 @@ def write(path, m, clips, info):
         "accessors": buf.accessors,
         "buffers": [{"byteLength": 0}],
     }
+    if shaped:
+        gltf["extensionsUsed"] = gltf["extensionsRequired"] = ["KHR_mesh_quantization"]
     if not animations:
         del gltf["animations"]
     return _save(path, gltf, buf)
