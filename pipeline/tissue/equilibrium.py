@@ -60,9 +60,10 @@ WORTH, SHORT = 0.25, 0.9
 # times as hard as at the place that was asked for it is drawn out of a bone on the way: flesh that gives needs little,
 # and with a tenth a place on the way of the knee took 15 steps instead of 5
 LEAD = 0.002
-# share of the longest step below which flesh that gives bars the way, how many steps one after the other that is borne
-# before it is let go past the bones, and metres round that place within which it is (System._let_by). Mostly the way is
-# free again after a few: let by at once, the end of subscapularis stayed caught in the humerus at 45 degrees
+# share of the longest step by which a way has to get on in so many steps, or what is caught between the bones bars it:
+# then all comes nearly to rest first, with the bones held, and what still bars the way after that is let go past them,
+# so many metres round that place (System._let_by). Without that rest the lower end of the shoulder blade crept on over
+# the seventh rib by hundredths of a degree for half an hour, and what was let by at once stayed caught in the humerus
 CREEPS, PATIENCE, ROUND = 1 / 32, 6, 0.008
 STEADY = 1.0  # times the matrix's shear stiffness that flesh which gives has on the way (System._steadied)
 STRIDE = 0.004  # metres that a node goes at most in one Newton step
@@ -109,10 +110,11 @@ COST = 0.003, 8e-6, 1 / 1.2e11
 # times the pressure of the contact (CONTACT): what bars the way under so much is crushed, to some 3 % of its reach, and
 # `follow` may give it up; a pair that only comes near fast asks for smaller steps
 CRUSHED = 30.0
-# times at most that tissue is drawn on out of a bone at a place that was asked for (`expel`), each so much harder, that
-# all comes to rest after that, as what met the bone again may have to be drawn once more, and rounds without any
-# progress after which it is left
-DRAWN, HARDER, LAST, STUCK = 14, 2.0, 3, 3
+# times at most that tissue is drawn on out of a bone at a place that was asked for (`expel`), each so much harder and
+# how hard at most, that all comes to rest after that, as what met the bone again may have to be drawn once more, and
+# rounds without any progress after which it is left. As long as something is caught only that is progress: faces beside
+# it came back round after round, until it was drawn 16000 times as hard and no rest was found
+DRAWN, HARDER, HARDEST, LAST, STUCK = 14, 2.0, 128.0, 3, 3
 # steps of such a round while something still passes through a bone in the open, and how much one without progress
 # counts: the planes that it is drawn to are of use only near where they were laid, and drawn harder and harder it comes
 # out in eight rounds of six steps, but in none of fifty
@@ -1103,7 +1105,7 @@ class System:
             return
         self._hold(self._held_at(x, P))
         # how often a shorter way was tried from here, and how often it has been eased (EASES); one more for rest
-        state, tries, eased, creeps = None, 0, EASES + 1, 0
+        state, tries, eased, trail, soothed = None, 0, EASES + 1, [], None
         while ends:
             step = min(step, most)
             ahead = s + sign * min(step, abs(ends[0] - s))
@@ -1137,15 +1139,23 @@ class System:
                     best = move, D, share
                 if share >= 1:
                     break
-            # before the end every step is short: there only one that hardly gets on is barred
-            barred = best[2] < (WORTH if abs(ends[0] - s) < CREEPS * most else 1)
-            barred &= best[2] * abs(ahead - s) < CREEPS * most
-            creeps = creeps + 1 if barred else 0
-            if shut and creeps > PATIENCE:
-                if self._let_by(x, P, *best[:2], bow, shut(T1, "parted"), shut(T1, "tight")):
-                    self.cover(bare)
-                    step, state, creeps = max(step, CREEPS * most), None, 0
+            trail = [*trail[-PATIENCE:], s]
+            slow = min(CREEPS * most, WORTH * abs(ends[0] - trail[0]))  # before the end every step is short
+            if shut and len(trail) > PATIENCE and abs(s - trail[0]) < slow:
+                self.cover(bare)
+                step, state, trail = max(step, CREEPS * most), None, []
+                if soothed is not None and abs(s - soothed) < CREEPS * most:
+                    self._let_by(x, P, *best[:2], bow, shut(T1, "parted"), shut(T1, "tight"))
+                    soothed = None
                     continue
+                # with the bones held most of what is caught between them gets out of the way by itself
+                pressures, soothed = self.pressures, s
+                y, report = self.settle(x, T, s, AFTER, *NEARLY)
+                if report.settled:
+                    x, P = y, self.points(y, T)
+                else:
+                    self._hold(pressures)
+                continue
             move, D, share = best
             if WORTH <= best[2] < 1:  # as far as that goes, a little less far: nothing new is asked
                 near = s + sign * SHORT * best[2] * abs(ahead - s)
@@ -1345,7 +1355,8 @@ class System:
         """(x, Report) at rest at a place that was asked for, once nothing passes through a face of a bone that is not
         `closed` (f,), but beside those that are, and each of them is met again. As long as something is drawn out of a
         bone or a face comes back all comes nearly to rest, the drawing harder each time, and then altogether. What does
-        not come out in DRAWN rounds, or in STUCK none of it, is left where it is, for the judge to find."""
+        not come out in DRAWN rounds, or in STUCK none of it, is left where it is, drawn no harder than at first, for
+        the judge to find."""
         briefly, nearly, strictly = (BRIEF, *NEARLY, load), (AFTER, *NEARLY, load), (AFTER, FORCE, MOVE, load)
         times, how, rounds, tries, least, idle = 1.0, nearly, 0, 0, None, 0
         if self.by:
@@ -1354,7 +1365,7 @@ class System:
             P = self.points(x, T)
             goes_on = self.uncover(closed, P) or self.through > 0
             self._draw_out(P, closed, times)
-            left = self.through, int((self.on.bare & ~closed).sum())
+            left = self.through, int((self.on.bare & ~closed).sum()) if not self.through else 0
             least, idle = (
                 (left, 0) if least is None or left < least else (least, idle + (LESS if how is briefly else 1))
             )
@@ -1364,12 +1375,15 @@ class System:
                 how = briefly if self.through else nearly
             if rounds >= DRAWN or idle >= STUCK or not goes_on and (rounds or not left[1]):
                 how = strictly
+                if self.through and times > 1:
+                    times = 1.0
+                    self._draw_out(P, closed)
             x, report = self.settle(x, T, at, *how)
             if not report.settled and (how is not briefly or report.steps < BRIEF):
                 break
             rounds, tries = rounds + 1, tries + (how is strictly)
             # a tendon drawn tight over the bone asks for more than the first; once out the contact holds it
-            times = times * HARDER if self.through else 1.0
+            times = min(times * HARDER, HARDEST) if self.through else 1.0
         return x, report
 
     def _give_up(self, at, P, D, bow, least):
