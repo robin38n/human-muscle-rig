@@ -21,13 +21,22 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
             log(f"{name}: {sum(place.reached for place in found.values())} of {len(found)} places reached")
         log(f"worked out in {time.perf_counter() - begin:.0f}s")
     checked = {} if "judge" in steps and "fit" in steps else None
+    failed, proofs = [], 0
     for name in regions:
         if "judge" in steps:
-            judge.table(name, log, checked)
+            rows = judge.table(name, log, checked)
+            if not rows or any(judge.passes(row) for row in rows):
+                failed.append(f"{name} judge")
         if "bench" in steps:
             bench(name, log)
         for angles in anatomy.table()["regions"][name].get("prove", ()) if "prove" in steps else ():
-            prove.prove(name, angles, log)
+            results = prove.prove(name, angles, log)
+            proofs += len(results)
+            failed.extend(f"{name} {angles} {key}" for key, row in results.items() if not row["holds"])
+    if "prove" in steps and not proofs:
+        failed.append("no proof poses in these regions")
+    if failed:
+        raise SystemExit(f"tissue checks failed: {', '.join(failed)}")
     if "fit" in steps:
         from .. import model
 
