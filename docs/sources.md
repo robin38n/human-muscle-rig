@@ -39,10 +39,13 @@ Blender (through the `bpy` module, GPL), OpenUSD (`usd-core`), glTF-Validator an
 
 A built viewer redistributes three.js, Svelte, clsx and the icons (MIT, ISC, Feather MIT), with their notices in its `licenses.md`; the typeface IBM Plex Sans (SIL OFL 1.1), with `assets/IBM-Plex-Sans-LICENSE.txt`; and meshoptimizer's decoder, which three.js bundles (MIT), with `assets/meshoptimizer-LICENSE.txt`.
 
+## Papers
+
+The papers from here on are references: they say where a number comes from, so that anyone can check it. None of their text, tables or pictures is used, only measured values, facts of anatomy, methods and formulas. Copyright doesn't cover these, so a paper's licence puts no terms on the model. What is taken over under a licence stands in [NOTICE.md](../NOTICE.md).
+
 ## The lines of the muscles
 
-What `rig/muscles.yaml` goes by. The places are on the model's own muscles and bones, chosen within the breadth of each muscle so that it pulls the way anatomy describes and about as far from the joint as measured. The forces of two published models are taken over, changed as the table says, and their licences stand there. Of all other papers here only single measured numbers are used, none of their text, tables or pictures.
-
+What `rig/muscles.yaml` goes by. The places are on the model's own muscles and bones, chosen within the breadth of each muscle so that it pulls the way anatomy describes and about as far from the joint as measured. The forces of two published models are taken over, changed as the table says, and their licences stand there.
 | Where | Measured | Source |
 |---|---|---|
 | strength at hip, knee and ankle | the greatest forces in a model of young adults, brought down where a joint would turn harder than a young man's | [IEEE Trans Biomed Eng 2016;63:2068](https://doi.org/10.1109/TBME.2016.2586891), by Rajagopal and others; the model is under the [MIT licence](https://simtk.org/projects/full_body) |
@@ -102,7 +105,7 @@ What the `shoulder_rhythm` of `rig/joints.yaml` and `tests/test_strung.py` go by
 
 ## The weight of the body's parts
 
-What `rig/balance.yaml` and the `balance` of `rig/bodies/female.yaml` go by: measured means, no text or table of the work.
+What `rig/balance.yaml` and the `balance` of `rig/bodies/female.yaml` go by: measured means.
 
 | What | Measured | Source |
 |---|---|---|
@@ -110,7 +113,7 @@ What `rig/balance.yaml` and the `balance` of `rig/bodies/female.yaml` go by: mea
 
 ## The muscles of head and foot, the eyes and the lids
 
-What `catalog/sheets.yaml` goes by, in mm unless it says otherwise. Only single numbers are used, no text, table or picture. Where a study has men and women apart, his are taken. No thickness was found for the risorius, the nasalis, the muscles of the ear and the occipitalis.
+What `catalog/sheets.yaml` goes by, in mm unless it says otherwise. Where a study has men and women apart, his are taken. No thickness was found for the risorius, the nasalis, the muscles of the ear and the occipitalis.
 
 | Where | Measured | Source |
 |---|---|---|
@@ -138,8 +141,7 @@ What `catalog/sheets.yaml` goes by, in mm unless it says otherwise. Only single 
 
 ## The female body
 
-What `rig/bodies/female.yaml` goes by: how a measure of women stands to that of men. Only single numbers are used, no text or table.
-
+What `rig/bodies/female.yaml` goes by: how a measure of women stands to that of men.
 | Where | Measured, women to men | Source |
 |---|---|---|
 | proportions | stature 1629 against 1761 mm. Beside that, at the same stature: height of the ankle 0.945, of the tenth rib 1.017; length of the foot 0.981; breadth of the shoulders 0.959, of the pelvis at its crests 1.067; girth of the neck 0.920 | [ANSUR II](https://www.openlab.psu.edu/datasets/ansur2/), the survey of the US Army of 2012 (Gordon and others, NATICK/TR-15/007), cleared for unlimited public release: the 586 women and 688 men of 20 to 30 with a body mass index of 18.5 to 24.9 |
@@ -154,8 +156,7 @@ What `rig/bodies/female.yaml` goes by: how a measure of women stands to that of 
 
 ## What the viewer goes by
 
-Only the grid takes over code, which its author [gives away](https://gist.github.com/bgolus/3a561077c86b5bfead0d6cc521097bae) under the Unlicense or CC0. Of the rest a method, a formula or single numbers are used.
-
+Only the grid takes over code, which its author [gives away](https://gist.github.com/bgolus/3a561077c86b5bfead0d6cc521097bae) under the Unlicense or CC0.
 | What | Goes by | Source |
 |---|---|---|
 | grid of the floor | a line is never drawn thinner than a pixel but fainter, and crowded lines settle into their average | Ben Golus, [The Best Darn Grid Shader (Yet)](https://bgolus.medium.com/the-best-darn-grid-shader-yet-727f9278b9d8) |
