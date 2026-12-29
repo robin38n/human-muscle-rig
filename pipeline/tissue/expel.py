@@ -55,7 +55,7 @@ def places(on, P, late, closed, stress, by=(), found=None):
         let[np.concatenate([points for points, other in by if other == b])] = True
         fixed = (on.tied[on.faces] == b).any(2) & ~let[on.faces]
         asked.append((b, soft & let[on.faces].any(1) & ~fixed.any(1), (body == b) & ~closed, True))
-    out = []
+    out, sampled = [], set()
     missed = _missed(on, P, found) if asked and found is not None and len(found) else {}
     for b, own, open_, released in asked:
         for m in np.unique(body[own]):
@@ -64,11 +64,73 @@ def places(on, P, late, closed, stress, by=(), found=None):
                 gates = open_ & (on.bare | on.inside.get(m, False))
             pair = on, P, own & (body == m), body == m, body == b, gates, closed & (body == b), stress
             one = _drawn(*pair, extra=missed.get((m, b), ()))
-            if one is None and found is not None and len(found):
-                one = _drawn(*pair, found)
+            if found is not None and len(found):
+                if one is None:
+                    one = _drawn(*pair, found)
+                else:
+                    sampled.add((m, b))
             if one is not None:
                 out.append(one)
-    return Out(*(np.ascontiguousarray(np.concatenate(q)) for q in zip(*out))) if out else None
+    if not out:
+        return None
+    drawn = Out(*(np.ascontiguousarray(np.concatenate(q)) for q in zip(*out)))
+    return _edge_contacts(on, P, drawn, found, closed, stress, sampled) if sampled else drawn
+
+
+def _edge_contacts(on, P, out, found, closed, stress, sampled):
+    left, right = found.T
+    point, corner = on.edges[left, 0], on.faces[right, 0]
+    soft = (on.rigid[point] == 0) & (on.rigid[corner] > 0)
+    if not soft.any():
+        return out
+    add = []
+    for e, bone in np.unique(np.stack([left[soft], on.body[corner[soft]]], axis=1), axis=0):
+        edge = on.edges[e]
+        m = on.body[edge[0]]
+        if (m, bone) not in sampled:
+            continue
+        draws = (on.body[out.pairs[:, 3]] == bone) & (np.isin(out.pairs[:, :3], edge).sum(1) == 2)
+        if not draws.any():
+            continue
+        opposite = (on.body[point] == bone) & (on.body[corner] == m) & (np.isin(on.faces[right], edge).sum(1) == 2)
+        bones, count = np.unique(left[opposite], return_counts=True)
+        if not len(bones):
+            continue
+        shared = on.covered()
+        gone = on.gone[3].get(m, shared) if on.inside else shared
+        if gone is None:
+            continue
+        bones = bones[(count == 2) & gone[1][bones]]
+        if not len(bones):
+            continue
+        pairs = np.concatenate([np.tile(edge, (len(bones), 1)), on.edges[bones]], axis=1)
+        w = touch.foot(touch.EDGE, P[pairs])
+        delta = np.einsum("ni,nij->nj", w, P[pairs])
+        Q = w[:, :2] @ P[edge]
+        d = np.linalg.norm(delta, axis=1)
+        inside = (delta @ out.ways[draws].mean(0)) < 0
+        take = inside & (w[:, :2] > 0).all(1) & (w[:, 2:] < 0).all(1) & (d < ROOM)
+        if not take.any():
+            continue
+        hard = on.body[on.faces[:, 0]] == bone
+        take &= measure.winding(Q, P, on.faces[hard]) > 0.5
+        if (closed & hard).any():
+            take &= _nearest(Q, P, on.faces[closed & hard])[0] + STAYS >= d
+        across = np.cross(P[edge[1]] - P[edge[0]], P[pairs[:, 3]] - P[pairs[:, 2]])
+        parallel = touch.PARALLEL * (on.length[e] * on.length[bones]) ** 2
+        q = np.minimum(np.einsum("ni,ni->n", across, across) / parallel, 1.0)
+        face = out.pairs[np.flatnonzero(draws)[0], :3]
+        for k in np.flatnonzero(take):
+            share = np.r_[np.where(face == edge[0], w[k, 0], np.where(face == edge[1], w[k, 1], 0)), -1.0]
+            way = -delta[k] / d[k]
+            level = Q[k] @ way + min(d[k] + CLEAR, STEP)
+            area = (on.edge_area[e] + on.edge_area[bones[k]]) / 4
+            area *= q[k] * (2 - q[k])
+            add.append((np.r_[face, pairs[k, 2]], share, way, level, stress * area / CLEAR))
+    if not add:
+        return out
+    before = out.pairs, out.shares, out.ways, out.levels, out.firm
+    return Out(*(np.ascontiguousarray(np.concatenate([a, b])) for a, b in zip(before, zip(*add))))
 
 
 def _crossed(P, edges, corners):
