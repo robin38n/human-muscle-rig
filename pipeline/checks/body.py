@@ -280,16 +280,66 @@ class Limbs:
         self.trunk = np.flatnonzero(trunk & of_trunk)
         self.points, part = np.concatenate(points), np.concatenate(part)
         self.parts = {name: part == name for name in LIMB_LIMITS}
-        self.figure = figure or judged.Figure(surface)
-
-    @cached_property
-    def judged(self):
-        part = np.select([*self.parts.values()], range(len(self.parts)))
-        field = self.depth_field, self.grid.lo, self.corner, self.grid.h, self.reach, TURNED
-        return judged.Limbs(self.figure, self.trunk, self.points, part, *field)
+        own = np.concatenate([near, self.points])  # the trunk's vertices, then the limbs'
+        # A plain subset of weights would lose the shape offsets on both sides of the gap.
+        self.moving = surface if surface.shaped else pose.Skinned(sk, V[own], joints[own], weights[own])
+        rows = np.repeat(np.arange(len(near)), joints.shape[1]), joints[near].ravel()
+        self.carries = sparse.csr_matrix((weights[near].ravel(), rows), shape=(len(near), len(sk.names)))
 
     def __call__(self, stack):
-        return self.judged.depths(stack)
+        """Per frame of a stack of skin matrices (F, J, 4, 4) and per limb point (`points`): how deep (metres) it lies
+        in the trunk; 0 outside."""
+        return [self._depth(P, matrices) for P, matrices in zip(self.moving.each(stack), stack)]
+
+    def _read(self, rest):
+        """The depth below the trunk's surface at places in the rest pose."""
+        from scipy import ndimage
+
+        index = self.grid.index(rest) - self.corner
+        return ndimage.map_coordinates(self.depth_field, index.T, order=1, cval=0.0)
+
+    def _moved(self, vertices, matrices):
+        """The matrices that carry these vertices, and where they lie."""
+        joints, weights = self.surface.joints[vertices], self.surface.weights[vertices]
+        M = np.einsum("nk,nkij->nij", weights, matrices[joints])
+        return M, np.einsum("nij,nj->ni", M[:, :3, :3], self.surface.V[vertices]) + M[:, :3, 3]
+
+    def _depth(self, P, matrices):
+        if self.surface.shaped:
+            at, P = P[self.trunk], P[self.points]
+        else:
+            at, P = P[: len(self.trunk)], P[len(self.trunk) :]
+        out = np.zeros(len(P))
+        nearest = native.nearest(at, self.order, P, self.reach, self.turn)
+        close = np.flatnonzero(nearest >= 0)
+        nearest = nearest[close]
+        # back into the rest pose by the skinning of the trunk's vertex, whose own place it keeps
+        turn = (self.carries @ matrices[:, :3, :3].reshape(len(matrices), 9))[nearest].T.reshape(3, 3, -1)
+        x, y, z = turn[:, 0], turn[:, 1], turn[:, 2]
+        off = (P[close] - at[nearest]).T
+        distance = np.sqrt((off * off).sum(axis=0))
+        across = _cross(y, z), _cross(z, x), _cross(x, y)
+        back = np.stack([_dot(row, off) for row in across], axis=1) / _dot(x, across[0])[:, None]
+        turned = np.abs(np.linalg.norm(back, axis=1) - distance) < TURNED * distance + TIE
+        out[close] = depth = np.where(turned, self._read(self.surface.V[self.trunk[nearest]] + back), 0.0)
+        # what `deepest` picks from: of each part the deepest points, and the first of all where a part has none
+        top = close == 0
+        for part in self.parts.values():
+            own = part[close]
+            top |= own & (depth > 0) & (depth >= depth[own].max(initial=0.0) - TIE)
+        top &= turned
+        if top.any():
+            vertices = self.trunk[nearest[top]]
+            M, _ = self._moved(vertices, matrices)
+            if self.surface.shaped:
+                # Take the offset between the two posed points back into the trunk vertex's rest frame.
+                delta = P[close[top]] - at[nearest[top]]
+                back = self.surface.V[vertices] + np.linalg.solve(M[:, :3, :3], delta[..., None])[..., 0]
+            else:
+                _, posed = self._moved(self.points[close[top]], matrices)
+                back = np.linalg.solve(M[:, :3, :3], (posed - M[:, :3, 3])[..., None])[..., 0]
+            out[close[top]] = self._read(back)
+        return out
 
     def depth(self, q):
         return self(pose.skin_matrices(self.skeleton, pose.world_matrices(self.skeleton, q[None])))[0]
