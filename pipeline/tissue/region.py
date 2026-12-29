@@ -6,6 +6,7 @@ stiffness MU sets the size of the forces and not the form. Forces are therefore 
 
 import itertools
 from dataclasses import dataclass, field, replace
+from typing import ClassVar
 
 import numpy as np
 from scipy.sparse import coo_matrix
@@ -103,6 +104,10 @@ class Region:
     gives: dict = field(default_factory=dict)  # {structure: (c,) the share of a muscle's stiffness that its cubes have}
     active: list = field(default_factory=list)  # the structures that an activation shortens
     joints: list = field(default_factory=list)  # [(bone, bone)] by number, of those that come near each other
+    _looked: ClassVar = None, ()  # the pose that `shut` was last asked for, and what lies near what there
+
+    def __getstate__(self):
+        return {key: value for key, value in vars(self).items() if key != "_looked"}
 
     def matrices(self, angles):
         """What takes the region's bones from rest to a pose, given by its turns."""
@@ -113,26 +118,40 @@ class Region:
         to it than SHUT and facing it (FACING), or as WIDER says, or inside it, with the bones at T. What faces outward
         beside such a place still holds what comes along there: with every face within SHUT left out, plantaris and
         popliteus slid over the rim of the tibia into it as the knee bent, 17 mm at 160 degrees."""
-        s, out = self.system, np.zeros(len(self.system.on.faces), bool)
-        for a, b in self.joints:
-            one, (W, G) = s.bones[a], self.half.bones[self.bones[b]]
-            walls = one.name.startswith("beside/") and self.bones[b].startswith("beside/")
-            reach, facing = WIDER.get(WIDENED[how] if walls else how, (SHUT, FACING))
-            M = np.linalg.solve(T[b], T[a])
-            corners = (one.V @ M[:3, :3].T + M[:3, 3])[one.F]  # as the other bone sees them
-            at = corners.mean(1)
-            near = np.flatnonzero(((at > W.min(0) - reach) & (at < W.max(0) + reach)).all(1))
-            if not len(near):
-                continue
-            far, place = anatomy.nearest(at[near], W, G, reach)
-            outward = np.cross(corners[near, 1] - corners[near, 0], corners[near, 2] - corners[near, 0])
-            across = np.einsum("ni,ni->n", outward, place - at[near])
+        out, widest = np.zeros(len(self.system.on.faces), bool), "tight" if how == "tight" else "parted"
+        key = widest, np.asarray(T).tobytes()
+        if key != self._looked[0]:  # a place that was looked at tells of all that is less wide as well
+            self._looked = key, [self._facing(T, *joint, widest) for joint in self.joints]
+        for (a, b), (faces, far, across, size, inside) in zip(self.joints, self._looked[1]):
+            reach, facing = self._within(a, b, how)
             under = far < reach
             if facing > -1:  # tight includes even a face pointing straight away
-                under[under] = across[under] > facing * np.linalg.norm(outward[under], axis=1) * far[under]
-            under[~under] = measure.winding(at[near[~under]], W, G) > 0.5
-            out[s.first_face[len(s.softs) + a] + near[under]] = True
+                under[under] = across[under] > facing * size[under] * far[under]
+            out[faces[under | inside]] = True
         return out
+
+    def _within(self, a, b, how):
+        """(metres, cosine) within which the faces of the bone a count as under b (`shut`): between walls wider."""
+        walls = self.system.bones[a].name.startswith("beside/") and self.bones[b].startswith("beside/")
+        return WIDER.get(WIDENED[how] if walls else how, (SHUT, FACING))
+
+    def _facing(self, T, a, b, how):
+        """Of the faces of the bone a near b, as wide as `shut` asks for `how`: (which of all, metres to it, how far
+        that way goes along with the face's outward one, times its size, that size, whether it lies inside)."""
+        s, one, (W, G) = self.system, self.system.bones[a], self.half.bones[self.bones[b]]
+        reach, M = self._within(a, b, how)[0], np.linalg.solve(T[b], T[a])
+        corners = (one.V @ M[:3, :3].T + M[:3, 3])[one.F]  # as the other bone sees them
+        at, low, high = corners.mean(1), W.min(0), W.max(0)
+        near = np.flatnonzero(((at > low - reach) & (at < high + reach)).all(1))
+        if not len(near):
+            return near, np.zeros(0), np.zeros(0), np.zeros(0), np.zeros(0, bool)
+        at, corners = at[near], corners[near]
+        far, place = anatomy.nearest(at, W, G, reach)
+        outward = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+        inside = ((at >= low) & (at <= high)).all(1)
+        inside[inside] = measure.winding(at[inside], W, G) > 0.5
+        across = np.einsum("ni,ni->n", outward, np.where(np.isfinite(place), place, at) - at)
+        return s.first_face[len(s.softs) + a] + near, far, across, np.linalg.norm(outward, axis=1), inside
 
     def none(self):
         """(c, 6) the share of its length that the flesh of each element shortens to by itself where nothing does."""

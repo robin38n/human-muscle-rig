@@ -49,6 +49,7 @@ TRIES = 2  # shorter ways tried before that
 # rounds in which a step is told of the contacts it runs into, how many at a time, and what share of their reach they
 # are asked to keep (System._ahead)
 AHEAD, MET, LEFT = 4, 60, 0.95
+MORE = 0.02  # by which a round has to make it longer: after two that do not, no other is tried
 # the same for tetrahedra that a step takes off their volume: from which share on of what it is worth that counts, and
 # how far beyond what they may freely go (cells.SPARE) they are asked to stay (System._strays)
 STRAYS, EDGE = 0.01, 0.005
@@ -628,9 +629,10 @@ class System:
         first, there, bones, best = move, D, D[self.soft_points :].copy(), (move, D, share)
         pairs, shares, ways, now = np.zeros((0, 4), np.int64), np.zeros((0, 4)), np.zeros((0, 3)), np.zeros(0)
         tets, nodes, turns = np.zeros(0, np.int64), np.zeros((0, 4), np.int64), np.zeros((0, 4, 3))
-        side, level, volume = np.zeros(0), np.zeros(0), cells.volumes(self.cells, x)[0]
+        side, level = np.zeros(0), np.zeros(0)
+        volume = cells.volumes(self.cells, x)[0] if worth < np.inf else np.zeros((0, 6))
         # round by round, a push of 1 that parts each pair (fronts.Matrix.half), and which are for tetrahedra
-        halves, matrix, push, own, other = [], np.zeros((0, 0)), np.zeros(0), np.zeros(0, bool), move
+        halves, matrix, push, own, other, idle = [], np.zeros((0, 0)), np.zeros(0), np.zeros(0, bool), move, 0
         for _ in range(AHEAD):
             met = touch.meeting(self.on, P, D, bow)
             order = np.argsort(np.concatenate([t for *_, t in met]))[:MET] if met else []
@@ -667,9 +669,10 @@ class System:
             D = self.carry @ other
             D[self.soft_points :] = bones
             share = self.allowed(x, other, P, D, bow)
+            idle = idle + 1 if share < best[2] + MORE else 0
             if share > best[2] or len(tets) and share == best[2]:
                 best = other, D, share
-            if share >= 1 and not len(new):
+            if share >= 1 and not len(new) or share < 1 and idle == 2:
                 break
         return best
 
@@ -679,17 +682,10 @@ class System:
         side from which it is held; and the level it is held at, times that). `before`: the volumes at x. Up to SPARE
         nothing holds one, and the tangent does not know that something will: two to thirty small ones at the rim of a
         cage cut the steps of a whole region to an eighth."""
-        own = self.cells
-        there = cells.volumes(own, x + move)[0]
+        own, none = self.cells, np.zeros(0)
         if worth == np.inf:
-            return (
-                np.zeros(0, np.int64),
-                there,
-                np.zeros((0, 4), np.int64),
-                np.zeros((0, 4, 3)),
-                np.zeros(0),
-                np.zeros(0),
-            )
+            return none.astype(np.int64), before, np.zeros((0, 4), np.int64), np.zeros((0, 4, 3)), none, none
+        there = cells.volumes(own, x + move)[0]
         rise = (cells.off(own, there) - cells.off(own, before)).ravel()
         rise[known] = 0.0
         some = np.argsort(-rise)[:MET]
@@ -1191,7 +1187,8 @@ class System:
                 else:
                     y, report = self.settle(y, T1, ahead, *(AFTER, FORCE, MOVE, load) if asked else (STEPS, *PASSING))
                 if report.settled or not asked:  # on the way what is left of the forces is taken along
-                    s, x, state, tries = ahead, y, None, 0
+                    # from what was gone, not from what was asked: that went wrong twice over
+                    step, s, x, state, tries = abs(ahead - s), ahead, y, None, 0
                     eased = EASES + 1 if asked else 0
                     T, P = T1, self.points(x, T1)
                     if load is not None and not asked and (own := load(x, s)) is not None:

@@ -209,9 +209,8 @@ def test_tight_includes_the_face_pointing_directly_away():
         bones=[equilibrium.Bone("top", V, F)],
         on=SimpleNamespace(faces=np.array([[0, 1, 2], [3, 4, 5]])),
     )
-    own = SimpleNamespace(
-        system=s, joints=[(0, 1)], bones=["top", "bottom"], half=SimpleNamespace(bones={"bottom": (W, F)})
-    )
+    half = SimpleNamespace(bones={"bottom": (W, F)})
+    own = region.Region(s, [], ["top", "bottom"], half, {}, {}, joints=[(0, 1)])
     T = np.tile(np.eye(4), (2, 1, 1))
-    assert not region.Region.shut(own, T, "parted")[0]
-    assert region.Region.shut(own, T, "tight")[0]
+    assert not own.shut(T, "parted")[0]
+    assert own.shut(T, "tight")[0]

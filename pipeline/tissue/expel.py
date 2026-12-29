@@ -118,10 +118,14 @@ def _drawn(on, P, own, flesh, bone, open_, shut, stress):
     shares, body = _spread(SIDE), P[on.faces[flesh]]
     Q = np.einsum("sk,fki->fsi", shares, corners).reshape(-1, 3)
     face, place = np.repeat(np.arange(len(own)), len(shares)), np.tile(np.arange(len(shares)), len(own))
-    ways = _back(corners, body, gates)[face]
-    far, of = _leaves(Q, ways, gates, body)
+    ways, far, of = _back(corners, body, gates)[face], np.full(len(Q), np.inf), np.zeros(len(Q), np.intp)
+    if len(some := np.flatnonzero(ways.any(1))):
+        far[some], of[some] = _leaves(Q[some], ways[some], gates, body)
     # what lies in the bone without such a way goes to the nearest place at which it is open, if not against the others
-    lost = np.flatnonzero(np.isinf(far) & ((Q > lowest) & (Q < highest)).all(1))
+    lost, middle = np.flatnonzero(np.isinf(far) & ((Q > lowest) & (Q < highest)).all(1)), gates.mean(1)
+    if len(lost):
+        reach = ROOM + float(np.linalg.norm(gates - middle[:, None], axis=2).max())
+        lost = lost[np.isfinite(cKDTree(middle).query(Q[lost], distance_upper_bound=reach)[0])]
     if len(lost):
         d, to, which = _nearest(Q[lost], P, on.faces[open_])
         T = gates[which]

@@ -214,9 +214,9 @@ def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and
     on = touch.Surfaces.of(points, np.concatenate([F, F + len(V)]), body, body >= 0, none, np.zeros(len(points)))
     solid = [equilibrium.Bone(name, *half.bones[name]) for name in ("low", "high")]
     system = types.SimpleNamespace(on=on, first_face=[0, len(F)], softs=[], bones=solid)
-    own = types.SimpleNamespace(system=system, bones=["low", "high"], half=half, joints=[(0, 1), (1, 0)])
+    own = region.Region(system, [], ["low", "high"], half, {}, {}, joints=[(0, 1), (1, 0)])
     T = np.tile(np.eye(4), (2, 1, 1))
-    on.bare = region.Region.shut(own, T)
+    on.bare = own.shut(T)
     flat = np.ptp(points[on.faces][:, :, 2], axis=1) == 0
     level = points[on.faces][:, :, 2].mean(1)
     facing = flat & ((np.abs(level - 0.02) < 1e-9) | (np.abs(level - 0.021) < 1e-9))
@@ -229,20 +229,21 @@ def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and
     rim = (np.isin(ends.round(6), [0, 0.04]) & (np.ptp(ends, axis=1, keepdims=True) < 1e-9)).any((1, 2))
     assert not edges[rim].any() and edges[gone[on.edges].any(1)].all()
     T[1, 2, 3] = -0.006  # the one comes to lie in the other: there its sides are left out as well
-    on.bare = region.Region.shut(own, T)
+    on.bare = own.shut(T)
     middle = on.faces[on.bare]
     level = (points[middle][:, :, 2] + np.where(middle[:, :1] >= len(V), -0.006, 0)).mean(1)
     assert level.min() > 0.0149 and level.max() < 0.0201 and np.ptp(points[middle][:, :, 2], axis=1).any()
     T[1, 2, 3] = 0.003  # they part
-    on.bare = region.Region.shut(own, T)
+    on.bare = own.shut(T)
     assert on.covered() is None
     T[1, 2, 3] = 0.002  # on the way they are not asked for again yet, and two that would give are still closed
-    assert not region.Region.shut(own, T).any()
-    assert np.array_equal(region.Region.shut(own, T, "parted"), facing)
-    assert region.Region.shut(own, T, "tight").sum() > facing.sum()
+    assert not own.shut(T).any()
+    assert np.array_equal(own.shut(T, "parted"), facing)
+    assert own.shut(T, "tight").sum() > facing.sum()
     system.bones = [equilibrium.Bone(f"beside/{one.name}", one.V, one.F) for one in solid]
-    half.bones, own.bones = {f"beside/{name}": mesh for name, mesh in half.bones.items()}, ["beside/low", "beside/high"]
-    assert np.array_equal(region.Region.shut(own, T), facing)
+    half.bones = {f"beside/{name}": mesh for name, mesh in half.bones.items()}
+    walls = region.Region(system, [], ["beside/low", "beside/high"], half, {}, {}, joints=[(0, 1), (1, 0)])
+    assert np.array_equal(walls.shut(T), facing)
 
 
 def test_flesh_where_bones_close_on_each_other_gives_way_and_the_rest_does_not():
