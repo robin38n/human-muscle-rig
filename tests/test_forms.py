@@ -55,19 +55,18 @@ def test_a_hinge_that_is_turned_aside_keeps_nearly_all_its_shapes():
     poses, wanted = np.array([[turn(z, a)] for a in (0, 60, 120)]), np.array([[0.0, 0.0], [0.4, -0.2], [1.0, 0.5]])
     plain = forms.Form.of("arm_r", sk, ["lower_r"], poses, wanted)
     own = forms.Form.of("arm_r", sk, ["lower_r"], poses, wanted, axes={"lower_r": [0, 0, 2.0]})
-    assert own.joints == ["lower_r"] * 3 and own.poses.shape == (3, 3, 4)
-    whole = lambda q: np.repeat(np.atleast_2d(q)[:, None], 3, axis=1)  # noqa: E731
+    assert own.joints == ["lower_r"] and own.scale[0] == -plain.scale[0]
     way = np.array([turn(z, a) for a in np.linspace(-20, 170, 96)])
-    assert np.allclose(own(whole(way)), plain(way[:, None]), atol=1e-12)
+    assert np.allclose(own(way[:, None]), plain(way[:, None]), atol=1e-12)
     for aside in (turn([0, 1, 0], 25), turn([0.6, 0.8, 0], -25)):
         both = np.array([pose.qmul(q, aside) for q in way])
-        off, before = (np.abs(f - plain(way[:, None])).max() for f in (own(whole(both)), plain(both[:, None])))
+        off, before = (np.abs(f - plain(way[:, None])).max() for f in (own(both[:, None]), plain(both[:, None])))
         assert off < 0.02 and before > 3 * off
     left, q = own.mirrored("arm_l", sk), pose.qmul(turn(z, 80), turn([0, 1, 0], 15))
-    assert left.joints == ["lower_l"] * 3 and np.allclose(own(whole(q)), left(whole(q * [1, -1, -1, 1])))
+    assert left.joints == ["lower_l"] and np.allclose(own(q[None]), left(q[None] * [1, -1, -1, 1]))
     turned = np.tile([0.0, 0, 0, 1], (len(NAMES), 1))
     turned[NAMES.index("lower_r")] = q
-    assert np.allclose(forms.Forms([own]).of_rotations(turned), own(whole(q))[0])
+    assert np.allclose(forms.Forms([own]).of_rotations(turned), own(q[None]))
 
 
 def test_the_turns_are_read_off_the_skin_matrices():

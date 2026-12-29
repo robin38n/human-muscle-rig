@@ -11,11 +11,11 @@ smooth, the same for q and -q, 0 at rest and exact in those poses. 1 - <q, q_r>^
 between two turns, so it is bounded, and nothing runs off beyond the poses. An app needs no angles, only the rotations
 it sets itself.
 
-A joint may stand there three times: as it is, and with as much less than nothing for no turn and for half a turn about
-its axis. That is for one which turns about a single axis in all of the poses and about others besides, as the knee
-about the shin's length and the foot to its side. The three add up to scale_j (|p|^2 - <q, q_r>^2) with p what q has of
-turns about that axis, so that a turn of which no pose says anything takes next to nothing from the shapes: with the
-knee at 90 degrees and turned by 20 it had moved points by 2.8 mm (95 %), and by 0.5 now.
+A joint may have a scale_j below 0. That is for one which turns about a single axis in all of the poses and about others
+besides, as the knee about the shin's length and the foot to its side. Its q_r are then those of the poses with half a
+turn more about that axis, and width^2 is larger by |scale_j|: the two add up to |scale_j| <q, q_r>^2, which for a turn
+about the axis is what it would have been, and a turn of which no pose says anything takes next to nothing from the
+shapes. With the knee at 90 degrees and turned by 20 it had moved points by 2.8 mm (95 %), and by 0.5 now.
 """
 
 from dataclasses import dataclass, field
@@ -44,7 +44,7 @@ class Form:
     index: np.ndarray  # (j,) their numbers in the skeleton
     parents: np.ndarray  # (j,) and those of their parents
     poses: np.ndarray  # (r, j, 4) their local rotations (x, y, z, w) in the poses it was made from, the rest pose first
-    scale: np.ndarray  # (j,)
+    scale: np.ndarray  # (j,) below 0 for a joint that turns about one axis in all of them
     offset: np.ndarray  # (k,)
     factors: np.ndarray  # (r, k)
     width: float = WIDTH
@@ -66,15 +66,14 @@ class Form:
     def of(cls, name, skeleton, joints, poses, wanted, width=WIDTH, axes=None):
         """The form that takes `wanted` (r, k) in the poses (r, j, 4), the first of which is the rest pose, with 0.
         `axes`: {joint: (3,)} of those that turn about one axis in all of them and about others besides."""
-        turns = poses = np.asarray(poses, float)
-        joints, far = list(joints), 1 - np.einsum("rji,sji->rsj", poses, poses) ** 2
+        turns = np.asarray(poses, float)
+        poses, joints, far = turns.copy(), list(joints), 1 - np.einsum("rji,sji->rsj", turns, turns) ** 2
         scale = 1 / np.maximum(far.max((0, 1)), 1e-6)
         for joint, axis in (axes or {}).items():
-            j, half = joints.index(joint), np.append(np.asarray(axis) / np.linalg.norm(axis), 0.0)
-            two = np.tile([[0.0, 0.0, 0.0, 1.0], half], (len(poses), 1, 1))
-            poses, turns = np.append(poses, two, axis=1), np.append(turns, turns[:, [j, j]], axis=1)
-            joints, scale = [*joints, joint, joint], np.append(scale, [-scale[j], -scale[j]])
-            width = float(np.sqrt(width**2 + scale[j]))
+            j, n = joints.index(joint), np.asarray(axis, float) / np.linalg.norm(axis)
+            v, w = turns[:, j, :3], turns[:, j, 3:]
+            poses[:, j] = np.append(w * n + np.cross(v, n), -(v @ n)[:, None], axis=1)  # half a turn more
+            width, scale[j] = float(np.sqrt(width**2 + scale[j])), -scale[j]
         index = np.array([skeleton.index(joint) for joint in joints])
         n = len(poses)
         K = np.zeros((n + 1, n + 1))
