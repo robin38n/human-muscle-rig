@@ -154,19 +154,26 @@ def spec_of(turns, angles):
 
 def off(Y, Z, area):
     """(95th percentile over the surface, most) of the distance between two places of it, metres."""
-    return _spread(np.linalg.norm(Y - Z, axis=1), area)
+    return spread(np.linalg.norm(Y - Z, axis=1), area)
 
 
-def _spread(d, area):
+def spread(d, area):
+    """(95th percentile over the surface, most) of a distance (n,) of its points."""
     order = np.argsort(d)
     share = np.cumsum(area[order])
     return float(d[order][np.searchsorted(share, 0.95 * share[-1])]), float(d.max())
 
 
 def between(Y, Z, faces, area):
-    """The same of the distance between two surfaces, of each structure by itself (`faces`: those of each, numbered
-    through) and both ways, the worse counts: a surface that has only slid along itself is where it was. That is what
-    one sees, and what the limits of an export are asked of."""
+    """The same of the distance between two surfaces (`apart`). That is what one sees, and what the limits of an export
+    are asked of."""
+    return spread(apart(Y, Z, faces), area)
+
+
+def apart(Y, Z, faces):
+    """(n,) how far two places of a surface are from each other at each point, of each structure by itself (`faces`:
+    those of each, numbered through) and both ways, the worse counts: one that has only slid along itself is where it
+    was."""
     d = np.zeros(len(Y))
     for F in faces:
         low, high = int(F.min()), int(F.max()) + 1
@@ -175,7 +182,7 @@ def between(Y, Z, faces, area):
             # its own point is a place of the other too: in a fold it may face so that the nearest is passed over
             far = np.minimum(np.linalg.norm(way, axis=1), np.linalg.norm(P - Q, axis=1))
             d[low:high] = np.maximum(d[low:high], far)
-    return _spread(d, area)
+    return d
 
 
 def proofs(body=BODY):

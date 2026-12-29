@@ -1,10 +1,12 @@
 """Weights and shapes found back from surfaces that were made with some, and the order of shape and skinning."""
 
+import types
+
 import numpy as np
 import pytest
 
-from pipeline import skin
-from pipeline.tissue import transfer
+from pipeline import forms, meshops, skin
+from pipeline.tissue import fit, transfer
 
 from .test_tissue_equilibrium import box
 
@@ -71,6 +73,31 @@ def test_shapes_make_up_for_what_the_weights_leave():
     D, c = transfer.fit_shapes(X, W, samples, 1, np.ones(len(X)))
     for s, own in zip(samples, c):
         assert np.linalg.norm(transfer.skinned(X, W, s.matrices, np.tensordot(own, D, 1)) - s.Y, axis=1).max() < 1e-5
+
+
+def test_a_thin_muscle_that_hardly_counts_among_all_gets_a_shape_of_its_own():
+    X, F, W, parents, _ = _limb()
+    matrices = [np.tile(np.eye(4), (4, 1, 1))] * 5  # nothing turns, so that both keep their volume
+    V, G = box([0.06, 0.18, 0.0], [0.07, 0.23, 0.002], (1, 3, 1))
+    n, both = len(X), np.concatenate([X, V])
+    weights, faces = np.concatenate([W, np.tile(W[X[:, 1].argmax()], (len(V), 1))]), [F, G + len(X)]
+    area = np.concatenate(
+        [np.bincount(f.ravel(), np.repeat(meshops.face_areas(v, f) / 3, 3)) for v, f in ((X, F), (V, G))]
+    )
+    assert area[n:].sum() < 0.03 * area.sum()
+    bump, off = np.zeros((2, len(both), 3))
+    bump[:n, 2] = 0.012 * np.exp(-(((X[:, 1] - 0.2) / 0.05) ** 2))
+    off[n:, 0] = 0.004
+    # what the thin one does the thick one says nothing of
+    c = np.array([[0, 0], [0.1, 1], [0.3, 0], [0.6, 1], [1, 0.0]])
+    Y = [transfer.skinned(both, weights, M, np.tensordot(one, [bump, off], 1)) for M, one in zip(matrices, c)]
+    t = types.SimpleNamespace(names=["thick", "thin"], at={"thick": slice(0, n), "thin": slice(n, None)}, Y=Y)
+    t.some, t.matrices, t.fixed = range(5), matrices, {"thick": {0: 1}, "thin": {}}
+    D, taken = fit._shapes(t, both, weights, faces, area)
+    assert len(D) == taken.shape[1] == 2 and D[1, n:].any() and not D[1, :n].any() and not D[:, 0].any()
+    for M, take, there in zip(matrices, taken, Y):
+        P = transfer.skinned(both, weights, M, np.tensordot(take, D, 1))
+        assert forms.between(P, there, faces, area)[1] < fit.ENOUGH * forms.LARGEST
 
 
 def test_a_point_keeps_only_the_shapes_it_cannot_do_without():

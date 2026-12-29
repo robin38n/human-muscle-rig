@@ -14,7 +14,8 @@ from ..paths import BUILD, RIG
 from . import anatomy, region, rest, solve, transfer
 
 MEANT, LARGEST = forms.MEANT, forms.LARGEST
-SHAPES = 16  # of a region at most
+SHAPES, OWN = 16, 8  # of a region at most, and beside them of those of its muscles alone that these do not do for
+FEW = 0.25  # share of a region's points that these muscles may have together: beyond it one more for all costs less
 ENOUGH = 0.5  # share of the limits that the poses fitted to may take: the rest is left to what lies between them
 # metres, in the root mean square over these poses, that a point may lie further off for a shape less of its own: of the
 # knee's moves 27 in 100 are not needed for that, and the files hold each
@@ -110,25 +111,53 @@ def _wall(half, m, n, regions):
 
 
 def _shapes(t, X, W, faces, area):
-    """(shapes (k, n, 3), how much of each the fitted places take): as few as do for `ENOUGH` of what the surface and
-    the volume of each muscle may be off."""
+    """(shapes (k, n, 3), how much of each the fitted places take): as few as do for `ENOUGH` of what the surface may be
+    off, and then some of those muscles alone of which a point or the volume still is further off. A thin one hardly
+    counts among all, and a tenth of a millimetre is a tenth of its volume: with 16 for all the short pronator and the
+    extensors of the thumb kept missing theirs, and six more of their own, a twentieth of the moves, did for them."""
     samples = [transfer.Sample(t.matrices[k], t.Y[k]) for k in t.some]
     still = [t.at[n].start + p for n in t.names for p in t.fixed[n]]
     whole = np.array([meshops.volume(X, F) for F in faces])
 
-    def near(sample, take):
-        P = transfer.skinned(X, W, sample.matrices, np.tensordot(take, D, 1))
-        off, most = forms.between(sample.Y, P, faces, area)
-        volume = np.abs(np.array([meshops.volume(P, F) for F in faces]) / whole - 1).max()
-        return off <= ENOUGH * MEANT and most <= ENOUGH * LARGEST and volume <= ENOUGH * forms.VOLUME
+    def over(D, c):
+        """By how many times `ENOUGH` the worst place is off: 95 % of the surface, and (m,) each muscle by its furthest
+        point or its volume."""
+        wide, each = 0.0, np.zeros(len(t.names))
+        for sample, take in zip(samples, c):
+            P = transfer.skinned(X, W, sample.matrices, np.tensordot(take, D, 1))
+            d = forms.apart(sample.Y, P, faces)
+            volume = np.array([meshops.volume(P, F) for F in faces]) / whole - 1
+            most = np.array([d[t.at[n]].max() for n in t.names])
+            wide = max(wide, forms.spread(d, area)[0] / MEANT)
+            each = np.max([each, most / LARGEST, np.abs(volume) / forms.VOLUME], axis=0)
+        return wide / ENOUGH, each / ENOUGH
+
+    def held(D):
+        D[:, still] = 0.0
+        D[np.linalg.norm(D, axis=2) < LITTLE] = 0.0
+        return D
 
     for count in range(1, min(SHAPES, len(samples)) + 1):
         D, c = transfer.fit_shapes(X, W, samples, count, area)
-        D = transfer.thinned(X, W, samples, D, c, SPARE)
-        D[:, still] = 0.0
-        D[np.linalg.norm(D, axis=2) < LITTLE] = 0.0
-        if all(near(sample, take) for sample, take in zip(samples, c)):
+        D = held(transfer.thinned(X, W, samples, D, c, SPARE))
+        wide, each = over(D, c)
+        bad = np.concatenate([np.full(len(X[t.at[n]]), one > 1) for n, one in zip(t.names, each)])
+        if wide <= 1 and bad.mean() <= FEW:
             break
+    if bad.any():
+        gone = [transfer.skinned(X, W, s.matrices, np.tensordot(take, D, 1)) for s, take in zip(samples, c)]
+        left = [
+            transfer.Sample(s.matrices, (s.Y - P + transfer.skinned(X, W, s.matrices))[bad])
+            for s, P in zip(samples, gone)
+        ]
+        for count in range(1, min(OWN, len(samples)) + 1):
+            own, e = transfer.fit_shapes(X[bad], W[bad], left, count, area[bad])
+            more = np.zeros((count, *X.shape))
+            more[:, bad] = own
+            both = np.concatenate([D, held(more)]), np.concatenate([c, e], axis=1)
+            if (over(*both)[1] <= 1).all():
+                break
+        D, c = both
     return D, c
 
 
