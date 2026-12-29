@@ -10,6 +10,23 @@ from pipeline.tissue import equilibrium, expel, judge, measure, region, solve, t
 from .test_tissue_equilibrium import MU, box, moved, soft
 
 
+def test_a_corner_is_measured_beside_its_neighbours_on_the_same_muscle():
+    # The last triangle stands for a bone. The first turns and translates, the second is drawn to a point.
+    triangle = np.array([[-1.0, 0, 0], [1.0, 0, 0], [0, 0.1, 0]])
+    rest = np.tile(triangle, (3, 1))
+    edges = np.vstack([np.array([[0, 1], [0, 2], [1, 2]]) + i for i in (0, 3, 6)])
+    P = rest[:, [1, 2, 0]] + [3, 4, 5]
+    P[5, 0] += 2
+    P[8, 0] += 100
+    out = measure.corners(edges, np.arange(0, 10, 3), ["a", "b"], rest, P)
+    assert set(out) == {"a", "b"}
+    assert out["a"]["offset change"] == pytest.approx(0)
+    assert out["b"]["point"] == 2 and out["b"]["offset change"] == pytest.approx(2)
+    assert out["b"]["edge"] in ([0, 2], [1, 2])
+    assert out["b"]["length at rest"] == pytest.approx(np.hypot(1, 0.1))
+    assert out["b"]["length"] == pytest.approx(np.hypot(1, 2.1))
+
+
 def _block():
     V, F = box([0.001] * 3, [0.019] * 3, (3, 3, 3))
     block = soft("block", V, F, 0.005, lambda X: np.where(X[:, 2] < 0.002, 0, -1))

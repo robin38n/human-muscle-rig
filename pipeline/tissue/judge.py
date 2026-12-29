@@ -68,6 +68,7 @@ def judge(own, place):
         "inner volume": inner[worst(inner)], "inner volume of": names[worst(inner)],
         "element": max(off), "element of": names[int(np.argmax(off))],
         "least J": min(least), "least J of": names[int(np.argmin(least))],
+        "corners": measure.corners(s.on.edges, s.start, names, s.rest, P),
         "crossings": int(sum(crossed.values())),
         "crossing": sorted(f"{every[a]} - {every[b]}" for a, b in crossed), "at joints": int(joints.sum()),
         "slid in joints": max(slid.values(), default=0.0), "slid of": max(slid, key=slid.get, default=""),
@@ -259,6 +260,7 @@ def shown(name, m, log=print):
                 "angles": angles, "model": key, "volume": float(kept[k]), "volume of": own.names[k],
                 "crossings": int(sum(pairs.values())), "deepest": deep[worst] if worst else 0.0,
                 "deepest at": f"{every[worst[0]]} in {every[worst[1]]}" if worst else "",
+                "corners": measure.corners(s.on.edges, s.start, own.names, rest[key], P),
                 "ends off": float(off.max(initial=0.0)),
             })  # fmt: skip
         a, b = rows[-2:]

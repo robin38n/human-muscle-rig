@@ -76,6 +76,8 @@ uv run pytest tests/test_tissue_*.py tests/test_forms.py
 
 Every place is kept in `build/tissue/<region>/` under all that it was worked out from, so a run that was stopped goes on; a change of numbers begins anew. Between regions nothing is shared but the rest: a change to one leaves the others as they are.
 
+For a visual check, look up `corners` in each pose of `judged.json` and `shown.json`. Each muscle lists the point whose distance from the mean of its neighbours grew most, and the edge whose length grew most. The indices start at zero on that muscle. The distances are in metres relative to the corresponding surface at rest. These locate folds or spikes for inspection even when the volumes pass. They have no pass limit.
+
 ## Judged by
 
 Set on 2026-12-28, before anything was fitted, and not to be moved to pass. For each structure, pose, body and platform:

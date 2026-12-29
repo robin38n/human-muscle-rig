@@ -18,6 +18,41 @@ def volumes(on, P, count):
     return np.bincount(on.body[on.faces[:, 0]], np.einsum("ij,ij->i", A, np.cross(B, C)) / 6, count)
 
 
+def corners(edges, start, names, rest, P):
+    """Where each muscle's surface grows a corner. Distances are in metres, indices local to that muscle.
+    Compare each point's distance from the mean of its neighbours with that at rest. A rigid turn or a sharp
+    corner already there should make no difference. Also locate the edge that grew most in length."""
+    # The surfaces' unique edges are sorted by point number. Leave out sleeves, walls and bones.
+    first = start[: len(names) + 1]
+    begin = np.searchsorted(edges[:, 0], first)
+    edges = edges[: begin[-1]]
+    i, j = edges.T
+    count = np.bincount(edges.ravel(), minlength=first[-1])
+
+    def distances(X):
+        d = X[j] - X[i]
+        total = np.stack([np.bincount(i, x, len(count)) - np.bincount(j, x, len(count)) for x in d.T], axis=1)
+        return np.linalg.norm(total, axis=1) / np.maximum(count, 1), np.linalg.norm(d, axis=1)
+
+    was, length = distances(rest)
+    now, moved = distances(P)
+    offset, growth = now - was, moved - length
+    out = {}
+    for name, a, b, u, v in zip(names, first, first[1:], begin, begin[1:]):
+        if u == v:
+            continue
+        p = a + offset[a:b].argmax()
+        e = u + growth[u:v].argmax()
+        out[name] = {
+            "point": int(p - a),
+            "offset change": float(offset[p]),
+            "edge": (edges[e] - a).tolist(),
+            "length at rest": float(length[e]),
+            "length": float(moved[e]),
+        }
+    return out
+
+
 def crossings(on, P):
     """(edge, face) of every edge that passes through a face: of another body it is not joined to, or of its own where
     they share no point. Two bones are not asked."""
