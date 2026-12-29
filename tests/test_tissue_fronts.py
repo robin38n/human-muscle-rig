@@ -51,6 +51,25 @@ def test_the_factor_solves_what_a_dense_matrix_does(compiled, monkeypatch):
 
 
 @pytest.mark.parametrize("compiled", [True, False])
+def test_fixed_nodes_do_not_contribute_to_the_volume_pressure_correction(compiled, monkeypatch):
+    if not compiled:
+        monkeypatch.setattr(fronts, "_kernel", lambda name: None)
+    body, free, matrix, _ = _system((4, 2, 2))
+    matrix.factorize()
+    rng = np.random.default_rng(16)
+    wide = rng.normal(size=(4, *body.X.shape))
+    force = matrix.half(rng.normal(size=(1, *body.X.shape)))
+
+    def corrected(values):
+        half = matrix.half(values)
+        small = np.linalg.inv(np.eye(len(values)) + matrix.across(half, half))
+        return matrix.back(force - np.tensordot(matrix.across(force, half) @ small, half, 1))
+
+    assert wide[:, ~free].any()
+    np.testing.assert_array_equal(corrected(wide), corrected(np.where(free[:, None], wide, 0)))
+
+
+@pytest.mark.parametrize("compiled", [True, False])
 def test_the_half_ways_add_up_and_lead_on_to_the_answer(compiled, monkeypatch):
     if not compiled:
         monkeypatch.setattr(fronts, "_kernel", lambda name: None)

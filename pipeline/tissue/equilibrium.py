@@ -504,7 +504,7 @@ class System:
         self.matrix.factorize()
         self._wide, self._turned = None, []
         if state.wide:
-            half = self.matrix.half(np.stack([np.where(self.free[:, None], own, 0) for _, own in state.wide]))
+            half = self.matrix.half(np.stack([own for _, own in state.wide]))
             ease = np.diag([1 / c for c, _ in state.wide])
             self._wide = np.linalg.inv(ease + self.matrix.across(half, half)), half
 
