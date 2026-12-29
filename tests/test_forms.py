@@ -181,9 +181,13 @@ def test_what_changed_since_is_left_out(tmp_path, monkeypatch):
             f"{name}/weights": weights,
         }
     data |= {"c/of": forms.digest(V, F), "c/V": V.astype(np.float32) + 1}  # it lies beside the region
-    np.savez(tmp_path / "male.npz", structures=np.array(["a", "b", "c"]), regions=np.array(["arm"]), **data)
-    said = []
-    found = forms.load(skeleton(), {n: [(n, V, F)] for n in "abc"}, said.append, "male")
+    data |= {"structures": np.array(["a", "b", "c"]), "regions": np.array(["arm"])}
+    said, meshes = [], {n: [(n, V, F)] for n in "abc"}
+    np.savez(tmp_path / "male.npz", version=forms.VERSION - 1, **data)  # a file that was written in another way
+    found = forms.load(skeleton(), meshes, said.append, "male")
+    assert found.changed == ["a", "b", "c"] and not found.rest and "another version" in said.pop()
+    np.savez(tmp_path / "male.npz", version=forms.VERSION, **data)
+    found = forms.load(skeleton(), meshes, said.append, "male")
     assert found.changed == ["b"] and list(found.rest) == ["a", "c"] and "b" in said[0]
     assert found.limb("a") == 1 and found.limb("b") == found.limb("c") == 0
     assert list(found.weights) == ["a"] and not found.shapes("c", "r", V, F).any()

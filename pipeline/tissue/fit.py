@@ -22,7 +22,6 @@ SPARE = 0.0002
 # metres by which a shape has to move a point to be told of it: of an arm's points a third moved less, of a leg's 13 %
 LITTLE = 5e-5
 FADES = 12  # rounds of evening out with the neighbouring points over which a wall's hold on its weights ends
-VERSION = 2
 
 
 def dense(joints, weights, count):
@@ -199,7 +198,7 @@ def run(names, m, log=print):
         out |= {f"form/{t.name}/{key}": value for key, value in own.items()} | _proof(t)
         log(f"{t.name}: {len(form.offset)} shapes of {len(X)} points, {len(t.names)} structures")
     forms.FITTED.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(forms.path(), version=VERSION, structures=np.array(moved), regions=np.array(names), **out)
+    np.savez_compressed(forms.path(), version=forms.VERSION, structures=np.array(moved), regions=np.array(names), **out)
     (BUILD / "tissue" / "fit.json").write_text(json.dumps(table, indent=1), encoding="utf-8")
     log(f"{forms.path().relative_to(RIG.parent).as_posix()}: {forms.path().stat().st_size / 1e6:.2f} MB")
     return table

@@ -26,6 +26,7 @@ from . import meshops
 from .paths import BODY, RIG
 
 FITTED = RIG / "tissue"  # what pipeline/tissue/fit.py worked out, a file for each body
+VERSION = 2  # of what it writes, raised when that is told in another way
 # metres that a model may be off the tissue it was fitted to, 95 % of the surface and all of it (specification 4.1), and
 # the steps that the tissue's own positions are kept in
 MEANT, LARGEST, STEP = 0.001, 0.003, 5e-5
@@ -233,6 +234,10 @@ def load(skeleton, meshes, log=print, body=BODY):
         return Fitted()
     out = Fitted()
     with np.load(path(body)) as data:
+        if int(data["version"]) != VERSION:
+            out.changed = data["structures"].tolist()
+            log(f"{path(body).name} was fitted by another version and is left out: run `pipeline tissue --only fit`")
+            return out
         for name in data["structures"].tolist():
             _, V, F = meshes[name][0] if len(meshes.get(name, ())) == 1 else (None, np.empty((0, 3)), np.empty((0, 3)))
             if digest(V, F) != str(data[f"{name}/of"]):
