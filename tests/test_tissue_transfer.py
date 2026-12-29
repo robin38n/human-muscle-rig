@@ -94,7 +94,8 @@ def test_the_fewest_that_do_are_found_by_halves():
             assert fit._fewest(most, tried) == min(need, most) and len(asked) <= 5 and len(set(asked)) == len(asked)
 
 
-def test_a_thin_muscle_that_hardly_counts_among_all_gets_a_shape_of_its_own():
+@pytest.mark.parametrize("shift", [0.004, 0.0012])
+def test_a_thin_muscle_that_hardly_counts_among_all_gets_a_shape_of_its_own(shift):
     X, F, W, parents, _ = _limb()
     matrices = [np.tile(np.eye(4), (4, 1, 1))] * 5
     V, G = box([0.06, 0.18, 0.0], [0.07, 0.23, 0.002], (1, 3, 1))
@@ -106,7 +107,7 @@ def test_a_thin_muscle_that_hardly_counts_among_all_gets_a_shape_of_its_own():
     assert area[n:].sum() < 0.03 * area.sum()
     bump, off = np.zeros((2, len(both), 3))
     bump[:n, 2] = 0.012 * np.exp(-(((X[:, 1] - 0.2) / 0.05) ** 2))
-    off[n:, 0] = 0.004
+    off[n:, 0] = shift
     c = np.array([[0, 0], [0.1, 1], [0.3, 0], [0.6, 1], [1, 0.0]])
     Y = [transfer.skinned(both, weights, M, np.tensordot(one, [bump, off], 1)) for M, one in zip(matrices, c)]
     t = types.SimpleNamespace(names=["thick", "thin"], at={"thick": slice(0, n), "thin": slice(n, None)}, Y=Y)
@@ -115,7 +116,8 @@ def test_a_thin_muscle_that_hardly_counts_among_all_gets_a_shape_of_its_own():
     assert len(D) == taken.shape[1] == 2 and D[1, n:].any() and not D[1, :n].any() and not D[:, 0].any()
     for M, take, there in zip(matrices, taken, Y):
         P = transfer.skinned(both, weights, M, np.tensordot(take, D, 1))
-        assert forms.between(P, there, faces, area)[1] < fit.ENOUGH * forms.LARGEST
+        most, largest = forms.between(P, there, faces, area)
+        assert most < fit.ENOUGH * forms.MEANT and largest < fit.ENOUGH * forms.LARGEST
 
 
 def test_a_point_keeps_only_the_shapes_it_cannot_do_without():

@@ -112,7 +112,7 @@ def _shapes(t, X, W, faces, area):
     whole = np.array([meshops.volume(X, F) for F in faces])
     of = np.concatenate([np.full(len(X[t.at[n]]), k) for k, n in enumerate(t.names)])
 
-    def off(D, c):
+    def off(D, c, screen=False):
 
         def one(k):
             P = transfer.skinned(X, W, samples[k].matrices, np.tensordot(c[k], D, 1))
@@ -120,15 +120,23 @@ def _shapes(t, X, W, faces, area):
 
         d, volume = (np.array(q) for q in zip(*parallel.tmap(one, range(len(samples)))))
         wide = max(forms.spread(one, area)[0] for one in d) / MEANT
-        return d / LARGEST / ENOUGH, np.abs(volume / whole - 1) / forms.VOLUME / ENOUGH, wide / ENOUGH
+        by_muscle = np.abs(volume / whole - 1) / forms.VOLUME
+        if not screen:
+            for k, name in enumerate(t.names):
+                part = t.at[name]
+                local = area[part]
+                for i in np.flatnonzero(d[:, part].max(1) > MEANT * ENOUGH):
+                    most = forms.spread(d[i, part], local)[0] / MEANT
+                    by_muscle[i, k] = max(by_muscle[i, k], most)
+        return d / LARGEST / ENOUGH, by_muscle / ENOUGH, wide / ENOUGH
 
     def heeding(count, some, left, among):
         heed, take, best = np.ones((len(samples), int(some.sum()))), None, None
         for _ in range(HEEDED):
             D, take = transfer.fit_shapes(X[some], W[some], left, count, area[some], heed, take)
             every = among(D, take)
-            d, volume, wide = off(*every)
-            much = np.maximum(d, volume[:, of])[:, some]
+            d, by_muscle, wide = off(*every)
+            much = np.maximum(d, by_muscle[:, of])[:, some]
             if best is None or max(wide, much.max()) < best[0]:
                 best = max(wide, much.max()), every, heed
             if best[0] <= 1:
@@ -145,12 +153,12 @@ def _shapes(t, X, W, faces, area):
     most = min(SHAPES, len(samples))
 
     def for_all(count):
-        if count < most and off(*held(*transfer.fit_shapes(X, W, samples, count, area)))[2] > 1.1:
+        if count < most and off(*held(*transfer.fit_shapes(X, W, samples, count, area)), screen=True)[2] > 1.1:
             return False, None
         (D, c), heed = heeding(count, np.ones(len(X), bool), samples, held)
         D, c = held(transfer.thinned(X, W, samples, D, c, SPARE, heed), c)
-        d, volume, wide = off(D, c)
-        bad = np.maximum(d.max(0), volume.max(0)[of])
+        d, by_muscle, wide = off(D, c)
+        bad = np.maximum(d.max(0), by_muscle.max(0)[of])
         bad = np.array([bad[t.at[n]].max() > 1 for n in t.names])[of]
         return wide <= 1 and bad.mean() <= FEW, (D, c, bad)
 
@@ -169,8 +177,8 @@ def _shapes(t, X, W, faces, area):
 
     def of_their_own(count):
         both, _ = heeding(count, bad, left, with_all)
-        d, volume, _ = off(*both)
-        return max(d.max(), volume.max()) <= 1, both
+        d, by_muscle, _ = off(*both)
+        return max(d.max(), by_muscle.max()) <= 1, both
 
     return _fewest(min(OWN, len(samples)), of_their_own)
 
