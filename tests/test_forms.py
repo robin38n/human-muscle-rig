@@ -238,6 +238,13 @@ def test_what_changed_since_is_left_out(tmp_path, monkeypatch):
     assert list(found.weights) == ["a"] and not found.shapes("c", "r", V, F).any()
     shapes = found.shapes("a", "l", V, F)
     assert shapes.shape == (9, 4, 6) and not shapes[:, :2].any() and np.allclose(shapes[:, 2, 0], -1)
+    data["form/arm/names"] = np.array(["a", "b", "c"])
+    data["form/arm/shapes"] = np.arange(2 * 27 * 3, dtype=np.float32).reshape(2, 27, 3)
+    np.savez_compressed(tmp_path / "male.npz", version=forms.VERSION, **data)
+    moves = forms.load(skeleton(), meshes, said.append, "male").moves
+    assert moves["a", "arm"].base is moves["c", "arm"].base
+    np.testing.assert_array_equal(moves["a", "arm"], data["form/arm/shapes"][:, :9])
+    np.testing.assert_array_equal(moves["c", "arm"], data["form/arm/shapes"][:, 18:])
     with pytest.raises(FileNotFoundError):
         np.load(tmp_path / "female.npz")
 

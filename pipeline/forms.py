@@ -220,11 +220,13 @@ def load(skeleton, meshes, log=print, body=BODY):
             right = Form(f"{region}_r", joints, index, np.array(skeleton.parents)[index], get("poses"), get("scale"),
                          get("offset"), get("factors"), get("width"))  # fmt: skip
             both += [right, right.mirrored(f"{region}_l", skeleton)]
-            at = 0
+            shapes, at = get("shapes"), 0
             for name in get("names").tolist():
-                size = int(data[f"{name}/V"].shape[0])
                 if name in out.rest:
-                    out.moves[name, region] = get("shapes")[:, at : at + size]
+                    size = len(out.rest[name])
+                    out.moves[name, region] = shapes[:, at : at + size]
+                else:
+                    size = len(data[f"{name}/V"])
                 at += size
         out.forms = Forms(both)
     if out.changed:
