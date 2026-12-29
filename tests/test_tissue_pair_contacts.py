@@ -82,3 +82,16 @@ def test_a_bone_inside_one_body_still_holds_back_another():
     assert 0 < touch.safe_step(on, P, D) < 1
     s.cover(on.all_bare())
     assert touch.safe_step(on, P, D) == 1
+
+
+def test_pair_filter_uses_surface_numbers_even_when_only_some_points_take_part():
+    _, s = _three()
+    # The points are numbered in the search, not on the surface. Both orders of the pair occur.
+    used = np.array([[1], [4], [8]])
+    pairs = np.array([[2, 1], [1, 2], [2, 0], [0, 2]])
+    bone = np.array([False, False, True])
+    for body, kept in ((0, [0, 1]), (1, [2, 3])):
+        s.cover(np.zeros(3, bool), {body: bone})
+        assert np.array_equal(s.on.retained(pairs, 0, 2, used), pairs[kept])
+    s.cover(np.zeros(3, bool), {0: bone, 1: bone})
+    assert s.on.retained(pairs, 0, 2, used).shape == (0, 2)

@@ -347,15 +347,22 @@ class Surfaces:
         if gone is None and not self.inside:
             return pairs
         i, j = pairs.T
-        if used is not None:
-            i = used[i, 0]
-        skip = (gone[first][i] | gone[second][j]) if gone is not None else np.zeros(len(i), bool)
+        if gone is None:
+            skip = np.zeros(len(i), bool)
+        else:
+            shared = gone[first][used[:, 0]] if used is not None else gone[first]
+            skip = shared[i] | gone[second][j]
         if self.inside:
+            # Only the few pairs beside the covered patch need the other body's number.
             side = None, self.edges[:, 0], self.faces[:, 0]
-            a, b = self.body[side[first][i] if first else i], self.body[side[second][j]]
+            if used is not None:
+                i = used[i, 0]
             for m, mask in self.gone[3].items():
-                skip |= (mask[first][i] & (b == m)) | (mask[second][j] & (a == m))
-        return pairs[~skip]
+                a = np.flatnonzero(mask[first][i] & ~skip)
+                skip[a] = self.body[side[second][j[a]]] == m
+                b = np.flatnonzero(mask[second][j] & ~skip)
+                skip[b] = self.body[side[first][i[b]] if first else i[b]] == m
+        return pairs.compress(~skip, axis=0)
 
     def key(self, edges):
         """A number (...) for each pair of points (..., 2), the same whichever comes first."""
