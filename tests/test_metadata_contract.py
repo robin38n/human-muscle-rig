@@ -243,12 +243,24 @@ def test_the_metadata_says_which_file_holds_a_structure_and_what_gives_way_to_it
 def test_the_figure_has_a_smooth_head_and_the_face_lies_in_files_of_its_own():
     data = json.loads(META.read_text(encoding="utf-8"))
     own = ["muscles", "bones", "connective", "shell"]
-    assert [layer["id"] for layer in data["layers"]] == own
+    layers = data["layers"]
+    assert [layer["id"] for layer in layers[: len(own)]] == own
+    assert [layer["index"] for layer in layers] == list(range(len(layers)))
+    limbs = {layer["id"]: layer["with"] for layer in layers[len(own) :]}
+    drivers = {shape["id"]: shape["names"] for shape in data.get("shapes", [])}
+    for layer in layers[len(own) :]:
+        assert layer["with"] in own and layer["shapes"]
+        limb = layer["id"].removesuffix(f"_{layer['with']}")
+        assert layer["id"] == f"{limb}_{layer['with']}" and set(layer["shapes"]) <= set(drivers[limb])
     parts = [(layer["id"], layer["with"]) for layer in data["face"]["layers"]]
     assert parts == [(f"face_{name}", name) for name in own]
-    assert data["complete"]["layers"] == own
+    assert data["complete"]["layers"] == [layer["id"] for layer in layers] == [*own, *limbs]
     by_id = {s["id"]: s for s in data["structures"]}
-    head, face = by_id["head"], {sid for sid, s in by_id.items() if "part" in s}
+    facial = catalog.of_a_face()
+    head, face = by_id["head"], {sid for sid, s in by_id.items() if s["base"] in facial}
+    for sid, s in by_id.items():
+        if "part" in s and sid not in face:
+            assert limbs[s["part"]] == s["layer"]
     assert (head["cell"], head["layer"], head["variants"]) == (480, "shell", ["full", "lite"])
     assert data["face"]["replaces"] == ["head"] and all(by_id[i]["part"] == f"face_{by_id[i]['layer']}" for i in face)
     shell = [sid for sid, s in by_id.items() if s["layer"] == "shell" and "full" in s["variants"]]

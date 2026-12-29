@@ -325,9 +325,19 @@ export interface PortClip {
   rootTranslation: Vec3[];
 }
 
+/**
+ * Reference data for ports of the pose rules (`Meta.files.ports`): a motion file and what the pipeline makes of
+ * it. `surfaces` gives the rule for the surface points of the floor rule and of the holds on a plane: in each
+ * layer of the GLB its first `vertices`. For the floor, count every `floorStep`-th before the layers were split.
+ */
 export interface PortsFile {
   motion: MotionFile;
-  surfaces: { vertices: Record<string, number>; floorStep: number; points: Record<string, number> };
+  surfaces: {
+    vertices: Record<string, number>;
+    floorStep: number;
+    floorRuns?: Record<string, [number, number][]>;
+    points: Record<string, number>;
+  };
   poses: Record<string, PortPose>;
   clips: Record<string, PortClip>;
   limits?: {

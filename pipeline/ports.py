@@ -1,6 +1,6 @@
 import numpy as np
 
-from . import anchors, examples, fixtures, limits, motionfile, placing, pose
+from . import anchors, examples, fixtures, forms, limits, motionfile, pack, placing, pose
 
 EXAMPLES = (
     "plank",
@@ -403,6 +403,25 @@ def _limits(motion):
     return {"poses": outside, "room": room}
 
 
+def _floor(m, drawn):
+    """Keep the count of every third vertex across the cuts that put a limb in its own part."""
+    step, count, runs = placing.FLOOR_STEP, 0, {}
+    face = [i.cell for i in pack.of_face(m.instances)] if drawn else []
+    for name, layer in (drawn or m).layers.items():
+        parent = pack.layer_of(name) or name
+        source = m.layers[parent]
+        if drawn is None or source.limb is None:
+            count += len(range(0, len(layer.V), step))
+            continue
+        limb = "" if name == parent else name.removesuffix(f"_{parent}")
+        indices = np.flatnonzero((source.limb == forms.limbs().index(limb)) & ~np.isin(source.cell, face))
+        count += int(np.count_nonzero(indices % step == 0))
+        starts = np.flatnonzero(np.diff(indices, prepend=-1) != 1)
+        if len(starts):
+            runs[name] = np.column_stack((starts, indices[starts])).tolist()
+    return count, runs
+
+
 def reference(m, data, drawn=None):
     sk = m.skeleton
     motion = _motion(sk, data)
@@ -453,9 +472,12 @@ def reference(m, data, drawn=None):
         }
     layers = (drawn or m).layers
     surface = {name: fixtures._surface(sk, layers, motion.anchors[name]) for name in sorted(resting)}
-    points = {fixtures.FLOOR: sum(len(range(0, len(layer.V), placing.FLOOR_STEP)) for layer in layers.values())}
+    count, runs = _floor(m, drawn)
+    points = {fixtures.FLOOR: count}
     points.update({name: len(s["weights"]) // 4 for name, s in surface.items()})
     surfaces = {"vertices": {name: len(layer.V) for name, layer in layers.items()}, "floorStep": placing.FLOOR_STEP}
+    if runs:
+        surfaces["floorRuns"] = runs
     return {
         "motion": data,
         "surfaces": {**surfaces, "points": points},
