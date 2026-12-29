@@ -105,6 +105,18 @@ def test_a_pose_that_is_worked_out_anew_begins_where_it_came_to_rest_before(elbo
     assert np.abs(again.x - first.x).max() < 1e-6 and again.report.steps < 5
 
 
+def test_an_end_that_the_table_calls_slack_is_held_softly_and_told_apart(elbow, monkeypatch):
+    firm = solve.build("elbow", log=lambda *_: None)
+    monkeypatch.setattr(anatomy, "table", lambda: {**TABLE, "slack": {"brachialis": ["ulna"]}})
+    slack, ulna = solve.build("elbow", log=lambda *_: None), len(firm.system.softs) + 1
+    for own, held in ((firm, True), (slack, False)):
+        s = own.system
+        there = s.on.body[s.bonds[:, 1]] == ulna
+        assert there.any() and s.core[there].any() == held and s.core[~there].any()
+    told = judge.judge(slack, solve.at_rest(slack))
+    assert told["slid of"] == "brachialis on ulna" and not judge.judge(firm, solve.at_rest(firm))["slid of"]
+
+
 def test_what_lies_beside_a_region_goes_with_its_bone_as_a_wall_that_ends_at_the_joint(half):
     turned = [spec_of(["forearm.flexion"], [angle]) for angle in (0.0, 40.0)]
     matrices = [half.bone_matrices(["humerus", "ulna"], pose.matrices(half.skeleton, spec)) for spec in turned]

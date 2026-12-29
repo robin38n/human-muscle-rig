@@ -703,9 +703,11 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
             if partner in half.bones:
                 bound[points] = number[partner] - len(softs_)
         gives[name] = np.where(_squeezed(half, box, bones, alike, poses_of_bones), GIVES, 1.0)
+        slack = [part for bone in anatomy.table().get("slack", {}).get(name, ()) for part in half.parts(bone)]
+        weak = np.isin(bound, [number[part] - len(softs_) for part in slack if part in number])
         body_ = cells.Cells(box.X, box.corners, box.filled, *_material(box, way, gives=gives[name]))
         softs.append(equilibrium.Soft(name, X, half.soft[name][1], body_, box.nodes, box.share, box.cell,
-                                      np.full(len(box.X), -1), bound, weak=gives[name][box.cell] < 1,
+                                      np.full(len(box.X), -1), bound, weak=weak | (gives[name][box.cell] < 1),
                                       tied=on.tied[at]))  # fmt: skip
         cages[name], ways[name] = box, way
     for name, (_, F_, held) in sleeves.items():

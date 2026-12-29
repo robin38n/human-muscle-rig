@@ -100,6 +100,13 @@ ends:
   vastus_intermedius: {from: [femur], to: [patella]}
   iliotibial_tract: {from: [hip_bone], to: [tibia]}
 
+# Ends that lie beside a joint with the few points they have. They are held as softly as the rim of another and slide, and
+# how far is told with each pose. The ulnar head of pronator teres is a thin bundle that some bodies lack (Gray), here
+# three points of the mesh: held firmly they were torn 0.27 mm off the ulna with the elbow at 135 degrees, and the flesh
+# beside them was drawn out by 8 %.
+slack:
+  pronator_teres: [ulna]
+
 # Muscles that come from one tendon and from the septa between them, or end in one: near it they are grown together and do
 # not slide on each other, so where two of a group lie on each other within so many metres of the middle of their origin,
 # or of their insertion, they are one. Which these are is from Gray, Anatomy of the Human Body, 1918. So is how far it
