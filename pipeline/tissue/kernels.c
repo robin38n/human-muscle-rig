@@ -300,7 +300,10 @@ static void positive8(const V given[9][9], V out[9][9])
                 off += A[i][j] * A[i][j];
         if (!any8((M)(off > 1e-26 * size)))
             break;
+        /* With p and q known, a rotation can reach the same entries without indexing or branching. */
+#pragma GCC unroll 8
         for (int p = 0; p < 8; p++)
+#pragma GCC unroll 8
             for (int q = p + 1; q < 9; q++) {
                 V apq = A[p][q];
                 M none = (M)(apq == 0);
