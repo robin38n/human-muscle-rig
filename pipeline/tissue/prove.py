@@ -5,7 +5,7 @@ import numpy as np
 
 from .. import forms, meshops
 from ..paths import BODY, BUILD
-from . import anatomy, equilibrium, measure, solve
+from . import anatomy, equilibrium, judge, measure, solve
 
 SURFACE, REACTION = 0.0005, 0.05
 WIDER = {"arm": ["deltoid_anterior", "deltoid_lateral", "deltoid_posterior"], "leg": ["tibialis_posterior",
@@ -31,9 +31,11 @@ def _like(own, names, place):
     return np.concatenate([P[part] for part in parts]), np.concatenate(area), force
 
 
-def _failed(place):
+def _failed(name, own, place):
     if place.stands:
-        return ""
+        row = judge.judge(own, place)
+        fails = judge.passes(row)
+        return judge.describe(name, place, row, fails) if fails else ""
     r = place.report
     why = r.why or ("not reached" if not place.reached else "contact given up")
     lost = sorted({" - ".join(one.bodies) for one in place.given if not one.joint})
@@ -42,13 +44,29 @@ def _failed(place):
             f"least J {r.least_volume:.4f}, gap {r.gap * 1e3:.4f} mm, {r.where}")  # fmt: skip
 
 
+def _beyond(place, found):
+    direction = np.asarray(place[0])
+    length = direction @ direction
+    if length == 0:
+        return None
+    best, source = 1.0, None
+    for candidate in found.values():
+        if candidate.source != place or candidate.load != place[1] or not candidate.stands:
+            continue
+        scale = direction @ candidate.angles / length
+        if scale > best and np.allclose(candidate.angles, scale * direction):
+            best, source = scale, candidate
+    return source
+
+
 def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", "wider", "finer")):
     own, found = solve.kept_places(name)
     place = tuple(map(float, angles)), "reference"
-    kept, spec, out = found[place], anatomy.table()["regions"][name], {}
+    kept, spec, out = found.get(place), anatomy.table()["regions"][name], {}
     label = f"{BODY} {name} {solve.named(place)}"
     path = BUILD / "tissue" / name / f"proved_{solve.named(place)}.json"
-    if why := _failed(kept):
+    why = _failed(name, own, kept) if kept is not None else "reference pose missing"
+    if why:
         log(f"  {label} reference FAILS {why}")
         out["reference"] = {"holds": False, "why": why}
         path.write_text(json.dumps(out, indent=1), encoding="utf-8")
@@ -56,7 +74,7 @@ def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", 
     P, area, force = _like(own, own.names, kept)
 
     def tell(key, other, came, limit=(SURFACE, REACTION)):
-        if why := _failed(came):
+        if why := _failed(name, other, came):
             out[key] = {"holds": False, "why": why}
         else:
             Q, _, pushed = _like(other, own.names, came)
@@ -81,14 +99,19 @@ def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", 
         x, report = own.system.settle(kept.x, T, *given)
         tell("stricter", own, dataclasses.replace(kept, x=x, report=report), (0.0001, 0.01))
     if "back" in what:
-        beyond = [p for p in found.values() if p.source == place and p.reached]
-        if beyond:
-            tell("back", own, _walk(own, place, max(beyond, key=lambda p: solve.far(p.id, place))))
+        source = _beyond(place, found)
+        why = _failed(name, own, source) if source is not None else "no solved pose farther along the same movement"
+        if why:
+            out["back"] = {"holds": False, "why": why}
+            log(f"  {label} back      {why} FAILS")
+        else:
+            tell("back", own, _walk(own, place, source))
+            out["back"]["from"] = source.angles
     if "thrice" in what:
         xs = []
         for n in range(3):
             run = _walk(own, place)
-            if why := _failed(run):
+            if why := _failed(name, own, run):
                 out["thrice"] = {"holds": False, "why": f"run {n + 1} {why}"}
                 log(f"  {label} thrice    FAILS {out['thrice']['why']}")
                 break

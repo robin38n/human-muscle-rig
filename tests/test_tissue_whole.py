@@ -234,7 +234,7 @@ def test_three_identical_stops_are_not_proof_of_repeatability(elbow, tmp_path, m
 
     own = solve.build("elbow", log=lambda *_: None)
     pose = solve.at_rest(own)
-    kept = dataclasses.replace(pose, angles=(20.0,), source=pose.id)
+    kept, _ = solve.reach(own, ((20.0,), "reference"), pose)
     stopped = dataclasses.replace(
         kept, report=dataclasses.replace(kept.report, at=0.25, settled=False, why="no room", steps=4)
     )
@@ -251,3 +251,42 @@ def test_three_identical_stops_are_not_proof_of_repeatability(elbow, tmp_path, m
     failed = prove.prove("elbow", [20], what=("thrice",))
     assert not failed["reference"]["holds"] and "step 4" in failed["reference"]["why"]
     assert "thrice" not in failed
+
+
+def test_comparison_requires_a_valid_reference_and_a_return_on_the_same_path(elbow, tmp_path, monkeypatch):
+    from pipeline.tissue import prove
+
+    own = solve.build("elbow", log=lambda *_: None)
+    places = {}
+    monkeypatch.setattr(solve, "kept_places", lambda _: (own, places))
+    monkeypatch.setattr(prove, "BUILD", tmp_path)
+    (tmp_path / "tissue" / "elbow").mkdir(parents=True)
+
+    def back():
+        return prove.prove("elbow", [20], what=("back",))
+
+    assert not back()["reference"]["holds"]
+    kept, _ = solve.reach(own, ((20.0,), "reference"), solve.at_rest(own))
+    places[kept.id] = kept
+    assert not back()["back"]["holds"]
+    farther, _ = solve.reach(own, ((40.0,), "reference"), kept)
+    places[farther.id] = farther
+    assert back()["back"]["from"] == (40.0,)
+    farther.report.slip = 2 * judge.SLIP
+    assert "ends" in back()["back"]["why"]
+    kept.report.slip = 2 * judge.SLIP
+    assert "ends" in back()["reference"]["why"]
+
+
+def test_the_return_leg_does_not_change_load_or_turn_the_forearm_instead_of_extending():
+    from pipeline.tissue import prove
+
+    start = ((71.0, 0.0), "reference")
+
+    def after(angles, load="reference"):
+        return types.SimpleNamespace(angles=angles, load=load, source=start, stands=True)
+
+    places = {1: after((80, -20)), 2: after((100, 0), 0.5), 3: after((60, 0))}
+    assert prove._beyond(start, places) is None
+    places.update({4: after((90, 0)), 5: after((80, 0))})
+    assert prove._beyond(start, places) is places[4]
