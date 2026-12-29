@@ -119,6 +119,13 @@ def volumes(cells, x):
     return J, (cells.volume * J).sum(1) / cells.volume.sum(1)
 
 
+def off(cells, J):
+    """(c, 6) the energy of every tetrahedron at the volumes J for being off its own by more than SPARE, or pressed to
+    less than FLAT."""
+    held, flat = law.beyond(J - 1, SPARE, TOE)[0], law.flattened(np.maximum(J, 1e-6), FLAT)[0]
+    return cells.volume * (cells.firm[:, None] * held + cells.bulk[:, None] * flat)
+
+
 def reference(cells, x, project=True):
     """(energy, forces' negative (n, 3), stiffness (c, 24, 24)) in NumPy; with `project` each element's stiffness has no
     negative eigenvalue, without it it is the exact second derivative."""

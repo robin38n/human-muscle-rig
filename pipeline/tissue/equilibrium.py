@@ -16,7 +16,7 @@ from scipy import sparse
 from scipy.spatial import cKDTree
 
 from .. import meshops, native
-from . import cells, expel, fronts, measure, sheet, touch
+from . import cells, expel, fronts, law, measure, sheet, touch
 
 FORCE = 1e-4  # unbalanced force left at rest, over the greater of the internal force and stress times section
 MOVE = 1e-5  # last move at rest, over the length of the bodies
@@ -49,6 +49,11 @@ TRIES = 2  # shorter ways tried before that
 # rounds in which a step is told of the contacts it runs into, how many at a time, and what share of their reach they
 # are asked to keep (System._ahead)
 AHEAD, MET, LEFT = 4, 60, 0.95
+# the same for tetrahedra that a step takes off their volume: from which share on of what it is worth that counts, and
+# how far beyond what they may freely go (cells.SPARE) they are asked to stay (System._strays)
+STRAYS, EDGE = 0.01, 0.005
+# share of what the slope promises that a step has to bring for one twice as long to be tried (System._further)
+STRAIGHT = 0.75
 # share of a barred step from which on that much of it is taken, and how much less far than it could go
 WORTH, SHORT = 0.25, 0.9
 # times as hard as at the place that was asked for it is drawn out of a bone on the way: flesh that gives needs little,
@@ -614,38 +619,90 @@ class System:
             return 0.0
         return min(cells.safe_step(self.cells, x, move), touch.safe_step(self.on, P, D, bow))
 
-    def _ahead(self, x, P, move, D, bow, share=0.0):
+    def _ahead(self, x, P, move, D, bow, share=0.0, worth=np.inf):
         """(move of the nodes, of the points, how far it can be gone) with the contacts that a step by the tangent runs
         into: the tangent knows what presses, not what is about to. Of all that meets on the way a distance is asked for
-        at its end, by pushes that never pull; what then meets instead is added, some rounds over. What goes furthest of
-        these and of the move itself, whose `share` is, is taken."""
+        at its end, and of the tetrahedra that it takes off their volume for more than the energy `worth` that they stay
+        near it (`_strays`), by pushes that never pull; what then does so instead is added, some rounds over. What goes
+        furthest of these and of the move itself, whose `share` is, is taken."""
         first, there, bones, best = move, D, D[self.soft_points :].copy(), (move, D, share)
         pairs, shares, ways, now = np.zeros((0, 4), np.int64), np.zeros((0, 4)), np.zeros((0, 3)), np.zeros(0)
-        halves, matrix = [], np.zeros((0, 0))  # round by round, a push of 1 that parts each pair (fronts.Matrix.half)
+        tets, nodes, turns = np.zeros(0, np.int64), np.zeros((0, 4), np.int64), np.zeros((0, 4, 3))
+        side, level, volume = np.zeros(0), np.zeros(0), cells.volumes(self.cells, x)[0]
+        # round by round, a push of 1 that parts each pair (fronts.Matrix.half), and which are for tetrahedra
+        halves, matrix, push, own, other = [], np.zeros((0, 0)), np.zeros(0), np.zeros(0, bool), move
         for _ in range(AHEAD):
             met = touch.meeting(self.on, P, D, bow)
             order = np.argsort(np.concatenate([t for *_, t in met]))[:MET] if met else []
-            if not len(order):
+            new, far, *of = self._strays(x, other, volume, tets, worth)
+            if not len(order) and not len(new):
                 break
-            *new, far = [np.concatenate(q)[order] for q in list(zip(*met))[:4]]
-            pairs, shares, ways, now = (np.concatenate(q) for q in zip((pairs, shares, ways, now), (*new, far)))
-            halves.append(self.matrix.half_at(*self._pushes(np.ones(len(order)), *new, apart=True)))
-            block = np.concatenate([self._across(halves[-1], half) for half in halves], axis=1)
-            matrix = np.block([[matrix, block[:, : len(matrix)].T], [block]])  # how far each push parts every pair
-            gap = np.einsum("nk,nki,ni->n", shares, (P + there)[pairs], ways)
+            asked = []
+            if len(order):
+                *more, gap = [np.concatenate(q)[order] for q in list(zip(*met))[:4]]
+                pairs, shares, ways, now = (np.concatenate(q) for q in zip((pairs, shares, ways, now), (*more, gap)))
+                asked.append(self._pushes(np.ones(len(order)), *more, apart=True))
+            if len(new):
+                asked.append(of[:2])
+                tets, nodes, turns, side, level = (
+                    np.concatenate(q) for q in zip((tets, nodes, turns, side, level), (new, *of))
+                )
+            own = np.concatenate([own, np.arange(len(order) + len(new)) >= len(order)])
+            for one in asked:
+                halves.append(self.matrix.half_at(*one))
+                block = np.concatenate([self._across(halves[-1], half) for half in halves], axis=1)
+                matrix = np.block([[matrix, block[:, : len(matrix)].T], [block]])  # how far each parts every pair
+            gap, wanted = np.empty(len(own)), np.empty(len(own))
+            gap[~own] = np.einsum("nk,nki,ni->n", shares, (P + there)[pairs], ways)
             # what presses already is held where it is: asked for more, a step would lead uphill
-            push = _pushed(matrix, np.minimum(LEFT * self.on.reach[pairs].min(1), now) - gap)
-            other = first + self._by_factor(self._pushes(push, pairs, shares, ways))
+            wanted[~own] = np.minimum(LEFT * self.on.reach[pairs].min(1), now)
+            # a volume does not go with the move but bends: what is left of that is seen at the end of the last one
+            gap[own], wanted[own] = side * far.ravel()[tets] - matrix[own, : len(push)] @ push, level
+            push = _pushed(matrix, wanted - gap)
+            force = self._pushes(push[~own], pairs, shares, ways)
+            np.add.at(force, nodes, push[own, None, None] * turns)
+            other = first + self._by_factor(np.where(self.free[:, None], force, 0.0))
             if not np.abs(other).max() <= FURTHEST * max(np.abs(first).max(), STRIDE):
                 break  # no way round what it runs into
             D = self.carry @ other
             D[self.soft_points :] = bones
             share = self.allowed(x, other, P, D, bow)
-            if share > best[2]:
+            if share > best[2] or len(tets) and share == best[2]:
                 best = other, D, share
-            if share >= 1:
+            if share >= 1 and not len(new):
                 break
         return best
+
+    def _strays(self, x, move, before, known, worth):
+        """(numbers of the tetrahedra that the `move` takes off their volume for more energy than `worth`, but for the
+        `known` ones; the volumes (c, 6) at its end; their nodes (m, 4); how each grows with these (m, 4, 3), times the
+        side from which it is held; and the level it is held at, times that). `before`: the volumes at x. Up to SPARE
+        nothing holds one, and the tangent does not know that something will: two to thirty small ones at the rim of a
+        cage cut the steps of a whole region to an eighth."""
+        own = self.cells
+        there = cells.volumes(own, x + move)[0]
+        if worth == np.inf:
+            return (
+                np.zeros(0, np.int64),
+                there,
+                np.zeros((0, 4), np.int64),
+                np.zeros((0, 4, 3)),
+                np.zeros(0),
+                np.zeros(0),
+            )
+        rise = (cells.off(own, there) - cells.off(own, before)).ravel()
+        rise[known] = 0.0
+        some = np.argsort(-rise)[:MET]
+        some = some[rise[some] > worth]
+        c, t = some // 6, some % 6
+        F = cells.gradients(own, x + move / 2, c)[np.arange(len(c)), t]
+        inverse = own.inverse[c, t]
+        grows = np.einsum("nij,nkj->nki", law.cofactor(F), np.concatenate([-inverse.sum(1, keepdims=True), inverse], 1))
+        now, then, firm = before[c, t], there[c, t], own.firm[c] > 0
+        side = np.where(then < now, 1.0, -1.0)
+        low = np.where(firm, np.minimum(1 - cells.SPARE - EDGE, now), 0.8 * np.minimum(cells.FLAT, now))
+        level = side * np.where(then < now, low, np.maximum(1 + cells.SPARE + EDGE, now))
+        return some, there, own.corners[c[:, None], cells.KUHN[t]], side[:, None, None] * grows, side, level
 
     def _across(self, a, b):
         """`fronts.Matrix.across` with what stands beside the factor for good."""
@@ -754,12 +811,15 @@ class System:
         """(what `_downhill` finds along the move that was `asked` for, None for nothing; how far that may be gone)."""
         d = asked * min(1.0, STRIDE / max(float(np.abs(asked).max()), 1e-300))
         D = self.carry @ d
-        found, ways, whole = None, [(d, D, self.allowed(x, d, P, D))], 0.0
-        if ways[0][2] < 1:  # what it would run into kept apart, and where that leads nowhere as far as it goes
-            ways.insert(0, self._ahead(x, P, d, D, 0.0, ways[0][2]))
-        for d, D, share in ways:
+        slope, share, whole, found = float((state.gradient * d).sum()), self.allowed(x, d, P, D), 0.0, None
+        there = self.state(x + d, P + D, stiffness=False) if share == 1 else None
+        ways = [(d, D, share, there)]
+        # what it would run into kept apart, and where that leads nowhere as far as it goes
+        if there is None or there.energy > state.energy + 1e-4 * slope:
+            ways.insert(0, (*self._ahead(x, P, d, D, 0.0, share, STRAYS * 0.5 * abs(slope)), None))
+        for d, D, share, there in ways:
             whole = max(whole, share)
-            one = self._downhill(x, P, state, residual, d, D, share)
+            one = self._downhill(x, P, state, residual, d, D, share, there)
             if one and (found is None or one[2].energy < found[2].energy):
                 found = one
             if one and one[3] >= 0.1 * share:
@@ -920,19 +980,38 @@ class System:
                 share /= 2
         return best and best[1:]
 
-    def _downhill(self, x, P, state, residual, d, D, share):
-        """(nodes, points, state, share of the move d) as far along it as the energy falls enough, None for nowhere."""
+    def _downhill(self, x, P, state, residual, d, D, share, ahead=None):
+        """(nodes, points, state, share of the move d) as far along it as the energy falls enough, None for nowhere.
+        `ahead`: the state at that `share` of it, where it is known."""
         slope = float((state.gradient * d).sum())
         while share > 1e-10:
-            ahead = self.state(x + share * d, P + share * D, stiffness=False)
+            ahead = ahead or self.state(x + share * d, P + share * D, stiffness=False)
             # close to rest the energy no longer tells its last digits: there the force has to fall
             small = abs(slope) * share < 1e-11 * max(abs(state.energy), abs(ahead.energy), 1e-30)
             if ahead.energy <= state.energy + 1e-4 * share * slope or (
                 small and self.residual(ahead) <= residual * (1 + 1e-9)
             ):
-                return x + share * d, P + share * D, ahead, share
-            share /= 2
+                return (
+                    self._further(x, P, state, d, D, ahead, slope)
+                    if share == 1
+                    else (x + share * d, P + share * D, ahead, share)
+                )
+            share, ahead = share / 2, None
         return None
+
+    def _further(self, x, P, state, d, D, ahead, slope):
+        """What `_downhill` finds, on along the move d from its end `ahead` as long as the energy falls nearly as it did
+        at the beginning. Along a valley a stiffness without negative eigenvalues asks for far too little: 57 steps one
+        after the other went the same way."""
+        times = 1.0
+        while state.energy - ahead.energy > STRAIGHT * times * -slope and 2 * times * np.abs(d).max() < STRIDE:
+            if self.allowed(x, 2 * times * d, P, 2 * times * D) < 1:
+                break
+            more = self.state(x + 2 * times * d, P + 2 * times * D, stiffness=False)
+            if not more.energy < ahead.energy:
+                break
+            times, ahead = 2 * times, more
+        return x + times * d, P + times * D, ahead, times
 
     def _corrected(self, x, P, state):
         """(x, P, energy) moved on by the factor at hand as long as that takes off most of the forces that a step has
