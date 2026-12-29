@@ -212,6 +212,8 @@ def _axis(spec, position, child, bound, structures, mesh=lattice.part_mesh):
     axis = spec["axis"]
     if axis == "bone":
         axis = _unit(child - position)
+    elif isinstance(axis, dict) and "towards" in axis:
+        axis = _unit(_position(axis["towards"], structures, mesh) - position)
     elif isinstance(axis, dict) and "across" in axis:
         pts = _points(structures, axis["across"], mesh)
         near = pts[np.linalg.norm(pts - position, axis=1) < axis.get("reach", 0.045)]

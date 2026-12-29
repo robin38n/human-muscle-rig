@@ -18,6 +18,7 @@
 # dof       named rotations of the joint, in degrees. They compose in the order listed, the first being
 #           the outermost: a twist listed last turns about the bone as the other rotations have placed it.
 #             axis      a vector in model axes, `bone` (towards the first child joint),
+#                       towards: a point given as for `at` (towards it from this joint),
 #                       across: [bone parts] (the direction in which their ends at the joint are widest),
 #                       normal: [flat bone] (at right angles to its plane, pointing away from the joint) or
 #                       level: [flat bone] (horizontal, in its plane)
@@ -92,10 +93,12 @@ joints:
     at: {ball: [humerus, scapula]}
     ease: 2
     dof:
-      horizontal: {axis: [0, 1, 0], positive: [0, 0, 1]}
-      flexion: {axis: [1, 0, 0], positive: [0, 0, 1]}
-      abduction: {axis: [0, 0, 1], positive: [-1, 0, 0]}
-      rotation: {axis: bone}
+      horizontal: {axis: [0, 1, 0], positive: [0, 0, 1]}     # a raised arm swings forward; negative: back
+      flexion: {axis: [1, 0, 0], positive: [0, 0, 1]}        # arm forward and up
+      abduction: {axis: [0, 0, 1], positive: [-1, 0, 0]}     # arm out to the side and up
+      # Keep the upper arm's longitudinal reference through the rounded end of the humerus. The forearm
+      # hinges at the trochlea, off this line. Changing the line turns the whole upper arm on its own axis.
+      rotation: {axis: {towards: {ball: [humerus, ulna]}}}     # outward rotation
   - name: forearm
     side: paired
     parent: upper_arm

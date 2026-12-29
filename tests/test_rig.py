@@ -70,6 +70,18 @@ def test_the_ulna_rolls_round_the_humerus_and_does_not_sink_into_it():
     assert depth(elbow, axis, end) < depth(sphere, former, end)
 
 
+def test_the_elbow_hinge_does_not_change_the_axis_of_upper_arm_rotation():
+    if not (BUILD / "meshes.npz").exists():
+        pytest.skip("build the geometry first")
+    skeleton, structures = rig.build(), {s.id: s for s in catalog.load()}
+    distal = rig._position({"ball": ["humerus", "ulna"]}, structures)
+    shoulder = skeleton.positions[skeleton.index("upper_arm_r")]
+    expected = rig._unit(distal - shoulder)
+    for side, sign in (("r", 1), ("l", -1)):
+        mirrored = expected * [1, sign, sign]
+        assert np.allclose(skeleton.axes[f"upper_arm_{side}"]["rotation"], mirrored, rtol=0, atol=1e-12)
+
+
 def test_between_is_the_middle_of_the_gap():
     lower = np.array([[x, 0.0, z] for x in np.linspace(-0.01, 0.01, 9) for z in np.linspace(-0.01, 0.01, 9)])
     upper = lower + [0, 0.004, 0]

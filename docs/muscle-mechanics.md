@@ -15,7 +15,7 @@ Skinning keeps no volume and knows no neighbour. The right side before the elbow
 
 ## Where the elbow turns
 
-A sphere through the end of the humerus places the pivot too far from the trochlea. The ulna then swings into the humerus and displaces tissue behind the joint. The rig fits circles to sections of the humerus facing the ulna. Each section has its own radius and all share one centre in the plane of the bend. The centre sets the pivot. As before, the rig takes the direction across the end of the humerus around that pivot. The joint names and ranges stay the same.
+A sphere through the end of the humerus places the pivot too far from the trochlea. The ulna then swings into the humerus and displaces tissue behind the joint. The rig fits circles to sections of the humerus facing the ulna. Each section has its own radius and all share one centre in the plane of the bend. The centre sets the pivot. As before, the rig takes the direction across the end of the humerus around that pivot. The upper arm still rotates about the line from the shoulder to the centre of the rounded end of the humerus. Using the elbow hinge for both moved the long head of the triceps into the chest as the arm turned. The joint names and ranges stay the same.
 
 ![Right elbow in the same section at 120 degrees, with the old and new axes](img/elbow-axis.png)
 
