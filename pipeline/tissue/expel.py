@@ -44,19 +44,29 @@ class Out:
 
 
 def places(on, P, late, closed, stress, by=(), found=None):
+    opened = late.any()
+    if not opened and not by:
+        return None
     soft, body, asked = on.rigid[on.faces[:, 0]] == 0, on.body[on.faces[:, 0]], []
-    if late.any():
+    if opened:
         lowest, highest, _ = touch._boxes(P, P, on.faces)
         some = touch.around(lowest[late] - ROOM, highest[late] + ROOM, lowest, highest, CELL)
+        near = some & soft
+        ties = on.tied[on.faces[near]]
         for b in np.unique(body[late]):
-            asked.append((b, some & soft & ~(on.tied[on.faces] == b).any((1, 2)), late & (body == b), False))
+            own = near.copy()
+            own[near] = ~(ties == b).any((1, 2))
+            asked.append((b, own, late & (body == b), False))
     for b in {b for _, b in by}:
         let = np.zeros(len(P), bool)
         let[np.concatenate([points for points, other in by if other == b])] = True
         fixed = (on.tied[on.faces] == b).any(2) & ~let[on.faces]
         asked.append((b, soft & let[on.faces].any(1) & ~fixed.any(1), (body == b) & ~closed, True))
     out, sampled = [], set()
-    missed = _missed(on, P, found) if asked and found is not None and len(found) else {}
+    crossed = found is not None and len(found) > 0
+    if crossed:
+        left, right = on.body[on.edges[found[:, 0], 0]], body[found[:, 1]]
+    missed = _missed(on, P, found) if crossed else {}
     for b, own, open_, released in asked:
         for m in np.unique(body[own]):
             gates = open_
@@ -64,9 +74,11 @@ def places(on, P, late, closed, stress, by=(), found=None):
                 gates = open_ & (on.bare | on.inside.get(m, False))
             pair = on, P, own & (body == m), body == m, body == b, gates, closed & (body == b), stress
             one = _drawn(*pair, extra=missed.get((m, b), ()))
-            if found is not None and len(found):
+            if crossed:
                 if one is None:
-                    one = _drawn(*pair, found)
+                    hits = ((left == m) & (right == b)) | ((left == b) & (right == m))
+                    if hits.any():
+                        one = _drawn(*pair, found[hits])
                 else:
                     sampled.add((m, b))
             if one is not None:
@@ -84,15 +96,18 @@ def _edge_contacts(on, P, out, found, closed, stress, sampled):
     if not soft.any():
         return out
     add = []
-    for e, bone in np.unique(np.stack([left[soft], on.body[corner[soft]]], axis=1), axis=0):
+    for e, bone in sorted(set(zip(left[soft], on.body[corner[soft]]))):
         edge = on.edges[e]
         m = on.body[edge[0]]
         if (m, bone) not in sampled:
             continue
-        draws = (on.body[out.pairs[:, 3]] == bone) & (np.isin(out.pairs[:, :3], edge).sum(1) == 2)
+        u, v = edge
+        on_edge = (out.pairs[:, :3] == u) | (out.pairs[:, :3] == v)
+        draws = (on.body[out.pairs[:, 3]] == bone) & (on_edge.sum(1) == 2)
         if not draws.any():
             continue
-        opposite = (on.body[point] == bone) & (on.body[corner] == m) & (np.isin(on.faces[right], edge).sum(1) == 2)
+        faces = on.faces[right]
+        opposite = (on.body[point] == bone) & (on.body[corner] == m) & (((faces == u) | (faces == v)).sum(1) == 2)
         bones, count = np.unique(left[opposite], return_counts=True)
         if not len(bones):
             continue
@@ -114,7 +129,7 @@ def _edge_contacts(on, P, out, found, closed, stress, sampled):
             continue
         hard = on.body[on.faces[:, 0]] == bone
         take &= measure.winding(Q, P, on.faces[hard]) > 0.5
-        if (closed & hard).any():
+        if (d[take] > STAYS).any() and (closed & hard).any():
             take &= _nearest(Q, P, on.faces[closed & hard])[0] + STAYS >= d
         across = np.cross(P[edge[1]] - P[edge[0]], P[pairs[:, 3]] - P[pairs[:, 2]])
         parallel = touch.PARALLEL * (on.length[e] * on.length[bones]) ** 2
@@ -253,7 +268,7 @@ def _drawn(on, P, own, flesh, bone, open_, shut, stress, found=(), extra=()):
         fits = fits[measure.winding(Q[lost[fits]], P, on.faces[bone]) > 0.5]
         far[lost[fits]], of[lost[fits]], ways[lost[fits]] = d[fits], which[fits], way[fits]
     due = np.flatnonzero(np.isfinite(far))
-    if len(shut) and len(due):
+    if len(shut) and (far[due] > STAYS).any():
         due = due[_nearest(Q[due], P, on.faces[shut])[0] + STAYS >= far[due]]
     if not len(due) or (extra and due[0] >= regular):
         return None
@@ -301,14 +316,17 @@ def _leaves(Q, ways, gates, body):
 def _along(Q, ways, T, around=32):
     k = min(around, len(T))
     which = cKDTree(T.mean(1)).query(Q + ways * THROUGH / 2, k=k)[1].reshape(len(Q), k)
-    a, b, c = np.moveaxis(T[which], 2, 0)
+    a, b, c = np.moveaxis(T, 1, 0)
+    u, v = b - a, c - a
+    flat = np.cross(u, v)[which]
+    a = a[which]
     dot = lambda x, y: np.einsum("nki,nki->nk", x, y)  # noqa: E731
-    flat, way = np.cross(b - a, c - a), np.broadcast_to(ways[:, None], a.shape)
+    way = np.broadcast_to(ways[:, None], a.shape)
     rise, size = dot(flat, way), np.maximum(dot(flat, flat), 1e-300)
     level = np.abs(rise) <= 1e-9 * np.sqrt(size)
     t = dot(flat, a - Q[:, None]) / np.where(level, 1.0, rise)
     at = Q[:, None] + t[:, :, None] * way - a
-    s, r = dot(flat, np.cross(at, c - a)) / size, dot(flat, np.cross(b - a, at)) / size
+    s, r = dot(flat, np.cross(at, v[which])) / size, dot(flat, np.cross(u[which], at)) / size
     return np.where(~level & (s >= -1e-9) & (r >= -1e-9) & (s + r <= 1 + 1e-9), t, np.nan), rise > 0, which
 
 
