@@ -257,7 +257,7 @@ class _Field:
     def __init__(self, cage, fibres):
         cube, tet = np.nonzero(fibres.clear & (cage.filled > 0))
         nodes, flow = cage.corners[cube[:, None], cells.KUHN[tet]], (cage.filled * fibres.slope)[cube, tet]
-        self.cage, self.shapes, self.phi = cage, _gradients(cage)[0], np.nan_to_num(fibres.rise)
+        self.cage, self.phi = cage, np.nan_to_num(fibres.rise)
         self.last = np.nan_to_num(fibres.potential) >= 1
         self.way, weight = np.zeros_like(cage.X), np.zeros(len(cage.X))
         for k in range(4):
@@ -268,10 +268,8 @@ class _Field:
     def __call__(self, x):
         """(places inside the body, unit directions, potentials, whether a corner of the tetrahedron lies at the
         insertion, metres that a point lay outside)."""
-        x, cube, tet, off = self.cage.within(x)
+        x, cube, tet, share, off = self.cage.within(x)
         nodes = self.cage.corners[cube[:, None], cells.KUHN[tet]]
-        share = np.einsum("pki,pi->pk", self.shapes[tet], x - self.cage.X[nodes[:, 0]]) + [1, 0, 0, 0]
-        share = np.maximum(share, 0) / np.maximum(share, 0).sum(1, keepdims=True)
         way = np.einsum("pk,pki->pi", share, self.way[nodes])
         way /= np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-300)
         return x, way, (share * self.phi[nodes]).sum(1), self.last[nodes].any(1), off

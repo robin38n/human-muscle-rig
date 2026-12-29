@@ -17,6 +17,30 @@ def _bar():
     return own, np.flatnonzero(own.X[:, 0] < 1e-6), np.flatnonzero(own.X[:, 0] > 0.08 - 1e-6)
 
 
+def test_a_voxel_can_hold_points_on_both_sides_of_a_tetrahedron_face():
+    own, _, _ = _bar()
+    points = np.array([[0.0251, 0.0058, 0.0054], [0.0258, 0.0051, 0.0054]])
+    at = np.floor(points / own.grid.h)
+    assert np.array_equal(at[0], at[1])
+    placed, cube, tet, share, off = own.within(points)
+    assert cube[0] == cube[1] and tet[0] != tet[1]
+    assert np.array_equal(placed, points) and not off.any()
+    nodes = own.corners[cube[:, None], cells.KUHN[tet]]
+    assert np.all(share >= 0)
+    np.testing.assert_allclose(np.einsum("nk,nki->ni", share, own.X[nodes]), points, rtol=0, atol=1e-16)
+
+
+def test_returning_to_the_side_preserves_a_fibres_progress_along_it():
+    own, _, _ = _bar()
+    points = np.array([[0.0251, -0.003, 0.0151], [0.0256, -0.003, 0.0151]])
+    placed, cube, tet, share, off = own.within(points)
+    assert (off > 0).all() and own.kept[cube, tet].all()
+    assert np.array_equal(placed[:, [0, 2]], points[:, [0, 2]])
+    np.testing.assert_allclose(placed[:, 1] - points[:, 1], off)
+    nodes = own.corners[cube[:, None], cells.KUHN[tet]]
+    np.testing.assert_allclose(np.einsum("nk,nki->ni", share, own.X[nodes]), placed, rtol=0, atol=1e-16)
+
+
 def test_the_field_of_a_straight_block_rises_evenly_along_it():
     """phi = x / L: at most 1e-5 off, directions within 0.1 degrees at the 95th percentile (specification 4.2)."""
     own, start, stop = _bar()

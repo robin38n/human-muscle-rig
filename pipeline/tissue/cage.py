@@ -65,19 +65,36 @@ class Cage:
         return cube, number, share
 
     def within(self, points):
-        """(places, cube, tetrahedron, metres off) of points, each that lies outside the body brought back to the
-        nearest voxel of it."""
+        """Places inside the cage, their cubes, tetrahedra, node shares and distances from the requested points.
+
+        A fine voxel may straddle a diagonal of its cube. Its centre tells which part of the muscle a point is
+        in but can lie in a different tetrahedron. At the side, keep motion along the voxel face when bringing
+        an outside point back. Snapping to the centre there can strand a fibre on a step in the surface.
+        """
         if self._nearest is None:
-            off = self.member < 0
-            self._nearest = ndimage.distance_transform_edt(off, return_distances=False, return_indices=True)
-        fine, shape = round(self.h / self.grid.h), np.array(self.member.shape)
-        at = np.clip(np.floor(points / self.grid.h).astype(np.int64) - self.grid.lo, 0, shape - 1)
-        out = self.member[tuple(at.T)] < 0
-        at[out] = self._nearest[(slice(None), *at[out].T)].T
-        middle = (at + self.grid.lo + 0.5) * self.grid.h
-        places = np.where(out[:, None], middle, points)
-        off = np.linalg.norm(places - points, axis=1)
-        return places, self.member[tuple(at.T)], cells.locate((at % fine + 0.5) / fine)[0], off
+            self._nearest = ndimage.distance_transform_edt(self.member < 0, return_distances=False, return_indices=True)
+        at = np.floor(points / self.grid.h).astype(np.int64) - self.grid.lo
+        inside = ((at >= 0) & (at < self.member.shape)).all(1)
+        out = ~inside
+        out[inside] = self.member[tuple(at[inside].T)] < 0
+        places = points.copy()
+        if out.any():
+            near = np.clip(at[out], 0, np.array(self.member.shape) - 1)
+            at[out] = self._nearest[(slice(None), *near.T)].T
+            start = at[out] + self.grid.lo
+            middle = (start + 0.5) * self.grid.h
+            low = np.nextafter(start * self.grid.h, middle)
+            high = np.nextafter((start + 1) * self.grid.h, middle)
+            places[out] = np.clip(points[out], low, high)
+        cube = self.member[tuple(at.T)]
+        tet, share = cells.locate(np.clip(places / self.h - self.low[cube], 0, 1))
+        # Where the other side of a diagonal was cut away, only the centre is known to be kept.
+        snap = ~self.kept[cube, tet]
+        if snap.any():
+            fine = round(self.h / self.grid.h)
+            places[snap] = (at[snap] + self.grid.lo + 0.5) * self.grid.h
+            tet[snap], share[snap] = cells.locate((at[snap] % fine + 0.5) / fine)
+        return places, cube, tet, share, np.linalg.norm(places - points, axis=1)
 
     def described(self):
         """What says how good the cage is: every tetrahedron has one shape, so their fill and number are left."""
