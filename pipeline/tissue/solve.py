@@ -236,15 +236,24 @@ def plan(places, done, barred=(), deep=np.inf):
     a muscle that a deep bend has squeezed out to one side may stay there on the way back, and a pose that is reached
     that way does not fit those beside it. Nor does it go into a deep bend (`deep` degrees of the first turn) more
     often than it has to (DEEP): there the other joint is turned."""
-    known, left, out = list(done), [p for p in places if p not in done], []
+    # Keep each target's best way so far. Only the newly reached place can improve it. On a tie take the
+    # earlier source and then choose among equally near targets in their original order, as in a full search.
+    left = {n: p for n, p in enumerate(places) if p not in done}
+    sources, best, out = list(done), {}, []
     while left:
-        ways = [(far(p, q) + BACK * _undone(p, q) + DEEP * _deeper(p, q, deep), n, m)
-                for n, p in enumerate(left) for m, q in enumerate(known) if (p, q) not in barred]  # fmt: skip
-        if not ways:
+        for n, p in left.items():
+            for q in sources:
+                if (p, q) in barred:
+                    continue
+                cost = far(p, q) + BACK * _undone(p, q) + DEEP * _deeper(p, q, deep)
+                if n not in best or cost < best[n][0]:
+                    best[n] = cost, q
+        if not best:
             break
-        _, n, m = min(ways)
-        out.append((left[n], known[m]))
-        known.append(left.pop(n))
+        n = min(best, key=lambda i: (best[i][0], i))
+        p = left.pop(n)
+        out.append((p, best.pop(n)[1]))
+        sources = [p]
     return out
 
 

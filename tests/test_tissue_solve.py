@@ -36,6 +36,25 @@ def test_every_pose_is_reached_from_the_nearest_one_before_it():
         (at(30, 0), REST), (at(60, 0), at(30, 0)), (at(90, 0), at(60, 0)), (at(60, -80), at(60, 0))]  # fmt: skip
 
 
+def test_each_way_is_costed_once_and_ties_keep_target_then_source_order(monkeypatch):
+    first, second, diagonal = at(30, 0), at(0, 30), at(30, 30)
+    calls, distance = [], solve.far
+
+    def counted(p, q):
+        calls.append((p, q))
+        return distance(p, q)
+
+    monkeypatch.setattr(solve, "far", counted)
+    # The diagonal only becomes available when the first target is reached. It then ties with the second.
+    assert solve.plan([diagonal, first, second], [REST], {(diagonal, REST)}) == [
+        (first, REST),
+        (diagonal, first),
+        (second, REST),
+    ]
+    assert len(set(calls)) == len(calls) == 5
+    assert solve.plan([first, second, diagonal], [REST])[-1] == (diagonal, first)
+
+
 def test_no_pose_is_reached_from_a_deeper_one_where_another_way_leads_there():
     wanted = [at(140, 20), at(120, 40), at(80, 40), at(80, 0), at(120, 0), at(0, -60), at(20, -30)]
     ways = dict(solve.plan(wanted, {REST: None}))
