@@ -682,7 +682,8 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         gives[name] = np.where(_squeezed(half, box, bones, alike, poses_of_bones), GIVES, 1.0)
         body_ = cells.Cells(box.X, box.corners, box.filled, *_material(box, way, gives=gives[name]))
         softs.append(equilibrium.Soft(name, X, half.soft[name][1], body_, box.nodes, box.share, box.cell,
-                                      np.full(len(box.X), -1), bound, tied=on.tied[at]))  # fmt: skip
+                                      np.full(len(box.X), -1), bound, weak=gives[name][box.cell] < 1,
+                                      tied=on.tied[at]))  # fmt: skip
         cages[name], ways[name] = box, way
     for name, (_, F_, held) in sleeves.items():
         at = slice(starts[number[name]], starts[number[name] + 1])

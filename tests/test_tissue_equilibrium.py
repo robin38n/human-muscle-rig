@@ -520,6 +520,10 @@ def test_an_end_of_a_few_points_is_held_as_well_as_a_wide_one():
     s, x, last = list(system.follow(path, system.X, step=0.25, most=0.5))[-1]
     off = np.linalg.norm(system.points(x, path(1.0))[held] - V[held] - np.outer(high[held], [0, 0, 0.004]), axis=1)
     assert s == 1.0 and last.settled and off.max() <= 2e-4 and last.slip == pytest.approx(off.max(), rel=1e-6)
+    block.weak = low  # in a joint that leaves them no room none of them is held
+    system = equilibrium.System([block], [floor, plate], MU, 0.0003)
+    held = system.bonds[system.core, 0]
+    assert not low[held].any() and high[held].any()
 
 
 def test_a_contact_given_up_is_written_down_with_the_place_and_the_bodies():

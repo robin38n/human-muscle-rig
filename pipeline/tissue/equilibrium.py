@@ -29,7 +29,8 @@ MARGIN = 0.00002
 BOND = 5e10
 # share of it at the rim of such an end, at points with a neighbour that is free: there 50 kPa make a millimetre, so
 # that two ends on bones that move against each other can pass. An end of a few points is all rim, and that of the
-# triceps slid 4 mm off the ulna with the elbow at 120 degrees: so many of each hold as if they were not
+# triceps slid 4 mm off the ulna with the elbow at 120 degrees: so many of each hold as if they were not, but for those
+# in a joint: held to the femur there the lateral head of the calf was crushed by the tibia from 132 degrees on
 RIM, HOLD = 0.0025, 3
 # times the scale of the stress, the pressure of the contact where its distance is about half its reach. With 1 a
 # pressed pair came to within a hundredth of it, and a gap of a micrometre lets the bones move by 0.2 degrees at a time;
@@ -141,6 +142,7 @@ class Soft:
     tied: np.ndarray = (
         None  # (p, up to touch.TIES) numbers of the bodies a point is joined to (bones count on after the soft ones)
     )
+    weak: np.ndarray = None  # (p,) which points lie in flesh that a joint leaves no room, where nothing can be held
 
 
 def thin(name, V, F, thick, mu, bound=None, tied=None):
@@ -350,13 +352,15 @@ class System:
             rim[self.on.edges[free[self.on.edges[:, a]], b]] = True
         self.core = ~rim[ours]  # of the bound points those that no free one is beside
         loose = np.concatenate([np.full(len(b.V), b.loose) for b in softs])[ours]
-        ends = np.unique(np.stack([number[ours], number[start[-1] :]], axis=1), axis=0, return_inverse=True)[1].ravel()
-        for end in range(ends.max(initial=-1) + 1):
-            own = np.flatnonzero(ends == end)  # one that is nearly all rim is held by those nearest to its middle too
+        weak = np.concatenate([np.zeros(len(b.V), bool) if b.weak is None else b.weak for b in softs])[ours]
+        pairs = np.stack([number[ours], number[start[-1] :]], axis=1)
+        self.ends = np.unique(pairs, axis=0, return_inverse=True)[1].ravel()  # which end of a body on a bone each is of
+        for end in range(self.ends.max(initial=-1) + 1):
+            own = np.flatnonzero(self.ends == end)  # one that is nearly all rim is held by those near its middle too
             far = np.linalg.norm(self.rest[ours[own]] - self.rest[ours[own]].mean(0), axis=1)
-            first = own[np.lexsort((far, ~self.core[own]))[:HOLD]]
+            first = own[np.lexsort((far, ~self.core[own], weak[own]))[:HOLD]]
             self.core[first] = True
-        self.core &= ~loose
+        self.core &= ~(loose | weak)
         firm = BOND * self.on.area[ours] * np.where(self.core, 1.0, RIM)
         self.shells = [(start[k], b.shell) for k, b in enumerate(softs) if b.shell is not None]
         self.whole = []  # (faces, their volume at rest) of the bodies whose surface is closed

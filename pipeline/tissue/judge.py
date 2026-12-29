@@ -50,6 +50,13 @@ def judge(own, place):
     crossed = measure.between(s.on, through[~joints])
     every = [b.name for b in [*s.softs, *s.bones]]
     worst = lambda values: int(np.argmax(np.abs(values)))  # noqa: E731
+    # an end that lies in a joint with all of its points is held by none of them, and how far it slid is told apart too
+    lies, slid = np.linalg.norm(P[s.bonds[:, 0]] - P[s.bonds[:, 1]], axis=1), {}
+    for end in np.unique(s.ends[s.on.body[s.bonds[:, 0]] < len(names)]):
+        of = s.ends == end
+        if not s.core[of].any():
+            point, anchor = s.bonds[np.flatnonzero(of)[0], :2]
+            slid[f"{every[s.on.body[point]]} on {every[s.on.body[anchor]]}"] = float(np.median(lies[of]))
     r = place.report
     return {
         "angles": place.angles, "load": place.load, "reached": place.reached,
@@ -60,6 +67,7 @@ def judge(own, place):
         "least J": min(least), "least J of": names[int(np.argmin(least))],
         "crossings": int(sum(crossed.values())),
         "crossing": sorted(f"{every[a]} - {every[b]}" for a, b in crossed)[:6], "at joints": int(joints.sum()),
+        "slid in joints": max(slid.values(), default=0.0), "slid of": max(slid, key=slid.get, default=""),
         "gap": r.gap, "slip": r.slip, "residual": float(r.residual), "move": r.move, "steps": r.steps,
         "seconds": r.seconds, "why": r.why,
     }  # fmt: skip
@@ -159,6 +167,8 @@ def table(name, log=print):
         said = [f"volume {r['volume'] * 100:+.2f} % {r['volume of']:18.18s}",
                 f"elements {r['element'] * 100:.1f} % {r['element of']:18.18s}", f"least J {r['least J']:.2f}",
                 f"crossings {r['crossings']}", f"slip {r['slip'] * 1e3:.3f} mm"]  # fmt: skip
+        said.append(f"in joints {r['at joints']} crossings")
+        said += [f"and {r['slid of']} {r['slid in joints'] * 1e3:.2f} mm off"] * bool(r["slid of"])
         said.append("FAILS: " + ", ".join(fails) if fails else "passes")
         log(f"  {name} {solve.named(place.id):26s} {' '.join(said)}")
     (BUILD / "tissue" / name / "judged.json").write_text(
