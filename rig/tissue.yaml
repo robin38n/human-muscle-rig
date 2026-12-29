@@ -108,8 +108,9 @@ ends:
 # arm drawn back those of the deltoid stood apart over the joint. Brachioradialis and the extensors of the wrist beside it
 # come from one septum and those between them (Gray): free of each other they opened over the bent elbow and showed the
 # bone. That holds brachioradialis nearer to the joint, 25 mm at 90 degrees, than the 77 that Murray measured. The heads
-# of the triceps end in one tendon above the elbow (Gray): by itself the medial one, which reaches the ulna only with the
-# flesh in the joint, was drawn out to a thread through the humerus.
+# of the triceps end in one tendon above the elbow, and that of the long head of the biceps femoris receives the short one
+# (Gray): by themselves the medial head of the first, which reaches the ulna only with the flesh in the joint, was drawn
+# out to a thread through the humerus, and the short head of the other came out beside the tendon as the knee bent.
 grown:
   flexors: {from: humerus, within: 0.06, muscles: [pronator_teres, flexor_carpi_radialis, palmaris_longus,
                                                    flexor_digitorum_superficialis, flexor_carpi_ulnaris]}
@@ -118,6 +119,7 @@ grown:
   radial: {from: humerus, within: 0.07, muscles: [brachioradialis, extensor_carpi_radialis_longus,
                                                   extensor_carpi_radialis_brevis]}
   triceps: {to: ulna, within: 0.06, muscles: [triceps_long, triceps_lateral, triceps_medial]}
+  biceps_femoris: {to: fibula, within: 0.06, muscles: [biceps_femoris_long, biceps_femoris_short]}
   deltoid: {muscles: [deltoid_anterior, deltoid_lateral, deltoid_posterior]}
   pectoralis_major: {muscles: [pectoralis_major_clavicular, pectoralis_major_sternocostal, pectoralis_major_abdominal]}
   trapezius: {muscles: [trapezius_upper, trapezius_middle, trapezius_lower]}
