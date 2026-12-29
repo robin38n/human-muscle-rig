@@ -1,0 +1,80 @@
+import ast
+import io
+import json
+import re
+import subprocess
+import sys
+import tokenize
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SLASHES = re.compile(r"(?:^|\s)(?://|/\*)|<!--")
+HASH = re.compile(r"(?:^|\s)#(?!!)")
+OPENS = {
+    **dict.fromkeys((".ts", ".mjs", ".js", ".svelte", ".css", ".html", ".swift", ".c", ".h"), SLASHES),
+    **dict.fromkeys((".yaml", ".yml", ".toml", ".sh"), HASH),
+    ".json": re.compile(r'"\$comment"'),
+}
+FOR_A_TOOL = re.compile(
+    r"# (?:fmt: (?:skip|off|on)|noqa: [A-Z]+\d+(?:, [A-Z]+\d+)*|type: ignore\[[\w-]+\])"
+    r"|// (?:prettier-ignore|@ts-expect-error)|<!-- svelte-ignore \w+ -->"
+)
+INSTEAD = (
+    "This repository has no comments and no docstrings: they go stale. Delete these. Where a reader would then do the "
+    "wrong thing, let the code say it: a name, an assertion, a test, a key of the configuration. The reason for a "
+    "change goes into the commit message."
+)
+
+
+def _in_python(text):
+    for token in tokenize.generate_tokens(io.StringIO(text).readline):
+        if token.type == tokenize.COMMENT:
+            yield token.start[0], token.string
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+            yield node.lineno, node.value.value.strip().split("\n")[0]
+
+
+def _by_line(text, opens):
+    for number, line in enumerate(text.splitlines(), 1):
+        if comment := opens.search(line):
+            yield number, line[comment.start() :].strip()
+
+
+def found(text, suffix):
+    if suffix not in OPENS and suffix != ".py":
+        return []
+    comments = _in_python(text) if suffix == ".py" else _by_line(text, OPENS[suffix])
+    return [(number, comment) for number, comment in sorted(comments) if not FOR_A_TOOL.fullmatch(comment)]
+
+
+def tracked():
+    names = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    return [path for name in names.split("\0") if name and (path := ROOT / name).is_file()]
+
+
+def _edited_in_this_repository(path):
+    checkout = next((folder for folder in path.parents if (folder / "tools" / "comments.py").is_file()), None)
+    if checkout is None or not path.is_file():
+        return []
+    ignored = subprocess.run(["git", "check-ignore", "-q", path], cwd=checkout, capture_output=True).returncode != 1
+    return [] if ignored else [path]
+
+
+def main(args):
+    if args == ["--hook"]:
+        paths = _edited_in_this_repository(Path(json.load(sys.stdin)["tool_input"]["file_path"]))
+    else:
+        paths = [Path(name) for name in args] or tracked()
+    lines = [
+        f"{path}:{number}: {comment}"
+        for path in paths
+        for number, comment in found(path.read_text(encoding="utf-8", errors="ignore"), path.suffix)
+    ]
+    if lines:
+        print(INSTEAD, *lines, sep="\n", file=sys.stderr)
+    return 2 if lines else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

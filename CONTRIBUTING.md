@@ -12,6 +12,8 @@ If you add a mesh, a motion or other data, say where it comes from and which lic
 
 Most changes need no extra text. A clear name, a test or a configuration file is better than a document, because nobody notices when a document goes out of date.
 
+For the same reason the code has no comments and no docstrings, in any language. If somebody could go wrong without one, let the code say it: with a name, an assertion, a test or a key in the configuration. Write the reason for your change in the commit message. A test refuses comments, except marks for tools such as `# noqa: E731`.
+
 Some changes do affect a document:
 
 | Your change | What to update |

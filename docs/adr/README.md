@@ -105,7 +105,7 @@ Until 2026-12-28 these files held all of that as well: [as they were](https://gi
 
 ## A new record
 
-Only for what [deserves one](../../CONTRIBUTING.md#when-a-decision-needs-a-record). It comes with the change that makes the decision, and merging accepts it. It takes the highest number and one more, and the next if another change was merged with that one first; 44 is taken by a branch, and gaps are not filled. Code and docs cite it as "ADR N".
+Only for what [deserves one](../../CONTRIBUTING.md#when-a-decision-needs-a-record). It comes with the change that makes the decision, and merging accepts it. It takes the highest number and one more, and the next if another change was merged with that one first; 44 is taken by a branch, and gaps are not filled. Docs cite it as "ADR N", code does not: a decision that is replaced gets a new number.
 
 ```
 # NN. The decision in a sentence

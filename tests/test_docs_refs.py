@@ -167,7 +167,7 @@ def test_every_page_of_progress_is_in_its_index():
 
 def test_decisions_cited_as_adr_name_a_file():
     bad, cited = [], 0
-    for path in tracked_code() + [d for d in DOCS if d.name != "CHANGELOG.md"]:
+    for path in (d for d in DOCS if d.name != "CHANGELOG.md"):
         text = path.read_text(encoding="utf-8")
         for numbers in CITED.findall(text):
             cited += 1
@@ -179,13 +179,15 @@ def test_decisions_cited_as_adr_name_a_file():
     assert cited and not bad, f"decisions that docs/adr/ does not have: {sorted(set(bad))}"
 
 
-def test_sections_of_the_guide_named_in_code_are_there():
-    named = {}
-    for path in tracked_code():
-        text = re.sub(r"\s*\n\s*(?:#|//|\*)?\s*", " ", path.read_text(encoding="utf-8"))
-        for name in SECTION.findall(text):
-            named.setdefault(name, path.relative_to(ROOT).as_posix())
-    assert named and not {name: path for name, path in named.items() if name not in headings(GUIDE)}
+def test_code_cites_no_decision_as_a_replaced_one_gets_a_new_number():
+    citing = [path.relative_to(ROOT).as_posix() for path in tracked_code() if CITED.search(path.read_text("utf-8"))]
+    assert not citing, f"say in words what the decision asks for: {citing}"
+
+
+def test_sections_of_the_guide_named_in_the_schemas_are_there():
+    schemas = [path.read_text(encoding="utf-8") for path in (ROOT / "schema").glob("*.json")]
+    named = {name for text in schemas for name in SECTION.findall(text)}
+    assert named and not named - set(headings(GUIDE))
 
 
 def test_the_guide_stays_short_and_lists_every_page():

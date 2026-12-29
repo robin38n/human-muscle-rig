@@ -82,7 +82,7 @@ uv run pytest
 <details>
 <summary>More commands</summary>
 
-- Unchanged stages are reused; `--fresh` redoes everything (`all --fresh --body both`: for both bodies, hers from what his has just made). A stage runs again when code it ran, a file it read or what made a model it took changed: an edit of comments or formatting, to a function that ran nowhere or to a constant that nothing it ran uses leaves it (`build/kept/`, [ADR 4.5](docs/adr/04.5-kept-results-and-repeatable-builds.md)). With nothing changed, `all` takes its build, renders and checks as the last run left them and prints that run's results.
+- Unchanged stages are reused; `--fresh` redoes everything (`all --fresh --body both`: for both bodies, hers from what his has just made). A stage runs again when code it ran, a file it read or what made a model it took changed: an edit of formatting, to a function that ran nowhere or to a constant that nothing it ran uses leaves it (`build/kept/`, [ADR 4.5](docs/adr/04.5-kept-results-and-repeatable-builds.md)). With nothing changed, `all` takes its build, renders and checks as the last run left them and prints that run's results.
 - `status` (`--body female`, `--json`) reports which stages and kept results are fresh or stale without modifying files.
 - Fast iteration: `all --no-runtime` skips web/RealityKit checks; `verify --only <filters>` runs only matching checks (`--list` shows cached/stale status; `--no-record` skips `build/verify/values.json`).
 - Tests in parallel on any platform: `uv run python -m pipeline test` (every file, or those named, several at a time).

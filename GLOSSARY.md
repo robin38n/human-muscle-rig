@@ -26,7 +26,7 @@ _Avoid_: partner
 The viewer's code in `viewer/src/engine/` that places, holds and plays poses and clips by the pipeline's rules, and that ports are written after.
 
 **ADR**:
-One file of `docs/adr/`: a decision with its reasons, read-only once accepted, cited in code and docs as "ADR N" by the number of its file.
+One file of `docs/adr/`: a decision with its reasons, read-only once accepted, cited in docs as "ADR N" by the number of its file. Code cites none, because a decision that is replaced gets a new number.
 
 **Other side**:
 The mirror image of a pose or clip: files keep one side of a one-sided movement, the **side written**.

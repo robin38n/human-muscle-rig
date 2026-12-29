@@ -18,10 +18,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out with the commit before, for the test that accepted decisions stay as they are
+        uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      - if: github.event_name == 'push'
+      - name: Fetch what main was before the push, for the same test
+        if: github.event_name == 'push'
         env:
           BEFORE: ${{ github.event.before }}
         run: git fetch --depth 1 origin "$BEFORE" && echo "BEFORE_PUSH=$BEFORE" >> "$GITHUB_ENV"
