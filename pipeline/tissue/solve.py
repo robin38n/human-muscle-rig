@@ -23,7 +23,7 @@ from ..paths import BUILD
 from . import anatomy, cage, cells, equilibrium, fibres, law, region, rest, wrap
 
 KEPT = BUILD / "tissue"
-VERSION = 4  # raised when the same region would come to rest in another form
+VERSION = 5  # raised when the same region would come to rest in another form
 LOAD = 30.0  # degrees that count as far as a load from none to all does
 FIRST, MOST = 0.5, 8.0  # degrees of a path's first and longest step
 TRIES = 2  # ways on which a place is tried
@@ -72,12 +72,13 @@ def far(a, b):
 SHAPING = {  # the numbers that the form at rest depends on: the others only say how it is reached
     cage: ("FINE", "LEAST"),
     cells: ("SPARE", "TOE", "FLAT"),
-    equilibrium: ("FORCE", "MOVE", "BOND", "RIM", "HOLD", "CONTACT", "WHOLE"),
+    equilibrium: ("FORCE", "MOVE", "STILL", "BOND", "RIM", "HOLD", "CONTACT", "WHOLE", "DRAWN", "HARDER", "HARDEST",
+                  "STUCK", "CREEPS", "PATIENCE", "ROUND", "ENOUGH"),
     law: ("TOE", "TAUT"),
     fibres: ("FAINT", "BINS", "BELLY", "TENDON", "ALONG", "ACROSS"),
     region: ("MU", "FIBRE", "TENDON_MATRIX", "TENDON_FIBRE", "FASCIA", "THICK", "BULK", "LOOSE", "FIRM", "REACH",
              "CLEFT", "PARTLY", "GIVES", "ROUND", "CRUSH", "CLEAR", "SHUT", "FACING", "FINER", "OPENS", "SHORTEST",
-             "LONGEST", "TONE", "WAKING", "MOST", "LEAST", "TOUCHING", "BRIDGE", "FAR", "FREE"),
+             "LONGEST", "TONE", "WAKING", "MOST", "LEAST", "TOUCHING", "BRIDGE", "FAR", "FREE", "WIDER", "WIDENED"),
     wrap: ("ROUND", "ALONG", "OFF"),
 }  # fmt: skip
 
@@ -102,8 +103,8 @@ def _stamp(own):
     """Of a built region: all that its places are worked out from but the pose."""
     s = own.system
     shapes = [(b.name, b.V, b.F, b.cells.corners, b.cells.volume, b.nodes, b.share, b.bound) for b in s.softs]
-    own_tone = () if own.tone == region.TONE else (own.tone,)  # of all others it stands among the numbers
-    return kept.key(VERSION, numbers(), shapes, [(b.name, b.V, b.F) for b in s.bones], s.on.tied, s.on.reach, *own_tone)
+    bones = [(b.name, b.V, b.F) for b in s.bones]
+    return kept.key(VERSION, numbers(), shapes, bones, s.on.tied, s.on.reach, own.tone, s.of_soft, s.core, s.yields)
 
 
 def _frame(own):
@@ -257,6 +258,7 @@ class _Work:
         self.done = {p.id: p for p in (at_rest(self.own, given, self.stamp) for given in loads)}
         self.wanted = places_of(anatomy.table()["regions"][name], sets, load)
         self.barred, self.missed = set(), {}
+        self.ways = plan(self.wanted, self.done)
 
     def noted(self, place, found):
         if found.reached:
@@ -267,23 +269,35 @@ class _Work:
 
     def next(self):
         """(place, source, what `_reach` takes) of one that can be worked out now, None for none; what is kept is taken
-        on the way there."""
+        on the way there. Which place each is reached from is laid down at the start, whichever worker is done first, as
+        another way there ends a little elsewhere. What failed is tried another way once nothing else is left to do."""
         while True:
-            asked = [p for p in self.wanted if sum(p == q for q, _ in self.barred) < TRIES]
-            for place, source in plan(asked, self.done, self.barred):
-                if source not in self.done or place in self.busy:
+            for place, source in self.ways:
+                if (
+                    source not in self.done
+                    or place in self.busy
+                    or place in self.done
+                    or (place, source) in self.barred
+                ):
                     continue
                 file = self.folder / f"{named(place)}.pkl"
                 key = _key(self.stamp, self.own, place, self.done[source])
                 held = pickle.loads(file.read_bytes()) if file.exists() else None
-                if held and held.key == key:
+                if held and held.key == key and held.source == source:
                     self.noted(place, held)
                     self.log(f"  {self.name} {named(place)}: kept, {'at rest' if held.reached else held.report.why}")
-                    break  # and planned anew
-                last = held if held and held.stands and hasattr(held, "r") else None
-                return place, source, (self.path, place, self.done[source], key, last)
+                    break  # and looked for anew
+                return place, source, (self.path, place, self.done[source], key)
             else:
-                return None
+                asked = [p for p in self.wanted if p not in self.done and self.tried(p) < TRIES]
+                if self.busy or not self.barred or not asked:
+                    return None
+                self.ways = plan(asked, sorted(self.done, key=named), self.barred)
+                if not self.ways:
+                    return None
+
+    def tried(self, place):
+        return sum(place == p for p, _ in self.barred)
 
     def came(self, place, source, found, told):
         (self.folder / f"{named(place)}.pkl").write_bytes(pickle.dumps(found, protocol=4))
@@ -292,7 +306,8 @@ class _Work:
 
     def share(self):
         """How many are at it, with one more, for each place that is left."""
-        return (len(self.busy) + 1) / (1 + sum(p not in self.done and p not in self.missed for p in self.wanted))
+        left = sum(p not in self.done and self.tried(p) < TRIES for p in self.wanted)
+        return (len(self.busy) + 1) / (1 + left)
 
     def places(self):
         return {**{p: q for p, q in self.missed.items() if p not in self.done}, **self.done}

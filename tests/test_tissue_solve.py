@@ -38,6 +38,53 @@ def test_a_way_that_failed_is_gone_round_and_none_is_left_open():
     assert solve.plan([at(60, 0)], {REST: None}, {(at(60, 0), REST)}) == []
 
 
+def _work(tmp_path, monkeypatch, wanted, *rests):
+    own = object.__new__(solve._Work)
+    own.name, own.log, own.folder, own.path, own.own, own.stamp = "arm", lambda *_: None, tmp_path, None, None, ""
+    own.wanted, own.done, own.busy, own.barred, own.missed = wanted, dict.fromkeys(rests), set(), set(), {}
+    own.ways = solve.plan(wanted, own.done)
+    monkeypatch.setattr(solve, "_key", lambda *_: "")
+    return own
+
+
+def test_which_worker_is_done_first_does_not_change_the_ways(tmp_path, monkeypatch):
+    a, b, goal = at(10, 10), at(0, 30), at(20, 30)
+    own = _work(tmp_path, monkeypatch, [a, b, goal], REST)
+    for place in (a, b):
+        assert own.next()[0] == place
+        own.busy.add(place)
+    own.done[b] = own.busy.discard(b)
+    assert own.next() is None  # nearer to b than to rest, but from a it was to be reached
+    own.done[a] = own.busy.discard(a)
+    assert own.next()[:2] == (goal, a)
+
+
+def test_what_failed_is_tried_another_way_only_once_the_rest_is_done(tmp_path, monkeypatch):
+    a, b = at(30, 0), at(60, 0)
+    own = _work(tmp_path, monkeypatch, [a, b], REST)
+    own.busy.add(a)
+    assert own.next() is None
+    own.busy.clear()
+    own.noted(a, types.SimpleNamespace(reached=False, source=REST))
+    assert own.next()[:2] == (b, REST)
+    own.done[b] = None
+    assert own.next()[:2] == (a, b)
+    own.noted(a, types.SimpleNamespace(reached=False, source=b))
+    assert own.next() is None and own.share() == 1.0
+
+
+def test_a_failure_on_one_way_is_not_taken_for_that_on_another(tmp_path, monkeypatch):
+    """Rest under the reference load and under none have one key: what is kept says itself where it came from."""
+    goal, slack = at(-8, 0, load=0.5), ((0.0, 0.0), 0.0)
+    own = _work(tmp_path, monkeypatch, [goal], REST, slack)
+    first = own.next()[1]
+    failed = types.SimpleNamespace(key="", source=first, reached=False, report=types.SimpleNamespace(why="barred"))
+    monkeypatch.setattr(solve.pickle, "loads", lambda _: failed)
+    (tmp_path / f"{solve.named(goal)}.pkl").write_bytes(b"")
+    second = own.next()
+    assert second[:2] == (goal, slack if first == REST else REST)
+
+
 def test_a_load_counts_as_a_way_of_its_own():
     assert solve.far(at(0, 0, load=0.0), at(0, 0, load=1.0)) == solve.LOAD
     assert solve.far(at(0, 0, load=0.0), at(0, 0, load=0.5)) == solve.LOAD / 2
