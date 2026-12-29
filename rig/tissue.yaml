@@ -178,8 +178,10 @@ wraps:
 #   pilot  the poses the specification asks for (4.3), `activation` the shares of a full one they are asked with, of the
 #          muscles that are `active` then, the others under the reference load
 #   fit    what weights and shapes may be fitted to
-#   more   fitted to as well, and chosen when a third of the poses above were worked out: between those that were told worst
-#          by the others, each left out in turn. None of the poses kept back was looked at for it
+#   more   fitted to as well, and chosen when a third of the poses above were worked out: of elbow and knee between those
+#          that were told worst by the others, each left out in turn; of shoulder and hip those that bring the example
+#          poses and the clips nearest to a fitted one, but for the `held_clips` and their like, 10 degrees or more
+#          from every pose kept back. None of these was looked at for it
 #   held   kept back until the last check, no neighbours of those of `fit`
 #   moves  kept back as well: read off the frames of the `held_clips`, of each three that lie furthest apart, but for
 #          those within 12 degrees of another. What a region's own turns say of the frame, the others as at rest
@@ -268,6 +270,9 @@ regions:
           [0, 55, 45, -60], [50, -20, 60, 0], [0, 145, 60, 60], [140, 70, 0, -30], [-30, 40, 0, -60], [-40, 25, 0, 90],
           [50, -20, 0, -60], [60, 55, 15, 0], [0, 40, 0, -45], [40, -20, 0, 45], [-40, 10, 0, 45], [-30, 100, 30, 0],
           [110, 115, 0, -30], [0, 25, 45, 15]]
+    more: [[169, 0, -10, -15], [136, 1, -5, -20], [-19, 0, 30, -11], [0, 135, 10, 78], [14, 0, 15, -9], [54, 14, 0, -26],
+           [-118, 5, 0, -7], [-34, 2, 5, -44], [112, -1, -5, -30], [47, 0, 0, 12], [-12, -10, 0, -40], [12, 89, 0, 62],
+           [157, 23, -30, 0], [6, -7, 0, 0], [-10, 26, 0, -32], [2, 127, 0, 108], [84, 3, 0, -29], [155, 0, 0, 0]]
     held: [[0, 70, 0, 20], [60, 0, 0, -20], [110, 0, 20, 0], [0, 110, -15, 30], [-60, 0, 0, 0],
            [-30, 40, 0, 30], [50, -5, -15, 0], [40, 85, -15, 0], [20, -20, 15, 0]]
     moves: [[122, 0, 0, -30], [84, 0, 0, -30], [103, 0, 0, -30], [168, -4, 0, -4], [84, -1, 0, -10], [43, 0, 5, 1],
@@ -290,6 +295,8 @@ regions:
           [90, 45, 0], [90, 0, -40], [90, 0, 40], [45, 30, 30], [0, 0, 40], [0, 0, -40], [45, 0, -30],
           [60, 40, -20], [40, -20, 40], [0, 40, 40], [90, 40, 40], [-20, 30, -30], [60, 0, 30], [20, -20, -20],
           [70, -20, -20], [30, 30, -30], [70, -20, 10]]
+    more: [[12, 88, 46], [19, -1, -2], [138, 58, 0], [4, -2, -12], [116, 7, 9], [65, -2, 9], [124, 22, 57], [27, 3, 5],
+           [4, 1, 7], [-41, 13, 16], [20, 15, 3], [111, 0, 0], [21, 2, 21], [110, -2, 14], [145, 4, 0]]
     held: [[70, 20, 0], [105, 0, -20], [20, 45, 0], [-35, 0, 20], [80, -10, 40], [20, 10, -10], [40, 10, 30]]
     moves: [[128, 18, 7], [63, 10, 12], [95, 17, 14], [17, -2, -12], [111, 1, -16], [84, 1, -20], [97, 1, -18],
             [136, 1, 8], [69, 0, 0], [104, 0, -7], [-34, 3, 12], [2, 2, -30], [15, -5, 16]]
