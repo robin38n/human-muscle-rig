@@ -32,6 +32,32 @@ function part(scale = 1) {
 }
 
 describe("shapes", () => {
+  it("uses the layer's order for active shapes on either side of an unused one", () => {
+    const names = ["arm_r_1", "arm_r_2", "arm_r_3"];
+    const driver = {
+      ...shape,
+      names,
+      offset: [0.25, 0, -0.5],
+      factors: [
+        [0, 0, 0],
+        [0, 0, 0],
+      ],
+    };
+    const layers = [{ id: "arm_r_muscles", shapes: names.slice().reverse() }] as Layer[];
+    const geometry = new THREE.BufferGeometry();
+    const point = (...xyz: number[]) => new THREE.Float32BufferAttribute(xyz, 3);
+    geometry.setAttribute("position", point(0, 0, 0));
+    geometry.setAttribute("normal", point(0, 0, 1));
+    geometry.morphAttributes.position = [point(1, 2, 4), point(1, 1, 1), point(1, -2, 8)];
+    geometry.morphAttributes.normal = [point(1, 0, 0), point(1, 1, 1), point(0, 2, 0)];
+    const meshes = new Map([["arm_r_muscles", new THREE.Mesh(geometry)]]);
+    const forms = new Forms([driver], layers, meshes, new Map([["lower_r", new THREE.Bone()]]));
+    expect(forms.update()).toBe(true);
+    expect([...geometry.attributes.position.array]).toEqual([-0.25, -1.5, 0]);
+    const n = Math.hypot(-0.5, 0.5, 1);
+    expect(geometry.attributes.normal.array).toEqual(Float32Array.of(-0.5 / n, 0.5 / n, 1 / n));
+  });
+
   it("uses the share of the compressed mesh for its positions and normals", () => {
     const { mesh, bone, forms, at } = part(8);
     bone.quaternion.fromArray(about(180));

@@ -22,14 +22,18 @@ const LEAST = 1e-7; // shares are kept as single precision after a pose is worke
 export function sharesOf(shape: Shape, turns: ArrayLike<number>[]): number[] {
   const { poses, scale, width, offset, factors } = shape;
   const out = offset.slice();
+  const turned = new Array<number>(turns.length);
   for (let r = 0; r < poses.length; r++) {
-    const turned = poses[r].map((p, j) => {
+    const pose = poses[r];
+    for (let j = 0; j < pose.length; j++) {
       const q = turns[j];
-      return 1 - (q[0] * p[0] + q[1] * p[1] + q[2] * p[2] + q[3] * p[3]) ** 2;
-    });
+      const p = pose[j];
+      turned[j] = 1 - (q[0] * p[0] + q[1] * p[1] + q[2] * p[2] + q[3] * p[3]) ** 2;
+    }
     let weight = 0;
     for (let m = 0; m < scale.length; m++) {
-      const far = turned.reduce((sum, t, j) => sum + scale[m][j] * t, width[m] * width[m]);
+      let far = width[m] * width[m];
+      for (let j = 0; j < pose.length; j++) far += scale[m][j] * turned[j];
       weight += Math.sqrt(Math.max(far, 0));
     }
     for (let k = 0; k < out.length; k++) out[k] += weight * factors[r][k];
@@ -86,12 +90,12 @@ export class Forms {
   #move({ geometry, at, vertices, rest, moves }: Shaped) {
     const { position, normal } = geometry.attributes as Record<string, THREE.BufferAttribute>;
     const [P, N] = [position.array, normal.array];
-    const some = at.map((k, i) => [this.#taken[k], moves[i]] as const).filter(([share]) => share);
+    const some = at.map((k, i) => ({ share: this.#taken[k], move: moves[i] })).filter(({ share }) => share);
     for (let i = 0; i < vertices.length; i++) {
       const from = 6 * i;
       let [x, y, z] = [rest[from], rest[from + 1], rest[from + 2]];
       let [u, v, w] = [rest[from + 3], rest[from + 4], rest[from + 5]];
-      for (const [share, move] of some) {
+      for (const { share, move } of some) {
         x += share * move[from];
         y += share * move[from + 1];
         z += share * move[from + 2];
