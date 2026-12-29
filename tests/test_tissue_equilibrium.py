@@ -527,23 +527,33 @@ def test_an_end_of_a_few_points_is_held_as_well_as_a_wide_one():
 
 
 def test_a_contact_given_up_is_written_down_with_the_place_and_the_bodies():
-    """Plates that come together to nothing: the path goes on past a contact that bars it, or ends, and says which."""
+    """A plate that lies on a block and is to go on into it: only what is crushed is let go, or whatever bars the way
+    where no other is left, and from then on it does not bar it."""
     V, F = box([0.001, 0.001, 0.0005], [0.019, 0.019, 0.0195], (3, 3, 3))
     floor = equilibrium.Bone("floor", *box([-0.02, -0.02, -0.01], [0.04, 0.04, -0.0002], (2, 2, 1)))
     plate = equilibrium.Bone("plate", *box([-0.021, -0.019, 0.0202], [0.041, 0.042, 0.03], (2, 2, 1)))
     block = soft("block", V, F, 0.01, lambda X: np.where(X[:, 2] < 0.002, 0, -1))
     block.tied = np.where((V[:, 2] < 0.005)[:, None], [1, -1], -1)
     system = equilibrium.System([block], [floor, plate], MU, 0.0005)
-    last = list(system.follow(moved((0, 0, 0), (0, 0, -0.022)), system.X, step=0.1, yielding=True))[-1]
-    assert last[0] == 1.0 or not last[2].settled
-    assert last[2].why or system.given
-    assert all(set(g.bodies) <= {"block", "floor", "plate"} and g.gap >= 0 for g in system.given)
-    # and none before it is crushed
-    assert all(0.3 < g.at < 1 and g.gap > 0 and g.pressure > MU and not g.joint for g in system.given)
-    system.begin()
-    system.yields[: system.soft_points] = True  # the same of flesh that has no room there is told apart
-    list(system.follow(moved((0, 0, 0), (0, 0, -0.022)), system.X, step=0.1, yielding=True))
-    assert all(g.joint for g in system.given)
+    path = moved((0, 0, 0), (0, 0, -0.002))
+    *_, (_, x, report) = system.follow(path, system.X, step=0.2)
+    assert report.settled and report.contacts
+    P = system.points(x, path(1.0))
+    D = np.where((system.on.body == 2)[:, None], [0, 0, -0.001], 0.0)
+    straight = np.zeros(len(P))
+    for joint in (False, True):
+        system.begin()
+        system.yields[: system.soft_points] = joint  # the same of flesh that has no room there is told apart
+        assert not system._give_up(0.7, P, D, straight, equilibrium.CRUSHED) and not system.given
+        before, count = touch.safe_step(system.on, P, D), 0
+        while touch.safe_step(system.on, P, D) < 1:
+            assert system._give_up(0.7, P, D, straight, 0.0)
+            count += 1
+            assert count < equilibrium.MOST_GIVEN
+        assert before < 0.7 and count == len(system.given)
+        for one in system.given:
+            assert one.at == 0.7 and set(one.bodies) == {"block", "plate"} and one.joint == joint
+            assert one.gap > 0 and len(one.points) == 4
 
 
 def test_what_a_bone_is_said_not_to_press_on_it_does_not():
