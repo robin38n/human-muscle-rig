@@ -125,14 +125,21 @@ static int64_t next(meeting *m)
     return atomic_fetch_add_explicit(&m->next, 1, memory_order_relaxed);
 }
 
-/* ---- memory that is kept from one factor to the next: fetching it anew costs more than the work in it ---- */
+/* ---- memory that is kept from one factor to the next: fetching it anew costs more than the work in it ----
+
+   A block that so many factors after each other did without goes back: the fronts change their sizes as contacts come
+   and go, and in an hour of bending an elbow five gigabytes had gathered that fitted none of them any more. */
+
+#define IDLE 256
 
 typedef struct {
     double *p;
     size_t size;
+    int64_t since; /* how many factors there had been when it was given back */
 } block;
 static block spare[8192];
 static int spares;
+static int64_t factors;
 static pthread_mutex_t spare_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static double *take(size_t n)
@@ -142,7 +149,7 @@ static double *take(size_t n)
     for (int k = 0; k < spares; k++)
         if (spare[k].size >= n && spare[k].size <= 2 * n + 4096 && (best < 0 || spare[k].size < spare[best].size))
             best = k;
-    block it = {0, n + n / 8 + 64};
+    block it = {0, n + n / 8 + 64, 0};
     if (best >= 0) {
         it = spare[best];
         spare[best] = spare[--spares];
@@ -165,13 +172,37 @@ static void give(double *p)
         return;
     pthread_mutex_lock(&spare_lock);
     if (spares < 8192) {
-        spare[spares].p = p;
-        spare[spares++].size = ((size_t *)p)[-2];
+        spare[spares++] = (block){p, ((size_t *)p)[-2], factors};
         p = 0;
     }
     pthread_mutex_unlock(&spare_lock);
     if (p)
         free(((double **)p)[-1]);
+}
+
+/* after each factor */
+static void cleared(void)
+{
+    pthread_mutex_lock(&spare_lock);
+    factors++;
+    for (int k = 0; k < spares;)
+        if (factors - spare[k].since > IDLE) {
+            free(((double **)spare[k].p)[-1]);
+            spare[k] = spare[--spares];
+        } else
+            k++;
+    pthread_mutex_unlock(&spare_lock);
+}
+
+/* bytes that are kept now */
+int64_t spared(void)
+{
+    int64_t bytes = 0;
+    pthread_mutex_lock(&spare_lock);
+    for (int k = 0; k < spares; k++)
+        bytes += (int64_t)(spare[k].size * sizeof(double));
+    pthread_mutex_unlock(&spare_lock);
+    return bytes;
 }
 
 /* ---- eight numbers at a time ---- */
@@ -2383,6 +2414,7 @@ int64_t factorize(int threads, int64_t fronts, const int64_t *first, const int64
     for (int64_t s = 0; s < fronts; s++)
         give(f.update[s]);
     free(f.update);
+    cleared();
     return failed;
 }
 

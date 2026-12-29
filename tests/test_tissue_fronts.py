@@ -103,6 +103,19 @@ def test_a_front_whose_children_all_end_in_it_is_worked_out_by_all_threads_as_by
         assert np.array_equal(matrix._lu, alone)
 
 
+def test_what_no_factor_asks_for_any_more_is_given_back():
+    if (spared := fronts._kernel("spared")) is None:
+        pytest.skip("needs a C compiler")
+    large, small = (_system(shape)[2] for shape in ((16, 7, 6), (4, 2, 2)))
+    large.factorize()
+    kept = spared()
+    large.factorize()
+    assert 0 < spared() <= kept  # the next one takes it again
+    for _ in range(300):
+        small.factorize()
+    assert spared() < kept / 4
+
+
 @pytest.mark.parametrize("compiled", [True, False])
 def test_a_share_of_one_stiffness_and_the_rest_of_another_is_added(compiled, monkeypatch):
     if not compiled:
