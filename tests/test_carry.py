@@ -244,6 +244,34 @@ def test_what_holds_her_turns_her_as_it_turns_him_and_hardly_where_that_is_much(
         assert apart < 1.5, (name, degrees(his[name]), degrees(turn))
 
 
+def test_the_floor_and_feet_are_checked_between_the_keys_on_both_models(monkeypatch):
+    from types import SimpleNamespace
+
+    sk = chain_skeleton()
+    her = SimpleNamespace(m=SimpleNamespace(skeleton=sk), light=None)
+    motion = SimpleNamespace(anchors={}, setups={}, clips={"lift": {"keys": [[0, "a"], [1, "b"]]}})
+    motion.only = lambda *_: motion
+    frames = pose.FPS + 1
+    clip = {
+        "name": "lift",
+        "times": np.arange(frames) / pose.FPS,
+        "rotations": np.tile(pose.IDENTITY, (frames, len(sk.names), 1)),
+        "root_translation": np.zeros((frames, 3)),
+        "holds": [],
+        "setup": None,
+        "loop": False,
+    }
+    monkeypatch.setattr(carry.build, "sample_clips", lambda *_: [clip])
+    checks = {"anchors and props", "anchors and props, lite", "stance", "stance, lite"}
+
+    def judge(source, _):
+        return 7 / pose.FPS not in source.clips[0]["times"], "frame 7"
+
+    for name in set(carry.QUICK) | checks:
+        monkeypatch.setitem(carry.check_run.CHECKS, name, judge if name in checks else lambda *_: (True, ""))
+    assert set(carry.quick_check(her, motion, [], ["lift"])) == {f"{name}: frame 7" for name in checks}
+
+
 def test_a_joint_that_jumps_to_another_place_in_one_frame_is_found():
     sk = chain_skeleton()
     frames = 40
@@ -356,3 +384,29 @@ def test_the_file_she_ships_reads_back_as_it_is():
         assert root == pytest.approx(meta["poses"][name]["rootTranslation"], abs=1e-4), name
         for joint, rotation in meta["poses"][name]["rotations"].items():
             assert abs(q[m.skeleton.index(joint)] @ rotation) > 1 - 1e-6, (name, joint)
+
+
+@made
+def test_the_arm_turn_stays_within_its_limits_between_held_keys():
+    with (HERS / "model.pkl").open("rb") as f:
+        sk = pickle.load(f).skeleton
+    with (build_of(BODIES[0]) / "model.pkl").open("rb") as f:
+        source = pickle.load(f).skeleton
+    data = motionfile.load(ROOT / "motion" / "bars.json")
+    name = "flag_lowering"
+    original = pose.Motion(source, [data], anchors=anchors.load(source)).only([], [name])
+    motion = pose.Motion(sk, [{**data, "body": sk.body}], anchors=anchors.load(sk)).only([], [name])
+    rules = limits.Together(sk)
+    turn = rules.terms.index(("arm_turn", ("upper_arm_r.turn",)))
+    keys = [motion.angles(spec) for spec in motion.poses.values()]
+    assert rules.excess(keys)[:, turn].max() < 0
+    assert rules.excess_of(motion.sample(name)[1])[:, turn].max() > 0
+    turns = carry._arm_turns(original, motion, name)
+    changed = copy.deepcopy(motion.poses)
+    for key, arms in turns.items():
+        for arm, angle in arms.items():
+            changed[key][arm]["rotation"] = angle
+    adjusted = motion.replaced(changed)
+    assert rules.excess_of(adjusted.sample(name)[1])[:, turn].max() <= limits.SLACK
+    assert anchors.clip_holds(adjusted, name) == anchors.clip_holds(motion, name)
+    assert carry._arm_turns(original, adjusted, name) == {}
