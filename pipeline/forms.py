@@ -155,7 +155,9 @@ def between(Y, Z, faces, area):
         low, high = int(F.min()), int(F.max()) + 1
         for P, Q in ((Y[low:high], Z[low:high]), (Z[low:high], Y[low:high])):
             way = P - meshops.onto(P, Q, F - low, meshops.vertex_normals(P, F - low))
-            d[low:high] = np.maximum(d[low:high], np.linalg.norm(way, axis=1))
+            # its own point is a place of the other too: in a fold it may face so that the nearest is passed over
+            far = np.minimum(np.linalg.norm(way, axis=1), np.linalg.norm(P - Q, axis=1))
+            d[low:high] = np.maximum(d[low:high], far)
     return _spread(d, area)
 
 

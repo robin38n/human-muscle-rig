@@ -183,3 +183,16 @@ def test_a_surface_that_slides_along_itself_is_where_it_was():
     # its far side is no part of the near one, though it lies nearer than where this has gone to
     thick = V + (V[:, 2] > 0.002)[:, None] * [0, 0, 0.003]
     assert forms.between(V, thick, [F], area[: len(V)])[1] == pytest.approx(0.003, abs=1e-9)
+
+
+def test_a_point_that_faces_unlike_what_lies_round_it_is_where_it_is():
+    # a thin spike on a sheet: its tip faces up, all that meets there faces aside, and the sheet below it faces up
+    side = np.linspace(-0.01, 0.01, 5)
+    V = np.array([[x, y, 0.0] for x in side for y in side])
+    F = np.array([f for i in range(4) for j in range(4) for a in [5 * i + j]
+                  for f in ((a, a + 5, a + 6), (a, a + 6, a + 1))])  # fmt: skip
+    foot = 2e-5 * np.array([[1, 0, 0], [0, 1, 0], [-1, 0, 0], [0, -1, 0]]) + [0.0021, 0.0011, 0.0]
+    n = len(V)
+    V = np.concatenate([V, foot, [[0.0021, 0.0011, 0.001]]])
+    F = np.concatenate([F, [[n + k, n + (k + 1) % 4, n + 4] for k in range(4)]])
+    assert forms.between(V, V, [F], np.ones(len(V)))[1] < 1e-12
