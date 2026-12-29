@@ -68,10 +68,13 @@ OPENS = 0.004  # metres to a bone that moves against it from which on a wall is 
 SHORTEST, LONGEST = 0.5, 1.6
 # The reference load: the share of its length by which a muscle between bones that are turned against each other is
 # shorter by itself than it is in the tissue, where its section is as in the mean (`_Tone`), and the degrees of that
-# turn over which this comes in from nothing at rest. So it pulls a little, always as much. Without it a muscle whose
-# ends come together lies bowed and slides about
-TONE, WAKING = 0.03, 30.0
-MOST, FREE = 0.10, 0.1  # that share at most, where a muscle is thin; the share of the potential that counts as an end
+# turn over which this comes in from nothing at rest. So it pulls a little, always as much. How much is taken from how
+# far a tendon stands off the joint: with the elbow at 90 degrees that of the biceps passes 47 mm from its axis, as on
+# ten arms (47 +- 4 at 88 degrees; Murray 2002, Journal of Biomechanics 35: 19-26). With 0.06 it was 41, with 0.30 49.
+# With 0.03 biceps femoris lay in a hook round the head of the calf, 22 mm from the knee's axis at 90 degrees; with
+# this it runs straight to the fibula, 39 mm off
+TONE, WAKING = 0.15, 30.0
+MOST, FREE = 0.50, 0.1  # that share at most, where a muscle is thin; the share of the potential that counts as an end
 LEAST = 0.5  # share of its length to which a muscle shortens by itself at most under that load
 # r_min of specification 3.2, the share to which a muscle would shorten at full activation if nothing held it. A
 # technical choice, as nothing tells it for this figure: with the pose held, a belly draws its tendon out by less

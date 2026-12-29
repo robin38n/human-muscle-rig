@@ -79,8 +79,8 @@ def test_flesh_that_is_longer_than_at_rest_does_nothing_by_itself(bar):
     system, load = bar.system, region.Taut(bar, bar.none(), *BENT)
     system.begin()
     bar.hold(bar.none())
-    *_, (_, x, last) = system.follow(_come_together(-0.1), system.X, step=0.25, load=load)
-    assert last.settled and (load.r > 0.995).all()
+    *_, (_, x, last) = system.follow(_come_together(-0.25), system.X, step=0.25, load=load)
+    assert last.settled and (load.r > 0.995).all()  # by more than its tone, which it would keep otherwise
     assert load(system.X, 0.0, 1e-3) is None  # at rest nothing asks for a change
     assert load(system.X, 0.1, 1e-3) is not None and load.r.min() > 1 - region.TONE  # and it comes in bit by bit
 

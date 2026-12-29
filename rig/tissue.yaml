@@ -200,7 +200,6 @@ regions:
     opens: 0.012
     wraps: [upper_arm, forearm]
     side: 0.008  # metres, cubes of the cages
-    tone: 0.06  # twice that of the others: with 3 % the biceps passed 34 mm from the elbow's axis, with this 39
     turns: [forearm.flexion, radius.supination]
     deep: 120  # degrees of the first turn beyond which a way goes no more often than it has to (solve.plan)
     pilot: [[-8, 0], [31.5, 0], [71, 0], [110.5, 0], [150, 0]]
