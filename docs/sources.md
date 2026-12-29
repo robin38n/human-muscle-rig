@@ -85,7 +85,7 @@ What the ranges and rules of `rig/limits.yaml` go by, in degrees unless it says 
 | `arm_turn` | out to the side 90 ± 22 in and 118 ± 21 out, in front 49 ± 19 and 120 ± 12, swimmers 132 ± 12 out; overhead the head of the humerus is held | [J Shoulder Elbow Surg 2005;14:602](https://doi.org/10.1016/j.jse.2005.05.003), [Surg Radiol Anat 2014;36:755](https://doi.org/10.1007/s00276-014-1257-y) |
 | `triceps` | the arm goes up 191 with a straight elbow and 143 with a bent one | NASA RP-1024 |
 | `blade_up`, `blade_shrug`, `blade_forward` | the blade turns up 39 from hanging to overhead; from hanging to 150 the shoulder's lowest place goes from 14 below to 27 above, its foremost from 30 to 3 | [J Bone Joint Surg Am 2009;91:378](https://doi.org/10.2106/JBJS.G.01483), [J Biomech 2007;40:86](https://doi.org/10.1016/j.jbiomech.2005.11.010) |
-| `shoulder_shrug` | with the arm hanging the collarbone can be pushed up 25 ± 5 and the shoulder lowered by 14; the blade that glides up takes from the same way | [JSES Int 2023;7:151](https://doi.org/10.1016/j.jseint.2022.09.014), [J Biomech 2007;40:86](https://doi.org/10.1016/j.jbiomech.2005.11.010) |
+| `shoulder_shrug` | with the arm hanging the collarbone can be pushed up 25 ± 5 and the shoulder lowered by 14; the blade that glides up takes from the same way | [JSES Int 2023;7:147](https://doi.org/10.1016/j.jseint.2022.09.014), [J Biomech 2007;40:86](https://doi.org/10.1016/j.jbiomech.2005.11.010) |
 | `wrist`, `fist`, `fingers_back` | each bend is widest near the middle of the other; a fist takes 27 % of the wrist's flexion; a wrist 80 back takes 6 to 18 of the fingers' way back | [Clin Biomech 2005;20:177](https://doi.org/10.1016/j.clinbiomech.2004.10.002), [J Hand Surg Am 2008;33:1287](https://doi.org/10.1016/j.jhsa.2008.04.034), [Hand 2019;14:259](https://doi.org/10.1177/1558944717736823) |
 | `spine_turn`, `neck_turn` | a joint bent to its end turns less; with the chin on the chest 44 of the neck's 84 are left, most of them at the skull | [Man Ther 2008;13:300](https://doi.org/10.1016/j.math.2007.01.016), [2004;9:197](https://doi.org/10.1016/j.math.2004.04.004) and [2011;16:167](https://doi.org/10.1016/j.math.2010.10.002) |
 
@@ -101,6 +101,7 @@ What the `shoulder_rhythm` of `rig/joints.yaml` and `tests/test_strung.py` go by
 |---|---|---|
 | blade | by bone pins: turned up 49, tipped back 10, turned in 33 to 43 | [J Shoulder Elbow Surg 2009;18:960](https://doi.org/10.1016/j.jse.2009.02.001) |
 | blade | from rest, in eight people: tipped back by 30, turned out by 24 | [J Shoulder Elbow Surg 2001;10:269](https://doi.org/10.1067/mse.2001.112954) |
+| arm | on the chest it reaches 148 ± 24 to the front and 156 ± 11 to the side; the spine gives the rest | [BMC Musculoskelet Disord 2024;25:993](https://doi.org/10.1186/s12891-024-08093-7) |
 | collarbone | drawn back 35 to 44, up 12 to 23 | [J Bone Joint Surg Am 2009;91:378](https://doi.org/10.2106/JBJS.G.01483), [Clin Biomech 2005;20:700](https://doi.org/10.1016/j.clinbiomech.2005.03.008) |
 
 ## The weight of the body's parts
@@ -152,15 +153,17 @@ What `rig/bodies/female.yaml` goes by: how a measure of women stands to that of 
 | cheekbones, ears | breadth of the cheekbones 0.950; how far the ears stand out 0.892 | ANSUR II |
 | brow, chin | the brow stands out 6.3 against 7.6 mm over the nose; the chin is pointed in 82 % of women, square or round in 79 % of men | [Cureus 2026;18:e111376](https://pmc.ncbi.nlm.nih.gov/articles/PMC13395399/), [Medicina 2026;62:398](https://pmc.ncbi.nlm.nih.gov/articles/PMC12943783/) |
 | volume of the muscles | 0.60 above the hips, 0.67 below; of all their muscle women have a smaller share in the chest, a little smaller in deltoid and triceps, larger in the glutes | [J Appl Physiol 2000;89:81](https://doi.org/10.1152/jappl.2000.89.1.81), [J Appl Physiol 2026;140:1](https://doi.org/10.1152/japplphysiol.00772.2025) |
-| volume of single muscles | quadriceps 0.64; in sprinters hamstrings and adductors 0.72, calf 0.83, gluteus medius 0.77; extensors of the forearm 0.59; masseter 0.70, temporalis 0.74, medial pterygoid 0.61, lateral 0.67. The study of psoas 0.64 and iliacus 0.77 was not written down | [J Appl Physiol 2026;140:1](https://doi.org/10.1152/japplphysiol.00772.2025); [J Appl Physiol 2024;136:1568](https://doi.org/10.1152/japplphysiol.00009.2023); [BMC Med Imaging 2008;8:6](https://doi.org/10.1186/1471-2342-8-6); [Front Bioeng Biotechnol 2026;14:1888163](https://pmc.ncbi.nlm.nih.gov/articles/PMC13617056/) |
+| volume of single muscles | quadriceps 0.64, psoas 0.59 and iliacus 0.65, for which this project chose 0.64 and 0.77; in sprinters hamstrings and adductors 0.72, calf 0.83, gluteus medius 0.77; extensors of the forearm 0.59; masseter 0.70, temporalis 0.74, medial pterygoid 0.61, lateral 0.67 | [J Appl Physiol 2026;140:1](https://doi.org/10.1152/japplphysiol.00772.2025); [J Appl Physiol 2024;136:1568](https://doi.org/10.1152/japplphysiol.00009.2023); [BMC Med Imaging 2008;8:6](https://doi.org/10.1186/1471-2342-8-6); [Front Bioeng Biotechnol 2026;14:1888163](https://pmc.ncbi.nlm.nih.gov/articles/PMC13617056/) |
 
 ## What the viewer goes by
 
-Only the grid takes over code, which its author [gives away](https://gist.github.com/bgolus/3a561077c86b5bfead0d6cc521097bae) under the Unlicense or CC0.
+Two pieces of code follow that of others, who give it away: the grid of the floor, under the [Unlicense or CC0](https://gist.github.com/bgolus/3a561077c86b5bfead0d6cc521097bae), and the distance of two colours by Björn Ottosson, in the [public domain](https://bottosson.github.io/posts/oklab/).
+
 | What | Goes by | Source |
 |---|---|---|
 | grid of the floor | a line is never drawn thinner than a pixel but fainter, and crowded lines settle into their average | Ben Golus, [The Best Darn Grid Shader (Yet)](https://bgolus.medium.com/the-best-darn-grid-shader-yet-727f9278b9d8) |
 | shade in the hollows | each pixel looks round itself for what stands out in front of its surface | McGuire, Mara and Luebke, [Scalable Ambient Obscurance](https://diglib.eg.org/handle/10.2312/EGGH.HPG12.097-103), 2012 |
+| noise | a formula that gives each pixel a value of its own, so that soft gradients show no bands | J. Jimenez, [Next Generation Post Processing in Call of Duty: Advanced Warfare](https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/), SIGGRAPH 2014 |
 | colour vision | what people without red or green cones see | [IEEE Trans Vis Comput Graph 2009;15:1291](https://doi.org/10.1109/tvcg.2009.113) |
 | from one pose to the next | the new pose counts at once and the rest of the way fades, along the course of a person's own reach | D. Bollo, [Inertialization](https://www.youtube.com/watch?v=BYyv4KTegJI), GDC 2018; [J Neurosci 1985;5:1688](https://doi.org/10.1523/jneurosci.05-07-01688.1985) |
 | when a wait shows a bar | up to a second a wait keeps the flow of thought; past it, it needs feedback | [Miller 1968](https://doi.org/10.1145/1476589.1476628), [Card, Robertson and Mackinlay 1991](https://doi.org/10.1145/108844.108874), Nielsen 1993 |
