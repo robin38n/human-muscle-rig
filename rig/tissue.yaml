@@ -150,6 +150,8 @@ wraps:
 #          muscles that are `active` then, the others under the reference load
 #   fit    what weights and shapes may be fitted to
 #   held   kept back until the last check, no neighbours of those above
+#   moves  kept back as well: read off the frames of the `held_clips`, of each three that lie furthest apart, but for
+#          those within 12 degrees of another. What a region's own turns say of the frame, the others as at rest
 #   prove  worked out again in other ways, to see that they come out the same (pipeline/tissue/prove.py)
 regions:
   arm:
@@ -178,6 +180,8 @@ regions:
           [105, -160], [135, -160], [30, -40], [90, -40], [135, -40], [150, -40], [30, -120], [90, -120], [150, -120]]
     held: [[45, -40], [75, -120], [105, -40], [135, -120], [135, 0], [20, -100], [110, -60],
            [15, -60], [50, -140], [80, -20], [97, -100], [125, -60]]
+    moves: [[6, -130], [132, 9], [64, 8], [99, 7], [-7, -149], [74, -128], [33, -132], [-7, -114], [31, -160],
+            [-7, -100]]
     prove: [[31.5, 0], [71, 0]]
   leg:
     soft: [gastrocnemius_medial, gastrocnemius_lateral, soleus, calcaneal_tendon, popliteus, biceps_femoris_long,
@@ -200,6 +204,7 @@ regions:
           [150, 40], [160, -30]]
     held: [[20, -30], [60, 20], [100, -30], [140, 20], [50, -45], [130, -20],
            [10, 10], [30, -15], [70, -45], [90, 20], [115, -10], [150, -45]]
+    moves: [[118, 35], [56, 24], [86, 32], [2, -42], [0, 13], [37, 22], [71, -6], [8, -57], [41, -31]]
     prove: [[40, 0], [80, 0]]
   # Chosen the same day, before anything of them was worked out: from the ranges of rig/limits.yaml, a pose at a time that
   # single turns and their mixtures reach.
@@ -227,6 +232,8 @@ regions:
           [110, 115, 0, -30], [0, 25, 45, 15]]
     held: [[0, 70, 0, 20], [60, 0, 0, -20], [110, 0, 20, 0], [0, 110, -15, 30], [-60, 0, 0, 0],
            [-30, 40, 0, 30], [50, -5, -15, 0], [40, 85, -15, 0], [20, -20, 15, 0]]
+    moves: [[122, 0, 0, -30], [84, 0, 0, -30], [103, 0, 0, -30], [168, -4, 0, -4], [84, -1, 0, -10], [43, 0, 5, 1],
+            [164, -1, -5, -16], [125, 0, 0, -6], [174, -2, -35, -2], [171, 0, 0, -36], [137, 4, -30, 1]]
   hip:
     soft: [gluteus_maximus, gluteus_medius, gluteus_minimus, tensor_fasciae_latae, iliotibial_tract, piriformis,
            deep_hip_rotators, iliacus, psoas_major, pectineus, adductor_longus, adductor_brevis, adductor_magnus,
@@ -246,6 +253,8 @@ regions:
           [60, 40, -20], [40, -20, 40], [0, 40, 40], [90, 40, 40], [-20, 30, -30], [60, 0, 30], [20, -20, -20],
           [70, -20, -20], [30, 30, -30], [70, -20, 10]]
     held: [[70, 20, 0], [105, 0, -20], [20, 45, 0], [-35, 0, 20], [80, -10, 40], [20, 10, -10], [40, 10, 30]]
+    moves: [[128, 18, 7], [63, 10, 12], [95, 17, 14], [17, -2, -12], [111, 1, -16], [84, 1, -20], [97, 1, -18],
+            [136, 1, 8], [69, 0, 0], [104, 0, -7], [-34, 3, 12], [2, 2, -30], [15, -5, 16]]
 
 # Whole movements that are kept back: nothing is fitted to them or to their like.
 held_clips: [squat, chin_up, box_pike_push_up, kick_up, wall_handstand_push_up, wall_walk]

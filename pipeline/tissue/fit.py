@@ -125,7 +125,7 @@ def _proof(t):
     """The tissue at rest in the poses that the fit is judged by, those of the pilot and those kept back, for the check
     of a build (checks/tissue.py): positions in steps of `forms.STEP` about the middle of the region."""
     asked = anatomy.table()["regions"][t.name]
-    wanted = {tuple(map(float, a)) for kind in ("pilot", "held") for a in asked[kind]}
+    wanted = {tuple(map(float, a)) for kind in ("pilot", "held", "moves") for a in asked.get(kind, ())}
     some = [k for k, place in enumerate(t.places) if place.angles in wanted]
     if not some:
         return {}

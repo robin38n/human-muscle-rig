@@ -48,10 +48,10 @@ def test_the_regions_of_the_table_name_what_they_need():
     table = anatomy.table()
     for name, spec in table["regions"].items():
         assert set(spec["soft"]) <= set(table["ends"]), name
-        assert not {tuple(a) for a in spec["fit"]} & {tuple(a) for a in spec["held"]}, name
+        assert not {tuple(a) for a in spec["fit"]} & {tuple(a) for a in spec["held"] + spec["moves"]}, name
         kept_back = len(spec["held"]) / (len(spec["fit"]) + len(spec["held"]))
         assert kept_back >= 0.19, f"{name}: a fifth of the poses is kept back from the fit"
-        for kind in ("fit", "pilot", "held"):
+        for kind in ("fit", "pilot", "held", "moves"):
             assert all(len(angles) == len(spec["turns"]) for angles in spec[kind])
         assert all(turn.count(".") == 1 for turn in spec["turns"])
 

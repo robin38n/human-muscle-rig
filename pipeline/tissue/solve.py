@@ -232,14 +232,14 @@ def plan(places, done, barred=()):
 
 def places_of(spec, sets, load="reference"):
     """The places of a region's sets of poses under a load; those of `pilot` with `activation` under each of its."""
-    out = [(tuple(map(float, angles)), load) for kind in sets if kind != "activation" for angles in spec[kind]]
+    out = [(tuple(map(float, a)), load) for kind in sets if kind != "activation" for a in spec.get(kind, ())]
     if "activation" in sets:
         out += [(tuple(map(float, angles)), float(a)) for a in spec["activation"] for angles in spec["pilot"]]
     rest = {(tuple(0.0 for _ in spec["turns"]), given) for given in {load, 0.0}}
     return [p for p in dict.fromkeys(out) if p not in rest]
 
 
-ALL = "fit", "pilot", "held"
+ALL = "fit", "pilot", "held", "moves"
 
 
 class _Work:

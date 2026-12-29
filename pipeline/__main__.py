@@ -50,7 +50,7 @@ def main():
         help="the body to work on: male (default) or female, each with its own folders; all: also both, side by side",
     )
     parser.add_argument("--region", action="append", help="tissue: a region of rig/tissue.yaml (default all)")
-    parser.add_argument("--set", help="tissue: comma-separated sets of its poses: fit, pilot, held, activation")
+    parser.add_argument("--set", help="tissue: comma-separated sets of its poses: fit, pilot, held, moves, activation")
     parser.add_argument("--load", help="tissue: reference (default), passive or an activation from 0 to 1")
     parser.add_argument("--limb", action="append", choices=["arm", "leg", "trunk"], help="space: a limb (default all)")
     parser.add_argument("--level", choices=["easy", "limit"], help="space: one level of the limits (default both)")
