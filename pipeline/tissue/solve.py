@@ -28,6 +28,9 @@ LOAD = 30.0  # degrees that count as far as a load from none to all does
 FIRST, MOST = 0.5, 8.0  # degrees of a path's first and longest step
 TRIES = 2  # ways on which a place is tried
 BACK = 3.0  # times that a degree counts which a way goes back towards rest
+# and one more of a deep bend (`deep` in the table): from 150 to 160 degrees the knee took more than two hours and
+# hardly got on, while the foot turned by 60 at 80 degrees in two minutes
+DEEP = 8.0
 
 
 @dataclass
@@ -105,7 +108,9 @@ def _stamp(own):
     s = own.system
     shapes = [(b.name, b.V, b.F, b.cells.corners, b.cells.volume, b.nodes, b.share, b.bound) for b in s.softs]
     bones = [(b.name, b.V, b.F) for b in s.bones]
-    return kept.key(VERSION, numbers(), shapes, bones, s.on.tied, s.on.reach, own.tone, s.of_soft, s.core, s.yields)
+    crowded = [own.crowded] if getattr(own, "crowded", None) else []  # `yields` tells only of cubes at the surface
+    given = s.on.tied, s.on.reach, own.tone, s.of_soft, s.core, s.yields, *crowded
+    return kept.key(VERSION, numbers(), shapes, bones, *given)
 
 
 def _frame(own):
@@ -215,15 +220,22 @@ def _undone(p, q):
     return sum(abs(b) - (min(abs(a), abs(b)) if a * b > 0 else 0.0) for a, b in zip(p[0], q[0]))
 
 
-def plan(places, done, barred=()):
+def _deeper(p, q, deep):
+    """The degrees between two places that a region's first turn goes beyond `deep`, and next to nothing more for what
+    the others are turned by at the first: of two that cost alike the one with these at rest is gone to first."""
+    return abs(max(p[0][0] - deep, 0.0) - max(q[0][0] - deep, 0.0)) * (1 + 1e-3 * float(np.abs(p[0][1:]).sum()))
+
+
+def plan(places, done, barred=(), deep=np.inf):
     """[(place, the one it is reached from)] in the order in which they can be, each from the nearest: the least tree
     over the places from those that are `done`, without the ways `barred`. It leads away from rest where it can (BACK):
     a muscle that a deep bend has squeezed out to one side may stay there on the way back, and a pose that is reached
-    that way does not fit those beside it."""
+    that way does not fit those beside it. Nor does it go into a deep bend (`deep` degrees of the first turn) more
+    often than it has to (DEEP): there the other joint is turned."""
     known, left, out = list(done), [p for p in places if p not in done], []
     while left:
-        ways = [(far(p, q) + BACK * _undone(p, q), n, m) for n, p in enumerate(left) for m, q in enumerate(known)
-                if (p, q) not in barred]  # fmt: skip
+        ways = [(far(p, q) + BACK * _undone(p, q) + DEEP * _deeper(p, q, deep), n, m)
+                for n, p in enumerate(left) for m, q in enumerate(known) if (p, q) not in barred]  # fmt: skip
         if not ways:
             break
         _, n, m = min(ways)
@@ -261,8 +273,9 @@ class _Work:
         self.path.write_bytes(pickle.dumps(self.own, protocol=pickle.HIGHEST_PROTOCOL))
         loads = dict.fromkeys((load, *((0.0,) * ("activation" in sets))))
         self.done = {p.id: p for p in (at_rest(self.own, given, self.stamp) for given in loads)}
-        self.barred, self.missed = set(), {}
-        self.ways = self._laid(anatomy.table()["regions"][name], sets, load)
+        self.barred, self.missed, spec = set(), {}, anatomy.table()["regions"][name]
+        self.deep = spec.get("deep", np.inf)
+        self.ways = self._laid(spec, sets, load)
         self.wanted = [place for place, _ in self.ways]
 
     def _laid(self, spec, sets, load):
@@ -271,14 +284,16 @@ class _Work:
         for stage in STAGES:
             if stage != ("activation",) or "activation" in sets:
                 places = [p for p in places_of(spec, stage, load) if p not in known and not self._without_room(p)]
-                of |= dict(plan(places, known))
+                of |= dict(plan(places, known, deep=self.deep))
                 known |= dict.fromkeys(places)
         asked, on = [p for p in places_of(spec, sets, load) if p in of], set()
         for place in asked:
             while place in of and place not in on:  # and what lies on the way there
                 on.add(place)
                 place = of[place]
-        return [(place, source) for place, source in of.items() if place in on]
+        ways = [(place, source) for place, source in of.items() if place in on]
+        # what leads into the deep bend is begun first: the way there takes longest, and it is one after the other
+        return sorted(ways, key=lambda way: -max(way[0][0][0] - self.deep, 0.0))
 
     def _without_room(self, place):
         """Whether two bones that no joint closes lie in each other in a place. No way is begun to it then, and it is
@@ -325,7 +340,7 @@ class _Work:
                 asked = [p for p in self.wanted if p not in self.done and self.tried(p) < TRIES]
                 if self.busy or not self.barred or not asked:
                     return None
-                self.ways = plan(asked, sorted(self.done, key=named), self.barred)
+                self.ways = plan(asked, sorted(self.done, key=named), self.barred, self.deep)
                 if not self.ways:
                     return None
 

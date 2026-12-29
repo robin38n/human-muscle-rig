@@ -198,6 +198,7 @@ regions:
     side: 0.008  # metres, cubes of the cages
     tone: 0.06  # twice that of the others: with 3 % the biceps passed 34 mm from the elbow's axis, with this 39
     turns: [forearm.flexion, radius.supination]
+    deep: 120  # degrees of the first turn beyond which a way goes no more often than it has to (solve.plan)
     pilot: [[-8, 0], [31.5, 0], [71, 0], [110.5, 0], [150, 0]]
     activation: [0, 0.5, 1]
     active: [biceps_brachii_long, biceps_brachii_short]
@@ -223,6 +224,7 @@ regions:
     wraps: []
     side: 0.008
     turns: [shin.flexion, foot.dorsiflexion]
+    deep: 120
     pilot: [[0, -60], [0, 0], [0, 30], [80, -60], [80, 0], [80, 40], [160, -60], [160, 0], [160, 40]]
     activation: []
     fit: [[0, -60], [0, 30], [40, -60], [40, 0], [40, 40], [80, -60], [80, 0], [80, 40],

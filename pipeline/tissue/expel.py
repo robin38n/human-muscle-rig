@@ -58,12 +58,12 @@ class Out:
         return replace(self, pairs=np.ascontiguousarray(number[self.pairs[own]]), **its) if own.any() else None
 
 
-def places(on, P, late, closed, stress, by=(), found=()):
+def places(on, P, late, closed, stress, by=(), found=None):
     """The places to be drawn out (Out) of the bones' faces `late` (f,), which are left out of the contact though no
     other bone lies over them any more, with the points at P; None for none. What is nearer by STAYS to a face that is
     still `closed` (f,) stays where it is. `stress`: Pa, of the contact where it begins to press. `by`: [(points,
     number of a bone)] of flesh that is let go past a bone: it is drawn out through every face that is not closed.
-    `found`: what passes through a bone (measure.crossings), where places spread over the faces say nothing of it."""
+    `found`: what passes through a bone (measure.crossings), for flesh of which no place spread over its faces does."""
     soft, body, asked = on.rigid[on.faces[:, 0]] == 0, on.body[on.faces[:, 0]], []  # (bone, flesh, where it gets out)
     if late.any():
         lowest, highest, _ = touch._boxes(P, P, on.faces)
@@ -75,12 +75,15 @@ def places(on, P, late, closed, stress, by=(), found=()):
         let[np.concatenate([points for points, other in by if other == b])] = True
         fixed = (on.tied[on.faces] == b).any(2) & ~let[on.faces]
         asked.append((b, soft & let[on.faces].any(1) & ~fixed.any(1), (body == b) & ~closed))
-    out = [
-        _drawn(on, P, own & (body == m), body == m, body == b, open_, closed & (body == b), stress, found)
-        for b, own, open_ in asked
-        for m in np.unique(body[own])
-    ]
-    out = [one for one in out if one is not None]
+    out = []
+    for b, own, open_ in asked:
+        for m in np.unique(body[own]):
+            pair = on, P, own & (body == m), body == m, body == b, open_, closed & (body == b), stress
+            one = _drawn(*pair)
+            if one is None and found is not None and len(found):
+                one = _drawn(*pair, found)
+            if one is not None:
+                out.append(one)
     return Out(*(np.ascontiguousarray(np.concatenate(q)) for q in zip(*out))) if out else None
 
 

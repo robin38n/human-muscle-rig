@@ -110,6 +110,7 @@ class Region:
     active: list = field(default_factory=list)  # the structures that an activation shortens
     joints: list = field(default_factory=list)  # [(bone, bone)] by number, of those that come near each other
     tone: float = TONE  # by what share of its length a muscle between turned bones is shorter by itself
+    crowded: list = field(default_factory=list)  # [(bone, bone, share)] that its poses bring too near to each other
     _looked: ClassVar = None, ()  # the pose that `shut` was last asked for, and what lies near what there
 
     def __getstate__(self):
@@ -757,4 +758,4 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
     share = {n: 100 * (cages[n].filled.sum(1) * (gives[n] < 1)).sum() / cages[n].filled.sum() for n in names}
     log("in joints: " + ", ".join(f"{q:.1f} % of {n}" for n, q in share.items() if q > 0.05))
     made = cages, ways, unclear, bridges, list(sleeves), list(turns), evens, tones, held, gives, list(active), joints
-    return Region(system, names, hard, half, *made, tone)
+    return Region(system, names, hard, half, *made, tone, [list(one) for one in crowded])

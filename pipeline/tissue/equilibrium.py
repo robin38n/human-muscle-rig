@@ -1381,10 +1381,7 @@ class System:
         no longer `closed` (f,). `times`: how much harder than usual it is drawn; `found`: what passes through them
         (measure.crossings), by which it is drawn where nothing else says that it lies in a bone."""
         hard = times * CONTACT * self.stress
-        given = self.on, P, self.on.bare & ~closed, closed, hard, self.by
-        self.out = expel.places(*given)
-        if self.out is None and found is not None and len(found):
-            self.out = expel.places(*given, found)
+        self.out = expel.places(self.on, P, self.on.bare & ~closed, closed, hard, self.by, found)
 
     def _cleared(self, x, T, at, closed, load):
         """(x, Report) at rest at a place that was asked for, once nothing passes through a face of a bone that is not

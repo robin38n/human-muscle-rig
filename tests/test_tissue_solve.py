@@ -31,6 +31,21 @@ def test_no_pose_is_reached_from_a_deeper_one_where_another_way_leads_there():
     assert dict(solve.plan(wanted, {REST: None}, {(at(0, -60), REST)}))[at(0, -60)] == at(20, -30)
 
 
+def test_a_deep_bend_is_gone_into_once_and_the_other_joint_is_turned_there(tmp_path, monkeypatch):
+    wanted = [at(*q) for q in ((120, 0), (120, -30), (120, -60), (150, -60), (150, 0), (160, -60), (160, 0), (160, 40))]
+    near, once = (dict(solve.plan(wanted, {REST: None}, deep=deep)) for deep in (np.inf, 120))
+    assert near[at(150, -60)] == at(120, -60) and near[at(160, -60)] == at(150, -60)
+    assert once[at(150, 0)] == at(120, 0) and once[at(160, 0)] == at(150, 0)
+    assert once[at(150, -60)] == at(150, 0) and once[at(160, -60)] == once[at(160, 40)] == at(160, 0)
+    assert all(once[q] == near[q] for q in wanted[:3])
+    table = {"turns": _Pressed.turns, "deep": 120, "fit": [q[0] for q in wanted]}
+    monkeypatch.setattr(anatomy, "table", lambda: {"regions": {"leg": table}})
+    monkeypatch.setattr(solve, "build", lambda *_, **__: _Pressed())
+    monkeypatch.setattr(solve, "_stamp", lambda _: "")
+    ways = solve._Work("leg", ("fit",), "reference", None, tmp_path, lambda *_: None).ways
+    assert dict(ways) == once and [p[0][0] for p, _ in ways][:3] == [160, 160, 160]  # the deepest are begun first
+
+
 def test_a_way_that_failed_is_gone_round_and_none_is_left_open():
     wanted = [at(30, 0), at(60, 0)]
     around = solve.plan(wanted, {REST: None}, {(at(60, 0), at(30, 0))})
@@ -42,6 +57,7 @@ def _work(tmp_path, monkeypatch, wanted, *rests):
     own = object.__new__(solve._Work)
     own.name, own.log, own.folder, own.path, own.own, own.stamp = "arm", lambda *_: None, tmp_path, None, None, ""
     own.wanted, own.done, own.busy, own.barred, own.missed = wanted, dict.fromkeys(rests), set(), set(), {}
+    own.deep = np.inf
     own.ways = solve.plan(wanted, own.done)
     monkeypatch.setattr(solve, "_key", lambda *_: "")
     return own
