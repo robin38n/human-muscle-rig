@@ -1,7 +1,9 @@
 """The order in which the poses of a region are worked out, and what a belly's sections are measured as."""
 
 import itertools
+import os
 import types
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -15,6 +17,17 @@ REST = ((0.0, 0.0), "reference")
 
 def at(*angles, load="reference"):
     return tuple(map(float, angles)), load
+
+
+def test_pool_obeys_the_process_budget_before_limiting_worker_threads(monkeypatch):
+    monkeypatch.setenv("PIPELINE_JOBS", "3")
+    monkeypatch.setattr(os, "cpu_count", lambda: 32)
+    with patch.object(solve, "ProcessPoolExecutor") as pool:
+        solve.run([])
+        assert pool.call_args.args[0] == 3
+        assert os.environ["PIPELINE_JOBS"] == "3"
+        solve.run([], workers=2)
+        assert pool.call_args.args[0] == 2
 
 
 def test_every_pose_is_reached_from_the_nearest_one_before_it():

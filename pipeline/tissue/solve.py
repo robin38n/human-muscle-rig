@@ -367,10 +367,10 @@ class _Work:
 
 def run(names, sets=ALL, load="reference", workers=None, log=print, side=None, folder=None, threads=1):
     """{name: (the region, {(angles, load): Place})} of some regions, each place worked out or taken as it was kept.
-    `workers` places at a time, half as many as there are cores by default, each some 0.7 GB and with so many `threads`:
+    `workers` places at a time, PIPELINE_JOBS or half the cores, each some 0.7 GB and with so many `threads`:
     three with one each get on half as fast again as one with four."""
     works = [_Work(name, sets, load, side, folder, log) for name in names]
-    workers = workers or max(1, (os.cpu_count() or 2) // 2)
+    workers = workers or parallel.jobs()
     given = {"PIPELINE_JOBS": str(threads), "OPENBLAS_NUM_THREADS": str(threads)}
     before, running = {k: os.environ.get(k) for k in given}, {}
     os.environ.update(given)  # what the workers start with

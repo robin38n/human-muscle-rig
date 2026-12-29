@@ -8,7 +8,7 @@
     uv run python -m pipeline tissue --only shown                        what the model shows with the fit, and without
 
 What is kept in build/tissue/ is taken as it is, so a run that was stopped goes on where it was. `--jobs`: places worked
-out beside each other, of all regions asked for (half as many as there are cores), some 0.7 GB each.
+out beside each other across regions (PIPELINE_JOBS or half the cores), some 0.7 GB each.
 """
 
 import statistics
