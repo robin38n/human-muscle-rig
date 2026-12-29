@@ -63,23 +63,27 @@ def places(on, P, late, closed, stress, by=(), found=None):
     other bone lies over them any more, with the points at P; None for none. What is nearer by STAYS to a face that is
     still `closed` (f,) stays where it is. `stress`: Pa, of the contact where it begins to press. `by`: [(points,
     number of a bone)] of flesh that is let go past a bone: it is drawn out through every face that is not closed.
-    `found`: what passes through a bone (measure.crossings), for flesh of which no place spread over its faces does."""
+    `found`: what passes through a bone (measure.crossings), including grazes between two of the places on an edge."""
     soft, body, asked = on.rigid[on.faces[:, 0]] == 0, on.body[on.faces[:, 0]], []  # (bone, flesh, where it gets out)
     if late.any():
         lowest, highest, _ = touch._boxes(P, P, on.faces)
         some = touch.around(lowest[late] - ROOM, highest[late] + ROOM, lowest, highest, CELL)
         for b in np.unique(body[late]):
-            asked.append((b, some & soft & ~(on.tied[on.faces] == b).any((1, 2)), late & (body == b)))
+            asked.append((b, some & soft & ~(on.tied[on.faces] == b).any((1, 2)), late & (body == b), False))
     for b in {b for _, b in by}:
         let = np.zeros(len(P), bool)
         let[np.concatenate([points for points, other in by if other == b])] = True
         fixed = (on.tied[on.faces] == b).any(2) & ~let[on.faces]
-        asked.append((b, soft & let[on.faces].any(1) & ~fixed.any(1), (body == b) & ~closed))
+        asked.append((b, soft & let[on.faces].any(1) & ~fixed.any(1), (body == b) & ~closed, True))
     out = []
-    for b, own, open_ in asked:
+    missed = _missed(on, P, found) if asked and found is not None and len(found) else {}
+    for b, own, open_, released in asked:
         for m in np.unique(body[own]):
-            pair = on, P, own & (body == m), body == m, body == b, open_, closed & (body == b), stress
-            one = _drawn(*pair)
+            gates = open_
+            if on.inside and not released:  # flesh let by a bone may still use all its open faces
+                gates = open_ & (on.bare | on.inside.get(m, False))
+            pair = on, P, own & (body == m), body == m, body == b, gates, closed & (body == b), stress
+            one = _drawn(*pair, extra=missed.get((m, b), ()))
             if one is None and found is not None and len(found):
                 one = _drawn(*pair, found)
             if one is not None:
@@ -87,11 +91,45 @@ def places(on, P, late, closed, stress, by=(), found=None):
     return Out(*(np.ascontiguousarray(np.concatenate(q)) for q in zip(*out))) if out else None
 
 
+def _crossed(P, edges, corners):
+    """Share along each edge at which it crosses its face and the sign of the crossing (positive on leaving).
+    measure.crossings has excluded parallel edges."""
+    p, q = np.moveaxis(P[edges], 1, 0)
+    a, b, c = np.moveaxis(P[corners], 1, 0)
+    normal = np.cross(b - a, c - a)
+    sense = np.einsum("ni,ni->n", q - p, normal)
+    return np.einsum("ni,ni->n", a - p, normal) / sense, sense
+
+
+def _missed(on, P, found):
+    """{(flesh, bone): [(edge, share along it)]} in the middle of each stretch inside a bone between samples of
+    `_spread`. Both faces beside the edge may already be drawn elsewhere, as on the triceps over the humerus."""
+    edges, faces = found.T
+    corners = on.faces[faces]
+    take = (on.rigid[on.edges[edges, 0]] == 0) & (on.rigid[corners[:, 0]] > 0)
+    if take.sum() < 2:
+        return {}
+    edges, corners = edges[take], corners[take]
+    bone = on.body[corners[:, 0]]
+    at, sense = _crossed(P, on.edges[edges], corners)
+    order = np.lexsort((at, bone, edges))
+    i, j = order[:-1], order[1:]
+    # Pair an entry with its next exit, also where an edge passes through the same bone twice.
+    inside = (edges[i] == edges[j]) & (bone[i] == bone[j]) & (sense[i] < 0) & (sense[j] > 0)
+    between = (at[i] < at[j]) & (np.floor(SIDE * at[i]) + 1 >= SIDE * at[j])
+    out = {}
+    for k in np.flatnonzero(inside & between):
+        edge = on.edges[edges[i[k]]]
+        pair = on.body[edge[0]], bone[i[k]]
+        out.setdefault(pair, []).append((edge, (at[i[k]] + at[j[k]]) / 2))
+    return out
+
+
 def within(on, P, found, late):
-    """(f,) which of the bones' faces `late` (f,) lie inside flesh, with the points at P: beside those that it passes
+    """{body: (f,) which faces of bone lie inside this body} among `late` (f,): beside those that the flesh passes
     through by the crossings `found` (measure.crossings), and on from there. The contact knows no side: met from
     within, such a face would hold the flesh in the bone."""
-    out, body = np.zeros(len(on.faces), bool), on.body[on.faces[:, 0]]
+    out, body = {}, on.body[on.faces[:, 0]]
     ours, theirs = on.edges[found[:, 0]], on.faces[found[:, 1]]
     hard = on.rigid[ours[:, 0]] > 0
     bone, flesh = (np.where(hard, *(on.body[q[:, 0]] for q in pair)) for pair in ((ours, theirs), (theirs, ours)))
@@ -103,8 +141,11 @@ def within(on, P, found, late):
         while (ring := np.flatnonzero(rest & reached[on.faces].any(1))).size:
             rest[ring], reached[:] = False, False
             ring = ring[measure.winding(P[on.faces[ring]].mean(1), P, its) > 0.5]
-            out[ring] = reached[on.faces[ring]] = True
-    return out
+            if len(ring):
+                if m not in out:
+                    out[m] = np.zeros(len(on.faces), bool)
+                out[m][ring] = reached[on.faces[ring]] = True
+    return out or None
 
 
 def _grazed(on, P, found, own, bone):
@@ -112,19 +153,12 @@ def _grazed(on, P, found, own, bone):
     edge of them goes into the `bone` (f,) and out again, or edges of the bone go through one. A rim that only grazes
     another has none of the places in it that are spread over a face, and stayed caught by its edges alone."""
     faces, shares = [], []
-    dot = lambda x, y: np.einsum("ij,ij->i", x, y)  # noqa: E731
-
-    def at(edges, corners):  # shares of the way along the edges at which they pass through the faces
-        (p, q), (a, b, c) = np.moveaxis(P[edges], 1, 0), np.moveaxis(P[corners], 1, 0)
-        flat = np.cross(b - a, c - a)
-        return dot(a - p, flat) / dot(q - p, flat)
-
     ours, theirs = on.edges[found[:, 0]], on.faces[found[:, 1]]
     for e in np.unique(found[bone[found[:, 1]], 0]):
         some, (u, v) = (found[:, 0] == e) & bone[found[:, 1]], on.edges[e]
         beside = np.flatnonzero(own & (on.faces == u).any(1) & (on.faces == v).any(1))
         if some.sum() > 1 and len(beside):
-            way = at(ours[some], theirs[some])
+            way = _crossed(P, ours[some], theirs[some])[0]
             half, corners = (way.min() + way.max()) / 2, on.faces[beside[0]]
             faces.append(beside[0])
             shares.append(np.where(corners == u, 1 - half, np.where(corners == v, half, 0.0)))
@@ -133,7 +167,7 @@ def _grazed(on, P, found, own, bone):
     for f in np.unique(found[hard & own[found[:, 1]], 1]):
         some = hard & (found[:, 1] == f)
         if some.sum() > 1:
-            way, (p, q) = at(ours[some], theirs[some])[:, None], np.moveaxis(P[ours[some]], 1, 0)
+            way, (p, q) = _crossed(P, ours[some], theirs[some])[0][:, None], np.moveaxis(P[ours[some]], 1, 0)
             middle = (p + way * (q - p)).mean(0)
             faces.append(f)
             shares.append(
@@ -142,9 +176,10 @@ def _grazed(on, P, found, own, bone):
     return np.array(faces, int), np.array(shares).reshape(-1, 3)
 
 
-def _drawn(on, P, own, flesh, bone, open_, shut, stress, found=()):
+def _drawn(on, P, own, flesh, bone, open_, shut, stress, found=(), extra=()):
     """What an Out holds of the faces `own` (f,) of one body of `flesh` (f,) that lie in a `bone` (f,), on their way
-    through those of its faces that are `open_` (f,), None for none. `found`: only of the places by its crossings."""
+    through those of its faces that are `open_` (f,), None for none. `extra`: samples between the regular ones.
+    `found`: only of the places by its crossings, as a last resort."""
     if len(found):
         grazed = _grazed(on, P, found, own, bone)
         own = own & np.isin(np.arange(len(own)), grazed[0])
@@ -159,10 +194,20 @@ def _drawn(on, P, own, flesh, bone, open_, shut, stress, found=()):
         return None
     shares, body = _spread(SIDE), P[on.faces[flesh]]
     count, face = len(shares), np.repeat(np.arange(len(own)), len(shares))
+    regular = len(face)
     shares = np.tile(shares, (len(own), 1))
     if len(found):
         there = np.isin(grazed[0], own)  # each stands for its whole face, as no other place does
         face, shares, count = np.searchsorted(own, grazed[0][there]), grazed[1][there], 1
+    elif extra:
+        # Share the same area among all the samples, including the ones on missed edges of this face.
+        triangles, faces, weights = on.faces[own], [face], [shares]
+        for (u, v), t in extra:
+            beside = np.flatnonzero((triangles == u).any(1) & (triangles == v).any(1))
+            faces.append(beside)
+            weights.append((triangles[beside] == u) * (1 - t) + (triangles[beside] == v) * t)
+        face, shares = np.concatenate(faces), np.concatenate(weights)
+        count = np.bincount(face)
     Q = np.einsum("nk,nki->ni", shares, corners[face])
     ways, far, of = _back(corners, body, gates)[face], np.full(len(Q), np.inf), np.zeros(len(Q), np.intp)
     if len(some := np.flatnonzero(ways.any(1))):
@@ -184,13 +229,14 @@ def _drawn(on, P, own, flesh, bone, open_, shut, stress, found=()):
     due = np.flatnonzero(np.isfinite(far))
     if len(shut) and len(due):
         due = due[_nearest(Q[due], P, on.faces[shut])[0] + STAYS >= far[due]]
-    if not len(due):
+    # Where no regular place is drawn, keep _grazed: its places stand for their whole faces.
+    if not len(due) or (extra and due[0] >= regular):
         return None
     levels = np.einsum("ni,ni->n", Q[due], ways[due]) + np.minimum(far[due] + CLEAR, STEP)
     area = np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1) / 2
     pairs = np.concatenate([on.faces[own[face[due]]], on.faces[open_[of[due]], :1]], axis=1)
     held = np.concatenate([shares[due], np.full((len(due), 1), -1.0)], axis=1)
-    return pairs, held, ways[due], levels, area[face[due]] / count * stress / CLEAR
+    return pairs, held, ways[due], levels, (area / count)[face[due]] * stress / CLEAR
 
 
 def _spread(side):

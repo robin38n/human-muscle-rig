@@ -5,7 +5,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pipeline.tissue import equilibrium, measure
+from pipeline import meshops
+from pipeline.tissue import equilibrium, expel, measure, touch
 
 from .test_tissue_equilibrium import MU, box, soft
 
@@ -82,9 +83,38 @@ def test_a_rim_that_only_grazes_another_is_drawn_out_by_its_edges():
     assert s.through and s.out is None
     s._draw_out(P, none, 1.0, s.met)
     assert len(s.out.pairs) and np.allclose(s.out.shares[:, :3].sum(1), 1) and (s.out.ways[:, 2] > 0.5).all()
+    a, b, c = np.moveaxis(P[s.out.pairs[:, :3]], 1, 0)
+    area = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
+    assert np.allclose(s.out.firm, area * equilibrium.CONTACT * s.stress / expel.CLEAR)  # each stands for a whole face
     x, report = s._cleared(x, T, 1.0, none, None)
     s.cover(none)
     assert report.settled and not len(measure.crossings(s.on, s.points(x, T)))
+
+
+def test_a_short_graze_is_drawn_even_when_the_same_edge_is_drawn_elsewhere():
+    """The wide ridge catches regular samples. The same edges cross the thin one between two such samples."""
+    block = box([-0.015, -0.01, 0], [0.015, 0.01, 0.008], (1, 1, 1))
+    ridges = [box([a, -0.014, -0.008], [b, 0.014, 0.0002], (1, 5, 1)) for a, b in [(-0.005, -0.004), (0.002, 0.01)]]
+    P, F = meshops.merge([block, *ridges])
+    bone = np.arange(len(P)) >= len(block[0])
+    on = touch.Surfaces.of(P, F, bone, bone, np.full((len(P), 1), -1), np.full(len(P), 0.0003))
+    late, closed = bone[F[:, 0]], np.zeros(len(F), bool)
+    found = measure.crossings(on, P)
+    regular = expel.places(on, P, late, closed, MU)
+    out = expel.places(on, P, late, closed, MU, found=found[::-1])
+
+    def across(draw):
+        return (P[draw.pairs[:, :3], 0] * draw.shares[:, :3]).sum(1)
+
+    assert (across(regular) > 0).all()
+    x = across(out)
+    assert np.array_equal(x[x > 0], across(regular))
+    assert np.allclose(x[x < 0], [-0.0045] * 6)  # two faces on each of three edges
+    assert (out.ways[x < 0, 2] > 0).all()
+    # The bottom faces each have two extra places. Each face still contributes the same total area.
+    bottom = (P[out.pairs[:, :3], 2] == 0).all(1)
+    area = 0.03 * 0.02 / 2
+    assert np.allclose(out.firm[bottom] * expel.CLEAR / MU, area / (len(expel._spread(expel.SIDE)) + 2))
 
 
 @pytest.mark.parametrize("last", [1, 0], ids=["still caught", "out in the end"])

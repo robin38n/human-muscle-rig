@@ -293,7 +293,8 @@ class Surfaces:
     length: np.ndarray  # (e,) length of an edge at rest
     looked: tuple = None  # the last look of `about`: the least and the greatest place of each point, and what it found
     bare: np.ndarray = None  # (f,) faces that nothing is asked to keep clear of now, as another bone lies over them
-    gone: tuple = None  # those it was last worked out for, and what `covered` gave
+    gone: tuple = None  # masks and their cached exclusions for points, edges and faces
+    inside: dict = None  # {body: (f,) faces of bone inside that body, out of contact with it alone}
 
     @classmethod
     def of(cls, X, faces, body, rigid, tied, reach):
@@ -314,21 +315,47 @@ class Surfaces:
         return cls(faces, of(edges, np.int64), of(body, np.int64), of(rigid, np.int64), of(bonds, np.int64),
                    of(reach, np.float64), area, of_edge, length)  # fmt: skip
 
+    def all_bare(self):
+        """(f,) faces of bone left out of contact with any body, including those inside just one."""
+        return np.logical_or.reduce([self.bare, *self.inside.values()]) if self.inside else self.bare
+
+    def _covered(self, bare):
+        """The points and edges that have no face left, and the faces that were left out. A rim still stops what
+        lies outside it."""
+        points, left = np.zeros(len(self.body), bool), self.faces[~bare]
+        points[self.faces[bare]] = True
+        some = np.flatnonzero(points[self.edges].all(1))
+        points[left] = False
+        edges = np.zeros(len(self.edges), bool)
+        edges[some] = ~np.isin(self.key(self.edges[some]), self.key(left[:, SIDES]))
+        return points, edges, bare
+
     def covered(self):
-        """((p,) points, (e,) edges, (f,) faces) that are out of the contact now, None for none: the faces that are
-        `bare`, and a point or an edge none of whose faces is left. So the rim of such a place still stops what lies
-        outside it."""
-        if self.bare is None or not self.bare.any():
+        """((p,) points, (e,) edges, (f,) faces) that are out of contact with every body, None for none."""
+        if self.bare is None:
             return None
-        if self.gone is None or self.gone[0] is not self.bare:
-            points, left = np.zeros(len(self.body), bool), self.faces[~self.bare]
-            points[self.faces[self.bare]] = True
-            some = np.flatnonzero(points[self.edges].all(1))  # only these can have lost both their faces
-            points[left] = False
-            edges = np.zeros(len(self.edges), bool)
-            edges[some] = ~np.isin(self.key(self.edges[some]), self.key(left[:, SIDES]))
-            self.gone = self.bare, (points, edges, self.bare)
-        return self.gone[1]
+        if self.gone is None or self.gone[0] is not self.bare or self.gone[1] is not self.inside:
+            shared = self._covered(self.bare) if self.bare.any() else None
+            masks = {m: self._covered(self.bare | faces) for m, faces in (self.inside or {}).items()}
+            self.gone = self.bare, self.inside, shared, masks
+        return self.gone[2]
+
+    def retained(self, pairs, first, second, used=None):
+        """Which pairs remain in contact. 0 points (numbered by `used`), 1 edges, 2 faces. Where a bone lies inside
+        one muscle the other muscles must still stop at its surface."""
+        gone = self.covered()
+        if gone is None and not self.inside:
+            return pairs
+        i, j = pairs.T
+        if used is not None:
+            i = used[i, 0]
+        skip = (gone[first][i] | gone[second][j]) if gone is not None else np.zeros(len(i), bool)
+        if self.inside:
+            side = None, self.edges[:, 0], self.faces[:, 0]
+            a, b = self.body[side[first][i] if first else i], self.body[side[second][j]]
+            for m, mask in self.gone[3].items():
+                skip |= (mask[first][i] & (b == m)) | (mask[second][j] & (a == m))
+        return pairs[~skip]
 
     def key(self, edges):
         """A number (...) for each pair of points (..., 2), the same whichever comes first."""
@@ -388,12 +415,10 @@ def _spans(x, within, move):
 def _near(on, low, high):
     used = np.flatnonzero(on.area > 0)[:, None]
     points, faces, edges = (_boxes(low, high, of) for of in (used, on.faces, on.edges))
-    out, gone = [], on.covered()
+    out = []
     for (one, other), same in (((points, faces), False), ((edges, edges), True)):
         found = _overlapping(*one, *other, same, on)
-        if gone is not None:
-            a, b = (gone[1], gone[1]) if same else (gone[0][used[:, 0]], gone[2])
-            found = found[~(a[found[:, 0]] | b[found[:, 1]])]
+        found = on.retained(found, 1, 1) if same else on.retained(found, 0, 2, used)
         out.append((np.concatenate([one[2][found[:, 0]], other[2][found[:, 1]]], axis=1), found))
     return out[0][0], out[1][0], out[0][1], out[1][1]
 

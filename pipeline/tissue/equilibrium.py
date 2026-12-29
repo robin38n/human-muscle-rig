@@ -1008,6 +1008,8 @@ class System:
         faces, edges = (np.ascontiguousarray(point[own]) for own in kept)
         q.on = touch.Surfaces(faces, edges, of(s.body), held, of(s.tied), of(s.reach), of(s.area),
                               s.edge_area[chosen[1]], s.length[chosen[1]], None, s.bare[chosen[0]])  # fmt: skip
+        if s.inside:
+            q.on.inside = {m: faces[chosen[0]] for m, faces in s.inside.items() if faces[chosen[0]].any()}
         q.bonds, q.firm = np.ascontiguousarray(point[self.bonds[bonds]]), self.firm[bonds]
         layers = self.out, self.epimysium, self.drawn
         q.out, q.epimysium, q.drawn = (one and one.part(goes, point) for one in layers)
@@ -1186,16 +1188,16 @@ class System:
             if abs(ends[0] - ahead) < 0.2 * step:
                 ahead = ends[0]
             T1, made = there(ahead)
-            bare = self.on.bare
+            bare, inside = self.on.bare, self.on.inside
             closed = shut(T1) if shut else None
-            if shut and self.cover(self.on.bare | closed):
+            if shut and self.cover(bare | closed, inside):
                 state = None
             if state is None:
                 state = self._steadied(self.state(x, P, along=True))
                 try:
                     self._factorized(state, x, P)
                 except fronts.NotPositive:
-                    self.cover(bare)
+                    self.cover(bare, inside)
                     now, why = time.perf_counter(), "a body is held so little that it turns or slides as a whole"
                     yield s, x, self.report(x, P, state, s, False, why, 0, self.residual(state), np.nan, now)
                     return
@@ -1216,7 +1218,7 @@ class System:
             trail = [*trail[-PATIENCE:], s]
             slow = min(CREEPS * most, WORTH * abs(ends[0] - trail[0]))  # before the end every step is short
             if shut and len(trail) > PATIENCE and abs(s - trail[0]) < slow:
-                self.cover(bare)
+                self.cover(bare, inside)
                 stuck = (stuck[0], stuck[1] + 1) if abs(s - stuck[0]) < CREEPS * most else (s, 1)
                 if stuck[1] > ENOUGH:
                     state, why = self.state(x, P, stiffness=False), "the bones hardly get on"
@@ -1245,13 +1247,13 @@ class System:
                 T2, made2 = there(near)
                 if shut:
                     closed = shut(T2)
-                    if self.cover(bare | closed):
+                    if self.cover(bare | closed, inside):
                         state = None
                 if near != s and self.allowed(x, move2, P, D2, bow2) >= 1:
                     ahead, x1, d, move, D, bow, share = near, x2, d2, move2, D2, bow2, 1.0
                     T1, made = T2, made2
             blocked = share < 1
-            if blocked and self.cover(bare):
+            if blocked and self.cover(bare, inside):
                 state = None
             if share >= 1:
                 before = self.cells.S, self.cells.a, self.on.tied.copy(), self.by, self.out
@@ -1293,7 +1295,7 @@ class System:
                     step *= next(more for steps, more in GROWTH if report.steps <= steps)
                     continue
                 self.cells.S, self.cells.a, self.on.tied, self.by, self.out = before
-                self.on.bare, self.tight, self.through = bare, tight, through
+                self.on.bare, self.on.inside, self.tight, self.through = bare, inside, tight, through
                 self._hold(pressures)
                 if previous is not None:
                     load.r = previous
@@ -1348,31 +1350,44 @@ class System:
         bow[self.soft_points :] = 1.5 * np.linalg.norm(middle, axis=1)
         return x1, d, D, bow
 
-    def cover(self, faces):
-        """Leaves these `faces` (f,) of the surfaces out of the contact, and no others; whether that changes any."""
-        if np.array_equal(faces, self.on.bare):
+    def _same_cover(self, faces, inside):
+        here = self.on.inside
+        if not np.array_equal(faces, self.on.bare):
             return False
-        self.on.bare, self.on.looked, self._last = faces, None, (None, None)
+        if here is inside:
+            return True
+        here, inside = here or {}, inside or {}
+        return here.keys() == inside.keys() and all(np.array_equal(inside[m], here[m]) for m in here)
+
+    def cover(self, faces, inside=None):
+        """Leaves these `faces` (f,) out of contact with everyone, and the faces in `inside` only with the body
+        surrounding them. Whether that changes any."""
+        if self._same_cover(faces, inside):
+            return False
+        self.on.bare, self.on.inside = faces, inside
+        self.on.looked, self._last = None, (None, None)
         return True
 
     def uncover(self, faces, P):
         """`cover` with the points at P, where what lay bare and is asked for again stays out while something still
         passes through it. Counts in `through` what does so away from the closed joints (`expel.at_joints`): there
-        what lies inside of such flesh stays out as well (`expel.within`)."""
-        before, late, self.through, self.met = self.on.bare, self.on.bare & ~faces, 0, None
+        what lies inside of such flesh stays out for it alone (`expel.within`)."""
+        on = self.on
+        before, late = (on.bare, on.inside), on.all_bare() & ~faces
+        self.through, self.met, inside = 0, None, None
         self.cover(faces)
         while late.any():
-            found, on, inner = measure.crossings(self.on, P), self.on, False
+            found = measure.crossings(on, P)
             self.met = found if self.met is None else self.met
             if not (on.bare & ~faces).any():
                 away = found[~expel.at_joints(on, P, found, self.yields, *self.tight)]
-                self.through, inner = len(away), expel.within(on, P, away, late)
+                self.through, inside = len(away), expel.within(on, P, away, late)
             still = np.isin(on.key(on.faces[:, touch.SIDES]), on.key(on.edges[found[:, 0]])).any(1)
             still[found[:, 1]] = True
             if not (still & late & ~on.bare).any():
                 break
-            self.cover(on.bare | ((still | inner) & late))
-        return not np.array_equal(self.on.bare, before)
+            self.cover(on.bare | (still & late), inside)
+        return not self._same_cover(*before)
 
     @functools.cached_property
     def beds(self):
@@ -1418,7 +1433,7 @@ class System:
         for points, b in self.by:
             self.on.tied[points] = np.where(self.on.tied[points] == b, -1, self.on.tied[points])
         self.by, self._last, self.on.looked = (), (None, None), None
-        self.on.bare = self.on.rigid[self.on.faces[:, 0]] > 0
+        self.on.bare, self.on.inside = self.on.rigid[self.on.faces[:, 0]] > 0, None
 
     def meet(self, faces, P):
         """The contact as it is where the points came to rest at P: without the closed `faces` (f,), and without those
@@ -1432,7 +1447,7 @@ class System:
         no longer `closed` (f,). `times`: how much harder than usual it is drawn; `found`: what passes through them
         (measure.crossings), by which it is drawn where nothing else says that it lies in a bone."""
         hard = times * CONTACT * self.stress
-        self.out = expel.places(self.on, P, self.on.bare & ~closed, closed, hard, self.by, found)
+        self.out = expel.places(self.on, P, self.on.all_bare() & ~closed, closed, hard, self.by, found)
 
     def _cleared(self, x, T, at, closed, load):
         """(x, Report) at rest at a place that was asked for, once nothing passes through a face of a bone that is not
@@ -1504,7 +1519,7 @@ class System:
         """Forgets a path it was taken along: the contacts are those at rest, without the `given` ones."""
         self.on.tied[:], self.given, self.matrix, self._last = self._tied, [], None, (None, None)
         self._order, self._least = None, np.inf  # or a worker's way would hang on the one it took before
-        self._blend, self.on.bare = len(BLENDS) - 1, np.zeros(len(self.on.faces), bool)
+        self._blend, self.on.bare, self.on.inside = len(BLENDS) - 1, np.zeros(len(self.on.faces), bool), None
         self.out, self.through, self.by, self.tight, self.drawn = None, 0, (), (None, None), None
         self.let_go(list(given))
 

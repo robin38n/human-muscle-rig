@@ -58,8 +58,7 @@ def crossings(on, P):
     they share no point. Two bones are not asked."""
     boxes = lambda of: (P[of].min(1), P[of].max(1), of)  # noqa: E731
     pairs = touch._overlapping(*boxes(on.edges), *boxes(on.faces), False, on)
-    if (gone := on.covered()) is not None:  # nor what is left out of the contact in this pose
-        pairs = pairs[~(gone[1][pairs[:, 0]] | gone[2][pairs[:, 1]])]
+    pairs = on.retained(pairs, 1, 2)
     p, q = (P[on.edges[pairs[:, 0], k]] for k in range(2))
     a, b, c = (P[on.faces[pairs[:, 1], k]] for k in range(3))
     way, u, v = q - p, b - a, c - a

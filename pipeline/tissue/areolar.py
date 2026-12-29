@@ -105,8 +105,9 @@ class Areolar:
         area = np.linalg.norm(out, axis=1)
         out /= np.maximum(area, 1e-300)[:, None]
         far, cosine, face = np.full(m, np.inf), np.zeros(m), np.full(m, -1)
+        bare = self.on.all_bare()
         for number, its in self.bodies.items():
-            its = its if self.on.bare is None else its[~self.on.bare[its]]
+            its = its if bare is None else its[~bare[its]]
             if not len(its):
                 continue
             T = P[faces[its]]
