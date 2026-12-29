@@ -151,6 +151,21 @@ def test_the_compiled_elements_are_those_of_numpy(flat):
     assert cells.evaluate(body, x)[0] == np.inf
 
 
+@pytest.mark.parametrize("compiled", [False, True])
+def test_the_projected_stiffness_is_the_same_without_keeping_the_exact_one(compiled, monkeypatch):
+    if not compiled:
+        monkeypatch.setattr(cells, "_kernel", lambda: None)
+    elif cells._kernel() is None:
+        pytest.skip("needs a C compiler")
+    body = block((3, 2, 2), move=0.15, firm=80)
+    x = body.X @ np.diag([0.75, 1.1, 0.9])
+    both = cells.evaluate(body, x)
+    projected = cells.evaluate(body, x, need_exact=False)
+    assert projected[3] is None and not np.shares_memory(both[2], both[3])
+    for a, b in zip(both[:3], projected[:3], strict=True):
+        assert np.asarray(a).tobytes() == np.asarray(b).tobytes()
+
+
 def test_a_rigid_motion_costs_nothing_and_keeps_every_volume():
     body = block((4, 3, 3), h=0.01, k=10, move=0.2)
     x = body.X @ _rotation(7).T + [0.3, -1.2, 0.7]

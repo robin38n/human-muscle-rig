@@ -372,7 +372,7 @@ class System:
     def state(self, x, P, stiffness=True, along=False):
         if stiffness and self.areolar is not None:
             self.drawn = self.areolar.glide(P)
-        energy, gradient, K, exact = cells.evaluate(self.cells, x, stiffness)
+        energy, gradient, K, exact = cells.evaluate(self.cells, x, stiffness, need_exact=not along)
         if not np.isfinite(energy):
             return State(np.inf, None, None, None)
         pairs, E, g, soft, sharp = self._pressed(P, stiffness)

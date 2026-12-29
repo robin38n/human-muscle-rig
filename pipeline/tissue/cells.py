@@ -177,13 +177,14 @@ def _kernel():
     return native.compiled("tissue/kernels", "cells", *given, *4 * [real])
 
 
-def evaluate(cells, x, stiffness=True):
+def evaluate(cells, x, stiffness=True, *, need_exact=True):
     kernel = _kernel()
     if kernel is None:
         if volumes(cells, x)[0].min() <= 0:
             return np.inf, None, None, None
         energy, gradient, K = reference(cells, x)
-        return energy, gradient, *((K, reference(cells, x, False)[2]) if stiffness else (None, None))
+        exact = reference(cells, x, False)[2] if stiffness and need_exact else None
+        return energy, gradient, K if stiffness else None, exact
     c, x, own = len(cells.corners), np.ascontiguousarray(x, np.float64), vars(cells)
     if own.get("_of") is not cells.S:
         own["_root"], own["_of"] = np.cbrt(np.linalg.det(cells.S)), cells.S
@@ -192,13 +193,15 @@ def evaluate(cells, x, stiffness=True):
         at = cells.corners[on], np.flatnonzero(on)
         own["_gather"] = sparse.csr_matrix((np.ones(len(at[0])), at), shape=(len(x), 8 * c))
     energy, force = np.empty(c), np.empty((c, 24))
-    K, exact = (np.empty((c, 24, 24) if stiffness else (1, 1, 1)) for _ in range(2))
+    mode = (3 if need_exact else 1) if stiffness else 0
+    K = np.empty((c, 24, 24) if stiffness else (1, 1, 1))
+    exact = np.empty_like(K) if need_exact else np.empty((1, 1, 1))
     kernel(parallel.cores(), x, cells.corners, np.ascontiguousarray(KUHN, np.int64), cells.inverse, cells.volume,
            cells.S, cells._root, cells.a, cells.k, cells.bulk, cells.loose, cells.firm, cells.lift, cells.lifts, SPARE,
-           TOE, FLAT, np.array(law.TOES), c, 3 if stiffness else 0, energy, force, K, exact)  # fmt: skip
+           TOE, FLAT, np.array(law.TOES), c, mode, energy, force, K, exact)  # fmt: skip
     if not np.isfinite(total := float(energy.sum())):
         return np.inf, None, None, None
-    return total, cells._gather @ force.reshape(8 * c, 3), *((K, exact) if stiffness else (None, None))
+    return total, cells._gather @ force.reshape(8 * c, 3), K if stiffness else None, exact if mode == 3 else None
 
 
 KEPT = 0.2

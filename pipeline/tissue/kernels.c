@@ -413,7 +413,8 @@ static void eight(const evaluating *e, int64_t begin, int many)
     memset(f, 0, sizeof f);
     if (e->mode) {
         memset(K, 0, sizeof K);
-        memset(E, 0, sizeof E);
+        if (e->mode & 2)
+            memset(E, 0, sizeof E);
     }
     for (int c = 0; c < 8; c++)
         EACH(n) {
@@ -557,7 +558,8 @@ static void eight(const evaluating *e, int64_t begin, int many)
             for (int q = 0; q < p; q++)
                 A[q][p] = A[p][q];
         bend8(Ft, bending, A);
-        add_tet8(A, v[t], N[t], tet, E);
+        if (e->mode & 2)
+            add_tet8(A, v[t], N[t], tet, E);
         M good = definite8(A) | (M)(v[t] <= 0) | flat;
         if (any8(~good)) {
             V Q[9][9];
@@ -579,10 +581,12 @@ static void eight(const evaluating *e, int64_t begin, int many)
             for (int q = 0; q <= p + 2 - p % 3; q++) {
                 V a = share * g[p] * g[q];
                 K[p][q] += a;
-                E[p][q] += a;
+                if (e->mode & 2)
+                    E[p][q] += a;
             }
         unpacked(K, e->stiffness, cube, many);
-        unpacked(E, e->exact, cube, many);
+        if (e->mode & 2)
+            unpacked(E, e->exact, cube, many);
     }
 }
 
