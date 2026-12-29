@@ -8,6 +8,7 @@ import pytest
 from pipeline import limits, motionfile, pose
 from pipeline.checks import body
 from pipeline.paths import BODIES, ROOT, build_of
+from pipeline.tissue import measure
 from tests.shapes import armed_skeleton, chain_skeleton
 
 CASES = json.loads((ROOT / "tests" / "data" / "joint_rules.json").read_text(encoding="utf-8"))
@@ -139,7 +140,23 @@ def test_what_a_body_can_do_is_allowed(built, case):
 def test_what_no_body_can_do_is_refused_by_the_rule_that_knows_why(built, case):
     outside = built.together.outside(case["angles"])
     found = {" ".join((b.rule, *b.of)) if b.rule == limits.CONTACT else b.rule for b in outside}
-    assert set(case["by"]) <= found
+    where = case["by"]
+    assert set(where[built.body] if isinstance(where, dict) else where) <= found
+
+
+def test_hand_on_the_other_elbow_intersects_the_skull_and_the_other_humerus(built):
+    """The specified rotations alone put right hand bones inside both bones, independently of contact capsules."""
+    name = "hand on the other elbow, bent behind the head"
+    case = next(c for c in CASES["refused"] if c["name"] == name)
+    with (build_of(built.body) / "model.pkl").open("rb") as f:
+        model = pickle.load(f)
+    bones = model.layers["bones"]
+    cell = {part.id: part.cell for part in model.instances}
+    points = pose.skinned(bones, pose.matrices(built.skeleton, case["angles"]))
+    hand = points[bones.cell == cell["hand_bones_r"]]
+    for other in ("skull", "humerus_l"):
+        faces = bones.F[(bones.cell[bones.F] == cell[other]).all(axis=1)]
+        assert np.any(measure.winding(hand, points, faces) > 0.5), other
 
 
 @pytest.mark.parametrize("case", CASES["room"], ids=lambda c: c["name"])

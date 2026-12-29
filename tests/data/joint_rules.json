@@ -3,7 +3,6 @@
   {"name": "hand on the other shoulder", "angles": {"upper_arm_r": {"flexion": 68, "abduction": -14, "rotation": -72}, "forearm_r": {"flexion": 118}}},
   {"name": "hands at the back of the head, elbows out", "angles": {"upper_arm_r": {"abduction": 110, "rotation": 90, "horizontal": -5}, "upper_arm_l": {"abduction": 110, "rotation": 90, "horizontal": -5}, "forearm_r": {"flexion": 105}, "forearm_l": {"flexion": 105}}},
   {"name": "arms up and back, 24 behind the plane of the shoulders", "angles": {"upper_arm_r": {"horizontal": -4, "flexion": 22, "abduction": 144, "rotation": 30}, "upper_arm_l": {"horizontal": -4, "flexion": 22, "abduction": 144, "rotation": 30}}},
-  {"name": "hand on the other elbow, bent behind the head", "angles": {"upper_arm_r": {"horizontal": 5, "abduction": 144, "rotation": 48}, "forearm_r": {"flexion": 111}, "upper_arm_l": {"flexion": 139, "abduction": -24, "rotation": -52}, "forearm_l": {"flexion": 76}, "hand_l": {"flexion": -18}}},
   {"name": "hand laid on the other forearm", "angles": {"upper_arm_r": {"flexion": 70, "rotation": -44}, "forearm_r": {"flexion": 82}, "upper_arm_l": {"horizontal": 5, "flexion": 50, "rotation": -39}, "forearm_l": {"flexion": 89}, "radius_l": {"supination": -37}, "hand_l": {"flexion": -5}}},
   {"name": "hand behind the back", "angles": {"upper_arm_r": {"flexion": -40, "abduction": 10, "rotation": -88}, "forearm_r": {"flexion": 85}}},
   {"name": "hand high behind the back", "angles": {"upper_arm_r": {"flexion": -38, "abduction": 12, "rotation": -97}, "forearm_r": {"flexion": 105}, "hand_r": {"flexion": -20}}},
@@ -43,6 +42,7 @@
   {"name": "hand at the ear", "angles": {"upper_arm_r": {"flexion": 35, "abduction": 30, "rotation": 10}, "forearm_r": {"flexion": 142}}}
  ],
  "refused": [
+  {"name": "hand on the other elbow, bent behind the head", "by": {"male": ["contact forearm_r forearm_l", "contact forearm_l hand_r"], "female": ["contact head hand_r", "contact upper_arm_l fingers_r", "contact upper_arm_l fingertips_r"]}, "angles": {"upper_arm_r": {"horizontal": 5, "abduction": 144, "rotation": 48}, "forearm_r": {"flexion": 111}, "upper_arm_l": {"flexion": 139, "abduction": -24, "rotation": -52}, "forearm_l": {"flexion": 76}, "hand_l": {"flexion": -18}}},
   {"name": "arm drawn 40 into the side", "by": ["contact lower_chest upper_arm_r"], "angles": {"upper_arm_r": {"abduction": -40}}},
   {"name": "hanging arm turned in 90, elbow square: the forearm in the belly", "by": ["contact lower_chest forearm_r"], "angles": {"upper_arm_r": {"rotation": -90}, "forearm_r": {"flexion": 90}}},
   {"name": "raised arm drawn in and turned in: the forearm through the chest", "by": ["contact chest forearm_r"], "angles": {"upper_arm_r": {"flexion": 30, "abduction": -40, "rotation": -90}, "forearm_r": {"flexion": 120}}},
