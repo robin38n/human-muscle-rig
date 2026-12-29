@@ -5,7 +5,7 @@ import numpy as np
 from .. import kept, model, pose
 from ..forms import spec_of
 from ..paths import BODY, BUILD
-from . import cells, expel, fibres, measure, solve
+from . import cells, equilibrium, expel, fibres, measure, solve
 
 VOLUME = 0.02
 ELEMENT = 0.08
@@ -69,10 +69,19 @@ def judge(own, place):
 
 def passes(row):
     fails = [] if row["reached"] and not row["given"] else ["not reached" if not row["reached"] else "contact given up"]
-    fails += ["volume"] if max(abs(row["volume"]), abs(row["inner volume"])) > VOLUME else []
-    fails += ["elements"] if row["element"] > ELEMENT or row["least J"] <= 0 else []
-    fails += ["crossings"] if row["crossings"] else []
-    return fails + (["ends"] if row["slip"] > SLIP else [])
+    if not (abs(row["volume"]) <= VOLUME and abs(row["inner volume"]) <= VOLUME):
+        fails.append("volume")
+    if not (0 <= row["element"] <= ELEMENT and 0 < row["least J"] < np.inf):
+        fails.append("elements")
+    if row["crossings"]:
+        fails.append("crossings")
+    if not 0 <= row["slip"] <= SLIP:
+        fails.append("ends")
+    if row["reached"] and not 0 <= row["residual"] <= equilibrium.FORCE:
+        fails.append("residual")
+    if row["reached"] and not 0 <= row["move"] <= equilibrium.MOVE:
+        fails.append("move")
+    return fails
 
 
 def sections(own, place, muscle, shares=SECTIONS, at_rest=False):
@@ -145,7 +154,7 @@ def _failure(row, fails):
     detail = [", ".join(fails)]
     if row["why"]:
         detail.append(row["why"])
-    if abs(row["inner volume"]) > VOLUME:
+    if not abs(row["inner volume"]) <= VOLUME:
         detail.append(f"inner volume {row['inner volume']:+.2%} {row['inner volume of']}")
     detail.extend(row["crossing"] + row["released"])
     if "ends" in fails and "slip" in row["where"]:

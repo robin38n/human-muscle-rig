@@ -44,7 +44,7 @@ def test_an_old_release_in_a_joint_does_not_hide_a_crossing_in_the_open():
     top = int(s.rest[: s.soft_points, 2].argmax())
     given = equilibrium.Given(0.5, ("block", "plate"), [top, *s.on.faces[-1]], 1e-6, MU, joint=True)
     s.yields[top] = True
-    place = solve.Place((1,), "reference", s.X, None, equilibrium.Report(1, True), [given])
+    place = solve.Place((1,), "reference", s.X, None, equilibrium.Report(1, True, residual=0, move=0), [given])
     row = judge.judge(own, place)
     assert row["given in joints"] == 1 and not row["at joints"]
     assert row["crossings"] > 0 and judge.passes(row) == ["crossings"]
@@ -54,6 +54,27 @@ def test_an_old_release_in_a_joint_does_not_hide_a_crossing_in_the_open():
     text = judge._failure(row, judge.passes(row))
     assert "inner volume -2.50% block" in text and "step 23" in text
     assert "residual 4e-05" in text and "gap 0.0010 mm" in text
+
+
+def test_a_settled_pose_still_needs_finite_errors_within_the_limits():
+    row = {
+        "reached": True,
+        "given": 0,
+        "volume": -judge.VOLUME,
+        "inner volume": judge.VOLUME,
+        "element": judge.ELEMENT,
+        "least J": 1.0,
+        "crossings": 0,
+        "slip": judge.SLIP,
+        "residual": equilibrium.FORCE,
+        "move": equilibrium.MOVE,
+    }
+    assert not judge.passes(row)
+    for metric in ("residual", "move"):
+        assert judge.passes(row | {metric: np.nextafter(row[metric], np.inf)}) == [metric]
+    for metric in ("volume", "inner volume", "element", "least J", "slip", "residual", "move"):
+        for value in (np.nan, np.inf, -np.inf):
+            assert judge.passes(row | {metric: value}), (metric, value)
 
 
 @pytest.mark.parametrize("x, joint", [(3.5, False), (1.8, True)])
