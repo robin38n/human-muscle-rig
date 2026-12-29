@@ -34,6 +34,19 @@ def test_a_form_gives_its_poses_back_and_nothing_at_rest():
     assert np.allclose(own(-own.poses), own(own.poses))  # q and -q are one turn
 
 
+def test_what_the_first_joint_does_is_told_whatever_the_second_turns_to(monkeypatch):
+    sk, z = skeleton(), [0, 0, 1]
+    turns = lambda *pairs: np.array([[turn(z, a), turn(z, b)] for a, b in pairs])  # noqa: E731
+    poses, wanted = turns((0, 0), (60, 0), (120, 0), (60, -60)), np.array([[0.0], [0.3], [1.0], [0.3]])
+    off = {}
+    for counts in (1.0, forms.FURTHER):
+        monkeypatch.setattr(forms, "FURTHER", counts)
+        own = forms.Form.of("arm_r", sk, ["upper_r", "lower_r"], poses, wanted)
+        assert np.allclose(own(poses), wanted)
+        off[counts] = abs(own(turns((120, -60)))[0, 0] - 1.0)
+    assert off[forms.FURTHER] < 0.15 and off[1.0] > 2 * off[forms.FURTHER], off
+
+
 def test_between_and_beyond_its_poses_a_form_stays_smooth_and_bounded():
     own = form(skeleton())
     way = own(np.array([[turn([0, 0, 1], a)] for a in np.linspace(-180, 360, 1081)]))

@@ -35,6 +35,10 @@ LIMBS = {"arm": ("arm", "shoulder"), "leg": ("leg", "hip")}  # the parts the fig
 # width of a pose's influence, where the furthest of the poses is about 1 away: with 0.35 what lies between them was off
 # by half as much again with the knee at 50 and the foot at -45 degrees, and between 0.05 and 0.2 it made no difference
 WIDTH = 0.15
+# how much a turn of the second joint of a region counts beside one of the first: most muscles of an arm hardly heed
+# that of the forearm, and those of a thigh none of the foot. Counted alike, what they do with the knee at 120 degrees
+# was told of them at 130 with the foot down, and semimembranosus lay 17 mm off
+FURTHER = 0.1
 
 
 @dataclass
@@ -64,11 +68,12 @@ class Form:
 
     @classmethod
     def of(cls, name, skeleton, joints, poses, wanted, width=WIDTH, axes=None):
-        """The form that takes `wanted` (r, k) in the poses (r, j, 4), the first of which is the rest pose, with 0.
-        `axes`: {joint: (3,)} of those that turn about one axis in all of them and about others besides."""
+        """The form that takes `wanted` (r, k) in the poses (r, j, 4), the first of which is the rest pose, with 0. What
+        the first joint turns between two poses counts in full, and what each other does by FURTHER. `axes`: {joint:
+        (3,)} of those that turn about one axis in all of them and about others besides."""
         turns = np.asarray(poses, float)
         poses, joints, far = turns.copy(), list(joints), 1 - np.einsum("rji,sji->rsj", turns, turns) ** 2
-        scale = 1 / np.maximum(far.max((0, 1)), 1e-6)
+        scale = np.where(np.arange(len(joints)) > 0, FURTHER, 1.0) / np.maximum(far.max((0, 1)), 1e-6)
         for joint, axis in (axes or {}).items():
             j, n = joints.index(joint), np.asarray(axis, float) / np.linalg.norm(axis)
             v, w = turns[:, j, :3], turns[:, j, 3:]
