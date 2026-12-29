@@ -239,7 +239,7 @@ def _kernel(name):
             *4 * [real],
             whole,
         ],
-        "overlaps": [number, *2 * [*boxes, whole], number, *3 * [wholes], number, native.REAL, wholes, whole],
+        "overlaps": [number, *2 * [*boxes, whole], number, *3 * [wholes], number, whole, native.REAL, wholes, whole],
         "boxes": [real, real, wholes, number, whole, real, real],
         "beside_boxes": [real, real, whole, native.REAL, real, real, whole, wholes],
         "leeway": [real, wholes, wholes, real, whole, whole, real],
@@ -343,7 +343,7 @@ def _overlapping(lowA, highA, A, lowB, highB, B, same, on):
     while True:
         out = np.empty((room, 2), np.int64)
         found = kernel(parallel.cores(), lowA, highA, A, A.shape[1], len(A), lowB, highB, B, B.shape[1], len(B),
-                       int(same), on.body, on.rigid, on.tied, TIES, max(wide, 1e-9), out, room)  # fmt: skip
+                       int(same), on.body, on.rigid, on.tied, TIES, len(on.tied), max(wide, 1e-9), out, room)  # fmt: skip
         if found < 0:
             raise MemoryError("no room for what lies near")
         if found <= room:

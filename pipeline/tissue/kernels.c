@@ -1322,6 +1322,7 @@ typedef struct {
 typedef struct {
     const double *lowA, *highA, *lowB, *highB;
     const int64_t *A, *B, *body, *rigid, *tied;
+    uint64_t *mask;
     int na, nb, same, ties, has_softB;
     int64_t many;
     double origin[3], end[3], softB_low[3], softB_high[3], cell;
@@ -1351,6 +1352,14 @@ static inline int kept_apart(const searching *q, const int64_t *pa, const int64_
             for (int j = 0; j < q->nb; j++)
                 if (pa[i] == pb[j])
                     return 1;
+    if ((uint64_t)ba < 128 && (uint64_t)bb < 128) {
+        uint64_t a = 0, b = 0;
+        for (int i = 0; i < q->na; i++)
+            a |= q->mask[2 * pa[i] + (bb >> 6)];
+        for (int j = 0; j < q->nb; j++)
+            b |= q->mask[2 * pb[j] + (ba >> 6)];
+        return ((a >> (bb & 63)) | (b >> (ba & 63))) & 1;
+    }
     int ties = q->ties;
     for (int i = 0; i < q->na; i++) {
         const int64_t *ta = q->tied + ties * pa[i];
@@ -1451,8 +1460,8 @@ static void searched(void *with, int me)
 
 int64_t overlaps(int threads, const double *lowA, const double *highA, const int64_t *A, int na, int64_t many,
                  const double *lowB, const double *highB, const int64_t *B, int nb, int64_t count, int same,
-                 const int64_t *body, const int64_t *rigid, const int64_t *tied, int ties, double wide, int64_t *out,
-                 int64_t room)
+                 const int64_t *body, const int64_t *rigid, const int64_t *tied, int ties, int64_t points, double wide,
+                 int64_t *out, int64_t room)
 {
     searching q = {.lowA = lowA, .highA = highA, .lowB = lowB, .highB = highB, .A = A, .B = B, .body = body, .rigid = rigid,
                    .tied = tied, .na = na, .nb = nb, .same = same, .ties = ties, .many = many};
@@ -1605,8 +1614,22 @@ int64_t overlaps(int threads, const double *lowA, const double *highA, const int
     free(pos);
     free(useB);
     if (q.held) {
+        q.mask = calloc(2 * points, sizeof *q.mask);
+        if (!q.mask) {
+            free(q.held);
+            q.held = 0;
+        }
+    }
+    if (q.held) {
+        for (int64_t n = 0; n < points; n++)
+            for (int i = 0; i < ties; i++) {
+                int64_t mate = tied[ties * n + i];
+                if ((uint64_t)mate < 128)
+                    q.mask[2 * n + (mate >> 6)] |= UINT64_C(1) << (mate & 63);
+            }
         threads = q.all.all = taken_pool(many < 2 * GROUP ? 1 : threads);
         together(threads, searched, &q);
+        free(q.mask);
         total = 0;
         for (int64_t g = 0; g < groups; g++)
             total += q.lists[g].count;

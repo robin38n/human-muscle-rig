@@ -182,6 +182,20 @@ def test_the_grid_finds_the_pairs_that_every_box_against_every_box_does(monkeypa
 
 
 @needs_compiler
+@pytest.mark.parametrize("a,b", [(0, 63), (63, 64), (64, 127), (127, 128), (128, 191), (64, 192)])
+def test_ties_keep_their_body_numbers_across_words_and_beyond_the_mask(monkeypatch, a, b):
+    V, on = _two(_sheet(0.0, 4), _sheet(0.01, 4))
+    on.body[:] = np.where(on.body == 0, a, b)
+    on.tied[::5, -1] = a
+    on.tied[1::7, 3] = b
+    found = touch.near(on, V, 0.02)
+    monkeypatch.setattr(touch, "_kernel", lambda name: None)
+    for mine, theirs in zip(found, touch.near(on, V, 0.02)):
+        assert len(mine) > 0
+        np.testing.assert_array_equal(mine, theirs)
+
+
+@needs_compiler
 @pytest.mark.parametrize("rigid", [(True, False), (False, True), (False, False)])
 def test_pairs_with_many_shared_cells_are_returned_once_in_the_same_order(monkeypatch, rigid):
     V, on = _two(_sheet(0, 6), _sheet(0.01, 5), rigid)
