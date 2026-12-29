@@ -19,6 +19,7 @@ For every agent, whoever it works for. CONTRIBUTING.md, loaded at the end of thi
 - Before proposing another way, read the titles in [docs/adr/README.md](docs/adr/README.md): what was decided and rejected is there. An accepted record is never edited: a changed decision is a new record that supersedes the old one, in the form of that page whatever ADR format a skill brings.
 - A decision that meets the three conditions below brings its record with it; most changes have none. Pages of `docs/progress/`, `CHANGELOG.md` and `VERSION` are due by the release. A single pull request may do all of it: never ask for one of its own for such chores.
 - Fix a problem you find, or tell the person you work for what keeps you from it. Never write it into a document as a known problem or limit: there is no such list.
+- What is taken over from others (a mesh, a motion, a table of values) and needs credit by its licence gets a row in [NOTICE.md](NOTICE.md) in the same change: the authors, the licence, what was modified. The copyright tag of the files names the owner alone, and a paper that only backs a measured number stands in [docs/sources.md](docs/sources.md) without a notice.
 - The text of a pull request has the reason, what was measured, a picture before and after where one can see the change, and the decision it goes against, if any.
 
 @CONTRIBUTING.md
