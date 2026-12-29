@@ -37,6 +37,16 @@ def _rotation(seed):
     return Q * np.sign(np.linalg.det(Q))
 
 
+def test_the_penalties_for_predicting_volume_pushes_match_the_full_law():
+    own = block((4, 3, 5), h=0.008, move=0.1, firm=1e6)
+    own.firm[::2] = 0
+    own.volume[::3, 0] = 0
+    for scale in (0.0, 0.18, 0.96, 1.0, 1.07, 1.33):
+        x = own.X @ np.diag([1, 1, scale]) @ _rotation(1)
+        expected = cells.off(own, cells.volumes(own, x)[0])
+        np.testing.assert_allclose(cells.straying(own, x), expected, atol=1e-14)
+
+
 def _strained(n=40, seed=1):
     rng = np.random.default_rng(seed)
     F = np.eye(3) + 0.25 * rng.uniform(-1, 1, (n, 3, 3))

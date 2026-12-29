@@ -632,6 +632,41 @@ void cells(int threads, const double *x, const int64_t *corners, const int64_t *
     threads = e.all.all = taken_pool(threads);
     together(threads, evaluated, &e);
 }
+
+/* What each tetrahedron is asked for being off its volume: cells.straying. It only tells which are chosen: what they are
+   held at is worked out anew for these, and `keeps` still looks at every one. */
+void straying(const double *x, const int64_t *corners, const int64_t *tets, const double *inverse,
+              const double *volume, const double *firm, const double *bulk, double spare, double toe, double flat,
+              int64_t count, double *out)
+{
+    for (int64_t c = 0; c < count; c++)
+        for (int t = 0; t < 6; t++) {
+            int64_t at = 6 * c + t;
+            out[at] = 0;
+            if (volume[at] <= 0)
+                continue;
+            const int64_t *nodes = corners + 8 * c, *tet = tets + 4 * t;
+            const double *B = inverse + 9 * at, *a = x + 3 * nodes[tet[0]];
+            double F[9], co[3];
+            for (int i = 0; i < 3; i++) {
+                double u = x[3 * nodes[tet[1]] + i] - a[i], v = x[3 * nodes[tet[2]] + i] - a[i],
+                       w = x[3 * nodes[tet[3]] + i] - a[i];
+                for (int j = 0; j < 3; j++)
+                    F[3 * i + j] = u * B[j] + v * B[3 + j] + w * B[6 + j];
+            }
+            cross(F + 3, F + 6, co);
+            double J = F[0] * co[0] + F[1] * co[1] + F[2] * co[2], over = fabs(J - 1) - spare, cost = 0;
+            if (over > 0)
+                cost = firm[c] * (over < toe ? over * over * over / (6 * toe)
+                                             : over * over / 2 - toe * over / 2 + toe * toe / 6);
+            if (J < flat) {
+                double z = fmax(J, 1e-6) / flat;
+                cost -= bulk[c] * (1 - z) * (1 - z) * log(z);
+            }
+            out[at] = cost * volume[at];
+        }
+}
+
 /* How far along a move the tetrahedra of these cubes surely keep the share `keep` of their volume: cells.safe_step. */
 double keeps(const double *x, const double *move, const int64_t *corners, const int64_t *tets, const double *inverse,
              const double *volume, double keep, int64_t from, int64_t to)

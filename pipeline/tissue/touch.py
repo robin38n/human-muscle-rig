@@ -488,17 +488,18 @@ def steps(kind, x, move, pairs, apart, slack=SLACK):
     return float(ways(kind, x, move, pairs, apart, slack).min()) if len(pairs) else 1.0
 
 
-def meeting(on, x, move, bow=0.0):
+def meeting(on, x, move, bow=0.0, checked=None):
     """[(pairs, shares, directions, distances, ways)] of what meets first along `move` (0 to 1): of each point and each
     edge the first place it comes to on every other body, how far apart the two are now and how far along they meet.
     Where they nearly do, the vector between the nearest places is the sum of the points by `shares` (n, 4), and
-    `directions` (n, 3) are its own."""
+    `directions` (n, 3) are its own. `checked`: what `safe_step` told of this move."""
     out = []
-    for kind, pairs, apart in _candidates(on, x, move, bow):
+    for kind, pairs, t in checked if checked is not None else _times(on, x, move, bow):
         if not len(pairs):
             continue
-        t = ways(kind, x, move, pairs, apart)
         some = np.flatnonzero(t < 1)
+        if not len(some):
+            continue
         one = pairs[some, 0] if kind == FACE else pairs[some, 0] * len(x) + pairs[some, 1]
         other = on.body[pairs[some, 1 if kind == FACE else 2]]
         order = np.lexsort((t[some], other, one))
@@ -540,9 +541,22 @@ def _leeway(on, move, pairs, bow):
     return apart
 
 
-def safe_step(on, x, move, bow=0.0):
-    """How far along `move` (0 to 1) no two of the surfaces surely meet, on the whole way (`_candidates`)."""
-    return min(steps(kind, x, move, pairs, apart) for kind, pairs, apart in _candidates(on, x, move, bow))
+def _times(on, x, move, bow):
+    """(kind, pairs, how far along `move` each may surely go) of all pairs that come near each other on it."""
+    for kind, pairs, apart in _candidates(on, x, move, bow):
+        if len(pairs):
+            yield kind, pairs, ways(kind, x, move, pairs, apart)
+
+
+def safe_step(on, x, move, bow=0.0, checked=None):
+    """How far along `move` (0 to 1) no two of the surfaces surely meet, on the whole way (`_candidates`). `checked`: a
+    list for what bars it, of use to `meeting` along the same move."""
+    least = 1.0
+    for kind, pairs, t in _times(on, x, move, bow):
+        least = min(least, float(t.min()))
+        if checked is not None and least < 1:
+            checked.append((kind, pairs, t))
+    return least
 
 
 def stopping(on, x, move, bow=0.0):

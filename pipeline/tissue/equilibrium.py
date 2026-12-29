@@ -667,30 +667,31 @@ class System:
             x = self.matrix.back(own - np.tensordot(self.matrix.across(own, half) @ small, half, 1))
         return x if b.ndim == 3 else x[0]
 
-    def allowed(self, x, move, P, D, bow=0.0):
+    def allowed(self, x, move, P, D, bow=0.0, checked=None):
         """How far along a move of nodes and points nothing meets and no tetrahedron turns inside out; nowhere along one
         that is no move of a body."""
         if not np.abs(D).max(initial=0) < self.length:
             return 0.0
-        return min(cells.safe_step(self.cells, x, move), touch.safe_step(self.on, P, D, bow))
+        return min(cells.safe_step(self.cells, x, move), touch.safe_step(self.on, P, D, bow, checked))
 
-    def _ahead(self, x, P, move, D, bow, share=0.0, worth=np.inf):
+    def _ahead(self, x, P, move, D, bow, share=0.0, worth=np.inf, checked=None):
         """(move of the nodes, of the points, how far it can be gone) with the contacts that a step by the tangent runs
         into: the tangent knows what presses, not what is about to. Of all that meets on the way a distance is asked for
         at its end, and of the tetrahedra that it takes off their volume for more than the energy `worth` that they stay
         near it (`_strays`), by pushes that never pull; what then does so instead is added, some rounds over. What goes
-        furthest of these and of the move itself, whose `share` is, is taken."""
+        furthest of these and of the move itself, whose `share` is, is taken. `checked`: what `allowed` found on it."""
         first, there, bones, best = move, D, D[self.soft_points :].copy(), (move, D, share)
         pairs, shares, ways, now = np.zeros((0, 4), np.int64), np.zeros((0, 4)), np.zeros((0, 3)), np.zeros(0)
         tets, nodes, turns = np.zeros(0, np.int64), np.zeros((0, 4), np.int64), np.zeros((0, 4, 3))
         side, level = np.zeros(0), np.zeros(0)
-        volume = cells.volumes(self.cells, x)[0] if worth < np.inf else np.zeros((0, 6))
+        penalty = cells.straying(self.cells, x) if worth < np.inf else None
         # round by round, a push of 1 that parts each pair (fronts.Matrix.half), and which are for tetrahedra
         halves, matrix, push, own, other, idle = [], np.zeros((0, 0)), np.zeros(0), np.zeros(0, bool), move, 0
+        across = []
         for _ in range(AHEAD):
-            met = touch.meeting(self.on, P, D, bow)
+            met = touch.meeting(self.on, P, D, bow, checked)
             order = np.argsort(np.concatenate([t for *_, t in met]))[:MET] if met else []
-            new, far, *of = self._strays(x, other, volume, tets, worth)
+            new, far, *of = self._strays(x, other, penalty, tets, worth)
             if not len(order) and not len(new):
                 break
             asked = []
@@ -706,14 +707,24 @@ class System:
             own = np.concatenate([own, np.arange(len(order) + len(new)) >= len(order)])
             for one in asked:
                 halves.append(self.matrix.half_at(*one))
-                block = np.concatenate([self._across(halves[-1], half) for half in halves], axis=1)
+                if self._wide is not None:  # what stands beside the factor, once for each group of pushes
+                    small, wide = self._wide
+                    across.append(self.matrix.across(halves[-1], wide))
+                    own_wide = across[-1] @ small
+                blocks = []
+                for j, half in enumerate(halves):
+                    block = self.matrix.across(halves[-1], half)
+                    if self._wide is not None:
+                        block -= own_wide @ across[j].T
+                    blocks.append(block)
+                block = np.concatenate(blocks, axis=1)
                 matrix = np.block([[matrix, block[:, : len(matrix)].T], [block]])  # how far each parts every pair
             gap, wanted = np.empty(len(own)), np.empty(len(own))
             gap[~own] = np.einsum("nk,nki,ni->n", shares, (P + there)[pairs], ways)
             # what presses already is held where it is: asked for more, a step would lead uphill
             wanted[~own] = np.minimum(LEFT * self.on.reach[pairs].min(1), now)
             # a volume does not go with the move but bends: what is left of that is seen at the end of the last one
-            gap[own], wanted[own] = side * far.ravel()[tets] - matrix[own, : len(push)] @ push, level
+            gap[own], wanted[own] = side * far - matrix[own, : len(push)] @ push, level
             push = _pushed(matrix, wanted - gap)
             force = self._pushes(push[~own], pairs, shares, ways)
             np.add.at(force, nodes, push[own, None, None] * turns)
@@ -722,7 +733,10 @@ class System:
                 break  # no way round what it runs into
             D = self.carry @ other
             D[self.soft_points :] = bones
-            share = self.allowed(x, other, P, D, bow)
+            checked = []  # what bars this move tells the pushes of the next round, and nothing of any other move
+            share = self.allowed(x, other, P, D, bow, checked)
+            if not share and not checked:
+                checked = None
             idle = idle + 1 if share < best[2] + MORE else 0
             if share > best[2] or len(tets) and share == best[2]:
                 best = other, D, share
@@ -732,35 +746,32 @@ class System:
 
     def _strays(self, x, move, before, known, worth):
         """(numbers of the tetrahedra that the `move` takes off their volume for more energy than `worth`, but for the
-        `known` ones; the volumes (c, 6) at its end; their nodes (m, 4); how each grows with these (m, 4, 3), times the
-        side from which it is held; and the level it is held at, times that). `before`: the volumes at x. Up to SPARE
-        nothing holds one, and the tangent does not know that something will: two to thirty small ones at the rim of a
-        cage cut the steps of a whole region to an eighth."""
+        `known` ones; the volumes at its end of these and then of the new ones; their nodes (m, 4); how each grows with
+        these (m, 4, 3), times the side from which it is held; and the level it is held at, times that). `before`: what
+        `cells.straying` says at x. Up to SPARE nothing holds one, and the tangent does not know that something will:
+        two to thirty small ones at the rim of a cage cut the steps of a whole region to an eighth."""
         own, none = self.cells, np.zeros(0)
-        if worth == np.inf:
-            return none.astype(np.int64), before, np.zeros((0, 4), np.int64), np.zeros((0, 4, 3)), none, none
-        there = cells.volumes(own, x + move)[0]
-        rise = (cells.off(own, there) - cells.off(own, before)).ravel()
+        if before is None:
+            return none.astype(np.int64), none, np.zeros((0, 4), np.int64), np.zeros((0, 4, 3)), none, none
+        there = x + move
+        rise = (cells.straying(own, there) - before).ravel()
         rise[known] = 0.0
         some = np.argsort(-rise)[:MET]
         some = some[rise[some] > worth]
+        held = np.concatenate([known, some])
+        far = np.linalg.det(cells.gradients(own, there, held // 6)[np.arange(len(held)), held % 6])
+        if not len(some):
+            return some, far, np.zeros((0, 4), np.int64), np.zeros((0, 4, 3)), none, none
         c, t = some // 6, some % 6
         F = cells.gradients(own, x + move / 2, c)[np.arange(len(c)), t]
         inverse = own.inverse[c, t]
         grows = np.einsum("nij,nkj->nki", law.cofactor(F), np.concatenate([-inverse.sum(1, keepdims=True), inverse], 1))
-        now, then, firm = before[c, t], there[c, t], own.firm[c] > 0
+        now = np.linalg.det(cells.gradients(own, x, c)[np.arange(len(c)), t])
+        then, firm = far[len(known) :], own.firm[c] > 0
         side = np.where(then < now, 1.0, -1.0)
         low = np.where(firm, np.minimum(1 - cells.SPARE - EDGE, now), 0.8 * np.minimum(cells.FLAT, now))
         level = side * np.where(then < now, low, np.maximum(1 + cells.SPARE + EDGE, now))
-        return some, there, own.corners[c[:, None], cells.KUHN[t]], side[:, None, None] * grows, side, level
-
-    def _across(self, a, b):
-        """`fronts.Matrix.across` with what stands beside the factor for good."""
-        out = self.matrix.across(a, b)
-        if self._wide is not None:
-            small, half = self._wide
-            out -= self.matrix.across(a, half) @ small @ self.matrix.across(b, half).T
-        return out
+        return some, far, own.corners[c[:, None], cells.KUHN[t]], side[:, None, None] * grows, side, level
 
     def _pushes(self, size, pairs, shares, ways, apart=False):
         """The forces (n, 3) on the free nodes of pushes of a `size` that part these pairs, or `apart` those of each at
@@ -864,12 +875,19 @@ class System:
         """(what `_downhill` finds along the move that was `asked` for, None for nothing; how far that may be gone)."""
         d = asked * min(1.0, STRIDE / max(float(np.abs(asked).max()), 1e-300))
         D = self.carry @ d
-        slope, share, whole, found = float((state.gradient * d).sum()), self.allowed(x, d, P, D), 0.0, None
+        checked = []
+        slope, share, whole, found = (
+            float((state.gradient * d).sum()),
+            self.allowed(x, d, P, D, checked=checked),
+            0.0,
+            None,
+        )
         there = self.state(x + d, P + D, stiffness=False) if share == 1 else None
         ways = [(d, D, share, there)]
         # what it would run into kept apart, and where that leads nowhere as far as it goes
         if there is None or there.energy > state.energy + 1e-4 * slope:
-            ways.insert(0, (*self._ahead(x, P, d, D, 0.0, share, STRAYS * 0.5 * abs(slope)), None))
+            seen = checked if share or checked else None
+            ways.insert(0, (*self._ahead(x, P, d, D, 0.0, share, STRAYS * 0.5 * abs(slope), seen), None))
         for d, D, share, there in ways:
             whole = max(whole, share)
             one = self._downhill(x, P, state, residual, d, D, share, there)

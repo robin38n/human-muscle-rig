@@ -148,6 +148,25 @@ def test_two_bones_are_not_asked_and_the_bow_of_a_turn_takes_from_the_way():
     assert touch.safe_step(on, V, move, bow=0.2) < touch.safe_step(on, V, move) - 0.1
 
 
+def test_bounds_reused_to_predict_contacts_belong_only_to_that_move(monkeypatch):
+    V, on = _two(_sheet(0.0), _sheet(0.5, n=3), rigid=(False, True))
+    move = np.zeros_like(V)
+    move[on.body == 1, 2] = -1.0
+    for sign in (-1, 1):
+        d = sign * move
+        expected = touch.meeting(on, V, d, 0.1)
+        checked = []
+        share = touch.safe_step(on, V, d, 0.1, checked)
+        assert bool(checked) == (share < 1) == (sign == 1)
+        with monkeypatch.context() as m:
+            m.setattr(touch, "ways", lambda *args: pytest.fail("the move was checked twice"))
+            got = touch.meeting(on, V, d, 0.1, checked)
+        assert len(got) == len(expected)
+        for a, b in zip(got, expected):
+            for one, other in zip(a, b):
+                np.testing.assert_array_equal(one, other)
+
+
 @needs_compiler
 def test_the_grid_finds_the_pairs_that_every_box_against_every_box_does(monkeypatch):
     rng = np.random.default_rng(11)

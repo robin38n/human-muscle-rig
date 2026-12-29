@@ -126,6 +126,37 @@ def off(cells, J):
     return cells.volume * (cells.firm[:, None] * held + cells.bulk[:, None] * flat)
 
 
+@functools.cache
+def _straying():
+    real, whole = native.REALS, native.WHOLES
+    return native.compiled(
+        "tissue/kernels", "straying", real, whole, whole, *4 * [real], *3 * [native.REAL], native.WHOLE, real
+    )
+
+
+def straying(cells, x):
+    """(c, 6) what `off` asks of each tetrahedron with the nodes at x, to tell which a step has to heed
+    (`System._strays`): without the forces, the stiffness and the mean of the cube it takes a sixteenth of the time."""
+    if (kernel := _straying()) is None:
+        return off(cells, volumes(cells, x)[0])
+    out = np.empty_like(cells.volume)
+    kernel(
+        np.ascontiguousarray(x, float),
+        cells.corners,
+        np.ascontiguousarray(KUHN, np.int64),
+        cells.inverse,
+        cells.volume,
+        cells.firm,
+        cells.bulk,
+        SPARE,
+        TOE,
+        FLAT,
+        len(out),
+        out,
+    )
+    return out
+
+
 def reference(cells, x, project=True):
     """(energy, forces' negative (n, 3), stiffness (c, 24, 24)) in NumPy; with `project` each element's stiffness has no
     negative eigenvalue, without it it is the exact second derivative."""
