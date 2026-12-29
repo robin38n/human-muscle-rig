@@ -1,18 +1,15 @@
 """Reference renders of the verification shots, straight from the pipeline's own skinning (Blender Cycles)."""
 
 import json
-import os
-import sys
-from contextlib import contextmanager
+from contextlib import nullcontext
 from functools import partial
 
 import numpy as np
 
-from . import anchors, build, catalog, fixtures, kept, model, parallel, pose, props
+from . import anchors, blender, build, catalog, fixtures, kept, model, parallel, pose, props
 from .paths import BUILD
 
 SOFT = ("muscles", "connective", "shell")
-THREADS = 2  # of a picture on the processor: Blender takes over a gigabyte for each, however many cores draw it
 
 
 def shot_layers(release, motion, shot, spec, variant="full", patches=()):
@@ -79,39 +76,10 @@ def prop_layers(setup, drawn=None):
     ]
 
 
-def _on(threads):
-    """In each process of `drawing` first: how many cores Blender takes there."""
-    os.environ["PIPELINE_JOBS"] = str(threads)
-    os.environ["CYCLES_CONCURRENT_STATES_FACTOR"] = "0.25"  # of the 4 million paths kept on the card: 1 GB less
-
-
-def _draw(picture):
-    """A picture (its layers, its path, its view), as Blender draws it."""
-    from . import blender_ops  # loaded only when something is drawn
-
-    layers, path, view = picture
-    blender_ops.render(layers, path, *view)
-
-
-@contextmanager
-def drawing():
-    """What draws the pictures that the threads of `parallel.tmap` ask for: Blender in processes of its own, which start
-    with the first picture and keep it loaded, on THREADS cores each, or in one where a Mac's graphics card draws; with
-    one job in this process, where it stays loaded from one call to the next."""
-    jobs = parallel.jobs()
-    if jobs == 1:
-        yield _draw
-        return
-    card = sys.platform == "darwin" and os.environ.get("PIPELINE_GPU") != "0"  # as blender_ops._on_card
-    threads = jobs if card else THREADS  # on the card a process holds 2.5 GB
-    with parallel.Pool(_on, (threads,), max_workers=jobs // threads) as pool:
-        yield partial(pool.call, _draw)
-
-
 def drawn(name, path, layers, view, draw, made):
     """The Blender render of a scene (`shot_layers` and a view) at `path`, kept by `name` while the scene and the code
-    that draws it are as they were (kept.file); appended to `made` where `draw` (of `drawing`) draws it. Without `draw`
-    Blender does not run: a render that no longer matches its scene is removed, and None returned."""
+    that draws it are as they were (kept.file); appended to `made` where `draw` (of `blender.drawing`) draws it. Without
+    `draw` Blender does not run: a render that no longer matches its scene is removed, and None returned."""
     if not draw and not kept.stands(name, layers, view, made=[path]):
         path.unlink(missing_ok=True)
         return None
@@ -188,7 +156,7 @@ def _matching(out, only, release, draw):
 
         return kept.result(f"renders/{shot['name']}.scene", scene, *given, made=[path], keep=bool)
 
-    with drawing() as engine:
-        found = parallel.tmap(partial(matches, draw=draw and engine), shown)
+    with blender.drawing() if draw else nullcontext() as engine:  # else it would wait for a card that it does not use
+        found = parallel.tmap(partial(matches, draw=engine), shown)
     files = [path for (_, _, path), stands in zip(shown, found) if stands]
     return files, made, len(shown) - len(files)

@@ -14,6 +14,7 @@ import itertools
 import json
 import pickle
 import time
+from functools import partial
 
 import numpy as np
 
@@ -422,7 +423,7 @@ def renders(rigged, light, charts, log=print):
     """Blender close-ups, CLOSE metres high, of the first row of each measure in the map of each limb and level (at most
     RENDERS of them), on both models, the structure the row names highlighted (in x-ray where it loses its volume), in
     build/space/renders/."""
-    from . import blender_ops, fixtures, render
+    from . import blender, fixtures, render
 
     shots = tables.read(RIG / "shots.yaml")
     look = {"highlightColor": shots["highlight_color"], "roleColors": shots["role_colors"],
@@ -433,6 +434,7 @@ def renders(rigged, light, charts, log=print):
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.glob("*.png"):
         old.unlink()
+    shown = []
     for (limb, level), c in charts.items():
         drawn = set()
         for row in c["rows"]:
@@ -446,11 +448,17 @@ def renders(rigged, light, charts, log=print):
             mode = "xray" if row["measure"].startswith("volume") else "normal"  # a structure that collapses lies deep
             cells = fixtures.highlight_cells(rigged.instances, {"structures": [row["where"]]}, mode)
             shot = {"name": name, "pose": name, "mode": mode, "highlightCells": cells}
-            for variant in ("full", "lite"):
-                path = folder / f"{name}{'' if variant == 'full' else '_lite'}.png"
-                layers = render.shot_layers(release, motion, shot, look, variant)
-                blender_ops.render(layers, path, *view, tuple(centre), CLOSE, tuple(shots["size"]))
+            view = (*view, tuple(centre), CLOSE, tuple(shots["size"]))
+            shown += [(shot, variant, view) for variant in ("full", "lite")]
             row["render"] = f"renders/{name}.png"
+
+    def picture(one, draw):
+        shot, variant, view = one
+        path = folder / f"{shot['name']}{'' if variant == 'full' else '_lite'}.png"
+        draw((render.shot_layers(release, motion, shot, look, variant), path, view))
+
+    with blender.drawing() as draw:
+        parallel.tmap(partial(picture, draw=draw), shown)
     log(f"renders in {folder}")
 
 

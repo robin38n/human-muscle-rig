@@ -31,7 +31,7 @@ For every agent, whoever it works for. CONTRIBUTING.md, loaded at the end of thi
 - After a push look at its runs (`gh run list`): GitHub builds and checks the model too, but for RealityKit and Blender's renders ([ADR 4.6](docs/adr/04.6-one-set-of-checks.md)), which replaces none of the above.
 - A check limit moves only when it fails what looks right, on a measurement and renders looked at; never to pass.
 - Re-record `tests/data/record.json` only on purpose (`uv run python -m pipeline record`), in a commit that says why.
-- On a Mac the graphics card draws Blender's renders and the viewer's pictures, with `PIPELINE_GPU=0` the processor ([ADR 4.5](docs/adr/04.5-kept-results-and-repeatable-builds.md)): compare only pictures of the viewer that the same one drew.
+- The graphics card draws Blender's renders on a Mac and, where it is an NVIDIA card, on Windows, and on a Mac the viewer's pictures too; with `PIPELINE_GPU=0` the processor does ([ADR 4.5](docs/adr/04.5-kept-results-and-repeatable-builds.md)): compare only pictures of the viewer that the same one drew.
 - Interface-only viewer changes must leave the verification shots pixel-identical.
 
 ## Viewer

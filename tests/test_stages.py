@@ -181,7 +181,6 @@ def whole_run(monkeypatch):
     """(`pipeline all --blender` with everything to do anew, as a function of what draws the renders and of the checks,
     which take what waits for the renders; what it did beside those two)."""
     did = []
-    monkeypatch.setitem(sys.modules, "bpy", SimpleNamespace())
     monkeypatch.setattr(geometry, "run", lambda: None)
     monkeypatch.setattr(stages, "build", lambda: None)
     monkeypatch.setattr(stages, "why", lambda stage, blender: "changed")
