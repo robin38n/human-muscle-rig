@@ -6,8 +6,8 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from pipeline import catalog, lattice, meshops, pose, rig
-from pipeline.paths import BUILD, ROOT
+from pipeline import catalog, lattice, limits, meshops, pose, rig, tables
+from pipeline.paths import BUILD, RIG, ROOT
 from pipeline.tissue import anatomy, measure
 from tests.shapes import armed_skeleton, sphere
 
@@ -51,11 +51,23 @@ def test_the_ulna_rolls_round_the_humerus_and_does_not_sink_into_it():
     elbow = skeleton.positions[skeleton.index("forearm_r")]
     axis = skeleton.axes["forearm_r"]["flexion"]
     near = W[np.linalg.norm(W - elbow, axis=1) < 0.05]
-    for degrees in (60, 90, 120):
-        bent = (near - elbow) @ pose.qmat(pose.quat(axis, degrees)).T + elbow
+    assert len(near)
+
+    def depth(centre, direction, degrees):
+        bent = (near - centre) @ pose.qmat(pose.quat(direction, degrees)).T + centre
         inside = bent[measure.winding(bent, V, F) > 0.5]
-        deep = anatomy.away(inside, V, F).max(initial=0) if len(inside) else 0.0
+        return anatomy.away(inside, V, F).max(initial=0) if len(inside) else 0.0
+
+    for degrees in (60, 90, 120):
+        deep = depth(elbow, axis, degrees)
         assert deep < 0.0015, f"{deep * 1e3:.1f} mm at {degrees} degrees"
+
+    # At full flexion the ulna still meets the humerus. Compare the same vertices with the former pivot.
+    end = limits.spans(skeleton)["forearm"]["flexion"]["limit"][1]
+    joint = next(j for j in tables.read(RIG / "joints.yaml")["joints"] if j["name"] == "forearm")
+    sphere = rig._ball(V, W)
+    former = rig._axis(joint["dof"]["flexion"], sphere, None, W.mean(0), structures)
+    assert depth(elbow, axis, end) < depth(sphere, former, end)
 
 
 def test_between_is_the_middle_of_the_gap():

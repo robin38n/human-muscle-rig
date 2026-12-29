@@ -130,6 +130,18 @@ def test_the_left_side_pulls_in_a_pose_as_the_right_one_does_in_its_mirror_image
                 assert np.allclose(np.abs(a[i][right]), np.abs(other[left]), atol=1e-9), (part, what)
 
 
+def test_elbow_flexion_has_the_same_signed_lever_arms_on_both_sides(body):
+    pull, sk = body.pull, body.skeleton
+    right, left = (pull.strand_side == side for side in "rl")
+    assert np.array_equal(pull.strand_muscle[right], pull.strand_muscle[left])
+    lo, hi = limits.spans(sk)["forearm"]["flexion"]["limit"]
+    for angle in np.linspace(lo, hi, int(np.ceil(hi - lo)) + 1):
+        world = worlds(sk, body.motion.solve({"forearm": {"flexion": angle}}))
+        arms = pull.arms(world, *pull.axes(world))
+        a, b = (arms[pull.at["elbow", side, "flexion"]] for side in "rl")
+        assert np.allclose(a[right], b[left], rtol=0, atol=1e-9), angle
+
+
 def test_no_line_jumps_as_a_joint_turns_from_end_to_end(body):
     sk = body.skeleton
     for joint, rotations in limits.spans(sk).items():
