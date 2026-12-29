@@ -205,3 +205,10 @@ def test_meshopt_indices_keep_the_width_of_each_part(release, tmp_path):
             view = data["bufferViews"][index["bufferView"]]["extensions"]["EXT_meshopt_compression"]
             assert view["byteStride"] == np.dtype(files.COMPONENT[index["componentType"]]).itemsize
             assert read(p["indices"]).max() < data["accessors"][p["attributes"]["POSITION"]]["count"]
+        # and the sides that share their points in the plain file share them here: held twice they made a file of 4.4 MB
+        # one of 6.9, for a few triangles that stood in another order
+        twins = []
+        for g in (files.read_glb(DIST / entry["glb"])[0], data):
+            of = {name: p["attributes"]["POSITION"] for name, p in files.glb_parts(g)}
+            twins.append({name for name in of if "_r_" in name and of[name] == of[name.replace("_r_", "_l_")]})
+        assert twins[0] and twins[0] == twins[1]

@@ -21,6 +21,16 @@ function reversed(indices) {
   return indices.clone().setArray(a);
 }
 
+/** Whether b holds the triangles of a, each wound the other way round, in whatever order. */
+function mirrors(a, b) {
+  const key = (i, j, k) => (i < j && i < k ? [i, j, k] : j < k ? [j, k, i] : [k, i, j]).join();
+  const own = new Set();
+  for (let i = 0; i < a.length; i += 3) own.add(key(a[i], a[i + 1], a[i + 2]));
+  let same = a.length === b.length;
+  for (let i = 0; same && i < b.length; i += 3) same = own.has(key(b[i], b[i + 2], b[i + 1]));
+  return same;
+}
+
 async function order(doc) {
   // reorder works by index accessor. Let it see one set of triangles where only the winding differs.
   const seen = new Map(),
@@ -35,9 +45,7 @@ async function order(doc) {
         seen.set(points, p.getIndices());
         continue;
       }
-      const a = other.getArray(),
-        b = p.getIndices().getArray();
-      if (a.length === b.length && a.every((value, i) => value === b[i + [0, 1, -1][i % 3]])) {
+      if (mirrors(other.getArray(), p.getIndices().getArray())) {
         p.setIndices(other);
         reflected.push(p);
       }
