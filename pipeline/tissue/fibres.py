@@ -1,9 +1,16 @@
 """The way the fibres run inside a muscle, from the surfaces it is fixed at (ADR 63).
 
-The harmonic field of specification 2.2: a potential that is 0 where the muscle begins and 1 where it ends, without flux
-through its sides; its gradient is the fibres' direction. The hull of a muscle does not say how its fascicles lie, so
-this is derived and not measured. Where the gradient all but vanishes, or a part of the body reaches neither end, the
-direction is unclear: there no fibre pulls and nothing shortens.
+A potential of specification 2.2 without flux through the muscle's sides: its gradient is the fibres' direction. What
+goes in is spread evenly over the surface it comes from and what goes out over that where it ends, as fibres are. So
+they leave a bone at a slant and lie along the muscle. Of the two ways that the specification has to say what holds at
+the ends the other, 0 on the one and 1 on the other, let them out of a bone at right angles and stood still between two
+places of it: a third of many muscles had no direction, nothing held it against a stretch, and with the elbow at 90
+degrees the upper end of extensor digitorum hung 13 mm out below the ulna. That field still tells how far a place is
+from either end, and by the sections between them what is tendon.
+
+The hull of a muscle does not say how its fascicles lie, so this is derived and not measured. At the tip of a muscle,
+where hardly any fibre has begun, they go on as those beside them. In a part that reaches neither end the direction is
+unclear: there no fibre pulls and nothing shortens.
 """
 
 import functools
@@ -15,9 +22,13 @@ from scipy import sparse
 from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import splu
 
+from .. import meshops
 from . import cells
 
-FAINT = 0.05  # share of the median gradient below which a direction is unclear
+SIDES = np.array([[1, 2, 3], [0, 3, 2], [0, 1, 3], [0, 2, 1]])  # of a tetrahedron
+# share of the median gradient below which it gives no direction, that of the field between the ends and of the flow: at
+# the tip of a muscle, where less than a quarter of its fibres have begun, the flow turns back
+FAINT, FAINT_FLOW = 0.05, 0.25
 BINS = 40  # sections between the ends whose area is told
 BELLY, TENDON = 0.35, 0.15  # share of the greatest section above which all is muscle, and below which all is tendon
 ALONG, ACROSS = 0.10, 0.010  # metres over which `Even` spreads a value along the fibres and across them
@@ -25,9 +36,10 @@ ALONG, ACROSS = 0.10, 0.010  # metres over which `Even` spreads a value along th
 
 @dataclass
 class Fibres:
-    potential: np.ndarray  # (n,) at the nodes, nan where a part reaches neither end
+    potential: np.ndarray  # (n,) at the nodes, 0 at the origin and 1 at the insertion, nan where a part reaches neither
+    rise: np.ndarray  # (n,) that whose gradient is the direction, from 0 to 1 in each part
     direction: np.ndarray  # (c, 6, 3) unit vectors from the origin to the insertion, 0 where unclear
-    slope: np.ndarray  # (c, 6) how fast the potential rises along it, 1/m
+    slope: np.ndarray  # (c, 6) how fast `rise` does so along it, 1/m: as densely the fibres lie there
     clear: np.ndarray  # (c, 6)
     tendon: np.ndarray  # (c, 6) share of tendon, derived from how thin the section is there
     section: np.ndarray  # (BINS,) area across the fibres from one end to the other
@@ -42,9 +54,10 @@ def _gradients(cage):
     return np.broadcast_to(one, (len(cage.corners), 6, 4, 3))
 
 
-def _laplace(cage):
-    """(matrix of the harmonic field on a cage's nodes, the number of the connected part that each lies in)."""
-    n, N, volume = len(cage.X), _gradients(cage), cage.filled
+def _laplace(cage, volume=None):
+    """(matrix of the harmonic field on a cage's nodes, the number of the connected part that each lies in). `volume`:
+    (c, 6) that of the tetrahedra where it is not what they hold."""
+    n, N, volume = len(cage.X), _gradients(cage), cage.filled if volume is None else volume
     cube, tet = np.nonzero(cage.kept)
     nodes = cage.corners[cube[:, None], cells.KUHN[tet]]
     part = np.einsum("t,tai,tbi->tab", volume[cube, tet], N[cube, tet], N[cube, tet])
@@ -53,13 +66,23 @@ def _laplace(cage):
     return K, connected_components(K, directed=False)[1]
 
 
-def _between(K, held, within):
-    """The fields (n, f) at the nodes `within` that take the values `held`, nan where they are free; nan elsewhere."""
+def _between(K, held, within, flows=0.0):
+    """The fields (n, f) at the nodes `within` that take the values `held`, nan where they are free; nan elsewhere.
+    `flows`: (n, f) that leaves at the free ones."""
     fixed = within & ~np.isnan(held[:, 0])
     free, known, out = np.flatnonzero(within & ~fixed), np.flatnonzero(fixed), np.full(held.shape, np.nan)
     out[known] = held[known]
     if len(free):
-        out[free] = splu(K[free][:, free].tocsc()).solve(-(K[free][:, known] @ out[known]))
+        flows = np.broadcast_to(flows, held.shape)[free]
+        out[free] = splu(K[free][:, free].tocsc()).solve(flows - K[free][:, known] @ out[known])
+    return out
+
+
+def _slopes(cage, phi):
+    """The gradient (c, 6, 3) of what the nodes have in every tetrahedron, 0 where they have nothing."""
+    cube, tet = np.nonzero(cage.kept)
+    nodes, out = cage.corners[cube[:, None], cells.KUHN[tet]], np.zeros((*cage.kept.shape, 3))
+    out[cube, tet] = np.nan_to_num(np.einsum("ta,tai->ti", phi[nodes], _gradients(cage)[cube, tet]))
     return out
 
 
@@ -69,11 +92,45 @@ def harmonic(cage, start, stop):
     held[start], held[stop] = 0.0, 1.0
     whole = np.isin(pieces, pieces[start]) & np.isin(pieces, pieces[stop])  # a part that has both ends
     phi = _between(K, held, whole)[:, 0]
+    return phi, _slopes(cage, phi)
+
+
+def _spread(cage, volume, nodes):
+    """(n,) what each node has of a flow that is spread evenly over the faces through which one leaves what has all its
+    corners in `nodes`, or the outer ones where nothing has: into a tetrahedron as much less as its `volume` (c, 6) is.
+    Over the nodes alike where there is no such face."""
+    n, among = len(cage.X), np.isin(np.arange(len(cage.X)), nodes)
     cube, tet = np.nonzero(cage.kept)
-    nodes = cage.corners[cube[:, None], cells.KUHN[tet]]
-    gradient = np.zeros((*cage.kept.shape, 3))
-    gradient[cube, tet] = np.nan_to_num(np.einsum("ta,tai->ti", phi[nodes], _gradients(cage)[cube, tet]))
-    return phi, gradient
+    corners = cage.corners[cube[:, None], cells.KUHN[tet]]
+    free = np.flatnonzero(~among[corners].all(1))
+    faces = corners[free][:, SIDES].reshape(-1, 3)
+    some = np.flatnonzero(among[faces].all(1))
+    a, b, c = np.sort(faces[some], axis=1).T
+    _, first, times = np.unique((a * n + b) * n + c, return_index=True, return_counts=True)
+    own = some[first[times == 1]]
+    size = meshops.face_areas(cage.X, faces[own]) * volume[cube, tet][free[own // 4]]
+    out = np.bincount(faces[own].ravel(), np.repeat(size, 3), n)
+    return out if out.any() else among.astype(float)
+
+
+def flowing(cage, start, stop):
+    """The potential of what comes in evenly at the nodes `start` and goes out evenly at `stop`, from 0 to 1 in each
+    part that has both, and its gradient in every tetrahedron. A cube counts as filled alike all over: with each of its
+    tetrahedra by itself what comes in evenly did not fit how they lead it on, and ran up to 14 degrees aslant in a
+    straight bar."""
+    volume = cage.kept * (cage.filled.sum(1) / np.maximum(cage.kept.sum(1), 1))[:, None]
+    (K, pieces), held = _laplace(cage, volume), np.full((len(cage.X), 1), np.nan)
+    flows = [_spread(cage, volume, nodes) for nodes in (start, stop)]
+    sums = [np.bincount(pieces, q) for q in flows]
+    whole = (sums[0] > 0) & (sums[1] > 0)
+    into, out = (q / np.maximum(own[pieces], 1e-300) for q, own in zip(flows, sums))
+    held[np.unique(pieces, return_index=True)[1]] = 0.0  # it says nothing of the height
+    phi = _between(K, held, whole[pieces], (out - into)[:, None])[:, 0]
+    low, high = np.full(len(whole), np.inf), np.full(len(whole), -np.inf)
+    np.minimum.at(low, pieces, np.where(whole[pieces], phi, 0.0))
+    np.maximum.at(high, pieces, np.where(whole[pieces], phi, 1.0))
+    phi = (phi - low[pieces]) / np.maximum(high - low, 1e-300)[pieces]
+    return phi, _slopes(cage, phi)
 
 
 def shares(cage, sets):
@@ -100,13 +157,34 @@ def _sections(phi, flow):
     return np.array([(flow * part).sum() for part in share]) * BINS
 
 
+def _known(cage, phi, gradient, faint):
+    """(the potential, how steep it is in every tetrahedron, where that gives a direction, which). `faint`: the share of
+    the median gradient below which it gives none."""
+    size = np.linalg.norm(gradient, axis=2)
+    middle = np.median(size[cage.kept & (size > 0)]) if (size > 0).any() else np.inf
+    clear = cage.kept & (size > faint * middle)
+    return phi, size, clear, np.where(clear[..., None], gradient / np.maximum(size, 1e-300)[..., None], 0.0)
+
+
+def _gone_on(cage, direction, flow):
+    """The unit directions (c, 6, 3) of all that hangs together with an element that has one: between those that the
+    `flow` (c, 6) through them gives they change as little as they can."""
+    (K, pieces), held = _laplace(cage), np.zeros((len(cage.X), 3))
+    cube, tet = np.nonzero(flow > 0)
+    np.add.at(held, cage.corners[cube[:, None], cells.KUHN[tet]], (flow[..., None] * direction)[cube, tet][:, None])
+    size = np.linalg.norm(held, axis=1, keepdims=True)
+    held = np.where(size > 0, held / np.maximum(size, 1e-300), np.nan)
+    field = np.nan_to_num(_between(K, held, np.isin(pieces, pieces[size[:, 0] > 0])))
+    out = field[np.maximum(cage.corners, 0)][:, cells.KUHN].mean(2)
+    size = np.linalg.norm(out, axis=2, keepdims=True)
+    out = np.where(size > FAINT, out / np.maximum(size, 1e-300), 0.0)
+    return np.where((flow > 0)[..., None], direction, out * cage.kept[..., None])
+
+
 def of(cage, start, stop, tendon=None):
     """The Fibres of a cage between two sets of nodes. `tendon`: a share for all of it in place of the derived one."""
-    phi, gradient = harmonic(cage, start, stop)
-    size, volume = np.linalg.norm(gradient, axis=2), np.where(cage.kept, cage.fill, 0) * cage.h**3 / 6
-    middle = np.median(size[cage.kept & (size > 0)]) if (size > 0).any() else np.inf
-    clear = cage.kept & (size > FAINT * middle)
-    direction = np.where(clear[..., None], gradient / np.maximum(size, 1e-300)[..., None], 0.0)
+    volume = np.where(cage.kept, cage.fill, 0) * cage.h**3 / 6
+    phi, size, clear = _known(cage, *harmonic(cage, start, stop), FAINT)[:3]
     at = np.nan_to_num(phi)[np.maximum(cage.corners, 0)][:, cells.KUHN]
     number = np.clip((at.mean(2) * BINS).astype(int), 0, BINS - 1)
     section = _sections(at[clear], (volume * size)[clear])
@@ -126,7 +204,11 @@ def of(cage, start, stop, tendon=None):
                        for k in range(BINS)])  # fmt: skip
     known = ~np.isnan(muscle)
     fleshy = float((way * muscle)[known].sum() / max(way[known].sum(), 1e-300))
-    return Fibres(phi, direction, size, clear, share, section, fleshy)
+    rise, size, clear, direction = _known(cage, *flowing(cage, start, stop), FAINT_FLOW)
+    if clear.any():
+        direction = _gone_on(cage, direction, np.where(clear, size * cage.filled, 0.0))
+        clear = np.abs(direction).max(2) > 0
+    return Fibres(phi, rise, direction, size, clear, share, section, fleshy)
 
 
 class Even:
@@ -175,7 +257,8 @@ class _Field:
     def __init__(self, cage, fibres):
         cube, tet = np.nonzero(fibres.clear & (cage.filled > 0))
         nodes, flow = cage.corners[cube[:, None], cells.KUHN[tet]], (cage.filled * fibres.slope)[cube, tet]
-        self.cage, self.shapes, self.phi = cage, _gradients(cage)[0], np.nan_to_num(fibres.potential)
+        self.cage, self.shapes, self.phi = cage, _gradients(cage)[0], np.nan_to_num(fibres.rise)
+        self.last = np.nan_to_num(fibres.potential) >= 1
         self.way, weight = np.zeros_like(cage.X), np.zeros(len(cage.X))
         for k in range(4):
             np.add.at(self.way, nodes[:, k], flow[:, None] * fibres.direction[cube, tet])
@@ -191,7 +274,7 @@ class _Field:
         share = np.maximum(share, 0) / np.maximum(share, 0).sum(1, keepdims=True)
         way = np.einsum("pk,pki->pi", share, self.way[nodes])
         way /= np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-300)
-        return x, way, (share * self.phi[nodes]).sum(1), self.phi[nodes].max(1) >= 1, off
+        return x, way, (share * self.phi[nodes]).sum(1), self.last[nodes].any(1), off
 
 
 def lines(cage, fibres, points, step=0.25, most=2000):

@@ -85,8 +85,6 @@ FULL = 0.8
 # and nothing but steps of its size would bring the bones on
 TOUCHING = 0.00005
 BRIDGE = 0.03  # metres between two parts of a muscle up to which a tendon is taken to have been lost there
-# share of the greatest distance from its insertion from which on what joins a tendon is where its fibres begin
-FAR = 0.85
 
 
 def poses_of(spec, *kinds):
@@ -272,7 +270,7 @@ class _Tone:
     the whole tone. The same force goes on along a fibre, and where the muscle is thin its fibres lie closer: the stress
     asked for is as many times that of TONE as the potential of the fibres is steeper than in the mean between the two
     ends (FREE). With the same stress everywhere the thick belly draws in the thin ends, that of the calf by up to a
-    millimetre. Where a muscle lies on its bone and is fixed to it all along, as brachialis, little is asked."""
+    millimetre. Where a muscle is fixed to its bone all along, as brachialis, it grows with the fibres that began."""
 
     def __init__(self, way, cage, tone=TONE):
         self.tone, self.most = tone, tone * MOST / TONE
@@ -408,13 +406,6 @@ def _squeezed(half, box, bones, alike, placed, crowded=()):
         shut = some[shut]
         out += np.bincount(cube[shut], box.filled[cube[shut], tet[shut]], len(out))
     return out > PARTLY * np.maximum(box.filled.sum(1), 1e-300)
-
-
-def _beginning(X, start, stop):
-    """Of the points `start` that join a tendon to its muscles those furthest from its insertion `stop`, where its
-    fibres begin. Soleus is joined to its tendon all along, and a field from there leaves it without any."""
-    far = np.linalg.norm(X[start] - X[stop].mean(0), axis=1)
-    return start[far >= FAR * far.max()]
 
 
 def _closest(on, V, reach):
@@ -710,12 +701,10 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
             bridges[name] = gaps
         box = cage.around(X, half.soft[name][1], side, also=also)
         held = {end: np.unique(np.concatenate(list(own.values()))) for end, own in ends[name].items()}
-        if tendon := name.endswith("tendon"):
-            held["from"] = _beginning(X, held["from"], held["to"])
         carried = {end: np.unique(box.nodes[points]) for end, points in held.items()}
         stop = np.setdiff1d(carried["to"], carried["from"])
-        fleshy = name in anatomy.table().get("fleshy", ())
-        way = fibres.of(box, carried["from"], stop, tendon=1.0 if tendon else 0.0 if fleshy else None)
+        share = 1.0 if name.endswith("tendon") else 0.0 if name in anatomy.table().get("fleshy", ()) else None
+        way = fibres.of(box, carried["from"], stop, tendon=share)
         bound = np.full(len(X), -1)
         for partner, points in (item for own in ends[name].values() for item in own.items()):
             if partner in half.bones:

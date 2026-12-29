@@ -28,6 +28,19 @@ def test_the_field_of_a_straight_block_rises_evenly_along_it():
     assert np.allclose(found.section, own.described()["volume"] / 0.08, rtol=1e-6) and not found.tendon.any()
 
 
+def test_fibres_leave_a_long_side_at_a_slant_and_run_everywhere():
+    """A bar fixed along the upper half of one side, as a muscle of the forearm: a potential that is 0 there and 1 at
+    the far end lets them out of it at right angles, and has none in the tip above."""
+    V, F = box([0.0, 0.0, 0.0], [0.16 - 1e-9, 0.02 - 1e-9, 0.02 - 1e-9], (16, 4, 4))
+    own = cage.around(V, F, 0.005)
+    lies = np.flatnonzero((own.X[:, 1] < 0.006) & (own.X[:, 0] > 0.02) & (own.X[:, 0] < 0.09))
+    found = fibres.of(own, lies, np.flatnonzero(own.X[:, 0] > 0.15))
+    angle = np.degrees(np.arccos(np.clip(found.direction[..., 0], -1, 1)))[own.kept]
+    assert found.clear[own.kept].all() and np.median(angle) < 10 and np.percentile(angle, 90) < 45
+    _, steep = fibres.harmonic(own, lies, np.flatnonzero(own.X[:, 0] > 0.15))
+    assert (np.linalg.norm(steep, axis=2)[own.kept] < 0.3).mean() > 0.1  # of 1/m: there it stands still
+
+
 def test_every_line_from_inside_the_block_reaches_its_far_end():
     own, start, stop = _bar()
     found = fibres.of(own, start, stop)

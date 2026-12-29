@@ -23,7 +23,7 @@ from ..paths import BUILD
 from . import anatomy, areolar, cage, cells, equilibrium, fibres, law, region, rest, wrap
 
 KEPT = BUILD / "tissue"
-VERSION = 5  # raised when the same region would come to rest in another form
+VERSION = 6  # raised when the same region would come to rest in another form
 LOAD = 30.0  # degrees that count as far as a load from none to all does
 FIRST, MOST = 0.5, 8.0  # degrees of a path's first and longest step
 TRIES = 2  # ways on which a place is tried
@@ -73,16 +73,16 @@ def far(a, b):
 
 
 SHAPING = {  # the numbers that the form at rest depends on: the others only say how it is reached
-    areolar: ("PULL", "NEAR", "COMES", "FAR", "ASIDE", "LOOK", "RING", "STRIDES"),
+    areolar: ("PULL", "NEAR", "COMES", "FAR", "ASIDE", "SLIGHT", "LOOK", "RING", "STRIDES"),
     cage: ("FINE", "LEAST"),
     cells: ("SPARE", "TOE", "FLAT"),
     equilibrium: ("FORCE", "MOVE", "STILL", "BOND", "RIM", "HOLD", "CONTACT", "WHOLE", "DRAWN", "HARDER", "HARDEST",
                   "STUCK", "CREEPS", "PATIENCE", "ROUND", "ENOUGH"),
     law: ("TOE", "TAUT"),
-    fibres: ("FAINT", "BINS", "BELLY", "TENDON", "ALONG", "ACROSS"),
+    fibres: ("FAINT", "FAINT_FLOW", "BINS", "BELLY", "TENDON", "ALONG", "ACROSS"),
     region: ("MU", "FIBRE", "TENDON_MATRIX", "TENDON_FIBRE", "FASCIA", "THICK", "BULK", "LOOSE", "FIRM", "REACH",
              "CLEFT", "PARTLY", "GIVES", "ROUND", "CRUSH", "CLEAR", "SHUT", "FACING", "FINER", "OPENS", "SHORTEST",
-             "LONGEST", "TONE", "WAKING", "MOST", "LEAST", "TOUCHING", "BRIDGE", "FAR", "FREE", "WIDER", "WIDENED"),
+             "LONGEST", "TONE", "WAKING", "MOST", "LEAST", "TOUCHING", "BRIDGE", "FREE", "WIDER", "WIDENED"),
     wrap: ("ROUND", "ALONG", "OFF"),
 }  # fmt: skip
 

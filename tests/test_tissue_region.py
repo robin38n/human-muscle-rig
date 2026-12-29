@@ -125,16 +125,13 @@ def test_the_tone_of_a_muscle_does_not_draw_its_thin_ends_into_its_belly():
     assert went[0] > 0.0003 and abs(went[1]) < 0.5 * went[0], went
 
 
-def test_a_tendon_that_a_muscle_joins_all_along_has_its_fibres_from_the_far_end_on():
+def test_a_tendon_that_a_muscle_joins_all_along_has_its_fibres_along_it():
     V, F = box([-HALF, 0.0, -HALF], [HALF, LONG, HALF], (2, 24, 2))
-    own, along = cage.around(V, F, 0.005), []
+    own = cage.around(V, F, 0.005)
     joined, heel = np.flatnonzero((V[:, 0] > HALF - 1e-6) & (V[:, 1] > 0.01)), np.flatnonzero(V[:, 1] < 0.001)
-    begins = region._beginning(V, joined, heel)
-    assert V[begins, 1].min() > 0.8 * LONG and len(begins) > 3
-    for start in (joined, begins):
-        way = fibres.of(own, np.unique(own.nodes[start]), np.unique(own.nodes[heel]), tendon=1.0)
-        along.append((own.filled * np.abs(way.direction[..., 1])).sum() / own.filled.sum())
-    assert along[0] < 0.4 and along[1] > 0.8, along
+    way = fibres.of(own, np.unique(own.nodes[joined]), np.unique(own.nodes[heel]), tendon=1.0)
+    assert way.clear[own.kept].all()
+    assert (own.filled * -way.direction[..., 1]).sum() / own.filled.sum() > 0.95
 
 
 def test_what_ends_in_another_muscle_is_held_by_the_bones_that_this_one_goes_to():
@@ -208,15 +205,16 @@ def test_an_end_that_the_table_names_and_nothing_holds_is_told(monkeypatch):
     assert region.lost(half, ["soleus"], ends) == ["soleus on femur"]
 
 
-def test_a_muscle_fixed_to_its_bone_all_along_has_its_tone_where_it_is_free():
+def test_the_tone_of_a_muscle_fixed_to_its_bone_all_along_grows_with_the_fibres_that_began():
     V, F = box([-HALF, 0.0, -HALF], [HALF, LONG, HALF], (2, 24, 2))
     own = cage.around(V, F, 0.005)
     lies, end = np.flatnonzero((V[:, 2] < 1e-6 - HALF) & (V[:, 1] > 0.05)), np.flatnonzero(V[:, 1] < 0.001)
     way = fibres.of(own, np.unique(own.nodes[lies]), np.unique(own.nodes[end]), tendon=0.0)
     tone, y = region._Tone(way, own)(1.0), own.X[own.corners[:, cells.KUHN]].mean(2)[..., 1]
     flesh = own.kept & way.clear
-    assert np.median(tone[flesh & (y > 0.01) & (y < 0.04)]) == pytest.approx(region.TONE, rel=0.2)
-    assert tone[flesh & (y > 0.1)].max(initial=0.0) < 0.1 * region.TONE
+    at = lambda low, high: np.median(tone[flesh & (y > low) & (y < high)]) / region.TONE  # noqa: E731
+    assert at(0.01, 0.04) == pytest.approx(1, abs=0.02)  # of the 11 cm that it is fixed for half are past in the middle
+    assert at(0.10, 0.11) == pytest.approx(0.5, abs=0.1) and at(0.15, LONG) < 0.2
 
 
 def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and_the_rims_still_hold():
