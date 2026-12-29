@@ -162,6 +162,25 @@ def test_what_presses_and_what_a_body_encloses_are_those_of_numpy(pressed, monke
     assert np.allclose(compiled[0].gradient, by_hand[0].gradient, atol=1e-10 * np.abs(by_hand[0].gradient).max())
 
 
+@pytest.mark.parametrize("stiff", [False, True])
+def test_each_closed_surface_applies_its_pressure_to_the_same_nodes_as_the_full_mesh(stiff):
+    V, F = box([0.001] * 3, [0.029] * 3, (3, 3, 3))
+    blocks = [soft(str(i), V + [i * 0.06, 0, 0], F, 0.01) for i in range(3)]
+    s = equilibrium.System(blocks, [], MU, 0.0005)
+    for scale in (1.01, 0.99):
+        x = scale * s.X
+        P = s.points(x, np.empty((0, 4, 4)))
+        state = s.state(x, P, stiffness=stiff)
+        expected = np.zeros_like(P)
+        for i, (faces, rest) in enumerate(s.whole):
+            volume, own = equilibrium._enclosed(P, faces)
+            expected += (s.firmness[2] * s.taken * (volume / rest - 1) + s.lent[i]) * own
+            if stiff:
+                np.testing.assert_array_equal(state.wide[i][1], s.carry.T @ own)
+        assert len(s.whole) == 3 and expected.any()
+        np.testing.assert_array_equal(state.pushed, expected)
+
+
 def test_a_part_of_a_system_has_the_forces_of_the_whole_and_what_its_energy_changes_by(pressed):
     system, x, P = _bent(pressed)
     state = system.state(x, P)

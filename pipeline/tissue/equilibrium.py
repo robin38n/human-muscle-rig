@@ -369,6 +369,14 @@ class System:
             parts.append((pairs, E, g, H, touch.pressed(kind, P, pairs, *given, True, False)[2]))
         return [np.concatenate(q) for q in zip(*parts)]
 
+    @functools.cached_property
+    def _enclosures(self):
+        bounds = []
+        for faces, *_ in self.whole:
+            span = slice(faces.min(), faces.max() + 1)
+            bounds.append((span, faces - span.start, self.carry[span].T))
+        return bounds
+
     def state(self, x, P, stiffness=True, along=False):
         if stiffness and self.areolar is not None:
             self.drawn = self.areolar.glide(P)
@@ -397,16 +405,16 @@ class System:
                 contacts += (np.concatenate([faces, faces[:, 2:]], axis=1), wide), (hinges, H2)
                 sharp += own, H2
         wide, turned = [], []
-        for (faces, rest, *part), lent in zip(self.whole, self.lent):
+        for (faces, rest, *part), lent, (span, local, carry) in zip(self.whole, self.lent, self._enclosures):
             middle, others = part or (None, 0.0)
-            volume, own = _enclosed(P, faces, middle)
+            volume, own = _enclosed(P[span], local, middle)
             volume += others
             stiff, off = self.firmness[2] * self.taken, volume / rest - 1
             energy += (0.5 * stiff * off + lent) * rest * off
             push = stiff * off + lent
-            pushed += push * own
+            pushed[span] += push * own
             if stiffness:
-                wide.append((stiff / rest, self.carry.T @ own))
+                wide.append((stiff / rest, carry @ own))
                 turned.append((faces, push, middle))
         if len(self.bonds):
             ours, anchor = self.bonds[:, 0], self.bonds[:, 1]
