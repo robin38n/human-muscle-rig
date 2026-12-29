@@ -129,8 +129,8 @@ def test_the_last_rest_is_drawn_no_harder_than_at_first(monkeypatch, last):
     assert rests[-1] == (equilibrium.FORCE, 1.0) and s.out == 1.0
 
 
-@pytest.mark.parametrize("releases", [False, True])
-def test_a_fold_left_after_strict_balance_gets_another_bounded_attempt(releases):
+@pytest.mark.parametrize("release", ["never", "pressure", "last"])
+def test_a_fold_left_after_strict_balance_gets_another_bounded_attempt(release):
     s = object.__new__(equilibrium.System)
     s.on = SimpleNamespace(bare=np.array([True]))
     s.points = lambda x, T: x
@@ -144,13 +144,17 @@ def test_a_fold_left_after_strict_balance_gets_another_bounded_attempt(releases)
     def settle(x, T, at, most, force, *_):
         retry = any(f == equilibrium.FORCE for f, _ in rests)
         rests.append((force, s.out))
-        released = releases and retry and s.out == equilibrium.HARDEST
+        released = release == "pressure" and retry and s.out == equilibrium.HARDEST
+        if release == "last":
+            released = sum(f == equilibrium.FORCE for f, _ in rests) == equilibrium.LAST
         return x or released, equilibrium.Report(at, True)
 
     s.uncover, s.settle = uncover, settle
-    free, _ = s._cleared(False, None, 1.0, np.array([False]), None)
-    assert free is releases
+    free, report = s._cleared(False, None, 1.0, np.array([False]), None)
+    assert free is report.settled is (release != "never")
+    assert s.through == int(not free)
+    assert free or "crossing" in report.why
     assert [factor for force, factor in rests if force == equilibrium.FORCE] == [1.0] * (
-        2 if releases else equilibrium.LAST
+        2 if release == "pressure" else equilibrium.LAST
     )
     assert rests[-1] == (equilibrium.FORCE, 1.0)

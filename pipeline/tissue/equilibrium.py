@@ -1269,6 +1269,11 @@ class System:
                 break
             rounds, tries = rounds + 1, tries + (how is strictly)
             times = min(times * HARDER, HARDEST)
+        else:
+            changed = self.uncover(closed, self.points(x, T))
+            if self.through or changed:
+                why = "surfaces still crossing" if self.through else "contact changed after the last rest"
+                report = replace(report, settled=False, why=why)
         return x, report
 
     def _give_up(self, at, P, D, bow, least):
