@@ -577,6 +577,30 @@ def test_half_a_trunk_gives_the_field_of_the_whole():
     assert whole[len(half), whole.shape[1] // 2].min() < -0.05
 
 
+@pytest.mark.parametrize("compiled", [False, True])
+def test_the_extra_pull_to_the_trunk_is_the_same_as_a_second_pass(monkeypatch, compiled):
+    if not compiled:
+        monkeypatch.setattr(native, "compiled", lambda *_: None)
+    sheet = laid.Sheet([muscle()[:2]])
+    if compiled and not sheet.in_c:
+        pytest.skip("needs a C compiler")
+    under = [(*trunk(), np.ones((len(trunk()[0]), 1)))]
+    M = np.tile(np.eye(4), (5, 1, 1, 1))
+    beneath = laid.Beneath(under, M, sheet.V.min(0) - 0.03, sheet.V.max(0) + 0.03, 0.008, True)
+    weights = np.ones((len(sheet.V), 1))
+    spine = np.linspace(0, 1, len(sheet.V))
+    costs = {"contact": laid.CONTACT, "volume": laid.VOLUME, "fair": laid.FAIR}
+    fit = laid.Fit(sheet, beneath, M, weights, [0], np.zeros(len(sheet.V), bool), trunk=spine, settled=2, **costs)
+    x = sheet.V[:, None] + np.random.default_rng(42).normal(scale=0.01, size=(len(sheet.V), 5, 3))
+    part = slice(0, 5)
+    together = fit._pulled(x, part)
+    fit.settled = None
+    assert not np.array_equal(fit._pulled(x, part), together)
+    most = fit.presses[0][2]
+    fit.presses.append((beneath, np.full_like(most, -np.inf), most, 0.0, 2, sheet.shares * (sheet.places @ spine)))
+    assert np.array_equal(fit._pulled(x, part), together)
+
+
 @pytest.fixture(scope="module", params=BODIES)
 def built(request):
     import pickle

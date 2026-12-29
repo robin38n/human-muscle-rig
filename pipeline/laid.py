@@ -83,22 +83,21 @@ class Beneath:
         return off, way
 
 
-def _from_around(V, area, reach):
-    n, tree = len(V), Tree(V)
-    reaches = np.maximum(reach, tree.query(V, k=min(AT_LEAST, n - 1) + 1)[0][:, -1] / 2)
-    first, near = tree.within(V, AS_FAR * reaches.max())
-    own = np.repeat(np.arange(n), np.diff(first))
-    way = (V[near] - V[own]) / reaches[own, None]
-    far = (way**2).sum(axis=1)
-    some = (own != near) & (far <= AS_FAR**2)
-    own, near = own[some], near[some]
-    plane = np.column_stack([np.ones(len(own)), way[some]])
-    much = (area[near] + 1e-7) * np.exp(-far[some] / 2)
-    much /= np.bincount(own, much, n)[own]
-    square = np.zeros((n, 4, 4))
-    np.add.at(square, own, much[:, None, None] * plane[:, :, None] * plane[:, None, :])
-    level = np.linalg.solve(square + np.diag([0, FLAT, FLAT, FLAT]), np.eye(4)[:, :1])[..., 0]
-    return Rows.listed(own, near, much * np.einsum("ij,ij->i", plane, level[own]), n)
+def _in_c():
+    """Three steps of `Fit._pulled` as laid.c takes them, number by number and so in a third of the time, or None where
+    nothing compiles it: they write what NumPy gives, to the last bit, over what they are given."""
+    whole, real, wholes, reals = native.WHOLE, native.REAL, native.WHOLES, native.REALS
+    singles, truths = (np.ctypeslib.ndpointer(kind, flags="C_CONTIGUOUS") for kind in (np.float32, bool))
+    takes = {
+        "sprung": [whole] * 2 + [reals] * 4,
+        "crossed": [whole] * 2 + [wholes, reals, reals],
+        "pressed": [whole] * 2
+        + [singles, wholes, wholes, real, real]
+        + [reals] * 3
+        + [truths, real, real, reals, real, reals, reals],
+    }
+    steps = {name: native.compiled("laid", name, *kinds) for name, kinds in takes.items()}
+    return SimpleNamespace(**steps) if all(steps.values()) else None
 
 
 def _broadly(V, area):
@@ -189,6 +188,35 @@ def _touching(sheet, moves, beneath, above, trunk, contact, stands, settled, cov
     columns = dict(zip(names, map(np.concatenate, zip(*rows))))
     return native.struct("lying", "Touches", **columns, deep=deep[0], deeper=deep[1])
 
+    def __init__(
+        self, sheet, beneath, matrices, W, joints, held, beside=None, over=None, trunk=0.0, given=None,
+        *, contact, volume, fair, stands=np.inf, settled=0.0, stay=0.0,
+    ):  # fmt: skip
+        self.sheet, self.moves, self.beside = sheet, ~held, beside
+        self.volume, self.fair, self.stay = volume, fair, stay
+        self.start = W[:, joints] / W[:, joints].sum(axis=1, keepdims=True)
+        self.given = self.start if given is None else given[:, joints] / given[:, joints].sum(axis=1, keepdims=True)
+        n, self.poses, k = len(sheet.V), len(matrices), len(joints)
+        point = np.c_[sheet.V, np.ones(n)]
+        # where each joint alone takes a point: a row for each pose and axis, a column for each joint
+        self.places = np.einsum("pjab,nb->npaj", np.asarray(matrices)[:, joints, :3], point).reshape(n, -1, k)
+        self.alike = self.places.transpose(0, 2, 1) @ self.places / self.poses  # how the places go together
+        still = np.repeat((sheet.places @ sheet.V)[:, None], self.poses, axis=1)
+        off, out = beneath(still)
+        off, out = off[:, 0], out[:, 0]  # the first pose is the rest
+        out = out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-9)
+        self.inner = np.einsum("ij,ij->i", sheet.facing, out) < FACING
+        least = np.where(self.inner, np.minimum(off, LEAST), np.minimum(OUTSIDE[0] * off, OUTSIDE[1]))
+        most = np.maximum(np.minimum(off, stands), MOST) + SLACK
+        none = np.full((len(still), 1), np.inf)
+        self.presses = [(beneath, least[:, None], most[:, None], *contact, sheet.shares)]
+        self.settled = (settled, sheet.shares * (sheet.places @ trunk)) if settled else None
+        if over:
+            off = over(still)[0][:, 0]
+            least = np.where(self.inner, -np.inf, np.minimum(OUTSIDE[0] * off, OUTSIDE[1]))
+            self.presses.append((over, least[:, None], none, contact[0], 0.0, sheet.shares))
+        # the poses that are worked out at once, of three numbers for each spring or place
+        self.parts = parallel.runs(self.poses, max(parallel.BLOCK // (3 * max(sheet.step.shape[0], len(still))), 1))
 
 def searched(
     sheet, matrices, joints, held, given, start, beneath, above=None, trunk=None, *, contact=CONTACT, volume=VOLUME,
@@ -229,8 +257,97 @@ def searched(
         how = native.struct("laid", "How", phases=np.array(phases), most=KEPT if fills else 0, **SEARCH)
         native.compiled("laid", "settled")(laid, pulls, touches, *fields, how, w.reshape(-1))
 
-    if not blend:
-        search(*STEPS)
+        slope = at(sheet.back["step"], self._sprung(at(sheet.step, x)))
+        for i, press in enumerate(self.presses):
+            # Two costs on the same field share its interpolation. Keep both sums in their original order.
+            for push in self._pressed(at(sheet.places, x), part, *press, self.settled if i == 0 else None):
+                slope += at(sheet.back["places"], push)
+        if self.beside:
+            own, theirs, length = self.beside
+            way = x[own] - theirs[:, part]
+            now = np.sqrt((way * way).sum(axis=2) + 1e-12)
+            rate = TOGETHER / OUT**2 * sheet.area[own][:, None]
+            slope[own] += (2 * rate * (now - length[:, None]) / now)[..., None] * way
+        thick, out = sheet.thickness(x)  # its way out counts as given
+        change = thick - sheet.thick
+        rate = sheet.stiff * np.where(change < 0, *self.volume)
+        return slope + at(sheet.back["across"], _times(2 * rate * change, out))
+
+    def _sprung(self, way):
+        """How each spring pulls that spans `way` (n, poses, 3)."""
+        sheet = self.sheet
+        if sheet.in_c:
+            sheet.in_c.sprung(*way.shape[:2], sheet.length, sheet.cost, sheet.short, way)
+            return way
+        a, b, c = np.moveaxis(way, 2, 0)
+        now = np.sqrt(a * a + b * b + c * c + 1e-12)
+        change = now - sheet.length[:, None]
+        rate = sheet.cost[:, None] * np.where(change > 0, 1.0, sheet.short[:, None])
+        return _times(2 * rate * change / now, way)
+
+    def _pressed(self, x, part, beneath, least, most, sink, lift, shares, extra):
+        """How what is `beneath` in the poses `part` pushes the places x (n, poses, 3) out, or pulls them back to it."""
+        sheet = self.sheet
+        if sheet.in_c:
+            fields, grid = beneath.fields[part], beneath.grid
+            inside = fields, np.array(fields.shape[1:]), np.array(grid.lo), grid.h, H
+            costs = least, most, shares, self.inner, sink, lift
+            also = np.empty_like(x) if extra else x
+            sheet.in_c.pressed(*x.shape[:2], *inside, *costs, x, *(extra or (0.0, shares)), also)
+            return (x, also) if extra else (x,)
+        off, out = beneath(x, part)
+        sunk = np.maximum(least - off, 0)
+        stands = np.where(self.inner[:, None], np.maximum(off - most, 0), 0)
+        push = _times(2 * shares[:, None] * (lift * stands - sink * sunk), out)
+        if extra:
+            settled, trunk = extra
+            return push, _times(2 * trunk[:, None] * (settled * stands), out)
+        return (push,)
+
+    def slope(self, w, each=map):
+        """The slope of what the weights w cost over the poses, by each of them; `each(fn, parts)` runs a function over
+        parts of the poses."""
+        sheet, x = self.sheet, self.at(w)
+        slope = np.concatenate(list(each(lambda part: self._pulled(x[:, part], part), self.parts)), axis=1)
+        by = (self.places.transpose(0, 2, 1) @ slope.reshape(len(x), -1, 1))[..., 0] / self.poses
+        apart = w - sheet.mean @ w  # how far a point's weights are from those round it, by where that takes it
+        pulled = self.fair / OUT**2 * sheet.area[:, None] * np.einsum("nkl,nl->nk", self.alike, apart)
+        slope = by + 2 * (pulled - sheet.back["mean"] @ pulled)
+        if self.stay:
+            away = np.einsum("nkl,nl->nk", self.alike, w - self.given)
+            slope += 2 * self.stay / OUT**2 * sheet.area[:, None] * away
+        return slope
+
+    def descend(self, w, steps, pace, may):
+        """The weights after so many steps from w, those not in `may` none."""
+        first, second = np.zeros_like(w), np.zeros((len(w), 1))
+        w = w.copy()
+        with parallel.threads() as pool:
+            for k in range(1, steps + 1):
+                slope = self.slope(w, pool.map)
+                first = 0.9 * first + 0.1 * slope
+                second = 0.99 * second + 0.01 * (slope**2).mean(axis=1, keepdims=True)
+                rate = pace * (1 - 0.92 * k / steps) / (1 - 0.9**k)
+                new = w - rate * first / (np.sqrt(second / (1 - 0.99**k)) + 1e-10)
+                w[self.moves] = _simplex(np.where(may, new, -1e3))[self.moves]
+        return w
+
+    def fitted(self):
+        """The weights with four joints to a point, chosen together with those of the points round it."""
+        first, keeps, steps = STEPS
+        w = self.descend(self.start, first, PACE[0], np.ones(self.start.shape, bool))
+        own = np.einsum("nkk->nk", self.alike)  # and how far each joint takes a point from where the others do
+        size = np.sqrt(np.maximum(own + own.mean(axis=1, keepdims=True) - 2 * self.alike.mean(axis=1), 0))
+        for keep in keeps:
+            much = w * size
+            for _ in range(6):
+                much = (much + self.sheet.mean @ much) / 2
+            much = np.where(w > 1e-4, much + 1e-9, much)
+            order = np.argsort(-much, axis=1, kind="stable")[:, :keep]
+            may = np.zeros(w.shape, bool)
+            np.put_along_axis(may, order, True, axis=1)
+            w = np.where(self.moves[:, None], _simplex(np.where(may, w, -1e3)), self.start)
+            w = self.descend(w, steps, PACE[1], may)
         return w
     search(STEPS[0])
     apart = places - places.mean(axis=1, keepdims=True)
