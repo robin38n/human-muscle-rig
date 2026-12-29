@@ -34,6 +34,7 @@ describe.skipIf(!meta || !examples || !surfaces)("the muscles at work over a cli
 
   it("light up as they work, each side for itself, at the time shown", async () => {
     const { v, palette } = shelved();
+    v.setUseGiven(true);
     v.setUseShown(true);
     await v.selectClip(RISE);
     const shown = () => [right, left, abs].map((cell) => colour(m, palette, cell));
@@ -56,6 +57,7 @@ describe.skipIf(!meta || !examples || !surfaces)("the muscles at work over a cli
     const painted = palette.version;
     v.scrub(0.5);
     expect(palette.version).toBe(painted);
+    v.setUseGiven(true);
     v.setUseShown(true);
     v.scrub(0.5);
     const once = palette.version;
@@ -67,6 +69,7 @@ describe.skipIf(!meta || !examples || !surfaces)("the muscles at work over a cli
 
   it("stay as at the frame an own pose was taken over from, which a state keeps", async () => {
     const { v, palette } = shelved();
+    v.setUseGiven(true);
     v.setUseShown(true);
     await v.selectClip(RISE);
     v.scrub(0.5);
@@ -80,6 +83,7 @@ describe.skipIf(!meta || !examples || !surfaces)("the muscles at work over a cli
 
   it("have the colours of a pose where nothing says how they go on, and none where nothing has to work", async () => {
     const { v, palette } = shelved();
+    v.setUseGiven(true);
     v.setUseShown(true);
     await v.selectClip(RISE);
     v.selectPose("library/mine.json/high");
@@ -97,6 +101,7 @@ describe.skipIf(!meta || !examples || !surfaces)("the muscles at work over a cli
     const written = { keys: FILE.clips!.rise.keys, use: { drives: { soleus: 0.8 } }, effort: { soleus: [0, 80] } };
     const motion = { ...examples!, clips: { turn: written } };
     const { v, palette } = viewer({ ...m, clips: [turn] }, "full", new Map(), { motion });
+    v.setUseGiven(true);
     v.setUseShown(true);
     v.selectClip("turn");
     v.scrub(1);

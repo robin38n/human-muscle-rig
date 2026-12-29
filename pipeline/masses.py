@@ -95,13 +95,13 @@ def _segments(skeleton):
 
 def describe(skeleton, path=RIG / "balance.yaml"):
     """The segments of the table on a skeleton as the metadata lists them (`masses`): each one's share of the body's
-    mass, the joint that carries its centre, and that centre's offset from the joint in the rest pose, so that a
-    runtime finds the centre of mass as `Mass.centre` does."""
+    mass, the joint that carries its centre, that centre's offset from the joint in the rest pose, so that a runtime
+    finds the centre of mass as `Mass.centre` does, and the way from there to the points of `Mass.spread`."""
     mass = Mass(skeleton, path)
     return [
         {"segment": name, "joint": skeleton.names[j], "share": round(float(s), 6),
-         "offset": [round(float(v), 6) + 0.0 for v in offset]}
-        for name, j, s, offset in zip(mass.segments, mass.joint, mass.mass, mass.offset)
+         "offset": pose.rounded(offset), "rod": pose.rounded(rod)}
+        for name, j, s, offset, rod in zip(mass.segments, mass.joint, mass.mass, mass.offset, mass.rod)
     ]  # fmt: skip
 
 

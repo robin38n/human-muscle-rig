@@ -2,7 +2,18 @@ import { describe, expect, it } from "vitest";
 import { VISION, distance, hex, luminance } from "../vision";
 import { built } from "./built";
 import { HIGHLIGHT } from "./palette";
-import { ROLES, ROLE_COLORS, ROLE_LIGHT, atWorkRamp, intensities, roleColor, roleColors } from "./roles";
+import {
+  LEAST_WORK,
+  ROLES,
+  ROLE_COLORS,
+  ROLE_LIGHT,
+  atWorkRamp,
+  intensities,
+  roleColor,
+  roleColors,
+  workColor,
+  workRamp,
+} from "./roles";
 
 const MUSCLE = "#96989e"; // the muscles' default colour (layers[].defaultColor)
 const PALE = { bone: "#e8e2cd", tendon: "#d6dbe4" }; // the other layers' defaults
@@ -124,5 +135,33 @@ describe("role colours", () => {
     expect(intensities(new Map([[3, 0.2]]))).toEqual(new Map([[3, 0.2]]));
     expect(intensities(undefined).size).toBe(0);
     expect(roleColor("drives", 0.5)).toEqual([248, 176, 68]); // half way, rounded
+  });
+});
+
+describe("the colours of the work that is worked out", () => {
+  it("run from the grey of the muscles to the full colour of one that drives", () => {
+    expect(hex(workColor(LEAST_WORK))).toBe(MUSCLE);
+    expect(workColor(0)).toEqual(workColor(LEAST_WORK));
+    expect([workColor(1), workColor(2.4)]).toEqual([ROLE_COLORS.drives, ROLE_COLORS.drives]);
+    const warmth = STEPS.map((t) => workColor(t)[0] - workColor(t)[2]);
+    expect(warmth).toEqual([...warmth].sort((a, b) => a - b));
+    expect(workRamp()).toMatch(/^linear-gradient\(to right, rgb\(150 152 158\) 4%, .* rgb\(240 100 0\) 100%\)$/);
+  });
+
+  // an ordinary movement takes a third of what a muscle can do: it shows, and twice as much looks like more
+  it.each(Object.entries(VISION))("tell little work from none and from much with %s", (_, vision) => {
+    const [little, some, much] = [0.1, 0.3, 0.6].map((t) => hex(workColor(t)));
+    expect(distance(little, MUSCLE, vision)).toBeGreaterThan(0.05);
+    expect(distance(some, little, vision)).toBeGreaterThan(0.05);
+    expect(distance(much, some, vision)).toBeGreaterThan(0.05);
+  });
+
+  it.each(Object.entries(VISION))("stay apart from the highlight and the stretch with %s", (_, vision) => {
+    for (const t of STEPS) {
+      const color = hex(workColor(t));
+      expect(distance(color, hex(HIGHLIGHT), vision), `${t} and the highlight`).toBeGreaterThan(0.1);
+      for (const u of STEPS)
+        expect(distance(color, hex(roleColor("stretched", u)), vision), `${t}, stretched at ${u}`).toBeGreaterThan(0.1);
+    }
   });
 });

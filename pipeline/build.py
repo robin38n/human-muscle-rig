@@ -35,10 +35,12 @@ from . import (
     ports,
     pose,
     props,
+    pulls,
     sources,
     stretch,
     timing,
     trace,
+    work,
 )
 from .paths import BODIES, BODY, BUILD, CARRIED, DIST, NAME, RIG, ROOT, build_of
 
@@ -508,6 +510,8 @@ def run(log=print):
     listed = stretch.listed(m.skeleton, data["structures"])
     placed = {name: placing.place_pose(m, motion, name)[0] for name in motion.public}
     timing.timed("build: stretch.json", stretch.write_fixture, out / "stretch.json", m.skeleton, listed, placed)
+    timing.timed("build: pulls.json", pulls.write_fixture, out / "pulls.json", m, placed)
+    timing.timed("build: work.json", work.write_fixture, out / "work.json", m, motion, clips)
     timing.timed("build: holds.json", fixtures.write_holds, out / "holds.json", m, motion, clips)
     timing.timed("build: motion.json", examples.write_fixture, out / "motion.json", m, motion, shown)
     # what `pipeline motion` bakes from the examples: the RealityKit check reads it with the Swift recipe's types

@@ -88,9 +88,25 @@ const UI = {
   ],
   inUse: ["In use", "Im Einsatz"],
   inUseNote: [
-    "Shows the muscles the pose or clip uses, by role: the stronger the colour, the harder they work, moment by moment where a clip says so. Example data: the roles from the literature, the moments estimated from the movement.",
-    "Zeigt die Muskeln, die die Haltung oder der Clip beansprucht, nach Rolle: je kräftiger die Farbe, desto stärker, von Moment zu Moment, wo ein Clip es angibt. Beispieldaten: die Rollen aus der Literatur, der Verlauf aus der Bewegung geschätzt.",
+    "Shows how hard each muscle works to hold the pose or to make the movement: the stronger the colour, the harder. Worked out from the weight of the body, what it touches and how it moves; a load or a band in the hands is not counted.",
+    "Zeigt, wie stark jeder Muskel arbeitet, um die Haltung zu halten oder die Bewegung zu machen: je kräftiger die Farbe, desto stärker. Berechnet aus dem Gewicht des Körpers, dem, was er berührt, und seiner Bewegung; ein Gewicht oder Band in den Händen zählt nicht mit.",
   ],
+  inUseGivenNote: [
+    "Shows the muscles the pose or clip names, by role: the stronger the colour, the harder they work, moment by moment where a clip says so.",
+    "Zeigt die Muskeln, die die Haltung oder der Clip nennt, nach Rolle: je kräftiger die Farbe, desto stärker, von Moment zu Moment, wo ein Clip es angibt.",
+  ],
+  working: ["At work", "Arbeitet"],
+  workEnds: ["Grey: at rest, dark: as hard as it can.", "Grau: in Ruhe, dunkel: so stark er kann."],
+  falls: ["The body would fall.", "Der Körper würde fallen."],
+  flies: ["The body is in the air.", "Der Körper ist in der Luft."],
+  takes: [
+    "Takes at least {times} times a trained person's strength.",
+    "Braucht mindestens {times}‑mal die Kraft eines Trainierten.",
+  ],
+  workedOut: ["worked out", "berechnet"],
+  asGiven: ["as the file gives it", "wie die Datei es angibt"],
+  showGiven: ["Show the file's", "Die der Datei zeigen"],
+  showWorkedOut: ["Work it out", "Berechnen"],
   deep: ["Deep muscles", "Tiefe Muskeln"],
   deepNote: [
     "Shows the deep muscles in use or highlighted through what covers them, or all deep muscles where none is.",
@@ -669,9 +685,13 @@ export function t(lang: Lang, key: Key, values?: Record<string, string | number>
   return values ? text.replace(/\{(\w+)\}/g, (whole, name: string) => String(values[name] ?? whole)) : text;
 }
 
+const LOCALE: Record<Lang, string> = { en: "en-GB", de: "de-DE" };
+
 /** A share as a percentage in the language's number format, without the sign. */
 export const percent = (lang: Lang, share: number) =>
-  (share * 100).toLocaleString(lang === "de" ? "de-DE" : "en-GB", { maximumFractionDigits: 1 });
+  (share * 100).toLocaleString(LOCALE[lang], { maximumFractionDigits: 1 });
+
+export const decimal = (lang: Lang, value: number) => value.toLocaleString(LOCALE[lang], { maximumFractionDigits: 1 });
 
 const BODIES: Texts = {
   male: ["Male figure", "Männliche Figur"],

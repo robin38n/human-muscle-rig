@@ -1,0 +1,590 @@
+# The lines along which the muscles pull (pipeline/lines.py): for the work they do in a pose (pipeline/pulls.py,
+# pipeline/work.py) and for how far it stretches them (pipeline/stretch.py).
+#
+# A muscle has one line or several, each with its greatest force in `newtons`; its stretch goes by the first of them,
+# drawn out to the ends of the muscle. A first one without `newtons` is there for the stretch alone and lengthens as
+# the others do together. `path` names the places a line runs through at rest, [bone, [x, y, z]], on the right side of
+# the male figure in metres (x to its left, y up, z to the front); the left side mirrors them, and the female figure
+# has them where its tissue went. `round` says how a line passes the joint of a bone: `past` it in a straight line, or
+# round what lies there, of `radius` and on one `side`, front, back or a direction: a hinge is a drum about its first
+# axis; a joint that turns every way is a ball, whose side turns with half its rotation, or with an `axis` a drum
+# about that rotation of rig/joints.yaml. A bone it does not name keeps the line as far out as at rest; a hinge and
+# the shoulder blade that it does not name are passed straight.
+
+# Muscles that only take their share of the load: they lie under others and are not shown.
+hidden: [longus_capitis, longus_colli]
+
+# Metres from the axis of the knuckles to the tendons that bend and straighten the fingers.
+knuckles: {flexor_digitorum_superficialis: 0.0119, flexor_digitorum_profundus: 0.0111, extensor_digitorum: -0.0086}
+
+muscles:
+  rectus_abdominis:
+    - newtons: 600
+      path: [[pelvis, [-0.02, 0.8, 0.13]], [spine_04, [-0.055, 1.135, 0.205]]]
+  external_oblique:
+    - path: [[spine_04, [-0.115, 1.082, 0.12]], [pelvis, [-0.05, 0.863, 0.141]]]
+    - newtons: 330
+      path: [[spine_05, [-0.11, 1.145, 0.172]], [pelvis, [0.015, 0.815, 0.135]]]
+    - newtons: 330
+      path: [[spine_04, [-0.128, 1.075, 0.105]], [pelvis, [-0.085, 0.845, 0.135]]]
+    - newtons: 300
+      path: [[spine_03, [-0.112, 1.02, 0.085]], [pelvis, [-0.133, 0.94, 0.095]]]
+  internal_oblique:
+    - path: [[pelvis, [-0.124, 0.929, 0.096]], [spine_04, [-0.077, 1.058, 0.135]]]
+    - newtons: 260
+      path: [[pelvis, [-0.125, 0.905, 0.125]], [spine_04, [-0.03, 1.1, 0.195]]]
+    - newtons: 260
+      path: [[pelvis, [-0.133, 0.935, 0.1]], [spine_04, [-0.112, 1.045, 0.135]]]
+    - newtons: 230
+      path: [[pelvis, [-0.115, 0.955, 0.06]], [spine_03, [-0.1, 1.02, 0.075]]]
+  quadratus_lumborum:
+    - newtons: 160
+      path: [[pelvis, [-0.07, 0.945, 0.045]], [spine_03, [-0.05, 1.055, 0.045]]]
+    - newtons: 160
+      path: [[pelvis, [-0.07, 0.945, 0.045]], [spine_02, [-0.04, 1., 0.06]]]
+  erector_spinae:
+    - newtons: 1000
+      path: [[pelvis, [-0.035, 0.86, 0.002]], [spine_01, [-0.03, 0.935, 0.022]], [spine_02, [-0.035, 1., 0.03]],
+             [spine_03, [-0.045, 1.07, 0.015]], [spine_04, [-0.06, 1.165, 0.005]], [spine_05, [-0.068, 1.29, 0.02]]]
+    - newtons: 300
+      path: [[pelvis, [-0.045, 0.91, 0.012]], [spine_02, [-0.04, 1., 0.055]]]
+    - newtons: 300
+      path: [[pelvis, [-0.045, 0.91, 0.012]], [spine_03, [-0.035, 1.06, 0.05]]]
+  deep_spinal_muscles:
+    - path: [[pelvis, [-0.02, 0.86, 0.003]], [spine_01, [-0.016, 0.945, 0.03]], [spine_02, [-0.02, 1.02, 0.045]],
+             [spine_03, [-0.015, 1.1, 0.03]], [spine_04, [-0.012, 1.2, 0.018]], [spine_05, [-0.012, 1.31, 0.03]],
+             [neck_01, [-0.01, 1.39, 0.045]], [neck_02, [-0.007, 1.436, 0.058]]]
+    - newtons: 170
+      path: [[pelvis, [-0.02, 0.86, 0.003]], [spine_02, [-0.003, 1.005, 0.035]]]
+    - newtons: 170
+      path: [[pelvis, [-0.02, 0.86, 0.003]], [spine_01, [-0.003, 0.95, 0.027]]]
+    - newtons: 170
+      path: [[spine_01, [-0.03, 0.935, 0.045]], [spine_03, [-0.003, 1.062, 0.022]]]
+    - newtons: 170
+      path: [[spine_02, [-0.04, 1., 0.06]], [spine_04, [-0.002, 1.12, 0.008]]]
+    - newtons: 150
+      path: [[spine_05, [-0.03, 1.33, 0.035]], [neck_02, [-0.004, 1.435, 0.04]]]
+  splenius:
+    - newtons: 250
+      path: [[spine_05, [-0.002, 1.33, 0.014]], [head, [-0.052, 1.491, 0.05]]]
+  semispinalis_capitis:
+    - newtons: 300
+      path: [[spine_05, [-0.028, 1.34, 0.04]], [head, [-0.02, 1.495, 0.02]]]
+  sternocleidomastoid:
+    - newtons: 300
+      path: [[head, [-0.058, 1.495, 0.055]], [spine_05, [-0.02, 1.32, 0.142]]]
+      round: {head: past, neck_02: past, neck_01: past}
+  scalenes:
+    - newtons: 200
+      path: [[neck_02, [-0.027, 1.425, 0.078]], [spine_05, [-0.055, 1.345, 0.085]]]
+  longus_colli:
+    - newtons: 400
+      path: [[spine_05, [-0.01, 1.35, 0.098]], [neck_02, [-0.005, 1.44, 0.092]]]
+  longus_capitis:
+    - newtons: 400
+      path: [[neck_01, [-0.02, 1.4, 0.092]], [head, [-0.01, 1.487, 0.088]]]
+  trapezius_upper:
+    - path: [[neck_02, [-0.003, 1.43, 0.038]], [scapula, [-0.14, 1.346, 0.053]]]
+    - newtons: 350
+      path: [[neck_01, [-0.002, 1.385, 0.027]], [scapula, [-0.15, 1.345, 0.05]]]
+    - newtons: 150
+      path: [[neck_02, [-0.003, 1.45, 0.04]], [clavicle, [-0.115, 1.349, 0.062]]]
+  trapezius_middle:
+    - newtons: 420
+      path: [[spine_05, [-0.001, 1.32, 0.008]], [scapula, [-0.135, 1.34, 0.032]]]
+  trapezius_lower:
+    - newtons: 200
+      path: [[spine_04, [-0.001, 1.13, 0.008]], [scapula, [-0.072, 1.303, 0.008]]]
+    - newtons: 220
+      path: [[spine_05, [-0.001, 1.22, 0]], [scapula, [-0.078, 1.308, 0.01]]]
+  rhomboids:
+    - newtons: 300
+      path: [[spine_05, [-0.001, 1.29, 0]], [scapula, [-0.083, 1.215, 0.005]]]
+    - newtons: 160
+      path: [[neck_01, [-0.001, 1.355, 0.02]], [scapula, [-0.063, 1.285, 0.012]]]
+  levator_scapulae:
+    - newtons: 200
+      path: [[neck_02, [-0.03, 1.435, 0.072]], [scapula, [-0.073, 1.325, 0.027]]]
+  serratus_anterior:
+    - path: [[spine_05, [-0.103, 1.218, 0.13]], [scapula, [-0.086, 1.251, 0.017]]]
+      round: {scapula: {radius: 0.093}}
+    - newtons: 270
+      path: [[spine_05, [-0.127, 1.179, 0.14]], [scapula, [-0.085, 1.201, 0.003]]]
+      round: {scapula: {radius: 0.1}}
+    - newtons: 230
+      path: [[spine_05, [-0.085, 1.31, 0.115]], [scapula, [-0.073, 1.322, 0.027]]]
+      round: {scapula: {radius: 0.1}}
+    - newtons: 280
+      path: [[spine_05, [-0.108, 1.25, 0.138]], [scapula, [-0.066, 1.265, 0.01]]]
+      round: {scapula: {radius: 0.1}}
+    - newtons: 270
+      path: [[spine_04, [-0.133, 1.101, 0.127]], [scapula, [-0.089, 1.202, 0.003]]]
+      round: {scapula: {radius: 0.1}}
+  pectoralis_minor:
+    - newtons: 250
+      path: [[spine_05, [-0.085, 1.225, 0.172]], [scapula, [-0.13, 1.325, 0.093]]]
+  latissimus_dorsi:
+    - path: [[spine_02, [-0.029, 1.001, 0.032]], [spine_04, [-0.113, 1.137, 0.044]], [upper_arm, [-0.17, 1.259, 0.082]]]
+      round: {upper_arm: {radius: 0.027}}
+    - newtons: 140
+      path: [[pelvis, [-0.085, 0.945, 0.045]], [spine_04, [-0.125, 1.11, 0.065]], [upper_arm, [-0.17, 1.258, 0.081]]]
+      round: {upper_arm: {radius: 0.03}}
+    - newtons: 100
+      path: [[spine_04, [-0.002, 1.16, 0.003]], [spine_04, [-0.105, 1.175, 0.02]], [upper_arm, [-0.17, 1.258, 0.081]]]
+      round: {upper_arm: {radius: 0.03}}
+    - newtons: 160
+      path: [[spine_02, [-0.003, 1., 0.03]], [spine_04, [-0.115, 1.135, 0.045]], [upper_arm, [-0.17, 1.258, 0.081]]]
+      round: {upper_arm: {radius: 0.03}}
+  teres_major:
+    - newtons: 430
+      path: [[scapula, [-0.1, 1.21, 0.008]], [upper_arm, [-0.168, 1.265, 0.078]]]
+      round: {upper_arm: {radius: 0.03}}
+  pectoralis_major_clavicular:
+    - path: [[clavicle, [-0.036, 1.325, 0.141]], [upper_arm, [-0.179, 1.255, 0.08]]]
+      round: {upper_arm: {radius: 0.026, side: [-0.55, -0.84, -0.06]}}
+    - newtons: 200
+      path: [[clavicle, [-0.036, 1.324, 0.14]], [upper_arm, [-0.182, 1.252, 0.084]]]
+      round: {upper_arm: {radius: 0.025, side: [-0.67, -0.73, -0.16]}}
+  pectoralis_major_sternocostal:
+    - newtons: 340
+      path: [[spine_05, [-0.02, 1.24, 0.172]], [spine_05, [-0.085, 1.235, 0.166]], [upper_arm, [-0.184, 1.255, 0.088]]]
+      round: {upper_arm: {radius: 0.025, side: [-0.18, -0.45, 0.87]}}
+  pectoralis_major_abdominal:
+    - path: [[spine_05, [-0.07, 1.15, 0.203]], [spine_05, [-0.099, 1.18, 0.176]], [upper_arm, [-0.178, 1.264, 0.09]]]
+      round: {upper_arm: {radius: 0.037, side: [-0.36, -0.25, 0.9]}}
+    - newtons: 290
+      path: [[spine_05, [-0.07, 1.15, 0.203]], [spine_05, [-0.1, 1.18, 0.176]], [upper_arm, [-0.178, 1.264, 0.09]]]
+      round: {upper_arm: {radius: 0.033, side: [-0.5, -0.03, 0.87]}}
+  deltoid_anterior:
+    - newtons: 750
+      path: [[clavicle, [-0.138, 1.352, 0.098]], [upper_arm, [-0.205, 1.223, 0.091]]]
+      round: {upper_arm: {radius: 0.023, side: [-0.11, 0.4, 0.91]}}
+  deltoid_lateral:
+    - newtons: 1050
+      path: [[scapula, [-0.166, 1.346, 0.07]], [upper_arm, [-0.207, 1.225, 0.079]]]
+      round: {upper_arm: {radius: 0.027, side: [-0.9, 0.4, 0]}}
+  deltoid_posterior:
+    - newtons: 520
+      path: [[scapula, [-0.121, 1.318, 0.013]], [upper_arm_ease1, [-0.158, 1.305, 0.026]],
+             [upper_arm, [-0.21, 1.21, 0.066]]]
+  supraspinatus:
+    - newtons: 430
+      path: [[scapula, [-0.1, 1.325, 0.03]], [scapula, [-0.135, 1.333, 0.057]], [upper_arm, [-0.189, 1.323, 0.08]]]
+      round: {upper_arm: {radius: 0.023}}
+  infraspinatus:
+    - path: [[scapula, [-0.097, 1.257, 0.011]], [scapula, [-0.142, 1.299, 0.042]], [upper_arm, [-0.185, 1.311, 0.064]]]
+      round: {upper_arm: {radius: 0.015, side: [0.3, -0.28, -0.91]}}
+    - newtons: 500
+      path: [[scapula, [-0.093, 1.225, 0.008]], [scapula, [-0.132, 1.301, 0.046]], [upper_arm, [-0.186, 1.319, 0.063]]]
+      round: {upper_arm: {radius: 0.018, side: [-0.9, 0.39, -0.2]}}
+    - newtons: 500
+      path: [[scapula, [-0.1, 1.29, 0.015]], [scapula, [-0.134, 1.318, 0.039]], [upper_arm, [-0.185, 1.323, 0.07]]]
+      round: {upper_arm: {radius: 0.018, side: [-0.72, -0.67, 0.19]}}
+  teres_minor:
+    - path: [[scapula, [-0.116, 1.245, 0.02]], [upper_arm, [-0.175, 1.301, 0.066]]]
+      round: {upper_arm: {radius: 0.025, side: [-0.98, -0.04, -0.19]}}
+    - newtons: 350
+      path: [[scapula, [-0.116, 1.245, 0.02]], [upper_arm, [-0.176, 1.3, 0.066]]]
+      round: {upper_arm: {radius: 0.024, side: [-0.99, 0.07, -0.16]}}
+  subscapularis:
+    - path: [[scapula, [-0.092, 1.26, 0.018]], [scapula, [-0.13, 1.299, 0.074]], [upper_arm, [-0.171, 1.3, 0.099]]]
+      round: {upper_arm: {radius: 0.009, side: [-0.47, -0.19, 0.86]}}
+    - newtons: 500
+      path: [[scapula, [-0.085, 1.295, 0.022]], [scapula, [-0.13, 1.315, 0.075]], [upper_arm, [-0.173, 1.31, 0.099]]]
+      round: {upper_arm: {radius: 0.022}}
+    - newtons: 500
+      path: [[scapula, [-0.098, 1.225, 0.018]], [scapula, [-0.13, 1.285, 0.066]], [upper_arm, [-0.174, 1.292, 0.096]]]
+      round: {upper_arm: {radius: 0.022}}
+  coracobrachialis:
+    - newtons: 320
+      path: [[scapula, [-0.135, 1.32, 0.1]], [upper_arm, [-0.183, 1.185, 0.072]]]
+      round: {upper_arm: {radius: 0.022, side: front}}
+  biceps_brachii_long:
+    - newtons: 240
+      path: [[scapula, [-0.142, 1.333, 0.07]], [upper_arm, [-0.177, 1.318, 0.09]], [upper_arm, [-0.178, 1.285, 0.091]],
+             [forearm, [-0.222, 1.006, 0.0805]], [radius, [-0.2225, 1.005, 0.077]]]
+      round: {upper_arm: {radius: 0.02, side: [0, 0.5, 0.87]}, forearm: {radius: 0.018, side: front},
+              radius: {radius: 0.009, side: [1, 0, 0]}}
+  biceps_brachii_short:
+    - newtons: 350
+      path: [[scapula, [-0.135, 1.32, 0.103]], [upper_arm, [-0.183, 1.21, 0.093]], [forearm, [-0.222, 1.006, 0.0805]],
+             [radius, [-0.2225, 1.005, 0.077]]]
+      round: {upper_arm: {radius: 0.022, side: front}, forearm: {radius: 0.018, side: front},
+              radius: {radius: 0.009, side: [1, 0, 0]}}
+  brachialis:
+    - newtons: 500
+      path: [[upper_arm, [-0.198, 1.14, 0.078]], [forearm, [-0.2115, 1.018, 0.076]]]
+      round: {forearm: {radius: 0.016, side: front}}
+  brachioradialis:
+    - newtons: 140
+      path: [[upper_arm, [-0.222, 1.125, 0.064]], [radius, [-0.27, 0.825, 0.117]]]
+      round: {forearm: {radius: 0.02, side: front}}
+  triceps_long:
+    - newtons: 790
+      path: [[scapula, [-0.141, 1.288, 0.058]], [forearm, [-0.208, 1.042, 0.042]]]
+      round: {upper_arm: {radius: 0.026}, forearm: {radius: 0.022, side: back}}
+  triceps_lateral:
+    - newtons: 800
+      path: [[upper_arm, [-0.2, 1.2, 0.058]], [forearm, [-0.208, 1.042, 0.042]]]
+      round: {forearm: {radius: 0.022, side: back}}
+  triceps_medial:
+    - newtons: 720
+      path: [[upper_arm, [-0.2, 1.18, 0.06]], [forearm, [-0.208, 1.042, 0.042]]]
+      round: {forearm: {radius: 0.022, side: back}}
+  anconeus:
+    - path: [[upper_arm, [-0.21, 1.056, 0.052]], [forearm, [-0.21, 0.98, 0.06]]]
+      round: {forearm: {radius: 0.0105, side: back}}
+    - newtons: 250
+      path: [[upper_arm, [-0.223, 1.056, 0.052]], [forearm, [-0.22, 0.98, 0.06]]]
+      round: {forearm: {radius: 0.012, side: back}}
+  pronator_teres:
+    - newtons: 560
+      path: [[upper_arm, [-0.19, 1.063, 0.073]], [forearm, [-0.222, 0.955, 0.097]], [radius, [-0.249, 0.925, 0.09]]]
+      round: {forearm: {radius: 0.012, side: front}, radius: {radius: 0.009, side: front}}
+  supinator:
+    - newtons: 200
+      path: [[upper_arm, [-0.226, 1.05, 0.056]], [radius_ease1, [-0.234, 1.0, 0.064]],
+             [radius_ease2, [-0.2425, 0.977, 0.0745]], [radius, [-0.2445, 0.95, 0.0875]]]
+    - newtons: 270
+      path: [[forearm, [-0.218, 1.0, 0.06]], [radius, [-0.238, 0.985, 0.093]]]
+      round: {radius: {radius: 0.011, side: [-0.7, 0, -0.7]}}
+  pronator_quadratus:
+    - newtons: 200
+      path: [[forearm, [-0.233, 0.848, 0.11]], [radius, [-0.257, 0.842, 0.112]]]
+  flexor_carpi_radialis:
+    - newtons: 400
+      path: [[upper_arm, [-0.189, 1.05, 0.077]], [radius, [-0.242, 0.87, 0.124]], [hand, [-0.265, 0.797, 0.133]]]
+      round: {hand: {radius: 0.015, side: front}}
+  flexor_carpi_ulnaris:
+    - newtons: 480
+      path: [[upper_arm, [-0.187, 1.046, 0.064]], [forearm, [-0.206, 0.95, 0.081]], [hand, [-0.232, 0.798, 0.131]]]
+      round: {hand: {radius: 0.014, side: front}}
+  extensor_carpi_radialis_longus:
+    - newtons: 180
+      path: [[upper_arm, [-0.228, 1.09, 0.057]], [radius, [-0.266, 0.87, 0.098]], [hand, [-0.273, 0.8, 0.108]]]
+      round: {hand: {radius: 0.01, side: back}, forearm: {radius: 0.018, side: front}}
+  extensor_carpi_radialis_brevis:
+    - newtons: 350
+      path: [[upper_arm, [-0.233, 1.06, 0.054]], [radius, [-0.262, 0.87, 0.095]], [hand, [-0.263, 0.797, 0.106]]]
+      round: {hand: {radius: 0.013, side: back}}
+  extensor_carpi_ulnaris:
+    - newtons: 270
+      path: [[upper_arm, [-0.227, 1.05, 0.053]], [forearm, [-0.23, 0.9, 0.08]], [hand, [-0.235, 0.795, 0.109]]]
+      round: {hand: {radius: 0.008, side: back}}
+  extensor_digitorum:
+    - newtons: 400
+      path: [[upper_arm, [-0.232, 1.05, 0.053]], [radius, [-0.248, 0.831, 0.0985]], [hand, [-0.2562, 0.7845, 0.1105]],
+             [hand, [-0.279, 0.732, 0.1285]], [index_01, [-0.2925, 0.701, 0.142]], [index_02, [-0.303, 0.678, 0.161]]]
+      round: {hand: {radius: 0.0125, side: back}, index_01: {radius: 0.008, side: back},
+              index_02: {radius: 0.005, side: back}}
+  flexor_digitorum_superficialis:
+    - newtons: 670
+      path: [[upper_arm, [-0.187, 1.046, 0.07]], [radius, [-0.245, 0.828, 0.126]], [hand, [-0.2505, 0.796, 0.134]],
+             [hand, [-0.272, 0.745, 0.149]], [index_01, [-0.294, 0.709, 0.156]], [index_02, [-0.3026, 0.685, 0.1675]]]
+      round: {forearm: {radius: 0.012, side: front}, hand: {radius: 0.0125, side: front},
+              index_01: {radius: 0.011, side: front}, index_02: {radius: 0.007, side: front}}
+  flexor_digitorum_profundus:
+    - newtons: 800
+      path: [[forearm, [-0.219, 0.95, 0.085]], [radius, [-0.2475, 0.827, 0.1245]], [hand, [-0.254, 0.795, 0.1305]],
+             [hand, [-0.271, 0.745, 0.145]], [index_01, [-0.2935, 0.708, 0.155]],
+             [index_02, [-0.3026, 0.6845, 0.1665]], [index_03, [-0.308, 0.6725, 0.18]]]
+      round: {hand: {radius: 0.0105, side: front}, index_01: {radius: 0.01, side: front},
+              index_02: {radius: 0.007, side: front}, index_03: {radius: 0.004, side: front}}
+  flexor_pollicis_longus:
+    - path: [[radius, [-0.2505, 0.9, 0.1]], [radius, [-0.2555, 0.827, 0.1245]], [hand, [-0.263, 0.797, 0.131]],
+             [thumb_01, [-0.2945, 0.771, 0.1455]], [thumb_02, [-0.311, 0.74, 0.162]]]
+      round: {hand: {radius: 0.0105, side: front}}
+  lumbricals_hand:
+    - path: [[hand, [-0.262, 0.77, 0.138]], [index_01, [-0.2955, 0.711, 0.143]], [index_02, [-0.2998, 0.6868, 0.1527]]]
+      round: {index_01: {radius: 0.007, side: front}}
+  thumb_extensors:
+    - path: [[forearm, [-0.2297, 0.9139, 0.0857]], [radius, [-0.2715, 0.8158, 0.1082]], [hand, [-0.279, 0.795, 0.12]],
+             [thumb_01, [-0.3075, 0.7756, 0.1447]], [thumb_02, [-0.3147, 0.7588, 0.1527]]]
+      round: {thumb_02: {radius: 0.007, side: [-0.91, 0.4, 0]}}
+  gluteus_maximus:
+    - newtons: 980
+      path: [[pelvis, [-0.045, 0.87, 0.01]], [thigh, [-0.115, 0.7, 0.07]]]
+      round: {thigh: {radius: 0.058, side: back, axis: flexion}}
+    - newtons: 700
+      path: [[pelvis, [-0.06, 0.92, 0.025]], [thigh, [-0.125, 0.74, 0.062]]]
+      round: {thigh: {radius: 0.058, side: back, axis: flexion}}
+    - newtons: 665
+      path: [[pelvis, [-0.02, 0.8, 0.015]], [thigh, [-0.11, 0.66, 0.072]]]
+      round: {thigh: {radius: 0.058, side: back, axis: flexion}}
+  gluteus_medius:
+    - path: [[pelvis, [-0.105, 0.936, 0.072]], [thigh, [-0.14, 0.798, 0.067]]]
+    - newtons: 609
+      path: [[pelvis, [-0.07, 0.93, 0.035]], [thigh, [-0.14, 0.8, 0.062]]]
+    - newtons: 763
+      path: [[pelvis, [-0.13, 0.93, 0.105]], [thigh, [-0.142, 0.795, 0.07]]]
+    - newtons: 536
+      path: [[pelvis, [-0.11, 0.95, 0.065]], [thigh, [-0.142, 0.797, 0.066]]]
+  gluteus_minimus:
+    - newtons: 833
+      path: [[pelvis, [-0.11, 0.9, 0.072]], [thigh, [-0.138, 0.8, 0.08]]]
+  tensor_fasciae_latae:
+    - newtons: 288
+      path: [[pelvis, [-0.133, 0.9, 0.125]], [shin, [-0.106, 0.362, 0.087]], [shin, [-0.096, 0.322, 0.092]]]
+      round: {thigh: {radius: 0.04, side: front, axis: flexion}}
+  piriformis:
+    - newtons: 433
+      path: [[pelvis, [-0.038, 0.855, 0.026]], [thigh, [-0.133, 0.813, 0.058]]]
+  deep_hip_rotators:
+    - newtons: 490
+      path: [[pelvis, [-0.045, 0.79, 0.055]], [thigh, [-0.124, 0.785, 0.054]]]
+  iliacus:
+    - newtons: 714
+      path: [[pelvis, [-0.1, 0.92, 0.075]], [pelvis, [-0.088, 0.845, 0.112]], [thigh, [-0.093, 0.755, 0.068]]]
+      round: {thigh: {radius: 0.026, side: front}}
+  psoas_major:
+    - newtons: 490
+      path: [[spine_03, [-0.03, 1.05, 0.085]], [pelvis, [-0.075, 0.84, 0.11]], [thigh, [-0.093, 0.755, 0.068]]]
+      round: {thigh: {radius: 0.026, side: front}}
+    - newtons: 490
+      path: [[spine_01, [-0.035, 0.95, 0.07]], [pelvis, [-0.075, 0.84, 0.11]], [thigh, [-0.093, 0.755, 0.068]]]
+      round: {thigh: {radius: 0.026, side: front}}
+  sartorius:
+    - newtons: 174
+      path: [[pelvis, [-0.125, 0.881, 0.126]], [shin, [-0.039, 0.358, 0.097]], [shin, [-0.067, 0.311, 0.108]]]
+      round: {thigh: {radius: 0.04, side: front, axis: flexion}, shin: {radius: 0.015, side: back}}
+  rectus_femoris:
+    - newtons: 1050
+      path: [[pelvis, [-0.105, 0.856, 0.104]], [thigh, [-0.072, 0.45, 0.116]], [shin_ease1, [-0.071, 0.398, 0.125]],
+             [shin, [-0.07, 0.345, 0.113]]]
+      round: {thigh: {radius: 0.036, side: front, axis: flexion}}
+  vastus_lateralis:
+    - newtons: 2470
+      path: [[thigh, [-0.125, 0.7, 0.095]], [thigh, [-0.073, 0.45, 0.112]], [shin_ease1, [-0.071, 0.398, 0.125]],
+             [shin, [-0.07, 0.345, 0.113]]]
+  vastus_medialis:
+    - newtons: 1320
+      path: [[thigh, [-0.09, 0.65, 0.095]], [thigh, [-0.072, 0.45, 0.112]], [shin_ease1, [-0.071, 0.398, 0.125]],
+             [shin, [-0.07, 0.345, 0.113]]]
+  vastus_intermedius:
+    - newtons: 820
+      path: [[thigh, [-0.105, 0.7, 0.1]], [thigh, [-0.072, 0.45, 0.112]], [shin_ease1, [-0.071, 0.398, 0.125]],
+             [shin, [-0.07, 0.345, 0.113]]]
+  adductor_longus:
+    - newtons: 390
+      path: [[pelvis, [-0.023, 0.793, 0.129]], [thigh, [-0.082, 0.58, 0.095]]]
+      round: {thigh: past}
+  adductor_brevis:
+    - newtons: 260
+      path: [[pelvis, [-0.028, 0.791, 0.121]], [thigh, [-0.092, 0.65, 0.086]]]
+      round: {thigh: past}
+  adductor_magnus:
+    - path: [[pelvis, [-0.037, 0.768, 0.072]], [thigh, [-0.065, 0.526, 0.082]]]
+      round: {thigh: past}
+    - newtons: 500
+      path: [[pelvis, [-0.047, 0.758, 0.045]], [thigh, [-0.04, 0.412, 0.083]]]
+      round: {thigh: past}
+    - newtons: 500
+      path: [[pelvis, [-0.025, 0.775, 0.1]], [thigh, [-0.09, 0.64, 0.08]]]
+      round: {thigh: past}
+  gracilis:
+    - newtons: 120
+      path: [[pelvis, [-0.017, 0.78, 0.115]], [shin, [-0.04, 0.356, 0.092]], [shin, [-0.068, 0.289, 0.098]]]
+      round: {thigh: past, shin: {radius: 0.03, side: back}}
+  pectineus:
+    - newtons: 130
+      path: [[pelvis, [-0.046, 0.806, 0.119]], [thigh, [-0.095, 0.7, 0.088]]]
+  biceps_femoris_long:
+    - newtons: 919
+      path: [[pelvis, [-0.055, 0.761, 0.037]], [shin, [-0.114, 0.351, 0.0725]]]
+      round: {thigh: {radius: 0.045, side: back, axis: flexion}, shin: {radius: 0.026, side: back}}
+  biceps_femoris_short:
+    - newtons: 390
+      path: [[thigh, [-0.103, 0.57, 0.07]], [shin, [-0.114, 0.351, 0.0725]]]
+      round: {shin: {radius: 0.026, side: back}}
+  semitendinosus:
+    - newtons: 414
+      path: [[pelvis, [-0.052, 0.76, 0.038]], [shin, [-0.039, 0.349, 0.072]], [shin, [-0.065, 0.29, 0.092]]]
+      round: {thigh: {radius: 0.045, side: back, axis: flexion}, shin: {radius: 0.035, side: back}}
+  semimembranosus:
+    - newtons: 1540
+      path: [[pelvis, [-0.052, 0.762, 0.038]], [shin, [-0.039, 0.352, 0.07]]]
+      round: {thigh: {radius: 0.045, side: back, axis: flexion}, shin: {radius: 0.03, side: back}}
+  gastrocnemius_medial:
+    - newtons: 840
+      path: [[thigh, [-0.059, 0.42, 0.07]], [foot, [-0.056, -0.041, 0.031]]]
+      round: {foot: {radius: 0.045, side: back}, shin: {radius: 0.025, side: back}}
+  gastrocnemius_lateral:
+    - newtons: 430
+      path: [[thigh, [-0.099, 0.42, 0.0715]], [foot, [-0.056, -0.041, 0.031]]]
+      round: {foot: {radius: 0.045, side: back}, shin: {radius: 0.025, side: back}}
+  popliteus:
+    - path: [[thigh, [-0.108, 0.395, 0.07]], [shin, [-0.07, 0.315, 0.055]]]
+  soleus:
+    - newtons: 1670
+      path: [[shin, [-0.069, 0.23, 0.056]], [foot, [-0.053, -0.042, 0.034]]]
+      round: {foot: {radius: 0.045, side: back}}
+  tibialis_posterior:
+    - newtons: 819
+      path: [[shin, [-0.09, 0.28, 0.071]], [shin, [-0.054, 0.02, 0.063]], [foot, [-0.062, -0.025, 0.107]]]
+      round: {foot: {radius: 0.01, side: back}}
+  flexor_digitorum_longus:
+    - newtons: 190
+      path: [[shin, [-0.072, 0.21, 0.079]], [shin, [-0.05, 0.018, 0.062]], [foot, [-0.05, -0.03, 0.065]],
+             [foot, [-0.125, -0.067, 0.16]], [toes, [-0.142, -0.068, 0.195]]]
+      round: {foot: {radius: 0.013, side: back}, toes: {radius: 0.006, side: [0, -1, 0]}}
+  flexor_hallucis_longus:
+    - newtons: 409
+      path: [[shin, [-0.089, 0.13, 0.058]], [shin, [-0.069, 0.018, 0.055]], [foot, [-0.058, -0.028, 0.058]],
+             [foot, [-0.107, -0.067, 0.15]], [toes, [-0.1366, -0.0685, 0.195]]]
+      round: {foot: {radius: 0.019, side: back}, toes: {radius: 0.006, side: [0, -1, 0]}}
+  tibialis_anterior:
+    - newtons: 982
+      path: [[shin, [-0.103, 0.27, 0.094]], [shin, [-0.079, 0.035, 0.09]], [foot, [-0.062, -0.026, 0.126]]]
+      round: {foot: {radius: 0.033, side: front}}
+  extensor_digitorum_longus:
+    - newtons: 482
+      path: [[shin, [-0.105, 0.3, 0.075]], [shin, [-0.093, 0.02, 0.086]], [foot, [-0.112, -0.022, 0.128]],
+             [foot, [-0.128, -0.045, 0.159]], [toes, [-0.143, -0.056, 0.19]]]
+      round: {foot: {radius: 0.033, side: front}, toes: {radius: 0.008, side: [0, 1, 0]}}
+  extensor_hallucis_longus:
+    - newtons: 229
+      path: [[shin, [-0.1, 0.18, 0.072]], [shin, [-0.087, 0.03, 0.088]], [foot, [-0.084, -0.018, 0.141]],
+             [foot, [-0.1116, -0.045, 0.155]], [toes, [-0.1364, -0.054, 0.193]]]
+      round: {foot: {radius: 0.035, side: front}, toes: {radius: 0.008, side: [0, 1, 0]}}
+  fibularis_longus:
+    - newtons: 669
+      path: [[shin, [-0.117, 0.29, 0.059]], [shin, [-0.091, 0.015, 0.049]], [foot, [-0.0855, -0.025, 0.055]],
+             [foot, [-0.1, -0.05, 0.095]]]
+      round: {foot: {radius: 0.01, side: back}}
+  fibularis_brevis:
+    - newtons: 313
+      path: [[shin, [-0.104, 0.15, 0.054]], [shin, [-0.085, 0.01, 0.053]], [foot, [-0.085, -0.022, 0.059]],
+             [foot, [-0.112, -0.053, 0.093]]]
+      round: {foot: {radius: 0.01, side: back}}
+  abductor_hallucis:
+    - path: [[foot, [-0.06, -0.058, 0.062]], [foot, [-0.107, -0.066, 0.15]], [toes, [-0.1366, -0.068, 0.195]]]
+      round: {toes: {radius: 0.006, side: [0, -1, 0]}}
+  extensor_hallucis_brevis:
+    - path: [[foot, [-0.095, -0.021, 0.091]], [foot, [-0.1116, -0.052, 0.155]], [toes, [-0.1364, -0.056, 0.193]]]
+      round: {toes: {radius: 0.008, side: [0, 1, 0]}}
+  plantar_aponeurosis:
+    - path: [[foot, [-0.065, -0.069, 0.049]], [foot, [-0.107, -0.069, 0.15]], [toes, [-0.1366, -0.07, 0.195]]]
+      round: {toes: {radius: 0.008, side: [0, -1, 0]}}
+
+# What each muscle and tendon does at the joints it passes, as anatomy has it, on the right side: the rotations of
+# rig/joints.yaml it turns a joint along, and with a minus those it turns it against. {rotation: degrees}: only up to
+# that angle, past which its line lies on the other side of the joint and it pulls the other way. One that does nothing
+# worth naming has an empty list. The check "muscles pull their way" holds the lines above to it, and the paths of the
+# stretch.
+does:
+  rectus_abdominis: [spine.flexion, -spine.side_bend]
+  external_oblique: [spine.flexion, -spine.side_bend, spine.rotation]
+  internal_oblique: [spine.flexion, -spine.side_bend, -spine.rotation]
+  transversus_abdominis: []
+  quadratus_lumborum: [-spine.flexion, -spine.side_bend]
+  erector_spinae: [-spine.flexion, -spine.side_bend]
+  deep_spinal_muscles: [-spine.flexion]
+  serratus_posterior_inferior: []
+  intercostals: []
+  linea_alba: [spine.flexion]
+  thoracolumbar_fascia: [-spine.flexion]
+  splenius: [-neck.flexion, -neck.side_bend, {neck.rotation: -65}]
+  semispinalis_capitis: [-neck.flexion, -neck.side_bend]
+  sternocleidomastoid: [{-neck.flexion: -35}, -neck.side_bend, neck.rotation]
+  scalenes: [-neck.side_bend]
+  longus_colli: [neck.flexion]
+  longus_capitis: [neck.flexion]
+  infrahyoid_muscles: []
+  suprahyoid_muscles: []
+  tongue: []
+  trapezius_upper: [scapula.elevation, scapula.upward, -neck.flexion, -neck.side_bend]
+  trapezius_middle: [-scapula.protraction]
+  trapezius_lower: [-scapula.elevation, -shoulder.elevation, -scapula.protraction, scapula.upward]
+  rhomboids: [scapula.elevation, -scapula.protraction, -scapula.upward]
+  levator_scapulae: [scapula.elevation, shoulder.elevation, -scapula.upward, -neck.flexion, -neck.side_bend]
+  serratus_anterior: [scapula.protraction, scapula.upward]
+  pectoralis_minor: [scapula.protraction, -scapula.upward, -shoulder.elevation]
+  latissimus_dorsi: [{upper_arm.flexion: -30}, -upper_arm.abduction, -upper_arm.rotation, -scapula.elevation,
+                     -shoulder.elevation, -scapula.upward, -spine.side_bend]
+  teres_major: [{upper_arm.flexion: -30}, -upper_arm.abduction, -upper_arm.rotation]
+  pectoralis_major_clavicular: [{upper_arm.flexion: 100}, {-upper_arm.abduction: 60}, upper_arm.horizontal,
+                                -upper_arm.rotation]
+  pectoralis_major_sternocostal: [{upper_arm.flexion: 35}, -upper_arm.abduction, upper_arm.horizontal,
+                                  {upper_arm.rotation: -90}, scapula.protraction]
+  pectoralis_major_abdominal: [{upper_arm.flexion: 25}, -upper_arm.abduction, upper_arm.horizontal,
+                               scapula.protraction]
+  deltoid_anterior: [upper_arm.flexion, {-upper_arm.abduction: 20}, upper_arm.horizontal]
+  deltoid_lateral: [upper_arm.abduction]
+  deltoid_posterior: [{upper_arm.flexion: -115}, -upper_arm.horizontal, upper_arm.rotation]
+  supraspinatus: [upper_arm.abduction]
+  infraspinatus: [upper_arm.rotation, -upper_arm.horizontal]
+  teres_minor: [upper_arm.rotation, -upper_arm.horizontal, -upper_arm.abduction]
+  subscapularis: [-upper_arm.rotation, upper_arm.horizontal]
+  coracobrachialis: [{upper_arm.flexion: 80}, {-upper_arm.abduction: 70}, upper_arm.horizontal]
+  biceps_brachii_long: [forearm.flexion, radius.supination, upper_arm.flexion]
+  biceps_brachii_short: [forearm.flexion, radius.supination, {upper_arm.flexion: 80}]
+  brachialis: [forearm.flexion]
+  brachioradialis: [forearm.flexion]
+  triceps_long: [-forearm.flexion, {upper_arm.flexion: -30}, -upper_arm.abduction]
+  triceps_lateral: [-forearm.flexion]
+  triceps_medial: [-forearm.flexion]
+  anconeus: [-forearm.flexion]
+  pronator_teres: [forearm.flexion, -radius.supination]
+  supinator: [radius.supination]
+  pronator_quadratus: [-radius.supination]
+  flexor_carpi_radialis: [hand.flexion, -hand.deviation]
+  flexor_carpi_ulnaris: [hand.flexion, hand.deviation]
+  palmaris_longus: [hand.flexion]
+  extensor_carpi_radialis_longus: [-hand.flexion, -hand.deviation, forearm.flexion]
+  extensor_carpi_radialis_brevis: [-hand.flexion, -hand.deviation]
+  extensor_carpi_ulnaris: [-hand.flexion, hand.deviation]
+  extensor_digitorum: [-hand.flexion, -fingers_01.flexion, -fingers_02.flexion]
+  flexor_digitorum_superficialis: [hand.flexion, fingers_01.flexion, fingers_02.flexion]
+  flexor_digitorum_profundus: [hand.flexion, fingers_01.flexion, fingers_02.flexion]
+  flexor_pollicis_longus: [hand.flexion, thumb_02.flexion]
+  thumb_extensors: [-hand.deviation, -thumb_02.flexion]
+  thenar_muscles: [thumb_01.abduction]
+  adductor_pollicis: [-thumb_01.abduction]
+  hypothenar_muscles: [fingers_01.flexion]
+  interossei_hand: []
+  lumbricals_hand: [fingers_01.flexion]
+  gluteus_maximus: [-thigh.flexion, thigh.rotation]
+  gluteus_medius: [thigh.abduction]
+  gluteus_minimus: [thigh.abduction]
+  tensor_fasciae_latae: [thigh.flexion, thigh.abduction, shin.rotation]
+  piriformis: [thigh.rotation, thigh.abduction]
+  deep_hip_rotators: [thigh.rotation]
+  iliacus: [thigh.flexion]
+  psoas_major: [thigh.flexion, -spine.side_bend]
+  sartorius: [thigh.flexion, thigh.abduction, shin.flexion, -shin.rotation]
+  rectus_femoris: [thigh.flexion, thigh.abduction, -shin.flexion]
+  vastus_lateralis: [-shin.flexion]
+  vastus_medialis: [-shin.flexion]
+  vastus_intermedius: [-shin.flexion]
+  adductor_longus: [{thigh.flexion: 60}, -thigh.abduction]
+  adductor_brevis: [{thigh.flexion: 55}, -thigh.abduction]
+  adductor_magnus: [{thigh.flexion: -10}, -thigh.abduction]
+  gracilis: [{thigh.flexion: 30}, -thigh.abduction, shin.flexion, -shin.rotation]
+  pectineus: [{thigh.flexion: 80}, -thigh.abduction]
+  biceps_femoris_long: [-thigh.flexion, -thigh.abduction, shin.flexion, shin.rotation]
+  biceps_femoris_short: [shin.flexion, shin.rotation]
+  semitendinosus: [-thigh.flexion, -thigh.abduction, shin.flexion, -shin.rotation]
+  semimembranosus: [-thigh.flexion, -thigh.abduction, shin.flexion, -shin.rotation]
+  popliteus: [-shin.rotation]
+  gastrocnemius_medial: [shin.flexion, -foot.dorsiflexion, foot.inversion]
+  gastrocnemius_lateral: [shin.flexion, -foot.dorsiflexion, foot.inversion]
+  soleus: [-foot.dorsiflexion, foot.inversion]
+  calcaneal_tendon: [-foot.dorsiflexion]
+  tibialis_posterior: [-foot.dorsiflexion, foot.inversion]
+  flexor_digitorum_longus: [-foot.dorsiflexion, foot.inversion, -toes.extension]
+  flexor_hallucis_longus: [-foot.dorsiflexion, foot.inversion, -toes.extension]
+  tibialis_anterior: [foot.dorsiflexion, foot.inversion]
+  extensor_digitorum_longus: [foot.dorsiflexion, -foot.inversion, toes.extension]
+  extensor_hallucis_longus: [foot.dorsiflexion, toes.extension]
+  fibularis_longus: [-foot.dorsiflexion, -foot.inversion]
+  fibularis_brevis: [-foot.dorsiflexion, -foot.inversion]
+  abductor_hallucis: [-toes.extension]
+  flexor_digitorum_brevis: [-toes.extension]
+  little_toe_muscles: [-toes.extension]
+  flexor_hallucis_brevis: [-toes.extension]
+  adductor_hallucis: []
+  interossei_foot: []
+  extensor_hallucis_brevis: [toes.extension]
+  extensor_digitorum_brevis: [toes.extension]
+  plantar_aponeurosis: [-toes.extension]
+  iliotibial_tract: [thigh.abduction]

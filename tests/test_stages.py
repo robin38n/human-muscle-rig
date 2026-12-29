@@ -30,7 +30,7 @@ def run():
     (BUILD / "verify").mkdir(parents=True, exist_ok=True)
     made = shape.made((RIG / "data.yaml").read_text())
     (DIST / "model.json").write_text(made)
-    for name in ("shots", "reference", "reference-lite", "stretch", "holds", "motion", "baked"):
+    for name in ("shots", "reference", "reference-lite", "stretch", "pulls", "holds", "motion", "baked"):
         (BUILD / "verify" / f"{name}.json").write_text("{}")
     write_record_and_sums()
     return {"made": made}
@@ -275,7 +275,7 @@ def test_the_build_runs_again_when_code_that_ran_only_where_a_result_it_took_was
     assert [line for line in lines if "making it" in line or "unchanged" in line] == [
         "build: making it anew (--fresh)",
         "model: making it anew (--fresh)",  # in the process of the build: once in a run with --fresh
-        "build unchanged: reusing its 9 files",
+        f"build unchanged: reusing its {len(stages.FIXTURES) + 2} files",
     ]
 
 

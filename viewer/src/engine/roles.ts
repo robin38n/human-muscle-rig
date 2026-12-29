@@ -16,7 +16,7 @@ export const ROLE_COLORS: Record<Role, Rgb> = {
 
 /**
  * Colours at intensity 0. The activation roles share theirs, so a muscle barely in use looks the same whatever
- * its role, and at the same intensity a stronger role is darker (ADR 11).
+ * its role, and at the same intensity a stronger role is darker (ADR 63).
  */
 export const ROLE_LIGHT: Record<Role, Rgb> = {
   drives: [255, 252, 135],
@@ -65,23 +65,55 @@ const AT_WORK: Record<Role, Stop[]> = {
 };
 
 /**
- * A role's colour at an intensity from 0 to 1: from its light colour to its full one, or `atWork` from the grey of a
- * muscle at rest.
+ * The colours of the work that is worked out (engine/work.ts), the same whatever a muscle does it for: from the grey of
+ * the muscles to the full colour of one that drives. Ordinary movements take a third of what a muscle can do, so most of
+ * the way lies there.
  */
-export function roleColor(role: Role, intensity = 1, atWork = false): Rgb {
-  const stops = (atWork ? AT_WORK : PLAIN)[role];
+const WORK: Stop[] = [
+  [0.04, [150, 152, 158]],
+  [0.1, [204, 170, 146]],
+  [0.3, [242, 172, 108]],
+  [0.6, [246, 134, 44]],
+  [1, ROLE_COLORS.drives],
+];
+
+/** The least work that shows, and the least for which a muscle beneath others is looked for. */
+export const LEAST_WORK = WORK[0][0];
+export const CLEAR_WORK = 0.15;
+
+function along(stops: Stop[], intensity: number): Rgb {
   const next = stops.findIndex(([at]) => at > intensity);
   if (next < 0) return stops.at(-1)![1];
+  if (!next) return stops[0][1];
   const [[from, before], [to, after]] = stops.slice(next - 1);
   return [0, 1, 2].map((i) =>
     Math.round(before[i] + ((after[i] - before[i]) * (intensity - from)) / (to - from)),
   ) as Rgb;
 }
 
+const ramp = (stops: Stop[]) => {
+  const full = stops.at(-1)![0];
+  const list = stops.map(([at, color]) => `rgb(${color.join(" ")}) ${(100 * at) / full}%`);
+  return `linear-gradient(to right, ${list.join(", ")})`;
+};
+
+/** The colour of a muscle that works at this share of what it can do. */
+export const workColor = (share: number): Rgb => along(WORK, share);
+
+/** Its colours from left to right, for the legend. */
+export const workRamp = (): string => ramp(WORK);
+
+/**
+ * A role's colour at an intensity from 0 to 1: from its light colour to its full one, or `atWork` from the grey of a
+ * muscle at rest.
+ */
+export function roleColor(role: Role, intensity = 1, atWork = false): Rgb {
+  return along((atWork ? AT_WORK : PLAIN)[role], intensity);
+}
+
 /** A role's colours `atWork` from left to right, for the legend. */
 export function atWorkRamp(role: Role): string {
-  const stops = AT_WORK[role].map(([at, color]) => `rgb(${color.join(" ")}) ${(100 * at) / AT_WORK[role].at(-1)![0]}%`);
-  return `linear-gradient(to right, ${stops.join(", ")})`;
+  return ramp(AT_WORK[role]);
 }
 
 /** Cells of one role: a list, each at intensity 1, or each cell with its intensity. */

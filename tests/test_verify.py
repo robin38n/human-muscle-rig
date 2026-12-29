@@ -117,7 +117,7 @@ def test_the_view_of_a_shot_counts_the_pixels_a_role_covers_and_what_hides_it():
 def bent_path():
     """On the chain of tiny_model: a path from below the middle joint to a point beside it, near the axis it bends
     about, where the side the path passes on turns square to its plane as the joint bends: the old rule flipped the
-    wrap to the long way round at once there, 50 % longer (ADR 11)."""
+    wrap to the long way round at once there, 50 % longer (ADR 63)."""
     sk = chain_skeleton()
     return sk, stretch._with_wraps(sk, [(0, np.array([0.0, 0.1, -0.02])), (1, np.array([0.03, 0.32, -0.015]))])
 

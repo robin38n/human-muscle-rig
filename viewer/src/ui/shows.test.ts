@@ -61,6 +61,7 @@ describe.skipIf(!meta)("the deep muscles", () => {
     const { v } = viewer(meta!);
     v.selectPose("squat_bottom");
     expect(legend(v)).not.toContain("Beneath");
+    v.setUseGiven(true);
     v.setUseShown(true);
     expect(legend(v)).toMatch(/Beneath the surface: [^.]*Transversus abdominis[^.]*\.(.|\n)*Show/);
     expect(legend(v)).not.toContain("Erector"); // the fascia over it has its colour
