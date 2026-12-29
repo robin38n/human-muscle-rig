@@ -290,3 +290,22 @@ def test_the_return_leg_does_not_change_load_or_turn_the_forearm_instead_of_exte
     assert prove._beyond(start, places) is None
     places.update({4: after((90, 0)), 5: after((80, 0))})
     assert prove._beyond(start, places) is places[4]
+
+
+def test_a_small_muscle_cannot_hide_behind_the_surface_area_of_a_large_one():
+    from pipeline.tissue import prove
+
+    P = np.zeros((101, 3))
+    Q = P.copy()
+    Q[0, 0] = 4 * prove.SURFACE
+    Q[-1, 0] = 2 * prove.SURFACE
+    force = {"bone": np.array([0, 0, 1])}
+    args = ["large", "small"], [0, 100, 101], P, Q, np.ones(101)
+    row = prove._compare(*args, force, force, (prove.SURFACE, prove.REACTION))
+    assert not row["holds"]
+    assert row["surface of"] == "small"
+    assert row["surface"] == (2 * prove.SURFACE, 4 * prove.SURFACE)
+    assert row["muscles"]["large"][0] == 0
+    Q[-1, 0] = prove.SURFACE
+    assert prove._compare(*args, force, force, (prove.SURFACE, prove.REACTION))["holds"]
+    assert not prove._compare(*args, force, {}, (prove.SURFACE, prove.REACTION))["holds"]

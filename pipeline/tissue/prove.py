@@ -59,6 +59,26 @@ def _beyond(place, found):
     return source
 
 
+def _compare(names, start, P, Q, area, force, pushed, limit):
+    bones = sorted(set(force) & set(pushed))
+    size = sum(np.linalg.norm(force[b]) for b in bones)
+    if not size or not np.isfinite(size):
+        return {"holds": False, "why": "no finite nonzero reference for the reactions"}
+    differ = float(sum(np.linalg.norm(force[b] - pushed[b]) for b in bones) / size)
+    if not np.isfinite(differ) or not np.isfinite(P - Q).all():
+        return {"holds": False, "why": "non-finite difference in positions or reactions"}
+    by_name = {n: forms.off(P[a:b], Q[a:b], area[a:b]) for n, a, b in zip(names, start, start[1:])}
+    worst = max(names, key=lambda n: by_name[n][0])
+    most = by_name[worst][0], max(d[1] for d in by_name.values())
+    return {
+        "surface": most,
+        "surface of": worst,
+        "muscles": by_name,
+        "reactions": differ,
+        "holds": most[0] <= limit[0] and differ <= limit[1],
+    }
+
+
 def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", "wider", "finer")):
     own, found = solve.kept_places(name)
     place = tuple(map(float, angles)), "reference"
@@ -78,13 +98,12 @@ def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", 
             out[key] = {"holds": False, "why": why}
         else:
             Q, _, pushed = _like(other, own.names, came)
-            most, bones = forms.off(P, Q, area), sorted(set(force) & set(pushed))
-            size = sum(np.linalg.norm(force[b]) for b in bones)
-            differ = sum(np.linalg.norm(force[b] - pushed[b]) for b in bones) / size
-            out[key] = {"surface": most, "reactions": differ, "holds": most[0] <= limit[0] and differ <= limit[1]}
+            out[key] = _compare(own.names, own.system.start, P, Q, area, force, pushed, limit)
         row = out[key]
-        said = row.get("why") or (f"surface {row['surface'][0] * 1e3:.3f} mm (95 %), {row['surface'][1] * 1e3:.2f} at "
-                                  f"most, forces {row['reactions'] * 100:.2f} %")  # fmt: skip
+        said = row.get("why") or (
+            f"{row['surface of']} {row['surface'][0] * 1e3:.3f} mm (95 %), "
+            f"{row['surface'][1] * 1e3:.2f} at most, forces {row['reactions'] * 100:.2f} %"
+        )
         log(f"  {label} {key:9s} {said} {'holds' if row['holds'] else 'FAILS'}")
 
     if "steps" in what:
