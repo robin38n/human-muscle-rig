@@ -1,20 +1,15 @@
-"""The judge of the colours a palette paints on a model's outside (ADR 19) and of the outlines inside a structure
-(ADR 23)."""
-
 import numpy as np
 
 from .. import catalog, meshops
 from ..patches import OUTLINE, OUTLINE_SHARE, Faces, Lattice, _ids, _outside, _structures, _weld
 from ..patches import load as load_patches
 
-ISLAND = 4e-4  # square metres: a region of one colour in a structure smaller than this is an island
-ALIKE = 0.02  # colours less than this apart in OKLab read as one
-STRAY = 0.006  # metres: an outline is judged against itself averaged along its length with a Gaussian this wide
+ISLAND = 4e-4
+ALIKE = 0.02
+STRAY = 0.006
 
 
 def _owners_of_cells(model_, entries):
-    """The structures that are judged, their patch cells counted as theirs: (ids, sorted; per palette cell the index of
-    the one it belongs to, else -1)."""
     by_id = _structures(model_)
     owner = {i.cell: i.id for i in model_.instances if i.structure.layer != "bones"}
     for entry in entries:
@@ -29,7 +24,6 @@ def _owners_of_cells(model_, entries):
 
 
 def oklab(rgb):
-    """OKLab of sRGB colours (..., 3), 0 to 255."""
     c = np.asarray(rgb, np.float64) / 255
     linear = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
     lms = linear @ np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566],
@@ -40,14 +34,6 @@ def oklab(rgb):
 
 
 class Regions:
-    """The colours a palette paints on a model's outside, judged structure by structure (ADR 19).
-
-    A structure's faces are those of its cell and of its patches; the outside is, on the full model, the faces
-    within OUTSIDE of the free space around the body's solid, as the patches take them, on the lighter one every face.
-    Faces of one structure on the outside, joined across an edge and alike in colour (ALIKE), form a region. Faces in
-    the order of `rays.joined`.
-    """
-
     def __init__(self, model_, variant, lattice=None, entries=None):
         entries = load_patches() if entries is None else entries
         self.names, structure_of = _owners_of_cells(model_, entries)
@@ -58,7 +44,7 @@ class Regions:
             structure = structure_of[cell]
             counts = np.bincount(np.unique(np.c_[structure, cell][structure >= 0], axis=0)[:, 0],
                                  minlength=len(self.names))  # fmt: skip
-            several = (structure >= 0) & (counts[np.maximum(structure, 0)] > 1)  # with patches here: judged
+            several = (structure >= 0) & (counts[np.maximum(structure, 0)] > 1)
             surface = Faces.of(V, F, _weld(V, F)[1])
             if variant == "full" and several.any():
                 lattice = Lattice.load() if lattice is None else lattice
@@ -82,13 +68,6 @@ class Regions:
         self.kernels, self.judged = {}, {}
 
     def judge(self, colours):
-        """{structure id: (islands [(area, faces)], faces that stick out)} of the structures whose outside shows
-        more than one colour; colours: sRGB of every palette cell (cells, 3).
-
-        An island is a region under ISLAND that borders another colour of its structure. A face sticks out when its
-        colour covers less than OUTLINE_SHARE of its structure around it, weighted by a Gaussian of OUTLINE on the
-        faces' centres: the tip of a tooth or a spot narrower than about twice OUTLINE.
-        """
         lab = oklab(colours)
         out = {}
         for s, cells in self.cells.items():
@@ -120,7 +99,6 @@ class Regions:
 
 
 def _alike(lab):
-    """A class per colour, colours less than ALIKE apart (and those alike to them) in one, numbered as they come."""
     klass = list(range(len(lab)))
     for x in range(len(lab)):
         for y in range(x):
@@ -132,13 +110,6 @@ def _alike(lab):
 
 
 def outlines(model_, variant, lattice=None, entries=None):
-    """How far the outlines inside each structure stray from a smooth line (ADR 23): every border between two
-    cells of one structure on the outside (as `Regions` takes it: a patch and its covering, or two patches) as paths
-    through its vertices, split where three cells meet, sampled every millimetre. A sample strays by its distance from
-    its path averaged along itself with a Gaussian of STRAY (`_stray`); within STRAY of a junction, where an outline
-    turns, it is not judged. Returns {structure id: (strays (m), samples)};
-    a millimetre of outline per sample. Steps of the triangles a border follows and spikes stray by a good part of their
-    height, a smooth bend of radius r by about STRAY² / 2r, 2 mm at the corner of a small patch."""
     entries = load_patches() if entries is None else entries
     names, structure_of = _owners_of_cells(model_, entries)
     found = {}
@@ -160,7 +131,6 @@ def outlines(model_, variant, lattice=None, entries=None):
         for s in np.unique(owners):
             for path, closed, junctions in _paths(edges[owners == s]):
                 samples, stray = _stray(U[path], closed)
-                # where three cells meet an outline turns: the STRAY next to such a junction is not judged
                 along = np.arange(len(samples)) * 0.001
                 keep = ~((junctions[0] & (along < STRAY)) | (junctions[1] & (along[-1] - along < STRAY)))
                 old = found.get(names[s], (np.zeros(0), np.zeros((0, 3))))
@@ -169,8 +139,6 @@ def outlines(model_, variant, lattice=None, entries=None):
 
 
 def _paths(edges):
-    """[(vertices, closed, ends)] of the paths the edges (pairs of vertices) make, split at vertices with other than
-    two; `ends` tells for the first and the last vertex whether it is a junction (three edges or more)."""
     graph = {}
     for x, y in edges.tolist():
         graph.setdefault(x, []).append(y)
@@ -193,7 +161,7 @@ def _paths(edges):
             for w in graph[v]:
                 if frozenset((v, w)) not in used:
                     out.append(walk(v, w))
-    for v in graph:  # what is left are loops
+    for v in graph:
         for w in graph[v]:
             if frozenset((v, w)) not in used:
                 out.append(walk(v, w))
@@ -202,8 +170,6 @@ def _paths(edges):
 
 
 def _stray(P, closed, step=0.001):
-    """The path resampled every `step` and how far each sample lies from the path averaged along itself with a
-    Gaussian of STRAY (ends point-mirrored, so that a straight path stays itself): (samples, strays)."""
     ring = np.r_[P, P[:1]] if closed else P
     s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(ring, axis=0), axis=1))]
     if s[-1] < step:
@@ -221,7 +187,6 @@ def _stray(P, closed, step=0.001):
         R = np.r_[2 * Q[0] - Q[pad:0:-1], Q, 2 * Q[-1] - Q[-2 : -pad - 2 : -1]]
         R = np.r_[np.repeat(R[:1], half - pad, 0), R, np.repeat(R[-1:], half - pad, 0)]
     S = np.stack([np.convolve(R[:, k], kernel, mode="valid") for k in range(3)], axis=1)
-    # distance of every sample from the averaged polyline, over its segments within the kernel's reach
     A, B = (S, np.roll(S, -1, axis=0)) if closed else (S[:-1], S[1:])
     best = np.full(n, np.inf)
     for k in range(-half, half + 1):

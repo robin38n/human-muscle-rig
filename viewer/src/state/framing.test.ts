@@ -4,7 +4,6 @@ import type { Meta, Vec3 } from "../engine/meta";
 import { type Sight, axesOf, seen } from "../engine/sight";
 import { examples, meta, running, stubBrowser, surfaces, viewer } from "./harness";
 
-// What the view keeps in the picture (framing.ts), with the figure the metadata describes on stages of several shapes.
 stubBrowser();
 
 const STAGES: [name: string, size: [number, number]][] = [
@@ -15,14 +14,13 @@ const STAGES: [name: string, size: [number, number]][] = [
 ];
 
 describe.skipIf(!meta)("the figure in the picture", () => {
-  if (!meta) return; // the body of a skipped block runs too
+  if (!meta) return;
   const m = meta;
   const poses = Object.keys(m.poses);
   const framed = (size: [number, number] = [1080, 900], more: Parameters<typeof viewer>[3] = {}) => {
     const setups = new Map(Object.keys(m.setups).map((name) => [name, new THREE.Group()]));
     return viewer(m, "full", setups, { size, ...more });
   };
-  /** The place on the body in the middle of the picture, and how far off the nearest bone is, in halves of the pane. */
   const nearest = ({ v, view }: ReturnType<typeof framed>, sight: Sight = view.sight) => {
     const lens = view.lens();
     const line = new THREE.Line3();
@@ -81,7 +79,7 @@ describe.skipIf(!meta)("the figure in the picture", () => {
       expect([Math.abs(x - 0.6) > 0.05, whole()]).toEqual([true, true]);
 
       const at = view.project(points);
-      v.navigate({ kind: "orbit", left: 0.01, up: 0 }, false); // no jump as the turn begins at the edge of the picture
+      v.navigate({ kind: "orbit", left: 0.01, up: 0 }, false);
       view.project(points).forEach((p, i) => expect(Math.hypot(p[0] - at[i][0], p[1] - at[i][1])).toBeLessThan(8));
       for (let i = 0; i < 24; i++) {
         v.navigate({ kind: "orbit", left: THREE.MathUtils.degToRad(15), up: i < 12 ? 0.05 : -0.05 }, false);
@@ -115,7 +113,7 @@ describe.skipIf(!meta)("the figure in the picture", () => {
   });
 
   it("shows one before a wall from beside it, and through the wall where the view is taken behind that", () => {
-    const wall = { ...m.setups.wall.props![0], at: [0, 1.2, 0.8] as Vec3 }; // before the figure, which else leans on it
+    const wall = { ...m.setups.wall.props![0], at: [0, 1.2, 0.8] as Vec3 };
     const own: Meta = { ...m, setups: { wall: { ...m.setups.wall, props: [wall] } } };
     const { v, view } = viewer(own, "full", new Map([["wall", new THREE.Group()]]));
     const hidden = () => v.figure.hiddenFrom(axesOf(view.sight).out);
@@ -128,9 +126,9 @@ describe.skipIf(!meta)("the figure in the picture", () => {
     vi.spyOn(full!, "cell").mockImplementation(() =>
       v.figure.setups.get("wall")!.visible ? null : m.structures[0].cell,
     );
-    v.click(0, 0); // the pointer reaches through it
+    v.click(0, 0);
     expect(v.highlight.size).toBe(1);
-    v.setUiVisible(false); // the pictures of the checks show what is there
+    v.setUiVisible(false);
     expect(seenOf()).toBe(1);
   });
 
@@ -172,7 +170,6 @@ describe.skipIf(!meta)("the figure in the picture", () => {
   });
 
   describe("looked at closely", () => {
-    /** Close to a joint, in the middle of the picture. */
     const closeTo = (joint: string) => {
       const w = framed();
       const at = w.v.figure.world().position[w.v.figure.rig.index.get(joint)!];
@@ -212,7 +209,7 @@ describe.skipIf(!meta)("the figure in the picture", () => {
       void v.selectClip("turn");
       frame(20, 60);
       const { x, y, z } = v.figure.world().position[v.figure.rig.index.get("head")!];
-      const [position, target] = [1, -0.4].map((far) => [x, y, z + far] as Vec3); // it looks past the head, at the wall
+      const [position, target] = [1, -0.4].map((far) => [x, y, z + far] as Vec3);
       void v.setState({ camera: { type: "perspective", position, target, fov: 35 } });
       v.navigate({ kind: "zoom", factor: 0.99 }, false);
       v.navigate({ kind: "orbit", left: 1.3, up: 0 }, false);
@@ -237,41 +234,41 @@ describe.skipIf(!meta)("the figure in the picture", () => {
           expect(nearest(w)).toBeLessThan(0.95);
         }
       for (let i = 0; i < 30; i++) {
-        w.v.navigate({ kind: "zoom", factor: 1.3, at: { x: 20, y: 20 } }, false); // into the empty corner
-        expect(nearest(w)).toBeLessThan(1.5); // a bone or the flesh round it
+        w.v.navigate({ kind: "zoom", factor: 1.3, at: { x: 20, y: 20 } }, false);
+        expect(nearest(w)).toBeLessThan(1.5);
       }
       expect(w.view.sight.span).toBeLessThan(0.2);
       for (let i = 0; i < 40; i++) w.v.navigate({ kind: "zoom", factor: 0.8, at: { x: 1000, y: 800 } }, false);
-      expect(w.whole()).toBe(true); // out again: all of it
+      expect(w.whole()).toBe(true);
     });
 
     it("finds the body again from any camera a state has set, once it is moved by hand", () => {
       const w = framed();
       const { v } = w;
-      let seed = 7; // as good as chance, and the same in every run
+      let seed = 7;
       const some = (most: number) => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 2 * most;
       const cameras = v.figure.limbs().map(({ from }) => {
-        const position = from.toArray().map((x) => x + some(0.3)) as Vec3; // close to the body or in it, looking anywhere
+        const position = from.toArray().map((x) => x + some(0.3)) as Vec3;
         return [position, position.map((x) => x + some(2)) as Vec3];
       });
       const within: Vec3[] = [[-0.065, 0.905, 0.227], [-0.127, 1.521, 2.247]]; // prettier-ignore
       for (const [position, target] of [within, ...cameras]) {
         v.setState({ camera: { type: "perspective", position, target, fov: 35 } });
         v.navigate({ kind: "pan", right: 1, up: 0, unit: "pixel" }, false);
-        expect(nearest(w), `${position} to ${target}`).toBeLessThan(5); // a bone, or the flesh round one this close
+        expect(nearest(w), `${position} to ${target}`).toBeLessThan(5);
       }
     });
 
     it("gives way at the edge of the picture as far as it is pulled, also close before the camera", () => {
       const { v, view } = framed();
       const hand = v.figure.world().position[v.figure.rig.index.get("hand_l")!].clone();
-      const [position, target] = [0.4, -2.6].map((z) => [hand.x, hand.y, hand.z + z] as Vec3); // past the hand, at the wall
+      const [position, target] = [0.4, -2.6].map((z) => [hand.x, hand.y, hand.z + z] as Vec3);
       v.setState({ camera: { type: "perspective", position, target, fov: 35 } });
       let last = 0;
       for (let i = 0; i < 30; i++) {
         v.navigate({ kind: "pan", right: 40, up: 0, unit: "pixel" }, false);
         const [at] = seen([hand], view.sight, view.lens());
-        expect(at![0]).toBeLessThan(last + 0.05); // to the left, and never back to the middle at one go
+        expect(at![0]).toBeLessThan(last + 0.05);
         last = at![0];
       }
       expect(last).toBeGreaterThan(-1.2);
@@ -280,7 +277,7 @@ describe.skipIf(!meta)("the figure in the picture", () => {
     it("never steps back as it comes closer, however close it is", () => {
       const { v, view } = framed();
       const camera = () => new THREE.Vector3(...view.camera().position);
-      let seed = 3; // as good as chance, and the same in every run
+      let seed = 3;
       const some = (from: number, to: number) =>
         from + (to - from) * ((seed = (seed * 16807) % 2147483647) / 2147483647);
       for (const pose of ["stand", "squat_bottom", "plank"]) {
@@ -306,13 +303,12 @@ describe.skipIf(!meta)("the figure in the picture", () => {
       const { out } = axesOf(view.sight);
       expect(Math.abs(head.clone().sub(view.sight.target).dot(out))).toBeLessThan(0.15);
       const [after] = view.project([head]);
-      expect(Math.hypot(after[0] - x, after[1] - y)).toBeLessThan(12); // and it stays under the pointer
+      expect(Math.hypot(after[0] - x, after[1] - y)).toBeLessThan(12);
     });
   });
 
   describe("come close to by name", () => {
     const cell = m.structures[0].cell;
-    /** Close to a part as large from every side, of which `seen` tells how much is seen from a direction. */
     const close = (seen: (out: THREE.Vector3) => number, before = (_: ReturnType<typeof framed>["v"]) => {}) => {
       const w = framed();
       const corners = [-0.05, 0.05].map((x) => new THREE.Vector3(x, 1.2 + x, x));
@@ -334,7 +330,7 @@ describe.skipIf(!meta)("the figure in the picture", () => {
       const { turned, kept, v } = close(behind);
       expect([turned, kept]).toEqual([135, true]);
       expect(v.viewNote).toMatchObject({ text: "viewFrom", side: "sideBackLeft" });
-      expect(close(({ x }) => 100 * Math.max(-x, 0)).turned).toBe(-90); // the shorter way round
+      expect(close(({ x }) => 100 * Math.max(-x, 0)).turned).toBe(-90);
     });
 
     it("stays where half of the most is seen already, or nothing from any side", () => {
@@ -348,7 +344,7 @@ describe.skipIf(!meta)("the figure in the picture", () => {
       const above = (v: ReturnType<typeof framed>["v"]) => v.navigate({ kind: "preset", preset: "top" });
       const { turned, elevation } = close(behind, above);
       expect([Math.abs(turned), elevation]).toEqual([135, expect.closeTo(30)]);
-      expect(close(({ y }) => 100 * y, above).elevation).toBeGreaterThan(89); // it is seen from there
+      expect(close(({ y }) => 100 * y, above).elevation).toBeGreaterThan(89);
     });
 
     it("keeps the side for what is pointed at, from pose to pose the one it turned to", () => {
@@ -364,7 +360,6 @@ describe.skipIf(!meta)("the figure in the picture", () => {
   });
 
   describe("gone back to", () => {
-    /** With its frames drawn; `rest`: until the view has come to a stand, and stood a while. */
     const live = () => {
       const w = framed();
       const frame = running(w);
@@ -393,7 +388,7 @@ describe.skipIf(!meta)("the figure in the picture", () => {
       for (const was of views.reverse()) {
         expect(v.goesBack).toBe(true);
         v.navigate({ kind: "previous" });
-        expect(view.shown).not.toBe(view.sight); // it glides
+        expect(view.shown).not.toBe(view.sight);
         rest();
         const { azimuth, elevation, span, target } = view.shown;
         const off = [azimuth - was.azimuth, elevation - was.elevation].map((angle) => Math.abs(radToDeg(angle)));
@@ -420,7 +415,7 @@ describe.skipIf(!meta)("the figure in the picture", () => {
       v.navigate({ kind: "previous" });
       rest();
       const [at] = seen([shin()], view.sight, view.lens());
-      expect(Math.hypot(at![0] * view.lens().aspect, at![1])).toBeLessThan(0.1); // in halves of the picture's height
+      expect(Math.hypot(at![0] * view.lens().aspect, at![1])).toBeLessThan(0.1);
       expect(view.sight).toMatchObject({ azimuth: expect.closeTo(close.azimuth), span: expect.closeTo(close.span) });
 
       v.navigate({ kind: "frame" });
@@ -438,7 +433,7 @@ describe.skipIf(!meta)("the figure in the picture", () => {
     it("is none that a pose, a clip or a window left, nor one from before the other side or a state", () => {
       const { v, view, canvas, rest } = live();
       const window = () => (Object.assign(canvas, { clientWidth: 500 }), view.resize());
-      const same = () => v.navigate({ kind: "reset" }); // it is reset already
+      const same = () => v.navigate({ kind: "reset" });
       for (const change of [same, () => v.selectPose("plank"), () => void v.selectClip("turn"), window]) {
         change();
         rest();

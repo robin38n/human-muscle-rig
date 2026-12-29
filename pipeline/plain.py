@@ -1,8 +1,3 @@
-"""The head without a face (ADR 45): a lay figure's head on the same skeleton, in place of what makes the face
-(`face` in catalog/structures.yaml, catalog.of_a_face). It is the smooth form of the lighter model's head
-(generate.head), closed, with weights from what lies under it.
-"""
-
 import pickle
 
 import numpy as np
@@ -14,14 +9,13 @@ from . import catalog, closed, kept, lite, meshops, model, parallel, rays, shade
 from .paths import BODY, BUILD, build_of
 
 TRIANGLES = 3600
-UNDER = 0.007  # metres beneath the surface at which its weights are looked for
-BENEATH = 16  # they are the mean of those of the full model's vertices this many nearest to there
-FAR_SHADE = 0.06  # metres over which what stands over it still shades it
-LIGHT = 0.4  # how bright its darkest place is, of the palette's range
+UNDER = 0.007
+BENEATH = 16
+FAR_SHADE = 0.06
+LIGHT = 0.4
 
 
 def build(log=print, body=BODY):
-    """The head of a body as a model.Model with the one layer `head`, kept while what it was made with stands."""
     stored = build_of(body) / "head.pkl"
     kept.apart("head", "plain._store", [stored], log, body)
     return pickle.loads(stored.read_bytes())
@@ -32,8 +26,7 @@ def _store():
 
 
 def _form(grid, mask):
-    """The surface of a solid on the right half of the lattice, both sides, smoothed as the head is and decimated."""
-    room = 8  # voxels round it, but at the midline, for the smoothing and so that the surface closes
+    room = 8
     mask = np.pad(mask, ((room, 0), (room, room), (room, room)))
     grid = voxel.Grid(tuple(int(lo) - room for lo in grid.lo), mask.shape, grid.h)
     everywhere = (tuple(slice(0, n) for n in mask.shape), np.ones(mask.shape, np.float32), lite.SMOOTH_HEAD)
@@ -44,8 +37,6 @@ def _form(grid, mask):
 
 
 def _diffuse(V, F, values, width):
-    """Blend vertex values along the surface. One implicit step of heat diffusion, with diffusion length `width` in
-    metres. In two dimensions the mean squared travel of a random walk in one step is the mean squared edge length."""
     i, j = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2).T
     distance2 = np.sum((V[i] - V[j]) ** 2, axis=1)
     rates = (width**2 / np.bincount(i))[i] / np.maximum(distance2, 1e-12)
@@ -54,7 +45,6 @@ def _diffuse(V, F, values, width):
 
 
 def _weights(V, F, N, mirror, m):
-    """Those of the full model's vertices beneath, blended along the surface, over a wider band near the shoulder."""
     skeleton = m.skeleton
     layers = list(m.layers.values())
     P = np.concatenate([la.V for la in layers]).astype(np.float64)
@@ -80,7 +70,6 @@ def _weights(V, F, N, mirror, m):
 
 
 def _made(body, m):
-    """The head on the skeleton of the full model `m`."""
     head = next(s for s in catalog.load() if s.id == "head")
     V, F = _form(*body.solids["head"])
     N, mirror = meshops.vertex_normals(V, F), closed.mirror_map(V)
@@ -91,7 +80,7 @@ def _made(body, m):
     gone = {i.cell for i in m.instances if i.structure.id in catalog.of_a_face()}
     points, *_, faces = rays.joined(m)
     cells = np.concatenate([la.cell for la in m.layers.values()])
-    faces = faces[~np.isin(cells[faces[:, 0]], list(gone))]  # the neck shades it, not the face it stands for
+    faces = faces[~np.isin(cells[faces[:, 0]], list(gone))]
     around = meshops.triangle_tree(np.concatenate([V, points]), np.concatenate([F, faces + len(V)]))
     shown = (LIGHT + (1 - LIGHT) * shade.among(V, N, around, FAR_SHADE, 96)).astype(np.float32)
     cell = np.full(len(V), head.cell, np.uint16)

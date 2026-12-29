@@ -16,12 +16,12 @@ describe("what a lying figure rests on", () => {
       [1, 0],
       [1, 1],
       [0, 1],
-    ]); // counterclockwise
+    ]);
     expect(tipOver(corners, [0.5, 0.5])).toBeNull();
-    const edge = tipOver(corners, [0.5, -1])!; // beyond an edge: over the edge
+    const edge = tipOver(corners, [0.5, -1])!;
     expect(edge.at).toEqual([0.5, 0]);
     expect(Math.abs(edge.along![0])).toBe(1);
-    expect(tipOver(corners, [2, -1])).toEqual({ at: [1, 0], along: null }); // beyond a corner: over the corner
+    expect(tipOver(corners, [2, -1])).toEqual({ at: [1, 0], along: null });
     const line = hull2([
       [0, 0],
       [2, 0],

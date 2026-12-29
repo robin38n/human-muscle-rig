@@ -1,21 +1,15 @@
-"""The muscles that the poses and clips of motion files use (ADR 63): `use`, each by its role with its intensity, and
-for a clip `effort`, how hard each works as it goes on, in percent at even steps from its first frame to its last."""
-
 from . import tables
 from .paths import RIG
 
-LAYERS = ("muscles", "shell")  # where muscles are; shell: the lighter model's hands
+LAYERS = ("muscles", "shell")
 SIDES = ("_r", "_l")
 
 
 def sides(name, ids):
-    """The structure ids that a name in a motion file stands for: itself, or without its side both; none where `ids` has
-    neither."""
     return [name] if name in ids else [name + side for side in SIDES if name + side in ids]
 
 
 def twins(values):
-    """{structure id: value} as a motion file writes it: under one name where both sides have the same value."""
     out = {}
     for sid, value in values.items():
         name = sid[:-2] if sid.endswith(SIDES) else sid
@@ -24,8 +18,6 @@ def twins(values):
 
 
 def check(data, instances):
-    """Raise a ValueError where a pose or clip of a motion file names in `use` what is no muscle of these instances or
-    one muscle twice, or in `effort` one that it does not use."""
     ids = {i.id for i in instances if i.structure.layer in LAYERS}
     for section in ("poses", "clips"):
         for name, spec in data[section].items():
@@ -43,9 +35,6 @@ def check(data, instances):
 
 
 def example(clip, path=RIG / "effort.yaml"):
-    """`use` and `effort` of an example clip as its motion file has them, from its entry of the metadata; {} where
-    rig/effort.yaml has none of it. The file gives each muscle's work in percent of its own hardest moment, which is
-    its intensity in `use`."""
     spec = tables.read(path)
     if (work := spec["clips"].get(clip["name"])) is None:
         return {}

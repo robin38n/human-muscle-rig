@@ -1,6 +1,3 @@
-// Render every shot of build/verify/shots.json with the web viewer: those of the full model, then the lighter
-// model's (`lite` in the file), which the viewer shows with its switch. Unchanged shots are kept by content key.
-// Usage: node tools/viewer-shots.mjs [--out build/renders/web] [--only prefix] [--fresh]
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -24,7 +21,7 @@ const groups = [
   ["lite", fixture.lite ?? []],
 ];
 const library = process.env.VIEWER_LIBRARY;
-process.env.VIEWER_LIBRARY = ""; // the examples only: what changes in a library leaves every shot as it is
+process.env.VIEWER_LIBRARY = "";
 
 const examples = { pose: new Set(Object.keys(meta.poses)), clip: new Set(meta.clips.map((clip) => clip.name)) };
 for (const shot of groups.flatMap(([, shots]) => shots)) {
@@ -131,7 +128,7 @@ if (todo.length > 0) {
             hmr.setVariant(variant);
             hmr.setMode(shot.mode, opacity);
             hmr.setHighlight(shot.highlightCells);
-            hmr.setRoles(shot.roles ?? {}); // structure ids with their intensity, by role
+            hmr.setRoles(shot.roles ?? {});
             await hmr.setPose({ clip: shot.clip, time: shot.time, pose: shot.pose });
             hmr.setView({ ...shot.view, center: shot.frame.center, height: shot.frame.height });
             hmr.render();
@@ -150,7 +147,7 @@ if (todo.length > 0) {
     await session.close();
     if (library === undefined) delete process.env.VIEWER_LIBRARY;
     else process.env.VIEWER_LIBRARY = library;
-    syncAssets(); // a viewer that `pnpm viewer` serves beside this has its library again
+    syncAssets();
   }
 }
 
@@ -158,6 +155,5 @@ if (errors.length) {
   console.error(errors.join("\n"));
   process.exit(1);
 }
-// Stamp shots only after the whole batch succeeded with no page/console errors
 for (const { stamp, key } of rendered) writeFileSync(stamp, key);
 console.log(`${planned.length} shots (${todo.length} rendered, ${kept} unchanged)`);

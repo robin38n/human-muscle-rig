@@ -1,8 +1,6 @@
-// Three steps of laid.Fit._pulled, number by number instead of array by array, each in NumPy's order and precision.
 #include <math.h>
 #include <stdint.h>
 
-// way: (n, poses, 3), what each spring spans in each pose; becomes how it pulls (laid.Fit._sprung)
 void sprung(int64_t n, int64_t poses, const double *length, const double *cost, const double *shorter, double *way) {
     for (int64_t i = 0; i < n; i++)
         for (int64_t p = 0; p < poses; p++, way += 3) {
@@ -13,7 +11,6 @@ void sprung(int64_t n, int64_t poses, const double *length, const double *cost, 
         }
 }
 
-// x: (points, poses, 3); out: (n, poses, 3), across each face twice its area (laid.Sheet.thickness)
 void crossed(int64_t n, int64_t poses, const int64_t *F, const double *x, double *out) {
     for (int64_t f = 0; f < n; f++, F += 3) {
         const double *a = x + 3 * poses * F[0], *b = x + 3 * poses * F[1], *c = x + 3 * poses * F[2];
@@ -25,9 +22,6 @@ void crossed(int64_t n, int64_t poses, const int64_t *F, const double *x, double
     }
 }
 
-// at: (n, poses, 3), where each spot is in each pose; becomes how what lies beneath pushes it (laid.Fit._pressed). The
-// distance to that and its slope are read off `fields` (poses, *shape) along x between the corners of a cell, then along
-// y, then along z (laid.Beneath)
 void pressed(int64_t n, int64_t poses, const float *fields, const int64_t *shape, const int64_t *lo, double h,
              double spacing, const double *least, const double *most, const double *shares, const uint8_t *inner,
              double sink, double lift, double *at) {

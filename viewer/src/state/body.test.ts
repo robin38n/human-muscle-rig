@@ -4,14 +4,12 @@ import type { Mark } from "../debug";
 import type { FigureParts } from "./figure.svelte";
 import { cellOf, colour, examples, meta, pair, stubBrowser, surfaces } from "./harness";
 
-// Another body in the place of the one shown (Viewer.setBody), on the page as it stands.
 stubBrowser();
 
 describe.skipIf(!meta)("another body", () => {
   const m = meta!;
   const RED = [214, 48, 38];
 
-  // a load that ends when told to
   function held() {
     let end!: (error?: Error) => void;
     const load = (parts: FigureParts) =>
@@ -35,7 +33,7 @@ describe.skipIf(!meta)("another body", () => {
     expect(v.state().camera).toEqual(camera);
     v.render();
     expect(his.touched.drawn.at(-1)).toMatchObject({ pane: 0, figures: [], others: ["full"] });
-    hers.hits.full = cell; // a click asks her picker
+    hers.hits.full = cell;
     v.click(0, 0);
     expect([[...v.highlight], hers.picks]).toEqual([[], [["full"]]]);
   });
@@ -77,7 +75,7 @@ describe.skipIf(!meta)("another body", () => {
   it("is loaded once, kept, and brought beside the other as well", async () => {
     const { his, hers, openOther } = pair(m);
     const { v } = his;
-    v.expectOther(); // as its choice opens
+    v.expectOther();
     await v.setBody("female");
     const [her, { parent }] = [v.figure, hers.figures.full.scene];
     await v.setBody("male");
@@ -89,7 +87,7 @@ describe.skipIf(!meta)("another body", () => {
     expect(his.touched.drawn.slice(-2).map((d) => [d.figures, d.others])).toEqual([
       [["full"], []],
       [[], ["full"]],
-    ]); // he first // prettier-ignore
+    ]); // prettier-ignore
     expect([v.figure, v.beside?.body, openOther.mock.calls.length]).toEqual([her, "male", 1]);
   });
 
@@ -98,10 +96,10 @@ describe.skipIf(!meta)("another body", () => {
     const { his, openOther } = pair(m, load);
     const { v } = his;
     const change = v.setBody("female");
-    await v.setBody("male"); // no longer wanted
+    await v.setBody("male");
     expect(v.coming).toBeNull();
     const again = v.setBody("female");
-    v.cancelLoad(); // the cross of the wait's bar
+    v.cancelLoad();
     const compared = v.setCompareBodies(true);
     end();
     await Promise.all([change, again, compared]);
@@ -120,7 +118,7 @@ describe.skipIf(!meta)("another body", () => {
     v.render();
     expect([v.figure.body, v.compare]).toEqual(["male", true]);
     expect(his.touched.drawn.slice(-2).map((d) => [d.figures, d.others])).toEqual([[["full"], []], [["lite"], []]]); // prettier-ignore
-    await v.setBody("male"); // the one shown: nothing changes
+    await v.setBody("male");
     expect(v.compare).toBe(true);
   });
 
@@ -129,7 +127,7 @@ describe.skipIf(!meta)("another body", () => {
     const { his, openOther } = pair(m, load);
     const { v } = his;
     v.expectOther();
-    end(new Error("no way there")); // ahead of the choice nobody is told
+    end(new Error("no way there"));
     await new Promise((done) => setTimeout(done, 0));
     const change = v.setBody("female");
     end(new Error("metadata not found (404)"));
@@ -184,7 +182,7 @@ describe.skipIf(!meta)("another body", () => {
       await v.setBody("female");
       expect(arm().flexion).toBeCloseTo(dragged.flexion, 1);
       const handed = arm();
-      v.dragTo(0, 0); // on towards the pointer, with her arm
+      v.dragTo(0, 0);
       v.endDrag();
       expect([v.dragging, his.own.angles!.upper_arm_r]).toEqual([false, dragged]);
       expect(arm()).not.toEqual(handed);
@@ -199,11 +197,11 @@ describe.skipIf(!meta)("another body", () => {
       v.selectPose("file/lean");
       await v.setBody("female");
       expect([v.figure.opened, v.maker.making, v.marks, v.figure.pose]).toEqual([null, null, [], null]);
-      expect(lean(v)).toBeCloseTo(25, 1); // the file's pose by its angles
+      expect(lean(v)).toBeCloseTo(25, 1);
       v.selectPose("plank");
       await v.setBody("male");
       expect([v.figure.opened?.name, v.maker.making?.name, v.marks]).toEqual(["mine.json", "my_clip", marks]);
-      expect(v.figure.pose).toBe("plank"); // the example, not the file's of that name
+      expect(v.figure.pose).toBe("plank");
     });
 
     it("finds the one it came from as it was left, where nothing was chosen meanwhile", async () => {
@@ -213,7 +211,7 @@ describe.skipIf(!meta)("another body", () => {
         await v.setBody("male");
       };
       v.figure.motion.openFile(JSON.stringify(FILE), "mine.json");
-      v.selectPose("file/lean"); // on her by its angles
+      v.selectPose("file/lean");
       await thereAndBack();
       expect([v.figure.pose, v.figure.own.angles]).toEqual(["file/lean", null]);
       await v.selectClip("file/nod");
@@ -221,13 +219,13 @@ describe.skipIf(!meta)("another body", () => {
       await thereAndBack();
       expect([v.figure.clip, v.figure.time, v.playing]).toEqual(["file/nod", 0.5, true]);
       v.setTab("joints");
-      v.figure.putOn("crate"); // of his file: she stands as she starts
+      v.figure.putOn("crate");
       v.figure.own.setAngle("spine_02", "flexion", 12);
       const { angles } = v.figure.own;
       await thereAndBack();
       expect([v.figure.setup, v.figure.own.angles]).toEqual(["crate", angles]);
       await v.setBody("female");
-      v.selectPose("plank"); // chosen on her: he takes it
+      v.selectPose("plank");
       await v.setBody("male");
       expect([v.figure.setup, v.figure.useFrom?.name]).toEqual([null, "plank"]);
     });

@@ -1,5 +1,3 @@
-"""Muscles strung between the places they attach to (pipeline/strung.py), and the collarbone and blade they hang on."""
-
 import numpy as np
 import pytest
 from scipy.spatial import cKDTree
@@ -7,13 +5,12 @@ from scipy.spatial import cKDTree
 from pipeline import pose, rig, strung
 from pipeline.paths import BODIES, build_of
 
-ANCHOR = np.array([0.0, 0.0, 0.0])  # where the muscle of the tests begins, on the blade
+ANCHOR = np.array([0.0, 0.0, 0.0])
 SHOULDER = np.array([-0.10, 0.02, 0.0])
-END = np.array([-0.16, -0.06, 0.0])  # and where it ends, on the arm
+END = np.array([-0.16, -0.06, 0.0])
 
 
 def skeleton():
-    """A trunk, a blade on it and an arm on the blade, with a rider at either end of a muscle between the two."""
     names = ["spine_05", "scapula_r", "upper_arm_r", "begin_r", "end_r"]
     positions = np.array([[0.1, 0.0, 0.0], [0.05, 0.0, 0.0], SHOULDER, ANCHOR, END])
     axes = {"spine_05": {}, "scapula_r": {}, "upper_arm_r": {"lift": np.array([0.0, 0.0, 1.0])}, "begin_r": {},
@@ -29,7 +26,6 @@ def box(centre, size):
 
 
 def tube(start, end, radius, rings=24, sides=10):
-    """A closed tube between two points."""
     along = (end - start) / np.linalg.norm(end - start)
     across = np.cross(along, [0.0, 0.0, 1.0])
     turn = np.linspace(0, 2 * np.pi, sides, endpoint=False)
@@ -77,10 +73,8 @@ def test_a_strung_muscle_runs_straight_between_its_ends_whatever_the_joint_does(
         off = line - line.mean(axis=0)
         off -= np.outer(off @ np.linalg.svd(off)[2][0], np.linalg.svd(off)[2][0])
         assert np.linalg.norm(off, axis=1).max() < 0.001, angle
-        # and points at its two ends, from the ring four before each
         for end, ring in ((ANCHOR, line[0]), ((M[2] @ np.append(END, 1))[:3], line[-1])):
             assert np.linalg.norm(end - ring) < 0.035
-        # as thick as it was: the riders at its ends keep the same turn
         width = np.linalg.norm(P[middle] - P[middle].mean(axis=1)[:, None], axis=2)[4:-4]
         assert np.allclose(width, 0.008, atol=2e-4)
 
@@ -89,7 +83,7 @@ def test_the_bones_hold_the_ends_of_a_strung_muscle():
     sk, V, _, W = strung_tube()
     P, M = moved(sk, V, W, upper_arm_r={"lift": 100})
     first, last = np.arange(10), np.arange(23 * 10, 24 * 10)
-    assert np.abs(P[first] - V[first]).max() < 0.003  # the blade stands still
+    assert np.abs(P[first] - V[first]).max() < 0.003
     assert np.abs(P[last] - (V[last] @ M[2][:3, :3].T + M[2][:3, 3])).max() < 0.003
 
 
@@ -101,12 +95,11 @@ def test_a_muscle_that_lies_on_no_bone_of_its_ends_is_refused():
         strung.weights(sk, SPEC, [(V, F)], np.ones((len(V), 5)) / 5, far, {})
 
 
-APART = 0.008  # metres between the points in which a muscle and what it lies on are compared
-NEAR, BESIDE = 0.014, 0.006  # metres, off a surface and along it, up to which a point counts as above or below it
+APART = 0.008
+NEAR, BESIDE = 0.014, 0.006
 
 
 def surface(meshes):
-    """Points spread over the faces of meshes [(V, F)] and the faces' outward normals there."""
     points, normals = [], []
     for V, F in meshes:
         corners = np.asarray(V, float)[F]
@@ -115,7 +108,7 @@ def surface(meshes):
         normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-9)
         longest = np.linalg.norm(corners - np.roll(corners, 1, axis=1), axis=2).max(axis=1)
         steps = np.maximum(np.ceil(longest / APART).astype(int), 1)
-        for n in np.unique(steps):  # the middles of the upright small triangles of a face cut n times
+        for n in np.unique(steps):
             at, which = np.array([(i + 1 / 3, j + 1 / 3) for i in range(n) for j in range(n - i)]) / n, steps == n
             shares = np.c_[at, 1 - at.sum(axis=1)]
             points.append(np.einsum("sk,kfd->fsd", shares, np.stack([a, b, c])[:, which]).reshape(-1, 3))
@@ -124,8 +117,6 @@ def surface(meshes):
 
 
 def above(points, tree, at, normals):
-    """Which of `points` have a surface near them, straight before or behind them, and how far above it they are; less
-    than none is below. The surface is given by points `at`, their `tree` and the normals there."""
     distance, nearest = tree.query(points, distance_upper_bound=NEAR)
     k = np.flatnonzero(np.isfinite(distance))
     off, normal = points[k] - at[nearest[k]], normals[nearest[k]]
@@ -154,15 +145,10 @@ def test_riders_keep_the_turn_of_their_joint(built):
         assert np.allclose(world[rider, :3, :3], world[kept, :3, :3], atol=1e-9), sk.names[rider]
 
 
-# Collarbone and blade against the trunk with the arm raised to about 145, by bone pins, in degrees: the blade turned up
-# 49, tipped back 10 and turned in 33 to 43 (Braman and others 2009), or tipped back by 30 from rest, 22 here, and
-# turned out by 24 (McClure and others 2001), the collarbone drawn back 35 to 44 and up 12 to 23 (Ludewig and others
-# 2009, Ebaugh and others 2005); and 8 round that, as far as people differ, 13 for the turn in, as in the eight of 2001
 RAISED = {"up": (41, 57), "back": (2, 30), "in": (20, 51), "collar_back": (27, 52), "collar_up": (4, 31)}
 
 
 def girdle(built, **arm):
-    """The angles of collarbone and blade against the trunk with the right arm raised so."""
     sk = built.skeleton
     M = pose.matrices(sk, {"upper_arm_r": arm})
     trunk = np.linalg.inv(M[sk.index("spine_05")])
@@ -197,11 +183,10 @@ def test_collarbone_and_blade_turn_with_the_arm_as_bone_pins_found_them(built):
     rest, raised = girdle(built), girdle(built, flexion=145)
     for what, (low, high) in RAISED.items():
         assert low <= raised[what] <= high, f"{what} {raised[what]:.1f}"
-    assert raised["up"] - rest["up"] > 28  # about a quarter of the way the arm rises, as in a body
+    assert raised["up"] - rest["up"] > 28
 
 
 def test_the_shoulder_moves_with_the_raised_arm_as_far_as_in_a_body(built):
-    """Arms overhead bring the shoulder up and a little in, and the collarbone stays on the blade."""
     sk = built.skeleton
     M = pose.matrices(sk, {"upper_arm_r": {"flexion": 170}})
     shoulder = sk.positions[sk.index("upper_arm_r")]
@@ -214,9 +199,6 @@ def test_the_shoulder_moves_with_the_raised_arm_as_far_as_in_a_body(built):
 
 
 def test_the_shoulder_drawn_up_lifts_the_joint_and_leaves_the_arm_where_it_points(built):
-    """In a hang the weight draws the shoulder up beside the head, further than the arm's rhythm takes it: the
-    collarbone turns up at the breastbone, up to 35 to 38 (derived from passive shrugs: Peeters and others 2023), and
-    the blade turns back on it, so that it stays flat on the ribs and the arm keeps its direction."""
     sk = built.skeleton
     arm, joint, stature = (
         sk.index("upper_arm_r"),
@@ -231,19 +213,16 @@ def test_the_shoulder_drawn_up_lifts_the_joint_and_leaves_the_arm_where_it_point
             (M[sk.index(j)] @ np.append(sk.positions[sk.index("acromion_r")], 1))[:3]
             for j in ("scapula_r", "clavicle_r")
         ]
-        assert np.linalg.norm(ends[0] - ends[1]) < 0.002  # the collarbone stays on the blade
+        assert np.linalg.norm(ends[0] - ends[1]) < 0.002
     assert 0.018 < at[0][1][1] / stature < 0.032
-    assert 0.042 < at[21][1][1] / stature < 0.062, at[21][1]  # the centre 8 to 10 cm up in all
+    assert 0.042 < at[21][1][1] / stature < 0.062, at[21][1]
     assert np.allclose(at[21][0][arm][:3, :3], at[0][0][arm][:3, :3], atol=1e-9)
-    # with the arm hanging it is a shrug: up, and a little forward and in
     M = pose.matrices(sk, {"shoulder": {"elevation": 20}})
     move = (M[arm] @ np.append(joint, 1))[:3] - joint
     assert 0.015 < move[1] / stature < 0.035 and abs(move[2]) < 0.045
 
 
 def test_no_strung_muscle_shows_the_ribs_through_it(built):
-    """With the arm raised, out to the side, across and behind, the outside of the broad muscles of the back stays above
-    the ribs but for a few points."""
     layers = {i.id: (built.layers[i.structure.layer], i.cell) for i in built.instances}
 
     def mesh(sid, M):
@@ -261,12 +240,10 @@ def test_no_strung_muscle_shows_the_ribs_through_it(built):
             points, normals = surface([(V, F)])
             near, up = above(points, tree, *ribs)
             facing = np.einsum("ij,ij->i", normals[near], ribs[1][tree.query(points[near])[1]])
-            assert ((up < -0.002) & (facing > 0.3)).sum() < 0.02 * len(points), (sid, arm)  # 0.6 % at rest
+            assert ((up < -0.002) & (facing > 0.3)).sum() < 0.02 * len(points), (sid, arm)
 
 
 def test_the_upper_chest_keeps_its_outer_side_out_with_the_arms_raised(built):
-    """What of the pectoral's clavicular head faces out at rest (light in the baked shade) turns with the collarbone.
-    Turned with the blade it rolled over, and its dark deep side showed under the collarbone."""
     layer, sk = built.layers["muscles"], built.skeleton
     cell = next(i.cell for i in built.instances if i.id == "pectoralis_major_clavicular_r")
     F = layer.F[layer.cell[layer.F[:, 0]] == cell].astype(np.int64)
@@ -279,4 +256,4 @@ def test_the_upper_chest_keeps_its_outer_side_out_with_the_arms_raised(built):
     rest = facing(layer.V.astype(float))
     for arm in ({"flexion": 135}, {"flexion": 180}, {"abduction": 165, "rotation": 60}):
         raised = facing(pose.skin(layer.V, layer.joints, layer.weights, pose.matrices(sk, {"upper_arm_r": arm})))
-        assert raised @ rest > 0.25, (arm, round(float(raised @ rest), 2))  # rolled over it came to -0.24 to 0.12
+        assert raised @ rest > 0.25, (arm, round(float(raised @ rest), 2))

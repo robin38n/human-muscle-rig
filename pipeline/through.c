@@ -1,6 +1,3 @@
-// How many looks at a muscle meet what it lies on shortly before it (checks/body._come_through, native.through): the
-// lines that run along one direction, a step apart, through its faces and through those beneath it. The steps are those
-// of rays._laid, in the same precision and order.
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -8,17 +5,15 @@
 
 typedef struct {
     int64_t face;
-    double i0, i1, j0, j1;  // the first and the last line through the box round it, both ways
+    double i0, i1, j0, j1;
 } box;
 
 typedef struct {
-    int64_t face, next;  // next: the crossing before it on the same line, or -1
-    int64_t depth;       // in 1e-7 metres
+    int64_t face, next;
+    int64_t depth;
     int late;
 } crossing;
 
-// Those of the faces that are seen from the front and may meet a line of the window. Whether one does is no branch: it is
-// as good as a coin, and a wrong guess costs more than it saves.
 static int64_t fronts(const double *u, const double *w, const int64_t *F, int64_t faces, const box *window, box *on) {
     int64_t count = 0;
     for (int64_t n = 0; n < faces; n++, F += 3) {
@@ -33,7 +28,6 @@ static int64_t fronts(const double *u, const double *w, const int64_t *F, int64_
     return count;
 }
 
-// Whether the line (i, j) goes through a face, and how deep.
 static int meets(const double *u, const double *w, const double *z, const int64_t *corner, double i, double j,
                  int64_t *depth) {
     const int64_t a = corner[0], b = corner[1], c = corner[2];
@@ -44,10 +38,6 @@ static int meets(const double *u, const double *w, const double *z, const int64_
     return (b1 >= -1e-9) & (b2 >= -1e-9) & (b1 + b2 <= 1 + 1e-9);
 }
 
-// P, U: the points of the muscle and of what lies beneath it in each frame, (frames, 3, points): in steps across the
-// lines, both ways, and in metres along them; F, G: their faces. looks, late: (frames, faces), to which the lines that
-// meet a face of the muscle from the front are added, and those of them that meet one beneath it less than `reach` (in
-// 1e-7 metres) before.
 void through(int64_t frames, const double *P, int64_t points, const int64_t *F, int64_t faces, const double *U,
              int64_t beneath, const int64_t *G, int64_t below, double reach, int64_t *looks, int64_t *late) {
     int64_t room = 4 * faces + 64, lines = 0, *last = NULL;
@@ -65,7 +55,7 @@ void through(int64_t frames, const double *P, int64_t points, const int64_t *F, 
         }
         const int64_t wide = (int64_t)(all.j1 - all.j0) + 1, size = ((int64_t)(all.i1 - all.i0) + 1) * wide;
         if (size > lines) free(last), lines = size, last = malloc(lines * sizeof *last);
-        memset(last, -1, size * sizeof *last);  // -1: no crossing
+        memset(last, -1, size * sizeof *last);
         int64_t count = 0, depth;
         for (int64_t n = 0; n < seen; n++)
             for (double i = on[n].i0; i <= on[n].i1; i++)

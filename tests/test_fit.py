@@ -6,7 +6,6 @@ from pipeline import fit, pose
 
 
 def problems(count=60):
-    """Axes of a joint, a rotation and a start: one the axes can make, any other, and starts near and far from it."""
     rng = np.random.default_rng(1)
     for k in range(count):
         axes = rng.normal(size=(1 + k % 4, 3))
@@ -38,7 +37,7 @@ def test_a_rotation_that_two_axes_do_not_make_is_read_from_the_seed_that_all_of_
     near = [pose.qmul(pose.quat((1, 0, 0), a), pose.quat((0, 0, 1), b)) for a, b in rng.uniform(-60, 60, (20, 2))]
     found = [pose.decompose(axes, q) for q in near]
     pose._decomposed.cache_clear()
-    monkeypatch.setattr(fit, "least", lambda axes, q: 0.0)  # which looks at every seed
+    monkeypatch.setattr(fit, "least", lambda axes, q: 0.0)
     assert found == [pose.decompose(axes, q) for q in near]
     pose._decomposed.cache_clear()
 
@@ -61,7 +60,7 @@ def test_a_rotation_read_back_is_worked_out_once_for_the_same_axes_and_numbers(m
     assert len(calls) == 1 and first == again == pytest.approx({"flexion": 30, "rotation": -20})
 
 
-ROUND = {  # axes as joints of the rig have them: of a hinge that also turns, of a ball, of the shoulder
+ROUND = {
     "knee": [(0.9986, 0.05, 0.018), (0.02, -0.9995, -0.024)],
     "hip": [(-1.0, 0.0, 0.0), (0.0, 0.0, -1.0), (0.05, -0.998, 0.04)],
     "spine": [(1.0, 0.0, 0.0), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0)],
@@ -71,9 +70,8 @@ ROUND = {  # axes as joints of the rig have them: of a hinge that also turns, of
 
 @pytest.mark.parametrize("joint", ROUND)
 def test_a_rotation_as_files_round_it_is_read_back_as_the_angles_nearest_to_rest(joint):
-    # a hip at 11 degrees came back as -169: no solution met the rounded rotation, and the noise chose among them
     axes = {str(k): np.array(axis) / np.linalg.norm(axis) for k, axis in enumerate(ROUND[joint])}
-    left_out = len(axes) == 4  # of four rotations the first stays 0
+    left_out = len(axes) == 4
     rng = np.random.default_rng(4)
     for _ in range(40):
         given = dict(zip([*axes][left_out:], rng.uniform(-60, 60, len(axes) - left_out).tolist()))
@@ -95,7 +93,6 @@ ARM = {"0": (-45, 90), "1": (-130, 180), "2": (-40, 170), "3": (-110, 130)}
     ],
 )
 def test_an_arm_within_its_limits_is_read_within_them(given):
-    # straight overhead came back as -180, 50 degrees past the other end, and a limb that reaches began there
     axes = {str(k): np.array(axis) / np.linalg.norm(axis) for k, axis in enumerate(ROUND["shoulder"])}
     q = pose.IDENTITY
     for name, angle in given.items():

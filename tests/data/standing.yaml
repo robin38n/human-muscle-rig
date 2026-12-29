@@ -1,5 +1,3 @@
-# Poses of a figure that stands on the floor with nothing in its hands, for what works in them (tests/test_work.py).
-
 poses:
   arm_out: {upper_arm_r: {abduction: 90}}
   other_arm_out: {upper_arm_l: {abduction: 90}}
@@ -12,4 +10,4 @@ poses:
     upper_arm: {flexion: 60}
   bent_forward: {pelvis: {flexion: 75}, thigh: {flexion: 88}, foot: {dorsiflexion: -13}}
   heels_raised: {pelvis: {flexion: 6}, foot: {dorsiflexion: -30}, thigh: {flexion: 1}}
-  leaning: {pelvis: {flexion: 40}}                 # all of it from the ankles: nobody stands like this
+  leaning: {pelvis: {flexion: 40}}

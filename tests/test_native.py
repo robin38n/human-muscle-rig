@@ -1,5 +1,3 @@
-"""What the checks work out in C is what NumPy and SciPy give, which do it where nothing compiles."""
-
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -21,7 +19,7 @@ def _alike(expected, got):
 
 @needs_compiler
 def test_compiled_rays_are_those_of_numpy_one_by_one_in_their_order():
-    lone = [(0.2, -0.7, 0.4), (0.0, 0.0, 2.0), (0.0, 0.0, -2.0), (0.0, 0.0, 2.0)]  # opposite ones take turns
+    lone = [(0.2, -0.7, 0.4), (0.0, 0.0, 2.0), (0.0, 0.0, -2.0), (0.0, 0.0, 2.0)]
     for V, F in _scene():
         for directions, step in ((rays.DIRECTIONS, 0.01), (rays.DIRECTIONS, 0.003), (lone, 0.02), (lone[:1], 0.1)):
             _alike(list(rays.looks(V, F, directions, step)), list(native.looks(V, F, directions, step)))
@@ -32,7 +30,7 @@ def test_compiled_rays_on_faces_of_every_size_and_turn_are_those_of_numpy():
     rng = np.random.default_rng(0)
     for size in (0.002, 0.02, 0.2):
         V = (rng.random((900, 1, 3)) + size * rng.standard_normal((900, 3, 3))).reshape(-1, 3)
-        V = np.round(V, 2) if size > 0.1 else V  # corners and edges on the lines, faces edge-on and without area
+        V = np.round(V, 2) if size > 0.1 else V
         _alike(list(rays.looks(V, np.arange(2700).reshape(-1, 3), rays.DIRECTIONS, 0.01)),
                list(native.looks(V, np.arange(2700).reshape(-1, 3), rays.DIRECTIONS, 0.01)))  # fmt: skip
 
@@ -43,16 +41,16 @@ def _nearest_by_hand(points, asked, reach):
 
 
 @needs_compiler
-@pytest.mark.parametrize("count", [1, 16, 17, 300, 1500])  # a box begun, full, and more than one of the larger ones
+@pytest.mark.parametrize("count", [1, 16, 17, 300, 1500])
 def test_the_nearest_points_are_the_nearest_by_hand_and_by_scipy_however_the_points_have_moved(count):
     rng = np.random.default_rng(count)
     points, asked = rng.random((count, 3)), 3 * rng.random((400, 3)) - 1
     order = native.beside(points)
-    for moved in (points, points @ np.linalg.qr(rng.random((3, 3)))[0], rng.random((count, 3))):  # no neighbours left
+    for moved in (points, points @ np.linalg.qr(rng.random((3, 3)))[0], rng.random((count, 3))):
         for reach in (0.02, 0.3, 9.0):
             expected = _nearest_by_hand(moved, asked, reach)
             assert np.array_equal(native.nearest(moved, order, asked, reach), expected)
-            for start in (None, rng.integers(-1, count, len(asked))):  # near them or not, or none
+            for start in (None, rng.integers(-1, count, len(asked))):
                 found = native.nearest(moved, order, asked, reach, native.beside(asked), start)
                 assert np.array_equal(found, expected)
             assert np.array_equal(native._nearest(moved, asked, reach), expected)
@@ -87,7 +85,7 @@ def test_points_posed_in_c_lie_where_scipy_puts_them(monkeypatch, frames):
 def test_faces_compared_in_c_are_distorted_and_flipped_as_numpy_finds_them():
     m = tiny_model()
     faces, stack = body.Faces(m), _turned(m.skeleton, 12)
-    stack[::2, :, :3, :3] *= 1.7  # some past the areas a face may have
+    stack[::2, :, :3, :3] *= 1.7
     seen = np.zeros(2, int)
     for P, matrices in zip(faces.surface.each(stack), stack):
         compiled, by_numpy = faces._compared(P, matrices), faces._compared_by_numpy(P, matrices)
@@ -103,7 +101,7 @@ def test_the_looks_at_a_muscle_counted_in_c_are_those_that_numpy_counts():
     for size, faces, below in ((0.004, 200, 2000), (0.03, 300, 300), (0.2, 4, 40)):
         P, U = (rng.uniform(-0.1, 0.1, (3, n, 1, 3)) + size * rng.standard_normal((3, n, 3, 3)) for n in (faces, below))
         P, U = (X.reshape(3, -1, 3) for X in (P, U))
-        U[1:, ::3] = np.round(U[1:, ::3], 3)  # corners on the lines
+        U[1:, ::3] = np.round(U[1:, ::3], 3)
         given = P, np.arange(3 * faces).reshape(-1, 3), U, np.arange(3 * below).reshape(-1, 3)
         counted, by_numpy = body._come_through(*given), body._come_through_by_numpy(*given)
         assert np.array_equal(counted[0], by_numpy[0]) and np.array_equal(counted[1], by_numpy[1])

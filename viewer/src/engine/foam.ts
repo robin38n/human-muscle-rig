@@ -1,24 +1,19 @@
-// The grain of hard foam (docs/INTEGRATION.md, "Equipment"): beads pressed together until they fill the space between
-// them, as a map of their colours and one of their relief, made here and the same every time.
 import * as THREE from "three";
 import type { Vec3 } from "./meta";
 
-/** Metres a map covers before it repeats. */
 export const TILE = 0.128;
-const PIXELS = 256; // along a side of a map
-const BEADS = 24; // along a side: a little over 5 mm each
-const JITTER = 0.35; // of a bead: how far its middle lies off its place in the rows, at most
-const TONE = 0.16; // by which a bead is lighter or darker than the foam, at most
-const FLECK = { share: 0.15, tone: 0.12 }; // beads of a dark foam among them, and how much darker they are
-const GROOVE = 0.0013; // metres across, between the tops of two beads
-const DEPTH = 0.0006; // metres
-const SHADE = 0.55; // of a bead's colour, at the ground of the groove
+const PIXELS = 256;
+const BEADS = 24;
+const JITTER = 0.35;
+const TONE = 0.16;
+const FLECK = { share: 0.15, tone: 0.12 };
+const GROOVE = 0.0013;
+const DEPTH = 0.0006;
+const SHADE = 0.55;
 
-/** Both maps as rows of pixels, four bytes each: the colours of a foam of this colour (sRGB), and the normals. */
 export function beads(foam: Vec3): { color: Uint8Array; normal: Uint8Array } {
   let state = 7;
   const next = () => (state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff) / 2 ** 31;
-  // the middle of each bead, counted in beads from the map's corner, every other row half a bead on, and its tone
   const middles = Array.from({ length: BEADS * BEADS }, (_, k) => {
     const [i, j] = [k % BEADS, Math.floor(k / BEADS)];
     const x = i + 0.5 + (j % 2) / 2 + JITTER * (2 * next() - 1);
@@ -26,7 +21,7 @@ export function beads(foam: Vec3): { color: Uint8Array; normal: Uint8Array } {
     const tone = 1 + TONE * (2 * next() - 1);
     return { x, y, tone: next() < FLECK.share ? FLECK.tone * tone : tone };
   });
-  const height = new Float64Array(PIXELS * PIXELS); // 0 at the ground of a groove, 1 on a bead
+  const height = new Float64Array(PIXELS * PIXELS);
   const tone = new Float64Array(PIXELS * PIXELS);
   for (let p = 0; p < height.length; p++) {
     const [x, y] = [p % PIXELS, Math.floor(p / PIXELS)].map((k) => ((k + 0.5) * BEADS) / PIXELS);
@@ -61,9 +56,7 @@ export function beads(foam: Vec3): { color: Uint8Array; normal: Uint8Array } {
 
 const wrap = (k: number, n: number) => ((k % n) + n) % n;
 
-/** The maps of a material for foam of this colour, on shapes whose `uv` counts tiles. */
 export function grain(foam: Vec3): { map: THREE.Texture; normalMap: THREE.Texture } {
-  // worked out as a map first goes to the GPU: most visits show no foam
   let both: ReturnType<typeof beads> | undefined;
   const texture = (of: "color" | "normal", space: THREE.ColorSpace) => {
     const made = new THREE.DataTexture(null, PIXELS, PIXELS);

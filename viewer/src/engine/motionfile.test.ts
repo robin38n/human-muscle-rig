@@ -20,8 +20,6 @@ import type { Hold, HoldSpec, Meta, MotionFile, PortsFile, PropSpec, Vec3 } from
 import { type Own, based, checked, formatFile, holdSpec, open, spelled, withPose } from "./motionfile";
 import { type Angles, Rig, fromRotations } from "./rig";
 
-// Motion files in the viewer: read as the pipeline reads them, opened on top of the examples, and the own pose saved
-// into them. The tests on the built model skip without it (unreleased/dist/, build/verify/).
 const surfaces = restedSurfaces();
 const ports: PortsFile | null = shipped(meta?.files.ports);
 
@@ -31,7 +29,6 @@ const base: { file: MotionFile; angles: Record<string, Angles> } | null = exampl
     angles: built("tests/data/base-rule.angles.json"),
   };
 
-// What the copy writes is YAML in flow style: words, numbers, {key: value, …} and […].
 function readFlow(text: string): unknown {
   let i = 0;
   const blank = () => {
@@ -59,7 +56,7 @@ function readFlow(text: string): unknown {
       else {
         const key = String(word());
         blank();
-        i++; // the colon
+        i++;
         mapping[key] = value();
       }
       blank();
@@ -69,13 +66,10 @@ function readFlow(text: string): unknown {
   return value();
 }
 
-// A file that uses every entry of the format: a base from the examples, twins, chains, holds on props, pins, `reach`,
-// `lift`, `hang`, a setup of its own, and a clip with holds, a key passed and legs that reach.
 const MINE: MotionFile = {
   poses: {
     low: {
       base: "squat_bottom",
-      // the knees deeper than the example's, turned as it turns them: the legs reach their pinned feet in every frame
       angles: { shin: { flexion: 102, rotation: -23.9 }, spine: { flexion: 4 } },
       chains: { neck: { rotation: [0, 2, 4] } },
     },
@@ -113,7 +107,6 @@ describe("reading a motion file", () => {
     expect(checked({ setups: { s: { props } } }).setups!.s.props).toEqual(props);
   });
 
-  // the refusals of tests/test_motion_files.py, with the place named
   it.each([
     ['{"poses": {"a": {"angles": {"j1": {"flexion": "far"}}}}}', "poses/a/angles/j1/flexion"],
     ['{"poses": {"a": {"chains": {"all": {"flexion": 3}}}}}', "poses/a/chains/all/flexion"],
@@ -206,7 +199,6 @@ describe.skipIf(!examples || !surfaces)("motion files on the built model", { tim
   const opened = (file: unknown, name = "mine.json") => open(rig, holds, meta!, examples!, file, name);
 
   it("adds a file's own places beside the metadata's, mirrored for twins, and holds one on another place", () => {
-    // as tests/test_motion_files.py: the places of a file and a hold on the body
     const file: MotionFile = {
       anchors: {
         hip_point: { joint: "pelvis", at: [-0.09, 0.05, 0.12], facing: [0, 0, 2], region: ["pelvis"], within: 0.03 },
@@ -228,11 +220,10 @@ describe.skipIf(!examples || !surfaces)("motion files on the built model", { tim
       within: 0.03,
       facing: [0, 0, 1],
     });
-    expect(places.knuckles_l.region).toEqual(["hand_l", "index_01_l"]); // twins on its side, in the skeleton's order
+    expect(places.knuckles_l.region).toEqual(["hand_l", "index_01_l"]);
     const mine = opened(file);
     expect(mine.poses.hands_on_hips.hold!.flat_palm_r).toEqual({ kind: "body", anchor: "hip_point_r" });
     expect(holds.anchors.get("hip_point_r")!.facing!.toArray()).toEqual([0, 0, 1]);
-    // the place on the body moves nothing: the figure stands on its feet as `stand` does
     const stand = opened({
       poses: { on_feet: { base: "stand", hold: { heel: { prop: "floor" }, ball: { prop: "floor" } } } },
     });
@@ -269,7 +260,6 @@ describe.skipIf(!examples || !surfaces)("motion files on the built model", { tim
       for (const [name, expected] of Object.entries(base!.angles)) {
         const spec = based(examples!.poses!, base!.file.poses!, name);
         const got = spelled(rig, meta!, spec, name);
-        // the arms that hang are the pipeline's: they rest against what the pose does, which the viewer does not know
         const hung = new Set((spec.hang ?? []).flatMap((t) => [`${t}_r`, `${t}_l`]));
         for (const joint of new Set([...Object.keys(expected), ...Object.keys(got)])) {
           if (hung.has(joint)) continue;
@@ -321,25 +311,21 @@ describe.skipIf(!examples || !surfaces)("motion files on the built model", { tim
   it("opens a file of its own on top of the examples, as pipeline motion reads it", () => {
     const file = opened(MINE);
     expect(Object.keys(file.poses)).toEqual(Object.keys(MINE.poses!));
-    // a base from the examples, a twin over the twin it writes and a chain spelled out
     const low = fromRotations(rig, file.poses.low.rotations);
     const shin = rig.decompose(rig.index.get("shin_r")!, low[rig.index.get("shin_r")!]);
-    expect(Math.abs(shin.flexion - 102)).toBeGreaterThan(0.1); // the legs reach their feet on the floor …
-    expect(Math.abs(shin.flexion - 102)).toBeLessThan(5); // … near the angles written
+    expect(Math.abs(shin.flexion - 102)).toBeGreaterThan(0.1);
+    expect(Math.abs(shin.flexion - 102)).toBeLessThan(5);
     expect(file.poses.low.hold).toEqual(meta!.poses.squat_bottom.hold);
     expect(file.reach.low).toEqual(["thigh_r", "thigh_l"]);
-    // a hold on a box of its own setup, the heel on its top
     const step = file.poses.on_box;
     expect(step.setup).toBe("box_step");
     expect(step.hold!.heel_r).toEqual({ kind: "plane", prop: "step", point: [0.1, 0.2, 0.3], normal: [0, 1, 0] });
     expect(file.setups).toEqual({ box_step: MINE.setups!.box_step.props });
-    // lift and hang: the lowest point 10 cm up, the arms by the angles written
-    expect(file.hung).toEqual({ hop_up: ["upper_arm"], stand_again: ["upper_arm"] }); // the latter by its base
+    expect(file.hung).toEqual({ hop_up: ["upper_arm"], stand_again: ["upper_arm"] });
     expect(file.poses.hop_up.rootTranslation[1]).toBeGreaterThan(file.poses.stand_again.rootTranslation[1] + 0.05);
-    // the clip: played as playClip plays it, with its timelines
     const [sink] = file.clips;
     expect([sink.name, sink.duration, sink.loop, sink.frames.times.length]).toEqual(["sink", 1.6, true, 49]);
-    expect(sink.holds!.map((h) => h.time)).toEqual([0, 1]); // the pins at 1 s, kept where the pose's own hold follows
+    expect(sink.holds!.map((h) => h.time)).toEqual([0, 1]);
     expect(sink.frames.reach).toEqual([{ time: 0, reach: ["thigh_r", "thigh_l"] }]);
   });
 
@@ -385,7 +371,7 @@ describe.skipIf(!examples || !surfaces)("motion files on the built model", { tim
     });
     fails(letting(["flat_palm"]), /clip c at 0 s: lets go of flat_palm_r, which it does not hold/);
     fails(letting([]), /clips\/c\/keys\/0\/letGo: needs at least 1/);
-    expect(() => opened(letting(["heel", "ball"]))).not.toThrow(); // it flies and lands at 1 s on the squat's hold
+    expect(() => opened(letting(["heel", "ball"]))).not.toThrow();
     const flying = (landing: object) => ({
       ...letting([]),
       clips: {
@@ -468,7 +454,7 @@ describe.skipIf(!examples || !surfaces)("motion files on the built model", { tim
         degrees(quat(again.poses[name].rotations[j.name]), quat(first.poses.on_box.rotations[j.name])),
       ),
     );
-    expect(worst).toBeLessThan(0.02); // the angles saved to 0.01°
+    expect(worst).toBeLessThan(0.02);
     expect(metres(again.poses[name].rootTranslation, first.poses.on_box.rootTranslation)).toBeLessThan(0.001);
   });
 
@@ -539,7 +525,6 @@ describe("saving the own pose", () => {
       [...names, "back"].map((n) => [n, { region: [], along: [1, 0, 0] }]),
     ) as Meta["anchors"];
     const joints = { index: new Map(["thigh_r", "thigh_l", "upper_arm_r", "upper_arm_l"].map((n, i) => [n, i])) };
-    // what the writer gives back: twins alike as one entry, twins that differ apart, a ring's swing and tilt, a pin, a body hold
     const written: HoldSpec = {
       heel: { prop: "floor" },
       ball_r: { prop: "step", face: "front" },
@@ -558,7 +543,6 @@ describe("saving the own pose", () => {
       /no prop gone/,
     );
 
-    // the own pose keeps a pin as a point at its place and no hold on the body (`Holds.targets` leaves it out)
     const kept = Object.entries(hold).filter(([, target]) => target.kind !== "body");
     const keptHold = Object.fromEntries(kept) as Hold;
     const own = Object.fromEntries(
@@ -586,7 +570,6 @@ describe("saving the own pose", () => {
     expect(holdOf(saved.hold, stage, anchors)).toEqual(keptHold);
     expect(reachOf(saved.reach, joints)).toEqual(reach);
 
-    // the copy: the same entries in the short form of rig/motion/, which `public_form` (pipeline/pose.py) writes out in full
     const text = poseSpec("p", pose.angles, { setup: pose.setup, hold: own, props: stage, reach });
     const copied = Object.fromEntries(
       [...text.matchAll(/^ {4}(\w+): (.*)$/gm)].map(([, entry, value]) => [entry, readFlow(value)]),
@@ -613,7 +596,7 @@ describe("saving the own pose", () => {
     expect(saved.clips).toBe(MINE.clips);
     const use = { holds: { soleus: 0.4 } };
     const low = { ...MINE.poses!.low, use };
-    expect(withPose({ poses: { low } }, "low", own, []).poses!.low.use).toEqual(use); // the author's, of the pose replaced
+    expect(withPose({ poses: { low } }, "low", own, []).poses!.low.use).toEqual(use);
     const fresh = unused(() => false, "my_pose");
     expect(withPose(null, fresh, own, []).poses).toEqual({
       my_pose: { angles: { shin_r: { flexion: 12.35 } } },

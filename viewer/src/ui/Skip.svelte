@@ -2,7 +2,6 @@
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
 
-  // The first stop of Tab, shown only while it has focus: past the figure and the bar over it, to the panel's tabs.
   let { viewer }: { viewer: Viewer } = $props();
 
   function skip(e: MouseEvent) {

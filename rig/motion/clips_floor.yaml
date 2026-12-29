@@ -1,7 +1,4 @@
-# Clips on the floor (see clips.yaml for how a clip is written).
-
 clips:
-  # The palms on the floor, the balls of the feet pinned; the arms reach the palms in every frame.
   push_up:
     loop: true
     check_at: [1, 2, 2.8]
@@ -12,7 +9,6 @@ clips:
       - [2.3, push_up_bottom]
       - [2.84, push_up_half, {pass: true}]
       - [3.3, plank]
-  # Freestanding: the palms stay where they are, nothing else holds the figure.
   handstand_push_up:
     loop: true
     check_at: [1.4, 2.5, 3.5]

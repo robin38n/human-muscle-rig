@@ -8,8 +8,8 @@ from tests.shapes import armed_model, box, sphere
 def test_rays_from_outside_meet_a_closed_surface_from_the_front_and_an_inward_one_from_behind():
     V, F = box((-0.1, -0.2, -0.05), (0.1, 0.2, 0.05))
     face, behind = rays.first_hits(V, F, (0.0, 0.0, -1.0), 0.01)
-    assert 15 * 35 <= len(face) <= 21 * 41 and not behind.any()  # about one ray per 10 mm square of the front
-    assert (np.cross(V[F[face, 1]] - V[F[face, 0]], V[F[face, 2]] - V[F[face, 0]])[:, 2] > 0).all()  # the front's
+    assert 15 * 35 <= len(face) <= 21 * 41 and not behind.any()
+    assert (np.cross(V[F[face, 1]] - V[F[face, 0]], V[F[face, 2]] - V[F[face, 0]])[:, 2] > 0).all()
     back, hit, front = rays.see_through(V, F[:, ::-1])
     assert back == hit > 0 and not front.any()
 
@@ -21,21 +21,20 @@ def test_a_face_inside_another_is_never_seen_and_shows_as_see_through_where_the_
     seen = rays.seen(V, F)
     assert seen[: len(E)].mean() > 0.95 and not seen[len(E) :].any()
     assert rays.see_through(V, F)[0] == 0
-    capped = E[S[E].mean(axis=1)[:, 2] < 0.15]  # a cap cut off the front of the sphere
+    capped = E[S[E].mean(axis=1)[:, 2] < 0.15]
     back, hit, _ = rays.see_through(V, np.concatenate([capped, G + len(S)]))
-    assert 0 < back < hit  # through the hole: the sphere's inside, from behind
+    assert 0 < back < hit
 
 
 def test_a_small_hole_shows_the_same_share_wherever_the_rays_happen_to_lie():
     V, F = sphere(0.2)
-    F = F[np.linalg.norm(V[F].mean(axis=1) - (0, 0, 0.2), axis=1) > 0.016]  # without two of its faces
+    F = F[np.linalg.norm(V[F].mean(axis=1) - (0, 0, 0.2), axis=1) > 0.016]
     looks = [rays.see_through(V + at, F, fronts=False) for at in np.random.default_rng(0).uniform(0, rays.STEP, (8, 3))]
-    shares = [back / hit for back, hit, _ in looks]  # by the rays STEP apart alone: 0.0013 to 0.0017
+    shares = [back / hit for back, hit, _ in looks]
     assert min(shares) > rays.DOUBT and max(shares) - min(shares) < 0.0001
 
 
 def _first_hits_by_lexsort(V, F, direction, step):
-    """rays.first_hits as it was before its sort became one integer key: the three keys to np.lexsort."""
     d = np.asarray(direction, float) / np.linalg.norm(direction)
     t = np.cross(d, (1.0, 0.0, 0.0) if abs(d[0]) < 0.9 else (0.0, 1.0, 0.0))
     t /= np.linalg.norm(t)
@@ -64,9 +63,9 @@ def _first_hits_by_lexsort(V, F, direction, step):
 
 def test_the_first_hits_are_those_of_the_search_by_three_keys_and_come_from_one_integer_sort(monkeypatch):
     S, E = sphere(0.2)
-    W, G = box((-0.05, -0.05, -0.05), (0.05, 0.05, 0.05))  # inside the sphere, which has a hole in front
+    W, G = box((-0.05, -0.05, -0.05), (0.05, 0.05, 0.05))
     V, F = np.concatenate([S, W]), np.concatenate([E[S[E].mean(axis=1)[:, 2] < 0.15], G + len(S)])
-    B, H = box((0.3, -0.1, -0.1), (0.5, 0.1, 0.1))  # rays along its edges meet a front and a back face at one depth
+    B, H = box((0.3, -0.1, -0.1), (0.5, 0.1, 0.1))
     V, F = np.concatenate([V, B]), np.concatenate([F, H + len(V)])
     expected = {
         (tuple(d), step): _first_hits_by_lexsort(V, F, d, step)
@@ -77,12 +76,12 @@ def test_the_first_hits_are_those_of_the_search_by_three_keys_and_come_from_one_
         got = rays.first_hits(V, F, d, step)
         assert np.array_equal(got[0], face) and np.array_equal(got[1], behind), (d, step)
     kinds = np.concatenate([behind for _, behind in expected.values()])
-    assert kinds.any() and not kinds.all()  # a body with a hole in its surface: both kinds of first hit
+    assert kinds.any() and not kinds.all()
 
 
 def test_opposite_directions_share_their_lines_and_see_what_each_sees_alone(monkeypatch):
     S, E = sphere(0.2)
-    W, G = box((-0.05, -0.05, -0.05), (0.05, 0.05, 0.05))  # inside the sphere, which has a hole in front
+    W, G = box((-0.05, -0.05, -0.05), (0.05, 0.05, 0.05))
     V, F = np.concatenate([S, W]), np.concatenate([E[S[E].mean(axis=1)[:, 2] < 0.15], G + len(S)])
     alone = [rays.first_hits(V, F, d, 0.01) for d in rays.DIRECTIONS]
     laid, crossings = [], rays._crossings
@@ -104,9 +103,9 @@ def test_the_build_measures_each_posing_of_the_body_once_however_many_frames_hol
     frames = {"start": reach(0), "top": reach(60), "hold 1": reach(60), "hold 2": reach(60), "back": reach(0)}
     measured, see_through = [], rays.see_through
     monkeypatch.setattr(rays, "see_through", lambda *args: measured.append(1) or see_through(*args))
-    monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)  # not the store of the build
+    monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
     counts, seen, fronts = rays.measured({"full": m, "lite": m}, frames, log=lambda *_: None)
-    assert len(measured) == 2 * 2  # both models, the two postures
+    assert len(measured) == 2 * 2
     V, J, W, F = rays.joined(m)
     for variant in counts:
         for name, q in frames.items():
@@ -115,11 +114,10 @@ def test_the_build_measures_each_posing_of_the_body_once_however_many_frames_hol
             assert counts[variant][name] == (back, hit)
             assert np.array_equal(np.unpackbits(fronts[variant][name], count=len(F)).astype(bool), front)
     rays.measured({"full": m, "lite": m}, frames, log=lambda *_: None)
-    assert len(measured) == 2 * 2  # and a second time they are read from the store
+    assert len(measured) == 2 * 2
 
 
 def test_processes_that_cast_alone_see_what_threads_see(monkeypatch):
-    """With NumPy alone many frames go to processes, which lay the lines through a few faces at a time."""
     m = armed_model()
     sk, surface = m.skeleton, pose.Surface(m)
     monkeypatch.setattr(gpu, "_card", lambda: None)
@@ -157,7 +155,7 @@ def test_a_motion_file_measures_the_rays_of_each_posing_of_the_body_once_however
     measured, see_through = [], rays.see_through
     monkeypatch.setattr(rays, "see_through", lambda *args, **more: measured.append(1) or see_through(*args, **more))
     counts = check_run.rays_from_outside({"full": m, "lite": m}, frames)
-    assert len(measured) == 2 * 2  # both models, the two postures
+    assert len(measured) == 2 * 2
     V, J, W, F = rays.joined(m)
     for variant in counts:
         for name, q in frames.items():
@@ -172,7 +170,7 @@ def test_a_closed_surface_passes_and_a_hole_a_pinch_or_a_turned_face_are_named()
     turned = F.copy()
     turned[0] = turned[0, ::-1]
     assert "faces turned against their neighbours" in verify.closed_manifold(V, turned)[0]
-    W, G = box((1, 1, 1), (2, 2, 2))  # touches the first box at one corner only
+    W, G = box((1, 1, 1), (2, 2, 2))
     problems = verify.closed_manifold(np.concatenate([V, W]), np.concatenate([F, G + len(V)]))[0]
     assert problems == ["1 vertices where the faces meet in more than one fan"]
     assert verify.closed_manifold(V, F[:, ::-1])[0] == ["turned inwards"]
@@ -211,7 +209,6 @@ def test_the_metadata_lists_the_patches_of_both_variants_once_in_the_order_of_th
     listed = build.listed_patches({"full": full, "lite": lite})
     assert [p["cell"] for p in listed] == cells
     assert [p["variants"] for p in listed if p["cell"] in (348, 349)] == [["lite"], ["lite"]]
-    # a body without a face of one on one of its models, and of another on either (ADR 43)
     lacking = [{**p, "faces": 0 if p["cell"] in (336, 348) else 9} for p in lite]
     listed = {p["cell"]: p["variants"] for p in build.listed_patches({"full": full, "lite": lacking})}
     assert listed[336] == ["full"] and listed[337] == both and 348 not in listed

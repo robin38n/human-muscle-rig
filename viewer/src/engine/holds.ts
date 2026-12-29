@@ -1,7 +1,3 @@
-// Where holds put the figure in one frame: the root translation that brings the held anchors onto their targets by
-// least squares, the root's turn where a translation alone leaves a hold off, and the limbs that reach (limbs.ts) bent
-// with the root (`placement` in pipeline/pose.py and `settle` in pipeline/limbs.py, checked against them:
-// build/verify/holds.json). clipframes.ts runs a clip's frames.
 import * as THREE from "three";
 import { type M3, EYE, RCOND, ZERO, add, apply, crossing, decompose, lstsq, mul, pinvSym, rows, sub } from "./algebra";
 import { type Limb, type Off, type Rows, Limbs, offOf, steps, subtree, trouble } from "./limbs";
@@ -12,35 +8,30 @@ import { type Angles, type Rig, jointsNamed } from "./rig";
 
 type World = ReturnType<Rig["world"]>;
 
-export const MET = 1e-6; // metres: holds met this closely leave the figure as it is turned
-const TURNS = 50; // Gauss-Newton steps at most
-const TURN_CUT = 1e-3; // share of the greatest under which a turn counts as moving nothing held (pipeline/placing.py)
-const STILL = 1e-12; // radians: a smaller step ends the solve, and so does one that leaves the worst hold no closer
-const REBENDS = 12; // times at most that an arm of an own pose is bent again with the shoulder it takes along
-const REBENT = 1e-5; // degrees: arms that turn less than that are at rest
+export const MET = 1e-6;
+const TURNS = 50;
+const TURN_CUT = 1e-3;
+const STILL = 1e-12;
+const REBENDS = 12;
+const REBENT = 1e-5;
 
-/**
- * A place on the body: a point that moves with `joint`, or without one the surface bound mostly to `region`.
- * With `within`, the part of the region that close to the point rests on a plane instead of the point.
- */
 export interface Anchor {
   name: string;
   joint: number | null;
   offset: THREE.Vector3;
   region: number[];
-  within: number; // metres, 0 for none
-  facing: THREE.Vector3 | null; // out of the body at the point, at rest
+  within: number;
+  facing: THREE.Vector3 | null;
 }
 
-/** Where an anchor is held: on a point, on a line it may slide along, or on a plane. */
 export interface Target {
   kind: "point" | "line" | "plane";
   point: THREE.Vector3;
-  direction: THREE.Vector3 | null; // unit axis of a line, unit normal of a plane
-  fixes: M3; // projector onto the directions in which the target holds a point
-  prop?: string; // the prop of the setup (or `floor`) it comes from; none for a pin kept at its place
-  tilt?: number; // on a ring: degrees it leans off its strap (engine/rings.ts)
-  half?: Vec3; // of a box's face: half the extent of the box
+  direction: THREE.Vector3 | null;
+  fixes: M3;
+  prop?: string;
+  tilt?: number;
+  half?: Vec3;
 }
 
 export interface Held {
@@ -48,44 +39,32 @@ export interface Held {
   target: Target;
 }
 
-/** A hold as the debug state keeps it: the metadata's form, but a pin kept at its place is a point without a prop. */
 export type SavedHold = Record<
   string,
   { kind: Target["kind"]; prop?: string; point: Vec3; axis?: Vec3; normal?: Vec3; tilt?: number }
 >;
 
-/** A hold of the metadata with its anchors looked up; a pin keeps its anchor where it was when the hold began. */
 export type Targets = { anchor: Anchor; target: Target | "pin" }[];
 
-/** Rest positions (x, y, z per point) of surface points with four joints and weights each. */
 export interface Skin {
   positions: ArrayLike<number>;
   joints: ArrayLike<number>;
   weights: ArrayLike<number>;
 }
 
-/**
- * The surface points an anchor rests on a plane with, by its name: every vertex of its region, within `within`
- * of its point at rest where it has one; for `FLOOR`, those the floor rule sets down (the whole figure).
- */
 export type Surface = (anchor: string) => Skin;
 
-/** In place of an anchor's name: the surface of the floor rule (the pipeline takes every third vertex). */
 export const FLOOR = "floor";
 
-/**
- * A turn on top of the root's rotation (`turned`) and the root translation; where legs reach, the local rotations
- * with the root turned and those legs bent to their held feet.
- */
 export interface Placement {
   turn: THREE.Quaternion;
   root: Vec3;
   rotations?: THREE.Quaternion[];
 }
 
-const SETTLE = 1e-4; // metres: a limb further off its target than this has root and limbs solved together
-const SOFT = 1e-3; // what a hold of a limb that reaches counts in the placement, beside holds no limb reaches
-const UPRIGHT = 1; // degrees: an axis this near the plumb line is upright, and gravity turns a figure about it no way
+const SETTLE = 1e-4;
+const SOFT = 1e-3;
+const UPRIGHT = 1;
 
 const IDENTITY = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
@@ -104,20 +83,16 @@ export function toTarget(
   return { kind, point, direction, fixes, ...(prop && { prop }) };
 }
 
-/** Half the extent of a box of this size. */
 export const halfOf = (size: Vec3) => size.map((s) => s / 2) as Vec3;
 
-/** Whether a point at x and z lies over the level face of a box that `target` is on; always on the floor. */
 export const liesOver = ({ point, half }: Target, x: number, z: number) =>
   !half || (Math.abs(x - point.x) <= half[0] && Math.abs(z - point.z) <= half[2]);
 
-/** Local rotations with the root's turned by `turn`, applied on top of it. */
 export function turned(q: THREE.Quaternion[], turn: THREE.Quaternion): THREE.Quaternion[] {
   if (turn.equals(IDENTITY)) return q;
   return q.map((r, i) => (i ? r : r.clone().premultiply(turn)));
 }
 
-/** What each hold counts in a placement: little for those of `soft`, which limbs reach; alike where all or none are. */
 export function weighed(held: Held[], soft: Set<string>): number[] {
   const weights = held.map(({ anchor }) => (soft.has(anchor.name) ? SOFT : 1));
   return Math.min(...weights) === SOFT && Math.max(...weights) === SOFT ? held.map(() => 1) : weights;
@@ -127,10 +102,9 @@ export class Holds {
   readonly anchors: Map<string, Anchor>;
   readonly rig: Rig;
   readonly limbs: Limbs;
-  readonly segments: Segment[]; // the metadata's `masses`, if any
+  readonly segments: Segment[];
   readonly #surface?: Surface;
 
-  /** `surface` is needed only for anchors that rest with their surface, and for the floor rule. */
   constructor(meta: Meta, rig: Rig, surface?: Surface) {
     this.rig = rig;
     this.#surface = surface;
@@ -140,7 +114,6 @@ export class Holds {
     this.define(meta.anchors);
   }
 
-  /** Adds places in the metadata's form: those of a motion file (`placesOf`) beside the metadata's own. */
   define(places: Record<string, Place>): void {
     const index = (joint: string) => {
       const j = this.rig.index.get(joint);
@@ -159,11 +132,6 @@ export class Holds {
     }
   }
 
-  /**
-   * The anchors and targets of a hold as the metadata gives it (or as the debug state keeps one). A place held on
-   * another of the same body (`body`) moves nothing and is left out. `props`: of the setup, from which the face of a
-   * box has its extent.
-   */
   targets(hold: Hold | SavedHold, props: PropSpec[] = []): Targets {
     return Object.entries(hold).flatMap(([name, entry]): Targets => {
       const anchor = this.anchors.get(name);
@@ -180,7 +148,6 @@ export class Holds {
     });
   }
 
-  /** Held places as the debug state keeps them; `targets` takes them back. */
   describe(held: Held[]): SavedHold {
     return Object.fromEntries(
       held.map(({ anchor, target: { kind, prop, point, direction, tilt } }) => {
@@ -192,7 +159,6 @@ export class Holds {
     );
   }
 
-  /** Where the anchor is for these joint world transforms: its point, or the part of its region lowest on a plane. */
   at(anchor: Anchor, world: World, on?: Target): THREE.Vector3 {
     const onPlane = on?.kind === "plane";
     if (anchor.joint !== null && !(anchor.within && onPlane)) {
@@ -202,15 +168,6 @@ export class Holds {
     return this.#lowest(anchor.name, world, on.direction!);
   }
 
-  /**
-   * Turn of the root and root translation that put the posed figure in its place: the translation brings the
-   * held anchors onto their targets by least squares, and where that leaves one off by more than `MET`, the
-   * root's rotation is solved with it (Gauss-Newton on a small turn about the root joint, the translation
-   * solved anew for every step). In directions no target fixes the root stays at `near` and turned by
-   * `turn`. Without holds the lowest point rests `lift` metres above the floor. A figure held by its whole surface
-   * alone on a level plane comes to rest on what touches it instead (`rest`), where the metadata lists `masses`.
-   * `steps` caps the turn's steps below the pipeline's rule, for a quick look ahead (a drag tries many poses).
-   */
   placement(
     q: THREE.Quaternion[],
     held: Held[],
@@ -238,16 +195,13 @@ export class Holds {
         apply(target.fixes, points[k].clone().add(root).sub(target.point)).multiplyScalar(weights[k]),
       );
       const worst = Math.max(...residual.map((v) => v.length()));
-      if (worst < MET * Math.min(...weights)) break; // a soft hold too is met to MET where the turn can meet it
-      // how far off: the worst hold, or with soft holds all of them, which the soft ones barely move
+      if (worst < MET * Math.min(...weights)) break;
       const off = alike ? worst : Math.sqrt(residual.reduce((s, v) => s + v.lengthSq(), 0));
       if (off >= last.off) {
-        // no closer: a point that flips between two vertices, or the limit of what the turn can do
         ({ turn: r, root } = last);
         break;
       }
       last = { off, turn: r, root };
-      // a small turn w about the root moves a held point p by w × (p - pivot), and the translation follows
       const moves = points.map((p) => crossing(p.clone().sub(pivot)));
       const follow = mul(
         inverse,
@@ -270,10 +224,6 @@ export class Holds {
     return { turn: r, root: root.toArray() as Vec3 };
   }
 
-  /**
-   * Whether `held` lays the figure on a level plane by its whole surface and nothing else (`body` on the floor), so
-   * that it comes to rest on what touches the plane (`rest`); never without the metadata's `masses`.
-   */
   lying(held: Held[]): boolean {
     if (held.length !== 1 || !this.segments.length) return false;
     const { anchor, target } = held[0];
@@ -281,12 +231,6 @@ export class Holds {
     return whole && target.kind === "plane" && target.direction!.y > 1 - 1e-9;
   }
 
-  /**
-   * Where a figure lying on the level plane of `target` with the surface of `anchor` comes to rest, as a body settles
-   * (`rolled`). The root stays above `near`, at the height that keeps the lowest vertex on the plane. Worked out from
-   * the frame's own tilt, never from the frame before, so a pose rests alike in every frame. On a box what lies over it
-   * as the figure is set down carries it: a leg beyond its end hangs.
-   */
   rest(q: THREE.Quaternion[], { anchor, target }: Held, near: Vec3 = [0, 0, 0]): Placement {
     if (!this.#surface) throw new Error(`anchor ${anchor.name} rests with its surface, and no surface was given`);
     const world = this.rig.world(q, near);
@@ -297,19 +241,12 @@ export class Holds {
     });
     const c = centreOfMass(this.segments, world);
     const { R, T } = rolled(Float64Array.from(over.length ? over : flat), c, target.point.y);
-    const o = world.position[0]; // the root joint where the figure was set down
+    const o = world.position[0];
     const moved = o.clone().applyMatrix3(R).add(T).sub(o);
     const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().setFromMatrix3(R));
     return { turn, root: [near[0], near[1] + moved.y, near[2]] };
   }
 
-  /**
-   * A pose shown by itself: where its holds put it, else on the floor, with the legs and arms of `reach` (thigh and
-   * upper arm joints) bent to their held feet and hands (`settle` in the pipeline). A pin holds nothing here. Placed by
-   * gravity (`plumb`), it then turns as a whole about the axis its hold leaves free until its centre of mass lies in
-   * the upright plane through it (`plumb` in the pipeline). Throws where a limb cannot reach, or where the hold leaves
-   * no such axis for `plumb`. `props`: of its setup.
-   */
   pose(
     q: THREE.Quaternion[],
     hold: Hold,
@@ -325,11 +262,6 @@ export class Holds {
     return plumb ? this.plumbed(q, out, fixed, legs).placed : out;
   }
 
-  /**
-   * The targets an own pose posed by hand is kept by: `held`, with the heel and ball of each leg of `reach` and the
-   * anchor of each arm pinned where they are in `world`, on a plane or a line too, so that its feet and hands stay while
-   * the figure moves above them, as in a clip.
-   */
   pinned(held: Held[], reach: string[], world: World): Held[] {
     const own = this.limbs.heldBy(reach, held);
     return held.map(({ anchor, target }) =>
@@ -339,12 +271,6 @@ export class Holds {
     );
   }
 
-  /**
-   * An own pose posed by hand: its named angles placed by `held` (from `pinned`) near `near`, with the `legs` that
-   * reach bent to their feet and hands. The root's turn and the bent limbs go into the angles, so that they describe
-   * what is shown. An arm bent to its hand turns the shoulder girdle along by the rhythm, which moves the shoulder, so
-   * arms are bent again until their hands stay where they are held. `steps` caps the turn's steps, as in `placement`.
-   */
   keep(angles: Angles, held: Held[], legs: Limb[], near: Vec3, steps?: number): { angles: Angles; root: Vec3 } {
     let kept = this.#keep(angles, held, legs, near, steps);
     for (let k = 0; k < REBENDS && legs.some((leg) => leg.girdle.length); k++) {
@@ -371,7 +297,6 @@ export class Holds {
     if (q !== solved) out[rig.joints[0].name] = rig.decompose(0, q[0]);
     if (legs.length) {
       const bent = this.limbs.bend(q, root, legs).rotations;
-      // an arm's own rotation is read with the turn of the girdle that carries it (`Rig.anglesOf`)
       const named = legs.some((leg) => leg.girdle.length) ? rig.anglesOf(bent) : null;
       for (const { joints, girdle } of legs) {
         for (const j of joints)
@@ -381,7 +306,6 @@ export class Holds {
     return { angles: out, root };
   }
 
-  /** The frame placed with its limbs bent, as `settle` in the pipeline; throws where a limb cannot reach. */
   settled(q: THREE.Quaternion[], turn: THREE.Quaternion, root: Vec3, held: Held[], legs: Limb[]) {
     const bent = this.limbs.bend(turned(q, turn), root, legs);
     const settled =
@@ -393,12 +317,6 @@ export class Holds {
     return { turn: settled.turn, root: settled.root, rotations: settled.rotations };
   }
 
-  // Root and limbs solved together (`_whole` in the pipeline): a turn of the figure on top of `turn` (a rotation
-  // vector, its derivatives taken as at none) and a translation from `root`, both towards none, and the limbs' angles
-  // towards the frame's own, a metre of the translation counting as a radian; the steps begin at the angles `bent` the
-  // limbs reached alone. Holds no limb reaches are met as well. The turn is about the root joint, or where the holds
-  // leave the figure a turn free (`#freeAxis`) about a point on its axis, so that the figure keeps there the
-  // placement's turn, the frame before's.
   #whole(q: THREE.Quaternion[], turn: THREE.Quaternion, root: Vec3, held: Held[], legs: Limb[], bent: number[][]) {
     const rig = this.rig;
     const limbs = legs.map((leg) => this.limbs.limb(turned(q, turn), leg));
@@ -406,12 +324,12 @@ export class Holds {
     for (const limb of limbs) cuts.push(cuts.at(-1)! + limb.authored.length);
     const width = cuts.at(-1)!;
     const own = new Set(legs.flatMap((leg) => leg.held.map(({ anchor }) => anchor.name)));
-    const free = held.filter(({ anchor }) => !own.has(anchor.name)); // held by no limb that reaches
+    const free = held.filter(({ anchor }) => !own.has(anchor.name));
     const below = limbs.map((limb) => limb.names.map(([j]) => subtree(rig, j)));
     const eye = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
     const placed = rig.world(turned(q, turn), root);
     const centre = this.#freeAxis(placed, legs, free);
-    const arm = centre && placed.position[0].clone().sub(centre); // from the centre to the root joint
+    const arm = centre && placed.position[0].clone().sub(centre);
     const angles = (x: number[]) => limbs.map((_, k) => x.slice(cuts[k + 1], cuts[k + 2]));
     const posed = (x: number[]) => {
       const rotation = new THREE.Vector3(rad(x[0]), rad(x[1]), rad(x[2]));
@@ -422,7 +340,6 @@ export class Holds {
       limbs.forEach((limb, k) => (p = limb.posed(p, angles(x)[k])));
       const there: Vec3 = [root[0] + rad(x[3]), root[1] + rad(x[4]), root[2] + rad(x[5])];
       if (spin && arm) {
-        // turned about the centre, not the root joint
         const shift = arm.clone().applyQuaternion(spin).sub(arm);
         there.forEach((v, i) => (there[i] = v + shift.getComponent(i)));
       }
@@ -432,7 +349,7 @@ export class Holds {
       const { there, p } = posed(x);
       const world = rig.world(p, there);
       const pivot = centre ? centre.clone().add(new THREE.Vector3(rad(x[3]), rad(x[4]), rad(x[5]))) : world.position[0];
-      const spins = eye.map((axis) => ({ axis, origin: pivot })); // the root's turn about the root joint, or the centre
+      const spins = eye.map((axis) => ({ axis, origin: pivot }));
       const residual: number[] = [];
       const jacobian: number[][] = [];
       const turnsOf = limbs.map((limb, k) => this.limbs.turns(world, limb.leg, limb.names, angles(x)[k], limb.carried));
@@ -445,7 +362,6 @@ export class Holds {
           for (let c = 0; c < 3; c++) full[c] = row[theta.length + c];
           const place = Math.floor(i / 3);
           if (place < limb.leg.held.length) {
-            // held places move with the root's translation
             const fixes = limb.leg.held[place].target.fixes;
             for (let c = 0; c < 3; c++) full[3 + c] = fixes[3 * (i % 3) + c];
           }
@@ -499,10 +415,6 @@ export class Holds {
     return { turn: now, root: there, rotations, missed };
   }
 
-  // A point on the axis of a turn of the whole figure that keeps every place of the limbs `legs` and of the holds
-  // `free` on its target, and every direction a limb keeps, the limbs as they are in `world` (the line through two
-  // hands pinned on a bar, about which they roll): where every move the holds leave free turns the figure; null where
-  // none is free or a translation is free too (`_free_axis` in the pipeline).
   #freeAxis(world: World, legs: Limb[], free: Held[]): THREE.Vector3 | null {
     const { moves, pivot } = this.#moves(world, legs, free);
     if (!moves.length) return null;
@@ -511,7 +423,6 @@ export class Holds {
       3,
     ).sizes.filter((size) => Math.sqrt(size) > 1e-6);
     if (turning.length < moves.length) return null;
-    // the point that no free move moves: w × (c - pivot) + v = 0 for each
     const A: number[][] = [];
     const b: number[] = [];
     for (const move of moves) {
@@ -522,9 +433,6 @@ export class Holds {
     return new THREE.Vector3(...lstsq(A, b)).add(pivot);
   }
 
-  // The moves the holds leave free (`_free_moves` in the pipeline): each a small turn of the whole figure about the
-  // root joint and a translation (six numbers) that move no place of the limbs `legs` and of the holds `free` off its
-  // target and turn no direction a limb keeps, the limbs as they are in `world`; and the root joint.
   #moves(world: World, legs: Limb[], free: Held[]) {
     const pivot = world.position[0];
     const J: number[][] = [];
@@ -533,8 +441,8 @@ export class Holds {
     };
     for (const { anchor, target } of [...legs.flatMap((leg) => leg.held), ...free]) {
       const p = this.at(anchor, world, target);
-      p.sub(apply(target.fixes, p.clone().sub(target.point))); // on the target
-      block(mul(target.fixes, crossing(p.sub(pivot))), target.fixes); // how a turn and translation move it
+      p.sub(apply(target.fixes, p.clone().sub(target.point)));
+      block(mul(target.fixes, crossing(p.sub(pivot))), target.fixes);
     }
     for (const leg of legs) {
       const end = world.rotation[leg.joints.at(-1)!];
@@ -545,12 +453,9 @@ export class Holds {
     }
     const { v, sizes } = decompose(J, 6);
     const cut = RCOND * Math.sqrt(Math.max(...sizes));
-    return { moves: v.filter((_, k) => Math.sqrt(sizes[k]) <= cut), pivot }; // turns (about the root joint), translations
+    return { moves: v.filter((_, k) => Math.sqrt(sizes[k]) <= cut), pivot };
   }
 
-  // The one axis about which `held` and the limbs `legs` that reach leave the whole figure free to turn, the limbs as
-  // they are in `world` (`plumb_axis` in the pipeline): a point on it and its direction, the largest component positive.
-  // Throws where they leave no turn free, more than one, one about an upright axis, or the figure free to slide across.
   #plumbAxis(world: World, legs: Limb[], held: Held[]): { point: THREE.Vector3; axis: THREE.Vector3 } {
     if (!held.length) throw new Error("plumb needs a hold: it turns the figure about the axis its holds leave free");
     const own = new Set(legs.flatMap((leg) => leg.held.map(({ anchor }) => anchor.name)));
@@ -570,28 +475,20 @@ export class Holds {
     if (Math.hypot(axis.x, axis.z) < Math.sin(THREE.MathUtils.degToRad(UPRIGHT))) {
       throw new Error("plumb: the turn its holds leave free is about an upright axis, which gravity does not turn");
     }
-    // the free move that turns once about the axis and slides as no other does
     const share = turns.map((w) => w[0] * axis.x + w[1] * axis.y + w[2] * axis.z);
     const norm = share.reduce((s, x) => s + x * x, 0);
     const slide = new THREE.Vector3();
     moves.forEach((move, k) => slide.add(new THREE.Vector3(move[3], move[4], move[5]).multiplyScalar(share[k] / norm)));
     for (const [k, move] of moves.entries()) {
-      const other = new THREE.Vector3(move[3], move[4], move[5]).addScaledVector(slide, -share[k]); // a free translation
+      const other = new THREE.Vector3(move[3], move[4], move[5]).addScaledVector(slide, -share[k]);
       if (other.addScaledVector(axis, -other.dot(axis)).length() > 1e-6) {
         throw new Error("plumb: its holds leave the figure free to slide across the axis of its turn");
       }
     }
-    // where w × (c - pivot) = -v for the turn w = axis and v its translation across it
     const across = slide.addScaledVector(axis, -slide.dot(axis));
     return { point: axis.clone().cross(across).add(pivot), axis };
   }
 
-  /**
-   * The placed frame `placed` (rotations `q` before its turn) turned as a whole about the axis its holds and limbs leave
-   * free (`plumb` in the pipeline): by `angle` (radians) about the axis as `#plumbAxis` directs it, or without one by
-   * the angle that puts the centre of mass in the upright plane through the axis, below it where it lies below as
-   * placed or level with it, above where above. The limbs that reach stay as they are.
-   */
   plumbed(q: THREE.Quaternion[], placed: Placement, held: Held[], legs: Limb[], angle?: number) {
     const world = this.rig.world(placed.rotations ?? turned(q, placed.turn), placed.root);
     const { point, axis } = this.#plumbAxis(world, legs, held);
@@ -604,7 +501,7 @@ export class Holds {
       angle = Math.atan2(axis.dot(off.clone().cross(up)), off.dot(up));
     }
     const spin = new THREE.Quaternion().setFromAxisAngle(axis, angle);
-    const arm = world.position[0].clone().sub(point); // from the axis to the root joint
+    const arm = world.position[0].clone().sub(point);
     const shift = arm.clone().applyQuaternion(spin).sub(arm);
     const out: Placement = {
       turn: spin.clone().multiply(placed.turn),
@@ -614,8 +511,6 @@ export class Holds {
     return { placed: out, angle };
   }
 
-  // Least-squares root translation for the holds (`fixes`: their projectors, weighted), with the held points before it
-  // and the root joint.
   #translation(q: THREE.Quaternion[], held: Held[], fixes: M3[], near: THREE.Vector3, A: M3, inverse: M3) {
     const world = this.rig.world(q);
     const points = held.map(({ anchor, target }) => this.at(anchor, world, target));
@@ -632,7 +527,6 @@ export class Holds {
     return this.#lowest(FLOOR, world, new THREE.Vector3(0, 1, 0)).y;
   }
 
-  // The posed surface point of a region furthest along -direction.
   #lowest(anchor: string, world: World, direction: THREE.Vector3): THREE.Vector3 {
     if (!this.#surface) throw new Error(`anchor ${anchor} rests with its surface, and no surface was given`);
     const best = new THREE.Vector3();
@@ -648,12 +542,6 @@ export class Holds {
   }
 }
 
-/**
- * The places a motion file adds (its `anchors`, as rig/anchors.yaml writes them), in the metadata's form: on a paired
- * joint, or with a point off the body's middle on another joint, `<name>_r` as written and `<name>_l` mirrored; a
- * region by joint, twins (the anchor's side) or chain, with the in-between joints of its joints. As `anchors.parse`
- * in the pipeline. A name of the metadata's is refused.
- */
 export function placesOf(rig: Rig, meta: Meta, specs: Record<string, AnchorSpec> = {}): Record<string, Place> {
   const out: Record<string, Place> = {};
   for (const [name, spec] of Object.entries(specs)) {
@@ -673,7 +561,6 @@ export function placesOf(rig: Rig, meta: Meta, specs: Record<string, AnchorSpec>
       for (const part of spec.region ?? []) {
         for (const j of jointsNamed(rig, meta, part, side).map((n) => rig.index.get(n)!)) {
           region.add(j);
-          // with the joints that move tissue for it: those in between and those that ride on its bone
           for (const k of rig.joints)
             if (k.ease?.of === j || (k.keeps !== undefined && k.parent === j)) region.add(k.index);
         }
@@ -692,10 +579,6 @@ export function placesOf(rig: Rig, meta: Meta, specs: Record<string, AnchorSpec>
   return out;
 }
 
-/**
- * The part of a surface that lies within `margin` metres of its lowest point along -direction in this pose:
- * all that can come to rest on the plane in poses near it, for a quick look ahead. `over`: which points can at all.
- */
 export function nearPlane(
   skin: Skin,
   rig: Rig,
@@ -719,10 +602,8 @@ export function nearPlane(
   return out;
 }
 
-// Every point of a surface posed by linear blend skinning, without allocations per point.
 function posed(skin: Skin, rig: Rig, world: World, visit: (i: number, x: number, y: number, z: number) => void) {
   const { positions, joints, weights } = skin;
-  // per joint: rotation (column-major) and translation with the rest position taken off, posed = R v + T
   const R = new Float64Array(9 * world.rotation.length);
   const T = new Float64Array(3 * world.rotation.length);
   const m = new THREE.Matrix3();

@@ -3,8 +3,6 @@ import { expect, it } from "vitest";
 import type { Head, Meta } from "./meta";
 import { type Model, addBeside, deepCells, leaveOut } from "./model";
 
-// The head with its face or the plain one, and structures taken away: which faces of the full model's meshes are
-// drawn, and which structures lie deep.
 const CELLS = 16;
 const meta = {
   palette: { cells: CELLS },
@@ -16,7 +14,6 @@ const meta = {
   face: { files: {}, layers: [], replaces: ["head"] },
 } as unknown as Meta;
 
-// a mesh with one face for each cell, in that shade
 function layer(id: string, cells: number[], shade = 0.5) {
   const geometry = new THREE.BufferGeometry();
   const uv = cells.flatMap((c) => Array<number[]>(3).fill([(c + 0.5) / CELLS, shade])).flat();
@@ -97,5 +94,5 @@ it("tells each vertex its structure, a patch that of what covers it and the bone
 
 it("finds what lies deep by the shade baked into it", () => {
   const model = { layers: Object.fromEntries([layer("muscles", [3, 4], 0.1), layer("bones", [4], 0.9)]) };
-  expect([...deepCells(model as unknown as Model, meta)]).toEqual([3]); // the other is dark on one side alone
+  expect([...deepCells(model as unknown as Model, meta)]).toEqual([3]);
 });

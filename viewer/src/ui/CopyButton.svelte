@@ -20,9 +20,8 @@
     label: string;
     text: () => string;
     primary?: boolean;
-    hint?: string; // what copying gives, as its note
+    hint?: string;
 
-    /** Called with whether the clipboard took the text. */
     ondone?: (ok: boolean, text: string) => void;
   } = $props();
 

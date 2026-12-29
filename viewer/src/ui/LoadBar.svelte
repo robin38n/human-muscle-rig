@@ -11,8 +11,6 @@
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  // what is waited for, by name: the body chosen, else a part of the figure that something chosen takes, a clip whose
-  // frames are placed, or the library while a list that shows it is open
   const wait = $derived.by((): { name: string; done: number; stop: () => void } | null => {
     const { coming, figure, tab } = viewer;
     const { library } = figure.missing;
@@ -27,10 +25,9 @@
   });
   const loading = $derived(wait?.name ?? null);
   const done = $derived(wait?.done ?? 1);
-  let shown = $state<string | null>(null); // what the bar names; null while it is hidden
+  let shown = $state<string | null>(null);
   let since = 0;
 
-  // a bar once a load has gone on for SHOW_AFTER, kept at least SHOW_AT_LEAST once shown (./progress)
   $effect(() => {
     if (loading !== null) {
       if (shown !== null) {

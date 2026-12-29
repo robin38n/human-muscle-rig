@@ -12,7 +12,6 @@ describe("algebra", () => {
   });
 
   it("takes the shortest least-squares solution", () => {
-    // the third unknown does not matter and stays 0; the first two are over-determined
     const x = lstsq(
       [
         [1, 0, 0],

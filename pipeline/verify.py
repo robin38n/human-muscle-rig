@@ -1,16 +1,3 @@
-"""Checks on the built files in dist/: the check run over the release files (check_run.py) with the checks only they
-have. RUN is the run in its order: the checks both sources have by name (check_run.CHECKS), and those only the files
-have (FileCheck) beside them, each a function of the source (Files) like those. Each check returns (ok, detail); `run`
-prints a table and fails loudly.
-
-The skinning checks hold independent implementations (OpenUSD's UsdSkel, Blender's glTF importer,
-three.js, RealityKit) to the reference positions in build/verify/reference.json. Most checks run on both
-models, the full one and the lighter one (`variant` "full" or "lite", ADR 13.1).
-
-The checks live in checks/, a module per area. The names other code reads as verify.X (tests, bake, space, an
-outside build) stay importable from here, hence the noqa.
-"""
-
 import functools
 import json
 import shutil
@@ -103,10 +90,6 @@ def _nothing(source):
 
 
 class FileCheck(NamedTuple):
-    """A check only the release files have: its name, check(source, values) giving (ok, detail), given(source) (the
-    files that a command or a library outside Python reads for it and the values from outside it, check_run.listed)
-    and whether it reads the runtime's renders and reports."""
-
     name: str
     check: Callable
     given: Callable = _nothing
@@ -114,10 +97,6 @@ class FileCheck(NamedTuple):
 
 
 class Files(check_run.Released):
-    """The release files as their own checks take them as well: whether Blender runs and, each worked out once, the
-    metadata's patches, the lattice of the patch cells, the colourings judged clean and the files of the setups.
-    `ran`: whether this run runs the checks outside Python, before the first check of what they wrote."""
-
     def __init__(self, release=None, log=print, blender=True, ran=False):
         from . import runtime
 
@@ -134,13 +113,10 @@ class Files(check_run.Released):
         return clean_colourings(self.release(), self.motion, self.log)
 
     def _ends(self):
-        """The rules of the body's joints and the poses at the ends of their ranges (posed_ends): the same on both
-        models."""
         together = limits.Together(self.motion.skeleton)
         return together, posed_ends(self.motion, together)
 
     def lacking(self, names):
-        """Those of the checks outside Python `names` (runtime.py) that have not passed on the files as they are."""
         return [name for name in self.stale() if name in names]
 
 
@@ -174,12 +150,10 @@ def _usdz(variant):
 
 
 def _beside(*kinds):
-    """The files of these kinds (glb, usdz) that lie beside the figure's: face and complete."""
     return [DIST / files(NAME)[kind] for files in (metadata.face_files, metadata.complete_files) for kind in kinds]
 
 
 def _files(check):
-    """A check that reads the release files by itself, check(variant), as a check of the run."""
 
     def judged(source, values, variant="full"):
         return check(variant)
@@ -225,7 +199,7 @@ def limits_hold(source, values, variant="full"):
     together, ends = source.ends()
     m = source.rigged if variant == "full" else source.lite
     known = {"together": together, "ends": ends, "faces": check_run.faces_of(m)}
-    if variant == "full":  # on the rigged model: the patches change cells, not the surface
+    if variant == "full":
         known |= {"limbs": check_run.limbs_of(source), "placed": source.held("full")[2], "clips": source.clips}
         return check_limits(source.rigged, source.motion, trunk=True, **known)
     return check_limits(source.lite, source.motion, LITE_JOINT_LIMITS, **known)
@@ -264,9 +238,8 @@ def roles(source, values):
 
 def three_js(source, values, report):
     def deviation(d):
-        if "shift" not in d:  # an uncompressed file: one deviation against the skin's own limit
+        if "shift" not in d:
             return f"max deviation {d['maxDeviation'] * 1000:.4f} mm"
-        # a compressed file: the rigid shift of the figure apart from the deviation left (ADR 36)
         line = (
             f"shift {d['shift'] * 1000:.4f} mm (limit {d['shiftLimit'] * 1000:g}), "
             f"left {d['left'] * 1000:.4f} mm (limit {d['tolerance'] * 1000:g})"
@@ -288,8 +261,6 @@ def _lite(check):
 
 
 def _outside(name, check, *reads):
-    """A FileCheck of what the checks outside Python `reads` (runtime.py) wrote, judged only where they passed on these
-    files: else what lies there is an older build's, or a tool's that stopped."""
 
     def judged(source, values):
         if lacking := source.lacking(reads):
@@ -299,13 +270,10 @@ def _outside(name, check, *reads):
     return FileCheck(name, judged, lambda source: (source.lacking(reads),), runtime=True)
 
 
-RENDERERS = ("web-shots", "realitykit", "realitykit-lite")  # the checks outside Python that render the shots
+RENDERERS = ("web-shots", "realitykit", "realitykit-lite")
 
 
 def _table():
-    """The check run over the release files, in its order: a check of check_run.CHECKS by name, or a FileCheck. In a
-    function of its own: what stands at the top level of this file is in the record of every check kept that runs code
-    of it, and an edit to one line would leave none of them standing."""
     return (
         FileCheck(
             "glTF validator",
@@ -435,7 +403,6 @@ def _filter_checks(checks, only):
 
 
 def needs_runtime(only=None, include_runtime=True):
-    """Whether verifying with these options selects any check that depends on runtime renders or reports."""
     if not include_runtime:
         return False
     terms = _filter_terms(only)
@@ -452,15 +419,6 @@ def run(
     measure_record=True,
     include_runtime=True,
 ):
-    """The check run over the release files (Files): RUN, on both models where it applies (ADR 13.1); `release` is
-    build.Release; `rendered`, when given, runs before the first check that reads the renders and the reports of the
-    tools outside Python.
-
-    `only`: comma-separated case-insensitive substrings to filter checks (no values of the examples, no report.json).
-    `list_checks`: list every check and its cache status (cached/stale) without running them.
-    `measure_record`: write build/verify/values.json (skipped automatically when `only` is set).
-    `include_runtime`: include checks that read three.js/RealityKit renders and reports (False under `--no-runtime`).
-    """
     from . import stages
 
     source = Files(release, log, blender, ran=rendered is not None)
@@ -471,7 +429,7 @@ def run(
     checks = check_run.listed(source, list(bound))
     active = checks if include_runtime else [c for c in checks if not c[3]]
     selected = _filter_checks(active, only)
-    if list_checks:  # a listing reads what the build left and never builds: while the build is stale, all are stale
+    if list_checks:
         built = release is not None or stages.release_stands()
         summary = []
         for name, _, given, _ in selected:
@@ -491,7 +449,7 @@ def run(
             with open(BUILD / "verify" / "report.json", "w", encoding="utf-8", newline="\n") as f:
                 json.dump(results, f, indent=1)
         if measure_record:
-            from . import record  # every value of every example, for the record (ADR 36)
+            from . import record
 
             examples = record.write(measured)
             log(f"values of {len(examples)} examples on both models in {record.VALUES.relative_to(BUILD.parent)}")

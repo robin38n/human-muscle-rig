@@ -5,10 +5,8 @@
   import { said } from "./shared.svelte";
   import { type Seen, news } from "./status";
 
-  // The page's one status region (WCAG 4.1.3): what changed, said politely once the changes pause, a later message of
-  // a kind in the place of one not yet said. The view's own region beside the canvas says how it turned (3.8-V8b).
   let { viewer }: { viewer: Viewer } = $props();
-  const PAUSE = 400; // ms without a change before the region speaks
+  const PAUSE = 400;
   let text = $state("");
   let was: Seen | null = null;
   let heard = said.n;
@@ -18,7 +16,7 @@
   function queue(items: [string, string][]) {
     if (!items.length) return;
     for (const [kind, line] of items) {
-      if (kind === "shown" || kind === "body") waiting.delete("load"); // what was waited for shows
+      if (kind === "shown" || kind === "body") waiting.delete("load");
       waiting.delete(kind);
       waiting.set(kind, line);
     }
@@ -29,7 +27,7 @@
   function speak() {
     const line = [...waiting.values()].join(". ");
     waiting.clear();
-    text = ""; // emptied first, so that the same words are said again
+    text = "";
     timer = setTimeout(() => (text = line), 50);
   }
 

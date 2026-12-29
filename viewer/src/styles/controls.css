@@ -64,7 +64,6 @@
   text-decoration-color: currentColor;
 }
 
-/* one of a few: the chosen one in ink */
 .seg {
   display: inline-flex;
   flex: none;
@@ -90,7 +89,6 @@
   background: var(--ink);
   color: var(--on-ink);
 }
-/* not offered: still readable, with its reason as the tooltip */
 .seg button:is(:disabled, [aria-disabled="true"]),
 .seg button:is(:disabled, [aria-disabled="true"]):hover {
   background: none;
@@ -99,7 +97,6 @@
   cursor: default;
 }
 
-/* slider: the track is filled between --from and --to (shares of its length) and faint outside --low to --high */
 .range {
   --thumb: 14px;
   --at-from: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--from));
@@ -246,7 +243,6 @@
   color: var(--ink-2);
 }
 
-/* highlighted on the figure, or not: the one use of the accent */
 .lamp {
   flex: none;
   width: 12px;
@@ -263,7 +259,6 @@
   box-shadow: none;
 }
 
-/* right or left of a pair */
 .side {
   flex: none;
   width: 26px;

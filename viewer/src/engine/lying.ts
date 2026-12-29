@@ -1,23 +1,13 @@
-// Where a figure that lies on a level plane comes to rest: it rolls onto what touches it (`rest`, `_hull` and `_tip`
-// in pipeline/pose.py).
 import * as THREE from "three";
 
-export const REST_TOUCH = 1e-6; // metres: a vertex this near the plane touches it while a lying figure rolls
-const REST_STEPS = 100; // rolls at most; each brings one more vertex down
+export const REST_TOUCH = 1e-6;
+const REST_STEPS = 100;
 
 const _m = new THREE.Matrix4();
 
-/**
- * The move that brings a figure to rest on the level plane at `height`, as a body settles (`rest` in
- * pipeline/pose.py): its surface points `P` (x, y, z each) and its centre of mass `c`, both moved in place, and the
- * move x -> R x + T. Set down on its lowest point in the tilt its own angles give it, the figure rolls about the point
- * of what touches the plane that lies nearest its centre of mass seen from above, or about the edge of it on which that
- * point lies, the way that lowers the centre of mass, until one more vertex comes down; and so on until the centre of
- * mass lies within the convex hull of what touches (every vertex within REST_TOUCH of the plane) seen from above.
- */
 export function rolled(P: Float64Array, c: THREE.Vector3, height: number): { R: THREE.Matrix3; T: THREE.Vector3 } {
   const n = P.length / 3;
-  const R = new THREE.Matrix3(); // the figure's move so far: x -> R x + T
+  const R = new THREE.Matrix3();
   const T = new THREE.Vector3();
   const lower = () => {
     let low = Infinity;
@@ -38,13 +28,13 @@ export function rolled(P: Float64Array, c: THREE.Vector3, height: number): { R: 
     const tip = tipOver(hull2(touched), [c.x, c.z]);
     if (!tip) break;
     const p = new THREE.Vector3(tip.at[0], height, tip.at[1]);
-    const out = new THREE.Vector3(c.x - p.x, 0, c.z - p.z); // level, from the pivot towards the centre of mass
+    const out = new THREE.Vector3(c.x - p.x, 0, c.z - p.z);
     if (tip.along) {
       const along = new THREE.Vector3(tip.along[0], 0, tip.along[1]);
       out.addScaledVector(along, -out.dot(along));
     }
     out.normalize();
-    let angle = Infinity; // the turn that brings the first vertex beyond the pivot down
+    let angle = Infinity;
     for (let i = 0; i < n; i++) {
       const u = (P[3 * i] - p.x) * out.x + (P[3 * i + 2] - p.z) * out.z;
       if (u > 1e-12 && !touching[i]) angle = Math.min(angle, Math.atan2(P[3 * i + 1] - height, u));
@@ -68,10 +58,6 @@ export function rolled(P: Float64Array, c: THREE.Vector3, height: number): { R: 
   return { R, T };
 }
 
-/**
- * Corners of the convex hull of 2-D points, counterclockwise; the two ends where they lie on a line, or the one
- * (`_hull` in pipeline/pose.py).
- */
 export function hull2(points: [number, number][]): [number, number][] {
   const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const unique = sorted.filter((p, i) => !i || p[0] !== sorted[i - 1][0] || p[1] !== sorted[i - 1][1]);
@@ -91,11 +77,6 @@ export function hull2(points: [number, number][]): [number, number][] {
   return [...chain(unique), ...chain([...unique].reverse())];
 }
 
-/**
- * Where a figure that rests on `corners` (`hull2`) tips over with its centre of mass above `g`: null where `g` lies
- * within them; else the point of them nearest `g` and, where that lies within an edge, the edge's unit direction
- * (`_tip` in pipeline/pose.py).
- */
 export function tipOver(
   corners: [number, number][],
   g: [number, number],

@@ -2,8 +2,6 @@
   import { structureName } from "../selection";
   import type { Viewer } from "../state.svelte";
 
-  // The name of what lies under the pointer, beside it, once that rests on the figure (Viewer.pointed): in the language of
-  // the page, and in Latin where that is another. For the pointer only: a structure is picked by name in Anatomy.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const at = $derived(viewer.asked ? null : viewer.pointed);

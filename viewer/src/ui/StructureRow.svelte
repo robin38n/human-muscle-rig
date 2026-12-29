@@ -6,17 +6,13 @@
   import type { Viewer } from "../state.svelte";
   import { tip } from "./tip";
 
-  // A structure, or a pair with a button for each side, as a row of Anatomy's tree (ui/tree.ts) at `level`: the name
-  // (and Enter) takes both sides, Right goes on to the side buttons. Its name for assistive technology is what it shows.
-  // `group` names the group it belongs to, for rows listed outside their group (search results). Its name in the other
-  // language is its hint.
   let { viewer, row, group, level = 3 }: { viewer: Viewer; row: Row; group?: string; level?: number } = $props();
   const lang = $derived(viewer.lang);
   const name = $derived(plainName(row.first, lang));
   const latin = $derived(row.first.names.la);
   const other = $derived(row.first.names[lang === "en" ? "de" : "en"]);
   const lit = $derived(litState(row.cells, viewer.highlight));
-  const away = $derived(!viewer.solidOnly && litState(row.cells, viewer.hidden) !== "none"); // taken away, or one side
+  const away = $derived(!viewer.solidOnly && litState(row.cells, viewer.hidden) !== "none");
   const sides = $derived([row.right, row.left].filter((s) => s !== undefined));
   const id = $derived(`row ${row.key}`);
 </script>

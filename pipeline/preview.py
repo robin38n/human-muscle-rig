@@ -1,5 +1,3 @@
-"""Quick look at the geometry stage output: each structure in its own colour."""
-
 import colorsys
 import zlib
 
@@ -19,7 +17,6 @@ def structure_color(s):
 
 
 def assemble(meshes, structures, only=None, color=structure_color):
-    """One mesh per layer with per-vertex colours, both body sides. `only` keeps listed ids plus the bones."""
     layers = {}
     for s in structures:
         if s.id not in meshes or (only and s.layer != "bones" and s.id not in only):

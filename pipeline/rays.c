@@ -1,15 +1,8 @@
-// The rays of rays.looks (native.looks): of the lines that run along one direction, a step apart, the first face each
-// meets on its way and the first on its way back, by the least of depth, front before back and number. The steps are
-// those of rays._laid and rays._nearest, in the same precision and order. Whether a box holds a line and whether a line
-// goes through a face are no branches: either is as good as a coin, and a wrong guess costs more than it saves.
 #include <math.h>
 #include <stdint.h>
 
 #define BLOCK 512
 
-// u, w: the points in steps across the lines; z: in metres along them; F: three points a face. Line (i, j) lies at
-// (i - i_first) * wide + j - j_first of there and back, which hold for it the least key so far: depth in 1e-7 metres
-// and whether the face is met from behind, over the face's number in the lowest bits.
 void cast(const double *u, const double *w, const double *z, const int64_t *F, int64_t faces, int64_t i_first,
           int64_t j_first, int64_t wide, int bits, int64_t *there, int64_t *back) {
     int64_t met[BLOCK];
@@ -29,7 +22,7 @@ void cast(const double *u, const double *w, const double *z, const int64_t *F, i
             const double e0u = u[b] - u[a], e0w = w[b] - w[a], e1u = u[c] - u[a], e1w = w[c] - w[a];
             const double area = e0u * e1w - e0w * e1u;
             const int64_t behind = area > 0;
-            if (!(fabs(area) > 1e-12)) continue;  // edge-on
+            if (!(fabs(area) > 1e-12)) continue;
             for (double i = box[m][0]; i <= box[m][1]; i++)
                 for (double j = box[m][2]; j <= box[m][3]; j++) {
                     const double qu = i - u[a], qw = j - w[a];

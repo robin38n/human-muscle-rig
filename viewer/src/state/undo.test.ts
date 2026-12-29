@@ -13,7 +13,7 @@ describe.skipIf(!meta)("undo", () => {
     const elbow = start!.forearm_r?.flexion;
     expect(v.undo()).toBe(false);
     v.figure.own.setAngle("upper_arm_r", "flexion", 10);
-    v.figure.own.setAngle("upper_arm_r", "flexion", 20); // the same slider at once: one step
+    v.figure.own.setAngle("upper_arm_r", "flexion", 20);
     v.figure.own.setAngle("forearm_r", "flexion", 30);
     expect(v.figure.own.angles!.forearm_r.flexion).toBe(30);
     expect(v.undo()).toBe(true);
@@ -23,7 +23,7 @@ describe.skipIf(!meta)("undo", () => {
     expect(v.undo()).toBe(false);
     expect(v.redo()).toBe(true);
     expect(v.figure.own.angles!.upper_arm_r.flexion).toBe(20);
-    v.figure.own.setAngle("spine_02", "flexion", 5); // an edit drops what could be redone
+    v.figure.own.setAngle("spine_02", "flexion", 5);
     expect(v.redo()).toBe(false);
   });
 
@@ -41,9 +41,9 @@ describe.skipIf(!meta)("undo", () => {
       () => v.isolate([thigh]),
       () => v.showAll(),
       () => v.isolate([thigh]),
-      () => v.stepBack(), // out of Isolate
-      () => v.stepBack(), // nothing highlighted
-      () => v.setHighlight([belly]), // a pick is no step
+      () => v.stepBack(),
+      () => v.stepBack(),
+      () => v.setHighlight([belly]),
       () => v.clearHighlight(),
     ];
     const seen = [stands()];
@@ -61,8 +61,8 @@ describe.skipIf(!meta)("undo", () => {
       { highlight: [belly], hidden: [], mode: "xray" },
       { highlight: [], hidden: [], mode: "xray" },
     ]);
-    expect(v.stepBack()).toBe(false); // nothing left to go back from, and so no step
-    const undone = [7, 5, 4, 3, 2, 1, 0]; // the pick between them goes with the step before it
+    expect(v.stepBack()).toBe(false);
+    const undone = [7, 5, 4, 3, 2, 1, 0];
     for (const at of undone) expect([v.undo(), stands()]).toEqual([true, seen[at]]);
     expect(v.undo()).toBe(false);
     for (const at of [1, 2, 3, 4, 5]) expect([v.redo(), stands()]).toEqual([true, seen[at]]);

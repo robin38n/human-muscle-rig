@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 
-// The server of the viewer's tools (tools/serve.mjs), whose folder may hold a private library.
 const { startServer } = await import(new URL("../../tools/serve.mjs", import.meta.url).href);
 
 it("serves its folder to this machine alone", async () => {

@@ -68,7 +68,6 @@ describe("look of a debug state", () => {
     });
     const scene = { floor: "grid", background: "horizon", centre: "on", shading: "coarse" } as const;
     expect(stateLook({ ...old, theme: "dark", scene })).toEqual({ theme: "dark", ...scene });
-    // a state copied before the centre of mass and the shading were recorded has none marked and the baked shade
     const { centre, shading, ...before } = scene;
     expect(stateLook({ ...old, theme: "dark", scene: before as DebugState["scene"] })).toEqual({
       theme: "dark",
@@ -76,7 +75,6 @@ describe("look of a debug state", () => {
       centre: "off",
       shading: "baked",
     });
-    // values of a later version it does not know
     expect(
       stateLook({ ...old, theme: "sepia", scene: { floor: "marble", centre: "maybe", shading: "traced" } } as never),
     ).toEqual(REFERENCE);
@@ -94,7 +92,6 @@ describe("look of a debug state", () => {
   });
 });
 
-// The colours of both themes as styles/base.css defines them: the dark block only names what differs.
 const css = readFileSync(new URL("./styles/base.css", import.meta.url), "utf8");
 function variables(selector: string): Record<string, string> {
   const block = css.slice(css.indexOf(`\n${selector} {`)).split("\n}")[0];
@@ -105,7 +102,6 @@ const COLORS = { light, dark: { ...light, ...variables(':root[data-theme="dark"]
 
 type Rgb = number[];
 
-/** `#rgb`, `#rrggbb`, or a translucent `rgb(r g b / a)` laid over `ground`. */
 function rgb(color: string, ground?: Rgb): Rgb {
   if (color.startsWith("#")) {
     const hex = color.length === 4 ? [...color.slice(1)].map((c) => c + c).join("") : color.slice(1);
@@ -115,7 +111,6 @@ function rgb(color: string, ground?: Rgb): Rgb {
   return [r, g, b].map((c, i) => c * a + ground![i] * (1 - a));
 }
 
-/** WCAG contrast ratio of two colours. */
 function contrast(a: Rgb, b: Rgb) {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
@@ -124,7 +119,6 @@ function contrast(a: Rgb, b: Rgb) {
 describe.each(THEMES)("%s theme", (theme) => {
   const color = COLORS[theme];
 
-  // every pairing of text and what lies under it that app.css uses
   const TEXT: [text: string, under: string[]][] = [
     ["ink", ["surface", "fill", "fill-hover", "stage", "accent-soft", "accent-soft-hover"]],
     ["ink-2", ["surface", "fill", "fill-hover", "stage"]],
@@ -147,8 +141,6 @@ describe.each(THEMES)("%s theme", (theme) => {
     }
   });
 
-  // The colours inside a handle are told apart on its white disc (ui/joints.test.ts), so the disc stays
-  // white in both themes; it only has to stand out from what lies around it, by itself or by its hairline.
   it("sets a joint handle apart from the stage and the panel", () => {
     expect(color.handle).toBe(light.handle);
     for (const name of ["stage", "surface", "fill"]) {
@@ -168,7 +160,6 @@ describe.each(THEMES)("%s theme", (theme) => {
     }
   });
 
-  // the legend under the switches: each role from none to full, the colours of the figure in both themes
   it("draws the legend's ramps and the switches' dots in the figure's colours, framed apart from the panel", () => {
     for (const role of ["drives", "assists", "holds", "stretched"] as const) {
       expect(rgb(color[role]), `--${role}`).toEqual(ROLE_COLORS[role]);
@@ -177,14 +168,12 @@ describe.each(THEMES)("%s theme", (theme) => {
     expect(ROLE_LIGHT.assists).toEqual(ROLE_LIGHT.drives);
     expect(ROLE_LIGHT.holds).toEqual(ROLE_LIGHT.drives);
     expect(rgb(color["stretched-light"])).toEqual(ROLE_LIGHT.stretched);
-    // the lightest of them is close to the light surface, the darkest to the dark one: a hairline frames each
     for (const ground of ["surface", "fill"]) {
       const line = rgb(color["ramp-line"], rgb(color[ground]));
       expect(contrast(line, rgb(color[ground])), `--ramp-line on --${ground}`).toBeGreaterThanOrEqual(3);
     }
   });
 
-  // the model's axes (ui/ViewAxes.svelte), in the tone of what points at the viewer and the one of what points away
   it.each(["axis-x", "axis-y", "axis-z"])(
     "shows --%s on every backdrop, its letter on it, and as no other mark",
     (axis) => {
@@ -217,9 +206,8 @@ describe.each(THEMES)("%s theme", (theme) => {
     expect(parseInt(color.stage.slice(1), 16)).toBe(STAGE[theme]);
   });
 
-  // the centre of mass's guide (engine/mass.ts): ink with a halo of paper, which show on the stage and on each other
   it("draws the centre of mass in the ink of the theme, haloed in paper", () => {
-    const hex = (name: string) => rgb(color[name]).reduce((n, c) => n * 256 + c, 0); // also of "#fff"
+    const hex = (name: string) => rgb(color[name]).reduce((n, c) => n * 256 + c, 0);
     expect(INK[theme]).toBe(hex("ink"));
     expect(PAPER[theme]).toBe(hex(theme === "light" ? "surface" : "stage"));
     expect(contrast(rgb(color.ink), rgb(color.stage)), "ink on the stage").toBeGreaterThanOrEqual(7);

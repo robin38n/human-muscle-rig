@@ -1,40 +1,35 @@
-"""Baked ambient occlusion per vertex, from the voxel lattice of the rest pose."""
-
 import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
 from . import parallel, voxel
 
-DISTANCES = np.array([0.003, 0.006, 0.010, 0.015, 0.021, 0.028])  # sample distances along each ray (m)
+DISTANCES = np.array([0.003, 0.006, 0.010, 0.015, 0.021, 0.028])
 RAYS = 24
-START = 0.0015  # lift off the surface so a vertex does not shadow itself
-OUTSIDE = 0.006  # metres out along a vertex's normal within which another structure's face in front hides it
-INSIDE = 0.02  # and within which one seen from behind does: the vertex lies inside that structure
-SKY = np.arange(0.012, 0.15, 0.005)  # metres along the rays that find whether a vertex sees out of the body
-OPEN = 0.1  # share of those rays a vertex on the outside sees out along: not in a cavity or a cleft
-NEAR = (0.004, 0.007)  # metres from another structure's outside: a border darkens in full, and not at all
-NEAR_FINE = (0.0004, 0.0016)  # the same on the thin sheets and small parts of the face
-SAMPLE = 0.002  # metres between the points taken on the faces on the outside
-OPENED = 0.0025  # metres between the points of the lattice on which poses are compared (freed)
-TOGETHER = 8_000  # points whose rays a thread follows at once: what it holds of them stays in its core's cache
-CELLS = 2_000  # cells whose faces a thread takes at once, each some twenty
+START = 0.0015
+OUTSIDE = 0.006
+INSIDE = 0.02
+SKY = np.arange(0.012, 0.15, 0.005)
+OPEN = 0.1
+NEAR = (0.004, 0.007)
+NEAR_FINE = (0.0004, 0.0016)
+SAMPLE = 0.002
+OPENED = 0.0025
+TOGETHER = 8_000
+CELLS = 2_000
 
 
 def _hemisphere(n):
-    """Cosine-weighted directions around +z."""
     i = np.arange(n) + 0.5
     r, phi = np.sqrt(i / n), i * np.pi * (3 - np.sqrt(5))
     return np.stack([r * np.cos(phi), r * np.sin(phi), np.sqrt(1 - r * r)], axis=1)
 
 
 def density(occupied):
-    """Occupancy of the half-body lattice, softened for sampling. Compute once and pass to `occlusion`."""
     return voxel.smoothed(occupied.astype(np.float32), 0.6)
 
 
 def _round(n, rays):
-    """`rays` directions round each of the normals `n` (n, 3), one array after the other."""
     helper = np.where(np.abs(n[:, :1]) < 0.9, [[1.0, 0.0, 0.0]], [[0.0, 1.0, 0.0]])
     t = np.cross(n, helper)
     t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
@@ -43,15 +38,12 @@ def _round(n, rays):
 
 
 def _together(points, normals, share):
-    """What `share(points, normals)` finds of each point, so many of them at once."""
     p, n = np.array(points, np.float64), np.array(normals, np.float64)
     parts = parallel.tmap(lambda part: share(p[part], n[part]), parallel.runs(len(p), TOGETHER))
     return np.concatenate([np.zeros(0), *parts])
 
 
 def _met(density, grid, start, way, steps, mirrored=False):
-    """For each point which of the `steps` (metres) along its way is the first in the solid, or how many they are where
-    none is. `mirrored`: the solid goes on over the midline, up to which the lattice holds it."""
     first, free = np.full(len(start), len(steps)), np.arange(len(start))
     for k, metres in enumerate(steps):
         q = start[free] + way[free] * metres
@@ -63,11 +55,10 @@ def _met(density, grid, start, way, steps, mirrored=False):
 
 
 def occlusion(points, normals, density, grid):
-    """Fraction of sky visible from each vertex, 0 (buried) to 1 (open)."""
-    blocked = np.append(1 - DISTANCES / (DISTANCES[-1] * 1.5), 0)  # near blockers count more
+    blocked = np.append(1 - DISTANCES / (DISTANCES[-1] * 1.5), 0)
 
     def share(p, n):
-        flip = p[:, 0] > 0  # the lattice holds the right half: mirror left-side vertices onto it
+        flip = p[:, 0] > 0
         p[flip, 0] *= -1
         n[flip, 0] *= -1
         start = p + n * START
@@ -77,9 +68,6 @@ def occlusion(points, normals, density, grid):
 
 
 def among(points, normals, tree, far=None, rays=RAYS):
-    """As `occlusion`, by rays against meshes themselves, given as their `meshops.triangle_tree`: for what is too thin
-    for the lattice. `far`: metres over which what blocks a ray counts less and less, down to nothing, so that no shadow
-    has an edge; without it as there. More `rays` make finer steps of shade."""
     start, blocked = (points + normals * START / 5).tolist(), np.zeros(len(points))
     reach = far or DISTANCES[-1]
     for directions in _round(normals, rays):
@@ -90,10 +78,6 @@ def among(points, normals, tree, far=None, rays=RAYS):
 
 
 def freed(parts, poses):
-    """What the poses open: for every point of the parts [(V, N, F, joints, weights)] how much more of the sky it sees
-    in the one of them that shows it best than in the rest pose, both on a lattice of OPENED metres. `poses`: the skin
-    matrices of each, in which left and right move alike. A muscle that another covers at rest is dark; where a raised
-    arm draws that one off it, it would show as a black hole."""
     from . import meshops, pose
 
     F, at = [], 0
@@ -108,7 +92,7 @@ def freed(parts, poses):
         right = np.flatnonzero((P[F, 0] < OPENED).any(axis=1))
         lo, hi = P.min(axis=0), P.max(axis=0)
         grid = voxel.Grid.around(lo, [0.0, *hi[1:]], OPENED)
-        grid = voxel.Grid(grid.lo, (-grid.lo[0], *grid.shape[1:]), OPENED)  # the right half, up to the midline
+        grid = voxel.Grid(grid.lo, (-grid.lo[0], *grid.shape[1:]), OPENED)
         solid = voxel.voxelize(P, F[right], grid) | voxel.surface(P, F[right], grid)
         return occlusion(P, meshops.vertex_normals(P, F), density(solid), grid)
 
@@ -118,13 +102,11 @@ def freed(parts, poses):
 
 
 def border_field(label, radius=2, blur=1.2):
-    """Where two soft-tissue structures meet on the lattice, blurred. Compute once and pass to `borders`."""
     big = np.iinfo(label.dtype).max
     size = 2 * radius + 1
     interface = np.empty(label.shape, np.float32)
 
     def meets(part):
-        """Some planes, taken from a block that goes as far beyond them as the filters look."""
         first = max(part.start - radius, 0)
         block = label[:, first : part.stop + radius]
         highest = ndimage.maximum_filter(block, size=size)
@@ -137,17 +119,12 @@ def border_field(label, radius=2, blur=1.2):
 
 
 def borders(points, field, grid):
-    """Closeness of each vertex to a border between two soft-tissue structures, 0 (far) to 1 (on it).
-
-    Darkening these borders draws the line between neighbouring muscles even where their surfaces are flush.
-    """
     p = np.array(points, np.float64)
     p[:, 0] = -np.abs(p[:, 0])
     return np.clip(ndimage.map_coordinates(field, grid.index(p).T, order=1, mode="nearest") * 1.6, 0, 1)
 
 
 def _cells(lo, hi, size):
-    """(box, cell) for every cell of a lattice of this size that each box [lo, hi] overlaps."""
     i0, i1 = np.floor(lo / size).astype(np.int64), np.floor(hi / size).astype(np.int64)
     span = i1 - i0 + 1
     count = span.prod(1)
@@ -158,8 +135,6 @@ def _cells(lo, hi, size):
 
 
 def hidden(points, normals, code, V, F, face_code, size=0.01):
-    """Whether another structure (another code) lies over each point: the first of its faces along the point's
-    normal is one in front within OUTSIDE, or one seen from behind within INSIDE (the meshes overlap)."""
     A, B, C = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
     fi, fc = _cells(np.minimum(np.minimum(A, B), C), np.maximum(np.maximum(A, B), C), size)
     end = points + normals * INSIDE
@@ -172,8 +147,6 @@ def hidden(points, normals, code, V, F, face_code, size=0.01):
     start, stop = np.searchsorted(fk, qk), np.searchsorted(fk, qk, "right")
 
     def met(some):
-        """The points whose normal meets a face, and how far off, negative leaving it (Möller-Trumbore): of `some` of
-        the cells that the normals pass."""
         count = stop[some] - start[some]
         qq = np.repeat(qi[some], count)
         ff = fi[np.repeat(start[some] - np.cumsum(count) + count, count) + np.arange(count.sum())]
@@ -200,7 +173,6 @@ def hidden(points, normals, code, V, F, face_code, size=0.01):
 
 
 def _samples(V, F, step=SAMPLE):
-    """Points on the faces at most about `step` apart: (points, the face of each, its weights of the face's corners)."""
     if not len(F):
         return np.zeros((0, 3)), np.zeros(0, np.int64), np.zeros((0, 3))
     edge = np.linalg.norm(V[F] - V[np.roll(F, 1, axis=1)], axis=2).max(1)
@@ -217,7 +189,6 @@ def _samples(V, F, step=SAMPLE):
 
 
 def open_sky(points, normals, density, grid):
-    """Share of RAYS directions around each normal along which the body's solid is not met within SKY."""
 
     def share(p, n):
         start = p + n * START
@@ -227,22 +198,12 @@ def open_sky(points, normals, density, grid):
 
 
 def outside(V, N, F, code, density, grid):
-    """Vertices on the outside: no other structure lies over them (`hidden`) and they see out of the body
-    (`open_sky` on the lattice's `density`). `code` names each vertex's structure."""
     out = ~hidden(V, N, code, V, F, code[F[:, 0]])
     out[out] = open_sky(V[out], N[out], density, grid) >= OPEN
     return out
 
 
 def seen_lines(V, N, F, code, line, soft, density, grid, fine):
-    """The border shade `line` of each vertex, kept on the outside only near another structure's outside.
-
-    The lattice's borders reach through a structure thinner than their reach, and where a sheet's smoothed surface
-    covers voxels the lattice gave to the muscle beneath: they mottled the iliotibial tract and the thoracolumbar
-    fascia. A vertex on the `outside` keeps its line in full within NEAR[0] of another soft structure's outside,
-    fading to none at NEAR[1]. `code` names each vertex's structure (both sides alike), `soft` the vertices that
-    take a line, `fine` those of structures finer than the lattice, whose lines are as fine as they (NEAR_FINE).
-    """
     out = outside(V, N, F, code, density, grid)
     faces = F[soft[F[:, 0]] & out[F].any(1)]
     thin = fine[faces[:, 0]]
@@ -250,7 +211,7 @@ def seen_lines(V, N, F, code, line, soft, density, grid, fine):
     coarse, small = _samples(V, faces[: (~thin).sum()]), _samples(V, faces[(~thin).sum() :], NEAR_FINE[1] / 2)
     points, weights = np.concatenate([coarse[0], small[0]]), np.concatenate([coarse[2], small[2]])
     face = np.concatenate([coarse[1], small[1] + (~thin).sum()])
-    keep = (weights * out[faces[face]]).sum(1) >= 0.5  # the part of a face nearer its corners on the outside
+    keep = (weights * out[faces[face]]).sum(1) >= 0.5
     points, owner = points[keep], code[faces[face[keep], 0]]
     order = np.argsort(owner, kind="stable")
     codes, first = np.unique(owner[order], return_index=True)

@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig, type Plugin } from "vite";
 
-// The typeface is bundled as files, which `build.license` does not list: its licence goes beside them.
 const fontLicence = (): Plugin => ({
   name: "font-licence",
   apply: "build",
@@ -13,8 +12,6 @@ const fontLicence = (): Plugin => ({
   },
 });
 
-// three's meshopt decoder is meshoptimizer's, with a copyright of its own that `build.license` files under three:
-// its two header lines and the MIT terms they name go beside the bundle too.
 const MIT = `Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
 documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
 rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
@@ -40,7 +37,6 @@ const decoderLicence = (): Plugin => ({
   },
 });
 
-// The picture a link to the page shows, beside the page (index.html names it).
 const socialPreview = (): Plugin => ({
   name: "social-preview",
   apply: "build",
@@ -51,11 +47,11 @@ const socialPreview = (): Plugin => ({
 });
 
 export default defineConfig({
-  base: "./", // relative URLs, so the build works from any folder (GitHub Pages)
+  base: "./",
   plugins: [svelte(), fontLicence(), decoderLicence(), socialPreview()],
   server: { port: 8080 },
   build: {
-    license: { fileName: "licenses.md" }, // notices of the bundled packages; minifying drops their comments
-    chunkSizeWarningLimit: 1000, // three.js alone is above the 500 kB default
+    license: { fileName: "licenses.md" },
+    chunkSizeWarningLimit: 1000,
   },
 });

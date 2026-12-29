@@ -6,7 +6,6 @@
   import Range from "./Range.svelte";
   import { tip } from "./tip";
 
-  // A slider of the joint panel: its name, its value in words and the way back to where the editing started.
   let {
     lang,
     name,
@@ -28,11 +27,9 @@
     min: number;
     max: number;
     step?: number;
-    /** The part of the range the value can take now. */
     free?: [number, number];
     value: number;
     zero?: number;
-    /** Whether the value differs from where the editing started. */
     changed: boolean;
     oninput: (value: number) => void;
     onchange?: () => void;

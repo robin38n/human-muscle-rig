@@ -1,5 +1,3 @@
-"""The compact clip files and the names of the release's files (ADR 24)."""
-
 import json
 import zlib
 
@@ -16,9 +14,8 @@ built = pytest.mark.skipif(
 
 
 def angle_between(a, b):
-    """Degrees between the rotations of unit quaternions (rows)."""
-    a, b = (x / np.linalg.norm(x, axis=-1, keepdims=True) for x in (a, b))  # written to a few decimals
-    sign = np.where((a * b).sum(-1, keepdims=True) < 0, -1.0, 1.0)  # arccos of the dot is too coarse near 0
+    a, b = (x / np.linalg.norm(x, axis=-1, keepdims=True) for x in (a, b))
+    sign = np.where((a * b).sum(-1, keepdims=True) < 0, -1.0, 1.0)
     return np.degrees(4 * np.arcsin(np.linalg.norm(a - sign * b, axis=-1) / 2))
 
 
@@ -37,10 +34,10 @@ def synthetic():
 def test_a_compact_clip_is_raw_deflate_of_json_within_the_bounds_of_the_baked_clip():
     clip = synthetic()
     data = compact.pack(clip)
-    assert compact.pack(clip) == data  # rebuilds are byte-identical
-    assert json.loads(zlib.decompress(data, -15)).keys() == clip.keys()  # no header, no checksum
+    assert compact.pack(clip) == data
+    assert json.loads(zlib.decompress(data, -15)).keys() == clip.keys()
     with pytest.raises(zlib.error):
-        zlib.decompress(data)  # not a zlib stream
+        zlib.decompress(data)
     back = compact.unpack(data)
     assert {k: v for k, v in back.items() if k not in ("rotations", "rootTranslation")} == {
         k: v for k, v in clip.items() if k not in ("rotations", "rootTranslation")
@@ -77,12 +74,9 @@ def test_the_compact_file_is_a_fraction_of_the_usdz_and_of_the_baked_json():
     assert packed < usdz / 8 and packed < baked / 8
 
 
-# ---- names
-
-
 def test_clip_and_setup_files_carry_the_models_name_and_cannot_meet_another_file():
     names = [
-        *metadata.clip_files(NAME, "lite").values(),  # a clip called like another part of the release
+        *metadata.clip_files(NAME, "lite").values(),
         *metadata.clip_files(NAME, "motion").values(),
         *build.props.files("ports").values(),
         *build.info()["files"].values(),

@@ -1,14 +1,3 @@
-"""`pipeline closeups`: the closest view an app allows, reviewed (ADR 23).
-
-Every public pose and a sample of every clip's frames (its keys, `check_at` and its deepest frame) are rendered by
-RealityKit, offscreen through tools/rkcheck as the release check renders its shots, at the closest view of the camera
-range: CLOSE metres of the body from top to bottom, aimed at the upper and at the lower half of the posed figure, from
-AZIMUTHS at ELEVATIONS. On both models the normal view plain, In use (the metadata's `use`) and Stretched (the frame's
-own stretch), and x-ray on the full model with the structures in use solid. Contact sheets per pose and clip frame go
-to build/closeups/sheets/. The renders are kept while the files they show and the views are unchanged. Reads dist/ and
-build/model.pkl, writes only build/closeups/ and takes no turn in the run lock.
-"""
-
 import json
 import math
 import pickle
@@ -23,32 +12,26 @@ from . import build, kept, metadata, parallel, placing, pose, rays, runtime, str
 from .paths import BUILD, DIST, ROOT
 
 OUT = BUILD / "closeups"
-# the camera range an app is advised (docs/INTEGRATION.md "Camera"): metres of the body in the view's height at the
-# point the camera orbits, the closest about half the figure, the farthest the whole figure with its arms overhead
 CLOSE, FAR = 0.9, 2.4
 ELEVATION = rays.ELEVATION
-FOV = {"viewer": 35.0, "realitykit": 60.0}  # vertical field of view, degrees: the web viewer's, RealityKit's default
+FOV = {"viewer": 35.0, "realitykit": 60.0}
 AZIMUTHS = tuple(range(0, 360, 45))
 ELEVATIONS = (-15, 45)
 AIMS = ("upper", "lower")
 COLOURINGS = {"full": ("plain", "use", "stretched", "xray"), "lite": ("plain", "use", "stretched")}
-SHEET_SCALE = 0.5  # of a render, in the contact sheets
+SHEET_SCALE = 0.5
 
 
 def distance(height, fov):
-    """Metres from the point a perspective camera orbits at which `height` metres fill the view's height."""
     return height / (2 * math.tan(math.radians(fov) / 2))
 
 
 def _turned(q, first):
-    """Angle (radians) every joint's rotation in frames q (F, J, 4) lies from that in `first` (J, 4)."""
     dot = np.abs((q * first).sum(-1)).clip(0, 1)
     return 2 * np.arccos(dot)
 
 
 def frames(m, motion, clips):
-    """[(name, {pose, clip, time}, rotations, root translation)] the review shows: every public pose, and of every
-    clip its keys, `check_at` and its deepest frame (the one turned furthest from its first), each frame once."""
     out = []
     for name in motion.public:
         q, root = placing.place_pose(m, motion, name)
@@ -59,7 +42,7 @@ def frames(m, motion, clips):
         picks = [min(round(t * pose.FPS), len(q) - 1) for t in times] + [int(_turned(q, q[0]).sum(1).argmax())]
         kept = []
         for f in sorted(set(picks)):
-            if not any(_turned(q[f], q[k]).max() < 1e-4 for k in kept):  # a loop ends where it began
+            if not any(_turned(q[f], q[k]).max() < 1e-4 for k in kept):
                 kept.append(f)
         for f in kept:
             shot = {"pose": None, "clip": clip["name"], "time": round(f / pose.FPS, 6)}
@@ -68,8 +51,6 @@ def frames(m, motion, clips):
 
 
 def aims(m, q, root):
-    """Points the closest views are aimed at: the centres of the boxes round the posed upper and lower half of the
-    figure, its vertices split at the middle of its height at rest."""
     matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, root))
     rest = np.concatenate([layer.V[:, 1] for layer in m.layers.values()])
     P = np.concatenate(
@@ -80,9 +61,6 @@ def aims(m, q, root):
 
 
 def colourings(meta, name, shot, q, paths, sk, motion):
-    """{colouring: (mode, highlight cells, roles)} of a frame as the viewer shows it: plain, In use where the pose or
-    clip has `use`, Stretched where the frame stretches a structure, and x-ray with the structures in use solid
-    (else those stretched)."""
     if shot["pose"]:
         use = meta["poses"][name].get("use") or {}
     else:
@@ -99,7 +77,6 @@ def colourings(meta, name, shot, q, paths, sk, motion):
 
 
 def views(m, meta, motion, clips, log=print):
-    """[(frame name, colouring, aim, elevation, azimuth, shot)] of every render, shots as tools/rkcheck reads them."""
     paths = stretch.listed(m.skeleton, meta["structures"])
     out = []
     for name, shot, q, root in frames(m, motion, clips):
@@ -119,14 +96,12 @@ def views(m, meta, motion, clips, log=print):
 
 
 def render(listed, log=print):
-    """Render every view on both models with RealityKit into build/closeups/renders/<variant>/, each model again only
-    where its file, the metadata or the views changed. Returns the seconds each model took (0: kept)."""
     meta_path, lighter = DIST / f"{build.NAME}.json", metadata.lite_files(build.NAME)
     files = {"full": DIST / build.info()["files"]["usdz"], "lite": DIST / lighter["usdz"]}
     spec = json.load(open(BUILD / "verify" / "shots.json"))
     fixtures = OUT / "fixtures"
     fixtures.mkdir(parents=True, exist_ok=True)
-    for name in ("reference.json", "reference-lite.json", "baked.json"):  # rkcheck's own checks read them
+    for name in ("reference.json", "reference-lite.json", "baked.json"):
         (fixtures / name).write_bytes((BUILD / "verify" / name).read_bytes())
     shots = {variant: [v[5] for v in listed if v[1] in COLOURINGS[variant]] for variant in files}
     looks = {k: spec[k] for k in ("size", "highlightColor", "roleColors", "xrayOpacity")}
@@ -140,7 +115,7 @@ def render(listed, log=print):
             args = [binary, usdz, meta_path, fixtures, folder] + (["--lite"] if variant == "lite" else [])
             result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
             missing = [s["name"] for s in shots[variant] if not (folder / f"{s['name']}.png").exists()]
-            if result.returncode > 1 or missing:  # 1: its own checks fail without shots of equipment, which these lack
+            if result.returncode > 1 or missing:
                 raise RuntimeError(f"rkcheck on the {variant} model: {result.stdout[-2000:]}{result.stderr[-2000:]}")
             list(parallel.imap(_jpeg, [folder / f"{s['name']}.png" for s in shots[variant]]))
 
@@ -154,14 +129,11 @@ def render(listed, log=print):
 
 
 def _jpeg(path):
-    """The render as a JPEG beside it, in place of the PNG: a sixth of the size."""
     Image.open(path).convert("RGB").save(path.with_suffix(".jpg"), quality=92)
     path.unlink()
 
 
 def sheets(listed, log=print):
-    """A contact sheet per frame and model in build/closeups/sheets/<variant>/<frame>.jpg: a block per colouring, its
-    rows the aims at each elevation, its columns the azimuths."""
     shown = {}
     for name, colouring, *_ in listed:
         shown.setdefault(name, set()).add(colouring)

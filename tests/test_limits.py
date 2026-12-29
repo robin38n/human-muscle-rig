@@ -1,6 +1,3 @@
-"""What a body can take (limits.py, ADR 22): the ranges, the rules and the contact shapes of rig/limits.yaml, read
-strictly, and what `Together` says of poses. The cases of tests/data/joint_rules.json are the viewer's too."""
-
 import json
 import pickle
 import types
@@ -22,7 +19,6 @@ ARM = """limits:
 
 
 def bare(skeleton):
-    """The solver on a skeleton, without poses, clips or anchors."""
     return pose.Motion(
         skeleton, {**{section: {} for section in motionfile.SECTIONS}, "body": skeleton.body}, anchors={}
     )
@@ -96,7 +92,7 @@ def test_a_rule_holds_on_each_side_by_itself_and_moves_with_the_rotations_it_nam
     pose_ = {"arm_r": {"flexion": 60}, "arm_l": {"flexion": 60, "abduction": 20}}
     assert together.outside(pose_) == [("odd", ("arm_r.flexion",), pytest.approx(10))]
     assert [b.by for b in together.outside(pose_, "easy")] == [pytest.approx(40), pytest.approx(30)]
-    below = {"arm_r": {"flexion": 45, "abduction": -30}}  # `per` counts what lies above 0 alone
+    below = {"arm_r": {"flexion": 45, "abduction": -30}}
     assert together.outside(below) == []
 
 
@@ -113,11 +109,10 @@ def test_an_oval_shares_out_two_ranges_and_shrinks_with_a_third(tmp_path):
     less = "{column.turn: {by: column.bow, at: [0, 1], lost: [0, 0.5]}}"
     together = ruled(tmp_path, f"  odd: {{oval: [column.bend, column.turn], less: {less}}}\n", sk, ranges)
     first, second = sk.names[:2]
-    assert len(together.rules) == 3  # one for each joint
+    assert len(together.rules) == 3
     assert together.outside({first: {"bend": 10}}) == together.outside({first: {"turn": -20}}) == []
     both = together.outside({first: {"bend": 10, "turn": 20}})
     assert both == [("odd", (f"{first}.bend", f"{first}.turn"), pytest.approx(np.hypot(10, 20) * (1 - np.sqrt(0.5))))]
-    # with the whole column bowed 90, all the way, half the turn is left; half of the way three quarters
     bowed = {name: {"bow": 30} for name in sk.names}
     assert together.outside({**bowed, second: {"bow": 30, "turn": 10}}) == []
     assert together.outside({**bowed, second: {"bow": 30, "turn": 11}})[0].by == pytest.approx(1)
@@ -163,13 +158,13 @@ def test_the_arms_own_angles_say_where_it_points(built):
     lift, plane, turn, rhythm = arm(abduction=80)
     assert (lift, plane, turn) == (pytest.approx(90, abs=1), pytest.approx(0, abs=3), pytest.approx(0, abs=6))
     assert rhythm == pytest.approx(0.36 * (80 - 30), abs=0.5)
-    assert arm(flexion=90)[1] == pytest.approx(90, abs=12)  # forward
+    assert arm(flexion=90)[1] == pytest.approx(90, abs=12)
     assert arm(abduction=80, horizontal=90)[1] == pytest.approx(90, abs=3)
-    assert arm(flexion=-60)[1] == pytest.approx(-90, abs=20)  # behind
-    assert arm(abduction=80, rotation=40)[2] - turn == pytest.approx(40, abs=0.01)  # outward is up from there
+    assert arm(flexion=-60)[1] == pytest.approx(-90, abs=20)
+    assert arm(abduction=80, rotation=40)[2] - turn == pytest.approx(40, abs=0.01)
     for angles in ({"flexion": 70, "horizontal": 20}, {"abduction": 110, "rotation": -30}, {"flexion": -50}):
         assert arm(**angles) == pytest.approx(arm("_l", **angles), abs=1e-3)
-    assert arm(flexion=-80)[3] < 0  # the blade turns down under an arm behind
+    assert arm(flexion=-80)[3] < 0
 
 
 def random_poses(together, n):
@@ -193,8 +188,6 @@ def test_many_poses_at_once_read_as_each_by_itself(built):
 
 
 def test_frames_are_read_back_from_the_joints_rotations(built):
-    """What the solver makes of named angles reads as those angles or as others that give the same rotations and lie no
-    farther outside; the shapes lie where the skeleton takes them, the shoulder rhythm included."""
     together, motion = (
         built.together,
         bare(built.skeleton),
@@ -205,7 +198,7 @@ def test_frames_are_read_back_from_the_joints_rotations(built):
     contact = [k for k, (rule, _) in enumerate(together.terms) if rule == limits.CONTACT]
     assert np.allclose(named[:, contact], read[:, contact], atol=1e-6)
     ranges = [k for k, (rule, _) in enumerate(together.terms) if rule == limits.RANGE]
-    assert (read[:, ranges] < 0.05).all()  # all of them were made inside their ranges
+    assert (read[:, ranges] < 0.05).all()
     X = together.named(q)
     for n in range(len(poses)):
         again = {}
@@ -235,8 +228,6 @@ def test_a_pose_settles_inside_everything_and_keeps_what_it_is_told_to(built):
 
 
 def test_the_shapes_overlap_by_what_a_limb_lies_in_the_body(built):
-    """Arms close to the trunk: the deepest overlap of its shapes with the trunk's beside the
-    depth "limbs out of the trunk" measures."""
     path = build_of(built.body) / "release.pkl"
     if not path.exists():
         pytest.skip(f"build the {built.body} release first")
@@ -255,11 +246,11 @@ def test_the_shapes_overlap_by_what_a_limb_lies_in_the_body(built):
         }
         for flexion, abduction, rotation, bend in rng.uniform((-30, -20, -60, 0), (80, 10, 0, 110), (3000, 4))
     ]
-    overlap = together.excess(poses)[:, lower].max(axis=1) + 0.012  # what these pairs may
+    overlap = together.excess(poses)[:, lower].max(axis=1) + 0.012
     close = np.flatnonzero((overlap > -0.015) & (overlap < 0.05))[:120]
     depth = np.array([np.where(solid.parts["lower"], solid.depth(motion.solve(poses[n])), 0).max() for n in close])
     off = (overlap[close] - depth)[(depth > 0.002) & (depth < 0.04)]
     assert len(off) > 40
     assert abs(np.median(off)) < 0.008 and np.abs(off).max() < 0.04
     assert np.percentile(np.abs(off), 80) < 0.018
-    assert np.percentile(overlap[close][depth == 0], 90) < 0.012  # a forearm outside is not taken for one inside
+    assert np.percentile(overlap[close][depth == 0], 90) < 0.012

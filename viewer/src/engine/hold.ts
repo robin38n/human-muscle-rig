@@ -1,20 +1,13 @@
 import type { CameraAction } from "./navigate";
 
-// Holding a camera key on the stage or a button of the View menu: one step at once, as a tap; held past HOLD_DELAY it
-// moves on at a steady speed, frame by frame, until let go. The key's own repeat is not used: its rate is the
-// system's, and a step at every repeat turns far too fast.
-
-export const HOLD_DELAY = 300; // ms a press waits before it moves on, so that a tap steps once
-/** Steps a second while held: orbit 90° a second (a turn in 4 s), pan 30 % of the figure, zoom about 2× closer. */
+export const HOLD_DELAY = 300;
 export const HOLD_RATE = { orbit: 6, pan: 6, zoom: 3 } as const;
-const FRAME_MOST = 100; // ms a single frame moves for, so that a page that stalled does not jump
+const FRAME_MOST = 100;
 
 type Held = Extract<CameraAction, { kind: keyof typeof HOLD_RATE }>;
 
-/** Whether an action moves on while held: orbit, pan and zoom; presets, fit and reset do not. */
 export const holds = (action: CameraAction): action is Held => action.kind in HOLD_RATE;
 
-/** A share `f` of an action's step. */
 export function share(action: Held, f: number): Held {
   switch (action.kind) {
     case "orbit":
@@ -26,7 +19,6 @@ export function share(action: Held, f: number): Held {
   }
 }
 
-/** Time and frames, the browser's unless a test gives its own. */
 interface Clock {
   now(): number;
   frame(run: () => void): number;
@@ -39,15 +31,13 @@ const browserClock: Clock = {
   cancel: (id) => cancelAnimationFrame(id),
 };
 
-/** One press held at a time: `press` steps at once and, for orbit, pan and zoom, moves on while held; `release` stops. */
 export class Hold {
   #act: (action: CameraAction, step: boolean) => void;
   #clock: Clock;
   #action: Held | null = null;
-  #last = 0; // when the motion was last drawn to (the end of the wait at first)
+  #last = 0;
   #frame = 0;
 
-  /** `act` hears each step, and then (not `step`) the shares of steps that make the motion. */
   constructor(act: (action: CameraAction, step: boolean) => void, clock: Clock = browserClock) {
     this.#act = act;
     this.#clock = clock;
@@ -80,41 +70,30 @@ export class Hold {
   };
 }
 
-/**
- * The stage's camera keys held down. A key that starts a hold is remembered until its keyup, and every keydown of it
- * meanwhile (the system's repeat) is the hold's, so that an arrow left held after Shift is let go does not start turning
- * the figure. Letting go of the key, or of the Shift it moves with, stops it.
- */
 export class KeyHold {
   #hold: Hold;
-  #keys = new Map<string, string | null>(); // the code of each key that started a hold, and the modifier it needs
+  #keys = new Map<string, string | null>();
   #moving: string | null = null;
 
   constructor(hold: Hold) {
     this.#hold = hold;
   }
 
-  /**
-   * A keydown with the camera's action for it (null for none): true when the hold takes it, so that the caller
-   * prevents it; false leaves it to others (a preset, a key that is not the camera's).
-   */
   down(code: string, action: CameraAction | null, modifier: string | null, repeat: boolean): boolean {
     if (this.#keys.has(code)) return true;
     if (!action || !holds(action)) return false;
-    if (repeat) return true; // held before the stage had focus: it waits for a fresh press
+    if (repeat) return true;
     this.#keys.set(code, modifier);
     this.#moving = code;
     this.#hold.press(action);
     return true;
   }
 
-  /** A keyup, by its code and key (`Shift` for the modifier). */
   up(code: string, key: string) {
     if (this.#moving !== null && (code === this.#moving || key === this.#keys.get(this.#moving))) this.#stop();
     this.#keys.delete(code);
   }
 
-  /** Focus left or the window lost it: nothing is held any more. */
   clear() {
     this.#stop();
     this.#keys.clear();

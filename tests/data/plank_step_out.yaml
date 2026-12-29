@@ -1,8 +1,5 @@
-# A fixture, not an example (ADR 33): in a plank the right foot is let go, lifted behind, carried a step out to the
-# side, set down there and taken by the floor, then lifted and set back where it was. The flexion with a decimal is
-# fitted so that the ball comes down on the floor; the stance check judges the unheld foot as it comes down.
 poses:
-  straight:                        # the plank, its feet square to the shins
+  straight:
     base: flat_hand
     hold: {flat_palm: floor, ball: floor}
     root: {flexion: 72}
@@ -12,16 +9,16 @@ poses:
     hand: {flexion: -91.1, deviation: -2.5}
     thigh: {rotation: -25}
     toes: {extension: 69.1}
-  plank_foot_up:                   # the right leg lifted behind, held on the palms and the left ball
+  plank_foot_up:
     base: straight
     hold: {flat_palm: floor, ball_l: floor}
     thigh_r: {flexion: -12}
-    foot_r: {dorsiflexion: 15}     # the ankles of the lifted poses bent so that the foot comes down without sliding
-  plank_foot_over:                 # the right foot a step out to the side, above the floor
+    foot_r: {dorsiflexion: 15}
+  plank_foot_over:
     base: plank_foot_up
     thigh_r: {flexion: -10, abduction: 15}
     foot_r: {dorsiflexion: 30}
-  plank_foot_out:                  # the right foot a step out to the side, its ball on the floor
+  plank_foot_out:
     base: straight
     thigh_r: {flexion: 0.6, abduction: 15}
 clips:

@@ -17,10 +17,6 @@
   import { onMac } from "./stagekeys";
   import ViewSteps from "./ViewSteps.svelte";
 
-  // How the figure is looked at, in the stage's bottom right corner, where map programs have it: from the foot up full
-  // screen, the menu with every step and view, farther and closer (held, they move on), what fits the picture, the way
-  // back to the start and, once the view was moved, to the one before, which moves no other button as it comes. A toolbar
-  // of one stop of Tab, as the rail on the left.
   let { viewer, full, onfull }: { viewer: Viewer; full: boolean; onfull: () => void } = $props();
   const lang = $derived(viewer.lang);
   const mac = onMac();

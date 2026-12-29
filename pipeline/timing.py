@@ -1,10 +1,3 @@
-"""Wall time, CPU time and peak memory of the steps of a run, for the table `pipeline` prints at its end.
-
-CPU is that of the thread that ran the step and of the child processes that ended while it ran (worker pools, node,
-Swift, Blender): steps that overlap in time share their children. Peak memory is the largest resident size so far,
-of this process and of its largest child. Every row is also written to build/timing/<stage>.json.
-"""
-
 import json
 import sys
 import threading
@@ -42,7 +35,7 @@ else:
 
 rows = []
 _lock = threading.Lock()
-_SCALE = 1 if sys.platform == "darwin" else 1024  # ru_maxrss: bytes on macOS, kibibytes elsewhere
+_SCALE = 1 if sys.platform == "darwin" else 1024
 
 
 def _children():
@@ -72,7 +65,6 @@ def _own_cpu():
 
 @contextmanager
 def step(name):
-    """Time the block as the step `name`; nested steps name their parent first ("build: exports")."""
     start, cpu, children = time.monotonic(), time.thread_time(), _children()
     try:
         yield
@@ -91,13 +83,11 @@ def step(name):
 
 
 def timed(name, work, *args, **kwargs):
-    """`work(*args, **kwargs)` timed as the step `name`."""
     with step(name):
         return work(*args, **kwargs)
 
 
 def table(least=0.0):
-    """The rows in the order they started, those that took at least `least` seconds of wall or CPU time."""
     shown = [r for r in sorted(rows, key=lambda r: r["start"]) if max(r["wall"], r["cpu"] + r["children"]) >= least]
     lines = [f"{'step':48s} {'wall s':>8s} {'cpu s':>8s} {'+child s':>8s} {'peak MB':>8s} {'child MB':>8s}"]
     for r in shown:
@@ -109,7 +99,6 @@ def table(least=0.0):
 
 
 def write(path):
-    """All rows as JSON, with the process's own and its children's CPU time and peak memory."""
     path.parent.mkdir(parents=True, exist_ok=True)
     total = {
         "cpu": _own_cpu(),

@@ -1,16 +1,3 @@
-"""The rays of `rays.looks` on an NVIDIA graphics card, for the checks (ADR 4.5).
-
-The steps are those of `rays._crossings` and `rays._nearest`, in the same precision and order, every face by itself: it
-writes itself on the lines that go through it, and on each line the least of depth, front before back and number stays.
-So the rays come out as they do there, one by one and in the same order (tests/test_gpu.py).
-
-Only the checks ask here. What the build makes with rays (the lighter model) is made in NumPy on every
-machine, so that no file of a release depends on a card.
-
-The card is used where Warp (the dependency group `gpu`, which uv installs on Windows) finds one. Without it, with
-PIPELINE_GPU=0 and from the moment the card fails, the processor casts, compiled where it can (native.py).
-"""
-
 import os
 import sys
 import threading
@@ -19,16 +6,14 @@ import numpy as np
 
 from . import native, rays, trace
 
-NONE = np.iinfo(np.int64).max  # on a line that meets no face
-_turn = threading.Lock()  # the card casts for one thread at a time, while the others pose their next frames
-_failed = []  # why the card is no longer asked
-_laid = []  # [(faces that nobody writes to, those on the card)] of the last meshes: every frame of one has the same
+NONE = np.iinfo(np.int64).max
+_turn = threading.Lock()
+_failed = []
+_laid = []
 
 
 @trace.once
 def _card():
-    """(Warp, the card, the kernel that lays the lines through the faces), or None without a card. Made once: whoever
-    casts on the card is recorded as having used this code, the kernel in it included, which runs outside Python."""
     if os.environ.get("PIPELINE_GPU") == "0":
         return None
     try:
@@ -36,21 +21,18 @@ def _card():
     except ImportError:
         return None
     wp.config.log_level = wp.LOG_WARNING
-    wp.config.verify_cuda = True  # a launch that fails raises, instead of leaving its lines empty
+    wp.config.verify_cuda = True
     if not wp.is_cuda_available():
         return None
-    # a product and a sum are rounded each by itself, as in NumPy, but in `project`
     wp.set_module_options({"fuse_fp": False, "enable_backward": False})
     f64, i64 = wp.float64, wp.int64
-    rim, whole = f64(-1e-9), f64(1.0 + 1e-9)  # made here: sums of plain numbers in a kernel are single precision
+    rim, whole = f64(-1e-9), f64(1.0 + 1e-9)
 
     @wp.func_native("return fma(x, y, z);")
     def fused(x: wp.float64, y: wp.float64, z: wp.float64) -> wp.float64: ...
 
     @wp.func
     def project(across: wp.mat33d, p: wp.vec3d):
-        """The matrix product, rounded as the BLAS under NumPy does: products and sums fused, from the first on. A ray
-        along an edge meets both its faces at one depth, and the last bit says which of them it is."""
         q = wp.vec3d()
         for r in range(3):
             q[r] = fused(across[r, 2], p[2], fused(across[r, 1], p[1], across[r, 0] * p[0]))
@@ -60,11 +42,11 @@ def _card():
     def cross(
         V: wp.array(dtype=wp.vec3d),
         F: wp.array(dtype=wp.vec3i),
-        across: wp.array(dtype=wp.mat33d),  # by direction: rays._crossings' two axes across the lines and the one along
-        low: wp.array(dtype=wp.vec2i),  # by direction: the first line both ways
-        wide: wp.array(dtype=wp.int32),  # by direction: how many lines lie side by side the second way
+        across: wp.array(dtype=wp.mat33d),
+        low: wp.array(dtype=wp.vec2i),
+        wide: wp.array(dtype=wp.int32),
         bits: wp.int64,
-        best: wp.array3d(dtype=wp.int64),  # by direction, for it and its opposite: the least key on every line
+        best: wp.array3d(dtype=wp.int64),
     ):
         d, n = wp.tid()
         a = project(across[d], V[F[n][0]])
@@ -100,14 +82,12 @@ def _card():
 
 
 def card():
-    """The name of the graphics card that casts the rays, or None where NumPy does."""
     with _turn:
         found = None if _failed else _card()
     return found and found[1].name
 
 
 def looks(V, F, directions, step):
-    """`rays.looks`, on the graphics card where there is one, else compiled (native.py)."""
     if card() is None or not len(F):
         return native.looks(V, F, directions, step)
     V = np.ascontiguousarray(V, np.float64)
@@ -115,7 +95,7 @@ def looks(V, F, directions, step):
     try:
         with _turn:
             return _cast(V, F, *asked)
-    except RuntimeError as why:  # its memory is full, its driver was started anew
+    except RuntimeError as why:
         if not _failed:
             print(f"the graphics card failed, the rays go on without it: {why}", file=sys.stderr, flush=True)
         _failed.append(why)
@@ -123,12 +103,9 @@ def looks(V, F, directions, step):
 
 
 def _asked(V, directions, step):
-    """(for each direction which lines it takes and whether from their other end, as rays.looks shares them between two
-    opposite ones; the axes of those lines; the first of them and how many there are, both ways)."""
     takes, axes = _lines(tuple(map(tuple, np.asarray(directions, float).tolist())), step)
-    # axis by axis: asked for all three at once, NumPy goes through the points one by one, twenty times as slow
     ends = np.array([[V[:, a].min() for a in range(3)], [V[:, a].max() for a in range(3)]])
-    corners = np.stack(np.meshgrid(*ends.T), axis=-1).reshape(-1, 3)  # of the box round the figure
+    corners = np.stack(np.meshgrid(*ends.T), axis=-1).reshape(-1, 3)
     reach = (axes[:, :2] @ corners.T).astype(float)
     low, high = np.floor(reach.min(axis=2)).astype(np.int32), np.ceil(reach.max(axis=2)).astype(np.int32)
     return takes, axes, low, high - low + 1
@@ -136,7 +113,6 @@ def _asked(V, directions, step):
 
 @trace.once
 def _lines(directions, step):
-    """What `_asked` says of the directions themselves, whatever they look at."""
     takes, axes, open_ = [], [], {}
     for d in directions:
         if (opposite := tuple(-x for x in d)) in open_:
@@ -149,7 +125,6 @@ def _lines(directions, step):
 
 
 def _faces(F):
-    """The faces on the card, laid there once where nobody can write to them."""
     wp, device, _ = _card()
     for given, there in _laid:
         if given is F:
@@ -162,7 +137,6 @@ def _faces(F):
 
 
 def _cast(V, F, takes, axes, low, count):
-    """[(face, whether from behind) of the rays that meet one] for each of `takes`."""
     wp, device, cross = _card()
     bits = int(len(F) - 1).bit_length()
     best = wp.full((len(axes), 2, int(count.prod(axis=1).max())), int(NONE), dtype=wp.int64, device=device)

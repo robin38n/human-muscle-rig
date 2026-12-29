@@ -1,5 +1,3 @@
-"""What a structure's parts claim on the lattice (geometry._candidates), on boxes instead of the source's meshes."""
-
 from types import SimpleNamespace
 
 import numpy as np
@@ -15,7 +13,6 @@ MUSCLE = dict(id="m", cell=128, layer="muscles", side="paired", group="g", names
 
 @pytest.fixture
 def lattice(monkeypatch):
-    """A body that is skin interior throughout, and `meshes` of its parts in place of the source's."""
     body = SimpleNamespace(grid=voxel.Grid((-SHAPE[0], 0, 0), SHAPE, H), inside=np.ones(SHAPE, bool),
                            depth=np.full(SHAPE, 0.02, np.float32), edge={}, meshes={})  # fmt: skip
     monkeypatch.setattr(geometry, "part_mesh", lambda part: body.meshes[part.element])
@@ -23,7 +20,6 @@ def lattice(monkeypatch):
 
 
 def _claimed(lattice, meshes, **settings):
-    """(voxels claimed, source occupancy) of a muscle with one box per part."""
     parts = tuple(catalog.Part(f"FMA{k}", f"part {k}") for k in range(len(meshes)))
     s = catalog.Structure(**MUSCLE, parts=parts, **settings)
     lattice.meshes.update(
@@ -43,7 +39,7 @@ def test_a_muscle_beside_another_leaves_out_what_lies_nearer_the_midline(lattice
     x = np.flatnonzero(whole.any(axis=(1, 2)))
     assert x[0] <= 14 and x[-1] >= 58
     x = np.flatnonzero(beside.any(axis=(1, 2)))
-    assert x[0] <= 14 and x[-1] in (33, 34)  # the edge at 34, and no more than the growth into free space beyond it
+    assert x[0] <= 14 and x[-1] in (33, 34)
 
 
 def test_parts_near_each_other_are_joined_by_what_lies_between_them(lattice):
@@ -53,7 +49,7 @@ def test_parts_near_each_other_are_joined_by_what_lies_between_them(lattice):
     too_far, _ = _claimed(lattice, boxes, join_mm=4 * H * 1000)
     between = np.s_[26:28, 12:28, 12:18]
     assert joined[between].all() and not apart[between].any() and not too_far[between].any()
-    assert not joined[:12].any() and not joined[38:].any()  # nothing beyond the two
+    assert not joined[:12].any() and not joined[38:].any()
 
 
 def test_parts_a_generator_makes_a_structure_from_claim_nothing_themselves(lattice):
@@ -66,7 +62,7 @@ def test_a_muscle_that_grows_fills_the_space_it_reaches_but_no_cleft_and_nothing
     label = np.zeros(grid.shape, np.uint16)
     label[10:14], label[18:20] = 1, 2
     label[:10, :, 15:] = 3
-    label[:10, 14, 15:] = 0  # a cleft one voxel wide
+    label[:10, 14, 15:] = 0
     nothing = np.zeros(grid.shape, np.float32)
     index = {"m": 1, "n": 2, "o": 3}
     body = Body(grid, label, nothing.copy(), np.ones(grid.shape, bool), nothing, index, part=np.zeros_like(label))

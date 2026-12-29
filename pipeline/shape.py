@@ -1,20 +1,3 @@
-"""Carry the male body to the shape of another one (rig/bodies/<body>.yaml, ADR 43).
-
-BodyParts3D is one man. Another body is the same figure, every structure of it, moved by one continuous map of space,
-so that ids, joints and the places on the body go along and neighbours keep tiling. The map comes in two steps:
-
-1. The bones. Trunk, pelvis, head and every limb segment have a map of their own (`bone_maps`), smooth and given by
-   the ratios of the body's file; two that meet at a joint agree there.
-2. The tissue between them (`Carried`). On the lattice of the skin weights every bone cell goes where its bone goes;
-   every other cell goes where the map's local stretch comes nearest, by least squares, to the one asked for: that of
-   the bones round it, as the weights share them out, made thinner or thicker across the muscle until each muscle has
-   its target volume. One linear system, so one map for muscles, fat and skin alike: nothing opens between two
-   muscles and none runs into the other, which thinning each by itself does.
-
-The geometry stage then takes the male body's lattice and its finished meshes through that map (`carry_over`), and keeps
-the map for the places on the body that are written on the male one (bodies.place). Motion is carried by carry.py.
-"""
-
 import functools
 
 import numpy as np
@@ -26,24 +9,17 @@ from . import bodies, bp3d, catalog, geometry, lattice, meshops, parallel, rig, 
 from .lattice import Body, H
 from .paths import BODIES, BUILD, build_of
 
-SIDES = np.array([[1.0, 1.0, 1.0], [-1.0, 1.0, 1.0]])  # a landmark of the right side and its mirror image
-SHELL = 0.005  # metres under the skin of the head that go by its map
-FREE = 0.04  # what fat and cavities count in the least squares beside muscle: they take up what is left over
-END = 0.030  # metres from a joint over which a long bone keeps its shape; the shaft between takes the length
-ROUNDS = 8  # solves at most that bring the muscles to their volumes: the stop while a muscle still misses by NEAR
-NEAR = 0.01  # share by which a muscle may miss its volume without another round
-THIN = (0.35, 1.6)  # how much thinner or thicker than its bones ask a muscle may be made
-AGAIN = 1.5  # how much more than it misses a muscle is changed by: its neighbours and its bones hold back part of it
-
-
-# ------------------------------------------------------------------------------------------------- bones
+SIDES = np.array([[1.0, 1.0, 1.0], [-1.0, 1.0, 1.0]])
+SHELL = 0.005
+FREE = 0.04
+END = 0.030
+ROUNDS = 8
+NEAR = 0.01
+THIN = (0.35, 1.6)
+AGAIN = 1.5
 
 
 class Segment:
-    """The map of a limb segment: from its first joint on, lengthwise along the bone and crosswise by `across`, turned
-    at the joint by `turn`. Near both joints the bone is scaled alike every way, so that a round end stays round and
-    meets the next segment's; the shaft between takes the rest of the length."""
-
     def __init__(self, start, end, at, length, across, turn):
         self.start, self.at, self.turn = start, np.asarray(at, float), turn
         self.axis = bodies.unit(end - start)
@@ -60,8 +36,6 @@ class Segment:
 
 
 class Block:
-    """The map of a hand, a foot or the head: scaled along three axes of its own about a joint, and turned there."""
-
     def __init__(self, start, at, axes, scale, turn=None):
         axes = np.array([bodies.unit(a) for a in axes])
         self.start, self.at, self.axis = start, np.asarray(at, float), axes[0]
@@ -72,9 +46,6 @@ class Block:
 
 
 class Trunk:
-    """The map of the trunk: every level at its height, as wide and as deep as the profiles say, about the midline and
-    the line of the vertebral bodies."""
-
     def __init__(self, heights, column, width, depth, middle):
         self.height, self.column, self.width, self.depth, self.middle = heights, column, width, depth, middle
 
@@ -84,8 +55,6 @@ class Trunk:
 
 
 class Bent:
-    """A map with a smooth difference on top that its landmarks give (thin-plate spline)."""
-
     def __init__(self, base, landmarks, targets):
         self.base = base
         self.spline = RBFInterpolator(landmarks, targets - base(landmarks), kernel="thin_plate_spline")
@@ -96,21 +65,17 @@ class Bent:
 
 
 def _steady(knots, values):
-    """A smooth curve through the values, constant beyond the first and the last."""
     curve, low, high = PchipInterpolator(knots, values), knots[0], knots[-1]
     return lambda y: curve(np.clip(y, low, high))
 
 
 def _onward(knots, values):
-    """A smooth curve through the values that goes on straight beyond the first and the last."""
     slope = [(values[1] - values[0]) / (knots[1] - knots[0]), (values[-1] - values[-2]) / (knots[-1] - knots[-2])]
     ends = [knots[0] - 1.0, *knots, knots[-1] + 1.0], [values[0] - slope[0], *values, values[-1] + slope[1]]
     return PchipInterpolator(*ends)
 
 
 def _pelvis(points, hip):
-    """{name: place} of the landmarks on the right hip bone and the sacrum of the source, found by their shape; the
-    hip joint at `hip`."""
     bone, sacrum = points("hip_bone"), points("sacrum")
     x, y, z = (bone - hip).T
     low = y.min()
@@ -145,16 +110,12 @@ def _ball(radius, n=24):
 
 
 def bone_maps(skeleton, points, skin_points, spec):
-    """{joint: map} of the bones of the right side and the midline: a joint that is not in it goes with its parent's;
-    `vertebrae` is the column's own. skeleton: the male body's; points(reference): the surface points of bones as
-    rig/joints.yaml names them; skin_points: those of its skin."""
     size = spec["stature"]
     at = {name[:-2] if name.endswith("_r") else name: p for name, p in zip(skeleton.names, skeleton.positions)}
     sole, top = skin_points[:, 1].min(), skin_points[:, 1].max()
     hip = at["thigh"]
-    middle = hip[2]  # her frontal plane is where his is
+    middle = hip[2]
 
-    # levels of the trunk, from the hip joints up, and the profiles over them
     tenth, notch = points("ribs/R10")[:, 1].min(), points("sternum/manubrium")[:, 1].max()
     crest, skull = points("hip_bone")[:, 1].max(), at["head"][1]
     level = {"hip": hip[1], "crest": crest, "waist": (crest + tenth) / 2, "rib_10": tenth}
@@ -168,7 +129,7 @@ def bone_maps(skeleton, points, skin_points, spec):
         return _steady(*zip(*knots))
 
     head = np.array(spec["head"]) * size
-    skull_at = sole + size * (top - sole) - head[1] * (top - skull)  # the top of the head comes to the stature
+    skull_at = sole + size * (top - sole) - head[1] * (top - skull)
     heights = [(level[name], raised(name, level[name])) for name in ("hip", "crest", "rib_10", "notch")]
     height = _onward(*zip(*heights, (skull, skull_at)))
     discs = [(points(f"intervertebral_discs/{d}").min(0) + points(f"intervertebral_discs/{d}").max(0)) / 2
@@ -180,7 +141,7 @@ def bone_maps(skeleton, points, skin_points, spec):
 
     def carried_line(y):
         t = np.clip((y - sacrum) / (twelfth - sacrum), 0.0, 1.0)
-        return middle + size * (line(y) - middle) + bow * t * (1 - t)  # the arc that so many degrees more make
+        return middle + size * (line(y) - middle) + bow * t * (1 - t)
 
     def trunk(width, depth):
         return Trunk(height, carried_line, profile(width), profile(depth), line)
@@ -189,11 +150,10 @@ def bone_maps(skeleton, points, skin_points, spec):
     vertebrae = trunk(spec["trunk"]["vertebrae"], spec["trunk"]["vertebrae"])
     maps = {"spine_01": body, "vertebrae": vertebrae}
     neck = vertebrae(at["head"][None])[0]
-    maps["head"] = Block(at["head"], neck, np.eye(3), head)  # breadth, height, depth
+    maps["head"] = Block(at["head"], neck, np.eye(3), head)
     if "face" in spec:
         maps["head"] = _faced(maps["head"], spec["face"].values(), size)
 
-    # arm: the shoulder goes with the trunk, every joint after it with the segment before
     limbs, down = spec["limbs"], at["forearm"] - at["upper_arm"]
     maps["upper_arm"] = Segment(
         at["upper_arm"], at["forearm"], body(at["upper_arm"][None])[0],
@@ -212,7 +172,6 @@ def bone_maps(skeleton, points, skin_points, spec):
     wrist = maps["forearm"](at["hand"][None])[0]
     maps["hand"] = Block(at["hand"], wrist, (along, side, np.cross(along, side)), scale, turn)
 
-    # leg: the hip joint where the pelvis asks for it, knee and ankle at their heights
     pelvis = spec["pelvis"]
     hip_at = np.array([size * pelvis["hip_joint"] * hip[0], raised("hip", hip[1]), middle])
 
@@ -236,7 +195,6 @@ def bone_maps(skeleton, points, skin_points, spec):
 
 
 def _faced(base, places, size):
-    """The head's map with its own face: every place moves on by its millimetres on the source, made to size."""
     at = np.array([place["at"] for place in places], float) / 1000
     by = np.array([place.get("by", (0.0, 0.0, 0.0)) for place in places], float) / 1000 * size
     paired = at[:, 0] != 0
@@ -246,8 +204,6 @@ def _faced(base, places, size):
 
 
 def _pelvic_map(points, hip, hip_at, body, vertebrae, thigh, spec, size):
-    """The pelvis by its landmarks on top of the trunk's map: round at the hip joint, with the trunk above it and the
-    thigh below."""
     found = _pelvis(points, hip)
     if set(found) != set(spec["landmarks"]):
         raise ValueError(f"pelvis.landmarks needs exactly {sorted(found)}")
@@ -262,7 +218,6 @@ def _pelvic_map(points, hip, hip_at, body, vertebrae, thigh, spec, size):
     base = points("sacrum")
     top = base[base[:, 1] > base[:, 1].max() - 0.010].mean(0) * [0.0, 1.0, 1.0]
     source, target = [*source, top], [*target, vertebrae(top[None])[0]]
-    # above the crest the trunk's own map, down the thigh the thigh's
     ring = np.array([[np.sin(a), 0.0, np.cos(a)] for a in np.linspace(0, np.pi, 5)]) * [-0.14, 0.0, 0.11]
     for rise in (0.20, 0.26):
         around = ring + hip * [0.0, 1.0, 1.0] + [0.0, rise, 0.0]
@@ -272,38 +227,29 @@ def _pelvic_map(points, hip, hip_at, body, vertebrae, thigh, spec, size):
         source, target = [*source, *around], [*target, *thigh(around)]
     source, target = np.array(source), np.array(target)
     pairs = np.concatenate([source * side for side in SIDES]), np.concatenate([target * side for side in SIDES])
-    _, once = np.unique(np.round(pairs[0], 6), axis=0, return_index=True)  # a landmark on the midline stands once
+    _, once = np.unique(np.round(pairs[0], 6), axis=0, return_index=True)
     return Bent(body, pairs[0][once], pairs[1][once])
 
 
 def map_of(skeleton, maps):
-    """The key of `maps` that every joint's bones and tissue go by: its own, else its parent's."""
     out = []
-    for name, parent in zip(skeleton.names, skeleton.parents):  # parents come before their children
+    for name, parent in zip(skeleton.names, skeleton.parents):
         base = name[:-2] if name.endswith(("_r", "_l")) else name
         out.append(base if base in maps else out[parent] if parent >= 0 else "pelvis")
     return out
 
 
 def bone_key(skeleton, of, structure, part):
-    """The key of the map that a bone part of the source goes by; of: {joint: key} (`map_of`)."""
     binding = skeleton.config["binding"]
     if structure.id in binding["along_chain"]["structures"]:
         return "vertebrae"
     joint = rig._rigid_rule(binding["rigid"], structure.id, part.key or structure.id)
-    if joint is None:  # ribs, cartilage and sternum, which follow the vertebrae
+    if joint is None:
         return "spine_01"
     return of[joint if joint in of else joint + "_r"]
 
 
-# ------------------------------------------------------------------------------------------------- tissue
-
-
 def _filled(moved, stretch, nearest, centres):
-    """Per limb the shift of every cell, with a layer of mirrored cells beyond the midline, which nothing crosses.
-
-    moved: (nx, ny, nz, 3) where each cell's centre, of `centres`, goes; stretch: (nx, ny, nz, 3, 3) the map's slope
-    there, by which it goes on beyond the limb's own cells; nearest: per limb, the one of those nearest to each cell."""
 
     def of(near):
         there = moved[near] + np.einsum("...ij,...j->...i", stretch[near], centres - centres[near])
@@ -314,27 +260,17 @@ def _filled(moved, stretch, nearest, centres):
 
 
 class Tissue:
-    """The linear system of the tissue's map on the weights' lattice, and what it is asked for.
-
-    Between two neighbouring cells i and j the map goes by (S_i + S_j) / 2 of the way from one to the other, S the
-    stretch asked for in each cell: `slope`, that of the bones round it, with the tissue's own thickness changed by
-    `thin` (per structure). In a limb that is the two directions across its bone, on the trunk, where muscles are
-    sheets on the ribs and round the belly, the one towards the skin.
-    """
-
     def __init__(self, skeleton, field, body, maps, keys, part_keys, log):
         self.bone, self.owner = field.bone, field.owner
         nx, ny, nz = field.owner.shape
         blocks = lattice.blocks(body.part, skin.FACTOR)[0]
-        self.part = blocks.max(axis=(1, 3, 5))  # two bones of a cell agree at their joint
+        self.part = blocks.max(axis=(1, 3, 5))
         self.origin, self.spacing = field.origin, field.spacing
         self.centres = bodies.centres((nx, ny, nz), field.origin, field.spacing)
 
-        # each cell's shares of the maps, from the weights of the joints that go by them
         names = list(dict.fromkeys(keys))
         share = {name: field.values[..., [j for j, key in enumerate(keys) if key == name]].sum(-1) for name in names}
         self.domain = (sum(share.values()) > 0.5) | self.bone
-        # the skin of the head goes as its bones do: its nose and lips have none beneath them that would lead them
         shell = ndimage.distance_transform_edt(self.domain) * self.spacing < SHELL
         shell &= ~self.bone & (share["head"] > 0.97)
         free = self.free = self.domain & ~self.bone & ~shell
@@ -342,7 +278,7 @@ class Tissue:
         at = self.centres[free]
         self.start = np.zeros((n, 3))
         self.slope = np.zeros((n, 3, 3))
-        self.bound = np.zeros(n)  # share of the limbs' maps: there the tissue lies round a bone
+        self.bound = np.zeros(n)
         self.axis = np.zeros((n, 3))
         for name in names:
             w = share[name][free]
@@ -358,7 +294,6 @@ class Tissue:
         self.axis /= np.maximum(np.linalg.norm(self.axis, axis=1, keepdims=True), 1e-9)
         self.bound = np.clip(self.bound / total, 0, 1)
 
-        # bone cells go where their bone goes
         self.fixed = np.zeros((nx, ny, nz, 3))
         self.fixed_slope = np.zeros((nx, ny, nz, 3, 3), np.float32)
         for name in dict.fromkeys(part_keys):
@@ -367,17 +302,14 @@ class Tissue:
             self.fixed_slope[own] = bodies.slopes(maps[name], self.centres[own], self.spacing)
         self.fixed[shell] = maps["head"](self.centres[shell])
         self.fixed_slope[shell] = bodies.slopes(maps["head"], self.centres[shell], self.spacing)
-        # the way to the skin: up the depth below it, evened out
         depth = ndimage.gaussian_filter(ndimage.distance_transform_edt(self.domain), 2.0)
         way = np.stack(np.gradient(depth), axis=-1)[free]
         self.way = way / np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-9)
 
-        # limbs: a cell's own, a bone's by its joint; cells of two limbs hang together only close to the limb's joint
         limb_of_joint = skin._limbs(skeleton)
         limb_of_key = {"vertebrae": 0}
-        for j, key in enumerate(keys):  # the first joint of a map: in-between joints, of no bone, go by their parent's
+        for j, key in enumerate(keys):
             limb_of_key.setdefault(key, limb_of_joint[j])
-        # the trunk's tissue on the shoulder blade, which the weights give to the bone, has none of its own there
         self.limb = np.where(free, np.maximum(field.limb, 0), -1)
         of_part = np.array([0, *(limb_of_key[key] for key in part_keys)])
         self.limb[self.bone] = of_part[self.part[self.bone]]
@@ -387,12 +319,11 @@ class Tissue:
         self._links(log)
 
     def _links(self, log):
-        """The links between neighbouring cells: the matrix, and what each links."""
         index = np.full(self.domain.shape, -1, np.int64)
         index[self.free] = np.arange(self.free.sum())
         weight = np.where(self.domain, np.where((self.owner > 0) | self.bone, 1.0, FREE), 0.0)
         n, diagonal, rows, cols, values = int(self.free.sum()), np.zeros(int(self.free.sum())), [], [], []
-        self.pairs = []  # per axis: (cell, its next one) as flat indices, and the link's weight
+        self.pairs = []
         for axis in range(3):
             near, far = [slice(None)] * 3, [slice(None)] * 3
             near[axis], far[axis] = slice(0, -1), slice(1, None)
@@ -408,7 +339,6 @@ class Tissue:
                 np.add.at(diagonal, p[mine], w[mine])
                 both = mine & (q >= 0)
                 rows.append(p[both]), cols.append(q[both]), values.append(-w[both])
-        # the midline: the trunk's last cells and their mirror images, which go the same way but for x
         wall = np.zeros(self.domain.shape, bool)
         wall[-1] = self.free[-1] & (self.limb[-1] == 0)
         self.wall = wall[self.free] * weight[self.free]
@@ -416,7 +346,7 @@ class Tissue:
         own = np.arange(n)
         off = (np.concatenate(values), (np.concatenate(rows), np.concatenate(cols)))
         links = sparse.csr_matrix(off, shape=(n, n))
-        lonely = diagonal == 0  # cut off from everything: it stays where its bones' maps put it
+        lonely = diagonal == 0
         self.diagonal = np.where(lonely, 1.0, diagonal)
         self.lonely = lonely
         self.matrix = [links + sparse.csr_matrix((self.diagonal + (2 * self.wall if k == 0 else 0), (own, own)))
@@ -424,8 +354,6 @@ class Tissue:
         log(f"tissue: {n / 1e3:.0f}k cells, {int(self.bone.sum()) / 1e3:.0f}k of bone, {int(lonely.sum())} cut off")
 
     def asked(self, thin):
-        """The stretch (n, 3, 3) asked for in every free cell; thin: by lattice label, how thick the structure comes out
-        beside what its bones ask for."""
         rho = thin[self.owner[self.free]]
         bound, less = self.bound, 1 - rho
         along = np.einsum("nij,nj->ni", self.slope, self.axis)
@@ -435,7 +363,6 @@ class Tissue:
         return out - ((1 - bound) * less)[:, None, None] * np.einsum("ni,nj->nij", through, self.way)
 
     def solve(self, thin, start=None):
-        """(where every free cell goes (n, 3), the stretch asked for) with the structures as thick as `thin` says."""
         ask = self.asked(thin)
         stretch = self.fixed_slope.reshape(-1, 3, 3).copy()
         free = np.flatnonzero(self.free.ravel())
@@ -467,14 +394,12 @@ class Tissue:
         return out, ask
 
     def carried(self, moved, ask):
-        """The map of a solve, to carry points by."""
         where, stretch = self.fixed.copy(), self.fixed_slope.copy()
         where[self.free], stretch[self.free] = moved, ask
         return bodies.Carried(_filled(where, stretch, self.nearest, self.centres), self.origin, self.spacing)
 
     @functools.cached_property
     def nearest(self):
-        """Per limb, for every cell the nearest one that is `usable`, as indices."""
 
         def to(own):
             return tuple(ndimage.distance_transform_edt(~own, return_distances=False, return_indices=True))
@@ -482,16 +407,10 @@ class Tissue:
         return parallel.tmap(to, self.usable())
 
     def usable(self):
-        """Per limb, the cells that hold its tissue or bones; close to a limb's joint it is one piece with the trunk."""
         return [self.domain & ((self.limb == k) | self.joined) for k in range(self.limbs)]
 
 
-# ------------------------------------------------------------------------------------------------- the body
-
-
 def targets(structures, spec):
-    """{structure id: volume beside the source's} of the muscles: by structure, else by group. Names that fit neither
-    are an error, as is a muscle without a target."""
     asked = spec["muscles"]
     muscles = [s for s in structures if s.layer == "muscles"]
     if unknown := set(asked) - {s.id for s in muscles} - {s.group for s in muscles}:
@@ -502,8 +421,6 @@ def targets(structures, spec):
 
 
 def _fit(tissue, meshes, number, limb, wanted, log):
-    """The tissue's map at which every muscle has its volume: each made thinner or thicker by what it misses, round
-    after round. Returns the map and {structure id: the volume it has beside the source's}."""
     thin = np.ones(max(number.values()) + 1)
     owner = tissue.owner[tissue.free]
     ways = {sid: 1 + tissue.bound[owner == number[sid]].mean() for sid in wanted if (owner == number[sid]).any()}
@@ -532,8 +449,6 @@ def _build(log=print):
 
 
 def carry_over(structures, log=print):
-    """(the lattice, {structure id: [(part key, V, F)]}) of this body: the male one's, carried. Writes into its folder
-    the bones as carried (bones.npz, which `lattice.part_mesh` reads) and the map (shape.npz, for `place`)."""
     spec, source, by_id = bodies.load(), build_of(BODIES[0]), {s.id: s for s in structures}
     skeleton = rig.frame(log, BODIES[0])
     his, meshes = lattice.load(source), lattice.load_meshes(source)
@@ -573,8 +488,6 @@ def carry_over(structures, log=print):
 
 
 def _source_of(grid, way, origin, spacing):
-    """The points of the source that the voxels of a block of the carried lattice come from, (3, nx, ny, nz), by the
-    `way` back into it of a limb: linear between its cells, along one axis after the other."""
     at = [np.clip((grid.centers(a) - origin[a]) / spacing - 0.5, 0, way.shape[a] - 1) for a in range(3)]
     low = [np.minimum(axis.astype(int), count - 2) for axis, count in zip(at, way.shape)]
     out = np.moveaxis(way[tuple(slice(cell[0], cell[-1] + 2) for cell in low)], -1, 0).astype(float)
@@ -586,16 +499,13 @@ def _source_of(grid, way, origin, spacing):
 
 
 def _come_from(lo, occ, block, back):
-    """The voxels of a block of the carried lattice that a structure takes: (flat indices into it, distances).
-    `occ`: its solid in the source's lattice from the cell `lo` on, `back` (of a grid) where in the source its voxels
-    come from. `_lattice` gives each voxel to the structure it lies deepest in, as the source's were given."""
     occ = np.pad(occ, 3)
     own = voxel.Grid(tuple(int(v) - 3 for v in lo), occ.shape, H)
-    if own.lo[0] + own.shape[0] > 0:  # up to the midline the solid goes on into its mirror image
+    if own.lo[0] + own.shape[0] > 0:
         occ[-3:] = occ[-6:-3][::-1]
     distance = voxel.sdf(occ, H, smooth=0, reach=3)
     found, depth, plane = [], [], block.shape[1] * block.shape[2]
-    for part in parallel.runs(block.shape[0], 16):  # a few planes at a time stay in a core's cache
+    for part in parallel.runs(block.shape[0], 16):
         slab = voxel.Grid((block.lo[0] + part.start, *block.lo[1:]), (part.stop - part.start, *block.shape[1:]), H)
         at = [p / H - o - 0.5 for p, o in zip(back(slab), own.lo)]
         d = ndimage.map_coordinates(distance, at, order=1, mode="nearest").ravel()
@@ -606,7 +516,6 @@ def _come_from(lo, occ, block, back):
 
 
 def _lattice(structures, his, carried, tissue, limb, size, log):
-    """The carried body on a lattice of its own, as `geometry.build_body` makes the male one, `his`."""
     grid, label = his.grid, his.label
     landed = carried(tissue.centres[tissue.domain])
     for k, own in enumerate(tissue.usable()):
@@ -616,13 +525,11 @@ def _lattice(structures, his, carried, tissue, limb, size, log):
     new = voxel.Grid(g.lo, (-g.lo[0], g.shape[1], g.shape[2]), H)
     log(f"lattice {new.shape} at {H * 1000:.2f} mm, {np.prod(new.shape) / 1e6:.1f} M voxels")
 
-    # the way back on a coarse lattice over the new one, per limb
     spacing = tissue.spacing
     shape = tuple(int(np.ceil(n * H / spacing)) + 1 for n in new.shape)
     at = bodies.centres(shape, new.origin, spacing).reshape(-1, 3)
     back = [carried.back(at, k, size).reshape(*shape, 3).astype(np.float32) for k in range(tissue.limbs)]
 
-    # inside the skin: every limb's own share of it
     filled = skin.block_mean(his.inside)
     within = np.zeros(new.shape, bool)
     shares = [np.pad(np.where(own, filled, 0.0), ((0, 1), (0, 0), (0, 0)), mode="edge") for own in tissue.usable()]
@@ -639,17 +546,17 @@ def _lattice(structures, his, carried, tissue, limb, size, log):
 
     body = Body(new, np.zeros(new.shape, np.uint16), np.full(new.shape, np.inf, np.float32), within, None)
     body.part = np.zeros(new.shape, np.uint16)
-    body.index = dict(his.index)  # the source's numbers
+    body.index = dict(his.index)
     geometry.claim_bones(body, structures)
 
     soft = [s for s in structures if s.layer != "bones" and s.id in body.index]
     boxes = ndimage.find_objects(label, max_label=len(his.index))
-    jobs = []  # (structure, its number or -1, its limb, the first of its cells in the source's lattice, past the last)
+    jobs = []
     for s in soft:
         n = body.index[s.id]
         if boxes[n - 1] is not None:
             jobs.append((s.id, n, int(limb[n]), [b.start for b in boxes[n - 1]], [b.stop for b in boxes[n - 1]]))
-    for sid, (own, mask) in his.solid.items():  # the head's solid, meshed whole and kept beside the labels
+    for sid, (own, mask) in his.solid.items():
         lo = np.subtract(own.lo, grid.lo)
         jobs.append((sid, -1, 0, lo.tolist(), (lo + mask.shape).tolist()))
 
@@ -679,6 +586,3 @@ def _lattice(structures, his, carried, tissue, limb, size, log):
         body.compete(n, own, at, d)
     body.inside |= body.label > 0
     return body
-
-
-# ------------------------------------------------------------------------------------------------- places on the body

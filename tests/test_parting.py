@@ -1,5 +1,3 @@
-"""Room for the skin between the hanging arm and the flank (pipeline/parting.py)."""
-
 import functools
 from types import SimpleNamespace
 
@@ -16,9 +14,8 @@ SHOULDER, ELBOW = np.array([-0.15, 0.40, 0.0]), np.array([-0.15, 0.10, 0.0])
 
 
 def touching():
-    """An arm of two muscles round its bone against a flank of one over a rib, from the shoulder down past the elbow."""
     grid = voxel.Grid.around([-0.21, 0.08, -0.05], [-0.04, 0.42, 0.05], H, pad=0)
-    blocks = {  # id: (lower corner, upper corner)
+    blocks = {
         "humerus": ((-0.16, 0.08, -0.008), (-0.144, 0.42, 0.008)),
         "triceps_long": ((-0.18, 0.08, -0.03), (-0.12, 0.42, 0.0)),
         "biceps_brachii_short": ((-0.18, 0.08, 0.0), (-0.12, 0.42, 0.03)),
@@ -28,7 +25,7 @@ def touching():
     index = {sid: k for k, sid in enumerate([*blocks, *(sid for sid in parting.ARM if sid not in blocks)], start=1)}
     at = np.stack(np.meshgrid(*(grid.centers(a) for a in range(3)), indexing="ij"), axis=-1)
     label = np.zeros(grid.shape, np.uint16)
-    for sid in reversed(blocks):  # the bone last, in the muscles
+    for sid in reversed(blocks):
         label[((at > blocks[sid][0]) & (at < blocks[sid][1])).all(axis=-1)] = index[sid]
     bones = ("humerus", "ribs")
     part = np.where(np.isin(label, [index[sid] for sid in bones]), label, 0)
@@ -37,7 +34,6 @@ def touching():
 
 
 def apart(body, height):
-    """Metres between arm and flank at a height, from the lattice."""
     row = round(body.grid.index([0, height, 0])[1])
     label = body.label[:, row]
     arm = np.isin(label, [body.index[sid] for sid in body.index if sid in parting.ARM])
@@ -56,7 +52,6 @@ def parted():
 
 
 def _crosses_itself(V, F):
-    """Whether two faces cross that share no point."""
     tree = meshops.triangle_tree(V, F)
     a, b = F[np.asarray(tree.overlap(tree), dtype=np.int64).reshape(-1, 2)].transpose(1, 0, 2)
     return not (a[:, :, None] == b[:, None, :]).any(axis=(1, 2)).all()
@@ -71,14 +66,14 @@ def test_arm_and_flank_give_way_to_each_other_under_the_fold_and_not_above_it():
     def moved(sid):
         return out[sid][0][1] - meshes[sid][0][1]
 
-    for sid in ("humerus", "ribs"):  # no bone
+    for sid in ("humerus", "ribs"):
         assert not moved(sid).any(), sid
     for sid, way in (("triceps_long", -1), ("biceps_brachii_short", -1), ("latissimus_dorsi", 1)):
         V, _ = meshes[sid][0][1:]
         by = moved(sid)
         face = (np.abs(V[:, 0] + 0.12) < 1e-6) & (np.abs(V[:, 1] - UNDER) < 0.03) & (np.abs(V[:, 2]) < 0.02)
         assert face.any() and np.allclose(way * by[face, 0], parting.ROOM, atol=0.0012), sid
-        assert np.abs(by[V[:, 1] > ABOVE]).max() < 1e-4  # where the two run into each other
+        assert np.abs(by[V[:, 1] > ABOVE]).max() < 1e-4
         assert np.linalg.norm(by, axis=1).max() < 2 * parting.ROOM
         assert not _crosses_itself(*out[sid][0][1:]), sid
 

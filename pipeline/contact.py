@@ -1,6 +1,3 @@
-"""Contact sheets: every verification shot as rendered by Blender, three.js and RealityKit, side by side, and as
-three.js rendered it before a change where those pictures were put aside (.github/workflows/model.yml)."""
-
 import json
 
 from PIL import Image, ImageDraw
@@ -55,13 +52,10 @@ def _sheet(names, sources):
 
 
 def there(sources):
-    """Of these sources and BEFORE those that have pictures."""
     return [source for source in (*sources, BEFORE) if any(source[1].glob("*.png"))]
 
 
 def write_sheets(groups, out):
-    """Numbered sheets of ROWS_PER_SHEET shots each, one group of (sources, shot names) after the other;
-    sheets of an earlier run that this one did not write are removed."""
     out.mkdir(parents=True, exist_ok=True)
     parts = [(shots[part], sources) for sources, shots in groups for part in parallel.runs(len(shots), ROWS_PER_SHEET)]
     sheets = [sheet for sheet in parallel.tmap(lambda part: _sheet(*part), parts) if sheet]

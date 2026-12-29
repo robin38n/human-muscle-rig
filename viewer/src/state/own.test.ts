@@ -7,7 +7,6 @@ import { type Angles, Rig, fromRotations } from "../engine/rig";
 import { examples, meta, surfaces } from "./harness";
 import { OwnPose } from "./own.svelte";
 
-// The own pose on the rig alone: the figure it is shown on is the rig's joints, its lowest point their lowest.
 describe.skipIf(!meta || !examples || !surfaces)("the own pose", () => {
   if (!meta) return;
   const m = meta;
@@ -25,7 +24,6 @@ describe.skipIf(!meta || !examples || !surfaces)("the own pose", () => {
     });
     return { o, shown: () => shown };
   };
-  // taken over from an example pose, as the figure takes over what it shows: its holds pinned there, its limbs that reach
   const from = (name: string) => {
     const { o, shown } = own();
     const { rotations, rootTranslation } = m.poses[name];
@@ -57,11 +55,11 @@ describe.skipIf(!meta || !examples || !surfaces)("the own pose", () => {
     const hips = o.rootTranslation[1];
     bend(o, "shin_r", 6);
     bend(o, "shin_l", 6);
-    expect(o.rootTranslation[1]).toBeLessThan(hips - 0.01); // sinks
+    expect(o.rootTranslation[1]).toBeLessThan(hips - 0.01);
     FEET.forEach((a, k) => expect(at(o, a).distanceTo(feet[k]), a).toBeLessThan(1e-4));
     o.hold(without(o, "heel_r"));
     expect([o.heldOn("heel_r"), o.canReach("thigh_r"), o.reach]).toEqual([null, false, ["thigh_l"]]);
-    o.setReach("thigh_r", true); // refused
+    o.setReach("thigh_r", true);
     expect(o.reach).toEqual(["thigh_l"]);
     o.hold([...o.holds!, pinned(o, "heel_r")]);
     o.setReach("thigh_r", true);
@@ -76,18 +74,16 @@ describe.skipIf(!meta || !examples || !surfaces)("the own pose", () => {
       ["upper_arm_r", "upper_arm_l"],
       ["upper_arm_r", "upper_arm_l"],
     ]);
-    // the legs need heel and ball, and only the balls are held
     expect(["upper_arm_r", "upper_arm_l", "thigh_r"].map((joint) => o.canReach(joint))).toEqual([true, true, false]);
     const palms = ["flat_palm_r", "flat_palm_l"].map((a) => at(o, a));
     const before = o.angles!.forearm_r?.flexion ?? 0;
     bend(o, "forearm_r", 2);
     bend(o, "forearm_l", 2);
     palms.forEach((p, k) => expect(at(o, ["flat_palm_r", "flat_palm_l"][k]).distanceTo(p)).toBeLessThan(1e-4));
-    expect(o.angles!.forearm_r?.flexion ?? 0).not.toBe(before + 2); // the elbow is bent by what the hand needs
-    o.setReach("upper_arm_r", false); // the arm stays as it is set, and the hand goes with it
+    expect(o.angles!.forearm_r?.flexion ?? 0).not.toBe(before + 2);
+    o.setReach("upper_arm_r", false);
     bend(o, "forearm_r", -4);
     expect(at(o, "flat_palm_r").distanceTo(palms[0])).toBeGreaterThan(1e-3);
-    // a hand held at two places, or at none: it reaches no more
     o.setReach("upper_arm_r", true);
     o.hold([...o.holds!, pinned(o, "palm_r")]);
     expect([o.canReach("upper_arm_r"), o.reach]).toEqual([false, ["upper_arm_l"]]);
@@ -104,8 +100,8 @@ describe.skipIf(!meta || !examples || !surfaces)("the own pose", () => {
     expect(o.rootTranslation).toBe(root);
     o.end();
     expect(lowest(o.angles!, o.rootTranslation)).toBeCloseTo(0, 6);
-    expect(shown().root).toBe(o.rootTranslation); // what is shown is what it holds
-    o.edit({ ...o.angles!, shin_r: { flexion: 30 } }, true); // an edit that ends at once
+    expect(shown().root).toBe(o.rootTranslation);
+    o.edit({ ...o.angles!, shin_r: { flexion: 30 } }, true);
     expect(lowest(o.angles!, o.rootTranslation)).toBeCloseTo(0, 6);
     o.clear();
     expect([o.angles, o.holds, o.reach]).toEqual([null, null, []]);
@@ -125,7 +121,7 @@ describe.skipIf(!meta || !examples || !surfaces)("the own pose", () => {
     o.hold(null);
     o.restore(kept);
     expect(o.snapshot()).toEqual(kept);
-    bend(o, "shin_r", 4); // the feet stay where the snapshot had them pinned
+    bend(o, "shin_r", 4);
     FEET.forEach((a, k) => expect(at(o, a).distanceTo(feet[k]), a).toBeLessThan(1e-4));
   });
 
@@ -138,7 +134,7 @@ describe.skipIf(!meta || !examples || !surfaces)("the own pose", () => {
     o.keep(angles, pins as Hold, ["thigh_r", "thigh_l"], q, rootTranslation);
     expect([o.holds!.map((h) => h.target.kind), o.reach]).toEqual([Array(4).fill("point"), ["thigh_r", "thigh_l"]]);
     expect(o.base!.angles).toBe(o.angles);
-    o.keep(angles, null, ["thigh_r"], null, [0, 1, 0]); // without a frame: on the floor, reaching nothing
+    o.keep(angles, null, ["thigh_r"], null, [0, 1, 0]);
     expect([o.holds, o.reach, lowest(o.angles!, o.rootTranslation) < 1e-6]).toEqual([null, [], true]);
   });
 

@@ -1,5 +1,3 @@
-/* ---- over the figure */
-
 .stage {
   position: fixed;
   inset: 0 var(--panel) 0 0;
@@ -13,7 +11,6 @@
   pointer-events: auto;
 }
 
-/* a menu that a button opens: under it (the theme's), or beside the rail */
 .popover {
   position: absolute;
   top: calc(100% + 10px);
@@ -35,7 +32,6 @@
 .popover .option:hover {
   background: var(--fill);
 }
-/* a choice per line: its name, then what there is to choose from */
 .popover .setting {
   display: flex;
   justify-content: space-between;
@@ -46,9 +42,6 @@
   white-space: nowrap;
 }
 
-/* The rail of tools at the stage's left edge (ui/Toolbar.svelte): 36 px buttons, one per group, each showing its
-   state; a label beside each while pointed at or focused from the keyboard; a flyout beside the rail for the groups
-   with choices. On a short stage the tools stand in two columns or three. */
 .rail {
   position: absolute;
   top: 12px;
@@ -58,7 +51,7 @@
 }
 .rail .tools {
   display: grid;
-  gap: 2px; /* so that two buttons that are on or pointed at do not run together */
+  gap: 2px;
   margin-top: 4px;
   padding-top: 4px;
   border-top: 1px solid var(--line);
@@ -90,7 +83,6 @@
 .rail-button:focus-visible {
   outline-offset: 0;
 }
-/* on: ink, as what is chosen */
 .rail-button[aria-pressed="true"] {
   background: var(--ink);
   color: var(--on-ink);
@@ -105,7 +97,6 @@
 .rail-button[aria-disabled="true"]:hover {
   background: none;
 }
-/* how many layers of all are shown, where not those shown at first */
 .rail-button .tally {
   position: absolute;
   right: -3px;
@@ -118,7 +109,6 @@
   font-size: var(--text-3);
   line-height: 14px;
 }
-/* the colour In use and Stretched paint the figure in */
 .rail .swatch {
   position: absolute;
   right: 5px;
@@ -135,8 +125,6 @@
 .rail [aria-pressed="true"] .swatch {
   box-shadow: 0 0 0 1.5px var(--ink);
 }
-/* An item's name and state beside it, shown at once while it is pointed at or has focus from the keyboard, but not
-   with its flyout open or after Escape (Stage.svelte); the pointer can move onto it (WCAG 1.4.13). */
 .rail-label {
   position: absolute;
   top: 50%;
@@ -181,8 +169,6 @@
 .rail-item:has(> [aria-expanded="true"]:not(.fold)) > .rail-label {
   display: none;
 }
-/* A control's hint (ui/tip.ts), in the labels' look: in the top layer, above or below its control where the script
-   places it; its name, its note, or both. */
 .tip {
   position: fixed;
   inset: auto;
@@ -210,7 +196,6 @@
 .tip [hidden] + small {
   margin: 0;
 }
-/* a flyout beside the rail (ui/beside.ts places it): the menus' look */
 :is(.rail, .view-tools) .popover {
   top: -4px;
   left: calc(var(--edge, 100%) + 8px);
@@ -225,7 +210,6 @@
   padding: 0 10px;
   border-radius: var(--radius);
 }
-/* as wide as its words wherever it goes, over the panel too, and no higher than the page */
 .rail-item.view-menu .popover {
   width: max-content;
   max-height: calc(100vh - 24px);
@@ -235,7 +219,6 @@
 .stage:has(.view-menu > .popover) {
   z-index: 1;
 }
-/* the view mode: the three, why some are not offered, and the options of X-ray */
 .rail .mode .popover {
   display: grid;
   gap: 10px;
@@ -284,8 +267,6 @@
   gap: 6px;
   padding: 0 11px 0 9px;
 }
-/* what is out of sight (ui/Away.svelte): at the top in the middle, clear of the rail and its flyouts' first lines, and of
-   the axes */
 .stage-note {
   position: absolute;
   top: 12px;
@@ -310,7 +291,6 @@
   flex: none;
   min-height: 24px;
 }
-/* in two lines it still ends above the figure's head */
 @container stage (max-width: 480px) {
   .stage-note {
     left: 102px;
@@ -320,7 +300,6 @@
     padding-block: 3px;
   }
 }
-/* as many columns as keep the rail clear of the player at the stage's foot */
 @container (max-height: 556px) {
   .rail .tools {
     grid-auto-flow: column;
@@ -339,14 +318,12 @@
     right: 138px;
   }
 }
-/* the way to the credit in full screen, in the bottom left corner */
 .corner {
   position: absolute;
   left: 12px;
   bottom: 10px;
   padding: 4px;
 }
-/* the labels of the view's buttons, to their left */
 .view-tools .rail-label {
   right: calc(var(--edge, 100%) + 12px);
   left: auto;
@@ -357,7 +334,7 @@
 }
 
 .stage-foot {
-  container: foot / inline-size; /* what lies in it asks for the stage's width by name */
+  container: foot / inline-size;
   position: absolute;
   left: 12px;
   right: 12px;

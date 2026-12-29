@@ -9,7 +9,6 @@
     { id: "compare", icon: Columns2, label: "sexCompare", note: "sexCompareNote" },
   ] as const;
 
-  /** The body chosen, also while the one before still stands in its place, or the comparison of both. */
   export const sexShown = (viewer: Viewer) =>
     SEXES.find((s) => s.id === (viewer.compareBodies ? "compare" : (viewer.coming ?? viewer.figure.body))) ?? SEXES[0];
 </script>
@@ -21,12 +20,10 @@
   import Seg from "./Seg.svelte";
   import { say } from "./shared.svelte";
 
-  // The male body, the female one, or, with `compare`, both side by side. One comparison at a time, of the models or of
-  // the sexes.
   let { viewer, labelledby, compare = true }: { viewer: Viewer; labelledby?: string; compare?: boolean } = $props();
   const lang = $derived(viewer.lang);
   const sex = $derived(sexShown(viewer));
-  let problem = $state(""); // why the other body cannot be shown
+  let problem = $state("");
   function choose(id: (typeof SEXES)[number]["id"]) {
     problem = "";
     const shown = id === "compare" ? viewer.setCompareBodies(true) : viewer.setBody(id);

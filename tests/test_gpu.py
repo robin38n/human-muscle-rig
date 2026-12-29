@@ -1,5 +1,3 @@
-"""The rays on a graphics card are those of NumPy; without a card nothing asks for one."""
-
 import sys
 
 import numpy as np
@@ -19,8 +17,6 @@ def without_card(monkeypatch):
 
 
 def _scene():
-    """A sphere with a hole in front, a box inside it and one beside it, whose edges rays run along, all turned a bit
-    the second time."""
     S, E = sphere(0.2)
     W, G = box((-0.05, -0.05, -0.05), (0.05, 0.05, 0.05))
     B, H = box((0.3, -0.1, -0.1), (0.5, 0.1, 0.1))
@@ -31,7 +27,7 @@ def _scene():
 
 @on_a_card
 def test_the_card_gives_the_rays_of_numpy_one_by_one_in_their_order():
-    lone = [(0.2, -0.7, 0.4), (0.0, 0.0, 2.0), (0.0, 0.0, -2.0), (0.0, 0.0, 2.0)]  # opposite ones take turns
+    lone = [(0.2, -0.7, 0.4), (0.0, 0.0, 2.0), (0.0, 0.0, -2.0), (0.0, 0.0, 2.0)]
     kinds = set()
     for V, F in _scene():
         for directions, step in ((rays.DIRECTIONS, 0.01), (rays.DIRECTIONS, 0.003), (lone, 0.02), (lone[:1], 0.1)):
@@ -40,7 +36,7 @@ def test_the_card_gives_the_rays_of_numpy_one_by_one_in_their_order():
             for (face, behind), (its_face, its_behind) in zip(expected, got):
                 assert np.array_equal(face, its_face) and np.array_equal(behind, its_behind)
                 kinds.update(its_behind.tolist())
-    assert kinds == {False, True}  # through the hole the inside shows
+    assert kinds == {False, True}
 
 
 @on_a_card
@@ -48,7 +44,7 @@ def test_faces_that_nobody_writes_to_are_laid_on_the_card_once(monkeypatch):
     monkeypatch.setattr(gpu, "_laid", [])
     V, F = _scene()[0]
     first = list(gpu.looks(V, F, rays.DIRECTIONS, 0.01))
-    assert not gpu._laid  # these may change
+    assert not gpu._laid
     F.flags.writeable = False
     for _ in range(3):
         for a, b in zip(first, gpu.looks(V, F, rays.DIRECTIONS, 0.01), strict=True):
@@ -58,7 +54,7 @@ def test_faces_that_nobody_writes_to_are_laid_on_the_card_once(monkeypatch):
         other = F[::-1].copy()
         other.flags.writeable = False
         gpu.looks(V, other, rays.DIRECTIONS[:1], 0.01)
-    assert len(gpu._laid) == 4  # those of the last meshes
+    assert len(gpu._laid) == 4
 
 
 def test_without_a_card_the_processor_casts_the_rays(without_card, monkeypatch):
@@ -67,12 +63,12 @@ def test_without_a_card_the_processor_casts_the_rays(without_card, monkeypatch):
     monkeypatch.setattr(native, "looks", lambda *args: asked.append(1) or looks(*args))
     assert gpu.card() is None
     assert rays.see_through(V, F)[0] > 0 and rays.seen(V, F).any()
-    assert len(asked) == 3  # the see-through looks twice, as more than rays.DOUBT are met from behind
+    assert len(asked) == 3
 
 
 def test_warp_is_not_asked_for_where_it_is_switched_off_or_missing(monkeypatch):
     make = gpu._card.__wrapped__
-    monkeypatch.setitem(sys.modules, "warp", None)  # as if it were not installed
+    monkeypatch.setitem(sys.modules, "warp", None)
     assert make() is None
     monkeypatch.setenv("PIPELINE_GPU", "0")
     assert make() is None

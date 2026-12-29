@@ -5,12 +5,11 @@ import { Together } from "./limits";
 import { type Angles, Rig } from "./rig";
 import { copyAngles, differs, drag, gripOf, handlePoint, handles, restore, setGrip } from "./solver";
 
-// The reference of every reset in the Joints tab: the angles the editing started from.
 describe("the way back to where the editing started", () => {
   const base = { hand_r: { flexion: 12.34, deviation: -5 }, radius_r: { supination: -75 } };
   const flexion = { joint: "hand_r", dof: "flexion" };
   const deviation = { joint: "hand_r", dof: "deviation" };
-  const twist = { joint: "forearm_r", dof: "flexion" }; // not in the base: zero there
+  const twist = { joint: "forearm_r", dof: "flexion" };
 
   it("tells a rotation that was changed from one that was not", () => {
     const now = { hand_r: { flexion: 40, deviation: -5 }, radius_r: { supination: -75 } };
@@ -36,7 +35,7 @@ describe("the way back to where the editing started", () => {
       thumb_01_r: { flexion: 30 },
     });
     expect(differs(back, base, [flexion, twist])).toBe(false);
-    expect(now.hand_r.flexion).toBe(40); // the pose given stays as it was
+    expect(now.hand_r.flexion).toBe(40);
   });
 
   it("puts back a rotation of a joint the pose does not name yet", () => {
@@ -71,7 +70,7 @@ describe.skipIf(!meta)("the shoulder's `horizontal` slider", () => {
       expect(differs(next, start, [{ joint, dof: "horizontal" }])).toBe(true);
       const swung = forearmDirection(side, next);
       expect(swung.angleTo(level)).toBeGreaterThan(0.3);
-      expect(swung.z).toBeLessThan(level.z - 0.2); // behind the body, on both sides
+      expect(swung.z).toBeLessThan(level.z - 0.2);
     }
   });
 
@@ -80,7 +79,7 @@ describe.skipIf(!meta)("the shoulder's `horizontal` slider", () => {
     const angles = { upper_arm_r: { abduction: 80, horizontal: -30 } };
     const point = handlePoint(rig, rig.world(rig.solve(angles)), handle);
     const next = drag(rig, angles, [0, 0, 0], handle, point.add(new THREE.Vector3(0, 0.1, 0.05)));
-    expect(next.upper_arm_r.abduction).not.toBe(80); // the drag did move the arm
+    expect(next.upper_arm_r.abduction).not.toBe(80);
     expect(next.upper_arm_r.horizontal).toBe(-30);
   });
 });
@@ -118,7 +117,7 @@ describe.skipIf(!meta)("the grip slider", () => {
   it("closes every finger joint of the hand, the thumb's last one too", () => {
     for (const side of ["r", "l"]) {
       const { grip } = handles(rig).find((h) => h.id === `wrist_${side}`)!;
-      expect(grip).toHaveLength(15); // four fingers of three joints, the thumb of three
+      expect(grip).toHaveLength(15);
       expect(grip).toContain(`thumb_03_${side}`);
       const fist = setGrip(rig, {}, grip, 1);
       for (const joint of grip) expect(fist[joint].flexion).toBe(rig.limit(rig.index.get(joint)!, "flexion")[1]);
@@ -134,7 +133,6 @@ describe.skipIf(!meta?.jointRules)("a drag within what a body can take", () => {
   const body = new Together(rig, meta);
   const handle = (id: string) => handles(rig).find((h) => h.id === id)!;
   const at = (angles: Angles, id: string) => handlePoint(rig, rig.world(rig.solve(angles)), handle(id));
-  /** The poses of a drag of a handle along points, each step from the pose before, as the pointer moves it. */
   const dragged = (start: Angles, id: string, points: THREE.Vector3[]) => {
     const poses = [start];
     for (const point of points) {
@@ -149,16 +147,16 @@ describe.skipIf(!meta?.jointRules)("a drag within what a body can take", () => {
     const start = { upper_arm_r: { flexion: 35, abduction: 10, rotation: -30 }, forearm_r: { flexion: 80 } };
     const [front, belly, hip] = [
       new THREE.Vector3(-0.1, 1.2, 0.41),
-      new THREE.Vector3(-0.1, 1.2, 0.12), // 9 cm behind the front of the body
+      new THREE.Vector3(-0.1, 1.2, 0.12),
       new THREE.Vector3(-0.1, 0.98, 0.12),
     ];
     const points = [...line(front, belly, 8), ...line(belly, hip, 8)];
     const free = points.map((p) => drag(rig, start, [0, 0, 0], handle("wrist_r"), p));
-    expect(free.some((a) => body.outside(a).some((b) => b.rule === "contact"))).toBe(true); // it goes in without limits
+    expect(free.some((a) => body.outside(a).some((b) => b.rule === "contact"))).toBe(true);
     const poses = dragged(start, "wrist_r", points);
     for (const pose of poses) expect(body.outside(pose)).toEqual([]);
-    expect(at(poses[8], "wrist_r").y).toBeGreaterThan(1.15); // it stops on the chest
-    expect(at(poses.at(-1)!, "wrist_r").distanceTo(hip)).toBeLessThan(0.06); // and goes on down along the body
+    expect(at(poses[8], "wrist_r").y).toBeGreaterThan(1.15);
+    expect(at(poses.at(-1)!, "wrist_r").distanceTo(hip)).toBeLessThan(0.06);
   });
 
   it("turns an arm out as it is raised to the side, and back as it comes down", () => {
@@ -166,19 +164,19 @@ describe.skipIf(!meta?.jointRules)("a drag within what a body can take", () => {
     const shoulder = rig.joints[rig.index.get("upper_arm_r")!].position;
     const length = at({}, "elbow_r").distanceTo(shoulder);
     const side = (degrees: number) => {
-      const a = THREE.MathUtils.degToRad(degrees); // from hanging, over the side
+      const a = THREE.MathUtils.degToRad(degrees);
       return new THREE.Vector3(-Math.sin(a), -Math.cos(a), 0).multiplyScalar(length).add(shoulder);
     };
     const up = Array.from({ length: 14 }, (_, i) => side(35 + 10 * i));
     const poses = dragged(start, "elbow_r", [...up, ...up.slice(0, -1).reverse()]);
     for (const pose of poses) expect(body.outside(pose)).toEqual([]);
-    expect(poses[14].upper_arm_r.abduction).toBeGreaterThan(135); // past where a straight turn lets it
+    expect(poses[14].upper_arm_r.abduction).toBeGreaterThan(135);
     expect(poses[14].upper_arm_r.rotation).toBeGreaterThan(10);
     expect(poses.at(-1)!.upper_arm_r.rotation).toBeCloseTo(0, 6);
   });
 
   it("brings a pose that lies outside back, never farther out", () => {
-    const start = { thigh_r: { flexion: -45 } }; // a hip alone goes back 30
+    const start = { thigh_r: { flexion: -45 } };
     const by = (angles: Angles) => Math.max(0, ...body.outside(angles).map((b) => b.by));
     const knee = at(start, "knee_r");
     const farther = dragged(start, "knee_r", [knee.clone().add(new THREE.Vector3(0, 0.1, -0.1))]).at(-1)!;

@@ -1,11 +1,3 @@
-"""The lighter model: one closed surface over the body, each face carrying the cell of the structure beneath it.
-
-The surface is the boundary of the body's solid on the geometry stage's lattice (ADR 13.1): the voxels of
-every structure, the head, and the body cavities. Hands and feet are their own structures closed up, with fingers
-of flesh and a front of the foot that hints at the toes, the head is set back where it meets the neck, and a limb
-parts from what it only touches. The skin weights follow the full model's chain (ADR 13.1).
-"""
-
 import pickle
 
 import numpy as np
@@ -15,42 +7,38 @@ from scipy.spatial import ConvexHull, cKDTree
 from . import catalog, closed, kept, lattice, meshops, model, native, parallel, rig, shade, skin, strung, voxel
 from .paths import BODY, BUILD, build_of
 
-TRIANGLES = 36_750  # the whole surface after decimation
-EXTREMITY_TRIANGLES = 5_000  # of them in both hands and feet
-COARSE = 2  # cavities and limb contacts are worked out on a lattice this many times coarser
-CAVITY = 0.025  # free space this far under the skin and nearly out of its sight is a body cavity, filled
-SIGHT_RAYS, SIGHT_STEPS = 64, 40  # lines that look for the skin from there, and their length in 5 mm steps
-SIGHT_SHARE = 0.1  # a cavity sees the skin along at most this share of them
-GAP = 0.005  # carved where a limb touches the trunk or the other leg away from its joint; 2.5 mm smooth over again
-CLOSE = {"hand": 0.004, "foot": 0.0075}  # radius that closes the gaps between the structures of hands and feet
-LIMB = {"hand": "upper_arm", "foot": "thigh"}  # the limbs of joints.yaml they belong to
-BLEND = 0.025  # metres up forearm and shin over which that closing fades out
-TIP_PERCENTILE = 90  # a phalanx is as wide as this percentile of its half-widths, near its base or its tip
-FINGER_SOFT = 0.002  # fingers are as wide as their bones and this much more all round
-TOE_SOFT = 0.004  # so are the toes that the front of the foot hints at
-TOE_GROOVE = 0.004  # the front of the foot between two toes lies this far under their tops
-TOE_NOTCH = 0.008  # and ends up to this far behind their tips
-TOE_ROUND = 0.004  # edges of the front of the foot rounded to this radius
-NECK = 0.3  # near the neck the head stands out from the muscles by at most this share of its height above them
-NECK_LAYER = 0.015  # the outer layer of the head that may be set back
-CREVICE = 0.0035  # gaps between structures up to twice this wide are filled
-SMOOTH_HEAD = 4.5  # the same for the head
-SMOOTH_EXTREMITY = 1.4  # hands and feet
-CELL_DEPTH = 0.008  # a face takes the first structure this deep along its inward normal
-MIN_REGION = 6  # faces a region of one cell needs, else it takes its neighbour's
-# structures without a cell of their own: they come to the surface on a square centimetre that no view shows, in the pit
-# above the collarbone and beside her breastbone, and its faces go to their neighbours
+TRIANGLES = 36_750
+EXTREMITY_TRIANGLES = 5_000
+COARSE = 2
+CAVITY = 0.025
+SIGHT_RAYS, SIGHT_STEPS = 64, 40
+SIGHT_SHARE = 0.1
+GAP = 0.005
+CLOSE = {"hand": 0.004, "foot": 0.0075}
+LIMB = {"hand": "upper_arm", "foot": "thigh"}
+BLEND = 0.025
+TIP_PERCENTILE = 90
+FINGER_SOFT = 0.002
+TOE_SOFT = 0.004
+TOE_GROOVE = 0.004
+TOE_NOTCH = 0.008
+TOE_ROUND = 0.004
+NECK = 0.3
+NECK_LAYER = 0.015
+CREVICE = 0.0035
+SMOOTH_HEAD = 4.5
+SMOOTH_EXTREMITY = 1.4
+CELL_DEPTH = 0.008
+MIN_REGION = 6
 UNSEEN = frozenset({"intercostals", "costal_cartilage"})
-MAJORITY = 2  # rounds of the majority filter over the cell borders
-SEEN_DIRECTIONS, SEEN_STEP = 100, 0.002  # rays at rest, from these directions and their mirror images, this far apart
-WEIGHT_ROUNDS = 4  # rounds of evening out the weights over the surface
-TAKEN = 3  # points of the full model's muscle from which a point of the surface over it takes its weights
-BORDER_REACH = 0.004  # metres from a cell border over which the line between structures fades
+MAJORITY = 2
+SEEN_DIRECTIONS, SEEN_STEP = 100, 0.002
+WEIGHT_ROUNDS = 4
+TAKEN = 3
+BORDER_REACH = 0.004
 
 
 def build(log=print, body=BODY):
-    """The lighter model of a body, as build/ holds it: assembled anew when something its assembly used has changed
-    (kept.apart)."""
     folder = build_of(body)
     stored = folder / "lite.pkl"
     kept.apart("lite", "lite._store", [stored], log, body)
@@ -62,8 +50,6 @@ def _store():
 
 
 def surfaced(log=print, body=BODY):
-    """The surface of a body's lighter model with its cells and its shade (`_surfaced`), kept by itself (kept.apart):
-    most of the work, and as it asks nothing of the full model it is done beside that one."""
     rig.frame(log, body)
     stored = build_of(body) / "surface.pkl"
     kept.apart("surface", "lite._store_surface", [stored], log, body, tight=True)
@@ -75,8 +61,6 @@ def _store_surface():
 
 
 class Body:
-    """The saved lattice with what the lighter model needs to know about it."""
-
     def __init__(self):
         body = lattice.load()
         self.grid, self.label, self.inside = body.grid, body.label, body.inside
@@ -86,7 +70,6 @@ class Body:
         layer = [self.structures[sid].layer if sid else "" for sid in self.ids]
         self.is_bone = np.array([name == "bones" for name in layer])
         group = [self.structures[sid].group if sid else "" for sid in self.ids]
-        # hands and feet: where the nearest bone is one of theirs
         self.extremity = {kind: np.array([g == kind for g in group]) & self.is_bone for kind in ("hand", "foot")}
         self.shown = np.array(
             [not sid or ("lite" in self.structures[sid].variants and sid not in UNSEEN) for sid in self.ids]
@@ -94,8 +77,6 @@ class Body:
         self._smooth_forms()
 
     def _smooth_forms(self):
-        """The lattice as this model has it: what only the full model has (the face, the eyes, the small parts of hand
-        and foot) gives its voxels to the smooth form over it, the head, or leaves them free."""
         apart = np.array([bool(sid) and "lite" not in self.structures[sid].variants for sid in self.ids])
         self.label = np.where(apart[self.label], 0, self.label).astype(self.label.dtype)
         for sid, (grid, mask) in self.solids.items():
@@ -104,11 +85,9 @@ class Body:
             self.label[at] = self.number[sid]
 
     def at(self, points):
-        """Lattice label at world points of either side, 0 outside the lattice."""
         return self.grid.read(self.label, lattice.on_right(points)).astype(np.int64)
 
     def window(self, mask_or_box, margin):
-        """Slices of the lattice around a region (a boolean mask or index corners), widened by `margin` metres."""
         if isinstance(mask_or_box, tuple):
             lo, hi = mask_or_box
         else:
@@ -119,22 +98,11 @@ class Body:
         return tuple(slice(int(a), int(b)) for a, b in zip(lo, hi))
 
     def sub(self, block):
-        """Grid of a block of the lattice given by slices."""
         return voxel.Grid(tuple(int(g + s.start) for g, s in zip(self.grid.lo, block)),
                           tuple(s.stop - s.start for s in block), self.grid.h)  # fmt: skip
 
 
-# ------------------------------------------------------------------------------------------------- solid
-
-
 def _head(body, occ):
-    """Put the head's solid into `occ`, set back where it meets the neck.
-
-    Over the neck the full model's head is a rim lying on the muscles and the base of the skull. Here its outer
-    layer may stand out from them only by NECK times its height above the tissue below the head, so that neck and
-    head meet flush; over the jaw it keeps its padding. Returns the block of the lattice around the head and the
-    weight of the head's smoothing in it.
-    """
     grid, mask = body.solids["head"]
     lo = np.subtract(grid.lo, body.grid.lo)
     block = body.window((lo, lo + mask.shape), 0.02)
@@ -146,21 +114,17 @@ def _head(body, occ):
     on_other = voxel.distance(other) * h
     on_jaw = voxel.distance(jaw) * h
     soft = other & ~body.is_bone[label]
-    above = voxel.distance(soft & ~head) * h  # height above the neck and what lies round it
+    above = voxel.distance(soft & ~head) * h
     outer = voxel.distance(~head, NECK_LAYER / h + 1) * h < NECK_LAYER
     kept = head & ~(outer & (on_other < on_jaw) & (on_other > NECK * above))
     region = occ[block]
     region[(label == body.number["head"]) & ~kept] = False
     region |= kept
-    # the head is smoothed as strongly as the full model's, fading out towards the neck
-    # (all of it up to 8 mm outside, so that the head's surface is the smooth one throughout)
     weight = np.clip(above / 0.02, 0, 1) * np.clip(3 - voxel.distance(kept, 0.012 / h + 1) * h / 0.004, 0, 1)
     return block, voxel.smoothed(weight.astype(np.float32), 2.0)
 
 
 def extremity_regions(body, skeleton, structure_limb):
-    """[(kind, block, metres from its region)] of hands and feet: where the nearest bone is one of theirs and the
-    nearest structure belongs to its limb (not the thigh beside the hand)."""
     limbs = list(skeleton.config["limbs"])
     out = []
     for kind, radius in CLOSE.items():
@@ -177,12 +141,6 @@ def extremity_regions(body, skeleton, structure_limb):
 
 
 def _extremities(body, occ, skeleton, structure_limb):
-    """Close the gaps between the structures of hands and feet, fading out up forearm and shin; the front of the
-    foot hints at the toes instead of having them.
-
-    Returns [(kind, block, distance from its region (extremity_regions), smoothing weight)] and (block, fingers):
-    the hand's fingers, to be added once the crevices are closed, which would join them.
-    """
     h = body.grid.h
     out = []
     for kind, block, distance in extremity_regions(body, skeleton, structure_limb):
@@ -200,9 +158,6 @@ def _extremities(body, occ, skeleton, structure_limb):
 
 
 def _phalanges(body, block, bones, root):
-    """{part key: (base, tip, half-width at the base, at the tip)} of the phalanges of `bones` (hand_bones or
-    foot_bones) in `block`, the base being the end nearer `root`; a half-width is the TIP_PERCENTILE of the
-    voxels' distances from the bone's axis over that half of it."""
     h, g, part = body.grid.h, body.sub(block), body.part[block]
     out = {}
     for k, (sid, key) in enumerate(body.parts, start=1):
@@ -210,7 +165,7 @@ def _phalanges(body, block, bones, root):
             continue
         P = g.world(np.argwhere(part == k))
         c = P.mean(axis=0)
-        a = np.linalg.svd(P - c, full_matrices=False)[2][0]  # along the bone
+        a = np.linalg.svd(P - c, full_matrices=False)[2][0]
         t = (P - c) @ a
         if np.linalg.norm(c + a * t.max() - root) < np.linalg.norm(c + a * t.min() - root):
             a, t = -a, -t
@@ -222,8 +177,6 @@ def _phalanges(body, block, bones, root):
 
 
 def _round_cone(g, shape, start, end, r0, r1):
-    """(window, mask) in a block of grid `g` and `shape`: the spheres swept from `start` with radius r0 to `end`
-    with radius r1."""
     reach = max(r0, r1) + g.h
     lo = np.maximum(np.floor(g.index(np.minimum(start, end) - reach)).astype(int), 0)
     hi = np.minimum(np.ceil(g.index(np.maximum(start, end) + reach)).astype(int) + 1, shape)
@@ -235,12 +188,6 @@ def _round_cone(g, shape, start, end, r0, r1):
 
 
 def _fingers(body, block, wrist):
-    """Mask of the fingers and the thumb in `block`, from their first phalanx on: round cones from joint to joint,
-    each as wide as the base of its bone and FINGER_SOFT more, the last ending round at the bone's tip.
-
-    The structures alone made fingers of bone and tendon, half as thick as the palm and forearm ask for; closed
-    up with them, the fingers would join.
-    """
     g = body.sub(block)
     bones = _phalanges(body, block, "hand_bones", wrist)
     out = np.zeros(body.part[block].shape, bool)
@@ -249,7 +196,7 @@ def _fingers(body, block, wrist):
         pieces = [(a[0], b[0], a[2] + FINGER_SOFT, b[2] + FINGER_SOFT) for a, b in zip(chain, chain[1:])]
         base, tip, r, _ = chain[-1]
         r += FINGER_SOFT
-        pieces.append((base, tip - r * (tip - base) / np.linalg.norm(tip - base), r, r))  # round at the tip
+        pieces.append((base, tip - r * (tip - base) / np.linalg.norm(tip - base), r, r))
         for start, end, r0, r1 in pieces:
             window, inside = _round_cone(g, out.shape, start, end, r0, r1)
             out[window] |= inside
@@ -257,7 +204,6 @@ def _fingers(body, block, wrist):
 
 
 def _in_hull(X, points):
-    """Which of the points `X` (any shape, their coordinates last) lie in the convex hull of `points`."""
     inside = ((X >= points.min(axis=0)) & (X <= points.max(axis=0))).all(axis=-1)
     planes = ConvexHull(points).equations
     inside[inside] = (X[inside] @ planes[:, :3].T + planes[:, 3] <= 0).all(axis=1)
@@ -265,17 +211,9 @@ def _in_hull(X, points):
 
 
 def _toe_box(body, tissue, block, ankle):
-    """Replace the toes in `tissue` (the lattice in `block`) by the front of a foot that hints at them: a toe is
-    the convex hull of its phalanges, each as wide as its bone and TOE_SOFT more, the last ending round at its
-    tip, flattened below to the lowest tissue beneath it; two neighbours are joined by the hull of both,
-    TOE_GROOVE lower and their tips TOE_NOTCH further back.
-
-    From above a shallow groove runs between two toes and the front is scalloped, the sole is flat; the structures
-    alone made webbed, splayed toes, and one hull of all of them the front of a shoe.
-    """
     g, h = body.sub(block), body.grid.h
     bones = _phalanges(body, block, "foot_bones", ankle)
-    spheres = []  # (toe, centre, radius, the way back from a tip)
+    spheres = []
     for key, (base, tip, r0, r1) in bones.items():
         r0, r1 = r0 + TOE_SOFT, r1 + TOE_SOFT
         a = (tip - base) / np.linalg.norm(tip - base)
@@ -292,14 +230,11 @@ def _toe_box(body, tissue, block, ankle):
     floors = [T[np.hypot(T[:, 0] - c[0], T[:, 2] - c[2]) < r, 1].min(initial=c[1]) for _, c, r, _ in spheres]
 
     def toe(digit, lower=0.0, shorter=0.0):
-        """Points round a toe, `lower` taken off its top and sides and `shorter` off its tip."""
         out = []
         for (d, c, r, back), floor in zip(spheres, floors):
             if d != digit:
                 continue
             p = c + shorter * back + (r - lower) * D
-            # the lower half of every sphere squashed down to the lowest tissue beneath it: a flat underside with
-            # round edges, where the toes rest on the floor
             p[D[:, 1] < 0, 1] = c[1] + r * D[D[:, 1] < 0, 1] * min(max(c[1] - floor, 0.0) / r, 1)
             out.append(p)
         return np.concatenate(out)
@@ -311,8 +246,7 @@ def _toe_box(body, tissue, block, ankle):
     for d, e in zip(digits, digits[1:]):
         inside |= _in_hull(X, np.concatenate([toe(d, TOE_GROOVE, TOE_NOTCH), toe(e, TOE_GROOVE, TOE_NOTCH)]))
     core = ~voxel.within(~inside, TOE_ROUND, h)
-    inside = voxel.within(core, TOE_ROUND, h)  # opened: the edges rounded
-    # the toes' own tissue goes: everything ahead of the bases of their first phalanges
+    inside = voxel.within(core, TOE_ROUND, h)
     first = bones["PP1"][0]
     front = np.cross(bones["PP5"][0] - first, [0.0, 1.0, 0.0])
     front *= np.sign(front @ (bones["DP1"][1] - first))
@@ -322,21 +256,18 @@ def _toe_box(body, tissue, block, ankle):
 
 
 def _closed(occ, radius, h):
-    """Close the crevices narrower than twice `radius`; at the midline the left side is mirrored in."""
     pad = int(np.ceil(2 * radius / h)) + 1
     grown = voxel.within(np.concatenate([occ, occ[::-1][:pad]], axis=0), radius, h)
     return occ | ~voxel.within(~grown, radius, h)[: occ.shape[0]]
 
 
 def _evened(a, shape, f=COARSE):
-    """A coarse field evened out and interpolated on the lattice, where `lattice.whole` leaves its blocks."""
     pad = (-shape[0]) % f
     a = ndimage.zoom(voxel.smoothed(a.astype(np.float32), 1.0), f, order=1, grid_mode=True, mode="nearest")
     return a[pad : pad + shape[0], : shape[1], : shape[2]]
 
 
 def _cavities_and_contacts(body, occ, skeleton, structure_limb, log):
-    """Body cavities to fill and the gaps to carve where limbs only touch."""
     f = COARSE
     tissue, skin_in = (2 * lattice.filled(a, f) >= f**3 for a in (occ, body.inside))
     head = lattice.filled(body.label == body.number["head"], f) > 0
@@ -349,8 +280,6 @@ def _cavities_and_contacts(body, occ, skeleton, structure_limb, log):
     limb, limbs = limbs_of(body, skeleton, structure_limb)
     solid = occ | lattice.whole(cavity, occ.shape, COARSE)
     carve = np.zeros_like(solid)
-    # the gap is a sheet halfway between a limb and the rest; across what filled the space between them the difference
-    # of the two distances changes twice as fast as within either
     reach = np.where(body.label > 0, GAP / 2, GAP) / (body.grid.h * f)
 
     def beside(limb_of):
@@ -361,15 +290,12 @@ def _cavities_and_contacts(body, occ, skeleton, structure_limb, log):
     for name, gap in parallel.tmap(beside, enumerate(limbs, start=1)):
         carve |= gap
         log(f"limb {name}: {gap.sum()} voxels carved")
-    legs = np.zeros_like(tissue)  # they part at the midline: each meets only its mirror image there
+    legs = np.zeros_like(tissue)
     legs[-1] = (tissue | cavity)[-1] & (limb[-1] == list(skeleton.config["limbs"]).index(LIMB["foot"]) + 1)
     return lattice.whole(cavity, occ.shape, COARSE), carve | lattice.whole(legs, occ.shape, COARSE)
 
 
 def limbs_of(body, skeleton, structure_limb):
-    """On the coarse lattice: the limb of every voxel, its structure's, else the nearest structure's (0 for the trunk,
-    then the `limbs` of joints.yaml in their order), and of each limb (its name, where it is one piece with the trunk:
-    within `joined` of joints.yaml round its joint)."""
     f = COARSE
     blocks, pads = lattice.blocks(body.label, COARSE)
     label = blocks[:, f // 2, :, f // 2, :, f // 2]
@@ -387,7 +313,6 @@ def limbs_of(body, skeleton, structure_limb):
 
 
 def _directions(n):
-    """Evenly spread unit vectors."""
     i = np.arange(n) + 0.5
     z, phi = 1 - 2 * i / n, i * np.pi * (3 - np.sqrt(5))
     r = np.sqrt(1 - z * z)
@@ -395,12 +320,6 @@ def _directions(n):
 
 
 def _skin_in_sight(tissue, inside, candidates, reach=SIGHT_STEPS, rays=SIGHT_RAYS):
-    """Share of straight lines from each candidate voxel that reach the skin through free space.
-
-    Fat over a muscle sees the skin in half of all directions, a body cavity that muscles and bones enclose in
-    next to none. Lines run through the midline into the mirrored left side; one that stays in free space all
-    the way counts as seeing.
-    """
     at = np.argwhere(candidates).astype(np.float64)
     shape = np.array(tissue.shape)
 
@@ -409,7 +328,7 @@ def _skin_in_sight(tissue, inside, candidates, reach=SIGHT_STEPS, rays=SIGHT_RAY
         for _ in range(reach):
             p += d
             i = np.round(p).astype(int)
-            i[:, 0] = np.where(i[:, 0] >= shape[0], 2 * shape[0] - 1 - i[:, 0], i[:, 0])  # the left side
+            i[:, 0] = np.where(i[:, 0] >= shape[0], 2 * shape[0] - 1 - i[:, 0], i[:, 0])
             out = (i < 0).any(axis=1) | (i >= shape).any(axis=1)
             i = np.clip(i, 0, shape - 1)
             reached = out | ~inside[tuple(i.T)]
@@ -418,7 +337,7 @@ def _skin_in_sight(tissue, inside, candidates, reach=SIGHT_STEPS, rays=SIGHT_RAY
             todo, p = todo[keep], p[keep]
             if not len(todo):
                 break
-        seen[todo] += 1  # free space all the way
+        seen[todo] += 1
         return seen
 
     share = np.zeros(candidates.shape)
@@ -427,11 +346,9 @@ def _skin_in_sight(tissue, inside, candidates, reach=SIGHT_STEPS, rays=SIGHT_RAY
 
 
 def solid(body, skeleton, structure_limb, log=print):
-    """The body's solid on the lattice (right half) and the blocks that are smoothed more strongly."""
     occ = body.label > 0
     head_block, head_weight = _head(body, occ)
     extremities, (block, fingers) = _extremities(body, occ, skeleton, structure_limb)
-    # a crevice between two muscles would fold the decimated surface into a notch; the cell border draws the line
     occ = _closed(occ, CREVICE, body.grid.h)
     occ[block] |= fingers
     cavity, carve = _cavities_and_contacts(body, occ, skeleton, structure_limb, log)
@@ -445,31 +362,19 @@ def solid(body, skeleton, structure_limb, log=print):
     return occ, smoothing, [(kind, block, distance) for kind, block, distance, _ in extremities]
 
 
-# ------------------------------------------------------------------------------------------------- surface
-
-
 def decimate(V, F, target, extremity, log=print, own=EXTREMITY_TRIANGLES):
-    """Quadric decimation that keeps the two body sides mirror images, then made exact and closed again.
-
-    `extremity(points)` gives the distance from hands and feet: they are decimated to `own` triangles of their own,
-    since the thin fingers would otherwise give up their triangles to the rest.
-    """
     hands = extremity(V) == 0
     V, F = closed.collapse(V, F, (target - own + hands[F].all(axis=1).sum()) / len(F), ~hands)
-    V, F = closed.collapse(V, F, target / len(F), extremity(V) < 0.02)  # with the seam left by the first pass
+    V, F = closed.collapse(V, F, target / len(F), extremity(V) < 0.02)
     V, F = closed.repaired(V, F)
     before = len(closed.folds(V, F))
-    V = closed.relaxed(V, F, closed.mirror_map(V), extremity(V) > 0.01)  # fingers have sharp tips of their own
+    V = closed.relaxed(V, F, closed.mirror_map(V), extremity(V) > 0.01)
     log(f"decimated to {len(F)} triangles, {len(V)} vertices; edges folded beyond a right angle {before}, "
         f"after relaxing {len(closed.folds(V, F))}")  # fmt: skip
     return V, F
 
 
-# ------------------------------------------------------------------------------------------------- cells
-
-
 def extremity_distance(body, extremities, points):
-    """For world points of either side: (metres from the nearest hand or foot region, its number from 1)."""
     p = lattice.on_right(points)
     out, which = np.full(len(p), np.inf), np.zeros(len(p), np.int64)
     for k, (_, block, distance) in enumerate(extremities, start=1):
@@ -480,23 +385,19 @@ def extremity_distance(body, extremities, points):
 
 
 def face_structures(body, V, F, extremities):
-    """Lattice label of the structure under every face; hands and feet take their own (as negative numbers)."""
     C = V[F].mean(axis=1)
     n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
     n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
     found = np.zeros(len(F), np.int64)
-    # the first structure along the inward normal; where none lies within CELL_DEPTH, the first further in
     for depth in np.arange(-0.0015, 0.03, 0.0005):
         label = body.at(C - n * depth)
         take = (found == 0) & (label > 0) & body.shown[label]
         found[take] = label[take]
         if depth > CELL_DEPTH and (found > 0).all():
             break
-    if (found == 0).any():  # none at all: the structure of the nearest face that has one
+    if (found == 0).any():
         has = np.flatnonzero(found > 0)
         found[found == 0] = found[has[cKDTree(C[has]).query(C[found == 0])[1]]]
-    # hands and feet take their own cells; so do the ends of the forearm bones at the wrist, while the ankle
-    # keeps its bone colour as the full model shows it
     distance, which = extremity_distance(body, extremities, C - n * 0.002)
     on_bone = (found > 0) & body.is_bone[np.maximum(found, 0)]
     wrist = np.array([0.0] + [BLEND if kind == "hand" else 0.0 for kind, _, _ in extremities])[which]
@@ -506,8 +407,6 @@ def face_structures(body, V, F, extremities):
 
 
 def seen_at_rest(V, F, mirror):
-    """Faces that a ray from outside meets first, from the front, at rest: SEEN_DIRECTIONS directions and their
-    mirror images, SEEN_STEP apart; alike on both sides (`mirror`: every vertex's mirror image)."""
     directions = _directions(SEEN_DIRECTIONS)
     all_dirs = np.concatenate([directions, directions * [-1.0, 1.0, 1.0]])
 
@@ -527,12 +426,11 @@ def seen_at_rest(V, F, mirror):
     own, twin = code(F), code(mirror[F])
     order = np.argsort(own)
     at = np.minimum(np.searchsorted(own[order], twin), len(F) - 1)
-    found = own[order[at]] == twin  # the lighter surface is its own mirror image, face by face
+    found = own[order[at]] == twin
     return seen | np.where(found, seen[order[at]], seen)
 
 
 def seen_structures(V, F, found, seen):
-    """`found` with every face of a structure that is `seen` nowhere given the structure of the nearest face that is."""
     lost = np.flatnonzero(~np.isin(found, found[seen]))
     if not len(lost) or not seen.any():
         return found
@@ -543,12 +441,6 @@ def seen_structures(V, F, found, seen):
 
 
 def face_cells(body, V, F, extremities, structures_of_kind, seen):
-    """Palette cell of every face, regions of fewer than MIN_REGION faces given to their neighbours, and the
-    structure beneath every face (for the weights).
-
-    By `seen` (seen_at_rest) a structure none of whose faces a ray reaches, as it lies only in the gaps carved between
-    limb and trunk, shows the cells of the nearest faces one does.
-    """
     found = face_structures(body, V, F, extremities)
     right = V[F].mean(axis=1)[:, 0] <= 0
     by_number = {k: body.structures[sid] for k, sid in enumerate(body.ids) if sid}
@@ -562,10 +454,9 @@ def face_cells(body, V, F, extremities, structures_of_kind, seen):
         return out
 
     pairs = meshops.adjacent(F)[1]
-    # the three faces across the edges of every face (the surface is closed)
     a, b = np.concatenate([pairs[:, 0], pairs[:, 1]]), np.concatenate([pairs[:, 1], pairs[:, 0]])
     across = b[np.argsort(a, kind="stable")].reshape(-1, 3)
-    for _ in range(MAJORITY):  # a face that two of its neighbours outvote joins them: smoother borders
+    for _ in range(MAJORITY):
         cell = cells(found)
         n = cell[across]
         pick = np.where(n[:, 0] == n[:, 1], 0, np.where(n[:, 0] == n[:, 2], 0, np.where(n[:, 1] == n[:, 2], 1, -1)))
@@ -588,7 +479,6 @@ def face_cells(body, V, F, extremities, structures_of_kind, seen):
             around = np.setdiff1d(graph_all[faces].indices, faces)
             if not len(around):
                 continue
-            # the most common structure around it; ties go to the lowest number, alike on both sides
             numbers, counts = np.unique(found[around], return_counts=True)
             found[faces] = numbers[np.lexsort((numbers, -counts))[0]]
             changed = True
@@ -598,10 +488,6 @@ def face_cells(body, V, F, extremities, structures_of_kind, seen):
 
 
 def split(F, face_cell, mirror):
-    """Duplicate the vertices on cell borders: (source vertex of each new vertex, its cell, new faces).
-
-    The copies of a paired structure's left cell come in the order of their mirror images in the right cell.
-    """
     key = np.stack([F.ravel(), np.repeat(face_cell, 3)], axis=1)
     unique, inverse = np.unique(key, axis=0, return_inverse=True)
     source, cell = unique[:, 0], unique[:, 1]
@@ -611,15 +497,7 @@ def split(F, face_cell, mirror):
     return source[order], cell[order], rank[inverse.ravel()].reshape(-1, 3)
 
 
-# ------------------------------------------------------------------------------------------------- shade
-
-
 def shading(body, occ, V, F, N, face_cell):
-    """Baked shade per vertex: occlusion as the full model's, darkened along the borders between cells.
-
-    The line between two structures comes from the surface's own cell borders: the lattice's borders would
-    mottle a thin sheet with the borders of the muscles just beneath it.
-    """
     ao = shade.occlusion(V, N, shade.density(occ), body.grid) ** model.AO_GAMMA
     edges, faces = meshops.adjacent(F)
     border = edges[face_cell[faces[:, 0]] != face_cell[faces[:, 1]]]
@@ -630,11 +508,7 @@ def shading(body, occ, V, F, N, face_cell):
     return (ao * (1 - model.BORDER_STRENGTH * near)).astype(np.float32)
 
 
-# ------------------------------------------------------------------------------------------------- weights
-
-
 def _vertex_structures(F, found, n):
-    """Structure number of every vertex: the one most of its faces lie on, ties to the lowest number."""
     corner = np.stack([F.ravel(), np.repeat(found, 3)], axis=1)
     pairs, counts = np.unique(corner, axis=0, return_counts=True)
     order = np.lexsort((pairs[:, 1], -counts, pairs[:, 0]))
@@ -646,7 +520,6 @@ def _vertex_structures(F, found, n):
 
 
 def _bone_parts(body, V, N):
-    """Bone part (1-based into body.parts) under each vertex along its inward normal, 0 if none within 2 cm."""
     p = np.array(V, np.float64)
     n = np.array(N, np.float64)
     n[p[:, 0] > 0, 0] *= -1
@@ -658,8 +531,6 @@ def _bone_parts(body, V, N):
 
 
 def _strung(full):
-    """{structure: its points of the right side and their weights (n, J)} on the full model, of the muscles strung
-    between their attachments or laid over what is beneath them (strung.muscles)."""
     out, joints = {}, len(full.skeleton.names)
     for instance in full.instances:
         if instance.side == "r" and instance.structure.id in strung.muscles(full.skeleton.config["binding"]):
@@ -672,8 +543,6 @@ def _strung(full):
 
 
 def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror, kinds, full):
-    """Skin weights (n, 4 joints, 4 weights) of the surface's vertices, by the `full` model's chain (ADR 13.1); over
-    muscles strung between their attachments or laid over others those the full model has there."""
     hinges = skeleton.hinges
     others = [j for j in skeleton.eases if j not in hinges]
     limbs = list(skeleton.config["limbs"])
@@ -684,9 +553,9 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
     number = _vertex_structures(F, found, len(V))
     folds = {skeleton.index(skeleton.joints(n)[0]): s for n, s in skeleton.config["binding"].get("fold", {}).items()}
     limb_of = skin._limbs(skeleton)
-    right = np.flatnonzero(V[:, 0] <= 0)  # the left side is their mirror image
+    right = np.flatnonzero(V[:, 0] <= 0)
     W = np.zeros((len(V), len(skeleton.names)))
-    fixed = np.zeros(len(V), bool)  # bone: rigid, and holds its place while the rest is evened out
+    fixed = np.zeros(len(V), bool)
     parts = _bone_parts(body, V[right], N[right])
     taken = _strung(full)
     feet = [i for i, (sid, _) in enumerate(body.parts, start=1) if sid == "foot_bones"]
@@ -707,8 +576,6 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
             continue
         w = field_.sample(V[sel], skeleton.mirror, limb)
         if s.id == "foot":
-            # the front of the foot turns with the toes as one, held there while the rest is evened out: its large
-            # triangles would carry the foot's weights far ahead
             bone = np.isin(body.part, feet)
             nearest = body.part[bone][cKDTree(body.grid.world(np.argwhere(bone))).query(V[sel])[1]]
             ahead = np.isin(nearest, toes)
@@ -716,7 +583,7 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
             fixed[sel[ahead]] = True
         if s.joints:
             w = skin.restrict(w, skin.allowed(skeleton, s), V[sel])
-        for joint, spec in folds.items():  # the skin round a hinge, on the inner side of its bend
+        for joint, spec in folds.items():
             if limb == limb_of[joint]:
                 w = skin.folded(w, V[sel], skeleton, joint, spec["near"], spec["far"])
         W[sel] = skin.ease(skin.twist(w, V[sel], skeleton), skeleton, others)
@@ -737,19 +604,14 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
     W = skin.ease(W, skeleton, hinges)
     for k in np.unique(number):
         s = structure(k)
-        if s.joints and s.id not in taken:  # the neighbours it was evened out with may follow other joints
+        if s.joints and s.id not in taken:
             sel = np.flatnonzero(number == k)
             W[sel] = skin.restrict(W[sel], skin.allowed(skeleton, s), V[sel])
     W = mirrored(W)
     return skin.mirrored_influences(W, mirror, left, midline, skeleton)
 
 
-# ------------------------------------------------------------------------------------------------- model
-
-
 def _surfaced(log):
-    """(vertices, faces, normals, the mirror image of each vertex, the kinds of the extremities, each face's cell and
-    structure, each vertex's shade)."""
     skeleton = rig.frame(log)
     limbs = skin.structure_limb(skeleton)
     body = Body()

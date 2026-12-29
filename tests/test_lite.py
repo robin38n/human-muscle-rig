@@ -10,7 +10,7 @@ from scipy.spatial import cKDTree
 from pipeline import catalog, closed, lattice, lite, meshops, verify, voxel
 from pipeline.paths import BUILD
 
-BUDGET = 45_000  # triangles of the lighter model (ADR 13.1)
+BUDGET = 45_000
 
 
 @pytest.fixture(scope="module")
@@ -22,7 +22,6 @@ def built():
 
 
 def _touching(shift):
-    """Two tetrahedra that share an edge, or at the midline one that shares it with its mirror image."""
 
     def tetrahedron(c, d):
         V = np.array([[shift, 0, 0], [shift, 1, 0], c, d], float)
@@ -48,7 +47,7 @@ def test_folds_that_met_at_an_edge_part_again(shift):
 
 def test_one_closed_surface(built):
     layer = built.layers["body"]
-    V, F = meshops.weld(layer.V.astype(np.float64), layer.F.astype(np.int64))  # the copies at cell borders
+    V, F = meshops.weld(layer.V.astype(np.float64), layer.F.astype(np.int64))
     assert meshops.edge_stats(F) == (0, 0)
     assert len(np.unique(meshops.components(F, len(V)))) == 1
     assert meshops.volume(V, F) > 0
@@ -66,7 +65,7 @@ def test_every_cell_is_a_structure_of_the_lighter_model(built):
     cells = set(np.unique(layer.cell).tolist())
     assert cells <= known
     assert {i.cell for i in built.instances} == cells
-    assert (layer.cell[layer.F] == layer.cell[layer.F[:, :1]]).all()  # a face carries one cell
+    assert (layer.cell[layer.F] == layer.cell[layer.F[:, :1]]).all()
     for sid in ("hand", "foot"):
         (s,) = (s for s in structures if s.id == sid)
         assert {s.cell, s.cell + 1} <= cells
@@ -97,8 +96,8 @@ def test_left_is_the_mirror_image_of_right(built):
 def test_holes_open_only_to_the_midline_are_filled():
     occ = np.zeros((6, 7, 7), bool)
     occ[1:, 1:6, 1:6] = True
-    occ[3:, 3, 3] = False  # a tunnel to the midline (the last x slice): closed by the left side
-    occ[1:3, 2, 2] = False  # a pocket open to the outside at x = 0
+    occ[3:, 3, 3] = False
+    occ[1:3, 2, 2] = False
     occ[0, 2, 2] = False
     filled = closed.fill_holes(occ)
     assert filled[3:, 3, 3].all()
@@ -106,7 +105,6 @@ def test_holes_open_only_to_the_midline_are_filled():
 
 
 def test_split_orders_the_left_copies_like_the_right():
-    # two triangles mirrored across x = 0 sharing the midline edge: vertices 0 and 1 on it, 2 right, 3 left
     F = np.array([[0, 2, 1], [0, 1, 3]])
     mirror = np.array([0, 1, 3, 2])
     source, cell, faces = lite.split(F, np.array([10, 11]), mirror)
@@ -140,7 +138,6 @@ def test_variants_default_to_both_and_lite_only_needs_no_source(tmp_path):
 
 
 def _lattice(h, lo, shape, parts, bones):
-    """A body of bone parts on a lattice for the hand and foot construction: `bones` gives each part's mask."""
     body = SimpleNamespace(grid=voxel.Grid(lo, shape, h), parts=parts)
     body.sub = lambda block: lite.Body.sub(body, block)
     centres = np.meshgrid(*(body.grid.centers(a) for a in range(3)), indexing="ij", sparse=True)
@@ -154,7 +151,7 @@ def test_a_finger_is_as_wide_as_its_bones_and_more_and_ends_round_at_the_tip_of_
     h = 0.0005
     spans = {"PP2": (0.005, 0.030, 0.004), "MP2": (0.031, 0.050, 0.003), "DP2": (0.051, 0.065, 0.0025)}
 
-    def bones(key, x, y, z):  # along x, from the wrist at x = -50 mm
+    def bones(key, x, y, z):
         start, end, r = spans[key]
         return (x > start) & (x < end) & (np.hypot(y, z) <= r)
 
@@ -166,15 +163,15 @@ def test_a_finger_is_as_wide_as_its_bones_and_more_and_ends_round_at_the_tip_of_
     def radius(at):
         return across[fingers[np.argmin(np.abs(x.ravel() - at))]].max()
 
-    for start, end, r in spans.values():  # as wide as the bone and FINGER_SOFT more, within a voxel
+    for start, end, r in spans.values():
         assert abs(radius((start + end) / 2) - r - lite.FINGER_SOFT) < h + 0.0005
-    assert not fingers[x.ravel() > 0.065 + h].any()  # the last bone keeps its length
-    assert radius(0.0645) < radius(0.055) / 2  # and ends round
+    assert not fingers[x.ravel() > 0.065 + h].any()
+    assert radius(0.0645) < radius(0.055) / 2
 
 
 def test_the_front_of_the_foot_hints_at_the_toes_above_a_flat_sole():
     h = 0.001
-    toes = {i: -0.01 - 0.018 * i for i in range(1, 6)}  # x of each toe, the big toe innermost; toes along z
+    toes = {i: -0.01 - 0.018 * i for i in range(1, 6)}
     ends = {i: 0.045 if i == 1 else 0.038 for i in toes}
 
     def bones(key, x, y, z):
@@ -185,49 +182,46 @@ def test_the_front_of_the_foot_hints_at_the_toes_above_a_flat_sole():
     parts = [("foot_bones", f"{b}{i}") for i in range(1, 6) for b in ("PP", "DP")]
     body, (x, y, z) = _lattice(h, (-120, -10, -40), (130, 50, 110), parts, bones)
     tissue = body.part > 0
-    tissue |= (z < 0) & (z > -0.03) & (x < -0.01) & (x > -0.11) & (y > 0.003) & (y < 0.02)  # the ball and beyond
+    tissue |= (z < 0) & (z > -0.03) & (x < -0.01) & (x > -0.11) & (y > 0.003) & (y < 0.02)
     lite._toe_box(body, tissue, tuple(slice(0, n) for n in tissue.shape), np.array([-0.05, 0.01, -0.2]))
     xs, ys, zs = (c.ravel() for c in (x, y, z))
     i, j = np.argmin(np.abs(ys - 0.012)), np.argmin(np.abs(zs - 0.012))
-    assert tissue[(xs < toes[1]) & (xs > toes[5]), i, j].all()  # no gap between the toes: one solid
-    assert not tissue[:, ys < 0.003].any()  # nothing below the sole
-    # five toes show from above: between two of them the top lies TOE_GROOVE under the lower one
+    assert tissue[(xs < toes[1]) & (xs > toes[5]), i, j].all()
+    assert not tissue[:, ys < 0.003].any()
     solid = tissue[:, :, j]
     top = ys[solid.shape[1] - 1 - np.argmax(solid[:, ::-1], axis=1)][solid.any(axis=1)]
     ridges = find_peaks(top, prominence=h)[0]
     assert len(ridges) == 5
     for a, b in zip(ridges, ridges[1:]):
         assert abs(min(top[a], top[b]) - top[a:b].min() - lite.TOE_GROOVE) < 1.5 * h
-    # and from the front: five tips, each where its last bone ends, the front between two of them behind both
     seen = tissue.any(axis=1)
     ahead = zs[seen.shape[1] - 1 - np.argmax(seen[:, ::-1], axis=1)][seen.any(axis=1)]
     tips = find_peaks(ahead, prominence=lite.TOE_NOTCH / 2)[0]
     assert np.allclose(ahead[tips], [ends[i] for i in (5, 4, 3, 2, 1)], atol=1.5 * h)
-    # the sole has no groove: between two toes it does not rise
     sole = ys[np.argmax(solid, axis=1)][(xs < toes[1]) & (xs > toes[5])]
     assert not len(find_peaks(sole, prominence=1.5 * h)[0])
 
 
 def test_a_limb_parts_from_the_trunk_where_they_touch_and_where_what_filled_the_space_between_them_joined_them():
     shape, h = (60, 96, 24), 0.00125
-    label = np.zeros(shape, np.uint16)  # an arm beside a trunk: 5 mm apart below, touching above, a leg at the bottom
+    label = np.zeros(shape, np.uint16)
     label[4:28], label[32:], label[28:32, 40:], label[44:, :10] = 1, 2, 2, 3
     inside = np.ones(shape, bool)
     inside[0] = False
     body = SimpleNamespace(label=label, inside=inside, grid=voxel.Grid((-60, 0, 0), shape, h), number={"head": 9})
     skeleton = SimpleNamespace(
         config={"limbs": {"upper_arm": {"joined": 0.06}, "thigh": {"joined": 0.1}}},
-        positions=np.full((2, 3), 1.0),  # the joints far off
+        positions=np.full((2, 3), 1.0),
         index=["upper_arm_r", "thigh_r"].index,
     )
     occ = np.zeros(shape, bool)
-    occ[4:] = True  # the space between them filled, as the crevices are
+    occ[4:] = True
     cavity, carve = lite._cavities_and_contacts(body, occ, skeleton, np.array([0, 1, 0, 2]), lambda _: None)
     solid = (occ | cavity) & ~carve
     parts, _ = ndimage.label(voxel.sdf(solid, h, closed.SMOOTH) < lattice.SURFACE_OFFSET)
     arm, trunk = (set(parts[(label == k) & solid].tolist()) - {0} for k in (1, 2))
     assert arm and trunk and not arm & trunk
-    for k in (1, 2):  # nothing is taken from them but what lies by the other
+    for k in (1, 2):
         away = ndimage.distance_transform_edt(np.isin(label, (0, k))) * h > 0.004
         assert solid[(label == k) & away].all()
 
@@ -236,14 +230,14 @@ def test_a_structure_no_ray_reaches_shows_the_cells_of_the_nearest_faces_one_doe
     from tests.shapes import box
 
     V, F = box((-0.1, -0.1, -0.1), (0.1, 0.1, 0.1))
-    W, G = box((-0.02, -0.02, -0.02), (0.02, 0.02, 0.02))  # inside the first: no ray reaches it
+    W, G = box((-0.02, -0.02, -0.02), (0.02, 0.02, 0.02))
     V, F = np.concatenate([V, W]), np.concatenate([F, G + 8])
     seen = lite.seen_at_rest(V, F, closed.mirror_map(V))
     assert seen[:12].all() and not seen[12:].any()
     found = np.r_[np.full(6, 3), np.full(6, 4), np.full(6, 9), np.full(6, 3)]
     shown = lite.seen_structures(V, F, found, seen)
     assert (shown[:12] == found[:12]).all() and set(shown[12:18].tolist()) <= {3, 4}
-    assert (shown[18:] == 3).all()  # a part no ray reaches of a structure seen elsewhere stays its own
+    assert (shown[18:] == 3).all()
 
 
 def test_structures_only_in_the_gaps_between_limb_and_trunk_have_no_cell_of_their_own(built):
@@ -258,4 +252,4 @@ def test_structures_only_in_the_gaps_between_limb_and_trunk_have_no_cell_of_thei
         data = json.loads(meta.read_text())
         assert all(s["variants"] == ["full"] for s in data["structures"] if s["base"] in gone)
         shown = {d[:-2] for p in data["patches"] if "lite" in p["variants"] for d in p["deep"]}
-        assert {"supraspinatus", "gluteus_minimus"} <= shown  # those show on the lighter model through patches
+        assert {"supraspinatus", "gluteus_minimus"} <= shown

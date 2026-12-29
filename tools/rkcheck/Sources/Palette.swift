@@ -1,23 +1,16 @@
-// Builds the palette image: pixel(row r from top, cell c) = cellColor * factor(r), see metadata.palette.
 import CoreGraphics
 
 enum PaletteBuilder {
-    /// A role shown in a colour of its own (viewer/src/engine/roles.ts): the cells that have it, each with an
-    /// intensity from 0 to 1, shown from the `light` colour at 0 to the full `color` at 1.
     struct Role {
         let color: [Int]
         let light: [Int]
         let cells: [Int: Double]
 
-        /// The colour at an intensity, rounded half up as the viewer does.
         func color(at intensity: Double) -> [Int] {
             zip(light, color).map { Int((Double($0) + Double($1 - $0) * intensity + 0.5).rounded(.down)) }
         }
     }
 
-    /// A shot's roles (structure ids with their intensity, by role name) in the order drives, assists, holds,
-    /// stretched, each in its colours from `ramps`. In the normal view the fasciae a structure lies under take its
-    /// role too, at the highest intensity among the structures beneath.
     static func roles(_ meta: Metadata, _ given: [String: [String: Double]]?, ramps: [String: Shots.Ramp],
                       normal: Bool) -> [Role] {
         guard let given else { return [] }
@@ -39,14 +32,6 @@ enum PaletteBuilder {
         let floor: Double
     }
 
-    /// `highlight` cells take `highlightColor`, cells with a role the colour of the first role that has them
-    /// (`roles`, strongest first) at the cell's intensity; every other cell keeps its layer's default colour.
-    /// With `isolate`, those cells use the brighter shade ramp: their baked occlusion came from
-    /// neighbours that are hidden in that mode.
-    ///
-    /// Patch cells (`meta.patches`) follow docs/INTEGRATION.md "Patches". Normal view: the highlight of a deep
-    /// structure, else what the covering structure's cell shows. With `isolate` (also x-ray): what that cell shows.
-    /// Opacity masks follow the same rule, see `withPatches`.
     static func image(_ meta: Metadata, highlight: Set<Int>, highlightColor: [Int], roles: [Role] = [],
                       isolate: Bool = false) -> CGImage {
         let p = meta.palette
@@ -86,8 +71,6 @@ enum PaletteBuilder {
         return ctx.makeImage()!
     }
 
-    /// `cells` and the patch cells that copy them, for an opacity mask in isolate and x-ray: a patch cell is shown
-    /// or hidden like its covering cell.
     static func withPatches(_ meta: Metadata, _ cells: Set<Int>) -> Set<Int> {
         var out = cells
         for patch in meta.patches ?? [] {
@@ -96,7 +79,6 @@ enum PaletteBuilder {
         return out
     }
 
-    /// Opacity mask: black for the listed cells, white for every other cell.
     static func mask(_ meta: Metadata, black: Set<Int>) -> CGImage {
         let p = meta.palette
         var px = [UInt8](repeating: 255, count: p.width * p.height * 4)

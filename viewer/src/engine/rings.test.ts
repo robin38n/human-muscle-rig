@@ -16,7 +16,7 @@ describe("rings (pipeline/props.py Prop.grip and Prop.held)", () => {
     ] as [[number, number], number][]) {
       const grip = v(ringGrip(RING, swing, tilt));
       const parts = held(RING, grip, v([0, 0, 1]), v([-1, 0, 0]), tilt);
-      expect(parts.length).toBeCloseTo(RING.strap, 12); // the strap neither stretches nor sags
+      expect(parts.length).toBeCloseTo(RING.strap, 12);
       expect(parts.strap.stretch).toBeCloseTo(1, 12);
       const centre = parts.ring.position.clone().add(v(RING.at));
       expect(centre.distanceTo(grip)).toBeCloseTo(RING.radius, 12);
@@ -35,7 +35,7 @@ describe("rings (pipeline/props.py Prop.grip and Prop.held)", () => {
     for (let f = 0; f <= 15; f++) {
       const moved = ringTargets(holds, [RING], f).palm_r as typeof from;
       const s = f / 15;
-      expect(moved.tilt).toBeCloseTo(20 + 10 * s * s * (3 - 2 * s), 9); // eased as the keys ease
+      expect(moved.tilt).toBeCloseTo(20 + 10 * s * s * (3 - 2 * s), 9);
       const phi = (moved.tilt * Math.PI) / 180;
       const reach = 2 * 0.104 * Math.cos(phi) + Math.sqrt(0.25 - (2 * 0.104 * Math.sin(phi)) ** 2);
       expect(v(moved.point).distanceTo(v(RING.at))).toBeCloseTo(reach, 12);
@@ -45,7 +45,7 @@ describe("rings (pipeline/props.py Prop.grip and Prop.held)", () => {
       from: undefined,
       point: to.point.map((x) => expect.closeTo(x, 12)),
     });
-    expect(ringTargets(holds.slice(0, 1), [RING], 7)).toEqual({}); // a ring that does not move
+    expect(ringTargets(holds.slice(0, 1), [RING], 7)).toEqual({});
   });
 
   it("puts the ring and the strap of a setup's group where the hand holds them, else hanging", () => {
@@ -54,7 +54,6 @@ describe("rings (pipeline/props.py Prop.grip and Prop.held)", () => {
     expect(node.position.toArray()).toEqual(RING.at);
     expect(node.getObjectByName("ring")!.position.toArray()).toEqual([0, -0.604, 0].map((x) => expect.closeTo(x, 12)));
     const grip = ringGrip(RING, [0.04, 0], 20);
-    // a hand whose joint sits at the grip, turned as in the rest pose
     const anchors = { palm_r: { joint: "hand_r", offset: [0, 0, 0], region: [], along: [0, 0, 1], back: [-1, 0, 0] } };
     const hold = { palm_r: { kind: "point" as const, prop: "ring_r", point: grip, tilt: 20 } };
     const rings = ringsOf([RING], hold, anchors as never, () => new THREE.Matrix4().makeTranslation(...grip));

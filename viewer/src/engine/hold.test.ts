@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { HOLD_DELAY, HOLD_RATE, Hold, KeyHold, holds, share } from "./hold";
 import { type CameraAction, ORBIT_STEP, ZOOM_STEP } from "./navigate";
 
-// a clock whose frames run when the test says, every 16 ms
 function testClock() {
   let now = 0;
   let next: (() => void) | null = null;
@@ -29,7 +28,6 @@ function testClock() {
 const orbit: CameraAction = { kind: "orbit", left: ORBIT_STEP, up: 0 };
 const pan: CameraAction = { kind: "pan", right: -1, up: 0, unit: "step" };
 const zoom: CameraAction = { kind: "zoom", factor: ZOOM_STEP };
-// the orbit an action list adds up to, in steps
 const turned = (acts: CameraAction[]) =>
   acts.reduce((sum, a) => sum + (a.kind === "orbit" ? a.left : 0), 0) / ORBIT_STEP;
 
@@ -78,7 +76,6 @@ describe("holding a press", () => {
     hold.press(orbit);
     t.run(HOLD_DELAY + 16);
     const before = turned(acts);
-    // one frame five seconds late
     t.clock.now = (() => {
       const late = t.clock.now() + 5000;
       return () => late;
@@ -125,7 +122,7 @@ describe("holding a camera key", () => {
     t.run(100);
     expect(keys.down("ArrowLeft", orbit, null, true)).toBe(true);
     expect(keys.down("ArrowLeft", orbit, null, true)).toBe(true);
-    expect(acts).toEqual([orbit]); // the repeats added nothing
+    expect(acts).toEqual([orbit]);
     keys.up("ArrowLeft", "ArrowLeft");
     t.run(1000);
     expect(acts).toEqual([orbit]);
@@ -139,7 +136,6 @@ describe("holding a camera key", () => {
     const n = acts.length;
     t.run(500);
     expect(acts.length).toBe(n);
-    // the arrow's repeat, now without Shift, is a plain arrow: still the hold's, so the figure does not turn
     expect(keys.down("ArrowLeft", orbit, null, true)).toBe(true);
     t.run(500);
     expect(acts.length).toBe(n);
@@ -189,7 +185,7 @@ describe("holding a camera key", () => {
     const up: CameraAction = { kind: "orbit", left: 0, up: ORBIT_STEP };
     keys.down("ArrowUp", up, null, false);
     expect(acts.at(-1)).toEqual(up);
-    keys.up("ArrowLeft", "ArrowLeft"); // the first let go: the second goes on
+    keys.up("ArrowLeft", "ArrowLeft");
     t.run(HOLD_DELAY + 100);
     expect(acts.at(-1)!.kind === "orbit" && (acts.at(-1) as { up: number }).up > 0).toBe(true);
     keys.up("ArrowUp", "ArrowUp");

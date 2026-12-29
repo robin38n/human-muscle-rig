@@ -16,9 +16,6 @@
   import { tip } from "./tip";
   import ViewSides from "./ViewSides.svelte";
 
-  // The camera without dragging or gestures: orbit, pan and zoom by steps (held, they move on), the six views, fit and
-  // reset, each naming its key on the stage; then with perspective or without, and what a two-finger scroll does. A phone
-  // has neither keys nor a scroll, and the views in a section of their own (ui/ViewTab.svelte).
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const mac = onMac();
@@ -108,7 +105,6 @@
 </div>
 
 <style>
-  /* name, buttons and key per line; the views across, closed off by a hairline from the setting */
   .view-grid {
     display: grid;
     grid-template-columns: auto auto auto;

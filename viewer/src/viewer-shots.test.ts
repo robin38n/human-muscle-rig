@@ -5,8 +5,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-// tools/viewer-shots.mjs in a repository of its own, with a browser that writes into each picture which library the
-// viewer was built with.
 const tools = fileURLToPath(new URL("../../tools", import.meta.url));
 const session = `
 export { root } from "./body.mjs";

@@ -1,7 +1,3 @@
-"""Placed by gravity (ADR 37, 41): a pose or a clip's key with `plumb` turns the figure about the one axis its holds
-leave free until its centre of mass lies in the upright plane through it, under it in a hang and over it in a support;
-holds that leave no such axis are refused by name, and a file without the option bakes as before."""
-
 import copy
 
 import numpy as np
@@ -15,7 +11,6 @@ CLIP = "legs_raised_and_lowered"
 
 
 def as_written(motion):
-    """The same motion with `plumb` taken off every pose and key."""
     clips = copy.deepcopy(motion.clips)
     for spec in clips.values():
         for key in spec["keys"]:
@@ -25,7 +20,6 @@ def as_written(motion):
 
 
 def about_x(q):
-    """The angle (degrees) of a turn about the bar's axis, x."""
     return float(np.degrees(2 * np.arctan2(q[0], q[3])))
 
 
@@ -39,14 +33,14 @@ def test_a_pose_placed_by_gravity_hangs_under_the_bar_or_stands_over_it_without_
         q, root = placing.place_pose(m, motion, name)
         before, world = pose.world_matrices(sk, q0, root0), pose.world_matrices(sk, q, root)
         c0, c = mass.centre(before), mass.centre(world)
-        assert c0[2] * np.sign(written_z) > abs(written_z), (name, c0)  # as written: 131.9 mm in front, 104.5 behind
-        assert abs(c[2]) < 1e-9 and np.sign(c[1] - 2.3) == side, (name, c)  # under the bar, over it
+        assert c0[2] * np.sign(written_z) > abs(written_z), (name, c0)
+        assert abs(c[2]) < 1e-9 and np.sign(c[1] - 2.3) == side, (name, c)
         spin = pose.qmul(q[0], pose.qconj(q0[0]))
         assert np.abs(spin[1:3]).max() < 1e-9 and abs(about_x(spin)) == pytest.approx(turn, abs=0.1), name
         for anchor, target in anchors.held(anchors.pose_hold(motion, name)[1], motion.anchors).items():
             p0, p = anchor.at(sk, m.layers, before, target), anchor.at(sk, m.layers, world, target)
             assert np.linalg.norm(target.fixes @ (p - target.point)) < 1e-9 and np.linalg.norm(p - p0) < 1e-9, name
-        if side < 0:  # the hips behind the bar: 27.2 mm as written, 186.2 mm placed by gravity
+        if side < 0:
             pelvis = sk.index("pelvis")
             assert world[pelvis, 2, 3] < -0.18 and before[pelvis, 2, 3] == pytest.approx(-0.027, abs=0.001)
 
@@ -73,9 +67,9 @@ def test_holds_that_leave_no_turn_free_more_than_one_or_one_about_an_upright_axi
     (tmp_path / "refused.yaml").write_text(REFUSED)
     motion = motion_of(m, tmp_path / "refused.yaml")
     for name, problem in {
-        "hands_and_feet_by_gravity": "its holds leave no turn free",  # hands on a bar, feet on the floor
-        "one_hand_by_gravity": "its holds leave more than one turn free",  # a hand turns any way about the bar
-        "standing_by_gravity": "about an upright axis",  # the floor
+        "hands_and_feet_by_gravity": "its holds leave no turn free",
+        "one_hand_by_gravity": "its holds leave more than one turn free",
+        "standing_by_gravity": "about an upright axis",
         "unheld_by_gravity": "plumb needs a hold",
     }.items():
         with pytest.raises(ValueError, match=f"pose {name}: .*{problem}"):
@@ -97,16 +91,14 @@ def test_a_clip_places_the_keys_that_stop_by_gravity_and_eases_the_turn_between_
     q0, root0 = placing.place_clip(m, as_written(motion), CLIP, q, lift)
     placed, root = placing.place_clip(m, motion, CLIP, q, lift)
     turns = [about_x(pose.qmul(placed[f, 0], pose.qconj(q0[f, 0]))) for f in range(len(q))]
-    for f in (0, 36, 72):  # the keys: the centre of mass under the bar
+    for f in (0, 36, 72):
         assert abs(mass.centre(pose.world_matrices(sk, placed[f], root[f]))[2]) < 1e-9, f
-    # the hang is written plumb
     assert turns[36] == pytest.approx(8.14, abs=0.01) and turns[0] == pytest.approx(0, abs=0.01)
     assert turns[72] == pytest.approx(turns[0], abs=1e-9)
-    for f in (9, 18, 27):  # between keys, eased as the keys ease: u = s² (3 - 2s) of the share of the frames
+    for f in (9, 18, 27):
         s = f / 36
         u = s * s * (3 - 2 * s)
         assert turns[f] == pytest.approx((1 - u) * turns[0] + u * turns[36], abs=1e-9), f
-    # a key that stops without it keeps its own turn, and the turn eases out towards it
     clip = copy.deepcopy(motion.clips[CLIP])
     clip["keys"][2][2]["plumb"] = False
     off = motion.replaced(clips={CLIP: clip})

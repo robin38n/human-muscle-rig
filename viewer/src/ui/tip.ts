@@ -1,19 +1,11 @@
 import type { Action } from "svelte/action";
 import type { Box } from "./beside";
 
-/**
- * The hint of a control: its name in words where it shows none of its own (an icon, a field without a label), a note
- * that says more, or both. The name is the control's `aria-label` already; the note becomes its description.
- */
 export type Tip = string | { name?: string; note?: string } | null | undefined;
 
-const GAP = 6; // from the control
-const EDGE = 8; // kept from the window's edges
+const GAP = 6;
+const EDGE = 8;
 
-/**
- * Where a hint goes: centred above its control, below it where the window's top is too near, inside the window from
- * side to side. Where neither above nor below has room (a very short window), the side with more, kept in the window.
- */
 export function placeTip(
   control: Box,
   size: { width: number; height: number },
@@ -29,18 +21,14 @@ export function placeTip(
   return { left: Math.max(EDGE, Math.min(centred, view.width - EDGE - size.width)), top, above };
 }
 
-/** A hint as its name and note, either missing where empty. */
 export function tipParts(tip: Tip): { name?: string; note?: string } {
   const { name, note } = typeof tip === "string" ? { name: tip } : (tip ?? {});
   return { ...(name && { name }), ...(note && { note }) };
 }
 
-// One hint shows at a time, in a box of its own in the top layer (a popover), so that it is over a dialog and over the
-// stage in full screen too. Shown by the pointer or by focus that the keyboard moved (Tab, the arrows, a letter in a
-// tree), not by focus that a dialog opening or closing sets.
 interface Entry {
   tip: Tip;
-  target: HTMLElement; // what takes focus and is described: the control, or the box or field a label holds
+  target: HTMLElement;
   note: HTMLElement | null;
 }
 const entries = new Map<HTMLElement, Entry>();
@@ -48,12 +36,12 @@ let box: HTMLElement | null = null;
 let notes: HTMLElement | null = null;
 let count = 0;
 let shown: { node: HTMLElement; by: "pointer" | "focus" } | null = null;
-let zone: Box[] = []; // where the pointer keeps a hint it brought: its control, the hint, the gap between them
-let focused: HTMLElement | null = null; // the control whose hint the keyboard brought, while it keeps focus
-let pressed: HTMLElement | null = null; // pressed by the pointer: no hint until the pointer comes back onto it
-let quiet = false; // after Escape: none until the pointer moves onto a control or focus moves
-let stepped = false; // the last key moved focus
-const REST = 500; // ms the pointer rests on a control before its hint shows: passing over a control brings none
+let zone: Box[] = [];
+let focused: HTMLElement | null = null;
+let pressed: HTMLElement | null = null;
+let quiet = false;
+let stepped = false;
+const REST = 500;
 let resting: { node: HTMLElement; timer: ReturnType<typeof setTimeout> } | null = null;
 
 const STEPS = new Set(["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
@@ -77,12 +65,11 @@ function show(node: HTMLElement, by: "pointer" | "focus") {
   nameLine.hidden = !name;
   noteLine.textContent = note ?? "";
   noteLine.hidden = !note;
-  // where the pointer can rest on it: in the dialog it is in, in the stage in full screen, else in the page
   const full = document.fullscreenElement;
   const host = node.closest("dialog") ?? (full?.contains(node) ? full : document.body);
   if (box.parentElement !== host) host.append(box);
   if (box.matches(":popover-open")) box.hidePopover();
-  box.showPopover(); // last into the top layer, so over what is there
+  box.showPopover();
   shown = { node, by };
   place();
 }
@@ -109,7 +96,6 @@ function hide() {
   if (box?.matches(":popover-open")) box.hidePopover();
 }
 
-// The pointer's hint waits; none shows where its control has gone from under the pointer by then (a list scrolled).
 function rest(node: HTMLElement) {
   unrest();
   const timer = setTimeout(() => {
@@ -124,7 +110,6 @@ function unrest() {
   resting = null;
 }
 
-// the pointer's hint gone, the keyboard's comes back where its control still has focus
 function back() {
   hide();
   if (focused && !quiet) show(focused, "focus");
@@ -132,7 +117,6 @@ function back() {
 
 function key(e: KeyboardEvent) {
   if (e.key === "Escape" && shown) {
-    // the hint goes, focus stays, and nothing behind it closes
     hide();
     quiet = true;
     e.preventDefault();
@@ -143,7 +127,7 @@ function key(e: KeyboardEvent) {
     e.key.length === 1 && e.key !== " " && e.target instanceof Element && !!e.target.closest('[role="tree"]');
   stepped = STEPS.has(e.key) || letter;
   if ((e.key === "Enter" || e.key === " ") && shown?.node.contains(e.target as Node)) {
-    focused = null; // used: it said what it had to
+    focused = null;
     hide();
   }
 }
@@ -165,13 +149,13 @@ let listening = false;
 function listen() {
   if (listening) return;
   listening = true;
-  window.addEventListener("keydown", key, true); // before anything else that takes Escape
+  window.addEventListener("keydown", key, true);
   window.addEventListener("pointerdown", press, true);
   window.addEventListener("pointermove", move);
   window.addEventListener("scroll", () => (shown?.by === "pointer" ? back() : place()), true);
   window.addEventListener("resize", hide);
   window.addEventListener("blur", hide);
-  document.addEventListener("pointerout", (e) => !e.relatedTarget && shown?.by === "pointer" && back()); // out of the window
+  document.addEventListener("pointerout", (e) => !e.relatedTarget && shown?.by === "pointer" && back());
 }
 
 const ids = (el: HTMLElement) => (el.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
@@ -180,7 +164,6 @@ function setIds(el: HTMLElement, list: string[]) {
   else el.removeAttribute("aria-describedby");
 }
 
-// the note as the control's description, in a hidden list of notes in the page
 function describe(entry: Entry) {
   const { note } = tipParts(entry.tip);
   if (!note) {
@@ -206,12 +189,6 @@ function describe(entry: Entry) {
   if (!ids(entry.target).includes(entry.note.id)) setIds(entry.target, [...ids(entry.target), entry.note.id]);
 }
 
-/**
- * Svelte action that gives a control its hint (`Tip`), in the look of the labels beside the rail: shown once the
- * pointer has rested on the control (`REST`) and at once where the keyboard brings focus to it, kept while the pointer
- * is on the hint, gone with Escape without moving focus or closing what is behind it (WCAG 1.4.13). On a label, its box
- * or field is the control.
- */
 export const tip: Action<HTMLElement, Tip> = (node, initial) => {
   listen();
   const target = node.matches(FOCUSABLE)
@@ -237,7 +214,7 @@ export const tip: Action<HTMLElement, Tip> = (node, initial) => {
     show(node, "focus");
   };
   const focusOut = (e: FocusEvent) => {
-    if (e.relatedTarget instanceof Node && node.contains(e.relatedTarget)) return; // from a label to its box
+    if (e.relatedTarget instanceof Node && node.contains(e.relatedTarget)) return;
     if (focused === node) focused = null;
     if (shown?.node === node && shown.by === "focus") hide();
   };

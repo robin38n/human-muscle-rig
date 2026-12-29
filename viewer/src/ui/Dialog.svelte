@@ -6,7 +6,6 @@
   import type { Lang } from "../engine/meta";
   import { tip } from "./tip";
 
-  // A modal dialog that `of.open` shows: Escape and its cross close it, and focus goes back to where it was.
   let {
     lang,
     of,

@@ -5,14 +5,11 @@
   import { help, hintSeen } from "./shared.svelte";
   import { keyRows, onMac } from "./stagekeys";
 
-  // What the pointer does on the figure, and every key of the lists, the stage, the view and editing; opened by "?" on
-  // the stage and by the keyboard button in the panel's head.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const sections = keyRows(onMac());
 </script>
 
-<!-- the hint that points here has done its work once this opens -->
 <Dialog {lang} of={help} kind="keys-help" onopen={hintSeen}>
   {#snippet title()}{t(lang, "keysHelp")}{/snippet}
   <div class="key-sections">

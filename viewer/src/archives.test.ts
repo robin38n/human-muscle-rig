@@ -5,8 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 
-// The archives of a release (tools/archives.mjs), as tools/release-archives.mjs packs and tools/last-release.mjs fetches
-// them.
 const { pack, singles, unpack } = await import(new URL("../../tools/archives.mjs", import.meta.url).href);
 
 const HER = "human-muscle-rig.female";

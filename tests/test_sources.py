@@ -1,6 +1,3 @@
-"""The source data (sources.py): a download goes on where it stopped, and our copy stands in where the archive has not
-this very file."""
-
 import hashlib
 import io
 from urllib.error import URLError
@@ -14,9 +11,6 @@ ARCHIVE, COPY = "http://archive/", "http://copy/"
 
 
 class Server:
-    """Both places, each with its bytes (None: it does not answer), and answers a range of them, cut off after `most`;
-    `asked`: the place and where the range began."""
-
     def __init__(self):
         self.asked, self.most, self.has = [], None, {ARCHIVE: DATA, COPY: DATA}
 

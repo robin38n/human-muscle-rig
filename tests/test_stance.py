@@ -1,5 +1,3 @@
-"""The stance check (ADR 17) on squats and on feet that carry nothing."""
-
 import json
 
 import pytest
@@ -8,8 +6,6 @@ from pipeline import anchors, bake, placing, verify
 from pipeline.checks import holds
 from tests.baked import DATA, held, motion_of, quiet
 
-# two squats that look wrong: feet that nothing holds, which turn out and slide; and feet planted, fitted key by key,
-# with the knees fallen inside them
 FREE_FEET = {
     "poses": {
         "squat_bottom": {"base": "stand", "angles": {
@@ -51,7 +47,6 @@ PLANTED_FEET = {
 
 
 def stance_of(m, path, out, not_bearing=None):
-    """verify.stance of the poses and clips of a motion file, read on top of the examples and placed."""
     solved, *_ = bake.solve(path, out, quiet)
     motion = solved.motion
     return verify.stance(m, motion.anchors, motion.setups, *held(solved), not_bearing=not_bearing)
@@ -60,7 +55,7 @@ def stance_of(m, path, out, not_bearing=None):
 def test_the_stance_check_passes_a_squat_of_two_poses_on_feet_that_reach(m, tmp_path):
     worst, judged = stance_of(m, DATA / "squat_of_two.yaml", tmp_path)
     ok, detail = verify.stance_detail(worst, judged)
-    assert ok and judged > 150, detail  # both feet in every frame and in the held poses
+    assert ok and judged > 150, detail
 
 
 @pytest.mark.parametrize("data, fails", [(FREE_FEET, "slide"), (PLANTED_FEET, "inside")])
@@ -88,7 +83,7 @@ def test_the_stance_check_leaves_out_the_knees_of_feet_that_the_seat_and_hands_c
     assert ok and judged == 2 and len(not_bearing) == 2 and "2 of them bearing no weight" in detail, detail
     q, root = placing.place_pose(m, motion, "seated_knees_aside")
     right, left = (feet.measure(q, root, side)["knee"] for side in holds.Feet.SIDES)
-    assert -right > verify.STANCE_LIMITS["outside"] and left > verify.STANCE_LIMITS["inside"]  # judged, they would fail
+    assert -right > verify.STANCE_LIMITS["outside"] and left > verify.STANCE_LIMITS["inside"]
 
 
 @pytest.mark.parametrize(

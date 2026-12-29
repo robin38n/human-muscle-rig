@@ -1,6 +1,3 @@
-"""The female body (ADR 43): the maps of its bones, its proportions and muscles beside the male source's, the places
-on it, and that the two bodies' models are cut from the same faces."""
-
 import functools
 import json
 import pickle
@@ -30,15 +27,12 @@ def meshes():
     return tuple(lattice.load_meshes(folder) for folder in (HIS, HERS))
 
 
-# ---- the maps
-
-
 def test_a_limb_segment_keeps_its_round_ends_and_takes_its_length_in_the_shaft():
     start, end, at = np.zeros(3), np.array([0.0, -0.4, 0.0]), np.array([0.1, 1.0, 0.0])
     moved = shape.Segment(start, end, at, 0.30, 0.9, np.eye(3))
     assert moved(start[None])[0] == pytest.approx(at)
     assert moved(end[None])[0] == pytest.approx(at + [0.0, -0.30, 0.0])
-    for joint in (start, end):  # within 1 cm of either joint every way is scaled alike, so a ball stays a ball
+    for joint in (start, end):
         ball = joint + 0.01 * np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [0, -1, 0]], float)
         assert np.linalg.norm(moved(ball) - moved(joint[None]), axis=1) == pytest.approx(0.009, rel=0.03)
     down = moved(np.column_stack([np.zeros(50), -np.linspace(0, 0.4, 50), np.zeros(50)]))[:, 1]
@@ -46,7 +40,7 @@ def test_a_limb_segment_keeps_its_round_ends_and_takes_its_length_in_the_shaft()
 
 
 def test_a_turned_segment_turns_about_its_first_joint():
-    turn = bodies.about_z(10.0)  # the right side's limbs, away from the midline
+    turn = bodies.about_z(10.0)
     moved = shape.Segment(np.zeros(3), np.array([0.0, -0.3, 0.0]), np.zeros(3), 0.3, 1.0, turn)
     end = moved(np.array([[0.0, -0.3, 0.0]]))[0]
     assert end == pytest.approx([-0.3 * np.sin(np.radians(10)), -0.3 * np.cos(np.radians(10)), 0.0])
@@ -56,16 +50,12 @@ def test_every_muscle_has_a_volume_and_the_body_names_no_structure_that_is_not_t
     structures = catalog.load()
     asked = shape.targets(structures, SPEC)
     assert set(asked) == {s.id for s in structures if s.layer == "muscles"}
-    # the pelvic floor, the face, the eyes and the tongue go with the bones
     with_bones = {s.id for s in structures if s.layer == "muscles" and s.group in ("face_muscles", "eyes")}
     assert {sid for sid, ratio in asked.items() if ratio is None} == with_bones | {"pelvic_floor", "tongue"}
     assert all(0.4 < ratio < 1 for ratio in asked.values() if ratio is not None)
     wrong = {**SPEC, "muscles": {**SPEC["muscles"], "no_such_group": 0.5}}
     with pytest.raises(ValueError, match="no_such_group"):
         shape.targets(structures, wrong)
-
-
-# ---- the body
 
 
 @both
@@ -89,7 +79,6 @@ def test_her_proportions_are_his_times_the_ratios_of_the_body_file():
         ("hand_r", "middle_01_r"): SPEC["limbs"]["hand"]["length"],
     }.items():
         assert apart(hers, a, b) / apart(his, a, b) == pytest.approx(size * ratio, rel=0.02), (a, b)
-    # the joints of the limbs lie mirrored, as his do
     assert hers.positions[hers.mirror] == pytest.approx(hers.positions * [-1, 1, 1], abs=1e-9)
 
 
@@ -100,7 +89,7 @@ def test_her_muscles_have_the_volumes_the_body_file_asks_for():
     off = {
         sid: hers[sid] / his[sid] / ratio - 1
         for sid, ratio in asked.items()
-        if ratio and sid in hers and his[sid] > 20e-6  # over 20 ml: a thin sheet's mesh is no measure of its volume
+        if ratio and sid in hers and his[sid] > 20e-6
     }
     assert max(map(abs, off.values())) < 0.12, {k: round(v, 3) for k, v in off.items() if abs(v) > 0.08}
     region = {g["id"]: g["region"] for g in catalog.groups()}
@@ -137,9 +126,6 @@ def test_both_full_models_have_the_same_faces_in_the_same_cells():
         assert np.array_equal(layer.cell, hers.layers[name].cell), name
 
 
-# ---- places on it
-
-
 @both
 def test_her_anchors_lie_on_her_skin_and_a_bar_as_proud_of_her_palm_as_of_his():
     far = []
@@ -155,7 +141,7 @@ def test_her_anchors_lie_on_her_skin_and_a_bar_as_proud_of_her_palm_as_of_his():
     assert set(his) == set(hers)
     for name in his:
         assert hers[name] == pytest.approx(his[name], abs=0.003), name
-    assert 0.015 < hers["palm_r"] < 0.017  # a bar of 14 mm radius stands 1 to 3 mm off the palm (ADR 30)
+    assert 0.015 < hers["palm_r"] < 0.017
 
 
 @both
@@ -170,7 +156,7 @@ def test_her_segments_are_a_womans():
         world[:, :3, 3] = m.skeleton.positions
         V = np.concatenate([layer.V[:, 1] for layer in m.layers.values()])
         heights.append((mass.centre(world)[1] - V.min()) / (V.max() - V.min()))
-    assert 0.54 < heights[1] < 0.57, heights  # of her height, as measured in women; his is a man with short legs
+    assert 0.54 < heights[1] < 0.57, heights
 
 
 @both

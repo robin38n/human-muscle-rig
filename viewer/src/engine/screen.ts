@@ -3,37 +3,35 @@ import { BACKDROP_LAYER } from "./backdrop";
 import { GUIDE_LAYER } from "./mass";
 import { type Pane, paneAt as paneIn, panesOf } from "./panes";
 
-/** What is drawn on the canvas, whole or in two panes that share the one `camera`, and what lies where on it. */
 export function createScreen(
   canvas: HTMLCanvasElement,
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: () => THREE.Camera,
-  before: () => void, // what is drawn aside for a pane before it, with its figure on and its place on the canvas set
+  before: () => void,
 ) {
   let halved = false;
   const panes = (): Pane[] => panesOf(canvas.clientWidth || 1, canvas.clientHeight || 1, halved);
 
   const size = new THREE.Vector2();
-  // Sizes the drawing buffer to the canvas as laid out now; whether it had another size.
   function resize(force: boolean): boolean {
     const w = canvas.clientWidth || 1,
       h = canvas.clientHeight || 1;
-    if (!force && renderer.getSize(size).equals({ x: w, y: h })) return false; // setting the size clears the canvas
+    if (!force && renderer.getSize(size).equals({ x: w, y: h })) return false;
     renderer.setSize(w, h, false);
     return true;
   }
 
   function render(each?: (pane: number) => void) {
     scene.updateMatrixWorld(true);
-    camera().layers.enable(BACKDROP_LAYER); // floor and sky show in this pass only, the centre of mass's guide too
+    camera().layers.enable(BACKDROP_LAYER);
     camera().layers.enable(GUIDE_LAYER);
     if (halved) {
       const height = canvas.clientHeight;
       renderer.setScissorTest(true);
       panes().forEach((p, i) => {
         each?.(i);
-        renderer.setViewport(p.x, height - p.y - p.height, p.width, p.height); // from the bottom left
+        renderer.setViewport(p.x, height - p.y - p.height, p.width, p.height);
         renderer.setScissor(p.x, height - p.y - p.height, p.width, p.height);
         before();
         renderer.render(scene, camera());

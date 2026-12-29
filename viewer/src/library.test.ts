@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
-// Which files of a library folder the viewer shows (tools/library.mjs, used by tools/viewer-assets.mjs).
 const { bodyOf, isMotion } = await import(new URL("../../tools/library.mjs", import.meta.url).href);
 const dir = mkdtempSync(join(tmpdir(), "library-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));

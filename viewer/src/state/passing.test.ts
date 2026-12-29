@@ -5,8 +5,6 @@ import { currentPose } from "../engine/model";
 import { seen, spanFor } from "../engine/sight";
 import { FEMALE, MALE, bone, figureParts, meta, running, stubBrowser, viewer } from "./harness";
 
-// What is chosen while the viewer draws its frames: the figure goes there from where it is, and the view with it
-// (Viewer.#go, Figure.pass). The way itself is engine/passage.test.ts's.
 stubBrowser();
 
 describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
@@ -20,7 +18,7 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     a
       .clone()
       .normalize()
-      .angleTo(new THREE.Quaternion(x, y, z, w).normalize()); // the metadata has six digits
+      .angleTo(new THREE.Quaternion(x, y, z, w).normalize());
 
   it("is the figure's at once, and drawn on the way there", () => {
     const { v, figures, frame } = made();
@@ -30,9 +28,9 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     v.selectPose("squat_bottom");
     frame();
     expect(v.figure.pose).toBe("squat_bottom");
-    expect(v.state().angles.thigh_r.flexion).toBeGreaterThan(60); // what reads the pose has the one chosen
+    expect(v.state().angles.thigh_r.flexion).toBeGreaterThan(60);
     expect(v.figure.currentPose().rotations.thigh_r).toEqual(rotations.thigh_r.map((x) => expect.closeTo(x, 9)));
-    expect(thigh().angleTo(stood)).toBeLessThan(0.1); // the picture is on its way
+    expect(thigh().angleTo(stood)).toBeLessThan(0.1);
     frame(20, 10);
     expect(far(thigh(), rotations.thigh_r)).toBeGreaterThan(0.1);
     expect(thigh().angleTo(stood)).toBeGreaterThan(0.1);
@@ -66,7 +64,7 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     };
     for (const pose of ["handstand", "plank", "side_split", "stand"]) {
       v.selectPose(pose);
-      for (let i = 0; i < 12; i++) step(0.16); // metres a joint goes in a frame, the fastest of all
+      for (let i = 0; i < 12; i++) step(0.16);
     }
     for (let i = 0; i < 60; i++) step(0.16);
     expect(far(bone(figures.full, "thigh_r"), m.poses.stand.rotations.thigh_r)).toBeLessThan(1e-6);
@@ -76,7 +74,7 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     const { v, frame } = made();
     v.selectPose("handstand");
     frame(20, 60);
-    void v.selectClip("turn"); // two seconds of a back that bends, and stays bent
+    void v.selectClip("turn");
     frame(20, 10);
     expect([v.playing, v.figure.time]).toEqual([true, 0]);
     while (v.figure.arrived < 1) frame();
@@ -84,20 +82,19 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     v.loop = true;
     while (v.figure.time < 1.9) frame();
     frame(20, 8);
-    expect(v.figure.arrived).toBeLessThan(1); // on its way back
+    expect(v.figure.arrived).toBeLessThan(1);
     expect(v.figure.time).toBeLessThan(0.05);
     frame(20, 40);
     expect(v.figure.time).toBeGreaterThan(0.1);
     v.loop = false;
     while (v.playing) frame();
     expect(v.figure.time).toBe(2);
-    v.togglePlay(); // from the start again
+    v.togglePlay();
     expect([v.figure.time, v.figure.arrived]).toEqual([0, 0]);
-    v.scrub(1.5); // taken by hand: there at once
+    v.scrub(1.5);
     expect([v.figure.time, v.figure.arrived]).toEqual([1.5, 1]);
   });
 
-  // hundreds of frames, each looked at all over the skin: under load these take seconds
   it("keeps the whole figure in the picture on the way there", { timeout: 60000 }, () => {
     const { v, view, frame } = made();
     for (const pose of ["handstand", "supine_rest", "plank", "human_flag", "side_split", "chin_up_hang"]) {
@@ -129,32 +126,31 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     }
     v.selectPose("stand");
     frame(20, 60);
-    void v.selectClip("turn"); // the head goes down by a third of a metre
+    void v.selectClip("turn");
     let most = 0;
     for (let i = 0; i < 130; i++) {
       frame();
       most = Math.max(most, off());
     }
-    expect(most).toBeGreaterThan(0.2); // it may move about in the picture
-    expect(most).toBeLessThan(0.75); // and stays in it
+    expect(most).toBeGreaterThan(0.2);
+    expect(most).toBeLessThan(0.75);
   });
 
   it("ends with a picture of the figure where it stands, also after a frame that took long", () => {
     const { v, view, frame, touched } = made();
     v.selectPose("stand");
     frame(20, 100);
-    v.selectPose("side_bend_left"); // so like it that the view stays
+    v.selectPose("side_bend_left");
     frame(20, 5);
     const pictures = touched.drawn.length;
-    frame(3000); // the page was in the background meanwhile
+    frame(3000);
     expect([v.figure.arrived, touched.drawn.length]).toEqual([1, pictures + 1]);
     v.selectPose("stand");
     frame();
-    v.figure.arrive(); // whatever ends the way, and whether the view moves by it or not
+    v.figure.arrive();
     expect(view.state.dirty).toBe(true);
   });
 
-  // the figure in the middle of the picture, close to a joint of it
   const closeTo = (name: string) => {
     const w = made();
     const joint = w.v.figure.rig.index.get(name)!;
@@ -162,7 +158,6 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     const [position, target] = [[at.x, at.y, at.z + 0.8] as Vec3, at.toArray()];
     w.v.setState({ camera: { type: "perspective", position, target, fov: 35 } });
     w.v.navigate({ kind: "zoom", factor: 1.01 }, false);
-    /** How far from the middle the joint is, as the figure stands. */
     const off = () => {
       const [place] = seen([w.v.figure.world().position[joint]], w.view.shown, w.view.lens());
       return Math.hypot(place![0], place![1]);
@@ -191,7 +186,7 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     let last = view.shown.target.clone();
     for (let i = 0; i < 100; i++) {
       frame();
-      expect(view.shown.target.distanceTo(last)).toBeLessThan(0.12); // it glides there
+      expect(view.shown.target.distanceTo(last)).toBeLessThan(0.12);
       last = view.shown.target.clone();
     }
     const [at] = seen([belly()], view.shown, view.lens());
@@ -200,7 +195,7 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
   });
 
   it("has the view glide to a clip that begins in the pose shown, though the figure has no way to go", () => {
-    const rest = { ...m.poses.rest, rootTranslation: [0, 0, 0] as Vec3 }; // as the clip begins
+    const rest = { ...m.poses.rest, rootTranslation: [0, 0, 0] as Vec3 };
     const w = viewer({ ...m, poses: { ...m.poses, rest } }, "full", setups(), { size: [300, 700] });
     const { v, view } = w;
     const frame = running(w);
@@ -208,7 +203,7 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     v.navigate({ kind: "preset", preset: "left" });
     frame(20, 100);
     const { shown } = view;
-    void v.selectClip("turn"); // it bends forwards, which takes more room from the side
+    void v.selectClip("turn");
     expect([v.figure.arrived, view.shown.span]).toEqual([1, shown.span]);
     expect(view.sight.span === shown.span && view.sight.target.equals(shown.target)).toBe(false);
     let last = view.shown;
@@ -230,14 +225,13 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     v.hide([m.structures[0].cell]);
     const { time } = v.figure;
     v.undo();
-    v.undo(); // there is nothing left to undo
+    v.undo();
     expect(v.figure.arrived).toBe(1);
     frame(20, 5);
     expect(v.figure.time - time).toBeCloseTo(0.1);
   });
 
   it("sets an own pose down as it stands, not as it is drawn on its way", () => {
-    // the lowest point goes with the root here, as there is no skin
     const root = (soon: boolean) => {
       const { v, figures, frame } = made();
       const { root: low } = figures.full;
@@ -285,7 +279,7 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
       frame();
       least = Math.min(least, steel());
     }
-    expect(least).toBeLessThan(0.1); // gone between the two
+    expect(least).toBeLessThan(0.1);
     expect([seenOf(), steel()]).toEqual([["pole"], 1]);
   });
 
@@ -300,7 +294,7 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     frame(20, 60);
     v.undo();
     expect(v.figure.own.angles!.forearm_r?.flexion ?? 0).toBeLessThan(60);
-    expect(v.figure.arrived).toBe(0); // seen going back
+    expect(v.figure.arrived).toBe(0);
     frame(20, 40);
     expect(v.figure.arrived).toBe(1);
   });
@@ -317,7 +311,7 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     frame(20, 10);
     const [his, her] = [w.figures.full, hers.figures.full].map((f) => bone(f, "root"));
     const [stand, over] = ["stand", "handstand"].map((pose) => m.poses[pose].rotations.root);
-    expect(Math.min(far(her, stand), far(her, over))).toBeGreaterThan(0.1); // on the way
+    expect(Math.min(far(her, stand), far(her, over))).toBeGreaterThan(0.1);
     expect(his.angleTo(her)).toBeLessThan(0.3);
     frame(20, 60);
     expect(currentPose(hers.figures.full).rootTranslation[1]).toBeCloseTo(m.poses.handstand.rootTranslation[1], 6);

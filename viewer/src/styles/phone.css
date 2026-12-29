@@ -1,7 +1,5 @@
-/* A phone (ui/phone.svelte.ts, ADR 49): the figure over the whole screen, the tabs as a bar at its
-   foot, the chosen tab's sheet and the player between the two. On its side the bar and the sheet stand at the right. */
 :root.phone {
-  --text: 16px; /* below it iOS zooms into a field that takes focus */
+  --text: 16px;
   --text-2: 14px;
   --text-3: 12px;
   --panel: 0px;
@@ -49,7 +47,6 @@
   box-shadow: 0 -1px 0 var(--line);
 }
 
-/* what is only left out, nothing taking its place */
 .phone
   :is(
     .panel-head,
@@ -67,7 +64,6 @@
   display: none !important;
 }
 
-/* the bar */
 .phone .tabs {
   order: 1;
   flex: none;
@@ -98,7 +94,6 @@
   height: 22px;
 }
 
-/* the sheet: one scroll, under the grabber that folds it away */
 .phone .grabber {
   flex: none;
   height: 24px;
@@ -116,7 +111,7 @@
 .phone .tab-pane {
   overflow-y: auto;
   overscroll-behavior: contain;
-  scroll-padding-top: 52px; /* what scrolls into view stops below the search or a joint's name */
+  scroll-padding-top: 52px;
 }
 .phone .scroll {
   flex: none;
@@ -147,13 +142,12 @@
   padding-top: env(safe-area-inset-top);
 }
 .phone .search:has(input:focus) ~ .scroll {
-  padding-bottom: 50dvh; /* the keyboard covers the lower half */
+  padding-bottom: 50dvh;
 }
 .phone .structure-list {
   padding: 0 8px 20px;
 }
 
-/* what a finger presses is 44 px, what stands beside another button at least 36 px */
 .phone .choice,
 .phone .section-head,
 .phone .shelf-head,
@@ -214,7 +208,6 @@
   height: 22px;
   background-size: 16px;
 }
-/* a finger leaves no pointer behind: the row last pressed is not one pointed at */
 .phone
   :is(.row-main, .section-head, .twirl, .shelf-head, .choice):hover:not([aria-pressed="true"], [aria-selected="true"]) {
   background: none;
@@ -227,7 +220,6 @@
   background: var(--fill);
 }
 
-/* over the figure */
 .phone .about-model,
 .phone .previous,
 .phone .reset {
@@ -246,7 +238,7 @@
   font-size: var(--text-2);
 }
 .phone.sheet .about-model {
-  display: none; /* the figure's head is there; View has the credit too */
+  display: none;
 }
 .phone .about-model .product {
   font-weight: 500;
@@ -262,7 +254,6 @@
 .phone .previous {
   right: 64px;
 }
-/* as wide as a finger's room round the knobs */
 .phone .view-axes {
   top: calc(env(safe-area-inset-top) + 50px);
   right: 0;
@@ -272,7 +263,6 @@
 .phone .stage-menu button {
   min-height: 44px;
 }
-/* in the place of the model's name, which the figure keeps clear of, beside the ways back and clear of the axes */
 .phone .stage-note {
   top: calc(env(safe-area-inset-top) + 6px);
   left: calc(env(safe-area-inset-left) + 12px);
@@ -284,7 +274,7 @@
 }
 .phone .stage-note p {
   gap: 0 12px;
-  max-width: max(50cqw - 44px, 132px); /* beside the figure's head, not on it */
+  max-width: max(50cqw - 44px, 132px);
   padding: 0 12px;
 }
 .phone .stage-note span {
@@ -297,7 +287,7 @@
   left: 12px;
   right: 12px;
   bottom: calc(var(--player) + 8px);
-  grid-template-columns: minmax(0, 1fr); /* no wider than the screen, however many chips stand in a row */
+  grid-template-columns: minmax(0, 1fr);
 }
 .phone .transport {
   position: absolute;
@@ -319,7 +309,6 @@
   width: auto;
   padding: 8px 12px;
 }
-/* a stage as low as over a sheet on the smallest screen has no room for more than the figure */
 @container stage (max-height: 240px) {
   .phone .stage-foot .legend {
     display: none;
@@ -329,7 +318,6 @@
   padding: 6px 2px 6px 16px;
   border-radius: 14px;
 }
-/* what was tapped, by name */
 .phone .picked {
   display: flex;
   align-items: center;
@@ -366,7 +354,6 @@
   pointer-events: auto;
 }
 
-/* the tools, in words (ui/ViewTab.svelte) */
 .view-tab section + section {
   margin-top: 14px;
   padding-top: 14px;
@@ -387,7 +374,7 @@
 }
 .view-tab .mode .seg button {
   flex: 1;
-  padding: 0 3px; /* the names side by side in the narrowest sheet */
+  padding: 0 3px;
 }
 .view-tab .mode .pick {
   display: grid;
@@ -409,7 +396,7 @@
   min-height: 48px;
 }
 .view-tab .setting {
-  flex-wrap: wrap; /* a choice wider than what its name leaves goes under it */
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 4px 12px;
 }
@@ -421,7 +408,6 @@
   align-items: center;
   gap: 6px;
 }
-/* three rows, so that the switches under them show as the sheet opens; the longest names go over two lines */
 .phone .view-tab .views {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -431,7 +417,6 @@
   text-align: start;
   white-space: normal;
 }
-/* why a model or a body cannot be shown goes under its choice */
 .view-tab .models-row .reason {
   flex-basis: 100%;
 }
@@ -451,10 +436,9 @@
 
 .phone .source .select {
   flex: 1;
-  width: 0; /* what the name beside it leaves, not as wide as its longest choice */
+  width: 0;
 }
 
-/* the joint chosen fills the sheet, the way back to the list at its head */
 .phone .inspector {
   max-height: none;
   padding: 0 16px 16px;
@@ -496,7 +480,7 @@
     box-shadow: -1px 0 0 var(--line);
   }
   .phone .tab-body {
-    min-width: 0; /* what is too wide scrolls, and pushes no tab off the screen */
+    min-width: 0;
   }
   .phone .tabs {
     grid-template: repeat(5, 1fr) / 1fr;

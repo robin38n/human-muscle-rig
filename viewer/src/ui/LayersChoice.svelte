@@ -2,7 +2,6 @@
   import { layerName } from "../i18n";
   import type { Viewer } from "../state.svelte";
 
-  // Which layers of the figure are drawn.
   let { viewer }: { viewer: Viewer } = $props();
 </script>
 

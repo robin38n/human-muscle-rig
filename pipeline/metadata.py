@@ -1,5 +1,3 @@
-"""Machine-readable description of the model: structures, groups, joints, clips, poses."""
-
 import functools
 import hashlib
 import json
@@ -29,18 +27,16 @@ from . import (
 from .paths import BODY, CARRIED, RIG, ROOT, complete_files, face_files, lite_files
 
 SIDE = {"r": "right", "l": "left", "m": "midline"}
-ROLES = ("drives", "assists", "holds")  # the roles `use` gives; `stretched` comes from the pose
+ROLES = ("drives", "assists", "holds")
 
 
 @functools.cache
 def _concepts():
-    """{concept name: FMA ID} of BodyParts3D: of release 4.0, and of 3.0 for what 4.0 lacks."""
     known = {name: fma for concepts in bp3d.concepts().values() for fma, name in concepts}
     return {name: fma for fma, name in older.names().items()} | known
 
 
 def _fma(structure, side):
-    """FMA concept IDs of the BodyParts3D parts behind one instance of a structure."""
     ids = set()
     for part in structure.parts:
         name = re.sub(r"\bright\b", "left", part.name) if side == "l" else part.name
@@ -49,15 +45,10 @@ def _fma(structure, side):
 
 
 def clip_files(name, clip):
-    """A clip's USDZ and its compact file (compact.py), in a flat folder: `clip` in the name keeps a clip from meeting
-    another file of the release."""
     return {"usdz": f"{name}.clip.{clip}.usdz", "data": f"{name}.clip.{clip}.json.deflate"}
 
 
 def skeleton_key(data):
-    """The compatibility key of a metadata dict (docs/INTEGRATION.md, Versions): the SHA-256 of the canonical JSON of
-    [joints as [name, path, parent, position], structure ids sorted, anchors]. A consumer computes it the same way
-    from the file; it takes in what baked motion and an app's own muscle lists depend on, and nothing else."""
     joints = [[j["name"], j["path"], j.get("parent"), j["position"]] for j in data["joints"]]
     ids = sorted(s["id"] for s in data["structures"])
     value = [joints, ids, data.get("anchors")]
@@ -83,7 +74,6 @@ def _lite_variant(info, lite):
 
 
 def _named(instances, name, groups):
-    """Ids of the instances a name of rig/usage.yaml stands for: an id, a structure, a group, or one with _r or _l."""
     for side in (None, "r", "l"):
         if side and not name.endswith(f"_{side}"):
             continue
@@ -98,11 +88,6 @@ def _named(instances, name, groups):
 
 
 def usage(instances, motion, path=RIG / "usage.yaml"):
-    """`use` of the poses and clips rig/usage.yaml lists: ({pose: use}, {clip: use}).
-
-    use: {role: {structure id: intensity}} in the roles drives, assists, holds, ids in catalog order. An intensity
-    the file does not give comes from the role (`derived`), scaled so that drives sits at the entry's `bound`.
-    """
     spec = tables.read(path)
     groups = {g["id"]: g for g in catalog.groups()}
     order = {i.id: n for n, i in enumerate(instances)}
@@ -125,7 +110,7 @@ def usage(instances, motion, path=RIG / "usage.yaml"):
                     if not 0 <= intensity <= 1:
                         raise ValueError(f"rig/usage.yaml: {name}: intensity {intensity} of {key} is not within 0-1")
                     for inst in _named(instances, key, groups):
-                        if inst.structure.layer not in ("muscles", "shell"):  # shell: the lighter model's hands
+                        if inst.structure.layer not in ("muscles", "shell"):
                             raise ValueError(f"rig/usage.yaml: {name}: {inst.id} ({key}) is not a muscle")
                         if inst.id in seen:
                             raise ValueError(f"rig/usage.yaml: {name}: {inst.id} ({key}) has two roles or entries")
@@ -138,8 +123,6 @@ def usage(instances, motion, path=RIG / "usage.yaml"):
 
 
 def baked_pose(m, motion, name):
-    """A pose in the form of the metadata: the rotation of every joint that leaves the rest pose, the root translation
-    where its holds or the floor put it, and its setup and hold."""
     sk = m.skeleton
     q, root = placing.place_pose(m, motion, name)
     setup, hold = anchors.pose_hold(motion, name)
@@ -152,7 +135,6 @@ def baked_pose(m, motion, name):
 
 
 def _layers(m):
-    """The entries of the parts of a file, in their order: a layer, or what is shown with one (catalog.SHOWN_WITH)."""
     found = []
     for index, (name, layer) in enumerate(m.layers.items()):
         shown_with = catalog.SHOWN_WITH.get(name)
@@ -172,13 +154,6 @@ def _layers(m):
 
 
 def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(), release=None):
-    """The metadata; `attachments` are the paths of stretch.describe, by structure id.
-
-    `lite` (a model.Model with one layer, `body`) adds `variants.lite` and `variants` on the structures;
-    `patches` (dicts with cell, covering, deep and variants) adds `patches`; `release` (build.Release) says what lies in
-    which file (pack.py): it adds `face` and `complete`, the smooth head and `part` of the structures in the
-    face's file. Without these, the output is that of the model `m` alone.
-    """
     sk = m.skeleton
     attachments = attachments or {}
     groups = catalog.groups()
@@ -190,7 +165,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
     full_ids = {i.id for i in own}
     lite_instances = lite.instances if lite else []
     lite_triangles = {i.id: i.triangles for i in lite_instances}
-    instances = own + [i for i in lite_instances if i.id not in full_ids]  # hands and feet: the lighter model's
+    instances = own + [i for i in lite_instances if i.id not in full_ids]
     surfaces = catalog.surfaces([i.structure for i in instances])
     for inst in instances:
         s = inst.structure
@@ -352,7 +327,6 @@ def validate(data):
 
 
 def _validate_variants(data, ids):
-    """The lighter model and the patches: every variant is declared, every patch stands where it can be painted."""
     declared = {"full", *data.get("variants", {})}
     by_id = {s["id"]: s for s in data["structures"]}
     ranges = {layer["id"]: [layer["cells"], *layer.get("moreCells", ())] for layer in data["layers"]}

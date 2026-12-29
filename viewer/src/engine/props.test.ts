@@ -24,7 +24,6 @@ const srgb = (material: THREE.MeshStandardMaterial) =>
     .toArray()
     .map((c) => Math.round(255 * c));
 
-/** What is drawn under a group: its corners, and its triangles by what they are drawn in. */
 function drawing(group: THREE.Object3D) {
   group.updateMatrixWorld(true);
   const box = new THREE.Box3();
@@ -44,8 +43,7 @@ describe("a prop of a motion file", () => {
     high?: Vec3;
     triangles: Record<string, number>;
   }
-  // the pipeline's drawing is held to the same (tests/test_props.py)
-  const { $comment: _, ...drawn } = built("tests/data/equipment.json") as Record<string, Drawn>;
+  const drawn = built("tests/data/equipment.json") as Record<string, Drawn>;
 
   it.each(Object.entries(drawn))("is drawn as its words say: %s", (_, { prop, low, high, triangles }) => {
     const group = propsOf("s", [prop], new Materials());
@@ -94,10 +92,10 @@ describe("what props are made of", () => {
     const made = vi.fn(() => room);
     materials.setScene("dark", made);
     expect([steel, wood, deep].map(srgb)).toEqual([STEEL.dark!.color, WOOD.dark!.color, WOOD.dark!.deep]);
-    expect([steel.envMap, made.mock.calls.length]).toEqual([null, 0]); // until some of it comes on stage
+    expect([steel.envMap, made.mock.calls.length]).toEqual([null, 0]);
     materials.show();
     expect([steel.envMap, wood.envMap, deep.envMap]).toEqual([room, null, null]);
-    expect(srgb(materials.of("gold"))).toEqual([72, 76, 84]); // a finish without colours of its own for the dark
+    expect(srgb(materials.of("gold"))).toEqual([72, 76, 84]);
     materials.setScene("light", () => room);
     expect([steel, wood, deep].map(srgb)).toEqual([STEEL.color, WOOD.color, WOOD.deep]);
   });
@@ -110,7 +108,6 @@ describe("the setups of the built model", () => {
   it.skipIf(!meta?.finishes)(
     "come from their files as propsOf draws them, each node by the name it has there",
     async () => {
-      // the loader's fetch, from the disk
       vi.stubGlobal("fetch", async ({ url }: Request) => {
         const bytes = readFileSync(new URL(basename(url), dist));
         return { ok: true, status: 200, url, arrayBuffer: async () => new Uint8Array(bytes).buffer };
@@ -125,7 +122,6 @@ describe("the setups of the built model", () => {
         expect(file.low, name).toEqual(made.low.map((x) => expect.closeTo(x, 5)));
         expect(file.high, name).toEqual(made.high.map((x) => expect.closeTo(x, 5)));
       }
-      // the loader numbers names that repeat, and a ring is turned by the names of its two parts (engine/rings.ts)
       const parts = (id: string) =>
         setups
           .get("rings")!

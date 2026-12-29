@@ -1,12 +1,9 @@
-"""Triangle-mesh helpers on plain numpy arrays: V is (n, 3) float64, F is (m, 3) int64."""
-
 import math
 
 import numpy as np
 
 
 def load_obj(data: bytes):
-    """Positions and faces of a Wavefront OBJ; polygons are fan-triangulated."""
     verts, faces = [], []
     for line in data.split(b"\n"):
         if line.startswith(b"v "):
@@ -27,7 +24,6 @@ def drop_degenerate(F):
 
 
 def _numbered(rows):
-    """Rows of whole numbers as one number each, in the order of the rows; None where 63 bits do not hold them."""
     low = rows.min(axis=0)
     spans = [int(span) for span in rows.max(axis=0) - low + 1]
     if math.prod(spans) >= 2**63:
@@ -39,8 +35,6 @@ def _numbered(rows):
 
 
 def unique_rows(rows):
-    """(where each row first stands, in the order of the rows; which of those each row is) as np.unique(rows, axis=0)
-    finds them."""
     key = _numbered(rows) if len(rows) else None
     if key is None:
         _, first, inverse = np.unique(rows, axis=0, return_index=True, return_inverse=True)
@@ -50,7 +44,6 @@ def unique_rows(rows):
 
 
 def weld(V, F, tol=1e-6):
-    """Merge vertices closer than tol (by rounding), drop degenerate faces and unused vertices."""
     first, inverse = unique_rows(np.round(V / tol).astype(np.int64))
     F = drop_degenerate(inverse[F])
     return compact(V[first], F)
@@ -66,7 +59,6 @@ def compact(V, F):
 
 
 def components(F, n_verts):
-    """Connected-component label per face (faces connected through shared vertices)."""
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
 
@@ -90,23 +82,19 @@ def volume(V, F):
 
 
 def triangle_tree(V, F):
-    """Triangle queries by Blender, which loads only where they are asked."""
-    import bpy  # noqa: F401  (it brings mathutils)
+    import bpy  # noqa: F401
     from mathutils.bvhtree import BVHTree
 
     return BVHTree.FromPolygons(V.tolist(), F.tolist(), all_triangles=True)
 
 
 def edges_of(F):
-    """The edges of the faces (k, 2), each once, and which of them the three of every face are, 01, 12 and 20."""
     E = np.sort(np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2), axis=1)
     first, which = unique_rows(E)
     return E[first], which.reshape(-1, 3)
 
 
 def refine(V, F, inside):
-    """Split the faces with a corner where `inside` once into four, their neighbours into two or three, so that no
-    edge has a point in its middle on one side only. Returns (vertices, faces)."""
     edges, which = edges_of(F)
     split = np.zeros(len(edges), bool)
     split[which[inside[F].any(axis=1)].ravel()] = True
@@ -114,11 +102,9 @@ def refine(V, F, inside):
 
 
 def halved(V, F, edges, which, split):
-    """(vertices, faces) with those of the edges (`edges_of`) halved that `split` says, a new point in the middle of
-    each: a face with all three of its edges halved becomes four, one with two or one of them three or two."""
     index = np.full(len(edges), -1)
     index[split] = len(V) + np.arange(split.sum())
-    mid = index[which]  # the middle of edges 01, 12, 20 of each face, -1 where not split
+    mid = index[which]
     a, b, c = F.T
     ab, bc, ca = mid.T
     count = (mid >= 0).sum(axis=1)
@@ -126,19 +112,17 @@ def halved(V, F, edges, which, split):
     f = count == 3
     faces += [np.stack(t, 1) for t in ((a[f], ab[f], ca[f]), (ab[f], b[f], bc[f]), (ca[f], bc[f], c[f]),
                                        (ab[f], bc[f], ca[f]))]  # fmt: skip
-    for k in range(3):  # one edge split: the edge k's two halves with the opposite corner
+    for k in range(3):
         f = (count == 1) & (mid[:, k] >= 0)
         p, q, r = F[f, k], F[f, (k + 1) % 3], F[f, (k + 2) % 3]
         faces += [np.stack([p, mid[f, k], r], 1), np.stack([mid[f, k], q, r], 1)]
-    for k in range(3):  # two edges split, all but edge k: the corner between them, the quad by its shorter diagonal
+    for k in range(3):
         f = (count == 2) & (mid[:, k] < 0)
-        p, q, r = F[f, k], F[f, (k + 1) % 3], F[f, (k + 2) % 3]  # edge pq is whole; qr and rp are split
+        p, q, r = F[f, k], F[f, (k + 1) % 3], F[f, (k + 2) % 3]
         m_qr, m_rp = mid[f, (k + 1) % 3], mid[f, (k + 2) % 3]
         faces.append(np.stack([m_rp, m_qr, r], 1))
         to_qr = np.linalg.norm(V[p] - (V[q] + V[r]) / 2, axis=1)
         to_rp = np.linalg.norm(V[q] - (V[r] + V[p]) / 2, axis=1)
-        # a tie takes the diagonal through p on the right and through q on the left: the mirror image of a face
-        # runs the other way round, so both sides split alike
         first = (to_qr < to_rp) | ((to_qr == to_rp) & (V[p][:, 0] + V[q][:, 0] + V[r][:, 0] <= 0))
         faces += [np.where(first[:, None], np.stack([p, q, m_qr], 1), np.stack([p, q, m_rp], 1)),
                   np.where(first[:, None], np.stack([p, m_qr, m_rp], 1), np.stack([m_rp, q, m_qr], 1))]  # fmt: skip
@@ -147,22 +131,20 @@ def halved(V, F, edges, which, split):
 
 
 def rim(F, n):
-    """Directed edges without a reverse edge, in a mesh with n vertices."""
     edges = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
     a, b = edges.T
     pair = np.minimum(a, b) * n + np.maximum(a, b)
-    both = np.sort(2 * pair + (a > b))  # both directions of a pair of points one after the other
+    both = np.sort(2 * pair + (a > b))
     first = np.flatnonzero(np.diff(both >> 1, prepend=-1))
     last = np.append(first[1:], len(both)) - 1
     alone = both[first[both[first] % 2 == both[last] % 2]] >> 1
     at = np.zeros(n, bool)
     at[alone // max(n, 1)] = at[alone % max(n, 1)] = True
-    near = np.flatnonzero(at[a] & at[b])  # few: only these are looked up
+    near = np.flatnonzero(at[a] & at[b])
     return edges[near[np.isin(pair[near], alone)]]
 
 
 def adjacent(F):
-    """The edges two faces share, as pairs of vertices (k, 2), and the two faces of each (k, 2)."""
     edges = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)
     order = np.lexsort((edges[:, 1], edges[:, 0]))
     edges, faces = edges[order], np.tile(np.arange(len(F)), 3)[order]
@@ -171,8 +153,6 @@ def adjacent(F):
 
 
 def neighbour_mean(pairs, n, own=False):
-    """The mean over the neighbours of each of n points as a matrix, two being neighbours where one of `pairs` (k, 2)
-    names them; with `own` a point counts itself. One without neighbours gets 0."""
     from scipy.sparse import coo_matrix, diags, identity
 
     graph = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(n, n))
@@ -183,7 +163,6 @@ def neighbour_mean(pairs, n, own=False):
 
 
 def surface_points(V, F, spacing):
-    """Points spread over the faces of a mesh, no further apart than `spacing`, and the face each lies on."""
     corners = np.asarray(V, np.float64)[F]
     longest = np.max(np.linalg.norm(corners - np.roll(corners, 1, axis=1), axis=2), axis=1)
     steps = np.maximum(np.ceil(longest / spacing).astype(int), 1)
@@ -198,12 +177,10 @@ def surface_points(V, F, spacing):
 
 
 def shell_faces(F):
-    """Source indices and closed faces for two copies of a patch joined along their rim, outer copy first."""
     used, f = np.unique(F, return_inverse=True)
     f = f.reshape(-1, 3)
     n = len(used)
     a, b = rim(f, n).T
-    # Adjacent patches split a shared wall along the same diagonal even when the quad is not planar.
     lo, hi = np.minimum(a, b), np.maximum(a, b)
     wall = np.stack([np.stack([hi, lo, lo + n], axis=1), np.stack([hi, lo + n, hi + n], axis=1)], axis=1)
     wall[a > b] = wall[a > b, :, ::-1]
@@ -211,7 +188,6 @@ def shell_faces(F):
 
 
 def drop_debris(V, F, min_area_fraction=0.002):
-    """Remove tiny disconnected components (BodyParts3D meshes carry zero-area debris)."""
     labels = components(F, len(V))
     areas = np.bincount(labels, weights=face_areas(V, F))
     keep = areas >= areas.max() * min_area_fraction
@@ -219,7 +195,6 @@ def drop_debris(V, F, min_area_fraction=0.002):
 
 
 def orient_outward(V, F):
-    """Flip each component whose signed volume is negative."""
     labels = components(F, len(V))
     a, b, c = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
     signed = np.bincount(labels, weights=np.einsum("ij,ij->i", a, np.cross(b, c)))
@@ -233,19 +208,17 @@ def edge_stats(F):
     a, b = (corners.astype(np.int64).ravel() for corners in (F, np.roll(F, -1, axis=1)))
     edges = np.sort(np.minimum(a, b) * (F.max(initial=0) + 1) + np.maximum(a, b))
     counts = np.diff(np.flatnonzero(np.diff(edges, prepend=-1, append=-1)))
-    return int((counts == 1).sum()), int((counts > 2).sum())  # boundary, non-manifold
+    return int((counts == 1).sum()), int((counts > 2).sum())
 
 
 def vertex_normals(V, F):
-    """Area-weighted vertex normals, always unit length."""
     fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
     N, corners = np.zeros_like(V), F.T.ravel()
     if V.dtype == np.float64:
         N = np.stack([np.bincount(corners, np.tile(axis, 3), len(V)) for axis in fn.T], axis=1)
-    else:  # added up as finely as they come
+    else:
         np.add.at(N, corners, np.tile(fn, (3, 1)))
     length = np.linalg.norm(N, axis=1)
-    # on a paper-thin edge the face normals can cancel out: fall back to one adjacent face
     lost = length < 1e-12
     if lost.any():
         N[F[:, 0]] = np.where(lost[F[:, 0], None], fn, N[F[:, 0]])
@@ -257,7 +230,6 @@ def vertex_normals(V, F):
 
 
 def mirror_x(V, F):
-    """Mirror across the sagittal plane x = 0 (keeps outward orientation)."""
     return V * np.array([-1.0, 1.0, 1.0]), F[:, [0, 2, 1]]
 
 
@@ -271,7 +243,6 @@ def merge(meshes):
 
 
 def clip_halfspace_x(V, F):
-    """Cut a mesh at x = 0 and keep the half x <= 0 (open along the cut)."""
     s = V[:, 0]
     inside = s <= 0
     n_in = inside[F].sum(axis=1)
@@ -294,9 +265,9 @@ def clip_halfspace_x(V, F):
         ins = inside[tri]
         k = int(np.argmax(ins)) if ins.sum() == 1 else int(np.argmin(ins))
         a, b, c = tri[k], tri[(k + 1) % 3], tri[(k + 2) % 3]
-        if ins.sum() == 1:  # a inside, b and c outside
+        if ins.sum() == 1:
             new_faces.append((a, cut(a, b), cut(a, c)))
-        else:  # a outside, b and c inside
+        else:
             ab, ac = cut(b, a), cut(c, a)
             new_faces.extend([(ab, b, c), (ab, c, ac)])
     if new_points:
@@ -307,8 +278,6 @@ def clip_halfspace_x(V, F):
 
 
 def symmetrize_x(V, F, tol=1e-6):
-    """Make a midline mesh mirror-symmetric: right half (x <= 0) plus its mirror image, welded at x = 0. A face in that
-    plane goes, as it would lie on its own image."""
     Vh, Fh = clip_halfspace_x(V, F)
     Vh, Fh = compact(Vh, Fh[(Vh[Fh][:, :, 0] < -tol / 2).any(axis=1)])
     return weld(*merge([(Vh, Fh), mirror_x(Vh, Fh)]), tol=tol)

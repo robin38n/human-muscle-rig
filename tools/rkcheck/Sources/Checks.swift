@@ -1,4 +1,3 @@
-// The numbered checks; each returns a CheckResult that ends up in rkcheck.json.
 import Foundation
 import RealityKit
 import simd
@@ -14,15 +13,12 @@ struct CheckResult: Encodable {
         self.detail = detail
     }
 
-    /// Passes without `failures`, where there was something to judge; else its detail names the first of them.
     init(name: String, detail: String, failures: [String], judged: Bool = true) {
         self.init(name: name, ok: failures.isEmpty && judged,
                   detail: failures.isEmpty ? detail : detail + "; FAIL " + failures.prefix(8).joined(separator: "; "))
     }
 }
 
-/// Joint transforms against those they should be: a rotation's components (the sign of the quaternion aligned) and ten
-/// times the root's translation in metres, each within 1e-3.
 struct Comparison {
     private(set) var worst: (Float, String) = (0, "")
     private(set) var samples = 0
@@ -45,7 +41,6 @@ struct Comparison {
     let scene: FigureScene
     let meta: Metadata
     let reference: Reference
-    /// The file's layers: the metadata's, or the lighter model's one.
     let layers: [Metadata.Layer]
 
     func fileLoads() -> CheckResult {
@@ -84,7 +79,6 @@ struct Comparison {
                      detail: "'\(t.name ?? "")' duration \(d) s, last usdEnd \(last.usdEnd) s; rig lists \(all.count) animations (1 joint timeline + \(all.count - 1) group wrappers)")
     }
 
-    /// Check 4: returns the result plus the worst deviations for the summary.
     func jointSamples() throws -> CheckResult {
         let name = "4 joint samples match reference (rotation 1e-3, root translation 1e-4)"
         var worstRot: Float = 0, worstTr: Float = 0
@@ -102,8 +96,6 @@ struct Comparison {
         return .init(name: name, detail: detail, failures: failures)
     }
 
-    /// How far the rig's joints lie from a reference sample: the largest difference of a rotation's components (the
-    /// sign of the quaternion aligned) and of the root's translation in metres.
     func deviation(from s: Reference.JointSample) -> (rotation: Float, root: Float) {
         let t = scene.rig.jointTransforms
         var rotation: Float = 0
@@ -115,7 +107,6 @@ struct Comparison {
         return (rotation, simd_reduce_max(simd_abs(t[0].translation - SIMD3<Float>(s.rootTranslation))))
     }
 
-    /// Check 10: each setup's USDZ holds a part for every prop, where the metadata puts it.
     func setupFiles() -> CheckResult {
         let name = "10 setup files hold the props of the metadata (1e-4 m)"
         var worst: Float = 0
@@ -128,7 +119,7 @@ struct Comparison {
                     failures.append("\(setup): no \(prop.id)"); continue
                 }
                 let (low, high) = prop.bounds
-                if prop.kind == "band" {  // an empty node at its fixed end, the strand drawn by Rings.swift
+                if prop.kind == "band" {
                     let deviation = simd_reduce_max(simd_abs(part.position(relativeTo: nil) - low))
                     worst = max(worst, deviation)
                     if deviation > 1e-4 { failures.append("\(setup).\(prop.id): \(deviation) m off") }
@@ -146,7 +137,6 @@ struct Comparison {
         return .init(name: name, detail: detail, failures: failures)
     }
 
-    /// Check 9: every clip also ships as its own small USDZ; its animation must drive the main figure.
     func clipFiles(directory: String) throws -> CheckResult {
         let name = "9 clip files drive the figure (rotation 1e-3, root translation 1e-4)"
         var worst: Float = 0
@@ -174,7 +164,6 @@ struct Comparison {
         return .init(name: name, detail: detail, failures: failures)
     }
 
-    /// Check 5 must run before anything is played.
     func restPose() -> CheckResult {
         let name = "5 rest pose: identity joint rotations without animation"
         let worst = scene.restTransforms.map { simd_reduce_max(simd_abs($0.rotation.vector - simd_quatf(ix: 0, iy: 0, iz: 0, r: 1).vector)) }.max() ?? 0
@@ -198,8 +187,6 @@ struct Comparison {
         }
     }
 
-    /// Check 12 (the lighter model): its materials, as an app replaces them, cull no faces, so a fold in a deep
-    /// bend shows its own colour; the detail says what RealityKit made of the file's `doubleSided`.
     func faceCulling(originals: [any Material], configured: [any Material], doubleSided: Bool) -> CheckResult {
         let name = "12 double-sided: replaced materials cull no faces"
         func culling(_ list: [any Material]) -> [String] {
@@ -210,7 +197,6 @@ struct Comparison {
                      detail: "metadata doubleSided \(doubleSided); loaded \(culling(originals).joined(separator: ", ")), replaced \(culling(configured).joined(separator: ", "))")
     }
 
-    /// Fraction of pixels differing from the background, a sanity check that something was drawn.
     static func coverage(_ px: [UInt8]) -> Double {
         let bg = FigureScene.background
         var n = 0
@@ -220,7 +206,6 @@ struct Comparison {
         return Double(n) / Double(px.count / 4)
     }
 
-    /// Fraction of clearly red pixels: proof that highlighted structures are actually visible.
     static func highlightFraction(_ px: [UInt8]) -> Double {
         var n = 0
         for o in stride(from: 0, to: px.count, by: 4) {

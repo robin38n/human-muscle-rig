@@ -1,4 +1,3 @@
-// Tiny static file server for the viewer build (viewer/dist/).  Usage: node tools/serve.mjs [port]   (default 8080)
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join, normalize, sep } from "node:path";
@@ -17,7 +16,6 @@ const MIME = {
   ".md": "text/markdown; charset=utf-8",
 };
 
-// Resolves once listening, to this machine alone; port 0 picks a free port. Returns { server, port }.
 export function startServer(port = 0, root = defaultRoot) {
   const server = createServer(async (req, res) => {
     try {

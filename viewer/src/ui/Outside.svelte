@@ -2,7 +2,6 @@
   import { breachText, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
 
-  // What the own pose lies outside of, where a file or a clip brought it there: an edit leads back inside only.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const outside = $derived(viewer.figure.own.outside);

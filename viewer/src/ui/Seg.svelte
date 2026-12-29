@@ -4,7 +4,6 @@
   import type { Lang } from "../engine/meta";
   import { tip } from "./tip";
 
-  // One of a few: a button each, the chosen one pressed; a group for assistive technology where it is named.
   let {
     options,
     value,

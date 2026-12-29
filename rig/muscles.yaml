@@ -1,20 +1,5 @@
-# The lines along which the muscles pull (pipeline/lines.py): for the work they do in a pose (pipeline/pulls.py,
-# pipeline/work.py) and for how far it stretches them (pipeline/stretch.py).
-#
-# A muscle has one line or several, each with its greatest force in `newtons`; its stretch goes by the first of them,
-# drawn out to the ends of the muscle. A first one without `newtons` is there for the stretch alone and lengthens as
-# the others do together. `path` names the places a line runs through at rest, [bone, [x, y, z]], on the right side of
-# the male figure in metres (x to its left, y up, z to the front); the left side mirrors them, and the female figure
-# has them where its tissue went. `round` says how a line passes the joint of a bone: `past` it in a straight line, or
-# round what lies there, of `radius` and on one `side`, front, back or a direction: a hinge is a drum about its first
-# axis; a joint that turns every way is a ball, whose side turns with half its rotation, or with an `axis` a drum
-# about that rotation of rig/joints.yaml. A bone it does not name keeps the line as far out as at rest; a hinge and
-# the shoulder blade that it does not name are passed straight.
-
-# Muscles that only take their share of the load: they lie under others and are not shown.
 hidden: [longus_capitis, longus_colli]
 
-# Metres from the axis of the knuckles to the tendons that bend and straighten the fingers.
 knuckles: {flexor_digitorum_superficialis: 0.0119, flexor_digitorum_profundus: 0.0111, extensor_digitorum: -0.0086}
 
 muscles:
@@ -466,11 +451,6 @@ muscles:
     - path: [[foot, [-0.065, -0.069, 0.049]], [foot, [-0.107, -0.069, 0.15]], [toes, [-0.1366, -0.07, 0.195]]]
       round: {toes: {radius: 0.008, side: [0, -1, 0]}}
 
-# What each muscle and tendon does at the joints it passes, as anatomy has it, on the right side: the rotations of
-# rig/joints.yaml it turns a joint along, and with a minus those it turns it against. {rotation: degrees}: only up to
-# that angle, past which its line lies on the other side of the joint and it pulls the other way. One that does nothing
-# worth naming has an empty list. The check "muscles pull their way" holds the lines above to it, and the paths of the
-# stretch.
 does:
   rectus_abdominis: [spine.flexion, -spine.side_bend]
   external_oblique: [spine.flexion, -spine.side_bend, spine.rotation]

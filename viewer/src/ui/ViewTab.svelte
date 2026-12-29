@@ -15,7 +15,6 @@
   import ViewSides from "./ViewSides.svelte";
   import ViewSteps from "./ViewSteps.svelte";
 
-  // A phone's tools, in words: what the rail over the figure and the panel's head hold on a larger screen.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
 </script>

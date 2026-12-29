@@ -1,7 +1,3 @@
-"""The docs' references hold: relative links, the decisions cited as "ADR N" and the index of docs/adr/, repository
-paths, the names `module.NAME` of the pipeline, and the version; and an accepted decision stays as it is. Reads tracked
-files only; needs no build."""
-
 import ast
 import json
 import os
@@ -22,26 +18,21 @@ DOCS += sorted(PAGES.glob("*.md"))
 DECISIONS = [p for p in sorted(ADR.glob("*.md")) if p.name != "README.md"]
 CODE_DIRS = ("pipeline/", "tests/", "tools/", "viewer/src/", "rig/", "catalog/", "schema/")
 CODE_SUFFIXES = {".py", ".ts", ".svelte", ".mjs", ".js", ".swift", ".yaml", ".yml", ".json", ".css", ".md"}
-# assets/: the built viewer's
 NOT_TRACKED = ("build/", "dist/", "unreleased/", ".cache/", "node_modules/", ".venv/", "assets/")
 FOLDERS = {"pipeline", "tests", "tools", "viewer", "rig", "catalog", "schema", "docs", "LICENSES"}
 EXTENSIONS = {"py", "json", "yaml", "yml", "md", "ts", "svelte", "mjs", "js", "toml", "glb", "usdz", "swift", "txt"}
 
 METADATA = json.loads((ROOT / "schema/metadata.schema.json").read_text(encoding="utf-8"))["properties"]
 NUMBER = r"\d+(?:\.\d+)?"
-# "ADR 36" and "ADR 20, 28" in code and comments; [ADR 36](36-limits-follow-what-shows.md) in documents
 CITED = re.compile(rf"\bADR ({NUMBER}(?:, {NUMBER})*)")
 LINKED = re.compile(rf"\[ADR ({NUMBER})[^\]]*\]\(([^)\s#]+)")
-# the third line of a decision, the only one that may change once it is accepted
 AFTER = rf"Superseded by \[ADR {NUMBER}\]\([\w.-]+\.md\)|Withdrawn: .+"
 STATUS = re.compile(rf"Accepted \d{{4}}-\d\d-\d\d(?:\. (?:{AFTER}))?\.?")
-WORDS, SENTENCE = 200, 25  # the most a decision has, and a sentence of it
-# a section of the guide named in code: INTEGRATION.md, "Equipment"; INTEGRATION.md ("Testing a port")
+WORDS, SENTENCE = 200, 25
 SECTION = re.compile(r'INTEGRATION(?:\.md)?,? \(?\\?"([^"\\]+)')
 
 
 def prose(path):
-    """A document without its fenced code blocks."""
     return re.sub(r"^```.*?^```", "", path.read_text(encoding="utf-8"), flags=re.S | re.M)
 
 
@@ -50,7 +41,6 @@ def headings(path):
 
 
 def anchors(path):
-    """What GitHub calls the headings of a document in a link."""
     return {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in headings(path)}
 
 
@@ -64,7 +54,6 @@ def tracked_code():
 
 
 def pipeline_names(module):
-    """What pipeline/<module>.py or pipeline/checks/<module>.py defines or imports at top level, or None."""
     for folder in ("pipeline", "pipeline/checks"):
         path = ROOT / folder / f"{module}.py"
         if not path.is_file():
@@ -79,7 +68,7 @@ def pipeline_names(module):
                     names |= {n.id for n in ast.walk(target) if isinstance(n, ast.Name)}
             elif isinstance(node, ast.Import | ast.ImportFrom):
                 names |= {(a.asname or a.name).split(".")[0] for a in node.names}
-            else:  # if / try / with at top level
+            else:
                 todo += [s for field in ("body", "orelse", "finalbody") for s in getattr(node, field, [])]
         return names
     return None
@@ -89,7 +78,6 @@ def pipeline_names(module):
 def test_links_paths_and_names_exist(doc):
     text, here = prose(doc), doc.parent
     bases = (ROOT, here)
-    # past entries and decisions may name what is gone: their links are checked, their names not
     history = doc.name == "CHANGELOG.md" or doc in DECISIONS
     bad = []
     for target in re.findall(r"\]\(([^)\s]+)", text):
@@ -109,7 +97,7 @@ def test_links_paths_and_names_exist(doc):
                 bad.append(f"path {token}")
     for token in [] if history else re.findall(r"`([a-z_]\w*\.(?:[a-z_][a-z0-9_]*|[A-Z]\w*))(?:\(.*?\))?`", text):
         module, name = token.split(".")
-        if name in EXTENSIONS or (module in METADATA and name.islower()):  # a file name, a key of the metadata
+        if name in EXTENSIONS or (module in METADATA and name.islower()):
             continue
         if (names := pipeline_names(module)) is not None and name not in names:
             bad.append(f"name {token}")
@@ -117,7 +105,6 @@ def test_links_paths_and_names_exist(doc):
 
 
 def adr_file(number):
-    """The name of the file a decision is in."""
     main, _, sub = number.partition(".")
     stem = f"{int(main):02d}" + (f".{sub}" if sub else "")
     return next((p.name for p in DECISIONS if p.name.startswith(stem + "-")), None)
@@ -150,8 +137,6 @@ def test_decisions_keep_to_their_form_and_are_in_the_index():
 
 
 def test_an_accepted_decision_changes_in_its_status_alone():
-    """Against what main was before a push (BEFORE_PUSH, at GitHub), else the last commit of main that GitHub has, or,
-    on that one or without it, the commit before."""
 
     def git(*args):
         return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True).stdout
@@ -212,7 +197,7 @@ def test_the_guide_stays_short_and_lists_every_page():
 
 def test_the_version_is_one():
     version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    named = {  # where the last release is named
+    named = {
         "pyproject.toml": r'^version = "(.+)"',
         "uv.lock": r'^name = "human-muscle-rig"\nversion = "(.+)"',
         "CHANGELOG.md": r"^## (\d+\.\d+\.\d+)",
@@ -234,8 +219,6 @@ def test_the_version_is_one():
      ("equipment", "A band", "Rings"), ("testing-a-port", "In Swift", "Ports")],
 )  # fmt: skip
 def test_the_swift_of_the_guide_is_what_the_realitykit_check_compiles(page, heading, source):
-    """Every line of Swift under a heading of a page of the guide, in its order, is in the file of tools/rkcheck that
-    the RealityKit check builds and runs (comments aside)."""
     text = (PAGES / f"{page}.md").read_text(encoding="utf-8").split(f"\n## {heading}\n", 1)[1]
     section = text.split("\n## ", 1)[0]
 

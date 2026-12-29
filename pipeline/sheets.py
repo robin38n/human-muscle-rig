@@ -1,14 +1,3 @@
-"""Muscles that BodyParts3D 4.0 lacks and the 1.25 mm lattice is too coarse for, laid as sheets of fibres between its
-bones and its skin: the muscles of the face, the chewing muscles, the galea, sheets of the foot (catalog/sheets.yaml).
-
-A sheet is given by some of its fibres, each by a few points from the origin to the insertion, read on the source's
-bones and skin at the distances anatomical studies give. The sheets of a region are laid one after the other from the
-deepest to the most superficial. Each keeps clear of the bones and of the sheets laid before it and leaves room for the
-fat and the skin over it; between those bounds it bends as little as its points allow, so that it arises on the bone,
-crosses the hollows of the face and ends under the skin. They are made on the male body; the female one carries them
-(shape.py) like every other mesh.
-"""
-
 import functools
 
 import numpy as np
@@ -19,19 +8,19 @@ from scipy.sparse.linalg import spsolve
 from . import bp3d, eyes, lids, meshops, tables, voxel
 from .paths import CATALOG
 
-FIELD = 0.001  # spacing of the lattice on which a region's skin is closed and the way out of the body worked out
-EVEN = 0.007  # metres over which that way is evened out
-FAR = 0.06  # how far to either side of its fibres a sheet looks for skin and bone
-GAP = 0.0002  # between a sheet and what lies under it
-RIM = 0.00035  # thickness of a sheet along its borders
-ROUNDED = 2.5  # mm by which the outermost fibres end short of the middle ones: the corners of a sheet rounded
-LEAST = 0.6  # share of its thickness a sheet keeps where bone and skin leave too little room
-PROUD = 0.004  # how far over the skin what lies under a sheet is looked for
-STRAY = 0.012  # what lies further than this under a sheet's fibres is not what it rests on
-HOLE = 0.003  # where the source's skin lies this much deeper than the closed one, it has a hole: nostrils
-DEEP = 0.006  # what lies further than this under the skin stays where it is when a structure is drawn in under it
-TRUST = 0.02  # how strongly a sheet holds to its depth against bending
-PINNED = 50.0  # and at an end that lies where its points say
+FIELD = 0.001
+EVEN = 0.007
+FAR = 0.06
+GAP = 0.0002
+RIM = 0.00035
+ROUNDED = 2.5
+LEAST = 0.6
+PROUD = 0.004
+STRAY = 0.012
+HOLE = 0.003
+DEEP = 0.006
+TRUST = 0.02
+PINNED = 50.0
 
 
 @functools.cache
@@ -40,13 +29,10 @@ def load():
 
 
 class Surface:
-    """Rays against several meshes together."""
-
     def __init__(self, *meshes):
         self.tree = meshops.triangle_tree(*meshops.merge(meshes))
 
     def cast(self, origins, directions, reach):
-        """Distance along each ray to the first triangle, infinite where none lies within reach."""
         out = np.full(len(origins), np.inf)
         for i, (o, d) in enumerate(zip(origins, directions)):
             hit = self.tree.ray_cast(o, d, reach)[3]
@@ -55,8 +41,6 @@ class Surface:
         return out
 
     def channel(self, points, directions, reach):
-        """Along rays: (distance to the first triangle met from outside, how much of the way before it lies inside a
-        mesh). A point inside a bone first comes out of it."""
         roof, inside = np.full(len(points), np.inf), np.zeros(len(points))
         for i, (o, d) in enumerate(zip(points, directions)):
             start = 0.0
@@ -72,22 +56,17 @@ class Surface:
         return roof, inside
 
 
-# ------------------------------------------------------------------------------------------------- a net of fibres
-
-
 def _curve(points, n):
-    """n points evenly spaced along a smooth curve through the control points."""
     P = np.asarray(points, float)
     if len(P) == 2:
         return P[0] + np.linspace(0, 1, n)[:, None] * (P[1] - P[0])
-    t = np.r_[0, np.cumsum(np.sqrt(np.linalg.norm(np.diff(P, axis=0), axis=1)))]  # centripetal: it makes no loops
+    t = np.r_[0, np.cumsum(np.sqrt(np.linalg.norm(np.diff(P, axis=0), axis=1)))]
     fine = CubicSpline(t, P, bc_type="natural")(np.linspace(0, t[-1], 400))
     s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(fine, axis=0), axis=1))]
     return np.stack([np.interp(np.linspace(0, s[-1], n), s, fine[:, k]) for k in range(3)], axis=1)
 
 
 def net(fibres, across, along, ring=False):
-    """(across, along, 3) points of a sheet through its fibres; a `ring` closes from the last fibre to the first."""
     lines = np.stack([_curve(f, along) for f in fibres])
     if ring:
         lines = np.concatenate([lines, lines[:1]])
@@ -104,7 +83,6 @@ def net(fibres, across, along, ring=False):
 
 
 def rounded(P, by):
-    """A net with the ends of its outer fibres drawn back, by (origin, insertion) metres at the borders."""
     across, along = P.shape[:2]
     u = np.abs(np.linspace(-1, 1, across)) ** 1.6
     short = (1 - np.sqrt(np.maximum(1 - u**2, 0)))[:, None] * np.asarray(by, float)
@@ -117,8 +95,6 @@ def rounded(P, by):
 
 
 def thickness(spec, across, along, ring=False):
-    """(across, along) thickness in metres: `thickness` along the fibres (one row, or one for each fibre), rounded off
-    towards the borders."""
     s, t = np.linspace(0, 1, along), np.linspace(0, 1, across, endpoint=not ring)
     given = [np.atleast_1d(row) for row in spec["thickness"]] if np.ndim(spec["thickness"][0]) else [spec["thickness"]]
     rows = np.stack([np.interp(s, np.linspace(0, 1, len(row)), row) for row in given]) / 1000
@@ -130,11 +106,7 @@ def thickness(spec, across, along, ring=False):
     return np.maximum(out * np.clip(1 - np.abs(2 * border - 1) ** spec.get("edge", 3.0), 0, 1) ** 0.7, RIM)
 
 
-# ------------------------------------------------------------------------------------------------- its depth
-
-
 def _bending(across, along, ring, crosswise):
-    """Second differences of a height over a net, along the fibres and, weighted `crosswise`, across them."""
     at = np.arange(across * along).reshape(across, along)
     side = (np.roll(at, 1, 0), at, np.roll(at, -1, 0)) if ring else (at[:-2], at[1:-1], at[2:])
     rows, cols, values, n = [], [], [], 0
@@ -149,8 +121,6 @@ def _bending(across, along, ring, crosswise):
 
 
 def settle(target, trust, low, high, ring=False, stiffness=1.0, crosswise=0.5, rounds=12):
-    """The heights that bend least while they stay near `target`, as far as `trust` says, and between `low` and
-    `high`; where the two leave no room `low` holds."""
     bend = _bending(*target.shape, ring, crosswise)
     stiff = stiffness * (bend.T @ bend)
     lo, hi = low.ravel(), np.maximum(high, low).ravel()
@@ -167,7 +137,6 @@ def settle(target, trust, low, high, ring=False, stiffness=1.0, crosswise=0.5, r
 
 
 def shell(inner, outer, ring=False):
-    """Closed mesh of a sheet from its two faces, (across, along, 3) each, every quad split by its shorter diagonal."""
     across, along = inner.shape[:2]
     at = np.arange(across * along).reshape(across, along)
     at = np.concatenate([at, at[:1]]) if ring else at
@@ -183,12 +152,7 @@ def shell(inner, outer, ring=False):
     return np.concatenate([P, inner.reshape(-1, 3)]), meshops.shell_faces(F)[1]
 
 
-# ------------------------------------------------------------------------------------------------- laying them
-
-
 def _part_meshes(structures, ids, under):
-    """[(structure id, mesh)] of what the source has of these structures, and of the eyes, on both sides of the body;
-    `under(points, metres)` draws in what reaches the skin (Structure.under_skin_mm)."""
     by_id, out = {s.id: s for s in structures}, []
     for sid in ids:
         s = by_id[sid]
@@ -203,11 +167,8 @@ def _part_meshes(structures, ids, under):
 
 
 def _skin_in(box, open_, face):
-    """The source's skin in a box (the lowest and highest corner in millimetres, right of the midline or up to it): (it
-    as it is, closed, the way out of the body on a lattice, that lattice). `open_`: the sides on which the box cuts the
-    body; `face`: with what the source's skin lacks of one."""
     lo, hi = np.array(box, float) / 1000
-    whole = hi[0] >= 0  # up to the midline, where the mirror image goes on
+    whole = hi[0] >= 0
     g = voxel.Grid.around(lo, hi, FIELD, pad=0)
     g = voxel.Grid(g.lo, (-g.lo[0], *g.shape[1:]), FIELD) if whole else g
     V, F = bp3d.load("FJ2810", "skin")
@@ -239,31 +200,24 @@ def _skin_in(box, open_, face):
 
 
 class Region:
-    """A part of the right side of the source's body: its skin, closed, the way out of it, and what lies in it."""
-
     def __init__(self, structures, spec, skin_in=_skin_in):
         box, open_ = tuple(map(tuple, spec["box"])), tuple(spec["open"])
         self.exact, self.skin, self.slope, self.grid = skin_in(box, open_, spec.get("face", False))
         self.deep = _part_meshes(structures, spec["deep"], self.under)
         self.bones = Surface(*(mesh for sid, mesh in self.deep))
         self.up = 1.0 if spec.get("from_below") else -1.0
-        self.sheets = []  # [(name, mesh)] laid so far
+        self.sheets = []
 
     def outward(self, points):
-        """Unit vectors out of the body at points."""
         at = self.grid.index(points).T
         d = np.stack([ndimage.map_coordinates(s, at, order=1, mode="nearest") for s in self.slope], axis=1)
         return d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
 
     def over(self, points, D):
-        """How far along the ways out `D` the skin lies over points: the source's own, and over its holes the closed
-        one."""
         closed, exact = (FAR - s.cast(points + FAR * D, -D, 2 * FAR) for s in (self.skin, self.exact))
         return np.where(closed - exact < HOLE, exact, closed - FIELD / 2)
 
     def under(self, V, least):
-        """Points of a structure drawn in along the way out of the body, those next to the skin most, until the
-        outermost lies `least` metres under it."""
         side = np.where(V[:, :1] > 0, -1.0, 1.0) * [1.0, 0.0, 0.0] + [0.0, 1.0, 1.0]
         P = V * side
         D = self.outward(P)
@@ -273,15 +227,13 @@ class Region:
         return V - (D * np.where(depth < DEEP, wanted - depth, 0)[:, None]) * side
 
     def find(self, point):
-        """A point of sheets.yaml in metres. A null coordinate is where the line along that axis first meets the bones,
-        or with `skin` after the three the skin; past their edge it is the nearest point of them."""
         surface = self.skin if point[3:] == ["skin"] else self.bones
         p = [None if v is None else v / 1000 for v in point[:3]]
         if None not in p:
             return np.array(p)
         axis = p.index(None)
         start, way = np.array([0.0 if v is None else v for v in p]), np.zeros(3)
-        way[axis] = (1.0, self.up, -1.0)[axis]  # from the right, from above or below, from the front
+        way[axis] = (1.0, self.up, -1.0)[axis]
         start[axis] = -2.0 * way[axis]
         hit = surface.tree.ray_cast(start, way)[0]
         if hit is not None:
@@ -291,25 +243,24 @@ class Region:
         return np.array(min(near, key=lambda n: n[3])[0])
 
     def lay(self, name, spec):
-        """One sheet: its closed mesh (V, F), of the right side or, on the midline, whole; and its measures."""
         ring, (across, along) = spec.get("ring", False), spec["net"]
         P = net([[self.find(p) for p in fibre] for fibre in spec["fibres"]], across, along, ring)
         if not ring:
             P = rounded(P, np.array(spec.get("rounded", (ROUNDED, ROUNDED))) / 1000)
         points, shape = P.reshape(-1, 3), (across, along)
         D = self.outward(points)
-        if "way" in spec:  # deep between bones the depth under the skin does not say where a sheet faces
+        if "way" in spec:
             D = np.tile(np.array(spec["way"], float) / np.linalg.norm(spec["way"]), (len(points), 1))
-        beside = spec.get("beside", ())  # sheets it runs through or next to, not over
+        beside = spec.get("beside", ())
         laid = [mesh for other, mesh in self.sheets if other not in beside]
         under = Surface(*(mesh for sid, mesh in self.deep if sid not in beside), *laid,
                         *(meshops.mirror_x(*mesh) for mesh in laid if mesh[0][:, 0].max() > -0.004))  # fmt: skip
-        skin = self.over(points, D)  # heights along the way out, from the net on
+        skin = self.over(points, D)
         if not np.isfinite(skin).all():
             raise ValueError(f"{name}: a fibre of catalog/sheets.yaml has no skin over it")
-        top = skin + PROUD  # a sheet laid before may stand out of the skin where there is little room
+        top = skin + PROUD
         floor = top - under.cast(points + top[:, None] * D, -D, 2 * FAR)
-        if spec.get("under_bone"):  # where a bone lies over it (the arch over temporalis): the channel beneath
+        if spec.get("under_bone"):
             roof, inside = under.channel(points, D, FAR)
             covered = roof < skin
             below = np.where(inside > 0, inside, -under.cast(points, -D, FAR))
@@ -318,14 +269,14 @@ class Region:
         low = np.where(np.isfinite(floor), floor, -FAR).reshape(shape) + GAP
         over = np.interp(np.linspace(0, 1, along), np.linspace(0, 1, len(spec["cover"])), spec["cover"]) / 1000
         full = thickness(spec, across, along, ring)
-        if "way" in spec:  # as thick as that square to itself, however it lies to its way
+        if "way" in spec:
             square = np.cross(np.gradient(P, axis=0), np.gradient(P, axis=1))
             slant = np.abs(square @ D[0]) / np.maximum(np.linalg.norm(square, axis=2), 1e-12)
             full = full / np.maximum(slant, 0.5)
         th = np.clip(skin.reshape(shape) - over - low, np.maximum(spec.get("least", LEAST) * full, RIM), full)
         high = skin.reshape(shape) - over - th
         at, share = np.linspace(0, 1, len(spec["depth"])), np.array([np.nan if v is None else v for v in spec["depth"]])
-        given = np.isnan(share)  # where the fibres' own points say how deep it lies
+        given = np.isnan(share)
         s = np.linspace(0, 1, along)
         free = np.interp(s, at, given) > 0.5
         share = np.interp(s, at[~given], share[~given]) if not given.all() else 0 * s
@@ -342,14 +293,14 @@ class Region:
         if spec.get("midline"):
             V, F = meshops.symmetrize_x(V, F)
         else:
-            V[:, 0] = np.minimum(V[:, 0], -0.0003)  # the two sides do not meet
+            V[:, 0] = np.minimum(V[:, 0], -0.0003)
         self.sheets.append((name, (V, F)))
         lengths, widths = (np.linalg.norm(np.diff(P, axis=a), axis=2).sum(axis=a) * 1000 for a in (1, 0))
         return (V, F), {"length": float(lengths.mean()), "width": [float(widths[k]) for k in (0, along // 2, -1)],
                         "thickness": float(th.max() * 1000)}  # fmt: skip
 
 
-_shared_skin = functools.cache(_skin_in)  # two regions of the foot look at the same box
+_shared_skin = functools.cache(_skin_in)
 
 
 @functools.cache
@@ -360,8 +311,6 @@ def region(name):
 
 
 def lay(structures, log=print):
-    """{structure id: (V, F)} of the structures with `generate: sheet`, on the male body's right side or whole on the
-    midline: every sheet of catalog/sheets.yaml, those of one structure together."""
     spec, wanted = load(), [s.id for s in structures if s.generate == "sheet"]
     if named := {s["structure"] for s in spec["sheets"]} ^ set(wanted):
         raise ValueError(f"catalog/sheets.yaml and the structures with `generate: sheet` differ: {sorted(named)}")

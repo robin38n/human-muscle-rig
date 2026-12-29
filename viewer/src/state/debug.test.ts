@@ -40,7 +40,7 @@ describe.skipIf(!meta)("the debug state", () => {
 
     it("goes back to the full model, and leaves the model alone when it names none", () => {
       const { v } = viewer(m, "lite");
-      v.setState({ highlight: ["sartorius_l"] }); // a part of a state: the model stays
+      v.setState({ highlight: ["sartorius_l"] });
       expect(v.figure.variant).toBe("lite");
       v.setState({ variant: "full", mode: "xray", opacity: 0.4 });
       expect(v.figure.variant).toBe("full");
@@ -74,9 +74,9 @@ describe.skipIf(!meta)("the debug state", () => {
     it("ends the comparison where a state names one model, and leaves it alone where it names none", () => {
       const { v } = viewer(m);
       v.setCompare(true);
-      v.setState({ highlight: ["sartorius_l"] }); // a part of a state: the display stays
+      v.setState({ highlight: ["sartorius_l"] });
       expect(v.compare).toBe(true);
-      v.setState({ variant: "lite" }); // a state from before the comparison
+      v.setState({ variant: "lite" });
       expect([v.compare, v.figure.variant]).toEqual([false, "lite"]);
       v.setState({ compare: true });
       expect([v.compare, v.figure.variant]).toEqual([true, "full"]);

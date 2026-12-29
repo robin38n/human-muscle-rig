@@ -4,8 +4,6 @@
   import type { Lang } from "../engine/meta";
   import { tip } from "./tip";
 
-  // Two rows of a three-column grid: the legs that bend to their held feet and the arms that bend to their held hands,
-  // each limb a switch R or L, open where its place is held (`can`); one that is not stays in the order and says why.
   let {
     lang,
     legs,

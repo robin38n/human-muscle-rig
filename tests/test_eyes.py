@@ -1,5 +1,3 @@
-"""The eyes (eyes.py) at the sizes catalog/sheets.yaml gives, and what lies round them."""
-
 import numpy as np
 import pytest
 
@@ -8,7 +6,6 @@ from pipeline.paths import build_of
 
 
 def _off(V):
-    """Signed distance of points to the eye."""
     return np.minimum(*eyes._distances(V.T))
 
 
@@ -41,7 +38,7 @@ def test_the_distance_to_the_eye_is_that_to_its_nearest_place():
     for off in (0.0, 0.001, 0.003):
         out = eyes.out_of(V, off)
         assert np.allclose(_off(out), off, atol=0.03 * off + 1e-6)
-        if off:  # moved no further than it had to
+        if off:
             assert np.linalg.norm(out - V, axis=1).max() < 1.1 * off
     inside = eyes.shape()["globe"][0] + np.array([[0.001, 0.0, 0.0], [0.0, 0.011, 0.002], [-0.004, 0.0, 0.0105]])
     assert (_off(inside) < 0).all() and np.allclose(_off(eyes.out_of(inside)), 0, atol=1e-5)
@@ -66,7 +63,7 @@ def test_what_lies_on_the_source_s_globe_is_drawn_in_to_this_one():
     assert np.allclose(drawn(eyes.FAR), centre + way * (size + eyes.FAR))
     steps = np.stack([drawn(off) for off in np.linspace(0, 1.2 * eyes.FAR, 60)])
     ahead = np.einsum("knj,nj->kn", np.diff(steps, axis=0), way)
-    assert (ahead > 0).all()  # what lies further out stays further out: no fold
+    assert (ahead > 0).all()
 
 
 built = pytest.mark.skipif(not (build_of("male") / "meshes.npz").exists(), reason="build the geometry first")
@@ -81,13 +78,13 @@ def test_both_eyes_are_built_as_mirror_images():
         there = {tuple(p) for p in np.round(V * [-1, 1, 1], 6)}
         assert there == {tuple(p) for p in np.round(V, 6)}, sid
     ((_, V, _),) = meshes["eyeball"]
-    assert V[:, 0].max() < 0  # the left one is its mirror image in the model
+    assert V[:, 0].max() < 0
 
 
 @built
 @pytest.mark.parametrize("sid", ["tarsal_plates", "orbicularis_oculi", "extraocular_muscles"])
 def test_nothing_of_the_lids_and_the_muscles_of_the_eye_lies_within_it(sid):
     ((_, V, F),) = lattice.load_meshes(build_of("male"))[sid]
-    assert _off(V).min() > -0.00015  # the eye's mesh has flat faces a tenth of a millimetre deep
+    assert _off(V).min() > -0.00015
     middle, area = V[F].mean(axis=1), meshops.face_areas(V, F)
     assert area[_off(middle) < -0.0005].sum() < 0.02 * area.sum()

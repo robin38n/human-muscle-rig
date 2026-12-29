@@ -1,9 +1,3 @@
-"""Fixtures for the runtime checks: what each renderer must show, and what the skinning must produce.
-
-Written to build/verify/ and read by the web viewer tools and the RealityKit checker, so three
-independent implementations are held to the pipeline's own reference.
-"""
-
 import json
 import math
 from concurrent.futures import ThreadPoolExecutor
@@ -14,12 +8,11 @@ from . import anchors, catalog, metadata, placing, pose, stretch, tables, trace
 from .paths import BUILD, RIG
 
 VERTICES_PER_LAYER = 400
-TOLERANCE = 0.0005  # metres
-ROLES = (*metadata.ROLES, "stretched")  # in order of precedence: a structure with several shows the first
+TOLERANCE = 0.0005
+ROLES = (*metadata.ROLES, "stretched")
 
 
 def sample_times(clip):
-    """Seconds at which the skinning checks compare a clip: those it lists as `check_at`, else its middle frame."""
     return clip.get("check_at") or [float(clip["times"][(len(clip["times"]) - 1) // 2])]
 
 
@@ -31,7 +24,6 @@ def _clip_pose(m, clip, time):
 
 
 def shot_pose(m, clips, motion, shot):
-    """Joint rotations and root translation a shot shows: a named pose, a clip at a time, or the rest pose."""
     if shot.get("pose"):
         return placing.place_pose(m, motion, shot["pose"])
     if shot.get("clip"):
@@ -42,7 +34,6 @@ def shot_pose(m, clips, motion, shot):
 
 
 def shot_setup(clips, motion, shot):
-    """Name of the equipment a shot shows: that of its pose or its clip, or None."""
     if shot.get("pose"):
         return anchors.pose_hold(motion, shot["pose"])[0]
     if shot.get("clip"):
@@ -51,7 +42,6 @@ def shot_setup(clips, motion, shot):
 
 
 def extent(P, setup):
-    """Corners (low, high) of the box round posed points (n, 3) and the props of a setup, {id: Prop}."""
     lo, hi = P.min(0), P.max(0)
     for prop in setup.values():
         low, high = prop.bounds()
@@ -60,7 +50,6 @@ def extent(P, setup):
 
 
 def highlight_cells(instances, highlight, mode, surfaces=None):
-    """Palette cells a shot paints: the chosen structures and, in the normal view, the fasciae that hide them."""
     groups, ids = highlight.get("groups", ()), highlight.get("structures", ())
     also = {base for g in catalog.groups() if g["id"] in groups for base in g.get("also", ())}
     chosen = [i for i in instances if i.structure.group in groups or i.structure.id in also or i.id in ids]
@@ -73,11 +62,6 @@ def highlight_cells(instances, highlight, mode, surfaces=None):
 
 
 def painted(cells, patches, cell_of, mode):
-    """`cells` and the patch cells that show them (docs/INTEGRATION.md "Patches"): in the normal view a patch shows
-    the highlight of its covering or a deep structure, in isolate and x-ray it copies its covering cell.
-
-    patches: [{cell, covering, deep}] of the metadata; cell_of: {structure id: cell}.
-    """
     cells = set(cells)
     out = set(cells)
     for p in patches:
@@ -88,19 +72,11 @@ def painted(cells, patches, cell_of, mode):
 
 
 def role_color(ramps, role, intensity=1.0):
-    """sRGB of a role at an intensity, from its `light` colour at 0 to its `full` one at 1 (docs/INTEGRATION.md
-    "Roles"), rounded half up as the viewer does."""
     light, full = ramps[role]["light"], ramps[role]["full"]
     return tuple(math.floor(a + (b - a) * intensity + 0.5) for a, b in zip(light, full))
 
 
 def role_paint(roles, ramps, patches, cell_of, surfaces):
-    """{cell: sRGB} of a shot's roles in the normal view (docs/INTEGRATION.md "Roles" and "Patches").
-
-    A structure shows its first role at its intensity, and the fasciae over it (`surfaces`, {id: [(cover, cell)]})
-    with it; a patch cell what its covering structure shows. roles: {role: {structure id: intensity}};
-    patches: [{cell, covering, deep}]; cell_of: {id: cell}.
-    """
     by_role = []
     for role in ROLES:
         cells = {}
@@ -120,22 +96,21 @@ def role_paint(roles, ramps, patches, cell_of, surfaces):
 
 
 def shots(release, motion=None, attachments=None):
-    """Every shot of rig/shots.yaml: `shots` on the full model, `lite` on the lighter one (normal view only)."""
     m, clips = release.rigged, release.clips
     spec = tables.read(RIG / "shots.yaml")
     motion = pose.Motion.of(m) if motion is None else motion
     width, height = spec["size"]
     names = {i.id for i in m.instances}
-    instances = m.instances + [i for i in release.lite.instances if i.id not in names]  # hands and feet
+    instances = m.instances + [i for i in release.lite.instances if i.id not in names]
     surfaces = catalog.surfaces([i.structure for i in instances])
     use = metadata.usage(instances, motion)
-    paths = dict(attachments) if attachments is not None else {}  # stretch paths, worked out on demand if not given
+    paths = dict(attachments) if attachments is not None else {}
     out = {"shots": [], "lite": []}
     for variant, shown in (("shots", m), ("lite", release.lite)):
         for shot in spec.get(variant, ()):
             if shot.get("pose") and shot.get("clip"):
                 raise ValueError(f"shot {shot['name']}: give a pose or a clip, not both")
-            if shot.get("pose") and shot["pose"] not in motion.public:  # the other renderers take it from the metadata
+            if shot.get("pose") and shot["pose"] not in motion.public:
                 raise ValueError(f"shot {shot['name']}: pose {shot['pose']} is not public")
             if variant == "lite" and shot.get("mode", "normal") != "normal":
                 raise ValueError(f"shot {shot['name']}: the lighter model has the normal view only")
@@ -155,8 +130,6 @@ def shots(release, motion=None, attachments=None):
 
 
 def _roles(shot, use, paths, m, clips, motion):
-    """{"roles": {role: {structure id: intensity}}} of a shot, or {}: what its pose or clip uses (`use`, as the
-    metadata exports it), and with `stretched` what the pose stretches, at how far beyond the threshold."""
     roles = {}
     if shot.get("use"):
         name = shot.get("pose") or shot.get("clip")
@@ -171,9 +144,7 @@ def _roles(shot, use, paths, m, clips, motion):
 
 
 def _shot(shot, shown, instances, m, clips, motion, width, height, surfaces=None):
-    """One shot of the model `shown`, placed as the rigged model `m` is."""
     cells = highlight_cells(instances, shot.get("highlight", {}), shot.get("mode", "normal"), surfaces)
-    # every renderer frames the same box: centre and height of the posed figure and its equipment, orthographic
     q, root = shot_pose(m, clips, motion, shot)
     matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, root))
     P = np.concatenate(
@@ -191,12 +162,11 @@ def _shot(shot, shown, instances, m, clips, motion, width, height, surfaces=None
         "mode": shot.get("mode", "normal"),
         "highlightCells": cells,
         "frame": {"center": np.round((lo + hi) / 2, 5).tolist(), "height": round(float(span) * 1.08, 5)},
-        **({"setup": setup} if setup else {}),  # its props are in `setups` of the metadata
+        **({"setup": setup} if setup else {}),
     }
 
 
 def reference(m, clips):
-    """Skinned vertex positions, and joint rotations at sampled clip times."""
     rng = np.random.default_rng(0)
     picks = {
         name: np.sort(rng.choice(len(layer.V), min(VERTICES_PER_LAYER, len(layer.V)), replace=False))
@@ -233,16 +203,13 @@ def reference(m, clips):
 
 
 def _turns(placed, given):
-    """Turn of the root (F, 4) that placement put on top of the given rotations (F, J, 4)."""
     return pose.qmul(placed[:, 0], pose.qconj(given[:, 0]))
 
 
-FLOOR = "floor"  # in place of an anchor: the vertices the floor rule sets down (`placing.floor_offset`)
+FLOOR = "floor"
 
 
 def _surface(skeleton, layers, anchor=None):
-    """Rest positions, joints and weights of the points an anchor rests with on a plane (`Anchor.surface`), or
-    without one of those the floor rule sets down."""
     own = []
     for layer in layers.values():
         if anchor is None:
@@ -258,21 +225,13 @@ def _surface(skeleton, layers, anchor=None):
 
 
 def write_holds(path, m, motion, clips):
-    """Where the holds put every held pose and clip frame, for the viewer's port of the placement.
-
-    Each entry has the rotations before placement (the root not yet turned), what holds it, and the result:
-    the turn on top of the root's rotation and the root translation; where legs reach (`reach`, joint names), the
-    rotations that the placement and the bent legs give as well (`placed`). Anchors that rest on a plane with their
-    surface, and `floor` where a placement falls back on the floor rule, come with the points they rest with.
-    """
     entries, regions = {"poses": {}, "clips": {}}, set()
 
     def needs(holds):
-        """Note the surfaces these holds (the metadata's form, in order of time) rest with."""
         for k, hold in enumerate(holds):
             regions.update(anchors.resting(hold, motion.anchors))
             if k == 0 and all(entry["kind"] == anchors.PIN for entry in hold.values()):
-                regions.add(FLOOR)  # no target to begin with: the floor rule places it
+                regions.add(FLOOR)
 
     for name in motion.poses:
         hold = anchors.pose_hold(motion, name)[1]
@@ -313,12 +272,10 @@ def write_holds(path, m, motion, clips):
 
 
 def reference_path(variant):
-    """The skinning reference of a variant's files."""
     return BUILD / "verify" / ("reference.json" if variant == "full" else f"reference-{variant}.json")
 
 
 def write(release, motion=None, attachments=None):
-    """The shots and the skinning references of what the files hold (build.Release) into build/verify/."""
     out = BUILD / "verify"
     out.mkdir(parents=True, exist_ok=True)
 

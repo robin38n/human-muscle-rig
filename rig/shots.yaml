@@ -1,25 +1,5 @@
-# Verification shots: rendered by the pipeline (Blender), the web viewer (three.js) and RealityKit.
-#
-# clip/time  pose taken from a clip at a time in seconds
-# pose       or a public pose of rig/motion/ by name; the web viewer and RealityKit take it from the metadata.
-#            Without clip and pose the figure stands in the rest pose.
-# view       camera direction: azimuth 0 looks at the figure's front, 90 at its left side, 180 at its back;
-#            elevation raises the camera. Both in degrees.
-# highlight  groups and/or structure ids painted in the highlight colour.
-# mode       normal | xray (highlighted soft tissue solid, the rest translucent) | isolate (only highlighted
-#            soft tissue shown). In the normal view a highlighted muscle also lights the fascia it lies under.
-#            Patches follow the rule of docs/INTEGRATION.md: in the normal view those of a highlighted covering
-#            or deep structure light up, in isolate and x-ray those of a highlighted covering.
-# use        true: the muscles the pose or clip uses (`use` in the metadata, rig/usage.yaml), each in its role's
-#            colour at its intensity. Normal view only; the highlight wins over a role.
-# stretched  true: also what the pose stretches, in the stretched colour at how far beyond the threshold.
-#
-# A pose or clip that names a `setup` is shown with its equipment, solid in its finishes (rig/finishes.yaml) in every
-# mode, and the picture is framed round figure and equipment together.
-
 size: [640, 760]
 highlight_color: [214, 48, 38]
-# each role from its light colour at intensity 0 to its full one at 1, as viewer/src/engine/roles.ts suggests
 role_colors:
   drives: {light: [255, 252, 135], full: [240, 100, 0]}
   assists: {light: [255, 252, 135], full: [250, 180, 80]}
@@ -27,7 +7,6 @@ role_colors:
   stretched: {light: [125, 180, 250], full: [44, 114, 194]}
 xray_opacity: 0.22
 shots:
-  # ---- rest pose
   - {name: rest_front, view: [0, 5]}
   - {name: rest_front_q, view: [35, 8]}
   - {name: rest_side, view: [90, 5]}
@@ -35,7 +14,6 @@ shots:
   - {name: rest_back, view: [180, 5]}
   - {name: stand_front_q, pose: stand, view: [35, 8]}
   - {name: stand_side, pose: stand, view: [90, 5]}
-  # ---- groups
   - {name: chest_abs_front_q, view: [20, 8], highlight: {groups: [chest, abs, obliques]}}
   - {name: arms_front_q, view: [40, 8], highlight: {groups: [shoulders, biceps, forearm_flexors]}}
   - {name: back_q, view: [150, 8], highlight: {groups: [lats, traps]}}
@@ -44,7 +22,6 @@ shots:
   - {name: legs_back_q, view: [160, 5], highlight: {groups: [glutes, hamstrings, calves]}}
   - {name: lower_back_q, view: [150, 8], highlight: {groups: [lower_back]}}
   - {name: side_groups, view: [90, 5], highlight: {groups: [neck, serratus, hip_abductors, peroneals]}}
-  # ---- clips
   - {name: crunch_side, clip: crunch, time: 1.4, view: [90, 8], highlight: {groups: [abs]}}
   - {name: crunch_quarter, clip: crunch, time: 1.4, view: [55, 30], highlight: {groups: [abs]}}
   - {name: sidebend_front, clip: side_bend, time: 2.2, view: [0, 5], highlight: {groups: [obliques]}}
@@ -52,7 +29,6 @@ shots:
   - {name: jack_air, clip: jumping_jack, time: 0.2, view: [25, 8], highlight: {groups: [shoulders]}}
   - {name: jack_out_front, clip: jumping_jack, time: 0.5, view: [0, 5], highlight: {groups: [shoulders, hip_abductors]}}
   - {name: jack_out_back, clip: jumping_jack, time: 0.5, view: [160, 8], highlight: {groups: [traps, glutes]}}
-  # ---- poses
   - {name: overhead_front_q, pose: arms_overhead, view: [35, 8]}
   - {name: overhead_back_q, pose: arms_overhead, view: [150, 8], highlight: {groups: [lats]}}
   - {name: t_pose_front, pose: t_pose, view: [0, 5], highlight: {groups: [chest]}}
@@ -65,62 +41,47 @@ shots:
   - {name: pancake_back_q, pose: pancake, view: [150, 30], highlight: {groups: [glutes, lower_back]}}
   - {name: lunge_side, pose: deep_lunge, view: [70, 8], highlight: {groups: [quads, glutes]}}
   - {name: lunge_back_q, pose: deep_lunge, view: [200, 10]}
-  # ---- x-ray
   - {name: xray_front_q, view: [35, 8], mode: xray, highlight: {groups: [obliques, deep_core, hip_flexors]}}
   - {name: xray_back_q, view: [145, 8], mode: xray, highlight: {groups: [lower_back, rotator_cuff, hip_rotators]}}
   - {name: xray_plain, view: [35, 8], mode: xray}
   - {name: xray_crunch, clip: crunch, time: 1.4, view: [55, 30], mode: xray, highlight: {groups: [abs]}}
   - {name: xray_lunge, pose: deep_lunge, view: [70, 8], mode: xray, highlight: {groups: [hip_flexors]}}
-  # ---- isolate
   - {name: isolate_front_q, view: [35, 8], mode: isolate, highlight: {groups: [abs, obliques, quads]}}
   - {name: isolate_back_q, view: [145, 8], mode: isolate, highlight: {groups: [hamstrings], structures: [quadratus_lumborum_r, quadratus_lumborum_l, deep_spinal_muscles_r, deep_spinal_muscles_l]}}
   - {name: isolate_split, pose: side_split, view: [0, 10], mode: isolate, highlight: {groups: [adductors]}}
-  # ---- on equipment (new shots go last, so that the contact sheets before them keep their three shots)
   - {name: chin_up_hang_q, pose: chin_up_hang, view: [35, 8], highlight: {groups: [lats, forearm_flexors, shoulders]}}
   - {name: chin_up_top_q, clip: chin_up, time: 1.7, view: [35, 8], highlight: {groups: [biceps, forearm_flexors, lats, chest]}}
   - {name: chin_up_top_back_q, clip: chin_up, time: 1.7, view: [150, 8], highlight: {groups: [lats, upper_back]}}
   - {name: doorway_stretch_q, pose: doorway_stretch, view: [300, 40], highlight: {groups: [chest, shoulders]}}
-  # ---- on the floor, held on the hands and the balls of the feet
   - {name: plank_side, pose: plank, view: [90, 5], highlight: {groups: [shoulders, triceps, quads]}}
   - {name: push_up_bottom_q, clip: push_up, time: 2.0, view: [35, 12], highlight: {groups: [chest, triceps, shoulders]}}
   - {name: push_up_bottom_back_q, clip: push_up, time: 2.0, view: [150, 30], highlight: {groups: [triceps]}}
-  # ---- arms overhead with the elbows bent
   - {name: overhead_elbows_bent_q, pose: overhead_elbows_bent, view: [35, 8], highlight: {groups: [shoulders, triceps]}}
   - {name: overhead_triceps_stretch_side, pose: overhead_triceps_stretch, view: [300, 10], highlight: {groups: [triceps]}}
-  # ---- held at the knee, the back and the flat feet, on the floor and against a wall
   - {name: half_kneeling_side, pose: half_kneeling_stretch, view: [90, 5], highlight: {groups: [hip_flexors], structures: [rectus_femoris_l]}}
   - {name: wall_sit_side, pose: wall_sit, view: [90, 5], highlight: {groups: [quads, glutes]}}
   - {name: wall_sit_q, pose: wall_sit, view: [35, 10]}
   - {name: glute_bridge_side, pose: glute_bridge, view: [90, 8], highlight: {groups: [glutes, hamstrings]}}
-  # ---- freestanding handstand push-up: top, halfway down and bottom a little from the chest side, where the
-  #      triceps face; from behind in x-ray, because from there the trunk hides them
   - {name: handstand_push_up_top_side, clip: handstand_push_up, time: 0.2, view: [75, 5], highlight: {groups: [triceps]}}
   - {name: handstand_push_up_half_side, clip: handstand_push_up, time: 1.4, view: [75, 5], highlight: {groups: [triceps]}}
   - {name: handstand_push_up_bottom_side, clip: handstand_push_up, time: 2.55, view: [75, 5], highlight: {groups: [triceps]}}
   - {name: handstand_push_up_bottom_back_q, clip: handstand_push_up, time: 2.55, view: [120, 20], mode: xray, highlight: {groups: [triceps]}}
-  # ---- in use: the muscles the pose or clip uses, by role and intensity; the deep lunge with its stretch
   - {name: push_up_bottom_use_q, clip: push_up, time: 2.0, view: [35, 12], use: true}
   - {name: handstand_push_up_bottom_use_side, clip: handstand_push_up, time: 2.55, view: [75, 5], use: true}
   - {name: deep_lunge_use_side, pose: deep_lunge, view: [70, 8], use: true, stretched: true}
-  # ---- the squat: feet planted turned out, knees over the feet
   - {name: squat_bottom_side, pose: squat_bottom, view: [90, 5], highlight: {groups: [quads, glutes]}}
   - {name: squat_bottom_front, pose: squat_bottom, view: [0, 5]}
-  # ---- the pike: palms and balls of the feet on the floor, the arms reaching the palms
   - {name: pike_side, pose: pike, view: [90, 5], highlight: {groups: [shoulders, triceps]}}
   - {name: pike_front_q, pose: pike, view: [20, 10]}
-  # ---- the pike push-up: the palms and the balls pinned, the head down between the hands
   - {name: pike_push_up_bottom_side, clip: pike_push_up, time: 2.0, view: [90, 5], highlight: {groups: [shoulders, triceps]}}
   - {name: pike_push_up_half_q, clip: pike_push_up, time: 1.1, view: [35, 12], highlight: {groups: [shoulders, triceps]}}
   - {name: pike_push_up_bottom_back_q, clip: pike_push_up, time: 2.0, view: [150, 20], highlight: {groups: [triceps, upper_back]}}
-  # ---- on the rings: hanging, and supported with the rings leaning off their straps beside the forearms
   - {name: ring_hang_q, pose: ring_hang, view: [145, 8], highlight: {groups: [lats, forearm_flexors, shoulders]}}
   - {name: ring_support_q, pose: ring_support, view: [35, 8], highlight: {groups: [chest, shoulders]}}
 
-# The lighter model (ADR 13.1): normal view only, framed round its own surface, placed as the full model.
 lite:
   - {name: lite_rest_front, view: [0, 5]}
   - {name: lite_rest_back, view: [180, 5]}
-  # only the patches show: the iliopsoas has no surface of its own here
   - {name: lite_iliopsoas_front_q, view: [20, 8], highlight: {structures: [iliacus_r, iliacus_l, psoas_major_r, psoas_major_l]}}
   - {name: lite_pancake_back_q, pose: pancake, view: [150, 30], highlight: {groups: [lower_back, hip_rotators]}}
   - {name: lite_chin_up_hang_q, pose: chin_up_hang, view: [35, 8], highlight: {groups: [lats, forearm_flexors, shoulders]}}

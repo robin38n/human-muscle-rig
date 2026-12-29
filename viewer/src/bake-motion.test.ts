@@ -5,7 +5,6 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it, onTestFinished } from "vitest";
 
-// tools/bake-motion.mjs in a repository of its own, with a uv that makes its --out folder and is then killed.
 const tools = fileURLToPath(new URL("../../tools", import.meta.url));
 const uv = `#!/bin/sh
 while [ "$1" != --out ]; do shift; done

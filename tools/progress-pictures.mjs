@@ -1,10 +1,3 @@
-// The before-and-after pictures of docs/progress/: the model in the same poses and from the same cameras, a column for
-// each state it was in. docs/progress/<topic>.json says what the rows show, the picture is <topic>.jpg beside it.
-// Usage: node tools/progress-pictures.mjs <topic> "<state>" [--of <checkout>]
-//   <state>  the column to draw, one of the file's `states`
-//   --of     the checkout whose built model it shows, else this one: for the state before a change a worktree of the
-//            commit before it
-// Each run keeps its views in .cache/progress/<topic>/ and lays out the columns that are there.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -19,28 +12,21 @@ if (!topic || !state) {
   process.exit(64);
 }
 
-// A row: `label`, over it; `body`, male if left out; what the figure does: `pose`, or `clip` and `time` in seconds, or
-// `angles` as in a motion file with the `root`'s place; `layers`, those shown, else what the viewer shows at first;
-// `highlight`, structure ids; `shading`, "fine" for the viewer's own shade instead of the baked one; `view`, azimuth and
-// elevation in degrees, and `center` and `height` in metres. Any of them may say it for each state by its name:
-// { "before": ..., "after": ... }.
 const folder = join(root, "docs/progress");
 const { states, rows } = JSON.parse(readFileSync(join(folder, `${topic}.json`), "utf8"));
 if (!states.includes(state)) throw new Error(`${topic}.json has the states ${states.join(", ")}, not ${state}`);
 const bodyOf = (row) => row.body ?? "male";
 const inState = (row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value?.[state] ?? value]));
 
-const TILE = 520; // pixels, a view's width and height
-const BYTES = 400e3; // the most a picture has
+const TILE = 520;
+const BYTES = 400e3;
 const views = join(root, ".cache/progress", topic);
 const viewOf = (column, row) => join(views, `${states.indexOf(column)}-${row}.png`);
 mkdirSync(views, { recursive: true });
 
-// the checkout's own moves beside the examples, never a library it links (read when the viewer is built)
 process.env.VIEWER_LIBRARY = ["motion", "motion/female"].map((moves) => join(checkout, moves)).join(delimiter);
 const { drawn, openViewer } = await import(pathToFileURL(join(checkout, "tools/viewer-session.mjs")).href);
 
-// Shows a row in the viewer; the layers it asks for that this model does not have.
 async function show({ pose, clip, time, angles, root, layers, highlight, shading, view, center, height }) {
   const { hmr } = window;
   window.first ??= hmr.state().layers;

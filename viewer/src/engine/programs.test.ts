@@ -6,7 +6,6 @@ import { meta } from "../state/harness";
 import type { Variant } from "./meta";
 import { type ModelLayer, addBeside, loadBeside, loadModel, sampleLayer } from "./model";
 
-// What three.js tells programs apart by, of a mesh the viewer draws: one more of these is one more program.
 const kind = ({ geometry, material }: THREE.SkinnedMesh) => {
   const { type, side, transparent, alphaTest, map } = material as THREE.MeshStandardMaterial;
   return {
@@ -31,7 +30,7 @@ describe.skipIf(!meta)("the programs made while the model is on its way", () => 
     async (file, variant) => {
       vi.stubGlobal("self", globalThis);
       vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1, close() {} }));
-      const { fetch } = globalThis; // for the palette's picture, which lies in the file
+      const { fetch } = globalThis;
       const read = async (url: string) => new Response(readFileSync(new URL(basename(url), dist)));
       vi.stubGlobal("fetch", (url: string) => (url.startsWith("http") ? read(url) : fetch(url)));
       const palettes = [new THREE.Texture(), new THREE.Texture()] as const;

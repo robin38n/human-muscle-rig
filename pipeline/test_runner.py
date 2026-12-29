@@ -1,5 +1,3 @@
-"""`pipeline test`: pytest on every test file, each in a process of its own, as many at a time as `_at_once` says."""
-
 import json
 import math
 import os
@@ -16,8 +14,6 @@ TIMES = BUILD / "timing" / "test.json"
 
 
 def _every():
-    """Every test file, the one that took longest the last time first, so that none is left to run alone at the end;
-    before all of them those not timed yet, the largest first."""
     try:
         took = {row["step"]: row["wall"] for row in json.loads(TIMES.read_text())["steps"]}
     except (OSError, ValueError):
@@ -27,12 +23,10 @@ def _every():
 
 
 def _at_once():
-    """How many files run at a time: PIPELINE_JOBS, or three quarters of the cores."""
     return parallel.jobs() if os.environ.get("PIPELINE_JOBS") else max(1, (os.cpu_count() or 2) * 3 // 4)
 
 
 def run(paths=(), log=print):
-    """Run pytest on each of `paths` (files or tests; default: every test file)."""
     every = not paths
     paths = paths or _every()
 

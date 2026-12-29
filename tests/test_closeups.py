@@ -1,5 +1,3 @@
-"""The close-view review (ADR 23): the camera range, the frames and views it renders."""
-
 import json
 
 import numpy as np
@@ -64,9 +62,9 @@ def test_every_public_pose_and_each_clips_keys_check_at_and_deepest_frame_once(r
         deepest = int(closeups._turned(q, q[0]).sum(1).argmax())
         for f in [min(round(t * pose.FPS), len(q) - 1) for t in [key[0] for key in spec["keys"]]
                   + list(spec.get("check_at") or ())] + [deepest]:  # fmt: skip
-            assert any(closeups._turned(q[f], q[k]).max() < 1e-4 for k in frames), (clip["name"], f)  # or one alike
+            assert any(closeups._turned(q[f], q[k]).max() < 1e-4 for k in frames), (clip["name"], f)
         if clip["loop"]:
-            assert len(q) - 1 not in frames  # a loop's last frame is its first
+            assert len(q) - 1 not in frames
 
 
 def test_the_views_aim_at_the_upper_and_lower_half_and_show_every_colouring(rigged):

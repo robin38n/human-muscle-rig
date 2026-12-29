@@ -1,9 +1,3 @@
-// Sync the built models, the metadata and the notice of every built body into viewer/public/model/ (served and bundled
-// by Vite), with a list of the bodies the viewer reads first, and the library into viewer/public/library/: every motion
-// file (*.json) of the folders `libraryFolders` gives, those written on another body than the male one in a folder of its
-// name, each with the baked frames of its clips that lie beside it (`bakedBeside`), and each folder with an index the
-// viewer reads when it starts. A folder that is missing adds nothing; so does a body other than the one asked for that
-// is not wholly built.
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, delimiter, dirname, extname, join, relative, resolve } from "node:path";
@@ -61,8 +55,6 @@ function pruneDir(dir, keep) {
   }
 }
 
-// The pictures of shots no longer in `names` that viewer-shots.mjs made in `dir`, known by the stamp it writes beside
-// each, a sha256: files it did not make stay, whatever folder --out names.
 export function pruneShots(dir, names) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const shot = entry.isFile() && entry.name.endsWith(".key") && entry.name.slice(0, -".key".length);
@@ -86,9 +78,6 @@ export function syncDir(srcDir, dstDir) {
   pruneDir(dstDir, keep);
 }
 
-// The folders whose motion files the viewer bundles: those VIEWER_LIBRARY names (separated as PATH is), else a library
-// of one's own in every body's build/<body>/library/, else the repository's. A viewer to `publish` takes the repository's
-// anyhow, for each body it shows those made for its skeleton (`skeletons`, by body).
 export function libraryFolders({ publish = false, skeletons } = {}) {
   const named = process.env.VIEWER_LIBRARY?.split(delimiter).filter(Boolean);
   if (named) return named.map((f) => resolve(root, f));
@@ -106,16 +95,11 @@ const keyOf = (folder) => {
   return existsSync(key) ? readFileSync(key, "utf8").trim() : null;
 };
 
-// The first of these folders whose frames were baked on this skeleton.
 export const bakedOn = (skeleton, folders) => folders.find((folder) => keyOf(folder) === skeleton);
 
-// Whether the viewer lists what these folders hold among the examples, in one list: the repository's own files. Those of
-// a library keep a row each.
 export const flatOf = (folders) =>
   folders.every((folder) => BODIES.some((id) => [motionOf(id), motionOf(id, true)].includes(folder)));
 
-// The clips of a motion file whose frames lie baked beside it (tools/bake-motion.mjs), by name: none where they were
-// baked on another skeleton than the model shown, for the viewer then places them itself.
 export function bakedBeside(folder, file, skeleton) {
   const [frames, key] = [join(folder, basename(file, ".json")), keyOf(folder)];
   if (!existsSync(frames) || !key) return [];
@@ -129,18 +113,13 @@ export function bakedBeside(folder, file, skeleton) {
     .sort();
 }
 
-// What the viewer loads of a body, by its metadata: the compressed models, the metadata itself, the notice, the examples
-// and the equipment, and, but for a viewer to `publish`, the models as they are, which only the tools ask for (?glb=).
 export function servedFiles(meta, name, { publish = false } = {}) {
   const files = [meta.files.glbMeshopt, `${name}.json`, meta.files.notice];
-  // the lighter model, when the metadata has one (its USDZ is not for the web)
   const lite = meta.variants?.lite?.files;
   if (lite) files.push(lite.glbMeshopt);
   if (meta.face) files.push(meta.face.files.glbMeshopt);
   if (!publish) files.push(meta.files.glb, ...(lite ? [lite.glb] : []));
-  // the examples as a motion file: what a file opened in the viewer builds on, and the legs of the examples that reach
   if (meta.files.motion) files.push(meta.files.motion);
-  // the equipment: one GLB per setup, at the names the metadata gives
   files.push(...Object.values(meta.setups).map(({ files: setup }) => setup.glb));
   return files;
 }
@@ -162,7 +141,7 @@ export function syncAssets({ publish = false } = {}) {
       process.exit(1);
     };
     if (!existsSync(join(root, dist, `${name}.json`))) {
-      if (id === body) missing(`${name}.json`); // the body asked for; another one is shown where it is built
+      if (id === body) missing(`${name}.json`);
       continue;
     }
     const meta = JSON.parse(readFileSync(join(root, dist, `${name}.json`), "utf8"));
@@ -203,8 +182,7 @@ export function syncAssets({ publish = false } = {}) {
     for (const file of files.sort()) {
       const id = bodyOf(join(folder, file));
       const taken = shelved.get(id);
-      if (!taken) continue; // a body this viewer has no model of
-      // a name another folder took gets a number
+      if (!taken) continue;
       let name = file;
       for (let k = 2; taken.includes(name); k++) name = `${basename(file, ".json")}-${k}.json`;
       const dst = join(shelfOf(id), name);

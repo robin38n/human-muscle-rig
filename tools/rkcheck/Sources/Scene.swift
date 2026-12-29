@@ -1,4 +1,3 @@
-// Offscreen RealityKit scene: loaded USDZ, camera, lights, animation slicing, PNG output.
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -27,9 +26,7 @@ struct RKError: Error, CustomStringConvertible {
     private let timeline: AnimationResource?
     private var clips: [String: AnimationResource] = [:]
     private var controller: AnimationPlaybackController?
-    /// Second instance of the rig (same mesh) for the x-ray veil.
     private var veil: ModelEntity?
-    /// The equipment of every setup, loaded from its own file and hidden until a shot shows it.
     private(set) var setups: [String: Entity] = [:]
 
     init(usdz: String, meta: Metadata, size: [Int]) throws {
@@ -67,21 +64,17 @@ struct RKError: Error, CustomStringConvertible {
         renderer.cameraSettings.isToneMappingEnabled = false
     }
 
-    /// The skeletal timeline: the rig also lists "scene"/"subtree" group wrappers around it.
     static func timeline(of rig: ModelEntity) -> AnimationResource? {
         rig.availableAnimations.first { $0.definition is SampledAnimation<JointTransforms> }
     }
 
     static func collect(_ e: Entity) -> [Entity] { [e] + e.children.flatMap(collect) }
 
-    // MARK: lighting
-
-    /// Soft sky/ground gradient as image-based light so no side of the figure is black.
     private func setUpLighting() throws {
         let w = 128, h = 64
         var px = [UInt8](repeating: 255, count: w * h * 4)
         for y in 0..<h {
-            let t = Double(y) / Double(h - 1)  // 0 = zenith, 1 = nadir
+            let t = Double(y) / Double(h - 1)
             let v = UInt8((235 - 105 * t).rounded())
             for x in 0..<w { for c in 0..<3 { px[(y * w + x) * 4 + c] = v } }
         }
@@ -92,9 +85,6 @@ struct RKError: Error, CustomStringConvertible {
         keyLight.light.intensity = 1000
     }
 
-    // MARK: camera
-
-    /// Orthographic camera whose vertical extent is `frame.height`; key light sits upper-left of the camera.
     func placeCamera(_ shot: Shots.Shot) {
         let az = Float(shot.view.azimuth) * .pi / 180, el = Float(shot.view.elevation) * .pi / 180
         let center = SIMD3<Float>(shot.frame.center)
@@ -113,21 +103,17 @@ struct RKError: Error, CustomStringConvertible {
         keyLight.look(at: center, from: center + 3 * dir + 2 * up - 2 * right, relativeTo: nil)
     }
 
-    // MARK: pose
-
-    /// Leaves the rig at `time` seconds into `clip`, or in the rest pose when `clip` is nil.
     func pose(clip: Metadata.Clip?, time: Double) throws {
         if let running = controller {
             running.stop()
             controller = nil
-            try renderer.update(0)  // the stop is only applied on the next tick; resetting before it gets overwritten
+            try renderer.update(0)
         }
         rig.jointTransforms = restTransforms
         guard let clip else { return }
         try play(try slice(clip), time: time)
     }
 
-    /// Leaves the rig in a static pose of the metadata, set directly on the joints.
     func pose(named name: String) throws {
         guard let target = meta.poses[name] else { throw RKError("unknown pose \(name)") }
         try pose(clip: nil, time: 0)
@@ -139,7 +125,6 @@ struct RKError: Error, CustomStringConvertible {
         rig.jointTransforms = transforms
     }
 
-    /// Plays any animation resource on the rig and advances it to `time`.
     func play(_ resource: AnimationResource, time: Double) throws {
         if let running = controller {
             running.stop()
@@ -147,7 +132,7 @@ struct RKError: Error, CustomStringConvertible {
             rig.jointTransforms = restTransforms
         }
         controller = rig.playAnimation(resource, transitionDuration: 0, startsPaused: false)
-        try renderer.update(0)  // first tick only starts the clock
+        try renderer.update(0)
         try renderFrame(deltaTime: time)
     }
 
@@ -162,14 +147,10 @@ struct RKError: Error, CustomStringConvertible {
         return resource
     }
 
-    /// Shows the props of one setup, or none when `name` is nil.
     func showSetup(_ name: String?) {
         for (id, entity) in setups { entity.isEnabled = id == name }
     }
 
-    // MARK: veil
-
-    /// Shows the veil with these materials, or hides it when nil.
     func setVeil(_ materials: [any Material]?) {
         guard let materials else { veil?.isEnabled = false; return }
         if veil == nil {
@@ -181,8 +162,6 @@ struct RKError: Error, CustomStringConvertible {
         veil?.isEnabled = true
     }
 
-    // MARK: render
-
     private func renderFrame(deltaTime: TimeInterval) throws {
         let done = DispatchSemaphore(value: 0)
         let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: target))
@@ -190,9 +169,8 @@ struct RKError: Error, CustomStringConvertible {
         guard done.wait(timeout: .now() + 30) == .success else { throw RKError("render timeout") }
     }
 
-    /// Renders the current state; returns RGBA8 pixels (sRGB).
     func renderPixels() throws -> [UInt8] {
-        if let veil, veil.isEnabled { veil.jointTransforms = rig.jointTransforms }  // the veil follows the pose
+        if let veil, veil.isEnabled { veil.jointTransforms = rig.jointTransforms }
         try renderFrame(deltaTime: 0)
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         target.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)

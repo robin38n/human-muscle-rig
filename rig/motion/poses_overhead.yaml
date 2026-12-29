@@ -1,13 +1,11 @@
-# Poses with the arms overhead and the elbows bent (see poses.yaml for how a pose is written).
-
 poses:
-  overhead_elbows_bent:             # as at the bottom of a handstand push-up, standing: the hands behind the head
+  overhead_elbows_bent:
     public: true
     spine: {flexion: [0, 0, -2, -3, -3]}
     neck: {flexion: [2, 2, 1]}
     upper_arm: {flexion: 155}
     forearm: {flexion: 90}
-  overhead_triceps_stretch:         # one arm straight up, the elbow fully bent, the hand behind the head
+  overhead_triceps_stretch:
     public: true
     hang: [upper_arm_l]
     spine: {flexion: [0, 0, -2, -3, -3]}

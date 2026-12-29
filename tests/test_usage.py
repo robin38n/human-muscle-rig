@@ -1,5 +1,3 @@
-"""What the example poses and clips use (rig/usage.yaml, ADR 63), its intensity, and how a shot paints it."""
-
 import json
 from types import SimpleNamespace
 
@@ -34,10 +32,9 @@ def test_names_stand_for_groups_structures_and_one_side(tmp_path):
     poses, clips = usage(tmp_path, {"lunge": {"drives": ["quads_r"], "assists": {"tensor_fasciae_latae": 0.65}}})
     assert poses["lunge"] == {
         "drives": {"vastus_lateralis_r": 0.8, "rectus_femoris_r": 0.8},
-        "assists": {"tensor_fasciae_latae_r": 0.65, "tensor_fasciae_latae_l": 0.65},  # catalog order, both sides
+        "assists": {"tensor_fasciae_latae_r": 0.65, "tensor_fasciae_latae_l": 0.65},
     }
     assert clips == {}
-    # `also` of a group: rectus femoris and tensor fasciae latae count as hip flexors
     poses, _ = usage(tmp_path, {"lunge": {"holds": ["hip_flexors_l"]}})
     assert poses["lunge"] == {"holds": {"rectus_femoris_l": 0.3, "tensor_fasciae_latae_l": 0.3}}
 
@@ -75,15 +72,13 @@ def test_the_intensity_of_a_stretch_runs_from_the_threshold_to_full():
     assert stretch.intensity(stretch.FULL) == stretch.intensity(1.6) == 1
 
 
-# ---- the colours a shot paints
-
 RAMPS = yaml.safe_load(open(RIG / "shots.yaml", encoding="utf-8"))["role_colors"]
 
 
 def test_a_role_runs_from_its_light_colour_to_its_full_one():
     assert fixtures.role_color(RAMPS, "drives", 1) == tuple(RAMPS["drives"]["full"])
     assert fixtures.role_color(RAMPS, "holds", 0) == tuple(RAMPS["holds"]["light"])
-    assert fixtures.role_color({"r": {"light": [0, 0, 0], "full": [3, 5, 255]}}, "r", 0.5) == (2, 3, 128)  # half up
+    assert fixtures.role_color({"r": {"light": [0, 0, 0], "full": [3, 5, 255]}}, "r", 0.5) == (2, 3, 128)
 
 
 def test_a_shot_paints_the_first_role_its_fasciae_and_patches_as_what_covers_them():
@@ -94,14 +89,12 @@ def test_a_shot_paints_the_first_role_its_fasciae_and_patches_as_what_covers_the
     paint = fixtures.role_paint(roles, RAMPS, patches, cell_of, surfaces)
     color = lambda role, t: fixtures.role_color(RAMPS, role, t)  # noqa: E731
     assert paint[1] == color("assists", 0.2)
-    assert paint[2] == color("assists", 0.9)  # its first role
+    assert paint[2] == color("assists", 0.9)
     assert paint[3] == color("holds", 1.0)
-    assert paint[9] == color("assists", 0.2)  # over a and c: the first role, at the most intensity it has there
+    assert paint[9] == color("assists", 0.2)
     assert paint[20] == paint[1]
-    assert 21 not in paint  # over one that has a role, on one that has none
+    assert 21 not in paint
 
-
-# ---- the built model
 
 built = pytest.mark.skipif(not META.exists(), reason="build the model first")
 

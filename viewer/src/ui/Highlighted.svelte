@@ -7,18 +7,13 @@
   import type { Viewer } from "../state.svelte";
   import { tip } from "./tip";
 
-  // What is highlighted, as chips whose name opens the menu of theirs and whose cross takes it away, with what can be done
-  // with all of it, and under it what was taken away from the figure: a tray under Anatomy's list, so that picking a row
-  // never moves the list; with `line` (a phone) a line over the figure of what is highlighted, the last picked first, as
-  // it names what was tapped.
   let { viewer, line = false }: { viewer: Viewer; line?: boolean } = $props();
   const lang = $derived(viewer.lang);
   const meta = $derived(viewer.figure.meta);
   const views = $derived(groupViews(meta, shownOn(meta, viewer.figure.shown, viewer.figure.head)));
   const selection = $derived(chipLabels(meta, views, viewer.highlight, lang));
-  const away = $derived(viewer.solidOnly ? [] : chipLabels(meta, views, viewer.hidden, lang)); // the full model's alone
+  const away = $derived(viewer.solidOnly ? [] : chipLabels(meta, views, viewer.hidden, lang));
 
-  // the menu of a chip's structures (ui/StageMenu.svelte), or, open already, no longer
   function ask(from: HTMLElement, { cells, name }: ChipLabel) {
     const { left: x, bottom: y } = from.getBoundingClientRect();
     viewer.asked = viewer.asked ? null : { cells, name, from, x, y };

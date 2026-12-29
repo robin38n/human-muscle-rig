@@ -1,4 +1,3 @@
-// Decodable views of the three JSON inputs. Only the fields rkcheck needs.
 import Foundation
 
 struct Metadata: Decodable {
@@ -13,28 +12,24 @@ struct Metadata: Decodable {
         let usdPrim: String
         let defaultColor: [Int]
         let cells: [Int]
-        let moreCells: [[Int]]?  // further ranges, each first and last
+        let moreCells: [[Int]]?
 
-        /// Every cell of the layer's ranges.
         var allCells: Set<Int> { Set(([cells] + (moreCells ?? [])).flatMap { Array($0[0]...$0[1]) }) }
     }
     struct Structure: Decodable {
         let id: String
         let cell: Int
-        let defaultColor: [Int]?  // where it is not its layer's
-        let surface: [String]?  // the fasciae it lies under, which take its highlight or role in the normal view
+        let defaultColor: [Int]?
+        let surface: [String]?
     }
-    /// Where `deep` structures show through the surface of the `covering` one, in the cell `cell`
-    /// (docs/INTEGRATION.md "Patches").
     struct Patch: Decodable {
         let cell: Int
         let covering: String
         let deep: [String]
     }
-    /// The lighter model: one part, double-sided, normal view only.
     struct Lite: Decodable {
         struct Files: Decodable {
-            let usdzNoClips: String?  // the USDZ without the examples' timeline
+            let usdzNoClips: String?
         }
         struct Layer: Decodable {
             let id: String
@@ -46,11 +41,10 @@ struct Metadata: Decodable {
         let doubleSided: Bool
     }
     struct Variants: Decodable { let lite: Lite? }
-    /// `motion`: the examples as a motion file, beside the metadata.
     struct Files: Decodable { let motion: String }
     struct Joint: Decodable {
         let name, path: String
-        let dof: [String: [Float]]  // the axis of each named rotation
+        let dof: [String: [Float]]
     }
     struct Clip: Decodable {
         let name: String
@@ -63,7 +57,6 @@ struct Metadata: Decodable {
         let setup: String?
         let holds: [TimedHold]?
     }
-    /// A static pose: rotations (x, y, z, w) of the joints that leave the rest pose, by joint name.
     struct Pose: Decodable {
         let rootTranslation: [Float]
         let rotations: [String: [Float]]
@@ -73,30 +66,27 @@ struct Metadata: Decodable {
     struct Anchor: Decodable {
         let joint: String?
         let offset: [Float]?
-        let along, back: [Float]?  // a hand's place on a bar or a ring (Rings.swift)
+        let along, back: [Float]?
     }
-    /// Equipment: the props as a USDZ (path relative to the metadata) and as the pipeline describes them.
     struct Setup: Decodable {
         struct Files: Decodable { let usdz: String }
         struct Prop: Decodable {
             let id, kind: String
             let at: [Float]
-            let size: [Float]?  // a box
-            let axis: String?  // a cylinder
+            let size: [Float]?
+            let axis: String?
             let radius, length: Float?
-            let strap, tube: Float?  // a ring, hanging from `at`
-            let anchor: String?  // a band, from `at` to this anchor's point
+            let strap, tube: Float?
+            let anchor: String?
             let longest: Float?
-            let finish: String?  // what it is made of: a key of `finishes`
+            let finish: String?
 
-            /// Half the extent along x, y and z.
             var half: SIMD3<Float> {
                 if let size { return SIMD3<Float>(size) / 2 }
                 var h = SIMD3<Float>(repeating: radius ?? 0)
                 h[["x": 0, "y": 1, "z": 2][axis ?? "x"] ?? 0] = (length ?? 0) / 2
                 return h
             }
-            /// The corners of the box round it; a ring's as it hangs, its strap `Ring.strapWidth` wide; a band's at `at`.
             var bounds: (low: SIMD3<Float>, high: SIMD3<Float>) {
                 let at = SIMD3<Float>(self.at)
                 if kind == "band" { return (at, at) }
@@ -125,7 +115,6 @@ struct Metadata: Decodable {
     func layer(ofCell cell: Int) -> Layer? {
         layers.first { layer in ([layer.cells] + (layer.moreCells ?? [])).contains { $0[0] <= cell && cell <= $0[1] } }
     }
-    /// The default colour of a cell: its structure's own, else its layer's.
     func color(ofCell cell: Int) -> [Int]? {
         structures.first { $0.cell == cell }?.defaultColor ?? layer(ofCell: cell)?.defaultColor
     }
@@ -144,10 +133,9 @@ struct Shots: Decodable {
         let mode: String
         let highlightCells: [Int]
         let frame: Frame
-        let setup: String?  // the equipment the shot shows
-        let roles: [String: [String: Double]]?  // structure ids with their intensity, by role (normal view)
+        let setup: String?
+        let roles: [String: [String: Double]]?
     }
-    /// A role's colour at intensity 0 and at 1.
     struct Ramp: Decodable { let light, full: [Int] }
     let size: [Int]
     let highlightColor: [Int]

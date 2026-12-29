@@ -1,5 +1,3 @@
-"""The checks outside Python (runtime.py): what keeps each of them, and the files they read."""
-
 import json
 import os
 import re
@@ -42,12 +40,11 @@ def test_runtime_rk_files_outputs_and_thread_aside_isolation(monkeypatch, tmp_pa
     lines = []
     assert runtime._run_subtasks([task], lines.append) and runtime._run_subtasks([task], lines.append)
     assert ran == ["rk"] and lines == ["ok rk [cached]"]
-    pngs[0].unlink()  # a file it wrote is gone: made anew
+    pngs[0].unlink()
     assert runtime._run_subtasks([task], lines.append) and ran == ["rk", "rk"]
 
-    # Worker threads inside _run_subtasks must stay hidden from an outer trace.recording() when called inside aside()
     with trace.recording() as used:
-        used.told = True  # ignore modules imported before the recording opened
+        used.told = True
         with trace.aside():
             ok = runtime._run_subtasks(
                 [("t1", ["cmd1"], ("k1",), [rk_json]), ("t2", ["cmd2"], ("k2",), [rk_json])],
@@ -87,8 +84,6 @@ def test_a_library_the_viewer_bundles_takes_no_part_in_its_shots_and_skin_checks
 
 
 def test_the_skin_checks_are_kept_by_all_they_run_of_the_viewer():
-    """Node runs model.ts and what that imports but for types: a file that ENGINE does not name could change and leave
-    the checks standing."""
     runs, new = set(), {"./model"}
     while new:
         runs |= new
@@ -114,7 +109,7 @@ def test_the_realitykit_checker_is_built_anew_when_its_build_script_is_newer(mon
     monkeypatch.setattr(runtime, "_run_subtasks", lambda tasks, log, **options: options["prepare"]())
     runtime.realitykit(log=lambda *_: None)
     assert built == [[str(folder / "build.sh")]]
-    os.utime(folder / "build.sh", (1, 1))  # older than the binary again: nothing to build
+    os.utime(folder / "build.sh", (1, 1))
     runtime.realitykit(log=lambda *_: None)
     assert built == [[str(folder / "build.sh")]]
 
@@ -127,4 +122,4 @@ def test_the_viewer_checks_take_neither_the_viewers_unit_tests_nor_another_comma
     one, other = (runtime._task("t", ["node", "x.mjs", flag], (), []) for flag in ("--lite", "--meshopt"))
     assert kept.key(*one[2]) != kept.key(*other[2])
     shots = runtime._task("t", ["node", "x.mjs", "--out", root / "build" / "renders" / "web"], (), [])
-    assert shots[2][0] == ["node", "x.mjs", "--out", "build/renders/web"]  # alike in every checkout
+    assert shots[2][0] == ["node", "x.mjs", "--out", "build/renders/web"]

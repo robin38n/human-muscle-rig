@@ -17,23 +17,18 @@
   let { viewer }: { viewer: Viewer } = $props();
   let query = $state("");
   const lang = $derived(viewer.lang);
-  // what the model drawn shows: structures it lacks are not listed (one that is highlighted stays a chip)
   const meta = $derived(viewer.figure.meta);
   const shown = $derived(shownOn(meta, viewer.figure.shown, viewer.figure.head));
   const views = $derived(groupViews(meta, shown));
   const list = $derived(sections(meta, views));
-  // a layer whose only group is the layer itself (tendons, head) is listed as that group
   const nested = $derived(list.filter((s) => s.kind === "region" || s.groups.length > 1));
   const single = $derived(list.filter((s) => s.kind === "layer" && s.groups.length === 1).map((s) => s.groups[0]));
   const found = $derived(searchResults(meta, views, query, shown));
   const owners = $derived(groupNames(views, lang));
-  // body regions start open, the bones closed; what is opened and closed is kept (./shared.svelte.ts)
   const isOpen = (key: string) => folds[`section ${key}`] ?? key !== "bones";
   let treeNode: HTMLElement | undefined = $state();
   let search: HTMLInputElement | undefined = $state();
 
-  // a row of the tree (ui/tree.ts) highlights what it stands for, and has the menu of it (ui/StageMenu.svelte): a group, a
-  // structure, or a pair's two sides
   const cellsOf = (row?: HTMLElement | null) => row?.dataset.cells?.split(",").map(Number) ?? [];
   const options = {
     onactivate: (_: string, row: HTMLElement) => {
@@ -50,7 +45,6 @@
     },
   };
 
-  // Enter highlights the first result, and the search goes on; Escape clears it, then leaves it
   function searchKeys(e: KeyboardEvent) {
     if (e.key === "Escape" && query) {
       e.preventDefault();

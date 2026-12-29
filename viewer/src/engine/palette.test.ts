@@ -12,7 +12,6 @@ const meta = {
   structures: [],
 } as unknown as Meta;
 
-// RGBA of cell `c`, shade row `r`, first pixel.
 function pixel(data: Uint8Array, c: number, r: number, palette = meta.palette) {
   const i = (r * palette.width + c * palette.cellPixels) * 4;
   return [...data.slice(i, i + 4)];
@@ -32,8 +31,8 @@ describe("paintPalette", () => {
     const texture = createPaletteTexture(meta.palette);
     paintPalette(texture, meta, { highlight: new Set([3]), solidOnly: true });
     const data = texture.image.data as Uint8Array;
-    expect(pixel(data, 0, 0)[3]).toBe(255); // bone stays
-    expect(pixel(data, 2, 0)[3]).toBe(0); // muscle not highlighted
+    expect(pixel(data, 0, 0)[3]).toBe(255);
+    expect(pixel(data, 2, 0)[3]).toBe(0);
     expect(pixel(data, 3, 0)).toEqual([...HIGHLIGHT.map((v) => Math.round(v * 0.75)), 255]);
   });
 
@@ -45,8 +44,8 @@ describe("paintPalette", () => {
     ]);
     paintPalette(texture, meta, { highlight: new Set([3]), colored, solidOnly: true });
     const data = texture.image.data as Uint8Array;
-    expect(pixel(data, 2, 2)).toEqual([0, 100, 200, 255]); // shown, in its colour
-    expect(pixel(data, 2, 0)).toEqual([0, 75, 150, 255]); // on the brighter ramp
+    expect(pixel(data, 2, 2)).toEqual([0, 100, 200, 255]);
+    expect(pixel(data, 2, 0)).toEqual([0, 75, 150, 255]);
     expect(pixel(data, 3, 2)).toEqual([...HIGHLIGHT, 255]);
   });
 
@@ -70,7 +69,7 @@ describe("paintPalette", () => {
       [10, 20, 30],
     ]);
     paintPalette(texture, split, { highlight: new Set(), solidOnly: true });
-    expect([0, 1, 2, 3].map((c) => pixel(data, c, 2)[3])).toEqual([0, 255, 0, 0]); // soft tissue in every range
+    expect([0, 1, 2, 3].map((c) => pixel(data, c, 2)[3])).toEqual([0, 255, 0, 0]);
   });
 
   it("shades what others were taken away from more brightly", () => {
@@ -82,7 +81,6 @@ describe("paintPalette", () => {
   });
 });
 
-// A covering muscle (cell 2) with a patch (cell 6) over two deep ones (3, 4); 5 is another muscle, 7 a spare cell.
 const patched = {
   palette: { cells: 8, cellPixels: 2, rows: 3, width: 16, height: 3, shadeMin: 0.5, isolateShadeMin: 0.75 },
   layers: [
@@ -106,7 +104,6 @@ const PATCH = 6;
 const MUSCLE = [100, 100, 100];
 type Options = Parameters<typeof paintPalette>[2];
 
-// RGBA of cell `c` at shade row `r` (the brightest by default).
 function painted(options: Options) {
   const texture = createPaletteTexture(patched.palette);
   paintPalette(texture, patched, options);
@@ -131,7 +128,7 @@ describe("patches in the normal view", () => {
       const cell = painted({ highlight: new Set([chosen]) });
       expect(cell(PATCH), `cell ${chosen}`).toEqual([...HIGHLIGHT, 255]);
     }
-    expect(painted({ highlight: new Set([5]) })(PATCH)).toEqual([...MUSCLE, 255]); // not a structure of the patch
+    expect(painted({ highlight: new Set([5]) })(PATCH)).toEqual([...MUSCLE, 255]);
   });
 
   it("keep the covering structure's role or none, whatever the deep ones do", () => {
@@ -155,7 +152,7 @@ describe("patches in the normal view", () => {
 describe("patches in isolate and x-ray", () => {
   it("copy the covering cell, so that a chosen deep structure shows itself", () => {
     const cell = painted({ highlight: new Set([3]), solidOnly: true });
-    expect(cell(PATCH)).toEqual([...MUSCLE, 0]); // cut away like the covering structure
+    expect(cell(PATCH)).toEqual([...MUSCLE, 0]);
     expect(cell(PATCH)).toEqual(cell(COVER));
     expect(cell(3)[3]).toBe(255);
   });

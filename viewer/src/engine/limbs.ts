@@ -1,5 +1,3 @@
-// The legs and arms that reach: what a hold makes them hold, and the solve that bends them to it (`reach` in
-// pipeline/limbs.py). `Holds` (holds.ts) places the figure and calls these.
 import * as THREE from "three";
 import { type Decomposition, apply, boundedStep } from "./algebra";
 import type { Anchor, Held, Target, Targets } from "./holds";
@@ -8,24 +6,23 @@ import { type Rig, carriedBy } from "./rig";
 
 type World = ReturnType<Rig["world"]>;
 
-/** A leg or an arm that bends to its held foot or hand, and how its last joint, the foot or the hand, turns. */
 export interface Limb {
-  joints: number[]; // from the thigh or upper arm down to the joint its held places move with
-  held: Held[]; // the heel and the ball of a leg, the one anchor of an arm
-  keep: [THREE.Vector3, THREE.Vector3][]; // (direction in the last joint's frame, the world direction it keeps)
-  level: [THREE.Vector3, THREE.Vector3][]; // (direction in the last joint's frame, the normal it stays square to)
-  girdle: number[]; // joints whose turn the first joint's own rotation takes back (the shoulder rhythm's)
-  knee: number | null; // a leg's shin
+  joints: number[];
+  held: Held[];
+  keep: [THREE.Vector3, THREE.Vector3][];
+  level: [THREE.Vector3, THREE.Vector3][];
+  girdle: number[];
+  knee: number | null;
 }
 
-export const REACH_STEPS = 30; // steps of a limb's solve at most
-const REACH_STILL = 1e-10; // radians: a smaller step ends it
-const REACH_LONGEST = 0.2; // radians: a step that turns an angle further is shortened to this
-const REACH_SLACK = 1e-3; // a step that leaves the targets further off than this and than before is halved
-const REACH_HALVINGS = 12; // halvings of a step at most: a share of 1/4096 that comes no closer ends the solve
-export const REACH_MISS = 0.005; // metres: a limb whose held anchor ends further off its target cannot reach it
-export const REACH_TURN = 3; // degrees: nor one whose sole or hand ends further off the turn it keeps
-const KNEE_LOCK = 90; // degrees of knee flexion from which the shin turns its full range; straight it does not turn
+export const REACH_STEPS = 30;
+const REACH_STILL = 1e-10;
+const REACH_LONGEST = 0.2;
+const REACH_SLACK = 1e-3;
+const REACH_HALVINGS = 12;
+export const REACH_MISS = 0.005;
+export const REACH_TURN = 3;
+const KNEE_LOCK = 90;
 
 export type Off = { metres: number; anchor: string; degrees: number };
 export type Rows = { residual: number[]; jacobian: number[][] };
@@ -36,12 +33,10 @@ const deg = THREE.MathUtils.radToDeg;
 const norm = (v: number[]) => Math.sqrt(v.reduce((s, x) => s + x * x, 0));
 
 export class Limbs {
-  /** The upper arm, by which `reach` names an arm (with its side): the joint the shoulder rhythm drives. */
   readonly arm: string | null;
   readonly #rig: Rig;
   readonly #at: (anchor: Anchor, world: World, on?: Target) => THREE.Vector3;
 
-  /** `at`: where an anchor is for joint world transforms, on a target (`Holds.at`). */
   constructor(meta: Meta, rig: Rig, at: (anchor: Anchor, world: World, on?: Target) => THREE.Vector3) {
     this.#rig = rig;
     this.#at = at;
@@ -52,7 +47,6 @@ export class Limbs {
     return this.arm !== null && joint === this.arm + joint.slice(-2);
   }
 
-  /** Those of `anchors` that hold the limb of `joint`: an arm's are on a joint of its hand, a leg's its heel and ball. */
   holding(joint: string, anchors: Anchor[]): Anchor[] {
     const side = joint.slice(-2);
     if (!this.isArm(joint)) return anchors.filter((a) => a.name === `heel${side}` || a.name === `ball${side}`);
@@ -60,24 +54,15 @@ export class Limbs {
     return anchors.filter((a) => a.joint !== null && below.has(a.joint));
   }
 
-  /** Whether `anchors` are what the limb of `joint` needs to bend to them: a leg both its anchors, an arm one. */
   canReach(joint: string, anchors: Anchor[]): boolean {
     return this.holding(joint, anchors).length === (this.isArm(joint) ? 1 : 2);
   }
 
-  /** Names of the anchors of `hold` that the limbs of `reach` hold. */
   heldBy(reach: string[], hold: Targets): Set<string> {
     const anchors = hold.map((h) => h.anchor);
     return new Set(reach.flatMap((joint) => this.holding(joint, anchors)).map((a) => a.name));
   }
 
-  /**
-   * The legs and arms of `reach` (thigh and upper arm joints) for the targets `fixed`, `world` placing the joints as they
-   * are where the hold begins. A leg whose heel or ball holds nothing (a pin in a pose shown by itself), or an arm whose
-   * hand holds nothing, is left out. `written`: the hold as written, where `fixed` pins what it holds on a plane or a line
-   * (in a clip). An arm's hand keeps, of its turn in `world`: on a line, its angle to the line, free to roll about it;
-   * on a plane it is not pinned to, its tilt to the plane, free to turn about its normal; else all of it.
-   */
   legs(reach: string[], fixed: Held[], world: World, written: Targets = fixed): Limb[] {
     const rig = this.#rig;
     return reach.flatMap((name): Limb[] => {
@@ -93,8 +78,7 @@ export class Limbs {
       const joints = [thigh, rig.child(thigh), rig.child(rig.child(thigh))];
       const at = ({ anchor }: Held) => anchor.offset.clone().add(rig.joints[anchor.joint!].position);
       const along = at(ball).sub(at(heel)).setY(0);
-      const across = new THREE.Vector3(0, 1, 0).cross(along).normalize(); // across the sole at rest
-      // a sole held on a plane stays lying in it; one held on points keeps the direction it has
+      const across = new THREE.Vector3(0, 1, 0).cross(along).normalize();
       const plane = [heel, ball].find(({ target }) => target.kind === "plane")?.target.direction;
       const level: Limb["level"] = plane ? [[across, plane]] : [];
       const keep: Limb["keep"] = plane ? [] : [[across, across.clone().applyQuaternion(world.rotation[joints[2]])]];
@@ -102,7 +86,6 @@ export class Limbs {
     });
   }
 
-  // An arm limb for the upper arm `name` whose hand holds one of `fixed`, else null.
   #hand(name: string, fixed: Held[], world: World, written: Targets): Limb | null {
     const rig = this.#rig;
     const limb = rig.index.get(name)!;
@@ -126,7 +109,7 @@ export class Limbs {
     const keep =
       kind === "line"
         ? along((source as Target).direction!)
-        : source !== "pin" && source.tilt !== undefined // on a ring, which turns with the hand: none
+        : source !== "pin" && source.tilt !== undefined
           ? []
           : kind === "plane" && target.kind === "plane"
             ? along(target.direction!)
@@ -137,21 +120,6 @@ export class Limbs {
     return { joints, held: [{ anchor, target }], keep, level: [], girdle: rig.girdle(limb), knee: null };
   }
 
-  /**
-   * Local rotations with every limb of `legs` bent to its held places; the root stays where it is. A leg: thigh, shin and
-   * foot take the angles nearest to those `Rig.decompose` reads from the rotations they have (all rotations alike, in
-   * radians) at which heel and ball are on their targets and the sole lies flat: its across direction square to the
-   * normal of the plane the heel or ball is held on, or as `keep`. Each angle stays within its limit, the shin's rotation
-   * within that share of it that the knee's flexion is of KNEE_LOCK, and the knee does not straighten past 0 or the
-   * given flexion if that is less. An arm: upper arm, forearm, its twist and hand take the angles nearest to the
-   * given ones (the upper arm's read together with the shoulder blade's turn, which stays) at which the hand's anchor
-   * is on its target and the hand keeps the directions of `keep`, each within its limit. Each step meets the targets
-   * to first order by least squares and goes the rest of the way towards the given angles; an angle it would take
-   * past a bound stays at the bound and the others step again. Where that step turns an angle by more than
-   * REACH_LONGEST, or leaves the targets further off than before (and than REACH_SLACK), the step towards half the
-   * targets and half the way is taken instead, and so on (`reach` in pipeline/limbs.py). Returns too how far each limb
-   * ends off and at which angles; it does not throw: `Holds.pose` and `clipFrames` do where a limb cannot reach.
-   */
   bend(q: THREE.Quaternion[], root: Vec3, legs: Limb[]) {
     let rotations = q.map((r) => r.clone());
     const missed: [Limb, Off][] = [];
@@ -171,19 +139,16 @@ export class Limbs {
     return { rotations, missed, angles };
   }
 
-  /** A limb of `reach` set up on the local rotations `q` of a frame: its angles, their bounds and the frame's own. */
   limb(q: THREE.Quaternion[], leg: Limb) {
     const rig = this.#rig;
     const first = leg.joints[0];
-    const carried = carriedBy(leg.girdle, q); // the girdle's rotation
+    const carried = carriedBy(leg.girdle, q);
     const names = leg.joints.flatMap((j) => rig.joints[j].dof.map(([name]) => [j, name] as [number, string]));
-    // an arm's own rotation with its blade's turn, as the pose writes it
     const given = new Map(
       leg.joints.map((j) => [j, rig.decompose(j, j === first ? carried.clone().multiply(q[j]) : q[j])]),
     );
     const authored = names.map(([j, name]) => given.get(j)![name] ?? 0);
     const [low, high] = [0, 1].map((k) => names.map(([j, name]) => rig.limit(j, name)[k]));
-    // knee and elbow bend to the foot and the hand, not back past the frame's own
     const bend = names.findIndex(([j, name]) => j === leg.joints[1] && name === "flexion");
     low[bend] = Math.max(low[bend], Math.min(0, authored[bend]));
     let bounds: (theta: number[]) => number[][] = () => [low, high];
@@ -211,8 +176,6 @@ export class Limbs {
     return { names, authored, bounds, posed, eased, rows, size, carried, leg };
   }
 
-  // Residuals of a limb's held places, then of the directions of `level` and of `keep`, and their derivatives by its
-  // angles in radians, then by the turns `extra`.
   #reachRows(
     world: World,
     leg: Limb,
@@ -246,10 +209,6 @@ export class Limbs {
     return { residual, jacobian };
   }
 
-  /**
-   * Per angle of a limb: its axis in the world and the joint it turns about; the first joint composes its angles in
-   * its parent's frame turned back by `carried`.
-   */
   turns(world: World, leg: Limb, names: [number, string][], theta: number[], carried: THREE.Quaternion): Turn[] {
     const rig = this.#rig;
     const turns: Turn[] = [];
@@ -268,13 +227,6 @@ export class Limbs {
   }
 }
 
-// ---- the steps of a limb's solve
-
-/**
- * Steps from `theta` (degrees) towards the targets that `rows(theta)` gives (residuals, derivatives by radians), and
- * the rest of the way `toward(theta)` (radians), within `bounds(theta)` (low, high in degrees), as `Limbs.bend` takes
- * them (`_steps` in pipeline/limbs.py). The last `theta` and its residuals.
- */
 export function steps(
   rows: (theta: number[]) => Rows,
   theta: number[],
@@ -285,10 +237,9 @@ export function steps(
   for (let s = 0; s < REACH_STEPS; s++) {
     const [lo, hi] = bounds(theta);
     const before = Math.max(norm(residual), REACH_SLACK);
-    const svd = new Map<string, Decomposition>(); // the jacobian's, for every halving of this step
+    const svd = new Map<string, Decomposition>();
     let share = 1;
     let found: { step: number[]; after: Rows; longest: number } | null = null;
-    // the whole step, else one towards a share of the targets and of the way
     for (let h = 0; h < REACH_HALVINGS && !found; h++, share /= 2) {
       const step = boundedStep(
         jacobian,
@@ -303,7 +254,7 @@ export function steps(
       const after = rows(theta.map((v, k) => v + deg(step[k])));
       if (norm(after.residual) <= before || longest < REACH_STILL) found = { step, after, longest };
     }
-    if (!found) break; // no step leaves the targets closer: they are as near as they come
+    if (!found) break;
     theta = theta.map((v, k) => v + deg(found.step[k]));
     ({ residual, jacobian } = found.after);
     if (found.longest < REACH_STILL) break;
@@ -311,7 +262,6 @@ export function steps(
   return { theta, residual };
 }
 
-/** How far a limb's solve ends off, from its rows as `Limbs.bend` gives them. */
 export function offOf(leg: Limb, residual: number[]): Off {
   let metres = -1;
   let anchor = "";
@@ -322,14 +272,12 @@ export function offOf(leg: Limb, residual: number[]): Off {
   const places = 3 * leg.held.length;
   const chords = places + leg.level.length;
   let degrees = 0;
-  // out of the plane it is level with, then off the direction it keeps
   for (const r of residual.slice(places, chords)) degrees = Math.max(degrees, deg(Math.asin(Math.min(1, Math.abs(r)))));
   for (let k = chords; k < residual.length; k += 3)
     degrees = Math.max(degrees, deg(2 * Math.asin(Math.min(1, norm(residual.slice(k, k + 3)) / 2))));
   return { metres, anchor, degrees };
 }
 
-/** What a limb that cannot reach misses, or null (`_problem` in pipeline/limbs.py). */
 export function trouble(rig: Rig, missed: [Limb, Off][]): string | null {
   for (const [leg, { metres, anchor, degrees }] of missed) {
     const limb = rig.joints[leg.joints[0]].name;
@@ -344,9 +292,8 @@ export function trouble(rig: Rig, missed: [Limb, Off][]): string | null {
   return null;
 }
 
-/** A joint and every joint that hangs on it. */
 export function subtree(rig: Rig, joint: number): Set<number> {
   const out = new Set([joint]);
-  for (const j of rig.joints) if (out.has(j.parent)) out.add(j.index); // parents come before their children
+  for (const j of rig.joints) if (out.has(j.parent)) out.add(j.index);
   return out;
 }

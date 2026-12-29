@@ -1,42 +1,36 @@
-// Motion files in Swift: the types and functions of docs/INTEGRATION.md ("Motion files", "In Swift"), as an app copies
-// them, and checks 13 and 14, which read the examples and a baked file with them and play what they read. Every line
-// of the document's Swift there is in this file (tests/test_docs_refs.py).
 import Foundation
 import RealityKit
 import simd
 
-// MARK: the recipe
-
-/// A motion file: the examples (`files.motion` of the metadata) or a file of your own.
 struct MotionFile: Codable {
     var poses: [String: PoseSpec]?
     var clips: [String: ClipSpec]?
     var setups: [String: SetupSpec]?
-    var anchors: [String: AnchorSpec]?         // places of the file's own, beside the metadata's
+    var anchors: [String: AnchorSpec]?
 }
 
 struct PoseSpec: Codable {
-    var angles: [String: [String: Double]]?    // degrees by rotation name, by joint, twins or chain
-    var chains: [String: [String: [Double]]]?  // degrees for each joint of a chain, bottom to top
+    var angles: [String: [String: Double]]?
+    var chains: [String: [String: [Double]]]?
     var base: String?
     var setup: String?
-    var hold: [String: TargetSpec]?            // by anchor
-    var reach: [String]?                       // legs and arms, by thigh and upper arm, that bend to their holds
+    var hold: [String: TargetSpec]?
+    var reach: [String]?
     var lift: Double?
     var hang: [String]?
-    var plumb: Bool?                           // placed by gravity: turned about the axis its hold leaves free
-    var use: [String: [String: Double]]?       // the muscles it uses: intensity by structure id, by role
+    var plumb: Bool?
+    var use: [String: [String: Double]]?
 }
 
 struct TargetSpec: Codable {
-    var prop: String?    // a prop of the setup, or "floor"
-    var at: Double?      // on a cylinder: metres from its middle along its axis
-    var face: String?    // of a box: top, bottom, left, right, front or back
-    var pin: Bool?       // true: where the anchor was when the hold began
-    var anchor: String?  // another place of the same body
+    var prop: String?
+    var at: Double?
+    var face: String?
+    var pin: Bool?
+    var anchor: String?
 }
 
-struct AnchorSpec: Codable {  // as rig/anchors.yaml writes a place: right side for twins, model axes at rest
+struct AnchorSpec: Codable {
     var joint: String?
     var at: [Double]?
     var facing: [Double]?
@@ -49,8 +43,8 @@ struct ClipSpec: Codable {
     var setup: String?
     var loop: Bool?
     var checkAt: [Double]?
-    var use: [String: [String: Double]]?  // as a pose's
-    var effort: [String: [Double]]?       // how hard each works as the clip goes on: percent at even steps
+    var use: [String: [String: Double]]?
+    var effort: [String: [Double]]?
 }
 
 struct KeySpec: Codable {
@@ -60,8 +54,8 @@ struct KeySpec: Codable {
     var reach: [String]?
     var pass: Bool?
     var hop: Double?
-    var letGo: [String]?  // let go from this key on; all it holds: the figure flies until a later key holds
-    var plumb: Bool?      // placed by gravity; without it, as its pose is
+    var letGo: [String]?
+    var plumb: Bool?
 }
 
 struct SetupSpec: Codable {
@@ -70,26 +64,25 @@ struct SetupSpec: Codable {
 
 struct PropSpec: Codable {
     var id: String
-    var kind: String     // box or cylinder
+    var kind: String
     var at: [Double]
-    var size: [Double]?  // a box: along x, y and z
-    var axis: String?    // a cylinder: x, y or z
+    var size: [Double]?
+    var axis: String?
     var radius: Double?
     var length: Double?
-    var finish: String?  // how it looks (Equipment): what it is made of,
-    var edge: Double?    // how far its edges are rounded,
-    var bend: Double?    // and a bar that turns down into its legs
+    var finish: String?
+    var edge: Double?
+    var bend: Double?
 }
 
-/// What `pipeline motion` bakes (baked.json): joint rotations, for an app without a solver.
 struct BakedFile: Codable {
     var poses: [String: BakedPose]
     var clips: [BakedClip]
     var setups: [String: SetupSpec]
-    var anchors: [String: Place]?     // the file's own places, as the metadata lists anchors
+    var anchors: [String: Place]?
 }
 
-struct Place: Codable {               // as `anchors` of the metadata
+struct Place: Codable {
     var joint: String?
     var offset: [Float]?
     var region: [String]
@@ -97,25 +90,25 @@ struct Place: Codable {               // as `anchors` of the metadata
     var facing: [Float]?
 }
 
-struct BakedPose: Codable {           // as `poses` of the metadata
-    var rotations: [String: [Float]]  // x, y, z, w by joint; a joint not listed stays at rest
+struct BakedPose: Codable {
+    var rotations: [String: [Float]]
     var rootTranslation: [Float]
     var setup: String?
     var hold: [String: HoldTarget]?
 }
 
-struct HoldTarget: Codable {          // as in the metadata
-    var kind: String                  // plane, line, point, pin or body
-    var anchor: String?               // body: the place of the same body it is held on
+struct HoldTarget: Codable {
+    var kind: String
+    var anchor: String?
     var prop: String?
     var point: [Float]?
-    var axis: [Float]?                // a line
-    var normal: [Float]?              // a plane
-    var tilt: Float?                  // on a ring: degrees it leans off its strap (docs/INTEGRATION.md, "Equipment")
-    var from: Double?                 // on a ring in a clip: the time from which it moves here (Rings)
+    var axis: [Float]?
+    var normal: [Float]?
+    var tilt: Float?
+    var from: Double?
 }
 
-struct BakedClip: Codable {           // as `clips` of the metadata, with its frames
+struct BakedClip: Codable {
     var name: String
     var duration: Double
     var fps: Int
@@ -125,8 +118,8 @@ struct BakedClip: Codable {           // as `clips` of the metadata, with its fr
     var dataFile: String
     var setup: String?
     var holds: [TimedHold]?
-    var rotations: [String: [[Float]]]  // by joint, x, y, z, w of each frame; a joint not listed stays at rest
-    var rootTranslation: [[Float]]      // of each frame
+    var rotations: [String: [[Float]]]
+    var rootTranslation: [[Float]]
 }
 
 struct TimedHold: Codable {
@@ -134,8 +127,6 @@ struct TimedHold: Codable {
     var hold: [String: HoldTarget]
 }
 
-/// The joint transforms of a baked pose. `joints`: the names of `joints[]` in the metadata, in their order;
-/// `rest`: `rig.jointTransforms` before anything played.
 func jointTransforms(of pose: BakedPose, joints: [String], rest: [Transform]) -> [Transform] {
     var transforms = rest
     for (i, joint) in joints.enumerated() {
@@ -145,7 +136,6 @@ func jointTransforms(of pose: BakedPose, joints: [String], rest: [Transform]) ->
     return transforms
 }
 
-/// The joint transforms of one frame of a baked clip.
 func jointTransforms(of clip: BakedClip, frame: Int, joints: [String], rest: [Transform]) -> [Transform] {
     var transforms = rest
     for (i, joint) in joints.enumerated() {
@@ -155,9 +145,6 @@ func jointTransforms(of clip: BakedClip, frame: Int, joints: [String], rest: [Tr
     return transforms
 }
 
-// MARK: checks 13 and 14
-
-/// The examples and a baked file, read as the recipe reads them; `folder` holds the metadata.
 struct MotionInput {
     let examples: MotionFile
     let baked: BakedFile
@@ -172,8 +159,6 @@ struct MotionInput {
 }
 
 extension Checker {
-    /// Check 13: the examples and the baked file hold what the metadata says: every pose and clip it names, with its
-    /// joints and rotations, setup and hold; keys that name poses and run in order of time; a rotation for each frame.
     func motionFiles(_ input: Result<MotionInput, Error>) -> CheckResult {
         let name = "13 motion files decode with Codable and hold the metadata's poses and clips"
         let motion: MotionInput
@@ -223,8 +208,6 @@ extension Checker {
         return .init(name: name, detail: detail, failures: failures)
     }
 
-    /// Check 14: a baked pose set on the joints with the recipe gives the metadata's pose, and a baked clip's frame
-    /// what the file's own animation shows at that time, at each key of the clip that falls on a frame.
     func motionPlayback(_ input: Result<MotionInput, Error>) throws -> CheckResult {
         let name = "14 baked poses and clip frames set on jointTransforms (rotation 1e-3, root translation 1e-4)"
         guard let motion = try? input.get() else { return .init(name: name, ok: false, detail: "motion files not read") }
@@ -260,7 +243,6 @@ extension Checker {
         return .init(name: name, detail: detail, failures: compared.failures, judged: compared.samples > meta.poses.count)
     }
 
-    /// The anchors a written hold holds, as the metadata names them, each with its prop or "pin".
     private func held(_ hold: [String: TargetSpec]) -> [String: String] {
         var out: [String: String] = [:]
         for (anchor, target) in hold {

@@ -4,7 +4,6 @@
   import Absent from "./Absent.svelte";
   import Seg from "./Seg.svelte";
 
-  // The full model's head with its face or the plain one; the lighter model's is always plain.
   let { viewer, id }: { viewer: Viewer; id: string } = $props();
   const lang = $derived(viewer.lang);
   const lite = $derived(viewer.figure.variant === "lite");

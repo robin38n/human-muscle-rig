@@ -1,28 +1,17 @@
-// The shade on the figure, worked out for each picture: dark where surfaces meet, and a thin line between two structures
-// that lie flush. The one baked into the model has a value for each vertex, a centimetre apart, and smears between them;
-// this one has a value for each pixel, and is that of the pose shown and of what is shown of the figure.
-//
-// The figure is drawn once into a small picture of its own that tells of each pixel how far away it is, which way it faces
-// and which structure it is. From these each pixel looks round itself for what stands out in front of its surface, after
-// McGuire, Mara and Luebke, "Scalable Ambient Obscurance" (2012). The materials read the result (occluded.ts).
 import * as THREE from "three";
 import { aside, everyPixel } from "./aside";
 import { METRES, shade } from "./occluded";
 import { sample } from "./model";
 
-/**
- * How the figure is shaded: worked out for the picture, a value for each CSS pixel or for four of them, or as baked into
- * the model. Each asks less of the graphics card than the one before it (pace.ts).
- */
 export const SHADINGS = ["fine", "coarse", "baked"] as const;
 export type Shading = (typeof SHADINGS)[number];
 
-const FACES_VERTEX = /* glsl */ `
+const FACES_VERTEX = `
   #include <common>
   #include <skinning_pars_vertex>
   attribute vec2 structure;
   varying vec3 facing;
-  varying float across; // the palette
+  varying float across;
   flat varying vec2 name;
   void main() {
     #include <beginnormal_vertex>
@@ -37,8 +26,7 @@ const FACES_VERTEX = /* glsl */ `
   }
 `;
 
-// the way a surface faces in two numbers: the sphere folded onto an octahedron and that laid flat
-const FACES_FRAGMENT = /* glsl */ `
+const FACES_FRAGMENT = `
   uniform float solid;
   uniform float cut;
   uniform sampler2D palette;
@@ -53,14 +41,14 @@ const FACES_FRAGMENT = /* glsl */ `
   }
 `;
 
-const READ = /* glsl */ `
+const READ = `
   uniform highp sampler2D depths;
   uniform sampler2D faces;
   uniform vec4 lens;
-  uniform vec2 wide; // metres the picture shows to either side and up: with perspective (deep) by metre of depth
+  uniform vec2 wide;
   uniform bool deep;
   uniform vec2 size;
-  uniform float line; // metres from another structure that lies flush
+  uniform float line;
   ${METRES}
   vec3 placeOf(ivec2 p, float z) {
     return vec3(((vec2(p) + 0.5) / size * 2.0 - 1.0) * wide * (deep ? -z : 1.0), z);
@@ -79,12 +67,9 @@ const READ = /* glsl */ `
   }
 `;
 
-const EACH = 4; // pixels each way of which the thinned picture has one
+const EACH = 4;
 
-// Far from a place the taps would read all over the memory of the graphics card, which takes a small one most of its time.
-// They read this picture, a sixteenth as large: the depth in the first two numbers, in steps of a quarter of a millimetre,
-// and the structure in the others.
-const THIN_FRAGMENT = /* glsl */ `
+const THIN_FRAGMENT = `
   ${READ}
   void main() {
     ivec2 p = min(ivec2(gl_FragCoord.xy) * ${EACH} + ${EACH / 2}, ivec2(size) - 1);
@@ -93,14 +78,14 @@ const THIN_FRAGMENT = /* glsl */ `
   }
 `;
 
-const LOOK_FRAGMENT = /* glsl */ `
+const LOOK_FRAGMENT = `
   ${READ}
   uniform sampler2D thin;
-  const int TAPS = 16; // with the blur within a third of one step in 255 of what 400 find
-  const float NEAR = 0.026; // metres round a place within which what stands out darkens it: a groove between two muscles,
-  const float FAR = 0.09; // and a hollow, such as an armpit
-  const float WAY = 1.6; // by which the taps lie closer together near the place
-  const float FLUSH = 0.008; // metres another structure may be nearer or farther away and lie flush
+  const int TAPS = 16;
+  const float NEAR = 0.026;
+  const float FAR = 0.09;
+  const float WAY = 1.6;
+  const float FLUSH = 0.008;
   void main() {
     ivec2 here = ivec2(gl_FragCoord.xy);
     ivec2 last = ivec2(size) - 1;
@@ -111,9 +96,8 @@ const LOOK_FRAGMENT = /* glsl */ `
     vec4 face = texelFetch(faces, here, 0);
     vec3 n = facingOf(face);
     vec3 p = placeAt(here);
-    float metre = 0.5 * size.y / (wide.y * (deep ? -p.z : 1.0)); // in pixels, here
-    float far = min(FAR, 0.3 * size.y / metre); // close up it would reach over the whole picture
-    // another turn of the spiral for each pixel, which the blur evens out again
+    float metre = 0.5 * size.y / (wide.y * (deep ? -p.z : 1.0));
+    float far = min(FAR, 0.3 * size.y / metre);
     float turn = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
 
     float groove = 0.0;
@@ -138,15 +122,13 @@ const LOOK_FRAGMENT = /* glsl */ `
       }
       float d2 = dot(v, v);
       float up = dot(v, n) / sqrt(d2 + 1e-9);
-      // the dents of one muscle, of flat faces that its normals smooth over, are no grooves
       float same = name == face.zw ? 0.14 : 0.0;
-      float share = WAY * pow(t, WAY - 1.0); // each tap stands for the taps there would be, evenly spread
+      float share = WAY * pow(t, WAY - 1.0);
       groove += share * max(0.0, 1.0 - d2 / (NEAR * NEAR)) * max(0.0, up - 0.12 - same);
       hollow += share * max(0.0, 1.0 - d2 / (far * far)) * max(0.0, up - 0.2 - same);
     }
     float open = 1.0 - (2.7 * groove * far / NEAR + 1.1 * hollow) / float(TAPS);
 
-    // the line: how much of what lies closest is another structure, itself no bone
     float other = 0.0;
     float reach = line * metre;
     if (face.z + face.w > 0.0) {
@@ -158,18 +140,16 @@ const LOOK_FRAGMENT = /* glsl */ `
         if (name.x + name.y > 0.0 && name != face.zw && abs(placeAt(q).z - p.z) < FLUSH) other += 1.0 / 12.0;
       }
     }
-    // never thinner than a pixel but fainter instead, as the lines of the grid
     float drawn = smoothstep(0.0, 0.5, other) * min(1.0, reach / 1.3);
     gl_FragColor = vec4(clamp(open, 0.0, 1.0), drawn, 0.0, 1.0);
   }
 `;
 
-// evens out the turns of the spirals along one way, over what lies in the plane of the place
-const BLUR_FRAGMENT = /* glsl */ `
+const BLUR_FRAGMENT = `
   ${READ}
   uniform sampler2D picture;
   uniform ivec2 way;
-  uniform float done; // 1 the second time, which leaves the shade itself
+  uniform float done;
   void main() {
     ivec2 here = ivec2(gl_FragCoord.xy);
     ivec2 last = ivec2(size) - 1;
@@ -182,7 +162,6 @@ const BLUR_FRAGMENT = /* glsl */ `
       for (int i = -4; i <= 4; i++) {
         ivec2 q = here + i * way;
         if (q != clamp(q, ivec2(0), last) || bare(q)) continue;
-        // a fine line is evened out over its neighbours alone, or it would be no fine one
         vec2 share = exp(-float(i * i) * vec2(0.1, line < 0.005 ? 0.9 : 0.1) - abs(dot(placeAt(q) - p, n)) * 400.0);
         sum += share * texelFetch(picture, q, 0).rg;
         all += share;
@@ -193,30 +172,19 @@ const BLUR_FRAGMENT = /* glsl */ `
   }
 `;
 
-/**
- * Metres to either side over which a line between two structures darkens them, where a mesh asks for no other
- * (`userData.line`).
- */
 const LINE = 0.0022;
 
 export interface Occlusion {
-  /**
-   * Work out the shade of what is on in the scene for the pane that is drawn next, `pane` in pixels of the canvas (its
-   * corner, width and height), a value for `per` of them each way.
-   */
   draw(scene: THREE.Scene, camera: THREE.PerspectiveCamera | THREE.OrthographicCamera, pane: THREE.Vector4, per: number): void; // prettier-ignore
   dispose(): void;
 }
 
-// A pane's picture goes into a target of its size or a little larger: the two halves of an odd width differ by a pixel, and
-// a target of another size is made anew.
 function fit(target: THREE.WebGLRenderTarget, width: number, height: number) {
   const room = (has: number, needs: number) => (needs <= has && has < needs + 8 ? has : needs);
   target.setSize(room(target.width, width), room(target.height, height));
   target.viewport.set(0, 0, width, height);
 }
 
-/** Its programs are made from here on, while the page goes on, for what stands in the scene and its lights. */
 export function createOcclusion(renderer: THREE.WebGLRenderer, scene: THREE.Scene): Occlusion {
   const nearest = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter } as const;
   const depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
@@ -230,7 +198,6 @@ export function createOcclusion(renderer: THREE.WebGLRenderer, scene: THREE.Scen
     ...{ uniforms: drawn, vertexShader: FACES_VERTEX, fragmentShader: FACES_FRAGMENT },
     blending: THREE.NoBlending,
   });
-  // what an object is drawn with on the canvas says whether it hides what is behind it, and which cells are cut out
   tells.onBeforeRender = (_renderer, _scene, _camera, _geometry, object) => {
     const own = (object as unknown as THREE.Mesh).material as THREE.MeshStandardMaterial;
     tells.side = own.side;
@@ -259,10 +226,9 @@ export function createOcclusion(renderer: THREE.WebGLRenderer, scene: THREE.Scen
   const blur = everyPixel(uniforms, BLUR_FRAGMENT);
   const eye = new THREE.Camera();
 
-  // a program is made for what it draws into, for the lights about, though it takes none, and for the sides it draws
   const figure = sample(tells);
   renderer.setRenderTarget(faces);
-  tells.side = THREE.DoubleSide; // the lighter model
+  tells.side = THREE.DoubleSide;
   renderer.compile(figure, eye, scene);
   tells.side = THREE.FrontSide;
   for (const thing of [figure, new THREE.Mesh(figure.geometry, tells)]) renderer.compile(thing, eye, scene);
@@ -293,7 +259,7 @@ export function createOcclusion(renderer: THREE.WebGLRenderer, scene: THREE.Scen
       const { mask } = camera.layers;
       uniforms.line.value = LINE;
       aside(renderer, scene, tells, () => {
-        camera.layers.set(0); // the figure and its equipment
+        camera.layers.set(0);
         renderer.setRenderTarget(faces);
         renderer.render(scene, camera);
         camera.layers.mask = mask;

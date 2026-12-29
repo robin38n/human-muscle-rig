@@ -1,11 +1,5 @@
-# Placed by gravity (ADR 41): each pose and clip key below is authored with a turn about the bar that
-# leaves its centre of mass off it, and `plumb` turns the figure about the bar until the centre of mass hangs under it
-# or stands over it. `pipeline motion` bakes and checks this file as a file of one's own, and every check passes on
-# both models; without `plumb` it fails by the balance alone (tests/test_plumb.py does both). A fixture, not an
-# example; each case is described by its numbers.
-
 poses:
-  hang_let_go:                      # a hang let go, the legs straight down
+  hang_let_go:
     base: bar_grip
     setup: pullup_bar
     hold: {palm: bar}
@@ -20,12 +14,12 @@ poses:
     thigh: {flexion: -2, abduction: 3, rotation: 6}
     shin: {flexion: 5}
     foot: {dorsiflexion: -28}
-  hang_legs_forward:                # hanging as hang_let_go, the hips bent 90 with the knees straight and the trunk
-    base: hang_let_go               # upright as written: the centre of mass in front of the bar
+  hang_legs_forward:
+    base: hang_let_go
     thigh: {flexion: 90}
     plumb: true
-  support_leaning_back:             # the arms straight, the heels of the palms on top of the bar, the trunk leaning back
-    base: bar_grip                  # 10 as written: the centre of mass behind the bar
+  support_leaning_back:
+    base: bar_grip
     setup: pullup_bar
     hold: {palm_heel: bar}
     root: {flexion: -10}
@@ -39,8 +33,8 @@ poses:
     plumb: true
 
 clips:
-  legs_raised_and_lowered:          # from the hang to the hips bent 90 and back, 1.2 s each way, each key placed by
-    setup: pullup_bar               # gravity: the hips move behind the bar as the legs rise
+  legs_raised_and_lowered:
+    setup: pullup_bar
     loop: true
     keys:
       - [0.0, hang_let_go, {plumb: true}]

@@ -1,5 +1,3 @@
-"""`pipeline motion` in its two halves (bake.solve, bake.check), as a caller that keeps each half's result runs them."""
-
 import pytest
 
 from pipeline import bake
@@ -22,7 +20,7 @@ def test_the_two_halves_run_apart_give_what_the_whole_gives(models, tmp_path):
     bake.hand_on(solved, rigged, light, tmp_path / "state.pkl")
     handed = (tmp_path / "state.pkl").read_bytes()
     bake.hand_on(solved, rigged, light, tmp_path / "again.pkl")
-    assert (tmp_path / "again.pkl").read_bytes() == handed and len(handed) < 20e6  # the models are named, not held
+    assert (tmp_path / "again.pkl").read_bytes() == handed and len(handed) < 20e6
     taken = bake.taken(tmp_path / "state.pkl", rigged, light)
     assert taken.motion.skeleton is rigged.skeleton and list(taken.placed) == list(solved.placed)
     assert bake.check(taken, rigged, light, tmp_path / "apart", log=quiet) == whole

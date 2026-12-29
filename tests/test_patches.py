@@ -11,9 +11,9 @@ from pipeline.paths import BUILD
 from tests.shapes import chain_skeleton
 
 H = 0.0025
-COVER = ((-0.13, -0.03, 0.0), (-0.01, 0.13, 0.02))  # a slab, its front at z = 20 mm, tiled in 5 mm squares
-DEEP = ((-0.08, 0.03, -0.02), (-0.06, 0.07, 0.0))  # beneath it, under 4 x 8 of the squares
-DEEP_MESH = ((-0.079, 0.031, -0.019), (-0.061, 0.069, -0.001))  # its surface, apart from the slab's
+COVER = ((-0.13, -0.03, 0.0), (-0.01, 0.13, 0.02))
+DEEP = ((-0.08, 0.03, -0.02), (-0.06, 0.07, 0.0))
+DEEP_MESH = ((-0.079, 0.031, -0.019), (-0.061, 0.069, -0.001))
 
 
 def structure(sid, cell, layer="muscles"):
@@ -26,7 +26,6 @@ CELL = {s.id: s.cell for s in STRUCTURES}
 
 
 def tiled_box(lo, hi, tile=0.005):
-    """Closed, outward-oriented box whose sides are tiled in squares of `tile`, two triangles each."""
     lo, hi = np.asarray(lo, float), np.asarray(hi, float)
     Vs, Fs, offset = [], [], 0
     for axis in range(3):
@@ -49,7 +48,6 @@ def tiled_box(lo, hi, tile=0.005):
 
 
 def scene(name="body"):
-    """Both sides of the slab and the deep box as one layer, and the right half of the lattice beneath them."""
     parts = [(tiled_box(*COVER), "cover"), (tiled_box(*DEEP_MESH, tile=0.006), "deep")]
     Vs, Fs, cells, offset = [], [], [], 0
     for (V, F), sid in parts:
@@ -67,7 +65,7 @@ def scene(name="body"):
                         np.tile(np.float32([1, 0, 0, 0]), (n, 1)), F.astype(np.uint32), cell, occlusion)  # fmt: skip
     instances = [model.Instance(i, s, c, side) for s in STRUCTURES for i, c, side in s.instances]
     m = model.Model(chain_skeleton(), {name: layer}, instances)
-    grid = voxel.Grid((-56, -16, -24), (56, 72, 40), H)  # x from -0.14 to the midline
+    grid = voxel.Grid((-56, -16, -24), (56, 72, 40), H)
     label = np.zeros(grid.shape, np.uint16)
     ids = ["cover", "other", "deep", "deeper", "bone", "intercostals"]
     lattice = patches.Lattice(grid, label, np.zeros(grid.shape, bool), ids)
@@ -88,24 +86,20 @@ def entry(deep, covering, depth=30, variants=("full", "lite")):
 
 @pytest.fixture
 def exact(monkeypatch):
-    """Regions as the rays reach them, face by face: no averaging and nothing that sticks out (the cut itself)."""
     monkeypatch.setattr(patches, "SMOOTH", 1e-4)
     monkeypatch.setattr(patches, "OUTLINE", 1e-4)
 
 
 @pytest.fixture
 def uncut(monkeypatch):
-    """The faces keep their edges: a region's faces counted as the rays reach them, before the cut."""
     monkeypatch.setattr(patches, "_along", lambda layer, cell, *_, **__: (layer, cell, None))
 
 
 def centres(layer, cell):
-    """Centres of the faces of a cell."""
     return layer.V[layer.F[layer.cell[layer.F[:, 0]] == cell]].mean(1)
 
 
 def pieces(layer, cell):
-    """Number of pieces the faces of a cell make, joined across edges."""
     from scipy import sparse
     from scipy.sparse import csgraph
 
@@ -125,18 +119,17 @@ def test_a_slab_over_a_deep_box_shows_it_on_the_faces_above_it_and_copies_only_t
         {"cell": 335, "covering": "cover_l", "deep": ["deep_l"], "variants": ["full", "lite"], "faces": 64},
     ]
     after = m.layers["body"]
-    assert np.array_equal(after.V[after.F], before.V[before.F])  # no new triangles, nothing moved
+    assert np.array_equal(after.V[after.F], before.V[before.F])
     old, new = before.cell[before.F[:, 0]], after.cell[after.F[:, 0]]
     patched = new != old
     assert set(new[patched]) == {334, 335} and set(old[patched]) == {CELL["cover"], CELL["cover"] + 1}
     centre = after.V[after.F[patched]].mean(1)
-    assert np.allclose(centre[:, 2], 0.02)  # the front of the slab, over the deep box
+    assert np.allclose(centre[:, 2], 0.02)
     assert ((np.abs(centre[:, 0]) > 0.06) & (np.abs(centre[:, 0]) < 0.08)).all()
     assert ((centre[:, 1] > 0.03) & (centre[:, 1] < 0.07)).all()
-    # a 4 x 8 patch has 45 vertices, 24 on its border: those are copied, on each side
     assert len(after.V) == len(before.V) + 48
     assert np.array_equal(after.V[: len(before.V)], before.V)
-    assert np.array_equal(after.cell[after.F], np.repeat(new[:, None], 3, axis=1))  # a face is one cell
+    assert np.array_equal(after.cell[after.F], np.repeat(new[:, None], 3, axis=1))
     assert np.allclose(after.UV[:, 0], (after.cell + 0.5) / catalog.PALETTE_CELLS)
     assert np.array_equal(after.UV[after.F, 1], before.UV[before.F, 1])
     assert np.array_equal(after.weights[after.F], before.weights[before.F])
@@ -161,14 +154,13 @@ def test_the_rib_cage_between_them_blocks_the_patch_and_too_little_depth_does_no
     m, lattice = scene()
     assert [p["faces"] for p in patches.apply(m, "lite", [entry(["deep"], [("cover", 334)], depth=15)], lattice)] == [
         0, 0]  # fmt: skip
-    for wall in (5, 6):  # bone, and what closes the rib cage between the bones
+    for wall in (5, 6):
         m, lattice = scene()
         fill(lattice, ((-0.08, 0.03, -0.0025), (-0.06, 0.07, 0.0)), wall)
         assert [p["faces"] for p in patches.apply(m, "lite", [entry(["deep"], [("cover", 334)])], lattice)] == [0, 0]
 
 
 def test_a_model_without_the_deep_structure_or_the_bone_gets_the_same_patches_and_the_bone_still_blocks(exact, uncut):
-    # the lighter model has no instance of what lies beneath its surface
     def without(m):
         m.instances = [i for i in m.instances if i.structure.id not in ("deep", "bone")]
         return m
@@ -185,14 +177,14 @@ def test_a_model_without_the_deep_structure_or_the_bone_gets_the_same_patches_an
 def test_a_body_carried_from_another_is_cut_as_that_one_is(exact):
     his, lattice = scene("muscles")
     hers, smaller = scene("muscles")[0], np.float32([0.8, 0.9, 1.1])
-    hers.layers["muscles"].V *= smaller  # the same faces at other places; her own lattice is never asked
+    hers.layers["muscles"].V *= smaller
     entries, source = [entry(["deep"], [("cover", 334)])], copy.deepcopy(his)
     found = patches.apply(hers, "full", entries, like=(source, lattice))
     assert found == patches.apply(his, "full", entries, lattice) and found[0]["faces"] == 78
     a, b = his.layers["muscles"], hers.layers["muscles"]
     assert np.array_equal(a.F, b.F) and np.array_equal(a.cell, b.cell)
-    assert b.V == pytest.approx(a.V * smaller, abs=1e-6)  # her new vertices as far along her edges
-    assert np.array_equal(source.layers["muscles"].F, scene("muscles")[0].layers["muscles"].F)  # the source is not cut
+    assert b.V == pytest.approx(a.V * smaller, abs=1e-6)
+    assert np.array_equal(source.layers["muscles"].F, scene("muscles")[0].layers["muscles"].F)
     assert list(hers.outside) == list(his.outside) == ["muscles"] and not source.outside
     assert len(b.F) == len(hers.outside["muscles"]) and np.array_equal(hers.outside["muscles"], his.outside["muscles"])
     other = scene("muscles")[0]
@@ -203,13 +195,13 @@ def test_a_body_carried_from_another_is_cut_as_that_one_is(exact):
 
 def test_the_full_model_counts_only_faces_on_the_outside_of_the_solid(exact):
     m, lattice = scene("muscles")
-    fill(lattice, ((-0.13, -0.03, 0.02), (-0.01, 0.13, 0.025)), 2)  # 5 mm of other tissue over the slab
+    fill(lattice, ((-0.13, -0.03, 0.02), (-0.01, 0.13, 0.025)), 2)
     entries = [entry(["deep"], [("cover", 334)])]
     assert [p["faces"] for p in patches.apply(m, "full", entries, lattice)] == [0, 0]
     m, lattice = scene("muscles")
-    assert [p["faces"] for p in patches.apply(m, "full", entries, lattice)] == [78, 78]  # its border faces cut
+    assert [p["faces"] for p in patches.apply(m, "full", entries, lattice)] == [78, 78]
     layer = m.layers["muscles"]
-    for cell in (334, 335):  # 4 x 8 squares of 25 mm², the cut a little inside their border
+    for cell in (334, 335):
         faces = layer.F[layer.cell[layer.F[:, 0]] == cell]
         V = layer.V[faces].astype(np.float64)
         area = 0.5 * np.linalg.norm(np.cross(V[:, 1] - V[:, 0], V[:, 2] - V[:, 0]), axis=1).sum()
@@ -257,25 +249,25 @@ def test_an_entry_or_covering_of_another_variant_is_not_cut(exact, uncut):
 
 def test_a_region_is_whole_and_smooth_without_specks_or_pinholes(uncut):
     m, lattice = scene()
-    fill(lattice, ((-0.10, 0.02, -0.02), (-0.06, 0.08, 0.0)), 3)  # the deep box, 40 x 60 mm under the slab
-    fill(lattice, ((-0.085, 0.045, -0.02), (-0.08, 0.05, 0.0)), 0)  # with a pinhole under one square
-    fill(lattice, ((-0.03, 0.10, -0.02), (-0.025, 0.105, 0.0)), 3)  # and a speck under another, apart from it
+    fill(lattice, ((-0.10, 0.02, -0.02), (-0.06, 0.08, 0.0)), 3)
+    fill(lattice, ((-0.085, 0.045, -0.02), (-0.08, 0.05, 0.0)), 0)
+    fill(lattice, ((-0.03, 0.10, -0.02), (-0.025, 0.105, 0.0)), 3)
     patches.apply(m, "lite", [entry(["deep"], [("cover", 334)])], lattice)
     layer = m.layers["body"]
     C = centres(layer, 334)
     assert pieces(layer, 334) == 1
-    assert ((C[:, 0] > -0.105) & (C[:, 0] < -0.055) & (C[:, 1] > 0.015) & (C[:, 1] < 0.085)).all()  # no speck
+    assert ((C[:, 0] > -0.105) & (C[:, 0] < -0.055) & (C[:, 1] > 0.015) & (C[:, 1] < 0.085)).all()
     hole = (C[:, 0] > -0.085) & (C[:, 0] < -0.08) & (C[:, 1] > 0.045) & (C[:, 1] < 0.05)
-    assert hole.sum() == 2  # the pinhole's square is filled
-    assert 0.8 * 192 < len(C) < 192  # the 8 x 12 squares of two faces, their corners rounded off
+    assert hole.sum() == 2
+    assert 0.8 * 192 < len(C) < 192
     mirrored = centres(layer, 335).astype(np.float64) * [-1, 1, 1]
     assert sorted(map(tuple, mirrored.round(6).tolist())) == sorted(map(tuple, C.astype(np.float64).round(6).tolist()))
 
 
 def test_where_the_regions_of_two_entries_meet_their_shared_cell_shows_both():
     m, lattice = scene()
-    fill(lattice, ((-0.10, 0.02, -0.02), (-0.06, 0.08, 0.0)), 3)  # deep
-    fill(lattice, ((-0.08, 0.02, -0.04), (-0.04, 0.08, -0.02)), 4)  # deeper, half under it
+    fill(lattice, ((-0.10, 0.02, -0.02), (-0.06, 0.08, 0.0)), 3)
+    fill(lattice, ((-0.08, 0.02, -0.04), (-0.04, 0.08, -0.02)), 4)
     both = patches.Entry(("deep", "deeper"), 45, ("full", "lite"),
                          (patches.Covering("cover", 338, ("full", "lite")),), (("deep",), ("deeper",)))  # fmt: skip
     entries = [entry(["deep"], [("cover", 334)], depth=45), entry(["deeper"], [("cover", 336)], depth=45), both]
@@ -285,11 +277,8 @@ def test_where_the_regions_of_two_entries_meet_their_shared_cell_shows_both():
     layer = m.layers["body"]
     x = [centres(layer, cell)[:, 0] for cell in (334, 338, 336)]
     assert all(len(c) for c in x)
-    assert x[0].max() < x[1].mean() < x[2].min()  # deep alone, both, deeper alone, from left to right
-    assert abs(x[1].mean() + 0.07) < 0.005  # both: where the boxes overlap
-
-
-# ---------------------------------------------------------------- the list
+    assert x[0].max() < x[1].mean() < x[2].min()
+    assert abs(x[1].mean() + 0.07) < 0.005
 
 
 def test_the_shipped_list_is_valid_its_cells_in_their_layers_ranges_and_free():
@@ -301,7 +290,6 @@ def test_the_shipped_list_is_valid_its_cells_in_their_layers_ranges_and_free():
     assert len(cells) == len(set(cells)) and not set(cells) & used
     for e in entries:
         for c in e.covering:
-            # right and left in the covering structure's range
             assert all(catalog.in_layer(cell, layer[c.structure]) for cell in (c.cell, c.cell + 1))
     assert entries[0].deep == ("iliacus", "psoas_major") and entries[0].depth_mm == 90
 
@@ -363,8 +351,6 @@ def test_two_coverings_cannot_share_a_cell(tmp_path):
         patches.load(path, STRUCTURES)
 
 
-# ---------------------------------------------------------------- the full model
-
 built = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
 
 
@@ -378,7 +364,7 @@ def test_on_the_full_model_every_listed_pair_is_found_and_every_other_face_keeps
             owner[c.cell], owner[c.cell + 1] = cell_of[f"{c.structure}_r"], cell_of[f"{c.structure}_l"]
     for name, layer in m.layers.items():
         old = before[name]
-        assert np.array_equal(layer.V[: len(old.V)], old.V)  # the cut adds vertices on edges, moves none
+        assert np.array_equal(layer.V[: len(old.V)], old.V)
         assert area(layer) == pytest.approx(area(old), rel=1e-5)
         assert len(old.F) <= len(layer.F) < 1.04 * len(old.F)
         was, now = old.cell, layer.cell[: len(old.V)]
@@ -386,15 +372,10 @@ def test_on_the_full_model_every_listed_pair_is_found_and_every_other_face_keeps
         assert all(owner[c] == w for c, w in zip(now[moved].tolist(), was[moved].tolist()))
     assert len(found) == 2 * sum(1 for e in entries for c in e.covering if "full" in c.variants)
     for right, left in zip(found[::2], found[1::2]):
-        assert right["faces"] > 0 and left["faces"] == right["faces"], right  # the left mirrors the right
-
-
-# ---------------------------------------------------------------- outlines (ADR 23)
+        assert right["faces"] > 0 and left["faces"] == right["faces"], right
 
 
 def sloped(lattice, slope=0.4):
-    """The deep structure under the slab beyond a line at `slope` across its tiles, so that the border of its region is
-    a sloped line, which mesh edges can only follow in steps."""
     lattice.label[:] = 0
     fill(lattice, COVER, 1)
     g = lattice.grid
@@ -403,7 +384,6 @@ def sloped(lattice, slope=0.4):
 
 
 def inner(found):
-    """Strays of the outline away from the slab's edges, where only the sloped line runs."""
     stray, at = (np.concatenate([v[i] for v in found.values()]) for i in (0, 1))
     pick = (np.abs(at[:, 0]) > 0.03) & (np.abs(at[:, 0]) < 0.11) & (at[:, 1] > 0) & (at[:, 1] < 0.1)
     return stray[pick]
@@ -422,12 +402,12 @@ def test_on_both_models_the_border_is_cut_across_the_faces_as_a_smooth_line():
             after.V[: len(before.V)], before.V
         )
         assert len(after.F) > len(before.F)
-        right, left = after.cell == 334, after.cell == 335  # the left side is the mirror image of the right
+        right, left = after.cell == 334, after.cell == 335
         assert np.allclose(after.V[left] * [-1, 1, 1], after.V[right]) and np.allclose(
             after.weights[left], after.weights[right]
         )
         strays[variant] = inner(regions.outlines(m, variant, lattice, entries))
-    assert strays["lite"].max() < 1.5e-3 and strays["full"].max() < 1.5e-3  # a line, not the steps of the 5 mm tiles
+    assert strays["lite"].max() < 1.5e-3 and strays["full"].max() < 1.5e-3
 
 
 def test_on_the_lighter_model_the_border_between_a_muscle_and_its_aponeurosis_is_a_smooth_line_too(monkeypatch):
@@ -435,12 +415,12 @@ def test_on_the_lighter_model_the_border_between_a_muscle_and_its_aponeurosis_is
     entries, strays = [entry(["deep"], [("cover", 334), ("other", 336)])], {}
     for variant in ("lite", "full"):
         m, lattice = scene("muscles")
-        fill(lattice, DEEP, 0)  # no patch at all
+        fill(lattice, DEEP, 0)
         layer = m.layers["muscles"]
         C, cell = layer.V[layer.F].mean(1), layer.cell[layer.F[:, 0]].astype(int)
         beyond = np.isin(cell, (CELL["cover"], CELL["cover"] + 1)) & (C[:, 1] - 0.05 > 0.4 * (0.07 - np.abs(C[:, 0])))
         cell[beyond] += CELL["other"] - CELL["cover"]
-        m.layers["muscles"] = patches.cut(layer, cell)  # along the edges of the tiles, in steps
+        m.layers["muscles"] = patches.cut(layer, cell)
         patches.apply(m, variant, entries, lattice)
         after = m.layers["muscles"]
         V, F = after.V.astype(np.float64), after.F.astype(np.int64)
@@ -455,7 +435,7 @@ def test_on_the_lighter_model_the_border_between_a_muscle_and_its_aponeurosis_is
         assert np.allclose(after.UV[:, 0], (after.cell + 0.5) / catalog.PALETTE_CELLS)
         for c in (CELL["cover"], CELL["other"]):
             assert np.allclose(after.V[after.cell == c + 1] * [-1, 1, 1], after.V[after.cell == c])
-    assert strays["lite"] < 1.5e-3 < strays["full"]  # which has two meshes there, each with its own border
+    assert strays["lite"] < 1.5e-3 < strays["full"]
 
 
 def test_a_region_that_the_cut_would_take_below_the_least_area_stays(monkeypatch):
@@ -470,9 +450,9 @@ def test_a_region_that_the_cut_would_take_below_the_least_area_stays(monkeypatch
         return [meshops.area(layer.V, layer.F[layer.cell[layer.F[:, 0]] == cell]) for cell in (334, 335)]
 
     whole = patches._whole
-    region = drawn(1e-6, lambda layer, cell, *_: (layer, cell, None))[0]  # before the cut, along the tiles
+    region = drawn(1e-6, lambda layer, cell, *_: (layer, cell, None))[0]
     left = drawn(1e-6)[0]
-    assert left < 0.95 * region  # the cut takes some of it
+    assert left < 0.95 * region
     least = (left + region) / 2
     assert drawn(least, patches._along) == [0, 0]
     right, mirrored = drawn(least, whole)
@@ -502,7 +482,7 @@ def test_a_patch_that_is_covered_or_not_drawn_fails_the_check(tmp_path, monkeypa
     assert ok and detail.startswith("2 of 2 listed patches seen"), detail
     ok, detail = check(m, [])
     assert not ok and detail.startswith("not drawn: cover over deep; "), detail
-    V, F = tiled_box((-0.2, -0.1, -0.1), (0.2, 0.2, 0.1), tile=0.1)  # round all of it
+    V, F = tiled_box((-0.2, -0.1, -0.1), (0.2, 0.2, 0.1), tile=0.1)
     layer, n = m.layers["muscles"], len(V)
     arrays = [V, V, np.zeros((n, 2)), np.zeros((n, 4)), np.tile([1.0, 0, 0, 0], (n, 1)), F, np.full(n, CELL["other"]),
               np.ones(n)]  # fmt: skip
@@ -518,7 +498,7 @@ def test_outlines_along_the_edges_of_the_triangles_fail_the_check_and_cut_ones_p
     entries = [entry(["deep"], [("cover", 334)], depth=90)]
     monkeypatch.setattr(regions, "load_patches", lambda: entries)
 
-    def check(size=3):  # tiles of 15 mm
+    def check(size=3):
         m, lattice = scene("muscles")
         sloped(lattice)
         m.layers["muscles"].V[:] *= size
@@ -537,7 +517,7 @@ def test_a_straight_outline_does_not_stray_steps_and_spikes_do():
     t = np.linspace(0, 0.1, 21)
     line = np.c_[t, 0.3 * t, 0 * t]
     assert regions._stray(line, False)[1].max() < 1e-9
-    steps = np.c_[t, 0.004 * (np.arange(21) % 2), 0 * t]  # zigzag over triangles 1 cm wide, 4 mm high
+    steps = np.c_[t, 0.004 * (np.arange(21) % 2), 0 * t]
     assert regions._stray(steps, False)[1].max() > 0.002
     spike = np.r_[np.c_[np.linspace(0, 0.05, 6), np.zeros((6, 2))], [[0.051, 0.015, 0]],
                   np.c_[np.linspace(0.052, 0.1, 6), np.zeros((6, 2))]]  # fmt: skip
@@ -548,7 +528,6 @@ def test_a_straight_outline_does_not_stray_steps_and_spikes_do():
 
 
 def test_outlines_split_into_paths_where_three_cells_meet():
-    # a Y: three arms from vertex 0, and a separate loop
     edges = np.array([[0, 1], [1, 2], [0, 3], [3, 4], [0, 5], [10, 11], [11, 12], [12, 10]])
     found = regions._paths(edges)
     open_ = sorted((p, ends) for p, closed, ends in found if not closed)
@@ -563,7 +542,7 @@ def test_the_outlines_along_the_edges_are_stepped(variant, stored):
 
     lattice = patches.Lattice.load()
     edges = pickle.loads((BUILD / stored).read_bytes())
-    cut, patches._along = patches._along, lambda layer, cell, *_, **__: (layer, cell, None)  # as before the cut
+    cut, patches._along = patches._along, lambda layer, cell, *_, **__: (layer, cell, None)
     try:
         patches.apply(edges, variant, lattice=lattice)
     finally:

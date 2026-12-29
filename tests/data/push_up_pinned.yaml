@@ -1,8 +1,3 @@
-# A fixture, not an example (ADR 37): the push-up pinned from its first key. The plank's own hold (palms and balls
-# on the floor) places the first frame, and the pins lie where it puts them; the keys after it take their poses' holds
-# or none and keep the pins. The example push_up holds the palms on the floor and pins the
-# balls alone.
-
 clips:
   push_up_pinned:
     loop: true

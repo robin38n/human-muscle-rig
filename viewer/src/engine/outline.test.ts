@@ -6,8 +6,6 @@ import type { Model } from "./model";
 import { Extent, Outline } from "./outline";
 import { Rig, fromRotations } from "./rig";
 
-// Two blocks on two joints, the upper one 1 m over the lower, as a skinned mesh whose bones have a scale of their own in,
-// as a compressed model's do.
 function blocks(beside = false) {
   const bones = [new THREE.Bone(), new THREE.Bone()];
   bones.forEach((b, i) => (b.name = ["low", "high"][i]));
@@ -40,12 +38,12 @@ describe("the outline of a figure", () => {
     const { min, max } = new THREE.Box3().setFromPoints(outline.points(stood));
     expect(min.toArray()).toEqual([-0.2, -0.1, -0.1].map((v) => expect.closeTo(v, 6)));
     expect(max.toArray()).toEqual([0.2, 1.6, 0.1].map((v) => expect.closeTo(v, 6)));
-    expect(outline.points(stood)).toHaveLength(16); // each corner once
+    expect(outline.points(stood)).toHaveLength(16);
     expect(outline.lowest(stood)).toBeCloseTo(-0.1);
   });
 
   it("goes with the joints", () => {
-    const bent = rig.world(rig.solve({ low: { flexion: 90 } }), [0, 0.5, 0]); // over forwards
+    const bent = rig.world(rig.solve({ low: { flexion: 90 } }), [0, 0.5, 0]);
     const { max } = new THREE.Box3().setFromPoints(outline.points(bent));
     expect(max.z).toBeCloseTo(1.6);
     expect(outline.lowest(bent)).toBeCloseTo(Math.min(...outline.points(bent).map((p) => p.y)));

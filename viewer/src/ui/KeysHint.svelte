@@ -7,9 +7,6 @@
   import { help, hint, hintSeen } from "./shared.svelte";
   import { tip } from "./tip";
 
-  // At the first visit, until closed or the help is opened: how the keys work on the figure, and where they are all
-  // listed; on a phone how fingers do, until something is highlighted. Still, and quiet. A page driven by a tool (webdriver) does not show it, so that the shots of the interface
-  // show it as a returning visitor sees it.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   $effect(() => {

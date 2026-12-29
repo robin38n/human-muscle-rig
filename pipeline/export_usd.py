@@ -1,11 +1,3 @@
-"""Write the model as USDZ for RealityKit and AR Quick Look, authored directly with OpenUSD.
-
-Layout: /Figure (Xform, default prim) > Rig (SkelRoot) > Skel (Skeleton) + one Mesh per layer (the lighter model:
-one, Body).
-RealityKit exposes one animation per file, so all clips sit on one timeline; the metadata lists
-each clip's time range for slicing. Frame 0 holds the rest pose.
-"""
-
 import os
 import shutil
 import struct
@@ -19,12 +11,11 @@ from . import export_glb, pose, props, reduce
 from . import model as model_module
 
 FPS = pose.FPS
-TIMELINE = "/Figure/Rig/Skel/Clips"  # the skeleton's animation: every clip on one timeline
-GAP = 1  # empty frames between clips, so trimming one clip never blends into the next
+TIMELINE = "/Figure/Rig/Skel/Clips"
+GAP = 1
 
 
 def joint_paths(skeleton):
-    """UsdSkel joint tokens: each joint's path from the root joint."""
     paths = []
     for j, name in enumerate(skeleton.names):
         parent = skeleton.parents[j]
@@ -33,7 +24,6 @@ def joint_paths(skeleton):
 
 
 def timeline(clips, rest_frame=True):
-    """Start frame of every clip on the shared timeline, and the last frame."""
     if not rest_frame:
         if len(clips) != 1:
             raise ValueError("a file without a rest frame holds exactly one clip")
@@ -46,8 +36,6 @@ def timeline(clips, rest_frame=True):
 
 
 def frames_needed(clip):
-    """The frames of a clip that get a sample, every joint at once: those where the root's translation or the
-    rotation of some joint needs a key (reduce.py); a clip's first and last frame always do."""
     keys = set(reduce.translation_keys(clip["root_translation"]))
     for j in range(clip["rotations"].shape[1]):
         keys.update(reduce.rotation_keys(clip["rotations"][:, j]))
@@ -61,7 +49,7 @@ def _translate(v):
 
 
 def _quats(q):
-    return Vt.QuatfArray.FromNumpy(np.ascontiguousarray(q, dtype=np.float32))  # x, y, z, w, as USD holds them
+    return Vt.QuatfArray.FromNumpy(np.ascontiguousarray(q, dtype=np.float32))
 
 
 def _vec3(a):
@@ -69,11 +57,6 @@ def _vec3(a):
 
 
 def _repack(source, target):
-    """Rewrite a USDZ with fixed timestamps so the same input always gives the same bytes.
-
-    USDZ is an uncompressed zip whose file data must start on 64-byte boundaries; the padding lives in
-    each entry's extra field.
-    """
     with zipfile.ZipFile(source) as src, zipfile.ZipFile(target, "w", zipfile.ZIP_STORED) as dst:
         for name in src.namelist():
             entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
@@ -81,7 +64,7 @@ def _repack(source, target):
             entry.external_attr = 0o644 << 16
             data_start = dst.fp.tell() + 30 + len(name.encode("utf-8"))
             padding = -data_start % 64
-            if 0 < padding < 4:  # an extra field needs at least its 4-byte header
+            if 0 < padding < 4:
                 padding += 64
             if padding:
                 entry.extra = struct.pack("<HH", 0x1986, padding - 4) + bytes(padding - 4)
@@ -89,9 +72,6 @@ def _repack(source, target):
 
 
 def write(path, m, clips, info, rest_frame=True, animated=True):
-    """Write a USDZ. With `rest_frame=False` the single clip starts at time 0 (clip-only files); with `animated=False`
-    the file has no animation, so no clip can change its bytes (`clips` is not read, pass none) and a player sets the
-    joints itself."""
     sk = m.skeleton
     work = tempfile.mkdtemp(prefix="usd-")
     try:
@@ -154,7 +134,7 @@ def write(path, m, clips, info, rest_frame=True, animated=True):
             mesh.CreateDoubleSidedAttr(name in export_glb.BOTH_SIDES)
             mesh.CreateExtentAttr(_vec3(np.stack([layer.V.min(0), layer.V.max(0)])))
             st = layer.UV.astype(np.float32).copy()
-            st[:, 1] = 1.0 - st[:, 1]  # USD texture coordinates start at the bottom, glTF's at the top
+            st[:, 1] = 1.0 - st[:, 1]
             UsdGeom.PrimvarsAPI(mesh.GetPrim()).CreatePrimvar(
                 "st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.vertex
             ).Set(Vt.Vec2fArray.FromNumpy(st))
@@ -201,13 +181,6 @@ def write(path, m, clips, info, rest_frame=True, animated=True):
 
 
 def write_static(path, name, meshes, materials, info):
-    """Write static meshes as a USDZ: /Setup (Xform, default prim) with one Mesh per mesh, a subset of its faces for
-    each of its surfaces where it has several.
-
-    meshes: [{"name", "at" (its translation), "surfaces": [(V, F, N, material)]}], or in place of the surfaces
-    `children`: an Xform with meshes of the same form under it; materials: `props.materials()`, of which the file holds
-    those it uses under /Setup/Materials, by their names.
-    """
     work = tempfile.mkdtemp(prefix="usd-")
     try:
         export = os.path.join(work, "setup.usdc")
@@ -269,7 +242,7 @@ def write_static(path, name, meshes, materials, info):
                 bind(subset.GetPrim(), name)
                 first += len(faces)
             family = UsdShade.MaterialBindingAPI(mesh)
-            family.SetMaterialBindSubsetsFamilyType(UsdGeom.Tokens.partition)  # each face in one of them
+            family.SetMaterialBindSubsetsFamilyType(UsdGeom.Tokens.partition)
 
         for item in meshes:
             add(item, "/Setup")

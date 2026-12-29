@@ -15,11 +15,10 @@ import {
   workRamp,
 } from "./roles";
 
-const MUSCLE = "#96989e"; // the muscles' default colour (layers[].defaultColor)
-const PALE = { bone: "#e8e2cd", tendon: "#d6dbe4" }; // the other layers' defaults
-const STEPS = Array.from({ length: 21 }, (_, i) => i / 20); // intensities from 0 to 1
+const MUSCLE = "#96989e";
+const PALE = { bone: "#e8e2cd", tendon: "#d6dbe4" };
+const STEPS = Array.from({ length: 21 }, (_, i) => i / 20);
 const ACTIVATION = ROLES.filter((r) => r !== "stretched");
-// the pipeline's shots (run it first); the test of their colours skips without them
 const shots: { roleColors: Record<string, unknown> } | null = built("build/verify/shots.json");
 
 describe("role colours", () => {
@@ -32,7 +31,6 @@ describe("role colours", () => {
     }
   });
 
-  // a muscle in use, however lightly, never looks unused, highlighted or like bone and tendon
   it.each(Object.entries(VISION))(
     "stay apart from the highlight, the muscles and the pale layers at every intensity with %s",
     (_, vision) => {
@@ -74,12 +72,10 @@ describe("role colours", () => {
       expect(drives, `drives at ${t}`).toBeLessThan(assists);
       expect(assists, `assists at ${t}`).toBeLessThan(holds);
     }
-    // the intensity shows: the two ends of every ramp are apart
     for (const role of ROLES)
       expect(distance(hex(ROLE_LIGHT[role]), hex(ROLE_COLORS[role]), VISION.full)).toBeGreaterThan(0.05);
   });
 
-  // the work of one moment: a muscle at rest looks at rest, and each lights up in the colour of its role
   it("run from the grey of the muscles to the full colour where they show the work of a moment", () => {
     const strength = (rgb: readonly number[]) => Math.max(...rgb) - Math.min(...rgb);
     for (const role of ACTIVATION) {
@@ -89,7 +85,7 @@ describe("role colours", () => {
       expect(strengths, role).toEqual([...strengths].sort((a, b) => a - b));
     }
     expect(roleColor("stretched", 0.4, true)).toEqual(roleColor("stretched", 0.4));
-    expect(roleColor("assists", 0.75, true)).toEqual(ROLE_COLORS.assists); // as hard as one that assists works
+    expect(roleColor("assists", 0.75, true)).toEqual(ROLE_COLORS.assists);
     expect(atWorkRamp("holds")).toMatch(
       /^linear-gradient\(to right, rgb\(170 171 160\) 0%, .* rgb\(250 245 40\) 100%\)$/,
     );
@@ -119,7 +115,6 @@ describe("role colours", () => {
     expect(colors.has(8)).toBe(false);
   });
 
-  // the other renderers of the verification shots take them from there (rig/shots.yaml)
   it.skipIf(!shots)("are the colours of the verification shots", () => {
     for (const role of ROLES)
       expect(shots!.roleColors[role], role).toEqual({ light: ROLE_LIGHT[role], full: ROLE_COLORS[role] });
@@ -134,7 +129,7 @@ describe("role colours", () => {
     );
     expect(intensities(new Map([[3, 0.2]]))).toEqual(new Map([[3, 0.2]]));
     expect(intensities(undefined).size).toBe(0);
-    expect(roleColor("drives", 0.5)).toEqual([248, 176, 68]); // half way, rounded
+    expect(roleColor("drives", 0.5)).toEqual([248, 176, 68]);
   });
 });
 
@@ -148,7 +143,6 @@ describe("the colours of the work that is worked out", () => {
     expect(workRamp()).toMatch(/^linear-gradient\(to right, rgb\(150 152 158\) 4%, .* rgb\(240 100 0\) 100%\)$/);
   });
 
-  // an ordinary movement takes a third of what a muscle can do: it shows, and twice as much looks like more
   it.each(Object.entries(VISION))("tell little work from none and from much with %s", (_, vision) => {
     const [little, some, much] = [0.1, 0.3, 0.6].map((t) => hex(workColor(t)));
     expect(distance(little, MUSCLE, vision)).toBeGreaterThan(0.05);

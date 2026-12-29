@@ -37,12 +37,10 @@
   font-size: var(--text-3);
   font-weight: 600;
 }
-/* the theme: a button beside the language, which opens the three to choose from */
 .panel-head .menu {
   position: relative;
   margin-left: auto;
 }
-/* the keyboard help and the theme: two buttons in one pill, as the language beside them */
 .panel-head .head-tools {
   display: flex;
   flex: none;
@@ -138,12 +136,11 @@
   flex: 1;
   min-height: 0;
   padding: 14px 16px 16px;
-  scroll-padding-block: 6px; /* a row the keys bring into view shows its focus ring whole */
+  scroll-padding-block: 6px;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
 }
-/* as tall as its content while there is room: what follows sits right below it */
 .scroll.fit {
   flex: 0 1 auto;
 }
@@ -157,7 +154,6 @@
 .tab-foot .btn {
   flex: 1;
 }
-/* the model's credit, short, under every tab; it opens the dialog that has it in full */
 .panel-foot {
   padding: 3px 16px 4px;
   border-top: 1px solid var(--line);
@@ -171,7 +167,6 @@
   font-weight: 600;
 }
 
-/* rows that are buttons: quiet until hovered */
 .row-main {
   display: flex;
   flex: 1;

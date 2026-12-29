@@ -50,7 +50,7 @@ def test_a_search_takes_the_threads_it_may_and_finds_the_same_with_any_number(mo
     monkeypatch.setenv("PIPELINE_JOBS", "1")
     assert parallel.cores() == 1
     rng = np.random.default_rng(0)
-    points, asked = (rng.integers(0, 20, (n, 3)).astype(float) for n in (4000, 9000))  # many of them as near
+    points, asked = (rng.integers(0, 20, (n, 3)).astype(float) for n in (4000, 9000))
     one, *others = (cKDTree(points).query(asked, k=8, workers=n) for n in (1, 3, -1))
     assert all(np.array_equal(a, b) for other in others for a, b in zip(one, other))
 
@@ -85,6 +85,6 @@ def test_a_second_run_waits_while_the_first_holds_the_lock(tmp_path):
         if parallel.sys.platform != "win32":
             assert path.read_text() == "first run"
     with open(path, "a+") as other:
-        parallel._try_lock(other)  # free again once the run is over
+        parallel._try_lock(other)
         parallel._unlock(other)
     assert path.read_text() == "first run"

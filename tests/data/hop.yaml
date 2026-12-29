@@ -1,11 +1,5 @@
-# A fixture, not an example (ADR 37): a hop on the spot. Down into the squat halfway, up again, and at the top the
-# heels and balls are let go: nothing holds the figure, so it flies until the next key takes the stance's hold again.
-# In the air the centre of mass goes on the throw from where it took off to where it lands in the 0.3 s the keys give
-# it, under gravity alone: 110 mm up and down again. In the directions the floor leaves free the centre of mass comes
-# down where it left, so a hop on the spot lands on it whatever pose it lands in.
-
 poses:
-  hop_stand:                        # the stance, the arms level in front
+  hop_stand:
     hold: {heel: floor, ball: floor}
     reach: [thigh]
     thigh: {flexion: 0.25, abduction: 5.35, rotation: 4.67}
@@ -13,7 +7,7 @@ poses:
     upper_arm: {flexion: 80.6}
     forearm: {flexion: 6}
     radius: {supination: -160}
-  hop_low:                         # the knees bent halfway
+  hop_low:
     base: hop_stand
     thigh: {flexion: 80.29, abduction: 8.59, rotation: 8.67}
     shin: {flexion: 62.25, rotation: -13.43}

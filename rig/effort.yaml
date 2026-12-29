@@ -1,12 +1,3 @@
-# How hard the muscles of an example clip work as it goes on: `effort` in the examples' motion file (ADR 63). For every
-# muscle of the clip's entry in usage.yaml, both sides alike unless one is named: percent of its own hardest moment,
-# whose intensity is in usage.yaml, at `rate` steps a second from the first frame to the last.
-#
-# Estimated by this project from the movement, not measured: what the body's weight and acceleration ask of each joint,
-# less what the floor, the equipment, bones and ligaments carry, shared among the muscles so that the sum of their cubed
-# activations is least. The large muscles agree with electromyography on when they work, the small ones round the
-# shoulder blade and the wrist less so. A muscle the estimate has nothing on goes with its neighbours.
-
 rate: 10
 clips:
   crunch:

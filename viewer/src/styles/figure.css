@@ -1,4 +1,3 @@
-/* at the bottom right while a switch is on, above the player: each colour from none (light) to full (dark) */
 .stage-foot .legend {
   justify-self: end;
   display: grid;
@@ -7,7 +6,7 @@
   align-items: center;
   gap: 5px 8px;
   width: min(256px, 100%);
-  margin: 0 52px 0 0; /* clear of the view's buttons; not the Joints tab's legend's */
+  margin: 0 52px 0 0;
   padding: 9px 12px 8px;
   color: var(--ink-2);
   font-size: var(--text-2);
@@ -38,7 +37,6 @@
   margin-top: 1px;
   color: var(--ink-3);
 }
-/* at the first visit: how the keys work on the figure */
 .keys-hint {
   display: flex;
   align-items: center;
@@ -54,8 +52,6 @@
   flex: none;
   font-size: var(--text-2);
 }
-/* The figure comes before the words: the first-visit line stands only where nothing else explains the picture, and on a
-   small stage only where nothing else is at the foot; there the legend is its colours alone. */
 .stage-foot:has(.legend) .keys-hint {
   display: none;
 }
@@ -120,7 +116,6 @@
   padding: 0 8px;
   font-size: var(--text-2);
 }
-/* the loop in a frame like the speeds' beside it: as high, and as high a chip when on */
 .transport .icon-btn[aria-pressed] {
   border: 2px solid var(--fill);
   border-radius: 8px;
@@ -133,8 +128,6 @@
   background: var(--fill-hover);
   color: var(--ink);
 }
-/* clear of the view's buttons where the player would reach them, in full screen of the way to the credit too, and of the
-   rail where it reaches the foot */
 @container stage (max-width: 827px) {
   .stage-foot {
     right: 64px;
@@ -163,7 +156,6 @@
     left: 190px;
   }
 }
-/* the player closes up by the room it has */
 @container foot (max-width: 524px) {
   .transport .clip-name {
     display: none;
@@ -197,7 +189,6 @@
   }
 }
 
-/* a wait (ui/progress.ts): ink fills as the work goes, ribs run back in it, 24 px a second at first */
 .loadbar {
   display: flex;
   align-items: center;
@@ -225,7 +216,7 @@
 }
 .load-fill {
   position: relative;
-  width: 10%; /* under way from the first moment */
+  width: 10%;
   height: 100%;
   border-radius: 3px;
   background: var(--ink);
@@ -263,7 +254,6 @@
   height: 100%;
   pointer-events: none;
 }
-/* a joint: a white disc that reads on muscle, bone and background, with the colour of its kind inside */
 .handle {
   pointer-events: auto;
   cursor: grab;
@@ -279,7 +269,7 @@
 }
 @media (pointer: coarse) {
   .handle .hit {
-    r: 22px; /* these overlap: ui/Overlay.svelte takes the nearest */
+    r: 22px;
   }
 }
 .handle .rim,
@@ -294,7 +284,6 @@
   stroke: var(--handle-dot-line);
   stroke-width: 0.75;
 }
-/* stays in place and only turns: a ring */
 .handle.pivot,
 .handle.pivot:active {
   cursor: pointer;
@@ -333,7 +322,6 @@
   font-weight: 600;
   text-anchor: middle;
 }
-/* the name of a model at the corner of its pane in the comparison, and the line between the panes */
 .pane-label {
   position: absolute;
   color: var(--ink-2);

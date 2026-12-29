@@ -4,10 +4,6 @@
   import { beside } from "./beside";
   import { disclosure } from "./disclosure";
 
-  // An item of the rail that opens a flyout beside it: a disclosure, which a press outside, focus that leaves and Escape
-  // close (ui/disclosure.ts). `label` names it with its state, on the button and beside it while pointed at or focused
-  // from the keyboard, with `note` under it; `reason`: why it is off, said the same way; `badge`: a count on it;
-  // `onopen`: as the flyout opens.
   let {
     id,
     kind,

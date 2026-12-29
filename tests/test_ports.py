@@ -1,6 +1,3 @@
-"""Reference data for ports of the pose rules (ADR 18): the pipeline computes what the file holds, its cases use
-every rule, and the rule for the surface points takes from the GLB exactly the points the pipeline rests with."""
-
 import json
 
 import numpy as np
@@ -25,14 +22,12 @@ def rigged(m):
 
 @pytest.fixture(scope="module")
 def drawn(m, release):
-    """The model as the main files hold it, but for the patches cut in."""
     return pack.figure(m, release.head)
 
 
 @built
 def test_the_file_is_small():
     meta, _ = shipped()
-    # a budget for what the app downloads, not a property of the rig: raise it in a commit of its own that says why
     assert (DIST / meta["files"]["ports"]).stat().st_size < 2_100_000
 
 
@@ -61,7 +56,6 @@ def turned(q):
 
 
 def kinds(entry):
-    """The kinds of the targets of a clip's hold."""
     return {t["kind"] for t in entry["hold"].values()}
 
 
@@ -76,7 +70,7 @@ def test_the_poses_lie_outside_of_every_range_rule_and_shape_somewhere_and_some_
     tables = {n: [t for p in r["parts"] for end in ("min", "max") for t in p.get(end, ())] for n, r in rules.items()}
     eased = {name for name, ends in tables.items() if any("easy" in t for t in ends)}
     assert eased <= found["easy"]
-    assert outside["squat_stand"] == {}  # an example stands within all of them
+    assert outside["squat_stand"] == {}
     ranges = {j["name"]: j.get("limits", {}) for j in meta["joints"]}
     less = 0
     for room in data["limits"]["room"]:
@@ -93,30 +87,25 @@ def test_the_cases_use_every_rule():
     meta, data = shipped()
     written, poses, clips = data["motion"]["poses"], data["poses"], data["clips"]
     joints, chains = {j["name"] for j in meta["joints"]}, meta["chains"]
-    # every rotation of every joint away from 0 somewhere
     used = {(joint, r) for p in poses.values() for joint, angles in p["angles"].items() for r, a in angles.items() if a}
-    # but for those that only a rule turns
     assert used == {(j["name"], r) for j in meta["joints"] if not j.get("driven") for r in j["dof"]}
     named = [n for spec in written.values() for section in ("angles", "chains") for n in spec.get(section, {})]
-    assert any(n in chains for spec in written.values() for n in spec.get("angles", {}))  # a chain by one angle
-    assert any(spec.get("chains") for spec in written.values())  # and by one for each joint
-    assert any(n not in joints and n not in chains for n in named)  # twins
+    assert any(n in chains for spec in written.values() for n in spec.get("angles", {}))
+    assert any(spec.get("chains") for spec in written.values())
+    assert any(n not in joints and n not in chains for n in named)
     assert any("base" in spec for spec in written.values())
-    assert not any("hang" in spec for spec in written.values())  # the pipeline's alone
-    # every kind of hold, on the floor and on a prop, regions and `within` among them, and the floor rule
+    assert not any("hang" in spec for spec in written.values())
     holds = [p.get("hold", {}) for p in poses.values()] + [
         h["hold"] for c in clips.values() for h in c.get("holds", ())
     ]
     assert {t["kind"] for hold in holds for t in hold.values()} == {"point", "line", "plane", "pin"}
     assert len({t["prop"] for hold in holds for t in hold.values() if t["kind"] == "plane"}) > 1
-    assert any(hold.get("body", {}).get("prop") not in (None, "floor") for hold in holds)  # at rest on a box
+    assert any(hold.get("body", {}).get("prop") not in (None, "floor") for hold in holds)
     resting = [meta["anchors"][a] for a in data["surfaces"]["points"] if a != "floor"]
     assert any("joint" not in a for a in resting) and any("within" in a for a in resting)
     assert any("hold" not in p for p in poses.values()) and any(spec.get("lift") for spec in written.values())
-    # a root turned on hands and feet, in a pose and in a clip
     assert any(turned(p["turn"]) for p in poses.values())
     assert any(turned(t) for c in clips.values() for t in c["turns"])
-    # legs that reach, and a pose that bends none because a pin holds its balls
     legs = ("thigh_r", "shin_r", "foot_r")
 
     def bent(p):
@@ -129,16 +118,12 @@ def test_the_cases_use_every_rule():
         name for name, spec in written.items() if "reach" in spec or "reach" in written.get(spec.get("base"), {})
     ]
     assert any(bent(poses[name]) for name in reaching) and not all(bent(poses[name]) for name in reaching)
-    # clips: keys passed, a hop, holds that change, legs that reach
     keys = [k for c in data["motion"]["clips"].values() for k in c["keys"]]
     assert any(k.get("pass") for k in keys) and any(k.get("hop") for k in keys)
     assert any(len(c.get("holds", ())) > 1 for c in clips.values()) and any(c.get("reach") for c in clips.values())
-    # pins from the first key: where its pose's own hold puts the figure, and where the floor rule does
     firsts = [c["holds"][:2] for c in clips.values() if c.get("holds")]
     assert any(len(h) > 1 and h[1]["time"] == 0 and "pin" in kinds(h[1]) - kinds(h[0]) for h in firsts)
     assert any(kinds(h[0]) == {"pin"} for h in firsts)
-    # a limb that reaches let go, a reach a key ends before the last, and a flight (a hold that holds nothing) that
-    # lands in another pose than it left
     motion_clips = data["motion"]["clips"]
     assert any(c.get("reach") and any(k.get("letGo") for k in motion_clips[n]["keys"]) for n, c in clips.items())
     assert any(
@@ -151,17 +136,15 @@ def test_the_cases_use_every_rule():
         len({k["pose"] for k in motion_clips[n]["keys"]}) > 1 and any(not h["hold"] for h in c.get("holds", ()))
         for n, c in clips.items()
     )
-    # a ring held swung and leaning, drawn where the hand holds it, and a band drawn between its ends (ADR 40)
     on_rings = [t for hold in holds for t in hold.values() if t.get("tilt")]
     assert on_rings and any(p.get("rings") for p in poses.values()) and any(p.get("bands") for p in poses.values())
     assert any("swing" in t for spec in written.values() for t in spec.get("hold", {}).values() if isinstance(t, dict))
-    # placed by gravity: poses, and a clip whose keys that stop say whether, with a key passed among them (ADR 41)
     assert any(spec.get("plumb") for spec in written.values())
     plumbed = [n for n, c in clips.items() if c.get("plumb") and not all(k["plumb"] for k in c["plumb"])]
     assert any(
         c.get("reach") and any(k.get("pass") for k in motion_clips[n]["keys"]) for n, c in clips.items() if n in plumbed
     )
-    assert any("from" in t for c in clips.values() for h in c.get("holds", ()) for t in h["hold"].values())  # moved
+    assert any("from" in t for c in clips.values() for h in c.get("holds", ()) for t in h["hold"].values())
 
 
 @built
@@ -176,8 +159,6 @@ def test_every_clip_has_a_value_for_each_frame():
 
 
 def taken(name, meta, surfaces, gltf, accessor):
-    """The surface points of an anchor, or of the floor rule, as docs/integration/testing-a-port.md takes them: from
-    the GLB and the metadata alone."""
     index = {j["name"]: k for k, j in enumerate(meta["joints"])}
     anchor = meta["anchors"].get(name)
     out = []
@@ -204,14 +185,14 @@ def test_the_surface_rule_takes_from_the_glb_the_points_the_pipeline_rests_with(
     gltf, accessor = verify.read_glb(DIST / meta["files"]["glb"])
     surfaces = data["surfaces"]
     assert surfaces["vertices"] == {name: len(layer.V) for name, layer in drawn.layers.items()}
-    for name in set(drawn.layers) - {"shell"}:  # the pipeline's own: the face's points come after them in each layer
+    for name in set(drawn.layers) - {"shell"}:
         own = drawn.layers[name].V
         assert np.array_equal(own, m.layers[name].V[: len(own)]), name
     for name, count in surfaces["points"].items():
         P, J, W = taken(name, meta, surfaces, gltf, accessor)
         anchor = motion.anchors.get(name)
         picks = []
-        for layer in drawn.layers.values():  # as placing.floor_offset and anchors.Anchor.surface take them
+        for layer in drawn.layers.values():
             pick = (
                 np.arange(0, len(layer.V), placing.FLOOR_STEP)
                 if anchor is None

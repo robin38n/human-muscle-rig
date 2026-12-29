@@ -26,7 +26,7 @@ describe("the keys on the stage", () => {
     expect(stageKey(key(" "))).toEqual({ play: true });
     expect(stageKey(key(","))).toEqual({ frame: -1 });
     expect(stageKey(key("."))).toEqual({ frame: 1 });
-    for (const s of ["s", "S"]) expect(stageKey(key(s))).toEqual({ otherSide: true }); // Caps Lock too
+    for (const s of ["s", "S"]) expect(stageKey(key(s))).toEqual({ otherSide: true });
     for (const h of ["h", "H"]) {
       expect(stageKey(key(h))).toEqual({ hide: true });
       expect(stageKey(key(h, { shiftKey: true }))).toEqual({ showAll: true });
@@ -34,7 +34,7 @@ describe("the keys on the stage", () => {
     for (const i of ["i", "I"]) expect(stageKey(key(i))).toEqual({ isolate: true });
     for (const r of ["r", "R"]) expect(stageKey(key(r))).toEqual({ resetAll: true });
     expect(stageKey(key("?", { shiftKey: true }))).toEqual({ help: true });
-    for (const shiftKey of [false, true]) expect(stageKey(key("/", { shiftKey }))).toEqual({ search: true }); // Shift 7 on a German keyboard
+    for (const shiftKey of [false, true]) expect(stageKey(key("/", { shiftKey }))).toEqual({ search: true });
   });
 
   it("leave the view's keys and the browser's alone: the arrows, Shift, Option, Ctrl and Cmd with a key, digits, + and F", () => {
@@ -51,8 +51,7 @@ describe("the keys on the stage", () => {
         expect(ownKey(key(k), slider)).toBe(true);
       }
       for (const k of ["1", "0", "+", "f", ","]) expect(ownKey(key(k), slider)).toBe(false);
-      expect(ownKey(key(" "), slider)).toBe(!slider); // a button acts by it, a slider leaves it to the player
-      // else the one moves the picture, and the other steps through the list
+      expect(ownKey(key(" "), slider)).toBe(!slider);
       for (const k of [key("ArrowLeft", { shiftKey: true }), key("PageDown")]) expect(ownKey(k, slider)).toBe(slider);
     }
   });

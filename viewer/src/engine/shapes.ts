@@ -1,27 +1,19 @@
-// The shapes of the equipment (engine/props.ts), corner for corner those of pipeline/props.py, about the prop's `at`. Their
-// `uv` counts tiles of a foam's grain (engine/foam.ts).
 import * as THREE from "three";
 import { TILE } from "./foam";
 import type { CylinderProp, Vec3 } from "./meta";
 
-// metres
-const SLOT = { long: 0.12, high: 0.034, under: 0.1, before: 0.0004 }; // a hand slot, its middle under the crate's top
-const TAPE = 0.03; // the width of a line of tape
-const AROUND = 32; // corners round a cylinder; a bent bar has half as many
+const SLOT = { long: 0.12, high: 0.034, under: 0.1, before: 0.0004 };
+const TAPE = 0.03;
+const AROUND = 32;
 
 type Corner = [position: Vec3, normal: Vec3, uv?: [number, number]];
 
-/** Triangles made a net at a time. */
 export class Net {
   #positions: number[] = [];
   #normals: number[] = [];
   #uvs: number[] = [];
   #faces: number[] = [];
 
-  /**
-   * A net of corners, its triangles facing the way from column to column crossed with the way from row to row; none
-   * where corners meet, in the middle of a cap or on top of a dome.
-   */
   add(rows: number, columns: number, corner: (row: number, column: number) => Corner) {
     const first = this.#positions.length / 3;
     for (let i = 0; i < rows; i++)
@@ -58,7 +50,6 @@ export class Net {
   }
 }
 
-/** A box about `at`, its edges rounded by `edge` in two steps. */
 export function block(net: Net, size: Vec3, edge: number, at: Vec3 = [0, 0, 0]) {
   const [side, slope] = edge
     ? [
@@ -84,21 +75,19 @@ export function block(net: Net, size: Vec3, edge: number, at: Vec3 = [0, 0, 0]) 
     }
 }
 
-/** A line of tape: a flat strip as long as its cylinder, its top along the cylinder's axis. */
 export function tape({ axis, radius, length }: CylinderProp): Net {
   const net = new Net();
   block(net, axis === "x" ? [length, radius, TAPE] : [TAPE, radius, length], 0, [0, -radius / 2, 0]);
   return net;
 }
 
-/** The hand slot in the side of a crate that looks along x by `side`: a flat oblong just before it. */
 export function slot(net: Net, [width, height]: Vec3, side: number) {
   const steps = 6;
   const { long, high, under, before } = SLOT;
   net.add(2, 2 * (steps + 1) + 1, (i, j) => {
     const end = j % (2 * (steps + 1)) <= steps ? 1 : -1;
     const turn = ((j % (steps + 1)) / steps - 0.5) * Math.PI;
-    const rim = (i === 1) === side > 0 ? 1 : 0; // else the middle
+    const rim = (i === 1) === side > 0 ? 1 : 0;
     const y = (rim * end * high * Math.sin(turn)) / 2;
     const z = rim * end * ((long - high) / 2 + (high / 2) * Math.cos(turn));
     return [
@@ -108,23 +97,18 @@ export function slot(net: Net, [width, height]: Vec3, side: number) {
   });
 }
 
-// Built along x, turned onto the axis a cylinder lies along.
 const onto = {
   x: ([x, y, z]: Vec3): Vec3 => [x, y, z],
   y: ([x, y, z]: Vec3): Vec3 => [z, x, y],
   z: ([x, y, z]: Vec3): Vec3 => [-z, y, x],
 };
 
-/**
- * A cylinder, the rims of its ends rounded by `edge` in two steps, a dome in six; the end that stands on the floor stays
- * flat, and a leg ends `bend` lower, where the bar's curve comes down.
- */
 export function rod({ at, axis, radius, length, edge = 0, bend = 0 }: CylinderProp): Net {
   const net = new Net();
   const turn = onto[axis];
   const [R, half, down] = axis === "y" ? [radius, (length - bend) / 2, bend / 2] : [radius, length / 2, 0];
   const low = axis === "y" && at[1] - length / 2 <= 1e-6 ? 0 : edge;
-  const repeats = Math.round((2 * Math.PI * R) / TILE) || 1; // of the grain, whole ones round the cylinder
+  const repeats = Math.round((2 * Math.PI * R) / TILE) || 1;
   type Row = { x: number; r: number; lean: number; along?: number };
   const rim = (end: number, round: number): Row[] => {
     const steps = round && (round > 0.01 ? 6 : 2);
@@ -150,13 +134,11 @@ export function rod({ at, axis, radius, length, edge = 0, bend = 0 }: CylinderPr
   return net;
 }
 
-/** A bar from leg to leg whose ends turn down in a quarter circle, closed where it meets them. */
 export function bow({ axis, radius, length, bend = 0 }: CylinderProp): Net {
   const net = new Net();
   const turn = onto[axis];
   const [steps, around] = [8, AROUND / 2];
   const rows = 2 * (steps + 1);
-  // the middle of the bar at a row, and how far the outside of the bend leans from straight up there
   const middle = (i: number) => {
     const end = i <= steps ? -1 : 1;
     const lean = ((end < 0 ? steps - i : i - steps - 1) / steps) * (Math.PI / 2);

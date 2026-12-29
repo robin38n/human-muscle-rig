@@ -4,8 +4,6 @@
   import type { Lang } from "../engine/meta";
   import { tip } from "./tip";
 
-  // The places a key holds, by name with R and L (a place without a side takes both columns), each a switch for
-  // letting go of it from the key's frame on. The grid is that of the holds (`.anchors`).
   let {
     lang,
     anchors,
@@ -13,7 +11,6 @@
     set,
   }: {
     lang: Lang;
-    /** Every place to show, each by its own name, in the metadata's order: what the key holds and what it lets go of. */
     anchors: string[];
     letting: string[];
     set: (anchor: string, on: boolean) => void;

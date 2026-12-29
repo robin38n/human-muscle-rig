@@ -8,9 +8,6 @@
   import { onMac } from "./stagekeys";
   import { tip } from "./tip";
 
-  // The six sides, fit, reset, the view before and all reset, two by two, each naming its key on the stage: in the View
-  // menu, and near the head of a phone's View tab, as the model's axes go there while a sheet is open; there three by
-  // three, with undo, which has no key, and without the two ways back that stand over the figure.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const mac = onMac();
@@ -22,7 +19,6 @@
   {#each views as id (id)}
     {const k = $derived(CAMERA_KEYS.find((key) => key.id === id)!)}
     {const off = $derived(id === "previous" && !viewer.goesBack)}
-    <!-- named by its word; the key hidden from assistive technology, which hears aria-keyshortcuts -->
     <button
       aria-keyshortcuts={ariaKeys(k.keys)}
       aria-disabled={off || undefined}

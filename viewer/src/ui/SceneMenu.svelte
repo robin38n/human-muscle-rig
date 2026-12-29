@@ -5,7 +5,6 @@
   import RailMenu from "./RailMenu.svelte";
   import SceneChoice from "./SceneChoice.svelte";
 
-  // An item of the rail like the layers above it.
   let { viewer }: { viewer: Viewer } = $props();
 </script>
 

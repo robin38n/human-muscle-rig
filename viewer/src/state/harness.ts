@@ -15,10 +15,7 @@ import { Viewer } from "../state.svelte";
 import type { FigureParts } from "./figure.svelte";
 import type { Shelved } from "./files";
 
-// The Viewer as state.test.ts and the tests in this folder build it, without a GPU: figures without meshes, a view whose
-// renderer and pickers only keep count.
 export { examples, meta };
-// what the figure rests with, for the motion files and the holds of the own pose
 export const surfaces = restedSurfaces();
 
 class NoObserver {
@@ -26,10 +23,6 @@ class NoObserver {
   disconnect() {}
 }
 
-/**
- * A canvas of a size, and a renderer that draws nothing on it but tells `drawn` of each picture asked of it, `cast` of each
- * shadow on the floor and `shaded` of each shade on the figure, with the size of its picture.
- */
 export function blankCanvas(
   width: number,
   height: number,
@@ -44,8 +37,8 @@ export function blankCanvas(
   };
   const size = new THREE.Vector2();
   const viewport = new THREE.Vector4(0, 0, width, height);
-  let target: THREE.WebGLRenderTarget | null = null; // what is drawn into, null for the canvas
-  const card = { busy: false }; // with the picture drawn last
+  let target: THREE.WebGLRenderTarget | null = null;
+  const card = { busy: false };
   const renderer = {
     ...{
       setPixelRatio() {},
@@ -69,8 +62,7 @@ export function blankCanvas(
     setRenderTarget: (to: THREE.WebGLRenderTarget | null) => (target = to),
     render(scene: THREE.Scene, camera: THREE.Camera) {
       if (!target) drawn(camera);
-      else if (!scene.overrideMaterial)
-        return; // worked out from what was drawn before
+      else if (!scene.overrideMaterial) return;
       else if (camera.layers.isEnabled(SHADE_LAYER)) cast();
       else shaded(target.viewport.z, target.viewport.w);
     },
@@ -82,20 +74,18 @@ export function blankCanvas(
   };
 }
 
-/** Storage, the colour scheme and the page stubbed for each test of the file that calls this. */
 export function stubBrowser() {
   beforeEach(() => {
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
     vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
     vi.stubGlobal("document", { documentElement: { dataset: {}, classList: { toggle: () => {} } } });
-    vi.stubGlobal("navigator", { language: "en" }); // whatever the machine speaks
+    vi.stubGlobal("navigator", { language: "en" });
     vi.stubGlobal("location", { href: "http://localhost:8080/" });
     vi.stubGlobal("ResizeObserver", NoObserver);
   });
   afterEach(() => vi.unstubAllGlobals());
 }
 
-// A skeleton with the metadata's joint names, a clip that turns one bone, and a fake mesh for each layer.
 function figure(meta: Meta, layers: { id: string; with?: string }[]): Model {
   const bones = meta.joints.map((j) => Object.assign(new THREE.Bone(), { name: j.name }));
   const scene = new THREE.Group();
@@ -106,7 +96,6 @@ function figure(meta: Meta, layers: { id: string; with?: string }[]): Model {
     [0, 0, 0, 1, ...new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1).toArray()],
   );
   const own = new Set<string>(["body", ...meta.layers.map((l) => l.id)]);
-  // The face hangs below the one contact vertex, which is 5 cm above the floor.
   const fake = (beside = false) => ({
     visible: true,
     layers: new THREE.Layers(),
@@ -114,7 +103,7 @@ function figure(meta: Meta, layers: { id: string; with?: string }[]): Model {
     geometry: {
       userData: {},
       morphAttributes: {},
-      index: new THREE.Uint16BufferAttribute([], 1), // no faces
+      index: new THREE.Uint16BufferAttribute([], 1),
       setIndex() {},
       attributes: {
         position: { count: 1 },
@@ -144,11 +133,6 @@ function figure(meta: Meta, layers: { id: string; with?: string }[]): Model {
   } as unknown as Model;
 }
 
-/**
- * A figure's parts with figures without meshes and pickers that only keep count: the figure's second adapter, beside
- * the GLBs. `hits`: what each model's picker finds; `picks`: which models were drawn at each pick. A lighter model that
- * joins later (`more.later`) is not among the parts.
- */
 export function figureParts(
   meta: Meta,
   start: Variant = "full",
@@ -159,7 +143,7 @@ export function figureParts(
     full: figure(meta, [...meta.layers, ...(meta.face?.layers ?? [])]),
     lite: figure(meta, [{ id: "body" }]),
   };
-  const on = () => (["full", "lite"] as const).filter((v) => figures[v].scene.visible && figures[v].scene.parent); // on stage
+  const on = () => (["full", "lite"] as const).filter((v) => figures[v].scene.visible && figures[v].scene.parent);
   const hits: Record<Variant, number | null> = { full: null, lite: null };
   const picks: Variant[][] = [];
   const picker = (v: Variant): Picker => ({
@@ -167,7 +151,7 @@ export function figureParts(
     sync: vi.fn(),
     cell: () => (picks.push(on()), hits[v]),
     cellSoon: async () => (picks.push(on()), hits[v]),
-    count: (_, cameras) => cameras.map(() => 1), // as much from every side
+    count: (_, cameras) => cameras.map(() => 1),
   });
   const pickers = { full: picker("full"), lite: picker("lite") };
   const there = more.later?.lite ? { full: figures.full } : figures;
@@ -178,8 +162,6 @@ export function figureParts(
   return { parts, figures, on, hits, picks, pickers, palette, veilPalette };
 }
 
-// A view on a stage of `size` that records what it draws: for each pane, the camera and which figures were on (`watch`:
-// those of another figure too).
 export function viewer(
   meta: Meta,
   start: Variant = "full",
@@ -200,7 +182,7 @@ export function viewer(
   const { parts, figures, on, hits, picks, pickers, palette, veilPalette } = figureParts(meta, start, setups, own);
   let others = (): Variant[] => [];
   const touched = { pane: 0, rays: [] as (number | undefined)[], picks, drawn: [] as Drawn[], shadows: 0 };
-  let drawing = 0; // the pane drawn
+  let drawing = 0;
   const { canvas, renderer, card } = blankCanvas(
     ...size,
     (camera) =>
@@ -229,23 +211,20 @@ export function viewer(
     v,
     view,
     canvas,
-    card, // whether the graphics card is still busy
+    card,
     figures,
-    on, // which models are drawn
-    hits, // what each model's picker finds
+    on,
+    hits,
     pickers,
     palette,
     veilPalette,
     touched,
-    // a click in a pane, where the picker of the model drawn there finds `cell`
     click: (cell: number | null, pane = 0, twice = false) => {
       touched.pane = pane;
       hits[v.compare ? (["full", "lite"] as const)[pane] : v.figure.variant] = cell;
       v.click(0, 0, twice);
     },
-    /** Record which models of another figure are on in each pane drawn. */
     watch: (on: () => Variant[]) => (others = on),
-    /** Whether all of what the figure shows, over a whole clip too, is in the picture the view goes to. */
     whole: () => spanFor(v.figure.extent(), view.sight, view.lens()) <= view.sight.span,
   };
 }
@@ -253,10 +232,6 @@ export function viewer(
 export const MALE: Body = { id: "male", metadata: "human-muscle-rig.json" };
 export const FEMALE: Body = { id: "female", metadata: "human-muscle-rig.female.json" };
 
-/**
- * A viewer of the male body, and the female body's figure it loads when that is asked for (`load` may hold it back or
- * fail). `posed`: both with the examples and the surfaces they rest with, and he with a library file.
- */
 export function pair(
   m: Meta,
   load: (parts: FigureParts) => Promise<FigureParts> = async (parts) => parts,
@@ -287,14 +262,11 @@ interface Drawn {
   others: Variant[];
 }
 
-/**
- * The viewer drawing its frames, `frame` by frame: each `ms` after the last. `still`: for someone who asks for less motion.
- */
 export function running({ v }: { v: Viewer }, still = false) {
   let next: (now: number) => void = () => {};
   let now = performance.now();
   const listens = { addEventListener() {} };
-  vi.stubGlobal("performance", { now: () => now }); // no time but that of the frames, however slow the machine is
+  vi.stubGlobal("performance", { now: () => now });
   vi.stubGlobal("requestAnimationFrame", (run: (now: number) => void) => ((next = run), 1));
   vi.stubGlobal("cancelAnimationFrame", () => {});
   vi.stubGlobal("window", listens);
@@ -306,7 +278,6 @@ export function running({ v }: { v: Viewer }, still = false) {
   };
 }
 
-/** A state copied as text, as one rebuilt from it gives it: its camera is rounded there, and so the angles it looks by. */
 export const rebuilt = (state: DebugState) => ({
   ...state,
   view: {
@@ -319,7 +290,6 @@ export const rebuilt = (state: DebugState) => ({
 
 export const cellOf = (meta: Meta, id: string) => meta.structures.find((s) => s.id === id)!.cell;
 
-// RGB of a cell at full shade (the last row), from a palette texture.
 export function colour(meta: Meta, texture: THREE.DataTexture, cell: number) {
   const { width, rows, cellPixels } = meta.palette;
   const i = ((rows - 1) * width + cell * cellPixels) * 4;

@@ -1,5 +1,3 @@
-"""Skeleton and rigid bone binding, derived from the bone meshes and rig/joints.yaml."""
-
 import fnmatch
 import pickle
 from dataclasses import dataclass, field, replace
@@ -10,69 +8,58 @@ from scipy.spatial import cKDTree
 from . import bodies, catalog, kept, lattice, tables
 from .paths import BODIES, BODY, BUILD, RIG, build_of
 
-MIRROR_AXIS = np.array([1.0, -1.0, -1.0])  # a rotation axis seen in the mirror (x -> -x) is a pseudo-vector
+MIRROR_AXIS = np.array([1.0, -1.0, -1.0])
 MIRROR_POINT = np.array([-1.0, 1.0, 1.0])
 
 
 @dataclass
 class Skeleton:
     names: list
-    parents: list  # index of the parent joint, -1 for the root
-    positions: np.ndarray  # (J, 3) rest positions in model space
-    axes: dict  # joint name -> {rotation name: unit axis}, in the order the rotations compose
-    chains: dict  # name -> [joint names]
-    mirror: np.ndarray  # (J,) index of each joint's twin on the other body side (itself on the midline)
+    parents: list
+    positions: np.ndarray
+    axes: dict
+    chains: dict
+    mirror: np.ndarray
     config: dict
-    eases: dict = field(default_factory=dict)  # joint index -> [in-between joint indices], smallest share first
-    # joint index -> (joint it follows, rest position of the point on that joint it keeps pointing at)
+    eases: dict = field(default_factory=dict)
     follows: dict = field(default_factory=dict)
-    twists: dict = field(default_factory=dict)  # joint index -> (from, to) along its bone, see joints.yaml
-    keeps: dict = field(default_factory=dict)  # joint index -> the joint whose turn it keeps, see `riders`
-    # names of the joints that only a rule under `drivers` turns, in their order: a set has another in every process,
-    # and the stored models with it other bytes
+    twists: dict = field(default_factory=dict)
+    keeps: dict = field(default_factory=dict)
     driven: tuple = ()
-    body: str = BODIES[0]  # whose it is (paths.BODIES)
+    body: str = BODIES[0]
 
     def index(self, name):
         return self.names.index(name)
 
     def below(self, joint):
-        """A joint and every joint that hangs on it, in their order; its own in-between joints hang beside it."""
         out, inside = [joint], {joint}
-        for j, parent in enumerate(self.parents):  # parents come before their children
+        for j, parent in enumerate(self.parents):
             if parent in inside:
                 out.append(j)
                 inside.add(j)
         return out
 
     def limb(self, joint):
-        """A joint, its in-between joints and every joint that hangs on it, in their order."""
         return sorted({*self.eases.get(joint, ()), *self.below(joint)})
 
     def child(self, joint):
-        """The joint at the far end of a joint's bone: the first that hangs on it and is no in-between joint."""
         between = {helper for helpers in self.eases.values() for helper in helpers}
         return next(j for j, parent in enumerate(self.parents) if parent == joint and j not in between)
 
     def bone(self, joint):
-        """Unit vector along a joint's bone, to its child."""
         way = self.positions[self.child(joint)] - self.positions[joint]
         return way / np.linalg.norm(way)
 
     def helpers(self, joint):
-        """The joints that move tissue for a joint beside itself: its in-between joints and the riders on its bone."""
         return [*self.eases.get(joint, ()), *(rider for rider in self.keeps if self.parents[rider] == joint)]
 
     @property
     def offsets(self):
-        """Rest translation of each joint relative to its parent."""
         parent_pos = np.where(np.array(self.parents)[:, None] >= 0, self.positions[np.maximum(self.parents, 0)], 0.0)
         return self.positions - parent_pos
 
     @property
     def hinges(self):
-        """Joints with in-between joints that bend about one axis (elbow, knee); a turn about their own bone does not
-        count. Not those that hand their tissue along the bone (`twists`)."""
         out = []
         for joint in self.eases:
             bone = self.bone(joint)
@@ -82,7 +69,6 @@ class Skeleton:
         return out
 
     def joints(self, target):
-        """Joint names a pose entry addresses: a chain, one joint, or both twins of a paired joint."""
         if target in self.chains:
             return list(self.chains[target])
         if target in self.names:
@@ -106,7 +92,6 @@ def _points(structures, refs, mesh=lattice.part_mesh):
 
 
 def _facing(A, B, reach, enough):
-    """Points of A within `reach` of B; the reach grows until there are `enough` of them."""
     tree = cKDTree(B)
     while reach < 0.08:
         near = A[tree.query(A, distance_upper_bound=reach)[0] < np.inf]
@@ -117,15 +102,10 @@ def _facing(A, B, reach, enough):
 
 
 def _between(A, B):
-    """Middle of the gap where two bones meet."""
     return (_facing(A, B, 0.004, 12).mean(0) + _facing(B, A, 0.004, 12).mean(0)) / 2
 
 
 def _ball(A, B):
-    """Centre of the sphere fitted to the surface of A that sits in B.
-
-    A shallow patch fits a sphere on either side; the patch grows until the centre lies inside the bone.
-    """
     inward = A.mean(0)
     for reach in (0.012, 0.018, 0.026, 0.036):
         patch = _facing(A, B, reach, 40)
@@ -139,16 +119,10 @@ def _ball(A, B):
 
 
 def _flat(A):
-    """Unit normal of the plane of a flat bone."""
     return np.linalg.svd(A - A.mean(0), full_matrices=False)[2][2]
 
 
 def _glide(A, B, lying=0.02):
-    """Point inside the body about which the flat bone A turns while it stays lying on B.
-
-    It sits on the normal of A through the middle of the part that lies on B, where that line passes
-    closest to the vertical axis through the middle of B on the midline of the body.
-    """
     on = A[cKDTree(B).query(A)[0] < lying]
     centre, normal = on.mean(0), _flat(A)
     middle = B.mean(0) * [0.0, 1.0, 1.0]
@@ -174,7 +148,6 @@ def _unit(v):
 
 
 def _axis(spec, position, child, bound, structures, mesh=lattice.part_mesh):
-    """Rotation axis of one named rotation, signed so that a positive angle moves `bound` towards the hint."""
     axis = spec["axis"]
     if axis == "bone":
         axis = _unit(child - position)
@@ -188,7 +161,7 @@ def _axis(spec, position, child, bound, structures, mesh=lattice.part_mesh):
             raise ValueError(f"unknown axis {kind!r}")
         pts = _points(structures, refs, mesh)
         normal = _flat(pts)
-        if normal @ (pts.mean(0) - position) < 0:  # from the joint out to the bone
+        if normal @ (pts.mean(0) - position) < 0:
             normal = -normal
         axis = normal if kind == "normal" else _unit(np.cross([0.0, 1.0, 0.0], normal))
     else:
@@ -202,7 +175,6 @@ def _axis(spec, position, child, bound, structures, mesh=lattice.part_mesh):
 
 
 def _rigid_rule(rules, sid, key):
-    """The joint a bone part is fixed to: the most specific matching line of `binding.rigid`."""
     best = None
     for ref, joint in rules.items():
         rule_sid, _, pattern = ref.partition("/")
@@ -213,10 +185,8 @@ def _rigid_rule(rules, sid, key):
 
 
 def _turned(base, turns):
-    """Axes written as vectors stand as the male body holds its limbs; where this one's parent segment stands another
-    way at rest (bodies.turns), they turn with it."""
     held = {}
-    for name, entry in base.items():  # parents come before their children
+    for name, entry in base.items():
         parent = held.get(entry["spec"]["parent"])
         held[name] = turns.get(name, parent)
         for rotation, spec in entry["dof"].items():
@@ -225,7 +195,6 @@ def _turned(base, turns):
 
 
 def build(config_path=RIG / "joints.yaml", mesh=None):
-    """The skeleton on the bones of the body at work, or on those that `mesh(part)` gives (lattice.source_mesh)."""
     turns, body = {}, BODY if mesh is None else BODIES[0]
     if body != BODIES[0]:
         turns = bodies.turns(body)
@@ -234,7 +203,6 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
     structures = {s.id: s for s in catalog.load()}
     rules = config["binding"]["rigid"]
 
-    # right side and midline first: positions, then axes (which need child and bound-bone positions)
     base = {}
     for joint in config["joints"]:
         position = _position(joint["at"], structures, mesh)
@@ -274,7 +242,7 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
             axes[name + side] = {k: v * (MIRROR_AXIS if left else 1.0) for k, v in entry["axes"].items()}
             if "twist" in entry["spec"]:
                 twists[len(names) - 1] = tuple(entry["spec"]["twist"])
-            for step in range(entry["spec"].get("ease", 0)):  # in-between joints: same place, same parent
+            for step in range(entry["spec"].get("ease", 0)):
                 eases.setdefault(names.index(name + side), []).append(len(names))
                 parents.append(parents[names.index(name + side)])
                 names.append(f"{name}_ease{step + 1}{side}")
@@ -285,7 +253,7 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
     follows = {}
     for rule in config.get("drivers", {}).get("follow", []):
         point = _position(rule["at"], structures, mesh)
-        rule["point"] = [round(float(v), 6) for v in point]  # exported with the drivers
+        rule["point"] = [round(float(v), 6) for v in point]
         for side, flip in (("_r", 1.0), ("_l", MIRROR_POINT)):
             follows[names.index(rule["joint"] + side)] = (names.index(rule["of"] + side), point * flip)
     chains, positions = config["chains"], np.array(positions)
@@ -294,14 +262,10 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
     return _with_riders(made, config.get("riders", {}))
 
 
-# what the geometry, the weight field and the lighter model's surface ask of `binding`
 FRAME = ("rigid", "along_chain", "follow_structure", "follow", "reach")
 
 
 def frame(log=print, body=BODY):
-    """A body's skeleton with no more of joints.yaml than the geometry, the weight field and the lighter model's surface
-    ask for, kept by itself (kept.apart): an edit of the rest of that table (how muscles are held, strung and laid, what
-    drives the joints) leaves them standing. It is brought up to date before one of them is asked for."""
     stored = build_of(body) / "frame.pkl"
     kept.apart("frame", "rig._store_frame", [stored], log, body)
     return pickle.loads(stored.read_bytes())
@@ -315,7 +279,6 @@ def _store_frame():
 
 
 def _with_riders(skeleton, specs):
-    """The skeleton with its `riders` at the end: joints that ride on a bone and keep the turn of another joint."""
     if not specs:
         return skeleton
     names, parents, positions = list(skeleton.names), list(skeleton.parents), list(skeleton.positions)
@@ -336,14 +299,9 @@ def _with_riders(skeleton, specs):
 
 
 def _chain_weights(skeleton, heights):
-    """Weights along the spine chain for parts at the given heights.
-
-    Each chain joint carries the segment above it; weights cross-fade around every joint so that
-    a row of rigid parts bends as a smooth curve instead of kinking at the joints.
-    """
     chain = skeleton.config["binding"]["along_chain"]["joints"]
     idx = [skeleton.index(n) for n in chain]
-    y = skeleton.positions[idx, 1]  # joint heights, ascending; the first joint carries everything below
+    y = skeleton.positions[idx, 1]
     W = np.zeros((len(heights), len(skeleton.names)))
     for row, h in enumerate(heights):
         for k in range(1, len(chain)):
@@ -352,7 +310,6 @@ def _chain_weights(skeleton, heights):
             lo, hi = y[k] - below / 2, y[k] + above / 2
             t = np.clip((h - lo) / (hi - lo), 0, 1)
             t = t * t * (3 - 2 * t)
-            # weight moves from the joint below to this joint
             if k == 1:
                 W[row, idx[0]] = 1 - t
             else:
@@ -363,10 +320,6 @@ def _chain_weights(skeleton, heights):
 
 
 def bone_weights(skeleton, meshes):
-    """One weight vector per rigid bone part of the right side and the midline: {(structure id, part key): (J,)}.
-
-    The left twin of a part uses the same vector with the joints swapped: `w[skeleton.mirror]`.
-    """
     binding = skeleton.config["binding"]
     out = {}
     along = binding["along_chain"]["structures"]

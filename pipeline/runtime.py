@@ -1,6 +1,3 @@
-"""Run the checks that live outside Python: the web viewer (three.js) and RealityKit, each kept by the command, the
-files and the values it reads (kept.result) while it passed."""
-
 import functools
 import json
 import os
@@ -21,7 +18,6 @@ from .paths import (
     lite_files,
 )
 
-# what the viewer is built from, as tools/viewer-session.mjs keys its bundle (BUNDLE_INPUTS)
 VIEWER = (
     "viewer/src",
     "viewer/index.html",
@@ -30,8 +26,6 @@ VIEWER = (
     "viewer/tsconfig.json",
     "pnpm-lock.yaml",
 )
-# and what of it the skin checks run in Node, without a bundle (tools/viewer-skin-check.mjs): the engine's loading and
-# posing of a model, and the three.js it runs on
 ENGINE = (
     *(f"viewer/src/engine/{name}.ts" for name in ("model", "meta", "occluded", "palette")),
     "viewer/package.json",
@@ -53,13 +47,11 @@ def _existing(*paths):
 
 
 def viewer():
-    """The files of VIEWER but the unit tests, which no bundle holds."""
     return [p for p in stages.files(*VIEWER) if not p.name.endswith(".test.ts")]
 
 
 @functools.cache
 def node_version():
-    """The Node the checks outside Python run on, or None where there is none."""
     try:
         return subprocess.run(["node", "--version"], capture_output=True, text=True).stdout.strip()
     except OSError:
@@ -76,7 +68,6 @@ def _setup_files(kind):
 
 
 def _rk_release_files():
-    """All release files checked by tools/rkcheck besides the main USDZ: setups, clips, motion.json and ports.json."""
     meta = _read_meta()
     files = meta.get("files", {})
     paths = [DIST / files[k] for k in ("motion", "ports") if k in files]
@@ -97,8 +88,6 @@ def _shot_pngs(out_dir, groups=("shots", "lite")):
 
 
 def _task(name, command, reads, writes):
-    """A check outside Python: its name, its command, what it is kept by (the command, with its paths relative to the
-    repository, and the files and values it reads) and the files it writes."""
     words = [Path(os.path.relpath(c, ROOT)).as_posix() if isinstance(c, Path) else c for c in command]
     return name, command, (words, *reads), writes
 
@@ -108,15 +97,11 @@ def _stale(tasks):
 
 
 def stale():
-    """The names of the checks outside Python that do not stand as they last passed, which running them would run; asked
-    aside, as what they read is no input of the work that asks."""
     with trace.aside():
         return _stale([*_web(), *_realitykit()])
 
 
 def _run_subtasks(tasks, log, *, max_workers=4, prepare=None):
-    """Each task (`_task`) as `_run` runs it, kept while what it reads is as it was (kept.result; a task that passed
-    only); those that do not stand at once, after `prepare`."""
     if prepare is not None and _stale(tasks):
         prepare()
 
@@ -140,8 +125,6 @@ def _run_subtasks(tasks, log, *, max_workers=4, prepare=None):
 
 
 def _web():
-    """Screenshots of every shot and the three.js skinning check of both models' GLBs and those beside them, as tasks
-    (`_task`)."""
     node = node_version()
     meta_path = DIST / f"{NAME}.json"
     lighter = lite_files(NAME)
@@ -219,25 +202,19 @@ def _web():
 
 
 def web(log=print):
-    """The web checks (`_web`); those that do not stand run side by side. The shots alone need the viewer built, which
-    their tool sees to."""
     return _run_subtasks(_web(), log, max_workers=min(parallel.jobs(), 4))
 
 
 def _checker():
-    """RealityKit's checker, its Swift sources and the script that builds it from them, whose compiler flags make it
-    as much as the sources."""
     folder = ROOT / "tools" / "rkcheck"
     return folder / "rkcheck", sorted((folder / "Sources").glob("*.swift")), folder / "build.sh"
 
 
 def _draws():
-    """Whether RealityKit runs here: on macOS, but on none without a graphics card (PIPELINE_REALITYKIT=0)."""
     return platform.system() == "Darwin" and os.environ.get("PIPELINE_REALITYKIT") != "0"
 
 
 def _realitykit():
-    """RealityKit load, clip and render checks of both models' USDZ, as tasks (`_task`), where it runs."""
     if not _draws():
         return []
     binary, sources, script = _checker()
@@ -271,7 +248,6 @@ def _realitykit():
 
 
 def built_checker():
-    """RealityKit's checker, built anew where its sources or its build script are newer than it."""
     binary, sources, script = _checker()
     if not binary.exists() or binary.stat().st_mtime < max(s.stat().st_mtime for s in [*sources, script]):
         subprocess.run([str(script)], cwd=ROOT, check=True)
@@ -279,7 +255,6 @@ def built_checker():
 
 
 def realitykit(log=print):
-    """The RealityKit checks (`_realitykit`); macOS only."""
     if not _draws():
         log("skip RealityKit check (needs macOS and a graphics card)")
         return None

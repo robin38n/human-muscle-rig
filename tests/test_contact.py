@@ -1,5 +1,3 @@
-"""Contact sheets: rows per source folder, a missing render marked, stale sheets removed."""
-
 from PIL import Image
 
 from pipeline import contact
@@ -15,7 +13,6 @@ def _sources(tmp_path):
 
 
 def _cell(sheet, column, row):
-    """Colour at the middle of a cell of a sheet whose images are 20 x 30 pixels."""
     return sheet.getpixel((column * 20 + 10, contact.LABEL + row * (30 + contact.LABEL) + contact.LABEL + 15))
 
 
@@ -32,7 +29,6 @@ def test_rows_come_from_each_source_folder_and_a_missing_render_stays_white(tmp_
     assert sheet.size == (60, (30 + contact.LABEL) * 2 + contact.LABEL)
     assert [_cell(sheet, c, 0) for c in range(3)] == [(255, 0, 0), (0, 255, 0), (0, 0, 255)]
     assert [_cell(sheet, c, 1) for c in range(3)] == [(255, 0, 0), (0, 255, 0), (255, 255, 255)]
-    # the "(missing)" text is drawn in red in the empty cell
     top = contact.LABEL + (30 + contact.LABEL) + contact.LABEL
     missing = sheet.crop((40, top, 60, top + 30))
     assert any(p[0] > 150 and p[1] < 100 for _, p in missing.getcolors())

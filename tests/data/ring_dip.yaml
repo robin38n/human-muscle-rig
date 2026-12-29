@@ -1,8 +1,3 @@
-# A dip on the rings (ADR 40): supported on straight arms, down until the elbows are bent near a right angle,
-# leaning forward, and back. The arms reach the rings, which stay where their straps hold them, and the rings turn with
-# the hands. A fixture, not an example: `pipeline motion` on it passes every check on both models.
-
-# the straps these angles were fitted to, 0.5 m from 3 m up
 setups:
   rings:
     props:
@@ -10,7 +5,7 @@ setups:
       - {id: ring_l, kind: ring, at: [0.25, 3.0, 0.0], strap: 0.5, radius: 0.104, tube: 0.014}
 
 poses:
-  ring_dip_top:                     # the support, the shoulders level
+  ring_dip_top:
     base: bar_grip
     setup: rings
     hold: {palm_r: {prop: ring_r, swing: [0.033, 0.0], tilt: 20}, palm_l: {prop: ring_l, swing: [-0.033, 0.0], tilt: 20}}

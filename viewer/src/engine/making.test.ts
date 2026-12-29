@@ -23,9 +23,6 @@ import type { MotionFile, Quat, Vec3 } from "./meta";
 import { open } from "./motionfile";
 import { Rig } from "./rig";
 
-// A clip made in the viewer as data, and a clip saved by the viewer (tests/data/viewer-clip.motion.json) played as the
-// pipeline bakes it (build/verify/viewer-clip.json, which tests/test_viewer_files.py writes). Those tests skip without
-// the built files.
 type Baked = {
   name: string;
   motion: MotionFile;
@@ -39,8 +36,6 @@ type Baked = {
   }[];
   surfaces: Record<string, Skin>;
 };
-// the clips the viewer's tests save: a squat with the legs reaching, a pike push-up with the arms, a pike with the right
-// hand let go at a key, lifted and set down again
 const FIXTURES = ["viewer-clip", "viewer-arms", "viewer-letgo"];
 
 const made = (...keys: [number, string, object?][]): Making => ({
@@ -65,7 +60,7 @@ describe("a clip being made", () => {
       [1, "x"],
       [2, "a"],
     ]);
-    expect(Object.keys(m.poses)).toEqual(["a", "x"]); // b is named by no key any more
+    expect(Object.keys(m.poses)).toEqual(["a", "x"]);
   });
 
   it("removes a key, and the pose made for it where no other key names it", () => {
@@ -115,13 +110,13 @@ describe("a clip being made", () => {
     const anchors = new Set(order);
     const m = made([0, "a"], [1, "b"], [2, "a"]);
     const one = withLetGo(m, 1, ["ball_l", "palm_r"], order);
-    expect(one.clip.keys[1].letGo).toEqual(["palm_r", "ball_l"]); // in the order of the anchors
+    expect(one.clip.keys[1].letGo).toEqual(["palm_r", "ball_l"]);
     expect(one.clip.keys[0]).not.toHaveProperty("letGo");
     const both = withLetGo(one, 1, ["ball_l", "ball_r", "back"], order);
     expect(both.clip.keys[1].letGo).toEqual(["ball", "back"]);
-    expect(lettingGo(both.clip.keys[1], anchors)).toEqual(["ball_r", "ball_l", "back"]); // a name without a side: both
+    expect(lettingGo(both.clip.keys[1], anchors)).toEqual(["ball_r", "ball_l", "back"]);
     expect(lettingGo({ time: 0, pose: "a" }, anchors)).toEqual([]);
-    expect(withLetGo(both, 1, [], order).clip.keys[1]).toEqual({ time: 1, pose: "b" }); // none: no `letGo`
+    expect(withLetGo(both, 1, [], order).clip.keys[1]).toEqual({ time: 1, pose: "b" });
     const back = putBack(both, 1, "n", { angles: {} }, { time: 0, pose: "n" });
     expect(back.clip.keys[1].letGo).toEqual(["ball", "back"]);
   });
@@ -132,10 +127,10 @@ describe("a clip being made", () => {
     expect(letGoNo(held, false, "ball_r")).toBeNull();
     expect(letGoNo(held, true, "ball_r")).toBe("last");
     expect(letGoNo(undefined, false, "ball_r")).toBe("unknown");
-    expect(letGoNo(undefined, true, "ball_r")).toBe("last"); // a key with none after it: that first
+    expect(letGoNo(undefined, true, "ball_r")).toBe("last");
     expect(letGoNo(held, false, "heel_r")).toBe("notHeld");
-    expect(letGoNo({}, false, "ball_r")).toBe("notHeld"); // a clip that holds nothing there
-    expect(letGoNo({ ball_r: floor }, false, "ball_r")).toBeNull(); // all it holds: the figure flies (ADR 37)
+    expect(letGoNo({}, false, "ball_r")).toBe("notHeld");
+    expect(letGoNo({ ball_r: floor }, false, "ball_r")).toBeNull();
   });
 
   it("writes a key's hold with pins and its legs that reach as a motion file does", () => {
@@ -188,7 +183,7 @@ describe.each(FIXTURES)("%s saved by the viewer, as the pipeline bakes it", (fix
   const rig = meta && new Rig(meta);
   const holds = meta && baked && new Holds(meta, rig!, (name) => baked.surfaces[name]);
   const saved = built(`tests/data/${fixture}.motion.json`);
-  const skip = !meta || !examples || !baked || !saved; // without the built files, or before the test that saves it ran
+  const skip = !meta || !examples || !baked || !saved;
 
   it.skipIf(skip)("is the file the pipeline baked", () => {
     expect(baked!.motion).toEqual(saved);
@@ -201,7 +196,6 @@ describe.each(FIXTURES)("%s saved by the viewer, as the pipeline bakes it", (fix
     for (const clip of file.clips) {
       const reference = baked!.clips.find((c) => c.name === clip.name)!;
       expect(clip.frames.rotations.length, clip.name).toBe(reference.frames);
-      // what holds from which time, the anchors let go of among them
       const timeline = (entries: { time: number; hold: Record<string, unknown> }[]) =>
         entries.map(({ time, hold }) => [time, Object.keys(hold).sort()]);
       expect(timeline(clip.holds ?? []), clip.name).toEqual(timeline(reference.holds ?? []));

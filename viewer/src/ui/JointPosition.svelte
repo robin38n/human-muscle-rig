@@ -6,8 +6,6 @@
   import { AXIS_LABEL, cmRange, moved, placeText, toCm } from "./joints";
   import SliderRow from "./SliderRow.svelte";
 
-  // Where the joint's handle is. A slider asks the drag solver to bring it elsewhere and shows how far it got;
-  // not while the figure keeps its holds, where moving one joint moves the whole figure.
   let { viewer, handle }: { viewer: Viewer; handle: Handle } = $props();
   const lang = $derived(viewer.lang);
   const { rig, own } = $derived(viewer.figure);
@@ -20,8 +18,6 @@
     return placeOf(rig, rig.world(rig.solve(angles), rootTranslation), handle);
   });
 
-  // While one slider is held, the other two axes keep aiming at where they were when it was taken: what
-  // gave way to the slider comes back when the slider does.
   let held: { from: Place; reached: Place } | null = null;
   const same = (a: Place, b: Place) => AXES.every((axis) => a[axis] === b[axis]);
 
@@ -30,8 +26,6 @@
     own.moveHandle(handle, from, axis, cm / 100);
     held = { from, reached: now };
   }
-  // Letting go ends the edit. A slider only reports it when its value has changed, and one pushed against a
-  // limit has not, so the pointer is watched as well.
   function release() {
     if (!held) return;
     held = null;

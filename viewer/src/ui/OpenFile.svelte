@@ -6,8 +6,6 @@
   import { say } from "./shared.svelte";
   import { tip } from "./tip";
 
-  // "Open file": a motion file of one's own, whose poses and moves then lead the lists. At the foot of both lists and
-  // in Joints; why a file could not be opened goes to the tab that shows it (`onproblem`, "" once one opens).
   let { viewer, onproblem }: { viewer: Viewer; onproblem: (text: string) => void } = $props();
   const lang = $derived(viewer.lang);
   let input: HTMLInputElement | undefined = $state();
@@ -15,7 +13,7 @@
   async function choose() {
     const file = input?.files?.[0];
     if (!file) return;
-    input!.value = ""; // the same file can be chosen again
+    input!.value = "";
     try {
       viewer.figure.motion.openFile(await file.text(), file.name);
       onproblem("");

@@ -1,36 +1,23 @@
-"""Both arms raised to the end, forwards and sideways, and as in a hang (ADR 9): seen from behind the back is closed
-beside the blades, seen from the front the armpit shows neither the blade's edge nor a muscle's inside, and the deltoid
-is not crumpled. See-through sees none of the back's: it counts only what is met from its inside, and ribs bare
-in an opening are met from outside; and it limits only the examples, not the ends of the range."""
-
 import numpy as np
 
 from .. import meshops, pose, rays
 
-# both arms raised, forwards and out to the side, to the end; sideways they have to turn out from about 120 degrees on
-# (`arm_turn` in rig/limits.yaml)
 ARMS = {
     " ".join(f"{rotation} {angle}" for rotation, angle in arm.items()): {"upper_arm": arm}
     for arm in ({"flexion": 120}, {"flexion": 150}, {"flexion": 180}, {"abduction": 120},
                 {"abduction": 150, "rotation": 45}, {"abduction": 170, "rotation": 55})
 }  # fmt: skip
-# of a hang only the armpit is judged: the triangle beside the blade shows two ribs in it
 HANG = {"upper_arm": {"flexion": 157, "abduction": -6, "rotation": -6}, "shoulder": {"elevation": 21}}
 BEHIND = ({"azimuth": 150, "elevation": 0}, {"azimuth": 180, "elevation": 0}, {"azimuth": 210, "elevation": 0},
           {"azimuth": 180, "elevation": 25})  # fmt: skip
 BEFORE = ({"azimuth": 0, "elevation": 0}, {"azimuth": 345, "elevation": 0}, {"azimuth": 330, "elevation": 0},
           {"azimuth": 345, "elevation": -25})  # fmt: skip
-STEP = 0.004  # metres between the rays
-# what no view should meet there; the lower rhomboid shows in a body too, in the triangle that trapezius, latissimus and
-# the blade leave open as the blade swings out
+STEP = 0.004
 BENEATH = ("ribs", "intercostals", "serratus_anterior", "serratus_posterior_superior", "serratus_posterior_inferior",
            "erector_spinae", "subscapularis")  # fmt: skip
-SPINE = 0.03  # metres from the midline up to which the spine is bare at rest
-ARMPIT = 0.06  # metres from the shoulder joint towards the midline up to which the armpit is looked into
-CREASE = 45  # degrees more than at rest between two faces of the deltoid
-# square metres a side, square metres, and a share. As laid now 0.00011, 0.00012 and 0.087, and the deltoid folds where
-# it is drawn together over the shoulder; with deltoid, trapezius and rhomboids strung between their ends it crumpled,
-# 0.12, and with subscapularis as thin as the source has it the armpit showed 0.0009
+SPINE = 0.03
+ARMPIT = 0.06
+CREASE = 45
 LIMITS = {"open": 0.0002, "armpit": 0.0002, "creased": 0.09}
 SAID = {"open": ("{:.1f} cm2 a side open beside the blade", 1e4),
         "armpit": ("{:.1f} cm2 of the blade or an inside in the armpit", 1e4),
@@ -38,17 +25,12 @@ SAID = {"open": ("{:.1f} cm2 a side open beside the blade", 1e4),
 
 
 def _angles(V, F, pairs):
-    """Degrees between the two faces of each of `pairs`."""
     normals = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
     normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
     return np.degrees(np.arccos(np.clip(np.einsum("ij,ij->i", *normals[pairs.T]), -1, 1)))
 
 
 def measure(m, arm):
-    """With both arms raised so: "open", the square metres on a side of what lies BENEATH the broad muscles of the back,
-    or of an inside, that the views from BEHIND meet beside the spine; "armpit", those of the blade's bone or of an
-    inside that the views from BEFORE meet in the right armpit; and "creased", the share of the deltoid at whose edges
-    it folds over CREASE."""
     sk = m.skeleton
     layers = [layer for name, layer in m.layers.items() if name != "shell"]
     matrices = pose.matrices(sk, arm)
@@ -65,7 +47,6 @@ def measure(m, arm):
     trunk = (y > waist[1]) & (y < joint[1])
 
     def met(views, there, bare):
-        """The square metres of `bare` faces and of insides `there` that a view meets, the mean of these."""
         seen = (rays.first_hits(P, F, rays.looking(view), STEP) for view in views)
         return float(sum((there[face] & (bare[face] | inside)).sum() for face, inside in seen) * STEP**2 / len(views))
 

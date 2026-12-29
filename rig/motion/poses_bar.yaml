@@ -1,14 +1,5 @@
-# Poses on the pull-up bar (see poses.yaml for how a pose is written).
-#
-# Each finger closes round the bar at three joints of its own (rig/joints.yaml), each finger in its own plane,
-# so that the fingers lie side by side over the bar. The line of the knuckles is not square to the forearm but
-# 24 degrees off it. A bar across the forearm therefore takes the wrist bent towards the thumb (`deviation`)
-# and the arms brought in a little: the bar then runs along the knuckles. `palm` in rig/anchors.yaml is the
-# middle of the bar in the hand of `bar_grip`.
-
 poses:
-  bar_grip:                         # the hand closed round a bar of 14 mm radius, the thumb beneath it
-    # Fitted together with the palm point in anchors.yaml, for a bar that lies along the knuckles.
+  bar_grip:
     index_01: {flexion: 75}
     index_02: {flexion: 51}
     index_03: {flexion: 49}
@@ -21,19 +12,14 @@ poses:
     little_01: {flexion: 43}
     little_02: {flexion: 60}
     little_03: {flexion: 47}
-    # the thumb out of the palm and turned so that it closes round the underside of the bar, against it, and comes
-    # up the far side beside the index finger
     thumb_01: {flexion: -12, abduction: 33, rotation: 1}
     thumb_02: {flexion: 37}
     thumb_03: {flexion: 48}
-  # Hanging with the palms towards the face, let go: the weight draws the shoulders up beside the head (`shoulder`), the legs
-  # together a little in front.
   chin_up_hang:
     public: true
     base: bar_grip
     setup: pullup_bar
     hold: {palm: bar}
-    # the bar lies 13 degrees off the knuckles
     index_01: {flexion: 69}
     index_02: {flexion: 62}
     index_03: {flexion: 36}
@@ -61,8 +47,6 @@ poses:
     thigh: {flexion: 10.7, abduction: -2, rotation: -12}
     shin: {flexion: 2}
     foot: {dorsiflexion: -42}
-  # Up to the bar with the chin over it, the shoulders drawn down as the elbows bend, by the bend of the elbow. The angles of
-  # the arms are fitted together for the `palm` point, so that each hand only turns about the bar.
   chin_up_15:
     base: chin_up_hang
     root: {flexion: -6.1}
@@ -86,7 +70,7 @@ poses:
     radius: {supination: 7.6}
     hand: {flexion: 1.6, deviation: -22.6}
     thigh: {flexion: 10.9, abduction: -2, rotation: -12}
-  chin_up_mid:                      # 90 degrees
+  chin_up_mid:
     base: chin_up_hang
     root: {flexion: -13.4}
     spine: {flexion: [2, 1, 1, -1, -1]}

@@ -1,5 +1,3 @@
-"""Solids by their signed distance (solids.py), against volumes and distances that formulas give."""
-
 import numpy as np
 import pytest
 
@@ -15,7 +13,6 @@ def _ball(centre, radius):
 
 
 def _volume(field):
-    """Of what a signed distance encloses; a voxel on the border counts by the share of it that lies within."""
     return float(np.clip(0.5 - field / GRID.h, 0, 1).sum()) * GRID.h**3
 
 
@@ -46,7 +43,7 @@ def test_the_distance_to_a_mesh_is_exact_near_it():
     mesh = sphere(0.012, 60, 120, (0.001, 0.002, 0.003))
     field, exact = solids.distance(mesh, GRID, voxel.voxelize(*mesh, GRID)), _ball([0.001, 0.002, 0.003], 0.012)
     near = np.abs(exact) < GRID.h
-    assert np.abs(field - exact)[near].max() < 0.00003  # a twentieth of a voxel
+    assert np.abs(field - exact)[near].max() < 0.00003
     assert np.abs(field - exact).max() < GRID.h and np.array_equal(field[~near] < 0, exact[~near] < 0)
     V, F = voxel.mesh(field, GRID)
     assert meshops.edge_stats(F) == (0, 0)

@@ -22,10 +22,9 @@ def test_flexion_moves_a_point_above_the_joint_forward():
     q = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
     q[1] = pose.quat(sk.axes["j1"]["flexion"], 90)
     matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
-    point = np.array([[0.0, 0.5, 0.0]])  # 0.2 above joint 1
+    point = np.array([[0.0, 0.5, 0.0]])
     moved = pose.skin(point, np.array([[1, 0, 0, 0]]), np.array([[1.0, 0, 0, 0]]), matrices)
     assert np.allclose(moved, [[0.0, 0.3, 0.2]])
-    # a point bound to the parent stays where it is
     still = pose.skin(point, np.array([[0, 0, 0, 0]]), np.array([[1.0, 0, 0, 0]]), matrices)
     assert np.allclose(still, point)
 
@@ -62,7 +61,7 @@ def test_influences_are_capped_normalised_and_padded_with_joint_zero():
 
 
 def test_every_weight_dropped_goes_where_a_walk_joint_by_joint_puts_it():
-    parents = [-1, 0, 1, 2, 1, 4, 5, 1, 7]  # a trunk with three limbs
+    parents = [-1, 0, 1, 2, 1, 4, 5, 1, 7]
     hops = np.zeros((9, 9))
     for a in range(9):
         for b in range(9):
@@ -91,7 +90,7 @@ def test_every_weight_dropped_goes_where_a_walk_joint_by_joint_puts_it():
 def test_a_weight_field_read_from_its_file_is_the_one_written(tmp_path):
     rng = np.random.default_rng(0)
     values = rng.uniform(size=(4, 5, 6, 7)).astype(np.float32)
-    values[rng.uniform(size=(4, 5, 6)) < 0.6] = 0  # cells and joints without any weight
+    values[rng.uniform(size=(4, 5, 6)) < 0.6] = 0
     values[..., [2, 5]] = 0
     limb, one = rng.integers(-1, 3, (4, 5, 6)), rng.uniform(size=(4, 5, 6)) < 0.5
     bone, owner = rng.uniform(size=(4, 5, 6)) < 0.1, rng.integers(0, 9, (4, 5, 6)).astype(np.uint16)
@@ -133,7 +132,7 @@ def test_clip_sampling_starts_and_ends_on_its_key_poses(tmp_path):
     times, frames, lift = pose.Motion(sk, path).sample("nod")
     assert len(times) == 31 and not lift.any()
     assert np.allclose(frames[0, 1], [0, 0, 0, 1]) and np.allclose(frames[-1, 1], pose.quat((1, 0, 0), 40))
-    assert np.allclose(frames[15, 1], pose.quat((1, 0, 0), 20))  # eased motion is symmetric around its middle
+    assert np.allclose(frames[15, 1], pose.quat((1, 0, 0), 20))
 
 
 def test_a_passed_key_is_reached_at_its_time_without_stopping_on_a_smooth_curve(tmp_path):
@@ -147,15 +146,15 @@ def test_a_passed_key_is_reached_at_its_time_without_stopping_on_a_smooth_curve(
     )
     motion = pose.Motion(sk, path)
 
-    def angle(frames):  # of j1, which turns about x
+    def angle(frames):
         return 2 * np.degrees(np.arctan2(frames[:, 1, 0], frames[:, 1, 3]))
 
     passed, stopped = angle(motion.sample("nod")[1]), angle(motion.sample("stops")[1])
     assert np.isclose(passed[30], 30) and np.isclose(passed[0], 0) and np.isclose(passed[-1], 40)
-    assert abs(stopped[31] - stopped[30]) < 0.1  # an ordinary key stops the motion
+    assert abs(stopped[31] - stopped[30]) < 0.1
     step = np.diff(passed)
-    assert step[30] > 0.5 and abs(step[30] - step[29]) < 0.3 * step[29]  # through the passed key at speed
-    assert np.abs(np.diff(step)).max() < 0.25  # no corner anywhere
+    assert step[30] > 0.5 and abs(step[30] - step[29]) < 0.3 * step[29]
+    assert np.abs(np.diff(step)).max() < 0.25
     with pytest.raises(ValueError, match="cannot pass"):
         motion.sample("bad")
 
@@ -177,7 +176,7 @@ def test_a_pose_starts_from_its_base_and_is_public_or_a_step_only_if_it_says_so(
     path = tmp_path / "motion.yaml"
     path.write_text(
         "poses:\n"
-        "  deeper: {base: bent, j1: {flexion: 60}}\n"  # a base may come later in the file
+        "  deeper: {base: bent, j1: {flexion: 60}}\n"
         "  bent: {public: true, step: true, lift: 0.2, j1: {flexion: 40}, j2: {flexion: 10}}\n"
         "clips: {}\n"
     )
@@ -201,7 +200,6 @@ def motion(tmp_path, sk, poses):
 
 
 def arm_direction(sk, q, side):
-    """World direction of the upper arm (shoulder to elbow) for local rotations q."""
     world = pose.world_matrices(sk, q)
     return world[sk.index("forearm" + side), :3, 3] - world[sk.index("arm" + side), :3, 3]
 
@@ -210,18 +208,18 @@ def test_a_paired_joint_name_poses_both_sides_as_mirror_images(tmp_path):
     sk = armed_skeleton()
     q, _ = motion(tmp_path, sk, "{t: {arm: {abduction: 90}}}").local("t")
     right, left = arm_direction(sk, q, "_r"), arm_direction(sk, q, "_l")
-    assert np.allclose(right, [-0.3, 0, 0], atol=1e-9)  # the right arm points to the body's right
+    assert np.allclose(right, [-0.3, 0, 0], atol=1e-9)
     assert np.allclose(left, right * [-1, 1, 1], atol=1e-9)
 
 
 def test_a_turn_about_the_bone_listed_after_a_bend_turns_about_the_bent_bone_and_reads_back(tmp_path):
     sk = chain_skeleton()
-    sk.axes["j1"]["rotation"] = np.array([0.0, 1.0, 0.0])  # the bone from j1 to j2, in the rest pose
+    sk.axes["j1"]["rotation"] = np.array([0.0, 1.0, 0.0])
     q, _ = motion(tmp_path, sk, "{p: {j1: {flexion: 90, rotation: 30}}}").local("p")
     world = pose.world_matrices(sk, q)
     bone = world[2, :3, 3] - world[1, :3, 3]
-    assert np.allclose(world[1, :3, :3] @ [0.0, 1.0, 0.0], bone / np.linalg.norm(bone))  # the axis went with the bend
-    assert np.allclose(bone, pose.qrotate(pose.quat((1, 0, 0), 90), [0.0, 0.3, 0.0]), atol=1e-12)  # no joint moved
+    assert np.allclose(world[1, :3, :3] @ [0.0, 1.0, 0.0], bone / np.linalg.norm(bone))
+    assert np.allclose(bone, pose.qrotate(pose.quat((1, 0, 0), 90), [0.0, 0.3, 0.0]), atol=1e-12)
     found = pose.decompose(sk.axes["j1"], q[1])
     assert np.isclose(found["flexion"], 90) and np.isclose(found["rotation"], 30)
 
@@ -229,7 +227,6 @@ def test_a_turn_about_the_bone_listed_after_a_bend_turns_about_the_bent_bone_and
 def test_rotations_compose_in_listed_order_first_outermost(tmp_path):
     sk = armed_skeleton()
     q, _ = motion(tmp_path, sk, "{p: {arm_r: {flexion: 90, abduction: 90}}}").local("p")
-    # abducted first (arm to the side), then flexed about the left-right axis, which leaves it there
     assert np.allclose(arm_direction(sk, q, "_r"), [-0.3, 0, 0], atol=1e-9)
 
 
@@ -239,9 +236,8 @@ def test_shoulder_rhythm_turns_the_girdle_and_keeps_the_arm_where_it_was_put(tmp
     sk = armed_skeleton(rule)
     q, _ = motion(tmp_path, sk, "{up: {arm_r: {abduction: 150}}}").local("up")
     girdle = q[sk.index("girdle_r")]
-    assert np.allclose(girdle, pose.quat(sk.axes["girdle_r"]["upward"], 40))  # (150 - 30) / 2, capped at 40
-    assert np.allclose(q[sk.index("girdle_l")], [0, 0, 0, 1])  # the other arm hangs
-    # relative to the trunk the arm has the rotation it was given, so its direction is unchanged
+    assert np.allclose(girdle, pose.quat(sk.axes["girdle_r"]["upward"], 40))
+    assert np.allclose(q[sk.index("girdle_l")], [0, 0, 0, 1])
     carried = pose.qmul(girdle, q[sk.index("arm_r")])
     assert np.allclose(pose.qmat(carried), pose.qmat(plain[sk.index("arm_r")]), atol=1e-9)
 
@@ -252,16 +248,15 @@ def test_shoulder_rhythm_turns_the_girdle_down_for_an_arm_behind_the_trunk(tmp_p
     poses = "{forward: {arm: {flexion: 70}}, back: {arm: {flexion: -70}}, side: {arm: {abduction: 70}}}"
     m = motion(tmp_path, sk, poses)
     upward = sk.axes["girdle_r"]["upward"]
-    assert np.allclose(m.local("forward")[0][sk.index("girdle_r")], pose.quat(upward, 20))  # (70 - 30) / 2
+    assert np.allclose(m.local("forward")[0][sk.index("girdle_r")], pose.quat(upward, 20))
     assert np.allclose(m.local("side")[0][sk.index("girdle_r")], pose.quat(upward, 20))
     back, _ = m.local("back")
-    assert np.allclose(back[sk.index("girdle_r")], pose.quat(upward, -20))  # as far down as forward turns it up
+    assert np.allclose(back[sk.index("girdle_r")], pose.quat(upward, -20))
     assert np.allclose(back[sk.index("girdle_l")], pose.quat(sk.axes["girdle_l"]["upward"], -20))
     assert np.allclose(arm_direction(sk, back, "_r") / 0.3, [0, -np.cos(np.radians(70)), -np.sin(np.radians(70))])
 
 
 def swinging(sk):
-    """The arms of armed_skeleton with `horizontal` outermost, as on the upper arm of rig/joints.yaml."""
     for side, y in (("_r", 1.0), ("_l", -1.0)):
         sk.axes["arm" + side] = {"horizontal": np.array([0.0, y, 0.0]), **sk.axes["arm" + side]}
     return sk
@@ -273,11 +268,11 @@ def test_horizontal_swings_a_raised_arm_about_the_vertical_behind_the_body_and_a
     m = motion(tmp_path, sk, poses)
     c, s = np.cos(np.radians(40)), np.sin(np.radians(40))
     back, _ = m.local("back")
-    assert np.allclose(arm_direction(sk, back, "_r") / 0.3, [-c, 0, -s])  # out to the side, then swung back
+    assert np.allclose(arm_direction(sk, back, "_r") / 0.3, [-c, 0, -s])
     assert np.allclose(arm_direction(sk, back, "_l") / 0.3, [c, 0, -s])
     across, _ = m.local("across")
     c, s = np.cos(np.radians(30)), np.sin(np.radians(30))
-    assert np.allclose(arm_direction(sk, across, "_r") / 0.3, [s, 0, c])  # forward, then past the middle
+    assert np.allclose(arm_direction(sk, across, "_r") / 0.3, [s, 0, c])
 
 
 def test_shoulder_rhythm_keeps_the_blade_up_for_a_raised_arm_swung_back_or_across(tmp_path):
@@ -286,21 +281,19 @@ def test_shoulder_rhythm_keeps_the_blade_up_for_a_raised_arm_swung_back_or_acros
     poses = "{back: {arm: {abduction: 90, horizontal: -45}}, across: {arm: {flexion: 90, horizontal: 45}}}"
     m = motion(tmp_path, sk, poses)
     upward = sk.axes["girdle_r"]["upward"]
-    # 90 up and 45 behind: (90 - 30) / 2 less twice (45 - 30) / 2, still up
     assert np.allclose(m.local("back")[0][sk.index("girdle_r")], pose.quat(upward, 15))
-    assert np.allclose(m.local("across")[0][sk.index("girdle_r")], pose.quat(upward, 30))  # as for any arm at 90
+    assert np.allclose(m.local("across")[0][sk.index("girdle_r")], pose.quat(upward, 30))
 
 
 def test_floor_offset_rests_the_lowest_point_at_the_given_height():
-    m = tiny_model()  # a column from y = 0 to 0.9
+    m = tiny_model()
     q = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
-    q[0] = pose.quat((0, 0, 1), 180)  # upside down about the origin: now it spans -0.9 to 0
+    q[0] = pose.quat((0, 0, 1), 180)
     assert np.allclose(placing.floor_offset(m.skeleton, m.layers, q, step=1), [0, 0.9, 0])
     assert np.allclose(placing.floor_offset(m.skeleton, m.layers, q, lift=0.2, step=1), [0, 1.1, 0])
 
 
 def test_weights_of_a_left_point_are_those_of_its_mirror_image_with_twins_swapped():
-    # two cells along x; joint 1 (right) owns the outer cell, the midline joint 0 the inner one
     values = np.zeros((2, 2, 2, 3), np.float32)
     values[0] = [0.2, 0.7, 0.1]
     values[1] = [0.6, 0.3, 0.1]
@@ -310,14 +303,13 @@ def test_weights_of_a_left_point_are_those_of_its_mirror_image_with_twins_swappe
     left = weights.sample([[1.5, 0.5, 0.5]], mirror)
     assert np.allclose(right, [[0.2, 0.7, 0.1]]) and np.allclose(left, [[0.2, 0.1, 0.7]])
     middle = weights.sample([[0.0, 0.5, 0.5]], mirror)
-    assert np.isclose(middle[0, 1], middle[0, 2])  # on the midline both twins pull equally
+    assert np.isclose(middle[0, 1], middle[0, 2])
 
 
 def test_a_point_reads_only_cells_of_its_own_limb():
-    # two cells side by side that belong to different limbs: no blending across the contact
     values = np.zeros((2, 2, 2, 2), np.float32)
-    values[0, ..., 0] = 1  # arm side
-    values[1, ..., 1] = 1  # trunk side
+    values[0, ..., 0] = 1
+    values[1, ..., 1] = 1
     limb = np.zeros((2, 2, 2), int)
     limb[0] = 1
     weights = skin.Field(values, np.array([-2.0, 0.0, 0.0]), 1.0, limb, np.zeros(1, int))
@@ -329,11 +321,10 @@ def test_a_point_reads_only_cells_of_its_own_limb():
 def test_limbs_take_everything_hanging_on_their_first_joint():
     sk = armed_skeleton()
     sk.config["limbs"] = ["arm"]
-    assert skin._limbs(sk).tolist() == [0, 0, 1, 1, 0, 1, 1]  # trunk, girdles: trunk; arms and forearms: limb 1
+    assert skin._limbs(sk).tolist() == [0, 0, 1, 1, 0, 1, 1]
 
 
 def eased_skeleton(steps):
-    """trunk -> limb -> tip, with in-between joints on the limb."""
     names, parents = ["trunk", "limb"], [-1, 0]
     helpers = list(range(2, 2 + steps))
     names += [f"limb_ease{k + 1}" for k in range(steps)] + ["tip"]
@@ -344,72 +335,70 @@ def eased_skeleton(steps):
 
 
 def test_ease_hands_tissue_from_the_parent_through_the_in_between_joint_to_the_joint():
-    sk = eased_skeleton(1)  # trunk, limb, limb_ease1, tip
+    sk = eased_skeleton(1)
     limb_share = np.array([0.0, 0.25, 0.5, 0.75, 1.0])
-    W = np.stack([1 - limb_share, limb_share * 0.6, np.zeros(5), limb_share * 0.4], axis=1)  # limb and tip together
+    W = np.stack([1 - limb_share, limb_share * 0.6, np.zeros(5), limb_share * 0.4], axis=1)
     eased = skin.ease(W, sk)
-    assert np.allclose(eased[:, 0], [1, 0.5, 0, 0, 0])  # parent side
-    assert np.allclose(eased[:, 2], [0, 0.5, 1, 0.5, 0])  # in-between joint
-    assert np.allclose(eased[:, 1] + eased[:, 3], [0, 0, 0, 0.5, 1])  # the joint and what hangs on it
-    assert np.allclose(eased[4, [1, 3]], [0.6, 0.4])  # their proportions are kept
+    assert np.allclose(eased[:, 0], [1, 0.5, 0, 0, 0])
+    assert np.allclose(eased[:, 2], [0, 0.5, 1, 0.5, 0])
+    assert np.allclose(eased[:, 1] + eased[:, 3], [0, 0, 0, 0.5, 1])
+    assert np.allclose(eased[4, [1, 3]], [0.6, 0.4])
     assert np.allclose(skin.ease(W, sk, joints=[1]), eased)
-    assert np.allclose(skin.ease(W, sk, joints=[]), W)  # only the joints named are handed over
+    assert np.allclose(skin.ease(W, sk, joints=[]), W)
 
 
 def test_twist_divides_the_weights_by_position_along_the_bone():
-    sk = eased_skeleton(1)  # trunk, limb at y = 1, limb_ease1, tip at y = 2
+    sk = eased_skeleton(1)
     sk.twists = {1: (0.2, 0.8)}
-    points = np.array([[0.3, y, 0.0] for y in (0.5, 1.2, 1.5, 1.8, 2.5, 1.8)])  # beside the bone: only y counts
-    # what the nearer bone gave: all on the joint, all on the parent, mixtures, and again all on the parent
+    points = np.array([[0.3, y, 0.0] for y in (0.5, 1.2, 1.5, 1.8, 2.5, 1.8)])
     W = np.array([[0, 1, 0, 0], [1, 0, 0, 0], [0.2, 0.8, 0, 0], [0.5, 0.3, 0, 0.2], [0, 0.6, 0, 0.4], [1, 0, 0, 0]])
     twisted = skin.twist(W, points, sk)
     assert np.allclose(twisted.sum(axis=1), 1)
-    assert np.allclose(twisted[:, 0], [1, 1, 0.5, 0, 0, 0])  # parent: all before `from`, none beyond `to`
-    assert np.allclose(twisted[:, 2], 0)  # in-between joints get their share from `ease` afterwards
-    assert np.allclose(twisted[3:5, [1, 3]], [0.6, 0.4])  # joint and what hangs on it keep their proportions
-    assert np.allclose(twisted[5], [0, 1, 0, 0])  # nothing hung on the joint there: the joint takes it
-    elsewhere = np.zeros((1, 4))  # no weight on parent or joint (another limb): nothing to divide
+    assert np.allclose(twisted[:, 0], [1, 1, 0.5, 0, 0, 0])
+    assert np.allclose(twisted[:, 2], 0)
+    assert np.allclose(twisted[3:5, [1, 3]], [0.6, 0.4])
+    assert np.allclose(twisted[5], [0, 1, 0, 0])
+    elsewhere = np.zeros((1, 4))
     assert np.allclose(skin.twist(elsewhere, points[2:3], sk), 0)
 
 
 def test_outward_hands_a_structure_to_the_joint_by_its_distance_from_it():
-    sk = eased_skeleton(1)  # trunk, limb at y = 1, limb_ease1, tip at y = 2
+    sk = eased_skeleton(1)
     r = np.array([0.1, 0.2, 0.3, 0.4, 0.5])
-    points = np.stack([r, np.ones(5), np.zeros(5)], axis=1)  # beside the joint: t = 0, 0.25, 0.5, 0.75, 1
-    # what the field gave: shared out, all on the joint's side, all on the parent, mixed, and the parent alone
+    points = np.stack([r, np.ones(5), np.zeros(5)], axis=1)
     W = np.array([[0.5, 0.3, 0, 0.2], [0, 0.6, 0, 0.4], [1, 0, 0, 0], [0.2, 0.8, 0, 0], [1, 0, 0, 0]])
     handed = skin.outward(W, points, sk, 1, 0.0, 0.5)
     assert np.allclose(handed.sum(axis=1), 1)
-    assert np.allclose(handed[:, [1, 3]].sum(axis=1), [0, 0.5, 1, 1, 1])  # none at the nearest point, all from 0.5
-    assert np.allclose(handed[1], [0.5, 0.3, 0, 0.2])  # the joint's side keeps its proportions, the trunk the rest
-    assert np.allclose(handed[2], [0, 1, 0, 0])  # nothing hung on the joint there: the joint takes it
-    assert np.allclose(skin.outward(W[::-1], points[::-1], sk, 1, 0.0, 0.5), handed[::-1])  # by distance, not order
-    half = skin.outward(W, points, sk, 1, 0.0, 0.5, blend=0.5)  # half way from the field's share to that
+    assert np.allclose(handed[:, [1, 3]].sum(axis=1), [0, 0.5, 1, 1, 1])
+    assert np.allclose(handed[1], [0.5, 0.3, 0, 0.2])
+    assert np.allclose(handed[2], [0, 1, 0, 0])
+    assert np.allclose(skin.outward(W[::-1], points[::-1], sk, 1, 0.0, 0.5), handed[::-1])
+    half = skin.outward(W, points, sk, 1, 0.0, 0.5, blend=0.5)
     assert np.allclose(half[:, [1, 3]].sum(axis=1), (W[:, [1, 3]].sum(axis=1) + [0, 0.5, 1, 1, 1]) / 2)
-    inward = skin.outward(W, points, sk, 1, 1.0, 0.5)  # a structure from far out on the parent in to the joint
+    inward = skin.outward(W, points, sk, 1, 1.0, 0.5)
     assert np.allclose(inward[:, [1, 3]].sum(axis=1), [1, 1, 1, 0.5, 0])
 
 
 def test_cut_hands_a_structure_to_the_joint_by_its_place_along_the_joints_bone():
-    sk = eased_skeleton(1)  # trunk, limb at y = 1, limb_ease1, tip at y = 2: the limb's bone points up
-    points = np.array([[0.3, y, 0.0] for y in (0.9, 1.0, 1.05, 1.1, 1.3)])  # beside the bone: only y counts
+    sk = eased_skeleton(1)
+    points = np.array([[0.3, y, 0.0] for y in (0.9, 1.0, 1.05, 1.1, 1.3)])
     W = np.array([[1, 0, 0, 0], [0.5, 0.3, 0, 0.2], [1, 0, 0, 0], [0.2, 0.8, 0, 0], [0.9, 0.1, 0, 0]])
     handed = skin.cut(W, points, sk, 1, 0.0, 0.1)
     assert np.allclose(handed.sum(axis=1), 1)
-    assert np.allclose(handed[:, [1, 3]].sum(axis=1), [0, 0, 0.5, 1, 1])  # the parent's up to 0, the joint's from 0.1
-    assert np.allclose(handed[3], [0, 1, 0, 0]) and np.allclose(handed[4], [0, 1, 0, 0])  # the joint takes it there
+    assert np.allclose(handed[:, [1, 3]].sum(axis=1), [0, 0, 0.5, 1, 1])
+    assert np.allclose(handed[3], [0, 1, 0, 0]) and np.allclose(handed[4], [0, 1, 0, 0])
 
 
 def test_folded_runs_the_joints_share_with_the_angle_round_the_axis_on_the_inner_side():
-    sk = eased_skeleton(1)  # the limb's bone points up and bends about x: its inner side is +z
-    at = np.radians([18, 45, 90, 135, 180, -90])  # from beside the joint's bone over the inner side, and the outer side
+    sk = eased_skeleton(1)
+    at = np.radians([18, 45, 90, 135, 180, -90])
     points = np.stack([np.zeros(6), 1 + 0.05 * np.cos(at), 0.05 * np.sin(at)], axis=1)
     W = np.tile([0.5, 0.3, 0, 0.2], (6, 1))
     folded = skin.folded(W, points, sk, 1, 0.1, 0.2)
     assert np.allclose(folded.sum(axis=1), 1)
-    assert np.allclose(folded[:, [1, 3]].sum(axis=1), [0.9, 0.75, 0.5, 0.25, 0, 0.5])  # outside: the field's
-    assert np.allclose(folded[1, [1, 3]], [0.45, 0.3])  # the joint's side keeps its proportions
-    beyond = np.array([[0.0, 1.0, 0.25]])  # on the inner side, beyond `far`
+    assert np.allclose(folded[:, [1, 3]].sum(axis=1), [0.9, 0.75, 0.5, 0.25, 0, 0.5])
+    assert np.allclose(folded[1, [1, 3]], [0.45, 0.3])
+    beyond = np.array([[0.0, 1.0, 0.25]])
     assert np.allclose(skin.folded(W[:1], beyond, sk, 1, 0.1, 0.2), W[:1])
 
 
@@ -450,7 +439,7 @@ def test_a_hop_lifts_the_figure_on_the_way_to_its_key(tmp_path):
     )
     _, _, lift = pose.Motion(sk, path).sample("jump")
     assert np.isclose(lift[15], 0.1) and np.isclose(lift[0], 0) and np.isclose(lift[30], 0)
-    assert not lift[30:].any()  # no hop on the way to the last key
+    assert not lift[30:].any()
 
 
 def test_restricted_weights_keep_allowed_joints_and_borrow_where_there_are_none():
@@ -458,41 +447,41 @@ def test_restricted_weights_keep_allowed_joints_and_borrow_where_there_are_none(
     V = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.1, 0.0, 0.0]])
     kept = skin.restrict(W, [0, 1], V)
     assert np.allclose(kept[0], [0.5, 0.5, 0]) and np.allclose(kept[1], [0, 1, 0])
-    assert np.allclose(kept[2], kept[1])  # nothing allowed there: it takes the nearest vertex that has
+    assert np.allclose(kept[2], kept[1])
 
 
 def test_smoothing_together_makes_neighbours_agree_and_bones_hold_their_weights():
     a = tiny_model().layers["muscles"]
     V, F = a.V.astype(np.float64), a.F.astype(np.int64)
-    beside = V + [0.103, 0.0, 0.0]  # a second column 3 mm beside the first
+    beside = V + [0.103, 0.0, 0.0]
     one, other = np.tile([1.0, 0.0], (len(V), 1)), np.tile([0.0, 1.0], (len(V), 1))
     zone = np.zeros(len(V), bool)
     mirror = np.arange(2)
     alone = skin.smooth_together([(V, F, one, 0, zone, False)], [], mirror, 3)
-    assert np.allclose(alone[0], one)  # nothing to even out
+    assert np.allclose(alone[0], one)
     w1, w2 = skin.smooth_together([(V, F, one, 0, zone, False), (beside, F, other, 0, zone, False)], [], mirror, 3)
     assert np.allclose(w1.sum(1), 1) and np.allclose(w2.sum(1), 1)
-    facing = V[:, 0] > 0  # the side of the first column that touches the second
+    facing = V[:, 0] > 0
     assert (w1[facing, 1] > 0.1).all() and (w2[~facing, 0] > 0.1).all()
     apart, _ = skin.smooth_together([(V, F, one, 0, zone, False), (beside, F, other, 1, zone, False)], [], mirror, 3)
-    assert np.allclose(apart, one)  # another limb that merely touches: no exchange
+    assert np.allclose(apart, one)
     bone = np.array([0.0, 1.0])
     (pulled,) = skin.smooth_together([(V, F, one, 0, zone, False)], [(beside, F, bone, False, False)], mirror, 3)
-    assert (pulled[facing, 1] > 0.1).all()  # the bone pulls the tissue lying on it
-    on_it = V + [0.1015, 0.0, 0.0]  # 1.5 mm beside the column
+    assert (pulled[facing, 1] > 0.1).all()
+    on_it = V + [0.1015, 0.0, 0.0]
     (kept,) = skin.smooth_together([(V, F, one, 0, zone, False)], [(on_it, F, bone, False, True)], mirror, 3)
-    assert np.allclose(kept[facing], bone)  # a bone that holds its tissue gives it its own weights for good
-    assert (kept[~facing, 0] > 0.3).all()  # the far side is only evened out against it
+    assert np.allclose(kept[facing], bone)
+    assert (kept[~facing, 0] > 0.3).all()
     holding = [(on_it, F, bone, False, True)]
     (free,) = skin.smooth_together([(V, F, one, 0, zone, False)], holding, mirror, 3, unheld=[0])
-    assert (free[facing, 1] > 0.1).all() and (free[facing, 1] < 0.99).all()  # unheld: only evened out against it
+    assert (free[facing, 1] > 0.1).all() and (free[facing, 1] < 0.99).all()
 
 
 def test_surface_points_leave_no_gap_wider_than_their_spacing():
     V, F = box((0.0, 0.0, 0.0), (0.01, 0.02, 0.03))
     points, on = meshops.surface_points(V, F, 0.002)
     a, b, c = (V[F[on, k]] for k in range(3))
-    assert np.allclose(np.einsum("ij,ij->i", points - a, np.cross(b - a, c - a)), 0)  # each on the face named
+    assert np.allclose(np.einsum("ij,ij->i", points - a, np.cross(b - a, c - a)), 0)
     rng = np.random.default_rng(0)
     corners = V[F[rng.integers(len(F), size=300)]]
     anywhere = np.einsum("nc,ncx->nx", rng.dirichlet([1, 1, 1], size=300), corners)
@@ -500,13 +489,12 @@ def test_surface_points_leave_no_gap_wider_than_their_spacing():
 
 
 def test_a_bone_holds_the_tissue_lying_on_it_and_shares_it_with_a_bone_beside_it():
-    plate = box((0.0, 0.0, 0.0), (0.05, 0.05, 0.01))  # its top is at z = 10 mm
+    plate = box((0.0, 0.0, 0.0), (0.05, 0.05, 0.01))
     w, mirror = np.array([0.0, 1.0]), np.arange(2)
-    above = np.array([[0.025, 0.025, z] for z in (0.011, 0.014, 0.02)])  # 1, 4 and 10 mm above it
+    above = np.array([[0.025, 0.025, z] for z in (0.011, 0.014, 0.02)])
     hold, W = skin.held(above, [(*plate, w, False, True)], mirror)
     assert np.allclose(hold, [1.0, 0.5, 0.0], atol=0.03)
     assert np.allclose(W[:2], w)
-    # a second bone 1 mm above the first point takes half of it, and holds none of it itself
     other = (*box((0.0, 0.0, 0.012), (0.05, 0.05, 0.02)), np.array([1.0, 0.0]), False, False)
     hold, W = skin.held(above[:1], [(*plate, w, False, True), other], mirror)
     assert np.isclose(hold[0], 0.5, atol=0.03) and np.allclose(W[0], w)
@@ -514,7 +502,7 @@ def test_a_bone_holds_the_tissue_lying_on_it_and_shares_it_with_a_bone_beside_it
 
 
 def test_the_left_twin_of_a_bone_holds_the_left_tissue_with_the_twins_swapped():
-    V, F = box((-0.15, 0.0, 0.0), (-0.1, 0.05, 0.01))  # on the right
+    V, F = box((-0.15, 0.0, 0.0), (-0.1, 0.05, 0.01))
     points = np.array([[-0.125, 0.025, 0.011], [0.125, 0.025, 0.011]])
     hold, W = skin.held(points, [(V, F, np.array([0.0, 1.0, 0.0]), True, True)], np.array([0, 2, 1]))
     assert np.allclose(hold, 1.0) and np.allclose(W, [[0, 1, 0], [0, 0, 1]])
@@ -530,7 +518,7 @@ def test_a_hanging_arm_points_down_whatever_the_trunk_does(tmp_path):
 
 
 def test_a_hanging_arm_rests_against_the_body_instead_of_passing_through_it(tmp_path):
-    m = armed_model()  # a broad hip block below the shoulders: an arm hanging straight down would be inside it
+    m = armed_model()
     sk = m.skeleton
     path = tmp_path / "motion.yaml"
     path.write_text("poses: {stand: {hang: [arm]}}\nclips: {}\n")
@@ -538,25 +526,22 @@ def test_a_hanging_arm_rests_against_the_body_instead_of_passing_through_it(tmp_
     resting, _ = pose.Motion(sk, path, body=pose.Body(m, step=1)).local("stand")
     assert np.allclose(arm_direction(sk, free, "_r") / 0.3, [0, -1, 0], atol=1e-9)
     out = arm_direction(sk, resting, "_r") / 0.3
-    assert out[0] < -0.2 and out[1] < 0  # swung out to the right, still pointing down
+    assert out[0] < -0.2 and out[1] < 0
     assert np.allclose(arm_direction(sk, resting, "_l"), out * 0.3 * [-1, 1, 1], atol=1e-6)
 
 
 def test_a_following_joint_keeps_pointing_at_its_point_on_the_leader(tmp_path):
     positions = np.array([[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]])
     axes = {"trunk": {}, "strut": {}, "blade": {"turn": np.array([0.0, 0.0, 1.0])}}
-    point = np.array([1.0, 1.0, 0.0])  # on the blade, straight above its joint
+    point = np.array([1.0, 1.0, 0.0])
     sk = rig.Skeleton(["trunk", "strut", "blade"], [-1, 0, 0], positions, axes, {}, np.arange(3), {}, {},
                       {1: (2, point)})  # fmt: skip
     q, _ = motion(tmp_path, sk, "{p: {blade: {turn: 90}}}").local("p")
-    # the quarter turn carries the point to the origin; the strut, which pointed along +x at it, now points down
     assert np.allclose(pose.qrotate(q[1], [1.0, 0.0, 0.0]), [0.0, -1.0, 0.0], atol=1e-9)
 
 
 @needs_source
 def test_the_fingers_round_the_bar_stay_together_at_their_joints():
-    # the shipped rig and grip: a bone parts from the one before it where its joint lies off the line it turns
-    # about (turned as a row of four about one line, the little finger's last bone was 15 mm off)
     from pipeline import catalog
 
     sk = rig.build()
@@ -572,6 +557,6 @@ def test_the_fingers_round_the_bar_stay_together_at_their_joints():
         chain = [f"MC{finger}", f"PP{finger}", f"MP{finger}", f"DP{finger}"]
         for near, far in zip(chain, chain[1:]):
             parts = [rig._points(structures, [f"hand_bones/{key}"]) for key in (far, near)]
-            centre = np.append(rig._between(*parts), 1.0)  # the finger's own joint, carried by both bones
+            centre = np.append(rig._between(*parts), 1.0)
             apart = np.linalg.norm(bone(near) @ centre - bone(far) @ centre)
             assert apart < 0.005, f"{near} and {far} {apart * 1000:.1f} mm apart"

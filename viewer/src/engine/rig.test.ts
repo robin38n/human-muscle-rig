@@ -9,7 +9,7 @@ const deg = (rad: number) => (rad * 180) / Math.PI;
 const misfit = (a: THREE.Quaternion, b: THREE.Quaternion) => 1 - Math.abs(a.dot(b));
 
 describe("a joint that turns about two axes", () => {
-  const dof = { flexion: [1, 0, 0], deviation: [0.1, -0.3, 0.95] }; // not quite upright on each other, as a wrist's
+  const dof = { flexion: [1, 0, 0], deviation: [0.1, -0.3, 0.95] };
   const rig = new Rig({ joints: [{ name: "hand", parent: null, position: [0, 0, 0], dof }] } as unknown as Meta);
 
   it("has its two angles read back from the turn they make", () => {
@@ -20,7 +20,7 @@ describe("a joint that turns about two axes", () => {
     ]) {
       const { x, y, z, w } = rig.compose(0, { flexion, deviation });
       for (const turn of [new THREE.Quaternion(x, y, z, w), new THREE.Quaternion(-x, -y, -z, -w)]) {
-        const read = rig.decompose(0, turn); // the same turn, written either way
+        const read = rig.decompose(0, turn);
         expect(read.flexion).toBeCloseTo(flexion, 9);
         expect(read.deviation).toBeCloseTo(deviation, 9);
       }
@@ -69,7 +69,6 @@ describe.skipIf(!meta)("rig on the built model", () => {
       expect(turned(rotation[rig.index.get("scapula_r")!])).toBeGreaterThan(20);
       expect(turned(rotation[rig.index.get("clavicle_r")!])).toBeGreaterThan(10);
       expect(misfit(rotation[arm], rig.compose(arm, given))).toBeLessThan(1e-12);
-      // in-between joints take their share
       expect(turned(q[rig.index.get("upper_arm_ease1_r")!])).toBeCloseTo(turned(q[arm]) / 3, 3);
     }
   });
@@ -83,9 +82,9 @@ describe.skipIf(!meta)("rig on the built model", () => {
     expect(rise).toBeGreaterThan(0.03);
     expect(rise).toBeLessThan(0.06);
     const q = [arm, lifted].map((angles) => rig.world(rig.solve(angles)).rotation[rig.index.get("scapula_r")!]);
-    expect(deg(q[0].angleTo(q[1]))).toBeLessThan(5); // of the 20 degrees the collarbone turns
+    expect(deg(q[0].angleTo(q[1]))).toBeLessThan(5);
     expect(rig.anglesOf(rig.solve(lifted)).shoulder_r.elevation).toBeCloseTo(20, 6);
-    expect(at(lifted, "upper_arm_l").toArray()).toEqual(at(arm, "upper_arm_l").toArray()); // the other side stays
+    expect(at(lifted, "upper_arm_l").toArray()).toEqual(at(arm, "upper_arm_l").toArray());
   });
 
   it("gives the joints that ride on a bone the orientation of the joint they keep", () => {
@@ -110,14 +109,12 @@ describe.skipIf(!meta)("rig on the built model", () => {
   });
 
   it("turns the shoulder blade down with the arm behind the trunk", () => {
-    // rhythm(60) - 2 * rhythm(60) = -(60 - 30) * 0.36 = -10.8 degrees, a little more as the bone hangs slightly tilted
     const arm = rig.index.get("upper_arm_r")!;
     const rhythm = (angles: Record<string, number>) => rig.rhythm("upper_arm_r", rig.compose(arm, angles));
     expect(rhythm({ flexion: -60 })).toBeGreaterThan(-12);
     expect(rhythm({ flexion: -60 })).toBeLessThan(-10);
-    expect(rhythm({ flexion: 60 })).toBeGreaterThan(10); // the same lift in front turns it up
-    expect(rhythm({ flexion: -20 })).toBeCloseTo(0, 6); // less than 30 degrees behind: unchanged
-    // and the joints that carry the blade turn by their parts of it
+    expect(rhythm({ flexion: 60 })).toBeGreaterThan(10);
+    expect(rhythm({ flexion: -20 })).toBeCloseTo(0, 6);
     for (const { joint, dof, part } of rig.turned(arm)) {
       const axis = rig.joints[joint].dof.find(([name]) => name === dof)![1];
       const q = rig.solve({ upper_arm_r: { flexion: 60 } })[joint];
@@ -131,14 +128,14 @@ describe.skipIf(!meta)("rig on the built model", () => {
       const p = rig.world(rig.solve({ upper_arm_r: angles })).position;
       return p[rig.index.get("forearm_r")!].clone().sub(p[rig.index.get("upper_arm_r")!]).normalize();
     };
-    const azimuth = (v: THREE.Vector3) => deg(Math.atan2(v.z, -v.x)); // 0 out to the side, positive forward
+    const azimuth = (v: THREE.Vector3) => deg(Math.atan2(v.z, -v.x));
     const side = direction({ abduction: 80 });
     for (const h of [-40, 45]) {
       const swung = direction({ abduction: 80, horizontal: h });
-      expect(swung.y).toBeCloseTo(side.y, 9); // as high as before
+      expect(swung.y).toBeCloseTo(side.y, 9);
       expect(azimuth(swung) - azimuth(side)).toBeCloseTo(h, 6);
     }
-    expect(direction({ abduction: 80, horizontal: -40 }).z).toBeLessThan(-0.6); // behind the plane of the shoulders
+    expect(direction({ abduction: 80, horizontal: -40 }).z).toBeLessThan(-0.6);
   });
 
   it("reads an arm back with `horizontal` 0 where the other three rotations give it exactly", () => {
@@ -150,13 +147,11 @@ describe.skipIf(!meta)("rig on the built model", () => {
     expect(plain.flexion).toBeCloseTo(40, 6);
     expect(plain.abduction).toBeCloseTo(30, 6);
     expect(plain.rotation).toBeCloseTo(20, 6);
-    // out to the side and 40 back, forearm up: flexion, abduction and rotation reach it as well
     const back = rig.compose(arm, { abduction: 80, horizontal: -40, rotation: 85 });
     const read = rig.decompose(arm, back);
     expect(read.horizontal).toBe(0);
     expect(inside(read)).toBe(true);
     expect(misfit(rig.compose(arm, read), back)).toBeLessThan(1e-12);
-    // raised to 110, 30 back and turned fully inward: within their limits the three cannot
     const inward = rig.compose(arm, { abduction: 110, horizontal: -30, rotation: -90 });
     const turned = rig.decompose(arm, inward);
     expect(Math.abs(turned.horizontal)).toBeGreaterThan(1);
@@ -176,13 +171,12 @@ describe.skipIf(!meta)("rig on the built model", () => {
       for (const flexion of [0, 110]) {
         const plain = at(side, { flexion });
         const turned = at(side, { flexion, rotation: 20 });
-        expect(turned.ankle.distanceTo(plain.ankle)).toBeLessThan(1e-6); // the axes are exported rounded
+        expect(turned.ankle.distanceTo(plain.ankle)).toBeLessThan(1e-6);
         if (!flexion) expect((turned.toes.x - plain.toes.x) * out).toBeGreaterThan(0.02);
       }
     }
     const right = at("r", { flexion: 110, rotation: -20 }).toes;
     expect(at("l", { flexion: 110, rotation: -20 }).toes.distanceTo(right.clone().setX(-right.x))).toBeLessThan(1e-6);
-    // the in-between joint at the knee takes half of the whole turn
     const q = rig.solve({ shin_r: { flexion: 110, rotation: -20 } });
     const shin = q[rig.index.get("shin_r")!];
     expect(q[rig.index.get("shin_ease1_r")!].angleTo(new THREE.Quaternion())).toBeCloseTo(

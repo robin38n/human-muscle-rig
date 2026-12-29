@@ -1,5 +1,3 @@
-// Joint handles and the drag solver: a dragged handle moves towards the pointer by changing only the
-// named rotations listed for it, each kept inside its range.
 import * as THREE from "three";
 import { solveLinear } from "./algebra";
 import type { Together } from "./limits";
@@ -13,20 +11,19 @@ export interface DofRef {
 
 export interface Handle {
   id: string;
-  part: string; // label key: head, wrist, …
+  part: string;
   side?: "r" | "l";
-  joint: string; // the handle sits on this joint …
-  offset?: Vec3; // … moved by this much in the joint's frame
-  drag: DofRef[]; // rotations a drag may change
-  box: DofRef[]; // rotations the joint box lists
-  grip: string[]; // finger joints the grip slider closes
+  joint: string;
+  offset?: Vec3;
+  drag: DofRef[];
+  box: DofRef[];
+  grip: string[];
 }
 
 const refs = (joints: string[], dofs: string[]) => joints.flatMap((joint) => dofs.map((dof) => ({ joint, dof })));
 const BEND = ["flexion", "side_bend"];
 const AXIAL = ["flexion", "side_bend", "rotation"];
 
-/** The handles that exist on this rig; rotations the rig does not have are left out. */
 export function handles(rig: Rig): Handle[] {
   const spec: Omit<Handle, "grip">[] = [
     {
@@ -100,7 +97,7 @@ export function handles(rig: Rig): Handle[] {
         side,
         joint: s("shin"),
         drag: refs([s("thigh")], ["flexion", "abduction"]),
-        box: refs([s("shin")], ["flexion", "rotation"]), // no drag turns the shin about its length: only its slider
+        box: refs([s("shin")], ["flexion", "rotation"]),
       },
       {
         id: s("ankle"),
@@ -138,7 +135,6 @@ export function handles(rig: Rig): Handle[] {
     }));
 }
 
-/** World position of a handle for the given local rotations. */
 export function handlePoint(rig: Rig, world: ReturnType<Rig["world"]>, handle: Handle): THREE.Vector3 {
   const j = rig.index.get(handle.joint)!;
   const point = world.position[j].clone();
@@ -146,15 +142,12 @@ export function handlePoint(rig: Rig, world: ReturnType<Rig["world"]>, handle: H
   return point;
 }
 
-/** Deep copy of a set of angles. */
 export const copyAngles = (angles: Angles): Angles =>
   Object.fromEntries(Object.entries(angles).map(([joint, a]) => [joint, { ...a }]));
 
-/** Whether any of the rotations differs from what it is in `base`. */
 export const differs = (angles: Angles, base: Angles, rotations: DofRef[]) =>
   rotations.some(({ joint, dof }) => Math.abs((angles[joint]?.[dof] ?? 0) - (base[joint]?.[dof] ?? 0)) > 1e-6);
 
-/** The angles with the given rotations put back to what they are in `base`; with `body` an upper arm turns back along. */
 export function restore(angles: Angles, base: Angles, rotations: DofRef[], body?: Together): Angles {
   const next = copyAngles(angles);
   for (const { joint, dof } of rotations) (next[joint] ??= {})[dof] = base[joint]?.[dof] ?? 0;
@@ -165,22 +158,15 @@ export function restore(angles: Angles, base: Angles, rotations: DofRef[], body?
   return next;
 }
 
-/** Joint world transforms of a pose given as angles: how a drag sees the figure. */
 export type Posed = (angles: Angles) => ReturnType<Rig["world"]>;
 
-const DAMPING = 0.003 ** 2; // (metres per degree)²
+const DAMPING = 0.003 ** 2;
 
-/** What a body can take, which a drag keeps to, and the angles it began with. */
 export interface Kept {
   body: Together;
   start: Angles;
 }
 
-/**
- * A step of a drag kept to what a body can take: a raised arm turns as a body turns it, and what goes too far gives way
- * where the handle stays nearest to the pointer, so that a limb slides along the body. `columns`: by rotation of the
- * drag how it moves the handle, a degree times its weight.
- */
 function kept(
   { body, start }: Kept,
   angles: Angles,
@@ -197,7 +183,7 @@ function kept(
       columns.map((_, j) => (i === j ? weight : 0)),
     ).map((v, j) => v * columns[j].weight),
   );
-  const readily = 50 * Math.max(...ease.map((row, i) => row[i])); // the turn that goes along before all others
+  const readily = 50 * Math.max(...ease.map((row, i) => row[i]));
   const size = columns.length + arms.length;
   return body.yielded(
     angles,
@@ -212,12 +198,6 @@ function kept(
   );
 }
 
-/**
- * Angles that bring the handle as close to `target` as the rotations allow (damped least squares).
- * Rotations beyond their easy range move reluctantly, so a reach is shared out the way a body does it.
- * The root stays at `rootTranslation`, unless `posed` places the figure (by its holds, engine/holds.ts).
- * With `limits` every step stays within what a body can take, or no farther outside than `angles` lie.
- */
 export function drag(
   rig: Rig,
   angles: Angles,
@@ -234,7 +214,7 @@ export function drag(
   const get = (d: DofRef) => next[d.joint]?.[d.dof] ?? 0;
   const set = (d: DofRef, v: number) => ((next[d.joint] ??= {})[d.dof] = v);
   const point = () => handlePoint(rig, posed(next), handle);
-  const H = 0.25; // degrees, for the numerical derivative
+  const H = 0.25;
 
   for (let iter = 0; iter < iterations; iter++) {
     const p = point();
@@ -249,7 +229,6 @@ export function drag(
       set(d, v);
       return { d, weight, c: moved };
     });
-    // Δθ = W Jᵀ (J W² Jᵀ + λ² I)⁻¹ e, with the weights already in the columns
     const A = [0, 1, 2].map((r) =>
       [0, 1, 2].map(
         (k) => columns.reduce((s, { c }) => s + c.getComponent(r) * c.getComponent(k), 0) + (r === k ? DAMPING : 0),
@@ -266,7 +245,6 @@ export function drag(
   return next;
 }
 
-/** How far the fingers of a hand are closed, 0 (open) to 1 (fist). */
 export function gripOf(rig: Rig, angles: Angles, fingers: string[]): number {
   if (!fingers.length) return 0;
   const share = fingers.map((f) => {
@@ -276,7 +254,6 @@ export function gripOf(rig: Rig, angles: Angles, fingers: string[]): number {
   return share.reduce((s, v) => s + v, 0) / share.length;
 }
 
-/** Close the fingers to `grip` of their range. */
 export function setGrip(rig: Rig, angles: Angles, fingers: string[], grip: number): Angles {
   const next = copyAngles(angles);
   for (const f of fingers) (next[f] ??= {}).flexion = grip * rig.limit(rig.index.get(f)!, "flexion")[1];

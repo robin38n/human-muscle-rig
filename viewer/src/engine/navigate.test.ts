@@ -61,7 +61,7 @@ describe("camera keys", () => {
     expect(keyAction(key("ArrowLeft", { ctrlKey: true, shiftKey: true }))).toBeNull();
     expect(keyAction(key("ArrowLeft", { metaKey: true }))).toBeNull();
     for (const shiftKey of [true, false]) expect(keyAction(key("ArrowLeft", { altKey: true, shiftKey }))).toBeNull();
-    expect(keyAction(key("+", { metaKey: true }))).toBeNull(); // the browser's page zoom
+    expect(keyAction(key("+", { metaKey: true }))).toBeNull();
     expect(keyAction(key("1", { altKey: true }))).toBeNull();
   });
 
@@ -131,7 +131,7 @@ describe("the wheel", () => {
     expect(notch).toMatchObject({ kind: "zoom", factor: Math.exp(-0.15), notch: true });
     const scroll = wheelAction(wheel({ deltaY: -25 }), "zoom", false, H);
     expect(scroll).toEqual({ kind: "zoom", factor: Math.exp(0.075), at: { x: 10, y: 20 } });
-    expect(wheelAction(wheel({ deltaX: 30 }), "zoom", false, H)).toBeNull(); // sideways scroll: nothing to zoom
+    expect(wheelAction(wheel({ deltaX: 30 }), "zoom", false, H)).toBeNull();
   });
 
   it("counts lines and pages in pixels", () => {
@@ -151,7 +151,7 @@ describe("the wheel", () => {
   });
 
   it("tells a mouse wheel's notch from a trackpad's scroll, at any scale of the screen or the page", () => {
-    const mac = 4.000244140625; // as Chromium and Safari make it of the least notch, there and at a zoom of 110 %
+    const mac = 4.000244140625;
     for (const [deltaY, ratio] of [
       ...[1, 2].flatMap((ratio) => [mac, 12.000732421875, 40.00244140625].map((deltaY) => [deltaY, ratio])),
       ...[
@@ -166,7 +166,7 @@ describe("the wheel", () => {
       for (const way of [1, -1])
         expect(looksLikeNotch(wheel({ deltaY: way * deltaY }), ratio), `${deltaY} at ${ratio}`).toBe(true);
     expect(looksLikeNotch(wheel({ deltaY: 3, deltaMode: 1 }))).toBe(true);
-    const steps = Array.from({ length: 49 }, (_, i) => i + 1); // a trackpad's are whole
+    const steps = Array.from({ length: 49 }, (_, i) => i + 1);
     for (const ratio of [1, 1.25, 1.5, 2, 3])
       expect(steps.filter((deltaY) => looksLikeNotch(wheel({ deltaY }), ratio))).toEqual([]);
     for (const w of [{ deltaY: 52.5 }, { deltaY: 0 }, { deltaY: 120, deltaX: 1 }, { deltaY: mac, deltaX: mac }])
@@ -176,8 +176,8 @@ describe("the wheel", () => {
   it("goes by the first event of a burst", () => {
     const sense = wheelSense(250);
     expect(sense(wheel({ deltaY: 2 }), 0)).toBe(false);
-    expect(sense(wheel({ deltaY: 120 }), 16)).toBe(false); // momentum within the burst stays a scroll
-    expect(sense(wheel({ deltaY: 100 }), 1000)).toBe(true); // a new burst that starts large is a wheel
+    expect(sense(wheel({ deltaY: 120 }), 16)).toBe(false);
+    expect(sense(wheel({ deltaY: 100 }), 1000)).toBe(true);
     expect(sense(wheel({ deltaY: 3 }), 1100)).toBe(true);
     expect(sense(wheel({ deltaY: 100 / 1.5 }), 2000, 1.5)).toBe(true);
   });

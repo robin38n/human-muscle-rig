@@ -73,7 +73,7 @@ describe("bodyFrame", () => {
 
 describe("aimFor", () => {
   const hip = { height: 0.9, side: 0.1, front: 0 };
-  const thigh = { pivot: 0, radius: 0.4, inner: 0.4 }; // one bone: the knee stays on a sphere
+  const thigh = { pivot: 0, radius: 0.4, inner: 0.4 };
   const leg = { pivot: 0, radius: 0.8, inner: 0 };
   const hanging = { height: 0.5, side: 0.1, front: 0 };
   const far = (place: Place) => Math.hypot(...AXES.map((axis) => place[axis] - hip[axis]));
@@ -128,7 +128,6 @@ describe("aimFor", () => {
   });
 });
 
-// A leg on a pelvis: +x is the figure's left, +y up, +z its front.
 const leg = {
   joints: [
     { name: "root", parent: null, position: [0, 0, 0], dof: { rotation: [0, 1, 0] } },
@@ -174,7 +173,6 @@ describe("the place of a handle", () => {
   it("reaches as far as the bones between the joints a drag turns", () => {
     const thigh = rig.index.get("thigh_l")!;
     expect(reach(rig, knee)).toEqual({ pivot: thigh, radius: expect.closeTo(0.4, 9), inner: expect.closeTo(0.4, 9) });
-    // the knee bends by 150°: the ankle comes no nearer to the hip than that leaves
     const folded = 0.8 * Math.sin(Math.PI / 12);
     expect(reach(rig, ankle)).toEqual({
       pivot: thigh,
@@ -236,7 +234,7 @@ describe("the place of a handle", () => {
   });
 
   it("stops short of a place beyond the limits and stays inside them", () => {
-    const angles = moveAxis(rig, {}, here, knee, at(knee, {}), "front", -0.4); // straight back
+    const angles = moveAxis(rig, {}, here, knee, at(knee, {}), "front", -0.4);
     expect(angles.thigh_l.flexion).toBeGreaterThanOrEqual(-30);
     const got = at(knee, angles);
     expect(got.front).toBeGreaterThan(-0.4 * Math.sin(Math.PI / 6) - 1e-3);
@@ -295,11 +293,11 @@ describe.skipIf(!meta)("places on the built model", () => {
     expect(chain("wrist_r").radius).toBeLessThan(0.6);
     expect(chain("ankle_l").radius).toBeGreaterThan(0.7);
     expect(chain("ankle_l").radius).toBeLessThan(0.95);
-    expect(chain("wrist_r").inner).toBeGreaterThan(0.05); // an elbow does not fold flat
+    expect(chain("wrist_r").inner).toBeGreaterThan(0.05);
     expect(chain("wrist_r").inner).toBeLessThan(0.2);
-    expect(chain("head").inner).toBeGreaterThan(0.9 * chain("head").radius); // a neck hardly shortens
+    expect(chain("head").inner).toBeGreaterThan(0.9 * chain("head").radius);
     for (const id of ["elbow_r", "knee_l", "toes_r"]) expect(chain(id).inner, id).toBe(chain(id).radius);
-    expect(pivot("shoulder_l")).toBe("shoulder_l"); // drawn up at the breastbone, forward with the blade beside it
+    expect(pivot("shoulder_l")).toBe("shoulder_l");
     expect(chain("shoulder_l").inner).toBeGreaterThan(0.9 * chain("shoulder_l").radius);
     for (const id of ["pelvis", "hip_r", "hip_l"]) expect(reach(rig, byId[id]), id).toBeNull();
   });

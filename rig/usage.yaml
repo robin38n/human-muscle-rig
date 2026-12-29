@@ -1,17 +1,3 @@
-# What the example poses and clips use: the muscles that work in them, each with its role and an intensity from
-# 0 to 1, exported as `use` of the pose or clip (ADR 63). Example data that shows the feature; an app
-# supplies its own for its exercises.
-#
-# Estimated by this project from the movement, as rig/effort.yaml says it: how hard a muscle works at its hardest. Not
-# measured, and not medical or training advice.
-#
-# roles      drives (moves the load, or in a held pose carries it), assists, holds. Each lists names, or names with an
-#            intensity. A stretch that no muscle has to work in has no entry.
-# names      a group of catalog/groups.yaml (its structures and its `also`), a structure id (both sides), or either
-#            with _r or _l for one side. A structure takes one role in an entry.
-# intensity  a number, or from the role where none is given (`derived`), scaled so that drives sits at the entry's
-#            `bound` if it has one.
-
 derived: {drives: 0.8, assists: 0.5, holds: 0.3}
 
 clips:

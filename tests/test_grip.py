@@ -14,7 +14,6 @@ LINE = {"kind": "line", "prop": "bar", "point": [0.0, 2.0, 0.0], "axis": [1.0, 0
 
 
 def hand():
-    """A right hand whose knuckles lie along x, and the anchor of a palm on it."""
     names = ["hand_r", "index_01_r", "little_01_r"]
     positions = np.array([[0.0, 0.0, 0.0], [-0.03, -0.08, 0.0], [0.03, -0.08, 0.0]])
     sk = rig.Skeleton(names, [-1, 0, 0], positions, {n: {} for n in names}, {}, np.arange(3), {})
@@ -22,7 +21,6 @@ def hand():
 
 
 def turned(degrees):
-    """World matrices of the hand turned about y by `degrees`, its palm on the bar."""
     a = np.radians(degrees)
     world = np.tile(np.eye(4), (3, 1, 1))
     world[:, :3, :3] = [[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]]
@@ -72,14 +70,13 @@ def test_a_hand_sliding_along_the_bar_fails_naming_the_clip_frame_and_hand():
 def test_the_grip_check_is_one_of_the_checks_of_a_run():
     listed = verify.run(list_checks=True, only="grip on a bar", log=lambda *_: None)
     assert [c["name"] for c in listed] == ["grip on a bar", "grip on a bar, lite"]
-    assert "grip on a bar" in bake.CHECKED  # the check run of `pipeline motion`
+    assert "grip on a bar" in bake.CHECKED
 
 
 def test_a_hang_with_the_bar_along_the_fingers_fails(models, tmp_path):
     _, results = judged(DATA / "bar_along_fingers.yaml", tmp_path)
     grip = results["grip on a bar"]
     assert grip["detail"].startswith("pose hang_along_fingers: palm_") and "degrees off" in grip["detail"], grip
-    # so turned, the bar runs through the thumb, which the hand's points alone read 13.7 mm into it (ADR 42)
     held = ("anchors and props", "anchors and props, lite")
     for name in held:
         detail = results[name]["detail"]

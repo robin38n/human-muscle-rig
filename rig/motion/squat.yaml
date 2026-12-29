@@ -1,12 +1,3 @@
-# The squat (ADR 17; see poses.yaml and clips.yaml for how poses and clips are written): the feet at shoulder width, turned
-# a little out and flat, the knees over the feet, down until the hips are below the knees, the back straight and leaning
-# forward, the arms in front, the head up.
-#
-# The feet stand where `squat_stand` puts them. The legs reach (`reach`): thigh, shin and foot bend so that heel and ball
-# stay where they stand and the soles flat, in every frame. The keys passed on the way keep the weight over the feet. The
-# palms look down: the upper arms turned 30 degrees in and the forearms 30 degrees less, as the lighter model's shoulder folds
-# less so (ADR 17).
-
 poses:
   squat_stand:
     public: true

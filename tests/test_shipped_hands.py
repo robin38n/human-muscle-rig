@@ -1,6 +1,3 @@
-"""The rig's places on the built models, and the hands of the shipped poses and clips: palms flat on the floor (ADR 12),
-fingers and thumb round the bar (ADR 30)."""
-
 import json
 
 import numpy as np
@@ -27,9 +24,9 @@ def test_the_rigs_places_lie_on_the_skin_and_face_out_of_it(m):
         anchor = found[name]
         point, skin = anchor.at(m.skeleton, m.layers, rest), anchor.surface(m.skeleton, m.layers, rest)
         nearest = skin[np.argmin(np.linalg.norm(skin - point, axis=1))]
-        assert np.linalg.norm(nearest - point) < 0.004, name  # on the skin
+        assert np.linalg.norm(nearest - point) < 0.004, name
         assert np.isclose(np.linalg.norm(anchor.facing), 1.0)
-        middle = skin.mean(axis=0)  # the facing points out: from the middle of the region's part near it to the point
+        middle = skin.mean(axis=0)
         assert (point - middle) @ np.asarray(anchor.facing) > 0, name
 
 
@@ -38,19 +35,18 @@ def test_a_finger_held_beside_the_head_has_room_for_its_flesh(m):
     rest = pose.world_matrices(sk, np.tile(pose.IDENTITY, (len(sk.names), 1)))
 
     def off(name, joint):
-        """Metres from a place at rest to the nearest vertex of a joint."""
         own = [layer.V[anchors.bound_to(layer, [sk.index(joint)])] for layer in m.layers.values()]
         return np.linalg.norm(np.concatenate(own) - found[name].point(rest), axis=1).min()
 
     for side in ("_r", "_l"):
-        assert off(f"fingertip{side}", f"middle_03{side}") < 0.001  # the end of the bone, which has no flesh here
+        assert off(f"fingertip{side}", f"middle_03{side}") < 0.001
         assert 0.009 < off(f"head_side{side}", "head") < 0.013
 
 
 def test_the_back_of_the_upper_arm_stays_on_the_skin_with_the_elbow_bent_to_90(m):
     sk, back = m.skeleton, anchors.load(m.skeleton)["upper_arm_back_r"]
     moves = pose.Motion(sk, path=[])
-    for degrees in (0, 90):  # the triceps bulges with the bend: 2.4 mm off the point at 90
+    for degrees in (0, 90):
         world = pose.world_matrices(sk, moves.solve({"forearm": {"flexion": degrees}}))
         skin = back.surface(sk, m.layers, world)
         assert np.linalg.norm(skin - back.at(sk, m.layers, world), axis=1).min() < 0.003, degrees
@@ -60,9 +56,6 @@ def test_the_back_of_the_upper_arm_stays_on_the_skin_with_the_elbow_bent_to_90(m
     "name, flexion", [("palm_heel", 0), ("palm_heel", -35), ("palm_heel", -60), ("false_grip", 45), ("false_grip", 55)]
 )
 def test_a_bar_through_a_hand_on_top_of_it_lies_against_the_heel_of_the_hand(m, name, flexion, tmp_path):
-    # `palm` is the middle of a bar in the hollow of the closed fingers; on top of a bar and in the false grip the bar
-    # lies against the heel of the hand: one of 14 mm radius through the anchor, across the hand, touches hand and
-    # forearm there and enters them by at most 1.3 mm, as `palm` enters the closed hand
     sk = m.skeleton
     anchor = anchors.load(sk)[name + "_r"]
     path = tmp_path / "hand.yaml"
@@ -84,12 +77,10 @@ def test_a_bar_through_a_hand_on_top_of_it_lies_against_the_heel_of_the_hand(m, 
     assert 0.0003 < deepest < 0.0013, deepest
 
 
-# ---- palms flat on the floor
-
 META = DIST / "human-muscle-rig.json"
 
 
-PALM = np.array([0.162, 0.26, 0.952]) / np.linalg.norm([0.162, 0.26, 0.952])  # out of the right palm: rig/anchors.yaml
+PALM = np.array([0.162, 0.26, 0.952]) / np.linalg.norm([0.162, 0.26, 0.952])
 
 
 built = pytest.mark.skipif(not META.exists(), reason="build the model first")
@@ -109,7 +100,6 @@ def _skeleton_from(path):
 
 
 def palms_off_the_floor(sk, q, root):
-    """Degrees by which the right and the left palm are off lying flat on the floor."""
     world = pose.world_matrices(sk, q, root)
     off = []
     for side, flip in (("_r", 1.0), ("_l", MIRROR_POINT)):
@@ -152,17 +142,13 @@ def test_the_handstand_push_up_keeps_the_palms_flat_and_the_weight_over_them(shi
         assert max(palms_off_the_floor(sk, q, t)) < 3
         world = pose.world_matrices(sk, q, t)
         on = [world[sk.index(a["joint"]), :3, :3] @ a["offset"] + world[sk.index(a["joint"]), :3, 3] for a in palm]
-        assert np.linalg.norm((centre(world) - np.mean(on, axis=0))[[0, 2]]) < 0.03  # nothing else holds the figure
+        assert np.linalg.norm((centre(world) - np.mean(on, axis=0))[[0, 2]]) < 0.03
         reach = world[sk.index("middle_01_r"), :3, 3] - world[sk.index("hand_r"), :3, 3]
         fingers.append(np.degrees(np.arctan2(reach[0], reach[2])))
-    assert np.ptp(np.unwrap(fingers, period=360)) < 6  # the hands do not turn on the floor
-
-
-# ---- the hands round the bar
+    assert np.ptp(np.unwrap(fingers, period=360)) < 6
 
 
 def finger_joints_along_the_bar(sk, q, root, side):
-    """Places along the bar (world x, metres) of the knuckle and the next two joints of each finger: (4, 3)."""
     world = pose.world_matrices(sk, q, root)
     fingers = ("index", "middle", "ring", "little")
     return np.array([[world[sk.index(f"{f}_0{k}{side}"), 0, 3] for k in (1, 2, 3)] for f in fingers])
@@ -170,28 +156,24 @@ def finger_joints_along_the_bar(sk, q, root, side):
 
 @built
 def test_the_fingers_close_round_the_bar_side_by_side(shipped):
-    # a row of four fingers turned about the line of the knuckles, to which the fingers are not square,
-    # wound them along the bar: the index finger's last joint lay 31 mm beside its knuckle
     meta, sk = shipped
     hang = meta["poses"]["chin_up_hang"]
     held = np.tile(pose.IDENTITY, (len(sk.names), 1))
     for joint, rotation in hang["rotations"].items():
         held[sk.index(joint)] = rotation
     rotations, roots = verify.glb_clips(DIST / "human-muscle-rig.glb")["chin_up"]
-    top = slice(36, 46)  # 1.2 to 1.5 s: the chin over the bar
+    top = slice(36, 46)
     for q, root in [(held, hang["rootTranslation"]), *zip(rotations[top], roots[top])]:
         for side in ("_r", "_l"):
             along = finger_joints_along_the_bar(sk, q, root, side)
-            assert np.abs(along[:, 1:] - along[:, :1]).max() < 0.012  # each finger stays where its knuckle is
+            assert np.abs(along[:, 1:] - along[:, :1]).max() < 0.012
             last = along[:, 2] * np.sign(along[-1, 0] - along[0, 0])
-            assert np.all(np.diff(last) > 0.008)  # side by side, in the order of the knuckles
-            assert np.ptp(along[:, 2]) - np.ptp(along[:, 0]) < 0.005  # and not fanned out (by 26 mm in a row)
+            assert np.all(np.diff(last) > 0.008)
+            assert np.ptp(along[:, 2]) - np.ptp(along[:, 0]) < 0.005
 
 
 @built
 def test_through_the_chin_up_the_hands_keep_their_place_and_only_turn_about_the_bar(shipped):
-    # shoulder blade and arm interpolated each by itself swung the elbows out: halfway up the hands slid 49 mm
-    # outward and turned 17 degrees off the bar
     meta, sk = shipped
     rotations, roots = verify.glb_clips(DIST / "human-muscle-rig.glb")["chin_up"]
     for side in ("_r", "_l"):
@@ -204,8 +186,8 @@ def test_through_the_chin_up_the_hands_keep_their_place_and_only_turn_about_the_
             turns.append(world[hand, :3, :3])
         assert np.abs(np.array(places)[:, 0] - places[0][0]).max() < 0.003
         for R in turns:
-            off = (R @ turns[0].T) @ X  # a turn about the bar keeps its axis where it is
-            assert np.degrees(np.arccos(np.clip(off @ X, -1, 1))) < 0.1  # the arms reach it
+            off = (R @ turns[0].T) @ X
+            assert np.degrees(np.arccos(np.clip(off @ X, -1, 1))) < 0.1
 
 
 @pytest.fixture(scope="module", params=BODIES)
@@ -222,7 +204,6 @@ def chin_up(request):
 
 
 def skinned_vertices(gltf, accessor):
-    """Rest positions (n, 3), joints and weights (n, 4) of the figure's layers."""
     V, J, W = [], [], []
     for primitive in gltf["meshes"][0]["primitives"]:
         V.append(accessor(primitive["attributes"]["POSITION"]).astype(np.float64))
@@ -238,13 +219,11 @@ def test_through_the_chin_up_no_finger_or_thumb_is_pressed_into_the_bar(chin_up)
     V, J, W = V[own], J[own], W[own]
     for q, root in zip(rotations, roots):
         P = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q, root))) - bar["at"]
-        depth = bar["radius"] - np.linalg.norm(P[:, 1:], axis=1)  # the bar lies along x
+        depth = bar["radius"] - np.linalg.norm(P[:, 1:], axis=1)
         assert depth.max() < 0.002
 
 
 def test_the_thumb_closes_beneath_the_bar_and_comes_up_its_far_side(chin_up):
-    # with one rotation at its base and the last two bones as one piece, the thumb ran up the far side beside the
-    # index finger, its tip 11 mm above the top of the bar; closed round the bar (ADR 30) it ends over the middle finger
     sk, bar, (V, J, W), (rotations, roots) = chin_up
     for side in ("_r", "_l"):
         last = sk.index("thumb_03" + side)
@@ -254,5 +233,5 @@ def test_the_thumb_closes_beneath_the_bar_and_comes_up_its_far_side(chin_up):
             world = pose.world_matrices(sk, q, root)
             at = pose.skin(V[[tip]], J[[tip]], W[[tip]], pose.skin_matrices(sk, world))[0] - bar["at"]
             joint = world[last, :3, 3] - bar["at"]
-            assert joint[1] < 0.004 and joint[2] < 0  # the last joint at most beside the bar, away from the palm
-            assert at[1] < bar["radius"] + 0.006 and at[2] < -0.010  # the tip below the fingers' backs, beyond it
+            assert joint[1] < 0.004 and joint[2] < 0
+            assert at[1] < bar["radius"] + 0.006 and at[2] < -0.010

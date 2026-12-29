@@ -1,8 +1,3 @@
-// Bakes the repository's motion files (motion/*.json) on every body, so that the viewer plays their clips at once: the
-// frames of each clip beside its file (motion/bars/pull_up.json.deflate), the files carried to a body other than the
-// male one with theirs in a folder of its name (motion/female/), and the key of the skeleton each was baked on.
-// Stops where a check of `pipeline motion` fails. Run it when the files or a body's skeleton changed.
-// Usage: node tools/bake-motion.mjs   (needs the models of every body built)
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,7 +11,6 @@ const scratch = mkdtempSync(join(tmpdir(), "bake-motion-"));
 const pipeline = (...args) =>
   execFileSync("uv", ["run", "python", "-m", "pipeline", ...args], { cwd: root, stdio: "inherit" });
 
-// The file as `pipeline carry` writes it for a body.
 function carried(id, file) {
   const out = join(scratch, id, "carried", file);
   pipeline("carry", join(source, file), "--body", id, "--out", out);

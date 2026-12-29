@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { DebugState } from "../debug";
 import { type Other, OtherBody, shownBy, viewBeside, viewInstead } from "./other.svelte";
 
-// What the other body is handed of this one's view, beside it and in its place, and how it follows it.
-
-// The other body's data: the poses, clips and setups it has, by key.
 const has = (keys: string[]) => (view: Partial<DebugState>) =>
   [view.pose, view.clip?.name, !view.pose && !view.clip ? view.setup : null].every((k) => !k || keys.includes(k));
 const HERS = {
@@ -34,27 +31,26 @@ describe("the other body's view", () => {
   const kept = { theme: "dark", scene: { floor: "off" }, mode: "xray", angles: STATE.angles, rootTranslation: [0, 0.1, 0], setup: null }; // prettier-ignore
 
   it("is this one's, without what is this body's own: marks, the file, the clip being made, the comparison", () => {
-    expect(of({ pose: "plank" })).toEqual({ view: { ...kept, pose: "examples/plank", clip: null }, lacks: false }); // by its full key
+    expect(of({ pose: "plank" })).toEqual({ view: { ...kept, pose: "examples/plank", clip: null }, lacks: false });
     const clip = { name: "examples/turn", time: 0.5 };
     expect(of({ clip: { ...clip, name: "turn" } })).toEqual({ view: { ...kept, pose: null, clip }, lacks: false });
     expect(of({ clip }).view.clip).toEqual(clip);
-    const shelved = { pose: "library/hers.json/arch" }; // a library file of the same name on her body is hers
+    const shelved = { pose: "library/hers.json/arch" };
     expect(of(shelved)).toEqual({ view: { ...kept, ...shelved, clip: null }, lacks: false });
-    expect(of({ setup: "rings" }).lacks).toBe(false); // an own pose goes along, on equipment she has
+    expect(of({ setup: "rings" }).lacks).toBe(false);
   });
 
   it("stands as it starts where it has none of the pose, the clip or the equipment named, and lacks it", () => {
     for (const more of [
-      { pose: "file/lean" }, // the open file's
-      { pose: "file/plank" }, // also where the file open on her has one of its name
-      { clip: { name: "file/sway", time: 0.6 } }, // a clip of the open file at its time
-      { clip: { name: "making/my_clip", time: 1 } }, // the clip being made
-      { pose: "library/his.json/arch" }, // a library file she has none of
-      { setup: "crate", hold: { heel_r: { prop: "top" } }, reach: ["thigh_r"] }, // an own pose on the file's equipment
+      { pose: "file/lean" },
+      { pose: "file/plank" },
+      { clip: { name: "file/sway", time: 0.6 } },
+      { clip: { name: "making/my_clip", time: 1 } },
+      { pose: "library/his.json/arch" },
+      { setup: "crate", hold: { heel_r: { prop: "top" } }, reach: ["thigh_r"] },
     ]) {
       expect(of(more), JSON.stringify(more)).toEqual({ view: { ...kept, ...more, ...STANDS }, lacks: true });
     }
-    // what it was taken over from is left out where it is this body's file
     expect(of({ useFrom: { kind: "pose", name: "file/lean" } }).view.useFrom).toBeNull();
     const useFrom = { kind: "pose", name: "examples/plank" };
     expect(of({ useFrom: { ...useFrom, name: "plank" } }).view.useFrom).toEqual(useFrom);
@@ -70,7 +66,6 @@ describe("the other body's view", () => {
 });
 
 describe("the other body following", () => {
-  // this body's view, and the other body as a record of what it was asked
   function pair(shows = true) {
     const own = { angles: STATE.angles, rootTranslation: STATE.rootTranslation, holds: null, reach: [] };
     const figure = {
@@ -100,7 +95,7 @@ describe("the other body following", () => {
     const { figure, asked, body, done } = pair();
     figure.pose = "plank";
     body.follow();
-    body.follow(); // unchanged
+    body.follow();
     expect([asked.shown.map((v) => v.pose), asked.followed]).toEqual([
       ["examples/plank"],
       [
@@ -109,7 +104,7 @@ describe("the other body following", () => {
       ],
     ]);
     figure.pose = "file/lean";
-    body.follow(); // changed while the first is handed: handed after it, once
+    body.follow();
     figure.pose = "plank";
     body.follow();
     done();
@@ -128,7 +123,7 @@ describe("the other body following", () => {
     const { figure, asked, body, done } = pair(false);
     figure.pose = "plank";
     body.follow();
-    done(); // refused
+    done();
     await Promise.resolve();
     await Promise.resolve();
     done();
@@ -153,7 +148,7 @@ describe("the other body following", () => {
       done();
       for (let i = 0; i < 6; i++) await Promise.resolve();
     };
-    figure.pose = "turn"; // no frame drawn since: it is seen once the first is shown
+    figure.pose = "turn";
     await turn();
     expect([there, asked.shown.map((v) => v.pose)]).toEqual([false, ["examples/plank", "examples/turn"]]);
     await turn();

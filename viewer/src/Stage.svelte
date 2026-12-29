@@ -24,27 +24,15 @@
   import ViewAxes from "./ui/ViewAxes.svelte";
   import ViewBar from "./ui/ViewBar.svelte";
 
-  // What is drawn over the figure, in the page's main landmark beside the canvas (index.html): the rail of tools at the
-  // top left, the model's axes at the top right, what is out of sight between them, the foot, and how the figure is
-  // looked at in the bottom right corner, with the way to the model's credit in the left one in full screen, where the
-  // panel and its credit are gone. On a phone the model's name, which opens its credit, the ways back to the view before
-  // and to the starting one and the model's axes stand at the top instead, and what is highlighted at the foot. Beside
-  // the pointer the name of what is under it, and the menu asked for there. It also keeps the stage's name, its help and
-  // its live region current.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  let rail = $state(0); // how wide the rail is
-  let note = $state(0); // and how high the line of what is out of sight
+  let rail = $state(0);
+  let note = $state(0);
   let stage: HTMLElement | undefined = $state();
-  // the rail: unfolded at the first visit and as the window left it, folded at each entry into full screen (ui/fold.ts)
   const fold = new Fold(railShown(), rememberRail);
   let open = $state(fold.open);
-  // Escape hides the labels beside the rail and the corner until the pointer moves onto something or focus moves (WCAG
-  // 1.4.13)
   let quiet = $state(false);
 
-  // Full screen: the browser's for <main>, else the window filled (ui/fullscreen.ts); the panel goes either way
-  // (html.full in app.css). Said in the stage's live region.
   let full = $state(false);
   const screen = new FullScreen(
     untrack(() => viewer.canvas.parentElement!),
@@ -60,8 +48,6 @@
     },
   );
 
-  // what the figure keeps clear of as it is framed: the rail and the player; on a phone the name at the top and what is
-  // highlighted at the foot, which a stage over a sheet has no room for
   $effect(() => {
     const [x, y] = phone.on ? [16, phone.open ? 14 : 56] : [64, 60];
     untrack(() => viewer.setMargins(x, y));
@@ -69,19 +55,15 @@
   $effect(() => {
     const { classList } = document.documentElement;
     classList.toggle("player", phone.on && viewer.figure.clip !== null);
-    // over a sheet what is highlighted stands below the figure, not on its feet: always in Anatomy, so that picking
-    // there does not move the figure
     classList.toggle("picks", phone.on && phone.open && (viewer.tab === "anatomy" || viewer.highlight.size > 0));
   });
 
-  // The way back to the view before goes once there is none any more: focus in it moves to the button after it.
   $effect.pre(() => {
     const gone = !viewer.goesBack && document.activeElement?.closest(".previous");
     const next = gone && gone.nextElementSibling;
     if (next) (next.querySelector<HTMLElement>(".rail-button") ?? (next as HTMLElement)).focus();
   });
 
-  // the stage's name says what it shows
   const what = $derived(
     viewer.figure.clip
       ? clipName(lang, viewer.figure.clip)
@@ -98,8 +80,6 @@
     const help = document.getElementById("stage-help");
     if (help) help.textContent = t(lang, phone.on ? "touchHint" : "stageHelp");
   });
-  // a change of view by key or here is read once, the last of quick presses, about 400 ms after it; not one made
-  // before the rail was shown
   const before = untrack(() => viewer.viewNote?.n);
   $effect(() => {
     const note = viewer.viewNote;
@@ -119,8 +99,6 @@
     if (!node) return;
     const changed = () => screen.changed();
     const wake = () => (quiet = false);
-    // Escape goes one step back once nothing that is open takes it: out of the window's full screen (the browser's own
-    // leaves its own), then out of Isolate, and on the stage from what is highlighted
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.repeat) return;
       quiet = true;

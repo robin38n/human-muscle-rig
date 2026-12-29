@@ -1,5 +1,3 @@
-// Pictures that are drawn beside the canvas, for what the canvas shows to be worked out from them: the shadow on the floor
-// (shade.ts) and the shade on the figure (occlusion.ts).
 import * as THREE from "three";
 
 export const fullTriangle = () =>
@@ -8,10 +6,6 @@ export const fullTriangle = () =>
     new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3),
   );
 
-/**
- * What `draw` draws into targets of its own, the scene in one material and before nothing; the scene and the renderer are
- * then as they were.
- */
 export function aside(renderer: THREE.WebGLRenderer, scene: THREE.Scene, material: THREE.Material, draw: () => void) {
   const { background, overrideMaterial } = scene;
   const alpha = renderer.getClearAlpha();
@@ -28,7 +22,7 @@ export function aside(renderer: THREE.WebGLRenderer, scene: THREE.Scene, materia
   }
 }
 
-const PIXEL_VERTEX = /* glsl */ `
+const PIXEL_VERTEX = `
   varying vec2 at;
   void main() {
     at = position.xy * 0.5 + 0.5;
@@ -36,7 +30,6 @@ const PIXEL_VERTEX = /* glsl */ `
   }
 `;
 
-/** A scene that works out every pixel of what it is drawn into; `at` tells the fragment shader where that lies, 0 to 1. */
 export function everyPixel(uniforms: Record<string, THREE.IUniform>, fragmentShader: string) {
   const mesh = new THREE.Mesh(
     fullTriangle(),
@@ -46,7 +39,7 @@ export function everyPixel(uniforms: Record<string, THREE.IUniform>, fragmentSha
     }),
   );
   mesh.frustumCulled = false;
-  mesh.layers.enableAll(); // whatever the camera sees
+  mesh.layers.enableAll();
   const dispose = () => (mesh.geometry.dispose(), mesh.material.dispose());
   return Object.assign(new THREE.Scene().add(mesh), { dispose });
 }

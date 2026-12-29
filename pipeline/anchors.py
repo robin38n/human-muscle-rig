@@ -1,11 +1,3 @@
-"""Anchors: places on the body that equipment or the floor holds, and the root placement that keeps them there.
-
-A pose or a key of a clip may carry a `hold`, {anchor: target}; the root translation of every frame is
-then solved from it instead of setting the figure on the floor, and where a translation alone cannot meet
-the hold, the root's rotation with it (`placing.placement`). Only the root moves: a hold that the pose does
-not meet by turning and moving the whole figure is left over, and the check "anchors and props" reports it.
-"""
-
 import functools
 from dataclasses import dataclass, field, replace
 
@@ -15,42 +7,28 @@ from . import bodies, pose, props, tables
 from .paths import BODIES, RIG
 from .rig import MIRROR_POINT
 
-PIN = "pin"  # in place of a target: the anchor stays where it was when its hold began
-BODY = "body"  # the kind of a hold on another place of the same body: it holds nothing of the root (ADR 28)
-ENTRIES = ("joint", "at", "facing", "region", "within")  # of an anchor, in rig/anchors.yaml and in a motion file
-BAR = 0.014  # metres: the radius of the bar that the grips of rig/anchors.yaml are fitted to
+PIN = "pin"
+BODY = "body"
+ENTRIES = ("joint", "at", "facing", "region", "within")
+BAR = 0.014
 
 
 @dataclass(frozen=True)
 class Anchor:
-    """A place on the body: a point that moves with a joint, a region of the surface, or both.
-
-    A point is held on a point, a line or a plane. A region alone rests on a plane with whatever part of it
-    reaches furthest. Around a point the region is the tissue that lies against the prop; with `within`, the
-    part of it that close to the point rests on a plane instead of the point itself (the heel on the floor
-    with its underside, against a wall with its back).
-    """
-
     name: str
-    joint: int | None = None  # the joint a point moves with
-    offset: tuple = (0.0, 0.0, 0.0)  # metres from that joint in the rest pose
-    region: tuple = ()  # joints: the region is what is bound mostly to them
-    within: float = 0.0  # metres from the point, in the rest pose: the part of the region that rests on a plane
-    facing: tuple | None = None  # unit direction out of the body at the point, in the rest pose
-    along: tuple | None = None  # a hand's on a bar or ring: the line of the hand its tube lies along, in the rest pose
-    back: tuple | None = None  # and the direction out of the back of the hand (ADR 40)
+    joint: int | None = None
+    offset: tuple = (0.0, 0.0, 0.0)
+    region: tuple = ()
+    within: float = 0.0
+    facing: tuple | None = None
+    along: tuple | None = None
+    back: tuple | None = None
 
     def surface(self, skeleton, layers, world):
-        """Posed positions (n, 3) of every vertex of the region, or of its part `within` of the point.
-
-        Every vertex, not a sample: the vertices of a left structure are the mirror images of those of its right
-        twin, but not at the same places in the layer, so a sample of one twin would not mirror the other's.
-        """
         held = self._held(skeleton, layers)
         return pose.skin(held.V, held.joints, held.weights, pose.skin_matrices(skeleton, world))
 
     def skin(self, skeleton, layer):
-        """Which vertices of a layer the anchor rests on a plane with: its region's, or those `within` of the point."""
         own = bound_to(layer, self.region)
         if self.within:
             point = skeleton.positions[self.joint] + np.asarray(self.offset, float)
@@ -58,18 +36,15 @@ class Anchor:
         return own
 
     def rests(self, kind):
-        """Whether a hold of that kind takes the anchor by its skin, not by its point."""
         return self.joint is None or bool(self.within and kind == "plane")
 
     def _held(self, skeleton, layers):
         return _held(self, pose.Own(skeleton), tuple(pose.Own(layer) for layer in layers.values()))
 
     def point(self, world):
-        """Where the point of the anchor is for joint world matrices."""
         return world[self.joint, :3, :3] @ np.asarray(self.offset, float) + world[self.joint, :3, 3]
 
     def at(self, skeleton, layers, world, target=None):
-        """Where the anchor is for joint world matrices: its point, or the part of its region lowest on a plane."""
         kind = target.kind if target else None
         if not self.rests(kind):
             return self.point(world)
@@ -78,12 +53,9 @@ class Anchor:
         return self._held(skeleton, layers).lowest(pose.skin_matrices(skeleton, world), target.direction)
 
     def whole(self, skeleton):
-        """Whether it is the whole surface (`body`)."""
         return self.joint is None and len(self.region) == len(skeleton.names)
 
     def rested(self, skeleton, layers, world, target):
-        """Where a placed figure has the anchor on its target: `at`, but of the whole surface on a box the lowest part
-        over it: what reaches beyond its edges hangs (placing.rest)."""
         if self.whole(skeleton) and target.half is not None:
             P = self.surface(skeleton, layers, world)
             P = P[target.over(P)]
@@ -94,7 +66,6 @@ class Anchor:
 
 @functools.lru_cache(maxsize=256)
 def _held(anchor, skeleton, layers):
-    """The vertices of an anchor's surface (pose.Skinned)."""
     parts = []
     for layer in (own.it for own in layers):
         own = anchor.skin(skeleton.it, layer)
@@ -103,17 +74,14 @@ def _held(anchor, skeleton, layers):
 
 
 def resting(hold, anchors):
-    """The names of a hold (the metadata's form) that rest on it with their skin."""
     return {name for name, entry in hold.items() if anchors[name].rests(entry["kind"])}
 
 
 def bound_to(layer, joints):
-    """Which vertices of a layer follow the given joints with more than half their weight."""
     return (layer.weights * np.isin(layer.joints, joints)).sum(axis=1) > 0.5
 
 
 def _region(skeleton, names, side):
-    """Joint indices of a region: a chain, a joint, the twin on the anchor's side or both; with their helpers."""
     joints = []
     for name in names:
         found = skeleton.joints(name)
@@ -124,7 +92,6 @@ def _region(skeleton, names, side):
 
 
 def load(skeleton, path=RIG / "anchors.yaml"):
-    """{name: Anchor} of rig/anchors.yaml on the skeleton's body (`carried`), and `body` for the whole surface."""
     out = {"body": Anchor("body", region=tuple(range(len(skeleton.names))))}
     out.update(parse(skeleton, carried(skeleton, tables.read(path)["anchors"])))
     for name in list(out):
@@ -134,11 +101,6 @@ def load(skeleton, path=RIG / "anchors.yaml"):
 
 
 def parse(skeleton, specs):
-    """{name: Anchor} of anchors as rig/anchors.yaml and the `anchors` of a motion file write them.
-
-    An anchor on a paired joint exists twice, `<name>_r` as written and `<name>_l` mirrored. So does one whose point
-    lies off the body's middle on another joint (the sit bones on the pelvis), and a region of paired joints only.
-    """
     out = {}
     for name, spec in specs.items():
         if unknown := set(spec) - set(ENTRIES):
@@ -174,16 +136,13 @@ def parse(skeleton, specs):
 
 
 def carried(skeleton, specs):
-    """Anchors written on the male body, as rig/anchors.yaml writes them, with their places where the shape of the
-    skeleton's body has them (bodies.place). A grip is the middle of a bar that lies against the palm: there the palm is
-    carried, and the bar is as thick for every hand."""
     if skeleton.body == BODIES[0]:
         return specs
     out, stature = {}, bodies.load(skeleton.body)["stature"]
     for name, spec in specs.items():
         joint = spec.get("joint")
         joint = joint if joint in skeleton.names else f"{joint}_r"
-        if joint not in skeleton.names:  # a region alone, or a joint that `parse` names as missing
+        if joint not in skeleton.names:
             out[name] = spec
             continue
         at, facing = np.array(spec.get("at", (0.0, 0.0, 0.0)), float), spec.get("facing")
@@ -204,7 +163,6 @@ def carried(skeleton, specs):
 
 
 def describe(skeleton, anchors):
-    """The anchors as the metadata lists them."""
     out = {}
     for name, anchor in anchors.items():
         point = (
@@ -220,7 +178,6 @@ def describe(skeleton, anchors):
 
 
 def listed(skeleton, description):
-    """{name: Anchor} from the anchors of the metadata."""
     return {
         name: Anchor(
             name,
@@ -237,7 +194,6 @@ def listed(skeleton, description):
 
 
 def _target(anchor, written, setup, where):
-    """One entry of a hold in the form of the metadata."""
     options = {"prop": written} if isinstance(written, str) else dict(written)
     on = options.pop("prop", None)
     if on == PIN:
@@ -268,10 +224,6 @@ def _target(anchor, written, setup, where):
 
 
 def grip_line(skeleton, anchor):
-    """The line of the hand that a bar or a ring's tube lies along when `anchor` (of props.RING_GRIPS) holds it, a unit
-    vector in the rest pose: along the knuckles, from the index finger's first joint to the little finger's (as in a
-    fist), for `palm`; across the wrist, the hand joint's own x axis (the crease the false grip lies in), else, mirrored
-    on the left."""
     side = skeleton.names[anchor.joint][len("hand") :]
     if anchor.name.startswith(("false_grip", "palm_heel")):
         return np.array([-1.0 if side == "_l" else 1.0, 0.0, 0.0])
@@ -281,9 +233,6 @@ def grip_line(skeleton, anchor):
 
 
 def ring_hand(skeleton, anchors, name):
-    """(along, back) of the hand that holds a ring by the anchor `name`, or None where it is not one of
-    props.RING_GRIPS on a hand: the line of the hand the ring's tube lies along (`grip_line`) and the direction out of
-    the back of the hand (`hand_back`'s facing), unit vectors in the rest pose."""
     base, side = (name[:-2], name[-2:]) if name.endswith(("_r", "_l")) else (name, "")
     anchor, back = anchors.get(name), anchors.get("hand_back" + side)
     if base not in props.RING_GRIPS or anchor is None or anchor.joint is None or back is None or back.facing is None:
@@ -294,8 +243,6 @@ def ring_hand(skeleton, anchors, name):
 
 
 def _on(anchors, name, written, where):
-    """A hold of one place on another of the same body, in the form of the metadata: {kind: body, anchor}. A target
-    named without its side is the twin on the held anchor's side."""
     if set(written) != {"anchor"} or not isinstance(written["anchor"], str):
         raise ValueError(f"{where}: a hold on the body takes `anchor` alone")
     side = name[-2:] if name.endswith(("_r", "_l")) else ""
@@ -308,13 +255,6 @@ def _on(anchors, name, written, where):
 
 
 def described(hold, anchors, setup, where):
-    """A hold as rig/motion/ writes it, in the form of the metadata: {anchor name: {kind, prop, point, ...}}.
-
-    hold: {anchor: target}. A target is the id of a prop of the setup, `floor`, `pin`, {prop: id} with
-    `at` (metres from the middle of a cylinder: a point of its axis instead of the whole line), `face` (of
-    a box, instead of its top) or `swing` and `tilt` (of a ring, ADR 40), or {anchor: name}: another place of the
-    same body. An anchor named without its side stands for both twins. A ring holds one hand.
-    """
     out = {}
     for name, written in hold.items():
         names = [name] if name in anchors else [f"{name}_r", f"{name}_l"]
@@ -337,14 +277,10 @@ def described(hold, anchors, setup, where):
 
 
 def touches(description, anchors):
-    """[(Anchor, Anchor it is held on)] of a hold in the form of the metadata: the places held on the same body. They
-    hold nothing of the root: the pose meets them by its angles, and the check "anchors and props" judges it."""
     return [(anchors[name], anchors[e["anchor"]]) for name, e in description.items() if e["kind"] == BODY]
 
 
 def held(description, anchors, setup=None):
-    """{Anchor: Target or PIN} for a hold in the form of the metadata; places held on the body are left out. setup:
-    {id: Prop}, from which the face of a box has its extent."""
     out = {}
     for name, entry in description.items():
         if entry["kind"] == BODY:
@@ -365,8 +301,6 @@ def held(description, anchors, setup=None):
 
 
 def rings(setup, held, world):
-    """{id: props.RingPose} of every ring of a setup in one posed frame: held by the hand of `held` ([(Anchor, Target,
-    prop id)]) that holds it, else hanging (ADR 40)."""
     out = {name: prop.hanging() for name, prop in setup.items() if prop.kind == "ring"}
     for anchor, target, on in held:
         if on in out and target is not PIN and target.tilt is not None:
@@ -378,7 +312,6 @@ def rings(setup, held, world):
 
 
 def bands(setup, anchors, world):
-    """{id: props.BandPose} of every band of a setup in one posed frame: from its `at` to its anchor's point."""
     out = {}
     for name, prop in setup.items():
         if prop.kind == "band":
@@ -387,13 +320,6 @@ def bands(setup, anchors, world):
 
 
 def ring_targets(holds, setup, frame):
-    """{anchor name: entry in the form of the metadata} of the rings that move in a frame of a clip (ADR 40).
-
-    A ring's entry with `from` (seconds) moves the ring from where the hold before it held it, from that time to the
-    hold's own: its swing (where its point lies from straight below `at`) and its tilt go from the one to the other as
-    the keys ease (u = s² (3 - 2s), s the share of the time gone), and the point is where the strap holds the ring taut
-    (`props.Prop.grip`). The frame a hold begins in has its rings there, as the hold before still counts in it.
-    """
     t, out = frame / pose.FPS, {}
     for k, entry in enumerate(holds[1:], start=1):
         for name, e in entry["hold"].items():
@@ -410,7 +336,6 @@ def ring_targets(holds, setup, frame):
 
 
 def _settled(hold):
-    """A hold in the form of the metadata without its rings' `from`: where it holds them once they have moved."""
     return {a: {k: v for k, v in e.items() if k != "from"} for a, e in hold.items()}
 
 
@@ -426,7 +351,6 @@ def _setup(motion, spec, where):
 
 
 def pose_hold(motion, name):
-    """(setup name, hold in the form of the metadata) of a pose; None for what it does not have."""
     spec = motion.poses[name]
     setup, props_ = _setup(motion, spec, f"pose {name}")
     if "hold" not in spec:
@@ -437,20 +361,6 @@ def pose_hold(motion, name):
 
 
 def clip_holds(motion, name):
-    """(setup name, [{"time": seconds, "hold": {...}}]) of a clip: every hold with the time of the key that begins it.
-
-    A key takes the hold written with it ([time, pose, {hold: ...}]), else its pose's, else the one before; where it
-    takes its pose's, the anchors that the hold before pins stay pinned. `let_go` (anchors named as in a hold) lets
-    go of anchors held at the key from the key's own frame on, the rest held on: a hold without them begins there,
-    after the key's own where the key begins one, so that two can share a time. A key that lets go of all it holds
-    lets the figure fly (a hold that holds nothing, {}) until a later key takes a hold: one that begins as a clip's
-    first does. A key's own hold that pins and begins holding (the first key's, or the first after a flight) begins
-    after its pose's hold at the same time, so that the pose's hold places the frame and the pins lie where it puts
-    them; one that comes down on pins alone has nothing to place it and is refused.
-    A ring that a key holds by the same anchor at another place or tilt than the key before moves there from that key
-    (`from` on its entry, `ring_targets`).
-    A clip has holds from its first key on or none at all, and then no `hop` or `lift`.
-    """
     spec = motion.clips[name]
     setup, props_ = _setup(motion, spec, f"clip {name}")
     timeline = []
@@ -499,9 +409,6 @@ def clip_holds(motion, name):
 
 
 def _let_go(motion, keys, k, timeline, where):
-    """The entry of a clip's holds that begins at key `k`: the hold at the key without the anchors its `let_go` names.
-    The frame of the key is placed by it and judged by the hold before as well (`clip_frames`); where it holds
-    nothing, the frame is placed by the hold before and the figure flies from there (`roots`)."""
     names = [a for n in keys[k][2]["let_go"] for a in ([n] if n in motion.anchors else [f"{n}_r", f"{n}_l"])]
     hold = timeline[-1]["hold"] if timeline else {}
     if missing := [a for a in names if a not in hold]:
@@ -512,8 +419,6 @@ def _let_go(motion, keys, k, timeline, where):
 
 
 def _moved(hold, before, since):
-    """`hold` with `from` (seconds: `since`, the key before) on the entries of the rings that the same anchor holds in
-    the hold `before` at another place or tilt: the ring moves from there to here between the keys (`ring_targets`)."""
     out = {}
     for anchor, entry in hold.items():
         was = before.get(anchor, {})
@@ -524,13 +429,10 @@ def _moved(hold, before, since):
 
 
 def holding(hold):
-    """Whether a hold in the form of the metadata holds the figure: an anchor on a target or a pin, not only places of
-    the body on each other. A clip's hold that does not lets it fly."""
     return any(e["kind"] != BODY for e in hold.values())
 
 
 def _arm(skeleton):
-    """Name of the upper arm, the joint the shoulder rhythm drives: `reach` takes arms by it; None without a rhythm."""
     return skeleton.config.get("drivers", {}).get("shoulder_rhythm", {}).get("arm")
 
 
@@ -539,8 +441,6 @@ def _is_arm(skeleton, joint):
 
 
 def _reaching(motion, written, hold, where):
-    """Joint indices of the legs and arms that `reach` names. With a hold, each leg needs its heel and ball in it, and
-    each arm one point anchor of its own (on the hand)."""
     sk = motion.skeleton
     held_names = {a for name in hold or {} for a in ([name] if name in motion.anchors else [f"{name}_r", f"{name}_l"])}
     out = []
@@ -570,15 +470,11 @@ def _reaching(motion, written, hold, where):
 
 
 def pose_reach(motion, name):
-    """Joint indices of the legs and arms a pose bends to its held feet and hands (`reach`). Without a hold, as a key
-    of clips that hold them, it bends none by itself."""
     spec = motion.poses[name]
     return _reaching(motion, spec.get("reach"), spec.get("hold"), f"pose {name}")
 
 
 def clip_reach(motion, name):
-    """[{"time": seconds, "reach": [joint indices]}] of a clip, or [] where no key reaches: a key takes the `reach`
-    written with it, else its pose's, else the one before; each applies from its key on."""
     timeline, now, hold = [], [], None
     for time, pose_name, options in motion.clips[name]["keys"]:
         key_pose = motion.poses[pose_name]
@@ -592,9 +488,6 @@ def clip_reach(motion, name):
 
 
 def clip_plumb(motion, name):
-    """[{"time": seconds, "plumb": bool}] of the keys of a clip that stop, each with whether gravity places it
-    (`plumb`): as written with the key, else as its pose has it; [] where none is. A key passed is not at rest:
-    gravity places none, and `plumb` written with `pass` is refused."""
     out = []
     for time, pose_name, options in motion.clips[name]["keys"]:
         if options.get("pass"):
@@ -607,14 +500,6 @@ def clip_plumb(motion, name):
 
 @dataclass(frozen=True)
 class HeldFrame:
-    """A held frame: one frame of a placed pose or a baked clip with what holds the figure there.
-
-    hold: the hold in force, in the metadata's form ({} for none); in a clip the last that began by the frame.
-    targets: ((Anchor, Target, id of the prop or `floor` it is held on, None for a pin), ...): what it has to meet.
-    touches: ((Anchor, Anchor it is held on), ...): places held on the same body, which hold nothing of the root.
-    flying: whether the frame is in a clip's flight, where nothing holds the figure, not even the floor.
-    """
-
     hold: dict = field(default_factory=dict)
     targets: tuple = ()
     touches: tuple = ()
@@ -622,8 +507,6 @@ class HeldFrame:
 
 
 def pose_frame(hold, anchors, setup=None):
-    """The held frame of a pose shown by itself, its hold in the metadata's form or None, on the props of `setup`
-    ({id: Prop}). A pin holds nothing there: no key before the pose could have left the anchor anywhere."""
     hold = hold or {}
     targets = held({name: entry for name, entry in hold.items() if entry["kind"] != PIN}, anchors, setup)
     return HeldFrame(
@@ -632,15 +515,6 @@ def pose_frame(hold, anchors, setup=None):
 
 
 def clip_frames(skeleton, rotations, root, holds, anchors, setup):
-    """The held frame of every frame of a baked clip (local rotations (F, J, 4), root translation (F, 3)).
-
-    holds: the clip's `holds` as the metadata lists them; setup: {id: Prop} of the clip's setup, {} for none. A frame
-    has the targets of the hold it is in. A pin is the point at which the baked clip has its anchor in the frame that
-    begins the hold (a pin that goes on keeps its point; it has no prop). In that frame the hold before still counts as
-    well: the figure must not jump from one to the next. A hand on a ring that moves between keys is held where the ring
-    is in each frame (`ring_targets`). The frames after the one that begins a hold that holds nothing, up to the next
-    hold, fly.
-    """
     frames = len(rotations)
     first = [int(round(entry["time"] * pose.FPS)) for entry in holds] + [frames]
     targets, by, air = [[] for _ in range(frames)], [None] * frames, [False] * frames

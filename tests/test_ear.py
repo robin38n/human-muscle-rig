@@ -1,5 +1,3 @@
-"""The cartilage of the ears (ear.py): the form of their skin drawn in, without the lobule."""
-
 from unittest.mock import patch
 
 import numpy as np
@@ -27,7 +25,7 @@ def test_the_cartilage_is_the_right_ear_drawn_in_on_all_sides_and_cut_over_the_l
     assert _one_closed_piece(V, F)
     lo, hi = np.array([lo[0] + SKIN, LOBULE, lo[2] + SKIN]), hi - SKIN
     assert np.allclose(V.min(axis=0), lo, atol=0.0001) and np.allclose(V.max(axis=0), hi, atol=0.0001)
-    assert 0.95 < meshops.volume(V, F) / np.prod(hi - lo) < 1  # its edges are rounded
+    assert 0.95 < meshops.volume(V, F) / np.prod(hi - lo) < 1
 
 
 @needs_source
@@ -38,8 +36,8 @@ def test_the_cartilage_lies_as_far_under_the_skin_as_the_skin_is_thick():
     skin, faces = bp3d.load(*ear.SKIN)
     find = meshops.triangle_tree(skin, faces).find_nearest
     way, normal, _, off = (np.array(part) for part in zip(*map(find, V)))
-    assert (np.einsum("ij,ij->i", V - way, normal) < 0).all()  # all of it inside
-    rim = V[:, 1] < LOBULE + 0.003  # where it is cut the skin lies further off
+    assert (np.einsum("ij,ij->i", V - way, normal) < 0).all()
+    rim = V[:, 1] < LOBULE + 0.003
     assert np.median(off) == pytest.approx(SKIN, abs=0.0001) and off.min() > SKIN - 0.0002
     assert np.percentile(off[~rim], 95) < SKIN + 0.0003
 

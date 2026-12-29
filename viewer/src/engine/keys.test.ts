@@ -6,9 +6,6 @@ import { type KeyPose, playClip, sample, solvePose } from "./keys";
 import type { HoldSpec, KeySpec, Quat, Vec3 } from "./meta";
 import { Rig } from "./rig";
 
-// The sampler and the placement of a clip's frames from the examples' keys (dist/human-muscle-rig.motion.json), held
-// to the pipeline: its sampled frames before placement (build/verify/holds.json for the clips that hold, else
-// baked.json) and its baked frames (build/verify/baked.json). Those tests skip without the built files.
 const baked: {
   clips: { name: string; frames: number; rotations: Record<string, Quat[]>; rootTranslation: Vec3[] }[];
 } | null = built("build/verify/baked.json");
@@ -16,7 +13,7 @@ const held: { clips: Record<string, { lift: number[]; rotations: Quat[][] }> } |
   built("build/verify/holds.json");
 const surfaces = restedSurfaces();
 
-const SAMPLED = 0.001; // degrees: the examples' angles are rounded to 4 decimals (0.00007°)
+const SAMPLED = 0.001;
 
 describe.skipIf(!examples || !baked || !surfaces)("the sampler on the examples' clips", () => {
   if (!meta || !examples || !baked || !surfaces) return;
@@ -99,7 +96,6 @@ describe.skipIf(!examples || !baked || !surfaces)("the sampler on the examples' 
 });
 
 describe("the sampler on made-up keys", () => {
-  // one joint turned about z by an angle; pose "a" at rest
   const turn = (degrees: number, lift = 0): KeyPose => ({
     rotations: [new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), THREE.MathUtils.degToRad(degrees))],
     lift,
@@ -119,7 +115,6 @@ describe("the sampler on made-up keys", () => {
 
   it("eases between keys that stop, the lift going the same way", () => {
     const { rotations, lift } = sample(keys([0, "a"], [1, "b"]), poses, 4);
-    // u(0.25) = 0.15625 of the way, u(0.5) = half
     expect(angle(rotations[1][0])).toBeCloseTo(40 * 0.15625, 9);
     expect(angle(rotations[2][0])).toBeCloseTo(20, 9);
     expect(lift[2]).toBeCloseTo(0.1, 12);
@@ -134,7 +129,6 @@ describe("the sampler on made-up keys", () => {
     const fps = 5000;
     const run = keys([0, "a"], [0.4, "b", { pass: true }], [1.2, "c"]);
     const { rotations } = sample(run, poses, fps);
-    // the clock reaches 0.4 s when u(s) = 1/3, s = t / 1.2
     let [low, high] = [0, 1];
     for (let i = 0; i < 60; i++) {
       const s = (low + high) / 2;
@@ -144,17 +138,15 @@ describe("the sampler on made-up keys", () => {
     const f = Math.round(((low + high) / 2) * 1.2 * fps);
     expect(near(f)).toBeLessThan(0.01);
     expect(near(Math.round(0.4 * fps))).toBeGreaterThan(1);
-    // the same keys without the pass stop at b at 0.4 s
     const stopped = sample(keys([0, "a"], [0.4, "b"], [1.2, "c"]), poses, fps);
     expect(degrees(stopped.rotations[Math.round(0.4 * fps)][0], poses.b.rotations[0])).toBeLessThan(1e-9);
   });
 
   it("does not stop at a passed key", () => {
-    // equal times: the middle key is reached at the middle, moving at the speed of the chord between its neighbours
     const { rotations } = sample(keys([0, "a"], [1, "b", { pass: true }], [2, "c"]), poses, 100);
     expect(degrees(rotations[100][0], poses.b.rotations[0])).toBeLessThan(1e-9);
     const step = angle(rotations[101][0]) - angle(rotations[100][0]);
-    expect(step).toBeGreaterThan(0.5 * (90 / 2) * (1.5 / 100)); // an eased stop would crawl
+    expect(step).toBeGreaterThan(0.5 * (90 / 2) * (1.5 / 100));
   });
 
   it("throws a hop as a parabola in the time between its keys, on top of the lift", () => {
@@ -163,7 +155,7 @@ describe("the sampler on made-up keys", () => {
     expect(lift[1]).toBeCloseTo(0.075, 12);
     expect(lift[4]).toBeCloseTo(0, 12);
     const up = sample(keys([0, "a"], [1, "b", { hop: 0.1 }]), poses, 4);
-    expect(up.lift[2]).toBeCloseTo(0.1 + 0.1, 12); // half the way up (u = 1/2) plus the hop
+    expect(up.lift[2]).toBeCloseTo(0.1 + 0.1, 12);
   });
 
   it("stands still on a clip of one pose", () => {

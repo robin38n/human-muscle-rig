@@ -1,5 +1,4 @@
 {
-  "$comment": "Each word of a prop as it is drawn: the corners of the drawing, and its triangles by what they are drawn in. tests/test_props.py holds the pipeline's drawing to it, viewer/src/engine/props.test.ts the viewer's.",
   "a bar": {
     "prop": {"id": "a", "kind": "cylinder", "at": [0.0, 2.3, 0.1], "axis": "x", "radius": 0.014, "length": 1.2, "finish": "steel"},
     "low": [-0.6, 2.286, 0.086], "high": [0.6, 2.314, 0.114], "triangles": {"steel": 128}

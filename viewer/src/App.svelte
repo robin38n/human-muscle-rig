@@ -9,18 +9,15 @@
   import { onMac, stageKey } from "./ui/stagekeys";
   import Status from "./ui/Status.svelte";
 
-  // The panel, the status region, the keyboard help and the credit, and the keys on the stage that step through the lists and drive
-  // the player. The stage's view keys are the view's (3.8-V8b); each handler leaves the other's keys alone.
   let { viewer }: { viewer: Viewer } = $props();
 
-  // The list the stage steps through: the open tab's, else the moves while one is chosen, else the poses.
   const kind = () => (viewer.tab === "moves" || (viewer.tab !== "poses" && viewer.figure.clip) ? "clips" : "poses");
 
   function stageKeys(e: KeyboardEvent) {
     const action = stageKey(e, viewer.tab !== "joints");
     if (!action || e.defaultPrevented || !viewer.uiVisible) return;
     e.preventDefault();
-    if (e.repeat && !("step" in action || "frame" in action)) return; // held, only what steps goes on
+    if (e.repeat && !("step" in action || "frame" in action)) return;
     const lang = viewer.lang;
     if ("help" in action) help.open = true;
     else if ("search" in action) document.querySelector<HTMLElement>(".tab-pane:not([hidden]) .search input")?.focus();
@@ -53,8 +50,6 @@
     }
   }
 
-  // Cmd+Z (Ctrl+Z) undoes an edit of the own pose or the clip being made, or a change of what is drawn (state/undo.ts),
-  // Shift with it (or Ctrl+Y) redoes it; a text field keeps its own undo.
   const mac = onMac();
   function undoKeys(e: KeyboardEvent) {
     if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey || !viewer.uiVisible) return;

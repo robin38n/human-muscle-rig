@@ -1,6 +1,3 @@
-"""The record of the examples (ADR 36) and the fixtures of the limits: no example measures worse than recorded
-beyond the noise, on either model; poses and clips that look right pass, and one that looks wrong fails."""
-
 import json
 
 import numpy as np
@@ -17,7 +14,6 @@ HOW = "`uv run python -m pipeline record` records the values of the last run on 
 
 
 def measured_on(body_):
-    """(the values of the last run on a body, the path of their record)."""
     values, kept = record.files_of(body_)
     if not values.exists():
         pytest.skip(f"run `uv run python -m pipeline all --body {body_}` first")
@@ -43,7 +39,7 @@ def test_worse_counts_what_got_worse_beyond_the_noise_and_what_is_on_one_side():
     was = {"pose a": {"full": {"flipped": 0.01, "balance": 0.02}}, "clip b": {"lite": {"see_through": 0.001}}}
     assert record.worse(json.loads(json.dumps(was)), was) == []
     better = {"pose a": {"full": {"flipped": 0.009, "balance": 0.03}}, "clip b": {"lite": {"see_through": 0.0}}}
-    assert record.worse(better, was) == []  # better values pass: lower flips, a centre of mass further inside
+    assert record.worse(better, was) == []
     noise = record.NOISE
     within = {"pose a": {"full": {"flipped": 0.01 + noise["flipped"] / 2, "balance": 0.02 - noise["balance"] / 2}},
               "clip b": {"lite": {"see_through": 0.001 + noise["see_through"] / 2}}}  # fmt: skip
@@ -59,21 +55,21 @@ def test_worse_counts_what_got_worse_beyond_the_noise_and_what_is_on_one_side():
 
 
 def test_the_shoulder_behind_the_body_passes_at_the_end_of_its_range_and_with_the_elbows_above_a_bar(models, tmp_path):
-    path = DATA / "shoulder_behind.yaml"  # a fixture, not an example (ADR 38)
+    path = DATA / "shoulder_behind.yaml"
     _, results = judged(path, tmp_path)
     assert not failed(results), results
     spec = yaml.safe_load(path.read_text())["poses"]["hang_behind"]
     end = yaml.safe_load((ROOT / "rig" / "limits.yaml").read_text())["limits"]["upper_arm"]["flexion"]["limit"][0]
-    assert spec["upper_arm"]["flexion"] == end  # the hang stays at the end of the range
+    assert spec["upper_arm"]["flexion"] == end
 
 
 def test_the_wrist_bent_back_to_the_end_of_its_range_passes_in_a_lean_on_flat_palms(models, tmp_path):
-    path = DATA / "wrist_back.yaml"  # a fixture, not an example (ADR 39)
+    path = DATA / "wrist_back.yaml"
     _, results = judged(path, tmp_path)
     assert not failed(results), results
     spec = yaml.safe_load(path.read_text())["poses"]["lean_on_box"]
     end = yaml.safe_load((ROOT / "rig" / "limits.yaml").read_text())["limits"]["hand"]["flexion"]["limit"][0]
-    assert spec["hand"]["flexion"] == end  # the lean stays at the end of the range
+    assert spec["hand"]["flexion"] == end
 
 
 def test_poses_and_clips_that_look_right_pass_and_a_pose_that_looks_wrong_fails(models, tmp_path):
@@ -103,7 +99,7 @@ def test_the_checks_give_the_worst_values_of_each_example_and_the_record_collect
     written = record.write(found)
     assert set(written) == {"pose rest", "pose reach", "clip swing"}
     limbs = {"limbs_upper", "limbs_thigh", "limbs_lower"}
-    full = {"distorted", "flipped", "volume_low", "volume_high"} | limbs  # no facing points
+    full = {"distorted", "flipped", "volume_low", "volume_high"} | limbs
     assert set(written["clip swing"]["full"]) == full
     assert set(written["clip swing"]["lite"]) == {"distorted", "flipped", "follow"}
     assert json.loads(record.VALUES.read_text())["examples"] == written
@@ -114,11 +110,11 @@ def test_the_record_takes_only_the_values_of_a_run_that_checked_the_repository_a
     values.write_text(json.dumps({"examples": {"pose a": {"full": {"miss": 0.001}}}}))
     for name, value in (("VALUES", values), ("RECORD", kept), ("ROOT", tmp_path)):
         monkeypatch.setattr(record, name, value)
-    stale = {False: "made from other values", True: "file rig/motion/a.yaml changed"}  # an example edited since
+    stale = {False: "made from other values", True: "file rig/motion/a.yaml changed"}
     monkeypatch.setattr(stages, "why", lambda stage, blender: stale[blender])
     with pytest.raises(SystemExit, match=r"\(file rig/motion/a\.yaml changed\)"):
         record.record()
     assert not kept.exists()
-    stale[True] = None  # the last run, with Blender, checked the repository as it is
+    stale[True] = None
     record.record()
     assert json.loads(kept.read_text())["examples"] == {"pose a": {"full": {"miss": 0.001}}}

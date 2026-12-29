@@ -1,11 +1,3 @@
-"""Motion files as the viewer saves them (ADR 21, 26): in the public format, read by the pipeline on top of the
-examples. The viewer's tests write tests/data/viewer-saved.motion.json (an own pose, engine/motionfile.test.ts) and
-tests/data/viewer-clip.motion.json (a clip made in the viewer, state/making.test.ts) and
-tests/data/viewer-arms.motion.json (one whose arms reach, the switch of a key used) and
-tests/data/viewer-letgo.motion.json (one whose right hand is let go at a key, lifted and set down again) and hold them
-to what the viewer saves; the clips' bake here is what viewer/src/engine/making.test.ts holds the viewer's playback
-to."""
-
 import json
 
 import numpy as np
@@ -35,7 +27,6 @@ def test_a_saved_file_is_in_the_public_format_and_read_back():
     }
     assert mine["reach"] == ["thigh"]
     assert mine["thigh_r"] == {"flexion": 61.23, "abduction": -2}
-    # the file it was saved into, as it was opened
     assert read["poses"]["low"]["base"] == "squat_bottom"
     assert read["clips"]["sink"]["keys"][2] == [1, "low", {"hold": {"heel": "pin", "ball": "pin"}}]
     assert read["setups"]["box_step"]["props"][0]["id"] == "step"
@@ -72,7 +63,6 @@ def test_a_saved_clip_that_lets_go_of_a_hand_is_read_back_with_the_key_that_lets
     assert clip["loop"] is True
     assert [key[0] for key in clip["keys"]] == [0, 1.2, 1.8, 2.4]
     assert [key[2].get("let_go") for key in clip["keys"]] == [None, ["flat_palm_r"], None, None]
-    # the key at 1.8 s holds the left palm and the feet only, the one at 2.4 s all of them again
     assert clip["keys"][2][2]["hold"] == {"flat_palm_l": {"prop": "floor"}, "ball": {"prop": "floor"}}
     assert clip["keys"][3][2]["hold"] == {"flat_palm": {"prop": "floor"}, "ball": {"prop": "floor"}}
 
@@ -83,8 +73,6 @@ def test_a_saved_clip_that_lets_go_of_a_hand_is_read_back_with_the_key_that_lets
     ids=lambda value: value.name if hasattr(value, "name") else None,
 )
 def test_pipeline_motion_bakes_a_saved_clip_and_writes_what_the_viewer_plays_it_against(m, path, frames, held):
-    """Baked as `pipeline motion` bakes it (bake.run), into build/verify/<file>.json with the surfaces its holds rest
-    with, for viewer/src/engine/making.test.ts."""
     from pipeline import bake, build, fixtures
 
     sk = m.skeleton
@@ -96,7 +84,6 @@ def test_pipeline_motion_bakes_a_saved_clip_and_writes_what_the_viewer_plays_it_
     if held:
         assert [entry["time"] for entry in baked[0]["holds"]] == held
     if path == LETGO:
-        # the key at 1.2 s lets go of the right palm: the holds go on without it until the key at 2.4 s takes it again
         feet = ["ball_l", "ball_r"]
         assert [sorted(entry["hold"]) for entry in baked[0]["holds"]] == [
             sorted([*feet, "flat_palm_l", "flat_palm_r"]),

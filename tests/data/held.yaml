@@ -1,10 +1,5 @@
-# Balance on a bar (ADR 41): `pipeline motion` bakes and checks this file as a file of one's own, and every
-# check passes on both models (tests/test_balance.py does it). A fixture, not an example; each case is described by its
-# numbers. Its twin held_wrong.yaml fails by the balance alone.
-
 poses:
-  level_hang_arms_open:             # the body level and face down under the bar, the arms 44.5 behind the trunk: the hands
-                                    # over the centre of mass
+  level_hang_arms_open:
     base: bar_grip
     setup: pullup_bar
     hold: {palm: bar}
@@ -13,8 +8,8 @@ poses:
     radius: {supination: -170}
     hand: {flexion: 0, deviation: -15}
     foot: {dorsiflexion: -40}
-  support_over_bar:                 # the arms straight, the heels of the palms on top of the bar at the hip crease, the
-    base: bar_grip                  # body leaning forward 32 over it
+  support_over_bar:
+    base: bar_grip
     setup: pullup_bar
     hold: {palm_heel: bar}
     root: {flexion: 31.9}
@@ -25,8 +20,8 @@ poses:
     hand: {flexion: -32.3, deviation: 8.8}
     shin: {flexion: 25}
     foot: {dorsiflexion: -20}
-  swing_back:                       # hanging as chin_up_hang, the body turned 20 about the bar; no hold of its own: a key
-    base: bar_grip                  # of the swing, which holds it, and judged there
+  swing_back:
+    base: bar_grip
     upper_arm: {flexion: 168.4, abduction: -5.3}
     radius: {supination: -3.3}
     hand: {flexion: 2.9, deviation: -18.8}
@@ -37,7 +32,7 @@ poses:
     root: {flexion: -20}
 
 clips:
-  swing:                            # from end to end in 1.1 s, about as long as gravity takes
+  swing:
     setup: pullup_bar
     loop: true
     keys:

@@ -3,7 +3,6 @@ import type { MotionFile } from "../engine/meta";
 import { roleColor } from "../engine/roles";
 import { cellOf, colour, examples, meta, stubBrowser, surfaces, viewer } from "./harness";
 
-// The muscles in use as hard as they work at each moment of a clip that says so (`effort`).
 stubBrowser();
 
 const RISE = "library/mine.json/rise";
@@ -44,7 +43,7 @@ describe.skipIf(!meta || !examples || !surfaces)("the muscles at work over a cli
     expect(shown().slice(0, 2)).toEqual([at(0.8), at(0.4)]);
     v.scrub(0.75);
     expect(shown().slice(0, 2)).toEqual([at(0.6), at(0.6)]);
-    expect([v.figure.atWork, v.figure.use!.drives]).toEqual([true, { soleus_r: 0.8, soleus_l: 0.8 }]); // the legend's
+    expect([v.figure.atWork, v.figure.use!.drives]).toEqual([true, { soleus_r: 0.8, soleus_l: 0.8 }]);
     v.setOtherSide(true);
     v.scrub(0.5);
     expect(shown().slice(0, 2)).toEqual([at(0.4), at(0.8)]);
@@ -73,7 +72,7 @@ describe.skipIf(!meta || !examples || !surfaces)("the muscles at work over a cli
     v.setUseShown(true);
     await v.selectClip(RISE);
     v.scrub(0.5);
-    v.setTab("joints"); // an own pose now
+    v.setTab("joints");
     expect(v.figure.useFrom).toEqual({ kind: "clip", name: RISE, time: 0.5 });
     expect(colour(m, palette, right)).toEqual(at(0.8));
     const other = shelved();
@@ -90,13 +89,12 @@ describe.skipIf(!meta || !examples || !surfaces)("the muscles at work over a cli
     expect(v.figure.atWork).toBe(false);
     expect(colour(m, palette, right)).toEqual(roleColor("holds", 0.4));
     v.selectPose("library/mine.json/let_go");
-    expect(v.figure.use).toEqual({}); // known, unlike a pose nothing is said of
+    expect(v.figure.use).toEqual({});
     v.selectPose("rest");
     expect(v.figure.use).toBeNull();
   });
 
   it("of an example come from the examples' motion file", () => {
-    // the figures of the harness have one clip, `turn`
     const turn = { name: "turn", duration: 2, loop: true, use: { drives: { soleus_r: 0.8, soleus_l: 0.8 } } };
     const written = { keys: FILE.clips!.rise.keys, use: { drives: { soleus: 0.8 } }, effort: { soleus: [0, 80] } };
     const motion = { ...examples!, clips: { turn: written } };

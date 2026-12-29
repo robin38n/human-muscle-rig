@@ -1,4 +1,3 @@
-// rkcheck <usdz> <metadata.json> <fixtures dir> <output dir> [--lite]
 import Foundation
 import RealityKit
 
@@ -12,7 +11,6 @@ struct Report: Encodable {
     let ok: Bool
 }
 
-/// The lighter model's shots in shots.json (`lite`), beside the full model's.
 struct LiteShots: Decodable { let lite: [Shots.Shot]? }
 
 @main struct RKCheck {
@@ -30,7 +28,6 @@ struct LiteShots: Decodable { let lite: [Shots.Shot]? }
         }
     }
 
-    /// With `lite` the file is the lighter model (`variants.lite`): its one layer, its shots and its reference.
     @MainActor static func run(usdz: String, metadataPath: String, fixtures: String, out: String, lite: Bool) throws -> Bool {
         let meta = try loadJSON(Metadata.self, metadataPath)
         var shots = try loadJSON(Shots.self, fixtures + "/shots.json")
@@ -39,7 +36,6 @@ struct LiteShots: Decodable { let lite: [Shots.Shot]? }
         var doubleSided = false
         if lite {
             guard let variant = meta.variants?.lite else { throw RKError("metadata has no variants.lite") }
-            // the one layer spans every cell; its colours come from the full model's layer ranges
             layers = variant.layers.map {
                 Metadata.Layer(id: $0.id, index: $0.index, usdPrim: $0.usdPrim, defaultColor: meta.layers[0].defaultColor,
                                cells: [0, meta.palette.cells - 1], moreCells: nil)
@@ -56,13 +52,11 @@ struct LiteShots: Decodable { let lite: [Shots.Shot]? }
         let mapping = Materials.mapLayers(layers, model: model)
         let checker = Checker(scene: scene, meta: meta, reference: reference, layers: layers)
 
-        // restPose must run before anything plays
         let restPose = checker.restPose()
         var checks = [checker.fileLoads(), checker.jointNames(), checker.timeline(), try checker.jointSamples(), restPose]
         checks.append(checker.paletteSwap())
         checks.append(try checker.clipFiles(directory: (usdz as NSString).deletingLastPathComponent))
         checks.append(checker.setupFiles())
-        // the examples beside the metadata and the baked file of them that the build leaves among the fixtures
         let motion = Result {
             try MotionInput(meta: meta, folder: URL(fileURLWithPath: metadataPath).deletingLastPathComponent(),
                             bakedURL: URL(fileURLWithPath: fixtures + "/baked.json"))
@@ -100,8 +94,6 @@ struct LiteShots: Decodable { let lite: [Shots.Shot]? }
                             detail: missingHighlight.isEmpty ? "all highlighted shots contain highlight-coloured pixels"
                                 : "no highlight visible in: \(missingHighlight.joined(separator: ", "))"))
 
-        // equipment: a shot with a setup covers more of the picture with it than without, by half a percent: thin rings
-        // on long straps add 0.87 % in ring_hang_q, one ring of the pair half that, no props nothing (ADR 40)
         var bare: [String] = []
         for shot in shots.shots where shot.setup != nil {
             let px = try render(shot, scene: scene, originals: originals, layers: layers, mapping: mapping, meta: meta,
@@ -146,7 +138,7 @@ struct LiteShots: Decodable { let lite: [Shots.Shot]? }
         scene.placeCamera(shot)
         if let name = shot.pose {
             try scene.pose(named: name)
-            scene.placeEquipment(setup: shot.setup, hold: meta.poses[name]?.hold)  // rings and bands (Rings.swift)
+            scene.placeEquipment(setup: shot.setup, hold: meta.poses[name]?.hold)
         } else {
             try scene.pose(clip: shot.clip.flatMap { meta.clip(named: $0) }, time: shot.time)
         }

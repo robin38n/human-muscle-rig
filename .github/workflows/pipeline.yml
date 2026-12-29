@@ -1,5 +1,3 @@
-# What a push can break that shows without the built model, in a minute: lint, format, and the tests that need no build
-# (the others skip). model.yml builds the model and checks it.
 name: Pipeline
 
 on:
@@ -8,7 +6,7 @@ on:
   pull_request:
 
 concurrency:
-  group: pipeline-${{ github.event_name == 'push' && github.sha || github.ref }} # each push to main is compared with the one before
+  group: pipeline-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -22,13 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 2 # of a pull request the commit before is main, with which the accepted decisions are compared
-      - if: github.event_name == 'push' # and of a push what main was before it
+          fetch-depth: 2
+      - if: github.event_name == 'push'
         env:
           BEFORE: ${{ github.event.before }}
         run: git fetch --depth 1 origin "$BEFORE" && echo "BEFORE_PUSH=$BEFORE" >> "$GITHUB_ENV"
       - run: pipx install uv
-      - run: uv sync --locked --no-install-package bpy # Blender: large, and only a build needs it
+      - run: uv sync --locked --no-install-package bpy
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync ruff format --check .
-      - run: uv run --no-sync python -m pipeline test --jobs "$(nproc)" # by itself it leaves a quarter of the cores to other work
+      - run: uv run --no-sync python -m pipeline test --jobs "$(nproc)"

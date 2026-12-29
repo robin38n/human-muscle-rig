@@ -10,9 +10,6 @@ import { Rig, fromRotations } from "./rig";
 import { bandsOf } from "./bands";
 import { ringsOf } from "./rings";
 
-// The reference data for ports (dist/human-muscle-rig.ports.json) met as a port meets it: from the release alone, each
-// step fed with the file's value of the step before, so that a difference names the rule it lies in. The tests skip
-// without the built files.
 const ports: PortsFile | null = shipped(meta?.files.ports);
 const model = meta && new URL(`../../../unreleased/dist/${meta.files.glb}`, import.meta.url);
 const glb = model && existsSync(model) ? readFileSync(model) : null;
@@ -24,10 +21,9 @@ const FACES: Record<string, [number, number]> = {
   right: [0, -1],
   front: [2, 1],
   back: [2, -1],
-}; // a face of a box: the axis it looks along and the sign
+};
 const worst = (a: THREE.Quaternion[], b: THREE.Quaternion[]) => Math.max(...a.map((q, j) => degrees(q, b[j])));
 
-/** Positions, joints and weights of the vertices of each primitive of a GLB's mesh, in the order of its primitives. */
 function vertices(data: Buffer) {
   const length = data.readUInt32LE(12);
   const gltf = JSON.parse(data.subarray(20, 20 + length).toString("utf8"));
@@ -40,9 +36,9 @@ function vertices(data: Buffer) {
     const a = gltf.accessors[index];
     const view = gltf.bufferViews[a.bufferView];
     const type = types[a.componentType];
-    const start = 28 + length + (view.byteOffset ?? 0) + (a.byteOffset ?? 0); // in the binary chunk
+    const start = 28 + length + (view.byteOffset ?? 0) + (a.byteOffset ?? 0);
     const size = a.count * (a.type === "VEC3" ? 3 : 4) * type.BYTES_PER_ELEMENT;
-    return new type(new Uint8Array(data.subarray(start, start + size)).buffer); // a copy, aligned for the type
+    return new type(new Uint8Array(data.subarray(start, start + size)).buffer);
   };
   return (gltf.meshes[0].primitives as { attributes: Record<string, number>; extras: { layer: string } }[]).map(
     ({ attributes, extras }) => ({
@@ -54,8 +50,6 @@ function vertices(data: Buffer) {
   );
 }
 
-/** A pose of a motion file with its base filled in: each entry of the base applies unless the pose has one of the
- * same name, a joint, twins or chain in `angles` or `chains` replacing all the base gives that name. */
 function based(name: string, poses: Record<string, PoseSpec>): PoseSpec {
   const { base, ...spec } = poses[name];
   if (!base) return spec;
@@ -71,11 +65,9 @@ function based(name: string, poses: Record<string, PoseSpec>): PoseSpec {
   };
 }
 
-/** The joints an entry of a pose names: a chain's, one joint, or both twins. */
 const named = (name: string, rig: Rig, chains: Record<string, string[]>) =>
   chains[name] ?? (rig.index.has(name) ? [name] : [`${name}_r`, `${name}_l`]);
 
-/** Where a target of a motion file holds its anchor, in the form of the metadata (docs/integration/motion-files.md). */
 function targetOf(written: TargetSpec, props: PropSpec[]): HoldTarget {
   if (written.pin) return { kind: "pin" };
   const prop = written.prop!;
@@ -84,7 +76,6 @@ function targetOf(written: TargetSpec, props: PropSpec[]): HoldTarget {
   const unit = (i: number, sign = 1) => [0, 1, 2].map((k) => (k === i ? sign : 0)) as Vec3;
   const along = (d: Vec3, s: number) => p.at.map((v, k) => v + s * d[k]) as Vec3;
   if (p.kind === "ring") {
-    // as far below `at` as the taut strap and the leaning ring reach (docs/integration/equipment.md "Rings")
     const [x, z] = written.swing ?? [0, 0];
     const phi = ((written.tilt ?? 0) * Math.PI) / 180;
     const reach = 2 * p.radius * Math.cos(phi) + Math.sqrt(p.strap ** 2 - (2 * p.radius * Math.sin(phi)) ** 2);
@@ -120,7 +111,6 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
   const frame = (listed: Record<string, Quat[]>, f: number) =>
     rig.joints.map((j) => (listed[j.name] ? quat(listed[j.name][f]) : new THREE.Quaternion()));
 
-  // the surface points by the rule of the file, taken from the GLB and the metadata
   const primitives = vertices(glb!);
   const taken = new Map<string, Skin>();
   const surface = (name: string): Skin => {
@@ -227,7 +217,6 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
       const spec = motion.clips![name];
       const timeline: { time: number; hold: Hold }[] = [];
       const reach: { time: number; reach: string[] }[] = [];
-      // the keys that stop, each placed by gravity as written with it, else as its pose has it
       const stops = spec.keys
         .filter((key) => !key.pass)
         .map((key) => ({ time: key.time, plumb: !!(key.plumb ?? based(key.pose, written).plumb) }));
@@ -239,7 +228,6 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
         const hold = key.hold ?? pose.hold;
         if (hold) {
           let next = holdOf(hold, spec.setup);
-          // a key that takes its pose's hold keeps the pins of the hold before
           if (!key.hold) {
             const kept = ([a, t]: [string, HoldTarget]): [string, HoldTarget] => [
               a,
@@ -247,15 +235,12 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
             ];
             next = Object.fromEntries(Object.entries(next).map(kept));
           }
-          // a key's own hold that pins and begins holding (the first key's, or the first after a flight) begins after
-          // its pose's, which places the frame
           const holding = Object.values(held).some((t) => t.kind !== "body");
           if (!holding && key.hold && pose.hold && Object.values(next).some((t) => t.kind === "pin")) {
             const own = holdOf(pose.hold, spec.setup);
             if (JSON.stringify(own) !== JSON.stringify(next)) timeline.push({ time: key.time, hold: own });
           }
           if (JSON.stringify(next) !== JSON.stringify(held)) {
-            // a ring the same hand holds at another place or tilt moves there from the key before
             const since = k ? spec.keys[k - 1].time : key.time;
             const moved = ([a, t]: [string, HoldTarget]): [string, HoldTarget] => {
               const was = held[a];
@@ -276,7 +261,6 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
         if (legs) now = reachOf(legs);
         if (!reach.length || now.join() !== reach.at(-1)!.reach.join()) reach.push({ time: key.time, reach: now });
         if (key.letGo) {
-          // let go from the key on; all of it, and the figure flies until a later key takes a hold
           const names = key.letGo.flatMap((n) => (n in held ? [n] : [`${n}_r`, `${n}_l`]));
           held = Object.fromEntries(Object.entries(held).filter(([a]) => !names.includes(a)));
           timeline.push({ time: key.time, hold: held });

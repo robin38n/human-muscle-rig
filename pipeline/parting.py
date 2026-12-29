@@ -1,26 +1,17 @@
-"""Room between the hanging arm and the flank (ADR 9).
-
-The source lay with its arms against its body: under them triceps, biceps and coracobrachialis touch latissimus dorsi as
-far down as 150 mm below the shoulder's centre, and of what lies between them in a body, the skin of both with its fat,
-nothing is left. Here the two give way to each other: what lies at the sheet midway between them moves until it is ROOM
-away, what lies deeper moves less, nothing from REACH on, and no bone. At the armpit's fold and above it they stay
-together, as the tendons do that run from the one to the other.
-"""
-
 import numpy as np
 from scipy import ndimage
 
 from . import parallel, voxel
 
-ROOM = 0.0036  # metres from the sheet midway to the structures of either side
-REACH = 0.018  # metres from the sheet from which on nothing moves
-ENDS = 0.25, 0.32  # shares of the way from shoulder to elbow between which the room begins
-WHERE = 0.18, 0.75  # and those between which the two are looked at
-ASIDE = -0.08, 0.10  # metres across, from the shoulder
-BONE = 0.008  # metres from a bone up to which less of the move is left, none at it
-EVEN = 0.006  # metres over which the sheet is evened out
-WIDE = 0.005  # and the moves along it
-ROUNDS = 6  # of measuring and moving: evened out, the sheet cuts corners of what it parts
+ROOM = 0.0036
+REACH = 0.018
+ENDS = 0.25, 0.32
+WHERE = 0.18, 0.75
+ASIDE = -0.08, 0.10
+BONE = 0.008
+EVEN = 0.006
+WIDE = 0.005
+ROUNDS = 6
 ARM = (
     "humerus",
     "triceps_long",
@@ -42,26 +33,22 @@ def _ramp(t):
 
 
 class _Sheet:
-    """The sheet midway between the arm and the trunk of a labelled block, and how far each has to move off it.
-    `gives`: how much of the move is left at every cell (`_giving`)."""
-
     def __init__(self, arm, trunk, gives, h, wanted):
         to = [voxel.distance(side) * h for side in (arm, trunk)]
         aside = voxel.smoothed((to[0] - to[1]) / 2, EVEN / h, "nearest")
         midway = np.abs(aside) < 0.65 * h
         off = voxel.distance(midway) * h
         self.h, self.gives = h, gives
-        self.depth = voxel.smoothed(np.where(aside > 0, off, -off), 0.002 / h, "nearest")  # + in the trunk
+        self.depth = voxel.smoothed(np.where(aside > 0, off, -off), 0.002 / h, "nearest")
         way = np.stack(np.gradient(self.depth, h))
         self.way = way / np.maximum(np.linalg.norm(way, axis=0), 1e-9)
         size, self.lack = round(2 * WIDE / h) | 1, []
-        for metres in to:  # by height and depth
+        for metres in to:
             missing = np.where(midway, wanted[None] - metres, 0).max(axis=0)
             missing = ndimage.maximum_filter(np.clip(missing, 0, None), size)
             self.lack.append(np.minimum(ndimage.gaussian_filter(missing, WIDE / h, mode="nearest"), wanted))
 
     def move(self, points, trunk):
-        """Metres that points (n, 3), in cells of the block, are carried by, of a structure of the trunk or the arm."""
         depth, gives = (ndimage.map_coordinates(a, points.T, order=1, mode="nearest") for a in (self.depth, self.gives))
         lack = ndimage.map_coordinates(self.lack[trunk], points.T[1:], order=1, mode="nearest")
         way = np.stack([ndimage.map_coordinates(a, points.T, order=1, mode="nearest") for a in self.way], axis=1)
@@ -71,15 +58,14 @@ class _Sheet:
         return lack * gives * np.clip(1 - np.maximum(depth if trunk else -depth, 0) / REACH, 0, 1) ** 2
 
     def moved(self, label, own, trunk):
-        """The labels of one side (`own`, its cells) after the move, 0 where it is no longer."""
         lack = np.broadcast_to(self.lack[trunk], self.depth.shape)
         moves = np.abs(self.depth) < REACH + ROOM
-        moves[moves] = self._much(self.depth[moves], self.gives[moves], lack[moves], trunk) > 0  # the others stay
+        moves[moves] = self._much(self.depth[moves], self.gives[moves], lack[moves], trunk) > 0
         at = np.argwhere(moves).astype(np.float64)
 
         def came_from(part):
             source = at[part]
-            for _ in range(6):  # where what comes to lie here came from
+            for _ in range(6):
                 source = at[part] - self.move(source, trunk) / self.h
             return source
 
@@ -92,13 +78,10 @@ class _Sheet:
 
 
 def _giving(bone, h):
-    """How much of a move is left at every cell of a block, near its bones."""
     return _ramp(voxel.distance(bone, BONE / h + 1) * h / BONE)
 
 
 def part(body, meshes, shoulder, elbow, log=print):
-    """Move the soft structures of `meshes` {id: [(key, V, F)]} and the labels of `body` (both of the right side) apart
-    under the arm; returns the meshes. `shoulder`, `elbow`: the joints' centres."""
     g, h = body.grid, body.grid.h
     x, y, z = (g.centers(a) for a in range(3))
     length = shoulder[1] - elbow[1]

@@ -1,18 +1,12 @@
-// Compact clip files in Swift: the code of docs/INTEGRATION.md ("Compact clip files") as an app copies it, and check 16,
-// which plays what it reads. Every line of the document's Swift there is in this file (tests/test_docs_refs.py).
 import Foundation
 import RealityKit
 import simd
 
-// MARK: the recipe
-
-/// A compact clip file (`dataFile` of a clip): raw DEFLATE (RFC 1951) of JSON in the form of `BakedClip`.
 func loadClip(at url: URL) throws -> BakedClip {
     let json = try (Data(contentsOf: url) as NSData).decompressed(using: .zlib) as Data
     return try JSONDecoder().decode(BakedClip.self, from: json)
 }
 
-/// The joint transforms of a baked clip at `time` seconds, between two frames by slerp.
 func jointTransforms(of clip: BakedClip, at time: Double, joints: [String], rest: [Transform]) -> [Transform] {
     let position = min(max(time, 0), clip.duration) * Double(clip.fps)
     let frame = min(Int(position), clip.frames - 1), next = min(frame + 1, clip.frames - 1)
@@ -29,11 +23,7 @@ func jointTransforms(of clip: BakedClip, at time: Double, joints: [String], rest
     return transforms
 }
 
-// MARK: check 16
-
 extension Checker {
-    /// Check 16: every clip's compact file decodes with the recipe and, set on the joints at the frames' times and half way
-    /// between two frames, gives what the clip's own USDZ animation shows there, and what the reference samples say.
     func compactClips(folder: URL) throws -> CheckResult {
         let name = "16 compact clip files decode and play between frames (rotation 1e-3, root translation 1e-4)"
         let rig = scene.rig
@@ -50,7 +40,6 @@ extension Checker {
                     || abs(clip.duration - info.duration) > 1e-6 || clip.usdFile != info.usdFile || clip.dataFile != info.dataFile {
                     compared.failures.append("\(info.dataFile): not the metadata's clip"); continue
                 }
-                // what the pipeline sampled, at its times
                 for s in reference.jointSamples where s.clip == info.name {
                     var want = restTransforms
                     for (j, r) in s.rotations.enumerated() { want[j].rotation = simd_quatf(ix: r[0], iy: r[1], iz: r[2], r: r[3]) }
@@ -58,7 +47,6 @@ extension Checker {
                     rig.jointTransforms = jointTransforms(of: clip, at: s.time, joints: joints, rest: restTransforms)
                     compared.add(rig.jointTransforms, want, "\(info.name)@\(s.time) reference")
                 }
-                // the clip's own USDZ animation, at every frame and half way between two
                 let entity = try Entity.load(contentsOf: folder.appending(path: info.usdFile))
                 guard let carrier = FigureScene.collect(entity).compactMap({ $0 as? ModelEntity }).first,
                       let resource = FigureScene.timeline(of: carrier) else {

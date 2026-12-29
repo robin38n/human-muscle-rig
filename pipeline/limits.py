@@ -1,13 +1,3 @@
-"""What a body can take, from rig/limits.yaml (ADR 22): the range of each rotation (`load`), what the rotations leave
-each other (`rules`) and the shapes that keep its parts out of each other (`contact`), the last two as the metadata has
-them (`described`: `jointRules`, `contact`).
-
-`Together` asks poses for all three: what a pose lies outside of (`outside`), how far one rotation may go with the
-others as they are (`room`) and which allowed pose lies near one that is not (`settled`).
-viewer/src/engine/limits.ts does the same from the metadata, and both answer the same cases,
-tests/data/joint_rules.json.
-"""
-
 import functools
 from pathlib import Path
 from typing import NamedTuple
@@ -22,13 +12,13 @@ PATH = RIG / "limits.yaml"
 LEVELS = ("easy", "limit")
 SIDES = ("_r", "_l")
 ENDS = ("min", "max")
-ARM = ("lift", "plane", "turn", "rhythm")  # what the rules take of an arm beside its rotations (`Together.arm`)
-ARM_JOINTS = ("upper_arm", "forearm", "hand")  # the joints an arm's own angles are measured by
-FAR = 360.0  # degrees up to which a term of `per` is written out as a table: no sum of rotations lies beyond
-RANGE, CONTACT = "range", "contact"  # what a pose can lie outside of beside the rules, which have names of their own
-SLACK = 1e-6  # degrees or metres past an end that count as on it
-STEP = 1.5  # degrees between the values `room` looks at before it closes in on an end
-CLOSE = 1e-3  # degrees within which it finds the end
+ARM = ("lift", "plane", "turn", "rhythm")
+ARM_JOINTS = ("upper_arm", "forearm", "hand")
+FAR = 360.0
+RANGE, CONTACT = "range", "contact"
+SLACK = 1e-6
+STEP = 1.5
+CLOSE = 1e-3
 SECTIONS = ("limits", "together", "contact")
 
 
@@ -42,8 +32,6 @@ def _parsed(raw):
 
 @functools.lru_cache(maxsize=16)
 def _place(what, raw, own):
-    """Where `_kept` puts what `load`, `rules` or `contact` made of a file with these bytes for a skeleton: a cache of
-    functools, which a recording finds empty (trace.py)."""
     return []
 
 
@@ -56,11 +44,9 @@ def _kept(what, skeleton, path, make):
 
 
 def load(skeleton, path=PATH):
-    """{joint name: {rotation name: {"limit": [low, high], "easy": [low, high]}}}, twins and chains spelled out. What a
-    joint has of its own goes before what its chain gives it."""
 
     def make(data):
-        out, given = {}, {}  # given: how many joints the entry stands for that gave a joint its range
+        out, given = {}, {}
         for target, rotations in data["limits"].items():
             joints = skeleton.joints(target)
             for joint in joints:
@@ -83,8 +69,6 @@ def load(skeleton, path=PATH):
 
 
 def spans(skeleton):
-    """{target: {rotation: {"limit": [low, high], "easy": [low, high]}}} by the names a pose uses: each chain, whose
-    ends are those of its joints summed, twins by their common name, and every other joint."""
     ranges, out = load(skeleton), {}
     chained = {joint for joints in skeleton.chains.values() for joint in joints}
     for target in [*skeleton.chains, *(joint for joint in skeleton.names if joint not in chained)]:
@@ -93,7 +77,7 @@ def spans(skeleton):
             target = target[:-2]
             if target in out:
                 continue
-        elif any(joint[-2:] in SIDES for joint in joints):  # a chain of both hands: the ends of one of its joints
+        elif any(joint[-2:] in SIDES for joint in joints):
             joints = joints[:1]
         for rotation in ranges.get(joints[0], {}):
             own = [ranges[joint][rotation] for joint in joints]
@@ -102,8 +86,6 @@ def spans(skeleton):
 
 
 def shared(skeleton, target, rotation, degrees):
-    """What a pose writes for a rotation of a target of `spans`: the angle itself, or for a chain, whose joints differ,
-    a list that gives each its share of the way to its own end."""
     joints = skeleton.chains.get(target, ())
     if not joints or joints[0][-2:] in SIDES:
         return degrees
@@ -113,12 +95,10 @@ def shared(skeleton, target, rotation, degrees):
 
 
 def arms(skeleton):
-    """The upper arms whose own angles (ARM) the rules can take."""
     return [ARM_JOINTS[0] + side for side in SIDES if all(joint + side in skeleton.names for joint in ARM_JOINTS)]
 
 
 def arm_bones(skeleton, arm):
-    """Of an upper arm in the rest pose: the way it points and, square to it, the way the forearm bent to 90 points."""
     shoulder, elbow, wrist = (skeleton.index(joint + arm[-2:]) for joint in ARM_JOINTS)
     bone = skeleton.positions[elbow] - skeleton.positions[shoulder]
     bone = bone / np.linalg.norm(bone)
@@ -129,14 +109,11 @@ def arm_bones(skeleton, arm):
 
 
 class _Names:
-    """The rotations the rules name, on one skeleton."""
-
     def __init__(self, skeleton):
         self.skeleton = skeleton
         self.arms = arms(skeleton)
 
     def joints(self, target, rotation, side):
-        """The joints of `target` on a side (all of them that have none), each with the rotation."""
         named = [j for j in self.joints_of(target) if not side or j[-2:] not in SIDES or j.endswith(side)]
         for joint in named:
             known = (*self.skeleton.axes.get(joint, ()), *(ARM if joint in self.arms else ()))
@@ -145,8 +122,6 @@ class _Names:
         return named
 
     def sum(self, text, side):
-        """{"joint.rotation": weight} of `a.x + b.y`; a chain stands for the sum of its joints, `-a.x` for the turn the
-        other way."""
         out = {}
         for term in str(text).split(" + "):
             name = term.strip()
@@ -157,14 +132,12 @@ class _Names:
         return out
 
     def each(self, text, side):
-        """One {"joint.rotation": 1} for each joint of a chain, else the one of `sum`."""
         target, _, rotation = str(text).rpartition(".")
         if " + " not in str(text) and target in self.skeleton.chains:
             return [{f"{joint}.{rotation}": 1} for joint in self.joints(target, rotation, side)]
         return [self.sum(text, side)]
 
     def paired(self, texts):
-        """Whether any of these names a joint with a twin, so that the rule holds for each side."""
         targets = [t.strip().removeprefix("-").rpartition(".")[0] for text in texts for t in str(text).split(" + ")]
         return any(j[-2:] in SIDES for t in targets for j in self.joints_of(t))
 
@@ -176,7 +149,6 @@ class _Names:
 
 
 def _levels(value, where):
-    """{level: value} of a number for both levels, or of {easy, limit}; `easy` may be missing."""
     if not isinstance(value, dict):
         return dict.fromkeys(LEVELS, value)
     if "limit" not in value or set(value) - set(LEVELS):
@@ -185,8 +157,6 @@ def _levels(value, where):
 
 
 def _table(by, at, values, where):
-    """An end, or a part of one, as the metadata has it: read off `at` by the sums `by` (none: a number by itself),
-    straight lines between the entries."""
     for grid in at:
         if len(grid) < 2 or any(b <= a for a, b in zip(grid, grid[1:])):
             raise ValueError(f"{where}: `at` has to grow from entry to entry")
@@ -198,7 +168,6 @@ def _table(by, at, values, where):
 
 
 def _inside(tables, end, where):
-    """Refuses an end whose easy value lies beyond its limit somewhere."""
     for table in tables:
         if "easy" in table:
             past = np.asarray(table["easy"], float) - np.asarray(table["limit"], float)
@@ -207,7 +176,6 @@ def _inside(tables, end, where):
 
 
 def _part(names, spec, of, side, where):
-    """A rotation or a sum of them and its ends."""
     by = spec.get("by")
     axes = [] if by is None else [names.sum(b, side) for b in (by if isinstance(by, list) else [by])]
     at = [] if by is None else (spec["at"] if isinstance(by, list) else [spec["at"]])
@@ -230,7 +198,6 @@ def _part(names, spec, of, side, where):
 
 
 def _half_axes(names, ranges, spec, key, side, where):
-    """A part of an oval: a rotation and the ends of its own range, less what another rotation takes away."""
     joint, _, rotation = key.rpartition(".")
     own = ranges.get(joint, {}).get(rotation)
     if own is None:
@@ -249,7 +216,7 @@ def _half_axes(names, ranges, spec, key, side, where):
         if len(shares) != len(taken) or (taken < 0).any() or (taken >= 1).any():
             raise ValueError(f"{where}: `lost` needs a share of 0 up to 1 for each entry of `at`")
         grids = {}
-        for level in LEVELS:  # a share of the way to the end of the other rotations, in degrees at this level
+        for level in LEVELS:
             low, high = (sum(ranges[j.rpartition(".")[0]][j.rpartition(".")[2]][level][e] for j in by) for e in (0, 1))
             grids[level] = np.where(shares < 0, -shares * low, shares * high)
         at = np.unique(np.concatenate(list(grids.values())))
@@ -259,18 +226,10 @@ def _half_axes(names, ranges, spec, key, side, where):
     return part
 
 
-RULE = {"of", "by", "at", "min", "max", "until", "oval", "less"}  # what an entry of `together` may say
+RULE = {"of", "by", "at", "min", "max", "until", "oval", "less"}
 
 
 def rules(skeleton, path=PATH):
-    """The rules of `together` as the metadata has them (`jointRules.rules`): one entry for each side and each joint of
-    a chain, every name spelled out.
-
-    {"name", "parts": [{"of": {"joint.rotation": weight}, "min": [table], "max": [table]}], "until": {level: degrees},
-    "period": 360}. A table gives {"by": [{"joint.rotation": weight}], "at": [[degrees]], "easy", "limit"}, and an end
-    is the sum of its tables. One part: the sum `of` lies between its ends (with `period`, taken round the circle; from
-    `until` on it is not asked). Several: each over its end on the side it lies on, squared, they add up to 1 at most.
-    """
 
     def make(data):
         names, ranges, out = _Names(skeleton), load(skeleton, path), []
@@ -307,13 +266,10 @@ def rules(skeleton, path=PATH):
     return _kept("rules", skeleton, path, make)
 
 
-SHAPE = {"joint", "ends", "both", "along", "from", "to", "radius"}  # what an entry of `contact.shapes` may say
+SHAPE = {"joint", "ends", "both", "along", "from", "to", "radius"}
 
 
 def contact(skeleton, path=PATH):
-    """The shapes of the skeleton's body and how far they may overlap, as the metadata has them (`contact`):
-    {"shapes": [{"name", "joint", "ends", "radius"}], "pairs": [{"overlap": metres, "of": [[name, name]]}]}, those of a
-    limb with their side."""
 
     def make(data):
         spec = data.get("contact")
@@ -369,7 +325,6 @@ def contact(skeleton, path=PATH):
 
 
 def _limb(skeleton, joint):
-    """The first joint of the limb (`limbs` in joints.yaml) that a joint hangs on."""
     tops = {j for name in (skeleton.config or {}).get("limbs") or {} for j in skeleton.joints(name)}
     j = skeleton.index(joint)
     while j >= 0 and skeleton.names[j] not in tops:
@@ -378,8 +333,6 @@ def _limb(skeleton, joint):
 
 
 def described(skeleton):
-    """The metadata's `jointRules` ({"arms": {upper arm: {"bone", "fore"}}, "rules"}: the arms' directions that
-    `Together.arm` measures by) and `contact`; nothing for a skeleton without rules or shapes."""
     ruled, touching = rules(skeleton), contact(skeleton)
     measured = {
         arm: {name: pose.rounded(v) for name, v in zip(("bone", "fore"), arm_bones(skeleton, arm))}
@@ -392,9 +345,6 @@ def described(skeleton):
 
 
 class Breach(NamedTuple):
-    """What a pose lies outside of: a rotation's own range ("range"), a rule by its name, or two shapes that overlap too
-    far ("contact"); the rotations or the shapes it is about; and by how much, in degrees or, for shapes, in metres."""
-
     rule: str
     of: tuple
     by: float
@@ -407,8 +357,6 @@ class Breach(NamedTuple):
 
 
 class _Table:
-    """An end of a rule, or a part of one, ready to be read for many poses at once."""
-
     def __init__(self, table, column):
         self.by = [([column[key] for key in by], np.array(list(by.values()), float)) for by in table["by"]]
         self.at = [np.array(grid, float) for grid in table["at"]]
@@ -427,13 +375,11 @@ class _Table:
 
 
 def _between(x, grid):
-    """The entry of a grid that each value comes after, and its share of the way to the next; held at both ends."""
     k = np.clip(np.searchsorted(grid, x, side="right") - 1, 0, len(grid) - 2)
     return k, np.clip((x - grid[k]) / (grid[k + 1] - grid[k]), 0, 1)
 
 
 def _about(axis, degrees):
-    """Quaternions (N, 4) of turns about one axis."""
     half = np.radians(np.asarray(degrees, float))[..., None] / 2
     return np.concatenate([np.sin(half) * axis, np.cos(half)], axis=-1)
 
@@ -454,12 +400,11 @@ def _dot(a, b):
 
 
 def _apart(a, a_end, b, b_end):
-    """The distance between two segments, for arrays of them (..., 3)."""
     along, across, off = a_end - a, b_end - b, a - b
     aa, bb, ab = _dot(along, along), _dot(across, across), _dot(along, across)
     ao, bo = _dot(along, off), _dot(across, off)
     det = aa * bb - ab * ab
-    level = det < 1e-12  # parallel: any point of the first will do
+    level = det < 1e-12
     s = np.where(level, 0.0, np.clip((ab * bo - ao * bb) / np.where(level, 1.0, det), 0, 1))
     t = (ab * s + bo) / bb
     s = np.where(t < 0, np.clip(-ao / aa, 0, 1), np.where(t > 1, np.clip((ab - ao) / aa, 0, 1), s))
@@ -468,8 +413,6 @@ def _apart(a, a_end, b, b_end):
 
 
 def _three(axes, R):
-    """The two ways (N, 2, 3) to write each rotation matrix as turns in degrees about three axes, the first outermost.
-    A rotation out of their reach (axes that are not square to each other) gets the nearest middle turn."""
     a, b, c = (np.asarray(axis, float) for axis in axes)
     fixed = (a @ b) * (b @ c)
     x, y = a @ c - fixed, a @ np.cross(b, c)
@@ -487,13 +430,6 @@ def _three(axes, R):
 
 
 class Together:
-    """The ranges, the rules and the shapes of a skeleton's body, asked of poses: named angles,
-    {joint: {rotation: degrees}} with chains and twins spelled out (pose.Motion.angles), or the rotations of frames.
-
-    `terms` lists all that is asked, each as (rule, what it is about), in the order of the columns of `excess` and
-    `excess_of`: how far each pose lies past it, in degrees or for shapes in metres, below 0 inside.
-    """
-
     def __init__(self, skeleton, path=PATH):
         self.skeleton = sk = skeleton
         self.ranges, self.rules, self.contact = load(sk, path), rules(sk, path), contact(sk, path)
@@ -524,20 +460,15 @@ class Together:
         )
 
     def _up(self, joint):
-        """A joint and those it hangs from."""
         while joint >= 0:
             yield joint
             joint = self.skeleton.parents[joint]
 
     def _ready(self, part):
-        """Of a rule's part: the columns and weights of its sum, and the tables of its ends."""
         ends = ([_Table(table, self.column) for table in part.get(end, ())] for end in ENDS)
         return [self.column[key] for key in part["of"]], np.array(list(part["of"].values()), float), *ends
 
-    # ---- poses as rows: the named rotations and the arms' own angles
-
     def rows(self, poses):
-        """(N, K): the values of poses given by named angles."""
         X = np.zeros((len(poses), len(self.column)))
         for n, angles in enumerate(poses):
             for joint, rotations in angles.items():
@@ -546,7 +477,6 @@ class Together:
         return self._measured(X)
 
     def _compose(self, joint, X):
-        """The rotations (N, 4) that the named rotations of a joint give."""
         q = np.tile(pose.IDENTITY, (len(X), 1))
         for rotation, axis in self.skeleton.axes[joint].items():
             degrees = X[:, self.column[f"{joint}.{rotation}"]]
@@ -555,8 +485,6 @@ class Together:
         return q
 
     def _measured(self, X, turned=None):
-        """`X` with the arms' own angles worked out, from the named rotations or from the arms' rotations against the
-        chest."""
         for arm in self.arms:
             q = self._compose(arm, X) if turned is None else turned[arm]
             first = self.column[f"{arm}.{ARM[0]}"]
@@ -564,16 +492,11 @@ class Together:
         return X
 
     def arm(self, arm, q):
-        """(N, 4): lift, plane, turn and rhythm (ARM) of an upper arm turned by `q` (N, 4) against the chest.
-
-        In the mirror a left arm is a right one. Hanging straight down or straight up, where the plane is open, it is
-        read as out to the side, and the turn from there.
-        """
         bone, fore = self.arms[arm]
         mirror = np.array([-1.0 if arm.endswith(SIDES[1]) else 1.0, 1.0, 1.0])
         R = pose.qmat(q)
         u, f = (R @ bone) * mirror, (R @ fore) * mirror
-        level = np.stack([u[:, 2], np.zeros(len(u)), -u[:, 0]], axis=-1)  # square to the arm: the vertical x u
+        level = np.stack([u[:, 2], np.zeros(len(u)), -u[:, 0]], axis=-1)
         length = np.linalg.norm(level, axis=1, keepdims=True)
         upright = length < 1e-6
         level = np.where(upright, [0.0, 0.0, 1.0], level / np.where(upright, 1.0, length))
@@ -583,15 +506,11 @@ class Together:
         rhythm = pose.rhythm(self.rhythm, bone * mirror, u) if self.rhythm else np.zeros(len(u))
         return np.stack([np.degrees(lift), np.degrees(plane), np.degrees(turn), rhythm], axis=-1)
 
-    # ---- how far past each term
-
     def excess(self, poses, level="limit"):
-        """(N, terms) of poses given by named angles."""
         X = self.rows(poses)
         return self._past(X, self._turns(X), level)
 
     def excess_of(self, q):
-        """(N, terms) of frames given by their joint rotations (N, joints, 4), everything the sampler adds included."""
         return self._past(self.named(q), {j: q[:, j] for j in self._needed}, "limit")
 
     def _past(self, X, turns, level):
@@ -624,16 +543,12 @@ class Together:
                 outside = np.maximum(outside, value - high)
             if level in rule.get("until", {}):
                 outside = np.where(value >= rule["until"][level], -np.inf, outside)
-        if len(parts) > 1:  # along the line from the middle through the pose, how far past the oval's edge
+        if len(parts) > 1:
             far, share = np.sqrt(far), np.sqrt(share)
             outside = np.where(share > 0, far - far / np.where(share > 0, share, 1.0), -np.inf)
         return outside
 
-    # ---- the shapes
-
     def _turns(self, X):
-        """{joint: rotations (N, 4)} of the joints that carry shapes, with what the shoulder rhythm and other rotations
-        add."""
         sk, turned = self.skeleton, X.copy()
         for joint, rotation, other, by, share in pose.brought(sk):
             turned[:, self.column[f"{joint}.{rotation}"]] += share * X[:, self.column[f"{other}.{by}"]]
@@ -651,9 +566,8 @@ class Together:
         return turns
 
     def _overlaps(self, turns):
-        """(N, pairs) of the shapes: how much farther than they may two of them overlap."""
         sk, R, P = self.skeleton, {}, {}
-        for j in self._needed:  # parents come before their children
+        for j in self._needed:
             local, parent = pose.qmat(turns[j]), sk.parents[j]
             if parent < 0:
                 R[j], P[j] = local, np.zeros((len(local), 3))
@@ -664,10 +578,7 @@ class Together:
         near = (self._radius[self._a] + self._radius[self._b] - self._overlap)[:, None]
         return (near - _apart(a, a_end, b, b_end)).T
 
-    # ---- frames: the named rotations read back from the joints' rotations
-
     def named(self, q):
-        """(N, K): the rows of frames given by their joint rotations (N, joints, 4)."""
         sk = self.skeleton
         X, against_chest = np.zeros((len(q), len(self.column))), {}
         driven = {} if not self.rhythm else {
@@ -686,26 +597,24 @@ class Together:
             if sk.axes.get(joint):
                 columns = [self.column[f"{joint}.{rotation}"] for rotation in sk.axes[joint]]
                 X[:, columns] = self._read(joint, against_chest.get(joint, q[:, j]))
-        for (joint, rotation), (arm, part) in driven.items():  # what the rhythm adds is not the blade's own
+        for (joint, rotation), (arm, part) in driven.items():
             X[:, self.column[f"{joint}.{rotation}"]] -= part * X[:, self.column[f"{arm}.rhythm"]]
-        for joint, rotation, other, by, share in pose.brought(sk):  # nor what another rotation brings with it
+        for joint, rotation, other, by, share in pose.brought(sk):
             X[:, self.column[f"{joint}.{rotation}"]] -= share * X[:, self.column[f"{other}.{by}"]]
         return X
 
     def _read(self, joint, q):
-        """(N, rotations): the angles that give a joint its rotations (N, 4). Of the ways to write one, that which
-        leaves the ranges least, then the one with the smallest angles."""
         axes = list(self.skeleton.axes[joint].values())
         if len(axes) == 1:
             return ((np.degrees(2 * np.arctan2(q[:, :3] @ axes[0], q[:, 3])) + 180) % 360 - 180)[:, None]
         ranges = self.ranges.get(joint, {})
         low, high = np.array([ranges.get(r, {}).get("limit", (-180, 180)) for r in self.skeleton.axes[joint]], float).T
         R = pose.qmat(q)
-        if len(axes) == 2:  # between two poses a little is left over about the axis square to both
+        if len(axes) == 2:
             ways = _three([*axes, np.cross(*axes) / np.linalg.norm(np.cross(*axes))], R)[..., :2]
         elif len(axes) == 3:
             ways = _three(axes, R)
-        else:  # four rotations for three degrees of freedom: the first one tried through its range
+        else:
             ways = []
             for degrees in np.unique(np.append(np.arange(low[0], high[0] + 1, 5.0), 0.0)):
                 others = _three(axes[1:], np.swapaxes(pose.qmat(pose.quat(axes[0], degrees)), 0, 1) @ R)
@@ -715,22 +624,14 @@ class Together:
         best = np.argmin(np.round(past, 2) * 1e4 + np.abs(ways).sum(axis=-1), axis=1)
         return ways[np.arange(len(q)), best]
 
-    # ---- what the checks and the viewer ask
-
     def breaches(self, past, slack=SLACK, touch=SLACK):
-        """What a row of `excess` lies outside of by more than `slack` degrees or, for shapes, `touch` metres, in the
-        order of `terms`."""
         beyond = past > np.where([rule == CONTACT for rule, _ in self.terms], touch, slack)
         return [Breach(*self.terms[k], float(past[k])) for k in np.flatnonzero(beyond)]
 
     def outside(self, angles, level="limit"):
-        """All that a pose lies outside of ([] for one that a body can take)."""
         return self.breaches(self.excess([angles], level)[0])
 
     def room(self, joint, rotation, angles, level="limit"):
-        """[low, high] round where a rotation is: how far it may go to either side with the others as `angles` have
-        them, until something the pose lies outside of gets worse or something new is added. So a pose that lies outside
-        stays where it is or moves towards the inside."""
         row, column = self.rows([angles]), self.column[f"{joint}.{rotation}"]
         now = float(row[0, column])
         most = np.maximum(self._past(row, self._turns(row), level)[0], 0) + SLACK
@@ -746,7 +647,7 @@ class Together:
         for end in (min(low, now), max(high, now)):
             values = np.linspace(now, end, int(np.ceil(abs(end - now) / STEP)) + 1)
             while len(stops := np.flatnonzero(~free(values))):
-                k = max(int(stops[0]), 1)  # where it is counts as free
+                k = max(int(stops[0]), 1)
                 if abs(values[k] - values[k - 1]) < CLOSE:
                     values = values[:k]
                     break
@@ -755,9 +656,6 @@ class Together:
         return out
 
     def settled(self, angles, keep=()):
-        """The angles of a pose near `angles` that lies inside everything: what the rules and the shapes ask gives way,
-        as little as it can and as a share of its range, but none of `keep`, [(joint, rotation)]. None where a few
-        dozen steps towards the inside do not get there."""
         ranged = np.array(self._ranged)
         kept = {self.column[f"{joint}.{rotation}"] for joint, rotation in keep}
         moving = np.array([k for k, column in enumerate(self._ranged) if column not in kept])
@@ -778,11 +676,11 @@ class Together:
                     if rotation not in ARM and (row[0, column] or f"{joint}.{rotation}" in kept):
                         named.setdefault(joint, {})[rotation] = float(row[0, column])
                 return named
-            size = np.where([self.terms[k][0] == CONTACT for k in np.flatnonzero(bad)], 1000.0, 1.0)  # millimetres
+            size = np.where([self.terms[k][0] == CONTACT for k in np.flatnonzero(bad)], 1000.0, 1.0)
             slope = (past[1:, bad] - past[0, bad]) / 0.25 * size
             weighed = least[:, None] * slope
             grip = slope.T @ weighed
-            if not grip.any():  # nothing that may move helps
+            if not grip.any():
                 return None
             grip += 1e-6 * np.trace(grip) * np.eye(len(grip))
             step = weighed @ np.linalg.solve(grip, past[0, bad] * size + 0.05)

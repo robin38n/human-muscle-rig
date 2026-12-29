@@ -1,17 +1,12 @@
-// The shadow that what stands on the floor throws on it, as under a wide sky: dark and sharp where something touches the
-// floor, wide and faint under what is high above it. Seen from below, everything over the floor is drawn once into a small
-// picture whose four channels tell what is lower than four heights; each is then blurred as far as a shadow from that
-// height spreads. The floor (backdrop.ts) puts them together.
 import * as THREE from "three";
 import { aside, everyPixel } from "./aside";
 import { SHADE_LAYER, sample } from "./model";
 
-/** Metres from the middle of the shaded square to its sides: more than a body reaches from its own middle. */
 export const SHADED = 2;
-const PIXELS = 512; // along a side of the square
+const PIXELS = 512;
 const PHONE_PIXELS = 256;
 
-const CAST_VERTEX = /* glsl */ `
+const CAST_VERTEX = `
   #include <common>
   #include <skinning_pars_vertex>
   varying float height;
@@ -25,23 +20,20 @@ const CAST_VERTEX = /* glsl */ `
   }
 `;
 
-// how much of each channel something at a height is: in none of them at once, so that a foot that is lifted fades out
-const CAST_FRAGMENT = /* glsl */ `
+const CAST_FRAGMENT = `
   varying float height;
   void main() {
     gl_FragColor = 1.0 - smoothstep(vec4(0.0, 0.02, 0.12, 0.45), vec4(0.05, 0.24, 0.85, 2.5), vec4(height));
   }
 `;
 
-// a normal distribution as wide as each channel asks for, along one way; what is taken for the wide ones comes from the
-// smaller copies of the picture, as they step over many of its pixels
-const BLUR_FRAGMENT = /* glsl */ `
+const BLUR_FRAGMENT = `
   uniform sampler2D map;
-  uniform vec2 way; // one metre along it, in the picture
-  uniform float pixels; // to a metre
+  uniform vec2 way;
+  uniform float pixels;
   varying vec2 at;
   void main() {
-    vec4 wide = vec4(max(0.007, 0.9 / pixels), 0.05, 0.15, 0.4); // metres, and no less than a pixel, or it shows its steps
+    vec4 wide = vec4(max(0.007, 0.9 / pixels), 0.05, 0.15, 0.4);
     vec4 sum = vec4(0.0);
     float all = 0.0;
     vec4 from = log2(max(wide * pixels / 2.4, 1.0));
@@ -61,14 +53,11 @@ const BLUR_FRAGMENT = /* glsl */ `
 `;
 
 export interface Shade {
-  /** The shadow by height, on a square of `SHADED` metres either way round the place drawn last. */
   readonly texture: THREE.Texture;
-  /** Draw the shadow of what is on in the scene, round a place of the floor; where that comes to lie is told. */
   draw(scene: THREE.Scene, x: number, z: number): [x: number, z: number];
   dispose(): void;
 }
 
-/** Its programs are made from here on, while the page goes on. */
 export function createShade(renderer: THREE.WebGLRenderer): Shade {
   const pixels = matchMedia("(pointer: coarse)").matches ? PHONE_PIXELS : PIXELS;
   const picture = () =>
@@ -80,13 +69,13 @@ export function createShade(renderer: THREE.WebGLRenderer): Shade {
   const [cast, across, along] = [picture(), picture(), picture()];
 
   const eye = new THREE.OrthographicCamera(-SHADED, SHADED, SHADED, -SHADED, 0, 4);
-  eye.up.set(0, 0, 1); // the picture's right is the world's +X, its top +Z
+  eye.up.set(0, 0, 1);
   eye.layers.set(SHADE_LAYER);
   const casts = new THREE.ShaderMaterial({
     vertexShader: CAST_VERTEX,
     fragmentShader: CAST_FRAGMENT,
     blending: THREE.CustomBlending,
-    blendEquation: THREE.MaxEquation, // of what lies over one place of the floor, the lowest counts
+    blendEquation: THREE.MaxEquation,
     blendSrc: THREE.OneFactor,
     blendDst: THREE.OneFactor,
     depthTest: false,
@@ -102,14 +91,13 @@ export function createShade(renderer: THREE.WebGLRenderer): Shade {
   const blur = everyPixel(uniforms, BLUR_FRAGMENT);
 
   const figure = sample(casts);
-  renderer.setRenderTarget(cast); // a program is made for what it draws into
+  renderer.setRenderTarget(cast);
   for (const drawn of [figure, new THREE.Mesh(figure.geometry, casts), blur]) renderer.compile(drawn, eye);
   renderer.setRenderTarget(null);
 
   return {
     texture: along.texture,
     draw(scene, x, z) {
-      // on whole pixels, or the edges of the shadow would crawl as the square goes with the figure
       const step = (2 * SHADED) / pixels;
       const at: [number, number] = [Math.round(x / step) * step, Math.round(z / step) * step];
       eye.position.set(at[0], -0.1, at[1]);

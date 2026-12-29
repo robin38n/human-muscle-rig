@@ -20,9 +20,6 @@
   import { tip } from "./tip";
   import { refusal, seconds } from "./times";
 
-  // The clip being made: its name, its keys (each goes to its pose), the chosen key's time, place, the limbs that reach
-  // and the places it lets go of there, the own pose put back into it or added as a key, and whether the clip loops and
-  // on what equipment.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const making = $derived(viewer.maker.making!);
@@ -31,11 +28,10 @@
   const last = $derived(keys.length - 1);
   const shown = $derived(viewer.figure.clip !== null && viewer.figure.clip === viewer.maker.madeKey);
   const playLabel = $derived(t(lang, shown && viewer.playing ? "pause" : "play"));
-  // the next key: where the clip shown stands, else a second after the last key
   const next = $derived(
     shown && !viewer.playing ? keyTime(viewer.figure.time) : keys.length ? keyTime(keys[last].time + 1) : 0,
   );
-  let typed = $state<number | null>(null); // a time typed for the next key
+  let typed = $state<number | null>(null);
   const setups = $derived(viewer.figure.motion.setupNames);
 
   function play() {
@@ -48,8 +44,6 @@
     if (refused?.field === "add") refused = null;
   }
 
-  // A time refused says why under its field and in the status region, until a time is taken or another key chosen;
-  // one taken says nothing.
   let refused = $state<{ field: "key" | "add"; why: NonNullable<ReturnType<typeof refusal>> } | null>(null);
   const why = (field: "key" | "add") =>
     refused?.field === field ? t(lang, refused.why.text, { time: refused.why.time ?? "" }) : "";
@@ -62,8 +56,6 @@
     void k;
     untrack(() => refused?.field === "key" && (refused = null));
   });
-  // The places the chosen key holds and those it lets go of, in the metadata's order; what it cannot let go of says why
-  // under the rows and in the status region, until it lets go of something or another key is chosen.
   const held = $derived(k === null ? null : viewer.maker.keyHeld(k));
   const letting = $derived(k === null ? [] : viewer.maker.keyLetGo(k));
   const places = $derived.by(() => {

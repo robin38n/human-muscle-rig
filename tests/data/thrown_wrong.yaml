@@ -1,9 +1,5 @@
-# Thrown onto the hands (ADR 41): `pipeline motion` fails this file by the balance alone, every other check
-# passing (tests/test_balance.py does it). A fixture, not an example; each case is described by its numbers. Its twin
-# thrown.yaml passes.
-
 poses:
-  hands_and_front_foot_down:        # the start: the centre of mass 324 mm behind the palms, over the front foot
+  hands_and_front_foot_down:
     base: flat_hand
     hold: {flat_palm: floor, heel_r: floor, ball_r: floor}
     root: {flexion: 127.8}
@@ -15,8 +11,7 @@ poses:
     foot_r: {dorsiflexion: 27, inversion: -2.2}
     thigh_l: {flexion: 10}
     foot_l: {dorsiflexion: -30}
-  leaving:                          # the takeoff: on the ball, the front knee straight, the centre of mass 258 mm
-                                    # behind the palms
+  leaving:
     base: hands_and_front_foot_down
     hold: {flat_palm: floor, ball_r: floor}
     root: {flexion: 137.2}
@@ -29,7 +24,7 @@ poses:
     toes_r: {extension: 30}
     thigh_l: {flexion: -35, abduction: 15}
     foot_l: {dorsiflexion: -40}
-  pushing:                          # the heel up, the knee straightening
+  pushing:
     base: leaving
     root: {flexion: 131.7}
     hand: {flexion: -94.37, deviation: -7.47}
@@ -51,7 +46,7 @@ poses:
     foot_r: {dorsiflexion: 2.2}
     toes_r: {extension: 20}
     thigh_l: {flexion: -20}
-  lifted:                           # the front leg as at the takeoff, the body turned 5 further: the ball rises
+  lifted:
     base: flat_hand
     root: {flexion: 142.2}
     upper_arm: {flexion: 126.49, abduction: -3.68, rotation: 0.72}
@@ -63,7 +58,7 @@ poses:
     toes_r: {extension: 30}
     thigh_l: {flexion: -42, abduction: 20, rotation: 12}
     foot_l: {dorsiflexion: -40}
-  legs_apart:                       # in the air over the hands, the legs apart
+  legs_apart:
     base: flat_hand
     root: {flexion: 165}
     upper_arm: {flexion: 148.89, abduction: -3.07, rotation: 1.17}
@@ -73,7 +68,7 @@ poses:
     shin_r: {flexion: 10}
     thigh_l: {flexion: -15}
     foot: {dorsiflexion: -40}
-  on_the_hands:                     # the body upright over the palms
+  on_the_hands:
     base: flat_hand
     hold: {flat_palm: floor}
     root: {flexion: 185}
@@ -83,8 +78,7 @@ poses:
     foot: {dorsiflexion: -45}
 
 clips:
-  thrown_slow:                      # the keys of `thrown` at half the speed (the key before the takeoff on the frame
-                                    # before it, as there): too slow to carry the body over the hands
+  thrown_slow:
     keys:
       - [0.0, hands_and_front_foot_down, {hold: {flat_palm: pin, ball_r: pin}}]
       - [0.5, pushing, {pass: true}]
@@ -93,7 +87,7 @@ clips:
       - [1.1666, lifted, {pass: true}]
       - [1.5, legs_apart, {pass: true}]
       - [2, on_the_hands]
-  thrown_paused:                    # as `thrown`, stopping 0.4 s with the legs apart, the centre of mass behind the palms
+  thrown_paused:
     keys:
       - [0.0, hands_and_front_foot_down, {hold: {flat_palm: pin, ball_r: pin}}]
       - [0.25, pushing, {pass: true}]

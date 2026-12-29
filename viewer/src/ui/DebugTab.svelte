@@ -16,7 +16,6 @@
   );
   const names = $derived(new Map(viewer.figure.meta.structures.map((s) => [s.id, s.names[lang] ?? s.names.en])));
 
-  // Live: the state as it is after every frame drawn. The text below is exactly what the button copies.
   const snapshot = $derived.by(() => {
     void viewer.drawn;
     return viewer.state();
@@ -24,7 +23,7 @@
   const text = $derived(formatState(snapshot));
   const facts = $derived(summarize(snapshot));
 
-  const SHOWN = 4; // names listed before "and n more"
+  const SHOWN = 4;
   const highlight = $derived(chipLabels(viewer.figure.meta, views, viewer.highlight, lang).map((c) => c.name));
   const camera = $derived(
     t(lang, "cameraAt", {
@@ -40,7 +39,7 @@
 
   function done(ok: boolean) {
     failed = !ok;
-    if (!ok && pre) getSelection()?.selectAllChildren(pre); // ready for copying by hand
+    if (!ok && pre) getSelection()?.selectAllChildren(pre);
   }
 </script>
 

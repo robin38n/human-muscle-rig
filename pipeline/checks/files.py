@@ -1,6 +1,3 @@
-"""Checks on the release files: the glTF validator, GLB structure, budgets, usdchecker, the skinning in OpenUSD and
-Blender against the reference, the setup files, and the runtime checks other tools write to build/verify/."""
-
 import json
 import shutil
 import struct
@@ -14,15 +11,12 @@ from ..paths import DIST, NAME, ROOT
 FILES = {"full": {"glb": f"{NAME}.glb", "glbMeshopt": f"{NAME}.meshopt.glb", "usdz": f"{NAME}.usdz"},
          "lite": metadata.lite_files(NAME)}  # fmt: skip
 VALIDATOR = ROOT / "tools" / "validate-gltf.mjs"
-# limits for a release build: the figure's files, and those beside them (ADR 45) by their entry in the metadata
 BUDGET = {"triangles": 215_000, "joints": 128, "influences": 4, "draw_calls": 4,
           "glb_mb": 9.0, "glb_meshopt_mb": 2.1, "usdz_mb": 9.0}  # fmt: skip
 BESIDE = {
     "face": {"triangles": 50_000, "draw_calls": 4, "glb_mb": 1.8, "glb_meshopt_mb": 0.35, "usdz_mb": 1.1},
     "complete": {"triangles": 265_000, "draw_calls": 4, "glb_mb": 10.8, "usdz_mb": 10.1},
 }
-# the lighter model (ADR 13.1); GLB 2.6 MB by the owner for the cut outlines (ADR 23); meshopt GLB and USDZ hold the
-# example clips on the full model's skeleton (ADR 4.7)
 LITE_BUDGET = {"triangles": 45_000, "joints": 128, "influences": 4, "draw_calls": 1,
                "glb_mb": 2.6, "glb_meshopt_mb": 0.9, "usdz_mb": 5.0, "usdz_noclips_mb": 3.0}  # fmt: skip
 COMPONENT = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
@@ -30,7 +24,6 @@ WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 
 def read_glb(path):
-    """Parse a GLB into (json, accessor reader)."""
     data = open(path, "rb").read()
     magic, version, _ = struct.unpack_from("<4sII", data, 0)
     if magic != b"glTF" or version != 2:
@@ -51,9 +44,6 @@ def read_glb(path):
 
 
 def glb_clips(path):
-    """{clip name: (local rotations (F, J, 4), root translation (F, 3))} as the animations of a GLB hold them, at
-    every frame of the clip (30 fps): a channel has keys where the frames need them (reduce.py) and is read back
-    by the interpolation a player uses."""
     gltf, accessor = read_glb(path)
     joints = gltf["skins"][0]["joints"]
     rest = np.array(gltf["nodes"][joints[0]].get("translation", (0.0, 0.0, 0.0)))
@@ -83,32 +73,26 @@ def _reference(variant="full"):
 
 
 def _variant(meta, variant):
-    """The metadata's entry of a variant: `files`, `layers` and, for the lighter one, `doubleSided`."""
     return meta if variant == "full" else meta["variants"][variant]
 
 
 def expected_cells(meta, variant):
-    """Cells the variant's mesh carries: its structures' and its patches'."""
-    own = {layer["id"] for layer in meta["layers"]}  # the face lies in a file of its own
+    own = {layer["id"] for layer in meta["layers"]}
     there = [s for s in meta["structures"] if s["layer"] in own and "part" not in s]
     shown = {s["cell"] for s in there if variant in s.get("variants", ["full"])}
     return shown | {p["cell"] for p in meta.get("patches", ()) if variant in p["variants"]}
 
 
 def setup_paths(kind):
-    """Paths of the setup files of one kind (glb or usdz), by setup name."""
     return {name: DIST / setup["files"][kind] for name, setup in _metadata()["setups"].items()}
 
 
 def with_full(kind):
-    """Paths of the files of one kind (glb or usdz) that go with the full model: those beside it and the setups."""
     meta = _metadata()
     return [*(DIST / meta[key]["files"][kind] for key in BESIDE if key in meta), *setup_paths(kind).values()]
 
 
 def check_gltf_validator(variant="full"):
-    """The validator on the figure and, with the full model, on what goes with it: the files beside it and every setup
-    file; the detail is the figure's line."""
     paths = [DIST / FILES[variant]["glb"], *(with_full("glb") if variant == "full" else ())]
     run = subprocess.run(["node", str(VALIDATOR), *map(str, paths)], cwd=ROOT, capture_output=True, text=True)
     lines = [line for line in run.stdout.splitlines() if not line.startswith("  ")]
@@ -125,7 +109,6 @@ def check_gltf_validator(variant="full"):
 
 
 def _cell_ranges(meta):
-    """{layer id: its ranges of palette cells} of the full model's layers."""
     return {layer["id"]: [layer["cells"], *layer.get("moreCells", ())] for layer in meta["layers"]}
 
 
@@ -139,7 +122,7 @@ def check_glb_structure(variant="full"):
     if layers != [layer["id"] for layer in spec["layers"]]:
         problems.append(f"primitive layers {layers} differ from the metadata")
     seen_cells, triangles = set(), 0
-    ranges = _cell_ranges(meta)  # the lighter model's one layer has the cells of all
+    ranges = _cell_ranges(meta)
     for primitive, layer in zip(primitives, layers):
         weights = accessor(primitive["attributes"]["WEIGHTS_0"])
         joints = accessor(primitive["attributes"]["JOINTS_0"])
@@ -186,7 +169,6 @@ def check_glb_structure(variant="full"):
 
 
 def _weighed(files):
-    """{what a budget may name: what these files have of it}."""
     keys = {"glb": "glb_mb", "glbMeshopt": "glb_meshopt_mb", "usdz": "usdz_mb", "usdzNoClips": "usdz_noclips_mb"}
     sizes = {key: (DIST / files[kind]).stat().st_size / 1e6 for kind, key in keys.items() if kind in files}
     gltf, _ = read_glb(DIST / files["glb"])
@@ -210,7 +192,7 @@ def check_usd_checker(variant="full"):
     tool = shutil.which("usdchecker")
     if not tool:
         return None, "usdchecker not installed (macOS only)"
-    figures = [DIST / path for key, path in FILES[variant].items() if key.startswith("usdz")]  # the lighter has two
+    figures = [DIST / path for key, path in FILES[variant].items() if key.startswith("usdz")]
     more = with_full("usdz") if variant == "full" else []
     paths = [*figures, *more]
     results = parallel.tmap(
@@ -225,7 +207,6 @@ def check_usd_checker(variant="full"):
 
 
 def _corners(gltf, accessor, node, at):
-    """[(low, high)] of the meshes of a GLB node and the nodes under it, moved by `at` and their own translations."""
     at = at + np.array(node.get("translation", (0.0, 0.0, 0.0)))
     found = []
     if "mesh" in node:
@@ -237,7 +218,6 @@ def _corners(gltf, accessor, node, at):
 
 
 def check_setup_files():
-    """Every setup file holds the props of the metadata, each at its place and of its size, in both formats."""
     from pxr import Usd, UsdGeom
 
     meta = _metadata()
@@ -251,7 +231,7 @@ def check_setup_files():
             prop = loaded[spec["id"]]
             drawn = prop.mesh()[0]
             node = nodes.get(spec["id"])
-            if not len(drawn):  # an empty node: a band at its fixed end, a mark for a hold
+            if not len(drawn):
                 at = np.array(node.get("translation", (0.0, 0.0, 0.0))) if node is not None else None
                 if at is None or abs(at - prop.at).max() > tolerance or not stage.GetPrimAtPath(f"/Setup/{spec['id']}"):
                     problems.append(f"{name}: {spec['id']} is not where the metadata puts it")
@@ -278,7 +258,6 @@ def check_setup_files():
 
 
 def check_usd_skinning(variant="full"):
-    """OpenUSD's own skinning of the USDZ must reproduce the reference positions."""
     from pxr import Usd, UsdGeom, UsdSkel, Vt
 
     meta, ref = _metadata(), _reference(variant)
@@ -318,11 +297,11 @@ def check_usd_skinning(variant="full"):
 
 
 TIMELINE_PRIM = "/Figure/Rig/Skel/Clips"
-BINDS_TIMELINE = ("/Figure/Rig/Skel", "skel:animationSource")  # the relationship that points the skeleton at it
+BINDS_TIMELINE = ("/Figure/Rig/Skel", "skel:animationSource")
 
 
 def _equal(a, b):
-    if hasattr(a, "resolvedPath"):  # an asset path: the package resolves it to where each file has it
+    if hasattr(a, "resolvedPath"):
         return hasattr(b, "resolvedPath") and a.path == b.path
     try:
         return bool(np.array_equal(np.asarray(a), np.asarray(b)))
@@ -331,10 +310,6 @@ def _equal(a, b):
 
 
 def usd_differences(with_timeline, without):
-    """(what differs, prims and attributes compared) between a USDZ and the one written without its animation: the
-    animation prim and what points the skeleton at it, and nothing else. Every other prim has the same type, kind,
-    attributes with their values, relationships and applied schemas; the layers have the same metadata but the end
-    time; the package has the same other files, byte for byte."""
     import zipfile
 
     from pxr import Usd, UsdGeom, UsdSkel
@@ -389,8 +364,6 @@ def usd_differences(with_timeline, without):
 
 
 def check_usd_without_timeline():
-    """The lighter USDZ without the examples' timeline is the lighter USDZ without its animation: the same prims,
-    values, layer metadata and palette image (usd_differences), and OpenUSD skins both to the same points at rest."""
     from pxr import Usd, UsdGeom, UsdSkel
 
     meta = _metadata()
@@ -399,7 +372,7 @@ def check_usd_without_timeline():
     full, bare = DIST / files["usdz"], DIST / files["usdzNoClips"]
     problems, prims, attributes = usd_differences(full, bare)
     skinned = []
-    for path, time in ((full, 0), (bare, 0)):  # frame 0 of the timeline is the rest pose
+    for path, time in ((full, 0), (bare, 0)):
         stage = Usd.Stage.Open(str(path))
         cache = UsdSkel.Cache()
         cache.Populate(UsdSkel.Root(stage.GetPrimAtPath("/Figure/Rig")), Usd.PrimDefaultPredicate)
@@ -420,8 +393,6 @@ def check_usd_without_timeline():
 
 
 def _layers(meta, key):
-    """The metadata's entries of the parts of `face` or `complete`, in their order. The complete model's have the names
-    of the layers: the figure's with the face's part of each, in place of the smooth head."""
     if key != "complete":
         return meta[key]["layers"]
     face = {layer["with"]: layer["triangles"] for layer in meta["face"]["layers"]}
@@ -434,7 +405,6 @@ def _layers(meta, key):
 
 
 def _cells_in(meta, key, layer):
-    """The cells in a part of these files: those of its structures, and of its patches where it is a whole layer."""
     name, structures, by_id = layer["id"], meta["structures"], {s["id"]: s for s in meta["structures"]}
     if key == "face":
         return {s["cell"] for s in structures if s.get("part") == name}
@@ -444,8 +414,6 @@ def _cells_in(meta, key, layer):
 
 
 def _beside(meta, key):
-    """(what the GLB of `face` or `complete` holds, {layer id: {attribute or "F": array}}, and what is wrong
-    with it and its USDZ): its parts, joints, weights and cells as the metadata says, the same points in both files."""
     from pxr import Usd, UsdGeom
 
     entry, layers, problems = meta[key], _layers(meta, key), []
@@ -480,7 +448,6 @@ def _beside(meta, key):
 
 
 def _triangles(*sets):
-    """The triangles of each set of parts as numbers: the same one where the same three places follow each other."""
     corners = [np.concatenate([part["POSITION"][part["F"]] for part in parts]) for parts in sets]
     places, at = np.unique(np.concatenate(corners).reshape(-1, 3) + 0.0, axis=0, return_inverse=True)
     at = at.reshape(-1, 3)
@@ -489,8 +456,6 @@ def _triangles(*sets):
 
 
 def check_beside():
-    """The files beside the figure's, each `_beside`; no face of the surface lies twice in what is meant to be loaded
-    together, and the complete model holds all of it but the smooth head."""
     meta, problems, held = _metadata(), [], {}
     for key in BESIDE:
         held[key], found = _beside(meta, key)
@@ -502,7 +467,7 @@ def check_beside():
         {"POSITION": accessor(p["attributes"]["POSITION"]), "F": accessor(p["indices"]).reshape(-1, 3)}
         for p in gltf["meshes"][0]["primitives"]
     ]
-    sets = figure, held["face"].values(), figure[-1:], held["complete"].values()  # the third is the smooth head
+    sets = figure, held["face"].values(), figure[-1:], held["complete"].values()
     own, face, smooth, whole = (np.unique(found) for found in _triangles(*sets))
     if twice := len(np.intersect1d(own, face)):
         problems.append(f"{twice} triangles lie in the files of both figure and face")
@@ -513,7 +478,6 @@ def check_beside():
 
 
 def check_smooth_head():
-    """The head without a face (plain.py) is closed as the figure has it."""
     from .. import meshops
 
     meta = _metadata()
@@ -526,7 +490,6 @@ def check_smooth_head():
 
 
 def check_blender_import(variant="full"):
-    """Blender's glTF importer must reproduce the reference positions when it plays the clips."""
     ref, path = _reference(variant), DIST / FILES[variant]["glb"]
     gltf, accessor = read_glb(path)
     offsets, total = {}, 0
@@ -547,7 +510,6 @@ def check_blender_import(variant="full"):
 
 
 def check_external(path, summary):
-    """Result of a runtime check that another tool wrote to build/verify/."""
     if not path.exists():
         return None, f"not run ({path.relative_to(ROOT)} missing)"
     data = json.load(open(path))

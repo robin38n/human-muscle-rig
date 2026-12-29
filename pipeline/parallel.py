@@ -1,11 +1,3 @@
-"""Threads and worker processes for the parts of the build that split into independent pieces.
-
-Threads (`tmap`) share the arrays they work on, which suits what NumPy and SciPy do in long steps; in short ones they
-hold each other up at Python's lock. Workers start fresh (spawn): forking a process that has loaded Blender or
-Accelerate is unsafe on macOS. They run at lower priority and by default on half the cores, so the build can run beside
-other work.
-"""
-
 import multiprocessing
 import os
 import pickle
@@ -29,15 +21,14 @@ else:
 
 
 def jobs():
-    """Number of worker processes: PIPELINE_JOBS, or half the cores."""
     return int(os.environ.get("PIPELINE_JOBS") or 0) or max(1, (os.cpu_count() or 2) // 2)
 
 
 def _start(packed, recorded):
     if hasattr(os, "nice"):
         os.nice(10)
-    os.environ["PIPELINE_JOBS"] = "1"  # the other cores are its siblings'
-    if recorded:  # before the setup and the work are imported: what they run at import counts too
+    os.environ["PIPELINE_JOBS"] = "1"
+    if recorded:
         trace.recording(callers=0).__enter__()
     setup, args = pickle.loads(packed)
     if setup is not None:
@@ -49,13 +40,6 @@ def _work(fn, item, recorded):
 
 
 class Pool:
-    """Reusable worker pool for callers that run several parallel phases with the same worker setup.
-
-    Avoids spawning fresh processes and re-running expensive worker setup (such as loading models) between phases.
-    With one job everything runs in this process. While the caller is recorded (`trace`), workers record what they
-    run and read and hand it back on each item.
-    """
-
     def __init__(self, setup=None, args=(), max_workers=None):
         self.setup, self.args = setup, args
         self.workers = jobs() if max_workers is None else min(jobs(), max_workers)
@@ -79,7 +63,6 @@ class Pool:
         return self._pool
 
     def call(self, fn, item):
-        """`fn(item)` in one of the workers, for a thread that waits for it beside others."""
         recordings = trace.open_here()
         with self._starting:
             pool = self._ensure_pool(self.workers, bool(recordings))
@@ -109,29 +92,22 @@ class Pool:
         pending = deque()
         for item in items:
             pending.append(pool.submit(_work, fn, item, recorded))
-            if len(pending) > 2 * self.workers:  # submit ahead only a little, so finished results do not pile up
+            if len(pending) > 2 * self.workers:
                 yield result(pending.popleft())
         while pending:
             yield result(pending.popleft())
 
 
 def imap(fn, items, setup=None, args=()):
-    """`fn(item)` for every item in worker processes, yielding the results in order as they arrive.
-
-    `setup(*args)` runs once in every worker first. With one job everything runs in this process. While the caller
-    is being recorded (trace), the workers record what they run and read, and it is added to the caller's.
-    """
     items = list(items)
     with Pool(setup, args, max_workers=len(items)) as pool:
         yield from pool.imap(fn, items)
 
 
-_thread = threading.local()  # .busy: whether this thread is one of `threads`
+_thread = threading.local()
 
 
 def threads(count=None):
-    """A pool of threads (`jobs` of them by default) that share a part of this thread's work, which is recorded as if
-    this one did it (trace.heirs). In them `tmap` runs one after the other: the other cores are their siblings'."""
     count_as_this = trace.heirs()
 
     def begin():
@@ -142,12 +118,10 @@ def threads(count=None):
 
 
 def cores():
-    """How many threads a step of this thread's work may start: `jobs`, and in one of `threads` only itself."""
     return 1 if getattr(_thread, "busy", False) else jobs()
 
 
 def tmap(fn, items, max_workers=None):
-    """`fn(item)` in worker threads, in order: zero spawn/pickle overhead for NumPy/SciPy C loops and subprocesses."""
     items = list(items)
     workers = cores() if max_workers is None else min(cores(), max_workers)
     if workers <= 1 or len(items) < 2:
@@ -156,19 +130,15 @@ def tmap(fn, items, max_workers=None):
         return list(pool.map(fn, items))
 
 
-# Numbers that a thread works out at once: a megabyte of double precision. They stay in its core's cache, and past that
-# Windows fetches the memory of every array anew and clears it, which cost four times the work itself.
 BLOCK = 125_000
 
 
 def runs(count, length):
-    """Slices of `length` that cut `count` items into runs, the last as long as is left: parts for `tmap`."""
     return [slice(k, min(k + length, count)) for k in range(0, count, length)]
 
 
 @contextmanager
 def shared(**arrays):
-    """Write large arrays once; workers map them read-only with `attach` instead of receiving copies."""
     folder = Path(tempfile.mkdtemp(prefix="pipeline-"))
     try:
         for name, array in arrays.items():
@@ -179,12 +149,10 @@ def shared(**arrays):
 
 
 def attach(folder):
-    """The arrays written by `shared`, by name, mapped read-only."""
     return {path.stem: np.load(path, mmap_mode="r") for path in Path(folder).glob("*.npy")}
 
 
 def _try_lock(handle):
-    """Acquire an exclusive non-blocking OS lock on `handle`, raising BlockingIOError if already held."""
     if sys.platform == "win32":
         handle.seek(0)
         try:
@@ -222,7 +190,6 @@ def _unlock(handle):
 
 @contextmanager
 def one_run_at_a_time(path, holder):
-    """Hold the lock file `path` while the block runs; a second run waits for it. The OS frees it on exit."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a+") as lock:
         try:

@@ -1,17 +1,13 @@
-"""Fast, read-only overview of what is kept, the stages of `pipeline all` among it, and of what will run next
-(`pipeline status`)."""
-
 import json
 
 from . import kept, runtime, sources
 from .paths import BODY, BUILD, CARRIED, DIST, NAME, ROOT
 
-# what only `all` keeps: its stages after the geometry, and the checks outside Python
 KEPT_BY_ALL = ("build", "render", "runtime", "verify")
 
 
 def _sources_status():
-    folder = sources.CACHE / "sources"  # where sources.fetch keeps them
+    folder = sources.CACHE / "sources"
     missing = [name for name, spec in sources.SOURCES.items() if not (folder / spec["file"]).exists()]
     if missing:
         return {"status": "missing", "reason": f"missing {', '.join(missing)}"}
@@ -19,7 +15,6 @@ def _sources_status():
 
 
 def collect():
-    """What is kept (kept.overview), the stages among it, for the active body, without changing any file."""
     info = {
         "body": BODY,
         "buildDir": BUILD.relative_to(ROOT).as_posix(),
@@ -37,7 +32,7 @@ def collect():
         info["next"] = "uv run python -m pipeline fetch"
     elif all(items[name]["status"] == "fresh" for name in ("geometry", "examples", *KEPT_BY_ALL) if name in items):
         info["next"] = "up to date"
-    else:  # `all` without --only, --no-runtime or --no-record: the one command that keeps every stage it runs
+    else:
         info["next"] = "uv run python -m pipeline all" + f" --body {BODY}" * CARRIED
     info["distFiles"] = sum(1 for p in DIST.rglob("*") if p.is_file()) if DIST.exists() else 0
     info["releaseMeta"] = (DIST / f"{NAME}.json").exists()
@@ -45,7 +40,6 @@ def collect():
 
 
 def run(as_json=False, log=print):
-    """Print what is kept and the stages' status for the active body."""
     info = collect()
     if as_json:
         log(json.dumps(info, indent=2))

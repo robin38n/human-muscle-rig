@@ -1,10 +1,3 @@
-// Runs axe-core on the viewer, in each theme and language: every tab, the Scene flyout of the rail with the centre of
-// mass marked by its switch, the View menu, the menu of a structure and Anatomy with that hidden, the Clips tab with a
-// clip being made whose chosen key lets go (and its refusal showing), and the Joints tab with a joint selected and every
-// slider moved (the reset button of a slider is disabled until it is moved, and axe leaves a disabled control out).
-// axe-core is no dependency of the repo and none is kept in it: AXE_CORE names the axe.min.js of a copy.
-// Usage: AXE_CORE=/path/to/axe.min.js node tools/viewer-access.mjs [--lang en,de] [--theme light,dark]
-// Exits 1 and lists the violations, or says none were found.
 import { readFileSync } from "node:fs";
 import { PUBLIC_MOVES } from "./body.mjs";
 import { drawn, openViewer } from "./viewer-session.mjs";
@@ -24,7 +17,6 @@ const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-prac
 const langs = arg("lang", "en,de").split(",");
 const themes = arg("theme", "light,dark").split(",");
 
-// Three keys of the pike held on palms and balls, the middle one letting go of its right ball.
 const hold = { flat_palm: { prop: "floor" }, ball: { prop: "floor" } };
 const making = {
   name: "check",
@@ -71,7 +63,6 @@ try {
         await page.locator(`#tab-${tab}`).click();
         await check(`${where}, ${tab}`);
       }
-      // the centre of mass switched on by its item of the rail, then the scene's flyout
       await page.locator(".rail-item.centre .rail-button").click();
       await page.locator(".rail-item.scene .rail-button").click();
       await check(`${where}, the scene's flyout`);
@@ -85,14 +76,12 @@ try {
       await check(`${where}, the menu of a structure`);
       await page.locator('.stage-menu [role="menuitem"]').nth(2).click();
       await check(`${where}, a structure hidden`);
-      // a clip being made: the key that lets go, then the last key, which cannot
       await page.evaluate((making) => window.hmr.setState({ making }), making);
       await page.locator("#tab-moves").click();
       await check(`${where}, moves, a key that lets go`);
       await page.locator(".keys .choice").last().click();
       await page.locator(".key-letgo .side").first().click();
       await check(`${where}, moves, a refusal`);
-      // joints: elbow, knee and wrist selected in turn, every slider moved so that its reset button is enabled
       await page.locator("#tab-joints").click();
       for (const row of [5, 9, 6]) {
         await page.locator(".legend li").nth(row).locator(".side").first().click();

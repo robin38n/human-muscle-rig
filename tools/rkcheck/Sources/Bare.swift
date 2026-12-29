@@ -1,12 +1,8 @@
-// Check 17: the lighter model without the examples' timeline.
 import Foundation
 import RealityKit
 import simd
 
 extension Checker {
-    /// Check 17: the lighter USDZ without the timeline (`variants.lite.files.usdzNoClips`) loads as the one with it does,
-    /// holds no joint animation, has the same skeleton, parts, triangles and rest pose, and in the poses an app sets
-    /// on the joints itself (a few of the shots' poses) draws the same pixels as the one with the timeline.
     func lightWithoutTimeline(directory: String, shots: [Shots.Shot]) throws -> CheckResult {
         let name = "17 the lighter model without the timeline holds no animation and draws as the one with it"
         guard let file = meta.variants?.lite?.files.usdzNoClips else {
@@ -43,7 +39,6 @@ extension Checker {
             failures.append("rest pose differs by \(restDeviation)")
         }
 
-        // the poses an app sets on the joints itself, as the shots name them: a few of them, spread over the list
         let posed = shots.filter { $0.pose != nil }
         let chosen = stride(from: 0, to: posed.count, by: max(1, posed.count / 4)).map { posed[$0] }
         var worst = 0.0, covered = 1.0

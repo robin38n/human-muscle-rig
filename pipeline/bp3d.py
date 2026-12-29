@@ -1,9 +1,3 @@
-"""Read BodyParts3D 4.0 elements and bring them into model space.
-
-BodyParts3D: millimetres, x to the body's left, y to the back, z up.
-Model space: metres, x to the body's left, y up, z to the front (glTF and USD convention).
-"""
-
 import csv
 import functools
 import zipfile
@@ -23,7 +17,6 @@ def to_model(points_mm):
 
 @functools.cache
 def concepts():
-    """Element file ID -> [(FMA ID, concept name)], most specific concept first."""
     members, names = defaultdict(set), {}
     with open(sources.fetch("bp3d_elements"), encoding="utf-8") as f:
         rows = csv.reader(f, delimiter="\t")
@@ -44,12 +37,6 @@ def _archive():
 
 
 def load(element, expect=None):
-    """Welded, outward-oriented mesh of one element in model space, read once in a process: its arrays are not to be
-    written to.
-
-    `expect` is the concept name the catalog believes this file holds; a mismatch is an error,
-    so a wrong file ID cannot slip a different structure into the model.
-    """
     known = concepts().get(element)
     if known is None:
         raise KeyError(f"unknown BodyParts3D element {element}")
@@ -70,7 +57,6 @@ def _mesh(element):
 
 
 def fma_id(element, name):
-    """FMA ID of the concept called `name` that contains `element`."""
     for fma, concept in concepts()[element]:
         if concept == name:
             return fma

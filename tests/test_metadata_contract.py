@@ -1,5 +1,3 @@
-"""The lighter model and the patches in the metadata contract (ADR 62), on a stub and on the shipped file."""
-
 import json
 from types import SimpleNamespace
 
@@ -21,7 +19,6 @@ def structure(i, cell, layer="muscles", **extra):
 
 
 def stub():
-    """The smallest metadata that validates, with the lighter model and two patches."""
     data = {
         "name": "stub", "version": "0.1.0", "license": "CC-BY-4.0", "copyright": "c", "attribution": "a",
         "units": "metres", "axes": {"up": "+Y", "front": "+Z", "left": "+X"},
@@ -106,7 +103,6 @@ built = pytest.mark.skipif(not META.exists(), reason="build the model first")
 def test_the_shipped_metadata_validates_and_so_does_a_copy_with_the_stubs_fields():
     data = json.loads(META.read_text())
     metadata.validate(data)
-    # the stub's additions on the shipped file: the same checks apply to the full model's real structures
     cells = {s["id"]: s for s in data["structures"]}
     data["variants"] = stub()["variants"]
     data["patches"] = [
@@ -117,11 +113,7 @@ def test_the_shipped_metadata_validates_and_so_does_a_copy_with_the_stubs_fields
     metadata.validate(data)
 
 
-# ---- the key of the skeleton (docs/integration/versions.md)
-
-
 def skeleton(**extra):
-    """The smallest metadata the key reads: two joints, two structures and an anchor, with what the key leaves out."""
     return {
         "name": "human-muscle-rig", "version": "0.0.0-test",
         "joints": [
@@ -138,9 +130,6 @@ def skeleton(**extra):
 
 
 def test_the_key_of_a_file_with_every_kind_of_value_is_what_the_definition_gives():
-    """0 and 0.0 and -0.0, exponents, escapes, non-ASCII text, keys out of order, null, booleans and a number past 64
-    bits: the value was worked out from the definition in docs/integration/versions.md (Python's json.dumps, sorted
-    keys, no spaces, no ASCII escapes) and is what a consumer's own implementation reads from the same text."""
     hard = {
         "joints": [
             {"name": "root", "path": "root", "parent": None, "position": [0, 0.0, -0.0]},
@@ -153,18 +142,18 @@ def test_the_key_of_a_file_with_every_kind_of_value_is_what_the_definition_gives
     }  # fmt: skip
     key = metadata.skeleton_key(hard)
     assert key == "f7b3af4fdf5b3fab8fed8209ade586d0aae18a0c3532f1f9a3b5e3950d0a9290"
-    assert metadata.skeleton_key(json.loads(json.dumps(hard))) == key  # as written to the file and read back
+    assert metadata.skeleton_key(json.loads(json.dumps(hard))) == key
 
 
 def test_the_key_leaves_what_motion_does_not_depend_on_alone():
     key = metadata.skeleton_key(skeleton())
     changed = skeleton(version="9.9.9", clips=[{"name": "swing"}], masses=[{"segment": "head"}], palette={"cells": 1})
-    changed["poses"]["extra"] = {"rotations": {"pelvis": [0.0, 0.0, 0.0, 1.0]}}  # a new pose
-    changed["joints"][1]["limits"]["flexion"]["limit"] = [-1.0, 1.0]  # a moved limit
+    changed["poses"]["extra"] = {"rotations": {"pelvis": [0.0, 0.0, 0.0, 1.0]}}
+    changed["joints"][1]["limits"]["flexion"]["limit"] = [-1.0, 1.0]
     changed["joints"][1]["dof"] = {"flexion": [0.0, 1.0, 0.0]}
     changed["joints"][1]["mirror"] = "root"
     changed["structures"][0].update(cell=7, names={"en": "b", "de": "c"})
-    changed["structures"].reverse()  # the ids are sorted
+    changed["structures"].reverse()
     assert metadata.skeleton_key(changed) == key
 
 
@@ -216,7 +205,6 @@ def part(i, index, shown_with=None, **extra):
 
 
 def with_a_face():
-    """The stub with a smooth head and a face that can take its place."""
     data = stub()
     data["structures"] += [
         structure("head", 480, "shell"),
@@ -253,7 +241,6 @@ def test_the_metadata_says_which_file_holds_a_structure_and_what_gives_way_to_it
 
 @built
 def test_the_figure_has_a_smooth_head_and_the_face_lies_in_files_of_its_own():
-    # an app that draws every part of the figure's files shows the muscles with a quiet head
     data = json.loads(META.read_text(encoding="utf-8"))
     own = ["muscles", "bones", "connective", "shell"]
     assert [layer["id"] for layer in data["layers"]] == own
@@ -305,11 +292,7 @@ def test_a_rule_without_a_limit_or_with_an_unknown_entry_is_refused():
             metadata.validate(ruled(**wrong))
 
 
-# ---- metadata.build with and without the lighter model
-
-
 def lite_stub(m):
-    """A lighter model made of the full one's first structures, plus a hand of its own."""
     shown = [i for i in m.instances if i.structure.layer == "muscles"][:3]
     cover = catalog.Structure(id="stub_hand", cell=485, layer="shell", side="paired", group=shown[0].structure.group,
                               names={k: "hand" for k in catalog.LANGUAGES}, generate="stub")  # fmt: skip
@@ -337,16 +320,16 @@ def test_the_new_fields_appear_only_when_given(m):
     assert data["patches"] == [{k: v for k, v in patch.items() if k != "faces"}]
 
     own = {s["id"]: s.get("variants") for s in data["structures"]}
-    assert own[shown[0].id] == ["full", "lite"]  # surface of its own on both
-    assert own[shown[2].id] == ["full"]  # no face on the lighter model
+    assert own[shown[0].id] == ["full", "lite"]
+    assert own[shown[2].id] == ["full"]
     assert own["stub_hand_r"] == own["stub_hand_l"] == ["lite"]
     assert [s["cell"] for s in data["structures"] if s["base"] == "stub_hand"] == [485, 486]
     assert len(data["structures"]) == len(plain["structures"]) + 2
 
-    for s in data["structures"]:  # nothing else changed
+    for s in data["structures"]:
         s.pop("variants")
     rest = {k: v for k, v in data.items() if k not in ("variants", "patches", "compatibility")}
     rest["structures"] = [s for s in rest["structures"] if s["base"] != "stub_hand"]
     rest["groups"] = plain["groups"]
     assert rest == {k: v for k, v in plain.items() if k != "compatibility"}
-    assert data["compatibility"] != plain["compatibility"]  # the hands are structure ids, which the key reads
+    assert data["compatibility"] != plain["compatibility"]

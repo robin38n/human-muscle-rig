@@ -1,5 +1,3 @@
-"""The build record in dist/ (docs/integration/versions.md): commit, changes, time, version and hashes."""
-
 import hashlib
 import json
 import re
@@ -22,8 +20,6 @@ def git(folder, *args):
 
 
 def test_what_a_build_writes_no_more_goes_with_what_was_kept_of_it(tmp_path, monkeypatch):
-    """A setup taken out of the examples left its files' stamps behind, which `pipeline status` called stale from then
-    on."""
     monkeypatch.setattr(build, "DIST", tmp_path / "dist")
     monkeypatch.setattr(build, "BUILD", tmp_path / "build")
     monkeypatch.setattr(kept, "build_of", lambda body: tmp_path / "build")
@@ -40,19 +36,19 @@ def test_what_a_build_writes_no_more_goes_with_what_was_kept_of_it(tmp_path, mon
 
 
 def test_the_state_of_a_checkout_is_its_commit_and_whether_the_tree_has_changes(tmp_path):
-    assert build.source_state(tmp_path) == (None, None)  # not a checkout
+    assert build.source_state(tmp_path) == (None, None)
     git(tmp_path, "init", "-q")
     (tmp_path / "a.txt").write_text("a")
     git(tmp_path, "add", "a.txt")
     git(tmp_path, "commit", "-q", "-m", "first")
     commit, modified = build.source_state(tmp_path)
     assert re.fullmatch("[0-9a-f]{40}", commit) and modified is False
-    (tmp_path / "a.txt").write_text("b")  # a tracked file changed
+    (tmp_path / "a.txt").write_text("b")
     assert build.source_state(tmp_path) == (commit, True)
     git(tmp_path, "checkout", "a.txt")
-    (tmp_path / "new.txt").write_text("n")  # a file that is not tracked
+    (tmp_path / "new.txt").write_text("n")
     assert build.source_state(tmp_path) == (commit, True)
-    (tmp_path / ".gitignore").write_text("new.txt\n.gitignore\n")  # ignored files are not changes
+    (tmp_path / ".gitignore").write_text("new.txt\n.gitignore\n")
     assert build.source_state(tmp_path) == (commit, False)
 
 
@@ -73,7 +69,6 @@ def test_the_record_names_what_was_built_and_only_its_time_differs_between_two_r
 
 @pytest.mark.skipif(not kept.where("build").exists(), reason="build the model first")
 def test_a_build_takes_the_examples_clips_as_they_were_kept():
-    """An edit of what writes the files had all of them placed and sampled anew, two fifths of such a build."""
     ran = json.loads(kept.where("build").read_text(encoding="utf-8"))["used"]["code"]["pipeline/build.py"]
     assert "run" in ran and "sample_clips" not in ran
 

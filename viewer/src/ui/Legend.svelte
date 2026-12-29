@@ -4,17 +4,14 @@
   import { plainName } from "../selection";
   import type { Viewer } from "../state.svelte";
 
-  // how to read the colours of the switches In use and Stretched: each colour from none (light, or the grey of a muscle at
-  // rest) to full (dark)
   let { viewer }: { viewer: Viewer } = $props();
-  const SAID = 3; // names of muscles beneath others
+  const SAID = 3;
   const ACTIVATION = ROLES.filter((role) => role !== "stretched");
   const lang = $derived(viewer.lang);
   const worked = $derived(viewer.useShown ? viewer.figure.workedWhole : null);
   const use = $derived(viewer.useShown && !viewer.figure.worksOut ? viewer.figure.use : null);
   const roles = $derived(ACTIVATION.filter((role) => use?.[role]));
   const atWork = $derived(viewer.figure.atWork);
-  // in use without a colour on the surface; of those worked out the hardest working
   const beneath = $derived(viewer.useShown && viewer.mode === "normal" ? viewer.figure.beneath : []);
   const names = $derived(
     [...new Set(beneath.map((s) => plainName(s, lang)))].slice(0, worked ? SAID : undefined).join(", "),

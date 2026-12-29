@@ -1,4 +1,3 @@
-# Checks the viewer, alone and with the model of the last release. publish.yml calls it before it puts the two online.
 name: Viewer
 
 on:

@@ -1,5 +1,3 @@
-"""Blender in processes of its own (pipeline/blender.py)."""
-
 import importlib.util
 import os
 import subprocess
@@ -18,7 +16,6 @@ from pipeline.paths import ROOT
 
 @pytest.fixture
 def machine(monkeypatch, tmp_path):
-    """Sets the system, whether it has an NVIDIA driver, PIPELINE_GPU and the number of jobs."""
 
     def be(system, driver=False, gpu="1", jobs="4"):
         (tmp_path / "System32").mkdir()
@@ -34,7 +31,6 @@ def machine(monkeypatch, tmp_path):
 
 @pytest.fixture
 def pools(monkeypatch):
-    """[(processes, cores of each, whether other commands wait for them)] of the pools that are asked for."""
     asked, held = [], []
 
     @contextmanager
@@ -73,8 +69,6 @@ def test_the_card_of_a_mac_and_an_nvidia_card_on_windows_draw(machine, system, d
     [("METAL", 4, 1, 4), ("OPTIX", 4, 2, 2), ("OPTIX", 16, 3, 2), (None, 4, 2, 2), (None, 16, 8, 2)],
 )
 def test_how_many_processes_draw(machine, pools, monkeypatch, card, jobs, processes, cores):
-    """Each holds gigabytes on the card, which a Mac takes from the memory of all and an NVIDIA card has for itself.
-    Only those of one command at a time draw there."""
     machine("darwin", jobs=str(jobs))
     monkeypatch.setattr(blender, "card", lambda: card)
     with blender.drawing():
@@ -82,7 +76,6 @@ def test_how_many_processes_draw(machine, pools, monkeypatch, card, jobs, proces
 
 
 def test_with_one_job_the_pictures_are_drawn_in_this_process(machine):
-    """One that bakes many motion files in turn loads Blender once, not for each of them."""
     machine("darwin", jobs="1")
     with blender.drawing() as draw:
         assert draw is blender._draw
@@ -90,7 +83,6 @@ def test_with_one_job_the_pictures_are_drawn_in_this_process(machine):
 
 @pytest.mark.parametrize("driver", [True, False])
 def test_with_one_job_windows_still_draws_in_another_process(machine, pools, driver):
-    """This one may have loaded OpenUSD, beside which Blender does not load there."""
     machine("win32", driver, jobs="1")
     with blender.drawing():
         assert pools == [(1, 1, driver)]
@@ -104,7 +96,6 @@ def test_what_draws_loads_no_openusd():
 
 
 def test_a_process_that_has_loaded_openusd_has_blender_draw(tmp_path):
-    """What `pipeline all --blender`, `motion` and `space` do, on the processor and on the card where there is one."""
     if importlib.util.find_spec("bpy") is None:
         pytest.skip("needs Blender")
     code = f"""
@@ -119,7 +110,7 @@ if __name__ == "__main__":
         draw(([layer], {str(tmp_path / "picture.png")!r}, (0, 0, (0, 0, 0), 3, (48, 48))))
 """
     drawn = []
-    for gpu in dict.fromkeys(("0", os.environ.get("PIPELINE_GPU", "1"))):  # GitHub sets 0: no card to count on
+    for gpu in dict.fromkeys(("0", os.environ.get("PIPELINE_GPU", "1"))):
         env = os.environ | {"PIPELINE_GPU": gpu, "PIPELINE_JOBS": "2"}
         subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True, env=env)
         drawn.append(np.asarray(Image.open(tmp_path / "picture.png").convert("RGB")).astype(int))
@@ -130,7 +121,6 @@ if __name__ == "__main__":
 
 @pytest.mark.parametrize("found, stands", [(2, True), (1, False)])
 def test_the_import_check_fails_where_blender_has_no_vertex_for_a_sample(monkeypatch, found, stands):
-    """Those before it were right, and the check told of all of them."""
     at = np.zeros((1, 3))
     sample = {"clip": "squat", "time": 0.0, "layer": "muscles", "indices": [0], "positions": at.tolist()}
     primitive = {"extras": {"layer": "muscles"}, "attributes": {"POSITION": 0}}

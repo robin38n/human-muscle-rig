@@ -54,13 +54,13 @@ const views = groupViews(meta);
 
 describe("shownOn", () => {
   it("leaves out the head that is not chosen", () => {
-    const face = { files: {}, layers: [], replaces: ["tlf"] }; // as if the fascia were the smooth head
+    const face = { files: {}, layers: [], replaces: ["tlf"] };
     const structures = meta.structures.map((s) => (s.id === "gluteus_r" ? { ...s, part: "face_muscles" } : s));
     const withFace = { ...meta, face, structures } as unknown as Meta;
     const heads = (["face", "plain"] as const).map((head) => shownOn(withFace, "full", head));
     expect(heads.map((shown) => shown.has("tlf"))).toEqual([false, true]);
     expect(heads.map((shown) => shown.has("gluteus_r"))).toEqual([true, false]);
-    expect([...shownOn(meta, "full", "plain")]).toEqual([...shownOn(meta, "full")]); // files without a face
+    expect([...shownOn(meta, "full", "plain")]).toEqual([...shownOn(meta, "full")]);
   });
 });
 
@@ -127,7 +127,7 @@ describe("searchResults", () => {
   it("leaves out a structure that is all there is to a matching group", () => {
     expect(searchResults(arm, armViews, "serratus").groups.map((v) => v.group.id)).toEqual(["serratus"]);
     expect(ids("serratus")).toEqual([]);
-    expect(ids("serratus anterior")).toEqual(["serratus_anterior"]); // only the structure matches
+    expect(ids("serratus anterior")).toEqual(["serratus_anterior"]);
   });
 
   it("is empty for nothing and for nonsense", () => {
@@ -231,7 +231,6 @@ describe("what a model shows", () => {
       ["both", "deep_alone", "deep_in_patch", "deep_on_full_patch", "outer"].sort(),
     );
     expect([...shownOn(two, "lite")].sort()).toEqual(["both", "deep_in_patch", "hand", "outer"].sort());
-    // the comparison draws both: what either shows
     expect([...shownOn(two, ["full", "lite"])].sort()).toEqual(
       ["both", "deep_alone", "deep_in_patch", "deep_on_full_patch", "hand", "outer"].sort(),
     );
@@ -243,14 +242,14 @@ describe("what a model shows", () => {
       ["g1", [1, 3]],
       ["g3", [6]],
     ]);
-    expect(groupViews(two).map((v) => v.group.id)).toEqual(["g1", "g2", "g3"]); // without a filter: all
+    expect(groupViews(two).map((v) => v.group.id)).toEqual(["g1", "g2", "g3"]);
   });
 
   it("finds only what the model shows", () => {
     const shown = shownOn(two, "lite");
     const found = (q: string) => searchResults(two, groupViews(two, shown), q, shown).rows.map((r) => r.key);
     expect(found("deep")).toEqual(["deep_in_patch"]);
-    expect(found("hand")).toEqual([]); // the group "Hands" has the one structure, so it is the group that matches
+    expect(found("hand")).toEqual([]);
     expect(searchResults(two, groupViews(two, shown), "hand", shown).groups.map((v) => v.group.id)).toEqual(["g3"]);
     expect(searchResults(two, groupViews(two), "deep").rows).toHaveLength(3);
   });
@@ -266,7 +265,7 @@ describe("a click on a patch", () => {
 
   it("picks the covering structure, which is what the patch shows", () => {
     expect(patchPick(patch, cellOf, new Set())).toEqual([2]);
-    expect(patchPick(patch, cellOf, new Set([9]))).toEqual([2]); // some other structure is highlighted
+    expect(patchPick(patch, cellOf, new Set([9]))).toEqual([2]);
   });
 
   it("takes away the highlighted ones of the patch instead, so that a red spot clears", () => {
@@ -278,6 +277,6 @@ describe("a click on a patch", () => {
 it("lists the chips by when they were picked, the last first", () => {
   const chip = (name: string, ...cells: number[]) => ({ key: name, name, cells });
   const [femur, pair] = [chip("Femur", 0), chip("Gluteus", 12, 13)];
-  expect(newestFirst([femur, pair], new Set([12, 0, 13]))).toEqual([pair, femur]); // its second side came last
+  expect(newestFirst([femur, pair], new Set([12, 0, 13]))).toEqual([pair, femur]);
   expect(newestFirst([femur, pair], new Set([12, 13, 0]))).toEqual([femur, pair]);
 });

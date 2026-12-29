@@ -5,7 +5,6 @@ import { SHADED, createShade } from "./shade";
 
 beforeEach(() => void vi.stubGlobal("matchMedia", () => ({ matches: false })));
 
-// The renderer as the shadow uses it; there is no GPU here.
 function made() {
   let [target, alpha] = [null as unknown, 1];
   const color = new THREE.Color(0x123456);
@@ -30,7 +29,7 @@ function made() {
 it("has its programs made before it draws: for the figure, the equipment and the blur", () => {
   const { compiled, drawn, state } = made();
   expect(compiled.map(({ skinned }) => skinned)).toEqual([true, false, false]);
-  expect(compiled.every(({ target }) => target)).toBe(true); // as for a picture, not for the canvas
+  expect(compiled.every(({ target }) => target)).toBe(true);
   expect([drawn, state().target]).toEqual([[], null]);
 });
 
@@ -40,11 +39,11 @@ it("draws what throws a shadow from below, and leaves the scene and the renderer
   scene.background = new THREE.Color(0xffffff);
   const { background } = scene;
   const at = shade.draw(scene, 0.5, -0.25);
-  expect(drawn).toHaveLength(3); // the figure, and its picture blurred along and across
+  expect(drawn).toHaveLength(3);
   expect(drawn[0]).toMatchObject({ background: null, layer: true });
   expect(drawn[0].material).toBeInstanceOf(THREE.ShaderMaterial);
   expect(drawn[0].at.y).toBeLessThan(0);
-  expect(drawn.every((d) => d.target)).toBe(true); // none of it on the canvas
+  expect(drawn.every((d) => d.target)).toBe(true);
   expect([scene.background, scene.overrideMaterial]).toEqual([background, null]);
   expect(state()).toEqual({ target: null, alpha: 1, color: 0x123456 });
   expect(at).toEqual([expect.closeTo(0.5, 2), expect.closeTo(-0.25, 2)]);

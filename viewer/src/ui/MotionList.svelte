@@ -2,7 +2,6 @@
   import { fromAction } from "svelte/attachments";
   import { clipName, poseName } from "../i18n";
 
-  // The words of the two lists; `word` also leads the ids under which a list's open files are kept over a reload.
   const KINDS = {
     poses: {
       entry: "pose",
@@ -37,8 +36,6 @@
   import { tip } from "./tip";
   import { domId, focusTree, tree } from "./tree";
 
-  // The list of poses or of moves: its filter, and every entry under where it comes from: the open file, each file of
-  // the library, the examples.
   let {
     viewer,
     kind,
@@ -58,7 +55,6 @@
     onactivate: (key: string) => void;
     onfocus?: (key: string) => void;
     row: Snippet<[string]>;
-    /** What is said under an origin's entries while the list is not filtered. */
     note?: Snippet<[Origin]>;
     above?: Snippet;
     below?: Snippet;
@@ -79,15 +75,13 @@
   let list: HTMLElement | undefined = $state();
   let search: HTMLInputElement | undefined = $state();
   $effect(() => {
-    const listed = setTimeout(() => void viewer.expectEquipment(), 50); // the list shows first
+    const listed = setTimeout(() => void viewer.expectEquipment(), 50);
     return () => clearTimeout(listed);
   });
-  const library = $derived(viewer.figure.missing.library); // while it is on its way, or cannot come
-  // the whole list waits for it, so that no row moves from under the pointer
+  const library = $derived(viewer.figure.missing.library);
   const waits = $derived(library && !library.problem && !shelf.left);
-  $effect(() => void untrack(() => viewer.figure.bring("library")).catch(() => {})); // tried again where it could not
+  $effect(() => void untrack(() => viewer.figure.bring("library")).catch(() => {}));
 
-  // what a step on the stage shows is in the list's sight: the list alone scrolls, as the page may hold the figure
   let last = untrack(() => shown);
   $effect(() => {
     if (shown === last) return;

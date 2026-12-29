@@ -1,5 +1,3 @@
-"""trace.py and kept.apart on a small repository of their own: the real modules, with work written here."""
-
 import dis
 import importlib
 import inspect
@@ -137,7 +135,6 @@ FILES = {
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
-    """A repository with the real trace, kept, parallel and paths modules and the work above; `trace` here reads it."""
     for name in ("__init__", "trace", "kept", "parallel", "paths"):
         (tmp_path / "pipeline").mkdir(exist_ok=True)
         shutil.copy(REAL / f"{name}.py", tmp_path / "pipeline" / f"{name}.py")
@@ -153,7 +150,6 @@ def repo(tmp_path, monkeypatch):
 
 
 def run(repo, work, check=True):
-    """The record of `work` (Python, run inside a recording in a process of its own in the repository)."""
     script = "import json\nfrom pipeline import trace\nwith trace.recording() as used:\n"
     script += textwrap.indent(textwrap.dedent(work), "    ") + "\nprint(json.dumps(used.record()))\n"
     done = subprocess.run([sys.executable, "-c", script], cwd=repo, capture_output=True, text=True)
@@ -172,9 +168,8 @@ def edit(repo, name, old, new):
 def test_a_record_names_the_functions_that_ran_and_what_they_mention_of_the_top_level(repo):
     used = run(repo, "from pipeline import a\na.f(1)")
     assert set(used["code"]["pipeline/a.py"]) == {"<module>", "f", "LIMIT=", "b="}
-    # at_import ran when b was imported: it made a value the module keeps
     assert set(used["code"]["pipeline/b.py"]) == {"<module>", "g", "at_import"}
-    assert used["code"]["pipeline/trace.py"].keys() == {"*"}  # imported before the recording opened
+    assert used["code"]["pipeline/trace.py"].keys() == {"*"}
     assert trace.changed(used) == []
 
 
@@ -196,24 +191,24 @@ def test_a_source_is_taken_apart_once_for_all_processes_and_again_when_it_change
     apart, asked = trace.pieces, []
     monkeypatch.setattr(trace, "pieces", lambda source, file: asked.append(source) or apart(source, file))
 
-    def later():  # as a process that begins now
+    def later():
         monkeypatch.setattr(trace, "_parsed", {})
         monkeypatch.setattr(trace, "_known", None)
         monkeypatch.setattr(trace, "_found", {})
         asked.clear()
 
     used = run(repo, "from pipeline import a\na.f(1)")
-    assert trace.changed(used) == [] and not asked  # the process of the work left what it found
+    assert trace.changed(used) == [] and not asked
     source = (repo / "pipeline/a.py").read_text()
     edit(repo, "pipeline/a.py", "return b.g(x) + LIMIT", "return LIMIT + b.g(x)")
     later()
     assert trace.changed(used) == ["code pipeline/a.py f"] and asked == [(repo / "pipeline/a.py").read_text()]
-    later()  # who only asked left nothing
+    later()
     assert trace.changed(used) == ["code pipeline/a.py f"] and len(asked) == 1
     (repo / "pipeline/a.py").write_text(source)
     later()
     assert trace.changed(used) == [] and not asked
-    (repo / trace.KNOWN).write_text('{"pipeline/a.py": ["')  # a file that is none counts for nothing
+    (repo / trace.KNOWN).write_text('{"pipeline/a.py": ["')
     later()
     assert trace.changed(used) == [] and source in asked
 
@@ -226,17 +221,17 @@ def test_a_file_of_split_sources_that_is_held_open_ends_no_work(repo, monkeypatc
     monkeypatch.setattr(Path, "unlink", refused)
     trace._pieces("pipeline/a.py")
     trace._hand_on()
-    assert trace._found  # a later record leaves it
+    assert trace._found
 
 
 def test_an_edit_counts_where_the_code_ran_and_only_there(repo):
     used = run(repo, "from pipeline import a\na.f(1)")
-    edit(repo, "pipeline/a.py", "return x * 2", "return x * 3")  # a function the work never ran
+    edit(repo, "pipeline/a.py", "return x * 2", "return x * 3")
     edit(repo, "pipeline/b.py", "return 2 * x", "return x + x")
     assert trace.changed(used) == []
     edit(repo, "pipeline/b.py", "return x + 1", "return 1 + x")
     assert trace.changed(used) == ["code pipeline/b.py g"]
-    edit(repo, "pipeline/a.py", "LIMIT = 3", "LIMIT = 4")  # a constant that f mentions
+    edit(repo, "pipeline/a.py", "LIMIT = 3", "LIMIT = 4")
     assert trace.changed(used) == ["code pipeline/a.py LIMIT", "code pipeline/b.py g"]
 
 
@@ -255,8 +250,8 @@ def test_a_name_that_nothing_which_ran_mentions_may_come_go_and_change(repo):
     [
         ("LIMIT = 3", "LIMIT = 3\nprint(LIMIT)"),
         ("LIMIT = 3", "LIMIT = 3\nfor side in Path('.').iterdir():\n    LIMIT += 1"),
-        ("def unused(x):", "@b.setup\ndef unused(x):"),  # who knows what else it does with the function
-        ("def unused(x):", "def sum(x):"),  # f would mean another one by a builtin's name
+        ("def unused(x):", "@b.setup\ndef unused(x):"),
+        ("def unused(x):", "def sum(x):"),
     ],
 )
 def test_what_a_top_level_does_besides_giving_names_always_counts(repo, old, new):
@@ -323,8 +318,6 @@ USERS = """
 
 
 def test_a_result_kept_inside_other_work_counts_the_names_it_takes_from_other_modules_and_what_gave_them(repo):
-    """What imported the modules is not in its record: the functions that gave a name as its module was imported count
-    with the name."""
     for name, text in (("sizes", SIZES), ("users", USERS), ("again", AGAIN)):
         (repo / "pipeline" / f"{name}.py").write_text(textwrap.dedent(text))
     script = """
@@ -346,7 +339,6 @@ def test_a_result_kept_inside_other_work_counts_the_names_it_takes_from_other_mo
     text = path.read_text()
 
     def moved(old, new):
-        """The work whose result no longer stands after an edit of sizes.py."""
         edit(repo, "pipeline/sizes.py", old, new)
         found = {name.removeprefix("by_") for name, record in records.items() if trace.changed(record)}
         path.write_text(text)
@@ -363,16 +355,16 @@ def test_a_result_kept_inside_other_work_counts_the_names_it_takes_from_other_mo
 def test_what_a_def_or_a_class_does_when_its_module_runs_counts_with_its_name(repo):
     used = run(repo, "from pipeline import a, b\nb.table()")
     edit(repo, "pipeline/b.py", "@functools.cache\n", "")
-    assert trace.changed(used) == ["code pipeline/b.py table", "code pipeline/b.py table"]  # its `def` and its code
+    assert trace.changed(used) == ["code pipeline/b.py table", "code pipeline/b.py table"]
     method = run(repo, "from pipeline import a\na.Thing().size()")
-    (repo / "thing.pkl").write_bytes(b"cpipeline.a\nThing\n.")  # the class by its name, as in a pickled instance
+    (repo / "thing.pkl").write_bytes(b"cpipeline.a\nThing\n.")
     loaded = run(repo, "import pickle\nlen(pickle.loads(open('thing.pkl', 'rb').read()).SIDES)")
     other = run(repo, "from pipeline import a\na.f(1)")
-    edit(repo, "pipeline/a.py", '("left", "right")', '("left",)')  # a class body runs with its module
+    edit(repo, "pipeline/a.py", '("left", "right")', '("left",)')
     assert all(trace.changed(used) == ["code pipeline/a.py Thing"] for used in (method, loaded))
     assert trace.changed(other) == []
     used = run(repo, "from pipeline import a\na.f(1)")
-    edit(repo, "pipeline/a.py", "return len(self.SIDES)", "return 2")  # a method nobody called
+    edit(repo, "pipeline/a.py", "return len(self.SIDES)", "return 2")
     assert trace.changed(used) == []
     assert trace.changed(run(repo, "from pipeline import a\na.Thing().size()")) == []
     edit(repo, "pipeline/a.py", "return 2", "return 1 + 1")
@@ -380,7 +372,8 @@ def test_what_a_def_or_a_class_does_when_its_module_runs_counts_with_its_name(re
 
 
 def test_every_name_of_a_top_level_that_the_pipelines_bytecode_loads_is_one_that_its_piece_asks_for(monkeypatch):
-    if importlib.util.find_spec("bpy") is None or sys.platform == "win32":  # there OpenUSD bars it
+    openusd_bars_bpy = sys.platform == "win32"
+    if importlib.util.find_spec("bpy") is None or openusd_bars_bpy:
         for name in ("bpy", "mathutils"):
             monkeypatch.setitem(sys.modules, name, MagicMock())
     seen, missed = 0, []
@@ -405,7 +398,6 @@ def test_every_name_of_a_top_level_that_the_pipelines_bytecode_loads_is_one_that
 
 
 def _codes(module):
-    """The code of every function and class body of a module, those within others too."""
     for code in module.co_consts:
         if inspect.iscode(code):
             yield code
@@ -420,7 +412,7 @@ def test_code_nested_in_a_function_belongs_to_it_and_unaccounted_code_to_the_who
     assert trace.piece_of("f.<locals>.Inner.method", known, classes) == "f"
     assert trace.piece_of("<module>", known, classes) == "<module>"
     assert trace.piece_of("C", known, classes) == trace.piece_of("C.<lambda>", known, classes) == "C="
-    assert trace.piece_of("<lambda>", known, classes) == "="  # it may be in what any name of the top level holds
+    assert trace.piece_of("<lambda>", known, classes) == "="
     assert trace.piece_of("made_elsewhere", known, classes) == "*"
     assert trace.piece_of("C.added_later", known, classes) == "*"
 
@@ -454,7 +446,7 @@ def test_the_locked_packages_the_pipeline_runs_on_count_and_not_its_tools_or_its
     edit(repo, "uv.lock", 'version = "9.0"', 'version = "9.1"')
     edit(repo, "uv.lock", 'version = "1.0.0"', 'version = "1.1.0"')
     assert trace.changed(used) == []
-    edit(repo, "uv.lock", 'version = "0.1"', 'version = "0.2"')  # a package a dependency needs
+    edit(repo, "uv.lock", 'version = "0.1"', 'version = "0.2"')
     assert trace.changed(used) == ["lock"]
 
 
@@ -466,11 +458,11 @@ def test_worker_processes_hand_back_what_they_ran_and_read(repo):
         from pipeline.b import double, setup
         assert list(parallel.imap(double, [1, 2, 3], setup, ("x",))) == [2, 4, 6]
         import pipeline.b
-        assert pipeline.b.SEEN == []  # the setup ran in the workers, not here
+        assert pipeline.b.SEEN == []
     """
     used = run(repo, work)
     assert {"double", "setup", "at_import", "<module>"} <= set(used["code"]["pipeline/b.py"])
-    assert "*" in used["code"]["pipeline/parallel.py"]  # the worker imported it before it recorded
+    assert "*" in used["code"]["pipeline/parallel.py"]
     (repo / "pipeline" / "c.py").write_text(
         "from .paths import ROOT\n\ndef read(_):\n    return (ROOT / 'rig' / 'data.yaml').read_text()\n"
     )
@@ -504,8 +496,6 @@ def test_a_thread_that_opened_no_recording_is_recorded_with_the_work_that_is_ope
 
 
 def test_the_threads_of_a_pool_are_recorded_with_the_work_that_started_them_and_no_other_beside_it(monkeypatch):
-    """The build writes its files in two threads, each file with a record of its own: what the threads under one of them
-    ran stood in the records of the other's files too, and an edit to it made those anew."""
     monkeypatch.setattr(parallel, "jobs", lambda: 2)
     opened, done, seen = threading.Event(), threading.Event(), []
 
@@ -574,8 +564,6 @@ def test_work_around_other_work_whose_record_cannot_be_made_is_told_what_that_us
 
 
 def test_pieces_of_work_apart_in_one_process_each_record_what_they_would_in_a_process_of_their_own(repo):
-    """What the first left in memory is made again (a functools cache) or counted with all that made it: what importing
-    a module ran, and what `once` hands on."""
     piece = """
         with trace.recording(apart=True) as used:
             from pipeline import a, b
@@ -619,7 +607,6 @@ def test_a_later_piece_of_work_is_not_recorded_on_code_that_changed_after_the_pr
 
 
 def kept(repo, work="made.write", output="made.txt"):
-    """kept.apart in a process: (the lines it logged, the record of the process that asked)."""
     script = f"""
         from pipeline import kept
         from pipeline.paths import BUILD
@@ -641,7 +628,7 @@ def test_kept_work_runs_again_only_when_something_it_used_has_changed(repo):
     assert (repo / "build" / "made.txt").read_text() == "2x: 1\n"
     assert kept(repo)[0] == ["made unchanged: reusing build/made.txt"]
     edit(repo, "pipeline/made.py", "def helper():", "def helper():  # said again")
-    edit(repo, "pipeline/made.py", 'str(b.table()["one"])', 'str(b.table()["one"] + 0)')  # write_other: never ran
+    edit(repo, "pipeline/made.py", 'str(b.table()["one"])', 'str(b.table()["one"] + 0)')
     edit(repo, "pipeline/b.py", "return 2 * x", "return x + x")
     assert kept(repo)[0] == ["made unchanged: reusing build/made.txt"]
     edit(repo, "pipeline/made.py", "return 1", "return 2")
@@ -672,7 +659,7 @@ def test_work_that_several_ask_for_at_once_is_done_once(repo):
         subprocess.Popen([sys.executable, "-c", script], cwd=repo, stdout=subprocess.PIPE, text=True) for _ in range(2)
     )
     try:
-        said = {run: run.stdout.readline() for run in (one, other)}  # both have asked before either can end
+        said = {run: run.stdout.readline() for run in (one, other)}
     finally:
         (repo / "go").touch()
     rest = {run: run.communicate()[0] for run in (one, other)}
@@ -683,8 +670,6 @@ def test_work_that_several_ask_for_at_once_is_done_once(repo):
 
 
 def test_kept_work_records_what_memory_would_have_hidden_from_it(repo):
-    """Two results made one after the other use the same table, which a process keeps once made: each is made in a
-    process of its own and names it."""
     kept(repo)
     kept(repo, "made.write_other", "other.txt")
     for name in ("made.txt", "other.txt"):
@@ -696,10 +681,10 @@ def test_who_asks_for_kept_work_depends_on_what_it_wrote_and_not_on_how(repo):
     _, used = kept(repo)
     assert "build/made.txt" in used["files"] and "pipeline/made.py" not in used["code"]
     assert "build/kept/made.json" not in used["files"]
-    edit(repo, "pipeline/made.py", "return 1", "return 2 - 1")  # another way to the same file
+    edit(repo, "pipeline/made.py", "return 1", "return 2 - 1")
     lines, again = kept(repo)
     assert lines[0].startswith("made: making it anew") and trace.changed(used) == []
-    assert again["files"] == used["files"]  # whether the work ran or not, the asker's record is the same
+    assert again["files"] == used["files"]
     edit(repo, "pipeline/made.py", "return 2 - 1", "return 7")
     kept(repo)
     assert trace.changed(used) == ["file build/made.txt"]
@@ -743,12 +728,12 @@ def test_an_import_that_looks_for_its_module_in_the_repository_is_not_a_path_ask
 
 def test_the_record_of_work_inside_other_work_names_what_made_it_and_who_takes_it_counts_it_as_run():
     with trace.recording() as outer:
-        outer.told = True  # leave out what this process imported before
+        outer.told = True
         with trace.recording() as work:
             carry._alike({"a": {"thigh": {"flexion": 30}}})
         made = trace.of(work)
     assert {"_alike", trace.TOP} <= set(made["code"]["pipeline/carry.py"]) and not trace.changed(made)
-    assert "_alike" in outer.record()["code"]["pipeline/carry.py"]  # the work around it is told
+    assert "_alike" in outer.record()["code"]["pipeline/carry.py"]
 
     with trace.recording() as taker:
         taker.told = True
@@ -759,7 +744,7 @@ def test_the_record_of_work_inside_other_work_names_what_made_it_and_who_takes_i
 def test_a_recording_opened_aside_takes_what_its_own_thread_does_and_not_what_a_helper_thread_does():
     opened, done, seen = threading.Event(), threading.Event(), []
 
-    def beside():  # as the checks outside Python run beside the checks in their thread of their own
+    def beside():
         with trace.aside(), trace.recording(callers=0) as alone:
             alone.told = True
             opened.set()
@@ -787,5 +772,5 @@ def test_a_line_shown_for_a_warning_is_not_the_work_reading_the_pipelines_code()
     linecache.clearcache()
     with trace.recording() as used:
         used.told = True
-        assert '"""' in warnings.formatwarning("shown", RuntimeWarning, carry.__file__, 1)
+        assert "import json" in warnings.formatwarning("shown", RuntimeWarning, carry.__file__, 1)
     assert "*" not in used.record()["code"].get("pipeline/carry.py", {})

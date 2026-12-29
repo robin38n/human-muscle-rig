@@ -1,214 +1,130 @@
-# Anchors: places on the body that equipment or the floor can hold. The `hold` of a pose or of a key of a
-# clip names them (see rig/motion/); the pipeline then moves the root, and turns it where a translation
-# alone does not do, so that they stay on their targets.
-#
-# joint    a point anchor moves with this joint ...
-# at       ... and sits this many metres from it in the rest pose, in model axes (x to the body's left, y up,
-#          z forward). It can be held on a point, a line (the axis of a bar) or a plane.
-# region   joints (a chain, a joint, or a paired joint for the twin on the anchor's side): the surface bound
-#          mostly to them. Around a point it is the tissue that lies against the prop and may be pressed in
-#          a little; without a point it is what rests on a plane, with whatever part of it reaches furthest.
-# within   with a point and a region: on a plane, the part of the region this many metres from the point (in
-#          the rest pose) that reaches furthest rests there instead of the point. On a point, a line or as a
-#          pin the point itself is held.
-# facing   with a point: the direction (rest pose, model axes) in which the surface there faces out of the body,
-#          the side that rests on the floor or on another part of the body. A hold of one place on another of
-#          the same body ({anchor: ...}) is judged against it (ADR 28).
-#
-# Anchors on paired joints, or with a point off the body's middle on another joint (`seat` on the pelvis), are
-# given for the right side and exist as `<name>_r` and `<name>_l`; a hold may name both at once without the
-# ending. `body`, the whole surface, always exists. A motion file may add anchors of its own in this form.
-
 anchors:
-  # The middle of a bar that the closed hand holds: in the hollow between the palm and the bent fingers.
-  # Fitted with bar_grip on both bodies for a bar of 14 mm radius, which every part of the closed hand stands 2 mm off.
-  # Another bar or grip needs its own fit; the check "anchors and props" tells how far off it is.
   palm:
     joint: hand
     at: [-0.0247, -0.0639, 0.0456]
     region: [hand, index_01, index_02, index_03, middle_01, middle_02, middle_03, ring_01, ring_02, ring_03,
              little_01, little_02, little_03, thumb_01, thumb_02, thumb_03]
-  # The middle of the open hand where it lies flat on the floor or a box: under the middle of the palm, on the
-  # plane that the hand with the fingers of the pose `flat_hand` rests on (heel of the hand, thumb and finger
-  # tips; the finger rows arch up to 5 mm off it). That plane's normal out of the palm is
-  # [0.162, 0.26, 0.952] in the rest pose: a pose lays the hand flat by turning it to the floor.
   flat_palm:
     joint: hand
     at: [-0.0015, -0.0361, 0.0323]
     region: [hand, index_01, index_02, index_03, middle_01, middle_02, middle_03, ring_01, ring_02, ring_03,
              little_01, little_02, little_03, thumb_01, thumb_02, thumb_03]
-  # The middle of a bar under the heel of the palm: a hand on top of a bar, pressing down on it (the support of a
-  # muscle-up, straight bar dips). Fitted for a bar of 14 mm radius and the thumb of bar_grip: it touches the most
-  # prominent part of the heel of the palm, 33 mm from the wrist towards the fingers, and enters it by 0.5 to 1 mm,
-  # whether the wrist is straight or bent back 60. Held on a bar, the hand keeps its angle to it and may roll about it
-  # (ADR 30).
   palm_heel:
     joint: hand
     at: [-0.0012, -0.0248, 0.0399]
     facing: [0.162, 0.26, 0.952]
     region: [hand, index_01, index_02, index_03, middle_01, middle_02, middle_03, ring_01, ring_02, ring_03,
              little_01, little_02, little_03, thumb_01, thumb_02, thumb_03]
-  # The middle of a bar in the false grip: across the heel of the hand at the crease of the wrist, the wrist flexed
-  # over it. Fitted for a bar of 14 mm radius with the wrist flexed 55: the bar lies in the crease against the heel of
-  # the hand and the forearm and enters them by 1 mm; less flexion opens the crease (the forearm 3 mm off at 45), more
-  # closes it on the bar (4 mm in at 65). Held on a bar, the hand rolls about it from the hang over to the support.
   false_grip:
     joint: hand
     at: [0.0021, -0.0076, 0.0346]
     facing: [0.162, 0.26, 0.952]
     region: [radius, hand, index_01, index_02, index_03, middle_01, middle_02, middle_03, ring_01, ring_02, ring_03,
              little_01, little_02, little_03, thumb_01, thumb_02, thumb_03]
-  # The ball of the foot: the skin under the joints of the toes, moving with the toes. With the toes flat on
-  # the floor and the heel raised (push-up, plank) the foot turns about it.
   ball:
     joint: toes
     at: [0.0, -0.014, 0.0]
     region: [foot, toes]
-  # The front of the knee: where a kneeling knee rests on the floor, the front of the patella, which moves with
-  # the shin. On a plane the part of the shin within 5 cm of it that reaches furthest rests there, so the knee
-  # keeps its contact whether the thigh is upright or leans back.
   knee:
     joint: shin
     at: [0.0, -0.0034, 0.044]
     region: [shin]
     within: 0.05
-  # The heel: the lowest point of its underside when standing. With `ball` on the floor as well the foot is flat.
-  # On a plane the part of the heel within 4 cm of that point that reaches furthest rests there: the underside
-  # on the floor, the back of the heel against a wall behind a handstand.
   heel:
     joint: foot
     at: [0.0056, -0.0592, -0.0243]
     region: [foot]
     within: 0.04
-  # The toes: whatever part of them reaches furthest rests on a plane, the tips against a wall in front of a
-  # handstand.
   toes:
     region: [toes]
-  # The upper back, from the shoulder blades up: what a bridge rests on.
   upper_back:
     region: [spine_05, scapula]
-  # The back from the pelvis to the shoulder blades: whatever part of it reaches furthest rests on the floor or
-  # against a wall.
   back:
     region: [pelvis, spine, scapula]
 
-  # Places a seated, kneeling, lying or side-lying figure rests on. Each point lies on the skin and
-  # moves with its joint; on a plane the part of its region within `within` of it that reaches furthest rests
-  # there, so that the contact holds as the part tilts; on a point, a line, a pin or another place of the body the
-  # point itself is held.
-
-  # The sit bones: the skin under the ischial tuberosity when seated (the buttock bound to the thigh lies 2 to 3 cm
-  # under the bone), moving with the pelvis; on a plane the buttock and thigh within 6 cm of it.
   seat:
     joint: pelvis
     at: [-0.040, -0.133, 0.018]
     facing: [0.0, -1.0, 0.0]
     region: [pelvis, thigh]
     within: 0.06
-  # The forearm: its ulnar border 40 % of the way from elbow to wrist, which a forearm plank, a side plank on the
-  # forearm and a figure lying on its side rest on; on a plane the forearm within 5 cm of it.
   forearm:
     joint: forearm
     at: [0.0291, -0.0773, 0.0144]
     facing: [0.986, -0.166, -0.024]
     region: [forearm, radius]
     within: 0.05
-  # The outer edge of the foot: the skin beside the fifth metatarsal, which a foot lying on its side rests on; on a
-  # plane the foot within 7 cm of it, from the side of the heel to the little toe.
   foot_edge:
     joint: foot
     at: [-0.0609, -0.0564, 0.0425]
     facing: [-0.707, -0.707, 0.0]
     region: [foot, toes]
     within: 0.07
-  # The front of the shin halfway down (tibialis anterior over the tibia), which a kneeling figure sitting back
-  # rests on; on a plane the shin within 10 cm of it.
   shin:
     joint: shin
     at: [-0.0167, -0.1413, 0.0327]
     facing: [0.0, 0.0, 1.0]
     region: [shin]
     within: 0.10
-  # The instep: the top of the foot over the midfoot, which a pointed foot rests on when kneeling and which a hand
-  # holds in a standing quadriceps stretch; on a plane the foot within 5 cm of it.
   instep:
     joint: foot
     at: [-0.0081, 0.0137, 0.0353]
     facing: [0.0, 0.8, 0.6]
     region: [foot, toes]
     within: 0.05
-  # The outer ankle: the skin over the end of the fibula, which rests on the other knee in a figure four.
   ankle:
     joint: shin
     at: [-0.0322, -0.3972, -0.0178]
     facing: [-1.0, 0.0, 0.0]
     region: [shin, foot]
     within: 0.03
-  # The forehead: what a child's pose or a prone figure rests its head on; on a plane the head within 4 cm of it.
   forehead:
     joint: head
     at: [0.0, 0.0958, 0.1049]
     facing: [0.0, 0.34, 0.94]
     region: [head]
     within: 0.04
-  # The back of the hand over the metacarpals, for wrist stretches and push-ups on the backs of the hands.
   hand_back:
     joint: hand
     at: [-0.0299, -0.054, -0.0016]
     facing: [-0.162, -0.26, -0.952]
     region: [hand]
     within: 0.04
-  # The knuckles of the index and middle finger, which a closed fist rests on (fist push-ups); on a plane the hand
-  # and the first finger bones within 3 cm of them.
   fist:
     joint: hand
     at: [-0.0328, -0.0896, 0.0149]
     facing: [-0.19, -0.95, 0.24]
     region: [hand, index_01, middle_01, ring_01, little_01]
     within: 0.03
-  # The end of the middle finger, for fingers that lie on the body: of its bone, as the figure without skin shows it. The
-  # flesh reaches 11 mm further.
   fingertip:
     joint: middle_03
     at: [-0.0015, -0.0085, 0.0153]
     facing: [-0.33, 0.21, 0.92]
-  # The side of the head over the ear, where the end of a finger (`fingertip`) lies that touches it: 6 mm off the skin, so
-  # that the finger does not float with the skin hidden (its bone 11 mm off the muscles) nor sink in with it shown (its
-  # flesh 5 mm in hair and skin).
   head_side:
     joint: head
     at: [-0.0707, 0.1305, 0.0124]
     facing: [-0.82, 0.57, 0.1]
-  # The pad at the end of the middle finger, and those beside it: loose finger tips that rest on the floor beside a seated
-  # figure.
   finger_pads:
     joint: middle_03
     at: [-0.0008, -0.0066, 0.0123]
     facing: [0.162, 0.26, 0.952]
     region: [index_03, middle_03, ring_03, little_03]
     within: 0.05
-  # The buttock and the back of the thigh beneath the sit bone, on which a figure sits between legs opened to the side.
   buttock:
     joint: pelvis
     at: [-0.0593, -0.1266, -0.0111]
     facing: [0.0, -1.0, 0.0]
     region: [pelvis, thigh]
     within: 0.02
-  # The front of the hips and thighs: whatever part of them reaches furthest rests on the floor in a prone pose.
   hips_front:
     region: [pelvis, thigh]
 
-  # The crown: the top of the head on the midline, which a headstand rests on; on a plane the head within 4 cm of it.
   crown:
     joint: head
     at: [0.0, 0.1611, 0.0087]
     facing: [0.0, 1.0, 0.0]
     region: [head]
     within: 0.04
-  # The back of the upper arm (triceps), 60 % of the way from the shoulder to the elbow: the shelf a knee or shin
-  # rests on in a tripod headstand, the arm level in front of the trunk and the elbow bent 90 (the skin there lies 2.4 mm
-  # off the point with the elbow at 90, as it bulges with the bend). Held on by another place of the body, the part of
-  # the arm within 10 cm of the point (from the middle of the arm to just short of the elbow) is what it rests on.
   upper_arm_back:
     joint: upper_arm
     at: [-0.0314, -0.1513, -0.0564]

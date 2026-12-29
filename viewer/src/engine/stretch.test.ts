@@ -4,7 +4,6 @@ import { built, meta } from "./built";
 import { Rig, fromRotations } from "./rig";
 import { Stretch, wrapped } from "./stretch";
 
-// The built model and the pipeline's stretch of its poses (run the pipeline first); those tests skip without them.
 const reference: { threshold: number; full: number; poses: Record<string, Record<string, number>> } | null =
   built("build/verify/stretch.json");
 
@@ -14,7 +13,6 @@ describe("wrapped", () => {
   const p = new THREE.Vector3(0, 0.2, 0.02);
   const q = new THREE.Vector3(0, -0.2, 0.02);
   const restAngle = Math.PI - 2 * Math.atan2(0.02, 0.2);
-  // the lower point turned about the hinge, and the side with it by half (positive takes the point back)
   const turned = (v: THREE.Vector3, degrees: number) =>
     v.clone().applyAxisAngle(new THREE.Vector3(1, 0, 0), THREE.MathUtils.degToRad(degrees));
 
@@ -32,10 +30,10 @@ describe("wrapped", () => {
 
   it("turns from the short way to round its side without a jump as the side turns behind", () => {
     const far = new THREE.Vector3(0, 0.2, 0);
-    const other = turned(far, 100); // 100 degrees apart seen from the joint
+    const other = turned(far, 100);
     const middle = far.clone().add(other).normalize();
     const lengths = Array.from({ length: 721 }, (_, i) => {
-      const t = THREE.MathUtils.degToRad(i / 4); // from the middle of the short way, square to it, to behind it
+      const t = THREE.MathUtils.degToRad(i / 4);
       const s = middle
         .clone()
         .multiplyScalar(Math.cos(t))
@@ -48,7 +46,7 @@ describe("wrapped", () => {
       2 * Math.sqrt(0.04 - 0.0004) + 0.02 * (THREE.MathUtils.degToRad(260) - touching),
       9,
     );
-    expect(lengths[360]).toBeCloseTo(0.4 * Math.sin(THREE.MathUtils.degToRad(70)), 9); // square: 140 apart, straight
+    expect(lengths[360]).toBeCloseTo(0.4 * Math.sin(THREE.MathUtils.degToRad(70)), 9);
     const steps = lengths.slice(1).map((l, i) => l - lengths[i]);
     expect(Math.min(...steps)).toBeGreaterThan(-1e-12);
     expect(Math.max(...steps)).toBeLessThan(0.05 * (lengths[720] - lengths[0]));
@@ -61,7 +59,6 @@ describe.skipIf(!meta || !reference)("stretch on the built model", () => {
   const stretch = new Stretch(meta!, rig);
   const ratios = (pose: string) => stretch.ratios(fromRotations(rig, meta!.poses[pose].rotations));
 
-  // the poses of the metadata carry their rotations to 6 digits, the pipeline measured them unrounded
   it("measures every pose as the pipeline does", () => {
     expect(stretch.threshold).toBe(reference!.threshold);
     for (const [pose, expected] of Object.entries(reference!.poses)) {
@@ -89,12 +86,12 @@ describe.skipIf(!meta || !reference)("stretch on the built model", () => {
       const cells = stretch.stretchedCells(fromRotations(rig, meta!.poses[pose].rotations));
       for (const [id, posed] of Object.entries(poses[pose])) {
         const ratio = posed / Math.max(poses.stand[id], 1);
-        if (ratio < threshold + 1e-4) continue; // at the threshold the rounding of the rotations decides
+        if (ratio < threshold + 1e-4) continue;
         const expected = Math.min((ratio - threshold) / (full - threshold), 1);
         expect(cells.get(cellOf.get(id)!)!, `${pose} ${id}`).toBeCloseTo(expected, 2);
       }
     }
     const split = stretch.stretchedCells(fromRotations(rig, meta!.poses.front_split.rotations));
-    expect(split.get(cellOf.get("semitendinosus_r")!)).toBe(1); // the hamstrings of the front leg: full
+    expect(split.get(cellOf.get("semitendinosus_r")!)).toBe(1);
   });
 });

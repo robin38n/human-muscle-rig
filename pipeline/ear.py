@@ -1,5 +1,3 @@
-"""The cartilage of the ears. BodyParts3D has the ear's skin alone (`ear` of catalog/sheets.yaml)."""
-
 import numpy as np
 from scipy import ndimage
 
@@ -11,8 +9,6 @@ SKIN = ("FJ2811", "external ear")
 
 
 def cartilage():
-    """That of the right ear on the source's body: the form of its skin drawn in by that skin's thickness, without the
-    lobule."""
     own = tables.read(CATALOG / "sheets.yaml")["ear"]
     V, F = bp3d.load(*SKIN)
     V, F = meshops.compact(V, F[V[F].mean(axis=1)[:, 0] < 0])

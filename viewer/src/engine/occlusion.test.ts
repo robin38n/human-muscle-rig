@@ -4,7 +4,6 @@ import { litAsItsFront } from "./model";
 import { shade, shaded } from "./occluded";
 import { createOcclusion } from "./occlusion";
 
-// The renderer as the shade uses it; there is no GPU here.
 function made() {
   let [target, alpha] = [null as THREE.WebGLRenderTarget | null, 1];
   const color = new THREE.Color(0x123456);
@@ -37,9 +36,8 @@ const camera = () => {
 it("has its programs made before it draws: for the figure, the equipment and what is worked out", () => {
   const { compiled, drawn, state } = made();
   expect(compiled.map(({ skinned }) => skinned)).toEqual([true, true, false, false, false, false]);
-  // three.js tells programs apart by the lights about: without the stage's, these would be made again at their first use
   expect(compiled.map(({ lit }) => lit)).toEqual([true, true, true, false, false, false]);
-  expect(compiled.every(({ target }) => target)).toBe(true); // as for a picture, not for the canvas
+  expect(compiled.every(({ target }) => target)).toBe(true);
   expect([drawn, state().target]).toEqual([[], null]);
 });
 
@@ -64,7 +62,7 @@ it("tells the materials where its pixels lie on the canvas, of a pane that is no
   expect(shade.shadeOn.value).toBe(1);
   const { x, y, z, w } = shade.shadePane.value;
   expect([x, y]).toEqual([501, 0]);
-  expect([501 * z, 801 * w]).toEqual([expect.closeTo(251), expect.closeTo(401)]); // corner to corner
+  expect([501 * z, 801 * w]).toEqual([expect.closeTo(251), expect.closeTo(401)]);
 });
 
 it("keeps its pictures for two panes that differ by a pixel, and takes new ones for another size", () => {
@@ -84,7 +82,7 @@ it("turns the depth of a pixel into metres, with perspective and without", () =>
     occlusion.draw(new THREE.Scene(), eye, new THREE.Vector4(0, 0, 100, 100), 1);
     const { x, y, z, w } = shade.shadeLens.value;
     const ndc = new THREE.Vector3(0.1, 0.2, -2.5).applyMatrix4(eye.projectionMatrix).z;
-    expect((y - ndc * w) / (ndc * z - x)).toBeCloseTo(-2.5); // as METRES has it
+    expect((y - ndc * w) / (ndc * z - x)).toBeCloseTo(-2.5);
   }
 });
 
@@ -119,5 +117,5 @@ it("is read by the materials in place of the baked shade, whatever else they cha
   const [one, other] = [new THREE.MeshStandardMaterial(), new THREE.MeshStandardMaterial()];
   other.onBeforeCompile = litAsItsFront;
   for (const material of [one, other]) shaded(material);
-  expect(one.customProgramCacheKey()).not.toBe(other.customProgramCacheKey()); // or they would share one program
+  expect(one.customProgramCacheKey()).not.toBe(other.customProgramCacheKey());
 });

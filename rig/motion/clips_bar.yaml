@@ -1,7 +1,4 @@
-# Clips on the pull-up bar (see clips.yaml for how a clip is written).
-
 clips:
-  # Up in a second and a half, down in nearly three. Both hands hold the bar throughout and the arms reach it.
   chin_up:
     setup: pullup_bar
     loop: true

@@ -5,8 +5,6 @@ import type { Meta, PortsFile } from "./meta";
 import { type Angles, Rig } from "./rig";
 import { copyAngles } from "./solver";
 
-// The cases that the pipeline's tests answer as well (tests/test_limits.py), and its answers for the poses of the
-// reference data (ADR 18). The tests skip without the built files.
 interface Case {
   name: string;
   angles: Angles;
@@ -20,7 +18,6 @@ const bodies: [string, Meta | null][] = [
   ["male", meta],
   ["female", built("unreleased/dist-female/human-muscle-rig.female.json")],
 ];
-/** A breach as the cases name it: a rule, or the two shapes. */
 const named = ({ rule, of }: Breach) => (rule === "contact" ? [rule, ...of].join(" ") : rule);
 
 for (const [body, meta] of bodies) {
@@ -49,7 +46,7 @@ for (const [body, meta] of bodies) {
       const start = { thigh_r: { flexion: 100 } };
       const inside = { thigh_r: { flexion: 130 }, shin_r: { flexion: 5 } };
       expect(together.toward(start, inside)).toBe(inside);
-      const { thigh_r } = together.toward(start, { thigh_r: { flexion: 150 } }); // the knee straight: 140
+      const { thigh_r } = together.toward(start, { thigh_r: { flexion: 150 } });
       expect(thigh_r.flexion).toBeGreaterThan(139.9);
       expect(thigh_r.flexion).toBeLessThanOrEqual(140 + 1e-6);
     });
@@ -83,7 +80,7 @@ for (const [body, meta] of bodies) {
           expect(past, `${dof} ${value}`).not.toContain("arm_turn");
         }
       }
-      expect(turned("upper_arm_r", "abduction", 90)).toBe(0); // no more than it has to
+      expect(turned("upper_arm_r", "abduction", 90)).toBe(0);
     });
 
     it("lets a forearm slide along the body and never go deeper into it", () => {
@@ -91,7 +88,7 @@ for (const [body, meta] of bodies) {
       const yielding = ["flexion", "abduction"].map((dof) => ({ joint: "upper_arm_r", dof }));
       expect(together.outside(start)).toEqual([]);
       const pressed = copyAngles(start);
-      pressed.upper_arm_r.abduction = -20; // the forearm into the belly
+      pressed.upper_arm_r.abduction = -20;
       expect(together.outside(pressed).some((b) => b.rule === "contact")).toBe(true);
       const slid = together.yielded(start, pressed, yielding);
       expect(together.outside(slid)).toEqual([]);
@@ -99,7 +96,7 @@ for (const [body, meta] of bodies) {
     });
 
     it("lets a pose that lies outside only come back", () => {
-      const angles = { thigh_l: { flexion: -45 } }; // the hip alone goes back 30
+      const angles = { thigh_l: { flexion: -45 } };
       expect(together.outside(angles)).toEqual([
         { rule: "hip_extension", of: ["thigh_l.flexion"], by: expect.closeTo(15) },
       ]);
@@ -121,7 +118,7 @@ describe.skipIf(!ports?.limits)("the pipeline's answers for the poses of the ref
   it.each(Object.keys(ports.limits.poses))("%s lies outside of the same, by as much", (name) => {
     for (const level of ["limit", "easy"] as const) {
       const given = ports.limits!.poses[name][level] ?? [];
-      if (level === "easy" && !given.length) continue; // the file says it of some poses
+      if (level === "easy" && !given.length) continue;
       const found = together.outside(ports.poses[name].angles, level);
       const strong = (breaches: Breach[]) => breaches.filter((b) => b.by > 1e-4).map((b) => [b.rule, ...b.of]);
       expect(strong(found)).toEqual(strong(given));

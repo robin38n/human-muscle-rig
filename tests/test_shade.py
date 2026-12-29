@@ -5,19 +5,15 @@ from scipy.spatial import cKDTree
 from pipeline import lattice, meshops, model, rays, shade
 from tests.shapes import box
 
-# share of a sheet's faces seen at rest and more than AWAY from another structure seen that its border line darkens
-# by more than DARK (ADR 23); with the lattice's lines through the sheet, before the lines were kept to the outside,
-# 17.8 % and 4.5 %
 SHEETS = {"iliotibial_tract": 0.06, "thoracolumbar_fascia": 0.055}
 AWAY = 0.01
 DARK = 0.25
 
 
 def _fine(V, F, rounds=4):
-    """The mesh with every triangle split into four, `rounds` times."""
     V, F = np.asarray(V, np.float64), np.asarray(F, np.int64)
     for _ in range(rounds):
-        mid = (V[F] + V[np.roll(F, -1, axis=1)]) / 2  # the midpoint of each face's edge from each corner
+        mid = (V[F] + V[np.roll(F, -1, axis=1)]) / 2
         V = np.concatenate([V, mid.reshape(-1, 3)])
         V, inverse = np.unique(np.round(V, 9), axis=0, return_inverse=True)
         n = len(inverse) - len(F) * 3
@@ -37,10 +33,9 @@ def _merged(*parts):
 
 def test_hidden_by_a_sheet_over_it_and_inside_another():
     block = box((-0.05, -0.05, -0.05), (0.05, 0.05, 0.0))
-    sheet = box((-0.03, -0.03, 0.002), (0.03, 0.03, 0.005))  # 2 mm over the block's top
-    inner = box((-0.01, -0.01, -0.012), (0.01, 0.01, -0.008))  # inside the block, 8 mm under its top
+    sheet = box((-0.03, -0.03, 0.002), (0.03, 0.03, 0.005))
+    inner = box((-0.01, -0.01, -0.012), (0.01, 0.01, -0.008))
     V, F, code = _merged(block, sheet, inner)
-    # the block's top under the sheet and beside it, the sheet's top, the inner box's top inside the block
     points = np.array([[0.0, 0.0, 0.0], [0.045, 0.045, 0.0], [0.0, 0.0, 0.005], [0.0, 0.0, -0.008]])
     normals = np.tile([0.0, 0.0, 1.0], (4, 1))
     own = np.array([0, 0, 1, 2])
@@ -48,27 +43,25 @@ def test_hidden_by_a_sheet_over_it_and_inside_another():
 
 
 def test_lines_kept_near_another_structure_outside():
-    """A line beneath a sheet does not darken the sheet's top; one beside another structure's outside stays."""
     block = _fine(*box((-0.05, -0.05, -0.05), (0.05, 0.05, 0.0)))
     sheet = _fine(*box((-0.03, -0.03, 0.0), (0.03, 0.03, 0.004)))
     V, F, code = _merged(block, sheet)
     N = meshops.vertex_normals(V, F)
-    density = np.zeros((8, 8, 8), np.float32)  # all free: every vertex sees out
+    density = np.zeros((8, 8, 8), np.float32)
     grid = type("Grid", (), {"index": staticmethod(lambda p: np.zeros_like(p))})()
     line = np.ones(len(V))
     kept = shade.seen_lines(V, N, F, code, line, np.ones(len(V), bool), density, grid, np.zeros(len(V), bool))
-    rim = np.abs(V[:, :2]).max(1)  # distance from the middle across, in x or y
+    rim = np.abs(V[:, :2]).max(1)
     sheet_top = (code == 1) & (V[:, 2] == 0.004)
-    assert np.all(kept[sheet_top & (rim < 0.02)] == 0)  # 1 cm and more from the block's top beside the sheet
-    assert np.all(kept[sheet_top & (rim > 0.029)] == 1)  # its edge, beside the block's top
+    assert np.all(kept[sheet_top & (rim < 0.02)] == 0)
+    assert np.all(kept[sheet_top & (rim > 0.029)] == 1)
     block_top = (code == 0) & (V[:, 2] == 0.0)
-    assert np.all(kept[block_top & (rim > 0.031) & (rim < 0.033)] == 1)  # the block's top beside the sheet
-    assert np.all(kept[block_top & (rim < 0.029)] == 1)  # under the sheet: hidden, as it was
-    assert np.all(kept[(code == 0) & (V[:, 2] == -0.05)] == 0)  # the bottom: no other structure near
+    assert np.all(kept[block_top & (rim > 0.031) & (rim < 0.033)] == 1)
+    assert np.all(kept[block_top & (rim < 0.029)] == 1)
+    assert np.all(kept[(code == 0) & (V[:, 2] == -0.05)] == 0)
 
 
 def test_what_a_pose_uncovers_is_lighter_and_nothing_else():
-    """A plate close over a block at rest that a pose takes off it: the block's top under it sees more of the sky."""
     block, plate = (
         _fine(*box((-0.08, 0.0, -0.05), (-0.01, 0.05, 0.05))),
         _fine(*box((-0.08, 0.053, -0.05), (-0.01, 0.06, 0.05))),
@@ -92,8 +85,6 @@ def built(m):
 
 
 def test_no_lines_through_sheets(built):
-    """The iliotibial tract and the thoracolumbar fascia show no lines away from their edges: the lines of the muscles
-    beneath do not reach through them (ADR 23)."""
     m, grid, density = built
     sid = {i.cell: i.structure.id for i in m.instances}
     codes = {s: k for k, s in enumerate(sorted(set(sid.values())))}
@@ -111,7 +102,7 @@ def test_no_lines_through_sheets(built):
     shares = {}
     for name in SHEETS:
         mine = code == codes[name]
-        alone = np.ones(len(V))  # the occlusion alone, without the line
+        alone = np.ones(len(V))
         alone[mine] = shade.occlusion(V[mine], N[mine], density, grid) ** model.AO_GAMMA
         line = np.clip((1 - ao / np.maximum(alone, 1e-9)) / model.BORDER_STRENGTH, 0, 1)
         faces = np.flatnonzero(seen & mine[F[:, 0]])

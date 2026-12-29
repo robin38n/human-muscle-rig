@@ -1,5 +1,3 @@
-"""The map from BodyParts3D 3.0 onto 4.0 (older.py), on small shapes instead of the releases."""
-
 import numpy as np
 
 from pipeline import older
@@ -7,7 +5,6 @@ from tests import shapes
 
 
 def _bone(centre):
-    """A box longer than wide and wider than deep, so that it fits onto itself one way only."""
     half = np.array([0.02, 0.05, 0.035])
     return shapes.box(np.subtract(centre, half), np.add(centre, half))
 

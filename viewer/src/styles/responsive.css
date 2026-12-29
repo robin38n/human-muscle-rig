@@ -1,9 +1,7 @@
-/* A narrow window (and a laptop's at 200 % zoom): the figure on top, the panel below it, each kept tall enough to
-   use; where both do not fit, the page scrolls (WCAG 1.4.4, 1.4.10). */
 @media (max-width: 719px) {
   :root {
     --panel: 0px;
-    --split: max(min(52vh, 100vh - 360px), 240px); /* the figure gives way first, down to 240 px */
+    --split: max(min(52vh, 100vh - 360px), 240px);
     --rest: max(100vh - var(--split), 360px);
   }
   html,
@@ -35,7 +33,6 @@
   }
 }
 
-/* Full screen (Stage.svelte, ui/fullscreen.ts): the stage alone, in the browser's full screen or filling the window */
 html.full,
 html.full body {
   height: 100%;
@@ -59,9 +56,6 @@ main:fullscreen {
   background: var(--stage);
 }
 
-/* Forced colours (a contrast theme): the browser draws every colour from the system's few, and drops shadows and
-   fills. What is chosen, on, held or highlighted is drawn in the system's highlight, controls drawn by hand go back to
-   the native ones or get an edge, and the colours that mean something on the figure keep their own. */
 @media (forced-colors: active) {
   .keys-help,
   .about,
@@ -144,7 +138,6 @@ main:fullscreen {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
-  /* colours that mean something on the figure: the handles, the swatches and ramps of In use and Stretched */
   .overlay,
   .rail .swatch,
   .stage-foot .legend .ramp {
@@ -152,7 +145,6 @@ main:fullscreen {
   }
 }
 
-/* ---- the stage as one control (3.8-V8b): its ring inside its edge, its help and live region read but not shown */
 #view:focus-visible {
   outline-offset: -2px;
 }

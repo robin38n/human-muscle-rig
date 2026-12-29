@@ -9,7 +9,6 @@ H = 0.002
 
 
 def pieces(seed, share=0.3):
-    """A solid in many pieces, with holes and hollows, that touches the rim of its lattice."""
     field = ndimage.gaussian_filter(np.random.default_rng(seed).normal(size=(23, 31, 40)), 2.0)
     return field > np.quantile(field, 1 - share)
 
@@ -51,15 +50,15 @@ def test_grids_share_one_lattice():
 @pytest.mark.parametrize(("seed", "share"), [(0, 0.3), (2, 0.02), (3, 0.9)])
 def test_distances_and_nearest_voxels_are_those_of_scipy_to_the_last_bit(monkeypatch, seed, share):
     monkeypatch.setattr(parallel, "jobs", lambda: 3)
-    monkeypatch.setattr(voxel, "BLOCK", 3000)  # so that the work is divided
+    monkeypatch.setattr(voxel, "BLOCK", 3000)
     solid = pieces(seed, share)
     expected, nearest = ndimage.distance_transform_edt(~solid, return_indices=True)
     assert np.array_equal(voxel.distance(solid), expected)
-    near, close = voxel.distance(solid, 4), expected <= 4  # further off only that it is more
+    near, close = voxel.distance(solid, 4), expected <= 4
     assert np.array_equal(near[close], expected[close]) and (near[~close] > 4).all()
-    for radius in (0.0021, 0.004, 0.0075):  # the second is two voxels: those right on it count
+    for radius in (0.0021, 0.004, 0.0075):
         assert np.array_equal(voxel.within(solid, radius, H), expected * H <= radius)
-    at = np.argwhere(np.ones(solid.shape, bool))  # of several as near scipy names one: the same
+    at = np.argwhere(np.ones(solid.shape, bool))
     assert np.array_equal(voxel.Nearest(solid)(at), nearest.reshape(3, -1).T)
 
 
@@ -78,7 +77,7 @@ def test_what_is_worked_out_in_slabs_is_what_scipy_gives_for_the_whole(monkeypat
 
 def test_a_field_cut_off_where_it_is_felt_no_more_has_the_same_surface():
     at = np.stack(np.meshgrid(*3 * [np.arange(-30, 31)], indexing="ij"))
-    solid = (np.linalg.norm(at, axis=0) < 14) & (np.abs(at[0]) > 1)  # a ball in two halves
+    solid = (np.linalg.norm(at, axis=0) < 14) & (np.abs(at[0]) > 1)
     for sigma in (0.8, 1.2):
         off = voxel.felt(sigma)
         whole, cut = voxel.sdf(solid, H, sigma), voxel.sdf(solid, H, sigma, reach=off, depth=off)
@@ -89,8 +88,8 @@ def test_a_field_cut_off_where_it_is_felt_no_more_has_the_same_surface():
 
 def test_surface_voxels_cover_a_sheet_thinner_than_a_voxel():
     h = 0.01
-    V, F = box((-0.1, -0.1, 0.0211), (0.1, 0.1, 0.0239))  # 2.8 mm thick, between two layers of voxel centres
+    V, F = box((-0.1, -0.1, 0.0211), (0.1, 0.1, 0.0239))
     grid = voxel.Grid.around(V.min(0), V.max(0), h)
     assert not voxel.voxelize(V, F, grid).any()
     sheet = voxel.surface(V, F, grid)
-    assert sheet.any(axis=2)[5:-5, 5:-5].all()  # no hole anywhere under the sheet
+    assert sheet.any(axis=2)[5:-5, 5:-5].all()

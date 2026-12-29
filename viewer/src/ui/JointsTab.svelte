@@ -1,6 +1,5 @@
 <script lang="ts" module>
   import { fromAction } from "svelte/attachments";
-  // which groups of the joint panel are open: kept for every joint, and over a visit to another tab
   const open = $state({ rotations: true, position: true, holds: false });
 </script>
 
@@ -36,8 +35,6 @@
 
   const toggle = (h: Handle) => (viewer.handle = viewer.handle === h.id ? null : h.id);
 
-  // where the own pose starts: the starting points, then every pose under where it comes from (the open file, each
-  // file of the library, the examples)
   const starts = $derived(STARTS.filter((name) => viewer.figure.poses[name]));
   const origins = $derived(viewer.figure.motion.origins.filter((o) => o.poses.length));
   const from = $derived(viewer.figure.useFrom);
@@ -49,9 +46,8 @@
         : t(lang, "startNone"),
   );
 
-  let problem = $state(""); // why the last file chosen could not be opened, or the last start placed
+  let problem = $state("");
 
-  // a pose to start from, by key: one of the library or the open file that cannot be placed says why
   function start(key: string) {
     viewer.startFrom(key);
     const why = viewer.figure.failed.poses[key];
@@ -63,8 +59,6 @@
     say(t(lang, "saySaved", { name }));
   }
 
-  // A joint moved on the figure is about where it goes, so its position comes into view; another joint
-  // starts at the top of its panel.
   let inspector: HTMLElement | undefined = $state();
   let position: HTMLElement | undefined = $state();
   let shown: string | null = null;
@@ -77,9 +71,7 @@
   });
 </script>
 
-<!-- a phone shows the list or the chosen joint -->
 <div class="scroll fit" hidden={phone.on && handle !== undefined}>
-  <!-- where the pose comes from and goes to: a pose to start from, the motion file -->
   <section class="source">
     <div class="setting-row">
       <span>{t(lang, "startFrom")}</span>
@@ -136,7 +128,6 @@
     </div>
   </section>
   <p class="hint">{t(lang, "editHint")}</p>
-  <!-- beside the chosen joint's sliders, else here -->
   {#if !handle}<Outside {viewer} />{/if}
   {#if viewer.figure.own.holds}
     <div class="held">
@@ -151,7 +142,6 @@
     </div>
   {/if}
 
-  <!-- the legend of the handle colours, and the way to a joint without aiming at its handle -->
   <ul class="legend">
     {#each rows as row (row.part)}
       {const sides = $derived([row.right, row.left].filter((h) => h !== undefined))}
@@ -163,7 +153,6 @@
             {partName(lang, row.part)}
           </button>
         {:else}
-          <!-- the name takes the right side first, then the other one -->
           <button
             class="row-main"
             tabindex="-1"
@@ -203,7 +192,6 @@
     <textarea class="code" readonly rows="8">{fallback}</textarea>
   {/if}
 </div>
-<!-- below the list and always in view, so the sliders are at hand whichever joint is picked -->
 <section class="inspector" bind:this={inspector} onscroll={(e) => (scrolled = e.currentTarget.scrollTop > 0)}>
   {#if handle}
     <header class={{ over: scrolled }}>

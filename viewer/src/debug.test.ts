@@ -54,7 +54,7 @@ describe("debug state", () => {
       palm_r: { kind: "line", prop: "bar", point: [0, 2.3, 0], axis: [1, 0, 0] },
       palm_l: { kind: "point", prop: "bar", point: [0.15, 2.3, 0] },
       fist_r: { kind: "point", prop: "ring", point: [0.4, 1.3, -0.2], tilt: 15 },
-      hand_r: { kind: "point", point: [0.3, 1, 0.2] }, // a pin kept at its place
+      hand_r: { kind: "point", point: [0.3, 1, 0.2] },
     };
     const kept = { setup: "wall", hold, props, reach: ["thigh_r", "thigh_l"] };
     expect(poseSpec("my_pose", { thigh_r: { flexion: 45 } }, kept)).toBe(

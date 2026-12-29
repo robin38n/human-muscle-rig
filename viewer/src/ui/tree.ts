@@ -1,24 +1,16 @@
 import type { Action } from "svelte/action";
 
-// The keys of a list of rows that fold (the APG tree view): one stop for Tab, Up and Down move, Right and Left open and
-// close a row that holds others or go to its first row and back to its parent, Home and End, PageUp and PageDown by ten,
-// and typed letters go to the next name that starts with them. A row may end in buttons of its own (cells): Right goes
-// into them, Left back out.
-
-/** A row as the keys see it. */
 export interface Row {
-  level: number; // 1 at the top
-  open?: boolean; // a row that holds others: whether they show; undefined for one that holds none
-  acts?: boolean; // Enter and Space do its action, not open or close it (a row that holds others and acts)
-  name: string; // what typed letters match
+  level: number;
+  open?: boolean;
+  acts?: boolean;
+  name: string;
 }
 
-/** What a key asks for: focus on a row, a row opened or closed, a row's action; null for nothing. */
 export type Move = { focus: number } | { fold: number; open: boolean } | { activate: number } | null;
 
 const PAGE = 10;
 
-/** The move a key asks for in `rows` (the rows that show, in order) from row `at`. */
 export function treeMove(rows: Row[], at: number, key: string): Move {
   const row = rows[at];
   if (!row) return rows.length ? { focus: 0 } : null;
@@ -51,10 +43,6 @@ export function treeMove(rows: Row[], at: number, key: string): Move {
   return null;
 }
 
-/**
- * The row typed letters go to: the next one after `at` whose name starts with them, round the end; the same letter
- * typed again goes on to the next row that starts with it.
- */
 export function typeAhead(rows: Row[], at: number, typed: string): number | null {
   const text = typed.toLowerCase();
   const again = [...text].every((c) => c === text[0]);
@@ -68,35 +56,22 @@ export function typeAhead(rows: Row[], at: number, typed: string): number | null
 }
 
 interface TreeOptions {
-  /** Focus moved to a row by a key: `id` is its `data-id`. */
   onfocus?: (id: string, row: HTMLElement) => void;
-  /** Enter or Space on a row whose action that is, or a click on it. */
   onactivate?: (id: string, row: HTMLElement) => void;
-  /** A row that holds others opened or closed. */
   onfold?: (id: string, open: boolean) => void;
-  /** "/" pressed on a row: the list's filter takes focus. */
   onfilter?: () => void;
-  /** A digit that no name starts with: the figure shows a side by it. */
   ondigit?: (e: KeyboardEvent) => void;
-  /** The menu of a row asked for, by the right button or a key, at a place on it; whether it has one. */
   onmenu?: (row: HTMLElement, at: { x: number; y: number }) => boolean;
 }
 
-const TYPED_FOR = 600; // ms a typed letter waits for the next one of the same name
+const TYPED_FOR = 600;
 
-/**
- * Svelte action for a `role="tree"` element whose rows are `role="treeitem"` elements with a `data-id` and an
- * `aria-level` (else their nesting gives it); a row that holds others carries `aria-expanded` (and `data-acts` where Enter does its action), a click on its `data-fold`
- * part opens or closes it, and buttons beside it whose `data-cell` is its `data-id` are reached with Right. The action keeps one row in
- * the Tab order: the one last focused while focus is in the tree, else the selected one, else the first.
- */
 export const tree: Action<HTMLElement, TreeOptions> = (node, initial) => {
   let options = initial ?? {};
   let current: HTMLElement | null = null;
   let typed = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  // the rows that show: those of a row that is closed are not drawn
   const rows = () => [...node.querySelectorAll<HTMLElement>('[role="treeitem"]')];
   const rowOf = (el: EventTarget | null) =>
     el instanceof Element ? el.closest<HTMLElement>('[role="treeitem"]') : null;
@@ -127,7 +102,6 @@ export const tree: Action<HTMLElement, TreeOptions> = (node, initial) => {
     );
   const rowOfCell = (cell: HTMLElement) => rows().find((r) => r.dataset.id === cell.dataset.cell) ?? null;
 
-  // exactly one row takes Tab
   function settle() {
     const all = rows();
     const within = node.contains(document.activeElement);
@@ -154,7 +128,6 @@ export const tree: Action<HTMLElement, TreeOptions> = (node, initial) => {
 
   function keydown(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    // in a row's buttons: Left and Right go along them and out, Up and Down to the row above or below
     const cell = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>("[data-cell]") : null;
     const row = cell ? rowOfCell(cell) : rowOf(e.target);
     if (!row || !node.contains(row)) return;
@@ -238,7 +211,7 @@ export const tree: Action<HTMLElement, TreeOptions> = (node, initial) => {
     const row = rowOf(e.target);
     if (!row || !node.contains(row)) return;
     const { left, top, right, bottom } = row.getBoundingClientRect();
-    const on = (v: number, from: number, to: number) => Math.max(from, Math.min(v, to)); // a key's place may be off it
+    const on = (v: number, from: number, to: number) => Math.max(from, Math.min(v, to));
     const at = { x: on(e.clientX, left, right), y: on(e.clientY, top, bottom) };
     if (options.onmenu?.(row, at)) e.preventDefault();
   }
@@ -280,10 +253,8 @@ export const tree: Action<HTMLElement, TreeOptions> = (node, initial) => {
   };
 };
 
-/** An id for the DOM from any key: what `aria-owns` and `aria-describedby` can name. */
 export const domId = (key: string) => "t-" + key.replace(/[^\w-]/g, "-");
 
-/** Focus the row of a tree that takes Tab. */
 export function focusTree(node: HTMLElement | null | undefined) {
   node?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus();
 }

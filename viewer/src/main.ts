@@ -9,12 +9,11 @@ import { fill } from "./ui/progress";
 import Skip from "./ui/Skip.svelte";
 import "./app.css";
 
-const MODEL = "./model/"; // filled by tools/viewer-assets.mjs
+const MODEL = "./model/";
 const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
-const target = document.querySelector<HTMLElement>("#app")!; // the panel
-const stage = canvas.parentElement!; // <main>: the figure and what is drawn over it
+const target = document.querySelector<HTMLElement>("#app")!;
+const stage = canvas.parentElement!;
 
-// The interface appears in its own typeface at once: fetch it while the model loads, but never wait long.
 const FACES = ["400", "500", "600", "italic 400"].map((face) => `${face} 13px "IBM Plex Sans"`);
 const fonts = Promise.race([
   Promise.allSettled(FACES.map((face) => document.fonts.load(face))),
@@ -22,7 +21,7 @@ const fonts = Promise.race([
 ]);
 
 const loaded = () => document.querySelector("#boot")?.remove();
-const waits = document.querySelector<HTMLElement>("#boot .load-track")!; // the bar of index.html
+const waits = document.querySelector<HTMLElement>("#boot .load-track")!;
 watchPhone();
 
 async function init() {
@@ -33,7 +32,7 @@ async function init() {
   mount(Stage, { target: stage, props: { viewer } });
   mount(App, { target, props: { viewer } });
   Object.assign(window.hmr, createApi(viewer));
-  await viewer.figure.complete(); // the tools ask for any of it
+  await viewer.figure.complete();
   for (const [part, { problem }] of Object.entries(viewer.figure.missing)) console.error(`${part}: ${problem}`);
 }
 

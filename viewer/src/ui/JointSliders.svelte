@@ -4,8 +4,6 @@
   import type { Viewer } from "../state.svelte";
   import SliderRow from "./SliderRow.svelte";
 
-  // A slider per rotation of the joint within its limits, for what dragging cannot express. Its track fades where the
-  // other rotations and the body leave no way (engine/limits.ts).
   let { viewer, handle }: { viewer: Viewer; handle: Handle } = $props();
   const lang = $derived(viewer.lang);
   const { rig, own } = $derived(viewer.figure);

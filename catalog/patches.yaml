@@ -1,32 +1,9 @@
-# Show-through patches (ADR 62): where a deep structure lies under the surface of another, the
-# covering faces take a cell of their own, so that the deep structure's highlight shows there. A role does not: the
-# viewer makes the coverings glass (ADR 62).
-#
-# deep      structures shown through the coverings.
-# depth_mm  how far below a covering face a ray along its inward normal may reach them, before any bone or the
-#           muscles between the ribs.
-# variants  models the entry is cut into: full, lite.
-# covering  structures whose faces carry the patch, each with its cell and, where it differs from the entry's, its
-#           own variants. Cells are append-only like the structure cells: never renumber or reuse. The right side
-#           takes cell, the left cell + 1, in the covering structure's layer range (free at the start: muscles
-#           334-383, connective 398-479).
-#
-# An entry's region on a covering is where its reach, averaged over the covering's faces (patches.SMOOTH), is at
-# least half; spots under patches.MIN_AREA take the cell around them (ADR 19). Where the regions of two entries
-# meet on a covering, its faces take a shared cell if an entry `joins` the two there (named by their first deep
-# structure; deep, depth and variants are theirs), else the first entry in the file. A pair the rays find but this
-# file does not list is not drawn; patches.unlisted names it. Left out on purpose: subscapularis (it would show off its
-# place), the deep muscles of the forearm (their groups light up anyway), quadratus lumborum, popliteus.
-
 patches:
   - deep: [iliacus, psoas_major]
     depth_mm: 90
     variants: [full, lite]
     covering:
       - {structure: sartorius, cell: 336}
-      # not the external oblique (its cell 334 retired): all of it shared with the obliques beneath it (cell 378)
-      # not the rectus femoris (its cell 338 retired): 4 cm² in two spots on the full model, under the
-      # size of a region (ADR 19)
   - deep: [vastus_intermedius]
     depth_mm: 40
     variants: [full, lite]
@@ -34,15 +11,12 @@ patches:
       - {structure: rectus_femoris, cell: 340}
       - {structure: vastus_lateralis, cell: 342}
       - {structure: vastus_medialis, cell: 344}
-      # not the iliotibial tract (its cell 398 retired): a fascia without a role of its own, it showed the
-      # deep muscle's role as islands in its band (ADR 13.5)
   - deep: [gluteus_minimus]
     depth_mm: 40
     variants: [full, lite]
     covering:
       - {structure: gluteus_medius, cell: 346}
-      - {structure: gluteus_maximus, cell: 348, variants: [lite]}  # the full model has no such face
-      # not the iliotibial tract (its cell 400 retired), as for vastus intermedius above
+      - {structure: gluteus_maximus, cell: 348, variants: [lite]}
   - deep: [piriformis, deep_hip_rotators]
     depth_mm: 60
     variants: [full, lite]
@@ -53,13 +27,12 @@ patches:
     variants: [full, lite]
     covering:
       - {structure: adductor_longus, cell: 352}
-      - {structure: pectineus, cell: 354, variants: [lite]}  # the full model: 5 cm², under the size of a region
+      - {structure: pectineus, cell: 354, variants: [lite]}
   - deep: [rhomboids]
     depth_mm: 40
     variants: [full, lite]
     covering:
       - {structure: trapezius_middle, cell: 356}
-      # trapezius lower: all of it shared with the erector spinae (cell 380; its own cell 358 retired)
   - deep: [supraspinatus]
     depth_mm: 40
     variants: [full, lite]
@@ -82,7 +55,6 @@ patches:
     variants: [full, lite]
     covering:
       - {structure: trapezius_upper, cell: 370}
-  # after rhomboids and splenius, which lie on it: the first entry wins
   - deep: [erector_spinae, deep_spinal_muscles]
     depth_mm: 40
     variants: [full, lite]
@@ -91,7 +63,6 @@ patches:
       - {structure: trapezius_lower, cell: 374}
       - {structure: trapezius_upper, cell: 376}
       - {structure: thoracolumbar_fascia, cell: 402}
-  # shared cells: with the first entry alone winning, the deep muscle of the second showed a hole there
   - joins: [iliacus, internal_oblique]
     covering:
       - {structure: external_oblique, cell: 378}

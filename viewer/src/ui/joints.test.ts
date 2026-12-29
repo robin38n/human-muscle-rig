@@ -50,8 +50,8 @@ describe("the words for a position", () => {
 
   it("offers the way back only where the position reads differently", () => {
     expect(moved(1.16, 0.889)).toBe(true);
-    expect(moved(0.887, 0.889)).toBe(false); // the same centimetre
-    expect(moved(0.8853, 0.8846)).toBe(false); // put back; the centimetre rounds the other way
+    expect(moved(0.887, 0.889)).toBe(false);
+    expect(moved(0.8853, 0.8846)).toBe(false);
     expect(moved(0.896, 0.889)).toBe(true);
     expect(moved(-0.178, 0.178)).toBe(true);
   });

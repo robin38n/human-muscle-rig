@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FullScreen, type Screen } from "./fullscreen";
 
-// A document whose browser grants full screen, refuses it or has none.
 function browser(answer: "grant" | "refuse" | "none") {
   let element: Element | null = null;
   const asked: string[] = [];
@@ -36,7 +35,7 @@ describe("full screen", () => {
     const { full, changes, asked } = make("grant");
     await full.enter();
     expect([full.on, full.way]).toEqual([true, "browser"]);
-    await full.enter(); // already in it
+    await full.enter();
     await full.toggle();
     expect([full.on, full.way]).toEqual([false, null]);
     expect(asked).toEqual(["request", "exit"]);
@@ -51,7 +50,7 @@ describe("full screen", () => {
       expect(asked).toEqual(answer === "none" ? [] : ["request"]);
       await full.leave();
       expect(full.on).toBe(false);
-      expect(asked).not.toContain("exit"); // nothing of the browser's to leave
+      expect(asked).not.toContain("exit");
       expect(changes).toEqual([true, false]);
     }
   });
@@ -59,7 +58,7 @@ describe("full screen", () => {
   it("ends when the browser leaves its full screen by its own ways, and only then", async () => {
     const { full, changes, leaveByEscape } = make("grant");
     await full.enter();
-    full.changed(); // the change that entered it
+    full.changed();
     expect(full.on).toBe(true);
     leaveByEscape();
     full.changed();
@@ -68,7 +67,7 @@ describe("full screen", () => {
 
     const filled = make("none");
     await filled.full.enter();
-    filled.full.changed(); // the browser's changes leave the window's alone
+    filled.full.changed();
     expect(filled.full.way).toBe("window");
   });
 

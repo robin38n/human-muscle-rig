@@ -1,102 +1,92 @@
-// Reference data for ports in Swift: the types of docs/INTEGRATION.md ("Testing a port") that read
-// human-muscle-rig.ports.json with a plain JSONDecoder, and check 15, which reads the file with them. Every line of the
-// document's Swift there is in this file (tests/test_docs_refs.py). MotionFile, HoldTarget and TimedHold are Motion.swift's.
 import Foundation
 import simd
 
-// MARK: the recipe
-
-/// Reference data for ports of the pose rules (`files.ports` of the metadata): a motion file and what the pipeline
-/// makes of it, step by step.
 struct PortsFile: Codable {
-    var motion: MotionFile         // the input: poses and clips that use every rule
+    var motion: MotionFile
     var surfaces: PortSurfaces
-    var poses: [String: PortPose]  // by pose of `motion`
-    var clips: [String: PortClip]  // by clip of `motion`
-    var limits: PortLimits         // what its poses lie outside of ("Limits of a pose")
+    var poses: [String: PortPose]
+    var clips: [String: PortClip]
+    var limits: PortLimits
 }
 
 struct PortSurfaces: Codable {
-    var vertices: [String: Int]  // by layer: its first vertices in the GLB, those before the patches' copies
-    var floorStep: Int           // the floor rule takes every floorStep-th of them, from the first
-    var points: [String: Int]    // how many points the floor rule ("floor") and each anchor resting with a surface take
+    var vertices: [String: Int]
+    var floorStep: Int
+    var points: [String: Int]
 }
 
 struct PortPose: Codable {
-    var angles: [String: [String: Double]]  // by joint: twins, chains and base spelled out
-    var solved: [String: [Float]]           // local rotations after the solve; a joint not listed stays at rest
-    var turn: [Float]                       // the placement's turn, on top of the root's rotation
-    var rotations: [String: [Float]]        // the result, as `poses` of the metadata: turned, the limbs that reach bent
+    var angles: [String: [String: Double]]
+    var solved: [String: [Float]]
+    var turn: [Float]
+    var rotations: [String: [Float]]
     var rootTranslation: [Float]
     var setup: String?
-    var hold: [String: HoldTarget]?         // as in the metadata
-    var rings: [String: PortRing]?          // by ring of the setup: its nodes as drawn ("Equipment")
-    var bands: [String: PortBand]?          // by band of the setup: its ends and radius as drawn ("Equipment")
+    var hold: [String: HoldTarget]?
+    var rings: [String: PortRing]?
+    var bands: [String: PortBand]?
 }
 
 struct PortRing: Codable {
     struct Part: Codable {
-        var translation: [Float]?  // from the ring's node, at the prop's `at`; the strap's is none
-        var rotation: [Float]      // x, y, z, w
-        var stretch: Double?       // the strap's along its length
+        var translation: [Float]?
+        var rotation: [Float]
+        var stretch: Double?
     }
     var ring: Part
     var strap: Part
 }
 
 struct PortBand: Codable {
-    var from: [Float]    // its `at`
-    var to: [Float]      // its anchor's point
-    var radius: Float    // thinned as it stretches
+    var from: [Float]
+    var to: [Float]
+    var radius: Float
 }
 
 struct PortClip: Codable {
     var fps: Int
     var frames: Int
-    var lift: [Double]                  // metres above the floor, of each frame (lift and hop)
-    var sampled: [String: [[Float]]]    // by joint, each frame as sampled from the keys
+    var lift: [Double]
+    var sampled: [String: [[Float]]]
     var setup: String?
     var holds: [TimedHold]?
     var reach: [TimedReach]?
-    var plumb: [TimedPlumb]?            // the keys that stop, where gravity places some
-    var turns: [[Float]]                // of each frame
-    var rotations: [String: [[Float]]]  // by joint, each frame placed
-    var rootTranslation: [[Float]]      // of each frame
+    var plumb: [TimedPlumb]?
+    var turns: [[Float]]
+    var rotations: [String: [[Float]]]
+    var rootTranslation: [[Float]]
 }
 
 struct TimedReach: Codable {
     var time: Double
-    var reach: [String]  // thigh and upper arm joints of the limbs that reach, from `time` on
+    var reach: [String]
 }
 
 struct PortLimits: Codable {
-    var poses: [String: [String: [PortBreach]]]  // by pose of `motion` and level (`limit`, `easy`): what it lies outside of
+    var poses: [String: [String: [PortBreach]]]
     var room: [PortRoom]
 }
 
 struct PortBreach: Codable {
-    var rule: String  // the name of a rule, "range" or "contact"
-    var of: [String]  // the rotations it is about, or the two shapes
-    var by: Double    // how far outside: degrees, for shapes metres
+    var rule: String
+    var of: [String]
+    var by: Double
 }
 
 struct PortRoom: Codable {
     var pose: String
     var joint: String
     var rotation: String
-    var limit: [Double]  // the lowest and the highest angle with the others as the pose has them
+    var limit: [Double]
     var easy: [Double]
 }
 
 struct TimedPlumb: Codable {
     var time: Double
-    var plumb: Bool      // whether gravity places the key that stops at `time`
+    var plumb: Bool
 }
 
-// MARK: check 15
-
 extension Checker {
-    /// The rings of a case drawn by Rings.swift from the case's rotations, against the reference (1e-4).
     func ringsMet(_ rings: [String: PortRing], props: [Metadata.Setup.Prop], case values: PortPose, label: String) -> [String] {
         let local = jointTransforms(of: BakedPose(rotations: values.rotations, rootTranslation: values.rootTranslation),
                                     joints: meta.joints.map(\.name), rest: scene.restTransforms)
@@ -104,7 +94,6 @@ extension Checker {
         var failures: [String] = []
         for (id, reference) in rings {
             guard let parts = drawn[id] else { failures.append("\(label): no ring \(id)"); continue }
-            // half the turn between them by their distance: next to 1 a Float's acos knows no angle under 5e-4
             let turned = { (q: simd_quatf, r: [Float]) in
                 let apart = min(simd_length(q.vector - SIMD4<Float>(r)), simd_length(q.vector + SIMD4<Float>(r)))
                 return 2 * asin(min(1, apart / 2))
@@ -119,7 +108,6 @@ extension Checker {
 }
 
 extension Checker {
-    /// The bands of a case drawn by Rings.swift from the case's rotations, against the reference (1e-4).
     func bandsMet(_ bands: [String: PortBand], props: [Metadata.Setup.Prop], case values: PortPose, label: String) -> [String] {
         let local = jointTransforms(of: BakedPose(rotations: values.rotations, rootTranslation: values.rootTranslation),
                                     joints: meta.joints.map(\.name), rest: scene.restTransforms)
@@ -137,23 +125,20 @@ extension Checker {
     }
 }
 
-/// `files.ports` of the metadata, which Contract.swift's types leave out.
 struct PortsMetadata: Decodable {
     struct Files: Decodable { let ports: String }
     let files: Files
 }
 
-/// The equipment of the reference data's motion file, some of it made up for it, in the metadata's types.
 struct PortsEquipment: Decodable {
     struct Setup: Decodable { let props: [Metadata.Setup.Prop] }
     struct Motion: Decodable { let setups: [String: Setup] }
     let motion: Motion
 }
 
-/// The reference data, read as the recipe reads it; `folder` holds the metadata.
 struct PortsInput {
     let ports: PortsFile
-    let props: [String: [Metadata.Setup.Prop]]  // by setup of its motion file
+    let props: [String: [Metadata.Setup.Prop]]
 
     init(folder: URL, metadataPath: String) throws {
         let meta = try loadJSON(PortsMetadata.self, metadataPath)
@@ -165,9 +150,6 @@ struct PortsInput {
 }
 
 extension Checker {
-    /// Check 15: the reference data for ports decodes with the recipe's types and names what the metadata has: a case
-    /// for every pose and clip of its motion file, joints and rotations of `joints[].dof`, unit rotations, a value for
-    /// every frame, the metadata's anchors and layers.
     func portsFile(_ input: Result<PortsInput, Error>) -> CheckResult {
         let name = "15 reference data for ports decodes with Codable and names the metadata's joints"
         let read: PortsInput

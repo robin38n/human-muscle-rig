@@ -1,5 +1,3 @@
-"""The lines along which the muscles pull (pulls.py) on the skeletons of both bodies."""
-
 import json
 import pickle
 import types
@@ -18,7 +16,6 @@ LINES = tables.read(lines.TABLE)["muscles"]
 
 @pytest.fixture(scope="module", params=BODIES)
 def body(request):
-    """A body's skeleton, its Pulls and a few poses that bend every joint as far as it goes easily."""
     path = build_of(request.param) / "model.pkl"
     if not path.exists():
         pytest.skip(f"build the {request.param} model first")
@@ -41,7 +38,6 @@ def worlds(skeleton, q):
 
 
 def turned(skeleton, q, joint, axis, angle):
-    """The pose q with a joint turned on about an axis of its parent; what goes a share of its way goes with it."""
     out = q.copy()
     out[joint] = pose.qmul(pose.quat(axis, np.degrees(angle)), q[joint])
     for k, between in enumerate(skeleton.eases.get(joint, ()), start=1):
@@ -67,7 +63,6 @@ def test_a_lever_arm_is_how_far_the_line_shortens_as_the_joint_turns(body):
 
 
 def test_the_collarbone_follows_the_blade_in_its_lever_arms(body):
-    """A turn of the blade alone, with the collarbone turned on to where the two meet."""
     pull, sk, step = body.pull, body.skeleton, 1e-5
     q = body.poses[0]
     world = worlds(sk, q)
@@ -91,7 +86,6 @@ def test_the_collarbone_follows_the_blade_in_its_lever_arms(body):
             turn = pose.quat(across / size, np.degrees(np.arctan2(size, along @ there)))
             moved[collar, :3, :3] = pose.qmat(turn) @ world[collar, :3, :3]
             found.append(pull.lengths(moved))
-        # what winds round a joint goes with half its turn: the lines that pass the blade keep their side in this pose
         assert np.allclose(arms[i], (found[1] - found[0]) / (2 * step), atol=2e-4), what
 
 
@@ -103,15 +97,12 @@ def test_the_left_side_pulls_in_a_pose_as_the_right_one_does_in_its_mirror_image
         assert np.allclose(pull.lengths(here)[right], pull.lengths(there)[left], atol=1e-9)
         a, b = pull.arms(here, *pull.axes(here)), pull.arms(there, *pull.axes(there))
         for (part, side, what), i in pull.at.items():
-            if (
-                side == "r"
-            ):  # the twin of a turn about y or z of the parent runs the other way round, a slide along x too
+            if side == "r":
                 other = b[pull.at[part, "l", what]]
                 assert np.allclose(np.abs(a[i][right]), np.abs(other[left]), atol=1e-9), (part, what)
 
 
 def test_no_line_jumps_as_a_joint_turns_from_end_to_end(body):
-    """No more than 5 mm for each degree, in steps of a degree or less: a lever arm of 29 cm."""
     sk = body.skeleton
     for joint, rotations in limits.spans(sk).items():
         for rotation, ends in rotations.items():
@@ -152,14 +143,11 @@ def test_another_body_has_its_places_where_its_tissue_went_and_winds_round_what_
                 assert b.around[bone][0] == pytest.approx(given[0] * size)
 
 
-# ---- the check of which way they pull
-
 ELBOW = {"forearm.flexion": (1, None)}
 
 
 @pytest.fixture
 def bending(body, monkeypatch):
-    """The check over the bend of the elbow alone, of these stretch paths, with the brachialis alone said to bend it."""
     spans = {"forearm": limits.spans(body.skeleton)["forearm"]}
     monkeypatch.setattr(lengths.limits, "spans", lambda skeleton: spans)
 
@@ -175,8 +163,6 @@ def drawn(skeleton):
 
 
 def test_a_path_held_where_the_muscle_lies_on_bone_right_above_the_elbow_fails_the_check(body, bending):
-    """The brachialis as it was taken from the mesh (1.2.0): the bend brought the forearm's place behind the last one on
-    the upper arm, so that the muscle that bends the elbow lengthened."""
     ok, detail = bending(drawn(body.skeleton))
     assert ok and detail.startswith("2 directions of 1 paths of the stretch"), detail
     points = [("upper_arm_r", (-0.0335, -0.1019, 0.0066)), ("upper_arm_r", (-0.0532, -0.2714, 0.0031)),
@@ -188,7 +174,6 @@ def test_a_path_held_where_the_muscle_lies_on_bone_right_above_the_elbow_fails_t
 
 
 def test_a_stretch_along_one_edge_of_a_muscle_that_fans_out_fails_the_check(body, monkeypatch):
-    """The subscapularis along its upper part alone, which slackens as the arm goes up while the whole is stretched."""
     sk, table = body.skeleton, lines.load(body.skeleton, {"subscapularis"})
     ok, detail = lengths.check_pulling(body, [], body.motion, stretch._drawn(sk, {"subscapularis"}))
     assert ok, detail
@@ -207,7 +192,7 @@ def test_a_line_whose_length_jumps_and_names_the_table_lacks_fail_the_check(body
     assert not ok and detail.startswith("rig/muscles.yaml does not say what scarf does;")
     smooth, elbow = pulls.Pulls.lengths, body.skeleton.index("forearm_r")
 
-    def stepped(self, worlds):  # 5 % longer at once past 50 degrees of bend
+    def stepped(self, worlds):
         upper, lower = (worlds[..., j, :3, :3] for j in (self.parents[elbow], elbow))
         cosine = (np.trace(np.swapaxes(upper, -1, -2) @ lower, axis1=-2, axis2=-1) - 1) / 2
         far = (cosine < np.cos(np.radians(50)))[..., None] & (self.strand_muscle == "soleus")
@@ -220,21 +205,17 @@ def test_a_line_whose_length_jumps_and_names_the_table_lacks_fail_the_check(body
 
 def test_a_muscle_that_turns_over_is_asked_for_each_way_on_its_side_of_the_angle_and_for_none_near_it():
     angles = np.linspace(-30, 150, 37)
-    turning = 0.02 * np.abs(np.radians(angles - 60))  # bends with 2 cm up to 60 degrees, then straightens with as much
+    turning = 0.02 * np.abs(np.radians(angles - 60))
     assert lengths.against(angles, turning, 1, 60)[0] == pytest.approx(0, abs=1e-12)
     arm, angle = lengths.against(angles, turning, -1, 60)
     assert arm == pytest.approx(0.02) and abs(angle - 60) > lengths.TURNING
     arm, angle = lengths.against(angles, turning, 1, None)
     assert arm == pytest.approx(0.02) and angle > 60
-    late = 0.02 * np.abs(np.radians(angles - 75))  # turns over 15 degrees later than it is said to
+    late = 0.02 * np.abs(np.radians(angles - 75))
     assert lengths.against(angles, late, 1, 60)[0] == pytest.approx(0, abs=1e-12)
 
 
-# ---- what a line winds round, on one hinge
-
-
 def wound(u, v, way, radius=0.02, drum=False, rest=0.0):
-    """(length, how it grows with u, with v, with the side) past one ball or drum."""
     one = pulls.Pulls.__new__(pulls.Pulls)
     one.drum, one.radius = np.array([drum]), np.array([radius])
     past = one._wound(*(np.array([x], float) for x in (u, v, way, rest)))
@@ -242,19 +223,16 @@ def wound(u, v, way, radius=0.02, drum=False, rest=0.0):
 
 
 def at(degrees, distance=0.2):
-    """A point round the x axis, from the front (0) up (90)."""
     return distance * np.array([0.0, np.sin(np.radians(degrees)), np.cos(np.radians(degrees))])
 
 
 def around(angle, radius=0.02, distance=0.2):
-    """The length round something of a radius from one place to another so far round it, both as far from its middle."""
     r = radius * ((radius / distance) ** pulls.NEAR * 2 + 1) ** (-1 / pulls.NEAR)
     return 2 * np.sqrt(distance**2 - r**2) + r * (np.radians(angle) - 2 * np.arccos(r / distance))
 
 
 @pytest.mark.parametrize("drum", [False, True])
 def test_a_line_keeps_to_its_side_also_past_half_a_turn_and_runs_straight_where_it_clears_what_lies_there(drum):
-    """From a place above a hinge to one below it, before it at the front, which opens as the joint bends back."""
     way = {"way": [1.0, 0, 0] if drum else at(0, 1.0), "drum": drum, "rest": np.radians(150)}
     assert wound(at(40), at(-40), **way)[0] == pytest.approx(np.linalg.norm(at(40) - at(-40)))
     for half in (85, 95, 120):

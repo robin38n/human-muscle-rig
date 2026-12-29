@@ -1,16 +1,13 @@
-"""Load and validate the structure catalog."""
-
 import functools
 from dataclasses import dataclass
 
 from . import tables
 from .paths import CATALOG
 
-# parts of the files that are no choice of their own, but shown with a layer (pack.py)
 SHOWN_WITH = {"face_muscles": "muscles", "face_bones": "bones", "face_connective": "connective",
               "face_shell": "shell"}  # fmt: skip
 LAYERS = ("muscles", "bones", "connective", "shell")
-CELL_RANGES = {  # the cells of each layer; a second range is one that was free when the first was used up
+CELL_RANGES = {
     "bones": ((0, 112),),
     "muscles": ((128, 384), (420, 480)),
     "connective": ((384, 420),),
@@ -22,7 +19,6 @@ VARIANTS = ("full", "lite")
 
 
 def in_layer(cell, layer):
-    """Whether a palette cell belongs to a layer."""
     return any(lo <= cell < hi for lo, hi in CELL_RANGES[layer])
 
 
@@ -34,7 +30,6 @@ class Part:
 
     @property
     def older(self):
-        """Whether it is a file of release 3.0, named by its FMA ID, and not an element of 4.0."""
         return self.element.startswith("FMA")
 
 
@@ -49,18 +44,18 @@ class Structure:
     parts: tuple[Part, ...] = ()
     generate: str | None = None
     min_thickness_mm: float = 0.0
-    smooth: float = 0.0  # extra surface smoothing in voxels (0 = default)
-    own_mesh: bool = False  # keeps the source's surface, as the bones do, instead of being meshed from the lattice
-    under_skin_mm: float = 0.0  # what the source lets reach its skin is drawn in to lie at least this far under it
-    color: tuple | None = None  # default colour, sRGB 0-255, where it is not the layer's
-    triangle_mm2: float = 0.0  # mean size of its triangles on the full model (0 = its layer's, geometry.TRI_AREA)
-    cover_mm: float = 0.0  # a sheet lying on its neighbours wins the voxels it shares with them to this depth
-    join_mm: float = 0.0  # parts at most this far apart are joined by what lies between them
-    grow_mm: float = 0.0  # how far it fills the free space round it, beyond what its layer does (geometry.GROW)
-    beside: str | None = None  # the structure at whose lateral edge it begins: nearer the midline it is left out
-    joints: tuple = ()  # joints this structure may follow (empty = any)
-    surface: tuple = ()  # connective structures that light up with it in the normal view
-    variants: tuple = VARIANTS  # the models it has surface of its own on
+    smooth: float = 0.0
+    own_mesh: bool = False
+    under_skin_mm: float = 0.0
+    color: tuple | None = None
+    triangle_mm2: float = 0.0
+    cover_mm: float = 0.0
+    join_mm: float = 0.0
+    grow_mm: float = 0.0
+    beside: str | None = None
+    joints: tuple = ()
+    surface: tuple = ()
+    variants: tuple = VARIANTS
 
     @property
     def paired(self):
@@ -68,20 +63,17 @@ class Structure:
 
     @property
     def instances(self):
-        """(instance id, palette cell, side letter) for each side this structure exists on."""
         if self.paired:
             return [(f"{self.id}_r", self.cell, "r"), (f"{self.id}_l", self.cell + 1, "l")]
         return [(self.id, self.cell, "m")]
 
 
 def load(path=CATALOG / "structures.yaml"):
-    """The structures of the catalog, checked."""
     return list(_structures(path))
 
 
 @functools.cache
 def of_a_face():
-    """The ids of the structures that a head without a face stands for (`face` in catalog/structures.yaml)."""
     spec, every = tables.read(CATALOG / "structures.yaml")["face"], load()
     if unknown := set(spec["structures"]) - {s.id for s in every}:
         raise ValueError(f"face: no structure {sorted(unknown)[0]!r}")
@@ -144,12 +136,10 @@ def _structures(path):
 
 
 def colors():
-    """{palette cell: default colour} of the structures that have one of their own."""
     return {cell: s.color for s in load() if s.color for _, cell, _ in s.instances}
 
 
 def groups():
-    """The groups of the catalog as its file lists them."""
     return _groups(CATALOG / "groups.yaml")
 
 
@@ -159,7 +149,6 @@ def _groups(path):
 
 
 def surfaces(structures):
-    """{instance id: [(instance id, cell)]}: what lights up in its place where it lies hidden, same body side."""
     by_id = {s.id: s for s in structures}
     return {
         instance: [

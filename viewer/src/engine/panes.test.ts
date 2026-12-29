@@ -11,7 +11,7 @@ describe("the panes of the stage", () => {
       { x: 0, y: 0, width: 500, height: 800 },
       { x: 500, y: 0, width: 500, height: 800 },
     ]);
-    const [a, b] = panesOf(1001, 800, true); // an odd width loses no pixel
+    const [a, b] = panesOf(1001, 800, true);
     expect(a.width + b.width).toBe(1001);
     expect(b.x).toBe(a.width);
   });

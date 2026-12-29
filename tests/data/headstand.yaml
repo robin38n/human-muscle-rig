@@ -1,9 +1,5 @@
-# A fixture, not an example (ADR 28): the crown of the head and the backs of the upper arms. A headstand
-# on the crown and both palms with the legs straight up, and the tripod: the same arms with the knees folded onto the
-# backs of the upper arms (`knee` held on `upper_arm_back`, which moves nothing: the angles meet it, and the knee's
-# place is about 6 degrees wide in the thigh's abduction). Checked by tests/test_held_clips.py and `pipeline motion`.
 poses:
-  headstand:                        # the elbows bent 90 with the upper arms level, the forearms upright, the palms flat
+  headstand:
     base: flat_hand
     hold: {crown: floor, flat_palm: floor}
     root: {side_bend: 180, flexion: 17.3}
@@ -14,7 +10,7 @@ poses:
     radius: {supination: -150.93}
     hand: {flexion: -77.02, deviation: -12.89}
     foot: {dorsiflexion: -45}
-  tripod:                           # the thighs folded 135, the knees on the arms, the trunk leaning a little more
+  tripod:
     base: headstand
     hold: {crown: floor, flat_palm: floor, knee: {anchor: upper_arm_back}}
     spine: {flexion: 9.4}

@@ -1,5 +1,3 @@
-// The frames of a clip placed one after the other by its holds: what carries over from frame to frame (pins, limbs let
-// go, flights) and `plumb` (`roots` in pipeline/anchors.py). `Holds` (holds.ts) places each.
 import * as THREE from "three";
 import { EYE, type M3, ZERO, add, apply, mul, pinvSym, sub } from "./algebra";
 import {
@@ -19,13 +17,10 @@ import type { Hold, PropSpec, Vec3 } from "./meta";
 import type { Rig } from "./rig";
 import { FPS, ringTargets } from "./rings";
 
-/** A clip's legs and arms that reach, by their thigh and upper arm joints, each from `time` (seconds) until the next. */
 export type Reach = { time: number; reach: string[] }[];
 
-/** A clip's keys that stop, each by its time (seconds) with whether gravity places it (`plumb`). */
 export type Plumb = { time: number; plumb: boolean }[];
 
-/** A clip's frames as sampled, with what keeps them in place (`clipFrames`). */
 export interface HeldClip {
   rotations: THREE.Quaternion[][];
   holds: { time: number; hold: Hold }[];
@@ -37,26 +32,19 @@ export interface HeldClip {
   props?: PropSpec[];
 }
 
-/** A limb let go in frame `start`: until `end` (the next key's time) it keeps a share of the turn on its joints. */
 type Fade = { leg: Limb; start: number; end: number; turns: Map<number, THREE.Quaternion> };
 
 const IDENTITY = new THREE.Quaternion();
-const GRAVITY = new THREE.Vector3(0, -9.81, 0); // metres per second squared: what carries a body that nothing holds
+const GRAVITY = new THREE.Vector3(0, -9.81, 0);
 
-/** The time of the first key after frame `f`, or of the frame itself where none follows. */
 const nextKey = (keys: number[], f: number, fps: number) => keys.find((t) => Math.round(t * fps) > f) ?? f / fps;
 
-/** What frame `f` keeps of something let go in frame `start`: 1 - u, the keys' ease u of the share of time to `end`. */
 function keep(f: number, start: number, end: number, fps: number): number {
   const span = end - start / fps;
   const s = span > 0 ? Math.min(1, (f - start) / fps / span) : Number(f > start);
   return 1 - THREE.MathUtils.smoothstep(s, 0, 1);
 }
 
-/**
- * Whether the targets `now` of a frame differ from `before` only by anchors let go and by anchors taken again on pins
- * this frame set where they came down (`made`): every anchor held in both is held the same.
- */
 function eased(before: Held[], now: Held[], made: Set<Anchor>): boolean {
   const same = (a: Target, b: Target) =>
     a === b ||
@@ -74,7 +62,6 @@ function eased(before: Held[], now: Held[], made: Set<Anchor>): boolean {
   );
 }
 
-/** Projector onto the directions of the root's translation that `held` fixes, weighed as `placement` weighs them. */
 function fixedBy(held: Held[], soft: Set<string>): M3 {
   const weights = weighed(held, soft);
   const A = held.reduce(
@@ -88,39 +75,6 @@ function fixedBy(held: Held[], soft: Set<string>): M3 {
   return mul(pinvSym(A), A);
 }
 
-/**
- * Every frame of a clip (`HeldClip`), placed by its holds (as a clip in the metadata has them, in order of time), each
- * from the frame nearest its time until the next begins; holds that begin in the same frame begin there in turn. A
- * pin keeps its anchor where it was in that first frame: where the hold before had put it or, in the first hold,
- * where the other targets put it. In directions the holds leave free, each frame keeps the turn and translation of
- * the frame before. The legs and arms of `reach` are bent to their held feet and hands in every frame, a sole held
- * on points keeping its turn of the hold's first frame, a hand what `Limbs.legs` says; heel and ball of a leg and the
- * anchor of an arm, held on a plane or a line, are pinned on it where they are in that frame, so that they do not
- * slide and the root follows them. Without holds every frame rests on the floor by itself, `lift[f]` metres above
- * it. Throws, naming the frame, where a limb cannot reach.
- *
- * `keys`: the times of the clip's keys. A limb whose hand or foot a hold lets go of, or whose reach a key ends,
- * reaches in that frame as in the hold before; after it, it keeps the turn it had there on top of the frame's own, let
- * go by the ease of the keys up to the next key. A hand or foot that a later hold takes again, of a limb that reaches,
- * is bent onto its target in that frame and pinned there. A hold that holds nothing lets go of everything: its frame
- * is the last on the ground, placed by the hold before, and the next hold begins as the first of a clip, from where
- * the figure took off, moved in the directions its targets leave free so that the centre of mass lies where it was at
- * the takeoff; in the frames between, the centre of mass (the metadata's `masses`) flies from where it took off to
- * where it lands in the time between under gravity alone, and the turn on the root goes from the one to the other at
- * a steady rate (`roots` in pipeline/anchors.py).
- *
- * `props`: of the clip's setup: the face of a box ends where the box does, and a hand on a ring that moves between keys
- * is held where the ring is in each frame (engine/rings.ts `ringTargets`).
- *
- * A frame at a time, for a caller that shares the work out (the viewer, between the page's frames).
- *
- * `plumb`: the keys that stop, each with whether gravity places it, where some are (`_plumbed` in the pipeline): the
- * frame of such a key turns as a whole about the axis its holds leave free until its centre of mass lies in the
- * upright plane through it, the frame of a key that stops without it by none, and the frames between two keys by
- * (1 - u) times the one's angle and u times the other's, u = s² (3 - 2s), s the share of the frames from the one to
- * the other. A frame comes once the key that ends its run is placed. Throws, naming the frame, where a frame that
- * turns has no such axis.
- */
 export function* clipFrames(holds: Holds, clip: HeldClip): Generator<Placement, void, undefined> {
   const { rotations: frames, fps = FPS, plumb = [] } = clip;
   if (!plumb.some((stop) => stop.plumb)) {
@@ -139,7 +93,7 @@ export function* clipFrames(holds: Holds, clip: HeldClip): Generator<Placement, 
       throw new Error(`at ${(f / fps).toFixed(2)} s (frame ${f}): ${(problem as Error).message}`);
     }
   };
-  let next = 0; // the next frame to come
+  let next = 0;
   for (const frame of heldFrames(holds, clip, placedBy)) {
     placed.push(frame);
     while (angles.length < at.length && at[angles.length] < placed.length) {
@@ -157,8 +111,6 @@ export function* clipFrames(holds: Holds, clip: HeldClip): Generator<Placement, 
   }
 }
 
-// The frames of `clip` placed by its holds and limbs, before `plumb` turns any; `placedBy` takes, by frame, the
-// targets that place it and the limbs that reach them (none in the air).
 function* heldFrames(
   holds: Holds,
   { rotations: frames, holds: timeline, lift, fps = FPS, reach = [], keys = [], props = [] }: HeldClip,
@@ -170,7 +122,6 @@ function* heldFrames(
   }
   const times = [...new Set([...timeline, ...reach].map((h) => h.time))].sort((a, b) => a - b);
   const latest = <T extends { time: number }>(list: T[], time: number) => list.filter((h) => h.time <= time).at(-1);
-  // holds that begin in the same frame begin there in turn
   const begins = new Map<number, { hold: Targets; reach: string[] }[]>();
   for (const time of times) {
     const now = latest(reach, time)?.reach ?? [];
@@ -191,7 +142,7 @@ function* heldFrames(
   let fading: Fade[] = [];
   let shifts: { start: number; end: number; shift: THREE.Vector3 }[] = [];
   let takeoff: { frame: number; turn: THREE.Quaternion; out: Placement } | null = null;
-  let air: THREE.Quaternion[][] = []; // the rotations of the frames in the air, placed once the landing is
+  let air: THREE.Quaternion[][] = [];
   for (const [f, q] of frames.entries()) {
     let out: Placement;
     try {
@@ -207,10 +158,9 @@ function* heldFrames(
         );
         continue;
       }
-      // the landing begins as a clip's first hold, where the figure took off
       if (takeoff) [near, turn, pins, started] = [takeoff.out.root, takeoff.turn, new Map(), false];
-      const reached = new Map(legs.map((leg) => [leg.joints[0], leg])); // the limbs that reach in this frame
-      const [start, startSoft, made] = [fixed, soft, new Set<Anchor>()]; // made: the pins this frame sets
+      const reached = new Map(legs.map((leg) => [leg.joints[0], leg]));
+      const [start, startSoft, made] = [fixed, soft, new Set<Anchor>()];
       let now: string[] | null = null;
       let flies = false;
       for (const begin of begins.get(f) ?? []) {
@@ -226,12 +176,9 @@ function* heldFrames(
         if (first) soft = holds.limbs.heldBy(begin.reach, hold);
         let { turn: was, root } = holds.placement(q, before, { lift: lift[f], near, turn, soft });
         let posed = turned(q, was);
-        // the first hold: feet and hands come down as the limbs that reach put them on its targets
         if (first) legs = holds.limbs.legs(begin.reach, before, rig.world(posed, root), hold);
-        // the limbs reach as in the hold before, so that feet and hands are where the pins take them
         if (legs.length) ({ turn: was, root, rotations: posed } = holds.settled(q, was, root, before, legs));
         if (first && takeoff) {
-          // the centre of mass lands above where it took off, in the directions the landing's targets leave free
           const took = takeoff.out;
           const from = rig.world(took.rotations ?? turned(frames[takeoff.frame], took.turn), took.root);
           const off = centreOfMass(holds.segments, from);
@@ -242,7 +189,6 @@ function* heldFrames(
         let world = rig.world(posed, root);
         const own = holds.limbs.heldBy(begin.reach, hold);
         if (!first) {
-          // a hand or foot taken again by a limb that reaches comes down on its target
           const taken = hold.filter(
             (h): h is Held =>
               h.target !== "pin" && own.has(h.anchor.name) && !before.some(({ anchor }) => anchor === h.anchor),
@@ -258,8 +204,6 @@ function* heldFrames(
             world = rig.world(posed, root);
           }
         }
-        // heel and ball of a leg and the anchor of an arm that reaches are pinned where they are, on a plane or a
-        // line too: they do not slide
         const pinned = (h: Targets[number]) =>
           h.target === "pin" || (own.has(h.anchor.name) && h.target.kind !== "point");
         for (const { anchor } of hold.filter(pinned)) if (!pins.has(anchor)) made.add(anchor);
@@ -273,7 +217,6 @@ function* heldFrames(
         soft = new Set(legs.flatMap((leg) => leg.held.map(({ anchor }) => anchor.name)));
         for (const leg of legs) reached.set(leg.joints[0], leg);
       }
-      // the hands on rings that move between keys, where the rings are now
       const moved = props.length ? holds.targets(ringTargets(timeline, props, f, fps)) : [];
       if (moved.length) {
         const at = ({ anchor, target }: Held): Held => ({
@@ -283,11 +226,9 @@ function* heldFrames(
         fixed = fixed.map(at);
         legs = legs.map((leg) => ({ ...leg, held: leg.held.map(at) }));
       }
-      // limbs whose hands or feet are let go, or whose reach a key ends, reach as in the hold before, in this frame
       const reaching = new Set(legs.map((leg) => leg.joints[0]));
       const gone = [...reached.values()].filter((leg) => now !== null && !reaching.has(leg.joints[0]));
       const placed: Placement = holds.placement(q, fixed, { lift: lift[f], near, turn, soft });
-      // where the hold before had put the root, eased out by the next key where anchors are let go or taken on pins
       if (!flies && !takeoff && eased(start, fixed, made)) {
         const kept = holds.placement(q, start, { lift: lift[f], near, turn, soft: startSoft });
         const shift = new THREE.Vector3(...kept.root).sub(new THREE.Vector3(...placed.root));
@@ -326,8 +267,6 @@ function* heldFrames(
   }
 }
 
-// `rotations` (frame `f`, changed) with each limb of `fading` let go before it turned on top of its own rotations by
-// its turn, eased out as the keys ease; the in-between joints take their shares. Fades that have ended are dropped.
 function fade(rig: Rig, rotations: THREE.Quaternion[], f: number, fps: number, fading: Fade[]): THREE.Quaternion[] {
   for (const { start, end, turns } of fading) {
     if (start >= f) continue;
@@ -341,9 +280,6 @@ function fade(rig: Rig, rotations: THREE.Quaternion[], f: number, fps: number, f
   return rotations;
 }
 
-// The frames in the air between the takeoff and the landing frame (`landing`, placed as `out`): the centre of mass
-// on the throw from where it was at the takeoff to where it is at the landing in the time between under gravity
-// alone, and the turn on the root going from the one to the other at a steady rate.
 function* flight(
   holds: Holds,
   frames: THREE.Quaternion[][],

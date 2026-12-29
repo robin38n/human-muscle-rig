@@ -6,11 +6,9 @@ import Legend from "./Legend.svelte";
 import Toolbar from "./Toolbar.svelte";
 import ViewTab from "./ViewTab.svelte";
 
-// The other side has its switch in both layouts: on the rail over the figure, and in a phone's View tab.
 stubBrowser();
 
 describe.skipIf(!meta)("the switch of the other side", () => {
-  // the button on the rail and the label beside it, and the row in the View tab
   const rail = (viewer: Viewer) =>
     /class="rail-item other-side">(.*?)<\/div>/s.exec(
       render(Toolbar, { props: { viewer, open: true, onfold() {} } }).body,
@@ -64,7 +62,7 @@ describe.skipIf(!meta)("the deep muscles", () => {
     v.setUseGiven(true);
     v.setUseShown(true);
     expect(legend(v)).toMatch(/Beneath the surface: [^.]*Transversus abdominis[^.]*\.(.|\n)*Show/);
-    expect(legend(v)).not.toContain("Erector"); // the fascia over it has its colour
+    expect(legend(v)).not.toContain("Erector");
     v.setDeepShown(true);
     expect(legend(v)).toMatch(/Hide/);
     v.setMode("xray");

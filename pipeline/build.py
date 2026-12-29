@@ -1,5 +1,3 @@
-"""Build the release files into unreleased/dist/ (paths.DIST), apart from the last release in dist/."""
-
 import functools
 import hashlib
 import json
@@ -46,7 +44,7 @@ from .paths import BODIES, BODY, BUILD, CARRIED, DIST, NAME, RIG, ROOT, build_of
 
 MESHOPT_OPTIONS = ["--quantize-weight", "16", "--quantize-texcoord", "16"]
 
-REPOSITORY = "https://github.com/robin38n/human-muscle-rig/blob/main"  # where the release copy of NOTICE.md links
+REPOSITORY = "https://github.com/robin38n/human-muscle-rig/blob/main"
 COPYRIGHT = "© 2026 Robin Neubauer"
 ATTRIBUTION = (
     "human-muscle-rig © 2026 Robin Neubauer, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). "
@@ -76,8 +74,6 @@ def info():
 
 
 def source_state(root=ROOT):
-    """(commit, modified) of the checkout the release is built from: its HEAD and whether `git status` shows changes
-    (untracked files included, ignored ones not); (None, None) outside a git checkout."""
 
     def git(*args):
         return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True).stdout
@@ -89,9 +85,6 @@ def source_state(root=ROOT):
 
 
 def write_record(path, meta, data, now=None):
-    """The build record (`files.build`): the commit the files were built from, whether the tree had changes, when, and
-    what the build is (version, hashes of the metadata and of the skeleton). The one file that differs between two
-    builds of the same sources; no other file refers to it, and it is written last, so the sums list it."""
     commit, modified = source_state()
     record = {
         "name": meta["name"],
@@ -129,7 +122,6 @@ def sample_clips(m, motion):
 
 @functools.cache
 def _examples():
-    """The model and the examples' motion, for `_store_clips` and each of its workers."""
     rigged = model.build(lambda line: None)
     return rigged, pose.Motion.of(rigged)
 
@@ -140,7 +132,6 @@ def _example_clip(name):
 
 
 def _store_clips():
-    """Sample the examples' clips, each in a worker, and meanwhile work out the values that ports are held to."""
     rigged, motion = _examples()
 
     def ported():
@@ -150,14 +141,11 @@ def _store_clips():
         written = pool.submit(ported)
         clips = list(parallel.imap(_example_clip, motion.clips))
         written.result()
-    # as from a worker also where one job left them to this process: what they share in memory shows in the bytes
     clips = [pickle.loads(pickle.dumps(clip, protocol=pickle.HIGHEST_PROTOCOL)) for clip in clips]
     (BUILD / "clips.pkl").write_bytes(pickle.dumps(clips, protocol=pickle.HIGHEST_PROTOCOL))
 
 
 def example_clips(log=print):
-    """The examples' clips as `sample_clips` gives them, kept with build/ports.json while what placing them used stands
-    (kept.apart): an edit of what writes the files of the release leaves them."""
     stored = BUILD / "clips.pkl"
     kept.apart("clips", "build._store_clips", [stored, BUILD / "ports.json"], log)
     return pickle.loads(stored.read_bytes())
@@ -177,14 +165,11 @@ def _gltf_transform():
 
 
 def compress(source, target):
-    """Quantised, meshopt-compressed copy of the GLB for web and Android (glTF-Transform, pinned in package.json)."""
     tool = _gltf_transform()
-    # 16-bit weights and texture coordinates: 8-bit weights alone move vertices by up to 0.4 mm in a deep bend
     subprocess.run([str(tool), "meshopt", str(source), str(target), *MESHOPT_OPTIONS], check=True, capture_output=True)
 
 
 def _meshopt_tool():
-    """What the compression outside Python runs on: the project's packages and the version of the tool."""
     return [
         p
         for p in (ROOT / "package.json", ROOT / "node_modules" / "@gltf-transform" / "cli" / "package.json")
@@ -193,8 +178,6 @@ def _meshopt_tool():
 
 
 def _cached_file(filename, writer, *given):
-    """`filename` of dist/ as `writer(path)` makes it from the values `given`, kept in build/artifacts/ (kept.file)
-    and written to dist/ only where it differs there. Returns the kept file."""
     cached = kept.file(f"artifacts/{filename}", BUILD / "artifacts" / filename, writer, *given)
     with trace.aside():
         made = cached.read_bytes()
@@ -203,7 +186,6 @@ def _cached_file(filename, writer, *given):
 
 
 def _write_if_changed(path, data):
-    """Write bytes or text to `path` only when absent or changed."""
     raw = data.encode("utf-8") if isinstance(data, str) else data
     with trace.aside():
         same = path.exists() and path.stat().st_size == len(raw) and path.read_bytes() == raw
@@ -213,15 +195,12 @@ def _write_if_changed(path, data):
 
 
 def _forget_others(expected):
-    """Remove what earlier builds left of files that this one does not write: `expected` are the names of those it
-    does in dist/. The kept ones go with their stamps, which `pipeline status` would call stale for ever."""
     _keep_only(DIST, expected)
     _keep_only(BUILD / "artifacts", expected)
     _keep_only(kept.where("artifacts").with_suffix(""), {f"{name}.json" for name in expected})
 
 
 def _keep_only(folder, expected):
-    """Remove the files in `folder` that are not in `expected`."""
     with trace.aside():
         if not folder.exists():
             return
@@ -254,14 +233,7 @@ def _clip_carrier(m):
 
 
 def write_clip_files(m, clips, meta, out=DIST):
-    """Two small files per clip in `out`: a USDZ with the skeleton, the clip from time 0 and a single triangle, and
-    the compact file with its frames (compact.py).
-
-    RealityKit plays the animation of such a USDZ on the main figure (the skeletons are identical),
-    so an app can ship or download clips separately. The triangle only exists because RealityKit
-    needs a mesh to bind the skeleton to. The compact file is for an app that sets every frame itself.
-    """
-    from . import bake  # it imports this module
+    from . import bake
 
     carrier = _clip_carrier(m)
     out.mkdir(parents=True, exist_ok=True)
@@ -273,20 +245,15 @@ def write_clip_files(m, clips, meta, out=DIST):
 
 @dataclass
 class Release:
-    """The models of a build and what was worked out on them."""
-
-    rigged: model.Model  # as model.build makes it: placement, stretch paths and metadata are worked out on it, as
-    # the copies of vertices on the patches' borders would join the samples of floor and contact
-    full: model.Model  # the same with the patches cut in, as written to the files
-    lite: model.Model  # the lighter model with its patches
-    clips: list  # sample_clips on the rigged model
-    patches: dict  # per variant: [{cell, covering, deep, variants, faces}] as patches.apply returns them
-    head: model.Model | None = None  # the head without a face (plain.py)
+    rigged: model.Model
+    full: model.Model
+    lite: model.Model
+    clips: list
+    patches: dict
+    head: model.Model | None = None
 
     def model(self, variant):
         return {"full": self.full, "lite": self.lite}[variant]
-
-    # what lies in which file (pack.py)
 
     @functools.cached_property
     def figure(self):
@@ -297,13 +264,10 @@ class Release:
         return pack.face(self.full)
 
     def written(self, name):
-        """What the files of `full`, `lite`, `face` or `complete` hold: the complete one the full model as it is."""
         return getattr(self, {"full": "figure", "complete": "full"}.get(name, name))
 
 
 def _store_patched():
-    """Cut the patches into both models and keep them alongside the list of patches found."""
-    # beside the full model: the lighter one, of which most is its surface, and the space round the lattice
     with parallel.threads(2) as pool:
         light, around, full = pool.submit(lite.build, print), pool.submit(patches.exterior, print), model.build(print)
         with timing.step("patches"):
@@ -317,7 +281,6 @@ def _store_patched():
 
 
 def patched(log=print, body=BODY):
-    """Both models with their patches cut in, and the patches found, kept while their inputs stand (kept.apart)."""
     folder = build_of(body)
     stored = folder / "patched.pkl"
     kept.apart("patched", "build._store_patched", [stored], log, body)
@@ -325,16 +288,13 @@ def patched(log=print, body=BODY):
 
 
 def models(log=print):
-    """Both models with their patches cut in, and the clips, without writing files."""
-    # the copies at patch borders would join the every-third-vertex sample of the floor rule and the structures'
-    # contacts with the bones, so placement and stretch paths stay on the rigged model
-    with parallel.threads(2) as pool:  # each beside what it does not need: made anew they take minutes
-        both = pool.submit(timing.timed, "patches", patched, log)  # which begins with the two models
+    with parallel.threads(2) as pool:
+        both = pool.submit(timing.timed, "patches", patched, log)
         rigged = timing.timed("model", model.build, log)
         if CARRIED:
-            from . import carry  # it needs this module
+            from . import carry
 
-            carry.run(log)  # the examples on another body than the one they are written on
+            carry.run(log)
         clips = pool.submit(timing.timed, "clips", example_clips, log)
         full, light, found = both.result()
         clips = clips.result()
@@ -344,8 +304,6 @@ def models(log=print):
 
 
 def listed_patches(found):
-    """The patches of both variants for the metadata, in the order of the patch list, each with the variants that have
-    faces of it: the list is the male body's, and another one may lack a patch of it on one of its models."""
     shown = {}
     for variant, listed in found.items():
         for p in listed:
@@ -362,7 +320,6 @@ def listed_patches(found):
 
 
 def write_sums():
-    """The sums of every file in dist/, the build record among them."""
     names = sorted(
         p.relative_to(DIST).as_posix() for p in DIST.rglob("*") if p.is_file() and p.name != f"{NAME}.SHA256SUMS"
     )
@@ -371,27 +328,24 @@ def write_sums():
 
 
 def write_record_and_sums():
-    """The build record and the sums anew for the files in dist/ as they are: a build reused because nothing it reads
-    has changed still names the commit it is from."""
     meta = info()
     write_record(DIST / meta["files"]["build"], meta, json.loads((DIST / f"{NAME}.json").read_text(encoding="utf-8")))
     write_sums()
 
 
 def release_notice(text):
-    """NOTICE.md for the release: each relative link points into the repository on GitHub (the copy lies outside it)."""
     return re.sub(r"\]\((?![a-z]+:|#)([^)\s]+)\)", lambda link: f"]({REPOSITORY}/{link[1]})", text)
 
 
 def run(log=print):
-    from . import bake  # it imports this module
+    from . import bake
 
     release = timing.timed("build: models", models, log)
     m, light, clips = release.rigged, release.lite, release.clips
     motion = timing.timed("build: motion load", pose.Motion.of, m)
     meta = info()
     lighter = metadata.lite_files(NAME)
-    packed = [  # (files, what they hold, whether the examples play on them)
+    packed = [
         (meta["files"], release.figure, True),
         (metadata.face_files(NAME), release.face, False),
         (metadata.complete_files(NAME), release.full, True),
@@ -413,7 +367,6 @@ def run(log=print):
     starts, _ = export_usd.timeline(clips, rest_frame=True)
 
     def _export_usd_all():
-        """Run all OpenUSD exports sequentially on one worker thread (OpenUSD stage creation stays single-threaded)."""
         with timing.step("build: USDZ"):
             for files, own, played, given in packed:
                 writer = partial(export_usd.write, m=own, clips=played, info=meta, animated=bool(played))
@@ -442,7 +395,6 @@ def run(log=print):
                     meta,
                 )
 
-    # each file is kept by what its own writer runs: no function written here, which would count with all of this one
     with ThreadPoolExecutor(max_workers=1, initializer=trace.heirs()) as usd_pool:
         usd_future = usd_pool.submit(_export_usd_all)
         with timing.step("build: GLB"):
@@ -457,7 +409,7 @@ def run(log=print):
                 max_workers=2,
             )
         with timing.step("build: clip data and setup GLB"):
-            for clip in clips:  # made anew each time: quick, and so recorded by the functions that make it
+            for clip in clips:
                 fname = metadata.clip_files(meta["name"], clip["name"])["data"]
                 _write_if_changed(DIST / fname, compact.pack(bake.baked_clip(m.skeleton, clip)))
             for name, meshes in setup_meshes.items():
@@ -488,7 +440,7 @@ def run(log=print):
         data = metadata.build(m, clips, starts, meta, motion, attached, lite=light, patches=found, release=release)
         metadata.write(DIST / f"{NAME}.json", data)
     with timing.step("build: motion, ports, notice"):
-        motionfile.load(RIG / "motion", strict=True)  # the repo's own motion files are in the public format too
+        motionfile.load(RIG / "motion", strict=True)
         shown = examples.examples(motion)
         for clip in data["clips"]:
             shown["clips"][clip["name"]] |= effort.example(clip)
@@ -514,7 +466,6 @@ def run(log=print):
     timing.timed("build: work.json", work.write_fixture, out / "work.json", m, motion, clips)
     timing.timed("build: holds.json", fixtures.write_holds, out / "holds.json", m, motion, clips)
     timing.timed("build: motion.json", examples.write_fixture, out / "motion.json", m, motion, shown)
-    # what `pipeline motion` bakes from the examples: the RealityKit check reads it with the Swift recipe's types
     with timing.step("build: baked.json"):
         baked = bake.baked(m, motion, shown["poses"], clips, shown["setups"])
         (out / "baked.json").write_text(examples.dumps(baked), encoding="utf-8")

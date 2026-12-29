@@ -1,5 +1,3 @@
-"""The YAML tables as the pipeline reads them (pipeline/tables.py)."""
-
 import os
 
 import yaml

@@ -1,5 +1,3 @@
-"""Checks on colour: highlights and roles visible in the renders, colours that read clean, outlines smooth."""
-
 import json
 
 import numpy as np
@@ -10,33 +8,22 @@ from ..paths import BUILD
 from .files import _metadata
 from .lengths import stretch_ratios
 
-HIGHLIGHT_MIN = 0.002  # share of an image that must show the highlight colour when a shot highlights something
-# roles in the shots (ADR 63): the pixels in a role's hue over those the shot's geometry expects it to cover,
-# seen, in every render. Measured 0.89 to 1.11 in the first build (Blender's clipped light turns some amber yellow);
-# a role left unpainted or painted in another's colour keeps only the blends at its borders, under 0.1
+HIGHLIGHT_MIN = 0.002
 ROLE_SHARE = (2 / 3, 1.5)
-ROLE_SATURATION = 0.25  # the role colours lie at 0.47 and above, the plain layers at 0.14 and below (bone 0.12)
-ROLE_VALUE = 32  # of 255: darker pixels have no hue to tell
-ROLE_APART = 10.0  # degrees of hue, twice the most a renderer shifts one (RealityKit's blue): closer roles count as one
-ROLE_SEEN = 0.001  # share of the image a role must cover, seen, to be judged; less is hidden from the shot's view
-# colours that read clean (ADR 19): per structure, colouring and frame, the seen faces that stick out of their
-# region (regions.Regions.judge) may cover at most this much; islands none
+ROLE_SATURATION = 0.25
+ROLE_VALUE = 32
+ROLE_APART = 10.0
+ROLE_SEEN = 0.001
 CLEAN_OUT = 1e-4
-# metres: outlines inside a structure at the closest view (ADR 23): the root mean square of how far they stray from
-# themselves averaged along their length (regions.outlines). Cut along the borders the models read 0.80 to 0.89 mm, by
-# the draw of the meshes; with the borders drawn towards the triangles' edges they look right up to 0.94 and show rows
-# of teeth from 0.98 on; along the edges they read 1.24 to 1.32
 OUTLINE_LIMIT = 0.96e-3
 
 
 def highlight_fraction(pixels):
-    """Share of clearly red pixels in an RGB image (the shots highlight in red)."""
     r, g, b = (pixels[..., i].astype(int) for i in range(3))
     return float(((r > 90) & (r * 10 > g * 17) & (r * 10 > b * 17)).mean())
 
 
 def check_highlights():
-    """A shot that highlights something must show it, in every renderer and every mode, on both models."""
     spec = json.load(open(BUILD / "verify" / "shots.json"))
     seen, missing = 0, []
     for sources, shots in ((contact.SOURCES, spec["shots"]), (contact.LITE_SOURCES, spec["lite"])):
@@ -53,8 +40,6 @@ def check_highlights():
 
 
 def hues(pixels):
-    """Hue (degrees), saturation and value (0-255) of sRGB pixels (..., 3). Shading that darkens a colour keeps its
-    hue and saturation; a light that whitens it keeps its hue."""
     c = np.asarray(pixels, float)
     high, low = c.max(-1), c.min(-1)
     span = np.maximum(high - low, 1e-9)
@@ -68,13 +53,6 @@ def _hue_apart(a, b):
 
 
 def role_shares(pixels, colors, expected, highlight):
-    """{roles: (pixels shown in their colours, pixels expected)} of one render.
-
-    A pixel counts for the role whose colour lies nearest to it in hue, where it is saturated enough to have one
-    (ROLE_SATURATION) and not dark (ROLE_VALUE); the highlight colour competes. Roles with colours within ROLE_APART
-    of each other cannot be told apart and count together: the activation roles meet in their light colour.
-    colors: {role: [sRGB its structures are painted in]}; expected: {role: pixels}; highlight: sRGB.
-    """
     refs = [(role, hue) for role, rgb in colors.items() for hue in hues(rgb)[0]]
     group = {role: {role} for role in colors}
     for a, hue_a in refs:
@@ -94,9 +72,6 @@ def role_shares(pixels, colors, expected, highlight):
 
 
 def role_view(m, q, root, role_of_cell, shot, size, setup=(), joined=None):
-    """{role: pixels it covers, seen} in a shot: rays one pixel apart along the shot's view through the posed model
-    and the props of `setup` (which hide, but have no role); the first face a ray meets from the front gives the role
-    of its cell. role_of_cell: {cell: role}; size: (width, height) of the picture in pixels."""
     sk = m.skeleton
     if joined is None:
         V, J, W, F = rays.joined(m)
@@ -118,17 +93,10 @@ def role_view(m, q, root, role_of_cell, shot, size, setup=(), joined=None):
 
 
 def check_roles(release, motion, patches):
-    """A shot that shows roles (`use`, `stretched`) shows each in its colour, in every renderer, on both models: in
-    each render the pixels in a role's hue are ROLE_SHARE of those the shot's geometry expects it to cover, seen.
-    A role that covers less than ROLE_SEEN of the picture is hidden from the shot's view and named, not judged.
-
-    patches: the metadata's, which take roles by their rule as they do in the renders.
-    """
     spec = json.load(open(BUILD / "verify" / "shots.json"))
     instances = release.rigged.instances + release.lite.instances
     cell_of = {i.id: i.cell for i in instances}
     surfaces = catalog.surfaces([i.structure for i in instances])
-    # each role's ramp one constant colour, its index: role_paint then tells which role a cell shows
     index = {role: {"light": (k,) * 3, "full": (k,) * 3} for k, role in enumerate(fixtures.ROLES)}
     width, height = spec["size"]
     shares, hidden, problems, shots, renders = [], {}, [], 0, 0
@@ -142,7 +110,7 @@ def check_roles(release, motion, patches):
         for shot in listed:
             if not shot.get("roles"):
                 continue
-            lit = fixtures.painted(shot["highlightCells"], patches, cell_of, shot["mode"])  # the highlight wins
+            lit = fixtures.painted(shot["highlightCells"], patches, cell_of, shot["mode"])
             painted = fixtures.role_paint(shot["roles"], index, patches, cell_of, surfaces)
             role_of_cell = {c: fixtures.ROLES[k[0]] for c, k in painted.items() if c not in lit}
             q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
@@ -176,14 +144,10 @@ def check_roles(release, motion, patches):
 
 
 def clean_colourings(release, motion, log=print):
-    """[(frame, colouring, sRGB of every palette cell)] the viewer shows (ADR 19): in every authored pose and clip
-    frame In use with its example data, Stretched with its own stretch and both together, and the highlights of the
-    shots in the normal view (colouring `highlight of <shot>`, the lighter model's shots `lite`). Frames named as in
-    `see_through_frames`."""
     meta, spec = _metadata(), json.load(open(BUILD / "verify" / "shots.json"))
     sk = release.rigged.skeleton
     names = {i.id for i in release.rigged.instances}
-    instances = release.rigged.instances + [i for i in release.lite.instances if i.id not in names]  # hands and feet
+    instances = release.rigged.instances + [i for i in release.lite.instances if i.id not in names]
     cell_of = {i.id: i.cell for i in instances}
     surfaces = catalog.surfaces([i.structure for i in instances])
     listed, ramps = meta.get("patches", ()), spec["roleColors"]
@@ -227,9 +191,6 @@ def clean_colourings(release, motion, log=print):
 
 
 def clean_findings(regions, colourings, fronts):
-    """[(structure id, frame, colouring, areas of its islands seen, area of its faces seen that stick out)] where a
-    structure shows more than one colour on the outside (`regions.Regions`) in one of the colourings. Seen: met first
-    from the front by the see-through rays of the frame (fronts: {frame: packed bits})."""
     found = []
     for frame, colouring, colours in colourings:
         seen = np.unpackbits(fronts[frame], count=len(regions.cell)).astype(bool)
@@ -240,9 +201,6 @@ def clean_findings(regions, colourings, fronts):
 
 
 def check_clean(regions, colourings, fronts):
-    """Colours read clean (ADR 19): wherever a structure shows more than one colour on the outside, seen in an
-    authored pose or clip frame as the viewer paints it (`clean_colourings`, `clean_findings`), it shows no island
-    and its faces that stick out of their region cover at most CLEAN_OUT. Worst first."""
     from .regions import ISLAND
 
     found = clean_findings(regions, colourings, fronts)
@@ -262,9 +220,6 @@ def check_clean(regions, colourings, fronts):
 
 
 def check_outlines(m, variant, lattice):
-    """Outlines inside a structure read smooth at the closest view (ADR 23): the borders between its cells on the
-    outside stray from themselves averaged along their length (`regions.outlines`) by at most OUTLINE_LIMIT, the root
-    mean square over all of them."""
     from .regions import outlines
 
     found = outlines(m, variant, lattice)

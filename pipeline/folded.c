@@ -1,14 +1,6 @@
-// How the faces of a posed figure compare with those at rest (checks/body.Faces.judged, native.folded), face by face
-// where NumPy goes through all of them for every step, in the same precision and order.
 #include <math.h>
 #include <stdint.h>
 
-// P: (points, 3), where the points lie. The faces: F: their first corners, then the second and the third, each all
-// apart; normal: at rest, twice as long as a face is large, (3, faces); area: at rest; counted: whether a face counts;
-// joint: which one carries it; cell: whose it is. turns: (joints, 3, 3); corners: how many the faces of each cell have.
-// Becomes: distorted: whether a face's area changes to less than least or more than most times; flipped: whether it has
-// turned against its normal at rest; middle: (cells, 3), the middle of each cell's corners; volume: six times what the
-// faces of each cell enclose, seen from there.
 void folded(const double *P, const int64_t *F, int64_t faces, const double *normal, const double *area,
             const uint8_t *counted, const int64_t *joint, const int64_t *cell, const double *turns, double least,
             double most, const int64_t *corners, int64_t cells, uint8_t *distorted, uint8_t *flipped, double *middle,

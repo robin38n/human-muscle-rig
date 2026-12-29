@@ -1,15 +1,9 @@
-// The points nearest to others (native.nearest), where the points are a body's: they move but keep their neighbours, so
-// one order of them does for every pose. GROUP of them that follow each other lie in a box, GROUP boxes in a larger
-// one, and a box farther off than the nearest point so far needs no look inside. The places asked for go through this
-// GROUP at a time as well: what is too far from the box round them is so from each.
 #include <float.h>
 #include <stdint.h>
 #include <stdlib.h>
 
 #define GROUP 16
 
-// lo, hi: the corners of boxes, their first coordinates, then the second and the third, each all apart. off: how far the
-// box p, q (a point where both are one) is from count of them, squared.
 static void from_boxes(const double *restrict lo, const double *restrict hi, int64_t all, int64_t count,
                        const double *restrict p, const double *restrict q, double *restrict off) {
     for (int64_t b = 0; b < count; b++) {
@@ -23,7 +17,6 @@ static void from_boxes(const double *restrict lo, const double *restrict hi, int
     }
 }
 
-// The boxes low, high round every size of the count boxes lo, hi.
 static void boxes(const double *lo, const double *hi, int64_t count, int64_t size, double *low, double *high) {
     const int64_t groups = (count + size - 1) / size;
     for (int k = 0; k < 3; k++)
@@ -37,7 +30,6 @@ static void boxes(const double *lo, const double *hi, int64_t count, int64_t siz
         }
 }
 
-// off: how far p is from GROUP points, squared: their first coordinates, then the second and the third, each all apart.
 static void from_points(const double *restrict lying, int64_t all, const double *restrict p, double *restrict off) {
     for (int64_t n = 0; n < GROUP; n++) {
         const double x = p[0] - lying[n], y = p[1] - lying[all + n], z = p[2] - lying[2 * all + n];
@@ -50,9 +42,6 @@ static double apart(const double *p, const double *q) {
     return x * x + y * y + z * z;
 }
 
-// at: the points; order: their numbers, neighbours beside each other; turn: those of the places asked for, likewise.
-// found: for each of these the number of a point that may lie near it, or -1; becomes that of the point nearest to it,
-// or -1 where none is closer than reach.
 void nearest(const double *at, const int64_t *order, int64_t points, const double *asked, const int64_t *turn,
              int64_t count, double reach, int64_t *found) {
     const int64_t groups = (points + GROUP - 1) / GROUP, bundles = (groups + GROUP - 1) / GROUP, all = groups * GROUP;
@@ -61,13 +50,12 @@ void nearest(const double *at, const int64_t *order, int64_t points, const doubl
     double *off = high + 3 * bundles, *box_lo = off + bundles, *box_hi = box_lo + 3 * groups, *far = box_hi + 3 * groups;
     double near[GROUP], first[3], last[3];
     int64_t *close = malloc((groups + 1) * sizeof *close);
-    // the last box is filled up with the last point, which is met before its copies
     for (int k = 0; k < 3; k++)
         for (int64_t n = 0; n < all; n++) lying[k * all + n] = at[3 * order[n < points ? n : points - 1] + k];
     boxes(lying, lying, all, GROUP, lo, hi);
     boxes(lo, hi, groups, GROUP, low, high);
     boxes(low, high, bundles, bundles, first, last);
-    int64_t guess = order[0];  // the answer before: places asked for one after the other lie close together
+    int64_t guess = order[0];
     for (int64_t start = 0; start < count; start += GROUP) {
         const int64_t some = count - start < GROUP ? count - start : GROUP;
         double here[GROUP][3], from[3], to[3], least[GROUP];
@@ -82,7 +70,6 @@ void nearest(const double *at, const int64_t *order, int64_t points, const doubl
         for (int64_t q = 0; q < some; q++) best[q] = found[turn[start + q]], found[turn[start + q]] = -1;
         from_boxes(first, last, 1, 1, from, to, near);
         if (near[0] >= reach * reach) continue;
-        // where no point is known near the one in the middle, first that alone: its answer lies near the others'
         for (int whole = best[some / 2] >= 0; whole < 2; whole++) {
             const int64_t begin = whole ? 0 : some / 2, end = whole ? some : begin + 1;
             const double *a = whole ? from : here[begin], *b = whole ? to : here[begin];

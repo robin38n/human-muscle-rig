@@ -1,8 +1,3 @@
-# A pose that looks wrong and must keep failing (ADR 36): both arms raised 170 to the side with the shoulder
-# blades turned up 45 more than the rhythm turns them, past the combined limit of the blade
-# (docs/integration/limits.md). The blades fold and show holes; `pipeline motion` fails it by see-through
-# (tests/test_record.py).
-
 poses:
   arms_up_blades_turned:
     upper_arm: {abduction: 170}

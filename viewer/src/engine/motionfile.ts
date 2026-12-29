@@ -1,6 +1,3 @@
-// Motion files in the viewer: one opened on top of the examples, as `pipeline motion` reads it (a name in the file
-// replaces the example's, `base` may name an example), its poses placed and its clips played by the reference runtime
-// (`Holds.pose`, `playClip`); and the own pose saved into it, in the public form (schema/motion.schema.json).
 import * as THREE from "three";
 import { sided } from "./effort";
 import { type Holds, type SavedHold, placesOf, turned } from "./holds";
@@ -25,37 +22,22 @@ import type {
 } from "./meta";
 import { type Angles, type Rig, jointsNamed, toRotations } from "./rig";
 
-/** A clip's frames as `pipeline motion` bakes them (docs/INTEGRATION.md, "Compact clip files"). */
 export interface Baked {
-  /** The local rotation of every joint that leaves its rest pose, a quaternion for each frame. */
   rotations: Record<string, [number, number, number, number][]>;
   rootTranslation: Vec3[];
 }
 
-/** A motion file opened in the viewer, and what the runtime makes of it. */
 export interface Opened {
-  name: string; // of the file
-  file: MotionFile; // as it was read; saving writes it back with the own pose
-  /** The file's poses in the form of the metadata's, each placed when first read. */
+  name: string;
+  file: MotionFile;
   poses: Record<string, Pose>;
-  /** The legs of each of its poses that bend to their held feet, by thigh joint. */
   reach: Record<string, string[]>;
-  /** The file's clips; the frames of each are placed (`playClip`) when first read, or by `load`. */
   clips: (Clip & { frames: Played })[];
-  /** The props of the file's own setups. */
   setups: Record<string, PropSpec[]>;
-  /** Poses whose limbs hang in the pipeline (`hang`), which the viewer shows by the angles written. */
   hung: Record<string, string[]>;
-  /** Whether a clip's frames are placed. */
   loaded(clip: string): boolean;
-  /**
-   * Places a clip's frames a share at a time, the page drawn and answering between: `progress` hears the share done
-   * (0 to 1). Rejects where a frame cannot be placed (kept for the next time), or when `signal` aborts (not kept).
-   */
   load(clip: string, progress?: (done: number) => void, signal?: AbortSignal): Promise<void>;
 }
-
-// ---- reading
 
 const NAME = /^[a-z][a-z0-9_]*$/;
 const FACES = ["top", "bottom", "left", "right", "front", "back"];
@@ -173,7 +155,7 @@ const vec3: Check = (v, at) => (list(number())(v, at), (v as number[]).length ==
 const prop: Check = (v, at) => {
   const kind = isObject(v) && v.kind;
   const id: Check = (i, where) => (name(i, where), i !== "floor" || fail(where, "'floor' is taken"));
-  const looks = { finish: name, edge: number(0, false) }; // a finish this viewer does not know is drawn plain
+  const looks = { finish: name, edge: number(0, false) };
   if (kind === "box") {
     const size: Check = (s, where) => (vec3(s, where), list(number(0, false))(s, where));
     object({ id, kind: () => {}, at: vec3, size, ...looks }, ["id", "at", "size"])(v, at);
@@ -229,11 +211,9 @@ const prop: Check = (v, at) => {
   }
   fail(at, "must be a box, a cylinder, a ring or a band");
 };
-// The edges and the bend of a prop fit its size (pipeline/props.py `_unfit`).
 const rounds = (edge: number, most: number, at: string) => {
   if (edge > most) fail(`${at}/edge`, "is rounded by more than the prop is thin");
 };
-/** Metres from a point to a box or cylinder; negative inside (pipeline/props.py `Prop.distance`). */
 const outside = (p: BoxProp | CylinderProp, point: Vec3) => {
   const local = point.map((v, k) => Math.abs(v - p.at[k]));
   let out: number[];
@@ -271,26 +251,17 @@ const motionFile = object({
   anchors: byName(place),
 });
 
-/**
- * A motion file in the public form, checked for what the schema asks (entries, names and types); a mistake is named
- * with its place in the file. Poses and clips are checked further when they are used.
- */
 export function checked(data: unknown): MotionFile {
   motionFile(data, "file");
   return data as MotionFile;
 }
 
-/** An example as written, to build on by `base` (`examples.written` in the pipeline). */
 export interface Written {
   pose: PoseSpec;
-  /** The pose as the examples ship it, to know it again among the poses. */
   shipped?: PoseSpec;
-  /** What the example's hanging limbs add to its written angles, by hang target and joint. */
   hung?: Record<string, Angles>;
 }
 
-// `pipeline motion` builds on the examples as written (rig/motion/), the examples ship resolved: this is the data that
-// lets a base be filled in the pipeline's way. Without it (no pipeline run yet) a base is the shipped example.
 const WRITTEN: Record<string, Written> =
   Object.values(
     import.meta.glob<Record<string, Written>>("../../../build/verify/written.json", { eager: true, import: "default" }),
@@ -298,7 +269,6 @@ const WRITTEN: Record<string, Written> =
 
 type Specs = Record<string, PoseSpec>;
 const unchanged = new WeakMap<object, boolean>();
-/** What `base: name` gives: a pose of `own`, else the example, as written where `examples` hold it as shipped. */
 function under(examples: Specs, own: Specs, name: string): { spec: PoseSpec; example?: Written } | undefined {
   if (own[name]) return { spec: own[name] };
   const example = WRITTEN[name];
@@ -325,7 +295,6 @@ function filled(
   if ([pose, ...above].includes(spec.base)) throw new Error(`pose ${pose}: its base leads back to itself`);
   const { base: _, ...given } = spec;
   const from = filled(examples, own, spec.base, parent.spec, [pose, ...above]);
-  // a joint, twins or chain the pose names replaces every rotation the base gives that name, in either section
   const named = new Set([...Object.keys(spec.angles ?? {}), ...Object.keys(spec.chains ?? {})]);
   const kept = <T>(section?: Record<string, T>) =>
     Object.fromEntries(Object.entries(section ?? {}).filter(([target]) => !named.has(target)));
@@ -336,15 +305,10 @@ function filled(
   delete out.chains;
   return {
     spec: { ...out, ...(Object.keys(angles).length && { angles }), ...(Object.keys(chains).length && { chains }) },
-    hung: parent.example ? (parent.example.hung ?? {}) : from.hung, // an example's is relative to all it builds on
+    hung: parent.example ? (parent.example.hung ?? {}) : from.hung,
   };
 }
 
-/**
- * A pose with the entries of its `base` filled in, as `motionfile.based` in the pipeline: on a pose of `own` (a file's, which
- * replace the examples' of the same name), else on the example as written, with the angles its hanging limbs add where
- * the pose keeps the `hang`.
- */
 export function based(examples: Specs, own: Specs, pose: string): PoseSpec {
   const { spec, hung } = filled(examples, own, pose, own[pose] ?? examples[pose], []);
   const hanging = (spec.hang ?? []).filter((target) => hung[target]);
@@ -360,7 +324,6 @@ export function based(examples: Specs, own: Specs, pose: string): PoseSpec {
   return { ...spec, angles };
 }
 
-/** The angles of a pose by each joint's own name: twins and chains spelled out, a joint given twice added up. */
 export function spelled(rig: Rig, meta: Meta, spec: PoseSpec, label = "pose"): Angles {
   const out: Angles = {};
   for (const section of [spec.angles ?? {}, spec.chains ?? {}]) {
@@ -385,10 +348,6 @@ export function spelled(rig: Rig, meta: Meta, spec: PoseSpec, label = "pose"): A
   return out;
 }
 
-/**
- * The poses `names` of `own` and the examples (`based`) as `playClip` takes them: `base` filled in, twins and chains
- * spelled out. A name that is not there is left out: a key names it with its time when the clip is played.
- */
 export function resolved(
   rig: Rig,
   meta: Meta,
@@ -410,12 +369,10 @@ export function resolved(
 
 const idsOf = (meta: Meta) => new Set(meta.structures.map((s) => s.id));
 
-// The muscles in use as the metadata has them: each side by its own id.
 function useOf(ids: ReadonlySet<string>, use: Use): Use {
   return Object.fromEntries(Object.entries(use).map(([role, muscles]) => [role, sided(muscles, ids)]));
 }
 
-// A clip of a motion file in the form of the metadata's, but for its frames.
 function clipOf(ids: ReadonlySet<string>, name: string, spec: ClipSpec, holds: Played["holds"]): Clip {
   return {
     name,
@@ -428,7 +385,6 @@ function clipOf(ids: ReadonlySet<string>, name: string, spec: ClipSpec, holds: P
   };
 }
 
-/** A clip of `motion` (its poses resolved) played by `playClip`, in the form of the metadata's clips. */
 export function played(
   rig: Rig,
   holds: Holds,
@@ -440,12 +396,6 @@ export function played(
   return { ...clipOf(idsOf(meta), clip, motion.clips![clip], frames.holds), frames };
 }
 
-/**
- * A motion file (`data`, parsed JSON) opened on top of `examples`: its poses placed by their holds, `lift` and
- * `reach` (`Holds.pose`), its clips played (`playClip`). `hang` is the pipeline's: such a limb keeps the angles
- * written (`hung`). `baked` gives a clip's frames where they are baked already: `load` takes them and places none.
- * Throws, naming the place, where the file or what it asks for cannot be shown.
- */
 export function open(
   rig: Rig,
   holds: Holds,
@@ -477,7 +427,6 @@ export function open(
   const resolvedPoses = motion.poses!;
   const ids = idsOf(meta);
 
-  // what a pose holds and which limbs reach are checked at once; where it is placed, when it is first read
   const placed: Record<string, Pose> = {};
   const reach: Record<string, string[]> = {};
   for (const pose of mine) {
@@ -503,7 +452,6 @@ export function open(
     });
   }
 
-  // a clip is checked at once and its frames placed when it is first played: `load` shares the work out
   const placements = new Map<string, { plan: ClipPlan; frames: Once<Played> }>();
   const clips = Object.keys(file.clips ?? {}).map((clip) => {
     const plan = planClip(rig, holds, meta, motion, clip);
@@ -533,7 +481,6 @@ export function open(
   };
 }
 
-// Baked frames as `placeClip` returns those it places: a joint they do not name rests.
 function asPlayed(rig: Rig, plan: ClipPlan, { rotations, rootTranslation }: Baked): Played {
   const turns = rig.joints.map(({ name }) => rotations[name]);
   return {
@@ -545,9 +492,8 @@ function asPlayed(rig: Rig, plan: ClipPlan, { rotations, rootTranslation }: Bake
   };
 }
 
-const SLICE = 40; // ms of placing frames between two of the page's turns: input stays answered within a tenth of a second
+const SLICE = 40;
 
-// What `make` gives, made when first read and kept; a failure is kept too, and thrown at every read.
 class Once<T> {
   #kept: { value: T } | { problem: unknown } | undefined;
   readonly #make: () => T;
@@ -580,20 +526,17 @@ class Once<T> {
     this.#kept = { problem };
   }
 
-  /** Throws the failure kept, if one is. */
   check() {
     if (this.#kept && "problem" in this.#kept) throw this.#kept.problem;
   }
 }
 
-// `record[name]` read from a `Once` of `make`.
 function lazily<T>(record: object, name: string, make: () => T): Once<T> {
   const once = new Once(make);
   Object.defineProperty(record, name, { enumerable: true, configurable: true, get: () => once.value });
   return once;
 }
 
-// A clip's frames placed a share at a time and kept in `frames`; a failure is kept too, unless `signal` aborted.
 async function placeShared(
   holds: Holds,
   plan: ClipPlan,
@@ -615,7 +558,7 @@ async function placeShared(
       }
       if (performance.now() - slice >= SLICE) {
         progress?.(step.value / total);
-        await new Promise((resolve) => setTimeout(resolve, 0)); // the page draws and takes input
+        await new Promise((resolve) => setTimeout(resolve, 0));
         signal?.throwIfAborted();
         slice = performance.now();
       }
@@ -627,9 +570,6 @@ async function placeShared(
   progress?.(1);
 }
 
-// ---- saving
-
-/** What the viewer saves of the own pose. `hold` as the debug state keeps it, `reach` by thigh joint. */
 export interface Own {
   angles: Angles;
   setup: string | null;
@@ -638,12 +578,10 @@ export interface Own {
 }
 
 const round = (v: number, step: number) => Math.round(v / step) * step;
-const metres = (v: number) => Math.round(v * 1e4) / 1e4 + 0; // to 0.1 mm, without a -0
+const metres = (v: number) => Math.round(v * 1e4) / 1e4 + 0;
 
-/** The holds `holdSpec` writes: the own pose's, or as the metadata gives them (what `holdOf` reads). */
 type Kept = Record<string, SavedHold[string] | HoldTarget>;
 
-// A held place as a motion file writes it; a point without a prop is a pin, kept where the anchor was.
 function targetSpec(held: Kept[string], props: PropSpec[]): TargetSpec {
   if (held.kind === "body") return { anchor: held.anchor };
   if (held.kind === "pin") return { pin: true };
@@ -664,10 +602,6 @@ function targetSpec(held: Kept[string], props: PropSpec[]): TargetSpec {
   return face === "top" ? { prop: prop.id } : { prop: prop.id, face };
 }
 
-/**
- * A hold as a motion file writes it: by anchor, twins held alike as one entry without `_r` or `_l`. The one writer of
- * a hold: a saved file keeps its `HoldSpec` as JSON, and the Joints tab's copy sets it as YAML (`poseSpec` in debug.ts).
- */
 export function holdSpec(hold: Kept, props: PropSpec[]): HoldSpec {
   const written = Object.fromEntries(Object.entries(hold).map(([anchor, entry]) => [anchor, targetSpec(entry, props)]));
   const out: HoldSpec = {};
@@ -680,7 +614,6 @@ export function holdSpec(hold: Kept, props: PropSpec[]): HoldSpec {
   return out;
 }
 
-/** Names of joints or anchors as a motion file writes them (`reach`, `letGo`): both twins as one. */
 export function legsSpec(reach: string[]): string[] {
   const out: string[] = [];
   for (const thigh of reach) {
@@ -692,17 +625,11 @@ export function legsSpec(reach: string[]): string[] {
   return out;
 }
 
-/**
- * `file` with the own pose in it as `name` (a pose of that name is replaced in its place): every joint by its own
- * name, angles to 0.01°, and the setup, hold and legs that reach it keeps, with the muscles in use of the one replaced.
- * `props` are those of its setup.
- */
 export function withPose(file: MotionFile | null, name: string, own: Own, props: PropSpec[]): MotionFile {
   const { use } = file?.poses?.[name] ?? {};
   return { ...file, poses: { ...file?.poses, [name]: { ...poseOf(own, props), ...(use && { use }) } } };
 }
 
-/** The own pose as a motion file writes it (`withPose`). */
 export function poseOf(own: Own, props: PropSpec[]): PoseSpec {
   const angles: Angles = {};
   for (const [joint, a] of Object.entries(own.angles)) {
@@ -722,7 +649,6 @@ export function poseOf(own: Own, props: PropSpec[]): PoseSpec {
   return pose;
 }
 
-/** JSON with two spaces, an object or list that holds no other on one line. */
 export function formatFile(file: MotionFile): string {
   return (
     JSON.stringify(file, null, 2).replace(/[[{][^[\]{}]*[\]}]/g, (inner) =>

@@ -1,10 +1,5 @@
-# Poses and clips that look right where the checks' limits were once below them (ADR 36): `pipeline motion`
-# bakes and checks this file as a file of one's own, and every check passes (tests/test_record.py does it). Each is
-# described by its numbers; none is an example of the release. The hangs are turned about the bar so that the centre of
-# mass hangs under it (ADR 41); the angles of the joints are as measured.
-
 poses:
-  hang_let_go:                      # a hang let go, the legs straight down
+  hang_let_go:
     base: bar_grip
     setup: pullup_bar
     hold: {palm: bar}
@@ -19,18 +14,18 @@ poses:
     thigh: {flexion: -2, abduction: 3, rotation: 6}
     shin: {flexion: 5}
     foot: {dorsiflexion: -28}
-  hang_knees_raised:                # hanging from the bar, hips and knees bent 110: a clip's top that once failed
+  hang_knees_raised:
     base: hang_let_go
     root: {flexion: 7}
     thigh: {flexion: 110}
     shin: {flexion: 110}
-  hang_tuck:                        # hanging, hips 125, knees 130: flipped over a pose's 1.2 % then. With the knees at 145
-    base: hang_let_go               # 0.15 to 0.21 % of the rays see through, by how the body tilts
+  hang_tuck:
+    base: hang_let_go
     root: {flexion: 6.2}
     thigh: {flexion: 125}
     shin: {flexion: 130}
-  hang_lean_back:                   # hanging, the arms at 135, hips and knees at 90: a clip's top crossed 2.2 % (leant back
-    base: hang_let_go               # 45 there, 14 here), the trunk straight and the shoulders not drawn up
+  hang_lean_back:
+    base: hang_let_go
     root: {flexion: -14.2}
     spine: {flexion: 0}
     neck: {flexion: 0}
@@ -39,22 +34,22 @@ poses:
     upper_arm: {flexion: 135, abduction: -5.3}
     thigh: {flexion: 90}
     shin: {flexion: 90}
-  seated_soles_together:            # seated, the soles together, hips bent 112, 51 out and turned 53 out, knees at 137
+  seated_soles_together:
     hold: {seat: floor, foot_edge: floor}
-    pelvis: {flexion: -17}          # leaning back as it ends up: from far off the placement can turn it upside down
+    pelvis: {flexion: -17}
     thigh: {flexion: 112, abduction: 51, rotation: 53}
     shin: {flexion: 137}
     foot: {inversion: 23}
     upper_arm: {flexion: 30}
     forearm: {flexion: 10}
-  arm_open:                         # an arm out at 80 and 45 behind, both forward at 90, the chest turned 45
+  arm_open:
     spine: {rotation: [-3, -4, -6, -18, -14]}
     upper_arm: {flexion: 90}
     upper_arm_r: {abduction: 80, horizontal: -45}
     forearm: {flexion: 10}
 
 clips:
-  knee_raise:                       # its top flipped 0.95 % of the triangles, over a clip's 0.8 % then; as a pose it passed
+  knee_raise:
     setup: pullup_bar
     loop: true
     keys:
@@ -62,7 +57,7 @@ clips:
       - [1.0, hang_knees_raised]
       - [1.5, hang_knees_raised]
       - [2.5, hang_let_go]
-  open_arm:                         # the lateral deltoid keeps 0.39 of its volume, under a clip's 0.4 then
+  open_arm:
     loop: true
     keys:
       - [0.0, rest]

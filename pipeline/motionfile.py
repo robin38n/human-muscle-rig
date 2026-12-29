@@ -1,7 +1,3 @@
-"""Motion files: poses, clips, setups and places as JSON in the public form of schema/motion.schema.json, or as YAML in
-that form or in the short form of rig/motion/ (`public_form`). The pipeline works on the short form.
-"""
-
 import functools
 import json
 from pathlib import Path
@@ -12,10 +8,10 @@ import yaml
 from .paths import BODIES, BODY, RIG, ROOT, build_of
 
 SECTIONS = ("poses", "clips", "setups", "anchors")
-MARKS = ("public", "step", "use")  # what a pose is in its own file: no pose takes them over from its `base`
-NOT_ANGLES = ("lift", "hang", "setup", "hold", "reach", "plumb", *MARKS)  # entries of a pose that turn no joint
-KEYWORDS = ("base", "setup", "hold", "lift", "hang", "reach", "plumb", "step", "use")  # in either form, not angles
-SUFFIXES = (".yaml", ".yml", ".json")  # motion files
+MARKS = ("public", "step", "use")
+NOT_ANGLES = ("lift", "hang", "setup", "hold", "reach", "plumb", *MARKS)
+KEYWORDS = ("base", "setup", "hold", "lift", "hang", "reach", "plumb", "step", "use")
+SUFFIXES = (".yaml", ".yml", ".json")
 SCHEMA = ROOT / "schema" / "motion.schema.json"
 
 
@@ -25,7 +21,6 @@ def _validator():
 
 
 def check(data, where):
-    """Raise a ValueError naming `where` if `data` is not a motion file in the public format."""
     error = jsonschema.exceptions.best_match(_validator().iter_errors(data))
     if error is not None:
         at = "/".join(str(part) for part in error.absolute_path)
@@ -33,25 +28,20 @@ def check(data, where):
 
 
 def examples(body=BODY):
-    """The motion files of the examples on a body: rig/motion/, or what `carry.examples` made of it for another one."""
     return RIG / "motion" if body == BODIES[0] else build_of(body) / "motion.json"
 
 
 def _again(names):
-    """The index of the first of these names that an earlier one is already, or None."""
     return next((k for k, name in enumerate(names) if name in names[:k]), None)
 
 
 def _object(pairs):
-    """An object of a JSON motion file, each name in it given once: json keeps the last of two without a word."""
     if (k := _again([name for name, _ in pairs])) is not None:
         raise ValueError(f"{pairs[k][0]!r} is given twice")
     return dict(pairs)
 
 
 class _Yaml(yaml.SafeLoader):
-    """YAML read as `_object` reads JSON."""
-
     def compose_mapping_node(self, anchor):
         node = super().compose_mapping_node(anchor)
         if (k := _again([key.value for key, _ in node.value])) is not None:
@@ -61,9 +51,6 @@ class _Yaml(yaml.SafeLoader):
 
 
 def read(file, strict=False):
-    """One motion file in the short form, with an empty section or entry as {}; `strict`: checked against the format
-    first, a JSON file as it is and a YAML file in the public form (the pipeline's own checks of poses and clips come
-    later, when they are used)."""
     file = Path(file)
     with open(file, encoding="utf-8") as f:
         try:
@@ -83,8 +70,6 @@ def read(file, strict=False):
 
 
 def load(path, strict=False):
-    """{section: {name: entry}} of one motion file, or of every motion file in a folder taken together, and `body` where
-    they are written on another body than the male one."""
     path = Path(path)
     merged = {section: {} for section in SECTIONS}
     bodies = set()
@@ -102,8 +87,6 @@ def load(path, strict=False):
 
 
 def _entries(data, pose, clip):
-    """`data` with each pose and clip passed through `pose(name, spec)` and `clip(spec)`; what does not have the shape
-    of a motion file is left as it is, for the schema to name."""
     if not isinstance(data, dict):
         return data
     out = dict(data)
@@ -118,11 +101,6 @@ def _hold(hold, target):
 
 
 def public_form(data):
-    """A motion file in the public form (schema/motion.schema.json), from one in the short form of rig/motion/ or in
-    the public form already, which stays as it is. The short form writes a pose's angles beside its keywords (a list
-    on a chain among them), a key as [time, pose] or [time, pose, options], a target as a string (a prop's id, `floor`
-    or `pin`), `check_at` for `checkAt` and `let_go` for `letGo`; `public`, the repo's mark for a pose that ships in
-    the metadata, is left out."""
 
     def target(written):
         if isinstance(written, str):
@@ -141,7 +119,7 @@ def public_form(data):
                     out.setdefault(entry, {})[joint] = dict(rotations) if isinstance(rotations, dict) else rotations
             elif entry in KEYWORDS or not isinstance(value, dict):
                 out[entry] = value
-            else:  # the angles of a joint, of twins or of a chain
+            else:
                 for rotation, v in value.items():
                     section = out.setdefault("chains" if isinstance(v, list) else "angles", {})
                     section.setdefault(entry, {})[rotation] = v
@@ -167,8 +145,6 @@ def public_form(data):
 
 
 def short_form(data):
-    """A motion file in the short form that the pipeline works on, from one in the public form or in the short form
-    already: `public_form` undone, `public` kept. Every key comes as [time, pose, options], {} for none."""
 
     def target(written):
         return "pin" if written == {"pin": True} else written
@@ -206,7 +182,6 @@ def short_form(data):
 
 
 def based(poses, name, above=()):
-    """A pose with the entries of its `base` filled in, but its marks."""
     spec = poses[name]
     if "base" not in spec:
         return dict(spec)

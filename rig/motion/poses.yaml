@@ -1,46 +1,6 @@
-# Poses, authored as anatomical joint angles in degrees. Every *.yaml and *.json in this folder is read; a file
-# may hold `poses`, `clips` and `setups`, and a name may be used once. These files use the short form of the public
-# format (schema/motion.schema.json, docs/INTEGRATION.md "Motion files"): angles beside the other entries of a pose,
-# keys as lists, targets as names, `check_at`, `public`. Keep them in step with these comments.
-#
-# A pose sets named rotations (see `dof` in joints.yaml) on a joint, on both twins of a paired joint
-# (`upper_arm` instead of `upper_arm_r`), or on a chain (one angle per joint, bottom to top, or one for all).
-# `root` turns the whole figure: flexion -90 lays it on its back, 90 face down, side_bend 180 upside down.
-# The figure is then set down so that its lowest point touches the floor, or floats `lift` metres above it.
-# `hang` lists joints whose limb hangs: straight down from the joint whatever the trunk does, and swung
-# out just far enough to rest against the body instead of passing through it. Rotations given for such a
-# joint apply on top.
-# Raising an arm turns the shoulder blade with it, and the collarbone follows the blade (see `drivers` in
-# joints.yaml).
-#
-# base     another pose, from any file, to start from: its entries apply unless the pose sets them itself.
-# public   true: the pose ships in the metadata and shows in the viewer's Poses tab. Without it a pose is
-#          only a key of clips or a base of other poses. Not taken over from `base`.
-# setup    the equipment the pose is shown on: one of the `setups`.
-# hold     what keeps the figure in place instead of the floor under its lowest point: {anchor: target}.
-#          An anchor is a place on the body from rig/anchors.yaml; `palm` stands for palm_r and palm_l.
-#          A target is
-#            a prop of the setup      a cylinder holds the anchor on its axis, free to slide along it;
-#                                     a box holds it on the plane of its top
-#            {prop: id, at: 0.2}      a cylinder: 0.2 m from its middle, no sliding
-#            {prop: id, face: front}  a box: on another face (top, bottom, left, right, front, back)
-#            floor                    on the floor
-#            pin                      where the anchor was when the hold began (in a clip; in a pose shown
-#                                     by itself a pin holds nothing)
-#          The root moves to meet a hold: it is translated, and turned as well where a translation
-#          alone does not meet it (hands and feet on the floor). Whatever the pose itself does not meet is
-#          left over, and the check "anchors and props" reports it. `lift` cannot be combined with a hold.
-#          `{body: floor}` alone lays the figure down to rest (on its back, front or side): from the tilt its
-#          angles give it, it rolls over what touches the floor until its centre of mass lies over that.
-# reach    legs, by their thigh, and arms, by their upper arm (`thigh`, `upper_arm` for both), that bend to
-#          their held feet and hands: thigh, shin and foot turn as little as they must for `heel` and `ball` to be
-#          on their targets with the sole flat (rig/motion/squat.yaml), upper arm, forearm and hand for the hand's
-#          held anchor to be, the hand keeping its turn as the hold asks (rig/motion/pike.yaml). Heel and ball, or
-#          one anchor of the hand, need a hold (docs/INTEGRATION.md "Equipment").
-
 poses:
   rest: {public: true}
-  stand:                            # relaxed: the arms hang, palms to the body
+  stand:
     public: true
     hang: [upper_arm]
     forearm: {flexion: 8}
@@ -52,8 +12,6 @@ poses:
     thigh: {flexion: 50}
     shin: {flexion: 112}
     foot: {dorsiflexion: -28}
-  # The arms straight up. On the chest an arm reaches some 156 degrees at most (Rören 2024), the shoulder rising with it
-  # by the rhythm alone; the upper spine leans back for the rest, and the neck keeps the face upright.
   arms_overhead:
     public: true
     spine: {flexion: [0, -1, -3, -5, -5]}
@@ -63,9 +21,6 @@ poses:
   t_pose:
     public: true
     upper_arm: {abduction: 80}
-  # The crunch: the lower back stays down on the floor and the feet flat on it, the legs reaching them; the trunk curls from above
-  # until the shoulder blades are off the floor. The finger tips lie on the sides of the head with the elbows wide, and the
-  # wrists follow the head.
   crunch_start:
     hold: {back: floor, heel: floor, ball: floor, fingertip: {anchor: head_side}}
     reach: [thigh]
@@ -84,7 +39,7 @@ poses:
     thigh: {flexion: 27.5, abduction: 3.4, rotation: 5.5}
     shin: {flexion: 89.7, rotation: -2.9}
     foot: {dorsiflexion: -48.6, inversion: -16.3}
-  crunch_20:                        # passed, by the share of the way
+  crunch_20:
     base: crunch_start
     spine: {flexion: [8, 7.7, 4.5, -0.7, -3.1]}
     neck: {flexion: 3.1}
@@ -104,8 +59,6 @@ poses:
     scapula: {protraction: -7.2, elevation: 1.3}
     upper_arm: {abduction: 87.9, horizontal: -1.8, rotation: 73.3, flexion: 0.6}
     hand: {flexion: -1.7, deviation: -4.7}
-  # Bent to the side on both flat feet, the hand sliding down the thigh; no joint of the spine past its own range, the lowest
-  # 4 degrees.
   side_bend_stand:
     hold: {heel: floor, ball: floor}
     root: {flexion: -1.39}
@@ -209,7 +162,6 @@ poses:
     shin_l: {flexion: 0.77, rotation: 0.17}
     foot_r: {dorsiflexion: 6.19, inversion: 7.97}
     foot_l: {dorsiflexion: 0.14, inversion: -1.39}
-  # On flat palms, the fingers to the side the back faces: straight, the shoulders pushed up beside the head, over the palms.
   handstand:
     public: true
     base: flat_hand
@@ -224,7 +176,6 @@ poses:
     hand: {flexion: -101.9, deviation: 11.1}
     thigh: {abduction: -1.6}
     foot: {dorsiflexion: -45, inversion: -12}
-  # Level over the hands on straight arms, the weight inside the palms, the shoulder blades pushed apart.
   planche:
     public: true
     base: flat_hand
@@ -238,13 +189,11 @@ poses:
     hand: {flexion: -57.3, deviation: -5.4}
     thigh: {abduction: -1.8, rotation: -11.9}
     foot: {dorsiflexion: -50}
-  # Level on its left side, held out from a pole by the straight arms, the right hand above pulling and the left below pushing.
   human_flag:
     public: true
     base: bar_grip
     setup: pole
     hold: {palm_r: {prop: pole, at: 0.48}, palm_l: pole}
-    # the fingers of the right and the left hand, fitted to the pole, which lies across each another way
     index_01: {flexion: [81, 52]}
     index_02: {flexion: [54, 72]}
     index_03: {flexion: [48, 23]}
@@ -274,8 +223,6 @@ poses:
     thigh: {abduction: -2, rotation: -12}
     foot: {dorsiflexion: -52, inversion: -5}
     toes: {extension: -12}
-  # A hip goes back 30 by itself and further only opened and turned out, so the pelvis tips and turns towards the back leg
-  # (rig/limits.yaml, `hip_extension`) and the spine brings the chest back to the front. The finger tips rest beside the hips.
   front_split:
     public: true
     hold: {knee_l: floor, instep_l: floor, heel_r: floor, finger_pads: floor}
@@ -308,7 +255,6 @@ poses:
     foot_r: {dorsiflexion: -15}
     foot_l: {dorsiflexion: -60}
     toes_l: {extension: -25}
-  # Seated between the legs, the hips opened and turned out, the finger tips on the floor.
   side_split:
     public: true
     hold: {buttock: floor, heel: floor, finger_pads: floor}
@@ -325,7 +271,6 @@ poses:
     thumb_01: {abduction: 18}
     thigh: {flexion: 11.7, abduction: 88, rotation: 46}
     foot: {dorsiflexion: -10}
-  # Seated, folded forward between the opened legs with the palms on the floor.
   pancake:
     public: true
     base: flat_hand
@@ -339,7 +284,6 @@ poses:
     radius: {supination: -122.4}
     hand: {flexion: -27.6, deviation: 13.8}
     thigh: {flexion: 137.6, abduction: 58}
-  # Lunge on the flat front foot and the ball of the back one, the front thigh level, the back knee bent just over the floor.
   deep_lunge:
     public: true
     hold: {heel_r: floor, ball_r: floor, ball_l: floor}
@@ -357,7 +301,6 @@ poses:
     foot_r: {dorsiflexion: 5.99, inversion: 1.45}
     foot_l: {dorsiflexion: 35, inversion: 20.68}
     toes_l: {extension: 78.74}
-  # Chest stretch in a doorway: the right palm and forearm on its frame, a step through it with the right foot, the left arm hanging.
   doorway_stretch:
     public: true
     setup: doorway

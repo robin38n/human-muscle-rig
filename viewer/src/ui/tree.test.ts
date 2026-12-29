@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Row, treeMove, typeAhead } from "./tree";
 
-// A list as Poses shows it: a file of the library open with two poses, a closed one, then the examples.
 const rows: Row[] = [
   { level: 1, open: true, name: "one.json" },
   { level: 2, name: "Arm reach" },
@@ -31,8 +30,8 @@ describe("the keys of a list of rows that fold", () => {
     expect(treeMove(rows, 0, "ArrowRight")).toEqual({ focus: 1 });
     expect(treeMove(rows, 0, "ArrowLeft")).toEqual({ fold: 0, open: false });
     expect(treeMove(rows, 2, "ArrowLeft")).toEqual({ focus: 0 });
-    expect(treeMove(rows, 4, "ArrowLeft")).toBeNull(); // at the top
-    expect(treeMove(rows, 4, "ArrowRight")).toBeNull(); // holds none
+    expect(treeMove(rows, 4, "ArrowLeft")).toBeNull();
+    expect(treeMove(rows, 4, "ArrowRight")).toBeNull();
   });
 
   it("do a row's action with Enter and Space, and open or close a row that holds others", () => {
@@ -40,7 +39,6 @@ describe("the keys of a list of rows that fold", () => {
     expect(treeMove(rows, 1, " ")).toEqual({ activate: 1 });
     expect(treeMove(rows, 3, "Enter")).toEqual({ fold: 3, open: true });
     expect(treeMove(rows, 0, " ")).toEqual({ fold: 0, open: false });
-    // a group of Anatomy holds structures and is highlighted by Enter
     expect(treeMove([{ level: 1, open: false, acts: true, name: "Biceps" }], 0, "Enter")).toEqual({ activate: 0 });
   });
 
@@ -53,7 +51,7 @@ describe("the keys of a list of rows that fold", () => {
     expect(typeAhead(rows, 4, "s")).toBe(5);
     expect(typeAhead(rows, 5, "s")).toBe(4);
     expect(typeAhead(rows, 0, "st")).toBe(4);
-    expect(typeAhead(rows, 4, "ss")).toBe(5); // the same letter again goes on
+    expect(typeAhead(rows, 4, "ss")).toBe(5);
     expect(typeAhead(rows, 0, "BACK")).toBe(2);
     expect(typeAhead(rows, 0, "z")).toBeNull();
   });

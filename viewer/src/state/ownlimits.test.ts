@@ -21,7 +21,7 @@ describe.skipIf(!meta?.jointRules)("the own pose within what a body can take", (
 
   it("lets a slider go as far as the others leave it, and says so", () => {
     const own = posed({});
-    expect(own.room("thigh_r", "flexion")[1]).toBeCloseTo(140, 2); // the knee straight
+    expect(own.room("thigh_r", "flexion")[1]).toBeCloseTo(140, 2);
     own.setAngle("thigh_r", "flexion", 150);
     expect(own.angles!.thigh_r.flexion).toBeCloseTo(140, 1);
     own.setAngle("shin_r", "flexion", 40);
@@ -37,9 +37,9 @@ describe.skipIf(!meta?.jointRules)("the own pose within what a body can take", (
     expect(own.angles!.upper_arm_r.rotation).toBe(0);
     own.setAngle("upper_arm_r", "abduction", 165);
     expect(own.angles!.upper_arm_r.abduction).toBe(165);
-    expect(own.angles!.upper_arm_r.rotation).toBeGreaterThan(70); // out, from the side
+    expect(own.angles!.upper_arm_r.rotation).toBeGreaterThan(70);
     own.setAngle("upper_arm_l", "flexion", 180);
-    expect(own.angles!.upper_arm_l.rotation).toBeLessThan(-20); // in, from the front
+    expect(own.angles!.upper_arm_l.rotation).toBeLessThan(-20);
     expect(own.outside).toEqual([]);
     own.setAngle("upper_arm_r", "abduction", 0);
     own.resetAngles([{ joint: "upper_arm_l", dof: "flexion" }]);

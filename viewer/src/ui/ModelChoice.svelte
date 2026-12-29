@@ -9,7 +9,6 @@
     { id: "compare", icon: Columns2, label: "modelCompare", note: "modelCompareNote" },
   ] as const;
 
-  /** The model chosen, also while the one before is still drawn in its place, or the comparison of both. */
   export function modelShown(viewer: Viewer) {
     const { variant, compare } = viewer.comingModel ?? { variant: viewer.figure.variant, compare: viewer.compare };
     return MODELS.find((m) => m.id === (compare ? "compare" : variant)) ?? MODELS[0];
@@ -23,7 +22,6 @@
   import Absent from "./Absent.svelte";
   import Seg from "./Seg.svelte";
 
-  // The full model, the lighter one, or, with `compare`, both side by side.
   let { viewer, labelledby, compare = true }: { viewer: Viewer; labelledby?: string; compare?: boolean } = $props();
   const lang = $derived(viewer.lang);
   const model = $derived(modelShown(viewer));

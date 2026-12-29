@@ -1,14 +1,5 @@
-# A pull above and a push below (ADR 41): `pipeline motion` bakes and checks this file as a file of one's
-# own, and every check passes on both models (tests/test_balance.py does it). A fixture, not an example; each case is
-# described by its numbers. Its twin pull_and_push_wrong.yaml fails by the balance alone.
-#
-# The right hand closed round a level bar at 2.3 m pulls; the left palm, flat, pushes on the face of an upright 0.63 m
-# along the bar from the hand and 1 m below it; the body is held out straight to the side, 42 degrees from upright,
-# its centre of mass 244 mm beyond the hand. The face pushes the palm away from it and the hand pulls the other way: the
-# pair holds the body's turn, and the centre of mass may lie beyond the support the way the face pushes.
-
 setups:
-  bar_and_upright:                  # a bar along x and, beyond its end, an upright 0.3 m deep
+  bar_and_upright:
     props:
       - {id: bar, kind: cylinder, axis: x, radius: 0.014, length: 1.4, at: [0.0, 2.3, 0.0]}
       - {id: upright, kind: box, size: [0.12, 2.4, 0.3], at: [0.8, 1.2, 0.0]}

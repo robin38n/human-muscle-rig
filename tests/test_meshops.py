@@ -6,7 +6,7 @@ from tests.shapes import box, sphere
 
 def test_weld_merges_duplicate_vertices():
     V, F = box((0, 0, 0), (1, 1, 1))
-    soup_V = V[F].reshape(-1, 3)  # every triangle gets its own three vertices
+    soup_V = V[F].reshape(-1, 3)
     soup_F = np.arange(len(soup_V)).reshape(-1, 3)
     W, G = meshops.weld(soup_V, soup_F)
     assert len(W) == 8
@@ -16,7 +16,7 @@ def test_weld_merges_duplicate_vertices():
 
 def test_rows_told_apart_as_numbers_are_those_that_numpy_finds():
     rng = np.random.default_rng(0)
-    wide = rng.integers(-(2**40), 2**40, (300, 3))[rng.integers(0, 300, 900)]  # too wide for one number of 63 bits
+    wide = rng.integers(-(2**40), 2**40, (300, 3))[rng.integers(0, 300, 900)]
     for rows in (rng.integers(-3, 4, (500, 3)), rng.integers(0, 9, (200, 2)), wide, np.zeros((0, 2), int)):
         _, first, inverse = np.unique(rows, axis=0, return_index=True, return_inverse=True)
         found = meshops.unique_rows(rows)
@@ -26,7 +26,7 @@ def test_rows_told_apart_as_numbers_are_those_that_numpy_finds():
 def test_the_rim_of_an_open_mesh_is_its_edges_with_a_face_on_one_side():
     V, F = sphere(radius=0.1)
     assert len(meshops.rim(F, len(V))) == 0
-    F = np.concatenate([F[V[F].mean(axis=1)[:, 2] < 0.03], F[:1]])  # a hole, and a face that lies there twice
+    F = np.concatenate([F[V[F].mean(axis=1)[:, 2] < 0.03], F[:1]])
     edges = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
     there = set(map(tuple, edges.tolist()))
     expected = [edge for edge in edges.tolist() if tuple(edge[::-1]) not in there]
@@ -49,7 +49,7 @@ def test_drop_debris_removes_tiny_component():
 
 
 def test_symmetrize_is_closed_and_mirror_symmetric():
-    V, F = sphere(radius=0.1, center=(0.02, 0.0, 0.0))  # off-centre: the right half is the smaller one
+    V, F = sphere(radius=0.1, center=(0.02, 0.0, 0.0))
     S, G = meshops.symmetrize_x(V, F)
     assert meshops.edge_stats(G) == (0, 0)
     assert meshops.volume(S, G) > 0
@@ -59,7 +59,7 @@ def test_symmetrize_is_closed_and_mirror_symmetric():
 
 
 def test_symmetrize_leaves_no_wall_in_the_midline():
-    S, G = meshops.symmetrize_x(*box((-1, 0, 0), (0, 1, 1)))  # one of its sides lies there
+    S, G = meshops.symmetrize_x(*box((-1, 0, 0), (0, 1, 1)))
     assert meshops.edge_stats(G) == (0, 0) and len(G) == 20
     assert np.isclose(meshops.volume(S, G), 2.0)
 
@@ -71,7 +71,6 @@ def test_mirror_keeps_outward_orientation():
 
 
 def test_vertex_normals_are_unit_even_when_faces_cancel():
-    # two coincident triangles facing opposite ways: their normals cancel at every vertex
     V = np.array([[0.0, 0, 0], [1, 0, 0], [0, 1, 0]])
     F = np.array([[0, 1, 2], [0, 2, 1]])
     N = meshops.vertex_normals(V, F)
@@ -86,10 +85,10 @@ def test_the_edges_two_faces_share_come_with_both_and_the_neighbours_they_make()
     assert len(edges) == 3 * len(F) // 2 and len(np.unique(edges, axis=0)) == len(edges)
     for edge, (a, b) in zip(edges, faces):
         assert a != b and np.isin(edge, F[a]).all() and np.isin(edge, F[b]).all()
-    assert len(meshops.adjacent(F[:1])[0]) == 0  # an open edge has one face
+    assert len(meshops.adjacent(F[:1])[0]) == 0
     mean, own = (meshops.neighbour_mean(edges, len(V) + 1, own=own) for own in (False, True))
     for k in range(len(V)):
         beside = np.unique(edges[(edges == k).any(axis=1)])
         assert np.allclose(own[[k]] @ np.append(V, [[9, 9, 9]], axis=0), V[beside].mean(axis=0))
         assert np.allclose(mean[[k]] @ np.append(V, [[9, 9, 9]], axis=0), V[beside[beside != k]].mean(axis=0))
-    assert mean[[len(V)]].sum() == 0  # a point without neighbours
+    assert mean[[len(V)]].sum() == 0

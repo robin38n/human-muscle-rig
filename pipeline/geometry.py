@@ -1,14 +1,3 @@
-"""Geometry stage: every structure of the right half-body on one voxel lattice, then meshed.
-
-Soft tissue is re-meshed from the lattice, where each voxel belongs to at most one structure:
-neighbours tile without gaps or overlaps, and what the source lacks or has otherwise is made as
-plain voxel regions (generate.py). Bones keep their original surfaces and are only simplified, as do the parts the
-lattice is too coarse for (`own_mesh` in the catalog); the muscles of face and jaw and the eyes are made as meshes
-(sheets.py, eyes.py). These take the voxels the rest leaves free.
-The left side is the mirror image and is created when the model is assembled.
-Another body than the source's is the male one's lattice and meshes, carried to its shape (shape.py).
-"""
-
 import os
 import pickle
 
@@ -19,17 +8,16 @@ from . import bp3d, catalog, ear, eyes, generate, kept, meshops, parallel, sheet
 from .lattice import SKIN, SURFACE_OFFSET, Body, H, grow_inward, part_mesh, savez
 from .paths import BODIES, BODY, BUILD, build_of
 
-SMOOTH = 0.8  # Gaussian sigma in voxels applied to each structure's distance field
-GROW = {"muscles": 0.0010, "connective": 0.0005, "shell": 0.0}  # how far a solid may expand into free space
-TRI_AREA = {"muscles": 45e-6, "bones": 45e-6, "connective": 45e-6, "shell": 60e-6}  # m2 per triangle
+SMOOTH = 0.8
+GROW = {"muscles": 0.0010, "connective": 0.0005, "shell": 0.0}
+TRI_AREA = {"muscles": 45e-6, "bones": 45e-6, "connective": 45e-6, "shell": 60e-6}
 MIN_TRIS = {"muscles": 96, "bones": 40, "connective": 64, "shell": 96}
-MIN_VOXELS = 3  # thickness a structure needs to survive the default smoothing
-EYE = ("FJ1368", "right sclera")  # behind the opening of the lids, which the skin leaves open
-MARGIN = 0.03  # extra lattice above and below the catalogued structures
+MIN_VOXELS = 3
+EYE = ("FJ1368", "right sclera")
+MARGIN = 0.03
 
 
 def _body_grid(structures):
-    """Lattice block covering the catalogued structures and the skin around them, right half only."""
     lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
     for s in structures:
         for part in s.parts:
@@ -40,14 +28,10 @@ def _body_grid(structures):
     lo = np.array([band[:, 0].min(), lo[1] - MARGIN, band[:, 2].min()])
     hi = np.array([0.0, hi[1] + MARGIN, band[:, 2].max()])
     g = voxel.Grid.around(lo, hi, H)
-    return voxel.Grid(g.lo, (-g.lo[0], g.shape[1], g.shape[2]), H)  # ends exactly at the midline
+    return voxel.Grid(g.lo, (-g.lo[0], g.shape[1], g.shape[2]), H)
 
 
 def _inside_skin(grid):
-    """Body interior on the right-half grid.
-
-    The skin is a thin double-walled shell, so it is filled slice by slice on a full-width grid.
-    """
     full = voxel.Grid((grid.lo[0], grid.lo[1], grid.lo[2]), (2 * grid.shape[0], grid.shape[1], grid.shape[2]), H)
     V, F = bp3d.load(*SKIN)
     shell = voxel.grown(voxel.voxelize(V, F, full))
@@ -58,7 +42,6 @@ def _inside_skin(grid):
 
 
 def _local(grid, V):
-    """Sub-grid around a mesh, clipped to the body grid."""
     g = voxel.Grid.around(V.min(0), V.max(0), H, pad=8)
     lo = np.maximum(g.lo, grid.lo)
     hi = np.minimum(np.add(g.lo, g.shape), np.add(grid.lo, grid.shape))
@@ -66,7 +49,6 @@ def _local(grid, V):
 
 
 def claim_bones(body, structures):
-    """Bones own their voxels outright; each rigid part is remembered for skinning."""
     body.part = np.zeros(body.grid.shape, np.uint16)
     for s in (s for s in structures if s.layer == "bones"):
         number = body.number(s.id)
@@ -94,8 +76,6 @@ def build_body(structures, log=print):
     (rectus,) = (p for s in structures if s.id == "rectus_abdominis" for p in s.parts)
     body.edge = generate.edges(body, part_mesh(rectus)[0])
 
-    # soft tissue from BodyParts3D competes: a voxel goes to the structure it lies deepest in. What each
-    # structure could claim is worked out in parallel; the competition runs here, in catalog order.
     soft = [s for s in structures if s.layer != "bones" and s.parts and not s.own_mesh]
     numbers = [body.number(s.id) for s in soft]
     for s, number, (g, at, d, raw) in zip(soft, numbers, parallel.tmap(lambda s: _candidates(body, s), soft)):
@@ -123,11 +103,10 @@ def build_body(structures, log=print):
     return body
 
 
-MADE = ("sheet", "eye", "ear")  # generators that make a mesh, not a region of the lattice
+MADE = ("sheet", "eye", "ear")
 
 
 def _made(log):
-    """`made_meshes`, kept by themselves (kept.apart): they ask nothing of the lattice and are made beside it."""
     stored = BUILD / "made.pkl"
     kept.apart("made", "geometry._store_made", [stored], log)
     return pickle.loads(stored.read_bytes())
@@ -138,8 +117,6 @@ def _store_made():
 
 
 def made_meshes(structures, log=print):
-    """{structure id: (V, F)} of the soft structures that are not meshed from the lattice (right side, or whole on the
-    midline): the sheets, the eyes, and the parts that keep the source's surface."""
     out = sheets.lay(structures, log)
     eye = eyes.meshes()
     for s in structures:
@@ -154,18 +131,16 @@ def made_meshes(structures, log=print):
             V, F = simplify(s, *meshops.merge(parts))
             V = eyes.drawn_in(V) if s.id in eyes.AROUND else V
             V = sheets.region("head").under(V, s.under_skin_mm / 1000) if s.under_skin_mm else V
-            V = eyes.out_of(V) if s.id in eyes.AROUND else V  # into which the source lets them reach
-            out[s.id] = meshops.merge([(V, F), *([out[s.id]] if s.id in out else [])])  # with what is laid of it
+            V = eyes.out_of(V) if s.id in eyes.AROUND else V
+            out[s.id] = meshops.merge([(V, F), *([out[s.id]] if s.id in out else [])])
     return out
 
 
 def _right(V, F):
-    """The pieces of a mesh on the right side: some parts of the source hold both (the ears)."""
     return meshops.compact(V, F[V[F].mean(axis=1)[:, 0] < 0])
 
 
 def claim_made(body, meshes):
-    """The made meshes take the free voxels they fill or pass through."""
     for sid, (V, F) in meshes.items():
         g = _local(body.grid, V)
         number = body.number(sid)
@@ -179,11 +154,6 @@ def claim_made(body, meshes):
 
 
 def _candidates(body, s):
-    """Voxels a soft structure from BodyParts3D may claim, and its signed distance there.
-
-    Returns (local grid, flat indices into it, distances, source occupancy or None). Independent of the other
-    structures, so it runs beside them; `build_body` settles the competition.
-    """
     grid = body.grid
     meshes = [part_mesh(p) for p in s.parts]
     g = _local(grid, np.concatenate([V for V, _ in meshes]))
@@ -192,32 +162,30 @@ def _candidates(body, s):
     occ = np.zeros(g.shape, bool)
     for V, F in meshes:
         solid = voxel.voxelize(V, F, g)
-        if s.min_thickness_mm:  # a sheet thinner than a voxel has no voxel centre inside it in places
+        if s.min_thickness_mm:
             solid |= voxel.surface(V, F, g)
         if s.join_mm and occ.any():
             _join(occ, solid, s.join_mm / 1000)
         occ |= solid
     if s.min_thickness_mm and (occ & ~inside).any():
-        # the source lets this sheet leave the skin in places: lay it against the skin there
         nearest = ndimage.distance_transform_edt(~inside, return_indices=True)[1]
         occ[tuple(n[occ & ~inside] for n in nearest)] = True
     occ &= inside
     if s.min_thickness_mm:
         thin = occ & ~voxel.grown(voxel.opened(occ, voxel.ball(s.min_thickness_mm / 2000 / H)), 2)
         occ |= grow_inward(thin, depth, s.min_thickness_mm / 1000 - 2 * H) & inside
-    if s.generate:  # its generator makes it from them
+    if s.generate:
         return g, np.empty(0, np.int64), np.empty(0), occ
     raw = occ if s.id in generate.RAW else None
     if s.beside:
         occ = occ & (g.centers(0)[:, None, None] < -body.edge[s.beside][sl[1]][:, None])
-    cover = s.cover_mm / 1000  # a covering sheet counts as lying that much deeper than it does
+    cover = s.cover_mm / 1000
     d = voxel.sdf(occ, H, smooth=0, reach=GROW[s.layer] / H + 1) - cover
     at = np.flatnonzero((d < GROW[s.layer] - cover) & inside)
     return g, at, d.ravel()[at], raw
 
 
 def _spread(body, s):
-    """Let a structure fill the free space round it as far as its `grow_mm`, but go round no other and into no cleft."""
     reach = s.grow_mm / 1000 / H
     near = body.window(*_window(body, (s.id,), (reach + 2) * H))
     own = near.mask(s.id)
@@ -227,7 +195,6 @@ def _spread(body, s):
 
 
 def _join(occ, part, reach):
-    """Add to `occ` what lies on the straight way between it and `part` where they are at most `reach` metres apart."""
     lo, hi = _bbox(part)
     pad = int(np.ceil(reach / H))
     block = tuple(slice(max(a - pad, 0), b + pad) for a, b in zip(lo, hi))
@@ -237,7 +204,6 @@ def _join(occ, part, reach):
 
 
 def _window(body, ids, margin):
-    """Index corners of the lattice block around some structures, widened by `margin` metres."""
     lo, hi = _bbox(body.mask(*ids))
     pad = int(round(margin / H))
     return np.maximum(lo - pad, 0), np.minimum(hi + pad, body.label.shape)
@@ -249,18 +215,11 @@ def _bbox(mask):
 
 
 def _thicken(occ, depth, need):
-    """Grow the parts of a solid thinner than `need` voxels towards the inside of the body.
-
-    Smoothing erases anything thinner, which would leave holes in a sheet. The added voxels overlap the
-    structure beneath, where nobody sees them.
-    """
     thin = occ & ~voxel.grown(voxel.opened(occ, voxel.ball(need / 2)), 2)
     return occ | grow_inward(thin, depth, (need - 1) * H)
 
 
 def _surface(body, s, box):
-    """Closed surface of one soft-tissue structure (right side, or the whole midline structure), not yet simplified.
-    `box`: the slices of the lattice round its voxels. Reads of the lattice only the block round the structure."""
     grid, label, solid = body.grid, body.label, body.solid
     shape = label.shape
     if s.id in solid:
@@ -277,7 +236,7 @@ def _surface(body, s, box):
     lo = np.maximum(lo - pad, 0)
     hi = np.minimum(hi + pad, shape)
     if not s.paired:
-        hi[0] = shape[0]  # run up to the midline so the mirror image joins seamlessly
+        hi[0] = shape[0]
     block = tuple(slice(a, b) for a, b in zip(lo, hi))
     g = voxel.Grid(tuple(int(v) for v in np.add(grid.lo, lo)), tuple(int(v) for v in hi - lo), H)
     if s.id in solid:
@@ -287,14 +246,13 @@ def _surface(body, s, box):
     occ = _thicken(region, body.depth[block], MIN_VOXELS + 2 * (max(s.smooth, SMOOTH) - SMOOTH))
     if s.paired:
         if hi[0] == shape[0]:
-            occ[-1] = False  # keep a one-voxel gap to the mirrored twin
+            occ[-1] = False
         occ = np.pad(occ, pad, constant_values=False)
         g = voxel.Grid(tuple(v - pad for v in g.lo), occ.shape, H)
     else:
         occ = np.concatenate([occ, occ[::-1]], axis=0)
         occ = np.pad(occ, ((0, 0), (pad, pad), (pad, pad)), constant_values=False)
         g = voxel.Grid((g.lo[0], g.lo[1] - pad, g.lo[2] - pad), occ.shape, H)
-    # stronger smoothing thins a sheet, so it is meshed a little further out
     extra = max(s.smooth - SMOOTH, 0) * H * 0.35
     smooth = max(s.smooth, SMOOTH)
     V, F = voxel.mesh(voxel.sdf(occ, H, smooth, *2 * [voxel.felt(smooth)]), g, level=SURFACE_OFFSET + extra)
@@ -302,13 +260,13 @@ def _surface(body, s, box):
 
 
 def simplify(s, V, F):
-    from . import blender_ops  # imported here: Blender loads only where meshes are simplified
+    from . import blender_ops
 
     target = max(MIN_TRIS[s.layer], int(meshops.area(V, F) / (s.triangle_mm2 * 1e-6 or TRI_AREA[s.layer])))
     return blender_ops.decimate(V, F, target)
 
 
-_body = {}  # in a worker of `_build`: the lattice whose structures it meshes
+_body = {}
 
 
 def _take(folder, grid, index, solid):
@@ -316,7 +274,6 @@ def _take(folder, grid, index, solid):
 
 
 def _meshed(item):
-    """[(part key, V, F)] of a structure as the full model has it, simplified."""
     s, box = item
     if s.layer == "bones":
         return [(p.key or s.id, *bone_mesh(s, p)) for p in s.parts]
@@ -331,9 +288,7 @@ def bone_mesh(s, part):
 
 
 def run(log=print):
-    """All meshes built into build/, anew when something building them used has changed (kept.apart); those of another
-    body than the source's after the male ones, which they are carried from."""
-    from . import rig  # which needs this module
+    from . import rig
 
     rig.frame(log, BODIES[0])
     for body in dict.fromkeys((BODIES[0], BODY)):
@@ -354,11 +309,11 @@ def _build(log=print):
     todo = [(s, boxes[body.index[s.id] - 1]) for s in structures
             if s.id in body.index and s.id not in made and "full" in s.variants]  # fmt: skip
     out = {}
-    os.environ["MallocLargeCache"] = "0"  # the workers give back at once what they free (`tight` of kept.apart)
+    os.environ["MallocLargeCache"] = "0"
     with parallel.shared(label=body.label, depth=body.depth) as folder:
         meshed = parallel.imap(_meshed, todo, _take, (folder, body.grid, body.index, body.solid))
         for s in structures:
-            if "full" not in s.variants:  # made on the lighter model only, whose own forms are meshed with it
+            if "full" not in s.variants:
                 continue
             if s.id not in body.index:
                 log(f"{s.id:32s} SKIPPED (no voxels)")
@@ -366,7 +321,7 @@ def _build(log=print):
             out[s.id] = [(s.id, *made[s.id])] if s.id in made else next(meshed)
             tris = sum(len(F) for _, _, F in out[s.id])
             log(f"{s.id:32s} {len(out[s.id]):2d} part(s) {tris:6d} tris")
-    from . import parting, rig  # which needs this module
+    from . import parting, rig
 
     skeleton = rig.frame(log)
     ends = (skeleton.positions[skeleton.index(name)] for name in ("upper_arm_r", "forearm_r"))
@@ -381,7 +336,7 @@ def save(body, meshes):
             arrays[f"{sid}|{key}|V"] = V
             arrays[f"{sid}|{key}|F"] = F
     savez(BUILD / "meshes.npz", arrays)
-    solids = {}  # each solid in the block around it, which the lighter model unites with the rest
+    solids = {}
     for sid, (grid, mask) in body.solid.items():
         lo, hi = _bbox(mask)
         solids[f"solid|{sid}|lo"] = np.add(grid.lo, lo)

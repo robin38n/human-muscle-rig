@@ -41,7 +41,7 @@ describe("bodies", () => {
     localStorage.setItem("hmr.body", "female");
     expect(startBody(both, "")).toBe(FEMALE);
     expect(startBody(both, "?body=male")).toBe(MALE);
-    expect(startBody([MALE], "?body=female")).toBe(MALE); // not built
+    expect(startBody([MALE], "?body=female")).toBe(MALE);
   });
 
   it("start on the one shown last, which the page's URL no longer overrules", () => {
@@ -54,6 +54,6 @@ describe("bodies", () => {
     expect(replaceState.mock.calls.map(([, , url]) => String(url))).toEqual(["http://localhost:8080/?ui=1"]);
     at("http://localhost:8080/?ui=1");
     rememberBody("male");
-    expect([startBody(both, ""), replaceState.mock.calls.length]).toEqual([MALE, 1]); // nothing to take out
+    expect([startBody(both, ""), replaceState.mock.calls.length]).toEqual([MALE, 1]);
   });
 });

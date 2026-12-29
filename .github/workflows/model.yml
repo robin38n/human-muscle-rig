@@ -1,6 +1,3 @@
-# Builds the model with a change and checks it, by the commands used at home: on main both bodies, for a pull request the
-# one that its labels "male" and "female" name, without a label the male one. What fails stands in the summary of the
-# run, and the viewer's pictures of it, before beside after, are attached there.
 name: Model
 
 on:
@@ -31,12 +28,12 @@ permissions:
 
 defaults:
   run:
-    shell: bash # with pipefail
+    shell: bash
 
 env:
-  PIPELINE_JOBS: 3 # every core of the runner
-  PIPELINE_GPU: 0 # it has no graphics card to count on,
-  PIPELINE_REALITYKIT: 0 # and RealityKit draws on nothing else
+  PIPELINE_JOBS: 3
+  PIPELINE_GPU: 0
+  PIPELINE_REALITYKIT: 0
 
 jobs:
   model:
@@ -51,7 +48,7 @@ jobs:
           || !contains(github.event.pull_request.labels.*.name, 'female') && '["male"]'
           || contains(github.event.pull_request.labels.*.name, 'male') && '["male", "female"]'
           || '["female"]') }}
-    runs-on: macos-latest # tests/data/record.json holds what a Mac measures
+    runs-on: macos-latest
     timeout-minutes: 90
     steps:
       - name: Check out the code
@@ -68,7 +65,7 @@ jobs:
         run: pnpm exec playwright install --only-shell chromium
       - name: Install Python packages
         run: pipx install uv && uv sync --locked
-      - name: Restore the last build of main # only what a change touches is made anew
+      - name: Restore the last build of main
         uses: actions/cache/restore@v6
         with:
           path: &kept |
@@ -86,7 +83,7 @@ jobs:
           cd build/${{ matrix.body == 'female' && 'female/' || '' }}renders 2> /dev/null || exit 0
           rm -rf before
           [ ! -d web ] || cp -R web before
-      - name: Build the male model first # hers is made from it
+      - name: Build the male model first
         if: matrix.body == 'female'
         run: uv run --no-sync python -m pipeline all --no-runtime --only budgets
       - name: Build and check the model

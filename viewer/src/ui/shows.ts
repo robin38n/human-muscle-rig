@@ -10,19 +10,15 @@ import type { Viewer } from "../state.svelte";
 interface Show {
   id: string;
   icon: Component<{ size?: number; strokeWidth?: number }>;
-  /** It paints the figure in a colour of its own. */
   colour: boolean;
   label: Key;
-  /** Its key on the stage (ui/stagekeys.ts). */
   key?: string;
   note(viewer: Viewer): string;
-  /** Why it cannot be switched on now; null where it can. */
   off?(viewer: Viewer): string | null;
   on(viewer: Viewer): boolean;
   set(viewer: Viewer, on: boolean): void;
 }
 
-/** What can be shown of the figure, each by a switch: on the rail over it, and in a phone's View tab. */
 export const SHOWS: Show[] = [
   {
     id: "other-side",
@@ -49,7 +45,6 @@ export const SHOWS: Show[] = [
     icon: MoveHorizontal,
     colour: true,
     label: "stretched",
-    // longer than relaxed by this much counts as stretched
     note: (viewer) =>
       t(viewer.lang, "stretchedNote", { percent: percent(viewer.lang, viewer.figure.stretch.threshold - 1) }),
     on: (viewer) => viewer.stretchShown,

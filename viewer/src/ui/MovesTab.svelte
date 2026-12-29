@@ -17,9 +17,8 @@
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const clips = $derived(viewer.figure.clips);
-  let problem = $state(""); // why the last file chosen could not be opened
+  let problem = $state("");
 
-  // the arrow keys only move; Enter, Space and a click play the move, or pause and play the one chosen
   const play = (key: string) => (viewer.figure.clip === key ? viewer.togglePlay() : viewer.selectClip(key));
 
   function save() {
@@ -36,7 +35,6 @@
     {/if}
   {/snippet}
   {#snippet row(key: string)}
-    <!-- the chosen move plays and pauses here as well as in the player -->
     {#if viewer.figure.clip === key && viewer.playing}
       <Pause size={14} fill="currentColor" strokeWidth={0} />
     {:else}

@@ -1,16 +1,3 @@
-"""Balance (ADR 20, 28, 41): the centre of mass of a posed figure against the support of what holds it.
-
-What holds the figure answers gravity on its centre of mass (masses.py) with forces at the places it holds and with no
-turn: each place carries a share of the weight, so the centre of mass lies over the support, the convex hull seen from
-above of the floor's, a box's or a wall's points within TOUCH of the body, the hands' places on the axis of a bar they
-close round and the tops of the straps of rings held; hands round bars at different heights also push and pull across
-and so hold a turn in the directions they span, and a hand round a bar with a place pushed against an upright face at
-another height holds one in the direction the face pushes. A clip's frame may lean on its movement instead: the point
-where the holds have to push then takes the place of the centre of mass; or the body's momentum may carry its centre of
-mass over the edge of the support, as a throw onto the hands does.
-`check` judges every pose and clip frame that something holds.
-"""
-
 import functools
 
 import numpy as np
@@ -18,20 +5,16 @@ from scipy.spatial import ConvexHull, QhullError
 
 from . import anchors, masses, pose, props
 
-TOUCH = 0.01  # a point of the body this near the floor touches it, as in the check "stance"
-STAND = 0.005  # a body with a point this near the floor rests on it: the 5 mm an anchor may miss it by (stance)
-# more than a squat of two poses has halfway (0.4 mm), less than standing on heel and ball has (11.5 mm)
-MARGIN = 0.01  # metres the centre of mass lies inside the support at least (ADR 20)
-# a support on straight arms looks right 75 mm off, and plainly behind the bar at 100 mm
-HELD = 0.075  # metres it may lie outside the support where a bar or ring holds the figure (ADR 41)
-STILL = np.zeros(3)  # no acceleration, no change of angular momentum: a body at rest
-KINDS = ("on surfaces", "on a bar or ring")  # what holds a judged frame: the floor, a box or a wall alone, or more
-# the body's axes at rest, in which a direction off the support is named: the pelvis turns them with the body
+TOUCH = 0.01
+STAND = 0.005
+MARGIN = 0.01
+HELD = 0.075
+STILL = np.zeros(3)
+KINDS = ("on surfaces", "on a bar or ring")
 TOWARD = (("to the left", "to the right"), ("towards the head", "towards the feet"), ("in front", "behind"))
 
 
 def hull(points):
-    """Corners of the convex hull of 2-D points, counterclockwise; none when the points have no area."""
     try:
         return points[ConvexHull(points).vertices]
     except (QhullError, ValueError):
@@ -39,8 +22,6 @@ def hull(points):
 
 
 def inside(corners, p):
-    """How far point p lies inside the polygon (metres; negative: outside it by that much, to its nearest edge line);
-    -inf when the polygon has no area."""
     if len(corners) < 3:
         return -np.inf
     edge = np.roll(corners, -1, axis=0) - corners
@@ -49,10 +30,6 @@ def inside(corners, p):
 
 
 class Base:
-    """The support of 2-D points: their convex hull, stretched without end along the unit directions `across` (none,
-    one, or two that leave it no bounds: inf) and one way along each of `ways` (`pushes`). A frame asks one several
-    times, at rest and as it moves; its hull is looked for once."""
-
     def __init__(self, points, across=(), ways=()):
         self.across, self.boundless = across, len(across) > 1 or _everywhere(across, ways)
         if len(ways) and not self.boundless:
@@ -61,7 +38,6 @@ class Base:
 
     @functools.cached_property
     def _edges(self):
-        """(a corner of each edge of the hull, the direction out over it), or None where it has no area."""
         corners = hull(self.points)
         if len(corners) < 3:
             return None
@@ -69,9 +45,6 @@ class Base:
         return corners, np.column_stack([edge[:, 1], -edge[:, 0]]) / np.linalg.norm(edge, axis=1)[:, None]
 
     def within(self, p):
-        """(how far p lies inside the support, the direction from it out of the support nearest p); outside, minus its
-        distance from it. A support without area (the line between two hands, the point under one) holds nothing inside
-        it."""
         if self.boundless:
             return np.inf, None
         points = self.points
@@ -87,7 +60,7 @@ class Base:
             if side.min() >= 0:
                 return float(side.min()), out[np.argmin(side)]
             a, b = corners, np.roll(corners, -1, axis=0)
-        else:  # the segment between the two points furthest apart (or the one point)
+        else:
             a = points[[np.argmin(points @ (points[-1] - points[0]))]] if len(points) > 1 else points[:1]
             b = points[[np.argmax(((points - a) ** 2).sum(axis=1))]]
         along = b - a
@@ -99,26 +72,20 @@ class Base:
 
 
 def within(points, p, across=(), ways=()):
-    """`Base.within` of one point p."""
     return Base(points, across, ways).within(p)
 
 
 def toward(world, pelvis, direction):
-    """The way a horizontal direction (x, z) points, named in the body's terms (TOWARD): the axis of the pelvis that
-    lies most along it seen from above."""
     if direction is None:
         return ""
-    axes = world[pelvis, :3, :3][[0, 2]]  # rows: x and z of the body's left, head and front
+    axes = world[pelvis, :3, :3][[0, 2]]
     k = int(np.argmax(np.abs(direction @ axes)))
     return TOWARD[k][0 if direction @ axes[:, k] > 0 else 1]
 
 
 class Support:
-    """The surface of a model near the floor, for any pose."""
-
     def __init__(self, shown, surface=None):
         self.surface = surface = surface or pose.Surface(shown)
-        # how far from each joint its vertices lie at rest: no posed vertex lies lower than a joint less that
         reach = np.zeros(len(shown.skeleton.names))
         for joints, weights in zip(surface.joints.T, surface.weights.T):
             far = np.linalg.norm(surface.V - shown.skeleton.positions[joints], axis=1)
@@ -126,37 +93,22 @@ class Support:
         self.reach = reach
 
     def near_floor(self, matrices):
-        """(points of the body within TOUCH of the floor, on it (x, z), whether one lies within STAND of it). A body
-        nearer than TOUCH but not than STAND leaves or comes down."""
         V = self.surface.skinned(self.surface.along(matrices, (0, 1, 0)) < 2 * TOUCH, matrices)
         return V[V[:, 1] < TOUCH][:, [0, 2]], bool(V[:, 1].min(initial=np.inf) < STAND)
 
     def off_floor(self, world):
-        """Whether no point of the body can lie within TOUCH of the floor: every joint higher than its reach."""
         return bool((world[:, 1, 3] - self.reach).min() > TOUCH)
 
 
 def on_floor(entries):
-    """Whether the holds of a pose or frame leave the figure resting on the floor alone: whatever is held is held on
-    the floor or by a pin. entries: {anchor name: (Target, prop id or None for a pin)}."""
     return all(prop in (props.FLOOR, None) for _, prop in entries.values())
 
 
 def grip(anchor):
-    """Whether an anchor is a hand closed round a bar or a ring's tube (props.RING_GRIPS)."""
     return anchor.name.removesuffix("_r").removesuffix("_l") in props.RING_GRIPS
 
 
 def holding(skeleton, layers, world, held, setup):
-    """What holds a posed figure besides the floor: (places (n, 3) that carry its weight, the hands round bars as
-    (point, height of the hold), the places on a box's upright face as (point, the face's normal (x, z)), whether a
-    bar or ring holds it).
-
-    held: [(Anchor, Target, prop id)], the floor and pins left out. A bar carries at the hand's place on its axis, a
-    ring at the top of its strap (the strap pulls along itself), a box or wall at the points of the place held within
-    TOUCH of its face and not beyond its edges, where nothing is under them. The height of a hold on a level bar is the
-    bar's, so that two hands on it never span a turn.
-    """
     places, bars, upright, hung = [], [], [], False
     for anchor, target, on in held:
         prop = setup.get(on)
@@ -178,14 +130,12 @@ def holding(skeleton, layers, world, held, setup):
             P = P[(P - point) @ target.direction < TOUCH]
             P = P[target.over(P)]
             places.extend(P if len(P) else [point])
-            if abs(target.direction[1]) < 1e-9:  # a wall or an upright: it pushes the body off along its normal
+            if abs(target.direction[1]) < 1e-9:
                 upright.append((point, target.direction[[0, 2]]))
     return np.reshape(places, (-1, 3)), bars, upright, hung
 
 
 def spans(bars):
-    """The horizontal directions (unit (x, z)) in which hands round bars at different heights hold a turn: along the
-    line between two hands, or every way where one is above the other (a pole); at most two."""
     out = []
     for i, (a, ha) in enumerate(bars):
         for b, hb in bars[i + 1 :]:
@@ -203,10 +153,6 @@ def spans(bars):
 
 
 def pushes(bars, upright):
-    """The horizontal directions (unit (x, z)) in which a hand round a bar and a place held on an upright face at
-    another height hold a turn, one way each: the face pushes the place off it along its normal and the hand pulls the
-    other way, which carries the centre of mass beyond the support along the normal where the face's place lies below
-    the hand, against it where above. A face only pushes: the other way the pair holds no turn."""
     out = []
     for point, normal in upright:
         for _, height in bars:
@@ -218,21 +164,17 @@ def pushes(bars, upright):
 
 
 def _everywhere(across, ways):
-    """Whether lines along `across` and rays along `ways` (unit (x, z)) reach every way: no half-plane holds them."""
     turns = np.sort([np.arctan2(d[1], d[0]) for d in (*across, *(-a for a in across), *ways)])
     return len(turns) > 2 and np.diff(np.append(turns, turns[0] + 2 * np.pi)).max() < np.pi - 1e-9
 
 
-FAR = 100.0  # metres: points this far along a way of `pushes` stand for the support stretched without end that way
+FAR = 100.0
 
 
-SMOOTH = 2  # frames each side over which an acceleration is averaged: a passed key's spline bends its path at once
+SMOOTH = 2
 
 
 def _rate(P, loop, second=True):
-    """Per frame, the second difference of positions P (F, ...) per second squared, or the central first difference
-    per second, averaged over SMOOTH frames each side. A clip that does not loop rests before its first frame and
-    after its last; one that loops ends where it began."""
     n = SMOOTH + 1
     if loop and len(P) > 2:
         Q = P[:-1]
@@ -248,8 +190,6 @@ def _rate(P, loop, second=True):
 
 
 def moving(mass, worlds, loop):
-    """Per frame of a clip: the acceleration of the centre of mass (F, 3) and the rate of change of the body's angular
-    momentum about it per unit of mass (F, 3), both from second differences of where the segments are (`_rate`)."""
     C = np.array([mass.centre(w) for w in worlds])
     X = np.array([mass.spread(w) for w in worlds])
     w = np.concatenate([mass.mass, mass.mass]) / 2
@@ -257,23 +197,13 @@ def moving(mass, worlds, loop):
 
 
 def momentum(mass, worlds, loop):
-    """Per frame of a clip: the points of `Mass.spread` (F, 2n, 3) and their velocities (F, 2n, 3), from central
-    differences of where they are (`_rate`)."""
     X = np.array([mass.spread(w) for w in worlds])
     return X, _rate(X, loop, second=False)
 
 
 def pushed(centre, accel, turning, low, high, base):
-    """How far inside the support `base` the point where the holds have to push lies, the most over where the horizontal
-    part of their force acts (any height from `low` to `high`), and the direction out of the support there.
-
-    The holds give the body its acceleration against gravity, force a - g per unit of mass, and the change of its
-    angular momentum about the centre of mass, `turning`; a share of the vertical part at each place and the
-    horizontal part at height y meet that where the shares' mean place lies at
-    c + ((y - c_y) (a - g)_h + (L'_z, -L'_x)) / (a - g)_y. At rest it is the centre of mass.
-    """
     force = accel - masses.GRAVITY
-    if force[1] <= 0:  # the holds would have to pull it down
+    if force[1] <= 0:
         return -np.inf, None
     best = (-np.inf, None)
     for y in np.linspace(low, high, 9) if high - low > TOUCH else [low]:
@@ -283,20 +213,12 @@ def pushed(centre, accel, turning, low, high, base):
 
 
 def carried(mass, centre, points, speeds, low, base):
-    """How far inside the support `base` the body's momentum carries its centre of mass, and the direction out of the
-    support there (as `within`): the centre of mass lies d inside the support seen from above (negative outside) and h
-    over its lowest place; turning as one body about the nearest edge of the support there, with the angular momentum L
-    towards the support and the moment of inertia I about that edge per unit of mass (the points of `Mass.spread`
-    at their `speeds`), the turn's energy lifts the centre of mass by up to k = L² / (2 I g), which takes it over an
-    edge that lies up to √((h + k)² - h²) beyond it at its height: d plus that. Turning away from the support, not at
-    all, or under the edge, d. For a body small against its height that is the centre of mass ahead by its speed
-    times √(h / g)."""
     d, out = base.within(centre[[0, 2]])
     h = centre[1] - low
     if out is None or not np.isfinite(d) or h <= 0:
         return d, out
     edge = np.array([centre[0] + d * out[0], low, centre[2] + d * out[1]])
-    axis = np.array([-out[1], 0.0, out[0]])  # the edge's direction: a turn about it takes the top towards the support
+    axis = np.array([-out[1], 0.0, out[0]])
     r = points - edge
     w = np.concatenate([mass.mass, mass.mass]) / 2
     L = float(w @ (np.cross(r, speeds) @ axis))
@@ -309,18 +231,6 @@ def carried(mass, centre, points, speeds, low, base):
 def judge(
     m, named, poses, clips, shown, keys=frozenset(), setups=None, still=False, mass=None, support=None, per_example=None
 ):
-    """How far inside the support the centre of mass lies in every pose and clip frame that something holds, by kind
-    (KINDS): where the floor, a box or a wall alone holds it, and where a bar or ring holds it as well.
-
-    m: the model whose skeleton and anchors place the figure; poses: [(where, q, root, setup name, hold)] and clips:
-    [(name, rotations, root, holds, setup, loops)] as verify.check_anchors takes them; shown: the model whose surface
-    gives the support; keys: the poses (by where) that are keys of clips, of which one without a hold of its own is
-    judged in its clips' frames, where their holds place it, and not alone; setups: {name: {id: Prop}}. A clip's frame
-    counts at rest, as it moves (`pushed`) or as its momentum carries it (`carried`), whichever leaves it further
-    inside; still: at rest only. Returns ({kind: (inside, where, way)}, counts): the least distance (metres; negative
-    outside), its pose or frame and the way out of the support named in the body's terms (TOWARD); and how many frames
-    were judged, how many of them on a bar or ring, and how many left out, by reason.
-    """
     sk = m.skeleton
     mass = masses.segments(sk) if mass is None else mass
     support = Support(shown) if support is None else support
@@ -347,9 +257,9 @@ def judge(
         centre, low, high = mass.centre(world), places[:, 1].min(), places[:, 1].max()
         base = Base(places[:, [0, 2]], spans(bars), pushes(bars, upright))
         d, out = pushed(centre, STILL, STILL, low, high, base)
-        if accel.any() or turning.any():  # at rest, or carried there by the movement
+        if accel.any() or turning.any():
             d, out = max((d, out), pushed(centre, accel, turning, low, high, base), key=lambda e: e[0])
-        if speeds is not None:  # or by its momentum
+        if speeds is not None:
             d, out = max((d, out), carried(mass, centre, points, speeds, low, base), key=lambda e: e[0])
         if d < least[kind][0]:
             least[kind] = (d, where, toward(world, pelvis, out))
@@ -358,7 +268,7 @@ def judge(
 
     for where, q, root, setup, hold in poses:
         ex_least = dict.fromkeys(KINDS, (np.inf, "", ""))
-        if where in keys and not hold:  # alone, the floor rule sets it down anyhow: push_up_top stood on its toes
+        if where in keys and not hold:
             counts["keys of clips without a hold of their own"] += 1
         else:
             held = anchors.pose_frame(hold, named, setups.get(setup)).targets
@@ -372,7 +282,7 @@ def judge(
         accel, turning = (np.zeros((len(worlds), 3)),) * 2 if still else moving(mass, worlds, loops)
         points, speeds = (None, [None] * len(worlds)) if still else momentum(mass, worlds, loops)
         for f, frame in enumerate(frames):
-            if frame.flying:  # nothing holds it, not even the floor: no support to judge
+            if frame.flying:
                 counts["in flight"] += 1
                 continue
             moved = (accel[f], turning[f], None if still else points[f], speeds[f])
@@ -383,20 +293,14 @@ def judge(
 
 
 def keyed(motion, clips):
-    """The poses that the clips (names) of motion take as keys, by where: "pose <name>"."""
     return {f"pose {key[1]}" for name in clips for key in motion.clips[name]["keys"]}
 
 
 def said(d):
-    """A distance off or inside the support as a report says it."""
     return f"{abs(d) * 1000:.1f} mm {'inside' if d >= 0 else 'off'}"
 
 
 def check(m, named, setups, poses, clips, shown, keys=frozenset(), mass=None, support=None, per_example=None):
-    """(ok, detail): in every pose and frame the floor, a box or a wall alone holds, the centre of mass lies inside the
-    support by MARGIN, and where a bar or ring holds it, at most HELD outside; a clip's frame at rest, as it moves or
-    as its momentum carries it (`judge`). Frames in the air or in a clip's flight (`anchors.HeldFrame`) are not
-    judged."""
     least, counts = judge(
         m, named, poses, clips, shown, keys, setups, mass=mass, support=support, per_example=per_example
     )
@@ -407,7 +311,7 @@ def check(m, named, setups, poses, clips, shown, keys=frozenset(), mass=None, su
     problems = []
     for kind, limit in zip(KINDS, (MARGIN, -HELD)):
         d, where, way = least[kind]
-        if d == np.inf:  # none judged, or answered anywhere (hands at different heights on a pole)
+        if d == np.inf:
             continue
         place = "the support" if kind == KINDS[0] else "what holds it"
         detail += f"; {kind}: centre of mass {'at least' if d >= 0 else 'at most'} {said(d)} {place}"

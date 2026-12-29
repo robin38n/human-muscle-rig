@@ -1,16 +1,3 @@
-# Props through the body (ADR 42): `pipeline motion` fails this file by "anchors and props" alone, on both
-# models (tests/test_rings.py does it). The body's surface points read each case clear, so the check passed them before
-# it measured from the prop's side as well. A fixture, not an example; each case is described by its numbers. Its twin
-# against_the_body.yaml passes.
-#
-# forearms_through_bar: standing, the arms level in front, a bar 12 mm thick across through the middle of both forearms:
-#   the forearms' points lie at most 5.0 mm in it (1.5 mm on the lighter model), under the 8 mm the body may sink into a
-#   prop; its axis lies 18.6 mm under the skin, so the bar lies 24.6 mm in the forearm.
-# thigh_through_bar: standing, the same bar from front to back through the middle of the right thigh: 4.3 mm (1.1 mm) by
-#   the points, 56.2 mm from the bar.
-# thumb_through_bar: the chin-up hang with the thumb drawn 27 degrees further into the palm, through the bar of 28 mm that
-#   the hand holds: 13.1 mm by the points, under the 15 mm a held hand may press in; 19.7 mm from the bar.
-
 setups:
   bar_through_forearms:
     props:

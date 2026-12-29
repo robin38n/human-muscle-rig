@@ -4,11 +4,10 @@ import { blankCanvas } from "../state/harness";
 import { shade } from "./occluded";
 import { HOME, createView } from "./view";
 
-// What the renderer is asked to draw; there is no GPU here.
 const draws: { camera: THREE.Camera; position: number[]; aspect: number; viewport: number[]; scissor: boolean }[] = [];
 const scissors: boolean[] = [];
 let shadows = 0;
-const shades: number[][] = []; // the sizes of the pictures the shade on the figure is worked out from
+const shades: number[][] = [];
 
 beforeEach(() => {
   draws.length = 0;
@@ -48,7 +47,7 @@ function made(width: number, height: number, density = 1) {
   return Object.assign(view, { sized });
 }
 
-const TARGET = new THREE.Vector3(0, 0.88, 0); // the camera looks here from the start
+const TARGET = new THREE.Vector3(0, 0.88, 0);
 const near = (place: number[]) => place.map((x) => expect.closeTo(x, 6));
 
 describe("the view with two panes", () => {
@@ -71,9 +70,9 @@ describe("the view with two panes", () => {
       [500, 0, 500, 800],
     ]);
     expect(draws.every((d) => d.scissor)).toBe(true);
-    expect(scissors).toEqual([true, false]); // only while the panes are drawn
+    expect(scissors).toEqual([true, false]);
     expect(draws[0].camera).toBe(draws[1].camera);
-    expect(draws[0].aspect).toBeCloseTo(500 / 800); // the cameras take the aspect of a half
+    expect(draws[0].aspect).toBeCloseTo(500 / 800);
   });
 
   it("moves both halves with the one camera", () => {
@@ -92,7 +91,7 @@ describe("the view with two panes", () => {
     view.split(true);
     view.render();
     expect(draws.map((d) => d.viewport)).toEqual([
-      [0, 400, 300, 400], // from the bottom: the first pane is the upper one
+      [0, 400, 300, 400],
       [0, 0, 300, 400],
     ]);
     expect(view.paneAt(100, 100)).toBe(0);
@@ -105,15 +104,13 @@ describe("the view with two panes", () => {
     expect(view.paneAt(100, 100)).toBe(0);
     expect(view.paneAt(900, 100)).toBe(1);
     expect(view.pixel(900, 100)).toEqual({ x: 400, y: 100, width: 500, height: 800 });
-    expect(view.pixel(100, 100, 1)).toEqual({ x: -400, y: 100, width: 500, height: 800 }); // a drag may leave its pane
-    // the same point lies at the middle of each half
+    expect(view.pixel(100, 100, 1)).toEqual({ x: -400, y: 100, width: 500, height: 800 });
     const [left] = view.project([TARGET], 0);
     const [right] = view.project([TARGET], 1);
     expect(left[0]).toBeCloseTo(250);
     expect(right[0]).toBeCloseTo(750);
     expect(left[1]).toBeCloseTo(400);
     expect(right[1]).toBeCloseTo(400);
-    // and a ray through the middle of either goes to it
     for (const [x, pane] of [
       [250, 0],
       [750, 1],
@@ -169,7 +166,7 @@ describe("the shadow on the floor", () => {
 
   it("is that of what stands there when it comes into sight again", () => {
     const { view, shown } = lit();
-    view.look({ elevation: -1.2 }); // from below, where the floor does not show
+    view.look({ elevation: -1.2 });
     expect(shown(() => (view.state.dirty = true))).toBe(0);
     expect(shown(() => view.look({ elevation: 0.3 }))).toBe(1);
   });
@@ -182,7 +179,7 @@ describe("the shade on the figure", () => {
 
   it("is worked out for every picture, and not where the baked one shows", () => {
     const view = made(1000, 800);
-    expect(after(() => view.render())).toEqual([]); // the reference picture
+    expect(after(() => view.render())).toEqual([]);
     view.setLook(look("fine"));
     expect(after(() => (view.render(), view.look({ azimuth: 1 }), view.render()))).toEqual([[1000, 800], [1000, 800]]); // prettier-ignore
     expect(shade.shadeOn.value).toBe(1);
@@ -198,7 +195,7 @@ describe("the shade on the figure", () => {
       [2, "coarse", [250, 200]],
       [1.25, "fine", [1000, 800]],
     ] as const) {
-      const view = made(1000, 800, density); // pixels of the canvas
+      const view = made(1000, 800, density);
       view.setLook(look(shading));
       expect(after(() => view.render())).toEqual([size]);
     }
@@ -231,7 +228,7 @@ describe("where the view looks", () => {
     view.tick(0);
     expect([view.sight.azimuth, view.shown.azimuth]).toEqual([1, 1]);
     view.look({ azimuth: 2, span: 1 }, 0.5);
-    expect([view.sight.azimuth, view.shown.azimuth]).toEqual([2, 1]); // chosen at once, shown on the way there
+    expect([view.sight.azimuth, view.shown.azimuth]).toEqual([2, 1]);
     expect(view.camera().position).not.toEqual(view.state.camera.position.toArray());
     view.tick(10);
     view.tick(10.25);
@@ -318,7 +315,7 @@ describe("where the view looks", () => {
     const shapes: number[][] = [];
     view.setResized((before) => shapes.push([before.aspect, view.lens().aspect]));
     view.sized(500);
-    view.sized(500); // no change
+    view.sized(500);
     view.split(true);
     expect(shapes).toEqual([
       [1.25, 0.625],
@@ -348,7 +345,7 @@ describe("the camera of a state or a shot", () => {
     const [[, top], [, foot]] = view.project([new THREE.Vector3(0, 2, 0.1), new THREE.Vector3(0, 0, 0.1)]);
     expect(foot - top).toBeCloseTo((800 * 2 * Math.cos(THREE.MathUtils.degToRad(12))) / 2.2);
     expect(view.shotView()).toEqual({ ...shot, azimuth: expect.closeTo(-155), elevation: expect.closeTo(12) });
-    view.setCamera(view.camera()); // as a state records it
+    view.setCamera(view.camera());
     expect(view.shotView()).toEqual({ ...shot, azimuth: expect.closeTo(-155), elevation: expect.closeTo(12), center: near(shot.center) }); // prettier-ignore
   });
 

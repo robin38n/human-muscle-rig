@@ -1,10 +1,6 @@
-# A pull above and a push below (ADR 41): `pipeline motion` fails this file by the balance alone, every
-# other check passing (tests/test_balance.py does it). A fixture, not an example; each case is described by its numbers.
-# Its twin pull_and_push.yaml passes.
-
 setups:
-  bar_and_upright_turned:           # pull_and_push.yaml's setup turned 180 degrees about z: the bar at 0.2 m, the
-    props:                          # upright on the other side
+  bar_and_upright_turned:
+    props:
       - {id: bar, kind: cylinder, axis: x, radius: 0.014, length: 1.4, at: [0.0, 0.2, 0.0]}
       - {id: upright, kind: box, size: [0.12, 2.4, 0.3], at: [-0.8, 1.3, 0.0]}
   bar_alone:
@@ -14,8 +10,8 @@ setups:
 poses:
   body_out_upside_down:
     base: flat_hand
-    setup: bar_and_upright_turned     # the pose and its setup turned 180 degrees about z: the palm above the hand
-    hold: {palm_r: bar, flat_palm_l: {prop: upright, face: left}}   # would have to pull on the face
+    setup: bar_and_upright_turned
+    hold: {palm_r: bar, flat_palm_l: {prop: upright, face: left}}
     root: {side_bend: -138, flexion: -1.7}
     index_01_r: {flexion: 60}
     index_02_r: {flexion: 38}
@@ -41,7 +37,7 @@ poses:
     radius_l: {supination: -12.4}
     hand_l: {flexion: -81.8, deviation: 21.6}
     foot: {dorsiflexion: -40}
-  palm_on_nothing:                  # the pose with nothing under the palm: the hand alone holds it
+  palm_on_nothing:
     base: body_out_upside_down
     setup: bar_alone
     hold: {palm_r: {prop: bar, at: 0.108}}

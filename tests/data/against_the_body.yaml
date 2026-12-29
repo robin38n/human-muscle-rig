@@ -1,14 +1,3 @@
-# Props against the body (ADR 42): `pipeline motion` passes every check of this file on both models
-# (tests/test_rings.py does it). The twin of through_the_body.yaml: the same limbs touching the bar from outside, and a
-# hand closed round a bar, read as they read before the check measured from the prop's side. A fixture, not an example;
-# each case is described by its numbers.
-#
-# forearms_on_bar: standing, the arms level in front, the forearms on a bar 12 mm thick that runs across under them:
-#   2.5 mm in it (2.6 mm on the lighter model), its axis outside the body.
-# thigh_beside_bar: standing, the same bar from front to back against the outside of the right thigh: 3.1 mm (2.9 mm).
-# hand_round_bar: the chin-up hang, the hands closed round the bar of 28 mm: the palm's muscles 2.5 mm (0.9 mm) off it,
-#   where the skin over them lies on it.
-
 setups:
   bar_under_forearms:
     props:

@@ -10,7 +10,7 @@ it("hands over what the page asked for, once, and asks for anything else", async
   vi.stubGlobal("ahead", { "./model/a.json": Promise.resolve(early) });
   expect(await fetchFile("./model/a.json")).toBe(early);
   expect(fetch).not.toHaveBeenCalled();
-  expect(await fetchFile("./model/a.json")).toBe(anew); // its body is read by then
+  expect(await fetchFile("./model/a.json")).toBe(anew);
   expect(fetch).toHaveBeenCalledWith("./model/a.json");
 });
 

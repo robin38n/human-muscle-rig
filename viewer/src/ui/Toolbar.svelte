@@ -18,19 +18,14 @@
   import SexChoice, { sexShown } from "./SexChoice.svelte";
   import { SHOWS } from "./shows";
 
-  // The tools over the figure: a rail at the stage's left edge, one stop of Tab with the arrows along it (ui/roving.ts),
-  // that folds into its first button (`open`, kept by Stage.svelte). Each item shows its state; the groups with
-  // choices open a flyout beside it (ui/RailMenu.svelte). `width`: how wide the rail is, which the names of the models
-  // in the comparison keep clear of.
   let {
     viewer,
     open,
     onfold,
     width = $bindable(0),
   }: { viewer: Viewer; open: boolean; onfold: () => void; width?: number } = $props();
-  const MODE_ICONS = { normal: Circle, xray: Contrast, isolate: Focus }; // a disc, a half disc, a focus
+  const MODE_ICONS = { normal: Circle, xray: Contrast, isolate: Focus };
   const lang = $derived(viewer.lang);
-  // what the lighter model lacks: view modes and layers, in the comparison as well
   const lite = $derived(viewer.solidOnly);
   const why = $derived(t(lang, viewer.compare ? "notInCompare" : "notOnLite"));
   const model = $derived(modelShown(viewer));
@@ -39,7 +34,6 @@
   const total = $derived(viewer.figure.meta.layers.length);
   const shown = $derived(viewer.figure.meta.layers.filter((l) => viewer.layers[l.id]).length);
 
-  // how far each item's label and flyout go to clear the rail, which is two columns on a short stage
   function edges(rail: HTMLElement) {
     const measure = () => {
       const right = rail.getBoundingClientRect().right;
@@ -51,7 +45,6 @@
     return { destroy: () => sized.disconnect() };
   }
 
-  // folded with focus in it (the window's choice back as full screen ends): focus goes to the fold button
   let fold: HTMLButtonElement | undefined = $state();
   let tools: HTMLElement | undefined = $state();
   $effect(() => {
@@ -87,7 +80,6 @@
     bind:this={tools}
     {@attach fromAction(roving)}
   >
-    <!-- what is drawn: the view mode with its options, the model, the layers, the scene -->
     <RailMenu
       id="mode-menu"
       kind="mode"
@@ -142,8 +134,6 @@
       <HeadChoice {viewer} id="layers-head" />
     </RailMenu>
     <SceneMenu {viewer} />
-    <!-- what the figure does: to which side, the muscles in use and the stretched ones, each in its colour (their
-           legend is at the bottom right), and where its centre of mass lies -->
     <div class="rail-rule" role="separator"></div>
     {#each SHOWS as show (show.id)}
       {const label = $derived(t(lang, show.label))}

@@ -1,9 +1,3 @@
-"""Write the model as a binary glTF 2.0 file (GLB), byte for byte reproducible.
-
-One skinned mesh with a primitive per layer, one skin, one animation per clip and the default
-palette as the only texture. Nothing in here depends on Blender.
-"""
-
 import io
 import json
 import struct
@@ -20,9 +14,9 @@ LINEAR, CLAMP = 9729, 33071
 LAYER_PRIM = {"muscles": "Muscles", "bones": "Bones", "connective": "Connective", "shell": "Shell", "body": "Body",
               "face_muscles": "FaceMuscles", "face_bones": "FaceBones", "face_connective": "FaceConnective",
               "face_shell": "FaceShell"}  # fmt: skip
-BOTH_SIDES = {"body"}  # drawn from both sides: a deep fold shows the inside of the lighter model's one surface
-SHORT_INDICES = 65_536  # a primitive with fewer vertices takes 16-bit indices (65,535 itself is primitive restart)
-ROUGHNESS, METALLIC = 0.8, 0.0  # of the body's materials, in every format
+BOTH_SIDES = {"body"}
+SHORT_INDICES = 65_536
+ROUGHNESS, METALLIC = 0.8, 0.0
 
 
 class _Buffer:
@@ -30,9 +24,9 @@ class _Buffer:
         self.data = bytearray()
         self.views = []
         self.accessors = []
-        self.pool = bytearray()  # the animations' arrays, one buffer view (`pooled`)
+        self.pool = bytearray()
         self.pooled_accessors = []
-        self.made = {}  # accessors written once for arrays that repeat: (bytes, type) -> accessor
+        self.made = {}
 
     def view(self, raw, target=None):
         while len(self.data) % 4:
@@ -60,8 +54,6 @@ class _Buffer:
         return len(self.accessors) - 1
 
     def pooled(self, array, component, kind, bounds=False):
-        """An accessor into one buffer view shared by all of them (`flush` writes it): many small arrays cost no
-        buffer view each."""
         array = np.ascontiguousarray(array)
         accessor = {"bufferView": None, "byteOffset": len(self.pool), "componentType": component, "count": len(array),
                     "type": kind}  # fmt: skip
@@ -82,10 +74,6 @@ class _Buffer:
 
 
 def _animation(buf, sk, clip):
-    """One animation: every joint is keyed, so playing a clip never depends on what was played before, but only
-    at the frames its rotation needs (reduce.py): a joint that stays where it is has one key. Arrays that repeat
-    (the times of channels with the same keys, the rotation of every joint at rest) are written once, and a sampler
-    that repeats serves all its channels."""
     times, samplers, channels, found = clip["times"], [], [], {}
 
     def sampler(key_times, values, kind):
@@ -129,15 +117,10 @@ def _asset(info):
 
 
 def write(path, m, clips, info):
-    """Write the GLB.
-
-    clips: [{"name", "times", "rotations" (F, J, 4), "root_translation" (F, 3)}]; info: asset metadata.
-    """
     sk = m.skeleton
     buf = _Buffer()
     n_joints = len(sk.names)
 
-    # nodes: joints first (same order as the skeleton), then the skinned mesh
     nodes = []
     for j, name in enumerate(sk.names):
         node = {"name": name, "translation": [float(v) for v in sk.offsets[j]]}
@@ -183,7 +166,7 @@ def write(path, m, clips, info):
         )
 
     inverse_bind = np.tile(np.eye(4, dtype="<f4"), (n_joints, 1, 1))
-    inverse_bind[:, 3, :3] = -sk.positions  # column-major storage: translation in the last row of the array
+    inverse_bind[:, 3, :3] = -sk.positions
     skin = {
         "joints": list(range(n_joints)),
         "skeleton": 0,
@@ -216,7 +199,6 @@ def write(path, m, clips, info):
 
 
 def _save(path, gltf, buf):
-    """Write the JSON and the binary buffer as one GLB; returns its size."""
     while len(buf.data) % 4:
         buf.data.append(0)
     gltf["buffers"][0]["byteLength"] = len(buf.data)
@@ -230,18 +212,11 @@ def _save(path, gltf, buf):
 
 
 def linear(srgb):
-    """Linear 0-1 values of sRGB colour components given as 0-255."""
     c = np.asarray(srgb, float) / 255
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
 
 
 def write_static(path, name, meshes, materials, info):
-    """Write static meshes as a GLB: a node `name` holding one node per mesh, a primitive for each of its surfaces.
-
-    meshes: [{"name", "at" (translation of its node), "surfaces": [(V, F, N, material)]}], or in place of the surfaces
-    `children`, meshes of the same form whose nodes hang under that node; materials: `props.materials()`, of which the
-    file lists those it uses by their names.
-    """
     buf = _Buffer()
     nodes = [{"name": name}]
     gltf_meshes, used = [], []

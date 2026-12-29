@@ -3,16 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import { type FigureParts, type Later, loadFigure } from "./figure.svelte";
 import { FEMALE, MALE, bone, examples, figureParts, meta, stubBrowser, surfaces, viewer } from "./harness";
 
-// What joins a figure after its first picture, and what is chosen before it is there.
 stubBrowser();
 
 describe.skipIf(!meta)("a part of the figure that is on its way", () => {
-  if (!meta) return; // the body of a skipped block runs too
+  if (!meta) return;
   const m = meta;
   const dist = new URL("../../../unreleased/dist/", import.meta.url);
   type Joins = NonNullable<NonNullable<FigureParts["later"]>[Later]>;
 
-  /** A part that is there, or cannot be loaded, once told so; `asked`: how often it was asked for. */
   function held(join: Joins = async () => {}) {
     const asked: { end: (error?: Error) => void; progress: (share: number) => void }[] = [];
     const later: Joins = (figure, progress) =>
@@ -24,7 +22,6 @@ describe.skipIf(!meta)("a part of the figure that is on its way", () => {
   }
   const settled = () => new Promise((done) => setTimeout(done));
 
-  // a viewer whose lighter model comes later
   function lite() {
     const { later, asked } = held(async (figure) => figure.addLite(w.figures.lite));
     const w = viewer(m, "full", undefined, { later: { lite: later } });
@@ -48,8 +45,8 @@ describe.skipIf(!meta)("a part of the figure that is on its way", () => {
       "lite",
       ["lite"],
     ]);
-    expect(bone(figures.lite, "thigh_r").angleTo(bone(figures.full, "thigh_r"))).toBeLessThan(1e-3); // to rounding
-    v.setCompare(true); // from here on at once
+    expect(bone(figures.lite, "thigh_r").angleTo(bone(figures.full, "thigh_r"))).toBeLessThan(1e-3);
+    v.setCompare(true);
     expect(on()).toEqual(["full", "lite"]);
   });
 
@@ -59,10 +56,10 @@ describe.skipIf(!meta)("a part of the figure that is on its way", () => {
     v.setVariant("full");
     expect([v.comingModel, v.wanted]).toEqual([null, {}]);
     v.setCompare(true);
-    v.cancelLoad(); // the cross of the wait's bar
+    v.cancelLoad();
     expect([v.comingModel, v.wanted]).toEqual([null, {}]);
     v.setCompare(true);
-    void v.setCompareBodies(true).catch(() => {}); // no other body is built: nothing changes
+    void v.setCompareBodies(true).catch(() => {});
     expect(v.comingModel).toEqual({ variant: "full", compare: true });
     v.cancelLoad();
     asked[0].end();
@@ -82,7 +79,7 @@ describe.skipIf(!meta)("a part of the figure that is on its way", () => {
       {},
       ["full"],
     ]);
-    v.selectPose("plank"); // all else goes on
+    v.selectPose("plank");
     expect(v.figure.pose).toBe("plank");
     v.setVariant("lite");
     expect(v.figure.missing.lite!.problem).toBe("");
@@ -155,7 +152,7 @@ describe.skipIf(!meta)("a part of the figure that is on its way", () => {
     await settled();
     library.asked[0].end();
     await settled();
-    expect([v.coming, v.figure.body]).toEqual(["female", "male"]); // hers is still on its way
+    expect([v.coming, v.figure.body]).toEqual(["female", "male"]);
     lighter.asked[0].end();
     await change;
     expect([v.coming, v.figure.body, v.figure.variant]).toEqual([null, "female", "lite"]);
@@ -184,7 +181,7 @@ describe.skipIf(!meta)("a part of the figure that is on its way", () => {
 
   it("does not start without the examples its metadata names", async () => {
     const there = { [MALE.metadata]: Response.json({ ...m, setups: {} }), [m.files.motion!]: new Response(null, { status: 404 }) }; // prettier-ignore
-    const never = new Promise<Response>(() => {}); // the models
+    const never = new Promise<Response>(() => {});
     vi.stubGlobal("fetch", async (url: string) => there[url.split("/").at(-1)!] ?? never);
     await expect(loadFigure("http://rig/", "http://rig/library/", MALE)).rejects.toThrow("404");
   });
@@ -192,7 +189,7 @@ describe.skipIf(!meta)("a part of the figure that is on its way", () => {
   it.skipIf(!m.face)("is each file beside the figure's own, whichever of that is loaded", async () => {
     vi.stubGlobal("self", globalThis);
     vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1, close() {} }));
-    const { fetch } = globalThis; // for the palette's picture, which lies in the file
+    const { fetch } = globalThis;
     const bare = { ...m, setups: {} };
     const read = async (name: string) =>
       name === MALE.metadata ? Response.json(bare) : new Response(readFileSync(new URL(name, dist)));
@@ -220,7 +217,7 @@ describe.skipIf(!meta)("a part of the figure that is on its way", () => {
       expect(names()[2]).toBe("library/b.json,library/b.json/bow");
       expect(v.figure.setups.get("crate")).toBe(mine);
       motion.closeFile();
-      expect(v.figure.setups.get("crate")).not.toBe(mine); // the library's first one
+      expect(v.figure.setups.get("crate")).not.toBe(mine);
       expect(motion.props("crate")[0].at[1]).toBe(2);
     });
   });

@@ -1,7 +1,3 @@
-"""The README stays true to the code. Its two Mermaid diagrams: every stage of `pipeline all` is a node of the
-first, every label that is a path exists, and each block keeps to the plain subset (node and edge lines only). Its
-counts are the model's, the pose it shows is a motion file the loader takes, and the pictures it shows are there."""
-
 import ast
 import json
 import re
@@ -18,7 +14,6 @@ EDGE = re.compile(r"(\w+) --> (\w+)")
 
 
 def parse(block):
-    """Labels by node id and the edges of one block; anything but the header, nodes and edges is an error."""
     lines = [line.strip() for line in block.splitlines() if line.strip()]
     assert re.fullmatch(r"flowchart (LR|TD)", lines[0]), lines[0]
     nodes, edges = {}, []
@@ -34,8 +29,6 @@ def parse(block):
 
 
 def all_stages():
-    """The modules `python -m pipeline all` runs: the imports of `_all` in __main__.py, without those that keep the
-    stages' results (kept, stages, timing, trace)."""
     tree = ast.parse((ROOT / "pipeline" / "__main__.py").read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef) and node.name == "_all":

@@ -9,8 +9,6 @@ import { ROLE_COLORS, roleColor } from "./engine/roles";
 import type { Viewer } from "./state.svelte";
 import { cellOf, colour, examples, meta, running, stubBrowser, surfaces, viewer } from "./state/harness";
 
-// The Viewer: the models, their display and the comparison, the own pose's holds, and what the panel asks of it. The
-// parts in state/ have their tests beside them.
 stubBrowser();
 
 describe.skipIf(!meta)("the full and the lighter model", () => {
@@ -43,12 +41,12 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
     v.setHighlight([cellOf(m, "iliacus_r")]);
     v.setVariant("lite");
     expect(v.mode).toBe("normal");
-    expect([...v.highlight]).toEqual([cellOf(m, "iliacus_r")]); // the highlight goes with it
+    expect([...v.highlight]).toEqual([cellOf(m, "iliacus_r")]);
     expect(() => v.setMode("xray")).toThrow(/lite model has no xray/);
     expect(() => v.setMode("isolate")).toThrow(/lite model has no isolate/);
     v.setMode("normal");
     v.setVariant("full");
-    v.setMode("isolate"); // back on the full model
+    v.setMode("isolate");
     expect(v.mode).toBe("isolate");
   });
 
@@ -57,11 +55,11 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
     const bone = (figure: Model) => figure.boneByName.get("spine_01")!.quaternion;
     v.setPose({ clip: "turn", time: 1 });
     const turned = bone(figures.full).clone();
-    expect(turned.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.1); // the clip does turn the bone
-    expect(bone(figures.lite).angleTo(new THREE.Quaternion())).toBe(0); // the other figure has not moved yet
+    expect(turned.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.1);
+    expect(bone(figures.lite).angleTo(new THREE.Quaternion())).toBe(0);
     v.setVariant("lite");
     expect([v.figure.clip, v.figure.time]).toEqual(["turn", 1]);
-    expect(bone(figures.lite).angleTo(turned)).toBeLessThan(1e-3); // the same turn, to rounding
+    expect(bone(figures.lite).angleTo(turned)).toBeLessThan(1e-3);
   });
 
   it("keeps an own pose when the model changes", () => {
@@ -84,7 +82,6 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
 
   describe.skipIf(!m?.face)("the head without a face", () => {
     const face = ["face_muscles", "face_bones", "face_connective", "face_shell"];
-    // what is shown of the parts that go with a layer; which head the figure's own part has is in engine/head.test.ts
     const shown = ({ layers }: Model) => m.face!.layers.filter((l) => layers[l.id].mesh.visible).map((l) => l.id);
 
     it("has none of the face's parts, each of which shows with its layer", () => {
@@ -92,7 +89,7 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
       expect([v.figure.head, shown(figures.full)]).toEqual(["face", face]);
       v.setHead("plain");
       expect([v.figure.head, shown(figures.full)]).toEqual(["plain", []]);
-      v.setCompare(true); // beside the lighter model, whose head is always plain
+      v.setCompare(true);
       expect(shown(figures.full)).toEqual([]);
       v.setCompare(false);
       v.setHead("face");
@@ -131,7 +128,7 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
     it("is highlighted with the deep structure, in both models", () => {
       for (const start of ["full", "lite"] as const) {
         const { v, palette } = viewer(m, start);
-        expect(colour(m, palette, patch.cell)).toEqual(colour(m, palette, cover)); // the covering's own paint
+        expect(colour(m, palette, patch.cell)).toEqual(colour(m, palette, cover));
         v.setHighlight([deep]);
         expect(colour(m, palette, patch.cell)).toEqual([214, 48, 38]);
       }
@@ -148,7 +145,7 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
       v.setMode("xray", 0.3);
       v.setHighlight([deep]);
       expect(colour(m, veilPalette, patch.cell)).toEqual(colour(m, veilPalette, cover));
-      expect(colour(m, palette, patch.cell)).toEqual(colour(m, palette, cover)); // cut out with it
+      expect(colour(m, palette, patch.cell)).toEqual(colour(m, palette, cover));
     });
 
     it("is selected by a click as the covering structure, and cleared as the highlighted ones", () => {
@@ -158,7 +155,7 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
       click(patch.cell);
       expect([...v.highlight]).toEqual([]);
       v.setHighlight([deep]);
-      click(patch.cell); // the red spot: its deep structure goes
+      click(patch.cell);
       expect([...v.highlight]).toEqual([]);
       click(null);
       expect([...v.highlight]).toEqual([]);
@@ -170,7 +167,6 @@ describe.skipIf(!meta)("the deep muscles shown through what covers them", () => 
   if (!meta) return;
   const m = meta;
   const { cellPixels } = m.palette;
-  // the structures a palette leaves out
   const out = ({ image }: THREE.DataTexture) =>
     m.structures.filter((s) => (image.data as Uint8Array)[4 * s.cell * cellPixels + 3] === 0).map((s) => s.id);
   const covers = (...deep: string[]) =>
@@ -226,7 +222,7 @@ describe.skipIf(!meta)("the deep muscles shown through what covers them", () => 
     void v.setState(off);
     expect(v.deepShown).toBe(false);
     void v.setState(on);
-    void v.setState({ highlight: [] }); // a part of a state leaves it
+    void v.setState({ highlight: [] });
     expect(v.deepShown).toBe(true);
   });
 });
@@ -245,7 +241,7 @@ describe.skipIf(!meta)("muscles in use and stretched, with their intensity", () 
     v.setUseShown(true);
     expect(colour(m, palette, abs)).toEqual(roleColor("drives", plank.drives!.rectus_abdominis_r));
     expect(colour(m, palette, erector)).toEqual(roleColor("assists", plank.assists!.erector_spinae_r));
-    v.selectPose("front_split"); // no data: nothing in use
+    v.selectPose("front_split");
     expect(v.figure.use).toBeNull();
     expect(colour(m, palette, abs)).toEqual(plain);
     v.selectPose("plank");
@@ -258,7 +254,7 @@ describe.skipIf(!meta)("muscles in use and stretched, with their intensity", () 
     v.selectPose("plank");
     v.setUseGiven(true);
     v.setUseShown(true);
-    v.setTab("joints"); // an own pose now
+    v.setTab("joints");
     expect(v.figure.pose).toBeNull();
     expect(v.figure.useFrom).toEqual({ kind: "pose", name: "plank" });
     expect(colour(m, palette, abs)).toEqual(roleColor("drives", plank.drives!.rectus_abdominis_r));
@@ -280,7 +276,7 @@ describe.skipIf(!meta)("muscles in use and stretched, with their intensity", () 
     expect(colour(m, palette, abs)).toEqual(ROLE_COLORS.holds);
     v.selectPose("plank");
     v.setUseGiven(true);
-    v.setUseShown(true); // drives comes before the app's holds
+    v.setUseShown(true);
     expect(colour(m, palette, abs)).toEqual(roleColor("drives", plank.drives!.rectus_abdominis_r));
   });
 
@@ -312,7 +308,7 @@ describe.skipIf(!meta)("the shade on the figure", () => {
       return [...seen];
     };
     expect(turn(16)).toEqual(["fine"]);
-    expect(turn(50)).toEqual(["fine"]); // held up by the page, as the card is done
+    expect(turn(50)).toEqual(["fine"]);
     card.busy = true;
     expect(turn(50)).toEqual(["fine", "coarse", "baked"]);
     expect(v.state().scene!.shading).toBe("baked");
@@ -386,7 +382,7 @@ describe.skipIf(!meta)("the comparison of both models", () => {
       true,
       true,
     ]);
-    expect(v.mode).toBe("normal"); // the lighter model has the solid view only
+    expect(v.mode).toBe("normal");
     expect(v.modes).toEqual(m.variants!.lite!.modes);
     expect(v.solidOnly).toBe(true);
     expect(() => v.setMode("xray")).toThrow(/comparison has no xray/);
@@ -394,16 +390,16 @@ describe.skipIf(!meta)("the comparison of both models", () => {
     expect(v.figure.shown).toEqual(["full", "lite"]);
     v.render();
     expect(touched.drawn.map((d) => [d.pane, d.figures])).toEqual([
-      [0, ["full"]], // each pane draws its own figure
+      [0, ["full"]],
       [1, ["lite"]],
     ]);
-    expect(figures.full.scene.visible && figures.lite.scene.visible).toBe(true); // both are on between frames
+    expect(figures.full.scene.visible && figures.lite.scene.visible).toBe(true);
   });
 
   it("is left by choosing a model, from either model", () => {
     const { v, figures } = viewer(m, "lite");
     v.setCompare(true);
-    expect([v.compare, v.figure.variant]).toEqual([true, "full"]); // the full model is the reference
+    expect([v.compare, v.figure.variant]).toEqual([true, "full"]);
     v.setVariant("lite");
     expect([v.compare, v.figure.variant, figures.full.scene.visible, figures.lite.scene.visible]).toEqual([
       false,
@@ -419,7 +415,7 @@ describe.skipIf(!meta)("the comparison of both models", () => {
       true,
       false,
     ]);
-    v.setMode("xray"); // the modes are back
+    v.setMode("xray");
     expect(v.mode).toBe("xray");
   });
 
@@ -430,7 +426,7 @@ describe.skipIf(!meta)("the comparison of both models", () => {
     expect(shown()).toEqual([true, false]);
     v.setCompare(true);
     expect(shown()).toEqual([true, true]);
-    v.setLayers({ muscles: false }); // chosen while it cannot show: kept, not drawn
+    v.setLayers({ muscles: false });
     expect(shown()).toEqual([true, true]);
     expect([v.layers.bones, v.layers.muscles]).toEqual([false, false]);
     v.setVariant("full");
@@ -448,7 +444,7 @@ describe.skipIf(!meta)("the comparison of both models", () => {
     v.figure.own.start({ upper_arm_r: { flexion: 40 } }, v.figure.own.rootTranslation, { place: true });
     expect(bone(figures.lite, "upper_arm_r").angleTo(new THREE.Quaternion())).toBeGreaterThan(0.3);
     expect(same(figures, "upper_arm_r")).toBeLessThan(1e-6);
-    expect(figures.lite.root.position.toArray()).toEqual(figures.full.root.position.toArray()); // set down alike
+    expect(figures.lite.root.position.toArray()).toEqual(figures.full.root.position.toArray());
   });
 
   it("plays a clip on both", () => {
@@ -456,8 +452,8 @@ describe.skipIf(!meta)("the comparison of both models", () => {
     v.setCompare(true);
     v.selectClip("turn");
     v.scrub(1.5);
-    expect([v.figure.time, same(figures, "spine_01") < 1e-3]).toEqual([1.5, true]); // a clip is in single precision
-    v.setVariant("lite"); // and carries on, on one
+    expect([v.figure.time, same(figures, "spine_01") < 1e-3]).toEqual([1.5, true]);
+    v.setVariant("lite");
     expect([v.figure.clip, v.figure.time]).toEqual(["turn", 1.5]);
   });
 
@@ -465,7 +461,6 @@ describe.skipIf(!meta)("the comparison of both models", () => {
     const { v, touched } = viewer(m);
     v.setCompare(true);
     v.render();
-    // the camera moves, whichever half turned it
     v.setState({ camera: { type: "perspective", position: [3, 1, 2], target: [0, 1, 0], fov: 35 } });
     v.render();
     const [a, b, c, d] = touched.drawn;
@@ -483,13 +478,12 @@ describe.skipIf(!meta)("the comparison of both models", () => {
     expect([...v.highlight]).toEqual([a]);
     click(b, 1);
     expect([...v.highlight]).toEqual([a, b]);
-    click(b, 1); // toggled off, from the half it was picked in
+    click(b, 1);
     click(a, 1);
     expect([...v.highlight]).toEqual([]);
     expect(colour(m, palette, a)).not.toEqual([214, 48, 38]);
     click(a, 0);
-    expect(colour(m, palette, a)).toEqual([214, 48, 38]); // one palette paints both models
-    // the picker asked is the model's of the pane, and it draws that figure alone
+    expect(colour(m, palette, a)).toEqual([214, 48, 38]);
     expect(touched.picks.at(-1)).toEqual(["full"]);
     click(a, 1);
     expect(touched.picks.at(-1)).toEqual(["lite"]);
@@ -505,11 +499,11 @@ describe.skipIf(!meta)("the comparison of both models", () => {
       v.beginDrag(elbow(v).id, pane);
       v.dragTo(10, 10);
       v.endDrag();
-      expect(touched.rays.at(-1)).toBe(pane); // the ray is the pane's
+      expect(touched.rays.at(-1)).toBe(pane);
       expect(v.state().angles).not.toEqual(before);
       for (const name of ["upper_arm_r", "forearm_r"]) expect(same(figures, name)).toBeLessThan(1e-6);
       const moved = ["upper_arm_r", "forearm_r"].map((n) => bone(figures.lite, n).angleTo(new THREE.Quaternion()));
-      expect(Math.max(...moved)).toBeGreaterThan(0.01); // the lighter one has turned too
+      expect(Math.max(...moved)).toBeGreaterThan(0.01);
     }
   });
 
@@ -527,9 +521,9 @@ describe.skipIf(!meta)("the comparison of both models", () => {
       const alone = view.sight.span;
       v.setCompare(true);
       expect(whole()).toBe(true);
-      expect(view.sight.span).toBeGreaterThan(1.2 * alone); // a half is too narrow for the arms
+      expect(view.sight.span).toBeGreaterThan(1.2 * alone);
       const split = view.sight.span;
-      v.setCompare(true); // no change
+      v.setCompare(true);
       expect(view.sight.span).toBe(split);
       v.setCompare(false);
       expect(view.sight.span).toBeCloseTo(alone);
@@ -552,27 +546,23 @@ describe.skipIf(!meta)("the comparison of both models", () => {
   });
 });
 
-// ---- holds of the own pose, placed on the surfaces the pipeline rests the figure with
-
 describe.skipIf(!meta || !examples || !surfaces)("holds of the own pose", () => {
   const m = meta!;
   const posed = () => viewer(m, "full", new Map(), { motion: examples!, surface: (name) => surfaces![name] });
 
-  // the rule is the own pose's (state/own.test.ts); here what the panel and a pasted state ask of it
   it("holds an anchor on what is chosen, switches the limbs that reach, undoes, resets and lets go", async () => {
     const { v } = posed();
     v.selectPose("squat_bottom");
-    v.setTab("joints"); // taken over with its holds and its legs that reach
+    v.setTab("joints");
     expect([v.figure.own.heldOn("heel_r"), v.figure.own.reach]).toEqual(["floor", ["thigh_r", "thigh_l"]]);
     v.figure.setHold("heel_r", null);
-    v.figure.own.setReach("thigh_r", true); // refused: its heel is free
+    v.figure.own.setReach("thigh_r", true);
     expect([v.figure.own.reach, v.figure.own.edited]).toEqual([["thigh_l"], true]);
     v.undo();
     expect([v.figure.own.heldOn("heel_r"), v.figure.own.reach]).toEqual(["floor", ["thigh_r", "thigh_l"]]);
     v.figure.setHold("heel_r", "pin");
     v.figure.own.reset();
     expect([v.figure.own.heldOn("heel_r"), v.figure.own.edited]).toEqual(["floor", false]);
-    // a pasted state's legs reach only where their feet are held
     const { hold, ...state } = v.state();
     await v.setState({ ...state, hold: { heel_l: hold!.heel_l, ball_l: hold!.ball_l } });
     expect(v.figure.own.reach).toEqual(["thigh_l"]);
@@ -601,7 +591,7 @@ describe.skipIf(!meta)("what the panel and the keys ask of the viewer", () => {
     v.stepFrame(-1);
     expect(v.figure.time).toBe(0);
     v.closeClip();
-    v.stepFrame(1); // no clip: nothing
+    v.stepFrame(1);
     expect(v.figure.clip).toBeNull();
   });
 
@@ -639,7 +629,7 @@ describe.skipIf(!meta)("what the panel and the keys ask of the viewer", () => {
     const looked = ({ figure, head, theme }: Viewer) => [figure.clip, figure.time, figure.variant, head, theme];
     const [before, chosen] = [drawn(v), looked(v)];
     v.resetAll();
-    v.resetAll(); // nothing left to reset, and so no step
+    v.resetAll();
     expect(drawn(v)).toEqual(drawn(first));
     expect(looked(v)).toEqual(chosen);
     for (const part of ["azimuth", "elevation", "span"] as const) {
@@ -651,7 +641,6 @@ describe.skipIf(!meta)("what the panel and the keys ask of the viewer", () => {
   describe("what the equipment's metal reflects", () => {
     const steel = { color: [172, 175, 180] as [number, number, number], metalness: 1, roughness: 0.4 };
     const room = new THREE.Texture();
-    // the bar's metal, and the view asked for the room: at once, or made ahead
     const barred = () => {
       const materials = new Materials({ steel });
       const w = viewer(m, "full", new Map([["bar", new THREE.Group()]]), { materials });
@@ -671,7 +660,7 @@ describe.skipIf(!meta)("what the panel and the keys ask of the viewer", () => {
     it("is made ahead as a list opens, and then what the equipment is drawn with", async () => {
       const { v, metal, soon, now, prepare } = barred();
       const ready = v.expectEquipment();
-      expect([soon.mock.calls.length, now.mock.calls.length]).toEqual([1, 0]); // the page goes on
+      expect([soon.mock.calls.length, now.mock.calls.length]).toEqual([1, 0]);
       await ready;
       expect(metal.envMap).toBe(room);
       expect(prepare.mock.calls).toEqual([[v.figure.setups.get("bar")]]);

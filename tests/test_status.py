@@ -1,5 +1,3 @@
-"""`pipeline status`: what it reports as fresh or stale, and the command it names next."""
-
 import subprocess
 import sys
 
@@ -27,7 +25,7 @@ def test_status_reports_up_to_date_when_every_stage_of_all_stands(monkeypatch):
     stale = []
     monkeypatch.setattr(runtime, "stale", lambda: stale)
     assert status.collect()["next"] == "up to date"
-    stale.append("web-shots")  # by a file it reads, which its record does not hold
+    stale.append("web-shots")
     info = status.collect()
     assert info["items"]["runtime"] == {"status": "stale", "kept": 7, "reason": "to run again: web-shots"}
     assert info["next"] == ALL
@@ -39,12 +37,11 @@ def test_status_sends_a_stage_that_does_not_stand_or_was_never_kept_to_all(monke
     monkeypatch.setattr(runtime, "stale", lambda: [])
     monkeypatch.setattr(kept, "overview", lambda: KEPT | {"verify": (1, 1, "file unreleased/dist/x.glb changed")})
     assert status.collect()["next"] == ALL
-    monkeypatch.setattr(kept, "overview", lambda: KEPT)  # only `all` keeps the checks
+    monkeypatch.setattr(kept, "overview", lambda: KEPT)
     assert status.collect()["next"] == ALL
 
 
 def test_status_loads_none_of_the_code_that_builds():
-    """It is asked for before every other command: SciPy and the modules that build took two thirds of its time."""
     ask = "import sys; from pipeline import status; print(*sys.modules)"
     loaded = subprocess.run([sys.executable, "-c", ask], capture_output=True, text=True, check=True, cwd=runtime.ROOT)
     assert not {"scipy", "pipeline.build", "pipeline.metadata", "pipeline.model"} & set(loaded.stdout.split())

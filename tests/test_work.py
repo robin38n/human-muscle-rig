@@ -1,6 +1,3 @@
-"""How hard the muscles work (pipeline/work.py): the loads are met, and what works in a pose is what works in people who
-hold it."""
-
 import numpy as np
 import pytest
 from scipy.optimize import linprog
@@ -12,8 +9,6 @@ from tests.baked import DATA, quiet
 G = work.GRAVITY
 
 
-# Newton metres that young men turned a joint with on a dynamometer (docs/sources.md): the pose, the part, the turn or
-# the axis in the room (x to the left, y up, z to the front).
 OUT, BENT = {"upper_arm_r": {"abduction": 60}}, {"forearm_r": {"flexion": 90}}
 IN_FRONT, SEATED = {"upper_arm_r": {"flexion": 45}}, {"thigh_r": {"flexion": 85}, "shin_r": {"flexion": 60}}
 PRONE = {**BENT, "radius_r": {"supination": -90}}
@@ -41,9 +36,6 @@ TORQUES = [
 ]
 
 
-# ---- sharing a load
-
-
 @pytest.mark.parametrize("seed", range(5))
 def test_a_load_is_shared_at_the_least_cost(seed):
     rng = np.random.default_rng(seed)
@@ -57,12 +49,9 @@ def test_a_load_is_shared_at_the_least_cost(seed):
         small = np.where(power == 3, work.SMALL * x**2 / 2, 0)
         return (w * (x**power / power + small)).sum() + (((b - A @ x) / sigma) ** 2).sum() / 2
 
-    for _ in range(200):  # no other way of sharing it is cheaper
+    for _ in range(200):
         other = np.clip(x + rng.normal(size=12) * rng.choice([1e-3, 1e-2, 0.1]), 0, up)
         assert cost(other) >= cost(x) - 1e-6
-
-
-# ---- on the built models, his and hers
 
 
 @pytest.fixture(scope="module", params=BODIES)
@@ -79,7 +68,6 @@ def figure(m):
 
 @pytest.fixture(scope="module")
 def motions(m):
-    """The examples on this body, and poses that only stand on the floor."""
     standing = tables.read(DATA / "standing.yaml") | {"body": m.skeleton.body}
     return pose.Motion.of(m), pose.Motion(m.skeleton, standing, pose.Body(m), anchors.load(m.skeleton))
 
@@ -155,7 +143,7 @@ def test_what_holds_a_pose_is_what_works(moment, name, at_work, at_rest):
 def test_nobody_weaker_holds_a_pose(figure, moment, name):
     now = moment(name)
     found = now.solve()
-    lines, least = len(found.work), np.append(np.zeros(len(found.work)), 1)  # the least that the hardest line has to do
+    lines, least = len(found.work), np.append(np.zeros(len(found.work)), 1)
     other = linprog(
         least,
         A_eq=np.column_stack([now.pull, np.zeros(len(now.pull))]),
@@ -175,7 +163,6 @@ def test_a_mirrored_pose_has_mirrored_work(moment):
 
 @pytest.mark.parametrize("name", ["crunch_top", "wall_sit", "supine_rest"])
 def test_a_pose_alike_on_both_sides_has_work_alike_on_both_sides(moment, name):
-    """Of two points of the back that mirror each other one was left out: 0.05 between the sides of a crunch."""
     by, _ = moment(name).work()
     for muscle, side in by:
         assert by[muscle, side] == pytest.approx(by[muscle, "l" if side == "r" else "r"], abs=0.002), muscle
@@ -189,7 +176,7 @@ def test_in_the_air_nothing_works(figure, moment):
     standing = moment("rest")
     by, falls = work.Moment(figure, standing.q, (0, 0.5, 0)).work()
     assert not falls and not any(by.values())
-    by, falls = work.Moment(figure, standing.q, (0, 0.5, 0), stands=True).work()  # a still pose is not in the air
+    by, falls = work.Moment(figure, standing.q, (0, 0.5, 0), stands=True).work()
     assert not falls and by == pytest.approx(standing.work()[0], abs=1e-3)
 
 

@@ -1,6 +1,3 @@
-// How hard each muscle works in a posed figure, as a share of what it can do: a port of pipeline/work.py, which says how
-// it is found, with the numbers of the metadata (`work`, `masses`; the lines of pull in engine/pulls.ts), checked against
-// it (build/verify/work.json).
 import * as THREE from "three";
 import { cross, dot, plus, times } from "./algebra";
 import type { Held } from "./holds";
@@ -11,49 +8,40 @@ import type { Rig } from "./rig";
 type World = ReturnType<Rig["world"]>;
 type Side = "r" | "l";
 
-/** What holds a posed figure besides the floor: its places on the `props` of its equipment. */
 export interface Support {
   held?: Held[];
   props?: PropSpec[];
-  /** A still pose that nothing holds: it stands on its lowest point, wherever that is. */
   stands?: boolean;
 }
 
-/** What works in a posed figure: by structure id the share of what it can do, over 1 where it takes more than that. */
 export interface Worked {
   work: Record<string, number>;
-  /** The body lies too far off what holds it to stay there. */
   falls: boolean;
-  /** How many times as strong one has to be at least, however the muscles share the load. */
   needs: number;
-  /** Nothing holds it. */
   flies: boolean;
 }
 
 const SIDES = ["r", "l"] as const;
 const GRAVITY = 9.81;
-const LOAD = 100; // newtons: what a contact or a support pushes with at 1
-const FALLS = 0.08; // metres
+const LOAD = 100;
+const FALLS = 0.08;
 const ENDLESS = 1e6;
-const SMALL = 0.01; // of its work: below it a muscle costs its square, or many at rest take turns without end
-const NEARBY = 8; // steps in which a pose like the one before is found from it
+const SMALL = 0.01;
+const NEARBY = 8;
 const FINGERS = ["thumb", "index", "middle", "ring", "little"];
 const UP: Vec3 = [0, 1, 0];
 
 const unit = (a: Vec3): Vec3 => times(a, 1 / Math.hypot(...a));
 
-/** A way in which something may push the body, as `Touch` of pipeline/work.py. */
 interface Touch {
   joint: number;
   point: Vec3;
   direction: Vec3;
   cost: number;
-  /** 1 or 2 where the right or left fingers carry it, -1 a moment about the direction instead. */
   grip: number;
   most: number;
 }
 
-/** What may hold the body, a column each: what it puts on some turns, what it costs and how much of it there is. */
 export class Columns {
   readonly starts = [0];
   readonly rows: number[] = [];
@@ -73,7 +61,6 @@ export class Columns {
     this.most.push(most);
   }
 
-  /** The columns up to one, to go on from there. */
   cut(columns: number) {
     this.starts.length = columns + 1;
     this.rows.length = this.values.length = this.starts[columns];
@@ -81,12 +68,6 @@ export class Columns {
   }
 }
 
-/**
- * The least costly way to share a load: x from 0 to `most` with A x + r = b, where a muscle, one of the first `muscles`
- * columns, costs a third of its cube and little more, another column half of its square, and what is left over half of
- * (r / reserve)².
- * Newton on the multipliers, from those of a load nearby where there are any, in at most so many `steps`.
- */
 export function shareLoad(
   A: Columns,
   b: Float64Array,
@@ -147,7 +128,6 @@ export function shareLoad(
   return { x: now.x, multipliers: now.multipliers, residual, done: done() };
 }
 
-/** Solve M x = b for a symmetric positive M given by its lower half, row by row, which it takes apart (Cholesky). */
 function solveSymmetric(M: Float64Array, b: Float64Array): Float64Array {
   const n = b.length;
   const x = Float64Array.from(b);
@@ -169,16 +149,11 @@ function solveSymmetric(M: Float64Array, b: Float64Array): Float64Array {
   return x;
 }
 
-/** Two unit directions square to a surface's normal and to each other. */
 function across(normal: Vec3): [Vec3, Vec3] {
   const one = unit(cross(normal, Math.abs(normal[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
   return [one, cross(normal, one)];
 }
 
-/**
- * Those of some points that stick out farthest along a surface with this normal, by ways to either side of the middle of
- * a body: along it two points that mirror each other are level, and rounding would choose one.
- */
 function rim(points: Vec3[], normal: Vec3): number[] {
   const [one, other] = across(normal);
   const found = new Set<number>();
@@ -192,13 +167,11 @@ function rim(points: Vec3[], normal: Vec3): number[] {
   return [...found];
 }
 
-/** The degrees that a rotation turns about an axis. */
 function twist(q: THREE.Quaternion, [x, y, z]: Vec3): number {
   const angle = 2 * Math.atan2(q.x * x + q.y * y + q.z * z, q.w);
   return THREE.MathUtils.radToDeg(THREE.MathUtils.euclideanModulo(angle + Math.PI, 2 * Math.PI) - Math.PI);
 }
 
-/** A point of the body: its joint, its offset from that at rest. */
 interface Spot {
   joint: number;
   offset: Vec3;
@@ -208,19 +181,18 @@ export class Work {
   readonly #rig: Rig;
   readonly #pulls: Pulls;
   readonly #table: WorkSpec;
-  readonly #turns: (Turn & { below: Uint8Array })[]; // each with the joints that move with it
+  readonly #turns: (Turn & { below: Uint8Array })[];
   readonly #at: Map<string, number>;
   readonly #reserve: Float64Array;
-  /** The mass of the body as points, each segment two, in the order of `masses` one after the other. */
   readonly points: Spot[] = [];
-  readonly #weights: number[] = []; // of the points, in kilograms
+  readonly #weights: number[] = [];
   readonly #skin: Spot[] = [];
-  readonly #fingers: Uint8Array; // by joint: 1 for the right hand's, 2 for the left's
+  readonly #fingers: Uint8Array;
   readonly #hands: Record<Side, number>;
-  readonly #tip: Vec3; // of the right blade, where the collarbone meets it, from the blade's joint
+  readonly #tip: Vec3;
   readonly #newtons: Float64Array;
-  readonly #shares: number[]; // of each line in its muscle
-  #before: [Float64Array, Float64Array] | null = null; // the multipliers of the pose before
+  readonly #shares: number[];
+  #before: [Float64Array, Float64Array] | null = null;
 
   constructor(meta: Meta, rig: Rig, pulls: Pulls) {
     this.#rig = rig;
@@ -258,20 +230,14 @@ export class Work {
     this.#shares = pulls.lines.map(({ muscle, newtons }) => newtons / whole.get(muscle)!);
   }
 
-  /** Nothing works: the figure is in the air. */
   get none(): Worked {
     return { work: this.#byMuscle(new Float64Array(this.#newtons.length)), falls: false, needs: 0, flies: true };
   }
 
-  /** Where the points of the body's mass are. */
   masses(world: World): Vec3[] {
     return this.points.map((spot) => placed(spot, world));
   }
 
-  /**
-   * How hard each muscle works in the pose `q`, with its joints at `world`, on the floor with whatever is there and held
-   * as `on` says. `speeding`: the accelerations of `masses` in a movement. A pose near the one before is found faster.
-   */
   of(q: THREE.Quaternion[], world: World, on: Support = {}, speeding?: Vec3[]): Worked {
     const touches = this.#contacts(world, on);
     if (!touches.length) return this.none;
@@ -279,7 +245,6 @@ export class Work {
     const axes = this.#pulls.axes(world);
     const axis = turns.map((_, i) => [...axes.axis.subarray(3 * i, 3 * i + 3)] as Vec3);
     const centre = turns.map((_, i) => [...axes.at.subarray(3 * i, 3 * i + 3)] as Vec3);
-    // what a push puts on a turn
     const push = (i: number, point: Vec3, force: Vec3) =>
       turns[i].kind === "slide" ? dot(force, axis[i]) : dot(cross(plus(point, centre[i], -1), force), axis[i]);
 
@@ -318,7 +283,6 @@ export class Work {
     this.#supports(columns, q, world, push);
 
     const first = shareLoad(columns, asked, this.#reserve, lines, this.#before?.[0]);
-    // a little of what each joint carries, times the slack, is taken off its turns for nearly nothing
     const [held, loose] = [columns.costs.length, new Float64Array(turns.length)];
     turns.forEach(({ part, kind, below }, i) => {
       if (kind === "slide" || kind === "fingers" || part === "body") return;
@@ -339,9 +303,8 @@ export class Work {
     };
     let found = this.#before && share(slack, this.#before[1], NEARBY);
     if (!found?.done) {
-      // so little a cost is met from one of ten times as much: Newton bounces at a bend as sharp
       const { multipliers } = share(10 * slack, first.multipliers);
-      const from = multipliers.map((m, i) => (Math.abs(m) < 10 * slack * loose[i] ? m / 10 : m)); // as much slack
+      const from = multipliers.map((m, i) => (Math.abs(m) < 10 * slack * loose[i] ? m / 10 : m));
       found = share(slack, from);
     }
     this.#before = [first.multipliers, found.multipliers];
@@ -357,7 +320,6 @@ export class Work {
     return { work: this.#byMuscle(found.x), falls, needs: sum / counts, flies: false };
   }
 
-  // The work of every muscle from that of its lines; one without a line of its own has that of those it goes with.
   #byMuscle(x: Float64Array): Record<string, number> {
     const work: Record<string, number> = {};
     this.#pulls.lines.forEach(({ muscle, side }, k) => {
@@ -369,8 +331,6 @@ export class Work {
         work[`${muscle}_${side}`] = others.reduce((sum, other) => sum + work[`${other}_${side}`], 0) / others.length;
     return work;
   }
-
-  // ---- what touches
 
   #contacts(world: World, { held = [], props = [], stands = false }: Support): Touch[] {
     const skin = this.#skin.map((spot) => placed(spot, world));
@@ -420,8 +380,6 @@ export class Work {
     return this.#pushed(this.#rig.index.get("pelvis")!, skin[nearest], normal);
   }
 
-  // The touches of the skin that is near what has this normal, `off` it by so much: a patch a bone, one for all the
-  // fingers of a hand.
   #patches(skin: Vec3[], near: number[], off: (k: number) => number, normal: Vec3): Touch[] {
     const patches = new Map<number, number[]>();
     for (const k of near) {
@@ -436,14 +394,12 @@ export class Work {
         own.map((k) => skin[k]),
         normal,
       ).flatMap((i) => {
-        // past half the way what comes off the surface carries less and less
         const close = THREE.MathUtils.clamp(2 - (2 * off(own[i])) / this.#table.touch, 0.1, 1);
         return this.#pushed(joint, skin[own[i]], normal, grip, close);
       });
     });
   }
 
-  // The touches of a point of the skin on a surface: straight, or leaning as far as friction lets it.
   #pushed(joint: number, point: Vec3, normal: Vec3, grip = 0, close = 1): Touch[] {
     const { costs, friction } = this.#table;
     const [one, other] = across(normal);
@@ -462,7 +418,6 @@ export class Work {
     };
     const k = SIDES.indexOf(anchor.name.at(-1) as Side);
     if (k < 0 || !(anchor.joint === this.#hands[SIDES[k]] || this.#fingers[anchor.joint!] === k + 1)) {
-      // held whichever way it pulls
       const ways: Vec3[] = [[1, 0, 0], UP, [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1]];
       return ways.map((way) => touch(anchor.joint!, point, way));
     }
@@ -474,7 +429,7 @@ export class Work {
     const fingers = unit(plus(middle, wrist, -1));
     const flexion = this.#rig.joints[hand].dof.find(([name]) => name === "flexion")![1];
     const palm = unit(cross(flexion.clone().applyQuaternion(world.rotation[hand]).toArray(), fingers));
-    const back = dot(palm, plus(wrist, point, -1)) > 0 ? palm : times(palm, -1); // from the bar into the palm
+    const back = dot(palm, plus(wrist, point, -1)) > 0 ? palm : times(palm, -1);
     if (prop.kind === "ring") {
       const pull = unit(plus(prop.at, point, -1));
       const byFingers = (dot(pull, fingers) > 0 || dot(pull, back) < 0) && dot(pull, back) < 0.5;
@@ -482,7 +437,6 @@ export class Work {
     }
     const along = cross(fingers, back);
     const out: Touch[] = [];
-    // the grip is as wide as the hand; the curled fingers carry what pulls the bar out of the palm
     for (const beside of [-0.03, 0.03]) {
       for (let way = 0; way < 8; way++) {
         const base = plus(times(fingers, Math.cos((way * Math.PI) / 4)), times(back, Math.sin((way * Math.PI) / 4)));
@@ -493,13 +447,11 @@ export class Work {
         }
       }
     }
-    // and its friction holds a small turn about the bar
     for (const sign of [1, -1])
       out.push({ joint: hand, point, direction: times(along, sign), cost: costs.turn, grip: -1, most: turn });
     return out;
   }
 
-  // What bone and ligament hold with.
   #supports(
     columns: Columns,
     q: THREE.Quaternion[],
@@ -540,13 +492,11 @@ export class Work {
   }
 }
 
-/** How much of a stop's hold there is at an angle: none until `free`, all from `held` on. */
 const stopped = ({ free, held }: { free: number; held: number }, angle: number) =>
   THREE.MathUtils.clamp((free - angle) / (free - held), 0, 1);
 
 const _v = new THREE.Vector3();
 
-/** Where a point of the body is in a posed figure. */
 function placed({ joint, offset }: Spot, world: World): Vec3 {
   return _v
     .set(...offset)
@@ -555,15 +505,14 @@ function placed({ joint, offset }: Spot, world: World): Vec3 {
     .toArray();
 }
 
-const FPS = 30; // of the frames
-const MOMENTS = 8; // of a clip, looked at for what is said of all of it
-const STEP = 3; // frames between two moments that are worked out; what lies between is on the line between them
-const SMOOTH = 2; // frames each side over which an acceleration is averaged, as in pipeline/balance.py
-const SIGMA = 0.1 * FPS; // and of the bell it is smoothed with then
+const FPS = 30;
+const MOMENTS = 8;
+const STEP = 3;
+const SMOOTH = 2;
+const SIGMA = 0.1 * FPS;
 const REACH = 4 * SIGMA;
 const BELL = Array.from({ length: 2 * REACH + 1 }, (_, i) => Math.exp(-((i - REACH) ** 2) / (2 * SIGMA ** 2)));
 
-/** A clip as its work is found: its last frame, and its pose and what holds it in a frame, null while it flies. */
 export interface Reel {
   last: number;
   loop: boolean;
@@ -571,7 +520,6 @@ export interface Reel {
   support(frame: number, world: World): Support | null;
 }
 
-/** How hard the muscles work over a clip: each moment is worked out when it is asked for, once. */
 export class Course {
   readonly #work: Work;
   readonly #reel: Reel;
@@ -585,7 +533,6 @@ export class Course {
     this.#reel = reel;
   }
 
-  /** At a time in seconds. */
   at(time: number): Worked {
     const { last } = this.#reel;
     const at = THREE.MathUtils.clamp((time * FPS) / STEP, 0, last / STEP);
@@ -595,7 +542,6 @@ export class Course {
     return share ? between(now, this.moment(after), share) : now;
   }
 
-  /** Over all of it: the most of each muscle's work at any of some moments, and of what it needs; whether it falls. */
   get whole(): Worked {
     if (!this.#whole) {
       const { last } = this.#reel;
@@ -610,7 +556,6 @@ export class Course {
     return this.#whole;
   }
 
-  /** In a frame. */
   moment(frame: number): Worked {
     let found = this.#moments.get(frame);
     if (!found) {
@@ -622,8 +567,6 @@ export class Course {
     return found;
   }
 
-  // The accelerations of the masses, smoothed over a tenth of a second as `acceleration` of pipeline/work.py does; those
-  // of a loop, whose last frame is its first, round its seam.
   #speeding(frame: number): Vec3[] {
     const sum = BELL.reduce((a, b) => a + b);
     return mean(
@@ -661,12 +604,10 @@ export class Course {
   }
 }
 
-/** Several lists of vectors as one, each with its share. */
 function mean(lists: Vec3[][], shares: number[]): Vec3[] {
   return lists[0].map((_, k) => lists.reduce((sum, list, i) => plus(sum, list[k], shares[i]), [0, 0, 0] as Vec3));
 }
 
-/** What works a share of the way from one moment to another. */
 export function between(one: Worked, other: Worked, share: number): Worked {
   const work = Object.fromEntries(
     Object.entries(one.work).map(([id, t]) => [id, t + ((other.work[id] ?? 0) - t) * share]),

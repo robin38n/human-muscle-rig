@@ -1,5 +1,3 @@
-"""Command line: `uv run python -m pipeline <stage>`."""
-
 import argparse
 import os
 import subprocess
@@ -65,32 +63,32 @@ def main():
     if args.body == "both" and args.stage != "all":
         parser.error("--body both goes with the stage all")
     if args.body and args.body != "both":
-        os.environ["PIPELINE_BODY"] = args.body  # before anything imports paths.py; the processes started inherit it
+        os.environ["PIPELINE_BODY"] = args.body
     if args.jobs:
-        os.environ["PIPELINE_JOBS"] = str(args.jobs)  # the workers read it too
+        os.environ["PIPELINE_JOBS"] = str(args.jobs)
     if args.fresh:
         from . import kept
 
-        kept.fresh = time.time_ns()  # what was kept before is made anew, here and in the processes this run starts
+        kept.fresh = time.time_ns()
         os.environ[kept.FRESH] = str(kept.fresh)
     if args.body == "both":
-        return _both([a for a in sys.argv[1:] if a != "--fresh"])  # their environment says since when
-    if args.stage == "status":  # read-only cache overview: takes no turn in the lock
+        return _both([a for a in sys.argv[1:] if a != "--fresh"])
+    if args.stage == "status":
         from . import status
 
         status.run(as_json=args.as_json)
         return
-    if args.stage == "test":  # parallel pytest runner: takes no turn in the lock
+    if args.stage == "test":
         from . import test_runner
 
         test_runner.run(args.path)
         return
-    if args.stage == "verify" and args.list_checks:  # read-only check status list: takes no turn in the lock
+    if args.stage == "verify" and args.list_checks:
         from . import verify
 
         verify.run(blender=args.blender, only=args.only, list_checks=True)
         return
-    if args.stage == "space":  # reads the built models and writes only build/space/: it takes no turn in the lock
+    if args.stage == "space":
         from . import space
 
         start = time.monotonic()
@@ -99,12 +97,12 @@ def main():
         space.run(args.limb or list(space.LIMBS), levels, samples, blender=args.blender)
         print(f"space done in {time.monotonic() - start:.1f}s")
         return
-    if args.stage == "record":  # the values of the last run become tests/data/record.json: no turn in the lock
+    if args.stage == "record":
         from . import record
 
         record.record()
         return
-    if args.stage == "closeups":  # reads dist/ and the built model, writes only build/closeups/: no turn in the lock
+    if args.stage == "closeups":
         from . import closeups
 
         start = time.monotonic()
@@ -114,7 +112,6 @@ def main():
     from . import parallel
     from .paths import CACHE, ROOT
 
-    # one run at a time on this machine: worktrees link the same .cache, so their runs wait here too
     with parallel.one_run_at_a_time(CACHE.resolve() / "pipeline.lock", f"pid {os.getpid()}: {args.stage} in {ROOT}"):
         from . import timing
         from .paths import BUILD
@@ -129,9 +126,6 @@ def main():
 
 
 def _both(arguments):
-    """`pipeline all` for each body in turn, in a process of its own, up to one that fails. With --fresh both go by the
-    time this run began, not each by its own, so that the female body takes what the male one, whom she is carried from,
-    has just made."""
     from .paths import BODIES
 
     for body in BODIES:
@@ -173,7 +167,7 @@ def _run(args):
     elif args.stage == "all":
         from . import trace
 
-        with trace.recording() as used:  # before the stages' code is imported: what the renders and checks use
+        with trace.recording() as used:
             _all(args, used)
     elif args.stage == "motion":
         from . import bake
@@ -186,15 +180,13 @@ def _run(args):
 
 
 def _all(args, used):
-    """Geometry, build, renders and checks, each taken as the last run left it while what it used is unchanged
-    (stages.py)."""
     from . import geometry, kept, render, runtime, stages, timing, trace
 
     timing.timed("geometry", geometry.run)
     timing.timed("build", stages.build)
     release = None
 
-    def models():  # once, and only for a stage that runs: as the build left them
+    def models():
         nonlocal release
         release = release or timing.timed("models", stages.release)
         return release
@@ -208,11 +200,9 @@ def _all(args, used):
         need_runtime = verify.needs_runtime(args.only)
     outside_stands = need_runtime and not runtime.stale()
     if not fast_mode and not redraw and not recheck and outside_stands:
-        print(*kept.value("verify"), sep="\n")  # nothing any check used has changed
+        print(*kept.value("verify"), sep="\n")
         print("renders and checks unchanged: their results above are those of build/verify/report.json")
         return
-    # the renders and the checks outside Python read only what the build left: they run beside the checks in Python,
-    # which wait for them before the first check that reads what they wrote, and are no part of what those used
     lines, beside = [], []
 
     def outside_python():
@@ -231,13 +221,13 @@ def _all(args, used):
             print("runtime checks skipped (--no-runtime)")
         if not redraw:
             print("renders unchanged: reusing build/renders/blender/")
-        elif args.blender:  # Blender checks only now and then, and before work is done
+        elif args.blender:
             beside.append(pool.submit(drawing))
         else:
             print(f"render: running it ({redraw})")
             timing.timed("render", render.run, release=models(), draw=False)
             stages.keep("render", used, False)
-        from . import contact, verify  # not before: what the renders used holds all that was imported by then
+        from . import contact, verify
 
         logged = []
 
@@ -268,7 +258,7 @@ def _all(args, used):
         for work in beside:
             work.result()
         if not fast_mode:
-            stages.keep("verify", used, args.blender, logged)  # only a full run whose checks all passed is kept
+            stages.keep("verify", used, args.blender, logged)
 
 
 if __name__ == "__main__":

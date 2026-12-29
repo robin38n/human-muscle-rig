@@ -14,7 +14,7 @@ describe("the grain of foam", () => {
     const read = () => [map, normalMap].map(({ image }) => (image as { data: Uint8Array }).data);
     const first = read();
     expect(first).toEqual([color, normal]);
-    expect(read().map((data, k) => data === first[k])).toEqual([true, true]); // not made again
+    expect(read().map((data, k) => data === first[k])).toEqual([true, true]);
   });
 
   it("is at the pixels the guide gives as it says", () => {
@@ -29,7 +29,6 @@ describe("the grain of foam", () => {
   });
 
   it("repeats without a seam", () => {
-    // from one column or row to the next the colours change across the tile's border as between other rows of beads
     const step = (one: [number, number][], next: [number, number][]) =>
       one.reduce((sum, p, k) => sum + Math.abs(at(color, ...p)[1] - at(color, ...next[k])[1]), 0) / one.length;
     const line = (k: number, along: boolean) =>

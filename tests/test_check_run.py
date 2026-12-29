@@ -1,5 +1,3 @@
-"""The check run (check_run.py): chosen checks over one source, each check's result with its values per example."""
-
 import json
 
 import numpy as np
@@ -11,7 +9,6 @@ from tests.baked import DATA, quiet
 
 @pytest.fixture(scope="module")
 def held(models, tmp_path_factory):
-    """The level hang, the support and the swing of tests/data/held.yaml, placed and baked: (Solved, rigged, light)."""
     return bake.solve(DATA / "held.yaml", tmp_path_factory.mktemp("held"), quiet)
 
 
@@ -35,7 +32,6 @@ def test_a_run_gives_each_check_in_its_order_with_the_values_it_measured_per_exa
 
 
 def test_a_check_may_give_a_bool_of_numpy():
-    """Left as one, a check that failed did not fail the run, and one that passed could not be written to the report."""
     given = [("fails", np.bool(False)), ("passes", np.bool(True)), ("skipped", None)]
     checks = [(name, lambda values, ok=ok: (ok, ""), (), False) for name, ok in given]
     results, _ = check_run.run(check_run.Released(), checks, quiet)

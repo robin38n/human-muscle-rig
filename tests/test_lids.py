@@ -1,6 +1,3 @@
-"""The lids (lids.py): their margins where catalog/sheets.yaml has them, lying on the eye as thick as lids are, and
-passing into the skin of the source."""
-
 import functools
 
 import numpy as np
@@ -20,15 +17,15 @@ def test_the_margins_run_from_corner_to_corner_as_high_as_given():
         assert np.interp(at, *line.T) == pytest.approx(height, abs=1e-5)
     assert (upper[1:-1, 1] > lower[1:-1, 1]).all() and (np.diff(upper[:, 0]) > 0).all()
     one, other = (np.arctan2(*np.abs(line[j] - line[k])[::-1]) for line, j, k in ((upper, 0, 40), (lower, 0, 40)))
-    assert 30 < np.degrees(one + other) < 60  # the corners are pointed: measured, 36 to 39 degrees
+    assert 30 < np.degrees(one + other) < 60
 
 
 def test_the_look_is_calm():
     rim, over, under = eyes.shape()["limbus"], *(abs(np.interp(0, *line.T)) for line in lids.margins())
-    assert 0.001 < rim - over < 0.002  # the upper lid covers a millimetre or two of the iris
-    assert 0 < rim - under < 0.0005  # the lower one touches its edge
+    assert 0.001 < rim - over < 0.002
+    assert 0 < rim - under < 0.0005
     assert OWN["inner"][1] < OWN["outer"][1]
-    assert 0.026 < np.linalg.norm(OWN["outer"] - OWN["inner"]) < 0.029  # KES: 28.6 mm (1.8) in men
+    assert 0.026 < np.linalg.norm(OWN["outer"] - OWN["inner"]) < 0.029
 
 
 def test_the_opening_is_measured_from_its_margins():
@@ -39,11 +36,10 @@ def test_the_opening_is_measured_from_its_margins():
     off = np.array([-0.002, -0.0005, 0, 0.0005, 0.002])
     assert np.allclose(lids.opening(middle + off[:, None] * way), -off, atol=2e-5)
     assert lids.opening(np.array([[0.05, 0.0]]))[0] < -0.03
-    assert lids.opening(OWN["inner"][:2] + [[0.001, 0.0001]])[0] > 0  # just within a corner
+    assert lids.opening(OWN["inner"][:2] + [[0.001, 0.0001]])[0] > 0
 
 
 def _off_eye(P):
-    """Metres of places outside of the eye."""
     return np.minimum(*eyes._distances(lids.back(P).T))
 
 
@@ -80,6 +76,6 @@ def test_a_centimetre_off_the_lids_the_skin_is_the_source_s():
     beyond = new[lids.beyond(lids.place(V[new])) > lids.EDGE[1]]
     find = meshops.triangle_tree(made.V, made.F).find_nearest
     assert len(beyond) > 100 and max(find(p)[3] for p in V[beyond]) < 1e-5
-    assert np.array_equal(V[: len(made.V)], made.V)  # its own points first and where they were
+    assert np.array_equal(V[: len(made.V)], made.V)
     left = lids.place(V[F[F.max(axis=1) < len(made.V)]].mean(axis=1))
-    assert not ((lids.opening(left) > 0) & (left[:, 2] > -0.012)).any()  # nothing of its rim is left before the eye
+    assert not ((lids.opening(left) > 0) & (left[:, 2] > -0.012)).any()

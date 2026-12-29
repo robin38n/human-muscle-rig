@@ -1,9 +1,6 @@
-// The points of a surface in several frames at once (pose.Skinned.each, native.posed): SciPy's product of a sparse matrix
-// with the frames' matrices, whose sums stay in registers here and which writes the frames one after the other.
 #include <math.h>
 #include <stdint.h>
 
-// as SciPy is built: a product and a sum rounded as one where the processor does both in one step
 #ifdef __FP_FAST_FMA
 #define ADDED(sum, a, b) fma(a, b, sum)
 #else
@@ -23,8 +20,6 @@ static inline void product(int64_t points, const int64_t frames, const int32_t *
     }
 }
 
-// first, column, value: the sparse matrix, row by row (scipy.sparse.csr_matrix), a row for each point; matrices: (columns,
-// frames, 3), of 8 frames at most. out: (frames, points, 3).
 void posed(int64_t points, int64_t frames, const int32_t *first, const int32_t *column, const double *value,
            const double *matrices, double *out) {
     if (frames == 8) product(points, 8, first, column, value, matrices, out);

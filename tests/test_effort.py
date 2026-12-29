@@ -1,5 +1,3 @@
-"""The muscles in use that motion files name, and how hard they work over a clip (pipeline/effort.py, ADR 63)."""
-
 import json
 from types import SimpleNamespace
 
@@ -41,7 +39,7 @@ def test_the_muscles_in_use_go_through_the_pipeline_as_the_file_has_them(tmp_pat
     out = examples.examples(motion, list(FILE["poses"]), list(FILE["clips"]))
     assert out["clips"]["rise"] == FILE["clips"]["rise"]
     assert out["poses"]["low"]["use"] == FILE["poses"]["low"]["use"] and out["poses"]["let_go"]["use"] == {}
-    assert "use" not in out["poses"]["high"]  # its own, not its base's
+    assert "use" not in out["poses"]["high"]
     assert out["poses"]["high"]["angles"] == {"j1": {"flexion": 40}}
 
 
@@ -90,9 +88,6 @@ def test_an_example_whose_clip_or_muscles_changed_is_refused(tmp_path):
         example(tmp_path, {"soleus": [0, 50, 100]}, duration=0.4)
     with pytest.raises(ValueError, match="rise: hand_muscles_l is in use and not there"):
         example(tmp_path, {"soleus": [0, 50, 100]})
-
-
-# ---- the examples and the moves of motion/
 
 
 def test_every_clip_with_effort_reaches_its_hardest_moments():

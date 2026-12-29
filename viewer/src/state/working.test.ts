@@ -3,7 +3,6 @@ import type { MotionFile } from "../engine/meta";
 import { ROLE_COLORS, roleColor, workColor } from "../engine/roles";
 import { cellOf, colour, examples, meta, stubBrowser, surfaces, viewer } from "./harness";
 
-// How hard the muscles work, worked out from what is shown (engine/work.ts), on the figure and in what is said of it.
 stubBrowser();
 
 const FILE: MotionFile = {
@@ -15,7 +14,7 @@ const FILE: MotionFile = {
     lift: {
       keys: [
         { time: 0, pose: "stand" },
-        { time: 4, pose: "arm_out" }, // so slowly that the arm's weight is nearly all there is
+        { time: 4, pose: "arm_out" },
       ],
     },
   },

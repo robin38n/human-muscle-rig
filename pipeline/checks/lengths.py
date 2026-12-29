@@ -1,34 +1,19 @@
-"""The checks of the lines along which the muscles run. The stretch check (ADR 63): the line paths' lengths over their
-rest lengths in poses, clip frames and range sweeps, within bounds and without jumps. And which way each muscle pulls at
-the joints it passes, on the path of its stretch and on the lines of its work (rig/muscles.yaml)."""
-
 import numpy as np
 
 from .. import kept, limits, lines, parallel, pose, pulls, rays, stretch
 from . import keep_worst
 from .files import _metadata
 
-# the stretch (ADR 63): every ratio lies within STRETCH_BOUNDS in every pose, clip frame and range sweep. A line
-# path shortens to 0.34 (pronator quadratus, the forearm turned in) and lengthens to 2.06 (pectoralis major's
-# abdominal part, the arm overhead) in the first build; a path looping round a joint or on a wrong bone goes further
 STRETCH_BOUNDS = (0.25, 2.5)
-# between neighbouring clip frames and sweep steps a ratio changes smoothly: a change that halving the step
-# STRETCH_HALVINGS times leaves at JUMP or more is a jump (smooth changes shrink below 1e-5 by then)
 JUMP = 0.005
 STRETCH_HALVINGS = 16
-SWEEP_STEPS = 12  # from rest to the end of each range sweep
-EASED = 1.1  # times its length at rest: the most a structure lengthens in `stand`, where the supinator has 1.04
+SWEEP_STEPS = 12
+EASED = 1.1
 
-# which way the muscles pull, in steps of so many degrees over the range of each rotation
 TURN = 5.0
-# metres: a lever arm below this is none. Those measured of one muscle at one joint lie further apart from body to body.
 LEVER = 0.003
-TURNING = 20.0  # degrees to both sides of where a muscle comes to pull the other way, in which it may do either
-# times its length: the most by which a muscle lengthens otherwise along the line for its stretch alone than along those
-# of its work together. A stretch shows from 0.045 on and in full at 0.2.
+TURNING = 20.0
 APART = 0.1
-# The pose that a rotation is judged in where the rest pose is none in which one speaks of it: the arm out to the side
-# before it is taken forward and back, the knee bent where the hip bends or the shin turns.
 JUDGED_IN = {
     "upper_arm.horizontal": {"upper_arm": {"abduction": 90.0}},
     "thigh.flexion": {"shin": {"flexion": 90.0}},
@@ -37,15 +22,12 @@ JUDGED_IN = {
 
 
 def mirrored(skeleton, local_q):
-    """The mirror image of local joint rotations (J, 4) across the body's midplane (x = 0)."""
     out = np.empty_like(local_q)
     out[skeleton.mirror] = local_q * [1.0, -1.0, -1.0, 1.0]
     return out
 
 
 def jumps(skeleton, paths, rest, Q, at, of, ra, rb):
-    """Where the ratio of a path jumps between two frames (`leaps`), the path of[k] of the list `paths` being as long
-    at `rest`."""
 
     def posed(Q):
         frames = stretch.Frames(skeleton, Q)
@@ -55,10 +37,6 @@ def jumps(skeleton, paths, rest, Q, at, of, ra, rb):
 
 
 def leaps(posed, Q, at, of, ra, rb):
-    """Where a ratio jumps between two frames: [(which way, share of it, size)] of the ways on which it does not change
-    smoothly. Way k leads from frame at[k] of the local rotations Q (n, J, 4) to the one after it; the ratio of[k] is
-    ra[k] and rb[k] at its ends. `posed(frames)` gives a function of a ratio's number and rows of these frames that
-    measures it there: the middle of two frames is posed once for all that look there."""
     lo, hi, ra, rb = np.zeros(len(ra)), np.ones(len(ra)), np.array(ra), np.array(rb)
     left = np.arange(len(ra))
     for halving in range(STRETCH_HALVINGS + 1):
@@ -73,30 +51,26 @@ def leaps(posed, Q, at, of, ra, rb):
         for p in np.unique(of[left]):
             mine = np.flatnonzero(of[left] == p)
             rm[mine] = ratio(p, row[mine])
-        first = np.abs(rm - ra[left]) >= np.abs(rb[left] - rm)  # the larger change lies in the first half
+        first = np.abs(rm - ra[left]) >= np.abs(rb[left] - rm)
         a, b = left[first], left[~first]
         hi[a], rb[a] = mid[first], rm[first]
         lo[b], ra[b] = mid[~first], rm[~first]
     return [(int(k), (lo[k] + hi[k]) / 2, rb[k] - ra[k]) for k in left]
 
 
-BLOCK = 512  # frames measured together
-WAYS = 4096  # frames between which jumps are looked for together
+BLOCK = 512
+WAYS = 4096
 
 
 def measured(skeleton, paths, Q):
-    """The ratios (n, paths) of the paths in the frames with local rotations Q (n, J, 4)."""
     found, rest = [], stretch.lengths_at_rest(skeleton, paths)
     for k in range(0, len(Q), BLOCK):
-        frames = stretch.Frames(skeleton, Q[k : k + BLOCK])  # posed once for all paths
+        frames = stretch.Frames(skeleton, Q[k : k + BLOCK])
         found.append([stretch.length(skeleton, p, frames=frames) / r for p, r in zip(paths.values(), rest)])
     return np.concatenate([np.array(ratios).T for ratios in found])
 
 
 def stretch_ratios(skeleton, paths, series, log=print, store=True):
-    """{name: ratios (n, structures)} of every series {name: local rotations (n, J, 4)}, in the order of `paths`.
-    Kept per frame while the paths, the skeleton and what measures them are as they were (kept.each); `store` False
-    keeps nothing (the series of a motion file are not those of the build)."""
     names = list(series)
     if not names:
         return {}
@@ -120,16 +94,6 @@ def stretch_ratios(skeleton, paths, series, log=print, store=True):
 
 
 def check_stretch(m, clips, motion, log=print, paths=None, poses=None, values=None):
-    """The stretch of the paths the metadata lists (ADR 63), judged without anatomy per pose, in every authored pose and
-    clip frame and along every range sweep, from rest to its end in SWEEP_STEPS:
-    - bounds: every ratio within STRETCH_BOUNDS;
-    - jumps: none between neighbouring clip frames or sweep steps;
-    - symmetry: a pose and its mirror image give mirrored ratios, to 1e-5 (the metadata rounds the paths to 1e-6);
-    - at ease: rest gives 1 and `stand`, whose lengths a stretch is measured against, at most EASED.
-    For a motion file (`pipeline motion`) give `paths` ({id: [Point]}, as stretch.listed reads them from the metadata)
-    and `poses`, the names of its poses: then only those poses, their mirror images and `clips` are judged, by the
-    bounds, the jumps and the symmetry; the sweeps and the pose at ease are the model's, and the build judges them.
-    """
     sk = m.skeleton
     own = poses is not None
     if paths is None:
@@ -154,7 +118,6 @@ def check_stretch(m, clips, motion, log=print, paths=None, poses=None, values=No
         if len(ratios) > 1:
             keep_worst(values, example, "full", "stretch_step", float(np.abs(np.diff(ratios, axis=0)).max()))
     problems = []
-    # bounds
     low, high = (1.0, ""), (1.0, "")
     for name, ratios in R.items():
         if name.startswith("mirrored"):
@@ -167,7 +130,6 @@ def check_stretch(m, clips, motion, log=print, paths=None, poses=None, values=No
             high = (float(ratios[n, s]), f"{ids[s]} in {name}" + (f" step {n}" if name in sweeps else ""))
     problems += [f"{where} {r:.2f} outside {STRETCH_BOUNDS}" for r, where in (low, high)
                  if not STRETCH_BOUNDS[0] <= r <= STRETCH_BOUNDS[1]]  # fmt: skip
-    # jumps, per kind as (size, where)
     jumped, rest = {"clip frame": [], "sweep": []}, stretch.lengths_at_rest(sk, paths)
     ways = {clip["name"]: clip["rotations"] for clip in clips} | sweeps
     names, first = list(ways), np.cumsum([0, *(len(q) for q in ways.values())])
@@ -185,17 +147,14 @@ def check_stretch(m, clips, motion, log=print, paths=None, poses=None, values=No
                 where = f"{names[series]} {step} {at[k] - first[series] + t:.2f}"
                 jumped[kind].append((abs(size), f"{ids[of[k]]} {size:+.3f} at {where}"))
     problems += [f"jump: {what}" for _, what in sorted(jumped["clip frame"] + jumped["sweep"], reverse=True)[:5]]
-    # symmetry
     twin = {sid: f"{sid[:-2]}{'_l' if sid.endswith('_r') else '_r'}" for sid in ids if sid[-2:] in ("_r", "_l")}
     order = [ids.index(twin[sid]) if sid in twin else None for sid in ids]
     paired = [s for s, o in enumerate(order) if o is not None]
     twins = [order[s] for s in paired]
-    # a file of clips alone has no pose to mirror
     worst = max((float(np.abs(R[f"mirrored {name}"][0][twins] - R[f"pose {name}"][0][paired]).max(initial=0.0))
                  for name in poses), default=0.0)  # fmt: skip
     if worst > 1e-5:
         problems.append(f"a pose and its mirror image differ by {worst:.1e}")
-    # at ease
     if not own:
         if np.abs(R["pose rest"] - 1).max() > 1e-9:
             problems.append("rest does not give 1")
@@ -220,8 +179,6 @@ def check_stretch(m, clips, motion, log=print, paths=None, poses=None, values=No
 
 
 def ranges(skeleton, motion):
-    """{rotation: (angles, local rotations (n, J, 4))}: every rotation of a target of a pose ("forearm.flexion") from
-    one end of its range to the other, as far as a body can take it (limits.Together), in steps of TURN or less."""
     together, out = limits.Together(skeleton), {}
     for target, rotations in limits.spans(skeleton).items():
         for rotation, ends in rotations.items():
@@ -240,8 +197,6 @@ def ranges(skeleton, motion):
 
 
 def against(angles, lengths, way, over):
-    """(metres, degrees): the longest lever arm with which a line that is so long at these angles of a rotation turns
-    the joint against its `way` (lines.does), and where."""
     middle = (angles[1:] + angles[:-1]) / 2
     wanted = np.full(len(middle), float(way))
     if over is not None:
@@ -252,15 +207,6 @@ def against(angles, lengths, way, over):
 
 
 def check_pulling(m, clips, motion, paths=None, does=None):
-    """Which way the muscles pull at the joints they pass, on the paths of the stretch that the metadata lists and on
-    the lines of the work; the right side, which the left mirrors:
-    - direction: over the range of each rotation no muscle turns the joint against what rig/muscles.yaml says it does by
-      a lever arm over LEVER, its lines together by their force;
-    - one length: a muscle with a line for its stretch alone lengthens along it as along its others together, by their
-      force, within APART of its length, over these ranges and in every clip frame;
-    - jumps: no path and no line changes its length at once, over these ranges and between neighbouring clip frames;
-    - every muscle and tendon has its entry in the table, and every rotation there is one of the rig.
-    `paths` ({id: [Point]}) and `does` in place of the metadata's and the table's."""
     sk, pull = m.skeleton, pulls.Pulls(m)
     paths = stretch.listed(sk, _metadata()["structures"]) if paths is None else paths
     paths = {sid.removesuffix("_r"): points for sid, points in paths.items() if not sid.endswith("_l")}
@@ -324,7 +270,7 @@ def check_pulling(m, clips, motion, paths=None, does=None):
     }
     for kind, own in (("stretch", list(paths)), ("work", strands)):
         at, of = np.nonzero(np.abs(np.diff(ratios[kind], axis=0)) >= JUMP)
-        within = ~np.isin(at, ends - 1)  # not from the end of one series to the start of the next
+        within = ~np.isin(at, ends - 1)
         at, of = at[within], of[within]
         for k, share, size in find[kind](at, of, ratios[kind][at, of], ratios[kind][at + 1, of]):
             name, step = step_of(at[k])

@@ -11,55 +11,37 @@ import {
   wheelSense,
 } from "./navigate";
 
-/** A place on the page, in client coordinates. */
 interface Place {
   x: number;
   y: number;
 }
 
-/** What the stage's pointer, keys and wheel ask of the viewer. */
 export interface StageInput {
-  /**
-   * Move the camera; `byKey` for a key (the live region tells it), else the pointer. `step`: a move of its own, which the
-   * view may glide to; else one of many that make a movement, which it follows at once.
-   */
   act(action: CameraAction, byKey: boolean, step: boolean): void;
   scrollUse(): ScrollUse;
-  /** False while a handle is dragged: the camera stays. */
   free(): boolean;
-  /** The first button or a finger pressed and let go in one place; `twice`: the second time at once. */
   click(at: Place, twice: boolean): void;
-  /** What can be done with what is there is asked for: the right button, a finger that rests, or a key (no place). */
   menu(at: Place | null): void;
-  /** The pointer is over the stage with nothing pressed, or no longer (null). */
   hover(at: Place | null): void;
 }
 
-// The modifier a camera key moves on with: Shift, by which an arrow moves the picture instead of turning the figure.
 const modifierOf = (e: KeyboardEvent) => (e.key.startsWith("Arrow") && e.shiftKey ? "Shift" : null);
 
-// Safari's pinch: non-standard gesture events with a scale since the gesture began.
 interface GestureLike extends UIEvent {
   scale: number;
   clientX: number;
   clientY: number;
 }
 
-/** Pixels a press may move and still be a click: a finger is less exact than a mouse. */
 export const slipOf = ({ pointerType }: PointerEvent) => (pointerType === "touch" ? 10 : 5);
-const TWICE = 400; // ms within which a second click makes a double click
-const REST = 500; // ms a finger rests on the stage before it asks for the menu
+const TWICE = 400;
+const REST = 500;
 
-/**
- * The pointer on the canvas. A press let go where it began is a click; one that moves away drags the picture
- * (`dragOf`), from there on, so that a click never turns the figure by a little. Two fingers move and zoom it, and what
- * one of them does after the other was lifted counts no more. The canvas is told what is dragged (`data-drag`).
- */
 function wirePointer(canvas: HTMLCanvasElement, input: StageInput) {
-  const down = new Map<number, Place>(); // the pointers pressed, where each is
+  const down = new Map<number, Place>();
   let press: (Place & { id: number; button: number; drag: Drag; slip: number; moving: boolean; menu: boolean }) | null =
     null;
-  let clicked: (Place & { time: number }) | null = null; // the last click, until a second one
+  let clicked: (Place & { time: number }) | null = null;
   let resting: ReturnType<typeof setTimeout> | undefined;
 
   const end = () => {
@@ -79,7 +61,6 @@ function wirePointer(canvas: HTMLCanvasElement, input: StageInput) {
     down.set(e.pointerId, at);
     end();
     if (down.size > 1) return;
-    // a Mac's right click is one with Ctrl too
     const menu = e.button === 2 || (e.ctrlKey && /Mac/.test(navigator.platform));
     press = { ...at, id: e.pointerId, button: e.button, drag, slip: slipOf(e), moving: false, menu };
     if (!touch) return;
@@ -129,14 +110,11 @@ function wirePointer(canvas: HTMLCanvasElement, input: StageInput) {
   });
   canvas.addEventListener("pointerleave", () => input.hover(null));
 
-  // the middle button would scroll the page by itself, and preventing that keeps the stage from its focus
   canvas.addEventListener("mousedown", (e) => {
     if (e.button !== 1) return;
     e.preventDefault();
     canvas.focus({ preventScroll: true });
   });
-  // the browser's own menu never opens here; one asked for by a key has neither the right button, nor a finger that may
-  // just have been lifted, nor a press behind it
   canvas.addEventListener("contextmenu", (e) => {
     e.preventDefault();
     if (!down.size && e.button !== 2 && e.pointerType !== "touch") input.menu(null);
@@ -145,12 +123,6 @@ function wirePointer(canvas: HTMLCanvasElement, input: StageInput) {
   return { fingers: () => down.size > 0 };
 }
 
-/**
- * The pointer, the camera's keys, the wheel and Safari's pinch on the canvas. Keys act only while the canvas has focus and
- * are prevented only where handled, so other handlers on it see the rest; orbit, pan and zoom move on while their key is
- * held (./hold.ts). Wheel and gestures are always prevented on the canvas, which stops page zoom and the back swipe
- * there and nowhere else.
- */
 export function wireStage(canvas: HTMLCanvasElement, input: StageInput) {
   const pointer = wirePointer(canvas, input);
   const held = new KeyHold(new Hold((action, step) => input.free() && input.act(action, true, step)));
@@ -163,7 +135,7 @@ export function wireStage(canvas: HTMLCanvasElement, input: StageInput) {
     }
     if (!action) return;
     e.preventDefault();
-    if (!e.repeat) input.act(action, true, true); // held, "F" would lead out and back in again and again
+    if (!e.repeat) input.act(action, true, true);
   });
   canvas.addEventListener("keyup", (e) => held.up(e.code, e.key));
   const letGo = () => held.clear();
@@ -172,7 +144,7 @@ export function wireStage(canvas: HTMLCanvasElement, input: StageInput) {
   document.addEventListener("visibilitychange", letGo);
 
   const notch = wheelSense();
-  let pinching = false; // Safari is pinching: its wheel events with Ctrl would count twice
+  let pinching = false;
   canvas.addEventListener(
     "wheel",
     (e) => {
@@ -189,7 +161,6 @@ export function wireStage(canvas: HTMLCanvasElement, input: StageInput) {
     { passive: false },
   );
 
-  // Safari sends gesture events for fingers on a touch screen too, which the pointer has already
   let scale = 1;
   canvas.addEventListener("gesturestart", (e) => {
     e.preventDefault();

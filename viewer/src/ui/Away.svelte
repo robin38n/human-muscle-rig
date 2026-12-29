@@ -3,9 +3,6 @@
   import type { Viewer } from "../state.svelte";
   import { phone } from "./phone.svelte";
 
-  // What of the figure is out of sight, and the way back to all of it: at the stage's top, while Isolate is on or structures
-  // are hidden, which are not counted where Anatomy's tray lists them (`listed`). `height`: how high it is, which the names
-  // of the figures in a comparison keep clear of.
   let { viewer, listed, height = $bindable(0) }: { viewer: Viewer; listed: boolean; height?: number } = $props();
   const lang = $derived(viewer.lang);
   const text = $derived.by(() => {
@@ -17,7 +14,7 @@
 
   function showAll() {
     viewer.showAll();
-    if (!phone.on) viewer.canvas.focus({ preventScroll: true }); // the button goes
+    if (!phone.on) viewer.canvas.focus({ preventScroll: true });
   }
 </script>
 

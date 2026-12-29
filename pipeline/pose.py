@@ -1,9 +1,3 @@
-"""Poses and clips from rig/motion/ (motionfile.py): anatomical angles -> joint rotations -> skinned positions.
-
-Quaternions are (x, y, z, w). The named rotations of a joint compose in the order joints.yaml lists
-them, the first being the outermost.
-"""
-
 import copy
 import functools
 import itertools
@@ -19,7 +13,7 @@ from .paths import BODIES
 
 FPS = 30
 IDENTITY = np.array([0.0, 0.0, 0.0, 1.0])
-DIGITS = 4  # decimals of the angles the pipeline works out for a resolved pose (hanging limbs)
+DIGITS = 4
 
 
 def quat(axis, degrees):
@@ -40,7 +34,6 @@ def qmul(a, b):
 
 
 def ease(s):
-    """The share of the way gone when the share `s` of the time is: slow at both ends."""
     return s * s * (3 - 2 * s)
 
 
@@ -75,11 +68,10 @@ def qrotate(q, v):
 
 
 def mat_quat(R):
-    """Quaternion of a rotation matrix."""
     w = np.sqrt(max(0.0, 1 + R[0, 0] + R[1, 1] + R[2, 2])) / 2
     if w > 1e-6:
         return np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1], 4 * w * w]) / (4 * w)
-    i = int(np.argmax(np.diag(R)))  # a half turn: take the axis from the largest diagonal entry
+    i = int(np.argmax(np.diag(R)))
     j, k = (i + 1) % 3, (i + 2) % 3
     r = np.sqrt(max(0.0, 1 + R[i, i] - R[j, j] - R[k, k]))
     out = np.zeros(4)
@@ -88,7 +80,6 @@ def mat_quat(R):
 
 
 def arc(a, b):
-    """Rotation that turns direction a into direction b by the shortest way."""
     a, b = np.asarray(a, float), np.asarray(b, float)
     a, b = a / np.linalg.norm(a), b / np.linalg.norm(b)
     axis = np.cross(a, b)
@@ -99,11 +90,6 @@ def arc(a, b):
 
 
 def _through(poses, times, k, first, last, t):
-    """Rotations (J, 4) at time t between keys k and k + 1 on the Catmull-Rom curve through the keys first..last.
-
-    Barry and Goldman's form, with slerps in place of straight lines, so that it holds for rotations. Beyond the
-    first and the last key the curve sees a key with the same pose, mirrored in time.
-    """
     p1, p2, t1, t2 = poses[k], poses[k + 1], times[k], times[k + 1]
     p0, t0 = (poses[k - 1], times[k - 1]) if k > first else (p1, 2 * t1 - t2)
     p3, t3 = (poses[k + 2], times[k + 2]) if k + 1 < last else (p2, 2 * t2 - t1)
@@ -116,7 +102,6 @@ def _through(poses, times, k, first, last, t):
 
 
 def split(rule):
-    """{joint: {rotation: degrees for a degree of the shoulder rhythm}} of the rule (drivers in joints.yaml)."""
     out = {}
     for target, part in rule["split"].items():
         joint, _, name = target.partition(".")
@@ -125,8 +110,6 @@ def split(rule):
 
 
 def brought(skeleton):
-    """[(joint, rotation, joint, rotation, share)]: rotations of driven joints that another of the same side brings with
-    it (`with` under `drivers` in joints.yaml), so many degrees for each of its degrees."""
     out = []
     for target, sources in (skeleton.config or {}).get("drivers", {}).get("with", {}).items():
         joint, _, name = target.partition(".")
@@ -138,13 +121,10 @@ def brought(skeleton):
 
 @functools.lru_cache(maxsize=8)
 def _brought(own):
-    """`brought` of a skeleton, asked for in every pose."""
     return brought(own.it)
 
 
 def girdle(skeleton, rule, side):
-    """Indices of the joints between the trunk and an upper arm, from the trunk outwards: from the first on that the
-    shoulder rhythm turns."""
     turned, chain = {skeleton.index(joint + side) for joint in split(rule)}, []
     joint = skeleton.parents[skeleton.index(rule["arm"] + side)]
     while turned:
@@ -155,21 +135,17 @@ def girdle(skeleton, rule, side):
 
 
 def rhythm(rule, bone, direction):
-    """Degrees by which the shoulder rhythm (`rule`, drivers in joints.yaml) turns the blade up under an arm that points
-    along `bone` in the rest pose and along `direction` (..., 3) now; below 0 it turns down, for an arm behind."""
 
     def share(degrees):
         return np.clip((degrees - rule["from"]) * rule["share"], 0, rule["limit"])
 
     lifted = np.degrees(np.arccos(np.clip(direction @ bone, -1, 1)))
-    behind = np.degrees(np.arcsin(np.clip(-direction[..., 2], 0, 1)))  # behind the plane of the shoulders
-    return share(lifted) - 2 * share(behind)  # once to cancel the lift, once to turn the blade down
+    behind = np.degrees(np.arcsin(np.clip(-direction[..., 2], 0, 1)))
+    return share(lifted) - 2 * share(behind)
 
 
 @functools.lru_cache(maxsize=8)
 def _shoulders(own):
-    """What the shoulder rhythm turns on a skeleton, per side: [(its rule, the arm, the direction of its bone at rest,
-    [(joint of the girdle, its name, degrees of each rotation for a degree)], the joints between trunk and arm)]."""
     sk, out = own.it, []
     rule = sk.config.get("drivers", {}).get("shoulder_rhythm")
     for side in ("_r", "_l") if rule else ():
@@ -182,17 +158,10 @@ def _shoulders(own):
 
 
 class Motion:
-    """Poses, clips and equipment setups for one skeleton.
-
-    path: a motion file or a folder of them, what `load` made of one, or a list of such; a name in a later one replaces
-    the same name in those before it (files of one folder may use a name once). Default: the examples. All of them are
-    written on the skeleton's body (`carry.motion` makes one of another body's).
-    """
-
     def __init__(self, skeleton, path=None, body=None, anchors=None):
         self.skeleton = skeleton
-        self.body = body  # with a body, hanging limbs rest against it instead of passing through
-        self.anchors = anchors or {}  # {name: anchors.Anchor}: what the holds of poses and clips may name
+        self.body = body
+        self.anchors = anchors or {}
         data = {section: {} for section in motionfile.SECTIONS}
         path = motionfile.examples(skeleton.body) if path is None else path
         for part in path if isinstance(path, (list, tuple)) else [path]:
@@ -201,13 +170,13 @@ class Motion:
                 raise ValueError(f"a motion file of the {on} body on the {skeleton.body} one: carry it first (ADR 43)")
             for section in motionfile.SECTIONS:
                 data[section].update(part.get(section, {}))
-        self.written = data["poses"]  # as the files write them, before `base` is filled in
+        self.written = data["poses"]
         self.poses = {name: motionfile.based(data["poses"], name) for name in data["poses"]}
         self.clips = data["clips"]
         self.setups = props.load(data["setups"])
-        self.own_anchors = data["anchors"]  # as the files write them; their places join `anchors` (ADR 28)
+        self.own_anchors = data["anchors"]
         if self.own_anchors:
-            from . import anchors as places  # it needs this module
+            from . import anchors as places
 
             if taken := sorted(set(places.parse(skeleton, self.own_anchors)) & set(self.anchors)):
                 raise ValueError(
@@ -218,31 +187,24 @@ class Motion:
 
     @property
     def mark(self):
-        """What a motion file of this skeleton's body says of it (`body`): nothing for the male one."""
         return {} if self.skeleton.body == BODIES[0] else {"body": self.skeleton.body}
 
     @property
     def public(self):
-        """Names of the poses that ship in the metadata; the others are keys of clips or bases."""
         return [name for name, spec in self.poses.items() if spec.get("public")]
 
     @classmethod
     def of(cls, m):
-        """The poses and clips of the project for a built model."""
-        from . import anchors  # it needs this module
+        from . import anchors
 
         return cls(m.skeleton, body=Body(m), anchors=anchors.load(m.skeleton))
 
     def only(self, poses=(), clips=()):
-        """The same motion with only these poses and clips and the poses that the clips' keys name. Their entries are
-        the same, so what either has solved holds for both."""
         keyed = {key[1] for name in clips for key in self.clips[name]["keys"]}
         kept = {name: spec for name, spec in self.poses.items() if name in {*poses, *keyed}}
         return self._with(kept, {name: spec for name, spec in self.clips.items() if name in set(clips)}, self._solved)
 
     def replaced(self, poses=None, clips=None):
-        """The same motion with these poses ({name: entry}, without `base`) and clips in place of those of the same
-        names or beside them, solved anew."""
         out = self._with({**self.poses, **(poses or {})}, {**self.clips, **(clips or {})}, {})
         out.written = {**self.written, **(poses or {})}
         return out
@@ -253,10 +215,6 @@ class Motion:
         return out
 
     def resolved(self, name):
-        """A pose as an entry of a motion file (short form) that needs nothing else: no `base`, every joint by its own
-        name (chains and twins spelled out, in the order of the skeleton) and, in place of `hang`, the angles the
-        pipeline found for the hanging limbs. `Rig.solve` in viewer/src/engine/rig.ts takes it as it is and gives the
-        same rotations."""
         sk = self.skeleton
         spec = self.poses[name]
         angles, q, hung = self._given(spec, f"pose {name}")
@@ -272,7 +230,6 @@ class Motion:
         return out
 
     def angles(self, spec, label="pose"):
-        """{joint: {rotation name: degrees}} as written in a pose, with chains and twins spelled out."""
         sk = self.skeleton
         angles = {}
         for target, rotations in spec.items():
@@ -294,7 +251,6 @@ class Motion:
         return angles
 
     def _compose(self, joint, angles):
-        """The rotation (x, y, z, w) that a joint's named angles give."""
         q = fit.IDENTITY
         for name, axis in self.skeleton.axes[joint].items():
             if angles.get(name):
@@ -302,10 +258,6 @@ class Motion:
         return q
 
     def _shoulder_rhythm(self, angles, q):
-        """Turn the shoulder girdle with a raised arm: up, or down for an arm behind the trunk.
-
-        The arm keeps the direction it was given, whatever the joints between it and the trunk do.
-        """
         for rule, arm, bone, turned, between in _shoulders(Own(self.skeleton)):
             turn = float(rhythm(rule, bone, qrotate(q[arm], bone)))
             for joint, name_of, parts in turned:
@@ -319,7 +271,6 @@ class Motion:
             q[arm] = qmul(qconj(carried), q[arm])
 
     def _follow(self, q):
-        """Turn the joints that only follow another one: by the shortest way to the point they keep pointing at."""
         sk = self.skeleton
         for joint, (leader, point) in sk.follows.items():
             moved, above = point, leader
@@ -331,10 +282,6 @@ class Motion:
             q[joint] = arc(point - sk.positions[joint], moved - sk.positions[joint])
 
     def _hang(self, q, joints):
-        """Let limbs hang: straight down from their joint, swung out just far enough to clear the body.
-
-        The rotations the pose gives such a joint apply on top (a twist, for instance).
-        """
         sk = self.skeleton
         down = np.array([0.0, -1.0, 0.0])
         world = world_matrices(sk, q)
@@ -345,7 +292,7 @@ class Motion:
             bone = sk.positions[sk.child(joint)] - sk.positions[joint]
             from_world = qconj(mat_quat(world[sk.parents[joint], :3, :3]))
             given = q[joint].copy()
-            out = (world[joint, :3, 3] - world[twin, :3, 3]) * [1.0, 0.0, 1.0]  # away from the body, level
+            out = (world[joint, :3, 3] - world[twin, :3, 3]) * [1.0, 0.0, 1.0]
 
             def swung(tilt, given=given, bone=bone, from_world=from_world, out=out):
                 t = np.radians(tilt)
@@ -359,7 +306,7 @@ class Motion:
 
             tilt = 0.0
             if blocked is not None and twin != joint:
-                steps = np.arange(90.0, -1.0, -3.0)  # from well clear of the body inwards
+                steps = np.arange(90.0, -1.0, -3.0)
                 hit = next((k for k, a in enumerate(steps) if touches(a)), None)
                 if hit:
                     inside, tilt = steps[hit], steps[hit - 1]
@@ -369,7 +316,6 @@ class Motion:
             q[joint] = swung(tilt)
 
     def _given(self, spec, label):
-        """Named angles of a pose, the joint rotations they give with the hanging limbs let down, and those joints."""
         sk = self.skeleton
         angles = self.angles(spec, label)
         q = np.array([self._compose(joint, angles.get(joint, {})) for joint in sk.names])
@@ -379,12 +325,10 @@ class Motion:
         return angles, q, hung
 
     def solve(self, spec, label="pose"):
-        """Local joint rotations (J, 4) of a pose given as in rig/motion/, with everything the sampler adds."""
         angles, q, _ = self._given(spec, label)
         return self.driven(angles, q)
 
     def driven(self, angles, q):
-        """The rotations `q` that the named `angles` give, with those of the joints that other joints drive."""
         angles = {joint: dict(rotations) for joint, rotations in angles.items()}
         for joint, name, other, by, share in _brought(Own(self.skeleton)):
             own = angles.setdefault(joint, {})
@@ -395,7 +339,6 @@ class Motion:
         return eased(self.skeleton, q)
 
     def local(self, pose_name):
-        """Local joint rotations (J, 4) of a pose and the height at which its lowest point rests."""
         if pose_name not in self._solved:
             spec = self.poses[pose_name]
             self._solved[pose_name] = (self.solve(spec, f"pose {pose_name}"), float(spec.get("lift", 0.0)))
@@ -403,13 +346,6 @@ class Motion:
         return q.copy(), lift
 
     def sample(self, clip_name):
-        """Baked clip: times (F,), local rotations (F, J, 4), lift (F,).
-
-        From key to key every joint is slerped with an ease in and out, so the motion stops at each key. A key
-        written with {pass: true} does not stop it: from the key before it that stops to the next that stops, the
-        keys share one ease, and the joints follow a smooth curve through them (Catmull-Rom, built from slerps).
-        The figure is in a passed key's pose where that shared, eased clock shows the key's time.
-        """
         cached = ("sample", clip_name)
         if cached in self._solved:
             times, frames, lift = self._solved[cached]
@@ -442,7 +378,6 @@ class Motion:
                 k = a + int(np.clip(np.searchsorted(key_times[a : b + 1], clock, side="right") - 1, 0, b - a - 1))
                 v = (clock - key_times[k]) / (key_times[k + 1] - key_times[k])
                 frames[f] = _through([p for p, _ in poses], key_times, k, a, b, clock)
-            # a hop is a throw: a parabola in time
             s = np.clip((t - key_times[k]) / (key_times[k + 1] - key_times[k]), 0, 1)
             lift[f] = (1 - v) * poses[k][1] + v * poses[k + 1][1] + hops[k + 1] * 4 * s * (1 - s)
         self._solved[cached] = (times, frames, lift)
@@ -450,10 +385,8 @@ class Motion:
 
 
 class Body:
-    """Surface points of a model, for the one contact rule of the poses: what hangs rests against the body."""
-
-    MARGIN = 0.01  # metres a hanging limb keeps from the rest of the body
-    TOUCHING = 3  # points that have to come closer than that before it counts
+    MARGIN = 0.01
+    TOUCHING = 3
 
     def __init__(self, m, step=3, probes=1500):
         self.skeleton = m.skeleton
@@ -468,12 +401,10 @@ class Body:
         return skin(self.V[pick], self.joints[pick], self.weights[pick], matrices)
 
     def obstacle(self, q, limbs):
-        """The posed body without the given limbs, ready for distance queries."""
         own = set().union(*(self.skeleton.limb(j) for j in limbs))
         return cKDTree(self._posed(q, ~np.isin(self.joints[:, 0], list(own))))
 
     def touches(self, q, joint, obstacle):
-        """Whether what hangs below a joint (the forearm and hand of an arm) comes too close to the obstacle."""
         below = {*self.skeleton.below(joint)} - {joint, *self.skeleton.helpers(joint)}
         pick = np.flatnonzero(np.isin(self.joints[:, 0], list(below)))
         pick = pick[:: max(1, len(pick) // self.probes)]
@@ -482,45 +413,34 @@ class Body:
 
 
 def _tidy(value):
-    value = round(float(value), DIGITS) + 0.0  # + 0.0: no -0.0
+    value = round(float(value), DIGITS) + 0.0
     return int(value) if value.is_integer() else value
 
 
 def rounded(values):
-    """Values as the files hold a point or a direction: to six decimals, a micrometre, and without -0.0."""
     return [round(float(v), 6) + 0.0 for v in values]
 
 
 def decompose(axes, q, limits=None):
-    """Named angles in degrees whose rotations, composed in order, give the rotation q: the exact solution nearest to
-    the rest pose that a fit from there or from a coarse grid finds, one within `limits` ({name: (low, high)}) before
-    any other, else the closest found.
-
-    axes: {name: unit axis}, the first outermost. With four rotations for three degrees of freedom (the upper arm's
-    `horizontal`) the first is left out, at 0, where the other three give q, as `Rig.decompose` in the viewer reads an
-    arm.
-    """
     plain = tuple(tuple(map(float, axis)) for axis in axes.values())
     ends = tuple(tuple(map(float, (limits or {}).get(name, (-np.inf, np.inf)))) for name in axes)
     names, theta = list(axes), _decomposed(plain, tuple(map(float, q)), ends)
-    return dict(zip(names[len(names) - len(theta) :], theta))  # a rotation left out stays 0
+    return dict(zip(names[len(names) - len(theta) :], theta))
 
 
-ROUNDED = 1e-6  # of a unit quaternion: solutions this alike differ by the seven decimals that files give a rotation
-LEAST = math.degrees(ROUNDED)  # so far past its end an angle is still at it
+ROUNDED = 1e-6
+LEAST = math.degrees(ROUNDED)
 
 
 def _near(angle, low, high):
-    """An angle between -180 and 180 degrees; at an end at 180 it is 180, not -180."""
     angle = (angle + 180.0) % 360.0 - 180.0
     return angle + 360.0 if angle < low and angle + 360.0 <= high + LEAST else angle
 
 
-@functools.lru_cache(maxsize=4096)  # a limb that reaches is read anew where it is solved together with the root
+@functools.lru_cache(maxsize=4096)
 def _decomposed(axes, q, ends):
     size, found = fit.norm(q), []
     q = tuple(v / size for v in q)
-    # where the first seed ends at the least that two axes leave of q, no other does better
     least = fit.least(axes, q) if len(axes) == 2 else 0.0
     for used in (3, 4) if len(axes) > 3 else (len(axes),):
         for seed in itertools.product((0.0, -90.0, 90.0), repeat=used):
@@ -532,12 +452,10 @@ def _decomposed(axes, q, ends):
                 return theta
             found.append((error, theta))
     least = min(error for error, _ in found)
-    return next(theta for error, theta in found if error < least + ROUNDED)  # the first: from nearest to the rest pose
+    return next(theta for error, theta in found if error < least + ROUNDED)
 
 
 class Own:
-    """An object as the key of a cache: itself, whatever it holds."""
-
     def __init__(self, it):
         self.it = it
 
@@ -550,11 +468,9 @@ class Own:
 
 @functools.lru_cache(maxsize=8)
 def _tree(own):
-    """Of a skeleton: the offsets of its joints, the joints by how far they hang from the root, those of each step with
-    their parents, and the inverse bind matrices."""
     skeleton = own.it
     depth = []
-    for parent in skeleton.parents:  # parents come before their children
+    for parent in skeleton.parents:
         depth.append(0 if parent < 0 else depth[parent] + 1)
     steps = [np.flatnonzero(np.array(depth) == d) for d in range(1, max(depth) + 1)]
     inverse_bind = np.tile(np.eye(4), (len(skeleton.names), 1, 1))
@@ -563,8 +479,6 @@ def _tree(own):
 
 
 def world_matrices(skeleton, local_q, root_translation=(0.0, 0.0, 0.0)):
-    """Joint world matrices (..., J, 4, 4) for local rotations (..., J, 4) and the root translations (..., 3) that go
-    with them; joints keep their rest offsets."""
     offsets, steps, _ = _tree(Own(skeleton))
     R = qmat(local_q)
     local = np.zeros((*R.shape[:-2], 4, 4))
@@ -578,8 +492,6 @@ def world_matrices(skeleton, local_q, root_translation=(0.0, 0.0, 0.0)):
 
 @functools.lru_cache(maxsize=64)
 def _below(own, joint):
-    """Of the joints from `joint` down: all in the order of their steps, and per step where it lies among them, its
-    joints and their parents."""
     below = own.it.below(joint)
     steps = [(np.array([joint]), np.array([own.it.parents[joint]]))]
     steps += [(js[np.isin(ps, below)], ps[np.isin(ps, below)]) for js, ps in _tree(own)[1]]
@@ -589,7 +501,6 @@ def _below(own, joint):
 
 
 def moved(skeleton, world, local_q, joint):
-    """`world_matrices` of the local rotations (J, 4), from those of a pose that differs only at `joint` and below."""
     own = Own(skeleton)
     joints, steps = _below(own, joint)
     local = np.zeros((len(joints), 4, 4))
@@ -601,20 +512,17 @@ def moved(skeleton, world, local_q, joint):
 
 
 def skin_matrices(skeleton, world):
-    """World matrix times inverse bind matrix for every joint."""
     return world @ _tree(Own(skeleton))[2]
 
 
-SKINNED = 10_000  # vertices skinned at once: what they gather of the matrices stays in the cache
+SKINNED = 10_000
 
 
 def matrices(skeleton, spec):
-    """Skin matrices of a pose given as in rig/motion/."""
     return skin_matrices(skeleton, world_matrices(skeleton, Motion(skeleton, []).solve(spec)))
 
 
 def skin(V, joints, weights, matrices):
-    """Linear blend skinning: positions (n, 3) with (n, k) joint indices and weights."""
     out, rows = np.zeros((len(V), 3)), matrices[:, :3]
     for start in range(0, len(V), SKINNED):
         some = slice(start, start + SKINNED)
@@ -624,18 +532,14 @@ def skin(V, joints, weights, matrices):
     return out
 
 
-BLOCK = 8  # frames posed in one product: enough to share its cost, few enough to stay in the cache
+BLOCK = 8
 
 
 def skinned(layer, matrices, points=slice(None)):
-    """Positions of a layer's points, or some of them, for skin matrices (J, 4, 4)."""
     return skin(layer.V[points].astype(np.float64), layer.joints[points], layer.weights[points], matrices)
 
 
 class Skinned:
-    """Vertices that move with joints of a skeleton (`joints` and `weights`, (n, k) each), set up to be posed in many
-    frames: as one sparse product, their weighted rest positions times the stacked skin matrices."""
-
     def __init__(self, skeleton, V, joints, weights):
         self.V, self.joints, self.weights = V.astype(np.float64), joints, weights.astype(np.float64)
         n, k = joints.shape
@@ -647,18 +551,16 @@ class Skinned:
         self.blend.eliminate_zeros()
 
     def posed(self, matrices):
-        """Positions (n, 3) for skin matrices (J, 4, 4)."""
         return next(self.each(matrices[None]))
 
     def each(self, stack):
-        """Positions (n, 3) in each frame of skin matrices (F, J, 4, 4), one after the other."""
-        from . import native  # here, not above: a model would be made anew with what is compiled for the checks
+        from . import native
 
         blend, start = self.blend, 0
         compiled = native.posed() if blend.indices.dtype == np.int32 else None
         while start < len(stack):
             count = min(BLOCK, len(stack) - start)
-            if compiled and count < BLOCK:  # compiled for whole blocks and for single frames
+            if compiled and count < BLOCK:
                 count = 1
             matrices = stack[start : start + count, :, :3].transpose(1, 3, 0, 2).reshape(-1, 3 * count)
             if compiled:
@@ -671,45 +573,36 @@ class Skinned:
             start += count
 
     def skinned(self, some, matrices):
-        """Positions of some of the vertices for skin matrices (J, 4, 4), each summed by itself (`skin`)."""
         return skin(self.V[some], self.joints[some], self.weights[some], matrices)
 
     def along(self, matrices, direction):
-        """How far (n,) each vertex reaches along `direction` for skin matrices (J, 4, 4)."""
         return self.blend @ (np.asarray(direction, float) @ matrices[:, :3]).ravel()
 
     def lowest(self, matrices, direction):
-        """Position of the vertex that reaches least far along `direction`, the first of those that do."""
         reach = self.along(matrices, direction)
         P = self.skinned(np.flatnonzero(reach <= reach.min() + 1e-9), matrices)
         return P[np.argmin(P @ direction)]
 
 
 class Surface(Skinned):
-    """Every vertex of a model, its layers in their order: a sample of every third saw 3 mm of a muscle that stood 9 mm
-    into a wall."""
-
     def __init__(self, m):
         layers = list(m.layers.values())
         V, joints, weights = (np.concatenate([getattr(la, a) for la in layers]) for a in ("V", "joints", "weights"))
         super().__init__(m.skeleton, V, joints, weights)
         self.cell = np.concatenate([la.cell for la in layers])
         starts = np.cumsum([0] + [len(la.V) for la in layers[:-1]])
-        # column by column, as the faces are read; the same in every frame, which who looks at many can go by (gpu.py)
         self.faces = np.asfortranarray(np.concatenate([la.F.astype(np.int64) + s for la, s in zip(layers, starts)]))
         self.faces.flags.writeable = False
         self._bound = {}
         self._lock = threading.Lock()
 
-    def __getstate__(self):  # for a worker process: a lock stays where it is
+    def __getstate__(self):
         return {name: value for name, value in vars(self).items() if name != "_lock"}
 
     def __setstate__(self, state):
         vars(self).update(state, _lock=threading.Lock())
 
     def bound(self, joints):
-        """Which vertices follow the joints (a tuple) with more than half their weight: an anchor's region, worked
-        out once for every frame that holds it."""
         with self._lock:
             found = self._bound.get(joints)
         if found is None:
@@ -720,14 +613,12 @@ class Surface(Skinned):
 
 
 def eased(skeleton, q, joints=None):
-    """`q` with the in-between joints of `joints` (of all, without them) at equal shares of their joint's rotation, and
-    with the joints that ride on a bone turned back to the orientation they keep."""
     (of, helpers, shares), riders = _helpers(Own(skeleton))
     if joints is not None:
         own = np.isin(of, list(joints))
         of, helpers, shares = of[own], helpers[own], shares[own]
     q[helpers] = slerp(IDENTITY, q[of], shares[:, None])
-    turns = q.tolist()  # and one by one in plain numbers: for four of them NumPy takes longer to begin than to work
+    turns = q.tolist()
     for rider, way in riders:
         out = fit.IDENTITY
         for joint, back in way:
@@ -739,8 +630,6 @@ def eased(skeleton, q, joints=None):
 
 @functools.lru_cache(maxsize=8)
 def _helpers(own):
-    """Of a skeleton: its in-between joints, as (the joint each has a share of, itself, the share), and its riders, each
-    with the way from the bone it rides on to the joint it keeps the orientation of (`_way`)."""
     skeleton = own.it
     shared = [
         (joint, helper, step / (len(between) + 1))
@@ -753,9 +642,7 @@ def _helpers(own):
 
 
 def _way(parents, a, b):
-    """The joints whose local rotations, multiplied in this order, lead from the axes of joint `a` to those of joint
-    `b`: [(joint, whether it is turned back)]."""
-    ups, downs = [], []  # parents come before their children: the later of the two hangs lower
+    ups, downs = [], []
     while a != b:
         if a > b:
             ups.append((a, True))
@@ -767,7 +654,6 @@ def _way(parents, a, b):
 
 
 def turned(local_q, turn):
-    """Local rotations with the root's turned by `turn` (applied on top of it, about the root)."""
     if np.array_equal(turn, IDENTITY):
         return local_q
     out = np.array(local_q, float)

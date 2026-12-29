@@ -1,37 +1,24 @@
-// Goes through the built viewer as a desktop and as a phone shows it: the view moved, on the phone by a finger, and gone
-// back to, a muscle picked, a pose shown to its other side and back and on the other body and back, every tab opened, the
-// poses and clips shown (all of them once, on the desktop), each whole in the picture, a joint chosen; on the desktop the
-// keys of the stage, Escape, the knobs of the model's axes, a list that follows the keys, the tools over the figure beside
-// the player on short stages, in full screen too, and the start with what was chosen last time. The phone's goes with
-// motion, as most visitors see the viewer.
-// The shade on the figure is held against the one baked into the model.
-// Any error of the page fails it.
-// CI runs it on the viewer with the model of the last release and the moves made for that one, before they go online
-// together (ADR 56).
-// Usage: node tools/viewer-tour.mjs   (VIEWER_BUILT=1: the viewer as it lies in viewer/dist/; VIEWER_LIBRARY=<folder>:
-// with the poses and clips of a library instead of the repository's own)
 import { PUBLIC_MOVES } from "./body.mjs";
 import { drawn, knobAt, openViewer } from "./viewer-session.mjs";
 
-process.env.VIEWER_LIBRARY ??= PUBLIC_MOVES; // a library the checkout links may be made for another model
+process.env.VIEWER_LIBRARY ??= PUBLIC_MOVES;
 
 const SCREENS = [
   { name: "desktop", viewport: { width: 1280, height: 800 }, rows: Infinity },
   { name: "phone", viewport: { width: 390, height: 664 }, touch: true, motion: true, rows: 1 },
 ];
 
-// A finger that goes across the stage turns the figure all the way, though the browser would rather scroll by it.
 async function turnByFinger(page) {
   const azimuth = () => page.evaluate(() => window.hmr.state().view.azimuth);
   const before = await azimuth();
   const touch = await page.context().newCDPSession(page);
   const at = (type, x) =>
     touch.send("Input.dispatchTouchEvent", { type, touchPoints: x === undefined ? [] : [{ x, y: 300 }] });
-  await drawn(page); // the first pictures take a while without a graphics card, and a finger would seem to rest
+  await drawn(page);
   await at("touchStart", 100);
   for (let x = 120; x <= 280; x += 20) {
     await at("touchMove", x);
-    await drawn(page); // the browser makes one move of those within a frame
+    await drawn(page);
   }
   await at("touchEnd");
   await page.waitForFunction((from) => Math.abs(window.hmr.state().view.azimuth - from) > 40, before, {
@@ -39,9 +26,6 @@ async function turnByFinger(page) {
   });
 }
 
-// Once the view was moved there is a way back to where it was: all the way, but for the `share` of it that may be missing
-// where a machine is so slow that a finger's way has views on it that stood for a while. The buttons beside it stay where
-// they are as it comes, and so does the stop of Tab.
 async function wayBack(page, move, share) {
   const button = page.locator(".view-tools > .previous > .rail-button, .stage > .previous");
   const azimuth = () => page.evaluate(() => window.hmr.state().view.azimuth);
@@ -63,13 +47,11 @@ async function wayBack(page, move, share) {
 }
 const turnByKey = (page) => page.locator("#view").press("2");
 
-// A place on the figure, beside the navel.
 async function belly(page) {
   const { x, y, width, height } = await page.locator("#view").boundingBox();
   return [x + width / 2 + 8, y + height * 0.36];
 }
 
-// Escape goes back one step at a time, and a press on the figure that closes a flyout picks nothing.
 async function stepsBack(page) {
   const flyout = () => page.locator(".rail .mode > .rail-button").click();
   const press = async () => page.mouse.click(...(await belly(page)));
@@ -97,9 +79,6 @@ async function stepsBack(page) {
   }
 }
 
-// The page opened anew with a head and a list chosen last time: the first picture has the head, where the model has more
-// than one, and the list waits for the library, so that no row moves from under the pointer. Where that wait is stopped the
-// examples show, and the library joins them as it comes.
 async function startsAsLeft(page) {
   const heads = await page.evaluate(() => {
     const several = "head" in window.hmr.state();
@@ -135,8 +114,6 @@ async function startsAsLeft(page) {
   if (joined !== all) throw new Error(`the list shows ${joined} once the library joined, not ${all}`);
 }
 
-// The keys are the figure's without a press on it, also after one on a tool over it, and on the player's track those that
-// the track has no use for.
 async function keysAtOnce(page) {
   const shows = async (key, side) => {
     await page.keyboard.press(key);
@@ -161,7 +138,6 @@ async function keysAtOnce(page) {
   await page.locator(".view-tools .reset > .rail-button").click();
 }
 
-// Every knob of the model's axes shows the figure from the side that its key shows.
 async function knobsLead(page) {
   const view = () =>
     page.evaluate(() => {
@@ -178,7 +154,6 @@ async function knobsLead(page) {
   }
 }
 
-// The other side by its switch, on the rail or in a phone's View tab: the hips change places, and back.
 async function turnOver(page) {
   const view = page.locator("#tab-view");
   if (await view.isVisible()) await view.click();
@@ -197,8 +172,6 @@ async function turnOver(page) {
   }
 }
 
-// The other body by its choice, on the rail or in a phone's View tab, which `turnOver` left open, and back: the pose
-// stays, and so does the page. Nothing where the one body is built.
 async function changeBody(page) {
   const item = page.locator(".rail .sex > .rail-button");
   if (await item.count()) await item.click();
@@ -217,7 +190,6 @@ async function changeBody(page) {
   if (await item.count()) await item.click();
 }
 
-// A step on the figure past the list's start goes to its last row, which the list then shows.
 async function listFollows(page) {
   await page.evaluate(() => window.hmr.setPose({ clip: "squat" }));
   await page.locator("#tab-poses").click();
@@ -229,8 +201,6 @@ async function listFollows(page) {
   });
 }
 
-// What stands over the figure stands in the stage and clear of the rest, whatever its height, with the way back to the
-// view before among the view's buttons, and in full screen the way to the credit.
 async function toolsFit(page) {
   await page.locator("#tab-moves").click();
   await page.evaluate(() => window.hmr.setPose({ clip: "squat" }));
@@ -248,7 +218,6 @@ async function toolsFit(page) {
     [640, 293, true],
   ]) {
     if (full && !names.includes(".corner")) {
-      // the window filled, as the browser's own full screen takes no size
       await page.evaluate(() => Object.defineProperty(document, "fullscreenEnabled", { value: false }));
       await page.locator(".view-tools .full-screen > .rail-button").click();
       await page.locator(".rail .fold").click();
@@ -273,7 +242,6 @@ async function toolsFit(page) {
   }
 }
 
-// Whether the figure is whole in the picture, once it is there: no bone reaches past an edge.
 const whole = (page) =>
   page
     .waitForFunction(() => {
@@ -298,8 +266,6 @@ const whole = (page) =>
       () => false,
     );
 
-// The shade that the viewer works out for a picture is another than the baked one and tells of the same grooves: as bright
-// over the figure, and dark in the same places, in one pane and in either half of the comparison.
 async function shadesFigure(page) {
   const draw = (shading, compare) =>
     page.evaluate(
@@ -327,7 +293,7 @@ async function shadesFigure(page) {
           const x = ((i / 4) % baked.width) / baked.width;
           if (x < from || x >= to) continue;
           const [r, g, b] = baked.data.subarray(i, i + 3);
-          if (r === 0xe9 && g === 0xeb && b === 0xee) continue; // the stage
+          if (r === 0xe9 && g === 0xeb && b === 0xee) continue;
           pairs.push([g, fine.data[i + 1]]);
         }
         const mean = (of) => of.reduce((sum, v) => sum + v, 0) / of.length;
@@ -349,8 +315,6 @@ async function shadesFigure(page) {
     for (const shading of ["baked", "fine"]) await draw(shading, compare);
     for (const [from, to] of panes) {
       const is = await compared(from, to);
-      // measured: 1.01, 0.26 to 0.29 and 0.946 to 0.953; with a sign turned round in the shader, or without its lines or
-      // its grooves, 0.93 to 0.937 alike, with the shade of the other pane 0.03 changed
       if (Math.abs(is.brightness - 1) > 0.03 || is.changed < 0.15 || is.alike < 0.94)
         throw new Error(
           `the shade on the figure${compare ? `, pane from ${from},` : ""} is off: ${JSON.stringify(is)}`,
@@ -365,18 +329,17 @@ async function tour(page, rows) {
   if (!(await page.evaluate(() => window.hmr.state().highlight.length))) throw new Error("a click picked no muscle");
   await turnOver(page);
   await changeBody(page);
-  await page.locator(":is(.view-tools .reset > .rail-button, .stage > .reset)").click(); // what was set above moved no camera
+  await page.locator(":is(.view-tools .reset > .rail-button, .stage > .reset)").click();
   let shown = 0;
   for (const tab of await page.locator(".tabs button").all()) {
     await tab.click();
-    const folded = page.locator('.shelf-head[aria-expanded="false"]'); // the files of the library
+    const folded = page.locator('.shelf-head[aria-expanded="false"]');
     while (await folded.count()) await folded.first().click();
-    const none = page.locator(".shelf-head.flat"); // a file of which the model takes nothing
+    const none = page.locator(".shelf-head.flat");
     if (await none.count()) throw new Error(await none.first().getAttribute("aria-label"));
     for (const row of (await page.locator(".choice").all()).slice(0, rows)) {
       await row.click();
       const { id, kind } = await row.evaluate((e) => ({ ...e.dataset }));
-      // a file's clip shows once its frames are placed; where the body cannot take it, its row says why
       const answer = await page.waitForFunction(
         ([id, kind]) => {
           const { pose, clip } = window.hmr.state();

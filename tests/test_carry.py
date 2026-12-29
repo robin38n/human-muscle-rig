@@ -1,6 +1,3 @@
-"""Motion carried to another body (ADR 43): the lengths of a file, the body it is written on, the poses fitted
-together, and what comes out for the examples."""
-
 import copy
 import json
 import os
@@ -54,7 +51,7 @@ FILE = {
 def test_lengths_take_the_bodys_size_and_what_a_hand_closes_on_keeps_its_thickness():
     before = copy.deepcopy(FILE)
     half = carry.sized(FILE, 0.5)
-    assert FILE == before  # the file itself is left alone
+    assert FILE == before
     bar, roller, box, ring = half["setups"]["gym"]["props"]
     assert bar == {**before["setups"]["gym"]["props"][0], "length": 0.6, "at": [0.0, 1.0, 0.0], "bend": 0.05}
     assert roller["radius"] == 0.04 and roller["length"] == 0.2 and roller["edge"] == 0.01
@@ -97,8 +94,8 @@ def test_a_passed_key_is_reached_where_the_shared_clock_shows_its_time():
     assert (
         carry._reached(keys, 0, 151) == 0 and carry._reached(keys, 2, 151) == 60 and carry._reached(keys, 4, 151) == 150
     )
-    assert carry._reached(keys, 1, 151) == 30  # halfway between its stops the ease is halfway as well
-    f = carry._reached(keys, 3, 151)  # a third of the way from 2 to 5 s
+    assert carry._reached(keys, 1, 151) == 30
+    f = carry._reached(keys, 3, 151)
     s = (f / pose.FPS - 2.0) / 3.0
     assert s * s * (3 - 2 * s) == pytest.approx(1 / 3, abs=0.01) and f > 90
 
@@ -121,13 +118,10 @@ def test_a_solve_that_the_svd_gives_up_on_starts_again_beside_it(monkeypatch):
         carry._least(None, np.zeros(2), None, bounds)
 
 
-# ---- the examples on her
-
-
 @made
 def test_her_examples_are_his_by_name_with_angles_near_his():
     his, hers = motionfile.load(RIG / "motion"), motionfile.load(HERS / "motion.json")
-    assert hers["poses"]["rest"] == his["poses"]["rest"]  # a body's rest pose is its own
+    assert hers["poses"]["rest"] == his["poses"]["rest"]
     assert hers["body"] == "female"
     for section in ("poses", "clips", "setups"):
         assert set(hers[section]) == set(his[section]), section
@@ -136,11 +130,11 @@ def test_her_examples_are_his_by_name_with_angles_near_his():
     most = {}
     for name, spec in hers["poses"].items():
         q = motion.solve({j: r for j, r in spec.items() if j != "root"})
-        alike = np.abs((q * motion.local(name)[0]).sum(1))[1:]  # all but the root, which the holds turn
+        alike = np.abs((q * motion.local(name)[0]).sum(1))[1:]
         most[name] = float(np.degrees(2 * np.arccos(np.clip(alike.min(), 0, 1))))
         assert {"reach", *spec} >= {k for k in motion.poses[name] if k in motionfile.NOT_ANGLES and k != "hang"}
     assert max(most.values()) < 10, {k: round(v, 1) for k, v in most.items() if v > 8}
-    assert most["rest"] == 0.0 and not set(hers["poses"]["rest"]) - {"public"}  # the rest pose stays the rest pose
+    assert most["rest"] == 0.0 and not set(hers["poses"]["rest"]) - {"public"}
 
 
 @made
@@ -169,12 +163,12 @@ def test_a_joint_that_jumps_to_another_place_in_one_frame_is_found():
     frames = 40
     clip = {
         "rotations": np.tile(pose.IDENTITY, (frames, len(sk.names), 1)),
-        "root_translation": np.outer(np.arange(frames), (0.01, 0.0, 0.0)),  # 10 mm a frame
+        "root_translation": np.outer(np.arange(frames), (0.01, 0.0, 0.0)),
     }
     assert carry._jump(sk, clip)[0] < 1e-9
-    clip["root_translation"] = np.outer(np.maximum(np.arange(frames) - 20, 0), (0.01, 0.0, 0.0))  # standing, then off
+    clip["root_translation"] = np.outer(np.maximum(np.arange(frames) - 20, 0), (0.01, 0.0, 0.0))
     assert carry._jump(sk, clip)[0] < 1e-9
-    clip["root_translation"][30:] += (0.0, 0.0, 0.05)  # 50 mm aside in one frame
+    clip["root_translation"][30:] += (0.0, 0.0, 0.05)
     far, frame, _ = carry._jump(sk, clip)
     assert far == pytest.approx(np.hypot(0.01, 0.05) - 0.03) and frame == 30
 
@@ -196,17 +190,16 @@ def test_a_file_of_his_is_carried_to_her_by_the_command(tmp_path):
             {"id": "bar", "kind": "cylinder", "axis": "x", "radius": 0.014, "length": 1.2, "at": [0.0, 2.0, 0.0]},
         ]}},
         "poses": {
-            "hang_wide": {"base": "chin_up_hang", "upper_arm": {"abduction": -3}},  # on an example, in its setup
-            "on_knuckles": {"base": "plank", "hold": {"knuckle": "floor", "ball": "floor"}},  # on a place of its own
-            "bent_wrists": {"base": "plank", "hand": {"flexion": -90, "deviation": 25}},  # at the end of a rule
+            "hang_wide": {"base": "chin_up_hang", "upper_arm": {"abduction": -3}},
+            "on_knuckles": {"base": "plank", "hold": {"knuckle": "floor", "ball": "floor"}},
+            "bent_wrists": {"base": "plank", "hand": {"flexion": -90, "deviation": 25}},
             "under_the_bar": {"setup": "low_bar"},
         },
-        # one of its keys is the examples'
         "clips": {
             "up": {"setup": "pullup_bar", "keys": [[0.0, "hang_wide"], [1.0, "chin_up_top"], [2.0, "hang_wide"]]},
         },
     }  # fmt: skip
-    (tmp_path / "his.json").write_text(json.dumps(motionfile.public_form(his)))  # a JSON file is in the public form
+    (tmp_path / "his.json").write_text(json.dumps(motionfile.public_form(his)))
     env = {**os.environ, "PIPELINE_JOBS": "2"}
     command = [sys.executable, "-m", "pipeline", "carry", str(tmp_path / "his.json"), "--body", "female"]
     done = subprocess.run(
@@ -214,14 +207,13 @@ def test_a_file_of_his_is_carried_to_her_by_the_command(tmp_path):
     )
     assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
     assert "on the female body" in done.stdout
-    hers = motionfile.load(tmp_path / "hers.json", strict=True)  # in the public form, as an app reads it
+    hers = motionfile.load(tmp_path / "hers.json", strict=True)
     assert hers["body"] == "female" and set(hers["poses"]) == set(his["poses"]) and set(hers["clips"]) == {"up"}
     bar = hers["setups"]["low_bar"]["props"][0]
     size = bar["at"][1] / 2.0
     assert 0.9 < size < 0.95 and bar["radius"] == 0.014 and bar["length"] == pytest.approx(1.2 * size, abs=1e-6)
     assert hers["anchors"]["knuckle"]["joint"] == "forearm"
     assert hers["poses"]["on_knuckles"]["hold"] == {"knuckle": {"prop": "floor"}, "ball": {"prop": "floor"}}
-    # fitted to her without the rules of the joints her wrists ended 2.5 degrees past theirs, his lie 0.1 past it
     sk = pickle.loads((HERS / "model.pkl").read_bytes()).skeleton
     sk.body = "female"
     motion = pose.Motion(sk, [HERS / "motion.json", tmp_path / "hers.json"], anchors=anchors.load(sk))
@@ -248,7 +240,7 @@ def test_the_file_she_ships_reads_back_as_it_is():
     meta = json.loads((folder / "human-muscle-rig.female.json").read_text())
     m = pickle.loads((HERS / "model.pkl").read_bytes())
     motion = pose.Motion(m.skeleton, folder / meta["files"]["motion"], anchors=anchors.load(m.skeleton))
-    for name, setup in motion.setups.items():  # no length of it changes by reading it
+    for name, setup in motion.setups.items():
         assert [prop.describe() for prop in setup.values()] == meta["setups"][name]["props"], name
     for name in ("plank", "chin_up_hang", "glute_bridge"):
         q, root = placing.place_pose(m, motion, name)

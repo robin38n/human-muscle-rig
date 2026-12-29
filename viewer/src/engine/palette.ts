@@ -1,10 +1,8 @@
 import * as THREE from "three";
 import type { Meta, Palette, Rgb } from "./meta";
 
-/** Highlight colour; the UI accent (--accent in styles/base.css) is the same red. */
 export const HIGHLIGHT: Rgb = [214, 48, 38];
 
-/** The layers that x-ray veils and isolate cuts out: all but the bones. */
 export const SOFT_LAYERS: ReadonlySet<string> = new Set(["muscles", "connective", "shell"]);
 
 export function createPaletteTexture(palette: Palette): THREE.DataTexture {
@@ -18,8 +16,6 @@ export function createPaletteTexture(palette: Palette): THREE.DataTexture {
   return texture;
 }
 
-// Colour for every palette cell: that of the structure it belongs to where it has one of its own, else the default
-// colour of the layer whose ranges contain it.
 function defaultCellColors(meta: Meta) {
   const colors: Rgb[] = new Array(meta.palette.cells).fill([200, 200, 200]);
   const soft = new Set<number>();
@@ -38,13 +34,9 @@ function defaultCellColors(meta: Meta) {
 export interface PaintOptions {
   highlight: ReadonlySet<number>;
   solidOnly?: boolean;
-  /** Cells in colours of their own (engine/roles.ts), shown like highlighted ones; the highlight wins. */
   colored?: ReadonlyMap<number, Rgb>;
-  /** Patch cells copy their covering cell: isolate and x-ray, the veil of x-ray too. Default: with `solidOnly`. */
   copyPatches?: boolean;
-  /** Cells on the brighter shade ramp in any mode: deep structures that what was taken away may bare. */
   bared?: ReadonlySet<number>;
-  /** Cells of structures drawn as glass: cut out, or on the `veil` all there is. */
   glass?: ReadonlySet<number>;
   veil?: boolean;
 }
@@ -55,8 +47,6 @@ interface Paint {
   floor: number;
 }
 
-// The paint of every patch cell (meta.patches, docs/INTEGRATION.md "Patches"): in the normal view the highlight of a deep
-// structure beneath, unless its covering is glass, else the covering's own paint, which isolate and x-ray copy.
 function paintPatches(paints: Paint[], meta: Meta, options: PaintOptions) {
   if (!meta.patches?.length) return;
   const { highlight, solidOnly, copyPatches = solidOnly, glass } = options;
@@ -69,9 +59,6 @@ function paintPatches(paints: Paint[], meta: Meta, options: PaintOptions) {
   }
 }
 
-// Rewrite the whole palette. With `solidOnly` the soft-tissue cells that are neither highlighted nor
-// coloured get alpha 0, and the shown ones use a brighter shade ramp: their baked occlusion came from
-// neighbours that are hidden or translucent then. So do the `bared` ones, whose neighbours were taken away.
 export function paintPalette(texture: THREE.DataTexture, meta: Meta, options: PaintOptions) {
   const { highlight, solidOnly = false, colored, glass, veil = false } = options;
   const { cells, cellPixels, rows, width, shadeMin, isolateShadeMin } = meta.palette;

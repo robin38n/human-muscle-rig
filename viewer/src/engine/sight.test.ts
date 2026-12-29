@@ -34,7 +34,7 @@ describe("a sight", () => {
     expect(axesOf(front).out.toArray()).toEqual([0, 0, 1]);
     const left = axesOf({ azimuth: Math.PI / 2, elevation: 0 });
     expect(left.out.x).toBeCloseTo(1);
-    expect(left.right.z).toBeCloseTo(-1); // the figure's front is on the picture's left
+    expect(left.right.z).toBeCloseTo(-1);
     const { right, up, out } = axesOf({ azimuth: 0.7, elevation: 0.4 });
     expect(right.clone().cross(up).distanceTo(out)).toBeLessThan(1e-9);
   });
@@ -56,7 +56,7 @@ describe("a sight", () => {
 });
 
 describe("fitting points into a pane", () => {
-  const long = corners(0.2, 0.15, 0.9, [0, 0.2, 0.4]); // a body lying along the way to the camera
+  const long = corners(0.2, 0.15, 0.9, [0, 0.2, 0.4]);
 
   it.each([DEEP, FLAT])("is just far enough for them, from any side", (lens) => {
     for (const [azimuth, elevation] of [
@@ -87,7 +87,7 @@ describe("fitting points into a pane", () => {
     expect(farthest(box, back, DEEP)).toBeLessThanOrEqual(1);
     expect(farthest(box, back, DEEP)).toBeGreaterThan(0.97);
     expect(back.target.y).toBeCloseTo(1);
-    expect(centred(box, front, DEEP).target).toEqual(front.target); // in it already
+    expect(centred(box, front, DEEP).target).toEqual(front.target);
   });
 });
 
@@ -114,7 +114,6 @@ describe("moving a sight", () => {
     }
     const [side, back] = [Math.PI / 2, Math.PI].map((left) => turnedInPlace(long, aside, lens, [left, 0], fill, 99));
     expect(side.span).toBeGreaterThan(1.2 * back.span);
-    // no farther than it is told: there the middle gives way
     const near = turnedInPlace(long, aside, lens, [Math.PI / 2, 0], fill, 2.8);
     expect(near.span).toBe(2.8);
     expect(places([middle], near, lens)[0][0]).toBeLessThan(x - 0.05);
@@ -125,7 +124,7 @@ describe("moving a sight", () => {
     const above: Sight = { ...sight, elevation: Math.PI / 2 };
     for (const s of [sight, above]) {
       expect(alike(s, { ...s, azimuth: s.azimuth + 2 * Math.PI })).toBe(true);
-      expect(alike(s, turned(s, 0.004, 0))).toBe(false); // a drag by a pixel
+      expect(alike(s, turned(s, 0.004, 0))).toBe(false);
       expect(alike(s, moved(s, 0.002, 0))).toBe(false);
       expect(alike(s, { ...s, span: 1.401 })).toBe(false);
     }
@@ -153,6 +152,6 @@ describe("moving a sight", () => {
     expect(near.target.distanceTo(sight.target)).toBeCloseTo(0.3);
     const [was, is] = [sight, near].map((s) => places(points, s, lens));
     was.forEach(([x, y], i) => expect(is[i].slice(0, 2)).toEqual([expect.closeTo(x), expect.closeTo(y)]));
-    if (!lens.parallel) expect(deepened(sight, lens, 99)).toBe(sight); // not behind the camera
+    if (!lens.parallel) expect(deepened(sight, lens, 99)).toBe(sight);
   });
 });

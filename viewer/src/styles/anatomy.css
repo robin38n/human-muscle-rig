@@ -123,7 +123,7 @@
   font-style: italic;
 }
 .found > .structure {
-  margin-left: 38px; /* search results: in line with the names of the groups above */
+  margin-left: 38px;
 }
 .found-head {
   display: flex;
@@ -182,7 +182,6 @@
 .chips + .tray-head {
   margin-top: 12px;
 }
-/* taken away from the figure */
 .structure.away .names,
 .group-head.away .name {
   opacity: 0.55;
@@ -210,7 +209,6 @@
 .chip:hover {
   background: var(--fill-hover);
 }
-/* of what is highlighted: its name, which opens the menu, and the cross */
 span.chip {
   gap: 0;
   padding: 0;

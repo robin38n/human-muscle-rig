@@ -1,10 +1,3 @@
-"""Muscles that BodyParts3D 4.0 lacks, from release 3.0, carried onto the skeleton of 4.0.
-
-Both releases show the same man. A bone that both have kept its shape (0.1 to 1.5 mm apart on average, laid on each
-other) and lies one to two centimetres elsewhere, turned by up to nine degrees. One smooth map of space (thin plate)
-through points of those bones and of the muscles both have takes 3.0 onto 4.0, and what only 3.0 has goes along.
-"""
-
 import csv
 import functools
 import zipfile
@@ -17,25 +10,22 @@ from . import bp3d, catalog, kept, meshops, parallel, sources
 from .paths import BODIES
 
 ZIP_DIR = "BodyParts3D_3.0_obj_99"
-HEIGHTS = (0.76, 1.40)  # metres in 3.0: the trunk, from the groin to the shoulders
+HEIGHTS = (0.76, 1.40)
 BONES = {"hip_bone", "sacrum", "lumbar_vertebrae", "thoracic_vertebrae", "ribs", "costal_cartilage", "sternum",
          "scapula", "clavicle", "humerus", "femur"}  # fmt: skip
-# muscles whose form is the same in both releases (0.2 to 1.5 mm apart, laid on each other); not the lower trapezius and
-# the rotators, which 4.0 has anew, nor the intercostals, which 3.0 has in one mesh for both sides
 MUSCLES = {"external_oblique", "linea_alba", "serratus_anterior", "serratus_posterior_inferior", "erector_spinae",
            "psoas_major", "iliacus", "teres_major", "gluteus_maximus", "gluteus_medius", "rhomboids", "infraspinatus",
            "pectoralis_major_abdominal", "pectoralis_major_sternocostal", "tensor_fasciae_latae", "trapezius_middle",
            "deltoid_posterior"}  # fmt: skip
-APART = {"bones": 0.018, "muscles": 0.024}  # metres between the points taken from a surface
-GIVE = 0.008  # how freely the map passes its points by
-ROUNDS = 5  # fits, the muscles' points matched anew before each but the first
-LIKE = 0.5  # cosine between the normals of two points that may be the same place
-FAR = 0.015  # metres beyond which they are not
+APART = {"bones": 0.018, "muscles": 0.024}
+GIVE = 0.008
+ROUNDS = 5
+LIKE = 0.5
+FAR = 0.015
 
 
 @functools.cache
 def names():
-    """{FMA ID: concept name} of what release 3.0 holds."""
     with open(sources.fetch("bp3d_3_names"), encoding="utf-8") as f:
         rows = csv.reader(f, delimiter="\t")
         next(rows)
@@ -52,14 +42,12 @@ def _file(fma):
 
 
 def load(fma):
-    """Welded, outward-oriented mesh of a part of release 3.0 in model space, where 3.0 has it."""
     V, F = meshops.load_obj(_archive().read(_file(fma)))
     V, F = meshops.drop_debris(*meshops.weld(bp3d.to_model(V), F))
     return V, meshops.orient_outward(V, F)
 
 
 def _spread(V, F, apart):
-    """Points on a surface, one per cube of the given edge, with the normals there."""
     corners = V[F]
     longest = np.max(np.linalg.norm(corners - np.roll(corners, 1, axis=1), axis=2), axis=1)
     steps = np.maximum(np.ceil(longest / (apart / 4)).astype(int), 1)
@@ -80,21 +68,17 @@ def _spread(V, F, apart):
 
 
 class _Surface:
-    """Where on a surface the nearest place to a point is, to the spacing of its samples."""
-
     def __init__(self, V, F, apart=0.003):
         self.points, self.normals = _spread(V, F, apart)
         self.tree = cKDTree(self.points)
 
     def nearest(self, points):
-        """(places, distances, normals): the place in the tangent plane of the nearest sample."""
         _, i = self.tree.query(points)
         off = np.einsum("ij,ij->i", points - self.points[i], self.normals[i])[:, None] * self.normals[i]
         return points - off, np.linalg.norm(off, axis=1), self.normals[i]
 
 
 def _laid(P, surface, Q, rounds=40, trim=0.9):
-    """Rotation and shift that lay the points P of one surface onto the other (`Q` its points): nearest both ways."""
     R, t = np.eye(3), Q.mean(0) - P.mean(0)
     for _ in range(rounds):
         moved = P @ R.T + t
@@ -110,7 +94,6 @@ def _laid(P, surface, Q, rounds=40, trim=0.9):
 
 
 def _both(parts):
-    """(whether a bone, mesh in 3.0, mesh in 4.0) of those of the parts (`_carried`) that 3.0 has as well."""
     files = set(_archive().namelist())
     for bone, midline, element, name in parts:
         if _file(fma := bp3d.fma_id(element, name)) in files:
@@ -119,12 +102,6 @@ def _both(parts):
 
 
 def carry(shared):
-    """The map from release 3.0 to 4.0: points (n, 3) in metres to points. `shared`: (whether a bone, mesh in 3.0, mesh
-    in 4.0) of what drives it.
-
-    A bone's points go where laying the whole bone onto its namesake takes them; a muscle's go to the nearest place of
-    its namesake that faces the same way, seen from where the bones alone would take them.
-    """
 
     def matched(shared):
         bone, (V, F), (U, G) = shared
@@ -165,8 +142,6 @@ def _plate(source, goal):
 
 @functools.cache
 def _carried():
-    """{FMA ID: mesh} of all that the catalog takes from release 3.0, on the skeleton of 4.0; kept (kept.result) while
-    the parts that drive the map are the same."""
     structures = catalog.load()
     wanted = sorted({part.element for s in structures for part in s.parts if part.older})
     shared = [(s.id in BONES, s.side == "midline", part.element, part.name)
@@ -180,7 +155,6 @@ def _carried():
 
 
 def carried(fma, name):
-    """A part of release 3.0 on the skeleton of 4.0. `name` is what the catalog believes this file holds."""
     if names().get(fma) != name:
         raise ValueError(f"{fma} is {names().get(fma)!r} in release 3.0, catalog expects {name!r}")
     return _carried()[fma]

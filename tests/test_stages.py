@@ -1,6 +1,3 @@
-"""The stages of `pipeline all` on a small repository of their own: the real stages, trace and kept modules, with
-a build written here."""
-
 import json
 import os
 import shutil
@@ -71,7 +68,6 @@ def repo(tmp_path):
 
 
 def ask(repo, code, **env):
-    """What this prints in a process of its own in the repository."""
     env = os.environ | env
     done = subprocess.run([sys.executable, "-c", code], cwd=repo, capture_output=True, text=True, env=env)
     assert not done.returncode, done.stderr
@@ -83,12 +79,10 @@ def stale(repo):
 
 
 def make(repo):
-    """Whether the build ran."""
     return ask(repo, "from pipeline import stages\nprint(stages.build(lambda line: None))")
 
 
 def checks(repo):
-    """The record of a stage after the build: what read the build's file and took its models."""
     script = "import json\nfrom pipeline import trace\nwith trace.recording() as used:\n"
     script += "".join(f"    {line}\n" for line in CHECKS.splitlines()) + "print(json.dumps(used.record()))"
     return json.loads(ask(repo, script).splitlines()[-1])
@@ -100,8 +94,8 @@ def test_the_build_runs_in_a_process_of_its_own_and_stands_while_what_it_used_an
     dist = repo / "unreleased" / "dist"
     assert stale(repo) == "None" and (dist / "model.json").read_text() == "aa"
     edit(repo, "pipeline/shape.py", "def made(text):", "def made(text):  # twice\n    # as LIMIT says")
-    edit(repo, "pipeline/shape.py", "return 1", "return 2")  # a function the build never ran
-    assert make(repo) == "False"  # and the build record and the sums, which it read, are written anew
+    edit(repo, "pipeline/shape.py", "return 1", "return 2")
+    assert make(repo) == "False"
     assert stale(repo) == "None"
     (dist / "model.json").write_text("changed by hand")
     assert stale(repo) == "model.json is not the file that was made"
@@ -124,9 +118,9 @@ def test_a_stage_after_the_build_stands_when_the_build_runs_again_and_writes_the
     monkeypatch.setattr(trace, "PACKAGE", repo / "pipeline")
     monkeypatch.setattr(trace, "_parsed", {})
     edit(repo, "pipeline/shape.py", "return text.strip() * LIMIT", "return LIMIT * text.strip()")
-    assert stale(repo).startswith("code pipeline/shape.py")  # the build ran it: it runs again
+    assert stale(repo).startswith("code pipeline/shape.py")
     make(repo)
-    assert trace.changed(used) == []  # and wrote what it wrote before: the stage after it stands
+    assert trace.changed(used) == []
     edit(repo, "pipeline/shape.py", "return LIMIT * text.strip()", "return LIMIT * text.strip().upper()")
     make(repo)
     assert set(trace.changed(used)) == {"file unreleased/dist/model.json", "file build/release.pkl"}
@@ -144,11 +138,11 @@ WHY = "from pipeline import stages\nprint(stages.why('verify', False), '|', stag
 
 def test_a_stage_after_the_build_is_kept_by_the_recording_of_its_process_with_what_it_printed(repo):
     assert ask(repo, VERIFY) == "['PASS  a check']"
-    assert ask(repo, WHY) == "None | made from other values"  # run without Blender, not with it
+    assert ask(repo, WHY) == "None | made from other values"
     edit(repo, "pipeline/shape.py", "return text.strip() * LIMIT", "return LIMIT * text.strip()")
-    assert ask(repo, WHY).startswith("what made unreleased/dist/model.json changed |")  # the build it took
+    assert ask(repo, WHY).startswith("what made unreleased/dist/model.json changed |")
     make(repo)
-    assert ask(repo, WHY).startswith("None |")  # the build wrote what it wrote before
+    assert ask(repo, WHY).startswith("None |")
     assert ask(repo, WHY, PIPELINE_FRESH=str(time.time_ns())).startswith("--fresh |")
 
 
@@ -178,8 +172,6 @@ def test_the_renders_are_drawn_in_a_process_of_their_own_and_stand_for_a_run_wit
 
 @pytest.fixture
 def whole_run(monkeypatch):
-    """(`pipeline all --blender` with everything to do anew, as a function of what draws the renders and of the checks,
-    which take what waits for the renders; what it did beside those two)."""
     did = []
     monkeypatch.setattr(geometry, "run", lambda: None)
     monkeypatch.setattr(stages, "build", lambda: None)
@@ -228,7 +220,7 @@ def test_renders_that_cannot_be_made_fail_the_run_though_no_check_waited_for_the
 
 def test_listing_what_a_stamp_names_is_no_input_of_the_work_that_lists_it():
     with trace.recording() as used:
-        used.told = True  # leave out what this process imported before
+        used.told = True
         listed = stages.files("pipeline/checks", "pipeline/stages.py", "no-such-folder")
     held = used.record()
     assert REAL / "stages.py" in listed and not held["folders"] and not held["paths"] and not held["files"]
@@ -265,7 +257,7 @@ def test_the_build_runs_again_when_code_that_ran_only_where_a_result_it_took_was
     assert stale(repo) == "None" and (repo / "unreleased" / "dist" / "model.json").read_text() == "aam"
     edit(repo, "pipeline/model.py", 'return "m"', 'return "m"  # as before')
     assert stale(repo) == "None"
-    edit(repo, "pipeline/model.py", 'return "m"  # as before', 'return "mn"')  # it ran only where the model was made
+    edit(repo, "pipeline/model.py", 'return "m"  # as before', 'return "mn"')
     assert stale(repo) == "what made build/model.pkl changed"
     make(repo)
     assert stale(repo) == "None" and (repo / "unreleased" / "dist" / "model.json").read_text() == "aamn"
@@ -273,23 +265,22 @@ def test_the_build_runs_again_when_code_that_ran_only_where_a_result_it_took_was
     lines = ask(repo, twice, PIPELINE_FRESH=str(time.time_ns())).splitlines()
     assert [line for line in lines if "making it" in line or "unchanged" in line] == [
         "build: making it anew (--fresh)",
-        "model: making it anew (--fresh)",  # in the process of the build: once in a run with --fresh
+        "model: making it anew (--fresh)",
         f"build unchanged: reusing its {len(stages.FIXTURES) + 2} files",
     ]
 
 
 def test_both_bodies_are_built_in_turn_by_one_beginning_up_to_one_that_fails(monkeypatch):
-    """Of two runs with --fresh the second made anew what the first had just made for it: the male model."""
     started, ends = [], iter([0, 3])
 
     def run(command):
-        assert "--fresh" not in command  # which would be a beginning of its own
+        assert "--fresh" not in command
         started.append((command[-2:], os.environ[kept.FRESH]))
         return subprocess.CompletedProcess(command, next(ends))
 
     monkeypatch.setattr(subprocess, "run", run)
     monkeypatch.setattr(kept, "fresh", 0)
-    monkeypatch.setenv(kept.FRESH, "1")  # left over from another run
+    monkeypatch.setenv(kept.FRESH, "1")
     monkeypatch.setattr(sys, "argv", ["pipeline", "all", "--fresh", "--body", "both"])
     with pytest.raises(SystemExit) as end:
         main()

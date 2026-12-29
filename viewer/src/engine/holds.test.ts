@@ -8,7 +8,6 @@ import { centreOfMass, segmentsOf } from "./mass";
 import { type Angles, Rig, fromRotations } from "./rig";
 import { drag, handlePoint, handles } from "./solver";
 
-// The built model and the pipeline's placements (run the pipeline first); those tests skip without them.
 const ports: PortsFile | null = shipped(meta?.files.ports);
 interface Placed {
   rotations: Quat[];
@@ -17,7 +16,7 @@ interface Placed {
   turn: Quat;
   rootTranslation: Vec3;
   reach?: string[];
-  placed?: Quat[]; // with legs that reach: the rotations the placement and the bent legs give
+  placed?: Quat[];
 }
 interface PlacedClip {
   fps: number;
@@ -45,7 +44,6 @@ const twins = (angles: Angles): Angles =>
 describe.skipIf(!meta)("holds on the built model", () => {
   if (!meta) return;
   const rig = new Rig(meta);
-  // one region anchor: the hand's surface as a cube of points round the right hand joint, bound to it
   const hand = rig.joints[rig.index.get("hand_r")!].position;
   const cube: Skin = { positions: [], joints: [], weights: [] };
   for (const corner of [0, 1, 2, 3, 4, 5, 6, 7]) {
@@ -80,11 +78,11 @@ describe.skipIf(!meta)("holds on the built model", () => {
       centreOfMass(segments, rig.world(turned(q, turn), root));
     const written = holds.pose(q, { palm_r: bar, palm_l: bar });
     const placed = holds.pose(q, { palm_r: bar, palm_l: bar }, 0, [], true);
-    expect(centre(written).z).toBeGreaterThan(0.1); // the legs raised in front, the trunk upright
+    expect(centre(written).z).toBeGreaterThan(0.1);
     expect(Math.abs(centre(placed).z)).toBeLessThan(1e-9);
     expect(centre(placed).y).toBeLessThan(2.3);
     const spin = placed.turn.clone().multiply(written.turn.clone().invert());
-    expect(Math.hypot(spin.y, spin.z)).toBeLessThan(1e-9); // about the bar
+    expect(Math.hypot(spin.y, spin.z)).toBeLessThan(1e-9);
     const world = rig.world(turned(q, placed.turn), placed.root);
     for (const name of ["palm_r", "palm_l"]) {
       const p = holds.at(holds.anchors.get(name)!, world);
@@ -103,7 +101,6 @@ describe.skipIf(!meta)("holds on the built model", () => {
     const hang = holds.pose(q, { palm_r: bar, palm_l: bar });
     expect(hang.turn.equals(new THREE.Quaternion())).toBe(true);
     const floor = plane(0);
-    // three points lie on a plane in any pose; a fourth only where the pose puts it there
     const three = { flat_palm_r: floor, flat_palm_l: floor, ball_r: floor };
     const lying = rig.solve({ root: { flexion: 80 }, upper_arm_r: { flexion: 70 }, upper_arm_l: { flexion: 90 } });
     const placed = holds.pose(lying, three);
@@ -115,7 +112,6 @@ describe.skipIf(!meta)("holds on the built model", () => {
   });
 
   it("rests the heel of the palm on top of a bar and rolls a hand in the false grip over it at its angle to the bar", () => {
-    // the poses of tests/data/muscle_up.yaml without legs and head (ADR 30)
     const written: Angles[] = [
       { upper_arm: { abduction: 160, flexion: 10 }, radius: { supination: -5 }, hand: { flexion: 55, deviation: -15 } },
       {
@@ -149,7 +145,6 @@ describe.skipIf(!meta)("holds on the built model", () => {
     for (const side of ["_r", "_l"]) {
       const heel = holds.anchors.get(`palm_heel${side}`)!;
       expect(offBar(holds.at(heel, onTop)), side).toBeLessThan(1e-9);
-      // on top: the wrist above the bar, the palm facing down onto it
       expect(onTop.position[heel.joint!].y, side).toBeGreaterThan(2.3 + 0.014);
       expect(heel.facing!.clone().applyQuaternion(onTop.rotation[heel.joint!]).y, side).toBeLessThan(0);
     }
@@ -193,7 +188,6 @@ describe.skipIf(!meta)("holds on the built model", () => {
     const floor = plane(0);
     const hold = { flat_palm_r: floor, flat_palm_l: floor, ball_r: floor, fist: floor };
     const steady = holds.placement(q, holds.targets(hold) as Held[]);
-    // the fist's cube jumps by 2 µm from one look to the next: no turn meets it closer than that
     let looks = 0;
     const flipping = new Holds({ ...meta!, anchors: { ...meta!.anchors, fist: { region: ["hand_r"] } } }, rig, () => {
       const jump = looks++ % 2 ? 2e-6 : 0;
@@ -205,7 +199,6 @@ describe.skipIf(!meta)("holds on the built model", () => {
     expect(degrees(placed.turn, steady.turn)).toBeLessThan(DEGREES);
   });
 
-  // an own pose edited in the viewer: the angles of a shipped pose, placed anew by its holds
   const edited = (pose: string, change: Angles) => {
     const { rotations, rootTranslation, hold } = meta!.poses[pose];
     const angles = { ...rig.anglesOf(fromRotations(rig, rotations)), ...change };
@@ -230,7 +223,6 @@ describe.skipIf(!meta)("holds on the built model", () => {
   it("keeps palms and balls on the floor when both elbows bend, not quite when one does", () => {
     const both = edited("plank", { forearm_r: { flexion: 60 }, forearm_l: { flexion: 60 } });
     expect(both.off(both.posed(both.angles))).toBeLessThan(1e-5);
-    // four points on one plane fix three directions: bent on one side they leave the plane, and least squares shares out the difference
     const one = edited("plank", { forearm_r: { flexion: 60 } });
     const off = one.off(one.posed(one.angles));
     expect(off).toBeGreaterThan(0.01);
@@ -238,14 +230,12 @@ describe.skipIf(!meta)("holds on the built model", () => {
   });
 
   it("drags a handle with the figure placed by its holds", () => {
-    // the elbow of a hanging figure: the hands stay on the bar, so the body swings as the arm moves
     const { angles, posed, off } = edited("chin_up_hang", {});
     const elbow = handles(rig).find((h) => h.id === "elbow_r")!;
     const moved = { ...angles, upper_arm_r: { ...angles.upper_arm_r, flexion: angles.upper_arm_r.flexion - 20 } };
     const target = handlePoint(rig, posed(moved), elbow);
     const without = handlePoint(rig, rig.world(rig.solve(moved), meta!.poses.chin_up_hang.rootTranslation), elbow);
     expect(without.distanceTo(target)).toBeGreaterThan(0.05);
-    // two moves of the pointer, each with the steps that the viewer gives one
     const near = drag(rig, angles, [0, 0, 0], elbow, target, 16, posed);
     const next = drag(rig, near, [0, 0, 0], elbow, target, 16, posed);
     expect(handlePoint(rig, posed(next), elbow).distanceTo(target)).toBeLessThan(0.005);
@@ -281,8 +271,7 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
       const q = quats(pose.rotations);
       const held = holds.targets(pose.hold) as Held[];
       expect(holds.lying(held), name).toBe(true);
-      expect(unweighed.lying(held), name).toBe(false); // without the metadata's masses: on its lowest point
-      // at rest: rested again from where it lies, it does not turn
+      expect(unweighed.lying(held), name).toBe(false);
       const { turn, root } = holds.pose(q, pose.hold);
       const again = holds.rest(turned(q, turn), held[0], root);
       expect(degrees(again.turn, new THREE.Quaternion()), name).toBeLessThan(1e-3);
@@ -300,10 +289,6 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
   });
 
   it("keeps an own pose taken over from the squat's first frame as the clip places the frames after it", () => {
-    // Each frame of the squat as named angles (the pipeline's frames slerp a knee off what its two rotations reach,
-    // so they are read back first), placed by `clipFrames`; and an own pose taken over at the first frame, given the
-    // angles of each frame in turn with the turn it has, as a hand moving its joints would. Heel and ball are pinned
-    // where they stand, the legs reach.
     const clip = reference!.clips.squat;
     const frames = clip.rotations.map((r) => rig.solve(rig.anglesOf(quats(r))));
     const placed = [...clipFrames(holds, { ...clip, rotations: frames, holds: clip.holds })];
@@ -317,14 +302,13 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     let turn = new THREE.Quaternion();
     frames.forEach((q, f) => {
       const angles = rig.anglesOf(q);
-      angles.root = rig.decompose(0, turn.clone().multiply(q[0])); // the turn it has kept so far
+      angles.root = rig.decompose(0, turn.clone().multiply(q[0]));
       const kept = holds.keep(angles, fixed, legs, near);
       const now = rig.solve(kept.angles);
       [near, turn] = [kept.root, now[0].clone().multiply(q[0].clone().invert())];
       expect(metres(kept.root, placed[f].root), `frame ${f}`).toBeLessThan(METRES);
       expect(Math.max(...now.map((r, j) => degrees(r, pose(f)[j]))), `frame ${f}`).toBeLessThan(DEGREES);
     });
-    // and those frames are near the pipeline's: they differ by what the slerp takes the knee off its two rotations
     const off = Math.max(...placed.map((p, f) => metres(p.root, clip.rootTranslation[f])));
     expect(off).toBeLessThan(0.01);
   }, 120000);
@@ -335,11 +319,9 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     const fixed = holds.pinned(holds.targets(pose.hold) as Held[], pose.reach!, world);
     const legs = holds.limbs.legs(pose.reach!, fixed, world);
     const angles = rig.anglesOf(quats(pose.placed!));
-    // taken over, it stays as it is
     const kept = holds.keep(angles, fixed, legs, pose.rootTranslation);
     expect(metres(kept.root, pose.rootTranslation)).toBeLessThan(1e-6);
     expect(worst(rig.solve(kept.angles), pose.placed!)).toBeLessThan(DEGREES);
-    // the knees bent 6° further and the trunk forward: the figure sinks, heel and ball stay on their pins
     const bent: Angles = { ...kept.angles, spine_03: { flexion: 10 } };
     for (const side of ["_r", "_l"])
       bent[`shin${side}`] = { ...bent[`shin${side}`], flexion: bent[`shin${side}`].flexion + 6 };
@@ -357,7 +339,7 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
   });
 
   it("keeps the palms of arms that reach where they came down, each with its whole turn", () => {
-    const clip = ports!.clips.arms_reach; // the port reference's clip whose arms reach the floor (pipeline/ports.py)
+    const clip = ports!.clips.arms_reach;
     expect(clip.reach).toEqual([{ time: 0, reach: ["upper_arm_r", "upper_arm_l"] }]);
     const frames = [...Array(clip.frames).keys()].map((f) =>
       rig.joints.map((j) => (clip.sampled[j.name] ? quats([clip.sampled[j.name][f]])[0] : new THREE.Quaternion())),
@@ -384,7 +366,7 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     const fixed = holds.pinned(holds.targets(pose.hold) as Held[], pose.reach!, world);
     const legs = holds.limbs.legs(pose.reach!, fixed, world);
     const [x, y, z] = pose.rootTranslation;
-    const { rotations } = holds.limbs.bend(q, [x, y + 0.005, z], legs); // farther from the floor than the arms reach
+    const { rotations } = holds.limbs.bend(q, [x, y + 0.005, z], legs);
     for (const side of ["_r", "_l"]) expect(rig.anglesOf(rotations)[`forearm${side}`]?.flexion ?? 0).toBeCloseTo(0, 2);
   });
 
@@ -413,7 +395,6 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     expect(after.angles.forearm_r.flexion).toBeGreaterThan((kept.angles.forearm_r?.flexion ?? 0) + 5);
   });
 
-  // the second of two frames, whose first is placed by `hold`, with the limbs of `reach` bent to it in both
   const second = (first: Angles, then: Angles, hold: Hold, reach: string[]) => {
     const rotations = [rig.solve(first), rig.solve(then)];
     const clip = { rotations, holds: [{ time: 0, hold }], lift: [0, 0], reach: [{ time: 0, reach }] };
@@ -438,7 +419,6 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     );
     const bent = { ...straight, ...twins({ forearm: { flexion: 30 } }) };
     const { root, rotations } = second(straight, bent, floor, ["thigh_r", "thigh_l", "upper_arm_r", "upper_arm_l"]);
-    // what `pipeline motion` bakes for the second frame: the root translation and the right limbs' local rotations
     const baked: Record<string, Quat> = {
       thigh_r: [-0.777847, 0.123348, -0.063977, 0.6129],
       shin_r: [0.009693, 0.003474, -0.000901, 0.999947],
@@ -468,7 +448,6 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
   });
 
   it("says which limb cannot reach its held place instead of bending it anywhere", () => {
-    // hanging from the bar with the balls of the feet on the floor: the root keeps the feet, the arms cannot reach
     const hang = reference!.poses.chin_up_hang;
     const hold: Hold = { ...hang.hold, ball_r: plane(0), ball_l: plane(0) };
     expect(() => holds.pose(quats(hang.rotations), hold, 0, ["upper_arm_r", "upper_arm_l"])).toThrow(

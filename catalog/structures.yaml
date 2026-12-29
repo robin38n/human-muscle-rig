@@ -1,49 +1,8 @@
-# Structure catalog: every highlightable unit of the model.
-#
-# id      stable identifier. Paired structures become <id>_r and <id>_l.
-# cell    palette cell. Append-only: never renumber or reuse. Paired structures take cell (right) and cell + 1 (left).
-#         Ranges: bones 0-111, muscles 128-383 and 420-479, connective 384-419, shell 480-495
-#         (catalog.CELL_RANGES).
-#         Cells 481-484 belonged to hand and foot shells that real anatomy replaced; they stay unused.
-# layer   muscles | bones | connective | shell
-# side    paired (sources describe the right side, the left is mirrored) | midline
-# parts   BodyParts3D files with the concept name each must carry (checked at build time): elements of release 4.0 (FJ
-#         numbers) and, where 4.0 lacks a muscle, files of release 3.0 (FMA IDs), carried onto 4.0 (pipeline/older.py).
-#         Bones keep their parts separate (each is skinned rigidly); soft tissue merges them into one solid.
-# generate  name of a generator in pipeline/generate.py for a structure BodyParts3D does not have as it is shown here.
-#          With `parts` it makes the structure from them; without a generator the parts themselves take their voxels.
-#          `sheet`: laid between its bones and its skin (pipeline/sheets.py, catalog/sheets.yaml); `eye`: made with the eye (pipeline/eyes.py);
-#          `ear`: the cartilage within the skin of the ear (pipeline/ear.py).
-# own_mesh  keep the source's surface, simplified, as the bones do, instead of meshing it again from the lattice: small
-#          or thin parts the lattice is too coarse for.
-# under_skin_mm  with own_mesh: what the source lets reach its own skin is drawn in to lie at least this far under it.
-# color    its default colour (sRGB) where it is not its layer's: the parts of the eye.
-# beside  the structure beside whose lateral edge this one begins, for a muscle whose mesh has its aponeurosis in one
-#          with it: what lies nearer the midline is left out (the line: `edges` in pipeline/generate.py).
-# min_thickness_mm  thicken thin sheets so they survive re-meshing.
-# cover_mm  for a sheet that lies on top of muscles (a fascia, the edge of a broad muscle): it wins the voxels it shares
-#          with them up to this depth. Without it the muscle shows through wherever the source lets the two overlap.
-# join_mm  parts at most this far apart are joined by what lies between them (soft tissue).
-# grow_mm  how far a muscle that the source has too thin fills the free space round it.
-# smooth   surface smoothing in voxels where the default is too rough.
-# triangle_mm2  mean size of the full model's triangles where the layer's is too coarse: on a flat sheet they would
-#          span from edge to edge and carry the dark lines of both edges across it.
-# joints   joints a soft structure may follow: the bones it attaches to. Default: any joint.
-#          The abdominal wall spans pelvis and rib cage and is not attached to the lumbar spine.
-# surface  connective structures that light up together with this one in the normal view, because it lies
-#          directly beneath them and would not show otherwise (a muscle under its aponeurosis).
-# variants  the models the structure has surface of its own on: full, lite (default both). A structure only on
-#          the lighter model needs neither parts nor a generator: its surface is made there (hands and feet). One only on
-#          the full model would show on the lighter one as a sliver in the gap between a limb and the trunk.
-
-# What makes the face, which lies in a file of its own; the lighter model's head as a smooth form stands in for it in the
-# figure's (pipeline/pack.py, pipeline/plain.py).
 face:
   groups: [face_muscles, chewing_muscles, eyes]
   structures: [upper_teeth, lower_teeth, auricle, nasal_cartilages, tarsal_plates, galea_aponeurotica]
 
 structures:
-  # ---------------------------------------------------------------- bones
   - id: hip_bone
     cell: 0
     layer: bones
@@ -395,7 +354,6 @@ structures:
       - {element: FJ1268, name: right lower first secondary molar tooth, key: M1}
       - {element: FJ1270, name: right lower second secondary molar tooth, key: M2}
 
-  # ---------------------------------------------------------------- muscles
   - id: rectus_abdominis
     cell: 128
     layer: muscles
@@ -403,7 +361,7 @@ structures:
     group: abs
     joints: [pelvis, spine_03, spine_04, spine_05]
     names: {la: Musculus rectus abdominis, en: Rectus abdominis, de: Gerader Bauchmuskel}
-    generate: rectus_abdominis  # forward to the front of its sheath
+    generate: rectus_abdominis
     parts:
       - {element: FMA13377, name: right rectus abdominis}
   - id: external_oblique
@@ -418,7 +376,7 @@ structures:
     join_mm: 25
     parts:
       - {element: FJ1452, name: right external oblique}
-      - {element: FMA21964, name: right inguinal ligament}  # the lower edge of its aponeurosis
+      - {element: FMA21964, name: right inguinal ligament}
   - id: internal_oblique
     cell: 132
     layer: muscles
@@ -560,7 +518,7 @@ structures:
     side: paired
     group: lower_back
     names: {la: Musculus erector spinae, en: Erector spinae, de: Rückenstrecker}
-    joints: [pelvis, spine, neck, scapula]  # the blade presses on it as it slides out
+    joints: [pelvis, spine, neck, scapula]
     surface: [thoracolumbar_fascia]
     parts:
       - {element: FJ1527, name: right iliocostalis lumborum}
@@ -1284,7 +1242,6 @@ structures:
       - {element: FJ2547, name: right coccygeus}
       - {element: FJ2549, name: right iliococcygeus}
       - {element: FJ2550, name: right pubococcygeus}
-  # hand and foot
   - id: thenar_muscles
     cell: 310
     layer: muscles
@@ -1412,7 +1369,7 @@ structures:
     side: paired
     group: foot_muscles
     names: {la: Musculi interossei et lumbricales pedis, en: Interossei and lumbricals of the foot, de: Zwischenknochen- und Wurmmuskeln des Fußes}
-    generate: sheet        # the dorsal interossei, which the source lacks
+    generate: sheet
     own_mesh: true
     triangle_mm2: 8
     parts:
@@ -1442,7 +1399,6 @@ structures:
     triangle_mm2: 8
     parts:
       - {element: FJ1412, name: right flexor accessorius}
-  # head: the face and the jaw (catalog/sheets.yaml), and what the source has of the eye's, tongue's and throat's
   - id: temporalis
     cell: 420
     layer: muscles
@@ -1697,7 +1653,6 @@ structures:
     variants: [full]
     generate: sheet
 
-  # ---------------------------------------------------------------- connective
   - id: linea_alba
     cell: 384
     layer: connective
@@ -1714,7 +1669,7 @@ structures:
     side: paired
     group: connective
     names: {la: Fascia thoracolumbalis, en: Thoracolumbar fascia, de: Fascia thoracolumbalis}
-    generate: thoracolumbar_fascia  # what the latissimus' mesh has of it, and a sheet over the sacrum
+    generate: thoracolumbar_fascia
     min_thickness_mm: 4
     smooth: 1.6
     triangle_mm2: 30
@@ -1821,7 +1776,7 @@ structures:
     joints: [head]
     names: {la: Tarsus superior et inferior, en: Tarsal plates of the eyelids, de: Lidplatten}
     variants: [full]
-    generate: sheet        # the source's lie on its larger globe, two and a half millimetres before their own lids
+    generate: sheet
 
   - id: plantar_aponeurosis
     cell: 410
@@ -1832,8 +1787,6 @@ structures:
     variants: [full]
     generate: sheet
 
-  # ---------------------------------------------------------------- shell
-  # the lighter model's head, hands and feet as smooth forms; on the full model the eyes
   - id: head
     cell: 480
     layer: shell

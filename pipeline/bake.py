@@ -1,11 +1,3 @@
-"""`pipeline motion`: poses and clips from files outside the repo, baked on the built model, checked on both models and
-rendered.
-
-The files (schema/motion.schema.json, YAML or JSON) are read on top of the examples as rig/motion/ writes them, so a
-pose may start from an example by `base` and a clip may name one in its keys; a name in the files replaces the
-example's. Only what the files define is baked, checked and rendered, into a folder of its own, never into dist/.
-"""
-
 import itertools
 import json
 import pickle
@@ -35,8 +27,8 @@ from . import (
 )
 from .paths import BODIES, BODY, BUILD, CARRIED, RIG, ROOT, dist_of
 
-VIEW = (35, 8)  # renders: azimuth and elevation in degrees, as rig/shots.yaml writes a view
-CHECKED = (  # the check run over placed motion: the release's checks except those that judge the model (ADR 15)
+VIEW = (35, 8)
+CHECKED = (
     "range of motion",
     "deformation",
     "structures stay apart",
@@ -58,8 +50,6 @@ CHECKED = (  # the check run over placed motion: the release's checks except tho
 
 
 def baked_clip(skeleton, clip):
-    """A sampled clip (build.sample_clips) in the form of the metadata's clips, with its frames: for every joint that
-    leaves the rest pose in some frame its rotation in each frame, and the root translation of each frame."""
     q = clip["rotations"]
     moving = [j for j, name in enumerate(skeleton.names) if (np.abs(q[:, j, 3]) < 1 - 1e-9).any()]
     return {
@@ -78,8 +68,6 @@ def baked_clip(skeleton, clip):
 
 
 def baked(m, motion, poses, clips, setups):
-    """What baked.json holds: these poses in the form of the metadata's poses, the sampled clips with their frames
-    (`baked_clip`) and the setups (as a motion file writes them)."""
     return {
         "poses": {name: metadata.baked_pose(m, motion, name) for name in poses},
         "clips": [baked_clip(m.skeleton, clip) for clip in clips],
@@ -88,8 +76,6 @@ def baked(m, motion, poses, clips, setups):
 
 
 def renders(release, motion, poses, out, log):
-    """Blender renders of every pose and of each clip at its `check_at` times (else at its keys), on both models, in
-    out/renders/. A render whose scene is unchanged is kept; those of earlier runs that no longer apply are removed."""
 
     from . import fixtures, render
 
@@ -126,18 +112,12 @@ def renders(release, motion, poses, out, log):
 
 @dataclass
 class Solved:
-    """What placing and baking a motion file hands on to its checks and renders: the motion read on top of the examples,
-    cut to what the file defines (pose.Motion.only) and with the poses it solved, its sampled clips and where each of
-    its poses is placed."""
-
     motion: pose.Motion
     clips: list
     placed: dict
 
 
 def run(path, out=None, blender=False, log=print):
-    """Bake, check and (with `blender`) render the poses and clips of a motion file or folder; exits non-zero on a
-    failed check."""
     solved, rigged, light = solve(path, out, log)
     return check(solved, rigged, light, _out(path, out), blender, log)
 
@@ -148,15 +128,11 @@ def _out(path, out):
 
 @trace.once
 def models():
-    """The full and the lighter model that motion files are baked and checked on, the same for all of a process."""
     return timing.timed("model", model.build), timing.timed("lighter model", lite.build)
 
 
 def solve(path, out=None, log=print):
-    """The first half of `run`: the poses and clips of a motion file or folder placed and baked, baked.json,
-    motion.json and the clips' files written. Returns what the second half takes (Solved) and the two models."""
     path, out = Path(path).expanduser().resolve(), _out(path, out)
-    # the release files: those built for the next release, and the last release, which apps pin by their sums
     released = [ROOT / "unreleased", *(ROOT / dist_of(body).name for body in BODIES)]
     if inside := next((r for r in released if out == r.resolve() or r.resolve() in out.parents), None):
         raise SystemExit(f"the output folder must lie outside {inside.relative_to(ROOT)}/")
@@ -170,19 +146,18 @@ def solve(path, out=None, log=print):
             from . import carry
 
             carry.run(log)
-            own = carry.motion(path, log)  # on another body than the file's, carried to it
+            own = carry.motion(path, log)
         sk = rigged.skeleton
         every = pose.Motion(sk, [motionfile.examples(), own], body=pose.Body(rigged), anchors=anchors.load(sk))
         motion = every.only(own["poses"], own["clips"])
-        # the rigged model stands in for the full one: the patches change cells, not the surface
         release = build.Release(rigged, rigged, light, build.sample_clips(rigged, motion), {})
         placed = {name: placing.place_pose(rigged, motion, name) for name in own["poses"]}
         resolved = examples.examples(motion, list(own["poses"]), list(own["clips"]))
         result = baked(rigged, motion, own["poses"], release.clips, resolved["setups"])
-        if motion.own_anchors:  # the file's own places, as written and in the metadata's form (ADR 28)
+        if motion.own_anchors:
             resolved["anchors"] = motion.own_anchors
             result["anchors"] = anchors.describe(sk, anchors.parse(sk, motion.own_anchors))
-    except (ValueError, KeyError, OSError) as problem:  # a file that cannot be meant: say why, without a traceback
+    except (ValueError, KeyError, OSError) as problem:
         raise SystemExit(problem.args[0] if isinstance(problem, KeyError) else str(problem)) from None
     out.mkdir(parents=True, exist_ok=True)
     (out / "baked.json").write_text(examples.dumps(result), encoding="utf-8")
@@ -200,8 +175,6 @@ def _models(rigged, light):
 
 
 def hand_on(solved, rigged, light, file):
-    """What `solve` returned, written for a `check` in another process (`taken`): the models and their skeletons
-    by name, all else by value, in the same bytes whenever it holds the same values."""
     names = {id(found): name for name, found in _models(rigged, light).items()}
 
     class Writer(pickle.Pickler):
@@ -213,7 +186,6 @@ def hand_on(solved, rigged, light, file):
 
 
 def taken(file, rigged, light):
-    """What `hand_on` wrote, on these models."""
     named = _models(rigged, light)
 
     class Reader(pickle.Unpickler):
@@ -225,8 +197,6 @@ def taken(file, rigged, light):
 
 
 def check(solved, rigged, light, out, blender=False, log=print):
-    """The second half of `run`: the check run over what `solve` placed and baked (check_run.Placed), report.json
-    written and, with `blender`, the renders; exits non-zero on a failed check."""
     source = check_run.Placed(rigged, light, solved.motion, solved.placed, solved.clips)
     results, _ = check_run.run(source, CHECKED, log)
     (out / "report.json").write_text(json.dumps(results, indent=1) + "\n")

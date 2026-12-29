@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CameraAction } from "./navigate";
 import { type StageInput, wireStage } from "./stage";
 
-// The canvas and the page as listeners by event type: `send` calls those of one.
 function target() {
   const listeners = new Map<string, ((e: unknown) => void)[]>();
   return {
@@ -33,7 +32,7 @@ afterEach(() => {
 function wired(free = () => true) {
   const canvas = target();
   const acts: (CameraAction & { step: boolean })[] = [];
-  const asked: unknown[] = []; // clicks and menus
+  const asked: unknown[] = [];
   const over: unknown[] = [];
   const input: StageInput = {
     act: (action, _, step) => void acts.push({ ...action, step }),
@@ -44,7 +43,6 @@ function wired(free = () => true) {
     hover: (at) => void over.push(at),
   };
   wireStage(canvas as unknown as HTMLCanvasElement, input);
-  // a press at a place, let go at another after `steps` moves
   let time = 0;
   const pointer = (type: string, x: number, y: number, e: object = {}) =>
     canvas.send(type, { ...{ pointerId: 1, pointerType: "mouse", button: 0, clientX: x, clientY: y, timeStamp: time }, ...e }); // prettier-ignore
@@ -64,7 +62,7 @@ describe("the pointer on the stage", () => {
   it("picks where it is pressed and let go in one place, and the view does not move by it", () => {
     const { acts, asked, drag } = wired();
     drag([100, 100], [100, 100]);
-    drag([100, 100], [103, 102]); // a hand is not that steady
+    drag([100, 100], [103, 102]);
     expect([asked, acts]).toEqual([[["click", 100, 100], ["click", 100, 100]], []]); // prettier-ignore
   });
 
@@ -75,17 +73,17 @@ describe("the pointer on the stage", () => {
     later(200);
     click(52);
     later(200);
-    click(52); // a third one begins anew
+    click(52);
     later(200);
-    click(90); // elsewhere
+    click(90);
     later(900);
-    click(90); // too late
+    click(90);
     expect(asked.map((a) => (a as string[])[0])).toEqual(["click", "twice", "click", "click", "click"]);
   });
 
   it("turns the figure from where a press leaves its place on, without a jump", () => {
     const { acts, asked, canvas, drag, pointer } = wired();
-    drag([100, 100], [160, 100], {}, 6); // 10 px a move: the first one makes it a drag
+    drag([100, 100], [160, 100], {}, 6);
     expect(asked).toEqual([]);
     expect(acts).toHaveLength(5);
     const whole = acts.reduce((sum, a) => sum + (a.kind === "orbit" ? a.left : NaN), 0);
@@ -114,10 +112,10 @@ describe("the pointer on the stage", () => {
     const finger = { pointerType: "touch" };
     pointer("pointerdown", 30, 40, finger);
     vi.advanceTimersByTime(600);
-    pointer("pointerup", 30, 40, finger); // no click after it
-    canvas.send("contextmenu", { button: 2 }); // of a right press that began on something else, as a joint's handle
-    canvas.send("contextmenu", { button: 0, pointerType: "touch" }); // as Windows sends it for a finger lifted
-    canvas.send("contextmenu", { button: -1 }); // by a key
+    pointer("pointerup", 30, 40, finger);
+    canvas.send("contextmenu", { button: 2 });
+    canvas.send("contextmenu", { button: 0, pointerType: "touch" });
+    canvas.send("contextmenu", { button: -1 });
     expect(asked.slice(1)).toEqual([["menu", 30, 40], ["menu", undefined, undefined]]); // prettier-ignore
     vi.stubGlobal("navigator", { platform: "MacIntel" });
     drag([5, 5], [5, 5], { ctrlKey: true });
@@ -129,7 +127,7 @@ describe("the pointer on the stage", () => {
     const [one, two] = [1, 2].map((pointerId) => ({ pointerId, pointerType: "touch" }));
     pointer("pointerdown", 100, 100, one);
     pointer("pointerdown", 200, 100, two);
-    pointer("pointermove", 300, 100, two); // twice as far apart
+    pointer("pointermove", 300, 100, two);
     expect(acts.map((a) => a.kind)).toEqual(["pan", "zoom"]);
     expect(acts[0]).toMatchObject({ right: -50, up: 0 });
     expect(acts[1]).toMatchObject({ factor: 2, at: { x: 200, y: 100 }, step: false });
@@ -189,7 +187,7 @@ describe("a key on the stage", () => {
     expect(kinds()).toEqual([]);
     canvas.send("keyup", right);
     canvas.send("keydown", right);
-    canvas.send("keyup", { code: "AltLeft", key: "Alt" }); // of no use to it
+    canvas.send("keyup", { code: "AltLeft", key: "Alt" });
     acts.length = 0;
     vi.advanceTimersByTime(500);
     expect(kinds()).toEqual(["orbit"]);
@@ -242,7 +240,7 @@ describe("Safari's pinch", () => {
     expect(acts).toEqual([]);
     pointer("pointerup", 0, 0, { pointerId: 1 });
     pointer("pointercancel", 0, 0, { pointerId: 2 });
-    pinch(); // the fingers gone, a trackpad's again
+    pinch();
     expect(acts).toHaveLength(2);
   });
 });

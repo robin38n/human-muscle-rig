@@ -1,6 +1,3 @@
-"""The sheets of muscle laid between bones and skin (sheets.py): on a ball of bone under a ball of skin, as
-catalog/sheets.yaml asks for them, and as they are built."""
-
 import inspect
 import re
 from itertools import combinations
@@ -11,16 +8,13 @@ import numpy as np
 import pytest
 
 from pipeline import bp3d, catalog, lattice, meshops, sheets, voxel
-from pipeline.paths import CATALOG, build_of
+from pipeline.paths import build_of
 
 from .shapes import box, needs_source, sphere, with_blender
 
 SPEC = sheets.load()
 NAMES = [s.get("part", s["structure"]) for s in SPEC["sheets"]]
 LAID = [s for s in catalog.load() if s.generate == "sheet"]
-
-
-# ------------------------------------------------------------------------------- nets, thickness and depth
 
 
 def test_a_net_goes_through_its_fibres_in_even_steps():
@@ -69,7 +63,7 @@ def test_a_sheet_settles_between_its_bounds_and_bends_no_more_than_it_has_to():
     low, high = slope + 0.1, slope + 0.2
     held = sheets.settle(bump, np.full(slope.shape, 0.02), low, high)
     assert (held >= low).all() and (held <= high).all()
-    low[5, 10] = high[5, 10] + 1  # no room: what lies beneath counts
+    low[5, 10] = high[5, 10] + 1
     assert sheets.settle(bump, np.full(slope.shape, 0.02), low, high)[5, 10] == low[5, 10]
 
 
@@ -80,19 +74,16 @@ def test_two_faces_become_one_closed_sheet():
     turn = np.linspace(0, 2 * np.pi, 48, endpoint=False)
     inner = np.stack([np.stack([r * np.cos(turn), r * np.sin(turn), 0 * turn], -1) for r in (0.01, 0.015, 0.02)], 1)
     V, F = sheets.shell(inner, inner + [0, 0, 0.002], ring=True)
-    assert meshops.edge_stats(F) == (0, 0) and len(V) - len(F) // 2 == 0  # a hole through it
+    assert meshops.edge_stats(F) == (0, 0) and len(V) - len(F) // 2 == 0
     assert meshops.volume(V, F) == pytest.approx(np.pi * (0.02**2 - 0.01**2) * 0.002, rel=0.01)
 
 
-# ------------------------------------------------------------------------------- laid on a made-up body
-
-BONE, SKIN = 0.030, 0.040  # radii of a ball of bone under a ball of skin
+BONE, SKIN = 0.030, 0.040
 PATCH = [[[-18, y, None] for y in (-10, 0, 10)], [[-4, y, None] for y in (-10, 0, 10)]]
 SHEET = {"net": [9, 13], "fibres": PATCH, "thickness": [2.0], "depth": [0], "cover": [3]}
 
 
 def _region(skin=None, **bones):
-    """The right half of a body that is a ball, by default with nothing but a ball of bone in it."""
     meshes = {"FJ2810": skin or sphere(SKIN, 48, 96), "ball": sphere(BONE, 48, 96), **bones}
     part = lambda sid: SimpleNamespace(element=sid, name=sid)  # noqa: E731
     structures = [SimpleNamespace(id=sid, parts=[part(sid)], paired=sid != "ball", under_skin_mm=0) for sid in meshes]
@@ -102,13 +93,11 @@ def _region(skin=None, **bones):
 
 
 def _mirrored(V):
-    """Whether points are their own mirror image, to a hundredth of a millimetre."""
     P = np.round(V, 5) + 0.0
     return {tuple(p) for p in P} == {tuple(p) for p in P * [-1, 1, 1] + 0.0}
 
 
 def _faces(mesh):
-    """Distances from the middle of the body to the points of the outer and of the inner face, millimetres."""
     return np.linalg.norm(mesh[0], axis=1).reshape(2, *SHEET["net"]) * 1000
 
 
@@ -117,16 +106,16 @@ def test_a_sheet_lies_on_the_bone_as_thick_as_asked():
     (V, F), size = _region().lay("sheet", SHEET)
     assert meshops.edge_stats(F) == (0, 0) and meshops.volume(V, F) > 0
     outer, inner = _faces((V, F))
-    assert 30.15 < inner.min() and inner.max() < 30.6  # it bridges what of the bone's curve its fibres do not follow
+    assert 30.15 < inner.min() and inner.max() < 30.6
     assert np.allclose((outer - inner)[4], 2, atol=0.02) and size["thickness"] == pytest.approx(2)
-    assert 15.5 < size["length"] < 20.5 and size["width"][1] == pytest.approx(15, abs=1)  # its corners are rounded
+    assert 15.5 < size["length"] < 20.5 and size["width"][1] == pytest.approx(15, abs=1)
 
 
 @with_blender
 def test_a_sheet_leaves_room_for_the_fat_and_thins_for_it():
     outer, _ = _faces(_region().lay("under the fat", SHEET | {"depth": [1]})[0])
     assert np.allclose(outer[4], SKIN * 1000 - 3, atol=0.15)
-    tight = SHEET | {"cover": [9]}  # of the 10 mm between bone and skin
+    tight = SHEET | {"cover": [9]}
     for more, thick in (({}, sheets.LEAST * 2), ({"least": 0.3}, 0.8)):
         outer, inner = _faces(_region().lay("tight", tight | more)[0])
         assert np.allclose((outer - inner)[4], thick, atol=0.1), more
@@ -151,7 +140,7 @@ def test_a_sheet_passes_under_an_arch_of_bone():
     assert not (voxel.voxelize(V, F, grid) & voxel.voxelize(*arch, grid)).any()
     middle = lambda V: V[(np.abs(V[:, 1]) < 0.002) & (V[:, 0] < -0.006) & (V[:, 0] > -0.016)][:, 2]  # noqa: E731
     assert middle(V).max() < 0.033 and np.allclose(np.ptp(_faces((V, F)), axis=0)[4], 2, atol=0.02)
-    assert middle(_region(arch=arch).lay("sheet", spec)[0][0]).min() > 0.035  # without: over it
+    assert middle(_region(arch=arch).lay("sheet", spec)[0][0]).min() > 0.035
 
 
 @with_blender
@@ -175,7 +164,7 @@ def test_a_sheet_on_the_midline_is_its_own_mirror_image():
     assert meshops.edge_stats(F)[0] == 0
     assert _mirrored(V)
     paired = _region().lay("sheet", SHEET | {"fibres": across})[0][0]
-    assert paired[:, 0].max() < 0  # one of two never touches its twin
+    assert paired[:, 0].max() < 0
 
 
 @with_blender
@@ -186,14 +175,14 @@ def test_a_point_without_one_coordinate_lies_on_the_bone_or_the_skin():
         assert np.linalg.norm(found) == pytest.approx(radius, abs=0.0005)
         assert all(v is None or found[k] == pytest.approx(v / 1000) for k, v in enumerate(point[:3]))
     assert np.allclose(region.find([-10, 5, 12]), [-0.010, 0.005, 0.012])
-    past = region.find([-5, 36, None])  # beside the bone: the point of it nearest to the line
+    past = region.find([-5, 36, None])
     assert np.allclose(past, np.array([-5, 36, 0]) / np.hypot(5, 36) * BONE, atol=0.001)
 
 
 @with_blender
 def test_what_reaches_the_skin_is_drawn_in_under_it():
     region, way = _region(), np.array([-0.6, 0.0, 0.8])
-    depth = np.array([-1.0, 0.0, 1.0, 3.0, 5.0, 7.0, 9.0]) / 1000  # one lies outside
+    depth = np.array([-1.0, 0.0, 1.0, 3.0, 5.0, 7.0, 9.0]) / 1000
     drawn = np.linalg.norm(region.under((SKIN - depth)[:, None] * way, 0.002), axis=1)
     assert drawn.max() == pytest.approx(SKIN - 0.002, abs=0.0002)
     assert (np.diff(drawn) < 0).all() and np.allclose(drawn[-2:], (SKIN - depth)[-2:])
@@ -204,9 +193,6 @@ def test_a_skin_with_a_hole_is_refused():
     V, F = sphere(SKIN, 48, 96)
     with pytest.raises(RuntimeError, match="does not close"):
         _region(skin=(V, F[V[F].mean(axis=1)[:, 2] < 0.02]))
-
-
-# ------------------------------------------------------------------------------- as the catalogue asks for them
 
 
 def test_the_catalogue_and_the_file_name_the_same_structures():
@@ -222,13 +208,13 @@ def test_every_name_in_the_file_stands_for_something():
         assert known >= set(spec["deep"])
     for k, (name, spec) in enumerate(zip(NAMES, SPEC["sheets"])):
         lies_there = {*SPEC["regions"][spec["region"]]["deep"], *NAMES[:k]}
-        assert lies_there >= set(spec.get("beside", ())), name  # another name would be passed over
+        assert lies_there >= set(spec.get("beside", ())), name
 
 
 def test_every_key_of_a_sheet_is_read():
     read = set(re.findall(r'\b(?:spec|sheet)(?:\.get\(|\[)"(\w+)"', inspect.getsource(sheets)))
     for name, spec in zip(NAMES, SPEC["sheets"]):
-        assert read >= spec.keys(), name  # one with a typing mistake would be passed over
+        assert read >= spec.keys(), name
 
 
 def test_every_sheet_is_described_in_full():
@@ -245,8 +231,6 @@ def test_every_sheet_is_described_in_full():
         assert all(v is None or 0 <= v <= 1 for v in spec["depth"]) and min(spec["cover"]) >= 0, name
 
 
-# ------------------------------------------------------------------------------- as they are built
-
 built = pytest.mark.skipif(not (build_of("male") / "meshes.npz").exists(), reason="build the geometry first")
 
 
@@ -259,7 +243,7 @@ def _built():
 def test_the_sheets_are_built_closed_each_on_its_side():
     for s, (V, F) in zip(LAID, _built().values()):
         assert meshops.volume(V, F) > 0, s.id
-        if not s.parts:  # what the source has of the interossei is not closed everywhere
+        if not s.parts:
             assert meshops.edge_stats(F)[0] == 0, s.id
         assert V[:, 0].max() < 0 if s.paired else _mirrored(V), s.id
 
@@ -269,26 +253,24 @@ def test_every_sheet_is_as_thick_as_asked_or_as_its_least_allows():
     meshes, first = _built(), {}
     for name, spec in zip(NAMES, SPEC["sheets"]):
         sid, net = spec["structure"], spec["net"]
-        if spec.get("midline"):  # its points are no longer those of the net
+        if spec.get("midline"):
             continue
         V, own = meshes[sid][0], [2 * np.prod(s["net"]) for s in SPEC["sheets"] if s["structure"] == sid]
-        start = first.get(sid, len(V) - sum(own))  # after what the source has of the structure
+        start = first.get(sid, len(V) - sum(own))
         first[sid] = start + 2 * np.prod(net)
         outer, inner = V[start : first[sid]].reshape(2, *net, 3)
         thick, asked = np.linalg.norm(outer - inner, axis=2), sheets.thickness(spec, *net, spec.get("ring", False))
         least = np.maximum(spec.get("least", sheets.LEAST) * asked, sheets.RIM)
-        free = np.maximum(outer[..., 0], inner[..., 0]) < -0.0004  # not cut off before the midline
-        most = asked * (2 if "way" in spec else 1)  # at a slant to its way it is longer along it than thick
+        free = np.maximum(outer[..., 0], inner[..., 0]) < -0.0004
+        most = asked * (2 if "way" in spec else 1)
         assert ((least - 1e-5 < thick) & (thick < most + 1e-5))[free].all(), name
 
 
 @built
-def test_the_chewing_muscles_have_the_volumes_the_file_tells():
-    text = " ".join((CATALOG / "sheets.yaml").read_text(encoding="utf-8").replace("#", " ").split())
-    told = re.search(r"(\d+) cm³ of masseter and (\d+) cm³ of temporalis", text).groups()
-    told += re.search(r"(\d+) cm³ of medial and (\d+) cm³ of lateral pterygoid", text).groups()
-    for sid, volume in zip(("masseter", "temporalis", "medial_pterygoid", "lateral_pterygoid"), told):
-        assert meshops.volume(*_built()[sid]) * 1e6 == pytest.approx(float(volume), rel=0.05), sid
+def test_the_chewing_muscles_have_their_volumes():
+    cubic_centimetres = {"masseter": 16, "temporalis": 23, "medial_pterygoid": 8, "lateral_pterygoid": 7}
+    for sid, volume in cubic_centimetres.items():
+        assert meshops.volume(*_built()[sid]) * 1e6 == pytest.approx(volume, rel=0.05), sid
 
 
 @built
@@ -308,8 +290,7 @@ def test_the_sheets_do_not_run_through_each_other():
 @built
 @needs_source
 def test_the_sheets_keep_out_of_the_bones():
-    # share of a sheet's volume within the source's bones; more where it fills the space between two of them
-    limits = {"lateral_pterygoid": 0.015, "interossei_foot": 0.02, "depressor_septi_nasi": 0.04}  # of the last 3 mm3
+    limits = {"lateral_pterygoid": 0.015, "interossei_foot": 0.02, "depressor_septi_nasi": 0.04}
     by_id, bones = {s.id: s for s in catalog.load()}, []
     for sid in ("skull", "mandible", "upper_teeth", "lower_teeth", "foot_bones", "tibia", "fibula"):
         for part in by_id[sid].parts:

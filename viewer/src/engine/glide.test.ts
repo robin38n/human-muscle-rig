@@ -23,7 +23,7 @@ describe("what is left of a way", () => {
     expect([slope(rest, 0), slope(rest, 1 - 1e-5), slope(run, 1 - 1e-5)]).toEqual(
       [0, 0, 0].map((x) => expect.closeTo(x, 3)),
     );
-    expect(slope(run, 0)).toBeCloseTo(1, 3); // as fast as it was at first
+    expect(slope(run, 0)).toBeCloseTo(1, 3);
     for (let s = 0; s < 1; s += 0.05) expect(rest(s + 0.05)).toBeLessThan(rest(s));
   });
 });
@@ -41,7 +41,7 @@ describe("a glide between two sights", () => {
   it("turns the short way round", () => {
     const glide = new Glide(sight(0, 3, 2), sight(0, -3, 2), 0.5);
     const half = glide.at(0.25, sight(0, -3, 2)).azimuth;
-    expect(Math.cos(half)).toBeCloseTo(-1); // by the back, not by the front
+    expect(Math.cos(half)).toBeCloseTo(-1);
   });
 
   it.each([
@@ -94,7 +94,7 @@ describe("a glide between two sights", () => {
     const first = new Glide(from, to, 0.5);
     const now = first.at(0.2, to);
     const one = new Glide(now, to, 0.5, first.before(0.2, to));
-    const two = new Glide(one.at(0, to), to, 0.5, one.before(0, to)); // at once after it
+    const two = new Glide(one.at(0, to), to, 0.5, one.before(0, to));
     expect(two.at(0.05, to).span).toBeCloseTo(one.at(0.05, to).span, 4);
     expect(two.at(0.05, to).span).toBeLessThan(0.97 * now.span);
   });

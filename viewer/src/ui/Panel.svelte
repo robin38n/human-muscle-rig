@@ -32,14 +32,11 @@
     view: SlidersHorizontal,
   };
   const lang = $derived(viewer.lang);
-  // a phone has its tools in a tab, and leaves reporting a flaw to a larger screen
   const tabs = $derived(TABS.filter((tab) => tab !== (phone.on ? "debug" : "view")));
   $effect(() => {
     if (!tabs.includes(viewer.tab)) viewer.setTab("anatomy");
   });
 
-  // On a phone a tab opens its sheet and, pressed again, folds it away; the grabber at the sheet's head makes it taller
-  // or lower. A tall sheet makes room for the figure once something was chosen from it.
   function choose(tab: Tab) {
     phone.open = tab !== viewer.tab || !phone.open;
     viewer.setTab(tab);
@@ -48,7 +45,7 @@
     Object.assign(phone, sized(phone, dy));
     if (!phone.open) document.getElementById(`tab-${viewer.tab}`)?.focus();
   }
-  let from = 0; // where a finger took the grabber
+  let from = 0;
   $effect(() => {
     void [viewer.tab, viewer.highlight, viewer.figure.pose, viewer.figure.clip];
     phone.tall = false;
@@ -59,8 +56,6 @@
     classList.toggle("tall", phone.on && phone.open && phone.tall);
   });
 
-  // The arrow keys, Home and End move focus from tab to tab; Enter or Space opens the one focused, as entering Joints
-  // takes the pose over.
   function arrows(e: KeyboardEvent, tab: Tab) {
     const at = tabs.indexOf(tab);
     const keys: Record<string, number> = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 };
@@ -126,7 +121,6 @@
         onpointerup={(e) => grab(e.clientY - from)}
       ></button>
     {/if}
-    <!-- stays mounted, so the search, the open groups and the scroll position survive a visit elsewhere -->
     <div class="tab-pane" hidden={viewer.tab !== "anatomy"}>
       <AnatomyTab {viewer} />
     </div>
@@ -148,7 +142,6 @@
       {/if}
     {/key}
   </div>
-  <!-- the model's credit, short; the dialog it opens has it in full (ui/About.svelte) -->
   <footer class="panel-foot">
     <button class="link" aria-haspopup="dialog" onclick={() => (about.open = true)}>{t(lang, "creditShort")}</button>
   </footer>

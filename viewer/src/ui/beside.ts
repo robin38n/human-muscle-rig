@@ -1,4 +1,3 @@
-/** A box on the screen, as `getBoundingClientRect` gives it. */
 export interface Box {
   left: number;
   top: number;
@@ -6,17 +5,10 @@ export interface Box {
   bottom: number;
 }
 
-const GAP = 8; // from the rail
-const EDGE = 12; // kept from the stage's edges
-const PAD = 4; // the rail's padding: a flyout's top in line with the rail's edge above its button
+const GAP = 8;
+const EDGE = 12;
+const PAD = 4;
 
-/**
- * Where a flyout of the rail goes, relative to its button: beside the rail with its top in line with the button's,
- * moved up where it would pass the stage's foot and to the left (over the rail) where it would pass the stage's right
- * edge. A rail in the right half of the stage has it on its left, or on its right, over what lies beside the stage, where
- * it would lie on the figure and the page (`edge`: its right edge) has room for it. `player`: the top of what plays a clip
- * at the stage's foot, which it leaves in view where there is room.
- */
 export function placeBeside(
   button: Box,
   rail: Box,
@@ -31,7 +23,7 @@ export function placeBeside(
   const middle = (stage.left + stage.right) / 2;
   if (rail.left + rail.right > 2 * middle) {
     const before = rail.left - GAP - size.width;
-    const onFigure = before < middle + (stage.bottom - stage.top) / 7; // as far as one that stands reaches
+    const onFigure = before < middle + (stage.bottom - stage.top) / 7;
     left = onFigure && after + size.width <= edge - EDGE ? after : Math.max(stage.left + EDGE, before);
   }
   let top = button.top - PAD;
@@ -39,10 +31,6 @@ export function placeBeside(
   return { left: left - button.left, top: top - button.top };
 }
 
-/**
- * Where a menu goes in the page: under what it was asked for at, a place or the control that opens it, and all of it in
- * `room`. Where the foot of that is too near, a control has it above, and at a place it moves up.
- */
 export function placeMenu(at: Box, room: Box, { width, height }: { width: number; height: number }) {
   const inside = (v: number, size: number, from: number, to: number) => Math.max(from + 8, Math.min(v, to - size - 8));
   const under = at.bottom + 2;
@@ -53,7 +41,6 @@ export function placeMenu(at: Box, room: Box, { width, height }: { width: number
   };
 }
 
-/** Svelte action for a flyout of the rail (ui/RailMenu.svelte): placed beside it, again whenever its size changes. */
 export function beside(node: HTMLElement) {
   const button = node.parentElement!.querySelector<HTMLElement>(".rail-button")!;
   const rail = node.closest<HTMLElement>(".rail, .view-tools")!;

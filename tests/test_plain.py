@@ -1,5 +1,3 @@
-"""The head without a face (pipeline/plain.py)."""
-
 import pickle
 
 import numpy as np
@@ -11,7 +9,6 @@ from pipeline.paths import BODIES, build_of
 
 @pytest.fixture(scope="module", params=BODIES)
 def built(request):
-    """(the plain head, the model beneath) of a body."""
     paths = [build_of(request.param) / name for name in ("head.pkl", "model.pkl")]
     if not all(path.exists() for path in paths):
         pytest.skip(f"build the {request.param} model first")
@@ -38,13 +35,12 @@ def test_it_is_closed_and_its_own_mirror_image(built):
 
 
 def test_it_has_no_face(built):
-    """Nothing of it stands out as a nose, lips, brows or ears do: it is nearly convex above the jaw."""
     head, _ = built
     from scipy.spatial import ConvexHull
 
     (layer,) = head.layers.values()
     V, F = layer.V.astype(np.float64), layer.F.astype(np.int64)
-    above = V[:, 1] > V[:, 1].min() + 0.045  # where the neck behind has passed into it
+    above = V[:, 1] > V[:, 1].min() + 0.045
     V, F = meshops.compact(V, F[above[F].all(axis=1)])
     hull = ConvexHull(V).equations
-    assert (V @ hull[:, :3].T + hull[:, 3]).max(axis=1).min() > -0.004  # no more than 4 mm under its own hull
+    assert (V @ hull[:, :3].T + hull[:, 3]).max(axis=1).min() > -0.004

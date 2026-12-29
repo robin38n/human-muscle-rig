@@ -1,25 +1,14 @@
-"""The stages of `pipeline all`, each a kept result (kept.py): the build, made in a process of its own (kept.apart), so
-that its record holds what it used and nothing that ran before it, leaves the models and clips it worked out in
-build/release.pkl for the stages after it; the renders and the checks run in the process of the command, in one
-recording, so that each one's record holds all that ran there up to its end (kept.recorded). The checks outside Python
-are kept one by one (runtime.py).
-"""
-
 import pickle
 
 from . import kept, timing, trace
 from .paths import BUILD, DIST, NAME, ROOT
 
-RELEASE = BUILD / "release.pkl"  # build.Release as the build stage worked it out
-# what every build writes anew: when it was built and from which commit, and the sums that list that file
+RELEASE = BUILD / "release.pkl"
 REWRITTEN = (DIST / f"{NAME}.build.json", DIST / f"{NAME}.SHA256SUMS")
-# build/verify/*.json that the build writes
 FIXTURES = ("shots", "reference", "reference-lite", "stretch", "pulls", "holds", "motion", "baked")
 
 
 def files(*roots):
-    """Every file under these paths (relative to the repository), sorted; Python's caches and hidden files left out.
-    Listed aside: a stamp asks about what it names, the work that lists them does not read them."""
     out = []
     with trace.aside():
         for root in map(ROOT.joinpath, roots):
@@ -31,14 +20,11 @@ def files(*roots):
 
 
 def built():
-    """What the build writes: the release files but the two it writes anew every time, its fixtures and its models."""
     fixtures = [BUILD / "verify" / f"{n}.json" for n in FIXTURES]
     return [p for p in files(DIST) if p not in REWRITTEN] + fixtures + [RELEASE]
 
 
 def build(log=print):
-    """The build as it last ran while all it used stands, else anew; the build record and the sums, which name the
-    commit, are written anew either way. Returns whether it ran."""
     if kept.apart("build", "stages._build", built(), log, leave=REWRITTEN):
         return True
     from . import build as building
@@ -50,7 +36,6 @@ def build(log=print):
 
 
 def _build():
-    """In the process `build` starts: the build, and its models left for the stages after it."""
     from . import build as building
 
     release = timing.timed("build", building.run)
@@ -62,7 +47,6 @@ def _build():
 
 
 def release_stands():
-    """Whether the build that ran last stands, and with it the models and clips it left (`release`)."""
     return kept.stands("build", made=built())
 
 
@@ -70,8 +54,6 @@ _release = {}
 
 
 def release():
-    """The models and clips of the build as it last ran (build.Release), read once while the file stays as it is:
-    whoever takes them is recorded as reading it."""
     at = RELEASE.stat()
     if _release.get("sign") != (at.st_mtime_ns, at.st_size):
         with open(RELEASE, "rb") as file:
@@ -80,7 +62,7 @@ def release():
     return _release["value"]
 
 
-MADE = {  # what the stages after the build write
+MADE = {
     "render": lambda: files(BUILD / "renders" / "blender"),
     "verify": lambda: [
         BUILD / "verify" / "report.json",
@@ -91,13 +73,10 @@ MADE = {  # what the stages after the build write
 
 
 def render(log=print):
-    """The renders as Blender last drew them, while all they show stands, else anew: in a process of its own, so that
-    the checks can run beside it."""
     kept.apart("render", "stages._render", MADE["render"](), log, given=(True,))
 
 
 def _render():
-    """In the process `render` starts."""
     from . import render as rendering
 
     rendering.run(release=release())
@@ -105,11 +84,8 @@ def _render():
 
 
 def why(stage, blender):
-    """Why the stage `render` or `verify`, run with Blender or without, must run, or None while it stands."""
     return kept.why(stage, blender, made=MADE[stage]())
 
 
 def keep(stage, used, blender, lines=None):
-    """Keep the stage `render` or `verify` as it just ran in `used`, the recording of `pipeline all`, with the lines it
-    printed."""
     kept.recorded(stage, used, MADE[stage](), blender, value=lines, leave=REWRITTEN)

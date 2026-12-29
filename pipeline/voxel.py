@@ -1,9 +1,3 @@
-"""Voxel and signed-distance tools on one global lattice.
-
-All grids share the lattice `index -> world = (index + 0.5) * h`, so sub-grids of different
-structures line up and can be combined with plain array operations.
-"""
-
 from dataclasses import dataclass
 
 import numpy as np
@@ -16,8 +10,6 @@ from . import meshops, parallel
 
 @dataclass(frozen=True)
 class Grid:
-    """Axis-aligned block of the global lattice: `lo` is the index of its first voxel."""
-
     lo: tuple[int, int, int]
     shape: tuple[int, int, int]
     h: float
@@ -30,7 +22,6 @@ class Grid:
 
     @property
     def origin(self):
-        """World position of the corner of voxel (0, 0, 0)."""
         return np.asarray(self.lo, dtype=np.float64) * self.h
 
     def centers(self, axis):
@@ -40,11 +31,9 @@ class Grid:
         return (np.asarray(index, dtype=np.float64) + np.asarray(self.lo) + 0.5) * self.h
 
     def index(self, world):
-        """Continuous index coordinates of world points (voxel centres sit at integers)."""
         return np.asarray(world, dtype=np.float64) / self.h - np.asarray(self.lo) - 0.5
 
     def read(self, volume, points, outside=0):
-        """The values of `volume`, an array over this grid, in the voxels that hold world points; `outside` off it."""
         at = np.floor(np.asarray(points, dtype=np.float64) / self.h - np.asarray(self.lo)).astype(np.int64)
         held = ((at >= 0) & (at < volume.shape)).all(axis=1)
         out = np.full(len(at), outside, np.result_type(volume.dtype, np.min_scalar_type(outside)))
@@ -52,13 +41,11 @@ class Grid:
         return out
 
     def slices_in(self, outer):
-        """Slices that place this grid inside `outer` (which must contain it)."""
         off = np.subtract(self.lo, outer.lo)
         return tuple(slice(int(o), int(o + n)) for o, n in zip(off, self.shape))
 
 
 def paste(target, target_grid, block, block_grid, op=np.logical_or):
-    """Combine `block` into `target` where the two grids overlap."""
     lo = np.maximum(target_grid.lo, block_grid.lo)
     hi = np.minimum(np.add(target_grid.lo, target_grid.shape), np.add(block_grid.lo, block_grid.shape))
     if np.any(hi <= lo):
@@ -69,18 +56,12 @@ def paste(target, target_grid, block, block_grid, op=np.logical_or):
 
 
 def crop(array, array_grid, grid):
-    """Read the part of `array` that lies in `grid` (zero outside)."""
     out = np.zeros(grid.shape, dtype=array.dtype)
     paste(out, grid, array, array_grid, op=lambda a, b: b)
     return out
 
 
 def voxelize(V, F, grid, chunk=4_000_000):
-    """Solid occupancy of a closed, outward-oriented mesh by winding number along z.
-
-    Overlapping closed components count as their union. A tiny irrational offset keeps
-    column centres off triangle edges.
-    """
     P = grid.index(V)
     px, py, pz = P[:, 0] + 1.2345e-4, P[:, 1] + 2.3456e-4, P[:, 2]
     nx, ny, nz = grid.shape
@@ -114,13 +95,11 @@ def voxelize(V, F, grid, chunk=4_000_000):
         tri, ix, iy, w0, w1, w2, area2, sign = (a[hit] for a in (tri, ix, iy, w0, w1, w2, area2, sign))
         depth = (w0 * az[tri, 0] + w1 * az[tri, 1] + w2 * az[tri, 2]) / area2
         k = np.clip(np.ceil(depth), 0, nz).astype(np.int64)
-        # going up +z we enter the solid where the outward normal points down (area2 < 0)
         np.add.at(acc.reshape(-1), (ix * ny + iy) * (nz + 1) + k, (-sign).astype(np.int16))
     return np.cumsum(acc, axis=2, dtype=np.int16)[:, :, :nz] > 0
 
 
 def surface(V, F, grid):
-    """Voxels that the surface of a mesh passes through, from points sampled closer than a voxel apart."""
     P, out = grid.index(V), np.zeros(grid.shape, bool)
 
     def passed(part):
@@ -132,10 +111,8 @@ def surface(V, F, grid):
 
 
 def sdf(occ, h, smooth=0.8, reach=np.inf, depth=np.inf):
-    """Signed distance (positive outside) from an occupancy grid, lightly smoothed. Voxels further than `reach` voxels
-    outside or `depth` inside count as just beyond that."""
     d, inside = distance(occ, reach), distance(~occ, depth)
-    for side, last in ((d, reach + 1), (inside, depth + 1)):  # over themselves: of a body each takes 1.5 GB
+    for side, last in ((d, reach + 1), (inside, depth + 1)):
         np.minimum(side, last, out=side)
         side -= 0.5
     np.negative(inside, out=d, where=occ)
@@ -147,13 +124,10 @@ def sdf(occ, h, smooth=0.8, reach=np.inf, depth=np.inf):
 
 
 def felt(sigma):
-    """Voxels off a solid from which on its distance (`sdf`) has no part in where the field smoothed by `sigma` comes
-    to nothing: the filter reaches four sigma each way, and its surface keeps close to the solid's."""
     return 10 * sigma + 4
 
 
 def mesh(field, grid, level=0.0):
-    """Closed triangle mesh of the `level` surface of a signed-distance field."""
     if field.min() >= level or field.max() <= level:
         return np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64)
     V, F, _, _ = measure.marching_cubes(field, level=level, gradient_direction="ascent")
@@ -170,17 +144,10 @@ def ball(radius_vox):
     return x * x + y * y + z * z <= radius_vox * radius_vox
 
 
-# ------------------------------------------------------------------------------------------------- distances
-#
-# What scipy.ndimage gives, to the last bit, for lattices of up to a hundred million voxels: in threads, each over a
-# plane that stays in its core's cache, and no further than asked for.
-
-
-BLOCK = 1 << 18  # voxels whose distances are worked out at once: in arrays that are written over, few calls count more
+BLOCK = 1 << 18
 
 
 def _nearer(line, best, reach):
-    """`best` lowered to the least of what `line` holds k places further on along its first axis and k squared more."""
     n, room = len(line), np.empty_like(line)
     for k in range(1, int(min(n - 1, reach)) + 1):
         more = np.float32(k * k)
@@ -191,11 +158,6 @@ def _nearer(line, best, reach):
 
 
 def _squares(solid, reach):
-    """The square of the distance in voxels from every voxel to the nearest one of `solid`, a whole number: exact up
-    to `reach` voxels, and beyond them more than `reach` squared.
-
-    The square is a sum over the axes, so that they are taken one by one: along z by the nearest voxel before and
-    after, then along x and along y by `_nearer`."""
     out = np.empty(solid.shape, np.float32)
     z, none = np.arange(solid.shape[2], dtype=np.float32), np.float32(np.inf)
 
@@ -220,12 +182,10 @@ def _squares(solid, reach):
 
 
 def _planes(count, size):
-    """Runs of `count` planes of so many voxels, each run as many as a thread works out at once."""
     return parallel.runs(count, max(BLOCK // max(size, 1), 1))
 
 
 def _each(fn, count):
-    """`fn(k)` for every plane k of so many, in threads that take a run of them at a time."""
 
     def some(part):
         for k in range(part.start, part.stop):
@@ -235,8 +195,6 @@ def _each(fn, count):
 
 
 def distance(solid, reach=np.inf):
-    """Distance in voxels from every voxel to the nearest one of `solid`, as ndimage.distance_transform_edt(~solid)
-    gives it; past `reach` voxels only that it is more."""
     found = _squares(solid, reach)
     out = np.empty(found.shape)
 
@@ -248,38 +206,31 @@ def distance(solid, reach=np.inf):
 
 
 def within(solid, radius, h):
-    """The voxels at most `radius` metres from the nearest one of `solid`, on a lattice of `h` metres:
-    ndimage.distance_transform_edt(~solid) * h <= radius."""
     most = int((radius / h) ** 2) + 2
     counts = np.sqrt(np.arange(most + 1, dtype=float)) * h <= radius
-    most = np.flatnonzero(counts)[-1]  # the largest square that lies within, by the same rounding
+    most = np.flatnonzero(counts)[-1]
     return _squares(solid, np.ceil(np.sqrt(most))) <= most
 
 
 class Nearest:
-    """The nearest voxel of a solid to single voxels of its lattice, as the indices of
-    ndimage.distance_transform_edt(~solid) name it: of several as near the first by z, then by y, then by x."""
-
     def __init__(self, solid):
         self.solid = solid
-        rim = np.argwhere(solid & grown(~solid))  # on which the nearest one lies
+        rim = np.argwhere(solid & grown(~solid))
         self.rim = rim[np.lexsort(rim.T)]
         self.tree = cKDTree(self.rim)
 
     def __call__(self, index):
-        """The nearest voxels (n, 3) to the voxels `index` (n, 3); one of the solid is its own."""
         out, many = np.array(index), 8
         todo = np.flatnonzero(~self.solid[tuple(out.T)])
         while len(todo):
             far, near = self.tree.query(index[todo], k=many, workers=parallel.cores() if len(todo) > 10_000 else 1)
-            alike = far == far[:, :1]  # square roots of whole numbers
+            alike = far == far[:, :1]
             out[todo] = self.rim[np.where(alike, near, len(self.rim)).min(axis=1)]
-            todo, many = todo[alike[:, -1]], 4 * many  # there may be more of them
+            todo, many = todo[alike[:, -1]], 4 * many
         return out
 
 
 def grown(solid, steps=1):
-    """A solid with the voxels next to it, so many times over: ndimage.binary_dilation."""
     for _ in range(steps):
         out = solid.copy()
         for axis in range(3):
@@ -291,7 +242,6 @@ def grown(solid, steps=1):
 
 
 def opened(solid, ball):
-    """What of a solid a ball (`ball`) that stays within it reaches: ndimage.binary_opening."""
     size = np.array(ball.shape) // 2
     steps = [tuple(at) for at in np.argwhere(ball) - size]
 
@@ -303,15 +253,13 @@ def opened(solid, ball):
             met(out[into], source[of], out=out[into])
         return out
 
-    room = np.zeros(np.add(solid.shape, 2 * size), bool)  # beyond its lattice there is none of it
+    room = np.zeros(np.add(solid.shape, 2 * size), bool)
     room[tuple(slice(s, -s or None) for s in size)] = solid
     held = moved(room, room.copy(), np.logical_and)
     return moved(held, np.zeros_like(held), np.logical_or)[tuple(slice(s, -s or None) for s in size)]
 
 
 def filled(solid, levels=True):
-    """`solid` with its holes filled, what is cut off from the lattice's rim, as ndimage.binary_fill_holes finds them:
-    those of every level (its second axis) by itself, or without `levels` those of the whole."""
     if not levels:
         free, count = ndimage.label(~solid)
         faces = [np.unique(np.moveaxis(free, axis, 0)[[0, -1]]) for axis in range(3)]
@@ -334,7 +282,6 @@ def filled(solid, levels=True):
 
 
 def smoothed(field, sigma, mode="reflect"):
-    """ndimage.gaussian_filter of a field, axis by axis in slabs."""
     out = np.empty_like(field)
     for axis in range(3):
         across = 1 if axis == 0 else 0

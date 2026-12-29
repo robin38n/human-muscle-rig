@@ -21,7 +21,6 @@ const ACROSS: Record<Preset, Preset> = {
   top: "bottom",
   bottom: "top",
 };
-// where the sides lie in the model's files (docs/INTEGRATION.md)
 const WAYS: Record<Preset, [number, number, number]> = {
   left: [1, 0, 0],
   right: [-1, 0, 0],
@@ -31,7 +30,6 @@ const WAYS: Record<Preset, [number, number, number]> = {
   back: [0, 0, -1],
 };
 
-// a camera two metres off that looks at the middle, turned as the view turns its own (engine/view.ts)
 function cameraAt({ azimuth, elevation }: Side): THREE.Camera {
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 4);
   camera.position.setFromSphericalCoords(2, Math.PI / 2 - elevation, azimuth);
@@ -47,10 +45,9 @@ describe("the model's axes", () => {
         const { x, y, z } = new THREE.Vector3(...WAYS[end.side]).project(cameraAt(side));
         expect(end.x).toBeCloseTo(x * REACH);
         expect(end.y).toBeCloseTo(-y * REACH);
-        expect(end.near).toBeCloseTo(-2 * z); // the picture is four metres deep, the middle half way
+        expect(end.near).toBeCloseTo(-2 * z);
       }
     }
-    // from the front the figure's left is on the right of the picture, and its head up
     expect(seen("left", FRONT)).toMatchObject({ axis: "x", way: 1, x: REACH });
     expect(seen("top", FRONT)).toMatchObject({ axis: "y", way: 1, y: -REACH });
     expect(seen("front", FRONT)).toMatchObject({ axis: "z", way: 1, near: 1 });
@@ -66,7 +63,7 @@ describe("the model's axes", () => {
       else expect(away).toBeGreaterThan(0);
     }
     expect(seen("back", at(15, 5)).away).toBe(1);
-    expect(seen("right", at(10, 0)).away).toBeCloseTo(0.5, 1); // on its way from one tone to the other
+    expect(seen("right", at(10, 0)).away).toBeCloseTo(0.5, 1);
   });
 
   it("lead from every knob to its side, as its key does", () => {
@@ -87,7 +84,7 @@ describe("the model's axes", () => {
       expect(pressed(front, from(side)).elevation).toBeCloseTo(PRESETS[ACROSS[side]].elevation);
       if (!PRESETS[side].elevation) expect(pressed(front, from(side))).toEqual(PRESETS[ACROSS[side]]);
     }
-    expect(pressed(seen("front", at(3, 0)), at(3, 0))).toEqual(PRESETS.front); // almost there: straight first
+    expect(pressed(seen("front", at(3, 0)), at(3, 0))).toEqual(PRESETS.front);
   });
 
   it("keep the picture the way up it is from straight above and below, to the nearest quarter", () => {
@@ -97,7 +94,7 @@ describe("the model's axes", () => {
   });
 
   it("give a press to the front one of the knobs within reach, and none beside them", () => {
-    const side = at(180, 12); // the back points at the viewer, just below the front behind it
+    const side = at(180, 12);
     const [front, back] = [seen("front", side), seen("back", side)];
     const between = { x: 0, y: (front.y + back.y) / 2 };
     expect(endAt(endsFrom(side), { ...between, room: 18 })?.side).toBe("back");

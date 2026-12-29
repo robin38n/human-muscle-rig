@@ -35,7 +35,6 @@ describe("the picker", () => {
     const seen: THREE.Camera[] = [];
     const renderer = {
       getClearAlpha: () => 1,
-      // of cell 1 two pixels in the first picture and one in the last, one of cell 3 there too, and none of any in the second
       readRenderTargetPixels: (
         ...[, , , width, height, into]: [unknown, unknown, unknown, number, number, Uint8Array]
       ) => {

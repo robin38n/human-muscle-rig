@@ -1,16 +1,9 @@
-# The pike push-up (ADR 27; see poses.yaml and clips.yaml for how poses and clips are written): on the hands and the balls
-# of the feet with the hips high, the arms straight and in line with the trunk; the elbows bend back until the crown comes
-# down in front of the hands, just over the floor, and the arms push up again.
-#
-# The palms lie on the floor and the balls are pinned where the first key puts them (ADR 37); the arms reach (`reach`) their
-# palms in every frame. The angles with decimals are fitted to that over the frames of the clip.
-
 poses:
-  pike:                             # the arms straight, the heels raised
+  pike:
     public: true
     base: flat_hand
     hold: {flat_palm: floor, ball: floor}
-    reach: [upper_arm]              # the arms bend to the held palms
+    reach: [upper_arm]
     root: {flexion: 129.6}
     pelvis: {flexion: -0.3}
     spine: {flexion: [0.1, 0.2, 0.4, 0.7, 1]}
@@ -36,7 +29,7 @@ poses:
     thigh: {flexion: 101.6, abduction: -0.7, rotation: -13}
     foot: {dorsiflexion: -5.8, inversion: 6.6}
     toes: {extension: 43}
-  pike_bottom:                      # the head in front of the hands
+  pike_bottom:
     base: flat_hand
     root: {flexion: 143.7}
     spine: {flexion: 0.5}

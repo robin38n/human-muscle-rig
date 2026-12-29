@@ -5,7 +5,6 @@
   import type { Viewer } from "../state.svelte";
   import Seg from "./Seg.svelte";
 
-  // What surrounds the figure: the floor and the background.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
 </script>

@@ -28,7 +28,6 @@ def test_glb_round_trip(tmp_path):
     assert np.allclose(inverse_bind[2, 3, :3], -m.skeleton.positions[2])
     animation = gltf["animations"][0]
     assert animation["name"] == "bend"
-    # every joint is keyed, plus the root translation
     assert len(animation["channels"]) == len(m.skeleton.names) + 1
     assert "BodyParts3D" in gltf["asset"]["extras"]["attribution"]
 
@@ -40,7 +39,7 @@ def test_glb_takes_16_bit_indices_below_65536_vertices(tmp_path, monkeypatch):
     indices = gltf["meshes"][0]["primitives"][0]["indices"]
     assert gltf["accessors"][indices]["componentType"] == export_glb.USHORT
     assert (accessor(indices).reshape(-1, 3) == m.layers["muscles"].F).all()
-    monkeypatch.setattr(export_glb, "SHORT_INDICES", len(m.layers["muscles"].V))  # one vertex too many
+    monkeypatch.setattr(export_glb, "SHORT_INDICES", len(m.layers["muscles"].V))
     export_glb.write(tmp_path / "long.glb", m, [], INFO)
     gltf, accessor = verify.read_glb(tmp_path / "long.glb")
     indices = gltf["meshes"][0]["primitives"][0]["indices"]
@@ -74,7 +73,7 @@ def test_usdz_structure_and_timeline(tmp_path):
     clip = tiny_clip(m)
     path = tmp_path / "model.usdz"
     _, starts = export_usd.write(str(path), m, [clip], INFO)
-    assert starts == [2]  # frame 0 is the rest pose, then one empty frame
+    assert starts == [2]
     stage = Usd.Stage.Open(str(path))
     assert UsdGeom.GetStageUpAxis(stage) == "Y" and stage.GetTimeCodesPerSecond() == 30
     assert stage.GetEndTimeCode() == 2 + len(clip["times"]) - 1
@@ -83,7 +82,7 @@ def test_usdz_structure_and_timeline(tmp_path):
     mesh = UsdGeom.Mesh(stage.GetPrimAtPath("/Figure/Rig/Muscles"))
     assert np.allclose(np.array(mesh.GetPointsAttr().Get()), m.layers["muscles"].V)
     st = np.array(UsdGeom.PrimvarsAPI(mesh.GetPrim()).GetPrimvar("st").Get())
-    assert np.allclose(st[:, 1], 1 - m.layers["muscles"].UV[:, 1])  # v is flipped for USD
+    assert np.allclose(st[:, 1], 1 - m.layers["muscles"].UV[:, 1])
     animation = UsdSkel.Animation(stage.GetPrimAtPath("/Figure/Rig/Skel/Clips"))
     rest = animation.GetRotationsAttr().Get(0)
     assert np.isclose(rest[1].GetReal(), 1.0)
@@ -127,20 +126,20 @@ def test_setup_files_have_the_material_of_each_surface_by_its_name(tmp_path):
     export_glb.write_static(tmp_path / "s.glb", "s", meshes, LOOKS, INFO)
     export_usd.write_static(str(tmp_path / "s.usdz"), "s", meshes, LOOKS, INFO)
     gltf, accessor = verify.read_glb(tmp_path / "s.glb")
-    assert [m["name"] for m in gltf["materials"]] == ["steel", "wood", "wood_deep"]  # those it uses
+    assert [m["name"] for m in gltf["materials"]] == ["steel", "wood", "wood_deep"]
     for listed in gltf["materials"]:
         look, pbr = LOOKS[listed["name"]], listed["pbrMetallicRoughness"]
         assert np.allclose(pbr["baseColorFactor"], [*export_glb.linear(look["color"]), 1.0], atol=1e-6)
         assert (pbr["metallicFactor"], pbr["roughnessFactor"]) == (look["metalness"], look["roughness"])
     drawn = [[p["material"] for p in mesh["primitives"]] for mesh in gltf["meshes"]]
-    assert drawn == [[0], [1, 2]] and "mesh" not in gltf["nodes"][3]  # the mark: a node with nothing under it
+    assert drawn == [[0], [1, 2]] and "mesh" not in gltf["nodes"][3]
     stage = Usd.Stage.Open(str(tmp_path / "s.usdz"))
     bound = lambda prim: UsdShade.MaterialBindingAPI(prim).GetDirectBinding().GetMaterialPath().name  # noqa: E731
     assert bound(stage.GetPrimAtPath("/Setup/bar")) == "steel" and stage.GetPrimAtPath("/Setup/mark")
     subsets = UsdGeom.Subset.GetAllGeomSubsets(UsdGeom.Mesh(stage.GetPrimAtPath("/Setup/box")))
     assert [bound(s.GetPrim()) for s in subsets] == ["wood", "wood_deep"]
     family = UsdShade.MaterialBindingAPI(stage.GetPrimAtPath("/Setup/box")).GetMaterialBindSubsetsFamilyType()
-    assert family == UsdGeom.Tokens.partition  # else usdchecker refuses the file
+    assert family == UsdGeom.Tokens.partition
     faces = [len(accessor(p["indices"])) // 3 for p in gltf["meshes"][1]["primitives"]]
     assert [len(s.GetIndicesAttr().Get()) for s in subsets] == faces
 
@@ -156,7 +155,7 @@ def test_setup_glb_has_a_node_for_each_prop_in_the_plain_colour(tmp_path):
     assert np.allclose(positions.max(0) - positions.min(0), 2 * bar.half)
     color = gltf["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"]
     assert np.allclose(color, [*export_glb.linear((72, 76, 84)), 1.0], atol=1e-6)
-    assert 0.05 < color[0] < 0.07  # sRGB 72 is about 0.065 in linear light
+    assert 0.05 < color[0] < 0.07
     assert "BodyParts3D" in gltf["asset"]["extras"]["attribution"]
     export_glb.write_static(tmp_path / "again.glb", "rack", meshes, LOOKS, INFO)
     assert path.read_bytes() == (tmp_path / "again.glb").read_bytes()
@@ -187,7 +186,7 @@ def test_a_usdz_without_animation_is_the_one_with_it_less_its_timeline(tmp_path)
     stage = Usd.Stage.Open(str(without))
     assert not [p for p in stage.TraverseAll() if p.IsA(UsdSkel.Animation)]
     skeleton = UsdSkel.Skeleton(stage.GetPrimAtPath("/Figure/Rig/Skel"))
-    assert len(skeleton.GetRestTransformsAttr().Get()) == 3  # the rest pose is the skeleton's own
+    assert len(skeleton.GetRestTransformsAttr().Get()) == 3
     assert stage.GetStartTimeCode() == stage.GetEndTimeCode() == 0
     assert (tmp_path / "without.usdz").stat().st_size < (tmp_path / "with.usdz").stat().st_size
 
@@ -200,7 +199,7 @@ def test_a_usdz_without_animation_does_not_change_when_a_clip_does(tmp_path):
         export_usd.write(str(tmp_path / name), m, clips, INFO, animated=False)
     assert (tmp_path / "none.usdz").read_bytes() == (tmp_path / "one.usdz").read_bytes()
     assert (tmp_path / "none.usdz").read_bytes() == (tmp_path / "other.usdz").read_bytes()
-    export_usd.write(str(tmp_path / "a.usdz"), m, [clip], INFO)  # with the timeline, a clip does show
+    export_usd.write(str(tmp_path / "a.usdz"), m, [clip], INFO)
     export_usd.write(str(tmp_path / "b.usdz"), m, [other], INFO)
     assert (tmp_path / "a.usdz").read_bytes() != (tmp_path / "b.usdz").read_bytes()
 
@@ -225,4 +224,4 @@ def test_the_comparison_of_the_two_usdz_files_finds_what_differs_besides_the_tim
     assert release_files.usd_differences(tmp_path / "with.usdz", tmp_path / "sided.usdz")[0]
     export_usd.write(str(tmp_path / "animated.usdz"), m, [tiny_clip(m)], INFO)
     problems, _, _ = release_files.usd_differences(tmp_path / "with.usdz", tmp_path / "animated.usdz")
-    assert any("animation" in p for p in problems)  # a file that still holds the timeline is not one without it
+    assert any("animation" in p for p in problems)

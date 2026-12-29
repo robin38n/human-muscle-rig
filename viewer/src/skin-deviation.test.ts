@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-// The measure of the skinning check (tools/skin-deviation.mjs): a compressed file's rigid shift apart from what is left.
 const { measure, measureFrame, passes } = await import(new URL("../../tools/skin-deviation.mjs", import.meta.url).href);
 
-const TOLERANCE = 0.0005; // metres, the skin's own
+const TOLERANCE = 0.0005;
 const mm = (v: number) => v / 1000;
 type Vec = [number, number, number];
 
-// a made-up skinned figure: its reference points on a grid, and the skinned ones moved by `move(i)`
 const reference: Vec[] = Array.from({ length: 200 }, (_, i) => [(i % 10) * 0.1, Math.floor(i / 10) * 0.05, 1.5]);
 const skinned = (move: (i: number) => Vec): Vec[] =>
   reference.map((p, i) => {
@@ -62,7 +60,6 @@ describe("the skinning check of a compressed file", () => {
       expect(m.left).toBeCloseTo(mm(0.6), 9);
       expect(passes(m, TOLERANCE, true)).toBe(false);
     }
-    // each layer alone passes, as a shift
     for (const l of layers) expect(passes(measure(l.reference, l.got, true), TOLERANCE, true)).toBe(true);
   });
 

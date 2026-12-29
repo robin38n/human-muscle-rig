@@ -4,8 +4,6 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
-// What the shot tool removes from the folder it renders into, and the library a viewer takes along
-// (tools/viewer-assets.mjs, used by tools/viewer-shots.mjs and `pnpm viewer:build`).
 const { bakedBeside, bakedOn, flatOf, libraryFolders, pruneShots, servedFiles } = await import(
   new URL("../../tools/viewer-assets.mjs", import.meta.url).href
 );
@@ -50,7 +48,6 @@ describe("what the viewer loads of a body", () => {
 describe("what the page asks for before its script", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const script = [...html.matchAll(/<script>([^]*?)<\/script>/g)].map(([, code]) => code).join("\n");
-  // the page's own scripts run as at a visit, with what the last one stored and the page's query
   const asked = (stored: Record<string, string> = {}, search = "") => {
     const window: { ahead?: Record<string, Promise<string>> } = {};
     const document = { documentElement: { dataset: {}, classList: { add() {} } } };
@@ -136,7 +133,7 @@ describe("the library of a viewer to put online", () => {
     for (const name of ["pull_up.json.deflate", "dip.json.deflate", "notes.txt"]) {
       writeFileSync(join(folder, "bars", name), "");
     }
-    expect(bakedBeside(folder, "bars.json", "key")).toEqual([]); // baked on nobody knows what
+    expect(bakedBeside(folder, "bars.json", "key")).toEqual([]);
     writeFileSync(join(folder, "skeleton.sha256"), "key\n");
     expect(bakedBeside(folder, "bars.json", "key")).toEqual(["dip", "pull_up"]);
     expect(bakedBeside(folder, "bars.json", "another")).toEqual([]);
@@ -148,16 +145,16 @@ describe("the folder of the shots", () => {
   it("loses only the pictures of shots no longer listed that the tool stamped", () => {
     const stamp = "0123456789abcdef".repeat(4);
     const files = {
-      "kept.png": "png", // a shot still listed
+      "kept.png": "png",
       "kept.key": stamp,
-      "gone.png": "png", // a shot no longer listed
+      "gone.png": "png",
       "gone.key": stamp,
-      "photo.png": "png", // no stamp beside it: not the tool's
-      "talk.png": "png", // beside a .key that is no stamp
+      "photo.png": "png",
+      "talk.png": "png",
       "talk.key": "a file of another kind",
     };
     for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
-    mkdirSync(join(dir, "slides.key")); // a folder, as a presentation can be
+    mkdirSync(join(dir, "slides.key"));
     pruneShots(dir, new Set(["kept"]));
     expect(readdirSync(dir).sort()).toEqual([
       "kept.key",

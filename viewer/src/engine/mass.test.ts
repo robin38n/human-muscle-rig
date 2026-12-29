@@ -4,8 +4,6 @@ import { meta } from "./built";
 import { GUIDE_LAYER, centreOfMass, createGuide, guideTop, segmentsOf } from "./mass";
 import { Rig, fromRotations } from "./rig";
 
-// Metres from pipeline.masses.Mass(skeleton).centre(pose.world_matrices(skeleton, q)) using the placed rotations.
-// Add the file's translation separately so a refitted grip or floor contact can move the figure as a whole.
 const PIPELINE = {
   rest: [0, 0.873519, 0.079438],
   chin_up_hang: [0, 0.944718, 0.019757],
@@ -33,7 +31,7 @@ describe.skipIf(!meta)("the centre of mass", () => {
   it("weighs the sixteen segments of the metadata, whose shares make one", () => {
     expect(segments).toHaveLength(16);
     expect(segments.reduce((sum, s) => sum + s.share, 0)).toBeCloseTo(1, 5);
-    expect(centreOfMass([], worldOf("rest")).toArray()).toEqual([0, 0, 0]); // no masses: nothing to show
+    expect(centreOfMass([], worldOf("rest")).toArray()).toEqual([0, 0, 0]);
   });
 
   it("puts the line's end over the highest joint", () => {
@@ -48,7 +46,7 @@ describe("the guide", () => {
   it("is a mark, a foot, and a line with a halo, on a layer that picking does not see", () => {
     const { group } = createGuide();
     expect(group.children.map((c) => c.name).sort()).toEqual(["foot", "halo", "line", "mark"]);
-    const picking = new THREE.PerspectiveCamera(); // sees the first layer only, as the view's camera does between frames
+    const picking = new THREE.PerspectiveCamera();
     const drawing = new THREE.PerspectiveCamera();
     drawing.layers.enable(GUIDE_LAYER);
     for (const part of group.children) {
@@ -65,7 +63,7 @@ describe("the guide", () => {
     expect(at("foot").position.toArray()).toEqual([0.1, 0, -0.3]);
     for (const name of ["line", "halo"]) {
       expect(at(name).position.toArray()).toEqual([0.1, 0, -0.3]);
-      expect(at(name).scale.y).toBe(2.1); // the unit line stretched up to the end
+      expect(at(name).scale.y).toBe(2.1);
     }
   });
 

@@ -8,13 +8,11 @@ import { Rig, fromRotations } from "./rig";
 import { ringsOf } from "./rings";
 import { Stretch } from "./stretch";
 
-// On the examples of the built model, as an app mirrors them (docs/integration/poses.md, "The other side").
 describe.skipIf(!meta)("the mirror image of a pose", () => {
   if (!meta) return;
   const m = meta;
   const mirror = new Mirror(m);
   const rig = new Rig(m);
-  // each moved aside, which no example is
   const poses = Object.entries(m.poses).map(
     ([
       name,

@@ -4,18 +4,15 @@
   import Dialog from "./Dialog.svelte";
   import { about } from "./shared.svelte";
 
-  // The model's credit and licence in full, as the metadata words it (docs/INTEGRATION.md "Attribution"), opened by
-  // the credit at the panel's foot.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const meta = $derived(viewer.figure.meta);
-  // the credit's addresses as links
   const parts = $derived(
     meta.attribution.split(/(https?:\/\/[^\s)]+)/).map((text, i) => ({ text, url: i % 2 === 1 ? text : null })),
   );
-  const notice = $derived(meta.files.notice ? `./model/${meta.files.notice}` : null); // where viewer-assets copies it
+  const notice = $derived(meta.files.notice ? `./model/${meta.files.notice}` : null);
   const SOURCE = "https://github.com/robin38n/human-muscle-rig";
-  const away = { target: "_blank", rel: "noreferrer" }; // links open beside the viewer
+  const away = { target: "_blank", rel: "noreferrer" };
 </script>
 
 <Dialog {lang} of={about} kind="about">

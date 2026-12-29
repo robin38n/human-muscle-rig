@@ -1,5 +1,3 @@
-// Small dense algebra of the holds, the limbs that reach, the fitting of angles and the lines of the muscles: vectors,
-// 3×3 matrices, least squares by singular values (as the pipeline takes it) and a plain elimination.
 import * as THREE from "three";
 import type { Vec3 } from "./meta";
 
@@ -9,14 +7,13 @@ export const cross = (a: Vec3, b: Vec3): Vec3 => [
   a[2] * b[0] - a[0] * b[2],
   a[0] * b[1] - a[1] * b[0],
 ];
-/** a + t b */
 export const plus = (a: Vec3, b: Vec3, t = 1): Vec3 => [a[0] + t * b[0], a[1] + t * b[1], a[2] + t * b[2]];
 export const times = (a: Vec3, t: number): Vec3 => [a[0] * t, a[1] * t, a[2] * t];
 
-export type M3 = number[]; // 3×3, row by row
+export type M3 = number[];
 
-export const RCOND = 1e-9; // relative cut-off of the pseudo-inverses, as the pipeline's
-const STEP_CUT = 1e-6; // and of a limb's step: by the metadata's rounded axes a turn that moves nothing held has 6e-9
+export const RCOND = 1e-9;
+const STEP_CUT = 1e-6;
 
 export const EYE: M3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 export const ZERO: M3 = [0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -36,10 +33,8 @@ export function apply(a: M3, v: THREE.Vector3): THREE.Vector3 {
   return v.set(a[0] * x + a[1] * y + a[2] * z, a[3] * x + a[4] * y + a[5] * z, a[6] * x + a[7] * y + a[8] * z);
 }
 
-/** The matrix C with C w = w × d. */
 export const crossing = (d: THREE.Vector3): M3 => [0, d.z, -d.y, -d.z, 0, d.x, d.y, -d.x, 0];
 
-/** Pseudo-inverse of a symmetric 3×3 matrix: eigenvalues under RCOND times the largest count as zero. */
 export function pinvSym(a: M3): M3 {
   const { values, vectors } = eigenSym(a);
   const cut = RCOND * Math.max(...values.map(Math.abs));
@@ -51,14 +46,13 @@ export function pinvSym(a: M3): M3 {
   return out;
 }
 
-// Eigenvalues and unit eigenvectors of a symmetric 3×3 matrix (cyclic Jacobi).
 function eigenSym(m: M3) {
   const a = rows(m);
   const v = [
     [1, 0, 0],
     [0, 1, 0],
     [0, 0, 1],
-  ]; // v[r][k]: component r of eigenvector k
+  ];
   for (let sweep = 0; sweep < 50; sweep++) {
     if (a[0][1] === 0 && a[0][2] === 0 && a[1][2] === 0) break;
     for (const [p, q] of [
@@ -92,11 +86,6 @@ function eigenSym(m: M3) {
   return { values: [a[0][0], a[1][1], a[2][2]], vectors: [0, 1, 2].map((k) => v.map((row) => row[k])) };
 }
 
-/**
- * The step that meets J step = -r by least squares and goes the rest of the way `toward`, within low..high: an
- * angle the step would take past a bound is set to it and the others step again. `svd` keeps the decompositions of
- * J's columns for the halvings of one step, which change only the right-hand side.
- */
 export function boundedStep(
   J: number[][],
   r: number[],
@@ -134,18 +123,13 @@ export function boundedStep(
   }
 }
 
-/**
- * Least-squares solution of J x = r with the smallest norm, J given as rows of three: singular values
- * under `cut` times the largest count as zero (one-sided Jacobi, accurate for the small ones).
- */
 export function lstsq(J: number[][], r: number[], cut = RCOND): number[] {
   return solved(decompose(J, 3), r, cut);
 }
 
-/** J's columns turned orthogonal (one-sided Jacobi) with the turns, which `solved` takes for any right-hand side. */
 export interface Decomposition {
   cols: Float64Array[];
-  v: Float64Array[]; // v[k]: column k of V
+  v: Float64Array[];
   sizes: number[];
 }
 
@@ -157,8 +141,6 @@ export function decompose(J: number[][], n: number): Decomposition {
     column[k] = 1;
     return column;
   });
-  // a column this much smaller than the whole is noise (squares near underflow): its pairs never meet the test
-  // below, turning it changes no other column, and the cut drops it at the end
   const negligible = cols.reduce((s, c) => s + dotOf(c, c), 0) * 1e-200;
   for (let sweep = 0; sweep < 60; sweep++) {
     let rotated = false;
@@ -190,7 +172,6 @@ export function decompose(J: number[][], n: number): Decomposition {
   return { cols, v, sizes };
 }
 
-// columns a and b turned by the angle of cosine c and sine s
 function rotatePair(a: Float64Array, b: Float64Array, c: number, s: number) {
   for (let i = 0; i < a.length; i++) {
     const x = a[i];
@@ -218,7 +199,6 @@ function solved({ cols, v, sizes }: Decomposition, r: number[], rcond = RCOND): 
   return x;
 }
 
-/** Solve A x = b for a small dense system (Gaussian elimination with partial pivoting). */
 export function solveLinear(A: number[][], b: number[]): number[] {
   const n = b.length;
   const M = A.map((row, i) => [...row, b[i]]);

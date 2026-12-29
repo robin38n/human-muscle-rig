@@ -1,8 +1,3 @@
-"""One closed surface that is its own mirror image, from a solid on the right half of the lattice: what the lighter
-model (lite.py) and the head without a face (plain.py) are made of. Solids filled, their surface, its decimation on both
-sides alike and the repair of what that folds.
-"""
-
 import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
@@ -10,13 +5,12 @@ from skimage import measure
 
 from . import lattice, meshops, voxel
 
-RELAX = 6  # rounds of relaxing the notches that decimation folds into narrow grooves
-SMOOTH = 0.8  # Gaussian sigma in voxels of the surface's distance field, as the geometry stage
-PAD = 16  # mirrored slices beyond the midline, so the smoothing sees the left side
+RELAX = 6
+SMOOTH = 0.8
+PAD = 16
 
 
 def fill_holes(occ):
-    """Fill what the solid encloses; open to the midline counts as enclosed, since the left side closes it."""
     padded = np.pad(occ, ((0, 1), (0, 0), (0, 0)), constant_values=True)
     labels, _ = ndimage.label(~padded)
     border = np.unique(np.concatenate([labels[0].ravel(), labels[:, [0, -1]].ravel(), labels[:, :, [0, -1]].ravel()]))
@@ -34,7 +28,6 @@ def largest(occ):
 
 
 def surface(grid, occ, smoothing, log=print):
-    """Closed triangle mesh of the solid at the lattice's resolution, both body sides."""
     h = grid.h
     padded = np.concatenate([occ, occ[::-1][:PAD]], axis=0)
     far = voxel.felt(max([SMOOTH, *(sigma for *_, sigma in smoothing)]))
@@ -48,12 +41,10 @@ def surface(grid, occ, smoothing, log=print):
         if stop > block[0].stop:
             w[weight.shape[0] :] = weight[::-1][:PAD]
         strong = voxel.smoothed(field[wide], sigma, "nearest")
-        # stronger smoothing thins the solid, so its surface is taken a little further out (geometry stage)
         strong -= (sigma - SMOOTH) * h * 0.35
         smooth[wide] = (1 - w) * smooth[wide] + w * strong
     del field
     g = voxel.Grid(grid.lo, padded.shape, h)
-    # a lattice point right on the surface would give the triangles round it vertices that the welding merges
     level, tiny = lattice.SURFACE_OFFSET, 0.01 * h
     near = np.abs(smooth - level) < tiny
     smooth[near] = level + np.where(smooth[near] < level, -tiny, tiny)
@@ -73,16 +64,12 @@ def surface(grid, occ, smoothing, log=print):
 
 
 def collapse(V, F, ratio, part):
-    """Quadric decimation to a share of the triangles that collapses only edges within `part` (of the vertices) and
-    treats the two body sides alike."""
-    from . import blender_ops  # here, not above: Blender loads only where meshes are simplified
+    from . import blender_ops
 
     return blender_ops.collapsed(V, F, ratio, part)
 
 
 def _unpinned(V, F, apart=0.0002):
-    """The surface without edges that more than two faces share, where a collapse let two folds of it meet: at every
-    such edge the two faces round one piece of the solid get a middle of their own, drawn `apart` metres into it."""
     for _ in range(20):
         E = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
         edges, which, count = np.unique(np.sort(E, axis=1), axis=0, return_inverse=True, return_counts=True)
@@ -93,7 +80,7 @@ def _unpinned(V, F, apart=0.0002):
         for e in np.flatnonzero(count > 2):
             a, b = edges[e]
             faces, corner = np.nonzero(which == e)
-            if changed[faces].any():  # a face lies at two such edges: the other one in the next round
+            if changed[faces].any():
                 continue
             changed[faces] = True
             middle, axis = (V[a] + V[b]) / 2, (V[b] - V[a]) / np.linalg.norm(V[b] - V[a])
@@ -101,9 +88,9 @@ def _unpinned(V, F, apart=0.0002):
             side /= np.linalg.norm(side)
             out = np.array([V[c] for c in F[faces, (corner + 2) % 3]]) - middle
             angle = np.arctan2(out @ np.cross(axis, side), out @ side)
-            along = F[faces, corner] == a  # these have the solid behind them, up to the face before them round the edge
+            along = F[faces, corner] == a
             against = np.flatnonzero(~along).tolist()
-            if 2 * len(against) != len(along):  # faces that do not run round it one way: nothing to pair
+            if 2 * len(against) != len(along):
                 continue
             for i in np.flatnonzero(along)[np.argsort(angle[along])]:
                 j = min(against, key=lambda j: (angle[i] - angle[j]) % (2 * np.pi))
@@ -119,8 +106,6 @@ def _unpinned(V, F, apart=0.0002):
 
 
 def repaired(V, F):
-    """A decimated surface made exact and closed again: its right side and that side's mirror image."""
-    # a collapse can leave a fin, a face and its reverse on the same three vertices: neither is surface
     key = np.sort(F, axis=1)
     _, inverse, count = np.unique(key, axis=0, return_inverse=True, return_counts=True)
     F = F[count[inverse.ravel()] == 1]
@@ -136,17 +121,12 @@ def repaired(V, F):
 
 
 def folds(V, F):
-    """Edges whose two faces turn by more than a right angle against each other: notches in the surface."""
     n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
     edges, faces = meshops.adjacent(F)
     return edges[np.einsum("ij,ij->i", n[faces[:, 0]], n[faces[:, 1]]) < 0]
 
 
 def relaxed(V, F, mirror, movable, rounds=RELAX):
-    """Move the ends of folded edges and their neighbours towards the middle of their neighbours.
-
-    Decimation folds a groove narrower than its triangles into a notch; relaxing flattens it.
-    """
     V = V.copy()
     edges = meshops.adjacent(F)[0]
     mean = meshops.neighbour_mean(edges, len(V))
@@ -164,7 +144,6 @@ def relaxed(V, F, mirror, movable, rounds=RELAX):
 
 
 def mirror_map(V):
-    """Index of every vertex's mirror image (itself on the midline)."""
     distance, partner = cKDTree(V).query(V * [-1.0, 1.0, 1.0])
     if distance.max() > 1e-7 or (partner[partner] != np.arange(len(V))).any():
         raise RuntimeError("lighter surface is not its own mirror image")

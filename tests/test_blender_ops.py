@@ -1,5 +1,3 @@
-"""The pictures Blender draws and the meshes it gets (pipeline/blender_ops.py)."""
-
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,7 +17,6 @@ def triangle(size, colour, alpha):
 
 
 def picture(*layers, gpu="0"):
-    """As Blender draws it; the processor alone draws one twice to the last level."""
     from pipeline import blender_ops
 
     with tempfile.TemporaryDirectory() as folder, pytest.MonkeyPatch.context() as patch:
@@ -31,7 +28,6 @@ def picture(*layers, gpu="0"):
 
 @with_blender
 def test_a_picture_shows_nothing_of_the_one_drawn_before_it():
-    """The scene stays from one to the next, so that the denoiser starts once."""
     small = triangle(0.4, (0.8, 0.1, 0.1), 1.0)
     first = picture(small)
     between = picture(triangle(1.0, (0.1, 0.1, 0.8), 1.0), triangle(1.2, (0.1, 0.8, 0.1), 0.3))
@@ -41,18 +37,16 @@ def test_a_picture_shows_nothing_of_the_one_drawn_before_it():
 
 @with_blender
 def test_every_picture_is_recorded_as_drawn_in_the_scene_that_the_first_set_up():
-    """Else a change to it left all but the first picture of each process as they were."""
     red = triangle(1.0, (0.8, 0.1, 0.1), 1.0)
     picture(red)
     with trace.recording() as used:
-        used.told = True  # leave out what this process imported before
+        used.told = True
         picture(red)
     assert {"_begin", "reset_scene"} <= set(used.record()["code"]["pipeline/blender_ops.py"])
 
 
 @with_blender
 def test_cycles_draws_on_the_devices_of_the_card_alone_and_where_none_works_on_the_processor():
-    """The pictures look alike: only this tells what drew them."""
     from pipeline import blender_ops
 
     def on(way, works):
@@ -65,7 +59,7 @@ def test_cycles_draws_on_the_devices_of_the_card_alone_and_where_none_works_on_t
             return blender_ops._on_card(), [d.type for d in devices if d.use]
 
     assert on("OPTIX", True) == (True, ["OPTIX"])
-    assert on("OPTIX", False)[0] is False  # a driver too old for Cycles
+    assert on("OPTIX", False)[0] is False
     assert on(None, True)[0] is False
 
 
@@ -94,4 +88,4 @@ def test_the_edges_of_a_mesh_are_ours_and_not_sorted_by_the_number_of_cores():
     assert np.array_equal(
         np.sort(edges[begins], axis=1), np.sort(np.stack([F, np.roll(F, -1, axis=1)], 2).reshape(-1, 2))
     )
-    assert (np.diff(edges[:, 0] % 8) >= 0).all()  # the groups of 8 cores
+    assert (np.diff(edges[:, 0] % 8) >= 0).all()

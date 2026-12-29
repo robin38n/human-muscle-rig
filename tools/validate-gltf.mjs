@@ -1,4 +1,3 @@
-// Run the Khronos glTF-Validator on one or more files. Exits non-zero on errors or warnings.
 import { readFileSync } from "node:fs";
 import validator from "gltf-validator";
 

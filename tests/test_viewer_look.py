@@ -1,17 +1,12 @@
-"""The viewer's visual rules that reading its source can hold (ADR 47): no transition and no
-animation in its styles and components but the ribs of a wait's bar, and the stylesheets' colours and the three sizes of
-type are the custom properties."""
-
 import re
 
 from pipeline.paths import ROOT
 
 SRC = ROOT / "viewer" / "src"
-STYLE = re.compile(r"\b(transition|animation)(-[a-z-]+)?\s*:|@keyframes")  # CSS, and Svelte's transition: directive
+STYLE = re.compile(r"\b(transition|animation)(-[a-z-]+)?\s*:|@keyframes")
 SCRIPT = re.compile(r"\.animate\(|svelte/(transition|animate|motion)")
-THE_ONE = {"styles/figure.css": 2}  # its keyframes, and where they run
+THE_ONE = {"styles/figure.css": 2}
 STILL = re.compile(r"@media \(prefers-reduced-motion: no-preference\) \{\s*\.load-ribs \{\s*animation:")
-# shortcut: a colour by its name (white, red) is not seen, add the names when one turns up
 COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|color-mix)\(")
 SIZE = re.compile(r"\bfont(?:-size)?\s*:\s*([^;]+);")
 LENGTH = re.compile(r"[\d.]+(?:px|r?em|%|pt)")
@@ -37,7 +32,7 @@ def test_colours_and_sizes_of_type_are_the_custom_properties():
             continue
         name, text = path.relative_to(SRC).as_posix(), path.read_text(encoding="utf-8")
         for line in text.splitlines() if path.suffix == ".css" else []:
-            named = name == "styles/base.css" and line.lstrip().startswith("--")  # where a colour gets its name
+            named = name == "styles/base.css" and line.lstrip().startswith("--")
             if COLOUR.search(line) and not named:
                 literal.append(f"{name}: {line.strip()}")
         sizes += [f"{name}: {value}" for value in SIZE.findall(text) if LENGTH.search(value)]

@@ -3,41 +3,34 @@ import type { Lang, Mode } from "../engine/meta";
 import { clipName, figureName, laterName, poseName, t } from "../i18n";
 import type { Figure, Later } from "../state/figure.svelte";
 
-// What the status region says (ui/Status.svelte): the changes of the viewer's state that a screen reader would not
-// hear otherwise, in words.
-
-/** The part of the viewer's state the status region follows. */
 export interface Seen {
   body: BodyId;
-  coming: BodyId | null; // the body chosen, while it loads
+  coming: BodyId | null;
   pose: string | null;
   clip: string | null;
   playing: boolean;
   otherSide: boolean;
-  loading: string | null; // the clip whose frames are being placed
-  failed: { poses: Record<string, string>; clips: Record<string, string> }; // why one cannot be shown, by key
-  awaited: Later | null; // the part of the figure that something chosen waits for
-  missing: Figure["missing"]; // the parts that are not there, and why one cannot be loaded
-  highlight: number; // structures highlighted
-  hidden: number; // structures taken away
+  loading: string | null;
+  failed: { poses: Record<string, string>; clips: Record<string, string> };
+  awaited: Later | null;
+  missing: Figure["missing"];
+  highlight: number;
+  hidden: number;
   mode: Mode;
-  resets: number; // how often all was reset
-  file: string | null; // the motion file open
+  resets: number;
+  file: string | null;
 }
 
-/** A message by what it is about: a later one of the same kind takes the place of one not yet said. */
 type News = [
   kind: "body" | "shown" | "play" | "side" | "load" | "fail" | "highlight" | "hidden" | "mode" | "reset" | "file",
   text: string,
 ];
 
-/** What changed from `was` to `now`, in words. */
 export function news(lang: Lang, was: Seen, now: Seen): News[] {
-  if (now.resets !== was.resets) return [["reset", t(lang, "sayAllReset")]]; // which says the rest
+  if (now.resets !== was.resets) return [["reset", t(lang, "sayAllReset")]];
   const out: News[] = [];
   if (now.body !== was.body) {
     out.push(["body", figureName(lang, now.body)]);
-    // each body's own: nothing was opened, closed or refused
     was = { ...was, file: now.file, failed: now.failed, missing: now.missing };
   }
   if (now.clip && now.clip !== was.clip) {

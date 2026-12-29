@@ -1,7 +1,3 @@
-// The README's pictures, made from the built model through the viewer: the banner, one figure for each feature with
-// its word under it, and the viewer with its interface on a computer and on a phone, in motion and still; and the
-// banner's row again at 2:1, the repository's social preview. Run after `pipeline all`, when the model has changed.
-// Usage: node tools/readme-pictures.mjs [--out docs/img]
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,11 +5,6 @@ import { join, resolve } from "node:path";
 import { BODIES, filesOf, PUBLIC_MOVES } from "./body.mjs";
 import { drawn, openViewer, root } from "./viewer-session.mjs";
 
-// The banner's figures, left to right, all at one scale. pose, by its file where it is one of motion/, or clip and time
-// in seconds, or angles (an own pose, named as in a motion file, with root: where its root goes, since only a known pose
-// is set on the floor); view: azimuth and elevation in degrees, as in rig/shots.yaml; highlight: groups or structure
-// ids, an id without _r or _l for both sides; mode and the veil's opacity; use: the muscles the pose or clip uses,
-// coloured by role; stretched: what the pose stretches; head, with its face if left out.
 const FOLD = {
   root: { flexion: 100 },
   thigh_r: { flexion: 100 },
@@ -46,26 +37,14 @@ const FIGURES = [
   { word: "X-ray", head: "plain", view: [195, 5], mode: "xray", opacity: 0.55, highlight: ["lower_back"] },
 ];
 
-// The banner: its width, the scale of the figures, the margin round them, the words' size and colour (the viewer's
-// typeface, --ink-2), and the most bytes of the JPEG.
 const BANNER = { file: "banner.jpg", width: 2000, pxPerMetre: 270, margin: 64, word: 28, ink: "#4a525c", bytes: 300e3 };
 
-// The repository's social preview, set by hand in its settings on GitHub (1280 x 640): the banner's row, smaller, in
-// the middle of a fixed height.
 const SOCIAL = { ...BANNER, file: "social-preview.jpg", width: 1280, height: 640, pxPerMetre: 210, word: 22 };
 
-// The viewer as a first visit sees it in the light theme. On a computer: a pose chosen in the Stills tab, framed by
-// "Reset view" and the camera turned round it by `turn` degrees, In use on and its legend. On a phone beside it: a
-// muscle highlighted, which gets its name. Both in one picture, as high as each other. It stands in for the moving one
-// where a visitor asks for less motion.
 const VIEWER = { file: "viewer.jpg", width: 2000, scale: 2, bytes: 300e3 };
 const COMPUTER = { window: [1100, 700], pose: "plank", turn: 50, use: true };
 const PHONE = { window: [390, 780], highlight: ["rectus_femoris_r"] };
 
-// The same two in motion, a loop. On the computer a clip plays `times` over with In use on, while the camera swings by
-// `swing` degrees to either side, the figure `aside` metres left of the middle, clear of the legend; on the phone the
-// figure turns once. Each frame shows for `step` ms, by which the page's own clock is moved on, so that every run draws
-// the same frames.
 const MOVING = {
   file: "viewer.avif",
   clip: "squat",
@@ -88,12 +67,11 @@ first, *rest = [ImageChops.add(frame, more) for frame in frames]
 first.save(file, save_all=True, append_images=rest, duration=int(step), quality=int(quality), subsampling="4:4:4")
 `;
 
-// A camera turned by `degrees` round what it looks at, which stands `aside` metres left of the picture's middle.
 function turned({ position, target, ...camera }, degrees, aside = 0) {
   const angle = (degrees * Math.PI) / 180;
   const [x, z] = [position[0] - target[0], position[2] - target[2]];
   const [dx, dz] = [x * Math.cos(angle) + z * Math.sin(angle), z * Math.cos(angle) - x * Math.sin(angle)];
-  const [rx, rz] = [dz, -dx].map((d) => (d / Math.hypot(dx, dz)) * aside); // to the picture's right
+  const [rx, rz] = [dz, -dx].map((d) => (d / Math.hypot(dx, dz)) * aside);
   return {
     ...camera,
     position: [target[0] + dx + rx, position[1], target[2] + dz + rz],
@@ -101,18 +79,15 @@ function turned({ position, target, ...camera }, degrees, aside = 0) {
   };
 }
 
-// Each figure is rendered alone on a square canvas of RENDER pixels that shows RENDER_METRES round CENTRE, cropped to
-// what it draws and scaled to the banner.
 const RENDER = 1800;
 const RENDER_METRES = 3.6;
 const CENTRE = [0, 1.0, 0];
 
 const outArg = process.argv.indexOf("--out");
 const out = resolve(root, outArg > 0 ? process.argv[outArg + 1] : "docs/img");
-// the repository's own files as online, never a library the checkout links (read when the viewer is built)
 process.env.VIEWER_LIBRARY = PUBLIC_MOVES;
 
-const shown = filesOf(BODIES[0]); // the pictures show the male figure
+const shown = filesOf(BODIES[0]);
 const meta = JSON.parse(readFileSync(join(root, shown.dist, `${shown.name}.json`), "utf8"));
 const cellOf = new Map(meta.structures.map((s) => [s.id, s.cell]));
 const groups = new Map(meta.groups.map((g) => [g.id, g.structures]));
@@ -127,9 +102,8 @@ const font = (weight) =>
     join(root, `viewer/node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-${weight}-normal.woff2`),
   ).toString("base64");
 
-// Each of the banner's figures alone on `page`: PNGs.
 async function drawnAlone(page) {
-  await page.evaluate(() => window.hmr.setUiVisible(false)); // the reference picture: light, no floor, plain
+  await page.evaluate(() => window.hmr.setUiVisible(false));
   const shots = [];
   for (const f of FIGURES) {
     await page.evaluate(
@@ -154,7 +128,6 @@ async function drawnAlone(page) {
   return shots;
 }
 
-// The banner's figures, drawn as `shots`, in a row with their words under them: the banner and the social preview.
 async function inRows(sheet, shots) {
   const rows = await sheet.evaluate(
     async ({ shots, words, font, perMetre, specs }) => {
@@ -171,7 +144,6 @@ async function inRows(sheet, shots) {
             }),
         ),
       );
-      // each figure's box: what differs from the stage colour of the corner
       let stage;
       const boxes = images.map((img, i) => {
         const c = new OffscreenCanvas(img.width, img.height).getContext("2d");
@@ -194,7 +166,6 @@ async function inRows(sheet, shots) {
           throw new Error(`${words[i]}: the figure is cut at the edge of its render`);
         return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
       });
-      // each picture: the figures on one floor line, the gaps between them equal, the words under them
       return specs.map((b) => {
         const scale = b.pxPerMetre / perMetre;
         const widths = boxes.map((box) => box.w * scale);
@@ -207,7 +178,7 @@ async function inRows(sheet, shots) {
         const canvas = document.createElement("canvas");
         canvas.width = b.width;
         canvas.height = b.height ?? own;
-        const floor = b.margin + tall + Math.round((canvas.height - own) / 2); // a set height: the row in its middle
+        const floor = b.margin + tall + Math.round((canvas.height - own) / 2);
         const c = canvas.getContext("2d");
         c.fillStyle = `rgb(${stage.join(",")})`;
         c.fillRect(0, 0, canvas.width, canvas.height);
@@ -223,7 +194,6 @@ async function inRows(sheet, shots) {
           c.fillText(words[i], x + w / 2, floor + b.word * 1.9);
           x += w + gap;
         });
-        // the best JPEG within the bytes allowed
         for (let q = 0.95; q > 0.5; q -= 0.01) {
           const url = canvas.toDataURL("image/jpeg", q);
           if ((url.length - 23) * 0.75 <= b.bytes) return { file: b.file, url, q, size: [canvas.width, canvas.height] };
@@ -248,10 +218,8 @@ async function inRows(sheet, shots) {
 
 const { page, errors, close } = await openViewer({ viewport: { width: RENDER, height: RENDER } });
 try {
-  // ---- the banner
   await inRows(await page.context().browser().newPage(), await drawnAlone(page));
 
-  // ---- the viewer
   const browser = page.context().browser();
   async function visit({ window: [width, height] }, { clock = false, ...device } = {}) {
     const context = await browser.newContext({
@@ -259,7 +227,7 @@ try {
       deviceScaleFactor: VIEWER.scale,
       colorScheme: "light",
       locale: "en-US",
-      reducedMotion: "reduce", // the view stands where it was asked to at once
+      reducedMotion: "reduce",
       ...device,
     });
     if (clock) await context.clock.install();
@@ -271,9 +239,8 @@ try {
   }
   const cameraOf = (ui) => ui.evaluate(() => window.hmr.state().camera);
   const look = (ui, camera) => ui.evaluate((camera) => window.hmr.setState({ camera }), camera);
-  const row = (ui, name) => ui.locator(`.choice[data-id="${name}"], .choice[data-id$="/${name}"]`); // of the open list
+  const row = (ui, name) => ui.locator(`.choice[data-id="${name}"], .choice[data-id$="/${name}"]`);
 
-  // the computer's screen and the phone's as they are now, side by side on `both`, `width` pixels wide
   const both = await browser.newPage();
   async function lay(screens, width) {
     const margin = Math.round(0.024 * width);
@@ -294,9 +261,9 @@ try {
   await computer.locator("#tab-poses").click();
   await row(computer, COMPUTER.pose).click();
   await computer.evaluate((use) => window.hmr.setUseShown(use), COMPUTER.use);
-  await computer.locator(".view-tools .reset > .rail-button").click(); // the pose framed
+  await computer.locator(".view-tools .reset > .rail-button").click();
   await look(computer, turned(await cameraOf(computer), COMPUTER.turn));
-  await computer.mouse.move(0, 0); // off the panel and the rail, where it would leave a hover or a label
+  await computer.mouse.move(0, 0);
   await drawn(computer);
 
   const phone = await visit(PHONE, { isMobile: true, hasTouch: true });
@@ -315,7 +282,6 @@ try {
   writeFileSync(viewerFile, jpeg);
   console.log(`${viewerFile}: ${size}, quality ${quality}`);
 
-  // ---- the viewer in motion
   const playing = await visit(COMPUTER, { clock: true });
   await playing.clock.pauseAt((await playing.evaluate(() => Date.now())) + 1000);
   await playing.locator("#tab-moves").click();

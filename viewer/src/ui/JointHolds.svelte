@@ -4,10 +4,8 @@
   import type { Viewer } from "../state.svelte";
   import ReachRows from "./ReachRows.svelte";
 
-  // What each place on the body is held on, right and left, and the legs and arms that bend to their held places.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  // the anchors of the metadata by their name without the side, the right one first
   const rows = $derived.by(() => {
     const out: { name: string; anchors: string[] }[] = [];
     for (const anchor of viewer.figure.placer.anchors.keys()) {
@@ -16,7 +14,7 @@
       if (row) row.anchors.push(anchor);
       else out.push({ name, anchors: [anchor] });
     }
-    return out; // the metadata lists the right one of a pair first
+    return out;
   });
   const choiceName = (on: string) =>
     on === "floor" ? t(lang, "floor") : on === "pin" ? t(lang, "pinned") : fallback(on);

@@ -1,7 +1,3 @@
-// How far apart two colours look, with full colour vision and without red or green cones. Used by the tests
-// that keep the joint handles and the role colours apart.
-
-/** Colour vision as 3×3 matrices on linear RGB: full, and without red or green cones (Machado et al. 2009). */
 export const VISION = {
   full: [
     [1, 0, 0],
@@ -25,7 +21,6 @@ const linear = (v: number) => {
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 };
 
-/** Relative luminance of an sRGB colour. */
 export const luminance = ([r, g, b]: readonly number[]) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 
 function oklab([r, g, b]: number[]) {
@@ -39,7 +34,6 @@ function oklab([r, g, b]: number[]) {
   ];
 }
 
-/** Distance in OKLab as the given vision sees the two colours (#rrggbb); about 0.02 is just noticeable. */
 export function distance(a: string, b: string, vision: number[][]) {
   const clamp = (v: number) => Math.min(1, Math.max(0, v));
   const seen = (hex: string) => {
@@ -50,5 +44,4 @@ export function distance(a: string, b: string, vision: number[][]) {
   return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 }
 
-/** #rrggbb of an sRGB triple. */
 export const hex = (rgb: readonly number[]) => "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("");

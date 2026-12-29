@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { placeBeside, placeMenu } from "./beside";
 
-// a rail at the stage's top left: its button 36 px square, 4 px inside the rail
 const stage = { left: 0, top: 0, right: 1080, bottom: 900 };
 const rail = { left: 12, top: 12, right: 56, bottom: 371 };
 const button = (top: number) => ({ left: 16, top, right: 52, bottom: top + 36 });
@@ -28,11 +27,10 @@ describe("a flyout beside the rail", () => {
     const left = (edge?: number, stage = small) =>
       placeBeside(at, right, stage, { width: 277, height: 330 }, stage.bottom, edge).left + at.left;
     expect([left(1000), left(900), left()]).toEqual([636, 299, 299]);
-    expect(left(1000, { ...small, left: -400 })).toBe(299); // clear of the figure
+    expect(left(1000, { ...small, left: -400 })).toBe(299);
   });
 
   it("moves up where it would pass the stage's foot, and no higher than its top", () => {
-    // 300 px tall at a button 600 px down: its foot 12 px above the stage's
     expect(placeBeside(button(600), rail, stage, { width: 240, height: 300 })).toEqual({ left: 48, top: -12 });
     const short = { ...stage, bottom: 240 };
     expect(placeBeside(button(150), rail, short, { width: 240, height: 300 })).toEqual({ left: 48, top: -138 });
@@ -67,6 +65,6 @@ describe("a menu", () => {
     const chip = (top: number) => ({ left: 100, top, right: 180, bottom: top + 24 });
     expect(placeMenu(chip(300), stage, size)).toEqual({ left: 102, top: 326 });
     expect(placeMenu(chip(860), stage, size)).toEqual({ left: 102, top: 658 });
-    expect(placeMenu(chip(960), stage, size)).toEqual({ left: 102, top: 692 }); // a phone's, below the stage
+    expect(placeMenu(chip(960), stage, size)).toEqual({ left: 102, top: 692 });
   });
 });

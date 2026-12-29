@@ -20,9 +20,6 @@ describe("the name typed for a clip", () => {
   });
 });
 
-// ---- clips made in the viewer, from own poses as keys
-
-// each clip is played anew after every change: under load these take seconds
 describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { timeout: 120000 }, () => {
   const m = meta!;
   const setups = () => new Map(Object.keys(m.setups).map((name) => [name, new THREE.Group()]));
@@ -32,13 +29,9 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     v.figure.placer.at(v.figure.placer.anchors.get(anchor)!, v.figure.rig.world(q, root));
   const degrees = (a: THREE.Quaternion, b: THREE.Quaternion) => THREE.MathUtils.radToDeg(a.angleTo(b));
 
-  // A squat made from own poses: standing with the knees a little bent, held on the floor with the legs reaching; the
-  // examples' half squat passed on the way down and up, as their squat passes it to stay over the feet; the bottom with
-  // the arms raised and the feet pinned, held there; standing again. (With knees that reach
-  // within a degree of straight, viewer and pipeline can end 0.02 degrees apart.)
   function squat(v: Viewer) {
     v.maker.makeClip("squat");
-    v.maker.goToKey(1); // the examples' half squat as the own pose
+    v.maker.goToKey(1);
     v.maker.makeClip();
     v.maker.addKey(0.8);
     v.selectPose("squat_stand");
@@ -56,7 +49,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     v.maker.addKey(1.6);
     v.maker.setKeyPass(1, true);
     v.maker.goToKey(2);
-    v.maker.addKey(2.2); // unchanged: the same pose
+    v.maker.addKey(2.2);
     v.maker.goToKey(0);
     v.maker.addKey(3.2);
     v.maker.goToKey(1);
@@ -91,8 +84,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect([clip.name, clip.duration, clip.loop, clip.frames.times.length]).toEqual(["my_clip", 3.2, true, 97]);
     expect([v.maker.madeKey, Object.keys(v.figure.clips)[0]]).toEqual(["making/my_clip", "making/my_clip"]);
     expect(v.figure.clips["making/my_clip"]).toBe(clip);
-    expect(figures.lite.clips.get("making/my_clip")!.duration).toBeCloseTo(3.2, 6); // on both models
-    // the feet stay where they stand in every frame
+    expect(figures.lite.clips.get("making/my_clip")!.duration).toBeCloseTo(3.2, 6);
     const { rotations, rootTranslation } = clip.frames;
     for (const anchor of ["ball_r", "ball_l"]) {
       const first = anchorAt(v, anchor, rotations[0], rootTranslation[0]);
@@ -102,7 +94,6 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     v.selectClip("making/my_clip");
     v.scrub(1.6);
     expect(bone(figures.full, "shin_r").angleTo(new THREE.Quaternion())).toBeGreaterThan(1.5);
-    // the frame shown, taken over as a key with the hold the clip has then
     v.scrub(1.3);
     v.maker.addKey(1.3);
     expect(v.maker.making!.clip.keys[2]).toEqual({
@@ -113,7 +104,6 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     });
   });
 
-  // A pike push-up made from own poses: the pike with both arms reaching, the elbows bent a little, the pike again.
   function pike(v: Viewer) {
     v.selectPose("pike");
     v.maker.makeClip();
@@ -135,26 +125,25 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(v.maker.madeProblem).toBe("");
     v.maker.goToKey(1);
     expect([0, 1, 2].map((k) => v.maker.keyReach(k))).toEqual(Array(3).fill(["upper_arm_r", "upper_arm_l"]));
-    // the arms' hands are held (one anchor each), the legs' heels are not
     expect(["upper_arm_r", "upper_arm_l", "thigh_r", "thigh_l"].map((joint) => v.maker.canKeyReach(1, joint))).toEqual([
       true,
       true,
       false,
       false,
     ]);
-    v.maker.setKeyReach(1, "thigh_r", true); // refused
+    v.maker.setKeyReach(1, "thigh_r", true);
     expect(v.maker.making!.clip.keys[1].reach).toEqual(["upper_arm"]);
 
-    v.maker.setKeyReach(1, "upper_arm_r", false); // this key's right arm lets go; the key after keeps its arms
+    v.maker.setKeyReach(1, "upper_arm_r", false);
     expect(v.maker.making!.clip.keys.map((k) => k.reach)).toEqual([["upper_arm"], ["upper_arm_l"], ["upper_arm"]]);
     expect(v.maker.keyReach(1)).toEqual(["upper_arm_l"]);
-    expect(v.figure.own.reach).toEqual(["upper_arm_l"]); // the key's own pose follows
+    expect(v.figure.own.reach).toEqual(["upper_arm_l"]);
     expect(v.maker.madeProblem).toBe("");
     const palm = (f: number) => {
       const { rotations, rootTranslation } = v.maker.made!.frames;
       return anchorAt(v, "flat_palm_l", rotations[f], rootTranslation[f]);
     };
-    expect(palm(36).distanceTo(palm(0))).toBeLessThan(1e-3); // the left hand stays on its pin through the key
+    expect(palm(36).distanceTo(palm(0))).toBeLessThan(1e-3);
     v.maker.setKeyReach(1, "upper_arm_l", false);
     expect(v.maker.making!.clip.keys[1].reach).toEqual([]);
     v.maker.setKeyReach(1, "upper_arm_l", true);
@@ -162,7 +151,6 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(v.maker.making!.clip.keys[1].reach).toEqual(["upper_arm"]);
   });
 
-  // The pike held on both palms and both balls; the key at 1.2 s lets go of some of them.
   const HELD = ["flat_palm_r", "flat_palm_l", "ball_r", "ball_l"];
   const holding = (v: Viewer) => v.maker.made!.frames.holds.map((h) => [h.time, Object.keys(h.hold)]);
 
@@ -171,12 +159,10 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     pike(v);
     expect([0, 1, 2].map((k) => v.maker.keyHeld(k))).toEqual(Array(3).fill(HELD));
     expect(v.maker.keyLetGo(1)).toEqual([]);
-    // the format's errors, said before the clip fails
     expect(v.maker.setKeyLetGo(2, "ball_r", true)).toEqual({ no: "last" });
     expect(v.maker.setKeyLetGo(1, "heel_r", true)).toEqual({ no: "notHeld" });
     expect(v.maker.making!.clip.keys[1]).not.toHaveProperty("letGo");
     expect(v.maker.madeProblem).toBe("");
-    // a clip that holds nothing: known, so nothing is offered and nothing can be let go
     const free = posed().v;
     free.selectPose("stand");
     free.maker.makeClip();
@@ -189,46 +175,40 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(v.maker.making!.clip.keys[1].letGo).toEqual(["ball_r"]);
     expect(v.maker.keyLetGo(1)).toEqual(["ball_r"]);
     expect(v.maker.madeProblem).toBe("");
-    // the key's frame is placed without it and the hold goes on without it; the key after takes it again
     expect(holding(v)).toEqual([
       [0, HELD],
       [1.2, ["flat_palm_r", "flat_palm_l", "ball_l"]],
       [2.4, HELD],
     ]);
-    expect(v.maker.keyHeld(1)).toEqual(HELD); // what the key holds is still offered, to take back
-    expect(v.maker.setKeyLetGo(1, "ball_r", true)).toBeNull(); // already so: nothing changes
+    expect(v.maker.keyHeld(1)).toEqual(HELD);
+    expect(v.maker.setKeyLetGo(1, "ball_r", true)).toBeNull();
 
-    // both feet are one name, and a palm
     expect(v.maker.setKeyLetGo(1, "ball_l", true)).toBeNull();
     expect(v.maker.making!.clip.keys[1].letGo).toEqual(["ball"]);
     expect(v.maker.keyLetGo(1)).toEqual(["ball_r", "ball_l"]);
     expect(v.maker.setKeyLetGo(1, "flat_palm_r", true)).toBeNull();
     expect(v.maker.making!.clip.keys[1].letGo).toEqual(["flat_palm_r", "ball"]);
     expect(holding(v)[1]).toEqual([1.2, ["flat_palm_l"]]);
-    // all it holds: the figure flies from the key's frame until the key after takes a hold (ADR 37)
     expect(v.maker.setKeyLetGo(1, "flat_palm_l", true)).toBeNull();
     expect(v.maker.making!.clip.keys[1].letGo).toEqual(["flat_palm", "ball"]);
     expect(v.maker.madeProblem).toBe("");
     expect(holding(v)[1]).toEqual([1.2, []]);
-    // the first key may let go too
     expect(v.maker.setKeyLetGo(0, "ball_r", true)).toBeNull();
     expect(v.maker.making!.clip.keys[0].letGo).toEqual(["ball_r"]);
     expect(holding(v)[0]).toEqual([0, HELD]);
     expect(v.maker.setKeyLetGo(0, "ball_r", false)).toBeNull();
 
-    // held again: the last one leaves no `letGo` at the key
     for (const anchor of ["flat_palm_r", "flat_palm_l", "ball_l", "ball_r"])
       expect(v.maker.setKeyLetGo(1, anchor, false)).toBeNull();
     expect(v.maker.making!.clip.keys[1]).not.toHaveProperty("letGo");
     expect(v.maker.madeProblem).toBe("");
-    expect(holding(v)).toEqual([[0, HELD]]); // the same hold from the first key to the last
+    expect(holding(v)).toEqual([[0, HELD]]);
   });
 
   it("refuses a letting go that the clip cannot be played with, as the runtime says", () => {
     const { v } = posed();
     pike(v);
     const state = JSON.parse(v.stateText()) as DebugState;
-    // the last key comes down on pins alone: nothing places a figure that flies there (ADR 37)
     state.making!.clip.keys[2].hold = { flat_palm: { pin: true }, ball: { pin: true } };
     const other = posed().v;
     other.setState(state);
@@ -238,7 +218,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     const refused = other.maker.setKeyLetGo(1, "ball_l", true);
     expect(refused?.no).toBe("cannot");
     expect(refused?.reason).toMatch(/comes down on pins alone/);
-    expect(other.maker.making!.clip.keys[1].letGo).toEqual(["flat_palm", "ball_r"]); // as it was
+    expect(other.maker.making!.clip.keys[1].letGo).toEqual(["flat_palm", "ball_r"]);
     expect(other.maker.madeProblem).toBe("");
   });
 
@@ -247,7 +227,6 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     pike(v);
     v.maker.goToKey(1);
     v.maker.setKeyLetGo(1, "ball_r", true);
-    // the own pose at the key holds all the key holds, so that putting it back keeps the key valid
     expect(v.figure.own.holds!.map((h) => h.anchor.name).sort()).toEqual([...HELD].sort());
     v.maker.putBack();
     expect(v.maker.making!.clip.keys[1].letGo).toEqual(["ball_r"]);
@@ -275,9 +254,9 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(third.maker.keyLetGo(1)).toEqual(["ball_r"]);
     expect(third.maker.made!.frames.holds).toEqual(v.maker.made!.frames.holds);
 
-    expect(v.undo()).toBe(true); // the pose put back
+    expect(v.undo()).toBe(true);
     expect(v.maker.making!.clip.keys[1].letGo).toEqual(["ball_r"]);
-    expect(v.undo()).toBe(true); // letting go
+    expect(v.undo()).toBe(true);
     expect(v.maker.making!.clip.keys[1]).not.toHaveProperty("letGo");
     expect(v.maker.keyLetGo(1)).toEqual([]);
     expect(v.redo()).toBe(true);
@@ -289,7 +268,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     const { v } = posed();
     pike(v);
     const state = JSON.parse(v.stateText()) as DebugState;
-    state.making!.clip.keys[0].letGo = ["heel"]; // the pike holds no heel
+    state.making!.clip.keys[0].letGo = ["heel"];
     const other = posed().v;
     other.setState(state);
     expect(other.maker.madeProblem).toMatch(/lets go of heel_r, which it does not hold/);
@@ -317,11 +296,10 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
       },
     };
     v.figure.motion.openFile(JSON.stringify(file), "press.json");
-    v.maker.makeClip("file/press"); // its keys take their poses' reach
+    v.maker.makeClip("file/press");
     v.maker.goToKey(0);
     expect(v.maker.keyReach(0)).toEqual(["upper_arm_r", "upper_arm_l"]);
     v.maker.setKeyReach(0, "upper_arm_r", false);
-    // the first key's reach applies from there on: the key after is written as it was, the one after that follows it
     expect(v.maker.making!.clip.keys.map((k) => k.reach)).toEqual([["upper_arm_l"], ["upper_arm"], undefined]);
     expect(v.maker.madeProblem).toBe("");
     expect(v.maker.keyReach(2)).toEqual(["upper_arm_r", "upper_arm_l"]);
@@ -358,7 +336,6 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
       FEET.map((anchor) => [anchor, "point", undefined]),
     );
     expect(v.figure.own.reach).toEqual(["thigh_r", "thigh_l"]);
-    // the key stops on a frame: the own pose is that frame, but for what the solver leaves a knee turned to its limit
     const frame = Math.round(1.6 * 30);
     const shown = v.figure.rig.solve(v.figure.own.angles!);
     const offFrame = (frame: number) => {
@@ -371,7 +348,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     };
     expect(offFrame(frame).turned).toBeLessThan(0.5);
     expect(offFrame(frame).moved).toBeLessThan(5e-3);
-    v.maker.goToKey(0); // standing, no joint at its limit
+    v.maker.goToKey(0);
     expect(offFrame(0).turned).toBeLessThan(0.02);
     expect(offFrame(0).moved).toBeLessThan(1e-3);
     v.maker.goToKey(2);
@@ -380,20 +357,18 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     v.setTab("joints");
     v.figure.own.setAngle("upper_arm_r", "flexion", 60);
     v.maker.putBack();
-    expect(v.maker.making!.poses.my_clip_3.angles!.upper_arm_r.flexion).toBe(60); // both keys that name it
+    expect(v.maker.making!.poses.my_clip_3.angles!.upper_arm_r.flexion).toBe(60);
     expect(v.maker.making!.clip.keys[2].hold).toEqual({ heel: { pin: true }, ball: { pin: true } });
     const after = v.figure.rig.solve(v.maker.making!.poses.my_clip_3.angles!);
     expect(
       degrees(after[v.figure.rig.index.get("upper_arm_r")!], shown[v.figure.rig.index.get("upper_arm_r")!]),
     ).toBeGreaterThan(20);
-    // the feet stayed on their pins, and the clip has them there
     const now = v.maker.made!.frames;
     FEET.forEach((anchor, i) =>
       expect(anchorAt(v, anchor, now.rotations[frame], now.rootTranslation[frame]).distanceTo(feet[i])).toBeLessThan(
         1e-3,
       ),
     );
-    // a pose of the examples is never changed: the key gets a pose made for it
     v.maker.makeClip("squat");
     v.maker.goToKey(2);
     v.figure.own.setAngle("spine_02", "flexion", 12);
@@ -408,9 +383,9 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     v.maker.goToKey(3);
     v.maker.setKeyTime(3, 2.5);
     expect(v.maker.making!.clip.keys.map((k) => k.time)).toEqual([0, 0.8, 1.6, 2.5, 2.7, 3.2]);
-    v.maker.setKeyTime(3, 1.6); // another key is there
+    v.maker.setKeyTime(3, 1.6);
     expect(v.maker.making!.clip.keys[3].time).toBe(2.5);
-    v.maker.setKeyTime(1, 2.8); // past two others: in its place in time
+    v.maker.setKeyTime(1, 2.8);
     expect(v.maker.making!.clip.keys.map((k) => [k.time, k.pose])).toEqual([
       [0, "my_clip_2"],
       [1.6, "my_clip_3"],
@@ -419,7 +394,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
       [2.8, "my_clip_1"],
       [3.2, "my_clip_2"],
     ]);
-    expect(v.maker.key).toBe(2); // the chosen key followed
+    expect(v.maker.key).toBe(2);
     v.maker.moveKey(2, -1);
     expect([v.maker.making!.clip.keys[1].time, v.maker.key]).toEqual([1.6, 1]);
     v.maker.removeKey(0);
@@ -449,7 +424,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect([v.maker.making!.clip.setup, v.maker.making!.poses.my_clip_1.setup]).toEqual([undefined, undefined]);
     expect(v.maker.madeProblem).toMatch(/no prop bar/);
     expect(v.figure.setup).toBeNull();
-    expect(v.figure.own.holds).toBeNull(); // the own pose let go of the bar, which is gone
+    expect(v.figure.own.holds).toBeNull();
   });
 
   it("shows the equipment chosen for it at once, under an own pose", () => {
@@ -480,11 +455,10 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(file.clips!.my_clip).toEqual(v.maker.making!.clip);
     expect(v.figure.opened!.name).toBe("my_clip.motion.json");
     expect(v.figure.opened!.clips[0].frames.rootTranslation).toEqual(v.maker.made!.frames.rootTranslation);
-    expect(v.maker.making).not.toBeNull(); // still making it
+    expect(v.maker.making).not.toBeNull();
     await expect(saved.text).toMatchFileSnapshot("../../../tests/data/viewer-clip.motion.json");
 
     reopensAsMade(v, saved);
-    // an own pose is not saved while a clip is made, and a file of its own takes the clip's name
     v.maker.goToKey(1);
     v.figure.own.setAngle("spine_02", "flexion", 5);
     expect(Object.keys(JSON.parse(v.figure.motion.saveFile().text).poses)).toEqual(Object.keys(file.poses!));
@@ -510,9 +484,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     const { v } = posed();
     pike(v);
     v.maker.goToKey(1);
-    expect(v.maker.setKeyLetGo(1, "flat_palm_r", true)).toBeNull(); // from the frame of the key at 1.2 s on
-    // the hand comes off the floor: the own pose at that key holds all the key holds; it lets go of the right palm
-    // and bends the elbow, and goes in as a key at 1.8 s; the key at 2.4 s holds the palm on the floor again
+    expect(v.maker.setKeyLetGo(1, "flat_palm_r", true)).toBeNull();
     v.figure.setHold("flat_palm_r", null);
     v.setTab("joints");
     v.figure.own.setAngle("forearm_r", "flexion", 40);
@@ -531,8 +503,8 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
       const f = Math.round(time * 30);
       return anchorAt(v, "flat_palm_r", rotations[f], rootTranslation[f]).y;
     };
-    expect(height(1.8)).toBeGreaterThan(0.1); // the hand is up
-    expect(Math.abs(height(0)) + Math.abs(height(2.4))).toBeLessThan(1e-3); // and on the floor where the clip begins and ends
+    expect(height(1.8)).toBeGreaterThan(0.1);
+    expect(Math.abs(height(0)) + Math.abs(height(2.4))).toBeLessThan(1e-3);
 
     const saved = v.figure.motion.saveFile();
     expect(saved.name).toBe("my_clip.motion.json");
@@ -551,7 +523,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     v.maker.makeClip("squat");
     expect(v.maker.making!.clip).toBe(examples!.clips!.squat);
     expect(v.figure.clips["making/squat"]).toBe(v.maker.made);
-    expect(v.figure.clips.squat).toBe(v.figure.meta.clips.find((c) => c.name === "squat")); // the example stays in its list
+    expect(v.figure.clips.squat).toBe(v.figure.meta.clips.find((c) => c.name === "squat"));
     expect(v.maker.made!.holds).toEqual(m.clips.find((c) => c.name === "squat")!.holds);
     const sink = {
       poses: { low: { base: "squat_bottom", angles: { spine: { flexion: 3 } } } },
@@ -567,15 +539,15 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     v.figure.motion.openFile(JSON.stringify(sink), "mine.json");
     await v.selectClip("file/sink");
     v.maker.makeClip("file/sink");
-    expect(v.figure.clip).toBe("making/sink"); // shown on, as made
-    expect(v.figure.motion.origins[0].clips).toEqual([]); // the file's gives way in its list: saving replaces it
+    expect(v.figure.clip).toBe("making/sink");
+    expect(v.figure.motion.origins[0].clips).toEqual([]);
     v.maker.setKeyTime(1, 1.5);
     expect(v.figure.clips["making/sink"].duration).toBe(1.5);
     expect(figures.full.clips.get("making/sink")!.duration).toBeCloseTo(1.5, 6);
     v.maker.endClip();
     expect([v.maker.making, v.maker.made, v.maker.key]).toEqual([null, null, null]);
     expect(Object.keys(v.figure.clips)).toEqual(["file/sink", ...m.clips.map((c) => c.name)]);
-    expect(figures.full.clips.get("file/sink")!.duration).toBeCloseTo(1, 6); // the file's as it was
+    expect(figures.full.clips.get("file/sink")!.duration).toBeCloseTo(1, 6);
     expect(v.figure.clip).toBe("file/sink");
   });
 
@@ -584,12 +556,12 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     pike(v);
     v.figure.motion.saveFile();
     v.maker.goToKey(0);
-    v.maker.makeClip(); // the pose of my_clip's key is not this clip's
+    v.maker.makeClip();
     v.maker.addKey(0);
     expect(v.maker.making!.name).toBe("my_clip_2");
     expect(v.maker.making!.clip.keys[0].pose).toBe("my_clip_2_1");
     expect(Object.keys(v.maker.making!.poses)).toEqual(["my_clip_2_1"]);
-    v.maker.renameClip("my_clip"); // the file's other clip
+    v.maker.renameClip("my_clip");
     v.maker.renameClip("Not a name");
     expect(v.maker.making!.name).toBe("my_clip_2");
     v.maker.renameClip("stretch");
@@ -611,7 +583,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     v.redo();
     expect([v.maker.making!.clip.loop, v.loop]).toEqual([true, true]);
 
-    void v.selectClip("turn"); // another clip: its loop is its own
+    void v.selectClip("turn");
     v.loop = true;
     v.maker.setClipLoop(false);
     expect(v.loop).toBe(true);

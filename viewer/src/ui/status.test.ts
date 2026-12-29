@@ -35,7 +35,7 @@ describe("what the status region says", () => {
 
   it("says nothing where nothing it follows changed", () => {
     expect(said({}, {})).toEqual([]);
-    expect(said({}, { pose: null })).toEqual([]); // an own pose taken over
+    expect(said({}, { pose: null })).toEqual([]);
   });
 
   it("says when the other side is shown and when it no longer is, as opening Joints ends it", () => {
@@ -72,11 +72,11 @@ describe("what the status region says", () => {
     const coming = { missing: { lite: { share: 0.2, problem: "" } } };
     expect(said(coming, { ...coming, awaited: "lite" })).toEqual(["Loading Lighter model"]);
     expect(said({ ...coming, awaited: "lite" }, {}, "de")).toEqual(["Leichteres Modell"]);
-    expect(said({ ...coming, awaited: "lite" }, coming)).toEqual([]); // the wait was stopped
+    expect(said({ ...coming, awaited: "lite" }, coming)).toEqual([]);
     const failed = { missing: { lite: { share: 0, problem: "no way there" } } };
     expect(said(coming, failed)).toEqual(["Lighter model cannot be shown: no way there"]);
     expect(said(failed, failed)).toEqual([]);
-    expect(said({}, { ...failed, body: "female" })).toEqual(["Female figure"]); // her own, from before
+    expect(said({}, { ...failed, body: "female" })).toEqual(["Female figure"]);
   });
 
   it("counts what is highlighted, and names the file opened or closed", () => {

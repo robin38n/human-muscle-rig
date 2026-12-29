@@ -14,7 +14,6 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none'%3E%3Cpath d='M27 5 5 27' stroke='%239aa1ab' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M24 8C25 16 18 25 8 24 7 14 16 7 24 8Z' fill='%23d63026'/%3E%3C/svg%3E"
     />
-    <!-- what a link to the page shows in a chat or a post; the picture needs an absolute address -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="human-muscle-rig" />
     <meta property="og:url" content="https://robin38n.github.io/human-muscle-rig/" />
@@ -42,7 +41,6 @@
       </style>
     </noscript>
     <script>
-      // The theme chosen last time (src/look.ts), set before the first paint so the page never flashes.
       (function () {
         var choice = null;
         try {
@@ -51,9 +49,6 @@
         var dark = choice === "dark" || (choice !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
         document.documentElement.dataset.theme = dark ? "dark" : "light";
       })();
-      // The files of the first picture (src/state.svelte.ts, Viewer.load), asked for with the page and handed to the script
-      // (src/ahead.ts), which would ask for each once it has the one before. A wait of more than a second shows how far it
-      // is (src/ui/progress.ts).
       (function () {
         var query = new URLSearchParams(location.search);
         var body = query.get("body");
@@ -69,7 +64,7 @@
         window.ahead = {};
         files.forEach(function (file) {
           var answer = fetch("./model/" + file);
-          answer.catch(function () {}); // whoever loads it hears of it
+          answer.catch(function () {});
           window.ahead["./model/" + file] = answer;
         });
         setTimeout(function () {
@@ -82,7 +77,6 @@
     <div id="skip"></div>
     <main>
       <canvas id="view" tabindex="0" role="application" aria-describedby="stage-help"></canvas>
-      <!-- the stage's key help and its live region for changes of view (Stage.svelte fills them) -->
       <p id="stage-help"></p>
       <p id="stage-status" role="status"></p>
       <div id="boot">
@@ -99,7 +93,6 @@
             <div class="load-fill"><div class="load-ribs"></div></div>
           </div>
         </div>
-        <!-- in place of the figure where there is no JavaScript or no WebGL, as for a search engine's reader -->
         <div class="intro">
           <h1>human-muscle-rig</h1>
           <p>

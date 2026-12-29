@@ -6,9 +6,6 @@
   import StructureRow from "./StructureRow.svelte";
   import { domId } from "./tree";
 
-  // A group as a row of Anatomy's tree (ui/tree.ts) at `level`: the chevron opens its structures, which follow it,
-  // owned by it for assistive technology; the rest of the row (and Enter) highlights the whole group. Which groups are
-  // open is kept (./shared.svelte.ts).
   let { viewer, view, level = 2 }: { viewer: Viewer; view: GroupView; level?: number } = $props();
   const id = $derived(`group ${view.group.id}`);
   const members = $derived(domId(id));

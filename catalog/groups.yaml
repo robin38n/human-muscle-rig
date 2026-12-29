@@ -1,10 +1,3 @@
-# Groups: the vocabulary an app uses to say "highlight the abs".
-# aliases map terms of common exercise datasets onto these groups.
-# region  where on the body the group lies: upper_body | core | lower_body | whole_body. Apps sort their
-#         muscle lists by it.
-# also    structures of other groups that training language counts in as well (gluteus medius is a glute
-#         and a hip abductor). They are listed after the group's own structures.
-
 groups:
   - id: neck
     region: upper_body
@@ -180,7 +173,7 @@ groups:
     region: upper_body
     names: {en: Eyes, de: Augen}
     aliases: {}
-  - id: shell          # the lighter model's head is one form, the full one's the muscles of face and jaw
+  - id: shell
     region: upper_body
     names: {en: Head, de: Kopf}
     aliases: {react-native-body-highlighter: [head]}

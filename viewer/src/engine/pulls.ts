@@ -1,5 +1,3 @@
-// The lines along which the muscles pull and each one's lever arm about every turn that the body is balanced in, from the
-// metadata (`muscles`). The same as pipeline/pulls.py, which says how they are found, checked against it.
 import * as THREE from "three";
 import { cross, dot, plus, times } from "./algebra";
 import type { Meta, Vec3 } from "./meta";
@@ -8,38 +6,28 @@ import type { Rig } from "./rig";
 type World = ReturnType<Rig["world"]>;
 type Side = "r" | "l";
 
-/**
- * A way in which the body has to be in balance: a turn about an axis at a joint, or a slide along one, of the whole body
- * and of a shoulder blade on the ribs.
- */
 export interface Turn {
   part: string;
   side: Side | "";
   what: string;
   kind: "slide" | "about" | "hinge" | "fingers";
   joint: number;
-  /** x, y or z of the joint's parent; for a hinge and the fingers a rotation. */
   axis: string;
-  /** Newtons, or newton metres, by which it may stay out of balance at little cost. */
   reserve: number;
 }
 
-/** The turns' axes in a posed figure, and a point on each, three numbers a turn. */
 export interface Axes {
   axis: Float64Array;
   at: Float64Array;
 }
 
-/** Where a line acts on the body: a joint with whose rotation, or a `share` of it, what it acts on turns. */
 interface Act {
   joint: number;
   share: number;
-  /** Where its force and moment are summed: on the joint and, of what turns with a share alone, on the one before. */
   own: number;
   above: number;
 }
 
-/** What a line winds round: a ball with the side `way`, or a drum about the axis `way`, by `rest` radians at rest. */
 interface Wind {
   joint: number;
   above: number;
@@ -47,13 +35,11 @@ interface Wind {
   drum: boolean;
   way: Vec3;
   rest: number;
-  /** 1 where the place after it turns with the joint, -1 where the one before it does. */
   sense: number;
   pressed: Act;
   held: Act;
 }
 
-/** The way of a line from one of its places to the next. */
 interface Segment {
   from: Act;
   to: Act;
@@ -65,7 +51,7 @@ interface Place {
   offset: Vec3;
 }
 
-const NEAR = 6; // how sharply what a line winds round gives way to a place nearer to its middle than its radius
+const NEAR = 6;
 const FINGERS = ["index", "middle", "ring", "little"];
 
 const size = (v: Vec3) => Math.hypot(v[0], v[1], v[2]);
@@ -75,13 +61,11 @@ function rotated({ x, y, z, w }: THREE.Quaternion, v: Vec3): Vec3 {
   return plus(plus(v, t, w), cross([x, y, z], t));
 }
 
-/** `v` turned by `angle` about a unit axis. */
 function about(axis: Vec3, angle: number, v: Vec3): Vec3 {
   const cosine = Math.cos(angle);
   return plus(plus(times(v, cosine), cross(axis, v), Math.sin(angle)), axis, (1 - cosine) * dot(axis, v));
 }
 
-/** Every turn, in the order of pipeline/pulls.py. */
 function turnsOf(rig: Rig): Turn[] {
   const out: Turn[] = [];
   const put = (
@@ -89,7 +73,7 @@ function turnsOf(rig: Rig): Turn[] {
     side: Turn["side"],
     joint: string,
     kind: Turn["kind"],
-    turns: [string, string, number][], // axis, what, reserve
+    turns: [string, string, number][],
   ) => {
     for (const [axis, what, reserve] of turns)
       out.push({ part, side, what, kind, joint: rig.index.get(joint)!, axis, reserve });
@@ -127,15 +111,10 @@ export class Pulls {
   readonly #rig: Rig;
   readonly #places: Place[] = [];
   readonly #segments: { a: number; b: number; segment: Segment }[] = [];
-  /** The line of each place that forces and moments are summed at. */
   readonly #sums: number[] = [];
-  /** By turn: its axis in the frame of the joint that carries it, and what it is worked out from. */
   readonly #own: { axis: Vec3; frame: number; at: number[] }[];
-  /** By turn: the sums on what it turns and, of a blade's, those on the collarbone that follows it. */
   readonly #turned: { sums: number[]; follow: number[] }[];
-  /** The lever arms that no pose changes: [turn, line, metres]. */
   readonly #fixed: [number, number, number][] = [];
-  /** Where the collarbone meets the blade, from the blade's joint, by side. */
   readonly #tip: Record<Side, Vec3>;
 
   constructor(meta: Meta, rig: Rig) {
@@ -149,7 +128,7 @@ export class Pulls {
       for (const j of rig.joints) under.push(j.index === index || (j.parent >= 0 && under[j.parent]));
       return under;
     });
-    const on: number[] = []; // the joint of each sum
+    const on: number[] = [];
     for (const { muscle, newtons, path } of lines)
       for (const side of ["r", "l"] as const) {
         const line = this.lines.push({ muscle, side, newtons }) - 1;
@@ -179,7 +158,6 @@ export class Pulls {
             const way: Vec3 = drum
               ? [w.axis[0], flip * w.axis[1], flip * w.axis[2]]
               : [flip * w.side[0], w.side[1], w.side[2]];
-            // at the shoulder blade a line winds round the chest
             const pressed = act(drum || w.joint.startsWith("scapula") ? above : at);
             const sense = below[at][this.#places[here].joint] ? 1 : -1;
             return {
@@ -209,7 +187,6 @@ export class Pulls {
           at: fingers ? FINGERS.map((f) => joint(`${f}_01_${t.side}`)) : [t.joint],
         };
       }
-      // the signs of the rig: the spine's side bend to the left; the hip's flexion, and of the right one all
       const against =
         (t.part.startsWith("spine") && t.axis === "z") || (t.part === "hip" && (t.axis === "x" || t.side === "r"));
       const axis = ["x", "y", "z"].map((a) => (a === t.axis ? (against ? -1 : 1) : 0)) as Vec3;
@@ -229,7 +206,7 @@ export class Pulls {
       });
       on.forEach((at, k) => {
         if (at === collar) follow.push(k);
-        else if (below[t.joint][at] && crossing.has(this.#sums[k])) sums.push(k); // a line all on one side does nothing
+        else if (below[t.joint][at] && crossing.has(this.#sums[k])) sums.push(k);
       });
       return { sums, follow };
     });
@@ -250,7 +227,6 @@ export class Pulls {
     return { axis, at };
   }
 
-  /** By turn and line, row by row: the torque about each turn's axis, or the force along it, of one newton in each line. */
   arms(world: World, { axis, at }: Axes): Float64Array {
     const { force, moment } = this.#acting(world);
     const count = this.lines.length;
@@ -274,7 +250,6 @@ export class Pulls {
       const slides = t.kind === "slide";
       add(i * count, sums, slides ? u : cross(c, u), slides ? [0, 0, 0] : u);
       if (!follow.length) return;
-      // the collarbone keeps pointing at the blade
       const side = t.side as Side;
       const root = world.position[this.#rig.index.get(`clavicle_${side}`)!].toArray();
       const tip = plus(world.position[t.joint].toArray(), rotated(world.rotation[t.joint], this.#tip[side]));
@@ -287,7 +262,6 @@ export class Pulls {
     return out;
   }
 
-  /** The force and the moment about the origin by which one newton in each line pulls, summed by joint. */
   #acting(world: World) {
     const { joints } = this.#rig;
     const force = new Float64Array(3 * this.#sums.length);
@@ -337,7 +311,6 @@ export class Pulls {
         const [byA, byB, bySide] = wound(plus(a, middle, -1), plus(b, middle, -1), held, near, wind);
         atA = plus(plus(atA, along, -1), byA, -1);
         atB = plus(plus(atB, along), byB, -1);
-        // what is wound round takes what keeps the line in balance
         const turning = cross(held, times(bySide, -1));
         act(wind.pressed, plus(byA, byB), plus(plus(cross(a, byA), cross(b, byB)), turning, -1));
         act(wind.held, [0, 0, 0], turning);
@@ -351,7 +324,6 @@ export class Pulls {
 
 const _half = new THREE.Quaternion();
 
-/** The angle between unit directions, and how it grows as each of them turns. */
 function between(x: Vec3, y: Vec3): [number, Vec3, Vec3] {
   const cosine = dot(x, y);
   const sine = size(cross(x, y));
@@ -363,7 +335,6 @@ function between(x: Vec3, y: Vec3): [number, Vec3, Vec3] {
   ];
 }
 
-/** How the length of a line past what it winds round grows with its ends u and v, seen from the middle, and with `way`. */
 function wound(u: Vec3, v: Vec3, way: Vec3, near: number, { radius: given, drum }: Wind): [Vec3, Vec3, Vec3] {
   const [alongU, alongV] = drum ? [dot(u, way), dot(v, way)] : [0, 0];
   const [flatU, flatV] = [plus(u, way, -alongU), plus(v, way, -alongV)];
@@ -375,7 +346,6 @@ function wound(u: Vec3, v: Vec3, way: Vec3, near: number, { radius: given, drum 
     const off =
       THREE.MathUtils.euclideanModulo(Math.atan2(dot(cross(eu, ev), way), dot(eu, ev)) - near + Math.PI, 2 * Math.PI) -
       Math.PI;
-    // an end that has come over to the other side of the axis brings the way back to that of the joint's turn
     const back = Math.abs(off) > Math.PI / 2;
     angle = near + (back ? Math.sign(off) * Math.PI - off : off);
     [turnU, turnV] = [cross(eu, way), cross(way, ev)].map((t) => times(t, back ? -1 : 1));

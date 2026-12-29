@@ -5,7 +5,6 @@
   import Range from "./Range.svelte";
   import Seg from "./Seg.svelte";
 
-  // The view mode: the three, why some are not offered, and the options of X-ray.
   let { viewer, selects = "clickSelects" }: { viewer: Viewer; selects?: Key } = $props();
   const MODES: Mode[] = ["normal", "xray", "isolate"];
   const lang = $derived(viewer.lang);

@@ -1,12 +1,3 @@
-# Holds on rings that must fail (ADR 40): `pipeline motion` on this file fails "anchors and props" and
-# "grip on a bar".
-#
-# rings_too_high: standing with the feet on the floor, the arms overhead, the rings hang 3 cm above the hands: held
-#   there, the straps would have to stretch (the hands 26.3 mm below where the taut straps hold the rings).
-# rings_too_low: the same, the rings 8 cm lower than the hands: the straps would have to push, which a strap cannot.
-# ring_across_hand: the right arm out to the side, its knuckles upright, holds a ring that hangs beside it: the ring's
-#   tube runs through the closed hand across the fingers instead of along them.
-
 setups:
   rings_overhead:
     props:

@@ -1,4 +1,3 @@
-// Interface texts in English and German. Names of structures and groups come from the metadata.
 import { nameOf } from "./debug";
 import type { Breach } from "./engine/limits";
 import type { Lang } from "./engine/meta";
@@ -6,7 +5,6 @@ import type { Lang } from "./engine/meta";
 type Texts = Record<string, readonly [en: string, de: string]>;
 
 const UI = {
-  // over the figure: the rail of tools, full screen
   tools: ["Tools", "Werkzeuge"],
   fullScreen: ["Full screen", "Vollbild"],
   fullScreenExit: ["Exit full screen", "Vollbild beenden"],
@@ -136,13 +134,11 @@ const UI = {
   ],
   noUseShort: ["no data", "keine Angaben"],
   resetView: ["Reset view", "Ansicht zurücksetzen"],
-  // the camera: the View menu, the stage's keys and what the stage tells assistive technology (3.8-V8b)
   viewMenu: ["View", "Ansicht"],
   viewMenuNote: [
     "Turn, move, zoom and the views, by button or key; with perspective or without",
     "Drehen, Verschieben, Zoom und die Ansichten, per Knopf oder Taste; mit Perspektive oder ohne",
   ],
-  // the ends of the model's axes beside the figure: the figure's own sides
   axisFront: ["Front", "Vorn"],
   axisBack: ["Back", "Hinten"],
   axisLeft: ["Left", "Links"],
@@ -159,7 +155,6 @@ const UI = {
     "As large at any depth, to compare lengths, as in a drawing.",
     "In jeder Tiefe gleich groß, um Längen zu vergleichen, wie in einer Zeichnung.",
   ],
-  // the menu of what is under the pointer, and what was taken away
   highlightIt: ["Highlight", "Hervorheben"],
   unhighlightIt: ["Remove highlight", "Nicht mehr hervorheben"],
   comeToIt: ["Come close", "Heranholen"],
@@ -260,7 +255,6 @@ const UI = {
   cancelLoad: ["Stop loading", "Laden abbrechen"],
   seconds: ["s", "s"],
 
-  // panel
   language: ["Language", "Sprache"],
   theme: ["Theme", "Farbschema"],
   themeLight: ["Light", "Hell"],
@@ -274,7 +268,6 @@ const UI = {
   view: ["View", "Ansicht"],
   lowerSheet: ["Make the list lower", "Liste verkleinern"],
 
-  // anatomy
   search: ["Search muscles, bones, tendons", "Muskeln, Knochen, Sehnen suchen"],
   clearSearch: ["Clear search", "Suche leeren"],
   foundGroups: ["Groups", "Gruppen"],
@@ -296,7 +289,6 @@ const UI = {
     "Nichts hervorgehoben. Auf die Figur oder einen Namen in der Liste klicken.",
   ],
 
-  // poses
   custom: ["Own pose", "Eigene Pose"],
   openFile: ["Open file", "Datei öffnen"],
   openFileHint: [
@@ -392,7 +384,6 @@ const UI = {
     "{poses}: Hängende Gliedmaßen (hang) berechnet die Pipeline; hier behalten sie die geschriebenen Winkel.",
   ],
 
-  // joints
   startFrom: ["Start from", "Ausgangspose"],
   startFromHint: [
     "Takes a pose over to edit by hand, with what holds it: the starting points first, then the poses of the open file, the library and the examples",
@@ -487,13 +478,11 @@ const UI = {
     "Kopieren ist in diesem Browser gesperrt. Den Text markieren und von Hand kopieren.",
   ],
 
-  // moves
   movesHint: [
     "The player stays in view in every tab, so muscles can be highlighted while a clip runs.",
     "Der Player bleibt in jedem Tab sichtbar. So lassen sich Muskeln hervorheben, während ein Clip läuft.",
   ],
 
-  // debug
   debugIntro: [
     "What an agent gets to rebuild this view. It follows every change you make; copy it and paste it into the chat.",
     "Das bekommt ein Agent, um diese Ansicht nachzubauen. Es folgt jeder Änderung; kopieren und in den Chat einfügen.",
@@ -537,7 +526,6 @@ const UI = {
   lines: ["{n} lines", "{n} Zeilen"],
   structures: ["{n} structures", "{n} Strukturen"],
 
-  // the panel's keys, the help, the status region, the lists' filters (3.8-V8a)
   pageTitle: ["{name} viewer", "{name} – Betrachter"],
   panel: ["Panel", "Bedienfeld"],
   skipToPanel: ["Skip to the panel", "Zum Bedienfeld springen"],
@@ -679,7 +667,6 @@ const UI = {
 
 export type Key = keyof typeof UI;
 
-/** The text in the language; `{name}` in it is replaced by `values.name`. */
 export function t(lang: Lang, key: Key, values?: Record<string, string | number>): string {
   const text: string = UI[key][lang === "en" ? 0 : 1];
   return values ? text.replace(/\{(\w+)\}/g, (whole, name: string) => String(values[name] ?? whole)) : text;
@@ -687,7 +674,6 @@ export function t(lang: Lang, key: Key, values?: Record<string, string | number>
 
 const LOCALE: Record<Lang, string> = { en: "en-GB", de: "de-DE" };
 
-/** A share as a percentage in the language's number format, without the sign. */
 export const percent = (lang: Lang, share: number) =>
   (share * 100).toLocaleString(LOCALE[lang], { maximumFractionDigits: 1 });
 
@@ -742,12 +728,10 @@ const POSES: Texts = {
   pike: ["Pike push-up, top", "Pike-Liegestütz, oben"],
   ring_hang: ["Hanging from the rings", "An den Ringen hängend"],
   ring_support: ["Support on the rings", "Stütz an den Ringen"],
-  // of motion/
   front_lever: ["Front lever", "Front Lever"],
   back_lever: ["Back lever", "Back Lever"],
 };
 
-/** Poses to start an own pose from (`ui/joints.ts`), by how the figure stands, lies or hangs. */
 const STARTS: Texts = {
   stand: ["Standing", "Stehend"],
   squat_stand: ["Standing, feet held", "Stehend, Füße gehalten"],
@@ -767,7 +751,6 @@ const CLIPS: Texts = {
   handstand_push_up: ["Handstand push-up", "Handstand-Liegestütz"],
   squat: ["Squat", "Kniebeuge"],
   pike_push_up: ["Pike push-up", "Pike-Liegestütz"],
-  // of motion/
   pull_up: ["Pull-up", "Klimmzug"],
   muscle_up: ["Muscle-up", "Muscle-up"],
   hanging_leg_raise: ["Hanging leg raise", "Beinheben im Hang"],
@@ -806,7 +789,6 @@ const PARTS: Texts = {
   thumb: ["Thumb", "Daumen"],
 };
 
-/** The part whose name a joint goes by, where it is not the joint's own. */
 const JOINT_PARTS: Record<string, string> = {
   shoulder: "collarbone",
   scapula: "blade",
@@ -819,7 +801,6 @@ const JOINT_PARTS: Record<string, string> = {
   foot: "ankle",
 };
 
-/** The parts of the body that meet (`contact.shapes` of the metadata). */
 const SHAPES: Texts = {
   pelvis: ["Pelvis", "Becken"],
   waist: ["Waist", "Taille"],
@@ -839,7 +820,6 @@ const SHAPES: Texts = {
   foot: ["Foot", "Fuß"],
 };
 
-/** Why a rotation goes no farther: the rules of the metadata (`jointRules`) by their names. */
 const RULES: Texts = {
   hamstrings: ["the knee is straight", "das Knie ist gestreckt"],
   rectus_femoris: ["the hip is stretched back", "die Hüfte ist gestreckt"],
@@ -878,7 +858,7 @@ const DOFS: Texts = {
   dorsiflexion: ["Dorsiflexion", "Dorsalextension"],
   inversion: ["Inversion", "Inversion"],
   extension: ["Extension", "Streckung"],
-  lift: ["Raising the arm", "Heben des Arms"], // the arm's own angles, which the rules take
+  lift: ["Raising the arm", "Heben des Arms"],
   turn: ["Turning the arm", "Drehen des Arms"],
 };
 
@@ -914,12 +894,10 @@ const ANCHORS: Texts = {
   upper_arm_back: ["Back of the upper arm", "Oberarm hinten"],
 };
 
-/** `side_bend_left` → `Side bend left`, for names no table knows yet. */
 export const fallback = (id: string) => id.charAt(0).toUpperCase() + id.slice(1).replaceAll("_", " ");
 
 const from = (table: Texts) => (lang: Lang, id: string) => table[id]?.[lang === "en" ? 0 : 1] ?? fallback(id);
 
-/** What joins a figure after its first picture (`Later`, state/figure.svelte.ts). */
 const LATER: Texts = {
   lite: ["Lighter model", "Leichteres Modell"],
   face: ["Face", "Gesicht"],
@@ -930,15 +908,11 @@ export const figureName = from(BODIES);
 export const laterName = from(LATER);
 export const layerName = from(LAYERS);
 export const regionName = from(REGIONS);
-/** A pose by its key (`library/<file>/<name>`, debug.ts): by its name, wherever it comes from. */
 export const poseName = (lang: Lang, key: string) => from(POSES)(lang, nameOf(key));
-/** A pose as a starting point of an own pose, else by its name. */
 export const startName = (lang: Lang, key: string) => (STARTS[key] ? from(STARTS)(lang, key) : poseName(lang, key));
 export const clipName = (lang: Lang, key: string) => from(CLIPS)(lang, nameOf(key));
 export const dofName = from(DOFS);
-/** A place on the body that holds (`anchors` of the metadata), by its name without the side. */
 export const anchorName = from(ANCHORS);
-/** An anchor by its own name (`ball_r`) in words: its place, then its side where it has one. */
 export function anchorLabel(lang: Lang, anchor: string): string {
   const pair = anchor.match(/^(.*)_([rl])$/);
   return pair ? `${anchorName(lang, pair[1])} (${from(SIDES)(lang, pair[2])})` : anchorName(lang, anchor);
@@ -949,19 +923,16 @@ export function partName(lang: Lang, part: string, side?: string) {
   return side ? `${name} (${from(SIDES)(lang, side)})` : name;
 }
 
-/** A name with its side, `upper_arm_r`, as the words of a table, by `key` of the name without it. */
 function sided(texts: Texts, lang: Lang, name: string, key = (base: string) => base): string {
   const [, base, side] = name.match(/^(.*?)(?:_([rl]))?$/)!;
   const word = from(texts)(lang, key(base));
   return side ? `${word} (${from(SIDES)(lang, side)})` : word;
 }
 
-/** The part a joint belongs to: `spine_03` to the spine, `index_02` to the fingers. */
 const partOf = (joint: string) =>
   JOINT_PARTS[joint] ??
   joint.replace(/^(spine|neck|thumb)_\d+$/, "$1").replace(/^(index|middle|ring|little)_\d+$/, "fingers");
 
-/** What a pose lies outside of, in words: a joint, its rotation and why it goes no farther, or two parts that meet. */
 export function breachText(lang: Lang, { rule, of, by }: Breach): string {
   if (rule === "contact") {
     const [other, part] = of.map((name) => sided(SHAPES, lang, name));
@@ -978,5 +949,4 @@ export function breachText(lang: Lang, { rule, of, by }: Breach): string {
     : t(lang, "tooFar", values);
 }
 
-/** Every table, for the completeness test. */
 export const TABLES = { UI, BODIES, LAYERS, REGIONS, POSES, STARTS, CLIPS, PARTS, SHAPES, RULES, DOFS, SIDES, ANCHORS };

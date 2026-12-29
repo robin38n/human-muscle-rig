@@ -1,10 +1,5 @@
-# The jumping jack (see poses.yaml and clips.yaml for how poses and clips are written): from the balls of the feet with the
-# knees bent into the air and down on them with the legs open and the arms overhead, and back. The ankles stretch until the
-# toes leave the floor and give as they land. Its keys lie close where the feet leave and meet the floor, so that the balls
-# keep their place on it.
-
 poses:
-  jack_hands:                       # loosely open
+  jack_hands:
     fingers_01: {flexion: 14}
     fingers_02: {flexion: 18}
     fingers_03: {flexion: 8}
@@ -154,7 +149,7 @@ poses:
     shin: {flexion: 37.4, rotation: -27.4}
     foot: {dorsiflexion: 27.3, inversion: 21.1}
     toes: {extension: 4.9}
-  jack_out:                         # landed, the knees giving
+  jack_out:
     public: true
     base: jack_hands
     hold: {ball: floor}

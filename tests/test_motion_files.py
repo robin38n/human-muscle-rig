@@ -1,6 +1,3 @@
-"""Poses and clips as data (ADR 15): the public format, the examples in the release, and `pipeline motion` on
-files from outside the repo."""
-
 import json
 import pickle
 import re
@@ -16,11 +13,8 @@ from pipeline.paths import BODIES, BUILD, DIST, RIG, ROOT, build_of, dist_of
 from tests.baked import failed, judged, motion_of
 from tests.shapes import armed_model, chain_skeleton
 
-# ---- the format
-
 
 def test_the_repo_motion_files_are_in_the_public_format():
-    # every file checked against schema/motion.schema.json; those of motion/ as carried to the female body beside his
     data = motionfile.load(RIG / "motion", strict=True)
     assert data["poses"] and data["clips"] and data["setups"]
     his, hers = (motionfile.load(ROOT / "motion" / body, strict=True) for body in ("", "female"))
@@ -55,7 +49,6 @@ def test_json_and_yaml_in_either_form_read_the_same(tmp_path):
         ('{"clips": {"c": {"keys": [{"time": 0, "pose": "a"}]}}}', "clips/c/keys"),
         ('{"clips": {"c": {"keys": [{"time": 0, "pose": "a"}, {"time": 1, "pose": "a", "pause": 1}]}}}', "keys/1"),
         ('{"moves": {}}', "moves"),
-        # the short form of rig/motion/ is for YAML: every JSON file the pipeline takes is one that Swift reads
         ('{"poses": {"a": {"j1": {"flexion": 10}}}}', "poses/a"),
         ('{"poses": {"a": {"public": true}}}', "poses/a"),
         ('{"poses": {"a": {"hold": {"palm": "bar"}}}}', "poses/a/hold/palm"),
@@ -101,7 +94,7 @@ def test_the_short_form_turns_into_the_public_one_and_back():
         ]}},
     }  # fmt: skip
     assert motionfile.public_form(short) == public and motionfile.public_form(public) == public
-    back = motionfile.short_form(public)  # as written but for `public`, and a target named by a string, now an object
+    back = motionfile.short_form(public)
     assert back["clips"] == short["clips"] and motionfile.short_form(back) == back
     assert back["poses"]["deeper"] == {"base": "bent", "all": {"flexion": [1, 2, 3], "rotation": 4}, "j1": {"x": 2}}
     assert back["poses"]["held"]["hold"] == {**public["poses"]["held"]["hold"], "ball": "pin"}
@@ -122,12 +115,12 @@ def test_a_file_adds_places_of_its_own_beside_the_rigs_and_hang_may_be_unset(tmp
     )
     data = motionfile.load(path, strict=True)
     assert data["anchors"]["knuckle"]["joint"] == "forearm"
-    rig = {"body": anchors.Anchor("body", region=tuple(range(len(m.skeleton.names))))}  # as anchors.load gives it
+    rig = {"body": anchors.Anchor("body", region=tuple(range(len(m.skeleton.names))))}
     motion = pose.Motion(m.skeleton, path, body=pose.Body(m), anchors=rig)
     assert motion.anchors["knuckle_l"].offset == (0.03, -0.3, 0.0) and motion.anchors["knuckle_l"].facing == (0, -1, 0)
     q, root = placing.place_pose(m, motion, "on_knuckles")
     tip = motion.anchors["knuckle_r"].at(m.skeleton, m.layers, pose.world_matrices(m.skeleton, q, root))
-    assert abs(tip[1]) < 1e-9  # held on the floor
+    assert abs(tip[1]) < 1e-9
     assert motion.poses["unhung"]["hang"] == []
     path.write_text("anchors:\n  body: {region: [trunk]}\n")
     with pytest.raises(ValueError, match="anchor 'body' is the rig's"):
@@ -167,7 +160,7 @@ def test_what_fits_on_a_line_stands_on_one_and_so_do_whole_numbers():
     def one(value):
         return json.dumps(value, ensure_ascii=False)
 
-    def laid_out(value, width, depth=0, prefix=0):  # every line written to see whether it fits
+    def laid_out(value, width, depth=0, prefix=0):
         whole = isinstance(value, list) and all(type(v) is int for v in value)
         if not isinstance(value, (dict, list)) or whole or depth + prefix + len(one(value)) <= width:
             return one(value)
@@ -200,7 +193,7 @@ def test_a_later_path_replaces_a_name(tmp_path):
     )
     (tmp_path / "mine.json").write_text('{"poses": {"bent": {"angles": {"j1": {"flexion": 20}}}}}')
     m = pose.Motion(chain_skeleton(), [tmp_path / "base.yaml", tmp_path / "mine.json"])
-    assert np.allclose(m.local("deeper")[0][1], pose.quat((1, 0, 0), 20))  # its base is the bent of the later file
+    assert np.allclose(m.local("deeper")[0][1], pose.quat((1, 0, 0), 20))
 
 
 def test_entries_replaced_are_solved_anew_and_the_motion_they_came_from_keeps_its_own(tmp_path):
@@ -228,7 +221,7 @@ def test_the_keys_of_a_clip_begin_at_0_follow_in_time_and_name_poses(tmp_path, k
 
 
 def test_a_resolved_pose_needs_nothing_else_and_solves_the_same(tmp_path):
-    sk = chain_skeleton()  # its chain `all` is j0, j1, j2
+    sk = chain_skeleton()
     path = tmp_path / "motion.yaml"
     path.write_text(
         "poses:\n  bent: {j1: {flexion: 40}}\n"
@@ -242,14 +235,14 @@ def test_a_resolved_pose_needs_nothing_else_and_solves_the_same(tmp_path):
 
 
 def test_a_hanging_arm_resolves_into_the_angles_the_pipeline_found(tmp_path):
-    m = armed_model()  # an arm hanging straight down would be inside the hip block
+    m = armed_model()
     path = tmp_path / "motion.yaml"
     path.write_text("poses: {stand: {hang: [arm]}}\n")
     motion = pose.Motion(m.skeleton, path, body=pose.Body(m, step=1))
     out = motion.resolved("stand")
-    assert "hang" not in out and out["arm_r"]["abduction"] > 5  # swung out, away from the body
+    assert "hang" not in out and out["arm_r"]["abduction"] > 5
     (tmp_path / "out.json").write_text(json.dumps(motionfile.public_form({"poses": {"stand": out}})))
-    again = pose.Motion(m.skeleton, tmp_path / "out.json").local("stand")[0]  # no body: nothing left to hang
+    again = pose.Motion(m.skeleton, tmp_path / "out.json").local("stand")[0]
     assert np.abs(np.sum(again * motion.local("stand")[0], axis=1)).min() > 1 - 1e-12
 
 
@@ -263,8 +256,6 @@ def test_decompose_reads_back_composed_angles_with_the_fourth_rotation_left_out(
     found = pose.decompose(axes, q)
     assert found.keys() == given.keys() and np.allclose(list(found.values()), list(given.values()), atol=1e-8)
 
-
-# ---- the examples in the release
 
 built = pytest.mark.skipif(not (DIST / build.info()["files"]["motion"]).exists(), reason="build the model first")
 
@@ -293,10 +284,7 @@ def test_the_build_bakes_the_examples_as_pipeline_motion_does_for_the_swift_chec
         assert all(len(q) == clip["frames"] for q in frames["rotations"].values())
 
 
-# ---- the moves of motion/ and the frames baked beside them
-
 AGAIN = "bake them again: `node tools/bake-motion.mjs`"
-# what no limb that reaches in these moves turns with it
 BESIDE_REACH = ("pelvis", "spine_01", "spine_03", "neck_01", "head", "thigh_l", "shin_l", "foot_l")
 
 
@@ -305,7 +293,7 @@ def moves(body):
     return folder, sorted(folder.glob("*.json"))
 
 
-RELEASED = ROOT / "motion" / "released"  # the moves as the last release's model takes them, until this one is released
+RELEASED = ROOT / "motion" / "released"
 
 
 @pytest.mark.parametrize("folder", [ROOT / "motion", *([RELEASED] if RELEASED.exists() else [])], ids=lambda f: f.name)
@@ -331,7 +319,6 @@ def test_every_move_is_there_for_the_released_model_too():
 
 @pytest.mark.parametrize("body", BODIES)
 def test_the_frames_of_the_moves_were_baked_on_the_skeleton_that_is_built(body):
-    # on another one the viewer leaves them out and places each clip itself, with no more than a line in its log
     (path,) = [*dist_of(body).glob("*.build.json")] or pytest.skip(f"build the {body} body first")
     baked_on = (moves(body)[0] / "skeleton.sha256").read_text().strip()
     assert baked_on == json.loads(path.read_text())["skeletonSha256"], AGAIN
@@ -351,14 +338,11 @@ def test_the_frames_of_the_moves_are_those_of_their_keys(body):
             _, sampled, _ = motion.sample(name)
             assert frames["frames"] == len(sampled), f"{name}: {AGAIN}"
             reaches = any(options.get("reach") or motion.poses[at].get("reach") for _, at, options in clip["keys"])
-            for joint in BESIDE_REACH if reaches else sk.names[1:]:  # the root goes where the holds put it
+            for joint in BESIDE_REACH if reaches else sk.names[1:]:
                 baked = np.array(frames["rotations"].get(joint, [pose.IDENTITY] * len(sampled)))
                 own = sampled[:, sk.index(joint)]
-                off = np.minimum(np.abs(baked - own).max(axis=1), np.abs(baked + own).max(axis=1))  # q and -q are one
+                off = np.minimum(np.abs(baked - own).max(axis=1), np.abs(baked + own).max(axis=1))
                 assert off.max() < 1e-5, f"{name}, {joint}: {AGAIN}"
-
-
-# ---- the examples from their file
 
 
 def test_the_examples_bake_as_the_repo_poses_and_clips_do(m, tmp_path):
@@ -370,9 +354,6 @@ def test_the_examples_bake_as_the_repo_poses_and_clips_do(m, tmp_path):
         assert alike > 1 - 1e-10, name
     for name in shipped.clips:
         assert np.allclose(shipped.sample(name)[1], repo.sample(name)[1], atol=1e-5), name
-
-
-# ---- `pipeline motion` on files from outside the repo
 
 
 def mine(folder, files):
@@ -405,10 +386,10 @@ def test_the_command_bakes_a_files_own_places_and_fails_a_hand_held_on_one_it_do
     folder = mine(tmp_path / "mine", {"own.json": OWN})
     _, results = judged(folder, tmp_path / "out")
     assert failed(results) == ["anchors and props", "anchors and props, lite"], results
-    assert re.search(r"flat_palm_(r|l) off hip_point_\1 by", results["anchors and props"]["detail"])  # the arms hang
+    assert re.search(r"flat_palm_(r|l) off hip_point_\1 by", results["anchors and props"]["detail"])
     baked = json.loads((tmp_path / "out" / "baked.json").read_text())
     place = {"joint": "pelvis", "offset": [0.09, 0.05, 0.12], "region": ["pelvis"], "within": 0.03, "facing": [0, 0, 1]}
-    assert baked["anchors"]["hip_point_l"] == place  # mirrored, in the metadata's form
+    assert baked["anchors"]["hip_point_l"] == place
     assert baked["poses"]["hand_on_hip"]["hold"]["flat_palm_l"] == {"kind": "body", "anchor": "hip_point_l"}
     resolved = json.loads((tmp_path / "out" / "motion.json").read_text())
     assert resolved["anchors"] == OWN["anchors"]
@@ -422,7 +403,6 @@ PASSING = {
             "reach": {
                 "angles": {"upper_arm_r": {"flexion": 120}, "forearm_r": {"flexion": 20}, "spine": {"rotation": 3}}
             },
-            # turned about the bar to hang under it with the elbows bent (ADR 41)
             "low_hang": {"base": "chin_up_hang", "angles": {"forearm": {"flexion": 30}, "root": {"flexion": 2}}},
         }
     },
@@ -464,7 +444,7 @@ def test_a_new_pose_within_the_limits_passes(passing):
     }
     baked = json.loads((out / "baked.json").read_text())
     schema = json.loads((ROOT / "schema" / "metadata.schema.json").read_text())
-    for entry in baked["poses"].values():  # in the metadata's form of a pose
+    for entry in baked["poses"].values():
         jsonschema.validate(entry, {**schema["properties"]["poses"]["additionalProperties"], "$defs": schema["$defs"]})
     assert list(baked["poses"]) == ["reach", "low_hang"]
     motionfile.check(json.loads((out / "motion.json").read_text()), "motion.json")
@@ -489,12 +469,12 @@ def test_the_stretch_of_the_new_poses_and_clips_is_judged_by_the_builds_bounds(p
     results, _ = passing
     stretch = next(r for r in results if r["name"] == "stretch")
     assert stretch["ok"] and stretch["detail"].startswith("2 poses, 121 clip frames, 218 paths; ratios ")
-    assert "at ease" not in stretch["detail"] and "sweeps" not in stretch["detail"]  # the model's, judged by the build
+    assert "at ease" not in stretch["detail"] and "sweeps" not in stretch["detail"]
 
 
 def test_poses_past_a_limit_and_past_the_bounds_of_the_stretch_fail_by_name(models, tmp_path, monkeypatch):
-    monkeypatch.setattr(lengths, "STRETCH_BOUNDS", (0.25, 1.5))  # no pose within the ranges is known to pass 2.5
-    arm = {  # each rotation within its range, all of them together past what a body can take
+    monkeypatch.setattr(lengths, "STRETCH_BOUNDS", (0.25, 1.5))
+    arm = {
         "upper_arm": {"horizontal": -45, "flexion": 80, "abduction": 170, "rotation": 30},
         "scapula": {"protraction": -20, "upward": 60},
     }
@@ -520,18 +500,17 @@ def test_a_clip_that_pins_hands_and_feet_is_placed(passing):
     results, out = passing
     clip = json.loads((out / "baked.json").read_text())["clips"][0]
     assert clip["name"] == "slow_push_up" and clip["frames"] == 121 and (out / clip["usdFile"]).exists()
-    assert compact.unpack((out / clip["dataFile"]).read_bytes())["frames"] == 121  # the compact file beside it
+    assert compact.unpack((out / clip["dataFile"]).read_bytes())["frames"] == 121
     assert [h["time"] for h in clip["holds"]] == [0, 0.3]
     assert {a: h["kind"] for a, h in clip["holds"][1]["hold"].items()} == dict.fromkeys(
         ["flat_palm_r", "flat_palm_l", "ball_r", "ball_l"], "pin"
     )
-    # the holds turn the figure down about its root and up again, and the pinned places stay where they were
     root = np.array(clip["rotations"]["root"])
-    root /= np.linalg.norm(root, axis=1, keepdims=True)  # written to 6 decimals
+    root /= np.linalg.norm(root, axis=1, keepdims=True)
     turned = np.degrees(2 * np.arccos(np.clip(np.abs(root @ root[0]), 0, 1)))
     assert turned.max() > 5 and turned[-1] < 0.1
     anchors_ = next(r for r in results if r["name"] == "anchors and props")
-    assert anchors_["ok"] and anchors_["detail"].startswith("122 of 123 poses and frames held")  # all but `reach`
+    assert anchors_["ok"] and anchors_["detail"].startswith("122 of 123 poses and frames held")
 
 
 def test_a_pose_built_on_an_example_by_base_resolves(passing):
@@ -539,14 +518,12 @@ def test_a_pose_built_on_an_example_by_base_resolves(passing):
     pose_ = json.loads((out / "motion.json").read_text())["poses"]["low_hang"]
     assert "base" not in pose_ and pose_["setup"] == "pullup_bar" and pose_["hold"] == {"palm": {"prop": "bar"}}
     angles = pose_["angles"]
-    assert angles["forearm_r"] == {"flexion": 30} and angles["middle_02_r"] == {"flexion": 79}  # the example's grip
+    assert angles["forearm_r"] == {"flexion": 30} and angles["middle_02_r"] == {"flexion": 79}
     baked = json.loads((out / "baked.json").read_text())
     assert baked["poses"]["low_hang"]["hold"]["palm_r"]["kind"] == "line" and "pullup_bar" in baked["setups"]
 
 
-# ---- `base`: one rule in both runtimes (ADR 18, 21)
-
-BASE_RULE = ROOT / "tests" / "data" / "base-rule.motion.json"  # the viewer's test reads the same file and angles
+BASE_RULE = ROOT / "tests" / "data" / "base-rule.motion.json"
 
 
 def test_a_base_is_the_example_as_written_and_the_viewer_gives_the_same_angles(m):
@@ -555,12 +532,10 @@ def test_a_base_is_the_example_as_written_and_the_viewer_gives_the_same_angles(m
     for name, joints in expected.items():
         got = {joint: angles for joint, angles in mine.resolved(name).items() if joint in m.skeleton.names}
         assert got.keys() == joints.keys(), name
-        # a limb that hangs rests against the body's surface, which a build on another machine has a hair elsewhere
         hung = {f"{limb}{side}" for limb in mine.poses[name].get("hang", ()) for side in ("_r", "_l")}
         for joint, angles in joints.items():
             assert got[joint] == pytest.approx(angles, abs=2.5 if joint in hung else 1e-3), f"{name}: {joint}"
-    # a twin over the twin the base wrote replaces it, over a joint it wrote by name adds to it
     assert expected["stand_bent"]["forearm_r"] == {"flexion": 30}
     assert expected["stand_right"]["forearm_r"] == {"flexion": 38}
     assert expected["stand_right"]["forearm_l"] == {"flexion": 8}
-    assert "upper_arm_r" not in {j for j, a in expected["stand_loose"].items() if a.get("abduction")}  # `hang: []`
+    assert "upper_arm_r" not in {j for j, a in expected["stand_loose"].items() if a.get("abduction")}

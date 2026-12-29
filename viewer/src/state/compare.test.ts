@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { FigureParts } from "./figure.svelte";
 import { cellOf, colour, examples, meta, pair as both, stubBrowser, surfaces } from "./harness";
 
-// The comparison of the sexes (state.svelte.ts): the other body's figure in its pane, following this one's view.
 stubBrowser();
 
 describe.skipIf(!meta)("the comparison of the sexes", () => {
@@ -19,17 +18,17 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
     expect([his.v.compareBodies, his.v.otherLoading, his.v.otherLacks, his.v.paneUses.findIndex((u) => u.own)]).toEqual(
       [true, false, false, 0],
     );
-    expect(his.whole()).toBe(true); // backed off for the narrower pane, as the comparison of the models does
+    expect(his.whole()).toBe(true);
     expect(her().pose).toBe(his.v.figure.pose);
     his.v.render();
     expect(his.touched.drawn.slice(-2).map((d) => [d.pane, d.figures, d.others])).toEqual([
       [0, ["full"], []],
-      [1, [], ["full"]], // each pane draws its body's figure only
+      [1, [], ["full"]],
     ]);
-    expect(Object.values(her().models).some((f) => f!.scene.visible)).toBe(false); // in its pane only
+    expect(Object.values(her().models).some((f) => f!.scene.visible)).toBe(false);
     await his.v.setCompareBodies(false);
     expect([his.v.compareBodies, his.v.beside, hers.on(), hers.figures.full.scene.parent]).toEqual([false, null, [], null]); // prettier-ignore
-    await his.v.setCompareBodies(true); // there at once
+    await his.v.setCompareBodies(true);
     expect([his.v.compareBodies, openOther.mock.calls.length]).toEqual([true, 1]);
   });
 
@@ -57,25 +56,24 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
     const plain = colour(m, hers.palette, cell);
     his.v.selectPose(pose);
     his.v.setHighlight([cell]);
-    his.v.render(); // the other body follows each frame drawn
+    his.v.render();
     await his.v.other!.shown;
     expect(her().pose).toBe(pose);
-    expect(colour(m, hers.palette, cell)).not.toEqual(plain); // painted as highlighted on her palette
+    expect(colour(m, hers.palette, cell)).not.toEqual(plain);
   });
 
   it("plays a clip on the other body at the time of this one", async () => {
     const { his, her } = pair();
     await his.v.setCompareBodies(true);
     await his.v.setPose({ clip: "turn", time: 0.5 });
-    his.v.render(); // the other body follows each frame drawn
+    his.v.render();
     await his.v.other!.shown;
     expect(her().clip).toBe("turn");
     his.v.scrub(1.25);
-    his.v.render(); // the other body follows each frame drawn
+    his.v.render();
     expect(her().time).toBe(1.25);
   });
 
-  // what the file open or the clip being made holds is written on this body: the other one stands as it starts
   it.skipIf(!examples || !surfaces)(
     "shows nothing of the open file or the clip being made beside it, and says so",
     async () => {
@@ -84,12 +82,11 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
       const file = { poses: { lean: { angles: { spine_02: { flexion: 25 } } } }, clips: { sway: { keys: [{ time: 0, pose: "stand" }, { time: 1, pose: "lean" }] } } }; // prettier-ignore
       his.v.figure.motion.openFile(JSON.stringify(file), "mine.json");
       const beside = async (lacks: boolean) => {
-        his.v.render(); // the other body follows each frame drawn
+        his.v.render();
         await his.v.other!.shown;
         expect(his.v.otherLacks).toBe(lacks);
         return [her().pose, her().clip, her().own.angles];
       };
-      // from an example, which both show, to what only this body has
       const lacks = async (show: () => unknown) => {
         his.v.selectPose("plank");
         expect(await beside(false)).toEqual(["plank", null, null]);
@@ -97,7 +94,7 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
         expect(await beside(true)).toEqual(["stand", null, null]);
       };
       await lacks(() => his.v.selectPose("file/lean"));
-      await lacks(() => his.v.selectPose("library/his.json/arch")); // her library has no file of that name
+      await lacks(() => his.v.selectPose("library/his.json/arch"));
       await lacks(async () => {
         await his.v.selectClip("file/sway");
         his.v.scrub(0.5);
@@ -119,7 +116,7 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
     hers.hits.full = cell;
     his.click(null, 1);
     expect([...his.v.highlight]).toEqual([cell]);
-    expect([his.touched.picks, hers.picks]).toEqual([[], [["full"]]]); // her picker, with her figure alone drawn
+    expect([his.touched.picks, hers.picks]).toEqual([[], [["full"]]]);
   });
 
   it("is kept in the debug state, which rebuilds it, and gives way to the comparison of the models", async () => {

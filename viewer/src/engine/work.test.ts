@@ -7,7 +7,6 @@ import { Rig, fromRotations } from "./rig";
 import { Columns, Course, Work, shareLoad } from "./work";
 
 describe("shareLoad", () => {
-  // two muscles over one joint, the second with twice the torque, and a stop that takes 5 of it at most
   const shared = (load: number) => {
     const columns = new Columns();
     for (const [torque, cost, most] of [
@@ -25,7 +24,7 @@ describe("shareLoad", () => {
     const { x, residual } = shared(17);
     expect(10 * x[0] + 20 * x[1] + x[2] + residual[0]).toBeCloseTo(17, 3);
     expect(x[2]).toBeCloseTo(5, 6);
-    expect(x[1] / x[0]).toBeCloseTo(Math.SQRT2, 1); // the gain of each is its square
+    expect(x[1] / x[0]).toBeCloseTo(Math.SQRT2, 1);
     expect(Math.abs(residual[0])).toBeLessThan(0.1);
   });
 
@@ -44,7 +43,7 @@ interface Reference {
   clips: Record<string, { time: number; work: Record<string, number>; falls: boolean; needs: number }[]>;
 }
 
-const NEAR = 0.003; // of its work a muscle may be off the pipeline's
+const NEAR = 0.003;
 
 describe.each([
   ["male", "unreleased/dist/human-muscle-rig.json", "build/verify"],

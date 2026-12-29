@@ -4,14 +4,11 @@
   import type { Viewer } from "../state.svelte";
   import { type End, REACH, endAt, endsFrom, pressed, settled } from "./axes";
 
-  // The model's axes as the camera sees them, and a way to every side: a knob pressed shows the figure from that end, the
-  // one that points at the viewer already from the other; the axes dragged turn the figure, and end on an axis they nearly
-  // reached. For the pointer only: the keyboard and assistive technology have the View menu and the keys of the stage.
   let { viewer }: { viewer: Viewer } = $props();
-  const FINGER = 18; // pixels round the middle of a knob that are its own to a finger,
-  const MOUSE = 12; // and to a mouse
+  const FINGER = 18;
+  const MOUSE = 12;
   const ends = $derived(endsFrom(viewer.side));
-  let pointer = $state.raw<{ x: number; y: number; room: number } | null>(null); // while nothing is pressed
+  let pointer = $state.raw<{ x: number; y: number; room: number } | null>(null);
   const over = $derived(pointer && endAt(ends, pointer));
   let turning = $state(false);
   let press: { id: number; x: number; y: number; end: End | undefined } | null = null;
@@ -41,7 +38,7 @@
   function up(e: PointerEvent) {
     if (e.pointerId !== press?.id) return;
     const to = turning ? settled(viewer.side) : press.end && pressed(press.end, viewer.side);
-    [press, turning, pointer] = [null, false, null]; // another knob will be under the pointer
+    [press, turning, pointer] = [null, false, null];
     if (to) viewer.navigate({ kind: "side", ...to });
   }
 </script>

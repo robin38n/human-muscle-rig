@@ -1,5 +1,4 @@
 <script lang="ts">
-  // The mark of a joint as the figure shows it: a dot to drag, a ring for a joint that only turns.
   let { color, pivot = false }: { color: string; pivot?: boolean } = $props();
 </script>
 

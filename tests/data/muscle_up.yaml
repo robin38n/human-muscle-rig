@@ -1,15 +1,5 @@
-# The muscle-up on the pull-up bar in the false grip (ADR 30): `pipeline motion` bakes and checks it as a file of
-# one's own (tests/test_held_clips.py does). A fixture, not an example: the chin-up already shows a hand on a bar.
-#
-# The hands hold the bar with `false_grip` from the hang to the support and the arms reach (`reach`): each anchor stays
-# where it came down and the hand keeps its angle to the bar, rolling over it. The arms of pull, transition and support
-# are fitted to that angle, the bar lying 1.5 to 2 mm off the body. The support shown by itself rests on `palm_heel`.
-# Pull and support hang the centre of mass under and over the bar; the transition, 86 mm behind it, is passed without
-# stopping and holds only as the body moves through it (ADR 41): it has no hold of its own, so it is judged
-# in the clip.
-
 poses:
-  mu_false_grip_hang:               # the wrist flexed 55 over the bar, as `false_grip` is fitted
+  mu_false_grip_hang:
     base: bar_grip
     public: false
     setup: pullup_bar
@@ -19,14 +9,14 @@ poses:
     radius: {supination: -48}
     hand: {flexion: 54.8, deviation: -5.8}
     foot: {dorsiflexion: -20}
-  mu_halfway:                       # the upper arms level in front, the elbows bent 75: the wrist rolls over the bar
-    base: mu_false_grip_hang        # bent 53 and 28 to the side, within what it can do of both at once
+  mu_halfway:
+    base: mu_false_grip_hang
     root: {flexion: -20}
     upper_arm: {flexion: 97.7, abduction: 12, rotation: -21.1, horizontal: -4.4}
     forearm: {flexion: 75}
     radius: {supination: -116.9}
     hand: {flexion: 53.1, deviation: 28}
-  mu_pull:                          # leaning back 41, the bar at the top of the belly
+  mu_pull:
     base: mu_false_grip_hang
     root: {flexion: -41.2}
     scapula: {elevation: -9}
@@ -37,8 +27,8 @@ poses:
     neck: {flexion: [-10, -10, -10]}
     thigh: {flexion: 10}
     shin: {flexion: 20}
-  mu_transition:                    # leaning forward 25, the chest coming over the bar, the bar at the belly, the legs
-    base: bar_grip                  # swung forward
+  mu_transition:
+    base: bar_grip
     setup: pullup_bar
     root: {flexion: 25}
     upper_arm: {flexion: -8.8, abduction: 19.3, rotation: -28.5, horizontal: -11.6}
@@ -48,7 +38,7 @@ poses:
     thigh: {flexion: 70}
     shin: {flexion: 45}
     foot: {dorsiflexion: -20}
-  mu_support:                       # the arms straight, the heel of the palm on top of the bar at the hip crease
+  mu_support:
     base: mu_false_grip_hang
     hold: {palm_heel: bar}
     root: {flexion: 31.9}

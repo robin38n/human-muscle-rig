@@ -1,12 +1,3 @@
-"""The lids of the eyes. BodyParts3D's skin has none: it turns in round an opening, on its lower side four millimetres
-before the eye, and ends within the globe. Here the lids lie on the eye as thick as lids are, their margins where they
-are measured to stand (`lids` of catalog/sheets.yaml), and pass into the source's skin about a centimetre off.
-
-They are a height: how far forward the face stands round the right eye, seen from the front, between the lids that of
-the eye itself. Places are given in the eye's own frame: metres outwards from its axis, upwards, and forwards of its
-front.
-"""
-
 import functools
 
 import numpy as np
@@ -17,19 +8,19 @@ from scipy.spatial import cKDTree
 from . import eyes, meshops, tables
 from .paths import CATALOG
 
-STEP = 0.0003  # metres between the points of the surface
-WIDE = ((-0.0240, 0.0300), (-0.0225, 0.0210))  # how far it reaches: outwards, upwards
-RIM = 0.0016  # metres round the source's opening in which its skin turns in
-OVER_EYE = 0.0005  # metres by which the skin's surface stands before the eye between the lids
-THICK = ((0.0, 0.0012), (0.0007, 0.0019), (0.002, 0.0025), (0.006, 0.0029))  # a lid's, by the metres off its margin
-STEEP = 1.4  # how fast its surface falls back at most, per metre outwards, where the eye turns away to the side
-CREASE = 0.0026  # metres over which the fold of the upper lid is rounded
-EVEN = 0.0015  # and over which the source's skin is evened out beside the lids
-UPPER, LOWER = (0.0008, 0.0050), (0.0008, 0.0110)  # metres off the margin over which a lid passes into the skin beside
-EDGE = 0.0085, 0.0110  # and over which the surface passes into the source's skin as it is
-NOSE = 2.0  # times as soon as elsewhere on the flank of the nose
-OVERLAP = 0.0040  # metres by which it runs on over that, whose triangles are made smaller than this round it
-FULL = 0.58  # how full the margins are between the corners, which this sets at 38 degrees
+STEP = 0.0003
+WIDE = ((-0.0240, 0.0300), (-0.0225, 0.0210))
+RIM = 0.0016
+OVER_EYE = 0.0005
+THICK = ((0.0, 0.0012), (0.0007, 0.0019), (0.002, 0.0025), (0.006, 0.0029))
+STEEP = 1.4
+CREASE = 0.0026
+EVEN = 0.0015
+UPPER, LOWER = (0.0008, 0.0050), (0.0008, 0.0110)
+EDGE = 0.0085, 0.0110
+NOSE = 2.0
+OVERLAP = 0.0040
+FULL = 0.58
 
 
 @functools.cache
@@ -39,12 +30,10 @@ def spec():
 
 
 def place(V):
-    """Points in model space in the frame of the right eye."""
     return (V - eyes.spec()["front"]) * [-1.0, 1.0, 1.0]
 
 
 def back(P):
-    """Points in the frame of the right eye in model space."""
     return P * [-1.0, 1.0, 1.0] + eyes.spec()["front"]
 
 
@@ -54,14 +43,12 @@ def _smooth(t):
 
 
 def _greater(a, b, k):
-    """The greater of two heights, the crease between them rounded over about k metres."""
     t = np.clip(0.5 + 0.5 * (a - b) / k, 0, 1)
     return b * (1 - t) + a * t + k * t * (1 - t)
 
 
 @functools.cache
 def margins():
-    """(upper, lower): points along the margins from the inner corner to the outer, metres outwards and upwards."""
     own = spec()
     (start, low), (end, high) = own["inner"][:2], own["outer"][:2]
     t = np.linspace(0, 1, 801)
@@ -69,14 +56,13 @@ def margins():
     out = []
     for at, height in (own["upper"], own["lower"]):
         middle = (at - start) / (end - start)
-        turn = np.pi * t ** (np.log(0.5) / np.log(middle))  # the furthest place of the margin lies at `at`
+        turn = np.pi * t ** (np.log(0.5) / np.log(middle))
         bow = FULL * np.sin(turn) + (1 - FULL) * np.sin(turn) ** 2
         out.append(np.stack([start + (end - start) * t, line(t) + (height - line(middle)) * bow], axis=1))
     return tuple(out)
 
 
 def opening(P):
-    """Metres that places (outwards, upwards) lie within the opening of the lids, negative outside it."""
     upper, lower = margins()
     off = cKDTree(np.concatenate([upper, lower])).query(P[:, :2])[0]
     x, y = P[:, 0], P[:, 1]
@@ -86,16 +72,12 @@ def opening(P):
 
 
 def face(P):
-    """Height of the skin's surface between the lids at places (outwards, upwards): just before the eye, and at the
-    corners, where the eye falls back, that of what covers it there: the caruncle and the fold beside it."""
     inner, outer = spec()["inner"], spec()["outer"]
-    corner = np.minimum(P[:, 0] - inner[0], outer[0] - P[:, 0])  # metres off the nearer one
+    corner = np.minimum(P[:, 0] - inner[0], outer[0] - P[:, 0])
     return _greater(_over_eye(P, OVER_EYE, 4.0, 0.0003), _corners(P) - 0.0005 - 0.35 * np.maximum(corner, 0), 0.0008)
 
 
 def _over_eye(P, off, steep, bridge):
-    """Height of what lies `off` metres over the front of the eye, square to it, on straight where it would fall back
-    faster than `steep`, and rounded over about `bridge` metres where cornea and globe meet."""
     (globe, half), (cornea, bend) = eyes.shape()["globe"], eyes.shape()["cornea"]
     r, out = np.hypot(P[:, 0], P[:, 1]), []
     for middle, wide, deep in ((globe[2], half[0] + off, half[2] + off), (cornea[2], bend + off, bend + off)):
@@ -105,20 +87,15 @@ def _over_eye(P, off, steep, bridge):
 
 
 def _corners(P, axis=2):
-    """What lies on the line between the corners of the eye beside or over places: its height, or with axis 1 how far
-    up it runs."""
     inner, outer = spec()["inner"], spec()["outer"]
     return inner[axis] + (outer[axis] - inner[axis]) * (P[:, 0] - inner[0]) / (outer[0] - inner[0])
 
 
 def beyond(P):
-    """Metres off the margins at places outside the opening, more towards the nose: where the surface ends."""
     return np.maximum(-opening(P), NOSE * (spec()["inner"][0] - P[:, 0]))
 
 
 class Lids:
-    """The face round the right eye with its lids, on the source's skin (V, F)."""
-
     def __init__(self, V, F):
         for _ in range(4):
             here = place(V)
@@ -133,7 +110,6 @@ class Lids:
         within = opening(P)
         off = np.maximum(-within, 0)
         thick = PchipInterpolator(*np.transpose(THICK))(np.minimum(off, THICK[-1][0]))
-        # beside the globe a lid hangs between the corners
         lid = _greater(_over_eye(P, thick, STEEP, 0.0015), _corners(P) + thick / 3, 0.0015)
         upper = lid + (_greater(lid, even, CREASE) - lid) * _smooth((off - UPPER[0]) / (UPPER[1] - UPPER[0]))
         lower = lid + (even - lid) * _smooth((off - LOWER[0]) / (LOWER[1] - LOWER[0]))
@@ -143,13 +119,11 @@ class Lids:
         self.height = RegularGridInterpolator((self.x, self.y), height.reshape(self.net.shape[:2]), bounds_error=False)
 
     def _bare(self):
-        """Heights of the skin without lids, and across its opening those of a smooth surface."""
         near = (np.abs(self.seen[:, :2]) < 0.036).all(axis=1) & (np.abs(self.seen[:, 2]) < 0.06)
-        faces = self.F[near[self.F].all(axis=1)][:, ::-1]  # the frame is a mirror image
+        faces = self.F[near[self.F].all(axis=1)][:, ::-1]
         tree = meshops.triangle_tree(*meshops.compact(self.seen, faces))
         hits = [tree.ray_cast((*p, 0.05), (0, 0, -1))[0] for p in self.net.reshape(-1, 2).tolist()]
         height = np.array([np.nan if hit is None else hit[2] for hit in hits]).reshape(self.net.shape[:2])
-        # the opening: what lies nearest to the axis without skin before it, or far behind the skin round it
         behind = np.isnan(height) | (height < ndimage.grey_closing(np.nan_to_num(height, nan=-0.05), 25) - 0.004)
         label, _ = ndimage.label(behind)
         at = label[np.abs(self.x).argmin(), np.abs(self.y).argmin()]
@@ -164,21 +138,18 @@ class Lids:
         return height
 
     def skin(self):
-        """(vertices, faces) of the skin with its lids, the skin's own vertices first and as they were. The new surface
-        runs on over what is left of the old, where both are the same."""
         nx, ny = self.net.shape[:2]
         at = np.arange(nx * ny).reshape(nx, ny)
         P = np.c_[self.net.reshape(-1, 2), self.height(self.net).ravel()]
-        faces = np.concatenate(_quads(at[:-1, :-1], at[:-1, 1:], at[1:, 1:], at[1:, :-1]))  # they face forwards
+        faces = np.concatenate(_quads(at[:-1, :-1], at[:-1, 1:], at[1:, 1:], at[1:, :-1]))
         own = beyond(P).reshape(nx, ny) < EDGE[1]
         faces = faces[(ndimage.distance_transform_edt(~own) * STEP < OVERLAP).ravel()[faces].all(axis=1)]
-        behind = np.abs(self.seen[:, 2] - self.height(self.seen[:, :2])) < 0.015  # with the rim that ends in the globe
+        behind = np.abs(self.seen[:, 2] - self.height(self.seen[:, :2])) < 0.015
         gone = behind & (beyond(self.seen) < EDGE[1])
         F = np.concatenate([self.F[~gone[self.F].any(axis=1)], faces + len(self.V)])
         return np.concatenate([self.V, back(P)]), F
 
 
 def _quads(a, b, c, d):
-    """Two triangles for each quad with the corners a, b, c, d in order."""
     a, b, c, d = (np.asarray(k).ravel() for k in (a, b, c, d))
     return [np.stack([a, b, c], 1), np.stack([a, c, d], 1)]

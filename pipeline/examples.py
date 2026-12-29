@@ -1,19 +1,9 @@
-"""The example poses and clips as motion data (dist/human-muscle-rig.motion.json), and the fixture that holds the
-viewer's rig to them.
-
-The examples are written in the public form (schema/motion.schema.json), each pose resolved so that it needs
-nothing else (`pose.Motion.resolved`): a template to copy, and the angles from which `Rig.solve` and `Holds` in
-viewer/src/engine/ give the baked poses of the metadata.
-"""
-
 import json
 
 from . import anchors, fixtures, motionfile
 
 
 def examples(motion, poses=None, clips=None):
-    """A motion file in the public form with these poses and clips (default: every public pose and every clip), the
-    poses the clips' keys name, each marked as a `step`, and the setups they use, every pose resolved."""
     poses = motion.public if poses is None else poses
     clips = list(motion.clips) if clips is None else clips
     wanted = {*poses, *(key[1] for name in clips for key in motion.clips[name]["keys"])}
@@ -38,10 +28,9 @@ def examples(motion, poses=None, clips=None):
 
 
 def _left(value, room):
-    """How many of `room` characters a value leaves on one line, at most: below 0 it does not fit."""
     if not isinstance(value, (dict, list)):
         return room - 1
-    room -= 2 + 2 * max(len(value) - 1, 0)  # its brackets and what stands between its entries
+    room -= 2 + 2 * max(len(value) - 1, 0)
     for name in value:
         if room < 0:
             break
@@ -50,8 +39,6 @@ def _left(value, room):
 
 
 def dumps(data, width=100):
-    """JSON indented by one per level, with every object or list that fits in `width` characters on one line, and every
-    list of whole numbers: the steps of an `effort`."""
 
     def one(value):
         return json.dumps(value, ensure_ascii=False)
@@ -60,7 +47,7 @@ def dumps(data, width=100):
         room = width - depth - prefix
         if isinstance(value, list) and all(type(v) is int for v in value):
             return one(value)
-        if not isinstance(value, (dict, list)) or _left(value, room) >= 0:  # else its line need not be written to see
+        if not isinstance(value, (dict, list)) or _left(value, room) >= 0:
             flat = one(value)
             if not isinstance(value, (dict, list)) or len(flat) <= room:
                 return flat
@@ -81,9 +68,6 @@ def write(path, motion):
 
 
 def written(motion, shown):
-    """What the viewer needs to build a pose of a file on an example by `base` as `pipeline motion` does, on the
-    examples as written: every pose as written (public form, with its `base`); for those that ship (`shown`), the pose
-    as shipped, to know it again, and the angles its hanging limbs add to the written ones, by hang target."""
     out = {}
     for name, spec in motion.written.items():
         entry = {"pose": motionfile.public_form({"poses": {name: spec}})["poses"][name]}
@@ -107,11 +91,9 @@ def written(motion, shown):
 
 
 def write_fixture(path, m, motion, data):
-    """What the viewer's tests of the examples `data` take beside them: the points their poses rest with, those of the
-    floor rule (`floor`) and those of every anchor held on a plane with its skin (as in fixtures.write_holds)."""
     holds = [anchors.pose_hold(motion, name)[1] or {} for name in data["poses"]]
     resting = set().union(*(anchors.resting(hold, motion.anchors) for hold in holds))
     surfaces = {name: fixtures._surface(m.skeleton, m.layers, motion.anchors[name]) for name in sorted(resting)}
     surfaces[fixtures.FLOOR] = fixtures._surface(m.skeleton, m.layers)
     path.write_text(json.dumps({"surfaces": surfaces}) + "\n")
-    path.with_name("written.json").write_text(json.dumps(written(motion, data)) + "\n")  # the viewer's `base`
+    path.with_name("written.json").write_text(json.dumps(written(motion, data)) + "\n")

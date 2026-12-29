@@ -1,7 +1,3 @@
-"""Solids by their signed distance, on a lattice twice as fine as the body's: joined with rounded creases, cut, and
-taken from closed meshes to a fraction of a voxel. For what the body's lattice of 1.25 mm is too coarse for (ear.py).
-"""
-
 import numpy as np
 
 from . import meshops, parallel, voxel
@@ -11,12 +7,10 @@ FINE = H / 2
 
 
 def lattice(lo, hi):
-    """The grid round a box in metres."""
     return voxel.Grid.around(lo, hi, FINE, pad=6)
 
 
 def in_slabs(work, *fields):
-    """`work(*fields)` of fields of one shape, voxel by voxel: in threads, over slabs that stay in a core's cache."""
     fields = np.broadcast_arrays(*fields)
     parts = parallel.runs(len(fields[0]), max(parallel.BLOCK // max(fields[0][0].size, 1), 1))
     first = work(*(field[parts[0]] for field in fields))
@@ -31,7 +25,6 @@ def in_slabs(work, *fields):
 
 
 def joined(a, b, k):
-    """The union of two solids given by their signed distances, the crease between them rounded over about k metres."""
 
     def union(a, b):
         t = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
@@ -41,19 +34,14 @@ def joined(a, b, k):
 
 
 def without(a, b, k):
-    """The first solid less the second, the edge rounded."""
     return -joined(-a, b, k)
 
 
 def coords(grid):
-    """The coordinates x, y and z of a grid's voxels, ready to be broadcast together."""
     return [grid.centers(a).reshape([-1 if b == a else 1 for b in range(3)]).astype(np.float32) for a in range(3)]
 
 
 def distance(mesh, grid, inside):
-    """Signed distance to a closed mesh: exact near it, from the lattice's voxels `inside` it further off. The
-    side a point lies on is read off the nearest triangle, so of a thin wall only the
-    outer face counts."""
     field = voxel.sdf(inside, grid.h, smooth=0)
     find = meshops.triangle_tree(*mesh).find_nearest
     near = np.argwhere(np.abs(field) < 1.6 * grid.h)

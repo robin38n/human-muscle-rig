@@ -1,14 +1,6 @@
-# Poses on the floor, held on the flat hands and the balls of the feet (see poses.yaml for how a pose is written).
-#
-# Held at more than one place, the figure turns about its root until all of them are on the floor, so `root`
-# only says roughly how it lies. What the pose has to get right is the rest: the hands flat, the toes flat,
-# and in a clip the same distance from the hands to the feet in every key (pins hold them only as well as the
-# keys agree). The angles with decimals are fitted to that (ADR 12).
-
 poses:
-  flat_hand:                        # the open hand flat on the floor: `flat_palm` in rig/anchors.yaml is fitted to it
+  flat_hand:
     fingers_01: {flexion: -12}
-  # Arms straight, fingers forward, the body straight from head to heels.
   push_up_top:
     base: flat_hand
     root: {flexion: 72.3}
@@ -21,11 +13,10 @@ poses:
     thigh: {rotation: -28, abduction: -1.7}
     foot: {dorsiflexion: 10.6}
     toes: {extension: 58}
-  plank:                            # the top of a push-up: on the hands and the balls of the feet
+  plank:
     public: true
     base: push_up_top
     hold: {flat_palm: floor, ball: floor}
-  # Lowered until the chest is just over the floor, the elbows back, the shoulder blades drawn together.
   push_up_half:
     base: push_up_top
     root: {flexion: 78.8}
@@ -50,9 +41,6 @@ poses:
     foot: {dorsiflexion: 2.4}
     toes: {extension: 79.4}
     spine: {flexion: 0}
-  # Freestanding handstand push-up, held on the flat hands alone from `handstand` (poses.yaml), the centre of mass over the
-  # palms: the head goes down ahead of the fingertips and the elbows back over the heels of the hands. No hold turns this figure:
-  # `root` is fitted with the rest.
   handstand_push_up_half:
     base: flat_hand
     root: {side_bend: 180, flexion: 15.5}

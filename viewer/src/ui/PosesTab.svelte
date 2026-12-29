@@ -7,10 +7,9 @@
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  let problem = $state(""); // why the last file chosen could not be opened
+  let problem = $state("");
 </script>
 
-<!-- the arrow keys show the pose they move to (Viewer.pickPose); Enter, Space and a click show it too -->
 <MotionList
   {viewer}
   kind="poses"
