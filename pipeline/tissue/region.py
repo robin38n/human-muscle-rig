@@ -15,7 +15,7 @@ from scipy.spatial import cKDTree
 
 from .. import meshops, pose, stretch
 from ..forms import spec_of
-from . import anatomy, cage, cells, equilibrium, fibres, law, measure, touch, wrap
+from . import anatomy, cage, cells, equilibrium, fibres, law, measure, sheet, touch, wrap
 
 SIDE = 0.008  # metres, cubes of the cages
 # Pa and ratios to it; technical choices, none of them measured on this figure
@@ -24,7 +24,10 @@ FIBRE = 5.0  # pull of the muscle's passive fibres
 # a tendon beside the muscle: far stiffer, yet not by the many thousand of a body. With 200 that of the calf gave 2 to
 # 3 mm more as the foot is drawn up
 TENDON_MATRIX, TENDON_FIBRE = 5.0, 1000.0
-FASCIA, THICK = 300.0, 0.001  # shear stiffness beside the muscle's, and metres: a sleeve that hardly gives
+# shear stiffness beside the muscle's, and metres: a sleeve that hardly gives. The layer round flesh that gives (GIVES)
+# has them too, against creases alone: squeezed out between bones such flesh crumpled, each time another way. With it
+# the knee at 100 degrees has 70 edges bent by over 40 degrees instead of 143
+FASCIA, THICK = 300.0, 0.001
 BULK = 900.0  # against a change of volume; 1 % of it costs what a shear of three times the length does
 # Shares of that which each tetrahedron keeps by itself: of any change, and of what goes beyond cells.SPARE. With 0.4
 # for any change a muscle bent as if it were 15 to 40 times as stiff. With 8 for what goes beyond, single ones between
@@ -702,6 +705,8 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
     system = equilibrium.System(softs, bodies, MU, reach, glue)
     given = np.concatenate([gives.get(body_.name, np.ones(len(body_.cells.corners))) for body_ in softs])
     system.yields[: system.soft_points] = given[system.cell[: system.soft_points]] < 1
+    flesh = F[body[F[:, 0]] < len(names)]
+    system.epimysium = sheet.Epimysium.of(system.rest, flesh, system.yields, THICK, FASCIA * MU)
     log(f"{system.n} nodes, {int((system.cells.volume > 0).sum())} tetrahedra, {len(glue)} nodes joined, "
         f"{len(system.bonds)} points bound to bones, {system.start[-1]} points on the surfaces")  # fmt: skip
     still = system.state(system.X, system.points(system.X, np.tile(np.eye(4), (len(hard), 1, 1))), stiffness=False)

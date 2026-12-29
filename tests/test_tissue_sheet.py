@@ -68,3 +68,36 @@ def test_a_plate_rolled_to_an_arc_costs_what_a_plate_does():
     P = np.stack([R * np.sin(V[:, 0] / R), V[:, 1], R * (1 - np.cos(V[:, 0] / R))], axis=1)
     whole = mu * thick**3 / 3 / (2 * R**2) * 0.02 * 0.1
     assert sheet.bend(own, P)[0] == pytest.approx(whole, rel=0.03)
+
+
+def test_a_layer_costs_nothing_as_it_is_at_rest_and_more_where_it_is_creased():
+    V, F = _strip(6, 4)
+    bowed = V + 0.004 * np.sin(60 * V[:, :1]) * [0, 0, 1]
+    own = sheet.Epimysium.of(bowed, F, np.ones(len(V), bool), 0.001, 1e5)
+    Q = np.linalg.qr(np.random.default_rng(3).normal(size=(3, 3)))[0]
+    for P in (bowed, bowed @ (Q * np.sign(np.linalg.det(Q))).T + [1, 2, 3], V):  # turned, and drawn flat
+        assert own.pressed(P)[0] < 1e-15
+    folded = [own.pressed(V + depth * (V[:, :1] == V[13, 0]) * [0, 0, 1])[0] for depth in (0.004, 0.008)]
+    assert folded[1] > 3 * folded[0] > 0
+    some = sheet.Epimysium.of(bowed, F, V[:, 0] < 0.001, 0.001, 1e5)  # round some points alone
+    assert 0 < len(some.pairs) < len(own.pairs) and (V[some.pairs, 0] < 0.001).any(1).all()
+
+
+def test_the_forces_and_stiffness_of_a_layer_are_those_of_its_energy():
+    V, F = _strip(5, 4)
+    rng, step = np.random.default_rng(4), 1e-8
+    own = sheet.Epimysium.of(V + 1e-3 * np.sin(40 * V[:, :1]) * [0, 0, 1], F, np.ones(len(V), bool), 0.001, 1e5)
+    P, d = V + 0.004 * rng.uniform(-1, 1, V.shape), rng.normal(size=V.shape)
+    _, g, H = own.pressed(P)
+    ways = [P + s * step * d for s in (1, -1)]
+    up, down = (own.pressed(Q)[0] for Q in ways)
+    assert (up - down) / (2 * step) == pytest.approx((_total(g, own.pairs, len(V)) * d).sum(), rel=1e-6)
+    push = _total(np.einsum("hij,hj->hi", H, d[own.pairs].reshape(-1, 12)).reshape(-1, 4, 3), own.pairs, len(V))
+    up, down = (_total(own.pressed(Q)[1], own.pairs, len(V)) for Q in ways)
+    assert np.allclose((up - down) / (2 * step), push, atol=1e-5 * np.abs(push).max())
+    assert np.linalg.eigvalsh(H).min() > -1e-9 * np.abs(H).max()
+    # of a part of the points: the same forces on those that go
+    goes, number = V[:, 0] > 0.05, np.arange(len(V))
+    part = own.part(goes, number)
+    assert np.allclose(_total(part.pressed(P)[1], part.pairs, len(V))[goes], _total(g, own.pairs, len(V))[goes])
+    assert own.part(np.zeros(len(V), bool), number) is None

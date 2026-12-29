@@ -23,7 +23,7 @@ from ..paths import BUILD
 from . import anatomy, cage, cells, equilibrium, fibres, law, region, rest, wrap
 
 KEPT = BUILD / "tissue"
-VERSION = 3  # raised when the same region would come to rest in another form
+VERSION = 4  # raised when the same region would come to rest in another form
 LOAD = 30.0  # degrees that count as far as a load from none to all does
 FIRST, MOST = 0.5, 8.0  # degrees of a path's first and longest step
 TRIES = 2  # ways on which a place is tried

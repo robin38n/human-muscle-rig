@@ -275,6 +275,7 @@ class State:
 
 
 class System:
+    epimysium = None  # what flesh that gives has against being creased (sheet.Epimysium)
     out = None  # what is on its way out of a bone (expel.Out)
     through = 0  # how often something passes through an open face of one, away from its closed ones
     passing = False  # whether it comes to a place on the way, for which `_steadied` helps
@@ -466,15 +467,20 @@ class System:
             pushed[anchor] -= pull
             contacts.append((self.bonds, self.firm if stiffness else None))
             sharp.append(self.firm)
-        if self.out is not None:
-            E, g, H = self.out.pressed(P, stiffness)
+        for one in self._layers:
+            E, g, H = one.pressed(P, stiffness)
             energy += E
             for i in range(3):
-                pushed[:, i] += np.bincount(self.out.pairs.ravel(), g[:, :, i].ravel(), len(P))
-            contacts.append((self.out.pairs, H))
+                pushed[:, i] += np.bincount(one.pairs.ravel(), g[:, :, i].ravel(), len(P))
+            contacts.append((one.pairs, H))
             sharp.append(H)
         return State(energy, gradient + self.carry.T @ pushed, gradient, K, contacts, pushed, count, wide, turned,
                      (exact, sharp))  # fmt: skip
+
+    @property
+    def _layers(self):
+        """What holds four points at a time beside the contact."""
+        return [one for one in (self.epimysium, self.out) if one is not None]
 
     def _product(self, state, d, D):
         """The stiffness times a move d of the nodes and D of the points: the forces it asks for on the nodes."""
@@ -523,8 +529,7 @@ class System:
         for kind, pairs in zip((touch.FACE, touch.EDGE), touch.about(self.on, P, self.on.reach + MARGIN)[:2]):
             close = touch.distances(kind, P, pairs) < self.on.reach[pairs].min(1) + MARGIN
             sets.append(self.nodes[pairs[close]].reshape(-1, 16))
-        if self.out is not None:
-            sets.append(self.nodes[self.out.pairs].reshape(-1, 16))
+        sets += [self.nodes[one.pairs].reshape(-1, 16) for one in self._layers]
         self.matrix = fronts.Matrix(self.free, sets, self._order)
         if self._order is not None and self.matrix.work.sum() > GROWN * self._least:
             self.matrix = fronts.Matrix(self.free, sets)
@@ -902,8 +907,8 @@ class System:
             points[own] = True
         bonds = np.flatnonzero(goes[self.bonds[:, 0]])
         points[self.bonds[bonds]] = True
-        if self.out is not None:
-            points[self.out.pairs[goes[self.out.pairs].any(1)]] = True
+        for one in self._layers:
+            points[one.pairs[goes[one.pairs].any(1)]] = True
         shells = []
         for first, shell in self.shells:
             f, h = (np.flatnonzero(goes[first + of].any(1)) for of in (shell.faces, shell.hinges))
@@ -936,7 +941,7 @@ class System:
         q.on = touch.Surfaces(faces, edges, of(s.body), held, of(s.tied), of(s.reach), of(s.area),
                               s.edge_area[chosen[1]], s.length[chosen[1]], None, s.bare[chosen[0]])  # fmt: skip
         q.bonds, q.firm = np.ascontiguousarray(point[self.bonds[bonds]]), self.firm[bonds]
-        q.out = self.out and self.out.part(goes, point)
+        q.out, q.epimysium = (one and one.part(goes, point) for one in (self.out, self.epimysium))
         q.shells = [(0, replace(
             shell, faces=np.ascontiguousarray(point[first + shell.faces[f]]), inverse=shell.inverse[f],
             volume=shell.volume[f], hinges=np.ascontiguousarray(point[first + shell.hinges[h]]), angle=shell.angle[h],

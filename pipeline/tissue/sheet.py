@@ -7,7 +7,7 @@ how far its angle is off that at rest (Grinspun 2003). The points of the mesh ar
 tangent, the bend the part of it that is never negative.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -128,3 +128,53 @@ def bend(sheet, P, stiffness=True):
         return energy, gradient, None
     flat = g.reshape(-1, 12)
     return energy, gradient, (2 * sheet.stiff)[:, None, None] * flat[:, :, None] * flat[:, None, :]
+
+
+@dataclass
+class Epimysium:
+    """What the layer round a muscle has against being creased, without any share in how it is drawn out. At every edge
+    between two triangles the four points round it are weighed so that they add up to nothing where the two are flat and
+    to the more the further they are bent (Bergou 2006). What of that is beyond the most at rest costs as in a hinge. It
+    is a length, so its stiffness is exact and hardly changes: a hinge's own angle turns fast where a triangle is thin,
+    as they are in flesh that is squeezed out, and the way to rest took many times as long."""
+
+    pairs: np.ndarray  # (h, 4) an edge and the points across from it on either side
+    shares: np.ndarray  # (h, 4)
+    least: np.ndarray  # (h,) metres, what they add up to at rest
+    firm: np.ndarray  # (h,) N/m
+
+    @classmethod
+    def of(cls, V, F, own, thick, mu):
+        """That of the edges of the surface (V, F) with one of its `own` points (p,) round them."""
+        whole = Sheet.of(V, F, thick, mu)
+        some = own[whole.hinges].any(1)
+        pairs = np.ascontiguousarray(whole.hinges[some])
+        a, b, c, d = (V[pairs[:, k]] for k in range(4))
+
+        def cot(u, v):
+            return np.einsum("ij,ij->i", u, v) / np.linalg.norm(np.cross(u, v), axis=1)
+
+        (ac, ad), (bc, bd) = (cot(b - a, q - a) for q in (c, d)), (cot(a - b, q - b) for q in (c, d))
+        shares = np.stack([bc + bd, ac + ad, -ac - bc, -ad - bd], axis=1)
+        least = np.linalg.norm(np.einsum("hk,hki->hi", shares, V[pairs]), axis=1)
+        return cls(pairs, shares, least, 2 * whole.stiff[some] / ((b - a) ** 2).sum(1))
+
+    def pressed(self, P, stiffness=True):
+        """(energy, forces (h, 4, 3), stiffness (h, 12, 12)) with the points at P."""
+        way = np.einsum("hk,hki->hi", self.shares, P[self.pairs])
+        long = np.maximum(np.linalg.norm(way, axis=1), 1e-300)
+        over, way = np.maximum(long - self.least, 0.0), way / long[:, None]
+        energy = 0.5 * float((self.firm * over**2).sum())
+        g = self.shares[:, :, None] * ((self.firm * over)[:, None] * way)[:, None]
+        if not stiffness:
+            return energy, g, None
+        along = way[:, :, None] * way[:, None]
+        own = (over / long)[:, None, None] * (np.eye(3) - along) + (over > 0)[:, None, None] * along
+        H = np.einsum("h,ha,hb,hij->haibj", self.firm, self.shares, self.shares, own)
+        return energy, g, H.reshape(-1, 12, 12)
+
+    def part(self, goes, number):
+        """That of the edges with a point that `goes` (p,), by the new `number` (p,) of each point."""
+        own = goes[self.pairs].any(1)
+        its = {k: getattr(self, k)[own] for k in ("shares", "least", "firm")}
+        return replace(self, pairs=np.ascontiguousarray(number[self.pairs[own]]), **its) if own.any() else None
