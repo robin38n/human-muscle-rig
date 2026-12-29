@@ -14,6 +14,7 @@ import itertools
 import json
 import pickle
 import time
+from functools import partial
 
 import numpy as np
 
@@ -433,26 +434,31 @@ def renders(rigged, light, charts, log=print):
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.glob("*.png"):
         old.unlink()
+    shown = []
+    for (limb, level), c in charts.items():
+        drawn = set()
+        for row in c["rows"]:
+            if row["measure"] in drawn or len(drawn) == RENDERS:
+                continue
+            drawn.add(row["measure"])
+            name = f"{limb}_{level}_{len(drawn)}"
+            motion.poses[name] = spec(c["rotations"], row["angles"], rigged.skeleton)
+            q, root = fixtures.shot_pose(rigged, [], motion, {"pose": name})
+            centre, view = close_up(rigged, q, root, row["where"], LIMBS[limb][0])
+            mode = "xray" if row["measure"].startswith("volume") else "normal"  # a structure that collapses lies deep
+            cells = fixtures.highlight_cells(rigged.instances, {"structures": [row["where"]]}, mode)
+            shot = {"name": name, "pose": name, "mode": mode, "highlightCells": cells}
+            view = (*view, tuple(centre), CLOSE, tuple(shots["size"]))
+            shown += [(shot, variant, view) for variant in ("full", "lite")]
+            row["render"] = f"renders/{name}.png"
+
+    def picture(one, draw):
+        shot, variant, view = one
+        path = folder / f"{shot['name']}{'' if variant == 'full' else '_lite'}.png"
+        draw((render.shot_layers(release, motion, shot, look, variant), path, view))
+
     with blender.drawing() as draw:
-        for (limb, level), c in charts.items():
-            drawn = set()
-            for row in c["rows"]:
-                if row["measure"] in drawn or len(drawn) == RENDERS:
-                    continue
-                drawn.add(row["measure"])
-                name = f"{limb}_{level}_{len(drawn)}"
-                motion.poses[name] = spec(c["rotations"], row["angles"], rigged.skeleton)
-                q, root = fixtures.shot_pose(rigged, [], motion, {"pose": name})
-                centre, view = close_up(rigged, q, root, row["where"], LIMBS[limb][0])
-                # a structure that collapses lies deep
-                mode = "xray" if row["measure"].startswith("volume") else "normal"
-                cells = fixtures.highlight_cells(rigged.instances, {"structures": [row["where"]]}, mode)
-                shot = {"name": name, "pose": name, "mode": mode, "highlightCells": cells}
-                for variant in ("full", "lite"):
-                    path = folder / f"{name}{'' if variant == 'full' else '_lite'}.png"
-                    layers = render.shot_layers(release, motion, shot, look, variant)
-                    draw((layers, path, (*view, tuple(centre), CLOSE, tuple(shots["size"]))))
-                row["render"] = f"renders/{name}.png"
+        parallel.tmap(partial(picture, draw=draw), shown)
     log(f"renders in {folder}")
 
 

@@ -539,6 +539,8 @@ def check_blender_import(variant="full"):
         return False, f"importer changed the vertex count ({count} vs {total})"
     if missing := [clip for clip, _, _ in samples if clip not in clips]:
         return False, f"no action for clip {missing[0]} (found {clips})"
+    if len(places) != len(samples):
+        return False, f"only {len(places)} of {len(samples)} samples ask for vertices that are there"
     asked = [np.array(s["positions"]) for s in ref["vertexSamples"]]
     worst = max(float(np.linalg.norm(at - to, axis=1).max()) for at, to in zip(places, asked))
     return worst <= ref["tolerance"], f"max deviation {worst * 1000:.4f} mm over {len(samples)} samples"

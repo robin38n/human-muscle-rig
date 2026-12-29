@@ -6,12 +6,13 @@ only where a process has begun: it loads this module and what Blender needs, and
 """
 
 import os
-import shutil
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from functools import partial
+from pathlib import Path
 
-from . import parallel, trace
+from . import parallel
+from .paths import CACHE
 
 THREADS = 2  # of a picture on the processor: Blender takes over a gigabyte for each, however many cores draw it
 ON_CARD = 3  # processes at most that share an NVIDIA card: each takes a gigabyte of the memory that it has for itself
@@ -23,8 +24,8 @@ def card():
     if os.environ.get("PIPELINE_GPU") == "0":
         return None
     if sys.platform == "win32":
-        with trace.aside():  # where the driver lies is no input of a picture
-            return "OPTIX" if shutil.which("nvidia-smi") else None  # every driver brings it
+        driver = Path(os.environ.get("SystemRoot", "C:/Windows"), "System32", "nvcuda.dll")  # which Cycles loads
+        return "OPTIX" if driver.exists() else None
     return "METAL" if sys.platform == "darwin" else None
 
 
@@ -46,7 +47,8 @@ def _draw(picture):
 def drawing():
     """What draws the pictures that the threads of `parallel.tmap` ask for: Blender in processes of its own, which start
     with the first picture and keep it loaded, on THREADS cores each, or in one where a Mac's graphics card draws. With
-    one job it is this process, where Blender stays loaded from one call to the next, but not on Windows (see above)."""
+    one job it is this process, where Blender stays loaded from one call to the next, but not on Windows (see above).
+    One command at a time draws on the card, as `space` takes no turn in the run lock and may run beside another."""
     jobs = parallel.jobs()
     if jobs == 1 and sys.platform != "win32":
         yield _draw
@@ -54,7 +56,9 @@ def drawing():
     way = card()
     threads = jobs if way == "METAL" else min(THREADS, jobs)  # there a process holds 2.5 GB of the memory of all
     processes = min(jobs // threads, ON_CARD) if way == "OPTIX" else jobs // threads
-    with parallel.Pool(_on, (threads,), max_workers=processes) as pool:
+    lock, holder = CACHE.resolve() / "card.lock", f"pid {os.getpid()}: drawing"
+    turn = parallel.one_run_at_a_time(lock, holder) if way else nullcontext()
+    with turn, parallel.Pool(_on, (threads,), max_workers=processes) as pool:
         yield partial(pool.call, _draw)
 
 

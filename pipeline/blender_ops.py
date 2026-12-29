@@ -6,7 +6,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from . import blender, meshops, parallel
+from . import blender, meshops, parallel, trace
 
 
 def _to_blender(points):
@@ -108,15 +108,20 @@ def reset_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
+@trace.once
+def _begin():
+    """The scene that all pictures of this process are drawn in, set up with the first: as long as it stays, Cycles
+    keeps its session, whose denoiser takes longer to start than a picture to draw. It is in every picture's record."""
+    reset_scene()
+    render = bpy.context.scene.render
+    render.engine = "CYCLES"  # here alone: set again, even to the same, it ends the session
+    render.use_persistent_data = True
+
+
 def _empty_scene():
-    """The scene of the picture before without what it showed, else a new one: as long as it stays, Cycles keeps its
-    session, whose denoiser takes longer to start than a picture to draw."""
+    """The scene of the picture before without what it showed."""
+    _begin()
     scene = bpy.context.scene
-    if not scene.render.use_persistent_data:  # no picture yet, or none since `reset_scene`
-        reset_scene()
-        scene = bpy.context.scene
-        scene.render.engine = "CYCLES"  # here alone: set again, even to the same, it ends the session
-        scene.render.use_persistent_data = True
     shown = (bpy.data.objects, bpy.data.meshes, bpy.data.materials, bpy.data.lights, bpy.data.cameras, bpy.data.worlds)
     bpy.data.batch_remove([thing for kind in shown for thing in kind])
     return scene
@@ -132,7 +137,7 @@ def _on_card():
     cycles.get_devices()
     for device in cycles.devices:
         device.use = device.type == way
-    return any(device.use for device in cycles.devices)
+    return cycles.has_active_device()  # not where the driver is too old for Cycles
 
 
 def render(layers, path, azimuth, elevation, center, height, resolution, samples=24, background=(0.949, 0.949, 0.957)):
