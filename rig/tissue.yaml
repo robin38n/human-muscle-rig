@@ -241,6 +241,9 @@ regions:
     still: {thoracolumbar_fascia: spine_01}  # soft, but it stays where it is in all of these poses: taken as a bone
     beside: [erector_spinae, deep_spinal_muscles, splenius, semispinalis_capitis, scalenes, sternocleidomastoid,
              serratus_posterior_inferior, intercostals, external_oblique, rectus_abdominis]
+    # With the arm raised the rig brings the shoulder blade to less than 2 mm from the ribs over 10 to 20 cm2, where it lies
+    # 3 to 8 mm off at rest and two muscles between them. What keeps less than half of its room there gives way
+    crowded: [[scapula, ribs, 0.5]]
     wraps: []
     side: 0.010
     turns: [upper_arm.flexion, upper_arm.abduction, upper_arm.horizontal, upper_arm.rotation]

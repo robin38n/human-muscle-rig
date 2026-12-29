@@ -296,6 +296,11 @@ def test_flesh_where_bones_close_on_each_other_gives_way_and_the_rest_does_not()
     closed = region._squeezed(half, own, bones, alone, placed | {"far": down})
     assert closed[cleft].all() and closed[middle > 0.12].any() and not closed[beyond].any()
     assert not region._squeezed(half, own, bones, 0 * alone, placed | {"far": down}).any()  # all of them one bone
+    down[1, 2, 3] = -0.02  # 10 mm in place of 30: room for the bar, unless that is said to be too little
+    assert np.array_equal(region._squeezed(half, own, bones, alone, placed | {"far": down}), shut)
+    for share, gives in ((0.5, True), (0.2, False)):
+        pressed = region._squeezed(half, own, bones, alone, placed | {"far": down}, [["far", "low", share]])
+        assert pressed[middle > 0.12].any() == gives and pressed[cleft].all() and not pressed[beyond].any()
     along = np.tile([1.0, 0, 0], (*own.kept.shape, 1))
     way = types.SimpleNamespace(tendon=np.zeros(own.kept.shape), direction=along, clear=own.kept)
     firm, soft = (region._material(own, way, gives=np.where(shut, g, 1.0)) for g in (1.0, region.GIVES))

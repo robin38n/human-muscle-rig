@@ -65,6 +65,28 @@ def test_it_comes_out_on_one_side(name):
     assert report.settled and not len(measure.crossings(s.on, s.points(x, T)))
 
 
+def test_a_rim_that_only_grazes_another_is_drawn_out_by_its_edges():
+    """Two sharp edges that cross 0.2 mm deep: none of the places spread over the faces lies in the bone."""
+    V, F = box([-0.0195, 0.0005, 0.002], [0.0195, 0.0295, 0.018], (4, 3, 2))
+    V[V[:, 2] < 0.0021, 0] *= 0.02
+    W, G = box([-0.02, 0.0118, -0.012], [0.02, 0.0148, 0.0022], (8, 1, 4))
+    W[W[:, 2] > 0.0021, 1] = 0.0133 + 0.02 * (W[W[:, 2] > 0.0021, 1] - 0.0133)
+    block, bones = soft("block", V, F, 0.008, over), [equilibrium.Bone("anchor", *box(*ABOVE)), None]
+    bones[1] = equilibrium.Bone("rim", W, G)
+    s, T = equilibrium.System([block], bones, MU, 0.0003), np.tile(np.eye(4), (2, 1, 1))
+    x = s.placed(T)[0]
+    P, none = s.points(x, T), np.zeros(len(s.on.faces), bool)
+    s.on.bare = s.on.rigid[s.on.faces[:, 0]] > 0
+    s.uncover(none, P)
+    s._draw_out(P, none)
+    assert s.through and s.out is None
+    s._draw_out(P, none, 1.0, s.met)
+    assert len(s.out.pairs) and np.allclose(s.out.shares[:, :3].sum(1), 1) and (s.out.ways[:, 2] > 0.5).all()
+    x, report = s._cleared(x, T, 1.0, none, None)
+    s.cover(none)
+    assert report.settled and not len(measure.crossings(s.on, s.points(x, T)))
+
+
 @pytest.mark.parametrize("last", [1, 0], ids=["still caught", "out in the end"])
 def test_the_last_rest_is_drawn_no_harder_than_at_first(monkeypatch, last):
     s, rests = object.__new__(equilibrium.System), []
@@ -76,7 +98,7 @@ def test_the_last_rest_is_drawn_no_harder_than_at_first(monkeypatch, last):
 
     monkeypatch.setattr(equilibrium, "DRAWN", 1)
     s.points = lambda x, T: x
-    s.uncover, s._draw_out = uncover, lambda P, closed, times=1.0: setattr(s, "out", times)
+    s.uncover, s._draw_out = uncover, lambda P, closed, times=1.0, found=None: setattr(s, "out", times)
     s.settle = lambda x, T, at, most, force, *_: rests.append((force, s.out)) or (x, equilibrium.Report(at, True))
     s._cleared(None, None, 1.0, np.array([False]), None)
     assert rests[-1] == (equilibrium.FORCE, 1.0) and s.out == 1.0  # and what is left there is what it came to rest with

@@ -282,6 +282,7 @@ class System:
     epimysium = None  # what flesh that gives has against being creased (sheet.Epimysium)
     out = None  # what is on its way out of a bone (expel.Out)
     through = 0  # how often something passes through an open face of one, away from its closed ones
+    met = None  # and what passes through its faces that are asked for again (measure.crossings)
     passing = False  # whether it comes to a place on the way, for which `_steadied` helps
     _steady = None  # (which cubes that is for, the stiffness they are given)
     tight = None, None  # (f,) faces of bones near which there is no room for flesh, and for such that gives
@@ -1307,10 +1308,11 @@ class System:
         """`cover` with the points at P, where what lay bare and is asked for again stays out while something still
         passes through it. Counts in `through` what does so away from the closed joints (`expel.at_joints`): there
         what lies inside of such flesh stays out as well (`expel.within`)."""
-        before, late, self.through = self.on.bare, self.on.bare & ~faces, 0
+        before, late, self.through, self.met = self.on.bare, self.on.bare & ~faces, 0, None
         self.cover(faces)
         while late.any():
             found, on, inner = measure.crossings(self.on, P), self.on, False
+            self.met = found if self.met is None else self.met
             if not (on.bare & ~faces).any():
                 away = found[~expel.at_joints(on, P, found, self.yields, *self.tight)]
                 self.through, inner = len(away), expel.within(on, P, away, late)
@@ -1374,11 +1376,15 @@ class System:
         self.uncover(faces, P)
         self._draw_out(P, faces)
 
-    def _draw_out(self, P, closed, times=1.0):
+    def _draw_out(self, P, closed, times=1.0, found=None):
         """Finds anew what is to go out of the bones: the points at P that lie in faces which lie bare though they are
-        no longer `closed` (f,). `times`: how much harder than usual it is drawn."""
+        no longer `closed` (f,). `times`: how much harder than usual it is drawn; `found`: what passes through them
+        (measure.crossings), by which it is drawn where nothing else says that it lies in a bone."""
         hard = times * CONTACT * self.stress
-        self.out = expel.places(self.on, P, self.on.bare & ~closed, closed, hard, self.by)
+        given = self.on, P, self.on.bare & ~closed, closed, hard, self.by
+        self.out = expel.places(*given)
+        if self.out is None and found is not None and len(found):
+            self.out = expel.places(*given, found)
 
     def _cleared(self, x, T, at, closed, load):
         """(x, Report) at rest at a place that was asked for, once nothing passes through a face of a bone that is not
@@ -1406,7 +1412,7 @@ class System:
                 how = strictly
             if how is strictly or not self.through:
                 times = 1.0
-            self._draw_out(P, closed, times)
+            self._draw_out(P, closed, times, self.met if self.through else None)
             x, report = self.settle(x, T, at, *how)
             if not report.settled and (how is not briefly or report.steps < BRIEF):
                 break

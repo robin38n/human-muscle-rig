@@ -371,10 +371,12 @@ def _finer(half, bones, alike, placed, within=SHUT):
     return out
 
 
-def _squeezed(half, box, bones, alike, placed):
+def _squeezed(half, box, bones, alike, placed, crowded=()):
     """(c,) the cubes of a cage that lie in a joint (CLEFT): the flesh within ROUND goes with the one of the `bones`
-    it is nearest to, and in one of the poses (`placed`) another, which does not move `alike` (b,), leaves no more than
-    that between the two at its place, or lies in the first."""
+    it is nearest to, and in one of the poses (`placed`, the first of them at rest) another, which does not move `alike`
+    (b,), leaves no more than that between the two at its place, or lies in the first. `crowded`: [(bone, bone, share)]
+    of those that a pose brings so near to each other that what lies between them keeps less than this share of its
+    room at rest: there it is flesh in a joint too."""
     cube, tet = np.nonzero(box.filled > 0)
     P = box.X[box.corners[cube[:, None], cells.KUHN[tet]]].mean(1)
     far, own = np.full(len(P), ROUND), np.full(len(P), -1)
@@ -390,7 +392,14 @@ def _squeezed(half, box, bones, alike, placed):
     for b in np.unique(own[own >= 0]):
         some = np.flatnonzero(own == b)
         others = [name for name, way in zip(bones, alike) if way != alike[b]]
-        shut = some[far[some] + _nearest_bone(half, P[some], bones[b], others, placed, deep=True) < CLEFT]
+        shut = far[some] + _nearest_bone(half, P[some], bones[b], others, placed, deep=True) < CLEFT
+        for *pair, share in crowded:
+            mine = bones[b].partition("/")[0]
+            them = [name for name in others if {mine, name.partition("/")[0]} == set(pair)]
+            at, rest = (half, P[some], bones[b], them), {name: T[:1] for name, T in placed.items()}
+            was, least = (np.minimum(_nearest_bone(*at, T, deep=True, wide=0.04), 0.04) for T in (rest, placed))
+            shut |= far[some] + least < share * (far[some] + was)
+        shut = some[shut]
         out += np.bincount(cube[shut], box.filled[cube[shut], tet[shut]], len(out))
     return out > PARTLY * np.maximum(box.filled.sum(1), 1e-300)
 
@@ -600,13 +609,14 @@ def _loose(system, names):
 
 
 def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print, before=None, active=(), beside=(),
-          opens=OPENS, tone=TONE):  # fmt: skip
+          opens=OPENS, tone=TONE, crowded=()):  # fmt: skip
     """The Region of these soft structures round the bones `frame` (structure ids), to be moved through `poses` (as in
     rig/motion/), which say how far a muscle has to give between its ends. `wraps`: names of the sleeves in
     rig/tissue.yaml; `turns`: what its poses will be told by; `before`: the half before its muscles were moved apart
     (rest.py), which says where they lie on what; `active`: the muscles that an activation shortens; `beside`: those
     that go with the bones as walls (anatomy.beside), `opens`: metres to a bone that moves against them, from which on
-    there are none; `tone`: by how much a muscle between turned bones is shorter by itself."""
+    there are none; `tone`: by how much a muscle between turned bones is shorter by itself; `crowded`: bones that the
+    poses bring too near to each other (`_squeezed`)."""
     bones = [part for name in frame for part in half.parts(name)]
     placed = [pose.matrices(half.skeleton, spec) for spec in ({}, *poses)]
     own = [half.bone_matrices(bones, M) for M in placed]
@@ -702,7 +712,7 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         for partner, points in (item for own in ends[name].values() for item in own.items()):
             if partner in half.bones:
                 bound[points] = number[partner] - len(softs_)
-        gives[name] = np.where(_squeezed(half, box, bones, alike, poses_of_bones), GIVES, 1.0)
+        gives[name] = np.where(_squeezed(half, box, bones, alike, poses_of_bones, crowded), GIVES, 1.0)
         slack = [part for bone in anatomy.table().get("slack", {}).get(name, ()) for part in half.parts(bone)]
         weak = np.isin(bound, [number[part] - len(softs_) for part in slack if part in number])
         body_ = cells.Cells(box.X, box.corners, box.filled, *_material(box, way, gives=gives[name]))

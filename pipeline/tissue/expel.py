@@ -58,11 +58,12 @@ class Out:
         return replace(self, pairs=np.ascontiguousarray(number[self.pairs[own]]), **its) if own.any() else None
 
 
-def places(on, P, late, closed, stress, by=()):
+def places(on, P, late, closed, stress, by=(), found=()):
     """The places to be drawn out (Out) of the bones' faces `late` (f,), which are left out of the contact though no
     other bone lies over them any more, with the points at P; None for none. What is nearer by STAYS to a face that is
     still `closed` (f,) stays where it is. `stress`: Pa, of the contact where it begins to press. `by`: [(points,
-    number of a bone)] of flesh that is let go past a bone: it is drawn out through every face that is not closed."""
+    number of a bone)] of flesh that is let go past a bone: it is drawn out through every face that is not closed.
+    `found`: what passes through a bone (measure.crossings), where places spread over the faces say nothing of it."""
     soft, body, asked = on.rigid[on.faces[:, 0]] == 0, on.body[on.faces[:, 0]], []  # (bone, flesh, where it gets out)
     if late.any():
         lowest, highest, _ = touch._boxes(P, P, on.faces)
@@ -75,7 +76,7 @@ def places(on, P, late, closed, stress, by=()):
         fixed = (on.tied[on.faces] == b).any(2) & ~let[on.faces]
         asked.append((b, soft & let[on.faces].any(1) & ~fixed.any(1), (body == b) & ~closed))
     out = [
-        _drawn(on, P, own & (body == m), body == m, body == b, open_, closed & (body == b), stress)
+        _drawn(on, P, own & (body == m), body == m, body == b, open_, closed & (body == b), stress, found)
         for b, own, open_ in asked
         for m in np.unique(body[own])
     ]
@@ -103,9 +104,47 @@ def within(on, P, found, late):
     return out
 
 
-def _drawn(on, P, own, flesh, bone, open_, shut, stress):
+def _grazed(on, P, found, own, bone):
+    """(faces, shares (n, 3) of their corners) of the places on the faces `own` (f,) half way between those at which an
+    edge of them goes into the `bone` (f,) and out again, or edges of the bone go through one. A rim that only grazes
+    another has none of the places in it that are spread over a face, and stayed caught by its edges alone."""
+    faces, shares = [], []
+    dot = lambda x, y: np.einsum("ij,ij->i", x, y)  # noqa: E731
+
+    def at(edges, corners):  # shares of the way along the edges at which they pass through the faces
+        (p, q), (a, b, c) = np.moveaxis(P[edges], 1, 0), np.moveaxis(P[corners], 1, 0)
+        flat = np.cross(b - a, c - a)
+        return dot(a - p, flat) / dot(q - p, flat)
+
+    ours, theirs = on.edges[found[:, 0]], on.faces[found[:, 1]]
+    for e in np.unique(found[bone[found[:, 1]], 0]):
+        some, (u, v) = (found[:, 0] == e) & bone[found[:, 1]], on.edges[e]
+        beside = np.flatnonzero(own & (on.faces == u).any(1) & (on.faces == v).any(1))
+        if some.sum() > 1 and len(beside):
+            way = at(ours[some], theirs[some])
+            half, corners = (way.min() + way.max()) / 2, on.faces[beside[0]]
+            faces.append(beside[0])
+            shares.append(np.where(corners == u, 1 - half, np.where(corners == v, half, 0.0)))
+    points = np.unique(on.faces[bone])
+    hard = np.isin(ours[:, 0], points)
+    for f in np.unique(found[hard & own[found[:, 1]], 1]):
+        some = hard & (found[:, 1] == f)
+        if some.sum() > 1:
+            way, (p, q) = at(ours[some], theirs[some])[:, None], np.moveaxis(P[ours[some]], 1, 0)
+            middle = (p + way * (q - p)).mean(0)
+            faces.append(f)
+            shares.append(
+                np.linalg.lstsq(np.vstack([P[on.faces[f]].T, np.ones(3)]), np.append(middle, 1.0), rcond=None)[0]
+            )
+    return np.array(faces, int), np.array(shares).reshape(-1, 3)
+
+
+def _drawn(on, P, own, flesh, bone, open_, shut, stress, found=()):
     """What an Out holds of the faces `own` (f,) of one body of `flesh` (f,) that lie in a `bone` (f,), on their way
-    through those of its faces that are `open_` (f,), None for none."""
+    through those of its faces that are `open_` (f,), None for none. `found`: only of the places by its crossings."""
+    if len(found):
+        grazed = _grazed(on, P, found, own, bone)
+        own = own & np.isin(np.arange(len(own)), grazed[0])
     own, open_, shut = (np.flatnonzero(q) for q in (own, open_, shut))
     if not len(own) or not len(open_):
         return None
@@ -116,8 +155,12 @@ def _drawn(on, P, own, flesh, bone, open_, shut, stress):
     if not len(own):
         return None
     shares, body = _spread(SIDE), P[on.faces[flesh]]
-    Q = np.einsum("sk,fki->fsi", shares, corners).reshape(-1, 3)
-    face, place = np.repeat(np.arange(len(own)), len(shares)), np.tile(np.arange(len(shares)), len(own))
+    count, face = len(shares), np.repeat(np.arange(len(own)), len(shares))
+    shares = np.tile(shares, (len(own), 1))
+    if len(found):
+        there = np.isin(grazed[0], own)  # each stands for its whole face, as no other place does
+        face, shares, count = np.searchsorted(own, grazed[0][there]), grazed[1][there], 1
+    Q = np.einsum("nk,nki->ni", shares, corners[face])
     ways, far, of = _back(corners, body, gates)[face], np.full(len(Q), np.inf), np.zeros(len(Q), np.intp)
     if len(some := np.flatnonzero(ways.any(1))):
         far[some], of[some] = _leaves(Q[some], ways[some], gates, body)
@@ -143,8 +186,8 @@ def _drawn(on, P, own, flesh, bone, open_, shut, stress):
     levels = np.einsum("ni,ni->n", Q[due], ways[due]) + np.minimum(far[due] + CLEAR, STEP)
     area = np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1) / 2
     pairs = np.concatenate([on.faces[own[face[due]]], on.faces[open_[of[due]], :1]], axis=1)
-    held = np.concatenate([shares[place[due]], np.full((len(due), 1), -1.0)], axis=1)
-    return pairs, held, ways[due], levels, area[face[due]] / len(shares) * stress / CLEAR
+    held = np.concatenate([shares[due], np.full((len(due), 1), -1.0)], axis=1)
+    return pairs, held, ways[due], levels, area[face[due]] / count * stress / CLEAR
 
 
 def _spread(side):
