@@ -33,6 +33,9 @@
 # Extensor digitorum hangs on the tendon that it shares with extensor carpi radialis brevis and on the septum between the
 # two (Gray). By itself it lies here on the back of the epicondyle, 6 to 12 mm behind the axis of the joint: fixed there
 # it had to pass round the condyle under the bent elbow, or 7 mm deep through it.
+# The medial head of the triceps ends in the tendon of the other two and, beneath it, as flesh on the olecranon itself, over
+# 1.2 cm2 (Barco 2017, JSES Open Access 1: 98-103, ten arms; Negrao 2020, Skeletal Radiology 49: 1057-1067, in each of
+# twelve). Held by the tendon alone its lower end was drawn through under the condyle of the bent elbow.
 # The short head of biceps femoris stops 5 cm above the condyle, iliacus ends at the lesser trochanter, and sartorius,
 # gracilis and semitendinosus end on the shaft of the tibia below its condyle (Gray), each 7 to 24 mm wide (Mozdzen 2026,
 # Annals of Anatomy 266: 152845). Here they lie on these bones up to the joint, the last three over 6 to 8 cm.
@@ -49,7 +52,7 @@ ends:
   brachialis: {from: [humerus], to: [ulna], short: 0.025}
   triceps_long: {from: [scapula], to: [ulna]}
   triceps_lateral: {from: [humerus], to: [ulna]}
-  triceps_medial: {from: [humerus], to: [triceps_long, triceps_lateral], short: 0.025}  # in the tendon they share
+  triceps_medial: {from: [humerus], to: [ulna, triceps_long, triceps_lateral], short: 0.025}
   anconeus: {from: [humerus], to: [ulna], below: {humerus: 0.0056}}
   brachioradialis: {from: [humerus], to: [radius], short: 0.035}
   pronator_teres: {from: [humerus, ulna], to: [radius], below: {humerus: 0.0085}}
