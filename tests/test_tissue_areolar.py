@@ -57,6 +57,25 @@ def test_nothing_holds_neighbours_against_gliding(pair):
         assert np.abs(its.faces - pull.faces).max() > 0.004  # by now another face
 
 
+def test_each_pull_glides_as_far_as_when_every_point_is_checked_on_every_stride(pair, monkeypatch):
+    system, between = pair
+    P, _ = _off(system, (0, 0, -0.004))
+    which, face, _ = between.pulls
+    P[between.points[which], 0] += 0.009 * (np.arange(len(face)) % 4)  # some stay, some cross several faces
+    start = face.copy()
+    together = between.glide(P)
+    end = face.copy()
+    face[:] = start
+    strides = areolar.STRIDES
+    monkeypatch.setattr(areolar, "STRIDES", 1)
+    for step in range(strides):
+        one = between.glide(P)
+        if step == 0:
+            assert (face == start).any() and (face != end).any()
+    assert np.array_equal(face, end)
+    assert np.array_equal(together.faces, one.faces)
+
+
 def test_what_draws_neighbours_together_has_the_forces_and_the_stiffness_that_its_energy_asks_for(pair):
     system, _ = pair
     rng = np.random.default_rng(2)

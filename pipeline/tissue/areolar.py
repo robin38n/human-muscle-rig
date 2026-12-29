@@ -152,15 +152,19 @@ class Areolar:
     def glide(self, P):
         """The Pull with the points at P: the nearest place on the same surface, face by face from the last one."""
         (which, face, force), faces = self.pulls, self.on.faces
-        for _ in range(STRIDES if len(which) else 0):
-            round_ = self.ring[face]
-            at = np.repeat(P[self.points[which]], RING, axis=0)
-            d = np.linalg.norm(meshops.on_triangles(at, P[faces[round_.ravel()]]) - at, axis=1).reshape(-1, RING)
-            here = np.where(round_ == face[:, None], d, np.inf).min(1)
-            best = d.argmin(1)
-            nearer = np.flatnonzero(d[np.arange(len(which)), best] < here - 1e-9)
-            if not len(nearer):
+        points, moving = self.points[which], np.arange(len(which))
+        for _ in range(STRIDES):
+            if not len(moving):
                 break
-            face[nearer] = round_[nearer, best[nearer]]
-        own = np.repeat(self.points[which][:, None], 4, axis=1)
+            # While P stays fixed only a point that changed faces can find a nearer one on another stride.
+            current = face[moving]
+            round_ = self.ring[current]
+            at = np.repeat(P[points[moving]], RING, axis=0)
+            d = np.linalg.norm(meshops.on_triangles(at, P[faces[round_.ravel()]]) - at, axis=1).reshape(-1, RING)
+            here = np.where(round_ == current[:, None], d, np.inf).min(1)
+            best = d.argmin(1)
+            nearer = np.flatnonzero(d[np.arange(len(moving)), best] < here - 1e-9)
+            moving = moving[nearer]
+            face[moving] = round_[nearer, best[nearer]]
+        own = np.repeat(points[:, None], 4, axis=1)
         return Pull(own, P[faces[face]], force, self.least[which])
