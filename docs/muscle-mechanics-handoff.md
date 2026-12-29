@@ -26,7 +26,7 @@ Best is a gain that gives the same bytes. One that does not has to show that it 
 | Export to GLB, packed GLB and USDZ, metadata, schema, viewer | works, tried with fits of earlier numbers |
 | Checks of the result (`pipeline/checks/tissue.py`, `files.py`) | in place |
 | Proofs and times (`tissue --only prove`, `--only bench`), held-back poses, whole movements | tools in place, not run on a final result |
-| `main` | merged up to 963e231. Later commits that change a mesh or a joint make places invalid: fetch before every long run |
+| `main` | merged up to 963e231. 050b7eb (how hard the muscles work, #18) and 8d841e6 (renders on an NVIDIA card, #19) are not in yet: they conflict in `viewer/src/engine/model.ts` alone and change no mesh and no joint. Commits that do make places invalid: fetch before every long run |
 
 The places are kept in `build/tissue/<region>/`, not in git, each under all that it was worked out from. A run takes up what is still valid.
 
@@ -36,13 +36,13 @@ Both change what is worked out, so ask before the long run and not after it.
 
 1. **The axis of the elbow.** The skeleton turns the forearm about the centre of a sphere through the end of the humerus. That end is a spool, and the centre lies 6 mm off its middle (5 in the female body). So the ulna sinks into the humerus as it bends, by 4.1, 6.7 and 7.8 mm at 60, 90 and 120 degrees, and what lies below is pushed out: the corner under the bent elbow. About the middle of the spool it is 0.0, 0.2 and 0.4 mm.
    - The change is ready and tested on both bodies: `git show HEAD:docs/muscle-mechanics-elbow-axis.diff | git apply` in a shell of Git. In a trial at 90 degrees the tendon of the triceps on the olecranon forms the tip of the elbow again, as in a body.
-   - It takes a yes, as the task and ADR 63 say that the skeleton stays as it is. Names, number and limits of the joints stay. The hand of a bent arm comes to lie up to 11 mm elsewhere. With it go the line of ADR 63 (not in `main` yet, so it may still be edited), the female body's moves (`pipeline carry`, `motion/female/skeleton.sha256`) and the record (`pipeline record`).
+   - It takes a yes, as the task and ADR 63 say that the skeleton stays as it is. Names, number and limits of the joints stay. The hand of a bent arm comes to lie up to 11 mm elsewhere. With it go the line of ADR 63 (not in `main` yet, so it may still be edited), the female body's moves (`pipeline carry`, `motion/female/skeleton.sha256`) and the record (`pipeline record`). Since #18 on `main` the lines of the muscles in `rig/muscles.yaml` run round the joints' axes as well, so their lever arms have to be looked at again.
    - The knee is no such case. Only the lateral half of the joint sinks in, by 8 to 9 mm from 90 degrees on: a shin turns inwards as a knee bends, and the rig leaves that to the pose. Moving the axis opens a gap on the medial side. Leave it.
 2. **`feature/smooth-muscle-edges`.** A branch of the same owner that smooths the borders of muscles beside bare bone. It merges without a conflict, and it changes meshes at rest. If it is wanted, it goes in before the long run.
 
 ## What to do, in this order
 
-1. Make a branch of your own from this one, fetch, merge `main`, ask the owner the two questions above, and show pictures early and often.
+1. Make a branch of your own from this one and leave `feature/muscle-mechanics` as it is. Fetch, merge `main`, ask the owner the two questions above, and show pictures early and often.
 2. **Speed first.** Take over the draft described [below](#speed), prove it, and go on from there. Every hour spent here comes back in each later run.
 3. Anatomy of the elbow: the places under [weak places](#anatomy).
 4. `uv run python -m pipeline tissue --only solve,judge` for the male body, all four regions. Look at the first deep poses of each region before you let the rest go on, and at the judge's table after it.
@@ -55,7 +55,7 @@ Both change what is worked out, so ask before the long run and not after it.
 
 ### Where the time goes
 
-A step of the elbow, one thread, from 60 to 70 degrees, 183 s (measured before the last speed-up):
+A pose of the elbow, from 60 to 70 degrees on one thread, 183 s beside other processes and before the last speed-up:
 
 | Part | Share |
 |---|---|
@@ -173,7 +173,7 @@ The files, without shapes and with a trial of all four regions, against their bu
 - **Memory.** A process of one region takes 0.9 to 1.4 GB. With 15 GB and other programs open three or four go beside each other. With less than half a GB free everything crawls, and a run in the background was ended by the system.
 - **A run in the background, with low priority:** `python build/handoff/tools/run_region.py leg,hip pilot,fit,held,more,moves reference 4 1` (regions, sets, load, processes, threads each; `PIPELINE_BODY=female` for the other body). When you stop it, end its workers too.
 - **What makes places invalid:** any number of `SHAPING` in `solve.py`, a mesh, an end, a joint. A change of code does not: raise `VERSION` there when it changes the form at rest. The rest of all muscles (`rest.npz`, 6 minutes) is one for all regions, so a new mesh of one muscle moves the others by a hair, and all begin anew. Collect such changes and make them together.
-- **Meshes:** `pipeline geometry` takes 66 s for the male and 120 s for the female body, which needs the male one's first.
+- **Meshes:** `uv run python -m pipeline geometry` takes 66 s for the male body and with `--body female` 120 s for the female one, which needs the male one's first.
 - **Try a number or an attachment** without touching what is kept: `python build/handoff/tools/chain_try.py arm <folder> "30,0;60,0;90,0" 'ends.anconeus={"from":["humerus"],"to":["ulna"]}' const.TONE=0.2`.
 - Others work on the same computer and the same repository. Stop only what you started.
 
