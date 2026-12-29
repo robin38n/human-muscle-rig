@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import jsonschema
 import numpy as np
@@ -592,3 +593,13 @@ def test_only_the_whole_surface_alone_on_a_level_plane_lies():
     assert placing.lying(sk, [(whole, floor)])
     assert not placing.lying(sk, [(whole, wall)]) and not placing.lying(sk, [(BASE, floor)])
     assert not placing.lying(sk, [(whole, floor), (HAND, floor)])
+
+
+def test_a_figure_rolls_on_whole_blocks_of_16_vertices_blas_rounds_rows_left_over_differently(monkeypatch):
+    rolled, sizes = placing._rolled, []
+    monkeypatch.setattr(placing, "_rolled", lambda P, *rest: sizes.append(len(P)) or rolled(P, *rest))
+    centre = SimpleNamespace(centre=lambda world: np.array([0.0, 0.45, 0.0]))
+    monkeypatch.setattr(placing.masses, "segments", lambda skeleton: centre)
+    m = tiny_model()
+    placing.rest(m.skeleton, m.layers, REST, Anchor("body", region=(0, 1, 2)), FLOOR)
+    assert sizes and not any(n % 16 for n in sizes), sizes

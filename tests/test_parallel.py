@@ -1,3 +1,4 @@
+import multiprocessing
 import threading
 
 import numpy as np
@@ -88,3 +89,16 @@ def test_a_second_run_waits_while_the_first_holds_the_lock(tmp_path):
         parallel._try_lock(other)
         parallel._unlock(other)
     assert path.read_text() == "first run"
+
+
+def start_method(_):
+    return multiprocessing.get_start_method()
+
+
+def test_workers_start_fresh_a_fork_of_blender_or_accelerate_is_unsafe(monkeypatch):
+    monkeypatch.setenv("PIPELINE_JOBS", "2")
+    assert list(parallel.imap(start_method, [1, 2])) == ["spawn", "spawn"]
+
+
+def test_a_block_is_at_most_a_megabyte_of_doubles_windows_maps_larger_arrays_anew():
+    assert parallel.BLOCK * np.float64().itemsize <= 1_000_000

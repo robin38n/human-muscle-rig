@@ -71,9 +71,10 @@ export function ensureBuilt() {
   return true;
 }
 
+const SAME_ICON_EDGES_EVERY_RUN = "--disable-partial-raster";
 const CHROMIUM_ARGS =
   process.platform === "darwin" && process.env.PIPELINE_GPU !== "0"
-    ? ["--use-angle=metal", "--ignore-gpu-blocklist", "--disable-partial-raster"]
+    ? ["--use-angle=metal", "--ignore-gpu-blocklist", SAME_ICON_EDGES_EVERY_RUN]
     : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
 
 export async function openBrowser({
@@ -121,11 +122,11 @@ const devtools = new WeakMap();
 
 export async function picture(page) {
   if (!devtools.has(page)) devtools.set(page, await page.context().newCDPSession(page));
-  const emulated = await page.evaluate(() => {
+  const onlyPlaywrightKnowsTheSize = await page.evaluate(() => {
     document.activeElement?.style.setProperty("caret-color", "transparent", "important");
     return document.fonts.ready.then(() => devicePixelRatio !== 1 || !!document.fullscreenElement);
   });
-  if (emulated) return page.screenshot();
+  if (onlyPlaywrightKnowsTheSize) return page.screenshot();
   const { data } = await devtools.get(page).send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true });
   return Buffer.from(data, "base64");
 }

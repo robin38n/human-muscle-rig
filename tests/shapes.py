@@ -15,6 +15,11 @@ needs_source = pytest.mark.skipif(
 )
 
 
+def _apart_from_openusd(test):
+    code = f"from {test.__module__} import {test.__name__} as test; test.__wrapped__()"
+    subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
+
+
 def with_blender(test):
 
     @functools.wraps(test)
@@ -23,8 +28,7 @@ def with_blender(test):
             pytest.skip("needs Blender")
         if "pxr" not in sys.modules:
             return test()
-        code = f"from {test.__module__} import {test.__name__} as test; test.__wrapped__()"
-        subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
+        _apart_from_openusd(test)
 
     return run
 

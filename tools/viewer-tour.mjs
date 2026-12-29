@@ -14,11 +14,12 @@ async function turnByFinger(page) {
   const touch = await page.context().newCDPSession(page);
   const at = (type, x) =>
     touch.send("Input.dispatchTouchEvent", { type, touchPoints: x === undefined ? [] : [{ x, y: 300 }] });
-  await drawn(page);
+  const framesKeepUp = () => drawn(page);
+  await framesKeepUp();
   await at("touchStart", 100);
   for (let x = 120; x <= 280; x += 20) {
     await at("touchMove", x);
-    await drawn(page);
+    await framesKeepUp();
   }
   await at("touchEnd");
   await page.waitForFunction((from) => Math.abs(window.hmr.state().view.azimuth - from) > 40, before, {

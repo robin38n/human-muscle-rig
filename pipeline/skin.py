@@ -19,13 +19,17 @@ def block_mean(a):
     return lattice.blocks(a, FACTOR)[0].mean(axis=(1, 3, 5))
 
 
+def _added_in_order(rows):
+    return rows.cumsum(axis=1)[:, -1]
+
+
 def _of_bones(part, table, fraction):
     at = np.nonzero(fraction)
     own = lattice.blocks(part, FACTOR)[0].transpose(0, 2, 4, 1, 3, 5)[at]
     out = np.zeros((*fraction.shape, table.shape[1]), np.float32)
     for k, given in enumerate(table.T):
         rows = given[own].sum(axis=-1).reshape(len(own), -1)
-        out[(*at, k)] = rows.cumsum(axis=1)[:, -1] / FACTOR**3 / fraction[at]
+        out[(*at, k)] = _added_in_order(rows) / FACTOR**3 / fraction[at]
     return out
 
 

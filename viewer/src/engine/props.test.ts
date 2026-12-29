@@ -85,6 +85,10 @@ describe("what props are made of", () => {
     }
   });
 
+  it("is see-through from the start, so that a fade makes no program anew", () => {
+    expect(new Materials().of("plain").transparent).toBe(true);
+  });
+
   it("takes the colours of a dark scene, and only metal reflects the room", () => {
     const materials = new Materials({ steel: STEEL, wood: WOOD });
     const [steel, wood, deep] = ["steel", "wood", "wood_deep"].map((name) => materials.of(name));

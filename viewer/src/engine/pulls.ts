@@ -73,7 +73,7 @@ function turnsOf(rig: Rig): Turn[] {
     side: Turn["side"],
     joint: string,
     kind: Turn["kind"],
-    turns: [string, string, number][],
+    turns: [axis: string, what: string, reserve: number][],
   ) => {
     for (const [axis, what, reserve] of turns)
       out.push({ part, side, what, kind, joint: rig.index.get(joint)!, axis, reserve });

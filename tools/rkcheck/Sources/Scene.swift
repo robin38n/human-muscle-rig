@@ -103,11 +103,15 @@ struct RKError: Error, CustomStringConvertible {
         keyLight.look(at: center, from: center + 3 * dir + 2 * up - 2 * right, relativeTo: nil)
     }
 
+    private func stopAndTickForItToApply(_ running: AnimationPlaybackController) throws {
+        running.stop()
+        try renderer.update(0)
+    }
+
     func pose(clip: Metadata.Clip?, time: Double) throws {
         if let running = controller {
-            running.stop()
+            try stopAndTickForItToApply(running)
             controller = nil
-            try renderer.update(0)
         }
         rig.jointTransforms = restTransforms
         guard let clip else { return }
@@ -127,8 +131,7 @@ struct RKError: Error, CustomStringConvertible {
 
     func play(_ resource: AnimationResource, time: Double) throws {
         if let running = controller {
-            running.stop()
-            try renderer.update(0)
+            try stopAndTickForItToApply(running)
             rig.jointTransforms = restTransforms
         }
         controller = rig.playAnimation(resource, transitionDuration: 0, startsPaused: false)

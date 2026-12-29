@@ -35,7 +35,7 @@ else:
 
 rows = []
 _lock = threading.Lock()
-_SCALE = 1 if sys.platform == "darwin" else 1024
+_BYTES_PER_MAXRSS_UNIT = 1 if sys.platform == "darwin" else 1024
 
 
 def _children():
@@ -53,7 +53,7 @@ def _peak(who):
         if _psapi.GetProcessMemoryInfo(_kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
             return counters.PeakWorkingSetSize / 1e6
         return 0.0
-    return resource.getrusage(who).ru_maxrss * _SCALE / 1e6
+    return resource.getrusage(who).ru_maxrss * _BYTES_PER_MAXRSS_UNIT / 1e6
 
 
 def _own_cpu():

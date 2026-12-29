@@ -42,6 +42,8 @@ interface Touch {
   most: number;
 }
 
+const MOMENT_NOT_FORCE = -1;
+
 export class Columns {
   readonly starts = [0];
   readonly rows: number[] = [];
@@ -275,7 +277,7 @@ export class Work {
     for (const { joint, point, direction, cost, grip, most } of touches) {
       turns.forEach(({ kind, side, below }, i) => {
         if (kind === "fingers" ? grip !== 1 + SIDES.indexOf(side as Side) : !below[joint]) return;
-        if (grip >= 0) columns.put(i, LOAD * push(i, point, direction));
+        if (grip !== MOMENT_NOT_FORCE) columns.put(i, LOAD * push(i, point, direction));
         else if (kind !== "slide") columns.put(i, dot(direction, axis[i]));
       });
       columns.end(cost, most);
@@ -288,7 +290,7 @@ export class Work {
       if (kind === "slide" || kind === "fingers" || part === "body") return;
       let load = carried[i];
       touches.forEach(({ joint, grip, direction }, k) => {
-        if (grip >= 0 && below[joint]) load = plus(load, direction, LOAD * first.x[lines + k]);
+        if (grip !== MOMENT_NOT_FORCE && below[joint]) load = plus(load, direction, LOAD * first.x[lines + k]);
       });
       loose[i] = this.#table.slack * Math.hypot(...load) + 1e-6;
       for (const way of [1, -1]) {
@@ -448,7 +450,14 @@ export class Work {
       }
     }
     for (const sign of [1, -1])
-      out.push({ joint: hand, point, direction: times(along, sign), cost: costs.turn, grip: -1, most: turn });
+      out.push({
+        joint: hand,
+        point,
+        direction: times(along, sign),
+        cost: costs.turn,
+        grip: MOMENT_NOT_FORCE,
+        most: turn,
+      });
     return out;
   }
 

@@ -31,13 +31,13 @@ def _parsed(raw):
 
 
 @functools.lru_cache(maxsize=16)
-def _place(what, raw, own):
+def _slot_cleared_by_recording(what, raw, own):
     return []
 
 
 def _kept(what, skeleton, path, make):
     raw = Path(path).read_bytes()
-    place = _place(what, raw, pose.Own(skeleton))
+    place = _slot_cleared_by_recording(what, raw, pose.Own(skeleton))
     if not place:
         place.append(make(_parsed(raw)))
     return place[0]

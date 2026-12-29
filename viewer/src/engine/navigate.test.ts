@@ -173,6 +173,16 @@ describe("the wheel", () => {
       expect(looksLikeNotch(wheel(w))).toBe(false);
   });
 
+  it("tells a notch in lines in Firefox, which gives pixels to a page that reads a delta first", () => {
+    let mode: number | undefined;
+    const firefox = Object.defineProperties(wheel({}), {
+      deltaX: { get: () => ((mode ??= 0), 0) },
+      deltaY: { get: () => ((mode ??= 0) ? 3 : 48) },
+      deltaMode: { get: () => (mode ??= 1) },
+    });
+    expect(looksLikeNotch(firefox)).toBe(true);
+  });
+
   it("goes by the first event of a burst", () => {
     const sense = wheelSense(250);
     expect(sense(wheel({ deltaY: 2 }), 0)).toBe(false);

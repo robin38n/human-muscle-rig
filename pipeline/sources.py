@@ -53,15 +53,15 @@ def fetch(name):
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        part = _download(src, src["url"], path.with_suffix(path.suffix + ".part"))
+        part = _download_on_one_connection(src, src["url"], path.with_suffix(path.suffix + ".part"))
     except (OSError, RuntimeError) as error:
         print(f"not from the archive ({error}): taking our copy", file=sys.stderr)
-        part = _download(src, COPIES + src["file"], path.with_suffix(path.suffix + ".copy"))
+        part = _download_on_one_connection(src, COPIES + src["file"], path.with_suffix(path.suffix + ".copy"))
     part.rename(path)
     return path
 
 
-def _download(src, url, part):
+def _download_on_one_connection(src, url, part):
     have = part.stat().st_size if part.exists() else 0
     if have < src["bytes"]:
         request = urllib.request.Request(

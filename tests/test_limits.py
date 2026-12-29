@@ -246,7 +246,8 @@ def test_the_shapes_overlap_by_what_a_limb_lies_in_the_body(built):
         }
         for flexion, abduction, rotation, bend in rng.uniform((-30, -20, -60, 0), (80, 10, 0, 110), (3000, 4))
     ]
-    overlap = together.excess(poses)[:, lower].max(axis=1) + 0.012
+    forearm_may_sink = 0.012
+    overlap = together.excess(poses)[:, lower].max(axis=1) + forearm_may_sink
     close = np.flatnonzero((overlap > -0.015) & (overlap < 0.05))[:120]
     depth = np.array([np.where(solid.parts["lower"], solid.depth(motion.solve(poses[n])), 0).max() for n in close])
     off = (overlap[close] - depth)[(depth > 0.002) & (depth < 0.04)]

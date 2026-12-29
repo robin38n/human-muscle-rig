@@ -63,6 +63,7 @@ def main():
     if args.body == "both" and args.stage != "all":
         parser.error("--body both goes with the stage all")
     if args.body and args.body != "both":
+        assert "pipeline.paths" not in sys.modules, "paths.py has read PIPELINE_BODY already"
         os.environ["PIPELINE_BODY"] = args.body
     if args.jobs:
         os.environ["PIPELINE_JOBS"] = str(args.jobs)

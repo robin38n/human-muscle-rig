@@ -21,10 +21,10 @@
       waiting.set(kind, line);
     }
     clearTimeout(timer);
-    timer = setTimeout(speak, PAUSE);
+    timer = setTimeout(sayEvenIfRepeated, PAUSE);
   }
 
-  function speak() {
+  function sayEvenIfRepeated() {
     const line = [...waiting.values()].join(". ");
     waiting.clear();
     text = "";

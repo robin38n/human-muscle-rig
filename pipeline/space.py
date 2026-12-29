@@ -323,7 +323,7 @@ def shown(measure, value):
 def written(charts, log=print):
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "map.json").write_text(json.dumps({f"{limb} {level}": c for (limb, level), c in charts.items()}, indent=1))
-    lines = ["# The pose space", "", "Written by `pipeline space` (ADR 22). Shares of the random poses (space) and"
+    lines = ["# The pose space", "", "Written by `pipeline space`. Shares of the random poses (space) and"
              " of the corners of the box (corners), both as far as a body gets there, that fail; values against the"
              " limits for poses.", ""]  # fmt: skip
     for (limb, level), c in charts.items():

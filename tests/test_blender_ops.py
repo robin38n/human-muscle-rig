@@ -42,7 +42,7 @@ def test_every_picture_is_recorded_as_drawn_in_the_scene_that_the_first_set_up()
     with trace.recording() as used:
         used.told = True
         picture(red)
-    assert {"_begin", "reset_scene"} <= set(used.record()["code"]["pipeline/blender_ops.py"])
+    assert {"_begin_cycles_session", "reset_scene"} <= set(used.record()["code"]["pipeline/blender_ops.py"])
 
 
 @with_blender

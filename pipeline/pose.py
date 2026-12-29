@@ -167,7 +167,7 @@ class Motion:
         for part in path if isinstance(path, (list, tuple)) else [path]:
             part = motionfile.short_form(part) if isinstance(part, dict) else motionfile.load(part)
             if (on := part.get("body", BODIES[0])) != skeleton.body:
-                raise ValueError(f"a motion file of the {on} body on the {skeleton.body} one: carry it first (ADR 43)")
+                raise ValueError(f"a motion file of the {on} body on the {skeleton.body} one: carry it first")
             for section in motionfile.SECTIONS:
                 data[section].update(part.get(section, {}))
         self.written = data["poses"]

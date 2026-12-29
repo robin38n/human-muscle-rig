@@ -14,6 +14,9 @@ import { type Lens, type Side, type Sight, axesOf, distanceOf } from "./sight";
 const DISTANCE = 6;
 const FRAME = 1 / 60;
 type Program = NonNullable<THREE.WebGLRenderer["info"]["programs"]>[number] & { isReady(): boolean };
+const askUniformsAhead = (programs: Program[]) => {
+  for (const program of programs) if (program.isReady()) program.getUniforms();
+};
 export const HOME: Side = { azimuth: Math.atan2(1, 3.5), elevation: Math.atan2(0.37, Math.hypot(1, 3.5)) };
 
 export interface CameraState {
@@ -291,7 +294,7 @@ export function createView(
   });
   async function prepare(object: THREE.Object3D) {
     await renderer.compileAsync(object, state.camera, scene);
-    for (const program of renderer.info.programs as Program[]) if (program.isReady()) program.getUniforms();
+    askUniformsAhead(renderer.info.programs as Program[]);
   }
   void prepare(scene);
   const sized = new ResizeObserver(() => resize());

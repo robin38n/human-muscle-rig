@@ -357,3 +357,27 @@ describe("the camera of a state or a shot", () => {
     expect(HOME.elevation).toBeLessThan(0.2);
   });
 });
+
+it("draws anew once the graphics card it lost is back", () => {
+  const drawn = () => {};
+  const { canvas, renderer } = blankCanvas(800, 600, drawn, () => shadows++);
+  const into = vi.spyOn(renderer, "setRenderTarget");
+  const targets = () => into.mock.calls.flatMap(([target]) => target ?? []);
+  const heard = new Map<string, () => void>();
+  Object.assign(canvas, { addEventListener: (type: string, run: () => void) => heard.set(type, run) });
+  const view = createView(canvas, new THREE.Scene(), 1, renderer);
+  view.setLook({ theme: "light", floor: "shadow", background: "plain", shading: "fine" });
+  const restored = vi.fn();
+  view.setRestored(restored);
+  view.render();
+  const before = shadows;
+  const lost = targets();
+  expect(lost).not.toEqual([]);
+  into.mockClear();
+  heard.get("webglcontextrestored")!();
+  expect(restored).toHaveBeenCalledOnce();
+  expect(view.state.dirty).toBe(true);
+  view.render();
+  expect(shadows).toBe(before + 1);
+  expect(targets().filter((target) => lost.includes(target))).toEqual([]);
+});

@@ -1,6 +1,7 @@
 import pytest
 
-from pipeline import catalog
+from pipeline import catalog, tables
+from pipeline.paths import CATALOG
 
 ENTRY = """
 structures:
@@ -99,3 +100,11 @@ def test_shot_cells_include_the_surface_only_in_the_normal_view(tmp_path):
     assert fixtures.highlight_cells(instances, {"structures": ["deep_r"]}, "normal") == [128, 384]
     assert fixtures.highlight_cells(instances, {"structures": ["deep_r"]}, "xray") == [128]
     assert fixtures.highlight_cells(instances, {"groups": ["g"]}, "isolate") == [128, 129, 384, 385, 386]
+
+
+def test_no_cell_that_earlier_releases_used_is_taken_again_apps_would_colour_the_wrong_part():
+    given_up = {334, 335, 338, 339, 358, 359, *range(398, 402), *range(481, 485)}
+    structures = {cell for s in catalog.load() for _, cell, _ in s.instances}
+    entries = tables.read(CATALOG / "patches.yaml")["patches"]
+    patches = {covering["cell"] + left for entry in entries for covering in entry["covering"] for left in (0, 1)}
+    assert not given_up & (structures | patches)

@@ -9,9 +9,9 @@ import { STRAP } from "./rings";
 import { Net, block, bow, rod, slot, tape } from "./shapes";
 
 const PLAIN: Finish = { color: [72, 76, 84], metalness: 0, roughness: 0.8 };
-const PANEL = [0.9, 1.3];
+const PANEL = { maxWidth: 0.9, maxHeight: 1.3 };
 const JOINT = 0.006;
-const CRATE = [0.2, 0.3, 1.0];
+const CRATE = { minDepth: 0.2, minHeight: 0.3, maxHeight: 1.0 };
 
 export class Materials {
   #made = new Map<string, THREE.MeshStandardMaterial>();
@@ -148,8 +148,8 @@ function box({ size, edge = 0, finish = "plain" }: BoxProp, materials: Materials
   const [width, height, depth] = size;
   if (finish === "concrete") {
     const across = width >= depth ? 0 : 2;
-    const count = [1, Math.ceil(height / PANEL[1] - 1e-9), 1];
-    count[across] = Math.ceil(size[across] / PANEL[0] - 1e-9);
+    const count = [1, Math.ceil(height / PANEL.maxHeight - 1e-9), 1];
+    count[across] = Math.ceil(size[across] / PANEL.maxWidth - 1e-9);
     const panel = size.map((s, k) => (s - (count[k] - 1) * JOINT) / count[k]) as Vec3;
     const place = (n: number, k: number) => (n - (count[k] - 1) / 2) * (panel[k] + JOINT);
     for (let i = 0; i < count[across]; i++)
@@ -158,7 +158,7 @@ function box({ size, edge = 0, finish = "plain" }: BoxProp, materials: Materials
     if (count[across] * count[1] > 1) block(deep, size.map((s) => s - 2 * JOINT) as Vec3, 0);
   } else {
     block(face, size, edge);
-    if (finish === "wood" && depth >= CRATE[0] && height >= CRATE[1] && height <= CRATE[2])
+    if (finish === "wood" && depth >= CRATE.minDepth && height >= CRATE.minHeight && height <= CRATE.maxHeight)
       for (const side of [1, -1]) slot(deep, size, side);
   }
   const meshes = [new THREE.Mesh(face.geometry(), materials.of(finish))];

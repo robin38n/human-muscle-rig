@@ -20,6 +20,7 @@ ELEVATIONS = (-15, 45)
 AIMS = ("upper", "lower")
 COLOURINGS = {"full": ("plain", "use", "stretched", "xray"), "lite": ("plain", "use", "stretched")}
 SHEET_SCALE = 0.5
+ITS_OWN_CHECKS_FAILED = 1
 
 
 def distance(height, fov):
@@ -115,7 +116,7 @@ def render(listed, log=print):
             args = [binary, usdz, meta_path, fixtures, folder] + (["--lite"] if variant == "lite" else [])
             result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
             missing = [s["name"] for s in shots[variant] if not (folder / f"{s['name']}.png").exists()]
-            if result.returncode > 1 or missing:
+            if result.returncode > ITS_OWN_CHECKS_FAILED or missing:
                 raise RuntimeError(f"rkcheck on the {variant} model: {result.stdout[-2000:]}{result.stderr[-2000:]}")
             list(parallel.imap(_jpeg, [folder / f"{s['name']}.png" for s in shots[variant]]))
 

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ABOUT, type DebugState } from "./debug";
 import { STAGE, THEMES, TONES } from "./engine/backdrop";
 import { INK, PAPER } from "./engine/mass";
+import { HIGHLIGHT } from "./engine/palette";
 import { ROLE_COLORS, ROLE_LIGHT } from "./engine/roles";
 import { REFERENCE, remember, resolveTheme, startScene, startTheme, stateLook } from "./look";
 import { VISION, distance, luminance } from "./vision";
@@ -31,6 +32,11 @@ describe("remembered look", () => {
     });
     expect(startTheme()).toBe("dark");
     expect(startScene()).toEqual({ floor: "shadow", background: "plain", centre: "on", shading: "fine" });
+  });
+
+  it("reads the theme in index.html under the same key before the first paint", () => {
+    const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+    expect(html).toContain('localStorage.getItem("hmr.theme")');
   });
 
   it("ignores saved values it does not know", () => {
@@ -116,6 +122,11 @@ function contrast(a: Rgb, b: Rgb) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+it("gives a phone's text the 16px below which iOS zooms into a field that takes focus", () => {
+  const phone = readFileSync(new URL("./styles/phone.css", import.meta.url), "utf8");
+  expect(Number(/--text: (\d+)px/.exec(phone)?.[1])).toBeGreaterThanOrEqual(16);
+});
+
 describe.each(THEMES)("%s theme", (theme) => {
   const color = COLORS[theme];
 
@@ -136,9 +147,14 @@ describe.each(THEMES)("%s theme", (theme) => {
 
   it("keeps the accent, which is the highlight on the figure, visible as a mark", () => {
     expect(color.accent).toBe(light.accent);
+    expect(rgb(color.accent)).toEqual(HIGHLIGHT);
     for (const ground of ["surface", "fill", "accent-soft"]) {
       expect(contrast(rgb(color.accent), rgb(color[ground])), `--accent on --${ground}`).toBeGreaterThanOrEqual(3);
     }
+  });
+
+  it("keeps the edge of an unchecked box and an off switch visible (WCAG 1.4.11)", () => {
+    expect(contrast(rgb(color["line-control"]), rgb(color.surface))).toBeGreaterThanOrEqual(3);
   });
 
   it("sets a joint handle apart from the stage and the panel", () => {

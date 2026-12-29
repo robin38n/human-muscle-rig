@@ -21,7 +21,8 @@ FINISHES = ("steel", "wood", "concrete", "padding", "foam", "rubber", "textile",
 UNSEEN = "none"
 PLAIN = "plain"
 PANEL, JOINT = (0.9, 1.3), 0.006
-CRATE, SLOT = (0.2, 0.3, 1.0), (0.12, 0.034, 0.1, 0.0004)
+SLOT = 0.12, 0.034, 0.1, 0.0004
+SLOT_MIN_WIDTH, SLOT_BOX_HEIGHTS = 0.2, (0.3, 1.0)
 TAPE = 0.03
 
 
@@ -203,7 +204,11 @@ class Prop:
             core = [(*_rounded_box(size / 2 - JOINT, 0.0), f"{self.finish}_deep")] if count.max() > 1 else []
             return [(*panels, self.finish), *core]
         out = [(*_rounded_box(size / 2, self.edge), self.material)]
-        if self.finish == "wood" and size[2] >= CRATE[0] and CRATE[1] <= size[1] <= CRATE[2]:
+        if (
+            self.finish == "wood"
+            and size[2] >= SLOT_MIN_WIDTH
+            and SLOT_BOX_HEIGHTS[0] <= size[1] <= SLOT_BOX_HEIGHTS[1]
+        ):
             out.append((*joined([_slot(size / 2, side) for side in (1.0, -1.0)]), f"{self.finish}_deep"))
         return out
 

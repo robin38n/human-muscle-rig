@@ -94,12 +94,13 @@ extension Checker {
         var failures: [String] = []
         for (id, reference) in rings {
             guard let parts = drawn[id] else { failures.append("\(label): no ring \(id)"); continue }
-            let turned = { (q: simd_quatf, r: [Float]) in
+            let angleByChord = { (q: simd_quatf, r: [Float]) in
                 let apart = min(simd_length(q.vector - SIMD4<Float>(r)), simd_length(q.vector + SIMD4<Float>(r)))
                 return 2 * asin(min(1, apart / 2))
             }
             let off = [simd_length(parts.ring.translation - SIMD3<Float>(reference.ring.translation ?? [0, 0, 0])),
-                       turned(parts.ring.rotation, reference.ring.rotation), turned(parts.strap.rotation, reference.strap.rotation),
+                       angleByChord(parts.ring.rotation, reference.ring.rotation),
+                       angleByChord(parts.strap.rotation, reference.strap.rotation),
                        abs(parts.strap.scale.y - Float(reference.strap.stretch ?? 1))]
             if off.contains(where: { $0 > 1e-4 }) { failures.append("\(label): \(id) drawn \(off.max()!) off") }
         }

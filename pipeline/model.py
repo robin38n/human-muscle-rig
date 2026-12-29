@@ -247,7 +247,8 @@ def _weights(structures, meshes, skeleton, log):
     def carried_by(part, V):
         return np.tile(bone_weights[part], (len(V), 1)) if part in bone_weights else evened[part]
 
-    field_ = None
+    del field_
+    asked_of_skeleton = skeleton.names, skeleton.chains
     for name, spec in flat.get("sheets", {}).items():
         parts = [((sid, key), V, F) for sid in spec.get("muscles", [name]) for key, V, F in meshes[sid]]
         of = lambda ids: [(V, F, carried_by((sid, key), V)) for sid in ids for key, V, F in meshes[sid]]  # noqa: E731
@@ -259,7 +260,7 @@ def _weights(structures, meshes, skeleton, log):
         ends = {sid: meshes[sid] for sid in bones_of}
         found = spec, [(V, F) for _, V, F in parts], W, under, ends, matrices, beside, over, follows
         search = functools.partial(laid.weights, skeleton, *found)
-        W = kept.result(f"laid/{name}", search, *found, skeleton.names, skeleton.chains)
+        W = kept.result(f"laid/{name}", search, *found, *asked_of_skeleton)
         evened |= _split(parts, W)
         log(f"laid over what is beneath: {name}, {len(W)} points in {len(matrices)} poses")
 

@@ -50,7 +50,7 @@ function through(poses: Q[][], times: number[], k: number, first: number, last: 
 
 const { clamp } = THREE.MathUtils;
 const upTo = (values: number[], x: number) => values.filter((v) => v <= x).length;
-const round = (x: number) => {
+const roundHalfEven = (x: number) => {
   const r = Math.round(x);
   return Math.abs(x % 1) === 0.5 && r % 2 ? r - 1 : r;
 };
@@ -66,7 +66,7 @@ export function sample(keys: KeySpec[], poses: Record<string, KeyPose>, fps = FP
   if (stops[0] !== 0 || stops.at(-1) !== keys.length - 1) {
     throw new Error(`${label}: the motion stops at its first and last key; they cannot pass`);
   }
-  const times = Array.from({ length: round(at[at.length - 1] * fps) + 1 }, (_, f) => f / fps);
+  const times = Array.from({ length: roundHalfEven(at[at.length - 1] * fps) + 1 }, (_, f) => f / fps);
   let made: Omit<Frames, "times"> | undefined;
   const sampled = () => (made ??= between(keys, poses, at, stops, times));
   return {
@@ -399,11 +399,12 @@ function moved(hold: Hold, before: Hold, since: number): Hold {
 
 export function* placeClip(holds: Holds, plan: ClipPlan): Generator<number, Played, undefined> {
   const placed: Placement[] = [];
-  holds.define(plan.places);
+  const reclaimOwnPlaces = () => holds.define(plan.places);
+  reclaimOwnPlaces();
   for (const frame of clipFrames(holds, plan)) {
     placed.push(frame);
     yield placed.length;
-    holds.define(plan.places);
+    reclaimOwnPlaces();
   }
   return {
     times: plan.times,

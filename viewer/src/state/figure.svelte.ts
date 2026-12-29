@@ -115,14 +115,14 @@ export interface FigureParts {
 export const PANES: Variant[] = ["full", "lite"];
 
 const NONE = { made: null, madeKey: null, making: null };
-const MOMENTS = 12;
-const MOMENT = 1 / 240;
+const CLIP_EXTENT_SAMPLES = 12;
+const VELOCITY_STEP_SECONDS = 1 / 240;
 const SEAM = 0.02;
 const BARE_LIMB = 0.08;
 const CHANGE = 0.5;
 const THROUGH = 0.12;
-const SLOW = 8;
-const REST = 3;
+const SLOW_WORK_MS = 8;
+const PAUSE_PER_WORK_TIME = 3;
 const STEP_PAUSE = 150;
 
 export class Figure {
@@ -409,7 +409,8 @@ export class Figure {
     if (known) return known;
     const extent = new Extent();
     this.#look(this.clip, (at) => {
-      for (let i = 0; i <= MOMENTS; i++) extent.add(this.outline.points(at((i / MOMENTS) * this.duration())));
+      for (let i = 0; i <= CLIP_EXTENT_SAMPLES; i++)
+        extent.add(this.outline.points(at((i / CLIP_EXTENT_SAMPLES) * this.duration())));
     });
     this.#extents.set(key, extent.points);
     return extent.points;
@@ -530,14 +531,18 @@ export class Figure {
     }
     const from = this.#drawn();
     const leaves = this.#equipment;
-    const before = this.#passage ? this.#drawn(-MOMENT) : pace ? this.#drawn(-MOMENT * pace) : null;
+    const before = this.#passage
+      ? this.#drawn(-VELOCITY_STEP_SECONDS)
+      : pace
+        ? this.#drawn(-VELOCITY_STEP_SECONDS * pace)
+        : null;
     const { worked } = this;
     change();
     const way = new Passage(
       { rig: this.rig, lowest: (world) => this.outline.lowest(world) },
       from,
       this.#asPosed(this.currentPose()),
-      { before: before && { posed: before, step: MOMENT }, seconds },
+      { before: before && { posed: before, step: VELOCITY_STEP_SECONDS }, seconds },
     );
     if (way.still && !this.#passage && leaves === this.setup) return way.seconds;
     this.#passage = { way, begun: null, at: 0, leaves };
@@ -1100,7 +1105,7 @@ export class Figure {
     const before = this.worked;
     const [worked, whole] = shown ? this.#workNow() : [null, null];
     const took = performance.now() - began;
-    this.#rested = took > SLOW ? began + (1 + REST) * took : 0;
+    this.#rested = took > SLOW_WORK_MS ? began + (1 + PAUSE_PER_WORK_TIME) * took : 0;
     if (worked === before) return;
     [this.worked, this.workedWhole] = [worked, whole];
     const alike = (id: string, t: number) => Math.abs((before!.work[id] ?? 0) - t) < 0.004;

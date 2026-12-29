@@ -131,6 +131,10 @@ def _example_clip(name):
     return sample_clips(rigged, motion.only([], [name]))[0]
 
 
+def _as_from_a_worker(value):
+    return pickle.loads(pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL))
+
+
 def _store_clips():
     rigged, motion = _examples()
 
@@ -141,7 +145,7 @@ def _store_clips():
         written = pool.submit(ported)
         clips = list(parallel.imap(_example_clip, motion.clips))
         written.result()
-    clips = [pickle.loads(pickle.dumps(clip, protocol=pickle.HIGHEST_PROTOCOL)) for clip in clips]
+    clips = [_as_from_a_worker(clip) for clip in clips]
     (BUILD / "clips.pkl").write_bytes(pickle.dumps(clips, protocol=pickle.HIGHEST_PROTOCOL))
 
 
@@ -218,7 +222,7 @@ def _keep_only(folder, expected):
 
 def _clip_carrier(m):
     first = next(iter(m.layers.values()))
-    stub = model.Layer(
+    triangle_for_realitykit_to_bind = model.Layer(
         first.name,
         first.V[:3],
         first.N[:3],
@@ -229,7 +233,7 @@ def _clip_carrier(m):
         first.cell[:3],
         first.occlusion[:3],
     )
-    return model.Model(m.skeleton, {first.name: stub}, [])
+    return model.Model(m.skeleton, {first.name: triangle_for_realitykit_to_bind}, [])
 
 
 def write_clip_files(m, clips, meta, out=DIST):
@@ -366,7 +370,7 @@ def run(log=print):
     setup_meshes = {name: props.static_meshes(setup) for name, setup in motion.setups.items()}
     starts, _ = export_usd.timeline(clips, rest_frame=True)
 
-    def _export_usd_all():
+    def _export_usd_on_one_thread():
         with timing.step("build: USDZ"):
             for files, own, played, given in packed:
                 writer = partial(export_usd.write, m=own, clips=played, info=meta, animated=bool(played))
@@ -395,8 +399,8 @@ def run(log=print):
                     meta,
                 )
 
-    with ThreadPoolExecutor(max_workers=1, initializer=trace.heirs()) as usd_pool:
-        usd_future = usd_pool.submit(_export_usd_all)
+    with ThreadPoolExecutor(max_workers=1, initializer=trace.heirs()) as one_usd_thread:
+        usd_future = one_usd_thread.submit(_export_usd_on_one_thread)
         with timing.step("build: GLB"):
             made = [
                 (files, _cached_file(files["glb"], partial(export_glb.write, m=own, clips=played, info=meta), *given))

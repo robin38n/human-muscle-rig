@@ -28,7 +28,8 @@ def drawn(m, release):
 @built
 def test_the_file_is_small():
     meta, _ = shipped()
-    assert (DIST / meta["files"]["ports"]).stat().st_size < 2_100_000
+    size = (DIST / meta["files"]["ports"]).stat().st_size
+    assert size < 2_100_000, "the app's download budget: raise it only in a commit of its own that says why"
 
 
 @built

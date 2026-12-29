@@ -3,7 +3,7 @@ import pytest
 from scipy.optimize import linprog
 
 from pipeline import anchors, build, model, placing, pose, tables, work
-from pipeline.paths import BODIES, build_of
+from pipeline.paths import BODIES, RIG, build_of
 from tests.baked import DATA, quiet
 
 G = work.GRAVITY
@@ -200,3 +200,9 @@ def test_the_legs_work_most_at_the_bottom_of_a_squat(m, figure, motions):
 def test_the_muscles_that_have_work_are_those_of_the_figure(m, figure):
     named = {muscle for muscle, _ in figure.by_muscle(np.zeros(len(figure.newtons)))} - figure.body.hidden
     assert named <= {i.structure.id for i in m.instances}
+
+
+def test_her_strength_follows_from_his_by_the_volume_and_the_length_of_her_muscles():
+    his, hers = (tables.read(RIG / "work.yaml")["bodies"][body]["strength"] for body in ("male", "female"))
+    volume, length = 0.64, 0.925
+    assert hers == pytest.approx(his * volume / length, abs=0.001)

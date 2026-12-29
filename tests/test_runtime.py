@@ -123,3 +123,9 @@ def test_the_viewer_checks_take_neither_the_viewers_unit_tests_nor_another_comma
     assert kept.key(*one[2]) != kept.key(*other[2])
     shots = runtime._task("t", ["node", "x.mjs", "--out", root / "build" / "renders" / "web"], (), [])
     assert shots[2][0] == ["node", "x.mjs", "--out", "build/renders/web"]
+
+
+def test_the_web_checks_read_what_the_viewers_bundle_is_keyed_by():
+    session = (runtime.ROOT / "tools" / "viewer-session.mjs").read_text(encoding="utf-8")
+    inputs = re.search(r"const BUNDLE_INPUTS = \[(.*?)\]", session, re.DOTALL)[1]
+    assert re.findall(r'"(.+?)"', inputs) == list(runtime.VIEWER)

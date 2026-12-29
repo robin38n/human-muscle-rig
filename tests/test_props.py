@@ -330,3 +330,9 @@ def test_a_band_that_cannot_be_is_an_error_when_its_setup_is_read(changed, probl
 def test_a_band_may_be_tied_to_the_floor():
     band = props.load({"s": {"props": [{**BAND, "at": [0.3, 0.004, 0.2]}]}})["s"]["band"]
     assert band.at == (0.3, 0.004, 0.2)
+
+
+def test_equipment_takes_no_colour_that_means_something_on_the_figure():
+    for name, look in props.finishes().items():
+        tones = [part[key] for part in (look, look.get("dark", {})) for key in ("color", "deep") if key in part]
+        assert name == "foam" or all(max(tone) - min(tone) <= 40 for tone in tones), name

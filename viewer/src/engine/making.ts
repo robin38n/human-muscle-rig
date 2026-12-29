@@ -28,7 +28,7 @@ function pruned(m: Making): Making {
 }
 
 const withKeys = (m: Making, keys: KeySpec[]): Making => {
-  const { effort: _, ...clip } = m.clip;
+  const { effort: _staleEffort, ...clip } = m.clip;
   return pruned({ ...m, clip: { ...clip, keys } });
 };
 

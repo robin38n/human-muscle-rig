@@ -100,7 +100,7 @@ def reset_scene():
 
 
 @trace.once
-def _begin():
+def _begin_cycles_session():
     reset_scene()
     render = bpy.context.scene.render
     render.engine = "CYCLES"
@@ -108,7 +108,7 @@ def _begin():
 
 
 def _empty_scene():
-    _begin()
+    _begin_cycles_session()
     scene = bpy.context.scene
     shown = (bpy.data.objects, bpy.data.meshes, bpy.data.materials, bpy.data.lights, bpy.data.cameras, bpy.data.worlds)
     bpy.data.batch_remove([thing for kind in shown for thing in kind])

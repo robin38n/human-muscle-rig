@@ -95,6 +95,12 @@ def test_what_draws_loads_no_openusd():
     subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
 
 
+def test_the_checks_load_no_blender():
+    checks = "pipeline.verify, pipeline.geometry, pipeline.closed, pipeline.meshops"
+    code = f"import sys, {checks}; sys.exit('bpy' in sys.modules)"
+    subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
+
+
 def test_a_process_that_has_loaded_openusd_has_blender_draw(tmp_path):
     if importlib.util.find_spec("bpy") is None:
         pytest.skip("needs Blender")

@@ -8,6 +8,7 @@ const { bakedBeside, bakedOn, flatOf, libraryFolders, pruneShots, servedFiles } 
   new URL("../../tools/viewer-assets.mjs", import.meta.url).href
 );
 const { BODIES, filesOf, motionOf } = await import(new URL("../../tools/body.mjs", import.meta.url).href);
+const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const dir = mkdtempSync(join(tmpdir(), "shots-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -45,8 +46,13 @@ describe("what the viewer loads of a body", () => {
   });
 });
 
+it("names the page and its picture to a link preview by absolute addresses", () => {
+  const named = [...html.matchAll(/property="og:(?:url|image)" content="([^"]*)"/g)].map(([, url]) => url);
+  expect(named).toHaveLength(2);
+  for (const url of named) expect(url).toMatch(/^https:/);
+});
+
 describe("what the page asks for before its script", () => {
-  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const script = [...html.matchAll(/<script>([^]*?)<\/script>/g)].map(([, code]) => code).join("\n");
   const asked = (stored: Record<string, string> = {}, search = "") => {
     const window: { ahead?: Record<string, Promise<string>> } = {};
@@ -58,6 +64,10 @@ describe("what the page asks for before its script", () => {
     new Function(...Object.keys(page), script)(...Object.values(page));
     return Object.keys(window.ahead!).map((url) => url.replace("./model/", ""));
   };
+
+  it("asks with fetch, not by preload, which Safari loads anew while it is on its way", () => {
+    expect(html).not.toContain('rel="preload"');
+  });
 
   it("is the list of the bodies, the metadata, the model and the face of the one it starts on", () => {
     const [his, hers] = ["human-muscle-rig", "human-muscle-rig.female"];

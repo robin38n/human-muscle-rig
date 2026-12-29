@@ -681,3 +681,24 @@ describe.skipIf(!meta)("what the panel and the keys ask of the viewer", () => {
     expect(viewer(m).v.tab).toBe("moves");
   });
 });
+
+describe.skipIf(!meta)("a canvas of another size", () => {
+  it("is drawn before the page is painted", () => {
+    let resized = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(run: () => void) {
+          resized = run;
+        }
+        observe() {}
+      },
+    );
+    const made = viewer(meta!);
+    running(made);
+    const before = made.v.drawn;
+    Object.assign(made.canvas, { clientWidth: 500, clientHeight: 400 });
+    resized();
+    expect(made.v.drawn).toBe(before + 1);
+  });
+});

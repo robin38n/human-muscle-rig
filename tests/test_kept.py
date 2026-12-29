@@ -36,7 +36,7 @@ def take(repo, work, **env):  # noqa: F811
     (repo / "pipeline" / "measure.py").exists() or (repo / "pipeline" / "measure.py").write_text(WORK)
     script = "import json\nfrom pipeline import trace\nwith trace.recording() as used:\n    used.told = True\n"
     script += textwrap.indent(textwrap.dedent(work), "    ") + "\nprint(json.dumps(used.record()))\n"
-    env = {**os.environ, "PIPELINE_JOBS": "2", **env}
+    env = {**os.environ, "PIPELINE_JOBS": "2", "PYTHONDONTWRITEBYTECODE": "1", **env}
     done = subprocess.run([sys.executable, "-c", script], cwd=repo, capture_output=True, text=True, env=env)
     assert not done.returncode, done.stderr
     *lines, record = done.stdout.splitlines()
@@ -108,7 +108,9 @@ def test_key_changes_with_every_kind_of_value(tmp_path):
     assert kept.key(path, np.zeros(3, np.float32), {"b": [1, 2.0]}, shape) != base
     assert kept.key(path, np.zeros(3), {"b": [1, 2.5]}, shape) != base
     assert kept.key(path, np.zeros(3), {"b": [1, 2.0]}, Shape("a", np.ones(3), {"x", "y"})) != base
+    size = path.stat().st_size
     path.write_text("x: 20")
+    assert path.stat().st_size != size
     assert kept.key(path, np.zeros(3), {"b": [1, 2.0]}, shape) != base
 
 

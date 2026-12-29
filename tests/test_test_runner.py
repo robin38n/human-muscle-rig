@@ -23,7 +23,8 @@ def test_the_files_that_took_longest_come_first_after_those_not_timed_yet(tmp_pa
 
 def test_a_file_that_fails_in_its_process_fails_the_run_and_says_why(tmp_path):
     good, bad, lines = tmp_path / "test_good.py", tmp_path / "test_bad.py", []
-    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    its_own_rootdir = tmp_path / "pytest.ini"
+    its_own_rootdir.write_text("[pytest]\n")
     good.write_text("def test_it():\n    pass\n")
     bad.write_text("def test_it():\n    assert False, 'broken'\n")
     runner.run([good], log=lines.append)

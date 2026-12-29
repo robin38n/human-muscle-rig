@@ -1,4 +1,5 @@
 import sys
+import types
 
 import numpy as np
 import pytest
@@ -88,3 +89,10 @@ def test_a_card_that_fails_leaves_the_work_to_numpy(monkeypatch, capsys):
         ((face, behind),) = gpu.looks(V, F, [(0.0, 0.0, -1.0)], 0.01)
         assert np.array_equal(face, expected[0]) and np.array_equal(behind, expected[1])
     assert gpu.card() is None and capsys.readouterr().err.count("out of memory") == 1
+
+
+def test_a_launch_that_fails_is_to_raise_not_to_leave_its_lines_empty(monkeypatch):
+    warp = types.SimpleNamespace(config=types.SimpleNamespace(), LOG_WARNING=0, is_cuda_available=lambda: False)
+    monkeypatch.setitem(sys.modules, "warp", warp)
+    monkeypatch.delenv("PIPELINE_GPU", raising=False)
+    assert gpu._card.__wrapped__() is None and warp.config.verify_cuda

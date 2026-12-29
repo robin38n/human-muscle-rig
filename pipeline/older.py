@@ -13,10 +13,11 @@ ZIP_DIR = "BodyParts3D_3.0_obj_99"
 HEIGHTS = (0.76, 1.40)
 BONES = {"hip_bone", "sacrum", "lumbar_vertebrae", "thoracic_vertebrae", "ribs", "costal_cartilage", "sternum",
          "scapula", "clavicle", "humerus", "femur"}  # fmt: skip
-MUSCLES = {"external_oblique", "linea_alba", "serratus_anterior", "serratus_posterior_inferior", "erector_spinae",
-           "psoas_major", "iliacus", "teres_major", "gluteus_maximus", "gluteus_medius", "rhomboids", "infraspinatus",
-           "pectoralis_major_abdominal", "pectoralis_major_sternocostal", "tensor_fasciae_latae", "trapezius_middle",
-           "deltoid_posterior"}  # fmt: skip
+SAME_FORM_MUSCLES = {
+    "external_oblique", "linea_alba", "serratus_anterior", "serratus_posterior_inferior", "erector_spinae",
+    "psoas_major", "iliacus", "teres_major", "gluteus_maximus", "gluteus_medius", "rhomboids", "infraspinatus",
+    "pectoralis_major_abdominal", "pectoralis_major_sternocostal", "tensor_fasciae_latae", "trapezius_middle",
+    "deltoid_posterior"}  # fmt: skip
 APART = {"bones": 0.018, "muscles": 0.024}
 GIVE = 0.008
 ROUNDS = 5
@@ -144,8 +145,8 @@ def _plate(source, goal):
 def _carried():
     structures = catalog.load()
     wanted = sorted({part.element for s in structures for part in s.parts if part.older})
-    shared = [(s.id in BONES, s.side == "midline", part.element, part.name)
-              for s in structures if s.id in BONES | MUSCLES for part in s.parts if not part.older]  # fmt: skip
+    shared = [(s.id in BONES, s.side == "midline", part.element, part.name) for s in structures
+              if s.id in BONES | SAME_FORM_MUSCLES for part in s.parts if not part.older]  # fmt: skip
 
     def moved():
         warp, meshes = carry(_both(shared)), {fma: load(fma) for fma in wanted}

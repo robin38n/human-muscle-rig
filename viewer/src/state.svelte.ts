@@ -40,8 +40,8 @@ const SCROLL_KEY = "hmr.scroll";
 const TAB_KEY = "hmr.tab";
 const HEAD_KEY = "hmr.head";
 const PARALLEL_KEY = "hmr.parallel";
-const RESTS = 0.09;
-const AGAIN = 0.12;
+const NAME_DELAY_SECONDS = 0.09;
+const NAME_AGAIN_SECONDS = 0.12;
 const LEAP = 0.32;
 const OPACITY = 0.22;
 
@@ -57,7 +57,7 @@ interface Kept {
   figure: Figure;
   maker: ClipMaker;
   marks: Mark[];
-  left: { by: unknown[]; playing: boolean } | null;
+  left: { successorShowed: unknown[]; playing: boolean } | null;
 }
 
 export class Viewer {
@@ -120,7 +120,7 @@ export class Viewer {
   #framing: Framing;
   #runs = false;
   #bent: Angles | null = null;
-  #before: Mode = "normal";
+  #modeBeforeIsolate: Mode = "normal";
   #over: { x: number; y: number; since: number; asked: number | null } | null = null;
   #asking = false;
   #picked: number[] = [];
@@ -305,7 +305,7 @@ export class Viewer {
     if (!this.modes.includes(mode)) {
       throw new Error(`the ${this.compare ? "comparison" : `${this.figure.variant} model`} has no ${mode} mode`);
     }
-    if (mode === "isolate" && this.mode !== mode) this.#before = this.mode;
+    if (mode === "isolate" && this.mode !== mode) this.#modeBeforeIsolate = this.mode;
     this.mode = mode;
     this.opacity = opacity;
     for (const figure of this.#figures()) {
@@ -330,7 +330,7 @@ export class Viewer {
   }
 
   leaveIsolate() {
-    if (this.mode === "isolate") this.chooseMode(this.#before);
+    if (this.mode === "isolate") this.chooseMode(this.#modeBeforeIsolate);
   }
 
   #repaint() {
@@ -363,7 +363,7 @@ export class Viewer {
     if (next.left && !was.figure.clip) this.playing = next.left.playing;
     if (!next.figure.clip) this.playing = false;
     if (this.editing && !next.figure.own.angles) next.figure.takeOver();
-    was.left = { by: shownOn(next.figure), playing };
+    was.left = { successorShowed: shownOn(next.figure), playing };
     this.#history.clear();
     rememberBody(body);
   }
@@ -468,7 +468,7 @@ export class Viewer {
   showAll() {
     if (this.mode !== "isolate") return this.showAgain([...this.hidden]);
     this.#keepDrawn("hidden", "mode");
-    this.setMode(this.#before);
+    this.setMode(this.#modeBeforeIsolate);
     this.setHidden([]);
   }
 
@@ -1088,7 +1088,7 @@ export class Viewer {
       figure.show(this.figure.variant, false);
       if (figure.models.lite) model.setMode(figure.models.lite, this.mode, this.opacity);
       this.#dress(figure);
-      if (handed && other.left && alike(other.left.by, shownOn(this.figure))) {
+      if (handed && other.left && alike(other.left.successorShowed, shownOn(this.figure))) {
         figure.follow(this.figure.clip, this.figure.time);
         return other;
       }
@@ -1174,7 +1174,7 @@ export class Viewer {
   #nameUnder(now: number) {
     const over = this.#over;
     if (!over || this.#asking || (over.asked !== null && this.drawn === over.asked)) return;
-    if (now - over.since < (over.asked !== null ? AGAIN : this.pointed ? 0 : RESTS)) return;
+    if (now - over.since < (over.asked !== null ? NAME_AGAIN_SECONDS : this.pointed ? 0 : NAME_DELAY_SECONDS)) return;
     [this.#asking, over.asked, over.since] = [true, this.drawn, now];
     const pane = this.#view.paneAt(over.x, over.y);
     const answer = this.#cellSoon(this.paneUses[pane] ?? this.paneUses[0], pane, over.x, over.y);

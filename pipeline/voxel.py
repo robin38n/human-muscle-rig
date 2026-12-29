@@ -61,9 +61,12 @@ def crop(array, array_grid, grid):
     return out
 
 
+OFF_EDGES = (1.2345e-4, 2.3456e-4)
+
+
 def voxelize(V, F, grid, chunk=4_000_000):
     P = grid.index(V)
-    px, py, pz = P[:, 0] + 1.2345e-4, P[:, 1] + 2.3456e-4, P[:, 2]
+    px, py, pz = P[:, 0] + OFF_EDGES[0], P[:, 1] + OFF_EDGES[1], P[:, 2]
     nx, ny, nz = grid.shape
     ax, ay, az = px[F], py[F], pz[F]
     x0 = np.clip(np.ceil(ax.min(1)), 0, nx).astype(np.int64)

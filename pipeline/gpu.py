@@ -26,7 +26,7 @@ def _card():
         return None
     wp.set_module_options({"fuse_fp": False, "enable_backward": False})
     f64, i64 = wp.float64, wp.int64
-    rim, whole = f64(-1e-9), f64(1.0 + 1e-9)
+    rim, whole = f64(-1e-9), f64(1.000000001)
 
     @wp.func_native("return fma(x, y, z);")
     def fused(x: wp.float64, y: wp.float64, z: wp.float64) -> wp.float64: ...
@@ -102,10 +102,13 @@ def looks(V, F, directions, step):
         return native.looks(V, F, directions, step)
 
 
+def _fast_bounds(V):
+    return np.array([[V[:, a].min() for a in range(3)], [V[:, a].max() for a in range(3)]])
+
+
 def _asked(V, directions, step):
     takes, axes = _lines(tuple(map(tuple, np.asarray(directions, float).tolist())), step)
-    ends = np.array([[V[:, a].min() for a in range(3)], [V[:, a].max() for a in range(3)]])
-    corners = np.stack(np.meshgrid(*ends.T), axis=-1).reshape(-1, 3)
+    corners = np.stack(np.meshgrid(*_fast_bounds(V).T), axis=-1).reshape(-1, 3)
     reach = (axes[:, :2] @ corners.T).astype(float)
     low, high = np.floor(reach.min(axis=2)).astype(np.int32), np.ceil(reach.max(axis=2)).astype(np.int32)
     return takes, axes, low, high - low + 1
