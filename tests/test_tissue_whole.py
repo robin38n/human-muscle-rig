@@ -112,12 +112,16 @@ def test_the_fit_checks_even_a_converged_place_and_rechecks_when_it_changes(elbo
         fit.Told("elbow", half)
 
 
-def test_a_pose_that_is_worked_out_anew_begins_where_it_came_to_rest_before(elbow, tmp_path):
+def test_a_pose_that_is_worked_out_anew_begins_where_it_came_to_rest_before(elbow, monkeypatch):
     own = solve.build("elbow", log=lambda *_: None)
     first, told = solve.reach(own, ((20.0,), "reference"), solve.at_rest(own))
     again, told_again = solve.reach(own, ((20.0,), "reference"), solve.at_rest(own), before=first)
     assert "places on the way" in told and "from before" in told_again
+    assert not first.warm and again.warm
     assert np.abs(again.x - first.x).max() < 1e-6 and again.report.steps < 5
+    monkeypatch.setattr(own.system, "again", lambda *_, **kw: None)
+    restarted, _ = solve.reach(own, first.id, solve.at_rest(own), before=first)
+    assert restarted.reached and not restarted.warm
 
 
 def test_an_end_that_the_table_calls_slack_is_held_softly_and_told_apart(elbow, monkeypatch):

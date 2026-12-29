@@ -55,16 +55,30 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
 
 def bench(name, log):
     own, found = solve.kept_places(name)
-    rest = next(p for p in found.values() if not p.source)
-    near = min((p for p in found.values() if p.source == rest.id), key=lambda p: solve.far(p.id, rest.id))
+    rest = next(p for p in found.values() if not p.source and p.load == "reference")
+    choices = [p for p in found.values() if p.source == rest.id and p.load == rest.load]
+    if not choices:
+        raise SystemExit(f"{name}: no reference pose from rest to time")
+    near = min(choices, key=lambda p: solve.far(p.id, rest.id))
+
+    def check(place, step):
+        if why := prove._failed(name, own, place):
+            raise SystemExit(f"{name} {solve.named(near.id)} {step} failed: {why}")
+
+    check(near, "reference")
     path, begin = solve.KEPT / name / "region.pkl", time.perf_counter()
     cold, told = solve._reach(path, near.id, rest, near.key)
-    log(f"{name} {solve.named(near.id)} cold, region read in: {time.perf_counter() - begin:.1f}s, {told}")
+    took_cold = time.perf_counter() - begin
+    check(cold, "cold")
+    log(f"{name} {solve.named(near.id)} cold, region read in: {took_cold:.1f}s, {told}")
     took, off = [], 0.0
-    for _ in range(WARM):
+    for i in range(WARM):
         begin = time.perf_counter()
-        again, _ = solve._reach(path, near.id, rest, near.key, before=cold)
+        again, told = solve._reach(path, near.id, rest, near.key, before=cold)
         took.append(time.perf_counter() - begin)
+        check(again, f"warm run {i + 1}")
+        if not again.warm:
+            raise SystemExit(f"{name} {solve.named(near.id)} warm run {i + 1} restarted from rest: {told}")
         off = max(off, float(abs(again.x - cold.x).max()))
     took.sort()
     log(f"{name} {solve.named(near.id)} warm, {WARM} times: median {statistics.median(took):.2f}s, 95th percentile "

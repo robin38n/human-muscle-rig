@@ -33,6 +33,7 @@ class Place:
     source: tuple | None = None
     key: str = ""
     frame: tuple | None = None
+    warm: bool = False
 
     @property
     def id(self):
@@ -167,10 +168,10 @@ def reach(own, place, source, key="", before=None, **steps):
     way, size = own.way(source.id, source.r, place), max(far(place, source.id), 1e-9)
     taut, tell, frame = place[1] != "passive", steps.pop("log", None), _frame(own)
 
-    def made(x, load, report):
+    def made(x, load, report, warm=False):
         report = dataclasses.replace(report, seconds=time.perf_counter() - begin)
         r = load.r if load else (1 - report.at) * source.r + report.at * own.none()
-        return Place(*place, x, r, report, list(system.given), source.id, key, frame)
+        return Place(*place, x, r, report, list(system.given), source.id, key, frame, warm=warm)
 
     def log(report):
         count[0], count[1] = count[0] + 1, count[1] + report.steps
@@ -183,7 +184,7 @@ def reach(own, place, source, key="", before=None, **steps):
             own.hold(before.r)
             load = region.Taut(own, before.r, source.id, place) if taut else None
             if found := system.again(before.x, own.matrices(place[0]), load, shut=own.shut):
-                return made(found[0], load, found[1]), f"{found[1].steps} steps from before"
+                return made(found[0], load, found[1], warm=True), f"{found[1].steps} steps from before"
         system.begin(source.given)
         own.hold(source.r)
         load = region.Taut(own, source.r, source.id, place) if taut else None

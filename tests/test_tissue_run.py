@@ -1,8 +1,10 @@
+import dataclasses
 import json
 
+import numpy as np
 import pytest
 
-from pipeline.tissue import anatomy, judge, prove, run, solve
+from pipeline.tissue import anatomy, equilibrium, judge, prove, run, solve
 
 
 def test_a_missing_reference_fails_after_all_proofs_have_been_written(tmp_path, monkeypatch):
@@ -53,3 +55,22 @@ def test_a_partial_judgement_needs_the_requested_positions_and_load(monkeypatch)
             run.run(["arm"], "judge", sets, load)
     with pytest.raises(SystemExit, match="unknown pose sets"):
         run.run(["arm"], "judge", "typo")
+
+
+@pytest.mark.parametrize("failure", ["reference", "cold", "warm run 2", "restarted from rest"])
+def test_only_successful_repeats_are_timed_as_warm_starts(monkeypatch, failure):
+    rest = solve.Place((0,), "reference", None, None, equilibrium.Report(1, True))
+    near = dataclasses.replace(rest, angles=(1,), source=rest.id, x=np.ones((1, 3)))
+    cold = dataclasses.replace(near)
+    warm = dataclasses.replace(near, warm=True)
+    last = dataclasses.replace(warm, warm=failure != "restarted from rest")
+    runs = iter((cold, warm, last))
+    bad = {"reference": near, "cold": cold, "warm run 2": last}.get(failure)
+    monkeypatch.setattr(solve, "kept_places", lambda _: (None, {rest.id: rest, near.id: near}))
+    monkeypatch.setattr(solve, "_reach", lambda *a, **k: (next(runs), "trial"))
+    monkeypatch.setattr(prove, "_failed", lambda name, own, p: "not reached" if p is bad else "")
+    monkeypatch.setattr(run, "WARM", 2)
+    messages = []
+    with pytest.raises(SystemExit, match=failure):
+        run.bench("arm", messages.append)
+    assert not any("median" in line for line in messages)
