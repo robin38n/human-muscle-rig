@@ -61,6 +61,18 @@ def moved(*ways):
     return at
 
 
+@pytest.mark.parametrize("fine", [3, 5, cage.FINE, 9])
+def test_each_sample_falls_in_the_same_tetrahedron_in_every_cube(fine):
+    at = np.indices((fine, fine, fine)).reshape(3, -1).T
+    label, whole = cage._partition(fine)
+    for start in ([0, 0, 0], [1, 2, 1], [4, 0, 3]):
+        points = at + fine * np.array(start)
+        number = cells.locate((points % fine + 0.5) / fine)[0]
+        local = (points % fine) @ [fine * fine, fine, 1]
+        np.testing.assert_array_equal(label[local], number)
+        np.testing.assert_array_equal(whole, np.bincount(number, minlength=6))
+
+
 def test_a_cage_carries_every_point_with_shares_that_are_never_negative():
     V, F = box([0.0013, 0.0021, 0.0032], [0.0313, 0.0521, 0.0232], (6, 10, 4))
     own = cage.around(V, F, 0.008)

@@ -1,3 +1,4 @@
+import functools
 import itertools
 from dataclasses import dataclass
 
@@ -142,6 +143,13 @@ def _braced(node, kept):
         kept[near] = True
 
 
+@functools.cache
+def _partition(fine):
+    at = np.indices((fine, fine, fine)).reshape(3, -1).T
+    label = cells.locate((at + 0.5) / fine)[0]
+    return label, np.bincount(label, minlength=6)
+
+
 def around(V, F, h, fine=FINE, also=()):
     also = np.reshape(np.asarray(also, float), (-1, 3))
     V, step = np.asarray(V, float), h / fine
@@ -192,13 +200,12 @@ def around(V, F, h, fine=FINE, also=()):
         1
     ]
 
-    middle = (np.stack(np.meshgrid(*3 * [np.arange(fine)], indexing="ij"), -1).reshape(-1, 3) + 0.5) / fine
-    whole = np.bincount(cells.locate(middle)[0], minlength=6)
+    label, whole = _partition(fine)
+    local = (at % fine) @ [fine * fine, fine, 1]
+    key = 6 * member + label[local]
     full = inside.ravel()[ids]
-    tet = cells.locate((at % fine + 0.5) / fine)[0]
-    count = lambda some: np.bincount(6 * member[some] + tet[some], minlength=6 * len(places)).reshape(-1, 6)  # noqa: E731
-    fill = count(full) / whole
-    kept = count(slice(None)) > 0
+    fill = np.bincount(key[full], minlength=6 * len(places)).reshape(-1, 6) / whole
+    kept = np.bincount(key, minlength=6 * len(places)).reshape(-1, 6) > 0
     where = member[number[own @ strides]]
     tet, share = cells.locate(np.clip(V / h - (places[where] + low), 0, 1))
     kept[where, tet] = True
