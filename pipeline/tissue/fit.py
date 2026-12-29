@@ -9,12 +9,15 @@ import json
 
 import numpy as np
 
-from .. import forms, meshops, pose, skin
+from .. import forms, meshops, parallel, pose, skin
 from ..paths import BUILD, RIG
 from . import anatomy, region, rest, solve, transfer
 
 MEANT, LARGEST = forms.MEANT, forms.LARGEST
-SHAPES, OWN = 16, 8  # of a region at most, and beside them of those of its muscles alone that these do not do for
+SHAPES, OWN = 24, 8  # of a region at most, and beside them of those of its muscles alone that these do not do for
+# how often they are fitted, and by how many times at least and at most what was too far off counts more the next time:
+# by their squares alone 24 shapes of the knee left one place 4.9 mm off and all others under one, and so 2.4
+HEEDED, HEED = 4, (0.5, 4.0)
 FEW = 0.25  # share of a region's points that these muscles may have together: beyond it one more for all costs less
 ENOUGH = 0.5  # share of the limits that the poses fitted to may take: the rest is left to what lies between them
 # metres, in the root mean square over these poses, that a point may lie further off for a shape less of its own: of the
@@ -131,45 +134,72 @@ def _shapes(t, X, W, faces, area):
     samples = [transfer.Sample(t.matrices[k], t.Y[k]) for k in t.some]
     still = [t.at[n].start + p for n in t.names for p in t.fixed[n]]
     whole = np.array([meshops.volume(X, F) for F in faces])
+    of = np.concatenate([np.full(len(X[t.at[n]]), k) for k, n in enumerate(t.names)])
 
-    def over(D, c):
-        """By how many times `ENOUGH` the worst place is off: 95 % of the surface, and (m,) each muscle by its furthest
-        point or its volume."""
-        wide, each = 0.0, np.zeros(len(t.names))
-        for sample, take in zip(samples, c):
-            P = transfer.skinned(X, W, sample.matrices, np.tensordot(take, D, 1))
-            d = forms.apart(sample.Y, P, faces)
-            volume = np.array([meshops.volume(P, F) for F in faces]) / whole - 1
-            most = np.array([d[t.at[n]].max() for n in t.names])
-            wide = max(wide, forms.spread(d, area)[0] / MEANT)
-            each = np.max([each, most / LARGEST, np.abs(volume) / forms.VOLUME], axis=0)
-        return wide / ENOUGH, each / ENOUGH
+    def off(D, c):
+        """How far the places are off, by how many times `ENOUGH`: ((s, n) their points, (s, m) the volumes of their
+        muscles, the worst place by 95 % of its surface)."""
 
-    def held(D):
+        def one(k):
+            P = transfer.skinned(X, W, samples[k].matrices, np.tensordot(c[k], D, 1))
+            return forms.apart(samples[k].Y, P, faces), [meshops.volume(P, F) for F in faces]
+
+        d, volume = (np.array(q) for q in zip(*parallel.tmap(one, range(len(samples)))))
+        wide = max(forms.spread(one, area)[0] for one in d) / MEANT
+        return d / LARGEST / ENOUGH, np.abs(volume / whole - 1) / forms.VOLUME / ENOUGH, wide / ENOUGH
+
+    def heeding(count, some, left, among):
+        """So many shapes of the points `some` (n,) for what is `left` to them, fitted HEEDED times: what was too far
+        off counts more the next time (HEED), and the best stays. `among(D, c)`: all that the places take then."""
+        heed, take, best = np.ones((len(samples), int(some.sum()))), None, None
+        for _ in range(HEEDED):
+            D, take = transfer.fit_shapes(X[some], W[some], left, count, area[some], heed, take)
+            every = among(D, take)
+            d, volume, wide = off(*every)
+            much = np.maximum(d, volume[:, of])[:, some]
+            if best is None or max(wide, much.max()) < best[0]:
+                best = max(wide, much.max()), every, heed
+            if best[0] <= 1:
+                break
+            heed = heed * np.clip(much, *HEED)
+            heed /= np.average(heed, axis=1, weights=area[some])[:, None]
+        return best[1:]
+
+    def held(D, c):
         D[:, still] = 0.0
         D[np.linalg.norm(D, axis=2) < LITTLE] = 0.0
-        return D
+        return D, c
+
+    most = min(SHAPES, len(samples))
 
     def for_all(count):
-        D, c = transfer.fit_shapes(X, W, samples, count, area)
-        D = held(transfer.thinned(X, W, samples, D, c, SPARE))
-        wide, each = over(D, c)
-        bad = np.concatenate([np.full(len(X[t.at[n]]), one > 1) for n, one in zip(t.names, each)])
+        # what is off all over is not mended by heeding a few places: too few shapes are told by one fit
+        if count < most and off(*held(*transfer.fit_shapes(X, W, samples, count, area)))[2] > 1.1:
+            return False, None
+        (D, c), heed = heeding(count, np.ones(len(X), bool), samples, held)
+        D, c = held(transfer.thinned(X, W, samples, D, c, SPARE, heed), c)
+        d, volume, wide = off(D, c)
+        bad = np.maximum(d.max(0), volume.max(0)[of])
+        bad = np.array([bad[t.at[n]].max() > 1 for n in t.names])[of]
         return wide <= 1 and bad.mean() <= FEW, (D, c, bad)
 
-    D, c, bad = _fewest(min(SHAPES, len(samples)), for_all)
+    D, c, bad = _fewest(most, for_all)
     if not bad.any():
         return D, c
     plain = [transfer.skinned(X, W, s.matrices) for s in samples]
     gone = [transfer.skinned(X, W, s.matrices, np.tensordot(take, D, 1)) for s, take in zip(samples, c)]
     left = [transfer.Sample(s.matrices, (s.Y - P + Q)[bad]) for s, P, Q in zip(samples, gone, plain)]
 
-    def of_their_own(count):
-        own, e = transfer.fit_shapes(X[bad], W[bad], left, count, area[bad])
-        more = np.zeros((count, *X.shape))
+    def with_all(own, e):
+        more = np.zeros((len(own), *X.shape))
         more[:, bad] = own
-        both = np.concatenate([D, held(more)]), np.concatenate([c, e], axis=1)
-        return (over(*both)[1] <= 1).all(), both
+        more, _ = held(more, e)
+        return np.concatenate([D, more]), np.concatenate([c, e], axis=1)
+
+    def of_their_own(count):
+        both, _ = heeding(count, bad, left, with_all)
+        d, volume, _ = off(*both)
+        return max(d.max(), volume.max()) <= 1, both
 
     return _fewest(min(OWN, len(samples)), of_their_own)
 

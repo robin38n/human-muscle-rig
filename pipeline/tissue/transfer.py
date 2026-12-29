@@ -142,22 +142,26 @@ def skinned(X, W, matrices, moved=None):
     return np.einsum("nj,jik,nk->ni", W, matrices[:, :3], at, optimize=True)
 
 
-def _asked(X, W, samples):
+def _asked(X, W, samples, heed=None):
     """What the skinning with weights W (n, j) leaves of the samples, for moves in the rest pose: (R'R (s, n, 3, 3) and
-    R'l (s, n, 3)) of each point's blended turns R and what is left l."""
+    R'l (s, n, 3)) of each point's blended turns R and what is left l, both times `heed` (s, n)."""
     R = np.stack([np.einsum("nj,jik->nik", W, s.matrices[:, :3, :3]) for s in samples])  # (s, n, 3, 3)
     left = np.stack([s.Y - skinned(X, W, s.matrices) for s in samples])
-    return np.einsum("snki,snkj->snij", R, R), np.einsum("snki,snk->sni", R, left)
+    RR, Rl = np.einsum("snki,snkj->snij", R, R), np.einsum("snki,snk->sni", R, left)
+    return (RR, Rl) if heed is None else (RR * heed[..., None, None], Rl * heed[..., None])
 
 
-def fit_shapes(X, W, samples, count, area, tiny=1e-4, rounds=12):
+def fit_shapes(X, W, samples, count, area, heed=None, start=None, tiny=1e-4, rounds=12):
     """(shapes (k, n, 3), how much of each the samples take (s, k)): moves of the points in the rest pose that make up,
-    before the skinning, for most of what it leaves of the samples. `area`: what each point counts."""
-    RR, Rl = _asked(X, W, samples)
-    first = np.linalg.solve(RR + tiny * np.eye(3), Rl[..., None])[..., 0]  # what each sample by itself would ask for
-    root = np.sqrt(area / area.sum())[None, :, None]
-    u, size, _ = np.linalg.svd((first * root).reshape(len(samples), -1), full_matrices=False)
-    c = u[:, :count] * size[:count]
+    before the skinning, for most of what it leaves of the samples. `area`: what each point counts; `heed` (s, n): how
+    many times that in each sample; `start`: shares (s, k) to go on from."""
+    RR, Rl = _asked(X, W, samples, heed)
+    if start is None:
+        first = np.linalg.solve(RR + tiny * np.eye(3), Rl[..., None])[..., 0]  # what each sample by itself asks for
+        root = np.sqrt(area / area.sum())[None, :, None]
+        u, size, _ = np.linalg.svd((first * root).reshape(len(samples), -1), full_matrices=False)
+        start = u[:, :count] * size[:count]
+    c = start.copy()
     D = np.zeros((c.shape[1], len(X), 3))
     for _ in range(rounds):
         c /= np.maximum(np.abs(c).max(0), 1e-300)
@@ -177,11 +181,11 @@ def _of_points(RR, Rl, c, tiny):
     return A + tiny * np.eye(A.shape[1]), b
 
 
-def thinned(X, W, samples, D, c, spare, tiny=1e-4):
+def thinned(X, W, samples, D, c, spare, heed=None, tiny=1e-4):
     """The shapes D (k, n, 3) without those that a point can do without: the one that counts least goes first and the
     others take over from it, as long as the point comes to lie no more than `spare` metres further off, in the root
-    mean square over the samples. A file holds only what moves a point."""
-    A, b = _of_points(*_asked(X, W, samples), c, tiny)
+    mean square over the samples, with `heed` as in `fit_shapes`. A file holds only what moves a point."""
+    A, b = _of_points(*_asked(X, W, samples, heed), c, tiny)
     k, eye = len(D), np.eye(3 * len(D))
     has, going, spent, out = np.ones((len(X), k), bool), np.arange(len(X)), np.zeros(len(X)), D.copy()
     while len(going):

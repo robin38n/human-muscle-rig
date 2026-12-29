@@ -75,6 +75,20 @@ def test_shapes_make_up_for_what_the_weights_leave():
         assert np.linalg.norm(transfer.skinned(X, W, s.matrices, np.tensordot(own, D, 1)) - s.Y, axis=1).max() < 1e-5
 
 
+def test_a_place_that_is_heeded_three_times_counts_as_if_it_were_there_three_times():
+    X, F, W, parents, matrices = _limb()
+    rng, area = np.random.default_rng(3), np.ones(len(X))
+    samples = [transfer.Sample(M, transfer.skinned(X, W, M, rng.normal(0, 0.003, X.shape))) for M in matrices]
+    start, heed = rng.normal(size=(len(samples), 2)), np.ones((len(samples), len(X)))
+    heed[2] = 3.0
+    D, c = transfer.fit_shapes(X, W, samples, 2, area, heed, start)
+    three = [0, 1, 2, 2, 2, *range(3, len(samples))]
+    E, e = transfer.fit_shapes(X, W, [samples[k] for k in three], 2, area, start=start[three])
+    assert np.allclose(D, E, atol=1e-9) and np.allclose(c[three], e, atol=1e-6)
+    off = lambda D, c: np.linalg.norm(transfer.skinned(X, W, matrices[2], np.tensordot(c[2], D, 1)) - samples[2].Y)  # noqa: E731
+    assert off(D, c) < 0.8 * off(*transfer.fit_shapes(X, W, samples, 2, area, start=start))
+
+
 def test_the_fewest_that_do_are_found_by_halves():
     for most in (1, 2, 5, 16):
         for need in range(1, most + 2):
