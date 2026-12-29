@@ -190,6 +190,16 @@ def describe(name, place, r, fails):
     return f"{BODY} {name} {solve.named(place.id):26s} {' '.join(said)}"
 
 
+def _record(value):
+    if isinstance(value, dict):
+        return {key: _record(item) for key, item in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_record(item) for item in value]
+    if isinstance(value, (float, np.floating)):
+        return float(value) if np.isfinite(value) else None
+    return value
+
+
 def table(name, log=print, checked=None):
     own, found = solve.kept_places(name)
     ways, rows = {muscle: arrive(own, muscle) for muscle in own.names}, []
@@ -200,8 +210,9 @@ def table(name, log=print, checked=None):
         rows.append(review(own, place, checked))
         r, fails = rows[-1], passes(rows[-1])
         log("  " + describe(name, place, r, fails))
+    report = _record({"body": BODY, "places": rows, "fibres that arrive": ways})
     (BUILD / "tissue" / name / "judged.json").write_text(
-        json.dumps({"body": BODY, "places": rows, "fibres that arrive": ways}, indent=1), encoding="utf-8"
+        json.dumps(report, indent=1, allow_nan=False), encoding="utf-8"
     )
     log(f"{name}: {sum(not passes(r) for r in rows)} of {len(rows)} places pass")
     return rows

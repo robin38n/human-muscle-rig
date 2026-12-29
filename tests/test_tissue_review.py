@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 import numpy as np
@@ -54,6 +55,29 @@ def test_an_old_release_in_a_joint_does_not_hide_a_crossing_in_the_open():
     text = judge._failure(row, judge.passes(row))
     assert "inner volume -2.50% block" in text and "step 23" in text
     assert "residual 4e-05" in text and "gap 0.0010 mm" in text
+
+
+def test_a_pose_without_room_writes_a_readable_failure_without_inventing_measurements(tmp_path, monkeypatch):
+    s = _block()
+    own = SimpleNamespace(
+        system=s,
+        names=["block"],
+        matrices=lambda angles: moved((0, 0, 0))(1),
+        gives={"block": np.ones(len(s.cells.corners))},
+        shut=lambda *_: np.zeros(len(s.on.faces), bool),
+    )
+    report = equilibrium.Report(0, False, "no room", gap=np.inf)
+    place = solve.Place((1,), "reference", s.X, None, report, source=((0,), "reference"))
+    monkeypatch.setattr(solve, "kept_places", lambda _: (own, {place.id: place}))
+    monkeypatch.setattr(judge, "arrive", lambda *_: 1.0)
+    monkeypatch.setattr(judge, "BUILD", tmp_path)
+    folder = tmp_path / "tissue" / "arm"
+    folder.mkdir(parents=True)
+    (row,) = judge.table("arm")
+    assert "not reached" in judge.passes(row) and np.isnan(row["residual"])
+    (saved,) = json.loads((folder / "judged.json").read_text())["places"]
+    assert not saved["reached"] and saved["why"] == "no room" and saved["at"] == 0
+    assert saved["residual"] is saved["move"] is saved["gap"] is None
 
 
 def test_a_settled_pose_still_needs_finite_errors_within_the_limits():
