@@ -540,6 +540,7 @@ structures:
     side: paired
     group: upper_back
     names: {la: Musculi rhomboidei, en: Rhomboids, de: Rautenmuskeln}
+    cover_mm: 2
     joints: [spine_04, spine_05, neck_01, scapula]
     parts:
       - {element: FJ1536, name: right rhomboid major}
