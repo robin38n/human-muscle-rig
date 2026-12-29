@@ -10,15 +10,18 @@ nothing passes through it any more and the contact takes over.
 from dataclasses import dataclass, replace
 
 import numpy as np
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 from .. import meshops
 from . import measure, touch
 
-SIDE = 8  # parts that each side of a face is cut into for the places that are drawn
+SIDE, COARSE = 8, 3  # parts that each side of a face is cut into for the places that are drawn, and to find their way
 CLEAR = 0.0003  # metres before the bone to which they are drawn: there the contact begins
 STEP = 0.001  # metres that they are drawn on by at most before the planes are looked for anew
 ROOM = 0.004  # metres round the open faces within which a place is looked at
+THROUGH = 0.008  # metres that the way out through a bone may be long
+ASIDE = 0.01  # metres within which the faces of a body go out of a bone on the same way
 STAYS = 0.001  # metres by which a place has to lie nearer to a face that is still closed to stay there
 CELL = 0.006  # metres, of the grid by which faces near them are found
 # metres round the closed faces of a bone within which what passes through it belongs to the joint: flesh that is fixed
@@ -71,46 +74,131 @@ def places(on, P, late, closed, stress, by=()):
         let[np.concatenate([points for points, other in by if other == b])] = True
         fixed = (on.tied[on.faces] == b).any(2) & ~let[on.faces]
         asked.append((b, soft & let[on.faces].any(1) & ~fixed.any(1), (body == b) & ~closed))
-    out = [_drawn(on, P, own, body == b, open_, closed & (body == b), stress) for b, own, open_ in asked]
+    out = [
+        _drawn(on, P, own & (body == m), body == m, body == b, open_, closed & (body == b), stress)
+        for b, own, open_ in asked
+        for m in np.unique(body[own])
+    ]
     out = [one for one in out if one is not None]
     return Out(*(np.ascontiguousarray(np.concatenate(q)) for q in zip(*out))) if out else None
 
 
-def _drawn(on, P, own, bone, open_, shut, stress):
-    """What an Out holds of the faces `own` (f,) of flesh that lie in a `bone` (f,), on their way through those of its
-    faces that are `open_` (f,), None for none."""
-    i, j = np.array([(i, j) for i in range(SIDE + 1) for j in range(SIDE + 1 - i)]).T
-    shares = np.stack([SIDE - i - j, i, j], axis=1) / SIDE
+def within(on, P, found, late):
+    """(f,) which of the bones' faces `late` (f,) lie inside flesh, with the points at P: beside those that it passes
+    through by the crossings `found` (measure.crossings), and on from there. The contact knows no side: met from
+    within, such a face would hold the flesh in the bone."""
+    out, body = np.zeros(len(on.faces), bool), on.body[on.faces[:, 0]]
+    ours, theirs = on.edges[found[:, 0]], on.faces[found[:, 1]]
+    hard = on.rigid[ours[:, 0]] > 0
+    bone, flesh = (np.where(hard, *(on.body[q[:, 0]] for q in pair)) for pair in ((ours, theirs), (theirs, ours)))
+    for b, m in np.unique(np.stack([bone, flesh], axis=1)[on.rigid[ours[:, 0]] != on.rigid[theirs[:, 0]]], axis=0):
+        those = (bone == b) & (flesh == m)
+        reached = np.zeros(len(P), bool)
+        reached[ours[those & hard]] = reached[theirs[those & ~hard]] = True
+        rest, its = late & (body == b), on.faces[body == m]
+        while (ring := np.flatnonzero(rest & reached[on.faces].any(1))).size:
+            rest[ring], reached[:] = False, False
+            ring = ring[measure.winding(P[on.faces[ring]].mean(1), P, its) > 0.5]
+            out[ring] = reached[on.faces[ring]] = True
+    return out
+
+
+def _drawn(on, P, own, flesh, bone, open_, shut, stress):
+    """What an Out holds of the faces `own` (f,) of one body of `flesh` (f,) that lie in a `bone` (f,), on their way
+    through those of its faces that are `open_` (f,), None for none."""
     own, open_, shut = (np.flatnonzero(q) for q in (own, open_, shut))
     if not len(own) or not len(open_):
         return None
-    corners, ends = P[on.faces[own]], P[on.faces[open_]].reshape(-1, 3)
+    corners, gates = P[on.faces[own]], P[on.faces[open_]]
+    lowest, highest = gates.min((0, 1)) - ROOM, gates.max((0, 1)) + ROOM
+    near = ((corners.max(1) > lowest) & (corners.min(1) < highest)).all(1)
+    own, corners = own[near], corners[near]
+    if not len(own):
+        return None
+    shares, body = _spread(SIDE), P[on.faces[flesh]]
     Q = np.einsum("sk,fki->fsi", shares, corners).reshape(-1, 3)
     face, place = np.repeat(np.arange(len(own)), len(shares)), np.tile(np.arange(len(shares)), len(own))
-    near = np.flatnonzero(((Q > ends.min(0) - ROOM) & (Q < ends.max(0) + ROOM)).all(1))
-    if not len(near):
+    ways = _back(corners, body, gates)[face]
+    far, of = _leaves(Q, ways, gates, body)
+    # what lies in the bone without such a way goes to the nearest place at which it is open, if not against the others
+    lost = np.flatnonzero(np.isinf(far) & ((Q > lowest) & (Q < highest)).all(1))
+    if len(lost):
+        d, to, which = _nearest(Q[lost], P, on.faces[open_])
+        T = gates[which]
+        flat = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+        flat /= np.maximum(np.linalg.norm(flat, axis=1, keepdims=True), 1e-300)
+        way = np.where((d > 1e-6)[:, None], (to - Q[lost]) / np.maximum(d, 1e-300)[:, None], flat)
+        fits = np.flatnonzero((d < ROOM) & (np.einsum("ni,ni->n", way, ways[lost]) >= 0))
+        fits = fits[measure.winding(Q[lost[fits]], P, on.faces[bone]) > 0.5]
+        far[lost[fits]], of[lost[fits]], ways[lost[fits]] = d[fits], which[fits], way[fits]
+    due = np.flatnonzero(np.isfinite(far))
+    if len(shut) and len(due):
+        due = due[_nearest(Q[due], P, on.faces[shut])[0] + STAYS >= far[due]]
+    if not len(due):
         return None
-    far, to, of = _nearest(Q[near], P, on.faces[open_])
-    goes = far < ROOM
-    if len(shut):
-        goes &= _nearest(Q[near], P, on.faces[shut])[0] + STAYS >= far
-    near, far, to, of = (a[goes] for a in (near, far, to, of))
-    inside = measure.winding(Q[near], P, on.faces[bone]) > 0.5
-    due = inside | (far < CLEAR)
-    near, far, to, of, inside = (a[due] for a in (near, far, to, of, inside))
-    if not len(near):
-        return None
-    T = P[on.faces[open_[of]]]
-    flat = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
-    flat /= np.maximum(np.linalg.norm(flat, axis=1, keepdims=True), 1e-300)
-    ways = np.where(inside[:, None], to - Q[near], Q[near] - to) / np.maximum(far, 1e-300)[:, None]
-    ways = np.where((far > 1e-6)[:, None], ways, flat)
-    now = np.einsum("ni,ni->n", Q[near], ways)
-    levels = np.minimum(np.einsum("ni,ni->n", to, ways) + CLEAR, now + STEP)
+    levels = np.einsum("ni,ni->n", Q[due], ways[due]) + np.minimum(far[due] + CLEAR, STEP)
     area = np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1) / 2
-    pairs = np.concatenate([on.faces[own[face[near]]], on.faces[open_[of], :1]], axis=1)
-    held = np.concatenate([shares[place[near]], np.full((len(near), 1), -1.0)], axis=1)
-    return pairs, held, ways, levels, area[face[near]] / len(shares) * stress / CLEAR
+    pairs = np.concatenate([on.faces[own[face[due]]], on.faces[open_[of[due]], :1]], axis=1)
+    held = np.concatenate([shares[place[due]], np.full((len(due), 1), -1.0)], axis=1)
+    return pairs, held, ways[due], levels, area[face[due]] / len(shares) * stress / CLEAR
+
+
+def _spread(side):
+    """(n, 3) shares of a face's corners in places spread evenly over it, its sides cut into so many parts."""
+    i, j = np.array([(i, j) for i in range(side + 1) for j in range(side + 1 - i)]).T
+    return np.stack([side - i - j, i, j], axis=1) / side
+
+
+def _back(corners, body, gates):
+    """(n, 3) the way on which each of the faces `corners` (n, 3, 3) of a `body` (m, 3, 3) goes out of a bone that is
+    open at the `gates` (k, 3, 3): back into its own flesh, as the others round it do; 0 where none of them has to.
+    Over a thin rim the nearest way out leads half of a face to one side and half to the other, and it stayed caught.
+    So those that lie together all go to the side from which most of them have the shorter way."""
+    flat = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    size, middle, shares = np.linalg.norm(flat, axis=1), corners.mean(1), _spread(COARSE)
+    back = -flat / np.maximum(size, 1e-300)[:, None]
+    Q = np.einsum("sk,fki->fsi", shares, corners).reshape(-1, 3)
+    far = _leaves(Q, np.repeat(back, len(shares), axis=0), gates, body)[0].reshape(-1, len(shares))
+    worth = size * (1 / (far + 2 * CLEAR) ** 2).mean(1)
+    some = np.flatnonzero(worth > 0)
+    if not len(some):
+        return np.zeros_like(back)
+    tree = cKDTree(middle[some])
+    group = connected_components(tree.sparse_distance_matrix(tree, ASIDE), directed=False)[1]
+    whole = np.stack([np.bincount(group, worth[some] * back[some, k]) for k in range(3)], axis=1)
+    some = some[np.einsum("ni,ni->n", back[some], whole[group]) > 0]
+    d = np.linalg.norm(middle[:, None] - middle[some], axis=2)
+    out = (np.exp(-((d / ASIDE) ** 2)) * (d < 2 * ASIDE) * worth[some]) @ back[some]
+    return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-300)
+
+
+def _leaves(Q, ways, gates, body):
+    """(metres (n,) along its way (n, 3) after which each point of Q is out of the bone, inf for none within THROUGH;
+    by which of the `gates` (k, 3, 3)). Only a bone that lies in the `body` (m, 3, 3) of the points counts, not one
+    that the way comes to when it has left that."""
+    t, out, which = _along(Q, ways, gates)
+    own, leaves, _ = _along(Q, ways, body)
+    ends = np.where(leaves & (own > -1e-6), own, np.inf).min(1, keepdims=True)
+    stop = np.where(~out & (t >= ends), t, THROUGH).min(1, keepdims=True)
+    t = np.where(out & (t > -CLEAR) & (t < stop), t, -np.inf)
+    last = np.arange(len(Q)), t.argmax(1)
+    return np.where(np.isfinite(t[last]), t[last], np.inf), which[last]
+
+
+def _along(Q, ways, T, around=32):
+    """(metres (n, k) along its way (n, 3) at which each point of Q passes through the faces T nearest to it, NaN for a
+    miss; whether it goes out of a body there; which they are)."""
+    k = min(around, len(T))
+    which = cKDTree(T.mean(1)).query(Q + ways * THROUGH / 2, k=k)[1].reshape(len(Q), k)
+    a, b, c = np.moveaxis(T[which], 2, 0)
+    dot = lambda x, y: np.einsum("nki,nki->nk", x, y)  # noqa: E731
+    flat, way = np.cross(b - a, c - a), np.broadcast_to(ways[:, None], a.shape)
+    rise, size = dot(flat, way), np.maximum(dot(flat, flat), 1e-300)
+    level = np.abs(rise) <= 1e-9 * np.sqrt(size)
+    t = dot(flat, a - Q[:, None]) / np.where(level, 1.0, rise)
+    at = Q[:, None] + t[:, :, None] * way - a
+    s, r = dot(flat, np.cross(at, c - a)) / size, dot(flat, np.cross(b - a, at)) / size
+    return np.where(~level & (s >= -1e-9) & (r >= -1e-9) & (s + r <= 1 + 1e-9), t, np.nan), rise > 0, which
 
 
 def at_joints(on, P, found, gives=None, parted=None, tight=None):

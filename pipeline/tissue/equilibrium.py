@@ -106,7 +106,11 @@ CRUSHED = 30.0
 # times at most that tissue is drawn on out of a bone at a place that was asked for (`expel`), each so much harder, that
 # all comes to rest after that, as what met the bone again may have to be drawn once more, and rounds without any
 # progress after which it is left
-DRAWN, HARDER, LAST, STUCK = 10, 2.0, 3, 3
+DRAWN, HARDER, LAST, STUCK = 14, 2.0, 3, 3
+# steps of such a round while something still passes through a bone in the open, and how much one without progress
+# counts: the planes that it is drawn to are of use only near where they were laid, and drawn harder and harder it comes
+# out in eight rounds of six steps, but in none of fifty
+BRIEF, LESS = 6, 0.35
 
 
 @dataclass
@@ -1186,18 +1190,20 @@ class System:
 
     def uncover(self, faces, P):
         """`cover` with the points at P, where what lay bare and is asked for again stays out while something still
-        passes through it. Counts in `through` what does so away from the closed joints (`expel.at_joints`)."""
+        passes through it. Counts in `through` what does so away from the closed joints (`expel.at_joints`): there
+        what lies inside of such flesh stays out as well (`expel.within`)."""
         before, late, self.through = self.on.bare, self.on.bare & ~faces, 0
         self.cover(faces)
         while late.any():
-            found, on = measure.crossings(self.on, P), self.on
+            found, on, inner = measure.crossings(self.on, P), self.on, False
             if not (on.bare & ~faces).any():
-                self.through = int((~expel.at_joints(on, P, found, self.yields, *self.tight)).sum())
+                away = found[~expel.at_joints(on, P, found, self.yields, *self.tight)]
+                self.through, inner = len(away), expel.within(on, P, away, late)
             still = np.isin(on.key(on.faces[:, touch.SIDES]), on.key(on.edges[found[:, 0]])).any(1)
             still[found[:, 1]] = True
             if not (still & late & ~on.bare).any():
                 break
-            self.cover(on.bare | (still & late))
+            self.cover(on.bare | ((still | inner) & late))
         return not np.array_equal(self.on.bare, before)
 
     @functools.cached_property
@@ -1264,7 +1270,7 @@ class System:
         `closed` (f,), but beside those that are, and each of them is met again. As long as something is drawn out of a
         bone or a face comes back all comes nearly to rest, the drawing harder each time, and then altogether. What does
         not come out in DRAWN rounds, or in STUCK none of it, is left where it is, for the judge to find."""
-        nearly, strictly = (AFTER, *NEARLY, load), (AFTER, FORCE, MOVE, load)
+        briefly, nearly, strictly = (BRIEF, *NEARLY, load), (AFTER, *NEARLY, load), (AFTER, FORCE, MOVE, load)
         times, how, rounds, tries, least, idle = 1.0, nearly, 0, 0, None, 0
         if self.by:
             self._held_again()
@@ -1273,16 +1279,21 @@ class System:
             goes_on = self.uncover(closed, P) or self.through > 0
             self._draw_out(P, closed, times)
             left = self.through, int((self.on.bare & ~closed).sum())
-            least, idle = (left, 0) if least is None or left < least else (least, idle + 1)
+            least, idle = (
+                (left, 0) if least is None or left < least else (least, idle + (LESS if how is briefly else 1))
+            )
             if how is strictly and (not goes_on or idle >= STUCK):
                 break
+            if how is not strictly:
+                how = briefly if self.through else nearly
             if rounds >= DRAWN or idle >= STUCK or not goes_on and (rounds or not left[1]):
                 how = strictly
             x, report = self.settle(x, T, at, *how)
-            if not report.settled:
+            if not report.settled and (how is not briefly or report.steps < BRIEF):
                 break
             rounds, tries = rounds + 1, tries + (how is strictly)
-            times *= HARDER if self.through else 1.0  # a tendon drawn tight over the bone asks for more than the first
+            # a tendon drawn tight over the bone asks for more than the first; once out the contact holds it
+            times = times * HARDER if self.through else 1.0
         return x, report
 
     def _give_up(self, at, P, D, bow, least):

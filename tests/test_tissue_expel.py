@@ -1,0 +1,63 @@
+"""Flesh that lies in a thin rim of a bone comes out of it on one side (pipeline/tissue/expel.py)."""
+
+import numpy as np
+import pytest
+
+from pipeline.tissue import equilibrium, measure
+
+from .test_tissue_equilibrium import MU, box, soft
+
+ANCHOR = [-0.06, -0.01, 0.0], [-0.04, 0.04, 0.02], (1, 1, 1)
+ABOVE = [-0.02, 0.0, 0.03], [0.02, 0.03, 0.04], (1, 1, 1)
+PLATE = [0.0, -0.01, -0.002], [0.03, 0.04, 0.0004]
+
+
+def ridge():
+    V, F = box([-0.0015, -0.01, -0.012], [0.0015, 0.04, 0.0005], (1, 16, 4))
+    V[V[:, 2] > 0.0004, 0] *= 0.05
+    return V, F
+
+
+def beside(X):
+    return np.where(X[:, 0] < -0.0165, 0, -1)
+
+
+def over(X):
+    return np.where(X[:, 2] > 0.013, 0, -1)
+
+
+CASES = {  # the flesh, its cubes, where it is held and by what; the bone, metres it has come up, metres the tip sags
+    "a plate deep in a block": (([-0.0305, 0.0005, 0.002], [0.0155, 0.0295, 0.014], (5, 3, 2)), 0.008, beside, ANCHOR,
+                                box(*PLATE, (10, 10, 1)), 0.0045, 0),
+    "a block on a blade": (([-0.0195, 0.0005, 0.002], [0.0195, 0.0295, 0.018], (4, 3, 2)), 0.008, over, ABOVE,
+                           box([-0.00125, -0.01, -0.015], [0.00125, 0.04, 0.0005], (1, 12, 6)), 0.0045, 0),
+    "a thin sheet on a plate": (([-0.0295, 0.0005, 0.002], [0.0155, 0.0295, 0.0055], (6, 3, 1)), 0.006, beside, ANCHOR,
+                                box(*PLATE, (10, 10, 1)), 0.0032, 0.0022),
+    "a tip that hangs over": (([-0.0255, 0.0005, 0.001], [0.0085, 0.0295, 0.0055], (5, 3, 1)), 0.006, beside, ANCHOR,
+                              box(*PLATE, (10, 16, 1)), 0.0026, 0.0008),
+    "a block on a sharp ridge": (([-0.0195, 0.0005, 0.002], [0.0195, 0.0295, 0.018], (4, 3, 2)), 0.008, over, ABOVE,
+                                 ridge(), 0.0032, 0),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_it_comes_out_on_one_side(name):
+    flesh, side, hold, to, bone, up, sags = CASES[name]
+    block = soft("block", *box(*flesh), side, hold)
+    bones = [equilibrium.Bone("anchor", *box(*to)), equilibrium.Bone("rim", *bone)]
+    s, T = equilibrium.System([block], bones, MU, 0.0003), np.tile(np.eye(4), (2, 1, 1))
+    T[1, 2, 3] = up
+    x = s.placed(T)[0].copy()
+    if sags:
+        x[:, 2] -= sags * np.clip((x[:, 0] + 0.003) / 0.012, 0, 1)
+    P, none = s.points(x, T), np.zeros(len(s.on.faces), bool)
+    s.on.bare = s.on.rigid[s.on.faces[:, 0]] > 0
+    s.meet(none, P)
+    assert s.on.bare.any() and s.out is not None
+    _, inverse = np.unique(s.out.pairs[:, :3], axis=0, return_inverse=True)
+    for k in range(inverse.max() + 1):  # all of a face goes one way
+        ways = s.out.ways[inverse == k]
+        assert (ways @ ways.T).min() > 0
+    x, report = s._cleared(x, T, 1.0, none, None)
+    s.cover(none)
+    assert report.settled and not len(measure.crossings(s.on, s.points(x, T)))
