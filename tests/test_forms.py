@@ -5,7 +5,7 @@ import types
 import numpy as np
 import pytest
 
-from pipeline import export_glb, forms, model, pack, pose
+from pipeline import export_glb, forms, model, pack, pose, reduce
 from pipeline.checks import files
 
 NAMES = ["root", "upper_r", "upper_l", "lower_r", "lower_l"]
@@ -126,11 +126,13 @@ def test_a_glb_holds_the_shapes_so_that_a_player_poses_them_as_the_model_does(tm
         matrices = world @ back
         for name, layer in packed.layers.items():
             attributes, V = parts[name]["attributes"], accessor(parts[name]["attributes"]["POSITION"]).astype(float)
+            left = 0.0  # between its keys a share may be off by so much, and the point by that much of its move
             for k, target in enumerate(parts[name].get("targets", ())):
-                V = V + shares[name][f, k] * accessor(target["POSITION"])
+                move = accessor(target["POSITION"])
+                V, left = V + shares[name][f, k] * move, left + np.linalg.norm(move, axis=1).max() * reduce.SHARE_BOUND
             got = pose.skin(V, accessor(attributes["JOINTS_0"]), accessor(attributes["WEIGHTS_0"]), matrices)
             off = np.linalg.norm(got - pose.skinned(layer, matrices), axis=1).max()
-            assert off < (1e-5 if f in (0, 60) else 5e-5)  # between the keys as far as reduce.py lets it
+            assert off < 1e-5 + (f not in (0, 60)) * left
 
 
 def test_a_surface_posed_in_many_frames_has_its_shapes():

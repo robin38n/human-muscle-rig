@@ -14,7 +14,7 @@ from ..paths import BUILD, RIG
 from . import anatomy, region, rest, solve, transfer
 
 MEANT, LARGEST = forms.MEANT, forms.LARGEST
-SHAPES = 10  # of a region at most
+SHAPES = 16  # of a region at most
 # metres by which a shape has to move a point to be told of it: of an arm's points a third moved less, of a leg's 13 %
 LITTLE = 5e-5
 FADES = 12  # rounds of evening out with the neighbouring points over which a wall's hold on its weights ends
