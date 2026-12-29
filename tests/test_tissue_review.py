@@ -35,6 +35,12 @@ def test_an_old_release_in_a_joint_does_not_hide_a_crossing_in_the_open():
     row = judge.judge(own, place)
     assert row["given in joints"] == 1 and not row["at joints"]
     assert row["crossings"] > 0 and judge.passes(row) == ["crossings"]
+    text = judge._failure(row, judge.passes(row))
+    assert "block - plate" in text and not row["released"]
+    row.update({"volume": 0.001, "inner volume": -0.025, "steps": 23, "residual": 4e-5, "gap": 1e-6})
+    text = judge._failure(row, judge.passes(row))
+    assert "inner volume -2.50% block" in text and "step 23" in text
+    assert "residual 4e-05" in text and "gap 0.0010 mm" in text
 
 
 @pytest.mark.parametrize("x, joint", [(3.5, False), (1.8, True)])

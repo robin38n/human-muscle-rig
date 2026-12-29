@@ -9,7 +9,7 @@ import numpy as np
 
 from .. import model, pose
 from ..forms import spec_of
-from ..paths import BUILD
+from ..paths import BODY, BUILD
 from . import cells, expel, fibres, measure, solve
 
 # limits of the specification, not to be moved to pass
@@ -69,10 +69,11 @@ def judge(own, place):
         "element": max(off), "element of": names[int(np.argmax(off))],
         "least J": min(least), "least J of": names[int(np.argmin(least))],
         "crossings": int(sum(crossed.values())),
-        "crossing": sorted(f"{every[a]} - {every[b]}" for a, b in crossed)[:6], "at joints": int(joints.sum()),
+        "crossing": sorted(f"{every[a]} - {every[b]}" for a, b in crossed), "at joints": int(joints.sum()),
         "slid in joints": max(slid.values(), default=0.0), "slid of": max(slid, key=slid.get, default=""),
         "gap": r.gap, "slip": r.slip, "residual": float(r.residual), "move": r.move, "steps": r.steps,
-        "seconds": r.seconds, "why": r.why,
+        "seconds": r.seconds, "why": r.why, "at": r.at, "where": r.where,
+        "released": sorted({" - ".join(one.bodies) for one in place.given if not one.joint}),
     }  # fmt: skip
 
 
@@ -156,6 +157,27 @@ def arrive(own, muscle, count=400):
     return float(np.mean([end for _, end, _ in fibres.lines(box, way, begin)]))
 
 
+def _failure(row, fails):
+    """Include the failing measure even when the visible surface and the inner elements disagree."""
+    detail = [", ".join(fails)]
+    if row["why"]:
+        detail.append(row["why"])
+    if abs(row["inner volume"]) > VOLUME:
+        detail.append(f"inner volume {row['inner volume']:+.2%} {row['inner volume of']}")
+    detail.extend(row["crossing"] + row["released"])
+    if "ends" in fails and "slip" in row["where"]:
+        detail.append(" - ".join(row["where"]["slip"]))
+    detail.extend(
+        [
+            f"step {row['steps']} at {row['at']:.3f}",
+            f"residual {row['residual']:.3g}",
+            f"move {row['move']:.3g}",
+            f"gap {row['gap'] * 1e3:.4f} mm",
+        ]
+    )
+    return "FAILS: " + "; ".join(detail)
+
+
 def table(name, log=print):
     """Judges every kept place of a region and the fibres of its muscles, writes build/tissue/<region>/judged.json and
     tells it line by line."""
@@ -167,15 +189,16 @@ def table(name, log=print):
     for place in sorted((p for p in found.values() if p.source), key=lambda p: (str(p.load), p.angles)):
         rows.append(judge(own, place))
         r, fails = rows[-1], passes(rows[-1])
-        said = [f"volume {r['volume'] * 100:+.2f} % {r['volume of']:18.18s}",
-                f"elements {r['element'] * 100:.1f} % {r['element of']:18.18s}", f"least J {r['least J']:.2f}",
+        said = [f"volume {r['volume'] * 100:+.2f} % {r['volume of']}",
+                f"elements {r['element'] * 100:.1f} % {r['element of']}",
+                f"least J {r['least J']:.4f} {r['least J of']}",
                 f"crossings {r['crossings']}", f"slip {r['slip'] * 1e3:.3f} mm"]  # fmt: skip
         said.append(f"in joints {r['at joints']} crossings")
         said += [f"and {r['slid of']} {r['slid in joints'] * 1e3:.2f} mm off"] * bool(r["slid of"])
-        said.append("FAILS: " + ", ".join(fails) if fails else "passes")
-        log(f"  {name} {solve.named(place.id):26s} {' '.join(said)}")
+        said.append(_failure(r, fails) if fails else "passes")
+        log(f"  {BODY} {name} {solve.named(place.id):26s} {' '.join(said)}")
     (BUILD / "tissue" / name / "judged.json").write_text(
-        json.dumps({"places": rows, "fibres that arrive": ways}, indent=1), encoding="utf-8"
+        json.dumps({"body": BODY, "places": rows, "fibres that arrive": ways}, indent=1), encoding="utf-8"
     )
     log(f"{name}: {sum(not passes(r) for r in rows)} of {len(rows)} places pass")
     return rows
