@@ -68,3 +68,29 @@ def test_a_fold_and_its_edge_contact_use_the_same_potential():
     away = P.copy()
     away[on.rigid == 0, 2] += expel.STEP
     assert not out.pressed(away)[1].any()
+
+
+def test_a_nearly_parallel_bone_edge_uses_the_contact_mollifier():
+    on, P, closed, _ = data()
+    theta = np.deg2rad(89.0)
+    c, s = np.cos(theta), np.sin(theta)
+    P[on.rigid > 0, :2] = P[on.rigid > 0, :2] @ np.array([[c, s], [-s, c]])
+    system = object.__new__(equilibrium.System)
+    system.yields, system.tight = np.zeros(len(P), bool), (None, None)
+    system.on = on
+    on.bare = on.rigid[on.faces[:, 0]] > 0
+    system.uncover(closed, P)
+    late = on.all_bare()
+    before = expel.places(on, P, late, closed, MU)
+    out = expel.places(on, P, late, closed, MU, found=system.met)
+    n = len(before.pairs)
+    x = np.einsum("ni,nij->nj", out.shares[n:, :3], P[out.pairs[n:, :3]])
+    middle = np.flatnonzero(np.abs(x[:, 0]) < 1e-8)
+    assert len(middle) == 1
+    e = np.flatnonzero((on.edges == [0, 1]).all(1))[0]
+    A = P[on.edges]
+    top = np.flatnonzero((A[:, :, 2] == 0.0).all(1) & np.isclose(np.linalg.norm(A.mean(1), axis=1), 0))[0]
+    q = c**2 / touch.PARALLEL
+    area = (on.edge_area[e] + on.edge_area[top]) / 4
+    assert 0 < q < 1
+    assert np.isclose(out.firm[n + middle[0]], MU * area * q * (2 - q) / expel.CLEAR)
