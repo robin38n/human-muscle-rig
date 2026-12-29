@@ -183,12 +183,13 @@ Decisions: [docs/adr](docs/adr/README.md); changes: [CHANGELOG.md](CHANGELOG.md)
 | The repository: pipeline, rig definitions, catalog, schemas, viewer, tools, tests and docs | [MIT](LICENSE) |
 | The release, every file the pipeline generates (models, clips, setups, palette, metadata, motion and reference data), and the pictures in `docs/img` | [CC BY 4.0](LICENSES/CC-BY-4.0.txt) |
 | BodyParts3D releases 4.0 and 3.0: the source meshes the build downloads and the release is adapted from, and the element IDs and concept names in `catalog/structures.yaml` | CC BY 4.0, © The Database Center for Life Science |
+| The greatest forces of the muscles, in `rig/muscles.yaml` and in `muscles` of the metadata, after two published models | CC BY 4.0 and MIT, © in [NOTICE.md](NOTICE.md) |
 
 If you ship the release files or anything made from them, show this credit where your app lists its licences:
 
 > human-muscle-rig © 2026 Robin Neubauer, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Adapted from BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International (https://dbarchive.biosciencedbc.jp/en/bodyparts3d/).
 
-The files carry the same text in their metadata. Details, the modifications made and the licence verification record: [NOTICE.md](NOTICE.md) and [docs/sources.md](docs/sources.md).
+The files carry the same text in their metadata. An app that ships the metadata ships the notice with it. Details, the modifications made and the licence verification record: [NOTICE.md](NOTICE.md) and [docs/sources.md](docs/sources.md).
 
 ## References
 

@@ -208,7 +208,7 @@ For the pose rules in another language, `human-muscle-rig.ports.json` gives inpu
 
 ## Attribution
 
-Show the credit from `human-muscle-rig.NOTICE.md` (`files.notice`) where your app lists its licences. The same text is in `asset.extras.attribution` of the GLB and in the USD layer metadata.
+Show the credit from `human-muscle-rig.NOTICE.md` (`files.notice`) where your app lists its licences. The same text is in `asset.extras.attribution` of the GLB and in the USD layer metadata. An app that ships the metadata ships the notice with it, which also credits the models that the forces in `muscles` come from.
 
 ## Versions
 
