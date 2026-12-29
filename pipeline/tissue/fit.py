@@ -110,6 +110,17 @@ def _wall(half, m, n, regions):
     return skin.top_influences(W, half.skeleton.parents)
 
 
+def _fewest(most, tried):
+    """What comes of the smallest number from 1 to `most` that does, by halves, or of `most` where none does. Of a
+    number `tried` says (whether it does, what comes of it): a greater one does where a smaller did."""
+    low, high, found = 1, most, {}
+    while low < high:
+        middle = (low + high) // 2
+        does, found[middle] = tried(middle)
+        low, high = (low, middle) if does else (middle + 1, high)
+    return found[high] if high in found else tried(high)[1]
+
+
 def _shapes(t, X, W, faces, area):
     """(shapes (k, n, 3), how much of each the fitted places take): as few as do for `ENOUGH` of what the surface may be
     off, and then some of those muscles alone of which a point or the volume still is further off. A thin one hardly
@@ -137,28 +148,28 @@ def _shapes(t, X, W, faces, area):
         D[np.linalg.norm(D, axis=2) < LITTLE] = 0.0
         return D
 
-    for count in range(1, min(SHAPES, len(samples)) + 1):
+    def for_all(count):
         D, c = transfer.fit_shapes(X, W, samples, count, area)
         D = held(transfer.thinned(X, W, samples, D, c, SPARE))
         wide, each = over(D, c)
         bad = np.concatenate([np.full(len(X[t.at[n]]), one > 1) for n, one in zip(t.names, each)])
-        if wide <= 1 and bad.mean() <= FEW:
-            break
-    if bad.any():
-        gone = [transfer.skinned(X, W, s.matrices, np.tensordot(take, D, 1)) for s, take in zip(samples, c)]
-        left = [
-            transfer.Sample(s.matrices, (s.Y - P + transfer.skinned(X, W, s.matrices))[bad])
-            for s, P in zip(samples, gone)
-        ]
-        for count in range(1, min(OWN, len(samples)) + 1):
-            own, e = transfer.fit_shapes(X[bad], W[bad], left, count, area[bad])
-            more = np.zeros((count, *X.shape))
-            more[:, bad] = own
-            both = np.concatenate([D, held(more)]), np.concatenate([c, e], axis=1)
-            if (over(*both)[1] <= 1).all():
-                break
-        D, c = both
-    return D, c
+        return wide <= 1 and bad.mean() <= FEW, (D, c, bad)
+
+    D, c, bad = _fewest(min(SHAPES, len(samples)), for_all)
+    if not bad.any():
+        return D, c
+    plain = [transfer.skinned(X, W, s.matrices) for s in samples]
+    gone = [transfer.skinned(X, W, s.matrices, np.tensordot(take, D, 1)) for s, take in zip(samples, c)]
+    left = [transfer.Sample(s.matrices, (s.Y - P + Q)[bad]) for s, P, Q in zip(samples, gone, plain)]
+
+    def of_their_own(count):
+        own, e = transfer.fit_shapes(X[bad], W[bad], left, count, area[bad])
+        more = np.zeros((count, *X.shape))
+        more[:, bad] = own
+        both = np.concatenate([D, held(more)]), np.concatenate([c, e], axis=1)
+        return (over(*both)[1] <= 1).all(), both
+
+    return _fewest(min(OWN, len(samples)), of_their_own)
 
 
 def _proof(t):

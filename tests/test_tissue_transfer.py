@@ -75,6 +75,14 @@ def test_shapes_make_up_for_what_the_weights_leave():
         assert np.linalg.norm(transfer.skinned(X, W, s.matrices, np.tensordot(own, D, 1)) - s.Y, axis=1).max() < 1e-5
 
 
+def test_the_fewest_that_do_are_found_by_halves():
+    for most in (1, 2, 5, 16):
+        for need in range(1, most + 2):
+            asked = []
+            tried = lambda n: asked.append(n) or (n >= need, n)  # noqa: B023, E731
+            assert fit._fewest(most, tried) == min(need, most) and len(asked) <= 5 and len(set(asked)) == len(asked)
+
+
 def test_a_thin_muscle_that_hardly_counts_among_all_gets_a_shape_of_its_own():
     X, F, W, parents, _ = _limb()
     matrices = [np.tile(np.eye(4), (4, 1, 1))] * 5  # nothing turns, so that both keep their volume
