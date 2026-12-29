@@ -98,6 +98,11 @@ def _kept(body):
     return Carried(shifts, data["origin"], float(data["spacing"])), places, limbs
 
 
+def his(skeleton, joint):
+    """Where the male body has a joint (its name) of the skeleton at rest."""
+    return skeleton.positions[skeleton.index(joint)] if skeleton.body == BODIES[0] else _kept(skeleton.body)[1][joint]
+
+
 def place(skeleton, joint, offset, facing=None, proud=0.0):
     """(offset, facing) on this body of a place that the male rest pose has at `offset` metres from a joint (its name)
     with the skin facing `facing` there, skeleton being this body's. `proud`: so far out of the skin along `facing`

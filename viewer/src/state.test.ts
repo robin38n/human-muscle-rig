@@ -241,6 +241,7 @@ describe.skipIf(!meta)("muscles in use and stretched, with their intensity", () 
     const { v, palette } = viewer(m);
     v.selectPose("plank");
     const plain = colour(m, palette, abs);
+    v.setUseGiven(true);
     v.setUseShown(true);
     expect(colour(m, palette, abs)).toEqual(roleColor("drives", plank.drives!.rectus_abdominis_r));
     expect(colour(m, palette, erector)).toEqual(roleColor("assists", plank.assists!.erector_spinae_r));
@@ -255,6 +256,7 @@ describe.skipIf(!meta)("muscles in use and stretched, with their intensity", () 
   it("keeps the data of the pose an own pose was taken over from, and records it", () => {
     const { v, palette } = viewer(m);
     v.selectPose("plank");
+    v.setUseGiven(true);
     v.setUseShown(true);
     v.setTab("joints"); // an own pose now
     expect(v.figure.pose).toBeNull();
@@ -277,6 +279,7 @@ describe.skipIf(!meta)("muscles in use and stretched, with their intensity", () 
     v.setRoles({ holds: ["rectus_abdominis_r"] });
     expect(colour(m, palette, abs)).toEqual(ROLE_COLORS.holds);
     v.selectPose("plank");
+    v.setUseGiven(true);
     v.setUseShown(true); // drives comes before the app's holds
     expect(colour(m, palette, abs)).toEqual(roleColor("drives", plank.drives!.rectus_abdominis_r));
   });
@@ -616,6 +619,7 @@ describe.skipIf(!meta)("what the panel and the keys ask of the viewer", () => {
     v.setHidden([cellOf(m, "soleus_r"), cellOf(m, "soleus_l")]);
     v.setMode("xray", 0.6);
     v.setLayers({ bones: false });
+    v.setUseGiven(true);
     v.setUseShown(true);
     v.setDeepShown(true);
     v.setOtherSide(true);
@@ -629,7 +633,7 @@ describe.skipIf(!meta)("what the panel and the keys ask of the viewer", () => {
         opacity: v.opacity,
         layers: { ...v.layers },
       },
-      ...{ useShown: v.useShown, stretchShown: v.stretchShown, deepShown: v.deepShown },
+      ...{ useShown: v.useShown, useGiven: v.useGiven, stretchShown: v.stretchShown, deepShown: v.deepShown },
       ...{ otherSide: v.otherSide, centre: v.centre },
     });
     const looked = ({ figure, head, theme }: Viewer) => [figure.clip, figure.time, figure.variant, head, theme];

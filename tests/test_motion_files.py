@@ -493,8 +493,8 @@ def test_the_stretch_of_the_new_poses_and_clips_is_judged_by_the_builds_bounds(p
 
 
 def test_poses_past_a_limit_and_past_the_bounds_of_the_stretch_fail_by_name(models, tmp_path, monkeypatch):
-    monkeypatch.setattr(lengths, "STRETCH_BOUNDS", (0.25, 2.0))  # no pose within the ranges is known to pass 2.5
-    arm = {  # each rotation within its range: of 3000 random poses the rules leave none stretches a muscle past 1.9
+    monkeypatch.setattr(lengths, "STRETCH_BOUNDS", (0.25, 1.5))  # no pose within the ranges is known to pass 2.5
+    arm = {  # each rotation within its range, all of them together past what a body can take
         "upper_arm": {"horizontal": -45, "flexion": 80, "abduction": 170, "rotation": 30},
         "scapula": {"protraction": -20, "upward": 60},
     }
@@ -505,7 +505,7 @@ def test_poses_past_a_limit_and_past_the_bounds_of_the_stretch_fail_by_name(mode
     assert not report["range of motion"]["ok"] and "past its end by arm_turn" in detail
     assert detail.startswith("pose too_far: forearm_r.flexion 155 outside -8..150")
     assert not report["stretch"]["ok"]
-    assert re.match(r"\w+ in pose overhead 2\.\d\d outside \(0\.25, 2\.0\);", report["stretch"]["detail"])
+    assert re.match(r"\w+ in pose overhead 1\.[5-9]\d outside \(0\.25, 1\.5\);", report["stretch"]["detail"])
 
 
 def test_the_command_takes_the_stretch_paths_from_the_model_as_the_build_writes_them_to_the_metadata(m):

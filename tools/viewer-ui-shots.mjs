@@ -176,15 +176,18 @@ const SCENES = [
     },
   ],
   [
-    "in-use-no-data", // says so, the stretch stays
+    "in-use-given", // as the file gives it, which has nothing for this pose and says so; the stretch stays
     async (page) => {
       await press(page, "other-side");
       await pose(page, /^\s*(Front split|Spagat)\s*$/).click();
+      await page.locator("#tab-debug").click();
+      await page.getByRole("button", { name: /^(Show the file's|Die der Datei zeigen)$/ }).click();
     },
   ],
   [
     "moves",
     async (page) => {
+      await page.getByRole("button", { name: /^(Work it out|Berechnen)$/ }).click();
       await press(page, "use");
       await press(page, "stretch");
       await page.locator("#tab-moves").click();

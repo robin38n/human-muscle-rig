@@ -80,6 +80,7 @@ from .checks.holds import (  # noqa: F401
 from .checks.lengths import (  # noqa: F401
     JUMP,
     STRETCH_BOUNDS,
+    check_pulling,
     check_stretch,
     jumps,
 )
@@ -209,6 +210,10 @@ def blender_import(source, values, variant="full"):
 
 def shoulders(source, values):
     return check_shoulders(source.rigged)
+
+
+def pulling(source, values):
+    return check_pulling(source.rigged, source.clips, source.motion)
 
 
 def limits_hold(source, values, variant="full"):
@@ -371,6 +376,7 @@ def _table():
         FileCheck("outlines smooth, lite", _lite(outlines)),
         "lite follows the full",
         "stretch",
+        FileCheck("muscles pull their way", pulling),
         _outside("highlights visible", highlights, *RENDERERS),
         _outside("roles visible", roles, *RENDERERS),
         _outside("three.js skinning", partial(three_js, report="web-skin-check.json"), "web-skin"),

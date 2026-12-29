@@ -11,7 +11,7 @@ from .files import _metadata
 from .lengths import stretch_ratios
 
 HIGHLIGHT_MIN = 0.002  # share of an image that must show the highlight colour when a shot highlights something
-# roles in the shots (ADR 11): the pixels in a role's hue over those the shot's geometry expects it to cover,
+# roles in the shots (ADR 63): the pixels in a role's hue over those the shot's geometry expects it to cover,
 # seen, in every render. Measured 0.89 to 1.11 in the first build (Blender's clipped light turns some amber yellow);
 # a role left unpainted or painted in another's colour keeps only the blends at its borders, under 0.1
 ROLE_SHARE = (2 / 3, 1.5)

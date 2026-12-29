@@ -10,7 +10,7 @@
 poses:
   # Hip flexor stretch on one knee: the left knee and the toes of the pointed left foot on the floor, the right foot flat in
   # front. The pelvis is tucked under (tilted back) and the hips pushed forward, the spine keeps the trunk upright. The bent knee
-  # is what stretches rectus femoris of the back leg (ADR 11).
+  # is what stretches rectus femoris of the back leg (ADR 63).
   half_kneeling_stretch:
     public: true
     hold: {knee_l: floor, toes_l: floor, heel_r: floor, ball_r: floor}

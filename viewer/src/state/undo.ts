@@ -24,6 +24,7 @@ export interface Drawn {
   opacity: number;
   layers: Record<string, boolean>;
   useShown: boolean;
+  useGiven: boolean;
   stretchShown: boolean;
   deepShown: boolean;
   otherSide: boolean;

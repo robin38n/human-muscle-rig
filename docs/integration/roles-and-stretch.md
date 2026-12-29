@@ -1,10 +1,30 @@
 # Roles and stretch
 
-For an app that shows which muscles an exercise works, and how hard, or which ones a pose stretches: the colours, the intensity and the computation of the stretch.
+For an app that shows which muscles an exercise works, and how hard, or which ones a pose stretches. Both can be worked out for any pose, also one that a user has just made: [the work](#the-work-of-a-pose) and [the stretch](#the-stretch-of-a-pose). Or the app names the muscles itself, in roles.
+
+## The work of a pose
+
+The work of a muscle is the share of what it can do, from 0 (at rest) to 1. Over 1 a muscle would have to be stronger than that of somebody who trains. Standing at ease no muscle comes past 0.1; the hard part of a push-up or a chin-up takes a half to two thirds of the muscles that lead, a push-up in a handstand nearly all. Paint it on one ramp from the grey of the muscles to the full colour of `drives` (`workColor` in `viewer/src/engine/roles.ts`), some fifteen times a second.
+
+`viewer/src/engine/work.ts` with `pulls.ts` beside it is the reference, checked against the pipeline for every example. It needs `masses`, `muscles` and `work` of the metadata, the pose with its place in the world, and its `hold` with the props of its setup. In steps:
+
+1. **Weight.** Each entry of `masses` is two points, `offset` plus and minus `rod` from its `joint`, each with half of `share` times `work.weight` kilograms. Gravity pulls on them, and in a movement their acceleration counts as well: second differences over the frames, smoothed over a tenth of a second.
+2. **What touches.** The points of `work.skin` move with their joints. Those less than `work.touch` above the floor push on it, and so do those of a held anchor's region on its box or wall. Of the points of one bone the six that lie farthest out are enough. Each pushes straight and in four leaning ways, as far as `friction` lets it. A hand on a bar pushes in every way round it, a hand on a ring along its strap. A pose without a hold stands on its lowest point.
+3. **Bone and ligament.** The ribs push the shoulder blade at `ribs`, and cannot pull it; the collarbone props its outer end, and `collarbone` holds that end where the shoulder is as far down or up as it goes. `stops` hold elbow, knee, hip and wrist near the end of their way.
+4. **Balance.** In every turn of every joint, every slide of a shoulder blade and for the whole body, the weight beyond it, what pushes there and the pull of the muscles that pass it add up to nothing. A muscle pulls with at most `newtons` times `work.strength`, at the lever arm of its line there.
+5. **Sharing.** Many ways of sharing the load meet this. The one that counts has the least sum of the muscles' cubed work, each line by its part of its muscle, and of the squares of all pushes times their `costs`. A joint may lie `slack` metres off the line of its load, so a second pass takes that much off its torques for next to nothing; as Newton's method bounces at so low a cost, start it from the result at ten times `costs.slack`. On 64 unknowns it takes 2 to 3 ms on a laptop from the pose before, 5 to 9 without one.
+6. **Muscles without a line** work as hard as those that `with` names, on average.
+
+Two facts belong beside the colours, in words:
+
+- **It falls,** when what stays out of balance of the whole body is more than its weight at 8 cm.
+- **How strong one has to be at least,** however the muscles share the load: `Σ p x² (x + 0.01) / Σ p x (x + 0.01)` over all lines, with `x` the work of a line and `p` its part of its muscle's `newtons`. Over 1 nobody who trains can hold it, and at 2 it takes twice that strength.
+
+A load in the hands or a band is not in it, so an exercise with one needs roles of the app's own. Least sure are the lower trapezius in pulls and the muscles that only steady a joint, which show too little, such as the deltoids in a handstand.
 
 ## Roles
 
-An exercise shows muscles and tendons in roles, several at once, each in its own colour: `drives` (moves the load), `assists` (helps), `holds` (keeps a joint or the trunk still) and `stretched`. Which muscles work is the app's own data: a pose cannot tell. Which ones a pose stretches, the metadata lets you compute ([The stretch of a pose](#the-stretch-of-a-pose)).
+An exercise can also show muscles and tendons in roles that the app gives, several at once, each in its own colour: `drives` (moves the load), `assists` (helps), `holds` (keeps a joint or the trunk still) and `stretched`. Where an app gives roles, they count instead of the work.
 
 Paint a role like a highlight: its colour into the structure's palette cell, and in the normal view into the cells of its `surface` as well. A structure shows one role; the viewer takes the first of drives, assists, holds, stretched.
 
@@ -25,7 +45,7 @@ Suggested colours, which stay apart from each other, from the highlight red, the
 
 The three activation roles share their light colour, so at the same intensity a stronger role is darker and a muscle barely in use looks the same whatever its role. A fascia lit through `surface` takes the highest intensity among the structures beneath it.
 
-**Example data.** The example clips and the poses that show an exercise carry `use`: the muscles they use, by role, each with its side and an intensity. It shows the feature with the example movements; your exercises bring their own, in the same form. The intensities are this project's estimate from the movement, not measured (`rig/usage.yaml`, [ADR 11](../adr/11-roles-and-stretch.md)).
+**Example data.** The example clips and the poses that show an exercise carry `use`: the muscles they use, by role, each with its side and an intensity. It shows the feature with the example movements; your exercises bring their own, in the same form. The intensities are this project's estimate from the movement, not measured (`rig/usage.yaml`, [ADR 63](../adr/63-muscle-work-is-worked-out.md)).
 
 `use` of the pose `plank`, shortened:
 
@@ -45,13 +65,13 @@ const [before, after] = [steps[Math.floor(share)], steps[Math.ceil(share)]];
 const intensity = (before + (after - before) * (share % 1)) / 100;
 ```
 
-Paint with it as the clip plays; some fifteen times a second are enough. The colours run from almost the grey of the muscles then, not from the light colour of the table, so that a muscle at rest looks at rest and lights up as it works (`roleColor` with `atWork` in `viewer/src/engine/roles.ts`). The numbers are estimated from the movement on the male body, not measured ([ADR 11](../adr/11-roles-and-stretch.md)). They are least sure for the lower trapezius, the rotator cuff, the side of the deltoid, the wrist and feet against a wall; biceps and abdominals come out too weak beside chest and shoulder.
+Paint with it as the clip plays; some fifteen times a second are enough. The colours run from almost the grey of the muscles then, not from the light colour of the table, so that a muscle at rest looks at rest and lights up as it works (`roleColor` with `atWork` in `viewer/src/engine/roles.ts`). The numbers are estimated from the movement on the male body, not measured. They are least sure for the lower trapezius, the rotator cuff, the side of the deltoid, the wrist and feet against a wall; biceps and abdominals come out too weak beside chest and shoulder.
 
 ## The stretch of a pose
 
 Checked against the pipeline for every pose; `viewer/src/engine/stretch.ts` is the reference.
 
-Every muscle and tendon that spans a joint lists `attachments`: a path from where it attaches at one end to where it attaches at the other, through where it lies on the bones between. A point is `offset` metres from its `joint` in the rest pose and moves with it. On its way to a point the path passes the joints its `wraps` name, on the side `side` of each. The stretch is the length of the path in the pose over its relaxed length, the longer of its lengths at rest and in the pose `stand`, as the rest pose turns the forearms further out than anybody stands; from `stretch.threshold` (1.045) on, the structure counts as stretched. Choose your own threshold if your exercises need it.
+Every muscle and tendon that spans a joint lists `attachments`: the line along which it pulls, from where it attaches at one end to where it attaches at the other, through places on the bones between. A point is `offset` metres from its `joint` in the rest pose and moves with it; that joint may be one of those in between, as `shin_ease1_r`, which carries the kneecap. On its way to a point the path passes the joints its `wraps` name, on the side `side` of each. The stretch is the length of the path in the pose over its relaxed length, the longer of its lengths at rest and in the pose `stand`, as the rest pose turns the forearms further out than anybody stands; from `stretch.threshold` (1.045) on, the structure counts as stretched. Choose your own threshold if your exercises need it.
 
 With R and t the world rotation and position of every joint, q its local rotation, and angle(x, y) = acos(x · y) for unit vectors:
 
@@ -76,6 +96,6 @@ length   = sum of the segments; at rest every rotation is the identity, in `stan
 
 The intensity of a stretch is how far it lies beyond the threshold: (ratio − `stretch.threshold`) / (`stretch.full` − `stretch.threshold`), at most 1, with `stretch.full` = 1.2 (20 % longer than relaxed).
 
-`wrap.side` is the direction halfway between the two points seen from the joint at rest, and turns with half the joint's rotation, as the tissue round it does. While it lies towards the short way between the two points (f at least 0.1), the path takes the short way: straight, or round the sphere where the straight line would cut it. Once it has turned behind (f at most −0.1), the path goes from one point via the side to the other, round the outside of the bend. In between the angle blends linearly, so the length changes continuously with the pose (short of a joint turned half round from rest, where its half rotation has two answers). The root translation does not matter.
+`wrap.side` is the side on which the path passes the joint at rest, and turns with half the joint's rotation, as the tissue round it does. While it lies towards the short way between the two points (f at least 0.1), the path takes the short way: straight, or round the sphere where the straight line would cut it. Once it has turned behind (f at most −0.1), the path goes from one point via the side to the other, round the outside of the bend. In between the angle blends linearly, so the length changes continuously with the pose (short of a joint turned half round from rest, where its half rotation has two answers). The root translation does not matter.
 
-A ratio compares a structure with itself; between two structures it says nothing about which stretch is felt more. Paths are lines, so a fan-shaped muscle and a long one read less than their most stretched part. Rectus femoris counts as stretched only with the knee bent, the short head of the biceps does not feel the elbow, and a path that ends close to a joint's axis, as at the wrist, hardly reads.
+A ratio compares a structure with itself; between two structures it says nothing about which stretch is felt more. Paths are lines, so a fan-shaped muscle and a long one read less than their most stretched part. Rectus femoris counts as stretched only with the knee bent.

@@ -1,6 +1,17 @@
-// Small dense algebra of the holds, the limbs that reach and the fitting of angles: 3×3 matrices, least squares by
-// singular values (as the pipeline takes it) and a plain elimination.
+// Small dense algebra of the holds, the limbs that reach, the fitting of angles and the lines of the muscles: vectors,
+// 3×3 matrices, least squares by singular values (as the pipeline takes it) and a plain elimination.
 import * as THREE from "three";
+import type { Vec3 } from "./meta";
+
+export const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const cross = (a: Vec3, b: Vec3): Vec3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+/** a + t b */
+export const plus = (a: Vec3, b: Vec3, t = 1): Vec3 => [a[0] + t * b[0], a[1] + t * b[1], a[2] + t * b[2]];
+export const times = (a: Vec3, t: number): Vec3 => [a[0] * t, a[1] * t, a[2] * t];
 
 export type M3 = number[]; // 3×3, row by row
 

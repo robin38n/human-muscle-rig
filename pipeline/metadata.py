@@ -21,8 +21,10 @@ from . import (
     placing,
     pose,
     props,
+    pulls,
     stretch,
     tables,
+    work,
 )
 from .paths import BODY, CARRIED, RIG, ROOT, complete_files, face_files, lite_files
 
@@ -309,6 +311,8 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
         "anchors": anchors.describe(sk, motion.anchors),
         "masses": masses.describe(sk),
         "stretch": {"threshold": stretch.STRETCHED, "full": stretch.FULL},
+        "muscles": pulls.describe(sk),
+        "work": work.describe(work.Figure(m)),
     }
     data["compatibility"] = {"skeletonSha256": skeleton_key(data)}
     if lite:

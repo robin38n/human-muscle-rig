@@ -24,7 +24,7 @@ export interface Hmr {
   setRoles(roles: Partial<Record<Role, string[] | Record<string, number>>>): void;
   /** Show the structures the pose stretches. */
   setStretchShown(on: boolean): void;
-  /** Show the muscles the pose or clip uses (`use` of the metadata). */
+  /** Show how hard the muscles work. */
   setUseShown(on: boolean): void;
   /** Show the deep muscles through what covers them, in the solid view of the full model. */
   setDeepShown(on: boolean): void;

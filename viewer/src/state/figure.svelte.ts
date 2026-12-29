@@ -43,10 +43,21 @@ import { createPaletteTexture, paintPalette } from "../engine/palette";
 import { Passage, type Posed } from "../engine/passage";
 import { type Picker, createPicker } from "../engine/pick";
 import { Materials, loadSetups, propsOf, showSetup } from "../engine/props";
+import { Pulls } from "../engine/pulls";
 import { type Angles, Rig, fromRotations, toRotations } from "../engine/rig";
 import { placeRings, ringGrip, ringHold, ringsOf } from "../engine/rings";
-import { type Role, type Roles, ROLES, intensities, roleColors } from "../engine/roles";
+import {
+  CLEAR_WORK,
+  LEAST_WORK,
+  type Role,
+  type Roles,
+  ROLES,
+  intensities,
+  roleColors,
+  workColor,
+} from "../engine/roles";
 import { Stretch } from "../engine/stretch";
+import { type Worked, Course, Work, between } from "../engine/work";
 import { paintedCells, surfaceCells } from "../selection";
 import { MotionFiles, type Shelf, type Shelved, readLibrary } from "./files";
 import type { Limb, Spot } from "./framing";
@@ -63,6 +74,8 @@ export interface Choices {
   readonly hidden: ReadonlySet<number>;
   readonly roles: Partial<Record<Role, Record<string, number>>>;
   readonly useShown: boolean;
+  /** The muscles in use as the pose or clip gives them, not as they are worked out. */
+  readonly useGiven: boolean;
   readonly stretchShown: boolean;
   /** What covers deep muscles is glass; the full model's alone. */
   readonly deepShown: boolean;
@@ -134,6 +147,8 @@ const SEAM = 0.02; // metres a joint may be off at a clip's end from where it be
 const BARE_LIMB = 0.08; // metres of flesh round a bone where there is no skin to measure
 const CHANGE = 0.5; // the share of its way after which a figure has the equipment of its goal, not of its start
 const THROUGH = 0.12; // what is left of a wall that hides the figure
+const SLOW = 8; // ms: work that takes longer to work out rests between two moments of a drag
+const REST = 3; // times as long as it took, in which the figure follows the hand alone
 const STEP_PAUSE = 150; // ms without another step before a pose that takes long to place is placed (`later`)
 
 /**
@@ -148,6 +163,10 @@ export class Figure {
   compare = $state(false);
   /** Cells the pose shown stretches, while `stretchShown`, each with how far beyond the threshold (0 to 1). */
   stretched = $state.raw<ReadonlyMap<number, number>>(new Map());
+  /** How hard each muscle works in what is shown, worked out while `useShown`; null without, or as the files give it. */
+  worked = $state.raw<Worked | null>(null);
+  /** The same over the whole of a clip shown, for what is said of it and does not change as it plays. */
+  workedWhole = $state.raw<Worked | null>(null);
   /** The pose or clip whose muscles in use are shown: the one shown, or the one an own pose was taken over from. */
   useFrom = $state.raw<UseSource | null>(null);
 
@@ -177,6 +196,11 @@ export class Figure {
   readonly stretch: Stretch;
   readonly #mirror: Mirror;
   #painted: { use: Use | null; atWork: boolean } = { use: null, atWork: false }; // the muscles in use on the palettes
+  #work: Work | null | undefined; // works out how hard the muscles work; null without the metadata for it
+  #courses = new WeakMap<THREE.AnimationClip, Course>(); // the work over the clips looked at
+  #rested = 0; // when the work of an own pose may be worked out again (performance.now())
+  #again: ReturnType<typeof setTimeout> | undefined;
+  #turning: Worked | null = null; // on the way to a pose: the work in the one before
   readonly placer: Holds;
   /** The own pose (state/own.svelte.ts), shown when neither a pose of the files nor a clip is. */
   readonly own: OwnPose;
@@ -380,11 +404,21 @@ export class Figure {
     return this.useFrom?.kind === "clip" && !!this.clips[this.useFrom.name]?.effort;
   }
 
-  /** The muscles in use that others hide: those that `deepShown` bares. */
+  /** Whether the muscles in use are worked out from the pose or movement: without what that takes, or if so chosen, the
+   * files give them. */
+  get worksOut(): boolean {
+    return !this.#choices.useGiven && !!this.#worker;
+  }
+
+  /** The muscles in use that others hide: those that `deepShown` bares; the hardest working first. */
   get beneath(): Structure[] {
-    const works = new Set(Object.values(this.use ?? {}).flatMap((by) => Object.keys(by)));
+    const worked = this.workedWhole;
+    const hard = Object.entries(worked?.work ?? {}).filter(([, t]) => t >= CLEAR_WORK);
+    const given = Object.values(this.use ?? {}).flatMap((by) => Object.entries(by));
+    const works = new Map(worked ? hard.sort(([, a], [, b]) => b - a) : this.worksOut ? [] : given);
     const deep = new Set((this.meta.patches ?? []).flatMap((patch) => patch.deep));
-    return this.meta.structures.filter((s) => works.has(s.id) && deep.has(s.id) && !s.surface);
+    const hidden = new Map(this.meta.structures.filter((s) => deep.has(s.id) && !s.surface).map((s) => [s.id, s]));
+    return [...works.keys()].flatMap((id) => hidden.get(id) ?? []);
   }
 
   // The muscles in use as they show, at the time of the clip or of its frame that was taken over.
@@ -420,6 +454,8 @@ export class Figure {
   #glass(roles: Roles): ReadonlySet<number> {
     const { highlight } = this.#choices;
     const sought = new Set(highlight);
+    for (const [id, t] of Object.entries(this.workedWhole?.work ?? {}))
+      if (t >= CLEAR_WORK) sought.add(this.cellOf.get(id)!);
     for (const role of ROLES) if (role !== "stretched") for (const c of intensities(roles[role]).keys()) sought.add(c);
     const patches = this.meta.patches ?? [];
     const over = patches.filter(({ deep }) => deep.some((id) => sought.has(this.cellOf.get(id) ?? -1)));
@@ -596,6 +632,7 @@ export class Figure {
     const from = this.#drawn();
     const leaves = this.#equipment;
     const before = this.#passage ? this.#drawn(-MOMENT) : pace ? this.#drawn(-MOMENT * pace) : null;
+    const { worked } = this;
     change();
     const way = new Passage(
       { rig: this.rig, lowest: (world) => this.outline.lowest(world) },
@@ -606,6 +643,7 @@ export class Figure {
     // a figure that is there already has no way to go; the view may have one, and takes as long as for the smallest
     if (way.still && !this.#passage && leaves === this.setup) return way.seconds;
     this.#passage = { way, begun: null, at: 0, leaves };
+    this.#turning = worked && this.worked ? worked : null;
     this.#show();
     return way.seconds;
   }
@@ -625,6 +663,10 @@ export class Figure {
     if (!this.#passage) return;
     const pose = this.currentPose();
     [this.#passage, this.#stands] = [null, null];
+    if (this.#turning) {
+      this.#turning = null;
+      this.repaint();
+    }
     for (const v of this.shown) model.setPose(this.models[v]!, null, 0, pose);
     this.#fade();
     this.only(null);
@@ -652,6 +694,7 @@ export class Figure {
     this.#fade();
     this.only(null);
     if (this.#choices.stretchShown) this.restretch(pose);
+    if (this.#turning) this.repaint();
     this.#hooks.redraw();
   }
 
@@ -1205,9 +1248,10 @@ export class Figure {
 
   // The stretched structures of what is shown, or of the `pose` drawn on the way there; repaints only when they change by
   // more than a colour step.
-  restretch(pose = this.currentPose()) {
+  restretch(pose?: Pose) {
+    if (!pose) this.#rework();
     const cells = this.#choices.stretchShown
-      ? this.stretch.stretchedCells(fromRotations(this.rig, pose.rotations))
+      ? this.stretch.stretchedCells(fromRotations(this.rig, (pose ?? this.currentPose()).rotations))
       : new Map<number, number>();
     const same = (c: number, t: number) => Math.abs((this.stretched.get(c) ?? -1) - t) < 0.004;
     if (cells.size === this.stretched.size && [...cells].every(([c, t]) => same(c, t))) return;
@@ -1215,12 +1259,82 @@ export class Figure {
     this.repaint();
   }
 
+  get #worker(): Work | null {
+    const { meta, rig } = this;
+    if (this.#work === undefined)
+      this.#work = meta.work && meta.muscles && meta.masses ? new Work(meta, rig, new Pulls(meta, rig)) : null;
+    return this.#work;
+  }
+
+  // How hard the muscles work in what is shown; repaints only where it shows.
+  #rework() {
+    clearTimeout(this.#again);
+    const shown = this.#choices.useShown && this.worksOut;
+    const began = performance.now();
+    if (shown && this.own.angles && began < this.#rested) {
+      this.#again = setTimeout(() => this.#rework(), this.#rested - began);
+      return;
+    }
+    const before = this.worked;
+    const [worked, whole] = shown ? this.#workNow() : [null, null];
+    const took = performance.now() - began;
+    this.#rested = took > SLOW ? began + (1 + REST) * took : 0;
+    if (worked === before) return;
+    [this.worked, this.workedWhole] = [worked, whole];
+    const alike = (id: string, t: number) => Math.abs((before!.work[id] ?? 0) - t) < 0.004;
+    if (!worked || !before || !Object.entries(worked.work).every(([id, t]) => alike(id, t))) this.repaint();
+  }
+
+  // What works now, and over the whole of a clip.
+  #workNow(): [Worked, Worked] {
+    const { otherSide } = this.#choices;
+    const seen = (worked: Worked) =>
+      otherSide ? { ...worked, work: this.#mirror.use({ drives: worked.work }).drives! } : worked;
+    if (this.clip) {
+      const course = this.#course(this.clip);
+      return [seen(course.at(this.time)), seen(course.whole)];
+    }
+    const shown = this.currentPose();
+    const pose = otherSide ? this.#mirror.pose(shown) : shown; // as it is written
+    const q = fromRotations(this.rig, pose.rotations);
+    const held = this.own.angles ? (this.own.holds ?? []) : (this.#heldNow(pose) ?? []);
+    const world = this.rig.world(q, pose.rootTranslation);
+    const found = seen(this.#worker!.of(q, world, { held, props: this.props(), stands: !held.length }));
+    return [found, found];
+  }
+
+  // The work over a clip, on the side it is written.
+  #course(key: string): Course {
+    const played = this.model.clips.get(key)!;
+    const known = this.#courses.get(played);
+    if (known) return known;
+    const { loop = false, holds, setup }: Partial<Clip> = this.clips[key] ?? {};
+    const read = model.clipReader(this.model, key);
+    const props = this.motion.props(setup);
+    const course = new Course(this.#worker!, {
+      last: Math.round(played.duration * 30),
+      loop,
+      posed: (frame) => {
+        const { rotations, rootTranslation } = read(frame / 30);
+        const q = fromRotations(this.rig, rotations);
+        return { q, world: this.rig.world(q, rootTranslation) };
+      },
+      support: (frame, world) => {
+        const hold = holds?.filter((h) => h.time <= frame / 30 + 1e-6).at(-1)?.hold;
+        if (hold && !Object.keys(hold).length) return null;
+        return { held: hold ? this.own.heldIn(hold, world) : [], props };
+      },
+    });
+    this.#courses.set(played, course);
+    return course;
+  }
+
   // The muscles in use of a pose or clip, at the time shown; repaints only where they are shown and it shows.
   showUse(from: UseSource | null) {
     const { useFrom } = this;
     if (from?.kind !== useFrom?.kind || from?.name !== useFrom?.name || from?.time !== useFrom?.time)
       this.useFrom = from;
-    if (!this.#choices.useShown) return;
+    if (!this.#choices.useShown || this.worksOut) return;
     const { use, atWork } = this.#painted;
     if (atWork !== this.atWork || differ(use, this.#useNow())) this.repaint();
   }
@@ -1228,26 +1342,36 @@ export class Figure {
   repaint() {
     const highlight = paintedCells(this.#choices.highlight, this.#choices.mode, this.surfaceOf);
     const cellOf = this.cellOf;
-    const { use, atWork } = (this.#painted = this.#choices.useShown
-      ? { use: this.#useNow(), atWork: this.atWork }
-      : { use: null, atWork: false });
+    const { use, atWork } = (this.#painted =
+      this.#choices.useShown && !this.worksOut
+        ? { use: this.#useNow(), atWork: this.atWork }
+        : { use: null, atWork: false });
+    // a covered muscle lights its cover too, at the highest intensity among those beneath it
+    const add = (cells: Map<number, number>, cell: number | undefined, t: number) => {
+      if (cell === undefined) return;
+      for (const c of paintedCells(new Set([cell]), this.#choices.mode, this.surfaceOf)) {
+        cells.set(c, Math.max(t, cells.get(c) ?? 0));
+      }
+    };
     const roles: Roles = Object.fromEntries(
       ROLES.map((role) => {
         const cells = new Map<number, number>();
-        // a covered muscle lights its cover too, at the highest intensity among those beneath it
-        const add = (cell: number | undefined, t: number) => {
-          if (cell === undefined) return;
-          for (const c of paintedCells(new Set([cell]), this.#choices.mode, this.surfaceOf)) {
-            cells.set(c, Math.max(t, cells.get(c) ?? 0));
-          }
-        };
-        for (const [id, t] of Object.entries(this.#choices.roles[role] ?? {})) add(cellOf.get(id), t);
-        if (role === "stretched") for (const [c, t] of this.stretched) add(c, t);
-        else for (const [id, t] of Object.entries(use?.[role] ?? {})) add(cellOf.get(id), t);
+        for (const [id, t] of Object.entries(this.#choices.roles[role] ?? {})) add(cells, cellOf.get(id), t);
+        if (role === "stretched") for (const [c, t] of this.stretched) add(cells, c, t);
+        else for (const [id, t] of Object.entries(use?.[role] ?? {})) add(cells, cellOf.get(id), t);
         return [role, cells];
       }),
     );
     const colored = roleColors(roles, atWork);
+    const working = new Map<number, number>();
+    const { worked } = this;
+    const drawn = worked && this.#turning ? between(this.#turning, worked, this.arrived) : worked;
+    for (const [id, t] of Object.entries(drawn?.work ?? {})) if (t > LEAST_WORK) add(working, cellOf.get(id), t);
+    // a muscle whose role is given keeps it, and one that is stretched further than it works stays blue
+    const { stretched, ...given } = roles;
+    const [blue, taken] = [intensities(stretched), Object.values(given).map(intensities)];
+    for (const [cell, t] of working)
+      if (t >= (blue.get(cell) ?? 0) && !taken.some((cells) => cells.has(cell))) colored.set(cell, workColor(t));
     const solidOnly = this.#choices.mode !== "normal";
     const glass = this.#seesThrough ? this.#glass(roles) : undefined;
     const bared =

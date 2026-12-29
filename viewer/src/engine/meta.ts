@@ -416,6 +416,35 @@ export interface PortsFile {
   };
 }
 
+/** The lines of the right side, and what bends the fingers, as schema/metadata.schema.json describes them (`muscles`). */
+export interface MusclesSpec {
+  lines: { muscle: string; newtons: number; path: { joint: string; offset: Vec3; winds?: WindSpec[] }[] }[];
+  knuckles: Record<string, number>;
+  hidden: string[];
+}
+
+/** What a line winds round on its way to a place: a ball it keeps to a side of, or a drum about an axis. */
+export type WindSpec = { joint: string; radius: number } & ({ side: Vec3 } | { axis: Vec3; rest: number });
+
+/** What a pose is weighed with, as schema/metadata.schema.json describes it (`work`). */
+export interface WorkSpec {
+  weight: number;
+  strength: number;
+  slack: number;
+  touch: number;
+  friction: number;
+  along: { palm: number; fingers: number };
+  turn: number;
+  costs: Record<"bone" | "ligament" | "straight" | "leaning" | "bar" | "turn" | "slack", number>;
+  head: number;
+  ribs: Vec3[];
+  /** Below and above. */
+  collarbone: { free: number; held: number }[];
+  stops: { part: string; joint: string; free: number; held: number; torque: number; most?: number }[];
+  with: Record<string, string[]>;
+  skin: Record<string, Vec3[]>;
+}
+
 export interface Meta {
   name: string;
   version: string;
@@ -442,7 +471,11 @@ export interface Meta {
   finishes?: Record<string, Finish>;
   anchors: Record<string, Anchor>;
   /** The body's mass by segment: each one's share, the joint carrying its centre, the centre's offset from it at rest. */
-  masses?: { segment: string; joint: string; share: number; offset: Vec3 }[];
+  masses?: { segment: string; joint: string; share: number; offset: Vec3; rod?: Vec3 }[];
+  /** The lines along which the muscles pull (engine/pulls.ts). */
+  muscles?: MusclesSpec;
+  /** With the masses and the muscles' lines, what a pose asks of each muscle is worked out from this (engine/work.ts). */
+  work?: WorkSpec;
   /** Default for "stretched": the path at least `threshold` times its relaxed length; at `full` its colour is full. */
   stretch?: { threshold: number; full?: number };
 }

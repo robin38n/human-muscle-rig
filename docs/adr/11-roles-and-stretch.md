@@ -1,6 +1,6 @@
 # 11. Which muscles work is given, what stretches is computed
 
-Accepted 2026-11-15
+Accepted 2026-11-15. Superseded by [ADR 63](63-muscle-work-is-worked-out.md).
 
 An app must show which muscles an exercise works, how hard and when, and which ones a pose stretches.
 

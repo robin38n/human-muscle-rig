@@ -9,7 +9,7 @@ interface Wrap {
   joint: number;
   parent: number;
   radius: number;
-  side: THREE.Vector3; // halfway between the two points at rest, seen from the joint
+  side: THREE.Vector3; // from the joint to where the path passes it at rest
 }
 
 interface Point {

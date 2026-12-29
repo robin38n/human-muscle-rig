@@ -1,4 +1,4 @@
-"""The muscles that the poses and clips of motion files use (ADR 11): `use`, each by its role with its intensity, and
+"""The muscles that the poses and clips of motion files use (ADR 63): `use`, each by its role with its intensity, and
 for a clip `effort`, how hard each works as it goes on, in percent at even steps from its first frame to its last."""
 
 from . import tables

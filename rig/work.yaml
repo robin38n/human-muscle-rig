@@ -1,0 +1,54 @@
+# How the muscles share what a pose or a movement asks of the joints (pipeline/work.py, viewer/src/engine/work.ts). Lengths
+# in metres, forces in newtons, torques in newton metres, angles in degrees as rig/limits.yaml has them.
+
+# What a body weighs, in kilograms, and how strong it is against rig/muscles.yaml, whose forces are those of an untrained
+# young man: somebody who trains. Her muscles have 0.64 of his volume at 0.925 of the length (rig/bodies/female.yaml).
+bodies:
+  male: {weight: 72, strength: 1.25}
+  female: {weight: 60, strength: 0.865}
+
+# How far a joint may lie off the real line of the load: the turn this explains takes no muscle, as nobody poses that well.
+slack: 0.02
+
+# What touches the floor, a box or a wall: skin this near to it, the nearer the more it carries.
+touch: 0.025
+# A push leans from straight as far as `friction` lets it. Along a bar less: the palm slides, the curled fingers hold more,
+# and they hold a turn about it of so many newton metres.
+friction: 0.6
+along: {palm: 0.15, fingers: 0.35}
+turn: 4
+# What it costs to push with 100 newtons, beside a muscle at its greatest force: next to nothing on bone; from the floor
+# little straight on and more leaning, as nobody pushes against himself; the collarbone hangs on ligaments.
+costs: {bone: 0.0005, ligament: 0.02, straight: 0.005, leaning: 0.2, bar: 0.05, turn: 0.004, slack: 0.00002}
+# A head on the floor carries itself, and more only where the pose rests on it.
+head: 60
+
+# Bone and ligament. The blade leans on the ribs at `ribs`, places of its rest pose, which push it along its own upright
+# axis, and the collarbone props it at its outer end. What is at the end of its way is held there, from `free` on more and
+# more until `held`, for as little as any other support: the collarbone lowered onto the first rib, or raised as in a slack
+# hang, by the degrees that it rises over the level of the trunk (12 at rest); other joints by ligaments with `torque`.
+ribs: [[-0.073, 1.322, 0.027], [-0.062, 1.289, 0.011], [-0.096, 1.199, 0.006], [-0.118, 1.24, 0.022]]
+collarbone: [{free: 20, held: 5}, {free: 25, held: 45}]
+stops:
+  - {part: elbow, joint: forearm, free: 12, held: 4, torque: 10}
+  - {part: knee, joint: shin, free: 12, held: 4, torque: 10}
+  - {part: hip, joint: thigh, free: -6, held: -16, torque: 10}
+  - {part: wrist, joint: hand, free: -60, held: -80, torque: 5, most: 5}
+
+# Muscles without a line of pull of their own go with these, whose work theirs follows.
+with:
+  transversus_abdominis: [internal_oblique]
+  palmaris_longus: [flexor_carpi_radialis, flexor_carpi_ulnaris]
+  flexor_pollicis_longus: [flexor_digitorum_profundus]
+  lumbricals_hand: [flexor_digitorum_profundus]
+  interossei_hand: [flexor_digitorum_profundus]
+  adductor_pollicis: [flexor_digitorum_superficialis]
+  thenar_muscles: [flexor_digitorum_superficialis]
+  hypothenar_muscles: [flexor_digitorum_superficialis]
+  flexor_digitorum_brevis: [flexor_digitorum_longus]
+  quadratus_plantae: [flexor_digitorum_longus]
+  interossei_foot: [flexor_digitorum_longus]
+  abductor_hallucis: [flexor_hallucis_longus]
+  adductor_hallucis: [flexor_hallucis_longus]
+  flexor_hallucis_brevis: [flexor_hallucis_longus]
+  little_toe_muscles: [flexor_digitorum_longus]

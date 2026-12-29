@@ -100,6 +100,8 @@ export class Viewer {
   stretchShown = $state(false);
   /** Show the muscles the pose or clip uses, by role and intensity (`use` of the metadata, engine/roles.ts). */
   useShown = $state(false);
+  /** The muscles in use as the pose or clip gives them (`use`, `effort`), not as they are worked out (engine/work.ts). */
+  useGiven = $state(false);
   /** Show the deep muscles: what covers them is glass, in the solid view of the full model (engine/palette.ts). */
   deepShown = $state(false);
   /** Show the mirror image of the pose or clip, which is written for one side (engine/mirror.ts). */
@@ -582,6 +584,7 @@ export class Viewer {
     if (this.modes.includes(mode) && (mode !== this.mode || opacity !== undefined)) this.setMode(mode, opacity);
     if (hidden) this.setHidden(hidden);
     if (shows.useShown !== undefined) this.setUseShown(shows.useShown);
+    if (shows.useGiven !== undefined) this.setUseGiven(shows.useGiven);
     if (shows.stretchShown !== undefined) this.setStretchShown(shows.stretchShown);
     if (shows.deepShown !== undefined) this.setDeepShown(shows.deepShown);
     if (shows.otherSide !== undefined) this.setOtherSide(shows.otherSide);
@@ -600,7 +603,7 @@ export class Viewer {
   resetAll() {
     const first: Drawn = {
       ...{ highlight: new Set(), hidden: new Set(), mode: "normal", opacity: OPACITY, layers: this.#firstLayers() },
-      ...{ useShown: false, stretchShown: false, deepShown: false, otherSide: false, centre: "off" },
+      ...{ useShown: false, useGiven: false, stretchShown: false, deepShown: false, otherSide: false, centre: "off" },
     };
     const told = (value: unknown) => JSON.stringify(value instanceof Set ? [...value] : value);
     const parts = (Object.keys(first) as (keyof Drawn)[]).filter((part) => told(this[part]) !== told(first[part]));
@@ -623,7 +626,13 @@ export class Viewer {
 
   setUseShown(on: boolean) {
     this.useShown = on;
+    for (const figure of this.#figures()) figure.restretch();
     this.#repaint();
+  }
+
+  setUseGiven(on: boolean) {
+    this.useGiven = on;
+    this.setUseShown(this.useShown);
   }
 
   /**

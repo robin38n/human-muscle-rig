@@ -188,7 +188,7 @@ A clip or pose that needs a bar, a wall or rings names a `setup`. Load the file 
 
 ## Roles
 
-Which muscles an exercise works is the app's own data. Paint them in the role's colour: `drives`, `assists`, `holds` or `stretched`, the darker the harder. What a pose stretches can be computed from `attachments`: [Roles and stretch](integration/roles-and-stretch.md).
+How hard each muscle works can be worked out for any pose or movement from `masses`, `muscles` and `work`, and what a pose stretches from `attachments`. Or the app gives the muscles itself, in the colours of their roles: `drives`, `assists`, `holds` or `stretched`, the darker the harder. [Roles and stretch](integration/roles-and-stretch.md) has both.
 
 ## Face
 
@@ -233,7 +233,7 @@ Releases follow SemVer on the metadata: a major version may rename structures or
 | [How a prop looks](integration/prop-looks.md) | materials, edges, the grain of foam | an app that draws props itself |
 | [Keeping a figure on its holds](integration/placing.md) | the solver, step by step | a port of the pose rules |
 | [Testing a port](integration/testing-a-port.md) | reference data and its Swift types | a port of the pose rules |
-| [Roles and stretch](integration/roles-and-stretch.md) | colours, intensity, the stretch of a pose | an app that shows how muscles work |
+| [Roles and stretch](integration/roles-and-stretch.md) | colours, intensity, the work and the stretch of a pose | an app that shows how muscles work |
 | [Patches and the lighter model](integration/lighter-model-and-patches.md) | the rule for patch cells, the lighter files | an app that highlights deep muscles |
 | [The female body](integration/female-body.md) | what the bodies share, carrying motion | an app that shows a woman |
 | [Versions](integration/versions.md) | SemVer, key of the skeleton, build record, what changes | an app that takes a new release |

@@ -143,6 +143,18 @@ def test_a_muscle_on_two_bones_attaches_to_both_and_lengthens_on_the_outside_of_
     assert longer >= stretch.STRETCHED
 
 
+def test_a_path_along_a_line_is_as_long_as_the_muscle_and_lengthens_as_the_line_does(monkeypatch):
+    m = hinged_model()
+    line = stretch._with_wraps(m.skeleton, [(0, np.array([0.0, 0.2, 0.025])), (1, np.array([0.0, 0.4, 0.025]))])
+    monkeypatch.setattr(stretch, "_drawn", lambda skeleton, muscles: {"front": line})
+    whole = stretch.attachments(m)["front"]
+    assert [p.joint for p in whole] == [0, 0, 1, 1]
+    rest, own = stretch.length(m.skeleton, whole), stretch.length(m.skeleton, line)
+    assert rest == pytest.approx(0.4, abs=0.02) and own == pytest.approx(0.2)
+    bent = bend(m.skeleton, -60)
+    assert stretch.length(m.skeleton, whole, bent) - rest == pytest.approx(stretch.length(m.skeleton, line, bent) - own)
+
+
 def test_the_stretch_check_poses_each_frame_once_for_all_its_paths_and_measures_what_a_path_alone_does(monkeypatch):
     sk = chain_skeleton()
     paths = {
