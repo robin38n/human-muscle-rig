@@ -339,11 +339,11 @@ def _overlapping(lowA, highA, A, lowB, highB, B, same, on):
     if on.tied.shape[1] != TIES:
         raise ValueError(f"surfaces with {on.tied.shape[1]} ties a point where the kernels read {TIES}: made before")
     A, wide = np.ascontiguousarray(A, np.int64), 1.5 * float(np.median((highB - lowB).max(1))) if len(B) else 1.0
-    room = 8 * len(A) + 4096
+    room, count = 8 * len(A) + 4096, len(on.tied)
     while True:
         out = np.empty((room, 2), np.int64)
         found = kernel(parallel.cores(), lowA, highA, A, A.shape[1], len(A), lowB, highB, B, B.shape[1], len(B),
-                       int(same), on.body, on.rigid, on.tied, TIES, len(on.tied), max(wide, 1e-9), out, room)  # fmt: skip
+                       int(same), on.body, on.rigid, on.tied, TIES, count, max(wide, 1e-9), out, room)  # fmt: skip
         if found < 0:
             raise MemoryError("no room for what lies near")
         if found <= room:
@@ -442,18 +442,18 @@ def _possible(on, x):
     if (kernel := _kernel("possible")) is None:
         return faces, edges, of
     if on.shortlist is not None:
-        before, reach, kept = on.shortlist
+        before, reach, kept = on.shortlist[:3]
         if np.array_equal(reach, on.reach) and np.abs(x - before).max(initial=0) <= REUSE:
             return kept
 
     def selected(kind, pairs):
         indices = np.empty(len(pairs), np.int64)
         count = kernel(kind, x, pairs, len(pairs), on.reach, 2 * np.sqrt(3) * REUSE + 1e-12, indices)
-        return indices[:count]
+        return indices[:count].copy()
 
     first, second = selected(FACE, faces), selected(EDGE, edges)
     kept = faces[first], edges[second], of[second]
-    on.shortlist = x.copy(), on.reach.copy(), kept
+    on.shortlist = x.copy(), on.reach.copy(), kept, (first, second)
     return kept
 
 
@@ -477,12 +477,12 @@ def contacts(on, x, size, stiffness=True):
     return pairs, energy[:found], force[:found].reshape(-1, 4, 3), soft[:found], exact[:found]
 
 
-def ways(kind, x, move, pairs, apart, slack=SLACK):
+def ways(kind, x, move, pairs, apart, slack=SLACK, runs=None):
     if (kernel := _kernel("advance")) is None:
         return advance(kind, x[pairs], move[pairs], apart, slack)
     out = np.empty(len(pairs))
-    parallel.tmap(lambda s: kernel(kind, x, move, pairs, apart, slack, s.start, s.stop, out),
-                  parallel.runs(len(pairs), RUN))  # fmt: skip
+    spans = parallel.runs(len(pairs), RUN) if runs is None else runs
+    parallel.tmap(lambda s: kernel(kind, x, move, pairs, apart, slack, s.start, s.stop, out), spans)
     return out
 
 
@@ -535,10 +535,34 @@ def _leeway(on, move, pairs, bow):
     return apart
 
 
+def _within_shortlist(on, x, move, bow):
+    if on.shortlist is None or len(on.shortlist) < 4 or np.any(bow):
+        return False
+    before, reach, _, _ = on.shortlist
+    drift = np.abs(x - before).max(initial=0)
+    if drift > REUSE:
+        return False
+    gap = reach.min(initial=0) + 2 * np.sqrt(3) * (REUSE - drift)
+    speed = 3 * np.sqrt(3) * np.abs(move).max(initial=0)
+    return speed <= (1 - SLACK) * gap
+
+
 def _times(on, x, move, bow):
-    for kind, pairs, apart in _candidates(on, x, move, bow):
-        if len(pairs):
+    candidates = _candidates(on, x, move, bow)
+    short = on.shortlist if _within_shortlist(on, x, move, bow) else None
+    for kind, pairs, apart in candidates:
+        if not len(pairs):
+            continue
+        if short is None:
             yield kind, pairs, ways(kind, x, move, pairs, apart)
+            continue
+        _, _, kept, indices = short
+        selected = indices[kind]
+        cuts = np.searchsorted(selected, np.arange(0, len(pairs) + RUN, RUN))
+        runs = [slice(a, b) for a, b in zip(cuts, cuts[1:]) if b > a]
+        times = np.ones(len(pairs))
+        times[selected] = ways(kind, x, move, kept[kind], apart[selected], runs=runs)
+        yield kind, pairs, times
 
 
 def safe_step(on, x, move, bow=0.0, checked=None):

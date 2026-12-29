@@ -303,3 +303,25 @@ def test_the_contact_box_filter_keeps_every_pair_inside_its_shortest_reach():
                 assert all(len(group) for group in kept)
             got = touch.contacts(on, X, 1.0, stiffness=False)[0]
             assert np.array_equal(got, np.concatenate(kept))
+
+
+@needs_compiler
+def test_shortlisted_times_keep_batch_boundaries_when_pairs_move_toward_contact(monkeypatch):
+    monkeypatch.setattr(touch, "RUN", 17)
+    gap = touch.REUSE / 4
+    V, on = _two(_sheet(0.0, 3, 0.002), _sheet(gap, 4, 0.002))
+    on.reach[:] = gap / 2
+    touch.contacts(on, V, 1.0, False)
+    move = np.zeros_like(V)
+    move[on.body == 1, 2] = -1.5 * gap
+    assert touch._within_shortlist(on, V, move, 0.0)
+    assert not touch._within_shortlist(on, V, move, gap)
+    assert not touch._within_shortlist(on, V, 2 * move, 0.0)
+    assert not touch._within_shortlist(on, V + touch.REUSE, move, 0.0)
+    short = list(touch._times(on, V, move, 0.0))
+    assert min(t.min() for _, _, t in short) < 1
+    assert any(len(on.shortlist[3][kind]) < len(pairs) for kind, pairs, _ in short)
+    on.shortlist = None
+    full = list(touch._times(on, V, move, 0.0))
+    for (i, p, a), (j, q, b) in zip(short, full, strict=True):
+        assert i == j and np.array_equal(p, q) and np.array_equal(a, b)
