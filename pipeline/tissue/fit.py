@@ -52,7 +52,7 @@ class Told:
         self.matrices = [pose.matrices(skeleton, region.spec_of(self.turns, p.angles)) for p in self.places]
         self.Y = [s.points(p.x, self.own.matrices(p.angles))[: self.at[self.names[-1]].stop]
                   for p in self.places]  # fmt: skip
-        asked = {tuple(map(float, a)) for kind in ("fit", "pilot") for a in spec[kind]}
+        asked = {tuple(map(float, a)) for kind in ("fit", "pilot", "more") for a in spec.get(kind, ())}
         self.some = [k for k, p in enumerate(self.places) if p.angles in asked]  # what may be fitted to
         self.joints = list(dict.fromkeys(f"{turn.split('.')[0]}_r" for turn in self.turns))
         self.index = [skeleton.index(j) for j in self.joints]

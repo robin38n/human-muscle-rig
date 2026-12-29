@@ -112,6 +112,24 @@ def test_a_pose_without_room_is_told_at_once_and_no_way_leads_to_it_or_on_from_i
     assert solve.pickle.loads((tmp_path / f"{solve.named(pressed)}.pkl").read_bytes()).id == pressed
 
 
+def test_poses_that_are_added_later_change_no_way_to_the_others(tmp_path, monkeypatch):
+    table = {"turns": _Pressed.turns, "fit": [[40, 0], [80, 0]], "held": [[80, 30]]}
+    monkeypatch.setattr(anatomy, "table", lambda: {"regions": {"shoulder": table}})
+    monkeypatch.setattr(solve, "build", lambda *_, **__: _Pressed())
+    monkeypatch.setattr(solve, "_stamp", lambda _: "")
+    monkeypatch.setattr(solve, "_key", lambda *_: "")
+    ways = lambda *sets: solve._Work("shoulder", sets, "reference", None, tmp_path, lambda *_: None).ways  # noqa: E731
+    before = ways("fit", "held")
+    assert before == [(at(40, 0), REST), (at(80, 0), at(40, 0)), (at(80, 30), at(80, 0))]
+    table |= {"more": [[60, 0]], "moves": [[60, 30], [20, 0]]}
+    assert ways("fit", "held") == before  # though (60, 0) is nearer to (80, 0) by now
+    every = ways(*solve.ALL)
+    assert every[:3] == before and dict(every)[at(60, 0)] == at(40, 0) and dict(every)[at(60, 30)] == at(60, 0)
+    # one set alone is reached the same way, over the poses of others that lie on it
+    assert ways("moves") == [(p, q) for p, q in every if p != at(80, 0) and p != at(80, 30)]
+    assert ways("held") == before
+
+
 def test_a_load_counts_as_a_way_of_its_own():
     assert solve.far(at(0, 0, load=0.0), at(0, 0, load=1.0)) == solve.LOAD
     assert solve.far(at(0, 0, load=0.0), at(0, 0, load=0.5)) == solve.LOAD / 2

@@ -240,7 +240,11 @@ def places_of(spec, sets, load="reference"):
     return [p for p in dict.fromkeys(out) if p not in rest]
 
 
-ALL = "fit", "pilot", "held", "moves"
+# The order in which the sets of a region's table are hung into its tree. Each is hung onto what stands before it, so
+# that poses may come to `more` or `moves` and every other is still reached the way it was: a place reached another way
+# ends a little elsewhere, and would have to be worked out again with all that lead on from it
+STAGES = ("pilot", "fit", "held"), ("more",), ("moves",), ("activation",)
+ALL = tuple(kind for stage in STAGES[:3] for kind in stage)
 
 
 class _Work:
@@ -257,9 +261,23 @@ class _Work:
         loads = dict.fromkeys((load, *((0.0,) * ("activation" in sets))))
         self.done = {p.id: p for p in (at_rest(self.own, given, self.stamp) for given in loads)}
         self.barred, self.missed = set(), {}
-        wanted = places_of(anatomy.table()["regions"][name], sets, load)
-        self.wanted = [place for place in wanted if not self._without_room(place)]
-        self.ways = plan(self.wanted, self.done)
+        self.ways = self._laid(anatomy.table()["regions"][name], sets, load)
+        self.wanted = [place for place, _ in self.ways]
+
+    def _laid(self, spec, sets, load):
+        """The ways to the places of the `sets` that were asked for, out of the tree of all that the table has."""
+        of, known = {}, dict(self.done)
+        for stage in STAGES:
+            if stage != ("activation",) or "activation" in sets:
+                places = [p for p in places_of(spec, stage, load) if p not in known and not self._without_room(p)]
+                of |= dict(plan(places, known))
+                known |= dict.fromkeys(places)
+        asked, on = [p for p in places_of(spec, sets, load) if p in of], set()
+        for place in asked:
+            while place in of and place not in on:  # and what lies on the way there
+                on.add(place)
+                place = of[place]
+        return [(place, source) for place, source in of.items() if place in on]
 
     def _without_room(self, place):
         """Whether two bones that no joint closes lie in each other in a place. No way is begun to it then, and it is
