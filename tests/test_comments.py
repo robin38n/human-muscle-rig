@@ -58,7 +58,7 @@ def test_marks_for_tools_and_signs_inside_values_are_no_comments(suffix, text):
     assert not comments.found(text, suffix)
 
 
-@pytest.mark.parametrize("text, code", [("x = 1  # one\n", 2), ("x = 1\n", 0)])
+@pytest.mark.parametrize("text, code", [("x = 1  # one\n", 2), ("x = 1\n", 0), ("half written(  # one\n", 0)])
 def test_the_hook_sends_an_agent_back_that_wrote_a_comment(tmp_path, text, code):
     subprocess.run(["git", "init", "-q", tmp_path], check=True)
     (tmp_path / "tools").mkdir()

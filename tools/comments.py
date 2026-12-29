@@ -27,10 +27,14 @@ INSTEAD = (
 
 
 def _in_python(text):
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return
     for token in tokenize.generate_tokens(io.StringIO(text).readline):
         if token.type == tokenize.COMMENT:
             yield token.start[0], token.string
-    for node in ast.walk(ast.parse(text)):
+    for node in ast.walk(tree):
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
             yield node.lineno, node.value.value.strip().split("\n")[0]
 
