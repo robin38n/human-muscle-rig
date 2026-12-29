@@ -87,6 +87,16 @@ def test_parts_that_share_a_cube_without_touching_are_not_joined():
     assert len(own.corners) == 2 * len(np.unique(own.low, axis=0))
 
 
+def test_a_step_in_one_strand_cannot_make_a_hinge_with_a_separate_strand():
+    one = box([0.0011, 0.0031, 0.0011], [0.0048, 0.0038, 0.0058], (2, 2, 2))
+    other = box([0.0061, 0.0041, 0.0061], [0.0109, 0.0059, 0.0109], (2, 2, 2))
+    V, F = meshops.merge([one, other])
+    own = cage.around(V, F, 0.006, also=[[0.0055, 0.0025, 0.0055]])
+    assert not set(own.nodes[: len(one[0])].ravel()) & set(own.nodes[len(one[0]) :].ravel())
+    np.testing.assert_allclose(np.einsum("ni,nij->nj", own.share, own.X[own.nodes]), V, atol=1e-15)
+    assert len(np.unique(own.cell)) == 2
+
+
 @pytest.mark.parametrize("seed", range(6))
 def test_nothing_in_a_cage_hangs_as_on_a_hinge(seed):
     rng, ways = np.random.default_rng(seed), []

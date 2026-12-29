@@ -558,11 +558,11 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         X = V[at]
         try:
             also, gaps = _bridged(X, half.soft[name][1], ends[name], side / (2 * cage.FINE))
+            box = cage.around(X, half.soft[name][1], side, also=also)
         except ValueError as problem:
             raise ValueError(f"{name}: {problem}") from None
         if gaps:
             bridges[name] = gaps
-        box = cage.around(X, half.soft[name][1], side, also=also)
         held = {end: np.unique(np.concatenate(list(own.values()))) for end, own in ends[name].items()}
         carried = {end: np.unique(box.nodes[points]) for end, points in held.items()}
         stop = np.setdiff1d(carried["to"], carried["from"])

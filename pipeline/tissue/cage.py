@@ -138,7 +138,7 @@ def _braced(node, kept):
             return kept
         near = np.unique(cube[np.isin(corners, corners[loose]).any(1)])
         if kept[near].all():
-            raise ValueError("a part of the cage hangs on the rest by an edge")
+            return None
         kept[near] = True
 
 
@@ -202,7 +202,17 @@ def around(V, F, h, fine=FINE, also=()):
     where = member[number[own @ strides]]
     tet, share = cells.locate(np.clip(V / h - (places[where] + low), 0, 1))
     kept[where, tet] = True
-    kept = _braced(node.reshape(-1, 8), kept)
+    braced = _braced(node.reshape(-1, 8), kept)
+    if braced is None:
+        pieces = ndimage.label(solid)[0].ravel()[ids]
+        group = pieces[first[order]]
+        if np.array_equal(group[member], pieces) and not np.ptp(group[where][F], axis=1).any():
+            separate = np.repeat(group.astype(np.int64), 8) * len(node) + node
+            node = np.unique(separate, return_inverse=True)[1]
+            braced = _braced(node.reshape(-1, 8), kept)
+        if braced is None:
+            raise ValueError("a part of the cage hangs on the rest by an edge")
+    kept = braced
 
     corners = np.full((len(places), 8), -1)
     for t, tetrahedron in enumerate(cells.KUHN):
