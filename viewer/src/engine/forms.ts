@@ -6,7 +6,7 @@ interface Shaped {
   at: number[];
   vertices: Uint32Array;
   rest: Float32Array;
-  moves: Float32Array[];
+  moves: Float32Array;
 }
 
 const LEAST = 1e-7;
@@ -74,18 +74,21 @@ export class Forms {
   #move({ geometry, at, vertices, rest, moves }: Shaped) {
     const { position, normal } = geometry.attributes as Record<string, THREE.BufferAttribute>;
     const [P, N] = [position.array, normal.array];
-    const some = at.map((k, i) => ({ share: this.#taken[k], move: moves[i] })).filter(({ share }) => share);
+    const shares = at.map((k) => this.#taken[k]);
+    const count = shares.some(Boolean) ? shares.length : 0;
     for (let i = 0; i < vertices.length; i++) {
       const from = 6 * i;
       let [x, y, z] = [rest[from], rest[from + 1], rest[from + 2]];
       let [u, v, w] = [rest[from + 3], rest[from + 4], rest[from + 5]];
-      for (const { share, move } of some) {
-        x += share * move[from];
-        y += share * move[from + 1];
-        z += share * move[from + 2];
-        u += share * move[from + 3];
-        v += share * move[from + 4];
-        w += share * move[from + 5];
+      for (let k = 0, offset = from * count; k < count; k++, offset += 6) {
+        const share = shares[k];
+        if (!share) continue;
+        x += share * moves[offset];
+        y += share * moves[offset + 1];
+        z += share * moves[offset + 2];
+        u += share * moves[offset + 3];
+        v += share * moves[offset + 4];
+        w += share * moves[offset + 5];
       }
       const to = 3 * vertices[i];
       P[to] = x;
@@ -117,18 +120,25 @@ function taken(mesh: THREE.Mesh, at: number[]): Shaped {
   const vertices = Uint32Array.from({ length: position.count }, (_, i) => i).filter((i) =>
     all.some(([p, n]) => [0, 1, 2].some((c) => p[3 * i + c] || n[3 * i + c])),
   );
-  const six = (p: ArrayLike<number>, n: ArrayLike<number>) => {
-    const out = new Float32Array(6 * vertices.length);
-    vertices.forEach((v, i) => {
-      for (let c = 0; c < 3; c++) [out[6 * i + c], out[6 * i + 3 + c]] = [p[3 * v + c], n[3 * v + c]];
-    });
+  const packed = (pairs: typeof all, scale: number) => {
+    const out = new Float32Array(6 * vertices.length * pairs.length);
+    let offset = 0;
+    for (const v of vertices) {
+      for (const [p, n] of pairs) {
+        for (let c = 0; c < 3; c++) {
+          out[offset + c] = p[3 * v + c] * scale;
+          out[offset + 3 + c] = n[3 * v + c] * scale;
+        }
+        offset += 6;
+      }
+    }
     return out;
   };
   geometry.morphAttributes = {};
   geometry.morphTargetsRelative = false;
   mesh.morphTargetInfluences = undefined;
   mesh.morphTargetDictionary = undefined;
-  const scale = mesh.userData.shapeScale ?? 1;
-  const moves = all.map(([p, n]) => six(p, n).map((v) => v * scale));
-  return { geometry, at, vertices, rest: six(position.array, normal.array), moves };
+  const rest = packed([[position.array, normal.array]], 1);
+  const moves = packed(all, mesh.userData.shapeScale ?? 1);
+  return { geometry, at, vertices, rest, moves };
 }

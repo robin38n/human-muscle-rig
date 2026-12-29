@@ -45,16 +45,18 @@ describe("shapes", () => {
     const layers = [{ id: "arm_r_muscles", shapes: names.slice().reverse() }] as Layer[];
     const geometry = new THREE.BufferGeometry();
     const point = (...xyz: number[]) => new THREE.Float32BufferAttribute(xyz, 3);
-    geometry.setAttribute("position", point(0, 0, 0));
-    geometry.setAttribute("normal", point(0, 0, 1));
-    geometry.morphAttributes.position = [point(1, 2, 4), point(1, 1, 1), point(1, -2, 8)];
-    geometry.morphAttributes.normal = [point(1, 0, 0), point(1, 1, 1), point(0, 2, 0)];
+    geometry.setAttribute("position", point(0, 0, 0, 9, 8, 7));
+    geometry.setAttribute("normal", point(0, 0, 1, 1, 0, 0));
+    geometry.morphAttributes.position = [point(1, 2, 4, 0, 0, 0), point(1, 1, 1, 1, 1, 1), point(1, -2, 8, 4, 8, -4)];
+    geometry.morphAttributes.normal = [point(1, 0, 0, 0, 0, 0), point(1, 1, 1, 1, 1, 1), point(0, 2, 0, 0, 0, 4)];
     const meshes = new Map([["arm_r_muscles", new THREE.Mesh(geometry)]]);
     const forms = new Forms([driver], layers, meshes, new Map([["lower_r", new THREE.Bone()]]));
     expect(forms.update()).toBe(true);
-    expect([...geometry.attributes.position.array]).toEqual([-0.25, -1.5, 0]);
+    expect([...geometry.attributes.position.array]).toEqual([-0.25, -1.5, 0, 10, 10, 6]);
     const n = Math.hypot(-0.5, 0.5, 1);
-    expect(geometry.attributes.normal.array).toEqual(Float32Array.of(-0.5 / n, 0.5 / n, 1 / n));
+    expect(geometry.attributes.normal.array).toEqual(
+      Float32Array.of(-0.5 / n, 0.5 / n, 1 / n, Math.SQRT1_2, 0, Math.SQRT1_2),
+    );
   });
 
   it("uses the share of the compressed mesh for its positions and normals", () => {
