@@ -112,88 +112,32 @@ def girdle(skeleton, rule, side):
     return chain[::-1]
 
 
-def columns(skeleton):
-    return _columns(Own(skeleton))
+def humerus_axis(skeleton, arm):
+    along = skeleton.bone(arm)
+    axis = skeleton.axes[skeleton.names[arm]].get("rotation", along)
+    return axis if axis @ along > 0 else -axis
+
+
+def rhythm(rule, bone, direction):
+
+    def share(degrees):
+        return np.clip((degrees - rule["from"]) * rule["share"], 0, rule["limit"])
+
+    lifted = np.degrees(np.arccos(np.clip(direction @ bone, -1, 1)))
+    behind = np.degrees(np.arcsin(np.clip(-direction[..., 2], 0, 1)))
+    return share(lifted) - 2 * share(behind)
 
 
 @functools.lru_cache(maxsize=8)
-def _columns(own):
-    named = ((joint, rotation) for joint in own.it.names for rotation in own.it.axes.get(joint, ()))
-    return {key: k for k, key in enumerate(named)}
-
-
-def figure(skeleton):
-    return _figure(Own(skeleton))
-
-
-@functools.lru_cache(maxsize=8)
-def _figure(own):
-    sk, column = own.it, _columns(own)
-    joints, axes = range(len(sk.names)), [list(sk.axes.get(name, {}).values()) for name in sk.names]
-    with_ = brought(sk)
-    rule = (sk.config or {}).get("drivers", {}).get("shoulder_rhythm")
-    sides = ("_r", "_l") if rule else ()
-    arms = [sk.index(rule["arm"] + side) for side in sides]
-    lifted = [
-        [(sk.index(joint + side), column[joint + side, name], part) for joint, parts in split(rule).items()
-         for name, part in parts.items()]
-        for side in sides
-    ]  # fmt: skip
-    leading = [_leading(sk, joint, leader) for joint, (leader, _) in sk.follows.items()]
-    shares = sorted(sk.shares.items(), key=lambda own: own[1].of)
-    leaders = {joint: [own for own in shares if own[1].of == joint] for joint in sorted({s.of for _, s in shares})}
-    ways = [_way(sk.parents, sk.parents[rider], kept) for rider, kept in sk.keeps.items()]
-    return native.struct(
-        "figure",
-        "Figure",
-        parents=sk.parents,
-        offsets=sk.offsets,
-        positions=sk.positions,
-        first_axis=_first(axes),
-        axes=_flat(axes),
-        first_below=_first(below := [sorted(sk.below(joint)) for joint in joints]),
-        below=_flat(below),
-        brought=[(sk.index(joint), column[joint, name], column[other, by]) for joint, name, other, by, _ in with_],
-        brought_share=[share for *_, share in with_],
-        rhythm=[rule[name] for name in ("from", "share", "limit")] if rule else [0.0] * 3,
-        arms=arms,
-        arm_bones=[sk.bone(arm) for arm in arms],
-        first_carrying=_first(carrying := [girdle(sk, rule, side) for side in sides]),
-        carrying=_flat(carrying),
-        first_lifted=_first(lifted),
-        lifted=[(joint, name) for own in lifted for joint, name, _ in own],
-        lifted_part=[part for own in lifted for *_, part in own],
-        followers=list(sk.follows),
-        follower_points=[point for _, point in sk.follows.values()],
-        first_leading=_first(leading),
-        leading=_flat(leading),
-        eased=list(leaders),
-        first_helper=_first(leaders.values()),
-        helpers=[helper for helper, _ in shares],
-        helper_shares=[share.part for _, share in shares],
-        riders=list(sk.keeps),
-        first_way=_first(ways),
-        way=[joint for own in ways for joint, _ in own],
-        way_back=[back for own in ways for _, back in own],
-    )
-
-
-def _first(rows):
-    return np.cumsum([0, *map(len, rows)])
-
-
-def _flat(rows):
-    return [x for row in rows for x in row]
-
-
-def _leading(skeleton, joint, leader):
-    way, above = [], leader
-    while above != skeleton.parents[joint]:
-        if above < 0:
-            raise ValueError(f"{skeleton.names[joint]} can only follow a joint below its own parent")
-        way.append(above)
-        above = skeleton.parents[above]
-    return way
+def _shoulders(own):
+    sk, out = own.it, []
+    rule = sk.config.get("drivers", {}).get("shoulder_rhythm")
+    for side in ("_r", "_l") if rule else ():
+        arm = sk.index(rule["arm"] + side)
+        bone = humerus_axis(sk, arm)
+        turned = [(sk.index(joint + side), joint + side, parts) for joint, parts in split(rule).items()]
+        out.append((rule, arm, bone, turned, girdle(sk, rule, side)))
+    return out
 
 
 class Motion:

@@ -99,10 +99,14 @@ def arms(skeleton):
 
 def arm_bones(skeleton, arm):
     shoulder, elbow, wrist = (skeleton.index(joint + arm[-2:]) for joint in ARM_JOINTS)
-    bone = skeleton.positions[elbow] - skeleton.positions[shoulder]
-    bone = bone / np.linalg.norm(bone)
+    bone = pose.humerus_axis(skeleton, shoulder)
     bend = pose.quat(skeleton.axes[skeleton.names[elbow]]["flexion"], 90)
-    fore = pose.qrotate(bend, skeleton.positions[wrist] - skeleton.positions[elbow])
+    direction = skeleton.forearm_direction
+    if direction is None:
+        direction = skeleton.positions[wrist] - skeleton.positions[elbow]
+    elif arm.endswith(SIDES[1]):
+        direction = direction * [-1.0, 1.0, 1.0]
+    fore = pose.qrotate(bend, direction)
     fore = fore - (fore @ bone) * bone
     return bone, fore / np.linalg.norm(fore)
 

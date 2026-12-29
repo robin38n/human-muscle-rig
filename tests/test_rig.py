@@ -79,6 +79,15 @@ def test_the_elbow_hinge_does_not_change_the_axis_of_upper_arm_rotation():
         assert np.allclose(skeleton.axes[f"upper_arm_{side}"]["rotation"], mirrored, rtol=0, atol=1e-12)
 
 
+def test_forearm_direction_uses_both_bones_at_each_end(monkeypatch):
+    proximal = np.array([[-0.03, 0.3, 0.0], [0.03, 0.3, 0.0]])
+    distal = np.array([[-0.01, 0.0, 0.04], [0.01, 0.0, 0.02]])
+    mesh = dict(humerus=proximal, hand_bones=distal, ulna=[proximal[0], distal[0]], radius=[proximal[1], distal[1]])
+    monkeypatch.setattr(rig, "_points", lambda structures, names, get: np.repeat(mesh[names[0]], 12, axis=0))
+    direction = distal.mean(0) - proximal.mean(0)
+    np.testing.assert_allclose(rig._forearm_direction(None, None), direction / np.linalg.norm(direction), atol=1e-12)
+
+
 def test_between_is_the_middle_of_the_gap():
     lower = np.array([[x, 0.0, z] for x in np.linspace(-0.01, 0.01, 9) for z in np.linspace(-0.01, 0.01, 9)])
     upper = lower + [0, 0.004, 0]

@@ -76,7 +76,10 @@ export class Rig {
       this.#rhythm = rule;
       for (const side of ["_r", "_l"]) {
         const arm = this.index.get(rule.arm + side)!;
-        const bone = this.joints[this.child(arm)].position.clone().sub(this.joints[arm].position).normalize();
+        const axis = meta.jointRules?.arms[rule.arm + side]?.bone;
+        const bone = axis
+          ? new THREE.Vector3(...axis).normalize()
+          : this.joints[this.child(arm)].position.clone().sub(this.joints[arm].position).normalize();
         const turns = Object.entries(rule.split).map(([target, part]) => {
           const [joint, dof] = target.split(".");
           return { joint: this.index.get(joint + side)!, dof, part };

@@ -108,6 +108,22 @@ describe.skipIf(!meta)("rig on the built model", () => {
     expect(read.upper_arm_r.abduction).toBeCloseTo(100, 6);
   });
 
+  it.each(["upper_arm_r", "upper_arm_l"])(
+    "reads the direction of %s from the arm rule even with an offset hinge",
+    (name) => {
+      const input = structuredClone(meta!);
+      const arm = rig.index.get(name)!;
+      const axis = rig.joints[arm].dof.find(([dof]) => dof === "rotation")![1].clone();
+      const elbow = rig.child(arm);
+      if (axis.dot(rig.joints[elbow].offset) < 0) axis.negate();
+      input.jointRules!.arms[name].bone = axis.toArray();
+      input.joints[elbow].position[2] += 0.01;
+      const offset = new Rig(input);
+      const rhythm = (rotation: number) => offset.rhythm(name, offset.compose(arm, { flexion: 70, rotation }));
+      expect(rhythm(40)).toBeCloseTo(rhythm(0), 8);
+    },
+  );
+
   it("turns the shoulder blade down with the arm behind the trunk", () => {
     const arm = rig.index.get("upper_arm_r")!;
     const rhythm = (angles: Record<string, number>) => rig.rhythm("upper_arm_r", rig.compose(arm, angles));

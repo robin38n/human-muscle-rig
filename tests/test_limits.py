@@ -183,6 +183,31 @@ def test_the_arms_own_angles_say_where_it_points(built):
     assert arm(flexion=-80)[3] < 0
 
 
+@pytest.mark.parametrize("side", ["_r", "_l"])
+def test_axial_rotation_changes_neither_the_arm_direction_nor_the_shoulder_rhythm(built, side):
+    arm, together = "upper_arm" + side, built.together
+    poses = [{arm: {"flexion": 70, "rotation": turn}} for turn in (0, 40)]
+    rows = together.rows(poses)
+    columns = [together.column[f"{arm}.{angle}"] for angle in ("lift", "plane", "rhythm")]
+    np.testing.assert_allclose(rows[0, columns], rows[1, columns], rtol=0, atol=1e-10)
+    motion = bare(built.skeleton)
+    before, after = (motion.solve(angles) for angles in poses)
+    girdle = pose.girdle(built.skeleton, together.rhythm, side)
+    np.testing.assert_allclose(before[girdle], after[girdle], rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("side", ["_r", "_l"])
+def test_arm_turn_tracks_the_axis_of_both_forearm_bones_as_the_elbow_bends(built, side):
+    sk = built.skeleton
+    arm, joint = "upper_arm" + side, "forearm" + side
+    bone, fore = limits.arm_bones(sk, arm)
+    direction = sk.forearm_direction * ([-1, 1, 1] if side == "_l" else 1)
+    q = bare(sk).solve({joint: {"flexion": 90}})
+    pointed = pose.world_matrices(sk, q)[sk.index(joint), :3, :3] @ direction
+    square = pointed - (pointed @ bone) * bone
+    np.testing.assert_allclose(fore, square / np.linalg.norm(square), atol=1e-10)
+
+
 def random_poses(together, n):
     rng = np.random.default_rng(5)
 

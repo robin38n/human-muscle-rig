@@ -35,7 +35,7 @@ class Skeleton:
     keeps: dict = field(default_factory=dict)
     driven: tuple = ()
     body: str = BODIES[0]
-    glides: dict = field(default_factory=dict)
+    forearm_direction: np.ndarray | None = None
 
     def index(self, name):
         return self.names.index(name)
@@ -128,6 +128,13 @@ def _facing(A, B, reach, enough):
 
 def _between(A, B):
     return (_facing(A, B, 0.004, 12).mean(0) + _facing(B, A, 0.004, 12).mean(0)) / 2
+
+
+def _forearm_direction(structures, mesh):
+    humerus, hand = (_points(structures, [name], mesh) for name in ("humerus", "hand_bones"))
+    bones = [_points(structures, [name], mesh) for name in ("ulna", "radius")]
+    elbow, wrist = (sum(_between(bone, end) for bone in bones) / 2 for end in (humerus, hand))
+    return _unit(wrist - elbow)
 
 
 def _ball(A, B):
@@ -316,6 +323,8 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
     chains, positions = config["chains"], np.array(positions)
     driven = tuple(name for name in names if base.get(name[:-2], base.get(name, {})).get("spec", {}).get("driven"))
     made = Skeleton(names, parents, positions, axes, chains, mirror, config, eases, follows, twists, {}, driven, body)
+    if "forearm" in base:
+        made.forearm_direction = _forearm_direction(structures, mesh)
     return _with_riders(made, config.get("riders", {}))
 
 
@@ -331,7 +340,7 @@ def frame(log=print, body=BODY):
 def _store_frame():
     whole = build()
     binding = {name: found for name, found in whole.config["binding"].items() if name in FRAME}
-    made = replace(whole, config={"limbs": whole.config["limbs"], "binding": binding})
+    made = replace(whole, config={"limbs": whole.config["limbs"], "binding": binding}, forearm_direction=None)
     (BUILD / "frame.pkl").write_bytes(pickle.dumps(made, protocol=pickle.HIGHEST_PROTOCOL))
 
 
