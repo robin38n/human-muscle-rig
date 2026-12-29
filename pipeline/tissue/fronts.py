@@ -105,7 +105,7 @@ def ordered(count, begin, beside):
 
 
 class Matrix:
-    _cell_slots = None
+    _cell_slots = _retry = None
 
     def __init__(self, free, sets, order=None):
         n = len(free)
@@ -198,12 +198,18 @@ class Matrix:
     def add_pairs(self, pairs, H, nodes, shares, exact=None, share=1.0):
         if not len(pairs):
             return
+        self.add_contacts([(pairs, H)], nodes, shares, [exact], share)
+
+    def add_contacts(self, contacts, nodes, shares, sharp, share):
         at = np.ascontiguousarray(self.place[nodes])
-        if self._gathered(H, exact, share, pairs, shares, at, len(pairs)):
-            H = H if share == 1 else exact + share * (H - exact)
-            own, part = at[pairs].reshape(len(pairs), 16), shares[pairs].reshape(len(pairs), 16)
-            wide = np.repeat(np.repeat(H.reshape(-1, 4, 3, 4, 3), 4, 1), 4, 3)
-            self._add(own, part[:, :, None, None, None] * wide * part[:, None, None, :, None])
+        for (pairs, H), exact in zip(contacts, sharp):
+            if not len(pairs):
+                continue
+            if self._gathered(H, exact, share, pairs, shares, at, len(pairs)):
+                H = H if share == 1 else exact + share * (H - exact)
+                own, part = at[pairs].reshape(len(pairs), 16), shares[pairs].reshape(len(pairs), 16)
+                wide = np.repeat(np.repeat(H.reshape(-1, 4, 3, 4, 3), 4, 1), 4, 3)
+                self._add(own, part[:, :, None, None, None] * wide * part[:, None, None, :, None])
 
     def _gathered(self, K, exact, share, pairs, shares, at, count):
         if (kernel := _kernel("gather")) is None:
@@ -258,13 +264,23 @@ class Matrix:
             self._lu = np.empty(int(self.panel[-1]))
         blas = _address(cython_lapack, "dpotrf"), *(_address(cython_blas, name) for name in ("dtrsm", "dsyrk", "dgemm"))
         threads = parallel.cores() if self.total > ALONE else 1
+        branch, branches = self._retry or (self.branch, self.branches)
+        self._retry = None
         with _undivided():
             failed = kernel(threads, len(self.fronts), self.first, self.reach, self.bound, self.children, self.child,
-                            self.panel, self.start, self.rows, self.values, self._lu, self.branch, self.branches,
+                            self.panel, self.start, self.rows, self.values, self._lu, branch, branches,
                             len(self.branches) - 1, self.trunk, *blas)  # fmt: skip
         if failed < 0:
             raise MemoryError("no room for a front")
         if failed:
+            at = np.flatnonzero(self.branch == failed - 1)[0]
+            i = np.searchsorted(self.branches, at, side="right") - 1
+            if 0 < i < len(self.branches) - 1:
+                a, b = self.branches[i : i + 2]
+                branch, branches = self.branch.copy(), self.branches.copy()
+                branch[:b] = np.roll(branch[:b], b - a)
+                branches[1 : i + 1] = self.branches[:i] + (b - a)
+                self._retry = branch, branches
             raise NotPositive("the stiffness has a direction it does not resist")
 
     def solve(self, b):

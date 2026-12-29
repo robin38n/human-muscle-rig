@@ -263,3 +263,48 @@ def test_gathering_for_the_factor_keeps_the_inputs_and_the_order_of_every_force(
         ordered = np.ascontiguousarray(forces[:, matrix.order], np.float64)
         assert np.array_equal(matrix.half(forces), matrix._substituted(ordered, 1))
     assert np.array_equal(b, before)
+
+
+@pytest.mark.parametrize("compiled", [True, False])
+def test_adding_contacts_in_one_pass_keeps_each_pair_in_order(compiled, monkeypatch):
+    if not compiled:
+        monkeypatch.setattr(fronts, "_kernel", lambda name: None)
+    elif fronts._kernel("gather") is None:
+        pytest.skip("needs a C compiler")
+    rng = np.random.default_rng(42)
+    nodes = rng.integers(10, size=(12, 4))
+    nodes[-1] = -1
+    shares = rng.dirichlet(np.ones(4), len(nodes))
+    shares[-1] = 0
+    contacts = [(rng.integers(len(nodes), size=(n, 4)), rng.normal(size=(n, 12, 12))) for n in (6, 0, 3)]
+    sharp = [rng.normal(size=H.shape) for _, H in contacts]
+    sets = [nodes[pairs].reshape(len(pairs), 16) for pairs, _ in contacts]
+    matrix = fronts.Matrix(np.arange(10) > 0, sets)
+    for (pairs, H), exact in zip(contacts, sharp):
+        matrix.add_pairs(pairs, H, nodes, shares, exact, 0.15)
+    expected = matrix.values.copy()
+    matrix.clear()
+    matrix.add_contacts(contacts, nodes, shares, sharp, 0.15)
+    assert np.array_equal(matrix.values, expected)
+
+
+def test_retry_starts_with_the_branch_that_failed_and_keeps_the_same_solution():
+    if fronts._kernel("factorize") is None:
+        pytest.skip("needs a C compiler")
+    body, _, matrix, _ = _system((12, 8, 6))
+    b = np.random.default_rng(42).normal(size=body.X.shape)
+    matrix.factorize()
+    expected = matrix.solve(b)
+    last = matrix.branches[-2]
+    first = matrix.first[matrix.branch[last]]
+    slot = matrix.start[first]
+    old = matrix.values[slot].copy()
+    matrix.values[slot] = -np.eye(3)
+    for _ in range(2):
+        with pytest.raises(fronts.NotPositive):
+            matrix.factorize()
+        branch, branches = matrix._retry
+        assert np.array_equal(branch[: branches[1]], matrix.branch[last : matrix.branches[-1]])
+    matrix.values[slot] = old
+    matrix.factorize()
+    assert np.array_equal(expected, matrix.solve(b))

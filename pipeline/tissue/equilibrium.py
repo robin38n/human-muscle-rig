@@ -495,8 +495,7 @@ class System:
             self.matrix.clear()
             try:
                 self.matrix.add_cells(self.cells.corners, state.K, K, shares[0])
-                for (pairs, H), exact in zip(state.contacts, sharp):
-                    self.matrix.add_pairs(pairs, H, self.nodes, self.share, exact, shares[1])
+                self.matrix.add_contacts(state.contacts, self.nodes, self.share, sharp, shares[1])
                 break
             except KeyError:
                 if again:
