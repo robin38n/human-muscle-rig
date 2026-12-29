@@ -14,6 +14,7 @@ PARALLEL = 1e-3
 SLACK = 0.2
 RUN = 4096
 PAD = 0.0005
+REUSE = 0.00009
 
 NONE = (0, 0)
 CASES = (
@@ -220,6 +221,7 @@ def _kernel(name):
     boxes = [real, real, wholes, number]
     takes = {
         "distances": [number, real, wholes, whole, whole, real],
+        "possible": [number, real, wholes, whole, real, native.REAL, wholes],
         "press": [number, real, wholes, real, real, real, whole, whole, number, real, real, real],
         "advance": [number, real, real, wholes, real, native.REAL, whole, whole, real],
         "contacts": [
@@ -244,7 +246,7 @@ def _kernel(name):
         "winding": [real, real, whole, whole, whole, real],
     }[name]
     found = native.compiled("tissue/kernels", name, *takes)
-    if found is not None and name in ("contacts", "overlaps", "beside_boxes"):
+    if found is not None and name in ("contacts", "overlaps", "beside_boxes", "possible"):
         found.restype = whole
     return found
 
@@ -264,6 +266,7 @@ class Surfaces:
     bare: np.ndarray = None
     gone: tuple = None
     inside: dict = None
+    shortlist: tuple = None
 
     @classmethod
     def of(cls, X, faces, body, rigid, tied, reach):
@@ -407,6 +410,7 @@ def about(on, x, within, move=None):
     if on.looked is None or (low < on.looked[0]).any() or (high > on.looked[1]).any():
         low, high = low - PAD, high + PAD
         on.looked = low, high, *_near(on, low, high)
+        on.shortlist = None
     return on.looked[2:]
 
 
@@ -433,10 +437,30 @@ def pressed(kind, x, pairs, reach, weight, parallel_below, stiffness=True, proje
     return energy, force.reshape(n, 4, 3), K
 
 
+def _possible(on, x):
+    faces, edges, _, of = about(on, x, on.reach)
+    if (kernel := _kernel("possible")) is None:
+        return faces, edges, of
+    if on.shortlist is not None:
+        before, reach, kept = on.shortlist
+        if np.array_equal(reach, on.reach) and np.abs(x - before).max(initial=0) <= REUSE:
+            return kept
+
+    def selected(kind, pairs):
+        indices = np.empty(len(pairs), np.int64)
+        count = kernel(kind, x, pairs, len(pairs), on.reach, 2 * np.sqrt(3) * REUSE + 1e-12, indices)
+        return indices[:count]
+
+    first, second = selected(FACE, faces), selected(EDGE, edges)
+    kept = faces[first], edges[second], of[second]
+    on.shortlist = x.copy(), on.reach.copy(), kept
+    return kept
+
+
 def contacts(on, x, size, stiffness=True):
     if (kernel := _kernel("contacts")) is None:
         return None
-    faces, edges, _, of = about(on, x, on.reach)
+    faces, edges, of = _possible(on, x)
     room = 2048
     while True:
         chosen, energy, force = np.empty(room, np.int64), np.empty(room), np.empty((room, 12))

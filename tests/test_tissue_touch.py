@@ -227,6 +227,51 @@ def test_one_look_serves_a_whole_step_and_a_new_one_what_lies_beyond_it():
 
 
 @needs_compiler
+def test_shortlisted_pairs_survive_opposite_motion_and_expire_on_a_change_of_reach_or_grid():
+    gap = 0.0004
+    V, on = _two(_sheet(0.0, 3, 0.002), _sheet(gap, 4, 0.002))
+    on.reach[:] = gap - touch.REUSE
+    assert not len(touch.contacts(on, V, 1.0, False)[0])
+    initial = on.shortlist
+    assert len(initial[2][1]) < len(on.looked[3])
+    V[on.body == 1, 2] -= 0.8 * touch.REUSE
+    V[on.body == 0, 2] += 0.8 * touch.REUSE
+    got = touch.contacts(on, V, 1.0)
+    assert on.shortlist is initial and len(got[0])
+    on.shortlist = None
+    for before, after in zip(got, touch.contacts(on, V, 1.0)):
+        np.testing.assert_array_equal(before, after)
+    initial = on.shortlist
+    on.reach[:] = gap / 4
+    assert not len(touch.contacts(on, V, 1.0, False)[0])
+    assert on.shortlist is not initial
+    on.looked = None
+    touch.about(on, V, on.reach)
+    assert on.shortlist is None
+
+
+@KINDS
+@needs_compiler
+def test_a_separating_plane_cannot_discard_a_pair_that_can_touch(kind):
+    rng = np.random.default_rng(116)
+    base = _pairs(2500, 29, 0.001)
+    if kind == EDGE:
+        base = np.concatenate([base, 0.001 * _nearly_parallel(200, 15)])
+    flat = base.reshape(-1, 3)
+    pairs = np.arange(len(flat), dtype=np.int64).reshape(-1, 4)
+    reach = rng.uniform(0.0001, 0.0007, len(flat))
+    indices = np.empty(len(pairs), np.int64)
+    count = touch._kernel("possible")(kind, flat, pairs, len(pairs), reach, 2 * np.sqrt(3) * touch.REUSE, indices)
+    far = np.ones(len(pairs), bool)
+    far[indices[:count]] = False
+    assert far.any() and not far.all()
+    limit = reach[pairs[far]].min(1)
+    for _ in range(25):
+        x = flat + rng.choice([-touch.REUSE, touch.REUSE], flat.shape)
+        assert (touch.distances(kind, x, pairs[far]) >= limit).all()
+
+
+@needs_compiler
 def test_the_contact_box_filter_keeps_every_pair_inside_its_shortest_reach():
     V, on = _two(_sheet(0.0), _sheet(0.0625))
     on.reach[:] = 0.0625

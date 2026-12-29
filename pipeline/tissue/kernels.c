@@ -1154,6 +1154,57 @@ static double least_reach(const double *reach, const int64_t *p)
     return smaller(smaller(reach[p[0]], reach[p[1]]), smaller(reach[p[2]], reach[p[3]]));
 }
 
+static int divided(int kind, const double *at, int which, double threshold)
+{
+    const int(*own)[2] = WAY[kind][which];
+    double u[3], w[3], v[3], n[3];
+    way(at, own[2], w);
+    if (FORM[kind][which] == 0) {
+        memcpy(n, w, sizeof n);
+    } else {
+        way(at, own[0], u);
+        if (FORM[kind][which] == 1) {
+            cross(u, w, v);
+            cross(v, u, n);
+        } else {
+            way(at, own[1], v);
+            cross(u, v, n);
+        }
+    }
+    double lo = dot(n, at), hi = lo, l = dot(n, at + 9), h = l;
+    for (int j = 1; j <= kind; j++) {
+        double d = dot(n, at + 3 * j);
+        lo = smaller(d, lo);
+        hi = larger(d, hi);
+    }
+    for (int j = kind + 1; j < 3; j++) {
+        double d = dot(n, at + 3 * j);
+        l = smaller(d, l);
+        h = larger(d, h);
+    }
+    double pad = 1e-12 * (fabs(lo) + fabs(hi) + fabs(l) + fabs(h));
+    return larger(l - hi, lo - h) > threshold * sqrt(dot(n, n)) + pad;
+}
+
+int64_t possible(int kind, const double *x, const int64_t *pairs, int64_t many, const double *reach, double extra,
+                 int64_t *out)
+{
+    int64_t count = 0;
+    for (int64_t i = 0; i < many; i++) {
+        const int64_t *p = pairs + 4 * i;
+        double far = least_reach(reach, p) + extra;
+        if (!close_by(kind, x, p, far))
+            continue;
+        int which;
+        double at[12];
+        four(x, p, at);
+        if (nearest_places(kind, at, &which) > far * far && divided(kind, at, which, far))
+            continue;
+        out[count++] = i;
+    }
+    return count;
+}
+
 static void put(double *S, const double *K)
 {
     for (int i = 0; i < 9; i++) {
