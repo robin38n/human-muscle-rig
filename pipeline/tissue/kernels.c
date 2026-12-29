@@ -645,6 +645,7 @@ void straying(const double *x, const int64_t *corners, const int64_t *tets, cons
 double keeps(const double *x, const double *move, const int64_t *corners, const int64_t *tets, const double *inverse,
              const double *volume, double keep, int64_t from, int64_t to)
 {
+    typedef double Pair __attribute__((vector_size(16)));
     double least = 1;
     for (int64_t c = from; c < to; c++)
         for (int t = 0; t < 6; t++) {
@@ -652,29 +653,27 @@ double keeps(const double *x, const double *move, const int64_t *corners, const 
                 continue;
             const int64_t *own = corners + 8 * c;
             const double *B = inverse + 9 * (6 * c + t);
-            double F[9] = {0}, D[9] = {0}, a[9], b[9];
+            Pair F[9] = {{0}}, co[9];
+            const int64_t *tet = tets + 4 * t;
             for (int e = 0; e < 3; e++)
                 for (int i = 0; i < 3; i++) {
-                    int64_t to_ = 3 * own[tets[4 * t + e + 1]] + i, from_ = 3 * own[tets[4 * t]] + i;
-                    double u = x[to_] - x[from_], v = move[to_] - move[from_];
-                    for (int j = 0; j < 3; j++) {
-                        F[3 * i + j] += u * B[3 * e + j];
-                        D[3 * i + j] += v * B[3 * e + j];
-                    }
+                    int64_t to_ = 3 * own[tet[e + 1]] + i, from_ = 3 * own[tet[0]] + i;
+                    Pair edge = {x[to_] - x[from_], move[to_] - move[from_]};
+                    for (int j = 0; j < 3; j++)
+                        F[3 * i + j] += edge * B[3 * e + j];
                 }
             for (int i = 0; i < 3; i++) {
-                cross(F + 3 * ((i + 1) % 3), F + 3 * ((i + 2) % 3), a + 3 * i);
-                cross(D + 3 * ((i + 1) % 3), D + 3 * ((i + 2) % 3), b + 3 * i);
+                Pair *a = F + 3 * ((i + 1) % 3), *b = F + 3 * ((i + 2) % 3);
+                co[3 * i] = a[1] * b[2] - a[2] * b[1];
+                co[3 * i + 1] = a[2] * b[0] - a[0] * b[2];
+                co[3 * i + 2] = a[0] * b[1] - a[1] * b[0];
             }
-            double c0 = 0, c1 = 0, c2 = 0, c3 = 0, at = 0;
-            for (int j = 0; j < 3; j++) {
-                c0 += F[j] * a[j];
-                c3 += D[j] * b[j];
-            }
-            for (int i = 0; i < 9; i++) {
-                c1 += a[i] * D[i];
-                c2 += b[i] * F[i];
-            }
+            Pair ends = {0}, middle = {0};
+            for (int j = 0; j < 3; j++)
+                ends += F[j] * co[j];
+            for (int i = 0; i < 9; i++)
+                middle += co[i] * (Pair){F[i][1], F[i][0]};
+            double c0 = ends[0], c1 = middle[0], c2 = middle[1], c3 = ends[1], at = 0;
             double slope = fabs(c1) + 2 * fabs(c2) + 3 * fabs(c3);
             if ((1 - keep) * c0 >= slope)
                 continue;
