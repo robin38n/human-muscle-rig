@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, join } from "node:path";
 import { BODIES, filesOf, motionOf, root } from "./body.mjs";
 import { BAKED, SKELETON, isMotion } from "./library.mjs";
 
@@ -19,13 +19,21 @@ function carried(id, file) {
 
 try {
   for (const id of BODIES) {
-    const folder = motionOf(id);
     const { name, dist } = filesOf(id);
-    mkdirSync(folder, { recursive: true });
     for (const file of files) {
       const out = join(scratch, id, basename(file, ".json"));
       const own = id === BODIES[0] ? join(source, file) : carried(id, file);
       pipeline("motion", own, "--body", id, "--out", out);
+    }
+    const { compatibility } = JSON.parse(readFileSync(join(root, dist, `${name}.json`), "utf8"));
+    writeFileSync(join(scratch, id, SKELETON), `${compatibility.skeletonSha256}\n`);
+  }
+  for (const id of BODIES) {
+    const folder = motionOf(id);
+    const { name } = filesOf(id);
+    mkdirSync(folder, { recursive: true });
+    for (const file of files) {
+      const out = join(scratch, id, basename(file, ".json"));
       if (id !== BODIES[0]) copyFileSync(join(out, "motion.json"), join(folder, file));
       const frames = join(folder, basename(file, ".json"));
       rmSync(frames, { recursive: true, force: true });
@@ -35,8 +43,7 @@ try {
         copyFileSync(join(out, f), join(frames, f.slice(before.length)));
       }
     }
-    const { compatibility } = JSON.parse(readFileSync(join(root, dist, `${name}.json`), "utf8"));
-    writeFileSync(join(folder, SKELETON), `${compatibility.skeletonSha256}\n`);
+    copyFileSync(join(scratch, id, SKELETON), join(folder, SKELETON));
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true });
