@@ -8,13 +8,31 @@
 #   tip    a muscle that ends in another's tendon is joined to it only within so many metres of the last place they touch
 #   upto   one that lies along the bone it comes from is fixed to it up to this share of the way to its other end, and
 #          slides on it beyond
-# And some are known: `short`, how many metres before the bones of the next segment an origin on the shaft stops. Those of
+# And some are known:
+#   short    how many metres before the bones of the next segment an origin on the shaft stops
+#   below    how many metres below the epicondyle of a long bone, its outermost place there, an origin goes at most
+#   heights  the metres above the middle of a joint between which an end lies on a bone
+#   sheet    a muscle that comes from a bone by a sheet of tendon is fixed to it also where it lies so many metres off;
+#            that it does is known, how far off is judgement
+# Those of
 # the medial head of the triceps and of brachialis end 2.5 cm above the elbow, and of the ridge above the lateral
 # epicondyle brachioradialis has the upper two thirds and extensor carpi radialis longus the lower one (Gray, Anatomy of
 # the Human Body, 1918), which is that far on this figure; all of them lie on the bone down to the joint here. Fixed down
 # to it they wrapped round the bent elbow: at 90 degrees biceps and brachialis passed 25 and 15 mm from its axis, where 47
-# and 26 were measured (Murray 2002, Journal of Biomechanics 35: 19-26, ten arms), now 39 and 29. Plantaris comes from
+# and 26 were measured (Murray 2002, Journal of Biomechanics 35: 19-26, ten arms), now 47 and 33. Plantaris comes from
 # the femur above the condyle and slides over this.
+# Beside the joint of the elbow its ligaments have the bone, from 5.6 mm below the outer epicondyle and 8.5 below the inner
+# one (Bernholt 2020, Orthopaedic Journal of Sports Medicine 8 (10); Frangiamore 2018, American Journal of Sports Medicine
+# 46: 687-694; ten elbows each), and of the muscles of the forearm only extensor carpi radialis brevis goes further down.
+# Here they lie on the bone to 12 and 19 mm below: fixed there they ran on along the humerus past the bent elbow and turned
+# into the forearm in a sharp corner. Flexor and extensor carpi ulnaris come from the back edge of the ulna too, by a
+# sheet that they share, the flexor from its upper two thirds (Gray). Free of it, as the model has it 12 mm off, the
+# flexor hung 28 mm behind the ulna with the elbow at 120 degrees.
+# The lateral head of the triceps comes from above the groove of the radial nerve, which leaves the back of the humerus
+# 14.2 cm above the outer epicondyle (Gerwin 1996, Journal of Bone and Joint Surgery 78: 1690-1695). The short head of
+# biceps femoris stops 5 cm above the condyle, iliacus ends at the lesser trochanter, and sartorius, gracilis and
+# semitendinosus end on the shaft of the tibia below its condyle (Gray), each 7 to 24 mm wide (Mozdzen 2026, Annals of
+# Anatomy 266: 152845). Here they lie on these bones up to the joint, the last three over 6 to 8 cm.
 
 ends:
   # the arm
@@ -23,20 +41,22 @@ ends:
   coracobrachialis: {from: [scapula], to: [humerus]}
   brachialis: {from: [humerus], to: [ulna], short: 0.025}
   triceps_long: {from: [scapula], to: [ulna]}
-  triceps_lateral: {from: [humerus], to: [ulna]}
+  triceps_lateral: {from: [humerus], to: [ulna], heights: {humerus: [forearm, 0.142, 0.4]}}
   triceps_medial: {from: [humerus], to: [triceps_long, triceps_lateral], short: 0.025}  # in the tendon they share
-  anconeus: {from: [humerus], to: [ulna]}
+  anconeus: {from: [humerus], to: [ulna], below: {humerus: 0.0056}}
   brachioradialis: {from: [humerus], to: [radius], short: 0.035}
-  pronator_teres: {from: [humerus, ulna], to: [radius]}
-  supinator: {from: [humerus, ulna], to: [radius]}
+  pronator_teres: {from: [humerus, ulna], to: [radius], below: {humerus: 0.0085}}
+  supinator: {from: [humerus, ulna], to: [radius], below: {humerus: 0.0056}}
   extensor_carpi_radialis_longus: {from: [humerus], to: [hand_bones], short: 0.025}
   extensor_carpi_radialis_brevis: {from: [humerus], to: [hand_bones]}
-  flexor_carpi_radialis: {from: [humerus], to: [hand_bones]}
-  palmaris_longus: {from: [humerus], to: [hand_bones]}
-  flexor_carpi_ulnaris: {from: [humerus, ulna], to: [hand_bones], upto: 0.5}
-  flexor_digitorum_superficialis: {from: [humerus, ulna, radius], to: [hand_bones]}
-  extensor_digitorum: {from: [humerus], to: [hand_bones]}
-  extensor_carpi_ulnaris: {from: [humerus, ulna], to: [hand_bones], upto: 0.5}
+  flexor_carpi_radialis: {from: [humerus], to: [hand_bones], below: {humerus: 0.0085}}
+  palmaris_longus: {from: [humerus], to: [hand_bones], below: {humerus: 0.0085}}
+  flexor_carpi_ulnaris: {from: [humerus, ulna], to: [hand_bones], upto: 0.62, sheet: {ulna: 0.012},
+                         below: {humerus: 0.0085}}
+  flexor_digitorum_superficialis: {from: [humerus, ulna, radius], to: [hand_bones], below: {humerus: 0.0085}}
+  extensor_digitorum: {from: [humerus], to: [hand_bones], below: {humerus: 0.0056}}
+  extensor_carpi_ulnaris: {from: [humerus, ulna], to: [hand_bones], upto: 0.5, sheet: {ulna: 0.008},
+                           below: {humerus: 0.0056}}
   flexor_digitorum_profundus: {from: [ulna], to: [hand_bones]}
   flexor_pollicis_longus: {from: [radius], to: [hand_bones]}
   pronator_quadratus: {from: [ulna], to: [radius]}
@@ -68,11 +88,11 @@ ends:
   calcaneal_tendon: {from: [gastrocnemius_medial, gastrocnemius_lateral, soleus], to: [foot_bones]}
   popliteus: {from: [femur], to: [tibia]}
   biceps_femoris_long: {from: [hip_bone], to: [fibula]}
-  biceps_femoris_short: {from: [femur], to: [fibula]}
-  semitendinosus: {from: [hip_bone], to: [tibia]}
+  biceps_femoris_short: {from: [femur], to: [fibula], heights: {femur: [shin, 0.065, 0.5]}}
+  semitendinosus: {from: [hip_bone], to: [tibia], heights: {tibia: [shin, -0.15, -0.06]}}
   semimembranosus: {from: [hip_bone], to: [tibia]}
-  gracilis: {from: [hip_bone], to: [tibia]}
-  sartorius: {from: [hip_bone], to: [tibia]}
+  gracilis: {from: [hip_bone], to: [tibia], heights: {tibia: [shin, -0.15, -0.06]}}
+  sartorius: {from: [hip_bone], to: [tibia], heights: {tibia: [shin, -0.15, -0.06]}}
   adductor_magnus: {from: [hip_bone], to: [femur]}
   tibialis_posterior: {from: [tibia, fibula], to: [foot_bones]}
   flexor_digitorum_longus: {from: [tibia], to: [foot_bones]}
@@ -89,7 +109,7 @@ ends:
   tensor_fasciae_latae: {from: [hip_bone], to: [iliotibial_tract]}
   piriformis: {from: [sacrum], to: [femur]}
   deep_hip_rotators: {from: [hip_bone], to: [femur]}
-  iliacus: {from: [hip_bone], to: [femur]}
+  iliacus: {from: [hip_bone], to: [femur], heights: {femur: [thigh, -0.15, -0.04]}}
   psoas_major: {from: [lumbar_vertebrae, thoracic_vertebrae], to: [femur]}
   pectineus: {from: [hip_bone], to: [femur]}
   adductor_longus: {from: [hip_bone], to: [femur]}

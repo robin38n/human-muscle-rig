@@ -17,6 +17,7 @@ from ..paths import RIG
 TABLE = RIG / "tissue.yaml"
 SAMPLING = 0.001  # metres between the points that stand for a surface
 ENOUGH = 6  # points of an end from which on nothing further off is looked for
+LOWER = 0.03  # metres of a long bone's lower end that its epicondyles are looked for in
 
 
 @dataclass
@@ -131,6 +132,12 @@ def nearest(P, V, F, within=np.inf):
     return far, tree.data[np.minimum(which, len(tree.data) - 1)]
 
 
+def _epicondyle(V, beside):
+    """The outermost place of the lower end of a long bone with the points V, on the side of the places `beside` it."""
+    low = V[V[:, 1] < V[:, 1].min() + LOWER]
+    return low[(np.sign(beside[:, 0].mean() - low[:, 0].mean()) * low[:, 0]).argmax()]
+
+
 def ends(half, structure, spec):
     """{"from": {partner: points}, "to": ...} of a structure: which points of its surface each end holds, by the bone's
     part or the soft structure it is joined to. The distance that counts as lying on it is that of stretch.py, wider
@@ -146,6 +153,15 @@ def ends(half, structure, spec):
             found = {name: np.flatnonzero(near < reach) for name, near in d.items()}
             if sum(map(len, found.values())) >= ENOUGH:
                 break
+        for bone, far in spec.get("sheet", {}).items() if end == "from" else ():
+            found |= {name: np.flatnonzero(d[name] < max(far, reach)) for name in half.parts(bone)}
+        for bone, (joint, low, high) in spec.get("heights", {}).items():
+            above = V[:, 1] - half.skeleton.positions[half.skeleton.index(f"{joint}_r")][1]
+            found |= {name: at[(above[at] >= low) & (above[at] <= high)]
+                      for name, at in found.items() if name in half.parts(bone)}  # fmt: skip
+        for bone, far in spec.get("below", {}).items() if end == "from" else ():
+            found |= {name: at[V[at, 1] >= _epicondyle(half.bones[name][0], V[at])[1] - far]
+                      for name, at in found.items() if name in half.parts(bone) and len(at)}  # fmt: skip
         if sum(map(len, found.values())) < stretch.MIN_CONTACTS:  # the least that stretch.py calls an attachment
             raise ValueError(f"{structure} does not lie on {', '.join(spec[end])}: its end is not defined")
         out[end] = {name: at for name, at in found.items() if len(at)}

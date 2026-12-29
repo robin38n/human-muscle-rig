@@ -131,6 +131,33 @@ def test_an_end_on_what_only_stands_still_there_is_tied_to_no_joint(half, monkey
     assert up[list(fixed)].max() < half.skeleton.positions[half.skeleton.index("forearm_r")][1]
 
 
+def test_an_end_lies_on_its_bone_only_where_the_table_says_that_it_does(half):
+    up = half.soft["brachialis"][0][:, 1] - half.skeleton.positions[half.skeleton.index("forearm_r")][1]
+    V, F = half.bones["humerus"]
+    low = V[:, 1] < V[:, 1].min() + 0.02
+    outer = int(np.flatnonzero(low & (V[:, 0] == V[:, 0].max()))[V[low & (V[:, 0] == V[:, 0].max()), 1].argmax()])
+    ridge = V + [[0.01, 0, 0]] * (np.arange(len(V)) == outer)[:, None]  # an epicondyle, 26 mm above the joint
+    behind = half.bones["ulna"][0] - [0, 0, 0.004], half.bones["ulna"][1]
+    muscle = half.soft["brachialis"][0] + [0.008, 0, 0], half.soft["brachialis"][1]  # on that side of it
+    arm = dataclasses.replace(
+        half, soft={**half.soft, "brachialis": muscle}, bones={"humerus": (ridge, F), "ulna": behind}
+    )
+
+    def ends(**more):
+        return anatomy.ends(arm, "brachialis", {"from": ["humerus", "ulna"], "to": ["biceps"], **more})
+
+    plain = ends()
+    assert list(plain["from"]) == ["humerus"] and up[plain["from"]["humerus"]].min() < 0.021  # 5 mm off the ulna
+    between = ends(heights={"humerus": ["forearm", 0.05, 0.1]})
+    assert set(between["from"]["humerus"]) == {p for p in plain["from"]["humerus"] if 0.05 <= up[p] <= 0.1}
+    assert all(np.array_equal(between["to"][k], plain["to"][k]) for k in plain["to"])
+    above = up[ends(below={"humerus": 0.002})["from"]["humerus"]]
+    assert above.min() >= ridge[outer, 1] - half.skeleton.positions[half.skeleton.index("forearm_r")][1] - 0.002
+    assert above.min() > 0.021 and above.max() == up[plain["from"]["humerus"]].max()
+    sheet = ends(sheet={"ulna": 0.007})["from"]
+    assert up[sheet["ulna"]].max() < 0 and np.array_equal(sheet["humerus"], plain["from"]["humerus"])
+
+
 def test_what_lies_beside_a_region_goes_with_its_bone_as_a_wall_that_ends_at_the_joint(half):
     turned = [spec_of(["forearm.flexion"], [angle]) for angle in (0.0, 40.0)]
     matrices = [half.bone_matrices(["humerus", "ulna"], pose.matrices(half.skeleton, spec)) for spec in turned]
