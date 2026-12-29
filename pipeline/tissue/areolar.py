@@ -6,38 +6,45 @@ in them is a little lower than outside, so that what parts is pressed together. 
 neighbour at rest is drawn by that pressure, times the surface it has that way, straight towards the nearest place of
 whatever lies before it now. That place goes along as the two glide, so nothing holds them against it, and the pull does
 not grow with the gap: a taut tendon still stands off, as over the bent knee.
+
+The neighbour feels the pressure on its own surface alone, and not what draws the other to it. With that laid on its
+nearest place, a point that stood out a little was what all round it were drawn to, and was drawn out by them: by 36 mm
+with the elbow at 110 degrees.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import numpy as np
 from scipy import sparse
 from scipy.spatial import cKDTree
 
 from .. import meshops
-from . import law, touch
+from . import touch
 
 # Pa by which the pressure between neighbours is lower than outside: 2.6 cm of water, as measured under the skin of 38
 # healthy arms (Bates 1992, International Journal of Microcirculation 11: 359-373) and taken to hold between muscles too
 PULL = 255.0
 NEAR = 0.0025  # metres at rest up to which a surface is a neighbour's
 COMES = 0.001  # metres of parting over which the pull comes in
-FAR = 0.040  # metres up to which something is looked for before a point; the pull fades over the last quarter of them
+FAR = 0.012  # metres up to which the pull reaches, over the last quarter less and less: further off other tissue lies
 ASIDE = 0.3, 0.6  # cosine between the way there and the outward normal, for no pull and for all of it
+SLIGHT = 0.01  # share of the strongest pull below which what is left of an earlier one is let go
 LOOK, RING, STRIDES = 6, 28, 4  # faces looked at of each body, and round the last one, and how often in one step
 
 
 @dataclass
 class Pull:
-    """The points that are drawn, each with the face that it is drawn to (System._layers)."""
+    """The points that are drawn, each to the face that was nearest as a step began and stays there until its end."""
 
-    pairs: np.ndarray  # (m, 4) a point and the three of the face
+    pairs: np.ndarray  # (m, 4) the point, four times over: a layer has what holds four at a time (System._layers)
+    faces: np.ndarray  # (m, 3, 3) the places of its face's corners
     size: np.ndarray  # (m,) N
     least: np.ndarray  # (m,) metres to its neighbour at rest: from there on it is drawn
 
     def pressed(self, P, stiffness=True):
-        """(energy, forces (m, 4, 3), stiffness (m, 12, 12) without negative eigenvalues) with the points at P."""
-        x, m = P[self.pairs], len(self.pairs)
+        """(energy, forces (m, 4, 3), stiffness (m, 12, 12)) with the points at P, all at the first of each four. The
+        way to a flat face is convex, so that no eigenvalue is negative."""
+        x, m = np.concatenate([P[self.pairs[:, :1]], self.faces], axis=1), len(self.pairs)
         d = touch.distance(touch.FACE, x) if m else np.zeros(0)
         off = np.maximum(d - self.least, 0.0)
         energy = float((self.size * np.where(off < COMES, off**2 / (2 * COMES), off - COMES / 2)).sum())
@@ -47,19 +54,20 @@ class Pull:
             first, second = np.minimum(off[on] / COMES, 1.0), (off[on] < COMES) / COMES
             _, G, K = touch.squared(touch.FACE, x)
             B1, B2 = size * first / (2 * d), size * (second - first / d) / (4 * d**2)
-            g[on] = ((B1[:, None] * G) @ touch.LED).reshape(-1, 4, 3)
+            own = touch.LED[:, :3]  # by the point: that it goes one way is for them that the face goes the other
+            G = G @ own
+            g[on, 0] = B1[:, None] * G
             if stiffness:
-                K = law.positive(B2[:, None, None] * G[:, :, None] * G[:, None] + B1[:, None, None] * K)
-                H[on] = touch.LED.T @ K @ touch.LED
+                H[on, :3, :3] = B2[:, None, None] * G[:, :, None] * G[:, None] + B1[:, None, None] * (own.T @ K @ own)
         return energy, g, H
 
     def part(self, goes, number):
-        """That of the pairs with a point that `goes` (p,), by the new `number` (p,) of each point."""
-        own = goes[self.pairs].any(1)
+        """That of the points that `go` (p,), by the new `number` (p,) of each."""
+        own = goes[self.pairs[:, 0]]
         if not own.any():
             return None
-        return replace(self, pairs=np.ascontiguousarray(number[self.pairs[own]]), size=self.size[own],
-                       least=self.least[own])  # fmt: skip
+        its = {k: getattr(self, k)[own] for k in ("faces", "size", "least")}
+        return Pull(np.ascontiguousarray(number[self.pairs[own]]), **its)
 
 
 class Areolar:
@@ -81,15 +89,14 @@ class Areolar:
         self.ring = np.repeat(np.arange(n)[:, None], RING, axis=1)
         self.ring[row[some], place[some]] = beside.indices[some]
         self.points = np.flatnonzero(free & (on.body < muscles))
-        self.face = np.full(len(self.points), -1)
-        far, size = self._before(V)
+        far, size, _ = self._before(V)
         near = (far < NEAR) & (size > 0)
-        self.points, self.least, self.face = self.points[near], far[near], self.face[near]
-        self.size = np.zeros(len(self.points))
+        self.points, self.least = self.points[near], far[near]
+        self.pulls = np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0)  # which point, to which face, N
 
     def _before(self, P):
         """(metres (m,) to the nearest face that lies before each point, inf for none; the force (m,) that it is drawn
-        there with): which one it is goes into `face`."""
+        there with; which one it is (m,))."""
         faces, m = self.on.faces, len(self.points)
         X, own, tied = P[self.points], self.on.body[self.points], self.on.tied[self.points]
         across = np.cross(*(P[self.muscles[:, k]] - P[self.muscles[:, 0]] for k in (1, 2)))
@@ -97,7 +104,7 @@ class Areolar:
         out = out[self.points] / 6  # a third of each face round it
         area = np.linalg.norm(out, axis=1)
         out /= np.maximum(area, 1e-300)[:, None]
-        far, cosine, self.face = np.full(m, np.inf), np.zeros(m), np.full(m, -1)
+        far, cosine, face = np.full(m, np.inf), np.zeros(m), np.full(m, -1)
         for number, its in self.bodies.items():
             its = its if self.on.bare is None else its[~self.on.bare[its]]
             if not len(its):
@@ -121,28 +128,39 @@ class Areolar:
             better = np.flatnonzero(best >= 0)
             better = better[d[best[better]] < far[better]]
             take = best[better]
-            far[better], cosine[better], self.face[better] = d[take], along[take], its[which[take]]
+            far[better], cosine[better], face[better] = d[take], along[take], its[which[take]]
         aside = np.clip((cosine - ASIDE[0]) / (ASIDE[1] - ASIDE[0]), 0, 1)
         near = np.clip((FAR - np.minimum(far, FAR)) / (FAR / 4), 0, 1)
-        return far, PULL * area * cosine * aside * near
+        return far, PULL * area * cosine * aside * near, face
 
-    def look(self, P):
-        """Finds what lies before each point anew."""
-        _, self.size = self._before(P)
+    def look(self, P, share=1.0):
+        """Finds what lies before each point anew, and draws it there by `share` of the force, by the rest to where it
+        was drawn before. At the edge of a muscle one that is drawn comes to lie beside what drew it, is let go, comes
+        back and is drawn again: by halves it finds the place between."""
+        _, force, face = self._before(P)
+        which = np.flatnonzero(force > 0)
+        face, force = face[which], force[which]
+        if share < 1:
+            which, face = np.concatenate([which, self.pulls[0]]), np.concatenate([face, self.pulls[1]])
+            force = np.concatenate([share * force, (1 - share) * self.pulls[2]])
+            _, first, same = np.unique(which * len(self.on.faces) + face, return_index=True, return_inverse=True)
+            force = np.bincount(same.ravel(), force)
+            left = force > SLIGHT * force.max(initial=0)
+            which, face, force = which[first][left], face[first][left], force[left]
+        self.pulls = which, face, force
 
     def glide(self, P):
         """The Pull with the points at P: the nearest place on the same surface, face by face from the last one."""
-        some, faces = np.flatnonzero(self.size > 0), self.on.faces
-        for _ in range(STRIDES if len(some) else 0):
-            round_ = self.ring[self.face[some]]
-            at = np.repeat(P[self.points[some]], RING, axis=0)
+        (which, face, force), faces = self.pulls, self.on.faces
+        for _ in range(STRIDES if len(which) else 0):
+            round_ = self.ring[face]
+            at = np.repeat(P[self.points[which]], RING, axis=0)
             d = np.linalg.norm(meshops.on_triangles(at, P[faces[round_.ravel()]]) - at, axis=1).reshape(-1, RING)
-            here = np.where(round_ == self.face[some][:, None], d, np.inf).min(1)
+            here = np.where(round_ == face[:, None], d, np.inf).min(1)
             best = d.argmin(1)
-            nearer = np.flatnonzero(d[np.arange(len(some)), best] < here - 1e-9)
+            nearer = np.flatnonzero(d[np.arange(len(which)), best] < here - 1e-9)
             if not len(nearer):
                 break
-            self.face[some[nearer]] = round_[nearer, best[nearer]]
-        own = self.points[some]
-        pairs = np.concatenate([own[:, None], faces[self.face[some]]], axis=1)
-        return Pull(np.ascontiguousarray(pairs), self.size[some], self.least[some])
+            face[nearer] = round_[nearer, best[nearer]]
+        own = np.repeat(self.points[which][:, None], 4, axis=1)
+        return Pull(own, P[faces[face]], force, self.least[which])

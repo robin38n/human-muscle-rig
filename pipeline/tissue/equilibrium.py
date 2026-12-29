@@ -410,19 +410,26 @@ class System:
         P[self.soft_points :] = np.einsum("nij,nj->ni", own[:, :3, :3], self.rest[self.soft_points :]) + own[:, :3, 3]
         return P
 
-    def _looked(self, P):
-        """The points P, once it is found anew what lies before each of them (areolar)."""
+    def _looked(self, P, share=1.0):
+        """The points P, once it is found anew what lies before each of them, and draws it by `share` (areolar)."""
         if self.areolar is not None:
-            self.areolar.look(P)
+            self.areolar.look(P, share)
             self.drawn = self.areolar.glide(P)
         return P
 
-    def _drawn_anew(self, x, P, force):
-        """Whether the nodes at x are no longer at rest once what lies before each point is found anew."""
+    def _drawn_anew(self, x, P, force, share):
+        """Whether the nodes at x are no longer at rest once what lies before each point is found anew; then it draws
+        them by `share`."""
         if self.areolar is None:
             return False
+        before = self.areolar.pulls
         self._looked(P)
-        return self.residual(self.state(x, P, stiffness=False)) > force
+        if self.residual(self.state(x, P, stiffness=False)) <= force:
+            return False
+        if share < 1:
+            self.areolar.pulls = before
+            self._looked(P, share)
+        return True
 
     # ---- energy, forces and stiffness
 
@@ -457,7 +464,9 @@ class System:
             parts.append((pairs, E, g, H, touch.pressed(kind, P, pairs, *given, True, False)[2]))
         return [np.concatenate(q) for q in zip(*parts)]
 
-    def state(self, x, P, stiffness=True):
+    def state(self, x, P, stiffness=True, along=False):
+        """The State with the nodes at x and the points at P. `along`: its stiffness is asked for a way of the bones:
+        there neighbours go together, and what draws them does not hold them to where they are."""
         if stiffness and self.areolar is not None:  # a step is judged by the faces that its beginning is drawn to
             self.drawn = self.areolar.glide(P)
         energy, gradient, K, exact = cells.evaluate(self.cells, x, stiffness)
@@ -506,6 +515,7 @@ class System:
             sharp.append(self.firm)
         for one in self._layers:
             E, g, H = one.pressed(P, stiffness)
+            H = np.zeros_like(H) if along and one is self.drawn else H
             energy += E
             for i in range(3):
                 pushed[:, i] += np.bincount(one.pairs.ravel(), g[:, :, i].ravel(), len(P))
@@ -828,7 +838,7 @@ class System:
             last = float(np.abs(asked).max()) / self.length
             if residual <= force and move is not None and last <= move:
                 if self._blend == 0 or move > MOVE or (down := self._off_the_ridge(x, P, state)) is None:
-                    if looks and self._drawn_anew(x, P, force):
+                    if looks and self._drawn_anew(x, P, force, 1.0 if looks == LOOKS else 0.5):
                         looks -= 1
                         continue
                     return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
@@ -1163,7 +1173,7 @@ class System:
             if shut and self.cover(self.on.bare | closed):
                 state = None
             if state is None:
-                state = self._steadied(self.state(x, P))
+                state = self._steadied(self.state(x, P, along=True))
                 try:
                     self._factorized(state, x, P)
                 except fronts.NotPositive:
