@@ -122,9 +122,12 @@ def _lead(ways):
     return np.kron(L[:, 1:], np.eye(3))
 
 
-def barrier(kind, x, reach, weight, parallel_below, project=True):
-    """In NumPy: (energy (n,), gradient (n, 4, 3), stiffness (n, 12, 12)) of pairs with points x (n, 4, 3). With
-    `project` no stiffness has a negative eigenvalue, else it is the exact second derivative."""
+LED = np.kron(np.concatenate([-np.ones((3, 1)), np.eye(3)], axis=1), np.eye(3))  # (9, 12) four points to 1, 2, 3 by 0
+
+
+def squared(kind, x):
+    """The squared distance (n,) of pairs with points x (n, 4, 3), and its derivatives (n, 9) and (n, 9, 9) by the
+    points 1, 2, 3 with point 0 held (LED)."""
     n, which = len(x), case(kind, x)
     f, G, K = np.zeros(n), np.zeros((n, 9)), np.zeros((n, 9, 9))
     for number, (form, *ways) in enumerate(CASES[kind]):
@@ -132,6 +135,13 @@ def barrier(kind, x, reach, weight, parallel_below, project=True):
             f[on], g, H = _squared(form, *(x[on, to] - x[on, start] for to, start in ways))
             L = _lead(ways)
             G[on], K[on] = g @ L, L.T @ H @ L
+    return f, G, K
+
+
+def barrier(kind, x, reach, weight, parallel_below, project=True):
+    """In NumPy: (energy (n,), gradient (n, 4, 3), stiffness (n, 12, 12)) of pairs with points x (n, 4, 3). With
+    `project` no stiffness has a negative eigenvalue, else it is the exact second derivative."""
+    n, (f, G, K) = len(x), squared(kind, x)
     d = np.sqrt(f)
     z = d / reach
     on = z < 1
@@ -155,8 +165,7 @@ def barrier(kind, x, reach, weight, parallel_below, project=True):
     G, K = G * on[:, None], K * wide(on)
     if project:
         K = law.positive(K)
-    whole = np.kron(np.concatenate([-np.ones((3, 1)), np.eye(3)], axis=1), np.eye(3))  # the points to the differences
-    return np.where(on, part * B, 0.0), (G @ whole).reshape(n, 4, 3), whole.T @ K @ whole
+    return np.where(on, part * B, 0.0), (G @ LED).reshape(n, 4, 3), LED.T @ K @ LED
 
 
 def distance(kind, x):

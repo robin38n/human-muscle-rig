@@ -20,7 +20,7 @@ from scipy.spatial import cKDTree
 
 from .. import kept, parallel
 from ..paths import BUILD
-from . import anatomy, cage, cells, equilibrium, fibres, law, region, rest, wrap
+from . import anatomy, areolar, cage, cells, equilibrium, fibres, law, region, rest, wrap
 
 KEPT = BUILD / "tissue"
 VERSION = 5  # raised when the same region would come to rest in another form
@@ -73,6 +73,7 @@ def far(a, b):
 
 
 SHAPING = {  # the numbers that the form at rest depends on: the others only say how it is reached
+    areolar: ("PULL", "NEAR", "COMES", "FAR", "ASIDE", "LOOK", "RING", "STRIDES"),
     cage: ("FINE", "LEAST"),
     cells: ("SPARE", "TOE", "FLAT"),
     equilibrium: ("FORCE", "MOVE", "STILL", "BOND", "RIM", "HOLD", "CONTACT", "WHOLE", "DRAWN", "HARDER", "HARDEST",

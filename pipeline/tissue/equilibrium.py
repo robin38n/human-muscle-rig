@@ -71,6 +71,7 @@ CREEPS, PATIENCE, ROUND, ENOUGH = 1 / 32, 6, 0.008, 12
 STEADY = 1.0  # times the matrix's shear stiffness that flesh which gives has on the way (System._steadied)
 STRIDE = 0.004  # metres that a node goes at most in one Newton step
 IDLE = 12  # steps one after the other that take next to nothing off the energy, after which a place is given up
+LOOKS = 8  # times at most that a place at rest is looked over for what draws its neighbours now, and goes on from there
 CORRECTIONS, BETTER = 6, 0.6  # moves by the same factor after a step, and what they have to bring the forces down to
 FURTHEST = 3.0  # times the move of a step that it may become longer by these
 FINE = 1 / 256  # share of the longest step below which none is tried before it
@@ -280,6 +281,8 @@ class State:
 
 class System:
     epimysium = None  # what flesh that gives has against being creased (sheet.Epimysium)
+    areolar = None  # what lies between neighbours (areolar.Areolar)
+    drawn = None  # and how it draws them now (areolar.Pull)
     out = None  # what is on its way out of a bone (expel.Out)
     through = 0  # how often something passes through an open face of one, away from its closed ones
     met = None  # and what passes through its faces that are asked for again (measure.crossings)
@@ -407,6 +410,20 @@ class System:
         P[self.soft_points :] = np.einsum("nij,nj->ni", own[:, :3, :3], self.rest[self.soft_points :]) + own[:, :3, 3]
         return P
 
+    def _looked(self, P):
+        """The points P, once it is found anew what lies before each of them (areolar)."""
+        if self.areolar is not None:
+            self.areolar.look(P)
+            self.drawn = self.areolar.glide(P)
+        return P
+
+    def _drawn_anew(self, x, P, force):
+        """Whether the nodes at x are no longer at rest once what lies before each point is found anew."""
+        if self.areolar is None:
+            return False
+        self._looked(P)
+        return self.residual(self.state(x, P, stiffness=False)) > force
+
     # ---- energy, forces and stiffness
 
     def _pairs(self, P):
@@ -441,6 +458,8 @@ class System:
         return [np.concatenate(q) for q in zip(*parts)]
 
     def state(self, x, P, stiffness=True):
+        if stiffness and self.areolar is not None:  # a step is judged by the faces that its beginning is drawn to
+            self.drawn = self.areolar.glide(P)
         energy, gradient, K, exact = cells.evaluate(self.cells, x, stiffness)
         if not np.isfinite(energy):
             return State(np.inf, None, None, None)
@@ -498,7 +517,7 @@ class System:
     @property
     def _layers(self):
         """What holds four points at a time beside the contact."""
-        return [one for one in (self.epimysium, self.out) if one is not None]
+        return [one for one in (self.epimysium, self.out, self.drawn) if one is not None]
 
     def _product(self, state, d, D):
         """The stiffness times a move d of the nodes and D of the points: the forces it asks for on the nodes."""
@@ -779,7 +798,7 @@ class System:
     def settle(self, x, T, at=0.0, most=AFTER, force=FORCE, move=MOVE, load=None):
         """(x, Report) at rest with the bones where they are; without a last `move` asked for only as far as the forces
         say, the volumes held as on the way. `load` (as of `follow`) is asked before every step."""
-        P = self.points(x, T)
+        P = self._looked(self.points(x, T))
         if move is None:
             if self.pressures is None:
                 self._hold(self._held_at(x, P))
@@ -794,7 +813,7 @@ class System:
     def _come(self, x, T, at, most, force, move, load=None):
         """`settle` with the volumes held as they are."""
         begin, P = time.perf_counter(), self.points(x, T)
-        last, idle = np.inf, 0
+        last, idle, looks = np.inf, 0, LOOKS
         for n in range(most):
             # what the tissue's own form decides goes along with it, step by step: at rest both are
             if load is not None and (made := load(x, at, STILL)) is not None:
@@ -809,6 +828,9 @@ class System:
             last = float(np.abs(asked).max()) / self.length
             if residual <= force and move is not None and last <= move:
                 if self._blend == 0 or move > MOVE or (down := self._off_the_ridge(x, P, state)) is None:
+                    if looks and self._drawn_anew(x, P, force):
+                        looks -= 1
+                        continue
                     return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
                 x, P = down
                 continue
@@ -959,7 +981,8 @@ class System:
         q.on = touch.Surfaces(faces, edges, of(s.body), held, of(s.tied), of(s.reach), of(s.area),
                               s.edge_area[chosen[1]], s.length[chosen[1]], None, s.bare[chosen[0]])  # fmt: skip
         q.bonds, q.firm = np.ascontiguousarray(point[self.bonds[bonds]]), self.firm[bonds]
-        q.out, q.epimysium = (one and one.part(goes, point) for one in (self.out, self.epimysium))
+        layers = self.out, self.epimysium, self.drawn
+        q.out, q.epimysium, q.drawn = (one and one.part(goes, point) for one in layers)
         q.shells = [(0, replace(
             shell, faces=np.ascontiguousarray(point[first + shell.faces[f]]), inverse=shell.inverse[f],
             volume=shell.volume[f], hinges=np.ascontiguousarray(point[first + shell.hinges[h]]), angle=shell.angle[h],
@@ -1126,7 +1149,7 @@ class System:
             nothing = State(np.inf, None, None, None)
             yield s, x, self.report(x, P, nothing, s, False, why, 0, np.nan, np.nan, time.perf_counter())
             return
-        self._hold(self._held_at(x, P))
+        self._hold(self._held_at(x, self._looked(P)))
         # how often a shorter way was tried from here, and how often it has been eased (EASES); one more for rest
         state, tries, eased, trail, soothed, stuck = None, 0, EASES + 1, [], np.inf, (np.inf, 0)
         while ends:
@@ -1454,7 +1477,7 @@ class System:
         self.on.tied[:], self.given, self.matrix, self._last = self._tied, [], None, (None, None)
         self._order, self._least = None, np.inf  # or a worker's way would hang on the one it took before
         self._blend, self.on.bare = len(BLENDS) - 1, np.zeros(len(self.on.faces), bool)
-        self.out, self.through, self.by, self.tight = None, 0, (), (None, None)
+        self.out, self.through, self.by, self.tight, self.drawn = None, 0, (), (None, None), None
         self.let_go(list(given))
 
     def _is_face(self, points):
@@ -1464,7 +1487,7 @@ class System:
 
     def reactions(self, x, T):
         """{bone: (force (3,), moment (3,) about the middle of its points)} by which the tissue pulls and presses it."""
-        P = self.points(x, T)
+        P = self._looked(self.points(x, T))
         state, out = self.state(x, P, stiffness=False), {}
         for k, bone in enumerate(self.bones):
             points = np.flatnonzero(self.bone_of == k)

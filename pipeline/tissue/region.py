@@ -15,7 +15,7 @@ from scipy.spatial import cKDTree
 
 from .. import catalog, meshops, pose, stretch
 from ..forms import spec_of
-from . import anatomy, cage, cells, equilibrium, fibres, law, measure, sheet, touch, wrap
+from . import anatomy, areolar, cage, cells, equilibrium, fibres, law, measure, sheet, touch, wrap
 
 SIDE = 0.008  # metres, cubes of the cages
 # Pa and ratios to it; technical choices, none of them measured on this figure
@@ -746,6 +746,10 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
     system.yields[: system.soft_points] = given[system.cell[: system.soft_points]] < 1
     flesh = F[body[F[:, 0]] < len(names)]
     system.epimysium = sheet.Epimysium.of(system.rest, flesh, system.yields, THICK, FASCIA * MU)
+    drawn = ~system.yields  # what is fixed to a bone, or given no room, is not drawn to what lies beside it
+    drawn[system.bonds[:, 0]] = False
+    others = [k for k in range(len(every)) if not len(names) <= k < len(softs_)]  # the sleeves are no neighbours
+    system.areolar = areolar.Areolar(system.on, system.rest, len(names), others, drawn)
     log(f"{system.n} nodes, {int((system.cells.volume > 0).sum())} tetrahedra, {len(glue)} nodes joined, "
         f"{len(system.bonds)} points bound to bones, {system.start[-1]} points on the surfaces")  # fmt: skip
     still = system.state(system.X, system.points(system.X, np.tile(np.eye(4), (len(hard), 1, 1))), stiffness=False)
