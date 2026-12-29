@@ -8,7 +8,6 @@ from .. import forms, lattice, meshops, pose
 from ..paths import DIST
 from . import files
 
-VOLUME = 0.02  # of a muscle's volume at rest that a pose may add or take (specification 4.1)
 # of a shape, that the GLB's keys may be off its joints' rotations: thrice what reduce.py lets one leave out, as the
 # rotations are read back between keys too
 STEP = 0.006
@@ -75,7 +74,7 @@ def check_tissue(m):
             if most > forms.MEANT or largest > forms.LARGEST:
                 kind = " kept back" if held else ""
                 problems.append(f"{region}{kind}: {most * 1e3:.2f}/{largest * 1e3:.1f} mm at {at}")
-        if volume[0] > VOLUME:
+        if volume[0] > forms.VOLUME:
             problems.append(f"{region}: volume {volume[0] * 100:.1f} % off, {volume[1]}")
         most, largest = (max(w[k] for w in worst.values()) * 1e3 for k in (0, 1))
         told.append(f"{region}: {len(places)} poses, 95 % within {most:.2f} mm, all within {largest:.1f} mm, volumes "

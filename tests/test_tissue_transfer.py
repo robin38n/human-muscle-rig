@@ -73,6 +73,25 @@ def test_shapes_make_up_for_what_the_weights_leave():
         assert np.linalg.norm(transfer.skinned(X, W, s.matrices, np.tensordot(own, D, 1)) - s.Y, axis=1).max() < 1e-5
 
 
+def test_a_point_keeps_only_the_shapes_it_cannot_do_without():
+    """Half of the points need one of three shapes and the other half another; all hardly need the third."""
+    rng = np.random.default_rng(5)
+    X, W = rng.uniform(-0.05, 0.05, (40, 3)), np.tile([[1.0, 0.0]], (40, 1))
+    D = (
+        rng.normal(0, 0.01, (3, 40, 3))
+        * np.stack([np.arange(40) < 20, np.arange(40) >= 20, np.full(40, 0.005)])[..., None]
+    )
+    c, still = rng.uniform(-1, 1, (12, 3)), np.tile(np.eye(4), (2, 1, 1))
+    samples = [transfer.Sample(still, X + np.tensordot(take, D, 1)) for take in c]
+    left = transfer.thinned(X, W, samples, D, c, 0.0002)
+    assert np.array_equal(
+        np.abs(left).max(2) > 0, np.stack([np.arange(40) < 20, np.arange(40) >= 20, np.zeros(40, bool)])
+    )
+    off = np.linalg.norm(np.tensordot(c, left - D, 1), axis=2)
+    assert np.sqrt((off**2).mean(0)).max() <= 0.0002
+    assert np.allclose(transfer.thinned(X, W, samples, D, c, 0.0), D, atol=1e-5)
+
+
 def test_a_shape_turns_with_the_joint_that_carries_its_point():
     """A millimetre on a point of a joint turned by 90 degrees, taken by 0, a half and all (specification 4.4)."""
     X, W, d = np.array([[0.02, 0.1, 0.02]]), np.array([[0.0, 1.0]]), np.array([[0.0, 0.0, 0.001]])

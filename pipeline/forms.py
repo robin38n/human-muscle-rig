@@ -29,6 +29,7 @@ FITTED = RIG / "tissue"  # what pipeline/tissue/fit.py worked out, a file for ea
 # metres that a model may be off the tissue it was fitted to, 95 % of the surface and all of it (specification 4.1), and
 # the steps that the tissue's own positions are kept in
 MEANT, LARGEST, STEP = 0.001, 0.003, 5e-5
+VOLUME = 0.02  # of a muscle's volume at rest that a pose may add or take (specification 4.1)
 LIMBS = {"arm": ("arm", "shoulder"), "leg": ("leg", "hip")}  # the parts the figure's files hold apart: {limb: regions}
 # width of a pose's influence, where the furthest of the poses is about 1 away: with 0.35 what lies between them was off
 # by half as much again with the knee at 50 and the foot at -45 degrees, and between 0.05 and 0.2 it made no difference

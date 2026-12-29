@@ -142,12 +142,18 @@ def skinned(X, W, matrices, moved=None):
     return np.einsum("nj,jik,nk->ni", W, matrices[:, :3], at, optimize=True)
 
 
+def _asked(X, W, samples):
+    """What the skinning with weights W (n, j) leaves of the samples, for moves in the rest pose: (R'R (s, n, 3, 3) and
+    R'l (s, n, 3)) of each point's blended turns R and what is left l."""
+    R = np.stack([np.einsum("nj,jik->nik", W, s.matrices[:, :3, :3]) for s in samples])  # (s, n, 3, 3)
+    left = np.stack([s.Y - skinned(X, W, s.matrices) for s in samples])
+    return np.einsum("snki,snkj->snij", R, R), np.einsum("snki,snk->sni", R, left)
+
+
 def fit_shapes(X, W, samples, count, area, tiny=1e-4, rounds=12):
     """(shapes (k, n, 3), how much of each the samples take (s, k)): moves of the points in the rest pose that make up,
     before the skinning, for most of what it leaves of the samples. `area`: what each point counts."""
-    R = np.stack([np.einsum("nj,jik->nik", W, s.matrices[:, :3, :3]) for s in samples])  # (s, n, 3, 3)
-    left = np.stack([s.Y - skinned(X, W, s.matrices) for s in samples])
-    RR, Rl = np.einsum("snki,snkj->snij", R, R), np.einsum("snki,snk->sni", R, left)
+    RR, Rl = _asked(X, W, samples)
     first = np.linalg.solve(RR + tiny * np.eye(3), Rl[..., None])[..., 0]  # what each sample by itself would ask for
     root = np.sqrt(area / area.sum())[None, :, None]
     u, size, _ = np.linalg.svd((first * root).reshape(len(samples), -1), full_matrices=False)
@@ -155,16 +161,41 @@ def fit_shapes(X, W, samples, count, area, tiny=1e-4, rounds=12):
     D = np.zeros((c.shape[1], len(X), 3))
     for _ in range(rounds):
         c /= np.maximum(np.abs(c).max(0), 1e-300)
-        A = np.einsum("sk,sl,snij->nkilj", c, c, RR, optimize=True).reshape(len(X), 3 * c.shape[1], -1)
-        b = np.einsum("sk,sni->nki", c, Rl).reshape(len(X), -1)
-        D = (
-            np.linalg.solve(A + tiny * np.eye(A.shape[1]), b[..., None])[..., 0]
-            .reshape(len(X), -1, 3)
-            .transpose(1, 0, 2)
-        )
+        D = np.linalg.solve(*_of_points(RR, Rl, c, tiny))[..., 0].reshape(len(X), -1, 3).transpose(1, 0, 2)
         G = np.einsum("kni,snij,lnj,n->skl", D, RR, D, area, optimize=True)
         h = np.einsum("kni,sni,n->sk", D, Rl, area, optimize=True)
         scale = np.trace(G.mean(0)) / max(G.shape[1], 1)
         c = np.linalg.solve(G + 1e-9 * scale * np.eye(G.shape[1]), h[..., None])[..., 0]
     size = np.maximum(np.abs(c).max(0), 1e-300)
     return D * size[:, None, None], c / size
+
+
+def _of_points(RR, Rl, c, tiny):
+    """(A (n, 3k, 3k), b (n, 3k, 1)) of the shapes that the shares c (s, k) ask of each point: A D = b."""
+    A = np.einsum("sk,sl,snij->nkilj", c, c, RR, optimize=True).reshape(RR.shape[1], 3 * c.shape[1], -1)
+    b = np.einsum("sk,sni->nki", c, Rl).reshape(RR.shape[1], -1, 1)
+    return A + tiny * np.eye(A.shape[1]), b
+
+
+def thinned(X, W, samples, D, c, spare, tiny=1e-4):
+    """The shapes D (k, n, 3) without those that a point can do without: the one that counts least goes first and the
+    others take over from it, as long as the point comes to lie no more than `spare` metres further off, in the root
+    mean square over the samples. A file holds only what moves a point."""
+    A, b = _of_points(*_asked(X, W, samples), c, tiny)
+    k, eye = len(D), np.eye(3 * len(D))
+    has, going, spent, out = np.ones((len(X), k), bool), np.arange(len(X)), np.zeros(len(X)), D.copy()
+    while len(going):
+        own = np.repeat(has[going], 3, axis=1)[..., None]
+        back = np.linalg.inv(np.where(own & own.swapaxes(1, 2), A[going], eye))
+        x = (back @ np.where(own, b[going], 0.0))[..., 0].reshape(len(going), k, 3)
+        out[:, going] = x.transpose(1, 0, 2)
+        blocks = np.stack([back[:, 3 * i : 3 * i + 3, 3 * i : 3 * i + 3] for i in range(k)], axis=1)
+        costs = np.einsum("nki,nki->nk", x, np.linalg.solve(blocks, x[..., None])[..., 0])
+        costs[~has[going]] = np.inf
+        least = costs.argmin(1)
+        cost = costs[np.arange(len(going)), least]
+        can = spent[going] + cost <= len(samples) * spare**2
+        going, least = going[can], least[can]
+        spent[going] += cost[can]
+        has[going, least] = False
+    return out

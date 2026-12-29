@@ -15,6 +15,10 @@ from . import anatomy, region, rest, solve, transfer
 
 MEANT, LARGEST = forms.MEANT, forms.LARGEST
 SHAPES = 16  # of a region at most
+ENOUGH = 0.5  # share of the limits that the poses fitted to may take: the rest is left to what lies between them
+# metres, in the root mean square over these poses, that a point may lie further off for a shape less of its own: of the
+# knee's moves 27 in 100 are not needed for that, and the files hold each
+SPARE = 0.0002
 # metres by which a shape has to move a point to be told of it: of an arm's points a third moved less, of a leg's 13 %
 LITTLE = 5e-5
 FADES = 12  # rounds of evening out with the neighbouring points over which a wall's hold on its weights ends
@@ -107,16 +111,24 @@ def _wall(half, m, n, regions):
 
 
 def _shapes(t, X, W, faces, area):
-    """(shapes (k, n, 3), how much of each the fitted places take): as few as do for `MEANT` and `LARGEST`."""
+    """(shapes (k, n, 3), how much of each the fitted places take): as few as do for `ENOUGH` of what the surface and
+    the volume of each muscle may be off."""
     samples = [transfer.Sample(t.matrices[k], t.Y[k]) for k in t.some]
     still = [t.at[n].start + p for n in t.names for p in t.fixed[n]]
-    for count in range(1, SHAPES + 1):
+    whole = np.array([meshops.volume(X, F) for F in faces])
+
+    def near(sample, take):
+        P = transfer.skinned(X, W, sample.matrices, np.tensordot(take, D, 1))
+        off, most = forms.between(sample.Y, P, faces, area)
+        volume = np.abs(np.array([meshops.volume(P, F) for F in faces]) / whole - 1).max()
+        return off <= ENOUGH * MEANT and most <= ENOUGH * LARGEST and volume <= ENOUGH * forms.VOLUME
+
+    for count in range(1, min(SHAPES, len(samples)) + 1):
         D, c = transfer.fit_shapes(X, W, samples, count, area)
+        D = transfer.thinned(X, W, samples, D, c, SPARE)
         D[:, still] = 0.0
         D[np.linalg.norm(D, axis=2) < LITTLE] = 0.0
-        found = [forms.between(s.Y, transfer.skinned(X, W, s.matrices, np.tensordot(take, D, 1)), faces, area)
-                 for s, take in zip(samples, c)]  # fmt: skip
-        if all(p <= MEANT and most <= LARGEST for p, most in found) or count >= len(samples):
+        if all(near(sample, take) for sample, take in zip(samples, c)):
             break
     return D, c
 
