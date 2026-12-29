@@ -159,7 +159,7 @@ def _shapes(shapes):
             "id": form.id,
             "names": form.names,
             "joints": form.joints,
-            "width": form.width,
+            "width": form.width.tolist(),
             # Neighbouring poses can have large factors of opposite sign. Rounding their rotations spoils the sum.
             "scale": form.scale.tolist(),
             "poses": form.poses.tolist(),

@@ -35,7 +35,7 @@
     },
     "layers": {"description": "The parts of the figure's files, in the order of `index`. Its `shell` is the smooth head. What has `shapes` is a part of its own, shown `with` its layer.", "type": "array", "items": {"$ref": "#/$defs/layer"}},
     "shapes": {
-      "description": "Shapes that go with the skin weights: moves of a part's points in the rest pose, before the skinning (glTF morph targets, USD blend shapes), and how much of each a pose takes. The clips in the files have it in step; for a pose an app sets itself, for each entry c = offset + the sum over `poses` r of factors[r] * sqrt(width^2 + the sum over `joints` j of scale[j] * (1 - dot(q[j], poses[r][j])^2)), with q[j] the joint's local rotation as a unit quaternion x, y, z, w. An app that leaves them out shows the figure as the weights alone pose it (docs/integration/shapes.md).",
+      "description": "Shapes that go with the skin weights: moves of a part's points in the rest pose, before the skinning (glTF morph targets, USD blend shapes), and how much of each a pose takes. The clips in the files have it in step; for a pose an app sets itself, for each entry c = offset + the sum over `poses` r of factors[r] * the sum over m of sqrt(width[m]^2 + the sum over `joints` j of scale[m][j] * (1 - dot(q[j], poses[r][j])^2)), with q[j] the joint's local rotation as a unit quaternion x, y, z, w. An app that leaves them out shows the figure as the weights alone pose it (docs/integration/shapes.md).",
       "type": "array", "minItems": 1,
       "items": {
         "type": "object", "additionalProperties": false,
@@ -44,8 +44,8 @@
           "id": {"description": "A region of the body and its side.", "$ref": "#/$defs/id"},
           "names": {"description": "Its shapes, by their names in the files.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
           "joints": {"description": "The joints whose local rotations drive it.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
-          "width": {"type": "number", "exclusiveMinimum": 0},
-          "scale": {"description": "One for each joint; below 0 for one that turns about a single axis in all of the poses and about others besides.", "type": "array", "items": {"type": "number"}},
+          "width": {"description": "One for each measure m of how far two poses are apart: by each joint alone and, where there are several, by all together.", "type": "array", "minItems": 1, "items": {"type": "number", "exclusiveMinimum": 0}},
+          "scale": {"description": "For each measure one for each joint; below 0 for one that turns about a single axis in all of the poses and about others besides.", "type": "array", "minItems": 1, "items": {"type": "array", "minItems": 1, "items": {"type": "number"}}},
           "poses": {"description": "Rotations of its joints in the poses the shapes were made from, the rest pose first.", "type": "array", "minItems": 1, "items": {"type": "array", "items": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number"}}}},
           "offset": {"description": "One for each shape.", "type": "array", "items": {"type": "number"}},
           "factors": {"description": "For each pose one for each shape.", "type": "array", "items": {"type": "array", "items": {"type": "number"}}}

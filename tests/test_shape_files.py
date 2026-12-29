@@ -112,8 +112,8 @@ def worst(a, b):
 def peaks(form):
     # For hinge joints the stored poses include an extra half turn. The distances *between* them are unchanged.
     near = np.einsum("aji,bji->abj", form.poses, form.poses)
-    width2 = form.width**2 + form.scale[form.scale < 0].sum()
-    kernel = np.sqrt((1 - near**2) @ np.abs(form.scale) + width2)
+    width2 = form.width**2 + np.minimum(form.scale, 0).sum(1)
+    kernel = np.sqrt((1 - near**2) @ np.abs(form.scale).T + width2).sum(-1)
     return np.abs(kernel @ form.factors + form.offset).max(0)
 
 
@@ -124,8 +124,8 @@ def driver(layer, meta):
     for form in layer.drive.forms:
         entry = by_id[form.id]
         assert entry["names"] == form.names and entry["joints"] == form.joints
-        arrays = {key: np.array(entry[key]) for key in ("scale", "poses", "offset", "factors")}
-        found.append(dataclasses.replace(form, width=entry["width"], **arrays))
+        arrays = {key: np.array(entry[key]) for key in ("scale", "width", "poses", "offset", "factors")}
+        found.append(dataclasses.replace(form, **arrays))
     return forms.Forms(found)
 
 

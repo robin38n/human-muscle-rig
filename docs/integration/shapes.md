@@ -16,9 +16,10 @@ The two sides can share the points and moves of a limb. Add the moves and turns 
 
 `shapes[]` at the top of the metadata has an entry for each region and side: `names` of its shapes, the `joints` that drive it, and the numbers of a smooth function of those joints' local rotations alone. It is 0 in the rest pose. For each shape k
 
-    c[k] = offset[k] + sum over the poses r of factors[r][k] * sqrt(width² + sum over the joints j of scale[j] * (1 - dot(q[j], poses[r][j])²))
+    c[k] = offset[k] + sum over the poses r of factors[r][k] * d[r]
+    d[r] = sum over m of sqrt(width[m]² + sum over the joints j of scale[m][j] * (1 - dot(q[j], poses[r][j])²))
 
-with `q[j]` the joint's local rotation as a unit quaternion x, y, z, w. `q` and `-q` give the same. The left side has an entry of its own. Work in double precision until the sum is complete. A shape may take less than 0 or more than 1. Do not clamp it.
+with `q[j]` the joint's local rotation as a unit quaternion x, y, z, w. `d` says how far the pose is from pose r, measured by each joint alone and, where there are two, by both. `q` and `-q` give the same. The left side has an entry of its own. Work in double precision until the sum is complete. A shape may take less than 0 or more than 1. Do not clamp it.
 
 Use the result directly in USD. In a GLB multiply it by the mesh's `extras.shapeScale` (1 if absent, `userData.shapeScale` in three.js). Only do this for a pose you set yourself. The weights keyed in a clip already include it.
 
@@ -27,9 +28,13 @@ function shares(shape, rotationOf) {                              // rotationOf(
   const q = shape.joints.map(rotationOf);
   const out = [...shape.offset];
   shape.poses.forEach((pose, r) => {
-    let far = shape.width ** 2;
-    pose.forEach((p, j) => (far += shape.scale[j] * (1 - p.reduce((sum, v, i) => sum + v * q[j][i], 0) ** 2)));
-    out.forEach((_, k) => (out[k] += shape.factors[r][k] * Math.sqrt(far)));
+    const turned = pose.map((p, j) => 1 - p.reduce((sum, v, i) => sum + v * q[j][i], 0) ** 2);
+    let d = 0;
+    shape.scale.forEach((scale, m) => {
+      const far = turned.reduce((sum, t, j) => sum + scale[j] * t, shape.width[m] ** 2);
+      d += Math.sqrt(Math.max(far, 0));
+    });
+    out.forEach((_, k) => (out[k] += shape.factors[r][k] * d));
   });
   return out;
 }

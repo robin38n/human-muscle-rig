@@ -29,8 +29,10 @@ export interface Shape {
   id: string;
   names: string[];
   joints: string[];
-  width: number;
-  scale: number[];
+  /** For each measure of how far two poses are apart: by each joint alone, and by all where there are several. */
+  width: number[];
+  /** For each measure one for each joint. */
+  scale: number[][];
   /** Local rotations of its joints in the poses the shapes were made from. */
   poses: Quat[][];
   offset: number[];

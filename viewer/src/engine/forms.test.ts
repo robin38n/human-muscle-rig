@@ -10,8 +10,8 @@ const shape: Shape = {
   id: "arm_r",
   names: ["arm_r_1"],
   joints: ["lower_r"],
-  width: 0.5,
-  scale: [1],
+  width: [0.5],
+  scale: [[1]],
   poses: [[about(0)], [about(180)]] as Shape["poses"],
   offset: [0.25],
   factors: [[-1], [0.5]],
@@ -51,6 +51,25 @@ describe("shapes", () => {
       expect(sharesOf(shape, [about(a)])[0]).toBeCloseTo(wanted(a), 12);
       expect(sharesOf(shape, [about(a).map((v) => -v)])[0]).toBeCloseTo(wanted(a), 12);
     }
+  });
+
+  it("measure how far a pose is by each joint alone and by both", () => {
+    const two: Shape = {
+      ...shape,
+      joints: ["upper_r", "lower_r"],
+      width: [0.4, 0.1, 0.2],
+      scale: [
+        [1, 0],
+        [0, 0.5],
+        [0.25, 0.25],
+      ],
+      poses: [[about(0), about(0)]] as Shape["poses"],
+      factors: [[2]],
+    };
+    const far = (a: number) => Math.sin((a * Math.PI) / 360) ** 2;
+    const [a, b] = [far(100), far(40)];
+    const wanted = Math.sqrt(0.16 + a) + Math.sqrt(0.01 + 0.5 * b) + Math.sqrt(0.04 + 0.25 * (a + b));
+    expect(sharesOf(two, [about(100), about(40)])[0]).toBeCloseTo(0.25 + 2 * wanted, 12);
   });
 
   it("move their vertices with the bones as they stand, and only those", () => {

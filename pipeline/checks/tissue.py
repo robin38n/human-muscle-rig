@@ -26,9 +26,9 @@ def check_shapes_in_step():
         asked = {}
         for form in meta["shapes"]:
             q = rotations[:, [named.index(joint) for joint in form["joints"]]]
-            own = {key: np.array(form[key]) for key in ("poses", "scale", "offset", "factors")}
-            far = (1 - np.einsum("fji,rji->frj", q, own["poses"]) ** 2) @ own["scale"]
-            taken = np.sqrt(far + form["width"] ** 2) @ own["factors"] + own["offset"]
+            own = {key: np.array(form[key]) for key in ("poses", "scale", "width", "offset", "factors")}
+            far = (1 - np.einsum("fji,rji->frj", q, own["poses"]) ** 2) @ own["scale"].T + own["width"] ** 2
+            taken = np.sqrt(np.maximum(far, 0)).sum(-1) @ own["factors"] + own["offset"]
             asked |= dict(zip(form["names"], taken.T))
         frames += len(rotations)
         for part, names in parts.items():

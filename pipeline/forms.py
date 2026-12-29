@@ -3,18 +3,19 @@ what weights alone cannot do in a deep bend, and how much of each a pose takes.
 
 The shapes of a region belong to one side of the body and are driven by the turns of its few joints alone:
 
-    c(q) = offset + sum over the poses r of factors_r sqrt(width^2 + d_r(q)),
-    d_r(q) = sum over the joints j of scale_j (1 - <q_j, q_rj>^2)
+    c(q) = offset + sum over the poses r of factors_r d_r(q),
+    d_r(q) = sum over the measures m of sqrt(width_m^2 + sum over the joints j of scale_mj (1 - <q_j, q_rj>^2))
 
-with q the joints' local rotations as unit quaternions and q_r those of the poses the shapes were made from. It is
-smooth, the same for q and -q, 0 at rest and exact in those poses. 1 - <q, q_r>^2 is the squared sine of half the angle
-between two turns, so it is bounded, and nothing runs off beyond the poses. An app needs no angles, only the rotations
-it sets itself.
+with q the joints' local rotations as unit quaternions and q_r those of the poses the shapes were made from. How far
+two poses are apart, d, is measured by each joint alone and, where there are several, by all together. It is smooth, the
+same for q and -q, 0 at rest and exact in those poses. 1 - <q, q_r>^2 is the squared sine of half the angle between two
+turns, so it is bounded, and nothing runs off beyond the poses. An app needs no angles, only the rotations it sets
+itself.
 
-A joint may have a scale_j below 0. That is for one which turns about a single axis in all of the poses and about others
+A joint may have scales below 0. That is for one which turns about a single axis in all of the poses and about others
 besides, as the knee about the shin's length and the foot to its side. Its q_r are then those of the poses with half a
-turn more about that axis, and width^2 is larger by |scale_j|: the two add up to |scale_j| <q, q_r>^2, which for a turn
-about the axis is what it would have been, and a turn of which no pose says anything takes next to nothing from the
+turn more about that axis, and width_m^2 is larger by |scale_mj|: the two add up to |scale_mj| <q, q_r>^2, which for a
+turn about the axis is what it would have been, and a turn of which no pose says anything takes next to nothing from the
 shapes. With the knee at 90 degrees and turned by 20 it had moved points by 2.8 mm (95 %), and by 0.5 now.
 """
 
@@ -26,19 +27,20 @@ from . import meshops
 from .paths import BODY, RIG
 
 FITTED = RIG / "tissue"  # what pipeline/tissue/fit.py worked out, a file for each body
-VERSION = 2  # of what it writes, raised when that is told in another way
+VERSION = 3  # of what it writes, raised when that is told in another way
 # metres that a model may be off the tissue it was fitted to, 95 % of the surface and all of it (specification 4.1), and
 # the steps that the tissue's own positions are kept in
 MEANT, LARGEST, STEP = 0.001, 0.003, 5e-5
 VOLUME = 0.02  # of a muscle's volume at rest that a pose may add or take (specification 4.1)
 LIMBS = {"arm": ("arm", "shoulder"), "leg": ("leg", "hip")}  # the parts the figure's files hold apart: {limb: regions}
-# width of a pose's influence, where the furthest of the poses is about 1 away: with 0.35 what lies between them was off
-# by half as much again with the knee at 50 and the foot at -45 degrees, and between 0.05 and 0.2 it made no difference
-WIDTH = 0.15
-# how much a turn of the second joint of a region counts beside one of the first: most muscles of an arm hardly heed
-# that of the forearm, and those of a thigh none of the foot. Counted alike, what they do with the knee at 120 degrees
-# was told of them at 130 with the foot down, and semimembranosus lay 17 mm off
-FURTHER = 0.1
+# width of a pose's influence, where the furthest of the poses is 1 away: with three times as much what lies between the
+# poses of a knee was told half as badly again
+WIDTH = 0.05
+# what each further joint of a region by itself, and all of them together, count beside the first by itself: most
+# muscles of an arm hardly heed the forearm's own turn, and those of a thigh none of the foot. With both joints as one
+# distance they were told of the knee at 120 degrees what they do at 130 with the foot down: each pose left out in turn
+# and told by the others, 95 % of the surface lay 1.5 mm off up to 95 degrees and 4.5 beyond, with this 0.9 and 2.7
+BESIDE = 0.1
 
 
 @dataclass
@@ -48,10 +50,10 @@ class Form:
     index: np.ndarray  # (j,) their numbers in the skeleton
     parents: np.ndarray  # (j,) and those of their parents
     poses: np.ndarray  # (r, j, 4) their local rotations (x, y, z, w) in the poses it was made from, the rest pose first
-    scale: np.ndarray  # (j,) below 0 for a joint that turns about one axis in all of them
+    scale: np.ndarray  # (m, j) of each measure; below 0 for a joint that turns about one axis in all of them
     offset: np.ndarray  # (k,)
     factors: np.ndarray  # (r, k)
-    width: float = WIDTH
+    width: np.ndarray  # (m,)
 
     @property
     def names(self):
@@ -64,21 +66,25 @@ class Form:
     @staticmethod
     def _kernel(turns, poses, scale, width):
         near = np.einsum("...ji,rji->...rj", np.asarray(turns, float), poses)
-        return np.sqrt(np.maximum((1 - near**2) @ scale + width**2, 0))
+        return np.sqrt(np.maximum((1 - near**2) @ scale.T + width**2, 0)).sum(-1)
 
     @classmethod
     def of(cls, name, skeleton, joints, poses, wanted, width=WIDTH, axes=None):
-        """The form that takes `wanted` (r, k) in the poses (r, j, 4), the first of which is the rest pose, with 0. What
-        the first joint turns between two poses counts in full, and what each other does by FURTHER. `axes`: {joint:
-        (3,)} of those that turn about one axis in all of them and about others besides."""
+        """The form that takes `wanted` (r, k) in the poses (r, j, 4), the first of which is the rest pose, with 0. The
+        first joint by itself counts most of how far two poses are apart, the others and all together by BESIDE each.
+        `axes`: {joint: (3,)} of those that turn about one axis in all of them and about others besides."""
         turns = np.asarray(poses, float)
         poses, joints, far = turns.copy(), list(joints), 1 - np.einsum("rji,sji->rsj", turns, turns) ** 2
-        scale = np.where(np.arange(len(joints)) > 0, FURTHER, 1.0) / np.maximum(far.max((0, 1)), 1e-6)
+        measures = np.eye(len(joints)) if len(joints) == 1 else np.vstack([np.eye(len(joints)), np.ones(len(joints))])
+        counts = np.full(len(measures), BESIDE)
+        counts[0] = 1 - counts[1:].sum()
+        scale = counts[:, None] ** 2 * measures / np.maximum(far.max((0, 1)), 1e-6)  # drawn into the roots
+        width = counts * width
         for joint, axis in (axes or {}).items():
             j, n = joints.index(joint), np.asarray(axis, float) / np.linalg.norm(axis)
             v, w = turns[:, j, :3], turns[:, j, 3:]
             poses[:, j] = np.append(w * n + np.cross(v, n), -(v @ n)[:, None], axis=1)  # half a turn more
-            width, scale[j] = float(np.sqrt(width**2 + scale[j])), -scale[j]
+            width, scale[:, j] = np.sqrt(width**2 + scale[:, j]), -scale[:, j]
         index = np.array([skeleton.index(joint) for joint in joints])
         n = len(poses)
         K = np.zeros((n + 1, n + 1))
@@ -263,7 +269,7 @@ def load(skeleton, meshes, log=print, body=BODY):
             joints = get("joints").tolist()
             index = np.array([skeleton.index(joint) for joint in joints])
             right = Form(f"{region}_r", joints, index, np.array(skeleton.parents)[index], get("poses"), get("scale"),
-                         get("offset"), get("factors"), float(get("width")))  # fmt: skip
+                         get("offset"), get("factors"), get("width"))  # fmt: skip
             both += [right, right.mirrored(f"{region}_l", skeleton)]
             at = 0
             for name in get("names").tolist():

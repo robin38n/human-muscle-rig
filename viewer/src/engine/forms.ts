@@ -23,13 +23,15 @@ export function sharesOf(shape: Shape, turns: ArrayLike<number>[]): number[] {
   const { poses, scale, width, offset, factors } = shape;
   const out = offset.slice();
   for (let r = 0; r < poses.length; r++) {
-    let far = width * width;
-    for (let j = 0; j < scale.length; j++) {
-      const [q, p] = [turns[j], poses[r][j]];
-      const near = q[0] * p[0] + q[1] * p[1] + q[2] * p[2] + q[3] * p[3];
-      far += scale[j] * (1 - near * near);
+    const turned = poses[r].map((p, j) => {
+      const q = turns[j];
+      return 1 - (q[0] * p[0] + q[1] * p[1] + q[2] * p[2] + q[3] * p[3]) ** 2;
+    });
+    let weight = 0;
+    for (let m = 0; m < scale.length; m++) {
+      const far = turned.reduce((sum, t, j) => sum + scale[m][j] * t, width[m] * width[m]);
+      weight += Math.sqrt(Math.max(far, 0));
     }
-    const weight = Math.sqrt(Math.max(far, 0));
     for (let k = 0; k < out.length; k++) out[k] += weight * factors[r][k];
   }
   return out;

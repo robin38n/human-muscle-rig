@@ -35,17 +35,16 @@ def test_a_form_gives_its_poses_back_and_nothing_at_rest():
     assert np.allclose(own(-own.poses), own(own.poses))  # q and -q are one turn
 
 
-def test_what_the_first_joint_does_is_told_whatever_the_second_turns_to(monkeypatch):
+def test_what_the_first_joint_does_is_told_whatever_the_second_turns_to():
     sk, z = skeleton(), [0, 0, 1]
     turns = lambda *pairs: np.array([[turn(z, a), turn(z, b)] for a, b in pairs])  # noqa: E731
-    poses, wanted = turns((0, 0), (60, 0), (120, 0), (60, -60)), np.array([[0.0], [0.3], [1.0], [0.3]])
-    off = {}
-    for counts in (1.0, forms.FURTHER):
-        monkeypatch.setattr(forms, "FURTHER", counts)
-        own = forms.Form.of("arm_r", sk, ["upper_r", "lower_r"], poses, wanted)
-        assert np.allclose(own(poses), wanted)
-        off[counts] = abs(own(turns((120, -60)))[0, 0] - 1.0)
-    assert off[forms.FURTHER] < 0.15 and off[1.0] > 2 * off[forms.FURTHER], off
+    poses = turns((0, 0), (60, 0), (120, 0), (60, -60))
+    # one shape that heeds the first joint alone, and one that the second adds to
+    wanted = np.array([[0.0, 0.0], [0.3, 0.3], [1.0, 1.0], [0.3, 0.5]])
+    own = forms.Form.of("arm_r", sk, ["upper_r", "lower_r"], poses, wanted)
+    assert own.scale.shape == (3, 2) and np.allclose(own(poses), wanted)
+    alone, both = own(turns((120, -60)))[0]
+    assert abs(alone - 1.0) < 0.1 and 0.1 < both - alone < 0.25, (alone, both)
 
 
 def test_between_and_beyond_its_poses_a_form_stays_smooth_and_bounded():
@@ -69,7 +68,7 @@ def test_a_hinge_that_is_turned_aside_keeps_nearly_all_its_shapes():
     poses, wanted = np.array([[turn(z, a)] for a in (0, 60, 120)]), np.array([[0.0, 0.0], [0.4, -0.2], [1.0, 0.5]])
     plain = forms.Form.of("arm_r", sk, ["lower_r"], poses, wanted)
     own = forms.Form.of("arm_r", sk, ["lower_r"], poses, wanted, axes={"lower_r": [0, 0, 2.0]})
-    assert own.joints == ["lower_r"] and own.scale[0] == -plain.scale[0]
+    assert own.joints == ["lower_r"] and own.scale[0, 0] == -plain.scale[0, 0]
     way = np.array([turn(z, a) for a in np.linspace(-20, 170, 96)])
     assert np.allclose(own(way[:, None]), plain(way[:, None]), atol=1e-12)
     for aside in (turn([0, 1, 0], 25), turn([0.6, 0.8, 0], -25)):
