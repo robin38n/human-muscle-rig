@@ -94,7 +94,7 @@ def build(name, halves=None, log=print, side=None, spec=None):
     before, half = (anatomy.stilled(one, spec.get("still", {})) for one in halves or rest.load(log=log))
     poses = region.poses_of(spec, "pilot", "fit", "held")
     given = spec["wraps"], spec["turns"], side or spec["side"]
-    others = spec.get("active", ()), spec["beside"], spec.get("opens", region.OPENS)
+    others = spec.get("active", ()), spec["beside"], spec.get("opens", region.OPENS), spec.get("tone", region.TONE)
     return region.build(half, spec["soft"], spec["bones"], poses, *given, log, before, *others)
 
 
@@ -102,7 +102,8 @@ def _stamp(own):
     """Of a built region: all that its places are worked out from but the pose."""
     s = own.system
     shapes = [(b.name, b.V, b.F, b.cells.corners, b.cells.volume, b.nodes, b.share, b.bound) for b in s.softs]
-    return kept.key(VERSION, numbers(), shapes, [(b.name, b.V, b.F) for b in s.bones], s.on.tied, s.on.reach)
+    own_tone = () if own.tone == region.TONE else (own.tone,)  # of all others it stands among the numbers
+    return kept.key(VERSION, numbers(), shapes, [(b.name, b.V, b.F) for b in s.bones], s.on.tied, s.on.reach, *own_tone)
 
 
 def _frame(own):

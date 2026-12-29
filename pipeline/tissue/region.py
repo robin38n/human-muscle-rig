@@ -104,6 +104,7 @@ class Region:
     gives: dict = field(default_factory=dict)  # {structure: (c,) the share of a muscle's stiffness that its cubes have}
     active: list = field(default_factory=list)  # the structures that an activation shortens
     joints: list = field(default_factory=list)  # [(bone, bone)] by number, of those that come near each other
+    tone: float = TONE  # by what share of its length a muscle between turned bones is shorter by itself
     _looked: ClassVar = None, ()  # the pose that `shut` was last asked for, and what lies near what there
 
     def __getstate__(self):
@@ -159,7 +160,7 @@ class Region:
 
     def reference(self, x, angles):
         """`none` under the declared reference load, in a pose and with the nodes at x: every fibre between bones that
-        are turned against each other is by itself TONE shorter than it is there, and never longer than at rest. So a
+        are turned against each other is by itself `tone` shorter than it is there, and never longer than at rest. So a
         muscle whose ends come together stays taut and does not crumple. That is an assumption for the form: no
         activation is measured or meant. A muscle that is fixed to several bones wakes only as far as each of its fibres
         belongs to those that turn: soleus sleeps as the knee bends, though plantaris, a part of it here, comes from the
@@ -246,7 +247,8 @@ class _Tone:
     ends (FREE). With the same stress everywhere the thick belly draws in the thin ends, that of the calf by up to a
     millimetre. Where a muscle lies on its bone and is fixed to it all along, as brachialis, little is asked."""
 
-    def __init__(self, way, cage):
+    def __init__(self, way, cage, tone=TONE):
+        self.tone, self.most = tone, tone * MOST / TONE
         flesh = cage.filled * way.clear * (1 - way.tendon)
         level = np.nan_to_num(way.potential)[np.maximum(cage.corners, 0)][:, cells.KUHN].mean(2)
         free = flesh * ((level > FREE) & (level < 1 - FREE))
@@ -260,8 +262,8 @@ class _Tone:
         return FIBRE * law.pull(long - 1)[1] * long + long**2 - 1 / long
 
     def __call__(self, share):
-        short = np.linspace(0, MOST, 201)
-        return np.interp(share * self.steep * self._stress(TONE), self._stress(short), short)
+        short = np.linspace(0, self.most, 201)
+        return np.interp(share * self.steep * self._stress(self.tone), self._stress(short), short)
 
 
 class Taut:
@@ -576,13 +578,13 @@ def _loose(system, names):
 
 
 def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print, before=None, active=(), beside=(),
-          opens=OPENS):  # fmt: skip
+          opens=OPENS, tone=TONE):  # fmt: skip
     """The Region of these soft structures round the bones `frame` (structure ids), to be moved through `poses` (as in
     rig/motion/), which say how far a muscle has to give between its ends. `wraps`: names of the sleeves in
     rig/tissue.yaml; `turns`: what its poses will be told by; `before`: the half before its muscles were moved apart
     (rest.py), which says where they lie on what; `active`: the muscles that an activation shortens; `beside`: those
     that go with the bones as walls (anatomy.beside), `opens`: metres to a bone that moves against them, from which on
-    there are none."""
+    there are none; `tone`: by how much a muscle between turned bones is shorter by itself."""
     bones = [part for name in frame for part in half.parts(name)]
     placed = [pose.matrices(half.skeleton, spec) for spec in ({}, *poses)]
     own = [half.bone_matrices(bones, M) for M in placed]
@@ -709,10 +711,10 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         raise ValueError(f"a part of {', '.join(hanging)} is fixed to nothing")
     unclear = {k: sorted(v) for k, v in unclear.items()}
     evens = {name: fibres.Even(cages[name], ways[name]) for name in names}
-    tones = {name: _Tone(ways[name], cages[name]) for name in names}
+    tones = {name: _Tone(ways[name], cages[name], tone) for name in names}
     held = _held(half, bones, alike, ends, cages)
     joints = _joints(half, hard, [half.bone_matrices(hard, M) for M in placed])
     share = {n: 100 * (cages[n].filled.sum(1) * (gives[n] < 1)).sum() / cages[n].filled.sum() for n in names}
     log("in joints: " + ", ".join(f"{q:.1f} % of {n}" for n, q in share.items() if q > 0.05))
     made = cages, ways, unclear, bridges, list(sleeves), list(turns), evens, tones, held, gives, list(active), joints
-    return Region(system, names, hard, half, *made)
+    return Region(system, names, hard, half, *made, tone)

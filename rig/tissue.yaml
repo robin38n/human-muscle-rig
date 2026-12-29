@@ -8,24 +8,28 @@
 #   tip    a muscle that ends in another's tendon is joined to it only within so many metres of the last place they touch
 #   upto   one that lies along the bone it comes from is fixed to it up to this share of the way to its other end, and
 #          slides on it beyond
-# And one is known: `short`, how many metres before the joint an origin on the shaft stops. That of the medial head of the
-# triceps ends 2.5 cm above the elbow (Gray, Anatomy of the Human Body, 1918), where it lies on the bone down to it here;
-# plantaris comes from the femur above the condyle and slides over this.
+# And some are known: `short`, how many metres before the bones of the next segment an origin on the shaft stops. Those of
+# the medial head of the triceps and of brachialis end 2.5 cm above the elbow, and of the ridge above the lateral
+# epicondyle brachioradialis has the upper two thirds and extensor carpi radialis longus the lower one (Gray, Anatomy of
+# the Human Body, 1918), which is that far on this figure; all of them lie on the bone down to the joint here. Fixed down
+# to it they wrapped round the bent elbow: at 90 degrees biceps and brachialis passed 25 and 15 mm from its axis, where 47
+# and 26 were measured (Murray 2002, Journal of Biomechanics 35: 19-26, ten arms), now 39 and 29. Plantaris comes from
+# the femur above the condyle and slides over this.
 
 ends:
   # the arm
   biceps_brachii_long: {from: [scapula], to: [radius]}
   biceps_brachii_short: {from: [scapula], to: [biceps_brachii_long], tip: 0.03}  # it ends in the tendon of the other
   coracobrachialis: {from: [scapula], to: [humerus]}
-  brachialis: {from: [humerus], to: [ulna]}
+  brachialis: {from: [humerus], to: [ulna], short: 0.025}
   triceps_long: {from: [scapula], to: [ulna]}
   triceps_lateral: {from: [humerus], to: [ulna]}
   triceps_medial: {from: [humerus], to: [ulna], short: 0.025}
   anconeus: {from: [humerus], to: [ulna]}
-  brachioradialis: {from: [humerus], to: [radius]}
+  brachioradialis: {from: [humerus], to: [radius], short: 0.035}
   pronator_teres: {from: [humerus, ulna], to: [radius]}
   supinator: {from: [humerus, ulna], to: [radius]}
-  extensor_carpi_radialis_longus: {from: [humerus], to: [hand_bones]}
+  extensor_carpi_radialis_longus: {from: [humerus], to: [hand_bones], short: 0.025}
   extensor_carpi_radialis_brevis: {from: [humerus], to: [hand_bones]}
   flexor_carpi_radialis: {from: [humerus], to: [hand_bones]}
   palmaris_longus: {from: [humerus], to: [hand_bones]}
@@ -100,12 +104,16 @@ ends:
 # each other, so where two of a group lie on each other within so many metres of the middle of their origin they are one.
 # That they are is known of any body; how far down it goes is not known of this figure and set by judgement, a quarter of
 # the forearm. The parts of one muscle are one all over: they are parts for the sake of what an app shows, and with the
-# arm drawn back those of the deltoid stood apart over the joint.
+# arm drawn back those of the deltoid stood apart over the joint. Brachioradialis and the extensors of the wrist beside it
+# come from one septum and those between them (Gray): free of each other they opened over the bent elbow and showed the
+# bone. That holds brachioradialis nearer to the joint, 25 mm at 90 degrees, than the 77 that Murray measured.
 grown:
   flexors: {from: humerus, within: 0.06, muscles: [pronator_teres, flexor_carpi_radialis, palmaris_longus,
                                                    flexor_digitorum_superficialis, flexor_carpi_ulnaris]}
   extensors: {from: humerus, within: 0.06, muscles: [extensor_carpi_radialis_brevis, extensor_digitorum,
                                                      extensor_carpi_ulnaris]}
+  radial: {from: humerus, within: 0.07, muscles: [brachioradialis, extensor_carpi_radialis_longus,
+                                                  extensor_carpi_radialis_brevis]}
   deltoid: {muscles: [deltoid_anterior, deltoid_lateral, deltoid_posterior]}
   pectoralis_major: {muscles: [pectoralis_major_clavicular, pectoralis_major_sternocostal, pectoralis_major_abdominal]}
   trapezius: {muscles: [trapezius_upper, trapezius_middle, trapezius_lower]}
@@ -113,17 +121,19 @@ grown:
 # Sleeves of deep fascia round the muscles of a segment (pipeline/tissue/wrap.py), from one share of the way between two
 # joints to another, `held` to the bone at their rims, or along its edge as that of the forearm is to the back of the
 # ulna. The figure has none: assumed, never shown, and there only to hold the muscles to the limb. Not over the joint,
-# where a fascia folds.
+# where a fascia folds, nor near the elbow, which the muscles in front of it span as it bends: from 4 cm above it to 2
+# below it the sleeves held them down.
 wraps:
-  upper_arm: {along: [upper_arm, forearm], from: 0.25, to: 0.86, bone: humerus, held: rims}
-  forearm: {along: [forearm, hand], from: 0.08, to: 0.90, bone: ulna, held: edge}
+  upper_arm: {along: [upper_arm, forearm], from: 0.25, to: 0.70, bone: humerus, held: rims}
+  forearm: {along: [forearm, hand], from: 0.20, to: 0.90, bone: ulna, held: edge}
   thigh: {along: [thigh, shin], from: 0.22, to: 0.84, bone: femur, held: rims}
 
 # The regions, each worked out as one: `soft` muscles and tendons whole, all of them that touch where it bends, round
 # the `bones` that carry them, with `wraps` from above. `beside` are the soft structures next to them that none of its
 # turns bends or draws out: walls that go with the bone they lie nearest to. Without them the muscles of a region would
 # spread to where these are. They are open round a bone that moves against them and what is fixed to it, `opens` metres
-# wide. `turns` are what its poses are told by, in degrees as in rig/motion/, on the right side, within what a body can
+# wide. `tone`: by how much a muscle between turned bones is shorter by itself, where that is not region.TONE. `turns` are
+# what its poses are told by, in degrees as in rig/motion/, on the right side, within what a body can
 # take: a straight knee lets the foot up to 30, a bent one to 40.
 # The poses were chosen on 2026-12-28 before any weight or shape was fitted (ADR 62). The last ten that the leg is fitted
 # to, six of the arm and the last two of either that are kept back came in between after a first trial, before any of
@@ -147,6 +157,7 @@ regions:
     opens: 0.012
     wraps: [upper_arm, forearm]
     side: 0.008  # metres, cubes of the cages
+    tone: 0.06  # twice that of the others: with 3 % the biceps passed 34 mm from the elbow's axis, with this 39
     turns: [forearm.flexion, radius.supination]
     pilot: [[-8, 0], [31.5, 0], [71, 0], [110.5, 0], [150, 0]]
     activation: [0, 0.5, 1]

@@ -17,7 +17,7 @@ from . import anatomy, apart, measure, region, touch
 KEPT = BUILD / "tissue" / "rest.npz"
 POSES = "pilot", "fit", "held"
 WAY = 0.004  # metres that a point of what only lies beside the regions' muscles moves at most, as it moves alone
-VERSION = 3  # raised when the same figure would come apart in another way
+VERSION = 4  # raised when the same figure would come apart in another way
 
 
 def _regions(half):
@@ -87,7 +87,8 @@ def load(half=None, log=print):
     told = "soft", "bones", "still", "beside", "turns", *POSES
     asked = [[spec.get(key) for key in told] for spec in table["regions"].values()]
     given = [asked, table["ends"], half.soft, half.bones, half.weights, half.skeleton.positions]
-    sizes = {k: v for k, v in vars(apart).items() if k.isupper()}
+    # what is fixed to what, and so need not come apart, follows the numbers of the regions too
+    sizes = [{k: v for k, v in vars(module).items() if k.isupper()} for module in (apart, region)]
     key = kept.key(VERSION, sizes, WAY, *given)
     if KEPT.exists():
         with np.load(KEPT) as data:
