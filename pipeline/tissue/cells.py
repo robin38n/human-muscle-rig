@@ -86,6 +86,13 @@ def gradients(cells, x, some=slice(None)):
     return np.where((cells.volume[some] > 0)[..., None, None], F, np.eye(3))
 
 
+def tet_gradients(cells, x, selected):
+    cube, tet = np.divmod(selected, 6)
+    points = x[cells.corners[cube[:, None], KUHN[tet]]]
+    F = np.einsum("nai,naj->nij", points[:, 1:] - points[:, :1], cells.inverse[cube, tet])
+    return np.where((cells.volume[cube, tet] > 0)[:, None, None], F, np.eye(3))
+
+
 def volumes(cells, x):
     J = np.linalg.det(gradients(cells, x))
     return J, (cells.volume * J).sum(1) / cells.volume.sum(1)

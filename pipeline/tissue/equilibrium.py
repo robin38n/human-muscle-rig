@@ -90,6 +90,18 @@ class Bone:
     tied: np.ndarray = None
 
 
+def _largest_penalties(rise, worth):
+    which = np.flatnonzero(rise > worth)
+    if len(which) <= 1:
+        return which
+    if len(which) < len(rise) // 4 and np.isfinite(rise).all():
+        ordered = which[np.argsort(-rise[which])]
+        if np.all(rise[ordered[:-1]] > rise[ordered[1:]]):
+            return ordered[:MET]
+    some = np.argsort(-rise)[:MET]
+    return some[rise[some] > worth]
+
+
 def _volume(P, F, middle=None):
     middle = P[F[:, 0]].mean(0) if middle is None else middle
     a, b, c = (P[F[:, k]] - middle for k in range(3))
@@ -615,17 +627,16 @@ class System:
         there = x + move
         rise = (cells.straying(own, there) - before).ravel()
         rise[known] = 0.0
-        some = np.argsort(-rise)[:MET]
-        some = some[rise[some] > worth]
+        some = _largest_penalties(rise, worth)
         held = np.concatenate([known, some])
-        far = np.linalg.det(cells.gradients(own, there, held // 6)[np.arange(len(held)), held % 6])
+        far = np.linalg.det(cells.tet_gradients(own, there, held))
         if not len(some):
             return some, far, np.zeros((0, 4), np.int64), np.zeros((0, 4, 3)), none, none
         c, t = some // 6, some % 6
-        F = cells.gradients(own, x + move / 2, c)[np.arange(len(c)), t]
+        F = cells.tet_gradients(own, x + move / 2, some)
         inverse = own.inverse[c, t]
         grows = np.einsum("nij,nkj->nki", law.cofactor(F), np.concatenate([-inverse.sum(1, keepdims=True), inverse], 1))
-        now = np.linalg.det(cells.gradients(own, x, c)[np.arange(len(c)), t])
+        now = np.linalg.det(cells.tet_gradients(own, x, some))
         then, firm = far[len(known) :], own.firm[c] > 0
         side = np.where(then < now, 1.0, -1.0)
         low = np.where(firm, np.minimum(1 - cells.SPARE - EDGE, now), 0.8 * np.minimum(cells.FLAT, now))

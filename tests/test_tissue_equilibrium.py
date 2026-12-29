@@ -9,6 +9,19 @@ from pipeline.tissue import cage, cells, equilibrium, expel, law, measure, touch
 MU = 1000.0
 
 
+@pytest.mark.parametrize("count", [0, 1, 7, equilibrium.MET, equilibrium.MET + 10, 1024])
+def test_the_same_elements_are_chosen_in_the_same_order_even_at_equal_cost(count):
+    rng = np.random.default_rng(12)
+    cost = np.zeros(1024)
+    indices = rng.permutation(len(cost))[:count]
+    cost[indices] = rng.uniform(1, 2, count)
+    for rise in (cost, np.round(cost, decimals=1), np.where(cost > 0, 1.0, 0.0)):
+        for worth in (0.0, 1.0, 1.5, 2.0):
+            expected = np.argsort(-rise)[: equilibrium.MET]
+            expected = expected[rise[expected] > worth]
+            assert np.array_equal(equilibrium._largest_penalties(rise, worth), expected)
+
+
 def box(low, high, n):
     low, high, V, F = np.asarray(low, float), np.asarray(high, float), [], []
     for axis in range(3):

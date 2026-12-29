@@ -34,6 +34,18 @@ def _rotation(seed):
     return Q * np.sign(np.linalg.det(Q))
 
 
+def test_selected_gradients_match_the_whole_cage_even_for_duplicates_and_empty_cells():
+    own = block((4, 3, 5), h=0.008, move=0.1)
+    own.volume[::3, 0] = 0
+    x = own.X @ np.diag([0.85, 1.0, 1.08]) @ _rotation(9)
+    all_ = cells.gradients(own, x).reshape(-1, 3, 3)
+    rng = np.random.default_rng(16)
+    for indices in (np.array([], dtype=int), np.array([3, 0, 3, 45, 80]), rng.permutation(len(all_))):
+        selected = cells.tet_gradients(own, x, indices)
+        assert selected.shape == (len(indices), 3, 3)
+        assert selected.tobytes() == all_[indices].tobytes()
+
+
 def test_the_penalties_for_predicting_volume_pushes_match_the_full_law():
     own = block((4, 3, 5), h=0.008, move=0.1, firm=1e6)
     own.firm[::2] = 0
