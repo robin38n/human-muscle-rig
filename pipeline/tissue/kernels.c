@@ -128,9 +128,10 @@ static int64_t next(meeting *m)
 /* ---- memory that is kept from one factor to the next: fetching it anew costs more than the work in it ----
 
    A block that so many factors after each other did without goes back: the fronts change their sizes as contacts come
-   and go, and in an hour of bending an elbow five gigabytes had gathered that fitted none of them any more. */
+   and go, and in an hour of bending an elbow five gigabytes had gathered that fitted none of them any more. With 256
+   there were 210 to 325 MB of them beside a factor of 120, in each of the processes that work beside each other. */
 
-#define IDLE 256
+#define IDLE 32
 
 typedef struct {
     double *p;
@@ -139,7 +140,7 @@ typedef struct {
 } block;
 static block spare[8192];
 static int spares;
-static int64_t factors;
+static int64_t factors, out; /* and how many blocks are in use */
 static pthread_mutex_t spare_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static double *take(size_t n)
@@ -154,6 +155,7 @@ static double *take(size_t n)
         it = spare[best];
         spare[best] = spare[--spares];
     }
+    out++;
     pthread_mutex_unlock(&spare_lock);
     if (!it.p) {
         double *raw = malloc((it.size + 16) * sizeof(double));
@@ -171,6 +173,7 @@ static void give(double *p)
     if (!p)
         return;
     pthread_mutex_lock(&spare_lock);
+    out--;
     if (spares < 8192) {
         spare[spares++] = (block){p, ((size_t *)p)[-2], factors};
         p = 0;
@@ -192,6 +195,15 @@ static void cleared(void)
         } else
             k++;
     pthread_mutex_unlock(&spare_lock);
+}
+
+/* blocks in use now: none between two factors */
+int64_t lent(void)
+{
+    pthread_mutex_lock(&spare_lock);
+    int64_t count = out;
+    pthread_mutex_unlock(&spare_lock);
+    return count;
 }
 
 /* bytes that are kept now */
@@ -2269,6 +2281,17 @@ static int least(int a, int b)
     return a < b ? a : b;
 }
 
+/* gives back what a front of the trunk holds where the factor ends in it: a matrix that is not positive is met every few
+   steps, and each had left its largest block behind */
+static void dropped(factoring *f, int64_t kids)
+{
+    for (int64_t n = 0; f->place && n < kids; n++)
+        free(f->place[n]);
+    free(f->place);
+    give(f->U);
+    f->place = 0, f->U = 0;
+}
+
 /* a front of the trunk by all threads beside each other */
 static void shared(factoring *f, int64_t s, int me)
 {
@@ -2290,8 +2313,11 @@ static void shared(factoring *f, int64_t s, int me)
             atomic_store(&f->failed, -1);
     }
     meet(m);
-    if (atomic_load(&f->failed))
+    if (atomic_load(&f->failed)) {
+        if (!me)
+            dropped(f, kids);
         return;
+    }
     while ((c = 16 * next(m)) < pivots)
         own_blocks(f, s, P, tall, c, c + 16 < pivots ? c + 16 : pivots);
     meet(m);
@@ -2315,8 +2341,11 @@ static void shared(factoring *f, int64_t s, int me)
                 atomic_store(&f->failed, 1 + s);
         }
         meet(m);
-        if (atomic_load(&f->failed))
+        if (atomic_load(&f->failed)) {
+            if (!me)
+                dropped(f, kids);
             return;
+        }
         if (!below)
             break;
         while ((c = TILE * next(m)) < below) {
@@ -2377,6 +2406,7 @@ static void shared(factoring *f, int64_t s, int me)
         }
         free(f->place);
         f->update[s] = f->U;
+        f->place = 0, f->U = 0;
     }
     meet(m);
 }

@@ -46,6 +46,7 @@ def _kernel(name):
         "beside": [whole, whole, wholes, wholes, ctypes.c_int, wholes, wholes, whole],
         "reaches": [whole, *6 * [wholes], whole],
         "ordered": [whole, wholes, wholes, native.REAL, wholes, wholes],
+        "lent": [],
         "spared": [],
     }[name]
     found = native.compiled("tissue/kernels", name, *takes)

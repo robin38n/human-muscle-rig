@@ -166,7 +166,10 @@ _open = {}  # the region a worker holds, as it is asked for the places of one af
 
 def _region(path):
     if _open.get("path") != path:
+        _open.clear()  # one at a time: with several processes they fill the memory
         _open.update(path=path, region=pickle.loads(path.read_bytes()))
+        for box in _open["region"].cages.values():  # a way asks for no voxels, and they are half of it
+            box.member = None
     return _open["region"]
 
 

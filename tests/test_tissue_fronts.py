@@ -116,6 +116,20 @@ def test_what_no_factor_asks_for_any_more_is_given_back():
     assert spared() < kept / 4
 
 
+def test_a_factor_that_ends_in_the_trunk_leaves_no_block_behind():
+    if (lent := fronts._kernel("lent")) is None:
+        pytest.skip("needs a C compiler")
+    matrix = _system((14, 11, 9))[2]
+    matrix.factorize()
+    front = matrix.branch[-matrix.trunk]  # the first of the trunk, which hands something on to the next
+    assert matrix.trunk > 1 and matrix.reach[front + 1] > matrix.reach[front] and lent() == 0
+    matrix.values[matrix.start[matrix.first[front + 1] - 1]] -= 1e6 * np.eye(3)
+    for _ in range(3):
+        with pytest.raises(fronts.NotPositive):
+            matrix.factorize()
+        assert lent() == 0
+
+
 @pytest.mark.parametrize("compiled", [True, False])
 def test_a_share_of_one_stiffness_and_the_rest_of_another_is_added(compiled, monkeypatch):
     if not compiled:
