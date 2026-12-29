@@ -250,7 +250,7 @@ def _grown(half, names, ends):
             V = half.soft[one][0]
             near = np.flatnonzero(np.linalg.norm(V - middle, axis=1) < within)
             if len(near := near[anatomy.away(V[near], *half.soft[other]) < stretch.CONTACT]):
-                out[one, other] = near
+                out[one, other] = np.union1d(out.get((one, other), near), near)  # two may be of more than one group
     return out
 
 

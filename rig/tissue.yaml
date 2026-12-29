@@ -102,25 +102,40 @@ ends:
 
 # Muscles that come from one tendon and from the septa between them, or end in one: near it they are grown together and do
 # not slide on each other, so where two of a group lie on each other within so many metres of the middle of their origin,
-# or of their insertion, they are one.
-# That they are is known of any body; how far down it goes is not known of this figure and set by judgement, a quarter of
-# the forearm. The parts of one muscle are one all over: they are parts for the sake of what an app shows, and with the
-# arm drawn back those of the deltoid stood apart over the joint. Brachioradialis and the extensors of the wrist beside it
-# come from one septum and those between them (Gray): free of each other they opened over the bent elbow and showed the
-# bone. That holds brachioradialis nearer to the joint, 25 mm at 90 degrees, than the 77 that Murray measured. The heads
-# of the triceps end in one tendon above the elbow, and that of the long head of the biceps femoris receives the short one
-# (Gray): by themselves the medial head of the first, which reaches the ulna only with flesh in the joint and so ends in
-# that tendon here, was drawn out to a thread through the humerus, and the short head of the other came out beside the
-# tendon as the knee bent.
+# or of their insertion, they are one. Which these are is from Gray, Anatomy of the Human Body, 1918. So is how far it
+# goes for two of them: the bellies of the biceps part 7.5 cm above the elbow, which is 13 from where it ends, and
+# semitendinosus and the long head of biceps femoris hang together for 7.5 cm. The others he gives no length, and it is
+# set by judgement: a quarter of the forearm where a tendon is shared, and as far as the bellies go, half of it, for the
+# superficial flexors but pronator teres, which goes over to the radius. With a quarter for all of them flexor carpi
+# radialis slid off its neighbour from one side to the other between 120 and 128 degrees, by 27 mm.
+# The two heads of gastrocnemius meet in a seam of tendon, and the parts of one muscle are one all over: they are parts
+# for the sake of what an app shows, and with the arm drawn back those of the deltoid stood apart over the joint.
+# Brachioradialis and the extensors of the wrist beside it come from one septum and those between them: free of each other
+# they opened over the bent elbow and showed the bone. That holds brachioradialis nearer to the joint, 25 mm at 90
+# degrees, than the 77 that Murray measured. The heads of the triceps end in one tendon above the elbow, and the sheet of
+# tendon on the back of the long head of biceps femoris receives the short one: by themselves the medial head of the
+# first, which reaches the ulna only with flesh in the joint and so ends in that tendon here, was drawn out to a thread
+# through the humerus, and the short head of the other came out beside the tendon as the knee bent.
 grown:
   flexors: {from: humerus, within: 0.06, muscles: [pronator_teres, flexor_carpi_radialis, palmaris_longus,
                                                    flexor_digitorum_superficialis, flexor_carpi_ulnaris]}
+  flexor_bellies: {from: humerus, within: 0.12, muscles: [flexor_carpi_radialis, palmaris_longus,
+                                                          flexor_digitorum_superficialis, flexor_carpi_ulnaris]}
   extensors: {from: humerus, within: 0.06, muscles: [extensor_carpi_radialis_brevis, extensor_digitorum,
                                                      extensor_carpi_ulnaris]}
   radial: {from: humerus, within: 0.07, muscles: [brachioradialis, extensor_carpi_radialis_longus,
                                                   extensor_carpi_radialis_brevis]}
+  biceps: {to: radius, within: 0.13, muscles: [biceps_brachii_long, biceps_brachii_short]}
+  coracoid: {from: scapula, within: 0.06, muscles: [coracobrachialis, biceps_brachii_short]}
   triceps: {to: ulna, within: 0.06, muscles: [triceps_long, triceps_lateral, triceps_medial]}
-  biceps_femoris: {to: fibula, within: 0.06, muscles: [biceps_femoris_long, biceps_femoris_short]}
+  scapula: {from: scapula, within: 0.06, muscles: [infraspinatus, teres_minor, teres_major]}
+  latissimus: {to: humerus, within: 0.03, muscles: [latissimus_dorsi, teres_major]}
+  gastrocnemius: {muscles: [gastrocnemius_medial, gastrocnemius_lateral]}
+  hamstrings: {from: hip_bone, within: 0.075, muscles: [biceps_femoris_long, semitendinosus]}
+  biceps_femoris: {to: fibula, within: 0.12, muscles: [biceps_femoris_long, biceps_femoris_short]}
+  pes_anserinus: {to: tibia, within: 0.03, muscles: [sartorius, gracilis, semitendinosus]}
+  quadriceps: {to: patella, within: 0.06, muscles: [rectus_femoris, vastus_lateralis, vastus_medialis,
+                                                    vastus_intermedius]}
   deltoid: {muscles: [deltoid_anterior, deltoid_lateral, deltoid_posterior]}
   pectoralis_major: {muscles: [pectoralis_major_clavicular, pectoralis_major_sternocostal, pectoralis_major_abdominal]}
   trapezius: {muscles: [trapezius_upper, trapezius_middle, trapezius_lower]}
