@@ -1,6 +1,6 @@
 # How the muscles of the limbs are worked out
 
-Muscles and tendons as volumes that come to rest between the moving bones, worked out before a release (`pipeline/tissue/`, `rig/tissue.yaml`). An app gets skin weights and a few local shapes from it and computes nothing. The decision is [ADR 63](adr/63-muscles-from-solved-volumes.md), what an app does with the shapes stands in [the guide](integration/shapes.md). This is the working description of the branch `feature/muscle-mechanics`; who does what on it: [muscle-mechanics-split.md](muscle-mechanics-split.md).
+Muscles and tendons as volumes that come to rest between the moving bones, worked out before a release (`pipeline/tissue/`, `rig/tissue.yaml`). An app gets skin weights and a few local shapes from it and computes nothing. The decision is [ADR 63](adr/63-muscles-from-solved-volumes.md), what an app does with the shapes stands in [the guide](integration/shapes.md). This is the working description of the branch `feature/muscle-mechanics`; where the work stands and what comes next: [muscle-mechanics-handoff.md](muscle-mechanics-handoff.md).
 
 ## Why
 
@@ -90,9 +90,4 @@ The poses stand with their `regions` in `rig/tissue.yaml`: those of the two pilo
 
 ## State
 
-2026-12-28, 23:00.
-
-- **The solver** brings every bend tried so far to its end: the elbow to 135 degrees, the knee to 160, the arm to 70 to the side.
-- **Solved poses** of the male body, under every limit: 15 of 34 of the arm, 7 of 30 of the leg. Hip (19) and shoulder (24) begin anew, as the thigh got its sleeve and the parts of a muscle were joined. They lie in `build/`, not in git.
-- **Weights and shapes:** a trial fit of arm and leg with six shapes each went through GLB, USDZ and the viewer. With ten shapes the poses it was fitted to were within 0.4 mm (95th percentile) and 1.4 at most; those kept back between them were 2 to 2.5 mm off, so poses were added in between.
-- **Not begun:** the female body, the proofs (finer cubes, the way back, three equal runs, times), RealityKit, the C code with another compiler than GCC.
+2026-12-29. The solver, the fit, the export, the checks and the viewer work. The places are being worked out anew with the numbers and meshes of today, and no final fit is in git yet. What is done, what is open and what comes next stands in [muscle-mechanics-handoff.md](muscle-mechanics-handoff.md).

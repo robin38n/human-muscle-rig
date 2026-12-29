@@ -1,0 +1,134 @@
+diff --git a/pipeline/rig.py b/pipeline/rig.py
+index 4cd02bf..ad8173e 100644
+--- a/pipeline/rig.py
++++ b/pipeline/rig.py
+@@ -5,9 +5,10 @@ import pickle
+ from dataclasses import dataclass, field, replace
+ 
+ import numpy as np
++from scipy.optimize import least_squares
+ from scipy.spatial import cKDTree
+ 
+-from . import bodies, catalog, kept, lattice, tables
++from . import bodies, catalog, kept, lattice, meshops, tables
+ from .paths import BODIES, BODY, BUILD, RIG, build_of
+ 
+ MIRROR_AXIS = np.array([1.0, -1.0, -1.0])  # a rotation axis seen in the mirror (x -> -x) is a pseudo-vector
+@@ -138,6 +139,28 @@ def _ball(A, B):
+     raise ValueError("no rounded bone end found")
+ 
+ 
++def _roll(A, faces, B, reach=0.008, step=0.004):
++    """Middle of the line about which the rounded end of the bone A rolls in B: that of circles through the places of A
++    that face B, in slices `step` wide across the end, each with a radius of its own.
++
++    The end of the humerus is a spool. A sphere through it has its centre 6 mm off, and the ulna that turned about that
++    sank 7 mm into the humerus by 90 degrees.
++    """
++    start = _ball(A, B)
++    end = A[np.linalg.norm(A - start, axis=1) < 0.045]
++    along = np.linalg.svd(end - end.mean(0), full_matrices=False)[2][0]
++    across = np.linalg.svd(along[None])[2][1:]
++    gap, which = cKDTree(B).query(A)
++    normals = meshops.vertex_normals(A, faces)
++    faced = np.einsum("ij,ij->i", (B[which] - A) / np.maximum(gap, 1e-9)[:, None], normals) > 0.7
++    on = A[(gap < reach) & faced & (np.abs(normals @ along) < 0.7)] - start
++    _, own, many = np.unique(np.floor(on @ along / step), return_inverse=True, return_counts=True)
++    on, own = on[many[own] >= 6] @ across.T, np.unique(own[many[own] >= 6], return_inverse=True)[1]
++    off = lambda c: np.hypot(*(on - c[:2]).T) - c[2:][own]  # noqa: E731
++    first = np.concatenate([[0.0, 0.0], np.full(own.max() + 1, 0.012)])
++    return start + least_squares(off, first, loss="soft_l1", f_scale=0.0005).x[:2] @ across
++
++
+ def _flat(A):
+     """Unit normal of the plane of a flat bone."""
+     return np.linalg.svd(A - A.mean(0), full_matrices=False)[2][2]
+@@ -165,6 +188,8 @@ def _position(spec, structures, mesh=lattice.part_mesh):
+         pts = _points(structures, refs, mesh)
+         return (pts.min(0) + pts.max(0)) / 2
+     first, second = _points(structures, refs[:1], mesh), _points(structures, refs[1:], mesh)
++    if kind == "roll":
++        return _roll(first, meshops.merge([mesh(p) for p in _parts(structures, refs[0])])[1], second)
+     return {"between": _between, "ball": _ball, "glide": _glide}[kind](first, second)
+ 
+ 
+diff --git a/rig/joints.yaml b/rig/joints.yaml
+index 61ab17a..56f0fd3 100644
+--- a/rig/joints.yaml
++++ b/rig/joints.yaml
+@@ -8,6 +8,8 @@
+ #             centre: [bone parts]    centre of their bounding box
+ #             between: [bone, bone]   middle of the gap where two bones meet
+ #             ball: [bone, socket]    centre of the rounded end of the first bone that sits in the second
++#             roll: [bone, bone]      middle of the line about which the end of the first bone, a spool, rolls in the
++#                                     second
+ #             glide: [flat bone, bones it lies on]   a point inside the body, behind the part of the flat
+ #                                     bone that lies on the others: turning about it, the bone slides over
+ #                                     them like a hand over a ball
+@@ -112,7 +114,7 @@ joints:
+   - name: forearm
+     side: paired
+     parent: upper_arm
+-    at: {ball: [humerus, ulna]}
++    at: {roll: [humerus, ulna]}
+     ease: 1
+     dof:
+       flexion: {axis: {across: [humerus]}, positive: [0, 0, 1]}
+diff --git a/tests/test_rig.py b/tests/test_rig.py
+index f001d9d..fd9af83 100644
+--- a/tests/test_rig.py
++++ b/tests/test_rig.py
+@@ -6,8 +6,9 @@ from dataclasses import replace
+ import numpy as np
+ import pytest
+ 
+-from pipeline import rig
++from pipeline import catalog, lattice, meshops, pose, rig
+ from pipeline.paths import BUILD, ROOT
++from pipeline.tissue import anatomy, measure
+ from tests.shapes import armed_skeleton, sphere
+ 
+ 
+@@ -17,6 +18,42 @@ def test_ball_finds_the_centre_of_a_rounded_bone_end():
+     assert np.allclose(rig._ball(head, socket), [0.1, 0.5, 0.0], atol=1e-4)
+ 
+ 
++def _spool(wider=0.0, turns=2 * np.pi):
++    """A spool along x, 28 mm long, 8 mm thick in the middle and 13 at its rims, or a shell round part of it."""
++    x, a = np.linspace(-0.014, 0.014, 15), np.linspace(0, turns, 49)
++    r = 0.008 + 0.005 * (x / 0.014) ** 2 + wider
++    V = np.stack([np.repeat(x, len(a)), np.outer(r, np.cos(a)).ravel(), np.outer(r, np.sin(a)).ravel()], axis=1)
++    at = (np.arange(14)[:, None] * 49 + np.arange(48)).ravel()
++    return V, np.concatenate([np.stack([at, at + 1, at + 50], 1), np.stack([at, at + 50, at + 49], 1)])
++
++
++def test_a_spool_rolls_about_its_own_middle_and_not_about_that_of_a_sphere_through_it():
++    (end, faces), (notch, _) = _spool(), _spool(0.002, turns=np.pi)
++    faces = faces if (np.cross(*(end[faces[:, k]] - end[faces[:, 0]] for k in (1, 2))) * end[faces[:, 0]])[
++        :, 1:].sum() > 0 else faces[:, ::-1]  # fmt: skip
++    shaft = [0.0, 0.1, 0.02]
++    found = rig._roll(end + shaft, faces, notch + shaft)
++    assert np.allclose(found[1:], shaft[1:], atol=2e-4)
++
++
++def test_the_ulna_rolls_round_the_humerus_and_does_not_sink_into_it():
++    """About the centre of a sphere through the end of the humerus it did, by 7 mm at 90 degrees and 8 at 120."""
++    if not (BUILD / "meshes.npz").exists():
++        pytest.skip("build the geometry first")
++    skeleton, structures = rig.build(), {s.id: s for s in catalog.load()}
++    (V, F), (W, _) = (
++        meshops.merge([lattice.part_mesh(p) for p in structures[name].parts]) for name in ("humerus", "ulna")
++    )
++    elbow, axis = (q[skeleton.index("forearm_r")] if n else skeleton.axes["forearm_r"]["flexion"] for n, q in
++                   enumerate((None, skeleton.positions)))  # fmt: skip
++    near = W[np.linalg.norm(W - elbow, axis=1) < 0.05]
++    for degrees in (60, 90, 120):
++        bent = (near - elbow) @ pose.qmat(pose.quat(axis, degrees)).T + elbow
++        inside = bent[measure.winding(bent, V, F) > 0.5]
++        deep = anatomy.away(inside, V, F).max(initial=0) if len(inside) else 0.0
++        assert deep < 0.0015, f"{deep * 1e3:.1f} mm at {degrees} degrees"
++
++
+ def test_between_is_the_middle_of_the_gap():
+     lower = np.array([[x, 0.0, z] for x in np.linspace(-0.01, 0.01, 9) for z in np.linspace(-0.01, 0.01, 9)])
+     upper = lower + [0, 0.004, 0]
