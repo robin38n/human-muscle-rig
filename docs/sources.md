@@ -102,7 +102,7 @@ What the `shoulder_rhythm` of `rig/joints.yaml` and `tests/test_strung.py` go by
 
 ## The weight of the body's parts
 
-What `rig/balance.yaml` and the `balance` of `rig/bodies/female.yaml` go by.
+What `rig/balance.yaml` and the `balance` of `rig/bodies/female.yaml` go by: measured means, no text or table of the work.
 
 | What | Measured | Source |
 |---|---|---|
@@ -142,17 +142,19 @@ What `rig/bodies/female.yaml` goes by: how a measure of women stands to that of 
 
 | Where | Measured, women to men | Source |
 |---|---|---|
-| proportions | stature 1629 against 1761 mm. Beside that, at the same stature: height of the ankle 0.945, of the tenth rib 1.017; length of the foot 0.981; breadth of the shoulders 0.959, of the pelvis at its crests 1.067; girth of the neck 0.920 | ANSUR II, the survey of the US Army of 2012 (Gordon and others, NATICK/TR-15/007): the 586 women and 688 men of 20 to 30 with a body mass index of 18.5 to 24.9 |
+| proportions | stature 1629 against 1761 mm. Beside that, at the same stature: height of the ankle 0.945, of the tenth rib 1.017; length of the foot 0.981; breadth of the shoulders 0.959, of the pelvis at its crests 1.067; girth of the neck 0.920 | [ANSUR II](https://www.openlab.psu.edu/datasets/ansur2/), the survey of the US Army of 2012 (Gordon and others, NATICK/TR-15/007), cleared for unlimited public release: the 586 women and 688 men of 20 to 30 with a body mass index of 18.5 to 24.9 |
 | chest | the rib cage 10 to 12 % smaller in section at the same height | [Am J Respir Crit Care Med 2003;168:305](https://doi.org/10.1164/rccm.200208-876oc) |
 | pelvis | by CT, in mm: the inlet 6 % wider, the ischial spines 19 % further apart, the outlet 17 to 25 % wider, the arch under the symphysis 34 degrees more open, the height from the front of the crest to the sit bone 9 % less | [Int J Legal Med 2024;138:1381](https://pmc.ncbi.nlm.nih.gov/articles/PMC11164820/), [Sci Rep 2025;15:33800](https://pmc.ncbi.nlm.nih.gov/articles/PMC12484652/) |
-| bones | head of the femur 42 to 43 against 48 mm; size of the vertebral bodies | IJSS 2020; [Sci Rep 2025;15:20756](https://pmc.ncbi.nlm.nih.gov/articles/PMC12218285/) |
+| bones | head of the femur 42 to 43 against 48 mm; size of the vertebral bodies | [J Forensic Sci 2012;57:35](https://doi.org/10.1111/j.1556-4029.2011.01953.x); [Int J Spine Surg 2020;14:175](https://doi.org/10.14444/7028), [Sci Rep 2025;15:20756](https://pmc.ncbi.nlm.nih.gov/articles/PMC12218285/) |
 | face | breadth between the angles of the jaw 0.929, of the forehead 0.941, of the nose 0.899, of the mouth 0.948, between the eyes 0.947; height from the root of the nose to the mouth 0.954, to the chin 0.935, skin of the upper lip 0.893, under the lower 0.877, red of the lips 0.99; depth from the ear to the root of the nose 0.939, under it 0.935, to the chin 0.919 | [Biol Sex Differ 2016;7:23](https://pmc.ncbi.nlm.nih.gov/articles/PMC4841054/) |
 | cheekbones, ears | breadth of the cheekbones 0.950; how far the ears stand out 0.892 | ANSUR II |
 | brow, chin | the brow stands out 6.3 against 7.6 mm over the nose; the chin is pointed in 82 % of women, square or round in 79 % of men | [Cureus 2026;18:e111376](https://pmc.ncbi.nlm.nih.gov/articles/PMC13395399/), [Medicina 2026;62:398](https://pmc.ncbi.nlm.nih.gov/articles/PMC12943783/) |
 | volume of the muscles | 0.60 above the hips, 0.67 below; of all their muscle women have a smaller share in the chest, a little smaller in deltoid and triceps, larger in the glutes | [J Appl Physiol 2000;89:81](https://doi.org/10.1152/jappl.2000.89.1.81), [J Appl Physiol 2026;140:1](https://doi.org/10.1152/japplphysiol.00772.2025) |
-| volume of single muscles | extensors of the forearm 0.59, quadriceps 0.64, hamstrings and adductors 0.72, calf 0.83, psoas 0.64, iliacus 0.77, gluteus medius 0.77; masseter 0.70, temporalis 0.74, medial pterygoid 0.61, lateral 0.67 | MRI and ultrasound of rowers, sprinters and untrained adults, the chewing muscles by MRI; the studies were not written down |
+| volume of single muscles | quadriceps 0.64; in sprinters hamstrings and adductors 0.72, calf 0.83, gluteus medius 0.77; extensors of the forearm 0.59; masseter 0.70, temporalis 0.74, medial pterygoid 0.61, lateral 0.67. The study of psoas 0.64 and iliacus 0.77 was not written down | [J Appl Physiol 2026;140:1](https://doi.org/10.1152/japplphysiol.00772.2025); [J Appl Physiol 2024;136:1568](https://doi.org/10.1152/japplphysiol.00009.2023); [BMC Med Imaging 2008;8:6](https://doi.org/10.1186/1471-2342-8-6); [Front Bioeng Biotechnol 2026;14:1888163](https://pmc.ncbi.nlm.nih.gov/articles/PMC13617056/) |
 
 ## What the viewer goes by
+
+Only the grid takes over code, which its author [gives away](https://gist.github.com/bgolus/3a561077c86b5bfead0d6cc521097bae) under the Unlicense or CC0. Of the rest a method, a formula or single numbers are used.
 
 | What | Goes by | Source |
 |---|---|---|
