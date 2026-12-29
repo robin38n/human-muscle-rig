@@ -12,7 +12,7 @@ FILES = {"full": {"glb": f"{NAME}.glb", "glbMeshopt": f"{NAME}.meshopt.glb", "us
          "lite": metadata.lite_files(NAME)}  # fmt: skip
 VALIDATOR = ROOT / "tools" / "validate-gltf.mjs"
 # limits for a release build: the figure's files, and those beside them (ADR 45) by their entry in the metadata
-# four layers, and a part for each limb whose shapes no other needs (ADR 63): muscles of arms and legs, tendons of legs
+# four layers, and a part for each limb whose shapes no other needs (ADR 64): muscles of arms and legs, tendons of legs
 BUDGET = {"triangles": 215_000, "joints": 128, "influences": 4, "draw_calls": 10,
           "glb_mb": 9.0, "glb_meshopt_mb": 2.1, "usdz_mb": 9.0}  # fmt: skip
 BESIDE = {
@@ -483,59 +483,33 @@ def check_smooth_head():
     return True, f"{len(F)} triangles, closed; takes the place of the face"
 
 
-def check_blender_import(variant="full"):
-    """Blender's glTF importer must reproduce the reference positions when it plays the clips."""
-    import bpy
-
-    from .. import blender_ops
-
-    ref = _reference(variant)
-    blender_ops.reset_scene()
-    bpy.context.scene.render.fps = pose.FPS
-    bpy.ops.import_scene.gltf(filepath=str(DIST / FILES[variant]["glb"]))
-    armature = next(o for o in bpy.context.scene.objects if o.type == "ARMATURE")
-    gltf, accessor = read_glb(DIST / FILES[variant]["glb"])
-    shares, objects = glb_shares(DIST / FILES[variant]["glb"]), {}
+def check_blender_import():
+    ref, path = _reference(), DIST / FILES["full"]["glb"]
+    gltf, accessor = read_glb(path)
     first, offsets, totals = gltf["meshes"][0]["name"], {}, {}
     for part, primitive in glb_parts(gltf):
         name = part if "targets" in primitive else first  # the figure's own layers are one mesh
         offsets[part] = name, totals.get(name, 0)
         totals[name] = totals.get(name, 0) + len(accessor(primitive["attributes"]["POSITION"]))
-    for o in bpy.context.scene.objects:
-        if o.type == "MESH":
-            objects[o.name] = o
-            for key in o.data.shape_keys.key_blocks if o.data.shape_keys else ():
-                key.slider_min, key.slider_max = -10, 10
-    if found := {name for name, total in totals.items() if len(objects[name].data.vertices) != total}:
-        return False, f"importer changed the vertex count of {sorted(found)}"
-    actions = {a.name: a for a in bpy.data.actions}
-    # the importer also puts every clip on an NLA track; mute them so only the chosen action plays
-    for track in armature.animation_data.nla_tracks:
-        track.mute = True
-    worst = 0.0
+    shares = glb_shares(path) if len(totals) > 1 else {}
+    samples = []
     for sample in ref["vertexSamples"]:
-        action = actions.get(sample["clip"])
-        if action is None:
-            return False, f"no action for clip {sample['clip']} (found {sorted(actions)})"
-        for bone in armature.pose.bones:  # Blender keeps the last pose of bones the next action does not key
-            bone.rotation_quaternion, bone.location = (1, 0, 0, 0), (0, 0, 0)
-        armature.animation_data.action = action
-        armature.animation_data.action_slot = action.slots[0]
-        frame = int(round(sample["time"] * pose.FPS))
-        bpy.context.scene.frame_set(frame)
         name, offset = offsets[sample["layer"]]
-        mesh = objects[name]
-        if name in shares[sample["clip"]]:
-            for key, value in zip(mesh.data.shape_keys.key_blocks[1:], shares[sample["clip"]][name][frame]):
-                key.value = value
-        evaluated = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        co = np.empty(len(evaluated.data.vertices) * 3, np.float32)
-        evaluated.data.vertices.foreach_get("co", co)
-        world = np.array(evaluated.matrix_world)
-        points = co.reshape(-1, 3)[np.array(sample["indices"]) + offset]
-        points = blender_ops._from_blender(points @ world[:3, :3].T + world[:3, 3])
-        worst = max(worst, float(np.linalg.norm(points - np.array(sample["positions"]), axis=1).max()))
-    return worst <= ref["tolerance"], f"max deviation {worst * 1000:.4f} mm over {len(ref['vertexSamples'])} samples"
+        clip, frame = sample["clip"], round(sample["time"] * pose.FPS)
+        weights = shares.get(clip, {}).get(name)
+        samples.append(
+            (clip, frame, name, np.array(sample["indices"]) + offset, None if weights is None else weights[frame])
+        )
+    counts, clips, places = blender.played(path, pose.FPS, samples)
+    if counts != totals:
+        return False, f"importer changed the vertex counts ({counts} vs {totals})"
+    if missing := [s[0] for s in samples if s[0] not in clips]:
+        return False, f"no action for clip {missing[0]} (found {clips})"
+    if len(places) != len(samples):
+        return False, f"only {len(places)} of {len(samples)} samples ask for vertices that are there"
+    asked = [np.array(s["positions"]) for s in ref["vertexSamples"]]
+    worst = max(float(np.linalg.norm(at - to, axis=1).max()) for at, to in zip(places, asked))
+    return worst <= ref["tolerance"], f"max deviation {worst * 1000:.4f} mm over {len(samples)} samples"
 
 
 def check_external(path, summary):

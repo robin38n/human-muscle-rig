@@ -1,4 +1,4 @@
-"""The shapes beside the skin weights (ADR 63): moves of a surface's points in the rest pose, before the skinning, for
+"""The shapes beside the skin weights (ADR 64): moves of a surface's points in the rest pose, before the skinning, for
 what weights alone cannot do in a deep bend, and how much of each a pose takes.
 
 The shapes of a region belong to one side of the body and are driven by the turns of its few joints alone:

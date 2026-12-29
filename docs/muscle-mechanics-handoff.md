@@ -2,7 +2,7 @@
 
 Written on 2026-12-29 for whoever goes on with `feature/muscle-mechanics` on a new branch made from it. It says what counts, where the work stands, what is known and what to do first. This page and `muscle-mechanics-elbow-axis.diff` beside it are deleted before the work is merged into `main`.
 
-What it is about and how it works: [muscle-mechanics.md](muscle-mechanics.md), [ADR 63](adr/63-muscles-from-solved-volumes.md), and for an app [shapes.md](integration/shapes.md).
+What it is about and how it works: [muscle-mechanics.md](muscle-mechanics.md), [ADR 64](adr/64-muscles-from-solved-volumes.md), and for an app [shapes.md](integration/shapes.md).
 
 ## What counts most
 
@@ -36,7 +36,7 @@ Both change what is worked out, so ask before the long run and not after it.
 
 1. **The axis of the elbow.** The skeleton turns the forearm about the centre of a sphere through the end of the humerus. That end is a spool, and the centre lies 6 mm off its middle (5 in the female body). So the ulna sinks into the humerus as it bends, by 4.1, 6.7 and 7.8 mm at 60, 90 and 120 degrees, and what lies below is pushed out: the corner under the bent elbow. About the middle of the spool it is 0.0, 0.2 and 0.4 mm.
    - The change is ready and tested on both bodies: `git show HEAD:docs/muscle-mechanics-elbow-axis.diff | git apply` in a shell of Git. In a trial at 90 degrees the tendon of the triceps on the olecranon forms the tip of the elbow again, as in a body.
-   - It takes a yes, as the task and ADR 63 say that the skeleton stays as it is. Names, number and limits of the joints stay. The hand of a bent arm comes to lie up to 11 mm elsewhere. With it go the line of ADR 63 (not in `main` yet, so it may still be edited), the female body's moves (`pipeline carry`, `motion/female/skeleton.sha256`) and the record (`pipeline record`). Since #18 on `main` the lines along which the muscles pull run round the joints' axes as well, so their lever arms have to be looked at again.
+   - It takes a yes, as the task and ADR 64 say that the skeleton stays as it is. Names, number and limits of the joints stay. The hand of a bent arm comes to lie up to 11 mm elsewhere. With it go the line of ADR 64 (not in `main` yet, so it may still be edited), the female body's moves (`pipeline carry`, `motion/female/skeleton.sha256`) and the record (`pipeline record`). Since #18 on `main` the lines along which the muscles pull run round the joints' axes as well, so their lever arms have to be looked at again.
    - The knee is no such case. Only the lateral half of the joint sinks in, by 8 to 9 mm from 90 degrees on: a shin turns inwards as a knee bends, and the rig leaves that to the pose. Moving the axis opens a gap on the medial side. Leave it.
 2. **`feature/smooth-muscle-edges`.** A branch of the same owner that smooths the borders of muscles beside bare bone. It merges without a conflict, and it changes meshes at rest. If it is wanted, it goes in before the long run.
 

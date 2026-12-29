@@ -1,4 +1,4 @@
-"""Checks on what the tissue worked out before gives the model (ADR 63): that it still fits the meshes it was made for,
+"""Checks on what the tissue worked out before gives the model (ADR 64): that it still fits the meshes it was made for,
 that the clips take the shapes in step with their joints, and that the model poses the muscles as the tissue rests.
 """
 

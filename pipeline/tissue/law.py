@@ -1,4 +1,4 @@
-"""The material law of soft tissue, per reference volume (ADR 63).
+"""The material law of soft tissue, per reference volume (ADR 64).
 
     W = 1/2 (J^(-2/3) tr(F S F^T) - tr S0) + sum over fibres of k w(J^(-1/3) |F a| - 1)
 

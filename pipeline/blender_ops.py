@@ -232,27 +232,40 @@ def render(
 
 
 def played(path, fps, samples):
+    """A GLB as Blender's importer reads it: (vertex counts by mesh, the names of its clips, the places in model space
+    of the vertices asked for). `samples`: [(clip, frame, mesh, vertex indices, shape weights or None)].
+    Stop at the first missing clip, mesh or vertex."""
     reset_scene()
     scene = bpy.context.scene
     scene.render.fps = fps
     bpy.ops.import_scene.gltf(filepath=str(path))
     armature = next(o for o in scene.objects if o.type == "ARMATURE")
-    mesh = next(o for o in scene.objects if o.type == "MESH")
-    actions, count = {a.name: a for a in bpy.data.actions}, len(mesh.data.vertices)
+    # The importer also makes empties with the limbs’ names and a mesh for the bones’ display.
+    meshes = {o.data.name: o for o in scene.objects if o.type == "MESH" and o.find_armature() == armature}
+    counts = {name: len(o.data.vertices) for name, o in meshes.items()}
+    for mesh in meshes.values():
+        for key in mesh.data.shape_keys.key_blocks if mesh.data.shape_keys else ():
+            key.slider_min, key.slider_max = -10, 10
+    actions = {a.name: a for a in bpy.data.actions}
+    # the importer also puts every clip on an NLA track; mute them so only the chosen action plays
     for track in armature.animation_data.nla_tracks:
         track.mute = True
     places = []
-    for clip, seconds, indices in samples:
-        if clip not in actions or indices.max() >= count:
+    for clip, frame, name, indices, weights in samples:
+        if clip not in actions or name not in meshes or indices.max() >= counts[name]:
             break
         for bone in armature.pose.bones:
             bone.rotation_quaternion, bone.location = (1, 0, 0, 0), (0, 0, 0)
         armature.animation_data.action = actions[clip]
         armature.animation_data.action_slot = actions[clip].slots[0]
-        scene.frame_set(int(round(seconds * fps)))
+        scene.frame_set(frame)
+        mesh = meshes[name]
+        if weights is not None:
+            for key, value in zip(mesh.data.shape_keys.key_blocks[1:], weights, strict=True):
+                key.value = value
         evaluated = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
         co = np.empty(len(evaluated.data.vertices) * 3, np.float32)
         evaluated.data.vertices.foreach_get("co", co)
         world = np.array(evaluated.matrix_world)
         places.append(_from_blender(co.reshape(-1, 3)[indices] @ world[:3, :3].T + world[:3, 3]))
-    return count, sorted(actions), places
+    return counts, sorted(actions), places

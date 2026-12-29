@@ -1,4 +1,4 @@
-"""From the places a region came to rest in to what the model takes: the surface at rest, skin weights, shapes (ADR 63).
+"""From the places a region came to rest in to what the model takes: the surface at rest, skin weights, shapes (ADR 64).
 
 Weights first, for each muscle over the poses of all regions it lies in; then the shapes of each region for what they
 leave there, and what drives them (`forms.Form`). The poses kept back (`held`) are measured and never fitted. The result

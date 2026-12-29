@@ -1,4 +1,4 @@
-"""From the tissue at rest to what an app shows: skin weights, and a few shapes for what weights cannot do (ADR 63).
+"""From the tissue at rest to what an app shows: skin weights, and a few shapes for what weights cannot do (ADR 64).
 
     y = sum over joints j of w_j T_j (X + sum over shapes k of c_k(q) d_k)
 

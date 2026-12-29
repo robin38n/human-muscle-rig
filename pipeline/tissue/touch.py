@@ -1,5 +1,5 @@
 """What keeps surfaces apart: the barrier between a point and a face and between two edges, and how far a step may go
-before any of them would meet (ADR 63).
+before any of them would meet (ADR 64).
 
 A pair is four points: one and the three of a face (kind 0, FACE), or the two of either edge (kind 1, EDGE). Its
 energy is weight * b(d / reach) with b(z) = -(1 - z)^2 ln z below 1, which grows without bound as the distance d goes

@@ -1,4 +1,4 @@
-"""Surfaces that reach into each other at rest, moved apart (ADR 63).
+"""Surfaces that reach into each other at rest, moved apart (ADR 64).
 
 The figure's muscles are meshed 0.3 mm too wide, so that neighbours close up, and then simplified to faces some 9 mm
 wide, which cut through each other where they lie together. Contact needs a start at which nothing meets. So a point

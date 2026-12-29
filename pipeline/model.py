@@ -349,7 +349,7 @@ def _assemble(log):
         shaded = pool.submit(_shaded, log)
         weights, lighter = _weights(structures, meshes, skeleton, log)
         ao, line = shaded.result()
-    # what the tissue worked out before says of some of them (ADR 63): their surface at rest, weights and shapes
+    # what the tissue worked out before says of some of them (ADR 64): their surface at rest, weights and shapes
     fitted = forms.load(skeleton, meshes, log)
     plain = {sid: weights[sid, meshes[sid][0][0]] for sid in fitted.rest}
     weights |= {(sid, meshes[sid][0][0]): own for sid, own in fitted.weights.items()}

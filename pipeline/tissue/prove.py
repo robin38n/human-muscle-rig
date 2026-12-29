@@ -1,4 +1,4 @@
-"""Whether a place comes out the same however it is worked out (ADR 63, specification 4.2): finer cubes, shorter steps,
+"""Whether a place comes out the same however it is worked out (ADR 64, specification 4.2): finer cubes, shorter steps,
 a stricter rest, more of the body round it, the way back, and three times over. Each is told as how far the visible
 surface is off, the 95th percentile over it and the most, and by how much the forces on the bones differ.
 """

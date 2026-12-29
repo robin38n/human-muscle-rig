@@ -1,4 +1,4 @@
-"""What lies between neighbours: areolar tissue that lets them glide on each other and leaves no hollow (ADR 63).
+"""What lies between neighbours: areolar tissue that lets them glide on each other and leaves no hollow (ADR 64).
 
 By contact alone two muscles part as if there were air between them: with the knee at 40 degrees 317 cm2 of their
 surface had come more than 4 mm off what they lie on at rest. In a body loose tissue and fat are there, and the pressure

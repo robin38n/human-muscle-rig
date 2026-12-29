@@ -1,4 +1,4 @@
-"""The way the fibres run inside a muscle, from the surfaces it is fixed at (ADR 63).
+"""The way the fibres run inside a muscle, from the surfaces it is fixed at (ADR 64).
 
 A potential of specification 2.2 without flux through the muscle's sides: its gradient is the fibres' direction. What
 goes in is spread evenly over the surface it comes from and what goes out over that where it ends, as fibres are. So

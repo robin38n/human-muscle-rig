@@ -1,4 +1,4 @@
-"""Volume elements of soft tissue: cubes of six tetrahedra whose mean change of volume is held (ADR 63).
+"""Volume elements of soft tissue: cubes of six tetrahedra whose mean change of volume is held (ADR 64).
 
 A cube is cut along its diagonal from corner 0 to corner 7 into the six tetrahedra of `KUHN`; corner 4i + 2j + k lies at
 (i, j, k). A tetrahedron outside the tissue has no volume and is left out, one that the surface cuts has the volume
