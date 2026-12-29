@@ -1,5 +1,8 @@
 """Broad muscles laid over what is beneath them (pipeline/laid.py), and the check that none stands off it."""
 
+import copy
+import dataclasses
+
 import numpy as np
 import pytest
 from scipy import ndimage
@@ -373,3 +376,36 @@ def test_the_check_finds_what_comes_through_a_muscle(built):
     lying.muscles[k] = name, pose.Skinned(sk, own.V + 0.015 * inward, own.joints, own.weights), *rest
     _, (share, found) = lying(still)[0]
     assert found == "latissimus_dorsi_r" and share > 1.5 * body.THROUGH_LIMIT
+
+
+def test_what_shows_apart_of_a_covered_part_counts_as_flecks():
+    """A plate lies over the lower half of another, seen from behind; a peg of the covered one goes through it."""
+    under, over, peg = (
+        box((-0.05, -0.05, 0.004), (0.05, 0.05, 0.006)),
+        box((-0.05, -0.05, 0.0), (0.05, 0.0, 0.002)),
+        box((0.0, -0.03, -0.004), (0.01, -0.02, 0.005)),
+    )
+    V, F = meshops.merge([over, under])
+    covered = np.arange(len(F)) >= len(over[1])
+    assert body.flecks(V, F, covered) == 0
+    V, F = meshops.merge([over, under, peg])
+    covered = np.arange(len(F)) >= len(over[1])
+    assert body.flecks(V, F, covered) == pytest.approx(1e-4, rel=0.25)
+
+
+def test_the_middle_trapezius_stays_beneath_the_lower_one(built):
+    """The parts shared their cells by depth once: 65 to 100 mm2 of the middle one showed in the lower, at rest too."""
+    sk = built.skeleton
+    motion = pose.Motion(sk, [])
+    motion.poses = {}
+    clips = [{"name": "rest", "times": [0], "rotations": np.tile(pose.IDENTITY, (1, len(sk.names), 1))}]
+    ok, detail = body.check_flecks(built, clips, motion)
+    assert ok and " 0 mm2 " in detail
+    layer = copy.copy(built.layers["muscles"])
+    middle = np.flatnonzero(layer.cell == next(i.cell for i in built.instances if i.id == "trapezius_middle_r"))
+    lowest = middle[np.argsort(layer.V[middle, 1])[:12]]
+    layer.V = layer.V.copy()
+    layer.V[lowest] -= [0, 0, 0.012]
+    pushed = dataclasses.replace(built, layers={**built.layers, "muscles": layer})
+    ok, detail = body.check_flecks(pushed, clips, motion)
+    assert not ok and "trapezius_lower_r" in detail

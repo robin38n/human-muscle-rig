@@ -1,10 +1,11 @@
-"""Checks on the body in every authored pose and clip frame: deformation, structures kept apart, limbs out of the
-trunk, the ends of the joint limits, and left/right symmetry."""
+"""Checks on the body in every authored pose and clip frame: deformation, structures kept apart, one part of a muscle
+over another, limbs out of the trunk, the ends of the joint limits, and left/right symmetry."""
 
 import copy
 import itertools
 
 import numpy as np
+from scipy import ndimage
 
 from .. import catalog, native, parallel, pose, rays
 from . import TIE, keep_worst
@@ -48,6 +49,10 @@ THROUGH_LIMIT, THROUGH, LOOKS = 0.07, 0.03, 0.003
 POINTS = 60  # points the inner side needs for a share of them to say something: the rhomboids' has 24
 COVERED = {"serratus_anterior"}  # not judged: it leaves the ribs with the blade, and what comes through it lies covered
 FREE = 0.010  # metres off the trunk, at rest, from which on a muscle that goes on to the arm lies on nothing
+# The first part of a muscle lies over the edge of the second, and so much of the second may show in it on one side,
+# apart from the rest: a seam bent sideways sheds up to 9 mm2, which looks right; 65 mm2 beside the spine look wrong.
+OVER = "trapezius_lower", "trapezius_middle"
+FLECK_LIMIT, FLECK_STEP = 20e-6, 0.001
 # at the end of a joint's range: share of the triangles between it and the rest of the body that may be
 # distorted or flipped. An arm straight overhead reaches 13 % and 19 %.
 JOINT_LIMITS = {"distorted": 0.20, "flipped": 0.22}
@@ -730,6 +735,43 @@ def check_lying(m, clips, motion, values=None, lying=None):
         said.append(f"{share:.1%} {what}" + (f" ({name}, {where})" if name else ""))
         said[-1] += "" if share <= limit else f" (limit {limit:.0%})"
     return ok, f"{len(frames)} poses and frames; at most " + "; ".join(said)
+
+
+def flecks(P, F, under, step=FLECK_STEP):
+    """Square metres of the faces `under` (a mask) that show apart from the rest of them, seen from behind."""
+    seen = rays.picture(P, F, (0.0, 0.0, 1.0), step)
+    islands, _ = ndimage.label(under[seen] & (seen >= 0), np.ones((3, 3)))
+    areas = np.bincount(islands.ravel())[1:]
+    return float(areas.sum() - areas.max(initial=0)) * step**2
+
+
+def check_flecks(m, clips, motion):
+    """The part of a muscle that another part of it lies over (OVER) does not come through that in flecks, seen from
+    behind the trunk, however and wherever the body lies, in every pose and clip."""
+    layer, trunk = m.layers["muscles"], m.skeleton.index("spine_05")
+    cell, of = {i.id: i.cell for i in m.instances}, layer.cell[layer.F[:, 0]]
+    parts = {}
+    for side in "rl":
+        over, under = (cell[f"{part}_{side}"] for part in OVER)
+        faces = layer.F[np.isin(of, (over, under))].astype(np.int64)
+        points, faces = np.unique(faces, return_inverse=True)
+        skinned = pose.Skinned(m.skeleton, layer.V[points], layer.joints[points], layer.weights[points])
+        faces = faces.reshape(-1, 3)
+        parts[side] = skinned, faces, layer.cell[points][faces[:, 0]] == under
+
+    def shown(stack):
+        turns, places = stack[:, trunk, :3, :3], stack[:, trunk, :3] @ [*m.skeleton.positions[trunk], 1.0]
+        by_side = [
+            [flecks((P - places[f]) @ turns[f], faces, under) for f, P in enumerate(skinned.each(stack))]
+            for skinned, faces, under in parts.values()
+        ]
+        return [max(zip(sides, parts)) for sides in zip(*by_side)]
+
+    frames = _sampled(clips, motion)
+    found = each_frame(m.skeleton, [q for *_, q in frames], shown)
+    (most, side), where = max(zip(found, (where for _, _, where, _ in frames)))
+    detail = f"{len(frames)} poses and frames; at most {most * 1e6:.0f} mm2 of {OVER[1]} come through {OVER[0]}_{side}"
+    return most <= FLECK_LIMIT, f"{detail} (limit {FLECK_LIMIT * 1e6:.0f}), {where}"
 
 
 def outside_limits(motion, together, placed=(), clips=()):
