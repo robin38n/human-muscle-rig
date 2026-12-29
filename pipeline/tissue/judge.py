@@ -7,7 +7,7 @@ import json
 
 import numpy as np
 
-from .. import model, pose
+from .. import kept, model, pose
 from ..forms import spec_of
 from ..paths import BODY, BUILD
 from . import cells, expel, fibres, measure, solve
@@ -178,7 +178,28 @@ def _failure(row, fails):
     return "FAILS: " + "; ".join(detail)
 
 
-def table(name, log=print):
+def review(own, place, checked=None):
+    """Reuse a judgment only within one run and only while both the inputs and the result are the same."""
+    if checked is None or not place.key:
+        return judge(own, place)
+    key = kept.key(place.key, place.id, place.x, place.report, place.given)
+    if key not in checked:
+        checked[key] = judge(own, place)
+    return checked[key]
+
+
+def describe(name, place, r, fails):
+    said = [f"volume {r['volume'] * 100:+.2f} % {r['volume of']}",
+            f"elements {r['element'] * 100:.1f} % {r['element of']}",
+            f"least J {r['least J']:.4f} {r['least J of']}",
+            f"crossings {r['crossings']}", f"slip {r['slip'] * 1e3:.3f} mm"]  # fmt: skip
+    said.append(f"in joints {r['at joints']} crossings")
+    said += [f"and {r['slid of']} {r['slid in joints'] * 1e3:.2f} mm off"] * bool(r["slid of"])
+    said.append(_failure(r, fails) if fails else "passes")
+    return f"{BODY} {name} {solve.named(place.id):26s} {' '.join(said)}"
+
+
+def table(name, log=print, checked=None):
     """Judges every kept place of a region and the fibres of its muscles, writes build/tissue/<region>/judged.json and
     tells it line by line."""
     own, found = solve.kept_places(name)
@@ -187,16 +208,9 @@ def table(name, log=print):
     log(f"  {name}: at least {ARRIVE * 100:.0f} % of the fibres get to the other end in "
         f"{len(ways) - len(lost)} of {len(ways)} muscles{', not in ' * bool(lost)}{', '.join(lost)}")  # fmt: skip
     for place in sorted((p for p in found.values() if p.source), key=lambda p: (str(p.load), p.angles)):
-        rows.append(judge(own, place))
+        rows.append(review(own, place, checked))
         r, fails = rows[-1], passes(rows[-1])
-        said = [f"volume {r['volume'] * 100:+.2f} % {r['volume of']}",
-                f"elements {r['element'] * 100:.1f} % {r['element of']}",
-                f"least J {r['least J']:.4f} {r['least J of']}",
-                f"crossings {r['crossings']}", f"slip {r['slip'] * 1e3:.3f} mm"]  # fmt: skip
-        said.append(f"in joints {r['at joints']} crossings")
-        said += [f"and {r['slid of']} {r['slid in joints'] * 1e3:.2f} mm off"] * bool(r["slid of"])
-        said.append(_failure(r, fails) if fails else "passes")
-        log(f"  {BODY} {name} {solve.named(place.id):26s} {' '.join(said)}")
+        log("  " + describe(name, place, r, fails))
     (BUILD / "tissue" / name / "judged.json").write_text(
         json.dumps({"body": BODY, "places": rows, "fibres that arrive": ways}, indent=1), encoding="utf-8"
     )

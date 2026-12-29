@@ -97,6 +97,27 @@ def test_a_region_is_worked_out_kept_taken_again_and_judged(elbow, half, tmp_pat
     assert {k for k in kept if k[1] == "reference"} == {k for k in found if k[1] == "reference"}
 
 
+@pytest.mark.parametrize("angle", [20, 30])  # one fitted, one held back
+def test_the_fit_checks_even_a_converged_place_and_rechecks_when_it_changes(elbow, half, monkeypatch, angle):
+    own = solve.build("elbow", log=lambda *_: None)
+    place, _ = solve.reach(own, ((float(angle),), "reference"), solve.at_rest(own))
+    assert place.stands
+    place.key = "same inputs"
+    monkeypatch.setattr(solve, "kept_places", lambda name: (own, {place.id: place}))
+    checked = {}
+    row = judge.review(own, place, checked)
+    assert not judge.passes(row)
+    told = fit.Told("elbow", half, checked)
+    assert told.some == ([0] if angle == 20 else [])
+    assert judge.review(own, place, checked) is row
+    place.report.slip = 2 * judge.SLIP
+    assert place.stands
+    with pytest.raises(ValueError, match=rf"cannot fit .* elbow reference_{angle} .*FAILS: ends"):
+        fit.Told("elbow", half, checked)
+    with pytest.raises(ValueError, match="FAILS: ends"):
+        fit.Told("elbow", half)
+
+
 def test_a_pose_that_is_worked_out_anew_begins_where_it_came_to_rest_before(elbow, tmp_path):
     own = solve.build("elbow", log=lambda *_: None)
     first, told = solve.reach(own, ((20.0,), "reference"), solve.at_rest(own))

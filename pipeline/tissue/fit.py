@@ -11,7 +11,7 @@ import numpy as np
 
 from .. import forms, meshops, parallel, pose, skin
 from ..paths import BUILD, RIG
-from . import anatomy, region, rest, solve, transfer
+from . import anatomy, judge, region, rest, solve, transfer
 
 MEANT, LARGEST = forms.MEANT, forms.LARGEST
 SHAPES, OWN = 24, 8  # of a region at most, and beside them of those of its muscles alone that these do not do for
@@ -47,16 +47,24 @@ def before(m, structure):
 class Told:
     """What one region has to tell: how its muscles lie in each place it came to rest in, and what holds them."""
 
-    def __init__(self, name, half):
+    def __init__(self, name, half, checked=None):
         self.own, found = solve.kept_places(name)
         s, skeleton, spec = self.own.system, half.skeleton, anatomy.table()["regions"][name]
         self.name, self.names, self.turns = name, self.own.names, spec["turns"]
         self.at = {n: slice(s.start[k], s.start[k + 1]) for k, n in enumerate(self.names)}
         self.places = [p for p in found.values() if p.load == "reference" and p.reached and any(p.angles)]
+        asked = {tuple(map(float, a)) for kind in ("fit", "pilot", "more") for a in spec.get(kind, ())}
+        self.proof = {tuple(map(float, a)) for kind in ("pilot", "held", "moves") for a in spec.get(kind, ())}
+        # A converged solve can still contain a crossing or an overfilled belly. Neither the fit nor the
+        # reference surfaces exported with it may take such a place as ground truth.
+        for place in self.places:
+            if place.angles in asked or place.angles in self.proof:
+                row = judge.review(self.own, place, checked)
+                if fails := judge.passes(row):
+                    raise ValueError(f"cannot fit {judge.describe(name, place, row, fails)}")
         self.matrices = [pose.matrices(skeleton, region.spec_of(self.turns, p.angles)) for p in self.places]
         self.Y = [s.points(p.x, self.own.matrices(p.angles))[: self.at[self.names[-1]].stop]
                   for p in self.places]  # fmt: skip
-        asked = {tuple(map(float, a)) for kind in ("fit", "pilot", "more") for a in spec.get(kind, ())}
         self.some = [k for k, p in enumerate(self.places) if p.angles in asked]  # what may be fitted to
         self.joints = list(dict.fromkeys(f"{turn.split('.')[0]}_r" for turn in self.turns))
         self.index = [skeleton.index(j) for j in self.joints]
@@ -207,9 +215,7 @@ def _shapes(t, X, W, faces, area):
 def _proof(t):
     """The tissue at rest in the poses that the fit is judged by, those of the pilot and those kept back, for the check
     of a build (checks/tissue.py): positions in steps of `forms.STEP` about the middle of the region."""
-    asked = anatomy.table()["regions"][t.name]
-    wanted = {tuple(map(float, a)) for kind in ("pilot", "held", "moves") for a in asked.get(kind, ())}
-    some = [k for k, place in enumerate(t.places) if place.angles in wanted]
+    some = [k for k, place in enumerate(t.places) if place.angles in t.proof]
     if not some:
         return {}
     Y = np.stack([t.Y[k] for k in some])
@@ -220,10 +226,10 @@ def _proof(t):
             f"proof/{t.name}/surface": np.round((Y - middle) / forms.STEP).astype(np.int16)}  # fmt: skip
 
 
-def run(names, m, log=print):
+def run(names, m, log=print, checked=None):
     """Fits what `solve.run` has kept of these regions and writes it (`forms.path`); {region: [how far off it is]}."""
     raw, half = rest.load(log=log)
-    told, table, out = [Told(name, half) for name in names], {}, {}
+    told, table, out = [Told(name, half, checked) for name in names], {}, {}
     structures = list(dict.fromkeys(n for t in told for n in t.names))
     count = len(half.skeleton.names)
     for n in structures:

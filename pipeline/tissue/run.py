@@ -33,9 +33,10 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
         for name, (_, found) in solve.run(regions, asked, load, jobs, log).items():
             log(f"{name}: {sum(place.reached for place in found.values())} of {len(found)} places reached")
         log(f"worked out in {time.perf_counter() - begin:.0f}s")
+    checked = {} if "judge" in steps and "fit" in steps else None
     for name in regions:
         if "judge" in steps:
-            judge.table(name, log)
+            judge.table(name, log, checked)
         if "bench" in steps:
             bench(name, log)
         for angles in anatomy.table()["regions"][name].get("prove", ()) if "prove" in steps else ():
@@ -43,7 +44,7 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
     if "fit" in steps:
         from .. import model
 
-        fit.run([n for n in known if (solve.KEPT / n / "region.pkl").exists()], model.build(log=log), log)
+        fit.run([n for n in known if (solve.KEPT / n / "region.pkl").exists()], model.build(log=log), log, checked)
     if "shown" in steps:
         from .. import model
 
