@@ -274,6 +274,47 @@ def test_a_hand_that_reaches_a_bar_stays_where_it_came_down_and_only_rolls_about
         assert rolled > 5
 
 
+@pytest.mark.parametrize(
+    "shoulder, elbow, rule",
+    [
+        ({"flexion": 90, "rotation": 90}, 90, "arm_turn"),
+        ({"flexion": 178, "abduction": -10.5}, 150, "triceps"),
+    ],
+)
+def test_a_palm_already_on_its_pin_still_needs_a_possible_arm(armed, shoulder, elbow, rule):
+    m, motion = armed
+    sk, palm = m.skeleton, motion.anchors["palm_r"]
+    q = motion.solve({"upper_arm_r": shoulder, "forearm_r": {"flexion": elbow}})
+    world = pose.world_matrices(sk, q)
+    fixed = [(palm, props.Target("point", palm.at(sk, m.layers, world)))]
+    arms = placing.legs(sk, [sk.index("upper_arm_r")], fixed, world)
+    with pytest.raises(ValueError, match=f"upper_arm_r cannot reach: the arm exceeds {rule}"):
+        limbs.reach(sk, m.layers, q, np.zeros(3), arms, limits.load(sk))
+
+
+def test_reaching_both_palms_on_a_bar_cannot_take_a_shoulder_past_its_lift(armed):
+    # The hands meet their targets in frame 1 but the left arm lies through the head.
+    m, motion = armed
+    sk = m.skeleton
+    hang = {
+        f"{joint}_{side}": turns
+        for side in ("r", "l")
+        for joint, turns in {
+            "upper_arm": {"flexion": 168.4, "abduction": -5.3},
+            "radius": {"supination": -3.3},
+            "hand": {"flexion": 2.9, "deviation": -18.8},
+            "foot": {"dorsiflexion": -20},
+        }.items()
+    }
+    bent = {**hang, "upper_arm_r": {"flexion": 240, "rotation": 60}, "forearm_r": {"flexion": 150}}
+    bar = props.Target("line", np.array([0.0, 2.3, 0.0]), X)
+    held = {motion.anchors["palm_r"]: bar, motion.anchors["palm_l"]: bar}
+    timeline = [(0, held, [sk.index("upper_arm_r"), sk.index("upper_arm_l")])]
+    q = np.stack([motion.solve(hang), motion.solve(bent)])
+    with pytest.raises(ValueError, match=r"frame 1\): upper_arm_l cannot reach: the arm exceeds arm_lift"):
+        placing.roots(sk, m.layers, q, [0.0, 0.0], timeline, limits.load(sk))
+
+
 def test_arms_that_reach_the_end_of_their_range_on_a_bar_hold_the_figure_still_where_the_keys_stop(armed, monkeypatch):
     m, motion = armed
     sk = m.skeleton

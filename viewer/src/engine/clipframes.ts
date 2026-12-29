@@ -11,7 +11,7 @@ import {
   turned,
   weighed,
 } from "./holds";
-import { type Limb, trouble } from "./limbs";
+import type { Limb } from "./limbs";
 import { centreOfMass } from "./mass";
 import type { Hold, PropSpec, Vec3 } from "./meta";
 import type { Rig } from "./rig";
@@ -198,8 +198,7 @@ function* heldFrames(
             .filter((leg) => leg.held.some(({ anchor }) => taken.some((h) => h.anchor === anchor)));
           if (coming.length) {
             const bent = holds.limbs.bend(posed, root, coming);
-            const problem = trouble(rig, bent.missed);
-            if (problem) throw new Error(problem);
+            holds.limbs.check(bent);
             posed = bent.rotations;
             world = rig.world(posed, root);
           }

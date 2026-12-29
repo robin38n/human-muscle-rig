@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { type M3, EYE, RCOND, ZERO, add, apply, crossing, decompose, lstsq, mul, pinvSym, rows, sub } from "./algebra";
-import { type Limb, type Off, type Rows, Limbs, offOf, steps, subtree, trouble } from "./limbs";
+import { type Limb, type Off, type Rows, Limbs, offOf, steps, subtree } from "./limbs";
 import { rolled } from "./lying";
 import { type Segment, centreOfMass, segmentsOf } from "./mass";
 import type { Anchor as Place, AnchorSpec, Hold, Meta, PropSpec, Vec3 } from "./meta";
@@ -313,8 +313,7 @@ export class Holds {
       Math.max(...bent.missed.map(([, off]) => off.metres)) > SETTLE
         ? this.#whole(q, turn, root, held, legs, bent.angles)
         : { turn, root, ...bent };
-    const problem = trouble(this.rig, settled.missed);
-    if (problem) throw new Error(problem);
+    this.limbs.check(settled);
     return { turn: settled.turn, root: settled.root, rotations: settled.rotations };
   }
 

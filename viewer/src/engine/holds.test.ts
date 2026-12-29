@@ -111,9 +111,35 @@ describe.skipIf(!meta)("holds on the built model", () => {
     expect(placed.turn.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.01);
   });
 
+  it.each([
+    { shoulder: { flexion: 90, abduction: 0, rotation: 90 }, elbow: 90, rule: "arm_turn" },
+    { shoulder: { flexion: 178, abduction: -10.5, rotation: 0 }, elbow: 150, rule: "triceps" },
+  ])("checks $rule even when the palm is already on its pin", ({ shoulder, elbow, rule }) => {
+    const q = rig.solve({ upper_arm_r: shoulder, forearm_r: { flexion: elbow } });
+    const world = rig.world(q);
+    const anchor = holds.anchors.get("palm_r")!;
+    const fixed = [{ anchor, target: toTarget("point", holds.at(anchor, world)) }];
+    const arms = holds.limbs.legs(["upper_arm_r"], fixed, world);
+    expect(() => holds.limbs.check(holds.limbs.bend(q, [0, 0, 0], arms))).toThrow(
+      `upper_arm_r cannot reach: the arm exceeds ${rule}`,
+    );
+  });
+
   it("rests the heel of the palm on top of a bar and rolls a hand in the false grip over it at its angle to the bar", () => {
     const written: Angles[] = [
-      { upper_arm: { abduction: 160, flexion: 10 }, radius: { supination: -5 }, hand: { flexion: 55, deviation: -15 } },
+      {
+        upper_arm: { abduction: 155.1, flexion: 7.9, rotation: 50 },
+        forearm: { flexion: -0.8 },
+        radius: { supination: -48 },
+        hand: { flexion: 54.8, deviation: -5.8 },
+      },
+      {
+        root: { flexion: -20 },
+        upper_arm: { flexion: 97.7, abduction: 12, rotation: -21.1, horizontal: -4.4 },
+        forearm: { flexion: 75 },
+        radius: { supination: -116.9 },
+        hand: { flexion: 53.1, deviation: 28 },
+      },
       {
         root: { flexion: -25 },
         scapula: { elevation: -9 },
@@ -140,8 +166,8 @@ describe.skipIf(!meta)("holds on the built model", () => {
     ];
     const keys = written.map(({ root, ...rest }) => rig.solve({ root, ...twins(rest) }));
     const offBar = (p: THREE.Vector3) => Math.hypot(p.y - 2.3, p.z);
-    const support = holds.pose(keys[3], { palm_heel_r: bar, palm_heel_l: bar });
-    const onTop = rig.world(turned(keys[3], support.turn), support.root);
+    const support = holds.pose(keys.at(-1)!, { palm_heel_r: bar, palm_heel_l: bar });
+    const onTop = rig.world(turned(keys.at(-1)!, support.turn), support.root);
     for (const side of ["_r", "_l"]) {
       const heel = holds.anchors.get(`palm_heel${side}`)!;
       expect(offBar(holds.at(heel, onTop)), side).toBeLessThan(1e-9);
@@ -443,7 +469,7 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     });
     const bent = { ...hang, upper_arm_r: { flexion: 240, rotation: 60 }, forearm_r: { flexion: 150 } };
     expect(() => second(hang, bent, { palm_r: bar, palm_l: bar }, ["upper_arm_r", "upper_arm_l"])).toThrow(
-      /frame 1\): upper_arm_r cannot reach: palm_r ends \d+\.\d mm off/,
+      /frame 1\): upper_arm_l cannot reach: the arm exceeds arm_lift/,
     );
   });
 
