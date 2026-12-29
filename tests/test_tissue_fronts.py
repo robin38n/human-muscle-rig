@@ -1,5 +1,9 @@
 """The sparse Cholesky factor against dense algebra and against SciPy."""
 
+import os
+import subprocess
+import sys
+
 import numpy as np
 import pytest
 
@@ -104,8 +108,16 @@ def test_a_front_whose_children_all_end_in_it_is_worked_out_by_all_threads_as_by
 
 
 def test_what_no_factor_asks_for_any_more_is_given_back():
-    if (spared := fronts._kernel("spared")) is None:
+    if fronts._kernel("spared") is None:
         pytest.skip("needs a C compiler")
+    # Start with an empty process-wide pool. Other tests leave blocks of different sizes, and parallel
+    # branches may borrow them in a different order each time even on two identical matrices.
+    script = "from tests.test_tissue_fronts import _check_reuse; _check_reuse()"
+    subprocess.run([sys.executable, "-c", script], env=os.environ | {"PIPELINE_JOBS": "1"}, check=True)
+
+
+def _check_reuse():
+    spared = fronts._kernel("spared")
     large, small = (_system(shape)[2] for shape in ((16, 7, 6), (4, 2, 2)))
     large.factorize()
     kept = spared()
