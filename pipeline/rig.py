@@ -4,8 +4,10 @@ from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
 import numpy as np
+from scipy.optimize import least_squares
+from scipy.spatial import cKDTree
 
-from . import bodies, catalog, kept, lattice, solvers, tables
+from . import bodies, catalog, kept, lattice, meshops, tables
 from .paths import BODIES, BODY, BUILD, RIG, build_of
 from .tree import Tree
 
@@ -141,6 +143,38 @@ def _ball(A, B):
     raise ValueError("no rounded bone end found")
 
 
+def _roll(A, faces, B, reach=0.008, step=0.004):
+    """Middle of the line about which the rounded end of the bone A rolls in B: that of circles through the places of A
+    that face B, in slices `step` wide across the end, each with a radius of its own.
+
+    The end of the humerus is a spool. A sphere through it has its centre 6 mm off, and the ulna that turned about that
+    sank 7 mm into the humerus by 90 degrees.
+    """
+    start = _ball(A, B)
+    end = A[np.linalg.norm(A - start, axis=1) < 0.045]
+    along = np.linalg.svd(end - end.mean(0), full_matrices=False)[2][0]
+    across = np.linalg.svd(along[None])[2][1:]
+    gap, which = cKDTree(B).query(A)
+    normals = meshops.vertex_normals(A, faces)
+    faced = np.einsum("ij,ij->i", (B[which] - A) / np.maximum(gap, 1e-9)[:, None], normals) > 0.7
+    on = A[(gap < reach) & faced & (np.abs(normals @ along) < 0.7)] - start
+    _, own, many = np.unique(np.floor(on @ along / step), return_inverse=True, return_counts=True)
+    keep = many[own] >= 6
+    if not keep.any():
+        raise ValueError("no slice of the joint has enough facing points to fit a circle")
+    on = on[keep] @ across.T
+    slices, own = np.unique(own[keep], return_inverse=True)
+
+    def off(c):
+        return np.hypot(*(on - c[:2]).T) - c[2:][own]
+
+    first = np.concatenate([[0.0, 0.0], np.full(len(slices), 0.012)])
+    fit = least_squares(off, first, loss="soft_l1", f_scale=0.0005)
+    if not fit.success:
+        raise ValueError(f"could not fit the joint axis: {fit.message}")
+    return start + fit.x[:2] @ across
+
+
 def _flat(A):
     return solvers.principal_ways(A)[2]
 
@@ -161,7 +195,11 @@ def _position(spec, structures, mesh=lattice.part_mesh):
     if kind == "centre":
         pts = _points(structures, refs, mesh)
         return (pts.min(0) + pts.max(0)) / 2
-    first, second = _points(structures, refs[:1], mesh), _points(structures, refs[1:], mesh)
+    second = _points(structures, refs[1:], mesh)
+    if kind == "roll":
+        first, faces = meshops.merge([mesh(p) for p in _parts(structures, refs[0])])
+        return _roll(first, faces, second)
+    first = _points(structures, refs[:1], mesh)
     return {"between": _between, "ball": _ball, "glide": _glide}[kind](first, second)
 
 

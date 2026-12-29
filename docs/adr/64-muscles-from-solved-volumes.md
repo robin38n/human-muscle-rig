@@ -8,7 +8,7 @@ Skin weights keep no volume and know no neighbour. With the elbow at 150 degrees
 - The muscles of the limbs are solved here, as volumes that come to rest between the moving bones.
 - An app gets skin weights and a few shapes. The clips of the files drive the shapes. An app that poses the figure itself computes them from the metadata, or leaves them out.
 - The solver is our own code. Its result lies in the repository.
-- The skeleton stays as it is. Where it leaves no room for a muscle, the result says so.
+- Only the elbow axis changes. It follows the humeral trochlea. The solver reports where muscles lack room.
 
 **Rejected.**
 - Shapes made by hand: each moves the fault to the next pose.

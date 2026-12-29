@@ -6,8 +6,9 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from pipeline import rig
+from pipeline import catalog, lattice, meshops, pose, rig
 from pipeline.paths import BUILD, ROOT
+from pipeline.tissue import anatomy, measure
 from tests.shapes import armed_skeleton, sphere
 
 
@@ -15,6 +16,46 @@ def test_ball_finds_the_centre_of_a_rounded_bone_end():
     head, _ = sphere(radius=0.02, center=(0.1, 0.5, 0.0))
     socket = head[head[:, 1] > 0.51] * [1, 1, 1] + [0, 0.002, 0]
     assert np.allclose(rig._ball(head, socket), [0.1, 0.5, 0.0], atol=1e-4)
+
+
+def _spool(wider=0.0, turns=2 * np.pi):
+    """A spool along x, 28 mm long, 8 mm thick in the middle and 13 at its rims, or a shell round part of it."""
+    x, a = np.linspace(-0.014, 0.014, 15), np.linspace(0, turns, 49)
+    r = 0.008 + 0.005 * (x / 0.014) ** 2 + wider
+    V = np.stack([np.repeat(x, len(a)), np.outer(r, np.cos(a)).ravel(), np.outer(r, np.sin(a)).ravel()], axis=1)
+    at = (np.arange(14)[:, None] * 49 + np.arange(48)).ravel()
+    return V, np.concatenate([np.stack([at, at + 1, at + 50], 1), np.stack([at, at + 50, at + 49], 1)])
+
+
+def test_a_spool_rolls_about_its_own_middle_and_not_about_that_of_a_sphere_through_it():
+    (end, faces), (notch, _) = _spool(), _spool(0.002, turns=np.pi)
+    shaft = [0.0, 0.1, 0.02]
+    found = rig._roll(end + shaft, faces, notch + shaft)
+    assert np.allclose(found[1:], shaft[1:], atol=2e-4)
+
+
+def test_a_spool_needs_enough_facing_points():
+    (end, faces), (notch, _) = _spool(), _spool(0.002, turns=np.pi)
+    with pytest.raises(ValueError, match="facing points"):
+        rig._roll(end, faces, notch, reach=0)
+
+
+def test_the_ulna_rolls_round_the_humerus_and_does_not_sink_into_it():
+    """About the centre of a sphere through the end of the humerus it did, by 7 mm at 90 degrees and 8 at 120."""
+    if not (BUILD / "meshes.npz").exists():
+        pytest.skip("build the geometry first")
+    skeleton, structures = rig.build(), {s.id: s for s in catalog.load()}
+    (V, F), (W, _) = (
+        meshops.merge([lattice.part_mesh(p) for p in structures[name].parts]) for name in ("humerus", "ulna")
+    )
+    elbow = skeleton.positions[skeleton.index("forearm_r")]
+    axis = skeleton.axes["forearm_r"]["flexion"]
+    near = W[np.linalg.norm(W - elbow, axis=1) < 0.05]
+    for degrees in (60, 90, 120):
+        bent = (near - elbow) @ pose.qmat(pose.quat(axis, degrees)).T + elbow
+        inside = bent[measure.winding(bent, V, F) > 0.5]
+        deep = anatomy.away(inside, V, F).max(initial=0) if len(inside) else 0.0
+        assert deep < 0.0015, f"{deep * 1e3:.1f} mm at {degrees} degrees"
 
 
 def test_between_is_the_middle_of_the_gap():

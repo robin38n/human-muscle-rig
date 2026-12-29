@@ -1,3 +1,40 @@
+# Skeleton of the model. Rest orientation of every joint is the identity: joint axes are the model
+# axes (x to the body's left, y up, z forward). The rest pose is the anatomical position, palms forward.
+#
+# side      `paired` joints are described for the right side; the left twin mirrors them.
+#           Their names end in _r and _l.
+# at        where the joint sits:
+#             origin
+#             centre: [bone parts]    centre of their bounding box
+#             between: [bone, bone]   middle of the gap where two bones meet
+#             ball: [bone, socket]    centre of the rounded end of the first bone that sits in the second
+#             roll: [bone, bone]      middle of the line about which the end of the first bone, a spool, rolls in the
+#                                     second
+#             glide: [flat bone, bones it lies on]   a point inside the body, behind the part of the flat
+#                                     bone that lies on the others: turning about it, the bone slides over
+#                                     them like a hand over a ball
+#           A bone part is "structure" or "structure/part key" (a key may use * and [..] wildcards).
+#           Midline joints are snapped to x = 0.
+# dof       named rotations of the joint, in degrees. They compose in the order listed, the first being
+#           the outermost: a twist listed last turns about the bone as the other rotations have placed it.
+#             axis      a vector in model axes, `bone` (towards the first child joint),
+#                       across: [bone parts] (the direction in which their ends at the joint are widest),
+#                       normal: [flat bone] (at right angles to its plane, pointing away from the joint) or
+#                       level: [flat bone] (horizontal, in its plane)
+#             positive  the direction in which a positive angle moves what is bound to the joint.
+#                       Without it the angle follows the right-hand rule about the axis as written.
+#           A name instead of a mapping refers to `dof_sets`.
+# ease      number of in-between joints (`<name>_ease1`, ...) that sit on the joint and take an equal share
+#           of its rotation each: with ease 2 they turn by one and two thirds. Soft tissue between the
+#           joint and its parent is handed from one to the next, so a large rotation bends it in stages
+#           instead of collapsing it. Bones never follow them.
+# twist     [from, to] for a joint that turns about its own bone beside its parent's bone. Soft tissue is
+#           handed from the parent to the joint by where it lies along the bone, as fractions of the way to
+#           the first child joint: it stays with the parent up to `from` and follows the joint fully beyond
+#           `to`. Blended by the nearer bone instead, the tissue between the two is crushed when one comes
+#           round the other. Use it with `ease`, so that the twist is taken in stages.
+# driven    true for a joint that only a rule under `drivers` turns: its rotations are no pose's to set.
+
 dof_sets:
   spine:
     flexion: {axis: [1, 0, 0]}
@@ -62,7 +99,7 @@ joints:
   - name: forearm
     side: paired
     parent: upper_arm
-    at: {ball: [humerus, ulna]}
+    at: {roll: [humerus, ulna]}
     ease: 1
     dof:
       flexion: {axis: {across: [humerus]}, positive: [0, 0, 1]}
