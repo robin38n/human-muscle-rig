@@ -195,6 +195,17 @@ def first_hits(V, F, direction, step):
     return next(looks(V, F, [direction], step))
 
 
+def picture(V, F, direction, step):
+    """The face that each of the lines along `direction`, `step` metres apart, meets first, as rows and columns across
+    it: -1 where it meets none."""
+    i, j, depth, _, face = _laid(across(direction, step) @ _corners(V, F), None, 0)
+    i, j = ((k - k.min(initial=0)).astype(np.int64) for k in (i, j))
+    out = np.full((i.max(initial=0) + 1, j.max(initial=0) + 1), -1)
+    nearest_last = np.argsort(-depth, kind="stable")
+    out[i[nearest_last], j[nearest_last]] = face[nearest_last]
+    return out
+
+
 def looking(view):
     """The direction in which rays leave the camera of a shot's view (azimuth and elevation in degrees)."""
     az, el = np.radians(view["azimuth"]), np.radians(view["elevation"])

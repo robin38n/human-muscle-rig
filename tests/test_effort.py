@@ -1,4 +1,4 @@
-"""The muscles in use that motion files name, and how hard they work over a clip (pipeline/effort.py, ADR 11)."""
+"""The muscles in use that motion files name, and how hard they work over a clip (pipeline/effort.py, ADR 63)."""
 
 import json
 from types import SimpleNamespace

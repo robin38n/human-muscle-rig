@@ -26,6 +26,7 @@ type Uses = Pick<
   | "stretchShown"
   | "deepShown"
   | "useShown"
+  | "useGiven"
   | "otherSide"
   | "roles"
   | "playing"
@@ -95,6 +96,7 @@ export class DebugStates {
       ...(this.#viewer.hidden.size && { hidden: idsOf(this.#viewer.hidden) }),
       stretched: this.#viewer.stretchShown,
       use: this.#viewer.useShown,
+      ...(this.#viewer.useGiven && { given: true }),
       ...(this.#viewer.deepShown && { deep: true }),
       otherSide: this.#viewer.otherSide,
       roles: this.#viewer.roles,
@@ -157,6 +159,7 @@ export class DebugStates {
     if (s.roles) this.#viewer.setRoles(s.roles);
     if (s.stretched !== undefined) this.#viewer.stretchShown = s.stretched;
     if (s.use !== undefined) this.#viewer.useShown = s.use;
+    if (s.given !== undefined || s.about !== undefined) this.#viewer.useGiven = !!s.given; // a whole state names it where it is on
     const clip = s.clip ? this.#figure.motion.keyOf("clip", s.clip.name) : null; // once the file and the clip being made are there
     const shown = this.#figure.whenPlaced(clip, () => this.#setRest(s, clip));
     // the other body beside this one once this one shows the view, which it takes then

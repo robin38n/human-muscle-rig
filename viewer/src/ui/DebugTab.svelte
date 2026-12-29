@@ -96,11 +96,19 @@
     {#if snapshot.use}
       <dt>{t(lang, "inUse")}</dt>
       <dd>
-        {viewer.figure.use
-          ? t(lang, "structures", {
-              n: Object.values(viewer.figure.use).reduce((n, ids) => n + Object.keys(ids).length, 0),
-            })
-          : t(lang, "noUseShort")}
+        {#if viewer.figure.worksOut}
+          {t(lang, "workedOut")}
+          <button class="link" onclick={() => viewer.setUseGiven(true)}>{t(lang, "showGiven")}</button>
+        {:else}
+          {viewer.figure.use
+            ? t(lang, "structures", {
+                n: Object.values(viewer.figure.use).reduce((n, ids) => n + Object.keys(ids).length, 0),
+              })
+            : t(lang, "noUseShort")}, {t(lang, "asGiven")}
+          {#if viewer.useGiven}
+            <button class="link" onclick={() => viewer.setUseGiven(false)}>{t(lang, "showWorkedOut")}</button>
+          {/if}
+        {/if}
       </dd>
     {/if}
     {#if snapshot.stretched}

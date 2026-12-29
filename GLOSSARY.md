@@ -52,8 +52,12 @@ One frame of a pose or a clip with what holds the body there: its places on thei
 The poses within every range of a rotation, every rule between rotations and every pair of contact shapes (`rig/limits.yaml`, ADR 22); a pose *lies outside* of one of them by so many degrees or metres.
 _Avoid_: valid, legal
 
+**Work**:
+How hard a muscle works in a pose or at a moment of a movement, as a share of what it can do: worked out from the body's weight, what it touches and how it moves.
+_Avoid_: activation, load
+
 **Effort**:
-How hard each muscle in use works as a clip goes on, estimated from the movement; at its hardest it has its intensity in `use`.
+How hard each muscle in use works as a clip goes on, as a motion file gives it; at its hardest it has its intensity in `use`.
 _Avoid_: activation curve
 
 **Room**:

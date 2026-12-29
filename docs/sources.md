@@ -39,6 +39,31 @@ Blender (through the `bpy` module, GPL), OpenUSD (`usd-core`), glTF-Validator an
 
 A built viewer redistributes three.js, Svelte, clsx and the icons (MIT, ISC, Feather MIT), with their notices in its `licenses.md`; the typeface IBM Plex Sans (SIL OFL 1.1), with `assets/IBM-Plex-Sans-LICENSE.txt`; and meshoptimizer's decoder, which three.js bundles (MIT), with `assets/meshoptimizer-LICENSE.txt`.
 
+## The lines of the muscles
+
+What `rig/muscles.yaml` goes by. The places are on the model's own muscles and bones, chosen within the breadth of each muscle so that it pulls the way anatomy describes and about as far from the joint as measured. The forces of two published models are taken over, changed as the table says, and their licences stand there. Of all other papers here only single measured numbers are used, none of their text, tables or pictures.
+
+| Where | Measured | Source |
+|---|---|---|
+| strength at hip, knee and ankle | the greatest forces in a model of young adults, brought down where a joint would turn harder than a young man's | [IEEE Trans Biomed Eng 2016;63:2068](https://doi.org/10.1109/TBME.2016.2586891), by Rajagopal and others; the model is under the [MIT licence](https://simtk.org/projects/full_body) |
+| strength at the shoulder joint | the greatest forces in a model of it, all times 0.5 for the same reason. That the parts of the deltoid share their sum as 10 to 14 to 7 from front to rear is a choice of this project | [Front Neurorobot 2019;13:90](https://doi.org/10.3389/fnbot.2019.00090), © 2019 Seth, Dong, Matias and Delp, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| how hard a young man's joints turn, in Nm | the youngest group of men between 20 and 80: arm raised to the side 60, to the front 63, lowered 90 and 92, turned in 59, out 36; elbow bent 70, straightened 53; hip bent 184, straightened 326, opened 185, closed 217; knee bent 132, straightened 242; wrist bent 24, lifted 13; foot lifted 40, lowered 142; trunk straightened 336, bent 147. The forces of the trunk's muscles are chosen by it | [Acta Physiol 2009;197 Suppl 673](https://doi.org/10.1111/j.1748-1716.2009.02022.x) |
+| trunk | the rectus abdominis pulls 8.5 to 9.8 cm before the discs of the loins, the erector spinae 5.2 to 6.4 behind them and up to a tenth less in a bend of 45 | [Clin Biomech 2005;20:242](https://doi.org/10.1016/j.clinbiomech.2004.10.009), [Spine J 2003;3:363](https://doi.org/10.1016/S1529-9430(03)00140-2) |
+| shoulder | which parts of deltoid, chest, latissimus and cuff raise the arm, lower it and take it across, by its height | [J Anat 2008;213:383](https://doi.org/10.1111/j.1469-7580.2008.00965.x), [J Shoulder Elbow Surg 1997;6:429](https://doi.org/10.1016/S1058-2746(97)70049-1) |
+| elbow | the lever arm of each muscle that passes it changes by a third or more over its bend | [J Biomech 1995;28:513](https://doi.org/10.1016/0021-9290(94)00114-J) |
+| wrist | what moves it pulls 1 to 2 cm from its axis | [J Biomech 1996;29:331](https://doi.org/10.1016/0021-9290(95)00055-0) |
+| hip | standing, the gluteus maximus pulls 7.9 cm behind the axis, the hamstrings 6.1, most at a bend of 35, and the adductor magnus 1.5, most at 75 | [J Biomech 1985;18:129](https://doi.org/10.1016/0021-9290(85)90005-3) |
+| knee | the tendon below the kneecap passes 4 to 6 cm before the axis; it has 1.27 times the force of the quadriceps at a bend of 30, and 0.7 times at 90 and 120 | [J Biomech 2004;37:785](https://doi.org/10.1016/j.jbiomech.2003.09.010), [J Orthop Res 1984;2:49](https://doi.org/10.1002/jor.1100020108) |
+
+## How hard the muscles work
+
+What `rig/work.yaml` and `pipeline/work.py` go by. Friction, the costs of leaning on something, the way of the collarbone and the distance at which skin touches are choices of this project.
+
+| What | Measured | Source |
+|---|---|---|
+| the rule by which muscles share a load | the least sum of the cubes of force over section, by how much sooner a muscle tires the harder it pulls | [J Biomech 1981;14:793](https://doi.org/10.1016/0021-9290(81)90035-X) |
+| `strength` | after four years of training men had 1.60 times the torque of untrained ones at the knee and 1.41 times the section of muscle; students of sport turned one arm back with 106 Nm and up with 83, 1.15 and 1.32 times those above. Somebody who trains lies at 1.25 | [J Appl Physiol 2020;128:1000](https://doi.org/10.1152/japplphysiol.00224.2019), [Biomechanics 2025;5:49](https://doi.org/10.3390/biomechanics5030049) |
+
 ## The limits of the joints
 
 What the ranges and rules of `rig/limits.yaml` go by, in degrees unless it says otherwise.

@@ -13,7 +13,8 @@ from .paths import BUILD, DIST, NAME, ROOT
 RELEASE = BUILD / "release.pkl"  # build.Release as the build stage worked it out
 # what every build writes anew: when it was built and from which commit, and the sums that list that file
 REWRITTEN = (DIST / f"{NAME}.build.json", DIST / f"{NAME}.SHA256SUMS")
-FIXTURES = ("shots", "reference", "reference-lite", "stretch", "holds", "motion", "baked")  # build/verify/*.json
+# build/verify/*.json that the build writes
+FIXTURES = ("shots", "reference", "reference-lite", "stretch", "pulls", "holds", "motion", "baked")
 
 
 def files(*roots):

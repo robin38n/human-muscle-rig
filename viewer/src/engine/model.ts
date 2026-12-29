@@ -430,6 +430,27 @@ export function currentPose(model: Model): Pose {
   return { rotations, rootTranslation: model.root.position.clone().sub(model.rest[i].p).toArray() as Vec3 };
 }
 
+/** The pose of a clip at any of its times, read off its tracks: the model stays as it is. */
+export function clipReader(model: Model, clip: string): (time: number) => Pose {
+  const tracks = model.clips.get(clip)!.tracks.map((track) => {
+    const [, name, what] = /^(.*)\.(\w+)$/.exec(track.name)!;
+    // the types leave it out
+    const { createInterpolant } = track as unknown as { createInterpolant(): THREE.Interpolant };
+    return { name, what, values: createInterpolant.call(track) };
+  });
+  const rest = model.rest[model.bones.indexOf(model.root)].p;
+  return (time) => {
+    const pose: Pose = { rotations: {}, rootTranslation: [0, 0, 0] };
+    for (const { name, what, values } of tracks) {
+      const [x, y, z, w] = Array.from(values.evaluate(time));
+      if (what === "quaternion") pose.rotations[name] = [x, y, z, w];
+      else if (what === "position" && name === model.root.name)
+        pose.rootTranslation = [x - rest.x, y - rest.y, z - rest.z];
+    }
+    return pose;
+  };
+}
+
 /** Height of the lowest point of the posed figure, from every 11th vertex of every layer but the face's. */
 export function lowestPoint(model: Model): number {
   let lowest = Infinity;

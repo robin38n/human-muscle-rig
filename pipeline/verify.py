@@ -31,6 +31,7 @@ from .checks.body import (  # noqa: F401
     Limbs,
     check_contacts,
     check_deformation,
+    check_flecks,
     check_limbs,
     check_limits,
     check_symmetry,
@@ -80,6 +81,7 @@ from .checks.holds import (  # noqa: F401
 from .checks.lengths import (  # noqa: F401
     JUMP,
     STRETCH_BOUNDS,
+    check_pulling,
     check_stretch,
     jumps,
 )
@@ -207,8 +209,16 @@ def blender_import(source, values, variant="full"):
     return check_blender_import(variant)
 
 
+def covered(source, values):
+    return check_flecks(source.rigged, source.clips, source.motion)
+
+
 def shoulders(source, values):
     return check_shoulders(source.rigged)
+
+
+def pulling(source, values):
+    return check_pulling(source.rigged, source.clips, source.motion)
 
 
 def limits_hold(source, values, variant="full"):
@@ -320,6 +330,7 @@ def _table():
         "structures stay apart",
         "broad muscles lie close",
         "limbs out of the trunk",
+        FileCheck("covered muscle parts stay covered", covered),
         FileCheck("muscles of raised arms", shoulders),
         FileCheck("limits hold", limits_hold),
         "anchors and props",
@@ -371,6 +382,7 @@ def _table():
         FileCheck("outlines smooth, lite", _lite(outlines)),
         "lite follows the full",
         "stretch",
+        FileCheck("muscles pull their way", pulling),
         _outside("highlights visible", highlights, *RENDERERS),
         _outside("roles visible", roles, *RENDERERS),
         _outside("three.js skinning", partial(three_js, report="web-skin-check.json"), "web-skin"),

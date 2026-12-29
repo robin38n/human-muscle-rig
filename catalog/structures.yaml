@@ -21,8 +21,8 @@
 # beside  the structure beside whose lateral edge this one begins, for a muscle whose mesh has its aponeurosis in one
 #          with it: what lies nearer the midline is left out (the line: `edges` in pipeline/generate.py).
 # min_thickness_mm  thicken thin sheets so they survive re-meshing.
-# cover_mm  for a sheet that lies on top of muscles (a fascia): it wins the voxels it shares with them up
-#          to this depth. Without it the muscle shows through wherever the source lets the two overlap.
+# cover_mm  for a sheet that lies on top of muscles (a fascia, the edge of a broad muscle): it wins the voxels it shares
+#          with them up to this depth. Without it the muscle shows through wherever the source lets the two overlap.
 # join_mm  parts at most this far apart are joined by what lies between them (soft tissue).
 # grow_mm  how far a muscle that the source has too thin fills the free space round it.
 # smooth   surface smoothing in voxels where the default is too rough.
@@ -532,6 +532,7 @@ structures:
       la: Musculus trapezius, pars ascendens
       en: Trapezius, lower part
       de: Trapezmuskel, unterer Anteil
+    cover_mm: 0.6
     parts:
       - {element: FJ1520, name: ascending part of right trapezius}
   - id: rhomboids

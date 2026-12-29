@@ -40,7 +40,7 @@ export const SHOWS: Show[] = [
     icon: Activity,
     colour: true,
     label: "inUse",
-    note: (viewer) => t(viewer.lang, "inUseNote"),
+    note: (viewer) => t(viewer.lang, viewer.figure.worksOut ? "inUseNote" : "inUseGivenNote"),
     on: (viewer) => viewer.useShown,
     set: (viewer, on) => viewer.setUseShown(on),
   },

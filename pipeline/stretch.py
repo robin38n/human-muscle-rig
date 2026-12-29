@@ -1,14 +1,18 @@
 """Where muscles and tendons attach to bone, and how far a pose lengthens them.
 
-A structure attaches where it lies on bone in the rest pose: its vertices within `CONTACT` of a bone surface,
-grouped by the joint that bone follows. Its path runs through those groups in the order of the skeleton,
-from the group at one end of the structure to the group at the other. On each bone the path enters where
-the structure comes from the bone before and leaves where it goes on to the next. Between two points it
-passes every joint it crosses at least as far from it as at rest, on the side it passes it at rest, which
-turns with half the joint's rotation: the short way while that side lies towards the short way, round the
-side once it has turned behind, blended in between, so the length changes continuously with the pose. The
-stretch of a pose is the length of the path, posed, over its length at rest. `viewer/src/engine/stretch.ts`
-computes the same at runtime from the metadata.
+What rig/muscles.yaml has a line for runs along that, the one it pulls along or the middle of several (lines.py), from
+one end of the muscle to the other: a mesh shows where a muscle ends and where it lies on bone, but not where it is held
+there, and a path through all it lies on comes to pass a joint on its other side as that bends. The rest, small muscles
+and tendons that lie on little else, attach where they lie on bone in the rest pose: their vertices within `CONTACT` of
+a bone surface, grouped by the joint that bone follows. Such a path runs through those groups in the order of the
+skeleton, from the group at one end of the structure to the group at the other. On each bone it enters where the
+structure comes from the bone before and leaves where it goes on to the next. Between two points it passes every joint
+it crosses at least as far from it as at rest, on the side it passes it at rest.
+
+The side on which a path passes a joint turns with half the joint's rotation: the path takes the short way while that
+side lies towards it, the way round the side once it has turned behind, and in between a blend of the two, so the length
+changes continuously with the pose. The stretch of a pose is the length of the path, posed, over its length at rest.
+`viewer/src/engine/stretch.ts` computes the same at runtime from the metadata.
 """
 
 import json
@@ -17,7 +21,8 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.spatial import cKDTree
 
-from . import kept, meshops, pose
+from . import kept, lines, meshops, pose
+from .lines import INSET, LEAST, closest, crossed, tree_path
 from .rig import MIRROR_POINT
 
 CONTACT = 0.003  # metres between a vertex and a bone surface that count as lying on it
@@ -27,48 +32,34 @@ MIN_CONTACTS = 3  # vertices a structure needs on a bone before that bone is an 
 END = 0.015  # metres: the vertices this close to the nearest (or furthest) one make up a point
 MERGE = 0.02  # two points on one bone closer than this become one
 UNIT = 0.03  # a tendon's muscles touch it at least this far from where it lies on bone
-MIN_WRAP = 0.005  # a path that passes a joint closer than this at rest goes straight past it
-# A path wraps round a joint at no more than this share of its points' distance from it: one that passes
-# the joint at its own end then clears the sphere at rest and lengthens smoothly as the bend opens.
-INSET = 0.9
 # Where the side lies within this cosine of square to the middle of the short way, the path passes between the
-# short way and the way round the side, so that it turns from one to the other without a jump (ADR 11)
+# short way and the way round the side, so that it turns from one to the other without a jump (ADR 63)
 BLEND = 0.1
 # The pose of somebody standing at ease. A structure counts as stretched against its relaxed length, the longer of those
-# at rest and in this pose: the rest pose turns the forearms fully out, as nobody stands (ADR 11).
+# at rest and in this pose: the rest pose turns the forearms fully out, as nobody stands (ADR 63).
 RELAXED = "stand"
-# Default for "stretched", in relaxed lengths: under the least the known stretches need (1.051, psoas of the back leg in
-# `front_split`).
+# Default for "stretched", in relaxed lengths: under the least the known stretches need (1.051, pectineus of the back
+# leg in `deep_lunge`).
 STRETCHED = 1.045
 # From this ratio on the stretched colour is at its full strength: the hamstrings of the front leg in `front_split`
-# (1.26 to 1.29) and the latissimus in `arms_overhead` reach it.
+# (1.24 to 1.27) and the latissimus in `arms_overhead` reach it.
 FULL = 1.2
 LAYERS = ("muscles", "connective")
 NOT_SPANNING = {"larynx", "pelvic_floor"}  # the pelvic floor closes the pelvis, whose bones do not move apart
-# Bones a structure lies on without attaching to them, which the contact test cannot tell apart: the
-# rib cage under the shoulder blade, femur and tibia where muscles pass behind the knee, the collarbone
-# where it meets the sternum and the acromion.
+# Bones a structure lies on without attaching to them, which the contact test cannot tell apart: femur and tibia where
+# the muscles that the calcaneal tendon runs on in pass behind the knee, the collarbone where it meets the sternum.
 NOT_ATTACHED = {
     "soleus": ("thigh",),
-    "semimembranosus": ("thigh",),
     "gastrocnemius_medial": ("shin",),
     "gastrocnemius_lateral": ("shin",),
-    "subscapularis": ("spine",),
-    "infraspinatus": ("spine",),
-    "serratus_anterior": ("clavicle",),
-    "trapezius_middle": ("clavicle",),
     "infrahyoid_muscles": ("clavicle",),
 }
-
-# Structures one end of which lies on its bone with fewer vertices than MIN_CONTACTS at `CONTACT`, and the distance
-# that finds it: without the tenth rib the internal oblique would lengthen where the trunk bends forward.
-FURTHER = {"internal_oblique": 0.006}
 
 
 @dataclass(frozen=True)
 class Wrap:
     """A joint the path passes between two points, keeping at least `radius` from it, on the side `side`: the
-    unit direction halfway between the two points seen from the joint at rest."""
+    unit direction from the joint in which the path passes it at rest."""
 
     joint: int
     radius: float
@@ -86,26 +77,6 @@ class Point:
 
 
 # ---- finding the attachments
-
-
-def tree_path(parents, a, b):
-    """Joints from a to b through the skeleton, both included."""
-
-    def up(j):
-        out = [j]
-        while parents[out[-1]] >= 0:
-            out.append(parents[out[-1]])
-        return out
-
-    ua, ub = up(a), up(b)
-    common = next(j for j in ua if j in ub)
-    return ua[: ua.index(common) + 1] + ub[: ub.index(common)][::-1]
-
-
-def crossed(parents, a, b):
-    """Joints a path from a bone of joint a to a bone of joint b turns about: the child in each link."""
-    way = tree_path(parents, a, b)
-    return [here if parents[here] == there else there for here, there in zip(way, way[1:])]
 
 
 class Bones:
@@ -228,12 +199,6 @@ def _join(into, more):
         into[j] = np.concatenate([into[j], P]) if j in into else P
 
 
-def _closest(c, p, q):
-    """Point of the segment p-q nearest to c."""
-    d = q - p
-    return p + np.clip((c - p) @ d / max(d @ d, 1e-12), 0, 1) * d
-
-
 def _norm(v):
     return np.sqrt(np.vecdot(v, v))
 
@@ -270,14 +235,46 @@ def _with_wraps(skeleton, points):
                 if joint in skeleton.twists or skeleton.names[joint] in skeleton.driven:
                     continue
                 c = skeleton.positions[joint]
-                away = _closest(c, o, p) - c
+                away = closest(c, o, p) - c
                 passing = float(np.linalg.norm(away))
                 radius = min(passing, INSET * np.linalg.norm(o - c), INSET * np.linalg.norm(p - c))
-                if radius >= MIN_WRAP:
+                if radius >= LEAST:
                     halfway = (o - c) / np.linalg.norm(o - c) + (p - c) / np.linalg.norm(p - c)
                     wraps.append(Wrap(joint, float(radius), halfway / np.linalg.norm(halfway)))
         out.append(Point(j, p - skeleton.positions[j], tuple(wraps)))
     return out
+
+
+def _drawn(skeleton, muscles):
+    """{muscle: [Point]} of the right side along the first line that rig/muscles.yaml has of each. A drum is a sphere
+    here, on the side of the middle of its way at rest; one about the bone itself has nothing to wrap a path round."""
+    first = {}
+    for line in lines.load(skeleton, muscles):
+        first.setdefault(line.muscle, line)
+    return {
+        line.muscle: [
+            Point(
+                p.joint,
+                p.offset,
+                tuple(Wrap(w.joint, w.radius, w.side) for w in p.winds if w.joint not in skeleton.twists),
+            )
+            for p in path
+        ]
+        for line, path in lines.right(skeleton, first.values())
+    }
+
+
+def _whole(skeleton, path, held):
+    """A path along a line, drawn out on the bone at either end as far as the muscle's mesh reaches there (`held`,
+    rest_points): a line begins in the middle of where the muscle is held, but its whole length is stretched."""
+
+    def beyond(place, next_one):
+        here, there = (skeleton.positions[p.joint] + p.offset for p in (place, next_one))
+        out = lines.unit(here - there)
+        reach = max(((p - here) @ out for j, p in held if j == place.joint), default=0.0)
+        return [Point(place.joint, place.offset + reach * out, ())] if reach > 0 else []
+
+    return beyond(path[0], path[1]) + path + beyond(path[-1], path[-2])
 
 
 def attachments(m):
@@ -298,17 +295,18 @@ def attachments(m):
                 out.pop(sk.index(name), None)  # the right twin or the midline; the left is mirrored below
         return out
 
-    contacts = _units(m, {inst.id: found(inst, FURTHER.get(inst.structure.id, CONTACT)) for inst in own})
+    contacts = _units(m, {inst.id: found(inst) for inst in own})
     for inst in own:
         for reach in REACH:
             if len(_groups(contacts[inst.id])) < 2:
                 contacts[inst.id] = found(inst, reach)
-    out = {}
+    out, drawn = {}, _drawn(sk, {inst.structure.id for inst in own})
     for inst in own:
-        points = rest_points(sk, contacts[inst.id])
-        if not points:
+        path, held = drawn.get(inst.structure.id), rest_points(sk, contacts[inst.id])
+        path = _whole(sk, path, held) if path else _with_wraps(sk, held)
+        if not path:
             continue
-        out[inst.id] = _with_wraps(sk, points)
+        out[inst.id] = path
         if inst.side == "r":
             out[f"{inst.structure.id}_l"] = [
                 Point(
