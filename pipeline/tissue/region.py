@@ -217,20 +217,19 @@ def lost(half, names, ends):
 
 def _grown(half, names, ends):
     """{(muscle, another of its group): the points of the first that lie on the second} of the groups in
-    rig/tissue.yaml: near the common origin of one that has it, or everywhere."""
+    rig/tissue.yaml: near the common origin or insertion of one that has it, or everywhere."""
     out = {}
     for group in anatomy.table()["grown"].values():
         own = [name for name in group["muscles"] if name in names]
         if len(own) < 2:
             continue
-        origin, within = 0.0, np.inf
-        if "from" in group:
-            within = group["within"]
-            origin = np.concatenate([half.soft[n][0][p] for n in own for bone, p in ends[n]["from"].items()
-                                     if bone.partition("/")[0] == group["from"]]).mean(0)  # fmt: skip
+        middle, within = 0.0, group.get("within", np.inf)
+        for end in (end for end in ("from", "to") if end in group):
+            middle = np.concatenate([half.soft[n][0][p] for n in own for bone, p in ends[n][end].items()
+                                     if bone.partition("/")[0] == group[end]]).mean(0)  # fmt: skip
         for one, other in itertools.permutations(own, 2):
             V = half.soft[one][0]
-            near = np.flatnonzero(np.linalg.norm(V - origin, axis=1) < within)
+            near = np.flatnonzero(np.linalg.norm(V - middle, axis=1) < within)
             if len(near := near[anatomy.away(V[near], *half.soft[other]) < stretch.CONTACT]):
                 out[one, other] = near
     return out

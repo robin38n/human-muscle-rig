@@ -182,6 +182,11 @@ def test_muscles_of_one_tendon_are_one_near_their_origin_and_slide_further_down(
         V = sides[one][0][points]
         assert 0.02 < V[:, 1].max() <= 0.03 and np.ptp(V[:, 0]) == 0  # of each the side that lies on the other
     assert not region._grown(types.SimpleNamespace(soft=sides), ["a"], ends)
+    group = {"to": "ulna", "within": 0.03, "muscles": ["a", "b"]}  # and those that end in one tendon near their end
+    monkeypatch.setattr(anatomy, "table", lambda: {"grown": {"both": group}})
+    ends = {name: {"to": {"ulna": np.flatnonzero(V[:, 1] > 0.099)}} for name, (V, _) in sides.items()}
+    grown = region._grown(types.SimpleNamespace(soft=sides), ["a", "b"], ends)
+    assert all(0.07 <= sides[one][0][points][:, 1].min() < 0.08 for (one, _), points in grown.items()) and grown
     group = {"muscles": ["a", "b"]}  # parts of one muscle are one all along
     monkeypatch.setattr(anatomy, "table", lambda: {"grown": {"both": group}})
     grown = region._grown(types.SimpleNamespace(soft=sides), ["a", "b"], {})

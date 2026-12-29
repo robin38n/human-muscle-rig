@@ -100,13 +100,16 @@ ends:
   vastus_intermedius: {from: [femur], to: [patella]}
   iliotibial_tract: {from: [hip_bone], to: [tibia]}
 
-# Muscles that come from one tendon and from the septa between them: near it they are grown together and do not slide on
-# each other, so where two of a group lie on each other within so many metres of the middle of their origin they are one.
+# Muscles that come from one tendon and from the septa between them, or end in one: near it they are grown together and do
+# not slide on each other, so where two of a group lie on each other within so many metres of the middle of their origin,
+# or of their insertion, they are one.
 # That they are is known of any body; how far down it goes is not known of this figure and set by judgement, a quarter of
 # the forearm. The parts of one muscle are one all over: they are parts for the sake of what an app shows, and with the
 # arm drawn back those of the deltoid stood apart over the joint. Brachioradialis and the extensors of the wrist beside it
 # come from one septum and those between them (Gray): free of each other they opened over the bent elbow and showed the
-# bone. That holds brachioradialis nearer to the joint, 25 mm at 90 degrees, than the 77 that Murray measured.
+# bone. That holds brachioradialis nearer to the joint, 25 mm at 90 degrees, than the 77 that Murray measured. The heads
+# of the triceps end in one tendon above the elbow (Gray): by itself the medial one, which reaches the ulna only with the
+# flesh in the joint, was drawn out to a thread through the humerus.
 grown:
   flexors: {from: humerus, within: 0.06, muscles: [pronator_teres, flexor_carpi_radialis, palmaris_longus,
                                                    flexor_digitorum_superficialis, flexor_carpi_ulnaris]}
@@ -114,6 +117,7 @@ grown:
                                                      extensor_carpi_ulnaris]}
   radial: {from: humerus, within: 0.07, muscles: [brachioradialis, extensor_carpi_radialis_longus,
                                                   extensor_carpi_radialis_brevis]}
+  triceps: {to: ulna, within: 0.06, muscles: [triceps_long, triceps_lateral, triceps_medial]}
   deltoid: {muscles: [deltoid_anterior, deltoid_lateral, deltoid_posterior]}
   pectoralis_major: {muscles: [pectoralis_major_clavicular, pectoralis_major_sternocostal, pectoralis_major_abdominal]}
   trapezius: {muscles: [trapezius_upper, trapezius_middle, trapezius_lower]}
