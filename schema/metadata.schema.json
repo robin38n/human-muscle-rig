@@ -45,7 +45,7 @@
           "names": {"description": "Its shapes, by their names in the files.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
           "joints": {"description": "The joints whose local rotations drive it.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
           "width": {"type": "number", "exclusiveMinimum": 0},
-          "scale": {"description": "One for each joint.", "type": "array", "items": {"type": "number", "minimum": 0}},
+          "scale": {"description": "One for each joint; below 0 for one that turns about a single axis in all of the poses and about others besides.", "type": "array", "items": {"type": "number"}},
           "poses": {"description": "Rotations of its joints in the poses the shapes were made from, the rest pose first.", "type": "array", "minItems": 1, "items": {"type": "array", "items": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number"}}}},
           "offset": {"description": "One for each shape.", "type": "array", "items": {"type": "number"}},
           "factors": {"description": "For each pose one for each shape.", "type": "array", "items": {"type": "array", "items": {"type": "number"}}}
