@@ -1,5 +1,7 @@
 """Flesh that lies in a thin rim of a bone comes out of it on one side (pipeline/tissue/expel.py)."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -61,3 +63,20 @@ def test_it_comes_out_on_one_side(name):
     x, report = s._cleared(x, T, 1.0, none, None)
     s.cover(none)
     assert report.settled and not len(measure.crossings(s.on, s.points(x, T)))
+
+
+@pytest.mark.parametrize("last", [1, 0], ids=["still caught", "out in the end"])
+def test_the_last_rest_is_drawn_no_harder_than_at_first(monkeypatch, last):
+    s, rests = object.__new__(equilibrium.System), []
+    s.on = SimpleNamespace(bare=np.array([True]))
+
+    def uncover(closed, P):
+        s.through = last if rests else 1
+        return False
+
+    monkeypatch.setattr(equilibrium, "DRAWN", 1)
+    s.points = lambda x, T: x
+    s.uncover, s._draw_out = uncover, lambda P, closed, times=1.0: setattr(s, "out", times)
+    s.settle = lambda x, T, at, most, force, *_: rests.append((force, s.out)) or (x, equilibrium.Report(at, True))
+    s._cleared(None, None, 1.0, np.array([False]), None)
+    assert rests[-1] == (equilibrium.FORCE, 1.0) and s.out == 1.0  # and what is left there is what it came to rest with

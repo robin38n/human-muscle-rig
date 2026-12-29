@@ -214,3 +214,52 @@ def test_tight_includes_the_face_pointing_directly_away():
     T = np.tile(np.eye(4), (2, 1, 1))
     assert not own.shut(T, "parted")[0]
     assert own.shut(T, "tight")[0]
+
+
+@pytest.mark.parametrize("links", [[(0, 2), (1, 2)], [(1, 2), (0, 2)], [(2, 1), (0, 1)]])
+def test_three_bodies_that_meet_in_a_node_are_one_there_whichever_pair_comes_first(links):
+    blocks = [_block().softs[0] for _ in range(3)]
+    wide = len(blocks[0].cells.X)
+    s = equilibrium.System(blocks, _block().bones, MU, 0.0005, [(wide * a, wide * b) for a, b in links])
+    assert len({int(nodes[0]) for nodes in s.of_soft}) == 1 and s.n == 3 * wide - 2
+
+
+def test_a_worker_forgets_the_order_of_elimination_of_its_last_way():
+    s = _block()
+    s._order, s._least = [np.arange(s.free.sum())[::-1]], 1.0
+    s.begin()
+    assert s._order is None and np.isinf(s._least)
+
+
+def test_a_way_that_ends_has_the_contact_of_the_place_it_ends_at(monkeypatch):
+    """Every step is barred: a rest and a piece that is let by in turns, then the end, without the face that only the
+    step that was tried would have closed."""
+    s, events = _block(), []
+    monkeypatch.setattr(equilibrium, "PATIENCE", 1)
+    monkeypatch.setattr(equilibrium, "ENOUGH", 2)
+    monkeypatch.setattr(s, "allowed", lambda *_: 0.0)
+    monkeypatch.setattr(s, "_ahead", lambda x, P, d, D, bow, share: (d, D, share))
+    monkeypatch.setattr(s, "settle", lambda x, *_: events.append("rest") or (x, equilibrium.Report(0, True)))
+    monkeypatch.setattr(s, "_let_by", lambda *_: events.append("by"))
+
+    def shut(T, how="closed"):
+        return (s.on.rigid[s.on.faces[:, 0]] > 0) & (T[0, 2, 3] > 0)
+
+    at, _, report = next(s.follow(moved((0, 0, 0.001)), s.X, shut=shut))
+    assert at == 0 and not report.settled and report.why == "the bones hardly get on"
+    assert events == ["rest", "by"] and not s.on.bare.any()
+
+
+def test_a_pose_that_was_not_reached_is_judged_where_its_bones_got_to():
+    base = _block()
+    block = base.softs[0]
+    block.bound = np.zeros(len(block.V), int)
+    block.weak = np.ones(len(block.V), bool)
+    s = equilibrium.System([block], base.bones, MU, 0.0005)
+    own = SimpleNamespace(system=s, names=["block"], gives={"block": np.ones(len(s.cells.corners))},
+                          shut=lambda *_: np.zeros(len(s.on.faces), bool),
+                          matrices=lambda angles: moved((0, 0, 0.01))(angles[0]))  # fmt: skip
+    place = solve.Place((1,), "reference", s.X, None, equilibrium.Report(0.5, False), source=((0,), "reference"))
+    row = judge.judge(own, place)
+    assert row["slid of"] == "block on plate" and row["slid in joints"] == pytest.approx(0.005)
+    assert "not reached" in judge.passes(row)

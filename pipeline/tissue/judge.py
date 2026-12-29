@@ -32,7 +32,10 @@ def judge(own, place):
     # A release on the way may have been in a joint that is now open. Only permanent ties
     # excuse a crossing here. Count the releases separately, at the place they were made.
     s.begin()
-    T = own.matrices(place.angles)
+    angles = place.angles
+    if not place.reached and place.source:  # its bones got no further than it did
+        angles = [(1 - place.report.at) * a + place.report.at * b for a, b in zip(place.source[0], angles)]
+    T = own.matrices(angles)
     s.cover(own.shut(T))
     P, count = s.points(place.x, T), len(s.softs) + len(s.bones)
     kept = (measure.volumes(s.on, P, count)[: len(names)] / measure.volumes(s.on, s.rest, count)[: len(names)]) - 1

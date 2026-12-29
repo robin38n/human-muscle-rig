@@ -24,14 +24,14 @@ STEPS = 15  # Newton steps at most that a place on the way is given
 # metres beyond the reach of the contact up to which surfaces count as neighbours in the matrix. With five times as much
 # it had to be made anew less often, and each factor took twice the work
 MARGIN = 0.00002
-# Pa/m, the stiffness over its area of what binds a muscle's end to its bone (K_b of specification 2.3): with two fifths
-# of it the tendon of the biceps femoris came 0.31 mm off the fibula with the knee at 140 degrees, of the 0.2 allowed
-BOND = 5e10
-# share of it at the rim of such an end, at points with a neighbour that is free: there 50 kPa make a millimetre, so
-# that two ends on bones that move against each other can pass. An end of a few points is all rim, and that of the
+# Pa/m, the stiffness over its area of what binds a muscle's end to its bone (K_b of specification 2.3): with a tenth of
+# it the triceps came 0.23 mm off the ulna with the elbow at 135 degrees, of the 0.2 allowed, with two fifths 0.18
+BOND = 5e11
+# share of it at the rim of such an end, at points with a neighbour that is free: there 125 kPa make a millimetre,
+# so that two ends on bones that move against each other can pass. An end of a few points is all rim, and that of the
 # triceps slid 4 mm off the ulna with the elbow at 120 degrees: so many of each hold as if they were not, but for those
 # in a joint: held to the femur there the lateral head of the calf was crushed by the tibia from 132 degrees on
-RIM, HOLD = 0.0025, 3
+RIM, HOLD = 0.00025, 3
 # times the scale of the stress, the pressure of the contact where its distance is about half its reach. With 1 a
 # pressed pair came to within a hundredth of it, and a gap of a micrometre lets the bones move by 0.2 degrees at a time;
 # with 20 a block slid 0.3 mm further between two plates than its mirror image, whose cubes are cut the other way, and
@@ -295,7 +295,11 @@ class System:
         first = np.cumsum([0, *(len(b.cells.X) for b in softs)])
         X = np.concatenate([b.cells.X for b in softs])
         merged = np.arange(len(X))
-        for a, b in glue:
+        for a, b in glue:  # where three meet in a node all are one, in whatever order the pairs come
+            while merged[a] != a:
+                a = merged[a]
+            while merged[b] != b:
+                b = merged[b]
             merged[max(a, b)] = min(a, b)
         while (merged[merged] != merged).any():
             merged = merged[merged]
@@ -1160,13 +1164,13 @@ class System:
             trail = [*trail[-PATIENCE:], s]
             slow = min(CREEPS * most, WORTH * abs(ends[0] - trail[0]))  # before the end every step is short
             if shut and len(trail) > PATIENCE and abs(s - trail[0]) < slow:
+                self.cover(bare)
                 stuck = (stuck[0], stuck[1] + 1) if abs(s - stuck[0]) < CREEPS * most else (s, 1)
                 if stuck[1] > ENOUGH:
                     state, why = self.state(x, P, stiffness=False), "the bones hardly get on"
                     now = time.perf_counter()
                     yield s, x, self.report(x, P, state, s, False, why, 0, self.residual(state), np.nan, now)
                     return
-                self.cover(bare)
                 step, state, trail = max(step, CREEPS * most), None, []
                 if abs(s - soothed) < CREEPS * most:
                     self._let_by(x, P, *best[:2], bow, shut(T1, "parted"), shut(T1, "tight"))
@@ -1191,7 +1195,7 @@ class System:
                     closed = shut(T2)
                     if self.cover(bare | closed):
                         state = None
-                if self.allowed(x, move2, P, D2, bow2) >= 1:
+                if near != s and self.allowed(x, move2, P, D2, bow2) >= 1:
                     ahead, x1, d, move, D, bow, share = near, x2, d2, move2, D2, bow2, 1.0
                     T1, made = T2, made2
             blocked = share < 1
@@ -1231,6 +1235,7 @@ class System:
                         log(report)
                     if asked:
                         ends.pop(0)
+                        trail, soothed, stuck = [], np.inf, (np.inf, 0)
                         yield s, x, report
                     # what barred a step is mostly a contact that had not begun: once it presses, the way is free again
                     step *= next(more for steps, more in GROWTH if report.steps <= steps)
@@ -1387,27 +1392,27 @@ class System:
             self._held_again()
         while tries < LAST:
             P = self.points(x, T)
-            goes_on = self.uncover(closed, P) or self.through > 0
-            self._draw_out(P, closed, times)
+            changed = self.uncover(closed, P)
+            goes_on = changed or self.through > 0
             left = self.through, int((self.on.bare & ~closed).sum()) if not self.through else 0
             least, idle = (
                 (left, 0) if least is None or left < least else (least, idle + (LESS if how is briefly else 1))
             )
-            if how is strictly and (not goes_on or idle >= STUCK):
+            if how is strictly and not changed and (not goes_on or idle >= STUCK):
                 break
             if how is not strictly:
                 how = briefly if self.through else nearly
             if rounds >= DRAWN or idle >= STUCK or not goes_on and (rounds or not left[1]):
                 how = strictly
-                if self.through and times > 1:
-                    times = 1.0
-                    self._draw_out(P, closed)
+            if how is strictly or not self.through:
+                times = 1.0
+            self._draw_out(P, closed, times)
             x, report = self.settle(x, T, at, *how)
             if not report.settled and (how is not briefly or report.steps < BRIEF):
                 break
             rounds, tries = rounds + 1, tries + (how is strictly)
             # a tendon drawn tight over the bone asks for more than the first; once out the contact holds it
-            times = min(times * HARDER, HARDEST) if self.through else 1.0
+            times = min(times * HARDER, HARDEST)
         return x, report
 
     def _give_up(self, at, P, D, bow, least):
@@ -1444,6 +1449,7 @@ class System:
     def begin(self, given=()):
         """Forgets a path it was taken along: the contacts are those at rest, without the `given` ones."""
         self.on.tied[:], self.given, self.matrix, self._last = self._tied, [], None, (None, None)
+        self._order, self._least = None, np.inf  # or a worker's way would hang on the one it took before
         self._blend, self.on.bare = len(BLENDS) - 1, np.zeros(len(self.on.faces), bool)
         self.out, self.through, self.by, self.tight = None, 0, (), (None, None)
         self.let_go(list(given))

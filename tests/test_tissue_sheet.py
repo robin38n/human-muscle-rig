@@ -97,7 +97,8 @@ def test_the_forces_and_stiffness_of_a_layer_are_those_of_its_energy():
     assert np.allclose((up - down) / (2 * step), push, atol=1e-5 * np.abs(push).max())
     assert np.linalg.eigvalsh(H).min() > -1e-9 * np.abs(H).max()
     # of a part of the points: the same forces on those that go
-    goes, number = V[:, 0] > 0.05, np.arange(len(V))
+    goes, number = V[:, 0] > 0.05, np.arange(len(V))[::-1]  # in which they are numbered the other way round
     part = own.part(goes, number)
-    assert np.allclose(_total(part.pressed(P)[1], part.pairs, len(V))[goes], _total(g, own.pairs, len(V))[goes])
+    force = _total(part.pressed(P[::-1])[1], part.pairs, len(V))
+    assert np.allclose(force[number[goes]], _total(g, own.pairs, len(V))[goes])
     assert own.part(np.zeros(len(V), bool), number) is None
