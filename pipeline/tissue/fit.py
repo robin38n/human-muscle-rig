@@ -39,7 +39,7 @@ class Told:
         self.at = {n: slice(s.start[k], s.start[k + 1]) for k, n in enumerate(self.names)}
         self.places = [p for p in found.values() if p.load == "reference" and p.reached and any(p.angles)]
         asked = {tuple(map(float, a)) for kind in ("fit", "pilot", "more") for a in spec.get(kind, ())}
-        self.proof = {tuple(map(float, a)) for kind in ("pilot", "held", "moves") for a in spec.get(kind, ())}
+        self.proof = {tuple(map(float, a)) for kind in ("held", "moves") for a in spec.get(kind, ())}
         for place in self.places:
             if place.angles in asked or place.angles in self.proof:
                 row = judge.review(self.own, place, checked)
@@ -176,14 +176,15 @@ def _shapes(t, X, W, faces, area):
 
 
 def _proof(t):
-    some = [k for k, place in enumerate(t.places) if place.angles in t.proof]
+    fitted = set(t.some)
+    some = [k for k, place in enumerate(t.places) if k in fitted or place.angles in t.proof]
     if not some:
         return {}
     Y = np.stack([t.Y[k] for k in some])
     middle = Y.mean((0, 1)).round(3)
     return {f"proof/{t.name}/turns": np.array(t.turns), f"proof/{t.name}/middle": middle,
             f"proof/{t.name}/angles": np.array([t.places[k].angles for k in some]),
-            f"proof/{t.name}/held": np.array([k not in t.some for k in some]),
+            f"proof/{t.name}/held": np.array([k not in fitted for k in some]),
             f"proof/{t.name}/surface": np.round((Y - middle) / forms.STEP).astype(np.int16)}  # fmt: skip
 
 
@@ -223,7 +224,11 @@ def run(names, m, log=print, checked=None):
             row = {"angles": place.angles, "fitted": k in t.some, "stands": place.stands}
             placed = {"today": transfer.skinned(*today, M), "weights": transfer.skinned(X, W, M),
                       "shapes": transfer.skinned(X, W, M, taken)}  # fmt: skip
-            row |= {key: forms.between(Y, P, faces, area) for key, P in placed.items()}
+            for key, P in placed.items():
+                errors = forms.by_structure(Y, P, faces, area)
+                row[key] = tuple(map(max, zip(*errors)))
+                if key == "shapes":
+                    row["muscles"] = dict(zip(t.names, errors))
             row["points"] = forms.off(Y, placed["shapes"], area)
             table[t.name].append(row)
             size = [f"{key} {row[key][0] * 1e3:.2f}/{row[key][1] * 1e3:.1f}" for key in (*placed, "points")]

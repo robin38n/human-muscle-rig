@@ -52,21 +52,25 @@ def check_tissue(m):
         X, whole = np.concatenate([layer.V[mine] for layer, mine in own]).astype(np.float64), np.concatenate(F)
         area = np.bincount(whole.ravel(), np.repeat(meshops.face_areas(X, whole) / 3, 3), len(X))
         rest = np.array([meshops.volume(X, f) for f in F])
-        worst, volume = {True: (0, 0, ""), False: (0, 0, "")}, (0.0, "")
+        worst, volume = {held: [(0.0, ""), (0.0, "")] for held in (False, True)}, (0.0, "")
         for angles, held, Y in places:
             matrices, at = pose.matrices(m.skeleton, forms.spec_of(turns, angles)), " ".join(f"{a:g}" for a in angles)
             P = np.concatenate([pose.skinned(layer, matrices, mine) for layer, mine in own])
-            worst[held] = max(worst[held], (*forms.between(Y, P, F, area), at))
+            for name, errors in zip(names, forms.by_structure(Y, P, F, area)):
+                for k, distance in enumerate(errors):
+                    worst[held][k] = max(worst[held][k], (distance, f"{name} at {at}"))
             change = np.array([meshops.volume(P, f) for f in F]) / rest - 1
             k = int(np.abs(change).argmax())
             volume = max(volume, (abs(float(change[k])), f"{names[k]} at {at}"))
-        for held, (most, largest, at) in worst.items():
-            if most > forms.MEANT or largest > forms.LARGEST:
-                kind = " kept back" if held else ""
-                problems.append(f"{region}{kind}: {most * 1e3:.2f}/{largest * 1e3:.1f} mm at {at}")
+        for held, ((most, where), (largest, at)) in worst.items():
+            kind = " kept back" if held else ""
+            if most > forms.MEANT:
+                problems.append(f"{region}{kind}: 95 % within {most * 1e3:.2f} mm, {where}")
+            if largest > forms.LARGEST:
+                problems.append(f"{region}{kind}: at most {largest * 1e3:.2f} mm, {at}")
         if volume[0] > forms.VOLUME:
             problems.append(f"{region}: volume {volume[0] * 100:.1f} % off, {volume[1]}")
-        most, largest = (max(w[k] for w in worst.values()) * 1e3 for k in (0, 1))
+        most, largest = (max(w[k][0] for w in worst.values()) * 1e3 for k in (0, 1))
         told.append(f"{region}: {len(places)} poses, 95 % within {most:.2f} mm, all within {largest:.1f} mm, volumes "
                     f"within {volume[0] * 100:.1f} %")  # fmt: skip
     return not problems, "; ".join(problems + told) or "no tissue is kept for this body"

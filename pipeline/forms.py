@@ -133,7 +133,13 @@ def spread(d, area):
 
 
 def between(Y, Z, faces, area):
-    return spread(apart(Y, Z, faces), area)
+    return tuple(map(max, zip(*by_structure(Y, Z, faces, area))))
+
+
+def by_structure(Y, Z, faces, area):
+    d = apart(Y, Z, faces)
+    parts = [slice(int(F.min()), int(F.max()) + 1) for F in faces]
+    return [spread(d[part], area[part]) for part in parts]
 
 
 def apart(Y, Z, faces):
