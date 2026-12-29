@@ -65,6 +65,8 @@ def test_every_line_from_inside_the_block_reaches_its_far_end():
     g = np.linspace(0.004, 0.026, 6)
     points = np.array([[0.001, y, z] for y in g for z in g])
     ways = fibres.lines(own, found, points)
+    np.testing.assert_array_equal([way[0] for way, *_ in ways], points)
+    assert all(np.all(np.diff(way[:, 0]) > 0) for way, *_ in ways)
     assert all(end for _, end, _ in ways) and max(off for *_, off in ways) == 0
     assert max(np.ptp(way[:, 1:], axis=0).max() for way, *_ in ways) < 1e-6
 

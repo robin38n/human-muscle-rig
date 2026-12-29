@@ -226,7 +226,7 @@ def lines(cage, fibres, points, step=0.25, most=2000):
     field, around = _Field(cage, fibres), np.array([d for d in itertools.product((-1, 0, 1), repeat=3) if any(d)])
     around = around / np.linalg.norm(around, axis=1)[:, None] * step * cage.h
     x, way, phi, arrived, _ = field(np.array(points, float))
-    ways, strayed = [[p] for p in x], np.zeros(len(x))
+    ways, strayed = [[p] for p in x.copy()], np.zeros(len(x))
     going = np.flatnonzero(~arrived)
     for _ in range(most):
         if not len(going):
