@@ -2,6 +2,7 @@ import numpy as np
 
 from .. import forms, lattice, meshops, pose
 from ..paths import DIST
+from ..tissue import anatomy
 from . import files
 
 STEP = 0.006
@@ -41,13 +42,39 @@ def _region(m, meshes, names):
     return own, F
 
 
+def _coverage(region, spec, names, turns, places):
+    problems = []
+    if names != spec["soft"]:
+        problems.append(f"{region}: different muscles from rig/tissue.yaml")
+    if turns != spec["turns"]:
+        problems.append(f"{region}: different turns from rig/tissue.yaml")
+    given = [(tuple(angles), held) for angles, held, _ in places]
+    if len(set(given)) != len(given):
+        problems.append(f"{region}: repeated poses")
+    for held, kinds in ((False, ("pilot", "fit", "more")), (True, ("held", "moves"))):
+        expected = {tuple(a) for kind in kinds for a in spec.get(kind, ()) if any(a)}
+        found = {angles for angles, kept in given if kept == held}
+        label = "kept back" if held else "fitted"
+        for reason, poses in (("missing", expected - found), ("unexpected", found - expected)):
+            if poses:
+                problems.append(f"{region}: {len(poses)} {reason} {label} poses, first {min(poses)}")
+    return problems
+
+
 def check_tissue(m):
     meshes = lattice.load_meshes()
     fitted = forms.load(m.skeleton, meshes, lambda *_: None)
     if fitted.changed:
         return False, f"changed since they were worked out, run `pipeline tissue`: {', '.join(fitted.changed)}"
     problems, told = [], []
-    for region, (names, turns, places) in forms.proofs().items():
+    proofs = forms.proofs()
+    if forms.path().exists():
+        for region, spec in anatomy.table()["regions"].items():
+            if region not in proofs:
+                problems.append(f"{region}: no reference surfaces")
+            else:
+                problems.extend(_coverage(region, spec, *proofs[region]))
+    for region, (names, turns, places) in proofs.items():
         own, F = _region(m, meshes, names)
         X, whole = np.concatenate([layer.V[mine] for layer, mine in own]).astype(np.float64), np.concatenate(F)
         area = np.bincount(whole.ravel(), np.repeat(meshops.face_areas(X, whole) / 3, 3), len(X))

@@ -5,7 +5,7 @@ import pytest
 
 from pipeline import forms, lattice, pose
 from pipeline.checks import tissue
-from pipeline.tissue import fit
+from pipeline.tissue import anatomy, fit
 
 
 def _surfaces():
@@ -59,9 +59,42 @@ def test_a_small_muscle_exceeds_the_percentile_limit_on_its_own(tmp_path, monkey
     V, _ = _surfaces()
     V[4:] += [0.002, 0, 0]
     names = ["large", "small"]
+    spec = {"soft": names, "turns": ["forearm.flexion"], "held": [[1]]}
+    monkeypatch.setattr(anatomy, "table", lambda: {"regions": {"arm": spec}})
     _save(tmp_path, monkeypatch, names, [V], [], [0])
     passed, report = tissue.check_tissue(_model(monkeypatch, names))
     assert not passed and "kept back" in report and "small at 1" in report
+
+
+def test_missing_or_mislabelled_references_cannot_pass_even_when_every_surface_matches(tmp_path, monkeypatch):
+    V, _ = _surfaces()
+    names = ["one"]
+    m = _model(monkeypatch, names)
+    spec = {
+        "soft": names,
+        "turns": ["forearm.flexion"],
+        "pilot": [[0], [1]],
+        "fit": [[1]],
+        "more": [[2]],
+        "held": [[3]],
+        "moves": [[4]],
+    }
+    regions = {"arm": spec}
+    monkeypatch.setattr(anatomy, "table", lambda: {"regions": regions})
+    _save(tmp_path, monkeypatch, names, [V] * 4, [0, 1], [2, 3])
+    assert tissue.check_tissue(m)[0]
+    regions["leg"] = spec
+    _save(tmp_path, monkeypatch, names, [V] * 4, [0, 2], [])
+    passed, report = tissue.check_tissue(m)
+    assert not passed and "leg: no reference surfaces" in report
+    assert "1 missing fitted" in report and "1 unexpected fitted" in report and "2 missing kept back" in report
+
+
+def test_the_surface_order_and_the_joint_order_are_part_of_a_proof():
+    spec = {"soft": ["one", "two"], "turns": ["a", "b"], "held": [[30, 0]]}
+    rows = [([30, 0], True, None)] * 2
+    issues = tissue._coverage("arm", spec, ["two", "one"], ["b", "a"], rows)
+    assert len(issues) == 3 and "repeated poses" in issues[-1]
 
 
 @pytest.mark.parametrize("held", [False, True])
@@ -70,6 +103,8 @@ def test_the_largest_error_can_be_in_a_pose_with_a_smaller_percentile(tmp_path, 
     other = V.copy()
     other[4:] += [0.004, 0, 0]
     names = ["one"]
+    spec = {"soft": names, "turns": ["forearm.flexion"], "held" if held else "fit": [[1], [2]]}
+    monkeypatch.setattr(anatomy, "table", lambda: {"regions": {"arm": spec}})
     _save(tmp_path, monkeypatch, names, [V + [0.0008, 0, 0], other], [] if held else [0, 1], [0, 1] if held else [])
     passed, report = tissue.check_tissue(_model(monkeypatch, names))
     assert not passed and "one at 2" in report and ("kept back" in report) == held
