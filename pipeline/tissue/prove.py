@@ -9,7 +9,7 @@ import json
 import numpy as np
 
 from .. import forms, meshops
-from ..paths import BUILD
+from ..paths import BODY, BUILD
 from . import anatomy, equilibrium, measure, solve
 
 SURFACE, REACTION = 0.0005, 0.05  # metres (95th percentile) and share of the forces that they may differ by
@@ -39,16 +39,35 @@ def _like(own, names, place):
     return np.concatenate([P[part] for part in parts]), np.concatenate(area), force
 
 
+def _failed(place):
+    """Where the solve stopped, even if a repeated run stopped at the very same nodes."""
+    if place.stands:
+        return ""
+    r = place.report
+    why = r.why or ("not reached" if not place.reached else "contact given up")
+    lost = sorted({" - ".join(one.bodies) for one in place.given if not one.joint})
+    reason = " ".join([why, *lost])
+    return (f"{reason} at {r.at:.3f} of the way, step {r.steps}, residual {r.residual:.3g}, "
+            f"least J {r.least_volume:.4f}, gap {r.gap * 1e3:.4f} mm, {r.where}")  # fmt: skip
+
+
 def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", "wider", "finer")):
     """{proof: {how far off, whether it holds}} of one place of a region."""
     own, found = solve.kept_places(name)
     place = tuple(map(float, angles)), "reference"
     kept, spec, out = found[place], anatomy.table()["regions"][name], {}
+    label = f"{BODY} {name} {solve.named(place)}"
+    path = BUILD / "tissue" / name / f"proved_{solve.named(place)}.json"
+    if why := _failed(kept):
+        log(f"  {label} reference FAILS {why}")
+        out["reference"] = {"holds": False, "why": why}
+        path.write_text(json.dumps(out, indent=1), encoding="utf-8")
+        return out
     P, area, force = _like(own, own.names, kept)
 
     def tell(key, other, came, limit=(SURFACE, REACTION)):
-        if not came.reached:
-            out[key] = {"holds": False, "why": f"at {came.report.at:.3f} of the way: {came.report.why}"}
+        if why := _failed(came):
+            out[key] = {"holds": False, "why": why}
         else:
             Q, _, pushed = _like(other, own.names, came)
             most, bones = forms.off(P, Q, area), sorted(set(force) & set(pushed))
@@ -58,7 +77,7 @@ def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", 
         row = out[key]
         said = row.get("why") or (f"surface {row['surface'][0] * 1e3:.3f} mm (95 %), {row['surface'][1] * 1e3:.2f} at "
                                   f"most, forces {row['reactions'] * 100:.2f} %")  # fmt: skip
-        log(f"  {name} {solve.named(place)} {key:9s} {said} {'holds' if row['holds'] else 'FAILS'}")
+        log(f"  {label} {key:9s} {said} {'holds' if row['holds'] else 'FAILS'}")
 
     if "steps" in what:  # steps at most half as long
         half = solve.MOST / 2 / max(solve.far(place, solve.at_rest(own, place[1]).id), 1e-9)
@@ -76,10 +95,18 @@ def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", 
         if beyond:
             tell("back", own, _walk(own, place, max(beyond, key=lambda p: solve.far(p.id, place))))
     if "thrice" in what:
-        xs = [_walk(own, place).x for _ in range(3)]
-        same = all(np.array_equal(xs[0], x) for x in xs[1:])
-        out["thrice"] = {"holds": same, "most": float(max(np.abs(xs[0] - x).max() for x in xs[1:]))}
-        log(f"  {name} {solve.named(place)} thrice    {'bit for bit the same' if same else 'NOT the same'}")
+        xs = []
+        for n in range(3):
+            run = _walk(own, place)
+            if why := _failed(run):
+                out["thrice"] = {"holds": False, "why": f"run {n + 1} {why}"}
+                log(f"  {label} thrice    FAILS {out['thrice']['why']}")
+                break
+            xs.append(run.x)
+        else:
+            same = all(np.array_equal(xs[0], x) for x in xs[1:])
+            out["thrice"] = {"holds": same, "most": float(max(np.abs(xs[0] - x).max() for x in xs[1:]))}
+            log(f"  {label} thrice    {'bit for bit the same' if same else 'NOT the same'}")
     if "wider" in what and name in WIDER:
         more = {**spec, "soft": spec["soft"] + WIDER[name], "bones": [*spec["bones"], *_bones(WIDER[name], spec)]}
         other = solve.build(name, log=lambda *_: None, spec=more)
@@ -87,7 +114,6 @@ def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", 
     if "finer" in what:
         other = solve.build(name, log=lambda *_: None, side=spec["side"] / 2)
         tell("finer", other, _walk(other, place))
-    path = BUILD / "tissue" / name / f"proved_{solve.named(place)}.json"
     path.write_text(json.dumps(out, indent=1, default=float), encoding="utf-8")
     return out
 

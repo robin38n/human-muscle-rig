@@ -235,3 +235,27 @@ def test_a_wall_keeps_still_in_the_model_too(half, monkeypatch):
     assert np.allclose(W.sum(1), 1)
     assert W[up > 0.08, of("forearm_r")].max() < 0.01  # it stands beside the humerus
     assert np.allclose(W[up < -0.045, of("forearm_r")], 0.5, atol=0.06)  # and what lies past the elbow is as before
+
+
+def test_three_identical_stops_are_not_proof_of_repeatability(elbow, tmp_path, monkeypatch):
+    from pipeline.tissue import prove
+
+    own = solve.build("elbow", log=lambda *_: None)
+    pose = solve.at_rest(own)
+    kept = dataclasses.replace(pose, angles=(20.0,), source=pose.id)
+    stopped = dataclasses.replace(
+        kept, report=dataclasses.replace(kept.report, at=0.25, settled=False, why="no room", steps=4)
+    )
+    monkeypatch.setattr(solve, "kept_places", lambda _: (own, {kept.id: kept}))
+    monkeypatch.setattr(prove, "BUILD", tmp_path)
+    (tmp_path / "tissue" / "elbow").mkdir(parents=True)
+    monkeypatch.setattr(prove, "_walk", lambda *_: kept)
+    same = prove.prove("elbow", [20], what=("thrice",))
+    assert same["thrice"] == {"holds": True, "most": 0.0}
+    monkeypatch.setattr(prove, "_walk", lambda *_: stopped)
+    failed = prove.prove("elbow", [20], what=("thrice",))
+    assert not failed["thrice"]["holds"] and "run 1 no room" in failed["thrice"]["why"]
+    monkeypatch.setattr(solve, "kept_places", lambda _: (own, {kept.id: stopped}))
+    failed = prove.prove("elbow", [20], what=("thrice",))
+    assert not failed["reference"]["holds"] and "step 4" in failed["reference"]["why"]
+    assert "thrice" not in failed
