@@ -38,7 +38,7 @@ Only ratios shape the tissue, as nothing but the bones drives it. Forces are the
 |---|---|---|---|
 | shear stiffness `MU` | 1 kPa | technical choice | scales forces, not shapes |
 | passive fibre `FIBRE` | 5 MU | technical choice | how a lengthened muscle shares out its strain |
-| tendon `TENDON_MATRIX`, `TENDON_FIBRE` | 5 and 1000 MU | from the length of the calcaneal tendon, which has to hold; far softer than a body's | with 200 it gives 2 to 3 mm more as the foot is drawn up |
+| tendon `TENDON_MATRIX`, `TENDON_FIBRE` | 5 and 10,000 MU | so that hardly one gives more than 1 % under the tone, as that of the calf gives 0.8 under a tenth of its load ([Maganaris 2002](https://doi.org/10.1016/s0021-9290(02)00240-3)); a hundredth of a body's | with 1,000 that of the long head of the biceps gave 20 mm with the arm 45 degrees to the side |
 | volume `BULK`, `LOOSE` | 900 MU, 0.3 % of it for each tetrahedron | from the bending of a thin bar | a larger share locks |
 | straying `FIRM`, `SPARE`, `TOE` | 2048 times `BULK` beyond 4 %, coming in over 8 % | from the limit of 8 % for single elements: with the elbow at 135 degrees 9.0 % with 256, 7.2 with 1024 | how far a tetrahedron may go off its volume |
 | volume of a whole muscle `WHOLE` | 2 MPa | from the limit of 2 % | keeps it to 0.01 % |

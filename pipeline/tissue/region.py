@@ -21,9 +21,11 @@ SIDE = 0.008  # metres, cubes of the cages
 # Pa and ratios to it; technical choices, none of them measured on this figure
 MU = 1000.0  # shear stiffness of the muscle's matrix
 FIBRE = 5.0  # pull of the muscle's passive fibres
-# a tendon beside the muscle: far stiffer, yet not by the many thousand of a body. With 200 that of the calf gave 2 to
-# 3 mm more as the foot is drawn up
-TENDON_MATRIX, TENDON_FIBRE = 5.0, 1000.0
+# A tendon beside the muscle, a hundredth as stiff as a body's: enough that under the tone hardly one is drawn out by
+# more than 1 %, as that of the calf by 0.8 under a tenth of its load (Maganaris 2002, Journal of Biomechanics 35:
+# 1639-1646). With 1000 that of the long head of the biceps gave 20 mm with the arm 45 degrees to the side, and the
+# belly slid off the shoulder, now 1
+TENDON_MATRIX, TENDON_FIBRE = 5.0, 10000.0
 # shear stiffness beside the muscle's, and metres: a sleeve that hardly gives. The layer round flesh that gives (GIVES)
 # has them too, against creases alone: squeezed out between bones such flesh crumpled, each time another way. With it
 # the knee at 100 degrees has 70 edges bent by over 40 degrees instead of 143
@@ -496,10 +498,11 @@ def _cleared(half, V, ends, bones, placed, short=0.0):
     return out
 
 
-def _lasting(half, V, ends, placed):
+def _lasting(half, V, ends, placed, whole=()):
     """The ends without the points that no fibre could be fixed at: whose distance from the middle of the other end
     leaves SHORTEST to LONGEST of that at rest in one of the poses (`placed`: {bone: its matrices (q, 4, 4)}). A muscle
-    that lies on its bone down to the joint is fixed to it only further up, and slides below (specification 2.3)."""
+    that lies on its bone down to the joint is fixed to it only further up, and slides below (specification 2.3). Not on
+    the bones `whole`, where the table says that it is fixed all over."""
     out = {end: dict(own) for end, own in ends.items()}
     for end, other in (("from", "to"), ("to", "from")):
         far = [(name, points) for name, points in out[other].items() if name in placed]
@@ -510,7 +513,7 @@ def _lasting(half, V, ends, placed):
                    for name, points in far]  # fmt: skip
         moved = np.concatenate(carried, axis=1).mean(1)
         for name, points in list(out[end].items()):
-            if name not in placed:
+            if name not in placed or name.partition("/")[0] in whole:
                 continue
             T = placed[name]
             way = np.einsum("qij,nj->qni", T[:, :3, :3], V[points]) + T[:, None, :3, 3] - moved[:, None]
@@ -558,7 +561,7 @@ def fixed(half, names, bones, poses=()):
     ends, joined = {}, {}
     for name in names:
         V = half.soft[name][0]
-        lasting = _lasting(half, V, anatomy.ends(half, name, table[name]), placed)
+        lasting = _lasting(half, V, anatomy.ends(half, name, table[name]), placed, table[name].get("whole", ()))
         ends[name] = _cleared(half, V, lasting, bones, placed, table[name].get("short", 0.0))
         for partner, at in (item for own in ends[name].values() for item in own.items()):
             if partner not in bones and partner not in names:
@@ -711,7 +714,8 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
             held["from"] = _beginning(X, held["from"], held["to"])
         carried = {end: np.unique(box.nodes[points]) for end, points in held.items()}
         stop = np.setdiff1d(carried["to"], carried["from"])
-        way = fibres.of(box, carried["from"], stop, tendon=1.0 if tendon else None)
+        fleshy = name in anatomy.table().get("fleshy", ())
+        way = fibres.of(box, carried["from"], stop, tendon=1.0 if tendon else 0.0 if fleshy else None)
         bound = np.full(len(X), -1)
         for partner, points in (item for own in ends[name].values() for item in own.items()):
             if partner in half.bones:

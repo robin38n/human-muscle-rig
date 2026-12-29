@@ -156,6 +156,25 @@ def test_an_end_lies_on_its_bone_only_where_the_table_says_that_it_does(half):
     assert above.min() > 0.021 and above.max() == up[plain["from"]["humerus"]].max()
     sheet = ends(sheet={"ulna": 0.007})["from"]
     assert up[sheet["ulna"]].max() < 0 and np.array_equal(sheet["humerus"], plain["from"]["humerus"])
+    hung = {"from": ["biceps"], "to": ["ulna"], "heights": {"biceps": ["forearm", 0.0, 0.06]}, "sheet": {}}
+    on = anatomy.ends(arm, "brachialis", hung)["from"]["biceps"]  # on a muscle beside it, no further than they are one
+    assert len(on) and 0 <= up[on].min() and up[on].max() <= 0.06
+
+
+def test_an_end_that_is_known_is_fixed_all_over_and_what_is_flesh_has_no_tendon(half, monkeypatch):
+    bones, ends = ["humerus", "ulna"], anatomy.ends(half, "brachialis", TABLE["ends"]["brachialis"])
+    turned = [spec_of(["forearm.flexion"], [angle]) for angle in (0.0, 130.0)]
+    matrices = [half.bone_matrices(bones, pose.matrices(half.skeleton, spec)) for spec in turned]
+    placed = {name: np.array([T[b] for T in matrices]) for b, name in enumerate(bones)}
+    some, all_ = (region._lasting(half, half.soft["brachialis"][0], ends, placed, whole)["from"]["humerus"]
+                  for whole in ((), ("humerus",)))  # fmt: skip
+    assert 0 < len(some) < len(all_) == len(ends["from"]["humerus"])  # else only what a fibre can bear in the bend
+    asked, real = [], region.fibres.of
+    monkeypatch.setattr(region.fibres, "of", lambda *a, tendon=None: asked.append(tendon) or real(*a, tendon=tendon))
+    for fleshy in ((), ("brachialis",)):
+        monkeypatch.setattr(anatomy, "table", lambda fleshy=fleshy: {**TABLE, "fleshy": fleshy})
+        solve.build("elbow", (half, half), log=lambda *_: None)
+    assert asked == [None, 0.0]  # told by how thin it is, or no share of it at all
 
 
 def test_what_lies_beside_a_region_goes_with_its_bone_as_a_wall_that_ends_at_the_joint(half):

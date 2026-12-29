@@ -11,9 +11,11 @@
 # And some are known:
 #   short    how many metres before the bones of the next segment an origin on the shaft stops
 #   below    how many metres below the epicondyle of a long bone, its outermost place there, an origin goes at most
-#   heights  the metres above the middle of a joint between which an end lies on a bone
+#   heights  the metres above the middle of a joint between which an end lies on a bone, or on a muscle it hangs on
 #   sheet    a muscle that comes from a bone by a sheet of tendon is fixed to it also where it lies so many metres off;
 #            that it does is known, how far off is judgement
+#   whole    the bones that a muscle is fixed to wherever it lies on them. On others only what stays as far from its other
+#            end as a fibre can bear over all poses counts (region.SHORTEST, LONGEST)
 # Those of
 # the medial head of the triceps and of brachialis end 2.5 cm above the elbow, and of the ridge above the lateral
 # epicondyle brachioradialis has the upper two thirds and extensor carpi radialis longus the lower one (Gray, Anatomy of
@@ -28,11 +30,16 @@
 # into the forearm in a sharp corner. Flexor and extensor carpi ulnaris come from the back edge of the ulna too, by a
 # sheet that they share, the flexor from its upper two thirds (Gray). Free of it, as the model has it 12 mm off, the
 # flexor hung 28 mm behind the ulna with the elbow at 120 degrees.
-# The lateral head of the triceps comes from above the groove of the radial nerve, which leaves the back of the humerus
-# 14.2 cm above the outer epicondyle (Gerwin 1996, Journal of Bone and Joint Surgery 78: 1690-1695). The short head of
-# biceps femoris stops 5 cm above the condyle, iliacus ends at the lesser trochanter, and sartorius, gracilis and
-# semitendinosus end on the shaft of the tibia below its condyle (Gray), each 7 to 24 mm wide (Mozdzen 2026, Annals of
-# Anatomy 266: 152845). Here they lie on these bones up to the joint, the last three over 6 to 8 cm.
+# Extensor digitorum hangs on the tendon that it shares with extensor carpi radialis brevis and on the septum between the
+# two (Gray). By itself it lies here on the back of the epicondyle, 6 to 12 mm behind the axis of the joint: fixed there
+# it had to pass round the condyle under the bent elbow, or 7 mm deep through it.
+# The short head of biceps femoris stops 5 cm above the condyle, iliacus ends at the lesser trochanter, and sartorius,
+# gracilis and semitendinosus end on the shaft of the tibia below its condyle (Gray), each 7 to 24 mm wide (Mozdzen 2026,
+# Annals of Anatomy 266: 152845). Here they lie on these bones up to the joint, the last three over 6 to 8 cm.
+# With the arm raised or drawn across the chest the ends of some muscles of the shoulder come nearer to each other than
+# half of the way at rest. Of the 29 points of pectoralis major on the clavicle that left three, of the 18 of the deltoid
+# on the acromion as many. The deltoid ends at its tuberosity by the middle of the humerus (Gray); here it lies on the
+# bone from 5 cm below the joint on.
 
 ends:
   # the arm
@@ -41,7 +48,7 @@ ends:
   coracobrachialis: {from: [scapula], to: [humerus]}
   brachialis: {from: [humerus], to: [ulna], short: 0.025}
   triceps_long: {from: [scapula], to: [ulna]}
-  triceps_lateral: {from: [humerus], to: [ulna], heights: {humerus: [forearm, 0.142, 0.4]}}
+  triceps_lateral: {from: [humerus], to: [ulna]}
   triceps_medial: {from: [humerus], to: [triceps_long, triceps_lateral], short: 0.025}  # in the tendon they share
   anconeus: {from: [humerus], to: [ulna], below: {humerus: 0.0056}}
   brachioradialis: {from: [humerus], to: [radius], short: 0.035}
@@ -54,7 +61,8 @@ ends:
   flexor_carpi_ulnaris: {from: [humerus, ulna], to: [hand_bones], upto: 0.62, sheet: {ulna: 0.012},
                          below: {humerus: 0.0085}}
   flexor_digitorum_superficialis: {from: [humerus, ulna, radius], to: [hand_bones], below: {humerus: 0.0085}}
-  extensor_digitorum: {from: [humerus], to: [hand_bones], below: {humerus: 0.0056}}
+  extensor_digitorum: {from: [extensor_carpi_radialis_brevis], to: [hand_bones],
+                       heights: {extensor_carpi_radialis_brevis: [forearm, -0.06, 0.03]}}
   extensor_carpi_ulnaris: {from: [humerus, ulna], to: [hand_bones], upto: 0.5, sheet: {ulna: 0.008},
                            below: {humerus: 0.0056}}
   flexor_digitorum_profundus: {from: [ulna], to: [hand_bones]}
@@ -62,15 +70,16 @@ ends:
   pronator_quadratus: {from: [ulna], to: [radius]}
   thumb_extensors: {from: [radius, ulna], to: [hand_bones]}
   # the shoulder
-  deltoid_anterior: {from: [clavicle, scapula], to: [humerus]}
-  deltoid_lateral: {from: [scapula], to: [humerus]}
-  deltoid_posterior: {from: [scapula], to: [humerus]}
-  pectoralis_major_clavicular: {from: [clavicle], to: [humerus]}
+  deltoid_anterior: {from: [clavicle, scapula], to: [humerus], heights: {humerus: [upper_arm, -0.16, -0.08]},
+                     whole: [clavicle, scapula]}
+  deltoid_lateral: {from: [scapula], to: [humerus], heights: {humerus: [upper_arm, -0.16, -0.08]}, whole: [scapula]}
+  deltoid_posterior: {from: [scapula], to: [humerus], heights: {humerus: [upper_arm, -0.16, -0.08]}, whole: [scapula]}
+  pectoralis_major_clavicular: {from: [clavicle], to: [humerus], whole: [clavicle, humerus]}
   pectoralis_major_sternocostal: {from: [sternum, costal_cartilage], to: [humerus]}
   pectoralis_major_abdominal: {from: [costal_cartilage], to: [humerus]}
   pectoralis_minor: {from: [ribs], to: [scapula]}
   latissimus_dorsi: {from: [thoracolumbar_fascia, hip_bone, ribs], to: [humerus]}
-  teres_major: {from: [scapula], to: [humerus]}
+  teres_major: {from: [scapula], to: [humerus], whole: [scapula]}
   teres_minor: {from: [scapula], to: [humerus]}
   infraspinatus: {from: [scapula], to: [humerus]}
   supraspinatus: {from: [scapula], to: [humerus]}
@@ -79,7 +88,7 @@ ends:
   trapezius_upper: {from: [skull, cervical_vertebrae], to: [clavicle]}
   trapezius_middle: {from: [thoracic_vertebrae], to: [scapula, clavicle]}
   trapezius_lower: {from: [thoracic_vertebrae], to: [scapula]}
-  rhomboids: {from: [thoracic_vertebrae], to: [scapula]}
+  rhomboids: {from: [thoracic_vertebrae], to: [scapula], whole: [scapula]}
   levator_scapulae: {from: [cervical_vertebrae], to: [scapula]}
   # the leg
   gastrocnemius_medial: {from: [femur], to: [calcaneal_tendon]}
@@ -126,6 +135,11 @@ ends:
 # beside them was drawn out by 8 %.
 slack:
   pronator_teres: [ulna]
+
+# Where a muscle is much thinner than at its thickest it is taken for tendon (fibres.py), which hardly gives. Not in
+# these, which are flesh nearly from end to end (Gray): by that rule the lowest part of pectoralis major was two thirds
+# tendon, the rhomboids one third.
+fleshy: [pectoralis_major_abdominal, rhomboids]
 
 # Muscles that come from one tendon and from the septa between them, or end in one: near it they are grown together and do
 # not slide on each other, so where two of a group lie on each other within so many metres of the middle of their origin,

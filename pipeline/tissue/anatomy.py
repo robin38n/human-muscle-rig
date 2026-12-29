@@ -158,7 +158,7 @@ def ends(half, structure, spec):
         for bone, (joint, low, high) in spec.get("heights", {}).items():
             above = V[:, 1] - half.skeleton.positions[half.skeleton.index(f"{joint}_r")][1]
             found |= {name: at[(above[at] >= low) & (above[at] <= high)]
-                      for name, at in found.items() if name in half.parts(bone)}  # fmt: skip
+                      for name, at in found.items() if name in (bone, *half.parts(bone))}  # fmt: skip
         for bone, far in spec.get("below", {}).items() if end == "from" else ():
             found |= {name: at[V[at, 1] >= _epicondyle(half.bones[name][0], V[at])[1] - far]
                       for name, at in found.items() if name in half.parts(bone) and len(at)}  # fmt: skip
