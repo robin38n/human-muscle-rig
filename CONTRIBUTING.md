@@ -6,13 +6,27 @@ Please start the title of your pull request with the kind of change, such as `fi
 
 If your change breaks something else, please fix that in the same pull request, and ask there if you get stuck. You may also come across a problem that was there before. Fix it if you like, or open an issue so that it doesn't get lost. You won't find a list of known problems in this repository, because we either fix a problem or open an issue for it.
 
-If you add a mesh, a motion or other data, say where it comes from and which licence it has. We cannot accept anything under a ShareAlike or NonCommercial licence, because those terms would then apply to every app that uses the model.
+## Using the work of others
+
+Apps ship this model, so everything in it has to be free for them to use. If you add something that is not your own, such as code, a mesh, a motion, a picture, a typeface or data, read its licence where it was published. Then tell us in the pull request where it comes from and which licence it has.
+
+| What you want to use | May it come in? |
+|---|---|
+| a work in the public domain, or under CC0 or the Unlicense | Yes. Name it in [docs/sources.md](docs/sources.md). |
+| a work under CC BY, MIT, BSD, ISC or Apache 2.0, or a typeface under the OFL | Yes. Give the credit that its licence asks for in [NOTICE.md](NOTICE.md). |
+| a work under a ShareAlike, NonCommercial or NoDerivatives licence, the GPL or the like | No. Its terms would apply to every app that uses the model. |
+| a work without a licence, or one whose licence you can't find | No. Only its author may pass it on, but you can ask them. |
+| a measured value, a fact, a method or a formula from a paper | Yes, these are free for everyone. Take them from a paper under an open licence if there is one, name it in [docs/sources.md](docs/sources.md), and leave its text, figures and tables there. |
+
+Every licence in the second row except CC BY also wants its text passed on with the work. Add that text to `NOTICE.md` under a heading with the name of the licence, because `NOTICE.md` goes out with every release. Code that needs a credit keeps it in its own file too, in two comments at the top: `SPDX-FileCopyrightText: 2019 Jane Doe` and `SPDX-License-Identifier: MIT`.
+
+All of this also counts for what an AI writes for you: if it repeats somebody's code or text, the licence of that work applies. A tool that only builds or checks the model, such as Blender, is not part of it and may have another licence.
 
 ## What to document
 
 Most changes need no extra text. A clear name, a test or a configuration file is better than a document, because nobody notices when a document goes out of date.
 
-For the same reason the code has no comments and no docstrings, in any language. If somebody could go wrong without one, let the code say it: with a name, an assertion, a test or a key in the configuration. Write the reason for your change in the commit message. A test refuses comments, except marks for tools such as `# noqa: E731`.
+For the same reason the code has no comments and no docstrings, in any language. If somebody could go wrong without one, let the code say it: with a name, an assertion, a test or a key in the configuration. Write the reason for your change in the commit message. A test refuses comments, except the credit of others' code and marks for tools such as `# noqa: E731`.
 
 Some changes do affect a document:
 

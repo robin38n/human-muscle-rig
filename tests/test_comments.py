@@ -51,6 +51,9 @@ def test_a_comment_is_found_in_every_language(suffix, text):
         (".css", "a { background: url(https://a.b/c.png) #fff; }"),
         (".yaml", 'color: "#fff"\nid: a#b'),
         (".sh", "#!/bin/sh\nmake"),
+        (".ts", "// SPDX-FileCopyrightText: 2019 Jane Doe\n// SPDX-License-Identifier: MIT\nexport const x = 1;"),
+        (".py", "# SPDX-License-Identifier: MIT\nx = 1"),
+        (".css", "/* SPDX-License-Identifier: MIT */\na { color: red; }"),
         (".md", "<!-- shown to whoever writes a pull request -->"),
     ],
 )
@@ -58,14 +61,23 @@ def test_marks_for_tools_and_signs_inside_values_are_no_comments(suffix, text):
     assert not comments.found(text, suffix)
 
 
-@pytest.mark.parametrize("text, code", [("x = 1  # one\n", 2), ("x = 1\n", 0), ("half written(  # one\n", 0)])
-def test_the_hook_sends_an_agent_back_that_wrote_a_comment(tmp_path, text, code):
-    subprocess.run(["git", "init", "-q", tmp_path], check=True)
-    (tmp_path / "tools").mkdir()
-    (tmp_path / "tools" / "comments.py").touch()
-    edited = tmp_path / "a.py"
+def after_an_edit(folder, text):
+    subprocess.run(["git", "init", "-q", folder], check=True)
+    (folder / "tools").mkdir()
+    (folder / "tools" / "comments.py").touch()
+    edited = folder / "a.py"
     edited.write_text(text)
     event = json.dumps({"tool_input": {"file_path": str(edited)}})
     command = [sys.executable, ROOT / "tools" / "comments.py", "--hook"]
-    done = subprocess.run(command, input=event, capture_output=True, text=True)
+    return subprocess.run(command, input=event, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("text, code", [("x = 1  # one\n", 2), ("x = 1\n", 0), ("half written(  # one\n", 0)])
+def test_the_hook_sends_an_agent_back_that_wrote_a_comment(tmp_path, text, code):
+    done = after_an_edit(tmp_path, text)
     assert done.returncode == code and ("a.py:1: # one" in done.stderr) == (code == 2)
+    assert comments.OF_OTHERS not in done.stderr
+
+
+def test_the_hook_does_not_have_a_licence_line_just_deleted(tmp_path):
+    assert comments.OF_OTHERS in after_an_edit(tmp_path, "# Copyright 2020 Somebody, MIT licence\nx = 1\n").stderr

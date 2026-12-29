@@ -19,10 +19,21 @@ For every agent, whoever it works for. CONTRIBUTING.md, loaded at the end of thi
 - Before proposing another way, read the titles in [docs/adr/README.md](docs/adr/README.md): what was decided and rejected is there. An accepted record is never edited: a changed decision is a new record that supersedes the old one, in the form of that page whatever ADR format a skill brings.
 - A decision that meets the three conditions below brings its record with it; most changes have none. Pages of `docs/progress/`, `CHANGELOG.md` and `VERSION` are due by the release. A single pull request may do all of it: never ask for one of its own for such chores.
 - Fix a problem you find, or tell the person you work for what keeps you from it. Never write it into a document as a known problem or limit: there is no such list.
-- What is taken over from others (a mesh, a motion, a table of values) and needs credit by its licence gets a row in [NOTICE.md](NOTICE.md) in the same change: the authors, the licence, what was modified. The copyright tag of the files names the owner alone, and a paper that only backs a measured number stands in [docs/sources.md](docs/sources.md) without a notice.
 - The text of a pull request has the reason, what was measured, a picture before and after where one can see the change, and the decision it goes against, if any.
 
 @CONTRIBUTING.md
+
+## Licences
+
+For every agent, whoever it works for. "Using the work of others" in CONTRIBUTING.md says what may come in. Nobody checks it after you: the owner, the contributors and every app that ships the model rely on it.
+
+- Before anything of others comes in, read its licence where the work was published, not in a search result and not from memory, and record it in the same change. What you can't settle for certain stays out: make it, measure it or take another source.
+- Write your own code and text. Code that closely follows somebody's counts as theirs, and a credit that it needs stays in the file, as CONTRIBUTING.md shows. A copyright or licence line is never just deleted.
+- What comes in under a licence gets a row in [NOTICE.md](NOTICE.md): the authors, the licence, what was modified. The copyright tag of the files names the owner alone.
+- A number gets its source in [docs/sources.md](docs/sources.md) in the change that brings it; the paper needs no notice. Numbers are free whatever the licence, but a new one comes from as few papers as possible and from none under NonCommercial, NoDerivatives or ShareAlike terms. A number without a source is a choice of this project and is called that.
+- Files, commits and pull requests are public for good: write only what is true and what you checked. Where a reader could ask whether something may be used, say there why it may.
+- Put right at once what breaks these rules, and tell the person you work for, also when it is published already.
+- Tests hold the files, the credits and the packages of the viewer to this. Their lists of licences grow only when the owner says so.
 
 ## Verify
 

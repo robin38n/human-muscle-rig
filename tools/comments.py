@@ -18,11 +18,18 @@ OPENS = {
 FOR_A_TOOL = re.compile(
     r"# (?:fmt: (?:skip|off|on)|noqa: [A-Z]+\d+(?:, [A-Z]+\d+)*|type: ignore\[[\w-]+\])"
     r"|// (?:prettier-ignore|@ts-expect-error)|<!-- svelte-ignore \w+ -->"
+    r"|(?:#|//|/\*|<!--) SPDX-(?:FileCopyrightText|License-Identifier): \S.*"
 )
 INSTEAD = (
     "This repository has no comments and no docstrings: they go stale. Delete these. Where a reader would then do the "
     "wrong thing, let the code say it: a name, an assertion, a test, a key of the configuration. The reason for a "
     "change goes into the commit message."
+)
+NAMES_AN_OWNER = re.compile(r"copyright|licen[cs]e|©|SPDX", re.IGNORECASE)
+OF_OTHERS = (
+    "But a line here names a copyright or a licence, so this may be the work of others. Do not just delete that line: "
+    "CONTRIBUTING.md, 'Using the work of others', says what may come in. What may keeps its credit in the file, in the "
+    "two SPDX lines given there, and in NOTICE.md."
 )
 
 
@@ -70,14 +77,16 @@ def main(args):
         paths = _edited_in_this_repository(Path(json.load(sys.stdin)["tool_input"]["file_path"]))
     else:
         paths = [Path(name) for name in args] or tracked()
-    lines = [
-        f"{path}:{number}: {comment}"
+    comments = [
+        (path, number, comment)
         for path in paths
         for number, comment in found(path.read_text(encoding="utf-8", errors="ignore"), path.suffix)
     ]
-    if lines:
-        print(INSTEAD, *lines, sep="\n", file=sys.stderr)
-    return 2 if lines else 0
+    if comments:
+        told = [INSTEAD, OF_OTHERS] if any(NAMES_AN_OWNER.search(comment) for *_, comment in comments) else [INSTEAD]
+        lines = [f"{path}:{number}: {comment}" for path, number, comment in comments]
+        print(*told, *lines, sep="\n", file=sys.stderr)
+    return 2 if comments else 0
 
 
 if __name__ == "__main__":
