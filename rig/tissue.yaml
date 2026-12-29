@@ -178,7 +178,9 @@ wraps:
 #   pilot  the poses the specification asks for (4.3), `activation` the shares of a full one they are asked with, of the
 #          muscles that are `active` then, the others under the reference load
 #   fit    what weights and shapes may be fitted to
-#   held   kept back until the last check, no neighbours of those above
+#   more   fitted to as well, and chosen when a third of the poses above were worked out: between those that were told worst
+#          by the others, each left out in turn. None of the poses kept back was looked at for it
+#   held   kept back until the last check, no neighbours of those of `fit`
 #   moves  kept back as well: read off the frames of the `held_clips`, of each three that lie furthest apart, but for
 #          those within 12 degrees of another. What a region's own turns say of the frame, the others as at rest
 #   prove  worked out again in other ways, to see that they come out the same (pipeline/tissue/prove.py)
@@ -208,6 +210,7 @@ regions:
           [0, -40], [60, -40], [120, -40], [0, -120], [60, -120], [120, -120],
           [45, 0], [105, 0], [128, 0], [142, 0], [45, -80], [75, -80], [105, -80], [135, -80], [45, -160], [75, -160],
           [105, -160], [135, -160], [30, -40], [90, -40], [135, -40], [150, -40], [30, -120], [90, -120], [150, -120]]
+    more: [[80, 0], [97, 0], [124, 0], [131, 0], [138, 0], [146, 0]]
     held: [[45, -40], [75, -120], [105, -40], [135, -120], [135, 0], [20, -100], [110, -60],
            [15, -60], [50, -140], [80, -20], [97, -100], [125, -60]]
     moves: [[6, -130], [132, 9], [64, 8], [99, 7], [-7, -149], [74, -128], [33, -132], [-7, -114], [31, -160],
@@ -233,6 +236,7 @@ regions:
           [20, -60], [20, 30], [40, -30], [40, 20], [60, -60], [60, -30], [60, 40], [80, 20], [110, -60], [110, 0],
           [110, 40], [120, -30], [120, 20], [130, -60], [130, 0], [130, 40], [140, -30], [150, -60], [150, 0],
           [150, 40], [160, -30]]
+    more: [[90, 0], [105, 0], [115, 0], [125, 0], [135, 0], [145, 0], [155, 0]]
     held: [[20, -30], [60, 20], [100, -30], [140, 20], [50, -45], [130, -20],
            [10, 10], [30, -15], [70, -45], [90, 20], [115, -10], [150, -45]]
     moves: [[118, 35], [56, 24], [86, 32], [2, -42], [0, 13], [37, 22], [71, -6], [8, -57], [41, -31]]
