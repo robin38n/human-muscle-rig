@@ -1,6 +1,7 @@
 """Reference renders of the verification shots, straight from the pipeline's own skinning (Blender Cycles)."""
 
 import json
+from contextlib import nullcontext
 from functools import partial
 
 import numpy as np
@@ -155,7 +156,7 @@ def _matching(out, only, release, draw):
 
         return kept.result(f"renders/{shot['name']}.scene", scene, *given, made=[path], keep=bool)
 
-    with blender.drawing() as engine:
-        found = parallel.tmap(partial(matches, draw=draw and engine), shown)
+    with blender.drawing() if draw else nullcontext() as engine:  # else it would wait for a card that it does not use
+        found = parallel.tmap(partial(matches, draw=engine), shown)
     files = [path for (_, _, path), stands in zip(shown, found) if stands]
     return files, made, len(shown) - len(files)
