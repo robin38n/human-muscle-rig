@@ -51,7 +51,6 @@ export class Limbs {
     return this.arm !== null && joint === this.arm + joint.slice(-2);
   }
 
-  /** Check only the final solution. A drag and the first attempt before solving the root can still move on. */
   check({ rotations, missed }: { rotations: THREE.Quaternion[]; missed: [Limb, Off][] }) {
     const problem = trouble(this.#rig, missed);
     if (problem) throw new Error(problem);
@@ -66,7 +65,6 @@ export class Limbs {
     }
   }
 
-  /** Those of `anchors` that hold the limb of `joint`: an arm's are on a joint of its hand, a leg's its heel and ball. */
   holding(joint: string, anchors: Anchor[]): Anchor[] {
     const side = joint.slice(-2);
     if (!this.isArm(joint)) return anchors.filter((a) => a.name === `heel${side}` || a.name === `ball${side}`);
@@ -298,7 +296,6 @@ export function offOf(leg: Limb, residual: number[]): Off {
   return { metres, anchor, degrees };
 }
 
-/** What a limb that cannot reach misses, or null (`_problem` in pipeline/limbs.py). */
 function trouble(rig: Rig, missed: [Limb, Off][]): string | null {
   for (const [leg, { metres, anchor, degrees }] of missed) {
     const limb = rig.joints[leg.joints[0]].name;

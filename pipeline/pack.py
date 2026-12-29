@@ -1,18 +1,12 @@
-"""What lies in which file of a release (ADR 45): the figure of muscles, bones and tendons with a smooth head; the face
-that can take that head's place; and the complete figure, with its face, in one file. In all of them what the shapes of
-a limb move (forms.py) is a part of its own beside the layers, one for each limb and side: a renderer keeps every shape
-for every point of a part, and each limb has shapes that no other needs.
-"""
-
 import dataclasses
 
 import numpy as np
 
 from . import catalog, forms, model
 
-FACE = "face_"  # before the name of a layer: the part of it that lies in the face's file
-UNITS = 32  # per metre in a GLB limb's bind space, so a signed short spans steps of about a micrometre
-STILL = 3e-6  # metres below which a shape leaves a point where it is
+FACE = "face_"
+UNITS = 32
+STILL = 3e-6
 
 
 def _part(layer, mine, name):
@@ -23,12 +17,10 @@ def _part(layer, mine, name):
 
 
 def _still(layer):
-    """A layer without shapes: what no limb's shapes move."""
     return dataclasses.replace(layer, shapes=None, drive=None, limb=None)
 
 
 def _limbs(layers):
-    """The layers, and after them what of them moves with a limb's shapes: {limb_layer: its part}."""
     out, apart = {}, {}
     for name, layer in layers.items():
         limb = np.zeros(len(layer.V), np.uint8) if layer.limb is None else layer.limb
@@ -47,9 +39,6 @@ def _limbs(layers):
 
 
 def scaled(m):
-    """Keep both the move and the turn in [-1, 1] in the GLB. The same share multiplies both, in every part that
-    uses a shape. Put its scale in the function of the pose, so clips and apps use the same numbers in both formats.
-    """
     parts = {
         name: dataclasses.replace(layer, shapes=layer.shapes.copy())
         for name, layer in m.layers.items()
@@ -75,15 +64,11 @@ def scaled(m):
 
 
 def layer_of(name):
-    """The layer that a part of a file is shown with, None for a layer itself."""
     limb = next((limb for limb in forms.limbs()[1:] if name.startswith(f"{limb}_")), None)
     return name[len(limb) + 1 :] if limb else catalog.SHOWN_WITH.get(name)
 
 
 def bind_space(layer, layers):
-    """The surface to store and whether its bind reflects x. Equal moves on the two sides can share the same bytes,
-    while indices of triangles and joints, palette cells and how much of a shape a clip takes stay each side's own.
-    """
     if layer.shapes is not None and "_l_" in layer.name:
         right = layers.get(layer.name.replace("_l_", "_r_"))
         flip = np.array([-1, 1, 1], np.float32)
@@ -111,7 +96,6 @@ def figure(full, head):
 
 
 def complete(full):
-    """The full model with its face, in the parts of its file."""
     return model.Model(full.skeleton, _limbs(full.layers))
 
 

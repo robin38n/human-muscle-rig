@@ -60,6 +60,20 @@ What `rig/muscles.yaml` goes by. The places are on the model's own muscles and b
 | hip | standing, the gluteus maximus pulls 7.9 cm behind the axis, the hamstrings 6.1, most at a bend of 35, and the adductor magnus 1.5, most at 75 | [J Biomech 1985;18:129](https://doi.org/10.1016/0021-9290(85)90005-3) |
 | knee | the tendon below the kneecap passes 4 to 6 cm before the axis; it has 1.27 times the force of the quadriceps at a bend of 30, and 0.7 times at 90 and 120 | [J Biomech 2004;37:785](https://doi.org/10.1016/j.jbiomech.2003.09.010), [J Orthop Res 1984;2:49](https://doi.org/10.1002/jor.1100020108) |
 
+## Attachments and load in the regional muscle model
+
+The entries of [rig/tissue.yaml](../rig/tissue.yaml) select bones, tendons and shared sheets on the figure. The contact surfaces come from BodyParts3D. A named attachment does not imply that its footprint was measured on this body. The distances used to select points are in metres.
+
+| Entry | Anatomical evidence | Interpretation on this model |
+|---|---|---|
+| `short` at the elbow | Gray, *Anatomy of the Human Body* (1918), describes the origins of brachialis and medial triceps and divides the lateral supracondylar ridge between brachioradialis (upper two thirds) and extensor carpi radialis longus (lower third). | The end of an origin is measured from the joint on this humerus. Tissue touching the shaft beyond it can slide. |
+| `below` at the elbow | Bernholt et al., *Orthopaedic Journal of Sports Medicine* 8(10), 2020, and Frangiamore et al., *American Journal of Sports Medicine* 46, 687–694, 2018, each studied ten elbows. The ligament footprints start 5.6 mm below the lateral epicondyle and 8.5 mm below the medial one. | These are bounds on origins beside the ligaments. Extensor carpi radialis brevis extends farther. |
+| `triceps_medial` | Barco et al., *JSES Open Access* 1, 98–103, 2017, and Negrao et al., *Skeletal Radiology* 49, 1057–1067, 2020, describe a deep insertion on the olecranon as well as a shared tendon. The studies examined ten and twelve arms respectively. | The medial head attaches to the ulna and to the other heads. Its area here follows the mesh. |
+| `sheet`, `upto`, `tip` and `grown` | Gray describes the ulnar attachments of the wrist flexor and extensor, the common extensor tendon and septa, the two heads of the biceps separating 7.5 cm above the elbow, and a shared origin of semitendinosus and long biceps femoris for 7.5 cm. | Which tissues are joined follows that anatomy. Where the sheet is missing the gap is bridged. Reach across a gap, the fraction fixed to a shaft and the distances from the centre of a joint are modelling choices. |
+| `heights` | Gray places the deltoid insertion near midshaft, iliacus at the lesser trochanter and the end of the short biceps femoris origin 5 cm above the condyle. Sartorius, gracilis and semitendinosus insert below the tibial condyle. Mozdzen et al., *Annals of Anatomy* 266, 152845, 2026, give widths of 7 to 24 mm. | The intervals select the corresponding part of each bone on the figure. The width of a footprint and its distance from the joint are different quantities. |
+
+The [material and load choices](muscle-mechanics.md#how) distinguish reference measurements from parameters of the solver. The under-skin pressure in Bates is used as an assumption between muscles. The biceps moment arm in Murray is a comparison for the reference load. Neither measures the force of a muscle on this figure.
+
 ## How hard the muscles work
 
 What `rig/work.yaml` and `pipeline/work.py` go by. Friction, the costs of leaning on something, the way of the collarbone and the distance at which skin touches are choices of this project.

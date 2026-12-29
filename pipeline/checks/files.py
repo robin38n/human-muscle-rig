@@ -11,8 +11,6 @@ from ..paths import DIST, NAME, ROOT
 FILES = {"full": {"glb": f"{NAME}.glb", "glbMeshopt": f"{NAME}.meshopt.glb", "usdz": f"{NAME}.usdz"},
          "lite": metadata.lite_files(NAME)}  # fmt: skip
 VALIDATOR = ROOT / "tools" / "validate-gltf.mjs"
-# limits for a release build: the figure's files, and those beside them (ADR 45) by their entry in the metadata
-# four layers, and a part for each limb whose shapes no other needs (ADR 64): muscles of arms and legs, tendons of legs
 BUDGET = {"triangles": 215_000, "joints": 128, "influences": 4, "draw_calls": 10,
           "glb_mb": 9.0, "glb_meshopt_mb": 2.1, "usdz_mb": 9.0}  # fmt: skip
 BESIDE = {
@@ -46,7 +44,7 @@ def read_glb(path):
             stride = view["byteStride"] // np.dtype(COMPONENT[kind]).itemsize if "byteStride" in view else width
             array = read(a["bufferView"], a.get("byteOffset", 0), kind, a["count"] * stride)
             array = array.reshape(-1, stride)[:, :width]
-        else:  # nothing but 0 where nothing else is said
+        else:
             array = np.zeros(a["count"] * width, COMPONENT[a["componentType"]])
         array = array.reshape(a["count"], width)
         if some := a.get("sparse"):
@@ -62,22 +60,18 @@ def read_glb(path):
 
 
 def glb_parts(gltf):
-    """[(id of the part in the metadata, its primitive)] in their order: the layers of the figure's mesh, then the
-    meshes of the parts that have shapes."""
     first, *beside = gltf["meshes"]
     layers = [(p["extras"]["layer"], p) for p in first["primitives"]]
     return layers + [(mesh["name"], p) for mesh in beside for p in mesh["primitives"]]
 
 
 def glb_bind(gltf, accessor, primitive):
-    """Linear part of the mesh's bind in the figure, including its units and any reflection (row vectors)."""
     mesh = next(i for i, m in enumerate(gltf["meshes"]) if primitive in m["primitives"])
     skin = next(n["skin"] for n in gltf["nodes"] if n.get("mesh") == mesh)
     return accessor(gltf["skins"][skin]["inverseBindMatrices"])[0].reshape(4, 4)[:3, :3]
 
 
 def glb_shares(path):
-    """{clip name: {part with shapes: how much of each the clip takes (F, k)}} at every frame, as `glb_clips`."""
     gltf, accessor = read_glb(path)
     counts = {mesh["name"]: len(mesh["weights"]) for mesh in gltf["meshes"] if "weights" in mesh}
     clips = {}
@@ -124,14 +118,8 @@ def _reference():
     return json.load(open(fixtures.reference_path("full")))
 
 
-def _variant(meta, variant):
-    """The metadata's entry of a variant: `files`, `layers` and, for the lighter one, `doubleSided`."""
-    return meta if variant == "full" else meta["variants"][variant]
-
-
-def expected_cells(meta, variant):
-    """Cells the variant's mesh carries: its structures' and its patches'."""
-    own = {layer["id"] for layer in meta["layers"]}  # the face lies in a file of its own
+def expected_cells(meta):
+    own = {layer["id"] for layer in meta["layers"]}
     there = [s for s in meta["structures"] if s["layer"] in own and s.get("part", s["layer"]) in own]
     shown = {s["cell"] for s in there if variant in s.get("variants", ["full"])}
     return shown | {p["cell"] for p in meta.get("patches", ()) if variant in p["variants"]}
@@ -244,7 +232,7 @@ def check_budgets(variant="full"):
 
 def check_usd_checker():
     tool = shutil.which("usdchecker")
-    figures = [DIST / path for key, path in FILES[variant].items() if key.startswith("usdz")]  # the lighter has two
+    figures = [DIST / path for key, path in FILES[variant].items() if key.startswith("usdz")]
     more = with_full("usdz") if variant == "full" else []
     paths = [*figures, *more]
     if not tool:
@@ -321,12 +309,11 @@ def check_setup_files():
 
 
 def _blended(skeleton, skinning, points, time):
-    """Moves the points of a mesh by its blend shapes, as OpenUSD does before it skins them."""
     from pxr import UsdSkel
 
     shares = skeleton.GetAnimQuery().ComputeBlendShapeWeights(time)
     mapper = skinning.GetBlendShapeMapper()
-    if mapper is not None and not mapper.IsNull():  # the animation has the shapes of every part
+    if mapper is not None and not mapper.IsNull():
         shares = mapper.Remap(shares)
     query = UsdSkel.BlendShapeQuery(UsdSkel.BindingAPI(skinning.GetPrim()))
     found = query.ComputeSubShapeWeights(shares)
@@ -335,7 +322,6 @@ def _blended(skeleton, skinning, points, time):
 
 
 def check_usd_skinning(variant="full"):
-    """OpenUSD's own skinning of the USDZ must reproduce the reference positions."""
     from pxr import Usd, UsdGeom, UsdSkel, Vt
 
     meta, ref = _metadata(), _reference()
@@ -388,7 +374,6 @@ def _layers(meta, key):
 
 
 def _cells_in(meta, key, layer):
-    """The cells in a part of these files: those of its structures, and of its patches where it is no part of a face."""
     name, structures, by_id = layer["id"], meta["structures"], {s["id"]: s for s in meta["structures"]}
     if key == "face":
         return {s["cell"] for s in structures if s.get("part") == name}
@@ -400,8 +385,6 @@ def _cells_in(meta, key, layer):
 
 
 def _beside(meta, key):
-    """(what the GLB of `face` or `complete` holds, {layer id: {attribute or "F": array}}, and what is wrong
-    with it and its USDZ): its parts, joints, weights and cells as the metadata says, the same points in both files."""
     from pxr import Usd, UsdGeom, UsdSkel
 
     entry, layers, problems = meta[key], _layers(meta, key), []
@@ -488,7 +471,7 @@ def check_blender_import():
     gltf, accessor = read_glb(path)
     first, offsets, totals = gltf["meshes"][0]["name"], {}, {}
     for part, primitive in glb_parts(gltf):
-        name = part if "targets" in primitive else first  # the figure's own layers are one mesh
+        name = part if "targets" in primitive else first
         offsets[part] = name, totals.get(name, 0)
         totals[name] = totals.get(name, 0) + len(accessor(primitive["attributes"]["POSITION"]))
     shares = glb_shares(path) if len(totals) > 1 else {}

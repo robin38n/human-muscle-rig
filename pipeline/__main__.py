@@ -112,12 +112,12 @@ def main():
         space.run(args.limb or list(space.LIMBS), levels, samples, blender=args.blender)
         print(f"space done in {time.monotonic() - start:.1f}s")
         return
-    if args.stage == "tissue":  # reads the built model, writes build/tissue/ and rig/tissue/; takes hours, not the lock
+    if args.stage == "tissue":
         from .tissue import run
 
         run.run(args.region, args.only, args.set, args.load, args.jobs)
         return
-    if args.stage == "record":  # the values of the last run become tests/data/record.json: no turn in the lock
+    if args.stage == "record":
         from . import record
 
         record.record(args.only)

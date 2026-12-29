@@ -5,7 +5,6 @@ import type { Layer, Shape } from "./meta";
 
 const about = (degrees: number) => [0, 0, Math.sin((degrees * Math.PI) / 360), Math.cos((degrees * Math.PI) / 360)];
 
-// c = offset + factors . sqrt(width^2 + sin^2(angle / 2)), by hand for one joint, two poses and one shape
 const shape: Shape = {
   id: "arm_r",
   names: ["arm_r_1"],
@@ -108,7 +107,7 @@ describe("shapes", () => {
     const n = new THREE.Vector3().fromBufferAttribute(mesh.geometry.attributes.normal as THREE.BufferAttribute, 1);
     expect(n.length()).toBeCloseTo(1, 6);
     expect(n.x / n.z).toBeCloseTo(share, 5);
-    expect(forms.update()).toBe(false); // nothing turned since
+    expect(forms.update()).toBe(false);
   });
 
   it("are put back for what is worked out without them, and leave the graphics card no targets", () => {

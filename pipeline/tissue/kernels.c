@@ -1,5 +1,3 @@
-/* What cells.py, touch.py and fronts.py do in NumPy, on threads of its own where it takes long. */
-
 #include <math.h>
 #include <pthread.h>
 #include <sched.h>
@@ -7,8 +5,6 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-
-/* ---- threads that stay from one call to the next: starting them takes longer than many a call ---- */
 
 #if defined(__x86_64__) || defined(_M_X64)
 #define PAUSE() __builtin_ia32_pause()
@@ -49,7 +45,6 @@ static void *worker(void *given)
     return 0;
 }
 
-/* takes the pool for `threads` of them; returns how many there will be, 1 where another thread holds it */
 static int taken_pool(int threads)
 {
     if (threads > MOST)
@@ -58,7 +53,7 @@ static int taken_pool(int threads)
         return 1;
     pthread_mutex_lock(&pool.lock);
     while (pool.made < threads - 1) {
-        pthread_t it; /* its number, and how many jobs there were before it: it waits for the next */
+        pthread_t it;
         intptr_t before = atomic_load(&pool.called);
         if (pthread_create(&it, 0, worker, (void *)(before * 2 * MOST + pool.made + 1)))
             break;
@@ -73,7 +68,6 @@ static int taken_pool(int threads)
     return threads;
 }
 
-/* run(with, 0 .. threads - 1) beside each other, as many as `taken_pool` gave, and gives the pool back */
 static void together(int threads, job run, void *with)
 {
     if (threads <= 1) {
@@ -97,7 +91,6 @@ static void together(int threads, job run, void *with)
     pthread_mutex_unlock(&pool.turn);
 }
 
-/* where threads of a job wait for each other; the last one sets the counter of the next loop back */
 typedef struct {
     atomic_int come, turn;
     atomic_llong next;
@@ -125,22 +118,16 @@ static int64_t next(meeting *m)
     return atomic_fetch_add_explicit(&m->next, 1, memory_order_relaxed);
 }
 
-/* ---- memory that is kept from one factor to the next: fetching it anew costs more than the work in it ----
-
-   A block that so many factors after each other did without goes back: the fronts change their sizes as contacts come
-   and go, and in an hour of bending an elbow five gigabytes had gathered that fitted none of them any more. With 256
-   there were 210 to 325 MB of them beside a factor of 120, in each of the processes that work beside each other. */
-
 #define IDLE 32
 
 typedef struct {
     double *p;
     size_t size;
-    int64_t since; /* how many factors there had been when it was given back */
+    int64_t since;
 } block;
 static block spare[8192];
 static int spares;
-static int64_t factors, out; /* and how many blocks are in use */
+static int64_t factors, out;
 static pthread_mutex_t spare_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static double *take(size_t n)
@@ -183,7 +170,6 @@ static void give(double *p)
         free(((double **)p)[-1]);
 }
 
-/* after each factor */
 static void cleared(void)
 {
     pthread_mutex_lock(&spare_lock);
@@ -197,7 +183,6 @@ static void cleared(void)
     pthread_mutex_unlock(&spare_lock);
 }
 
-/* blocks in use now: none between two factors */
 int64_t lent(void)
 {
     pthread_mutex_lock(&spare_lock);
@@ -206,7 +191,6 @@ int64_t lent(void)
     return count;
 }
 
-/* bytes that are kept now */
 int64_t spared(void)
 {
     int64_t bytes = 0;
@@ -216,8 +200,6 @@ int64_t spared(void)
     pthread_mutex_unlock(&spare_lock);
     return bytes;
 }
-
-/* ---- eight numbers at a time ---- */
 
 typedef double V __attribute__((vector_size(64)));
 typedef int64_t M __attribute__((vector_size(64)));
@@ -260,7 +242,6 @@ static inline V high8(V a, V b)
     return SEL(a > b, a, b);
 }
 
-/* which of eight symmetric matrices are positive definite, by their Cholesky factors */
 static M definite8(const V A[9][9])
 {
     V L[9][9];
@@ -282,7 +263,6 @@ static M definite8(const V A[9][9])
     return good;
 }
 
-/* eight symmetric matrices with their negative eigenvalues set to 0, by Jacobi's rotations */
 static void positive8(const V given[9][9], V out[9][9])
 {
     V A[9][9], E[9][9], size = all8(0);
@@ -300,7 +280,7 @@ static void positive8(const V given[9][9], V out[9][9])
                 off += A[i][j] * A[i][j];
         if (!any8((M)(off > 1e-26 * size)))
             break;
-        /* With p and q known, a rotation can reach the same entries without indexing or branching. */
+
 #pragma GCC unroll 8
         for (int p = 0; p < 8; p++)
 #pragma GCC unroll 8
@@ -320,7 +300,7 @@ static void positive8(const V given[9][9], V out[9][9])
                         A[k][p] = A[p][k] = c * kp - s * kq;
                         A[k][q] = A[q][k] = s * kp + c * kq;
                     }
-                    V kp = E[p][k], kq = E[q][k]; /* rows are the vectors */
+                    V kp = E[p][k], kq = E[q][k];
                     E[p][k] = c * kp - s * kq;
                     E[q][k] = s * kp + c * kq;
                 }
@@ -335,7 +315,6 @@ static void positive8(const V given[9][9], V out[9][9])
         }
 }
 
-/* up to eight 9 x 9 matrices, n of them, without their negative eigenvalues */
 static void positives(double (*K)[81], int n)
 {
     V A[9][9], Q[9][9];
@@ -360,9 +339,6 @@ static void cross(const double *a, const double *b, double *out)
     out[2] = a[0] * b[1] - a[1] * b[0];
 }
 
-/* ---- the elements, eight cubes at a time ---- */
-
-/* K += v N A N for the four corners of a tetrahedron: only blocks (n, m) with n >= m of the cube's corners */
 static void add_tet8(const V A[9][9], V v, V N[4][3], const int64_t *tet, V K[24][24])
 {
     for (int n = 0; n < 4; n++) {
@@ -382,12 +358,12 @@ static void add_tet8(const V A[9][9], V v, V N[4][3], const int64_t *tet, V K[24
 }
 
 typedef struct {
-    const double *x, *inverse, *volume, *S, *a, *k, *bulk, *loose, *firm, *lift, *lifts, *root; /* root: cbrt det S */
+    const double *x, *inverse, *volume, *S, *a, *k, *bulk, *loose, *firm, *lift, *lifts, *root;
     const int64_t *corners, *tets;
-    const double *toes; /* of the two fibres of an element */
+    const double *toes;
     double spare, after, below;
     int64_t count;
-    int mode; /* 0: energy and forces, 3: the stiffness without negative eigenvalues and the exact one as well */
+    int mode;
     double *energy, *force, *stiffness, *exact;
     meeting all;
 } evaluating;
@@ -507,7 +483,7 @@ static void eight(const evaluating *e, int64_t begin, int many)
         each += SEL(beyond, SEL(j > 1, firm, -firm) * SEL(soft, past * past / (2 * after), past - after / 2), zero_);
         V stiffer = SEL(beyond, firm * SEL(soft, past / after, all8(1)), zero_);
         M thin = (M)(j < e->below);
-        if (any8(thin)) { /* pressed nearly flat */
+        if (any8(thin)) {
             V z = SEL(thin, j / e->below, all8(1)), left = 1 - z, over = left / z, ln;
             EACH(n) ln[n] = thin[n] ? log(z[n]) : 0;
             held -= bulk * left * left * ln;
@@ -610,7 +586,7 @@ static void eight(const evaluating *e, int64_t begin, int many)
     }
 }
 
-#define CUBES 64 /* that a thread takes at once */
+#define CUBES 64
 
 static void evaluated(void *with, int me)
 {
@@ -622,8 +598,6 @@ static void evaluated(void *with, int me)
             eight(e, c, (int)(e->count - c < 8 ? e->count - c : 8));
 }
 
-/* mode 0: energy and forces of cubes, 3: their stiffness without negative eigenvalues and in `exact` the exact one too;
-   `root`: the cube root of det S */
 void cells(int threads, const double *x, const int64_t *corners, const int64_t *tets, const double *inverse,
               const double *volume, const double *S, const double *root, const double *a, const double *k,
               const double *bulk, const double *loose, const double *firm, const double *lift, const double *lifts,
@@ -636,8 +610,6 @@ void cells(int threads, const double *x, const int64_t *corners, const int64_t *
     together(threads, evaluated, &e);
 }
 
-/* What each tetrahedron is asked for being off its volume: cells.straying. It only tells which are chosen: what they are
-   held at is worked out anew for these, and `keeps` still looks at every one. */
 void straying(const double *x, const int64_t *corners, const int64_t *tets, const double *inverse,
               const double *volume, const double *firm, const double *bulk, double spare, double toe, double flat,
               int64_t count, double *out)
@@ -670,7 +642,6 @@ void straying(const double *x, const int64_t *corners, const int64_t *tets, cons
         }
 }
 
-/* How far along a move the tetrahedra of these cubes surely keep the share `keep` of their volume: cells.safe_step. */
 double keeps(const double *x, const double *move, const int64_t *corners, const int64_t *tets, const double *inverse,
              const double *volume, double keep, int64_t from, int64_t to)
 {
@@ -723,7 +694,6 @@ double keeps(const double *x, const double *move, const int64_t *corners, const 
     return least;
 }
 
-/* The pushes f that never pull, for which A f reaches b wherever one is: one after the other, round and round. */
 void pushes(const double *A, const double *b, double *f, int64_t count, int64_t rounds, double tight)
 {
     for (int64_t round = 0; round < rounds; round++) {
@@ -746,11 +716,8 @@ void pushes(const double *A, const double *b, double *f, int64_t count, int64_t 
     }
 }
 
-/* ---- contact: kind 0 is a point and a face, kind 1 two edges; four points each, and one of these cases ---- */
-
 static const int FORM[2][9] = {{0, 0, 0, 1, 1, 1, 2, 0, 0}, {0, 0, 0, 0, 1, 1, 1, 1, 2}};
-/* u, v, w of each case as differences of the four points, {to, from}: two points are w apart, a point is w from the
-   start of an edge u, and w leads from one of two edges u, v (from a corner of the face u, v) to the other (the point) */
+
 static const int WAY[2][9][3][2] = {
     {{{0, 0}, {0, 0}, {0, 1}}, {{0, 0}, {0, 0}, {0, 2}}, {{0, 0}, {0, 0}, {0, 3}}, {{2, 1}, {0, 0}, {0, 1}},
      {{3, 2}, {0, 0}, {0, 2}}, {{1, 3}, {0, 0}, {0, 3}}, {{2, 1}, {3, 1}, {0, 1}}, {{0, 0}, {0, 0}, {0, 0}},
@@ -775,7 +742,6 @@ static double clamped(double t)
     return t < 0 ? 0 : t > 1 ? 1 : t;
 }
 
-/* which case the nearest places of the two are, and their squared distance */
 static double nearest_places(int kind, const double *x, int *which)
 {
     double u[3], v[3], w[3];
@@ -845,7 +811,6 @@ static double nearest_places(int kind, const double *x, int *which)
     return s * s / dot(n, n);
 }
 
-/* derivatives of |u x v|^2 by u and v: g (2 x 3) and H (6 x 6) */
 static double spread(const double *u, const double *v, double *g, double *H)
 {
     double uu = dot(u, u), vv = dot(v, v), uv = dot(u, v);
@@ -859,11 +824,10 @@ static double spread(const double *u, const double *v, double *g, double *H)
         }
     }
     double n[3];
-    cross(u, v, n); /* not uu vv - uv^2, which loses all its digits where the two are nearly parallel */
+    cross(u, v, n);
     return dot(n, n);
 }
 
-/* squared distance of a form with its derivatives by u, v, w: g (9), H (9 x 9) */
 static double squared(int form, const double *u, const double *v, const double *w, double *g, double *H)
 {
     memset(g, 0, 9 * sizeof *g);
@@ -903,7 +867,7 @@ static double squared(int form, const double *u, const double *v, const double *
         for (int j = 0; j < 9; j++)
             H[9 * i + j] = 2 / m * (ds[i] * ds[j] - p * (ds[i] * dm[j] + dm[i] * ds[j]) + p * p * dm[i] * dm[j]) -
                            (i < 6 && j < 6 ? p * p * twice[6 * i + j] : 0);
-    /* s = w . (u x v): its second derivative by two of them is the cross product with the third */
+
     const double *third[3] = {w, u, v};
     for (int b = 0; b < 3; b++) {
         int row = 3 * b, column = 3 * ((b + 1) % 3);
@@ -918,7 +882,6 @@ static double squared(int form, const double *u, const double *v, const double *
     return s * p;
 }
 
-/* adds the derivatives by some differences of the points to those by the points 1, 2, 3 with point 0 held (9, 9 x 9) */
 static void carry(const int (*own)[2], int count, const double *g, const double *H, int width, double *G, double *K)
 {
     for (int a = 0; a < count; a++)
@@ -958,7 +921,6 @@ void distances(int kind, const double *x, const int64_t *pairs, int64_t from, in
     }
 }
 
-/* the angles of the points (x, y), to 1e-11 */
 static inline V angle8(V y, V x)
 {
     static const double c[13] = {0.99999999999,    -0.333333329951, 0.199999803537,   -0.142852624925, 0.111056561898,
@@ -974,7 +936,6 @@ static inline V angle8(V y, V x)
     return SEL(y < 0, -s, s);
 }
 
-/* how often a surface goes round each of the points (measure.winding): T (count, 9, 8), eight of its faces at a time */
 void winding(const double *points, const double *T, int64_t count, int64_t from, int64_t to, double *out)
 {
     for (int64_t p = from; p < to; p++) {
@@ -1001,8 +962,6 @@ void winding(const double *points, const double *T, int64_t count, int64_t from,
     }
 }
 
-/* mode 0: the energy of the barrier and its gradient, 1: the exact stiffness as well, 2: that without negative
-   eigenvalues */
 void press(int kind, const double *x, const int64_t *pairs, const double *reach, const double *weight,
            const double *parallel, int64_t from, int64_t to, int mode, double *energy, double *force, double *stiffness)
 {
@@ -1023,7 +982,7 @@ void press(int kind, const double *x, const int64_t *pairs, const double *reach,
         double first = weight[p] * (2 * o * l - o * o / z), second = weight[p] * (-2 * l + 4 * o / z + o * o / (z * z));
         double B1 = first / (2 * reach[p] * d), B2 = (second / reach[p] - first / d) / (4 * reach[p] * f);
         double by[6], twice[36], c = 0, part = 1, part1 = 0, part2 = 0;
-        if (kind == 1) { /* edges that are nearly parallel press less, so that the force does not jump (IPC) */
+        if (kind == 1) {
             way(at, EDGES[0], u);
             way(at, EDGES[1], v);
             c = spread(u, v, by, twice);
@@ -1070,8 +1029,6 @@ void press(int kind, const double *x, const int64_t *pairs, const double *reach,
     }
 }
 
-/* how far along its move each pair surely keeps `slack` of its distance beyond `apart`: additive steps, each no longer
-   than the distance left over the most the two can come nearer (Li, Kaufman, Jiang 2021) */
 void advance(int kind, const double *x, const double *move, const int64_t *pairs, const double *apart, double slack,
              int64_t from, int64_t to, double *out)
 {
@@ -1106,7 +1063,7 @@ void advance(int kind, const double *x, const double *move, const int64_t *pairs
             if (left < keep && t > 0)
                 break;
             t += step;
-            if (t >= least) { /* another pair ends sooner */
+            if (t >= least) {
                 t = least;
                 break;
             }
@@ -1120,13 +1077,11 @@ void advance(int kind, const double *x, const double *move, const int64_t *pairs
     }
 }
 
-/* how far each pair has to stay apart for the way of a turning bone, which leaves the straight one by `bow`: as much of
-   it as the pair moves apart in, since what goes along with the bone turns as it does */
 void leeway(const double *move, const int64_t *pairs, const int64_t *rigid, const double *bow, int64_t from, int64_t to,
             double *out)
 {
     for (int64_t p = from; p < to; p++) {
-        const int64_t *q = pairs + 4 * p; /* q[0] and q[2] lie on either side */
+        const int64_t *q = pairs + 4 * p;
         double by[12], mean[3] = {0}, off = 0, far = 0, most = 0;
         out[p] = 0;
         if (!rigid[q[0]] && !rigid[q[2]])
@@ -1146,23 +1101,20 @@ void leeway(const double *move, const int64_t *pairs, const int64_t *rigid, cons
     }
 }
 
-/* ---- what presses, of all that may ---- */
-
 typedef struct {
     const double *x, *reach, *area, *edge_area, *length;
-    const int64_t *pairs[2], *of; /* the candidates of either kind; the two edges of each of the second */
-    int64_t count[2], *chosen;    /* the ones that press */
+    const int64_t *pairs[2], *of;
+    int64_t count[2], *chosen;
     double size, flat;
     int mode;
-    int64_t total;       /* how many of them there are, 0 while they are looked for */
-    unsigned char *near; /* whether each candidate is one */
+    int64_t total;
+    unsigned char *near;
     double *energy, *force, *soft, *exact;
     meeting all;
 } pressing;
 
 #define SHARE 2048
 
-/* For finite coordinates and reaches, keep these comparisons in the loop. Each fmin or fmax may call libm. */
 static inline double smaller(double a, double b)
 {
     return a < b ? a : b;
@@ -1173,7 +1125,6 @@ static inline double larger(double a, double b)
     return a > b ? a : b;
 }
 
-/* whether the boxes of the two sides of a pair come nearer than `far` */
 static int close_by(int kind, const double *x, const int64_t *p, double far)
 {
     const double *a = x + 3 * p[0], *b = x + 3 * p[1], *c = x + 3 * p[2], *d = x + 3 * p[3];
@@ -1217,7 +1168,7 @@ static void pressed(void *with, int me)
     pressing *q = with;
     int64_t g, first = q->count[0], every = q->count[0] + q->count[1];
     (void)me;
-    if (!q->total) { /* which are near enough */
+    if (!q->total) {
         while ((g = next(&q->all)) * SHARE < every)
             for (int64_t n = g * SHARE; n < (g + 1) * SHARE && n < every; n++) {
                 int kind = n >= first, which;
@@ -1249,7 +1200,7 @@ static void pressed(void *with, int me)
             }
             press(kind, q->x, p, &reach, &weight, &flat, 0, 1, q->mode ? 1 : 0, q->energy + g + k, q->force + 12 * (g + k),
                   q->mode ? q->exact + 144 * (g + k) : none);
-            for (int i = 0; i < 9 && q->mode; i++) /* by the points 1, 2, 3 with point 0 held: that is made positive */
+            for (int i = 0; i < 9 && q->mode; i++)
                 memcpy(K[k] + 9 * i, q->exact + 144 * (g + k) + 12 * (i + 3) + 3, 9 * sizeof(double));
         }
         if (!q->mode)
@@ -1260,10 +1211,6 @@ static void pressed(void *with, int me)
     }
 }
 
-/* What presses among the candidates of either kind at the points x: their energies, forces (12) and, with `mode`, their
-   stiffness (12 x 12) without negative eigenvalues and as it is. `size`: the pressure's scale; `flat`: PARALLEL.
-   `chosen` gets their numbers, the edges' counted on after the faces'. Returns how many there are, -1 where memory ends;
-   more than `room` are not worked out. */
 int64_t contacts(int threads, const double *x, const int64_t *faces, int64_t many, const int64_t *edges, const int64_t *of,
                  int64_t more, const double *reach, const double *area, const double *edge_area, const double *length,
                  double size, double flat, int mode, int64_t *chosen, double *energy, double *force, double *soft,
@@ -1294,7 +1241,6 @@ int64_t contacts(int threads, const double *x, const int64_t *faces, int64_t man
     return total;
 }
 
-/* the volume within some faces, seen from `middle`; its gradient is added to that of the points */
 double enclosed(const double *x, const int64_t *faces, int64_t count, const double *middle, double *gradient)
 {
     double volume = 0;
@@ -1315,8 +1261,6 @@ double enclosed(const double *x, const int64_t *faces, int64_t count, const doub
     return volume;
 }
 
-/* ---- which boxes overlap ---- */
-
 typedef struct {
     int64_t *at, count, room;
 } listed;
@@ -1333,7 +1277,7 @@ typedef struct {
     meeting all;
 } searching;
 
-#define GROUP 256 /* that a thread takes at once */
+#define GROUP 256
 
 static void reached(const double *low, const double *high, const double *origin, double cell, const int64_t *shape,
                     int64_t *a, int64_t *b)
@@ -1410,7 +1354,7 @@ static void searched(void *with, int me)
                             const int64_t *pb = q->B + q->nb * m;
                             if (kept_apart(q, pa, pb))
                                 continue;
-                            /* the pair counts in the cell where the common box begins, and in no other */
+
                             double corner[3] = {fmax(la[0], lb[0]), fmax(la[1], lb[1]), fmax(la[2], lb[2])};
                             int64_t c[3], d[3];
                             reached(corner, corner, q->origin, q->cell, q->shape, c, d);
@@ -1435,7 +1379,7 @@ static void searched(void *with, int me)
                         }
                     }
             if (!q->same) {
-                for (int64_t i = before + 1; i < l.count; i++) { /* the few it has, in order */
+                for (int64_t i = before + 1; i < l.count; i++) {
                     int64_t m = l.at[2 * i + 1], j = i;
                     for (; j > before && l.at[2 * j - 1] > m; j--)
                         l.at[2 * j + 1] = l.at[2 * j - 1];
@@ -1447,10 +1391,6 @@ static void searched(void *with, int me)
     }
 }
 
-/* Pairs of a primitive of A (points of `na` each) and one of B (`nb`) whose boxes overlap, by a uniform grid over those of
-   B with cells about as `wide` as given, up to `room` of them; returns how many there are, -1 where memory ends. Not two
-   that are rigid by their first points, not two that share a point, and none where a point of one is tied to the body of
-   the other. With `same` A and B are one set and each pair comes once. They come in the order of A, and of B. */
 int64_t overlaps(int threads, const double *lowA, const double *highA, const int64_t *A, int na, int64_t many,
                  const double *lowB, const double *highB, const int64_t *B, int nb, int64_t count, int same,
                  const int64_t *body, const int64_t *rigid, const int64_t *tied, int ties, double wide, int64_t *out,
@@ -1516,7 +1456,7 @@ int64_t overlaps(int threads, const double *lowA, const double *highA, const int
         return 0;
     }
     const int64_t limit = 4 * activeB + 4096;
-    for (q.cell = wide;; q.cell *= 1.25) { /* coarsen before a dimension or their product can overflow */
+    for (q.cell = wide;; q.cell *= 1.25) {
         cells_ = 1;
         for (int i = 0; i < 3; i++) {
             double span = (q.end[i] - q.origin[i]) / q.cell;
@@ -1669,7 +1609,6 @@ int64_t overlaps(int threads, const double *lowA, const double *highA, const int
     return total;
 }
 
-/* which boxes come into a cell of a grid that one of some others (low, high) touches */
 int64_t beside_boxes(const double *low, const double *high, int64_t some, double cell, const double *lowest,
                      const double *highest, int64_t count, int64_t *flag)
 {
@@ -1715,7 +1654,6 @@ int64_t beside_boxes(const double *low, const double *high, int64_t some, double
     return found;
 }
 
-/* the boxes of primitives of `n` points each, from the box of every point */
 void boxes(const double *low, const double *high, const int64_t *of, int n, int64_t count, double *lowest,
            double *highest)
 {
@@ -1732,18 +1670,13 @@ void boxes(const double *low, const double *high, const int64_t *of, int n, int6
         }
 }
 
-/* ---- a sparse matrix of 3 x 3 blocks, its lower half by columns, and its Cholesky factor by dense fronts ---- */
-
-/* Which of `count` nodes stand beside each other in one of the sets, member[first[s]] to member[first[s + 1]], -1 for
-   none: those of node i, itself among them, are out[begin[i]] to out[begin[i + 1]] in rising order, with `low` only from
-   itself on. Returns how many there are; more than `room` are not written. -1 where memory ends. */
 int64_t beside(int64_t count, int64_t sets, const int64_t *first, const int64_t *member, int low, int64_t *begin,
                int64_t *out, int64_t room)
 {
     int64_t *of = calloc(count + 1, sizeof *of), *own = malloc((first[sets] + 1) * sizeof *own),
             *mark = malloc((count + 1) * sizeof *mark), total = -1;
     if (of && own && mark) {
-        for (int64_t m = 0; m < first[sets]; m++) /* the sets of each node */
+        for (int64_t m = 0; m < first[sets]; m++)
             if (member[m] >= 0)
                 of[member[m] + 1]++;
         for (int64_t i = 0; i < count; i++)
@@ -1755,7 +1688,7 @@ int64_t beside(int64_t count, int64_t sets, const int64_t *first, const int64_t 
         memmove(of + 1, of, count * sizeof *of);
         of[0] = 0;
         memset(begin, 0, (count + 1) * sizeof *begin);
-        for (int pass = 0; pass < 2; pass++) { /* i goes to the end of the row of each node beside it, so rows rise */
+        for (int pass = 0; pass < 2; pass++) {
             for (int64_t i = 0; i < count; i++)
                 mark[i] = -1;
             for (int64_t i = 0; i < count; i++) {
@@ -1796,19 +1729,11 @@ int64_t beside(int64_t count, int64_t sets, const int64_t *first, const int64_t 
     return total;
 }
 
-/* ---- an order of elimination ---- */
-
-static double work(double pivots, double beyond) /* of a front */
+static double work(double pivots, double beyond)
 {
     return 27 * (pivots * pivots * pivots / 3 + pivots * pivots * beyond + pivots * beyond * beyond);
 }
 
-/* An order in which the factor of a symmetric matrix stays small: always the node next that then joins the fewest, by
-   the approximate degrees of Amestoy, Davis and Duff (1996). A node once eliminated is an "element", the set of those it
-   joined; a set within the one of a later pivot goes into that. Nodes with the same neighbours are one from then on.
-   Row i of the pattern is beside[begin[i]] to beside[begin[i + 1]]. `order` gets the nodes, order[first[s]] to
-   order[first[s + 1]] those of front s, children before parents; a front goes into its parent's where the two together
-   are at most `over` operations more. Returns the number of fronts, -1 where memory ends. */
 int64_t ordered(int64_t n, const int64_t *begin, const int64_t *beside, double over, int64_t *order, int64_t *first)
 {
     enum { AT, LEN, ELEN, NV, DEG, HEAD, NEXT, LAST, W, SIZE, FROM, COUNT, INTO, LINK, TAIL, HASH, HHEAD, HNEXT, SEEN,
@@ -1826,7 +1751,7 @@ int64_t ordered(int64_t n, const int64_t *begin, const int64_t *beside, double o
     int64_t filled = 0, used = 0, least = 0, done = 0, pivots = 0, mark = 2, tag = 1;
     for (int64_t i = 0; i <= n; i++)
         head[i] = hhead[i] = -1;
-    for (int64_t i = 0; i < n; i++) { /* each node's elements come first in its list, none at the start */
+    for (int64_t i = 0; i < n; i++) {
         at[i] = filled;
         for (int64_t k = begin[i]; k < begin[i + 1]; k++)
             if (beside[k] != i)
@@ -1858,7 +1783,7 @@ int64_t ordered(int64_t n, const int64_t *begin, const int64_t *beside, double o
             sets = more;
         }
         nv[p] = -its;
-        for (int64_t k = at[p]; k < at[p] + len[p]; k++) { /* whom p joins: a node in its set has nv below 0 */
+        for (int64_t k = at[p]; k < at[p] + len[p]; k++) {
             int element = k < at[p] + elen[p];
             int64_t q = list[k];
             if (element && !w[q])
@@ -1882,7 +1807,7 @@ int64_t ordered(int64_t n, const int64_t *begin, const int64_t *beside, double o
                 into[q] = p;
             }
         }
-        for (int64_t q = start; q < used; q++) { /* w[e] - mark: how many of element e are not in the set of p */
+        for (int64_t q = start; q < used; q++) {
             int64_t i = sets[q];
             for (int64_t k = at[i]; k < at[i] + elen[i]; k++) {
                 int64_t e = list[k];
@@ -1900,7 +1825,7 @@ int64_t ordered(int64_t n, const int64_t *begin, const int64_t *beside, double o
                     d += w[e] - mark;
                     h += e;
                     list[to++] = e;
-                } else { /* all of it is in the set of p */
+                } else {
                     w[e] = 0;
                     into[e] = p;
                 }
@@ -1914,7 +1839,7 @@ int64_t ordered(int64_t n, const int64_t *begin, const int64_t *beside, double o
                     list[to++] = j;
                 }
             }
-            if (!d) { /* it joins no other than p does and is eliminated with it */
+            if (!d) {
                 its -= nv[i];
                 joined += nv[i];
                 nv[i] = 0;
@@ -1922,7 +1847,7 @@ int64_t ordered(int64_t n, const int64_t *begin, const int64_t *beside, double o
                 tail[p] = tail[i];
                 continue;
             }
-            list[to] = list[middle]; /* p among its elements: something has left the list, so there is room */
+            list[to] = list[middle];
             list[middle] = list[a];
             list[a] = p;
             elen[i] = middle - a + 1;
@@ -1933,7 +1858,7 @@ int64_t ordered(int64_t n, const int64_t *begin, const int64_t *beside, double o
             hhead[hash[i]] = i;
         }
         mark += n + 1;
-        for (int64_t q = start; q < used; q++) { /* those with the same list become one */
+        for (int64_t q = start; q < used; q++) {
             int64_t i = sets[q];
             if (!nv[i])
                 continue;
@@ -1983,7 +1908,7 @@ int64_t ordered(int64_t n, const int64_t *begin, const int64_t *beside, double o
         own[p] = its;
         seq[pivots++] = p;
     }
-    /* fronts into their parents, from the leaves up: `hash` is now the front each pivot went into */
+
     for (int64_t k = 0; k < pivots; k++)
         hash[seq[k]] = seq[k];
     for (int64_t k = 0; k < pivots; k++) {
@@ -1993,7 +1918,7 @@ int64_t ordered(int64_t n, const int64_t *begin, const int64_t *beside, double o
             hash[s] = q;
         }
     }
-    for (int64_t k = pivots - 1; k >= 0; k--) /* parents before children */
+    for (int64_t k = pivots - 1; k >= 0; k--)
         hash[seq[k]] = hash[hash[seq[k]]];
     fronts = filled = 0;
     for (int64_t k = 0; k < pivots; k++)
@@ -2018,7 +1943,6 @@ static int rising(const void *a, const void *b)
     return (p > q) - (p < q);
 }
 
-/* adds to the `total` numbers in `bound` those from `end` on that front s has not taken yet; -1 beyond `room` */
 static int64_t taken(const int64_t *from, const int64_t *to, int64_t end, int64_t s, int64_t *mark, int64_t *bound,
                      int64_t total, int64_t room)
 {
@@ -2033,9 +1957,6 @@ static int64_t taken(const int64_t *from, const int64_t *to, int64_t end, int64_
     return total;
 }
 
-/* What each front reaches beyond its own nodes when the ones before it are eliminated: bound[reach[s]] to
-   bound[reach[s + 1]], rising, and the front that the first of them belongs to (`parent`), -1 where there is none.
-   Returns how many there are, or -1 where `room` is too small and -2 where memory ends. */
 int64_t reaches(int64_t count, const int64_t *first, const int64_t *start, const int64_t *rows, int64_t *parent,
                 int64_t *reach, int64_t *bound, int64_t room)
 {
@@ -2075,7 +1996,6 @@ int64_t reaches(int64_t count, const int64_t *first, const int64_t *start, const
     return total;
 }
 
-/* where the block (row, column) stands, both in the order of elimination and row >= column; -1 where there is none */
 static int64_t slot(const int64_t *start, const int64_t *rows, int64_t row, int64_t column)
 {
     int64_t a = start[column], b = start[column + 1];
@@ -2099,7 +2019,6 @@ typedef struct {
     atomic_llong lost;
 } filling;
 
-/* every thread adds the blocks of its own columns, so that no two write to the same */
 static void cubes_filled(void *with, int me)
 {
     filling *f = with;
@@ -2162,8 +2081,6 @@ static void pairs_filled(void *with, int me)
     atomic_fetch_add(&f->lost, lost);
 }
 
-/* adds the stiffness of cubes (24 x 24), or with `pairs` that of pairs of points (12 x 12) carried by four nodes each with
-   their shares; where there is an `exact` one, it and `mix` of what K has more. Returns how many blocks had no place. */
 int64_t gather(int threads, const double *K, const double *exact, double mix, const int64_t *pairs, const double *share,
              const int64_t *at, int64_t count, const int64_t *start, const int64_t *rows, double *values)
 {
@@ -2172,8 +2089,6 @@ int64_t gather(int threads, const double *K, const double *exact, double mix, co
     together(threads, pairs ? pairs_filled : cubes_filled, &f);
     return atomic_load(&f.lost);
 }
-
-/* ---- the factor ---- */
 
 typedef void (*potrf_)(char *, int *, double *, int *, int *);
 typedef void (*trsm_)(char *, char *, char *, char *, int *, int *, double *, double *, int *, double *, int *);
@@ -2188,22 +2103,21 @@ typedef struct {
     const int64_t *first, *reach, *bound, *children, *child, *panel, *start, *rows;
     const double *values;
     double *L, **update;
-    const int64_t *branch, *branches; /* the fronts of the branches one after the other, and where each begins */
-    int64_t count, trunk;             /* how many branches; the fronts of the trunk follow them, so many */
+    const int64_t *branch, *branches;
+    int64_t count, trunk;
     potrf_ potrf;
     trsm_ trsm;
     syrk_ syrk;
     gemm_ gemm;
     meeting all;
     atomic_llong failed;
-    /* the front of the trunk that is worked on */
+
     double *P, *U;
     int64_t **place, **end;
 } factoring;
 
 static double one = 1, minus = -1, zero = 0;
 
-/* where the rows of a child of front s stand in it, and where each run of them ends */
 static int placed(const factoring *f, int64_t s, int64_t from, int64_t **place, int64_t **end)
 {
     int64_t begin = f->first[s], pivots = f->first[s + 1] - begin, size = f->reach[from + 1] - f->reach[from], k = 0;
@@ -2227,7 +2141,6 @@ static int placed(const factoring *f, int64_t s, int64_t from, int64_t **place, 
     return 1;
 }
 
-/* adds columns j0 to j1 (blocks) of what a child leaves to the front: those that are its pivots, or the others */
 static void added(const double *V, int64_t size, const int64_t *place, const int64_t *end, int64_t j0, int64_t j1,
                   double *P, int64_t tall, double *U, int64_t n1, int64_t n2)
 {
@@ -2236,7 +2149,7 @@ static void added(const double *V, int64_t size, const int64_t *place, const int
             int64_t column = place[j] + b;
             double *to = column < n1 ? P + column * tall : U + (column - n1) * n2 - n1;
             const double *from = V + (3 * j + b) * 3 * size;
-            for (int64_t i = j, over = b; i < size; i = end[i], over = 0) { /* nothing stands above the diagonal */
+            for (int64_t i = j, over = b; i < size; i = end[i], over = 0) {
                 double *restrict t = to + place[i] + over;
                 const double *restrict v = from + 3 * i + over;
                 int64_t long_ = 3 * (end[i] - i) - over;
@@ -2269,7 +2182,6 @@ static void own_blocks(const factoring *f, int64_t s, double *P, int64_t tall, i
     }
 }
 
-/* how many of a child's blocks are pivots of its parent */
 static int64_t inner(const int64_t *place, int64_t size, int64_t n1)
 {
     int64_t j = 0;
@@ -2278,7 +2190,6 @@ static int64_t inner(const int64_t *place, int64_t size, int64_t n1)
     return j;
 }
 
-/* a front by one thread alone */
 static int alone(factoring *f, int64_t s)
 {
     int64_t pivots = f->first[s + 1] - f->first[s], beyond = f->reach[s + 1] - f->reach[s];
@@ -2322,7 +2233,7 @@ static int alone(factoring *f, int64_t s)
     return 0;
 }
 
-#define WIDE 128 /* columns of a panel */
+#define WIDE 128
 #define TILE 192
 
 static int least(int a, int b)
@@ -2330,8 +2241,6 @@ static int least(int a, int b)
     return a < b ? a : b;
 }
 
-/* gives back what a front of the trunk holds where the factor ends in it: a matrix that is not positive is met every few
-   steps, and each had left its largest block behind */
 static void dropped(factoring *f, int64_t kids)
 {
     for (int64_t n = 0; f->place && n < kids; n++)
@@ -2341,7 +2250,6 @@ static void dropped(factoring *f, int64_t kids)
     f->place = 0, f->U = 0;
 }
 
-/* a front of the trunk by all threads beside each other */
 static void shared(factoring *f, int64_t s, int me)
 {
     meeting *m = &f->all;
@@ -2370,7 +2278,7 @@ static void shared(factoring *f, int64_t s, int me)
     while ((c = 16 * next(m)) < pivots)
         own_blocks(f, s, P, tall, c, c + 16 < pivots ? c + 16 : pivots);
     meet(m);
-    for (int64_t n = 0; n < kids; n++) { /* child by child, as two of them may add to the same column */
+    for (int64_t n = 0; n < kids; n++) {
         int64_t from = f->child[k0 + n], size = f->reach[from + 1] - f->reach[from];
         if (!size)
             continue;
@@ -2402,7 +2310,7 @@ static void shared(factoring *f, int64_t s, int me)
             f->trsm("R", "L", "T", "N", &rows, &wide, &one, D, &tall, D + wide + c, &tall);
         }
         meet(m);
-        int left = n1 - k - wide; /* columns of the panel still to come */
+        int left = n1 - k - wide;
         if (left <= 0)
             continue;
         int across = (left + WIDE - 1) / WIDE, down = (below + TILE - 1) / TILE;
@@ -2445,7 +2353,7 @@ static void shared(factoring *f, int64_t s, int me)
             }
         }
     }
-    meet(m); /* a child that is all pivots is passed by without waiting, and its place is looked at for that */
+    meet(m);
     if (!me) {
         for (int64_t n = 0; n < kids; n++) {
             int64_t from = f->child[k0 + n];
@@ -2477,7 +2385,6 @@ static void factored(void *with, int me)
         shared(f, f->branch[f->branches[f->count] + q], me);
 }
 
-/* The Cholesky factor by fronts (fronts.py). Returns 0, 1 + the front that is not positive, or -1 without memory. */
 int64_t factorize(int threads, int64_t fronts, const int64_t *first, const int64_t *reach, const int64_t *bound,
                const int64_t *children, const int64_t *child, const int64_t *panel, const int64_t *start,
                const int64_t *rows, const double *values, double *L, const int64_t *branch, const int64_t *branches,
@@ -2497,14 +2404,12 @@ int64_t factorize(int threads, int64_t fronts, const int64_t *first, const int64
     return failed;
 }
 
-/* ---- solves ---- */
-
 typedef struct {
     int64_t fronts;
-    const int64_t *first, *reach, *bound, *panel, *branch, *branches, *compact; /* place of each node in the trunk, or -1 */
-    int64_t count, trunk, widest, inside; /* rows of the trunk's nodes */
+    const int64_t *first, *reach, *bound, *panel, *branch, *branches, *compact;
+    int64_t count, trunk, widest, inside;
     const double *L;
-    double *x, *own; /* what the branches of each thread take off the trunk */
+    double *x, *own;
     int64_t sides, long_;
     int half;
     trsm_ trsm;
@@ -2513,13 +2418,12 @@ typedef struct {
     gemv_ gemv;
     meeting all;
     double *held;
-    unsigned char *told; /* which sides each group has taken something off */
+    unsigned char *told;
     int *which, some;
 } solving;
 
 static int unit = 1;
 
-/* the sides that a front has something of, side by side in `near`: a push at a few nodes meets only the fronts above them */
 static int gathered(const solving *v, int64_t s, int n1, int *which, double *near)
 {
     int many = 0;
@@ -2593,8 +2497,6 @@ static void up(const solving *v, int64_t s, double *held)
     v->trsm("L", "L", "T", "N", &n1, &m, &one, P, &tall, y, &n);
 }
 
-/* Branches go down in so many groups, whatever the threads: what each takes off the trunk is added up group by group, so
-   that the last digits are the same however many threads there are and whoever is first. */
 #define GROUPS 6
 
 static void solved(void *with, int me)
@@ -2606,7 +2508,7 @@ static void solved(void *with, int me)
     while ((b = next(all)) < (v->half < 0 ? 0 : GROUPS)) {
         double *own = v->own + b * v->inside * m;
         memset(v->told + b * m, 0, (size_t)m);
-        for (int64_t k = 0; k < v->count; k++) /* the greatest come first: to and fro over the groups */
+        for (int64_t k = 0; k < v->count; k++)
             if ((k / GROUPS % 2 ? GROUPS - 1 - k % GROUPS : k % GROUPS) == b)
                 for (int64_t q = v->branches[k]; q < v->branches[k + 1]; q++)
                     down(v, v->branch[q], own, v->told + b * m, held);
@@ -2630,7 +2532,7 @@ static void solved(void *with, int me)
             const int64_t *later = v->bound + v->reach[s];
             int n1 = (int)(3 * (v->first[s + 1] - v->first[s])), n2 = (int)(3 * (v->reach[s + 1] - v->reach[s])),
                 tall = n1 + n2, sides = (int)m, ld = (int)n;
-            if ((int64_t)n1 * tall * m < 200000) { /* too little to share */
+            if ((int64_t)n1 * tall * m < 200000) {
                 if (!me) {
                     if (back)
                         up(v, s, v->held);
@@ -2688,8 +2590,6 @@ static void solved(void *with, int me)
             up(v, v->branch[q], held);
 }
 
-/* L L^T x = b in place, or with `half` above 0 only L x = b and below 0 only L^T x = b, for as many `sides` as there are,
-   one below the other. `widest`: no front has more rows of its own nodes nor of those it reaches. */
 int64_t substitute(int threads, int64_t fronts, const int64_t *first, const int64_t *reach, const int64_t *bound,
               const int64_t *panel, const int64_t *branch, const int64_t *branches, const int64_t *compact, int64_t count,
               int64_t trunk, int64_t widest, int64_t inside, const double *L, double *x, int64_t sides, int half,

@@ -306,7 +306,6 @@ def test_a_forearm_swung_into_the_trunk_is_measured_and_fails_the_check(tmp_path
 
 @pytest.mark.parametrize(("trunk", "arm"), [(0, -0.09), (0.09, 0), (0.09, 0.09)])
 def test_depth_follows_shapes_on_both_sides_of_the_gap(trunk, arm):
-    """The upper arm is 5 cm from the trunk. Moving them together keeps the gap."""
     m = armed_trunk()
     layer = m.layers["muscles"]
     rest = np.tile(pose.IDENTITY, (3, 1))

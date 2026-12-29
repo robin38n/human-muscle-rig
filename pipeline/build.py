@@ -159,7 +159,6 @@ def _gltf_transform():
 
 
 def compress(source, target):
-    """Quantised, meshopt-compressed copy of the GLB for web and Android (glTF-Transform, pinned in package.json)."""
     with open(source, "rb") as f:
         f.seek(12)
         length = int.from_bytes(f.read(4), "little")
@@ -232,7 +231,9 @@ def _clip_carrier(m):
         first.cell[:3],
         first.occlusion[:3],
     )
-    return model.Model(m.skeleton, {first.name: stub}, [], shapes=model.shapes_of(pack.scaled(m)))
+    return model.Model(
+        m.skeleton, {first.name: triangle_for_realitykit_to_bind}, [], shapes=model.shapes_of(pack.scaled(m))
+    )
 
 
 def write_clip_files(m, clips, meta, out=DIST):
@@ -271,7 +272,6 @@ class Release:
         return pack.complete(self.full)
 
     def written(self, name):
-        """What the files of `full`, `lite`, `face` or `complete` hold."""
         return getattr(self, {"full": "figure"}.get(name, name))
 
 

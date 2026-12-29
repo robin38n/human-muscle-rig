@@ -1,23 +1,10 @@
-"""`pipeline tissue`: works the regions out, judges what came to rest, and fits what the model takes (ADR 64).
-
-    uv run python -m pipeline tissue                                     every region, every step
-    uv run python -m pipeline tissue --region arm --only solve,judge     one region, without a new fit
-    uv run python -m pipeline tissue --region arm --set activation       the pilot's activations
-    uv run python -m pipeline tissue --region arm --only bench           how long a place takes, cold and warm
-    uv run python -m pipeline tissue --region arm --only prove           finer cubes, shorter steps, the way back, ...
-    uv run python -m pipeline tissue --only shown                        what the model shows with the fit, and without
-
-What is kept in build/tissue/ is taken as it is, so a run that was stopped goes on where it was. `--jobs`: places worked
-out beside each other across regions (PIPELINE_JOBS or half the cores), some 0.7 GB each.
-"""
-
 import statistics
 import time
 
 from . import anatomy, fit, judge, prove, solve
 
 STEPS = "solve", "judge", "fit"
-WARM = 20  # repeats of a warm start for the benchmark
+WARM = 20
 
 
 def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
@@ -54,7 +41,6 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
 
 
 def bench(name, log):
-    """How long a place of a region takes from rest and again from where it was, and whether it comes out the same."""
     own, found = solve.kept_places(name)
     rest = next(p for p in found.values() if not p.source)
     near = min((p for p in found.values() if p.source == rest.id), key=lambda p: solve.far(p.id, rest.id))

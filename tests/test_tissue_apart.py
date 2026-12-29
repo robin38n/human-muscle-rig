@@ -1,5 +1,3 @@
-"""Surfaces that overlap at rest come apart, and what a pose is judged by tells when they do not."""
-
 import numpy as np
 import pytest
 
@@ -41,7 +39,7 @@ def test_volume_crossings_and_depth_of_two_blocks_that_overlap_by_a_millimetre(m
     faces = on.faces[on.body[on.faces[:, 0]] == 0]
     assert np.allclose(measure.winding(inner, V, faces), [1, 0], atol=1e-9)
     some = np.random.default_rng(1).uniform(-0.01, 0.05, (300, 3))
-    found = measure.winding(some, V, faces[3:])  # open: a share of a turn
+    found = measure.winding(some, V, faces[3:])
     monkeypatch.setattr(touch, "_kernel", lambda name: None)
     assert np.allclose(found, measure.winding(some, V, faces[3:]), atol=1e-8) and np.ptp(found) > 0.9
 
@@ -51,7 +49,7 @@ def test_neighbours_that_overlap_come_apart_by_as_little_as_it_takes():
     made = apart.separate(V, on)
     assert made.before > 10 and not made.left and made.nearest >= 0.8 * apart.GAP
     moved = np.linalg.norm(made.V - V, axis=1)
-    assert moved.max() < 0.0012  # they overlap by 1 mm and keep 0.3: a good half each
+    assert moved.max() < 0.0012
     assert np.allclose(measure.volumes(on, made.V, 2), measure.volumes(on, V, 2), rtol=0.05)
 
 

@@ -144,12 +144,6 @@ def _ball(A, B):
 
 
 def _roll(A, faces, B, reach=0.008, step=0.004):
-    """Middle of the line about which the rounded end of the bone A rolls in B: that of circles through the places of A
-    that face B, in slices `step` wide across the end, each with a radius of its own.
-
-    The end of the humerus is a spool. A sphere through it has its centre 6 mm off, and the ulna that turned about that
-    sank 7 mm into the humerus by 90 degrees.
-    """
     start = _ball(A, B)
     end = A[np.linalg.norm(A - start, axis=1) < 0.045]
     along = np.linalg.svd(end - end.mean(0), full_matrices=False)[2][0]

@@ -553,17 +553,12 @@ def against_bands(skeleton, closed, named, frames):
 
 
 class Solid:
-    """A closed surface posed in one frame, to find the parts of lines that lie inside it: by the parity of the line's
-    crossings with it, counted from a point whose own side a ray straight up from it gives. `order`: native.beside of
-    its vertices, in this frame or in another."""
-
     def __init__(self, V, F, order):
         self.V, self.F, self.order = V, F, order
         self.box = tuple(np.array([side(V[:, axis]) for axis in range(3)]) for side in (np.min, np.max))
 
     def near(self, low, high, faces=None):
-        """The faces (of `faces`, indices into F) whose bounding boxes meet the box low-high."""
-        for axis in np.argsort(np.subtract(high, low), kind="stable"):  # the narrowest side leaves the fewest
+        for axis in np.argsort(np.subtract(high, low), kind="stable"):
             at, F = self.V[:, axis], self.F if faces is None else self.F[faces]
             a, b, c = at[F[:, 0]], at[F[:, 1]], at[F[:, 2]]
             met = np.flatnonzero((np.maximum(np.maximum(a, b), c) >= low[axis])
@@ -572,38 +567,32 @@ class Solid:
         return faces
 
     def inside(self, p, faces=None):
-        """Whether the point p lies inside; `faces`: those a ray straight up from it may meet, if known."""
         if np.any(p < self.box[0]) or np.any(p > self.box[1]):
             return False
         top = p + [0.0, self.box[1][1] - p[1] + 1.0, 0.0]
         return len(crossings(p + NUDGE, top + NUDGE, self.V, self.F[self.near(p, top, faces)])) % 2 == 1
 
     def depth(self, X):
-        """(metres to the surface, nearest vertex) of points X (k, 3)."""
         nearest = native.nearest(self.V, self.order, X, np.inf)
         reach = np.linalg.norm(X - self.V[nearest], axis=1)
         F = self.F[self.near(X.min(axis=0) - reach.max(), X.max(axis=0) + reach.max())]
         A, B, C = (self.V[F[:, k]] for k in range(3))
-        chunk = max(1, 100_000 // len(F))  # points at a time, to keep the arrays of point and triangle small
+        chunk = max(1, 100_000 // len(F))
         metres = np.concatenate([_to_triangles(X[i : i + chunk], A, B, C).min(axis=1) for i in range(0, len(X), chunk)])
         return metres, nearest
 
 
 def meets(low, high, box):
-    """Whether the box low-high meets `box` (low, high)."""
     return bool(np.all(high >= box[0]) and np.all(low <= box[1]))
 
 
 def through(solid, cores):
-    """Where the lines of a prop's solid (props.Prop.cores) lie inside the closed surface of `solid` (a Solid):
-    [(metres, nearest vertex)] of points along them THROUGH_STEP apart, each the line's radius and the point's distance
-    to the surface: how far the prop would have to move to leave the body there, its radius where a line just enters."""
     cores = [(points, radius) for points, radius in cores if meets(points.min(axis=0), points.max(axis=0), solid.box)]
     if not cores:
         return []
     low = np.min([points.min(axis=0) for points, _ in cores], axis=0) - 1e-6
     high = np.max([points.max(axis=0) for points, _ in cores], axis=0) + 1e-6
-    column = solid.near(low, [high[0], solid.box[1][1] + 1.0, high[2]])  # what a ray up from the prop may meet
+    column = solid.near(low, [high[0], solid.box[1][1] + 1.0, high[2]])
     found = []
     for points, radius in cores:
         inside = solid.inside(points[0], column)
@@ -617,7 +606,7 @@ def through(solid, cores):
                 n = max(2, int(np.ceil((cuts[k + 1] - cuts[k]) * np.linalg.norm(b - a) / THROUGH_STEP)) + 1)
                 s = np.linspace(cuts[k], cuts[k + 1], n)
                 metres, nearest = solid.depth(a + np.outer(s, b - a))
-                deepest = int(np.argmax(metres))  # on a ridge of the distance, between two points: looked at closer
+                deepest = int(np.argmax(metres))
                 closer = np.linspace(s[max(deepest - 1, 0)], s[min(deepest + 1, n - 1)], 21)
                 more, also = solid.depth(a + np.outer(closer, b - a))
                 found.extend(zip(radius + np.append(metres, more), np.append(nearest, also)))
@@ -626,20 +615,16 @@ def through(solid, cores):
 
 
 def _to_segments(X, A, B):
-    """(k, m) metres from points X (k, 3) to segments A-B (m, 3)."""
     d = B - A
     t = np.clip(np.einsum("kmi,mi->km", X[:, None] - A, d) / np.maximum(np.einsum("mi,mi->m", d, d), 1e-30), 0, 1)
     return np.linalg.norm(X[:, None] - (A + t[..., None] * d), axis=2)
 
 
 def _to_triangles(X, A, B, C):
-    """(k, m) metres from points X (k, 3) to triangles ABC (m, 3): to the plane where the point lies over the
-    triangle, else to its nearest edge."""
     e1, e2 = B - A, C - A
     n = np.cross(e1, e2)
     nn = np.einsum("mi,mi->m", n, n)
     W = X[:, None] - A
-    # barycentric coordinates of the point's projection onto the triangle's plane
     v = np.einsum("kmi,mi->km", np.cross(W, e2), n) / np.maximum(nn, 1e-30)
     w = np.einsum("kmi,mi->km", np.cross(e1, W), n) / np.maximum(nn, 1e-30)
     over = (v >= 0) & (w >= 0) & (v + w <= 1) & (nn > 1e-30)
@@ -649,8 +634,6 @@ def _to_triangles(X, A, B, C):
 
 
 def band_inside(band, V, F, tree):
-    """(metres, metres from its fixed end) of the deepest point of a band inside the closed surface (V, F), whose
-    vertices `tree` (a cKDTree) holds; its fixed end lies outside, the last BAND_END at the body's end is left out."""
     t = crossings(band.start + NUDGE, band.end + NUDGE, V, F)
     n = max(2, int(np.ceil(band.length / BAND_STEP)) + 1)
     s = np.linspace(0.0, 1.0, n)
@@ -663,8 +646,6 @@ def band_inside(band, V, F, tree):
 
 
 def against_bands(m, light, q, root, setup, named):
-    """One posed frame's bands: {band id: {"short": metres it is shorter than at rest, "over": metres beyond its
-    longest, "body": metres into the body, "props": metres into a prop or the floor, "where": what for "props"}}."""
     world = pose.world_matrices(m.skeleton, q, root)
     drawn = anchors.bands(setup, named, world)
     if not drawn:
@@ -679,7 +660,7 @@ def against_bands(m, light, q, root, setup, named):
         body, _ = band_inside(band, V, F, tree)
         n = max(2, int(np.ceil(band.length / BAND_STEP)) + 1)
         P = band.start + np.outer(np.linspace(0.0, 1.0, n), band.end - band.start)
-        near = np.linalg.norm(P - band.start, axis=1) > BAND_END  # leaving what it is tied to
+        near = np.linalg.norm(P - band.start, axis=1) > BAND_END
         into = {props.FLOOR: float(np.max(-P[:, 1], initial=0.0))}
         for other, prop in setup.items():
             if prop.kind in ("box", "cylinder", "ring"):
@@ -691,11 +672,6 @@ def against_bands(m, light, q, root, setup, named):
 
 
 def check_bands(m, named, setups, poses, clips, light, values=None):
-    """A band is taut, no longer than its longest, and its straight line runs outside the body, the props and the floor.
-
-    Arguments as check_anchors takes them; `light`, the lighter model, gives the body's closed surface. `values`: the
-    worst per example (checks.keep_worst), of the full model's files.
-    """
     worst = {key: (-np.inf, "") for key in ("short", "over", "body", "props")}
     judged = 0
     has_band = {s for s, props_ in setups.items() if any(p.kind == "band" for p in props_.values())}

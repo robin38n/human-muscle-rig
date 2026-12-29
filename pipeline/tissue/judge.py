@@ -1,8 +1,3 @@
-"""What a place that a region came to rest in is judged by (ADR 64, specification 4): volumes, elements, contact, ends
-and sections, each beside its limit. It asks the solved surface and elements alone, not how they came about. And what an
-app shows of it (`shown`), beside what it showed before.
-"""
-
 import json
 
 import numpy as np
@@ -12,12 +7,11 @@ from ..forms import spec_of
 from ..paths import BODY, BUILD
 from . import cells, expel, fibres, measure, solve
 
-# limits of the specification, not to be moved to pass
-VOLUME = 0.02  # of a muscle's belly, on its surface and in its elements
-ELEMENT = 0.08  # of |J - 1|, 99th percentile of the worst muscle, by volume at rest
-SLIP = 0.0002  # metres of an end off its bone
-ARRIVE = 0.99  # share of a muscle's fibres that get from one end to the other
-SECTIONS = 0.1, 0.3, 0.5, 0.7, 0.9  # shares of the way along a belly
+VOLUME = 0.02
+ELEMENT = 0.08
+SLIP = 0.0002
+ARRIVE = 0.99
+SECTIONS = 0.1, 0.3, 0.5, 0.7, 0.9
 
 
 def _percentile(values, weight, share):
@@ -27,13 +21,10 @@ def _percentile(values, weight, share):
 
 
 def judge(own, place):
-    """What one place is like: {name: number}, with the muscle or pair where it is worst."""
     s, names = own.system, own.names
-    # A release on the way may have been in a joint that is now open. Only permanent ties
-    # excuse a crossing here. Count the releases separately, at the place they were made.
     s.begin()
     angles = place.angles
-    if not place.reached and place.source:  # its bones got no further than it did
+    if not place.reached and place.source:
         angles = [(1 - place.report.at) * a + place.report.at * b for a, b in zip(place.source[0], angles)]
     T = own.matrices(angles)
     s.cover(own.shut(T))
@@ -43,17 +34,15 @@ def judge(own, place):
     inner, off, least = [], [], []
     for name, a, b in zip(names, s.first_cell, s.first_cell[1:]):
         on = w[a:b] > 0
-        flesh = on & (own.gives[name] == 1)[:, None]  # and not what stands for the capsule of a joint
+        flesh = on & (own.gives[name] == 1)[:, None]
         inner.append(float((J[a:b][on] * w[a:b][on]).sum() / w[a:b][on].sum()) - 1)
         off.append(_percentile(np.abs(J[a:b][flesh] - 1), w[a:b][flesh], 0.99))
         least.append(float(J[a:b][on].min()))
-    through = measure.crossings(s.on, P)  # what is asked for contact and still passes through
-    # told apart: where bones lie in each other, or all but do, there is no room for flesh
+    through = measure.crossings(s.on, P)
     joints = expel.at_joints(s.on, P, through, s.yields, own.shut(T, "parted"), own.shut(T, "tight"))
     crossed = measure.between(s.on, through[~joints])
     every = [b.name for b in [*s.softs, *s.bones]]
     worst = lambda values: int(np.argmax(np.abs(values)))  # noqa: E731
-    # an end that lies in a joint with all of its points is held by none of them, and how far it slid is told apart too
     lies, slid = np.linalg.norm(P[s.bonds[:, 0]] - P[s.bonds[:, 1]], axis=1), {}
     for end in np.unique(s.ends[s.on.body[s.bonds[:, 0]] < len(names)]):
         of = s.ends == end
@@ -79,7 +68,6 @@ def judge(own, place):
 
 
 def passes(row):
-    """The names of what a judged place fails."""
     fails = [] if row["reached"] and not row["given"] else ["not reached" if not row["reached"] else "contact given up"]
     fails += ["volume"] if max(abs(row["volume"]), abs(row["inner volume"])) > VOLUME else []
     fails += ["elements"] if row["element"] > ELEMENT or row["least J"] <= 0 else []
@@ -88,8 +76,6 @@ def passes(row):
 
 
 def sections(own, place, muscle, shares=SECTIONS, at_rest=False):
-    """The cross-sections of a belly in a place: at each share of its midline, by the potential of its fibres within the
-    flesh, the area and the two axes of the visible surface, and of the elements there the fibres' stretch and J."""
     k = own.names.index(muscle)
     s, box, way = own.system, own.cages[muscle], own.fibres[muscle]
     x = (s.X if at_rest else place.x)[s.of_soft[k]]
@@ -100,7 +86,7 @@ def sections(own, place, muscle, shares=SECTIONS, at_rest=False):
     F = edges[1] @ np.linalg.inv(edges[0])
     J, along = np.linalg.det(F), np.einsum("nij,nj->ni", F, way.direction[c, t])
     stretch = np.linalg.norm(along, axis=1)
-    P = np.einsum("pk,pki->pi", box.share, x[box.nodes])  # the visible surface
+    P = np.einsum("pk,pki->pi", box.share, x[box.nodes])
     low, high = _percentile(level, w, 0.02), _percentile(level, w, 0.98)
     out = []
     for share in shares:
@@ -117,14 +103,13 @@ def sections(own, place, muscle, shares=SECTIONS, at_rest=False):
 
 
 def _cut(P, F, middle, axis):
-    """(area, the lengths of the two axes of an ellipse that spreads as it does) of a closed surface cut by a plane."""
     side = np.cross(axis, np.eye(3)[np.abs(axis).argmin()])
     side /= np.linalg.norm(side)
     flat = np.stack([side, np.cross(axis, side)])
     height = (P - middle) @ axis
     H, V = height[F], (P - middle)[F] @ flat.T
     ends = []
-    for a in range(3):  # where each side of a face passes through the plane, upwards or downwards
+    for a in range(3):
         b = (a + 1) % 3
         up = (H[:, a] < 0) & (H[:, b] >= 0)
         down = (H[:, a] >= 0) & (H[:, b] < 0)
@@ -146,12 +131,10 @@ def _outer(a, b):
 
 
 def arrive(own, muscle, count=400):
-    """The share of the fibres that get from one end of a muscle to the other, begun at its origin as densely as they
-    lie there."""
     box, way = own.cages[muscle], own.fibres[muscle]
     cube, tet = np.nonzero((box.filled > 0) & way.clear)
     nodes = box.corners[cube[:, None], cells.KUHN[tet]]
-    first = np.flatnonzero(way.potential[nodes].min(1) <= 0)  # those with a corner on the origin
+    first = np.flatnonzero(way.potential[nodes].min(1) <= 0)
     flow, rng = (box.filled * way.slope)[cube, tet][first], np.random.default_rng(0)
     some = nodes[first[rng.choice(len(first), count, p=flow / flow.sum())]]
     begin = np.einsum("pk,pki->pi", rng.dirichlet(np.ones(4), count), box.X[some])
@@ -159,7 +142,6 @@ def arrive(own, muscle, count=400):
 
 
 def _failure(row, fails):
-    """Include the failing measure even when the visible surface and the inner elements disagree."""
     detail = [", ".join(fails)]
     if row["why"]:
         detail.append(row["why"])
@@ -180,7 +162,6 @@ def _failure(row, fails):
 
 
 def review(own, place, checked=None):
-    """Reuse a judgment only within one run and only while both the inputs and the result are the same."""
     if checked is None or not place.key:
         return judge(own, place)
     key = kept.key(place.key, place.id, place.x, place.report, place.given)
@@ -201,8 +182,6 @@ def describe(name, place, r, fails):
 
 
 def table(name, log=print, checked=None):
-    """Judges every kept place of a region and the fibres of its muscles, writes build/tissue/<region>/judged.json and
-    tells it line by line."""
     own, found = solve.kept_places(name)
     ways, rows = {muscle: arrive(own, muscle) for muscle in own.names}, []
     lost = [f"{muscle} {share * 100:.1f} %" for muscle, share in ways.items() if share < ARRIVE]
@@ -220,8 +199,6 @@ def table(name, log=print, checked=None):
 
 
 def _posed(own, m, angles):
-    """The points of a region's surfaces as the model `m` shows them in a pose: the muscles by their weights and shapes,
-    the bones, and the made up sleeves where nothing meets them."""
     s, M = own.system, pose.matrices(m.skeleton, spec_of(own.turns, angles))
     P = s.points(s.X, own.half.bone_matrices(own.bones, M))
     P[s.start[len(own.names)] : s.soft_points] = np.nan
@@ -233,9 +210,6 @@ def _posed(own, m, angles):
 
 
 def shown(name, m, log=print):
-    """Judges what the model `m` shows in every pose a region was worked out in, beside what it shows without anything
-    of the tissue: volumes, what passes through what and how deep, ends off their bones. Writes
-    build/tissue/<region>/shown.json."""
     own, found = solve.kept_places(name)
     s, rows, before = own.system, [], model.untouched(m)
     count, sleeves = len(s.softs) + len(s.bones), range(len(own.names), len(s.softs))

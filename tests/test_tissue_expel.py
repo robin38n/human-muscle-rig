@@ -1,5 +1,3 @@
-"""Flesh that lies in a thin rim of a bone comes out of it on one side (pipeline/tissue/expel.py)."""
-
 from types import SimpleNamespace
 
 import numpy as np
@@ -29,7 +27,7 @@ def over(X):
     return np.where(X[:, 2] > 0.013, 0, -1)
 
 
-CASES = {  # the flesh, its cubes, where it is held and by what; the bone, metres it has come up, metres the tip sags
+CASES = {
     "a plate deep in a block": (([-0.0305, 0.0005, 0.002], [0.0155, 0.0295, 0.014], (5, 3, 2)), 0.008, beside, ANCHOR,
                                 box(*PLATE, (10, 10, 1)), 0.0045, 0),
     "a block on a blade": (([-0.0195, 0.0005, 0.002], [0.0195, 0.0295, 0.018], (4, 3, 2)), 0.008, over, ABOVE,
@@ -58,7 +56,7 @@ def test_it_comes_out_on_one_side(name):
     s.meet(none, P)
     assert s.on.bare.any() and s.out is not None
     _, inverse = np.unique(s.out.pairs[:, :3], axis=0, return_inverse=True)
-    for k in range(inverse.max() + 1):  # all of a face goes one way
+    for k in range(inverse.max() + 1):
         ways = s.out.ways[inverse == k]
         assert (ways @ ways.T).min() > 0
     x, report = s._cleared(x, T, 1.0, none, None)
@@ -67,7 +65,6 @@ def test_it_comes_out_on_one_side(name):
 
 
 def test_a_rim_that_only_grazes_another_is_drawn_out_by_its_edges():
-    """Two sharp edges that cross 0.2 mm deep: none of the places spread over the faces lies in the bone."""
     V, F = box([-0.0195, 0.0005, 0.002], [0.0195, 0.0295, 0.018], (4, 3, 2))
     V[V[:, 2] < 0.0021, 0] *= 0.02
     W, G = box([-0.02, 0.0118, -0.012], [0.02, 0.0148, 0.0022], (8, 1, 4))
@@ -85,14 +82,13 @@ def test_a_rim_that_only_grazes_another_is_drawn_out_by_its_edges():
     assert len(s.out.pairs) and np.allclose(s.out.shares[:, :3].sum(1), 1) and (s.out.ways[:, 2] > 0.5).all()
     a, b, c = np.moveaxis(P[s.out.pairs[:, :3]], 1, 0)
     area = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
-    assert np.allclose(s.out.firm, area * equilibrium.CONTACT * s.stress / expel.CLEAR)  # each stands for a whole face
+    assert np.allclose(s.out.firm, area * equilibrium.CONTACT * s.stress / expel.CLEAR)
     x, report = s._cleared(x, T, 1.0, none, None)
     s.cover(none)
     assert report.settled and not len(measure.crossings(s.on, s.points(x, T)))
 
 
 def test_a_short_graze_is_drawn_even_when_the_same_edge_is_drawn_elsewhere():
-    """The wide ridge catches regular samples. The same edges cross the thin one between two such samples."""
     block = box([-0.015, -0.01, 0], [0.015, 0.01, 0.008], (1, 1, 1))
     ridges = [box([a, -0.014, -0.008], [b, 0.014, 0.0002], (1, 5, 1)) for a, b in [(-0.005, -0.004), (0.002, 0.01)]]
     P, F = meshops.merge([block, *ridges])
@@ -109,9 +105,8 @@ def test_a_short_graze_is_drawn_even_when_the_same_edge_is_drawn_elsewhere():
     assert (across(regular) > 0).all()
     x = across(out)
     assert np.array_equal(x[x > 0], across(regular))
-    assert np.allclose(x[x < 0], [-0.0045] * 6)  # two faces on each of three edges
+    assert np.allclose(x[x < 0], [-0.0045] * 6)
     assert (out.ways[x < 0, 2] > 0).all()
-    # The bottom faces each have two extra places. Each face still contributes the same total area.
     bottom = (P[out.pairs[:, :3], 2] == 0).all(1)
     area = 0.03 * 0.02 / 2
     assert np.allclose(out.firm[bottom] * expel.CLEAR / MU, area / (len(expel._spread(expel.SIDE)) + 2))
@@ -131,4 +126,4 @@ def test_the_last_rest_is_drawn_no_harder_than_at_first(monkeypatch, last):
     s.uncover, s._draw_out = uncover, lambda P, closed, times=1.0, found=None: setattr(s, "out", times)
     s.settle = lambda x, T, at, most, force, *_: rests.append((force, s.out)) or (x, equilibrium.Report(at, True))
     s._cleared(None, None, 1.0, np.array([False]), None)
-    assert rests[-1] == (equilibrium.FORCE, 1.0) and s.out == 1.0  # and what is left there is what it came to rest with
+    assert rests[-1] == (equilibrium.FORCE, 1.0) and s.out == 1.0

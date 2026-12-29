@@ -1,5 +1,3 @@
-"""The shapes beside the skin weights: how much of each a pose takes, on both sides of the body, and in the files."""
-
 import dataclasses
 import types
 
@@ -32,14 +30,13 @@ def form(sk, wanted=((0.0, 0.0), (0.4, -0.2), (1.0, 0.5))):
 def test_a_form_gives_its_poses_back_and_nothing_at_rest():
     own = form(skeleton())
     assert np.allclose(own(own.poses), [[0, 0], [0.4, -0.2], [1, 0.5]], atol=1e-12)
-    assert np.allclose(own(-own.poses), own(own.poses))  # q and -q are one turn
+    assert np.allclose(own(-own.poses), own(own.poses))
 
 
 def test_what_the_first_joint_does_is_told_whatever_the_second_turns_to():
     sk, z = skeleton(), [0, 0, 1]
     turns = lambda *pairs: np.array([[turn(z, a), turn(z, b)] for a, b in pairs])  # noqa: E731
     poses = turns((0, 0), (60, 0), (120, 0), (60, -60))
-    # one shape that heeds the first joint alone, and one that the second adds to
     wanted = np.array([[0.0, 0.0], [0.3, 0.3], [1.0, 1.0], [0.3, 0.5]])
     own = forms.Form.of("arm_r", sk, ["upper_r", "lower_r"], poses, wanted)
     assert own.scale.shape == (3, 2) and np.allclose(own(poses), wanted)
@@ -63,7 +60,6 @@ def test_the_left_side_takes_of_a_mirrored_turn_what_the_right_takes():
 
 
 def test_a_hinge_that_is_turned_aside_keeps_nearly_all_its_shapes():
-    """Of turns about another axis than that of all poses nothing is known: they change next to nothing."""
     sk, z = skeleton(), [0, 0, 1]
     poses, wanted = np.array([[turn(z, a)] for a in (0, 60, 120)]), np.array([[0.0, 0.0], [0.4, -0.2], [1.0, 0.5]])
     plain = forms.Form.of("arm_r", sk, ["lower_r"], poses, wanted)
@@ -98,7 +94,6 @@ def test_the_turns_are_read_off_the_skin_matrices():
 
 
 def shaped(sk, seed=0):
-    """A model of one layer whose points move with two shapes on the right and two on the left."""
     rng = np.random.default_rng(seed)
     V = rng.uniform([-0.6, 0.9, -0.05], [0.6, 1.1, 0.05], (60, 3)).astype(np.float32)
     F = np.arange(60).reshape(-1, 3).astype(np.uint32)
@@ -165,11 +160,10 @@ def test_mirrored_shapes_share_their_bytes_but_have_their_own_binds_and_weights(
     target = a["targets"][0]
     assert np.isclose(read(target["POSITION"])[0, 0], 1)
     assert np.isclose(read(target["NORMAL"])[0, 2] * 0.09 * pack.UNITS, -2, atol=5e-5)
-    assert np.isclose(arm.shapes[0, 0, 0], 0.09)  # writing a file does not change the model
+    assert np.isclose(arm.shapes[0, 0, 0], 0.09)
 
 
 def test_a_glb_holds_the_shapes_so_that_a_player_poses_them_as_the_model_does(tmp_path):
-    """Specification 4.2: after shapes and turned joints at most 0.01 mm off."""
     sk = skeleton()
     m = shaped(sk)
     packed = model.Model(sk, pack._limbs(m.layers))
@@ -196,7 +190,7 @@ def test_a_glb_holds_the_shapes_so_that_a_player_poses_them_as_the_model_does(tm
         matrices = world @ back
         for name, layer in packed.layers.items():
             attributes, V = parts[name]["attributes"], accessor(parts[name]["attributes"]["POSITION"]).astype(float)
-            left = 0.0  # between its keys a share may be off by so much, and the point by that much of its move
+            left = 0.0
             for k, target in enumerate(parts[name].get("targets", ())):
                 move = accessor(target["POSITION"])
                 V, left = V + shares[name][f, k] * move, left + np.linalg.norm(move, axis=1).max() * reduce.SHARE_BOUND
@@ -231,10 +225,10 @@ def test_what_changed_since_is_left_out(tmp_path, monkeypatch):
             f"{name}/joints": joints,
             f"{name}/weights": weights,
         }
-    data |= {"c/of": forms.digest(V, F), "c/V": V.astype(np.float32) + 1}  # it lies beside the region
+    data |= {"c/of": forms.digest(V, F), "c/V": V.astype(np.float32) + 1}
     data |= {"structures": np.array(["a", "b", "c"]), "regions": np.array(["arm"])}
     said, meshes = [], {n: [(n, V, F)] for n in "abc"}
-    np.savez(tmp_path / "male.npz", version=forms.VERSION - 1, **data)  # a file that was written in another way
+    np.savez(tmp_path / "male.npz", version=forms.VERSION - 1, **data)
     found = forms.load(skeleton(), meshes, said.append, "male")
     assert found.changed == ["a", "b", "c"] and not found.rest and "another version" in said.pop()
     np.savez(tmp_path / "male.npz", version=forms.VERSION, **data)
@@ -251,21 +245,19 @@ def test_what_changed_since_is_left_out(tmp_path, monkeypatch):
 def test_a_surface_that_slides_along_itself_is_where_it_was():
     from .test_tissue_equilibrium import box
 
-    V, F = box([0, 0, 0], [0.1, 0.06, 0.004], (20, 12, 1))  # a sheet of four millimetres
+    V, F = box([0, 0, 0], [0.1, 0.06, 0.004], (20, 12, 1))
     inner = ((V[:, :2] > 0.001) & (V[:, :2] < [0.099, 0.059])).all(1)
     slid = V + inner[:, None] * np.random.default_rng(0).uniform(-0.002, 0.002, V.shape) * [1, 1, 0]
     area = np.ones(2 * len(V))
-    both = np.concatenate([F, F + len(V)])  # and a second one beside it, which stays
+    both = np.concatenate([F, F + len(V)])
     Y = np.concatenate([V, V + [0, 0, 0.005]])
     Z = np.concatenate([slid, V + [0, 0, 0.005]])
     assert forms.off(Y, Z, area)[1] > 0.002 and forms.between(Y, Z, [both[: len(F)], both[len(F) :]], area)[1] < 1e-9
-    # its far side is no part of the near one, though it lies nearer than where this has gone to
     thick = V + (V[:, 2] > 0.002)[:, None] * [0, 0, 0.003]
     assert forms.between(V, thick, [F], area[: len(V)])[1] == pytest.approx(0.003, abs=1e-9)
 
 
 def test_a_point_that_faces_unlike_what_lies_round_it_is_where_it_is():
-    # a thin spike on a sheet: its tip faces up, all that meets there faces aside, and the sheet below it faces up
     side = np.linspace(-0.01, 0.01, 5)
     V = np.array([[x, y, 0.0] for x in side for y in side])
     F = np.array([f for i in range(4) for j in range(4) for a in [5 * i + j]

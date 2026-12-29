@@ -1,10 +1,3 @@
-"""From the places a region came to rest in to what the model takes: the surface at rest, skin weights, shapes (ADR 64).
-
-Weights first, for each muscle over the poses of all regions it lies in; then the shapes of each region for what they
-leave there, and what drives them (`forms.Form`). The poses kept back (`held`) are measured and never fitted. The result
-is kept in rig/tissue/<body>.npz, in the repository: a build takes it as it is (`forms.load`), as the places take hours.
-"""
-
 import json
 
 import numpy as np
@@ -14,18 +7,13 @@ from ..paths import BUILD, RIG
 from . import anatomy, judge, region, rest, solve, transfer
 
 MEANT, LARGEST = forms.MEANT, forms.LARGEST
-SHAPES, OWN = 24, 8  # of a region at most, and beside them of those of its muscles alone that these do not do for
-# how often they are fitted, and by how many times at least and at most what was too far off counts more the next time:
-# by their squares alone 24 shapes of the knee left one place 4.9 mm off and all others under one, and so 2.4
+SHAPES, OWN = 24, 8
 HEEDED, HEED = 4, (0.5, 4.0)
-FEW = 0.25  # share of a region's points that these muscles may have together: beyond it one more for all costs less
-ENOUGH = 0.5  # share of the limits that the poses fitted to may take: the rest is left to what lies between them
-# metres, in the root mean square over these poses, that a point may lie further off for a shape less of its own: of the
-# knee's moves 27 in 100 are not needed for that, and the files hold each
+FEW = 0.25
+ENOUGH = 0.5
 SPARE = 0.0002
-# metres by which a shape has to move a point to be told of it: of an arm's points a third moved less, of a leg's 13 %
 LITTLE = 5e-5
-FADES = 12  # rounds of evening out with the neighbouring points over which a wall's hold on its weights ends
+FADES = 12
 
 
 def dense(joints, weights, count):
@@ -35,7 +23,6 @@ def dense(joints, weights, count):
 
 
 def before(m, structure):
-    """Weights (n, J) of a structure's right side as the model has them without anything of the tissue."""
     if structure in m.plain:
         return dense(*m.plain[structure], len(m.skeleton.names))
     own = next(i for i in m.instances if i.structure.id == structure and i.side != "l")
@@ -45,8 +32,6 @@ def before(m, structure):
 
 
 class Told:
-    """What one region has to tell: how its muscles lie in each place it came to rest in, and what holds them."""
-
     def __init__(self, name, half, checked=None):
         self.own, found = solve.kept_places(name)
         s, skeleton, spec = self.own.system, half.skeleton, anatomy.table()["regions"][name]
@@ -55,8 +40,6 @@ class Told:
         self.places = [p for p in found.values() if p.load == "reference" and p.reached and any(p.angles)]
         asked = {tuple(map(float, a)) for kind in ("fit", "pilot", "more") for a in spec.get(kind, ())}
         self.proof = {tuple(map(float, a)) for kind in ("pilot", "held", "moves") for a in spec.get(kind, ())}
-        # A converged solve can still contain a crossing or an overfilled belly. Neither the fit nor the
-        # reference surfaces exported with it may take such a place as ground truth.
         for place in self.places:
             if place.angles in asked or place.angles in self.proof:
                 row = judge.review(self.own, place, checked)
@@ -65,17 +48,13 @@ class Told:
         self.matrices = [pose.matrices(skeleton, region.spec_of(self.turns, p.angles)) for p in self.places]
         self.Y = [s.points(p.x, self.own.matrices(p.angles))[: self.at[self.names[-1]].stop]
                   for p in self.places]  # fmt: skip
-        self.some = [k for k, p in enumerate(self.places) if p.angles in asked]  # what may be fitted to
+        self.some = [k for k, p in enumerate(self.places) if p.angles in asked]
         self.joints = list(dict.fromkeys(f"{turn.split('.')[0]}_r" for turn in self.turns))
         self.index = [skeleton.index(j) for j in self.joints]
         self.motion = pose.Motion(skeleton, [])
-        # {joint: its axis} of those that turn about one in all of the region's poses and can turn about others
         about = [turn.split(".") for turn in self.turns]
         alone = [(f"{joint}_r", turn) for joint, turn in about if sum(joint == other for other, _ in about) == 1]
         self.axes = {joint: skeleton.axes[joint][turn] for joint, turn in alone if len(skeleton.axes[joint]) > 1}
-        # the points in the core of an end go with their bone and nothing else: {structure: {point: joint}}. What only
-        # stands still in these poses, as the fascia of the back does (`still` in the table), follows several joints: an
-        # end on it keeps the weights that it has
         self.fixed = {n: {} for n in self.names}
         for (point, anchor, *_), core in zip(s.bonds, s.core):
             weight = half.weights.get(s.bones[s.bone_of[anchor]].name)
@@ -84,12 +63,10 @@ class Told:
                 self.fixed[self.names[k]][int(point - s.start[k])] = int(weight.argmax())
 
     def rotations(self, angles, index=None):
-        """The local rotations (j, 4) of the joints that drive the region in a pose, or of the joints `index` (j,)."""
         return self.motion.solve(region.spec_of(self.turns, angles))[self.index if index is None else index]
 
 
 def _weights(half, m, n, told):
-    """(joints (n, 4), weights (n, 4)) of a structure, fitted to what all regions tell of it."""
     X, F = half.soft[n]
     samples, fixed = [transfer.Sample(pose.matrices(half.skeleton, {}), X)], {}
     for t in told:
@@ -101,9 +78,6 @@ def _weights(half, m, n, told):
 
 
 def _wall(half, m, n, regions):
-    """(joints (n, 4), weights (n, 4)) of a structure that no region of the table works out but some of the `regions`
-    have beside them. Where it stands there as a wall (anatomy.beside) it does not go with the joints that would carry
-    it off: what these had of a point goes to the bone it lies nearest to."""
     W, near = before(m, n), meshops.neighbour_mean(meshops.edges_of(half.soft[n][1])[0], len(half.soft[n][0]))
     for spec in (spec for spec in regions if n in spec["beside"]):
         own = anatomy.stilled(half, spec.get("still", {}))
@@ -124,8 +98,6 @@ def _wall(half, m, n, regions):
 
 
 def _fewest(most, tried):
-    """What comes of the smallest number from 1 to `most` that does, by halves, or of `most` where none does. Of a
-    number `tried` says (whether it does, what comes of it): a greater one does where a smaller did."""
     low, high, found = 1, most, {}
     while low < high:
         middle = (low + high) // 2
@@ -135,18 +107,12 @@ def _fewest(most, tried):
 
 
 def _shapes(t, X, W, faces, area):
-    """(shapes (k, n, 3), how much of each the fitted places take): as few as do for `ENOUGH` of what the surface may be
-    off, and then some of those muscles alone of which a point or the volume still is further off. A thin one hardly
-    counts among all, and a tenth of a millimetre is a tenth of its volume: with 16 for all the short pronator and the
-    extensors of the thumb kept missing theirs, and six more of their own, a twentieth of the moves, did for them."""
     samples = [transfer.Sample(t.matrices[k], t.Y[k]) for k in t.some]
     still = [t.at[n].start + p for n in t.names for p in t.fixed[n]]
     whole = np.array([meshops.volume(X, F) for F in faces])
     of = np.concatenate([np.full(len(X[t.at[n]]), k) for k, n in enumerate(t.names)])
 
     def off(D, c):
-        """How far the places are off, by how many times `ENOUGH`: ((s, n) their points, (s, m) the volumes of their
-        muscles, the worst place by 95 % of its surface)."""
 
         def one(k):
             P = transfer.skinned(X, W, samples[k].matrices, np.tensordot(c[k], D, 1))
@@ -157,8 +123,6 @@ def _shapes(t, X, W, faces, area):
         return d / LARGEST / ENOUGH, np.abs(volume / whole - 1) / forms.VOLUME / ENOUGH, wide / ENOUGH
 
     def heeding(count, some, left, among):
-        """So many shapes of the points `some` (n,) for what is `left` to them, fitted HEEDED times: what was too far
-        off counts more the next time (HEED), and the best stays. `among(D, c)`: all that the places take then."""
         heed, take, best = np.ones((len(samples), int(some.sum()))), None, None
         for _ in range(HEEDED):
             D, take = transfer.fit_shapes(X[some], W[some], left, count, area[some], heed, take)
@@ -181,7 +145,6 @@ def _shapes(t, X, W, faces, area):
     most = min(SHAPES, len(samples))
 
     def for_all(count):
-        # what is off all over is not mended by heeding a few places: too few shapes are told by one fit
         if count < most and off(*held(*transfer.fit_shapes(X, W, samples, count, area)))[2] > 1.1:
             return False, None
         (D, c), heed = heeding(count, np.ones(len(X), bool), samples, held)
@@ -213,8 +176,6 @@ def _shapes(t, X, W, faces, area):
 
 
 def _proof(t):
-    """The tissue at rest in the poses that the fit is judged by, those of the pilot and those kept back, for the check
-    of a build (checks/tissue.py): positions in steps of `forms.STEP` about the middle of the region."""
     some = [k for k, place in enumerate(t.places) if place.angles in t.proof]
     if not some:
         return {}
@@ -227,7 +188,6 @@ def _proof(t):
 
 
 def run(names, m, log=print, checked=None):
-    """Fits what `solve.run` has kept of these regions and writes it (`forms.path`); {region: [how far off it is]}."""
     raw, half = rest.load(log=log)
     told, table, out = [Told(name, half, checked) for name in names], {}, {}
     structures = list(dict.fromkeys(n for t in told for n in t.names))
@@ -241,7 +201,6 @@ def run(names, m, log=print, checked=None):
     for n in walls:
         joints, weights = _wall(half, m, n, regions)
         out |= {f"{n}/joints": joints.astype(np.uint8), f"{n}/weights": weights.astype(np.float32)}
-    # all came apart together, so what no region told of takes its surface at rest too
     told_of = {*structures, *walls}
     moved = [n for n, (V, _) in half.soft.items() if n in told_of or not np.array_equal(V, raw.soft[n][0])]
     for n in moved:
@@ -265,7 +224,7 @@ def run(names, m, log=print, checked=None):
             placed = {"today": transfer.skinned(*today, M), "weights": transfer.skinned(X, W, M),
                       "shapes": transfer.skinned(X, W, M, taken)}  # fmt: skip
             row |= {key: forms.between(Y, P, faces, area) for key, P in placed.items()}
-            row["points"] = forms.off(Y, placed["shapes"], area)  # which may have slid along the surface
+            row["points"] = forms.off(Y, placed["shapes"], area)
             table[t.name].append(row)
             size = [f"{key} {row[key][0] * 1e3:.2f}/{row[key][1] * 1e3:.1f}" for key in (*placed, "points")]
             kind = "" if row["fitted"] else "HELD BACK "

@@ -1,11 +1,3 @@
-"""The muscles and tendons of all regions moved apart at rest, once for all of them (ADR 64).
-
-What an app shows at rest is one surface, and a muscle may lie in two regions: so they come apart together, each point
-joined only to what it is joined to in every region it lies in. What lies beside them and is worked out in no region
-then moves out of them by itself. The result is kept in build/tissue/rest.npz; the regions begin from it, and the model
-takes it as its surface at rest.
-"""
-
 import dataclasses
 
 import numpy as np
@@ -16,12 +8,11 @@ from . import anatomy, apart, measure, region, touch
 
 KEPT = BUILD / "tissue" / "rest.npz"
 POSES = "pilot", "fit", "held"
-WAY = 0.004  # metres that a point of what only lies beside the regions' muscles moves at most, as it moves alone
-VERSION = 4  # raised when the same figure would come apart in another way
+WAY = 0.004
+VERSION = 4
 
 
 def _regions(half):
-    """[(its muscles, its bones' parts, its poses)] of the table, and the half with all that any of them holds still."""
     specs = anatomy.table()["regions"].values()
     half = anatomy.stilled(half, {name: joint for spec in specs for name, joint in spec.get("still", {}).items()})
     return half, [
@@ -62,8 +53,6 @@ def _work(half, log):
 
 
 def _beside(half, found, log):
-    """{structure: its points} of those that lie beside a region's muscles and are worked out in none, each moved out of
-    the muscles as they came apart (`found`), which stay. With each other and with the bones it is as in the figure."""
     asked = [name for spec in anatomy.table()["regions"].values() for name in spec["beside"]]
     out, solved = {}, [(V, half.soft[name][1]) for name, V in found.items()]
     for name in dict.fromkeys(name for name in asked if name not in found):
@@ -81,13 +70,10 @@ def _beside(half, found, log):
 
 
 def load(half=None, log=print):
-    """(the right half of the body (anatomy.load), the same with the muscles of the regions apart and what lies beside
-    them), worked out where it is not kept for this figure and table."""
     half, table = half or anatomy.load(), anatomy.table()
     told = "soft", "bones", "still", "beside", "turns", *POSES
     asked = [[spec.get(key) for key in told] for spec in table["regions"].values()]
     given = [asked, table["ends"], half.soft, half.bones, half.weights, half.skeleton.positions]
-    # what is fixed to what, and so need not come apart, follows the numbers of the regions too
     sizes = [{k: v for k, v in vars(module).items() if k.isupper()} for module in (apart, region)]
     key = kept.key(VERSION, sizes, WAY, *given)
     if KEPT.exists():

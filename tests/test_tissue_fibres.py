@@ -1,5 +1,3 @@
-"""The harmonic field against its solution in a straight block, and fibres that get where they lead."""
-
 import pickle
 
 import numpy as np
@@ -11,7 +9,6 @@ from .test_tissue_equilibrium import box
 
 
 def _bar():
-    """A bar of 80 mm whose ends lie on planes of the lattice."""
     V, F = box([0.0, 0.0011, 0.0013], [0.08 - 1e-9, 0.0289, 0.0287], (10, 4, 4))
     own = cage.around(V, F, 0.01)
     return own, np.flatnonzero(own.X[:, 0] < 1e-6), np.flatnonzero(own.X[:, 0] > 0.08 - 1e-6)
@@ -42,19 +39,16 @@ def test_returning_to_the_side_preserves_a_fibres_progress_along_it():
 
 
 def test_the_field_of_a_straight_block_rises_evenly_along_it():
-    """phi = x / L: at most 1e-5 off, directions within 0.1 degrees at the 95th percentile (specification 4.2)."""
     own, start, stop = _bar()
     found = fibres.of(own, start, stop)
     assert np.abs(found.potential - own.X[:, 0] / 0.08).max() <= 1e-5
     angle = np.degrees(np.arccos(np.clip(np.abs(found.direction[found.clear][:, 0]), 0, 1)))
     assert found.clear.sum() == own.kept.sum() and np.percentile(angle, 95) <= 0.1
-    assert (found.direction[found.clear][:, 0] > 0).all()  # from the origin to the insertion
+    assert (found.direction[found.clear][:, 0] > 0).all()
     assert np.allclose(found.section, own.described()["volume"] / 0.08, rtol=1e-6) and not found.tendon.any()
 
 
 def test_fibres_leave_a_long_side_at_a_slant_and_run_everywhere():
-    """A bar fixed along the upper half of one side, as a muscle of the forearm: a potential that is 0 there and 1 at
-    the far end lets them out of it at right angles, and has none in the tip above."""
     V, F = box([0.0, 0.0, 0.0], [0.16 - 1e-9, 0.02 - 1e-9, 0.02 - 1e-9], (16, 4, 4))
     own = cage.around(V, F, 0.005)
     lies = np.flatnonzero((own.X[:, 1] < 0.006) & (own.X[:, 0] > 0.02) & (own.X[:, 0] < 0.09))
@@ -62,7 +56,7 @@ def test_fibres_leave_a_long_side_at_a_slant_and_run_everywhere():
     angle = np.degrees(np.arccos(np.clip(found.direction[..., 0], -1, 1)))[own.kept]
     assert found.clear[own.kept].all() and np.median(angle) < 10 and np.percentile(angle, 90) < 45
     _, steep = fibres.harmonic(own, lies, np.flatnonzero(own.X[:, 0] > 0.15))
-    assert (np.linalg.norm(steep, axis=2)[own.kept] < 0.3).mean() > 0.1  # of 1/m: there it stands still
+    assert (np.linalg.norm(steep, axis=2)[own.kept] < 0.3).mean() > 0.1
 
 
 def test_every_line_from_inside_the_block_reaches_its_far_end():
@@ -90,7 +84,6 @@ def test_a_part_that_no_end_holds_has_no_direction():
 
 
 def test_a_tendon_thinner_than_what_tells_the_filling_still_joins_the_two_ends():
-    """A strand of 0.6 mm between two blocks, where a cube of 10 mm asks at 1.7 mm steps what it holds."""
     ends_ = (
         box([0.001, 0.001, 0.001], [0.025, 0.029, 0.029], (3, 3, 3)),
         box([0.115, 0.001, 0.001], [0.139, 0.029, 0.029], (3, 3, 3)),
@@ -104,9 +97,7 @@ def test_a_tendon_thinner_than_what_tells_the_filling_still_joins_the_two_ends()
     found = fibres.of(own, np.flatnonzero(own.X[:, 0] < 0.005), np.flatnonzero(own.X[:, 0] > 0.135))
     assert not np.isnan(found.potential).any()
     thin = own.kept & (np.abs(own.middle[..., 0] - 0.07) < 0.02)
-    assert (
-        found.tendon[thin] > 0.9
-    ).all() and 0.1 < found.fleshy < 0.6  # the strand is 90 mm of the 130 between the ends
+    assert (found.tendon[thin] > 0.9).all() and 0.1 < found.fleshy < 0.6
     thick = own.kept & (own.middle[..., 0] < 0.02)
     assert (found.tendon[thick & (own.fill > 0.9)] < 0.5).any()
 
@@ -128,11 +119,10 @@ def test_a_tendon_that_was_lost_is_bridged_and_one_too_far_is_not_guessed():
     with pytest.raises(ValueError, match="62 mm from the rest"):
         region._bridged(far, F, ends, 0.0007)
     whole = {"from": {"a": np.arange(len(V))}, "to": {"b": np.arange(len(V))}}
-    assert not region._bridged(V, F, whole, 0.0007)[1]  # each part has both ends, as those between the ribs
+    assert not region._bridged(V, F, whole, 0.0007)[1]
 
 
 def test_a_point_is_fixed_only_where_a_fibre_could_follow_the_whole_movement():
-    """A muscle along a bone of 0.2 m whose far end goes round the joint with the next bone: near it, it slides."""
 
     class Half:
         bones = {"upper": None, "lower": None}
@@ -154,7 +144,6 @@ def test_a_point_is_fixed_only_where_a_fibre_could_follow_the_whole_movement():
 
 
 def test_a_point_that_another_bone_runs_into_is_no_end():
-    """Two bars that meet at a joint; the second turns up beside the first, over points fixed low on that."""
 
     class Half:
         bones = {"upper": box([-0.005, 0.0, -0.005], [0.005, 0.2, 0.005], (1, 6, 1)),
@@ -167,9 +156,9 @@ def test_a_point_that_another_bone_runs_into_is_no_end():
     lower[:, 0, 1] = -lower[:, 1, 0]
     placed = {"upper": np.tile(np.eye(4), (9, 1, 1)), "lower": lower}
     far = region._nearest_bone(Half, points, "upper", ["lower"], placed)
-    assert far[0] > 0.05 and far[1] < region.CLEFT and far[2] == 0  # clear of it, beside it, run through
+    assert far[0] > 0.05 and far[1] < region.CLEFT and far[2] == 0
     still = region._nearest_bone(Half, points, "upper", ["lower"], {name: T[:1] for name, T in placed.items()})
-    assert still[2] > region.CLEFT  # at rest nothing shows it
+    assert still[2] > region.CLEFT
 
 
 def test_a_value_spreads_along_the_fibres_and_hardly_across_them():
@@ -181,7 +170,7 @@ def test_a_value_spreads_along_the_fibres_and_hardly_across_them():
     assert np.allclose(even(np.full(on.shape, 0.8))[on], 0.8)
     waves = lambda axis, long: 1 + 0.2 * np.cos(2 * np.pi * middle[..., axis] / long)  # noqa: E731
     along, across = even(waves(0, 0.08)), even(waves(1, 0.158))
-    assert np.abs(along - 1)[on].max() < 0.02  # eight times up and down along a fibre is nothing to it
+    assert np.abs(along - 1)[on].max() < 0.02
     assert np.corrcoef(across[on], waves(1, 0.158)[on])[0, 1] > 0.99 and np.ptp(across[on]) > 0.25
     again = pickle.loads(pickle.dumps(even))
     assert np.array_equal(again(waves(0, 0.08)), along)

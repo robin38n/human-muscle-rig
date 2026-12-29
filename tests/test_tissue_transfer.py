@@ -1,5 +1,3 @@
-"""Weights and shapes found back from surfaces that were made with some, and the order of shape and skinning."""
-
 import types
 
 import numpy as np
@@ -20,7 +18,6 @@ def _turn(degrees, about):
 
 
 def _limb():
-    """A bar along y over a joint at its middle: joints trunk, upper, lower and hand, which goes with lower."""
     X, F = box([0.0, 0.0, 0.0], [0.04, 0.4, 0.04], (2, 20, 2))
     joint, parents = np.array([0.02, 0.2, 0.02]), [-1, 0, 1, 2]
     t = np.clip((0.26 - X[:, 1]) / 0.12, 0, 1)
@@ -44,11 +41,11 @@ def test_weights_are_found_back_and_joints_that_move_alike_keep_their_shares():
     off = max(np.linalg.norm(transfer.skinned(X, found, s.matrices) - s.Y, axis=1).max() for s in samples)
     assert off < 1e-4
     upper = moved & (found[:, :2].sum(1) > 1e-3)
-    assert np.allclose(found[upper, 0] / found[upper, :2].sum(1), 0.25)  # trunk and upper as they were to each other
+    assert np.allclose(found[upper, 0] / found[upper, :2].sum(1), 0.25)
 
 
 def test_a_share_that_a_point_had_none_of_goes_to_the_joint_nearest_to_its_own():
-    parents, number = np.array([-1, 0, 1, 2]), np.array([0, 0, 1, 1])  # trunk, upper, lower and hand
+    parents, number = np.array([-1, 0, 1, 2]), np.array([0, 0, 1, 1])
     assert transfer._steps(parents)[2].tolist() == [2, 1, 0, 1]
     W = np.array([[0.0, 0, 1, 0], [0, 0, 0, 1], [0.6, 0.2, 0.2, 0]])
     found = transfer._spread(np.array([[0.3, 0.7], [0.2, 0.8], [0.4, 0.6]]), W, number, parents)
@@ -99,7 +96,7 @@ def test_the_fewest_that_do_are_found_by_halves():
 
 def test_a_thin_muscle_that_hardly_counts_among_all_gets_a_shape_of_its_own():
     X, F, W, parents, _ = _limb()
-    matrices = [np.tile(np.eye(4), (4, 1, 1))] * 5  # nothing turns, so that both keep their volume
+    matrices = [np.tile(np.eye(4), (4, 1, 1))] * 5
     V, G = box([0.06, 0.18, 0.0], [0.07, 0.23, 0.002], (1, 3, 1))
     n, both = len(X), np.concatenate([X, V])
     weights, faces = np.concatenate([W, np.tile(W[X[:, 1].argmax()], (len(V), 1))]), [F, G + len(X)]
@@ -110,7 +107,6 @@ def test_a_thin_muscle_that_hardly_counts_among_all_gets_a_shape_of_its_own():
     bump, off = np.zeros((2, len(both), 3))
     bump[:n, 2] = 0.012 * np.exp(-(((X[:, 1] - 0.2) / 0.05) ** 2))
     off[n:, 0] = 0.004
-    # what the thin one does the thick one says nothing of
     c = np.array([[0, 0], [0.1, 1], [0.3, 0], [0.6, 1], [1, 0.0]])
     Y = [transfer.skinned(both, weights, M, np.tensordot(one, [bump, off], 1)) for M, one in zip(matrices, c)]
     t = types.SimpleNamespace(names=["thick", "thin"], at={"thick": slice(0, n), "thin": slice(n, None)}, Y=Y)
@@ -123,7 +119,6 @@ def test_a_thin_muscle_that_hardly_counts_among_all_gets_a_shape_of_its_own():
 
 
 def test_a_point_keeps_only_the_shapes_it_cannot_do_without():
-    """Half of the points need one of three shapes and the other half another; all hardly need the third."""
     rng = np.random.default_rng(5)
     X, W = rng.uniform(-0.05, 0.05, (40, 3)), np.tile([[1.0, 0.0]], (40, 1))
     D = (
@@ -142,10 +137,9 @@ def test_a_point_keeps_only_the_shapes_it_cannot_do_without():
 
 
 def test_a_shape_turns_with_the_joint_that_carries_its_point():
-    """A millimetre on a point of a joint turned by 90 degrees, taken by 0, a half and all (specification 4.4)."""
     X, W, d = np.array([[0.02, 0.1, 0.02]]), np.array([[0.0, 1.0]]), np.array([[0.0, 0.0, 0.001]])
     M = np.stack([np.eye(4), _turn(90, np.zeros(3))])
     base = transfer.skinned(X, W, M)
     for share in (0.0, 0.5, 1.0):
         off = transfer.skinned(X, W, M, share * d) - base
-        assert np.linalg.norm(off - [0, -0.001 * share, 0]) <= 1e-5  # what pointed forward points down
+        assert np.linalg.norm(off - [0, -0.001 * share, 0]) <= 1e-5

@@ -450,16 +450,11 @@ class Together:
         return X
 
     def arm(self, arm, q):
-        """(N, 4): lift, plane, turn and rhythm (ARM) of an upper arm turned by `q` (N, 4) against the chest.
-
-        In the mirror a left arm is a right one. Hanging straight down or straight up, where the plane is open, it is
-        read as out to the side, and the turn from there.
-        """
         bone, fore = self.arms[arm]
         mirror = np.array([-1.0 if arm.endswith(SIDES[1]) else 1.0, 1.0, 1.0])
         R = pose.qmat(q)
         u, f = (R @ bone) * mirror, (R @ fore) * mirror
-        level = np.stack([u[:, 2], np.zeros(len(u)), -u[:, 0]], axis=-1)  # square to the arm: the vertical x u
+        level = np.stack([u[:, 2], np.zeros(len(u)), -u[:, 0]], axis=-1)
         length = np.linalg.norm(level, axis=1, keepdims=True)
         upright = length < 1e-6
         level = np.where(upright, [0.0, 0.0, 1.0], level / np.where(upright, 1.0, length))
@@ -470,7 +465,6 @@ class Together:
         return np.stack([np.degrees(lift), np.degrees(plane), np.degrees(turn), rhythm], axis=-1)
 
     def arm_reach(self, arm, against_chest, elbow):
-        """The first rule broken by this shoulder and elbow together, or None. Other joints stay out of the solve."""
         if arm not in self.arms:
             return None
         X = np.zeros((1, len(self.column)))
@@ -484,8 +478,6 @@ class Together:
                 if (key == fore or key.startswith(f"{arm}.")) and self._past_rule(rule, parts, X, "limit")[0] > SLACK:
                     return rule["name"]
         return None
-
-    # ---- how far past each term
 
     def excess(self, poses, level="limit"):
         out = np.empty((len(poses), len(self.terms)))

@@ -1,9 +1,3 @@
-"""Write the model as a binary glTF 2.0 file (GLB), byte for byte reproducible.
-
-One skinned mesh with a primitive per layer, a mesh of its own for each part that has shapes (forms.py) as morph
-targets, one skeleton for all, one animation per clip and the default palette as the only texture.
-"""
-
 import io
 import json
 import struct
@@ -24,13 +18,12 @@ LAYER_PRIM = {"muscles": "Muscles", "bones": "Bones", "connective": "Connective"
 
 
 def prim(name):
-    """The name of a layer or part as a prim of the USDZ."""
     return LAYER_PRIM.get(name) or "".join(word.capitalize() for word in name.split("_"))
 
 
-BOTH_SIDES = {"body"}  # drawn from both sides: a deep fold shows the inside of the lighter model's one surface
-SHORT_INDICES = 65_536  # a primitive with fewer vertices takes 16-bit indices (65,535 itself is primitive restart)
-ROUGHNESS, METALLIC = 0.8, 0.0  # of the body's materials, in every format
+BOTH_SIDES = {"body"}
+SHORT_INDICES = 65_536
+ROUGHNESS, METALLIC = 0.8, 0.0
 
 
 class _Buffer:
@@ -70,12 +63,11 @@ class _Buffer:
     def normalized(self, array, component, kind):
         index = self.accessor(array, component, kind, ARRAY_BUFFER)
         self.accessors[index]["normalized"] = True
-        if kind == "VEC3":  # vertex attributes start on four-byte boundaries
+        if kind == "VEC3":
             self.views[-1]["byteStride"] = array.strides[0]
         return index
 
     def sparse(self, values, count, indices, bounds=False):
-        """A move or a turn, zero except at the same points for both. Bounds are of the integers as stored."""
         accessor = {"componentType": SHORT, "normalized": True, "count": count, "type": "VEC3"}
         if len(values):
             accessor["sparse"] = {
@@ -111,7 +103,6 @@ class _Buffer:
 
 
 def _targets(buf, layer):
-    """The morph targets of a part: each shape's moves of the points and turns of the normals."""
     out = []
     for moves in layer.shapes.transpose(1, 0, 2):
         some = np.flatnonzero(moves.any(axis=1))
@@ -128,13 +119,11 @@ def _targets(buf, layer):
 
 
 def _weights(layer, sk):
-    """Round to 16 bits, giving the last units to the largest remainders so the sum stays exactly one."""
     weights = layer.weights
     scaled = weights.astype(float) * 65535
     counts = scaled.astype("<u2")
     order = np.argsort(np.argsort(counts - scaled, axis=1), axis=1)
     counts += order < 65535 - counts.sum(axis=1, keepdims=True)
-    # A small change of weight can still move a point a long way if the joint is far from it.
     reach = np.linalg.norm(layer.V[:, None] - sk.positions[layer.joints], axis=2)
     if (reach * np.abs(counts / 65535 - weights)).sum(1).max() > 1e-5:
         return weights
@@ -142,7 +131,6 @@ def _weights(layer, sk):
 
 
 def _normals(buf, layer):
-    # Where several shapes turn a normal almost back on itself, the direction needs the finer steps.
     limb = layer.shapes is not None
     normals = np.zeros((len(layer.N), 4), "<i2" if limb else "i1")
     normals[:, :3] = np.rint(layer.N * (32767 if limb else 127))
@@ -150,10 +138,6 @@ def _normals(buf, layer):
 
 
 def _animation(buf, sk, clip, shaped=()):
-    """One animation: every joint is keyed, so playing a clip never depends on what was played before, but only
-    at the frames its rotation needs (reduce.py): a joint that stays where it is has one key. Arrays that repeat
-    (the times of channels with the same keys, the rotation of every joint at rest) are written once, and a sampler
-    that repeats serves all its channels. `shaped`: (node, forms) of the parts with shapes, which are keyed in step."""
     times, samplers, channels, found = clip["times"], [], [], {}
 
     def sampler(key_times, values, kind):
@@ -202,10 +186,6 @@ def _asset(info):
 
 
 def write(path, m, clips, info):
-    """Write the GLB.
-
-    clips: [{"name", "times", "rotations" (F, J, 4), "root_translation" (F, 3)}]; info: asset metadata.
-    """
     m = pack.scaled(m)
     sk = m.skeleton
     buf = _Buffer()
@@ -222,7 +202,7 @@ def write(path, m, clips, info):
     nodes.append({"name": info["name"], "mesh": 0, "skin": 0})
 
     primitives, materials, beside, shaped = [], [], [], []
-    surfaces, binds = {}, [(1, False)]  # units per metre and reflection of each skin, the figure's own first
+    surfaces, binds = {}, [(1, False)]
     quantized = any(layer.shapes is not None for layer in m.layers.values())
 
     joint_type = UBYTE if n_joints <= 256 else USHORT
@@ -262,7 +242,7 @@ def write(path, m, clips, info):
         }
         if layer.shapes is None:
             primitives.append(primitive)
-        else:  # its targets are for it alone, and all primitives of a mesh have the same ones
+        else:
             primitive |= {"targets": targets, "extras": {"layer": pack.layer_of(name) or name}}
             shaped.append((len(nodes), layer.drive))
             if (units, reflected) not in binds:
@@ -283,12 +263,12 @@ def write(path, m, clips, info):
         )
 
     skins = []
-    for units, reflected in binds:  # a skinned node's transform places nothing: these take its points to joint space
+    for units, reflected in binds:
         inverse = np.tile(np.eye(4, dtype="<f4"), (n_joints, 1, 1))
         inverse[:, :3, :3] /= units
         if reflected:
             inverse[:, 0, 0] *= -1
-        inverse[:, 3, :3] = -sk.positions  # column-major storage: translation in the last row of the array
+        inverse[:, 3, :3] = -sk.positions
         skins.append({"joints": list(range(n_joints)), "skeleton": 0,
                       "inverseBindMatrices": buf.accessor(inverse, FLOAT, "MAT4")})  # fmt: skip
 

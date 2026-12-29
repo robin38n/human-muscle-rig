@@ -536,9 +536,6 @@ def _bone_parts(body, V, N):
 
 
 def _strung(full):
-    """{structure: its points of the right side and their weights (n, J)} on the full model, of the muscles strung
-    between their attachments or laid over what is beneath them (strung.muscles), and of those the tissue tells of
-    (forms.py)."""
     out, joints = {}, len(full.skeleton.names)
     own = {*strung.muscles(full.skeleton.config["binding"]), *full.plain}
     for instance in full.instances:

@@ -207,7 +207,6 @@ export class Together {
     });
   }
 
-  /** The first rule broken by this shoulder and elbow together, or null (`Together.arm_reach`). */
   armReach(joint: number, againstChest: THREE.Quaternion, elbow: number): string | null {
     const arm = this.#arms.find((a) => a.joint === joint);
     if (!arm) return null;
@@ -221,11 +220,6 @@ export class Together {
     return null;
   }
 
-  /**
-   * The lowest and the highest angle a rotation may take round the one it has, with the others as they are: until
-   * something the pose lies outside of gets worse or something new is added. A pose outside so stays or comes back.
-   * `but`: a rule not asked, where another rotation follows it (`yielded`).
-   */
   room(joint: string, dof: string, angles: Angles, level: Level = "limit", but?: string): [number, number] {
     this.#take(angles);
     const at = this.#column.get(`${joint}.${dof}`)!;
@@ -382,7 +376,6 @@ export class Together {
     return axes;
   }
 
-  /** An arm's own angles: where it points, how far it is turned there, what the shoulder rhythm adds. */
   #measure({ joint, at, bone, fore, left }: Arm, turn = this.#compose(this.#axesOf(joint), new THREE.Quaternion())) {
     const [u, f] = [_u.copy(bone).applyQuaternion(turn), _f.copy(fore).applyQuaternion(turn)];
     if (left) [u.x, f.x] = [-u.x, -f.x];

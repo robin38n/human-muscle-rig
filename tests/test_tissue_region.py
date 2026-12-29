@@ -1,5 +1,3 @@
-"""The reference load, by which the flesh shortens as the tissue itself says it has."""
-
 import types
 
 import numpy as np
@@ -10,8 +8,8 @@ from pipeline.tissue import anatomy, cage, cells, equilibrium, fibres, region, t
 
 from .test_tissue_equilibrium import box
 
-LONG, HALF = 0.16, 0.005  # metres, of a bar thin enough to bow out when its ends come together
-BENT = ((0.0,), "reference"), ((90.0,), "reference")  # a way that wakes it
+LONG, HALF = 0.16, 0.005
+BENT = ((0.0,), "reference"), ((90.0,), "reference")
 
 
 @pytest.fixture(scope="module")
@@ -20,10 +18,9 @@ def bar():
 
 
 def _bar(thick=0.0):
-    """A Region of one muscle, a bar that is bound to two bones by its ends, by the share `thick` thicker half way."""
     V, F = box([-HALF, 0.0, -HALF], [HALF, LONG, HALF], (2, 24, 2))
     V = V * (1 + thick * np.sin(np.pi * V[:, 1:2] / LONG) * [1, 0, 1])
-    V = V + 0.0004 * np.sin(np.pi * V[:, 1:2] / LONG) * [1, 0, 0]  # so that it knows which way to bow
+    V = V + 0.0004 * np.sin(np.pi * V[:, 1:2] / LONG) * [1, 0, 0]
     own = cage.around(V, F, 0.005)
     low, high = V[:, 1] < 0.001, V[:, 1] > LONG - 0.001
     ends = [np.unique(own.nodes[on]) for on in (low, high)]
@@ -40,7 +37,6 @@ def _bar(thick=0.0):
                          active=["bar"])  # fmt: skip
 
     def matrices(angles):
-        """The upper bone turns by the only angle; where the ends go is up to the path."""
         T, a = np.tile(np.eye(4), (2, 1, 1)), np.radians(angles[0])
         T[1, :2, :2] = [[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]]
         return T
@@ -68,7 +64,6 @@ def test_flesh_whose_ends_come_together_stays_straight_under_the_reference_load(
         middle = np.abs(system.rest[: system.soft_points, 1] - LONG / 2) < 0.006
         bowed[load is None] = system.points(x, path(1.0))[: system.soft_points][middle, 0].mean()
     assert bowed[False] < 0.2 * bowed[True] and bowed[True] > 0.008
-    # it is as much shorter as its ends came together and its tone more, and pulls on both
     flesh = load.r[bar.cages["bar"].kept]
     assert np.median(flesh) == pytest.approx(0.85 * (1 - region.TONE), abs=0.01)
     pull = system.reactions(x, path(1.0))
@@ -80,9 +75,9 @@ def test_flesh_that_is_longer_than_at_rest_does_nothing_by_itself(bar):
     system.begin()
     bar.hold(bar.none())
     *_, (_, x, last) = system.follow(_come_together(-0.25), system.X, step=0.25, load=load)
-    assert last.settled and (load.r > 0.995).all()  # by more than its tone, which it would keep otherwise
-    assert load(system.X, 0.0, 1e-3) is None  # at rest nothing asks for a change
-    assert load(system.X, 0.1, 1e-3) is not None and load.r.min() > 1 - region.TONE  # and it comes in bit by bit
+    assert last.settled and (load.r > 0.995).all()
+    assert load(system.X, 0.0, 1e-3) is None
+    assert load(system.X, 0.1, 1e-3) is not None and load.r.min() > 1 - region.TONE
 
 
 def test_an_activation_shortens_the_muscles_it_is_asked_of_whatever_length_they_have(bar):
@@ -96,7 +91,7 @@ def test_an_activation_shortens_the_muscles_it_is_asked_of_whatever_length_they_
         assert last.settled and np.allclose(load.r[flesh], 1 - share * (1 - region.FULL))
         pull[share] = system.reactions(x, still(1.0))["low"][0][1]
     assert abs(pull[0.0]) < 1e-3 * pull[1.0] and 0.3 < pull[0.5] / pull[1.0] < 0.6
-    bar.active = []  # one it is not asked of stays under the reference load
+    bar.active = []
     assert not region.Taut(bar, bar.none(), ((0.0,), "reference"), ((0.0,), 1.0)).told
     bar.active = ["bar"]
 
@@ -159,7 +154,6 @@ def test_only_the_fibres_that_come_from_the_bone_that_turns_wake(bar, monkeypatc
     assert np.allclose((still + turns)[flesh], 1)
     near = box_.kept & (x[..., 1] < 0.006)
     assert turns[near & (x[..., 0] > 0.006)].min() > 0.6 and turns[near & (x[..., 0] < 0)].max() < 0.1
-    # far from the origin the two have mixed
     mixed = turns[flesh & (x[..., 1] > 0.1)]
     assert np.ptp(mixed) < 0.01 and 0.05 < mixed.mean() < 0.95
     R = np.tile(np.eye(3), (3, 1, 1))
@@ -177,9 +171,9 @@ def test_muscles_of_one_tendon_are_one_near_their_origin_and_slide_further_down(
     assert set(grown) == {("a", "b"), ("b", "a")}
     for (one, _), points in grown.items():
         V = sides[one][0][points]
-        assert 0.02 < V[:, 1].max() <= 0.03 and np.ptp(V[:, 0]) == 0  # of each the side that lies on the other
+        assert 0.02 < V[:, 1].max() <= 0.03 and np.ptp(V[:, 0]) == 0
     assert not region._grown(types.SimpleNamespace(soft=sides), ["a"], ends)
-    group = {"to": "ulna", "within": 0.03, "muscles": ["a", "b"]}  # and those that end in one tendon near their end
+    group = {"to": "ulna", "within": 0.03, "muscles": ["a", "b"]}
     monkeypatch.setattr(anatomy, "table", lambda: {"grown": {"both": group}})
     ends = {name: {"to": {"ulna": np.flatnonzero(V[:, 1] > 0.099)}} for name, (V, _) in sides.items()}
     grown = region._grown(types.SimpleNamespace(soft=sides), ["a", "b"], ends)
@@ -188,11 +182,11 @@ def test_muscles_of_one_tendon_are_one_near_their_origin_and_slide_further_down(
         name: {**end, "from": {"humerus": np.flatnonzero(sides[name][0][:, 1] < 0.001)}} for name, end in ends.items()
     }
     twice = {"above": {**group, "within": 0.02}, "below": {"from": "humerus", "within": 0.03, "muscles": ["a", "b"]}}
-    monkeypatch.setattr(anatomy, "table", lambda: {"grown": twice})  # at both of their ends, and not between them
+    monkeypatch.setattr(anatomy, "table", lambda: {"grown": twice})
     for (one, _), points in region._grown(types.SimpleNamespace(soft=sides), ["a", "b"], ends).items():
         up = sides[one][0][points][:, 1]
         assert up.min() == 0 and up.max() == pytest.approx(0.1) and not ((up > 0.031) & (up < 0.079)).any()
-    group = {"muscles": ["a", "b"]}  # parts of one muscle are one all along
+    group = {"muscles": ["a", "b"]}
     monkeypatch.setattr(anatomy, "table", lambda: {"grown": {"both": group}})
     grown = region._grown(types.SimpleNamespace(soft=sides), ["a", "b"], {})
     assert all(sides[one][0][points][:, 1].max() == pytest.approx(0.1) for (one, _), points in grown.items())
@@ -213,7 +207,7 @@ def test_the_tone_of_a_muscle_fixed_to_its_bone_all_along_grows_with_the_fibres_
     tone, y = region._Tone(way, own)(1.0), own.X[own.corners[:, cells.KUHN]].mean(2)[..., 1]
     flesh = own.kept & way.clear
     at = lambda low, high: np.median(tone[flesh & (y > low) & (y < high)]) / region.TONE  # noqa: E731
-    assert at(0.01, 0.04) == pytest.approx(1, abs=0.02)  # of the 11 cm that it is fixed for half are past in the middle
+    assert at(0.01, 0.04) == pytest.approx(1, abs=0.02)
     assert at(0.10, 0.11) == pytest.approx(0.5, abs=0.1) and at(0.15, LONG) < 0.2
 
 
@@ -239,15 +233,15 @@ def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and
     ends = points[on.edges][:, :, :2]
     rim = (np.isin(ends.round(6), [0, 0.04]) & (np.ptp(ends, axis=1, keepdims=True) < 1e-9)).any((1, 2))
     assert not edges[rim].any() and edges[gone[on.edges].any(1)].all()
-    T[1, 2, 3] = -0.006  # the one comes to lie in the other: there its sides are left out as well
+    T[1, 2, 3] = -0.006
     on.bare = own.shut(T)
     middle = on.faces[on.bare]
     level = (points[middle][:, :, 2] + np.where(middle[:, :1] >= len(V), -0.006, 0)).mean(1)
     assert level.min() > 0.0149 and level.max() < 0.0201 and np.ptp(points[middle][:, :, 2], axis=1).any()
-    T[1, 2, 3] = 0.003  # they part
+    T[1, 2, 3] = 0.003
     on.bare = own.shut(T)
     assert on.covered() is None
-    T[1, 2, 3] = 0.002  # on the way they are not asked for again yet, and two that would give are still closed
+    T[1, 2, 3] = 0.002
     assert not own.shut(T).any()
     assert np.array_equal(own.shut(T, "parted"), facing)
     assert own.shut(T, "tight").sum() > facing.sum()
@@ -259,7 +253,7 @@ def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and
 
 def test_bones_that_no_joint_closes_are_told_where_one_lies_in_the_other(monkeypatch):
     block = lambda z: box([0, 0, z], [0.03, 0.03, z + 0.03], (3, 3, 3))  # noqa: E731
-    names = ["humerus", "ulna", "ribs/R7", "beside/ribs"]  # 2 mm from the first, 30 mm, and a wall there
+    names = ["humerus", "ulna", "ribs/R7", "beside/ribs"]
     half = types.SimpleNamespace(bones=dict(zip(names, map(block, (0, 0.032, 0.06, 0.06)))))
     joints = [(a, b) for a in range(4) for b in range(4) if a != b]
     own = region.Region(None, [], names, half, {}, {}, joints=joints)
@@ -270,14 +264,13 @@ def test_bones_that_no_joint_closes_are_told_where_one_lies_in_the_other(monkeyp
         return T
 
     monkeypatch.setattr(region.Region, "matrices", moved)
-    assert own.clash(0.0) == own.clash(0.025) == []  # 5 mm are left, and the joint has closed
+    assert own.clash(0.0) == own.clash(0.025) == []
     assert {frozenset(pair) for pair in own.clash(0.04)} == {frozenset(("humerus", "ribs/R7"))}
 
 
 def test_flesh_where_bones_close_on_each_other_gives_way_and_the_rest_does_not():
-    """Two plates 1 mm apart at one end of a bar, 30 at the other; then the far end closes too."""
     V, F = box([0.0002, -0.0135, 0.0002], [0.1598, 0.0135, 0.0008], (20, 3, 1))
-    V = np.where(V[:, :1] > 0.05, V * [1, 1, 8], V)  # thin in the cleft, thick beyond it
+    V = np.where(V[:, :1] > 0.05, V * [1, 1, 8], V)
     own, bones, alone = cage.around(V, F, 0.008), ["low", "near", "far"], np.array([0, 1, 2])
     half = types.SimpleNamespace(bones={
         "low": box([-0.01, -0.02, -0.02], [0.2, 0.02, 0.0], (24, 4, 2)),
@@ -293,8 +286,8 @@ def test_flesh_where_bones_close_on_each_other_gives_way_and_the_rest_does_not()
     assert shut[cleft].all() and not shut[middle > 0.06].any()
     closed = region._squeezed(half, own, bones, alone, placed | {"far": down})
     assert closed[cleft].all() and closed[middle > 0.12].any() and not closed[beyond].any()
-    assert not region._squeezed(half, own, bones, 0 * alone, placed | {"far": down}).any()  # all of them one bone
-    down[1, 2, 3] = -0.02  # 10 mm in place of 30: room for the bar, unless that is said to be too little
+    assert not region._squeezed(half, own, bones, 0 * alone, placed | {"far": down}).any()
+    down[1, 2, 3] = -0.02
     assert np.array_equal(region._squeezed(half, own, bones, alone, placed | {"far": down}), shut)
     for share, gives in ((0.5, True), (0.2, False)):
         pressed = region._squeezed(half, own, bones, alone, placed | {"far": down}, [["far", "low", share]])
@@ -321,13 +314,12 @@ def test_the_faces_of_a_bone_are_cut_finer_where_another_comes_and_its_surface_s
     assert side[top & (middle[:, 0] < 0.02)].max() <= region.FINER and side[middle[:, 0] > 0.06].min() > 0.01
     was, now = (meshops.face_areas(*mesh).sum() for mesh in ((V, F), (W, G)))
     assert np.array_equal(W[: len(V)], V) and now == pytest.approx(was)
-    assert 2 * len(meshops.edges_of(G)[0]) == 3 * len(G)  # still closed, no side with a point in its middle
+    assert 2 * len(meshops.edges_of(G)[0]) == 3 * len(G)
     flat = np.abs(W[len(V) :] - np.clip(W[len(V) :], [0, 0, 0], [0.09, 0.03, 0.01])).max()
     assert flat < 1e-15 and np.isclose(W, [0, 0, 0]).any(1)[len(V) :].any()
 
 
 def test_a_wall_closes_only_where_the_other_comes_near_and_holds_where_it_does_not():
-    """A face of 30 mm with another wall 0.3 mm over a corner of it: its middle is 10 mm away and would not close."""
     V, F = np.array([[0, 0, 0], [30, 0, 0], [0, 30, 0]]) * 0.001, np.array([[0, 1, 2]])
     names, T = ["beside/a", "beside/b"], np.tile(np.eye(4), (2, 1, 1))
     half = types.SimpleNamespace(bones=dict(zip(names, [(V, F), (V[[0, 2, 1]] / 5 + [0, 0, 0.0003], F)])))
@@ -355,5 +347,5 @@ def test_a_wall_is_open_where_a_bone_that_moves_against_it_comes_by():
     W, G = of(placed, 0.01)
     top = W[W[:, 2] > 0.009, 0]
     assert 0.04 < top.min() < 0.06 and top.max() == 0.2 and set(np.unique(G)) == set(range(len(W)))
-    assert (W[:, 2] == 0).sum() == (V[:, 2] == 0).sum()  # the side turned away is as far off as before
+    assert (W[:, 2] == 0).sum() == (V[:, 2] == 0).sum()
     assert len(of(placed, 0.004)[1]) == len(of(dict(placed, comes=np.array([still, still])), 0.01)[1]) == len(F)

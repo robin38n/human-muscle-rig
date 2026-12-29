@@ -1,28 +1,17 @@
-"""What posed surfaces are judged by: the volume they hold, where they pass through each other and how deep (ADR 64).
-
-It asks nothing of how a pose was made, so that the figure's skinning, the tissue at rest and what an app shows are
-judged alike.
-"""
-
 import numpy as np
 
 from .. import parallel
 from . import touch
 
-PLANE = 1e-9  # share of the volume that an edge and two sides of a face could span, below which they lie in one plane
+PLANE = 1e-9
 
 
 def volumes(on, P, count):
-    """The volume inside the surface of each of `count` bodies; it says something of a closed surface only."""
     A, B, C = (P[on.faces[:, k]] for k in range(3))
     return np.bincount(on.body[on.faces[:, 0]], np.einsum("ij,ij->i", A, np.cross(B, C)) / 6, count)
 
 
 def corners(edges, start, names, rest, P):
-    """Where each muscle's surface grows a corner. Distances are in metres, indices local to that muscle.
-    Compare each point's distance from the mean of its neighbours with that at rest. A rigid turn or a sharp
-    corner already there should make no difference. Also locate the edge that grew most in length."""
-    # The surfaces' unique edges are sorted by point number. Leave out sleeves, walls and bones.
     first = start[: len(names) + 1]
     begin = np.searchsorted(edges[:, 0], first)
     edges = edges[: begin[-1]]
@@ -54,8 +43,6 @@ def corners(edges, start, names, rest, P):
 
 
 def crossings(on, P):
-    """(edge, face) of every edge that passes through a face: of another body it is not joined to, or of its own where
-    they share no point. Two bones are not asked."""
     boxes = lambda of: (P[of].min(1), P[of].max(1), of)  # noqa: E731
     pairs = touch._overlapping(*boxes(on.edges), *boxes(on.faces), False, on)
     pairs = on.retained(pairs, 1, 2)
@@ -66,7 +53,6 @@ def crossings(on, P):
     beside = np.cross(off, u)
     dot = lambda x, y: np.einsum("ij,ij->i", x, y)  # noqa: E731
     size = dot(u, across)
-    # an edge in the plane of a face passes through nowhere, and what rounding leaves of the volume says nothing
     flat = np.abs(size) <= PLANE * np.sqrt(dot(way, way) * dot(u, u) * dot(v, v))
     size = np.where(flat, np.inf, size)
     s, t, r = dot(off, across) / size, dot(way, beside) / size, dot(v, beside) / size
@@ -74,17 +60,15 @@ def crossings(on, P):
 
 
 def between(on, found):
-    """{(body, body): how many of the crossings `found` lie between them}, the lower number first."""
     pairs = np.sort(np.stack([on.body[on.edges[found[:, 0], 0]], on.body[on.faces[found[:, 1], 0]]], 1), axis=1)
     kinds, count = np.unique(pairs, axis=0, return_counts=True)
     return {(int(a), int(b)): int(n) for (a, b), n in zip(kinds, count)}
 
 
 def winding(points, V, F):
-    """How often a surface goes round each point: 1 inside a closed one, 0 outside, between where it is open."""
     out, corners = np.zeros(len(points)), V[F]
     if (kernel := touch._kernel("winding")) is not None:
-        full = np.zeros((-(-len(F) // 8) * 8, 9))  # eights of them, filled up with faces of no size
+        full = np.zeros((-(-len(F) // 8) * 8, 9))
         full[: len(F)] = corners.reshape(-1, 9)
         T = np.ascontiguousarray(full.reshape(-1, 8, 9).transpose(0, 2, 1))
         points, some = np.ascontiguousarray(points, float), max(1, 500_000 // max(len(F), 1))
@@ -100,8 +84,6 @@ def winding(points, V, F):
 
 
 def depths(on, P, found):
-    """{(body a, body b): metres} by which the points of a lie inside b, at most, for bodies whose surfaces cross. The
-    surface between the points may lie deeper."""
     out = {}
     for a, b in {pair for one in between(on, found) for pair in (one, one[::-1])}:
         if a == b:

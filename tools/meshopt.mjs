@@ -1,19 +1,16 @@
-// The CLI's meshopt command fits a fresh set of integers to each mesh. That loses the units of
-// the moves, clips turns of more than one, and puts the two sides in different vertex orders.
 import { createRequire } from "node:module";
 
-// Use the same libraries as the pinned CLI.
 const library = createRequire(import.meta.resolve("@gltf-transform/cli"));
 const { NodeIO, VertexLayout } = library("@gltf-transform/core");
 const { ALL_EXTENSIONS } = library("@gltf-transform/extensions");
 const { quantize, reorder } = library("@gltf-transform/functions");
 const { MeshoptEncoder: encoder } = library("meshoptimizer");
 
-const extension = "EXT_meshopt_compression"; // KHR_meshopt_compression saved 8 % more, and few loaders read it
-const shapeScale = 96; // fewer significant bits in a turn, at most 96 / 32767 per step
-const units = 16; // put back the precision a move needs by scaling the mesh in its inverse binds: steps of 6 micrometres
-const perMetre = 65536; // steps in which the points at rest are kept
-const inFile = 32; // units per metre of a part with shapes in the plain file (pipeline/pack.py)
+const extension = "EXT_meshopt_compression";
+const shapeScale = 96;
+const units = 16;
+const perMetre = 65536;
+const inFile = 32;
 
 function reversed(indices) {
   const a = indices.getArray().slice();
@@ -21,7 +18,6 @@ function reversed(indices) {
   return indices.clone().setArray(a);
 }
 
-/** Whether b holds the triangles of a, each wound the other way round, in whatever order. */
 function mirrors(a, b) {
   const key = (i, j, k) => (i < j && i < k ? [i, j, k] : j < k ? [j, k, i] : [k, i, j]).join();
   const own = new Set();
@@ -32,7 +28,6 @@ function mirrors(a, b) {
 }
 
 async function order(doc) {
-  // reorder works by index accessor. Let it see one set of triangles where only the winding differs.
   const seen = new Map(),
     reflected = [];
   for (const mesh of doc.getRoot().listMeshes()) {
@@ -67,7 +62,6 @@ function scale(root) {
     if (!mesh) continue;
     for (const p of mesh.listPrimitives()) {
       const targets = p.listTargets();
-      // Round here as well as in the filter so the accessor bounds agree with the decoded positions.
       const steps = targets.length ? perMetre / inFile : perMetre;
       change(p.getAttribute("POSITION"), (x) => (Math.round(x * steps) / steps) * (targets.length ? units : 1));
       if (!targets.length) continue;
@@ -86,7 +80,6 @@ function scale(root) {
   }
 }
 
-// Meshopt's EXPONENTIAL filter with a fixed step. A component has a signed 24-bit mantissa.
 function exponential(bytes, bits) {
   const values = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4);
   const words = Int32Array.from(values, (x) => {
@@ -97,15 +90,12 @@ function exponential(bytes, bits) {
   return new Uint8Array(words.buffer);
 }
 
-// Group the arrays that take the same filter. One view holds all the moves, including those
-// of little parts. Their runs of zeros cost less than a separate list of indices for each.
 function groupsOf(g) {
   const kind = new Map(),
     bits = new Map(),
     groups = new Map();
   for (const mesh of g.meshes) {
     for (const p of mesh.primitives) {
-      // In the complete figure the muscles use 32-bit indices and the other layers use 16-bit indices.
       kind.set(p.indices, g.accessors[p.indices].componentType === 5125 ? "wide" : "short");
       bits.set(
         g.accessors[p.attributes.POSITION].bufferView,
@@ -129,7 +119,6 @@ function groupsOf(g) {
   return { groups, bits };
 }
 
-// glTF-Transform writes the GLB. Its built-in compressor leaves shape weights uncompressed.
 class RigIO extends NodeIO {
   async writeJSON(doc, options) {
     const data = await super.writeJSON(doc, options);

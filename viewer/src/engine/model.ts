@@ -39,7 +39,6 @@ export interface Model {
   root: THREE.Bone;
   mixer: THREE.AnimationMixer;
   clips: Map<string, THREE.AnimationClip>;
-  /** What moves its vertices beside the bones, for the bones as they stand. */
   forms?: Forms;
 }
 
@@ -191,7 +190,6 @@ export function addBeside(
     mesh.bind(skeleton, mesh.bindMatrix);
     model.layers[layer.id] = layerOf(meta, layer, mesh, makeMaterials(palette, veilPalette), true);
   }
-  // the complete model's limbs, for the checks: the face has no shapes
   const shaped = meta.shapes ? meta.layers.filter((l) => l.shapes && layers.some((own) => own.id === l.id)) : [];
   const meshes = new Map(shaped.map((l) => [l.id, model.layers[l.id].mesh]));
   if (shaped.length) model.forms = new Forms(meta.shapes!, shaped, meshes, model.boneByName);
@@ -404,10 +402,6 @@ export function clipReader(model: Model, clip: string): (time: number) => Pose {
   };
 }
 
-/**
- * Height of the lowest point of the posed figure, from every 11th vertex of every layer but the face's: without the shapes,
- * as the pipeline places it.
- */
 export function lowestPoint(model: Model): number {
   let lowest = Infinity;
   model.forms?.still();

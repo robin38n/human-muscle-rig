@@ -1,5 +1,3 @@
-"""A sleeve that goes round what it is given, and holds in a system what would lift off."""
-
 import numpy as np
 
 from pipeline import meshops
@@ -7,7 +5,7 @@ from pipeline.tissue import equilibrium, wrap
 
 from .test_tissue_equilibrium import MU, box, soft
 
-HALF = 0.006  # metres, half the width of a bar thin enough to bow out when it is shortened by a tenth
+HALF = 0.006
 
 
 def _in_a_sleeve():
@@ -19,7 +17,7 @@ def test_a_sleeve_lies_outside_of_all_it_goes_round_and_looks_inwards():
     V, _, (W, G, rim) = _in_a_sleeve()
     V = V[(V[:, 1] > 0.01) & (V[:, 1] < 0.09)]
     rows = W.reshape(-1, wrap.ROUND, 3)
-    for row in rows:  # every corner of the bar lies inside every side of each row
+    for row in rows:
         a, b = row[:, [0, 2]], np.roll(row[:, [0, 2]], -1, axis=0)
         normal = np.stack([b[:, 1] - a[:, 1], a[:, 0] - b[:, 0]], 1)
         normal *= np.sign((normal * a).sum(1))[:, None] / np.linalg.norm(normal, axis=1)[:, None]
@@ -34,15 +32,14 @@ def test_a_sleeve_held_along_an_edge_is_held_once_a_row_where_the_bone_is_neares
     _, _, (W, _, _) = _in_a_sleeve()
     held = wrap.edge(np.linalg.norm(W[:, [0, 2]] - [0.02, 0.02], axis=1))
     assert (held.reshape(-1, wrap.ROUND).sum(1) == 1).all()
-    assert (W[held][:, [0, 2]] > HALF).all()  # the corner of the bar on that side
+    assert (W[held][:, [0, 2]] > HALF).all()
 
 
 def test_a_sleeve_holds_back_a_bar_that_its_ends_push_out():
-    """The bar's ends come together by a tenth of its length: by itself it bows out, in the sleeve far less."""
     bowed = []
     for held in (False, True):
         V, F, (W, G, rim) = _in_a_sleeve()
-        V = V + 0.0004 * np.sin(np.pi * V[:, 1:2] / 0.1) * [1, 0, 0]  # so that it knows which way
+        V = V + 0.0004 * np.sin(np.pi * V[:, 1:2] / 0.1) * [1, 0, 0]
         bar = soft("bar", V, F, 0.006)
         low, high = V[:, 1] < 0.001, V[:, 1] > 0.099
         bar.bound = np.where(low, 0, np.where(high, 1, -1))

@@ -28,19 +28,17 @@ BORDER_STRENGTH = 0.55
 @dataclass
 class Layer:
     name: str
-    V: np.ndarray  # (n, 3) float32 rest positions
-    N: np.ndarray  # (n, 3) float32 normals
-    UV: np.ndarray  # (n, 2) float32: u selects the palette cell, v the shade
-    joints: np.ndarray  # (n, 4) uint16
-    weights: np.ndarray  # (n, 4) float32
-    F: np.ndarray  # (m, 3) uint32
-    cell: np.ndarray  # (n,) uint16 palette cell of each vertex
-    occlusion: np.ndarray  # (n,) float32
-    # what is added to position and normal before the skinning (n, k, 6) float32, a pose taking so much of each of the
-    # k shapes as `drive` says; None on both where the layer has none
+    V: np.ndarray
+    N: np.ndarray
+    UV: np.ndarray
+    joints: np.ndarray
+    weights: np.ndarray
+    F: np.ndarray
+    cell: np.ndarray
+    occlusion: np.ndarray
     shapes: np.ndarray | None = None
     drive: forms.Forms | None = None
-    limb: np.ndarray | None = None  # (n,) uint8 the limb a vertex is held apart with in the files (forms.limbs)
+    limb: np.ndarray | None = None
 
 
 @dataclass
@@ -58,9 +56,8 @@ class Model:
     layers: dict = field(default_factory=dict)
     instances: list = field(default_factory=list)
     outside: dict = field(default_factory=dict)
-    # {structure: (joints, weights) of its right side before what the tissue says of it}, of those it says something of
     plain: dict = field(default_factory=dict)
-    shapes: forms.Forms | None = None  # of a model without a surface that has them: those its clips still drive
+    shapes: forms.Forms | None = None
 
     @property
     def triangles(self):
@@ -68,7 +65,6 @@ class Model:
 
 
 def shapes_of(m):
-    """The shapes (forms.Forms) that the layers of a model have between them, None for none."""
     if m.shapes:
         return m.shapes
     found = {form.id: form for layer in m.layers.values() if layer.drive for form in layer.drive.forms}
@@ -76,8 +72,6 @@ def shapes_of(m):
 
 
 def untouched(m):
-    """The model as it is without what the tissue says of it (forms.py): the tissue is worked out from it, and what came
-    of that must not change where it begins."""
     if not m.plain:
         return m
     meshes, layers = lattice.load_meshes(), {name: replace(layer) for name, layer in m.layers.items()}
@@ -337,7 +331,6 @@ def _weights(structures, meshes, skeleton, log):
 
 
 def _moved(fitted, piece):
-    """The shapes (n, k, 6) of a piece's vertices: nothing where the tissue says nothing of it."""
     if piece.structure.id not in fitted.rest:
         return np.zeros((len(piece.V), len(fitted.forms.names), 6), np.float32)
     return fitted.shapes(piece.structure.id, piece.instance.side, piece.V.astype(np.float64), piece.F)
@@ -349,7 +342,6 @@ def _assemble(log):
         shaded = pool.submit(_shaded, log)
         weights, lighter = _weights(structures, meshes, skeleton, log)
         ao, line = shaded.result()
-    # what the tissue worked out before says of some of them (ADR 64): their surface at rest, weights and shapes
     fitted = forms.load(skeleton, meshes, log)
     plain = {sid: weights[sid, meshes[sid][0][0]] for sid in fitted.rest}
     weights |= {(sid, meshes[sid][0][0]): own for sid, own in fitted.weights.items()}

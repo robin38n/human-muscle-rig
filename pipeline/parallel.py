@@ -113,7 +113,16 @@ def imap(fn, items, setup=None, args=()):
         yield from pool.imap(fn, items)
 
 
-_thread = threading.local()  # .busy: whether this thread is one of `threads`; .pool: those it keeps (`pooled`)
+_thread = threading.local()
+
+
+class _Helpers(ThreadPoolExecutor):
+    def submit(self, work, /, *given, **named):
+        return super().submit(cost.helping(work), *given, **named)
+
+
+def beside(count):
+    return _Helpers(count, initializer=trace.heirs())
 
 
 def threads(count=None):
@@ -132,8 +141,6 @@ def cores():
 
 @contextmanager
 def pooled():
-    """While the block runs, every `tmap` of this thread takes the same threads: where thousands of short steps follow
-    one another, starting new ones took a tenth of the time. All of it is recorded for the recordings open now."""
     if cores() == 1 or getattr(_thread, "pool", None):
         yield
         return

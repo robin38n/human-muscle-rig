@@ -1,12 +1,3 @@
-"""What two bones closed on goes out of them again as they part (ADR 64).
-
-Where two bones that move against each other all but meet, or lie in each other, nothing is asked to keep clear of their
-faces (`region.Region.shut`), and flesh between them comes to lie in one of them. When the bones have parted the contact
-cannot hold it there: it keeps apart what is apart, and presses a point that lies inside further in. So the places on
-the faces of such flesh are drawn out first, each to a plane before the nearest place at which the bone lies open, until
-nothing passes through it any more and the contact takes over.
-"""
-
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -16,31 +7,26 @@ from scipy.spatial import cKDTree
 from .. import meshops
 from . import measure, touch
 
-SIDE, COARSE = 8, 3  # parts that each side of a face is cut into for the places that are drawn, and to find their way
-CLEAR = 0.0003  # metres before the bone to which they are drawn: there the contact begins
-STEP = 0.001  # metres that they are drawn on by at most before the planes are looked for anew
-ROOM = 0.004  # metres round the open faces within which a place is looked at
-THROUGH = 0.008  # metres that the way out through a bone may be long
-ASIDE = 0.01  # metres within which the faces of a body go out of a bone on the same way
-STAYS = 0.001  # metres by which a place has to lie nearer to a face that is still closed to stay there
-CELL = 0.006  # metres, of the grid by which faces near them are found
-# metres round the closed faces of a bone within which what passes through it belongs to the joint: flesh that is fixed
-# beside a joint reaches into it, and its faces are longer than that
+SIDE, COARSE = 8, 3
+CLEAR = 0.0003
+STEP = 0.001
+ROOM = 0.004
+THROUGH = 0.008
+ASIDE = 0.01
+STAYS = 0.001
+CELL = 0.006
 RIM = 0.003
 
 
 @dataclass
 class Out:
-    """Places on faces of soft bodies, each on its way out of a bone."""
-
-    pairs: np.ndarray  # (n, 4) the corners of the face, and a point of the bone
-    shares: np.ndarray  # (n, 4) of the corners in the place; -1 for the bone
-    ways: np.ndarray  # (n, 3) out of the bone
-    levels: np.ndarray  # (n,) metres along that way from which on nothing draws any more
-    firm: np.ndarray  # N/m
+    pairs: np.ndarray
+    shares: np.ndarray
+    ways: np.ndarray
+    levels: np.ndarray
+    firm: np.ndarray
 
     def pressed(self, P, stiffness=True):
-        """(energy, forces (n, 4, 3), stiffness (n, 12, 12)) with the points at P: a spring that never pushes back."""
         at = np.einsum("nk,nki->ni", self.shares[:, :3], P[self.pairs[:, :3]])
         short = np.maximum(self.levels - np.einsum("ni,ni->n", at, self.ways), 0.0)
         pull = self.shares[:, :, None] * self.ways[:, None]
@@ -52,19 +38,13 @@ class Out:
         return 0.5 * float((self.firm * short**2).sum()), g, H
 
     def part(self, goes, number):
-        """Those with a corner that `goes` (p,), by the new `number` (p,) of each point."""
         own = goes[self.pairs].any(1)
         its = {k: getattr(self, k)[own] for k in ("shares", "ways", "levels", "firm")}
         return replace(self, pairs=np.ascontiguousarray(number[self.pairs[own]]), **its) if own.any() else None
 
 
 def places(on, P, late, closed, stress, by=(), found=None):
-    """The places to be drawn out (Out) of the bones' faces `late` (f,), which are left out of the contact though no
-    other bone lies over them any more, with the points at P; None for none. What is nearer by STAYS to a face that is
-    still `closed` (f,) stays where it is. `stress`: Pa, of the contact where it begins to press. `by`: [(points,
-    number of a bone)] of flesh that is let go past a bone: it is drawn out through every face that is not closed.
-    `found`: what passes through a bone (measure.crossings), including grazes between two of the places on an edge."""
-    soft, body, asked = on.rigid[on.faces[:, 0]] == 0, on.body[on.faces[:, 0]], []  # (bone, flesh, where it gets out)
+    soft, body, asked = on.rigid[on.faces[:, 0]] == 0, on.body[on.faces[:, 0]], []
     if late.any():
         lowest, highest, _ = touch._boxes(P, P, on.faces)
         some = touch.around(lowest[late] - ROOM, highest[late] + ROOM, lowest, highest, CELL)
@@ -80,7 +60,7 @@ def places(on, P, late, closed, stress, by=(), found=None):
     for b, own, open_, released in asked:
         for m in np.unique(body[own]):
             gates = open_
-            if on.inside and not released:  # flesh let by a bone may still use all its open faces
+            if on.inside and not released:
                 gates = open_ & (on.bare | on.inside.get(m, False))
             pair = on, P, own & (body == m), body == m, body == b, gates, closed & (body == b), stress
             one = _drawn(*pair, extra=missed.get((m, b), ()))
@@ -92,8 +72,6 @@ def places(on, P, late, closed, stress, by=(), found=None):
 
 
 def _crossed(P, edges, corners):
-    """Share along each edge at which it crosses its face and the sign of the crossing (positive on leaving).
-    measure.crossings has excluded parallel edges."""
     p, q = np.moveaxis(P[edges], 1, 0)
     a, b, c = np.moveaxis(P[corners], 1, 0)
     normal = np.cross(b - a, c - a)
@@ -102,8 +80,6 @@ def _crossed(P, edges, corners):
 
 
 def _missed(on, P, found):
-    """{(flesh, bone): [(edge, share along it)]} in the middle of each stretch inside a bone between samples of
-    `_spread`. Both faces beside the edge may already be drawn elsewhere, as on the triceps over the humerus."""
     edges, faces = found.T
     corners = on.faces[faces]
     take = (on.rigid[on.edges[edges, 0]] == 0) & (on.rigid[corners[:, 0]] > 0)
@@ -114,7 +90,6 @@ def _missed(on, P, found):
     at, sense = _crossed(P, on.edges[edges], corners)
     order = np.lexsort((at, bone, edges))
     i, j = order[:-1], order[1:]
-    # Pair an entry with its next exit, also where an edge passes through the same bone twice.
     inside = (edges[i] == edges[j]) & (bone[i] == bone[j]) & (sense[i] < 0) & (sense[j] > 0)
     between = (at[i] < at[j]) & (np.floor(SIDE * at[i]) + 1 >= SIDE * at[j])
     out = {}
@@ -126,9 +101,6 @@ def _missed(on, P, found):
 
 
 def within(on, P, found, late):
-    """{body: (f,) which faces of bone lie inside this body} among `late` (f,): beside those that the flesh passes
-    through by the crossings `found` (measure.crossings), and on from there. The contact knows no side: met from
-    within, such a face would hold the flesh in the bone."""
     out, body = {}, on.body[on.faces[:, 0]]
     ours, theirs = on.edges[found[:, 0]], on.faces[found[:, 1]]
     hard = on.rigid[ours[:, 0]] > 0
@@ -149,9 +121,6 @@ def within(on, P, found, late):
 
 
 def _grazed(on, P, found, own, bone):
-    """(faces, shares (n, 3) of their corners) of the places on the faces `own` (f,) half way between those at which an
-    edge of them goes into the `bone` (f,) and out again, or edges of the bone go through one. A rim that only grazes
-    another has none of the places in it that are spread over a face, and stayed caught by its edges alone."""
     faces, shares = [], []
     ours, theirs = on.edges[found[:, 0]], on.faces[found[:, 1]]
     for e in np.unique(found[bone[found[:, 1]], 0]):
@@ -177,9 +146,6 @@ def _grazed(on, P, found, own, bone):
 
 
 def _drawn(on, P, own, flesh, bone, open_, shut, stress, found=(), extra=()):
-    """What an Out holds of the faces `own` (f,) of one body of `flesh` (f,) that lie in a `bone` (f,), on their way
-    through those of its faces that are `open_` (f,), None for none. `extra`: samples between the regular ones.
-    `found`: only of the places by its crossings, as a last resort."""
     if len(found):
         grazed = _grazed(on, P, found, own, bone)
         own = own & np.isin(np.arange(len(own)), grazed[0])
@@ -197,10 +163,9 @@ def _drawn(on, P, own, flesh, bone, open_, shut, stress, found=(), extra=()):
     regular = len(face)
     shares = np.tile(shares, (len(own), 1))
     if len(found):
-        there = np.isin(grazed[0], own)  # each stands for its whole face, as no other place does
+        there = np.isin(grazed[0], own)
         face, shares, count = np.searchsorted(own, grazed[0][there]), grazed[1][there], 1
     elif extra:
-        # Share the same area among all the samples, including the ones on missed edges of this face.
         triangles, faces, weights = on.faces[own], [face], [shares]
         for (u, v), t in extra:
             beside = np.flatnonzero((triangles == u).any(1) & (triangles == v).any(1))
@@ -212,7 +177,6 @@ def _drawn(on, P, own, flesh, bone, open_, shut, stress, found=(), extra=()):
     ways, far, of = _back(corners, body, gates)[face], np.full(len(Q), np.inf), np.zeros(len(Q), np.intp)
     if len(some := np.flatnonzero(ways.any(1))):
         far[some], of[some] = _leaves(Q[some], ways[some], gates, body)
-    # what lies in the bone without such a way goes to the nearest place at which it is open, if not against the others
     lost, middle = np.flatnonzero(np.isinf(far) & ((Q > lowest) & (Q < highest)).all(1)), gates.mean(1)
     if len(lost):
         reach = ROOM + float(np.linalg.norm(gates - middle[:, None], axis=2).max())
@@ -229,7 +193,6 @@ def _drawn(on, P, own, flesh, bone, open_, shut, stress, found=(), extra=()):
     due = np.flatnonzero(np.isfinite(far))
     if len(shut) and len(due):
         due = due[_nearest(Q[due], P, on.faces[shut])[0] + STAYS >= far[due]]
-    # Where no regular place is drawn, keep _grazed: its places stand for their whole faces.
     if not len(due) or (extra and due[0] >= regular):
         return None
     levels = np.einsum("ni,ni->n", Q[due], ways[due]) + np.minimum(far[due] + CLEAR, STEP)
@@ -240,16 +203,11 @@ def _drawn(on, P, own, flesh, bone, open_, shut, stress, found=(), extra=()):
 
 
 def _spread(side):
-    """(n, 3) shares of a face's corners in places spread evenly over it, its sides cut into so many parts."""
     i, j = np.array([(i, j) for i in range(side + 1) for j in range(side + 1 - i)]).T
     return np.stack([side - i - j, i, j], axis=1) / side
 
 
 def _back(corners, body, gates):
-    """(n, 3) the way on which each of the faces `corners` (n, 3, 3) of a `body` (m, 3, 3) goes out of a bone that is
-    open at the `gates` (k, 3, 3): back into its own flesh, as the others round it do; 0 where none of them has to.
-    Over a thin rim the nearest way out leads half of a face to one side and half to the other, and it stayed caught.
-    So those that lie together all go to the side from which most of them have the shorter way."""
     flat = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
     size, middle, shares = np.linalg.norm(flat, axis=1), corners.mean(1), _spread(COARSE)
     back = -flat / np.maximum(size, 1e-300)[:, None]
@@ -269,9 +227,6 @@ def _back(corners, body, gates):
 
 
 def _leaves(Q, ways, gates, body):
-    """(metres (n,) along its way (n, 3) after which each point of Q is out of the bone, inf for none within THROUGH;
-    by which of the `gates` (k, 3, 3)). Only a bone that lies in the `body` (m, 3, 3) of the points counts, not one
-    that the way comes to when it has left that."""
     t, out, which = _along(Q, ways, gates)
     own, leaves, _ = _along(Q, ways, body)
     ends = np.where(leaves & (own > -1e-6), own, np.inf).min(1, keepdims=True)
@@ -282,8 +237,6 @@ def _leaves(Q, ways, gates, body):
 
 
 def _along(Q, ways, T, around=32):
-    """(metres (n, k) along its way (n, 3) at which each point of Q passes through the faces T nearest to it, NaN for a
-    miss; whether it goes out of a body there; which they are)."""
     k = min(around, len(T))
     which = cKDTree(T.mean(1)).query(Q + ways * THROUGH / 2, k=k)[1].reshape(len(Q), k)
     a, b, c = np.moveaxis(T[which], 2, 0)
@@ -298,12 +251,8 @@ def _along(Q, ways, T, around=32):
 
 
 def at_joints(on, P, found, gives=None, parted=None, tight=None):
-    """(n,) which of the crossings `found` (measure.crossings) are of flesh with a bone where there is no room for it:
-    within RIM of the bone's closed faces, those that are `bare`, or of those (f,) near which another bone leaves too
-    little (region.WIDER): the `parted` ones, and for flesh that `gives` (p,) the `tight` ones as well."""
     ours, theirs = on.edges[found[:, 0]], on.faces[found[:, 1]]
     edge = on.rigid[ours[:, 0]] > 0
-    # An intersection can be a whole face away from its centre. crossings has excluded parallel edges.
     p, q = P[ours[:, 0]], P[ours[:, 1]]
     a, b, c = (P[theirs[:, i]] for i in range(3))
     normal = np.cross(b - a, c - a)
@@ -318,7 +267,6 @@ def at_joints(on, P, found, gives=None, parted=None, tight=None):
         for faces, some in ((shuts, bones == b), (tight, (bones == b) & soft)):
             shut = on.faces[faces & (on.body[on.faces[:, 0]] == b)] if some.any() else ()
             if len(shut):
-                # Bound each triangle by a ball, then measure to the triangle itself.
                 T = P[shut]
                 middle = T.mean(1)
                 radius = np.linalg.norm(T - middle[:, None], axis=2).max(1)
@@ -332,8 +280,6 @@ def at_joints(on, P, found, gives=None, parted=None, tight=None):
 
 
 def _nearest(Q, P, faces, around=12):
-    """(metres, place, which) of the `faces` is nearest to each of the points Q, asked of those with the nearest
-    middles."""
     T, k = P[faces], min(around, len(faces))
     which = cKDTree(T.mean(1)).query(Q, k=k)[1].reshape(len(Q), k)
     to = meshops.on_triangles(np.repeat(Q, k, axis=0), T[which.ravel()]).reshape(len(Q), k, 3)

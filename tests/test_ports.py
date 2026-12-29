@@ -161,7 +161,6 @@ def test_every_clip_has_a_value_for_each_frame():
 
 
 def surface_layers(surfaces, gltf, accessor):
-    """The points before the copies made for patches. A limb can have its own units and bind."""
     for part, primitive, bind in primitives(gltf, accessor):
         n = surfaces["vertices"][part]
         attrs = primitive["attributes"]
@@ -173,7 +172,6 @@ def check_skin(layer, joints, weights, attr):
     expected = layer.weights
     if attr.get("normalized"):
         assert attr["componentType"] == 5123
-        # Whole units plus the largest fractions, keeping the sum exactly one.
         scaled = expected.astype(float) * 65535
         units = np.floor(scaled)
         order = np.argsort(units - scaled, axis=1)
@@ -188,8 +186,6 @@ def check_skin(layer, joints, weights, attr):
 
 
 def taken(name, meta, surfaces, parts):
-    """The surface points of an anchor, or of the floor rule, as docs/integration/testing-a-port.md takes them: from
-    the GLB and the metadata alone."""
     index = {j["name"]: k for k, j in enumerate(meta["joints"])}
     anchor = meta["anchors"].get(name)
     out = []
@@ -239,7 +235,7 @@ def test_the_surface_rule_takes_from_the_glb_the_points_the_pipeline_rests_with(
         P = taken(name, meta, surfaces, parts)
         anchor = motion.anchors.get(name)
         picks = []
-        for part, layer in drawn.layers.items():  # as placing.floor_offset and anchors.Anchor.surface take them
+        for part, layer in drawn.layers.items():
             pick = floor[part] if anchor is None else anchors.bound_to(layer, anchor.region)
             if anchor is not None and anchor.within:
                 point = m.skeleton.positions[anchor.joint] + np.asarray(anchor.offset, float)

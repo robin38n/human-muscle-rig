@@ -451,15 +451,11 @@ BLOCK = 8
 
 
 def skinned(layer, matrices, points=slice(None)):
-    """Positions of a layer's points, or some of them, for skin matrices (J, 4, 4), with its shapes (forms.py)."""
     return skin(forms.moved(layer, matrices, points), layer.joints[points], layer.weights[points], matrices)
 
 
 class Skinned:
-    """Vertices that move with joints of a skeleton (`joints` and `weights`, (n, k) each), set up to be posed in many
-    frames: as one sparse product, their weighted rest positions times the stacked skin matrices."""
-
-    shaped = ()  # [(forms.Forms, [(the points a shape moves, its moves as `blend`)])], for a surface with shapes
+    shaped = ()
 
     def __init__(self, skeleton, V, joints, weights):
         assert joints.max(initial=0) < len(skeleton.names), "a point hangs on a joint the skeleton lacks"
@@ -475,14 +471,13 @@ class Skinned:
         return next(self.each(matrices[None]))
 
     def each(self, stack):
-        """Positions (n, 3) in each frame of skin matrices (F, J, 4, 4), one after the other."""
-        from . import native  # here, not above: a model would be made anew with what is compiled for the checks
+        from . import native
 
         blend, start = self.blend, 0
         compiled = native.posed() if blend.indices.dtype == np.int32 and not self.shaped else None
         while start < len(stack):
             count = min(BLOCK, len(stack) - start)
-            if compiled and count < BLOCK:  # compiled for whole blocks and for single frames
+            if compiled and count < BLOCK:
                 count = 1
             block = stack[start : start + count]
             matrices = block[:, :, :3].transpose(1, 3, 0, 2).reshape(-1, 3 * count)
@@ -522,14 +517,12 @@ class Surface(Skinned):
             for la, start in zip(layers, starts)
             if la.shapes is not None
         ]
-        # column by column, as the faces are read; the same in every frame, which who looks at many can go by (gpu.py)
         self.faces = np.asfortranarray(np.concatenate([la.F.astype(np.int64) + s for la, s in zip(layers, starts)]))
         self.faces.flags.writeable = False
         self._bound = {}
         self._lock = threading.Lock()
 
     def _moves(self, moves, start):
-        """(the points from `start` on that a shape moves, its moves (n, 3) weighted as `blend` holds positions)."""
         own = np.flatnonzero(np.abs(moves).max(axis=1) > 0)
         rows = start + own
         joints, values = self.joints[rows], self.weights[rows][:, :, None] * moves[own][:, None, :]
@@ -537,7 +530,7 @@ class Surface(Skinned):
         ends = np.arange(len(own) + 1) * 3 * joints.shape[1]
         return rows, sparse.csr_matrix((values.ravel(), columns.ravel(), ends), shape=(len(own), self.blend.shape[1]))
 
-    def __getstate__(self):  # for a worker process: a lock stays where it is
+    def __getstate__(self):
         return {name: value for name, value in vars(self).items() if name != "_lock"}
 
     def __setstate__(self, state):

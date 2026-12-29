@@ -404,7 +404,6 @@ def _limits(motion):
 
 
 def _floor(m, drawn):
-    """Keep the count of every third vertex across the cuts that put a limb in its own part."""
     step, count, runs = placing.FLOOR_STEP, 0, {}
     face = [i.cell for i in pack.of_face(m.instances)] if drawn else []
     for name, layer in (drawn or m).layers.items():

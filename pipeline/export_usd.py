@@ -28,7 +28,6 @@ def timeline(clips, rest_frame=True):
 
 
 def frames_needed(clip):
-    """The frames that need a key on some joint (reduce.py), always including the ends of the clip."""
     keys = set(reduce.translation_keys(clip["root_translation"]))
     for j in range(clip["rotations"].shape[1]):
         keys.update(reduce.rotation_keys(clip["rotations"][:, j]))
@@ -65,7 +64,6 @@ def _repack(source, target):
 
 
 def _blend_shapes(stage, binding, prim, layer, surface):
-    """The shapes of a part (forms.py) as blend shapes, each with the points that it moves alone."""
     targets = []
     for k, name in enumerate(layer.drive.names):
         moves = surface.shapes[:, k]
@@ -80,9 +78,6 @@ def _blend_shapes(stage, binding, prim, layer, surface):
 
 
 def write(path, m, clips, info, rest_frame=True, animated=True):
-    """Write a USDZ. With `rest_frame=False` the single clip starts at time 0 (clip-only files); with `animated=False`
-    the file has no animation, so no clip can change its bytes (`clips` is not read, pass none) and a player sets the
-    joints itself."""
     m = pack.scaled(m)
     sk = m.skeleton
     work = tempfile.mkdtemp(prefix="usd-")

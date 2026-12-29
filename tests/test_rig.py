@@ -19,7 +19,6 @@ def test_ball_finds_the_centre_of_a_rounded_bone_end():
 
 
 def _spool(wider=0.0, turns=2 * np.pi):
-    """A spool along x, 28 mm long, 8 mm thick in the middle and 13 at its rims, or a shell round part of it."""
     x, a = np.linspace(-0.014, 0.014, 15), np.linspace(0, turns, 49)
     r = 0.008 + 0.005 * (x / 0.014) ** 2 + wider
     V = np.stack([np.repeat(x, len(a)), np.outer(r, np.cos(a)).ravel(), np.outer(r, np.sin(a)).ravel()], axis=1)
@@ -41,7 +40,6 @@ def test_a_spool_needs_enough_facing_points():
 
 
 def test_the_ulna_rolls_round_the_humerus_and_does_not_sink_into_it():
-    """About the centre of a sphere through the end of the humerus it did, by 7 mm at 90 degrees and 8 at 120."""
     if not (BUILD / "meshes.npz").exists():
         pytest.skip("build the geometry first")
     skeleton, structures = rig.build(), {s.id: s for s in catalog.load()}
@@ -62,7 +60,6 @@ def test_the_ulna_rolls_round_the_humerus_and_does_not_sink_into_it():
         deep = depth(elbow, axis, degrees)
         assert deep < 0.0015, f"{deep * 1e3:.1f} mm at {degrees} degrees"
 
-    # At full flexion the ulna still meets the humerus. Compare the same vertices with the former pivot.
     end = limits.spans(skeleton)["forearm"]["flexion"]["limit"][1]
     joint = next(j for j in tables.read(RIG / "joints.yaml")["joints"] if j["name"] == "forearm")
     sphere = rig._ball(V, W)

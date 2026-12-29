@@ -1,9 +1,3 @@
-// How long the viewer takes for a frame of a clip on the page of a phone: median, 95th percentile and frames a second, of
-// each clip. A frame counts from the pose asked for until the graphics chip has drawn it (a pixel is read back), so the
-// screen's own rate does not hide what is left. The slower of two graphics chips is taken where there are two, and the
-// processor is slowed.
-// Usage: node tools/viewer-speed.mjs [--clips squat,chin_up] [--frames 120] [--slower 4] [--desktop] [--body female]
-// Written to build/speed.json. Nothing else should run on the machine meanwhile.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -20,7 +14,7 @@ const { values } = parseArgs({
     body: { type: "string", default: "male" },
   },
 });
-const GOAL = 33.3; // milliseconds, 30 frames a second
+const GOAL = 33.3;
 
 if (!process.env.VIEWER_BUILT) ensureBuilt();
 const { server, port } = await startServer(0, join(root, "viewer", "dist"));
@@ -60,7 +54,7 @@ const measured = await page.evaluate(
         await window.hmr.setPose({ clip, time: (Math.max(k, 0) / frames) * lengths[clip] });
         window.hmr.render();
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-        if (k >= 0) took.push(performance.now() - begin); // the first ones make shaders and buffers
+        if (k >= 0) took.push(performance.now() - begin);
       }
       out[clip] = took;
     }

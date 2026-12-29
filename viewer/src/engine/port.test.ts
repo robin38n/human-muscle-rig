@@ -36,18 +36,16 @@ function vertices(data: Buffer) {
     const a = gltf.accessors[index];
     const view = gltf.bufferViews[a.bufferView];
     const type = types[a.componentType];
-    const start = 28 + length + (view.byteOffset ?? 0) + (a.byteOffset ?? 0); // in the binary chunk
+    const start = 28 + length + (view.byteOffset ?? 0) + (a.byteOffset ?? 0);
     const width = a.type === "MAT4" ? 16 : a.type === "VEC3" ? 3 : 4;
     const size = a.count * width * type.BYTES_PER_ELEMENT;
     const values = new type(new Uint8Array(data.subarray(start, start + size)).buffer);
     return a.normalized ? Float64Array.from(values, (v) => v / (a.componentType === 5123 ? 65535 : 255)) : values;
   };
   type Primitive = { attributes: Record<string, number>; extras: { layer: string } };
-  // the layers in one mesh, then each part with shapes in its own
   const meshes: { name: string; primitives: Primitive[] }[] = gltf.meshes;
   return meshes.flatMap((mesh, i) => {
     const node = gltf.nodes.find((n: { mesh?: number }) => n.mesh === i);
-    // At rest the joint translation cancels that of its inverse bind.
     const inverse = accessor(gltf.skins[node.skin].inverseBindMatrices);
     const bind = new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().fromArray(inverse));
     return mesh.primitives.map(({ attributes, extras }) => {

@@ -1,5 +1,3 @@
-"""What lies between neighbours: it closes what parts, and lets them glide."""
-
 import numpy as np
 import pytest
 
@@ -12,7 +10,6 @@ GAP = 0.001
 
 @pytest.fixture
 def pair():
-    """A flat muscle over a wide plate of bone, a millimetre off it: (System, its Areolar)."""
     V, F = box([0.001, 0.001, GAP], [0.079, 0.021, 0.009], (12, 3, 1))
     ends = lambda X: np.where((X[:, 0] < 0.012) | (X[:, 0] > 0.068), 0, -1)  # noqa: E731
     muscle = soft("muscle", V, F, 0.008, ends)
@@ -24,7 +21,6 @@ def pair():
 
 
 def _off(system, way):
-    """The points with the plate moved, and the Pull there."""
     P = system.points(system.X, moved((0, 0, 0), way)(1.0))
     system.areolar.look(P)
     return P, system.areolar.glide(P)
@@ -33,14 +29,13 @@ def _off(system, way):
 def test_a_neighbour_that_parts_is_drawn_by_the_pressure_over_the_surface_that_faced_it(pair):
     system, between = pair
     P, pull = _off(system, (0, 0, 0))
-    assert pull.pressed(P)[0] == 0 and not pull.pressed(P)[1].any()  # nothing at rest
+    assert pull.pressed(P)[0] == 0 and not pull.pressed(P)[1].any()
     assert (system.rest[between.points, 2] == GAP).all()
-    for part in (0.003, 0.007):  # and no more where the gap is wider
+    for part in (0.003, 0.007):
         P, pull = _off(system, (0, 0, -part))
         _, g, _ = pull.pressed(P)
-        # its corners look aside too much to count wholly
         assert -g[:, 0].sum(0) == pytest.approx([0, 0, -areolar.PULL * 0.078 * 0.020], rel=0.02, abs=1e-9)
-        assert not g[:, 1:].any()  # the neighbour feels nothing of it but what is on its own surface
+        assert not g[:, 1:].any()
     P, pull = _off(system, (0, 0, -areolar.FAR - 0.001))
     assert not len(pull.pairs)
 
@@ -51,17 +46,17 @@ def test_nothing_holds_neighbours_against_gliding(pair):
     energy = pull.pressed(P)[0]
     for way in ((0.013, 0.007, -0.004), (-0.021, 0.0, -0.004)):
         Q = system.points(system.X, moved((0, 0, 0), way)(1.0))
-        its = system.areolar.glide(Q)  # it finds the nearest place face by face from the last one
+        its = system.areolar.glide(Q)
         assert its.pressed(Q)[0] == pytest.approx(energy, rel=1e-9)
         assert np.abs(its.pressed(Q)[1][:, 0, :2]).max() < 1e-9 * areolar.PULL
-        assert np.abs(its.faces - pull.faces).max() > 0.004  # by now another face
+        assert np.abs(its.faces - pull.faces).max() > 0.004
 
 
 def test_each_pull_glides_as_far_as_when_every_point_is_checked_on_every_stride(pair, monkeypatch):
     system, between = pair
     P, _ = _off(system, (0, 0, -0.004))
     which, face, _ = between.pulls
-    P[between.points[which], 0] += 0.009 * (np.arange(len(face)) % 4)  # some stay, some cross several faces
+    P[between.points[which], 0] += 0.009 * (np.arange(len(face)) % 4)
     start = face.copy()
     together = between.glide(P)
     end = face.copy()
@@ -79,7 +74,7 @@ def test_each_pull_glides_as_far_as_when_every_point_is_checked_on_every_stride(
 def test_what_draws_neighbours_together_has_the_forces_and_the_stiffness_that_its_energy_asks_for(pair):
     system, _ = pair
     rng = np.random.default_rng(2)
-    P, pull = _off(system, (0, 0, -0.0006))  # over which it is still coming in
+    P, pull = _off(system, (0, 0, -0.0006))
     P = P + rng.normal(size=P.shape) * 1e-4
     D, h = rng.normal(size=P.shape) * 1e-4, 1e-3
     along = lambda P: np.einsum("mj,mj->", pull.pressed(P, False)[1][:, 0], D[pull.pairs[:, 0]])  # noqa: E731
@@ -110,4 +105,4 @@ def test_a_slack_muscle_follows_the_bone_that_it_lay_on(pair):
         middle = np.flatnonzero((np.abs(system.rest[:, 0] - 0.04) < 0.01) & (system.rest[:, 2] == GAP))
         gap[own is None] = (P[middle, 2] + 0.004).mean()
     assert gap[True] == pytest.approx(GAP + 0.004, abs=2e-4) and gap[False] < 0.6 * gap[True]
-    assert system.reactions(x, path(1.0))["held"][0][2] < -0.1  # its ends are held against that
+    assert system.reactions(x, path(1.0))["held"][0][2] < -0.1

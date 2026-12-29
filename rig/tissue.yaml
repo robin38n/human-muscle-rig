@@ -1,53 +1,6 @@
-# What the regional muscle mechanics (ADR 64, pipeline/tissue) are told of the figure.
-#
-# `ends`: the bones and tendons each muscle or tendon is fixed to. They are chosen by hand among those the structure lies
-# on in the model (pipeline/stretch.py measures the same contact), so a bone a muscle only passes over is not named: the
-# femur under semimembranosus, the humerus under biceps. How far an end reaches comes from the model's surfaces alone, not
-# from a measured footprint. Two things correct that where the field of the fibres would have no direction otherwise
-# (specification 2.2), both set by judgement:
-#   tip    a muscle that ends in another's tendon is joined to it only within so many metres of the last place they touch
-#   upto   one that lies along the bone it comes from is fixed to it up to this share of the way to its other end, and
-#          slides on it beyond
-# And some are known:
-#   short    how many metres before the bones of the next segment an origin on the shaft stops
-#   below    how many metres below the epicondyle of a long bone, its outermost place there, an origin goes at most
-#   heights  the metres above the middle of a joint between which an end lies on a bone, or on a muscle it hangs on
-#   sheet    a muscle that comes from a bone by a sheet of tendon is fixed to it also where it lies so many metres off;
-#            that it does is known, how far off is judgement
-#   whole    the bones that a muscle is fixed to wherever it lies on them. On others only what stays as far from its other
-#            end as a fibre can bear over all poses counts (region.SHORTEST, LONGEST)
-# Those of
-# the medial head of the triceps and of brachialis end 2.5 cm above the elbow, and of the ridge above the lateral
-# epicondyle brachioradialis has the upper two thirds and extensor carpi radialis longus the lower one (Gray, Anatomy of
-# the Human Body, 1918), which is that far on this figure; all of them lie on the bone down to the joint here. Fixed down
-# to it they wrapped round the bent elbow: at 90 degrees biceps and brachialis passed 25 and 15 mm from its axis, where 47
-# and 26 were measured (Murray 2002, Journal of Biomechanics 35: 19-26, ten arms), now 47 and 33. Plantaris comes from
-# the femur above the condyle and slides over this.
-# Beside the joint of the elbow its ligaments have the bone, from 5.6 mm below the outer epicondyle and 8.5 below the inner
-# one (Bernholt 2020, Orthopaedic Journal of Sports Medicine 8 (10); Frangiamore 2018, American Journal of Sports Medicine
-# 46: 687-694; ten elbows each), and of the muscles of the forearm only extensor carpi radialis brevis goes further down.
-# Here they lie on the bone to 12 and 19 mm below: fixed there they ran on along the humerus past the bent elbow and turned
-# into the forearm in a sharp corner. Flexor and extensor carpi ulnaris come from the back edge of the ulna too, by a
-# sheet that they share, the flexor from its upper two thirds (Gray). Free of it, as the model has it 12 mm off, the
-# flexor hung 28 mm behind the ulna with the elbow at 120 degrees.
-# Extensor digitorum hangs on the tendon that it shares with extensor carpi radialis brevis and on the septum between the
-# two (Gray). By itself it lies here on the back of the epicondyle, 6 to 12 mm behind the axis of the joint: fixed there
-# it had to pass round the condyle under the bent elbow, or 7 mm deep through it.
-# The medial head of the triceps ends in the tendon of the other two and, beneath it, as flesh on the olecranon itself, over
-# 1.2 cm2 (Barco 2017, JSES Open Access 1: 98-103, ten arms; Negrao 2020, Skeletal Radiology 49: 1057-1067, in each of
-# twelve). Held by the tendon alone its lower end was drawn through under the condyle of the bent elbow.
-# The short head of biceps femoris stops 5 cm above the condyle, iliacus ends at the lesser trochanter, and sartorius,
-# gracilis and semitendinosus end on the shaft of the tibia below its condyle (Gray), each 7 to 24 mm wide (Mozdzen 2026,
-# Annals of Anatomy 266: 152845). Here they lie on these bones up to the joint, the last three over 6 to 8 cm.
-# With the arm raised or drawn across the chest the ends of some muscles of the shoulder come nearer to each other than
-# half of the way at rest. Of the 29 points of pectoralis major on the clavicle that left three, of the 18 of the deltoid
-# on the acromion as many. The deltoid ends at its tuberosity by the middle of the humerus (Gray); here it lies on the
-# bone from 5 cm below the joint on.
-
 ends:
-  # the arm
   biceps_brachii_long: {from: [scapula], to: [radius]}
-  biceps_brachii_short: {from: [scapula], to: [biceps_brachii_long], tip: 0.03}  # it ends in the tendon of the other
+  biceps_brachii_short: {from: [scapula], to: [biceps_brachii_long], tip: 0.03}
   coracobrachialis: {from: [scapula], to: [humerus]}
   brachialis: {from: [humerus], to: [ulna], short: 0.025}
   triceps_long: {from: [scapula], to: [ulna]}
@@ -72,7 +25,6 @@ ends:
   flexor_pollicis_longus: {from: [radius], to: [hand_bones]}
   pronator_quadratus: {from: [ulna], to: [radius]}
   thumb_extensors: {from: [radius, ulna], to: [hand_bones]}
-  # the shoulder
   deltoid_anterior: {from: [clavicle, scapula], to: [humerus], heights: {humerus: [upper_arm, -0.16, -0.08]},
                      whole: [clavicle, scapula]}
   deltoid_lateral: {from: [scapula], to: [humerus], heights: {humerus: [upper_arm, -0.16, -0.08]}, whole: [scapula]}
@@ -93,10 +45,9 @@ ends:
   trapezius_lower: {from: [thoracic_vertebrae], to: [scapula]}
   rhomboids: {from: [thoracic_vertebrae], to: [scapula], whole: [scapula]}
   levator_scapulae: {from: [cervical_vertebrae], to: [scapula]}
-  # the leg
   gastrocnemius_medial: {from: [femur], to: [calcaneal_tendon]}
   gastrocnemius_lateral: {from: [femur], to: [calcaneal_tendon]}
-  soleus: {from: [tibia, fibula, femur], to: [calcaneal_tendon], short: 0.03}  # with plantaris, which is from the femur
+  soleus: {from: [tibia, fibula, femur], to: [calcaneal_tendon], short: 0.03}
   calcaneal_tendon: {from: [gastrocnemius_medial, gastrocnemius_lateral, soleus], to: [foot_bones]}
   popliteus: {from: [femur], to: [tibia]}
   biceps_femoris_long: {from: [hip_bone], to: [fibula]}
@@ -114,7 +65,6 @@ ends:
   extensor_hallucis_longus: {from: [fibula], to: [foot_bones]}
   fibularis_longus: {from: [fibula], to: [foot_bones]}
   fibularis_brevis: {from: [fibula], to: [foot_bones]}
-  # the hip and the front of the thigh
   gluteus_maximus: {from: [sacrum, hip_bone], to: [femur, iliotibial_tract]}
   gluteus_medius: {from: [hip_bone], to: [femur]}
   gluteus_minimus: {from: [hip_bone], to: [femur]}
@@ -132,38 +82,11 @@ ends:
   vastus_intermedius: {from: [femur], to: [patella]}
   iliotibial_tract: {from: [hip_bone], to: [tibia]}
 
-# Ends that lie beside a joint with the few points they have. They are held as softly as the rim of another and slide, and
-# how far is told with each pose. The ulnar head of pronator teres is a thin bundle that some bodies lack (Gray), here
-# three points of the mesh: held firmly they were torn 0.27 mm off the ulna with the elbow at 135 degrees, and the flesh
-# beside them was drawn out by 8 %.
 slack:
   pronator_teres: [ulna]
 
-# Where a muscle is much thinner than at its thickest it is taken for tendon (fibres.py), which hardly gives. Not in
-# these, which are flesh nearly from end to end (Gray): by that rule the lowest part of pectoralis major was two thirds
-# tendon, the rhomboids one third.
 fleshy: [pectoralis_major_abdominal, rhomboids]
 
-# Muscles that come from one tendon and from the septa between them, or end in one: near it they are grown together and do
-# not slide on each other, so where two of a group lie on each other within so many metres of the middle of their origin,
-# or of their insertion, they are one. Which these are is from Gray, Anatomy of the Human Body, 1918. So is how far it
-# goes for two of them: the bellies of the biceps part 7.5 cm above the elbow, which is 13 from where it ends, and
-# semitendinosus and the long head of biceps femoris hang together for 7.5 cm. For the others it is set by judgement: a
-# quarter of the forearm where a tendon is shared, and as far as the bellies go, half of it, for the superficial flexors
-# but pronator teres, which goes over to the radius. With a quarter for all of them flexor carpi radialis slid off its
-# neighbour from one side to the other between 120 and 128 degrees, by 27 mm. The tendon of the triceps begins about the
-# middle of the muscle, but above that quarter its heads move against each other by a millimetre and need no more.
-# Iliacus ends in the tendon of psoas major, adductor longus blends with magnus and vastus medialis on the femur, and
-# gluteus maximus comes in part from the sheet that covers medius: free of each other they slid by 27, 12 and 18 mm there
-# with the hip at 90 degrees.
-# The two heads of gastrocnemius meet in a seam of tendon, and the parts of one muscle are one all over: they are parts
-# for the sake of what an app shows, and with the arm drawn back those of the deltoid stood apart over the joint.
-# Brachioradialis and the extensors of the wrist beside it come from one septum and those between them: free of each other
-# they opened over the bent elbow and showed the bone. That holds brachioradialis nearer to the joint, 25 mm at 90
-# degrees, than the 77 that Murray measured. The heads of the triceps end in one tendon above the elbow, and the sheet of
-# tendon on the back of the long head of biceps femoris receives the short one: by themselves the medial head of the
-# first, which reaches the ulna only with flesh in the joint and so ends in that tendon here, was drawn out to a thread
-# through the humerus, and the short head of the other came out beside the tendon as the knee bent.
 grown:
   flexors: {from: humerus, within: 0.06, muscles: [pronator_teres, flexor_carpi_radialis, palmaris_longus,
                                                    flexor_digitorum_superficialis, flexor_carpi_ulnaris]}
@@ -191,38 +114,11 @@ grown:
   pectoralis_major: {muscles: [pectoralis_major_clavicular, pectoralis_major_sternocostal, pectoralis_major_abdominal]}
   trapezius: {muscles: [trapezius_upper, trapezius_middle, trapezius_lower]}
 
-# Sleeves of deep fascia round the muscles of a segment (pipeline/tissue/wrap.py), from one share of the way between two
-# joints to another, `held` to the bone at their rims, or along its edge as that of the forearm is to the back of the
-# ulna. The figure has none: assumed, never shown, and there only to hold the muscles to the limb. Not over the joint,
-# where a fascia folds, nor near the elbow, which the muscles in front of it span as it bends: from 4 cm above it to 2
-# below it the sleeves held them down.
 wraps:
   upper_arm: {along: [upper_arm, forearm], from: 0.25, to: 0.70, bone: humerus, held: rims}
   forearm: {along: [forearm, hand], from: 0.20, to: 0.90, bone: ulna, held: edge}
   thigh: {along: [thigh, shin], from: 0.22, to: 0.84, bone: femur, held: rims}
 
-# The regions, each worked out as one: `soft` muscles and tendons whole, all of them that touch where it bends, round
-# the `bones` that carry them, with `wraps` from above. `beside` are the soft structures next to them that none of its
-# turns bends or draws out: walls that go with the bone they lie nearest to. Without them the muscles of a region would
-# spread to where these are. They are open round a bone that moves against them and what is fixed to it, `opens` metres
-# wide. `tone`: by how much a muscle between turned bones is shorter by itself, where that is not region.TONE. `turns` are
-# what its poses are told by, in degrees as in rig/motion/, on the right side, within what a body can
-# take: a straight knee lets the foot up to 30, a bent one to 40.
-# The poses were chosen on 2026-12-28 before any weight or shape was fitted (ADR 64), and on the day after, before any of
-# them was worked out, those in the lines after the first: half way between two poses 40 degrees apart a blend of them
-# was 1 to 5 mm off, in the deepest bends 14, and that falls with about the 1.5th power of how far apart they are. Those
-# of the shoulder and the hip lie where the range within the easy limits was furthest from all others
-#   pilot  the poses the specification asks for (4.3), `activation` the shares of a full one they are asked with, of the
-#          muscles that are `active` then, the others under the reference load
-#   fit    what weights and shapes may be fitted to
-#   more   fitted to as well, and chosen when a third of the poses above were worked out: of elbow and knee between those
-#          that were told worst by the others, each left out in turn; of shoulder and hip those that bring the example
-#          poses and the clips nearest to a fitted one, but for the `held_clips` and their like, 10 degrees or more
-#          from every pose kept back. None of these was looked at for it
-#   held   kept back until the last check, no neighbours of those of `fit`
-#   moves  kept back as well: read off the frames of the `held_clips`, of each three that lie furthest apart, but for
-#          those within 12 degrees of another. What a region's own turns say of the frame, the others as at rest
-#   prove  worked out again in other ways, to see that they come out the same (pipeline/tissue/prove.py)
 regions:
   arm:
     soft: [biceps_brachii_long, biceps_brachii_short, coracobrachialis, brachialis, triceps_long, triceps_lateral,
@@ -236,9 +132,9 @@ regions:
              teres_minor, infraspinatus, supraspinatus, subscapularis]
     opens: 0.012
     wraps: [upper_arm, forearm]
-    side: 0.008  # metres, cubes of the cages
+    side: 0.008
     turns: [forearm.flexion, radius.supination]
-    deep: 120  # degrees of the first turn beyond which a way goes no more often than it has to (solve.plan)
+    deep: 120
     pilot: [[-8, 0], [31.5, 0], [71, 0], [110.5, 0], [150, 0]]
     activation: [0, 0.5, 1]
     active: [biceps_brachii_long, biceps_brachii_short]
@@ -261,7 +157,7 @@ regions:
     beside: [gluteus_maximus, adductor_longus, adductor_brevis, deep_hip_rotators, rectus_femoris, vastus_lateralis,
              vastus_medialis, vastus_intermedius, iliotibial_tract, tibialis_posterior, flexor_digitorum_longus,
              flexor_hallucis_longus, fibularis_longus, fibularis_brevis]
-    opens: 0.012  # the head of the fibula comes to lie beside the femur, with the tendon of the biceps on it
+    opens: 0.012
     wraps: []
     side: 0.008
     turns: [shin.flexion, foot.dorsiflexion]
@@ -279,8 +175,6 @@ regions:
            [10, 10], [30, -15], [70, -45], [90, 20], [115, -10], [150, -45]]
     moves: [[118, 35], [56, 24], [86, 32], [2, -42], [0, 13], [37, 22], [71, -6], [8, -57], [41, -31]]
     prove: [[40, 0], [80, 0]]
-  # Chosen the same day, before anything of them was worked out: from the ranges of rig/limits.yaml, a pose at a time that
-  # single turns and their mixtures reach.
   shoulder:
     soft: [deltoid_anterior, deltoid_lateral, deltoid_posterior, pectoralis_major_clavicular,
            pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_minor, latissimus_dorsi, teres_major,
@@ -289,11 +183,9 @@ regions:
            coracobrachialis, triceps_long, triceps_lateral, triceps_medial, brachialis]
     bones: [scapula, clavicle, humerus, ulna, radius, ribs, costal_cartilage, sternum, thoracic_vertebrae,
             cervical_vertebrae, skull, hip_bone, thoracolumbar_fascia]
-    still: {thoracolumbar_fascia: spine_01}  # soft, but it stays where it is in all of these poses: taken as a bone
+    still: {thoracolumbar_fascia: spine_01}
     beside: [erector_spinae, deep_spinal_muscles, splenius, semispinalis_capitis, scalenes, sternocleidomastoid,
              serratus_posterior_inferior, intercostals, external_oblique, rectus_abdominis]
-    # With the arm raised the rig brings the shoulder blade to less than 2 mm from the ribs over 10 to 20 cm2, where it lies
-    # 3 to 8 mm off at rest and two muscles between them. What keeps less than half of its room there gives way
     crowded: [[scapula, ribs, 0.5]]
     wraps: []
     side: 0.010
@@ -337,5 +229,4 @@ regions:
     moves: [[128, 18, 7], [63, 10, 12], [95, 17, 14], [17, -2, -12], [111, 1, -16], [84, 1, -20], [97, 1, -18],
             [136, 1, 8], [69, 0, 0], [104, 0, -7], [-34, 3, 12], [2, 2, -30], [15, -5, 16]]
 
-# Whole movements that are kept back: nothing is fitted to them or to their like.
 held_clips: [squat, chin_up, box_pike_push_up, kick_up, wall_handstand_push_up, wall_walk]

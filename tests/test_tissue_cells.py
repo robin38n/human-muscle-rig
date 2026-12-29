@@ -1,5 +1,3 @@
-"""The material law and the volume elements against what is known of them by hand, and against finite differences."""
-
 import shutil
 
 import numpy as np
@@ -16,7 +14,6 @@ needs_compiler = pytest.mark.skipif(not COMPILER, reason="needs a C compiler")
 
 def block(shape, h=1.0, mu=1.0, bulk=100.0, loose=5.0, m=(1.0, 0.0, 0.0), r=1.0, k=0.0, slack=1.0, move=0.0, seed=0,
           firm=0.0):  # fmt: skip
-    """A block of cubes; `move`: how far its inner nodes lie off the lattice, as a share of h."""
     nodes = np.stack(np.meshgrid(*(np.arange(n + 1) for n in shape), indexing="ij"), -1).reshape(-1, 3)
     X, strides = nodes * h, np.array([(shape[1] + 1) * (shape[2] + 1), shape[2] + 1, 1])
     inner = ((nodes > 0) & (nodes < np.array(shape))).all(1)
@@ -89,13 +86,12 @@ def test_a_tendon_rests_at_its_length_and_is_stiff_from_there_on_and_slack_below
     assert np.linalg.eigvalsh(S).min() > 0
 
     def force(s):
-        """What it takes to hold it at the stretch s, its volume kept."""
         F, along = s * M + (np.eye(3) - M) / np.sqrt(s), M - (np.eye(3) - M) / (2 * s**1.5)
         return (law.isochoric(F[None], S, a, k)[1][0] * along).sum()
 
     assert np.abs(law.isochoric(np.eye(3)[None], S, a, k)[1]).max() < 1e-9 * stiff[0]
     assert force(1.001) == pytest.approx(1.0, rel=0.03) and force(1.02) == pytest.approx(20.0, rel=0.03)
-    assert -1.0 < force(0.999) < -0.8 and -3.0 < force(0.95) < -1.8  # 50 if it were as stiff there
+    assert -1.0 < force(0.999) < -0.8 and -3.0 < force(0.95) < -1.8
 
 
 @pytest.mark.parametrize("r", [1.0, 0.7])
@@ -129,8 +125,8 @@ def test_what_is_pressed_flat_resists_by_the_derivative_of_its_energy_and_withou
 @pytest.mark.parametrize("flat", [1.0, 0.12])
 def test_the_compiled_elements_are_those_of_numpy(flat):
     body = block((3, 2, 2), m=(0.0, 0.6, 0.8), r=0.8, k=20, slack=0.9, move=0.2, firm=80)
-    body.volume[0, 2] = body.volume[4, 5] = 0.0  # tetrahedra outside the tissue
-    body.a[:, :, 1] *= 1 + law.TAUT  # and a tendon beside the muscle, which has a toe of its own
+    body.volume[0, 2] = body.volume[4, 5] = 0.0
+    body.a[:, :, 1] *= 1 + law.TAUT
     body.k[:, :, 1] = 30
     rng = np.random.default_rng(5)
     x = (body.X + 0.12 * flat * rng.uniform(-1, 1, body.X.shape)) * [1, flat, 1]
@@ -139,7 +135,7 @@ def test_the_compiled_elements_are_those_of_numpy(flat):
     expected = *cells.reference(body, x), cells.reference(body, x, project=False)[2]
     for mine, theirs in zip(expected, cells.evaluate(body, x), strict=True):
         assert np.allclose(mine, theirs, rtol=1e-9, atol=1e-9 * np.abs(mine).max())
-    x[0] += 3  # through the opposite face
+    x[0] += 3
     assert cells.evaluate(body, x)[0] == np.inf
 
 
@@ -153,7 +149,6 @@ def test_a_rigid_motion_costs_nothing_and_keeps_every_volume():
 
 
 def settle(body, x, free, steps=60, most=1e-12):
-    """The equilibrium with every node that is not `free` where it is, by plain Newton steps on a dense matrix."""
     at = np.flatnonzero(free.ravel())
     for _ in range(steps):
         energy, gradient, K, _ = cells.evaluate(body, x)
@@ -176,7 +171,6 @@ def settle(body, x, free, steps=60, most=1e-12):
 
 
 def test_patch_of_distorted_elements_shears_evenly():
-    """Affine shear by 0.2 at the rim: J = 1 and a shear stress of mu times 0.2 inside (specification 4.2)."""
     shear, mu = 0.2, 3.0
     body = block((3, 3, 3), mu=mu, bulk=100 * mu, loose=5 * mu, move=0.2)
     F = np.eye(3)
@@ -194,7 +188,6 @@ def test_patch_of_distorted_elements_shears_evenly():
 
 
 def test_a_cylinder_shortened_to_80_percent_bulges_as_its_volume_asks():
-    """Free sides, ends that only keep their distance: A/A0 = 1.25 and R/R0 = 1.11803 (specification 4.2)."""
     body = block((6, 8, 8), bulk=1000, loose=50)
     radius = np.linalg.norm(body.X[:, 1:] - 4, axis=1)
     square = np.abs(body.X[:, 1:] - 4).max(1)
@@ -206,7 +199,7 @@ def test_a_cylinder_shortened_to_80_percent_bulges_as_its_volume_asks():
     ends = (X[:, 0] < 1e-9) | (X[:, 0] > 6 - 1e-9)
     free[ends, 0] = False
     middle = np.flatnonzero(np.linalg.norm(X[:, 1:] - 4, axis=1) < 1e-9)
-    free[middle, 1:] = False  # neither slides nor turns as a whole
+    free[middle, 1:] = False
     free[np.flatnonzero((np.abs(X[:, 2] - 4) < 1e-9) & (X[:, 1] > 8 - 1e-9)), 2] = False
     x = X * [0.8, 1, 1]
     x[:, 1:] = 4 + (x[:, 1:] - 4) * 1.05
@@ -220,7 +213,6 @@ def test_a_cylinder_shortened_to_80_percent_bulges_as_its_volume_asks():
 
 
 def test_no_tetrahedron_turns_inside_out_on_the_way_a_step_allows():
-    """A corner passes through the opposite face and back out: J is positive at both ends of the step (spec 2.5)."""
     body = block((2, 2, 2), move=0.1)
     rng = np.random.default_rng(4)
     for _ in range(20):
@@ -229,7 +221,7 @@ def test_no_tetrahedron_turns_inside_out_on_the_way_a_step_allows():
         at = [cells.volumes(body, body.X + s * share * move)[0].min() for s in np.linspace(0, 1, 60)]
         assert 0 < share < 1 and min(at) >= 0.99 * cells.KEPT * 0.9
     assert cells.safe_step(body, body.X, np.full(body.X.shape, 0.3)) == 1.0
-    turn = body.X @ np.diag([-1.0, -1.0, 1.0]) - body.X  # half a turn: volumes as before, and flat halfway
+    turn = body.X @ np.diag([-1.0, -1.0, 1.0]) - body.X
     assert cells.volumes(body, body.X + turn)[0].min() > 0 and cells.safe_step(body, body.X, turn) < 0.5
 
 
@@ -246,8 +238,6 @@ def test_the_compiled_step_that_keeps_the_volume_is_that_of_numpy(monkeypatch):
 
 
 def test_a_thin_bar_of_the_tissue_bends_nearly_as_easily_as_beams_do():
-    """Linear tetrahedra that each keep their volume lock (specification 3.2): the numbers of the regions must not. A
-    bar fixed at one end, against the beam that bends and shears."""
     thick, long, bulk = 3, 30, region.BULK
     body = block((long, thick, thick), bulk=bulk, loose=region.LOOSE * bulk, firm=region.FIRM * bulk)
     K = cells.evaluate(body, body.X)[3]

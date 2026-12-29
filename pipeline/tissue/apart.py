@@ -1,12 +1,3 @@
-"""Surfaces that reach into each other at rest, moved apart (ADR 64).
-
-The figure's muscles are meshed 0.3 mm too wide, so that neighbours close up, and then simplified to faces some 9 mm
-wide, which cut through each other where they lie together. Contact needs a start at which nothing meets. So a point
-that lies beyond a neighbour's surface, or nearer to it than a gap, moves out of it and the neighbour's points as far
-the other way, as little as it takes; bones stay where they are. What is joined keeps its place, and what does not come
-apart is counted and named, not hidden.
-"""
-
 from dataclasses import dataclass
 
 import numpy as np
@@ -14,26 +5,26 @@ import numpy as np
 from .. import meshops
 from . import measure, touch
 
-GAP = 0.0003  # metres left between neighbours: what each was meshed too wide
-LOOK = 0.003  # metres up to which surfaces that reach into each other are told apart
+GAP = 0.0003
+LOOK = 0.003
 ROUNDS = 600
-AGAIN = 5  # rounds after which the neighbours are looked up anew
-PATIENCE = 150  # rounds without fewer crossings after which the best so far is taken
-LARGE = 0.0005  # metres a point moves at most in one round
-MOST = 0.002  # and in all
-RELAX = 0.6  # share of what is missing that a round makes up
-FACING = -0.2  # cosine of two normals below which surfaces count as facing each other
-SMOOTH = 0.05  # share by which a point goes along with its neighbours in a round
-BACK = 0.02  # share of its way that a point nothing pushes goes back in a round
+AGAIN = 5
+PATIENCE = 150
+LARGE = 0.0005
+MOST = 0.002
+RELAX = 0.6
+FACING = -0.2
+SMOOTH = 0.05
+BACK = 0.02
 
 
 @dataclass
 class Apart:
     V: np.ndarray
     rounds: int
-    before: int  # edges that passed through a face
-    left: dict  # {(body, body): edges that still do}
-    nearest: float  # metres between the two surfaces that lie closest
+    before: int
+    left: dict
+    nearest: float
 
 
 def _dot(a, b):
@@ -45,9 +36,6 @@ def _unit(n):
 
 
 def _normals(on, x, sides):
-    """Unit normals of the faces, the points and the edges, by which the side of a surface that a place lies on is told
-    also where the nearest place is a corner or an edge: the faces round a point count by their angles there.
-    `sides`: the edge at each of a face's three sides."""
     corners = x[on.faces]
     ways = np.roll(corners, -1, axis=1) - corners
     face = _unit(np.cross(ways[:, 0], ways[:, 1]))
@@ -61,10 +49,6 @@ def _normals(on, x, sides):
 
 
 def _apart(kind, x, pairs, ours, theirs, gap):
-    """(shares, direction, metres missing, distance) of each pair: how far its nearest places have to part, and how.
-    Nothing is missing where a pair says nothing: further off than LOOK, where surfaces are not told apart; what lies
-    behind a surface has come through it only where the two face each other, as everything lies behind the far side of a
-    thin sheet; and two edges part only across both surfaces."""
     share = touch.foot(kind, x[pairs])
     way = np.einsum("nk,nki->ni", share, x[pairs])
     far = np.linalg.norm(way, axis=1)
@@ -80,7 +64,6 @@ def _apart(kind, x, pairs, ours, theirs, gap):
 
 
 def _face_pushes(on, x, pairs, faces, sides, normals, gap):
-    """Of each body the face that a point is nearest to says where the point lies."""
     face, point, edge = normals
     which = touch.case(touch.FACE, x[pairs])
     theirs = face[faces].copy()
@@ -97,7 +80,6 @@ def _face_pushes(on, x, pairs, faces, sides, normals, gap):
 
 
 def _edge_pushes(x, pairs, edges, normals, gap):
-    """Two edges whose inner places are nearest; an end of an edge is a point, and those are asked against the faces."""
     inner = touch.case(touch.EDGE, x[pairs]) == 8
     pairs, edges = pairs[inner], edges[inner]
     share, out, missing, _ = _apart(touch.EDGE, x, pairs, normals[2][edges[:, 0]], normals[2][edges[:, 1]], gap)
@@ -105,8 +87,6 @@ def _edge_pushes(x, pairs, edges, normals, gap):
 
 
 def separate(V, on, gap=GAP, rounds=ROUNDS, log=None, most=MOST):
-    """The points V of the surfaces `on`, moved until no two bodies are nearer to each other than `gap` (Apart), none
-    of them further than `most`."""
     x, loose = np.array(V, dtype=np.float64), np.where(on.rigid > 0, 0.0, 1.0)
     before = len(measure.crossings(on, x))
     key = lambda e: np.minimum(e[..., 0], e[..., 1]) * len(x) + np.maximum(e[..., 0], e[..., 1])  # noqa: E731
@@ -139,9 +119,7 @@ def separate(V, on, gap=GAP, rounds=ROUNDS, log=None, most=MOST):
                 weight += np.bincount(pairs[:, k], heavy, len(x))
         if n % AGAIN == 0:
             count = len(measure.crossings(on, x))
-            score = (
-                count + tight / 10 + worst / gap / 1000
-            )  # ten places too narrow count as much as one that is crossed
+            score = count + tight / 10 + worst / gap / 1000
             if score < fewest:
                 best, fewest, since = x.copy(), score, n
             if log and n % 50 == 0:
@@ -151,7 +129,7 @@ def separate(V, on, gap=GAP, rounds=ROUNDS, log=None, most=MOST):
         moves *= np.where(weight > 0, RELAX / np.maximum(weight, 1e-300), 0.0)[:, None]
         size = np.linalg.norm(moves, axis=1, keepdims=True)
         U = x - V + moves * np.minimum(1.0, LARGE / np.maximum(size, 1e-300))
-        U += loose[:, None] * SMOOTH * (beside @ U - U)  # so that no single point is drawn out
+        U += loose[:, None] * SMOOTH * (beside @ U - U)
         U -= (loose * (weight == 0) * BACK)[:, None] * U
         x = V + U * np.minimum(1.0, most / np.maximum(np.linalg.norm(U, axis=1, keepdims=True), 1e-300))
     x = best

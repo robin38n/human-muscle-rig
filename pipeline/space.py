@@ -152,7 +152,7 @@ class Judge:
         out = {}
         for variant, faces in self.faces.items():
             tail = "" if variant == "full" else ", lite"
-            if (variant, *names) not in self.regions:  # as "limits hold" counts round a joint
+            if (variant, *names) not in self.regions:
                 around = {name: faces.between(sk.limb(sk.index(name))) for name in names}
                 self.regions[(variant, *names)] = around
             judged = faces.of(q)

@@ -214,7 +214,6 @@ def chin_up(request):
 
 
 def fingers(sk, gltf, accessor, shares, frames):
-    """The fingers at rest and in the clip before skinning. Some of their points lie in the arm's part."""
     digits = [j for j, name in enumerate(sk.names) if name.startswith(("index", "middle", "ring", "little", "thumb"))]
     V, J, W, moved = [], [], [], []
     for name, primitive, bind in primitives(gltf, accessor):
@@ -243,8 +242,6 @@ def test_through_the_chin_up_no_finger_or_thumb_is_pressed_into_the_bar(chin_up)
 
 
 def test_the_thumb_closes_beneath_the_bar_and_comes_up_its_far_side(chin_up):
-    # with one rotation at its base and the last two bones as one piece, the thumb ran up the far side beside the
-    # index finger, its tip 11 mm above the top of the bar; closed round the bar (ADR 30) it ends over the middle finger
     sk, bar, (V, J, W, moved), (rotations, roots) = chin_up
     for side in ("_r", "_l"):
         last = sk.index("thumb_03" + side)

@@ -1,5 +1,3 @@
-"""What reaches the skin after a player reads the shapes, their normals and the clips back from the files."""
-
 import dataclasses
 import struct
 import subprocess
@@ -15,7 +13,6 @@ from pipeline.paths import DIST, ROOT
 
 
 def decoded(path, target):
-    """Give the ordinary accessor reader the buffer that the viewer's decoder sees."""
     js = """
         import {readFileSync} from "node:fs";
         import {MeshoptDecoder} from "./viewer/node_modules/three/examples/jsm/libs/meshopt_decoder.module.js";
@@ -51,7 +48,6 @@ def glb(path, clips):
         for target in prim["targets"]:
             pos, normal = (g["accessors"][target[key]] for key in ("POSITION", "NORMAL"))
             if "sparse" in pos:
-                # At most 14 bytes per moved point in the plain figure even before sharing between sides.
                 a, b = pos["sparse"], normal["sparse"]
                 assert a["indices"] == b["indices"]
                 views = a["indices"], a["values"], b["values"]
@@ -102,7 +98,6 @@ def usd(path, clips, layers):
 
 
 def worst(a, b):
-    """Largest distance in metres and angle in degrees, even where the sum of the normals is short."""
     norm = lambda x: np.linalg.norm(x, axis=-1)  # noqa: E731
     n, m = a[..., 3:], b[..., 3:]
     chord = norm(n / norm(n)[..., None] - m / norm(m)[..., None])
@@ -110,7 +105,6 @@ def worst(a, b):
 
 
 def peaks(form):
-    # For hinge joints the stored poses include an extra half turn. The distances *between* them are unchanged.
     near = np.einsum("aji,bji->abj", form.poses, form.poses)
     width2 = form.width**2 + np.minimum(form.scale, 0).sum(1)
     kernel = np.sqrt((1 - near**2) @ np.abs(form.scale).T + width2).sum(-1)
@@ -118,7 +112,6 @@ def peaks(form):
 
 
 def driver(layer, meta):
-    """The function an app reads, keeping the model's indices into the skeleton."""
     by_id = {form["id"]: form for form in meta["shapes"]}
     found = []
     for form in layer.drive.forms:
@@ -129,8 +122,6 @@ def driver(layer, meta):
     return forms.Forms(found)
 
 
-# metres and degrees that a point may be off its place in the model: the compressed file keeps those at rest in steps of
-# 0.015 mm, and a move in steps of 0.006
 LIMITS = {"glb": (1e-5, 1), "glbMeshopt": (3e-5, 2), "usdz": (1e-5, 1)}
 
 
@@ -165,7 +156,7 @@ def test_every_point_and_normal_before_skinning(release, kind, tmp_path):
         found.append(name)
         assert len(rest) == len(layer.V)
         order = np.arange(len(rest))
-        if kind == "glbMeshopt":  # in an order of its own: by the place, and by the normal where two lie at one
+        if kind == "glbMeshopt":
             six = [1, 1, 1, 1e-4, 1e-4, 1e-4]
             order = cKDTree(np.hstack([layer.V, layer.N]) * six).query(rest * six)[1]
         base = np.hstack([layer.V, layer.N])[order].astype(float)
@@ -173,13 +164,11 @@ def test_every_point_and_normal_before_skinning(release, kind, tmp_path):
         if not layer.drive:
             continue
         original = layer.shapes[order].copy()
-        # As in the original files, only points moved by more than three micrometres have normal offsets.
         original[np.linalg.norm(original[:, :, :3], axis=2) <= 3e-6] = 0
         reference = original.transpose(1, 0, 2).reshape(len(moves), -1)
         driven = driver(layer, meta)
         alone, keyed = extremes(layer.drive, all_turns), extremes(driven, all_turns) * scale
         played = layer.drive.of_rotations(all_turns), np.vstack([driven.of_rotations(poses) * scale, taken])
-        # one shape by itself, or taken the other way, may leave next to nothing of a normal: there only places count
         by_itself = np.vstack([alone, -alone]), np.vstack([keyed, -keyed])
         for (expected, actual), counts in ((played, [1, 1]), (by_itself, [1, 0])):
             for i in range(0, len(actual), 32):
@@ -205,8 +194,6 @@ def test_meshopt_indices_keep_the_width_of_each_part(release, tmp_path):
             view = data["bufferViews"][index["bufferView"]]["extensions"]["EXT_meshopt_compression"]
             assert view["byteStride"] == np.dtype(files.COMPONENT[index["componentType"]]).itemsize
             assert read(p["indices"]).max() < data["accessors"][p["attributes"]["POSITION"]]["count"]
-        # and the sides that share their points in the plain file share them here: held twice they made a file of 4.4 MB
-        # one of 6.9, for a few triangles that stood in another order
         twins = []
         for g in (files.read_glb(DIST / entry["glb"])[0], data):
             of = {name: p["attributes"]["POSITION"] for name, p in files.glb_parts(g)}

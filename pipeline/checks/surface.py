@@ -1,6 +1,3 @@
-"""Checks on the surfaces as seen: the lighter one closed, neither seen through, every cell and patch seen, and the
-lighter surface following the full one."""
-
 import copy
 import json
 
@@ -95,7 +92,7 @@ def check_seen(release, motion, lattice, moving):
     m = release.full
     sk = m.skeleton
     V, *_, F = rays.joined(m)
-    F.flags.writeable = False  # the same in every shot (gpu.py)
+    F.flags.writeable = False
     cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in m.layers.values()]).astype(int)
     seen = rays.seen(V, F)
     shot_tasks = []
@@ -132,10 +129,6 @@ def check_seen(release, motion, lattice, moving):
 
 
 def follower(full, lite):
-    """A function of a stack of skin matrices (F, J, 4, 4), on the surfaces (pose.Surface) of the two models. Per
-    frame: the share of the lighter vertices that moved more than FOLLOW towards or away from the full model's nearest
-    vertex against the rest pose, the index of the vertex that moved most and how much. The lighter model has the full
-    one's weights and none of its shapes (forms.py), so it is asked beside what the weights alone do."""
     from scipy.spatial import cKDTree
 
     full = copy.copy(full)
@@ -144,14 +137,12 @@ def follower(full, lite):
     order, place = native.beside(full.V), np.argsort(native.beside(lite.V))
 
     def looked(P, Q, asked):
-        """Of these lighter vertices, the full model's vertex nearest to each and how much their distance changed."""
         nearest = native.nearest(P, order, Q[asked], np.inf, np.argsort(place[asked]), near[asked])
         return nearest, np.abs(np.linalg.norm(Q[asked] - P[nearest], axis=1) - rest[asked])
 
     def follows(stack):
         out = []
         for P, Q, matrices in zip(full.each(stack), lite.each(stack), stack):
-            # none lies farther off than the vertex nearest at rest does now: that rules most out
             most = np.maximum(np.linalg.norm(Q - P[near], axis=1) - rest, rest)
             far = np.sort(np.argpartition(most, -min(FAR, len(most)))[-FAR:])
             asked = np.flatnonzero(most > min(FOLLOW, looked(P, Q, far)[1].max()) - 2 * TIE)
@@ -167,8 +158,6 @@ def follower(full, lite):
 
 
 def check_follows(full, lite, clips, motion, values=None, follows=None):
-    """The lighter surface follows the full model's: each lighter vertex keeps its distance from the nearest
-    vertex of the full model, posed as at rest (sampled clip frames and every pose)."""
     cell = np.concatenate([layer.cell for layer in lite.layers.values()])
     name = {i.cell: i.id for i in lite.instances}
     follows = follows or follower(pose.Surface(full), pose.Surface(lite))

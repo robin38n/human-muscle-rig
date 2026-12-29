@@ -145,7 +145,6 @@ def test_what_no_body_can_do_is_refused_by_the_rule_that_knows_why(built, case):
 
 
 def test_hand_on_the_other_elbow_intersects_the_skull_and_the_other_humerus(built):
-    """The specified rotations alone put right hand bones inside both bones, independently of contact capsules."""
     name = "hand on the other elbow, bent behind the head"
     case = next(c for c in CASES["refused"] if c["name"] == name)
     with (build_of(built.body) / "model.pkl").open("rb") as f:

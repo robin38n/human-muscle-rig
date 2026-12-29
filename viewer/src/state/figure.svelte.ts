@@ -644,12 +644,10 @@ export class Figure {
     return !setup || this.setups.has(setup);
   }
 
-  /** Gives the models the shapes that their bones as they stand take (engine/forms.ts), before they are drawn. */
   shape() {
     for (const shown of Object.values(this.models)) shown?.forms?.update();
   }
 
-  /** The positions of a layer of the model drawn as it is posed, for the checks in tools/ (api.ts). */
   skinnedPositions(layer: string, indices?: number[] | null) {
     return model.skinnedPositions(this.model, layer, indices);
   }

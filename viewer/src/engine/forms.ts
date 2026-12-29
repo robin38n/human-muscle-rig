@@ -1,24 +1,16 @@
 import * as THREE from "three";
 import type { Layer, Quat, Shape } from "./meta";
 
-/** What of a part moves with its shapes: the vertices, and the move and the turn of the normal of each by every shape. */
 interface Shaped {
   geometry: THREE.BufferGeometry;
-  /** Where its shapes stand among all of them. */
   at: number[];
   vertices: Uint32Array;
-  /** Position and normal of each of these at rest, six numbers. */
   rest: Float32Array;
-  /** The same six for every shape, one after the other. */
   moves: Float32Array[];
 }
 
-const LEAST = 1e-7; // shares are kept as single precision after a pose is worked out
+const LEAST = 1e-7;
 
-/**
- * How much of each of a region's shapes a pose takes, from the local rotations of its joints alone (docs/integration/shapes.md).
- * `turns`: x, y, z, w of each joint, in the order of `shape.joints`.
- */
 export function sharesOf(shape: Shape, turns: ArrayLike<number>[]): number[] {
   const { poses, scale, width, offset, factors } = shape;
   const out = offset.slice();
@@ -41,11 +33,6 @@ export function sharesOf(shape: Shape, turns: ArrayLike<number>[]): number[] {
   return out;
 }
 
-/**
- * The shapes of a model's parts (Meta.shapes), taken as the bones stand. The files hold them as morph targets; here they
- * are added to positions and normals before the graphics card gets them, as only a few thousand vertices move: so every
- * reader of a mesh finds the vertices where they are drawn, and no program has to be made anew.
- */
 export class Forms {
   readonly #shapes: Shape[];
   readonly #joints: THREE.Bone[][];
@@ -63,18 +50,15 @@ export class Forms {
     }
   }
 
-  /** How much of each shape is taken now, by name. */
   get shares(): Record<string, number> {
     return Object.fromEntries(this.#shapes.flatMap((s) => s.names).map((name, k) => [name, this.#taken[k]]));
   }
 
-  /** Moves the vertices to where the bones as they stand ask for them; whether any moved. */
   update(): boolean {
     const turns = (j: number) => this.#joints[j].map((bone) => bone.quaternion.toArray() as Quat);
     return this.#take(this.#shapes.flatMap((shape, j) => sharesOf(shape, turns(j))));
   }
 
-  /** Puts the vertices back as without shapes, for what the pipeline works out without them; `update` moves them again. */
   still(): boolean {
     return this.#take(new Array(this.#taken.length).fill(0));
   }
@@ -116,14 +100,12 @@ export class Forms {
   }
 }
 
-/** An attribute as plain numbers, whatever the file packed it into. */
 function unpacked(from: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): THREE.BufferAttribute {
   const out = new Float32Array(3 * from.count);
   for (let i = 0; i < from.count; i++) out.set([from.getX(i), from.getY(i), from.getZ(i)], 3 * i);
   return new THREE.BufferAttribute(out, 3).setUsage(THREE.DynamicDrawUsage);
 }
 
-/** Takes the morph targets out of a mesh and gives it positions and normals that can be written. */
 function taken(mesh: THREE.Mesh, at: number[]): Shaped {
   const { geometry } = mesh;
   const { position: moved = [], normal: turned = [] } = geometry.morphAttributes;
@@ -146,7 +128,6 @@ function taken(mesh: THREE.Mesh, at: number[]): Shaped {
   geometry.morphTargetsRelative = false;
   mesh.morphTargetInfluences = undefined;
   mesh.morphTargetDictionary = undefined;
-  // The compressed file puts part of the move in its keyed weight. Here the driver supplies the unscaled share.
   const scale = mesh.userData.shapeScale ?? 1;
   const moves = all.map(([p, n]) => six(p, n).map((v) => v * scale));
   return { geometry, at, vertices, rest: six(position.array, normal.array), moves };

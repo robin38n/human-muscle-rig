@@ -1,5 +1,3 @@
-"""Masking a bone inside one muscle leaves contact with other muscles intact."""
-
 import numpy as np
 
 from pipeline import meshops
@@ -9,7 +7,6 @@ from .test_tissue_equilibrium import box
 
 
 def _three():
-    # Two triangles of flesh at x=-1 and x=+1 and a face of bone at z=0.
     X = np.array(
         [[-1, -1, -1], [-1, 1, -1], [-1, 0, 1], [1, -1, -1], [1, 1, -1], [1, 0, 1], [-5, -4, 0], [5, -4, 0], [0, 6, 0]],
         float,
@@ -62,7 +59,6 @@ def test_the_other_body_is_stopped_before_it_enters_the_bone():
 
 
 def test_a_bone_inside_one_body_still_holds_back_another():
-    # The first block surrounds the top of the bone and crosses its sides. The second just clears the top.
     first = box([-2, -2, 0.8], [2, 2, 1.5], (1, 1, 1))
     other = box([-0.1, -0.1, 1.05], [0.1, 0.1, 1.1], (1, 1, 1))
     bone = box([-1, -1, -1], [1, 1, 1], (4, 4, 1))
@@ -86,7 +82,6 @@ def test_a_bone_inside_one_body_still_holds_back_another():
 
 def test_pair_filter_uses_surface_numbers_even_when_only_some_points_take_part():
     _, s = _three()
-    # The points are numbered in the search, not on the surface. Both orders of the pair occur.
     used = np.array([[1], [4], [8]])
     pairs = np.array([[2, 1], [1, 2], [2, 0], [0, 2]])
     bone = np.array([False, False, True])

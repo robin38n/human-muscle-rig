@@ -99,7 +99,26 @@ def test_pooled_steps_share_their_threads_and_leave_none_behind(monkeypatch):
     with parallel.pooled():
         seen = {t for _ in range(20) for t in parallel.tmap(who, range(6))}
         assert len(seen) <= 3 and threading.get_ident() not in seen
-        with parallel.pooled():  # one within the other is the same
+        with parallel.pooled():
             assert set(parallel.tmap(who, range(6))) <= {t.ident for t in threading.enumerate()}
         assert parallel.tmap(lambda x: x * x, [3, 1, 2]) == [9, 1, 4]
     assert not seen & {t.ident for t in threading.enumerate()}
+
+
+def start_method(_):
+    return multiprocessing.get_start_method()
+
+
+def test_workers_start_fresh_a_fork_of_blender_or_accelerate_is_unsafe(monkeypatch):
+    monkeypatch.setenv("PIPELINE_JOBS", "2")
+    assert list(parallel.imap(start_method, [1, 2])) == ["spawn", "spawn"]
+
+
+def test_workers_end_with_the_process_that_began_them_however_it_ends():
+    begun = "import os; from pipeline import parallel; print(parallel.Pool().call(abs, -3), flush=True); os._exit(0)"
+    ended = subprocess.run([sys.executable, "-c", begun], cwd=ROOT, stdout=subprocess.PIPE, text=True, timeout=60)
+    assert ended.stdout == "3\n"
+
+
+def test_a_block_is_at_most_a_megabyte_of_doubles_windows_maps_larger_arrays_anew():
+    assert parallel.BLOCK * np.float64().itemsize <= 1_000_000

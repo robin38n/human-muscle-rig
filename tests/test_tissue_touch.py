@@ -1,5 +1,3 @@
-"""The contact between surfaces: distances by hand, forces against finite differences, and steps that nothing passes."""
-
 import itertools
 
 import numpy as np
@@ -17,7 +15,6 @@ def _pairs(n, seed, size=1.0):
 
 
 def _nearly_parallel(n, seed):
-    """Edges side by side, turned against each other by 1e-9 to 1e-2."""
     rng = np.random.default_rng(seed)
     u, off = rng.normal(size=(n, 3)), rng.normal(size=(n, 3))
     v = u + rng.normal(size=(n, 3)) * 10.0 ** rng.uniform(-9, -2, (n, 1))
@@ -44,13 +41,13 @@ def test_distances_are_those_of_the_nearest_places(kind):
     d = touch.distance(kind, x)
     dense = np.array([_by_hand(kind, one) for one in x])
     size = np.linalg.norm(x[:, 1:] - x[:, :1], axis=2).max(1)
-    assert (d <= dense + 1e-9).all()  # places on a grid are never nearer
+    assert (d <= dense + 1e-9).all()
     assert (dense - d <= 0.04 * size).all()
     assert set(touch.case(kind, x)) == set(range(len(touch.CASES[kind])))
 
 
 @KINDS
-@pytest.mark.parametrize("parallel_below", [1e-12, 50.0])  # no edges, and all of them, count as nearly parallel
+@pytest.mark.parametrize("parallel_below", [1e-12, 50.0])
 def test_the_barriers_forces_and_stiffness_are_its_derivatives(kind, parallel_below):
     x = _pairs(400, 4)
     d = touch.distance(kind, x)
@@ -86,7 +83,7 @@ def test_the_compiled_contact_is_that_of_numpy(kind, project):
     expected = touch.barrier(kind, x, np.full(n, 1.5), np.ones(n), below, project)
     got = touch.pressed(kind, flat, pairs, np.full(n, 1.5), np.ones(n), below, project=project)
     whole = touch.barrier(kind, x, np.full(n, 1.5), np.ones(n), np.full(n, 1e-30), project)
-    for mine, theirs, untouched in zip(expected, got, whole):  # one nearly parallel is a small part of its whole
+    for mine, theirs, untouched in zip(expected, got, whole):
         size, most = (np.abs(q).reshape(n, -1).max(1) for q in (mine, untouched))
         assert (np.abs(mine - theirs).reshape(n, -1).max(1) <= 1e-6 * size + 1e-9 * most + 1e-15).all()
     move = _pairs(n, 8).reshape(-1, 3)
@@ -109,7 +106,6 @@ def test_no_pair_meets_on_the_way_a_step_allows_and_one_that_never_would_goes_al
 
 
 def _sheet(z, n=4, size=1.0):
-    """A square of 2 n^2 faces at height z."""
     g = np.linspace(-size, size, n + 1)
     V = np.stack([*(q.ravel() for q in np.meshgrid(g, g, indexing="ij")), np.full((n + 1) ** 2, z)], axis=1)
     i, j = (q.ravel() for q in np.meshgrid(range(n), range(n), indexing="ij"))
@@ -127,7 +123,6 @@ def _two(first, second, rigid=(False, False), tied=-1):
 
 
 def test_a_step_that_ends_apart_but_passes_through_is_stopped_on_its_way():
-    """Two sheets change sides: both ends of the step are free of contact (specification 4.3, negative tests)."""
     V, on = _two(_sheet(0.0), _sheet(0.5, n=3))
     move = np.zeros_like(V)
     move[on.body == 1, 2] = -1.0
@@ -135,7 +130,7 @@ def test_a_step_that_ends_apart_but_passes_through_is_stopped_on_its_way():
     assert 0.3 < share < 0.5
     assert (V + share * move)[on.body == 1, 2].min() >= 0.99 * touch.SLACK * 0.5
     assert touch.safe_step(on, V, -move) == 1.0
-    V, joined = _two(_sheet(0.0), _sheet(0.5, n=3), tied=1)  # what is joined does not press on each other
+    V, joined = _two(_sheet(0.0), _sheet(0.5, n=3), tied=1)
     assert touch.safe_step(joined, V, move) == 1.0
 
 

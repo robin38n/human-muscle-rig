@@ -1,18 +1,3 @@
-"""Volume elements of soft tissue: cubes of six tetrahedra whose mean change of volume is held (ADR 64).
-
-A cube is cut along its diagonal from corner 0 to corner 7 into the six tetrahedra of `KUHN`; corner 4i + 2j + k lies at
-(i, j, k). A tetrahedron outside the tissue has no volume and is left out, one that the surface cuts has the volume
-the tissue fills of it. Linear tetrahedra that each keep their volume lock, so the volume term is
-
-    sum over cubes of (bulk - loose)/2 v (mean J - 1)^2 + sum over tetrahedra of loose/2 v (J - 1)^2,
-
-the mixed form with one pressure p = bulk (1 - mean J) a cube, eliminated, and with `loose` holding the tetrahedra to
-the mean of their cube. That has to be weak: at 0.4 of `bulk` a bar two cubes thick was 40 times too stiff to bend, at
-0.003 twice. So that no tetrahedron strays far, one that gives or takes more than SPARE of its volume is held by `firm`,
-and one that is pressed to less than FLAT of it by what grows without end: flesh between closing bones was pressed to
-0.002 of its volume, from where every step that does not turn it inside out is as small.
-"""
-
 import ctypes
 import functools
 import itertools
@@ -43,8 +28,6 @@ KUHN = _kuhn()
 
 
 def locate(u):
-    """The tetrahedron of a cube that holds each point u (n, 3), 0 to 1 along every side, and the point's shares (n, 4)
-    of its four corners as KUHN lists them: none is negative, and they carry every affine motion exactly."""
     order = np.argsort(-u, axis=1, kind="stable")
     high, middle, low = np.take_along_axis(u, order, axis=1).T
     shares = np.stack([1 - high, high - middle, middle - low, low], axis=1)
@@ -54,30 +37,23 @@ def locate(u):
     return number, shares
 
 
-# those of KUHN, in the order of itertools.permutations, whose two middle corners change places
 ODD = (1, 2, 5)
-RUN = 512  # cubes a thread looks at at once
-# share of its volume that a tetrahedron may give to the others of its cube, and over how much more `firm` comes in: the
-# limit for the 99th percentile is 0.08. Where it comes in at once, over 0.02, a step shoots past it in a few cubes and
-# is cut to a tenth for all of them: a place took 65 steps to come to rest, and 45 with this
+RUN = 512
 SPARE, TOE = 0.04, 0.08
-FLAT = 0.25  # share of its volume below which a tetrahedron resists being pressed flat, by `bulk` at first
+FLAT = 0.25
 
 
 @dataclass
 class Cells:
-    """The cubes of one or more bodies on common nodes."""
-
-    X: np.ndarray  # (n, 3) nodes at rest
-    corners: np.ndarray  # (c, 8) nodes of each cube, -1 where no tetrahedron asks for one
-    volume: np.ndarray  # (c, 6) tissue in each tetrahedron, 0 for one that is left out
-    S: np.ndarray  # (c, 6, 3, 3) matrix, as law.matrix gives it
-    a: np.ndarray  # (c, 6, 2, 3) fibres of muscle and tendon
-    k: np.ndarray  # (c, 6, 2)
-    bulk: np.ndarray  # (c,) stiffness against a change of the cube's volume
-    loose: np.ndarray  # (c,) the same of each of its tetrahedra
-    firm: np.ndarray = None  # (c,) and that of one which is off by more than SPARE; None for none
-    # pressures (c,) and (c, 6) that go with a cube and a tetrahedron beside what their volumes ask for (equilibrium.py)
+    X: np.ndarray
+    corners: np.ndarray
+    volume: np.ndarray
+    S: np.ndarray
+    a: np.ndarray
+    k: np.ndarray
+    bulk: np.ndarray
+    loose: np.ndarray
+    firm: np.ndarray = None
     lift: np.ndarray = None
     lifts: np.ndarray = None
 
@@ -89,11 +65,10 @@ class Cells:
         for name in ("X", "volume", "S", "a", "k", "bulk", "loose", "firm", "lift", "lifts"):
             setattr(self, name, np.ascontiguousarray(getattr(self, name), np.float64))
         on = self.volume > 0
-        at = self.X[self.corners][:, KUHN]  # a corner that is -1 is read only where no volume asks for it
+        at = self.X[self.corners][:, KUHN]
         edges = np.where(on[..., None, None], at[:, :, 1:] - at[:, :, :1], np.eye(3))
-        # rows are the gradients of the shape functions of the last three corners
         self.inverse = np.ascontiguousarray(np.swapaxes(np.linalg.inv(edges), -1, -2))
-        self.whole = np.where(on, np.linalg.det(edges) / 6, 0.0)  # volume of the tetrahedra, tissue or not
+        self.whole = np.where(on, np.linalg.det(edges) / 6, 0.0)
         if (self.whole[on] <= 0).any():
             raise ValueError("a tetrahedron lies inside out at rest")
 
@@ -102,26 +77,21 @@ class Cells:
 
     @property
     def held(self):
-        """The nodes of each cube that count, (c, 8)."""
         return self.corners >= 0
 
 
 def gradients(cells, x, some=slice(None)):
-    """F (c, 6, 3, 3) of every tetrahedron, or of `some` of the cubes; the identity where one is left out."""
     at = x[cells.corners[some]][:, KUHN]
     F = np.einsum("ctai,ctaj->ctij", at[:, :, 1:] - at[:, :, :1], cells.inverse[some])
     return np.where((cells.volume[some] > 0)[..., None, None], F, np.eye(3))
 
 
 def volumes(cells, x):
-    """(J of every tetrahedron (c, 6), mean J of every cube (c,))."""
     J = np.linalg.det(gradients(cells, x))
     return J, (cells.volume * J).sum(1) / cells.volume.sum(1)
 
 
 def off(cells, J):
-    """(c, 6) the energy of every tetrahedron at the volumes J for being off its own by more than SPARE, or pressed to
-    less than FLAT."""
     held, flat = law.beyond(J - 1, SPARE, TOE)[0], law.flattened(np.maximum(J, 1e-6), FLAT)[0]
     return cells.volume * (cells.firm[:, None] * held + cells.bulk[:, None] * flat)
 
@@ -135,8 +105,6 @@ def _straying():
 
 
 def straying(cells, x):
-    """(c, 6) what `off` asks of each tetrahedron with the nodes at x, to tell which a step has to heed
-    (`System._strays`): without the forces, the stiffness and the mean of the cube it takes a sixteenth of the time."""
     if (kernel := _straying()) is None:
         return off(cells, volumes(cells, x)[0])
     out = np.empty_like(cells.volume)
@@ -158,8 +126,6 @@ def straying(cells, x):
 
 
 def reference(cells, x, project=True):
-    """(energy, forces' negative (n, 3), stiffness (c, 24, 24)) in NumPy; with `project` each element's stiffness has no
-    negative eigenvalue, without it it is the exact second derivative."""
     c = len(cells.corners)
     F, v = gradients(cells, x), cells.volume
     J = np.linalg.det(F)
@@ -178,7 +144,7 @@ def reference(cells, x, project=True):
     A += each.reshape(-1, 1, 1) * law.bent(F).reshape(-1, 9, 9)
     if project:
         A = law.positive(A)
-    N = np.concatenate([-cells.inverse.sum(2, keepdims=True), cells.inverse], axis=2)  # (c, 6, 4, 3)
+    N = np.concatenate([-cells.inverse.sum(2, keepdims=True), cells.inverse], axis=2)
     pull = np.einsum("ct,ctij,ctaj->ctai", v, P, N)
     grow = np.einsum("ct,ctij,ctaj->ctai", v, cof, N)
     A = np.einsum("ct,ctijkl,ctaj,ctbl->ctaibk", v, A.reshape(c, 6, 3, 3, 3, 3), N, N, optimize=True)
@@ -205,9 +171,6 @@ def _kernel():
 
 
 def evaluate(cells, x, stiffness=True):
-    """`reference`, compiled where there is a compiler: (energy, gradient (n, 3), stiffness (c, 24, 24) without negative
-    eigenvalues, the exact one), the last two None unless asked for. The energy is infinite where a tetrahedron is flat
-    or inside out."""
     kernel = _kernel()
     if kernel is None:
         if volumes(cells, x)[0].min() <= 0:
@@ -215,7 +178,7 @@ def evaluate(cells, x, stiffness=True):
         energy, gradient, K = reference(cells, x)
         return energy, gradient, *((K, reference(cells, x, False)[2]) if stiffness else (None, None))
     c, x, own = len(cells.corners), np.ascontiguousarray(x, np.float64), vars(cells)
-    if own.get("_of") is not cells.S:  # the matrix at rest, from which the energy counts, changes with the load alone
+    if own.get("_of") is not cells.S:
         own["_root"], own["_of"] = np.cbrt(np.linalg.det(cells.S)), cells.S
     if "_gather" not in own:
         on = cells.held
@@ -231,11 +194,10 @@ def evaluate(cells, x, stiffness=True):
     return total, cells._gather @ force.reshape(8 * c, 3), *((K, exact) if stiffness else (None, None))
 
 
-KEPT = 0.2  # share of its volume that a tetrahedron keeps at least on the way of one step
+KEPT = 0.2
 
 
 def _polynomial(cells, x, move):
-    """Coefficients (4, c, 6) of J of every tetrahedron along x + t move, a cubic in t."""
     F, D = gradients(cells, x), gradients(cells, x + move) - gradients(cells, x)
     return np.stack([np.linalg.det(F), (law.cofactor(F) * D).sum((2, 3)), (law.cofactor(D) * F).sum((2, 3)),
                      np.linalg.det(D)])  # fmt: skip
@@ -252,9 +214,6 @@ def _keeps():
 
 
 def safe_step(cells, x, move, rounds=60):
-    """How far along `move` (0 to 1) every tetrahedron surely keeps KEPT of its volume, all the way and not only at the
-    end: J is a cubic in t whose slope no t in 0..1 takes beyond the sum of its coefficients', so a step of what is left
-    of J over that slope never passes the first root."""
     if (kernel := _keeps()) is not None and len(cells.corners):
         x, move = (np.ascontiguousarray(q, np.float64) for q in (x, move))
         given = x, move, cells.corners, np.ascontiguousarray(KUHN, np.int64), cells.inverse, cells.volume, KEPT
@@ -264,7 +223,7 @@ def safe_step(cells, x, move, rounds=60):
     c = c[:, (cells.volume > 0).ravel()]
     slope = np.abs(c[1]) + 2 * np.abs(c[2]) + 3 * np.abs(c[3])
     t = np.zeros(c.shape[1])
-    open_ = np.flatnonzero((1 - KEPT) * c[0] < slope)  # the others keep it wherever they go
+    open_ = np.flatnonzero((1 - KEPT) * c[0] < slope)
     t[:] = 1.0
     t[open_] = 0.0
     for _ in range(rounds):

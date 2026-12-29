@@ -1,5 +1,3 @@
-"""The order in which the poses of a region are worked out, and what a belly's sections are measured as."""
-
 import itertools
 import os
 import types
@@ -45,7 +43,6 @@ def test_each_way_is_costed_once_and_ties_keep_target_then_source_order(monkeypa
         return distance(p, q)
 
     monkeypatch.setattr(solve, "far", counted)
-    # The diagonal only becomes available when the first target is reached. It then ties with the second.
     assert solve.plan([diagonal, first, second], [REST], {(diagonal, REST)}) == [
         (first, REST),
         (diagonal, first),
@@ -58,7 +55,7 @@ def test_each_way_is_costed_once_and_ties_keep_target_then_source_order(monkeypa
 def test_no_pose_is_reached_from_a_deeper_one_where_another_way_leads_there():
     wanted = [at(140, 20), at(120, 40), at(80, 40), at(80, 0), at(120, 0), at(0, -60), at(20, -30)]
     ways = dict(solve.plan(wanted, {REST: None}))
-    assert ways[at(120, 40)] == at(80, 40)  # 40 degrees away, and (140, 20) is only 28
+    assert ways[at(120, 40)] == at(80, 40)
     assert ways[at(140, 20)] == at(120, 0) and ways[at(0, -60)] == REST
     assert dict(solve.plan(wanted, {REST: None}, {(at(0, -60), REST)}))[at(0, -60)] == at(20, -30)
 
@@ -75,7 +72,7 @@ def test_a_deep_bend_is_gone_into_once_and_the_other_joint_is_turned_there(tmp_p
     monkeypatch.setattr(solve, "build", lambda *_, **__: _Pressed())
     monkeypatch.setattr(solve, "_stamp", lambda _: "")
     ways = solve._Work("leg", ("fit",), "reference", None, tmp_path, lambda *_: None).ways
-    assert dict(ways) == once and [p[0][0] for p, _ in ways][:3] == [160, 160, 160]  # the deepest are begun first
+    assert dict(ways) == once and [p[0][0] for p, _ in ways][:3] == [160, 160, 160]
 
 
 def test_a_way_that_failed_is_gone_round_and_none_is_left_open():
@@ -102,7 +99,7 @@ def test_which_worker_is_done_first_does_not_change_the_ways(tmp_path, monkeypat
         assert own.next()[0] == place
         own.busy.add(place)
     own.done[b] = own.busy.discard(b)
-    assert own.next() is None  # nearer to b than to rest, but from a it was to be reached
+    assert own.next() is None
     own.done[a] = own.busy.discard(a)
     assert own.next()[:2] == (goal, a)
 
@@ -122,7 +119,6 @@ def test_what_failed_is_tried_another_way_only_once_the_rest_is_done(tmp_path, m
 
 
 def test_a_failure_on_one_way_is_not_taken_for_that_on_another(tmp_path, monkeypatch):
-    """Rest under the reference load and under none have one key: what is kept says itself where it came from."""
     goal, slack = at(-8, 0, load=0.5), ((0.0, 0.0), 0.0)
     own = _work(tmp_path, monkeypatch, [goal], REST, slack)
     first = own.next()[1]
@@ -134,8 +130,6 @@ def test_a_failure_on_one_way_is_not_taken_for_that_on_another(tmp_path, monkeyp
 
 
 class _Pressed:
-    """A region of which one pose brings the arm into the ribs."""
-
     turns, system = ["flexion", "abduction"], types.SimpleNamespace(X=np.zeros((4, 3)), matrix=None)
 
     def clash(self, angles):
@@ -170,10 +164,9 @@ def test_poses_that_are_added_later_change_no_way_to_the_others(tmp_path, monkey
     before = ways("fit", "held")
     assert before == [(at(40, 0), REST), (at(80, 0), at(40, 0)), (at(80, 30), at(80, 0))]
     table |= {"more": [[60, 0]], "moves": [[60, 30], [20, 0]]}
-    assert ways("fit", "held") == before  # though (60, 0) is nearer to (80, 0) by now
+    assert ways("fit", "held") == before
     every = ways(*solve.ALL)
     assert every[:3] == before and dict(every)[at(60, 0)] == at(40, 0) and dict(every)[at(60, 30)] == at(60, 0)
-    # one set alone is reached the same way, over the poses of others that lie on it
     assert ways("moves") == [(p, q) for p, q in every if p != at(80, 0) and p != at(80, 30)]
     assert ways("held") == before
 
@@ -198,7 +191,7 @@ def test_the_regions_of_the_table_name_what_they_need():
 
 @pytest.mark.parametrize("longer", [1.0, 1.25])
 def test_the_sections_of_a_bar_are_its_own(longer):
-    wide, thick = 0.0237, 0.0154  # and as long as whole cubes, so that the fibres run straight along it
+    wide, thick = 0.0237, 0.0154
     V, F = box([0.0002, 0, 0.0003], [0.0002 + wide, 0.12 - 1e-9, 0.0003 + thick], (3, 14, 2))
     own = cage.around(V, F, 0.008)
     ends = [np.flatnonzero(np.abs(own.X[:, 1] - y) < 1e-9) for y in (0.0, own.X[:, 1].max())]
@@ -214,7 +207,6 @@ def test_the_sections_of_a_bar_are_its_own(longer):
 
 
 def _region(shift=0.0):
-    """What `solve.carried` asks of a region: two bodies of a cube each, side by side, the second meshed `shift` off."""
     cube = np.array(list(itertools.product((0, 0.01), repeat=3)))
     X = np.concatenate([cube, cube + [0.02 + shift, 0, 0]])
     system = types.SimpleNamespace(X=X, n=16, of_soft=[np.arange(8), np.arange(8, 16)], first_cell=np.array([0, 1, 2]),

@@ -1,6 +1,3 @@
-"""Limbs that reach: legs and arms bent to the places their feet and hands are held at, alone or together with the
-root, and a placed figure turned about the one axis its holds leave free."""
-
 import functools
 from typing import NamedTuple
 
@@ -8,18 +5,14 @@ import numpy as np
 
 from . import fit, limits, masses, pose
 
-REACH_STEPS = 30  # steps of a limb's solve at most; ends sooner on a step under REACH_STILL
-REACH_STILL = 1e-10  # radians
-REACH_LONGEST = 0.2  # radians: a step that turns an angle further is shortened to this
-REACH_SLACK = 1e-3  # a step that leaves the targets further off than this and than before is halved
-REACH_HALVINGS = 12  # halvings of a step at most: a share of 1/4096 that comes no closer ends the solve
-# of the largest singular value of a step: under it a turn moves nothing that is held. The axes in the metadata are
-# rounded, and by those a straight arm turned about itself has 6e-9: with a cut there its step went to every bound
+REACH_STEPS = 30
+REACH_STILL = 1e-10
+REACH_LONGEST = 0.2
+REACH_SLACK = 1e-3
+REACH_HALVINGS = 12
 REACH_CUT = 1e-6
-REACH_MISS = 0.005  # metres: a limb whose held anchor ends further off its target cannot reach it (as the check)
-REACH_TURN = 3.0  # degrees: nor one whose sole or hand ends further off the turn it keeps (as the stance's roll)
-SETTLE = 1e-4  # metres: a limb further off its target than this has root and limbs solved together
-KNEE_LOCK = 90.0  # degrees of knee flexion from which the shin turns its full range; a straight knee does not turn
+REACH_MISS = 0.005
+REACH_TURN = 3.0
 
 
 def most():
@@ -38,25 +31,6 @@ def across(skeleton, heel, ball):
 
 
 def reach(skeleton, layers, local_q, root, limbs, ranges):
-    """Local rotations with every limb of `limbs` bent to its held places; the root stays where it is.
-
-    A leg: thigh, shin and foot take the angles nearest to those the frame gives them (read back by `decompose`, all
-    rotations alike in radians) at which the heel and the ball are on their targets and the sole lies flat: its
-    across direction square to the normal of the plane the heel or ball is held on, or, held on points (pins), as
-    it was when the hold began. Each angle stays within its limit, the shin's rotation within that share of its
-    limit that the knee's flexion is of KNEE_LOCK (none at a straight knee), and the knee does not straighten
-    past 0 or the frame's own flexion if that is less (near straight both ways would shorten the leg).
-    An arm: upper arm, forearm, its twist and hand take the angles nearest to the frame's (the upper arm's read
-    together with the shoulder blade's turn, which stays as the frame has it) at which the hand's anchor is on its
-    target and the hand keeps the directions of `Limb.keep`, each angle within its limit and the elbow straightening
-    as far as a knee. A final reach past a coupled limit of the shoulder or elbow is refused.
-    Steps: the least-squares step that meets the targets to first order, plus the way towards the frame's own angles
-    that leaves them met; an angle the step would take past its bound stays at the bound and the rest step again.
-    Where that step turns an angle by more than REACH_LONGEST, or leaves the targets further off than before (and
-    than REACH_SLACK), the step towards half the targets and half the way is taken instead, and so on, so that a
-    target far off or out of reach is approached instead of jumped past. A limb that ends more than REACH_MISS off
-    its target, or REACH_TURN off the turn it keeps, raises a ValueError that says so.
-    """
     q, missed, _ = _bend(skeleton, layers, local_q, root, limbs, ranges)
     if problem := _problem(skeleton, missed, q, ranges):
         raise ValueError(problem)
@@ -64,8 +38,6 @@ def reach(skeleton, layers, local_q, root, limbs, ranges):
 
 
 def _bend(skeleton, layers, local_q, root, limbs, ranges):
-    """Local rotations with the limbs bent (`reach`), per limb how far it ends off (metres, anchor, degrees), and
-    the angles each ends at."""
     q, missed, angles = np.array(local_q, float), [], []
     for limb in limbs:
         q, off, theta = _reach(skeleton, layers, q, root, limb, ranges)
@@ -76,12 +48,10 @@ def _bend(skeleton, layers, local_q, root, limbs, ranges):
 
 @functools.lru_cache(maxsize=8)
 def _coupled(own, ranges):
-    """Reuse the tables between frames. limits.load gives a new ranges object when the file changes."""
     return limits.Together(own.it)
 
 
 def _problem(skeleton, missed, q, ranges):
-    """What a limb cannot reach, including a hand reached only past the shoulder or elbow's coupled limits."""
     for limb, (metres, anchor, degrees) in missed:
         name = skeleton.names[limb.joints[0]]
         if metres > REACH_MISS:
@@ -105,15 +75,6 @@ def _problem(skeleton, missed, q, ranges):
 
 
 def settle(skeleton, layers, local_q, turn, root, held, limbs, ranges):
-    """Turn, root translation and local rotations of a frame placed by `held` (`placement` gave `turn` and `root`)
-    with the limbs of `limbs` bent to their targets (`reach`).
-
-    The placement takes the limbs as the frame gives them. Where a limb then ends more than SETTLE off its target (a
-    straight leg that the root was left too far from its foot), the root and the limbs are solved together: the turn
-    and translation of the root and the angles of the limbs nearest to the placement's and the frame's own at which
-    every hold of `held` is met and every limb keeps what it keeps (`_whole`). A limb that still cannot reach raises
-    a ValueError that says so.
-    """
     q, missed, angles = _bend(skeleton, layers, pose.turned(local_q, turn), root, limbs, ranges)
     if max(off[0] for _, off in missed) > SETTLE:
         turn, root, q, missed = _whole(skeleton, layers, local_q, turn, root, held, limbs, ranges, angles)
@@ -123,20 +84,17 @@ def settle(skeleton, layers, local_q, turn, root, held, limbs, ranges):
 
 
 class Bending:
-    """A limb of `reach` set up on the local rotations `q` of a frame: its angles, their bounds and the frame's own."""
-
     def __init__(self, skeleton, q, limb, ranges):
         sk = self.sk = skeleton
         self.limb, self.first = limb, limb.joints[0]
-        carried = pose.IDENTITY  # the girdle's rotation, which the first joint's own takes back
+        carried = pose.IDENTITY
         for joint in limb.girdle:
             carried = pose.qmul(carried, q[joint])
         self.back = tuple(pose.qconj(carried).tolist())
         names = self.names = [(j, name) for j in limb.joints for name in sk.axes[sk.names[j]]]
-        self.about = np.array([j for j, _ in names])  # per angle its joint
+        self.about = np.array([j for j, _ in names])
         self.axes = np.array([sk.axes[sk.names[j]][name] for j, name in names], float)
         self.plain = [(j, self.axes[self.about == j].tolist()) for j in limb.joints]
-        # an arm's own rotation with its blade's turn, as the pose writes it
         own = {j: q[j] for j in limb.joints} | {self.first: pose.qmul(carried, q[self.first])}
         limits = {
             j: {name: ranges.get(sk.names[j], {}).get(name, {}).get("limit", (-np.inf, np.inf)) for name in axes}
@@ -145,7 +103,6 @@ class Bending:
         given = {j: pose.decompose(sk.axes[sk.names[j]], own[j], limits[j]) for j in limb.joints}
         self.authored = np.array([given[j].get(name, 0.0) for j, name in names])
         self.low, self.high = np.array([limits[j][name] for j, name in names], float).T
-        # knee and elbow bend to the foot and the hand, not back past the frame's own
         self.bend = names.index((limb.joints[1], "flexion"))
         self.low[self.bend] = max(self.low[self.bend], min(0.0, self.authored[self.bend]))
         if limb.knee is not None:
@@ -160,7 +117,6 @@ class Bending:
         return lo, hi
 
     def rotations(self, theta):
-        """Per joint of the limb its local rotation at the angles `theta`."""
         theta, out = theta.tolist(), []
         for j, axes in self.plain:
             angles, theta = theta[: len(axes)], theta[len(axes) :]
@@ -172,15 +128,12 @@ class Bending:
         return out
 
     def posed(self, q, theta):
-        """`q` with the limb's joints at the angles `theta`."""
         out = q.copy()
         for j, own in self.rotations(theta):
             out[j] = own
         return out
 
     def turns(self, world, theta):
-        """Per angle its axis in the world and the place of the joint it turns about, (n, 3) each; the first joint
-        composes its angles in its parent's frame turned back by `back`."""
         theta, done = theta.tolist(), []
         for _, axes in self.plain:
             q = fit.IDENTITY
@@ -193,8 +146,6 @@ class Bending:
         return np.matvec(parents, np.matvec(np.array(done), self.axes)), world[self.about, :3, 3]
 
     def rows(self, layers, world, theta, extra=None):
-        """Residuals of the held places, then of the directions of `level` and of `keep`, and their derivatives by the
-        limb's angles in radians, then by the turns `extra` ((axes, origins), as `turns` gives them)."""
         axes, origins = self.turns(world, theta)
         if extra is not None:
             axes, origins = np.concatenate([axes, extra[0]]), np.concatenate([origins, extra[1]])
@@ -216,14 +167,11 @@ class Bending:
 
 
 def _steps(rows, theta, toward, bounds):
-    """Steps from `theta` (degrees) towards the targets that `rows(theta)` gives (residuals, derivatives by radians),
-    and the rest of the way `toward(theta)` (radians), within `bounds(theta)` (low, high in degrees): as `reach` takes
-    them. The last `theta` and its residuals."""
     residual, jacobian = rows(theta)
     for _ in range(REACH_STEPS):
         lo, hi = bounds(theta)
         before, share = max(np.linalg.norm(residual), REACH_SLACK), 1.0
-        for _ in range(REACH_HALVINGS):  # the whole step, else one towards a share of the targets and of the way
+        for _ in range(REACH_HALVINGS):
             step = _bounded_step(
                 jacobian, share * residual, share * toward(theta), np.radians(lo - theta), np.radians(hi - theta)
             )
@@ -233,7 +181,7 @@ def _steps(rows, theta, toward, bounds):
                     break
             share /= 2
         else:
-            break  # no step leaves the targets closer: they are as near as they come
+            break
         theta, (residual, jacobian) = theta + np.degrees(step), after
         if longest < REACH_STILL:
             break
@@ -254,39 +202,27 @@ def _reach(skeleton, layers, q, root, limb, ranges):
 
 
 def _off(limb, residual):
-    """(metres, anchor name, degrees): how far a limb's solve ends off its targets and off the turn it keeps, from the
-    residuals of `Bending.rows`."""
     places, flat = 3 * len(limb.held), len(limb.level)
     worst, anchor = max(
         (float(np.linalg.norm(residual[3 * k : 3 * k + 3])), a.name) for k, (a, _) in enumerate(limb.held)
     )
-    turns = [np.arcsin(min(1.0, abs(r))) for r in residual[places : places + flat]]  # out of the plane
+    turns = [np.arcsin(min(1.0, abs(r))) for r in residual[places : places + flat]]
     chords = residual[places + flat :].reshape(-1, 3)
     turns += [2 * np.arcsin(min(1.0, np.linalg.norm(c) / 2)) for c in chords]
     return worst, anchor, float(np.degrees(max(turns, default=0.0)))
 
 
 def _whole(skeleton, layers, local_q, turn, root, held, limbs, ranges, bent):
-    """Turn, root translation, local rotations and misses (as `_bend` gives them) of a frame whose root and limbs
-    are solved together (`settle`). Unknowns: a turn of the figure on top of `turn` (a rotation vector, its
-    derivatives taken as at none) and a translation from `root`, both towards none, and the limbs' angles, towards
-    the frame's own; steps as `reach` takes them, from the angles `bent` where the limbs alone ended, a metre of the
-    translation counting as a radian. Holds that no limb reaches are met as well.
-
-    The turn is about the root joint, or where the holds leave the figure a turn free (`_free_axis`: two hands
-    pinned on a bar roll about it) about a point on its axis. That turn then moves nothing that the translation
-    counts, so the figure keeps the placement's turn about it, which is the frame before's; turned about the root
-    joint, it turned on every frame of a hold towards where the placement put the root with the frame's own limbs."""
     sk = skeleton
     bends = [Bending(sk, pose.turned(local_q, turn), limb, ranges) for limb in limbs]
     cuts = np.cumsum([0, 6, *(len(bend.authored) for bend in bends)])
     own = {anchor.name for limb in limbs for anchor, _ in limb.held}
-    free = [(anchor, target) for anchor, target in held if anchor.name not in own]  # held by no limb that reaches
+    free = [(anchor, target) for anchor, target in held if anchor.name not in own]
     below = [[sk.below(j) for j, _ in bend.names] for bend in bends]
     eye = np.eye(3)
     world = pose.world_matrices(sk, pose.turned(local_q, turn), root)
     centre = _free_axis(sk, layers, world, limbs, free)
-    arm = None if centre is None else world[0, :3, 3] - centre  # from the centre to the root joint
+    arm = None if centre is None else world[0, :3, 3] - centre
 
     def angles(x):
         return [x[a:b] for a, b in zip(cuts[1:-1], cuts[2:])]
@@ -300,7 +236,7 @@ def _whole(skeleton, layers, local_q, turn, root, held, limbs, ranges, bent):
         for bend, theta in zip(bends, angles(x)):
             q = bend.posed(q, theta)
         there = root + np.radians(x[3:6])
-        if size and centre is not None:  # turned about the centre, not the root joint
+        if size and centre is not None:
             there = there + pose.qrotate(spin, arm) - arm
         return now, there, q
 
@@ -308,13 +244,13 @@ def _whole(skeleton, layers, local_q, turn, root, held, limbs, ranges, bent):
         _, there, q = posed(x)
         world = pose.world_matrices(sk, q, there)
         pivot = world[0, :3, 3] if centre is None else centre + np.radians(x[3:6])
-        spins = eye, np.tile(pivot, (3, 1))  # the root's turn about the root joint, or the centre
+        spins = eye, np.tile(pivot, (3, 1))
         out, columns = [], []
         for k, (bend, theta) in enumerate(zip(bends, angles(x))):
             r, J = bend.rows(layers, world, theta, spins)
             block = np.zeros((len(r), cuts[-1]))
             block[:, cuts[k + 1] : cuts[k + 2]], block[:, :3] = J[:, : len(theta)], J[:, len(theta) :]
-            for i, (_, target) in enumerate(bend.limb.held):  # held places move with the root's translation
+            for i, (_, target) in enumerate(bend.limb.held):
                 block[3 * i : 3 * i + 3, 3:6] = target.fixes
             out.append(r)
             columns.append(block)
@@ -353,14 +289,11 @@ def _whole(skeleton, layers, local_q, turn, root, held, limbs, ranges, bent):
 
 
 def _free_moves(skeleton, layers, world, limbs, free):
-    """The small moves of the whole figure, each a turn about the root joint and a translation (n, 6), that keep every
-    place of the limbs `limbs` and of the holds `free` on its target and every direction a limb keeps, the limbs as
-    they are in `world`; and the root joint."""
     pivot = world[0, :3, 3]
-    blocks = []  # how a turn and a translation move each of them
+    blocks = []
     for anchor, target in [*(place for limb in limbs for place in limb.held), *free]:
         p = anchor.at(skeleton, layers, world, target)
-        p = p - target.fixes @ (p - target.point)  # on the target
+        p = p - target.fixes @ (p - target.point)
         blocks.append(target.fixes @ np.hstack([-_skew(p - pivot), np.eye(3)]))
     for limb in limbs:
         end = world[limb.joints[-1], :3, :3]
@@ -371,27 +304,17 @@ def _free_moves(skeleton, layers, world, limbs, free):
 
 
 def _free_axis(skeleton, layers, world, limbs, free):
-    """A point on the axis of a turn of the whole figure that keeps every place of the limbs `limbs` and of the holds
-    `free` on its target, and every direction a limb keeps, the limbs as they are in `world` (the line through two
-    hands pinned on a bar, about which they roll): where every move that the holds leave free turns the figure. None
-    where none is free or a translation is free too (a figure held on lines or planes alone)."""
     moves, pivot = _free_moves(skeleton, layers, world, limbs, free)
     if not len(moves) or np.linalg.matrix_rank(moves[:, :3], tol=1e-6) < len(moves):
         return None
-    # the point that no free move moves: w x (c - pivot) + v = 0 for each
     A = np.concatenate([_skew(move[:3]) for move in moves])
     return pivot + np.linalg.lstsq(A, -moves[:, 3:].reshape(-1), rcond=1e-9)[0]
 
 
-UPRIGHT = 1.0  # degrees: an axis this near the plumb line is upright, and gravity turns a figure about it no way
+UPRIGHT = 1.0
 
 
 def plumb_axis(skeleton, layers, world, limbs, held):
-    """(point, unit direction) of the one axis about which the holds `held` ([(anchor, target)]) and the limbs `limbs`
-    that reach leave the whole figure free to turn, the limbs as they are in `world`: the line through two hands on a
-    bar, pinned on it or held on its line (along which they may slide as well), or on two rings. The direction has its
-    largest component positive. A ValueError says where the holds leave no turn free, more than one, one about an
-    upright axis, or the figure free to slide across the axis."""
     if not held:
         raise ValueError("plumb needs a hold: it turns the figure about the axis its holds leave free")
     own = {anchor.name for limb in limbs for anchor, _ in limb.held}
@@ -402,23 +325,16 @@ def plumb_axis(skeleton, layers, world, limbs, held):
     axis = directions[0] * np.sign(directions[0][np.argmax(np.abs(directions[0]))])
     if np.hypot(axis[0], axis[2]) < np.sin(np.radians(UPRIGHT)):
         raise ValueError("plumb: the turn its holds leave free is about an upright axis, which gravity does not turn")
-    share = free[:, :3] @ axis  # each free move's turn about the axis
-    turn = share @ free / (share @ share)  # the free move that turns once about the axis and slides as no other does
+    share = free[:, :3] @ axis
+    turn = share @ free / (share @ share)
     for move, s in zip(free, share):
-        slide = move[3:] - s * turn[3:]  # a translation the holds leave free
+        slide = move[3:] - s * turn[3:]
         if np.linalg.norm(slide - (slide @ axis) * axis) > 1e-6:
             raise ValueError("plumb: its holds leave the figure free to slide across the axis of its turn")
-    # where w x (c - pivot) = -v for the turn w = axis and v its translation across it
     return pivot + np.cross(axis, turn[3:] - (turn[3:] @ axis) * axis), axis
 
 
 def plumb(skeleton, layers, local_q, root, held, limbs, angle=None, mass=None):
-    """Local rotations, root translation and angle (radians) of a placed frame (`local_q` with the root's turn, `root`)
-    turned as a whole about the axis its holds and limbs leave free (`plumb_axis`): by `angle` about the axis as
-    `plumb_axis` directs it, or where that is None by the angle that puts the centre of mass (`mass`, a masses.Mass)
-    in the upright plane through the axis: below the axis where it lies below it as placed, or level with it, and
-    above where above. The turn keeps every held place on its target and every direction a limb keeps, so the limbs
-    that reach stay as they are."""
 
     world = pose.world_matrices(skeleton, local_q, root)
     point, axis = plumb_axis(skeleton, layers, world, limbs, held)
@@ -429,12 +345,11 @@ def plumb(skeleton, layers, local_q, root, held, limbs, angle=None, mass=None):
         up *= (1.0 if off @ up > 0 else -1.0) / np.linalg.norm(up)
         angle = float(np.arctan2(axis @ np.cross(off, up), off @ up))
     spin = pose.quat(axis, np.degrees(angle))
-    arm = world[0, :3, 3] - point  # from the axis to the root joint
+    arm = world[0, :3, 3] - point
     return pose.turned(local_q, spin), root + pose.qrotate(spin, arm) - arm, angle
 
 
 def _skew(v):
-    """The matrix S with S w = v x w."""
     return np.array([[0.0, -v[2], v[1]], [v[2], 0.0, -v[0]], [-v[1], v[0], 0.0]])
 
 
@@ -442,15 +357,10 @@ _NEXT, _LAST = [1, 2, 0], [2, 0, 1]
 
 
 def _cross(a, b):
-    """Cross products of the rows of `a` with `b` (as np.cross, without its overhead for small arrays)."""
     return a[..., _NEXT] * b[..., _LAST] - a[..., _LAST] * b[..., _NEXT]
 
 
 def _bounded_step(J, r, toward, low, high):
-    """The step that meets J step = -r by least squares and goes the rest of the way `toward`, within low..high.
-
-    An angle the step would take past a bound is set to it and the others step again.
-    """
     free = np.ones(len(toward), bool)
     step = np.zeros(len(toward))
     while True:

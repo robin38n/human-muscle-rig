@@ -185,7 +185,6 @@ def surface_points(V, F, spacing):
 
 
 def on_triangles(P, T):
-    """The place of each triangle (n, 3, 3) that is nearest to the point (n, 3) beside it."""
     a, b, c = T[:, 0], T[:, 1], T[:, 2]
     u, v, w = b - a, c - a, P - a
     uu, uv, vv = (np.einsum("ni,ni->n", p, q) for p, q in ((u, u), (u, v), (v, v)))
@@ -193,7 +192,7 @@ def on_triangles(P, T):
     wide = np.maximum(uu * vv - uv * uv, 1e-300)
     s, t = (vv * wu - uv * wv) / wide, (uu * wv - uv * wu) / wide
     out = a + s[:, None] * u + t[:, None] * v
-    far = np.where((s >= 0) & (t >= 0) & (s + t <= 1), 0.0, np.inf)  # over it, or nearest to one of its sides
+    far = np.where((s >= 0) & (t >= 0) & (s + t <= 1), 0.0, np.inf)
     for start, way in ((a, u), (b, c - b), (a, v)):
         share = np.einsum("ni,ni->n", P - start, way) / np.maximum(np.einsum("ni,ni->n", way, way), 1e-300)
         side = start + np.clip(share, 0, 1)[:, None] * way
@@ -204,9 +203,6 @@ def on_triangles(P, T):
 
 
 def onto(P, V, F, N=None, around=28, aside=0.02):
-    """The nearest places of a surface to points P, asked of the faces with the nearest middles. `N`: how the points
-    face; a face that faces another way counts as up to `aside` metres further off, so that a thin body's far side is
-    not taken for the near one."""
     from scipy.spatial import cKDTree
 
     T, k = V[F], min(around, len(F))

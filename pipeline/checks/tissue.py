@@ -1,20 +1,13 @@
-"""Checks on what the tissue worked out before gives the model (ADR 64): that it still fits the meshes it was made for,
-that the clips take the shapes in step with their joints, and that the model poses the muscles as the tissue rests.
-"""
-
 import numpy as np
 
 from .. import forms, lattice, meshops, pose
 from ..paths import DIST
 from . import files
 
-# of a shape, that the GLB's keys may be off its joints' rotations: thrice what reduce.py lets one leave out, as the
-# rotations are read back between keys too
 STEP = 0.006
 
 
 def check_shapes_in_step():
-    """Every frame of every clip in the GLB takes of each shape what the metadata says its joints' rotations ask for."""
     meta = files._metadata()
     if not meta.get("shapes"):
         return True, "the figure has no shapes"
@@ -38,7 +31,6 @@ def check_shapes_in_step():
 
 
 def _region(m, meshes, names):
-    """(the layer and points of each of these structures' right sides, the faces of each, numbered through)."""
     own, F, count = [], [], 0
     for name in names:
         instance = next(i for i in m.instances if i.structure.id == name and i.side != "l")
@@ -50,8 +42,6 @@ def _region(m, meshes, names):
 
 
 def check_tissue(m):
-    """The model `m` in the poses the tissue is kept in, those kept back from the fit too: how far its muscles are off
-    it, and the volume of each."""
     meshes = lattice.load_meshes()
     fitted = forms.load(m.skeleton, meshes, lambda *_: None)
     if fitted.changed:

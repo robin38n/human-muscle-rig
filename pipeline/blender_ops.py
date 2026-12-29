@@ -232,22 +232,17 @@ def render(
 
 
 def played(path, fps, samples):
-    """A GLB as Blender's importer reads it: (vertex counts by mesh, the names of its clips, the places in model space
-    of the vertices asked for). `samples`: [(clip, frame, mesh, vertex indices, shape weights or None)].
-    Stop at the first missing clip, mesh or vertex."""
     reset_scene()
     scene = bpy.context.scene
     scene.render.fps = fps
     bpy.ops.import_scene.gltf(filepath=str(path))
     armature = next(o for o in scene.objects if o.type == "ARMATURE")
-    # The importer also makes empties with the limbs’ names and a mesh for the bones’ display.
     meshes = {o.data.name: o for o in scene.objects if o.type == "MESH" and o.find_armature() == armature}
     counts = {name: len(o.data.vertices) for name, o in meshes.items()}
     for mesh in meshes.values():
         for key in mesh.data.shape_keys.key_blocks if mesh.data.shape_keys else ():
             key.slider_min, key.slider_max = -10, 10
     actions = {a.name: a for a in bpy.data.actions}
-    # the importer also puts every clip on an NLA track; mute them so only the chosen action plays
     for track in armature.animation_data.nla_tracks:
         track.mute = True
     places = []

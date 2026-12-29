@@ -1,5 +1,3 @@
-"""Cages round surfaces, and bodies that come to rest between moving bones."""
-
 import itertools
 
 import numpy as np
@@ -12,7 +10,6 @@ MU = 1000.0
 
 
 def box(low, high, n):
-    """A closed box of squares cut in two, n of them along each side; outward."""
     low, high, V, F = np.asarray(low, float), np.asarray(high, float), [], []
     for axis in range(3):
         u, v = (axis + 1) % 3, (axis + 2) % 3
@@ -42,7 +39,6 @@ def soft(name, V, F, h, hold=lambda X: np.full(len(X), -1), mu=MU, bulk=50.0, m=
 
 
 def moved(*ways):
-    """The path of bones that each slide by their way (3,) as s goes from 0 to 1."""
 
     def at(s):
         T = np.tile(np.eye(4), (len(ways), 1, 1))
@@ -69,7 +65,6 @@ def test_a_cage_carries_every_point_with_shares_that_are_never_negative():
 
 
 def test_parts_that_share_a_cube_without_touching_are_not_joined():
-    """Two plates 3 mm apart in cubes of 8: no cube makes a bridge between them (specification 2.1)."""
     one = box([0.001, 0.001, 0.001], [0.03, 0.03, 0.0035], (4, 4, 1))
     other = box([0.001, 0.001, 0.0065], [0.03, 0.03, 0.0075], (4, 4, 1))
     V, F = meshops.merge([one, other])
@@ -81,7 +76,6 @@ def test_parts_that_share_a_cube_without_touching_are_not_joined():
 
 @pytest.mark.parametrize("seed", range(6))
 def test_nothing_in_a_cage_hangs_as_on_a_hinge(seed):
-    """Thin strands that wind across the cubes: held at one end, the stiffness at rest resists every other motion."""
     rng, ways = np.random.default_rng(seed), []
     for _ in range(3):
         at = 0.02 + np.cumsum(rng.normal(size=(9, 3)) * 0.007, axis=0)
@@ -100,12 +94,11 @@ def test_nothing_in_a_cage_hangs_as_on_a_hinge(seed):
         rows = (np.maximum(corners, 0)[:, None] * 3 + np.arange(3)).ravel()
         whole[np.ix_(rows, rows)] += part
     values = np.linalg.eigvalsh(whole)
-    assert (values[:6] < 1e-9 * values[-1]).all() and values[6] > 1e-9 * values[-1]  # a rigid body's six, and no more
+    assert (values[:6] < 1e-9 * values[-1]).all() and values[6] > 1e-9 * values[-1]
 
 
 @pytest.fixture(scope="module")
 def pressed():
-    """A block that stands fixed on a plate, and a plate that comes down on it and stops 25 % lower."""
     V, F = box([0.001, 0.001, 0.0005], [0.039, 0.039, 0.0395], (6, 6, 6))
     block = soft("block", V, F, 0.01, lambda X: np.where(X[:, 2] < 0.005, 0, -1))
     block.tied = np.full((len(V), 2), -1)
@@ -124,16 +117,15 @@ def test_a_pressed_block_comes_to_rest_without_being_passed(pressed):
     assert last.residual <= equilibrium.FORCE and last.move <= equilibrium.MOVE
     P = system.points(x, path(1.0))
     top = P[: system.soft_points][system.rest[: system.soft_points, 2] > 0.039]
-    assert 0 < 0.0302 - top[:, 2].max() < 0.0005  # the plate's underside
+    assert 0 < 0.0302 - top[:, 2].max() < 0.0005
     assert last.gap > 0 and last.least_volume > 0.5
     J, mean = cells.volumes(system.cells, x)
     whole = (system.cells.volume * J).sum() / system.cells.volume.sum()
     assert abs(whole - 1) < 0.02
-    assert np.ptp(P[: system.soft_points, 0]) > 1.02 * 0.038  # it gives way to the sides
+    assert np.ptp(P[: system.soft_points, 0]) > 1.02 * 0.038
 
 
 def _bent(pressed, seed=0):
-    """(the system, nodes, points) of the pressed block, its free nodes strewn by some micrometres."""
     system, path, places = pressed
     x = places[-1][1] + np.where(
         system.free[:, None], np.random.default_rng(seed).normal(size=system.X.shape) * 5e-6, 0
@@ -172,7 +164,7 @@ def test_a_part_of_a_system_has_the_forces_of_the_whole_and_what_its_energy_chan
     assert part.state(x[nodes] + d[nodes], P[points] + D[points], False).energy - own.energy == pytest.approx(
         whole, rel=1e-6
     )
-    far = 400 * d  # what the part lets go is what the whole does
+    far = 400 * d
     assert part.allowed(x[nodes], far[nodes], P[points], part.carry @ far[nodes]) == pytest.approx(
         system.allowed(x, far, P, system.carry @ far), rel=1e-9)  # fmt: skip
 
@@ -190,7 +182,7 @@ def test_the_few_that_go_on_take_energy_off_and_leave_the_others_and_what_they_d
         return seen[-1]
 
     monkeypatch.setattr(equilibrium.System, "_part", part)
-    monkeypatch.setattr(equilibrium, "LEVELS", ((5e-5, 60, 4), (2e-4, 5, 6)))  # a part, and parts of it
+    monkeypatch.setattr(equilibrium, "LEVELS", ((5e-5, 60, 4), (2e-4, 5, 6)))
     monkeypatch.setattr(equilibrium, "LITTLE", 0.0)
     z, R = system._eased(y, Q, state, -way, 0.0)
     gone = np.abs(R - Q).max()
@@ -198,13 +190,12 @@ def test_the_few_that_go_on_take_energy_off_and_leave_the_others_and_what_they_d
     outside = np.setdiff1d(np.arange(system.n), seen[0][1][seen[0][0].free])
     assert len(outside) and np.array_equal(z[outside], y[outside])
     assert np.allclose(R, Q + system.carry @ (z - y), atol=1e-12) and not len(measure.crossings(system.on, R))
-    for share in (0.9, 0.5):  # with less room no point goes beyond it, a part and the parts of it together
+    for share in (0.9, 0.5):
         z, R = system._eased(y, Q, state, -way, 0.0, room=share * gone)
         assert 0 < np.abs(R - Q).max() <= share * gone * (1 + 1e-9) or np.array_equal(R, Q)
 
 
 def test_a_load_that_follows_the_form_comes_to_rest_with_it(pressed):
-    """The wider the block becomes, the narrower it is by itself."""
     system, path, places = pressed
     before, asked, shape = (system.cells.S, system.cells.a), [1.0], system.cells.volume.shape
 
@@ -229,7 +220,7 @@ def test_steps_of_the_few_between_those_of_all_come_to_the_same_rest_in_no_more_
     x = places[-1][1] + np.where(system.free[:, None], 0.0004 * np.sin(300 * system.X[:, [1, 2, 0]]), 0)
     x = places[-1][1] + 0.3 * (x - places[-1][1])
     found, real, parts = [], equilibrium.System._part, []
-    monkeypatch.setattr(equilibrium, "SOON", 0)  # from the first step on
+    monkeypatch.setattr(equilibrium, "SOON", 0)
     monkeypatch.setattr(equilibrium.System, "_part", lambda self, *given: parts.append(1) or real(self, *given))
     for levels in ((), equilibrium.LEVELS):
         monkeypatch.setattr(equilibrium, "LEVELS", levels)
@@ -252,7 +243,6 @@ def test_the_bones_are_pushed_apart_by_the_same_force(pressed):
 
 @pytest.mark.parametrize("looked", [False, True], ids=["", "with joints that close"])
 def test_a_gap_too_narrow_for_the_tissue_is_said_and_not_passed_off_as_reached(looked):
-    """The plates come together to nothing: the last place that holds is given with why it went no further (4.3)."""
     V, F = box([0.001, 0.001, 0.0005], [0.019, 0.019, 0.0195], (3, 3, 3))
     floor = equilibrium.Bone("floor", *box([-0.02, -0.02, -0.01], [0.04, 0.04, -0.0002], (2, 2, 1)))
     plate = equilibrium.Bone("plate", *box([-0.021, -0.019, 0.0202], [0.041, 0.042, 0.03], (2, 2, 1)))
@@ -262,7 +252,7 @@ def test_a_gap_too_narrow_for_the_tissue_is_said_and_not_passed_off_as_reached(l
     shut = (lambda T, how="closed": np.zeros(len(system.on.faces), bool)) if looked else None
     places = list(system.follow(moved((0, 0, 0), (0, 0, -0.03)), system.X, step=0.1, shut=shut))
     s, x, last = places[-1]
-    assert not last.settled and last.why and 0.3 < s < 0.68  # at 0.673 the plates would meet
+    assert not last.settled and last.why and 0.3 < s < 0.68
     assert last.gap > 0 and last.least_volume > 0
     assert all(r.settled for *_, r in places[:-1])
 
@@ -276,7 +266,6 @@ def test_bones_that_all_but_meet_are_let_through_the_tissue_and_met_again_as_the
     system = equilibrium.System([block], [floor, plate], MU, 0.0005)
 
     def shut(T, how="closed"):
-        """Both plates, once less than 12 mm are between them."""
         return (np.arange(len(system.on.faces)) >= system.first_face[1]) & (0.0204 + T[1, 2, 3] < 0.012)
 
     path = moved((0, 0, 0), (0, 0, -0.018))
@@ -288,8 +277,6 @@ def test_bones_that_all_but_meet_are_let_through_the_tissue_and_met_again_as_the
 
 
 def test_what_bones_closed_on_is_drawn_out_of_them_as_soon_as_they_part():
-    """A plate goes through the top of a block unasked and halfway back: the block lies 0.7 mm deep in it when it has to
-    keep clear of it again, and comes to lie as it does where the plate only came that far."""
     V, F = box([0.001, 0.001, 0.0005], [0.019, 0.019, 0.0195], (3, 3, 3))
     floor = equilibrium.Bone("floor", *box([-0.02, -0.02, -0.01], [0.04, 0.04, -0.0002], (2, 2, 1)))
     plate = equilibrium.Bone("plate", *box([-0.021, -0.019, 0.0202], [0.041, 0.042, 0.03], (2, 2, 1)))
@@ -298,7 +285,6 @@ def test_what_bones_closed_on_is_drawn_out_of_them_as_soon_as_they_part():
     system = equilibrium.System([block], [floor, plate], MU, 0.0003)
 
     def shut(T, how="closed"):
-        """Both plates, once less than 18 mm are between them."""
         return (np.arange(len(system.on.faces)) >= system.first_face[1]) & (0.0204 + T[1, 2, 3] < 0.018)
 
     path = moved((0, 0, 0), (0, 0, -0.004))
@@ -314,20 +300,18 @@ def test_what_bones_closed_on_is_drawn_out_of_them_as_soon_as_they_part():
 
 
 def test_flesh_that_gives_is_let_go_past_the_bone_it_lies_on_first_and_drawn_out_of_it_again():
-    """Where such flesh bars the way beside a closed cleft it no longer meets the floor it lies on, and only when that
-    was not enough the plate that comes along, both until the place that was asked for."""
     V, F = box([0.001, 0.001, 0.0005], [0.019, 0.019, 0.0025], (6, 6, 1))
     floor = equilibrium.Bone("floor", *box([-0.02, -0.02, -0.01], [0.04, 0.04, 0.0], (15, 15, 1)))
     plate = equilibrium.Bone("plate", *box([-0.021, -0.019, 0.0055], [0.041, 0.042, 0.02], (15, 15, 1)))
     system = equilibrium.System([soft("block", V, F, 0.005)], [floor, plate], MU, 0.0003)
     P, x, closed = system.rest.copy(), system.X, np.zeros(len(system.on.faces), bool)
     move, D, bow = np.zeros_like(x), np.zeros_like(P), np.zeros(len(P))
-    D[system.start[2] : system.start[3], 2] = -0.004  # the plate comes down into the block
+    D[system.start[2] : system.start[3], 2] = -0.004
     beds = lambda: {int(b) for b in system.on.tied[: len(V)].ravel() if b > 0}  # noqa: E731
     before = system.on.tied.copy()
-    assert not system._let_by(x, P, move, D, bow, closed, closed)  # none of it gives
+    assert not system._let_by(x, P, move, D, bow, closed, closed)
     system.yields[: len(V)] = True
-    assert not system._let_by(x, P, move, D, bow, closed, closed) and not beds()  # and nowhere has a cleft closed
+    assert not system._let_by(x, P, move, D, bow, closed, closed) and not beds()
     closed[system.first_face[1] :] = True
     assert system._let_by(x, P, move, D, bow, closed, closed) and beds() == {1}
     points = system.by[0][0]
@@ -335,7 +319,6 @@ def test_flesh_that_gives_is_let_go_past_the_bone_it_lies_on_first_and_drawn_out
     assert system._let_by(x, P, move, D, bow, closed, closed) and beds() == {1, 2}
     system._held_again()
     assert np.array_equal(system.on.tied, before) and not system.by
-    # what is let by and lies in the floor is drawn up through its faces, but for those that are closed
     let = np.flatnonzero(V[:, 2] < 0.001)
     system.on.tied[let, 1] = 1
     P[: len(V), 2] -= 0.0015
@@ -355,10 +338,10 @@ def test_the_forces_and_stiffness_of_what_draws_tissue_out_are_those_of_its_ener
     at = np.einsum("nk,nki,ni->n", shares[:, :3], P[pairs[:, :3]], ways)
     out = expel.Out(pairs, shares, ways, at + [0.3, 0.2, -0.1, 0.5, 0.1], rng.uniform(1, 2, 5))
     E, g, H = out.pressed(P)
-    assert g[2].any() == 0 and H[2].any() == 0 and g[[0, 1, 3, 4]].any((1, 2)).all()  # nothing draws the third
+    assert g[2].any() == 0 and H[2].any() == 0 and g[[0, 1, 3, 4]].any((1, 2)).all()
     assert np.allclose(g.sum(1), 0)
     d, e = rng.normal(size=P.shape), 1e-6
-    d[7:] = 0  # the ways stay as they are: the bone is held
+    d[7:] = 0
     slope = (out.pressed(P + e * d, False)[0] - out.pressed(P - e * d, False)[0]) / (2 * e)
     assert np.isclose(slope, np.einsum("nki,nki->", g, d[pairs]), rtol=1e-6)
     bend = (out.pressed(P + e * d, False)[1] - out.pressed(P - e * d, False)[1]) / (2 * e)
@@ -366,7 +349,6 @@ def test_the_forces_and_stiffness_of_what_draws_tissue_out_are_those_of_its_ener
 
 
 def test_nothing_begins_where_surfaces_already_pass_through_each_other_or_an_element_is_inside_out():
-    """Specification 4.3, negative tests: the state is refused and said to be so, not mended in silence."""
     low, high = box([0.001, 0.001, 0.001], [0.019, 0.019, 0.019], (3, 3, 3)), box([0.021] * 3, [0.039] * 3, (3, 3, 3))
     stand = equilibrium.Bone("stand", *box([0.1, 0, 0], [0.11, 0.01, 0.01], (1, 1, 1)))
     softs = [soft(name, *mesh, 0.01, lambda X: np.where(X[:, 2] == X[:, 2].min(), 0, -1))
@@ -375,7 +357,7 @@ def test_nothing_begins_where_surfaces_already_pass_through_each_other_or_an_ele
     path, x = moved((0, 0, 0)), system.X.copy()
     ((s, _, fine),) = system.follow(path, x, step=1.0)
     assert s == 1 and fine.settled
-    x[system.of_soft[1]] -= 0.008  # into the other one
+    x[system.of_soft[1]] -= 0.008
     system.softs[0].held[:], system.softs[1].held[:] = -1, -1
     system.held[:], system.free[:] = -1, True
     ((s, _, crossed),) = system.follow(path, x, step=1.0)
@@ -388,7 +370,6 @@ def test_nothing_begins_where_surfaces_already_pass_through_each_other_or_an_ele
 
 
 def _turning(angle, about):
-    """The path of two bones: the first stands, the second turns by `angle` about an axis along z."""
 
     def at(s):
         c, w, T = np.cos(s * angle), np.sin(s * angle), np.tile(np.eye(4), (2, 1, 1))
@@ -400,7 +381,6 @@ def _turning(angle, about):
 
 
 def test_a_bone_that_swings_out_is_met_on_its_arc_though_the_straight_way_misses():
-    """The tip of a rod goes a quarter turn about its end: the chord of the turn passes a block that the arc meets."""
     V, F = box([0.069, 0.069, 0.001], [0.099, 0.099, 0.019], (4, 4, 3))
     block = soft("block", V, F, 0.01, lambda X: np.where(X[:, :2].sum(1) > 0.185, 0, -1))
     wall = equilibrium.Bone("wall", *box([0.2, 0.2, 0], [0.22, 0.22, 0.02], (1, 1, 1)))
@@ -418,12 +398,10 @@ def test_a_bone_that_swings_out_is_met_on_its_arc_though_the_straight_way_misses
     assert len(places) == 10 and len(way) >= 20 and all(r.gap > 0 and r.least_volume > 0 for r in way)
     assert places[-1][0] == 1.0 and all(r.settled and r.gap > 0 and r.least_volume > 0 for *_, r in places)
     pushed = max(np.abs(y - system.X).max() for _, y, _ in places)
-    assert pushed > 0.004  # the rod reaches 108 mm, the block's corner lay at 98
+    assert pushed > 0.004
 
 
 def _mirrored(body, hold):
-    """A soft body seen in the mirror x = 0, on a mirrored cage: with y and z of each cube changing places its
-    tetrahedra are the images of those of the body, and lie the right way out."""
     swap = [0, 2, 1, 3, 4, 6, 5, 7]
     ways = list(itertools.permutations(range(3)))
     twin = [ways.index(tuple({0: 0, 1: 2, 2: 1}[axis] for axis in way)) for way in ways]
@@ -434,7 +412,6 @@ def _mirrored(body, hold):
 
 
 def test_what_is_built_and_loaded_as_a_mirror_image_comes_to_rest_as_one():
-    """Specification 4.3: at most 0.1 mm and 0.5 % of the reaction apart."""
     V, F = box([0.021, 0.001, 0.0005], [0.049, 0.029, 0.0395], (4, 4, 6))
     right = soft("block", V, F, 0.01, lambda X: np.where(X[:, 2] < 0.005, 0, -1), m=(0.6, 0, 0.8), k=4, r=0.95)
     left = _mirrored(right, np.where(right.held >= 0, 1, -1))
@@ -458,8 +435,6 @@ def test_what_is_built_and_loaded_as_a_mirror_image_comes_to_rest_as_one():
 
 
 def test_muscle_and_tendon_in_a_row_pull_as_two_springs():
-    """A small lengthening: F = dL / sum(L / (E A)), and the two ends pull alike (specification 4.2). Without a strain
-    across, bulk = 2/3 mu and E = 2 mu, as the two are springs only where neither holds the other's sides."""
     from .test_tissue_cells import block, settle
 
     row, soft_, stiff = block((40, 2, 2)), 1.0, 5.0
@@ -483,8 +458,6 @@ def test_muscle_and_tendon_in_a_row_pull_as_two_springs():
 
 
 def test_a_bond_holds_its_points_to_the_bone_and_hands_its_force_on():
-    """A block hangs bound between two plates that draw apart: its ends stay within 0.2 mm of their places, and both are
-    pulled alike (specification 2.3 and 4.1)."""
     V, F = box([0.001, 0.001, 0.0005], [0.029, 0.029, 0.0395], (4, 4, 6))
     block = soft("block", V, F, 0.01)
     low, high = V[:, 2] < 0.001, V[:, 2] > 0.039
@@ -504,7 +477,6 @@ def test_a_bond_holds_its_points_to_the_bone_and_hands_its_force_on():
 
 
 def test_an_end_of_a_few_points_is_held_as_well_as_a_wide_one():
-    """All of its points but one have free ones beside them: three hold it, and what they are off its place is told."""
     V, F = box([0.001, 0.001, 0.0005], [0.029, 0.029, 0.0395], (4, 4, 6))
     block = soft("block", V, F, 0.01)
     low, high = (V[:, 2] < 0.001) & (np.abs(V[:, :2] - 0.015) < 0.009).all(1), V[:, 2] > 0.039
@@ -520,15 +492,13 @@ def test_an_end_of_a_few_points_is_held_as_well_as_a_wide_one():
     s, x, last = list(system.follow(path, system.X, step=0.25, most=0.5))[-1]
     off = np.linalg.norm(system.points(x, path(1.0))[held] - V[held] - np.outer(high[held], [0, 0, 0.004]), axis=1)
     assert s == 1.0 and last.settled and off.max() <= 2e-4 and last.slip == pytest.approx(off.max(), rel=1e-6)
-    block.weak = low  # in a joint that leaves them no room none of them is held
+    block.weak = low
     system = equilibrium.System([block], [floor, plate], MU, 0.0003)
     held = system.bonds[system.core, 0]
     assert not low[held].any() and high[held].any()
 
 
 def test_a_contact_given_up_is_written_down_with_the_place_and_the_bodies():
-    """A plate that lies on a block and is to go on into it: only what is crushed is let go, or whatever bars the way
-    where no other is left, and from then on it does not bar it."""
     V, F = box([0.001, 0.001, 0.0005], [0.019, 0.019, 0.0195], (3, 3, 3))
     floor = equilibrium.Bone("floor", *box([-0.02, -0.02, -0.01], [0.04, 0.04, -0.0002], (2, 2, 1)))
     plate = equilibrium.Bone("plate", *box([-0.021, -0.019, 0.0202], [0.041, 0.042, 0.03], (2, 2, 1)))
@@ -543,7 +513,7 @@ def test_a_contact_given_up_is_written_down_with_the_place_and_the_bodies():
     straight = np.zeros(len(P))
     for joint in (False, True):
         system.begin()
-        system.yields[: system.soft_points] = joint  # the same of flesh that has no room there is told apart
+        system.yields[: system.soft_points] = joint
         assert not system._give_up(0.7, P, D, straight, equilibrium.CRUSHED) and not system.given
         before, count = touch.safe_step(system.on, P, D), 0
         while touch.safe_step(system.on, P, D) < 1:
@@ -557,7 +527,6 @@ def test_a_contact_given_up_is_written_down_with_the_place_and_the_bodies():
 
 
 def test_what_a_bone_is_said_not_to_press_on_it_does_not():
-    """The tie is on the bone's points alone, as where a muscle crosses it at rest and does not come apart."""
     V, F = box([0.001, 0.001, 0.0005], [0.019, 0.019, 0.0195], (3, 3, 3))
     under = box([-0.02, -0.02, -0.01], [0.04, 0.04, 0.0004], (2, 2, 1))
     for tied, pressed_ in ((None, True), (np.zeros((len(under[0]), 1), int), False)):
@@ -568,7 +537,6 @@ def test_what_a_bone_is_said_not_to_press_on_it_does_not():
 
 
 def test_pushes_part_what_is_too_near_and_never_pull(monkeypatch):
-    """The pushes of a step: each reaches what it is asked for or is 0 where there is more already."""
     rng = np.random.default_rng(6)
     A = rng.normal(size=(12, 12))
     A, b = A @ A.T + np.eye(12), rng.normal(size=12)

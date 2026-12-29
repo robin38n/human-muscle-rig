@@ -1,5 +1,3 @@
-"""Crossings, paths that have to back up, and the contact search."""
-
 from types import SimpleNamespace
 
 import numpy as np
@@ -11,7 +9,6 @@ from .test_tissue_equilibrium import MU, box, moved, soft
 
 
 def test_a_corner_is_measured_beside_its_neighbours_on_the_same_muscle():
-    # The last triangle stands for a bone. The first turns and translates, the second is drawn to a point.
     triangle = np.array([[-1.0, 0, 0], [1.0, 0, 0], [0, 0.1, 0]])
     rest = np.tile(triangle, (3, 1))
     edges = np.vstack([np.array([[0, 1], [0, 2], [1, 2]]) + i for i in (0, 3, 6)])
@@ -30,7 +27,6 @@ def test_a_corner_is_measured_beside_its_neighbours_on_the_same_muscle():
 def _block():
     V, F = box([0.001] * 3, [0.019] * 3, (3, 3, 3))
     block = soft("block", V, F, 0.005, lambda X: np.where(X[:, 2] < 0.002, 0, -1))
-    # One large face covers the top of the block. No edge of it passes through the block.
     V = np.array([[-0.03, -0.03, 0.0192], [0.1, -0.03, 0.0192], [-0.03, 0.1, 0.0192]])
     return equilibrium.System([block], [equilibrium.Bone("plate", V, np.array([[0, 1, 2]]))], MU, 0.0005)
 
@@ -62,7 +58,6 @@ def test_an_old_release_in_a_joint_does_not_hide_a_crossing_in_the_open():
 
 @pytest.mark.parametrize("x, joint", [(3.5, False), (1.8, True)])
 def test_the_distance_to_a_joint_is_measured_at_the_crossing(x, joint):
-    # The open triangle has sides below 3 mm. Its centre is 2.67 mm from the closed one.
     V = (
         np.array(
             [
@@ -127,7 +122,7 @@ def test_a_rejected_target_leaves_the_contacts_pressures_and_load_at_the_start(m
         return x, equilibrium.Report(at, False, "rejected")
 
     monkeypatch.setattr(s, "_cleared", rejected)
-    monkeypatch.setattr(equilibrium, "LEAST", 0.5)  # return immediately after the failed step
+    monkeypatch.setattr(equilibrium, "LEAST", 0.5)
     at, x, report = next(s.follow(T, s.X, step=1, most=1, load=load, shut=shut))
     assert at == 0 and not report.settled and report.why == "rejected"
     changed = {
@@ -164,7 +159,6 @@ def test_a_barred_step_does_not_open_a_face_on_the_shorter_way(monkeypatch):
 def test_sparse_grid_is_coarsened_before_the_cell_count_overflows():
     if touch._kernel("overlaps") is None:
         pytest.skip("needs a C compiler")
-    # Two tiny boxes 75 cm apart. The initial grid has 2**21 cells on each axis.
     width = 2.0**-22
     low = np.array([[0.0] * 3, [width * (1.5 * (2**21 - 1) - 1)] * 3])
     A, B = np.arange(4).reshape(2, 2), np.arange(4, 8).reshape(2, 2)
@@ -221,7 +215,6 @@ def test_a_failed_rest_after_a_release_keeps_the_last_accepted_contact(monkeypat
 
 
 def test_tight_includes_the_face_pointing_directly_away():
-    # The upper triangle has its normal along z, the other bone is straight behind it.
     u = 2.0**-11
     V = np.array([[-u, -u, 0], [u, 0, 0], [0, u, 0]])
     F = np.array([[0, 1, 2]])
@@ -255,8 +248,6 @@ def test_a_worker_forgets_the_order_of_elimination_of_its_last_way():
 
 
 def test_a_way_that_ends_has_the_contact_of_the_place_it_ends_at(monkeypatch):
-    """Every step is barred: a rest and a piece that is let by in turns, then the end, without the face that only the
-    step that was tried would have closed."""
     s, events = _block(), []
     monkeypatch.setattr(equilibrium, "PATIENCE", 1)
     monkeypatch.setattr(equilibrium, "ENOUGH", 2)

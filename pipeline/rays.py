@@ -180,13 +180,12 @@ def joined(m):
 
 
 def placed(m, matrices):
-    """The points of `joined` in a pose, with what it takes of the shapes."""
-    from . import pose  # here, not above: see `measured`
+    from . import pose
 
     return np.concatenate([pose.skinned(layer, matrices) for layer in m.layers.values()])
 
 
-_posing = {}  # in a worker of `casting`: the surfaces it poses
+_posing = {}
 
 
 def _pose_these(surfaces):
@@ -204,12 +203,7 @@ def _looked(surface, faces, look, stack):
 
 @contextmanager
 def casting(surfaces, frames):
-    """For `surfaces` {name: (a pose.Skinned, its faces, `look`)} a function of a name and a stack of skin matrices
-    (F, J, 4, 4) that gives `look(P, faces)` of the surface in each frame. The threads of `parallel.tmap` ask it for
-    their blocks, of so many `frames` in all. With a graphics card they pose while it casts for one of them; compiled,
-    each casts for itself. Without either NumPy casts, whose steps are so short that threads wait for each other at
-    Python's lock: each block goes to a process of its own, where there are enough of them."""
-    from . import gpu, native  # here, not above: see `see_through`
+    from . import gpu, native
 
     if gpu.card() or native.cast() or frames <= FEW or parallel.jobs() == 1:
         yield lambda name, stack: _looked(*surfaces[name], stack)

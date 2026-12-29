@@ -293,7 +293,6 @@ def test_a_palm_already_on_its_pin_still_needs_a_possible_arm(armed, shoulder, e
 
 
 def test_reaching_both_palms_on_a_bar_cannot_take_a_shoulder_past_its_lift(armed):
-    # The hands meet their targets in frame 1 but the left arm lies through the head.
     m, motion = armed
     sk = m.skeleton
     hang = {

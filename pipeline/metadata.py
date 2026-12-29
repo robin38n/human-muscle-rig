@@ -153,14 +153,12 @@ def _layers(m):
 
 
 def _shapes(shapes):
-    """What an app needs to tell how much of each shape a pose takes (forms.py)."""
     return [
         {
             "id": form.id,
             "names": form.names,
             "joints": form.joints,
             "width": form.width.tolist(),
-            # Neighbouring poses can have large factors of opposite sign. Rounding their rotations spoils the sum.
             "scale": form.scale.tolist(),
             "poses": form.poses.tolist(),
             "offset": form.offset.tolist(),
@@ -180,7 +178,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
     own = m.instances + smooth
     apart = {i.id: pack.FACE + i.structure.layer for i in pack.of_face(m.instances)} if release else {}
     for name, layer in release.figure.layers.items() if release else ():
-        if pack.layer_of(name):  # a limb's part of a layer
+        if pack.layer_of(name):
             cells = set(layer.cell.tolist())
             apart |= {i.id: name for i in m.instances if i.cell in cells}
     full_ids = {i.id for i in own}

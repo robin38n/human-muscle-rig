@@ -1,5 +1,3 @@
-"""The sparse Cholesky factor against dense algebra and against SciPy."""
-
 import os
 import subprocess
 import sys
@@ -41,9 +39,8 @@ def test_the_factor_solves_what_a_dense_matrix_does(compiled, monkeypatch):
     x = matrix.solve(b)
     expected = np.linalg.solve(whole[np.ix_(at, at)], b.ravel()[at])
     assert np.allclose(x.ravel()[at], expected, atol=1e-9 * np.abs(expected).max()) and not x[~free].any()
-    # many at once, and how far some forces go along with what others ask for
     many = np.random.default_rng(2).normal(size=(11, *body.X.shape))
-    many[3:] *= np.random.default_rng(4).random((8, len(body.X), 1)) < 0.05  # pushes at a few nodes only
+    many[3:] *= np.random.default_rng(4).random((8, len(body.X), 1)) < 0.05
     alone = np.stack([matrix.solve(one) for one in many])
     assert np.allclose(matrix.solve_all(many), alone, atol=1e-12 * np.abs(alone).max())
     asked = many[:5].reshape(5, -1) @ alone.reshape(11, -1).T
@@ -68,7 +65,6 @@ def test_the_half_ways_add_up_and_lead_on_to_the_answer(compiled, monkeypatch):
 
 
 def test_the_factor_and_its_answers_are_the_same_to_the_last_digit_however_many_threads_there_are(monkeypatch):
-    """A matrix that takes branches and a trunk: a run has to come out as the last one."""
     if fronts._kernel("factorize") is None:
         pytest.skip("needs a C compiler")
     body, _, matrix, _ = _system((14, 11, 9))
@@ -83,8 +79,6 @@ def test_the_factor_and_its_answers_are_the_same_to_the_last_digit_however_many_
 
 
 def test_a_front_whose_children_all_end_in_it_is_worked_out_by_all_threads_as_by_one(monkeypatch):
-    """One of them had given the children's places back while the others still looked at them, seldom and to no harm but
-    where other memory took their room."""
     if fronts._kernel("factorize") is None:
         pytest.skip("needs a C compiler")
     inner, middle, root = np.split(np.arange(510), [150, 210])
@@ -110,8 +104,6 @@ def test_a_front_whose_children_all_end_in_it_is_worked_out_by_all_threads_as_by
 def test_what_no_factor_asks_for_any_more_is_given_back():
     if fronts._kernel("spared") is None:
         pytest.skip("needs a C compiler")
-    # Start with an empty process-wide pool. Other tests leave blocks of different sizes, and parallel
-    # branches may borrow them in a different order each time even on two identical matrices.
     script = "from tests.test_tissue_fronts import _check_reuse; _check_reuse()"
     subprocess.run([sys.executable, "-c", script], env=os.environ | {"PIPELINE_JOBS": "1"}, check=True)
 
@@ -122,7 +114,7 @@ def _check_reuse():
     large.factorize()
     kept = spared()
     large.factorize()
-    assert 0 < spared() <= kept  # the next one takes it again
+    assert 0 < spared() <= kept
     for _ in range(300):
         small.factorize()
     assert spared() < kept / 4
@@ -133,7 +125,7 @@ def test_a_factor_that_ends_in_the_trunk_leaves_no_block_behind():
         pytest.skip("needs a C compiler")
     matrix = _system((14, 11, 9))[2]
     matrix.factorize()
-    front = matrix.branch[-matrix.trunk]  # the first of the trunk, which hands something on to the next
+    front = matrix.branch[-matrix.trunk]
     assert matrix.trunk > 1 and matrix.reach[front + 1] > matrix.reach[front] and lent() == 0
     matrix.values[matrix.start[matrix.first[front + 1] - 1]] -= 1e6 * np.eye(3)
     for _ in range(3):
@@ -169,7 +161,7 @@ def test_pairs_of_points_act_on_the_nodes_that_carry_them():
     rng = np.random.default_rng(3)
     nodes = np.array([body.corners[rng.integers(len(body.corners)), cells.KUHN[rng.integers(6)]] for _ in range(30)])
     share = rng.dirichlet(np.ones(4), 30)
-    nodes[-1], share[-1] = -1, 0  # a point of a bone, which no node carries
+    nodes[-1], share[-1] = -1, 0
     pairs = rng.permutation(30)[:28].reshape(7, 4)
     A = rng.normal(size=(7, 12, 12))
     H = A @ np.swapaxes(A, 1, 2)
@@ -217,7 +209,7 @@ def test_the_order_takes_every_node_once_and_little_work():
         assert np.array_equal(np.sort(np.concatenate(matrix.fronts)), np.arange(free.sum()))
         row_by_row = fronts.Matrix(free, [body.corners], np.array_split(np.arange(free.sum()), len(matrix.fronts)))
         assert matrix.work.sum() <= row_by_row.work.sum()
-    assert matrix.work.sum() < 0.8 * row_by_row.work.sum()  # the thicker the block, the more it saves
+    assert matrix.work.sum() < 0.8 * row_by_row.work.sum()
 
 
 def test_gathering_for_the_factor_keeps_the_inputs_and_the_order_of_every_force():

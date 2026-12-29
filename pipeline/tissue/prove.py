@@ -1,8 +1,3 @@
-"""Whether a place comes out the same however it is worked out (ADR 64, specification 4.2): finer cubes, shorter steps,
-a stricter rest, more of the body round it, the way back, and three times over. Each is told as how far the visible
-surface is off, the 95th percentile over it and the most, and by how much the forces on the bones differ.
-"""
-
 import dataclasses
 import json
 
@@ -12,20 +7,17 @@ from .. import forms, meshops
 from ..paths import BODY, BUILD
 from . import anatomy, equilibrium, measure, solve
 
-SURFACE, REACTION = 0.0005, 0.05  # metres (95th percentile) and share of the forces that they may differ by
-# what stands round a region for the proof that nothing it needs is left out
+SURFACE, REACTION = 0.0005, 0.05
 WIDER = {"arm": ["deltoid_anterior", "deltoid_lateral", "deltoid_posterior"], "leg": ["tibialis_posterior",
          "flexor_hallucis_longus", "flexor_digitorum_longus", "fibularis_longus", "fibularis_brevis"]}  # fmt: skip
 
 
 def _walk(own, place, source=None, **steps):
-    """The Place reached from rest, or from another, with no contact given up."""
     source = source or solve.at_rest(own, place[1])
     return solve.reach(own, place, source, **{"yielding": False} | steps)[0]
 
 
 def _like(own, names, place):
-    """(points of the muscles `names`, area of each, the forces on the bones) as they came to rest in a Place."""
     s, T = own.system, own.matrices(place.angles)
     P = s.points(place.x, T)
     s.begin(place.given)
@@ -40,7 +32,6 @@ def _like(own, names, place):
 
 
 def _failed(place):
-    """Where the solve stopped, even if a repeated run stopped at the very same nodes."""
     if place.stands:
         return ""
     r = place.report
@@ -52,7 +43,6 @@ def _failed(place):
 
 
 def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", "wider", "finer")):
-    """{proof: {how far off, whether it holds}} of one place of a region."""
     own, found = solve.kept_places(name)
     place = tuple(map(float, angles)), "reference"
     kept, spec, out = found[place], anatomy.table()["regions"][name], {}
@@ -79,10 +69,10 @@ def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", 
                                   f"most, forces {row['reactions'] * 100:.2f} %")  # fmt: skip
         log(f"  {label} {key:9s} {said} {'holds' if row['holds'] else 'FAILS'}")
 
-    if "steps" in what:  # steps at most half as long
+    if "steps" in what:
         half = solve.MOST / 2 / max(solve.far(place, solve.at_rest(own, place[1]).id), 1e-9)
         tell("steps", own, _walk(own, place, most=min(half, 1.0), step=min(half / 16, 1.0)))
-    if "stricter" in what:  # twice the steps and a hundredth of the forces left
+    if "stricter" in what:
         T = own.matrices(kept.angles)
         own.system.begin(kept.given)
         own.system.meet(own.shut(T), own.system.points(kept.x, T))
@@ -90,7 +80,7 @@ def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", 
         given = 1.0, 2 * equilibrium.AFTER, equilibrium.FORCE / 100, 1e-7
         x, report = own.system.settle(kept.x, T, *given)
         tell("stricter", own, dataclasses.replace(kept, x=x, report=report), (0.0001, 0.01))
-    if "back" in what:  # from the furthest place that was reached from it
+    if "back" in what:
         beyond = [p for p in found.values() if p.source == place and p.reached]
         if beyond:
             tell("back", own, _walk(own, place, max(beyond, key=lambda p: solve.far(p.id, place))))
@@ -125,6 +115,5 @@ def _bones(names, spec):
 
 
 def depth(own, place):
-    """Metres by which a muscle's points lie inside another where contact is asked for, at most."""
     P = own.system.points(place.x, own.matrices(place.angles))
     return max(measure.depths(own.system.on, P, measure.crossings(own.system.on, P)).values(), default=0.0)

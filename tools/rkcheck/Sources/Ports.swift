@@ -10,10 +10,10 @@ struct PortsFile: Codable {
 }
 
 struct PortSurfaces: Codable {
-    var vertices: [String: Int]  // by layer: its first vertices in the GLB, those before the patches' copies
-    var floorStep: Int           // every floorStep-th vertex before the layer was split
-    var floorRuns: [String: [[Int]]]?  // by part, pairs of indices in the part and in the original layer
-    var points: [String: Int]    // how many points the floor rule ("floor") and each anchor resting with a surface take
+    var vertices: [String: Int]
+    var floorStep: Int
+    var floorRuns: [String: [[Int]]]?
+    var points: [String: Int]
 }
 
 struct PortPose: Codable {
