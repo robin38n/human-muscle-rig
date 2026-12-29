@@ -31,8 +31,9 @@ def _address(module, name):
 @functools.cache
 def _kernel(name):
     whole, wholes, reals, pointer, number = native.WHOLE, native.WHOLES, native.REALS, ctypes.c_void_p, ctypes.c_int
+    stiffness = [number, pointer, pointer, native.REAL, pointer, pointer]
     takes = {
-        "gather": [number, pointer, pointer, native.REAL, pointer, pointer, wholes, whole, wholes, wholes, reals],
+        "gather": [*stiffness, wholes, whole, wholes, wholes, reals, pointer, number],
         "factorize": [number, whole, *8 * [wholes], reals, reals, wholes, wholes, whole, whole, *4 * [pointer]],
         "substitute": [number, whole, *7 * [wholes], *4 * [whole], reals, reals, whole, number, *4 * [pointer]],
         "beside": [whole, whole, wholes, wholes, ctypes.c_int, wholes, wholes, whole],
@@ -104,6 +105,8 @@ def ordered(count, begin, beside):
 
 
 class Matrix:
+    _cell_slots = None
+
     def __init__(self, free, sets, order=None):
         n = len(free)
         self.nodes = np.flatnonzero(free)
@@ -209,9 +212,15 @@ class Matrix:
             None if a is None else np.ascontiguousarray(a) for a in (K, exact if share != 1 else None, pairs, shares)
         ]
         K, exact, pairs, shares = (None if a is None else a.ctypes.data for a in given)
-        self._found(
-            kernel(parallel.cores(), K, exact, share, pairs, shares, at, count, self.start, self.rows, self.values)
-        )
+        slots, reuse = None, False
+        if pairs is None:
+            reuse = self._cell_slots is not None and np.array_equal(at, self._cell_slots[0])
+            slots = self._cell_slots[1] if reuse else np.zeros((count, 8, 8), np.uint8)
+        saved = None if slots is None else slots.ctypes.data
+        args = K, exact, share, pairs, shares, at, count
+        self._found(kernel(parallel.cores(), *args, self.start, self.rows, self.values, saved, reuse))
+        if slots is not None and not reuse:
+            self._cell_slots = at, slots
         return False
 
     def _add(self, at, blocks):

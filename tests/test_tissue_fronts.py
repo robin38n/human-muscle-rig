@@ -175,6 +175,27 @@ def test_a_share_of_one_stiffness_and_the_rest_of_another_is_added(compiled, mon
     assert np.allclose(*found, atol=1e-13 * np.abs(found[0]).max())
 
 
+def test_cells_reuse_the_pattern_when_only_the_stiffness_changes():
+    corners = np.arange(1, 281).reshape(-1, 7)
+    corners = np.column_stack((np.zeros(len(corners), np.int64), corners))
+    free = np.arange(281) < 280
+    order = [np.arange(free.sum())]
+    matrix = fronts.Matrix(free, [corners], order)
+    rng = np.random.default_rng(59)
+    for share in (1.0, 0.15):
+        for _ in range(2):
+            K, exact = rng.normal(size=(2, len(corners), 24, 24))
+            fresh = fronts.Matrix(free, [corners], order)
+            fresh.add_cells(corners, K, exact, share)
+            matrix.clear()
+            matrix.add_cells(corners, K, exact, share)
+            assert matrix.values.tobytes() == fresh.values.tobytes()
+        corners[:] = corners[::-1]
+    corners[0, 1] = 9
+    with pytest.raises(KeyError, match="outside the pattern"):
+        matrix.add_cells(corners, K)
+
+
 def test_pairs_of_points_act_on_the_nodes_that_carry_them():
     body, free, matrix, _ = _system((3, 3, 3))
     rng = np.random.default_rng(3)

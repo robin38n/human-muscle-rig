@@ -2018,15 +2018,15 @@ typedef struct {
     const int64_t *pairs, *at, *start, *rows;
     double *values;
     int64_t count;
-    int threads;
+    uint8_t *slots;
+    int reuse, threads;
     atomic_llong lost;
 } filling;
 
 static void cubes_filled(void *with, int me)
 {
     filling *f = with;
-    int64_t lost = 0, blocks = f->start[0];
-    (void)blocks;
+    int64_t lost = 0;
     for (int64_t c = 0; c < f->count; c++)
         for (int b = 0; b < 8; b++) {
             int64_t column = f->at[8 * c + b];
@@ -2036,11 +2036,15 @@ static void cubes_filled(void *with, int me)
                 int64_t row = f->at[8 * c + a];
                 if (row < column)
                     continue;
-                int64_t s = slot(f->start, f->rows, row, column);
+                int64_t first = f->start[column], index = 64 * c + 8 * b + a;
+                int64_t s = f->reuse && f->slots[index] != UINT8_MAX ? first + f->slots[index]
+                                                                     : slot(f->start, f->rows, row, column);
                 if (s < 0) {
                     lost++;
                     continue;
                 }
+                if (!f->reuse)
+                    f->slots[index] = s - first < UINT8_MAX ? s - first : UINT8_MAX;
                 const double *k = f->K + 576 * c + 72 * a + 3 * b, *e = f->exact ? f->exact + 576 * c + 72 * a + 3 * b : 0;
                 double *to = f->values + 9 * s;
                 for (int i = 0; i < 3; i++)
@@ -2085,9 +2089,10 @@ static void pairs_filled(void *with, int me)
 }
 
 int64_t gather(int threads, const double *K, const double *exact, double mix, const int64_t *pairs, const double *share,
-             const int64_t *at, int64_t count, const int64_t *start, const int64_t *rows, double *values)
+             const int64_t *at, int64_t count, const int64_t *start, const int64_t *rows, double *values,
+             uint8_t *slots, int reuse)
 {
-    filling f = {K, exact, share, mix, pairs, at, start, rows, values, count};
+    filling f = {K, exact, share, mix, pairs, at, start, rows, values, count, slots, reuse};
     threads = f.threads = taken_pool(count < 64 ? 1 : threads);
     together(threads, pairs ? pairs_filled : cubes_filled, &f);
     return atomic_load(&f.lost);
