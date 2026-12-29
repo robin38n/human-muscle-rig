@@ -222,17 +222,19 @@ class _Field:
         return x, way, (share * self.phi[nodes]).sum(1), self.last[nodes].any(1), off
 
 
-def lines(cage, fibres, points, step=0.25, most=2000):
+def _trace(cage, fibres, points, paths, step, most):
     field, around = _Field(cage, fibres), np.array([d for d in itertools.product((-1, 0, 1), repeat=3) if any(d)])
     around = around / np.linalg.norm(around, axis=1)[:, None] * step * cage.h
     x, way, phi, arrived, _ = field(np.array(points, float))
-    ways, strayed = [[p] for p in x.copy()], np.zeros(len(x))
+    if paths:
+        ways, strayed = [[p] for p in x.copy()], np.zeros(len(x))
     going = np.flatnonzero(~arrived)
     for _ in range(most):
         if not len(going):
             break
         to, there, level, last, off = field(x[going] + step * cage.h * way[going])
-        strayed[going] = np.maximum(strayed[going], off)
+        if paths:
+            strayed[going] = np.maximum(strayed[going], off)
         if len(held := np.flatnonzero((level <= phi[going]) & ~last)):
             near = field((x[going[held], None] + around).reshape(-1, 3))
             best = near[2].reshape(-1, len(around)).argmax(1) + len(around) * np.arange(len(held))
@@ -240,8 +242,19 @@ def lines(cage, fibres, points, step=0.25, most=2000):
         up = (level > phi[going]) | last
         going = going[up]
         x[going], way[going], phi[going] = to[up], there[up], level[up]
-        for g in going:
-            ways[g].append(x[g].copy())
+        if paths:
+            for g in going:
+                ways[g].append(x[g].copy())
         arrived[going] = last[up]
         going = going[~last[up]]
-    return [(np.array(way), bool(end), float(off)) for way, end, off in zip(ways, arrived, strayed)]
+    if paths:
+        return [(np.array(way), bool(end), float(off)) for way, end, off in zip(ways, arrived, strayed)]
+    return arrived
+
+
+def lines(cage, fibres, points, step=0.25, most=2000):
+    return _trace(cage, fibres, points, True, step, most)
+
+
+def arrivals(cage, fibres, points, step=0.25, most=2000):
+    return _trace(cage, fibres, points, False, step, most)

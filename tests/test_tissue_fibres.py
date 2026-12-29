@@ -71,6 +71,17 @@ def test_every_line_from_inside_the_block_reaches_its_far_end():
     assert max(np.ptp(way[:, 1:], axis=0).max() for way, *_ in ways) < 1e-6
 
 
+def test_counting_fibres_without_storing_the_paths_gives_the_same_end_for_each_one():
+    own, start, stop = _bar()
+    found = fibres.of(own, start, stop)
+    points = [[x, 0.015, 0.015] for x in (0.001, 0.064, 0.069, 0.075)]
+    for steps in (0, 1, 25, 100):
+        reached = fibres.arrivals(own, found, points, most=steps)
+        lines = fibres.lines(own, found, points, most=steps)
+        np.testing.assert_array_equal(reached, [end for _, end, _ in lines])
+        assert reached[-1] and (reached.all() if steps == 100 else not reached[0])
+
+
 def test_a_part_that_no_end_holds_has_no_direction():
     one, other = (
         box([0.001, 0.001, 0.001], [0.079, 0.019, 0.019], (8, 2, 2)),
