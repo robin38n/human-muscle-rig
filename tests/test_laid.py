@@ -332,6 +332,23 @@ def test_serratus_keeps_its_outer_side_out_under_a_raised_blade(built):
     assert inside.sum() * LOOK**2 < 3e-4
 
 
+def test_the_first_slip_of_serratus_stays_on_the_ribs_in_a_shrug(built):
+    """Held by nothing at the ribs it went up with the blade, 5 cm, and came out above the collarbone."""
+    sk, (muscles, bones) = built.skeleton, (built.layers[name] for name in ("muscles", "bones"))
+    cell = {i.id: i.cell for i in built.instances}
+    slip, ribs = (np.flatnonzero(layer.cell == cell[name])
+                  for layer, name in ((muscles, "serratus_anterior_r"), (bones, "ribs_r")))  # fmt: skip
+    angle, top = (sk.positions[sk.index(name)] for name in ("blade_angle_r", "blade_top_r"))
+    V = muscles.V[slip]
+    slip = slip[(V[:, 1] > top[1] - 0.03) & (V[:, 2] > angle[2] + 0.07)]
+    assert len(slip) > 10
+    matrices = pose.matrices(sk, {"scapula": {"elevation": 10}, "shoulder": {"elevation": 20}})
+    went = [pose.skin(layer.V[own].astype(np.float64), layer.joints[own], layer.weights[own], matrices) - layer.V[own]
+            for layer, own in ((muscles, slip), (bones, ribs))]  # fmt: skip
+    beneath = cKDTree(bones.V[ribs]).query(muscles.V[slip])[1]
+    assert np.linalg.norm(went[0] - went[1][beneath], axis=1).max() < 0.015
+
+
 def test_the_check_finds_a_muscle_that_stands_off(built):
     """Points of latissimus that follow the arm alone fly off with it."""
     lying, sk = body.Lying(built), built.skeleton

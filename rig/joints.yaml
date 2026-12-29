@@ -371,9 +371,11 @@ binding:
   #   to         the one at the insertion, or those along it
   #   insertion  the bones there; contact with them is the insertion `within` so many metres of the riders
   #   origin     the bones there; `clear`: metres from the shoulder joint up to which contact with them is no origin;
-  #              `away`: and from the riders at the insertion, for one that lies on them all the way; `reach`: metres from
-  #              them at which the muscle still lies on them; `midline`: what lies on the body's midline is origin too (the
-  #              nuchal ligament between skull and spines)
+  #              `away`: and from the riders at the insertion, for one that lies on them all the way, or as many as `to` has
+  #              for one whose slips differ in length: the first slip of serratus ends 5 to 8 cm from the blade, and with
+  #              the 8.5 cm of the others nothing held it at the ribs; `reach`: metres from them at which the muscle still
+  #              lies on them; `midline`: what lies on the body's midline is origin too (the nuchal ligament between skull
+  #              and spines)
   #   joins      for a muscle of the elbow, metres from the shoulder joint at which it has come to lie along the humerus:
   #              so far it is strung, beyond it keeps the field's weights
   #   ends       shares of a fibre at its origin and its insertion over which the bones hold it
@@ -417,10 +419,10 @@ binding:
       to: [blade_angle, blade_root, blade_top]
       starts: [[-0.136, -0.113, 0.067], [-0.118, 0.012, 0.077], [-0.075, 0.097, 0.052]]
       origin: [ribs]
-      away: 0.085
+      away: [0.085, 0.085, 0.045]
       insertion: [scapula]
       within: 0.030
-      ends: [0, 0.50]
+      ends: [0, 0.55]
     latissimus_dorsi:
       to: [latissimus_arm]
       round: blade_angle

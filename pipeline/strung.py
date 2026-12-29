@@ -137,7 +137,8 @@ def weights(skeleton, spec, parts, given, meshes, bone_weights):
     if spec.get("midline"):
         on_origin = np.where(V[:, 0] > -MIDLINE, 0.0, on_origin)
     origin = (on_origin < spec.get("reach", CONTACT)) & (off > spec.get("clear", 0.0)) & ~insertion
-    origin &= _along(ends, V)[1] > spec.get("away", 0.0)
+    beside, off_riders = _along(ends, V)
+    origin &= off_riders > np.interp(beside, np.arange(len(ends)), np.broadcast_to(spec.get("away", 0.0), len(ends)))
     if not insertion.any() or not origin.any():
         raise ValueError("strung: a muscle that lies on no bone of its origin or its insertion")
     from_origin, from_insertion = sheet.way(np.flatnonzero(origin)), sheet.way(np.flatnonzero(insertion))
