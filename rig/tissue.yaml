@@ -139,9 +139,10 @@ wraps:
 # wide. `tone`: by how much a muscle between turned bones is shorter by itself, where that is not region.TONE. `turns` are
 # what its poses are told by, in degrees as in rig/motion/, on the right side, within what a body can
 # take: a straight knee lets the foot up to 30, a bent one to 40.
-# The poses were chosen on 2026-12-28 before any weight or shape was fitted (ADR 62). The last ten that the leg is fitted
-# to, six of the arm and the last two of either that are kept back came in between after a first trial, before any of
-# them was worked out: what the tissue does between poses 40 and 80 degrees apart no blend of theirs told
+# The poses were chosen on 2026-12-28 before any weight or shape was fitted (ADR 62), and on the day after, before any of
+# them was worked out, those in the lines after the first: half way between two poses 40 degrees apart a blend of them
+# was 1 to 5 mm off, in the deepest bends 14, and that falls with about the 1.5th power of how far apart they are. Those
+# of the shoulder and the hip lie where the range within the easy limits was furthest from all others
 #   pilot  the poses the specification asks for (4.3), `activation` the shares of a full one they are asked with, of the
 #          muscles that are `active` then, the others under the reference load
 #   fit    what weights and shapes may be fitted to
@@ -169,8 +170,11 @@ regions:
     fit: [[-8, 0], [30, 0], [60, 0], [90, 0], [120, 0], [150, 0],
           [0, -80], [30, -80], [60, -80], [90, -80], [120, -80], [150, -80],
           [0, -160], [30, -160], [60, -160], [90, -160], [120, -160], [150, -160],
-          [0, -40], [60, -40], [120, -40], [0, -120], [60, -120], [120, -120]]
-    held: [[45, -40], [75, -120], [105, -40], [135, -120], [135, 0], [20, -100], [110, -60]]
+          [0, -40], [60, -40], [120, -40], [0, -120], [60, -120], [120, -120],
+          [45, 0], [105, 0], [128, 0], [142, 0], [45, -80], [75, -80], [105, -80], [135, -80], [45, -160], [75, -160],
+          [105, -160], [135, -160], [30, -40], [90, -40], [135, -40], [150, -40], [30, -120], [90, -120], [150, -120]]
+    held: [[45, -40], [75, -120], [105, -40], [135, -120], [135, 0], [20, -100], [110, -60],
+           [15, -60], [50, -140], [80, -20], [97, -100], [125, -60]]
     prove: [[31.5, 0], [71, 0]]
   leg:
     soft: [gastrocnemius_medial, gastrocnemius_lateral, soleus, calcaneal_tendon, popliteus, biceps_femoris_long,
@@ -187,8 +191,12 @@ regions:
     activation: []
     fit: [[0, -60], [0, 30], [40, -60], [40, 0], [40, 40], [80, -60], [80, 0], [80, 40],
           [120, -60], [120, 0], [120, 40], [160, -60], [160, 0], [160, 40],
-          [20, 0], [60, 0], [100, 0], [140, 0], [0, -30], [80, -30], [100, -60], [100, 40], [140, -60], [140, 40]]
-    held: [[20, -30], [60, 20], [100, -30], [140, 20], [50, -45], [130, -20]]
+          [20, 0], [60, 0], [100, 0], [140, 0], [0, -30], [80, -30], [100, -60], [100, 40], [140, -60], [140, 40],
+          [20, -60], [20, 30], [40, -30], [40, 20], [60, -60], [60, -30], [60, 40], [80, 20], [110, -60], [110, 0],
+          [110, 40], [120, -30], [120, 20], [130, -60], [130, 0], [130, 40], [140, -30], [150, -60], [150, 0],
+          [150, 40], [160, -30]]
+    held: [[20, -30], [60, 20], [100, -30], [140, 20], [50, -45], [130, -20],
+           [10, 10], [30, -15], [70, -45], [90, 20], [115, -10], [150, -45]]
     prove: [[40, 0], [80, 0]]
   # Chosen the same day, before anything of them was worked out: from the ranges of rig/limits.yaml, a pose at a time that
   # single turns and their mixtures reach.
@@ -210,8 +218,12 @@ regions:
     activation: []
     fit: [[0, 45, 0, 0], [0, 90, 0, 0], [0, 130, 0, 30], [0, 165, 0, 50], [45, 0, 0, 0], [90, 0, 0, 0], [130, 0, 0, 0],
           [170, 0, 0, 0], [-40, 0, 0, 0], [-80, 0, 0, 0], [0, 90, 60, 0], [0, 90, -30, 0], [90, 0, 45, 0], [0, 0, 0, 60],
-          [0, 0, 0, -60], [0, 90, 0, 60], [0, 90, 0, -45], [90, 0, 0, 30], [90, 0, 0, -45]]
-    held: [[0, 70, 0, 20], [60, 0, 0, -20], [110, 0, 20, 0], [0, 110, -15, 30], [-60, 0, 0, 0]]
+          [0, 0, 0, -60], [0, 90, 0, 60], [0, 90, 0, -45], [90, 0, 0, 30], [90, 0, 0, -45],
+          [0, 55, 45, -60], [50, -20, 60, 0], [0, 145, 60, 60], [140, 70, 0, -30], [-30, 40, 0, -60], [-40, 25, 0, 90],
+          [50, -20, 0, -60], [60, 55, 15, 0], [0, 40, 0, -45], [40, -20, 0, 45], [-40, 10, 0, 45], [-30, 100, 30, 0],
+          [110, 115, 0, -30], [0, 25, 45, 15]]
+    held: [[0, 70, 0, 20], [60, 0, 0, -20], [110, 0, 20, 0], [0, 110, -15, 30], [-60, 0, 0, 0],
+           [-30, 40, 0, 30], [50, -5, -15, 0], [40, 85, -15, 0], [20, -20, 15, 0]]
   hip:
     soft: [gluteus_maximus, gluteus_medius, gluteus_minimus, tensor_fasciae_latae, iliotibial_tract, piriformis,
            deep_hip_rotators, iliacus, psoas_major, pectineus, adductor_longus, adductor_brevis, adductor_magnus,
@@ -227,8 +239,10 @@ regions:
     pilot: []
     activation: []
     fit: [[45, 0, 0], [90, 0, 0], [120, 0, 0], [-25, 0, 0], [-50, 0, 0], [0, 30, 0], [0, 60, 0], [0, -20, 0],
-          [90, 45, 0], [90, 0, -40], [90, 0, 40], [45, 30, 30], [0, 0, 40], [0, 0, -40], [45, 0, -30]]
-    held: [[70, 20, 0], [105, 0, -20], [20, 45, 0], [-35, 0, 20]]
+          [90, 45, 0], [90, 0, -40], [90, 0, 40], [45, 30, 30], [0, 0, 40], [0, 0, -40], [45, 0, -30],
+          [60, 40, -20], [40, -20, 40], [0, 40, 40], [90, 40, 40], [-20, 30, -30], [60, 0, 30], [20, -20, -20],
+          [70, -20, -20], [30, 30, -30], [70, -20, 10]]
+    held: [[70, 20, 0], [105, 0, -20], [20, 45, 0], [-35, 0, 20], [80, -10, 40], [20, 10, -10], [40, 10, 30]]
 
 # Whole movements that are kept back: nothing is fitted to them or to their like.
 held_clips: [squat, chin_up, box_pike_push_up, kick_up, wall_handstand_push_up, wall_walk]
