@@ -62,9 +62,10 @@ WORTH, SHORT = 0.25, 0.9
 LEAD = 0.002
 # share of the longest step by which a way has to get on in so many steps, or what is caught between the bones bars it:
 # then all comes nearly to rest first, with the bones held, and what still bars the way after that is let go past them,
-# so many metres round that place (System._let_by). Without that rest the lower end of the shoulder blade crept on over
-# the seventh rib by hundredths of a degree for half an hour, and what was let by at once stayed caught in the humerus
-CREEPS, PATIENCE, ROUND = 1 / 32, 6, 0.008
+# so many metres round that place (System._let_by), in turns and so often in all before the way ends there. Without that
+# rest the lower end of the shoulder blade crept on over the seventh rib by hundredths of a degree for half an hour, and
+# what was let by at once stayed caught in the humerus
+CREEPS, PATIENCE, ROUND, ENOUGH = 1 / 32, 6, 0.008, 12
 STEADY = 1.0  # times the matrix's shear stiffness that flesh which gives has on the way (System._steadied)
 STRIDE = 0.004  # metres that a node goes at most in one Newton step
 IDLE = 12  # steps one after the other that take next to nothing off the energy, after which a place is given up
@@ -1110,7 +1111,7 @@ class System:
             return
         self._hold(self._held_at(x, P))
         # how often a shorter way was tried from here, and how often it has been eased (EASES); one more for rest
-        state, tries, eased, trail, soothed = None, 0, EASES + 1, [], None
+        state, tries, eased, trail, soothed, stuck = None, 0, EASES + 1, [], np.inf, (np.inf, 0)
         while ends:
             step = min(step, most)
             ahead = s + sign * min(step, abs(ends[0] - s))
@@ -1147,11 +1148,17 @@ class System:
             trail = [*trail[-PATIENCE:], s]
             slow = min(CREEPS * most, WORTH * abs(ends[0] - trail[0]))  # before the end every step is short
             if shut and len(trail) > PATIENCE and abs(s - trail[0]) < slow:
+                stuck = (stuck[0], stuck[1] + 1) if abs(s - stuck[0]) < CREEPS * most else (s, 1)
+                if stuck[1] > ENOUGH:
+                    state, why = self.state(x, P, stiffness=False), "the bones hardly get on"
+                    now = time.perf_counter()
+                    yield s, x, self.report(x, P, state, s, False, why, 0, self.residual(state), np.nan, now)
+                    return
                 self.cover(bare)
                 step, state, trail = max(step, CREEPS * most), None, []
-                if soothed is not None and abs(s - soothed) < CREEPS * most:
+                if abs(s - soothed) < CREEPS * most:
                     self._let_by(x, P, *best[:2], bow, shut(T1, "parted"), shut(T1, "tight"))
-                    soothed = None
+                    soothed = np.inf
                     continue
                 # with the bones held most of what is caught between them gets out of the way by itself
                 pressures, soothed = self.pressures, s

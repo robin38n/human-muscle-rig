@@ -250,7 +250,8 @@ def test_the_bones_are_pushed_apart_by_the_same_force(pressed):
     assert np.linalg.norm(up + down) < 1e-3 * np.linalg.norm(up)
 
 
-def test_a_gap_too_narrow_for_the_tissue_is_said_and_not_passed_off_as_reached():
+@pytest.mark.parametrize("looked", [False, True], ids=["", "with joints that close"])
+def test_a_gap_too_narrow_for_the_tissue_is_said_and_not_passed_off_as_reached(looked):
     """The plates come together to nothing: the last place that holds is given with why it went no further (4.3)."""
     V, F = box([0.001, 0.001, 0.0005], [0.019, 0.019, 0.0195], (3, 3, 3))
     floor = equilibrium.Bone("floor", *box([-0.02, -0.02, -0.01], [0.04, 0.04, -0.0002], (2, 2, 1)))
@@ -258,7 +259,8 @@ def test_a_gap_too_narrow_for_the_tissue_is_said_and_not_passed_off_as_reached()
     block = soft("block", V, F, 0.005, lambda X: np.where(X[:, 2] < 0.002, 0, -1))
     block.tied = np.where((V[:, 2] < 0.005)[:, None], [1, -1], -1)
     system = equilibrium.System([block], [floor, plate], MU, 0.0005)
-    places = list(system.follow(moved((0, 0, 0), (0, 0, -0.03)), system.X, step=0.1))
+    shut = (lambda T, how="closed": np.zeros(len(system.on.faces), bool)) if looked else None
+    places = list(system.follow(moved((0, 0, 0), (0, 0, -0.03)), system.X, step=0.1, shut=shut))
     s, x, last = places[-1]
     assert not last.settled and last.why and 0.3 < s < 0.68  # at 0.673 the plates would meet
     assert last.gap > 0 and last.least_volume > 0
