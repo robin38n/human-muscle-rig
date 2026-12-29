@@ -170,7 +170,9 @@ class Epimysium:
             return energy, g, None
         along = way[:, :, None] * way[:, None]
         own = (over / long)[:, None, None] * (np.eye(3) - along) + (over > 0)[:, None, None] * along
-        H = np.einsum("h,ha,hb,hij->haibj", self.firm, self.shares, self.shares, own)
+        # Each pair of points shares one factor across all nine entries of its block.
+        factor = (self.firm[:, None] * self.shares)[:, :, None] * self.shares[:, None, :]
+        H = np.einsum("hab,hij->haibj", factor, own)
         return energy, g, H.reshape(-1, 12, 12)
 
     def part(self, goes, number):
