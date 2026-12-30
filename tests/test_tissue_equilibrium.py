@@ -168,6 +168,22 @@ def _bent(pressed, seed=0):
     return system, x, system.points(x, path(1.0))
 
 
+def test_pressure_stiffness_of_separate_muscles_matches_the_individual_faces(monkeypatch):
+    rng = np.random.default_rng(42)
+    P = rng.normal(size=(500, 3))
+    a = rng.integers(0, 300, size=(700, 3), dtype=np.int64)
+    b = rng.integers(300, len(P), size=(500, 3), dtype=np.int64)
+    turns = [(a, -2.37, None), (b[::3], 3.92, P[b[:, 0]].mean(0))]
+    assert not equilibrium._pressure_turns(P, [])
+    if equilibrium._kernel("pressure_turns") is None:
+        pytest.skip("needs a C compiler")
+    ((faces, stiffness),) = equilibrium._pressure_turns(P, turns)
+    monkeypatch.setattr(equilibrium, "_kernel", lambda name: None)
+    separate = equilibrium._pressure_turns(P, turns)
+    np.testing.assert_array_equal(faces, np.concatenate([f for f, _ in separate]))
+    np.testing.assert_array_equal(stiffness, np.concatenate([H for _, H in separate]))
+
+
 def test_what_presses_and_what_a_body_encloses_are_those_of_numpy(pressed, monkeypatch):
     if touch._kernel("contacts") is None:
         pytest.skip("needs a C compiler")

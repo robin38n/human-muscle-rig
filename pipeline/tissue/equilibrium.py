@@ -119,6 +119,20 @@ def _turning(P, F, middle=None):
     return out
 
 
+def _pressure_turns(P, turns):
+    if not turns or (kernel := _kernel("pressure_turns")) is None:
+        return [(faces, push * _turning(P, faces, middle)) for faces, push, middle in turns]
+    P = np.ascontiguousarray(P, float)
+    faces = np.ascontiguousarray(np.concatenate([f for f, _, _ in turns]), np.int64)
+    H, start = np.zeros((len(faces), 9, 9)), 0
+    for f, push, middle in turns:
+        if middle is None:
+            middle = P[f[:, 0]].mean(0)
+        kernel(P, faces[start:], len(f), np.ascontiguousarray(middle, float), push, H[start:])
+        start += len(f)
+    return [(faces, H)]
+
+
 def _enclosed(P, F, middle=None):
     middle, out = P[F[:, 0]].mean(0) if middle is None else middle, np.zeros_like(P)
     if (kernel := _kernel("enclosed")) is not None:
@@ -135,6 +149,7 @@ def _kernel(name):
     takes = {
         "pushes": [real, real, real, whole, whole, native.REAL],
         "enclosed": [real, native.WHOLES, whole, real, real],
+        "pressure_turns": [real, native.WHOLES, whole, real, native.REAL, real],
     }[name]
     found = native.compiled("tissue/kernels", name, *takes)
     if found is not None and name == "enclosed":
@@ -514,7 +529,7 @@ class System:
                 try:
                     self._factorized(state, x, P, BLENDS[level])
                     self._blend = level
-                    self._turned = [(faces, push * _turning(P, faces, middle)) for faces, push, middle in state.turned]
+                    self._turned = _pressure_turns(P, state.turned)
                     return
                 except fronts.NotPositive:
                     level += 1

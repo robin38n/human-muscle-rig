@@ -1295,6 +1295,25 @@ int64_t contacts(int threads, const double *x, const int64_t *faces, int64_t man
     return total;
 }
 
+void pressure_turns(const double *x, const int64_t *faces, int64_t count, const double *middle, double push,
+                    double *H)
+{
+    for (int64_t f = 0; f < count; f++, faces += 3, H += 81) {
+        for (int i = 0; i < 3; i++) {
+            int j = (i + 1) % 3, k = (i + 2) % 3;
+            const double *v = x + 3 * faces[k];
+            for (int a = 0; a < 3; a++) {
+                int b = (a + 1) % 3, c = (a + 2) % 3;
+                double z = push * ((v[c] - middle[c]) / 6);
+                H[(3 * i + a) * 9 + 3 * j + b] = z;
+                H[(3 * i + b) * 9 + 3 * j + a] = -z;
+                H[(3 * j + a) * 9 + 3 * i + b] = -z;
+                H[(3 * j + b) * 9 + 3 * i + a] = z;
+            }
+        }
+    }
+}
+
 double enclosed(const double *x, const int64_t *faces, int64_t count, const double *middle, double *gradient)
 {
     double volume = 0;
