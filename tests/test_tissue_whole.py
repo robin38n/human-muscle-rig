@@ -113,6 +113,7 @@ def test_a_region_is_worked_out_kept_taken_again_and_judged(elbow, half, tmp_pat
 
     said.clear()
     results = solve.run(["elbow"], workers=1, folder=tmp_path, log=said.append, threads=2, keep_regions=False)
+    assert anatomy._tree.cache_info().currsize == 0
     small, again = results["elbow"]
     assert small is None
     assert sum("kept, at rest" in line for line in said) == 3

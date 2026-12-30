@@ -364,6 +364,7 @@ def run(
         work = _Work(name, sets, load, side, folder, log)
         if not keep_regions and all(place[1] != "passive" for place in work.wanted):
             work.own = work.own.motion
+            anatomy._tree.cache_clear()
         works.append(work)
     workers = workers or parallel.jobs()
     given = {"PIPELINE_JOBS": str(threads), "OPENBLAS_NUM_THREADS": str(threads)}
