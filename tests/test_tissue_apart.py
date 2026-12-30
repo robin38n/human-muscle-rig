@@ -44,6 +44,15 @@ def test_volume_crossings_and_depth_of_two_blocks_that_overlap_by_a_millimetre(m
     assert np.allclose(found, measure.winding(some, V, faces[3:]), atol=1e-8) and np.ptp(found) > 0.9
 
 
+def test_the_same_edges_cross_the_same_faces_when_the_coordinates_are_columns(monkeypatch):
+    V, on = _on(*BLOCKS, rigid=(0,))
+    P = np.asfortranarray(V)
+    found = measure.crossings(on, P)
+    assert len(found) > 10
+    monkeypatch.setattr(touch, "_kernel", lambda name: None)
+    np.testing.assert_array_equal(found, measure.crossings(on, V))
+
+
 def test_neighbours_that_overlap_come_apart_by_as_little_as_it_takes():
     V, on = _on(*BLOCKS)
     made = apart.separate(V, on)

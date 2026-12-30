@@ -77,8 +77,8 @@ def corners(edges, start, names, rest, P):
 
 
 def crossings(on, P):
-    boxes = lambda of: (P[of].min(1), P[of].max(1), of)  # noqa: E731
-    pairs = touch._overlapping(*boxes(on.edges), *boxes(on.faces), False, on)
+    P = np.ascontiguousarray(P, np.float64)
+    pairs = touch._overlapping(*touch._boxes(P, P, on.edges), *touch._boxes(P, P, on.faces), False, on)
     pairs = on.retained(pairs, 1, 2)
     p, q = (P[on.edges[pairs[:, 0], k]] for k in range(2))
     a, b, c = (P[on.faces[pairs[:, 1], k]] for k in range(3))
