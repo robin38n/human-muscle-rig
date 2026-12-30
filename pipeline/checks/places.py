@@ -261,6 +261,8 @@ def load(path=TABLE):
             raise ValueError(f"{path.name}: {name}: no pose {place['pose']!r}")
         if unknown := set(place["measures"]) - set(KINDS):
             raise ValueError(f"{path.name}: {name}: nothing measures {sorted(unknown)[0]!r}")
+    if unknown := set(table["everywhere"]["poses"]) - set(table["poses"]):
+        raise ValueError(f"{path.name}: everywhere: no pose {sorted(unknown)[0]!r}")
     return table
 
 

@@ -23,6 +23,25 @@ poses:
   knee bent 100: {shin: {flexion: 100}}
   toes bent up 60: {toes: {extension: 60}}
   foot down 45: {foot: {dorsiflexion: -45}}
+  arms forward 90 and knees bent 60: {upper_arm: {flexion: 90}, forearm: {flexion: 30}, thigh: {flexion: 30}, shin: {flexion: 60}}
+  arms forward 130 and fists: {upper_arm: {flexion: 130}, fingers_01: {flexion: 80}, fingers_02: {flexion: 90}, fingers_03: {flexion: 60}, thumb_02: {flexion: 40}, thumb_03: {flexion: 50}, foot: {dorsiflexion: 20}}
+  arms overhead: {upper_arm: {flexion: 175}, toes: {extension: 40}}
+  arms out 45 and turned out: {upper_arm: {abduction: 45, rotation: 60}, forearm: {flexion: 90}, thigh: {rotation: 30}}
+  arms out 45 and turned in: {upper_arm: {abduction: 45, rotation: -60}, forearm: {flexion: 60}, radius: {supination: -80}, thigh: {rotation: -30}}
+  arms out 90 and elbows bent: {upper_arm: {abduction: 90, rotation: 15}, forearm: {flexion: 140}, thigh: {abduction: 30}}
+  arms out 150: {upper_arm: {abduction: 150, rotation: 45}, hand: {flexion: -60}}
+  arm across the chest: {upper_arm_r: {horizontal: 60, flexion: 80}, scapula_r: {protraction: 15}, forearm_r: {flexion: 60}, hand: {flexion: 50}}
+  arms back 50: {upper_arm: {flexion: -50}, forearm: {flexion: 100}, foot: {dorsiflexion: -45}}
+  arms far back: {upper_arm: {flexion: -110}, shoulder: {elevation: 10}}
+  blades up: {scapula: {elevation: 10}, shoulder: {elevation: 20}, shin: {flexion: 30}}
+  blades back and down: {scapula: {protraction: -14, elevation: -8}, upper_arm: {flexion: -14, abduction: 29, rotation: -22}, radius: {supination: -150}}
+  trunk forward: {spine: {flexion: 12}, neck: {flexion: 15}, thigh: {flexion: 60}, shin: {flexion: 25}}
+  trunk back: {spine: {flexion: -10}, neck: {flexion: -15}, thigh: {flexion: -20}, shin: {flexion: 90}}
+  trunk to the left: {spine: {side_bend: [4, 9, 9, 9, 8]}, neck: {side_bend: [12, 12, 8]}, upper_arm_r: {abduction: 120, rotation: 30}, upper_arm_l: {abduction: 25}}
+  trunk to the right: {spine: {side_bend: [-4, -9, -9, -9, -8]}, neck: {side_bend: [-12, -12, -8]}, upper_arm_r: {abduction: 25}}
+  turned to the left: {spine: {rotation: [3, 4, 6, 9, 8]}, neck: {rotation: [16, 22, 28]}, upper_arm: {abduction: 60}}
+  turned to the right: {spine: {rotation: [-3, -4, -6, -9, -8]}, neck: {rotation: [-16, -22, -28]}, upper_arm: {abduction: 60}}
+  hips and knees bent 90: {thigh: {flexion: 90}, shin: {flexion: 90}, upper_arm: {flexion: 60}}
 
 places:
   shoulder-1:
@@ -483,3 +502,96 @@ places:
     of: [plantar_aponeurosis]
     measures:
       ragged: {limit: {male: 2.5, female: 2.2}, soft: 2}
+
+everywhere:
+  poses: [rest, arms forward 90 and knees bent 60, arms forward 130 and fists, arms overhead, hang, arms out 45 and turned out, arms out 45 and turned in, arms out 90 and elbows bent, arms out 150, arm across the chest, arms back 50, arms far back, blades up, blades back and down, trunk forward, trunk back, trunk to the left, trunk to the right, turned to the left, turned to the right, hips and knees bent 90, squatting]
+  others: {creased: 10, stretched: 3}
+  limits:
+    abductor_hallucis: {creased: {male: 89, female: 85}}
+    adductor_longus: {creased: {male: 88, female: 46}}
+    adductor_magnus: {creased: {male: 27, female: 31}, stretched: {male: 18, female: 13}}
+    adductor_pollicis: {creased: {male: 42, female: 40}}
+    anconeus: {creased: {male: 27, female: 49}}
+    biceps_brachii_long: {creased: {male: 64, female: 49}}
+    biceps_brachii_short: {creased: {male: 88, female: 65}, stretched: {male: 3, female: 4}}
+    biceps_femoris_long: {creased: {male: 129, female: 105}, stretched: {male: 14, female: 8}}
+    brachialis: {creased: {male: 37, female: 27}}
+    brachioradialis: {creased: {male: 162, female: 131}, stretched: {male: 6, female: 3}}
+    calcaneal_tendon: {creased: {male: 137, female: 167}}
+    coracobrachialis: {creased: {male: 25, female: 35}, stretched: {male: 4, female: 3}}
+    deltoid_anterior: {creased: {male: 61, female: 66}, stretched: {male: 16, female: 10}}
+    deltoid_lateral: {creased: {male: 93, female: 87}, stretched: {male: 23, female: 26}}
+    deltoid_posterior: {creased: {male: 69, female: 65}, stretched: {male: 120, female: 160}}
+    extensor_carpi_radialis_brevis: {creased: {male: 112, female: 107}}
+    extensor_carpi_radialis_longus: {creased: {male: 98, female: 112}, stretched: {male: 19, female: 18}}
+    extensor_carpi_ulnaris: {creased: {male: 44, female: 65}}
+    extensor_digitorum: {creased: {male: 467, female: 497}}
+    extensor_digitorum_brevis: {creased: {male: 84, female: 82}}
+    extensor_digitorum_longus: {creased: {male: 543, female: 506}}
+    extensor_hallucis_brevis: {creased: {male: 19, female: 18}}
+    extensor_hallucis_longus: {creased: {male: 79, female: 75}}
+    external_oblique: {creased: {male: 128, female: 150}}
+    fibularis_brevis: {creased: {male: 39, female: 50}}
+    fibularis_longus: {creased: {male: 440, female: 374}}
+    flexor_carpi_radialis: {creased: {male: 61, female: 74}}
+    flexor_carpi_ulnaris: {creased: {male: 124, female: 160}, stretched: {male: 23, female: 21}}
+    flexor_digitorum_brevis: {creased: {male: 94, female: 98}}
+    flexor_digitorum_longus: {creased: {male: 119, female: 123}}
+    flexor_digitorum_profundus: {creased: {male: 36, female: 33}}
+    flexor_digitorum_superficialis: {creased: {male: 86, female: 94}}
+    flexor_hallucis_brevis: {creased: {male: 12, female: 10}}
+    flexor_hallucis_longus: {creased: {male: 95, female: 83}}
+    flexor_pollicis_longus: {creased: {male: 12, female: 15}}
+    flexor_retinaculum: {creased: {male: 12, female: 11}}
+    gastrocnemius_lateral: {creased: {male: 47, female: 35}}
+    gastrocnemius_medial: {creased: {male: 93, female: 95}}
+    gluteus_maximus: {creased: {male: 121, female: 130}, stretched: {male: 57, female: 38}}
+    gracilis: {creased: {male: 170, female: 143}, stretched: {male: 7, female: 4}}
+    hypothenar_muscles: {creased: {male: 136, female: 127}}
+    iliotibial_tract: {creased: {male: 395, female: 322}, stretched: {male: 6, female: 4}}
+    infrahyoid_muscles: {creased: {male: 39, female: 65}}
+    interossei_foot: {creased: {male: 43, female: 40}}
+    interossei_hand: {creased: {male: 124, female: 85}}
+    larynx: {creased: {male: 50, female: 40}}
+    latissimus_dorsi: {creased: {male: 264, female: 314}, stretched: {male: 893, female: 737}}
+    levator_scapulae: {creased: {male: 17, female: 32}}
+    linea_alba: {creased: {male: 209, female: 200}}
+    little_toe_muscles: {creased: {male: 67, female: 81}}
+    long_plantar_ligament: {creased: {male: 18, female: 19}}
+    lumbricals_hand: {creased: {male: 55, female: 48}}
+    palmaris_longus: {creased: {male: 253, female: 268}, stretched: {male: 5, female: 7}}
+    patellar_ligament: {creased: {male: 43, female: 54}}
+    pectoralis_major_abdominal: {creased: {male: 47, female: 61}, stretched: {male: 102, female: 110}}
+    pectoralis_major_clavicular: {creased: {male: 81, female: 76}, stretched: {male: 139, female: 90}}
+    pectoralis_major_sternocostal: {creased: {male: 91, female: 70}, stretched: {male: 254, female: 172}}
+    pectoralis_minor: {stretched: {male: 4, female: 3}}
+    plantar_aponeurosis: {creased: {male: 251, female: 226}}
+    pronator_teres: {creased: {male: 14, female: 18}}
+    quadratus_plantae: {creased: {male: 17, female: 10}}
+    rectus_abdominis: {creased: {male: 184, female: 181}}
+    rectus_femoris: {creased: {male: 138, female: 125}, stretched: {male: 21, female: 24}}
+    sartorius: {creased: {male: 419, female: 410}, stretched: {male: 13, female: 8}}
+    scalenes: {creased: {male: 41, female: 23}}
+    semimembranosus: {creased: {male: 58, female: 51}, stretched: {male: 16, female: 12}}
+    semitendinosus: {creased: {male: 85, female: 89}, stretched: {male: 26, female: 19}}
+    serratus_anterior: {creased: {male: 94, female: 147}, stretched: {male: 3, female: 5}}
+    soleus: {creased: {male: 178, female: 181}}
+    sternocleidomastoid: {creased: {male: 73, female: 69}}
+    subscapularis: {creased: {male: 12, female: 12}, stretched: {male: 10, female: 7}}
+    suprahyoid_muscles: {creased: {male: 22, female: 17}}
+    tensor_fasciae_latae: {creased: {male: 82, female: 92}}
+    teres_major: {creased: {male: 34, female: 37}, stretched: {male: 14, female: 17}}
+    thenar_muscles: {creased: {male: 163, female: 145}}
+    thoracolumbar_fascia: {creased: {male: 361, female: 283}}
+    thumb_extensors: {creased: {male: 290, female: 290}}
+    tibialis_anterior: {creased: {male: 207, female: 219}}
+    tibialis_posterior: {creased: {male: 82, female: 78}}
+    trapezius_lower: {creased: {male: 407, female: 319}, stretched: {male: 192, female: 54}}
+    trapezius_middle: {creased: {male: 43, female: 56}, stretched: {male: 16, female: 4}}
+    trapezius_upper: {creased: {male: 70, female: 102}, stretched: {male: 3, female: 4}}
+    triceps_lateral: {creased: {male: 47, female: 37}}
+    triceps_long: {creased: {male: 58, female: 51}, stretched: {male: 14, female: 12}}
+    triceps_medial: {creased: {male: 51, female: 28}}
+    vastus_intermedius: {stretched: {male: 4, female: 3}}
+    vastus_lateralis: {creased: {male: 72, female: 62}, stretched: {male: 12, female: 9}}
+    vastus_medialis: {creased: {male: 18, female: 28}}

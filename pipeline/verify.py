@@ -35,6 +35,7 @@ from .checks.colour import (  # noqa: F401
     role_shares,
     role_view,
 )
+from .checks.everywhere import check_everywhere
 from .checks.files import (  # noqa: F401
     FILES,
     VALIDATOR,
@@ -189,6 +190,10 @@ def places(source, values):
     return check_places(source.rigged)
 
 
+def everywhere(source, values):
+    return check_everywhere(source.rigged)
+
+
 def pulling(source, values):
     return check_pulling(source.rigged, source.clips, source.motion)
 
@@ -298,6 +303,7 @@ def _table():
         FileCheck("covered muscle parts stay covered", covered, reads=MODELS),
         FileCheck("muscles of raised arms", shoulders, reads=MODELS),
         FileCheck("muscles smooth place by place", places, reads=MODELS),
+        FileCheck("muscles smooth everywhere", everywhere, reads=MODELS),
         FileCheck("limits hold", limits_hold),
         "anchors and props",
         "grip on a bar",

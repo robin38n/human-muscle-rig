@@ -4,8 +4,8 @@ import pickle
 import numpy as np
 import pytest
 
-from pipeline import catalog, meshops, model
-from pipeline.checks import places
+from pipeline import catalog, limits, meshops, model, pose
+from pipeline.checks import body, places
 from pipeline.paths import BODIES, build_of
 from tests.shapes import chain_skeleton
 
@@ -64,6 +64,7 @@ def bone(mesh, moved=still):
 
 def made(*parts):
     skeleton = chain_skeleton()
+    skeleton.names[2], skeleton.axes["head"] = "head", skeleton.axes.pop("j2")
     cells = {name: 128 + n for n, name in enumerate(dict.fromkeys(name for name, *_ in parts))}
     layers = {}
     for name, layer, (V, F), moved in parts:
@@ -82,7 +83,8 @@ def made(*parts):
 def table(kind, limit, spec=None, **more):
     place = {"where": "here", "pose": "posed", "view": [0, 0], "radius": 45, "at": {"male": [0, 0.3, 0]}, "of": ["a"]}
     place |= {"measures": {kind: {"limit": limit} | more}}
-    return {"poses": {"posed": spec or {}}, "places": {"spot": place}}
+    everything = {"poses": ["posed"], "others": {"creased": 1, "stretched": 1}, "limits": {}}
+    return {"poses": {"posed": spec or {}}, "places": {"spot": place}, "everywhere": everything}
 
 
 def swelling(x, y):
@@ -170,6 +172,7 @@ def test_what_is_beyond_its_limit_is_told_the_worst_first():
     [
         (lambda t: t["places"]["spot"].update(pose="gone"), "spot: no pose 'gone'"),
         (lambda t: t["places"]["spot"]["measures"].update(gone={"limit": 1}), "spot: nothing measures 'gone'"),
+        (lambda t: t["everywhere"]["poses"].append("gone"), "everywhere: no pose 'gone'"),
     ],
 )
 def test_a_table_that_names_what_is_not_there_is_refused(tmp_path, spoil, problem):
@@ -188,6 +191,7 @@ def test_the_table_names_structures_that_exist():
         ways = [place, *place["measures"].values()]
         named = {sid for way in ways for key in ("of", "follow", "under", "bones", "bare") for sid in way.get(key, ())}
         assert named <= known, (name, named - known)
+    assert set(asked["everywhere"]["limits"]) <= known
 
 
 @pytest.fixture(scope="module", params=BODIES)
@@ -203,6 +207,12 @@ def test_every_place_shows_its_muscles(built):
     for name, place in asked["places"].items():
         look = places.Look(figure, figure.posed(asked["poses"][place["pose"]]), place)
         assert look.area(look.own(place.get("follow", place["of"]))) > 0.2, name
+
+
+def test_the_poses_for_all_muscles_are_within_the_limits_of_the_joints(built):
+    asked, motion = places.load(), pose.Motion(built.skeleton, [])
+    motion.poses.update({name: asked["poses"][name] for name in asked["everywhere"]["poses"]})
+    assert not body.outside_limits(motion, limits.Together(built.skeleton))
 
 
 def test_the_muscles_stay_smooth_place_by_place(built):
