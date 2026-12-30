@@ -183,6 +183,24 @@ function twist(q: THREE.Quaternion, [x, y, z]: Vec3): number {
   return THREE.MathUtils.radToDeg(THREE.MathUtils.euclideanModulo(angle + Math.PI, 2 * Math.PI) - Math.PI);
 }
 
+interface Lean {
+  way: Vec3;
+  cost: number;
+  most?: number;
+}
+
+function leansOf({ socket, costs }: WorkSpec): Lean[] {
+  const { out, up, rim } = socket;
+  const front = cross(up, out);
+  const rays = Array.from({ length: 8 }, (_, k): Lean => {
+    const [rise, ahead] = [Math.cos((k * Math.PI) / 4), Math.sin((k * Math.PI) / 4)];
+    const upward = plus(out, up, rise * (rise > 0 ? rim.up : rim.down));
+    return { way: plus(upward, front, ahead * (ahead > 0 ? rim.front : rim.back)), cost: costs.bone };
+  });
+  const ways = [times(out, -1), up, times(up, -1), front, times(front, -1)];
+  return [...rays, ...ways.map((way) => ({ way, cost: costs.ligament, most: socket.capsule / LOAD }))];
+}
+
 interface Spot {
   joint: number;
   offset: Vec3;
@@ -201,6 +219,7 @@ export class Work {
   readonly #fingers: Uint8Array;
   readonly #hands: Record<Side, number>;
   readonly #tip: Vec3;
+  readonly #socket: Lean[];
   readonly #newtons: Float64Array;
   readonly #shares: number[];
   #before: [Float64Array, Float64Array] | null = null;
@@ -234,6 +253,7 @@ export class Work {
     });
     const blade = meta.drivers!.follow!.find((f) => f.of === "scapula")!;
     this.#tip = plus(blade.point, rig.joints[joint("scapula_r")].position.toArray(), -1);
+    this.#socket = leansOf(table);
     this.#newtons = Float64Array.from(pulls.lines, (line) => line.newtons * table.strength);
     const whole = new Map<string, number>();
     for (const { muscle, side, newtons } of pulls.lines)
@@ -291,7 +311,7 @@ export class Work {
     const columns = new Columns();
     for (let k = 0; k < lines; k++) {
       turns.forEach((_, i) => columns.put(i, arms[i * lines + k] * this.#newtons[k]));
-      columns.end(this.#shares[k]);
+      columns.end(this.#table.volumes[k >> 1]);
     }
     for (const { joint, point, direction, cost, grip, most, load } of touches) {
       turns.forEach(({ kind, side, below }, i) => {
@@ -341,10 +361,10 @@ export class Work {
     const [force, moment] = [found.residual.subarray(0, 3), found.residual.subarray(3, 6)];
     const falls = Math.hypot(...force) > most || Math.hypot(...moment) > most;
     let [sum, counts] = [0, 1e-9];
-    this.#shares.forEach((part, k) => {
-      const count = part * found.x[k] * (found.x[k] + SMALL);
+    for (let k = 0; k < lines; k++) {
+      const count = this.#table.volumes[k >> 1] * found.x[k] * (found.x[k] + SMALL);
       [sum, counts] = [sum + count * found.x[k], counts + count];
-    });
+    }
     return { work: this.#byMuscle(found.x), falls, needs: sum / counts, flies: false };
   }
 
@@ -525,11 +545,11 @@ export class Work {
       const blade = index.get(`scapula_${side}`)!;
       const mirrored = ([x, y, z]: Vec3): Vec3 => [side === "l" ? -x : x, y, z];
       const at = (offset: Vec3) => placed({ joint: blade, offset: mirrored(offset) }, world);
-      const lean = (point: Vec3, force: Vec3, cost: number) => {
+      const lean = (point: Vec3, force: Vec3, cost: number, most?: number) => {
         this.#turns.forEach((turn, i) => {
           if (turn.part === "blade" && turn.side === side) columns.put(i, LOAD * push(i, point, force));
         });
-        columns.end(cost);
+        columns.end(cost, most);
       };
       const tip = at(this.#tip);
       const strut = unit(plus(tip, world.position[index.get(`clavicle_${side}`)!].toArray(), -1));
@@ -538,10 +558,17 @@ export class Work {
       const trunk = new THREE.Vector3(...UP).applyQuaternion(world.rotation[index.get("spine_05")!]).toArray();
       const raised = THREE.MathUtils.radToDeg(Math.asin(dot(trunk, strut)));
       const rise = unit(plus(trunk, strut, -dot(trunk, strut)));
-      collarbone.forEach((stop, k) => lean(tip, times(rise, (k ? -1 : 1) * stopped(stop, raised)), costs.bone));
+      collarbone.forEach((stop, k) =>
+        lean(tip, times(rise, (k ? -1 : 1) * stopped(stop, raised)), costs.bone, stop.most / LOAD),
+      );
       const upward = mirrored(axisOf(index.get("scapula_r")!, "upward").toArray());
       const out = new THREE.Vector3(...upward).applyQuaternion(world.rotation[blade]).toArray();
       for (const rib of ribs) lean(at(rib), out, costs.bone);
+      const slips = this.#at.get(`shoulder ${side} slide x`)!;
+      for (const { way, cost, most } of this.#socket) {
+        mirrored(way).forEach((along, k) => columns.put(slips + k, LOAD * along));
+        columns.end(cost, most);
+      }
       for (const stop of stops) {
         const joint = index.get(`${stop.joint}_${side}`)!;
         const angle = twist(q[joint], axisOf(joint, "flexion").toArray());

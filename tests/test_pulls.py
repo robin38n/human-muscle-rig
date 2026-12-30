@@ -62,6 +62,23 @@ def test_a_lever_arm_is_how_far_the_line_shortens_as_the_joint_turns(body):
             assert np.allclose(arms[i], (back - ahead) / (2 * step), atol=1e-6), turn
 
 
+def test_a_line_pulls_the_head_of_the_humerus_the_way_it_shortens_as_the_head_slips(body):
+    pull, sk, step = body.pull, body.skeleton, 1e-5
+    humerus = pull.index["upper_arm_r"]
+    slips = pull.below[humerus]
+    for q in body.poses:
+        world = worlds(sk, q)
+        U, C = pull.axes(world)
+        arms = pull.arms(world, U, C)
+        for what in "xyz":
+            i, found = pull.at["shoulder", "r", f"slide {what}"], []
+            for a in (step, -step):
+                moved = world.copy()
+                moved[slips, :3, 3] += a * U[i]
+                found.append(pull.lengths(moved))
+            assert np.allclose(arms[i], (found[1] - found[0]) / (2 * step), atol=1e-5), what
+
+
 def test_the_collarbone_follows_the_blade_in_its_lever_arms(body):
     pull, sk, step = body.pull, body.skeleton, 1e-5
     q = body.poses[0]

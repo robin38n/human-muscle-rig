@@ -65,8 +65,11 @@ What `rig/work.yaml` and `pipeline/work.py` go by. Friction, the costs of leanin
 
 | What | Measured | Source |
 |---|---|---|
-| the rule by which muscles share a load | the least sum of the cubes of force over section, by how much sooner a muscle tires the harder it pulls | [J Biomech 1981;14:793](https://doi.org/10.1016/0021-9290(81)90035-X) |
+| the rule by which muscles share a load | the least sum of the cubes of force over section, by how much sooner a muscle tires the harder it pulls, each muscle by its volume: the oxygen that muscles of the arm used followed a rule with their mass in it better than one of force over section alone | [J Biomech 1981;14:793](https://doi.org/10.1016/0021-9290(81)90035-X), [J Biomech 2006;39:758](https://doi.org/10.1016/j.jbiomech.2004.11.034) |
+| `fibres` | the best length of the fibres, in metres: at the hip, the knee and the ankle those of the model of young adults above; from the shoulder to the hand those of a model of the arm, gathered from studies of the dead; rectus abdominis 0.283, erector spinae 0.064 to 0.142, quadratus lumborum 0.056 to 0.085. That the others have 0.7 of their line's length, as those above without a long tendon do on average, is a choice of this project | [IEEE Trans Biomed Eng 2016;63:2068](https://doi.org/10.1109/TBME.2016.2586891), [Ann Biomed Eng 2005;33:829](https://doi.org/10.1007/s10439-005-3320-7), [J Biomech 2001;34:371](https://doi.org/10.1016/S0021-9290(00)00202-5) |
 | `strength` | after four years of training men had 1.60 times the torque of untrained ones at the knee and 1.41 times the section of muscle; students of sport turned one arm back with 106 Nm and up with 83, 1.15 and 1.32 times those above. Somebody who trains lies at 1.25 | [J Appl Physiol 2020;128:1000](https://doi.org/10.1152/japplphysiol.00224.2019), [Biomechanics 2025;5:49](https://doi.org/10.3390/biomechanics5030049) |
+| `collarbone` | in five specimens the capsule of its inner joint kept its outer end from sinking with 44 to 89 N. That it holds as much against rising is a choice of this project | [J Anat 1967;101:159](https://pmc.ncbi.nlm.nih.gov/articles/PMC1270866/) |
+| `socket` | the head of the humerus slipped over the rim under a push across of 0.60 of the one into the socket downwards and 0.32 forwards, and of 0.53 upwards without the labrum, which adds a tenth, in ten shoulders; of 0.60 at most in another ten. The pressure of the air held the joint with 146 N on average in 18. The way backwards is a choice of this project, near that forwards; where the socket looks is measured on the model's own blade | [J Bone Joint Surg Am 2001;83:1062](https://doi.org/10.2106/00004623-200107000-00013), [J Shoulder Elbow Surg 1993;2:27](https://doi.org/10.1016/S1058-2746(09)80134-1), [Arthroscopy 1992;8:166](https://doi.org/10.1016/0749-8063(92)90031-6) |
 
 What the tests hold the result to:
 
@@ -75,6 +78,7 @@ What the tests hold the result to:
 | a hang with bent elbows | the muscles that bend the fingers worked alike in 17 climbers with straight arms and with the elbows at 135 and 90 | [Front Sports Act Living 2023;5:1251089](https://doi.org/10.3389/fspor.2023.1251089) |
 | the hands of a push-up | held still by 28 men, they carry 69 % of the body at the top and 75 at the bottom | [J Strength Cond Res 2011;25:497](https://doi.org/10.1519/JSC.0b013e3181bde2cf) |
 | 10 kg in a relaxed arm beside the body | they press the shoulder with 12 % of the body's weight, 9 to 18, in four people with an instrumented joint | [J Biomech 2009;42:1840](https://doi.org/10.1016/j.jbiomech.2009.05.035) |
+| 1.5 kg lifted with a straight arm | they press the shoulder with 105 % of the body's weight, 90 to 125, in the same four people | the same |
 | 30 kg in one hand | they press the lower back 1.8 times as hard as 15 kg in each hand, not measured but worked out from the activity of the muscles of six people who walked. The test allows a quarter to either side | [Ergonomics 2013;56:293](https://doi.org/10.1080/00140139.2012.752528) |
 
 ## The limits of the joints

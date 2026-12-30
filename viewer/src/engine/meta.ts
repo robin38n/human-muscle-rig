@@ -326,6 +326,7 @@ export type WindSpec = { joint: string; radius: number } & ({ side: Vec3 } | { a
 export interface WorkSpec {
   weight: number;
   strength: number;
+  volumes: number[];
   slack: number;
   touch: number;
   friction: number;
@@ -334,7 +335,8 @@ export interface WorkSpec {
   costs: Record<"bone" | "ligament" | "straight" | "leaning" | "bar" | "turn" | "slack", number>;
   head: number;
   ribs: Vec3[];
-  collarbone: { free: number; held: number }[];
+  collarbone: { free: number; held: number; most: number }[];
+  socket: { out: Vec3; up: Vec3; rim: Record<"up" | "down" | "front" | "back", number>; capsule: number };
   stops: { part: string; joint: string; free: number; held: number; torque: number; most?: number }[];
   with: Record<string, string[]>;
   skin: Record<string, Vec3[]>;

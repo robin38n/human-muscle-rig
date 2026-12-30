@@ -1,8 +1,11 @@
+import dataclasses
+
 import numpy as np
 import pytest
+import yaml
 from scipy.optimize import least_squares, linprog
 
-from pipeline import anchors, build, model, placing, pose, props, tables, work
+from pipeline import anchors, build, model, placing, pose, props, pulls, tables, work
 from pipeline.paths import BODIES, RIG, build_of
 from tests.baked import DATA, quiet
 
@@ -122,7 +125,7 @@ def test_the_floor_carries_a_figure_that_stands_at_ease_and_nothing_works_hard(f
         ("heels_raised", ["soleus", "gastrocnemius_medial"], ["gluteus_maximus", "rectus_abdominis"]),
         ("squat_bottom", ["vastus_lateralis", "gluteus_maximus", "erector_spinae"], ["rectus_abdominis"]),
         ("push_up_bottom", ["pectoralis_major_sternocostal", "triceps_lateral"], ["latissimus_dorsi"]),
-        ("planche", ["deltoid_anterior", "serratus_anterior"], ["trapezius_upper", "rhomboids", "latissimus_dorsi"]),
+        ("planche", ["deltoid_anterior", "serratus_anterior"], ["triceps_long", "rhomboids", "latissimus_dorsi"]),
         ("chin_up_top", ["latissimus_dorsi", "flexor_digitorum_profundus"], ["triceps_lateral", "soleus"]),
         ("handstand_push_up_bottom", ["deltoid_anterior", "deltoid_lateral", "triceps_lateral"], ["latissimus_dorsi"]),
         ("crunch_top", ["rectus_abdominis"], ["erector_spinae", "gluteus_maximus"]),
@@ -175,6 +178,121 @@ def test_a_bar_pushes_the_soles_that_stand_on_it_and_nobody_hangs_from_it_by_the
         return work.Moment(figure, q, root, [(sole, bar.target(), "bar") for sole in soles], {"bar": bar}).work()[1]
 
     assert falls("handstand") and not falls("squat_stand")
+
+
+@pytest.mark.parametrize("name", ["ring_hang", "handstand_push_up_bottom"])
+def test_the_collarbone_hangs_on_a_capsule_that_holds_little(moment, name):
+    now = moment(name)
+    held = [x * work.LOAD for by, x in zip(now.supports, now.solve().held, strict=True) if by.by == "collarbone's stop"]
+    assert 60 < max(held) < 90.1
+
+
+@pytest.fixture(scope="module")
+def held_examples(m, figure, motions):
+    moments = {
+        name: work.of_pose(figure, motions[0], name, *placing.place_pose(m, motions[0], name))
+        for name in motions[0].public
+    }
+    solved = {name: (now, now.solve()) for name, now in moments.items()}
+    held = {name: both for name, both in solved.items() if figure.needs(both[1].work) <= 1}
+    assert len(held) > 20
+    return held
+
+
+def test_the_load_of_every_joint_is_carried_in_the_examples_or_passes_within_two_centimetres(figure, held_examples):
+    weights = figure.mass_weight[:, None] * [0, -G, 0]
+    for name, (now, found) in held_examples.items():
+        at, turning = [t.joint for t in now.touches], np.array([t.grip == -1 for t in now.touches])
+        carried = now.pull @ found.work + now.ground @ (found.forces / np.where(turning, 1, work.LOAD))
+        carried += np.array([s.column for s in now.supports]).T @ found.held
+        pushes = np.array([t.direction for t in now.touches]) * np.where(turning, 0, found.forces)[:, None]
+        for i, turn in enumerate(figure.turns):
+            on = figure.on.get(i, [])
+            load, most = weights[on], 10
+            if turn.kind != "slide":
+                load, most = np.cross(now.points[on] - now.C[i], weights[on]), 5 if turn.what == "deviation" else 2.5
+                if turn.part != "body":
+                    through = weights[on].sum(0) + pushes[figure.body.below[turn.joint][at]].sum(0)
+                    most += 0.02 * np.linalg.norm(through)
+            assert abs(load.sum(0) @ now.U[i] + carried[i]) < most, (name, turn)
+
+
+@pytest.mark.parametrize("side", ["r", "l"])
+def test_the_capsule_of_the_shoulder_holds_little_in_the_examples(figure, held_examples, side):
+    for name, (now, found) in held_examples.items():
+        force = np.linalg.norm(pushed_by_the_blade(figure, now, side))
+        capsule = [s.column * x for s, x in zip(now.supports, found.held) if (s.by, s.side) == ("capsule", side)]
+        assert np.linalg.norm(sum(capsule)) < 40 + 0.15 * force, name
+
+
+def test_a_muscle_told_in_two_parts_pulls_as_it_does_whole(m, figure, motions, moment, monkeypatch, tmp_path):
+    parts, whole = {"one": 0.7, "other": 0.3}, pulls.works(m.skeleton)
+    names = ("gluteus_maximus", "vastus_lateralis", "deltoid_anterior", "erector_spinae")
+    table = tables.read(RIG / "work.yaml")
+    table["fibres"] |= {f"{name}_{part}": table["fibres"][name] for name in names for part in parts}
+    (tmp_path / "work.yaml").write_text(yaml.safe_dump(table))
+
+    def told(line):
+        if line.muscle not in names:
+            return [line]
+        return [
+            dataclasses.replace(line, muscle=f"{line.muscle}_{part}", newtons=line.newtons * share)
+            for part, share in parts.items()
+        ]
+
+    monkeypatch.setattr(pulls, "works", lambda _: [(part, path) for line, path in whole for part in told(line)])
+    parted = work.Figure(m, tmp_path / "work.yaml")
+    for name in ("knees_bent", "push_up_bottom"):
+        motion = next(motion for motion in motions if name in motion.poses)
+        one, two = moment(name), work.of_pose(parted, motion, name, *placing.place_pose(m, motion, name))
+        assert np.allclose(one.pull @ one.solve().work, two.pull @ two.solve().work, atol=0.05), name
+
+
+def pushed_by_the_blade(figure, now, side):
+    found, slips = now.solve(), figure.slips[side]
+    weight = [G * figure.mass_weight[figure.on[i]].sum() * now.U[i][1] for i in slips]
+    turning = np.array([t.grip == -1 for t in now.touches])
+    force = weight - now.pull[slips] @ found.work - now.ground[slips] @ (found.forces / np.where(turning, 1, work.LOAD))
+    socket, mirror = figure.table["socket"], work.MIRROR if side == "l" else 1.0
+    out, up = np.array(socket["out"]), np.array(socket["up"])
+    return np.array([out, up, np.cross(up, out)]) @ (force * mirror)
+
+
+@pytest.mark.parametrize("side", ["r", "l"])
+@pytest.mark.parametrize("name", ["arm_out", "push_up_bottom", "chin_up_top", "handstand_push_up_bottom", "planche"])
+def test_the_blade_pushes_the_arm_from_within_its_socket(figure, moment, name, side):
+    rim = figure.table["socket"]["rim"]
+    out, up, front = pushed_by_the_blade(figure, moment(name), side)
+    lean = np.hypot(up / rim["up" if up > 0 else "down"], front / rim["front" if front > 0 else "back"])
+    assert 0 < lean < 1.4 * out, (out, up, front)
+
+
+def test_a_light_weight_in_a_straight_arm_loads_the_shoulder_as_much_as_measured(m, figure, motions):
+    def force(height):
+        q = motions[0].solve({"upper_arm_r": {"flexion": height}})
+        now = work.Moment(figure, q, stands=True, loads=[work.Load([motions[0].anchors["palm_r"]], 1.5)])
+        return 100 * np.linalg.norm(pushed_by_the_blade(figure, now, "r")) / (G * figure.mass_weight.sum())
+
+    low, level = force(45), force(90)
+    assert low < 125 and level > 90 and low < level, (low, level)
+
+
+@pytest.mark.parametrize("side", ["r", "l"])
+def test_the_socket_looks_and_stands_as_on_the_mesh_of_the_blade(m, figure, side):
+    bones, head = m.layers["bones"], m.skeleton.positions[m.skeleton.index(f"upper_arm_{side}")]
+    cell = next(i.cell for i in m.instances if i.id == f"scapula_{side}")
+    P = bones.V[bones.F[(bones.cell[bones.F] == cell).all(1)]]
+    normal, middle = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), P.mean(1)
+    way = head - middle
+    far, area = np.linalg.norm(way, axis=1), np.linalg.norm(normal, axis=1)
+    faces = ((normal * way).sum(1) > 0.95 * far * area) & (far < 0.03) & (abs(middle[:, 0]) < abs(head[0]))
+    looks = normal[faces].sum(0) / np.linalg.norm(normal[faces].sum(0))
+    flat = middle[faces] - (middle[faces] @ looks)[:, None] * looks
+    longest = np.linalg.eigh(np.cov(flat.T, aweights=area[faces]))[1][:, 2]
+    mirror = work.MIRROR if side == "l" else 1.0
+    out, up = (np.array(figure.table["socket"][key]) * mirror for key in ("out", "up"))
+    assert np.linalg.norm(np.cross(out, looks)) < np.sin(np.radians(3)) and out @ looks > 0
+    assert np.linalg.norm(np.cross(up, longest)) < np.sin(np.radians(5))
 
 
 def test_a_mirrored_pose_has_mirrored_work(moment):

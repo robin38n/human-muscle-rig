@@ -26,7 +26,9 @@ Touch = namedtuple("Touch", "joint point direction cost grip most load", default
 
 Load = namedtuple("Load", "at mass force", defaults=(0.0, (0.0, 0.0, 0.0)))
 
-Solution = namedtuple("Solution", "work residual forces")
+Support = namedtuple("Support", "by side column cost most")
+
+Solution = namedtuple("Solution", "work residual forces held")
 
 
 def across(normal):
@@ -55,6 +57,29 @@ def stopped(stop, angle):
     return np.clip((stop["free"] - angle) / (stop["free"] - stop["held"]), 0, 1)
 
 
+def volumes(body, table):
+    sk, fibres = body.skeleton, table["fibres"]
+    size = 1.0 if sk.body == bodies.BODIES[0] else bodies.load(sk.body)["stature"]
+    at_rest = np.asarray(pose.world_matrices(sk, np.tile(pose.IDENTITY, (len(sk.names), 1)), np.zeros(3)))
+    long = [
+        fibres[muscle] * size if muscle in fibres else table["of_a_line"] * length
+        for muscle, length in zip(body.strand_muscle, body.lengths(at_rest), strict=True)
+    ]
+    return body.strength * long / table["volume"]
+
+
+def socket(table):
+    given, costs = table["socket"], table["costs"]
+    out, up, rim = np.array(given["out"]), np.array(given["up"]), given["rim"]
+    front, found = np.cross(up, out), []
+    for turn in np.arange(8) * np.pi / 4:
+        rise, ahead = np.cos(turn), np.sin(turn)
+        lean = rise * rim["up" if rise > 0 else "down"] * up + ahead * rim["front" if ahead > 0 else "back"] * front
+        found.append(("socket", out + lean, costs["bone"], ENDLESS))
+    most = given["capsule"] / LOAD
+    return found + [("capsule", way, costs["ligament"], most) for way in (-out, up, -up, front, -front)]
+
+
 class Figure:
     def __init__(self, model, path=RIG / "work.yaml"):
         body = self.body = Pulls(model)
@@ -63,8 +88,11 @@ class Figure:
         own = table["bodies"][sk.body]
         self.turns, self.at = body.turns, body.at
         self.blade = {s: [i for i, t in enumerate(self.turns) if (t.part, t.side) == ("blade", s)] for s in SIDES}
+        self.slips = {s: [self.at["shoulder", s, f"slide {a}"] for a in "xyz"] for s in SIDES}
+        self.socket = socket(table)
         self.sigma = np.array([t.reserve for t in self.turns])
         self.newtons = body.strength * own["strength"]
+        self.volumes = volumes(body, table)
         self.of = {(m, s): (body.strand_muscle == m) & (body.strand_side == s) for m in body.muscles for s in SIDES}
         mass = self.mass = masses.segments(sk)
         self.mass_joint = np.concatenate([mass.joint, mass.joint])
@@ -89,7 +117,7 @@ class Figure:
         return out
 
     def needs(self, work):
-        counts = self.body.share * work * (work + SMALL)
+        counts = self.volumes * work * (work + SMALL)
         return float(counts @ work / max(counts.sum(), 1e-9))
 
     def falls(self, residual):
@@ -212,13 +240,8 @@ class Figure:
         return out
 
     def supports(self, q, world, U, C):
-        sk, body = self.skeleton, self.body
-        columns, costs, most = [], [], []
-
-        def add(column, cost=self.table["costs"]["bone"], limit=ENDLESS):
-            columns.append(column)
-            costs.append(cost)
-            most.append(limit)
+        sk, body, out = self.skeleton, self.body, []
+        costs = self.table["costs"]
 
         for s in SIDES:
             mirror = MIRROR if s == "l" else 1.0
@@ -226,31 +249,36 @@ class Figure:
             R, origin = world[blade, :3, :3], world[blade, :3, 3]
             acromion = R @ (body.acromion[s] - sk.positions[blade]) + origin
 
-            def push(p, g, *cost, side=s):
+            def push(by, p, g, cost=costs["bone"], most=ENDLESS, side=s):
                 column = np.zeros(len(self.turns))
                 for i in self.blade[side]:
                     along = g if self.turns[i].kind == "slide" else np.cross(p - C[i], g)
                     column[i] = along @ U[i] * LOAD
-                add(column, *cost)
+                out.append(Support(by, side, column, cost, most))
 
             strut = unit(acromion - world[body.index[f"clavicle_{s}"], :3, 3])
-            push(acromion, strut)
-            push(acromion, -strut, self.table["costs"]["ligament"])
+            push("collarbone", acromion, strut)
+            push("collarbone's joint", acromion, -strut, costs["ligament"])
             trunk = world[body.index["spine_05"], :3, 1]
             raised = np.degrees(np.arcsin(trunk @ strut))
             rise = unit(trunk - (trunk @ strut) * strut)
             for stop, way in zip(self.table["collarbone"], (rise, -rise), strict=True):
-                push(acromion, way * stopped(stop, raised))
-            out = R @ (unit(np.asarray(sk.axes["scapula_r"]["upward"], float)) * mirror)
+                push("collarbone's stop", acromion, way * stopped(stop, raised), most=stop["most"] / LOAD)
+            off = R @ (unit(np.asarray(sk.axes["scapula_r"]["upward"], float)) * mirror)
             for place in self.ribs:
-                push(R @ (place * mirror) + origin, out)
+                push("ribs", R @ (place * mirror) + origin, off)
+            for by, way, cost, most in self.socket:
+                column = np.zeros(len(self.turns))
+                column[self.slips[s]] = way * mirror * LOAD
+                out.append(Support(by, s, column, cost, most))
             for stop in self.table["stops"]:
                 joint = f"{stop['joint']}_{s}"
                 angle = twist(q[body.index[joint]], sk.axes[joint]["flexion"])
                 column = np.zeros(len(self.turns))
                 column[self.at[stop["part"], s, "flexion"]] = stop["torque"] * stopped(stop, angle)
-                add(column, limit=stop.get("most", ENDLESS) / stop["torque"])
-        return np.array(columns).T, np.array(costs), np.array(most)
+                most = stop.get("most", ENDLESS) / stop["torque"]
+                out.append(Support(f"{stop['part']}'s stop", s, column, costs["bone"], most))
+        return out
 
 
 def skin(model):
@@ -346,11 +374,12 @@ class Moment:
             U, C = self.U[i], self.C[i]
             along = F[on] if turns[i].kind == "slide" else np.cross(self.points[on] - C, F[on])
             asked[i] = -(along @ U).sum()
-        columns, costs, most = self.supports
-        w = np.concatenate([figure.body.share, [t.cost for t in self.touches], costs])
-        up = np.concatenate([np.full(lines, ENDLESS), [t.most for t in self.touches], most])
+        pushed = [*self.touches, *self.supports]
+        w = np.concatenate([figure.volumes, [p.cost for p in pushed]])
+        up = np.concatenate([np.full(lines, ENDLESS), [p.most for p in pushed]])
         power = np.concatenate([np.full(lines, 3), np.full(len(w) - lines, 2)])
         apart = ((0, 6 * len(hung)), (0, 0))
+        columns = np.array([s.column for s in self.supports]).T
         Z = np.hstack([np.pad(self.pull, apart), self.ground, np.pad(columns, apart)])
         x, _, lam = share_load(Z, asked, w, up, sigma, power)
         pushes = np.zeros((len(self.touches), 3))
@@ -371,7 +400,9 @@ class Moment:
             x, residual, lam = share_load(Z, asked, costs, up, sigma, power, lam)
             lam = np.where(np.abs(lam) < cost * loose, lam / 10, lam)
         size = np.array([1.0 if t.grip == -1 else LOAD for t in self.touches])
-        return Solution(x[:lines], residual[: len(turns)], x[lines : lines + len(self.touches)] * size)
+        touched = lines + len(self.touches)
+        held = x[touched : lines + len(pushed)]
+        return Solution(x[:lines], residual[: len(turns)], x[lines:touched] * size, held)
 
     def work(self, acceleration=None):
         figure = self.figure
@@ -388,7 +419,8 @@ def describe(figure):
         touching.setdefault(sk.names[joint], []).append(pose.rounded(offset))
     return {
         **table["bodies"][sk.body],
-        **{key: value for key, value in table.items() if key != "bodies"},
+        **{key: value for key, value in table.items() if key not in ("bodies", "fibres", "of_a_line", "volume")},
+        "volumes": pose.rounded(figure.volumes[figure.body.strand_side == "r"]),
         "ribs": [pose.rounded(place) for place in figure.ribs],
         "skin": touching,
     }

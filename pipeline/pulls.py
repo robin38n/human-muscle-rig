@@ -37,6 +37,7 @@ def turns(index):
         out += [Turn("blade", s, a, blade, "about", a, r) for a, r in zip("xyz", (8.0, 5.0, 5.0), strict=True)]
         out += [Turn("blade", s, f"slide {a}", blade, "slide", a, 40.0) for a in "xyz"]
         out += [Turn("shoulder", s, a, humerus, "about", a, 2.0) for a in "xyz"]
+        out += [Turn("shoulder", s, f"slide {a}", humerus, "slide", a, 40.0) for a in "xyz"]
         out.append(Turn("elbow", s, "flexion", index[f"forearm_{s}"], "hinge", "flexion", 1.0))
         out.append(Turn("forearm", s, "supination", index[f"radius_{s}"], "hinge", "supination", 6.0))
         out.append(Turn("wrist", s, "flexion", index[f"hand_{s}"], "hinge", "flexion", 1.0))

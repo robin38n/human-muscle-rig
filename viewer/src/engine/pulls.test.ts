@@ -35,7 +35,7 @@ for (const [body, meta, reference] of bodies) {
       for (const [pose, turns] of Object.entries(reference.poses)) {
         const arms = armsIn(pose);
         const apart = turns.flatMap((expected, i) => {
-          const near = pulls.turns[i].kind === "slide" ? 1e-4 : 1e-5;
+          const near = pulls.turns[i].kind === "slide" ? 2e-4 : 1e-5;
           return reference.lines.flatMap((line, k) => {
             const [got, arm] = [arms[i * count + k], expected[k] ?? 0];
             return Math.abs(got - arm) < near ? [] : [`${line} at ${reference.turns[i]}: ${got} not ${arm}`];

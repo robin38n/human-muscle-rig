@@ -90,6 +90,7 @@ function turnsOf(rig: Rig): Turn[] {
     put("blade", s, `scapula_${s}`, "about", xyz(["x", "y", "z"], 8, 5, 5));
     put("blade", s, `scapula_${s}`, "slide", xyz(["slide x", "slide y", "slide z"], 40, 40, 40));
     put("shoulder", s, `upper_arm_${s}`, "about", xyz(["x", "y", "z"], 2, 2, 2));
+    put("shoulder", s, `upper_arm_${s}`, "slide", xyz(["slide x", "slide y", "slide z"], 40, 40, 40));
     const hinge = (part: string, joint: string, what: string, reserve: number) =>
       put(part, s, `${joint}_${s}`, "hinge", [[what, what, reserve]]);
     hinge("elbow", "forearm", "flexion", 1);
