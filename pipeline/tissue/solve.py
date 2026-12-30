@@ -89,13 +89,23 @@ def build(name, halves=None, log=print, side=None, spec=None):
     return region.build(half, spec["soft"], spec["bones"], poses, *given, log, before, *others)
 
 
-def _stamp(own):
+def _parts(own):
     s = own.system
     shapes = [(b.name, b.V, b.F, b.cells.corners, b.cells.volume, b.nodes, b.share, b.bound) for b in s.softs]
     bones = [(b.name, b.V, b.F) for b in s.bones]
     crowded = [own.crowded] if getattr(own, "crowded", None) else []
     given = s.on.tied, s.on.reach, own.tone, s.of_soft, s.core, s.yields, *crowded
-    return kept.key(VERSION, numbers(), shapes, bones, *given)
+    return shapes, bones, *given
+
+
+def _stamp(own):
+    base = kept.key(VERSION, numbers(), *_parts(own))
+    return kept.key(base, own.start_key) if getattr(own, "start_key", "") else base
+
+
+def _layout(own):
+    s = own.system
+    return kept.key(_parts(own), s.X, s.held, own.turns)
 
 
 def _frame(own):
@@ -136,6 +146,49 @@ def _key(stamp, own, place, source):
 
 def _result_key(key, given):
     return kept.key(key, "restore contacts before settling") if key and given else key
+
+
+def _route(own, place, source):
+    return kept.key(source.id, _key("", own, place, dataclasses.replace(source, key="")))
+
+
+def save_starts(name, folder=None):
+    folder = folder or KEPT / name
+    own, found = kept_places(name, folder)
+    arrays = {}
+    for p in found.values():
+        if p.load != "reference" or not p.source or not p.reached or p.given:
+            continue
+        source = found[p.source]
+        if source.load != "reference" or not source.reached or source.given:
+            continue
+        way = _route(own, p.id, source)
+        arrays["x" + way], arrays["r" + way] = p.x, p.r
+    path = folder / "starts.npz"
+    pending = path.with_suffix(f".{os.getpid()}.tmp")
+    try:
+        with pending.open("wb") as stream:
+            np.savez(stream, layout=_layout(own), **arrays)
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
+    return len(arrays) // 2
+
+
+def _starts(own, path):
+    with np.load(path, allow_pickle=False) as arrays:
+        if str(arrays["layout"]) != _layout(own):
+            raise ValueError(f"{path}: different rest geometry, attachments or grid")
+        out = {}
+        shape = own.none().shape
+        for key in sorted(k[1:] for k in arrays.files if k.startswith("x")):
+            x, r = arrays["x" + key], arrays["r" + key]
+            if x.shape != own.system.X.shape or r.shape != shape or not np.isfinite(x).all():
+                raise ValueError(f"{path}: invalid starting positions")
+            if not ((r >= region.LEAST) & (r <= 1)).all():
+                raise ValueError(f"{path}: invalid starting lengths")
+            out[key] = x, r
+    return out
 
 
 def at_rest(own, load="reference", key=""):
@@ -257,11 +310,17 @@ ALL = tuple(kind for stage in STAGES[:3] for kind in stage)
 
 
 class _Work:
-    def __init__(self, name, sets, load, side, folder, log):
+    starts = None
+
+    def __init__(self, name, sets, load, side, folder, log, warm=False):
         self.name, self.log, self.busy = name, log, set()
         self.folder = folder or KEPT / name
         self.folder.mkdir(parents=True, exist_ok=True)
         self.own = build(name, log=log, side=side)
+        if warm:
+            self.starts = _starts(self.own, self.folder / "starts.npz")
+            self.own.start_key = kept.key(self.starts)
+            log(f"  {name}: {len(self.starts)} earlier positions available as starting points")
         self.stamp, self.path = _stamp(self.own), self.folder / "region.pkl"
         self.own.system.matrix = self.own.system._order = None
         _save(self.path, self.own, pickle.HIGHEST_PROTOCOL)
@@ -327,7 +386,12 @@ class _Work:
                     self.noted(place, held)
                     self.log(f"  {self.name} {named(place)}: kept, {'at rest' if held.reached else held.report.why}")
                     break
-                return place, source, (self.path, place, self.done[source], key)
+                job = self.path, place, self.done[source], key
+                if self.starts and place[1] == "reference" and not self.done[source].given:
+                    prior = self.starts.get(_route(self.own, place, self.done[source]))
+                    if prior is not None:
+                        job += (Place(*place, *prior, equilibrium.Report(0.0, False, "initial estimate")),)
+                return place, source, job
             else:
                 asked = [p for p in self.wanted if p not in self.done and self.tried(p) < TRIES]
                 if self.busy or not self.barred or not asked:
@@ -358,11 +422,20 @@ class _Work:
 
 
 def run(
-    names, sets=ALL, load="reference", workers=None, log=print, side=None, folder=None, threads=1, keep_regions=True
+    names,
+    sets=ALL,
+    load="reference",
+    workers=None,
+    log=print,
+    side=None,
+    folder=None,
+    threads=1,
+    keep_regions=True,
+    warm=False,
 ):
     works = []
     for name in names:
-        work = _Work(name, sets, load, side, folder, log)
+        work = _Work(name, sets, load, side, folder, log, warm)
         if not keep_regions and all(place[1] != "passive" for place in work.wanted):
             work.own = work.own.motion
             anatomy.release()

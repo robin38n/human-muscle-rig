@@ -28,7 +28,7 @@ def main():
     parser.add_argument(
         "--only",
         help="preview: comma-separated structure ids; render: shot name prefix; verify: comma-separated check filters; "
-        "tissue: some of solve, judge, fit, bench, prove (default the first three); "
+        "tissue: some of solve, judge, fit, bench, prove, seed (default the first three); "
         "record: cost, to leave the values of the checks as they are recorded",
     )
     parser.add_argument("--list", action="store_true", dest="list_checks", help="verify: list checks and cache status")
@@ -51,6 +51,7 @@ def main():
         help="the body to work on: male (default) or female, each with its own folders; all: also both, side by side",
     )
     parser.add_argument("--region", action="append", help="tissue: a region of rig/tissue.yaml (default all)")
+    parser.add_argument("--warm", action="store_true", help="tissue: start from positions saved with --only seed")
     parser.add_argument(
         "--set", help="tissue: comma-separated sets of its poses: pilot, fit, held, more, moves, activation"
     )
@@ -116,7 +117,7 @@ def main():
     if args.stage == "tissue":
         from .tissue import run
 
-        run.run(args.region, args.only, args.set, args.load, args.jobs)
+        run.run(args.region, args.only, args.set, args.load, args.jobs, warm=args.warm)
         return
     if args.stage == "record":
         from . import record

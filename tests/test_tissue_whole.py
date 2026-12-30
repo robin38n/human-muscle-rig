@@ -172,6 +172,42 @@ def test_the_fit_checks_even_a_converged_place_and_rechecks_when_it_changes(elbo
         fit.Told("elbow", half)
 
 
+def test_earlier_nodes_are_starting_points_only_for_the_same_route_and_layout(elbow, tmp_path):
+    kwargs = dict(workers=1, folder=tmp_path, log=lambda *_: None)
+    _, cold = solve.run(["elbow"], **kwargs)["elbow"]
+    assert solve.save_starts("elbow", tmp_path) == 3
+    own, places = solve.kept_places("elbow", tmp_path)
+    path = tmp_path / "starts.npz"
+    starts = solve._starts(own, path)
+    first, second = ((20.0,), "reference"), ((30.0,), "reference")
+    rest = places[places[first].source]
+    assert solve._route(own, second, rest) not in starts
+    assert solve._route(own, second, places[first]) in starts
+    own.system.X[0, 0] += 1e-8
+    with pytest.raises(ValueError, match="different rest geometry"):
+        solve._starts(own, path)
+    solve.run(["elbow"], **kwargs, keep_regions=False, warm=True)
+    other, warm = solve.kept_places("elbow", tmp_path)
+    assert cold.keys() == {key for key in warm if key[1] == "reference"}
+    for key in cold:
+        place = warm[key]
+        if place.source:
+            assert place.warm and cold[key].key != place.key and place.source == cold[key].source
+            assert not judge.passes(judge.judge(other, place))
+    with np.load(path) as old:
+        arrays = dict(old)
+    way = solve._route(other, first, rest)
+    arrays["x" + way][0, 0] = np.nan
+    np.savez(path, **arrays)
+    with pytest.raises(ValueError, match="starting positions"):
+        solve._starts(other, path)
+    arrays["x" + way].fill(0.0)
+    np.savez(path, **arrays)
+    _, fallback = solve.run(["elbow"], **kwargs, warm=True)["elbow"]
+    assert not fallback[first].warm and fallback[first].stands
+    assert np.array_equal(fallback[first].x, cold[first].x)
+
+
 def test_a_pose_must_balance_the_fibre_forces_in_the_saved_state(elbow, half, monkeypatch):
     own = solve.build("elbow", log=lambda *_: None)
     place, _ = solve.reach(own, ((20.0,), "reference"), solve.at_rest(own))

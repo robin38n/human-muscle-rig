@@ -205,8 +205,8 @@ def test_an_activation_run_only_counts_requested_targets(monkeypatch):
     del found[expected[-1]]
     seen, lines = [], []
 
-    def solved(regions, *_, keep_regions):
-        assert not keep_regions
+    def solved(regions, *_, keep_regions, warm):
+        assert not keep_regions and not warm
         seen.extend(regions)
         return {"arm": (None, found)}
 

@@ -7,14 +7,14 @@ STEPS = "solve", "judge", "fit"
 WARM = 20
 
 
-def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
+def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None, warm=False):
     log = log or (lambda *a: print(*a, flush=True))
     known = anatomy.table()["regions"]
     asked = tuple(sets.split(",")) if sets else solve.ALL
     activation = set(asked) == {"activation"}
     steps = only.split(",") if only else STEPS[:2] if activation else STEPS
     regions = regions or [n for n, spec in known.items() if not activation or spec.get("activation")]
-    if unknown := (set(regions) - set(known)) | (set(steps) - {*STEPS, "bench", "prove", "shown"}):
+    if unknown := (set(regions) - set(known)) | (set(steps) - {*STEPS, "bench", "prove", "shown", "seed"}):
         raise SystemExit(f"tissue: {', '.join(sorted(unknown))}: no region of rig/tissue.yaml and no step")
     if load is None:
         load = "reference"
@@ -32,9 +32,12 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
         targets = {n: solve.places_of(known[n], asked, load) for n in regions}
         if activation and (not targets or not all(targets.values())):
             raise SystemExit("tissue: no activation poses in one or more requested regions")
+    if "seed" in steps:
+        for name in regions:
+            log(f"{name}: saved {solve.save_starts(name)} starting points")
     if "solve" in steps:
         begin = time.perf_counter()
-        for name, (_, found) in solve.run(regions, asked, load, jobs, log, keep_regions=False).items():
+        for name, (_, found) in solve.run(regions, asked, load, jobs, log, keep_regions=False, warm=warm).items():
             reached = sum(key in found and found[key].reached for key in targets[name])
             log(f"{name}: {reached} of {len(targets[name])} places reached")
         log(f"worked out in {time.perf_counter() - begin:.0f}s")
