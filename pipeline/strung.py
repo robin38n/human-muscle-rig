@@ -1,9 +1,7 @@
 import numpy as np
-from scipy.sparse import coo_matrix, diags
-from scipy.sparse.csgraph import dijkstra
-from scipy.spatial import cKDTree
 
-from . import bodies, meshops, skin
+from . import bodies, graph, meshops, skin
+from .tree import Tree, pairs
 
 CONTACT = 0.004
 SAMPLING = 0.002
@@ -28,18 +26,17 @@ class _Sheet:
         F, part = self.of[F], np.zeros(len(self.at), int)
         part[self.of] = np.repeat(np.arange(len(parts)), [len(points) for points, _ in parts])
         edges = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)
-        beside = cKDTree(self.at).query_pairs(TOUCH, output_type="ndarray")
+        beside = pairs(self.at, TOUCH)
         edges = np.unique(np.concatenate([edges, beside[part[beside[:, 0]] != part[beside[:, 1]]]]), axis=0)
         i, j = edges[edges[:, 0] != edges[:, 1]].T
         length, n = np.linalg.norm(self.at[i] - self.at[j], axis=1), len(self.at)
-        self.ways = coo_matrix((length, (i, j)), shape=(n, n)).tocsr()
+        self.ways = graph.Rows.listed(np.r_[i, j], np.r_[j, i], np.r_[length, length], n)
         a, b = self._through(meshops.vertex_normals(self.at, F))
         i, j = np.r_[i, a], np.r_[j, b]
-        beside = coo_matrix((np.ones(2 * len(i)), (np.r_[i, j], np.r_[j, i])), shape=(n, n)).tocsr()
-        self.mean = diags(1 / np.maximum(np.asarray(beside.sum(axis=1)).ravel(), 1)) @ beside
+        self.mean = graph.Rows.summed(np.r_[i, j], np.r_[j, i], 1.0, n).over_row_sums()
 
     def _through(self, normals, most=0.03):
-        distance, near = cKDTree(self.at).query(self.at, k=min(24, len(self.at)), distance_upper_bound=most)
+        distance, near = Tree(self.at).query(self.at, k=min(24, len(self.at)), reach=most)
         there = np.isfinite(distance)
         there[there] = np.einsum("ij,ij->i", normals[np.nonzero(there)[0]], normals[near[there]]) < -0.3
         a, b = np.nonzero(there & (np.cumsum(there, axis=1) <= 2))
@@ -47,9 +44,9 @@ class _Sheet:
 
     def way(self, seeds):
         start = np.unique(self.of[seeds])
-        far = dijkstra(self.ways, directed=False, indices=start, min_only=True)
+        far = graph.spread(self.ways, start)
         if (lost := np.isinf(far)).any():
-            off, near = cKDTree(self.at[~lost]).query(self.at[lost])
+            off, near = Tree(self.at[~lost]).query(self.at[lost])
             far[lost] = far[~lost][near] + off
         return far[self.of]
 
