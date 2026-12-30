@@ -49,7 +49,10 @@ PART = _row("of", "much")
 SPOT = _row("", "least most much lift trunk")
 CELL = _row("", "", ("at", "f8", POSES), ("corner", "f4", (8, POSES)))
 PRESSES = _row(
-    "points faces point face share fields spots cells", "h spacing sink settled", ("shape", "f8", 3), ("lo", "f8", 3)
+    "points faces point face share fields spots cells until",
+    "h spacing sink settled",
+    ("shape", "f8", 3),
+    ("lo", "f8", 3),
 )
 TIE = _row("own", "length rate")
 
@@ -384,7 +387,7 @@ class InC:
     def _presses(self, fit, blocks):
         places = fit.sheet.places
         faces, much = (held[len(fit.moves) :].reshape(-1, 3) for held in (places.indices, places.data))
-        self.held, rows, moves = [], [], np.r_[fit.moves, fit.moves[faces].any(axis=1)]
+        self.held, self.untils, rows, moves = [], [], [], np.r_[fit.moves, fit.moves[faces].any(axis=1)]
         for beneath, least, most, sink, lift, shares in fit.presses:
             settled, trunk = fit.settles if fit.settles and beneath is fit.presses[0][0] else (0.0, fit.sheet.shares)
             sinks, stands = np.isfinite(least[:, 0]) & (sink > 0), fit.inner & (max(lift, settled) > 0)
@@ -394,17 +397,21 @@ class InC:
             cell = np.zeros((blocks, len(spots)), CELL)
             cell["at"] = -1
             arrays = np.flatnonzero(points), np.ascontiguousarray(faces[faced], np.int64), much[faced], beneath.fields
-            arrays = *arrays, _rows(SPOT, *(limit[spots] for limit in limits)), cell
+            until = np.empty((blocks, len(spots)))
+            arrays = *arrays, _rows(SPOT, *(limit[spots] for limit in limits)), cell, until
             self.held += arrays
+            self.untils.append(until)
             shape, grid, pointers = beneath.fields.shape[1:], beneath.grid, (array.ctypes.data for array in arrays)
             rows.append((points.sum(), faced.sum(), *pointers, grid.h, H, sink, settled, shape, grid.lo))
         return np.array(rows, PRESSES)
 
     def descend(self, w, paces, may):
-        x = np.empty((2, *self.shape))
+        x = np.zeros((2, *self.shape))
+        for until in self.untils:
+            until.fill(-np.inf)
         state = _handed(
             steps=len(paces), pace=paces, may=np.ascontiguousarray(may), w=w, first=np.zeros_like(w),
-            second=np.zeros(len(w)), pulled=np.empty_like(w), x=x[0], slope=x[1],
+            second=np.zeros(len(w)), pulled=np.empty_like(w), x=x[0], slope=x[1], gone=np.zeros(self.shape[:2]),
         )  # fmt: skip
         _descend()(ctypes.byref(self.sheet), ctypes.byref(state), min(self.size, parallel.cores()))
         return w

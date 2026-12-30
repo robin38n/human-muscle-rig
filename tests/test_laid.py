@@ -184,6 +184,14 @@ def test_the_search_in_c_finds_the_weights_of_numpy_whatever_the_cores(monkeypat
     assert moved.max() > 0.1 and ((slow[0] > 0).sum(axis=1)[~held] <= 3).all()
 
 
+@pytest.mark.parametrize("whole", [False, True])
+def test_a_field_rises_by_no_more_than_the_way_it_is_gone(whole):
+    (P, faces), M = trunk(), np.tile(np.eye(4), (2, 1, 1, 1))
+    M[1, 0, :3, :3] = [[0.6, 0, 0.8], [0, 1, 0], [-0.8, 0, 0.6]]
+    fields = laid.Beneath([(P, faces, np.ones((len(P), 1)))], M, P.min(0), P.max(0) + 0.05, 0.008, whole).fields
+    assert all(np.abs(np.diff(fields, axis=axis)).max() < laid.H * (1 + 1e-5) for axis in (1, 2, 3))
+
+
 def test_half_a_trunk_gives_the_field_of_the_whole():
     (P, faces), M = trunk(), np.eye(4)[None, None]
     P = P * [1, 1, 1.5] + [0, 0, 0.01]

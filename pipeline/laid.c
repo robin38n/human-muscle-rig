@@ -12,6 +12,7 @@
 #endif
 
 enum { POSES = 8 };
+static const double STEEPEST = 1.7320508075688772, ROUNDED = 1e-6;
 typedef double Beam[POSES];
 typedef Beam Way[3];
 
@@ -27,6 +28,7 @@ struct press {
     const float *fields;
     const struct spot *spots;
     struct cell *cells;
+    double *until;
     double h, spacing, sink, settled, shape[3], lo[3];
 };
 struct tie { int64_t own; double length, rate; };
@@ -54,9 +56,11 @@ struct state {
     const uint8_t *may;
     double *w, *first, *second, *pulled;
     Way *x, *slope;
+    double *gone;
 };
 
-static void reached(const struct laid *s, const int64_t i, const double *w, Way *x) {
+static void reached(const struct laid *s, const struct state *now, const int64_t i) {
+    const double *w = now->w + s->joints * i;
     const Beam(*to)[3] = (const Beam(*)[3])(s->places + 3 * s->blocks * s->joints * i);
     for (int64_t b = 0; b < s->blocks; b++) {
         double at[3 * POSES] = {0};
@@ -65,9 +69,15 @@ static void reached(const struct laid *s, const int64_t i, const double *w, Way 
             if (share != 0)
                 for (int r = 0; r < 3 * POSES; r++) at[r] = ADDED_AS_SCIPY_ROUNDS(at[r], row[r], share);
         }
-        Way *out = x + b * s->points + i;
-        for (int p = 0; p < POSES; p++)
-            for (int c = 0; c < 3; c++) (*out)[c][p] = at[3 * p + c];
+        Beam *out = now->x[b * s->points + i], off;
+        double far = 0;
+        for (int p = 0; p < POSES; p++) {
+            const double u = at[3 * p] - out[0][p], v = at[3 * p + 1] - out[1][p], z = at[3 * p + 2] - out[2][p];
+            off[p] = u * u + v * v + z * z;
+            for (int c = 0; c < 3; c++) out[c][p] = at[3 * p + c];
+        }
+        for (int p = 0; p < POSES; p++) far = off[p] > far ? off[p] : far;
+        now->gone[b * s->points + i] += sqrt(far);
     }
 }
 
@@ -91,8 +101,10 @@ static void sprung(const struct laid *s, const Way *x, Way *slope) {
     }
 }
 
-static int pressed(const struct press *s, const struct spot *spot, struct cell *cell, const float *fields,
-                   const int64_t last, const Beam *x, Beam *out, Beam *settled) {
+static double free_way(const double room) { return (room - ROUNDED) / STEEPEST; }
+
+static double pressed(const struct press *s, const struct spot *spot, struct cell *cell, const float *fields,
+                      const int64_t last, const Beam *x, Beam *out, Beam *settled) {
     const int64_t tall = (int64_t)s->shape[2], wide = (int64_t)s->shape[1] * tall, size = (int64_t)s->shape[0] * wide;
     const double step[3] = {(double)wide, (double)tall, 1};
     Way in;
@@ -118,8 +130,9 @@ static int pressed(const struct press *s, const struct spot *spot, struct cell *
                 }
                 cell->at[p] = at[p];
             }
-    Beam much, more, near, rise, ab, cd;
+    Beam much, more, near, rise, ab, cd, room;
     const double least = spot->least, most = spot->most, lift = spot->lift, share = spot->much, sink = s->sink;
+    const double sinks = share * sink != 0 ? 0 : INFINITY, stands = share * lift + spot->trunk * s->settled != 0 ? 0 : INFINITY;
     int any = 0;
     const float *a0 = cell->corner[0], *b0 = cell->corner[1], *c0 = cell->corner[2], *d0 = cell->corner[3];
     const float *ax = cell->corner[4], *bx = cell->corner[5], *cx = cell->corner[6], *dx = cell->corner[7];
@@ -131,8 +144,13 @@ static int pressed(const struct press *s, const struct spot *spot, struct cell *
         much[p] = share * (lift * fmax(over, 0) - sink * fmax(under, 0));
         more[p] = spot->trunk * (s->settled * fmax(over, 0));
         any |= (much[p] != 0) | (more[p] != 0);
+        room[p] = fmin(sinks - under, stands - over);
     }
-    if (!any) return 0;
+    if (!any) {
+        double least_room = room[0];
+        for (int p = 1; p < POSES; p++) least_room = fmin(least_room, room[p]);
+        return free_way(least_room);
+    }
     const double spacing = s->spacing;
     for (int p = 0; p < POSES; p++) {
         const double v = in[1][p], w = in[2][p];
@@ -144,7 +162,7 @@ static int pressed(const struct press *s, const struct spot *spot, struct cell *
     if (s->settled > 0)
         for (int p = 0; p < POSES; p++)
             settled[0][p] = cd[p] * more[p], settled[1][p] = ab[p] * more[p], settled[2][p] = rise[p] * more[p];
-    return 1;
+    return -INFINITY;
 }
 
 static void spread(const int64_t *face, const double *share, const double *restrict way, Way *sum) {
@@ -158,26 +176,31 @@ static void gather(const struct laid *s, const Way *sum, Way *slope) {
     for (int64_t n = 0; n < s->moving; n++) added(slope[s->moves[n]][0], sum[s->moves[n]][0], 1);
 }
 
-static void carried(const struct laid *s, const struct press *press, const int64_t block, const Way *x, Way *slope,
-                    Way *sum, Way *settled) {
+static void carried(const struct laid *s, const struct press *press, const int64_t block, const Way *x,
+                    const double *gone, Way *slope, Way *sum, Way *settled) {
     const int64_t each = press->points + press->faces, rest = s->poses - 1 - block * POSES;
     const int64_t last = rest < POSES - 1 ? rest : POSES - 1;
     const float *fields = press->fields + block * POSES * (int64_t)(press->shape[0] * press->shape[1] * press->shape[2]);
     struct cell *cell = press->cells + block * each;
+    double *until = press->until + block * each;
     const struct spot *spot = press->spots;
     memset(sum, 0, sizeof(Way) * (size_t)s->points);
     if (press->settled > 0) memset(settled, 0, sizeof(Way) * (size_t)s->points);
-    for (int64_t n = 0; n < press->points; n++, cell++, spot++) {
+    for (int64_t n = 0; n < press->points; n++, cell++, spot++, until++) {
         const int64_t i = press->point[n];
-        pressed(press, spot, cell, fields, last, x[i], sum[i], settled[i]);
+        if (gone[i] > *until) *until = gone[i] + pressed(press, spot, cell, fields, last, x[i], sum[i], settled[i]);
     }
-    for (int64_t n = 0; n < press->faces; n++, cell++, spot++) {
+    for (int64_t n = 0; n < press->faces; n++, cell++, spot++, until++) {
         const int64_t *face = press->face[n];
-        const double *a = x[face[0]][0], *b = x[face[1]][0], *c = x[face[2]][0], *much = press->share[n];
+        const double *much = press->share[n];
+        const double went = much[0] * gone[face[0]] + much[1] * gone[face[1]] + much[2] * gone[face[2]];
+        if (went <= *until) continue;
+        const double *a = x[face[0]][0], *b = x[face[1]][0], *c = x[face[2]][0];
         Way at, way, more;
         for (int k = 0; k < 3 * POSES; k++)
             at[0][k] = ADDED_AS_SCIPY_ROUNDS(ADDED_AS_SCIPY_ROUNDS(much[0] * a[k], b[k], much[1]), c[k], much[2]);
-        if (!pressed(press, spot, cell, fields, last, at, way, more)) continue;
+        *until = went + pressed(press, spot, cell, fields, last, at, way, more);
+        if (*until > -INFINITY) continue;
         spread(face, much, way[0], sum);
         if (press->settled > 0) spread(face, much, more[0], settled);
     }
@@ -228,11 +251,11 @@ static void tied(const struct laid *s, const int64_t b, const Way *x, Way *slope
     }
 }
 
-static void pulled(const struct laid *s, const int64_t b, const Way *x, Way *slope, Way *sum, Way *settled,
-                   Way *crossing) {
+static void pulled(const struct laid *s, const int64_t b, const Way *x, const double *gone, Way *slope, Way *sum,
+                   Way *settled, Way *crossing) {
     memset(slope, 0, sizeof(Way) * (size_t)s->points);
     sprung(s, x, slope);
-    for (int64_t q = 0; q < s->presses; q++) carried(s, s->press + q, b, x, slope, sum, settled);
+    for (int64_t q = 0; q < s->presses; q++) carried(s, s->press + q, b, x, gone, slope, sum, settled);
     tied(s, b, x, slope);
     thickened(s, x, crossing, sum);
     gather(s, sum, slope);
@@ -378,18 +401,18 @@ static void evened(const struct laid *s, const struct state *now, const int64_t 
 
 static void piece(const struct laid *s, const struct state *now, const int64_t phase, const int64_t k,
                   const struct room *room) {
-    const int64_t from = k * FEW, to = from + FEW, late = (k - s->blocks) * MANY;
+    const int64_t from = k * FEW, to = from + FEW, late = (k - s->blocks) * MANY, whole = k * s->points;
     if (phase % 2 && k < s->blocks)
-        pulled(s, k, now->x + k * s->points, now->slope + k * s->points, room->sum, room->settled, room->crossing);
+        pulled(s, k, now->x + whole, now->gone + whole, now->slope + whole, room->sum, room->settled, room->crossing);
     else if (phase % 2)
         evened(s, now, late, late + MANY);
     else if (phase)
         for (int64_t n = from; n < to && n < s->moving; n++) {
             stepped(s, now, s->moves[n], now->pace[phase / 2 - 1]);
-            reached(s, s->moves[n], now->w + s->joints * s->moves[n], now->x);
+            reached(s, now, s->moves[n]);
         }
     else
-        for (int64_t i = from; i < to && i < s->points; i++) reached(s, i, now->w + s->joints * i, now->x);
+        for (int64_t i = from; i < to && i < s->points; i++) reached(s, now, i);
 }
 
 static void *work(void *given) {
