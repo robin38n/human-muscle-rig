@@ -1,3 +1,4 @@
+import functools
 import pickle
 
 import numpy as np
@@ -278,18 +279,16 @@ def simplify(s, V, F):
     return blender_ops.decimate(V, F, target)
 
 
-_body = {}
-
-
-def _take(folder, grid, index, solid):
-    _body["it"] = Body(grid, dist=None, inside=None, index=index, solid=solid, **parallel.attach(folder))
+_attached = functools.cache(parallel.attach)
 
 
 def _meshed(item):
-    s, box = item
-    if s.layer == "bones":
+    s, *voxels = item
+    if not voxels:
         return [(p.key or s.id, *bone_mesh(s, p)) for p in s.parts]
-    return [(s.id, *simplify(s, *_surface(_body["it"], s, box)))]
+    folder, grid, index, solid, box = voxels
+    body = Body(grid, dist=None, inside=None, index=index, solid=solid, **_attached(folder))
+    return [(s.id, *simplify(s, *_surface(body, s, box)))]
 
 
 def bone_mesh(s, part):
@@ -318,27 +317,33 @@ def _build(log=print):
     from . import parting, rig
 
     structures = catalog.load()
-    body = build_body(structures, log)
-    boxes = ndimage.find_objects(body.label, max_label=len(body.index))
-    todo = [(s, boxes[body.index[s.id] - 1]) for s in structures
-            if s.id in body.index and not _has_own_mesh(s) and "full" in s.variants]  # fmt: skip
-    with parallel.shared(label=body.label, depth=body.depth) as folder, parallel.threads(1) as pool:
-        given = folder, body.grid, dict(body.index), body.solid
-        meshed = pool.submit(lambda: list(parallel.imap(_meshed, todo, _take, given)))
-        body.dist, body.depth, body.raw = None, None, {}
-        made = _made(log)
-        claim_made(body, made)
-        skeleton = rig.frame(log)
-        ends = (skeleton.positions[skeleton.index(name)] for name in ("upper_arm_r", "forearm_r"))
-        parted = parting.Parted(body, *ends)
-        meshed = {s.id: parts for (s, _), parts in zip(todo, meshed.result())}
-    meshed |= {sid: [(sid, *mesh)] for sid, mesh in made.items()}
+    shown = [s for s in structures if "full" in s.variants]
+    with parallel.Pool() as pool, parallel.threads(2 * pool.workers) as waiting:
+
+        def meshed(items):
+            return {item[0].id: waiting.submit(pool.call, _meshed, item) for item in items}
+
+        meshes = meshed((s,) for s in shown if s.layer == "bones")
+        body = build_body(structures, log)
+        boxes = dict(zip(body.index, ndimage.find_objects(body.label, max_label=len(body.index))))
+        soft = [s for s in shown if s.layer != "bones" and s.id in body.index and not _has_own_mesh(s)]
+        with parallel.shared(label=body.label, depth=body.depth) as folder:
+            own = {s.id: ({s.id: body.index[s.id]}, {k: v for k, v in body.solid.items() if k == s.id}) for s in soft}
+            meshes |= meshed((s, folder, body.grid, *own[s.id], boxes[s.id]) for s in soft)
+            body.dist, body.depth, body.raw = None, None, {}
+            made = _made(log)
+            claim_made(body, made)
+            skeleton = rig.frame(log)
+            ends = (skeleton.positions[skeleton.index(name)] for name in ("upper_arm_r", "forearm_r"))
+            parted = parting.Parted(body, *ends)
+            meshes = {sid: parts.result() for sid, parts in meshes.items()}
+    meshes |= {sid: [(sid, *mesh)] for sid, mesh in made.items()}
     out = {}
-    for s in (s for s in structures if "full" in s.variants):
+    for s in shown:
         if s.id not in body.index:
             log(f"{s.id:32s} SKIPPED (no voxels)")
             continue
-        out[s.id] = meshed[s.id]
+        out[s.id] = meshes[s.id]
         log(f"{s.id:32s} {len(out[s.id]):2d} part(s) {sum(len(F) for _, _, F in out[s.id]):6d} tris")
     save(body, parted.moved(out, log))
 
