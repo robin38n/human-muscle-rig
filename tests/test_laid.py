@@ -114,6 +114,46 @@ def test_an_end_does_not_hold_a_muscle_where_it_only_passes_over_the_bone():
     assert free[passes, 1].mean() < 0.8
 
 
+def test_a_joint_that_moves_as_another_one_hands_its_share_to_it():
+    sk, (V, F, share) = skeleton(), muscle()
+    sk.names[2], sk.parents[2], sk.axes["twin_r"] = "twin_r", 1, {}
+    W = np.stack([1 - share, share / 2, share / 2], axis=1)
+    bone = {}
+    for name, own in (("spine", share < 0.02), ("humerus", share > 0.98)):
+        bone[name] = [(name, *_fine(*box(V[own].min(axis=0) - 0.001, V[own].max(axis=0) + 0.001)))]
+    spec = {"joints": ["trunk", "arm_r"], "closed": 0.008, "trunk": True, "rounds": 1,
+            "ends": [{"bones": ["spine"], "within": 0.003, "joints": ["trunk"]},
+                     {"bones": ["humerus"], "within": 0.003, "joints": ["arm_r", "twin_r"]}]}  # fmt: skip
+    M = np.array([pose.matrices(sk, {"arm_r": {"swing": angle}}) for angle in (0, -40, 40)])
+    P, faces = trunk()
+    asked = [(V, F)], W, [(P, faces, np.tile([1.0, 0.0, 0.0], (len(P), 1)))], bone, M
+    assert laid.weights(sk, spec, *asked)[:, 2].max() > 0.1
+    out = laid.weights(sk, spec | {"instead": {"twin_r": "arm_r"}}, *asked)
+    assert not out[:, 2].any() and np.allclose(out.sum(axis=1), 1, atol=1e-6)
+    assert np.allclose(out[share > 0.98], [0, 1, 0]) and np.allclose(W[share > 0.98], [0, 0.5, 0.5])
+
+
+def test_a_sheet_is_held_to_its_neighbour_as_firmly_as_it_is_told():
+    sk, (V, F, share) = skeleton(), muscle()
+    W = np.stack([1 - share, share, 0 * share], axis=1)
+    bone = {}
+    for name, own in (("spine", share < 0.02), ("humerus", share > 0.98)):
+        bone[name] = [(name, *_fine(*box(V[own].min(axis=0) - 0.001, V[own].max(axis=0) + 0.001)))]
+    spec = {"joints": ["trunk", "arm_r"], "closed": 0.008, "trunk": True,
+            "ends": [{"bones": ["spine"], "within": 0.003, "joints": ["trunk"]},
+                     {"bones": ["humerus"], "within": 0.003, "joints": ["arm_r"]}]}  # fmt: skip
+    M = np.array([pose.matrices(sk, {"arm_r": {"swing": angle}}) for angle in (0, -40, 40)])
+    P, faces = trunk()
+    still = lambda points: np.tile([1.0, 0.0, 0.0], (len(points), 1))  # noqa: E731
+    middle = np.abs(share - 0.5) < 0.05
+    beside = [(V[middle], F, still(V[middle]))]
+    loose, firm = (
+        laid.weights(sk, spec | more, [(V, F)], W, [(P, faces, still(P))], bone, M, beside=beside)
+        for more in ({"pull": 0.01}, {"pull": 10})
+    )
+    assert firm[middle, 1].mean() < 0.1 * loose[middle, 1].mean()
+
+
 def test_a_sheet_that_goes_round_a_joint_begins_turned_along_with_it():
     V, _, share = muscle()
     W = np.stack([1 - share, share, 0 * share], axis=1)

@@ -575,6 +575,11 @@ def riding(skeleton, spec, parts, W, under, over, matrices, lifts, lifted):
 def weights(skeleton, spec, parts, W, under, bones, matrices, beside=(), over=(), follows=()):
     sheet = Sheet(parts, even=spec.get("even"))
     index = lambda names: [skeleton.index(skeleton.joints(name)[0]) for name in names]  # noqa: E731
+    if instead := spec.get("instead"):
+        W = W.copy()
+        for gone, to in zip(index(instead), index(instead.values())):
+            W[:, to] += W[:, gone]
+            W[:, gone] = 0
     joints = index(spec["joints"])
     if "stay" not in spec:
         joints += [int(j) for j in np.flatnonzero(W.max(axis=0) > 1e-3) if j not in joints]
@@ -605,7 +610,7 @@ def weights(skeleton, spec, parts, W, under, bones, matrices, beside=(), over=()
     upon = Beneath(over, matrices, lo, hi, spec["closed"], spec.get("trunk", False)) if over else None
     given = W
     costs = {"contact": CONTACT, "volume": VOLUME, "fair": FAIR}
-    costs |= {name: spec[name] for name in (*costs, "stands", "settled", "stay") if name in spec}
+    costs |= {name: spec[name] for name in (*costs, "stands", "settled", "stay", "pull") if name in spec}
     near = None
     if beside:
         P, by = np.concatenate([V for V, *_ in beside]), np.concatenate([own for *_, own in beside])
