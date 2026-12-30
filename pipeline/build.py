@@ -135,23 +135,24 @@ def _as_from_a_worker(value):
 
 
 def _store_clips():
-    rigged, motion = _examples()
-
-    def ported():
-        ports.write(BUILD / "ports.json", rigged, motion, pack.figure(rigged, plain.build(lambda line: None)))
-
-    with parallel.threads(1) as pool:
-        written = pool.submit(ported)
-        clips = list(parallel.imap(_example_clip, motion.clips))
-        written.result()
-    clips = [_as_from_a_worker(clip) for clip in clips]
+    clips = [_as_from_a_worker(clip) for clip in parallel.imap(_example_clip, _examples()[1].clips)]
     (BUILD / "clips.pkl").write_bytes(pickle.dumps(clips, protocol=pickle.HIGHEST_PROTOCOL))
 
 
 def example_clips(log=print):
     stored = BUILD / "clips.pkl"
-    kept.apart("clips", "build._store_clips", [stored, BUILD / "ports.json"], log)
+    kept.apart("clips", "build._store_clips", [stored], log)
     return pickle.loads(stored.read_bytes())
+
+
+def _store_ports():
+    rigged, motion = _examples()
+    ports.write(BUILD / "ports.json", rigged, motion, pack.figure(rigged, plain.build(lambda line: None)))
+
+
+def _ported(log):
+    kept.apart("ports", "build._store_ports", [BUILD / "ports.json"], log)
+    return (BUILD / "ports.json").read_bytes()
 
 
 def _gltf_transform():
@@ -271,15 +272,19 @@ class Release:
 
 
 def _store_patched():
+    entries, lattice = patches.load(), patches.Lattice.load()
+
+    def lighter():
+        light = lite.build(print)
+        return light, patches.apply(light, "lite", entries, lattice)
+
     with parallel.threads(2) as pool:
-        light, around, full = pool.submit(lite.build, print), pool.submit(patches.exterior, print), model.build(print)
+        light, around, full = pool.submit(lighter), pool.submit(patches.exterior, print), model.build(print)
         with timing.step("patches"):
             around.result()
-            entries, lattice = patches.load(), patches.Lattice.load()
             source = (model.build(print, BODIES[0]), patches.Lattice.load(BODIES[0])) if CARRIED else None
             found = {"full": patches.apply(full, "full", entries, lattice, like=source)}
-            light = light.result()
-            found["lite"] = patches.apply(light, "lite", entries, lattice)
+            light, found["lite"] = light.result()
     (BUILD / "patched.pkl").write_bytes(pickle.dumps((full, light, found), protocol=pickle.HIGHEST_PROTOCOL))
 
 
@@ -401,8 +406,8 @@ def run(release=None, log=print):
                     meta,
                 )
 
-    with ThreadPoolExecutor(max_workers=1, initializer=trace.heirs()) as one_usd_thread:
-        usd_future = one_usd_thread.submit(_export_usd_on_one_thread)
+    with ThreadPoolExecutor(1, initializer=trace.heirs()) as one_usd_thread, parallel.threads(1) as beside:
+        usd_future, ported = one_usd_thread.submit(_export_usd_on_one_thread), beside.submit(_ported, log)
         with timing.step("build: GLB"):
             made = [
                 (files, _cached_file(files["glb"], partial(export_glb.write, m=own, clips=played, info=meta), *given))
@@ -451,7 +456,7 @@ def run(release=None, log=print):
         for clip in data["clips"]:
             shown["clips"][clip["name"]] |= effort.example(clip)
         _write_if_changed(DIST / meta["files"]["motion"], examples.dumps(shown))
-        _write_if_changed(DIST / meta["files"]["ports"], (BUILD / "ports.json").read_bytes())
+        _write_if_changed(DIST / meta["files"]["ports"], ported.result())
     _forget_others(expected)
     with trace.aside():
         write_record_and_sums()

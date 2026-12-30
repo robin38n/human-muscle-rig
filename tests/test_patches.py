@@ -5,7 +5,7 @@ import pickle
 import numpy as np
 import pytest
 
-from pipeline import catalog, meshops, model, patches, voxel
+from pipeline import catalog, meshops, model, native, patches, voxel
 from pipeline.checks import regions
 from pipeline.paths import BUILD
 from tests.shapes import chain_skeleton
@@ -207,6 +207,19 @@ def test_the_full_model_counts_only_faces_on_the_outside_of_the_solid(exact):
         area = 0.5 * np.linalg.norm(np.cross(V[:, 1] - V[:, 0], V[:, 2] - V[:, 0]), axis=1).sum()
         assert 0.9 * 32 * 25e-6 < area <= 32 * 25e-6 + 1e-9
         assert np.allclose(V[..., 2], 0.02)
+
+
+@pytest.mark.skipif(patches._beside() is None, reason="needs a C compiler")
+def test_what_lies_beside_the_free_space_is_found_in_c_as_by_numpy(monkeypatch):
+    rng = np.random.default_rng(0)
+    free = rng.random((14, 20, 9)) < 0.01
+    lattice = patches.Lattice(voxel.Grid((-12, -8, -4), free.shape, 0.002), free, free, [])
+    points = rng.uniform((-0.03, -0.02, -0.012), (0.03, 0.03, 0.014), (12_000, 3))
+    points[:40] = np.round(points[:40] / 0.002) * 0.002
+    fast, none = patches._near(lattice, free, points), patches._near(lattice, free, points[:0])
+    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    assert np.array_equal(fast, patches._near(lattice, free, points)) and 0.05 < fast.mean() < 0.95
+    assert len(none) == len(patches._near(lattice, free, points[:0])) == 0
 
 
 def test_the_free_space_of_a_saved_lattice_is_kept_as_it_was_found(monkeypatch, tmp_path):
