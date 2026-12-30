@@ -234,7 +234,7 @@ class Fit:
             off = over(still, rest)[0][:, 0]
             least = np.where(self.inner, -np.inf, np.minimum(OUTSIDE[0] * off, OUTSIDE[1]))
             self.presses.append((over, least[:, None], none, contact[0], 0.0, sheet.shares))
-        self.in_c = InC(self) if _descend() else None
+        self.in_c = InC(self) if _crew() else None
         if self.in_c is None:
             self.reach, last = _chained(self.places), 3 * self.poses - 2 + self.poses % 2
             self.lanes = [slice(lane, last, 2) for lane in range(2)]
@@ -343,8 +343,11 @@ def _chained(blocks):
     return sparse.csr_matrix(held, shape=(many * rows, many * columns))
 
 
-def _descend():
-    return native.compiled("laid", "descend", ctypes.c_void_p, ctypes.c_void_p, native.WHOLE)
+def _crew():
+    takes = {"crewed": (ctypes.c_void_p, ctypes.c_void_p, native.WHOLES), "work": (ctypes.c_void_p,)}
+    takes["dismissed"] = takes["work"]
+    found = [native.compiled("laid", name, *kinds) for name, kinds in takes.items()]
+    return found if all(found) else None
 
 
 class InC:
@@ -413,7 +416,12 @@ class InC:
             steps=len(paces), pace=paces, may=np.ascontiguousarray(may), w=w, first=np.zeros_like(w),
             second=np.zeros(len(w)), pulled=np.empty_like(w), x=x[0], slope=x[1], gone=np.zeros(self.shape[:2]),
         )  # fmt: skip
-        _descend()(ctypes.byref(self.sheet), ctypes.byref(state), min(self.size, parallel.cores()))
+        (crewed, work, dismissed), at = _crew(), np.zeros(1, np.int64)
+        crewed(ctypes.byref(self.sheet), ctypes.byref(state), at)
+        if not at[0]:
+            raise MemoryError("no room for the threads of the search")
+        parallel.tmap(lambda _: work(int(at[0])), range(min(self.size, parallel.cores())))
+        dismissed(int(at[0]))
         return w
 
 

@@ -110,6 +110,15 @@ def imap(fn, items, setup=None, args=()):
 _thread = threading.local()
 
 
+class _Helpers(ThreadPoolExecutor):
+    def submit(self, work, /, *given, **named):
+        return super().submit(cost.helping(work), *given, **named)
+
+
+def beside(count):
+    return _Helpers(count, initializer=trace.heirs())
+
+
 def threads(count=None):
     count_as_this = trace.heirs()
 
@@ -117,7 +126,7 @@ def threads(count=None):
         _thread.busy = True
         count_as_this()
 
-    return ThreadPoolExecutor(count or jobs(), initializer=begin)
+    return _Helpers(count or jobs(), initializer=begin)
 
 
 def cores():

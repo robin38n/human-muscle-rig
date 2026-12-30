@@ -6,12 +6,21 @@ import pytest
 
 from pipeline import cost, kept, parallel, record
 
-counted = pytest.mark.skipif(sys.platform != "darwin", reason="only macOS counts the instructions of a process")
+counted = pytest.mark.skipif(sys.platform != "darwin", reason="only macOS counts the instructions of a thread")
 
 
 def _busy(count=300_000):
     cost.units(count)
     return sum(range(count))
+
+
+def _adds(count):
+    return sum(range(count))
+
+
+def _broken(count):
+    cost.units(1)
+    raise ValueError("broken")
 
 
 @counted
@@ -33,20 +42,32 @@ def test_what_an_inner_part_spent_is_told_once():
     assert inner.spent[1] == 4 and outer.spent[1] == 3
 
 
-def test_parts_that_run_at_the_same_time_leave_their_cost_to_what_runs_around_them():
+def test_parts_that_run_at_the_same_time_are_each_told_their_own_cost():
     begun = threading.Barrier(2, timeout=20)
 
-    def part():
+    def part(count):
         with cost.spending() as spending:
             begun.wait()
-            cost.units(5)
+            _busy(count)
             begun.wait()
         return spending.spent
 
     cost.handed()
     with parallel.threads(2) as pool:
-        assert [run.result() for run in [pool.submit(part) for _ in range(2)]] == [None, None]
-    assert cost.handed()[1] == 10
+        (little, few), (much, many) = pool.map(part, (100_000, 900_000))
+    assert (few, many) == (100_000, 900_000) and (much > 5 * little or sys.platform != "darwin")
+    assert cost.handed()[1] == 0
+
+
+@pytest.mark.parametrize("cores", ["1", "3"])
+def test_what_helping_threads_spend_counts_for_who_asked_them(monkeypatch, cores):
+    monkeypatch.setenv("PIPELINE_JOBS", cores)
+    with cost.spending() as spending:
+        assert len(parallel.tmap(_busy, [200_000] * 6)) == 6
+        with pytest.raises(ValueError, match="broken"):
+            parallel.tmap(_broken, [1, 2, 3])
+    instructions, units = spending.spent
+    assert 1_200_000 < units <= 1_200_003 and (instructions > 1e7 or sys.platform != "darwin")
 
 
 def test_a_process_beside_this_one_hands_its_cost_over():
@@ -64,7 +85,18 @@ def test_a_kept_result_holds_what_making_it_took(monkeypatch, tmp_path):
     kept.each("squares", lambda items: [x * x for x in items], [1, 2, 3])
     kept.each("squares", lambda items: [x * x for x in items], [1, 2, 3, 4])
     rows = {name: held["spent"] for name, _, held in kept.each_of()}
-    assert {name: units for name, (_, units) in rows.items()} == {"sum": 7, "squares": 1}
+    assert {name: units for name, (_, units) in rows.items()} == {"sum": 7, "squares": 4}
+
+
+def test_parts_made_one_after_the_other_cost_what_they_do_at_once(monkeypatch, tmp_path):
+    monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
+    for items in ([1, 2], [1, 2, 3, 4], [3, 4, 5]):
+        kept.each("sums", lambda items: [_adds(300_000) for _ in items], items, prune=True)
+    kept.each("at once", lambda items: [_adds(300_000) for _ in items], [3, 4, 5])
+    costs = record.costs()
+    assert costs["sums"]["units"] == costs["at once"]["units"] == 3
+    if sys.platform == "darwin":
+        assert 0.8 < costs["sums"]["instructions"] / costs["at once"]["instructions"] < 1.25
 
 
 ROW = {"instructions": 4e10, "units": 100, "reads": ["rig/joints.yaml"]}
@@ -79,6 +111,7 @@ ROW = {"instructions": 4e10, "units": 100, "reads": ["rig/joints.yaml"]}
         ({"instructions": 5e10}, ["model: 1.25 times the instructions for the same work"]),
         ({"instructions": 8e10, "units": 200}, ["model: 2.00 times the work recorded"]),
         ({"instructions": 3e10, "units": 40}, []),
+        ({"instructions": 0, "units": 0}, ["model: stands without what it cost"]),
         ({"reads": ["rig/joints.yaml", "rig/shots.yaml"]}, ["model: a change of rig/shots.yaml makes it anew now"]),
     ],
 )
@@ -91,7 +124,7 @@ def test_instructions_are_compared_only_when_the_tools_are_those_of_the_record()
 
 
 def test_a_costly_stage_that_nobody_recorded_is_told_and_a_cheap_one_is_not():
-    now = {"new": ROW, "small": ROW | {"instructions": 1e9}}
+    now = {"new": ROW, "small": ROW | {"instructions": 1e9}, "on the limit": ROW | {"instructions": 1.1e10}}
     assert record.dearer(now, {}, True) == ["new: 40 billion instructions, not recorded"]
 
 

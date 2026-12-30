@@ -416,8 +416,18 @@ static void piece(const struct laid *s, const struct state *now, const int64_t p
         for (int64_t i = from; i < to && i < s->points; i++) reached(s, now, i);
 }
 
-static void *work(void *given) {
-    struct crew *crew = given;
+void crewed(const struct laid *sheet, const struct state *now, int64_t *at) {
+    struct crew *crew = malloc(sizeof *crew);
+    if (crew) *crew = (struct crew){sheet, now, PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0, 0};
+    *at = (int64_t)crew;
+}
+
+void dismissed(struct crew *crew) {
+    pthread_mutex_destroy(&crew->lock), pthread_cond_destroy(&crew->next);
+    free(crew);
+}
+
+void work(struct crew *crew) {
     const struct laid *s = crew->sheet;
     const size_t each = sizeof(Way) * (size_t)s->points;
     const struct room room = {malloc(each), malloc(each), malloc(sizeof(Way) * (size_t)s->crossed)};
@@ -441,16 +451,6 @@ static void *work(void *given) {
     }
     pthread_mutex_unlock(&crew->lock);
     free(room.sum), free(room.settled), free(room.crossing);
-    return NULL;
-}
-
-void descend(const struct laid *sheet, const struct state *now, int64_t size) {
-    struct crew crew = {sheet, now, PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0, 0};
-    pthread_t others[size];
-    int64_t more = 0;
-    while (more < size - 1 && !pthread_create(others + more, NULL, work, &crew)) more++;
-    work(&crew);
-    while (more) pthread_join(others[--more], NULL);
 }
 
 void posed(int64_t points, const int32_t *first, const int32_t *column, const double *value, const double *V,

@@ -1,7 +1,6 @@
 import re
 import threading
 from collections.abc import Callable, Collection
-from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property, partial
 from typing import NamedTuple, Protocol
 
@@ -323,8 +322,8 @@ def _all_found(source, checks, waits, again):
     spread = {check.name for check in checks if again} - OF_THE_SAME_RAYS
     with (
         parallel.Pool(_begin, (again,)) as pool,
-        ThreadPoolExecutor(1, initializer=trace.heirs()) as one,
-        ThreadPoolExecutor(len(spread) or 1, initializer=trace.heirs()) as many,
+        parallel.beside(1) as one,
+        parallel.beside(len(spread) or 1) as many,
     ):
         yield from [many.submit(apart, c) if c.name in spread else one.submit(here, c) for c in checks]
 

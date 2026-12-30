@@ -5,7 +5,6 @@ import subprocess
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 
 HELD = "PIPELINE_HELD"
@@ -213,7 +212,7 @@ def _run(args):
 
 
 def _all(args, used):
-    from . import geometry, kept, render, runtime, stages, timing, trace
+    from . import geometry, kept, parallel, render, runtime, stages, timing, trace
     from .paths import CARRIED
 
     timing.timed("geometry", geometry.run)
@@ -242,7 +241,7 @@ def _all(args, used):
         logged.append(line)
         print(line)
 
-    with ThreadPoolExecutor(5, initializer=trace.heirs()) as pool:
+    with parallel.beside(5) as pool:
         exporting = None if stands else pool.submit(timing.timed, "build", stages.build)
 
         def exported():

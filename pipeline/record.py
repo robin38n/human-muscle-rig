@@ -23,7 +23,7 @@ NOISE = {
 }  # fmt: skip
 DIGITS = 6
 DATA = ("catalog", "motion", "rig", "schema")
-WORTH_A_ROW = 1e10
+WORTH_A_ROW, CLEARLY = 1e10, 1.5
 DEARER, UNSTEADY = 0.15, 0.05
 
 
@@ -65,9 +65,9 @@ def tools():
 def costs(body=BODY):
     found = {}
     for name, why, held in kept.each_of(body):
-        if not why and held.get("spent"):
+        if not why:
             reads = [file for file in held["used"]["files"] if file.split("/")[0] in DATA]
-            found[name] = dict(zip(("instructions", "units"), held["spent"])) | {"reads": reads}
+            found[name] = dict(zip(("instructions", "units"), held.get("spent") or (0, 0))) | {"reads": reads}
     return found
 
 
@@ -83,9 +83,11 @@ def dearer(now, recorded, same_tools):
     lines = []
     for name, row in now.items():
         if (was := recorded.get(name)) is None:
-            if row["instructions"] >= WORTH_A_ROW:
+            if row["instructions"] >= CLEARLY * WORTH_A_ROW:
                 lines.append(f"{name}: {row['instructions'] / 1e9:.0f} billion instructions, not recorded")
             continue
+        if same_tools and not row["instructions"]:
+            lines.append(f"{name}: stands without what it cost")
         if more := sorted(set(row["reads"]) - set(was["reads"])):
             lines.append(f"{name}: a change of {', '.join(more)} makes it anew now")
         if row["units"] > (1 + DEARER) * was["units"]:

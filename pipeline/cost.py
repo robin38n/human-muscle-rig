@@ -1,36 +1,35 @@
 import ctypes
-import os
 import sys
 import threading
 
-RUSAGE_INFO, INSTRUCTIONS = 4, 31
+INSTRUCTIONS_THEN_CYCLES = 1
 
+_counts = getattr(ctypes.CDLL(None), "thread_selfcounts", None) if sys.platform == "darwin" else None
 _lock = threading.Lock()
-_open = []
-_more = [0, 0]
+_mine = threading.local()
 
 
 def _own():
-    if sys.platform != "darwin":
-        return 0
-    held = (ctypes.c_uint64 * 64)()
-    ctypes.CDLL(None).proc_pid_rusage(os.getpid(), RUSAGE_INFO, held)
-    return held[INSTRUCTIONS]
+    held = (ctypes.c_uint64 * 2)()
+    if _counts:
+        _counts(INSTRUCTIONS_THEN_CYCLES, held, ctypes.sizeof(held))
+    return held[0]
 
 
-def _untold():
-    return _own() + _more[0], _more[1]
+def _account():
+    if not hasattr(_mine, "accounts"):
+        _mine.accounts, _mine.settled = [[0, 0]], 0
+    now, account = _own(), _mine.accounts[-1]
+    add((now - _mine.settled, 0), account)
+    _mine.settled = now
+    return account
 
 
-def _tell(spent):
-    _more[0] -= spent[0]
-    _more[1] -= spent[1]
-
-
-def add(spent):
+def add(spent, account=None):
+    account = _account() if account is None else account
     with _lock:
-        _more[0] += spent[0]
-        _more[1] += spent[1]
+        account[0] += spent[0]
+        account[1] += spent[1]
 
 
 def units(count):
@@ -38,26 +37,38 @@ def units(count):
 
 
 def handed():
+    account = _account()
     with _lock:
-        spent = _untold()
-        _tell(spent)
+        spent = tuple(account)
+        account[:] = 0, 0
     return spent
+
+
+def on_average(count, *spent):
+    instructions, units = map(sum, zip(*filter(None, spent)))
+    return instructions * count // max(units, 1), count
 
 
 class spending:
     def __enter__(self):
-        self.thread, self.spent = threading.get_ident(), None
-        with _lock:
-            beside = [other for other in _open if other.thread != self.thread]
-            for one in (self, *beside):
-                one.alone = not beside
-            _open.append(self)
-            self.before = _untold()
+        _account()
+        _mine.accounts.append([0, 0])
         return self
 
     def __exit__(self, *_):
-        with _lock:
-            _open.remove(self)
-            if self.alone:
-                self.spent = tuple(now - before for now, before in zip(_untold(), self.before))
-                _tell(self.spent)
+        self.spent = tuple(_account())
+        _mine.accounts.pop()
+
+
+def helping(work):
+    asked = _account()
+
+    def helped(*given, **named):
+        own = spending()
+        try:
+            with own:
+                return work(*given, **named)
+        finally:
+            add(own.spent, asked)
+
+    return helped

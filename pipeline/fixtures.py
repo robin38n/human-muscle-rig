@@ -1,10 +1,9 @@
 import json
 import math
-from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from . import anchors, catalog, metadata, parallel, placing, pose, stretch, tables, trace
+from . import anchors, catalog, metadata, parallel, placing, pose, stretch, tables
 from .paths import BUILD, RIG
 
 VERTICES_PER_LAYER = 400
@@ -288,7 +287,7 @@ def write(release, motion=None, attachments=None):
         data = reference(release.written(variant), release.clips)
         reference_path(variant).write_text(json.dumps(data), encoding="utf-8")
 
-    with ThreadPoolExecutor(max_workers=2, initializer=trace.heirs()) as pool:
+    with parallel.beside(2) as pool:
         refs = [pool.submit(write_ref, variant) for variant in ("full", "face", "complete")]
         shot_data = shots(release, motion=motion, attachments=attachments)
         with open(out / "shots.json", "w", encoding="utf-8") as f:

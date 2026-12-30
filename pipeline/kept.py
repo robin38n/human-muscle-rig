@@ -203,8 +203,9 @@ def each(name, measure, items, *given, prune=False, body=BODY):
         with trace.recording(callers=0) as used, cost.spending() as spending:
             known.update(zip(todo, measure(list(todo.values()))))
             cost.units(len(todo))
-        stored = {k: known[k] for k in keys} if prune else known
-        _keep(stamp, used, hashed, (), stored, None if why else held["used"], spending.spent)
+        stored, before = {k: known[k] for k in keys} if prune else known, {} if why else held
+        spent = cost.on_average(len(stored), spending.spent, before.get("spent"))
+        _keep(stamp, used, hashed, (), stored, before.get("used"), spent)
     return [known[k] for k in keys]
 
 

@@ -5,7 +5,6 @@ import os
 import pickle
 import re
 import subprocess
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -406,8 +405,8 @@ def run(release=None, log=print):
                     meta,
                 )
 
-    with ThreadPoolExecutor(1, initializer=trace.heirs()) as one_usd_thread, parallel.threads(1) as beside:
-        usd_future, ported = one_usd_thread.submit(_export_usd_on_one_thread), beside.submit(_ported, log)
+    with parallel.beside(1) as one_usd_thread, parallel.beside(1) as waiting:
+        usd_future, ported = one_usd_thread.submit(_export_usd_on_one_thread), waiting.submit(_ported, log)
         with timing.step("build: GLB"):
             made = [
                 (files, _cached_file(files["glb"], partial(export_glb.write, m=own, clips=played, info=meta), *given))
