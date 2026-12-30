@@ -3,10 +3,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from scipy import ndimage, sparse
-from scipy.sparse.linalg import cg
 from scipy.spatial import cKDTree
 
-from . import kept, lattice, meshops, parallel, rig
+from . import conjugate, kept, lattice, meshops, parallel, rig
 from .paths import BODY, BUILD, build_of
 
 FACTOR = 3
@@ -95,11 +94,11 @@ def _system(rows, cols, diagonal):
     own = np.arange(n)
     entries = np.concatenate([-np.ones(len(rows)), diagonal])
     matrix = sparse.csr_matrix((entries, (np.concatenate([rows, own]), np.concatenate([cols, own]))), shape=(n, n))
-    return matrix, sparse.diags(1.0 / np.maximum(diagonal, 1))
+    return conjugate.System(matrix, 1.0 / np.maximum(diagonal, 1))
 
 
 def _solve(system, b, name):
-    x, info = cg(system[0], b, M=system[1], rtol=1e-5, maxiter=5000)
+    x, info = system.solve(b, rtol=1e-5, maxiter=5000)
     if info != 0:
         raise RuntimeError(f"weight solve for {name} did not converge ({info})")
     return x

@@ -3,9 +3,8 @@ import functools
 import numpy as np
 from scipy import ndimage, sparse
 from scipy.interpolate import PchipInterpolator, RBFInterpolator
-from scipy.sparse.linalg import cg
 
-from . import bodies, bp3d, catalog, geometry, lattice, meshops, parallel, rig, skin, voxel
+from . import bodies, bp3d, catalog, conjugate, geometry, lattice, meshops, parallel, rig, skin, voxel
 from .lattice import Body, H
 from .paths import BODIES, BUILD, build_of
 
@@ -349,8 +348,11 @@ class Tissue:
         lonely = diagonal == 0
         self.diagonal = np.where(lonely, 1.0, diagonal)
         self.lonely = lonely
-        self.matrix = [links + sparse.csr_matrix((self.diagonal + (2 * self.wall if k == 0 else 0), (own, own)))
-                       for k in range(3)]  # fmt: skip
+        across, along = (
+            conjugate.System(links + sparse.csr_matrix((diagonal, (own, own))), 1.0 / diagonal)
+            for diagonal in (self.diagonal + 2 * self.wall, self.diagonal)
+        )
+        self.systems = across, along, along
         log(f"tissue: {n / 1e3:.0f}k cells, {int(self.bone.sum()) / 1e3:.0f}k of bone, {int(lonely.sum())} cut off")
 
     def asked(self, thin):
@@ -383,8 +385,7 @@ class Tissue:
         out = np.empty_like(right)
 
         def solve_axis(k):
-            condition = sparse.diags(1.0 / self.matrix[k].diagonal())
-            sol, failed = cg(self.matrix[k], right[:, k], x0=start[:, k], rtol=1e-6, maxiter=4000, M=condition)
+            sol, failed = self.systems[k].solve(right[:, k], start[:, k], rtol=1e-6, maxiter=4000)
             if failed:
                 raise RuntimeError("the tissue's map did not settle")
             return sol
