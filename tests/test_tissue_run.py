@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pipeline.tissue import anatomy, equilibrium, judge, prove, run, solve
+from pipeline.tissue import anatomy, equilibrium, fit, judge, prove, run, solve
 
 
 def test_a_missing_reference_fails_after_all_proofs_have_been_written(tmp_path, monkeypatch):
@@ -35,7 +35,7 @@ def test_the_judgement_cannot_be_empty_or_fail_silently(monkeypatch, rows):
 
     def table(name, *_):
         seen.append(name)
-        return [{"angles": (i,), "load": "reference", "fail": r} for i, r in enumerate(regions[name], 1)]
+        return [{"angles": (i,), "load": "reference", "fail": r} for i, r in enumerate(regions[name], 1)], []
 
     monkeypatch.setattr(judge, "table", table)
     monkeypatch.setattr(judge, "passes", lambda row: row["fail"])
@@ -48,7 +48,7 @@ def test_the_judgement_cannot_be_empty_or_fail_silently(monkeypatch, rows):
 def test_a_partial_judgement_needs_the_requested_positions_and_load(monkeypatch):
     spec = {"turns": ["x"], "fit": [[1]], "held": [[2]], "pilot": [[1]], "activation": [0.5]}
     monkeypatch.setattr(anatomy, "table", lambda: {"regions": {"arm": spec}})
-    monkeypatch.setattr(judge, "table", lambda *_: [{"angles": (1,), "load": "reference"}])
+    monkeypatch.setattr(judge, "table", lambda *_: ([{"angles": (1,), "load": "reference"}], []))
     monkeypatch.setattr(judge, "passes", lambda _: [])
     run.run(["arm"], "judge", "fit")
     for sets, load in ((None, None), ("held", None), ("fit", "passive"), ("activation", None)):
@@ -56,6 +56,32 @@ def test_a_partial_judgement_needs_the_requested_positions_and_load(monkeypatch)
             run.run(["arm"], "judge", sets, load)
     with pytest.raises(SystemExit, match="unknown pose sets"):
         run.run(["arm"], "judge", "typo")
+
+
+@pytest.mark.parametrize("muscle", ["gastrocnemius_medial", "gastrocnemius_lateral", "soleus"])
+def test_each_calf_muscle_needs_99_percent_of_its_fibres_before_fitting(tmp_path, monkeypatch, muscle):
+    spec = {"turns": ["x"], "fit": [[1]]}
+    monkeypatch.setattr(anatomy, "table", lambda: {"regions": {"leg": spec}})
+    folder = tmp_path / "tissue" / "leg"
+    folder.mkdir(parents=True)
+    monkeypatch.setattr(judge, "BUILD", tmp_path)
+    ways = {muscle: 396 / 400, "sartorius": 0.97}
+    own = SimpleNamespace(names=list(ways), system=None)
+    place = solve.Place((1,), "reference", None, None, equilibrium.Report(1, True), source=((0,), "reference"))
+    monkeypatch.setattr(solve, "kept_places", lambda _: (own, {place.id: place}))
+    monkeypatch.setattr(judge, "arrive", lambda _, m: ways[m])
+    monkeypatch.setattr(judge, "review", lambda *_: {"angles": place.angles, "load": place.load})
+    monkeypatch.setattr(judge, "describe", lambda *_: "")
+    monkeypatch.setattr(judge, "passes", lambda _: [])
+    monkeypatch.setattr(fit, "_check_region", lambda *_: None)
+    run.run(["leg"], "judge")
+    for ways[muscle] in (395 / 400, np.nan):
+        with pytest.raises(SystemExit, match=f"leg fibres in {muscle}"):
+            run.run(["leg"], "judge")
+        report = json.loads((folder / "judged.json").read_text())
+        assert report["failed fibres"] == [muscle] and len(report["places"]) == 1
+        with pytest.raises(ValueError, match=f"cannot fit leg: .*{muscle}"):
+            fit.Told("leg", SimpleNamespace(skeleton=None))
 
 
 @pytest.mark.parametrize("failure", ["reference", "cold", "warm run 2", "restarted from rest"])

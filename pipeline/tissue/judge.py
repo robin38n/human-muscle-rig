@@ -12,6 +12,7 @@ VOLUME = 0.02
 ELEMENT = 0.08
 SLIP = 0.0002
 ARRIVE = 0.99
+CALF = ("gastrocnemius_medial", "gastrocnemius_lateral", "soleus")
 SECTIONS = 0.1, 0.3, 0.5, 0.7, 0.9
 
 
@@ -180,6 +181,10 @@ def arrive(own, muscle, count=400):
     return float(np.mean(fibres.arrivals(copy.copy(box), way, begin)))
 
 
+def short_of_end(ways):
+    return [m for m in CALF if m in ways and not ARRIVE <= ways[m] <= 1]
+
+
 def _failure(row, fails):
     detail = [", ".join(fails)]
     if row["why"]:
@@ -238,7 +243,7 @@ def _record(value):
 def table(name, log=print, checked=None, expected=None, activation=False):
     own, found = solve.kept_places(name)
     ways, rows = {muscle: arrive(own, muscle) for muscle in own.names}, []
-    lost = [f"{muscle} {share * 100:.1f} %" for muscle, share in ways.items() if share < ARRIVE]
+    lost = [f"{muscle} {share:.2%}" for muscle, share in ways.items() if not ARRIVE <= share <= 1]
     log(f"  {name}: at least {ARRIVE * 100:.0f} % of the fibres get to the other end in "
         f"{len(ways) - len(lost)} of {len(ways)} muscles{', not in ' * bool(lost)}{', '.join(lost)}")  # fmt: skip
     targets = found if expected is None else dict.fromkeys(expected)
@@ -250,11 +255,15 @@ def table(name, log=print, checked=None, expected=None, activation=False):
     missing = [{"angles": angles, "load": load} for angles, load in targets if (angles, load) not in found]
     for row in missing:
         log(f"  {BODY} {name} {solve.named((row['angles'], row['load']))}: FAILS: no result")
-    report = _record({"body": BODY, "places": rows, "missing": missing, "fibres that arrive": ways})
+    failed = short_of_end(ways)
+    if failed:
+        log(f"  {BODY} {name} FAILS: fewer than {ARRIVE:.0%} of fibres verified in {', '.join(failed)}")
+    report = _record({"body": BODY, "places": rows, "missing": missing, "fibres that arrive": ways,
+                      "failed fibres": failed})  # fmt: skip
     file = "judged-activation.json" if activation else "judged.json"
     (BUILD / "tissue" / name / file).write_text(json.dumps(report, indent=1, allow_nan=False), encoding="utf-8")
     log(f"{name}: {sum(not passes(r) for r in rows)} of {len(rows) + len(missing)} places pass")
-    return rows
+    return rows, failed
 
 
 def _posed(own, m, angles):

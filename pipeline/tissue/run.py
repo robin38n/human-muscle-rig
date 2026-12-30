@@ -35,7 +35,8 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
     for name in regions:
         if "judge" in steps:
             expected = targets[name]
-            rows = judge.table(name, log, checked, expected, activation)
+            rows, short = judge.table(name, log, checked, expected, activation)
+            failed.extend(f"{name} fibres in {muscle}" for muscle in short)
             missing = set(expected) - {(tuple(r["angles"]), r["load"]) for r in rows}
             if not rows or missing or any(judge.passes(row) for row in rows):
                 failed.append(f"{name} judge")

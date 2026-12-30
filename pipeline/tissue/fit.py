@@ -57,6 +57,11 @@ class Told:
         self.own, found = solve.kept_places(name)
         s, skeleton, spec = self.own.system, half.skeleton, anatomy.table()["regions"][name]
         _check_region(name, self.own, half, spec)
+        calf = {m: judge.arrive(self.own, m) for m in self.own.names if m in judge.CALF}
+        if short := judge.short_of_end(calf):
+            raise ValueError(
+                f"cannot fit {name}: fewer than {judge.ARRIVE:.0%} of fibres verified in {', '.join(short)}"
+            )
         self.name, self.names, self.turns = name, self.own.names, spec["turns"]
         self.at = {n: slice(s.start[k], s.start[k + 1]) for k, n in enumerate(self.names)}
         self.places = [p for p in found.values() if p.load == "reference" and p.reached and any(p.angles)]

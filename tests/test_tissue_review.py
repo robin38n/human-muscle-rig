@@ -88,7 +88,8 @@ def test_a_pose_without_room_writes_a_readable_failure_without_inventing_measure
     monkeypatch.setattr(judge, "BUILD", tmp_path)
     folder = tmp_path / "tissue" / "arm"
     folder.mkdir(parents=True)
-    (row,) = judge.table("arm", expected=[place.id, ((2,), "reference")])
+    (row,), failed = judge.table("arm", expected=[place.id, ((2,), "reference")])
+    assert not failed
     assert "not reached" in judge.passes(row) and np.isnan(row["residual"])
     report = json.loads((folder / "judged.json").read_text())
     assert report["missing"] == [{"angles": [2], "load": "reference"}]
