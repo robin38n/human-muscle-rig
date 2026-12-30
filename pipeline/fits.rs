@@ -1,7 +1,7 @@
 mod algebra;
 mod handed;
 
-use algebra::{Singular, turn_onto};
+use algebra::{Singular, symmetric, turn_onto};
 use handed::{Filled, Given};
 
 #[unsafe(no_mangle)]
@@ -18,6 +18,18 @@ pub extern "C" fn least(columns: Given<f64>, right: Given<f64>, cut: f64, mut ou
     let mut parts = Singular::default();
     parts.of(&columns, right.len());
     parts.least(&right, cut, &mut out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ways_of_symmetric(
+    matrices: Given<[[f64; 3]; 3]>,
+    mut values: Filled<[f64; 3]>,
+    mut ways: Filled<[[f64; 3]; 3]>,
+) {
+    for ((matrix, values), ways) in matrices.iter().zip(values.iter_mut()).zip(ways.iter_mut()) {
+        let found = symmetric(*matrix);
+        (*values, *ways) = (found.values, found.ways);
+    }
 }
 
 #[unsafe(no_mangle)]

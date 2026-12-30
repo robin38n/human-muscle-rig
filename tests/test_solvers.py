@@ -92,6 +92,15 @@ def test_the_fits_in_three_dimensions_are_those_of_lapack(seed):
     assert np.linalg.det(found) == pytest.approx(1, abs=1e-12)
 
 
+def test_the_ways_of_symmetric_matrices_are_those_of_numpy_the_least_first():
+    some = np.random.default_rng(9).normal(size=(500, 3, 3))
+    matrices = some @ some.transpose(0, 2, 1)
+    values, ways = solvers.symmetric_ways(matrices)
+    expected, found = np.linalg.eigh(matrices)
+    assert np.allclose(values, expected, rtol=0, atol=1e-12) and (np.diff(values, axis=1) >= 0).all()
+    assert np.allclose(np.abs((ways * found.transpose(0, 2, 1)).sum(axis=2)), 1, rtol=0, atol=1e-9)
+
+
 def test_a_plane_of_points_has_the_normal_of_the_plane():
     rng = np.random.default_rng(6)
     flat = rng.random((40, 2)) @ np.array([[1.0, 0.0, 1.0], [0.0, 1.0, 1.0]])

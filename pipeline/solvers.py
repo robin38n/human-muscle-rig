@@ -59,6 +59,13 @@ def principal_ways(points):
     return ways
 
 
+def symmetric_ways(matrices):
+    matrices = np.ascontiguousarray(matrices, np.float64)
+    values, ways = np.empty((len(matrices), 3)), np.empty((len(matrices), 3, 3))
+    native.compiled("fits", "ways_of_symmetric")(matrices, values, ways)
+    return values, ways
+
+
 def least_squares(matrix, right):
     matrix = np.asarray(matrix, np.float64)
     out = np.empty(matrix.shape[1])
