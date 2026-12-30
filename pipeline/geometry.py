@@ -1,11 +1,12 @@
 import os
 import pickle
+from dataclasses import replace
 
 import numpy as np
 from scipy import ndimage
 
 from . import bp3d, catalog, ear, eyes, generate, kept, meshops, parallel, sheets, voxel
-from .lattice import SKIN, SURFACE_OFFSET, Body, H, grow_inward, part_mesh, savez
+from .lattice import SKIN, SURFACE_OFFSET, UNRAISED, Body, H, grow_inward, part_mesh, savez
 from .paths import BODIES, BODY, BUILD, build_of
 
 SMOOTH = 0.8
@@ -100,6 +101,10 @@ def build_body(structures, log=print):
             windows[region] = body.window(*_window(body, *generate.REGIONS[region]))
         claimed = getattr(generate, name)(windows[region], generated[name])
         log(f"generated {generated[name].id}: {claimed.sum() * H**3 * 1e6:.0f} cm3")
+    for s in soft:
+        if s.rise_mm:
+            body.unraised[s.id] = body.mask(s.id)
+            generate.raised_edge(windows["trunk"], s)
     return body
 
 
@@ -321,6 +326,9 @@ def _build(log=print):
             out[s.id] = [(s.id, *made[s.id])] if s.id in made else next(meshed)
             tris = sum(len(F) for _, _, F in out[s.id])
             log(f"{s.id:32s} {len(out[s.id]):2d} part(s) {tris:6d} tris")
+            if s.id in body.unraised:
+                before = replace(body, solid={s.id: (body.grid, body.unraised[s.id])})
+                out[s.id + UNRAISED] = [(s.id, *simplify(s, *_surface(before, s, None)))]
     from . import parting, rig
 
     skeleton = rig.frame(log)

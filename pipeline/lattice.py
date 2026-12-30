@@ -11,6 +11,7 @@ from .paths import BUILD, CARRIED
 H = 0.00125
 SURFACE_OFFSET = 0.0003
 SKIN = ("FJ2810", "skin")
+UNRAISED = " before its edge is raised"
 
 
 @dataclass
@@ -26,6 +27,7 @@ class Body:
     solid: dict = field(default_factory=dict)
     part: np.ndarray | None = None
     parts: list = field(default_factory=list)
+    unraised: dict = field(default_factory=dict)
 
     def number(self, sid):
         return self.index.setdefault(sid, len(self.index) + 1)
@@ -139,12 +141,12 @@ def load_ids(folder=BUILD):
     return list(np.load(folder / "body.npz")["ids"])
 
 
-def load_meshes(folder=BUILD):
+def load_meshes(folder=BUILD, unraised=False):
     data = np.load(folder / "meshes.npz")
     out = {}
     for name in data.files:
         sid, key, kind = name.split("|")
-        if kind == "V":
+        if kind == "V" and sid.endswith(UNRAISED) == unraised:
             out.setdefault(sid, []).append((key, data[name], data[f"{sid}|{key}|F"]))
     return out
 

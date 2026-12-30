@@ -93,3 +93,19 @@ def test_convex_hull_of_a_convex_region_is_the_region():
     x, y, z = (body.coords(a) / H for a in range(3))
     ball = x**2 + (y - 16) ** 2 + (z - 16) ** 2 < 12**2
     assert np.array_equal(generate._convex(body, ball), ball)
+
+
+def test_the_edge_of_latissimus_rises_over_the_blades_corner_beneath_the_trapezius_through_free_voxels():
+    body = _half_body((120, 160, 30))
+    latissimus, blade, trapezius = (body.number(sid) for sid in ("latissimus_dorsi", "scapula", "trapezius_lower"))
+    body.label[:, :, 20:24] = body.number("erector_spinae")
+    body.label[20:50, 80:140, 14:18] = blade
+    body.label[5:115, 10:78, 8:13] = latissimus
+    body.label[60:, 60:150, 2:5] = trapezius
+    before = body.label.copy()
+    generate.raised_edge(body, SimpleNamespace(id="latissimus_dorsi", rise_mm=32))
+    sheet = body.label == latissimus
+    assert sheet[30:44, 78:98].any(axis=2).all()
+    assert not sheet[:, 106:].any() and not sheet[105:, 82:].any()
+    assert (body.label[before > 0] == before[before > 0]).all()
+    assert not sheet[:, :, :5].any() and not (sheet & (before == 0))[20:50, 80:, 14:].any()

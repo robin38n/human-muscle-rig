@@ -7,7 +7,7 @@ from scipy import ndimage
 from scipy.spatial import cKDTree
 
 from pipeline import laid, meshops, native, pose, rays, rig
-from pipeline.checks import body
+from pipeline.checks import body, raised
 from pipeline.paths import BODIES, build_of
 
 from .shapes import box
@@ -114,6 +114,23 @@ def test_a_laid_muscle_is_to_be_thinner_where_it_is_stretched():
     turned = np.concatenate([V[n:], V[:n]])
     thick = sheet.thickness(np.stack([longer, half * [1, 2, 1], turned], axis=1))[0][middle] / sheet.thick[middle]
     assert np.allclose(thick, [2, 1, -1], atol=0.06)
+
+
+def test_the_edge_beneath_a_cover_goes_with_it_and_less_so_further_down_and_beside_it():
+    x, y = (axis.ravel() for axis in np.meshgrid(np.linspace(-0.12, 0, 25), np.linspace(0, 0.15, 31)))
+    V = np.stack([x, y, np.zeros_like(x)], axis=1)
+    cover = V[x > -0.05] + [0, 0, -0.004]
+    share = laid.share_carried_by_cover(V, cover, down=0.07, near=0.008, far=0.025)
+    beneath, top = x > -0.045, np.isclose(y, 0.15)
+    assert np.allclose(share[beneath & top], 1) and (share[y < 0.079] == 0).all() and (share[x < -0.076] == 0).all()
+    assert (np.diff(share[np.isclose(x, 0)]) >= 0).all()
+    W = np.stack([-x / 0.12, 1 + x / 0.12], axis=1)
+    own = np.tile([1.0, 0.0], (len(V), 1))
+    out = laid.carried_by_cover(own, share, V, cover, W[x > -0.05])
+    assert np.allclose(out.sum(axis=1), 1) and np.array_equal(out[share == 0], own[share == 0])
+    assert np.abs(out - W)[beneath & top].max() < 0.05
+    same = laid.of_nearest(V[::2], V, W, even=1e-6)
+    assert np.allclose(same, W[::2], atol=1e-4)
 
 
 @pytest.mark.skipif(laid._in_c() is None, reason="needs a C compiler")
@@ -252,6 +269,11 @@ def test_the_trapezius_runs_smooth_over_the_edge_of_latissimus(built, arm):
         out = np.array([-z[k].mean() if k.any() else np.nan for k in at])
         rise = out[9:-9] - (out[:-18] + out[18:]) / 2
         assert np.nanmax(rise) < 0.0125, middle
+
+
+def test_no_rib_shows_beside_the_blades_lower_corner_in_a_shrug_or_a_hang(built):
+    assert raised.measure(built, raised.SHRUG)["corner"] < 0.5e-4
+    assert raised.measure(built, raised.HANG)["corner"] < raised.LIMITS["corner"]
 
 
 def test_the_rhomboids_are_a_sheet_without_a_hole(built):

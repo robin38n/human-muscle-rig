@@ -417,6 +417,7 @@ structures:
     names: {la: Musculus latissimus dorsi, en: Latissimus dorsi, de: Breiter Rückenmuskel}
     beside: thoracolumbar_fascia
     cover_mm: 3
+    rise_mm: 32
     parts:
       - {element: FMA13358, name: right latissimus dorsi}
   - id: serratus_anterior

@@ -20,6 +20,7 @@ TOUCH = 0.0025
 BESIDE = 0.010
 LIES = 0.004
 ACROSS = 0.03
+EDGE_COLUMN = 0.005
 FACING = -0.2
 MOVES = 0.85
 STEPS = (300, (6, 4), 150)
@@ -317,6 +318,31 @@ def turned(V, W, lies, there, ends, by):
     at = share * (len(steps) - 1)
     begin = sum(np.maximum(1 - np.abs(at - k), 0)[:, None] * step for k, step in enumerate(steps))
     return np.where(there[:, None], W, begin)
+
+
+def below_upper_edge(V):
+    x, y = V[:, 0], V[:, 1]
+    columns = np.arange(x.min(), x.max() + EDGE_COLUMN, EDGE_COLUMN)
+    top = np.array([y[np.abs(x - at) <= EDGE_COLUMN].max(initial=-np.inf) for at in columns])
+    there = np.isfinite(top)
+    return np.interp(x, columns[there], top[there]) - y
+
+
+def share_carried_by_cover(V, cover, *, down, near, far):
+    below = np.clip(below_upper_edge(V) / down, 0, 1)
+    seen_from_behind = cKDTree(cover[:, :2]).query(V[:, :2])[0]
+    share = np.clip((far - seen_from_behind) / (far - near), 0, 1)
+    return share * (1 - below) ** 2 * (1 + 2 * below)
+
+
+def of_nearest(V, source, W, even):
+    away, near = cKDTree(source).query(V, k=12)
+    much = 1 / (away + even) ** 2
+    return np.einsum("nk,nkj->nj", much / much.sum(axis=1, keepdims=True), W[near])
+
+
+def carried_by_cover(W, share, V, cover, W_cover):
+    return (1 - share[:, None]) * W + share[:, None] * of_nearest(V, cover, W_cover, even=0.002)
 
 
 def weights(skeleton, spec, parts, W, under, bones, matrices, beside=(), over=(), follows=()):

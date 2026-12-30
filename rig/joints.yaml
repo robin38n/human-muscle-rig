@@ -492,6 +492,7 @@ binding:
                 semispinalis_capitis, splenius, levator_scapulae, sternocleidomastoid, scalenes, erector_spinae,
                 deep_spinal_muscles, serratus_posterior_inferior, rhomboids, scapula, supraspinatus, infraspinatus]
         over: [latissimus_dorsi]
+        carries: {latissimus_dorsi: {down: 0.060, near: 0, far: 0.030}}
         also:
           - {scapula: {elevation: -5, protraction: -4}, upper_arm: {flexion: -44, abduction: -1, rotation: -16}}
           - {scapula: {elevation: -8, protraction: -14}, upper_arm: {horizontal: -14, flexion: -13, abduction: 26, rotation: -14}}

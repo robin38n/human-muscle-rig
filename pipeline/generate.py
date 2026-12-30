@@ -68,6 +68,49 @@ def _largest(region, keep=0.05):
     return np.isin(labels, 1 + np.flatnonzero(size >= keep * size.max()))
 
 
+RISE_FROM_BLADE_ANGLE_TO_MIDLINE = (-0.028, 0.005, 0.025, 0.055), (0, 1, 1, 0)
+THICK_AT_MUSCLE_AND_EDGE = 0.006, 0.0035
+OVERLAP_WITH_MUSCLE = 0.006
+OFF_WHAT_IS_BENEATH = 0.0025
+COVER = ("trapezius_upper", "trapezius_middle", "trapezius_lower")
+
+
+def rise(x, blade_angle, rise_mm):
+    places, shares = RISE_FROM_BLADE_ANGLE_TO_MIDLINE
+    return np.interp(x, blade_angle + np.array(places), shares) * rise_mm / 1000
+
+
+def raised_edge(body, s):
+    x, y, blade = body.grid.centers(0), body.grid.centers(1), body.mask("scapula")
+    low = _extent(blade, 1)[0]
+    angle = x[_extent(blade[:, low : low + round(0.006 / H)], 0)[0]]
+    near = np.abs(y - y[low]) < 0.08
+    own = body.mask(s.id)
+
+    def first(mask):
+        return np.where(mask.any(axis=2), mask.argmax(axis=2), mask.shape[2])
+
+    beneath = first((body.label > 0) & ~own & ~body.mask(*COVER))
+    outermost = (first(own) < beneath) & near
+    across = np.flatnonzero(outermost.any(axis=1))
+    top = np.interp(np.arange(len(x)), across, len(y) - 1 - np.argmax(outermost[across, ::-1], axis=1))
+    asked = rise(x, angle, s.rise_mm) / H
+    top, up = ndimage.gaussian_filter1d([top, asked], 0.005 / H, mode="nearest")
+    above = np.arange(len(y)) - top[:, None]
+    new = (above > -OVERLAP_WITH_MUSCLE / H) & (above <= up[:, None]) & (asked > 0)[:, None] & near
+
+    off = OFF_WHAT_IS_BENEATH / H
+    lies = ndimage.minimum_filter(np.where(near, beneath, len(body.grid.centers(2))), round(0.006 / H)) - off
+    inner_side_of_outer_layer = first(np.logical_or.accumulate(own, axis=2) & ~own) - 1.0
+    membrane = np.where(outermost & ~new, inner_side_of_outer_layer, lies)
+    for _ in range(300):
+        around = sum(np.roll(membrane, step, axis) for step in (-1, 1) for axis in (0, 1)) / 4
+        membrane = np.where(new, np.minimum(0.97 * around + 0.03 * lies, beneath - off), membrane)
+    thick = np.interp(above / np.maximum(up, 1)[:, None], [0, 1], np.array(THICK_AT_MUSCLE_AND_EDGE) / H)
+    k, inner = np.arange(own.shape[2]), membrane[:, :, None]
+    return body.claim(s.id, new[:, :, None] & (k <= inner) & (k > inner - thick[:, :, None]))
+
+
 def thoracolumbar_fascia(body, s):
     x, y = body.coords(0), body.coords(1)
     crest, low = _top(body, "hip_bone"), _bottom(body, "sacrum") + 0.035

@@ -203,6 +203,9 @@ def _bound(skeleton, structures):
 
 
 def _weights(structures, meshes, skeleton, log):
+    unraised = lattice.load_meshes(unraised=True)
+    unraised = {name.removesuffix(lattice.UNRAISED): parts for name, parts in unraised.items()}
+    raised, meshes = {sid: meshes[sid] for sid in unraised}, meshes | unraised
     bone_weights, field_ = rig.bone_weights(skeleton, meshes), skin.body_field(log)
     number = {sid: i for i, sid in enumerate(lattice.load_ids(), start=1)}
     binding, hinges = skeleton.config["binding"], skeleton.hinges
@@ -248,7 +251,7 @@ def _weights(structures, meshes, skeleton, log):
         return np.tile(bone_weights[part], (len(V), 1)) if part in bone_weights else evened[part]
 
     del field_
-    asked_of_skeleton = skeleton.names, skeleton.chains
+    asked_of_skeleton, carried = (skeleton.names, skeleton.chains), {}
     for name, spec in flat.get("sheets", {}).items():
         parts = [((sid, key), V, F) for sid in spec.get("muscles", [name]) for key, V, F in meshes[sid]]
         of = lambda ids: [(V, F, carried_by((sid, key), V)) for sid in ids for key, V, F in meshes[sid]]  # noqa: E731
@@ -262,7 +265,16 @@ def _weights(structures, meshes, skeleton, log):
         search = functools.partial(laid.weights, skeleton, *found)
         W = kept.result(f"laid/{name}", search, *found, *asked_of_skeleton)
         evened |= _split(parts, W)
+        cover = np.concatenate([V for _, V, _ in parts])
+        carried |= {sid: (strip, cover, W) for sid, strip in spec.get("carries", {}).items()}
         log(f"laid over what is beneath: {name}, {len(W)} points in {len(matrices)} poses")
+    for sid, parts in raised.items():
+        strip, cover, W_cover = carried[sid]
+        for (key, V, _), (_, before, _) in zip(parts, meshes[sid]):
+            W = laid.of_nearest(V, before, evened[sid, key], even=1e-6)
+            share = laid.share_carried_by_cover(V, cover, **strip)
+            evened[sid, key] = laid.carried_by_cover(W, share, V, cover, W_cover)
+    meshes = meshes | raised
 
     out = {}
     for s in structures:
