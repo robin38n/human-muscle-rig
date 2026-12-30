@@ -1,4 +1,5 @@
 import functools
+from typing import NamedTuple
 
 import numpy as np
 
@@ -308,6 +309,15 @@ def place_clip(m, motion, name, rotations, lift):
         raise ValueError(f"clip {name} {problem}") from None
 
 
+class Key(NamedTuple):
+    q: np.ndarray
+    root: np.ndarray
+    held: list
+    hold: dict
+    reach: tuple
+    shown: tuple
+
+
 def place_keys(m, motion, name, at):
     keys, (_, sampled, lift) = motion.clips[name]["keys"], motion.sample(name)
     setup, holds = anchors.clip_holds(motion, name)
@@ -321,12 +331,12 @@ def place_keys(m, motion, name, at):
         if anchors.pose_reach(motion, key):
             q[1:] = place_pose(m, motion, key)[0][1:]
         held = [(anchor, target) for anchor, target, _ in frames[f].targets]
-        legs = next((r["reach"] for r in reversed(reach) if int(round(r["time"] * pose.FPS)) <= f), ())
-        asked[k] = held, legs, q, lift[f], root[f], pose.qmul(placed[f][0], pose.qconj(sampled[f][0]))
+        limbs_now = next((r["reach"] for r in reversed(reach) if int(round(r["time"] * pose.FPS)) <= f), ())
+        asked[k] = held, limbs_now, q, lift[f], root[f], pose.qmul(placed[f][0], pose.qconj(sampled[f][0]))
     out = [None] * len(keys)
     for k, (turn, at_rest) in zip(asked, _placements(m.skeleton, m.layers, [*asked.values()]) if asked else ()):
-        held, _, q, *_ = asked[k]
-        out[k] = pose.turned(q, turn), at_rest, held, frames[at[k]].hold
+        (held, limbs_now, q, *_), f = asked[k], at[k]
+        out[k] = Key(pose.turned(q, turn), at_rest, held, frames[f].hold, limbs_now, (placed[f], root[f]))
     return out
 
 
