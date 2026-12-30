@@ -217,6 +217,8 @@ def _join(occ, part, reach):
     pad = int(np.ceil(reach / H))
     block = tuple(slice(max(a - pad, 0), b + pad) for a, b in zip(lo, hi))
     solids = [m[block] for m in (occ, part)]
+    if not solids[0].any():
+        return
     off = sum(voxel.distance(solid) for solid in solids)
     near, far = (np.stack(np.unravel_index(voxel.nearest(solid), solid.shape)) for solid in solids)
     apart = np.linalg.norm(near - far, axis=0)

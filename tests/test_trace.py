@@ -823,8 +823,9 @@ def test_a_line_shown_for_a_warning_is_not_the_work_reading_the_pipelines_code()
     import linecache
     import warnings
 
+    first = Path(carry.__file__).read_text(encoding="utf-8").splitlines()[0]
     linecache.clearcache()
     with trace.recording() as used:
         used.told = True
-        assert "import json" in warnings.formatwarning("shown", RuntimeWarning, carry.__file__, 1)
+        assert first in warnings.formatwarning("shown", RuntimeWarning, carry.__file__, 1)
     assert "*" not in used.record()["code"].get("pipeline/carry.py", {})

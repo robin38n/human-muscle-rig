@@ -183,7 +183,7 @@ def check_contacts(m, clips, motion, values=None, contacts=None, known=None):
     worst = {kind: (0.0, "", None) for kind in CONTACT_LIMITS}
     shares = each_frame(m.skeleton, [q for *_, q in frames], contacts.judged.shares, known)
     for (kind, example, where, q), share in zip(frames, shares):
-        keep_worst(values, example, "crossing", share)
+        keep_worst(values if len(contacts.a) else None, example, "crossing", share)
         if share > worst[kind][0]:
             worst[kind] = (share, where, q)
     described = {}
