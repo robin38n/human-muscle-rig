@@ -186,6 +186,17 @@ def test_a_laid_muscle_is_to_be_thinner_where_it_is_stretched():
     assert np.allclose(thick, [2, 1, -1], atol=0.06)
 
 
+def test_face_normals_need_one_triple_for_each_vertex_and_pose():
+    V, F, _ = muscle()
+    sheet = laid.Sheet([(V, F)])
+    for engine in (sheet.in_c, None):
+        sheet.in_c = engine
+        for x in (V, V[None], V[:-1, None], V[:, None, :2], V[:, None, None]):
+            with pytest.raises(ValueError, match="three coordinates per vertex and pose"):
+                sheet.crosses(x)
+        assert sheet.crosses(V[:, None]).shape == (len(F), 1, 3)
+
+
 def test_enclosed_volume_and_its_gradient_follow_only_changes_of_bulk():
     V, F, _ = muscle()
     sheet = laid.Sheet([(V, F)])

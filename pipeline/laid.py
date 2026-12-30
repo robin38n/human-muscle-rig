@@ -169,6 +169,8 @@ class Sheet:
         return np.einsum("sk,sk...->s...", self.within, of_points[self.corners])
 
     def crosses(self, x):
+        if x.ndim != 3 or x.shape[0] != len(self.V) or x.shape[2] != 3:
+            raise ValueError("the sheet needs three coordinates per vertex and pose")
         if self.in_c:
             faces = np.empty((len(self.F), *x.shape[1:]))
             self.in_c.crossed(*faces.shape[:2], self.F, np.ascontiguousarray(x), faces)
