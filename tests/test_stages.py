@@ -23,16 +23,19 @@ from . import shape
 from .paths import BUILD, DIST, RIG
 
 
-def run():
-    """Writes what stages.built() lists and returns what the stages after it take."""
+def models(log):
+    """What the stages after it take."""
+    return {"made": shape.made((RIG / "data.yaml").read_text())}
+
+
+def run(release):
+    """Writes what stages.built() lists."""
     DIST.mkdir(parents=True, exist_ok=True)
     (BUILD / "verify").mkdir(parents=True, exist_ok=True)
-    made = shape.made((RIG / "data.yaml").read_text())
-    (DIST / "model.json").write_text(made)
+    (DIST / "model.json").write_text(release["made"])
     for name in ("shots", "reference", "stretch", "pulls", "holds", "motion", "baked"):
         (BUILD / "verify" / f"{name}.json").write_text("{}")
     write_record_and_sums()
-    return {"made": made}
 
 
 def write_record_and_sums():
@@ -77,11 +80,13 @@ def ask(repo, code, **env):
 
 
 def stale(repo):
-    return ask(repo, "from pipeline import kept, stages\nprint(kept.why('build', made=stages.built()))")
+    whys = "kept.why('release', made=[stages.RELEASE]) or kept.why('build', made=stages.built())"
+    return ask(repo, f"from pipeline import kept, stages\nprint({whys})")
 
 
 def make(repo):
-    return ask(repo, "from pipeline import stages\nprint(stages.build(lambda line: None))")
+    quiet = "lambda line: None"
+    return ask(repo, f"from pipeline import stages\nstages.models({quiet})\nprint(stages.build({quiet}))")
 
 
 def checks(repo):
@@ -130,6 +135,7 @@ def test_a_stage_after_the_build_stands_when_the_build_runs_again_and_writes_the
 
 VERIFY = """from pipeline import kept, stages, trace
 with trace.recording() as used:
+    stages.models(lambda line: None)
     stages.build(lambda line: None)
     stages.release()
     stages.keep("verify", used, False, ["PASS  a check"])
@@ -142,7 +148,7 @@ def test_a_stage_after_the_build_is_kept_by_the_recording_of_its_process_with_wh
     assert ask(repo, VERIFY) == "['PASS  a check']"
     assert ask(repo, WHY) == "None | made from other values"
     edit(repo, "pipeline/shape.py", "return text.strip() * LIMIT", "return LIMIT * text.strip()")
-    assert ask(repo, WHY).startswith("what made unreleased/dist/model.json changed |")
+    assert ask(repo, WHY).startswith("what made build/release.pkl changed |")
     make(repo)
     assert ask(repo, WHY).startswith("None |")
     assert ask(repo, WHY, PIPELINE_FRESH=str(time.time_ns())).startswith("--fresh |")
@@ -176,7 +182,8 @@ def test_the_renders_are_drawn_in_a_process_of_their_own_and_stand_for_a_run_wit
 def whole_run(monkeypatch):
     did = []
     monkeypatch.setattr(geometry, "run", lambda: None)
-    monkeypatch.setattr(stages, "build", lambda: None)
+    monkeypatch.setattr(stages, "models", lambda: None)
+    monkeypatch.setattr(stages, "build_stands", lambda: False)
     monkeypatch.setattr(stages, "why", lambda stage, blender: "changed")
     monkeypatch.setattr(stages, "keep", lambda stage, *_: did.append(f"{stage} kept"))
     monkeypatch.setattr(runtime, "stale", lambda: ["web-shots"])
@@ -184,9 +191,10 @@ def whole_run(monkeypatch):
     monkeypatch.setattr(runtime, "realitykit", lambda log: None)
     monkeypatch.setattr(contact, "run", lambda: did.append("contact sheets"))
 
-    def run(draw, judge):
+    def run(judge, draw=lambda: None, write=lambda: None):
         monkeypatch.setattr(stages, "render", draw)
-        monkeypatch.setattr(verify, "run", lambda rendered, **_: judge(rendered))
+        monkeypatch.setattr(stages, "build", write)
+        monkeypatch.setattr(verify, "run", lambda exported, rendered, **_: judge(exported, rendered))
         _all(SimpleNamespace(blender=True, no_runtime=False, no_record=False, only=None), None)
 
     return run, did
@@ -200,23 +208,44 @@ def test_the_checks_begin_while_blender_draws_and_wait_for_it_before_the_first_t
         assert judging.wait(20)
         did.append("drawn")
 
-    def judge(rendered):
+    def judge(exported, rendered):
         judging.set()
         rendered()
         did.append("judged")
 
-    run(draw, judge)
-    assert did == ["drawn", "contact sheets", "judged", "verify kept"]
+    run(judge, draw)
+    assert did[0] == "drawn" and set(did[1:3]) == {"contact sheets", "judged"} and did[3:] == ["verify kept"]
 
 
-def test_renders_that_cannot_be_made_fail_the_run_though_no_check_waited_for_them(whole_run):
+def test_the_checks_and_the_renders_begin_while_the_release_files_are_written_and_the_engines_wait_for_them(
+    whole_run, monkeypatch
+):
+    run, did = whole_run
+    begun = threading.Barrier(3, timeout=20)
+    monkeypatch.setattr(runtime, "web", lambda log: did.append("read by three.js"))
+
+    def write():
+        begun.wait()
+        did.append("written")
+
+    def judge(exported, rendered):
+        begun.wait()
+        exported()
+        did.append("read by the checks")
+
+    run(judge, lambda: begun.wait(), write)
+    assert did[0] == "written" and {"read by three.js", "read by the checks"} == set(did[1:3])
+
+
+@pytest.mark.parametrize("fails", ["draw", "write"])
+def test_what_cannot_be_made_fails_the_run_though_no_check_waited_for_it(whole_run, fails):
     run, did = whole_run
 
-    def draw():
-        raise SystemExit("render could not be made")
+    def fail():
+        raise SystemExit(f"{fails} could not be made")
 
     with pytest.raises(SystemExit, match="could not be made"):
-        run(draw, lambda rendered: None)
+        run(lambda exported, rendered: None, **{fails: fail})
     assert not did
 
 
@@ -263,12 +292,13 @@ def test_the_build_runs_again_when_code_that_ran_only_where_a_result_it_took_was
     assert stale(repo) == "what made build/model.pkl changed"
     make(repo)
     assert stale(repo) == "None" and (repo / "unreleased" / "dist" / "model.json").read_text() == "aamn"
-    twice = "from pipeline import stages\nstages.build()\nstages.build()"
+    twice = "from pipeline import stages\n" + "stages.models()\nstages.build()\n" * 2
     lines = ask(repo, twice, PIPELINE_FRESH=str(time.time_ns())).splitlines()
     assert [line for line in lines if "making it" in line or "unchanged" in line] == [
-        "build: making it anew (--fresh)",
         "model: making it anew (--fresh)",
-        f"build unchanged: reusing its {len(stages.FIXTURES) + 2} files",
+        "build: making it anew (--fresh)",
+        "models unchanged: reusing build/release.pkl",
+        f"build unchanged: reusing its {len(stages.FIXTURES) + 1} files",
     ]
 
 

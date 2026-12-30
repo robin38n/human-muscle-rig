@@ -502,6 +502,7 @@ class recording:
         self.alone = False
         self.told = False
         self.imports = False
+        self.changed = None
 
     def __enter__(self):
         global _before, _began
@@ -571,6 +572,7 @@ class recording:
         out = {"code": {f: sorted(n) for f, n in code.items()}, "sources": {f: self.sources.get(f) for f in code}}
         out["files"], self.files = self.files, {}
         out["kept"], self.kept = self.kept, {}
+        out["changed"] = self.changed
         for k in ("folders", "paths", "ran", "wrote"):
             vals = getattr(self, k)
             setattr(self, k, set())
@@ -581,10 +583,11 @@ class recording:
         for file, found in names["code"].items():
             self.named.setdefault(file, set()).update(found)
             if tuple(names["sources"].get(file) or ()) != tuple(self.sources.get(file) or ()):
-                raise Changed(f"{file} changed while the work ran")
+                self.changed = self.changed or file
         for file, signed in names["files"].items():
             if self.files.setdefault(file, signed) != signed and file not in self.wrote | set(names["wrote"]):
-                raise Changed(f"{file} changed while the work ran")
+                self.changed = self.changed or file
+        self.changed = self.changed or names["changed"]
         self.kept.update(names["kept"])
         for kind in ("folders", "paths", "ran", "wrote"):
             getattr(self, kind).update(names[kind])
@@ -594,6 +597,8 @@ class recording:
             names = self.names()
             self.add(names)
             self.told = False
+            if self.changed:
+                raise Changed(f"{self.changed} changed while the work ran")
             code = {}
             for file, found in names["code"].items():
                 if _source(file) != self.sources.get(file):

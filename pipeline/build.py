@@ -341,10 +341,10 @@ def release_notice(text):
     return re.sub(r"\]\((?![a-z]+:|#)([^)\s]+)\)", lambda link: f"]({REPOSITORY}/{link[1]})", text)
 
 
-def run(log=print):
+def run(release=None, log=print):
     from . import bake
 
-    release = timing.timed("build: models", models, log)
+    release = release or timing.timed("build: models", models, log)
     m, light, clips = release.rigged, release.lite, release.clips
     motion = timing.timed("build: motion load", pose.Motion.of, m)
     meta = info()
@@ -473,4 +473,3 @@ def run(log=print):
     with timing.step("build: baked.json"):
         baked = bake.baked(m, motion, shown["poses"], clips, shown["setups"])
         (out / "baked.json").write_text(examples.dumps(baked), encoding="utf-8")
-    return release

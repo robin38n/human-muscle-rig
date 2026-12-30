@@ -212,40 +212,47 @@ def _all(args, used):
     from . import geometry, kept, render, runtime, stages, timing, trace
 
     timing.timed("geometry", geometry.run)
-    timing.timed("build", stages.build)
-    release = None
-
-    def models():
-        nonlocal release
-        release = release or timing.timed("models", stages.release)
-        return release
-
-    redraw, recheck = stages.why("render", args.blender), stages.why("verify", args.blender)
+    timing.timed("models", stages.models)
     fast_mode = args.no_runtime or args.no_record or bool(args.only)
     need_runtime = not args.no_runtime
     if need_runtime and args.only:
         from . import verify
 
         need_runtime = verify.needs_runtime(args.only)
-    outside_stands = need_runtime and not runtime.stale()
-    if not fast_mode and not redraw and not recheck and outside_stands:
+    redraw, stands = stages.why("render", args.blender), stages.build_stands()
+    if stands:
+        timing.timed("build", stages.build)
+    recheck = stages.why("verify", args.blender) if stands else "the release files are written anew"
+    if not fast_mode and not redraw and not recheck and not runtime.stale():
         print(*kept.value("verify"), sep="\n")
         print("renders and checks unchanged: their results above are those of build/verify/report.json")
         return
-    lines, beside = [], []
+    logged = []
 
-    def outside_python():
-        with trace.aside():
-            timing.timed("runtime: three.js", runtime.web, lines.append)
-            timing.timed("runtime: RealityKit", runtime.realitykit, lines.append)
+    def log(line):
+        logged.append(line)
+        print(line)
 
-    def drawing():
-        with trace.aside():
-            timing.timed("render", stages.render)
+    with ThreadPoolExecutor(5, initializer=trace.heirs()) as pool:
+        exporting = None if stands else pool.submit(timing.timed, "build", stages.build)
 
-    with ThreadPoolExecutor(2) as pool:
+        def exported():
+            if exporting:
+                exporting.result()
+
+        def outside_python(name, work):
+            exported()
+            with trace.aside():
+                timing.timed(name, work, log)
+
+        def drawing():
+            with trace.aside():
+                timing.timed("render", stages.render)
+
+        beside = []
         if need_runtime:
-            beside.append(pool.submit(outside_python))
+            beside.append(pool.submit(outside_python, "runtime: three.js", runtime.web))
+            beside.append(pool.submit(outside_python, "runtime: RealityKit", runtime.realitykit))
         elif args.no_runtime:
             print("runtime checks skipped (--no-runtime)")
         if not redraw:
@@ -254,38 +261,33 @@ def _all(args, used):
             beside.append(pool.submit(drawing))
         else:
             print(f"render: running it ({redraw})")
-            timing.timed("render", render.run, release=models(), draw=False)
+            timing.timed("render", render.run, release=stages.release(), draw=False)
             stages.keep("render", used, False)
         from . import contact, verify
 
-        logged = []
-
-        def log(line):
-            logged.append(line)
-            print(line)
-
         def rendered():
-            with timing.step("wait for the renders and the runtime checks"):
-                for work in beside:
-                    work.result()
-            for line in lines:
-                log(line)
-            if need_runtime:
-                timing.timed("contact sheets", contact.run)
+            for work in beside:
+                work.result()
 
+        def sheets():
+            rendered()
+            timing.timed("contact sheets", contact.run)
+
+        laid_out = pool.submit(sheets if need_runtime else rendered)
         print(f"verify: running it ({recheck or 'a stage before it ran'})")
         timing.timed(
             "verify",
             verify.run,
             log=log,
             blender=args.blender,
+            exported=exported,
             rendered=rendered,
             only=args.only,
             measure_record=not args.no_record,
             include_runtime=not args.no_runtime,
         )
-        for work in beside:
-            work.result()
+        exported()
+        laid_out.result()
         if not fast_mode:
             stages.keep("verify", used, args.blender, logged)
 

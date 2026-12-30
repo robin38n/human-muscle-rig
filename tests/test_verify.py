@@ -7,6 +7,7 @@ import pytest
 from pipeline import (
     anchors,
     build,
+    check_run,
     export_glb,
     fixtures,
     kept,
@@ -668,7 +669,7 @@ def test_verify_only_list_and_per_check_cache(monkeypatch, tmp_path):
 
 def test_a_listing_of_the_checks_reads_what_the_build_left_and_never_builds(monkeypatch, tmp_path):
     monkeypatch.setattr(verify, "BUILD", tmp_path / "build")
-    monkeypatch.setattr(stages, "release_stands", lambda: False)
+    monkeypatch.setattr(stages, "models_stand", lambda: False)
     monkeypatch.setattr(build, "models", lambda *_: pytest.fail("the listing built the models"))
     listed = verify.run(log=lambda *_: None, only="limits hold", list_checks=True)
     assert listed == [{"name": "limits hold", "status": "stale"}]
@@ -700,7 +701,7 @@ def test_the_checks_of_what_the_tools_outside_python_wrote_name_those_tools(monk
     monkeypatch.setattr(runtime.platform, "system", lambda: "Darwin")
     monkeypatch.delenv("PIPELINE_REALITYKIT", raising=False)
     asked = SimpleNamespace(lacking=tuple)
-    checks = [c for c in verify.RUN if isinstance(c, verify.FileCheck) and c.runtime]
+    checks = [c for c in verify.RUN if isinstance(c, verify.FileCheck) and c.reads == check_run.RUNTIME]
     named = {tool for check in checks for tool in check.given(asked)[0]}
     assert named == {name for name, *_ in [*runtime._web(), *runtime._realitykit()]}
 

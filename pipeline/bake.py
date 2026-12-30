@@ -188,9 +188,15 @@ def taken(file, rigged, light):
         return Reader(read).load()
 
 
+def _again(source):
+    return source, CHECKED
+
+
 def check(solved, rigged, light, out, blender=False, log=print):
     source = check_run.Placed(rigged, light, solved.motion, solved.placed, solved.clips)
-    results, _ = check_run.run(source, CHECKED, log)
+    frames = len(solved.placed) + sum(len(clip["rotations"]) for clip in solved.clips)
+    again = partial(_again, source) if frames > check_run.WORTH_PROCESSES else None
+    results, _ = check_run.run(source, CHECKED, log, again=again)
     (out / "report.json").write_text(json.dumps(results, indent=1) + "\n")
     if blender:
         release = build.Release(rigged, rigged, light, solved.clips, {})

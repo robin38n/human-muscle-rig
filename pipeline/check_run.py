@@ -1,9 +1,11 @@
 import re
+import threading
 from collections.abc import Callable, Collection
+from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property, partial
 from typing import NamedTuple, Protocol
 
-from . import balance, kept, limits, pose, rays, stretch, timing, trace
+from . import balance, kept, limits, parallel, pose, rays, stretch, timing, trace
 from .checks import body, holds, keep_worst, lengths, surface
 from .model import Model
 
@@ -174,13 +176,9 @@ class Placed:
 
 
 def _release(given):
-    from . import build, stages
+    from . import stages
 
-    if given is not None:
-        return given
-    if stages.release_stands():
-        return timing.timed("models", stages.release)
-    return timing.timed("models", build.models, _quiet)
+    return timing.timed("models", stages.release) if given is None else given
 
 
 def _quiet(*_):
@@ -240,6 +238,18 @@ class Released:
         return lengths.check_stretch(self.rigged, self.clips, self.motion, self.log, values=values)
 
 
+MODELS, WRITTEN, RUNTIME = range(3)
+OF_THE_MODELS = {
+    "deformation",
+    "structures stay apart",
+    "broad muscles lie close",
+    "limbs out of the trunk",
+    "see-through",
+}
+OF_THE_SAME_RAYS = {"see-through", "cells and patches seen", "colours read clean", "stretch"}
+WORTH_PROCESSES = 200
+
+
 def kept_as(name):
     return "checks/" + re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
 
@@ -248,17 +258,17 @@ class Check(NamedTuple):
     name: str
     check: Callable
     given: Callable
-    runtime: bool
+    reads: int
 
 
 def listed(source: Source, checks):
     out = []
     for check in checks:
         if not isinstance(check, Check):
-            name, judge, given, runtime = (
-                (check, partial(CHECKS[check], source), (), False) if isinstance(check, str) else check
-            )
-            check = Check(name, judge, partial(_given, given, source.given), runtime)
+            if isinstance(check, str):
+                check = check, partial(CHECKS[check], source), (), MODELS if check in OF_THE_MODELS else WRITTEN
+            name, judge, given, reads = check
+            check = Check(name, judge, partial(_given, given, source.given), reads)
         out.append(check)
     return out
 
@@ -273,21 +283,59 @@ def _judged(check):
     return ok if ok is None else bool(ok), detail, values
 
 
-def run(source: Source, checks, log=print, rendered=None):
+def _found(source, check):
+    judge, name = partial(_judged, check.check), kept_as(check.name)
+    with timing.step(f"check: {check.name}"):
+        if not source.keeps:
+            return judge(), False
+        found = kept.result(name, judge, *check.given(), keep=lambda found: found[0] is True)
+        return found, not kept.ran(name)
+
+
+_apart = {}
+
+
+def _begin(again):
+    source, checks = again()
+    _apart.update({check.name: partial(_found, source, check) for check in listed(source, checks)})
+
+
+def _found_apart(name):
+    return _apart[name](), timing.taken()
+
+
+def _all_found(source, checks, waits, again):
+    asking = threading.Lock()
+
+    def here(check):
+        waits.get(check.reads, _quiet)()
+        return _found(source, check)
+
+    def apart(check):
+        waits.get(check.reads, _quiet)()
+        with asking:
+            if source.keeps and kept.stands(kept_as(check.name), *check.given()):
+                return _found(source, check)
+        found, rows = pool.call(_found_apart, check.name)
+        timing.add(rows)
+        return found
+
+    spread = {check.name for check in checks if again} - OF_THE_SAME_RAYS
+    with (
+        parallel.Pool(_begin, (again,)) as pool,
+        ThreadPoolExecutor(1, initializer=trace.heirs()) as one,
+        ThreadPoolExecutor(len(spread) or 1, initializer=trace.heirs()) as many,
+    ):
+        yield from [many.submit(apart, c) if c.name in spread else one.submit(here, c) for c in checks]
+
+
+def run(source: Source, checks, log=print, waits=None, again=None):
     checks = listed(source, checks)
-    results, measured, waited, reused = [], [], False, 0
-    for name, check, given, runtime in checks:
-        if runtime and rendered and not waited:
-            rendered()
-            waited = True
-        judge = partial(_judged, check)
-        if source.keeps:
-            passed = lambda found: found[0] is True  # noqa: E731
-            found = timing.timed(f"check: {name}", kept.result, kept_as(name), judge, *given(), keep=passed)
-            cached = not kept.ran(kept_as(name))
-        else:
-            found, cached = timing.timed(f"check: {name}", judge), False
-        ok, detail, values = found
+    results, measured, reused = [], [], 0
+    if len(checks) < 2 or parallel.jobs() == 1:
+        again = None
+    for (name, *_), found in zip(checks, _all_found(source, checks, waits or {}, again)):
+        (ok, detail, values), cached = found.result()
         measured.append(values)
         reused += cached
         log(f"{'PASS' if ok else 'SKIP' if ok is None else 'FAIL'}  {name:31s} {detail}{' [cached]' if cached else ''}")

@@ -6,6 +6,7 @@ from functools import partial
 from typing import NamedTuple
 
 from . import check_run, kept, limits, metadata, trace
+from .check_run import MODELS, RUNTIME, WRITTEN
 from .checks.body import (  # noqa: F401
     CONTACT_LIMITS,
     CROSSING,
@@ -89,7 +90,7 @@ class FileCheck(NamedTuple):
     name: str
     check: Callable
     given: Callable = _nothing
-    runtime: bool = False
+    reads: int = WRITTEN
 
 
 class Files(check_run.Released):
@@ -259,7 +260,7 @@ def _outside(name, check, *reads):
             return False if source.ran else None, f"not passed on these files: {', '.join(lacking)}"
         return check(source, values)
 
-    return FileCheck(name, judged, lambda source: (source.lacking(reads),), runtime=True)
+    return FileCheck(name, judged, lambda source: (source.lacking(reads),), RUNTIME)
 
 
 RENDERERS = ("web-shots", "realitykit")
@@ -289,8 +290,8 @@ def _table():
         "structures stay apart",
         "broad muscles lie close",
         "limbs out of the trunk",
-        FileCheck("covered muscle parts stay covered", covered),
-        FileCheck("muscles of raised arms", shoulders),
+        FileCheck("covered muscle parts stay covered", covered, reads=MODELS),
+        FileCheck("muscles of raised arms", shoulders, reads=MODELS),
         FileCheck("limits hold", limits_hold),
         "anchors and props",
         "grip on a bar",
@@ -298,11 +299,11 @@ def _table():
         "stance",
         "balance",
         FileCheck("left/right symmetry", symmetry),
-        FileCheck("closed 2-manifold, lite", closed),
+        FileCheck("closed 2-manifold, lite", closed, reads=MODELS),
         "see-through",
         FileCheck("cells and patches seen", seen),
         FileCheck("colours read clean", clean),
-        FileCheck("outlines smooth", outlines),
+        FileCheck("outlines smooth", outlines, reads=MODELS),
         "stretch",
         FileCheck("muscles pull their way", pulling),
         _outside("highlights visible", highlights, *RENDERERS),
@@ -329,7 +330,18 @@ def _table():
 
 
 RUN = _table()
-RUNTIME_CHECKS = tuple(c.name for c in RUN if isinstance(c, FileCheck) and c.runtime)
+RUNTIME_CHECKS = tuple(c.name for c in RUN if isinstance(c, FileCheck) and c.reads == RUNTIME)
+
+
+def _bound(source):
+    return [
+        c if isinstance(c, str) else (c.name, partial(c.check, source), partial(c.given, source), c.reads) for c in RUN
+    ]
+
+
+def _again(blender, ran):
+    source = Files(blender=blender, ran=ran)
+    return source, _bound(source)
 
 
 def _filter_terms(only):
@@ -360,6 +372,7 @@ def run(
     release=None,
     log=print,
     blender=True,
+    exported=None,
     rendered=None,
     only=None,
     list_checks=False,
@@ -369,15 +382,11 @@ def run(
     from . import stages
 
     source = Files(release, log, blender, ran=rendered is not None)
-    bound = (
-        c if isinstance(c, str) else (c.name, partial(c.check, source), partial(c.given, source), c.runtime)
-        for c in RUN
-    )
-    checks = check_run.listed(source, list(bound))
-    active = checks if include_runtime else [c for c in checks if not c[3]]
+    checks = sorted(check_run.listed(source, _bound(source)), key=lambda check: check.reads)
+    active = checks if include_runtime else [c for c in checks if c.reads != RUNTIME]
     selected = _filter_checks(active, only)
     if list_checks:
-        built = release is not None or stages.release_stands()
+        built = release is not None or stages.models_stand()
         summary = []
         for name, _, given, _ in selected:
             try:
@@ -389,7 +398,12 @@ def run(
             summary.append({"name": name, "status": status})
         return summary
 
-    results, measured = check_run.run(source, selected, log, rendered)
+    again = None
+    if release is None:
+        stages.models(log)
+        again = partial(_again, blender, source.ran)
+    waits = {what: wait for what, wait in ((WRITTEN, exported), (RUNTIME, rendered)) if wait}
+    results, measured = check_run.run(source, selected, log, waits, again)
     if not only:
         if include_runtime:
             (BUILD / "verify").mkdir(parents=True, exist_ok=True)
