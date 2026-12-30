@@ -7,7 +7,7 @@ from scipy import ndimage
 from scipy.signal import find_peaks
 from scipy.spatial import cKDTree
 
-from pipeline import catalog, closed, lattice, lite, meshops, verify, voxel
+from pipeline import catalog, closed, lattice, lite, meshops, native, verify, voxel
 from pipeline.paths import BUILD
 
 BUDGET = 45_000
@@ -102,6 +102,28 @@ def test_holes_open_only_to_the_midline_are_filled():
     filled = closed.fill_holes(occ)
     assert filled[3:, 3, 3].all()
     assert not filled[1:3, 2, 2].any()
+
+
+def test_only_what_lies_near_the_middle_of_two_limbs_parts():
+    rng, f, spacing = np.random.default_rng(4), lite.COARSE, 0.0025
+    x, y, z = np.meshgrid(np.arange(14), np.arange(16), np.arange(12), indexing="ij")
+    ahead = (x + 0.6 * y - 14 + np.sin(z)).astype(np.float32)
+    where, label = rng.random((27, 32, 24)) < 0.9, rng.integers(0, 2, (27, 32, 24))
+    even = ndimage.zoom(voxel.smoothed(ahead, 1.0), f, order=1, grid_mode=True, mode="nearest")[1:]
+    asked = np.where(label > 0, lite.GAP / 2, lite.GAP) / spacing
+    near = lite._near_middle(ahead, where, label, spacing)
+    assert np.array_equal(near, where & (np.abs(even) < asked)) and 1000 < near.sum() < where.sum() / 2
+
+
+@pytest.mark.skipif(lite._sight() is None, reason="needs a C compiler")
+def test_the_skin_is_seen_the_same_in_c_and_in_numpy(monkeypatch):
+    rng = np.random.default_rng(5)
+    tissue, inside = rng.random((14, 20, 16)) < 0.03, np.zeros((14, 20, 16), bool)
+    inside[3:, 2:-2, 3:-3] = True
+    fast = lite._skin_in_sight(tissue, inside, inside & ~tissue, reach=12)
+    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    assert np.array_equal(fast, lite._skin_in_sight(tissue, inside, inside & ~tissue, reach=12))
+    assert len(np.unique(fast)) > 20
 
 
 def test_split_orders_the_left_copies_like_the_right():
@@ -216,7 +238,9 @@ def test_a_limb_parts_from_the_trunk_where_they_touch_and_where_what_filled_the_
     )
     occ = np.zeros(shape, bool)
     occ[4:] = True
-    cavity, carve = lite._cavities_and_contacts(body, occ, skeleton, np.array([0, 1, 0, 2]), lambda _: None)
+    cavity, carve = lite._cavities_and_contacts(
+        body, occ, skeleton, lite.limbs_of(body, skeleton, np.array([0, 1, 0, 2])), lambda _: None
+    )
     solid = (occ | cavity) & ~carve
     parts, _ = ndimage.label(voxel.sdf(solid, h, closed.SMOOTH) < lattice.SURFACE_OFFSET)
     arm, trunk = (set(parts[(label == k) & solid].tolist()) - {0} for k in (1, 2))

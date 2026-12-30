@@ -85,7 +85,7 @@ def _assemble(domain, index, dirichlet, limb=None, one_piece=None):
             rows.append(i[link])
             cols.append(j[link])
             fixed = joined & (j < 0)
-            np.add.at(rhs, i[fixed], dirichlet[far][both][fixed])
+            rhs[i[fixed]] += dirichlet[far][both][fixed]
     return np.concatenate(rows), np.concatenate(cols), diag, rhs
 
 
@@ -209,8 +209,8 @@ def _store():
     solve_field(skeleton, rig.bone_weights(skeleton, lattice.load_meshes())).save(BUILD / "field.npz")
 
 
-def structure_limb(skeleton):
-    return _coarse(skeleton, rig.bone_weights(skeleton, lattice.load_meshes()), lattice.load())[-1]
+def structure_limb(skeleton, body):
+    return _coarse(skeleton, rig.bone_weights(skeleton, lattice.load_meshes()), body)[-1]
 
 
 def _coarse(skeleton, bone_weights, body):

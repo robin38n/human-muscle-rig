@@ -14,6 +14,7 @@ CAVITY = 0.025
 SIGHT_RAYS, SIGHT_STEPS = 64, 40
 SIGHT_SHARE = 0.1
 GAP = 0.005
+SWAY = 2
 CLOSE = {"hand": 0.004, "foot": 0.0075}
 LIMB = {"hand": "upper_arm", "foot": "thigh"}
 BLEND = 0.025
@@ -61,8 +62,7 @@ def _store_surface():
 
 
 class Body:
-    def __init__(self):
-        body = lattice.load()
+    def __init__(self, body):
         self.grid, self.label, self.inside = body.grid, body.label, body.inside
         self.part, self.parts = body.part, body.parts
         self.structures = {s.id: s for s in catalog.load()}
@@ -91,8 +91,7 @@ class Body:
         if isinstance(mask_or_box, tuple):
             lo, hi = mask_or_box
         else:
-            idx = np.nonzero(mask_or_box)
-            lo, hi = np.array([i.min() for i in idx]), np.array([i.max() + 1 for i in idx])
+            lo, hi = lattice.bounds(mask_or_box)
         pad = int(np.ceil(margin / self.grid.h))
         lo, hi = np.maximum(np.asarray(lo) - pad, 0), np.minimum(np.asarray(hi) + pad, self.label.shape)
         return tuple(slice(int(a), int(b)) for a, b in zip(lo, hi))
@@ -126,8 +125,9 @@ def _head(body, occ):
 
 def extremity_regions(body, skeleton, structure_limb):
     limbs = list(skeleton.config["limbs"])
-    out = []
-    for kind, radius in CLOSE.items():
+
+    def region(of_kind):
+        kind, radius = of_kind
         bones = body.extremity[kind][body.label]
         block = body.window(bones, BLEND + 2 * radius + 0.01)
         label, part = body.label[block], body.part[block]
@@ -136,8 +136,9 @@ def extremity_regions(body, skeleton, structure_limb):
         nearest = ndimage.distance_transform_edt(label == 0, return_distances=False, return_indices=True)
         own &= structure_limb[label[tuple(nearest)]] == limbs.index(LIMB[kind]) + 1
         del nearest
-        out.append((kind, block, (voxel.distance(own) * body.grid.h).astype(np.float32)))
-    return out
+        return kind, block, (voxel.distance(own) * body.grid.h).astype(np.float32)
+
+    return parallel.tmap(region, CLOSE.items())
 
 
 def _extremities(body, occ, skeleton, structure_limb):
@@ -261,13 +262,16 @@ def _closed(occ, radius, h):
     return occ | ~voxel.within(~grown, radius, h)[: occ.shape[0]]
 
 
-def _evened(a, shape, f=COARSE):
-    pad = (-shape[0]) % f
-    a = ndimage.zoom(voxel.smoothed(a.astype(np.float32), 1.0), f, order=1, grid_mode=True, mode="nearest")
-    return a[pad : pad + shape[0], : shape[1], : shape[2]]
+def _near_middle(ahead, where, label, spacing, f=COARSE):
+    even = voxel.smoothed(ahead.astype(np.float32), 1.0)
+    near = where & lattice.whole(np.abs(even) < GAP / spacing + SWAY, where.shape, f)
+    at = np.argwhere(near) + [(-where.shape[0]) % f, 0, 0]
+    even = ndimage.map_coordinates(even, (at.T + 0.5) / f - 0.5, order=1, mode="nearest")
+    near[near] = np.abs(even) < np.where(label[near] > 0, GAP / 2, GAP) / spacing
+    return near
 
 
-def _cavities_and_contacts(body, occ, skeleton, structure_limb, log):
+def _cavities_and_contacts(body, occ, skeleton, limbs, log):
     f = COARSE
     tissue, skin_in = (2 * lattice.filled(a, f) >= f**3 for a in (occ, body.inside))
     head = lattice.filled(body.label == body.number["head"], f) > 0
@@ -277,15 +281,15 @@ def _cavities_and_contacts(body, occ, skeleton, structure_limb, log):
     sight = _skin_in_sight(held[0] > 0, held[1] == f**3, held[2] > 0)
     cavity &= lattice.whole(sight <= SIGHT_SHARE, cavity.shape, f)
     log(f"body cavities {cavity.sum() * (body.grid.h * f) ** 3 * 1e3:.1f} litres (half body)")
-    limb, limbs = limbs_of(body, skeleton, structure_limb)
+    limb, limbs = limbs
     solid = occ | lattice.whole(cavity, occ.shape, COARSE)
     carve = np.zeros_like(solid)
-    reach = np.where(body.label > 0, GAP / 2, GAP) / (body.grid.h * f)
 
     def beside(limb_of):
         k, (name, joined) = limb_of
         mine, rest = (np.maximum(voxel.distance(tissue & part) - 0.5, 0) for part in (limb == k, limb != k))
-        return name, solid & (np.abs(_evened(rest - mine, occ.shape)) < reach) & ~lattice.whole(joined, occ.shape, f)
+        where = solid & ~lattice.whole(joined, occ.shape, f)
+        return name, _near_middle(rest - mine, where, body.label, body.grid.h * f)
 
     for name, gap in parallel.tmap(beside, enumerate(limbs, start=1)):
         carve |= gap
@@ -319,12 +323,21 @@ def _directions(n):
     return np.stack([r * np.cos(phi), r * np.sin(phi), z], axis=1)
 
 
+def _sight():
+    truths = np.ctypeslib.ndpointer(bool, flags="C_CONTIGUOUS")
+    whole, wholes, reals = native.WHOLE, native.WHOLES, native.REALS
+    return native.compiled("sight", "sight", whole, reals, reals, whole, wholes, truths, truths, reals)
+
+
 def _skin_in_sight(tissue, inside, candidates, reach=SIGHT_STEPS, rays=SIGHT_RAYS):
-    at = np.argwhere(candidates).astype(np.float64)
-    shape = np.array(tissue.shape)
+    at = np.argwhere(candidates).astype(np.float64, order="C")
+    shape, in_c = np.array(tissue.shape), _sight()
 
     def along(d):
         seen, todo, p = np.zeros(len(at)), np.arange(len(at)), at.copy()
+        if in_c:
+            in_c(len(at), at, d, reach, shape, tissue, inside, seen)
+            return seen
         for _ in range(reach):
             p += d
             i = np.round(p).astype(int)
@@ -347,11 +360,13 @@ def _skin_in_sight(tissue, inside, candidates, reach=SIGHT_STEPS, rays=SIGHT_RAY
 
 def solid(body, skeleton, structure_limb, log=print):
     occ = body.label > 0
-    head_block, head_weight = _head(body, occ)
-    extremities, (block, fingers) = _extremities(body, occ, skeleton, structure_limb)
-    occ = _closed(occ, CREVICE, body.grid.h)
-    occ[block] |= fingers
-    cavity, carve = _cavities_and_contacts(body, occ, skeleton, structure_limb, log)
+    with parallel.threads(1) as pool:
+        limbs = pool.submit(limbs_of, body, skeleton, structure_limb)
+        head_block, head_weight = _head(body, occ)
+        extremities, (block, fingers) = _extremities(body, occ, skeleton, structure_limb)
+        occ = _closed(occ, CREVICE, body.grid.h)
+        occ[block] |= fingers
+        cavity, carve = _cavities_and_contacts(body, occ, skeleton, limbs.result(), log)
     occ |= cavity
     occ &= ~carve
     del cavity, carve
@@ -615,9 +630,11 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
 
 def _surfaced(log):
     skeleton = rig.frame(log)
-    limbs = skin.structure_limb(skeleton)
-    body = Body()
+    held = lattice.load()
+    limbs, body = skin.structure_limb(skeleton, held), Body(held)
+    del held
     occ, smoothing, extremities = solid(body, skeleton, limbs, log)
+    body.inside = body.part = None
 
     def extremity(points):
         return extremity_distance(body, extremities, points)[0]
@@ -634,7 +651,7 @@ def _surfaced(log):
 
 def _assemble(log):
     V, F, N, mirror, kinds, face_cell, found, occlusion = surfaced(log)
-    body, skeleton, meshes = Body(), rig.build(), lattice.load_meshes()
+    body, skeleton, meshes = Body(lattice.load()), rig.build(), lattice.load_meshes()
     kinds, bone_weights = [body.structures[kind] for kind in kinds], rig.bone_weights(skeleton, meshes)
     full, field_ = model.build(log), skin.body_field(log)
     joints, w = weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror, kinds, full)

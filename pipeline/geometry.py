@@ -4,7 +4,7 @@ import numpy as np
 from scipy import ndimage
 
 from . import bp3d, catalog, ear, eyes, generate, kept, meshops, older, parallel, sheets, voxel
-from .lattice import SKIN, SURFACE_OFFSET, Body, H, grow_inward, part_mesh, savez
+from .lattice import SKIN, SURFACE_OFFSET, Body, H, bounds, grow_inward, part_mesh, savez
 from .paths import BODIES, BODY, BUILD, build_of
 
 SMOOTH = 0.8
@@ -212,7 +212,7 @@ def _spread(body, s):
 
 
 def _join(occ, part, reach):
-    lo, hi = _bbox(part)
+    lo, hi = bounds(part)
     pad = int(np.ceil(reach / H))
     block = tuple(slice(max(a - pad, 0), b + pad) for a, b in zip(lo, hi))
     ends = [ndimage.distance_transform_edt(~m[block], return_indices=True) for m in (occ, part)]
@@ -221,14 +221,9 @@ def _join(occ, part, reach):
 
 
 def _window(body, ids, margin):
-    lo, hi = _bbox(body.mask(*ids))
+    lo, hi = bounds(body.mask(*ids))
     pad = int(round(margin / H))
     return np.maximum(lo - pad, 0), np.minimum(hi + pad, body.label.shape)
-
-
-def _bbox(mask):
-    held = [np.flatnonzero(mask.any(axis=other)) for other in ((1, 2), (0, 2), (0, 1))]
-    return np.array([at[0] for at in held]), np.array([at[-1] + 1 for at in held])
 
 
 def _thicken(occ, depth, need):
@@ -244,7 +239,7 @@ def _surface(body, s, box):
         if not mask.any():
             raise RuntimeError(f"{s.id} owns no voxels")
         offset = np.subtract(solid_grid.lo, grid.lo)
-        lo, hi = (corner + offset for corner in _bbox(mask))
+        lo, hi = (corner + offset for corner in bounds(mask))
     else:
         if box is None:
             raise RuntimeError(f"{s.id} owns no voxels")
@@ -358,7 +353,7 @@ def save(body, meshes):
     savez(BUILD / "meshes.npz", arrays)
     solids = {}
     for sid, (grid, mask) in body.solid.items():
-        lo, hi = _bbox(mask)
+        lo, hi = bounds(mask)
         solids[f"solid|{sid}|lo"] = np.add(grid.lo, lo)
         solids[f"solid|{sid}|mask"] = mask[tuple(slice(a, b) for a, b in zip(lo, hi))]
     whole = {

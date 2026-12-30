@@ -94,6 +94,11 @@ def whole(a, shape, f):
     return a[pad : pad + shape[0], : shape[1], : shape[2]]
 
 
+def bounds(mask):
+    held = [np.flatnonzero(mask.any(axis=other)) for other in ((1, 2), (0, 2), (0, 1))]
+    return np.array([at[0] for at in held]), np.array([at[-1] + 1 for at in held])
+
+
 def on_right(points):
     out = np.array(points, np.float64)
     out[:, 0] = -np.abs(out[:, 0])
