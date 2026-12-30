@@ -28,6 +28,21 @@ def test_pool_obeys_the_process_budget_before_limiting_worker_threads(monkeypatc
         assert pool.call_args.args[0] == 2
 
 
+def test_a_worker_keeps_surface_trees_only_until_the_region_changes(monkeypatch):
+    monkeypatch.setattr(solve, "_open", {})
+    monkeypatch.setattr(solve, "_read_region", lambda _: types.SimpleNamespace(cages={}))
+    first = solve._region("arm")
+    vertices = np.eye(3) * anatomy.SAMPLING
+    faces = np.array([[0, 1, 2]])
+    old = anatomy.nearest(vertices, vertices, faces)
+    assert solve._region("arm") is first
+    assert anatomy._tree.cache_info().currsize == 1
+    solve._region("hip")
+    assert anatomy._tree.cache_info().currsize == 0
+    new = anatomy.nearest(vertices, vertices.copy(), faces.copy())
+    assert all(np.array_equal(a, b) for a, b in zip(old, new))
+
+
 def test_every_pose_is_reached_from_the_nearest_one_before_it():
     wanted = [at(90, 0), at(30, 0), at(60, 0), at(60, -80)]
     assert solve.plan(wanted, {REST: None}) == [

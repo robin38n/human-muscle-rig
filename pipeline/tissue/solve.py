@@ -149,6 +149,7 @@ def _read_region(path):
 def _region(path):
     if _open.get("path") != path:
         _open.clear()
+        anatomy._tree.cache_clear()
         _open.update(path=path, region=_read_region(path))
         for box in _open["region"].cages.values():
             box.member = None
