@@ -268,7 +268,11 @@ class Tissue:
         self.centres = bodies.centres((nx, ny, nz), field.origin, field.spacing)
 
         names = list(dict.fromkeys(keys))
-        share = {name: field.values[..., [j for j, key in enumerate(keys) if key == name]].sum(-1) for name in names}
+        held, share = field.values.reshape(-1, len(keys))[field.cells], {}
+        for name in names:
+            share[name] = np.zeros((nx, ny, nz), np.float32)
+            share[name].reshape(-1)[field.cells] = held[:, [j for j, key in enumerate(keys) if key == name]].sum(-1)
+        del held
         self.domain = (sum(share.values()) > 0.5) | self.bone
         shell = ndimage.distance_transform_edt(self.domain) * self.spacing < SHELL
         shell &= ~self.bone & (share["head"] > 0.97)

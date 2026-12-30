@@ -200,7 +200,7 @@ class Field:
 def body_field(log=print, body=BODY):
     rig.frame(log, body)
     stored = build_of(body) / "field.npz"
-    kept.apart("field", "skin._store", [stored], log, body)
+    kept.apart("field", "skin._store", [stored], log, body, tight=True)
     return Field.load(stored)
 
 
@@ -228,7 +228,7 @@ def _coarse(skeleton, bone_weights, body):
     free = domain & ~is_bone
     index = np.full(domain.shape, -1, np.int64)
     index[free] = np.arange(free.sum())
-    owner = labels[:, f // 2, :, f // 2, :, f // 2]
+    owner = labels[:, f // 2, :, f // 2, :, f // 2].copy()
     limbs = _cell_limbs(skeleton, joints, domain, free, index, dirichlet, owner, len(body.index))
     return pads, domain, is_bone, owner, joints, dirichlet, *limbs
 
@@ -263,6 +263,7 @@ def solve_field(skeleton, bone_weights, log=print):
     solved = iter(parallel.tmap(lambda task: _solve(task[0], rhs[:, task[1]], skeleton.names[task[2]]), tasks))
     given = np.flatnonzero(free | dirichlet.any(axis=-1))
     unknown, fixed = free.reshape(-1)[given], dirichlet.reshape(-1, len(joints))[given]
+    del dirichlet
     own = np.zeros((len(given), len(skeleton.names)), np.float32)
     for k, j in enumerate(joints):
         twin = int(skeleton.mirror[j])

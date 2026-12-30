@@ -295,7 +295,7 @@ def run(log=print):
         folder, names, maker = build_of(body), ["meshes.npz", "body.npz"], "geometry._build"
         if body != BODIES[0]:
             names, maker = [*names, "bones.npz", "shape.npz"], "shape._build"
-        kept.apart("geometry", maker, [folder / name for name in names], log, body)
+        kept.apart("geometry", maker, [folder / name for name in names], log, body, tight=True)
 
 
 def _build(log=print):
