@@ -26,7 +26,7 @@ ANY = {"eval", "exec", "globals"}
 _FUNCTION = 1
 _EVENTS = sys.monitoring.events.PY_START | sys.monitoring.events.PY_RESUME
 _TOOL = sys.monitoring.PROFILER_ID
-_live = ()
+_live = _bare = ()
 _own = threading.local()
 _before = None
 _beginning = threading.Lock()
@@ -382,11 +382,18 @@ def _stop():
     os.stat = _stat
 
 
+@functools.cache
+def _ours(file):
+    return file != __file__ and _relative(file) is not None
+
+
 def _ran(code, _offset):
+    if not _ours(code.co_filename):
+        return sys.monitoring.DISABLE
     targets = _targets()
     for recording in targets:
         recording.codes.add(code)
-    if targets and all(r.covered or r in targets for r in _live):
+    if targets and len(_bare) <= len(targets) and all(r in targets for r in _bare):
         return sys.monitoring.DISABLE
 
 
@@ -556,9 +563,10 @@ class recording:
         self._open(False)
 
     def _open(self, begins):
-        global _live
+        global _live, _bare
         with _beginning:
             _live = tuple(r for r in _live if r is not self) + (self,) * begins
+            _bare = tuple(r for r in _live if not r.covered)
             sys.monitoring.set_events(_TOOL, _EVENTS if _live else 0)
             if _live:
                 sys.monitoring.restart_events()
