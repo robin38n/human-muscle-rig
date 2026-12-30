@@ -373,6 +373,16 @@ def test_motion_is_measured_after_the_neighbouring_pulls_have_been_refreshed(pai
     assert not report.settled and report.residual <= equilibrium.FORCE and report.move > equilibrium.MOVE
 
 
+def test_reversing_pulls_use_the_last_change_of_position_and_requested_step():
+    old, step = np.array([3.0, 0.0]), np.array([1.0, 0.0])
+    assert equilibrium._fraction(step, old, -step, 0.5) == 0.25
+    assert equilibrium._fraction(step, old, -20 * step, 0.5) == 0.125
+    assert equilibrium._fraction(3 * step, old, -step, 0.5) == 0.5
+    assert equilibrium._fraction(-step, old, -step, 0.5) == 0.5
+    assert equilibrium._fraction(step, old, old, 0.5) == 0.5
+    assert equilibrium._fraction(step, old, step[::-1], 0.5) == 0.5
+
+
 @pytest.mark.parametrize("balanced", [True, False])
 def test_a_large_step_after_a_small_force_mixes_the_pulls_but_tests_the_full_load_again(pair, monkeypatch, balanced):
     system, layer = pair

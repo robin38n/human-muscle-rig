@@ -55,6 +55,14 @@ DRAWN, HARDER, HARDEST, LAST, STUCK = 14, 2.0, 128.0, 3, 3
 BRIEF, LESS = 6, 0.35
 
 
+def _fraction(step, old, asked, share):
+    if np.vdot(asked, old) >= 0:
+        return share
+    change = old - asked
+    slope = np.vdot(step, change) / np.vdot(change, change)
+    return min(share, max(share / 4, slope)) if slope > 0 else share
+
+
 def _returning(step, asked):
     over = np.vdot(step, asked)
     return over < 0 and -2 * over > max(np.vdot(step, step), np.vdot(asked, asked))
@@ -749,7 +757,7 @@ class System:
         begin, P = time.perf_counter(), self.points(x, T)
         last, idle, share, fresh = np.inf, 0, 1.0, False
         prior, mixed = None, False
-        previous = None
+        previous, refresh = None, None
         for n in range(most):
             if n and joint is not None:
                 self.out = joint.at(P)
@@ -779,10 +787,16 @@ class System:
                 fresh = False
                 x, P = down
                 continue
-            if fresh and prior is not None and last > move:
-                self.areolar.pulls = self.areolar.mixed(self.areolar.pulls, prior, share)
-                fresh, mixed = False, True
-                continue
+            if fresh and last > move:
+                ratio = share
+                if refresh is not None and n >= 2 * SOON:
+                    old_x, old = refresh
+                    ratio = _fraction(x - old_x, old, asked, share)
+                refresh = x, asked
+                if prior is not None:
+                    self.areolar.pulls = self.areolar.mixed(self.areolar.pulls, prior, ratio)
+                    fresh, mixed = False, True
+                    continue
             fresh, mixed = False, False
             reverse = previous is not None and _returning(x - previous, asked)
             previous = x if move is not None and self.areolar is not None else None
