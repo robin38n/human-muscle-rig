@@ -48,7 +48,7 @@ UNDER, ABOVE = SHOULDER[1] - 0.5 * LENGTH, SHOULDER[1] - 0.2 * LENGTH
 def parted():
     body, meshes = touching()
     before = apart(body, UNDER)
-    return body, meshes, parting.part(body, meshes, SHOULDER, ELBOW, lambda *_: None), before
+    return body, meshes, parting.Parted(body, SHOULDER, ELBOW).moved(meshes, lambda *_: None), before
 
 
 def _crosses_itself(V, F):
