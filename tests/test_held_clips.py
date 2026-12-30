@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 from scipy.optimize import nnls
 from scipy.spatial import Delaunay
@@ -217,6 +219,31 @@ def test_the_keys_of_a_clip_stand_where_the_clip_stands_when_it_rests_at_them_an
                 where = [pose.world_matrices(sk, *placed)[:, :3, 3] for placed in ((turned, stands), (q[f], root[f]))]
                 assert np.allclose(*where, atol=1e-9), (name, f)
     assert flying > 0
+
+
+def placed_clips(m, motion, by=0.0):
+    rng, out = np.random.default_rng(0), {}
+    for name in motion.clips:
+        _, rotations, lift = motion.sample(name)
+        shaken = rotations + rng.uniform(-by, by, rotations.shape)
+        out[name] = placing.place_clip(m, motion, name, shaken, lift)
+    return out
+
+
+def test_every_clip_is_placed_to_the_same_bytes_again_and_in_threads_beside_each_other(m):
+    motion = motion_of(m)
+    first = placed_clips(m, motion)
+    with ThreadPoolExecutor(3) as pool:
+        for again in pool.map(lambda _: placed_clips(m, motion), range(3)):
+            assert all(np.array_equal(a, b) for name in first for a, b in zip(first[name], again[name]))
+
+
+def test_no_placed_clip_hangs_on_the_last_digits_of_its_angles(m):
+    motion = motion_of(m)
+    still, shaken = placed_clips(m, motion), placed_clips(m, motion, 1e-13)
+    for name, placed in still.items():
+        where = [pose.world_matrices(m.skeleton, *own)[..., :3, 3] for own in (placed, shaken[name])]
+        assert np.abs(where[1] - where[0]).max() < 1e-10, name
 
 
 def test_the_muscle_up_passes_every_check_of_pipeline_motion_its_hands_rolling_over_the_bar_in_the_false_grip(

@@ -429,24 +429,14 @@ def skin_matrices(skeleton, world):
     return out
 
 
-SKINNED = 10_000
-
-
 def matrices(skeleton, spec):
     return skin_matrices(skeleton, world_matrices(skeleton, Motion(skeleton, []).solve(spec)))
 
 
 def skin(V, joints, weights, matrices):
-    out, rows = np.zeros((len(V), 3)), matrices[:, :3]
-    if in_rust := native.compiled("posed", "skinned"):
-        given = (V, np.float64), (joints, np.int64), (weights, np.float64), (rows, np.float64)
-        in_rust(*(np.ascontiguousarray(array, kind) for array, kind in given), out)
-        return out
-    for start in range(0, len(V), SKINNED):
-        some = slice(start, start + SKINNED)
-        homogeneous = np.concatenate([V[some], np.ones((len(V[some]), 1))], axis=1)
-        for k in range(joints.shape[1]):
-            out[some] += weights[some, k : k + 1] * np.einsum("nij,nj->ni", rows[joints[some, k]], homogeneous)
+    given = (V, np.float64), (joints, np.int64), (weights, np.float64), (matrices[:, :3], np.float64)
+    out = np.empty((len(V), 3))
+    native.compiled("posed", "skinned")(*(np.ascontiguousarray(array, kind) for array, kind in given), out)
     return out
 
 

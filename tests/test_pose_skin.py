@@ -29,15 +29,6 @@ def test_flexion_moves_a_point_above_the_joint_forward():
     assert np.allclose(still, point)
 
 
-def test_many_points_are_skinned_as_few(monkeypatch):
-    rng = np.random.default_rng(2)
-    V, joints, weights = rng.normal(size=(50, 3)), rng.integers(0, 3, (50, 4)), rng.dirichlet(np.ones(4), 50)
-    matrices = rng.normal(size=(3, 4, 4))
-    expected = pose.skin(V, joints, weights, matrices)
-    monkeypatch.setattr(pose, "SKINNED", 7)
-    assert np.allclose(pose.skin(V, joints, weights, matrices), expected, rtol=1e-14, atol=1e-14)
-
-
 def test_a_limb_moved_in_a_posed_body_lies_where_posing_the_whole_body_puts_it():
     sk, root = armed_skeleton(), (0.1, 0.2, 0.3)
     q, other = np.random.default_rng(0).normal(size=(2, len(sk.names), 4))

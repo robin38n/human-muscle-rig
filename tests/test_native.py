@@ -124,6 +124,11 @@ def _turned(skeleton, frames, by=0.4):
     return pose.skin_matrices(skeleton, pose.world_matrices(skeleton, q))
 
 
+def _posed_by_a_plain_sum(V, joints, weights, stack):
+    homogeneous = np.column_stack([V, np.ones(len(V))])
+    return np.einsum("nk,fnkij,nj->fni", weights, stack[:, joints, :3], homogeneous)
+
+
 @pytest.mark.parametrize("frames", [1, 3, pose.BLOCK, 2 * pose.BLOCK + 2])
 def test_points_posed_at_once_lie_where_a_plain_sum_over_their_joints_puts_them(frames):
     rng, skeleton = np.random.default_rng(8), tiny_model().skeleton
@@ -131,21 +136,19 @@ def test_points_posed_at_once_lie_where_a_plain_sum_over_their_joints_puts_them(
     weights = rng.random((500, 3)) * (rng.random((500, 3)) < 0.7)
     stack = _turned(skeleton, frames)
     posed = np.array(list(pose.Skinned(skeleton, V, joints, weights).each(stack)))
-    homogeneous = np.column_stack([V, np.ones(500)])
-    expected = np.einsum("nk,fnkij,nj->fni", weights, stack[:, joints, :3], homogeneous)
+    expected = _posed_by_a_plain_sum(V, joints, weights, stack)
     assert posed.shape == expected.shape and np.allclose(posed, expected, rtol=0, atol=1e-14)
 
 
-def test_skinned_points_have_the_bits_that_numpy_gives_them(monkeypatch):
+@pytest.mark.parametrize("count", [0, 1, 700])
+def test_points_skinned_alone_lie_where_a_plain_sum_over_their_joints_puts_them(count):
     rng, skeleton = np.random.default_rng(3), tiny_model().skeleton
-    matrices = _turned(skeleton, 1)[0]
-    for count in (0, 1, 700):
-        V, joints = rng.normal(size=(count, 3)), rng.integers(0, len(skeleton.names), (count, 4))
-        weights = rng.random((count, 4)).astype(np.float32)
-        compiled = pose.skin(V, joints, weights, matrices)
-        with monkeypatch.context() as patched:
-            patched.setattr(native, "compiled", lambda *_: None)
-            assert np.array_equal(compiled, pose.skin(V, joints, weights, matrices)) and compiled.shape == (count, 3)
+    stack = _turned(skeleton, 1)
+    V, joints = rng.normal(size=(count, 3)), rng.integers(0, len(skeleton.names), (count, 4))
+    weights = rng.random((count, 4)).astype(np.float32)
+    skinned = pose.skin(V, joints, weights, stack[0])
+    expected = _posed_by_a_plain_sum(V, joints, weights, stack)[0]
+    assert skinned.shape == (count, 3) and np.allclose(skinned, expected, rtol=0, atol=1e-13)
 
 
 def test_contacts_are_judged_in_rust_as_in_numpy(monkeypatch):
