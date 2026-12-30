@@ -292,19 +292,20 @@ def patched(log=print, body=BODY):
 
 
 def models(log=print):
-    with parallel.threads(2) as pool:
+    with parallel.threads(3) as pool:
         both = pool.submit(timing.timed, "patches", patched, log)
         rigged = timing.timed("model", model.build, log)
+        head = pool.submit(timing.timed, "head", plain.build, log)
         if CARRIED:
             from . import carry
 
             carry.run(log)
         clips = pool.submit(timing.timed, "clips", example_clips, log)
         full, light, found = both.result()
-        clips = clips.result()
+        clips, head = clips.result(), head.result()
     for variant, listed in found.items():
         log(f"patches on the {variant} model: {len(listed)} cells, {sum(p['faces'] for p in listed)} faces")
-    return Release(rigged, full, light, clips, found, plain.build(log))
+    return Release(rigged, full, light, clips, found, head)
 
 
 def listed_patches(found):
