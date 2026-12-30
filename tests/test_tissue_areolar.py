@@ -135,6 +135,19 @@ def test_what_draws_neighbours_together_has_the_forces_and_the_stiffness_that_it
     assert np.array_equal(part.pressed(P)[1], pull.pressed(P)[1][:1])
 
 
+def test_rest_reports_the_force_left_after_refreshing_the_pulls(pair):
+    system, _ = pair
+    system.begin()
+    T = moved((0, 0, 0), (0, 0, -0.004))(1.0)
+    x, report = system.settle(system.X, T)
+    assert report.settled
+    system._hold()
+    P = system._looked(system.points(x, T))
+    measured = system.residual(system.state(x, P, stiffness=False))
+    assert measured <= equilibrium.FORCE
+    assert report.residual == pytest.approx(measured)
+
+
 def test_a_slack_muscle_follows_the_bone_that_it_lay_on(pair):
     system, between = pair
     path, gap = moved((0, 0, 0), (0, 0, -0.004)), {}

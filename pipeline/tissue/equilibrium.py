@@ -345,17 +345,16 @@ class System:
             self.drawn = self.areolar.glide(P)
         return P
 
-    def _drawn_anew(self, x, P, force, share):
-        if self.areolar is None:
-            return False
+    def _refreshed_residual(self, x, P, force, share):
         before = self.areolar.pulls
         self._looked(P)
-        if self.residual(self.state(x, P, stiffness=False)) <= force:
-            return False
+        residual = self.residual(self.state(x, P, stiffness=False))
+        if residual <= force:
+            return residual
         if share < 1:
             self.areolar.pulls = before
             self._looked(P, share)
-        return True
+        return None
 
     def _pairs(self, P):
         if self._last[0] is P:
@@ -730,9 +729,11 @@ class System:
             last = float(np.abs(asked).max()) / self.length
             if residual <= force and move is not None and last <= move:
                 if self._blend == 0 or move > MOVE or (down := self._off_the_ridge(x, P, state)) is None:
-                    if looks and self._drawn_anew(x, P, force, 1.0 if looks == LOOKS else 0.5):
-                        looks -= 1
-                        continue
+                    if looks and self.areolar is not None:
+                        residual = self._refreshed_residual(x, P, force, 1.0 if looks == LOOKS else 0.5)
+                        if residual is None:
+                            looks -= 1
+                            continue
                     return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
                 x, P = down
                 continue
