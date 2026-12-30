@@ -222,10 +222,11 @@ places:
     view: [0, 0]
     at: {male: [-0.259, 0.743, 0.146], female: [-0.249, 0.689, 0.138]}
     radius: 34
+    step: 0.3
     part: arm
     of: [palmaris_longus]
     measures:
-      ragged: {limit: {male: 0.65, female: 0.65}, soft: 3}
+      open: {limit: {male: 0.08, female: 0.08}, across: 1.5, deep: 1}
   arm-6:
     where: inner side of the bent elbow
     pose: elbow bent 100
