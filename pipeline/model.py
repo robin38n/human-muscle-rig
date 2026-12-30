@@ -58,6 +58,7 @@ class Model:
     outside: dict = field(default_factory=dict)
     plain: dict = field(default_factory=dict)
     shapes: forms.Forms | None = None
+    not_ridden: dict = field(default_factory=dict)
 
     @property
     def triangles(self):
@@ -330,6 +331,34 @@ def _weights(structures, meshes, skeleton, log):
     }
 
 
+def _riding(name, flat, meshes, evened, carried_by, skeleton, log):
+    spec = flat["sheets"][name]
+    rides, covers = spec["rides"], flat["sheets"][spec["rides"]["beneath"]]
+    drawn_up = {}, *flat["poses"], *spec.get("also", ()), *rides["poses"]
+    alone = [{j: {"elevation": at[j]["elevation"]} for j in ("shoulder", "scapula") if "elevation" in at.get(j, {})}
+             for at in drawn_up]  # fmt: skip
+    lifted = np.array([sum(at["elevation"] for at in only.values()) for only in alone], float)
+    matrices, lifts = (np.array([pose.matrices(skeleton, at) for at in every]) for every in (drawn_up, alone))
+    pieces = lambda ids: [((sid, key), V, F) for sid in ids for key, V, F in meshes[sid]]  # noqa: E731
+    parts, cover = pieces([name]), pieces(covers["muscles"])
+    beneath = lambda sheet: [(V, F, carried_by(part, V)) for part, V, F in pieces(sheet["under"])]  # noqa: E731
+    given, upon = np.concatenate([evened[part] for part, *_ in parts]), [(V, F, evened[part]) for part, V, F in cover]
+    asked = spec, [(V, F) for _, V, F in parts], given, beneath(spec), upon, matrices, lifts, lifted
+    names = skeleton.names, skeleton.chains
+    W = kept.result(f"laid/{name} riding", functools.partial(laid.riding, skeleton, *asked), *asked, *names)
+    now = _split(parts, W)
+    under = [*beneath(covers), *((V, F, now[part]) for part, V, F in parts)]
+    ends = {sid: meshes[sid] for end in covers["ends"] for sid in end["bones"]}
+    given = np.concatenate([evened[part] for part, *_ in cover])
+    carried = [skeleton.names[j].removesuffix("_r") for j in np.flatnonzero(given.max(axis=0) > 1e-3)]
+    over = covers | rides["settles"] | {"joints": list(dict.fromkeys([*covers["joints"], *carried]))}
+    asked = over, [(V, F) for _, V, F in cover], given, under, ends, matrices
+    settle = functools.partial(laid.weights, skeleton, *asked)
+    W = kept.result(f"laid/{rides['beneath']} settled", settle, *asked, *names)
+    log(f"the edge of {name} rides on {rides['bone']}, {len(matrices)} poses; {rides['beneath']} settled over it")
+    return now | _split(cover, W)
+
+
 def _moved(fitted, piece):
     if piece.structure.id not in fitted.rest:
         return np.zeros((len(piece.V), len(fitted.forms.names), 6), np.float32)
@@ -357,6 +386,10 @@ def _assemble(log):
     ao = np.minimum(ao + np.concatenate(shade.freed(moving, opened)), 1) * (1 - BORDER_STRENGTH * line)
 
     model = Model(skeleton, instances=instances, plain=plain)
+    for piece in pieces:
+        if piece.instance.side == "r" and piece.part in not_ridden and piece.structure.id not in fitted.weights:
+            assert piece.structure.id not in model.not_ridden, "one mesh a muscle"
+            model.not_ridden[piece.structure.id] = piece.V.astype(np.float32, copy=False), *not_ridden[piece.part]
     ao = np.split(ao, np.cumsum([len(piece.V) for piece in pieces])[:-1])
     for name in LAYER_ORDER:
         own = [k for k, piece in enumerate(pieces) if piece.structure.layer == name]

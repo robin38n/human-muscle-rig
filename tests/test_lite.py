@@ -13,6 +13,32 @@ from pipeline.paths import BUILD
 BUDGET = 45_000
 
 
+def test_lite_takes_each_sheet_and_fitted_muscle_from_the_right_side():
+    def muscle(name, side, cell):
+        return SimpleNamespace(side=side, cell=cell, structure=SimpleNamespace(id=name, layer="muscles"))
+
+    binding = {"laid": {"sheets": {"sheet": {}}}}
+    layer = SimpleNamespace(
+        V=np.arange(9).reshape(3, 3),
+        cell=np.array([1, 2, 3]),
+        joints=np.array([[0, 1], [1, 0], [1, 1]]),
+        weights=np.array([[0.5, 0.5], [0.25, 0.75], [0.5, 0.5]]),
+    )
+    full = SimpleNamespace(
+        skeleton=SimpleNamespace(names=["a", "b"], config={"binding": binding}),
+        layers={"muscles": layer},
+        instances=[muscle("sheet", "r", 1), muscle("fitted", "r", 2), muscle("fitted", "l", 3)],
+        plain={"fitted": None},
+        not_ridden={"sheet": (layer.V[:1] + 1, layer.joints[:1], np.array([[0.125, 0.875]]))},
+    )
+    taken = lite._strung(full)
+    assert set(taken) == {"sheet", "fitted"}
+    assert np.array_equal(taken["sheet"][0], layer.V[:1] + 1)
+    assert np.array_equal(taken["sheet"][1], [[0.125, 0.875]])
+    assert np.array_equal(taken["fitted"][0], layer.V[1:2])
+    assert np.array_equal(taken["fitted"][1], [[0.75, 0.25]])
+
+
 @pytest.fixture(scope="module")
 def built():
     path = BUILD / "lite.pkl"

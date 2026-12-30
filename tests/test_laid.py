@@ -7,7 +7,7 @@ from scipy import ndimage
 from scipy.spatial import cKDTree
 
 from pipeline import catalog, forms, laid, meshops, model, native, pose, rays, rig
-from pipeline.checks import body
+from pipeline.checks import body, raised
 from pipeline.paths import BODIES, build_of
 
 from .shapes import box, crossings_by_hand
@@ -279,12 +279,15 @@ def test_stiffening_a_join_only_pulls_the_vertices_next_to_the_other_muscle():
     np.testing.assert_allclose(pulled(beside_stiffness=3 * laid.TOGETHER) - free, 3 * join)
 
 
-@pytest.mark.skipif(laid._in_c() is None, reason="needs a C compiler")
-@pytest.mark.parametrize("enclosed", [0.0, 100.0])
-def test_the_forces_worked_out_in_c_are_those_of_numpy(monkeypatch, enclosed):
-    under, M = [(*trunk(), np.ones((len(trunk()[0]), 1)))], np.tile(np.eye(4), (5, 1, 1, 1))
+def test_points_are_carried_where_they_are_to_go_by_the_joints_that_go_there():
+    V = np.array([[-0.08, 1.2, 0.0], [-0.06, 1.2, 0.0], [-0.04, 1.2, 0.0]])
+    still, up, out = np.eye(4), np.eye(4), np.eye(4)
+    up[1, 3], out[0, 3] = 0.04, -0.04
+    matrices = np.array([[still, still, still], [still, up, out]])
+    goes = np.stack([V, V + [-0.01, 0.02, 0]], axis=1)
+    W = laid.carried_to(V, goes, matrices, [0, 1, 2], np.ones(2))
+    assert np.allclose(W, [0.25, 0.5, 0.25], atol=0.01)
 
-    costs = {"contact": laid.CONTACT, "volume": laid.VOLUME, "fair": laid.FAIR, "enclosed": enclosed}
 
 def blade():
     names, still = ["spine_05", "blade_angle_r"], {"up": np.array([0.0, 1.0, 0.0])}
@@ -391,10 +394,12 @@ def test_a_sheet_feels_what_is_beneath_it_all_over_its_faces():
         assert np.allclose(sheet.spots(V)[len(V) :: len(F)], inside) and len(sheet.facing) == len(sheet.shares)
 
 
-def _uneven(sheet, w):
-    apart = w - sheet.like @ w
-    return (sheet.weigh * apart**2).sum() / sheet.weigh.sum()
+@pytest.mark.skipif(laid._in_c() is None, reason="needs a C compiler")
+@pytest.mark.parametrize("enclosed", [0.0, 100.0])
+def test_the_forces_worked_out_in_c_are_those_of_numpy(monkeypatch, enclosed):
+    under, M = [(*trunk(), np.ones((len(trunk()[0]), 1)))], np.tile(np.eye(4), (5, 1, 1, 1))
 
+    costs = {"contact": laid.CONTACT, "volume": laid.VOLUME, "fair": laid.FAIR, "enclosed": enclosed}
 
 def test_an_even_ramp_costs_an_even_sheet_nothing_but_a_tear_does():
     (V, F, share), n = muscle(), 21 * 7
@@ -721,6 +726,14 @@ def test_no_broad_muscle_stands_off_the_body_like_a_wing_or_lets_the_ribs_throug
     for spec, ((share, name), (through, other), _) in zip(specs, lying(stack)):
         assert share <= body.LYING_LIMIT, (spec, name, round(share, 3))
         assert through <= body.THROUGH_LIMIT, (spec, other, round(through, 3))
+
+
+def test_lite_receives_the_same_vertices_as_the_full_model_before_the_edge_is_lifted(built):
+    for name, (points, joints, weights) in built.not_ridden.items():
+        instance = next(i for i in built.instances if i.structure.id == name and i.side == "r")
+        layer = built.layers[instance.structure.layer]
+        assert np.array_equal(points, layer.V[layer.cell == instance.cell])
+        assert len(points) == len(joints) == len(weights)
 
 
 def test_the_deltoid_keeps_its_bulk_all_round_the_shoulder(built):

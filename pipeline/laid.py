@@ -106,7 +106,7 @@ def _broadly(V, area):
 
 
 class Sheet:
-    def __init__(self, parts, edge_stiffness=1.0):
+    def __init__(self, parts, touches=MIDDLE, *, edge_stiffness=1.0):
         self.in_c = _in_c()
         self.V, self.F = V, F = meshops.merge(parts)
         n = len(V)
@@ -152,13 +152,11 @@ class Sheet:
         rows = np.tile(np.arange(m), 2)
         self.step = sparse.csr_matrix((np.repeat([1.0, -1.0], m), (rows, self.pairs.T.ravel())), shape=(m, n))
         rows, corners = np.repeat(np.arange(len(F)), 3), F.ravel()
-        middles = sparse.csr_matrix((np.full(3 * len(F), 1 / 3), (rows, corners)), shape=(len(F), n))
-        self.places = sparse.vstack([sparse.identity(n), middles]).tocsr()
-        self.shares = np.r_[self.area, faces] / 2
-        facing = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
-        self.facing = np.concatenate(
-            [self.normals, facing / np.maximum(np.linalg.norm(facing, axis=1), 1e-12)[:, None]]
-        )
+        within = [sparse.csr_matrix((np.tile(at, len(F)), (rows, corners)), shape=(len(F), n)) for at in touches]
+        self.places = sparse.vstack([sparse.identity(n), *within]).tocsr()
+        self.shares = np.concatenate([self.area, *[faces / len(touches)] * len(touches)]) / 2
+        facing = facing / np.maximum(np.linalg.norm(facing, axis=1), 1e-12)[:, None]
+        self.facing = np.concatenate([self.normals, *[facing] * len(touches)])
         i, j = np.concatenate([edges, beside]).T
         self.mean = Rows.summed(np.r_[i, j], np.r_[j, i], 1.0, n).over_row_sums()
         self.like, self.weigh = self.mean, self.area
@@ -407,8 +405,81 @@ def turned(V, W, lies, there, ends, by):
     return np.where(there[:, None], W, begin)
 
 
+def below_upper_edge(V):
+    x, y = V[:, 0], V[:, 1]
+    columns = np.arange(x.min(), x.max() + EDGE_COLUMN, EDGE_COLUMN)
+    top = np.array([y[np.abs(x - at) <= EDGE_COLUMN].max(initial=-np.inf) for at in columns])
+    there = np.isfinite(top)
+    return np.interp(x, columns[there], top[there]) - y
+
+
+def _fading(way, full, none):
+    share = np.clip((none - way) / (none - full), 0, 1)
+    return share * share * (3 - 2 * share)
+
+
+def under_the_cover(V, above):
+    outmost = np.c_[V[:, :2], np.full(len(V), above.grid.lo[2] * H)]
+    return _fading(above.at(outmost)[0], 0, COVER_FADES)
+
+
+def upright(skeleton, matrices):
+    return np.abs(matrices[:, skeleton.index("spine_05"), :3] - np.eye(4)[:3]).max(axis=(1, 2)) < 1e-9
+
+
+def risen(V, area, moved, below, out, spec, still):
+    aside, rise = moved
+    rise = rise + spec["outward"] * np.maximum(-aside, 0)
+    inner = _fading(-out, *spec["in"])
+    up = V[:, 1:2] + (inner * (1 - below / spec["fades"]))[:, None] * rise
+    up -= spec["slack"] * np.clip(1 - rise / RAISED, 0, 1)
+    rate = spec["pull"] / OUT**2 * area * inner * _fading(out, 0, spec["out"]) * _fading(below, 0, spec["down"])
+    own = np.flatnonzero(rate)
+    least = np.concatenate([up[own], V[own, :1] + np.minimum(aside, 0)])
+    rates = np.concatenate([rate[own], spec["aside"] * rate[own]])
+    return np.tile(own, 2), np.repeat([1, 0], len(own)), np.where(still, least, -np.inf), rates
+
+
+def riding(skeleton, spec, parts, W, under, over, matrices, lifts, lifted):
+    rides, sheet = spec["rides"], Sheet(parts, SPREAD)
+    V, index = sheet.V, lambda names: [skeleton.index(skeleton.joints(name)[0]) for name in names]
+    (bone,), girdle = index([rides["bone"]]), index(rides["joints"])
+    below, inwards = below_upper_edge(V), V[:, 0] - skeleton.positions[bone][0]
+    outer, inner = rides["reaches"]
+    edge = np.flatnonzero((below < rides["edge"]) & (inwards > -outer) & (inwards < inner))
+    ribs = [part for part in under if part[0][:, 2].min() < 0.02]
+    goes = edge_drawn_up(V, W, edge, inwards, bone, matrices, lifts, lifted, ribs, over, rides["higher"])
+    own = np.zeros((len(edge), W.shape[1]))
+    own[:, girdle] = carried_to(V[edge], goes, matrices, girdle, np.where(lifted != 0, FOLLOWS_THE_LIFT, 1.0))
+    away, near = cKDTree(V[edge]).query(V, k=min(12, len(edge)))
+    much = 1 / (away + 0.004) ** 2
+    fade = 1 - np.clip(below / rides["down"], 0, 1)
+    fade = fade**2 * (3 - 2 * fade) * _eased(1 - (-inwards - outer) / 0.035) * _eased(1 - (inwards - inner) / 0.03)
+    begin = (1 - fade[:, None]) * W + fade[:, None] * np.einsum("nk,nkj->nj", much, own[near]) / much.sum(1)[:, None]
+    begin[edge] = own
+    held = (below > rides["down"]) | (inwards < -rides["free"]) | (np.abs(V[:, 0]) < 0.012)
+    begin[held] = W[held]
+    joints = index(spec["joints"])
+    joints += [int(j) for j in np.flatnonzero((W + begin).max(axis=0) > 1e-3) if j not in joints]
+    joints += [j for j in girdle if j not in joints]
+    reach = np.concatenate([goes.reshape(-1, 3), *(posed(V, W, M) for M in matrices)])
+    lo, hi = reach.min(axis=0) - ROOM, reach.max(axis=0) + ROOM
+    beneath, upon = (
+        Beneath(some, matrices, lo, hi, spec["closed"], spec.get("trunk", False)) for some in (under, over)
+    )
+    costs = {"contact": (CONTACT[0] * PRESS, CONTACT[1]), "volume": spec["volume"], "stands": spec["stands"]}
+    costs |= {"fair": rides["fair"], "stay": rides["stay"], "beside_stiffness": PULL}
+    pulled, now = (edge, goes, np.zeros(len(edge))), begin
+    for _ in range(rides["rounds"]):
+        found = np.zeros_like(W)
+        found[:, joints] = Fit(sheet, beneath, matrices, now, joints, held, pulled, upon, 0.0, W, **costs).fitted()
+        found[held] = W[held]
+        now = found
+    return now
+
+
 def weights(skeleton, spec, parts, W, under, bones, matrices, beside=(), over=(), follows=()):
-    sheet = Sheet(parts, spec.get("edge_stiffness", 1.0))
+    sheet = Sheet(parts, edge_stiffness=spec.get("edge_stiffness", 1.0))
     index = lambda names: [skeleton.index(skeleton.joints(name)[0]) for name in names]  # noqa: E731
     if instead := spec.get("instead"):
         W = W.copy()
