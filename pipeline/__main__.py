@@ -1,6 +1,7 @@
 import argparse
 import os
 import queue
+import signal
 import subprocess
 import sys
 import threading
@@ -152,13 +153,19 @@ def _both(arguments):
 
     command = [sys.executable, "-m", "pipeline", *arguments, "--body"]
     how = {"env": os.environ | {HELD: "1", "PYTHONUNBUFFERED": "1"}, "stdout": subprocess.PIPE, "text": True}
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
     with _alone("all"):
         runs = [subprocess.Popen([*command, body], stderr=subprocess.STDOUT, **how) for body in BODIES]
-        for body, lines in zip(BODIES, [_told(run) for run in runs]):
-            print(f"== {body}", flush=True)
-            for line in lines:
-                print(line, end="", flush=True)
-        ends = [run.wait() for run in runs]
+        try:
+            for body, lines in zip(BODIES, [_told(run) for run in runs]):
+                print(f"== {body}", flush=True)
+                for line in lines:
+                    print(line, end="", flush=True)
+        finally:
+            for run in runs:
+                if sys.exception():
+                    run.terminate()
+            ends = [run.wait() for run in runs]
     if failed := next(filter(None, ends), 0):
         raise SystemExit(failed)
 
