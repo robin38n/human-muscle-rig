@@ -89,6 +89,17 @@ def test_the_collarbone_follows_the_blade_in_its_lever_arms(body):
         assert np.allclose(arms[i], (found[1] - found[0]) / (2 * step), atol=2e-4), what
 
 
+def test_the_brachialis_pulls_less_far_from_the_elbow_than_the_biceps_by_as_much_as_measured(body):
+    pull, bends = body.pull, [body.motion.solve({"forearm_r": {"flexion": float(a)}}) for a in range(0, 136, 15)]
+    elbow = [
+        pull.arms(w, *pull.axes(w))[pull.at["elbow", "r", "flexion"]] for w in (worlds(body.skeleton, q) for q in bends)
+    ]
+    biceps, brachialis = (
+        np.mean([row[pull.strand_muscle == name][0] for row in elbow]) for name in ("biceps_brachii_long", "brachialis")
+    )
+    assert 0.55 < brachialis / biceps < 0.66
+
+
 def test_the_left_side_pulls_in_a_pose_as_the_right_one_does_in_its_mirror_image(body):
     pull, sk = body.pull, body.skeleton
     right, left = pull.strand_side == "r", pull.strand_side == "l"

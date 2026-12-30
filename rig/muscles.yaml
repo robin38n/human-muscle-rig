@@ -198,7 +198,7 @@ muscles:
               radius: {radius: 0.009, side: [1, 0, 0]}}
   brachialis:
     - newtons: 655
-      path: [[upper_arm, [-0.198, 1.14, 0.078]], [forearm, [-0.2115, 1.018, 0.076]]]
+      path: [[upper_arm, [-0.198, 1.14, 0.078]], [forearm, [-0.2115, 1.022, 0.076]]]
       round: {forearm: {radius: 0.016, side: front}}
   brachioradialis:
     - newtons: 140
