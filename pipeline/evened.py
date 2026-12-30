@@ -1,7 +1,7 @@
 import numpy as np
 from scipy import ndimage
 
-from . import meshops, voxel
+from . import meshops, native, parallel, voxel
 
 CELL = 2
 LOOK = 0.006
@@ -22,6 +22,7 @@ SNAP = 0.0008
 TURNED, SPLIT = 0.025, 0.030
 RIPPLE, WAVE = 0.0001, 0.006
 CRUMB = 0.02
+SOME = 20_000
 SAMPLES = np.array([[1 / 3, 1 / 3, 1 / 3], [2 / 3, 1 / 6, 1 / 6], [1 / 6, 2 / 3, 1 / 6], [1 / 6, 1 / 6, 2 / 3]])
 
 
@@ -56,6 +57,25 @@ def _at(field, places):
     return ndimage.map_coordinates(field, places.T, order=1, mode="nearest")
 
 
+def _total(field, index, ways, at, weight):
+    total, last = weight[0] * field[tuple(at.T)], np.array(field.shape) - 1
+    in_rust = native.compiled("evened", "along") if field.dtype == np.float32 else None
+    if in_rust:
+        given = np.ascontiguousarray(field), field.shape, index, index.shape, CELL, ways, at, weight, total
+        parallel.tmap(lambda part: in_rust(*given, part.start, part.stop), parallel.runs(len(at), SOME))
+        return total
+    for sign in (1.0, -1.0):
+        place, way = at.astype(float), sign * ways[index[tuple((at // CELL).T)]]
+        for k in range(1, len(weight)):
+            place += way
+            total += weight[k] * _at(field, place)
+            there = index[tuple(np.clip(np.rint(place).astype(int), 0, last).T // CELL)]
+            on = ways[there]
+            turn = on[:, 0] * way[:, 0] + on[:, 1] * way[:, 1] + on[:, 2] * way[:, 2]
+            way = np.where(((there >= 0) & (np.abs(turn) > 0.7))[:, None], on * np.sign(turn)[:, None], way)
+    return total
+
+
 def along_rims(field, grid, level, V, F, along=ALONG):
     index, ways, rim = _runs(V, F, grid)
     at = np.argwhere(np.abs(field - level) < BAND * grid.h)
@@ -65,31 +85,25 @@ def along_rims(field, grid, level, V, F, along=ALONG):
     own = field[tuple(at.T)]
     steps = np.arange(int(np.ceil(2.2 * along / grid.h)) + 1)
     weight = np.exp(-0.5 * (steps * grid.h / along) ** 2)
-    total, last = weight[0] * own, np.array(field.shape) - 1
-    for sign in (1.0, -1.0):
-        place, way = at.astype(float), sign * ways[cell]
-        for k in steps[1:]:
-            place += way
-            total += weight[k] * _at(field, place)
-            there = index[tuple(np.clip(np.rint(place).astype(int), 0, last).T // CELL)]
-            on = ways[there]
-            turn = np.einsum("ij,ij->i", on, way)
-            way = np.where(((there >= 0) & (np.abs(turn) > 0.7))[:, None], on * np.sign(turn)[:, None], way)
+    total = _total(field, index, np.ascontiguousarray(ways), np.ascontiguousarray(at), weight)
     out = field.copy()
     out[tuple(at.T)] = own + rim[cell] * (total / (2 * weight.sum() - weight[0]) - own)
     return _with_necks(field, out, level)
 
 
 def _with_necks(field, out, level):
-    (left, parts), (whole, _) = (ndimage.label(f < level) for f in (out, field))
+    left, parts = voxel.labelled(out < level)
+    if parts < 2:
+        return out
+    whole, _ = voxel.labelled(field < level)
     size = np.bincount(whole.ravel())
     size[0] = 0
     broken_from = ndimage.maximum(size[whole], left, np.arange(parts + 1))
     crumb = (left > 0) & (np.bincount(left.ravel()) < CRUMB * broken_from)[left]
     left[crumb] = 0
     out[crumb] = 2 * level - out[crumb]
-    lost, count = ndimage.label((field < level) & (out >= level))
-    if parts < 2 or not count:
+    lost, count = voxel.labelled((field < level) & (out >= level))
+    if not count:
         return out
     each = np.arange(1, count + 1)
     last = ndimage.maximum(ndimage.maximum_filter(left, 3), lost, each)

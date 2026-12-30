@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from scipy import ndimage
 
-from pipeline import blender_ops, closed, evened, meshops, voxel
+from pipeline import blender_ops, closed, evened, meshops, native, parallel, voxel
 from pipeline.lattice import SURFACE_OFFSET, H
 
 SHAPE = (70, 60, 24)
@@ -41,6 +41,17 @@ def test_teeth_as_high_as_the_steps_of_the_lattice_go_from_the_rim_of_a_sheet_an
     assert _rim(even).mean() == pytest.approx(_rim(field).mean(), abs=0.001)
     before, after = (meshops.volume(*_mesh(f)) for f in (field, even))
     assert after == pytest.approx(before, rel=0.03)
+
+
+@pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
+def test_the_rims_are_the_same_in_rust_and_in_numpy(toothed, monkeypatch):
+    field = toothed[0]
+    monkeypatch.setattr(parallel, "jobs", lambda: 3)
+    monkeypatch.setattr(evened, "SOME", 700)
+    fast = evened.along_rims(field, GRID, SURFACE_OFFSET, *_mesh(field))
+    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    slow = evened.along_rims(field, GRID, SURFACE_OFFSET, *_mesh(field))
+    assert field.dtype == np.float32 and np.array_equal(fast, slow) and (fast != field).sum() > 5000
 
 
 def test_a_thin_cord_keeps_its_girth():
