@@ -89,6 +89,15 @@ def arc(a, b):
     return quat(axis / length, np.degrees(np.arctan2(length, a @ b)))
 
 
+def rows(skeleton, poses, more=0):
+    out, column = np.zeros((len(poses), len(columns(skeleton)) + more)), columns(skeleton)
+    for own, angles in zip(out, poses):
+        for joint, rotations in angles.items():
+            for rotation, degrees in rotations.items():
+                own[column[joint, rotation]] = degrees
+    return out
+
+
 def _through(poses, times, k, first, last, t):
     p1, p2, t1, t2 = poses[k], poses[k + 1], times[k], times[k + 1]
     p0, t0 = (poses[k - 1], times[k - 1]) if k > first else (p1, 2 * t1 - t2)
@@ -119,11 +128,6 @@ def brought(skeleton):
     return out
 
 
-@functools.lru_cache(maxsize=8)
-def _brought(own):
-    return brought(own.it)
-
-
 def girdle(skeleton, rule, side):
     turned, chain = {skeleton.index(joint + side) for joint in split(rule)}, []
     joint = skeleton.parents[skeleton.index(rule["arm"] + side)]
@@ -134,41 +138,86 @@ def girdle(skeleton, rule, side):
     return chain[::-1]
 
 
-def rhythm(rule, bone, direction):
-
-    def share(degrees):
-        return np.clip((degrees - rule["from"]) * rule["share"], 0, rule["limit"])
-
-    lifted = np.degrees(np.arccos(np.clip(direction @ bone, -1, 1)))
-    behind = np.degrees(np.arcsin(np.clip(-direction[..., 2], 0, 1)))
-    return share(lifted) - 2 * share(behind)
+def columns(skeleton):
+    return _columns(Own(skeleton))
 
 
 @functools.lru_cache(maxsize=8)
-def _shoulders(own):
-    sk, out = own.it, []
-    rule = sk.config.get("drivers", {}).get("shoulder_rhythm")
-    for side in ("_r", "_l") if rule else ():
-        arm = sk.index(rule["arm"] + side)
-        bone = sk.positions[sk.child(arm)] - sk.positions[arm]
-        bone /= np.linalg.norm(bone)
-        turned = [(sk.index(joint + side), joint + side, parts) for joint, parts in split(rule).items()]
-        out.append((rule, arm, bone, turned, girdle(sk, rule, side)))
-    return out
+def _columns(own):
+    named = ((joint, rotation) for joint in own.it.names for rotation in own.it.axes.get(joint, ()))
+    return {key: k for k, key in enumerate(named)}
+
+
+def figure(skeleton):
+    return _figure(Own(skeleton))
 
 
 @functools.lru_cache(maxsize=8)
-def _led(own):
-    sk, out = own.it, []
-    for joint, (leader, point) in sk.follows.items():
-        way, above = [], leader
-        while above != sk.parents[joint]:
-            if above < 0:
-                raise ValueError(f"{sk.names[joint]} can only follow a joint below its own parent")
-            way.append(above)
-            above = sk.parents[above]
-        out.append((joint, point, way))
-    return out
+def _figure(own):
+    sk, column = own.it, _columns(own)
+    joints, axes = range(len(sk.names)), [list(sk.axes.get(name, {}).values()) for name in sk.names]
+    with_ = brought(sk)
+    rule = (sk.config or {}).get("drivers", {}).get("shoulder_rhythm")
+    sides = ("_r", "_l") if rule else ()
+    arms = [sk.index(rule["arm"] + side) for side in sides]
+    lifted = [
+        [(sk.index(joint + side), column[joint + side, name], part) for joint, parts in split(rule).items()
+         for name, part in parts.items()]
+        for side in sides
+    ]  # fmt: skip
+    leading = [_leading(sk, joint, leader) for joint, (leader, _) in sk.follows.items()]
+    ways = [_way(sk.parents, sk.parents[rider], kept) for rider, kept in sk.keeps.items()]
+    return native.struct(
+        "figure",
+        "Figure",
+        parents=sk.parents,
+        offsets=sk.offsets,
+        positions=sk.positions,
+        first_axis=_first(axes),
+        axes=_flat(axes),
+        first_below=_first(below := [sorted(sk.below(joint)) for joint in joints]),
+        below=_flat(below),
+        brought=[(sk.index(joint), column[joint, name], column[other, by]) for joint, name, other, by, _ in with_],
+        brought_share=[share for *_, share in with_],
+        rhythm=[rule[name] for name in ("from", "share", "limit")] if rule else [0.0] * 3,
+        arms=arms,
+        arm_bones=[sk.bone(arm) for arm in arms],
+        first_carrying=_first(carrying := [girdle(sk, rule, side) for side in sides]),
+        carrying=_flat(carrying),
+        first_lifted=_first(lifted),
+        lifted=[(joint, name) for own in lifted for joint, name, _ in own],
+        lifted_part=[part for own in lifted for *_, part in own],
+        followers=list(sk.follows),
+        follower_points=[point for _, point in sk.follows.values()],
+        first_leading=_first(leading),
+        leading=_flat(leading),
+        eased=list(sk.eases),
+        first_helper=_first(helpers := list(sk.eases.values())),
+        helpers=_flat(helpers),
+        helper_shares=[step / (len(own) + 1) for own in helpers for step in range(1, len(own) + 1)],
+        riders=list(sk.keeps),
+        first_way=_first(ways),
+        way=[joint for own in ways for joint, _ in own],
+        way_back=[back for own in ways for _, back in own],
+    )
+
+
+def _first(rows):
+    return np.cumsum([0, *map(len, rows)])
+
+
+def _flat(rows):
+    return [x for row in rows for x in row]
+
+
+def _leading(skeleton, joint, leader):
+    way, above = [], leader
+    while above != skeleton.parents[joint]:
+        if above < 0:
+            raise ValueError(f"{skeleton.names[joint]} can only follow a joint below its own parent")
+        way.append(above)
+        above = skeleton.parents[above]
+    return way
 
 
 class Motion:
@@ -271,36 +320,6 @@ class Motion:
                 q = fit.multiply(q, quat(axis, angles[name]).tolist())
         return q
 
-    def _shoulder_rhythm(self, angles, q, known):
-        for rule, arm, bone, turned, between in _shoulders(Own(self.skeleton)):
-            given = [angles.get(name_of, {}) for _, name_of, _ in turned]
-            asked = arm, q[[arm, *between]].tobytes(), *(tuple(own.items()) for own in given)
-            moves = [arm, *(joint for joint, *_ in turned)]
-            if asked not in known:
-                turn = float(rhythm(rule, bone, qrotate(q[arm], bone)))
-                for (joint, name_of, parts), own in zip(turned, given):
-                    driven = dict(own)
-                    for name, part in parts.items():
-                        driven[name] = driven.get(name, 0.0) + turn * part
-                    q[joint] = self._compose(name_of, driven)
-                carried = IDENTITY
-                for joint in between:
-                    carried = qmul(carried, q[joint])
-                q[arm] = qmul(qconj(carried), q[arm])
-                known[asked] = q[moves]
-            q[moves] = known[asked]
-
-    def _follow(self, q, known):
-        sk = self.skeleton
-        for joint, point, way in _led(Own(sk)):
-            asked = joint, q[way].tobytes()
-            if asked not in known:
-                moved = point
-                for above in way:
-                    moved = qrotate(q[above], moved - sk.positions[above]) + sk.positions[above]
-                known[asked] = arc(point - sk.positions[joint], moved - sk.positions[joint])
-            q[joint] = known[asked]
-
     def _hang(self, q, joints):
         sk = self.skeleton
         down = np.array([0.0, -1.0, 0.0])
@@ -338,7 +357,8 @@ class Motion:
     def _given(self, spec, label):
         sk = self.skeleton
         angles = self.angles(spec, label)
-        q = np.array([self._compose(joint, angles.get(joint, {})) for joint in sk.names])
+        q = np.empty((len(sk.names), 4))
+        native.compiled("jointed", "composed")(figure(sk), rows(sk, [angles]), q)
         hung = [sk.index(j) for target in spec.get("hang", ()) for j in sk.joints(target)]
         if hung:
             self._hang(q, hung)
@@ -352,17 +372,9 @@ class Motion:
         return self.all_driven([(angles, q)])[0]
 
     def all_driven(self, given):
-        sk, known, out = self.skeleton, {}, []
-        for angles, q in given:
-            angles, q = {**angles}, np.array(q, float)
-            for joint, name, other, by, share in _brought(Own(sk)):
-                own = angles[joint] = dict(angles.get(joint, {}))
-                own[name] = own.get(name, 0.0) + share * angles.get(other, {}).get(by, 0.0)
-                q[sk.index(joint)] = self._compose(joint, own)
-            self._shoulder_rhythm(angles, q, known)
-            self._follow(q, known)
-            out.append(q)
-        return eased(sk, np.array(out))
+        q = np.array([q for _, q in given], float)
+        native.compiled("jointed", "driven")(figure(self.skeleton), rows(self.skeleton, [a for a, _ in given]), q)
+        return q
 
     def local(self, pose_name):
         if pose_name not in self._solved:
@@ -492,36 +504,24 @@ class Own:
         return self.it is other.it
 
 
-@functools.lru_cache(maxsize=8)
-def _tree(own):
-    given = (own.it.parents, np.int64), (own.it.offsets, np.float64), (own.it.positions, np.float64)
-    return [np.ascontiguousarray(rows, kind) for rows, kind in given]
-
-
 def world_matrices(skeleton, local_q, root_translation=(0.0, 0.0, 0.0)):
     q = np.ascontiguousarray(local_q, np.float64)
     root = np.ascontiguousarray(np.broadcast_to(root_translation, (*q.shape[:-2], 3)), np.float64)
     world = np.empty((*q.shape[:-1], 4, 4))
-    native.compiled("jointed", "worlds")(*_tree(Own(skeleton))[:2], q, root, world)
+    native.compiled("jointed", "worlds")(figure(skeleton), q, root, world)
     return world
 
 
-@functools.lru_cache(maxsize=64)
-def _below(own, joint):
-    return np.array(sorted(own.it.below(joint)), np.int64)
-
-
 def moved(skeleton, world, local_q, joint):
-    own, world = Own(skeleton), np.array(world, np.float64, order="C")
-    q = np.ascontiguousarray(local_q, np.float64)
-    native.compiled("jointed", "moved")(_below(own, joint), *_tree(own)[:2], q, world)
+    world, q = np.array(world, np.float64, order="C"), np.ascontiguousarray(local_q, np.float64)
+    native.compiled("jointed", "moved")(figure(skeleton), joint, q, world)
     return world
 
 
 def skin_matrices(skeleton, world):
     world = np.ascontiguousarray(world, np.float64)
     out = np.empty(world.shape)
-    native.compiled("jointed", "unbound")(world, _tree(Own(skeleton))[2], out)
+    native.compiled("jointed", "unbound")(figure(skeleton), world, out)
     return out
 
 
@@ -625,33 +625,9 @@ class Surface(Skinned):
 
 
 def eased(skeleton, q, joints=None):
-    (of, helpers, shares), riders = _helpers(Own(skeleton))
-    if joints is not None:
-        own = np.isin(of, list(joints))
-        of, helpers, shares = of[own], helpers[own], shares[own]
-    q[..., helpers, :] = slerp(IDENTITY, q[..., of, :], shares[:, None])
-    for one in q if q.ndim > 2 else [q]:
-        turns = one.tolist()
-        for rider, way in riders:
-            out = fit.IDENTITY
-            for joint, back in way:
-                x, y, z, w = turns[joint]
-                out = fit.multiply(out, (-x, -y, -z, w) if back else (x, y, z, w))
-            one[rider] = turns[rider] = out
+    joints = np.array([*(skeleton.eases if joints is None else joints)], np.int64)
+    native.compiled("jointed", "eased")(figure(skeleton), joints, q)
     return q
-
-
-@functools.lru_cache(maxsize=8)
-def _helpers(own):
-    skeleton = own.it
-    shared = [
-        (joint, helper, step / (len(between) + 1))
-        for joint, between in skeleton.eases.items()
-        for step, helper in enumerate(between, start=1)
-    ]
-    of, helpers, shares = np.array(shared, float).reshape(-1, 3).T
-    riders = [(rider, _way(skeleton.parents, skeleton.parents[rider], kept)) for rider, kept in skeleton.keeps.items()]
-    return (of.astype(int), helpers.astype(int), shares), riders
 
 
 def _way(parents, a, b):

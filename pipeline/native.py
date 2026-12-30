@@ -17,6 +17,8 @@ from .rust import RUSTC  # noqa: F401
 
 HERE = Path(__file__).parent
 COMPILE = ("--edition=2024", "--crate-type=cdylib", "-Copt-level=3", "-Ccodegen-units=1", "-Cpanic=abort")
+if platform.machine() in ("x86_64", "AMD64"):
+    COMPILE += ("-Ctarget-cpu=x86-64-v3",)
 KINDS = {
     "f64": np.float64, "f32": np.float32, "usize": np.int64, "i64": np.int64, "i32": np.int32,
     "u32": np.uint32, "u16": np.uint16, "u8": np.uint8, "bool": np.bool_, "AtomicBool": np.bool_,
@@ -53,12 +55,21 @@ def _row(kind):
     return SimpleNamespace(from_param=from_param)
 
 
-def _taken(rust):
-    if array := re.fullmatch(r"(?:Given|Filled|Shared)<\[*(\w+)([^>]*)>", rust):
-        return _array(KINDS[array[1]], tuple(map(int, re.findall(r"\d+", array[2])))[::-1])
-    if row := re.fullmatch(r"&\[(\w+); (\d+)\]", rust):
-        return _row(np.ctypeslib.as_ctypes_type(KINDS[row[1]]) * int(row[2]))
+def _rows(rust):
+    if array := re.fullmatch(r"(?:Given|Filled|Shared)<(?:'a, )?\[*(\w+)([^>]*)>", rust):
+        return KINDS[array[1]], tuple(map(int, re.findall(r"\d+", array[2])))[::-1]
+
+
+def _numbers(rust):
+    if row := re.fullmatch(r"&?\[(\w+); (\d+)\]", rust):
+        return np.ctypeslib.as_ctypes_type(KINDS[row[1]]) * int(row[2])
     return np.ctypeslib.as_ctypes_type(KINDS[rust]) if rust in KINDS else ctypes.c_void_p
+
+
+def _taken(rust):
+    if rows := _rows(rust):
+        return _array(*rows)
+    return _row(_numbers(rust)) if rust.startswith("&[") else _numbers(rust)
 
 
 def _sources(name, home):
@@ -95,6 +106,30 @@ def compiled(name, function=None, home=HERE):
     found.argtypes = [_taken(kind.strip()) for kind in re.findall(r": ([^,]+)", asked)]
     found.restype = given and _taken(given)
     return found
+
+
+@trace.once
+def _fields(name, kind, home):
+    text = _sources(name, home)[f"{name}.rs"]
+    fields = dict(re.findall(r"pub (\w+): (.+),", re.search(rf"pub struct {kind}<'a> {{\n(.*?)\n}}", text, re.S)[1]))
+    laid = [(field, Handed if _rows(rust) else _numbers(rust)) for field, rust in fields.items()]
+    return fields, type(kind, (ctypes.Structure,), {"_fields_": laid})
+
+
+def struct(name, kind, home=HERE, **given):
+    fields, made = _fields(name, kind, home)
+    if given.keys() != fields.keys():
+        raise TypeError(f"{kind} takes {', '.join(fields)}, not {', '.join(given)}")
+    out = made()
+    out.arrays = {}
+    for field, written in fields.items():
+        if rows := _rows(written):
+            out.arrays[field] = np.ascontiguousarray(given[field], rows[0]).reshape(-1, *rows[1])
+            setattr(out, field, handed(out.arrays[field], rows[1]))
+        else:
+            setattr(out, field, _numbers(written)(*np.ravel(given[field]).tolist()))
+    out._as_parameter_ = ctypes.byref(out)
+    return out
 
 
 def looks(V, F, directions, step):

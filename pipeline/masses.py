@@ -2,7 +2,7 @@ import functools
 
 import numpy as np
 
-from . import bodies, pose, tables
+from . import bodies, native, pose, tables
 from .paths import BODIES, RIG
 
 SIDES = ("_r", "_l")
@@ -56,6 +56,7 @@ class Mass:
         self.joint = np.array(carrier)
         self.offset = np.array(offset)
         self.rod = np.array(rod)
+        self.laid = native.struct("figure", "Masses", joints=carrier, shares=self.mass, offsets=self.offset)
         self.segments = [
             f"{n}{s}" for n, seg in data["segments"].items() for s in (SIDES if seg["joint"] not in names else ("",))
         ]
