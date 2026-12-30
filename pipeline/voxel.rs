@@ -308,7 +308,7 @@ fn smoothed<T: Real>(
     }
     let (mut plane, mut sum) = (vec![0.0; length * many], vec![0.0; many]);
     for from in slabs.map(|n| n * steps[0]) {
-        for (i, row) in plane.chunks_exact_mut(many).enumerate() {
+        for (i, row) in plane.chunks_exact_mut(many.max(1)).enumerate() {
             row.iter_mut().zip(own(field, from + i * steps[1], many)).for_each(|(row, own)| *row = (*own).into());
         }
         for i in 0..length {

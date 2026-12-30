@@ -32,9 +32,10 @@ pub extern "C" fn posed(
     matrices: Given<[f64; 3]>,
     mut out: Filled<[f64; 3]>,
 ) {
-    match out.len() / (first.len() - 1) {
-        1 => product::<1>(&first, &column, &value, &matrices, &mut out),
-        8 => product::<8>(&first, &column, &value, &matrices, &mut out),
-        frames => panic!("{frames} frames at once"),
+    match out.len().checked_div(first.len() - 1) {
+        None => {}
+        Some(1) => product::<1>(&first, &column, &value, &matrices, &mut out),
+        Some(8) => product::<8>(&first, &column, &value, &matrices, &mut out),
+        Some(frames) => panic!("{frames} frames at once"),
     }
 }

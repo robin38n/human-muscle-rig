@@ -47,6 +47,23 @@ def test_compiled_code_refuses_an_array_of_another_kind_or_shape_or_in_pieces():
 
 
 @needs_rust
+def test_compiled_code_has_nothing_to_do_on_empty_arrays():
+    none, points, faces = np.zeros(0), np.zeros((0, 3)), np.zeros((0, 3), np.int64)
+    whole, short, field = np.zeros(0, np.int64), np.zeros(0, np.int32), np.zeros((2, 2, 2), np.float32)
+    native.compiled("posed")(np.zeros(1, np.int32), short, none, np.zeros((24, 3)), points)
+    assert (native.nearest(points, whole, np.ones((20, 3)), 1.0) == -1).all()
+    native.compiled("shade", "meets")(np.zeros((3, 0, 4), np.uint16), (3, 0, 4), 0, np.zeros((3, 0, 4), np.float32))
+    block = (4, 0, 3), whole, none, np.zeros((2, 2, 2, 3), np.float32), (2, 2, 2), 1.0, field, field.shape
+    native.compiled("carried", "within")(*block, (0, 0, 0), 0.1, np.zeros((4, 0, 3), bool))
+    assert native.compiled("carried", "taken")(*block, (0, 0, 0), 0.1, 1.0, whole, np.zeros(0, np.float32)) == 0
+    own, face = np.tile([[0.0, 0, 0], [0, 40, 0], [40, 0, 0]], (2, 1)), np.array([[0, 1, 2], [0, 2, 1]])
+    looks, late = np.zeros((2, 2, 2), np.int64)
+    axes = own.reshape(2, 3, 3).transpose(0, 2, 1).copy()
+    native.compiled("through")(2, axes.ravel(), face, none, faces, 1.0, looks, late)
+    assert looks.sum() > 1000 and np.array_equal(looks[0], looks[1]) and not late.any()
+
+
+@needs_rust
 def test_compiled_rays_are_those_of_numpy_one_by_one_in_their_order():
     lone = [(0.2, -0.7, 0.4), (0.0, 0.0, 2.0), (0.0, 0.0, -2.0), (0.0, 0.0, 2.0)]
     for V, F in _scene():

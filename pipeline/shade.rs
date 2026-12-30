@@ -37,6 +37,9 @@ pub extern "C" fn met(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn meets(label: Given<u16>, shape: &[usize; 3], from: usize, mut out: Filled<f32>) {
+    if out.is_empty() {
+        return;
+    }
     let [deep, wide, tall] = *shape;
     let row = tall + 4;
     let (mut high, mut low) = (vec![0; row * (wide + 4)], vec![0; row * (wide + 4)]);

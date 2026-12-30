@@ -104,6 +104,9 @@ pub extern "C" fn within(
     spacing: f64,
     mut out: Filled<bool>,
 ) {
+    if out.is_empty() {
+        return;
+    }
     let mut block = Block::of(size, &low, &share, &way, ways);
     for (line, out) in out.chunks_exact_mut(size[2]).enumerate() {
         block.read_sources(line / size[1], line % size[1]);
@@ -134,6 +137,9 @@ pub extern "C" fn taken(
     mut found: Filled<usize>,
     mut depth: Filled<f32>,
 ) -> usize {
+    if size.contains(&0) {
+        return 0;
+    }
     let (mut block, mut count) = (Block::of(size, &low, &share, &way, ways), 0);
     for line in 0..size[0] * size[1] {
         block.read_sources(line / size[1], line % size[1]);

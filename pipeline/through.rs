@@ -29,8 +29,9 @@ pub extern "C" fn through(
     }
     let (mut met, mut last) = (Vec::<Look>::new(), Vec::new());
     let counts = looks.chunks_exact_mut(faces.len()).zip(late.chunks_exact_mut(faces.len()));
-    let stacks = own.chunks_exact(own.len() / frames).zip(under.chunks_exact(under.len() / frames));
-    for ((own, under), (looks, late)) in stacks.zip(counts) {
+    for (frame, (looks, late)) in counts.enumerate().take(frames) {
+        let [own, under] =
+            [&own, &under].map(|points| &points[points.len() / frames * frame..][..points.len() / frames]);
         let own = Points::of(own);
         let window = own.reach_of_fronts(&faces);
         let [tall, wide] = [0, 1].map(|axis| (window[axis] + window[axis + 2]).max(0) as usize + 1);
