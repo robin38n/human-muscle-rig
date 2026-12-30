@@ -130,10 +130,8 @@ def struct(name, kind, home=HERE, **given):
 
 
 def looks(V, F, directions, step):
-    from . import rays
-
-    if compiled("rays", "cast") is None or not len(F):
-        return rays.looks(V, F, directions, step)
+    if not len(F):
+        return ((np.zeros(0, np.int64), np.zeros(0, bool)) for _ in directions)
     return _looks(np.ascontiguousarray(np.asarray(V, float).T), np.ascontiguousarray(F, np.int64), directions, step)
 
 
@@ -162,22 +160,8 @@ def beside(points):
 
 def nearest(points, order, asked, reach, turn=None, start=None):
     points, asked = (np.ascontiguousarray(a, np.float64) for a in (points, asked))
-    if (search := compiled("nearest")) is None:
-        return _nearest(points, asked, reach)
     if not np.isfinite(points).all():
         raise ValueError("points must be finite")
     found = np.full(len(asked), -1) if start is None else np.array(start, np.int64)
-    search(points, order, asked, np.arange(len(asked)) if turn is None else turn, reach, found)
-    return found
-
-
-def _nearest(points, asked, reach):
-    from scipy.spatial import cKDTree
-
-    found = np.full(len(asked), -1)
-    low, high = points.min(axis=0) - reach, points.max(axis=0) + reach
-    close = np.flatnonzero(np.all((asked > low) & (asked < high), axis=1))
-    tree = cKDTree(points, leafsize=32, balanced_tree=False, compact_nodes=False)
-    distance, number = tree.query(asked[close], distance_upper_bound=reach)
-    found[close] = np.where(np.isfinite(distance), number, -1)
+    compiled("nearest")(points, order, asked, np.arange(len(asked)) if turn is None else turn, reach, found)
     return found
