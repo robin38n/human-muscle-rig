@@ -510,6 +510,22 @@ def test_the_lighter_shell_clears_the_floor_away_from_its_supports():
     assert not fit._wrong()
 
 
+def test_floor_support_tracks_a_new_lowest_point_inside_and_beyond_the_shortlist():
+    from tests.shapes import tiny_model
+
+    full = tiny_model()
+    sk = full.skeleton
+    skin = pose.Surface(full)
+    support = carry._Support(skin, sk, (0, 2))
+    world = pose.world_matrices(sk, np.tile(pose.IDENTITY, (len(sk.names), 1)))
+    for angle in (0, 0.1, -0.1, 180, 179.99, -90, 90, 0):
+        M = pose.skin_matrices(sk, world)
+        a = np.radians(angle)
+        M[:, 1, :3] = [np.sin(a), np.cos(a), 0]
+        expected = skin.along(M, [0, 1, 0]).min()
+        assert support.height(M, M[:, 1].ravel()) == expected
+
+
 def test_the_contact_residual_uses_the_same_shaped_point_that_triggered_the_retry():
     from types import SimpleNamespace
 

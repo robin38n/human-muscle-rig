@@ -105,6 +105,26 @@ def _watched(skin, sk, points):
     return skin.blend[points]
 
 
+class _Support:
+    def __init__(self, skin, sk, region):
+        self.all = _watched(skin, sk, skin.bound(region))
+        self.start = None
+        if not isinstance(self.all, pose.Skinned):
+            norm = np.add.reduceat(np.abs(self.all.data), self.all.indptr[:-1]).max()
+            self.radius = NEAR / (2 * norm)
+
+    def height(self, matrices, column):
+        if isinstance(self.all, pose.Skinned):
+            return self.all.along(matrices, [0, 1, 0]).min()
+        if self.start is not None and np.max(np.abs(column - self.start)) < self.radius:
+            return (self.near @ column).min()
+        height = self.all @ column
+        lowest = height.min()
+        self.start = column.copy()
+        self.near = self.all[height <= lowest + NEAR]
+        return lowest
+
+
 class Figure:
     def __init__(self, m, light, motion):
         self.m, self.light, self.sk, self.motion = m, light, m.skeleton, motion
@@ -390,7 +410,7 @@ class Fit:
         if watch == previous:
             return False
         supports = [
-            _watched(self.her.skin, self.her.sk, self.her.skin.bound(a.region))
+            _Support(self.her.skin, self.her.sk, a.region)
             for name in self.seen[k].floor
             if (a := self.her.motion.anchors[name]).joint is None
         ]
@@ -451,9 +471,6 @@ class Fit:
         def at(name):
             return named[name].point(world)
 
-        def above_floor(blend):
-            return blend.along(matrices, [0, 1, 0]) if isinstance(blend, pose.Skinned) else blend @ stacked[:, 1]
-
         def placed(blend):
             return blend.posed(matrices) if isinstance(blend, pose.Skinned) else blend @ stacked
 
@@ -484,8 +501,9 @@ class Fit:
                 out.append(np.stack([np.bincount(group, apart[:, i], joints) for i in (0, 1)], 1) / count / SPREAD)
         if k in self.clearance:
             _, blend, supports = self.clearance[k]
-            out.append(np.minimum(0.0, above_floor(blend) - CLEARANCE) / DEEPER)
-            out.extend(above_floor(support).min() / HELD for support in supports)
+            height = blend.along(matrices, [0, 1, 0]) if isinstance(blend, pose.Skinned) else blend @ stacked[:, 1]
+            out.append(np.minimum(0.0, height - CLEARANCE) / DEEPER)
+            out.extend(support.height(matrices, stacked[:, 1]) / HELD for support in supports)
         out.append((self.her.mass.centre(world)[[0, 2]] - self.over[k]) / CENTRE)
         turn = LOOSE[0] if touch.free else TURN
         out += [np.degrees(own[:3]) / turn, own[3:] / LOOSE[1], touch.adrift @ (own[3:] - self.put) / HELD]
