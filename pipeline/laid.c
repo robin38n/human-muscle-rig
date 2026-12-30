@@ -20,6 +20,9 @@ struct part { int64_t of; double much; };
 struct spot { double least, most, much, lift, trunk; };
 struct cell { Beam at; float corner[8][POSES]; };
 struct press {
+    int64_t points, faces;
+    const int64_t *point, (*face)[3];
+    const double (*share)[3];
     const float *fields;
     const struct spot *spots;
     struct cell *cells;
@@ -28,15 +31,13 @@ struct press {
 struct tie { int64_t own; double length, rate; };
 
 struct laid {
-    int64_t points, joints, poses, blocks, moving, springs, crossed, walls, faces, presses, ties;
+    int64_t points, joints, poses, blocks, moving, springs, crossed, walls, presses, ties;
     const int64_t *moves;
     const Beam *places;
     const struct spring *spring;
     const int64_t (*cross)[3];
     const struct wall *wall;
     const struct part *fan;
-    const int64_t (*face)[3];
-    const double (*share)[3];
     const struct press *press;
     const struct tie *tie;
     const Way *theirs;
@@ -158,19 +159,19 @@ static void gather(const struct laid *s, const Way *sum, Way *slope) {
 
 static void carried(const struct laid *s, const struct press *press, const int64_t b, const Way *x, Way *slope,
                     Way *sum, Way *settled) {
-    const int64_t each = s->moving + s->faces, last = b + 1 < s->blocks ? POSES - 1 : s->poses - 1 - b * POSES;
+    const int64_t each = press->points + press->faces, last = b + 1 < s->blocks ? POSES - 1 : s->poses - 1 - b * POSES;
     const float *fields = press->fields + b * POSES * (int64_t)(press->shape[0] * press->shape[1] * press->shape[2]);
     struct cell *cell = press->cells + b * each;
     const struct spot *spot = press->spots;
     memset(sum, 0, sizeof(Way) * (size_t)s->points);
     if (press->settled > 0) memset(settled, 0, sizeof(Way) * (size_t)s->points);
-    for (int64_t n = 0; n < s->moving; n++, cell++, spot++) {
-        const int64_t i = s->moves[n];
+    for (int64_t n = 0; n < press->points; n++, cell++, spot++) {
+        const int64_t i = press->point[n];
         pressed(press, spot, cell, fields, last, x[i], sum[i], settled[i]);
     }
-    for (int64_t n = 0; n < s->faces; n++, cell++, spot++) {
-        const int64_t *face = s->face[n];
-        const double *a = x[face[0]][0], *b_ = x[face[1]][0], *c = x[face[2]][0], *much = s->share[n];
+    for (int64_t n = 0; n < press->faces; n++, cell++, spot++) {
+        const int64_t *face = press->face[n];
+        const double *a = x[face[0]][0], *b_ = x[face[1]][0], *c = x[face[2]][0], *much = press->share[n];
         Way at, way, more;
         for (int k = 0; k < 3 * POSES; k++)
             at[0][k] = ADDED_AS_SCIPY_ROUNDS(ADDED_AS_SCIPY_ROUNDS(much[0] * a[k], b_[k], much[1]), c[k], much[2]);

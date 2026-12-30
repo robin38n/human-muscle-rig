@@ -48,7 +48,9 @@ WALL = _row("a b first last", "thick thinner thicker")
 PART = _row("of", "much")
 SPOT = _row("", "least most much lift trunk")
 CELL = _row("", "", ("at", "f8", POSES), ("corner", "f4", (8, POSES)))
-PRESSES = _row("fields spots cells", "h spacing sink settled", ("shape", "f8", 3), ("lo", "f8", 3))
+PRESSES = _row(
+    "points faces point face share fields spots cells", "h spacing sink settled", ("shape", "f8", 3), ("lo", "f8", 3)
+)
 TIE = _row("own", "length rate")
 
 
@@ -352,16 +354,14 @@ class InC:
         springs, walls = (fit.moves[ends].any(axis=1) for ends in (sheet.pairs, sheet.through))
         fan, back = sheet.fan[walls], sheet.back["mean"]
         crossed, crossing = np.unique(fan.indices, return_inverse=True)
-        faces = sheet.places.indices[n:].reshape(-1, 3)
-        pressed = np.flatnonzero(fit.moves[faces].any(axis=1))
-        presses = self._presses(fit, np.r_[moves, n + pressed], blocks)
+        presses = self._presses(fit, blocks)
         own, theirs, length = fit.beside or (np.zeros(0, int), np.zeros((0, fit.poses, 3)), np.zeros(0))
         spring = 2 * sheet.cost[springs]
         self.size = min(max(n * fit.poses // WORTH_A_THREAD, 1), blocks)
         self.shape = blocks, n, 3, POSES
         self.sheet = _handed(
             points=n, joints=joints, poses=fit.poses, blocks=blocks, moving=len(moves), springs=len(spring),
-            crossed=len(crossed), walls=fan.shape[0], faces=len(pressed), presses=len(presses), ties=len(own),
+            crossed=len(crossed), walls=fan.shape[0], presses=len(presses), ties=len(own),
             moves=moves,
             places=whole(fit.places.reshape(n, -1, 3, joints)[:, pose].transpose(0, 3, 1, 2)),
             spring=_rows(SPRING, *sheet.pairs[springs].T, sheet.length[springs], spring, spring * sheet.short[springs]),
@@ -371,7 +371,6 @@ class InC:
                 *(2 * sheet.stiff[walls, 0] * volume for volume in fit.volume),
             ),
             fan=_rows(PART, crossing, fan.data),
-            face=whole(faces[pressed], np.int64), share=whole(sheet.places.data[n:].reshape(-1, 3)[pressed]),
             press=presses,
             tie=_rows(TIE, own, length, 2 * (fit.pull / OUT**2) * sheet.area[own]),
             theirs=whole(theirs[:, pose].reshape(-1, blocks, POSES, 3).transpose(1, 0, 3, 2)),
@@ -382,18 +381,23 @@ class InC:
             stays=int(fit.stay > 0),
         )  # fmt: skip
 
-    def _presses(self, fit, spots, blocks):
-        self.held, rows = [], []
+    def _presses(self, fit, blocks):
+        places = fit.sheet.places
+        faces, much = (held[len(fit.moves) :].reshape(-1, 3) for held in (places.indices, places.data))
+        self.held, rows, moves = [], [], np.r_[fit.moves, fit.moves[faces].any(axis=1)]
         for beneath, least, most, sink, lift, shares in fit.presses:
             settled, trunk = fit.settles if fit.settles and beneath is fit.presses[0][0] else (0.0, fit.sheet.shares)
-            inner = fit.inner[spots]
-            limits = least[spots, 0], most[spots, 0], 2 * shares[spots], inner * lift, inner * 2 * trunk[spots]
-            spot, cell = _rows(SPOT, *limits), np.zeros((blocks, len(spots)), CELL)
+            sinks, stands = np.isfinite(least[:, 0]) & (sink > 0), fit.inner & (max(lift, settled) > 0)
+            points, faced = np.split(moves & (sinks | stands), [len(fit.moves)])
+            spots, inner = np.r_[np.flatnonzero(points), len(points) + np.flatnonzero(faced)], fit.inner
+            limits = least[:, 0], most[:, 0], 2 * shares, inner * lift, inner * 2 * trunk
+            cell = np.zeros((blocks, len(spots)), CELL)
             cell["at"] = -1
-            self.held += [beneath.fields, spot, cell]
-            shape, grid = beneath.fields.shape[1:], beneath.grid
-            pointers = (array.ctypes.data for array in self.held[-3:])
-            rows.append((*pointers, grid.h, H, sink, settled, shape, grid.lo))
+            arrays = np.flatnonzero(points), np.ascontiguousarray(faces[faced], np.int64), much[faced], beneath.fields
+            arrays = *arrays, _rows(SPOT, *(limit[spots] for limit in limits)), cell
+            self.held += arrays
+            shape, grid, pointers = beneath.fields.shape[1:], beneath.grid, (array.ctypes.data for array in arrays)
+            rows.append((points.sum(), faced.sum(), *pointers, grid.h, H, sink, settled, shape, grid.lo))
         return np.array(rows, PRESSES)
 
     def descend(self, w, paces, may):
