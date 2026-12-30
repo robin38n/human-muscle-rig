@@ -127,6 +127,15 @@ def test_her_joints_turn_as_hard_beside_his_as_measured():
         assert least < hers / his < most, (part, way, hers / his)
 
 
+def test_a_head_on_the_floor_pushes_on_the_midline_and_not_at_a_side_that_the_last_bits_choose(figure):
+    upside_down = (figure.skeleton.positions[figure.skin_joint] + figure.skin_offset) * [1, -1, -1]
+    rng = np.random.default_rng(0)
+    for by in (0, 1e-12, 1e-9):
+        P = upside_down + by * rng.standard_normal(upside_down.shape)
+        touch = figure._floor(P, (), P[:, 1].min())[0]
+        assert touch.joint == figure.body.index["head"] and abs(touch.point[0]) < 1e-6
+
+
 def test_the_floor_carries_a_figure_that_stands_at_ease_and_nothing_works_hard(figure, moment):
     at_ease = moment("rest")
     found = at_ease.solve()

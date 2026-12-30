@@ -462,6 +462,7 @@ binding:
           - {scapula: {protraction: 15}}
           - {spine: {rotation: 8}, scapula: {protraction: 9}, upper_arm: {flexion: 2, abduction: 6, rotation: -43}}
           - {spine: {rotation: -8}, scapula: {protraction: 9}, upper_arm: {flexion: 2, abduction: 6, rotation: -43}}
+          - {upper_arm: {flexion: 130, abduction: 25, horizontal: -32, rotation: 15}, scapula: {protraction: -8, elevation: 7}}
         settled: 2000000
         stands: 0.002
         fair: 6
@@ -479,7 +480,7 @@ binding:
           bone: blade_angle
           beneath: trapezius
           joints: [shoulder, acromion, clavicle, scapula, blade_angle, blade_root, blade_top, trapezius_clavicle,
-                   pectoral_outer, pectoral_lower, latissimus_arm, teres_major_arm, spine_03, spine_04, spine_05]
+                   pectoral_lower, latissimus_arm, teres_major_arm, spine_03, spine_04, spine_05]
           edge: 0.008
           higher: 0.008
           reaches: [0.012, 0.045]

@@ -2,6 +2,7 @@ import functools
 import importlib.util
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -20,6 +21,13 @@ def _apart_from_openusd(test):
     subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
 
 
+def blender_tree(V, F):
+    import bpy  # noqa: F401
+    from mathutils.bvhtree import BVHTree
+
+    return BVHTree.FromPolygons(V.tolist(), F.tolist(), all_triangles=True)
+
+
 def with_blender(test):
 
     @functools.wraps(test)
@@ -31,6 +39,41 @@ def with_blender(test):
         _apart_from_openusd(test)
 
     return run
+
+
+def crossings_of(T, F):
+    u, w, z = np.moveaxis(np.asarray(T, float)[F], 2, 0)
+    i0, j0 = np.ceil(u.min(1)).astype(np.int64), np.ceil(w.min(1)).astype(np.int64)
+    ni = np.maximum(np.floor(u.max(1)).astype(np.int64) - i0 + 1, 0)
+    nj = np.maximum(np.floor(w.max(1)).astype(np.int64) - j0 + 1, 0)
+    e0u, e0w, e1u, e1w = u[:, 1] - u[:, 0], w[:, 1] - w[:, 0], u[:, 2] - u[:, 0], w[:, 2] - w[:, 0]
+    area = e0u * e1w - e0w * e1u
+    count = np.where(np.abs(area) > 1e-12, ni * nj, 0)
+    face = np.repeat(np.arange(len(F)), count)
+    k = np.arange(len(face)) - np.repeat(np.cumsum(count) - count, count)
+    i, j = i0[face] + k % ni[face], j0[face] + k // ni[face]
+    qu, qw, a = i - u[face, 0], j - w[face, 0], area[face]
+    b1 = (qu * e1w[face] - qw * e1u[face]) / a
+    b2 = (e0u[face] * qw - e0w[face] * qu) / a
+    inside = (b1 >= -1e-9) & (b2 >= -1e-9) & (b1 + b2 <= 1 + 1e-9)
+    face, i, j, b1, b2 = face[inside], i[inside], j[inside], b1[inside], b2[inside]
+    depth = z[face, 0] + b1 * (z[face, 1] - z[face, 0]) + b2 * (z[face, 2] - z[face, 0])
+    first = (i == i0[face]) & (j == j0[face])
+    return SimpleNamespace(i=i, j=j, depth=depth, behind=area[face] > 0, face=face, first=first)
+
+
+def crossings_by_hand(V, F, direction, step):
+    d = np.asarray(direction, float) / np.linalg.norm(direction)
+    t = np.cross(d, (1.0, 0.0, 0.0) if abs(d[0]) < 0.9 else (0.0, 1.0, 0.0))
+    t /= np.linalg.norm(t)
+    return crossings_of(np.asarray(V, float) @ np.stack([t / step, np.cross(d, t) / step, d], axis=1), F)
+
+
+def first_hits_by_hand(found):
+    ray = (found.i - found.i.min()) * (found.j.max() - found.j.min() + 1) + (found.j - found.j.min())
+    order = np.lexsort((found.behind, np.round(found.depth, 7), ray))
+    first = order[np.r_[True, ray[order][1:] != ray[order][:-1]]]
+    return first
 
 
 def box(lo, hi):

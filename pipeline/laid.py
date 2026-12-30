@@ -30,7 +30,7 @@ EDGE_COLUMN = 0.005
 LEVELS_FROM, LEVELS_AT_MOST = 0.01, 0.03
 FULLY_DRAWN_UP, FAR_AWAY = 30, 0.05
 SHOWN_BESIDE, OFF_RIBS, OFF_COVER, COVER_THICK = 0.006, 0.002, 0.0015, 0.012
-FOLLOWS_THE_LIFT, ALIKE_ALONG_THE_EDGE = 2.0, 60.0
+FOLLOWS_THE_LIFT, ALIKE_ALONG_THE_EDGE, EVENLY = 2.0, 60.0, 1.0
 PULL, PRESS = 300.0, 6.0
 MIDDLE = np.full((1, 3), 1 / 3)
 SPREAD = np.concatenate([MIDDLE, *(np.eye(3) * (a - b) + b for a, b in ((2 / 3, 1 / 6), (0.1, 0.45)))])
@@ -496,13 +496,12 @@ def carried_to(V, goes, matrices, joints, much):
     b = ((goes - V[:, None]) * much[:, None]).reshape(len(V), -1) * 1000
     whole = np.full((1, len(joints)), 1e4)
 
-    def found(near):
-        rows = [] if near is None else [np.eye(len(joints)) * ALIKE_ALONG_THE_EDGE]
-        ends = [] if near is None else [near * ALIKE_ALONG_THE_EDGE]
-        own = [nnls(np.vstack([a, whole, *rows]), np.concatenate([c, [1e4], *ends]))[0] for a, c in zip(A, b)]
+    def found(near, firmly):
+        rows = np.eye(len(joints)) * firmly
+        own = [nnls(np.vstack([a, whole, rows]), np.concatenate([c, [1e4], near * firmly]))[0] for a, c in zip(A, b)]
         return np.array(own) / np.sum(own, axis=1, keepdims=True)
 
-    return found(found(None).mean(axis=0))
+    return found(found(np.zeros(len(joints)), EVENLY).mean(axis=0), ALIKE_ALONG_THE_EDGE)
 
 
 def riding(skeleton, spec, parts, W, under, over, matrices, lifts, lifted):

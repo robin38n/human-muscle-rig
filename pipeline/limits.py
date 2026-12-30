@@ -5,7 +5,7 @@ from typing import NamedTuple
 import numpy as np
 import yaml
 
-from . import pose, tables
+from . import native, pose, tables
 from .paths import RIG
 
 PATH = RIG / "limits.yaml"
@@ -15,10 +15,9 @@ ENDS = ("min", "max")
 ARM = ("lift", "plane", "turn", "rhythm")
 ARM_JOINTS = ("upper_arm", "forearm", "hand")
 FAR = 360.0
+NONE = -1
 RANGE, CONTACT = "range", "contact"
 SLACK = 1e-6
-STEP = 1.5
-CLOSE = 1e-3
 SECTIONS = ("limits", "together", "contact")
 
 
@@ -356,107 +355,82 @@ class Breach(NamedTuple):
         return f"{of} {self.by:.1f} past its {'range' if self.rule == RANGE else f'end by {self.rule}'}"
 
 
-class _Table:
-    def __init__(self, table, column):
-        self.by = [([column[key] for key in by], np.array(list(by.values()), float)) for by in table["by"]]
-        self.at = [np.array(grid, float) for grid in table["at"]]
-        self.values = {level: np.array(table[level], float) for level in LEVELS if level in table}
+class _Laid:
+    def __init__(self, column):
+        self.column, self.sums, self.by, self.grids, self.values, self.numbers = column, [], [], [], [], []
 
-    def read(self, X, level):
-        values = self.values[level]
-        if not self.by:
-            return values
-        found = [X[:, columns] @ weights for columns, weights in self.by]
-        if len(found) == 1:
-            return np.interp(found[0], self.at[0], values)
-        (i, s), (j, t) = (_between(x, grid) for x, grid in zip(found, self.at))
-        before = (1 - t) * values[i, j] + t * values[i, j + 1]
-        return (1 - s) * before + s * ((1 - t) * values[i + 1, j] + t * values[i + 1, j + 1])
+    def sum(self, keys):
+        self.sums.append(list(keys.items()))
+        return len(self.sums) - 1
 
+    def _written(self, numbers):
+        self.numbers += np.ravel(numbers).tolist()
+        return len(self.numbers)
 
-def _between(x, grid):
-    k = np.clip(np.searchsorted(grid, x, side="right") - 1, 0, len(grid) - 2)
-    return k, np.clip((x - grid[k]) / (grid[k + 1] - grid[k]), 0, 1)
+    def _table(self, table):
+        by, first = [self.sum(keys) for keys in table["by"]], len(self.numbers)
+        ends = [self._written(grid) for grid in table["at"]]
+        self.by.append((by + [NONE, NONE])[:2])
+        self.grids.append([first, *(ends + [len(self.numbers)] * 2)[:2]])
+        self.values.append(
+            [self._written(table[level]) - np.size(table[level]) if level in table else NONE for level in LEVELS]
+        )
 
-
-def _about(axis, degrees):
-    half = np.radians(np.asarray(degrees, float))[..., None] / 2
-    return np.concatenate([np.sin(half) * axis, np.cos(half)], axis=-1)
-
-
-def _cross(a, b):
-    return np.stack(
-        [
-            a[..., 1] * b[..., 2] - a[..., 2] * b[..., 1],
-            a[..., 2] * b[..., 0] - a[..., 0] * b[..., 2],
-            a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0],
-        ],
-        axis=-1,
-    )
-
-
-def _dot(a, b):
-    return (a * b).sum(axis=-1)
-
-
-def _apart(a, a_end, b, b_end):
-    along, across, off = a_end - a, b_end - b, a - b
-    aa, bb, ab = _dot(along, along), _dot(across, across), _dot(along, across)
-    ao, bo = _dot(along, off), _dot(across, off)
-    det = aa * bb - ab * ab
-    level = det < 1e-12
-    s = np.where(level, 0.0, np.clip((ab * bo - ao * bb) / np.where(level, 1.0, det), 0, 1))
-    t = (ab * s + bo) / bb
-    s = np.where(t < 0, np.clip(-ao / aa, 0, 1), np.where(t > 1, np.clip((ab - ao) / aa, 0, 1), s))
-    t = np.clip(t, 0, 1)
-    return np.linalg.norm(off + s[..., None] * along - t[..., None] * across, axis=-1)
-
-
-def _three(axes, R):
-    a, b, c = (np.asarray(axis, float) for axis in axes)
-    fixed = (a @ b) * (b @ c)
-    x, y = a @ c - fixed, a @ np.cross(b, c)
-    turned = R @ c
-    lean = np.arccos(np.clip((turned @ a - fixed) / np.hypot(x, y), -1, 1))
-    middle = np.arctan2(y, x) + np.stack([lean, -lean], axis=-1)
-    inner = pose.qmat(_about(b, np.degrees(middle)))
-    v, w = inner @ c, turned[:, None]
-    outer = np.arctan2(_cross(v, w) @ a, _dot(v, w) - (v @ a) * (w @ a))
-    left = np.swapaxes(pose.qmat(_about(a, np.degrees(outer))) @ inner, -1, -2) @ R[:, None]
-    side = np.cross(c, np.eye(3)[np.argmin(np.abs(c))])
-    side /= np.linalg.norm(side)
-    last = np.arctan2(_cross(np.broadcast_to(side, v.shape), left @ side) @ c, (left @ side) @ side)
-    return (np.degrees(np.stack([outer, middle, last], axis=-1)) + 180) % 360 - 180
+    def part(self, part):
+        ends = []
+        for end in ENDS:
+            ends.append(len(self.by))
+            for table in part.get(end, ()):
+                self._table(table)
+            ends.append(len(self.by))
+        return self.sum(part["of"]), ends
 
 
 class Together:
     def __init__(self, skeleton, path=PATH):
         self.skeleton = sk = skeleton
         self.ranges, self.rules, self.contact = load(sk, path), rules(sk, path), contact(sk, path)
-        self.rhythm = (sk.config or {}).get("drivers", {}).get("shoulder_rhythm")
-        self.arms = {arm: arm_bones(sk, arm) for arm in arms(sk)}
-        named = [f"{joint}.{rotation}" for joint in sk.names for rotation in sk.axes.get(joint, ())]
+        columns, self.arms = pose.columns(sk), arms(sk)
+        named = [f"{joint}.{rotation}" for joint, rotation in columns]
         self.column = {key: k for k, key in enumerate(named + [f"{arm}.{what}" for arm in self.arms for what in ARM])}
         ranged = [(joint, rotation) for joint in sk.names for rotation in self.ranges.get(joint, ())]
-        self._ranged = [self.column[f"{joint}.{rotation}"] for joint, rotation in ranged]
-        self._ends = {
-            level: np.array([self.ranges[joint][rotation][level] for joint, rotation in ranged], float).reshape(-1, 2)
-            for level in LEVELS
-        }
-        self._parts = [[self._ready(part) for part in rule["parts"]] for rule in self.rules]
         shapes = self.contact["shapes"]
         place = {shape["name"]: k for k, shape in enumerate(shapes)}
-        self._joint = [sk.index(shape["joint"]) for shape in shapes]
-        self._axis = np.array([np.array(s["ends"]) - sk.positions[j] for s, j in zip(shapes, self._joint)])
-        self._radius = np.array([shape["radius"] for shape in shapes], float)
         pairs = [(place[a], place[b], entry["overlap"]) for entry in self.contact["pairs"] for a, b in entry["of"]]
-        self._a, self._b = (np.array([pair[k] for pair in pairs], int) for k in (0, 1))
-        self._overlap = np.array([pair[2] for pair in pairs], float)
-        self._needed = sorted({j for joint in self._joint for j in self._up(joint)})
         self.terms = (
             [(RANGE, (f"{joint}.{rotation}",)) for joint, rotation in ranged]
             + [(rule["name"], tuple(key for part in rule["parts"] for key in part["of"])) for rule in self.rules]
             + [(CONTACT, (shapes[a]["name"], shapes[b]["name"])) for a, b, _ in pairs]
+        )
+        laid, joints = _Laid(self.column), [sk.index(shape["joint"]) for shape in shapes]
+        parts = [[laid.part(part) for part in rule["parts"]] for rule in self.rules]
+        radius, whole = [shape["radius"] for shape in shapes], {"limit": [-180.0, 180.0]}
+        self.laid = native.struct(
+            "figure",
+            "Rules",
+            arms=[sk.index(arm) for arm in self.arms],
+            arm_frames=[arm_bones(sk, arm) for arm in self.arms],
+            arm_sides=[-1.0 if arm.endswith(SIDES[1]) else 1.0 for arm in self.arms],
+            ranged=[columns[key] for key in ranged],
+            ends=[[self.ranges[joint][rotation][level] for level in LEVELS] for joint, rotation in ranged],
+            read_within=[self.ranges.get(joint, {}).get(rotation, whole)["limit"] for joint, rotation in columns],
+            first_term=np.cumsum([0, *map(len, laid.sums)]),
+            term=[self.column[key] for own in laid.sums for key, _ in own],
+            weight=[by for own in laid.sums for _, by in own],
+            table_by=laid.by,
+            table_grids=laid.grids,
+            table_values=laid.values,
+            numbers=laid.numbers,
+            part_of=[of for own in parts for of, _ in own],
+            part_tables=[tables for own in parts for _, tables in own],
+            first_part=np.cumsum([0, *map(len, parts)]),
+            period=[rule.get("period", 0.0) for rule in self.rules],
+            until=[[rule.get("until", {}).get(level, np.inf) for level in LEVELS] for rule in self.rules],
+            needed=sorted({above for joint in joints for above in self._up(joint)}),
+            capsule_joints=joints,
+            capsule_ends=[np.array(shape["ends"]) - sk.positions[j] for shape, j in zip(shapes, joints)],
+            pairs=[(a, b) for a, b, _ in pairs],
+            near=[radius[a] + radius[b] - overlap for a, b, overlap in pairs],
         )
 
     def _up(self, joint):
@@ -464,165 +438,31 @@ class Together:
             yield joint
             joint = self.skeleton.parents[joint]
 
-    def _ready(self, part):
-        ends = ([_Table(table, self.column) for table in part.get(end, ())] for end in ENDS)
-        return [self.column[key] for key in part["of"]], np.array(list(part["of"].values()), float), *ends
+    def _in_rust(self, function, *given):
+        return native.compiled("jointed", function)(pose.figure(self.skeleton), self.laid, *given)
+
+    def _rows(self, poses):
+        return pose.rows(self.skeleton, poses, len(self.arms) * len(ARM))
 
     def rows(self, poses):
-        X = np.zeros((len(poses), len(self.column)))
-        for n, angles in enumerate(poses):
-            for joint, rotations in angles.items():
-                for rotation, degrees in rotations.items():
-                    X[n, self.column[f"{joint}.{rotation}"]] = degrees
-        return self._measured(X)
-
-    def _compose(self, joint, X):
-        q = np.tile(pose.IDENTITY, (len(X), 1))
-        for rotation, axis in self.skeleton.axes[joint].items():
-            degrees = X[:, self.column[f"{joint}.{rotation}"]]
-            if degrees.any():
-                q = pose.qmul(q, _about(axis, degrees))
-        return q
-
-    def _measured(self, X, turned=None):
-        for arm in self.arms:
-            q = self._compose(arm, X) if turned is None else turned[arm]
-            first = self.column[f"{arm}.{ARM[0]}"]
-            X[:, first : first + len(ARM)] = self.arm(arm, q)
+        X = self._rows(poses)
+        self._in_rust("measured", X)
         return X
-
-    def arm(self, arm, q):
-        bone, fore = self.arms[arm]
-        mirror = np.array([-1.0 if arm.endswith(SIDES[1]) else 1.0, 1.0, 1.0])
-        R = pose.qmat(q)
-        u, f = (R @ bone) * mirror, (R @ fore) * mirror
-        level = np.stack([u[:, 2], np.zeros(len(u)), -u[:, 0]], axis=-1)
-        length = np.linalg.norm(level, axis=1, keepdims=True)
-        upright = length < 1e-6
-        level = np.where(upright, [0.0, 0.0, 1.0], level / np.where(upright, 1.0, length))
-        lift = np.arccos(np.clip(-u[:, 1], -1, 1))
-        plane = np.where(upright[:, 0], 0.0, np.arctan2(u[:, 2], -u[:, 0]))
-        turn = np.arctan2(_dot(f, _cross(u, level)), _dot(f, level))
-        rhythm = pose.rhythm(self.rhythm, bone * mirror, u) if self.rhythm else np.zeros(len(u))
-        return np.stack([np.degrees(lift), np.degrees(plane), np.degrees(turn), rhythm], axis=-1)
 
     def excess(self, poses, level="limit"):
-        X = self.rows(poses)
-        return self._past(X, self._turns(X), level)
+        out = np.empty((len(poses), len(self.terms)))
+        self._in_rust("excess", LEVELS.index(level), self._rows(poses), out)
+        return out
 
     def excess_of(self, q):
-        return self._past(self.named(q), {j: q[:, j] for j in self._needed}, "limit")
-
-    def _past(self, X, turns, level):
-        low, high = self._ends[level].T
-        own = X[:, self._ranged]
-        columns = [np.maximum(low - own, own - high)]
-        for rule, parts in zip(self.rules, self._parts):
-            columns.append(self._past_rule(rule, parts, X, level)[:, None])
-        return np.concatenate([*columns, *([self._overlaps(turns)] if len(self._overlap) else [])], axis=1)
-
-    @staticmethod
-    def _past_rule(rule, parts, X, level):
-        outside, share, far = np.full(len(X), -np.inf), 0.0, 0.0
-        for columns, weights, low, high in parts:
-            value = X[:, columns] @ weights
-            low, high = (
-                sum(table.read(X, level) for table in end) if end and level in end[0].values else None
-                for end in (low, high)
-            )
-            if len(parts) > 1:
-                share = share + (value / np.where(value > 0, high, low)) ** 2
-                far = far + value**2
-                continue
-            if rule.get("period") and low is not None and high is not None:
-                middle = (low + high) / 2
-                value = middle + (value - middle + rule["period"] / 2) % rule["period"] - rule["period"] / 2
-            if low is not None:
-                outside = np.maximum(outside, low - value)
-            if high is not None:
-                outside = np.maximum(outside, value - high)
-            if level in rule.get("until", {}):
-                outside = np.where(value >= rule["until"][level], -np.inf, outside)
-        if len(parts) > 1:
-            far, share = np.sqrt(far), np.sqrt(share)
-            outside = np.where(share > 0, far - far / np.where(share > 0, share, 1.0), -np.inf)
-        return outside
-
-    def _turns(self, X):
-        sk, turned = self.skeleton, X.copy()
-        for joint, rotation, other, by, share in pose.brought(sk):
-            turned[:, self.column[f"{joint}.{rotation}"]] += share * X[:, self.column[f"{other}.{by}"]]
-        for arm in self.arms if self.rhythm else ():
-            for joint, parts in pose.split(self.rhythm).items():
-                for rotation, part in parts.items():
-                    column = self.column[f"{joint}{arm[-2:]}.{rotation}"]
-                    turned[:, column] += part * X[:, self.column[f"{arm}.rhythm"]]
-        turns = {j: self._compose(sk.names[j], turned) for j in self._needed}
-        for arm in self.arms if self.rhythm else ():
-            carried = np.tile(pose.IDENTITY, (len(X), 1))
-            for j in pose.girdle(sk, self.rhythm, arm[-2:]):
-                carried = pose.qmul(carried, turns[j])
-            turns[sk.index(arm)] = pose.qmul(pose.qconj(carried), turns[sk.index(arm)])
-        return turns
-
-    def _overlaps(self, turns):
-        sk, R, P = self.skeleton, {}, {}
-        for j in self._needed:
-            local, parent = pose.qmat(turns[j]), sk.parents[j]
-            if parent < 0:
-                R[j], P[j] = local, np.zeros((len(local), 3))
-            else:
-                R[j], P[j] = R[parent] @ local, P[parent] + R[parent] @ (sk.positions[j] - sk.positions[parent])
-        ends = np.stack([(axis @ np.swapaxes(R[j], 1, 2)) + P[j][:, None] for j, axis in zip(self._joint, self._axis)])
-        a, a_end, b, b_end = (ends[of][:, :, k] for of in (self._a, self._b) for k in (0, 1))
-        near = (self._radius[self._a] + self._radius[self._b] - self._overlap)[:, None]
-        return (near - _apart(a, a_end, b, b_end)).T
+        q, out = np.ascontiguousarray(q, np.float64), np.empty((len(q), len(self.terms)))
+        self._in_rust("excess_of", self.named(q), q, out)
+        return out
 
     def named(self, q):
-        sk = self.skeleton
-        X, against_chest = np.zeros((len(q), len(self.column))), {}
-        driven = {} if not self.rhythm else {
-            (joint + arm[-2:], rotation): (arm, part)
-            for arm in self.arms
-            for joint, parts in pose.split(self.rhythm).items()
-            for rotation, part in parts.items()
-        }  # fmt: skip
-        for arm in self.arms:
-            carried = np.tile(pose.IDENTITY, (len(q), 1))
-            for j in pose.girdle(sk, self.rhythm, arm[-2:]) if self.rhythm else ():
-                carried = pose.qmul(carried, q[:, j])
-            against_chest[arm] = pose.qmul(carried, q[:, sk.index(arm)])
-        self._measured(X, against_chest)
-        for j, joint in enumerate(sk.names):
-            if sk.axes.get(joint):
-                columns = [self.column[f"{joint}.{rotation}"] for rotation in sk.axes[joint]]
-                X[:, columns] = self._read(joint, against_chest.get(joint, q[:, j]))
-        for (joint, rotation), (arm, part) in driven.items():
-            X[:, self.column[f"{joint}.{rotation}"]] -= part * X[:, self.column[f"{arm}.rhythm"]]
-        for joint, rotation, other, by, share in pose.brought(sk):
-            X[:, self.column[f"{joint}.{rotation}"]] -= share * X[:, self.column[f"{other}.{by}"]]
+        X = np.zeros((len(q), len(self.column)))
+        self._in_rust("named", np.ascontiguousarray(q, np.float64), X)
         return X
-
-    def _read(self, joint, q):
-        axes = list(self.skeleton.axes[joint].values())
-        if len(axes) == 1:
-            return ((np.degrees(2 * np.arctan2(q[:, :3] @ axes[0], q[:, 3])) + 180) % 360 - 180)[:, None]
-        ranges = self.ranges.get(joint, {})
-        low, high = np.array([ranges.get(r, {}).get("limit", (-180, 180)) for r in self.skeleton.axes[joint]], float).T
-        R = pose.qmat(q)
-        if len(axes) == 2:
-            ways = _three([*axes, np.cross(*axes) / np.linalg.norm(np.cross(*axes))], R)[..., :2]
-        elif len(axes) == 3:
-            ways = _three(axes, R)
-        else:
-            ways = []
-            for degrees in np.unique(np.append(np.arange(low[0], high[0] + 1, 5.0), 0.0)):
-                others = _three(axes[1:], np.swapaxes(pose.qmat(pose.quat(axes[0], degrees)), 0, 1) @ R)
-                ways.append(np.concatenate([np.full((*others.shape[:2], 1), degrees), others], axis=-1))
-            ways = np.concatenate(ways, axis=1)
-        past = np.maximum(np.maximum(low - ways, ways - high), 0).sum(axis=-1)
-        best = np.argmin(np.round(past, 2) * 1e4 + np.abs(ways).sum(axis=-1), axis=1)
-        return ways[np.arange(len(q)), best]
 
     def breaches(self, past, slack=SLACK, touch=SLACK):
         beyond = past > np.where([rule == CONTACT for rule, _ in self.terms], touch, slack)
@@ -632,57 +472,18 @@ class Together:
         return self.breaches(self.excess([angles], level)[0])
 
     def room(self, joint, rotation, angles, level="limit"):
-        row, column = self.rows([angles]), self.column[f"{joint}.{rotation}"]
-        now = float(row[0, column])
-        most = np.maximum(self._past(row, self._turns(row), level)[0], 0) + SLACK
-
-        def free(values):
-            X = np.repeat(row, len(values), axis=0)
-            X[:, column] = values
-            self._measured(X)
-            return (self._past(X, self._turns(X), level) <= most).all(axis=1)
-
-        low, high = self.ranges.get(joint, {}).get(rotation, {}).get(level, (-180.0, 180.0))
-        out = []
-        for end in (min(low, now), max(high, now)):
-            values = np.linspace(now, end, int(np.ceil(abs(end - now) / STEP)) + 1)
-            while len(stops := np.flatnonzero(~free(values))):
-                k = max(int(stops[0]), 1)
-                if abs(values[k] - values[k - 1]) < CLOSE:
-                    values = values[:k]
-                    break
-                values = np.linspace(values[k - 1], values[k], 17)
-            out.append(float(values[-1]))
-        return out
+        ends = self.ranges.get(joint, {}).get(rotation, {}).get(level, (-180.0, 180.0))
+        row, out = self._rows([angles]), np.empty(2)
+        self._in_rust("room", self.column[f"{joint}.{rotation}"], LEVELS.index(level), ends, row, out)
+        return out.tolist()
 
     def settled(self, angles, keep=()):
-        ranged = np.array(self._ranged)
-        kept = {self.column[f"{joint}.{rotation}"] for joint, rotation in keep}
-        moving = np.array([k for k, column in enumerate(self._ranged) if column not in kept])
-        columns, (low, high) = ranged[moving], self._ends["limit"][moving].T
-        row = self.rows([angles])
-        row[0, columns] = np.clip(row[0, columns], low, high)
-        least = (high - low) ** 2
-        for _ in range(60):
-            X = np.repeat(self._measured(row), len(columns) + 1, axis=0)
-            X[np.arange(1, len(X)), columns] += 0.25
-            self._measured(X)
-            past = self._past(X, self._turns(X), "limit")
-            bad = past[0] > SLACK
-            if not bad.any():
-                named = {}
-                for key, column in self.column.items():
-                    joint, _, rotation = key.rpartition(".")
-                    if rotation not in ARM and (row[0, column] or f"{joint}.{rotation}" in kept):
-                        named.setdefault(joint, {})[rotation] = float(row[0, column])
-                return named
-            size = np.where([self.terms[k][0] == CONTACT for k in np.flatnonzero(bad)], 1000.0, 1.0)
-            slope = (past[1:, bad] - past[0, bad]) / 0.25 * size
-            weighed = least[:, None] * slope
-            grip = slope.T @ weighed
-            if not grip.any():
-                return None
-            grip += 1e-6 * np.trace(grip) * np.eye(len(grip))
-            step = weighed @ np.linalg.solve(grip, past[0, bad] * size + 0.05)
-            row[0, columns] = np.clip(row[0, columns] - np.clip(step, -10, 10), low, high)
-        return None
+        row, kept = self._rows([angles]), np.zeros(len(self.column), bool)
+        kept[[self.column[f"{joint}.{rotation}"] for joint, rotation in keep]] = True
+        if not self._in_rust("settled", kept, row):
+            return None
+        named = {}
+        for (joint, rotation), degrees, own in zip(pose.columns(self.skeleton), row[0].tolist(), kept):
+            if degrees or own:
+                named.setdefault(joint, {})[rotation] = degrees
+        return named

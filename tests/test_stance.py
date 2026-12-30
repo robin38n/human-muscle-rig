@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from pipeline import anchors, bake, placing, verify
+from pipeline import anchors, bake, placing, pose, verify
 from pipeline.checks import holds
 from tests.baked import DATA, held, motion_of, quiet
 
@@ -82,7 +82,7 @@ def test_the_stance_check_leaves_out_the_knees_of_feet_that_the_seat_and_hands_c
     ok, detail = verify.stance_detail(worst, judged, not_bearing)
     assert ok and judged == 2 and len(not_bearing) == 2 and "2 of them bearing no weight" in detail, detail
     q, root = placing.place_pose(m, motion, "seated_knees_aside")
-    right, left = (feet.measure(q, root, side)["knee"] for side in holds.Feet.SIDES)
+    ((right, left),) = feet.measured(pose.world_matrices(m.skeleton, q, root)[None])["knee"]
     assert -right > verify.STANCE_LIMITS["outside"] and left > verify.STANCE_LIMITS["inside"]
 
 
@@ -97,4 +97,4 @@ def test_feet_held_flat_bear_weight_unless_the_other_places_held_on_the_floor_ca
     hold = anchors.pose_hold(motion, name)[1]
     entries = {a.name: (t, on) for a, t, on in anchors.pose_frame(hold, motion.anchors).targets}
     sides = [side for side in holds.Feet.SIDES if holds.flat_on_floor(entries, side)]
-    assert sides and feet.bears(q, root, entries, sides) == bears
+    assert sides and feet.bears(pose.world_matrices(m.skeleton, q, root), entries, sides) == bears

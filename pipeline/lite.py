@@ -1,11 +1,26 @@
 import pickle
 
 import numpy as np
-from scipy import ndimage, sparse
-from scipy.spatial import ConvexHull, cKDTree
 
-from . import catalog, closed, kept, lattice, meshops, model, native, parallel, rig, shade, skin, strung, voxel
+from . import (
+    catalog,
+    closed,
+    graph,
+    kept,
+    lattice,
+    meshops,
+    model,
+    native,
+    parallel,
+    rig,
+    shade,
+    skin,
+    solvers,
+    strung,
+    voxel,
+)
 from .paths import BODY, BUILD, build_of
+from .tree import Tree
 
 TRIANGLES = 36_750
 EXTREMITY_TRIANGLES = 5_000
@@ -37,6 +52,7 @@ SEEN_DIRECTIONS, SEEN_STEP = 100, 0.002
 WEIGHT_ROUNDS = 4
 TAKEN = 3
 BORDER_REACH = 0.004
+ON_A_FACE = 1e-12
 
 
 def build(log=print, body=BODY):
@@ -78,11 +94,11 @@ class Body:
 
     def _smooth_forms(self):
         apart = np.array([bool(sid) and "lite" not in self.structures[sid].variants for sid in self.ids])
-        self.label = np.where(apart[self.label], 0, self.label).astype(self.label.dtype)
+        self.label = self.label.copy()
+        self.label[voxel.among(self.label, np.flatnonzero(apart))] = 0
         for sid, (grid, mask) in self.solids.items():
-            at = tuple(np.argwhere(mask).T + np.subtract(grid.lo, self.grid.lo)[:, None])
-            at = tuple(i[self.inside[at] & (self.label[at] == 0)] for i in at)
-            self.label[at] = self.number[sid]
+            block = tuple(slice(int(a), int(a) + n) for a, n in zip(np.subtract(grid.lo, self.grid.lo), mask.shape))
+            self.label[block][mask & self.inside[block] & (self.label[block] == 0)] = self.number[sid]
 
     def at(self, points):
         return self.grid.read(self.label, lattice.on_right(points)).astype(np.int64)
@@ -128,11 +144,13 @@ def extremity_regions(body, skeleton, structure_limb):
 
     def region(of_kind):
         kind, radius = of_kind
-        bones = body.extremity[kind][body.label]
+        ids = np.flatnonzero(body.extremity[kind])
+        bones = voxel.among(body.label, ids)
         block = body.window(bones, BLEND + 2 * radius + 0.01)
         label, part = body.label[block], body.part[block]
-        own = body.extremity[kind][label.take(voxel.nearest(part != 0))]
-        own &= structure_limb[label.take(voxel.nearest(label != 0))] == limbs.index(LIMB[kind]) + 1
+        own = voxel.among(label.take(voxel.nearest(part != 0)), ids)
+        of_limb = np.flatnonzero(structure_limb == limbs.index(LIMB[kind]) + 1)
+        own &= voxel.among(label.take(voxel.nearest(label != 0)), of_limb)
         return kind, block, (voxel.distance(own) * body.grid.h).astype(np.float32)
 
     return parallel.tmap(region, CLOSE.items())
@@ -158,12 +176,15 @@ def _extremities(body, occ, skeleton, structure_limb):
 def _phalanges(body, block, bones, root):
     h, g, part = body.grid.h, body.sub(block), body.part[block]
     out = {}
-    for k, (sid, key) in enumerate(body.parts, start=1):
-        if sid != bones or key[:2] not in ("PP", "MP", "DP"):
-            continue
-        P = g.world(np.argwhere(part == k))
+    wanted = {
+        k: key for k, (sid, key) in enumerate(body.parts, start=1) if sid == bones and key[:2] in ("PP", "MP", "DP")
+    }
+    at = np.argwhere(voxel.among(part, list(wanted)))
+    of = part[tuple(at.T)]
+    for k, key in wanted.items():
+        P = g.world(at[of == k])
         c = P.mean(axis=0)
-        a = np.linalg.svd(P - c, full_matrices=False)[2][0]
+        a = solvers.principal_ways(P)[0]
         t = (P - c) @ a
         if np.linalg.norm(c + a * t.max() - root) < np.linalg.norm(c + a * t.min() - root):
             a, t = -a, -t
@@ -202,10 +223,8 @@ def _fingers(body, block, wrist):
 
 
 def _in_hull(X, points):
-    inside = ((X >= points.min(axis=0)) & (X <= points.max(axis=0))).all(axis=-1)
-    planes = ConvexHull(points).equations
-    inside[inside] = (X[inside] @ planes[:, :3].T + planes[:, 3] <= 0).all(axis=1)
-    return inside
+    low, high, planes = points.min(axis=0), points.max(axis=0), solvers.hull_planes(points)
+    return voxel.enclosed(X.reshape(-1, 3), planes, low, high, ON_A_FACE).reshape(X.shape[:-1])
 
 
 def _toe_box(body, tissue, block, ankle):
@@ -262,8 +281,7 @@ def _closed(occ, radius, h):
 def _near_middle(ahead, where, label, spacing, f=COARSE):
     even = voxel.smoothed(ahead.astype(np.float32), 1.0)
     near = where & lattice.whole(np.abs(even) < GAP / spacing + SWAY, where.shape, f)
-    at = np.argwhere(near) + [(-where.shape[0]) % f, 0, 0]
-    even = ndimage.map_coordinates(even, (at.T + 0.5) / f - 0.5, order=1, mode="nearest")
+    even = voxel.zoomed(even, f, near, ((-where.shape[0]) % f, 0, 0))
     near[near] = np.abs(even) < np.where(label[near] > 0, GAP / 2, GAP) / spacing
     return near
 
@@ -321,26 +339,11 @@ def _directions(n):
 
 def _skin_in_sight(tissue, inside, candidates, reach=SIGHT_STEPS, rays=SIGHT_RAYS):
     at = np.argwhere(candidates).astype(np.float64, order="C")
-    shape, in_rust = np.array(tissue.shape), native.compiled("sight")
+    sight = native.compiled("sight")
 
     def along(d):
-        seen, todo, p = np.zeros(len(at)), np.arange(len(at)), at.copy()
-        if in_rust:
-            in_rust(at, d, reach, shape, tissue, inside, seen)
-            return seen
-        for _ in range(reach):
-            p += d
-            i = np.round(p).astype(int)
-            i[:, 0] = np.where(i[:, 0] >= shape[0], 2 * shape[0] - 1 - i[:, 0], i[:, 0])
-            out = (i < 0).any(axis=1) | (i >= shape).any(axis=1)
-            i = np.clip(i, 0, shape - 1)
-            reached = out | ~inside[tuple(i.T)]
-            seen[todo[reached]] += 1
-            keep = ~reached & ~tissue[tuple(i.T)]
-            todo, p = todo[keep], p[keep]
-            if not len(todo):
-                break
-        seen[todo] += 1
+        seen = np.zeros(len(at))
+        sight(at, d, reach, tissue.shape, tissue, inside, seen)
         return seen
 
     share = np.zeros(candidates.shape)
@@ -402,7 +405,7 @@ def face_structures(body, V, F, extremities):
             break
     if (found == 0).any():
         has = np.flatnonzero(found > 0)
-        found[found == 0] = found[has[cKDTree(C[has]).query(C[found == 0])[1]]]
+        found[found == 0] = found[has[Tree(C[has]).query(C[found == 0])[1]]]
     distance, which = extremity_distance(body, extremities, C - n * 0.002)
     on_bone = (found > 0) & body.is_bone[np.maximum(found, 0)]
     wrist = np.array([0.0] + [BLEND if kind == "hand" else 0.0 for kind, _, _ in extremities])[which]
@@ -441,7 +444,7 @@ def seen_structures(V, F, found, seen):
         return found
     C = V[F].mean(axis=1)
     out = found.copy()
-    out[lost] = found[np.flatnonzero(seen)[cKDTree(C[seen]).query(C[lost])[1]]]
+    out[lost] = found[np.flatnonzero(seen)[Tree(C[seen]).query(C[lost])[1]]]
     return out
 
 
@@ -467,13 +470,10 @@ def face_cells(body, V, F, extremities, structures_of_kind, seen):
         pick = np.where(n[:, 0] == n[:, 1], 0, np.where(n[:, 0] == n[:, 2], 0, np.where(n[:, 1] == n[:, 2], 1, -1)))
         rows = np.flatnonzero((pick >= 0) & (n[np.arange(len(F)), np.maximum(pick, 0)] != cell))
         found[rows] = found[across[rows, pick[rows]]]
-    graph_all = sparse.coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(len(F), len(F)))
-    graph_all = (graph_all + graph_all.T).tocsr()
     for _ in range(10):
         cell = cells(found)
         same = cell[pairs[:, 0]] == cell[pairs[:, 1]]
-        graph = sparse.coo_matrix((np.ones(same.sum()), (pairs[same, 0], pairs[same, 1])), shape=(len(F), len(F)))
-        _, region = sparse.csgraph.connected_components(graph, directed=False)
+        _, region = graph.parts(len(F), *pairs[same].T)
         size = np.bincount(region)
         small = np.flatnonzero(size[region] < MIN_REGION)
         if not len(small):
@@ -481,7 +481,7 @@ def face_cells(body, V, F, extremities, structures_of_kind, seen):
         changed = False
         for r in np.unique(region[small]):
             faces = np.flatnonzero(region == r)
-            around = np.setdiff1d(graph_all[faces].indices, faces)
+            around = np.setdiff1d(across[faces], faces)
             if not len(around):
                 continue
             numbers, counts = np.unique(found[around], return_counts=True)
@@ -508,7 +508,7 @@ def shading(body, occ, V, F, N, face_cell):
     border = edges[face_cell[faces[:, 0]] != face_cell[faces[:, 1]]]
     t = np.linspace(0, 1, 9)[:, None, None]
     points = (V[border[:, 0]] * (1 - t) + V[border[:, 1]] * t).reshape(-1, 3)
-    distance = cKDTree(points).query(V, distance_upper_bound=BORDER_REACH)[0]
+    distance = Tree(points).query(V, reach=BORDER_REACH)[0]
     near = np.clip(1 - distance / BORDER_REACH, 0, 1)
     return (ao * (1 - model.BORDER_STRENGTH * near)).astype(np.float32)
 
@@ -577,14 +577,14 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
             continue
         if s.id in taken:
             points, given = taken[s.id]
-            distance, near = cKDTree(points).query(V[sel], k=TAKEN)
+            distance, near = Tree(points).query(V[sel], k=TAKEN)
             share = 1 / np.maximum(distance, 1e-4) ** 2
             W[sel] = np.einsum("nk,nkj->nj", share / share.sum(axis=1, keepdims=True), given[near])
             continue
         w = field_.sample(V[sel], skeleton.mirror, limb)
         if s.id == "foot":
             bone = np.isin(body.part, feet)
-            nearest = body.part[bone][cKDTree(body.grid.world(np.argwhere(bone))).query(V[sel])[1]]
+            nearest = body.part[bone][Tree(body.grid.world(np.argwhere(bone))).query(V[sel])[1]]
             ahead = np.isin(nearest, toes)
             w[ahead] = [bone_weights[body.parts[i - 1]] for i in nearest[ahead]]
             fixed[sel[ahead]] = True

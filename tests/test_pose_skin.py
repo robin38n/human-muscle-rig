@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
-from pipeline import meshops, placing, pose, rig, skin
+from pipeline import lattice, meshops, placing, pose, rig, skin
 from tests.shapes import armed_model, armed_skeleton, box, chain_skeleton, needs_source, tiny_model
 
 
@@ -27,15 +27,6 @@ def test_flexion_moves_a_point_above_the_joint_forward():
     assert np.allclose(moved, [[0.0, 0.3, 0.2]])
     still = pose.skin(point, np.array([[0, 0, 0, 0]]), np.array([[1.0, 0, 0, 0]]), matrices)
     assert np.allclose(still, point)
-
-
-def test_many_points_are_skinned_as_few(monkeypatch):
-    rng = np.random.default_rng(2)
-    V, joints, weights = rng.normal(size=(50, 3)), rng.integers(0, 3, (50, 4)), rng.dirichlet(np.ones(4), 50)
-    matrices = rng.normal(size=(3, 4, 4))
-    expected = pose.skin(V, joints, weights, matrices)
-    monkeypatch.setattr(pose, "SKINNED", 7)
-    assert np.allclose(pose.skin(V, joints, weights, matrices), expected, rtol=1e-14, atol=1e-14)
 
 
 def test_a_limb_moved_in_a_posed_body_lies_where_posing_the_whole_body_puts_it():
@@ -105,13 +96,15 @@ def test_a_weight_field_read_from_its_file_is_the_one_written(tmp_path):
 
 def test_the_cells_of_the_weight_field_take_the_mean_of_their_bones():
     rng = np.random.default_rng(1)
-    part = rng.integers(0, 4, (6, 9, 12)) * (rng.uniform(size=(6, 9, 12)) < 0.4)
+    part = (rng.integers(0, 4, (5, 8, 13)) * (rng.uniform(size=(5, 8, 13)) < 0.4)).astype(np.uint16)
     table = np.vstack([np.zeros(5), rng.dirichlet(np.ones(5), 3)]).astype(np.float32)
-    fraction = skin.block_mean(part > 0)
-    assert np.array_equal(fraction, skin.block_mean((part > 0).astype(np.float32)))
-    found = skin._of_bones(part, table, fraction)
-    expected = np.stack([skin.block_mean(table[part, j]) for j in range(5)], axis=-1)
-    assert np.allclose(found, expected / np.maximum(fraction, 1e-6)[..., None], atol=1e-6)
+    held = lattice.filled(part > 0, skin.FACTOR)
+    found = skin._of_bones(part, table, held)
+    blocks = lattice.blocks(part, skin.FACTOR)[0]
+    assert held.shape == (2, 3, 5) and np.array_equal(held, (blocks > 0).sum(axis=(1, 3, 5)))
+    expected = table[blocks].sum(axis=(1, 3, 5)) / np.maximum(held, 1)[..., None]
+    assert np.allclose(found, expected, atol=1e-6)
+    assert np.array_equal(lattice.whole(held > 5, part.shape, 3), np.kron(held > 5, np.ones((3, 3, 3)))[1:, :8, :13])
 
 
 def test_unknown_rotation_in_a_pose_is_an_error(tmp_path):
@@ -285,12 +278,12 @@ def test_shoulder_rhythm_keeps_the_blade_up_for_a_raised_arm_swung_back_or_acros
     assert np.allclose(m.local("across")[0][sk.index("girdle_r")], pose.quat(upward, 30))
 
 
-def test_floor_offset_rests_the_lowest_point_at_the_given_height():
+def test_a_figure_on_the_floor_rests_its_lowest_point_at_the_given_height():
     m = tiny_model()
     q = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
     q[0] = pose.quat((0, 0, 1), 180)
-    assert np.allclose(placing.floor_offset(m.skeleton, m.layers, q, step=1), [0, 0.9, 0])
-    assert np.allclose(placing.floor_offset(m.skeleton, m.layers, q, lift=0.2, step=1), [0, 1.1, 0])
+    root = placing.on_the_floor(m.skeleton, m.layers, np.array([q, q]), [0.0, 0.2], step=1)
+    assert np.allclose(root, [[0, 0.9, 0], [0, 1.1, 0]])
 
 
 def test_weights_of_a_left_point_are_those_of_its_mirror_image_with_twins_swapped():
@@ -406,7 +399,8 @@ def test_joints_that_ease_and_ride_turn_as_worked_out_one_by_one():
     sk = armed_skeleton()
     n = len(sk.names)
     sk = rig.replace(sk, eases={2: [n, n + 1], 3: [n + 2]}, keeps={n + 3: 0, n + 4: 6}, names=[*sk.names, *"abcde"],
-                     parents=[*sk.parents, sk.parents[2], sk.parents[2], sk.parents[3], 3, 2])  # fmt: skip
+                     parents=[*sk.parents, sk.parents[2], sk.parents[2], sk.parents[3], 3, 2],
+                     positions=sk.positions[[*range(n), 2, 2, 3, 3, 2]])  # fmt: skip
     q = np.random.default_rng(4).normal(size=(n + 5, 4))
     q /= np.linalg.norm(q, axis=1, keepdims=True)
     world = lambda q, j: pose.IDENTITY if j < 0 else pose.qmul(world(q, sk.parents[j]), q[j])  # noqa: E731

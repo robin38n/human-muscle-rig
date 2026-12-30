@@ -2,7 +2,6 @@ import functools
 import pickle
 
 import numpy as np
-from scipy import ndimage
 
 from . import bp3d, catalog, ear, eyes, generate, kept, meshops, older, parallel, sheets, voxel
 from .lattice import SKIN, SURFACE_OFFSET, Body, H, bounds, grow_inward, part_mesh, savez
@@ -207,7 +206,9 @@ def _spread(body, s):
     near = body.window(*_window(body, (s.id,), (reach + 2) * H))
     own = near.mask(s.id)
     free = (near.label == 0) & near.inside & (voxel.distance(own, reach + 1) < reach)
-    filled = ndimage.binary_dilation(own, iterations=round(1.5 * reach), mask=own | free)
+    filled, room = own, own | free
+    for _ in range(round(1.5 * reach)):
+        filled = filled | (voxel.grown(filled) & room)
     near.claim(s.id, voxel.opened(filled, voxel.ball(1)))
 
 
@@ -215,9 +216,13 @@ def _join(occ, part, reach):
     lo, hi = bounds(part)
     pad = int(np.ceil(reach / H))
     block = tuple(slice(max(a - pad, 0), b + pad) for a, b in zip(lo, hi))
-    ends = [ndimage.distance_transform_edt(~m[block], return_indices=True) for m in (occ, part)]
-    apart = np.linalg.norm(ends[0][1] - ends[1][1], axis=0)
-    occ[block] |= (ends[0][0] + ends[1][0] <= apart + 1) & (apart * H <= reach)
+    solids = [m[block] for m in (occ, part)]
+    if not solids[0].any():
+        return
+    off = sum(voxel.distance(solid) for solid in solids)
+    near, far = (np.stack(np.unravel_index(voxel.nearest(solid), solid.shape)) for solid in solids)
+    apart = np.linalg.norm(near - far, axis=0)
+    occ[block] |= (off <= apart + 1) & (apart * H <= reach)
 
 
 def _window(body, ids, margin):
@@ -324,7 +329,7 @@ def _build(log=print):
 
         meshes = meshed((s,) for s in shown if s.layer == "bones")
         body = build_body(structures, log)
-        boxes = dict(zip(body.index, ndimage.find_objects(body.label, max_label=len(body.index))))
+        boxes = dict(zip(body.index, voxel.boxes(body.label, len(body.index))))
         soft = [s for s in shown if s.layer != "bones" and s.id in body.index and not _has_own_mesh(s)]
         with parallel.shared(label=body.label, depth=body.depth) as folder:
             own = {s.id: ({s.id: body.index[s.id]}, {k: v for k, v in body.solid.items() if k == s.id}) for s in soft}

@@ -1,8 +1,7 @@
 import numpy as np
-from scipy import ndimage
-from scipy.spatial import cKDTree
 
 from . import native, parallel, voxel
+from .tree import Tree
 
 DISTANCES = np.array([0.003, 0.006, 0.010, 0.015, 0.021, 0.028])
 RAYS = 24
@@ -16,7 +15,6 @@ NEAR_FINE = (0.0004, 0.0016)
 SAMPLE = 0.002
 OPENED = 0.0025
 TOGETHER = 8_000
-CELLS = 2_000
 
 
 def _hemisphere(n):
@@ -44,17 +42,9 @@ def _together(points, normals, share):
 
 
 def _met(density, grid, start, way, steps, mirrored=False):
-    if in_rust := density.dtype == np.float32 and native.compiled("shade", "met"):
-        first = np.empty(len(start), np.int64)
-        in_rust(density, density.shape, grid.lo, grid.h, start, way, steps, mirrored, first)
-        return first
-    first, free = np.full(len(start), len(steps)), np.arange(len(start))
-    for k, metres in enumerate(steps):
-        q = start[free] + way[free] * metres
-        if mirrored:
-            q[:, 0] = -np.abs(q[:, 0])
-        hit = ndimage.map_coordinates(density, grid.index(q).T, order=1, mode="nearest") > 0.5
-        first[free[hit]], free = k, free[~hit]
+    first = np.empty(len(start), np.int64)
+    met = native.compiled("shade", "met")
+    met(density, density.shape, grid.lo, grid.h, start, way, steps, mirrored, first)
     return first
 
 
@@ -71,12 +61,10 @@ def occlusion(points, normals, density, grid):
     return _together(points, normals, share)
 
 
-def among(points, normals, tree, far=None, rays=RAYS):
-    start, blocked = (points + normals * START / 5).tolist(), np.zeros(len(points))
-    reach = far or DISTANCES[-1]
-    for directions in _round(normals, rays):
-        met = (tree.ray_cast(o, way, reach)[3] for o, way in zip(start, directions.tolist()))
-        distance = np.fromiter((np.inf if d is None else d for d in met), float, len(start))
+def among(points, normals, surface, far=None, rays=RAYS):
+    start, blocked = points + normals * START / 5, np.zeros(len(points))
+    for ways in _round(normals, rays):
+        distance = surface.struck(start, ways, far or DISTANCES[-1])
         blocked += np.where(distance < np.inf, 1 - distance / (far or DISTANCES[-1] * 1.5), 0)
     return 1 - blocked / rays
 
@@ -105,85 +93,24 @@ def freed(parts, poses):
     return np.split(np.maximum(best - rest, 0), np.cumsum([len(part[0]) for part in parts])[:-1])
 
 
-def border_field(label, radius=2, blur=1.2):
-    big = np.iinfo(label.dtype).max
-    size = 2 * radius + 1
+def border_field(label, blur=1.2):
     interface = np.empty(label.shape, np.float32)
-    in_rust = native.compiled("shade", "meets")
-    if in_rust and label.dtype == np.uint16 and radius == 2:
-        slabs = parallel.runs(len(label), 32)
-        parallel.tmap(lambda part: in_rust(label, label.shape, part.start, interface[part]), slabs)
-        return voxel.smoothed(interface, blur)
-
-    def meets(part):
-        first = max(part.start - radius, 0)
-        block = label[:, first : part.stop + radius]
-        highest = ndimage.maximum_filter(block, size=size)
-        lowest = ndimage.minimum_filter(np.where(block == 0, big, block), size=size)
-        found = (lowest != big) & (highest != lowest)
-        interface[:, part] = found[:, part.start - first :][:, : part.stop - part.start]
-
-    parallel.tmap(meets, parallel.runs(label.shape[1], 32))
+    meets = native.compiled("shade", "meets")
+    parallel.tmap(lambda part: meets(label, label.shape, part.start, interface[part]), parallel.runs(len(label), 32))
     return voxel.smoothed(interface, blur)
 
 
 def borders(points, field, grid):
     p = np.array(points, np.float64)
     p[:, 0] = -np.abs(p[:, 0])
-    return np.clip(ndimage.map_coordinates(field, grid.index(p).T, order=1, mode="nearest") * 1.6, 0, 1)
-
-
-def _cells(lo, hi, size):
-    i0, i1 = np.floor(lo / size).astype(np.int64), np.floor(hi / size).astype(np.int64)
-    span = i1 - i0 + 1
-    count = span.prod(1)
-    box = np.repeat(np.arange(len(lo)), count)
-    k = np.arange(len(box)) - np.repeat(np.cumsum(count) - count, count)
-    s = span[box]
-    return box, i0[box] + np.stack([k % s[:, 0], (k // s[:, 0]) % s[:, 1], k // (s[:, 0] * s[:, 1])], axis=1)
+    return np.clip(voxel.interpolated(field, grid.index(p).T) * 1.6, 0, 1)
 
 
 def hidden(points, normals, code, V, F, face_code, size=0.01):
-    if in_rust := native.compiled("shade", "hidden"):
-        out = np.empty(len(points), bool)
-        code, face_code = (np.ascontiguousarray(c, np.int64) for c in (code, face_code))
-        faces = np.ascontiguousarray(V[F], np.float64), face_code
-        in_rust(points, normals, code, *faces, size, INSIDE, OUTSIDE, out)
-        return out
-    A, B, C = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
-    fi, fc = _cells(np.minimum(np.minimum(A, B), C), np.maximum(np.maximum(A, B), C), size)
-    end = points + normals * INSIDE
-    qi, qc = _cells(np.minimum(points, end), np.maximum(points, end), size)
-    lo = np.minimum(fc.min(0), qc.min(0))
-    dims = np.maximum(fc.max(0), qc.max(0)) - lo + 1
-    fk, qk = ((c - lo) @ np.array([dims[1] * dims[2], dims[2], 1]) for c in (fc, qc))
-    order = np.argsort(fk, kind="stable")
-    fk, fi = fk[order], fi[order]
-    start, stop = np.searchsorted(fk, qk), np.searchsorted(fk, qk, "right")
-
-    def met(some):
-        count = stop[some] - start[some]
-        qq = np.repeat(qi[some], count)
-        ff = fi[np.repeat(start[some] - np.cumsum(count) + count, count) + np.arange(count.sum())]
-        others = face_code[ff] != code[qq]
-        qq, ff = qq[others], ff[others]
-        d, e1, e2 = normals[qq], B[ff] - A[ff], C[ff] - A[ff]
-        p = np.cross(d, e2)
-        det = (e1 * p).sum(1)
-        inv = 1 / np.where(np.abs(det) > 1e-14, det, np.inf)
-        t = points[qq] - A[ff]
-        u, r = (t * p).sum(1) * inv, np.cross(t, e1)
-        w, along = (d * r).sum(1) * inv, (e2 * r).sum(1) * inv
-        hit = (u >= 0) & (w >= 0) & (u + w <= 1) & (along > 0) & (along <= INSIDE)
-        return qq[hit], np.where(det[hit] < 0, -along[hit], along[hit])
-
-    found = [met(slice(0)), *parallel.tmap(met, parallel.runs(len(qi), CELLS))]
-    hits, signed = (np.concatenate(part) for part in zip(*found))
-    order = np.lexsort((np.abs(signed), hits))
-    hits, signed = hits[order], signed[order]
-    first = np.r_[True, hits[1:] != hits[:-1]][: len(hits)]
-    out = np.zeros(len(points), bool)
-    out[hits[first]] = (signed[first] < 0) | (signed[first] <= OUTSIDE)
+    out = np.empty(len(points), bool)
+    code, face_code = (np.ascontiguousarray(c, np.int64) for c in (code, face_code))
+    faces = np.ascontiguousarray(V[F], np.float64), face_code
+    native.compiled("shade", "hidden")(points, normals, code, *faces, size, INSIDE, OUTSIDE, out)
     return out
 
 
@@ -231,7 +158,7 @@ def seen_lines(V, N, F, code, line, soft, density, grid, fine):
     order = np.argsort(owner, kind="stable")
     codes, first = np.unique(owner[order], return_index=True)
     trees = {
-        c: (cKDTree(mine), mine.min(0) - NEAR[1], mine.max(0) + NEAR[1])
+        c: (Tree(mine), mine.min(0) - NEAR[1], mine.max(0) + NEAR[1])
         for c, mine in zip(codes, np.split(points[order], first[1:]))
     }
     ask = np.flatnonzero(out & soft & (line > 0))
@@ -243,7 +170,7 @@ def seen_lines(V, N, F, code, line, soft, density, grid, fine):
         d = np.full(len(q), np.inf)
         for other, (tree, tlo, thi) in trees.items():
             if other != c and (hi >= tlo).all() and (lo <= thi).all():
-                d = np.minimum(d, tree.query(V[q], distance_upper_bound=NEAR[1])[0])
+                d = np.minimum(d, tree.query(V[q], reach=NEAR[1])[0])
         return q, d
 
     for q, d in parallel.tmap(measure_group, np.unique(code[ask])):

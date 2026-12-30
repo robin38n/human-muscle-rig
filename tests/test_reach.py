@@ -1,4 +1,6 @@
 import copy
+import functools
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -8,6 +10,7 @@ from pipeline import (
     limbs,
     limits,
     masses,
+    native,
     placing,
     pose,
     props,
@@ -53,7 +56,7 @@ def test_legs_that_reach_keep_heels_and_balls_on_their_pins_and_the_soles_flat(s
             for name, angle in angles.items():
                 low, high = ranges[joint][name]["limit"]
                 if joint.startswith("shin") and name == "rotation":
-                    share = min(1.0, max(0.0, angles["flexion"]) / limbs.KNEE_LOCK)
+                    share = min(1.0, max(0.0, angles["flexion"]) / 90)
                     low, high = low * share, high * share
                 assert low - 1e-6 <= angle <= high + 1e-6, (joint, name, angle)
     timeline = [
@@ -96,6 +99,13 @@ poses:
     toes: {extension: 69.1}
     reach: [upper_arm]
     forearm: {flexion: 1}
+  arms_up:
+    base: stand
+    setup: pullup_bar
+    hold: {palm: bar, heel: floor, ball: floor}
+    reach: [upper_arm]
+    upper_arm: {flexion: 160}
+    forearm: {flexion: 20}
   bar_far: {base: stand, setup: pullup_bar, hold: {palm: bar, heel: floor, ball: floor}, reach: [upper_arm]}
   legs_far: {base: stand, setup: pullup_bar, hold: {palm: bar, heel: floor, ball: floor}, reach: [thigh]}
 clips:
@@ -136,8 +146,7 @@ def test_an_arm_that_reaches_lays_its_palm_on_the_floor_and_keeps_its_tilt(armed
     assert anchors.pose_reach(motion, "plank_reach") == [sk.index("upper_arm_r"), sk.index("upper_arm_l")]
     q, lift = motion.local("plank_reach")
     fixed = list(anchors.held(anchors.pose_hold(motion, "plank_reach")[1], A).items())
-    soft = {"flat_palm_r", "flat_palm_l"}
-    turn, root = placing.placement(sk, m.layers, q, lift, fixed, soft=soft)
+    turn, root = placing.placement(sk, m.layers, q, lift, fixed, reach=anchors.pose_reach(motion, "plank_reach"))
     rigid = pose.world_matrices(sk, pose.turned(q, turn), root)
     placed, at = placing.place_pose(m, motion, "plank_reach")
     assert np.array_equal(at, root)
@@ -149,22 +158,67 @@ def test_an_arm_that_reaches_lays_its_palm_on_the_floor_and_keeps_its_tilt(armed
         assert np.allclose(world[hand, :3, :3].T @ Y, rigid[hand, :3, :3].T @ Y, atol=1e-9)
 
 
-def test_an_elbow_that_is_nearly_straight_does_not_bend_back_to_its_hand(armed):
+def test_the_angles_read_from_limbs_that_reach_make_the_turns_they_were_bent_to(armed):
     m, motion = armed
-    sk = m.skeleton
-    q, root = placing.place_pose(m, motion, "plank_straight")
-    fixed = list(anchors.held(anchors.pose_hold(motion, "plank_straight")[1], motion.anchors).items())
-    arms = placing.legs(sk, anchors.pose_reach(motion, "plank_straight"), fixed, pose.world_matrices(sk, q, root))
-    q = limbs.reach(sk, m.layers, q, root + 0.003 * Y, arms, limits.load(sk))
-    for side in ("_r", "_l"):
-        elbow = "forearm" + side
-        assert pose.decompose(sk.axes[elbow], q[sk.index(elbow)])["flexion"] == pytest.approx(0, abs=1e-6)
+    sk, held = m.skeleton, anchors.held(anchors.pose_hold(motion, "plank_reach")[1], motion.anchors)
+    q, _ = placing.place_pose(m, motion, "plank_reach")
+    reach = anchors.pose_reach(motion, "plank_reach")
+    read = placing.bent(sk, q, reach, held)
+    assert [*read] == [joint + side for side in ("_r", "_l") for joint in ("upper_arm", "forearm", "radius", "hand")]
+    for joint, angles in read.items():
+        own = [q[sk.index(joint)]]
+        if joint.startswith("upper_arm"):
+            girdle = pose.girdle(sk, sk.config["drivers"]["shoulder_rhythm"], joint[-2:])
+            own = [*(q[above] for above in girdle), *own]
+        assert abs(motion._compose(joint, angles) @ functools.reduce(pose.qmul, own)) == pytest.approx(1, abs=1e-12)
+    assert placing.bent(sk, q, reach, [anchor for anchor in held if anchor.name.startswith("ball")]) == {}
 
 
-def test_a_turn_that_moves_nothing_held_but_for_rounding_stays_out_of_a_step():
-    J = np.array([[1.0, 1.0, 0.0], [0.0, 6e-9, 0.0], [0.0, 0.0, 0.02]])
-    free = np.full(3, 5.0)
-    step = limbs._bounded_step(J, np.array([0.2, 0.1, 0.001]), np.zeros(3), -free, free)
+def test_an_elbow_straightens_as_the_bar_goes_up_and_never_bends_back(armed):
+    m, motion = armed
+    sk, motion = m.skeleton, copy.copy(motion)
+    bar, bent = motion.setups["pullup_bar"]["bar"], []
+    with pytest.raises(ValueError, match="arms_up: upper_arm_r cannot reach"):
+        for up in np.arange(1.8, 2.3, 0.005):
+            motion.setups = {"pullup_bar": {"bar": replace(bar, at=(0.0, up, -0.03))}}
+            q, _ = placing.place_pose(m, motion, "arms_up")
+            bent.append([pose.decompose(sk.axes[e], q[sk.index(e)])["flexion"] for e in ("forearm_r", "forearm_l")])
+    assert len(bent) > 10 and bent[0][0] > 5
+    assert np.min(bent) > -1e-6 and np.allclose(bent[-1], 0, atol=1e-6)
+
+
+STEP = """mod algebra;
+mod figure;
+mod handed;
+mod holding;
+mod points;
+mod reaching;
+mod regions;
+mod resting;
+mod shapes;
+mod tiles;
+
+use handed::{Filled, Given};
+
+#[unsafe(no_mangle)]
+pub extern "C" fn step(
+    columns: Given<f64>,
+    off: Given<f64>,
+    toward: Given<f64>,
+    ends: Given<f64>,
+    mut out: Filled<f64>,
+) {
+    let (low, high) = ends.split_at(out.len());
+    out.copy_from_slice(&reaching::step(&columns, &off, &toward, low, high));
+}
+"""
+
+
+def test_a_turn_that_moves_nothing_held_but_for_rounding_stays_out_of_a_step(tmp_path):
+    (tmp_path / "asked.rs").write_text(STEP)
+    moved = np.array([[1.0, 1.0, 0.0], [0.0, 6e-9, 0.0], [0.0, 0.0, 0.02]])
+    given = np.ascontiguousarray(moved.T), np.array([0.2, 0.1, 0.001]), np.zeros(3), np.repeat([-5.0, 5.0], 3)
+    native.compiled("asked", "step", tmp_path)(*given, step := np.empty(3))
     assert np.allclose(step, [-0.1, -0.1, -0.05])
 
 
@@ -229,17 +283,18 @@ def test_arms_that_reach_the_end_of_their_range_on_a_bar_hold_the_figure_still_w
         ranges[joint]["flexion"]["limit"][0] = -118
     monkeypatch.setattr(limits, "load", lambda *_: ranges)
     behind = motion_of(m, path)
-    solves, whole = [], limbs._whole
-    monkeypatch.setattr(limbs, "_whole", lambda *a: solves.append(1) or whole(*a))
     _, rotations, lift = behind.sample("into_hang_behind")
     q, root = placing.place_clip(m, behind, "into_hang_behind", rotations, lift)
     keys = [key[0] for key in behind.clips["into_hang_behind"]["keys"]]
     held = round(keys[-2] * pose.FPS)
-    assert len(q) - held == 31 and len(solves) > 31
+    assert len(q) - held == 31
     mass = masses.Mass(sk)
     centre = np.array([mass.centre(pose.world_matrices(sk, q[f], root[f])) for f in range(held, len(q))])
     assert np.linalg.norm(root[held:] - root[held], axis=1).max() < 1e-6
     assert np.linalg.norm(centre - centre[0], axis=1).max() < 1e-6
+    monkeypatch.undo()
+    _, free = placing.place_clip(m, behind, "into_hang_behind", rotations, lift)
+    assert np.linalg.norm(root[held:] - free[held:], axis=1).min() > 1e-3
 
 
 @pytest.mark.parametrize(

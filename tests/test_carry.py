@@ -1,14 +1,15 @@
 import copy
+import functools
 import json
-import os
 import pickle
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from pipeline import anchors, carry, limits, motionfile, placing, pose
+from pipeline import anchors, balance, carry, kept, limits, motionfile, placing, pose
 from pipeline.paths import BODIES, RIG, ROOT, build_of, dist_of
 from tests.shapes import chain_skeleton
 
@@ -16,6 +17,20 @@ HERS = build_of("female")
 made = pytest.mark.skipif(
     not ((HERS / "motion.json").exists() and (HERS / "model.pkl").exists()), reason="build the female body first"
 )
+
+
+@functools.cache
+def built(body):
+    m, light = (pickle.loads((build_of(body) / f"{name}.pkl").read_bytes()) for name in ("model", "lite"))
+    return carry.Figure(m, light, None), pose.Body(m), anchors.load(m.skeleton)
+
+
+@pytest.fixture
+def to_her(monkeypatch, tmp_path):
+    monkeypatch.setattr(carry, "_figure", built)
+    monkeypatch.setattr(carry, "BODY", "female")
+    monkeypatch.setattr(kept, "where", lambda name, body=None: tmp_path / "kept" / f"{name}.json")
+
 
 FILE = {
     "poses": {
@@ -91,31 +106,102 @@ def test_poses_that_a_clip_joins_or_that_have_the_same_angles_are_fitted_togethe
 def test_a_passed_key_is_reached_where_the_shared_clock_shows_its_time():
     passed = {"pass": True}
     keys = [[0.0, "a", {}], [1.0, "b", passed], [2.0, "c", {}], [3.0, "d", passed], [5.0, "e", {}]]
-    assert (
-        carry._reached(keys, 0, 151) == 0 and carry._reached(keys, 2, 151) == 60 and carry._reached(keys, 4, 151) == 150
-    )
-    assert carry._reached(keys, 1, 151) == 30
-    f = carry._reached(keys, 3, 151)
+    *others, f, last = carry._reached(keys, 151)
+    assert others == [0, 30, 60] and last == 150 and carry._reached(keys, 141)[-1] == 140
     s = (f / pose.FPS - 2.0) / 3.0
     assert s * s * (3 - 2 * s) == pytest.approx(1 / 3, abs=0.01) and f > 90
 
 
-def test_a_solve_that_the_svd_gives_up_on_starts_again_beside_it(monkeypatch):
-    real, tried = carry.least_squares, []
+def test_the_later_of_two_holds_says_how_a_hand_keeps_its_direction(monkeypatch):
+    def target(kind, tilt=None):
+        return SimpleNamespace(kind=kind, tilt=tilt, direction=kind)
 
-    def fails_once(residual, x, *rest, **options):
-        tried.append(x[0])
-        if len(tried) == 1:
-            raise np.linalg.LinAlgError("SVD did not converge")
-        return real(residual, x, *rest, **options)
+    monkeypatch.setattr(anchors, "_is_arm", lambda _, joint: joint == 1)
+    sk, hand, fingers = SimpleNamespace(below=lambda _: [1, 2, 3]), SimpleNamespace(joint=2), SimpleNamespace(joint=3)
+    assert carry._grips(sk, [1], [(hand, target("plane")), (hand, target("line"))]) == {2: "line"}
+    assert carry._grips(sk, [1], [(hand, target("line")), (hand, target("point"))]) == {2: None}
+    assert carry._grips(sk, [1], [(hand, target("plane", tilt=30.0))]) == {}
+    assert carry._grips(sk, [1], [(hand, target("line")), (fingers, target("line"))]) == {}
+    assert carry._grips(sk, [0], [(hand, target("line"))]) == {}
 
-    monkeypatch.setattr(carry, "least_squares", fails_once)
-    bounds = np.full(2, -1.0), np.full(2, 1.0)
-    x = carry._least(lambda x: x - (0.5, 0.2), np.full(2, 0.1), lambda x: np.eye(2), bounds)
-    assert x == pytest.approx([0.5, 0.2], abs=1e-3) and 0 < tried[1] - tried[0] < 1e-8
-    monkeypatch.setattr(carry, "least_squares", lambda *_, **__: np.linalg.cholesky(-np.eye(2)))
-    with pytest.raises(np.linalg.LinAlgError):
-        carry._least(None, np.zeros(2), None, bounds)
+
+def test_the_poses_around_a_place_give_way_where_a_clip_goes_farther_past_a_rule_than_he_does():
+    within, between = np.full((3 * pose.FPS + 1, 2), -np.inf), int(1.5 * pose.FPS)
+    his, hers = within.copy(), within.copy()
+    hers[between] = 0.65, 0.004
+    keys = [[0.0, "a", {}], [1.0, "b", {}], [2.0, "c", {}], [3.0, "d", {}]]
+    her = SimpleNamespace(
+        rules=SimpleNamespace(excess_of=np.copy),
+        motion=SimpleNamespace(clips={"clip": {"keys": keys}}),
+        between=np.array([0.25, 0.005]),
+    )
+
+    def pressed(past):
+        return carry._pressed(her, "clip", {"rotations": past}, lambda: his)
+
+    assert pressed(within) == {}
+    assert set(pressed(hers)) == {"b", "c"}
+    assert all(far[0] == pytest.approx(0.4) and far[1] < 0 for far in pressed(hers).values())
+    his[10, 0] = 0.6
+    assert pressed(hers)["b"][0] == pytest.approx(0.05)
+    his[10, 0] = 0.7
+    assert pressed(hers) == {}
+
+
+def test_the_poses_around_a_place_shift_the_weight_where_a_clip_nearly_tips_and_his_does_not():
+    keys = [[0.0, "a", {}], [1.0, "b", {}], [1.2, "c", {}], [2.2, "d", {}]]
+    inside, way = np.full(67, 0.02), np.tile([0.6, -0.8], (67, 1))
+    clip = {"rotations": np.tile(pose.IDENTITY, (67, 1, 1)), "root_translation": np.zeros((67, 3)), "loop": False}
+    her = SimpleNamespace(
+        sk=chain_skeleton(),
+        motion=SimpleNamespace(clips={"clip": {"keys": keys}}),
+        mass=SimpleNamespace(centre=lambda world: np.array([0.0, 0.981, 0.0])),
+        borne=lambda clip: (inside, way),
+    )
+
+    def tipping(his):
+        return carry._tipping(her, "clip", clip, lambda: np.array([0.03, his]))
+
+    assert tipping(his=0.02) == {}
+    inside[33] = 0.004
+    assert tipping(his=0.003) == {}
+    found = tipping(his=0.02)
+    assert set(found) == {("clip", 30), ("clip", 36)}
+    path = np.interp(np.arange(67), [0, 30, 36, 66], [0.0, 1.0, 1.0, 0.0])[:, None] * np.linalg.norm(found["clip", 30])
+    gained = (path - 0.1 * balance._rate(path, loop=False))[33, 0]
+    assert found["clip", 36] == pytest.approx(found["clip", 30]) and found["clip", 30] @ way[33] > 0
+    assert gained == pytest.approx(0.010)
+
+
+@made
+def test_one_or_several_threads_carry_a_file_to_the_same_angles(monkeypatch, to_her):
+    his = motionfile.load(motionfile.examples(BODIES[0]))
+    clips = {name: his["clips"][name] for name in ("side_bend", "chin_up")}
+    names = {key[1] for spec in clips.values() for key in spec["keys"]}
+    data = {**his, "clips": clips, "poses": {name: motionfile.based(his["poses"], name) for name in names}}
+    flat, found = carry._written(data, before=False), []
+    for jobs in ("1", "3"):
+        monkeypatch.setenv("PIPELINE_JOBS", jobs)
+        found.append(carry._work(data, flat, False, carry._pieces(data, flat)))
+    assert json.dumps(found[0]) == json.dumps(found[1])
+    assert not any(group["fails"] or group["as_written"] or group["clips"] for group in found[0])
+
+
+@made
+def test_a_pose_carried_to_the_body_it_is_written_on_stays_as_it_is():
+    m, light = (pickle.loads((build_of(BODIES[0]) / f"{name}.pkl").read_bytes()) for name in ("model", "lite"))
+    him, changed = carry.Figure(m, light, pose.Motion.of(m)), {}
+    for name in him.motion.poses:
+        seen = carry.touches(him, [name], [], keyed=set())
+        fit, again = (carry.Fit(him, seen, [name], 1.0, him.sk.offsets[0]) for _ in range(2))
+        angles, (most, *_) = fit.solve()
+        assert again.solve()[0] == angles and again.x.tobytes() == fit.x.tobytes(), name
+        changed[name] = abs(most)
+        kept = {j: own for j, own in fit.base.items() if j != "root" and not any(j == k for k, _ in fit.made_up)}
+        for joint, own in kept.items():
+            for rotation, degrees in angles[joint].items():
+                assert degrees == pytest.approx(own.get(rotation, 0.0), abs=abs(most) + 1e-3), (name, joint)
+    assert max(changed.values()) < 1 and np.mean([most < 0.01 for most in changed.values()]) > 0.9, changed
 
 
 @made
@@ -181,7 +267,7 @@ def test_no_joint_of_hers_jumps_in_a_frame():
 
 
 @made
-def test_a_file_of_his_is_carried_to_her_by_the_command(tmp_path):
+def test_a_file_of_his_is_carried_to_her(tmp_path, to_her):
     his = {
         "anchors": {
             "knuckle": {"joint": "forearm", "at": [-0.03, -0.3, 0.0], "facing": [0, -1, 0], "region": ["forearm"]},
@@ -200,13 +286,9 @@ def test_a_file_of_his_is_carried_to_her_by_the_command(tmp_path):
         },
     }  # fmt: skip
     (tmp_path / "his.json").write_text(json.dumps(motionfile.public_form(his)))
-    env = {**os.environ, "PIPELINE_JOBS": "2"}
-    command = [sys.executable, "-m", "pipeline", "carry", str(tmp_path / "his.json"), "--body", "female"]
-    done = subprocess.run(
-        [*command, "--out", str(tmp_path / "hers.json")], cwd=ROOT, env=env, capture_output=True, text=True
-    )
-    assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
-    assert "on the female body" in done.stdout
+    said = []
+    carry.write(tmp_path / "his.json", tmp_path / "hers.json", said.append)
+    assert any("4 poses and 1 clips on the female body" in line for line in said), said
     hers = motionfile.load(tmp_path / "hers.json", strict=True)
     assert hers["body"] == "female" and set(hers["poses"]) == set(his["poses"]) and set(hers["clips"]) == {"up"}
     bar = hers["setups"]["low_bar"]["props"][0]
@@ -220,6 +302,33 @@ def test_a_file_of_his_is_carried_to_her_by_the_command(tmp_path):
     together = limits.Together(sk)
     past = together.excess_of(motion.local("bent_wrists")[0][None])[0]
     assert all(breach.by < 0.5 for breach in together.breaches(past) if breach.rule != limits.CONTACT)
+
+
+@made
+def test_her_body_leans_as_his_where_only_the_hands_hold_it(to_her):
+    his = motionfile.load(ROOT / "motion" / "bars.json")
+    clips = {"flag_lowering": his["clips"]["flag_lowering"]}
+    his = {**his, "clips": clips, "poses": {key[1]: his["poses"][key[1]] for key in clips["flag_lowering"]["keys"]}}
+    figures = [
+        carry._playing(body, own, True) for body, own in zip(BODIES, (his, carry.carried(his, log=lambda _: None)))
+    ]
+    for name in his["poses"]:
+        placed = [placing.place_pose(figure.m, figure.motion, name) for figure in figures]
+        turned = [pose.world_matrices(figure.sk, *own)[1, :3, :3] for figure, own in zip(figures, placed)]
+        apart = np.degrees(np.arccos(np.clip((np.trace(turned[0].T @ turned[1]) - 1) / 2, -1, 1)))
+        assert apart < 7, (name, apart)
+
+
+def test_the_command_writes_a_file_for_the_body_it_is_asked_for(tmp_path):
+    (tmp_path / "hers.json").write_text(json.dumps({"body": "female", "poses": {"a": {"lift": 0.1}}}))
+    command = [sys.executable, "-m", "pipeline", "carry", tmp_path / "hers.json", "--out", tmp_path / "again.json"]
+    his, done = (
+        subprocess.run([*command, "--body", body], cwd=ROOT, capture_output=True, text=True) for body in BODIES
+    )
+    assert his.returncode and "carry takes --body" in his.stderr
+    assert not done.returncode and "hers.json on the female body" in done.stdout, done.stdout + done.stderr
+    again = motionfile.load(tmp_path / "again.json", strict=True)
+    assert again["body"] == "female" and again["poses"] == {"a": {"lift": 0.1}}
 
 
 @made

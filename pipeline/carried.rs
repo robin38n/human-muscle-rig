@@ -167,38 +167,56 @@ pub extern "C" fn taken(
     count
 }
 
+fn nearness(deep: f64, reach: f64) -> f64 {
+    (1.0 - (if deep > 0.0 { deep } else { 0.0 }) / reach).clamp(0.0, 1.0)
+}
+
 #[unsafe(no_mangle)]
-pub extern "C" fn came(
-    at: Given<[f64; 3]>,
-    rounds: usize,
-    side: f64,
-    reach: f64,
-    h: f64,
-    shape: &[usize; 3],
+pub extern "C" fn parted(
+    label: Given<u16>,
+    own: Given<bool>,
     depth: Given<f64>,
     gives: Given<f64>,
     lack: Given<f64>,
     way: Given<f64>,
-    mut source: Filled<[f64; 3]>,
+    rounds: usize,
+    side: f64,
+    reach: f64,
+    far: f64,
+    h: f64,
+    shape: &[usize; 3],
+    first: usize,
+    mut out: Filled<u16>,
 ) {
+    let [_, wide, tall] = *shape;
     let all = depth.len();
-    for (at, source) in at.iter().zip(source.iter_mut()) {
-        *source = *at;
+    let held = |n: usize| if own[n] { label[n] } else { 0 };
+    for (n, out) in (first..).zip(out.iter_mut()) {
+        *out = held(n);
+        if depth[n].abs() >= far {
+            continue;
+        }
+        let near = nearness(side * depth[n], reach);
+        if lack[n % (wide * tall)] * gives[n] * (near * near) <= 0.0 {
+            continue;
+        }
+        let at = [n / (wide * tall), n / tall % wide, n % tall].map(|cell| cell as f64);
+        let mut source = at;
         for _ in 0..rounds {
             let cell = from_fn(|k| Between::cells(source[k], shape[k]));
-            let deep = side * read(&depth, shape, 1, &cell);
-            let near = 1.0 - (if deep > 0.0 { deep } else { 0.0 }) / reach;
-            let share = near.clamp(0.0, 1.0);
+            let share = nearness(side * read(&depth, shape, 1, &cell), reach);
             let on_the_plane = [Between::cells(0.0, 1), cell[1], cell[2]];
             let much = read(&lack, &[1, shape[1], shape[2]], 1, &on_the_plane) * read(&gives, shape, 1, &cell);
             let from = from_fn(|k| {
                 let by = side * (much * (share * share)) * read(&way[k * all..], shape, 1, &cell);
                 at[k] - by / h
             });
-            if std::mem::replace(source, from) == from {
+            if std::mem::replace(&mut source, from) == from {
                 break;
             }
         }
+        let came: [usize; 3] = from_fn(|k| source[k].round_ties_even().clamp(0.0, (shape[k] - 1) as f64) as usize);
+        *out = held((came[0] * wide + came[1]) * tall + came[2]);
     }
 }
 

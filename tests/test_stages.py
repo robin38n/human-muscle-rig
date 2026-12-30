@@ -62,7 +62,7 @@ print((DIST / "model.json").read_text(), stages.release()["made"])
 @pytest.fixture
 def repo(tmp_path):
     (tmp_path / "pipeline").mkdir()
-    for name in ("__init__", "stages", "trace", "kept", "cost", "parallel", "paths", "timing"):
+    for name in ("__init__", "stages", "trace", "kept", "cost", "parallel", "paths", "rust", "timing"):
         shutil.copy(REAL / f"{name}.py", tmp_path / "pipeline" / f"{name}.py")
     (tmp_path / "pipeline" / "build.py").write_text(BUILD)
     (tmp_path / "pipeline" / "shape.py").write_text(SHAPE)

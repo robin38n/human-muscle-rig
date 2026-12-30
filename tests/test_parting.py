@@ -2,12 +2,11 @@ import functools
 from types import SimpleNamespace
 
 import numpy as np
-import pytest
 from scipy import ndimage
 
-from pipeline import meshops, native, parting, voxel
+from pipeline import parting, voxel
 
-from .shapes import box, with_blender
+from .shapes import blender_tree, box, with_blender
 from .test_shade import _fine
 
 H = 0.002
@@ -52,8 +51,24 @@ def parted():
     return body, meshes, parting.Parted(body, SHOULDER, ELBOW).moved(meshes, lambda *_: None), before
 
 
-@pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
-def test_the_labels_part_in_rust_as_in_numpy(monkeypatch):
+def _parted_by_scipy(label, own, depth, gives, lack, way, turns, side, reach, far, h, shape, first, out):
+    read = functools.partial(ndimage.map_coordinates, order=1, mode="nearest")
+    deep = np.clip(1 - np.maximum(side * depth, 0) / reach, 0, 1)
+    moves = (np.abs(depth) < far) & (lack[None] * gives * deep**2 > 0)
+    at = np.argwhere(moves).astype(np.float64)
+    source = at.copy()
+    for _ in range(turns):
+        place = source.T
+        near = np.clip(1 - np.maximum(side * read(depth, place), 0) / reach, 0, 1)
+        much = read(lack, place[1:]) * read(gives, place) * near**2
+        source[:] = at - side * much[:, None] * np.stack([read(along, place) for along in way], axis=1) / h
+    came = tuple(np.clip(np.rint(source).astype(int), 0, np.array(shape) - 1).T)
+    whole = np.where(own, label, 0)
+    whole[tuple(at.astype(int).T)] = np.where(own[came], label[came], 0)
+    out[:] = whole.ravel()[first : first + out.size].reshape(out.shape)
+
+
+def test_the_labels_part_as_scipy_follows_them_back(monkeypatch):
     def labels():
         body, _ = touching()
         before = body.label.copy()
@@ -61,12 +76,12 @@ def test_the_labels_part_in_rust_as_in_numpy(monkeypatch):
         return body.label, (body.label != before).sum()
 
     fast, moved = labels()
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    monkeypatch.setattr(parting, "native", SimpleNamespace(compiled=lambda *_: _parted_by_scipy))
     assert np.array_equal(fast, labels()[0]) and moved > 1000
 
 
 def _crosses_itself(V, F):
-    tree = meshops.triangle_tree(V, F)
+    tree = blender_tree(V, F)
     a, b = F[np.asarray(tree.overlap(tree), dtype=np.int64).reshape(-1, 2)].transpose(1, 0, 2)
     return not (a[:, :, None] == b[:, None, :]).any(axis=(1, 2)).all()
 

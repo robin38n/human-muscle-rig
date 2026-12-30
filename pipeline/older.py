@@ -4,11 +4,10 @@ import pickle
 import zipfile
 
 import numpy as np
-import scipy
-from scipy.spatial import cKDTree
 
-from . import bp3d, catalog, kept, meshops, parallel, sources, trace
+from . import bp3d, catalog, kept, meshops, parallel, solvers, sources, trace
 from .paths import BODIES, BUILD, build_of
+from .tree import Tree
 
 ZIP_DIR = "BodyParts3D_3.0_obj_99"
 HEIGHTS = (0.76, 1.40)
@@ -49,30 +48,10 @@ def load(fma):
     return V, meshops.orient_outward(V, F)
 
 
-def _spread(V, F, apart):
-    corners = V[F]
-    longest = np.max(np.linalg.norm(corners - np.roll(corners, 1, axis=1), axis=2), axis=1)
-    steps = np.maximum(np.ceil(longest / (apart / 4)).astype(int), 1)
-    normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
-    normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-30)
-    points, face = [], []
-    for n in np.unique(steps):
-        mine = np.flatnonzero(steps == n)
-        i, j = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
-        inside = i + j < n
-        a, b = (i[inside] + 1 / 3) / n, (j[inside] + 1 / 3) / n
-        share = np.stack([a, b, 1 - a - b], axis=1)
-        points.append(np.einsum("kc,tcx->tkx", share, corners[mine]).reshape(-1, 3))
-        face.append(np.repeat(mine, len(share)))
-    points, face = np.concatenate(points), np.concatenate(face)
-    first, _ = meshops.unique_rows(np.floor(points / apart).astype(np.int64))
-    return points[first], normal[face[first]]
-
-
 class _Surface:
     def __init__(self, V, F, apart=0.003):
-        self.points, self.normals = _spread(V, F, apart)
-        self.tree = cKDTree(self.points)
+        self.points, self.normals = meshops.one_a_cell(V, F, apart)
+        self.tree = Tree(self.points)
 
     def nearest(self, points):
         _, i = self.tree.query(points)
@@ -85,13 +64,12 @@ def _laid(P, surface, Q, rounds=40, trim=0.9):
     for _ in range(rounds):
         moved = P @ R.T + t
         d, i = surface.tree.query(moved)
-        e, j = cKDTree(moved).query(Q)
+        e, j = Tree(moved).query(Q)
         a, b, off = np.concatenate([P, P[j]]), np.concatenate([surface.points[i], Q]), np.concatenate([d, e])
         near = off <= np.quantile(off, trim)
         a, b = a[near], b[near]
-        U, _, Vt = np.linalg.svd((a - a.mean(0)).T @ (b - b.mean(0)))
         before = R, t
-        R = Vt.T @ np.diag([1, 1, np.sign(np.linalg.det(Vt.T @ U.T))]) @ U.T
+        R = solvers.turn_between((a - a.mean(0)).T @ (b - b.mean(0)))
         t = b.mean(0) - R @ a.mean(0)
         if all(map(np.array_equal, before, (R, t))):
             break
@@ -110,14 +88,14 @@ def carry(shared):
 
     def matched(shared):
         bone, (V, F), (U, G) = shared
-        P, N = _spread(V, F, APART["bones" if bone else "muscles"])
+        P, N = meshops.one_a_cell(V, F, APART["bones" if bone else "muscles"])
         trunk = (P[:, 1] > HEIGHTS[0]) & (P[:, 1] < HEIGHTS[1])
         P, N, surface = P[trunk], N[trunk], _Surface(U, G)
         if not len(P):
             return bone, None
         if not bone:
             return bone, (P, N, surface)
-        R, t = _laid(_spread(V, F, 0.004)[0], surface, _spread(U, G, 0.004)[0])
+        R, t = _laid(meshops.one_a_cell(V, F, 0.004)[0], surface, meshops.one_a_cell(U, G, 0.004)[0])
         place, off, normal = surface.nearest(P @ R.T + t)
         same = (np.einsum("ij,ij->i", N @ R.T, normal) > LIKE) & (off < 0.008)
         return bone, (P[same], place[same])
@@ -141,7 +119,7 @@ def carry(shared):
 
 def _plate(source, goal):
     source, goal = np.concatenate(source), np.concatenate(goal)
-    shift = scipy.interpolate.RBFInterpolator(source, goal - source, kernel="linear", degree=1, smoothing=GIVE)
+    shift = solvers.Radial(source, goal - source, smoothing=GIVE)
     return lambda points: points + shift(points)
 
 

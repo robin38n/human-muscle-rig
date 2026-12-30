@@ -7,102 +7,84 @@ from pipeline.paths import DIST, RIG, ROOT
 from tests.baked import DATA, failed, held, judged, motion_of, quiet, turned_by
 
 SQUARE = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]])
-
-
-def test_the_hull_of_points_is_their_outline_counterclockwise():
-    points = np.vstack([SQUARE[[2, 0, 3, 1]], [[0.5, 0.5], [0.2, 0.9]]])
-    corners = balance.hull(points)
-    assert sorted(map(tuple, corners)) == sorted(map(tuple, SQUARE))
-    edge = np.roll(corners, -1, axis=0) - corners
-    assert (edge[:, 0] * np.roll(edge, -1, axis=0)[:, 1] - edge[:, 1] * np.roll(edge, -1, axis=0)[:, 0] > 0).all()
-
-
-@pytest.mark.parametrize(
-    "point, inside",
-    [((0.5, 0.5), 0.5), ((0.9, 0.5), 0.1), ((0.25, 0.75), 0.25), ((1.5, 0.5), -0.5), ((-0.2, 2.0), -1.0)],
-)
-def test_a_point_lies_inside_a_polygon_by_its_distance_to_the_nearest_edge_line(point, inside):
-    assert balance.inside(balance.hull(SQUARE), np.array(point)) == pytest.approx(inside)
-
-
-def test_points_without_area_have_no_support():
-    line = np.array([[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]])
-    assert len(balance.hull(line)) == 0 and balance.inside(balance.hull(line), np.array([1.0, 0.0])) == -np.inf
-
-
 BAR = np.array([[-0.2, 0.0], [0.2, 0.0]])
+
+
+def carried_by(corners, point, bars=(), faces=(), **moving):
+    places = [(x, 0.0, z) for x, z in corners]
+    return balance.borne(places, (point[0], 0.8, point[1]), bars, faces, **moving)
 
 
 @pytest.mark.parametrize(
     "point, inside, way",
     [
         ((0.5, 0.7), 0.3, (0.0, 1.0)),
+        ((0.25, 0.75), 0.25, (0.0, 1.0)),
         ((1.5, 0.5), -0.5, (1.0, 0.0)),
+        ((-0.2, 2.0), -np.hypot(0.2, 1.0), np.array([-0.2, 1.0]) / np.hypot(0.2, 1.0)),
         ((0.9, 0.2), 0.1, (1.0, 0.0)),
         ((1.3, 1.4), -0.5, (0.6, 0.8)),
     ],
 )
-def test_a_support_with_area_says_how_far_inside_and_the_way_out(point, inside, way):
-    d, out = balance.within(SQUARE, np.array(point))
+def test_a_support_with_area_says_how_far_inside_its_outline_and_the_way_out(point, inside, way):
+    within = np.vstack([SQUARE[[2, 0, 3, 1]], [[0.5, 0.5], [0.2, 0.9]], SQUARE])
+    d, out = carried_by(within, point)
     assert d == pytest.approx(inside) and np.allclose(out, way)
 
 
 def test_a_long_thin_support_reads_beyond_its_end_as_the_line_it_nearly_is():
     thin = np.array([[-0.2, -0.005], [0.2, -0.005], [0.2, 0.005], [-0.2, 0.005]])
     for p in np.array([[0.3, 0.1], [0.25, -0.3], [-0.5, 0.02]]):
-        (d, out), (line, along) = balance.within(thin, p), balance.within(BAR, p)
+        (d, out), (line, along) = carried_by(thin, p), carried_by(BAR, p)
         assert abs(d - line) < 0.0051 and out @ along > 0.99, p
 
 
 def test_two_hands_on_a_bar_carry_on_the_line_between_them_and_one_hand_at_its_point():
-    d, out = balance.within(BAR, np.array([0.05, -0.312]))
+    d, out = carried_by(BAR, (0.05, -0.312))
     assert d == pytest.approx(-0.312) and np.allclose(out, (0.0, -1.0))
-    assert balance.within(BAR, np.array([0.0, 0.0]))[0] == pytest.approx(0.0)
-    d, _ = balance.within(BAR, np.array([0.5, 0.0]))
-    assert d == pytest.approx(-0.3)
-    d, _ = balance.within(BAR[:1], np.array([-0.2, 0.04]))
-    assert d == pytest.approx(-0.04)
+    assert carried_by(BAR, (0.0, 0.0))[0] == pytest.approx(0.0)
+    assert carried_by(BAR, (0.5, 0.0))[0] == pytest.approx(-0.3)
+    assert carried_by(BAR[:1], (-0.2, 0.04))[0] == pytest.approx(-0.04)
+    assert carried_by(np.linspace(BAR[0], BAR[1], 7)[[3, 0, 5, 6, 1]], (0.5, 0.1))[0] == pytest.approx(
+        -np.hypot(0.3, 0.1)
+    )
 
 
 def test_hands_on_bars_at_different_heights_hold_a_turn_in_the_directions_they_span():
-    level = [(np.array([-0.2, 2.3, 0.0]), 2.3), (np.array([0.2, 2.3, 0.0]), 2.3)]
-    assert balance.spans(level) == []
-    pole = [(np.array([0.0, 1.9, 0.0]), 1.9), (np.array([0.0, 1.2, 0.0]), 1.2)]
-    assert len(balance.spans(pole)) == 2
-    assert balance.within(BAR, np.array([3.0, -2.0]), balance.spans(pole))[0] == np.inf
-    apart = [(np.array([0.0, 2.3, 0.0]), 2.3), (np.array([0.0, 1.5, 0.4]), 1.5)]
-    (across,) = balance.spans(apart)
-    assert np.allclose(np.abs(across), (0.0, 1.0))
-    d, _ = balance.within(np.array([[0.0, 0.0], [0.0, 0.4]]), np.array([0.1, 3.0]), [across])
-    assert d == pytest.approx(-0.1)
+    level = [(-0.2, 2.3, 0.0, 2.3), (0.2, 2.3, 0.0, 2.3)]
+    assert carried_by(BAR, (3.0, -2.0), level)[0] == pytest.approx(-np.hypot(2.8, 2.0))
+    pole = [(0.0, 1.9, 0.0, 1.9), (0.0, 1.2, 0.0, 1.2)]
+    assert carried_by(BAR, (3.0, -2.0), pole)[0] == np.inf
+    apart = [(0.0, 2.3, 0.0, 2.3), (0.0, 1.5, 0.4, 1.5)]
+    d, out = carried_by([[0.0, 0.0], [0.0, 0.4]], (0.1, 3.0), apart)
+    assert d == pytest.approx(-0.1) and np.allclose(np.abs(out), (1.0, 0.0))
+    d, _ = carried_by(SQUARE, (0.3, 30.0), apart)
+    assert d == pytest.approx(0.3)
+    crossed = [*apart, (0.4, 0.7, 0.4, 0.7)]
+    assert carried_by(SQUARE, (0.3, 30.0), crossed)[0] == np.inf
 
 
 def test_a_hand_round_a_bar_and_a_place_on_an_upright_face_hold_a_turn_the_way_the_face_pushes():
-    bar = [(np.array([0.1, 2.3, 0.0]), 2.3)]
-    below = [(np.array([0.74, 1.3, -0.07]), np.array([-1.0, 0.0]))]
-    (way,) = balance.pushes(bar, below)
-    assert np.allclose(way, (-1.0, 0.0))
-    above = [(np.array([0.74, 2.5, -0.07]), np.array([-1.0, 0.0]))]
-    assert np.allclose(balance.pushes(bar, above)[0], (1.0, 0.0))
-    level = [(np.array([0.74, 2.305, -0.07]), np.array([-1.0, 0.0]))]
-    assert balance.pushes(bar, level) == []
-    support = np.array([[0.1, 0.0], [0.74, 0.0], [0.74, -0.14]])
-    d, _ = balance.within(support, np.array([-0.15, -0.04]), (), [way])
-    assert d == pytest.approx(0.04)
-    d, _ = balance.within(support, np.array([1.0, -0.04]), (), [way])
-    assert d == pytest.approx(-0.26)
+    support = [[0.1, 0.0], [0.74, 0.0], [0.74, -0.14]]
+    bar = [(0.1, 2.3, 0.0, 2.3)]
+
+    def pushed(height, point):
+        return carried_by(support, point, bar, [(0.74, height, -0.07, -1.0, 0.0)])[0]
+
+    assert pushed(1.3, (-0.15, -0.04)) == pytest.approx(0.04)
+    assert pushed(1.3, (1.0, -0.04)) == pytest.approx(-0.26)
+    assert pushed(2.5, (1.0, -0.04)) == pytest.approx(0.04)
+    assert pushed(2.305, (1.0, -0.04)) == pytest.approx(-0.26) and pushed(2.305, (-0.15, -0.04)) < -0.2
 
 
 def test_momentum_towards_the_support_carries_the_centre_of_mass_over_its_edge_with_just_the_energy_it_needs():
-    mass = type("Point", (), {"mass": np.array([1.0])})()
     centre = np.array([-0.2, 0.8, 0.5])
     R = np.hypot(0.2, 0.8)
     speed = np.sqrt(2 * 9.81 * (R - 0.8))
     along = np.array([0.8, 0.2, 0.0]) / R
-    points = np.array([centre, centre])
     for factor, want in ((1.0, 0.0), (1.2, None), (0.8, None), (-1.0, -0.2)):
-        speeds = np.array([along, along]) * speed * factor
-        d, out = balance.carried(mass, centre, points, speeds, 0.0, balance.Base(SQUARE))
+        moving = {"moved": [np.zeros(3), np.zeros(3), centre, centre], "speeds": [along * speed * factor] * 2}
+        d, out = carried_by(SQUARE, centre[[0, 2]], **moving, shares=[0.5, 0.5])
         assert np.allclose(out, (-1.0, 0.0))
         if want is not None:
             assert d == pytest.approx(want, abs=1e-9), factor
@@ -384,14 +366,15 @@ def test_a_body_that_swings_under_a_bar_as_gravity_swings_it_holds_by_its_moveme
         for _ in range(round(1 / pose.FPS / dt)):
             speed += 9.81 * (np.sin(angle) * c[1] + np.cos(angle) * c[2]) / inertia * dt
             angle += speed * dt
-    worlds = [about_bar(t, bar) @ world for t in turns]
-    accel, turning = balance.moving(mass, worlds, False)
-    hands = balance.Base(np.array([[-0.2, 0.0], [0.2, 0.0]]))
-    still, swinging = [], []
-    for f in range(balance.SMOOTH + 1, len(worlds) - balance.SMOOTH - 1):
-        centre = mass.centre(worlds[f])
-        still.append(balance.pushed(centre, balance.STILL, balance.STILL, 2.3, 2.3, hands)[0])
-        swinging.append(balance.pushed(centre, accel[f], turning[f], 2.3, 2.3, hands)[0])
+    worlds = np.array([about_bar(t, bar) @ world for t in turns])
+    named, setups = motion_of(m).anchors, motion_of(m).setups
+    hold = anchors.pose_hold(motion_of(m), "chin_up_hang")
+    held = [anchors.pose_frame(hold[1], named, setups[hold[0]]).targets] * len(worlds)
+    support, own = balance.Support(models[1]), [setups[hold[0]]] * len(worlds)
+    still, swinging = (
+        support.of(worlds, held, own, [(0, len(worlds), False, still)])[balance.SMOOTH + 1 : -balance.SMOOTH - 1, 0]
+        for still in (True, False)
+    )
     assert min(still) < -0.45 and min(swinging) > -0.008, (min(still), min(swinging))
 
 
