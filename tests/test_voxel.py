@@ -6,7 +6,7 @@ import pytest
 from scipy import ndimage
 from skimage import measure
 
-from pipeline import meshops, parallel, voxel
+from pipeline import lattice, meshops, parallel, voxel
 from tests.shapes import box, sphere
 
 H = 0.002
@@ -124,6 +124,49 @@ def test_what_is_worked_out_in_slabs_is_what_scipy_gives_for_the_whole(monkeypat
     assert np.array_equal(voxel.filled(solid, levels=False), ndimage.binary_fill_holes(solid))
     levels = [ndimage.binary_fill_holes(solid[:, y]) for y in range(solid.shape[1])]
     assert np.array_equal(voxel.filled(solid), np.stack(levels, axis=1)) and (voxel.filled(solid) != solid).any()
+
+
+@pytest.mark.parametrize("tall", [1, 7, 8, 63, 64, 65, 130, 200])
+def test_opening_closing_and_growing_are_those_of_scipy_however_many_words_a_line_takes(tall):
+    rng = np.random.default_rng(tall)
+    for share, radius in itertools.product((0.05, 0.6, 0.97, 1.0), (0, 1, 1.2, 1.5, 2.4, 3)):
+        solid, ball = rng.random((7, 8, tall)) < share, voxel.ball(radius)
+        assert np.array_equal(voxel.opened(solid, ball), ndimage.binary_opening(solid, ball))
+        assert np.array_equal(voxel.closed(solid, ball), ndimage.binary_closing(solid, ball))
+    for steps in (1, 3):
+        assert np.array_equal(voxel.grown(solid, steps), ndimage.binary_dilation(solid, iterations=steps))
+    assert voxel.grown(solid, 0) is solid
+    for shape in EMPTY:
+        assert voxel.opened(np.zeros(shape, bool), voxel.ball(1)).shape == shape
+
+
+@pytest.mark.parametrize("shape", [(9, 11, 13), (3, 4, 70), (1, 1, 140)])
+def test_around_a_solid_each_cell_has_the_nearest_solid_cell_and_among_equals_the_lowest(shape):
+    solid = np.random.default_rng(shape[2]).random(shape) < 0.04
+    solid.flat[0] = True
+    cells = np.argwhere(solid)
+    for radius in (0.0, H, 1.5 * H, 1.75 * H, 2.5 * H, 3.2 * H):
+        expected = []
+        for at in np.argwhere(~solid):
+            squares = ((cells - at) ** 2).sum(axis=1)
+            x, y, z = cells.T
+            nearest = np.lexsort((x, y, z, squares))[0]
+            if np.sqrt(squares[nearest]) * H <= radius:
+                expected.append([np.ravel_multi_index(at, shape), np.ravel_multi_index(cells[nearest], shape),
+                                 squares[nearest]])  # fmt: skip
+        found = voxel.around(solid, radius, H)
+        assert sorted(found.T.tolist()) == sorted(np.array(expected, int).reshape(-1, 3).tolist())
+
+
+def test_a_solid_grows_only_toward_cells_that_lie_deeper():
+    occ = np.zeros((9, 9, 9), bool)
+    occ[4, 4, 4] = True
+    depth = np.broadcast_to(np.arange(9, dtype=np.float32) * H, occ.shape)
+    at = np.indices(occ.shape) - 4
+    off = np.linalg.norm(at, axis=0)
+    expected = (off > 0) & (off <= 2) & (at[2] >= off / 2)
+    assert np.array_equal(lattice.grow_inward(occ, depth, 2 * H, H), expected)
+    assert not lattice.grow_inward(occ & False, depth, 2 * H, H).any()
 
 
 def test_a_field_cut_off_where_it_is_felt_no_more_has_the_same_surface():

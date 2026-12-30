@@ -182,40 +182,49 @@ def _roots(found):
     return out
 
 
-def within(solid, radius, h):
+def _most(radius, h):
     most = int((radius / h) ** 2) + 2
     counts = np.sqrt(np.arange(most + 1, dtype=float)) * h <= radius
-    most = np.flatnonzero(counts)[-1]
+    return np.flatnonzero(counts)[-1]
+
+
+def within(solid, radius, h):
+    most = _most(radius, h)
     return _squares(solid, np.sqrt(most)) <= most
 
 
+def _steps(ball):
+    return np.ascontiguousarray(np.argwhere(ball) - np.array(ball.shape) // 2)
+
+
+def _morphed(solid, ball, eroding):
+    solid, out = np.ascontiguousarray(solid, bool), np.empty(solid.shape, bool)
+    native.compiled("voxel", "morphed")(solid, solid.shape, _steps(ball), np.array(eroding, bool), out)
+    return out
+
+
 def grown(solid, steps=1):
-    for _ in range(steps):
-        out = solid.copy()
-        for axis in range(3):
-            line, wider = np.moveaxis(solid, axis, 0), np.moveaxis(out, axis, 0)
-            wider[1:] |= line[:-1]
-            wider[:-1] |= line[1:]
-        solid = out
-    return solid
+    return _morphed(solid, ball(1), [False] * steps) if steps else solid
 
 
 def opened(solid, ball):
-    size = np.array(ball.shape) // 2
-    steps = [tuple(at) for at in np.argwhere(ball) - size]
+    return _morphed(solid, ball, [True, False])
 
-    def moved(source, start, met):
-        out = start
-        for step in steps:
-            into = tuple(slice(max(s, 0), n + min(s, 0)) for s, n in zip(step, source.shape))
-            of = tuple(slice(max(-s, 0), n + min(-s, 0)) for s, n in zip(step, source.shape))
-            met(out[into], source[of], out=out[into])
-        return out
 
-    room = np.zeros(np.add(solid.shape, 2 * size), bool)
-    room[tuple(slice(s, -s or None) for s in size)] = solid
-    held = moved(room, room.copy(), np.logical_and)
-    return moved(held, np.zeros_like(held), np.logical_or)[tuple(slice(s, -s or None) for s in size)]
+def closed(solid, ball):
+    return _morphed(solid, ball, [False, True])
+
+
+def around(solid, radius, h):
+    most = _most(radius, h)
+    steps = _steps(np.ones(3 * (2 * math.isqrt(most) + 1,)))
+    squares = (steps * steps).sum(axis=1)
+    order = np.lexsort((*steps.T, squares))
+    order = order[(squares[order] > 0) & (squares[order] <= most)]
+    solid = np.ascontiguousarray(solid, bool)
+    found = np.empty((solid.size, 3), np.int64)
+    count = native.compiled("voxel", "around")(solid, solid.shape, np.ascontiguousarray(steps[order]), found)
+    return found[:count].T
 
 
 def labelled(solid):

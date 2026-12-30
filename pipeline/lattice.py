@@ -107,13 +107,10 @@ def on_right(points):
 
 
 def grow_inward(occ, depth, distance, h=H):
-    out = np.zeros_like(occ)
-    if occ.any():
-        at = np.argwhere(voxel.within(occ, distance, h) & ~occ)
-        nearest = np.column_stack(np.unravel_index(voxel.nearest(occ)[tuple(at.T)], occ.shape))
-        d = np.sqrt(((at - nearest) ** 2).sum(axis=1))
-        at = at[depth[tuple(at.T)] >= depth[tuple(nearest.T)] + 0.5 * d * h]
-        out[tuple(at.T)] = True
+    out = np.zeros(occ.shape, bool)
+    at, nearest, squares = voxel.around(occ, distance, h)
+    deeper = depth.take(at) >= depth.take(nearest) + 0.5 * np.sqrt(squares) * h
+    out.put(at[deeper], True)
     return out
 
 
