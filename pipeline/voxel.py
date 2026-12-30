@@ -101,10 +101,18 @@ def felt(sigma):
     return 10 * sigma + 4
 
 
+def marched(field, level, **given):
+    field = np.ascontiguousarray(field, np.float32)
+    crossed, mark = np.zeros(field.shape, bool), native.compiled("voxel", "crossed")
+    parts = _planes(len(field) - 1, field.size // len(field))
+    parallel.tmap(lambda part: mark(field, field.shape, level, crossed, part.start, part.stop), parts)
+    return measure.marching_cubes(field, level=level, mask=crossed, **given)
+
+
 def mesh(field, grid, level=0.0):
     if field.min() >= level or field.max() <= level:
         return np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64)
-    V, F, _, _ = measure.marching_cubes(field, level=level, gradient_direction="ascent")
+    V, F, _, _ = marched(field, level, gradient_direction="ascent")
     V = grid.world(V)
     F = F.astype(np.int64)
     if meshops.volume(V, F) < 0:
