@@ -1,5 +1,6 @@
 import functools
 import pickle
+from collections import ChainMap
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -53,7 +54,7 @@ class Model:
     layers: dict = field(default_factory=dict)
     instances: list = field(default_factory=list)
     outside: dict = field(default_factory=dict)
-    not_ridden: dict = field(default_factory=dict)
+    lighter: dict = field(default_factory=dict)
 
     @property
     def triangles(self):
@@ -245,27 +246,27 @@ def _weights(structures, meshes, skeleton, log):
         evened |= _split(parts, W)
     flat = binding.get("laid", {})
 
-    def carried_by(part, V):
-        return np.tile(bone_weights[part], (len(V), 1)) if part in bone_weights else evened[part]
+    def of(ids, now):
+        return [(V, F, np.tile(bone_weights[sid, key], (len(V), 1)) if (sid, key) in bone_weights else now[sid, key])
+                for sid in ids for key, V, F in meshes[sid]]  # fmt: skip
 
     del field_
     asked_of_skeleton = skeleton.names, skeleton.chains
+    begun, lighter = dict(evened), ChainMap({}, evened)
     for name, spec in flat.get("sheets", {}).items():
+        now = lighter if spec.get("lighter") else evened
         parts = [((sid, key), V, F) for sid in spec.get("muscles", [name]) for key, V, F in meshes[sid]]
-        of = lambda ids: [(V, F, carried_by((sid, key), V)) for sid in ids for key, V, F in meshes[sid]]  # noqa: E731
-        under, beside, over, follows = (of(spec.get(key, ())) for key in ("under", "beside", "over", "follows"))
-        W = np.concatenate([evened[part] for part, *_ in parts])
+        under, *others = (of(spec.get(key, ()), now) for key in ("under", "beside", "over", "follows", "cover"))
+        W = np.concatenate([begun[part] for part, *_ in parts])
         over_all = {}, *spec.get("poses", flat["poses"]), *spec.get("also", ())
         matrices = np.array([pose.matrices(skeleton, at) for at in over_all])
         bones_of = [*spec.get("begins", {}).get("from", ()), *(sid for end in spec["ends"] for sid in end["bones"])]
         ends = {sid: meshes[sid] for sid in bones_of}
-        found = spec, [(V, F) for _, V, F in parts], W, under, ends, matrices, beside, over, follows
+        found = spec, [(V, F) for _, V, F in parts], W, under, ends, matrices, *others
         search = functools.partial(laid.weights, skeleton, *found)
         W = kept.result(f"laid/{name}", search, *found, *asked_of_skeleton)
-        evened |= _split(parts, W)
+        now |= _split(parts, W)
         log(f"laid over what is beneath: {name}, {len(W)} points in {len(matrices)} poses")
-    rides = [_riding(name, flat, meshes, evened, carried_by, skeleton, log)
-             for name, spec in flat.get("sheets", {}).items() if "rides" in spec]  # fmt: skip
 
     def finished(s, part, V, W):
         if s.layer == "bones":
@@ -279,46 +280,16 @@ def _weights(structures, meshes, skeleton, log):
         return skin.top_influences(W, skeleton.parents)
 
     parts = [(s, (s.id, key), V) for s in structures for key, V, _ in meshes.get(s.id, ())]
-    ridden = {part: W for ride in rides for part, W in ride.items()}
-    now = evened | ridden
-    return {part: finished(s, part, V, now.get(part)) for s, part, V in parts}, {
-        part: finished(s, part, V, evened[part]) for s, part, V in parts if part in ridden
+    return {part: finished(s, part, V, evened.get(part)) for s, part, V in parts}, {
+        part: finished(s, part, V, lighter[part]) for s, part, V in parts if part in lighter.maps[0]
     }
-
-
-def _riding(name, flat, meshes, evened, carried_by, skeleton, log):
-    spec = flat["sheets"][name]
-    rides, covers = spec["rides"], flat["sheets"][spec["rides"]["beneath"]]
-    drawn_up = {}, *flat["poses"], *spec.get("also", ()), *rides["poses"]
-    alone = [{j: {"elevation": at[j]["elevation"]} for j in ("shoulder", "scapula") if "elevation" in at.get(j, {})}
-             for at in drawn_up]  # fmt: skip
-    lifted = np.array([sum(at["elevation"] for at in only.values()) for only in alone], float)
-    matrices, lifts = (np.array([pose.matrices(skeleton, at) for at in every]) for every in (drawn_up, alone))
-    pieces = lambda ids: [((sid, key), V, F) for sid in ids for key, V, F in meshes[sid]]  # noqa: E731
-    parts, cover = pieces([name]), pieces(covers["muscles"])
-    beneath = lambda sheet: [(V, F, carried_by(part, V)) for part, V, F in pieces(sheet["under"])]  # noqa: E731
-    given, upon = np.concatenate([evened[part] for part, *_ in parts]), [(V, F, evened[part]) for part, V, F in cover]
-    asked = spec, [(V, F) for _, V, F in parts], given, beneath(spec), upon, matrices, lifts, lifted
-    names = skeleton.names, skeleton.chains
-    W = kept.result(f"laid/{name} riding", functools.partial(laid.riding, skeleton, *asked), *asked, *names)
-    now = _split(parts, W)
-    under = [*beneath(covers), *((V, F, now[part]) for part, V, F in parts)]
-    ends = {sid: meshes[sid] for end in covers["ends"] for sid in end["bones"]}
-    given = np.concatenate([evened[part] for part, *_ in cover])
-    carried = [skeleton.names[j].removesuffix("_r") for j in np.flatnonzero(given.max(axis=0) > 1e-3)]
-    over = covers | rides["settles"] | {"joints": list(dict.fromkeys([*covers["joints"], *carried]))}
-    asked = over, [(V, F) for _, V, F in cover], given, under, ends, matrices
-    settle = functools.partial(laid.weights, skeleton, *asked)
-    W = kept.result(f"laid/{rides['beneath']} settled", settle, *asked, *names)
-    log(f"the edge of {name} rides on {rides['bone']}, {len(matrices)} poses; {rides['beneath']} settled over it")
-    return now | _split(cover, W)
 
 
 def _assemble(log):
     structures, meshes, skeleton = catalog.load(), lattice.load_meshes(), rig.build()
     with parallel.threads(1) as pool:
         shaded = pool.submit(_shaded, log)
-        weights, not_ridden = _weights(structures, meshes, skeleton, log)
+        weights, lighter = _weights(structures, meshes, skeleton, log)
         ao, line = shaded.result()
     instances, pieces = _pieces(structures, meshes)
     moving = []
@@ -332,9 +303,9 @@ def _assemble(log):
 
     model = Model(skeleton, instances=instances)
     for piece in pieces:
-        if piece.instance.side == "r" and piece.part in not_ridden:
-            assert piece.structure.id not in model.not_ridden, "one mesh a muscle"
-            model.not_ridden[piece.structure.id] = piece.V, *not_ridden[piece.part]
+        if piece.instance.side == "r" and piece.part in lighter:
+            assert piece.structure.id not in model.lighter, "one mesh a muscle"
+            model.lighter[piece.structure.id] = piece.V, *lighter[piece.part]
     ao = np.split(ao, np.cumsum([len(piece.V) for piece in pieces])[:-1])
     for name in LAYER_ORDER:
         own = [k for k, piece in enumerate(pieces) if piece.structure.layer == name]

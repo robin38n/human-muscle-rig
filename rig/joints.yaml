@@ -451,11 +451,14 @@ binding:
         trunk: true
         contact: [2000000, 500000]
         volume: [6, 12]
-      latissimus_dorsi:
-        under: [ribs, intercostals, costal_cartilage, sternum, thoracic_vertebrae, lumbar_vertebrae, sacrum, hip_bone,
+      latissimus_dorsi_lighter:
+        lighter: true
+        muscles: [latissimus_dorsi]
+        under: &beneath_latissimus
+               [ribs, intercostals, costal_cartilage, sternum, thoracic_vertebrae, lumbar_vertebrae, sacrum, hip_bone,
                 erector_spinae, thoracolumbar_fascia, serratus_posterior_inferior, serratus_anterior, external_oblique,
                 rectus_abdominis, scapula, subscapularis, infraspinatus, teres_major]
-        also: &round_the_blade
+        also: &reaching_round
           - {upper_arm: {horizontal: -2, flexion: -128, abduction: 6}, shoulder: {elevation: 13}}
           - {scapula: {protraction: 13}, upper_arm: {flexion: 66, horizontal: 28, abduction: -13, rotation: -76}}
           - {scapula: {protraction: 9}, upper_arm: {flexion: 2, abduction: 6, rotation: -43, horizontal: 3}}
@@ -468,47 +471,19 @@ binding:
         rounds: 10
         joints: [pelvis, spine_01, spine_02, spine_03, spine_04, spine_05, scapula, blade_angle, blade_root, upper_arm,
                  upper_arm_ease1, upper_arm_ease2, latissimus_arm, teres_major_arm]
-        ends:
+        ends: &ends_of_latissimus
           - {bones: [humerus], within: 0.006, joints: [upper_arm, latissimus_arm]}
           - {bones: [thoracic_vertebrae, lumbar_vertebrae, sacrum, hip_bone, thoracolumbar_fascia], within: 0.010,
              joints: [pelvis, spine_01, spine_02, spine_03, spine_04, spine_05]}
         closed: 0.012
         trunk: true
         volume: [100, 4]
-        rides:
-          bone: blade_angle
-          beneath: trapezius
-          joints: [shoulder, acromion, clavicle, scapula, blade_angle, blade_root, blade_top, trapezius_clavicle,
-                   pectoral_outer, pectoral_lower, latissimus_arm, teres_major_arm, spine_03, spine_04, spine_05]
-          edge: 0.008
-          higher: 0.008
-          reaches: [0.012, 0.045]
-          down: 0.140
-          free: 0.038
-          fair: 1.5
-          stay: 0.005
-          rounds: 3
-          poses:
-            - {shoulder: {elevation: 10}}
-            - {shoulder: {elevation: 20}}
-            - {scapula: {elevation: 10}}
-            - {scapula: {elevation: -10}}
-            - {scapula: {elevation: 10}, shoulder: {elevation: 20}}
-            - {shoulder: {elevation: 20}, upper_arm: {flexion: 90}}
-            - {shoulder: {elevation: 20}, upper_arm: {abduction: 150, rotation: 45}}
-            - {shoulder: {elevation: 21}, upper_arm: {flexion: 120, abduction: -6}}
-            - {shoulder: {elevation: 21}, upper_arm: {flexion: 140, abduction: -6, rotation: -6}}
-            - {shoulder: {elevation: 21}, upper_arm: {flexion: 157, abduction: -6, rotation: -30}}
-            - {shoulder: {elevation: 21}, upper_arm: {flexion: 170, abduction: -6, rotation: -60}}
-            - {shoulder: {elevation: 10}, upper_arm: {flexion: 157, abduction: -6, rotation: -6}}
-            - &hang {shoulder: {elevation: 21}, upper_arm: {flexion: 157, abduction: -6, rotation: -6}}
-            - *hang
-            - *hang
-          settles: {stay: 8, rounds: 2}
-      teres_major:
+      teres_major_lighter: &teres_major
+        lighter: true
+        muscles: [teres_major]
         under: [scapula, subscapularis, infraspinatus, teres_minor, humerus, triceps_long]
         beside: [latissimus_dorsi]
-        also: *round_the_blade
+        also: *reaching_round
         joints: [scapula, blade_angle, upper_arm, upper_arm_ease1, upper_arm_ease2, teres_major_arm, latissimus_arm]
         ends:
           - {bones: [scapula], within: 0.004, joints: [scapula]}
@@ -516,9 +491,11 @@ binding:
         closed: 0.004
         contact: [2000000, 0]
         volume: [100, 4]
-      trapezius:
+      trapezius_lighter:
+        lighter: true
         muscles: [trapezius_upper, trapezius_middle, trapezius_lower]
-        under: [skull, cervical_vertebrae, thoracic_vertebrae, ribs, intercostals, costal_cartilage, sternum,
+        under: &beneath_trapezius
+               [skull, cervical_vertebrae, thoracic_vertebrae, ribs, intercostals, costal_cartilage, sternum,
                 semispinalis_capitis, splenius, levator_scapulae, sternocleidomastoid, scalenes, erector_spinae,
                 deep_spinal_muscles, serratus_posterior_inferior, rhomboids, scapula, supraspinatus, infraspinatus]
         over: [latissimus_dorsi]
@@ -526,9 +503,10 @@ binding:
           - {scapula: {elevation: -5, protraction: -4}, upper_arm: {flexion: -44, abduction: -1, rotation: -16}}
           - {scapula: {elevation: -8, protraction: -14}, upper_arm: {horizontal: -14, flexion: -13, abduction: 26, rotation: -14}}
         rounds: 10
-        joints: [spine_02, spine_03, spine_04, spine_05, neck_01, neck_02, head, shoulder, acromion, clavicle, scapula,
+        joints: &joints_of_trapezius
+                [spine_02, spine_03, spine_04, spine_05, neck_01, neck_02, head, shoulder, acromion, clavicle, scapula,
                  blade_angle, blade_root, blade_top, trapezius_middle, trapezius_outer, trapezius_clavicle]
-        ends:
+        ends: &ends_of_trapezius
           - {bones: [scapula, clavicle], within: 0.004,
              joints: [clavicle, scapula, blade_root, trapezius_middle, trapezius_outer, trapezius_clavicle]}
         midline: 0.012
@@ -536,6 +514,104 @@ binding:
         trunk: true
         contact: [4000000, 12000]
         volume: [80, 12]
+      latissimus_dorsi_first: &latissimus
+        muscles: [latissimus_dorsi]
+        under: *beneath_latissimus
+        cover: [trapezius_upper, trapezius_middle, trapezius_lower]
+        poses: &round_the_blade
+          - &drawn_up {scapula: {elevation: 10}, shoulder: {elevation: 20}}
+          - {shoulder: {elevation: 10}}
+          - {scapula: {elevation: 10}}
+          - {scapula: {elevation: -10}}
+          - &hang {upper_arm: {flexion: 157, abduction: -6, rotation: -6}, shoulder: {elevation: 21}}
+          - {upper_arm: {flexion: 157, abduction: -6, rotation: -6}, shoulder: {elevation: 10}}
+          - {upper_arm: {flexion: 170, abduction: -6, rotation: -60}, shoulder: {elevation: 21}}
+          - {upper_arm: {flexion: 175}}
+          - {upper_arm: {abduction: 150, rotation: 45}}
+          - {upper_arm: {abduction: 168, rotation: 50}}
+          - {upper_arm: {flexion: 120}}
+          - {upper_arm: {flexion: 90}}
+          - {upper_arm: {flexion: 90}, scapula: {protraction: 18}}
+          - {upper_arm: {abduction: 90, rotation: 20}}
+          - {scapula: {protraction: -15, elevation: -8}}
+          - {scapula: {protraction: -12}, shoulder: {elevation: 10}}
+          - {scapula: {protraction: -15}}
+          - {scapula: {protraction: -14, elevation: -8}, upper_arm: {flexion: -14, abduction: 30, rotation: -23}}
+          - {upper_arm: {flexion: -60}, shoulder: {elevation: -8}}
+          - {upper_arm: {flexion: -80}}
+          - {upper_arm: {flexion: -130, abduction: 8}, scapula: {elevation: -5}}
+          - {upper_arm: {abduction: 119, horizontal: -28, rotation: 68}, scapula: {protraction: -9}}
+          - {upper_arm: {abduction: 145, rotation: 48}, scapula: {protraction: -12, elevation: -3, upward: -8},
+             shoulder: {elevation: 10}}
+          - {upper_arm: {flexion: 113, rotation: -35}, scapula: {protraction: 19}}
+          - {upper_arm: {flexion: 66, horizontal: 40, rotation: -70}, scapula: {protraction: 13}}
+          - {spine: {flexion: 40}, upper_arm: {flexion: 120}}
+          - {spine: {flexion: -20}}
+          - {spine: {flexion: 40}, upper_arm: {flexion: 155}, shoulder: {elevation: 18}}
+          - {spine: {flexion: 40}, upper_arm: {flexion: 60}, scapula: {protraction: 10}}
+          - {spine: {flexion: 40}, upper_arm: {abduction: 120, rotation: 30}}
+          - *drawn_up
+          - *drawn_up
+          - *drawn_up
+        rises:
+          with: blade_angle
+          joints: [clavicle, trapezius_clavicle, blade_angle, spine_04]
+          share: 0.7
+          begins: 0.14
+          pull: 100
+          aside: 0.5
+          slack: 0.01
+          in: [0.032, 0.065]
+          out: 0.06
+          down: 0.10
+          fades: 0.30
+          stays: [0.07, 0.13]
+          lies: [0.01, 0.05]
+        spread: true
+        even: 0.018
+        blend: 20
+        stay: 60
+        settled: 2000000
+        stands: 0.002
+        fair: 60
+        rounds: 3
+        joints: [pelvis, spine_01, spine_02, spine_03, spine_04, spine_05, clavicle, trapezius_clavicle, blade_angle,
+                 blade_root, latissimus_arm, teres_major_arm, upper_arm, upper_arm_ease1, upper_arm_ease2]
+        ends: *ends_of_latissimus
+        closed: 0.012
+        trunk: true
+        contact: [12000000, 12000, 48000000]
+        volume: [100, 4]
+      trapezius:
+        muscles: [trapezius_upper, trapezius_middle, trapezius_lower]
+        under: *beneath_trapezius
+        over: [latissimus_dorsi]
+        poses: *round_the_blade
+        even: 0.018
+        blend: 20
+        fair: 60
+        rounds: 3
+        joints: *joints_of_trapezius
+        ends: *ends_of_trapezius
+        midline: 0.012
+        closed: 0.020
+        trunk: true
+        contact: [12000000, 12000, 96000000]
+        volume: [80, 12]
+      latissimus_dorsi:
+        <<: *latissimus
+        fair: 100
+        contact: [12000000, 12000, 144000000]
+      teres_major:
+        <<: *teres_major
+        lighter: false
+        also: []
+        poses: *round_the_blade
+        even: 0.018
+        blend: 20
+        fair: 30
+        rounds: 2
+        contact: [12000000, 0]
       subscapularis:
         under: [scapula, humerus]
         poses: &round_the_shoulder

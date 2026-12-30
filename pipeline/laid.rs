@@ -53,6 +53,13 @@ struct Tie {
 }
 
 #[repr(C)]
+struct Rise {
+    own: usize,
+    axis: usize,
+    rate: f64,
+}
+
+#[repr(C)]
 struct Spot {
     least: f64,
     most: f64,
@@ -100,6 +107,8 @@ pub struct Sheet<'a> {
     presses: Given<'a, Press<'a>>,
     ties: Given<'a, Tie>,
     theirs: Given<'a, Way>,
+    rises: Given<'a, Rise>,
+    least: Given<'a, Beam>,
     beside_first: Given<'a, usize>,
     beside: Given<'a, Part>,
     back_first: Given<'a, usize>,
@@ -401,6 +410,15 @@ fn tied(ties: &[Tie], theirs: &[Way], x: &[Way], slope: &mut [Way]) {
     }
 }
 
+fn risen(rises: &[Rise], least: &[Beam], x: &[Way], slope: &mut [Way]) {
+    for (rise, least) in rises.iter().zip(least) {
+        let (at, out) = (&x[rise.own][rise.axis], &mut slope[rise.own][rise.axis]);
+        for p in 0..POSES {
+            out[p] -= rise.rate * (least[p] - at[p]).max(0.0);
+        }
+    }
+}
+
 fn across(alike: &[f64], way: &[f64], out: &mut [f64], odd: &mut [f64]) {
     let joints = way.len();
     let row = |k: usize| &alike[k * joints..][..joints];
@@ -589,6 +607,9 @@ fn pull_a_block(s: &Sheet, now: &State, b: usize, room: &mut Room) {
     }
     if !s.ties.is_empty() {
         tied(&s.ties, &s.theirs[b * s.ties.len()..], x, slope);
+    }
+    if !s.rises.is_empty() {
+        risen(&s.rises, &s.least[b * s.rises.len()..], x, slope);
     }
     thickened(s, x, &mut room.crossing, &mut room.sum);
     gather(&s.moves, &room.sum, slope);

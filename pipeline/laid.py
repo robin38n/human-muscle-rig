@@ -2,7 +2,6 @@ import ctypes
 
 import numpy as np
 from scipy import sparse
-from scipy.optimize import nnls
 from scipy.spatial import cKDTree
 
 from . import cost, meshops, native, parallel, strung, voxel
@@ -28,11 +27,10 @@ STEPS = (300, (6, 4), 150)
 ROUNDS = 5
 PACE = (0.02, 0.012)
 EDGE_COLUMN = 0.005
-LEVELS_FROM, LEVELS_AT_MOST = 0.01, 0.03
-FULLY_DRAWN_UP, FAR_AWAY = 30, 0.05
-SHOWN_BESIDE, OFF_RIBS, OFF_COVER, COVER_THICK = 0.006, 0.002, 0.0015, 0.012
-FOLLOWS_THE_LIFT, ALIKE_ALONG_THE_EDGE = 2.0, 60.0
-PULL, PRESS = 300.0, 6.0
+BLEND = 6
+COVER_CLOSED, FAR = 0.006, 1.0
+OF_TRUNK, ALL_BUT_WHOLLY = ("pelvis", "spine", "neck"), 0.98
+RAISED = 0.04
 MIDDLE = np.full((1, 3), 1 / 3)
 SPREAD = np.concatenate([MIDDLE, *(np.eye(3) * (a - b) + b for a, b in ((2 / 3, 1 / 6), (0.1, 0.45)))])
 
@@ -54,13 +52,13 @@ PRESSES = np.dtype(
     + [(name, "f8") for name in "h spacing sink settled".split()]
     + [("shape", "f8", 3), ("lo", "f8", 3)]
 )
-TIE = _row("own", "length rate")
+TIE, RISE = _row("own", "length rate"), _row("own axis", "rate")
 CORNERS, SHARES, PACES = _row("a b c"), _row("", "a b c"), _row("", "rate seen")
-POSED, WAY = (_row("", "", ("at", "f8", shape)) for shape in ((POSES, 3), (3, POSES)))
+POSED, WAY, BEAM = (_row("", "", ("at", "f8", shape)) for shape in ((POSES, 3), (3, POSES), POSES))
 
 
 class Beneath:
-    def __init__(self, meshes, matrices, lo, hi, closed, trunk):
+    def __init__(self, meshes, matrices, lo, hi, closed, trunk, hides=None):
         V, F = meshops.merge([(P, faces) for P, faces, _ in meshes])
         W = sparse.csr_matrix(np.concatenate([W for *_, W in meshes]))
         lo, hi = np.array(lo, float), np.array(hi, float)
@@ -75,10 +73,15 @@ class Beneath:
             if trunk:
                 middle = np.ones_like(shut[:1])
                 shut = voxel.filled(np.concatenate([shut, middle]))[:-1]
-            off = voxel.sdf(~voxel.within(~shut, closed, H), H)
+            solid = ~voxel.within(~shut, closed, H)
+            if hides is not None:
+                solid = np.logical_or.accumulate(solid[..., ::-1], axis=2)[..., ::-1]
+            off = voxel.sdf(solid, H)
             return np.concatenate([off, off[-1:]]) if trunk else off
 
         self.fields = np.stack(parallel.tmap(field, matrices))
+        if hides is not None:
+            self.fields[~hides] = FAR
 
     def __call__(self, x, part=slice(None)):
         fields = self.fields[part]
@@ -243,10 +246,12 @@ class Sheet:
 class Fit:
     def __init__(
         self, sheet, beneath, matrices, W, joints, held, beside=None, over=None, trunk=0.0,
-        *, contact, volume, fair, stands=np.inf, settled=0.0, stay=0.0, pull=TOGETHER,
+        *, contact, volume, fair, stands=np.inf, settled=0.0, stay=0.0, rises=None, blend=BLEND,
+        pull=TOGETHER,
     ):  # fmt: skip
-        self.sheet, self.joints, self.moves, self.beside = sheet, joints, ~held, beside
-        self.volume, self.fair, self.stay, self.pull = volume, fair, stay, pull
+        self.sheet, self.joints, self.moves, self.beside, self.rises = sheet, joints, ~held, beside, rises
+        self.volume, self.fair, self.stay, self.blend, self.pull = volume, fair, stay, blend, pull
+        sink, lift, against = (*contact, contact[0])[:3]
         self.given = self.shares(W)
         n, self.poses, k = len(sheet.V), len(matrices), len(joints)
         point = np.c_[sheet.V, np.ones(n)]
@@ -259,12 +264,12 @@ class Fit:
         least = np.where(self.inner, np.minimum(off, LEAST), np.minimum(OUTSIDE[0] * off, OUTSIDE[1]))
         most = np.maximum(np.minimum(off, stands), MOST) + SLACK
         none = np.full((len(still), 1), np.inf)
-        self.presses = [(beneath, least[:, None], most[:, None], *contact, sheet.shares)]
+        self.presses = [(beneath, least[:, None], most[:, None], sink, lift, sheet.shares)]
         self.settles = (settled, sheet.shares * (sheet.places @ trunk)) if settled else None
         if over:
             off = over(still, rest)[0][:, 0]
             least = np.where(self.inner, -np.inf, np.minimum(OUTSIDE[0] * off, OUTSIDE[1]))
-            self.presses.append((over, least[:, None], none, contact[0], 0.0, sheet.shares))
+            self.presses.append((over, least[:, None], none, against, 0.0, sheet.shares))
         self.in_rust = InRust(self) if native.compiled("laid", "crewed") else None
         if self.in_rust is None:
             self.reach, last = _chained(self.places), 3 * self.poses - 2 + self.poses % 2
@@ -308,6 +313,9 @@ class Fit:
             now = np.sqrt((way * way).sum(axis=2) + 1e-12)
             rate = self.pull / OUT**2 * sheet.area[own][:, None]
             slope[own] += (2 * rate * (now - length[:, None]) / now)[..., None] * way
+        if self.rises:
+            own, axis, least, rate = self.rises
+            slope[own, :, axis] -= 2 * rate[:, None] * np.maximum(least[:, part] - x[own, :, axis], 0)
         thick, out = sheet.thickness(x)
         change = thick - sheet.thick
         rate = sheet.stiff * np.where(change < 0, *self.volume)
@@ -327,9 +335,9 @@ class Fit:
         apart = w - sheet.like @ w
         pulled = self.fair / OUT**2 * sheet.weigh[:, None] * np.einsum("nkl,nl->nk", self.alike, apart)
         slope = self.turned(slope) / self.poses + 2 * (pulled - sheet.back["like"] @ pulled)
-        if self.stay:
+        if np.any(self.stay):
             away = np.einsum("nkl,nl->nk", self.alike, w - self.given)
-            slope += 2 * self.stay / OUT**2 * sheet.area[:, None] * away
+            slope += (2 * self.stay / OUT**2 * sheet.area)[:, None] * away
         return slope
 
     def descend(self, w, steps, pace, may):
@@ -355,7 +363,7 @@ class Fit:
         size = np.sqrt(np.maximum(own + own.mean(axis=1, keepdims=True) - 2 * self.alike.mean(axis=1), 0))
         for keep in keeps:
             much = w * size
-            for _ in range(6):
+            for _ in range(self.blend):
                 much = (much + self.sheet.mean @ much) / 2
             much = np.where(w > 1e-4, much + 1e-9, much)
             order = np.argsort(-much, axis=1, kind="stable")[:, :keep]
@@ -385,12 +393,14 @@ class InRust:
         fan, back = sheet.fan[walls], sheet.back["like"]
         crossed, crossing = np.unique(fan.indices, return_inverse=True)
         presses = self._presses(fit, blocks)
-        own, theirs, length = fit.beside or (np.zeros(0, int), np.zeros((0, fit.poses, 3)), np.zeros(0))
+        none = np.zeros(0, int)
+        own, theirs, length = fit.beside or (none, np.zeros((0, fit.poses, 3)), np.zeros(0))
+        rising, axis, least, rate = fit.rises or (none, none, np.zeros((0, fit.poses)), np.zeros(0))
         spring = 2 * sheet.cost[springs]
         self.size = min(max(n * fit.poses // WORTH_A_THREAD, 1), blocks)
         self.shape = blocks, n, 3, POSES
         self.sheet = _handed(
-            points=n, joints=joints, poses=fit.poses, blocks=blocks, stays=bool(fit.stay > 0), moves=moves,
+            points=n, joints=joints, poses=fit.poses, blocks=blocks, stays=bool(np.any(fit.stay)), moves=moves,
             places=_as_rows(POSED, fit.places.reshape(n, -1, 3, joints)[:, pose].transpose(0, 3, 1, 2)),
             springs=_rows(
                 SPRING, *sheet.pairs[springs].T, sheet.length[springs], spring, spring * sheet.short[springs],
@@ -404,6 +414,8 @@ class InRust:
             presses=presses,
             ties=_rows(TIE, own, length, 2 * (fit.pull / OUT**2) * sheet.area[own]),
             theirs=_as_rows(WAY, theirs[:, pose].reshape(-1, blocks, POSES, 3).transpose(1, 0, 3, 2)),
+            rises=_rows(RISE, rising, axis, 2 * rate),
+            least=_as_rows(BEAM, least[:, pose].reshape(-1, blocks, POSES).transpose(1, 0, 2)),
             beside_first=whole(sheet.like.indptr, np.int64),
             beside=_rows(PART, sheet.like.indices, sheet.like.data),
             back_first=whole(back.indptr, np.int64), back=_rows(PART, back.indices, back.data),
@@ -480,100 +492,29 @@ def below_upper_edge(V):
     return np.interp(x, columns[there], top[there]) - y
 
 
-def _eased(share):
-    share = np.clip(share, 0, 1)
+def _fading(way, full, none):
+    share = np.clip((none - way) / (none - full), 0, 1)
     return share * share * (3 - 2 * share)
 
 
-def _between(points, ribs, cover):
-    def depths(P):
-        tree = cKDTree(P[:, :2])
-        return [P[near, 2] for near in tree.query_ball_point(points[:, :2], SHOWN_BESIDE)]
-
-    out = points.copy()
-    for k, (rib, own) in enumerate(zip(depths(ribs), depths(cover), strict=True)):
-        behind_ribs = rib.min() - OFF_RIBS if len(rib) else np.inf
-        beneath_cover = own[own < own.min() + COVER_THICK].max() + OFF_COVER if len(own) else -np.inf
-        if beneath_cover > behind_ribs:
-            out[k, 2] = (beneath_cover + behind_ribs) / 2
-        else:
-            out[k, 2] = np.clip(points[k, 2], beneath_cover, behind_ribs)
-    return out
+def upright(skeleton, matrices):
+    return np.abs(matrices[:, skeleton.index("spine_05"), :3] - np.eye(4)[:3]).max(axis=(1, 2)) < 1e-9
 
 
-def edge_drawn_up(V, W, edge, inwards, bone, matrices, lifts, lifted, ribs, cover, higher):
-    at = lambda own, given: np.stack([posed(V[edge], own, M) for M in given], axis=1)  # noqa: E731
-    with_bone = np.tile(np.eye(W.shape[1])[bone], (len(edge), 1))
-    goes = at(W[edge], matrices) + at(with_bone, lifts) - at(W[edge], lifts)
-    away = np.linalg.norm(at(with_bone, matrices) - V[edge][:, None], axis=2)
-    goes[..., 1] += higher * np.clip(away / FAR_AWAY, 0, 1) * (lifted == 0)
-    height, beside = V[edge, 1], np.abs(inwards[edge]) < LEVELS_FROM * 1.2
-    level = np.clip(np.quantile(height[beside], 0.9) - height, 0, LEVELS_AT_MOST)
-    level *= np.clip(inwards[edge] / LEVELS_FROM, 0, 1)
-    goes[..., 1] += level[:, None] * np.clip(lifted / FULLY_DRAWN_UP, 0, 1)
-    for k in np.flatnonzero(lifted):
-        behind = [np.concatenate([posed(P, own, matrices[k]) for P, _, own in some]) for some in (ribs, cover)]
-        goes[:, k] = _between(goes[:, k], *behind)
-    return goes
+def risen(V, area, moved, below, out, spec, still):
+    aside, rise = moved
+    inner = _fading(-out, *spec["in"])
+    up = V[:, 1:2] + (inner * (1 - below / spec["fades"]))[:, None] * rise
+    up -= spec["slack"] * np.clip(1 - rise / RAISED, 0, 1)
+    rate = spec["pull"] / OUT**2 * area * inner * _fading(out, 0, spec["out"]) * _fading(below, 0, spec["down"])
+    own = np.flatnonzero(rate)
+    least = np.concatenate([up[own], V[own, :1] + np.minimum(aside, 0)])
+    rates = np.concatenate([rate[own], spec["aside"] * rate[own]])
+    return np.tile(own, 2), np.repeat([1, 0], len(own)), np.where(still, least, -np.inf), rates
 
 
-def carried_to(V, goes, matrices, joints, much):
-    point = np.c_[V, np.ones(len(V))]
-    moves = np.einsum("pjab,nb->npaj", matrices[:, joints, :3], point) - V[:, None, :, None]
-    A = (moves * much[:, None, None]).reshape(len(V), -1, len(joints)) * 1000
-    b = ((goes - V[:, None]) * much[:, None]).reshape(len(V), -1) * 1000
-    whole = np.full((1, len(joints)), 1e4)
-
-    def found(near):
-        rows = [] if near is None else [np.eye(len(joints)) * ALIKE_ALONG_THE_EDGE]
-        ends = [] if near is None else [near * ALIKE_ALONG_THE_EDGE]
-        own = [nnls(np.vstack([a, whole, *rows]), np.concatenate([c, [1e4], *ends]))[0] for a, c in zip(A, b)]
-        return np.array(own) / np.sum(own, axis=1, keepdims=True)
-
-    return found(found(None).mean(axis=0))
-
-
-def riding(skeleton, spec, parts, W, under, over, matrices, lifts, lifted):
-    rides, sheet = spec["rides"], Sheet(parts, SPREAD, spec.get("even"))
-    V, index = sheet.V, lambda names: [skeleton.index(skeleton.joints(name)[0]) for name in names]
-    (bone,), girdle = index([rides["bone"]]), index(rides["joints"])
-    below, inwards = below_upper_edge(V), V[:, 0] - skeleton.positions[bone][0]
-    outer, inner = rides["reaches"]
-    edge = np.flatnonzero((below < rides["edge"]) & (inwards > -outer) & (inwards < inner))
-    ribs = [part for part in under if part[0][:, 2].min() < 0.02]
-    goes = edge_drawn_up(V, W, edge, inwards, bone, matrices, lifts, lifted, ribs, over, rides["higher"])
-    own = np.zeros((len(edge), W.shape[1]))
-    own[:, girdle] = carried_to(V[edge], goes, matrices, girdle, np.where(lifted != 0, FOLLOWS_THE_LIFT, 1.0))
-    away, near = cKDTree(V[edge]).query(V, k=min(12, len(edge)))
-    much = 1 / (away + 0.004) ** 2
-    fade = 1 - np.clip(below / rides["down"], 0, 1)
-    fade = fade**2 * (3 - 2 * fade) * _eased(1 - (-inwards - outer) / 0.035) * _eased(1 - (inwards - inner) / 0.03)
-    begin = (1 - fade[:, None]) * W + fade[:, None] * np.einsum("nk,nkj->nj", much, own[near]) / much.sum(1)[:, None]
-    begin[edge] = own
-    held = (below > rides["down"]) | (inwards < -rides["free"]) | (np.abs(V[:, 0]) < 0.012)
-    begin[held] = W[held]
-    joints = index(spec["joints"])
-    joints += [int(j) for j in np.flatnonzero((W + begin).max(axis=0) > 1e-3) if j not in joints]
-    joints += [j for j in girdle if j not in joints]
-    reach = np.concatenate([goes.reshape(-1, 3), *(posed(V, W, M) for M in matrices)])
-    lo, hi = reach.min(axis=0) - ROOM, reach.max(axis=0) + ROOM
-    beneath, upon = (
-        Beneath(some, matrices, lo, hi, spec["closed"], spec.get("trunk", False)) for some in (under, over)
-    )
-    costs = {"contact": (CONTACT[0] * PRESS, CONTACT[1]), "volume": spec["volume"], "stands": spec["stands"]}
-    costs |= {"fair": rides["fair"], "stay": rides["stay"], "pull": PULL}
-    fit, now = Fit(sheet, beneath, matrices, W, joints, held, (edge, goes, np.zeros(len(edge))), upon, **costs), begin
-    for _ in range(rides["rounds"]):
-        cost.units(len(W) * len(matrices))
-        found = np.zeros_like(W)
-        found[:, joints] = fit.fitted(now)
-        found[held] = W[held]
-        now = found
-    return now
-
-
-def weights(skeleton, spec, parts, W, under, bones, matrices, beside=(), over=(), follows=()):
-    sheet = Sheet(parts, even=spec.get("even"))
+def weights(skeleton, spec, parts, W, under, bones, matrices, beside=(), over=(), follows=(), cover=()):
+    sheet = Sheet(parts, SPREAD if spec.get("spread") else MIDDLE, spec.get("even"))
     index = lambda names: [skeleton.index(skeleton.joints(name)[0]) for name in names]  # noqa: E731
     if instead := spec.get("instead"):
         W = W.copy()
@@ -597,20 +538,32 @@ def weights(skeleton, spec, parts, W, under, bones, matrices, beside=(), over=()
         alike = (away < close) & (strung._near(sheet.V, bones, spec["ends"][-1]["bones"]) < last)
         W, held = np.where(alike[:, None], by[nearest], W), held | alike
         joints += [int(j) for j in np.flatnonzero(W.max(axis=0) > 1e-3) if j not in joints]
+    if "even" in spec:
+        held &= sheet.mean @ held > 0
     if not held.any():
         raise ValueError("laid: a muscle that nothing holds: no point of it lies on the bones of its ends")
     if begins := spec.get("begins"):
         lies = [meshops.surface_points(P, F, strung.SAMPLING)[0] for sid in begins["from"] for _, P, F in bones[sid]]
         ends = [index(spec["ends"][k]["joints"]) for k in (0, -1)]
         W = turned(sheet.V, W, np.concatenate(lies), there, ends, index(begins["by"]))
+    given = W
+    if rises := spec.get("rises"):
+        (corner,), into = index([rises["with"]]), index(rises["joints"])
+        at = skeleton.positions[corner]
+        below, out = below_upper_edge(sheet.V), at[0] - sheet.V[:, 0]
+        share = rises["share"] * _fading(below, 0, rises["begins"]) * _fading(out, 0, rises["out"]) * ~held
+        W = (1 - share[:, None]) * W
+        W[:, into] += share[:, None] / len(into)
     bound = sparse.csr_matrix(W)
     reach = np.concatenate([posed(sheet.V, bound, M) for M in matrices])
     lo, hi = reach.min(axis=0) - ROOM, reach.max(axis=0) + ROOM
     beneath = Beneath(under, matrices, lo, hi, spec["closed"], spec.get("trunk", False))
     upon = Beneath(over, matrices, lo, hi, spec["closed"], spec.get("trunk", False)) if over else None
-    given = W
+    if cover:
+        hides = upright(skeleton, matrices)
+        upon = Beneath(cover, matrices, lo, hi, COVER_CLOSED, spec.get("trunk", False), hides)
     costs = {"contact": CONTACT, "volume": VOLUME, "fair": FAIR}
-    costs |= {name: spec[name] for name in (*costs, "stands", "settled", "stay", "pull") if name in spec}
+    costs |= {name: spec[name] for name in (*costs, "stands", "settled", "stay", "blend", "pull") if name in spec}
     near = None
     if beside:
         P, by = np.concatenate([V for V, *_ in beside]), np.concatenate([own for *_, own in beside])
@@ -618,9 +571,15 @@ def weights(skeleton, spec, parts, W, under, bones, matrices, beside=(), over=()
         own = np.flatnonzero(length < BESIDE)
         P, by = P[nearest[own]], by[nearest[own]]
         near = own, np.stack([posed(P, by, M) for M in matrices], axis=1), length[own]
-    of_trunk = [k for k, name in enumerate(skeleton.names) if name.startswith(("pelvis", "spine", "neck"))]
+    of_trunk = [k for k, name in enumerate(skeleton.names) if name.startswith(OF_TRUNK)]
     trunk = W[:, of_trunk].sum(axis=1) ** 2
-    fit = Fit(sheet, beneath, matrices, W, joints, held, near, upon, trunk, **costs)
+    if rises:
+        on_trunk = given[:, of_trunk].sum(axis=1) > ALL_BUT_WHOLLY
+        costs["stay"] = spec["stay"] * on_trunk * (1 - _fading(below, *rises["stays"]))
+        moved = ((matrices[:, corner, :3] @ np.append(at, 1))[:, :2] - at[:2]).T
+        costs["rises"] = risen(sheet.V, sheet.area, moved, below, out, rises, upright(skeleton, matrices))
+        trunk = np.maximum(trunk, _fading(out, *rises["lies"]))
+    fit = Fit(sheet, beneath, matrices, given, joints, held, near, upon, trunk, **costs)
     for _ in range(spec.get("rounds", ROUNDS)):
         cost.units(len(W) * len(matrices))
         found = np.zeros_like(W)

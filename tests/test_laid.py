@@ -180,22 +180,92 @@ def test_a_laid_muscle_is_to_be_thinner_where_it_is_stretched():
     assert np.allclose(thick, [2, 1, -1], atol=0.06)
 
 
-def test_points_are_carried_where_they_are_to_go_by_the_joints_that_go_there():
-    V = np.array([[-0.08, 1.2, 0.0], [-0.06, 1.2, 0.0], [-0.04, 1.2, 0.0]])
-    still, up, out = np.eye(4), np.eye(4), np.eye(4)
-    up[1, 3], out[0, 3] = 0.04, -0.04
-    matrices = np.array([[still, still, still], [still, up, out]])
-    goes = np.stack([V, V + [-0.01, 0.02, 0]], axis=1)
-    W = laid.carried_to(V, goes, matrices, [0, 1, 2], np.ones(2))
-    assert np.allclose(W, [0.25, 0.5, 0.25], atol=0.01)
+def plate(lo, hi, size=0.005):
+    x, y = (np.arange(lo[k], hi[k] + size / 2, size) for k in (0, 1))
+    V = np.array([(a, b, c) for c in (lo[2], hi[2]) for a in x for b in y])
+    n, m = len(x), len(y)
+    corner = np.array([(i * m + j, i * m + j + 1, (i + 1) * m + j, (i + 1) * m + j + 1)
+                       for i in range(n - 1) for j in range(m - 1)])  # fmt: skip
+    under = np.concatenate([corner[:, [0, 1, 2]], corner[:, [1, 3, 2]]])
+    rim = [i * m for i in range(n)] + [(n - 1) * m + j for j in range(1, m)]
+    rim += [i * m + m - 1 for i in range(n - 2, -1, -1)] + list(range(m - 2, 0, -1))
+    ends = np.array([(a, b) for a, b in zip(rim, rim[1:] + rim[:1])])
+    sides = [np.c_[ends, ends[:, 0] + n * m], np.c_[ends[:, 1], ends[:, 1] + n * m, ends[:, 0] + n * m]]
+    return V, np.concatenate([under, under[:, ::-1] + n * m, *sides])
 
 
-def test_an_edge_comes_to_lie_between_the_ribs_and_what_covers_it():
-    x, y = (axis.ravel() for axis in np.meshgrid(np.linspace(-0.1, 0, 41), np.linspace(1.1, 1.3, 81)))
-    ribs = np.stack([x, y, np.zeros_like(x)], axis=1)
-    cover = np.concatenate([ribs - [0, 0, 0.010], ribs - [0, 0, 0.006]])
-    points = np.array([[-0.05, 1.2, 0.02], [-0.05, 1.2, -0.03], [-0.05, 1.2, -0.003], [-0.3, 1.2, 0.02]])
-    assert np.allclose(laid._between(points, ribs, cover)[:, 2], [-0.002, -0.0045, -0.003, 0.02])
+def blade():
+    names, still = ["spine_05", "blade_angle_r"], {"up": np.array([0.0, 1.0, 0.0])}
+    at = np.array([[0.0, 0.0, 0.0], [-0.08, 0.0, 0.0]])
+    return rig.Skeleton(names, [-1, 0], at, {name: still for name in names}, {}, np.arange(2), {})
+
+
+def went(*ways):
+    M = np.tile(np.eye(4), (len(ways), 2, 1, 1))
+    M[:, 1, :2, 3] = ways
+    return M
+
+
+EDGE = {"with": "blade_angle_r", "joints": ["blade_angle_r"], "share": 0.7, "begins": 0.05, "pull": 100, "aside": 0.5,
+        "slack": 0.01, "in": [0.02, 0.04], "out": 0.04, "down": 0.05, "fades": 0.30, "stays": [0.05, 0.07],
+        "lies": [0.01, 0.03]}  # fmt: skip
+
+
+def test_all_that_lies_behind_a_cover_counts_as_within_it_while_the_trunk_is_upright():
+    (V, F), M = plate((-0.10, -0.05, -0.012), (-0.02, 0.05, -0.006)), went((0, 0), (0, 0))
+    M[1, 0, :3, :3] = [[1, 0, 0], [0, 0.6, -0.8], [0, 0.8, 0.6]]
+    hides, W = laid.upright(blade(), M), np.tile([0.0, 1.0], (len(V), 1))
+    assert hides.tolist() == [True, False]
+    lo, hi = np.array([-0.12, -0.07, -0.06]), np.array([0.0, 0.07, 0.03])
+    off = laid.Beneath([(V, F, W)], M, lo, hi, 0.004, False, hides)
+    before, within, behind = (np.array([[[-0.06, 0.0, z]] * 2]) for z in (0.01, -0.009, -0.04))
+    assert np.allclose(off(before)[0][0, 0], 0.016, atol=0.002) and off(within)[0][0, 0] < 0
+    assert off(behind)[0][0, 0] < -0.025 and off(behind)[1][0, 0, 2] > 0.9
+    assert (np.array([off(x)[0][0, 1] for x in (before, within, behind)]) == laid.FAR).all()
+
+
+def test_an_edge_is_to_go_up_as_far_as_the_bone_it_lies_at_and_out_no_further():
+    V = plate((-0.16, -0.15, 0.0), (-0.02, 0.0, 0.006))[0]
+    below, out = laid.below_upper_edge(V), -0.08 - V[:, 0]
+    moved = np.array([[0.0, -0.02, 0.0, 0.0], [0.0, 0.04, 0.04, -0.02]])
+    still = np.array([True, True, False, True])
+    own, axis, least, rate = laid.risen(V, np.ones(len(V)), moved, below, out, EDGE, still)
+    assert (rate > 0).all() and (least[:, 2] == -np.inf).all()
+    assert below[own].max() < 0.05 and out[own].max() < 0.04 and out[own].min() > -0.04
+    corner = [np.flatnonzero((axis == k) & (np.abs(out[own]) < 1e-6) & (below[own] < 1e-6))[0] for k in (0, 1)]
+    aside, up = (least[row] - V[own[row], k] for k, row in enumerate(corner))
+    assert np.allclose(aside[[0, 1, 3]], [0, -0.02, 0]) and np.allclose(up[[0, 1, 3]], [-0.01, 0.04, -0.03])
+    assert np.isclose(rate[corner[0]], 0.5 * rate[corner[1]])
+
+
+def drawn_up(more, *pegs):
+    sk, (V, F) = blade(), plate((-0.13, -0.15, -0.010), (-0.03, 0.0, -0.004), 0.01)
+    spec = {"joints": ["spine_05", "blade_angle_r"], "closed": 0.004, "fair": 10, "rounds": 1, "stay": 60, **more}
+    spec |= {"ends": [{"bones": ["spine"], "within": 0.004, "joints": ["spine_05"]}]}
+    ends = ((-0.13, -0.18, -0.010), (-0.03, -0.15, -0.004)), *pegs
+    bone = {"spine": [("spine", *_fine(*box(*corners))) for corners in ends]}
+    ribs = plate((-0.15, -0.20, 0.0), (0.0, 0.06, 0.006))
+    under = [(*ribs, np.tile([1.0, 0.0], (len(ribs[0]), 1)))]
+    W, M = np.tile([1.0, 0.0], (len(V), 1)), went((0, 0), (0, 0.03))
+    out = laid.weights(sk, spec, [(V, F)], W, under, bone, M)
+    assert np.allclose(out.sum(axis=1), 1)
+    return V, laid.posed(V, out, M[1])[:, 1] - V[:, 1]
+
+
+def test_the_edge_of_a_sheet_goes_up_with_the_bone_and_what_lies_deeper_stays():
+    V, up = drawn_up({"even": 0.018, "rises": EDGE})
+    corner = (np.abs(V[:, 0] + 0.08) < 0.011) & (V[:, 1] > -0.011)
+    assert up[corner].min() > 0.027 and up[V[:, 1] < -0.075].max() < 0.001
+    assert drawn_up({"even": 0.018})[1].max() < 1e-6
+
+
+def test_a_single_point_on_the_bone_does_not_hold_back_a_sheet_that_is_to_run_evenly():
+    peg = (-0.081, -0.031, -0.011), (-0.079, -0.029, -0.003)
+    (V, even), (_, held) = (drawn_up({"rises": EDGE, **more}, peg) for more in ({"even": 0.018}, {}))
+    at = np.linalg.norm(V[:, :2] - [-0.08, -0.03], axis=1)
+    beside = np.isclose(at, 0.01)
+    assert held[at < 1e-6].max() == 0 and held[beside].min() > 0.005
+    assert np.abs(even[at < 1e-6] - even[beside].mean()).max() < 0.002
 
 
 def test_a_sheet_feels_what_is_beneath_it_all_over_its_faces():
@@ -255,7 +325,10 @@ def test_the_search_in_rust_finds_the_weights_of_numpy_whatever_the_cores(monkey
         own = np.arange(0, len(V), 3)
         theirs = V[own, None] + rng.normal(scale=0.002, size=(len(own), poses, 3))
         more |= {"beside": (own, theirs, np.full(len(own), 0.001)), "trunk": rng.random(len(V))}
-        more |= {"stands": 0.002, "settled": 2e6, "stay": 0.3, "pull": laid.PULL}
+        low = rng.normal(scale=0.05, size=(2 * len(own), poses))
+        low[rng.random(low.shape) < 0.2] = -np.inf
+        more |= {"rises": (np.tile(own, 2), np.repeat([1, 0], len(own)), low, 300 * rng.random(2 * len(own)))}
+        more |= {"stands": 0.002, "settled": 2e6, "stay": 0.6 * rng.random(len(V)), "contact": (2e6, 1.2e4, 8e6)}
 
     def found():
         beneath, over = (laid.Beneath([(P * out, faces, bound)], M, lo, hi, 0.008, both) for out in (1, 1.12))
