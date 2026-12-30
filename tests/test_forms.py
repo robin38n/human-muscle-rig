@@ -3,7 +3,7 @@ import dataclasses
 import numpy as np
 import pytest
 
-from pipeline import export_glb, forms, model, pack, pose, reduce, rig
+from pipeline import anchors, export_glb, forms, model, pack, placing, pose, reduce, rig
 from pipeline.checks import files
 
 NAMES = ["root", "upper_r", "upper_l", "lower_r", "lower_l"]
@@ -205,6 +205,50 @@ def test_a_surface_posed_in_many_frames_has_its_shapes():
     stack[1, 3, :3, :3], stack[2, 4, :3, :3] = pose.qmat(turn([0, 0, 1], 90)), pose.qmat(turn([0, 0, 1], -50))
     for P, matrices in zip(pose.Surface(m).each(stack), stack):
         assert np.allclose(P, pose.skinned(m.layers["muscles"], matrices), atol=1e-7)
+
+
+def test_contact_points_and_support_distances_follow_the_same_shapes_as_the_surface():
+    sk = skeleton()
+    m = shaped(sk)
+    m.layers["more"] = shaped(sk, 15).layers["muscles"]
+    m.layers["plain"] = dataclasses.replace(m.layers["more"], shapes=None, drive=None)
+    whole = pose.Surface(m)
+    M = np.tile(np.eye(4), (len(NAMES), 1, 1))
+    M[3, :3, :3], M[4, :3, :3] = pose.qmat(turn([0, 0, 1], 60)), pose.qmat(turn([0, 0, 1], -90))
+    M[:, :3, 3] = np.random.default_rng(92).normal(size=(len(M), 3))
+    expected = np.concatenate([pose.skinned(la, M) for la in m.layers.values()])
+    direction = np.array([0.6, 0.0, -0.8])
+    np.testing.assert_allclose(whole.along(M, direction), expected @ direction, atol=1e-12)
+    np.testing.assert_allclose(whole.lowest(M, direction), expected[(expected @ direction).argmin()], atol=1e-12)
+    for own in (np.array([68, 0, 11, 12, 68, 94, 151, -67]), expected[:, 0] > 0, slice(None, None, -3)):
+        np.testing.assert_allclose(whole.skinned(own, M), expected[own], atol=1e-12)
+        np.testing.assert_allclose(whole.subset(sk, own).posed(M), expected[own], atol=1e-12)
+    picks = list(zip(m.layers.values(), (slice(1, None, 2), np.arange(60) % 3 > 0, np.array([33, 2]))))
+    cut = pose.Skinned.of(sk, picks)
+    points = np.concatenate([pose.skinned(la, M, own) for la, own in picks])
+    np.testing.assert_allclose(cut.posed(M), points, atol=1e-12)
+    np.testing.assert_allclose(cut.along(M, direction), points @ direction, atol=1e-12)
+
+
+def test_floor_and_anchor_pick_the_lowest_point_of_the_deformed_arm():
+    sk = skeleton()
+    m = shaped(sk)
+    q = np.tile(pose.IDENTITY, (len(NAMES), 1))
+    q[3] = turn([0, 0, 1], 60)
+    world = pose.world_matrices(sk, q)
+    matrices = pose.skin_matrices(sk, world)
+    region = anchors.Anchor("arm", region=(1, 3))
+    layer = m.layers["muscles"]
+    own = region.skin(sk, layer)
+    point = np.flatnonzero(own)[-1]
+    layer.shapes[point, 0, 1] = -2
+    expected = pose.skinned(layer, matrices)
+    assert expected[:, 1].argmin() == point
+    np.testing.assert_allclose(region.surface(sk, m.layers, world), expected[own], atol=1e-12)
+    for step in (1, 3):
+        on = slice(None, None, step)
+        floor = placing.floor_offset(sk, m.layers, q, step=step)
+        assert floor[1] == pytest.approx(-expected[on, 1].min(), abs=1e-12)
 
 
 def test_what_changed_since_is_left_out(tmp_path, monkeypatch):

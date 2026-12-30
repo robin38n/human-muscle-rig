@@ -6,8 +6,8 @@ import pytest
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from pipeline import laid, limits, meshops, model, pose, rays, rig, voxel
-from pipeline.checks import body, raised
+from pipeline import catalog, forms, laid, meshops, model, native, pose, rays, rig
+from pipeline.checks import body
 from pipeline.paths import BODIES, build_of
 
 from .shapes import box, crossings_by_hand
@@ -804,16 +804,65 @@ def test_the_first_slip_of_serratus_stays_on_the_ribs_in_a_shrug(built):
     assert np.linalg.norm(went[0] - went[1][beneath], axis=1).max() < 0.015
 
 
-def _bound(built, name, joints_of):
-    (cell,) = (i.cell for i in built.instances if i.id == name)
-    layers = {}
-    for kind, layer in built.layers.items():
-        own, joints, weights = layer.cell == cell, layer.joints.copy(), layer.weights.copy()
-        if own.any():
-            joints[own], weights[own] = 0, 0
-            joints[own, 0], weights[own, 0] = joints_of(layer.V[own]), 1
-        layers[kind] = dataclasses.replace(layer, joints=joints, weights=weights)
-    return model.Model(built.skeleton, layers, built.instances)
+def _two_sheets():
+    names = ["spine_05", "upper_arm_r", "forearm_r", "upper_arm_l", "forearm_l"]
+    sheets = {"wrap": {"under": ["core"], "trunk": True}}
+    sk = rig.Skeleton(
+        names, [-1, 0, 1, 0, 3], np.zeros((5, 3)), {}, {}, np.arange(5), {"binding": {"laid": {"sheets": sheets}}}
+    )
+    turns = np.array([pose.quat([0, 0, 1], angle) for angle in (0, 60, 120)])
+    drive = forms.Forms([forms.Form.of("arm", sk, ["forearm_r"], turns[:, None], np.eye(3)[:, 1:])])
+    stack = np.tile(np.eye(4), (3, 5, 1, 1))
+    stack[:, 2, :3, :3] = pose.qmat(turns)
+    m = model.Model(sk)
+    points, F, _ = muscle()
+    for cell, (name, size) in enumerate((("core", 0.9), ("wrap", 1.0))):
+        V = points * [size, 1, size]
+        part = catalog.Structure(name, cell, "muscles", "paired", "", {})
+        m.instances.append(model.Instance(f"{name}_r", part, cell, "r"))
+        joints = np.zeros((len(V), 1), np.uint16)
+        N, weights = meshops.vertex_normals(V, F), np.ones_like(joints, float)
+        m.layers[name] = model.Layer(name, V, N, None, joints, weights, F, np.full(len(V), cell), None)
+
+    for k, layer in enumerate(m.layers.values()):
+        layer.shapes = np.zeros((len(layer.V), 2, 6), np.float32)
+        scale = (0.15, 0.4)[k]
+        layer.shapes[:, k, :3] = layer.V * [scale, 0, scale]
+        layer.drive = drive
+    return m, stack
+
+
+def test_the_lying_check_sees_shapes_of_the_muscle_and_what_lies_under_it():
+    m, stack = _two_sheets()
+    layers = {k: dataclasses.replace(layer, shapes=None, drive=None) for k, layer in m.layers.items()}
+    plain = body.Lying(dataclasses.replace(m, layers=layers))(stack)
+    assert all(through[0] == apart[0] == 0 for apart, through in plain)
+    lying = body.Lying(m)
+    rest, through, lifted = lying(stack)
+    assert rest == plain[0]
+    assert through[1][0] > body.THROUGH_LIMIT
+    assert lifted[0][0] > body.LYING_LIMIT
+    _, own, under, *_ = lying.muscles[0]
+    for part, layer in ((own, m.layers["wrap"]), (under, m.layers["core"])):
+        np.testing.assert_allclose(list(part.each(stack)), [pose.skinned(layer, M) for M in stack], atol=1e-12)
+
+
+def test_a_joint_sweep_keeps_the_shapes():
+    m, stack = _two_sheets()
+    faces = body.Faces(m)
+    for cell, layer in enumerate(m.layers.values()):
+        part = faces.only(faces.cell == cell)
+        for M, P in zip(stack, part.surface.each(stack)):
+            np.testing.assert_allclose(P, pose.skinned(layer, M), atol=1e-12)
+
+
+def test_a_volume_extreme_keeps_the_shapes():
+    m, stack = _two_sheets()
+    for M, (_, _, volume) in zip(stack, body.Faces(m)(stack)):
+        for cell, layer in enumerate(m.layers.values()):
+            posed = pose.skinned(layer, M)
+            expected = meshops.volume(posed, layer.F) / meshops.volume(layer.V, layer.F)
+            assert volume[cell] == pytest.approx(expected)
 
 
 def test_the_check_finds_a_muscle_that_stands_off(built):
@@ -896,4 +945,23 @@ def test_the_middle_trapezius_stays_beneath_the_lower_one(built):
     layer.V[lowest] -= [0, 0, 0.020]
     pushed = dataclasses.replace(built, layers={**built.layers, "muscles": layer})
     ok, detail = body.check_flecks(pushed, clips, motion)
+    assert not ok and "trapezius_lower_r" in detail
+
+
+def test_a_shape_can_push_the_middle_trapezius_through_the_lower_one(built):
+    sk, layer = built.skeleton, copy.copy(built.layers["muscles"])
+    joint = "forearm_r"
+    turns = np.array([pose.IDENTITY, pose.quat(sk.axes[joint]["flexion"], 60)])
+    form = forms.Form.of("test", sk, [joint], turns[:, None], np.array([[0.0], [1.0]]))
+    layer.drive, layer.shapes = forms.Forms([form]), np.zeros((len(layer.V), 1, 6), np.float32)
+    middle = np.flatnonzero(layer.cell == next(i.cell for i in built.instances if i.id == "trapezius_middle_r"))
+    layer.shapes[middle[np.argsort(layer.V[middle, 1])[:12]], 0, 2] = -0.012
+    shaped = dataclasses.replace(built, layers={**built.layers, "muscles": layer})
+    motion = pose.Motion(sk, [])
+    motion.poses = {}
+    q = np.tile(pose.IDENTITY, (1, len(sk.names), 1))
+    clip = {"name": "turn", "times": [0], "rotations": q}
+    assert body.check_flecks(shaped, [clip], motion)[0]
+    q[0, sk.index(joint)] = turns[1]
+    ok, detail = body.check_flecks(shaped, [clip], motion)
     assert not ok and "trapezius_lower_r" in detail

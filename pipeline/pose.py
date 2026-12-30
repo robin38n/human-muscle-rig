@@ -411,6 +411,78 @@ class Skinned:
         ends = np.cumsum(np.count_nonzero(carried, axis=(1, 2)))
         self.carried = np.append(0, ends).astype(np.int32), columns[carried], values[carried]
 
+    @classmethod
+    def of(cls, skeleton, picks):
+        picks = list(picks)
+        points = [la.V[own] for la, own in picks]
+        parts = (np.concatenate([getattr(la, k)[own] for la, own in picks]) for k in ("joints", "weights"))
+        out = cls(skeleton, np.concatenate(points), *parts)
+        start = 0
+        for (layer, own), P in zip(picks, points):
+            if getattr(layer, "shapes", None) is not None and len(P):
+                out._add_shapes(layer, own, start)
+            start += len(P)
+        return out
+
+    def _add_shapes(self, layer, points, start):
+        moves = [self._moves(layer.shapes[points, k, :3], start) for k in range(layer.shapes.shape[1])]
+        if any(len(rows) for rows, _ in moves):
+            self.shaped = (*self.shaped, (layer.drive, moves))
+
+    def _moves(self, moves, start):
+        own = np.flatnonzero(np.abs(moves).max(axis=1) > 0)
+        rows = start + own
+        joints, values = self.joints[rows], self.weights[rows][:, :, None] * moves[own][:, None, :]
+        columns = joints[:, :, None].astype(np.int64) * 4 + np.arange(3)
+        ends = np.arange(len(own) + 1) * 3 * joints.shape[1]
+        return rows, sparse.csr_matrix((values.ravel(), columns.ravel(), ends), shape=(len(own), self.blend.shape[1]))
+
+    @staticmethod
+    def _selected(rows, chosen):
+        if not len(rows):
+            return rows, rows
+        at = np.searchsorted(rows, chosen).clip(max=len(rows) - 1)
+        found = np.flatnonzero(rows[at] == chosen)
+        return found, at[found]
+
+    def _indices(self, points):
+        if isinstance(points, slice):
+            return np.arange(*points.indices(len(self.V)))
+        points = np.asarray(points)
+        if points.dtype == bool:
+            return np.flatnonzero(points)
+        return points % len(self.V) if np.any(points < 0) else points
+
+    def subset(self, skeleton, points):
+        out = Skinned(skeleton, self.V[points], self.joints[points], self.weights[points])
+        if not self.shaped:
+            return out
+        points = self._indices(points)
+        for drive, moves in self.shaped:
+            selected = []
+            for rows, shifted in moves:
+                own, at = self._selected(rows, points)
+                selected.append((own, shifted[at]))
+            if any(len(rows) for rows, _ in selected):
+                out.shaped = (*out.shaped, (drive, selected))
+        return out
+
+    def _apply(self, P, stack, matrices, points=None):
+        for drive, moves in self.shaped:
+            shares = drive.of_matrices(stack)
+            shares[np.abs(shares) <= 1e-9] = 0
+            for share, (rows, moved) in zip(shares.T, moves):
+                if not len(rows) or not share.any():
+                    continue
+                if points is not None:
+                    rows, at = self._selected(rows, points)
+                    if not len(rows):
+                        continue
+                    P[rows] += (moved[at] @ matrices) * share[0]
+                else:
+                    P[rows] += (moved @ matrices) * (np.repeat(share, 3) if len(stack) > 1 else share[0])
+        return P
+
     def posed(self, matrices):
         return next(self.each(matrices[None]))
 
@@ -430,19 +502,20 @@ class Skinned:
                 compiled(len(self.V), count, blend.indptr, blend.indices, blend.data, matrices, P)
                 yield from P
             else:
-                P = blend @ matrices
-                for drive, moves in self.shaped:
-                    for share, (rows, moved) in zip(drive.of_matrices(block).T, moves):
-                        if np.abs(share).max() > 1e-6:
-                            P[rows] += (moved @ matrices) * np.repeat(share, 3)
+                P = self._apply(blend @ matrices, block, matrices)
                 yield from (P[:, 3 * f : 3 * f + 3] for f in range(count))
             start += count
 
     def skinned(self, some, matrices):
-        return skin(self.V[some], self.joints[some], self.weights[some], matrices)
+        P = skin(self.V[some], self.joints[some], self.weights[some], matrices)
+        if not self.shaped:
+            return P
+        points = None if isinstance(some, slice) and some == slice(None) else self._indices(some)
+        return self._apply(P, matrices[None], matrices[:, :3].transpose(0, 2, 1).reshape(-1, 3), points)
 
     def along(self, matrices, direction):
-        return self.posed(matrices) @ np.asarray(direction, float)
+        projected = (np.asarray(direction, float) @ matrices[:, :3]).ravel()
+        return self._apply(self.blend @ projected, matrices[None], projected)
 
     def lowest(self, matrices, direction):
         P = self.posed(matrices)
@@ -456,23 +529,13 @@ class Surface(Skinned):
         super().__init__(m.skeleton, V, joints, weights)
         self.cell = np.concatenate([la.cell for la in layers])
         starts = np.cumsum([0] + [len(la.V) for la in layers[:-1]])
-        self.shaped = [
-            (la.drive, [self._moves(la.shapes[:, k, :3], start) for k in range(la.shapes.shape[1])])
-            for la, start in zip(layers, starts)
-            if la.shapes is not None
-        ]
+        for la, start in zip(layers, starts):
+            if la.shapes is not None:
+                self._add_shapes(la, slice(None), start)
         self.faces = np.asfortranarray(np.concatenate([la.F.astype(np.int64) + s for la, s in zip(layers, starts)]))
         self.faces.flags.writeable = False
         self._bound = {}
         self._lock = threading.Lock()
-
-    def _moves(self, moves, start):
-        own = np.flatnonzero(np.abs(moves).max(axis=1) > 0)
-        rows = start + own
-        joints, values = self.joints[rows], self.weights[rows][:, :, None] * moves[own][:, None, :]
-        columns = joints[:, :, None].astype(np.int64) * 4 + np.arange(3)
-        ends = np.arange(len(own) + 1) * 3 * joints.shape[1]
-        return rows, sparse.csr_matrix((values.ravel(), columns.ravel(), ends), shape=(len(own), self.blend.shape[1]))
 
     def __getstate__(self):
         return {name: value for name, value in vars(self).items() if name != "_lock"}

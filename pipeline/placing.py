@@ -51,12 +51,8 @@ NOWHERE = (np.zeros(0, np.int64),) * 5
 
 
 @functools.lru_cache(maxsize=4)
-def _reaching(skeleton, ranges):
-    sk, ranges, column = skeleton.it, ranges.it or {}, pose.columns(skeleton.it)
-    ends = [ranges.get(joint, {}).get(name, {}).get("limit", (-np.inf, np.inf)) for joint, name in column]
-    turns = ([column.get((joint, name), NONE) for joint in sk.names] for name in ("flexion", "rotation"))
-    flexion, rotation = turns
-    return native.struct("reaching", "Reaching", ends=ends, flexion=flexion, rotation=rotation, most=limbs.most())
+def _sampled(skeleton, layers, step):
+    return pose.Skinned.of(skeleton.it, [(la, slice(None, None, step)) for la in layers.it.values()])
 
 
 def _first(rows):

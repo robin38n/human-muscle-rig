@@ -94,8 +94,13 @@ class Faces:
 
     def only(self, own):
         out = copy.copy(self)
-        out.F = self.F[own]
-        out._told()
+        vertices, F = np.unique(self.F[own], return_inverse=True)
+        out.F = np.asfortranarray(F.reshape(-1, 3))
+        out.surface = self.surface.subset(self.skeleton, vertices)
+        out.normals, out.counted, out.area = self.normals[:, own], self.counted[own], self.area[own]
+        ends = np.r_[0, np.cumsum(own)]
+        carried = [(j, slice(int(ends[s.start]), int(ends[s.stop]))) for j, s in self.carried]
+        out.carried = [(j, s) for j, s in carried if s.start < s.stop]
         return out
 
     def judged(self, matrices):
@@ -377,14 +382,18 @@ def _beneath(sheets, name):
 
 
 class Lying:
-    def __init__(self, m, surface=None, figure=None):
-        surface = surface or pose.Surface(m)
-        V, F, cell, self.skeleton = surface.V, surface.faces, surface.cell, m.skeleton
-        N = np.concatenate([layer.N for layer in m.layers.values()])
-        trunk = m.skeleton.index("spine_05")
-        place = m.skeleton.positions[trunk]
-        self.sheets = judged.Sheets(figure or judged.Figure(surface), trunk, place, THROUGH, LOOKS)
-        self.holes = judged.Sheets(self.sheets.figure, trunk, place, HOLE, HOLE_LOOKS, BEHIND)
+    def __init__(self, m):
+        from scipy.spatial import cKDTree
+
+        layers = list(m.layers.values())
+        V, N, cell = (np.concatenate([getattr(la, name) for la in layers]) for name in ("V", "N", "cell"))
+        ends = np.cumsum([0, *(len(la.V) for la in layers)])
+        F = np.concatenate([la.F.astype(np.int64) + end for la, end in zip(layers, ends)])
+
+        def moving(points):
+            parts = np.split(points, np.searchsorted(points, ends[1:-1]))
+            picks = [(la, part - start) for la, part, start in zip(layers, parts, ends) if len(part)]
+            return pose.Skinned.of(m.skeleton, picks)
 
         def of(ids, side):
             here = [i.cell for i in m.instances if i.structure.id in ids and i.side in (side, "m")]
@@ -409,23 +418,16 @@ class Lying:
                     inner &= beside(laid_on, own)[1] < FREE
                 if inner.sum() < POINTS:
                     continue
-                shows = np.zeros(len(V), bool)
-                shows[own[~inner]] = spec.get("trunk", False)
-                if name in SEEN_BESIDE:
-                    deep = of(_beneath(sheets, name) - SEEN_BESIDE[name], side)
-                    other = of(spec.get("muscles", [name]), "rl".replace(side, ""))
-                    hides = (under | other | of(spec.get("cover", ()), side)) & ~deep
-                    self.holes.add(
-                        f"{name}_{side}",
-                        np.flatnonzero(shows | hides),
-                        *(own[:1], np.flatnonzero(deep)[:1], np.ones(1), np.flatnonzero(deep)),
-                        *(F[shows[F].all(axis=1)], F[deep[F[:, 0]]], F[hides[F[:, 0]]]),
-                    )
-                self.sheets.add(
-                    f"{name}_{side}",
-                    own,
-                    *(own[inner], nearest[inner], away[inner], np.flatnonzero(under)),
-                    *(F[shows[F].all(axis=1)], F[laid_on[F[:, 0]]]),
+                shows = None
+                if spec.get("trunk"):
+                    faces = np.searchsorted(own, F[np.isin(F[:, 0], own)])
+                    below = np.searchsorted(under, F[np.isin(F[:, 0], laid_on)])
+                    faces = faces[~inner[faces].any(axis=1)]
+                    P, on = (V[k][None] - m.skeleton.positions[m.skeleton.index("spine_05")] for k in (own, under))
+                    shows = faces[_come_through(P, faces, on, below)[1][0] == 0], below
+                order = native.beside(V[under])
+                self.muscles.append(
+                    (f"{name}_{side}", moving(own), moving(under), order, np.flatnonzero(inner), away[inner], shows)
                 )
 
     def raised(self, stack, side):
@@ -485,7 +487,7 @@ def check_flecks(m, clips, motion):
         over, under = (cell[f"{part}_{side}"] for part in OVER)
         faces = layer.F[np.isin(of, (over, under))].astype(np.int64)
         points, faces = np.unique(faces, return_inverse=True)
-        skinned = pose.Skinned(m.skeleton, layer.V[points], layer.joints[points], layer.weights[points])
+        skinned = pose.Skinned.of(m.skeleton, [(layer, points)])
         faces = faces.reshape(-1, 3)
         parts[side] = skinned, faces, layer.cell[points][faces[:, 0]] == under
 

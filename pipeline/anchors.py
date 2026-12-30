@@ -26,7 +26,7 @@ class Anchor:
 
     def surface(self, skeleton, layers, world):
         held = self._held(skeleton, layers)
-        return pose.skin(held.V, held.joints, held.weights, pose.skin_matrices(skeleton, world))
+        return held.skinned(slice(None), pose.skin_matrices(skeleton, world))
 
     def skin(self, skeleton, layer):
         own = bound_to(layer, self.region)
@@ -66,11 +66,8 @@ class Anchor:
 
 @functools.lru_cache(maxsize=256)
 def _held(anchor, skeleton, layers):
-    parts = []
-    for layer in (own.it for own in layers):
-        own = anchor.skin(skeleton.it, layer)
-        parts.append((layer.V[own], layer.joints[own], layer.weights[own]))
-    return pose.Skinned(skeleton.it, *(np.concatenate(part) for part in zip(*parts)))
+    picks = [(layer.it, anchor.skin(skeleton.it, layer.it)) for layer in layers]
+    return pose.Skinned.of(skeleton.it, picks)
 
 
 def resting(hold, anchors):

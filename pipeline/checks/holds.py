@@ -305,11 +305,26 @@ class Feet:
         self.sk, self.named, self.mass, self.regions = sk, named, masses.segments(sk), regions or Against(m)
         joints, offsets, self.under = [], [], []
         for side in self.SIDES:
-            heel, ball, foot = named["heel" + side], named["ball" + side], sk.index(f"foot{side}")
-            joints.append((heel.joint, ball.joint, foot, sk.index(f"shin{side}")))
-            offsets.append((heel.offset, ball.offset, limbs.across(sk, heel, ball)))
-            self.under += [self.regions.resting(heel)[0], self.regions.bound((foot, sk.index(f"toes{side}")))[0]]
-        self.joints, self.offsets = np.array(joints, np.int64), np.array(offsets, np.float64)
+            heel, ball = named["heel" + side], named["ball" + side]
+            foot = [sk.index(f"foot{side}"), sk.index(f"toes{side}")]
+            under, sole = [], []
+            for layer in (shown or m).layers.values():
+                for picks, own in ((under, heel.skin(sk, layer)), (sole, anchors.bound_to(layer, foot))):
+                    picks.append((layer, own))
+            self.sides[side] = {
+                "heel": heel, "ball": ball, "shin": sk.index(f"shin{side}"), "foot": foot[0],
+                "across": limbs.across(sk, heel, ball),
+                "under": pose.Skinned.of(sk, under), "sole": pose.Skinned.of(sk, sole),
+            }  # fmt: skip
+            V, joints, weights = (getattr(self.sides[side]["sole"], name) for name in ("V", "joints", "weights"))
+            reach = np.full(len(sk.names), -np.inf)
+            for k in range(joints.shape[1]):
+                own = weights[:, k] > 0
+                np.maximum.at(reach, joints[own, k], np.linalg.norm(V[own] - sk.positions[joints[own, k]], axis=1))
+            self.sides[side]["reach"] = reach
+        self.named, self.mass = named, masses.segments(sk)
+        self.layers = list((shown or m).layers.values())
+        self.resting = {}
 
     def measured(self, worlds):
         out = np.empty((len(worlds), len(self.SIDES), 10))
@@ -323,12 +338,44 @@ class Feet:
         others = tuple(sorted(name for name in entries if name not in flat))
         if not others or not balance.on_floor(entries):
             return True
-        places = tuple(j for name in others for j in self.named[name].region)
-        feet = tuple(self.sk.index(part + side) for side in sides for part in ("foot", "toes"))
-        surface = self.regions.figure.surface
-        region, _ = self.regions.region((places, feet), lambda: surface.bound(places) & ~surface.bound(feet))
-        given = self.regions.figure, region, pose.skin_matrices(self.sk, world), self.mass.centre(world), TOUCH
-        return native.compiled("judged", "rested")(*given) < balance.MARGIN
+        key = (others, tuple(sides))
+        if key not in self.resting:
+            places = [j for name in others for j in self.named[name].region]
+            feet = [self.sk.index(part + side) for side in sides for part in ("foot", "toes")]
+            picks = []
+            for layer in self.layers:
+                W, J = layer.weights.astype(np.float64), layer.joints
+                on = (W * np.isin(J, places)).sum(axis=1) > 0.5
+                own = on & ((W * np.isin(J, feet)).sum(axis=1) <= 0.5)
+                picks.append((layer, own))
+            self.resting[key] = pose.Skinned.of(self.sk, picks)
+        resting, world = self.resting[key], pose.world_matrices(self.sk, q, root)
+        matrices = pose.skin_matrices(self.sk, world)
+        P = resting.skinned(np.flatnonzero(resting.along(matrices, UP) < 2 * TOUCH), matrices)
+        support = balance.hull(P[P[:, 1] < TOUCH][:, [0, 2]])
+        return balance.inside(support, self.mass.centre(world)[[0, 2]]) < balance.MARGIN
+
+    def off_floor(self, world, side):
+        return bool((world[:, 1, 3] - self.sides[side]["reach"]).min() > TOUCH)
+
+    def measure(self, q, root, side, world=None):
+        s, sk = self.sides[side], self.sk
+        world = pose.world_matrices(sk, q, root) if world is None else world
+        matrices = pose.skin_matrices(sk, world)
+        heel, ball = (s[name].point(world) for name in ("heel", "ball"))
+        across = world[s["foot"], :3, :3] @ s["across"]
+        along = (ball - heel) * [1.0, 0.0, 1.0]
+        normal = np.cross([0.0, 1.0, 0.0], along / np.linalg.norm(along))
+        inward = world[self.pelvis, :3, 0] * (1.0 if side == "_r" else -1.0)
+        normal *= 1.0 if normal @ inward >= 0 else -1.0
+        return {
+            "heel": heel,
+            "ball": ball,
+            "low": (s["under"].lowest(matrices, UP)[1], ball[1]),
+            "roll": float(np.degrees(np.arcsin(min(1.0, abs(across[1]))))),
+            "knee": float((world[s["shin"], :3, 3] - heel) @ normal),
+            "touch": float(s["sole"].lowest(matrices, UP)[1]),
+        }
 
 
 def flat_on_floor(entries, side):
