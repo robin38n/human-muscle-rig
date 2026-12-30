@@ -24,6 +24,7 @@ NOISE = {
 DIGITS = 6
 DATA = ("catalog", "motion", "rig", "schema")
 OF_ONE_KIND = ("artifacts", "renders", "runtime")
+OF_NO_WHOLE_RUN = ("carry-groups", "closeups", "space")
 MEASURED = ("instructions", "units")
 WORTH_A_ROW, LOADED_BY_THE_FIRST = 1e10, 6e9
 DEARER, UNSTEADY = 0.15, 0.05
@@ -67,8 +68,8 @@ def tools():
 def costs(body=BODY):
     found = {}
     for name, why, held in kept.each_of(body):
-        if not why:
-            store, _, part = name.partition("/")
+        store, _, part = name.partition("/")
+        if not why and store not in OF_NO_WHOLE_RUN:
             row = found.setdefault(store if part and store in OF_ONE_KIND else name, dict.fromkeys(MEASURED, 0))
             for measure, spent in zip(MEASURED, held.get("spent") or (0, 0)):
                 row[measure] += spent

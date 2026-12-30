@@ -112,6 +112,8 @@ def test_what_two_results_share_is_in_the_cost_of_both_but_not_of_the_one_around
 
 def test_the_pictures_and_the_files_are_recorded_as_one_stage_each_and_the_checks_one_by_one(monkeypatch, tmp_path):
     monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
+    kept.result("closeups/full", lambda: _busy(1))
+    kept.each("carry-groups", lambda items: items, [1, 2])
     for count, name in enumerate(("renders/front", "renders/back", "artifacts/a.glb", "checks/a", "checks/b"), start=2):
         kept.result(name, lambda count=count: _busy(count))
     units = {name: row["units"] for name, row in record.costs().items()}
