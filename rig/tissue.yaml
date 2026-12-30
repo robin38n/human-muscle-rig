@@ -99,7 +99,8 @@ grown:
   biceps: {to: radius, within: 0.13, muscles: [biceps_brachii_long, biceps_brachii_short]}
   coracoid: {from: scapula, within: 0.06, muscles: [coracobrachialis, biceps_brachii_short]}
   triceps: {to: ulna, within: 0.06, muscles: [triceps_long, triceps_lateral, triceps_medial]}
-  scapula: {from: scapula, within: 0.06, muscles: [infraspinatus, teres_minor, teres_major, subscapularis]}
+  scapula: {from: scapula, within: 0.06, muscles: [infraspinatus, teres_minor, teres_major]}
+  subscapularis: {from: scapula, within: 0.06, muscles: [subscapularis, teres_major]}
   latissimus: {to: humerus, within: 0.03, muscles: [latissimus_dorsi, teres_major]}
   gastrocnemius: {muscles: [gastrocnemius_medial, gastrocnemius_lateral]}
   hamstrings: {from: hip_bone, within: 0.075, muscles: [biceps_femoris_long, semitendinosus]}

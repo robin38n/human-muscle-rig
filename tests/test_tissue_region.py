@@ -162,6 +162,20 @@ def test_only_the_fibres_that_come_from_the_bone_that_turns_wake(bar, monkeypatc
     assert np.allclose(turned, 90 * turns)
 
 
+def test_only_the_shared_sheet_joins_the_two_sides_of_the_scapula():
+    names = ["infraspinatus", "teres_minor", "teres_major", "subscapularis"]
+    sides = {name: box([0.0, 0.0, 0.0], [0.01, 0.1, 0.01], (1, 10, 1)) for name in names}
+    ends = {name: {"from": {"scapula": [0]}} for name in names}
+    joined = region._grown(types.SimpleNamespace(soft=sides), names, ends)
+    for one in names[:3]:
+        for other in names[:3]:
+            if one != other:
+                assert (one, other) in joined
+    for name in names[:3]:
+        for pair in ((name, "subscapularis"), ("subscapularis", name)):
+            assert (pair in joined) == (name == "teres_major")
+
+
 def test_muscles_of_one_tendon_are_one_near_their_origin_and_slide_further_down(monkeypatch):
     sides = {name: box([x, 0.0, 0.0], [x + 0.01, 0.1, 0.01], (1, 20, 1)) for name, x in (("a", 0.0), ("b", 0.0103))}
     group = {"from": "humerus", "within": 0.03, "muscles": ["a", "b", "elsewhere"]}
