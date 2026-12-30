@@ -68,6 +68,11 @@ def unpinned(V, F, apart=0.0002):
         edges, which, count = np.unique(np.sort(E, axis=1), axis=0, return_inverse=True, return_counts=True)
         if (count <= 2).all():
             break
+        beside = count[which.reshape(-1, 3)]
+        loose = (beside != 2).all(axis=1) & (beside == 1).any(axis=1) & (beside > 2).any(axis=1)
+        if loose.any():
+            F = F[~loose]
+            continue
         V, F, which = list(V), F.copy(), which.reshape(-1, 3)
         more, changed = [], np.zeros(len(F), bool)
         for e in np.flatnonzero(count > 2):

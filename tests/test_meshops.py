@@ -24,6 +24,17 @@ def test_two_bodies_pinched_together_along_an_edge_are_parted():
     assert meshops.volume(W, G) == pytest.approx(2, abs=0.001)
 
 
+def test_a_loose_face_on_a_closed_mesh_goes_and_the_mesh_stays_as_it_was():
+    V, F = sphere(radius=0.1)
+    a, b, c = F[0]
+    d = next(p for face in F[1:] if {a, b} <= set(face) for p in face if p not in (a, b))
+    W, G = closed.unpinned(V, np.concatenate([F, [[a, c, d]]]))
+    assert np.array_equal(W, V) and np.array_equal(G, F)
+    around_a_hole, flap = F[1:], [*F[1][:2], len(V)]
+    G = closed.unpinned(np.concatenate([V, [[0, 0.2, 0]]]), np.concatenate([around_a_hole, [flap]]))[1]
+    assert np.array_equal(G, around_a_hole)
+
+
 def test_weld_merges_duplicate_vertices():
     V, F = box((0, 0, 0), (1, 1, 1))
     soup_V = V[F].reshape(-1, 3)

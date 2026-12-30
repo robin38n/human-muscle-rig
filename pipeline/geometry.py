@@ -318,7 +318,10 @@ def _meshed(item):
         return [(p.key or s.id, *bone_mesh(s, p)) for p in s.parts]
     folder, grid, index, solid, box = voxels
     body = Body(grid, dist=None, inside=None, index=index, solid=solid, **_attached(folder))
-    return [(s.id, *_surface(s, *_field(body, s, box)))]
+    V, F = _surface(s, *_field(body, s, box))
+    if meshops.edge_stats(F) != (0, 0):
+        raise RuntimeError(f"{s.id} is not a closed surface: open and pinched edges {meshops.edge_stats(F)}")
+    return [(s.id, V, F)]
 
 
 def bone_mesh(s, part):
