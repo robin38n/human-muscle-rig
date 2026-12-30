@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef __FP_FAST_FMA
+#ifdef __aarch64__
 #define ADDED_AS_SCIPY_ROUNDS(sum, a, b) fma(a, b, sum)
 #else
 #define ADDED_AS_SCIPY_ROUNDS(sum, a, b) ((sum) + (a) * (b))
