@@ -763,7 +763,8 @@ def carried(data, before=True, log=print):
     all_groups = [*groups, *[([], [c]) for c in flat["clips"] if c not in grouped_clips]]
     items = [_group(names, played, data, flat) for names, played in all_groups]
     poses, changes, clips, fails = {}, {}, {}, {}
-    for found in kept.each("carry-groups", partial(_work, data, flat, before, skeleton), items, size, before):
+    store = "carry-groups" if before else "carry-examples"
+    for found in kept.each(store, partial(_work, data, flat, before, skeleton), items, size, before):
         poses.update(found["poses"])
         clips.update(found["clips"])
         changes.update(found["changes"])
@@ -776,7 +777,7 @@ def carried(data, before=True, log=print):
     if changes:
         most = max(changes, key=lambda name: abs(changes[name][0]))
         middle, (degrees, joint, rotation) = np.median([abs(v) for v, *_ in changes.values()]), changes[most]
-        reused = len(all_groups) - kept.ran("carry-groups")
+        reused = len(all_groups) - kept.ran(store)
         log(
             f"{len(poses)} poses and {len(data['clips'])} clips on the {skeleton.body} body; the most an angle changes "
             f"is {middle:.1f} degrees in the middle pose, {abs(degrees):.1f} in {most} ({joint}.{rotation})"
