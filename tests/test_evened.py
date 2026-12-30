@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 from scipy import ndimage
+from scipy.spatial import cKDTree
 
 from pipeline import blender_ops, closed, evened, meshops, native, parallel, voxel
 from pipeline.lattice import SURFACE_OFFSET, H
@@ -160,7 +161,28 @@ def test_points_that_are_held_stay():
         np.broadcast_to((np.abs(X - 0.04) < 0.02) & (np.abs(Y - 0.035) < 0.02) & (np.abs(Z - 0.015) < 0.006), SHAPE)
     )
     V, F = _mesh(field)
-    V = V + 0.0015 * np.sin(1e4 * V)
+    V = V + 0.0015 * np.sin(1e4 * V @ [[1.0, 0.7, 0.2], [0.4, 1.0, 0.9], [0.8, 0.3, 1.0]])
     held = V[:, 0] > 0.04
     P, _ = evened.settled(V, F, evened.Surface(field, GRID, SURFACE_OFFSET), held)
-    assert np.array_equal(P[held], V[held]) and not np.array_equal(P, V)
+    away = cKDTree(P).query(V)[0]
+    assert (away[held] == 0).all() and (away[~held] > 0).any()
+
+
+def test_points_close_beside_another_are_merged_and_the_mesh_stays_closed():
+    solid = np.broadcast_to(
+        (X - 0.044) ** 2 / 0.036**2 + (Y - 0.037) ** 2 / 0.025**2 + (Z - 0.015) ** 2 / 0.01**2 < 1, SHAPE
+    )
+    field = _field(solid)
+    surface = evened.Surface(field, GRID, SURFACE_OFFSET)
+    V, F = blender_ops.decimate(*_mesh(field), 200)
+    some = F[::20]
+    close = V[some[:, 0]] + 0.0004 * (V[some].mean(axis=1) - V[some[:, 0]]) / 0.005
+    new = len(V) + np.arange(len(some))
+    a, b, c = some.T
+    more = [np.stack(t, axis=1) for t in ((a, b, new), (b, c, new), (c, a, new))]
+    W, G = np.concatenate([V, close]), np.concatenate([np.delete(F, np.s_[::20], axis=0), *more])
+    P, K = evened.settled(W, G, surface, np.zeros(len(W), bool))
+    before, after = (cKDTree(v).query(v, 2)[0][:, 1].min() for v in (W, P))
+    assert before < 0.001 < 0.002 < after
+    assert meshops.edge_stats(K) == (0, 0)
+    assert meshops.volume(P, K) == pytest.approx(meshops.volume(V, F), rel=0.02)

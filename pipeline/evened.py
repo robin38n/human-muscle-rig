@@ -15,6 +15,7 @@ GAIN = 1e-6
 THIN = 0.0012
 SLIVER = 20e-6
 OVER = 100e-6
+LOW, SHORT = 0.0006, 0.002
 REACH = 0.002, 0.004, 0.006
 ROUND = 8
 TURNS = 4
@@ -248,10 +249,47 @@ def _set_right(V, F, surface, cost, held):
     return V, better.any()
 
 
+def _joined(V, F, surface, held):
+    V, F = V.copy(), F.copy()
+    while True:
+        edges, which = meshops.edges_of(F)
+        long = np.linalg.norm(V[edges[:, 0]] - V[edges[:, 1]], axis=1)
+        low = 2 * meshops.face_areas(V, F) < LOW * long[which].max(axis=1)
+        some = np.unique(which[low, long[which[low]].argmin(axis=1)])
+        some = some[long[some] < SHORT]
+        corner = np.argsort(F.ravel(), kind="stable")
+        count = np.bincount(F.ravel(), minlength=len(V))
+        start = np.cumsum(count) - count
+        busy, gone = np.zeros(len(V), bool), np.zeros(len(F), bool)
+        for e in some[np.argsort(long[some], kind="stable")]:
+            a, b = edges[e]
+            if held[a] and held[b]:
+                continue
+            of_a, of_b = (corner[start[i] : start[i] + count[i]] // 3 for i in (a, b))
+            both, ring = np.intersect1d(of_a, of_b), np.union1d(of_a, of_b)
+            if busy[F[ring]].any() or len(np.intersect1d(F[of_a], F[of_b])) != 2 + len(both):
+                continue
+            place = V[a] if held[a] else V[b] if held[b] else surface.onto((V[a] + V[b])[None] / 2)[0]
+            left = np.setdiff1d(ring, both)
+            faces = np.where(F[left] == b, a, F[left])
+            if len(np.unique(np.sort(faces, axis=1), axis=0)) < len(faces):
+                continue
+            corners = np.where((faces == a)[:, :, None], place, V[faces])
+            if surface.misfit(corners).sum() > surface.misfit(V[F[ring]]).sum():
+                continue
+            busy[F[ring]] = gone[both] = True
+            V[a], held[a] = place, held[a] or held[b]
+            F[left] = faces
+        if not gone.any():
+            return meshops.compact(V, F)
+        F = F[~gone]
+
+
 def settled(V, F, surface, held):
     for _ in range(TURNS):
         F, cost = _turned(V, F, surface, surface.misfit(V[F]))
         V, more = _set_right(V, F, surface, cost, held)
         if not more:
-            return V, F
+            break
+    V, F = _joined(V, F, surface, held.copy())
     return V, _turned(V, F, surface, surface.misfit(V[F]))[0]
