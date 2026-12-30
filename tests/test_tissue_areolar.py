@@ -299,6 +299,42 @@ def test_motion_is_measured_after_the_neighbouring_pulls_have_been_refreshed(pai
     assert not report.settled and report.residual <= equilibrium.FORCE and report.move > equilibrium.MOVE
 
 
+@pytest.mark.parametrize("balanced", [True, False])
+def test_a_large_step_after_a_small_force_mixes_the_pulls_but_tests_the_full_load_again(pair, monkeypatch, balanced):
+    system, layer = pair
+    system.begin()
+    T = moved((0, 0, 0), (0, 0, 0))(1.0)
+    refresh, mix = system._refreshed_residual, layer.mixed
+    events = []
+
+    def update(*args):
+        events.append("look")
+        return refresh(*args)
+
+    def damp(new, old, share):
+        assert share == 0.5 and new is layer.pulls and old is not new
+        events.append("mix")
+        return mix(new, old, share)
+
+    def solve(rhs):
+        step = np.zeros_like(rhs)
+        if events and events[-1] == "look" and (not balanced or events.count("look") < 3):
+            step[system.free, 2] = 2 * system.length * equilibrium.MOVE
+        return step
+
+    def take(x, P, state, residual, asked):
+        events.append("step")
+        return (x, P, state), 1.0
+
+    monkeypatch.setattr(system, "_refreshed_residual", update)
+    monkeypatch.setattr(layer, "mixed", damp)
+    monkeypatch.setattr(system, "_solved", solve)
+    monkeypatch.setattr(system, "_stepped", take)
+    _, report = system.settle(system.X, T, most=7)
+    assert events == ["look", "step", "look", "mix", "step", "look"] + ([] if balanced else ["mix"])
+    assert report.settled == balanced
+
+
 def crease():
     P = np.array([[0, 0, -10], [0, 0, 10], [10, 0, 0], [0, 10, 0], [2, 2, 0]]) * 0.001
     F = np.array([[0, 1, 2], [1, 0, 3]], np.int64)

@@ -748,6 +748,7 @@ class System:
     def _come(self, x, T, at, most, force, move, load=None, joint=None):
         begin, P = time.perf_counter(), self.points(x, T)
         last, idle, share, fresh = np.inf, 0, 1.0, False
+        prior, mixed = None, False
         previous = None
         for n in range(most):
             if n and joint is not None:
@@ -764,11 +765,12 @@ class System:
             self._stiffened(state, x, P, residual <= NEAR or move is not None and n >= SOON)
             asked = self._solved(-state.gradient)
             last = float(np.abs(asked).max()) / self.length
-            if residual <= force and move is not None and last <= move:
+            if residual <= force and move is not None and last <= move and not mixed:
                 if self.areolar is not None and not fresh:
                     P = self.points(x, T)
                     if joint is not None:
                         self.out = joint.at(P)
+                    prior = self.areolar.pulls if share < 1 else None
                     fresh = self._refreshed_residual(x, P, force, share) is not None
                     share = 0.5
                     continue
@@ -777,7 +779,11 @@ class System:
                 fresh = False
                 x, P = down
                 continue
-            fresh = False
+            if fresh and prior is not None and last > move:
+                self.areolar.pulls = self.areolar.mixed(self.areolar.pulls, prior, share)
+                fresh, mixed = False, True
+                continue
+            fresh, mixed = False, False
             reverse = previous is not None and _returning(x - previous, asked)
             previous = x if move is not None and self.areolar is not None else None
             if reverse:

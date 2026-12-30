@@ -116,6 +116,8 @@ Set on 2026-12-28, before anything was fitted, and not to be moved to pass. For 
 
 After the last update of the pulls between muscles, the solver rebuilds the stiffness and checks the force and the next Newton step together. The judge repeats both checks from the stored nodes and fibre shortening. A low force alone can hide a large move when the tissue gives easily. In a trial at 120 degrees of elbow flexion in the male arm the old stop left a step of 1.68 mm. Settling again with both checks reduced this to 0.0052 mm. These figures describe a solver check before fitting.
 
+If updating the pulls repeatedly leaves too large a step despite a small residual, the solver takes a step under the mean of the old and new pulls. It then finds the neighbours again. Only the full, freshly determined pulls can establish balance. In a trial at 135 degrees at the female elbow a change of the neighbour facing the thumb extensors kept the step above the limit for 200 iterations. Starting from those nodes the mean took 14 more iterations to reach balance.
+
 The poses stand with their `regions` in `rig/tissue.yaml`: those of the two pilots, those that weights and shapes may be fitted to, and some kept back until the last check, with six whole movements.
 
 ## State
