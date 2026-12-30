@@ -1,4 +1,5 @@
 import numpy as np
+import scipy
 from scipy import ndimage
 from scipy.spatial import ConvexHull
 
@@ -68,28 +69,69 @@ def _largest(region, keep=0.05):
     return np.isin(labels, 1 + np.flatnonzero(size >= keep * size.max()))
 
 
+def _taut(back):
+    whole = np.concatenate([back, back[::-1]])
+    whole = ndimage.grey_closing(whole, 2 * round(FURROW / H) + 1, mode="nearest")
+    level = ndimage.grey_opening(whole, 2 * round(LEVEL / H) + 1, mode="nearest")
+    whole = level + np.minimum(whole - level, PROUD / H)
+    return ndimage.gaussian_filter(whole, EVEN / H, mode="nearest")[: len(back)]
+
+
+def _hindmost(mask, none):
+    return np.where(mask.any(axis=2), -np.argmax(mask, axis=2), -none).astype(float)
+
+
 def thoracolumbar_fascia(body, s):
     crest, low = _top(body, "hip_bone"), _bottom(body, "sacrum") + 0.035
-    x, y = body.coords(0), body.coords(1)
-    upper = body.raw[s.id] & (x > -body.edge[s.id].reshape(1, -1, 1)) & (y > crest - 0.045)
-    lies = upper.any(axis=2, keepdims=True) | ((x > -KITE[-1]) & (y > low) & (y < crest))
-    lo, hi = (np.array(ends) for ends in zip(*(_extent(lies, axis) for axis in range(2))))
-    lo, hi = np.maximum(lo - ROOM, 0), np.minimum(hi + 1 + ROOM, lies.shape[:2])
-    upper = upper[lo[0] : hi[0], lo[1] : hi[1]]
+    y = body.grid.centers(1)
+    border = scipy.interpolate.PchipInterpolator([low, *(crest + np.array(HEIGHTS))], WIDTHS)(
+        np.clip(y, low, crest + HEIGHTS[-1])
+    )
+    border = np.where(y > crest + HEIGHTS[-1], np.maximum(border, body.edge[s.id]), border)
+    within = (body.coords(0) > -border.reshape(1, -1, 1))[:, :, 0] & (y > low)
+    upper = (
+        body.raw[s.id]
+        & within[:, :, None]
+        & (body.coords(0) > -body.edge[s.id].reshape(1, -1, 1))
+        & (body.coords(1) > crest - 0.045)
+    )
+    lies = upper.any(axis=2) | (within & (y < crest))
+    lo, hi = (np.array(ends) for ends in zip(*(_extent(lies[:, :, None], axis) for axis in range(2))))
+    lo, hi = np.maximum(lo - ROOM, 0), np.minimum(hi + 1 + ROOM, lies.shape)
+    block = tuple(slice(a, b) for a, b in zip(lo, hi))
+    upper, within, y = upper[block], within[block], y[block[1]]
     body = body.window([*lo, 0], [*hi, body.label.shape[2]])
-    x, y = body.coords(0), body.coords(1)
-    under = body.mask("lumbar_vertebrae", "sacrum", "hip_bone", *BACK)
-    free = ~np.logical_or.accumulate(under, axis=2)
-    kite = np.interp(y, [low, crest - 0.05, crest - 0.012], KITE)
-    lower = free & (_distance(under, 0.005) <= 0.005) & (x > -kite) & (y > low) & (y < crest)
-    region = voxel.opened(ndimage.binary_closing(upper | lower, voxel.ball(2)), voxel.ball(1.5)) | upper
-    sheet = _largest(region)
+    deep = body.label.shape[2]
+    upper |= ndimage.binary_closing(np.concatenate([upper, upper[::-1]]), voxel.ball(3))[: len(upper)]
+    own = _hindmost(upper, deep)
+    new = _taut(np.maximum(_hindmost(body.label > 0, deep), own))
+    new = np.maximum(
+        new, ndimage.gaussian_filter(ndimage.maximum_filter(_hindmost(body.part > 0, deep), 5) + SKIN / H, 1)
+    )
+    share = np.clip((crest + BLEND[1] - y) / (BLEND[1] - BLEND[0]), 0, 1)
+    share = share * share * (3 - 2 * share)
+    k = np.arange(deep)
+    back = np.round(-np.where(own > -deep, share * new + (1 - share) * own, new))[:, :, None]
+    lower = (
+        (within & (y < crest + BLEND[1]))[:, :, None]
+        & (share[:, None] > 0)
+        & (k >= back)
+        & (k < back + round(THICK / H))
+    )
+    muscles = body.mask(*BACK)
+    past = muscles & lower.any(axis=2, keepdims=True) & (k < back)
+    body.label[past], body.dist[past] = 0, np.inf
+    sheet = _largest(lower | (upper & (k >= np.where(share[:, None] > 0, back, 0))))
     behind = np.logical_or.accumulate(sheet[:, :, ::-1], axis=2)[:, :, ::-1]
     return body.claim(s.id, sheet | (behind & body.mask(*BACK)), over=BACK)
 
 
-KITE = 0.012, 0.050, 0.090
-ROOM = 8
+HEIGHTS = -0.080, -0.045, -0.010, 0.020
+WIDTHS = 0.012, 0.040, 0.062, 0.072, 0.072
+BLEND = -0.010, 0.025
+FURROW, LEVEL, PROUD, EVEN = 0.025, 0.045, 0.002, 0.004
+THICK, SKIN = 0.004, 0.003
+ROOM = 24
 BACK = (
     "erector_spinae",
     "deep_spinal_muscles",
