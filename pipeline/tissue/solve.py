@@ -318,6 +318,10 @@ class _Work:
                 file = self.folder / f"{named(place)}.pkl"
                 key = _key(self.stamp, self.own, place, self.done[source])
                 held = pickle.loads(file.read_bytes()) if file.exists() else None
+                if held and held.source != source:
+                    prior = self.folder / "first" / file.name
+                    if prior.exists():
+                        held = pickle.loads(prior.read_bytes())
                 if held and held.source == source and held.key == _result_key(key, held.given):
                     self.noted(place, held)
                     self.log(f"  {self.name} {named(place)}: kept, {'at rest' if held.reached else held.report.why}")
@@ -335,7 +339,12 @@ class _Work:
         return sum(place == p for p, _ in self.barred)
 
     def came(self, place, source, found, told):
-        _save(self.folder / f"{named(place)}.pkl", found)
+        path = self.folder / f"{named(place)}.pkl"
+        if place in self.missed:
+            first = self.folder / "first"
+            first.mkdir(exist_ok=True)
+            _save(first / path.name, self.missed[place])
+        _save(path, found)
         self.noted(place, found)
         self.log(f"  {self.name} {named(place)} from {named(source)}: {_told(found)}; {told}")
 

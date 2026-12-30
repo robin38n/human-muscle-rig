@@ -157,6 +157,25 @@ def test_what_failed_is_tried_another_way_only_once_the_rest_is_done(tmp_path, m
     assert own.next() is None and own.share() == 1.0
 
 
+@pytest.mark.parametrize("settled", [True, False])
+def test_a_restart_can_replay_both_attempts_without_repeating_the_first_failure(tmp_path, monkeypatch, settled):
+    a, b = at(30, 0), at(60, 0)
+    work = _work(tmp_path, monkeypatch, [a, b], REST)
+    for goal, source, ok in ((a, REST, False), (b, REST, True), (a, b, settled)):
+        assert work.next()[:2] == (goal, source)
+        report = solve.equilibrium.Report(1, ok, "" if ok else "stopped")
+        result = solve.Place(*goal, None, None, report, source=source)
+        work.came(goal, source, result, "")
+    assert work.next() is None
+    replay = _work(tmp_path, monkeypatch, [a, b], REST)
+    assert replay.next() is None
+    assert replay.barred == work.barred and replay.done.keys() == work.done.keys()
+    assert replay.places()[a].source == b
+    stale = _work(tmp_path, monkeypatch, [a, b], REST)
+    monkeypatch.setattr(solve, "_key", lambda *_: "changed")
+    assert stale.next()[:2] == (a, REST)
+
+
 def test_a_failure_on_one_way_is_not_taken_for_that_on_another(tmp_path, monkeypatch):
     goal, slack = at(-8, 0, load=0.5), ((0.0, 0.0), 0.0)
     own = _work(tmp_path, monkeypatch, [goal], REST, slack)
