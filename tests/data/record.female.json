@@ -8,7 +8,7 @@
    "units": 0
   },
   "build": {
-   "instructions": 76200000000.0,
+   "instructions": 86400000000.0,
    "reads": [
     "catalog/groups.yaml",
     "catalog/patches.yaml",
@@ -17,6 +17,7 @@
     "rig/balance.yaml",
     "rig/bodies/female.yaml",
     "rig/effort.yaml",
+    "rig/fibres.yaml",
     "rig/finishes.yaml",
     "rig/limits.yaml",
     "rig/motion/clips.yaml",
@@ -34,6 +35,7 @@
     "rig/motion/squat.yaml",
     "rig/muscles.yaml",
     "rig/shots.yaml",
+    "rig/tissue.yaml",
     "rig/usage.yaml",
     "rig/work.yaml",
     "schema/metadata.schema.json",
