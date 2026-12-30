@@ -102,7 +102,7 @@ class Region:
             (V, _), (W, G), M = bones[one], bones[other], np.linalg.solve(T[b], T[a])
             at = V @ M[:3, :3].T + M[:3, 3]
             at = at[((at >= W.min(0)) & (at <= W.max(0))).all(1)]
-            if len(at) and (measure.winding(at, W, G) > 0.5).any() and anatomy.away(V, W, G).min() > JOINED:
+            if len(at) and anatomy.inside(at, W, G).any() and anatomy.away(V, W, G).min() > JOINED:
                 out.append((one, other))
         return out
 
@@ -135,7 +135,7 @@ class Region:
         far, place = anatomy.nearest(at, W, G, reach)
         outward = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
         inside = ((at >= low) & (at <= high)).all(1)
-        inside[inside] = measure.winding(at[inside], W, G) > 0.5
+        inside[inside] = anatomy.inside(at[inside], W, G)
         across = np.einsum("ni,ni->n", outward, np.where(np.isfinite(place), place, at) - at)
         return s.first_face[len(s.softs) + a] + near, far, across, np.linalg.norm(outward, axis=1), inside
 
@@ -307,7 +307,7 @@ def _squeezed(half, box, bones, alike, placed, crowded=()):
         some = np.flatnonzero(((P > V.min(0) - ROUND) & (P < V.max(0) + ROUND)).all(1))
         if len(some):
             d = anatomy.away(P[some], *half.bones[name])
-            d[measure.winding(P[some], *half.bones[name]) > 0.5] *= -1.0
+            d[anatomy.inside(P[some], *half.bones[name])] *= -1.0
             nearer = d < far[some]
             far[some[nearer]], own[some[nearer]] = d[nearer], b
     out = np.zeros(len(box.filled))
@@ -346,7 +346,7 @@ def _nearest_bone(half, points, own, others, placed, deep=False, wide=0.0):
             close = np.flatnonzero(((at > low) & (at < high)).all(1))
             if len(close):
                 far = anatomy.away(at[close], W, F)
-                far[measure.winding(at[close], W, F) > 0.5] *= -1.0 if deep else 0.0
+                far[anatomy.inside(at[close], W, F)] *= -1.0 if deep else 0.0
                 out[close] = np.minimum(out[close], far)
     return out
 

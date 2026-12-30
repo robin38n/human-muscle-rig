@@ -102,7 +102,7 @@ static double off(const struct bounds *box, const double *point) {
     return d;
 }
 
-static void covered(const double *p, const int64_t *faces, const int64_t *order, int64_t n, struct bounds *boxes) {
+void covered(const double *p, const int64_t *faces, const int64_t *order, int64_t n, struct bounds *boxes) {
     for (int64_t j = 0; j < n; j++) {
         const int64_t *f = faces + 3 * order[j];
         const double *a = p + 3 * f[0], *b = p + 3 * f[1], *c = p + 3 * f[2];
@@ -207,5 +207,65 @@ void between(const double *p, const int64_t *faces, const int64_t *next, const i
             if (far <= 0) continue;
             share[3*i+j] = fmin(across, fmin(far, fmin(margin[a], margin[b]))) / margin[j];
         }
+    }
+}
+
+static double turn(const double *p, const int64_t *faces, const int64_t *order, int64_t n, const struct bounds *boxes,
+                   const double *x, double eps) {
+    double sum = 0;
+    int64_t stack[64], top = 1;
+    stack[0] = 1;
+    while (top > 0) {
+        const int64_t node = stack[--top];
+        const struct bounds *box = boxes + node;
+        if (x[0] < box->lo[0]-eps || x[0] > box->hi[0]+eps || x[1] < box->lo[1]-eps || x[1] > box->hi[1]+eps ||
+            x[2] > box->hi[2]+eps) continue;
+        if (node < n) {
+            stack[top++] = 2*node;
+            stack[top++] = 2*node+1;
+            continue;
+        }
+        const int64_t *f = faces + 3*order[node-n];
+        double a[3], b[3], c[3];
+        difference(p + 3*f[0],x,a);
+        difference(p + 3*f[1],x,b);
+        difference(p + 3*f[2],x,c);
+        const double u = b[0]*c[1] - b[1]*c[0], v = c[0]*a[1] - c[1]*a[0], w = a[0]*b[1] - a[1]*b[0];
+        const double band = eps*((box->hi[0]-box->lo[0]) + (box->hi[1]-box->lo[1]) + eps);
+        if ((u < -band || v < -band || w < -band) && (u > band || v > band || w > band)) continue;
+        if (fabs(u) <= band || fabs(v) <= band || fabs(w) <= band) return NAN;
+        const double above = u*a[2] + v*b[2] + w*c[2];
+        if (fabs(above) <= eps*fabs(u+v+w) + band*(fabs(a[2])+fabs(b[2])+fabs(c[2]))) return NAN;
+        if ((above > 0) == (u > 0)) sum += u > 0 ? 1 : -1;
+    }
+    return sum;
+}
+
+static double back(const double x[3]) {
+    const double r = x[0]*x[0] + x[1]*x[1], length = sqrt(r + x[2]*x[2]);
+    return x[2] > 0 ? r/(length + x[2]) : length - x[2];
+}
+
+void turns(const double *p, const int64_t *faces, const int64_t *order, int64_t n, const struct bounds *boxes,
+           const int64_t *edges, int64_t count, const double *points, int64_t size, double *out) {
+    double span = 1.0;
+    for (int k = 0; k < 3; k++)
+        span = fmax(span, fmax(fabs(boxes[1].lo[k]), fabs(boxes[1].hi[k])));
+    const double eps = 64 * DBL_EPSILON * span;
+    for (int64_t i = 0; i < size; i++) {
+        const double *x = points + 3*i;
+        double hits = turn(p,faces,order,n,boxes,x,eps), rim = 0;
+        for (int64_t j = 0; j < count; j++) {
+            double a[3], b[3];
+            difference(p + 3*edges[2*j],x,a);
+            difference(p + 3*edges[2*j+1],x,b);
+            const double area = a[1]*b[0] - a[0]*b[1], base = back(a)*back(b) + a[0]*b[0] + a[1]*b[1];
+            if (fabs(area) <= eps*(fabs(a[0])+fabs(a[1])+fabs(b[0])+fabs(b[1])) && base <= 0) {
+                hits = NAN;
+                break;
+            }
+            rim += atan2(area,base);
+        }
+        out[i] = hits + rim / 6.283185307179586;
     }
 }

@@ -6,6 +6,7 @@ from scipy.spatial import cKDTree
 
 from .. import catalog, lattice, meshops, rig, stretch, tables
 from ..paths import RIG
+from . import measure
 
 TABLE = RIG / "tissue.yaml"
 SAMPLING = 0.001
@@ -97,6 +98,20 @@ class _Same:
 
     def __eq__(self, other):
         return self.it is other.it
+
+
+@functools.cache
+def _rims(V, F):
+    return measure.Enclosure(V.it, F.it)
+
+
+def inside(points, V, F):
+    return _rims(_Same(V), _Same(F)).inside(points)
+
+
+def release():
+    _tree.cache_clear()
+    _rims.cache_clear()
 
 
 def away(P, V, F):

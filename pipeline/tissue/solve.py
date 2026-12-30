@@ -163,7 +163,7 @@ def _read_region(path):
 def _region(path):
     if _open.get("path") != path:
         _open.clear()
-        anatomy._tree.cache_clear()
+        anatomy.release()
         _open.update(path=path, region=_read_region(path))
         for box in _open["region"].cages.values():
             box.member = None
@@ -364,7 +364,7 @@ def run(
         work = _Work(name, sets, load, side, folder, log)
         if not keep_regions and all(place[1] != "passive" for place in work.wanted):
             work.own = work.own.motion
-            anatomy._tree.cache_clear()
+            anatomy.release()
         works.append(work)
     workers = workers or parallel.jobs()
     given = {"PIPELINE_JOBS": str(threads), "OPENBLAS_NUM_THREADS": str(threads)}

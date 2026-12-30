@@ -349,3 +349,34 @@ def test_a_wall_is_open_where_a_bone_that_moves_against_it_comes_by():
     assert 0.04 < top.min() < 0.06 and top.max() == 0.2 and set(np.unique(G)) == set(range(len(W)))
     assert (W[:, 2] == 0).sum() == (V[:, 2] == 0).sum()
     assert len(of(placed, 0.004)[1]) == len(of(dict(placed, comes=np.array([still, still])), 0.01)[1]) == len(F)
+
+
+@pytest.mark.parametrize("open_sheet", [False, True])
+def test_oriented_rays_and_the_open_boundary_agree_with_solid_angles(open_sheet, monkeypatch):
+    from pipeline.tissue import measure
+
+    V, F = box([-1, -2, -3], [1, 2, 3], (2, 3, 4))
+    if open_sheet:
+        F = F[::2]
+    rng = np.random.default_rng(728)
+    points = np.concatenate([V, V[F].mean(1), rng.uniform([-2, -3, -4], [2, 3, 4], (400, 3))])
+    for faces in (F, F[:, ::-1], np.tile(F, (2, 1))):
+        expected = measure.winding(points, V, faces) > 0.5
+        assert np.array_equal(anatomy.inside(points, V, faces), expected)
+    empty = measure.Enclosure(V, F[:0])
+    assert not empty.inside(points).any()
+    assert not len(empty.inside(points[:0]))
+    monkeypatch.setattr(measure, "_rays", lambda: None)
+    assert np.array_equal(measure.Enclosure(V, F).inside(points), measure.winding(points, V, F) > 0.5)
+
+
+def test_open_surfaces_keep_the_direction_and_multiplicity_of_their_boundary():
+    from pipeline.tissue import measure
+
+    rng = np.random.default_rng(7792)
+    for count in (1, 8, 24):
+        V = rng.normal(size=(20, 3)) * 0.02 + [0.2, 1.0, -0.5]
+        F = np.array([rng.choice(len(V), 3, replace=False) for _ in range(count)])
+        points = V.mean(0) + rng.normal(size=(200, 3)) * 0.01
+        for faces in (F, np.concatenate([F, F[:, ::-1], F])):
+            assert np.array_equal(anatomy.inside(points, V, faces), measure.winding(points, V, faces) > 0.5)

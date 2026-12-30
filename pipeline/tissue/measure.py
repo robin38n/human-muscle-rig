@@ -1,7 +1,9 @@
+import functools
+
 import numpy as np
 from scipy import sparse
 
-from .. import parallel
+from .. import meshops, native, parallel
 from . import cells, touch
 
 PLANE = 1e-9
@@ -95,6 +97,44 @@ def between(on, found):
     pairs = np.sort(np.stack([on.body[on.edges[found[:, 0], 0]], on.body[on.faces[found[:, 1], 0]]], 1), axis=1)
     kinds, count = np.unique(pairs, axis=0, return_counts=True)
     return {(int(a), int(b)): int(n) for (a, b), n in zip(kinds, count)}
+
+
+@functools.cache
+def _rays():
+    points, ids, n = native.REALS, native.WHOLES, native.WHOLE
+    take = points, ids, ids, n, points
+    prepare = native.compiled("projection", "covered", *take)
+    reach = native.compiled("projection", "turns", *take, ids, n, points, n, points)
+    return (prepare, reach) if prepare is not None and reach is not None else None
+
+
+class Enclosure:
+    def __init__(self, V, F):
+        self.V, self.F = V, F
+        self.rays, self.order = None, None
+        if not len(F) or (rays := _rays()) is None:
+            return
+        self.V, self.F = V, F = np.ascontiguousarray(V, np.float64), np.ascontiguousarray(F, np.int64)
+        edges, at = meshops.edges_of(F)
+        net = np.bincount(at.ravel(), weights=np.sign(np.roll(F, -1, axis=1) - F).ravel()).astype(np.int64)
+        rim = np.repeat(np.where((net < 0)[:, None], edges[:, ::-1], edges), abs(net), axis=0)
+        self.order = native.beside(V[F].mean(1))
+        boxes = np.empty((2 * len(F), 6))
+        rays[0](V, F, self.order, len(F), boxes)
+        self.rays, self.body = rays[1], (V, F, self.order, len(F), boxes, rim, len(rim))
+
+    def inside(self, points):
+        if not len(self.F) or not len(points):
+            return np.zeros(len(points), bool)
+        if self.rays is None:
+            return winding(points, self.V, self.F) > 0.5
+        points = np.ascontiguousarray(points, np.float64)
+        turns = np.empty(len(points))
+        self.rays(*self.body, points, len(points), turns)
+        doubtful = ~np.isfinite(turns) | (np.abs(turns - 0.5) <= np.sqrt(np.finfo(float).eps) * len(self.F))
+        if doubtful.any():
+            turns[doubtful] = winding(points[doubtful], self.V, self.F)
+        return turns > 0.5
 
 
 def winding(points, V, F):
