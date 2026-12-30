@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from pipeline import carry, parallel, trace
+from pipeline import carry, cost, parallel, trace
 
 REAL = Path(trace.__file__).parent
 LOCK = """version = 1
@@ -211,6 +211,17 @@ def test_a_source_is_taken_apart_once_for_all_processes_and_again_when_it_change
     (repo / trace.KNOWN).write_text('{"pipeline/a.py": ["')
     later()
     assert trace.changed(used) == [] and source in asked
+
+
+def test_what_splitting_a_changed_source_takes_is_no_cost_of_the_stage(monkeypatch):
+    source = Path(carry.__file__).read_text(encoding="utf-8")
+    monkeypatch.setattr(trace, "_known", {})
+    monkeypatch.setattr(trace, "_found", {})
+    with cost.spending() as splitting:
+        trace.pieces(source, "pipeline/carry.py")
+    with cost.spending() as stage:
+        trace._split("pipeline/carry.py", source)
+    assert stage.spent[0] < splitting.spent[0] / 20 or sys.platform != "darwin"
 
 
 def test_a_file_of_split_sources_that_is_held_open_ends_no_work(repo, monkeypatch):

@@ -12,6 +12,8 @@ import tomllib
 from importlib.machinery import PathFinder
 from pathlib import Path
 
+from . import cost
+
 PACKAGE = Path(__file__).resolve().parent
 ROOT = PACKAGE.parent
 FORMAT = 2
@@ -204,7 +206,8 @@ def _split(file, source):
         if _known is None:
             _known = _left()
         if _known.get(file, [None])[0] != made_from:
-            found, classes, mentions = pieces(source, file)
+            with cost.spending():
+                found, classes, mentions = pieces(source, file)
             _known[file] = _found[file] = [made_from, found, sorted(classes), mentions]
         _, found, classes, mentions = _known[file]
     return found, set(classes), mentions
@@ -299,7 +302,8 @@ def _reached(code):
                 todo += [(file, piece_of(n, *_pieces(file)[:2]), False) for n in ran if n != TOP]
     out = {}
     for file, piece, _ in done:
-        out.setdefault(file, set()).add(piece)
+        if file not in ONLY_COUNT:
+            out.setdefault(file, set()).add(piece)
     return {file: {WHOLE} if WHOLE in found else found for file, found in out.items()}
 
 
