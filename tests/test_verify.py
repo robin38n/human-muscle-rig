@@ -143,25 +143,33 @@ def test_a_bend_that_turns_the_side_square_to_the_path_lengthens_it_without_a_ju
     assert np.abs(np.diff(fine)).max() < 0.01 and ratio[150] > 1.1
 
 
-def test_a_jump_is_found_where_it_happens_and_a_steep_smooth_change_is_none(monkeypatch):
+def test_a_jump_is_found_where_it_happens_and_a_steep_smooth_change_is_none():
     sk, points = bent_path()
-    rest = stretch.length(sk, points)
-    smooth = stretch.length
+    along = stretch.Paths(sk, [points])
 
-    def stepped(skeleton, path, frames, rows=...):
-        q = frames.local_q[rows]
-        degrees = np.degrees(2 * np.arctan2(q[..., 1, 0], q[..., 1, 3]))
-        return smooth(skeleton, path, frames=frames, rows=rows) + np.where(degrees > 40, 0.3 * rest, 0.0)
+    def stepped(Q):
+        degrees = np.degrees(2 * np.arctan2(Q[:, 1, 0], Q[:, 1, 3]))
+        ratio = along.lengths(Q)[:, 0] / along.rest[0] + np.where(degrees > 40, 0.3, 0.0)
+        return lambda of, rows: ratio[rows]
 
     turned = np.array([bent(d) for d in (25, 35, 45, 55)])
-    monkeypatch.setattr(stretch, "length", stepped)
-    ratio = stretch.length(sk, points, stretch.Frames(sk, turned)) / rest
-    ((way, t, size),) = jumps(sk, points, rest, turned, ratio)
+    ratio = stepped(turned)(0, np.arange(4))
+    ((way, t, size),) = lengths.leaps(stepped, turned, np.arange(3), np.zeros(3, int), ratio[:-1], ratio[1:])
     assert way == 1 and 35 + 10 * t == pytest.approx(40, abs=1e-3) and size == pytest.approx(0.3, abs=1e-3)
-    monkeypatch.setattr(stretch, "length", smooth)
     once = np.array([bent(0), bent(-150)])
-    ratio = smooth(sk, points, once) / rest
-    assert abs(ratio[1] - ratio[0]) > 0.15 and jumps(sk, points, rest, once, ratio) == []
+    ratio = along.lengths(once)[:, 0] / along.rest[0]
+    assert abs(ratio[1] - ratio[0]) > 0.15 and jumps(sk, points, along.rest[0], once, ratio) == []
+
+
+def _longer_past(degrees, monkeypatch):
+    measure = stretch.Paths._measure
+
+    def stepped(own, Q, pairs, out):
+        measure(own, Q, pairs, out)
+        longer = np.where(np.degrees(2 * np.arctan2(np.abs(Q[:, 1, 0]), Q[:, 1, 3])) > degrees, 1.3, 1.0)
+        out *= longer[pairs[:, 0]] if len(pairs) else longer[:, None]
+
+    monkeypatch.setattr(stretch.Paths, "_measure", stepped)
 
 
 def test_the_stretch_check_fails_a_jump_in_a_clip_or_a_sweep_and_a_stand_that_is_not_at_ease(tmp_path, monkeypatch):
@@ -182,14 +190,7 @@ def test_the_stretch_check_fails_a_jump_in_a_clip_or_a_sweep_and_a_stand_that_is
     assert ok and "jumps: 0 in clip frames, 0 in sweeps" in detail, detail
     ok, detail = check("{j1: {flexion: 150}}")
     assert not ok and detail.startswith("pose stand lengthens m past 1.1;")
-    smooth = stretch.length
-
-    def stepped(skeleton, path, frames, rows=...):
-        q = frames.local_q[rows]
-        degrees = np.degrees(2 * np.arctan2(np.abs(q[..., 1, 0]), q[..., 1, 3]))
-        return smooth(skeleton, path, frames=frames, rows=rows) * np.where(degrees > 100, 1.3, 1.0)
-
-    monkeypatch.setattr(stretch, "length", stepped)
+    _longer_past(100, monkeypatch)
     monkeypatch.setattr(kept, "build_of", lambda body: tmp_path / "stepped")
     ok, detail = check("{public: true}")
     assert not ok and detail.startswith("jump: m +0.")
@@ -218,14 +219,7 @@ def test_the_stretch_check_of_a_motion_file_judges_its_poses_clips_and_mirror_im
         tighter.setattr(lengths, "STRETCH_BOUNDS", (0.9, 1.05))
         ok, detail = check()
         assert not ok and detail.startswith("m in pose stand 1.") and "outside (0.9, 1.05)" in detail
-    smooth = stretch.length
-
-    def stepped(skeleton, path, frames, rows=...):
-        q = frames.local_q[rows]
-        degrees = np.degrees(2 * np.arctan2(np.abs(q[..., 1, 0]), q[..., 1, 3]))
-        return smooth(skeleton, path, frames=frames, rows=rows) * np.where(degrees > 100, 1.3, 1.0)
-
-    monkeypatch.setattr(stretch, "length", stepped)
+    _longer_past(100, monkeypatch)
     ok, detail = check()
     assert not ok and detail.startswith("jump: m +0.") and "at bend frame 20.00" in detail, detail
     assert "jumps: 1 in clip frames (" in detail

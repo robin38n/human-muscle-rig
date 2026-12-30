@@ -28,10 +28,10 @@ def mirrored(skeleton, local_q):
 
 
 def jumps(skeleton, paths, rest, Q, at, of, ra, rb):
+    along, rest = stretch.Paths(skeleton, paths), np.asarray(rest)
 
     def posed(Q):
-        frames = stretch.Frames(skeleton, Q)
-        return lambda p, rows: stretch.length(skeleton, paths[p], frames=frames, rows=rows) / rest[p]
+        return lambda of, rows: along.lengths_of(Q, rows, of) / rest[of]
 
     return leaps(posed, Q, at, of, ra, rb)
 
@@ -46,11 +46,7 @@ def leaps(posed, Q, at, of, ra, rb):
         mid = (lo[left] + hi[left]) / 2
         (begin, share), row = np.unique([at[left], mid], axis=1, return_inverse=True)
         begin = begin.astype(np.int64)
-        ratio = posed(pose.slerp(Q[begin], Q[begin + 1], share[:, None, None]))
-        rm = np.empty(len(left))
-        for p in np.unique(of[left]):
-            mine = np.flatnonzero(of[left] == p)
-            rm[mine] = ratio(p, row[mine])
+        rm = posed(pose.slerp(Q[begin], Q[begin + 1], share[:, None, None]))(of[left], row.ravel())
         first = np.abs(rm - ra[left]) >= np.abs(rb[left] - rm)
         a, b = left[first], left[~first]
         hi[a], rb[a] = mid[first], rm[first]
@@ -58,16 +54,12 @@ def leaps(posed, Q, at, of, ra, rb):
     return [(int(k), (lo[k] + hi[k]) / 2, rb[k] - ra[k]) for k in left]
 
 
-BLOCK = 512
 WAYS = 4096
 
 
 def measured(skeleton, paths, Q):
-    found, rest = [], stretch.lengths_at_rest(skeleton, paths)
-    for k in range(0, len(Q), BLOCK):
-        frames = stretch.Frames(skeleton, Q[k : k + BLOCK])
-        found.append([stretch.length(skeleton, p, frames=frames) / r for p, r in zip(paths.values(), rest)])
-    return np.concatenate([np.array(ratios).T for ratios in found])
+    along = stretch.laid(skeleton, paths)
+    return along.lengths(Q) / along.rest
 
 
 def stretch_ratios(skeleton, paths, series, log=print, store=True):
@@ -130,7 +122,7 @@ def check_stretch(m, clips, motion, log=print, paths=None, poses=None, values=No
             high = (float(ratios[n, s]), f"{ids[s]} in {name}" + (f" step {n}" if name in sweeps else ""))
     problems += [f"{where} {r:.2f} outside {STRETCH_BOUNDS}" for r, where in (low, high)
                  if not STRETCH_BOUNDS[0] <= r <= STRETCH_BOUNDS[1]]  # fmt: skip
-    jumped, rest = {"clip frame": [], "sweep": []}, stretch.lengths_at_rest(sk, paths)
+    jumped, rest = {"clip frame": [], "sweep": []}, stretch.laid(sk, paths).rest
     ways = {clip["name"]: clip["rotations"] for clip in clips} | sweeps
     names, first = list(ways), np.cumsum([0, *(len(q) for q in ways.values())])
     steep = [np.nonzero(np.abs(np.diff(R[name], axis=0)) >= JUMP) for name in names]
@@ -223,9 +215,9 @@ def check_pulling(m, clips, motion, paths=None, does=None):
 
     def posed(Q):
         lengths = of_lines(Q) / rest["work"]
-        return lambda line, rows: lengths[rows, line]
+        return lambda lines, rows: lengths[rows, lines]
 
-    rest = {"stretch": np.array(stretch.lengths_at_rest(sk, paths))}
+    rest = {"stretch": stretch.laid(sk, paths).rest}
     rest["work"] = of_lines(np.tile(pose.IDENTITY, (1, len(sk.names), 1)))[0]
     ratios = {"stretch": measured(sk, paths, Q), "work": of_lines(Q) / rest["work"]}
     together = (strands[:, None] == np.array(pull.muscles)) * pull.share[right, None]

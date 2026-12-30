@@ -6,7 +6,7 @@ from functools import partial
 
 import numpy as np
 
-from . import bake, build, kept, limits, meshops, parallel, pose, rays, stretch, tables, verify
+from . import bake, build, kept, limits, meshops, parallel, pose, stretch, tables, verify
 from .checks import body
 from .paths import BUILD, RIG
 
@@ -137,9 +137,10 @@ class Judge:
     def __init__(self, rigged, light, paths):
         sk = rigged.skeleton
         self.skeleton, self.motion = sk, pose.Motion(sk, [])
-        self.contacts, self.limbs = verify.Contacts(rigged), verify.Limbs(rigged, light)
-        self.faces, self.mesh = body.Faces(rigged), rays.joined(rigged)
-        self.paths, self.rest = paths, stretch.lengths_at_rest(sk, paths)
+        surface = pose.Surface(rigged)
+        self.contacts, self.faces = body.Contacts(rigged, surface), body.Faces(rigged, surface)
+        self.limbs = body.Limbs(rigged, light, surface, self.faces.figure)
+        self.paths = paths
         self.name = {i.cell: i.id for i in rigged.instances}
         self.regions = {}
 
@@ -160,8 +161,7 @@ class Judge:
         low, high = min(volume, key=volume.get), max(volume, key=volume.get)
         out["volume low"] = (volume[low], self.name.get(low, f"cell {low}"))
         out["volume high"] = (volume[high], self.name.get(high, f"cell {high}"))
-        V, J, W, F = self.mesh
-        back, hit, _ = rays.see_through(pose.skin(V, J, W, matrices), F, fronts=False)
+        ((back, hit),) = self.faces.figure.seen_through(matrices[None]).tolist()
         out["see-through"] = (back / max(hit, 1), "")
         bad = self.contacts.crossed(q) > verify.CROSSING
         top = body.most_crossed(self.contacts, bad)
@@ -169,9 +169,7 @@ class Judge:
         for part, (k, depth) in body.deepest(self.limbs, self.limbs(matrices[None])[0]).items():
             cell = int(self.limbs.cell[self.limbs.points[k]])
             out[f"trunk {part}"] = (depth, self.name.get(cell, "") if depth > 0 else "")
-        frames = stretch.Frames(sk, q, world)
-        ratios = [stretch.length(sk, p, frames=frames) / r for p, r in zip(self.paths.values(), self.rest)]
-        ids = list(self.paths)
+        ids, ratios = zip(*stretch.ratios(sk, self.paths, q).items())
         out["stretch low"] = (min(ratios), ids[int(np.argmin(ratios))])
         out["stretch high"] = (max(ratios), ids[int(np.argmax(ratios))])
         return out
