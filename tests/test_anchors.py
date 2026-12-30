@@ -36,7 +36,7 @@ def test_without_a_hold_the_figure_is_set_on_the_floor():
     m = tiny_model()
     q = REST.copy()
     q[0] = pose.quat((0, 0, 1), 180)
-    assert np.allclose(place(q), placing.floor_offset(m.skeleton, m.layers, q))
+    assert np.allclose(place(q), placing.on_the_floor(m.skeleton, m.layers, q[None], [0.0])[0])
     assert np.allclose(place(q, lift=0.2), [0, 1.1, 0], atol=1e-3)
 
 
@@ -193,7 +193,7 @@ def test_a_clip_without_holds_is_set_on_the_floor_frame_by_frame():
     lift = np.array([0.0, 0.1, 0.0])
     turned, got = placing.roots(m.skeleton, m.layers, rotations, lift)
     assert turned is rotations
-    want = [placing.floor_offset(m.skeleton, m.layers, q, h) for q, h in zip(rotations, lift)]
+    want = [placing.on_the_floor(m.skeleton, m.layers, q[None], [h])[0] for q, h in zip(rotations, lift)]
     assert np.array_equal(got, want)
 
 
