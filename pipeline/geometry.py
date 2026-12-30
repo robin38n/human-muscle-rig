@@ -266,6 +266,8 @@ def _field(body, s, box):
         region = voxel.crop(mask, solid_grid, g)
     else:
         region = label[block] == body.index[s.id]
+    if s.laps:
+        region = shaping.lapped(region, label[block] == body.index[s.laps["under"]], s.laps["mm"] / 1000 / H)
     occ = _thicken(region, body.depth[block], MIN_VOXELS + 2 * (max(s.smooth, SMOOTH) - SMOOTH))
     if not joined:
         if hi[0] == shape[0]:
@@ -361,7 +363,8 @@ def _build(log=print):
         boxes = dict(zip(body.index, ndimage.find_objects(body.label, max_label=len(body.index))))
         soft = [s for s in shown if s.layer != "bones" and s.id in body.index and not _has_own_mesh(s)]
         with parallel.shared(label=body.label, depth=body.depth) as folder:
-            own = {s.id: ({s.id: body.index[s.id]}, {k: v for k, v in body.solid.items() if k == s.id}) for s in soft}
+            known = {s.id: {i: body.index[i] for i in (s.id, *([s.laps["under"]] if s.laps else []))} for s in soft}
+            own = {s.id: (known[s.id], {k: v for k, v in body.solid.items() if k == s.id}) for s in soft}
             meshes |= meshed((s, folder, body.grid, *own[s.id], boxes[s.id]) for s in soft)
             body.dist, body.depth, body.raw = None, None, {}
             made = _made(log)

@@ -26,6 +26,14 @@ def test_the_step_between_two_parts_of_a_muscle_is_filled_and_nothing_else():
     assert (body.label[before > 0] == before[before > 0]).all()
 
 
+def test_a_part_reaches_under_the_next_one_and_never_shows_through_it():
+    own, over = np.zeros(SHAPE, bool), np.zeros(SHAPE, bool)
+    own[5:35, 10:30, 10:22], over[5:35, 30:50, 10:22] = True, True
+    added = shaping.lapped(own, over, 3) & ~own
+    assert added[10:30, 30:33, 13:19].all() and not added[:, 33:].any()
+    assert not added[:, :, :12].any() and not added[:, :, 20:].any()
+
+
 def test_the_hidden_edge_of_a_muscle_is_lifted_to_a_line_and_stays_beneath_what_covers_it():
     body = _body(m=np.s_[4:36, 5:25, 14:19], cover=np.s_[4:36, 15:55, 6:11], floor=np.s_[4:36, 0:60, 24:36])
     before = body.label.copy()

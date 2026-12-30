@@ -10,6 +10,7 @@ LAYER = 0.003
 BESIDE = 0.008
 CLOSE = 0.0002
 BRIDGE, ARCH = 4, 8
+HIDDEN = 2
 ROOM, REST = 0.03, 0.018
 
 
@@ -50,6 +51,11 @@ def flush(body, s):
     between = _within(own, reach) & _within(others, reach)
     filled = _closed(own | others, round_) & between
     near.claim(s.id, voxel.opened(own | filled & (near.label == 0), voxel.ball(1.5)))
+
+
+def lapped(own, over, reach):
+    hidden = ~_within(~(own | over), HIDDEN)
+    return own | over & hidden & _within(own, reach)
 
 
 def _level(heights, known, sigma):

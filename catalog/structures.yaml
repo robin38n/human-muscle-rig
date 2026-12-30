@@ -456,6 +456,8 @@ structures:
       de: Großer Brustmuskel, Brustbein-Rippen-Anteil
     parts:
       - {element: FJ1464, name: sternocostal part of right pectoralis major}
+    flush: {with: [pectoralis_major_clavicular, clavicle], round: 20, reach: 12}
+    laps: {under: pectoralis_major_clavicular, mm: 3}
   - id: pectoralis_major_abdominal
     cell: 146
     layer: muscles
