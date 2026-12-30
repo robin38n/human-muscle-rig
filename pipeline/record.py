@@ -2,7 +2,7 @@ import json
 import platform
 import subprocess
 
-from . import kept, trace
+from . import cost, kept, trace
 from .checks import LOWER_WORSE, keep_worst
 from .paths import BODIES, BODY, ROOT, build_of
 
@@ -62,7 +62,12 @@ def worse(values, recorded):
 
 def tools():
     compiler = subprocess.run(["cc", "--version"], capture_output=True, text=True, check=False).stdout
-    return {"compiler": compiler.partition("\n")[0], "packages": trace.lock(), "system": platform.platform()}
+    return {
+        "compiler": compiler.partition("\n")[0],
+        "counts_instructions": cost.counted(),
+        "packages": trace.lock(),
+        "system": platform.platform(),
+    }
 
 
 def costs(body=BODY):

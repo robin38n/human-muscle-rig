@@ -221,7 +221,7 @@ def test_what_splitting_a_changed_source_takes_is_no_cost_of_the_stage(monkeypat
         trace.pieces(source, "pipeline/carry.py")
     with cost.spending() as stage:
         trace._split("pipeline/carry.py", source)
-    assert stage.spent[0] < splitting.spent[0] / 20 or sys.platform != "darwin"
+    assert stage.spent[0] < splitting.spent[0] / 20 or not cost.counted()
 
 
 def test_a_file_of_split_sources_that_is_held_open_ends_no_work(repo, monkeypatch):

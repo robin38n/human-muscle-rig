@@ -1979,6 +1979,7 @@
  },
  "tools": {
   "compiler": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
+  "counts_instructions": true,
   "packages": "6e1b3ba4149c978a",
   "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O"
  }

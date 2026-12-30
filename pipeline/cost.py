@@ -26,6 +26,10 @@ def _of_thread():
     return held[0]
 
 
+def counted():
+    return _of_thread() > 0
+
+
 def _account():
     if not hasattr(_mine, "accounts"):
         _mine.accounts, _mine.settled = [[0, 0, 0]], 0

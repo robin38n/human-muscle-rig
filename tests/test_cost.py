@@ -1,12 +1,11 @@
 import json
-import sys
 import threading
 
 import pytest
 
 from pipeline import cost, kept, parallel, record, trace
 
-counted = pytest.mark.skipif(sys.platform != "darwin", reason="only macOS counts the instructions of a thread")
+counted = pytest.mark.skipif(not cost.counted(), reason="only macOS counts instructions, and not in a virtual machine")
 
 
 def _busy(count=300_000):
@@ -55,7 +54,7 @@ def test_parts_that_run_at_the_same_time_are_each_told_their_own_cost():
     cost.handed()
     with parallel.threads(2) as pool:
         (little, few), (much, many) = pool.map(part, (100_000, 900_000))
-    assert (few, many) == (100_000, 900_000) and (much > 5 * little or sys.platform != "darwin")
+    assert (few, many) == (100_000, 900_000) and (much > 5 * little or not cost.counted())
     assert cost.handed()[1] == 0
 
 
@@ -67,7 +66,7 @@ def test_what_helping_threads_spend_counts_for_who_asked_them(monkeypatch, cores
         with pytest.raises(ValueError, match="broken"):
             parallel.tmap(_broken, [1, 2, 3])
     instructions, units = spending.spent
-    assert 1_200_000 < units <= 1_200_003 and (instructions > 1e7 or sys.platform != "darwin")
+    assert 1_200_000 < units <= 1_200_003 and (instructions > 1e7 or not cost.counted())
 
 
 @counted
@@ -88,7 +87,7 @@ def test_a_process_beside_this_one_hands_its_cost_over():
         assert list(pool.imap(_busy, [10, 20, 30])) == [45, 190, 435]
         assert pool.call(_busy, 4) == 6
     instructions, units = cost.handed()
-    assert units == 64 and (instructions > 1e8 or sys.platform != "darwin")
+    assert units == 64 and (instructions > 1e8 or not cost.counted())
 
 
 def test_a_kept_result_holds_what_making_it_took(monkeypatch, tmp_path):
@@ -127,7 +126,7 @@ def test_parts_made_one_after_the_other_cost_what_they_do_at_once(monkeypatch, t
     kept.each("at once", lambda items: [_adds(300_000) for _ in items], [3, 4, 5])
     costs = record.costs()
     assert costs["sums"]["units"] == costs["at once"]["units"] == 3
-    if sys.platform == "darwin":
+    if cost.counted():
         assert 0.8 < costs["sums"]["instructions"] / costs["at once"]["instructions"] < 1.25
 
 
@@ -154,6 +153,12 @@ def test_the_same_work_may_not_cost_more_and_more_work_has_to_be_recorded(now, t
 
 def test_instructions_are_compared_only_when_the_tools_are_those_of_the_record():
     assert record.dearer({"model": ROW | {"instructions": 9e10}}, {"model": ROW}, False) == []
+
+
+def test_a_computer_that_counts_no_instructions_is_not_compared_with_one_that_does(monkeypatch):
+    here = record.tools()
+    monkeypatch.setattr(cost, "counted", lambda: not here["counts_instructions"])
+    assert record.tools() != here
 
 
 def test_a_costly_stage_that_nobody_recorded_is_told_and_a_cheap_one_is_not():
