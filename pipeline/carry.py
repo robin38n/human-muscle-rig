@@ -41,7 +41,7 @@ SPARED = 0.5
 STEADY = 0.014
 RULED = 0.1
 DEEPER = 0.5e-3
-LOOSE = 20.0
+LOOSE = 3.0
 WATCHED = 6
 NOWHERE = -1
 TURNED = 5.0
@@ -260,7 +260,7 @@ def _turn(v):
 
 
 class Fit:
-    held = HELD
+    held, turning = HELD, LOOSE
 
     def __init__(self, her, seen, names, size, him_offset, back=-np.inf):
         self.her, self.size, self.names, self.back = her, size, names, back
@@ -371,7 +371,7 @@ class Fit:
             hips=[size * touch.hip for touch in seen],
             adrift=[touch.adrift for touch in seen],
             over=[size * touch.over for touch in seen],
-            loose=[LOOSE if touch.free else TURN for touch in seen],
+            loose=[self.turning if touch.free else TURN for touch in seen],
             stands=[touch.stands for touch in seen],
             first_linked=first(linked),
             linked_at=[at for own in linked for _, at, _ in own],
