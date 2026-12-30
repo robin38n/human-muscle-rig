@@ -208,6 +208,7 @@ class Faces:
     area: np.ndarray
     a: np.ndarray
     b: np.ndarray
+    kernels: dict = field(default_factory=dict)
 
     @classmethod
     def of(cls, V, F, welded):
@@ -221,6 +222,11 @@ class Faces:
         return Faces(self.C[faces], self.area[faces], a[within], b[within])
 
     def kernel(self, sigma):
+        if sigma not in self.kernels:
+            self.kernels[sigma] = self._kernel(sigma)
+        return self.kernels[sigma]
+
+    def _kernel(self, sigma):
         C, a, b = self.C, self.a, self.b
         graph = sparse.coo_matrix((np.linalg.norm(C[a] - C[b], axis=1), (a, b)), (len(C),) * 2).tocsr()
         starts = list(range(0, len(C), 512))
@@ -614,7 +620,7 @@ def _along(layer, face_cell, groups, lattice, least, seams=False, alike=None, we
                 if face >= 0 and min(vx, vy, vz) >= 0:
                     mxy, mxz = point(vx, vy, txy), point(vx, vz, txz)
                     pieces[face] = [((vx, mxy, mxz), p + side), ((mxy, vy, vz), q + side), ((mxy, vz, mxz), q + side)]
-    for f in range(len(F)) if edges else ():
+    for f in _cut_or_beside_a_cut(F, pieces, edges, n + len(order)):
         fans, changed = [], False
         for tri, c in pieces.get(f, [(tuple(F[f].tolist()), int(cell[f]))]):
             ring = []
@@ -634,10 +640,10 @@ def _along(layer, face_cell, groups, lattice, least, seams=False, alike=None, we
     result = _sewn(layer, order)
     allV = result["V"].astype(np.float64)
     newF, extra, extra_cell = F.copy(), [], []
-    for f, parts in pieces.items():
-        normal = np.cross(V[F[f, 1]] - V[F[f, 0]], V[F[f, 2]] - V[F[f, 0]])
-        parts = [(list(t) if np.dot(np.cross(allV[t[1]] - allV[t[0]], allV[t[2]] - allV[t[0]]), normal) > 0
-                  else [t[0], t[2], t[1]], c) for t, c in parts]  # fmt: skip
+    normals = _normals(V, F[list(pieces)])
+    turned = iter(_normals(allV, np.array([t for parts in pieces.values() for t, _ in parts])))
+    for (f, parts), normal in zip(pieces.items(), normals):
+        parts = [(list(t) if np.dot(next(turned), normal) > 0 else [t[0], t[2], t[1]], c) for t, c in parts]
         (newF[f], cell[f]), rest = parts[0], parts[1:]
         extra += [t for t, _ in rest]
         extra_cell += [c for _, c in rest]
@@ -657,6 +663,20 @@ def _along(layer, face_cell, groups, lattice, least, seams=False, alike=None, we
         d, k = cKDTree(surface.C[theirs]).query(surface.C[mine] * [-1, 1, 1])
         cell[theirs[k[d < 1e-6]]] = cell[mine[d < 1e-6]] + 1
     return layer, cell, alike
+
+
+def _cut_or_beside_a_cut(F, pieces, edges, n):
+    if not edges:
+        return []
+    low, high = np.array(list(edges)).T
+    ends = np.sort(np.stack([F, np.roll(F, -1, axis=1)]), axis=0)
+    touched = np.isin(ends[0] * n + ends[1], low * n + high).any(axis=1)
+    touched[list(pieces)] = True
+    return np.flatnonzero(touched).tolist()
+
+
+def _normals(V, F):
+    return np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
 
 
 def cut(layer, face_cell):
