@@ -339,3 +339,30 @@ def test_a_rest_gap_is_slack_for_either_implementation_of_the_pulls(monkeypatch)
         pull = areolar.Pull(pairs, triangle, np.ones(len(P)), areolar._distance(P, triangle))
         e, g, H = pull.pressed(P)
         assert e == 0 and not g.any() and not H.any()
+
+
+def test_a_hidden_surface_keeps_its_own_gap_when_the_neighbour_in_front_moves_away():
+    from types import SimpleNamespace
+
+    patch = np.array([[-0.01, -0.01, 0.0], [0.02, -0.01, 0.0], [-0.01, 0.02, 0.0]])
+    V = np.concatenate([patch, patch + [0, 0, GAP], patch + [0, 0, 7 * GAP]])
+    V[0] = 0.0
+    on = SimpleNamespace(
+        body=np.repeat(np.arange(3), 3),
+        faces=np.arange(9, dtype=np.int64).reshape(-1, 3),
+        tied=np.full((9, 1), -1),
+        all_bare=lambda: None,
+    )
+    tissue = areolar.Areolar(on, V, 1, [1, 2], np.arange(9) == 0)
+    tissue.look(V)
+    assert np.array_equal(tissue.pulls[1], [1])
+    V[3:6, 0] += 0.04
+    V[6:, 2] = 3 * GAP
+    tissue.look(V)
+    assert np.array_equal(tissue.pulls[1], [2])
+    E, g, H = tissue.glide(V).pressed(V)
+    assert not E and not g.any() and not H.any()
+    V[6:, 2] = 8 * GAP
+    tissue.look(V)
+    E, g, _ = tissue.glide(V).pressed(V)
+    assert E > 0 and g[0, 0, 2] < 0

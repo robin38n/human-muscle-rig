@@ -206,12 +206,10 @@ class Areolar:
         self.ring = np.repeat(np.arange(n)[:, None], RING, axis=1)
         self.ring[row[some], place[some]] = beside.indices[some]
         self.points = np.flatnonzero(free & (on.body < muscles))
-        which, face, force = self._before(V)
-        distances = _distance(V[self.points[which]], V[on.faces[face]])
+        gap = np.full((len(self.points), int(on.body.max(initial=0)) + 1), FAR)
+        which, face, _ = self._before(V, gap)
         least = np.full(len(self.points), np.inf)
-        np.minimum.at(least, which, distances)
-        gap = np.zeros((len(self.points), int(on.body.max(initial=0)) + 1))
-        gap[which, body[face]] = distances
+        np.minimum.at(least, which, gap[which, body[face]])
         near = least < NEAR
         self.points, self.least, self.gap = self.points[near], least[near], gap[near]
         self.pulls = np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0)
@@ -262,7 +260,7 @@ class Areolar:
         good = fraction > 0
         return i[good], j[good], fraction[good]
 
-    def _before(self, P):
+    def _before(self, P, gap=None):
         P, faces, m = np.ascontiguousarray(P, float), self.on.faces, len(self.points)
         X, own, tied = P[self.points], self.on.body[self.points], self.on.tied[self.points]
         across = np.cross(*(P[self.muscles[:, k]] - P[self.muscles[:, 0]] for k in (1, 2)))
@@ -298,6 +296,9 @@ class Areolar:
             else:
                 _nearest(P, faces, its, X, out, some, far[row], cosine[row], face[row])
         row, where = np.nonzero(face >= 0)
+        if gap is not None:
+            triangles = faces[face[row, where]]
+            gap[where, self.on.body[triangles[:, 0]]] = _distance(X[where], P[triangles])
         if (over := self._between(P, self.points[where], face[row, where])) is not None:
             i, extra, share, keep = over
             x = X[where[i]]
