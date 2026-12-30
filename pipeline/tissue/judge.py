@@ -41,18 +41,22 @@ def _stretch(gradient, volume, first, names):
     }
 
 
-def restore(own, place, T, P):
+def _masks(own, T):
+    return own.shut(T), own.shut(T, "parted"), own.shut(T, "tight")
+
+
+def restore(own, place, T, P, masks=None):
     s = own.system
     s.begin()
-    closed = own.shut(T)
-    s.tight = own.shut(T, "parted"), own.shut(T, "tight")
+    closed, parted, tight = _masks(own, T) if masks is None else masks
+    s.tight = parted, tight
     s.meet(closed, P)
     own.hold(place.r)
     s._hold()
 
 
-def _balance(own, place, T, P):
-    restore(own, place, T, P)
+def _balance(own, place, T, P, masks):
+    restore(own, place, T, P, masks)
     s = own.system
     state = s.state(place.x, s._looked(P), stiffness=False)
     if state.gradient is None:
@@ -81,7 +85,8 @@ def judge(own, place):
     if not place.reached and place.source:
         angles = [(1 - place.report.at) * a + place.report.at * b for a, b in zip(place.source[0], angles)]
     T = own.matrices(angles)
-    s.cover(own.shut(T))
+    masks = _masks(own, T)
+    s.cover(masks[0])
     P, count = s.points(place.x, T), len(s.softs) + len(s.bones)
     kept = (measure.volumes(s.on, P, count)[: len(names)] / measure.volumes(s.on, s.rest, count)[: len(names)]) - 1
     gradient, w = cells.gradients(s.cells, place.x), s.cells.volume
@@ -94,7 +99,7 @@ def judge(own, place):
         off.append(_percentile(np.abs(J[a:b][flesh] - 1), w[a:b][flesh], 0.99))
         least.append(float(J[a:b][on].min()))
     through = measure.crossings(s.on, P)
-    joints = expel.at_joints(s.on, P, through, s.yields, own.shut(T, "parted"), own.shut(T, "tight"))
+    joints = expel.at_joints(s.on, P, through, s.yields, *masks[1:])
     crossed = measure.between(s.on, through[~joints])
     every = [b.name for b in [*s.softs, *s.bones]]
     worst = lambda values: int(np.argmax(np.abs(values)))  # noqa: E731
@@ -104,7 +109,7 @@ def judge(own, place):
         if not s.core[of].any():
             point, anchor = s.bonds[np.flatnonzero(of)[0], :2]
             slid[f"{every[s.on.body[point]]} on {every[s.on.body[anchor]]}"] = float(np.median(lies[of]))
-    balance = _balance(own, place, T, P) if place.stands and not crossed else None
+    balance = _balance(own, place, T, P, masks) if place.stands and not crossed else None
     return {
         "angles": place.angles, "load": place.load, "reached": place.reached,
         "restored": balance,
