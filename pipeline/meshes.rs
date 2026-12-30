@@ -21,38 +21,6 @@ fn by_kind<T: Copy>(order: &[T], into: &mut [T], kinds: usize, kind: impl Fn(T) 
     }
 }
 
-fn root(parent: &mut [u32], mut node: usize) -> usize {
-    while parent[node] as usize != node {
-        parent[node] = parent[parent[node] as usize];
-        node = parent[node] as usize;
-    }
-    node
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn joined(links: Given<usize>, each: usize, mut labels: Filled<i32>) -> usize {
-    let mut parent: Vec<u32> = (0..labels.len() as u32).collect();
-    for link in links.chunks_exact(each) {
-        let mut low = root(&mut parent, link[0]);
-        for &node in &link[1..] {
-            let other = root(&mut parent, node);
-            parent[low.max(other)] = low.min(other) as u32;
-            low = low.min(other);
-        }
-    }
-    let mut parts = 0;
-    for node in 0..labels.len() {
-        let top = root(&mut parent, node);
-        if top == node {
-            labels[node] = parts;
-            parts += 1;
-        } else {
-            labels[node] = labels[top];
-        }
-    }
-    parts as usize
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn told_apart(
     rows: Given<i64>,
@@ -203,76 +171,6 @@ pub extern "C" fn used_only(mut faces: Filled<[usize; 3]>, mut used: Filled<usiz
         *corner = number[*corner];
     }
     many
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn neighbours(
-    pairs: Given<[usize; 2]>,
-    own: bool,
-    mut starts: Filled<usize>,
-    mut columns: Filled<usize>,
-    mut shares: Filled<f64>,
-) -> usize {
-    let nodes = starts.len() - 1;
-    let ties: Vec<[usize; 2]> = (pairs.iter().flat_map(|&[a, b]| [[a, b], [b, a]]))
-        .chain((0..if own { nodes } else { 0 }).map(|node| [node, node]))
-        .collect();
-    let given: Vec<u32> = (0..ties.len() as u32).collect();
-    let (mut across, mut order) = (given.clone(), given.clone());
-    by_kind(&given, &mut across, nodes, |tie| nodes - 1 - ties[tie as usize][1]);
-    by_kind(&across, &mut order, nodes, |tie| ties[tie as usize][0]);
-    let (mut many, mut row) = (0, 0);
-    starts[0] = 0;
-    for of_row in order.chunk_by(|a, b| ties[*a as usize][0] == ties[*b as usize][0]) {
-        let at = ties[of_row[0] as usize][0];
-        starts[row + 1..=at].fill(many);
-        let share = 1.0 / of_row.len() as f64;
-        for same in of_row.chunk_by(|a, b| ties[*a as usize][1] == ties[*b as usize][1]) {
-            columns[many] = ties[same[0] as usize][1];
-            shares[many] = share * same.len() as f64;
-            many += 1;
-        }
-        row = at + 1;
-        starts[row] = many;
-    }
-    starts[row + 1..].fill(many);
-    many
-}
-
-fn mixed<const WIDE: usize>(starts: &[usize], columns: &[usize], shares: &[f64], of: &[f64], out: &mut [f64]) {
-    let of = of.as_chunks::<WIDE>().0;
-    for (ends, out) in starts.windows(2).zip(out.as_chunks_mut::<WIDE>().0) {
-        let mut sum = [0.0; WIDE];
-        for (&column, &share) in columns[ends[0]..ends[1]].iter().zip(&shares[ends[0]..ends[1]]) {
-            sum.iter_mut().zip(&of[column]).for_each(|(sum, of)| *sum = added_as_scipy_rounds(*sum, share, *of));
-        }
-        *out = sum;
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn averaged(
-    starts: Given<usize>,
-    columns: Given<usize>,
-    shares: Given<f64>,
-    of: Given<f64>,
-    width: usize,
-    mut out: Filled<f64>,
-) {
-    match width {
-        0 => {}
-        1 => mixed::<1>(&starts, &columns, &shares, &of, &mut out),
-        3 => mixed::<3>(&starts, &columns, &shares, &of, &mut out),
-        _ => {
-            for (ends, out) in starts.windows(2).zip(out.chunks_exact_mut(width)) {
-                out.fill(0.0);
-                for (&column, &share) in columns[ends[0]..ends[1]].iter().zip(&shares[ends[0]..ends[1]]) {
-                    let of = &of[column * width..][..width];
-                    out.iter_mut().zip(of).for_each(|(sum, of)| *sum = added_as_scipy_rounds(*sum, share, *of));
-                }
-            }
-        }
-    }
 }
 
 #[unsafe(no_mangle)]

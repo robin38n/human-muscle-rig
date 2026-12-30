@@ -1,9 +1,6 @@
-import math
-from dataclasses import dataclass
-
 import numpy as np
 
-from . import native
+from . import graph, native
 
 
 def _kernel(name):
@@ -52,15 +49,9 @@ def compact(V, F):
     return V.take(used[:many], axis=0), F
 
 
-def joined(links, n):
-    labels = np.empty(n, np.int32)
-    links = _whole(links)
-    _kernel("joined")(links, links.shape[1], labels)
-    return labels
-
-
 def components(F, n_verts):
-    return joined(F, n_verts)[F[:, 0]]
+    F = _whole(F)
+    return graph.parts(n_verts, F[:, :2], F[:, 1:])[1][F[:, 0]]
 
 
 def _of_faces(V, F, moments):
@@ -159,39 +150,14 @@ def adjacent(F):
     return edges[:many].astype(F.dtype), faces[:many].copy()
 
 
-@dataclass(frozen=True)
-class Means:
-    starts: np.ndarray
-    indices: np.ndarray
-    shares: np.ndarray
-    nodes: int
-
-    def __matmul__(self, values):
-        values = np.ascontiguousarray(values, np.float64)
-        if len(values) != self.nodes:
-            raise ValueError(f"{len(values)} values for {self.nodes} nodes")
-        out = np.empty((len(self.starts) - 1, *values.shape[1:]))
-        width = math.prod(values.shape[1:])
-        _kernel("averaged")(self.starts, self.indices, self.shares, values, width, out)
-        return out
-
-    def __getitem__(self, rows):
-        rows = np.arange(len(self.starts) - 1)[rows]
-        many = np.diff(self.starts)[rows]
-        starts = np.concatenate([[0], np.cumsum(many)])
-        at = np.repeat(self.starts[rows] - starts[:-1], many) + np.arange(starts[-1])
-        return Means(starts, self.indices[at], self.shares[at], self.nodes)
-
-    def sum(self):
-        return self.shares.sum()
-
-
 def neighbour_mean(pairs, n, own=False):
-    pairs = _whole(pairs)
-    starts, room = np.empty(n + 1, np.int64), 2 * len(pairs) + n * own
-    indices, shares = np.empty(room, np.int64), np.empty(room)
-    many = _kernel("neighbours")(pairs, own, starts, indices, shares)
-    return Means(starts, indices[:many].copy(), shares[:many].copy(), n)
+    a, b = _whole(pairs).T
+    itself = np.arange(n if own else 0)
+    i, j = np.concatenate([a, b, itself]), np.concatenate([b, a, itself])
+    key, count = np.unique(i * n + (n - 1 - j), return_counts=True)
+    i = key // n
+    share = 1 / np.maximum(np.bincount(i, count, n), 1)
+    return graph.Rows.listed(i, n - 1 - key % n, share[i] * count, n)
 
 
 def surface_points(V, F, spacing):
