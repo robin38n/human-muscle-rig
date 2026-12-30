@@ -7,7 +7,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
-from pipeline.tissue import anatomy, cage, fibres, judge, solve
+from pipeline.tissue import anatomy, cage, fibres, judge, prove, solve
 
 from .test_tissue_equilibrium import box
 
@@ -16,6 +16,17 @@ REST = ((0.0, 0.0), "reference")
 
 def at(*angles, load="reference"):
     return tuple(map(float, angles)), load
+
+
+@pytest.mark.parametrize("fraction", [0.9999696662072652, np.nextafter(1.0, 0.0)])
+def test_reports_do_not_round_a_short_step_up_to_the_goal_or_a_small_volume_down_to_zero(fraction):
+    report = solve.equilibrium.Report(fraction, False, "contact", steps=7, least_volume=0.0000123)
+    place = solve.Place(*at(150, 0), np.empty(0), np.empty(0), report)
+    for text in (solve._told(place), prove._failed("arm", None, place)):
+        assert f"{fraction} of the way" in text
+        assert "least J 1.23e-05" in text
+    row = vars(report) | {"inner volume": 0.0, "crossing": [], "released": []}
+    assert f"step 7 at {fraction}" in judge._failure(row, ["not reached"])
 
 
 @pytest.mark.parametrize("protocol", [4, pickle.HIGHEST_PROTOCOL])

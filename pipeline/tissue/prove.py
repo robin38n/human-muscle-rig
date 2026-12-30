@@ -38,8 +38,8 @@ def _failed(name, own, place, *, stricter=False):
     why = r.why or ("not reached" if not place.reached else "contact given up")
     lost = sorted({" - ".join(one.bodies) for one in place.given if not one.joint})
     reason = " ".join([why, *lost])
-    return (f"{reason} at {r.at:.3f} of the way, step {r.steps}, residual {r.residual:.3g}, "
-            f"least J {r.least_volume:.4f}, gap {r.gap * 1e3:.4f} mm, {r.where}")  # fmt: skip
+    return (f"{reason} at {r.at} of the way, step {r.steps}, residual {r.residual:.3g}, "
+            f"least J {r.least_volume:.4g}, gap {r.gap * 1e3:.4f} mm, {r.where}")  # fmt: skip
 
 
 def _beyond(place, found):

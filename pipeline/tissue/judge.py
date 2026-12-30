@@ -239,7 +239,7 @@ def _failure(row, fails):
             detail.append(f"node {balance['node']} {', '.join(balance['structures'])}")
     detail.extend(
         [
-            f"step {row['steps']} at {row['at']:.3f}",
+            f"step {row['steps']} at {row['at']}",
             f"residual {row['residual']:.3g}",
             f"move {row['move']:.3g}",
             f"gap {row['gap'] * 1e3:.4f} mm",
@@ -263,7 +263,7 @@ def describe(name, place, r, fails):
                 "residual, least J and gap not measured")  # fmt: skip
     said = [f"volume {r['volume'] * 100:+.2f} % {r['volume of']}",
             f"elements {r['element'] * 100:.1f} % {r['element of']}",
-            f"least J {r['least J']:.4f} {r['least J of']}",
+            f"least J {r['least J']:.4g} {r['least J of']}",
             f"crossings {r['crossings']}", f"slip {r['slip'] * 1e3:.3f} mm"]  # fmt: skip
     if stretch := r.get("stretch"):
         said.append(f"peak stretch {stretch['principal stretches'][0]:.2f} {stretch['muscle']}")

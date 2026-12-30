@@ -414,8 +414,8 @@ def kept_places(name, folder=None):
 
 def _told(place):
     r = place.report
-    how = "at rest" if place.reached else f"NOT REACHED, {r.at:.3f} of the way: {r.why}"
+    how = "at rest" if place.reached else f"NOT REACHED, {r.at} of the way: {r.why}"
     given = f", {len(place.given)} contacts given up" if place.given else ""
     given += f", {sum(one.joint for one in place.given)} of them in joints" if place.given else ""
-    return (f"{how} in {r.seconds:.0f}s, least J {r.least_volume:.2f}, gap {r.gap * 1e3:.4f} mm, "
+    return (f"{how} in {r.seconds:.0f}s, least J {r.least_volume:.4g}, gap {r.gap * 1e3:.4f} mm, "
             f"slip {r.slip * 1e3:.3f} mm{given}")  # fmt: skip
