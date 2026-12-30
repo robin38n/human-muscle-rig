@@ -14,7 +14,7 @@ mod view;
 
 use cored::{Core, Deep, Solid};
 use folds::Folds;
-use handed::{Filled, Given};
+use handed::{Filled, Given, lower};
 use lain::{Laid, Sheets};
 use limbed::{Field, Limbs};
 use pressed::{Asked, Found, Near, Region, of};
@@ -276,5 +276,39 @@ pub extern "C" fn cored(
             let [sunk, pressed]: [Deep; 2] = solid.deepest(&mut posed, &own.collect::<Vec<_>>(), &soft);
             deep[n] = [sunk.metres, f64::from(sunk.point), pressed.metres, f64::from(pressed.point)];
         }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn alike(
+    poses: Given<[f64; 4]>,
+    frames: Given<[f64; 4]>,
+    joints: usize,
+    least: f64,
+    mut out: Filled<usize>,
+) {
+    let mut kept: Vec<(usize, &[[f64; 4]])> = poses.chunks_exact(joints).enumerate().collect();
+    let first = kept.len();
+    for (n, (frame, out)) in frames.chunks_exact(joints).zip(out.iter_mut()).enumerate() {
+        let mut best = (0.0, usize::MAX);
+        for (own, held) in &kept {
+            let turns =
+                held.iter().zip(frame).map(|(a, b)| (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]).abs());
+            let mut alike = f64::INFINITY;
+            for turn in turns {
+                alike = lower(alike, turn);
+                if alike <= best.0 {
+                    break;
+                }
+            }
+            if alike > best.0 {
+                best = (alike, *own);
+            }
+        }
+        if best.0 < least {
+            best.1 = first + n;
+            kept.push((first + n, frame));
+        }
+        *out = best.1;
     }
 }

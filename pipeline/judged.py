@@ -32,6 +32,13 @@ def _looks(step):
     return np.array([rays.across(d, step) for d in once]), ways
 
 
+def alike(poses, rotations, degrees):
+    poses, rotations = _of(poses, np.float64).reshape(-1, *rotations.shape[1:]), _of(rotations, np.float64)
+    out, least = np.empty(len(rotations), np.int64), np.cos(np.radians(degrees) / 2)
+    native.compiled("judged", "alike")(poses, rotations, rotations.shape[1], least, out)
+    return np.concatenate([poses, rotations])[out]
+
+
 class _Held:
     def __init__(self, made, freed, *given):
         self._as_parameter_ = native.compiled("judged", made)(*given)

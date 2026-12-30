@@ -40,13 +40,14 @@ WITH = {
 BETWEEN, SHAPES = 0.5, 0.010
 
 
-def each_frame(skeleton, qs, compute):
-    unique = {q.tobytes(): q for q in qs}
-    if not unique:
-        return []
-    found = compute(pose.skin_matrices(skeleton, pose.world_matrices(skeleton, np.array(list(unique.values())))))
-    found = dict(zip(unique, found.tolist() if isinstance(found, np.ndarray) else found))
-    return [found[q.tobytes()] for q in qs]
+def each_frame(skeleton, qs, compute, known=None):
+    known = {} if known is None else known
+    missing = {q.tobytes(): q for q in qs if q.tobytes() not in known}
+    if missing:
+        stack = pose.skin_matrices(skeleton, pose.world_matrices(skeleton, np.array(list(missing.values()))))
+        found = compute(stack)
+        known.update(zip(missing, found.tolist() if isinstance(found, np.ndarray) else found))
+    return [known[q.tobytes()] for q in qs]
 
 
 def in_blocks(compute):
@@ -100,13 +101,13 @@ class Faces:
         return int((distorted & beside).sum()) / total, int((flipped & beside).sum()) / total, volume
 
 
-def check_deformation(m, clips, motion, values=None, faces=None):
+def check_deformation(m, clips, motion, values=None, faces=None, known=None):
     cell_name = {i.cell: i.id for i in m.instances}
     frames = _sampled(clips, motion)
     start = {"distorted": (0.0, "", None), "flipped": (0.0, "", None), "volume": (1.0, "", None)}
     worst = {kind: dict(start) for kind in LIMITS}
     faces = faces or Faces(m)
-    found = each_frame(m.skeleton, [q for *_, q in frames], faces.folds.shares)
+    found = each_frame(m.skeleton, [q for *_, q in frames], faces.folds.shares, known)
     for (kind, example, where, q), (distorted, flipped, thin, least, thick, most) in zip(frames, found):
         keep_worst(values, example, "distorted", distorted)
         keep_worst(values, example, "flipped", flipped)
@@ -209,13 +210,13 @@ def most_crossed(contacts, crossing):
     return max(pairs, key=pairs.get, default=None)
 
 
-def check_contacts(m, clips, motion, values=None, contacts=None):
+def check_contacts(m, clips, motion, values=None, contacts=None, known=None):
     contacts = contacts or Contacts(m)
     name = {i.cell: i.id for i in m.instances}
     frames = _sampled(clips, motion)
     worst = {kind: (0.0, "", None) for kind in CONTACT_LIMITS}
-    shares = each_frame(m.skeleton, [q for *_, q in frames],
-                        in_blocks(lambda stack: [float((c > CROSSING).mean()) for c in contacts(stack)]))  # fmt: skip
+    crossing = in_blocks(lambda stack: [float((c > CROSSING).mean()) for c in contacts(stack)])
+    shares = each_frame(m.skeleton, [q for *_, q in frames], crossing, known)
     for (kind, example, where, q), share in zip(frames, shares):
         keep_worst(values, example, "crossing", share)
         if share > worst[kind][0]:
@@ -318,14 +319,14 @@ def deepest(limbs, depth):
     return found
 
 
-def check_limbs(m, clips, motion, limbs=None, values=None):
+def check_limbs(m, clips, motion, limbs=None, values=None, known=None):
     limbs = Limbs(m) if limbs is None else limbs
     name = {i.cell: i.id for i in m.instances}
     frames = [(f"clip {c['name']}", f"{c['name']} frame {f}", c["rotations"][f]) for c in clips
               for f in range(len(c["times"]))]  # fmt: skip
     frames += [(f"pose {pose_name}", f"pose {pose_name}", motion.local(pose_name)[0]) for pose_name in motion.poses]
     worst = dict.fromkeys(LIMB_LIMITS, (0.0, ""))
-    depths = each_frame(m.skeleton, [q for *_, q in frames], limbs.judged.deepest)
+    depths = each_frame(m.skeleton, [q for *_, q in frames], limbs.judged.deepest, known)
     for (example, where, _), found in zip(frames, depths):
         for part, k, depth in zip(LIMB_LIMITS, map(int, found[::2]), found[1::2]):
             keep_worst(values, example, f"limbs_{part}", depth)
@@ -397,9 +398,9 @@ class Lying:
         return [[max((0.0, ""), *zip(kind, names)) for kind in frame] for frame in shares]
 
 
-def check_lying(m, clips, motion, values=None, lying=None):
+def check_lying(m, clips, motion, values=None, lying=None, known=None):
     frames = _sampled(clips, motion)
-    found = each_frame(m.skeleton, [q for *_, q in frames], lying or Lying(m))
+    found = each_frame(m.skeleton, [q for *_, q in frames], lying or Lying(m), known)
     worst = [(0.0, "", "")] * 2
     for (_, example, where, _), both in zip(frames, found):
         for k, (value, (share, name)) in enumerate(zip(("standing_off", "come_through"), both)):
