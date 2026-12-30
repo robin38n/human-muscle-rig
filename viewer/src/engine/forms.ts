@@ -78,8 +78,12 @@ export class Forms {
     const count = shares.some(Boolean) ? shares.length : 0;
     for (let i = 0; i < vertices.length; i++) {
       const from = 6 * i;
-      let [x, y, z] = [rest[from], rest[from + 1], rest[from + 2]];
-      let [u, v, w] = [rest[from + 3], rest[from + 4], rest[from + 5]];
+      let x = rest[from],
+        y = rest[from + 1],
+        z = rest[from + 2];
+      let u = rest[from + 3],
+        v = rest[from + 4],
+        w = rest[from + 5];
       for (let k = 0, offset = from * count; k < count; k++, offset += 6) {
         const share = shares[k];
         if (!share) continue;
