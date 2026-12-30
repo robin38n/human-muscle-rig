@@ -108,6 +108,7 @@ pub struct Space {
     boxes: Vec<Boxes>,
     groups: Vec<Reach>,
     slack: Vec<[[f32; FOUR]; 2]>,
+    loosest: Vec<[f32; 2]>,
     known: Vec<bool>,
     limbs: Vec<Reach>,
     near: Vec<usize>,
@@ -228,11 +229,13 @@ impl Limbs {
             offs,
             doubted,
             slack,
+            loosest,
             close,
             groups_near,
             known,
         } = space;
         slack.resize(self.leaves.len() / FOUR, [[0.0; FOUR]; 2]);
+        loosest.resize(self.joints.len(), [0.0; 2]);
         known.clear();
         known.resize(self.joints.len(), false);
         let reach_of = |leaf: &Leaf| {
@@ -311,6 +314,14 @@ impl Limbs {
                             });
                             slack[first + four] = [0, 1].map(|k| off.map(|off| off[k]));
                         }
+                        let own = &slack[first..first + GROUP / FOUR];
+                        loosest[group] = from_fn(|k| {
+                            own.iter().flat_map(|four| four[k]).fold(f32::NEG_INFINITY, |most, off| most.max(off))
+                        });
+                    }
+                    let [still, more] = loosest[group];
+                    if more.mul_add(far, still) < clear {
+                        continue;
                     }
                     doubted.extend((first..first + GROUP / FOUR).map(|four| (four, joint)).filter(|(four, _)| {
                         let doubtful = slacker(&slack[*four], far).at_least(Singles::all(clear));

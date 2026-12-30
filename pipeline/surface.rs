@@ -7,7 +7,7 @@ use std::ops::Range;
 pub type Matrix = [[f64; 4]; 4];
 
 pub const SIDE: usize = 16;
-const MOST: usize = 64;
+pub const MOST: usize = 64;
 const LANES: usize = 4;
 const CLUSTER: usize = 16;
 const GROUP: usize = 16;
@@ -270,6 +270,7 @@ pub struct Shell {
     pub patches: Vec<Patch>,
     pub points: Vec<u32>,
     pub faces: Vec<[[u8; SIDE]; 3]>,
+    pub owner: Vec<u32>,
 }
 
 pub struct Surface {
@@ -429,7 +430,11 @@ impl Shell {
         let cell = |face: u32| rest.cell[faces[face as usize][0]];
         order.sort_by_key(|face| cell(*face));
         for same in order.chunk_by_mut(|a, b| cell(*a) == cell(*b)) {
-            split(same, PATCH, f64::INFINITY, &|face| shapes[face as usize], &mut |of| own.add(of, slot, faces));
+            let shape = |face: u32| shapes[face as usize];
+            split(same, PATCH, f64::INFINITY, &shape, &mut |of| {
+                split(of, SIDE, f64::INFINITY, &shape, &mut |_| {});
+                own.add(of, slot, faces);
+            });
         }
         own
     }
@@ -453,6 +458,7 @@ impl Shell {
         self.faces.extend(blocks);
         self.points.extend(&slots);
         self.points.resize(self.points.len().next_multiple_of(LANES), slots[slots.len() - 1]);
+        self.owner.resize(self.faces.len(), self.patches.len() as u32);
         self.patches.push(Patch { points: point..self.points.len(), faces: face..self.faces.len(), many: of.len() });
     }
 }

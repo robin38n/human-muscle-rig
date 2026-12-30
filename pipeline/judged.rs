@@ -1,5 +1,6 @@
 mod between;
 mod borne;
+mod closer;
 mod cored;
 mod crossing;
 mod crossings;
@@ -16,6 +17,7 @@ mod surface;
 mod view;
 
 use borne::{Bar, Face, Frame, Limits, Moving, Places, Run, Weighed};
+use closer::Closer;
 use cored::{Core, Deep, Solid};
 use crossing::Touching;
 use figure::{Masses, cross, dot, minus, put, rotated, span, unit};
@@ -68,13 +70,14 @@ pub extern "C" fn seen(
     matrices: Given<[[f64; 4]; 4]>,
     mut out: Filled<[i64; 2]>,
 ) {
-    let mut eye = Eye::new();
+    let (mut eye, mut closer) = (Eye::new(), Closer::new(&figure.surface.shell));
     each(figure, &matrices, &mut out, |posed, out| {
         posed.whole();
         let [back, hit] = eye.see(posed, &figure.surface.shell, &looks, &ways);
         *out = [back, hit];
         if back as f64 > doubt * hit as f64 {
-            let [back, all] = eye.see(posed, &figure.surface.shell, &fine, &ways);
+            closer.take(posed, &figure.surface.shell);
+            let [back, all] = closer.see(posed, &figure.surface.shell, &fine, &ways, &eye.blocks);
             out[0] = (hit as f64 * (back as f64 / all as f64)).round_ties_even() as i64;
         }
     });
@@ -283,6 +286,27 @@ pub extern "C" fn cored(
             let [sunk, pressed]: [Deep; 2] = solid.deepest(&mut posed, &own.collect::<Vec<_>>(), &soft);
             deep[n] = [sunk.metres, f64::from(sunk.point), pressed.metres, f64::from(pressed.point)];
         }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn threaded(
+    closed: &Figure,
+    matrices: Given<[[f64; 4]; 4]>,
+    joints: usize,
+    frames: Given<usize>,
+    lines: Given<[[f64; 3]; 2]>,
+    end: f64,
+    mut deep: Filled<f64>,
+) {
+    let (mut posed, mut solid) = (Posed::new(&closed.surface), Solid::new(&closed.surface));
+    let mut last = usize::MAX;
+    for ((frame, line), deep) in frames.iter().zip(lines.iter()).zip(deep.iter_mut()) {
+        if std::mem::replace(&mut last, *frame) != *frame {
+            posed.turn(&matrices[frame * joints..][..joints]);
+            solid.turn(&posed);
+        }
+        *deep = solid.threaded(&mut posed, line, end);
     }
 }
 
