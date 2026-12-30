@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import rust, trace
+from . import parallel, rust, trace
 from .paths import CACHE
 from .rust import RUSTC  # noqa: F401
 
@@ -84,16 +84,13 @@ def _made(name, sources):
     made = CACHE / f"{name}-{made_from[:16]}.so"
     if not made.exists():
         made.parent.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=made.parent) as folder:
-            for file, text in sources.items():
-                Path(folder, file).write_text(text, encoding="utf-8")
-            fresh = Path(folder, made.name)
-            subprocess.run([rust.RUSTC, *COMPILE, "-o", fresh, Path(folder, f"{name}.rs")], check=True)
-            try:
+        with parallel.alone(made.with_name(f"{name}.lock")), tempfile.TemporaryDirectory(dir=made.parent) as folder:
+            if not made.exists():
+                for file, text in sources.items():
+                    Path(folder, file).write_text(text, encoding="utf-8")
+                fresh = Path(folder, made.name)
+                subprocess.run([rust.RUSTC, *COMPILE, "-o", fresh, Path(folder, f"{name}.rs")], check=True)
                 os.replace(fresh, made)
-            except PermissionError:
-                if not made.exists():
-                    raise
     return made
 
 

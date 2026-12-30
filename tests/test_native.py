@@ -176,12 +176,14 @@ def test_the_looks_at_a_muscle_counted_in_rust_are_those_that_numpy_counts():
     )
 
 
-def test_threads_that_ask_first_at_once_each_get_the_compiled_rays(monkeypatch, tmp_path):
+def test_threads_that_ask_first_at_once_each_get_the_rays_which_are_compiled_once(monkeypatch, tmp_path):
+    run, asked = subprocess.run, []
     monkeypatch.setattr(native, "CACHE", tmp_path)
     monkeypatch.setattr(native, "compiled", native.compiled.__wrapped__)
+    monkeypatch.setattr(native.subprocess, "run", lambda *a, **k: asked.append(a) or run(*a, **k))
     with ThreadPoolExecutor(4) as pool:
         assert all(pool.map(lambda _: native.compiled("rays", "cast"), range(4)))
-    assert [p.suffix for p in tmp_path.iterdir()] == [".so"]
+    assert len(asked) == 1 and sorted(p.suffix for p in tmp_path.iterdir()) == [".lock", ".so"]
 
 
 def test_without_rust_the_pipeline_says_how_to_get_it(monkeypatch):

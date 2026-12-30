@@ -31,6 +31,13 @@ def distances(shape, P):
     return out
 
 
+def ways_out(shape, P):
+    P = np.ascontiguousarray(P, np.float64).reshape(-1, 3)
+    out = np.empty(P.shape)
+    native.compiled("shaped", "ways_out")(numbers(shape), P, out)
+    return out
+
+
 def within(points, p):
     way = np.empty(2)
     off = native.compiled("shaped", "within")(np.array(points, np.float64, order="C").reshape(-1, 2), p, way)

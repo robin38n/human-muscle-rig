@@ -9,6 +9,16 @@ HELD = RING.held(np.array([0.2, 1.7, 0.1]), np.array([0.1, 0.2, 1.0]), np.array(
 BOX = props.Prop("box", "box", (0.1, 0.3, -0.2), size=(0.4, 0.6, 0.8))
 
 
+@pytest.mark.parametrize("shape", [None, BOX, RING, HELD, *(props.Prop("bar", axis=a, bend=0.2, **BAR) for a in "xyz")])
+def test_the_way_out_of_a_shape_is_the_way_on_which_the_distance_grows(shape):
+    P = np.random.default_rng(3).uniform(-1, 1, (4000, 3)) * (1.0, 1.0, 0.6) + (0.1, 1.2, -0.2)
+    ways, by, h = shapes.ways_out(shape, P), [], 1e-6
+    for step in h * np.eye(3):
+        by.append((shapes.distances(shape, P + step) - shapes.distances(shape, P - step)) / (2 * h))
+    assert ways == pytest.approx(np.stack(by, axis=1), abs=1e-6)
+    assert np.linalg.norm(ways, axis=1) == pytest.approx(1.0)
+
+
 def test_the_floor_is_as_far_as_a_point_is_high():
     P = np.random.default_rng(0).normal(size=(9, 3))
     assert np.array_equal(shapes.distances(None, P), P[:, 1])

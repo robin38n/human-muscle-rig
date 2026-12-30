@@ -1,0 +1,32 @@
+mod algebra;
+mod handed;
+
+use algebra::{Singular, turn_onto};
+use handed::{Filled, Given};
+
+#[unsafe(no_mangle)]
+pub extern "C" fn principal(columns: Given<f64>, mut ways: Filled<[f64; 3]>) {
+    let mut parts = Singular::default();
+    parts.of(&columns, columns.len() / 3);
+    for (k, way) in ways.iter_mut().enumerate() {
+        way.copy_from_slice(parts.way(k));
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn least(columns: Given<f64>, right: Given<f64>, cut: f64, mut out: Filled<f64>) {
+    let mut parts = Singular::default();
+    parts.of(&columns, right.len());
+    parts.least(&right, cut, &mut out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn turned(from_by_to: Given<[f64; 3]>, mut out: Filled<[f64; 3]>) {
+    let [x, y, z, w] = turn_onto(&[from_by_to[0], from_by_to[1], from_by_to[2]]);
+    let rows = [
+        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - z * w), 2.0 * (x * z + y * w)],
+        [2.0 * (x * y + z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - x * w)],
+        [2.0 * (x * z - y * w), 2.0 * (y * z + x * w), 1.0 - 2.0 * (x * x + y * y)],
+    ];
+    out.copy_from_slice(&rows);
+}

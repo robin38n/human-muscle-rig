@@ -100,22 +100,21 @@ def test_a_passed_key_is_reached_where_the_shared_clock_shows_its_time():
     assert s * s * (3 - 2 * s) == pytest.approx(1 / 3, abs=0.01) and f > 90
 
 
-def test_a_solve_that_the_svd_gives_up_on_starts_again_beside_it(monkeypatch):
-    real, tried = carry.least_squares, []
-
-    def fails_once(residual, x, *rest, **options):
-        tried.append(x[0])
-        if len(tried) == 1:
-            raise np.linalg.LinAlgError("SVD did not converge")
-        return real(residual, x, *rest, **options)
-
-    monkeypatch.setattr(carry, "least_squares", fails_once)
-    bounds = np.full(2, -1.0), np.full(2, 1.0)
-    x = carry._least(lambda x: x - (0.5, 0.2), np.full(2, 0.1), lambda x: np.eye(2), bounds)
-    assert x == pytest.approx([0.5, 0.2], abs=1e-3) and 0 < tried[1] - tried[0] < 1e-8
-    monkeypatch.setattr(carry, "least_squares", lambda *_, **__: np.linalg.cholesky(-np.eye(2)))
-    with pytest.raises(np.linalg.LinAlgError):
-        carry._least(None, np.zeros(2), None, bounds)
+@made
+def test_a_pose_carried_to_the_body_it_is_written_on_stays_as_it_is():
+    m, light = (pickle.loads((build_of(BODIES[0]) / f"{name}.pkl").read_bytes()) for name in ("model", "lite"))
+    him, changed = carry.Figure(m, light, pose.Motion.of(m)), {}
+    for name in him.motion.poses:
+        seen = carry.touches(him, [name], [], keyed=set())
+        fit, again = (carry.Fit(him, seen, [name], 1.0, him.sk.offsets[0]) for _ in range(2))
+        angles, (most, *_) = fit.solve()
+        assert again.solve()[0] == angles and again.x.tobytes() == fit.x.tobytes(), name
+        changed[name] = abs(most)
+        kept = {j: own for j, own in fit.base.items() if j != "root" and not any(j == k for k, _ in fit.made_up)}
+        for joint, own in kept.items():
+            for rotation, degrees in angles[joint].items():
+                assert degrees == pytest.approx(own.get(rotation, 0.0), abs=abs(most) + 1e-3), (name, joint)
+    assert max(changed.values()) < 1 and np.mean([most == 0.0 for most in changed.values()]) > 0.9, changed
 
 
 @made
