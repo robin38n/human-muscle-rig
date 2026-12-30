@@ -218,6 +218,14 @@ def pressed(now, joint):
     return np.linalg.norm(pulls + weight + pushed(now, found, lambda t: below[t.joint]))
 
 
+@pytest.mark.parametrize("name, measured", [("push_up_top", 0.69), ("push_up_bottom", 0.75)])
+def test_the_hands_carry_as_much_of_the_body_as_a_scale_under_them_shows(figure, moment, name, measured):
+    now, arms = moment(name), figure.body.below[figure.body.index["forearm_r"]]
+    arms = arms | figure.body.below[figure.body.index["forearm_l"]]
+    carried = pushed(now, now.solve(), lambda t: arms[t.joint])[1]
+    assert carried / (G * figure.mass_weight.sum()) == pytest.approx(measured, abs=0.04)
+
+
 def test_two_kilograms_in_the_outstretched_hand_press_the_shoulder_about_twice_as_hard(figure, loaded):
     two = 2 * figure.mass_weight.sum() / 72
     empty, held = (pressed(loaded("arm_out", *load), "upper_arm_r") for load in ([], [(["palm_r"], two)]))

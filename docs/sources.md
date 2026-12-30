@@ -73,6 +73,7 @@ What the tests hold the result to:
 | What | Measured | Source |
 |---|---|---|
 | a hang with bent elbows | the muscles that bend the fingers worked alike in 17 climbers with straight arms and with the elbows at 135 and 90 | [Front Sports Act Living 2023;5:1251089](https://doi.org/10.3389/fspor.2023.1251089) |
+| the hands of a push-up | held still by 28 men, they carry 69 % of the body at the top and 75 at the bottom | [J Strength Cond Res 2011;25:497](https://doi.org/10.1519/JSC.0b013e3181bde2cf) |
 
 ## The limits of the joints
 
