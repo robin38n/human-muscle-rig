@@ -251,6 +251,22 @@ def test_a_refitted_tree_matches_all_triangles_within_reach(pair, monkeypatch):
             assert np.array_equal(a, b)
 
 
+def test_each_search_excludes_exactly_the_current_attachments(pair):
+    system, layer = pair
+    P = system.rest
+    first = layer._before(P)
+    points = layer.points[::2]
+    body = system.on.body[system.on.faces[first[1], 0]]
+    excluded = (body == 2) & np.isin(layer.points[first[0]], points)
+    assert excluded.any() and not excluded.all()
+    system.on.tied[points, -1] = 2
+    for now, old in zip(layer._before(P), first):
+        assert np.array_equal(now, old[~excluded])
+    system.on.tied[points, -1] = -1
+    for now, old in zip(layer._before(P), first):
+        assert np.array_equal(now, old)
+
+
 def test_refresh_keeps_the_small_pulls_as_well_as_the_large_ones(pair):
     _, layer = pair
     at = np.array([0, 1])

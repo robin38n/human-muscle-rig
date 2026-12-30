@@ -329,7 +329,11 @@ class Areolar:
 
     def _before(self, P, gap=None):
         P, faces, m = np.ascontiguousarray(P, float), self.on.faces, len(self.points)
-        X, own, tied = P[self.points], self.on.body[self.points], self.on.tied[self.points]
+        X = P[self.points]
+        eligible = np.ones((int(self.on.body.max(initial=0)) + 2, m), bool)
+        column = np.arange(m)
+        eligible[self.on.body[self.points], column] = False
+        eligible[self.on.tied[self.points], column[:, None]] = False
         across = np.cross(*(P[self.muscles[:, k]] - P[self.muscles[:, 0]] for k in (1, 2)))
         out = np.stack([np.bincount(self.muscles.ravel(), np.repeat(across[:, i], 3), len(P)) for i in range(3)], 1)
         out = out[self.points] / 6
@@ -343,7 +347,7 @@ class Areolar:
             its = its if bare is None else its[~bare[its]]
             if not len(its):
                 continue
-            some = np.flatnonzero((own != number) & (tied != number).all(1))
+            some = np.flatnonzero(eligible[number])
             if find is not None:
                 find(
                     P,
