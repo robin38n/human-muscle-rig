@@ -307,27 +307,72 @@ class Body:
     TOUCHING = 3
     PROBES = 1500
 
-    def __init__(self, m, step=3):
-        layers = [(la, thinned(la.cell, step)) for la in m.layers.values()]
-        self.V, self.joints, self.weights = (
-            np.concatenate([getattr(la, name)[own] for la, own in layers]) for name in ("V", "joints", "weights")
-        )
+    def __init__(self, m, step=3, probes=1500):
+        self.skeleton = m.skeleton
+        self.probes = probes
+        self._targets = {}
+        self._obstacles = {}
+        layers = list(m.layers.values())
+        self.surface = None
+        if any(getattr(layer, "shapes", None) is not None for layer in layers):
+            self.surface = Skinned.of(m.skeleton, ((layer, slice(None, None, step)) for layer in layers))
+            self.V, self.joints, self.weights = self.surface.V, self.surface.joints, self.surface.weights
+            return
+        self.V = np.concatenate([la.V[::step] for la in layers]).astype(np.float64)
+        self.joints = np.concatenate([la.joints[::step] for la in layers])
+        self.weights = np.concatenate([la.weights[::step] for la in layers])
 
+    def obstacle(self, q, limbs):
+        key = frozenset(limbs)
+        if key not in self._obstacles:
+            self._obstacles[key] = self._parts(key)
+        fixed, moving = self._obstacles[key]
+        matrices = skin_matrices(self.skeleton, world_matrices(self.skeleton, q))
+        return cKDTree(fixed.posed(matrices)), moving
 
-def thinned(cell, step):
-    begins = np.flatnonzero(np.r_[True, cell[1:] != cell[:-1]][: len(cell)])
-    return (np.arange(len(cell)) - np.repeat(begins, np.diff(begins, append=len(cell)))) % step == 0
+    def _parts(self, limbs):
+        own = set().union(*(self.skeleton.limb(j) for j in limbs))
+        outside = ~np.isin(self.joints[:, 0], list(own))
+        turns = own.copy()
+        for rider, way in _helpers(Own(self.skeleton))[1]:
+            if any(j in turns for j, _ in way):
+                turns.update(self.skeleton.below(rider))
+        moving = (np.isin(self.joints, list(turns)) & (self.weights > 0)).any(axis=1)
+        if self.surface is not None:
+            for _, moves in self.surface.shaped:
+                for rows, _ in moves:
+                    moving[rows] = True
+        still = np.flatnonzero(outside & ~moving)
+        fixed = Skinned(self.skeleton, self.V[still], self.joints[still], self.weights[still])
+        pick = np.flatnonzero(outside & moving)
+        return fixed, self._subset(pick) if len(pick) else None
 
+    def _subset(self, pick):
+        if self.surface is not None:
+            return self.surface.subset(self.skeleton, pick)
+        return Skinned(self.skeleton, self.V[pick], self.joints[pick], self.weights[pick])
 
-@functools.lru_cache(maxsize=4)
-def _laid(own):
-    return points(own.it.V, own.it.joints, own.it.weights)
+    def _target(self, joint):
+        below = {*self.skeleton.below(joint)} - {joint, *self.skeleton.helpers(joint)}
+        pick = np.flatnonzero(np.isin(self.joints[:, 0], list(below)))
+        return self._subset(pick[:: max(1, len(pick) // self.probes)])
 
-
-def points(V, joints, weights):
-    held = weights != 0
-    first = np.cumsum([0, *held.sum(axis=1)])
-    return native.struct("points", "Points", places=V, first=first, joints=joints[held], weights=weights[held])
+    def touches(self, q, joint, obstacle):
+        if joint not in self._targets:
+            self._targets[joint] = self._target(joint)
+        fixed, moving = obstacle
+        matrices = skin_matrices(self.skeleton, world_matrices(self.skeleton, q))
+        P = self._targets[joint].posed(matrices)
+        near = fixed.query(P, distance_upper_bound=self.MARGIN)[0] < self.MARGIN
+        if moving is not None and len(P) and near.sum() < self.TOUCHING:
+            Q = moving.posed(matrices)
+            for axis, points in enumerate(P.T):
+                x = Q[:, axis]
+                Q = Q[(x >= points.min() - self.MARGIN) & (x <= points.max() + self.MARGIN)]
+                if not len(Q):
+                    return False
+            near |= cKDTree(Q).query(P, distance_upper_bound=self.MARGIN)[0] < self.MARGIN
+        return int(near.sum()) >= self.TOUCHING
 
 
 def _tidy(value):
