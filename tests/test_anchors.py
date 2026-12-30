@@ -151,6 +151,26 @@ def test_holds_too_far_apart_are_missed_alike_from_whichever_side_the_figure_tur
         assert same_rotation(turn, pose.quat((1, 0, 0), 10))
 
 
+def test_a_symmetric_figure_pulled_up_at_both_hands_lies_on_both_edges_and_noise_tips_it_to_neither_side():
+    m, frames = armed_model(), 20
+    sk = m.skeleton
+    hands = [Anchor("hand" + side, sk.index("forearm" + side), (0.0, -0.3, 0.0)) for side in ("_r", "_l")]
+    hold = {Anchor("trunk", region=(0,)): FLOOR, Anchor("neck", joint=0): Target("plane", 0.15 * Y, Y)}
+    hold |= {hand: Target("plane", 0.15 * Y, Y) for hand in hands}
+    pitched = np.tile(pose.IDENTITY, (frames, len(sk.names), 1))
+    pitched[:, 0] = [pose.quat((1, 0, 0), degrees) for degrees in np.linspace(97, 80, frames)]
+
+    def stands(rotations):
+        turned, root = placing.roots(sk, m.layers, rotations, np.zeros(frames), [(0, hold)])
+        return pose.world_matrices(sk, turned, root)[..., :3, 3]
+
+    still = stands(pitched)
+    assert np.array_equal(still[:, sk.mirror] * [-1, 1, 1], still)
+    for seed in range(5):
+        noise = np.random.default_rng(seed).uniform(-1e-13, 1e-13, pitched.shape)
+        assert np.abs(stands(pitched + noise) - still).max() < 1e-10
+
+
 def test_pinned_hands_and_feet_keep_the_figure_in_place_however_the_pose_tips_it():
     m = tiny_model()
     rotations = np.array([lying(a) for a in (80, 80, 85, 70, 80)])

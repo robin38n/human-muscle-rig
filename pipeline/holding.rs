@@ -3,19 +3,21 @@
 use crate::algebra::{inverse_where_it_holds, symmetric};
 use crate::figure::{
     Figure, Masses, Place, Rows, STILL, Turn, Vector, by, cross, dot, minus, multiplied, norm, plus, put, rotated,
-    rows, span, transposed,
+    rows, transposed,
 };
 use crate::handed::Given;
-use crate::points::{Points, unbound};
+use crate::points::unbound;
+use crate::regions::{Lowest, Regions};
+use crate::tiles::Skin;
 use std::array::from_fn;
-use std::ops::Range;
 
-const MET: f64 = 1e-6;
 const TURNS: usize = 50;
 const TURN_CUT: f64 = 1e-3;
 const FIX_CUT: f64 = 1e-9;
 const SOFT: f64 = 1e-3;
-const UNTURNED: f64 = 1e-12;
+const UNTURNED: f64 = 1e-7;
+const MET: f64 = 1e-6;
+const CLOSER: f64 = 1.0 - 1e-9;
 const LEVEL: f64 = 1.0 - 1e-9;
 
 pub const POINT: usize = 0;
@@ -29,8 +31,6 @@ pub struct Anchors<'a> {
     pub offsets: Given<'a, [f64; 3]>,
     pub rests: Given<'a, bool>,
     pub whole: Given<'a, bool>,
-    pub first_point: Given<'a, usize>,
-    pub points: Given<'a, usize>,
     pub first_carrier: Given<'a, usize>,
     pub carriers: Given<'a, usize>,
 }
@@ -98,16 +98,16 @@ pub fn share_that_holds(held: &[Held], soft: &[bool]) -> Rows {
 pub struct Body<'a> {
     pub figure: &'a Figure<'a>,
     pub masses: &'a Masses<'a>,
-    pub skin: &'a Points<'a>,
+    pub skin: &'a Skin<'a>,
     pub anchors: &'a Anchors<'a>,
-    pub floor: &'a [usize],
+    pub regions: &'a Regions<'a>,
 }
 
 #[derive(Default)]
 pub struct Scratch {
     pub world: Vec<Place<3>>,
-    pub skin: Vec<Place<3>>,
-    clouds: Vec<Vector>,
+    pub bones: Vec<Place<3>>,
+    pub lowest: Lowest,
 }
 
 impl Scratch {
@@ -117,23 +117,24 @@ impl Scratch {
     }
 
     fn unbind(&mut self, figure: &Figure) {
-        self.skin.resize(figure.joints(), [[0.0; 4]; 3]);
-        unbound(figure, &self.world, &mut self.skin);
+        self.bones.resize(figure.joints(), [[0.0; 4]; 3]);
+        unbound(figure, &self.world, &mut self.bones);
     }
 }
 
 pub fn above_the_floor(
     figure: &Figure,
-    skin: &Points,
-    floor: &[usize],
+    skin: &Skin,
+    (regions, region): (&Regions, usize),
     q: &[Turn],
     lift: f64,
     scratch: &mut Scratch,
 ) -> Vector {
     scratch.stand(figure, q, &[0.0; 3]);
     scratch.unbind(figure);
-    let low = floor.iter().map(|n| skin.height(*n, &scratch.skin)).fold(f64::INFINITY, f64::min);
-    [0.0, lift - low, 0.0]
+    let up = (&[0.0, 1.0, 0.0], &scratch.bones[..]);
+    let low = regions.lowest(skin, region, up, 0.0, |_| true, &mut scratch.lowest);
+    [0.0, lift - low.high, 0.0]
 }
 
 pub fn turned(q: &[Turn], turn: Turn) -> Vec<Turn> {
@@ -144,30 +145,76 @@ pub fn turned(q: &[Turn], turn: Turn) -> Vec<Turn> {
     out
 }
 
-pub fn lowest(points: impl Iterator<Item = Vector>, direction: &Vector) -> Vector {
-    points
-        .fold((f64::INFINITY, [0.0; 3]), |best, p| {
-            let height = dot(&p, direction);
-            if height < best.0 { (height, p) } else { best }
-        })
-        .1
+enum Spot {
+    At(Vector),
+    Lowest(usize),
 }
 
-struct Seen {
-    at: Vector,
-    cloud: Range<usize>,
+struct Seen<'a> {
+    held: &'a [Held],
+    squares: Vec<f64>,
+    spots: Vec<Spot>,
+    facing: Turn,
+    pivot: Vector,
+    near: Vector,
+    fixes: Rows,
+    inverse: Rows,
 }
 
-struct Look {
-    moved: [Vector; 3],
-    off: Vector,
+struct Met {
+    turn: Turn,
+    root: Vector,
+    points: Vec<Vector>,
+    off: f64,
+    met: bool,
+}
+
+pub fn felt(facing: Turn, turn: &Vector, least: f64) -> Vector {
+    let own = rows(facing);
+    rotated(&own, &rotated(&transposed(&own), turn).map(|x| if x.abs() < least { 0.0 } else { x }))
+}
+
+fn turned_by(way: &Vector, angle: f64, turn: Turn) -> Turn {
+    let turn = multiplied(by(way, angle), turn);
+    let size = turn.iter().fold(0.0, |sum, x| sum + x * x).sqrt();
+    turn.map(|x| x / size)
+}
+
+impl Seen<'_> {
+    fn off(&self, k: usize, p: &Vector, root: &Vector) -> Vector {
+        self.held[k].target.off(&plus(&plus(p, &self.pivot), root))
+    }
+
+    fn turn_that_meets(&self, met: &Met) -> Vector {
+        let moved = |p: &Vector| -> [Vector; 3] { from_fn(|k| cross(&axis(k), p)) };
+        let mut follow = [[0.0; 3]; 3];
+        for ((held, square), p) in self.held.iter().zip(&self.squares).zip(&met.points) {
+            for (follow, moved) in follow.iter_mut().zip(moved(p)) {
+                let fixed = held.target.fixed(&moved);
+                *follow = from_fn(|k| follow[k] + square * fixed[k]);
+            }
+        }
+        let follow = follow.map(|follow| rotated(&self.inverse, &follow));
+        let (mut grip, mut pull) = ([[0.0; 3]; 3], [0.0; 3]);
+        for (k, p) in met.points.iter().enumerate() {
+            let (square, off, moved) = (self.squares[k], self.off(k, p, &met.root), moved(p));
+            let ways: [Vector; 3] = from_fn(|i| self.held[k].target.fixed(&minus(&moved[i], &follow[i])));
+            for i in 0..3 {
+                pull[i] += square * dot(&ways[i], &off);
+                (0..3).for_each(|j| grip[i][j] += square * dot(&ways[i], &ways[j]));
+            }
+        }
+        let found = symmetric(grip);
+        let turning = (0..3).filter(|k| found.values[*k] > TURN_CUT * TURN_CUT * found.values[2]);
+        let step = turning.fold([0.0; 3], |step, k| {
+            let much = dot(&found.ways[k], &pull) / found.values[k];
+            from_fn(|i| step[i] - much * found.ways[k][i])
+        });
+        felt(multiplied(met.turn, self.facing), &step, UNTURNED)
+    }
 }
 
 impl Body<'_> {
-    pub fn points_of(&self, anchor: usize) -> &[usize] {
-        &self.anchors.points[span(&self.anchors.first_point, anchor)]
-    }
-
     pub fn on_its_skin(&self, held: &Held) -> bool {
         held.target.kind == PLANE && self.anchors.rests[held.anchor]
     }
@@ -189,12 +236,15 @@ impl Body<'_> {
         put(&world[self.anchors.joints[anchor] as usize], &self.anchors.offsets[anchor])
     }
 
-    pub fn at(&self, held: &Held, scratch: &Scratch) -> Vector {
+    pub fn at(&self, held: &Held, scratch: &mut Scratch) -> Vector {
         if !self.on_its_skin(held) {
             return self.point(held.anchor, &scratch.world);
         }
-        let points = self.points_of(held.anchor).iter().map(|n| self.skin.posed(*n, &scratch.skin));
-        lowest(points, &held.target.direction)
+        self.touching(held.anchor, &held.target.direction, scratch)
+    }
+
+    fn touching(&self, anchor: usize, way: &Vector, scratch: &mut Scratch) -> Vector {
+        self.regions.touching(self.skin, anchor, (way, &scratch.bones), &mut scratch.lowest)
     }
 
     pub fn lying(&self, held: &[Held]) -> bool {
@@ -203,25 +253,58 @@ impl Body<'_> {
     }
 
     pub fn above_the_floor(&self, q: &[Turn], lift: f64, scratch: &mut Scratch) -> Vector {
-        above_the_floor(self.figure, self.skin, self.floor, q, lift, scratch)
+        let floor = (self.regions, self.anchors.joints.len());
+        above_the_floor(self.figure, self.skin, floor, q, lift, scratch)
     }
 
-    fn see(&self, q: &[Turn], held: &[Held], pivot: &Vector, scratch: &mut Scratch) -> Vec<Seen> {
+    fn see<'a>(
+        &self,
+        q: &[Turn],
+        (held, soft): (&'a [Held], &[bool]),
+        near: &Vector,
+        scratch: &mut Scratch,
+    ) -> Seen<'a> {
+        let pivot = self.figure.offsets[0];
         self.stand(q, &[0.0; 3], scratch);
         if held.iter().any(|held| self.on_its_skin(held)) {
             self.unbind(scratch);
         }
-        let Scratch { world, skin, clouds } = scratch;
-        clouds.clear();
-        let seen = held.iter().map(|held| {
-            let from = clouds.len();
-            if !self.on_its_skin(held) {
-                return Seen { at: minus(&self.point(held.anchor, world), pivot), cloud: from..from };
-            }
-            clouds.extend(self.points_of(held.anchor).iter().map(|n| minus(&self.skin.posed(*n, skin), pivot)));
-            Seen { at: [0.0; 3], cloud: from..clouds.len() }
+        let spots = held.iter().map(|held| match self.on_its_skin(held) {
+            true => Spot::Lowest(held.anchor),
+            false => Spot::At(minus(&self.point(held.anchor, &scratch.world), &pivot)),
         });
-        seen.collect()
+        let (spots, weights) = (spots.collect(), weights(held, soft));
+        let fixes = fixes(held, &weights);
+        let inverse = inverse_where_it_holds(fixes, FIX_CUT);
+        let squares = weights.iter().map(|weight| weight * weight).collect();
+        Seen { held, squares, spots, facing: q[0], pivot, near: *near, fixes, inverse }
+    }
+
+    fn met(&self, seen: &Seen, turn: Turn, scratch: &mut Scratch) -> Met {
+        let (rows, mut points) = (rows(turn), Vec::with_capacity(seen.held.len()));
+        for (held, spot) in seen.held.iter().zip(&seen.spots) {
+            let at = match spot {
+                Spot::At(at) => *at,
+                Spot::Lowest(anchor) => {
+                    let way = rotated(&transposed(&rows), &held.target.direction);
+                    minus(&self.touching(*anchor, &way, scratch), &seen.pivot)
+                }
+            };
+            points.push(rotated(&rows, &at));
+        }
+        let weighed = |root: &Vector| {
+            let offs = points.iter().enumerate().map(|(k, p)| (seen.squares[k], seen.off(k, p, root)));
+            offs.collect::<Vec<_>>()
+        };
+        let pull = weighed(&[0.0; 3])
+            .iter()
+            .fold(rotated(&seen.fixes, &seen.near), |pull, (square, off)| from_fn(|k| pull[k] + square * off[k]));
+        let root = minus(&seen.near, &rotated(&seen.inverse, &pull));
+        let off = weighed(&root).into_iter().map(|(square, off)| square * dot(&off, &off));
+        let (all, worst) = off.fold((0.0, 0.0_f64), |(all, worst), off| (all + off, worst.max(off)));
+        let least = seen.squares.iter().fold(1.0, |least: f64, square| least.min(*square));
+        let alike = seen.squares.iter().all(|square| *square == least);
+        Met { turn, root, points, off: if alike { worst } else { all }, met: worst < MET * MET * least }
     }
 
     pub fn placement(
@@ -239,76 +322,20 @@ impl Body<'_> {
         if self.lying(held) {
             return self.rest(q, &held[0], near, scratch);
         }
-        let pivot = self.figure.offsets[0];
-        let (seen, weights) = (self.see(q, held, &pivot, scratch), weights(held, soft));
-        let fixes = fixes(held, &weights);
-        let (inverse, held_near) = (inverse_where_it_holds(fixes, FIX_CUT), rotated(&fixes, near));
-        let squares: Vec<f64> = weights.iter().map(|weight| weight * weight).collect();
-        let turn_points = |turn: Turn, points: &mut Vec<Vector>| {
-            let (rows, mut pull) = (rows(turn), held_near.map(|x| -x));
-            points.clear();
-            for ((held, square), seen) in held.iter().zip(&squares).zip(&seen) {
-                let direction = rotated(&transposed(&rows), &held.target.direction);
-                let cloud = &scratch.clouds[seen.cloud.clone()];
-                let at = if cloud.is_empty() { seen.at } else { lowest(cloud.iter().copied(), &direction) };
-                let p = rotated(&rows, &at);
-                let off = held.target.off(&plus(&p, &pivot));
-                pull = from_fn(|k| pull[k] - square * off[k]);
-                points.push(p);
-            }
-            plus(near, &rotated(&inverse, &pull))
-        };
-        let least = squares.iter().fold(1.0, |a: f64, b| a.min(*b));
-        let alike = squares.iter().all(|square| *square == squares[0]);
-        let mut points = Vec::with_capacity(held.len());
-        let mut now = (turn, turn_points(turn, &mut points));
-        let mut last = (f64::INFINITY, now);
+        let seen = self.see(q, (held, soft), near, scratch);
+        let mut now = self.met(&seen, turn, scratch);
         for _ in 0..TURNS {
-            let (mut worst, mut all, mut follow) = (0.0_f64, 0.0, [[0.0; 3]; 3]);
-            let mut looks = Vec::with_capacity(held.len());
-            for ((held, square), p) in held.iter().zip(&squares).zip(&points) {
-                let off = held.target.off(&plus(&plus(p, &pivot), &now.1));
-                (worst, all) = (worst.max(square * dot(&off, &off)), all + square * dot(&off, &off));
-                let moved: [Vector; 3] = from_fn(|k| cross(&axis(k), p));
-                for (follow, moved) in follow.iter_mut().zip(&moved) {
-                    let fixed = held.target.fixed(moved);
-                    *follow = from_fn(|k| follow[k] + square * fixed[k]);
-                }
-                looks.push(Look { moved, off });
-            }
-            if worst < MET * MET * least {
-                break;
-            }
-            let off = if alike { worst } else { all }.sqrt();
-            if off >= last.0 {
-                now = last.1;
-                break;
-            }
-            last = (off, now);
-            let follow = follow.map(|follow| rotated(&inverse, &follow));
-            let (mut grip, mut pull) = ([[0.0; 3]; 3], [0.0; 3]);
-            for ((held, square), look) in held.iter().zip(&squares).zip(&looks) {
-                let ways: [Vector; 3] = from_fn(|k| held.target.fixed(&minus(&look.moved[k], &follow[k])));
-                for i in 0..3 {
-                    pull[i] += square * dot(&ways[i], &look.off);
-                    (0..3).for_each(|k| grip[i][k] += square * dot(&ways[i], &ways[k]));
-                }
-            }
-            let found = symmetric(grip);
-            let turning = (0..3).filter(|k| found.values[*k] > TURN_CUT * TURN_CUT * found.values[2]);
-            let step = turning.fold([0.0; 3], |step: Vector, k| {
-                let much = dot(&found.ways[k], &pull) / found.values[k];
-                from_fn(|i| step[i] - much * found.ways[k][i])
-            });
+            let step = seen.turn_that_meets(&now);
             let angle = norm(&step);
-            if angle < UNTURNED {
+            if now.met || angle < UNTURNED / 2.0 {
                 break;
             }
-            let more = multiplied(by(&step.map(|x| x / angle), angle), now.0);
-            let size = more.iter().fold(0.0, |sum, x| sum + x * x).sqrt();
-            let more = more.map(|x| x / size);
-            now = (more, turn_points(more, &mut points));
+            let next = self.met(&seen, turned_by(&step.map(|x| x / angle), angle, now.turn), scratch);
+            if !next.met && next.off >= CLOSER * now.off {
+                break;
+            }
+            now = next;
         }
-        now
+        (now.turn, now.root)
     }
 }

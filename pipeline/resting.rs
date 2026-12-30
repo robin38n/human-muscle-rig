@@ -1,20 +1,18 @@
-use crate::figure::{Rows, Turn, Vector, about, cross, dot, minus, norm, plus, rotated, rows, times};
+use crate::figure::{Rows, Turn, Vector, about, cross, dot, minus, norm, plus, rotated, rows, times, transposed};
 use crate::holding::{Body, Held, Scratch, axis};
+use crate::shapes::{Spot, hull};
 use std::array::from_fn;
 
 const TOUCH: f64 = 1e-6;
-const NEAR: f64 = 0.003;
-const WIDE: f64 = 0.05;
 const STEPS: usize = 100;
-const ROUNDED: f64 = 1e-9;
-const BEYOND: f64 = 1e-12;
 const TURNED: f64 = 1e-6;
-
-type Flat = [f64; 2];
+const BEYOND: f64 = 1e-12;
+const CLOSER: f64 = 1e-13;
+const SWEEPS: usize = 40;
 
 struct Tip {
-    at: Flat,
-    along: Option<Flat>,
+    at: Spot,
+    along: Option<Spot>,
 }
 
 #[derive(Clone, Copy)]
@@ -29,33 +27,7 @@ impl Move {
     }
 }
 
-fn chain<'a>(points: impl Iterator<Item = &'a Flat>, out: &mut Vec<Flat>) {
-    let from = out.len();
-    for p in points {
-        while let [.., a, b] = out[from..] {
-            if (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0.0 {
-                break;
-            }
-            out.pop();
-        }
-        out.push(*p);
-    }
-    out.pop();
-}
-
-fn hull(points: &mut Vec<Flat>) -> Vec<Flat> {
-    points.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
-    points.dedup();
-    if points.len() < 3 {
-        return points.clone();
-    }
-    let mut out = Vec::new();
-    chain(points.iter(), &mut out);
-    chain(points.iter().rev(), &mut out);
-    out
-}
-
-fn tip(corners: &[Flat], over: Flat) -> Option<Tip> {
+fn tip(corners: &[Spot], over: Spot) -> Option<Tip> {
     let many = corners.len();
     let edge = |k: usize| {
         let (a, b) = (corners[k], corners[(k + 1) % many]);
@@ -83,49 +55,6 @@ fn tip(corners: &[Flat], over: Flat) -> Option<Tip> {
     Some(best.1)
 }
 
-fn low(points: &[Vector]) -> f64 {
-    points.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min)
-}
-
-fn rolled(points: &mut [Vector], mut centre: Vector, height: f64) -> (Vec<Move>, bool) {
-    let down = height - low(points);
-    let mut now = Move { turn: from_fn(axis), shift: [0.0, down, 0.0] };
-    points.iter_mut().for_each(|p| p[1] += down);
-    centre[1] += down;
-    let mut moves = vec![now];
-    for _ in 0..STEPS {
-        let mut touching: Vec<Flat> = points.iter().filter(|p| p[1] < height + TOUCH).map(|p| [p[0], p[2]]).collect();
-        let Some(Tip { at, along }) = tip(&hull(&mut touching), [centre[0], centre[2]]) else { break };
-        let at = [at[0], height, at[1]];
-        let mut out = [centre[0] - at[0], 0.0, centre[2] - at[2]];
-        if let Some([x, z]) = along {
-            let much = out[0] * x + out[2] * z;
-            out = [out[0] - much * x, 0.0, out[2] - much * z];
-        }
-        let size = norm(&out);
-        let out = out.map(|x| x / size);
-        let beyond = points.iter().filter(|p| p[1] >= height + TOUCH).filter_map(|p| {
-            let far = dot(&minus(p, &at), &out);
-            (far > BEYOND).then(|| (p[1] - height).atan2(far))
-        });
-        let angle = beyond.fold(f64::INFINITY, f64::min);
-        if angle.is_infinite() {
-            return (moves, true);
-        }
-        let step = rows(about(&cross(&[0.0, 1.0, 0.0], &out), angle.to_degrees()));
-        let turned = |p: &Vector| plus(&rotated(&step, &minus(p, &at)), &at);
-        points.iter_mut().for_each(|p| *p = turned(p));
-        let down = height - low(points);
-        points.iter_mut().for_each(|p| p[1] += down);
-        centre = turned(&centre);
-        centre[1] += down;
-        now = Move { turn: times(&step, &now.turn), shift: turned(&now.shift) };
-        now.shift[1] += down;
-        moves.push(now);
-    }
-    (moves, false)
-}
-
 fn turn_of(rows: &Rows) -> Turn {
     let along: Vector = from_fn(|k| rows[k][k]);
     let w = (1.0 + along[0] + along[1] + along[2]).max(0.0).sqrt() / 2.0;
@@ -144,44 +73,70 @@ fn turn_of(rows: &Rows) -> Turn {
     out
 }
 
-fn lowest_of_each_square(points: &[Vector], low: &[f64]) -> Vec<bool> {
-    let least = |k: usize| points.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min);
-    let [x, z] = [0, 2].map(|k| (k, least(k)));
-    let along = |p: &Vector, (k, least): (usize, f64)| ((p[k] - least) / WIDE) as usize;
-    let wide = points.iter().map(|p| along(p, x)).max().map_or(0, |most| most + 1);
-    let squares: Vec<usize> = points.iter().map(|p| along(p, z) * wide + along(p, x)).collect();
-    let mut lowest = vec![f64::INFINITY; squares.iter().max().map_or(0, |most| most + 1)];
-    squares.iter().zip(low).for_each(|(square, low)| lowest[*square] = lowest[*square].min(*low));
-    squares.iter().zip(low).map(|(square, low)| lowest[*square] == *low).collect()
-}
-
 impl Body<'_> {
+    fn swept(
+        &self,
+        region: usize,
+        now: &Move,
+        (at, out): (&Vector, &Vector),
+        among: impl Fn(usize) -> bool,
+        scratch: &mut Scratch,
+    ) -> Option<f64> {
+        let (up, far) = (now.turn[1], rotated(&transposed(&now.turn), out));
+        let mut found = None;
+        for _ in 0..SWEEPS {
+            let angle = found.unwrap_or(std::f64::consts::FRAC_PI_2);
+            let (sin, cos) = angle.sin_cos();
+            let way = from_fn(|k| cos * up[k] - sin * far[k]);
+            let Scratch { bones, lowest, .. } = &mut *scratch;
+            let point = self.regions.lowest(self.skin, region, (&way, bones), 0.0, &among, lowest).point;
+            let off = minus(&now.put(&self.skin.posed(point, bones)), at);
+            let (ahead, above) = (dot(&off, out), off[1]);
+            if ahead <= BEYOND || above.atan2(ahead) >= angle - CLOSER {
+                break;
+            }
+            found = Some(above.atan2(ahead));
+        }
+        found
+    }
+
     pub fn rest(&self, q: &[Turn], held: &Held, near: &Vector, scratch: &mut Scratch) -> (Turn, Vector) {
         self.stand(q, near, scratch);
         self.unbind(scratch);
-        let (centre, height) = (self.masses.centre(&scratch.world), held.target.point[1]);
-        let every = self.points_of(held.anchor).iter().map(|n| self.skin.posed(*n, &scratch.skin));
-        let every: Vec<Vector> = every.collect();
-        let over: Vec<Vector> = every.iter().copied().filter(|p| held.target.over(p)).collect();
-        let points = if over.is_empty() { every } else { over };
-        let least = low(&points);
-        let mut above: Vec<f64> = points.iter().map(|p| p[1] - least).collect();
-        let mut some = lowest_of_each_square(&points, &above);
-        let last = loop {
-            some.iter_mut().zip(&above).for_each(|(some, above)| *some |= *above < NEAR);
-            let mut rolling: Vec<Vector> =
-                points.iter().zip(&some).filter(|(_, some)| **some).map(|(p, _)| *p).collect();
-            let (moves, stopped) = rolled(&mut rolling, centre, height);
-            for (above, p) in above.iter_mut().zip(&points) {
-                let heights = moves.iter().map(|now| now.put(p)[1]);
-                *above = if stopped { 0.0 } else { heights.fold(f64::INFINITY, f64::min) - height };
+        let (centre, height, region) = (self.masses.centre(&scratch.world), held.target.point[1], held.anchor);
+        let bones = scratch.bones.clone();
+        let over = |point: usize| held.target.over(&self.skin.posed(point, &bones));
+        let bounded = held.target.half.iter().any(|half| half.is_finite());
+        let bounded = bounded && self.regions.points_of(region).any(over);
+        let among = |point: usize| !bounded || over(point);
+        let mut now = Move { turn: from_fn(axis), shift: [0.0; 3] };
+        for step in 0..=STEPS {
+            let Scratch { bones, lowest, .. } = &mut *scratch;
+            let low = self.regions.lowest(self.skin, region, (&now.turn[1], bones), TOUCH, among, lowest);
+            now.shift[1] = height - low.high;
+            if step == STEPS {
+                break;
             }
-            if !some.iter().zip(&above).any(|(some, above)| !some && *above < TOUCH + ROUNDED) {
-                break moves[moves.len() - 1];
+            let touching = lowest.points().map(|point| now.put(&self.skin.posed(point, bones)));
+            let (mut touching, mut corners) = (touching.map(|p| [p[0], p[2]]).collect::<Vec<Spot>>(), Vec::new());
+            hull(&mut touching, &mut corners);
+            let centre = now.put(&centre);
+            let Some(Tip { at, along }) = tip(&corners, [centre[0], centre[2]]) else { break };
+            let at = [at[0], height, at[1]];
+            let mut out = [centre[0] - at[0], 0.0, centre[2] - at[2]];
+            if let Some([x, z]) = along {
+                let much = out[0] * x + out[2] * z;
+                out = [out[0] - much * x, 0.0, out[2] - much * z];
             }
-        };
+            let size = norm(&out);
+            let out = out.map(|x| x / size);
+            let Some(angle) = self.swept(region, &now, (&at, &out), among, scratch) else { break };
+            let turn = rows(about(&cross(&[0.0, 1.0, 0.0], &out), angle.to_degrees()));
+            let shift = plus(&rotated(&turn, &minus(&now.shift, &at)), &at);
+            now = Move { turn: times(&turn, &now.turn), shift };
+        }
         let pivot = plus(&self.figure.offsets[0], near);
-        let root = plus(near, &minus(&last.put(&pivot), &pivot));
-        (turn_of(&last.turn), [near[0], root[1], near[2]])
+        let root = plus(near, &minus(&now.put(&pivot), &pivot));
+        (turn_of(&now.turn), [near[0], root[1], near[2]])
     }
 }
