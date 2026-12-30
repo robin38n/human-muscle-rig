@@ -4,7 +4,6 @@ import math
 import os
 import platform
 import re
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -12,10 +11,11 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import trace
+from . import rust, trace
 from .paths import CACHE
+from .rust import RUSTC  # noqa: F401
 
-RUSTC = shutil.which("rustc", path=os.pathsep.join([os.environ.get("PATH", ""), str(Path.home() / ".cargo" / "bin")]))
+HERE = Path(__file__).parent
 COMPILE = ("--edition=2024", "--crate-type=cdylib", "-Copt-level=3", "-Ccodegen-units=1", "-Cpanic=abort")
 KINDS = {
     "f64": np.float64, "f32": np.float32, "usize": np.int64, "i64": np.int64, "i32": np.int32,
@@ -61,30 +61,37 @@ def _taken(rust):
     return np.ctypeslib.as_ctypes_type(KINDS[rust]) if rust in KINDS else ctypes.c_void_p
 
 
-def compiler():
-    return RUSTC and subprocess.run([RUSTC, "--version"], capture_output=True, text=True, check=True).stdout.strip()
+def _sources(name, home):
+    own = Path(home, f"{name}.rs")
+    text = (own if own.exists() else HERE / own.name).read_text(encoding="utf-8")
+    parts = (_sources(part, home) for part in re.findall(r"^mod (\w+);", text, re.M))
+    return {own.name: text} | {file: found for part in parts for file, found in part.items()}
 
 
-def _source(name):
-    text = Path(__file__).with_name(f"{name}.rs").read_text()
-    return text + "".join(map(_source, re.findall(r"^mod (\w+);", text, re.M)))
-
-
-@trace.once
-def compiled(name, function=None):
-    if not RUSTC:
-        return None
-    source, function = _source(name), function or name
-    made_from = hashlib.sha256((source + repr((COMPILE, platform.platform()))).encode()).hexdigest()
+def _made(name, sources):
+    made_from = hashlib.sha256(repr((sources, rust.version(), COMPILE, platform.platform())).encode()).hexdigest()
     made = CACHE / f"{name}-{made_from[:16]}.so"
     if not made.exists():
         made.parent.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=made.parent) as folder:
+            for file, text in sources.items():
+                Path(folder, file).write_text(text, encoding="utf-8")
             fresh = Path(folder, made.name)
-            subprocess.run([RUSTC, *COMPILE, "-o", fresh, Path(__file__).with_name(f"{name}.rs")], check=True)
-            os.replace(fresh, made)
-    found = getattr(ctypes.CDLL(str(made)), function)
-    asked, given = re.search(rf"C\" fn {function}(?:<'a>)?\((.*?)\)(?: -> (.*?))? {{\n", source, re.S).groups()
+            subprocess.run([rust.RUSTC, *COMPILE, "-o", fresh, Path(folder, f"{name}.rs")], check=True)
+            try:
+                os.replace(fresh, made)
+            except PermissionError:
+                if not made.exists():
+                    raise
+    return made
+
+
+@trace.once
+def compiled(name, function=None, home=HERE):
+    sources, function = _sources(name, home), function or name
+    found = getattr(ctypes.CDLL(str(_made(name, sources))), function)
+    exported = rf"C\" fn {function}(?:<'a>)?\((.*?)\)(?: -> (.*?))? {{\n"
+    asked, given = re.search(exported, sources[f"{name}.rs"], re.S).groups()
     found.argtypes = [_taken(kind.strip()) for kind in re.findall(r": ([^,]+)", asked)]
     found.restype = given and _taken(given)
     return found

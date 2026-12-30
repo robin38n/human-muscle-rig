@@ -1,7 +1,7 @@
 import json
 import platform
 
-from . import cost, kept, native, trace
+from . import cost, kept, rust, trace
 from .checks import LOWER_WORSE, keep_worst
 from .paths import BODIES, BODY, ROOT, build_of
 
@@ -61,7 +61,7 @@ def worse(values, recorded):
 
 def tools():
     return {
-        "compiler": native.compiler(),
+        "compiler": rust.version(),
         "counts_instructions": cost.counted(),
         "packages": trace.lock(),
         "system": platform.platform(),

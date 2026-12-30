@@ -13,11 +13,11 @@ import tomllib
 from importlib.machinery import PathFinder
 from pathlib import Path
 
-from . import cost
+from . import cost, rust
 
 PACKAGE = Path(__file__).resolve().parent
 ROOT = PACKAGE.parent
-FORMAT = 2
+FORMAT = 3
 WHOLE, LEVEL, TOP = "*", "=", "<module>"
 QUIET = {"cache", "cached_property", "contextmanager", "dataclass", "lru_cache", "once"}
 ONLY_COUNT = {f"{PACKAGE.name}/{name}.py" for name in ("cost", "timing")}
@@ -643,6 +643,7 @@ class recording:
                 "format": FORMAT,
                 "python": sys.version,
                 "lock": lock(),
+                "rust": rust.version(),
                 "code": dict(sorted(code.items())),
                 "files": {f: content(f) for f in sorted(files)},
                 "folders": {f: listing(f) for f in sorted(set(names["folders"]) - set(leave))},
@@ -770,6 +771,7 @@ def _now(files, folders, paths, code):
             "format": FORMAT,
             "python": sys.version,
             "lock": lock(),
+            "rust": rust.version(),
             "code": {file: _pieces(file)[0] for file in code if (ROOT / file).is_file()},
             "files": {f: content(f) for f in files},
             "folders": {f: listing(f) for f in folders},
@@ -789,7 +791,7 @@ def changed(record, now=None):
         now = _now(record["files"], record["folders"], record["paths"], record["code"])
     if record.get("format") != now["format"]:
         return ["format"]
-    out = [name for name in ("python", "lock") if record[name] != now[name]]
+    out = [name for name in ("python", "lock", "rust") if record[name] != now[name]]
     for file, found in record["code"].items():
         moved = [piece for piece, was in found.items() if now["code"].get(file, {}).get(piece) != was]
         out += [f"code {file} {piece.rstrip('=') or TOP}" for piece in moved]

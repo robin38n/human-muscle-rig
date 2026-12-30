@@ -135,7 +135,7 @@ FILES = {
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
-    for name in ("__init__", "trace", "kept", "cost", "parallel", "paths"):
+    for name in ("__init__", "trace", "kept", "cost", "parallel", "paths", "rust"):
         (tmp_path / "pipeline").mkdir(exist_ok=True)
         shutil.copy(REAL / f"{name}.py", tmp_path / "pipeline" / f"{name}.py")
     for name, text in FILES.items():
@@ -459,6 +459,12 @@ def test_the_locked_packages_the_pipeline_runs_on_count_and_not_its_tools_or_its
     assert trace.changed(used) == []
     edit(repo, "uv.lock", 'version = "0.1"', 'version = "0.2"')
     assert trace.changed(used) == ["lock"]
+
+
+def test_another_compiler_makes_everything_anew(repo, monkeypatch):
+    used = run(repo, "from pipeline import a")
+    monkeypatch.setattr(trace.rust, "version", lambda: "rustc of tomorrow")
+    assert trace.changed(used) == ["rust"]
 
 
 def test_worker_processes_hand_back_what_they_ran_and_read(repo):
