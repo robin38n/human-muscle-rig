@@ -132,6 +132,15 @@ def test_a_wavy_problem_ends_where_no_small_step_leads_lower(least):
         assert 0.5 * np.sum((t + WAVY * np.sin(2 * t) - b) ** 2) > cost * (1 - 1e-3)
 
 
+def test_numbers_that_a_problem_leaves_open_keep_it_from_nothing(least):
+    A, b, low, _ = problem(4)
+    A[:, 1], A[:, 2] = A[:, 0], 0.0
+    nowhere = np.full(len(low), np.inf)
+    x, cost, _ = least(A, b, -nowhere, nowhere)
+    assert np.isfinite(x).all() and x[2] == 0.0
+    assert cost == pytest.approx(cost_at(A, b, np.linalg.lstsq(A, b, rcond=None)[0]), rel=1e-6)
+
+
 @pytest.mark.parametrize("most", [1, 2, 5])
 def test_it_asks_no_more_often_than_it_may(least, most):
     A, b, low, high = problem(7)
