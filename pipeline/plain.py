@@ -1,11 +1,9 @@
 import pickle
 
 import numpy as np
-from scipy.sparse import coo_matrix, diags
-from scipy.sparse.linalg import spsolve
 from scipy.spatial import cKDTree
 
-from . import catalog, closed, kept, lattice, lite, meshops, model, parallel, rays, shade, skin, voxel
+from . import catalog, closed, kept, lattice, lite, meshops, model, parallel, rays, shade, skin, solvers, voxel
 from .paths import BODY, BUILD, build_of
 
 TRIANGLES = 3600
@@ -39,10 +37,12 @@ def _form(grid, mask):
 
 def _diffuse(V, F, values, width):
     i, j = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2).T
-    distance2 = np.sum((V[i] - V[j]) ** 2, axis=1)
-    rates = (width**2 / np.bincount(i))[i] / np.maximum(distance2, 1e-12)
-    graph = coo_matrix((rates, (i, j)), shape=(len(V), len(V))).tocsc()
-    return spsolve(diags(1 + graph.sum(axis=1).A1, format="csc") - graph, values)
+    pull = 1 / np.maximum(np.sum((V[i] - V[j]) ** 2, axis=1), 1e-12)
+    weight = np.maximum(np.bincount(i, minlength=len(V)), 1) / width**2
+    own = np.arange(len(V))
+    diagonal = weight + np.bincount(i, pull, len(V))
+    rows, columns = np.concatenate([i, own]), np.concatenate([j, own])
+    return solvers.sparse_solved(rows, columns, np.concatenate([-pull, diagonal]), weight[:, None] * values)
 
 
 def _weights(V, F, N, mirror, m):

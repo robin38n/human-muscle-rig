@@ -2,9 +2,9 @@ import pickle
 
 import numpy as np
 from scipy import sparse
-from scipy.spatial import ConvexHull, cKDTree
+from scipy.spatial import cKDTree
 
-from . import catalog, closed, kept, lattice, meshops, model, native, parallel, rig, shade, skin, strung, voxel
+from . import catalog, closed, kept, lattice, meshops, model, native, parallel, rig, shade, skin, solvers, strung, voxel
 from .paths import BODY, BUILD, build_of
 
 TRIANGLES = 36_750
@@ -37,6 +37,7 @@ SEEN_DIRECTIONS, SEEN_STEP = 100, 0.002
 WEIGHT_ROUNDS = 4
 TAKEN = 3
 BORDER_REACH = 0.004
+ON_A_FACE = 1e-12
 
 
 def build(log=print, body=BODY):
@@ -163,7 +164,7 @@ def _phalanges(body, block, bones, root):
             continue
         P = g.world(np.argwhere(part == k))
         c = P.mean(axis=0)
-        a = np.linalg.svd(P - c, full_matrices=False)[2][0]
+        a = solvers.principal_ways(P)[0]
         t = (P - c) @ a
         if np.linalg.norm(c + a * t.max() - root) < np.linalg.norm(c + a * t.min() - root):
             a, t = -a, -t
@@ -203,8 +204,8 @@ def _fingers(body, block, wrist):
 
 def _in_hull(X, points):
     inside = ((X >= points.min(axis=0)) & (X <= points.max(axis=0))).all(axis=-1)
-    planes = ConvexHull(points).equations
-    inside[inside] = (X[inside] @ planes[:, :3].T + planes[:, 3] <= 0).all(axis=1)
+    planes = solvers.hull_planes(points)
+    inside[inside] = (X[inside] @ planes[:, :3].T + planes[:, 3] <= ON_A_FACE).all(axis=1)
     return inside
 
 

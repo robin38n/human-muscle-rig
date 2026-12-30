@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from scipy.spatial import cKDTree
 
-from . import bodies, catalog, kept, lattice, tables
+from . import bodies, catalog, kept, lattice, solvers, tables
 from .paths import BODIES, BODY, BUILD, RIG, build_of
 
 MIRROR_AXIS = np.array([1.0, -1.0, -1.0])
@@ -115,7 +115,7 @@ def _ball(A, B):
     inward = A.mean(0)
     for reach in (0.012, 0.018, 0.026, 0.036):
         patch = _facing(A, B, reach, 40)
-        solution = np.linalg.lstsq(np.c_[2 * patch, np.ones(len(patch))], (patch**2).sum(1), rcond=None)[0]
+        solution = solvers.least_squares(np.c_[2 * patch, np.ones(len(patch))], (patch**2).sum(1))
         centre = solution[:3]
         radius = np.sqrt(max(solution[3] + centre @ centre, 0.0))
         middle = patch.mean(0)
@@ -125,7 +125,7 @@ def _ball(A, B):
 
 
 def _flat(A):
-    return np.linalg.svd(A - A.mean(0), full_matrices=False)[2][2]
+    return solvers.principal_ways(A)[2]
 
 
 def _glide(A, B, lying=0.02):
@@ -160,7 +160,7 @@ def _axis(spec, position, child, bound, structures, mesh=lattice.part_mesh):
     elif isinstance(axis, dict) and "across" in axis:
         pts = _points(structures, axis["across"], mesh)
         near = pts[np.linalg.norm(pts - position, axis=1) < axis.get("reach", 0.045)]
-        axis = np.linalg.svd(near - near.mean(0), full_matrices=False)[2][0]
+        axis = solvers.principal_ways(near)[0]
     elif isinstance(axis, dict):
         ((kind, refs),) = axis.items()
         if kind not in ("normal", "level"):

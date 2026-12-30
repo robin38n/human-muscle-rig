@@ -1,10 +1,24 @@
 import functools
 
 import numpy as np
-import scipy
 from scipy import sparse
 
-from . import bodies, bp3d, catalog, conjugate, geometry, lattice, meshops, native, parallel, rig, skin, voxel
+from . import (
+    bodies,
+    bp3d,
+    catalog,
+    conjugate,
+    curves,
+    geometry,
+    lattice,
+    meshops,
+    native,
+    parallel,
+    rig,
+    skin,
+    solvers,
+    voxel,
+)
 from .lattice import Body, H
 from .paths import BODIES, BUILD, build_of
 
@@ -27,7 +41,7 @@ class Segment:
         full, own = np.linalg.norm(end - start), min(END, np.linalg.norm(end - start) / 3)
         knots = [-1.0, 0.0, own, full - own, full, full + 1.0]
         values = [-across, 0.0, across * own, length - across * own, length, length + across]
-        self.along, self.across = scipy.interpolate.PchipInterpolator(knots, values), across
+        self.along, self.across = curves.monotone(knots, values), across
 
     def __call__(self, points):
         v = np.asarray(points, float) - self.start
@@ -58,9 +72,7 @@ class Trunk:
 class Bent:
     def __init__(self, base, landmarks, targets):
         self.base = base
-        self.spline = scipy.interpolate.RBFInterpolator(
-            landmarks, targets - base(landmarks), kernel="thin_plate_spline"
-        )
+        self.spline = solvers.Radial(landmarks, targets - base(landmarks), thin=True)
 
     def __call__(self, points):
         points = np.asarray(points, float)
@@ -68,14 +80,14 @@ class Bent:
 
 
 def _steady(knots, values):
-    curve, low, high = scipy.interpolate.PchipInterpolator(knots, values), knots[0], knots[-1]
+    curve, low, high = curves.monotone(knots, values), knots[0], knots[-1]
     return lambda y: curve(np.clip(y, low, high))
 
 
 def _onward(knots, values):
     slope = [(values[1] - values[0]) / (knots[1] - knots[0]), (values[-1] - values[-2]) / (knots[-1] - knots[-2])]
     ends = [knots[0] - 1.0, *knots, knots[-1] + 1.0], [values[0] - slope[0], *values, values[-1] + slope[1]]
-    return scipy.interpolate.PchipInterpolator(*ends)
+    return curves.monotone(*ends)
 
 
 def _pelvis(points, hip):

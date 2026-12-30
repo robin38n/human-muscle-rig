@@ -1,10 +1,9 @@
 import functools
 
 import numpy as np
-import scipy
 from scipy.spatial import cKDTree
 
-from . import eyes, meshops, tables, voxel
+from . import curves, eyes, meshops, solvers, tables, voxel
 from .paths import CATALOG
 
 STEP = 0.0003
@@ -108,7 +107,7 @@ class Lids:
         even = voxel.smoothed(skin, EVEN / STEP, "nearest").ravel()
         within = opening(P)
         off = np.maximum(-within, 0)
-        thick = scipy.interpolate.PchipInterpolator(*np.transpose(THICK))(np.minimum(off, THICK[-1][0]))
+        thick = curves.monotone(*np.transpose(THICK))(np.minimum(off, THICK[-1][0]))
         lid = _greater(_over_eye(P, thick, STEEP, 0.0015), _corners(P) + thick / 3, 0.0015)
         upper = lid + (_greater(lid, even, CREASE) - lid) * _smooth((off - UPPER[0]) / (UPPER[1] - UPPER[0]))
         lower = lid + (even - lid) * _smooth((off - LOWER[0]) / (LOWER[1] - LOWER[0]))
@@ -133,7 +132,7 @@ class Lids:
         known = np.isfinite(height) & (off > RIM)
         ring = np.argwhere(known & (off < RIM + 0.006))[::7]
         spots, there = self.net[tuple(ring.T)], height[tuple(ring.T)]
-        fill = scipy.interpolate.RBFInterpolator(spots, there, kernel="thin_plate_spline", smoothing=1e-9)
+        fill = solvers.Radial(spots, there, thin=True, smoothing=1e-9)
         height[~known] = fill(self.net[~known])
         return height
 
