@@ -145,6 +145,23 @@ def test_a_hull_holds_what_that_of_qhull_holds(cloud):
     assert np.allclose(*off, rtol=0, atol=1e-10)
 
 
+def test_each_column_of_a_grid_is_held_between_the_planes():
+    cloud = np.concatenate([np.random.default_rng(11).normal(size=(40, 3)), [[0.0, 0.0, 3.0], [0.0, 3.0, 0.0]]])
+    planes = np.concatenate([solvers.hull_planes(cloud), [[1.0, 0.0, 0.0, -0.8], [0.0, 0.0, -1.0, -1.5]]])
+    x, y = np.linspace(-2, 2, 41), np.linspace(-2, 2, 33)
+    low, high = solvers.columns_between(planes, x, y, 1e-9)
+    least, most = np.full((41, 33), -np.inf), np.full((41, 33), np.inf)
+    for a, b, c, d in planes:
+        over = a * x[:, None] + b * y[None, :] + d
+        if abs(c) < 1e-9:
+            most[over > 0] = -np.inf
+        elif c > 0:
+            most = np.minimum(most, -over / c)
+        else:
+            least = np.maximum(least, -over / c)
+    assert np.array_equal(low, least) and np.array_equal(high, most) and (low <= high).any() and (low > high).any()
+
+
 @pytest.mark.parametrize("cloud", [np.zeros((5, 3)), np.arange(30.0).reshape(10, 3), np.eye(3)])
 def test_points_that_span_no_volume_have_no_hull(cloud):
     with pytest.raises(ValueError, match="span a volume"):

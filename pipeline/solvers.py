@@ -97,6 +97,13 @@ def turn_between(from_by_to):
     return out
 
 
+def columns_between(planes, x, y, upright):
+    planes, x, y = (np.ascontiguousarray(a, np.float64) for a in (planes, x, y))
+    low, high = np.empty((len(x), len(y))), np.empty((len(x), len(y)))
+    native.compiled("hull", "columns_between")(planes, x, y, upright, low, high)
+    return low, high
+
+
 def hull_planes(points):
     points = np.ascontiguousarray(points, np.float64)
     out = np.empty((2 * len(points), 4))
