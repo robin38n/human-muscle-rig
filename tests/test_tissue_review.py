@@ -119,14 +119,21 @@ def test_a_settled_pose_still_needs_finite_errors_within_the_limits():
     for metric in ("volume", "inner volume", "element", "least J", "slip", "residual", "move"):
         for value in (np.nan, np.inf, -np.inf):
             assert judge.passes(row | {metric: value}), (metric, value)
-    assert not judge.passes(row | {"restored": {"residual": equilibrium.FORCE}})
+    restored = {"residual": equilibrium.FORCE, "move": equilibrium.MOVE}
+    assert not judge.passes(row | {"restored": restored})
+    assert judge.passes(row | {"restored": {"residual": equilibrium.FORCE}}) == ["restored move"]
+    for bad in (np.nan, np.inf, -np.inf, np.nextafter(equilibrium.MOVE, np.inf), None):
+        assert judge.passes(row | {"restored": restored | {"move": bad}}) == ["restored move"]
     for bad in (np.nan, np.inf, -np.inf, np.nextafter(equilibrium.FORCE, np.inf), None):
         assert judge.passes(row | {"restored": {"residual": bad}}) == ["restored residual"]
     force, move = judge.STRICT
-    tight = row | {"residual": force, "move": move, "restored": {"residual": force}}
+    tight = row | {"residual": force, "move": move, "restored": {"residual": force, "move": move}}
     assert not judge.passes(tight, stricter=True)
+    longer = tight | {"restored": {"residual": force, "move": 2 * move}}
+    assert not judge.passes(longer)
+    assert judge.passes(longer, stricter=True) == ["restored move"]
     for metric in ("residual", "move", "restored"):
-        changed = tight | {metric: {"residual": 2 * force} if metric == "restored" else 2 * tight[metric]}
+        changed = tight | {metric: {"residual": 2 * force, "move": move} if metric == "restored" else 2 * tight[metric]}
         assert not judge.passes(changed)
         assert judge.passes(changed, stricter=True) == ["restored residual" if metric == "restored" else metric]
 

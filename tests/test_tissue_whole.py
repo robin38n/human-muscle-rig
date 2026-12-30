@@ -181,6 +181,20 @@ def test_a_pose_must_balance_the_fibre_forces_in_the_saved_state(elbow, half, mo
     row = judge.review(own, place, checked)
     assert not judge.passes(row)
     assert row["restored"]["residual"] <= solve.equilibrium.FORCE
+    assert row["restored"]["move"] <= solve.equilibrium.MOVE
+    with monkeypatch.context() as altered:
+
+        def wide(rhs):
+            step = np.zeros_like(rhs)
+            step[np.flatnonzero(own.system.free)[0], 0] = 2 * solve.equilibrium.MOVE * own.system.length
+            return step
+
+        altered.setattr(own.system, "_solved", wide)
+        rebuilt = judge.judge(own, place)
+        assert rebuilt["move"] == row["move"]
+        assert judge.passes(rebuilt) == ["restored move"]
+        with pytest.raises(ValueError, match=r"restored move.*node [0-9]+"):
+            fit.Told("elbow", half)
     place.r = own.none()
     other = judge.review(own, place, checked)
     assert other["residual"] == row["residual"]

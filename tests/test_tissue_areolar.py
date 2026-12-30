@@ -243,6 +243,27 @@ def test_exhausted_pull_updates_never_count_as_a_rest(pair, monkeypatch, first_b
     assert calls == [1.0] + [0.5] * ((first_balance or 14) - 1)
 
 
+def test_motion_is_measured_after_the_neighbouring_pulls_have_been_refreshed(pair, monkeypatch):
+    system, _ = pair
+    system.begin()
+    T = moved((0, 0, 0), (0, 0, 0))(1.0)
+    solved = system._solved
+
+    def restore(x, P, force, share):
+        def again(rhs):
+            step = solved(rhs)
+            step[system.free, 2] += 2 * system.length * equilibrium.MOVE
+            return step
+
+        monkeypatch.setattr(system, "_solved", again)
+        return 0.0
+
+    monkeypatch.setattr(system, "_refreshed_residual", restore)
+    monkeypatch.setattr(system, "_stepped", lambda *args: (None, 1.0))
+    _, report = system.settle(system.X, T, most=3)
+    assert not report.settled and report.residual <= equilibrium.FORCE and report.move > equilibrium.MOVE
+
+
 def crease():
     P = np.array([[0, 0, -10], [0, 0, 10], [10, 0, 0], [0, 10, 0], [2, 2, 0]]) * 0.001
     F = np.array([[0, 1, 2], [1, 0, 3]], np.int64)

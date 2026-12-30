@@ -108,6 +108,8 @@ Set on 2026-12-28, before anything was fitted, and not to be moved to pass. For 
 | halved cubes, halved steps, twice the steps, a wider region | surface 0.5 mm (95th percentile), reactions 5 % |
 | fibres that reach the end they lead to, calf | 99 % |
 
+After the last update of the pulls between muscles, the solver rebuilds the stiffness and checks the force and the next Newton step together. The judge repeats both checks from the stored nodes and fibre shortening. A low force alone can hide a large move when the tissue gives easily. In a trial at 120 degrees of elbow flexion in the male arm the old stop left a step of 1.68 mm. Settling again with both checks reduced this to 0.0052 mm. These figures describe a solver check before fitting.
+
 The poses stand with their `regions` in `rig/tissue.yaml`: those of the two pilots, those that weights and shapes may be fitted to, and some kept back until the last check, with six whole movements.
 
 ## State

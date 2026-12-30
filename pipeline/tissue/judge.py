@@ -6,7 +6,7 @@ import numpy as np
 from .. import kept, model, pose
 from ..forms import spec_of
 from ..paths import BODY, BUILD
-from . import cells, equilibrium, expel, fibres, measure, solve
+from . import cells, equilibrium, expel, fibres, fronts, measure, solve
 
 VOLUME = 0.02
 ELEMENT = 0.08
@@ -59,15 +59,28 @@ def restore(own, place, T, P, masks=None):
 def _balance(own, place, T, P, masks):
     restore(own, place, T, P, masks)
     s = own.system
-    state = s.state(place.x, s._looked(P), stiffness=False)
+    state = s.state(place.x, s._looked(P))
     if state.gradient is None:
         return {"residual": np.inf}
     out = {"residual": s.residual(state)}
+
+    def at(node):
+        return [part.name for part, nodes in zip(s.softs, s.of_soft) if node in nodes]
+
     if not 0 <= out["residual"] <= STRICT[0] and s.free.any():
         length = np.linalg.norm(state.gradient, axis=1)
         node = int(np.where(s.free, length, -1).argmax())
-        out["node"] = node
-        out["structures"] = [part.name for part, nodes in zip(s.softs, s.of_soft) if node in nodes]
+        out["node"], out["structures"] = node, at(node)
+    if 0 <= out["residual"] <= equilibrium.FORCE:
+        try:
+            s._stiffened(state, place.x, P, True)
+            step = np.abs(s._solved(-state.gradient))
+            out["move"] = float(step.max()) / s.length
+            if not 0 <= out["move"] <= STRICT[1]:
+                node = int(step.argmax() // 3)
+                out["move node"], out["move structures"] = node, at(node)
+        except (fronts.NotPositive, np.linalg.LinAlgError):
+            out["move"] = np.inf
     return out
 
 
@@ -148,6 +161,8 @@ def passes(row, *, stricter=False):
     if (balance := row.get("restored")) is not None:
         if (value := balance["residual"]) is None or not 0 <= value <= force:
             fails.append("restored residual")
+        elif (value := balance.get("move")) is None or not 0 <= value <= move:
+            fails.append("restored move")
     if row["reached"] and not 0 <= row["move"] <= move:
         fails.append("move")
     return fails
@@ -238,6 +253,12 @@ def _failure(row, fails):
         detail.append(f"after restoring forces {value:.3g}" if value is not None else "non-finite restored forces")
         if "node" in balance:
             detail.append(f"node {balance['node']} {', '.join(balance['structures'])}")
+    if "restored move" in fails:
+        balance = row["restored"]
+        value = balance.get("move")
+        detail.append(f"step after restoring forces {value:.3g}" if value is not None else "no restored step")
+        if "move node" in balance:
+            detail.append(f"node {balance['move node']} {', '.join(balance['move structures'])}")
     detail.extend(
         [
             f"step {row['steps']} at {row['at']}",

@@ -737,7 +737,7 @@ class System:
 
     def _come(self, x, T, at, most, force, move, load=None, joint=None):
         begin, P = time.perf_counter(), self.points(x, T)
-        last, idle, share = np.inf, 0, 1.0
+        last, idle, share, fresh = np.inf, 0, 1.0, False
         for n in range(most):
             if n and joint is not None:
                 self.out = joint.at(P)
@@ -753,18 +753,19 @@ class System:
             asked = self._solved(-state.gradient)
             last = float(np.abs(asked).max()) / self.length
             if residual <= force and move is not None and last <= move:
+                if self.areolar is not None and not fresh:
+                    P = self.points(x, T)
+                    if joint is not None:
+                        self.out = joint.at(P)
+                    fresh = self._refreshed_residual(x, P, force, share) is not None
+                    share = 0.5
+                    continue
                 if self._blend == 0 or move > MOVE or (down := self._off_the_ridge(x, P, state)) is None:
-                    if self.areolar is not None:
-                        P = self.points(x, T)
-                        if joint is not None:
-                            self.out = joint.at(P)
-                        residual = self._refreshed_residual(x, P, force, share)
-                        if residual is None:
-                            share = 0.5
-                            continue
                     return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
+                fresh = False
                 x, P = down
                 continue
+            fresh = False
             found, whole = self._stepped(x, P, state, residual, asked)
             if found is None:
                 why = "contact leaves no way" if whole < 1e-8 else "the energy no longer falls"
