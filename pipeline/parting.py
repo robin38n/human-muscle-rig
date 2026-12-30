@@ -60,9 +60,9 @@ class _Sheet:
 
     def _came(self, at, trunk):
         source = at.copy()
-        if in_c := _in_c():
+        if in_rust := native.compiled("carried", "came"):
             fields = self.depth, self.gives, self.lack[trunk], self.way
-            in_c(len(at), at, TURNS, 1 if trunk else -1, REACH, self.h, np.array(self.depth.shape), *fields, source)
+            in_rust(at, TURNS, 1 if trunk else -1, REACH, self.h, self.depth.shape, *fields, source)
             return source
         for _ in range(TURNS):
             source = at - self.move(source, trunk) / self.h
@@ -79,11 +79,6 @@ class _Sheet:
         came = tuple(source.T)
         out[tuple(at.astype(int).T)] = np.where(own[came], label[came], 0)
         return out
-
-
-def _in_c():
-    whole, real, reals = native.WHOLE, native.REAL, native.REALS
-    return native.compiled("carried", "came", whole, reals, whole, real, real, real, native.WHOLES, *[reals] * 5)
 
 
 def _giving(bone, h):

@@ -80,7 +80,7 @@ def test_the_compiled_shading_is_that_of_numpy_to_the_last_bit(monkeypatch):
             shade.hidden(points, normals, code, V, F, face_code),
         ]
 
-    assert shade._in_c("met") is not None or native.cast() is None
+    assert native.RUSTC is None or native.compiled("shade", "met")
     compiled = shaded()
     monkeypatch.setattr(native, "compiled", lambda *_: None)
     for own, numpys in zip(compiled, shaded(), strict=True):

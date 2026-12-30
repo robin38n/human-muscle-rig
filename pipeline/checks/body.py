@@ -126,7 +126,8 @@ class Faces:
         return distorted, self.counted & (_dot(turned, n) < 0), n
 
     def judged(self, P, matrices):
-        distorted, flipped, enclosed = (self._compared if native.folded() else self._compared_by_numpy)(P, matrices)
+        compared = self._compared if native.compiled("folded") else self._compared_by_numpy
+        distorted, flipped, enclosed = compared(P, matrices)
         volume = dict(zip(self.solids, (enclosed[list(self.solids)] / self.volume).tolist()))
         low, high = min(volume.values()) + TIE, max(volume.values()) - TIE
         for c in [c for c, v in volume.items() if v <= low or v >= high]:
@@ -135,12 +136,11 @@ class Faces:
         return distorted, flipped, volume
 
     def _compared(self, P, matrices):
-        distorted, flipped = np.empty((2, len(self.F)), bool)
-        middle, enclosed = np.empty((len(self.count), 3)), np.empty(len(self.count))
+        (distorted, flipped), enclosed = np.empty((2, len(self.F)), bool), np.empty(len(self.count))
         P, turns = np.ascontiguousarray(P), np.ascontiguousarray(matrices[:, :3, :3])
         at_rest = self.normals, self.area, self.counted, self.lead, self.cell
-        native.folded()(P, self.F, len(self.F), *at_rest, turns, *STRETCH_LIMIT, self.count, len(self.count),
-                        distorted, flipped, middle, enclosed)  # fmt: skip
+        found = distorted, flipped, enclosed
+        native.compiled("folded")(P, self.F.T, *at_rest, turns, *STRETCH_LIMIT, self.count, *found)
         return distorted, flipped, enclosed
 
     def _compared_by_numpy(self, P, matrices):
@@ -441,16 +441,14 @@ def check_limbs(m, clips, motion, limbs=None, values=None):
 
 
 def _come_through(P, faces, U, below):
-    if (count := native.through()) is None:
+    if (count := native.compiled("through")) is None:
         return _come_through_by_numpy(P, faces, U, below)
     looks, late = np.zeros((2, len(P), len(faces)), np.int64)
     P, U = (np.ascontiguousarray(X.transpose(0, 2, 1)) for X in (P, U))
     faces, below = (np.ascontiguousarray(F, np.int64) for F in (faces, below))
     for direction in rays.DIRECTIONS[rays.VIEWED]:
         axes = rays.across(direction, LOOKS)
-        own, under = axes @ P, axes @ U
-        count(len(P), own, own.shape[2], faces, len(faces), under, under.shape[2], below, len(below), THROUGH * 1e7,
-              looks, late)  # fmt: skip
+        count(len(P), axes @ P, faces, axes @ U, below, THROUGH * 1e7, looks, late)
     return looks, late
 
 

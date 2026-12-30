@@ -95,7 +95,7 @@ def test_surface_voxels_cover_a_sheet_thinner_than_a_voxel():
     assert sheet.any(axis=2)[5:-5, 5:-5].all()
 
 
-@pytest.mark.skipif(native.compiled("voxel", "surface") is None, reason="needs a C compiler")
+@pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
 @pytest.mark.parametrize("seed", range(6))
 def test_the_kernels_give_the_bits_of_numpy_and_scipy(monkeypatch, seed):
     rng = np.random.default_rng(seed)

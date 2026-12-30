@@ -314,23 +314,14 @@ def _tidy(region, pairs):
     return region
 
 
-def _beside():
-    whole, flags, reals = native.WHOLE, np.ctypeslib.ndpointer(bool, flags="C_CONTIGUOUS"), native.REALS
-    return native.compiled(
-        "sight", "beside", reals, whole, whole, reals, whole, flags, native.WHOLES, reals, native.REAL, flags
-    )
-
-
 def _near(lattice, exterior, points):
     dirs = np.array([(x, y, z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1) if x or y or z], float)
     dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
     ways, near = np.concatenate([np.zeros((1, 3)), OUTSIDE / 2 * dirs, OUTSIDE * dirs]), np.zeros(len(points), bool)
-    if kernel := _beside():
+    if in_rust := native.compiled("sight", "beside"):
         points, volume = np.ascontiguousarray(points, float), np.ascontiguousarray(exterior, bool)
-        given = ways, len(ways), volume, np.array(volume.shape), np.array(lattice.grid.lo, float), lattice.grid.h
-        parallel.tmap(
-            lambda part: kernel(points, part.start, part.stop, *given, near), parallel.runs(len(points), 5000)
-        )
+        given = ways, volume, volume.shape, lattice.grid.lo, lattice.grid.h
+        parallel.tmap(lambda part: in_rust(points[part], *given, near[part]), parallel.runs(len(points), 5000))
         return near
     for way in ways:
         pending = np.flatnonzero(~near)

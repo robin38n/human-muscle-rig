@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SLASHES = re.compile(r"(?:^|\s)(?://|/\*)|<!--")
 HASH = re.compile(r"(?:^|\s)#(?!!)")
 OPENS = {
-    **dict.fromkeys((".ts", ".mjs", ".js", ".svelte", ".css", ".html", ".swift", ".c", ".h"), SLASHES),
+    **dict.fromkeys((".ts", ".mjs", ".js", ".svelte", ".css", ".html", ".swift", ".rs"), SLASHES),
     **dict.fromkeys((".yaml", ".yml", ".toml", ".sh"), HASH),
     ".json": re.compile(r'"\$comment"'),
 }

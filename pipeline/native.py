@@ -1,49 +1,90 @@
 import ctypes
 import hashlib
+import math
 import os
 import platform
+import re
+import shutil
 import subprocess
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
 from . import trace
 from .paths import CACHE
 
-COMPILE = ("cc", "-O3", "-ffp-contract=off", "-fPIC", "-shared")
-WHOLE, REAL = ctypes.c_int64, ctypes.c_double
-WHOLES, REALS = (np.ctypeslib.ndpointer(kind, flags="C_CONTIGUOUS") for kind in (np.int64, np.float64))
+RUSTC = shutil.which("rustc", path=os.pathsep.join([os.environ.get("PATH", ""), str(Path.home() / ".cargo" / "bin")]))
+COMPILE = ("--edition=2024", "--crate-type=cdylib", "-Copt-level=3", "-Ccodegen-units=1", "-Cpanic=abort")
+KINDS = {
+    "f64": np.float64, "f32": np.float32, "usize": np.int64, "i64": np.int64, "i32": np.int32,
+    "u32": np.uint32, "u16": np.uint16, "u8": np.uint8, "bool": np.bool_, "AtomicBool": np.bool_,
+}  # fmt: skip
 NONE = np.iinfo(np.int64).max
 
 
+class Handed(ctypes.Structure):
+    _fields_ = [("at", ctypes.c_void_p), ("many", ctypes.c_int64)]
+
+
+def handed(array, row=()):
+    fits = array.shape[array.ndim - len(row) :] == row
+    if not (fits and array.flags.c_contiguous and array.flags.aligned):
+        raise TypeError(f"{array.dtype} {array.shape} is not made of rows {row} in one piece")
+    return Handed(array.ctypes.data, array.size // math.prod(row))
+
+
+def _array(kind, row):
+    def from_param(array):
+        if array.dtype != kind:
+            raise TypeError(f"{array.dtype} is not {kind}")
+        return handed(array, row)
+
+    return SimpleNamespace(from_param=from_param)
+
+
+def _taken(rust):
+    if array := re.fullmatch(r"(?:Given|Filled|Shared)<\[*(\w+)([^>]*)>", rust):
+        return _array(KINDS[array[1]], tuple(map(int, re.findall(r"\d+", array[2])))[::-1])
+    if row := re.fullmatch(r"&\[(\w+); (\d+)\]", rust):
+        row = np.ctypeslib.as_ctypes_type(KINDS[row[1]]) * int(row[2])
+        return SimpleNamespace(from_param=lambda numbers: row(*numbers))
+    return np.ctypeslib.as_ctypes_type(KINDS[rust]) if rust in KINDS else ctypes.c_void_p
+
+
+def compiler():
+    return RUSTC and subprocess.run([RUSTC, "--version"], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def _source(name):
+    text = Path(__file__).with_name(f"{name}.rs").read_text()
+    return text + "".join(map(_source, re.findall(r"^mod (\w+);", text, re.M)))
+
+
 @trace.once
-def compiled(name, function, *takes):
-    source = Path(__file__).with_name(f"{name}.c")
-    made_from = hashlib.sha256(source.read_bytes() + repr((COMPILE, platform.platform())).encode()).hexdigest()
-    made = CACHE / f"{name}-{made_from[:16]}.so"
-    try:
-        if not made.exists():
-            tmp = made.with_name(f".tmp.{os.getpid()}.{threading.get_ident()}.{made.name}")
-            made.parent.mkdir(exist_ok=True)
-            subprocess.run([*COMPILE, "-o", tmp, source, "-lm"], check=True, capture_output=True)
-            os.replace(tmp, made)
-        found = getattr(ctypes.CDLL(str(made)), function)
-    except (OSError, subprocess.CalledProcessError):
+def compiled(name, function=None):
+    if not RUSTC:
         return None
-    found.argtypes, found.restype = takes, None
+    source, function = _source(name), function or name
+    made_from = hashlib.sha256((source + repr((COMPILE, platform.platform()))).encode()).hexdigest()
+    made = CACHE / f"{name}-{made_from[:16]}.so"
+    if not made.exists():
+        tmp = made.with_name(f".tmp.{os.getpid()}.{threading.get_ident()}.{made.name}")
+        made.parent.mkdir(exist_ok=True)
+        subprocess.run([RUSTC, *COMPILE, "-o", tmp, Path(__file__).with_name(f"{name}.rs")], check=True)
+        os.replace(tmp, made)
+    found = getattr(ctypes.CDLL(str(made)), function)
+    asked, given = re.search(rf"C\" fn {function}(?:<'a>)?\((.*?)\)(?: -> (.*?))? {{\n", source, re.S).groups()
+    found.argtypes = [_taken(kind.strip()) for kind in re.findall(r": ([^,]+)", asked)]
+    found.restype = given and _taken(given)
     return found
-
-
-def cast():
-    axes, met = [REALS] * 3, [WHOLES] * 2
-    return compiled("rays", "cast", *axes, WHOLES, WHOLE, WHOLE, WHOLE, WHOLE, ctypes.c_int, *met)
 
 
 def looks(V, F, directions, step):
     from . import rays
 
-    if cast() is None or not len(F):
+    if compiled("rays", "cast") is None or not len(F):
         return rays.looks(V, F, directions, step)
     return _looks(np.ascontiguousarray(np.asarray(V, float).T), np.ascontiguousarray(F, np.int64), directions, step)
 
@@ -56,50 +97,13 @@ def _looks(axes, F, directions, step):
         if (opposite := tuple(-x for x in d)) in kept:
             keys = kept.pop(opposite)
         else:
-            u, w, z = rays.across(d, step) @ axes
+            u, w, _ = across = rays.across(d, step) @ axes
             i, j = int(np.floor(u.min())), int(np.floor(w.min()))
             tall, wide = int(np.ceil(u.max())) - i + 1, int(np.ceil(w.max())) - j + 1
             keys, kept[d] = np.full((2, tall * wide), NONE)
-            cast()(u, w, z, F, len(F), i, j, wide, bits, keys, kept[d])
+            compiled("rays", "cast")(across, F, (i, j), wide, bits, keys, kept[d])
         keys = keys[keys != NONE]
         yield keys & ((1 << bits) - 1), (keys >> bits) & 1 == 1
-
-
-def through():
-    return compiled(
-        "through", "through", WHOLE, REALS, WHOLE, WHOLES, WHOLE, REALS, WHOLE, WHOLES, WHOLE, REAL, WHOLES, WHOLES
-    )
-
-
-def posed():
-    small = np.ctypeslib.ndpointer(np.int32, flags="C_CONTIGUOUS")
-    return compiled("posed", "posed", WHOLE, WHOLE, small, small, REALS, REALS, REALS)
-
-
-def folded():
-    columns, flags = np.ctypeslib.ndpointer(np.int64, flags="F_CONTIGUOUS"), np.ctypeslib.ndpointer(bool)
-    at_rest = REALS, REALS, flags, WHOLES, WHOLES
-    return compiled(
-        "folded",
-        "folded",
-        REALS,
-        columns,
-        WHOLE,
-        *at_rest,
-        REALS,
-        REAL,
-        REAL,
-        WHOLES,
-        WHOLE,
-        flags,
-        flags,
-        REALS,
-        REALS,
-    )
-
-
-def search():
-    return compiled("nearest", "nearest", REALS, WHOLES, WHOLE, REALS, WHOLES, WHOLE, REAL, WHOLES)
 
 
 def beside(points):
@@ -110,13 +114,12 @@ def beside(points):
 
 def nearest(points, order, asked, reach, turn=None, start=None):
     points, asked = (np.ascontiguousarray(a, np.float64) for a in (points, asked))
-    if search() is None:
+    if (search := compiled("nearest")) is None:
         return _nearest(points, asked, reach)
     if not np.isfinite(points).all():
         raise ValueError("points must be finite")
     found = np.full(len(asked), -1) if start is None else np.array(start, np.int64)
-    turn = np.arange(len(asked)) if turn is None else turn
-    search()(points, order, len(points), asked, turn, len(asked), reach, found)
+    search(points, order, asked, np.arange(len(asked)) if turn is None else turn, reach, found)
     return found
 
 

@@ -1,15 +1,20 @@
+import re
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from pipeline import gpu, native, pose, rays
 from pipeline.checks import body
+from pipeline.paths import ROOT
 
 from .shapes import tiny_model
 from .test_gpu import _scene
 
-needs_compiler = pytest.mark.skipif(native.cast() is None, reason="needs a C compiler")
+needs_rust = pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
+EXPORTING = [path for path in sorted((ROOT / "pipeline").glob("*.rs")) if "no_mangle" in path.read_text()]
 
 
 def _alike(expected, got):
@@ -17,7 +22,19 @@ def _alike(expected, got):
         assert np.array_equal(face, its_face) and np.array_equal(behind, its_behind)
 
 
-@needs_compiler
+@needs_rust
+@pytest.mark.parametrize("source", EXPORTING, ids=lambda source: source.stem)
+def test_rust_compiles_without_a_warning(source, tmp_path):
+    compiler = Path(native.RUSTC).with_name("clippy-driver")
+    compiler = compiler if compiler.exists() else native.RUSTC
+    asked = "--emit=metadata", "-Dwarnings", "-Aclippy::too_many_arguments", "-o", tmp_path / "made"
+    done = subprocess.run([compiler, *native.COMPILE, *asked, source], capture_output=True, text=True)
+    assert not done.returncode, done.stderr
+    for function in re.findall(r'extern "C" fn (\w+)', source.read_text()):
+        assert native.compiled(source.stem, function)
+
+
+@needs_rust
 def test_compiled_rays_are_those_of_numpy_one_by_one_in_their_order():
     lone = [(0.2, -0.7, 0.4), (0.0, 0.0, 2.0), (0.0, 0.0, -2.0), (0.0, 0.0, 2.0)]
     for V, F in _scene():
@@ -25,7 +42,7 @@ def test_compiled_rays_are_those_of_numpy_one_by_one_in_their_order():
             _alike(list(rays.looks(V, F, directions, step)), list(native.looks(V, F, directions, step)))
 
 
-@needs_compiler
+@needs_rust
 def test_compiled_rays_on_faces_of_every_size_and_turn_are_those_of_numpy():
     rng = np.random.default_rng(0)
     for size in (0.002, 0.02, 0.2):
@@ -40,7 +57,7 @@ def _nearest_by_hand(points, asked, reach):
     return np.where(apart.min(axis=1) < reach**2, apart.argmin(axis=1), -1)
 
 
-@needs_compiler
+@needs_rust
 @pytest.mark.parametrize("count", [1, 16, 17, 300, 1500])
 def test_the_nearest_points_are_the_nearest_by_hand_and_by_scipy_however_the_points_have_moved(count):
     rng = np.random.default_rng(count)
@@ -69,20 +86,20 @@ def _turned(skeleton, frames):
     return pose.skin_matrices(skeleton, pose.world_matrices(skeleton, q))
 
 
-@needs_compiler
+@needs_rust
 @pytest.mark.parametrize("frames", [1, 3, pose.BLOCK, 2 * pose.BLOCK + 2])
-def test_points_posed_in_c_lie_where_scipy_puts_them(monkeypatch, frames):
+def test_points_posed_in_rust_lie_where_scipy_puts_them(monkeypatch, frames):
     rng, skeleton = np.random.default_rng(8), tiny_model().skeleton
     weights = rng.random((500, 3)) * (rng.random((500, 3)) < 0.7)
     skinned = pose.Skinned(skeleton, rng.random((500, 3)), rng.integers(0, len(skeleton.names), (500, 3)), weights)
     stack = _turned(skeleton, frames)
     compiled = np.array(list(skinned.each(stack)))
-    monkeypatch.setattr(native, "posed", lambda: None)
+    monkeypatch.setattr(native, "compiled", lambda *_: None)
     assert np.allclose(compiled, list(skinned.each(stack)), rtol=0, atol=1e-14) and len(compiled) == frames
 
 
-@needs_compiler
-def test_faces_compared_in_c_are_distorted_and_flipped_as_numpy_finds_them():
+@needs_rust
+def test_faces_compared_in_rust_are_distorted_and_flipped_as_numpy_finds_them():
     m = tiny_model()
     faces, stack = body.Faces(m), _turned(m.skeleton, 12)
     stack[::2, :, :3, :3] *= 1.7
@@ -95,8 +112,8 @@ def test_faces_compared_in_c_are_distorted_and_flipped_as_numpy_finds_them():
     assert seen.all()
 
 
-@needs_compiler
-def test_the_looks_at_a_muscle_counted_in_c_are_those_that_numpy_counts():
+@needs_rust
+def test_the_looks_at_a_muscle_counted_in_rust_are_those_that_numpy_counts():
     rng = np.random.default_rng(6)
     for size, faces, below in ((0.004, 200, 2000), (0.03, 300, 300), (0.2, 4, 40)):
         P, U = (rng.uniform(-0.1, 0.1, (3, n, 1, 3)) + size * rng.standard_normal((3, n, 3, 3)) for n in (faces, below))
@@ -112,20 +129,20 @@ def test_the_looks_at_a_muscle_counted_in_c_are_those_that_numpy_counts():
     )
 
 
-@needs_compiler
+@needs_rust
 def test_threads_that_ask_first_at_once_each_get_the_compiled_rays(monkeypatch, tmp_path):
     monkeypatch.setattr(native, "CACHE", tmp_path)
     monkeypatch.setattr(native, "compiled", native.compiled.__wrapped__)
     with ThreadPoolExecutor(4) as pool:
-        assert all(pool.map(lambda _: native.cast(), range(4)))
+        assert all(pool.map(lambda _: native.compiled("rays", "cast"), range(4)))
     assert [p.suffix for p in tmp_path.iterdir()] == [".so"]
 
 
-def test_without_a_compiler_numpy_casts_and_scipy_searches(monkeypatch):
+def test_without_rust_numpy_casts_and_scipy_searches(monkeypatch):
     monkeypatch.setattr(gpu, "_card", lambda: None)
-    monkeypatch.setattr(native, "COMPILE", ("no-such-compiler",))
+    monkeypatch.setattr(native, "RUSTC", None)
     monkeypatch.setattr(native, "compiled", native.compiled.__wrapped__)
     V, F = _scene()[0]
-    assert not any(find() for find in (native.cast, native.search, native.through, native.folded, native.posed))
+    assert not any(native.compiled(name) for name in ("rays", "nearest", "through", "folded", "posed"))
     assert native.nearest(V, native.beside(V), V[:9] + 1e-6, 0.01).tolist() == list(range(9))
     _alike(list(rays.looks(V, F, rays.DIRECTIONS, 0.01)), list(gpu.looks(V, F, rays.DIRECTIONS, 0.01)))

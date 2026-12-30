@@ -43,13 +43,13 @@ class Carried:
         landed = cells + shift.reshape(-1, 3)
         distance, nearest = _nearest(landed, points, 4 * self.spacing)
         found = cells[nearest] + (points - landed[nearest]) / size
-        in_c, whole = _followed(), np.ascontiguousarray(self.shifts[limb], np.float32)
-        grid = np.array(whole.shape[:3]), np.asarray(self.origin, float), self.spacing
+        in_rust, whole = native.compiled("carried", "followed"), np.ascontiguousarray(self.shifts[limb], np.float32)
 
         def followed(active):
-            if in_c:
+            if in_rust:
                 there = found[active]
-                in_c(len(active), points[active], rounds, STEP, SETTLED, whole, *grid, there)
+                grid = whole.shape[:3], self.origin, self.spacing
+                in_rust(points[active], rounds, STEP, SETTLED, whole, *grid, there)
                 found[active] = there
                 return
             for _ in range(rounds):
@@ -69,13 +69,6 @@ class Carried:
     def _origin_of_half(self):
         first = (len(self.shifts[0]) - 1) % 2
         return self.origin + self.spacing * np.array([first - 0.5, -0.5, -0.5])
-
-
-def _followed():
-    whole, real, wholes, reals = native.WHOLE, native.REAL, native.WHOLES, native.REALS
-    singles = np.ctypeslib.ndpointer(np.float32, flags="C_CONTIGUOUS")
-    takes = whole, reals, whole, real, real, singles, wholes, reals, real, reals
-    return native.compiled("carried", "followed", *takes)
 
 
 def _nearest(points, asked, reach):

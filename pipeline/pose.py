@@ -583,7 +583,7 @@ class Skinned:
         from . import native
 
         blend, start = self.blend, 0
-        compiled = native.posed() if blend.indices.dtype == np.int32 else None
+        compiled = native.compiled("posed") if blend.indices.dtype == np.int32 else None
         while start < len(stack):
             count = min(BLOCK, len(stack) - start)
             if compiled and count < BLOCK:
@@ -591,7 +591,7 @@ class Skinned:
             matrices = stack[start : start + count, :, :3].transpose(1, 3, 0, 2).reshape(-1, 3 * count)
             if compiled:
                 P = np.empty((count, len(self.V), 3))
-                compiled(len(self.V), count, blend.indptr, blend.indices, blend.data, matrices, P)
+                compiled(blend.indptr, blend.indices, blend.data, matrices.reshape(-1, 3), P)
                 yield from P
             else:
                 P = blend @ matrices

@@ -48,13 +48,14 @@ WALL = _row("a b first last", "thick thinner thicker")
 PART = _row("of", "much")
 SPOT = _row("", "least most much lift trunk")
 CELL = _row("", "", ("at", "f8", POSES), ("corner", "f4", (8, POSES)))
-PRESSES = _row(
-    "points faces point face share fields spots cells until",
-    "h spacing sink settled",
-    ("shape", "f8", 3),
-    ("lo", "f8", 3),
+PRESSES = np.dtype(
+    [(name, _row("at many")) for name in "point face share fields spots cells until".split()]
+    + [(name, "f8") for name in "h spacing sink settled".split()]
+    + [("shape", "f8", 3), ("lo", "f8", 3)]
 )
 TIE = _row("own", "length rate")
+CORNERS, SHARES, PACES = _row("a b c"), _row("", "a b c"), _row("", "rate seen")
+POSED, WAY = (_row("", "", ("at", "f8", shape)) for shape in ((POSES, 3), (3, POSES)))
 
 
 class Beneath:
@@ -111,22 +112,24 @@ def _rows(kind, *columns):
     return rows
 
 
+def _as_rows(kind, array):
+    return np.ascontiguousarray(array).reshape(-1, kind.itemsize // array.itemsize).view(kind)
+
+
 def _handed(**given):
-    kinds = {int: ctypes.c_int64, float: ctypes.c_double}
-    fields = [(name, kinds.get(type(value), ctypes.c_void_p)) for name, value in given.items()]
-    handed = type("Handed", (ctypes.Structure,), {"_fields_": fields})(
-        *(value.ctypes.data if isinstance(value, np.ndarray) else value for value in given.values())
-    )
-    handed.held = given
-    return handed
+    kinds = {int: ctypes.c_int64, bool: ctypes.c_bool, np.ndarray: native.Handed}
+    fields = [(name, kinds[type(value)]) for name, value in given.items()]
+    values = (native.handed(value) if isinstance(value, np.ndarray) else value for value in given.values())
+    row = type("Row", (ctypes.Structure,), {"_fields_": fields})(*values)
+    row.held = given
+    return row
 
 
 def posed(V, W, M):
     W = sparse.csr_matrix(W)
-    small, reals = np.ctypeslib.ndpointer(np.int32, flags="C_CONTIGUOUS"), native.REALS
-    if kernel := native.compiled("laid", "posed", native.WHOLE, small, small, *[reals] * 4):
+    if in_rust := native.compiled("laid", "posed"):
         out = np.empty((len(V), 3))
-        kernel(len(V), W.indptr, W.indices, W.data, V, M, out)
+        in_rust(W.indptr, W.indices, W.data, V, M, out)
         return out
     W = W.tocoo()
     moved = np.einsum("nij,nj->ni", M[W.col, :3, :3], V[W.row]) + M[W.col, :3, 3]
@@ -234,8 +237,8 @@ class Fit:
             off = over(still, rest)[0][:, 0]
             least = np.where(self.inner, -np.inf, np.minimum(OUTSIDE[0] * off, OUTSIDE[1]))
             self.presses.append((over, least[:, None], none, contact[0], 0.0, sheet.shares))
-        self.in_c = InC(self) if _crew() else None
-        if self.in_c is None:
+        self.in_rust = InRust(self) if native.compiled("laid", "crewed") else None
+        if self.in_rust is None:
             self.reach, last = _chained(self.places), 3 * self.poses - 2 + self.poses % 2
             self.lanes = [slice(lane, last, 2) for lane in range(2)]
             self.turns = [_chained(self.places[:, lane].transpose(0, 2, 1)) for lane in self.lanes]
@@ -304,8 +307,8 @@ class Fit:
     def descend(self, w, steps, pace, may):
         paces = [(pace * (1 - 0.92 * k / steps) / (1 - 0.9**k), 1 - 0.99**k) for k in range(1, steps + 1)]
         w = np.array(w, order="C")
-        if self.in_c:
-            return self.in_c.descend(w, np.array(paces), may)
+        if self.in_rust:
+            return self.in_rust.descend(w, np.array(paces), may)
         first, second = np.zeros_like(w), np.zeros((len(w), 1))
         with parallel.threads() as pool:
             for rate, seen in paces:
@@ -343,14 +346,7 @@ def _chained(blocks):
     return sparse.csr_matrix(held, shape=(many * rows, many * columns))
 
 
-def _crew():
-    takes = {"crewed": (ctypes.c_void_p, ctypes.c_void_p, native.WHOLES), "work": (ctypes.c_void_p,)}
-    takes["dismissed"] = takes["work"]
-    found = [native.compiled("laid", name, *kinds) for name, kinds in takes.items()]
-    return found if all(found) else None
-
-
-class InC:
+class InRust:
     def __init__(self, fit):
         sheet, (n, _, joints) = fit.sheet, fit.places.shape
         blocks = -(-fit.poses // POSES)
@@ -366,25 +362,25 @@ class InC:
         self.size = min(max(n * fit.poses // WORTH_A_THREAD, 1), blocks)
         self.shape = blocks, n, 3, POSES
         self.sheet = _handed(
-            points=n, joints=joints, poses=fit.poses, blocks=blocks, moving=len(moves), springs=len(spring),
-            crossed=len(crossed), walls=fan.shape[0], presses=len(presses), ties=len(own),
-            moves=moves,
-            places=whole(fit.places.reshape(n, -1, 3, joints)[:, pose].transpose(0, 3, 1, 2)),
-            spring=_rows(SPRING, *sheet.pairs[springs].T, sheet.length[springs], spring, spring * sheet.short[springs]),
-            cross=whole(sheet.F[crossed], np.int64),
-            wall=_rows(
+            points=n, joints=joints, poses=fit.poses, blocks=blocks, stays=bool(fit.stay > 0), moves=moves,
+            places=_as_rows(POSED, fit.places.reshape(n, -1, 3, joints)[:, pose].transpose(0, 3, 1, 2)),
+            springs=_rows(
+                SPRING, *sheet.pairs[springs].T, sheet.length[springs], spring, spring * sheet.short[springs],
+            ),
+            cross=_as_rows(CORNERS, sheet.F[crossed].astype(np.int64)),
+            walls=_rows(
                 WALL, *sheet.through[walls].T, fan.indptr[:-1], fan.indptr[1:], sheet.thick[walls, 0],
                 *(2 * sheet.stiff[walls, 0] * volume for volume in fit.volume),
             ),
             fan=_rows(PART, crossing, fan.data),
-            press=presses,
-            tie=_rows(TIE, own, length, 2 * (fit.pull / OUT**2) * sheet.area[own]),
-            theirs=whole(theirs[:, pose].reshape(-1, blocks, POSES, 3).transpose(1, 0, 3, 2)),
-            beside_first=whole(sheet.mean.indptr, np.int64), back_first=whole(back.indptr, np.int64),
-            beside=_rows(PART, sheet.mean.indices, sheet.mean.data), back=_rows(PART, back.indices, back.data),
+            presses=presses,
+            ties=_rows(TIE, own, length, 2 * (fit.pull / OUT**2) * sheet.area[own]),
+            theirs=_as_rows(WAY, theirs[:, pose].reshape(-1, blocks, POSES, 3).transpose(1, 0, 3, 2)),
+            beside_first=whole(sheet.mean.indptr, np.int64),
+            beside=_rows(PART, sheet.mean.indices, sheet.mean.data),
+            back_first=whole(back.indptr, np.int64), back=_rows(PART, back.indices, back.data),
             alike=whole(fit.alike.transpose(0, 2, 1)), given=whole(fit.given),
             fair=fit.fair / OUT**2 * sheet.area, stay=2 * fit.stay / OUT**2 * sheet.area,
-            stays=int(fit.stay > 0),
         )  # fmt: skip
 
     def _presses(self, fit, blocks):
@@ -399,13 +395,14 @@ class InC:
             limits = least[:, 0], most[:, 0], 2 * shares, inner * lift, inner * 2 * trunk
             cell = np.zeros((blocks, len(spots)), CELL)
             cell["at"] = -1
-            arrays = np.flatnonzero(points), np.ascontiguousarray(faces[faced], np.int64), much[faced], beneath.fields
+            held = _as_rows(CORNERS, faces[faced].astype(np.int64)), _as_rows(SHARES, much[faced])
             until = np.empty((blocks, len(spots)))
-            arrays = *arrays, _rows(SPOT, *(limit[spots] for limit in limits)), cell, until
+            spot = _rows(SPOT, *(limit[spots] for limit in limits))
+            arrays = np.flatnonzero(points), *held, beneath.fields, spot, cell, until
             self.held += arrays
             self.untils.append(until)
-            shape, grid, pointers = beneath.fields.shape[1:], beneath.grid, (array.ctypes.data for array in arrays)
-            rows.append((points.sum(), faced.sum(), *pointers, grid.h, H, sink, settled, shape, grid.lo))
+            slices, grid = [(row.at, row.many) for row in map(native.handed, arrays)], beneath.grid
+            rows.append((*slices, grid.h, H, sink, settled, beneath.fields.shape[1:], grid.lo))
         return np.array(rows, PRESSES)
 
     def descend(self, w, paces, may):
@@ -413,15 +410,14 @@ class InC:
         for until in self.untils:
             until.fill(-np.inf)
         state = _handed(
-            steps=len(paces), pace=paces, may=np.ascontiguousarray(may), w=w, first=np.zeros_like(w),
-            second=np.zeros(len(w)), pulled=np.empty_like(w), x=x[0], slope=x[1], gone=np.zeros(self.shape[:2]),
+            pace=_as_rows(PACES, paces), may=np.ascontiguousarray(may), w=w, first=np.zeros_like(w),
+            second=np.zeros(len(w)), pulled=np.empty_like(w), x=_as_rows(WAY, x[0]), slope=_as_rows(WAY, x[1]),
+            gone=np.zeros(self.shape[:2]),
         )  # fmt: skip
-        (crewed, work, dismissed), at = _crew(), np.zeros(1, np.int64)
-        crewed(ctypes.byref(self.sheet), ctypes.byref(state), at)
-        if not at[0]:
-            raise MemoryError("no room for the threads of the search")
-        parallel.tmap(lambda _: work(int(at[0])), range(min(self.size, parallel.cores())))
-        dismissed(int(at[0]))
+        crewed, work, dismissed = (native.compiled("laid", name) for name in ("crewed", "work", "dismissed"))
+        crew = crewed(ctypes.byref(self.sheet), ctypes.byref(state))
+        parallel.tmap(lambda _: work(crew), range(min(self.size, parallel.cores())))
+        dismissed(crew)
         return w
 
 

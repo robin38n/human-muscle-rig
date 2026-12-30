@@ -323,20 +323,14 @@ def _directions(n):
     return np.stack([r * np.cos(phi), r * np.sin(phi), z], axis=1)
 
 
-def _sight():
-    truths = np.ctypeslib.ndpointer(bool, flags="C_CONTIGUOUS")
-    whole, wholes, reals = native.WHOLE, native.WHOLES, native.REALS
-    return native.compiled("sight", "sight", whole, reals, reals, whole, wholes, truths, truths, reals)
-
-
 def _skin_in_sight(tissue, inside, candidates, reach=SIGHT_STEPS, rays=SIGHT_RAYS):
     at = np.argwhere(candidates).astype(np.float64, order="C")
-    shape, in_c = np.array(tissue.shape), _sight()
+    shape, in_rust = np.array(tissue.shape), native.compiled("sight")
 
     def along(d):
         seen, todo, p = np.zeros(len(at)), np.arange(len(at)), at.copy()
-        if in_c:
-            in_c(len(at), at, d, reach, shape, tissue, inside, seen)
+        if in_rust:
+            in_rust(at, d, reach, shape, tissue, inside, seen)
             return seen
         for _ in range(reach):
             p += d
