@@ -1,6 +1,6 @@
 mod handed;
 
-use handed::{Filled, Given, added_as_scipy_rounds};
+use handed::{Filled, Given, added_as_scipy_rounds, higher};
 use std::array::from_fn;
 use std::collections::HashMap;
 
@@ -137,6 +137,37 @@ pub extern "C" fn of_faces(points: Given<[f64; 3]>, faces: Given<[usize; 3]>, mo
             let n = cross(from_fn(|k| b[k] - a[k]), from_fn(|k| c[k] - a[k]));
             (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt() / 2.0
         };
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn normals(points: Given<[f64; 3]>, faces: Given<[usize; 3]>, mut out: Filled<[f64; 3]>) {
+    let turned: Vec<[f64; 3]> = faces
+        .iter()
+        .map(|&[a, b, c]| {
+            let [u, v]: [[f64; 3]; 2] = [b, c].map(|to| from_fn(|k| points[to][k] - points[a][k]));
+            [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+        })
+        .collect();
+    out.fill([0.0; 3]);
+    for k in 0..3 {
+        for (face, turned) in faces.iter().zip(&turned) {
+            out[face[k]].iter_mut().zip(turned).for_each(|(out, turned)| *out += turned);
+        }
+    }
+    let long = |v: &[f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let lost: Vec<bool> = out.iter().map(|normal| long(normal) < 1e-12).collect();
+    for k in 0..3 {
+        for (face, turned) in faces.iter().zip(&turned).filter(|(face, _)| lost[face[k]]) {
+            out[face[k]] = *turned;
+        }
+    }
+    for normal in out.iter_mut() {
+        if long(normal) < 1e-12 {
+            *normal = [0.0, 1.0, 0.0];
+        }
+        let size = higher(long(normal), 1e-12);
+        *normal = normal.map(|x| x / size);
     }
 }
 

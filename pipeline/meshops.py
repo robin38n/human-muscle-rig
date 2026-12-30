@@ -211,12 +211,13 @@ def edge_stats(F):
 
 
 def vertex_normals(V, F):
+    if V.dtype == np.float64:
+        out = np.empty((len(V), 3))
+        _kernel("normals")(np.ascontiguousarray(V), _whole(F), out)
+        return out
     fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
     N, corners = np.zeros_like(V), F.T.ravel()
-    if V.dtype == np.float64:
-        N = np.stack([np.bincount(corners, np.tile(axis, 3), len(V)) for axis in fn.T], axis=1)
-    else:
-        np.add.at(N, corners, np.tile(fn, (3, 1)))
+    np.add.at(N, corners, np.tile(fn, (3, 1)))
     length = np.linalg.norm(N, axis=1)
     lost = length < 1e-12
     if lost.any():

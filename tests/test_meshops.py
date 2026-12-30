@@ -217,6 +217,31 @@ def test_vertex_normals_are_unit_even_when_faces_cancel():
     assert np.allclose(np.einsum("ij,ij->i", meshops.vertex_normals(Vs, Fs), Vs), 1.0, atol=0.02)
 
 
+def _normals_by_hand(V, F):
+    faces = [np.cross(V[b] - V[a], V[c] - V[a]) for a, b, c in F]
+    N = np.zeros_like(V)
+    for k in range(3):
+        for face, turned in zip(F, faces):
+            N[face[k]] += turned
+    lost = np.linalg.norm(N, axis=1) < 1e-12
+    for k in range(3):
+        for face, turned in zip(F, faces):
+            if lost[face[k]]:
+                N[face[k]] = turned
+    N[np.linalg.norm(N, axis=1) < 1e-12] = (0.0, 1.0, 0.0)
+    return N / np.linalg.norm(N, axis=1, keepdims=True)
+
+
+def test_vertex_normals_are_those_summed_face_by_face_to_the_last_bit():
+    rng = np.random.default_rng(2)
+    V = rng.random((60, 3))
+    F = rng.integers(0, 50, (200, 3))
+    F = np.concatenate([F, [[50, 51, 52], [50, 52, 51], [53, 53, 54]]])
+    expected = _normals_by_hand(V, F)
+    assert np.array_equal(meshops.vertex_normals(V, F), expected)
+    assert (expected[54:] == (0, 1, 0)).all() and np.allclose(np.linalg.norm(expected, axis=1), 1.0)
+
+
 def test_the_edges_two_faces_share_come_with_both_and_the_neighbours_they_make():
     V, F = box((0, 0, 0), (1, 1, 1))
     edges, faces = meshops.adjacent(F)
