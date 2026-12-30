@@ -3,7 +3,6 @@ import functools
 import threading
 
 import numpy as np
-from scipy import sparse
 
 from . import motionfile, native, props
 from .paths import BODIES
@@ -460,45 +459,37 @@ def skinned(layer, matrices, points=slice(None)):
 
 class Skinned:
     def __init__(self, skeleton, V, joints, weights):
+        assert joints.max(initial=0) < len(skeleton.names), "a point hangs on a joint the skeleton lacks"
         self.V, self.joints, self.weights = V.astype(np.float64), joints, weights.astype(np.float64)
-        n, k = joints.shape
-        homogeneous = np.concatenate([self.V, np.ones((n, 1))], axis=1)
-        columns = joints[:, :, None].astype(np.int64) * 4 + np.arange(4)
+        homogeneous = np.concatenate([self.V, np.ones((len(V), 1))], axis=1)
+        columns = joints[:, :, None].astype(np.int32) * 4 + np.arange(4, dtype=np.int32)
         values = self.weights[:, :, None] * homogeneous[:, None, :]
-        shape = (n, 4 * len(skeleton.names))
-        self.blend = sparse.csr_matrix((values.ravel(), columns.ravel(), np.arange(n + 1) * 4 * k), shape=shape)
-        self.blend.eliminate_zeros()
+        carried = values != 0
+        ends = np.cumsum(np.count_nonzero(carried, axis=(1, 2)))
+        self.carried = np.append(0, ends).astype(np.int32), columns[carried], values[carried]
 
     def posed(self, matrices):
         return next(self.each(matrices[None]))
 
     def each(self, stack):
-        blend, start = self.blend, 0
-        compiled = native.compiled("posed") if blend.indices.dtype == np.int32 else None
+        posed, start = native.compiled("posed"), 0
         while start < len(stack):
-            count = min(BLOCK, len(stack) - start)
-            if compiled and count < BLOCK:
-                count = 1
-            matrices = stack[start : start + count, :, :3].transpose(1, 3, 0, 2).reshape(-1, 3 * count)
-            if compiled:
-                P = np.empty((count, len(self.V), 3))
-                compiled(blend.indptr, blend.indices, blend.data, matrices.reshape(-1, 3), P)
-                yield from P
-            else:
-                P = blend @ matrices
-                yield from (P[:, 3 * f : 3 * f + 3] for f in range(count))
+            count = BLOCK if len(stack) - start >= BLOCK else 1
+            matrices = stack[start : start + count, :, :3].transpose(1, 3, 0, 2)
+            P = np.empty((count, len(self.V), 3))
+            posed(*self.carried, np.ascontiguousarray(matrices, float).reshape(-1, 3), P)
+            yield from P
             start += count
 
     def skinned(self, some, matrices):
         return skin(self.V[some], self.joints[some], self.weights[some], matrices)
 
     def along(self, matrices, direction):
-        return self.blend @ (np.asarray(direction, float) @ matrices[:, :3]).ravel()
+        return self.posed(matrices) @ np.asarray(direction, float)
 
     def lowest(self, matrices, direction):
-        reach = self.along(matrices, direction)
-        P = self.skinned(np.flatnonzero(reach <= reach.min() + 1e-9), matrices)
-        return P[np.argmin(P @ direction)]
+        P = self.posed(matrices)
+        return P[np.argmin(P @ np.asarray(direction, float))]
 
 
 class Surface(Skinned):
