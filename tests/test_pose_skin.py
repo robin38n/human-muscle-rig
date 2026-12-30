@@ -406,7 +406,8 @@ def test_joints_that_ease_and_ride_turn_as_worked_out_one_by_one():
     sk = armed_skeleton()
     n = len(sk.names)
     sk = rig.replace(sk, eases={2: [n, n + 1], 3: [n + 2]}, keeps={n + 3: 0, n + 4: 6}, names=[*sk.names, *"abcde"],
-                     parents=[*sk.parents, sk.parents[2], sk.parents[2], sk.parents[3], 3, 2])  # fmt: skip
+                     parents=[*sk.parents, sk.parents[2], sk.parents[2], sk.parents[3], 3, 2],
+                     positions=sk.positions[[*range(n), 2, 2, 3, 3, 2]])  # fmt: skip
     q = np.random.default_rng(4).normal(size=(n + 5, 4))
     q /= np.linalg.norm(q, axis=1, keepdims=True)
     world = lambda q, j: pose.IDENTITY if j < 0 else pose.qmul(world(q, sk.parents[j]), q[j])  # noqa: E731
