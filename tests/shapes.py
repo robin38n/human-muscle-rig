@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pipeline import model, native, rig, sources
+from pipeline import model, rig, sources
 from pipeline.paths import CACHE, ROOT
 
 needs_source = pytest.mark.skipif(
@@ -74,11 +74,6 @@ def first_hits_by_hand(found):
     order = np.lexsort((found.behind, np.round(found.depth, 7), ray))
     first = order[np.r_[True, ray[order][1:] != ray[order][:-1]]]
     return first
-
-
-def only_posed_in_rust(monkeypatch):
-    real = native.compiled
-    monkeypatch.setattr(native, "compiled", lambda name, *how: real(name, *how) if name == "posed" else None)
 
 
 def box(lo, hi):

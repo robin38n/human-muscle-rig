@@ -6,7 +6,7 @@ from scipy.spatial import cKDTree
 from pipeline import judged, native, pose, props, rays, shapes, space, trace
 from pipeline.checks import body, holds
 
-from .shapes import _muscles, chain_skeleton, sphere
+from .shapes import _muscles, chain_skeleton, crossings_by_hand, sphere
 from .test_space import pickled
 from .test_verify import armed_trunk
 
@@ -253,9 +253,11 @@ def test_the_core_of_a_prop_goes_as_deep_through_a_closed_body_as_a_search_throu
 
 def _come_through(P, faces, below, step, through):
     looks, late = np.zeros((2, len(faces)), int)
-    corners = rays._corners(P, np.concatenate([faces, below]))
+    every = np.concatenate([faces, below])
     for direction in rays.DIRECTIONS[rays.VIEWED]:
-        line, depth, behind, face = rays._crossings(corners, direction, step)
+        found = crossings_by_hand(P, every, direction, step)
+        line = (found.i - found.i.min()) * (found.j.max() - found.j.min() + 1) + (found.j - found.j.min())
+        depth, behind, face = np.rint(found.depth * 1e7).astype(np.int64), found.behind, found.face
         place = line * 10**9 + depth - depth.min(initial=0)
         own, under = ~behind & (face < len(faces)), np.sort(place[~behind & (face >= len(faces))])
         looks += np.bincount(face[own], minlength=len(faces))

@@ -27,7 +27,7 @@ def _scene():
 
 
 @on_a_card
-def test_the_card_gives_the_rays_of_numpy_one_by_one_in_their_order():
+def test_the_card_gives_the_rays_of_the_processor_one_by_one_in_their_order():
     lone = [(0.2, -0.7, 0.4), (0.0, 0.0, 2.0), (0.0, 0.0, -2.0), (0.0, 0.0, 2.0)]
     kinds = set()
     for V, F in _scene():
@@ -75,7 +75,7 @@ def test_warp_is_not_asked_for_where_it_is_switched_off_or_missing(monkeypatch):
     assert make() is None
 
 
-def test_a_card_that_fails_leaves_the_work_to_numpy(monkeypatch, capsys):
+def test_a_card_that_fails_leaves_the_work_to_the_processor(monkeypatch, capsys):
     def broken(*_):
         raise RuntimeError("out of memory")
 
