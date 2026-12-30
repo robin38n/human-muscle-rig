@@ -6,7 +6,7 @@ from . import meshops
 from .paths import BODY, RIG
 
 FITTED = RIG / "tissue"
-VERSION = 3
+VERSION = 4
 MEANT, LARGEST, STEP = 0.001, 0.003, 5e-5
 VOLUME = 0.02
 LIMBS = {"arm": ("arm", "shoulder"), "leg": ("leg", "hip")}
@@ -114,6 +114,20 @@ def digest(V, F):
     return kept.key(np.asarray(V, np.float32), np.asarray(F, np.int64))[:16]
 
 
+def skeleton_key(sk):
+    from . import kept
+
+    def rounded(values):
+        return np.round(np.asarray(values, float), 6) + 0.0
+
+    axes = [[(turn, rounded(v)) for turn, v in sk.axes[name].items()] for name in sk.names]
+    follows = {j: (leader, rounded(point)) for j, (leader, point) in sk.follows.items()}
+    return kept.key(
+        sk.names, sk.parents, sk.mirror.tolist(), rounded(sk.positions), axes, sk.eases, follows, sk.twists,
+        sk.keeps, sk.driven, sk.config.get("drivers", {}),
+    )  # fmt: skip
+
+
 def spec_of(turns, angles):
     out = {}
     for turn, angle in zip(turns, angles):
@@ -203,6 +217,10 @@ def load(skeleton, meshes, log=print, body=BODY):
         if int(data["version"]) != VERSION:
             out.changed = data["structures"].tolist()
             log(f"{path(body).name} was fitted by another version and is left out: run `pipeline tissue --only fit`")
+            return out
+        if str(data.get("skeleton", "")) != skeleton_key(skeleton):
+            out.changed = data["structures"].tolist()
+            log(f"{path(body).name} has a different skeleton and is left out: run `pipeline tissue`")
             return out
         for name in data["structures"].tolist():
             _, V, F = meshes[name][0] if len(meshes.get(name, ())) == 1 else (None, np.empty((0, 3)), np.empty((0, 3)))

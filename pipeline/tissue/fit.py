@@ -31,10 +31,32 @@ def before(m, structure):
     return dense(layer.joints[mine], layer.weights[mine], len(m.skeleton.names))
 
 
+def _check_region(name, own, half, spec):
+    if forms.skeleton_key(own.half.skeleton) != forms.skeleton_key(half.skeleton):
+        raise ValueError(f"cannot fit {name}: skeleton changed since the solve")
+    if list(own.names) != spec["soft"] or list(own.turns) != spec["turns"]:
+        raise ValueError(f"cannot fit {name}: muscles or turns changed since the solve")
+    now = anatomy.stilled(half, spec.get("still", {}))
+    for muscle in [*own.names, *spec["beside"]]:
+        if muscle not in own.half.soft or not all(
+            np.array_equal(a, b) for a, b in zip(now.soft[muscle], own.half.soft[muscle])
+        ):
+            raise ValueError(f"cannot fit {name}: {muscle} changed since the solve")
+    for bone in spec["bones"]:
+        if now.parts(bone) != own.half.parts(bone):
+            raise ValueError(f"cannot fit {name}: {bone} changed since the solve")
+        for part in now.parts(bone):
+            if not np.array_equal(now.weights[part], own.half.weights[part]) or not all(
+                np.array_equal(a, b) for a, b in zip(now.bones[part], own.half.bones[part])
+            ):
+                raise ValueError(f"cannot fit {name}: {part} changed since the solve")
+
+
 class Told:
     def __init__(self, name, half, checked=None):
         self.own, found = solve.kept_places(name)
         s, skeleton, spec = self.own.system, half.skeleton, anatomy.table()["regions"][name]
+        _check_region(name, self.own, half, spec)
         self.name, self.names, self.turns = name, self.own.names, spec["turns"]
         self.at = {n: slice(s.start[k], s.start[k + 1]) for k, n in enumerate(self.names)}
         self.places = [p for p in found.values() if p.load == "reference" and p.reached and any(p.angles)]
@@ -248,6 +270,7 @@ def run(names, m, log=print, checked=None):
         out |= {f"form/{t.name}/{key}": value for key, value in own.items()} | _proof(t)
         log(f"{t.name}: {len(form.offset)} shapes of {len(X)} points, {len(t.names)} structures")
     forms.FITTED.mkdir(parents=True, exist_ok=True)
+    out["skeleton"] = forms.skeleton_key(half.skeleton)
     np.savez_compressed(forms.path(), version=forms.VERSION, structures=np.array(moved), regions=np.array(names), **out)
     (BUILD / "tissue" / "fit.json").write_text(json.dumps(table, indent=1), encoding="utf-8")
     log(f"{forms.path().relative_to(RIG.parent).as_posix()}: {forms.path().stat().st_size / 1e6:.2f} MB")

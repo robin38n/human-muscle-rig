@@ -1,10 +1,9 @@
 import dataclasses
-import types
 
 import numpy as np
 import pytest
 
-from pipeline import export_glb, forms, model, pack, pose, reduce
+from pipeline import export_glb, forms, model, pack, pose, reduce, rig
 from pipeline.checks import files
 
 NAMES = ["root", "upper_r", "upper_l", "lower_r", "lower_l"]
@@ -13,9 +12,8 @@ NAMES = ["root", "upper_r", "upper_l", "lower_r", "lower_l"]
 def skeleton():
     at = np.array([[0, 1.0, 0], [-0.2, 1.0, 0], [0.2, 1.0, 0], [-0.5, 1.0, 0], [0.5, 1.0, 0]])
     parents = [-1, 0, 0, 1, 2]
-    offsets = at - np.where(np.array(parents)[:, None] >= 0, at[np.maximum(parents, 0)], 0)
-    return types.SimpleNamespace(names=NAMES, parents=parents, mirror=np.array([0, 2, 1, 4, 3]), index=NAMES.index,
-                                 positions=at, offsets=offsets)  # fmt: skip
+    axes = {name: {"bend": np.array([0.0, 0.0, 1.0])} for name in NAMES}
+    return rig.Skeleton(NAMES, parents, at, axes, {}, np.array([0, 2, 1, 4, 3]), {})
 
 
 def turn(axis, degrees):
@@ -226,12 +224,20 @@ def test_what_changed_since_is_left_out(tmp_path, monkeypatch):
             f"{name}/weights": weights,
         }
     data |= {"c/of": forms.digest(V, F), "c/V": V.astype(np.float32) + 1}
+    data["skeleton"] = forms.skeleton_key(skeleton())
     data |= {"structures": np.array(["a", "b", "c"]), "regions": np.array(["arm"])}
     said, meshes = [], {n: [(n, V, F)] for n in "abc"}
     np.savez(tmp_path / "male.npz", version=forms.VERSION - 1, **data)
     found = forms.load(skeleton(), meshes, said.append, "male")
     assert found.changed == ["a", "b", "c"] and not found.rest and "another version" in said.pop()
     np.savez(tmp_path / "male.npz", version=forms.VERSION, **data)
+    other = skeleton()
+    other.positions[3, 1] += 0.006
+    changed = skeleton()
+    changed.axes["lower_r"]["bend"] = np.array([1.0, 0.0, 0.0])
+    for wrong in (other, changed):
+        found = forms.load(wrong, meshes, said.append, "male")
+        assert found.changed == ["a", "b", "c"] and not found.rest and not found.moves and "skeleton" in said.pop()
     found = forms.load(skeleton(), meshes, said.append, "male")
     assert found.changed == ["b"] and list(found.rest) == ["a", "c"] and "b" in said[0]
     assert found.limb("a") == 1 and found.limb("b") == found.limb("c") == 0
@@ -247,6 +253,15 @@ def test_what_changed_since_is_left_out(tmp_path, monkeypatch):
     np.testing.assert_array_equal(moves["c", "arm"], data["form/arm/shapes"][:, 18:])
     with pytest.raises(FileNotFoundError):
         np.load(tmp_path / "female.npz")
+
+
+def test_the_binding_distinguishes_the_order_of_rotations():
+    sk = skeleton()
+    axes = sk.axes["lower_r"]
+    axes["turn"] = np.array([1.0, 0.0, 0.0])
+    first = forms.skeleton_key(sk)
+    sk.axes["lower_r"] = dict(reversed(axes.items()))
+    assert first != forms.skeleton_key(sk)
 
 
 def test_a_surface_that_slides_along_itself_is_where_it_was():

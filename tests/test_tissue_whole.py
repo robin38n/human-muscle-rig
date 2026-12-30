@@ -112,6 +112,21 @@ def test_the_fit_checks_even_a_converged_place_and_rechecks_when_it_changes(elbo
         fit.Told("elbow", half)
 
 
+def test_a_fit_needs_the_same_skeleton_and_rest_surfaces_as_the_solve(elbow, half, monkeypatch):
+    own = solve.build("elbow", log=lambda *_: None)
+    monkeypatch.setattr(solve, "kept_places", lambda _: (own, {}))
+    sk = dataclasses.replace(half.skeleton, positions=half.skeleton.positions.copy())
+    sk.positions[sk.index("forearm_r"), 2] += 0.006
+    with pytest.raises(ValueError, match="elbow.*skeleton"):
+        fit.Told("elbow", dataclasses.replace(half, skeleton=sk))
+    for name, meshes in (("brachialis", "soft"), ("ulna", "bones")):
+        original = getattr(half, meshes)
+        V, F = original[name]
+        changed = original | {name: (V + 0.001, F)}
+        with pytest.raises(ValueError, match=f"elbow.*{name}"):
+            fit.Told("elbow", dataclasses.replace(half, **{meshes: changed}))
+
+
 def test_a_pose_that_is_worked_out_anew_begins_where_it_came_to_rest_before(elbow, monkeypatch):
     own = solve.build("elbow", log=lambda *_: None)
     first, told = solve.reach(own, ((20.0,), "reference"), solve.at_rest(own))
