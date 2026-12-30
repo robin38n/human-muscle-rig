@@ -4,6 +4,7 @@ import math
 import numpy as np
 import pytest
 from scipy import ndimage
+from skimage import measure
 
 from pipeline import meshops, parallel, voxel
 from tests.shapes import box, sphere
@@ -38,6 +39,32 @@ def test_mesh_from_sdf_is_closed_and_keeps_volume():
     assert meshops.edge_stats(Fm) == (0, 0)
     assert abs(meshops.volume(Vm, Fm) / meshops.volume(V, F) - 1) < 0.03
     assert np.abs(np.linalg.norm(Vm, axis=1) - 0.05).max() < 1.5 * H
+
+
+@pytest.mark.parametrize("level", [0.0, 0.1, -0.25])
+def test_the_cells_passed_over_change_nothing_of_the_surface(monkeypatch, level):
+    monkeypatch.setattr(parallel, "jobs", lambda: 3)
+    monkeypatch.setattr(voxel, "BLOCK", 300)
+    rng = np.random.default_rng(7)
+    smooth = ndimage.gaussian_filter(rng.normal(size=(19, 14, 23)), 1.5)
+    on_the_level = np.float32(level) + rng.integers(-1, 2, (12, 9, 17)) * np.float32(0.5)
+    islands = np.where(smooth > 0.3, smooth, -1.0)
+    for field in (smooth, on_the_level, islands.astype(np.float32)):
+        for given in ({}, {"allow_degenerate": False}, {"gradient_direction": "ascent"}):
+            expected = measure.marching_cubes(field.astype(np.float32), level=level, **given)
+            for found, whole in zip(voxel.marched(field, level, **given), expected):
+                assert found.dtype == whole.dtype and found.tobytes() == whole.tobytes()
+
+
+def test_the_cells_marched_are_those_with_corners_on_both_sides_of_the_level(monkeypatch):
+    masks, march = [], measure.marching_cubes
+    monkeypatch.setattr(voxel.measure, "marching_cubes", lambda *a, **k: masks.append(k["mask"]) or march(*a, **k))
+    field = np.random.default_rng(8).choice(np.float32([0.0, 0.1, 0.2]), (7, 2, 33), p=[0.8, 0.1, 0.1])
+    voxel.marched(field, float(np.float32(0.1)))
+    above = np.lib.stride_tricks.sliding_window_view(field > np.float32(0.1), (2, 2, 2))
+    expected = np.zeros(field.shape, bool)
+    expected[1:, 1:, 1:] = above.any(axis=(3, 4, 5)) & ~above.all(axis=(3, 4, 5))
+    assert np.array_equal(masks[0], expected) and expected.any() and not expected[1:, 1:, 1:].all()
 
 
 def test_grids_share_one_lattice():

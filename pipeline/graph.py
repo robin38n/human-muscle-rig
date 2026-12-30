@@ -33,6 +33,20 @@ class Rows:
     def row(self):
         return np.repeat(np.arange(self.shape[0]), np.diff(self.first))
 
+    def __getitem__(self, rows):
+        rows = np.arange(self.shape[0])[rows]
+        many = np.diff(self.first)[rows]
+        first = np.concatenate([[0], np.cumsum(many)])
+        at = np.repeat(self.first[rows] - first[:-1], many) + np.arange(first[-1])
+        return Rows(first, self.to[at], self.value[at], self.shape[1])
+
+    @property
+    def indices(self):
+        return self.to
+
+    def sum(self):
+        return self.value.sum()
+
     def over_row_sums(self):
         sums = np.bincount(self.row(), self.value, self.shape[0])
         share = 1 / np.maximum(sums, 1)

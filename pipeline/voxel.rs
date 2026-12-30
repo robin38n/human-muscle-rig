@@ -254,6 +254,39 @@ fn cells(corners: [f64; 3], many: usize) -> Range<usize> {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn crossed(
+    field: Given<f32>,
+    shape: &[usize; 3],
+    level: f64,
+    out: Shared<bool>,
+    from: usize,
+    to: usize,
+) {
+    let [_, wide, tall] = *shape;
+    if wide < 2 || tall < 2 {
+        return;
+    }
+    let side = |value: f32| if f64::from(value) > level { 1u8 } else { 2 };
+    let pairs = |x: usize, into: &mut [u8]| {
+        let lines = field[x * wide * tall..][..wide * tall].chunks_exact(tall);
+        for ((here, beside), into) in lines.clone().zip(lines.skip(1)).zip(into.chunks_exact_mut(tall)) {
+            into.iter_mut().zip(here.iter().zip(beside)).for_each(|(into, (a, b))| *into = side(*a) | side(*b));
+        }
+    };
+    let (mut under, mut over, mut both) = (vec![0; (wide - 1) * tall], vec![0; (wide - 1) * tall], vec![0; tall]);
+    pairs(from, &mut under);
+    for x in from..to {
+        pairs(x + 1, &mut over);
+        for (y, (under, over)) in under.chunks_exact(tall).zip(over.chunks_exact(tall)).enumerate() {
+            both.iter_mut().zip(under.iter().zip(over)).for_each(|(both, (a, b))| *both = a | b);
+            let out = own(out, ((x + 1) * wide + y + 1) * tall + 1, tall - 1);
+            out.iter_mut().zip(both.iter().zip(&both[1..])).for_each(|(out, (a, b))| *out = a | b == 3);
+        }
+        std::mem::swap(&mut under, &mut over);
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn voxelized(
     points: Given<[f64; 3]>,
     faces: Given<[usize; 3]>,
