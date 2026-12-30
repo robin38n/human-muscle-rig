@@ -494,51 +494,35 @@ class Own:
 
 @functools.lru_cache(maxsize=8)
 def _tree(own):
-    skeleton = own.it
-    depth = []
-    for parent in skeleton.parents:
-        depth.append(0 if parent < 0 else depth[parent] + 1)
-    steps = [np.flatnonzero(np.array(depth) == d) for d in range(1, max(depth) + 1)]
-    inverse_bind = np.tile(np.eye(4), (len(skeleton.names), 1, 1))
-    inverse_bind[:, :3, 3] = -skeleton.positions
-    return skeleton.offsets, [(js, np.array(skeleton.parents)[js]) for js in steps], inverse_bind
+    given = (own.it.parents, np.int64), (own.it.offsets, np.float64), (own.it.positions, np.float64)
+    return [np.ascontiguousarray(rows, kind) for rows, kind in given]
 
 
 def world_matrices(skeleton, local_q, root_translation=(0.0, 0.0, 0.0)):
-    offsets, steps, _ = _tree(Own(skeleton))
-    R = qmat(local_q)
-    local = np.zeros((*R.shape[:-2], 4, 4))
-    local[..., :3, :3], local[..., :3, 3], local[..., 3, 3] = R, offsets, 1.0
-    local[..., 0, :3, 3] = offsets[0] + np.asarray(root_translation)
-    world = local.copy()
-    for joints, parents in steps:
-        world[..., joints, :, :] = world[..., parents, :, :] @ local[..., joints, :, :]
+    q = np.ascontiguousarray(local_q, np.float64)
+    root = np.ascontiguousarray(np.broadcast_to(root_translation, (*q.shape[:-2], 3)), np.float64)
+    world = np.empty((*q.shape[:-1], 4, 4))
+    native.compiled("jointed", "worlds")(*_tree(Own(skeleton))[:2], q, root, world)
     return world
 
 
 @functools.lru_cache(maxsize=64)
 def _below(own, joint):
-    below = own.it.below(joint)
-    steps = [(np.array([joint]), np.array([own.it.parents[joint]]))]
-    steps += [(js[np.isin(ps, below)], ps[np.isin(ps, below)]) for js, ps in _tree(own)[1]]
-    steps = [(js, ps) for js, ps in steps if len(js)]
-    ends = np.cumsum([0, *(len(js) for js, _ in steps)])
-    return np.concatenate([js for js, _ in steps]), [(slice(a, b), *s) for a, b, s in zip(ends, ends[1:], steps)]
+    return np.array(sorted(own.it.below(joint)), np.int64)
 
 
 def moved(skeleton, world, local_q, joint):
-    own = Own(skeleton)
-    joints, steps = _below(own, joint)
-    local = np.zeros((len(joints), 4, 4))
-    local[:, :3, :3], local[:, :3, 3], local[:, 3, 3] = qmat(local_q[joints]), _tree(own)[0][joints], 1.0
-    world = world.copy()
-    for at, js, parents in steps:
-        world[js] = world[parents] @ local[at]
+    own, world = Own(skeleton), np.array(world, np.float64, order="C")
+    q = np.ascontiguousarray(local_q, np.float64)
+    native.compiled("jointed", "moved")(_below(own, joint), *_tree(own)[:2], q, world)
     return world
 
 
 def skin_matrices(skeleton, world):
-    return world @ _tree(Own(skeleton))[2]
+    world = np.ascontiguousarray(world, np.float64)
+    out = np.empty(world.shape)
+    native.compiled("jointed", "unbound")(world, _tree(Own(skeleton))[2], out)
+    return out
 
 
 SKINNED = 10_000

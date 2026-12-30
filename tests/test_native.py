@@ -200,3 +200,21 @@ def test_a_kernel_of_another_folder_compiles_with_the_modules_of_the_pipeline(tm
     out = np.zeros(3)
     native.compiled("doubled", None, tmp_path)(np.arange(3.0), out)
     assert out.tolist() == [0, 2, 4]
+
+
+def test_joints_stand_where_their_parents_and_their_turns_put_them():
+    skeleton, rng = chain_skeleton(), np.random.default_rng(3)
+    n = len(skeleton.names)
+    q, root = rng.normal(size=(5, n, 4)), rng.normal(size=(5, 3))
+    q /= np.linalg.norm(q, axis=-1, keepdims=True)
+    world = pose.world_matrices(skeleton, q, root)
+    at_rest = np.tile(np.eye(4), (n, 1, 1))
+    at_rest[:, :3, 3] = -skeleton.positions
+    for f in range(5):
+        by_hand = []
+        for j, parent in enumerate(skeleton.parents):
+            own = np.eye(4)
+            own[:3, :3], own[:3, 3] = pose.qmat(q[f, j]), skeleton.offsets[j] + (root[f] if j == 0 else 0)
+            by_hand.append(own if parent < 0 else by_hand[parent] @ own)
+        np.testing.assert_allclose(world[f], by_hand, rtol=0, atol=1e-14)
+    np.testing.assert_allclose(pose.skin_matrices(skeleton, world), world @ at_rest, rtol=0, atol=1e-14)
