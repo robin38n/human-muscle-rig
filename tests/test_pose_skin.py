@@ -278,12 +278,12 @@ def test_shoulder_rhythm_keeps_the_blade_up_for_a_raised_arm_swung_back_or_acros
     assert np.allclose(m.local("across")[0][sk.index("girdle_r")], pose.quat(upward, 30))
 
 
-def test_floor_offset_rests_the_lowest_point_at_the_given_height():
+def test_a_figure_on_the_floor_rests_its_lowest_point_at_the_given_height():
     m = tiny_model()
     q = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
     q[0] = pose.quat((0, 0, 1), 180)
-    assert np.allclose(placing.floor_offset(m.skeleton, m.layers, q, step=1), [0, 0.9, 0])
-    assert np.allclose(placing.floor_offset(m.skeleton, m.layers, q, lift=0.2, step=1), [0, 1.1, 0])
+    root = placing.on_the_floor(m.skeleton, m.layers, np.array([q, q]), [0.0, 0.2], step=1)
+    assert np.allclose(root, [[0, 0.9, 0], [0, 1.1, 0]])
 
 
 def test_weights_of_a_left_point_are_those_of_its_mirror_image_with_twins_swapped():
