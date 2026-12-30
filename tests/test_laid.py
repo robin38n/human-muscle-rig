@@ -90,6 +90,30 @@ def test_a_laid_muscle_neither_sinks_into_what_is_beneath_nor_stands_off_it():
     assert (sunk(out)[1:] < 0.35 * sunk(W)[1:]).all() and off(out).max() < 0.004
 
 
+def test_an_end_does_not_hold_a_muscle_where_it_only_passes_over_the_bone():
+    sk, (V, F, share) = skeleton(), muscle()
+    passes, there = np.abs(share - 0.4) < 0.01, share > 0.98
+    arm = np.where(passes, 1, share)
+    W = np.stack([1 - arm, arm, 0 * arm], axis=1)
+    sk.positions[2] = V[passes].mean(axis=0)
+
+    def spot(own):
+        return _fine(*box(V[own].min(axis=0) - 0.001, V[own].max(axis=0) + 0.001))
+
+    bone = {"spine": [("spine", *spot(share < 0.02))], "humerus": [("humerus", *spot(own)) for own in (passes, there)]}
+    ends = [{"bones": ["spine"], "within": 0.003, "joints": ["trunk"]},
+            {"bones": ["humerus"], "within": 0.003, "joints": ["arm_r"]}]  # fmt: skip
+    spec = {"joints": ["trunk", "arm_r", "between_r"], "closed": 0.008, "trunk": True, "ends": ends, "fair": 40}
+    M = np.array([pose.matrices(sk, {"arm_r": {"swing": angle}}) for angle in (0, -40, 40)])
+    P, faces = trunk()
+    under = [(P, faces, np.tile([1.0, 0.0, 0.0], (len(P), 1)))]
+    held = laid.weights(sk, spec, [(V, F)], W, under, bone, M)
+    ends[1]["clear"] = {"between_r": 0.05}
+    free = laid.weights(sk, spec, [(V, F)], W, under, bone, M)
+    assert np.allclose(held[passes | there], W[passes | there]) and np.allclose(free[there], W[there])
+    assert free[passes, 1].mean() < 0.8
+
+
 def test_a_sheet_that_goes_round_a_joint_begins_turned_along_with_it():
     V, _, share = muscle()
     W = np.stack([1 - share, share, 0 * share], axis=1)

@@ -582,6 +582,8 @@ def weights(skeleton, spec, parts, W, under, bones, matrices, beside=(), over=()
     for end in spec["ends"]:
         on = index(end["joints"])
         there = (strung._near(sheet.V, bones, end["bones"]) < end["within"]) & (W[:, on].sum(axis=1) > MOVES)
+        for joint, clear in end.get("clear", {}).items():
+            there &= np.linalg.norm(sheet.V - skeleton.positions[index([joint])[0]], axis=1) > clear
         held |= there
     if follows:
         P, by = np.concatenate([V for V, *_ in follows]), np.concatenate([own for *_, own in follows])
