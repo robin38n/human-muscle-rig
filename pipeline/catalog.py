@@ -55,6 +55,9 @@ class Structure:
     grow_mm: float = 0.0
     beside: str | None = None
     meets: bool = False
+    lies: dict | None = None
+    flush: dict | None = None
+    clings: dict | None = None
     joints: tuple = ()
     surface: tuple = ()
     variants: tuple = VARIANTS
@@ -106,6 +109,7 @@ def _structures(path):
             grow_mm=entry.pop("grow_mm", 0.0),
             beside=entry.pop("beside", None),
             meets=entry.pop("meets", False),
+            **{key: entry.pop(key, None) for key in ("lies", "flush", "clings")},
             joints=tuple(entry.pop("joints", ())),
             surface=tuple(entry.pop("surface", ())),
             variants=tuple(entry.pop("variants", VARIANTS)),

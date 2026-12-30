@@ -115,9 +115,12 @@ def build_body(structures, log=print):
         if name not in generated:
             continue
         if region not in windows:
-            windows[region] = body.window(*_window(body, *generate.REGIONS[region]))
+            windows[region] = body.window(*shaping.window(body, *generate.REGIONS[region]))
         claimed = getattr(generate, name)(windows[region], generated[name])
         log(f"generated {generated[name].id}: {claimed.sum() * H**3 * 1e6:.0f} cm3")
+    for asked, shape in (("clings", shaping.cling), ("flush", shaping.flush)):
+        for s in (s for s in soft if getattr(s, asked)):
+            shape(body, s)
     return body
 
 
@@ -177,6 +180,9 @@ def claim_made(body, meshes):
 def _candidates(body, s):
     grid = body.grid
     meshes = [part_mesh(p) for p in s.parts]
+    if s.lies:
+        under = [part_mesh(p) for other in catalog.load() if other.id in s.lies["over"] for p in other.parts]
+        meshes = [shaping.laid(*mesh, under, s.lies["between"]) for mesh in meshes]
     g = _local(grid, np.concatenate([V for V, _ in meshes]))
     sl = g.slices_in(grid)
     inside, depth = body.inside[sl], body.depth[sl]
@@ -194,6 +200,7 @@ def _candidates(body, s):
     if s.min_thickness_mm:
         thin = occ & ~voxel.grown(voxel.opened(occ, voxel.ball(s.min_thickness_mm / 2000 / H)), 2)
         occ |= grow_inward(thin, depth, s.min_thickness_mm / 1000 - 2 * H) & inside
+        occ = shaping.sealed(occ) & inside
     if s.generate:
         return g, np.empty(0, np.int64), np.empty(0), occ
     raw = occ if s.id in generate.RAW else None
@@ -207,7 +214,7 @@ def _candidates(body, s):
 
 def _spread(body, s):
     reach = s.grow_mm / 1000 / H
-    near = body.window(*_window(body, (s.id,), (reach + 2) * H))
+    near = body.window(*shaping.window(body, (s.id,), (reach + 2) * H))
     own = near.mask(s.id)
     free = (near.label == 0) & near.inside & (voxel.distance(own, reach + 1) < reach)
     filled = ndimage.binary_dilation(own, iterations=round(1.5 * reach), mask=own | free)
@@ -221,12 +228,6 @@ def _join(occ, part, reach):
     ends = [ndimage.distance_transform_edt(~m[block], return_indices=True) for m in (occ, part)]
     apart = np.linalg.norm(ends[0][1] - ends[1][1], axis=0)
     occ[block] |= (ends[0][0] + ends[1][0] <= apart + 1) & (apart * H <= reach)
-
-
-def _window(body, ids, margin):
-    lo, hi = bounds(body.mask(*ids))
-    pad = int(round(margin / H))
-    return np.maximum(lo - pad, 0), np.minimum(hi + pad, body.label.shape)
 
 
 def _thicken(occ, depth, need):

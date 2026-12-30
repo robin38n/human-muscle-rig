@@ -462,6 +462,7 @@ structures:
       de: Großer Brustmuskel, Bauchanteil
     parts:
       - {element: FJ1446, name: abdominal part of right pectoralis major}
+    flush: {with: [pectoralis_major_sternocostal], round: 30, reach: 14}
   - id: pectoralis_minor
     cell: 148
     layer: muscles
@@ -507,6 +508,7 @@ structures:
     parts:
       - {element: FJ1536, name: right rhomboid major}
       - {element: FJ1537, name: right rhomboid minor}
+    clings: {to: scapula, mm: 8, behind: true, over: [trapezius_lower, latissimus_dorsi]}
   - id: teres_major
     cell: 156
     layer: muscles
@@ -515,6 +517,7 @@ structures:
     names: {la: Musculus teres major, en: Teres major, de: Großer Rundmuskel}
     parts:
       - {element: FJ1507, name: right teres major}
+    clings: {to: scapula, mm: 26, behind: true, over: [trapezius_lower, latissimus_dorsi]}
   - id: erector_spinae
     cell: 158
     layer: muscles
@@ -948,6 +951,7 @@ structures:
     names: {la: Musculus gluteus maximus, en: Gluteus maximus, de: Großer Gesäßmuskel}
     parts:
       - {element: FJ1418, name: right gluteus maximus}
+    flush: {with: [thoracolumbar_fascia, sacrum], round: 12, reach: 12}
   - id: gluteus_medius
     cell: 242
     layer: muscles
@@ -1021,6 +1025,7 @@ structures:
     names: {la: Musculus sartorius, en: Sartorius, de: Schneidermuskel}
     parts:
       - {element: FJ1434, name: right sartorius}
+    lies: {over: [tibia, gracilis, semitendinosus], between: [325, 365]}
   - id: rectus_femoris
     cell: 258
     layer: muscles
@@ -1078,6 +1083,7 @@ structures:
     parts:
       - {element: FJ1403, name: right adductor magnus}
       - {element: FJ1404, name: right adductor minimus}
+    clings: {to: hip_bone, mm: 30}
   - id: gracilis
     cell: 272
     layer: muscles

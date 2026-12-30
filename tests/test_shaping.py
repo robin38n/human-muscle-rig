@@ -1,6 +1,59 @@
 import numpy as np
 
-from pipeline import shaping
+from pipeline import catalog, shaping, voxel
+from pipeline.lattice import Body, H
+from tests import shapes
+
+MUSCLE = dict(id="m", cell=128, layer="muscles", side="paired", group="g", names={})
+SHAPE = (40, 60, 40)
+
+
+def _body(**regions):
+    grid, nothing = voxel.Grid((-SHAPE[0], 0, 0), SHAPE, H), np.zeros(SHAPE, np.float32)
+    label, index = np.zeros(SHAPE, np.uint16), {}
+    for number, (name, at) in enumerate(regions.items(), start=1):
+        label[at], index[name] = number, number
+    return Body(grid, label, nothing.copy(), np.ones(SHAPE, bool), nothing, index, part=np.zeros_like(label))
+
+
+def test_the_step_between_two_parts_of_a_muscle_is_filled_and_nothing_else():
+    body = _body(m=np.s_[5:35, 10:30, 10:16], n=np.s_[5:35, 28:50, 10:26])
+    before = body.label.copy()
+    shaping.flush(body, catalog.Structure(**MUSCLE, flush={"with": ["n"], "round": 40, "reach": 12}))
+    added = (body.label == 1) & (before == 0)
+    assert added[10:30, 24:28, 16:19].all()
+    assert not added[:, :10].any() and not added[:, :, :10].any() and not added[:, :, 26:].any()
+    assert (body.label[before > 0] == before[before > 0]).all()
+
+
+def test_a_muscle_spreads_over_the_back_of_its_bone_and_not_over_the_front():
+    body = _body(m=np.s_[5:15, 20:40, 13:18], bone=np.s_[5:35, 10:50, 18:22], o=np.s_[20:35, 10:50, 10:18])
+    s = catalog.Structure(**MUSCLE, clings={"to": "bone", "mm": 12, "behind": True, "over": ["o"]})
+    shaping.cling(body, s)
+    own = body.label == 1
+    assert own[16:20, 25:35, 16:18].all() and own[20:23, 25:35, 16:18].all()
+    assert not own[:, :, 23:].any() and not own[33:].any()
+    assert (body.label[20:35, 10:50, 10:15] == 3).all()
+
+
+def test_the_end_of_a_tendon_comes_down_to_the_bone_with_its_thickness():
+    bone = shapes.box(np.array([0, 0, 0.0]), np.array([0.03, 0.10, 0.01]))
+    y = np.linspace(0, 0.1, 41)
+    x, y, z = (a.ravel() for a in np.meshgrid(np.linspace(0.005, 0.025, 9), y, [0.018, 0.021], indexing="ij"))
+    V = np.stack([x, y, z], axis=1)
+    out, _ = shaping.laid(V, np.zeros((0, 3), int), [bone], (40, 70))
+    low, high = V[:, 1] < 0.040, V[:, 1] >= 0.070
+    assert np.allclose(out[low & (z < 0.02), 2], 0.01, atol=0.0006)
+    assert np.allclose(out[low & (z > 0.02), 2], 0.013, atol=0.0006)
+    assert np.array_equal(out[high], V[high])
+
+
+def test_hollows_that_two_skins_enclose_are_filled():
+    occ = np.zeros((20, 20, 12), bool)
+    occ[2:18, 2:18, 3:9] = True
+    occ[6:14, 6:14, 5:7] = False
+    assert shaping.sealed(occ)[2:18, 2:18, 3:9].all()
+    assert not shaping.sealed(occ)[:, :, :3].any()
 
 
 def test_a_notch_in_the_middle_is_bridged_and_the_rest_stays():
