@@ -1,5 +1,4 @@
 import functools
-import io
 import zipfile
 from dataclasses import dataclass, field
 
@@ -113,13 +112,13 @@ def grow_inward(occ, depth, distance, h=H):
 
 
 def savez(path, arrays, compressed=False):
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED if compressed else zipfile.ZIP_STORED) as archive:
+    kind = zipfile.ZIP_DEFLATED if compressed else zipfile.ZIP_STORED
+    with zipfile.ZipFile(path, "w", kind) as archive:
         for name, array in arrays.items():
-            data = io.BytesIO()
-            np.lib.format.write_array(data, np.asanyarray(array), allow_pickle=False)
             entry = zipfile.ZipInfo(f"{name}.npy", date_time=(1980, 1, 1, 0, 0, 0))
-            entry.compress_type = archive.compression
-            archive.writestr(entry, data.getvalue())
+            entry.compress_type, entry.compress_level = kind, 1
+            with archive.open(entry, "w") as out:
+                np.lib.format.write_array(out, np.asanyarray(array), allow_pickle=False)
 
 
 def load(folder=BUILD):
