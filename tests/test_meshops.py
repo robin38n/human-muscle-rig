@@ -1,11 +1,13 @@
 import numpy as np
 import pytest
 
-from pipeline import meshops
+from pipeline import meshops, native
 from tests.shapes import box, sphere
 
 
-def test_an_obj_file_of_triangles_is_read_and_one_with_other_faces_refused():
+@pytest.mark.parametrize("compiled", [native.compiled, lambda *_: None], ids=["compiled", "in numpy"])
+def test_an_obj_file_of_triangles_is_read_and_one_with_other_faces_refused(monkeypatch, compiled):
+    monkeypatch.setattr(native, "compiled", compiled)
     points = b"# 1 2\nv 0.1 -2 3e-3\nv 1 0 0\nvn 0 0 1\nv 0 1.25 0\n"
     V, F = meshops.load_obj(points + b"g part\nf 3//1 1//1 2//1 \nf 1//3 2//3 3//3 \n")
     assert np.array_equal(V, [[0.1, -2, 0.003], [1, 0, 0], [0, 1.25, 0]]) and np.array_equal(F, [[2, 0, 1], [0, 1, 2]])

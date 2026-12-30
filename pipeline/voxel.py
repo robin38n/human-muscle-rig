@@ -66,8 +66,12 @@ OFF_EDGES = (1.2345e-4, 2.3456e-4)
 
 def voxelize(V, F, grid, chunk=4_000_000):
     P = grid.index(V)
-    px, py, pz = P[:, 0] + OFF_EDGES[0], P[:, 1] + OFF_EDGES[1], P[:, 2]
-    nx, ny, nz = grid.shape
+    P[:, :2] += OFF_EDGES
+    if in_rust := native.compiled("voxel", "voxelized"):
+        out = np.empty(grid.shape, bool)
+        in_rust(P, np.ascontiguousarray(F, np.int64), grid.shape, out)
+        return out
+    (px, py, pz), (nx, ny, nz) = P.T, grid.shape
     ax, ay, az = px[F], py[F], pz[F]
     x0 = np.clip(np.ceil(ax.min(1)), 0, nx).astype(np.int64)
     x1 = np.clip(np.floor(ax.max(1)), -1, nx - 1).astype(np.int64)
@@ -169,18 +173,18 @@ def _nearer(line, best, reach):
             np.minimum(best[own], np.add(line[other], more, out=room[: n - k]), out=best[own])
 
 
-def _squares(solid, reach, most=np.inf):
+def _squares(solid, reach):
     planes, lines = (native.compiled("voxel", name) for name in ("planes", "lines"))
+    reach = np.ceil(reach)
+    shape, limit = solid.shape, np.float32((reach + 1) ** 2)
     if planes is None:
-        return _squares_of_numpy(solid, reach)
-    solid, out = np.ascontiguousarray(solid, bool), np.empty(solid.shape, np.float32)
-    shape, room = solid.shape, max(solid.shape) + 8
-    square = np.arange(-room, room + 1, dtype=np.float32) ** 2
-    square[square > most] = np.inf
-    deep, wide = (int(min(n - 1, reach)) for n in shape[:2])
+        return np.minimum(_squares_of_numpy(solid, reach), limit)
+    solid, out = np.ascontiguousarray(solid, bool), np.empty(shape, np.float32)
+    if not out.size:
+        return out
     for work, count in (
-        (lambda part: planes(solid[part], shape, square, wide, out[part]), shape[0]),
-        (lambda part: lines(shape, square, deep, out, part.start, part.stop), shape[1]),
+        (lambda part: planes(solid[part], shape, limit, out[part]), shape[0]),
+        (lambda part: lines(shape, limit, out, part.start, part.stop), shape[1]),
     ):
         parallel.tmap(work, _planes(count, solid.size // max(count, 1)))
     return out
@@ -233,7 +237,7 @@ def _roots(found):
     def root(part):
         np.sqrt(found[part], out=out[part], dtype=float)
 
-    parallel.tmap(root, _planes(len(found), found[0].size))
+    parallel.tmap(root, _planes(len(found), found.size // max(len(found), 1)))
     return out
 
 
@@ -241,7 +245,7 @@ def within(solid, radius, h):
     most = int((radius / h) ** 2) + 2
     counts = np.sqrt(np.arange(most + 1, dtype=float)) * h <= radius
     most = np.flatnonzero(counts)[-1]
-    return _squares(solid, np.ceil(np.sqrt(most)), most) <= most
+    return _squares(solid, np.sqrt(most)) <= most
 
 
 class Nearest:

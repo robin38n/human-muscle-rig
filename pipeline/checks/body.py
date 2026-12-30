@@ -322,8 +322,10 @@ def solid(m, spacing):
 
 class Limbs:
     def __init__(self, m, closed=None, surface=None, spacing=0.004):
-        from scipy import ndimage, sparse
+        from scipy import sparse
         from scipy.spatial import cKDTree
+
+        from .. import voxel
 
         sk = m.skeleton
         surface = surface or pose.Surface(m)
@@ -348,7 +350,7 @@ class Limbs:
         inside[tuple(cells[~trunk[nearest]].T)] = False
         box = [slice(own.min() - 1, own.max() + 2) for own in np.nonzero(inside)]
         self.corner = [own.start for own in box]
-        self.depth_field = ndimage.distance_transform_edt(inside[tuple(box)]) * spacing
+        self.depth_field = voxel.distance(~inside[tuple(box)]) * spacing
         self.reach = float(self.depth_field.max()) + 0.02
         self.skeleton, self.surface, self.cell = sk, surface, surface.cell
         which = np.unique(surface.cell, return_inverse=True)[1]

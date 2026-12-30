@@ -290,7 +290,7 @@ class Tissue:
         share = dict(zip(names, parallel.tmap(given, names)))
         del held, given
         self.domain = (sum(share.values()) > 0.5) | self.bone
-        deep = ndimage.distance_transform_edt(self.domain)
+        deep = voxel.distance(~self.domain)
         shell = deep * self.spacing < SHELL
         shell &= ~self.bone & (share["head"] > 0.97)
         free = self.free = self.domain & ~self.bone & ~shell

@@ -6,7 +6,6 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const LANES: usize = 16;
-const STEP: usize = 8;
 
 fn own<'a, T>(of: Shared<'a, T>, from: usize, many: usize) -> &'a mut [T] {
     unsafe { of.part_of_this_thread_alone(from, many) }
@@ -18,127 +17,186 @@ fn run(of: bool, cells: &[bool]) -> usize {
     whole + cells[whole..].iter().take_while(|cell| **cell == of).count()
 }
 
-fn along(solid: &[bool], square: &[f32], out: &mut [f32]) {
+fn along(solid: &[bool], ahead: &[f32], limit: f32, out: &mut [f32]) {
     let mut begin = 0;
     while begin < solid.len() {
         let end = begin + run(false, &solid[begin..]);
         let gap = &mut out[begin..end];
         let near = match (begin, end == solid.len()) {
-            (0, true) => return gap.fill(f32::INFINITY),
+            (0, true) => return gap.fill(limit),
             (0, false) => 0,
             (_, true) => gap.len(),
             (_, false) => gap.len() / 2,
         };
         let (left, right) = gap.split_at_mut(near);
-        left.copy_from_slice(&square[1..][..left.len()]);
-        right.iter_mut().rev().zip(&square[1..]).for_each(|(out, square)| *out = *square);
+        left.copy_from_slice(&ahead[..left.len()]);
+        right.iter_mut().rev().zip(ahead).for_each(|(out, ahead)| *out = *ahead);
         begin = end + run(true, &solid[end..]);
         out[end..begin].fill(0.0);
     }
 }
 
-fn fold(off: &[f32; LANES], one: fn(f32, f32) -> f32) -> f32 {
-    let eight: [f32; 8] = from_fn(|l| one(off[l], off[l + 8]));
+type Row = [f32; LANES];
+
+fn fold(row: &Row, one: fn(f32, f32) -> f32) -> f32 {
+    let eight: [f32; 8] = from_fn(|l| one(row[l], row[l + 8]));
     let four: [f32; 4] = from_fn(|l| one(eight[l], eight[l + 4]));
     one(one(four[0], four[1]), one(four[2], four[3]))
 }
 
-struct Best {
-    off: [f32; LANES],
-    site: [i32; LANES],
+struct Site {
+    at: usize,
+    off: Row,
+    from: Row,
 }
 
-impl Best {
-    fn met(&mut self, line: &[f32; LANES], more: f32, at: usize) -> f32 {
-        let now = line.map(|off| off + more);
-        self.site = from_fn(|l| if now[l] < self.off[l] { at as i32 } else { self.site[l] });
-        self.off = from_fn(|l| lower(now[l], self.off[l]));
-        fold(&self.off, higher)
-    }
-
-    fn go_on(&mut self, to: usize, reach: usize) {
-        let gone = self.site.map(|site| to as i32 - site);
-        let more = gone.map(|gone| (2 * gone - 1) as f32);
-        self.off = from_fn(|l| if gone[l] <= reach as i32 { self.off[l] + more[l] } else { f32::INFINITY });
-    }
-}
-
-struct Rows {
-    line: Vec<[f32; LANES]>,
-    low: Vec<f32>,
-}
-
-fn nearer(rows: &mut Rows, reach: usize, square: &[f32], out: Shared<f32>, from: usize, stride: usize, lanes: usize) {
-    let (Rows { line, low }, middle) = (rows, square.len() / 2);
-    let own = |i: usize| own(out, from + i * stride, lanes);
-    for (i, (line, low)) in line.iter_mut().zip(low.iter_mut()).enumerate() {
-        line[..lanes].copy_from_slice(own(i));
-        let first = line[0];
-        line[lanes..].fill(first);
-        *low = fold(line, lower);
-    }
-    if low.iter().all(|low| *low == f32::INFINITY) {
-        return;
-    }
-    let mut best = Best { off: [f32::INFINITY; LANES], site: [0; LANES] };
-    for (i, line_here) in line.iter().enumerate() {
-        best.go_on(i, reach);
-        let first = best.site.iter().fold(i32::MAX, |first, site| first.min(*site));
-        let mut most = best.met(line_here, 0.0, i);
-        let wide = reach.min(most.sqrt().ceil() as usize);
-        let (mut at, end) = ((first as usize).max(i.saturating_sub(wide)), line.len().min(i + wide + 1));
-        while at < end {
-            let (low, off) = (&low[at..][..STEP], &square[middle + at - i..][..STEP]);
-            if low.iter().zip(off).fold(false, |any, (low, off)| any | (low + off < most)) {
-                for (k, (low, off)) in (at..end).zip(low.iter().zip(off)) {
-                    if low + off < most {
-                        most = best.met(&line[k], *off, k);
-                    }
-                }
-            }
-            at += STEP;
+fn enter(sites: &mut Vec<Site>, at: usize, off: Row) {
+    let from = loop {
+        let Some(last) = sites.last() else { break [0.0; LANES] };
+        let (apart, middle) = (2.0 * (at - last.at) as f32, (at + last.at) as f32 / 2.0);
+        let from: Row = from_fn(|l| ((off[l] - last.off[l]) / apart + middle).ceil());
+        if !from.iter().zip(&last.from).fold(true, |all, (from, last)| all & (from <= last)) {
+            break from;
         }
-        own(i).copy_from_slice(&best.off[..lanes]);
+        sites.pop();
+    };
+    sites.push(Site { at, off, from });
+}
+
+#[derive(Clone, Copy)]
+struct Bundle<'a> {
+    out: Shared<'a, f32>,
+    from: usize,
+    stride: usize,
+    lanes: usize,
+}
+
+impl<'a> Bundle<'a> {
+    fn row(self, i: usize) -> &'a mut [f32] {
+        own(self.out, self.from + i * self.stride, self.lanes)
     }
 }
 
-fn all_nearer(count: usize, reach: usize, square: &[f32], out: Shared<f32>, from: usize, stride: usize, lines: usize) {
-    let mut rows = Rows { line: vec![[0.0; LANES]; count], low: vec![f32::INFINITY; count + STEP] };
+fn settle(line: &mut [Row], sites: &[Site], square: &[f32], limit: f32, rows: Range<usize>, bundle: Bundle) {
+    let reach = limit.sqrt() as usize;
+    for (j, site) in sites.iter().enumerate() {
+        let first = fold(&site.from, lower) as usize;
+        let last = sites.get(j + 1).map_or(usize::MAX, |next| fold(&next.from, higher) as usize);
+        let first = rows.start.max(first).max((site.at + 1).saturating_sub(reach));
+        let last = rows.end.min(last).min(site.at.saturating_add(reach));
+        if first < last {
+            let squares = &square[square.len() / 2 + first - site.at..];
+            for (row, square) in line[first..last].iter_mut().zip(squares) {
+                *row = from_fn(|l| lower(site.off[l] + square, row[l]));
+            }
+        }
+    }
+    for (i, row) in rows.clone().zip(&line[rows]) {
+        match bundle.row(i).first_chunk_mut() {
+            Some(whole) => *whole = *row,
+            None => bundle.row(i).copy_from_slice(&row[..bundle.lanes]),
+        }
+    }
+}
+
+fn nearer(line: &mut [Row], sites: &mut Vec<Site>, square: &[f32], limit: f32, bundle: Bundle) {
+    for (i, row) in line.iter_mut().enumerate() {
+        match bundle.row(i).first_chunk() {
+            Some(whole) => *row = *whole,
+            None => row[..bundle.lanes].copy_from_slice(bundle.row(i)),
+        }
+    }
+    let mut begin = 0;
+    sites.clear();
+    for at in 0..line.len() {
+        let off = line[at];
+        if off.iter().fold(true, |all, off| all & (*off == 0.0)) {
+            if begin < at {
+                enter(sites, at, off);
+                settle(line, sites, square, limit, begin..at, bundle);
+            }
+            sites.clear();
+            sites.push(Site { at, off, from: [0.0; LANES] });
+            begin = at + 1;
+        } else if fold(&off, lower) < limit {
+            enter(sites, at, off);
+        }
+    }
+    settle(line, sites, square, limit, begin..line.len(), bundle);
+}
+
+fn all_nearer(count: usize, limit: f32, out: Shared<f32>, from: usize, stride: usize, lines: usize) {
+    let square: Vec<f32> = (0..2 * count + 1).map(|k| (k as f32 - count as f32).powi(2)).collect();
+    let (mut line, mut sites) = (vec![[0.0; LANES]; count], Vec::with_capacity(count));
     for at in (0..lines).step_by(LANES) {
-        nearer(&mut rows, reach, square, out, from + at, stride, LANES.min(lines - at));
+        let bundle = Bundle { out, from: from + at, stride, lanes: LANES.min(lines - at) };
+        nearer(&mut line, &mut sites, &square, limit, bundle);
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn planes(
-    solid: Given<bool>,
-    shape: &[usize; 3],
-    square: Given<f32>,
-    reach: usize,
-    mut out: Filled<f32>,
-) {
+pub extern "C" fn planes(solid: Given<bool>, shape: &[usize; 3], limit: f32, mut out: Filled<f32>) {
     let (wide, tall) = (shape[1], shape[2]);
+    let ahead: Vec<f32> = (1..tall + 1).map(|k| lower((k * k) as f32, limit)).collect();
     for (solid, out) in solid.chunks_exact(tall).zip(out.chunks_exact_mut(tall)) {
-        along(solid, &square[square.len() / 2..], out);
+        along(solid, &ahead, limit, out);
     }
     let (many, out) = (out.len() / (wide * tall), out.among_threads());
     for x in 0..many {
-        all_nearer(wide, reach, &square, out, x * wide * tall, tall, tall);
+        all_nearer(wide, limit, out, x * wide * tall, tall, tall);
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn lines(
-    shape: &[usize; 3],
-    square: Given<f32>,
-    reach: usize,
-    out: Shared<f32>,
-    from: usize,
-    to: usize,
-) {
+pub extern "C" fn lines(shape: &[usize; 3], limit: f32, out: Shared<f32>, from: usize, to: usize) {
     let [deep, wide, tall] = *shape;
     for y in from..to {
-        all_nearer(deep, reach, &square, out, y * tall, wide * tall, tall);
+        all_nearer(deep, limit, out, y * tall, wide * tall, tall);
+    }
+}
+
+fn cells(corners: [f64; 3], many: usize) -> Range<usize> {
+    let [a, b, c] = corners;
+    let (least, most) = (lower(a, lower(b, c)).ceil(), higher(a, higher(b, c)).floor() + 1.0);
+    least as usize..many.min(most as usize)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn voxelized(
+    points: Given<[f64; 3]>,
+    faces: Given<[usize; 3]>,
+    shape: &[usize; 3],
+    mut out: Filled<bool>,
+) {
+    let [deep, wide, tall] = *shape;
+    let mut turns = vec![0i16; deep * wide * (tall + 1)];
+    for face in faces.iter() {
+        let [a, b, c] = face.map(|corner| &points[corner]);
+        let twice = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+        for x in cells([a[0], b[0], c[0]], deep) {
+            for y in cells([a[1], b[1], c[1]], wide) {
+                let (u, v) = (x as f64, y as f64);
+                let of_a = (b[0] - u) * (c[1] - v) - (c[0] - u) * (b[1] - v);
+                let of_b = (c[0] - u) * (a[1] - v) - (a[0] - u) * (c[1] - v);
+                let of_c = twice - of_a - of_b;
+                if twice != 0.0 && [of_a, of_b, of_c].iter().all(|of| of * twice.signum() >= 0.0) {
+                    let depth = (of_a * a[2] + of_b * b[2] + of_c * c[2]) / twice;
+                    let turn = &mut turns[(x * wide + y) * (tall + 1)..][tall.min(depth.ceil() as usize)];
+                    *turn -= twice.signum() as i16;
+                }
+            }
+        }
+    }
+    for (turns, out) in turns.chunks_exact(tall + 1).zip(out.chunks_exact_mut(tall.max(1))) {
+        if turns.iter().fold(0, |any, turn| any | turn) == 0 {
+            out.fill(false);
+            continue;
+        }
+        let mut depth = 0;
+        for (turn, out) in turns.iter().zip(out) {
+            depth += turn;
+            *out = depth > 0;
+        }
     }
 }
 

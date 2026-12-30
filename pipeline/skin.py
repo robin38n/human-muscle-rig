@@ -5,7 +5,7 @@ import numpy as np
 from scipy import ndimage, sparse
 from scipy.spatial import cKDTree
 
-from . import conjugate, kept, lattice, meshops, parallel, rig
+from . import conjugate, kept, lattice, meshops, parallel, rig, voxel
 from .paths import BODY, BUILD, build_of
 
 FACTOR = 3
@@ -243,7 +243,7 @@ def solve_field(skeleton, bone_weights, log=print):
         own = np.isin(part, [i for i, key in enumerate(parts, start=1) if key[0] == sid])
         bone = block_mean(own) >= 4 / 27
         distance, nearest = ndimage.distance_transform_edt(~bone, return_indices=True)
-        others = ndimage.distance_transform_edt(~(is_bone & ~bone))
+        others = voxel.distance(is_bone & ~bone)
         grown = free & (limb == 0) & (distance * grid.h * f <= metres) & (distance < others)
         dirichlet[grown] = dirichlet[tuple(n[grown] for n in nearest)]
         free &= ~grown

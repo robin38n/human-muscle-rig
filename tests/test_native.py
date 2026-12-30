@@ -1,3 +1,4 @@
+import ctypes
 import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -32,6 +33,17 @@ def test_rust_compiles_without_a_warning(source, tmp_path):
     assert not done.returncode, done.stderr
     for function in re.findall(r'extern "C" fn (\w+)', source.read_text()):
         assert native.compiled(source.stem, function)
+
+
+@needs_rust
+def test_compiled_code_refuses_an_array_of_another_kind_or_shape_or_in_pieces():
+    V, F, shape = np.zeros((6, 3)), np.zeros((2, 3), np.int64), (3, 4, 5)
+    fill, out = native.compiled("voxel", "voxelized"), np.ones(shape, bool)
+    fill(V, F, shape, out)
+    assert not out.any()
+    for wrong in (V.astype(np.float32), V[:, :2], V[::2], V.T, V.reshape(3, 6), np.asfortranarray(V)):
+        with pytest.raises(ctypes.ArgumentError):
+            fill(wrong, F, shape, out)
 
 
 @needs_rust

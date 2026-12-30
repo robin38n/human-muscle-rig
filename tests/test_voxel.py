@@ -54,12 +54,22 @@ def test_distances_and_nearest_voxels_are_those_of_scipy_to_the_last_bit(monkeyp
     solid = pieces(seed, share)
     expected, nearest = ndimage.distance_transform_edt(~solid, return_indices=True)
     assert np.array_equal(voxel.distance(solid), expected)
-    near, close = voxel.distance(solid, 4), expected <= 4
-    assert np.array_equal(near[close], expected[close]) and (near[~close] > 4).all()
+    assert np.array_equal(voxel.distance(solid, 4), np.minimum(expected, 5))
     for radius in (0.0021, 0.004, 0.0075):
         assert np.array_equal(voxel.within(solid, radius, H), expected * H <= radius)
     at = np.argwhere(np.ones(solid.shape, bool))
     assert np.array_equal(voxel.Nearest(solid)(at), nearest.reshape(3, -1).T)
+
+
+@pytest.mark.parametrize("shape", [(700, 2, 21), (2, 700, 21), (2, 3, 700), (1, 1, 5), (64, 48, 16)])
+def test_distances_are_exact_however_long_the_grid_and_however_few_its_voxels(shape):
+    rng = np.random.default_rng(shape[0])
+    for share in (0.0003, 0.004, 0.5):
+        solid = rng.random(shape) < share
+        solid[tuple(rng.integers(0, shape))] = True
+        expected = ndimage.distance_transform_edt(~solid)
+        assert np.array_equal(voxel.distance(solid), expected)
+        assert np.array_equal(voxel.distance(solid, 13.4), np.minimum(expected, 15))
 
 
 def test_what_is_worked_out_in_slabs_is_what_scipy_gives_for_the_whole(monkeypatch):
@@ -118,8 +128,12 @@ def test_the_kernels_give_the_bits_of_numpy_and_scipy(monkeypatch, seed):
                 yield voxel.smoothed(field, sigma, mode)
                 yield voxel.smoothed(field.astype(np.float32), sigma, mode)
         for grid in (whole, part):
-            yield voxel.surface(V, F, grid)
-            yield voxel.surface(onto_edges, F, grid)
+            for P in (V, onto_edges):
+                yield voxel.surface(P, F, grid)
+                yield voxel.voxelize(P, F, grid)
+        for shape in ((0, 3, 4), (3, 0, 4), (3, 4, 0)):
+            yield voxel.distance(np.zeros(shape, bool))
+            yield voxel.voxelize(V, F, voxel.Grid(whole.lo, shape, H))
 
     fast = list(all_of_them())
     monkeypatch.setattr(native, "compiled", lambda *_: None)
