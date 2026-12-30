@@ -1,10 +1,12 @@
 import functools
 import json
+import pickle
 from pathlib import Path
 
 import jsonschema
 import yaml
 
+from . import tables
 from .paths import BODIES, BODY, RIG, ROOT, build_of
 
 SECTIONS = ("poses", "clips", "setups", "anchors")
@@ -41,27 +43,32 @@ def _object(pairs):
     return dict(pairs)
 
 
-class _Yaml(yaml.SafeLoader):
-    def compose_mapping_node(self, anchor):
-        node = super().compose_mapping_node(anchor)
+class _Yaml(tables.LOADER):
+    def construct_mapping(self, node, deep=False):
         if (k := _again([key.value for key, _ in node.value])) is not None:
             key = node.value[k][0]
             raise yaml.MarkedYAMLError(problem=f"{key.value!r} is given twice", problem_mark=key.start_mark)
-        return node
+        return super().construct_mapping(node, deep)
 
 
-def read(file, strict=False):
-    file = Path(file)
+@tables.once
+def _packed(file):
     with open(file, encoding="utf-8") as f:
-        try:
-            data = (json.load(f, object_pairs_hook=_object) if file.suffix == ".json" else yaml.load(f, _Yaml)) or {}
-        except (yaml.YAMLError, ValueError) as problem:
-            raise ValueError(f"{file.name}: {problem}") from None
+        data = (json.load(f, object_pairs_hook=_object) if file.suffix == ".json" else yaml.load(f, _Yaml)) or {}
     if isinstance(data, dict):
         for section in SECTIONS:
             if section in data:
                 entries = data[section] or {}
                 data[section] = {n: e or {} for n, e in entries.items()} if isinstance(entries, dict) else entries
+    return pickle.dumps(data)
+
+
+def read(file, strict=False):
+    file = Path(file)
+    try:
+        data = pickle.loads(_packed(file))
+    except (yaml.YAMLError, ValueError) as problem:
+        raise ValueError(f"{file.name}: {problem}") from None
     if strict:
         check(data if file.suffix == ".json" else public_form(data), file.name)
     elif unknown := set(data) - {*SECTIONS, "$schema", "body"}:
