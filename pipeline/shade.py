@@ -1,8 +1,7 @@
 import numpy as np
-from scipy import ndimage
-from scipy.spatial import cKDTree
 
 from . import native, parallel, voxel
+from .tree import Tree
 
 DISTANCES = np.array([0.003, 0.006, 0.010, 0.015, 0.021, 0.028])
 RAYS = 24
@@ -62,12 +61,17 @@ def occlusion(points, normals, density, grid):
     return _together(points, normals, share)
 
 
-def among(points, normals, tree, far=None, rays=RAYS):
-    start, blocked = (points + normals * START / 5).tolist(), np.zeros(len(points))
-    reach = far or DISTANCES[-1]
-    for directions in _round(normals, rays):
-        met = (tree.ray_cast(o, way, reach)[3] for o, way in zip(start, directions.tolist()))
-        distance = np.fromiter((np.inf if d is None else d for d in met), float, len(start))
+def _cast(surface, start, ways, reach):
+    if hasattr(surface, "struck"):
+        return surface.struck(start, ways, reach)
+    met = (surface.ray_cast(o, way, reach)[3] for o, way in zip(start.tolist(), ways.tolist()))
+    return np.fromiter((np.inf if d is None else d for d in met), float, len(start))
+
+
+def among(points, normals, surface, far=None, rays=RAYS):
+    start, blocked = points + normals * START / 5, np.zeros(len(points))
+    for ways in _round(normals, rays):
+        distance = _cast(surface, start, ways, far or DISTANCES[-1])
         blocked += np.where(distance < np.inf, 1 - distance / (far or DISTANCES[-1] * 1.5), 0)
     return 1 - blocked / rays
 
@@ -106,7 +110,7 @@ def border_field(label, blur=1.2):
 def borders(points, field, grid):
     p = np.array(points, np.float64)
     p[:, 0] = -np.abs(p[:, 0])
-    return np.clip(ndimage.map_coordinates(field, grid.index(p).T, order=1, mode="nearest") * 1.6, 0, 1)
+    return np.clip(voxel.interpolated(field, grid.index(p).T) * 1.6, 0, 1)
 
 
 def hidden(points, normals, code, V, F, face_code, size=0.01):
@@ -161,7 +165,7 @@ def seen_lines(V, N, F, code, line, soft, density, grid, fine):
     order = np.argsort(owner, kind="stable")
     codes, first = np.unique(owner[order], return_index=True)
     trees = {
-        c: (cKDTree(mine), mine.min(0) - NEAR[1], mine.max(0) + NEAR[1])
+        c: (Tree(mine), mine.min(0) - NEAR[1], mine.max(0) + NEAR[1])
         for c, mine in zip(codes, np.split(points[order], first[1:]))
     }
     ask = np.flatnonzero(out & soft & (line > 0))
@@ -173,7 +177,7 @@ def seen_lines(V, N, F, code, line, soft, density, grid, fine):
         d = np.full(len(q), np.inf)
         for other, (tree, tlo, thi) in trees.items():
             if other != c and (hi >= tlo).all() and (lo <= thi).all():
-                d = np.minimum(d, tree.query(V[q], distance_upper_bound=NEAR[1])[0])
+                d = np.minimum(d, tree.query(V[q], reach=NEAR[1])[0])
         return q, d
 
     for q, d in parallel.tmap(measure_group, np.unique(code[ask])):

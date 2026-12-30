@@ -3,9 +3,8 @@ from collections import namedtuple
 from functools import cached_property
 
 import numpy as np
-from scipy.ndimage import gaussian_filter1d
 
-from . import anchors, balance, bodies, masses, placing, pose, props, tables
+from . import anchors, balance, bodies, masses, placing, pose, props, tables, voxel
 from .fibres import Fibres, paces
 from .paths import RIG
 from .pulls import MIRROR, SIDES, Pulls, moved, unit
@@ -466,8 +465,8 @@ def acceleration(points, loop):
     rate = balance._rate(points, loop)
     sigma = 0.1 * pose.FPS
     if not (loop and len(rate) > 2):
-        return gaussian_filter1d(rate, sigma, axis=0, mode="nearest")
-    once = gaussian_filter1d(rate[:-1], sigma, axis=0, mode="wrap")
+        return voxel.smoothed(rate, sigma, "nearest", axes=(0,))
+    once = voxel.smoothed(rate[:-1], sigma, "wrap", axes=(0,))
     return np.concatenate([once, once[:1]])
 
 

@@ -1,12 +1,10 @@
 import pickle
 
 import numpy as np
-from scipy.sparse import coo_matrix, diags
-from scipy.sparse.linalg import spsolve
-from scipy.spatial import cKDTree
 
-from . import catalog, closed, kept, lattice, lite, meshops, model, parallel, rays, shade, skin, voxel
+from . import catalog, closed, kept, lattice, lite, meshops, model, rays, shade, skin, solvers, voxel
 from .paths import BODY, BUILD, build_of
+from .tree import Surface, Tree
 
 TRIANGLES = 3600
 UNDER = 0.007
@@ -39,10 +37,12 @@ def _form(grid, mask):
 
 def _diffuse(V, F, values, width):
     i, j = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2).T
-    distance2 = np.sum((V[i] - V[j]) ** 2, axis=1)
-    rates = (width**2 / np.bincount(i))[i] / np.maximum(distance2, 1e-12)
-    graph = coo_matrix((rates, (i, j)), shape=(len(V), len(V))).tocsc()
-    return spsolve(diags(1 + graph.sum(axis=1).A1, format="csc") - graph, values)
+    pull = 1 / np.maximum(np.sum((V[i] - V[j]) ** 2, axis=1), 1e-12)
+    weight = np.maximum(np.bincount(i, minlength=len(V)), 1) / width**2
+    own = np.arange(len(V))
+    diagonal = weight + np.bincount(i, pull, len(V))
+    rows, columns = np.concatenate([i, own]), np.concatenate([j, own])
+    return solvers.sparse_solved(rows, columns, np.concatenate([-pull, diagonal]), weight[:, None] * values)
 
 
 def _weights(V, F, N, mirror, m):
@@ -52,7 +52,7 @@ def _weights(V, F, N, mirror, m):
     J = np.concatenate([la.joints for la in layers]).astype(np.int64)
     Wt = np.concatenate([la.weights for la in layers]).astype(np.float64)
     right = np.flatnonzero(V[:, 0] <= 0)
-    distance, nearest = cKDTree(P).query((V - N * UNDER)[right], k=BENEATH, workers=parallel.cores())
+    distance, nearest = Tree(P).query((V - N * UNDER)[right], k=BENEATH)
     share = 1 / np.maximum(distance, 1e-4) ** 2
     share /= share.sum(axis=1, keepdims=True)
     W = np.zeros((len(V), len(skeleton.names)))
@@ -82,7 +82,7 @@ def _made(body, m):
     points, *_, faces = rays.joined(m)
     cells = np.concatenate([la.cell for la in m.layers.values()])
     faces = faces[~np.isin(cells[faces[:, 0]], list(gone))]
-    around = meshops.triangle_tree(np.concatenate([V, points]), np.concatenate([F, faces + len(V)]))
+    around = Surface(np.concatenate([V, points]), np.concatenate([F, faces + len(V)]))
     shown = (LIGHT + (1 - LIGHT) * shade.among(V, N, around, FAR_SHADE, 96)).astype(np.float32)
     cell = np.full(len(V), head.cell, np.uint16)
     out = model.Model(m.skeleton, instances=[model.Instance(head.id, head, head.cell, "m", len(F))])

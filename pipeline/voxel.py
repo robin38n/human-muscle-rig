@@ -1,7 +1,7 @@
+import math
 from dataclasses import dataclass
 
 import numpy as np
-from scipy import ndimage
 from skimage import measure
 
 from . import meshops, native, parallel
@@ -101,10 +101,18 @@ def felt(sigma):
     return 10 * sigma + 4
 
 
+def marched(field, level, **given):
+    field = np.ascontiguousarray(field, np.float32)
+    crossed, mark = np.zeros(field.shape, bool), native.compiled("voxel", "crossed")
+    parts = _planes(len(field) - 1, field.size // len(field))
+    parallel.tmap(lambda part: mark(field, field.shape, level, crossed, part.start, part.stop), parts)
+    return measure.marching_cubes(field, level=level, mask=crossed, **given)
+
+
 def mesh(field, grid, level=0.0):
     if field.min() >= level or field.max() <= level:
         return np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64)
-    V, F, _, _ = measure.marching_cubes(field, level=level, gradient_direction="ascent")
+    V, F, _, _ = marched(field, level, gradient_direction="ascent")
     V = grid.world(V)
     F = F.astype(np.int64)
     if meshops.volume(V, F) < 0:
@@ -119,6 +127,7 @@ def ball(radius_vox):
 
 
 BLOCK = 1 << 18
+AT_ONCE = 100_000
 SMOOTHED = {np.float32: "smoothed_singles", np.float64: "smoothed_reals"}
 
 
@@ -229,20 +238,77 @@ def filled(solid, levels=True):
     return out
 
 
-def smoothed(field, sigma, mode="reflect"):
+BEYOND = {"reflect": "symmetric", "nearest": "edge", "wrap": "wrap"}
+
+
+def smoothed(field, sigma, mode="reflect", axes=None):
     if not (kernel := SMOOTHED.get(field.dtype.type)):
         raise TypeError(f"{field.dtype} is not a float32 or float64 field")
     radius, smooth = int(4 * float(sigma) + 0.5), native.compiled("voxel", kernel)
-    field, out = np.ascontiguousarray(field), np.empty(field.shape, field.dtype)
-    single = np.zeros(4 * radius + 1)
-    single[2 * radius] = 1
-    share = ndimage.gaussian_filter1d(single, sigma)[radius : 3 * radius + 1]
+    lead = 3 - field.ndim
+    axes = [lead + axis for axis in (range(field.ndim) if axes is None else axes)]
+    field = np.ascontiguousarray(field)[(None,) * lead]
+    out = np.empty(field.shape, field.dtype)
+    if not out.size:
+        return out.reshape(field.shape[lead:])
+    share = np.exp(-0.5 / (sigma * sigma) * np.arange(-radius, radius + 1) ** 2)
+    share /= share.sum()
     strides = np.array([out.size // len(out), out.shape[2], 1])
-    for axis in range(3):
+    for n, axis in enumerate(axes):
         across = 1 if axis == 0 else 0
         slabs = parallel.runs(field.shape[across], -(-field.shape[across] // (4 * parallel.jobs())))
         beside = 3 - axis - across
-        place = np.pad(np.arange(out.shape[axis]), radius, mode={"reflect": "symmetric", "nearest": "edge"}[mode])
-        given = field if axis == 0 else out, strides[[across, axis, beside]], place, share, out, out.shape[beside]
+        place = np.pad(np.arange(out.shape[axis]), radius, mode=BEYOND[mode])
+        given = out if n else field, strides[[across, axis, beside]], place, share, out, out.shape[beside]
         parallel.tmap(lambda part, given=given: smooth(*given, part.start, part.stop), slabs)
+    return out.reshape(out.shape[lead:])
+
+
+SAMPLED = {np.float32: "singles", np.float64: "reals"}
+
+
+def interpolated(field, at, outside=None):
+    if not (kernel := SAMPLED.get(field.dtype.type)):
+        raise TypeError(f"{field.dtype} is not a float32 or float64 field")
+    at = np.asarray(at, np.float64)
+    axes, many = at.shape[0], at.shape[1:]
+    cells, parts = field.shape[:axes], field.shape[axes:]
+    if len(cells) != axes or len(parts) > 1:
+        raise ValueError(f"a field {field.shape} is not read at places of {axes} numbers")
+    shape, wide = np.array((1,) * (3 - axes) + cells, np.int64), parts[0] if parts else 1
+    places = np.zeros((math.prod(many), 3))
+    places[:, 3 - axes :] = at.reshape(axes, -1).T
+    field = np.ascontiguousarray(field).ravel()
+    out = np.empty((len(places), wide), field.dtype)
+    read = native.compiled("grids", kernel)
+
+    def some(part):
+        read(field, shape, wide, places[part], outside is None, outside or 0.0, out[part])
+
+    parallel.tmap(some, parallel.runs(len(places), AT_ONCE))
+    return out.reshape(*many, *parts)
+
+
+def _extreme(field, size, largest):
+    if size % 2 == 0:
+        raise ValueError(f"a box {size} cells wide has no cell in its middle")
+    kernel = {np.bool_: "extreme_bytes", np.float64: "extreme_reals"}[field.dtype.type]
+    out = np.array(field, order="C")
+    shape = np.array((1,) * (3 - out.ndim) + out.shape, np.int64)
+    native.compiled("grids", kernel)(shape, size // 2, largest, out.view(np.uint8) if out.dtype == bool else out)
     return out
+
+
+def highest(field, size):
+    return _extreme(field, size, True)
+
+
+def lowest(field, size):
+    return _extreme(field, size, False)
+
+
+def boxes(label, most):
+    found = np.empty((most, 6), np.int64)
+    shape = np.array(label.shape, np.int64)
+    native.compiled("grids", "boxed")(np.ascontiguousarray(label, np.uint16), shape, found)
+    return [tuple(map(slice, box[:3], box[3:])) if box[3] else None for box in found.tolist()]

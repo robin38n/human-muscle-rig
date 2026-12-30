@@ -4,6 +4,7 @@ import math
 import numpy as np
 import pytest
 from scipy import ndimage
+from skimage import measure
 
 from pipeline import meshops, parallel, voxel
 from tests.shapes import box, sphere
@@ -38,6 +39,32 @@ def test_mesh_from_sdf_is_closed_and_keeps_volume():
     assert meshops.edge_stats(Fm) == (0, 0)
     assert abs(meshops.volume(Vm, Fm) / meshops.volume(V, F) - 1) < 0.03
     assert np.abs(np.linalg.norm(Vm, axis=1) - 0.05).max() < 1.5 * H
+
+
+@pytest.mark.parametrize("level", [0.0, 0.1, -0.25])
+def test_the_cells_passed_over_change_nothing_of_the_surface(monkeypatch, level):
+    monkeypatch.setattr(parallel, "jobs", lambda: 3)
+    monkeypatch.setattr(voxel, "BLOCK", 300)
+    rng = np.random.default_rng(7)
+    smooth = ndimage.gaussian_filter(rng.normal(size=(19, 14, 23)), 1.5)
+    on_the_level = np.float32(level) + rng.integers(-1, 2, (12, 9, 17)) * np.float32(0.5)
+    islands = np.where(smooth > 0.3, smooth, -1.0)
+    for field in (smooth, on_the_level, islands.astype(np.float32)):
+        for given in ({}, {"allow_degenerate": False}, {"gradient_direction": "ascent"}):
+            expected = measure.marching_cubes(field.astype(np.float32), level=level, **given)
+            for found, whole in zip(voxel.marched(field, level, **given), expected):
+                assert found.dtype == whole.dtype and found.tobytes() == whole.tobytes()
+
+
+def test_the_cells_marched_are_those_with_corners_on_both_sides_of_the_level(monkeypatch):
+    masks, march = [], measure.marching_cubes
+    monkeypatch.setattr(voxel.measure, "marching_cubes", lambda *a, **k: masks.append(k["mask"]) or march(*a, **k))
+    field = np.random.default_rng(8).choice(np.float32([0.0, 0.1, 0.2]), (7, 2, 33), p=[0.8, 0.1, 0.1])
+    voxel.marched(field, float(np.float32(0.1)))
+    above = np.lib.stride_tricks.sliding_window_view(field > np.float32(0.1), (2, 2, 2))
+    expected = np.zeros(field.shape, bool)
+    expected[1:, 1:, 1:] = above.any(axis=(3, 4, 5)) & ~above.all(axis=(3, 4, 5))
+    assert np.array_equal(masks[0], expected) and expected.any() and not expected[1:, 1:, 1:].all()
 
 
 def test_grids_share_one_lattice():
@@ -205,3 +232,49 @@ def test_the_voxels_of_a_surface_and_of_what_it_holds_are_those_found_by_hand():
 def test_only_fields_of_floats_are_smoothed():
     with pytest.raises(TypeError, match="int64 is not a float32 or float64 field"):
         voxel.smoothed(np.zeros((3, 4, 5), np.int64), 1.0)
+
+
+@pytest.mark.parametrize("shape", [(23, 31, 40), (23, 31)])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_a_field_is_read_between_its_cells_as_scipy_reads_it(shape, dtype):
+    rng = np.random.default_rng(len(shape))
+    field = rng.normal(size=shape).astype(dtype)
+    at = rng.random((len(shape), 50, 20)) * (np.array(shape)[:, None, None] + 3) - 2
+    for mode, outside in (("nearest", None), ("constant", 7.0), ("constant", np.nan)):
+        expected = ndimage.map_coordinates(field, at, order=1, mode=mode, cval=0.0 if outside is None else outside)
+        found = voxel.interpolated(field, at, outside)
+        assert found.dtype == field.dtype
+        assert np.allclose(found, expected, rtol=0, atol=1e-6 if dtype is np.float32 else 1e-14, equal_nan=True)
+
+
+def test_a_field_of_several_numbers_a_cell_is_read_number_by_number():
+    rng = np.random.default_rng(1)
+    field, at = rng.normal(size=(6, 7, 8, 3)).astype(np.float32), rng.random((3, 100)) * 9 - 1
+    each = [ndimage.map_coordinates(field[..., k], at, order=1, mode="nearest") for k in range(3)]
+    assert np.array_equal(voxel.interpolated(field, at), np.stack(each, axis=-1))
+
+
+@pytest.mark.parametrize("shape", [(23, 31, 40), (23, 31)])
+@pytest.mark.parametrize("size", [1, 3, 9, 25, 81])
+def test_the_highest_and_lowest_of_a_box_are_those_of_scipy(shape, size):
+    field = np.random.default_rng(size).normal(size=shape)
+    assert np.array_equal(voxel.highest(field, size), ndimage.maximum_filter(field, size))
+    assert np.array_equal(voxel.lowest(field, size), ndimage.minimum_filter(field, size))
+    assert np.array_equal(voxel.highest(field > 1, size), ndimage.maximum_filter(field > 1, size))
+    assert np.array_equal(voxel.lowest(voxel.highest(field, size), size), ndimage.grey_closing(field, size))
+
+
+@pytest.mark.parametrize("shape", [(23, 31, 40), (23, 31), (50, 3), (7, 3), (50,)])
+@pytest.mark.parametrize("mode", ["reflect", "nearest", "wrap"])
+def test_a_field_of_any_shape_is_smoothed_to_the_bits_of_scipy(shape, mode):
+    field = np.random.default_rng(len(shape)).normal(size=shape)
+    for sigma in (0.6, 2.0, 7.3):
+        assert np.array_equal(voxel.smoothed(field, sigma, mode), ndimage.gaussian_filter(field, sigma, mode=mode))
+        first = ndimage.gaussian_filter1d(field, sigma, axis=0, mode=mode)
+        assert np.array_equal(voxel.smoothed(field, sigma, mode, axes=(0,)), first)
+
+
+def test_the_boxes_of_the_labels_are_those_of_scipy():
+    label = np.random.default_rng(2).integers(0, 40, (13, 17, 19)).astype(np.uint16)
+    label[(label == 3) | (label % 7 == 0)] = 0
+    assert voxel.boxes(label, 45) == ndimage.find_objects(label, max_label=45)

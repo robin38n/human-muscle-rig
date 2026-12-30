@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import yaml
-from scipy import ndimage
+from scipy import ndimage, sparse
 
 from pipeline import anchors, bodies, catalog, lattice, masses, meshops, rig, shape, voxel
 from pipeline.paths import BODIES, DIST, RIG, build_of, dist_of
@@ -137,7 +137,20 @@ def _pulls_one_by_one(cells, stretch):
     return right
 
 
-def test_the_tissue_is_pulled_as_numpy_adds_it_up():
+def _links_by_scipy(cells):
+    rows, columns, values = [], [], []
+    for i, j, w in cells.pairs:
+        a, b = cells.index[i], cells.index[j]
+        for p, q in ((a, b), (b, a)):
+            both_free = (p >= 0) & (q >= 0)
+            rows.append(p[both_free]), columns.append(q[both_free]), values.append(-w[both_free])
+    off = np.concatenate(values), (np.concatenate(rows), np.concatenate(columns))
+    return sparse.csr_matrix(off, shape=(cells.n, cells.n)) + sparse.diags(cells.diagonal, format="csr")
+
+
+def test_the_tissue_is_pulled_as_numpy_adds_it_up_and_linked_as_scipy_links_it(monkeypatch):
+    handed = []
+    monkeypatch.setattr(shape.conjugate.System, "of", lambda *given: handed.append(given))
     rng, form = np.random.default_rng(3), (7, 9, 6)
     kind = rng.choice(3, form, p=(0.1, 0.25, 0.65))
     cells = SimpleNamespace(domain=kind > 0, bone=kind == 1, free=kind == 2, owner=rng.integers(0, 3, form))
@@ -147,6 +160,10 @@ def test_the_tissue_is_pulled_as_numpy_adds_it_up():
     stretch = rng.normal(size=(kind.size, 3, 3)).astype(np.float32)
     fast = shape.Tissue._pulls(cells, stretch)
     assert np.array_equal(fast, _pulls_one_by_one(cells, stretch)) and (fast != 0).any(axis=1).mean() > 0.9
+    (matrix, wall), expected = handed[0], _links_by_scipy(cells)
+    for part in ("indptr", "indices", "data"):
+        assert np.array_equal(getattr(matrix, part), getattr(expected, part)), part
+    assert np.array_equal(wall, 2 * cells.wall)
 
 
 @both
