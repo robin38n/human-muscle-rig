@@ -497,6 +497,9 @@ def test_the_lighter_shell_clears_the_floor_away_from_its_supports():
     assert not fit._wrong()
     assert fit.clearance[0][0] == {2}
     assert fit.rows(0, world, fit.x)[0] == pytest.approx((-2 * carry.SUNK - carry.CLEARANCE) / carry.DEEPER)
+    for height in (carry.SUNK, -carry.SUNK, 0.0):
+        world[0, 1, 3] = sk.positions[0, 1] + height
+        assert fit.rows(0, world, fit.x)[1] == pytest.approx(height / carry.HELD)
     world[2, 1, 3] += 3 * carry.SUNK
     assert fit.rows(0, world, fit.x)[0] == 0
     assert not fit._wrong()
@@ -521,6 +524,8 @@ def test_the_contact_residual_uses_the_same_shaped_point_that_triggered_the_retr
     layer = m.layers["muscles"]
     point = int(np.flatnonzero(layer.shapes[:, 0, 1])[-1])
     layer.shapes[point, 0, 1] = -5
+    support = int(np.flatnonzero(layer.shapes[:, 2, 1])[-1])
+    layer.shapes[support, 2, 1] = -4
     expected = pose.skinned(layer, M)[point, 1]
     assert expected < 0
     zero = np.zeros(3)
@@ -530,14 +535,38 @@ def test_the_contact_residual_uses_the_same_shaped_point_that_triggered_the_retr
     fit = carry.Fit.__new__(carry.Fit)
     fit.her = SimpleNamespace(
         sk=sk,
-        motion=SimpleNamespace(anchors={"base": anchors.Anchor("base", region=(0,))}),
+        motion=SimpleNamespace(anchors={"base": anchors.Anchor("base", region=(2, 4))}),
         mass=SimpleNamespace(centre=lambda _: zero),
+        skin=skin,
         stands=skin,
     )
     fit.tracks, fit.seen, fit.over, fit.skins, fit.clearance, fit.put = [], [touch], [zero[:2]], [[]], {}, zero
     assert fit._watch_floor(0, skin.posed(M)[:, 1], -carry.SUNK)
     assert fit.clearance[0][0] == {point}
     assert fit.rows(0, world, np.zeros(6))[0] == pytest.approx((expected - carry.CLEARANCE) / carry.DEEPER)
+    q[4] = turn([0, 0, 1], -60)
+    world = pose.world_matrices(sk, q)
+    M = pose.skin_matrices(sk, world)
+    true_height = pose.skinned(layer, M)[support, 1]
+    assert true_height < 0
+    assert fit.rows(0, world, np.zeros(6))[1] == pytest.approx(true_height / carry.HELD)
+
+
+@made
+def test_paired_anchors_aim_to_touch_even_when_the_source_leaves_a_gap():
+    full, light = (pickle.loads((build_of(BODIES[0]) / file).read_bytes()) for file in ("model.pkl", "lite.pkl"))
+    him = carry.Figure(full, light, pose.Motion.of(full))
+    name = "crunch_top"
+    (touch,) = carry.touches(him, [name], [], set())
+    touch.held, touch.watched, touch.floor = [], {}, ()
+    fit = carry.Fit(him, [touch], [name], 1.0, him.sk.offsets[0])
+    q, root = placing.place_pose(full, him.motion, name)
+    world = pose.world_matrices(him.sk, q, root)
+    named = him.motion.anchors
+    expected = [named["fingertip" + s].point(world) - named["head_side" + s].point(world) for s in ("_r", "_l")]
+    assert np.linalg.norm(expected) > 0
+    got = fit.rows(0, world, np.zeros(6))[:6]
+    np.testing.assert_allclose(np.sort(got * carry.HELD), np.sort(np.ravel(expected)))
 
 
 @made

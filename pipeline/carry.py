@@ -269,10 +269,13 @@ def touches(him, poses, clips, keyed):
                 touch.held.append((anchor.name, point, fixes, rests))
             if balance.grip(anchor) and (on := hold[anchor.name].get("prop")):
                 touch.round_it.setdefault(on, set()).update(sk.below(anchor.joint))
-        touch.joined = [
-            (a.name, b.name, a.point(world) - b.point(world)) for a, b in anchors.touches(hold, motion.anchors)
-        ]
-        touch.near, touch.watched = him.touched(world, solids)
+        touch.joined = [(a.name, b.name) for a, b in anchors.touches(hold, motion.anchors)]
+        for on, prop in solids.items():
+            d = _off(prop, P, NEAR)
+            near = np.flatnonzero(d < NEAR)
+            few = _few(him, P, d, near)
+            touch.near[on] = dict(zip(near.tolist(), d[near].tolist()))
+            touch.watched[on] = few, P[few]
         out.append(touch)
 
     def own(name):
@@ -386,7 +389,12 @@ class Fit:
         watch = previous.union(by_height[first])
         if watch == previous:
             return False
-        self.clearance[k] = watch, _watched(skin, self.her.sk, sorted(watch))
+        supports = [
+            _watched(self.her.skin, self.her.sk, self.her.skin.bound(a.region))
+            for name in self.seen[k].floor
+            if (a := self.her.motion.anchors[name]).joint is None
+        ]
+        self.clearance[k] = watch, _watched(skin, self.her.sk, sorted(watch)), supports
         return True
 
     def _even(self):
@@ -443,6 +451,9 @@ class Fit:
         def at(name):
             return named[name].point(world)
 
+        def above_floor(blend):
+            return blend.along(matrices, [0, 1, 0]) if isinstance(blend, pose.Skinned) else blend @ stacked[:, 1]
+
         def placed(blend):
             return blend.posed(matrices) if isinstance(blend, pose.Skinned) else blend @ stacked
 
@@ -463,7 +474,7 @@ class Fit:
         for heel, _ in touch.soles:
             tilt = world[named[heel].joint, 1, :3] @ self.across[heel]
             out.append(np.degrees(np.arcsin(np.clip(tilt, -1.0, 1.0))) / TURN)
-        out += [(at(a) - at(b) - self.size * way) / HELD for a, b, way in touch.joined]
+        out += [(at(a) - at(b)) / HELD for a, b in touch.joined]
         for prop, blend, d, bears, group, joints, points in self.skins[k]:
             P = placed(blend)
             off = _off(prop, P)
@@ -472,9 +483,9 @@ class Fit:
                 apart, count = (P[bears] - points)[:, [0, 2]], np.bincount(group, minlength=joints)[:, None]
                 out.append(np.stack([np.bincount(group, apart[:, i], joints) for i in (0, 1)], 1) / count / SPREAD)
         if k in self.clearance:
-            blend = self.clearance[k][1]
-            height = blend.along(matrices, [0, 1, 0]) if isinstance(blend, pose.Skinned) else blend @ stacked[:, 1]
-            out.append(np.minimum(0.0, height - CLEARANCE) / DEEPER)
+            _, blend, supports = self.clearance[k]
+            out.append(np.minimum(0.0, above_floor(blend) - CLEARANCE) / DEEPER)
+            out.extend(above_floor(support).min() / HELD for support in supports)
         out.append((self.her.mass.centre(world)[[0, 2]] - self.over[k]) / CENTRE)
         turn = LOOSE[0] if touch.free else TURN
         out += [np.degrees(own[:3]) / turn, own[3:] / LOOSE[1], touch.adrift @ (own[3:] - self.put) / HELD]
