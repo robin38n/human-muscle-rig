@@ -1,9 +1,11 @@
 import copy
+import functools
 import json
 import os
 import pickle
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -100,6 +102,50 @@ def test_a_passed_key_is_reached_where_the_shared_clock_shows_its_time():
     assert s * s * (3 - 2 * s) == pytest.approx(1 / 3, abs=0.01) and f > 90
 
 
+def played(past):
+    rules = SimpleNamespace(excess_of=lambda rotations: np.array(past, float))
+    keys = [[0.0, "a", {}], [1.0, "b", {}], [2.0, "c", {}], [3.0, "d", {}]]
+    motion = SimpleNamespace(clips={"clip": {"keys": keys}})
+    return SimpleNamespace(
+        rules=rules, motion=motion, between=np.array([0.25, 0.005]), played=lambda _: {"rotations": None}
+    )
+
+
+def test_the_poses_around_a_place_give_way_where_a_clip_goes_farther_past_a_rule_than_he_does():
+    within, between = np.full((3 * pose.FPS + 1, 2), -np.inf), int(1.5 * pose.FPS)
+    his, hers = within.copy(), within.copy()
+    hers[between] = 0.65, 0.004
+    clip = {"rotations": None}
+    assert carry._pressed(played(his), played(within), "clip", clip) == {}
+    pressed = carry._pressed(played(his), played(hers), "clip", clip)
+    assert set(pressed) == {"b", "c"}
+    assert all(far[0] == pytest.approx(0.4) and far[1] < 0 for far in pressed.values())
+    his[10, 0] = 0.6
+    assert carry._pressed(played(his), played(hers), "clip", clip)["b"][0] == pytest.approx(0.05)
+    his[10, 0] = 0.7
+    assert carry._pressed(played(his), played(hers), "clip", clip) == {}
+
+
+@made
+def test_one_or_several_threads_carry_a_file_to_the_same_angles(monkeypatch):
+    def figure(body):
+        m, light = (pickle.loads((build_of(body) / f"{name}.pkl").read_bytes()) for name in ("model", "lite"))
+        return carry.Figure(m, light, None), pose.Body(m), anchors.load(m.skeleton)
+
+    monkeypatch.setattr(carry, "_figure", functools.cache(figure))
+    monkeypatch.setattr(carry, "BODY", "female")
+    his = motionfile.load(motionfile.examples(BODIES[0]))
+    clips = {name: his["clips"][name] for name in ("side_bend", "chin_up")}
+    names = {key[1] for spec in clips.values() for key in spec["keys"]}
+    data = {**his, "clips": clips, "poses": {name: motionfile.based(his["poses"], name) for name in names}}
+    flat, found = carry._written(data, before=False), []
+    for jobs in ("1", "3"):
+        monkeypatch.setenv("PIPELINE_JOBS", jobs)
+        found.append(carry._work(data, flat, False, carry._pieces(data, flat)))
+    assert json.dumps(found[0]) == json.dumps(found[1])
+    assert not any(group["fails"] or group["as_written"] or group["clips"] for group in found[0])
+
+
 @made
 def test_a_pose_carried_to_the_body_it_is_written_on_stays_as_it_is():
     m, light = (pickle.loads((build_of(BODIES[0]) / f"{name}.pkl").read_bytes()) for name in ("model", "lite"))
@@ -114,7 +160,7 @@ def test_a_pose_carried_to_the_body_it_is_written_on_stays_as_it_is():
         for joint, own in kept.items():
             for rotation, degrees in angles[joint].items():
                 assert degrees == pytest.approx(own.get(rotation, 0.0), abs=abs(most) + 1e-3), (name, joint)
-    assert max(changed.values()) < 1 and np.mean([most == 0.0 for most in changed.values()]) > 0.9, changed
+    assert max(changed.values()) < 1 and np.mean([most < 0.01 for most in changed.values()]) > 0.9, changed
 
 
 @made

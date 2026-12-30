@@ -24,7 +24,6 @@ pub extern "C" fn fitted(
     light: &Skin,
     task: &Task,
     mut x: Filled<f64>,
-    mut left: Filled<bool>,
 ) {
     let mut fit = Fit::of(figure, rules, masses, (skin, light), task);
     fit.solve();
@@ -34,19 +33,9 @@ pub extern "C" fn fitted(
         }
         fit.solve();
     }
-    for _ in 0..ROUNDS {
-        if !fit.settled() || fit.free.is_empty() {
-            break;
-        }
-        fit.solve();
-    }
-    let (roots, all) = (fit.roots(), left.len());
-    left.fill(false);
-    x.fill(0.0);
-    for (k, own) in fit.free.iter().enumerate() {
-        (x[*own], left[*own]) = (fit.x[roots + k], true);
-    }
-    x[all..].copy_from_slice(&fit.x[..roots]);
+    let roots = fit.roots();
+    fit.x.rotate_left(roots);
+    x.copy_from_slice(&fit.x);
 }
 
 #[unsafe(no_mangle)]
