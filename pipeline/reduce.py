@@ -2,15 +2,10 @@ import threading
 
 import numpy as np
 
-from . import trace
+from . import native, trace
 
 ROTATION_BOUND = 0.002
 TRANSLATION_BOUND = 1e-5
-
-
-def _angle(a, b):
-    dot = np.abs((a * b).sum(-1)).clip(0.0, 1.0)
-    return np.degrees(2 * np.arccos(dot))
 
 
 def slerp(a, b, t):
@@ -26,25 +21,16 @@ def slerp(a, b, t):
     return out / np.linalg.norm(out, axis=-1, keepdims=True)
 
 
-def _keys(values, bound, estimate, error):
-    last = len(values) - 1
-    keep, todo = {0, last}, [(0, last)]
-    while todo:
-        a, b = todo.pop()
-        if b - a < 2:
-            continue
-        t = (np.arange(a + 1, b) - a) / (b - a)
-        worst = error(estimate(values[a], values[b], t), values[a + 1 : b])
-        i = int(worst.argmax())
-        if worst[i] > bound:
-            keep.add(a + 1 + i)
-            todo += [(a, a + 1 + i), (a + 1 + i, b)]
-    return sorted(keep)
+def _keys(of, values, bound):
+    if len(values) < 2 or (values == values[0]).all():
+        return [0]
+    values = np.ascontiguousarray(values, np.float64)
+    kept = np.zeros(len(values), bool)
+    native.compiled("keyed", of)(values, bound, kept)
+    return np.flatnonzero(kept).tolist()
 
 
 def rotation_keys(q, bound=ROTATION_BOUND):
-    if len(q) < 2 or (q == q[0]).all():
-        return [0]
     with _turn:
         return list(_rotation_keys(q.astype(float).tobytes(), bound))
 
@@ -54,13 +40,11 @@ _turn = threading.Lock()
 
 @trace.once
 def _rotation_keys(rotations, bound):
-    return _keys(np.frombuffer(rotations).reshape(-1, 4), bound, slerp, _angle)
+    return _keys("rotations", np.frombuffer(rotations).reshape(-1, 4), bound)
 
 
 def translation_keys(v, bound=TRANSLATION_BOUND):
-    if len(v) < 2 or (v == v[0]).all():
-        return [0]
-    return _keys(v, bound, lambda a, b, t: a + (b - a) * t[:, None], lambda e, x: np.linalg.norm(e - x, axis=-1))
+    return _keys("places", v, bound)
 
 
 def continuous(q):

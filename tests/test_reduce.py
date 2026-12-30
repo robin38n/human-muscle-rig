@@ -39,6 +39,30 @@ def test_keys_give_the_frames_back_within_the_bounds_with_fewer_keys():
     assert np.linalg.norm(reduce.sample_translations(at[keys], v[keys], at) - v, axis=1).max() <= 1e-3
 
 
+def split_at_the_worst(values, bound, sample, error):
+    def between(a, b):
+        if b - a < 2:
+            return []
+        inner = np.arange(a + 1, b)
+        off = error(sample(np.array([a, b], float), values[[a, b]], inner.astype(float)), values[inner])
+        worst = a + 1 + int(off.argmax())
+        return [*between(a, worst), worst, *between(worst, b)] if off.max() > bound else []
+
+    return [0, *between(0, len(values) - 1), len(values) - 1]
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_the_keys_are_the_frames_that_lie_farthest_from_the_way_between_their_neighbours(seed):
+    rng = np.random.default_rng(seed)
+    q = np.cumsum(rng.normal(size=(int(rng.integers(2, 60)), 4)) * 0.05, axis=0) + [0, 0, 0, 1]
+    q /= np.linalg.norm(q, axis=1)[:, None]
+    bound = float(rng.uniform(0.1, 20))
+    assert reduce.rotation_keys(q, bound) == split_at_the_worst(q, bound, reduce.sample_rotations, degrees_between)
+    v = q[:, :3]
+    halved = split_at_the_worst(v, bound / 100, reduce.sample_translations, lambda a, b: np.linalg.norm(a - b, axis=-1))
+    assert reduce.translation_keys(v, bound / 100) == halved
+
+
 def test_a_joint_that_stays_where_it_is_has_one_key_and_a_flipped_sign_is_the_same_rotation():
     assert reduce.rotation_keys(np.tile([0.0, 0.0, 0.0, 1.0], (9, 1))) == [0]
     assert reduce.translation_keys(np.zeros((9, 3))) == [0]
