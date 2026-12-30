@@ -308,6 +308,33 @@ def test_a_wall_keeps_still_in_the_model_too(half, monkeypatch):
     assert np.allclose(W[up < -0.045, of("forearm_r")], 0.5, atol=0.06)
 
 
+def test_proofs_restore_the_joint_faces_and_full_stiffness_of_the_final_step(elbow, monkeypatch):
+    from pipeline.tissue import prove
+
+    own = solve.build("elbow", log=lambda *_: None)
+    s = own.system
+    place, _ = solve.reach(own, ((20.0,), "reference"), solve.at_rest(own))
+    assert place.stands
+    T = own.matrices(place.angles)
+    masks = {mode: own.shut(T, mode) for mode in ("closed", "parted", "tight")}
+    monkeypatch.setattr(own, "shut", lambda T, mode="closed": masks[mode])
+    meet, calls = s.meet, []
+
+    def measured(closed, P):
+        assert closed is masks["closed"]
+        assert s.tight[0] is masks["parted"] and s.tight[1] is masks["tight"]
+        calls.append(True)
+        meet(closed, P)
+
+    monkeypatch.setattr(s, "meet", measured)
+    s.begin()
+    s._hold(s._held_at(s.X, s.rest))
+    assert s.taken < 1
+    _, _, forces = prove._like(own, own.names, place)
+    assert calls == [True] and s.taken == 1 and s.pressures is None
+    assert set(forces) == set(own.bones)
+
+
 def test_three_identical_stops_are_not_proof_of_repeatability(elbow, tmp_path, monkeypatch):
     from pipeline.tissue import prove
 

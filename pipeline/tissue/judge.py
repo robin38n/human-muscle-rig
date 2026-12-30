@@ -40,6 +40,16 @@ def _stretch(gradient, volume, first, names):
     }
 
 
+def restore(own, place, T, P):
+    s = own.system
+    s.begin()
+    closed = own.shut(T)
+    s.tight = own.shut(T, "parted"), own.shut(T, "tight")
+    s.meet(closed, P)
+    own.hold(place.r)
+    s._hold()
+
+
 def judge(own, place):
     r = place.report
     if not place.reached and r.at == 0 and not r.steps and r.why.startswith("no room"):

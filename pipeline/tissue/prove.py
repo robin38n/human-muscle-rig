@@ -20,9 +20,7 @@ def _walk(own, place, source=None, **steps):
 def _like(own, names, place):
     s, T = own.system, own.matrices(place.angles)
     P = s.points(place.x, T)
-    s.begin()
-    s.meet(own.shut(T), P)
-    own.hold(place.r)
+    judge.restore(own, place, T, P)
     parts = [slice(s.start[own.names.index(n)], s.start[own.names.index(n) + 1]) for n in names]
     X = [s.rest[part] for part in parts]
     area = [np.bincount(b.F.ravel(), np.repeat(meshops.face_areas(V, b.F) / 3, 3), len(V))
@@ -117,9 +115,7 @@ def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", 
         tell("steps", own, _walk(own, place, most=min(half, 1.0), step=min(half / 16, 1.0)))
     if "stricter" in what:
         T = own.matrices(kept.angles)
-        own.system.begin()
-        own.system.meet(own.shut(T), own.system.points(kept.x, T))
-        own.hold(kept.r)
+        judge.restore(own, kept, T, own.system.points(kept.x, T))
         given = 1.0, 2 * equilibrium.AFTER, equilibrium.FORCE / 100, 1e-7
         x, report = own.system.settle(kept.x, T, *given)
         tell("stricter", own, dataclasses.replace(kept, x=x, report=report), (0.0001, 0.01))
