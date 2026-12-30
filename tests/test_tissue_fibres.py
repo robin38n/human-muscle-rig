@@ -1,9 +1,11 @@
 import pickle
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy import ndimage
 
-from pipeline.tissue import cage, cells, fibres, region
+from pipeline.tissue import cage, cells, fibres, judge, region
 
 from .test_tissue_equilibrium import box
 
@@ -12,6 +14,23 @@ def _bar():
     V, F = box([0.0, 0.0011, 0.0013], [0.08 - 1e-9, 0.0289, 0.0287], (10, 4, 4))
     own = cage.around(V, F, 0.01)
     return own, np.flatnonzero(own.X[:, 0] < 1e-6), np.flatnonzero(own.X[:, 0] > 0.08 - 1e-6)
+
+
+def test_local_voxels_give_the_same_nearest_points_as_the_whole_grid_including_ties():
+    if cage._nearby() is None:
+        pytest.skip("needs a C compiler")
+    own, _, _ = _bar()
+    rng = np.random.default_rng(42)
+    for shape in ((17, 15, 11), (11, 1, 21)):
+        own.member = rng.integers(-4, 1, shape, dtype=np.int32)
+        at = np.array(list(np.ndindex(shape)))
+        expected = ndimage.distance_transform_edt(own.member < 0, return_distances=False, return_indices=True)
+        np.testing.assert_array_equal(own._closest(at), expected[(slice(None), *at.T)].T)
+        assert own._nearest is None
+    own.member[:] = -1
+    own.member[0, 0, 0] = 0
+    np.testing.assert_array_equal(own._closest(at), np.zeros_like(at))
+    assert own._nearest is not None
 
 
 def test_a_voxel_can_hold_points_on_both_sides_of_a_tetrahedron_face():
@@ -193,3 +212,13 @@ def test_what_is_tendon_has_no_say_in_what_spreads():
     own, start, stop = _bar()
     found = fibres.of(own, start, stop, tendon=1.0)
     assert np.allclose(fibres.Even(own, found)(np.full(own.kept.shape, 0.5)), 1.0)
+
+
+def test_counting_fibres_keeps_the_nearest_voxels_for_one_muscle_at_a_time(monkeypatch):
+    monkeypatch.setattr(cage, "_nearby", lambda: None)
+    own, start, stop = _bar()
+    arm = SimpleNamespace(cages={"bar": own}, fibres={"bar": fibres.of(own, start, stop)})
+    assert judge.arrive(arm, "bar") == 1.0 and own._nearest is None
+    own.within(np.full((1, 3), -1.0))
+    before = own._nearest
+    assert before is not None and judge.arrive(arm, "bar") == 1.0 and own._nearest is before

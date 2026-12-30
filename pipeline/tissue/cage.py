@@ -1,3 +1,4 @@
+import ctypes
 import functools
 import itertools
 from dataclasses import dataclass
@@ -7,12 +8,32 @@ from scipy import ndimage
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
-from .. import voxel
+from .. import native, voxel
 from . import cells
 
 FINE = 6
 LEAST = 0.1
 WAYS = [d for d in itertools.product((-1, 0, 1), repeat=3) if d > (0, 0, 0)]
+
+
+@functools.cache
+def _neighbours():
+    radius = 2 * FINE
+    axis = range(-radius, radius + 1)
+    offsets = np.array(list(itertools.product(axis, repeat=3)), dtype=np.int64)
+    squared = (offsets**2).sum(1)
+    offsets = offsets[np.lexsort((*offsets.T, squared))]
+    return offsets[: np.count_nonzero(squared <= radius**2)]
+
+
+@functools.cache
+def _nearby():
+    member = np.ctypeslib.ndpointer(np.int32, flags="C_CONTIGUOUS")
+    points, count = native.WHOLES, native.WHOLE
+    kernel = native.compiled("tissue/kernels", "nearby", member, points, points, count, points, count, points)
+    if kernel is not None:
+        kernel.restype = ctypes.c_int
+    return kernel
 
 
 @dataclass
@@ -53,9 +74,19 @@ class Cage:
         cube[(cube >= 0) & ~self.kept[cube, number]] = -1
         return cube, number, share
 
-    def within(self, points):
+    def _closest(self, near):
+        if self._nearest is None and self.member.dtype == np.int32 and self.member.flags.c_contiguous:
+            if (kernel := _nearby()) is not None:
+                offsets = _neighbours()
+                near = np.ascontiguousarray(near, np.int64)
+                shape, out = np.array(self.member.shape, np.int64), np.empty_like(near)
+                if kernel(self.member, shape, offsets, len(offsets), near, len(near), out):
+                    return out
         if self._nearest is None:
             self._nearest = ndimage.distance_transform_edt(self.member < 0, return_distances=False, return_indices=True)
+        return self._nearest[(slice(None), *near.T)].T
+
+    def within(self, points):
         at = np.floor(points / self.grid.h).astype(np.int64) - self.grid.lo
         inside = ((at >= 0) & (at < self.member.shape)).all(1)
         out = ~inside
@@ -63,7 +94,7 @@ class Cage:
         places = points.copy()
         if out.any():
             near = np.clip(at[out], 0, np.array(self.member.shape) - 1)
-            at[out] = self._nearest[(slice(None), *near.T)].T
+            at[out] = self._closest(near)
             start = at[out] + self.grid.lo
             middle = (start + 0.5) * self.grid.h
             low = np.nextafter(start * self.grid.h, middle)

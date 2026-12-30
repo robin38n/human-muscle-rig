@@ -1,3 +1,4 @@
+import copy
 import json
 
 import numpy as np
@@ -176,7 +177,7 @@ def arrive(own, muscle, count=400):
     flow, rng = (box.filled * way.slope)[cube, tet][first], np.random.default_rng(0)
     some = nodes[first[rng.choice(len(first), count, p=flow / flow.sum())]]
     begin = np.einsum("pk,pki->pi", rng.dirichlet(np.ones(4), count), box.X[some])
-    return float(np.mean(fibres.arrivals(box, way, begin)))
+    return float(np.mean(fibres.arrivals(copy.copy(box), way, begin)))
 
 
 def _failure(row, fails):

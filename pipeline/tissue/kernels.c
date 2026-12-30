@@ -1295,6 +1295,28 @@ int64_t contacts(int threads, const double *x, const int64_t *faces, int64_t man
     return total;
 }
 
+int nearby(const int32_t *member, const int64_t *shape, const int64_t *offsets, int64_t length,
+           const int64_t *near, int64_t count, int64_t *out)
+{
+    for (int64_t p = 0; p < count; p++, near += 3, out += 3) {
+        int64_t i = 0;
+        for (; i < length; i++) {
+            int64_t a = near[0] + offsets[3 * i], b = near[1] + offsets[3 * i + 1], c = near[2] + offsets[3 * i + 2];
+            if (a < 0 || a >= shape[0] || b < 0 || b >= shape[1] || c < 0 || c >= shape[2])
+                continue;
+            if (member[(a * shape[1] + b) * shape[2] + c] >= 0) {
+                out[0] = a;
+                out[1] = b;
+                out[2] = c;
+                break;
+            }
+        }
+        if (i == length)
+            return 0;
+    }
+    return 1;
+}
+
 void pressure_turns(const double *x, const int64_t *faces, int64_t count, const double *middle, double push,
                     double *H)
 {
