@@ -3,6 +3,7 @@ from typing import NamedTuple
 import numpy as np
 
 from . import anchors, judged, masses, native, pose, props
+from .checks import first_worst, worse
 
 ASKED = 19
 TOUCH = 0.01
@@ -148,11 +149,12 @@ def judge(m, named, poses, clips, shown, keys=frozenset(), setups=None, still=Fa
         own = dict.fromkeys(KINDS, (np.inf, "", ""))
         for k, kind in enumerate(KINDS):
             off = np.where(found[start:end, 3] == k + 1, found[start:end, 0], np.inf)
-            f = int(np.argmin(off))
+            f = int(first_worst(-off))
             if off[f] < np.inf:
                 way = toward(worlds[start + f], pelvis, found[start + f, 1:3])
-                own[kind] = float(off[f]), run.names[f], way
-                least[kind] = min(least[kind], own[kind], key=lambda entry: entry[0])
+                own[kind] = float(off.min()), run.names[f], way
+                d, *place = worse((-least[kind][0], *least[kind][1:]), -own[kind][0], *own[kind][1:])
+                least[kind] = -d, *place
         if per_example is not None:
             per_example[run.example] = own
     return least, counts

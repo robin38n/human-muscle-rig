@@ -24,7 +24,7 @@ from pipeline import (
     verify,
 )
 from pipeline.anchors import Anchor
-from pipeline.checks import body, files, holds, lengths
+from pipeline.checks import body, files, first_worst, holds, lengths, worse
 from pipeline.props import Prop
 from tests.shapes import INFO, _muscles, box, chain_skeleton, tiny_model
 
@@ -515,6 +515,14 @@ def test_a_bar_through_the_column_between_its_points_shows_from_the_bar():
     assert against([0, 0, 0], [post], [])[0]["sunk"][0] == 0
     worst = through([0, 0, 0], [post])
     assert np.isclose(worst["sunk"][0], 0.02) and worst["sunk"][1] == "post into j0"
+
+
+def test_rounding_alone_never_changes_which_place_is_named_while_the_worst_value_is_kept():
+    held = worse((0.2, "first"), 0.2 + 1e-12, "second")
+    assert held == (0.2 + 1e-12, "first") and worse(held, 0.1, "third") == held
+    assert worse(held, 0.3, "third") == (0.3, "third")
+    assert first_worst(np.array([0.1, 0.3, 0.3 + 1e-12, 0.2])) == 1
+    assert first_worst(np.array([[0.1, 0.4], [0.1 + 1e-12, 0.5]]), axis=0).tolist() == [0, 1]
 
 
 def test_a_bar_through_a_held_part_counts_as_pressed_in():
