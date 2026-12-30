@@ -503,6 +503,7 @@ def upright(skeleton, matrices):
 
 def risen(V, area, moved, below, out, spec, still):
     aside, rise = moved
+    rise = rise + spec["outward"] * np.maximum(-aside, 0)
     inner = _fading(-out, *spec["in"])
     up = V[:, 1:2] + (inner * (1 - below / spec["fades"]))[:, None] * rise
     up -= spec["slack"] * np.clip(1 - rise / RAISED, 0, 1)

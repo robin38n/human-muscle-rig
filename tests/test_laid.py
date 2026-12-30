@@ -207,8 +207,8 @@ def went(*ways):
 
 
 EDGE = {"with": "blade_angle_r", "joints": ["blade_angle_r"], "share": 0.7, "begins": 0.05, "pull": 100, "aside": 0.5,
-        "slack": 0.01, "in": [0.02, 0.04], "out": 0.04, "down": 0.05, "fades": 0.30, "stays": [0.05, 0.07],
-        "lies": [0.01, 0.03]}  # fmt: skip
+        "outward": 0, "slack": 0.01, "in": [0.02, 0.04], "out": 0.04, "down": 0.05, "fades": 0.30,
+        "stays": [0.05, 0.07], "lies": [0.01, 0.03]}  # fmt: skip
 
 
 def test_all_that_lies_behind_a_cover_counts_as_within_it_while_the_trunk_is_upright():
@@ -236,6 +236,16 @@ def test_an_edge_is_to_go_up_as_far_as_the_bone_it_lies_at_and_out_no_further():
     aside, up = (least[row] - V[own[row], k] for k, row in enumerate(corner))
     assert np.allclose(aside[[0, 1, 3]], [0, -0.02, 0]) and np.allclose(up[[0, 1, 3]], [-0.01, 0.04, -0.03])
     assert np.isclose(rate[corner[0]], 0.5 * rate[corner[1]])
+
+
+def test_an_edge_goes_up_too_where_the_bone_slides_outwards_from_under_it():
+    V = plate((-0.16, -0.15, 0.0), (-0.02, 0.0, 0.006))[0]
+    below, out, still = laid.below_upper_edge(V), -0.08 - V[:, 0], np.ones(3, bool)
+    moved = np.array([[-0.05, 0.05, -0.05], [0.0, 0.0, 0.04]])
+    low, high = (laid.risen(V, np.ones(len(V)), moved, below, out, EDGE | {"outward": by}, still)[2] for by in (0, 0.3))
+    more = (high - low)[: len(low) // 2].max(axis=0)
+    assert np.allclose(more, [0.015 + 0.01 * 0.015 / laid.RAISED, 0, 0.015])
+    assert np.array_equal(low[len(low) // 2 :], high[len(low) // 2 :])
 
 
 def drawn_up(more, *pegs):
