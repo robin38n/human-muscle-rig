@@ -36,6 +36,16 @@ def test_arrays_of_any_shape_are_written_as_their_lists(shape, separators):
     assert jsontext.dumps(value, separators) == listed
 
 
+def test_a_long_array_that_is_written_again_is_written_as_it_is_then():
+    values = np.arange(20000) / 7
+    first = jsontext.text(values)
+    assert jsontext.text(values.copy()) == first == json.dumps(values.tolist())
+    values[-1] = 1.5
+    assert jsontext.text(values) == json.dumps(values.tolist())
+    assert jsontext.text(values.reshape(100, 200)) == json.dumps(values.reshape(100, 200).tolist())
+    assert jsontext.text(values, tight=True) == json.dumps(values.tolist(), separators=(",", ":"))
+
+
 def test_what_is_no_number_is_refused():
     with pytest.raises(KeyError):
         jsontext.text(np.array([True]))

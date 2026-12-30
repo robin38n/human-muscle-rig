@@ -43,6 +43,10 @@ impl Text<'_> {
 
     fn few_places(&mut self, value: f64) -> bool {
         let size = value.abs();
+        if size == 0.0 {
+            self.put(if value.is_sign_negative() { b"-0.0" } else { b"0.0" });
+            return true;
+        }
         if !(SHORT_FROM..SHORT_BELOW).contains(&size) {
             return false;
         }
@@ -104,22 +108,20 @@ impl Text<'_> {
         if value.is_sign_negative() {
             self.put(b"-");
         }
-        let mut digits = before.iter().filter(|sign| sign.is_ascii_digit()).copied();
+        let unsigned = before.strip_prefix(b"-").unwrap_or(before);
+        let (first, rest) = (&unsigned[..1], unsigned.get(2..).unwrap_or_default());
         if power < 0 {
             self.put(b"0.");
             (1..-power).for_each(|_| self.put(b"0"));
-        } else {
-            (0..=power).for_each(|_| {
-                let digit = digits.next().unwrap_or(b'0');
-                self.put(&[digit]);
-            });
-            self.put(b".");
+            self.put(first);
+            return self.put(rest);
         }
-        let at = self.at;
-        digits.for_each(|digit| self.put(&[digit]));
-        if self.at == at && power >= 0 {
-            self.put(b"0");
-        }
+        let held = rest.len().min(power as usize);
+        self.put(first);
+        self.put(&rest[..held]);
+        (held..power as usize).for_each(|_| self.put(b"0"));
+        self.put(b".");
+        self.put(if held < rest.len() { &rest[held..] } else { b"0" });
     }
 
     fn nested(&mut self, shape: &[i64], gap: &[u8], next: &mut impl FnMut(&mut Self)) {

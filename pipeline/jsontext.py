@@ -1,3 +1,4 @@
+import hashlib
 import json
 from itertools import accumulate
 from operator import mul
@@ -8,15 +9,25 @@ from . import native
 
 HOLE = "\0"
 WIDEST_NUMBER = 27
+WORTH_KEEPING = 10_000
+_kept = {}
 
 
 def text(array, tight=False):
     kinds = {"f": (np.float64, "fractions"), "i": (np.int64, "integers"), "u": (np.int64, "integers")}
     kind, written = kinds[array.dtype.kind]
     values = np.ascontiguousarray(array, kind)
-    out = np.empty(WIDEST_NUMBER * array.size + 4 * sum(accumulate(array.shape, mul, initial=1)), np.uint8)
-    shape = np.array(array.shape, np.int64)
-    end = native.compiled("written", written)(values, shape, tight, out)
+    if array.size < WORTH_KEEPING:
+        return _text(written, values, array.shape, tight)
+    held = written, array.shape, tight, hashlib.sha256(values).digest()
+    if held not in _kept:
+        _kept[held] = _text(written, values, array.shape, tight)
+    return _kept[held]
+
+
+def _text(written, values, shape, tight):
+    out = np.empty(WIDEST_NUMBER * values.size + 4 * sum(accumulate(shape, mul, initial=1)), np.uint8)
+    end = native.compiled("written", written)(values, np.array(shape, np.int64), tight, out)
     return str(memoryview(out)[:end], "ascii")
 
 
