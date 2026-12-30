@@ -1,3 +1,4 @@
+import ctypes
 from dataclasses import dataclass
 
 import numpy as np
@@ -5,7 +6,7 @@ from scipy import ndimage
 from scipy.spatial import cKDTree
 from skimage import measure
 
-from . import meshops, parallel
+from . import meshops, native, parallel
 
 
 @dataclass(frozen=True)
@@ -102,24 +103,44 @@ def voxelize(V, F, grid, chunk=4_000_000):
     return np.cumsum(acc, axis=2, dtype=np.int16)[:, :, :nz] > 0
 
 
+def _in_c(name, *takes):
+    return native.compiled("voxel", name, *takes)
+
+
+SIDE = native.WHOLES
+FLAGS, SINGLES = (np.ctypeslib.ndpointer(kind, flags="C_CONTIGUOUS") for kind in (bool, np.float32))
+SMOOTHED = (
+    *[ctypes.c_void_p, native.WHOLE, SIDE, native.WHOLE, native.WHOLE, SIDE, native.REALS, native.WHOLE],
+    *[ctypes.c_void_p, native.WHOLE, native.WHOLE],
+)
+SPACING, FUSED = 0.6, 8
+
+
 def surface(V, F, grid):
     P, out = grid.index(V), np.zeros(grid.shape, bool)
+    kernel = _in_c("surface", native.REALS, SIDE, native.WHOLE, native.WHOLE, native.REAL, SIDE, FLAGS)
 
     def passed(part):
-        index = np.round(meshops.surface_points(P, F[part], 0.6)[0]).astype(int)
+        if kernel:
+            return kernel(P, faces, part.start, part.stop, SPACING, shape, out)
+        index = np.round(meshops.surface_points(P, F[part], SPACING)[0]).astype(int)
         out[tuple(index[((index >= 0) & (index < grid.shape)).all(axis=1)].T)] = True
 
+    faces, shape = np.ascontiguousarray(F, np.int64), np.array(grid.shape, np.int64)
     parallel.tmap(passed, parallel.runs(len(F), 10_000))
     return out
 
 
 def sdf(occ, h, smooth=0.8, reach=np.inf, depth=np.inf):
-    d, inside = distance(occ, reach), distance(~occ, depth)
-    for side, last in ((d, reach + 1), (inside, depth + 1)):
-        np.minimum(side, last, out=side)
-        side -= 0.5
-    np.negative(inside, out=d, where=occ)
-    del inside, side
+    squares, free = _squares(occ, reach), ~occ
+    squares += _squares(free, depth)
+    d = _roots(squares)
+    del squares
+    for side, last in ((free, reach + 1), (occ, depth + 1)):
+        if last < np.inf:
+            np.minimum(d, last, out=d, where=side)
+    d -= 0.5
+    np.negative(d, out=d, where=occ)
     if smooth:
         d = smoothed(d, smooth)
     d *= h
@@ -160,7 +181,26 @@ def _nearer(line, best, reach):
             np.minimum(best[own], np.add(line[other], more, out=room[: n - k]), out=best[own])
 
 
-def _squares(solid, reach):
+def _squares(solid, reach, most=np.inf):
+    planes = _in_c("planes", FLAGS, SIDE, ctypes.c_void_p, native.WHOLE, SINGLES, native.WHOLE, native.WHOLE)
+    if planes is None:
+        return _squares_of_numpy(solid, reach)
+    lines = _in_c("lines", SIDE, ctypes.c_void_p, native.WHOLE, SINGLES, native.WHOLE, native.WHOLE)
+    solid, out = np.ascontiguousarray(solid, bool), np.empty(solid.shape, np.float32)
+    shape, room = np.array(solid.shape, np.int64), max(solid.shape) + 8
+    square = np.arange(-room, room + 1, dtype=np.float32) ** 2
+    square[square > most] = np.inf
+    middle = square.ctypes.data + room * square.itemsize
+    deep, wide = (int(min(n - 1, reach)) for n in solid.shape[:2])
+    for work, count in (
+        (lambda part: planes(solid, shape, middle, wide, out, part.start, part.stop), solid.shape[0]),
+        (lambda part: lines(shape, middle, deep, out, part.start, part.stop), solid.shape[1]),
+    ):
+        parallel.tmap(work, _planes(count, solid.size // max(count, 1)))
+    return out
+
+
+def _squares_of_numpy(solid, reach):
     out = np.empty(solid.shape, np.float32)
     z, none = np.arange(solid.shape[2], dtype=np.float32), np.float32(np.inf)
 
@@ -198,7 +238,10 @@ def _each(fn, count):
 
 
 def distance(solid, reach=np.inf):
-    found = _squares(solid, reach)
+    return _roots(_squares(solid, reach))
+
+
+def _roots(found):
     out = np.empty(found.shape)
 
     def root(part):
@@ -212,7 +255,7 @@ def within(solid, radius, h):
     most = int((radius / h) ** 2) + 2
     counts = np.sqrt(np.arange(most + 1, dtype=float)) * h <= radius
     most = np.flatnonzero(counts)[-1]
-    return _squares(solid, np.ceil(np.sqrt(most))) <= most
+    return _squares(solid, np.ceil(np.sqrt(most)), most) <= most
 
 
 class Nearest:
@@ -271,6 +314,12 @@ def filled(solid, levels=True):
         open_[0] = False
         return ~open_[free]
     out = np.empty_like(solid)
+    kernel = _in_c("filled", FLAGS, SIDE, FLAGS, native.WHOLE, native.WHOLE)
+    if kernel and out.flags.c_contiguous:
+        whole, shape = np.ascontiguousarray(solid), np.array(solid.shape, np.int64)
+        levels = _planes(shape[1], shape[0] * shape[2])
+        parallel.tmap(lambda part: kernel(whole, shape, out, part.start, part.stop), levels)
+        return out
 
     def level(y):
         free, _ = ndimage.label(~solid[:, y])
@@ -285,12 +334,27 @@ def filled(solid, levels=True):
 
 
 def smoothed(field, sigma, mode="reflect"):
-    out = np.empty_like(field)
+    radius, out = int(4 * float(sigma) + 0.5), np.empty_like(field)
+    kernel = _in_c("smoothed", *SMOOTHED) if field.dtype in (np.float32, np.float64) and radius <= FUSED else None
+    if kernel:
+        field, out = np.ascontiguousarray(field), np.empty(field.shape, field.dtype)
+        single = np.zeros(4 * radius + 1)
+        single[2 * radius] = 1
+        share = ndimage.gaussian_filter1d(single, sigma)[radius : 3 * radius + 1]
+        strides = np.array([out.size // len(out), out.shape[2], 1])
     for axis in range(3):
         across = 1 if axis == 0 else 0
         slabs = parallel.runs(field.shape[across], -(-field.shape[across] // (4 * parallel.jobs())))
+        source = field if axis == 0 else out
+        if kernel:
+            beside = 3 - axis - across
+            place = np.pad(np.arange(out.shape[axis]), radius, mode={"reflect": "symmetric", "nearest": "edge"}[mode])
+            given = field.dtype == np.float32, strides[[across, axis, beside]], out.shape[axis], out.shape[beside]
+            given = source.ctypes.data, *given, place, share, radius, out.ctypes.data
 
-        def slab(part, axis=axis, across=across, source=field if axis == 0 else out):
+        def slab(part, axis=axis, across=across, source=source, given=given if kernel else None):
+            if given:
+                return kernel(*given, part.start, part.stop)
             own = (part,) if across == 0 else (slice(None), part)
             ndimage.gaussian_filter1d(source[own], sigma, axis, output=out[own], mode=mode)
 
