@@ -290,6 +290,27 @@ pub extern "C" fn cored(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn threaded(
+    closed: &Figure,
+    matrices: Given<[[f64; 4]; 4]>,
+    joints: usize,
+    frames: Given<usize>,
+    lines: Given<[[f64; 3]; 2]>,
+    end: f64,
+    mut deep: Filled<f64>,
+) {
+    let (mut posed, mut solid) = (Posed::new(&closed.surface), Solid::new(&closed.surface));
+    let mut last = usize::MAX;
+    for ((frame, line), deep) in frames.iter().zip(lines.iter()).zip(deep.iter_mut()) {
+        if std::mem::replace(&mut last, *frame) != *frame {
+            posed.turn(&matrices[frame * joints..][..joints]);
+            solid.turn(&posed);
+        }
+        *deep = solid.threaded(&mut posed, line, end);
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn alike(
     poses: Given<[f64; 4]>,
     frames: Given<[f64; 4]>,

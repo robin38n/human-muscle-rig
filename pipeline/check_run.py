@@ -91,7 +91,7 @@ def grip(source, values):
 
 
 def bands(source, values):
-    return holds.check_bands(source.full, *source.held(), source.lite, values)
+    return holds.check_bands(source.full, *source.held(), figure_of(source.lite), values)
 
 
 def stance(source, values):

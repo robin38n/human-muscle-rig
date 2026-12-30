@@ -173,6 +173,13 @@ def pressed(figure, regions, stack, table, shapes, soft, gaps, rests, ways):
     return deep, away, low
 
 
+def threaded(closed, stack, frames, lines, end):
+    deep, stack = np.empty(len(lines)), _of(stack, np.float64)
+    given = _of(frames, np.int64), _of(lines, np.float64).reshape(-1, 2, 3), end
+    native.compiled("judged", "threaded")(closed, stack, stack.shape[1], *given, deep)
+    return deep
+
+
 def cored(closed, regions, stack, sets, cores, soft):
     lines = [(own, points, radius) for own, lines in enumerate(sets) for points, radius in lines]
     ends = np.cumsum([0, *(len(points) for _, points, _ in lines)])
