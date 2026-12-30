@@ -253,13 +253,14 @@ def bone_key(skeleton, of, structure, part):
 def _filled(moved, stretch, nearest, centres, cells):
     nx, ny, nz, _ = moved.shape
     moved, stretch, centres = moved.reshape(-1, 3), stretch.reshape(-1, 3, 3), centres.reshape(-1, 3)
+    every = np.arange(len(centres))
 
     def of(limb):
-        own = slice(None) if cells is None else cells[limb]
-        near, at = nearest[limb][own], centres[own]
-        shift = np.zeros((nx + 1, ny, nz, 3), np.float32)
-        there = moved[near] + np.einsum("nij,nj->ni", stretch[near], at - centres[near])
-        shift[:-1].reshape(-1, 3)[own] = there - at
+        shift, own = np.zeros((nx + 1, ny, nz, 3), np.float32), every if cells is None else cells[limb]
+        for some in (own[part] for part in parallel.runs(len(own), 100_000)):
+            near, at = nearest[limb][some], centres[some]
+            there = moved[near] + np.einsum("nij,nj->ni", stretch[near], at - centres[near])
+            shift[:-1].reshape(-1, 3)[some] = there - at
         shift[-1] = shift[-2] * np.float32([-1, 1, 1])
         return shift
 
@@ -327,9 +328,8 @@ class Tissue:
         self.limb[shell] = 0
         self.joined = field.one_piece
         self.limbs = len(skeleton.config["limbs"]) + 1
-        self._links(log)
 
-    def _links(self, log):
+    def link(self, log):
         index = np.full(self.domain.shape, -1, np.int64)
         index[self.free] = np.arange(self.free.sum())
         weight = np.where(self.domain, np.where((self.owner > 0) | self.bone, 1.0, FREE), 0.0)
@@ -474,6 +474,7 @@ def _fit(tissue, meshes, number, limb, wanted, log):
             thin[at] = np.clip(thin[at] * ratio ** (-AGAIN / ways[sid]), *THIN)
     else:
         log(f"tissue: stopped after {ROUNDS} rounds, {worst} {got[worst] / wanted[worst] - 1:+.1%} off its volume")
+    del tissue.systems, tissue.pairs
     return tissue.carried(moved, ask), got
 
 
@@ -499,6 +500,7 @@ def carry_over(structures, log=print):
     limb = field.structure_limb
     tissue = Tissue(skeleton, field, his, maps, keys, [key_of[part] for part in his.parts], log)
     del field
+    tissue.link(log)
     wanted = {sid: ratio for sid, ratio in targets(structures, spec).items() if sid in meshes}
     carried, got = _fit(tissue, meshes, his.index, limb, wanted, log)
 

@@ -108,7 +108,7 @@ def test_the_tissue_is_pulled_the_same_in_c_and_in_numpy(monkeypatch):
     cells = SimpleNamespace(domain=kind > 0, bone=kind == 1, free=kind == 2, owner=rng.integers(0, 3, form))
     cells.limb, cells.joined, cells.spacing = rng.integers(0, 2, form), rng.random(form) < 0.5, SPACING
     cells.fixed = rng.normal(size=(*form, 3))
-    shape.Tissue._links(cells, lambda _: None)
+    shape.Tissue.link(cells, lambda _: None)
     stretch = rng.normal(size=(kind.size, 3, 3)).astype(np.float32)
     fast = shape.Tissue._pulls(cells, stretch)
     monkeypatch.setattr(native, "compiled", lambda *_: None)
