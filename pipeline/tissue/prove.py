@@ -29,10 +29,10 @@ def _like(own, names, place):
     return np.concatenate([P[part] for part in parts]), np.concatenate(area), force
 
 
-def _failed(name, own, place):
+def _failed(name, own, place, *, stricter=False):
     if place.stands:
         row = judge.judge(own, place)
-        fails = judge.passes(row)
+        fails = judge.passes(row, stricter=stricter)
         return judge.describe(name, place, row, fails) if fails else ""
     r = place.report
     why = r.why or ("not reached" if not place.reached else "contact given up")
@@ -98,7 +98,7 @@ def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", 
     P, area, force = _like(own, own.names, kept)
 
     def tell(key, other, came, limit=(SURFACE, REACTION)):
-        if why := _failed(name, other, came):
+        if why := _failed(name, other, came, stricter=key == "stricter"):
             out[key] = {"holds": False, "why": why}
         else:
             Q, _, pushed = _like(other, own.names, came)
@@ -116,7 +116,7 @@ def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", 
     if "stricter" in what:
         T = own.matrices(kept.angles)
         judge.restore(own, kept, T, own.system.points(kept.x, T))
-        given = 1.0, 2 * equilibrium.AFTER, equilibrium.FORCE / 100, 1e-7
+        given = 1.0, 2 * equilibrium.AFTER, *judge.STRICT
         x, report = own.system.settle(kept.x, T, *given)
         tell("stricter", own, dataclasses.replace(kept, x=x, report=report), (0.0001, 0.01))
     if "back" in what:

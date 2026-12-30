@@ -122,6 +122,13 @@ def test_a_settled_pose_still_needs_finite_errors_within_the_limits():
     assert not judge.passes(row | {"restored": {"residual": equilibrium.FORCE}})
     for bad in (np.nan, np.inf, -np.inf, np.nextafter(equilibrium.FORCE, np.inf), None):
         assert judge.passes(row | {"restored": {"residual": bad}}) == ["restored residual"]
+    force, move = judge.STRICT
+    tight = row | {"residual": force, "move": move, "restored": {"residual": force}}
+    assert not judge.passes(tight, stricter=True)
+    for metric in ("residual", "move", "restored"):
+        changed = tight | {metric: {"residual": 2 * force} if metric == "restored" else 2 * tight[metric]}
+        assert not judge.passes(changed)
+        assert judge.passes(changed, stricter=True) == ["restored residual" if metric == "restored" else metric]
 
 
 @pytest.mark.parametrize("x, joint", [(3.5, False), (1.8, True)])

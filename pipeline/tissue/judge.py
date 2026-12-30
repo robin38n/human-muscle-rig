@@ -14,6 +14,7 @@ SLIP = 0.0002
 ARRIVE = 0.99
 CALF = ("gastrocnemius_medial", "gastrocnemius_lateral", "soleus")
 SECTIONS = 0.1, 0.3, 0.5, 0.7, 0.9
+STRICT = equilibrium.FORCE / 100, 1e-7
 
 
 def _percentile(values, weight, share):
@@ -57,7 +58,7 @@ def _balance(own, place, T, P):
     if state.gradient is None:
         return {"residual": np.inf}
     out = {"residual": s.residual(state)}
-    if not 0 <= out["residual"] <= equilibrium.FORCE and s.free.any():
+    if not 0 <= out["residual"] <= STRICT[0] and s.free.any():
         length = np.linalg.norm(state.gradient, axis=1)
         node = int(np.where(s.free, length, -1).argmax())
         out["node"] = node
@@ -123,7 +124,7 @@ def judge(own, place):
     }  # fmt: skip
 
 
-def passes(row):
+def passes(row, *, stricter=False):
     if not row["reached"] and row.get("blocked"):
         return ["not reached"]
     fails = [] if row["reached"] and not row["given"] else ["not reached" if not row["reached"] else "contact given up"]
@@ -135,12 +136,13 @@ def passes(row):
         fails.append("crossings")
     if not 0 <= row["slip"] <= SLIP:
         fails.append("ends")
-    if row["reached"] and not 0 <= row["residual"] <= equilibrium.FORCE:
+    force, move = STRICT if stricter else (equilibrium.FORCE, equilibrium.MOVE)
+    if row["reached"] and not 0 <= row["residual"] <= force:
         fails.append("residual")
     if (balance := row.get("restored")) is not None:
-        if (value := balance["residual"]) is None or not 0 <= value <= equilibrium.FORCE:
+        if (value := balance["residual"]) is None or not 0 <= value <= force:
             fails.append("restored residual")
-    if row["reached"] and not 0 <= row["move"] <= equilibrium.MOVE:
+    if row["reached"] and not 0 <= row["move"] <= move:
         fails.append("move")
     return fails
 
