@@ -39,7 +39,7 @@ def _new_mesh(name, V, F, ordered=True):
     me.vertices.foreach_set("co", np.ascontiguousarray(V, dtype=np.float32).ravel())
     me.loops.add(len(F) * 3)
     me.polygons.add(len(F))
-    me.polygons.foreach_set("loop_start", np.arange(0, len(F) * 3, 3, dtype=np.int32))
+    me.polygons.foreach_set("loop_start", np.arange(0, len(F) * 3, 3, dtype=np.uint32))
     _put(me, ".corner_vert", "INT", "CORNER", F)
     if ordered:
         edges, begins = _edges(F)
@@ -200,6 +200,7 @@ def render(layers, path, azimuth, elevation, center, height, resolution, samples
     scene.view_settings.view_transform = "Standard"
     scene.render.resolution_x, scene.render.resolution_y = resolution
     scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.compression = 0
     aspect = resolution[0] / resolution[1]
     cam.data.ortho_scale = height if aspect <= 1 else height * aspect
     az, el = math.radians(azimuth), math.radians(elevation)
