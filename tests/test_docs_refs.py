@@ -121,8 +121,9 @@ def test_decisions_keep_to_their_form_and_are_in_the_index():
             bad.append(f"{path.name}: its number")
         if not STATUS.fullmatch(lines[2]):
             bad.append(f"{path.name}: its status, {lines[2]!r}")
-        if len(text.split()) > WORDS:
-            bad.append(f"{path.name}: {len(text.split())} words of {WORDS}")
+        words = len(text.split()) - len(lines[2].partition(". ")[2].split())
+        if words > WORDS:
+            bad.append(f"{path.name}: {words} words of {WORDS}")
         prose_of = re.sub(r"\]\([^)]*\)|[*\[]", "", "\n".join(lines[4:]))
         for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z`])|\n", prose_of):
             if len(sentence.removeprefix("- ").split()) > SENTENCE:

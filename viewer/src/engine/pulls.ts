@@ -90,6 +90,7 @@ function turnsOf(rig: Rig): Turn[] {
     put("blade", s, `scapula_${s}`, "about", xyz(["x", "y", "z"], 8, 5, 5));
     put("blade", s, `scapula_${s}`, "slide", xyz(["slide x", "slide y", "slide z"], 40, 40, 40));
     put("shoulder", s, `upper_arm_${s}`, "about", xyz(["x", "y", "z"], 2, 2, 2));
+    put("shoulder", s, `upper_arm_${s}`, "slide", xyz(["slide x", "slide y", "slide z"], 40, 40, 40));
     const hinge = (part: string, joint: string, what: string, reserve: number) =>
       put(part, s, `${joint}_${s}`, "hinge", [[what, what, reserve]]);
     hinge("elbow", "forearm", "flexion", 1);
@@ -110,7 +111,7 @@ export class Pulls {
   readonly lines: { muscle: string; side: Side; newtons: number }[] = [];
   readonly #rig: Rig;
   readonly #places: Place[] = [];
-  readonly #segments: { a: number; b: number; segment: Segment }[] = [];
+  readonly #segments: { line: number; a: number; b: number; segment: Segment }[] = [];
   readonly #sums: number[] = [];
   readonly #own: { axis: Vec3; frame: number; at: number[] }[];
   readonly #turned: { sums: number[]; follow: number[] }[];
@@ -173,7 +174,7 @@ export class Pulls {
             };
           });
           const segment = { from: act(this.#places[here - 1].joint), to: act(this.#places[here].joint), winds };
-          this.#segments.push({ a: here - 1, b: here, segment });
+          this.#segments.push({ line, a: here - 1, b: here, segment });
         });
       }
 
@@ -227,8 +228,12 @@ export class Pulls {
     return { axis, at };
   }
 
-  arms(world: World, { axis, at }: Axes): Float64Array {
-    const { force, moment } = this.#acting(world);
+  arms(world: World, axes: Axes): Float64Array {
+    return this.pulling(world, axes).arms;
+  }
+
+  pulling(world: World, { axis, at }: Axes) {
+    const { force, moment, lengths } = this.#acting(world);
     const count = this.lines.length;
     const out = new Float64Array(this.turns.length * count);
     const add = (row: number, sums: number[], along: Vec3, round: Vec3) => {
@@ -259,19 +264,54 @@ export class Pulls {
       add(i * count, follow, cross(root, turn), turn);
     });
     for (const [i, line, arm] of this.#fixed) out[i * count + line] = arm;
+    return { arms: out, lengths };
+  }
+
+  lengths(world: World): Float64Array {
+    const out = new Float64Array(this.lines.length);
+    const placed = this.#placed(world);
+    const turnOf = this.#turning(world);
+    for (const { a: from, b: to, line, segment } of this.#segments) {
+      const [a, b] = [placed[from], placed[to]];
+      const straight = size(plus(b, a, -1));
+      out[line] += straight;
+      for (const wind of segment.winds) out[line] += this.#winding(world, turnOf, a, b, wind).length - straight;
+    }
     return out;
+  }
+
+  #placed(world: World): Vec3[] {
+    return this.#places.map(({ joint, offset }) =>
+      plus(rotated(world.rotation[joint], offset), world.position[joint].toArray()),
+    );
+  }
+
+  #turning(world: World) {
+    const local: THREE.Quaternion[] = [];
+    return (j: number) => {
+      if (local[j]) return local[j];
+      const q = world.rotation[this.#rig.joints[j].parent].clone().invert().multiply(world.rotation[j]);
+      return (local[j] = q.w < 0 ? q.set(-q.x, -q.y, -q.z, -q.w) : q);
+    };
+  }
+
+  #winding(world: World, turnOf: (j: number) => THREE.Quaternion, a: Vec3, b: Vec3, wind: Wind) {
+    const middle = world.position[wind.joint].toArray();
+    const q = turnOf(wind.joint);
+    const held = rotated(
+      world.rotation[wind.above],
+      wind.drum ? wind.way : rotated(_half.set(q.x, q.y, q.z, q.w + 1).normalize(), wind.way),
+    );
+    const near = wind.rest + wind.sense * 2 * Math.atan2(dot([q.x, q.y, q.z], wind.way), q.w);
+    return { held, ...wound(plus(a, middle, -1), plus(b, middle, -1), held, near, wind) };
   }
 
   #acting(world: World) {
     const { joints } = this.#rig;
     const force = new Float64Array(3 * this.#sums.length);
     const moment = new Float64Array(3 * this.#sums.length);
-    const local: THREE.Quaternion[] = [];
-    const turnOf = (j: number) => {
-      if (local[j]) return local[j];
-      const q = world.rotation[joints[j].parent].clone().invert().multiply(world.rotation[j]);
-      return (local[j] = q.w < 0 ? q.set(-q.x, -q.y, -q.z, -q.w) : q);
-    };
+    const lengths = new Float64Array(this.lines.length);
+    const turnOf = this.#turning(world);
     const add = (k: number, f: Vec3, m: Vec3) => {
       for (let i = 0; i < 3; i++) {
         force[3 * k + i] += f[i];
@@ -291,24 +331,17 @@ export class Pulls {
       add(above, f, plus(m, part, -1));
     };
 
-    const placed = this.#places.map(({ joint, offset }) =>
-      plus(rotated(world.rotation[joint], offset), world.position[joint].toArray()),
-    );
-    for (const { a: from, b: to, segment } of this.#segments) {
+    const placed = this.#placed(world);
+    for (const { a: from, b: to, line, segment } of this.#segments) {
       const [a, b] = [placed[from], placed[to]];
       const way = plus(b, a, -1);
-      const along = times(way, 1 / Math.max(size(way), 1e-9));
+      const straight = size(way);
+      const along = times(way, 1 / Math.max(straight, 1e-9));
+      lengths[line] += straight;
       let [atA, atB] = [along, times(along, -1)];
       for (const wind of segment.winds) {
-        const middle = world.position[wind.joint].toArray();
-        const q = turnOf(wind.joint);
-        const above = world.rotation[wind.above];
-        const held = rotated(
-          above,
-          wind.drum ? wind.way : rotated(_half.set(q.x, q.y, q.z, q.w + 1).normalize(), wind.way),
-        );
-        const near = wind.rest + wind.sense * 2 * Math.atan2(dot([q.x, q.y, q.z], wind.way), q.w);
-        const [byA, byB, bySide] = wound(plus(a, middle, -1), plus(b, middle, -1), held, near, wind);
+        const { held, length, byA, byB, bySide } = this.#winding(world, turnOf, a, b, wind);
+        lengths[line] += length - straight;
         atA = plus(plus(atA, along, -1), byA, -1);
         atB = plus(plus(atB, along), byB, -1);
         const turning = cross(held, times(bySide, -1));
@@ -318,7 +351,7 @@ export class Pulls {
       act(segment.from, atA, cross(a, atA));
       act(segment.to, atB, cross(b, atB));
     }
-    return { force, moment };
+    return { force, moment, lengths };
   }
 }
 
@@ -335,7 +368,7 @@ function between(x: Vec3, y: Vec3): [number, Vec3, Vec3] {
   ];
 }
 
-function wound(u: Vec3, v: Vec3, way: Vec3, near: number, { radius: given, drum }: Wind): [Vec3, Vec3, Vec3] {
+function wound(u: Vec3, v: Vec3, way: Vec3, near: number, { radius: given, drum }: Wind) {
   const [alongU, alongV] = drum ? [dot(u, way), dot(v, way)] : [0, 0];
   const [flatU, flatV] = [plus(u, way, -alongU), plus(v, way, -alongV)];
   const [A, B] = [Math.max(size(flatU), 1e-9), Math.max(size(flatV), 1e-9)];
@@ -375,5 +408,7 @@ function wound(u: Vec3, v: Vec3, way: Vec3, near: number, { radius: given, drum 
   const [share, lengthwise] = [flat / length, (alongV - alongU) / length];
   const growsU = plus(times(eu, share * outU), turnU, (share * lever) / A);
   const growsV = plus(times(ev, share * outV), turnV, (share * lever) / B);
-  return [plus(growsU, way, drum ? -lengthwise : 0), plus(growsV, way, drum ? lengthwise : 0), times(bySide, lever)];
+  const byA = plus(growsU, way, drum ? -lengthwise : 0);
+  const byB = plus(growsV, way, drum ? lengthwise : 0);
+  return { length, byA, byB, bySide: times(bySide, lever) };
 }

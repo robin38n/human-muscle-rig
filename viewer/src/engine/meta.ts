@@ -323,9 +323,28 @@ export interface MusclesSpec {
 
 export type WindSpec = { joint: string; radius: number } & ({ side: Vec3 } | { axis: Vec3; rest: number });
 
+export interface Fibre {
+  strength: number;
+  fibre?: number;
+  best?: number;
+  reach?: number;
+}
+
+export interface StretchedTissue {
+  part: string;
+  what: string;
+  most: number;
+  rest: number;
+  pulls: { torque: number; by: Record<string, number> }[];
+}
+
 export interface WorkSpec {
   weight: number;
-  strength: number;
+  fibres: Fibre[];
+  least: number;
+  fastest: number;
+  tissue: StretchedTissue[];
+  volumes: number[];
   slack: number;
   touch: number;
   friction: number;
@@ -334,7 +353,8 @@ export interface WorkSpec {
   costs: Record<"bone" | "ligament" | "straight" | "leaning" | "bar" | "turn" | "slack", number>;
   head: number;
   ribs: Vec3[];
-  collarbone: { free: number; held: number }[];
+  collarbone: { free: number; held: number; most: number }[];
+  socket: { out: Vec3; up: Vec3; rim: Record<"up" | "down" | "front" | "back", number>; capsule: number };
   stops: { part: string; joint: string; free: number; held: number; torque: number; most?: number }[];
   with: Record<string, string[]>;
   skin: Record<string, Vec3[]>;

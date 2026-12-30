@@ -1,6 +1,6 @@
 bodies:
-  male: {weight: 72, strength: 1.25}
-  female: {weight: 60, strength: 0.865}
+  male: {weight: 72, strength: {arm: 1.25, neck: 1.25, trunk: 1.25, leg: 1.25}}
+  female: {weight: 60, strength: {arm: 0.7, neck: 0.7, trunk: 0.85, leg: 1}}
 
 slack: 0.02
 
@@ -12,7 +12,12 @@ costs: {bone: 0.0005, ligament: 0.02, straight: 0.005, leaning: 0.2, bar: 0.05, 
 head: 60
 
 ribs: [[-0.073, 1.322, 0.027], [-0.062, 1.289, 0.011], [-0.096, 1.199, 0.006], [-0.118, 1.24, 0.022]]
-collarbone: [{free: 20, held: 5}, {free: 25, held: 45}]
+collarbone: [{free: 20, held: 5, most: 90}, {free: 25, held: 45, most: 90}]
+socket:
+  out: [-0.862, 0.064, 0.503]
+  up: [-0.061, 0.972, -0.228]
+  rim: {up: 0.55, down: 0.6, front: 0.33, back: 0.35}
+  capsule: 146
 stops:
   - {part: elbow, joint: forearm, free: 12, held: 4, torque: 10}
   - {part: knee, joint: shin, free: 12, held: 4, torque: 10}

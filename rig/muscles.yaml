@@ -181,39 +181,39 @@ muscles:
       path: [[scapula, [-0.098, 1.225, 0.018]], [scapula, [-0.13, 1.285, 0.066]], [upper_arm, [-0.174, 1.292, 0.096]]]
       round: {upper_arm: {radius: 0.022}}
   coracobrachialis:
-    - newtons: 320
+    - newtons: 225
       path: [[scapula, [-0.135, 1.32, 0.1]], [upper_arm, [-0.183, 1.185, 0.072]]]
       round: {upper_arm: {radius: 0.022, side: front}}
   biceps_brachii_long:
-    - newtons: 240
+    - newtons: 200
       path: [[scapula, [-0.142, 1.333, 0.07]], [upper_arm, [-0.177, 1.318, 0.09]], [upper_arm, [-0.178, 1.285, 0.091]],
              [forearm, [-0.222, 1.006, 0.0805]], [radius, [-0.2225, 1.005, 0.077]]]
       round: {upper_arm: {radius: 0.02, side: [0, 0.5, 0.87]}, forearm: {radius: 0.018, side: front},
               radius: {radius: 0.009, side: [1, 0, 0]}}
   biceps_brachii_short:
-    - newtons: 350
+    - newtons: 285
       path: [[scapula, [-0.135, 1.32, 0.103]], [upper_arm, [-0.183, 1.21, 0.093]], [forearm, [-0.222, 1.006, 0.0805]],
              [radius, [-0.2225, 1.005, 0.077]]]
       round: {upper_arm: {radius: 0.022, side: front}, forearm: {radius: 0.018, side: front},
               radius: {radius: 0.009, side: [1, 0, 0]}}
   brachialis:
-    - newtons: 500
-      path: [[upper_arm, [-0.198, 1.14, 0.078]], [forearm, [-0.2115, 1.018, 0.076]]]
+    - newtons: 655
+      path: [[upper_arm, [-0.198, 1.14, 0.078]], [forearm, [-0.2115, 1.022, 0.076]]]
       round: {forearm: {radius: 0.016, side: front}}
   brachioradialis:
     - newtons: 140
       path: [[upper_arm, [-0.222, 1.125, 0.064]], [radius, [-0.27, 0.825, 0.117]]]
       round: {forearm: {radius: 0.02, side: front}}
   triceps_long:
-    - newtons: 790
+    - newtons: 670
       path: [[scapula, [-0.141, 1.288, 0.058]], [forearm, [-0.208, 1.042, 0.042]]]
       round: {upper_arm: {radius: 0.026}, forearm: {radius: 0.022, side: back}}
   triceps_lateral:
-    - newtons: 800
+    - newtons: 860
       path: [[upper_arm, [-0.2, 1.2, 0.058]], [forearm, [-0.208, 1.042, 0.042]]]
       round: {forearm: {radius: 0.022, side: back}}
   triceps_medial:
-    - newtons: 720
+    - newtons: 780
       path: [[upper_arm, [-0.2, 1.18, 0.06]], [forearm, [-0.208, 1.042, 0.042]]]
       round: {forearm: {radius: 0.022, side: back}}
   anconeus:

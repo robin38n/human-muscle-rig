@@ -62,6 +62,23 @@ def test_a_lever_arm_is_how_far_the_line_shortens_as_the_joint_turns(body):
             assert np.allclose(arms[i], (back - ahead) / (2 * step), atol=1e-6), turn
 
 
+def test_a_line_pulls_the_head_of_the_humerus_the_way_it_shortens_as_the_head_slips(body):
+    pull, sk, step = body.pull, body.skeleton, 1e-5
+    humerus = pull.index["upper_arm_r"]
+    slips = pull.below[humerus]
+    for q in body.poses:
+        world = worlds(sk, q)
+        U, C = pull.axes(world)
+        arms = pull.arms(world, U, C)
+        for what in "xyz":
+            i, found = pull.at["shoulder", "r", f"slide {what}"], []
+            for a in (step, -step):
+                moved = world.copy()
+                moved[slips, :3, 3] += a * U[i]
+                found.append(pull.lengths(moved))
+            assert np.allclose(arms[i], (found[1] - found[0]) / (2 * step), atol=1e-5), what
+
+
 def test_the_collarbone_follows_the_blade_in_its_lever_arms(body):
     pull, sk, step = body.pull, body.skeleton, 1e-5
     q = body.poses[0]
@@ -87,6 +104,17 @@ def test_the_collarbone_follows_the_blade_in_its_lever_arms(body):
             moved[collar, :3, :3] = pose.qmat(turn) @ world[collar, :3, :3]
             found.append(pull.lengths(moved))
         assert np.allclose(arms[i], (found[1] - found[0]) / (2 * step), atol=2e-4), what
+
+
+def test_the_brachialis_pulls_less_far_from_the_elbow_than_the_biceps_by_as_much_as_measured(body):
+    pull, bends = body.pull, [body.motion.solve({"forearm_r": {"flexion": float(a)}}) for a in range(0, 136, 15)]
+    elbow = [
+        pull.arms(w, *pull.axes(w))[pull.at["elbow", "r", "flexion"]] for w in (worlds(body.skeleton, q) for q in bends)
+    ]
+    biceps, brachialis = (
+        np.mean([row[pull.strand_muscle == name][0] for row in elbow]) for name in ("biceps_brachii_long", "brachialis")
+    )
+    assert 0.55 < brachialis / biceps < 0.66
 
 
 def test_the_left_side_pulls_in_a_pose_as_the_right_one_does_in_its_mirror_image(body):
@@ -124,6 +152,24 @@ def test_the_metadata_has_every_line_in_the_form_its_schema_asks_for(body):
         assert [body.skeleton.index(p["joint"]) for p in entry["path"]] == [p.joint for p in path]
         assert np.allclose([p["offset"] for p in entry["path"]], [p.offset for p in path], atol=1e-6)
         assert [len(p.get("winds", ())) for p in entry["path"]] == [len(p.winds) for p in path]
+
+
+DELTOID = ("deltoid_anterior", "deltoid_lateral", "deltoid_posterior")
+
+
+@pytest.mark.parametrize(
+    "muscle, others, least, most",
+    [
+        ("brachialis", ("biceps_brachii_long", "biceps_brachii_short"), 1.17, 1.76),
+        ("coracobrachialis", DELTOID, 0.096, 0.097),
+        ("triceps_long", ("triceps_lateral", "triceps_medial"), 0.41, 0.41),
+        ("triceps_long", DELTOID, 0.26, 0.26),
+    ],
+)
+def test_a_muscle_of_the_arm_is_as_strong_beside_others_as_its_section_is_large(muscle, others, least, most):
+    newtons = {name: sum(line.get("newtons", 0) for line in own) for name, own in LINES.items()}
+    share = newtons[muscle] / sum(newtons[name] for name in others)
+    assert least / 1.15 < share < most * 1.15
 
 
 def test_another_body_has_its_places_where_its_tissue_went_and_winds_round_what_is_as_much_smaller():

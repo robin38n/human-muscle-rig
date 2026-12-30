@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { plus } from "./algebra";
 import { built } from "./built";
 import { type Held, Holds } from "./holds";
-import type { Clip, Hold, Meta, Pose, Quat, Vec3 } from "./meta";
+import type { Clip, Hold, Meta, Pose, PropSpec, Quat, Vec3 } from "./meta";
 import { Pulls } from "./pulls";
 import { Rig, fromRotations } from "./rig";
-import { Columns, Course, Work, shareLoad } from "./work";
+import { type Load, Columns, Course, Work, shareLoad } from "./work";
 
 describe("shareLoad", () => {
   const shared = (load: number) => {
@@ -41,6 +42,7 @@ interface Baked {
 interface Reference {
   poses: Record<string, { work: Record<string, number>; falls: boolean; needs: number }>;
   clips: Record<string, { time: number; work: Record<string, number>; falls: boolean; needs: number }[]>;
+  loads: Record<string, Load[]>;
 }
 
 const NEAR = 0.003;
@@ -64,19 +66,46 @@ describe.each([
     Object.entries(wanted).filter(([id, t]) => !(Math.abs(found[id] - t) < NEAR));
 
   it.each(Object.entries(reference.poses))("is as in the pipeline: %s", (name, wanted) => {
-    const { rotations, rootTranslation, hold, setup }: Pose = meta.poses[name];
-    const q = fromRotations(rig, rotations);
-    const found = work.of(q, rig.world(q, rootTranslation), { ...support(hold, setup), stands: !hold });
+    const { rotations, rootTranslation, hold, setup }: Pose = meta.poses[name.replace(", loaded", "")];
+    const [q, loads] = [fromRotations(rig, rotations), reference.loads[name]];
+    const found = work.of(q, rig.world(q, rootTranslation), { ...support(hold, setup), stands: !hold, loads });
     expect(off(found.work, wanted.work)).toEqual([]);
     expect(found.falls).toBe(wanted.falls);
     expect(found.needs).toBeCloseTo(wanted.needs, 2);
   });
 
+  it.each(["x", "y"] as const)("lets a bar along %s push soles, and nobody hang from it by them", (along) => {
+    const falls = (name: string) => {
+      const { rotations, rootTranslation } = meta.poses[name];
+      const q = fromRotations(rig, rotations);
+      const world = rig.world(q, plus(rootTranslation, [0, 1, 0]));
+      const [right, left] = ["ball_r", "ball_l"].map((sole) => holds.at(holds.anchors.get(sole)!, world));
+      const point = right.add(left).divideScalar(2).toArray();
+      const bar: PropSpec = { id: "bar", kind: "cylinder", axis: along, radius: 0.02, length: 1, at: point };
+      const on = { kind: "line", prop: "bar", point, axis: [1, 0, 0] } as const;
+      const held = holds.targets({ ball_r: on, ball_l: on } as unknown as Hold, [bar]) as Held[];
+      return work.of(q, world, { held, props: [bar] }).falls;
+    };
+    expect([falls("squat_stand"), falls("handstand")]).toEqual([false, true]);
+  });
+
+  it("lets a body fall that lets go of its pole for half a second, and not for less", () => {
+    const { rotations, rootTranslation, hold, setup } = meta.poses.human_flag;
+    const q = fromRotations(rig, rotations);
+    const posed = () => ({ q, world: rig.world(q, rootTranslation) });
+    const falls = (from: number, to: number) => {
+      const held = (frame: number) => (frame < from || frame > to ? support(hold, setup) : { stands: true });
+      return new Course(work, { last: 60, loop: false, posed, support: held }).whole.falls;
+    };
+    expect([falls(61, 61), falls(27, 36), falls(27, 39)]).toEqual([false, false, true]);
+  });
+
   it.each(Object.entries(reference.clips))("is as in the pipeline while it moves: %s", (name, moments) => {
-    const clip = baked.clips.find((c) => c.name === name)!;
+    const clip = baked.clips.find((c) => c.name === name.replace(", loaded", ""))!;
     const course = new Course(work, {
       last: clip.frames - 1,
       loop: clip.loop,
+      loads: () => reference.loads[name],
       posed(frame) {
         const turns = Object.entries(clip.rotations).map(([joint, by]) => [joint, by[frame]]);
         const q = fromRotations(rig, Object.fromEntries(turns));

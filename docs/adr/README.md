@@ -66,7 +66,7 @@ Until 2026-12-28 these files held all of that as well: [as they were](https://gi
 - [20. Whatever something holds is judged for balance](20-balance.md)
 - [41. A figure held by equipment is judged by statics](41-balance-on-equipment.md)
 - [42. Contact with equipment is measured through the body](42-contact-measured-through-the-body.md)
-- [63. How hard muscles work is worked out from the pose](63-muscle-work-is-worked-out.md)
+- [64. How hard muscles work is worked out as physics](64-muscle-work-is-physics.md)
 
 ## Files and builds
 
@@ -102,6 +102,7 @@ Until 2026-12-28 these files held all of that as well: [as they were](https://gi
 
 - [11. Which muscles work is given, what stretches is computed](11-roles-and-stretch.md)
 - [13.5. Deep muscles show as patches on what covers them](13.5-deep-muscles-as-patches.md)
+- [63. How hard muscles work is worked out from the pose](63-muscle-work-is-worked-out.md)
 
 ## A new record
 

@@ -1,6 +1,6 @@
 # 63. How hard muscles work is worked out from the pose
 
-Accepted 2026-12-29
+Accepted 2026-12-29. Superseded by [ADR 64](64-muscle-work-is-physics.md).
 
 An app had to say which muscles work ([ADR 11](11-roles-and-stretch.md)). For a pose just made nobody can.
 

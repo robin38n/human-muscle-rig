@@ -9,5 +9,14 @@ poses:
     foot: {dorsiflexion: 20}
     upper_arm: {flexion: 60}
   bent_forward: {pelvis: {flexion: 75}, thigh: {flexion: 88}, foot: {dorsiflexion: -13}}
+  bent_double:
+    pelvis: {flexion: 50}
+    spine: {flexion: 18}
+    spine_04: {flexion: 12}
+    spine_05: {flexion: 12}
+    neck: {flexion: 10}
+    thigh: {flexion: 60}
+    foot: {dorsiflexion: -10}
+    upper_arm: {flexion: 115}
   heels_raised: {pelvis: {flexion: 6}, foot: {dorsiflexion: -30}, thigh: {flexion: 1}}
   leaning: {pelvis: {flexion: 40}}
