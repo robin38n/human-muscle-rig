@@ -44,6 +44,46 @@ def test_points_at_one_height_are_handed_over_alike_whatever_their_weights_were(
     assert np.ptp(W[:, [1, 3]].sum(axis=1)) < 1e-12 and np.ptp(W[:, 2]) < 1e-12
 
 
+def row(z):
+    return np.array([[0.0, y, z] for y in (0.9, 0.96, 1.0, 1.04, 1.1)]), np.tile([1.0, 0, 0, 0], (5, 1))
+
+
+def test_the_half_way_joint_can_carry_a_muscle_alone_in_the_middle():
+    points, W = row(0.0)
+    W = handed.over(W, points, eased_skeleton(1), 1, -0.1, 0.1, halfway=2)
+    assert np.allclose(W.sum(axis=1), 1) and (W >= 0).all()
+    assert np.allclose(W[[0, 2, 4]], [[1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0]])
+
+
+def test_the_side_a_limb_folds_to_is_handed_over_along_a_span_of_its_own():
+    sk, crook = eased_skeleton(1), {"span": [-0.03, 0.03], "deep": 0.04}
+    folded = moved(sk, np.array([[0.0, 1.5, 0.0]]), np.array([[0, 1.0, 0, 0]]), limb={"flexion": 60})[0][0]
+    for z, same in ((-0.05, True), (0.05, False)):
+        points, W = row(np.sign(folded[2]) * z)
+        plain, own = (handed.over(W, points, sk, 1, -0.1, 0.1, crook=at)[:, 1] for at in (None, crook))
+        assert np.allclose(own, plain if same else [0, 0, 0.5, 1, 1])
+
+
+def test_a_muscle_turns_with_a_bone_step_by_step_along_its_own_span():
+    sk, points = eased_skeleton(1), np.array([[0.05, y, 0.0] for y in (0.9, 1.25, 1.5, 1.75, 2.1)])
+    W = handed.turned(np.tile([0.2, 0.3, 0.1, 0.4], (5, 1)), points, sk, 1, 0.0, 1.0)
+    assert np.allclose(W[:, 0], [1, 0.5, 0, 0, 0]) and np.allclose(W[:, 2], [0, 0.5, 1, 0.5, 0])
+    assert np.allclose(W[:, 1], 3 / 4 * W[:, 3]) and np.allclose(W[:, [1, 3]].sum(axis=1), [0, 0, 0, 0.5, 1])
+    longer = handed.turned(np.tile([1.0, 0, 0, 0], (5, 1)), points, sk, 1, 0.0, 1.5)
+    assert np.allclose(longer[3], [0, 0, 1, 0]) and np.allclose(longer.sum(axis=1), 1)
+
+
+def test_turning_leaves_the_share_of_the_joints_higher_up():
+    names, axes = ["arm", "elbow_r", "turn_r", "hand_r"], {"elbow_r": {}, "turn_r": {}, "hand_r": {}, "arm": {}}
+    places = np.array([[0.0, 0, 0], [0.0, 1, 0], [0.0, 1, 0], [0.0, 2, 0]])
+    sk = rig.Skeleton(names, [-1, 0, 1, 2], places, axes, {}, np.arange(4), {}, {})
+    spec = {"turned": [{"joint": "turn", "span": [0.0, 1.0], "muscles": ["cord"]}]}
+    V, F = cord(0.8, 1.5)
+    W = handed.settled(sk, spec, {"cord": [(None, V, F)]}, {("cord", None): np.tile([0.3, 0.7, 0, 0], (len(V), 1))})
+    along = np.clip(V[:, 1] - 1, 0, 1)
+    assert np.allclose(W["cord", None][:, :3], np.stack([np.full(len(V), 0.3), 0.7 * (1 - along), 0.7 * along], 1))
+
+
 def test_a_muscle_handed_to_a_riding_joint_reaches_its_end_straight_and_turns_only_on_the_bone():
     head = np.array([0.0, 1.05, FRONT])
     names, bends = ["trunk", "limb_r", "head_r"], {"flexion": np.array([1.0, 0.0, 0.0])}

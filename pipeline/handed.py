@@ -21,13 +21,19 @@ def place(points, skeleton, joint):
     way = skeleton.positions[joint] - skeleton.positions[skeleton.parents[joint]]
     axis = next(iter(skeleton.axes[skeleton.names[joint]].values()))
     way = way - (way @ axis) / (axis @ axis) * axis
-    return (np.asarray(points, float) - skeleton.positions[joint]) @ (way / np.linalg.norm(way))
+    way /= np.linalg.norm(way)
+    off = np.asarray(points, float) - skeleton.positions[joint]
+    return off @ way, off @ np.cross(axis / np.linalg.norm(axis), way)
 
 
-def over(W, points, skeleton, joint, begin, end, halfway=0.0, rider=None):
+def over(W, points, skeleton, joint, begin, end, halfway=0.0, rider=None, crook=None):
     W, helpers = np.asarray(W, float), list(skeleton.eases.get(joint, ()))
-    share = _eased((place(points, skeleton, joint) - begin) / (end - begin))
-    middle = 2 * halfway * share * (1 - share) if helpers else np.zeros(len(W))
+    along, inward = place(points, skeleton, joint)
+    if crook is not None:
+        inside = _eased(inward / crook["deep"])
+        begin, end = (out + inside * (within - out) for out, within in zip((begin, end), crook["span"]))
+    share = _eased((along - begin) / (end - begin))
+    middle = np.minimum(1 - np.abs(1 - 2 * share), 2 * halfway * share * (1 - share)) * bool(helpers)
     lower = [j for j in skeleton.below(joint) if j not in skeleton.keeps] if rider is None else [rider]
     upper = np.setdiff1d(np.arange(W.shape[1]), [*lower, *helpers])
     out = (1 - share - middle / 2)[:, None] * _shared(W, upper, skeleton.parents[joint])
@@ -35,6 +41,19 @@ def over(W, points, skeleton, joint, begin, end, halfway=0.0, rider=None):
     for helper in helpers:
         out[:, helper] = middle / len(helpers)
     return out
+
+
+def turned(W, points, skeleton, joint, begin, end):
+    W, below = np.array(W, float), skeleton.below(joint)
+    stages = [skeleton.parents[joint], *skeleton.eases.get(joint, ())]
+    bone = skeleton.positions[skeleton.child(joint)] - skeleton.positions[joint]
+    along = (np.asarray(points, float) - skeleton.positions[joint]) @ bone / (bone @ bone)
+    stage = len(stages) * np.clip((along - begin) / (end - begin), 0, 1)
+    whole, lower = W[:, [*stages, *below]].sum(axis=1), _shared(W, below, joint)[:, below]
+    for k, helper in enumerate(stages):
+        W[:, helper] = whole * np.clip(1 - np.abs(stage - k), 0, 1)
+    W[:, below] = (whole * np.clip(1 + stage - len(stages), 0, 1))[:, None] * lower
+    return W
 
 
 def between(W, chain):
@@ -86,5 +105,10 @@ def settled(skeleton, spec, meshes, W):
         joint = skeleton.index(hinge["joint"] + "_r")
         rider = skeleton.index(hinge["rider"] + "_r") if "rider" in hinge else None
         V = np.concatenate([V for _, V, _ in parts])
-        W |= _split(parts, over(given, V, skeleton, joint, *hinge["span"], hinge.get("halfway", 0.0), rider))
+        how = hinge.get("halfway", 0.0), rider, hinge.get("crook")
+        W |= _split(parts, over(given, V, skeleton, joint, *hinge["span"], *how))
+    for bone in spec.get("turned", ()):
+        parts, given = _of(meshes, W, bone["muscles"])
+        V = np.concatenate([V for _, V, _ in parts])
+        W |= _split(parts, turned(given, V, skeleton, skeleton.index(bone["joint"] + "_r"), *bone["span"]))
     return W
