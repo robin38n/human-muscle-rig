@@ -3,11 +3,17 @@ import json
 import numpy as np
 import pytest
 
-from pipeline import anchors, masses, pose, rig, verify
+from pipeline import anchors, masses, meshops, pose, rig, tree, verify
 from pipeline.paths import BODIES, DIST, PROJECT, RIG, dist_of
 from pipeline.rig import MIRROR_POINT
 
 X = np.eye(3)[0]
+
+
+def _off_the_skin(m, anchor, point):
+    faces = [layer.F[anchor.skin(m.skeleton, layer)[layer.F].all(axis=1)] for layer in m.layers.values()]
+    skins = [(layer.V.astype(np.float64), own) for layer, own in zip(m.layers.values(), faces)]
+    return tree.Surface(*meshops.merge(skins)).nearest(point)[2][0]
 
 
 def test_the_rigs_places_lie_on_the_skin_and_face_out_of_it(m):
@@ -23,8 +29,7 @@ def test_the_rigs_places_lie_on_the_skin_and_face_out_of_it(m):
     ):
         anchor = found[name]
         point, skin = anchor.at(m.skeleton, m.layers, rest), anchor.surface(m.skeleton, m.layers, rest)
-        nearest = skin[np.argmin(np.linalg.norm(skin - point, axis=1))]
-        assert np.linalg.norm(nearest - point) < 0.004, name
+        assert _off_the_skin(m, anchor, point) < 0.003, name
         assert np.isclose(np.linalg.norm(anchor.facing), 1.0)
         middle = skin.mean(axis=0)
         assert (point - middle) @ np.asarray(anchor.facing) > 0, name
