@@ -3,6 +3,8 @@ import numpy as np
 from . import graph, laid, meshops, solvers, strung
 
 HELD = 1e4
+SOFT = 0.002
+FADE = 0.01
 
 
 def _eased(t):
@@ -26,13 +28,13 @@ def place(points, skeleton, joint):
     return off @ way, off @ np.cross(axis / np.linalg.norm(axis), way)
 
 
-def over(W, points, skeleton, joint, begin, end, halfway=0.0, rider=None, crook=None):
+def over(W, points, skeleton, joint, begin, end, halfway=0.0, rider=None, crook=None, stays=0.0):
     W, helpers = np.asarray(W, float), list(skeleton.eases.get(joint, ()))
     along, inward = place(points, skeleton, joint)
     if crook is not None:
         inside = _eased(inward / crook["deep"])
         begin, end = (out + inside * (within - out) for out, within in zip((begin, end), crook["span"]))
-    share = _eased((along - begin) / (end - begin))
+    share = _eased((along - begin) / (end - begin)) * (1 - stays)
     middle = np.minimum(1 - np.abs(1 - 2 * share), 2 * halfway * share * (1 - share)) * bool(helpers)
     lower = [j for j in skeleton.below(joint) if j not in skeleton.keeps] if rider is None else [rider]
     upper = np.setdiff1d(np.arange(W.shape[1]), [*lower, *helpers])
@@ -90,22 +92,32 @@ def _split(parts, W):
 def settled(skeleton, spec, meshes, W):
     W = dict(W)
     for sheet in spec.get("evened", ()):
-        parts, given = _of(meshes, W, sheet["muscles"])
-        if "chain" in sheet:
-            given = between(given, [skeleton.index(name) for name in sheet["chain"]])
+        beside = set(sheet.get("beside", ()))
+        parts, given = _of(meshes, W, [*sheet["muscles"], *sheet.get("beside", ())])
         V = np.concatenate([V for _, V, _ in parts])
-        held = strung._near(V, meshes, sheet["held"]) < strung.CONTACT
+        off = strung._near(V, meshes, sheet["held"]) - strung.CONTACT
+        off[np.repeat([sid in beside for (sid, _), *_ in parts], [len(V) for _, V, _ in parts])] = -1
         if near := sheet.get("near"):
-            held |= (
-                np.linalg.norm(V - skeleton.positions[skeleton.index(near["joint"] + "_r")], axis=1) > near["within"]
-            )
-        W |= _split(parts, evened([(V, F) for _, V, F in parts], given, sheet["reach"], sheet["much"], held))
+            centre = skeleton.positions[skeleton.index(near["joint"] + "_r")]
+            off[np.linalg.norm(V - centre, axis=1) > near["within"]] = -1
+        chain, free = [skeleton.index(name) for name in sheet.get("chain", ())], _eased(off / FADE)[:, None]
+        if chain:
+            given = given + free * (between(given, chain) - given)
+        now = evened([(V, F) for _, V, F in parts], given, sheet["reach"], sheet["much"], off < 0)
+        if sheet.get("again"):
+            now = now + free * (between(now, chain) - now)
+        now = _split(parts, now)
+        W |= {part: shares for part, shares in now.items() if part[0] not in beside}
     for hinge in spec.get("over", ()):
         parts, given = _of(meshes, W, hinge["muscles"])
         joint = skeleton.index(hinge["joint"] + "_r")
         rider = skeleton.index(hinge["rider"] + "_r") if "rider" in hinge else None
-        V = np.concatenate([V for _, V, _ in parts])
-        how = hinge.get("halfway", 0.0), rider, hinge.get("crook")
+        V, stays = np.concatenate([V for _, V, _ in parts]), 0.0
+        if "stays" in hinge:
+            on, (firm, free) = hinge["stays"], hinge["stays"]["until"]
+            bone, tendon = (strung._near(V, meshes, on[side]) + SOFT for side in ("bones", "against"))
+            stays = tendon / (bone + tendon) * _eased((free - place(V, skeleton, joint)[0]) / (free - firm))
+        how = hinge.get("halfway", 0.0), rider, hinge.get("crook"), stays
         W |= _split(parts, over(given, V, skeleton, joint, *hinge["span"], *how))
     for bone in spec.get("turned", ()):
         parts, given = _of(meshes, W, bone["muscles"])
