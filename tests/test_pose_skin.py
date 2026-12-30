@@ -385,13 +385,17 @@ def test_folded_runs_the_joints_share_with_the_angle_round_the_axis_on_the_inner
     assert np.allclose(skin.folded(W[:1], beyond, sk, 1, 0.1, 0.2), W[:1])
 
 
-def test_folded_begins_without_a_jump_where_the_inner_side_begins():
-    sk, at = eased_skeleton(1), np.radians([-5, 1, 18, 36, 90])
-    points = np.stack([np.zeros(5), 1 + 0.05 * np.cos(at), 0.05 * np.sin(at)], axis=1)
-    W = np.tile([0.5, 0.3, 0, 0.2], (5, 1))
-    share = skin.folded(W, points, sk, 1, 0.1, 0.2, begins=36)[:, [1, 3]].sum(axis=1)
-    assert share[0] == 0.5 and share[1] < 0.502
-    assert np.allclose(share[2:], [(0.5 + 0.9) / 2, 0.8, 0.5])
+def test_folded_blends_across_the_margin_and_keeps_the_given_weights_on_the_hinge():
+    sk = eased_skeleton(1)
+    at = np.radians([-30, -15, 0, 15, 30, 60, 120, 150, 180])
+    ring = np.stack([np.zeros(len(at)), 0.05 * np.cos(at), 0.05 * np.sin(at)], axis=1)
+    points = sk.positions[1] + np.vstack([ring, [0.05, 0, 0], [0, 0, 0]])
+    W = np.tile([0.75, 0.25, 0, 0], (len(points), 1))
+    folded = skin.folded(W, points, sk, 1, 0.1, 0.2, half=60)
+    assert np.allclose(folded.sum(axis=1), 1)
+    assert np.allclose(folded[[0, -2, -1]], W[[0, -2, -1]])
+    assert np.allclose(folded[[2, 4, 5, 6, 7, 8], 1], [0.625, 1, 0.75, 0.25, 0, 0.125])
+    assert np.allclose(folded[1:4, 1], 0.25 + 0.75 * (0.5 + np.sin(at[1:4])))
 
 
 def test_joints_that_ease_and_ride_turn_as_worked_out_one_by_one():

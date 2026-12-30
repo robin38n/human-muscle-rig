@@ -362,10 +362,18 @@ def folded(W, points, skeleton, joint, near, far, half=90, begins=0):
     bone /= np.linalg.norm(bone)
     inner = np.cross(axis, bone)
     v = np.asarray(points, np.float64) - skeleton.positions[joint]
-    angle = np.arctan2(v @ inner, v @ bone)
+    along, across = v @ bone, v @ inner
+    distance = np.linalg.norm(v, axis=1)
+    angle = np.arctan2(across, along)
+    inside = angle > 0
+    if half < 90:
+        margin = distance * np.cos(np.radians(half))
+        radius = np.hypot(along, across)
+        covered = np.minimum(radius, margin) + np.clip(across, -margin, margin)
+        inside = np.divide(covered, 2 * margin, out=np.zeros_like(margin), where=margin > 0)
+        angle = np.abs(angle)
     share = W[:, skeleton.below(joint)].sum(axis=1)
-    inside = np.clip(angle / max(np.radians(begins), 1e-9), 0.0, 1.0)
-    reach = np.clip((far - np.linalg.norm(v, axis=1)) / (far - near), 0.0, 1.0) * inside**2 * (3 - 2 * inside)
+    reach = np.clip((far - distance) / (far - near), 0.0, 1.0) * inside
     turned = np.clip(0.5 + (np.pi / 2 - angle) / (2 * np.radians(half)), 0.0, 1.0)
     return _hand(W, skeleton, joint, share + reach * (turned - share))
 
