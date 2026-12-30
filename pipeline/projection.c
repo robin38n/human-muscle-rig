@@ -62,67 +62,27 @@ void onto(const double *points, const double *triangles, const double *normals, 
     }
 }
 
-void round_corner(const double *p, const int64_t *faces, const int64_t *ring, const int64_t *points,
-                  const int64_t *face, int64_t count, int64_t width, int64_t *other, double *weight) {
-    for (int64_t i = 0; i < count; i++) {
-        const double *x = p + 3 * points[i];
-        const int64_t *original = faces + 3 * face[i];
-        const int64_t *nearby = ring + width * face[i];
-        double here[3], dx[3];
-        project(x, p + 3 * original[0], p + 3 * original[1], p + 3 * original[2], here);
-        difference(here, x, dx);
-        double d = dot(dx, dx), limit = sqrt(d) * (5.0 / 3.0);
-        for (int64_t j = 0; j < width; j++) {
-            const int64_t k = nearby[j];
-            if (k == face[i]) continue;
-            const int64_t *f = faces + 3 * k;
-            const double *a = p + 3 * f[0], *b = p + 3 * f[1], *c = p + 3 * f[2];
-            int far = 0;
-            for (int m = 0; m < 3; m++) {
-                double low = x[m] - limit, high = x[m] + limit;
-                far |= ((a[m] < low) & (b[m] < low) & (c[m] < low)) |
-                       ((a[m] > high) & (b[m] > high) & (c[m] > high));
-            }
-            if (far) continue;
-            int common = 0;
-            for (int m = 0; m < 3; m++)
-                common += (f[m] == original[0]) | (f[m] == original[1]) | (f[m] == original[2]);
-            if (common != 1) continue;
-            double q[3], w[3], gap[3];
-            project(x, a, b, c, q);
-            difference(q, x, w);
-            difference(here, q, gap);
-            double diff = 4 * fabs(dot(w, w) - d);
-            double span = dot(gap, gap);
-            if (span > diff && span > DBL_EPSILON * d && (1.0 - diff / span) > weight[i]) {
-                weight[i] = 1.0 - diff / span;
-                other[i] = k;
-            }
-        }
-    }
-}
-
 void glide(const double *p, const int64_t *faces, const int64_t *ring, const int64_t *points,
-           int64_t count, int64_t width, int64_t strides, int64_t *face) {
+           int64_t count, int64_t width, int64_t strides, int64_t *face, int64_t *other, double *weight) {
     for (int64_t i = 0; i < count; i++) {
         const double *x = p + 3 * points[i];
-        for (int64_t step = 0; step < strides; step++) {
+        for (int64_t step = 0; step <= strides; step++) {
             const int64_t current = face[i];
-            int64_t nearest = current;
             const int64_t *origin = faces + 3 * current, *nearby = ring + width * current;
-            double here = INFINITY, low[3], high[3];
-            for (int64_t j = 0; j < width; j++) {
-                if (nearby[j] != current) continue;
-                double q[3], w[3];
-                project(x, p + 3 * origin[0], p + 3 * origin[1], p + 3 * origin[2], q);
-                difference(q, x, w);
-                here = sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
-                break;
-            }
-            double best = here;
+            int missing = 1;
+            for (int64_t j = 0; j < width; j++)
+                missing &= nearby[j] != current;
+            double here[3], dx[3], low[3], high[3];
+            project(x, p + 3 * origin[0], p + 3 * origin[1], p + 3 * origin[2], here);
+            difference(here, x, dx);
+            double distance = missing && step < strides ? INFINITY :
+                sqrt(dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2]);
+            double best = distance, d = dot(dx, dx), limit = fmax(distance + 1e-9, sqrt(d) * (5.0 / 3.0));
+            int64_t nearest = current, second = -1;
+            double side = 0;
             for (int m = 0; m < 3; m++) {
-                low[m] = x[m] - here - 1e-9;
-                high[m] = x[m] + here + 1e-9;
+                low[m] = x[m] - limit;
+                high[m] = x[m] + limit;
             }
             for (int64_t j = 0; j < width; j++) {
                 const int64_t k = nearby[j];
@@ -137,13 +97,28 @@ void glide(const double *p, const int64_t *faces, const int64_t *ring, const int
                 double q[3], w[3];
                 project(x, a, b, c, q);
                 difference(q, x, w);
-                const double d = sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
-                if (d < best) {
-                    best = d;
+                double r = sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+                if (r < best) {
+                    best = r;
                     nearest = k;
                 }
+                double diff = 4 * fabs(dot(w, w) - d), gap[3];
+                difference(here, q, gap);
+                double span = dot(gap, gap);
+                if (span <= diff || span <= DBL_EPSILON * d || 1.0 - diff / span <= side) continue;
+                int common = 0;
+                for (int m = 0; m < 3; m++)
+                    common += (f[m] == origin[0]) | (f[m] == origin[1]) | (f[m] == origin[2]);
+                if (common == 1) {
+                    second = k;
+                    side = 1.0 - diff / span;
+                }
             }
-            if (!(best < here - 1e-9)) break;
+            if (step == strides || !(best < distance - 1e-9)) {
+                other[i] = second;
+                weight[i] = side;
+                break;
+            }
             face[i] = nearest;
         }
     }

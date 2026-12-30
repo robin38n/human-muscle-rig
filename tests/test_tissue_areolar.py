@@ -131,7 +131,7 @@ def test_a_tied_face_and_a_gain_below_a_nanometre_leave_a_pull_where_it_was():
     face, points = np.array([0], np.int64), np.array([3], np.int64)
     for distance, expected in ((0.0, 0), (0.5e-9, 0), (2e-9, 1)):
         P[4, 2] = distance
-        areolar._glide()(P, faces, ring, points, 1, 2, 1, face)
+        areolar._glide()(P, faces, ring, points, 1, 2, 1, face, np.empty_like(face), np.empty(1))
         assert face[0] == expected
 
 
@@ -141,9 +141,10 @@ def test_a_truncated_ring_can_leave_out_the_start_and_break_ties_by_the_ring_ord
     faces = np.array([[0, 1, 2], [4, 1, 2], [4, 1, 2]], np.int64)
     ring = np.array([[2, 1], [1, 0], [2, 0]], np.int64)
     face = np.array([0], np.int64)
-    areolar._glide()(P, faces, ring, np.array([3], np.int64), 1, 2, 1, face)
+    args = P, faces, ring, np.array([3], np.int64), 1, 2, 1, face, np.empty_like(face), np.empty(1)
+    areolar._glide()(*args)
     assert face[0] == 2
-    areolar._glide()(P, faces, ring, np.array([3], np.int64), 1, 2, 1, face)
+    areolar._glide()(*args)
     assert face[0] == 0
 
 
@@ -364,6 +365,7 @@ def test_either_face_of_the_same_nearest_edge_sees_the_fold(native, monkeypatch)
 @pytest.mark.parametrize("native", [False, True])
 def test_the_two_sides_of_a_hollow_can_meet_at_just_one_vertex(native, monkeypatch):
     if not native:
+        monkeypatch.setattr(areolar, "_glide", lambda: None)
         monkeypatch.setattr(areolar, "_corner", lambda: None)
     P = np.array([[0, 0, 0], [8, 0, 0], [8, 0, 8], [0, 8, 8], [0, 8, 0], [3, 3, 1]]) * 0.001
     F = np.array([[0, 1, 2], [0, 3, 4]], np.int64)

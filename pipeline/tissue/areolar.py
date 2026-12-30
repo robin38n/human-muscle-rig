@@ -47,10 +47,16 @@ def _distance(X, faces):
 
 
 def _glide():
+    return _corner()
+
+
+def _corner():
     if native.projector() is None:
         return None
     ids, count = native.WHOLES, native.WHOLE
-    return native.compiled("projection", "glide", native.REALS, ids, ids, ids, count, count, count, ids)
+    return native.compiled(
+        "projection", "glide", native.REALS, ids, ids, ids, count, count, count, ids, ids, native.REALS
+    )
 
 
 def _split():
@@ -58,13 +64,6 @@ def _split():
         return None
     ids, points = native.WHOLES, native.REALS
     return native.compiled("projection", "between", points, *([ids] * 5), native.WHOLE, points)
-
-
-def _corner():
-    if native.projector() is None:
-        return None
-    ids, n, f = native.WHOLES, native.WHOLE, native.REALS
-    return native.compiled("projection", "round_corner", f, ids, ids, ids, ids, n, n, ids, f)
 
 
 def _facing():
@@ -275,26 +274,27 @@ class Areolar:
             weight[at] = share[best]
             other[at] = np.where(weight[at] > 0, nearby[best], -1)
 
-    def _around(self, P, points, face, portions):
+    def _around(self, P, points, face, steps=0, move=None):
         other = np.full(len(face), -1, np.int64)
         weight = np.zeros(len(face))
-        if kernel := _corner():
+        if kernel := move or _corner():
             kernel(
                 np.ascontiguousarray(P, float),
                 self.on.faces,
                 self.ring,
                 np.ascontiguousarray(points, np.int64),
-                np.ascontiguousarray(face, np.int64),
                 len(face),
                 self.ring.shape[1],
+                steps,
+                np.ascontiguousarray(face, np.int64),
                 other,
                 weight,
             )
         else:
             self._corners(P, points, face, other, weight)
-        return np.flatnonzero((other >= 0) & ~portions.any(1)), other, weight
+        return other, weight
 
-    def _between(self, P, points, face):
+    def _between(self, P, points, face, around=None):
         source = np.array(face, np.int64, copy=True, order="C")
         portions = np.zeros((len(face), 3))
         if (split := _split()) is not None:
@@ -318,7 +318,8 @@ class Areolar:
                 portions[again[i], j] = fraction
         i, j = np.nonzero(portions)
         fraction, adjacent = portions[i, j], self.across[source[i], j]
-        more, other, weight = self._around(P, points, face, portions)
+        other, weight = self._around(P, points, face) if around is None else around
+        more = np.flatnonzero((other >= 0) & ~portions.any(1))
         if len(more):
             i = np.concatenate((i, more))
             fraction = np.concatenate((fraction, weight[more]))
@@ -432,6 +433,7 @@ class Areolar:
     def glide(self, P):
         (which, face, force), faces = self.pulls, self.on.faces
         points = self.points[which]
+        around = None
         if (
             P.dtype == np.float64
             and P.shape == (len(self.on.body), 3)
@@ -440,14 +442,14 @@ class Areolar:
             and face.flags.writeable
             and (move := _glide()) is not None
         ):
-            move(np.ascontiguousarray(P), faces, self.ring, points, len(points), self.ring.shape[1], STRIDES, face)
+            around = self._around(P, points, face, STRIDES, move)
         else:
             self._across(P, points, face, faces)
         own = np.repeat(points[:, None], 4, axis=1)
         body = self.on.body[faces[face, 0]]
         least = np.maximum(self.least[which], self.gap[which, body])
         triangles = P[faces[face]]
-        if (over := self._between(P, points, face)) is None:
+        if (over := self._between(P, points, face, around)) is None:
             return Pull(own, triangles, force, least)
         i, extra, share, keep = over
         other, x = P[faces[extra]], P[points[i]]
