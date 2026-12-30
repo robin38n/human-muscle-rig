@@ -1,0 +1,74 @@
+least: 0.3
+give: 0.18
+fastest: 10
+of_a_line: 0.7
+volume: 60
+
+muscles:
+  gluteus_maximus: {fibre: 0.157}
+  adductor_magnus: {fibre: 0.144}
+  gluteus_medius: {fibre: 0.073, best: {}}
+  gluteus_minimus: {fibre: 0.054, best: {}}
+  piriformis: {fibre: 0.026, best: {}}
+  tensor_fasciae_latae: {fibre: 0.095, best: {}}
+  sartorius: {fibre: 0.403, best: {}}
+  gracilis: {fibre: 0.228, best: {}}
+  adductor_longus: {fibre: 0.108, best: {}}
+  adductor_brevis: {fibre: 0.103, best: {}}
+  pectineus: {fibre: 0.103, best: {}}
+  iliacus: {fibre: 0.107, best: {thigh: {flexion: -10}}}
+  psoas_major: {fibre: 0.117, best: {thigh: {flexion: -10}}}
+  rectus_femoris: {fibre: 0.076, best: {shin: {flexion: 15}}}
+  vastus_lateralis: {fibre: 0.099, best: {shin: {flexion: 75}}}
+  vastus_medialis: {fibre: 0.097, best: {shin: {flexion: 75}}}
+  vastus_intermedius: {fibre: 0.099, best: {shin: {flexion: 75}}}
+  biceps_femoris_long: {fibre: 0.098, best: {thigh: {flexion: 70}, shin: {flexion: 10}}}
+  semitendinosus: {fibre: 0.193, best: {thigh: {flexion: 70}, shin: {flexion: 10}}}
+  semimembranosus: {fibre: 0.069, best: {thigh: {flexion: 70}, shin: {flexion: 10}}}
+  biceps_femoris_short: {fibre: 0.11, best: {shin: {flexion: 40}}}
+  gastrocnemius_medial: {fibre: 0.051, best: {}}
+  gastrocnemius_lateral: {fibre: 0.059, best: {}}
+  soleus: {fibre: 0.044, best: {foot: {dorsiflexion: 20}}}
+  tibialis_posterior: {fibre: 0.038, best: {foot: {dorsiflexion: 20}}}
+  flexor_digitorum_longus: {fibre: 0.045, best: {foot: {dorsiflexion: 20}}}
+  flexor_hallucis_longus: {fibre: 0.053, best: {foot: {dorsiflexion: 20}}}
+  fibularis_longus: {fibre: 0.051, best: {foot: {dorsiflexion: 20}}}
+  fibularis_brevis: {fibre: 0.045, best: {foot: {dorsiflexion: 20}}}
+  tibialis_anterior: {fibre: 0.068, best: {foot: {dorsiflexion: -20}}}
+  extensor_digitorum_longus: {fibre: 0.069, best: {foot: {dorsiflexion: -20}}}
+  extensor_hallucis_longus: {fibre: 0.075, best: {foot: {dorsiflexion: -20}}}
+  deltoid_anterior: {fibre: 0.098}
+  deltoid_lateral: {fibre: 0.108}
+  deltoid_posterior: {fibre: 0.137}
+  supraspinatus: {fibre: 0.068}
+  infraspinatus: {fibre: 0.076}
+  teres_minor: {fibre: 0.074}
+  teres_major: {fibre: 0.162}
+  subscapularis: {fibre: 0.087}
+  pectoralis_major_clavicular: {fibre: 0.144}
+  pectoralis_major_sternocostal: {fibre: 0.138}
+  pectoralis_major_abdominal: {fibre: 0.138}
+  latissimus_dorsi: {fibre: 0.254}
+  triceps_long: {fibre: 0.134}
+  triceps_lateral: {fibre: 0.114}
+  triceps_medial: {fibre: 0.114}
+  biceps_brachii_long: {fibre: 0.116}
+  biceps_brachii_short: {fibre: 0.132}
+  brachialis: {fibre: 0.086}
+  brachioradialis: {fibre: 0.173}
+  pronator_teres: {fibre: 0.049}
+  flexor_carpi_radialis: {fibre: 0.063}
+  flexor_carpi_ulnaris: {fibre: 0.051}
+  extensor_carpi_radialis_longus: {fibre: 0.081}
+  extensor_carpi_radialis_brevis: {fibre: 0.059}
+  extensor_carpi_ulnaris: {fibre: 0.062}
+  coracobrachialis: {fibre: 0.093}
+  anconeus: {fibre: 0.027}
+  supinator: {fibre: 0.033}
+  pronator_quadratus: {fibre: 0.028}
+  extensor_digitorum: {fibre: 0.068}
+  flexor_digitorum_superficialis: {fibre: 0.075}
+  flexor_digitorum_profundus: {fibre: 0.079}
+  rectus_abdominis: {fibre: 0.283}
+  quadratus_lumborum: {fibre: 0.07}
+  erector_spinae: {fibre: 0.1}

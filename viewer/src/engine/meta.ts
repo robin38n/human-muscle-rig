@@ -323,9 +323,27 @@ export interface MusclesSpec {
 
 export type WindSpec = { joint: string; radius: number } & ({ side: Vec3 } | { axis: Vec3; rest: number });
 
+export interface Fibre {
+  strength: number;
+  fibre?: number;
+  best?: number;
+  reach?: number;
+}
+
+export interface StretchedTissue {
+  part: string;
+  what: string;
+  most: number;
+  rest: number;
+  pulls: { torque: number; by: Record<string, number> }[];
+}
+
 export interface WorkSpec {
   weight: number;
-  strength: number;
+  fibres: Fibre[];
+  least: number;
+  fastest: number;
+  tissue: StretchedTissue[];
   volumes: number[];
   slack: number;
   touch: number;

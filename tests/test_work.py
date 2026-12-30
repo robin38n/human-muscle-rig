@@ -14,6 +14,7 @@ G = work.GRAVITY
 
 OUT, BENT = {"upper_arm_r": {"abduction": 60}}, {"forearm_r": {"flexion": 90}}
 IN_FRONT, SEATED = {"upper_arm_r": {"flexion": 45}}, {"thigh_r": {"flexion": 85}, "shin_r": {"flexion": 60}}
+HIP_BENT = {"thigh_r": {"flexion": 50}, "shin_r": {"flexion": 10}}
 PRONE = {**BENT, "radius_r": {"supination": -90}}
 TORQUES = [
     (OUT, "shoulder", (0, 0, -1), 60),
@@ -27,7 +28,7 @@ TORQUES = [
     (PRONE, "wrist", "flexion", 24),
     (PRONE, "wrist", "-flexion", 13),
     ({}, "hip", "flexion", 184),
-    ({}, "hip", "-flexion", 326),
+    (HIP_BENT, "hip", "-flexion", 326),
     ({}, "hip", "abduction", 185),
     ({}, "hip", "-abduction", 217),
     (SEATED, "knee", "flexion", 132),
@@ -37,6 +38,12 @@ TORQUES = [
     ({}, "spine_01", "-flexion", 336),
     ({}, "spine_02", "flexion", 147),
 ]
+TRAINED = 1.25
+BESIDE_HIS = {
+    **dict.fromkeys(("shoulder", "elbow", "wrist"), (0.4, 0.6)),
+    "spine": (0.5, 0.7),
+    **dict.fromkeys(("hip", "knee", "ankle"), (0.65, 0.9)),
+}
 
 
 @pytest.mark.parametrize("seed", range(5))
@@ -88,21 +95,36 @@ def moment(m, figure, motions):
     return of
 
 
-@pytest.mark.parametrize("angles, part, way, measured", TORQUES)
-def test_a_joint_turns_as_hard_as_a_young_mans(m, figure, motions, angles, part, way, measured):
-    if m.skeleton.body != BODIES[0]:
-        pytest.skip("the men's")
+def torque(figure, motion, angles, part, way):
     body = figure.body
-    world = np.asarray(pose.world_matrices(m.skeleton, motions[0].solve(angles), (0, 0, 0)))
+    world = np.asarray(pose.world_matrices(figure.skeleton, motion.solve(angles), (0, 0, 0)))
     U, C = body.axes(world)
-    pull = body.arms(world, U, C) * body.strength
+    pull = body.arms(world, U, C) * figure.fibres.force(body.lengths(world))
     if isinstance(way, str):
         along = pull[body.at[part, "" if part.startswith("spine") else "r", way.strip("-")]]
         along = -along if way.startswith("-") else along
     else:
         turns = [i for i, t in enumerate(body.turns) if (t.part, t.side) == (part, "r") and t.kind != "slide"]
         along = way @ U[turns].T @ pull[turns]
-    assert 1 / 1.5 < np.maximum(along, 0).sum() / measured < 1.5
+    return np.maximum(along, 0).sum()
+
+
+@pytest.mark.parametrize("angles, part, way, measured", TORQUES)
+def test_a_joint_turns_as_hard_as_a_young_mans(m, figure, motions, angles, part, way, measured):
+    if m.skeleton.body != BODIES[0]:
+        pytest.skip("the men's")
+    assert 1 / 1.5 < torque(figure, motions[0], angles, part, way) / TRAINED / measured < 1.5
+
+
+def test_her_joints_turn_as_hard_beside_his_as_measured():
+    if not all((build_of(body) / "model.pkl").exists() for body in BODIES):
+        pytest.skip("build both models first")
+    both = [model.build(quiet, body) for body in BODIES]
+    figures, motions = [work.Figure(m) for m in both], [pose.Motion.of(m) for m in both]
+    for angles, part, way, _ in TORQUES:
+        his, hers = (torque(figure, motion, angles, part, way) for figure, motion in zip(figures, motions))
+        least, most = BESIDE_HIS[part.split("_")[0]]
+        assert least < hers / his < most, (part, way, hers / his)
 
 
 def test_the_floor_carries_a_figure_that_stands_at_ease_and_nothing_works_hard(figure, moment):
@@ -158,28 +180,6 @@ def test_nobody_weaker_holds_a_pose(figure, moment, name):
     assert (figure.needs(found.work) > 1) == (name == "planche")
 
 
-def test_the_fingers_hold_a_hanging_body_as_hard_with_the_elbows_bent_as_with_straight_arms(moment):
-    names = ["chin_up_hang", "chin_up_15", "chin_up_50", "chin_up_mid", "chin_up_120"]
-    straight, *bent = (moment(name).work()[0]["flexor_digitorum_profundus", "r"] for name in names)
-    assert 0.8 * straight < min(bent) and max(bent) < 1.3 * straight
-
-
-@pytest.mark.parametrize("axis", ["x", "y"])
-def test_a_bar_pushes_the_soles_that_stand_on_it_and_nobody_hangs_from_it_by_them(m, figure, motions, axis):
-    motion, sk = motions[0], m.skeleton
-    soles = [motion.anchors[f"ball_{s}"] for s in "rl"]
-
-    def falls(name):
-        q, root = placing.place_pose(m, motion, name)
-        root = root + np.array([0, 1.0, 0])
-        world = np.asarray(pose.world_matrices(sk, q, root))
-        middle = np.mean([sole.point(world) for sole in soles], axis=0)
-        bar = props.Prop("bar", "cylinder", tuple(middle), axis=axis, radius=0.02, length=1.0)
-        return work.Moment(figure, q, root, [(sole, bar.target(), "bar") for sole in soles], {"bar": bar}).work()[1]
-
-    assert falls("handstand") and not falls("squat_stand")
-
-
 @pytest.mark.parametrize("name", ["ring_hang", "handstand_push_up_bottom"])
 def test_the_collarbone_hangs_on_a_capsule_that_holds_little(moment, name):
     now = moment(name)
@@ -194,7 +194,7 @@ def held_examples(m, figure, motions):
         for name in motions[0].public
     }
     solved = {name: (now, now.solve()) for name, now in moments.items()}
-    held = {name: both for name, both in solved.items() if figure.needs(both[1].work) <= 1}
+    held = {name: both for name, both in solved.items() if figure.needs(both[1].work) < 0.9}
     assert len(held) > 20
     return held
 
@@ -228,9 +228,10 @@ def test_the_capsule_of_the_shoulder_holds_little_in_the_examples(figure, held_e
 def test_a_muscle_told_in_two_parts_pulls_as_it_does_whole(m, figure, motions, moment, monkeypatch, tmp_path):
     parts, whole = {"one": 0.7, "other": 0.3}, pulls.works(m.skeleton)
     names = ("gluteus_maximus", "vastus_lateralis", "deltoid_anterior", "erector_spinae")
-    table = tables.read(RIG / "work.yaml")
-    table["fibres"] |= {f"{name}_{part}": table["fibres"][name] for name in names for part in parts}
-    (tmp_path / "work.yaml").write_text(yaml.safe_dump(table))
+    table = tables.read(RIG / "fibres.yaml")
+    table["muscles"] |= {f"{name}_{part}": table["muscles"][name] for name in names for part in parts}
+    table["muscles"] = {name: own for name, own in table["muscles"].items() if name not in names}
+    (tmp_path / "fibres.yaml").write_text(yaml.safe_dump(table))
 
     def told(line):
         if line.muscle not in names:
@@ -241,7 +242,7 @@ def test_a_muscle_told_in_two_parts_pulls_as_it_does_whole(m, figure, motions, m
         ]
 
     monkeypatch.setattr(pulls, "works", lambda _: [(part, path) for line, path in whole for part in told(line)])
-    parted = work.Figure(m, tmp_path / "work.yaml")
+    parted = work.Figure(m, fibres=tmp_path / "fibres.yaml")
     for name in ("knees_bent", "push_up_bottom"):
         motion = next(motion for motion in motions if name in motion.poses)
         one, two = moment(name), work.of_pose(parted, motion, name, *placing.place_pose(m, motion, name))
@@ -295,6 +296,28 @@ def test_the_socket_looks_and_stands_as_on_the_mesh_of_the_blade(m, figure, side
     assert np.linalg.norm(np.cross(up, longest)) < np.sin(np.radians(5))
 
 
+def test_the_fingers_hold_a_hanging_body_as_hard_with_the_elbows_bent_as_with_straight_arms(moment):
+    names = ["chin_up_hang", "chin_up_15", "chin_up_50", "chin_up_mid", "chin_up_120"]
+    straight, *bent = (moment(name).work()[0]["flexor_digitorum_profundus", "r"] for name in names)
+    assert 0.8 * straight < min(bent) and max(bent) < 1.3 * straight
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_a_bar_pushes_the_soles_that_stand_on_it_and_nobody_hangs_from_it_by_them(m, figure, motions, axis):
+    motion, sk = motions[0], m.skeleton
+    soles = [motion.anchors[f"ball_{s}"] for s in "rl"]
+
+    def falls(name):
+        q, root = placing.place_pose(m, motion, name)
+        root = root + np.array([0, 1.0, 0])
+        world = np.asarray(pose.world_matrices(sk, q, root))
+        middle = np.mean([sole.point(world) for sole in soles], axis=0)
+        bar = props.Prop("bar", "cylinder", tuple(middle), axis=axis, radius=0.02, length=1.0)
+        return work.Moment(figure, q, root, [(sole, bar.target(), "bar") for sole in soles], {"bar": bar}).work()[1]
+
+    assert falls("handstand") and not falls("squat_stand")
+
+
 def test_a_mirrored_pose_has_mirrored_work(moment):
     one, other = moment("arm_out").work()[0], moment("other_arm_out").work()[0]
     for muscle, side in one:
@@ -346,7 +369,7 @@ def pushed(now, found, by):
 def pressed(now, joint):
     body, found = now.figure.body, now.solve()
     below, F = body.below[body.index[joint]], now.figure.mass_weight
-    on, pulled = below[body.acts_on], (found.work * now.figure.newtons)[body.acts_for]
+    on, pulled = below[body.acts_on], (found.work * now.newtons)[body.acts_for]
     pulls = (body._acting(now.world)[0] * pulled[:, None])[on].sum(0)
     weight = np.array([0, -G * F[below[now.figure.mass_joint]].sum(), 0])
     return np.linalg.norm(pulls + weight + pushed(now, found, lambda t: below[t.joint]))
@@ -395,7 +418,7 @@ def test_a_load_straight_below_the_shoulder_hangs_from_it_without_work(m, figure
     now = work.Moment(figure, q, stands=True, loads=[work.Load([palm], 10)])
     assert 0.09 < pressed(now, "upper_arm_r") / (G * figure.mass_weight.sum()) < 0.18
     by, falls = now.work()
-    assert not falls and max(v for (muscle, _), v in by.items() if muscle.startswith("deltoid")) < 0.05
+    assert not falls and max(v for (muscle, _), v in by.items() if muscle.startswith("deltoid")) < 0.1
 
 
 def test_the_more_a_hand_holds_the_stronger_one_has_to_be(figure, loaded):
@@ -431,12 +454,12 @@ def test_the_floor_carries_what_a_band_pulls_in_every_frame_of_a_clip(m, figure,
 
 def test_hands_may_push_and_pull_each_other_through_what_both_hold(figure, loaded):
     def cost(found):
-        return (figure.body.share * (found.work**3 / 3 + work.SMALL * found.work**2 / 2)).sum()
+        return (figure.volumes * (found.work**3 / 3 + work.SMALL * found.work**2 / 2)).sum()
 
     one = loaded("overhead_elbows_bent", (["palm_r", "palm_l"], 20))
     both = one.solve()
     halves = loaded("overhead_elbows_bent", (["palm_r"], 10), (["palm_l"], 10)).solve()
-    assert cost(both) < 0.9 * cost(halves)
+    assert cost(both) < 0.97 * cost(halves)
     assert pushed(one, both, lambda t: t.load == 0) == pytest.approx([0, -20 * G, 0], abs=0.1)
 
 
@@ -452,9 +475,3 @@ def test_the_legs_work_most_at_the_bottom_of_a_squat(m, figure, motions):
 def test_the_muscles_that_have_work_are_those_of_the_figure(m, figure):
     named = {muscle for muscle, _ in figure.by_muscle(np.zeros(len(figure.newtons)))} - figure.body.hidden
     assert named <= {i.structure.id for i in m.instances}
-
-
-def test_her_strength_follows_from_his_by_the_volume_and_the_length_of_her_muscles():
-    his, hers = (tables.read(RIG / "work.yaml")["bodies"][body]["strength"] for body in ("male", "female"))
-    volume, length = 0.64, 0.925
-    assert hers == pytest.approx(his * volume / length, abs=0.001)

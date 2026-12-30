@@ -6,8 +6,10 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d
 
 from . import anchors, balance, bodies, masses, placing, pose, props, tables
+from .fibres import Fibres, paces
 from .paths import RIG
 from .pulls import MIRROR, SIDES, Pulls, moved, unit
+from .tissue import Tissue, twist
 
 GRAVITY = 9.81
 UP = np.array([0, 1.0, 0])
@@ -48,24 +50,8 @@ def rim(points, normal, ways=6):
     return sorted({int(np.argmax(off @ (np.cos(a) * one + np.sin(a) * other))) for a in turns})
 
 
-def twist(q, axis):
-    axis = unit(np.asarray(axis, float))
-    return float(np.degrees(2 * np.arctan2(q[:3] @ axis, q[3]) + np.pi) % 360 - 180)
-
-
 def stopped(stop, angle):
     return np.clip((stop["free"] - angle) / (stop["free"] - stop["held"]), 0, 1)
-
-
-def volumes(body, table):
-    sk, fibres = body.skeleton, table["fibres"]
-    size = 1.0 if sk.body == bodies.BODIES[0] else bodies.load(sk.body)["stature"]
-    at_rest = np.asarray(pose.world_matrices(sk, np.tile(pose.IDENTITY, (len(sk.names), 1)), np.zeros(3)))
-    long = [
-        fibres[muscle] * size if muscle in fibres else table["of_a_line"] * length
-        for muscle, length in zip(body.strand_muscle, body.lengths(at_rest), strict=True)
-    ]
-    return body.strength * long / table["volume"]
 
 
 def socket(table):
@@ -81,7 +67,7 @@ def socket(table):
 
 
 class Figure:
-    def __init__(self, model, path=RIG / "work.yaml"):
+    def __init__(self, model, path=RIG / "work.yaml", fibres=RIG / "fibres.yaml"):
         body = self.body = Pulls(model)
         sk = self.skeleton = body.skeleton
         table = self.table = tables.read(path)
@@ -91,8 +77,10 @@ class Figure:
         self.slips = {s: [self.at["shoulder", s, f"slide {a}"] for a in "xyz"] for s in SIDES}
         self.socket = socket(table)
         self.sigma = np.array([t.reserve for t in self.turns])
-        self.newtons = body.strength * own["strength"]
-        self.volumes = volumes(body, table)
+        self.fibres = Fibres(body, own["strength"], fibres)
+        self.newtons = self.fibres.newtons
+        self.tissue = Tissue(body)
+        self.volumes = self.fibres.volumes
         self.of = {(m, s): (body.strand_muscle == m) & (body.strand_side == s) for m in body.muscles for s in SIDES}
         mass = self.mass = masses.segments(sk)
         self.mass_joint = np.concatenate([mass.joint, mass.joint])
@@ -340,8 +328,8 @@ def share_load(A, b, w, up, sigma, power, x0=None, iters=60):
 
 
 class Moment:
-    def __init__(self, figure, q, root=(0.0, 0.0, 0.0), held=(), setup=None, stands=False, loads=()):
-        self.figure, body = figure, figure.body
+    def __init__(self, figure, q, root=(0.0, 0.0, 0.0), held=(), setup=None, stands=False, loads=(), pace=None):
+        self.figure, self.pace, body = figure, pace, figure.body
         self.q, self.loads = np.asarray(q), loads
         world = self.world = np.asarray(pose.world_matrices(figure.skeleton, self.q, root))
         self.U, self.C = body.axes(world)
@@ -350,8 +338,12 @@ class Moment:
         self.points, self.middles = np.split(figure.masses(world, loads), [len(figure.mass_joint)])
 
     @cached_property
+    def newtons(self):
+        return self.figure.fibres.force(self.figure.body.lengths(self.world), self.pace)
+
+    @cached_property
     def pull(self):
-        return self.figure.body.arms(self.world, self.U, self.C) * self.figure.newtons
+        return self.figure.body.arms(self.world, self.U, self.C) * self.newtons
 
     @cached_property
     def ground(self):
@@ -359,7 +351,10 @@ class Moment:
 
     @cached_property
     def supports(self):
-        return self.figure.supports(self.q, self.world, self.U, self.C)
+        figure, cost = self.figure, self.figure.table["costs"]["bone"]
+        carried = np.diag(figure.tissue.torques(self.q))
+        tissue = [Support("tissue", "", column, cost, 1.0) for column in carried if column.any()]
+        return figure.supports(self.q, self.world, self.U, self.C) + tissue
 
     def solve(self, acceleration=None):
         figure, turns, lines = self.figure, self.figure.turns, len(self.figure.newtons)
@@ -378,8 +373,8 @@ class Moment:
         w = np.concatenate([figure.volumes, [p.cost for p in pushed]])
         up = np.concatenate([np.full(lines, ENDLESS), [p.most for p in pushed]])
         power = np.concatenate([np.full(lines, 3), np.full(len(w) - lines, 2)])
-        apart = ((0, 6 * len(hung)), (0, 0))
         columns = np.array([s.column for s in self.supports]).T
+        apart = ((0, 6 * len(hung)), (0, 0))
         Z = np.hstack([np.pad(self.pull, apart), self.ground, np.pad(columns, apart)])
         x, _, lam = share_load(Z, asked, w, up, sigma, power)
         pushes = np.zeros((len(self.touches), 3))
@@ -418,8 +413,12 @@ def describe(figure):
     for joint, offset in zip(figure.skin_joint, figure.skin_offset, strict=True):
         touching.setdefault(sk.names[joint], []).append(pose.rounded(offset))
     return {
-        **table["bodies"][sk.body],
-        **{key: value for key, value in table.items() if key not in ("bodies", "fibres", "of_a_line", "volume")},
+        "weight": table["bodies"][sk.body]["weight"],
+        "fibres": figure.fibres.describe(),
+        "least": figure.fibres.least,
+        "fastest": figure.fibres.fastest,
+        "tissue": figure.tissue.moments,
+        **{key: value for key, value in table.items() if key != "bodies"},
         "volumes": pose.rounded(figure.volumes[figure.body.strand_side == "r"]),
         "ribs": [pose.rounded(place) for place in figure.ribs],
         "skin": touching,
@@ -487,11 +486,13 @@ def of_clip(figure, motion, clip, frames=None, loads=lambda frame, world: ()):
     carried = [loads(frame, world) for frame, world in enumerate(worlds)]
     points = np.array([figure.masses(world, own) for world, own in zip(worlds, carried, strict=True)])
     speeding = acceleration(points, clip["loop"])
+    pace = paces(figure.body.lengths(worlds), clip["loop"])
     if frames is None:
         count = max(2, int(round((len(q) - 1) / pose.FPS * RATE)) + 1)
         frames = np.unique(np.round(np.linspace(0, len(q) - 1, count)).astype(int))
 
     def moment(f):
-        return None if held[f].flying else Moment(figure, q[f], root[f], held[f].targets, on, loads=carried[f])
+        given = {"loads": carried[f], "pace": pace[f]}
+        return None if held[f].flying else Moment(figure, q[f], root[f], held[f].targets, on, **given)
 
     return [(f / pose.FPS, moment(f), speeding[f]) for f in frames]
