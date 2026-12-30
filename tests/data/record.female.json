@@ -1,4 +1,340 @@
 {
+ "cost": {
+  "artifacts": {
+   "instructions": 88600000000.0,
+   "reads": [
+    "catalog/structures.yaml"
+   ],
+   "units": 0
+  },
+  "build": {
+   "instructions": 76200000000.0,
+   "reads": [
+    "catalog/groups.yaml",
+    "catalog/patches.yaml",
+    "catalog/structures.yaml",
+    "rig/anchors.yaml",
+    "rig/balance.yaml",
+    "rig/bodies/female.yaml",
+    "rig/effort.yaml",
+    "rig/finishes.yaml",
+    "rig/limits.yaml",
+    "rig/motion/clips.yaml",
+    "rig/motion/clips_bar.yaml",
+    "rig/motion/clips_floor.yaml",
+    "rig/motion/jumping_jack.yaml",
+    "rig/motion/pike.yaml",
+    "rig/motion/poses.yaml",
+    "rig/motion/poses_bar.yaml",
+    "rig/motion/poses_contacts.yaml",
+    "rig/motion/poses_floor.yaml",
+    "rig/motion/poses_overhead.yaml",
+    "rig/motion/poses_rings.yaml",
+    "rig/motion/setups.yaml",
+    "rig/motion/squat.yaml",
+    "rig/muscles.yaml",
+    "rig/shots.yaml",
+    "rig/usage.yaml",
+    "rig/work.yaml",
+    "schema/metadata.schema.json",
+    "schema/motion.schema.json"
+   ],
+   "units": 0
+  },
+  "carry-examples": {
+   "instructions": 407000000000.0,
+   "reads": [
+    "rig/anchors.yaml",
+    "rig/balance.yaml",
+    "rig/bodies/female.yaml",
+    "rig/limits.yaml"
+   ],
+   "units": 30
+  },
+  "checks/anchors_and_props": {
+   "instructions": 29300000000.0,
+   "reads": [],
+   "units": 0
+  },
+  "checks/blender_import_skinning": {
+   "instructions": 27600000000.0,
+   "reads": [],
+   "units": 0
+  },
+  "checks/broad_muscles_lie_close": {
+   "instructions": 36500000000.0,
+   "reads": [
+    "rig/anchors.yaml",
+    "rig/bodies/female.yaml"
+   ],
+   "units": 0
+  },
+  "checks/cells_and_patches_seen": {
+   "instructions": 43100000000.0,
+   "reads": [
+    "catalog/patches.yaml",
+    "catalog/structures.yaml",
+    "rig/anchors.yaml",
+    "rig/bodies/female.yaml",
+    "rig/limits.yaml"
+   ],
+   "units": 0
+  },
+  "checks/colours_read_clean": {
+   "instructions": 23200000000.0,
+   "reads": [
+    "catalog/groups.yaml",
+    "catalog/patches.yaml",
+    "catalog/structures.yaml",
+    "rig/anchors.yaml",
+    "rig/balance.yaml",
+    "rig/bodies/female.yaml",
+    "rig/limits.yaml",
+    "rig/usage.yaml"
+   ],
+   "units": 0
+  },
+  "checks/covered_muscle_parts_stay_covered": {
+   "instructions": 20800000000.0,
+   "reads": [
+    "rig/anchors.yaml",
+    "rig/bodies/female.yaml"
+   ],
+   "units": 0
+  },
+  "checks/deformation": {
+   "instructions": 16400000000.0,
+   "reads": [
+    "rig/anchors.yaml",
+    "rig/bodies/female.yaml"
+   ],
+   "units": 0
+  },
+  "checks/files_beside_the_figure": {
+   "instructions": 18400000000.0,
+   "reads": [],
+   "units": 0
+  },
+  "checks/limbs_out_of_the_trunk": {
+   "instructions": 97800000000.0,
+   "reads": [
+    "rig/anchors.yaml",
+    "rig/bodies/female.yaml"
+   ],
+   "units": 0
+  },
+  "checks/limits_hold": {
+   "instructions": 37800000000.0,
+   "reads": [
+    "rig/anchors.yaml",
+    "rig/bodies/female.yaml",
+    "rig/limits.yaml"
+   ],
+   "units": 0
+  },
+  "checks/muscles_of_raised_arms": {
+   "instructions": 12800000000.0,
+   "reads": [],
+   "units": 0
+  },
+  "checks/muscles_pull_their_way": {
+   "instructions": 44200000000.0,
+   "reads": [
+    "rig/anchors.yaml",
+    "rig/bodies/female.yaml",
+    "rig/limits.yaml",
+    "rig/muscles.yaml"
+   ],
+   "units": 0
+  },
+  "checks/roles_visible": {
+   "instructions": 14500000000.0,
+   "reads": [
+    "rig/anchors.yaml",
+    "rig/bodies/female.yaml"
+   ],
+   "units": 0
+  },
+  "checks/structures_stay_apart": {
+   "instructions": 21000000000.0,
+   "reads": [
+    "rig/anchors.yaml",
+    "rig/bodies/female.yaml"
+   ],
+   "units": 0
+  },
+  "clips": {
+   "instructions": 72200000000.0,
+   "reads": [
+    "rig/anchors.yaml",
+    "rig/balance.yaml",
+    "rig/bodies/female.yaml",
+    "rig/limits.yaml"
+   ],
+   "units": 0
+  },
+  "exterior": {
+   "instructions": 37500000000.0,
+   "reads": [],
+   "units": 0
+  },
+  "field": {
+   "instructions": 117000000000.0,
+   "reads": [],
+   "units": 0
+  },
+  "frame": {
+   "instructions": 10400000000.0,
+   "reads": [
+    "catalog/structures.yaml",
+    "rig/bodies/female.yaml",
+    "rig/joints.yaml"
+   ],
+   "units": 0
+  },
+  "geometry": {
+   "instructions": 278000000000.0,
+   "reads": [
+    "catalog/structures.yaml",
+    "rig/bodies/female.yaml"
+   ],
+   "units": 0
+  },
+  "head": {
+   "instructions": 26900000000.0,
+   "reads": [
+    "catalog/structures.yaml"
+   ],
+   "units": 0
+  },
+  "laid/deltoid": {
+   "instructions": 52700000000.0,
+   "reads": [],
+   "units": 192225
+  },
+  "laid/infraspinatus": {
+   "instructions": 15100000000.0,
+   "reads": [],
+   "units": 61215
+  },
+  "laid/latissimus_dorsi": {
+   "instructions": 191000000000.0,
+   "reads": [],
+   "units": 500320
+  },
+  "laid/pectoralis_major": {
+   "instructions": 84300000000.0,
+   "reads": [],
+   "units": 239030
+  },
+  "laid/rhomboids": {
+   "instructions": 20200000000.0,
+   "reads": [],
+   "units": 50085
+  },
+  "laid/serratus_anterior": {
+   "instructions": 46600000000.0,
+   "reads": [],
+   "units": 168805
+  },
+  "laid/teres_major": {
+   "instructions": 18100000000.0,
+   "reads": [],
+   "units": 35400
+  },
+  "laid/teres_minor": {
+   "instructions": 11300000000.0,
+   "reads": [],
+   "units": 25440
+  },
+  "laid/trapezius": {
+   "instructions": 155000000000.0,
+   "reads": [],
+   "units": 531300
+  },
+  "lite": {
+   "instructions": 30100000000.0,
+   "reads": [
+    "catalog/structures.yaml",
+    "rig/bodies/female.yaml",
+    "rig/joints.yaml"
+   ],
+   "units": 0
+  },
+  "model": {
+   "instructions": 65600000000.0,
+   "reads": [
+    "catalog/structures.yaml",
+    "rig/bodies/female.yaml",
+    "rig/joints.yaml"
+   ],
+   "units": 0
+  },
+  "patched": {
+   "instructions": 40500000000.0,
+   "reads": [
+    "catalog/patches.yaml",
+    "catalog/structures.yaml"
+   ],
+   "units": 0
+  },
+  "ports": {
+   "instructions": 29300000000.0,
+   "reads": [
+    "catalog/structures.yaml",
+    "rig/anchors.yaml",
+    "rig/balance.yaml",
+    "rig/bodies/female.yaml",
+    "rig/limits.yaml",
+    "schema/motion.schema.json"
+   ],
+   "units": 0
+  },
+  "render": {
+   "instructions": 18900000000.0,
+   "reads": [
+    "catalog/groups.yaml",
+    "catalog/patches.yaml",
+    "catalog/structures.yaml",
+    "rig/anchors.yaml",
+    "rig/bodies/female.yaml",
+    "rig/finishes.yaml",
+    "rig/limits.yaml",
+    "rig/muscles.yaml",
+    "rig/shots.yaml",
+    "rig/usage.yaml"
+   ],
+   "units": 0
+  },
+  "renders": {
+   "instructions": 229000000000.0,
+   "reads": [
+    "catalog/structures.yaml",
+    "rig/finishes.yaml",
+    "rig/limits.yaml"
+   ],
+   "units": 71
+  },
+  "see-through": {
+   "instructions": 238000000000.0,
+   "reads": [],
+   "units": 1145
+  },
+  "shade": {
+   "instructions": 56200000000.0,
+   "reads": [
+    "catalog/structures.yaml"
+   ],
+   "units": 0
+  },
+  "surface": {
+   "instructions": 236000000000.0,
+   "reads": [
+    "catalog/structures.yaml"
+   ],
+   "units": 0
+  }
+ },
  "examples": {
   "clip chin_up": {
    "balance_held": -0.05441,
@@ -1477,5 +1813,10 @@
    "volume_high": 1.320699,
    "volume_low": 0.636251
   }
+ },
+ "tools": {
+  "compiler": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
+  "packages": "6e1b3ba4149c978a",
+  "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O"
  }
 }
