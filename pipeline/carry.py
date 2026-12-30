@@ -46,7 +46,8 @@ NOWHERE = -1
 TURNED = 5.0
 STEPS = 4
 JUMP = 0.02
-QUICK = ("range of motion", "limbs out of the trunk", "anchors and props", "grip on a bar", "stance", "balance")
+EVERY_FRAME = ("range of motion", "anchors and props", "grip on a bar", "stance", "balance")
+SOME_FRAMES = ("limbs out of the trunk",)
 AXES = ("flexion", "side_bend", "rotation")
 ARM = ("upper_arm", "forearm", "radius", "hand")
 LIMB = {
@@ -529,11 +530,14 @@ def _problems(her, poses, played):
             far, frame, joint = _jump(her.sk, clip)
             if far > JUMP:
                 out.append(f"steps: {clip['name']} frame {frame}: {joint} jumps by {far * 1000:.0f} mm")
-            clips.append(_thinned(clip, her.motion.clips[clip["name"]]))
+            clips.append(clip)
     except ValueError as problem:
         return [f"placement: {problem}"]
-    results, _ = check_run.run(check_run.Placed(her.m, her.light, her.motion, placed, clips), QUICK, _quiet)
-    return out + [f"{r['name']}: {r['detail'].split('; ')[0]}" for r in results if not r["ok"]]
+    thinned = [_thinned(clip, her.motion.clips[clip["name"]]) for clip in clips]
+    for checks, shown in ((EVERY_FRAME, clips), (SOME_FRAMES, thinned)):
+        results, _ = check_run.run(check_run.Placed(her.m, her.light, her.motion, placed, shown), checks, _quiet)
+        out += [f"{r['name']}: {r['detail'].split('; ')[0]}" for r in results if not r["ok"]]
+    return out
 
 
 def _fails(her, poses, played):
