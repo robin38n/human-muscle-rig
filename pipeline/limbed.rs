@@ -1,5 +1,5 @@
 use crate::between::{Between, corners, mean};
-use crate::lanes::Singles;
+use crate::lanes::{Any, Singles};
 use crate::surface::{Boxes, Place, Posed, Reach, Rest, Surface, apart, crossed, dot, split};
 use std::array::from_fn;
 use std::ops::Range;
@@ -107,13 +107,14 @@ pub struct Limbs {
 pub struct Space {
     boxes: Vec<Boxes>,
     groups: Vec<Reach>,
+    fours: Vec<Boxes>,
     slack: Vec<[[f32; FOUR]; 2]>,
     loosest: Vec<[f32; 2]>,
     known: Vec<bool>,
     limbs: Vec<Reach>,
     near: Vec<usize>,
     close: Vec<Boxes>,
-    asked: Vec<usize>,
+    met: Vec<(usize, Any)>,
     at: Vec<[[f32; FOUR]; 3]>,
     placed: Vec<bool>,
     last: Vec<u32>,
@@ -220,9 +221,10 @@ impl Limbs {
         let Space {
             boxes,
             groups,
+            fours,
             limbs,
             near,
-            asked,
+            met,
             at,
             placed,
             last,
@@ -248,6 +250,14 @@ impl Limbs {
             boxes.extend(reaches.as_chunks::<FOUR>().0.iter().map(Boxes::of));
             groups.push(reaches.into_iter().fold(Reach::nothing(), Reach::and));
         }
+        let together =
+            |some: &[usize]| Boxes::of(&from_fn(|n| some.get(n).map_or(Reach::nothing(), |group| groups[*group])));
+        fours.clear();
+        fours.extend(
+            (0..groups.len())
+                .step_by(FOUR)
+                .map(|n| together(&from_fn::<_, FOUR, _>(|k| n + k)[..FOUR.min(groups.len() - n)])),
+        );
         limbs.clear();
         limbs.extend(self.limbs.iter().map(|limb| posed.reach(limb.cluster as usize)));
         let around = |some: &[Reach]| some.iter().copied().fold(Reach::nothing(), Reach::and);
@@ -259,12 +269,12 @@ impl Limbs {
         for (own, limbs) in self.limbs.chunks(GROUP).zip(limbs.chunks(GROUP)) {
             let all = around(limbs);
             near.clear();
-            near.extend((0..groups.len()).filter(|group| groups[*group].off(all) <= reach));
+            let spread = all.spread();
+            for (n, four) in fours.iter().enumerate() {
+                near.extend(four.off(&spread).below(Singles::all(reach)).which().map(|lane| n * FOUR + lane));
+            }
             close.clear();
-            close.extend(
-                near.chunks(FOUR)
-                    .map(|four| Boxes::of(&from_fn(|n| four.get(n).map_or(Reach::nothing(), |group| groups[*group])))),
-            );
+            close.extend(near.chunks(FOUR).map(together));
             for (limb, around) in own.iter().zip(limbs) {
                 let spread = around.spread();
                 if !close.iter().any(|four| four.off(&spread).below(Singles::all(reach)).any()) {
@@ -282,7 +292,7 @@ impl Limbs {
                     (*last, before, limit) = (nearest.0, nearest.0, nearest.1.max(limit));
                 }
                 let limit = limit.min(most) as f32 * (1.0 + MARGIN) + MARGIN;
-                asked.clear();
+                met.clear();
                 doubted.clear();
                 let far = 1.5 * limit.sqrt();
                 let own = self.points[limb.points.clone()].iter().map(|[_, slot, _]| posed.at[*slot as usize]);
@@ -320,19 +330,20 @@ impl Limbs {
                         });
                     }
                     let [still, more] = loosest[group];
-                    if more.mul_add(far, still) < clear {
-                        continue;
+                    let maybe = more.mul_add(far, still) >= clear;
+                    for four in first..first + GROUP / FOUR {
+                        let own = boxes[four].off(&spread).below(under);
+                        if own.any() {
+                            met.push((four, own));
+                            if maybe && own.and(slacker(&slack[four], far).at_least(Singles::all(clear))).any() {
+                                doubted.push((four, joint));
+                            }
+                        }
                     }
-                    doubted.extend((first..first + GROUP / FOUR).map(|four| (four, joint)).filter(|(four, _)| {
-                        let doubtful = slacker(&slack[*four], far).at_least(Singles::all(clear));
-                        boxes[*four].off(&spread).below(under).and(doubtful).any()
-                    }));
                 }
                 if doubted.is_empty() {
                     continue;
                 }
-                let blocks = groups_near.iter().flat_map(|group| (group * GROUP / FOUR..).take(GROUP / FOUR));
-                asked.extend(blocks.filter(|four| boxes[*four].off(&spread).below(under).any()));
                 for ((point, last), off) in limb.points.clone().zip(&mut last[limb.points.clone()]).zip(offs.iter()) {
                     let [n, slot, part] = self.points[point];
                     let (place, least) = (posed.at[slot as usize], off.min(most));
@@ -348,7 +359,7 @@ impl Limbs {
                         continue;
                     }
                     let mut nearest = (*last, *off);
-                    self.search(posed, slot, &mut nearest, asked, boxes, at, placed);
+                    self.search(posed, slot, &mut nearest, met, boxes, at, placed);
                     *last = nearest.0;
                     if nearest.1 >= most {
                         continue;
@@ -387,34 +398,45 @@ impl Limbs {
         posed: &mut Posed,
         from: u32,
         nearest: &mut Nearest,
-        asked: &[usize],
+        met: &[(usize, Any)],
         boxes: &[Boxes],
         at: &mut [[[f32; FOUR]; 3]],
         placed: &mut [bool],
     ) {
+        let point = posed.at[from as usize].map(|k| Singles::all(k as f32));
         let here = Reach::at(&posed.at[from as usize]).spread();
         let first = self.of_slot[nearest.0 as usize][1] as usize;
-        self.scan(posed, from, nearest, at, first);
-        for four in asked {
+        self.scan(posed, (from, &point), nearest, at, first);
+        for (four, _) in met {
             let offs = boxes[*four].off(&here);
             for lane in offs.below(Singles::all(widened(nearest.1))).which() {
                 let leaf = four * FOUR + lane;
                 if leaf != first && offs.lane(lane) < widened(nearest.1) {
                     self.place(posed, at, placed, leaf);
-                    self.scan(posed, from, nearest, at, leaf);
+                    self.scan(posed, (from, &point), nearest, at, leaf);
                 }
             }
         }
     }
 
     #[inline(always)]
-    fn scan(&self, posed: &Posed, from: u32, nearest: &mut Nearest, at: &[[[f32; FOUR]; 3]], leaf: usize) {
-        let here = posed.at[from as usize].map(|k| Singles::all(k as f32));
+    fn scan(
+        &self,
+        posed: &Posed,
+        (from, here): (u32, &[Singles; 3]),
+        nearest: &mut Nearest,
+        at: &[[[f32; FOUR]; 3]],
+        leaf: usize,
+    ) {
         let blocks = self.leaves[leaf].blocks.clone();
         for (slots, at) in self.slots[blocks.clone()].iter().zip(&at[blocks]) {
             let [x, y, z] = [0, 1, 2].map(|k| here[k].less(Singles::of(&at[k])));
             let square = x.times_all(x).plus_product(y, y).plus_product(z, z);
-            for lane in square.below(Singles::all(widened(nearest.1))).which() {
+            let closer = square.below(Singles::all(widened(nearest.1)));
+            if !closer.any() {
+                continue;
+            }
+            for lane in closer.which() {
                 let (slot, least) = (slots[lane], nearest.1);
                 let off = off(posed, from, slot);
                 let earlier = self.of_slot[slot as usize][0] < self.of_slot[nearest.0 as usize][0];
