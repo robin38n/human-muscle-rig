@@ -460,3 +460,81 @@ def test_a_second_fit_of_the_same_pose_starts_from_the_original_contacts():
             assert fit.seen[0].near[name] == {0: carry.NEAR}
             assert fit.seen[0].watched[name][0].tolist() == [0]
             assert not source.near[name] and not len(source.watched[name][0])
+
+
+def test_the_lighter_shell_clears_the_floor_away_from_its_supports():
+    from types import SimpleNamespace
+
+    from tests.shapes import tiny_model
+
+    full = tiny_model()
+    sk, light = full.skeleton, copy.deepcopy(full)
+    p = light.layers["muscles"].V
+    p[0, 1], p[2, 1] = -4 * carry.SUNK, -2 * carry.SUNK
+    skin = pose.Surface(full)
+    base = anchors.Anchor("back", region=(0,))
+    heel = anchors.Anchor("heel", joint=1, region=(1,))
+    zero = np.zeros(3)
+    source = carry.Touch("lying", True, False, pose.IDENTITY, pose.IDENTITY, zero, np.eye(3), None, zero[:2], False)
+    source.floor = ("back", "heel")
+    source.near = {"floor": {}}
+    source.watched = {"floor": (np.empty(0, int), np.empty((0, 3)))}
+    world = pose.world_matrices(sk, np.tile(pose.IDENTITY, (len(sk.names), 1)))
+    fit = carry.Fit.__new__(carry.Fit)
+    fit.her = SimpleNamespace(
+        sk=sk,
+        motion=SimpleNamespace(anchors={"back": base, "heel": heel}),
+        mass=SimpleNamespace(centre=lambda _: zero),
+        solids=lambda _: {"floor": None},
+        skin=skin,
+        stands=pose.Surface(light),
+        lead=skin.joints[:, 0],
+    )
+    fit.local, fit.placed = lambda _: (None, None), lambda *_: [world]
+    fit.free, fit.tracks, fit.seen, fit.over, fit.clearance = [], [], [source], [zero[:2]], {}
+    fit.x, fit.put = np.zeros(6), zero
+    assert fit._wrong()
+    assert not fit._wrong()
+    assert fit.clearance[0][0] == {2}
+    assert fit.rows(0, world, fit.x)[0] == pytest.approx((-2 * carry.SUNK - carry.CLEARANCE) / carry.DEEPER)
+    world[2, 1, 3] += 3 * carry.SUNK
+    assert fit.rows(0, world, fit.x)[0] == 0
+    assert not fit._wrong()
+    world[2, 1, 3] -= 3 * carry.SUNK
+    fit.clearance.clear()
+    fit.her.motion.anchors["head"] = anchors.Anchor("head", region=(2,))
+    source.floor += ("head",)
+    assert not fit._wrong()
+
+
+def test_the_contact_residual_uses_the_same_shaped_point_that_triggered_the_retry():
+    from types import SimpleNamespace
+
+    from tests.test_forms import shaped, skeleton, turn
+
+    sk = skeleton()
+    m = shaped(sk)
+    q = np.tile(pose.IDENTITY, (len(sk.names), 1))
+    q[3] = turn([0, 0, 1], 60)
+    world = pose.world_matrices(sk, q)
+    M = pose.skin_matrices(sk, world)
+    layer = m.layers["muscles"]
+    point = int(np.flatnonzero(layer.shapes[:, 0, 1])[-1])
+    layer.shapes[point, 0, 1] = -5
+    expected = pose.skinned(layer, M)[point, 1]
+    assert expected < 0
+    zero = np.zeros(3)
+    touch = carry.Touch("lying", True, False, pose.IDENTITY, pose.IDENTITY, zero, np.eye(3), None, zero[:2], False)
+    touch.floor = ("base",)
+    skin = pose.Surface(m)
+    fit = carry.Fit.__new__(carry.Fit)
+    fit.her = SimpleNamespace(
+        sk=sk,
+        motion=SimpleNamespace(anchors={"base": anchors.Anchor("base", region=(0,))}),
+        mass=SimpleNamespace(centre=lambda _: zero),
+        stands=skin,
+    )
+    fit.tracks, fit.seen, fit.over, fit.skins, fit.clearance, fit.put = [], [touch], [zero[:2]], [[]], {}, zero
+    assert fit._watch_floor(0, skin.posed(M)[:, 1], -carry.SUNK)
+    assert fit.clearance[0][0] == {point}
+    assert fit.rows(0, world, np.zeros(6))[0] == pytest.approx((expected - carry.CLEARANCE) / carry.DEEPER)
