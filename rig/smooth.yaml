@@ -350,7 +350,7 @@ places:
       ragged: {limit: {male: 0.49, female: 0.54}, soft: 4}
   trunk-6:
     where: sheet of the lower back in a side bend
-    pose: side bend
+    pose: trunk to the left
     view: [180, 0]
     at: {male: [0.052, 0.932, 0.017], female: [0.051, 0.864, 0.021]}
     radius: 29
