@@ -400,7 +400,8 @@ def run(
 
     again = None
     if release is None:
-        stages.models(log)
+        if not stages.models_stand():
+            stages.models(log)
         again = partial(_again, blender, source.ran)
     waits = {what: wait for what, wait in ((WRITTEN, exported), (RUNTIME, rendered)) if wait}
     results, measured = check_run.run(source, selected, log, waits, again)

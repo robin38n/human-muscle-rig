@@ -4,7 +4,7 @@ from . import kept, timing, trace
 from .paths import BUILD, DIST, NAME, ROOT
 
 RELEASE = BUILD / "release.pkl"
-REWRITTEN = (DIST / f"{NAME}.build.json", DIST / f"{NAME}.SHA256SUMS")
+REWRITTEN = tuple(DIST / f"{NAME}.{name}" for name in ("build.json", "NOTICE.md", "SHA256SUMS"))
 FIXTURES = ("shots", "reference", "stretch", "pulls", "holds", "motion", "baked")
 
 

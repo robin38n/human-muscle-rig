@@ -176,7 +176,7 @@ def compress(source, target):
 def _meshopt_tool():
     return [
         p
-        for p in (ROOT / "package.json", ROOT / "node_modules" / "@gltf-transform" / "cli" / "package.json")
+        for p in (ROOT / "pnpm-lock.yaml", ROOT / "node_modules" / "@gltf-transform" / "cli" / "package.json")
         if p.exists()
     ]
 
@@ -333,6 +333,8 @@ def write_sums():
 
 def write_record_and_sums():
     meta = info()
+    notice = release_notice((ROOT / "NOTICE.md").read_text(encoding="utf-8"))
+    _write_if_changed(DIST / meta["files"]["notice"], notice)
     write_record(DIST / meta["files"]["build"], meta, json.loads((DIST / f"{NAME}.json").read_text(encoding="utf-8")))
     write_sums()
 
@@ -443,19 +445,16 @@ def run(release=None, log=print):
         found = listed_patches(release.patches)
         data = metadata.build(m, clips, starts, meta, motion, attached, lite=light, patches=found, release=release)
         metadata.write(DIST / f"{NAME}.json", data)
-    with timing.step("build: motion, ports, notice"):
+    with timing.step("build: motion and ports"):
         motionfile.load(RIG / "motion", strict=True)
         shown = examples.examples(motion)
         for clip in data["clips"]:
             shown["clips"][clip["name"]] |= effort.example(clip)
         _write_if_changed(DIST / meta["files"]["motion"], examples.dumps(shown))
         _write_if_changed(DIST / meta["files"]["ports"], (BUILD / "ports.json").read_bytes())
-        _write_if_changed(
-            DIST / meta["files"]["notice"], release_notice((ROOT / "NOTICE.md").read_text(encoding="utf-8"))
-        )
     _forget_others(expected)
-    write_record(DIST / meta["files"]["build"], meta, data)
-    write_sums()
+    with trace.aside():
+        write_record_and_sums()
     log(f"{m.triangles} triangles, {len(m.skeleton.names)} joints, {len(m.instances)} structures, {len(clips)} clips")
     for files, own, *_ in packed:
         names = [files[kind] for kind in ("glb", "glbMeshopt", "usdz") if kind in files]
