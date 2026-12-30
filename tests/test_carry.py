@@ -304,6 +304,21 @@ def test_a_file_of_his_is_carried_to_her(tmp_path, to_her):
     assert all(breach.by < 0.5 for breach in together.breaches(past) if breach.rule != limits.CONTACT)
 
 
+@made
+def test_her_body_leans_as_his_where_only_the_hands_hold_it(to_her):
+    his = motionfile.load(ROOT / "motion" / "bars.json")
+    clips = {"flag_lowering": his["clips"]["flag_lowering"]}
+    his = {**his, "clips": clips, "poses": {key[1]: his["poses"][key[1]] for key in clips["flag_lowering"]["keys"]}}
+    figures = [
+        carry._playing(body, own, True) for body, own in zip(BODIES, (his, carry.carried(his, log=lambda _: None)))
+    ]
+    for name in his["poses"]:
+        placed = [placing.place_pose(figure.m, figure.motion, name) for figure in figures]
+        turned = [pose.world_matrices(figure.sk, *own)[1, :3, :3] for figure, own in zip(figures, placed)]
+        apart = np.degrees(np.arccos(np.clip((np.trace(turned[0].T @ turned[1]) - 1) / 2, -1, 1)))
+        assert apart < 7, (name, apart)
+
+
 def test_the_command_writes_a_file_for_the_body_it_is_asked_for(tmp_path):
     (tmp_path / "hers.json").write_text(json.dumps({"body": "female", "poses": {"a": {"lift": 0.1}}}))
     command = [sys.executable, "-m", "pipeline", "carry", tmp_path / "hers.json", "--out", tmp_path / "again.json"]
