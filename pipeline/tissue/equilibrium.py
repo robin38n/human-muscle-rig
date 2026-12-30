@@ -33,7 +33,6 @@ CREEPS, PATIENCE, ROUND, ENOUGH = 1 / 32, 6, 0.008, 12
 STEADY = 1.0
 STRIDE = 0.004
 IDLE = 12
-LOOKS = 8
 CORRECTIONS, BETTER = 6, 0.6
 FURTHEST = 3.0
 FINE = 1 / 256
@@ -352,8 +351,8 @@ class System:
         if residual <= force:
             return residual
         if share < 1:
-            self.areolar.pulls = before
-            self._looked(P, share)
+            self.areolar.pulls = self.areolar.mixed(self.areolar.pulls, before, share)
+            self.drawn = self.areolar.glide(P)
         return None
 
     def _pairs(self, P):
@@ -714,7 +713,7 @@ class System:
 
     def _come(self, x, T, at, most, force, move, load=None):
         begin, P = time.perf_counter(), self.points(x, T)
-        last, idle, looks = np.inf, 0, LOOKS
+        last, idle, share = np.inf, 0, 1.0
         for n in range(most):
             if load is not None and (made := load(x, at, STILL)) is not None:
                 self.cells.S, self.cells.a = made
@@ -729,10 +728,11 @@ class System:
             last = float(np.abs(asked).max()) / self.length
             if residual <= force and move is not None and last <= move:
                 if self._blend == 0 or move > MOVE or (down := self._off_the_ridge(x, P, state)) is None:
-                    if looks and self.areolar is not None:
-                        residual = self._refreshed_residual(x, P, force, 1.0 if looks == LOOKS else 0.5)
+                    if self.areolar is not None:
+                        P = self.points(x, T)
+                        residual = self._refreshed_residual(x, P, force, share)
                         if residual is None:
-                            looks -= 1
+                            share = 0.5
                             continue
                     return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
                 x, P = down

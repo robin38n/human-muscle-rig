@@ -14,7 +14,7 @@ from ..paths import BUILD
 from . import anatomy, areolar, cage, cells, equilibrium, fibres, law, region, rest, wrap
 
 KEPT = BUILD / "tissue"
-VERSION = 10
+VERSION = 11
 LOAD = 30.0
 FIRST, MOST = 0.5, 8.0
 TRIES = 2
@@ -60,7 +60,7 @@ def far(a, b):
 
 
 SHAPING = {
-    areolar: ("PULL", "NEAR", "COMES", "FAR", "ASIDE", "SLIGHT", "LOOK", "RING", "STRIDES"),
+    areolar: ("PULL", "NEAR", "COMES", "FAR", "ASIDE", "RING", "STRIDES"),
     cage: ("FINE", "LEAST"),
     cells: ("SPARE", "TOE", "FLAT"),
     equilibrium: ("FORCE", "MOVE", "STILL", "BOND", "RIM", "HOLD", "CONTACT", "WHOLE", "DRAWN", "HARDER", "HARDEST",

@@ -1,3 +1,4 @@
+#include <float.h>
 #include <math.h>
 #include <stdint.h>
 
@@ -86,5 +87,81 @@ void glide(const double *p, const int64_t *faces, const int64_t *ring, const int
             if (!(best < here - 1e-9)) break;
             face[i] = nearest;
         }
+    }
+}
+
+struct bounds { double lo[3], hi[3]; };
+
+static double off(const struct bounds *box, const double *point) {
+    double d = 0;
+    for (int i = 0; i < 3; i++) {
+        const double a = box->lo[i] - point[i], b = point[i] - box->hi[i];
+        const double far = a > b ? a : b;
+        if (far > 0) d += far * far;
+    }
+    return d;
+}
+
+static void covered(const double *p, const int64_t *faces, const int64_t *order, int64_t n, struct bounds *boxes) {
+    for (int64_t j = 0; j < n; j++) {
+        const int64_t *f = faces + 3 * order[j];
+        const double *a = p + 3 * f[0], *b = p + 3 * f[1], *c = p + 3 * f[2];
+        for (int i = 0; i < 3; i++) {
+            const double lo = a[i] < b[i] ? a[i] : b[i], hi = a[i] > b[i] ? a[i] : b[i];
+            boxes[j+n].lo[i] = lo < c[i] ? lo : c[i];
+            boxes[j+n].hi[i] = hi > c[i] ? hi : c[i];
+        }
+    }
+    for (int64_t j = n-1; j > 0; j--) {
+        const struct bounds *a = boxes + 2*j, *b = a+1;
+        for (int i = 0; i < 3; i++) {
+            boxes[j].lo[i] = a->lo[i] < b->lo[i] ? a->lo[i] : b->lo[i];
+            boxes[j].hi[i] = a->hi[i] > b->hi[i] ? a->hi[i] : b->hi[i];
+        }
+    }
+}
+
+void facing(const double *p, const int64_t *faces, const int64_t *order, int64_t n, struct bounds *boxes,
+            const double *x, const double *normal, const int64_t *test, int64_t count, double reach,
+            double *far, double *cosine, int64_t *face) {
+    if (!n) return;
+    covered(p,faces,order,n,boxes);
+    double span = 1.0;
+    for (int k = 0; k < 3; k++)
+        span = fmax(span, fmax(fabs(boxes[1].lo[k]), fabs(boxes[1].hi[k])));
+    const double slack = 16 * DBL_EPSILON * span;
+    for (int64_t j = 0; j < count; j++) {
+        const int64_t i = test[j];
+        const double *point = x + 3*i;
+        double d = reach, co = 0, pending[64];
+        double best = (d + slack) * (d + slack);
+        if (off(boxes+1,point) > best) continue;
+        int64_t stack[64], top = 1, which = -1;
+        stack[0] = 1, pending[0] = 0;
+        while (top > 0) {
+            const int64_t here = stack[--top];
+            if (pending[top] > best) continue;
+            if (here < n) {
+                const int64_t a = 2 * here, b = a + 1;
+                const double da = off(boxes+a,point), db = off(boxes+b,point);
+                if (da <= best && db <= best) {
+                    stack[top] = da < db ? b : a, pending[top++] = da < db ? db : da;
+                    stack[top] = da < db ? a : b, pending[top++] = da < db ? da : db;
+                } else if (da <= best || db <= best) {
+                    stack[top] = da < db ? a : b, pending[top++] = da < db ? da : db;
+                }
+                continue;
+            }
+            const int64_t f = order[here-n], *tri = faces+3*f;
+            double q[3], w[3];
+            project(point,p+3*tri[0],p+3*tri[1],p+3*tri[2],q);
+            difference(q,point,w);
+            const double length = sqrt(w[0]*w[0] + w[1]*w[1] + w[2]*w[2]);
+            if (length > d || (length == d && f >= which)) continue;
+            const double along = dot(w,normal+3*i)/(length > 1e-12 ? length : 1e-12);
+            co = along, d = length, which = f;
+            best = (d + slack) * (d + slack);
+        }
+        if (which >= 0) far[i] = d, face[i] = which, cosine[i] = co;
     }
 }

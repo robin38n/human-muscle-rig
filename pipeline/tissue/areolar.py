@@ -12,8 +12,7 @@ NEAR = 0.0025
 COMES = 0.001
 FAR = 0.012
 ASIDE = 0.3, 0.6
-SLIGHT = 0.01
-LOOK, RING, STRIDES = 6, 28, 4
+RING, STRIDES = 28, 4
 
 
 def _glide():
@@ -21,6 +20,62 @@ def _glide():
         return None
     ids, count = native.WHOLES, native.WHOLE
     return native.compiled("projection", "glide", native.REALS, ids, ids, ids, count, count, count, ids)
+
+
+def _facing():
+    if native.projector() is None:
+        return None
+    ids, count, real, points = native.WHOLES, native.WHOLE, native.REAL, native.REALS
+    return native.compiled(
+        "projection",
+        "facing",
+        points,
+        ids,
+        ids,
+        count,
+        points,
+        points,
+        points,
+        ids,
+        count,
+        real,
+        points,
+        points,
+        ids,
+    )
+
+
+def _nearest(P, faces, its, X, out, some, far, cosine, face):
+    triangles = P[faces[its]]
+    middle = triangles.mean(1)
+    reach = FAR + np.linalg.norm(triangles - middle[:, None], axis=2).max()
+    tree = cKDTree(middle)
+    for begin in range(0, len(some), 256):
+        here = some[begin : begin + 256]
+        near = tree.query_ball_point(X[here], np.nextafter(reach, np.inf))
+        at = np.repeat(here, list(map(len, near)))
+        if not len(at):
+            continue
+        ids = its[np.concatenate(near).astype(np.int64)]
+        way = meshops.on_triangles(X[at], P[faces[ids]]) - X[at]
+        d = np.linalg.norm(way, axis=1)
+        order = np.lexsort((ids, d, at))
+        take = order[np.r_[True, np.diff(at[order]) != 0]]
+        along = np.einsum("ij,ij->i", way[take], out[at[take]]) / np.maximum(d[take], 1e-12)
+        good = d[take] < FAR
+        take = take[good]
+        far[at[take]], cosine[at[take]], face[at[take]] = d[take], along[good], ids[take]
+
+
+def _shares(d, cosine):
+    order = d.argsort(axis=0, kind="stable")
+    at = order, np.arange(d.shape[1])
+    d, cosine = d[at], cosine[at]
+    facing = np.clip((cosine - ASIDE[0]) / (ASIDE[1] - ASIDE[0]), 0, 1)
+    near = np.clip((FAR - np.minimum(d, FAR)) / (FAR / 4), 0, 1)
+    weight = cosine * near * facing
+    weight[1:] *= np.cumprod(1 - facing[:-1], axis=0)
+    return at, weight
 
 
 @dataclass
@@ -56,10 +111,35 @@ class Pull:
         return Pull(np.ascontiguousarray(number[self.pairs[own]]), **its)
 
 
+def _neighbours(F):
+    edge, pairs = meshops.adjacent(F)
+    across = np.full(F.shape, -1, np.int64)
+    corners = np.zeros(F.shape, np.int64)
+    others = F[pairs].sum(2) - edge.sum(1)[:, None]
+    for j in (0, 1):
+        faces = pairs[:, j]
+        at = faces, (F[faces] == others[:, j, None]).argmax(1)
+        across[at] = pairs[:, 1 - j]
+        corners[at] = others[:, 1 - j]
+    return across, corners
+
+
+def _inward(x, a, b, apex):
+    edge, high = b - a, apex - a
+    along = np.einsum("...i,...i->...", edge, high) / np.maximum(np.einsum("...i,...i->...", edge, edge), 1e-100)
+    high -= edge * along[..., None]
+    return np.einsum("...i,...i->...", x - a, high) / np.maximum(np.linalg.norm(high, axis=-1), 1e-100)
+
+
 class Areolar:
     def __init__(self, on, V, muscles, bodies, free):
         self.on, body = on, on.body[on.faces[:, 0]]
-        self.bodies = {k: np.flatnonzero(body == k) for k in bodies}
+        self.bodies = {}
+        for k in bodies:
+            its = np.flatnonzero(body == k)
+            if len(its):
+                self.bodies[k] = its[native.beside(V[on.faces[its]].mean(1))]
+        self.across, self.corners = _neighbours(on.faces)
         self.muscles = on.faces[body < muscles]
         n = len(on.faces)
         of = sparse.csr_matrix((np.ones(3 * n), (np.repeat(np.arange(n), 3), on.faces.ravel())), shape=(n, len(V)))
@@ -71,61 +151,100 @@ class Areolar:
         self.ring = np.repeat(np.arange(n)[:, None], RING, axis=1)
         self.ring[row[some], place[some]] = beside.indices[some]
         self.points = np.flatnonzero(free & (on.body < muscles))
-        far, size, _ = self._before(V)
-        near = (far < NEAR) & (size > 0)
-        self.points, self.least = self.points[near], far[near]
+        which, face, force = self._before(V)
+        pairs = np.column_stack([self.points[which], on.faces[face]])
+        distances = touch.distance(touch.FACE, V[pairs]) if len(pairs) else np.zeros(0)
+        least = np.full(len(self.points), np.inf)
+        np.minimum.at(least, which, distances)
+        gap = np.zeros((len(self.points), int(on.body.max(initial=0)) + 1))
+        gap[which, body[face]] = distances
+        near = least < NEAR
+        self.points, self.least, self.gap = self.points[near], least[near], gap[near]
         self.pulls = np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0)
 
+    def _between(self, P, points, face):
+        F = self.on.faces[face]
+        x = P[points, None]
+        a, b = P[np.roll(F, -1, axis=1)], P[np.roll(F, 1, axis=1)]
+        other = self.across[face]
+        apex, edge = P[self.corners[face]], b - a
+        left, right = _inward(x, a, b, P[F]), _inward(x, a, b, apex)
+        at = np.einsum("...i,...i->...", x - a, edge)
+        some = (left > 0).all(1)[:, None] & (right > 0) & (other >= 0)
+        some &= (at > 0) & (at < np.einsum("...i,...i->...", edge, edge))
+        if (bare := self.on.all_bare()) is not None:
+            some &= ~bare[other]
+        i, j = np.nonzero(some)
+        if not len(i):
+            return None
+        m, n, tip = a[i, j], b[i, j], apex[i, j]
+        distance = np.minimum(_inward(x[i, 0], m, tip, n), _inward(x[i, 0], n, tip, m))
+        inside = np.minimum(left[i, (j + 1) % 3], left[i, (j + 2) % 3])
+        fraction = np.minimum(right[i, j], np.minimum(inside, distance)) / left[i, j]
+        good = fraction > 0
+        if not good.any():
+            return None
+        i, j, fraction = i[good], j[good], fraction[good]
+        keep = 1 / (1 + np.bincount(i, fraction, minlength=len(points)))
+        return i, other[i, j], fraction * keep[i], keep
+
     def _before(self, P):
-        faces, m = self.on.faces, len(self.points)
+        P, faces, m = np.ascontiguousarray(P, float), self.on.faces, len(self.points)
         X, own, tied = P[self.points], self.on.body[self.points], self.on.tied[self.points]
         across = np.cross(*(P[self.muscles[:, k]] - P[self.muscles[:, 0]] for k in (1, 2)))
         out = np.stack([np.bincount(self.muscles.ravel(), np.repeat(across[:, i], 3), len(P)) for i in range(3)], 1)
         out = out[self.points] / 6
         area = np.linalg.norm(out, axis=1)
         out /= np.maximum(area, 1e-300)[:, None]
-        far, cosine, face = np.full(m, np.inf), np.zeros(m), np.full(m, -1)
-        bare = self.on.all_bare()
-        for number, its in self.bodies.items():
+        shape = len(self.bodies), m
+        far, cosine, face = np.full(shape, np.inf), np.zeros(shape), np.full(shape, -1, np.int64)
+        bare, find = self.on.all_bare(), _facing()
+        boxes = np.empty((2 * max(map(len, self.bodies.values()), default=0), 6))
+        for row, (number, its) in enumerate(self.bodies.items()):
             its = its if bare is None else its[~bare[its]]
             if not len(its):
                 continue
-            T = P[faces[its]]
-            middle, low, high = T.mean(1), T.min((0, 1)) - FAR, T.max((0, 1)) + FAR
-            some = np.flatnonzero((own != number) & ((X > low) & (X < high)).all(1) & (tied != number).all(1))
-            if not len(some):
-                continue
-            count, reach = min(LOOK, len(its)), FAR + np.linalg.norm(T - middle[:, None], axis=2).max()
-            gap, which = cKDTree(middle).query(X[some], k=count, distance_upper_bound=reach)
-            row, column = np.nonzero(np.isfinite(gap.reshape(len(some), count)))
-            at, which = some[row], which.reshape(len(some), count)[row, column]
-            way = meshops.on_triangles(X[at], T[which]) - X[at]
-            d = np.linalg.norm(way, axis=1)
-            along = np.einsum("ij,ij->i", way, out[at]) / np.maximum(d, 1e-12)
-            good = np.flatnonzero((along > ASIDE[0]) & (d < FAR))
-            good = good[np.argsort(-d[good], kind="stable")]
-            best = np.full(m, -1)
-            best[at[good]] = good
-            better = np.flatnonzero(best >= 0)
-            better = better[d[best[better]] < far[better]]
-            take = best[better]
-            far[better], cosine[better], face[better] = d[take], along[take], its[which[take]]
-        aside = np.clip((cosine - ASIDE[0]) / (ASIDE[1] - ASIDE[0]), 0, 1)
-        near = np.clip((FAR - np.minimum(far, FAR)) / (FAR / 4), 0, 1)
-        return far, PULL * area * cosine * aside * near, face
+            some = np.flatnonzero((own != number) & (tied != number).all(1))
+            if find is not None:
+                find(
+                    P,
+                    faces,
+                    its,
+                    len(its),
+                    boxes,
+                    X,
+                    out,
+                    some,
+                    len(some),
+                    FAR,
+                    far[row],
+                    cosine[row],
+                    face[row],
+                )
+            else:
+                _nearest(P, faces, its, X, out, some, far[row], cosine[row], face[row])
+        row, where = np.nonzero(face >= 0)
+        if (over := self._between(P, self.points[where], face[row, where])) is not None:
+            i, extra, share, keep = over
+            x = X[where[i]]
+            q = meshops.on_triangles(x, P[faces[extra]]) - x
+            co = (q * out[where[i]]).sum(1) / np.maximum(np.linalg.norm(q, axis=1), 1e-12)
+            cosine[row, where] = cosine[row, where] * keep + np.bincount(i, share * co, minlength=len(where))
+        at, weight = _shares(far, cosine)
+        row, which = np.nonzero(weight > 0)
+        return np.ascontiguousarray(which), face[at[0][row, which], which], PULL * area[which] * weight[row, which]
 
     def look(self, P, share=1.0):
-        _, force, face = self._before(P)
-        which = np.flatnonzero(force > 0)
-        face, force = face[which], force[which]
+        which, face, force = self._before(P)
         if share < 1:
-            which, face = np.concatenate([which, self.pulls[0]]), np.concatenate([face, self.pulls[1]])
-            force = np.concatenate([share * force, (1 - share) * self.pulls[2]])
-            _, first, same = np.unique(which * len(self.on.faces) + face, return_index=True, return_inverse=True)
-            force = np.bincount(same.ravel(), force)
-            left = force > SLIGHT * force.max(initial=0)
-            which, face, force = which[first][left], face[first][left], force[left]
+            which, face, force = self.mixed((which, face, force), self.pulls, share)
         self.pulls = which, face, force
+
+    def mixed(self, new, old, share):
+        which, face = (np.concatenate([a, b]) for a, b in zip(new[:2], old[:2]))
+        force = np.concatenate([share * new[2], (1 - share) * old[2]])
+        _, first, same = np.unique(which * len(self.on.faces) + face, return_index=True, return_inverse=True)
+        return which[first], face[first], np.bincount(same.ravel(), force)
 
     def glide(self, P):
         (which, face, force), faces = self.pulls, self.on.faces
@@ -142,7 +261,21 @@ class Areolar:
         else:
             self._across(P, points, face, faces)
         own = np.repeat(points[:, None], 4, axis=1)
-        return Pull(own, P[faces[face]], force, self.least[which])
+        body = self.on.body[faces[face, 0]]
+        least = np.maximum(self.least[which], self.gap[which, body])
+        triangles = P[faces[face]]
+        if (over := self._between(P, points, face)) is None:
+            return Pull(own, triangles, force, least)
+        i, extra, share, keep = over
+        other, x = P[faces[extra]], P[points[i], None]
+        a = touch.distance(touch.FACE, np.concatenate([x, triangles[i]], 1))
+        b = touch.distance(touch.FACE, np.concatenate([x, other], 1))
+        return Pull(
+            np.concatenate([own, own[i]]),
+            np.concatenate([triangles, other]),
+            np.concatenate([force * keep, force[i] * share]),
+            np.concatenate([least, (least[i] - a) + b]),
+        )
 
     def _across(self, P, points, face, faces):
         moving = np.arange(len(points))

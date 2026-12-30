@@ -161,3 +161,117 @@ def test_a_slack_muscle_follows_the_bone_that_it_lay_on(pair):
         gap[own is None] = (P[middle, 2] + 0.004).mean()
     assert gap[True] == pytest.approx(GAP + 0.004, abs=2e-4) and gap[False] < 0.6 * gap[True]
     assert system.reactions(x, path(1.0))["held"][0][2] < -0.1
+
+
+def test_a_partial_face_leaves_the_rest_of_the_area_for_what_lies_behind_it():
+    d = np.array([[0.004, 0.001, 0.003, 0.002, 0.020], [0.002, 0.004, 0.003, 0.005, 0.002]])
+    cosine = np.array([[1.0, 0.3, 0.45, 0.6, 1.0], [0.45, 1.0, 0.45, 1.0, 0.0]])
+    at, weight = areolar._shares(d, cosine)
+    assert np.array_equal(at[0][0], [1, 0, 0, 0, 1])
+    assert np.allclose(weight[0], [0.225, 0.0, 0.225, 0.6, 0.0])
+    assert np.allclose(weight[1], [0.5, 1.0, 0.1125, 0.0, 0.0])
+    assert (weight.sum(0) <= 1).all()
+
+
+def test_only_the_nearest_surface_of_a_body_can_face_a_point():
+    P = np.array(
+        [
+            [0.0, 0.0, 0.001],
+            [1.0, 0.0, 0.001],
+            [0.0, 1.0, 0.001],
+            [0.0, 0.0, 0.004],
+            [0.003, 0.0, 0.004],
+            [0.0, 0.003, 0.004],
+        ]
+    )
+    F = np.array([[0, 1, 2], *([[3, 4, 5]] * 8), [2, 0, 1]], np.int64)
+    X = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.002], [0.0, 0.0, 0.5], [1.0, 0.0, 0.0]])
+    out = np.tile([0.0, 0.0, 1.0], (len(X), 1))
+    its = np.arange(len(F) - 1, -1, -1, dtype=np.int64)
+    some = np.arange(3)
+    for find in [None, areolar._facing()]:
+        d, c, face = np.full(len(X), np.inf), np.zeros(len(X)), np.full(len(X), -1)
+        if find:
+            boxes = np.empty((2 * len(its), 6))
+            find(P, F, its, len(its), boxes, X, out, some, len(some), areolar.FAR, d, c, face)
+        else:
+            areolar._nearest(P, F, its, X, out, some, d, c, face)
+        assert np.array_equal(face, [0, 0, -1, -1])
+        assert np.array_equal(d, [0.001, 0.001, np.inf, np.inf])
+        assert np.array_equal(c, [1.0, -1.0, 0.0, 0.0])
+
+
+@pytest.mark.skipif(areolar._facing() is None, reason="needs the native triangle search")
+def test_a_refitted_tree_matches_all_triangles_within_reach(pair, monkeypatch):
+    system, layer = pair
+    find = areolar._facing()
+    rng = np.random.default_rng(1284)
+    for change in (0.0, 0.001, 0.004, 0.007):
+        P = system.rest + rng.normal(size=system.rest.shape) * change
+        monkeypatch.setattr(areolar, "_facing", lambda: None)
+        slow = layer._before(P)
+        monkeypatch.setattr(areolar, "_facing", lambda: find)
+        fast = layer._before(np.asfortranarray(P))
+        for a, b in zip(slow, fast, strict=True):
+            assert np.array_equal(a, b)
+
+
+def test_refresh_keeps_the_small_pulls_as_well_as_the_large_ones(pair):
+    _, layer = pair
+    at = np.array([0, 1])
+    faces = np.array([0, 1])
+    which, face, force = layer.mixed((at, faces, np.array([1.0, 1e-6])), (at, faces, np.array([1.0, 1e-8])), 0.5)
+    assert np.array_equal(which, at)
+    assert np.array_equal(face, faces)
+    assert np.array_equal(force, [1.0, 0.5 * (1e-6 + 1e-8)])
+
+
+@pytest.mark.parametrize("first_balance", [12, None])
+def test_exhausted_pull_updates_never_count_as_a_rest(pair, monkeypatch, first_balance):
+    system, _ = pair
+    system.begin()
+    T = moved((0, 0, 0), (0, 0, 0))(1.0)
+    calls = []
+
+    def residual(x, P, force, share):
+        calls.append(share)
+        return 0.0 if len(calls) == first_balance else None
+
+    monkeypatch.setattr(system, "_refreshed_residual", residual)
+    _, report = system.settle(system.X, T, most=14)
+    assert report.settled == (first_balance is not None)
+    assert calls == [1.0] + [0.5] * ((first_balance or 14) - 1)
+
+
+def crease():
+    P = np.array([[0, 0, -10], [0, 0, 10], [10, 0, 0], [0, 10, 0], [2, 2, 0]]) * 0.001
+    F = np.array([[0, 1, 2], [1, 0, 3]], np.int64)
+    body = np.array([1, 1, 1, 1, 0])
+    on = areolar.touch.Surfaces.of(P, F, np.zeros(len(P), int), body, np.full((len(P), 1), -1), np.full(len(P), GAP))
+    layer = areolar.Areolar(on, P, 1, [1], body == 0)
+    layer.points = np.array([4], np.int64)
+    layer.least, layer.gap = np.array([GAP]), np.zeros((1, 2))
+    layer.pulls = np.array([0]), np.array([0], np.int64), np.array([1.0])
+    return layer, P
+
+
+def test_a_pull_turns_gradually_across_a_crease_and_does_not_double():
+    layer, P = crease()
+    forces = []
+    for dx in (-1e-8, 0, 1e-8):
+        P[-1, 0] = 0.002 + dx
+        pull = layer.glide(P)
+        assert len(pull.size) == 2 and sum(pull.size) == pytest.approx(1.0)
+        forces.append(pull.pressed(P, False)[1].sum((0, 1)))
+    assert np.allclose(forces, [0.5, 0.5, 0.0], atol=1e-5)
+    layer.on.bare = np.array([False, True])
+    pull = layer.glide(P)
+    assert np.array_equal(pull.size, [1.0])
+    assert np.allclose(pull.pressed(P, False)[1].sum((0, 1)), [0.0, 1.0, 0.0])
+
+
+def test_points_beyond_either_side_of_a_fold_do_not_join_its_pulls():
+    layer, P = crease()
+    for x, y in ((-0.002, 0.002), (0.002, -0.002), (0.002, 0.011)):
+        P[-1, :2] = x, y
+        assert np.array_equal(layer.glide(P).size, [1.0])
