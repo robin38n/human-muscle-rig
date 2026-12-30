@@ -58,22 +58,15 @@ class _Sheet:
     def _much(self, depth, gives, lack, trunk):
         return lack * gives * np.clip(1 - np.maximum(depth if trunk else -depth, 0) / REACH, 0, 1) ** 2
 
-    def _came(self, at, trunk):
-        source = at.copy()
-        if in_rust := native.compiled("carried", "came"):
-            fields = self.depth, self.gives, self.lack[trunk], self.way
-            in_rust(at, TURNS, 1 if trunk else -1, REACH, self.h, self.depth.shape, *fields, source)
-            return source
-        for _ in range(TURNS):
-            source = at - self.move(source, trunk) / self.h
-        return source
-
     def moved(self, label, own, trunk):
         lack = np.broadcast_to(self.lack[trunk], self.depth.shape)
         moves = np.abs(self.depth) < REACH + ROOM
         moves[moves] = self._much(self.depth[moves], self.gives[moves], lack[moves], trunk) > 0
         at = np.argwhere(moves).astype(np.float64, order="C")
-        source = np.concatenate(parallel.tmap(lambda part: self._came(at[part], trunk), parallel.runs(len(at), 50_000)))
+        source, back = at.copy(), native.compiled("carried", "came")
+        given = TURNS, 1 if trunk else -1, REACH, self.h, self.depth.shape
+        fields = self.depth, self.gives, self.lack[trunk], self.way
+        parallel.tmap(lambda part: back(at[part], *given, *fields, source[part]), parallel.runs(len(at), 50_000))
         source = np.clip(np.rint(source).astype(int), 0, np.array(label.shape) - 1)
         out = np.where(own, label, 0)
         came = tuple(source.T)
