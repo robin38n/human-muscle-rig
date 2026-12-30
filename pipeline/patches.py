@@ -130,21 +130,9 @@ class Lattice:
         inside = self.inside[::2, ::2, ::2]
         depth, nearest = voxel.distance(~inside), voxel.nearest(~inside)
         tissue = _coarsen(self.label > 0)[: inside.shape[0], : inside.shape[1], : inside.shape[2]]
-        state = np.where(tissue, 1, np.where(inside, 0, 2)).astype(np.int8)
-        sees = np.zeros(inside.shape, bool)
-        for axis, sign in ((0, -1), (1, 1), (1, -1), (2, 1), (2, -1)):
-            sees |= _sight(state, axis, sign)
-        start = np.argwhere((depth * h > CAVITY) & ~sees)
-        end = np.column_stack(np.unravel_index(nearest[tuple(start.T)], inside.shape))
-        length = np.linalg.norm(end - start, axis=1)
-        direction = (end - start) / length[:, None]
-        blocked = np.zeros(len(start), bool)
-        for step in range(1, int(length.max(initial=0)) + 1):
-            on = np.flatnonzero(~blocked & (step < length))
-            p = np.round(start[on] + direction[on] * step).astype(np.int64)
-            blocked[on] = tissue[p[:, 0], p[:, 1], p[:, 2]]
-        out = np.zeros(inside.shape, bool)
-        out[tuple(start[blocked].T)] = True
+        state = np.where(tissue, np.uint8(1), np.where(inside, np.uint8(0), np.uint8(2)))
+        out = np.empty(inside.shape, bool)
+        native.compiled("walks", "enclosed")(state, state.shape, depth * h > CAVITY, nearest, out)
         return out
 
 
@@ -161,21 +149,11 @@ def _store_exterior():
     savez(BUILD / "exterior.npz", packed, compressed=True)
 
 
-def _sight(state, axis, sign):
-    a = np.moveaxis(state, axis, -1)[..., ::sign]
-    n = a.shape[-1]
-    a = np.concatenate([a, np.full(a.shape[:-1] + (1,), 2, a.dtype)], axis=-1)
-    stop = np.where(a != 0, np.arange(n + 1), n)
-    stop = np.minimum.accumulate(stop[..., ::-1], axis=-1)[..., ::-1]
-    seen = np.take_along_axis(a, stop[..., 1:], axis=-1) == 2
-    return np.moveaxis(seen[..., ::sign], -1, axis)
-
-
 def _coarsen(mask):
-    pad = [(0, s % 2) for s in mask.shape]
-    m = np.pad(mask, pad)
-    a, b, c = (s // 2 for s in m.shape)
-    return m.reshape(a, 2, b, 2, c, 2).any(axis=(1, 3, 5))
+    m = np.pad(mask, [(0, s % 2) for s in mask.shape])
+    m = m[::2] | m[1::2]
+    m = m[:, ::2] | m[:, 1::2]
+    return m.view(np.uint16) != 0
 
 
 def _upsample(mask, shape):
@@ -284,6 +262,8 @@ def _inward(V, F):
 
 
 def _tidy(region, pairs):
+    if not region.any():
+        return region
     face, beside = np.concatenate(pairs), np.concatenate(pairs[::-1])
     for _ in range(TIDY_ROUNDS):
         count = np.bincount(face, region[beside], len(region))
@@ -300,6 +280,20 @@ def _near(lattice, exterior, points):
     beside = native.compiled("sight", "beside")
     parallel.tmap(lambda part: beside(points[part], *given, near[part]), parallel.runs(len(points), 5000))
     return near
+
+
+def _probed(lattice, points, ways, steps, within, wall, under):
+    hit, grid = np.empty(len(points), np.int64), lattice.grid
+    points, ways = (np.ascontiguousarray(a, np.float64) for a in (points, ways))
+    label = np.ascontiguousarray(lattice.label, np.uint16)
+    probed = native.compiled("walks", "probed")
+
+    def some(part):
+        given = points[part], ways[part], steps, within, label, label.shape, grid.lo, grid.h, wall, under
+        probed(*given, hit[part])
+
+    parallel.tmap(some, parallel.runs(len(points), 20_000))
+    return hit
 
 
 def _outside(model_, name, lattice, C, faces):
@@ -344,24 +338,16 @@ def _classify(model_, variant, entries, lattice, structures=None, drawn=True):
             soft[soft] = _outside(model_, name, lattice, C, soft)
         cand = np.flatnonzero(soft)
         reach = np.zeros((len(entries), len(F)), bool)
+        bit = 1 << np.arange(len(entries), dtype=np.int64)
+        under = np.bitwise_or.reduce(np.where(deep, bit[:, None], 0), axis=0, initial=0)
         shows = np.full(len(F), -1)
         if len(cand) and len(entries):
             U, welded = _weld(V, F)
             n = _inward(U, welded)[cand]
-            hit = np.zeros((len(entries), len(cand)), bool)
-            active = np.arange(len(cand))
-            base_c = C[cand]
-            for d in np.arange(START, depth.max() + STEP / 2, STEP):
-                if not len(active):
-                    break
-                lab = lattice.at(base_c[active] + n[active] * d)
-                ended = wall[lab]
-                if ended.any():
-                    active, lab = active[~ended], lab[~ended]
-                if len(active):
-                    within = d <= depth[:, None] + 1e-9
-                    hit[:, active] |= deep[:, lab] & within
-            reach[:, cand] = hit
+            steps = np.arange(START, depth.max() + STEP / 2, STEP)
+            within = np.array([np.bitwise_or.reduce(bit[d <= depth + 1e-9], initial=0) for d in steps], np.int64)
+            hit = _probed(lattice, C[cand], n, steps, within, wall, under)
+            reach[:, cand] = (hit & bit[:, None]) != 0
             surface = Faces.of(V, F, welded)
             if drawn:
                 shows = _regions(entries, variant, reach, soft, sid, side, surface)
@@ -524,13 +510,7 @@ def _along(layer, face_cell, groups, lattice, least, seams=False, alike=None, we
     n, cell, own = len(V), np.asarray(face_cell).copy(), layer.cell.astype(int)
     edges, order, pieces, group_cells = {}, [], {}, []
 
-    copies = {}
-    if seams:
-        for face, welded in zip(F.tolist(), W.tolist()):
-            for s in range(3):
-                p, q = face[s], face[(s + 1) % 3]
-                copies.setdefault((welded[s], welded[(s + 1) % 3]), set()).add((p, q))
-                copies.setdefault((welded[(s + 1) % 3], welded[s]), set()).add((q, p))
+    copies = _copies(F, W) if seams else lambda *_: ()
 
     def spot(v):
         if v < n:
@@ -542,7 +522,7 @@ def _along(layer, face_cell, groups, lattice, least, seams=False, alike=None, we
     wid[F.ravel()] = W.ravel()
 
     def point(i, j, t):
-        for a, b in sorted(copies.get((wid[i], wid[j]), ()), key=lambda edge: own[edge[0]]):
+        for a, b in sorted(copies(wid[i], wid[j]), key=lambda edge: own[edge[0]]):
             point1(a, b, t)
         return point1(i, j, t)
 
@@ -569,16 +549,20 @@ def _along(layer, face_cell, groups, lattice, least, seams=False, alike=None, we
         at /= np.maximum(count, 1)
         best = at.argmax(0)
         d, k = Tree(surface.C[left]).query(on.C * [-1, 1, 1])
-        twin_face = dict(zip(right.tolist(), np.where(d < 1e-6, left[k], -1).tolist()))
+        twin_face = np.where(d < 1e-6, left[k], -1)
         rv, lv = np.unique(F[right]), np.unique(F[left])
-        twin = dict(zip(rv.tolist(), _twin_vertices(V, own, rv, lv).tolist()))
-        for f in right.tolist():
-            corner, lf = best[W[f]], twin_face[f]
-            if len(set(corner.tolist())) != 2:
-                cell[f] = cells[corner[0] if (corner == corner[0]).all() else at[:, W[f]].mean(1).argmax()]
-                if lf >= 0:
-                    cell[lf] = cell[f] + 1
-                continue
+        twin = np.full(n, -1)
+        twin[rv] = _twin_vertices(V, own, rv, lv)
+        corners = best[W[right]]
+        alike_pairs = (corners == np.roll(corners, 1, axis=1)).sum(axis=1)
+        mixed, three = alike_pairs == 1, alike_pairs == 0
+        to = corners[:, 0].copy()
+        to[three] = at[:, W[right[three]]].mean(axis=2).argmax(axis=0)
+        cell[right[~mixed]] = cells[to[~mixed]]
+        mirrored = ~mixed & (twin_face >= 0)
+        cell[twin_face[mirrored]] = cells[to[mirrored]] + 1
+        for f, lf in zip(right[mixed].tolist(), twin_face[mixed].tolist()):
+            corner = best[W[f]]
             lone = next(s for s in range(3) if (corner == corner[s]).sum() == 1)
             x, y, z = (int(F[f][(lone + s) % 3]) for s in range(3))
             wx, wy, wz = (int(W[f][(lone + s) % 3]) for s in range(3))
@@ -586,7 +570,7 @@ def _along(layer, face_cell, groups, lattice, least, seams=False, alike=None, we
             txy = float(np.clip(gap[wx] / (gap[wx] - gap[wy]), 0.02, 0.98))
             txz = float(np.clip(gap[wx] / (gap[wx] - gap[wz]), 0.02, 0.98))
             p, q = int(cells[corner[lone]]), int(cells[corner[(lone + 1) % 3]])
-            for face, (vx, vy, vz), side in ((f, (x, y, z), 0), (lf, (twin[x], twin[y], twin[z]), 1)):
+            for face, (vx, vy, vz), side in ((f, (x, y, z), 0), (lf, twin[[x, y, z]].tolist(), 1)):
                 if face >= 0 and min(vx, vy, vz) >= 0:
                     mxy, mxz = point(vx, vy, txy), point(vx, vz, txz)
                     pieces[face] = [((vx, mxy, mxz), p + side), ((mxy, vy, vz), q + side), ((mxy, vz, mxz), q + side)]
@@ -633,6 +617,22 @@ def _along(layer, face_cell, groups, lattice, least, seams=False, alike=None, we
         d, k = Tree(surface.C[theirs]).query(surface.C[mine] * [-1, 1, 1])
         cell[theirs[k[d < 1e-6]]] = cell[mine[d < 1e-6]] + 1
     return layer, cell, alike
+
+
+def _copies(F, welded):
+    beside, count = np.roll(welded, -1, axis=1), int(welded.max()) + 1
+    keys = np.stack([welded * count + beside, beside * count + welded], axis=2).ravel()
+    after = np.roll(F, -1, axis=1)
+    first, second = np.stack([F, after], axis=2).ravel(), np.stack([after, F], axis=2).ravel()
+    order = np.argsort(keys, kind="stable")
+    keys = keys[order]
+
+    def of(i, j):
+        key = i * count + j
+        held = order[np.searchsorted(keys, key) : np.searchsorted(keys, key, side="right")]
+        return set(zip(first[held].tolist(), second[held].tolist()))
+
+    return of
 
 
 def _twin_vertices(V, own, rv, lv):

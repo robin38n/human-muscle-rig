@@ -2,7 +2,9 @@ import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
-from pipeline import tree
+from pipeline import meshops, shade, tree
+
+from .shapes import sphere
 
 
 def _by_hand(points, asked, k, reach):
@@ -81,3 +83,56 @@ def test_points_that_are_not_finite_are_refused():
         tree.Tree(points)
     with pytest.raises(ValueError, match="must be finite"):
         tree.Tree(np.zeros((20, 3))).query(points)
+
+
+def _struck_by_every_face(V, F, starts, ways, reach):
+    ways = ways / np.linalg.norm(ways, axis=1, keepdims=True)
+    a, b, c = V[F].transpose(1, 0, 2)
+    e1, e2 = b - a, c - a
+    out = np.full(len(starts), np.inf)
+    for n, (start, way) in enumerate(zip(starts, ways, strict=True)):
+        p, t = np.cross(way, e2), start - a
+        q, whole = np.cross(t, e1), (e1 * p).sum(axis=1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            u, v, along = (t * p).sum(axis=1) / whole, (q @ way) / whole, (e2 * q).sum(axis=1) / whole
+        met = (u >= -1e-12) & (v >= -1e-12) & (u + v <= 1 + 1e-12) & (along >= 0) & (along < reach)
+        out[n] = along[met].min(initial=np.inf)
+    return out
+
+
+@pytest.mark.parametrize("reach", [0.05, 0.4, 3.0])
+def test_a_ray_is_struck_by_the_nearest_face_of_all_within_the_reach(reach):
+    rng = np.random.default_rng(2)
+    V = (rng.random((700, 1, 3)) + 0.15 * rng.standard_normal((700, 3, 3))).reshape(-1, 3)
+    F = np.arange(len(V)).reshape(-1, 3)
+    starts, ways = rng.random((500, 3)) * 1.4 - 0.2, rng.standard_normal((500, 3))
+    ways[:60] = np.eye(3)[rng.integers(0, 3, 60)] * rng.choice([-1.0, 1.0], (60, 1))
+    expected = _struck_by_every_face(V, F, starts, ways, reach)
+    got = tree.Surface(V, F).struck(starts, ways, reach)
+    assert np.array_equal(np.isfinite(got), np.isfinite(expected)) and np.isfinite(got).any()
+    assert np.allclose(got[np.isfinite(got)], expected[np.isfinite(got)], rtol=1e-9, atol=1e-12)
+
+
+def test_no_ray_slips_between_the_faces_of_a_closed_surface():
+    V, F = sphere(0.1)
+    through = np.concatenate([V, (V[F] + V[np.roll(F, 1, axis=1)]).reshape(-1, 3) / 2])
+    met = tree.Surface(V, F).struck(np.zeros_like(through), through, 1.0)
+    assert np.isfinite(met).all()
+
+
+class _Blender:
+    def __init__(self, V, F):
+        self.tree = meshops.triangle_tree(V, F)
+
+    def struck(self, starts, ways, reach):
+        met = (self.tree.ray_cast(o, way, reach)[3] for o, way in zip(starts.tolist(), ways.tolist(), strict=True))
+        return np.array([np.inf if distance is None else distance for distance in met])
+
+
+def test_what_lies_about_a_point_shades_it_as_blender_finds_it():
+    V, F = sphere(0.02)
+    points, normals = V * 0.6, -V / np.linalg.norm(V, axis=1, keepdims=True)
+    expected = shade.among(points, normals, _Blender(V, F))
+    got = shade.among(points, normals, tree.Surface(V, F))
+    assert expected.min() < 0.9
+    assert np.allclose(got, expected, rtol=0, atol=1e-5)
