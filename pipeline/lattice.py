@@ -114,14 +114,27 @@ def grow_inward(occ, depth, distance, h=H):
     return out
 
 
+class Runs:
+    def compress(self, data):
+        data = np.frombuffer(data, np.uint8)
+        out = np.empty(len(data) + len(data) // 8 + 16, np.uint8)
+        return out[: native.compiled("blocks", "deflated")(data, out)].tobytes()
+
+    def flush(self):
+        return b"\x03\x00"
+
+
 def savez(path, arrays, compressed=False):
     kind = zipfile.ZIP_DEFLATED if compressed else zipfile.ZIP_STORED
     with zipfile.ZipFile(path, "w", kind) as archive:
         for name, array in arrays.items():
+            array = np.asanyarray(array)
             entry = zipfile.ZipInfo(f"{name}.npy", date_time=(1980, 1, 1, 0, 0, 0))
             entry.compress_type, entry.compress_level = kind, 1
             with archive.open(entry, "w") as out:
-                np.lib.format.write_array(out, np.asanyarray(array), allow_pickle=False)
+                if compressed and array.dtype in (bool, np.uint16):
+                    out._compressor = Runs()
+                np.lib.format.write_array(out, array, allow_pickle=False)
 
 
 def load(folder=BUILD):
