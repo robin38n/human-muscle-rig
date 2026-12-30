@@ -60,3 +60,31 @@ void onto(const double *points, const double *triangles, const double *normals, 
         }
     }
 }
+
+void glide(const double *p, const int64_t *faces, const int64_t *ring, const int64_t *points,
+           int64_t count, int64_t width, int64_t strides, int64_t *face) {
+    for (int64_t i = 0; i < count; i++) {
+        const double *x = p + 3 * points[i];
+        for (int64_t step = 0; step < strides; step++) {
+            const int64_t current = face[i];
+            int64_t nearest = current;
+            double here = INFINITY, best = INFINITY;
+            for (int64_t j = 0; j < width; j++) {
+                const int64_t k = ring[width * current + j];
+                if (k == current && here < INFINITY) continue;
+                const int64_t *f = faces + 3 * k;
+                double q[3], w[3];
+                project(x, p + 3 * f[0], p + 3 * f[1], p + 3 * f[2], q);
+                difference(q, x, w);
+                const double d = sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+                if (k == current) here = d;
+                if (d < best) {
+                    best = d;
+                    nearest = k;
+                }
+            }
+            if (!(best < here - 1e-9)) break;
+            face[i] = nearest;
+        }
+    }
+}

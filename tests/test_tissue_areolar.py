@@ -71,6 +71,48 @@ def test_each_pull_glides_as_far_as_when_every_point_is_checked_on_every_stride(
     assert np.array_equal(together.faces, one.faces)
 
 
+@pytest.mark.skipif(areolar._glide() is None, reason="needs the native triangle projection")
+def test_gliding_in_c_keeps_every_face_and_force_from_numpy(pair, monkeypatch):
+    s, layer = pair
+    P, _ = _off(s, (0.0, 0.0, -0.003))
+    which, face, _ = layer.pulls
+    start, call = face.copy(), areolar._glide()
+    called = []
+
+    def glide(*args):
+        called.append(len(args[-1]))
+        call(*args)
+
+    rng = np.random.default_rng(265)
+    for step in (0, 1, areolar.STRIDES):
+        monkeypatch.setattr(areolar, "STRIDES", step)
+        for size in (0.0, 0.0001, 0.004, 0.02):
+            Q = P + rng.normal(size=P.shape) * size
+            face[:] = start
+            monkeypatch.setattr(areolar, "_glide", lambda: None)
+            slow = layer.glide(Q)
+            expected = face.copy()
+            face[:] = start
+            monkeypatch.setattr(areolar, "_glide", lambda: glide)
+            fast = layer.glide(np.asfortranarray(Q))
+            assert face.tobytes() == expected.tobytes()
+            for a, b in zip((slow.faces, *slow.pressed(Q)), (fast.faces, *fast.pressed(Q))):
+                assert np.array_equal(a, b)
+    assert called == [len(which)] * 12
+
+
+@pytest.mark.skipif(areolar._glide() is None, reason="needs the native triangle projection")
+def test_a_tied_face_and_a_gain_below_a_nanometre_leave_a_pull_where_it_was():
+    P = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1.0], [0, 0, 0.0]])
+    faces = np.array([[0, 1, 2], [4, 1, 2]], np.int64)
+    ring = np.array([[1, 0], [0, 1]], np.int64)
+    face, points = np.array([0], np.int64), np.array([3], np.int64)
+    for distance, expected in ((0.0, 0), (0.5e-9, 0), (2e-9, 1)):
+        P[4, 2] = distance
+        areolar._glide()(P, faces, ring, points, 1, 2, 1, face)
+        assert face[0] == expected
+
+
 def test_what_draws_neighbours_together_has_the_forces_and_the_stiffness_that_its_energy_asks_for(pair):
     system, _ = pair
     rng = np.random.default_rng(2)

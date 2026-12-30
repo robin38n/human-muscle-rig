@@ -4,7 +4,7 @@ import numpy as np
 from scipy import sparse
 from scipy.spatial import cKDTree
 
-from .. import meshops
+from .. import meshops, native
 from . import touch
 
 PULL = 255.0
@@ -14,6 +14,13 @@ FAR = 0.012
 ASIDE = 0.3, 0.6
 SLIGHT = 0.01
 LOOK, RING, STRIDES = 6, 28, 4
+
+
+def _glide():
+    if native.projector() is None:
+        return None
+    ids, count = native.WHOLES, native.WHOLE
+    return native.compiled("projection", "glide", native.REALS, ids, ids, ids, count, count, count, ids)
 
 
 @dataclass
@@ -122,7 +129,23 @@ class Areolar:
 
     def glide(self, P):
         (which, face, force), faces = self.pulls, self.on.faces
-        points, moving = self.points[which], np.arange(len(which))
+        points = self.points[which]
+        if (
+            P.dtype == np.float64
+            and P.shape == (len(self.on.body), 3)
+            and face.dtype == np.int64
+            and face.flags.c_contiguous
+            and face.flags.writeable
+            and (move := _glide()) is not None
+        ):
+            move(np.ascontiguousarray(P), faces, self.ring, points, len(points), self.ring.shape[1], STRIDES, face)
+        else:
+            self._across(P, points, face, faces)
+        own = np.repeat(points[:, None], 4, axis=1)
+        return Pull(own, P[faces[face]], force, self.least[which])
+
+    def _across(self, P, points, face, faces):
+        moving = np.arange(len(points))
         for _ in range(STRIDES):
             if not len(moving):
                 break
@@ -135,5 +158,3 @@ class Areolar:
             nearer = np.flatnonzero(d[np.arange(len(moving)), best] < here - 1e-9)
             moving = moving[nearer]
             face[moving] = round_[nearer, best[nearer]]
-        own = np.repeat(points[:, None], 4, axis=1)
-        return Pull(own, P[faces[face]], force, self.least[which])
