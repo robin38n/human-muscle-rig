@@ -197,11 +197,13 @@ def test_a_stage_may_begin_before_its_turn_and_makes_nothing_when_it_is_not_need
     assert ask(repo, WHY.replace("verify", "render")) == "made from other values | None"
 
 
-BOTH = """import contextlib, subprocess, sys
+BOTH = """import contextlib, os, signal, subprocess, sys
 from pipeline import __main__ as run
 begin = subprocess.Popen
 def sleeping(command, **how):
     print((body := begin([sys.executable, "-c", "import time; time.sleep(60)"], **how)).pid, flush=True)
+    if command[-1] == sys.argv[1]:
+        os.kill(os.getpid(), signal.SIGTERM)
     return body
 run._alone = lambda stage: contextlib.nullcontext()
 run.subprocess.Popen = sleeping
@@ -210,10 +212,14 @@ run._both(["all"])
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows ends a process without telling it")
-def test_a_run_of_both_bodies_that_is_told_to_end_leaves_neither_behind():
-    with subprocess.Popen([sys.executable, "-c", BOTH], cwd=REAL.parent, stdout=subprocess.PIPE, text=True) as run:
+@pytest.mark.parametrize("told", ["male", "female", "later"])
+def test_a_run_of_both_bodies_that_is_told_to_end_leaves_neither_behind(told):
+    script = [sys.executable, "-c", BOTH, told]
+    with subprocess.Popen(script, cwd=REAL.parent, stdout=subprocess.PIPE, text=True) as run:
         bodies = [int(run.stdout.readline()) for _ in range(2)]
-        run.terminate()
+        if told == "later":
+            assert run.stdout.readline() == "== male\n"
+            run.terminate()
     assert run.returncode == 143
     for pid in bodies:
         with pytest.raises(ProcessLookupError):

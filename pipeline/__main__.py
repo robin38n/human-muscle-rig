@@ -153,10 +153,20 @@ def _both(arguments):
 
     command = [sys.executable, "-m", "pipeline", *arguments, "--body"]
     how = {"env": os.environ | {HELD: "1", "PYTHONUNBUFFERED": "1"}, "stdout": subprocess.PIPE, "text": True}
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
+
+    def end(*_):
+        sys.exit(128 + signal.SIGTERM)
+
+    signal.signal(signal.SIGTERM, end)
     with _alone("all"):
-        runs = [subprocess.Popen([*command, body], stderr=subprocess.STDOUT, **how) for body in BODIES]
+        runs, early = [], []
+        signal.signal(signal.SIGTERM, lambda *_: early.append(True))
         try:
+            for body in BODIES:
+                runs.append(subprocess.Popen([*command, body], stderr=subprocess.STDOUT, **how))
+            signal.signal(signal.SIGTERM, end)
+            if early:
+                end()
             for body, lines in zip(BODIES, [_told(run) for run in runs]):
                 print(f"== {body}", flush=True)
                 for line in lines:
