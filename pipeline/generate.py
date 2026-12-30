@@ -1,9 +1,6 @@
 import numpy as np
-import scipy
-from scipy import ndimage
-from scipy.spatial import ConvexHull
 
-from . import voxel
+from . import curves, shaping, solvers, voxel
 from .lattice import H
 
 RAW = ("external_oblique",)
@@ -37,18 +34,19 @@ def edges(body, rectus):
     reach = np.zeros(len(y))
     np.maximum.at(reach, row, -rectus[:, 0])
     rows = np.flatnonzero(reach)
-    belly = np.interp(np.arange(len(y)), rows, ndimage.gaussian_filter1d(reach[rows], 3, mode="nearest"))
-    crest, angle = _top(body, "hip_bone"), _bottom(body, "scapula")
+    belly = np.interp(np.arange(len(y)), rows, voxel.smoothed(reach[rows], 3, mode="nearest"))
+    found = voxel.boxes(body.label, len(body.index))
+    crest, angle = y[found[body.index["hip_bone"] - 1][1].stop - 1], y[found[body.index["scapula"] - 1][1].start]
     back = np.interp(y, [crest + 0.02, angle - 0.02, angle + 0.01], [0.072, 0.022, 0.0])
     return {"rectus_abdominis": np.maximum(belly, 0.030), "thoracolumbar_fascia": back}
 
 
 def _top(body, sid):
-    return body.grid.centers(1)[_extent(body.mask(sid), 1)[1]]
+    return body.grid.centers(1)[shaping.extent(body, sid)[1][1] - 1]
 
 
 def _bottom(body, sid):
-    return body.grid.centers(1)[_extent(body.mask(sid), 1)[0]]
+    return body.grid.centers(1)[shaping.extent(body, sid)[0][1]]
 
 
 def rectus_abdominis(body, s):
@@ -71,10 +69,11 @@ def _largest(region, keep=0.05):
 
 def _taut(back):
     whole = np.concatenate([back, back[::-1]])
-    whole = ndimage.grey_closing(whole, 2 * round(FURROW / H) + 1, mode="nearest")
-    level = ndimage.grey_opening(whole, 2 * round(LEVEL / H) + 1, mode="nearest")
+    furrow, broad = 2 * round(FURROW / H) + 1, 2 * round(LEVEL / H) + 1
+    whole = voxel.lowest(voxel.highest(whole, furrow), furrow)
+    level = voxel.highest(voxel.lowest(whole, broad), broad)
     whole = level + np.minimum(whole - level, PROUD / H)
-    return ndimage.gaussian_filter(whole, EVEN / H, mode="nearest")[: len(back)]
+    return voxel.smoothed(whole, EVEN / H, mode="nearest")[: len(back)]
 
 
 def _hindmost(mask, none):
@@ -84,9 +83,7 @@ def _hindmost(mask, none):
 def thoracolumbar_fascia(body, s):
     crest, low = _top(body, "hip_bone"), _bottom(body, "sacrum") + 0.035
     y = body.grid.centers(1)
-    border = scipy.interpolate.PchipInterpolator([low, *(crest + np.array(HEIGHTS))], WIDTHS)(
-        np.clip(y, low, crest + HEIGHTS[-1])
-    )
+    border = curves.monotone([low, *(crest + np.array(HEIGHTS))], WIDTHS)(np.clip(y, low, crest + HEIGHTS[-1]))
     border = np.where(y > crest + HEIGHTS[-1], np.maximum(border, body.edge[s.id]), border)
     within = (body.coords(0) > -border.reshape(1, -1, 1))[:, :, 0] & (y > low)
     upper = (
@@ -102,12 +99,10 @@ def thoracolumbar_fascia(body, s):
     upper, within, y = upper[block], within[block], y[block[1]]
     body = body.window([*lo, 0], [*hi, body.label.shape[2]])
     deep = body.label.shape[2]
-    upper |= ndimage.binary_closing(np.concatenate([upper, upper[::-1]]), voxel.ball(3))[: len(upper)]
+    upper |= voxel.closed(np.concatenate([upper, upper[::-1]]), voxel.ball(3))[: len(upper)]
     own = _hindmost(upper, deep)
     new = _taut(np.maximum(_hindmost(body.label > 0, deep), own))
-    new = np.maximum(
-        new, ndimage.gaussian_filter(ndimage.maximum_filter(_hindmost(body.part > 0, deep), 5) + SKIN / H, 1)
-    )
+    new = np.maximum(new, voxel.smoothed(voxel.highest(_hindmost(body.part > 0, deep), 5) + SKIN / H, 1))
     share = np.clip((crest + BLEND[1] - y) / (BLEND[1] - BLEND[0]), 0, 1)
     share = share * share * (3 - 2 * share)
     k = np.arange(deep)
@@ -158,18 +153,12 @@ def _shell(body, s, region):
 
 
 def _convex(body, mask):
-    points = body.grid.world(np.argwhere(mask & ~ndimage.binary_erosion(mask)))
-    hull = ConvexHull(np.concatenate([points, points * [-1.0, 1.0, 1.0]]))
-    x, y, z = body.coords(0)[:, :, 0], body.coords(1)[:, :, 0], body.grid.centers(2)
-    low, high = np.full(mask.shape[:2], -np.inf), np.full(mask.shape[:2], np.inf)
-    for a, b, c, d in hull.equations:
-        d -= 1e-3 * H
-        if abs(c) < 1e-9:
-            high[a * x + b * y + d > 0] = -np.inf
-        elif c > 0:
-            np.minimum(high, -(a * x + b * y + d) / c, out=high)
-        else:
-            np.maximum(low, -(a * x + b * y + d) / c, out=low)
+    inner = ~voxel.grown(~np.pad(mask, 1))[1:-1, 1:-1, 1:-1]
+    points = body.grid.world(np.argwhere(mask & ~inner))
+    planes = solvers.hull_planes(np.concatenate([points, points * [-1.0, 1.0, 1.0]]))
+    planes[:, 3] -= 1e-3 * H
+    low, high = solvers.columns_between(planes, body.grid.centers(0), body.grid.centers(1), 1e-9)
+    z = body.grid.centers(2)
     return (z >= low[:, :, None]) & (z <= high[:, :, None])
 
 
