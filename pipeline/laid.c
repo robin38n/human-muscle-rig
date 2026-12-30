@@ -401,7 +401,8 @@ void descend(const struct laid *sheet, const struct state *now, int64_t size) {
     struct crew crew = {sheet, now, PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, size, 0, 0};
     struct worker workers[size];
     for (int64_t k = 0; k < size; k++) workers[k] = (struct worker){&crew, k, 0};
-    for (int64_t k = 1; k < size; k++) pthread_create(&workers[k].thread, NULL, work, workers + k);
+    for (int64_t k = 1; k < size; k++)
+        if (pthread_create(&workers[k].thread, NULL, work, workers + k)) abort();
     work(workers);
     for (int64_t k = 1; k < size; k++) pthread_join(workers[k].thread, NULL);
 }
