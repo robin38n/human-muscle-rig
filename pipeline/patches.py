@@ -130,21 +130,9 @@ class Lattice:
         inside = self.inside[::2, ::2, ::2]
         depth, nearest = voxel.distance(~inside), voxel.nearest(~inside)
         tissue = _coarsen(self.label > 0)[: inside.shape[0], : inside.shape[1], : inside.shape[2]]
-        state = np.where(tissue, 1, np.where(inside, 0, 2)).astype(np.int8)
-        sees = np.zeros(inside.shape, bool)
-        for axis, sign in ((0, -1), (1, 1), (1, -1), (2, 1), (2, -1)):
-            sees |= _sight(state, axis, sign)
-        start = np.argwhere((depth * h > CAVITY) & ~sees)
-        end = np.column_stack(np.unravel_index(nearest[tuple(start.T)], inside.shape))
-        length = np.linalg.norm(end - start, axis=1)
-        direction = (end - start) / length[:, None]
-        blocked = np.zeros(len(start), bool)
-        for step in range(1, int(length.max(initial=0)) + 1):
-            on = np.flatnonzero(~blocked & (step < length))
-            p = np.round(start[on] + direction[on] * step).astype(np.int64)
-            blocked[on] = tissue[p[:, 0], p[:, 1], p[:, 2]]
-        out = np.zeros(inside.shape, bool)
-        out[tuple(start[blocked].T)] = True
+        state = np.where(tissue, np.uint8(1), np.where(inside, np.uint8(0), np.uint8(2)))
+        out = np.empty(inside.shape, bool)
+        native.compiled("cavity", "enclosed")(state, state.shape, depth * h > CAVITY, nearest, out)
         return out
 
 
@@ -161,21 +149,11 @@ def _store_exterior():
     savez(BUILD / "exterior.npz", packed, compressed=True)
 
 
-def _sight(state, axis, sign):
-    a = np.moveaxis(state, axis, -1)[..., ::sign]
-    n = a.shape[-1]
-    a = np.concatenate([a, np.full(a.shape[:-1] + (1,), 2, a.dtype)], axis=-1)
-    stop = np.where(a != 0, np.arange(n + 1), n)
-    stop = np.minimum.accumulate(stop[..., ::-1], axis=-1)[..., ::-1]
-    seen = np.take_along_axis(a, stop[..., 1:], axis=-1) == 2
-    return np.moveaxis(seen[..., ::sign], -1, axis)
-
-
 def _coarsen(mask):
-    pad = [(0, s % 2) for s in mask.shape]
-    m = np.pad(mask, pad)
-    a, b, c = (s // 2 for s in m.shape)
-    return m.reshape(a, 2, b, 2, c, 2).any(axis=(1, 3, 5))
+    m = np.pad(mask, [(0, s % 2) for s in mask.shape])
+    m = m[::2] | m[1::2]
+    m = m[:, ::2] | m[:, 1::2]
+    return m.view(np.uint16) != 0
 
 
 def _upsample(mask, shape):
