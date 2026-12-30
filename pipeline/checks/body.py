@@ -17,7 +17,7 @@ FILLED = 0.2
 OFF, LYING_LIMIT = (0.018, 0.024), 0.04
 THROUGH_LIMIT, THROUGH, LOOKS = 0.07, 0.03, 0.003
 POINTS = 60
-COVERED = {"serratus_anterior"}
+NOT_JUDGED = {"serratus_anterior", "tensor_fasciae_latae"}
 FREE = 0.010
 OVER = "trapezius_lower", "trapezius_middle"
 FLECK_LIMIT, FLECK_STEP = 20e-6, 0.001
@@ -533,8 +533,9 @@ class Lying:
 
         self.skeleton = m.skeleton
         self.muscles = []
-        for name, spec in m.skeleton.config["binding"].get("laid", {}).get("sheets", {}).items():
-            if "poses" in spec or name in COVERED:
+        sheets = m.skeleton.config["binding"].get("laid", {}).get("sheets", {})
+        for name, spec in {tuple(spec.get("muscles", [name])): (name, spec) for name, spec in sheets.items()}.values():
+            if name in NOT_JUDGED:
                 continue
             for side in "rl":
                 own, under = of(spec.get("muscles", [name]), side), of(spec["under"], side)
