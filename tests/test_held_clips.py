@@ -212,11 +212,10 @@ def test_the_keys_of_a_clip_stand_where_the_clip_stands_when_it_rests_at_them_an
             if found is None:
                 flying += 1
                 continue
-            turned, stands, held, hold = found
-            assert [anchor for anchor, _ in held] == [anchor for anchor, *_ in frames[f].targets]
-            assert hold == frames[f].hold
+            assert [anchor for anchor, _ in found.held] == [anchor for anchor, *_ in frames[f].targets]
+            assert found.hold == frames[f].hold and np.array_equal(found.shown[0], q[f])
             if not options.get("pass"):
-                where = [pose.world_matrices(sk, *placed)[:, :3, 3] for placed in ((turned, stands), (q[f], root[f]))]
+                where = [pose.world_matrices(sk, *own)[:, :3, 3] for own in ((found.q, found.root), found.shown)]
                 assert np.allclose(*where, atol=1e-9), (name, f)
     assert flying > 0
 
