@@ -59,6 +59,15 @@ fn halved(bound: f64, kept: &mut [bool], error: impl Fn(usize, usize) -> (usize,
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn aligned(mut values: Filled<[f64; 4]>) {
+    for i in 1..values.len() {
+        if summed(&values[i], &values[i - 1]) < 0.0 {
+            values[i] = values[i].map(|x| -x);
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn rotations(values: Given<[f64; 4]>, bound: f64, mut kept: Filled<bool>) {
     halved(bound, &mut kept, |a, b| turned(&values, a, b));
 }

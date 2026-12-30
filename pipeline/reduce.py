@@ -48,10 +48,8 @@ def translation_keys(v, bound=TRANSLATION_BOUND):
 
 
 def continuous(q):
-    q = q.copy()
-    for i in range(1, len(q)):
-        if q[i] @ q[i - 1] < 0:
-            q[i] = -q[i]
+    q = np.array(q, np.float64, order="C")
+    native.compiled("keyed", "aligned")(q)
     return q
 
 
