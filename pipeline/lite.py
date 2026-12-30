@@ -42,7 +42,7 @@ BORDER_REACH = 0.004
 def build(log=print, body=BODY):
     folder = build_of(body)
     stored = folder / "lite.pkl"
-    kept.apart("lite", "lite._store", [stored], log, body)
+    kept.apart("lite", "lite._store", [stored], log, body, tight=True)
     return pickle.loads(stored.read_bytes())
 
 

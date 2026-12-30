@@ -17,7 +17,7 @@ LIGHT = 0.4
 
 def build(log=print, body=BODY):
     stored = build_of(body) / "head.pkl"
-    kept.apart("head", "plain._store", [stored], log, body)
+    kept.apart("head", "plain._store", [stored], log, body, tight=True)
     return pickle.loads(stored.read_bytes())
 
 
