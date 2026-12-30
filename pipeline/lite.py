@@ -2,10 +2,11 @@ import pickle
 
 import numpy as np
 from scipy import ndimage
-from scipy.spatial import ConvexHull, cKDTree
+from scipy.spatial import ConvexHull
 
-from . import catalog, closed, kept, lattice, meshops, model, native, parallel, rig, shade, skin, strung, voxel
+from . import catalog, closed, graph, kept, lattice, meshops, model, native, parallel, rig, shade, skin, strung, voxel
 from .paths import BODY, BUILD, build_of
+from .tree import Tree
 
 TRIANGLES = 36_750
 EXTREMITY_TRIANGLES = 5_000
@@ -387,7 +388,7 @@ def face_structures(body, V, F, extremities):
             break
     if (found == 0).any():
         has = np.flatnonzero(found > 0)
-        found[found == 0] = found[has[cKDTree(C[has]).query(C[found == 0])[1]]]
+        found[found == 0] = found[has[Tree(C[has]).query(C[found == 0])[1]]]
     distance, which = extremity_distance(body, extremities, C - n * 0.002)
     on_bone = (found > 0) & body.is_bone[np.maximum(found, 0)]
     wrist = np.array([0.0] + [BLEND if kind == "hand" else 0.0 for kind, _, _ in extremities])[which]
@@ -426,7 +427,7 @@ def seen_structures(V, F, found, seen):
         return found
     C = V[F].mean(axis=1)
     out = found.copy()
-    out[lost] = found[np.flatnonzero(seen)[cKDTree(C[seen]).query(C[lost])[1]]]
+    out[lost] = found[np.flatnonzero(seen)[Tree(C[seen]).query(C[lost])[1]]]
     return out
 
 
@@ -454,7 +455,8 @@ def face_cells(body, V, F, extremities, structures_of_kind, seen):
         found[rows] = found[across[rows, pick[rows]]]
     for _ in range(10):
         cell = cells(found)
-        region = meshops.joined(pairs[cell[pairs[:, 0]] == cell[pairs[:, 1]]], len(F))
+        same = cell[pairs[:, 0]] == cell[pairs[:, 1]]
+        _, region = graph.parts(len(F), *pairs[same].T)
         size = np.bincount(region)
         small = np.flatnonzero(size[region] < MIN_REGION)
         if not len(small):
@@ -489,7 +491,7 @@ def shading(body, occ, V, F, N, face_cell):
     border = edges[face_cell[faces[:, 0]] != face_cell[faces[:, 1]]]
     t = np.linspace(0, 1, 9)[:, None, None]
     points = (V[border[:, 0]] * (1 - t) + V[border[:, 1]] * t).reshape(-1, 3)
-    distance = cKDTree(points).query(V, distance_upper_bound=BORDER_REACH)[0]
+    distance = Tree(points).query(V, reach=BORDER_REACH)[0]
     near = np.clip(1 - distance / BORDER_REACH, 0, 1)
     return (ao * (1 - model.BORDER_STRENGTH * near)).astype(np.float32)
 
@@ -558,14 +560,14 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
             continue
         if s.id in taken:
             points, given = taken[s.id]
-            distance, near = cKDTree(points).query(V[sel], k=TAKEN)
+            distance, near = Tree(points).query(V[sel], k=TAKEN)
             share = 1 / np.maximum(distance, 1e-4) ** 2
             W[sel] = np.einsum("nk,nkj->nj", share / share.sum(axis=1, keepdims=True), given[near])
             continue
         w = field_.sample(V[sel], skeleton.mirror, limb)
         if s.id == "foot":
             bone = np.isin(body.part, feet)
-            nearest = body.part[bone][cKDTree(body.grid.world(np.argwhere(bone))).query(V[sel])[1]]
+            nearest = body.part[bone][Tree(body.grid.world(np.argwhere(bone))).query(V[sel])[1]]
             ahead = np.isin(nearest, toes)
             w[ahead] = [bone_weights[body.parts[i - 1]] for i in nearest[ahead]]
             fixed[sel[ahead]] = True

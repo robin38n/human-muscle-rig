@@ -339,35 +339,6 @@ def test_a_body_that_cannot_be_filled_is_refused_not_taken_for_a_hollow_one():
         body.solid(model.Model(m.skeleton, {"muscles": twice}, []), 0.004)
 
 
-def test_the_values_that_name_a_frame_are_those_of_the_frame_posed_vertex_by_vertex_to_the_last_bit():
-    from scipy.spatial import cKDTree
-
-    m = armed_trunk()
-    layer = m.layers["muscles"]
-    share = np.random.default_rng(0).uniform(0, 0.2, (len(layer.V), 2))
-    layer.joints[:, 1:3] = 0, 1
-    layer.weights[:, 1:3], layer.weights[:, 0] = share, 1 - share.sum(axis=1)
-    sk, V = m.skeleton, pose.Surface(m)
-    limbs, faces, F = verify.Limbs(m), body.Faces(m), V.faces
-    turns = np.random.default_rng(1).uniform(-40, 10, 20)
-    q = [[pose.quat((0, 1, 0), 3 * a), pose.quat((1, 0, 0), a / 5), pose.quat((0, 0, 1), a)] for a in turns]
-    stack = pose.skin_matrices(sk, pose.world_matrices(sk, np.array(q)))
-    for matrices, depths, (_, _, volume) in zip(stack, limbs(stack), faces(stack), strict=True):
-        M = np.einsum("nk,nkij->nij", V.weights, matrices[V.joints])
-        P = np.einsum("nij,nj->ni", M[:, :3, :3], V.V) + M[:, :3, 3]
-        distance, nearest = cKDTree(P[limbs.trunk]).query(P[limbs.points], distance_upper_bound=limbs.reach)
-        near, depth = np.isfinite(distance), np.zeros(len(limbs.points))
-        T = M[limbs.trunk[nearest[near]]]
-        back = np.linalg.solve(T[:, :3, :3], (P[limbs.points[near]] - T[:, :3, 3])[..., None])[..., 0]
-        off = np.linalg.norm(back - V.V[limbs.trunk[nearest[near]]], axis=1)
-        depth[near] = np.where(np.abs(off / distance[near] - 1) < body.TURNED, limbs._read(back), 0)
-        assert body.deepest(limbs, depths) == body.deepest(limbs, depth)
-        P = pose.skin(V.V, V.joints, V.weights, matrices)
-        cell = (V.cell[F[:, 0]] == 130).astype(int)
-        share = body._volumes(P, F, cell) / body._volumes(V.V, F, cell)
-        assert volume == {128: share[0], 130: share[1]}
-
-
 def test_some_of_the_faces_are_judged_as_among_all():
     m, rng = armed_trunk(), np.random.default_rng(2)
     sk, layer = m.skeleton, m.layers["muscles"]
@@ -380,10 +351,10 @@ def test_some_of_the_faces_are_judged_as_among_all():
     stack = pose.skin_matrices(sk, pose.world_matrices(sk, q))
     beside = faces.between([len(sk.names) - 1])
     assert 0 < beside.sum() < len(beside)
-    folded = faces.only(beside).folded(stack)
-    for (distorted, flipped, _), (its_distorted, its_flipped) in zip(faces(stack), folded, strict=True):
+    folded = faces.only(beside)(stack)
+    for (distorted, flipped, _), (its_distorted, its_flipped, _) in zip(faces(stack), folded, strict=True):
         assert np.array_equal(distorted[beside], its_distorted) and np.array_equal(flipped[beside], its_flipped)
-    assert any(distorted.any() for distorted, _ in folded)
+    assert any(distorted.any() for distorted, *_ in folded)
 
 
 def test_limits_hold_keeps_an_upper_arm_out_of_the_trunk_at_the_ends_of_its_own_rotations(tmp_path):

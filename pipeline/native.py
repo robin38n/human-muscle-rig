@@ -158,9 +158,9 @@ def _looks(axes, F, directions, step):
 
 
 def beside(points):
-    from scipy.spatial import cKDTree
+    from .tree import Tree
 
-    return cKDTree(points, leafsize=1).indices.astype(np.int64)
+    return Tree(points).order()
 
 
 def nearest(points, order, asked, reach, turn=None, start=None):
