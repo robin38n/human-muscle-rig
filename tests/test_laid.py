@@ -7,7 +7,7 @@ from scipy import ndimage
 from scipy.spatial import cKDTree
 
 from pipeline import laid, meshops, native, pose, rays, rig
-from pipeline.checks import body
+from pipeline.checks import body, raised
 from pipeline.paths import BODIES, build_of
 
 from .shapes import box
@@ -114,6 +114,36 @@ def test_a_laid_muscle_is_to_be_thinner_where_it_is_stretched():
     turned = np.concatenate([V[n:], V[:n]])
     thick = sheet.thickness(np.stack([longer, half * [1, 2, 1], turned], axis=1))[0][middle] / sheet.thick[middle]
     assert np.allclose(thick, [2, 1, -1], atol=0.06)
+
+
+def test_points_are_carried_where_they_are_to_go_by_the_joints_that_go_there():
+    V = np.array([[-0.08, 1.2, 0.0], [-0.06, 1.2, 0.0], [-0.04, 1.2, 0.0]])
+    still, up, out = np.eye(4), np.eye(4), np.eye(4)
+    up[1, 3], out[0, 3] = 0.04, -0.04
+    matrices = np.array([[still, still, still], [still, up, out]])
+    goes = np.stack([V, V + [-0.01, 0.02, 0]], axis=1)
+    W = laid.carried_to(V, goes, matrices, [0, 1, 2], np.ones(2))
+    assert np.allclose(W, [0.25, 0.5, 0.25], atol=0.01)
+
+
+def test_an_edge_comes_to_lie_between_the_ribs_and_what_covers_it():
+    x, y = (axis.ravel() for axis in np.meshgrid(np.linspace(-0.1, 0, 41), np.linspace(1.1, 1.3, 81)))
+    ribs = np.stack([x, y, np.zeros_like(x)], axis=1)
+    cover = np.concatenate([ribs - [0, 0, 0.010], ribs - [0, 0, 0.006]])
+    points = np.array([[-0.05, 1.2, 0.02], [-0.05, 1.2, -0.03], [-0.05, 1.2, -0.003], [-0.3, 1.2, 0.02]])
+    assert np.allclose(laid._between(points, ribs, cover)[:, 2], [-0.002, -0.0045, -0.003, 0.02])
+
+
+def test_a_sheet_feels_what_is_beneath_it_all_over_its_faces():
+    V, F = (
+        np.array([[0.0, 0, 0], [0.03, 0, 0], [0, 0.03, 0], [0.01, 0.01, 0.01]]),
+        [[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]],
+    )
+    parts = [(V, np.array(F))]
+    for touches in (laid.MIDDLE, laid.SPREAD):
+        sheet, inside = laid.Sheet(parts, touches), touches @ V[F[0]]
+        assert np.allclose(touches.sum(axis=1), 1) and np.allclose(sheet.shares.sum(), sheet.area.sum())
+        assert np.allclose((sheet.places @ V)[len(V) :: len(F)], inside) and len(sheet.facing) == len(sheet.shares)
 
 
 @pytest.mark.skipif(laid._in_c() is None, reason="needs a C compiler")
@@ -252,6 +282,11 @@ def test_the_trapezius_runs_smooth_over_the_edge_of_latissimus(built, arm):
         out = np.array([-z[k].mean() if k.any() else np.nan for k in at])
         rise = out[9:-9] - (out[:-18] + out[18:]) / 2
         assert np.nanmax(rise) < 0.0125, middle
+
+
+def test_hardly_a_rib_shows_beside_the_blades_lower_corner_in_a_shrug_or_a_hang(built):
+    for arm in (raised.SHRUG, raised.HANG):
+        assert raised.measure(built, arm)["corner"] < raised.LIMITS["corner"]
 
 
 def test_the_rhomboids_are_a_sheet_without_a_hole(built):
