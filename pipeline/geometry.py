@@ -127,8 +127,12 @@ def build_body(structures, log=print):
 MADE = ("sheet", "eye", "ear")
 
 
+def _goes_on_as_sheet(s):
+    return s.generate == "sheet" and s.parts and not s.own_mesh
+
+
 def _has_own_mesh(s):
-    return s.generate in MADE or (s.own_mesh and s.layer != "bones")
+    return (s.generate in MADE and not _goes_on_as_sheet(s)) or (s.own_mesh and s.layer != "bones")
 
 
 def _made(log):
@@ -201,7 +205,9 @@ def _candidates(body, s):
         thin = occ & ~voxel.grown(voxel.opened(occ, voxel.ball(s.min_thickness_mm / 2000 / H)), 2)
         occ |= grow_inward(thin, depth, s.min_thickness_mm / 1000 - 2 * H) & inside
         occ = shaping.sealed(occ) & inside
-    if s.generate:
+    if s.down_to:
+        occ &= (g.centers(1) > s.down_to / 1000)[:, None]
+    if s.generate and not _goes_on_as_sheet(s):
         return g, np.empty(0, np.int64), np.empty(0), occ
     raw = occ if s.id in generate.RAW else None
     if s.beside:
@@ -361,7 +367,8 @@ def _build(log=print):
             ends = (skeleton.positions[skeleton.index(name)] for name in ("upper_arm_r", "forearm_r"))
             parted = parting.Parted(body, *ends)
             meshes = {sid: parts.result() for sid, parts in meshes.items()}
-    meshes |= {sid: [(sid, *mesh)] for sid, mesh in made.items()}
+    for sid, mesh in made.items():
+        meshes[sid] = [(sid, *meshops.merge([*(part[1:] for part in meshes.get(sid, ())), mesh]))]
     out = {}
     for s in shown:
         if s.id not in body.index:

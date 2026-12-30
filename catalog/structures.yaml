@@ -834,6 +834,8 @@ structures:
     names: {la: Musculus palmaris longus, en: Palmaris longus, de: Langer Hohlhandmuskel}
     parts:
       - {element: FJ1502, name: right palmaris longus}
+    generate: sheet
+    down_to: 802
   - id: flexor_carpi_ulnaris
     cell: 218
     layer: muscles
@@ -1730,10 +1732,7 @@ structures:
     side: paired
     group: connective
     names: {la: Retinaculum musculorum flexorum, en: Flexor retinaculum, de: Karpalband}
-    own_mesh: true
-    triangle_mm2: 8
-    parts:
-      - {element: FJ1471, name: flexor retinaculum of right wrist}
+    generate: sheet
   - id: long_plantar_ligament
     cell: 396
     layer: connective

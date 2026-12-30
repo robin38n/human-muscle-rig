@@ -54,6 +54,7 @@ class Structure:
     join_mm: float = 0.0
     grow_mm: float = 0.0
     beside: str | None = None
+    down_to: float | None = None
     meets: bool = False
     lies: dict | None = None
     flush: dict | None = None
@@ -108,6 +109,7 @@ def _structures(path):
             join_mm=entry.pop("join_mm", 0.0),
             grow_mm=entry.pop("grow_mm", 0.0),
             beside=entry.pop("beside", None),
+            down_to=entry.pop("down_to", None),
             meets=entry.pop("meets", False),
             **{key: entry.pop(key, None) for key in ("lies", "flush", "clings")},
             joints=tuple(entry.pop("joints", ())),
