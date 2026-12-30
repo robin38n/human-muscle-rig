@@ -1,33 +1,21 @@
 import itertools
 
 import numpy as np
-from scipy import ndimage
-from scipy.spatial import cKDTree
 
-from .. import pose, rays, tables
+from .. import pictures, pose, rays, tables
 from ..paths import RIG
+from ..tree import Tree
 
 TABLE = RIG / "smooth.yaml"
 FOLLOWED, MARGIN = 0.010, 0.016
 FINE, COARSE, WIDE = 0.7, 1.0, 0.025
 LEFT, HELD = 0.03, 0.004
 AT_MOST = 5
-
-
-def _across(a, b):
-    return a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]
+EVEN = 1e-9
 
 
 def _unit(v):
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
-
-
-def _shaded(P, F):
-    faces, out = _unit(np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])), np.zeros_like(P)
-    for k in range(3):
-        a, b = (_unit(P[F[:, (k + n) % 3]] - P[F[:, k]]) for n in (1, 2))
-        np.add.at(out, F[:, k], faces * np.arccos(np.clip(np.einsum("ij,ij->i", a, b), -1, 1))[:, None])
-    return _unit(out)
 
 
 class Figure:
@@ -43,17 +31,22 @@ class Figure:
         self.F = np.ascontiguousarray(F[~shell[cell[F[:, 0]]]])
         self.cell = cell[self.F[:, 0]].astype(int)
         self.side = sides[self.cell]
+        self._parts = {}
 
     def limb(self, joint):
         sk = self.skeleton
         return self.surface.bound(tuple(sk.below(sk.index(joint))))[self.F].any(axis=1)
 
     def part(self, name):
-        if name is None:
-            return np.ones(len(self.F), bool)
-        if name == "without arms":
-            return ~(self.limb("upper_arm_r") | self.limb("upper_arm_l"))
-        return self.limb({"arm": "upper_arm_r", "leg": "thigh_r"}[name])
+        if name not in self._parts:
+            if name is None:
+                held = np.ones(len(self.F), bool)
+            elif name == "without arms":
+                held = ~(self.limb("upper_arm_r") | self.limb("upper_arm_l"))
+            else:
+                held = self.limb({"arm": "upper_arm_r", "leg": "thigh_r"}[name])
+            self._parts[name] = held
+        return self._parts[name]
 
     def marked(self, names):
         mask = self.cells.copy()
@@ -80,38 +73,35 @@ class Look:
         self.axes = np.stack([aside / self.step, np.cross(ahead, aside) / self.step, ahead])
         half = round((self.radius + MARGIN) / self.step)
         self.size = 2 * half + 1
-        self.q = P @ self.axes.T - self.axes @ (near @ P[v] / near.sum()) + [half, half, 0]
-        u, w = self.q[:, 0], self.q[:, 1]
-        (a, b, c), last = figure.F.T, self.size - 1
-        seen = figure.part(place.get("part"))
-        for k in (u, w):
-            seen &= (np.maximum(np.maximum(k[a], k[b]), k[c]) >= 0) & (np.minimum(np.minimum(k[a], k[b]), k[c]) <= last)
-        self.near = np.flatnonzero(seen)
+        self.q = P @ self.axes.T
+        for k, (off, over) in enumerate(zip(self.axes @ (near @ P[v] / near.sum()), (half, half, 0))):
+            self.q[:, k] -= off
+            self.q[:, k] += over
+        last = self.size - 1
+        within = (0, 0, -np.inf), (last, last, np.inf)
+        self.near = pictures.reaching(self.q, figure.F, *within, figure.part(place.get("part")))
         self.face, self.depth, self.inside = self._first(self.near)
         y, x = np.mgrid[: self.size, : self.size] - half
         self.window = np.hypot(x, y) * self.step < self.radius
 
     def _first(self, some):
-        face, depth, inside = rays.window(self.q, self.figure.F[some], self.size)
-        return np.where(face >= 0, np.append(some, -1)[face], -1), depth, inside
+        return rays.window(self.q, self.figure.F, self.size, some)
 
     def own(self, of):
         return (self.face >= 0) & self.figure.of(of)[self.face]
 
     def normals(self, own):
-        F = self.figure.F
-        N = _shaded(self.P, F[np.isin(self.figure.cell, np.unique(self.figure.cell[self.face[own]]))])
+        F, cell = self.figure.F, self.figure.cell
+        shown = np.zeros(len(self.figure.cells), bool)
+        shown[cell[self.face[own]]] = True
+        N = pictures.angle_normals(self.P, F[shown[cell]])
         i, j = np.nonzero(own)
-        F = F[self.face[i, j]]
-        q = self.q[F][:, :, :2]
-        a, b, p = q[:, 1] - q[:, 0], q[:, 2] - q[:, 0], np.stack([i, j], 1) - q[:, 0]
-        s, t = _across(p, b) / _across(a, b), _across(a, p) / _across(a, b)
         out = np.zeros((*own.shape, 3))
-        out[i, j] = _unit(np.einsum("nk,nkc->nc", np.clip(np.stack([1 - s - t, s, t], 1), 0, 1), N[F]))
+        out[i, j] = pictures.between_corners(self.q[:, :2], F, self.face[i, j], np.stack([i, j], 1), N)
         return out
 
     def blurred(self, a, mm):
-        return ndimage.gaussian_filter(a.astype(float), mm / 1000 / self.step, truncate=2.5, mode="constant")
+        return pictures.gaussian(a.astype(float), mm / 1000 / self.step, truncate=2.5)
 
     def area(self, mask):
         return float((mask & self.window).sum() * self.cm2)
@@ -142,22 +132,22 @@ def creased(look, of, broad=4, turn=15):
             for side in (a, b):
                 single[side] &= ~(both & (jump > 0.006))
                 lap[side] |= both & (jump > 0.003 + 2 * look.step * np.maximum(slope[axis][a], slope[axis][b]))
-        out |= ndimage.binary_dilation(lap, iterations=max(1, round(0.0015 / look.step))) & mask
-        labels, _ = ndimage.label(single)
-        for k, box in enumerate(ndimage.find_objects(labels), 1):
+        out |= pictures.grown(lap, max(1, round(0.0015 / look.step))) & mask
+        labels, count = pictures.labelled(single)
+        for k, box in enumerate(pictures.boxes(labels, count), 1):
             one = labels[box] == k
             if one.sum() * look.cm2 < 0.2:
                 continue
             g = np.where(one[..., None], n[box], 0)
             mean = _unit(np.stack([look.blurred(g[..., c], broad) for c in range(3)], -1))
-            inner = ndimage.binary_erosion(np.pad(one, 1), iterations=max(1, round(0.002 / look.step)))[1:-1, 1:-1]
+            inner = pictures.shrunk(np.pad(one, 1), max(1, round(0.002 / look.step)))[1:-1, 1:-1]
             out[box] |= inner & ((g * mean).sum(-1) < np.cos(np.radians(turn)))
     return look.area(out)
 
 
 def ragged(look, of, soft=4):
     own = look.own(of)
-    return look.area((look.blurred(own, soft) > 0.5) != own)
+    return look.area((look.blurred(own, soft) > 0.5 + EVEN) != own)
 
 
 def opened(look, of, across=0, deep=1.5, bare=()):
@@ -165,8 +155,8 @@ def opened(look, of, across=0, deep=1.5, bare=()):
     out = own & look.inside | look.own(bare)
     if across:
         r, pad = across / 1000 / look.step, 60
-        wide = ndimage.distance_transform_edt(~np.pad(own, pad)) <= r
-        filled = (ndimage.distance_transform_edt(wide) > r)[pad:-pad, pad:-pad] & ~own
+        wide = pictures.distance(np.pad(own, pad)) <= r
+        filled = (pictures.distance(~wide) > r)[pad:-pad, pad:-pad] & ~own
         near = look.blurred(np.where(own, look.depth, 0), across) / np.maximum(look.blurred(own, across), 1e-6)
         out |= filled & (look.depth > near + deep / 1000)
     return look.area(out)
@@ -191,10 +181,8 @@ def stretched(look, of, times=2.5):
     own, out = look.own(of), np.zeros(look.face.shape, bool)
     F = look.figure.F[look.face[own]]
 
-    def longest(X):
-        return np.stack([np.linalg.norm(X[F[:, a]] - X[F[:, b]], axis=1) for a, b in ((0, 1), (1, 2), (2, 0))])
-
-    out[own] = (longest(look.P) / np.maximum(longest(look.figure.V), 0.002)).max(axis=0) > times
+    posed, rest = (pictures.side_lengths(X, F) for X in (look.P, look.figure.V))
+    out[own] = (posed / np.maximum(rest, 0.002)).max(axis=0) > times
     return look.area(out)
 
 
@@ -222,7 +210,7 @@ def bent(look, of, over=12):
     k = np.round((s - first) / 0.001).astype(int) + 12
     ok = (k >= 0) & (k < count + 24)
     sums = [np.bincount(k[ok], each * w[ok], count + 24) for each in (*posed[ok].T, np.ones(ok.sum()))]
-    sums = ndimage.gaussian_filter1d(np.stack(sums, 1), 4, axis=0, mode="constant")[12:-12]
+    sums = pictures.gaussian(np.stack(sums, 1), 4, axes=(0,))[12:-12]
     line = sums[:, :3] / np.maximum(sums[:, 3:], 1e-12)
     far = np.append(0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1)))
     line = np.stack([np.interp(np.arange(0, far[-1], 0.001), far, x) for x in line.T], 1)
@@ -241,7 +229,7 @@ def loose(look, of, bones, share=95):
         n = np.repeat(_unit(np.cross(X[B[:, 1]] - X[B[:, 0]], X[B[:, 2]] - X[B[:, 0]])), theirs.shape[1], 0)
         theirs = theirs.reshape(-1, 3)
         keep = np.linalg.norm(theirs - mine.mean(0), axis=1) < look.radius * 4
-        d, i = cKDTree(theirs[keep]).query(mine)
+        d, i = Tree(theirs[keep]).query(mine)
         return np.where(((mine - theirs[keep][i]) * n[keep][i]).sum(1) < 0, -d, d)
 
     rest = height(figure.V)

@@ -2,7 +2,7 @@ import itertools
 
 import numpy as np
 
-from . import kept, native, parallel
+from . import kept, native, parallel, pictures
 
 STEP = 0.008
 DOUBT, FINE_STEP = 0.001, 0.002
@@ -104,22 +104,14 @@ def picture(V, F, direction, step):
     return out[tuple(slice(b, k.max(initial=b) + 1) for k, b in zip(met, begin))]
 
 
-def window(q, F, size):
-    from . import native
-
-    out = np.full((size, size), native.NONE)
-    if len(F):
-        axes, F = np.ascontiguousarray(q.T), np.ascontiguousarray(F, np.int64)
-        (i0, i1), (j0, j1) = ((int(np.floor(k[F].min())), int(np.ceil(k[F].max()))) for k in axes[:2])
-        wide, bits = j1 - j0 + 1, int(len(F) - 1).bit_length()
-        there, back = np.full((2, (i1 - i0 + 1) * wide), native.NONE)
-        native.compiled("rays", "cast")(axes, F, (i0, j0), wide, bits, there, back)
-        i, j = (slice(max(k, 0), min(k_end + 1, size)) for k, k_end in ((i0, i1), (j0, j1)))
-        out[i, j] = there.reshape(-1, wide)[i.start - i0 : i.stop - i0, j.start - j0 : j.stop - j0]
-    face, depth, behind = np.full(out.shape, -1), np.full(out.shape, np.inf), np.zeros(out.shape, bool)
-    if (hit := out != native.NONE).any():
-        keys = out[hit]
-        face[hit], depth[hit], behind[hit] = keys & ((1 << bits) - 1), (keys >> bits + 1) * 1e-7, keys >> bits & 1
+def window(q, F, size, some=None):
+    some = np.arange(len(F)) if some is None else some
+    keys = pictures.windowed(q.T, F, some, size)
+    face, depth, behind = np.full(keys.shape, -1), np.full(keys.shape, np.inf), np.zeros(keys.shape, bool)
+    if (hit := keys != native.NONE).any():
+        found, bits = keys[hit], int(len(some) - 1).bit_length()
+        face[hit], depth[hit] = some[found & ((1 << bits) - 1)], (found >> bits + 1) * 1e-7
+        behind[hit] = found >> bits & 1
     return face, depth, behind
 
 
