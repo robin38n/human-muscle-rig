@@ -72,7 +72,7 @@ def painted(cells, patches, cell_of, mode):
 
 def role_color(ramps, role, intensity=1.0):
     light, full = ramps[role]["light"], ramps[role]["full"]
-    return tuple(math.floor(a + (b - a) * intensity + 0.5) for a, b in zip(light, full))
+    return tuple([math.floor(a + (b - a) * intensity + 0.5) for a, b in zip(light, full)])
 
 
 def role_paint(roles, ramps, patches, cell_of, surfaces):
