@@ -97,6 +97,13 @@ def test_an_arm_that_two_sets_of_angles_turn_alike_is_read_on_the_side_where_res
         assert left(axes, q, found) < 1e-12 and (flexion < 90 or found["2"] > 90 or "0" in found)
 
 
+def test_an_arm_without_limits_is_read_by_the_angles_that_turn_it_least():
+    axes = arm_axes()
+    for flexion, abduction, rotation in itertools.product((-35, 0, 45), (25, 115), (-20, 0, 35)):
+        given = {"1": flexion, "2": abduction, "3": rotation}
+        assert pose.decompose(axes, composed(axes, given)) == pytest.approx(given, abs=1e-9)
+
+
 def test_an_arm_turns_by_as_little_of_its_fourth_rotation_as_brings_the_others_within_their_limits():
     axes, needed, rng = arm_axes(), 0, np.random.default_rng(5)
     for given in rng.uniform([low for low, _ in ARM.values()], [high for _, high in ARM.values()], (300, 4)):

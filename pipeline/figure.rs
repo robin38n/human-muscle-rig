@@ -372,8 +372,12 @@ pub fn read_back(axes: &[Vector], turn: Turn, ends: &[[f64; 2]], out: &mut [f64]
             let ways = |turn: Turn| three.ways(turn).map(|way| from_fn(|k| within_turn(way[k], last_ends[k])));
             let found: [Vector; 2] = ways(turn);
             let (first, last) = out.split_at_mut(more.len());
+            let turned = found.map(|way| way.iter().fold(0.0, |sum, x| sum + x.abs()));
             first.fill(0.0);
-            last.copy_from_slice(&found[0]);
+            last.copy_from_slice(&found[usize::from(turned[1] < turned[0] - ROUNDED)]);
+            if last_ends.as_flattened().iter().all(|end| end.is_infinite()) {
+                return;
+            }
             if let Some(way) = found.iter().find(|way| inside(&way[..], last_ends)) {
                 last.copy_from_slice(way);
             } else if let [axis] = more {
