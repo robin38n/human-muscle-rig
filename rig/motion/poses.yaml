@@ -166,14 +166,14 @@ poses:
     public: true
     base: flat_hand
     hold: {flat_palm: floor}
-    root: {side_bend: 180, flexion: 0.8}
+    root: {side_bend: 180, flexion: 1.14}
     neck: {flexion: -3}
     shoulder: {elevation: 8}
     scapula: {protraction: 0.59, elevation: 6.75}
-    upper_arm: {flexion: 170.94, abduction: 1.93, rotation: -24.77}
-    forearm: {flexion: -7.15}
-    radius: {supination: -146.7}
-    hand: {flexion: -101.9, deviation: 11.1}
+    upper_arm: {flexion: 170.46, abduction: 2.6, rotation: -23.52}
+    forearm: {flexion: -7.52}
+    radius: {supination: -146.76}
+    hand: {flexion: -101.94, deviation: 10.85}
     thigh: {abduction: -1.6}
     foot: {dorsiflexion: -45, inversion: -12}
   planche:
