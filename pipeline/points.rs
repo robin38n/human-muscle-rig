@@ -22,6 +22,14 @@ pub fn unbound<const ROWS: usize>(figure: &Figure, world: &[Place<ROWS>], out: &
 }
 
 impl Points<'_> {
+    pub fn height(&self, n: usize, skin: &[Place<3>]) -> f64 {
+        let (own, [x, y, z]) = (span(&self.first, n), self.places[n]);
+        self.joints[own.clone()].iter().zip(&self.weights[own]).fold(0.0, |sum, (joint, weight)| {
+            let [a, b, c, d] = skin[*joint][1];
+            weight.mul_add(c.mul_add(z, b.mul_add(y, a.mul_add(x, d))), sum)
+        })
+    }
+
     pub fn posed(&self, n: usize, skin: &[Place<3>]) -> Vector {
         let (own, place) = (span(&self.first, n), &self.places[n]);
         self.joints[own.clone()].iter().zip(&self.weights[own]).fold([0.0; 3], |sum, (joint, weight)| {

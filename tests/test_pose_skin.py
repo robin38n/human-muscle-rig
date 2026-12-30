@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
-from pipeline import meshops, placing, pose, rig, skin
+from pipeline import lattice, meshops, placing, pose, rig, skin
 from tests.shapes import armed_model, armed_skeleton, box, chain_skeleton, needs_source, tiny_model
 
 
@@ -105,13 +105,15 @@ def test_a_weight_field_read_from_its_file_is_the_one_written(tmp_path):
 
 def test_the_cells_of_the_weight_field_take_the_mean_of_their_bones():
     rng = np.random.default_rng(1)
-    part = rng.integers(0, 4, (6, 9, 12)) * (rng.uniform(size=(6, 9, 12)) < 0.4)
+    part = (rng.integers(0, 4, (5, 8, 13)) * (rng.uniform(size=(5, 8, 13)) < 0.4)).astype(np.uint16)
     table = np.vstack([np.zeros(5), rng.dirichlet(np.ones(5), 3)]).astype(np.float32)
-    fraction = skin.block_mean(part > 0)
-    assert np.array_equal(fraction, skin.block_mean((part > 0).astype(np.float32)))
-    found = skin._of_bones(part, table, fraction)
-    expected = np.stack([skin.block_mean(table[part, j]) for j in range(5)], axis=-1)
-    assert np.allclose(found, expected / np.maximum(fraction, 1e-6)[..., None], atol=1e-6)
+    held = lattice.filled(part > 0, skin.FACTOR)
+    found = skin._of_bones(part, table, held)
+    blocks = lattice.blocks(part, skin.FACTOR)[0]
+    assert held.shape == (2, 3, 5) and np.array_equal(held, (blocks > 0).sum(axis=(1, 3, 5)))
+    expected = table[blocks].sum(axis=(1, 3, 5)) / np.maximum(held, 1)[..., None]
+    assert np.allclose(found, expected, atol=1e-6)
+    assert np.array_equal(lattice.whole(held > 5, part.shape, 3), np.kron(held > 5, np.ones((3, 3, 3)))[1:, :8, :13])
 
 
 def test_unknown_rotation_in_a_pose_is_an_error(tmp_path):

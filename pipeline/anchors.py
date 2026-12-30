@@ -319,6 +319,11 @@ def bands(setup, anchors, world):
     return out
 
 
+def swinging(holds, frames):
+    spans = [(e["from"], entry["time"]) for entry in holds[1:] for e in entry["hold"].values() if "from" in e]
+    return sorted({f for a, b in spans for f in range(int(a * pose.FPS), min(frames, int(b * pose.FPS) + 2))})
+
+
 def ring_targets(holds, setup, frame):
     t, out = frame / pose.FPS, {}
     for k, entry in enumerate(holds[1:], start=1):

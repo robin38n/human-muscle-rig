@@ -79,6 +79,10 @@ pub fn transposed(rows: &Rows) -> Rows {
     from_fn(|i| from_fn(|k| rows[k][i]))
 }
 
+pub fn times(a: &Rows, b: &Rows) -> Rows {
+    from_fn(|i| from_fn(|k| (0..3).fold(0.0, |sum, n| a[i][n].mul_add(b[n][k], sum))))
+}
+
 pub fn rotated(rows: &Rows, v: &Vector) -> Vector {
     from_fn(|k| dot(&rows[k], v))
 }
@@ -317,8 +321,8 @@ const REVOLUTION: usize = 180;
 const HALVED: usize = 30;
 
 fn within_turn(degrees: f64, [low, high]: [f64; 2]) -> f64 {
-    let degrees = wrapped(degrees);
-    if degrees < low && degrees + 360.0 <= high + ROUNDED.to_degrees() { degrees + 360.0 } else { degrees }
+    let middle = if low.is_finite() && high.is_finite() { (low + high) / 2.0 } else { 0.0 };
+    middle + wrapped(degrees - middle)
 }
 
 fn inside(angles: &[f64], ends: &[[f64; 2]]) -> bool {
