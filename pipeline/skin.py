@@ -89,34 +89,22 @@ def _assemble(domain, index, dirichlet, limb=None, one_piece=None):
     return np.concatenate(rows), np.concatenate(cols), diag, rhs
 
 
-def _system(rows, cols, diagonal):
+def _solved(rows, cols, diagonal, right, wall, tasks):
     n = len(diagonal)
     own = np.arange(n)
     entries = np.concatenate([-np.ones(len(rows)), diagonal])
     matrix = sparse.csr_matrix((entries, (np.concatenate([rows, own]), np.concatenate([cols, own]))), shape=(n, n))
-    return conjugate.System(matrix, 1.0 / np.maximum(diagonal, 1))
-
-
-def _solve(system, b, name):
-    x, info = system.solve(b, rtol=1e-5, maxiter=5000)
-    if info != 0:
-        raise RuntimeError(f"weight solve for {name} did not converge ({info})")
-    return x
+    return conjugate.System(matrix, wall).solve(right, tasks, rtol=1e-5)
 
 
 def _cell_limbs(skeleton, joints, domain, free, index, dirichlet, label, structures):
     limb_of_joint = _limbs(skeleton)[joints]
     count = int(limb_of_joint.max()) + 1
-    rows, cols, diag, rhs = _assemble(domain, index, dirichlet)
-    even = _system(rows, cols, diag)
     share = np.zeros(domain.shape + (count,), np.float32)
-
-    def solved(k):
-        mine = limb_of_joint == k
-        share[..., k] = dirichlet[..., mine].sum(-1)
-        share[..., k][free] = _solve(even, rhs[:, mine].sum(1), f"limb {k}")
-
-    parallel.tmap(solved, range(1, count))
+    for k in range(1, count):
+        share[..., k] = dirichlet[..., limb_of_joint == k].sum(-1)
+    tasks = [(k, 0) for k in range(count - 1)]
+    share[free, 1:] = _solved(*_assemble(domain, index, share[..., 1:]), np.zeros(free.sum()), tasks).T
     share[..., 0] = 1 - share[..., 1:].sum(-1)
     owner = np.zeros((structures + 1, count))
     np.add.at(owner, label[domain], share[domain])
@@ -249,15 +237,10 @@ def solve_field(skeleton, bone_weights, log=print):
     index[free] = np.arange(n)
     origin = (np.array(grid.lo) - [p[0] for p in pads]) * grid.h
     one_piece = _one_piece(skeleton, shape, origin, grid.h * f)
-    rows, cols, diag, rhs = _assemble(domain, index, dirichlet, limb, one_piece)
-    even = _system(rows, cols, diag)
-    wall = np.zeros(shape, bool)
-    wall[-1] = limb[-1] == 0
-    odd = _system(rows, cols, diag + 2.0 * wall[free])
-    tasks = []
-    for k, j in enumerate(joints):
-        tasks += [(system, k, j) for system in ((even,) if int(skeleton.mirror[j]) == j else (even, odd))]
-    solved = iter(parallel.tmap(lambda task: _solve(task[0], rhs[:, task[1]], skeleton.names[task[2]]), tasks))
+    wall = np.zeros(shape)
+    wall[-1] = 2.0 * (limb[-1] == 0)
+    tasks = [(k, odd) for k, j in enumerate(joints) for odd in ((0,) if int(skeleton.mirror[j]) == j else (0, 1))]
+    solved = iter(_solved(*_assemble(domain, index, dirichlet, limb, one_piece), wall[free], tasks))
     given = np.flatnonzero(free | dirichlet.any(axis=-1))
     unknown, fixed = free.reshape(-1)[given], dirichlet.reshape(-1, len(joints))[given]
     del dirichlet

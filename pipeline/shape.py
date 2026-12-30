@@ -367,11 +367,7 @@ class Tissue:
         lonely = diagonal == 0
         self.diagonal = np.where(lonely, 1.0, diagonal)
         self.lonely = lonely
-        across, along = (
-            conjugate.System(links + sparse.csr_matrix((diagonal, (own, own))), 1.0 / diagonal)
-            for diagonal in (self.diagonal + 2 * self.wall, self.diagonal)
-        )
-        self.systems = across, along, along
+        self.system = conjugate.System(links + sparse.csr_matrix((self.diagonal, (own, own))), 2 * self.wall)
         log(f"tissue: {n / 1e3:.0f}k cells, {int(self.bone.sum()) / 1e3:.0f}k of bone, {int(lonely.sum())} cut off")
 
     def asked(self, thin):
@@ -398,17 +394,7 @@ class Tissue:
         right[:, 0] -= self.wall * ask[:, 0, 0] * self.spacing
         start = self.start if start is None else start
         right[self.lonely] = self.start[self.lonely]
-        out = np.empty_like(right)
-
-        def solve_axis(k):
-            sol, failed = self.systems[k].solve(right[:, k], start[:, k], rtol=1e-6, maxiter=4000)
-            if failed:
-                raise RuntimeError("the tissue's map did not settle")
-            return sol
-
-        for k, sol in enumerate(parallel.tmap(solve_axis, (0, 1, 2), max_workers=3)):
-            out[:, k] = sol
-        return out, ask
+        return self.system.solve(right, [(0, 1), (1, 0), (2, 0)], start, rtol=3e-7).T, ask
 
     def carried(self, moved, ask, cells=None):
         where, stretch = self.fixed.copy(), self.fixed_slope.copy()
@@ -462,7 +448,7 @@ def _fit(tissue, meshes, number, limb, wanted, log):
             thin[at] = np.clip(thin[at] * ratio ** (-AGAIN / ways[sid]), *THIN)
     else:
         log(f"tissue: stopped after {ROUNDS} rounds, {worst} {got[worst] / wanted[worst] - 1:+.1%} off its volume")
-    del tissue.systems, tissue.pairs
+    del tissue.system, tissue.pairs
     return tissue.carried(moved, ask), got
 
 

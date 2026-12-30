@@ -1,9 +1,11 @@
 import numpy as np
 import pytest
 from scipy import ndimage, sparse
-from scipy.sparse.linalg import cg
+from scipy.sparse.linalg import spsolve
 
-from pipeline import conjugate
+from pipeline import conjugate, parallel
+
+TASKS = [(0, 0), (1, 0), (1, 1), (2, 1), (3, 0), (4, 1), (5, 0), (5, 1), (6, 0)]
 
 
 def body(seed):
@@ -23,23 +25,45 @@ def body(seed):
     rows, cols, values = (np.concatenate(part) for part in (rows, cols, values))
     diagonal = np.bincount(rows, values, n) + 0.3 * (rng.random(n) < 0.05) + 1e-3
     links = sparse.csr_matrix((-values, (rows, cols)), shape=(n, n))
-    return links + sparse.diags(diagonal, format="csr"), 1 / diagonal, rng
+    wall = np.zeros(free.shape)
+    wall[-1] = 2.0
+    right = rng.normal(size=(n, 7)) * (rng.random((n, 7)) < 0.2)
+    right[:, 4] = 0
+    return links + sparse.diags(diagonal, format="csr"), wall[free], right, rng
 
 
 @pytest.mark.parametrize("seed", range(3))
-def test_the_compiled_solver_takes_the_steps_of_scipy_to_the_last_bit(seed):
-    matrix, scale, rng = body(seed)
-    system, n = conjugate.System(matrix, scale), len(scale)
-    b, near = rng.normal(size=n) * (rng.random(n) < 0.2), rng.normal(size=n)
-    for x0, rtol, most in ((None, 1e-5, 5000), (near, 1e-6, 5000), (np.zeros(n), 1e-8, 5000), (near, 1e-9, 7)):
-        x, failed = system.solve(b, x0, rtol=rtol, maxiter=most)
-        expected, its = cg(matrix, b, x0, rtol=rtol, maxiter=most, M=sparse.diags(scale))
-        assert np.array_equal(x, expected) and failed == its == (7 if most == 7 else 0)
-    assert not system.solve(np.zeros(n), rtol=1e-5, maxiter=9)[0].any()
+def test_every_solution_leaves_less_than_was_asked_for_and_is_that_of_a_direct_solver(seed):
+    matrix, wall, right, rng = body(seed)
+    system = conjugate.System(matrix, wall)
+    near = rng.normal(size=(len(wall), len(TASKS)))
+    for start, rtol in ((None, 1e-5), (near, 1e-7), (None, 1e-9)):
+        for (column, walled), x in zip(TASKS, system.solve(right, TASKS, start, rtol=rtol), strict=True):
+            asked, b = matrix + sparse.diags(walled * wall, format="csr"), right[:, column]
+            assert np.linalg.norm(b - asked @ x) <= rtol * np.linalg.norm(b)
+            if rtol == 1e-9:
+                assert np.abs(x - spsolve(asked.tocsc(), b)).max() < 1e-6
+
+
+def test_a_solution_has_the_same_bytes_alone_and_beside_others_whatever_the_cores(monkeypatch):
+    matrix, wall, right, rng = body(3)
+    system, start = conjugate.System(matrix, wall), rng.normal(size=(len(wall), len(TASKS)))
+    together = system.solve(right, TASKS, start, rtol=1e-6)
+    alone = [system.solve(right, [task], start[:, [k]], rtol=1e-6)[0] for k, task in enumerate(TASKS)]
+    turned = system.solve(right, TASKS[::-1], start[:, ::-1], rtol=1e-6)[::-1]
+    monkeypatch.setattr(parallel, "cores", lambda: 3)
+    for other in (alone, turned, system.solve(right, TASKS, start, rtol=1e-6)):
+        assert np.array_equal(together, other)
+
+
+def test_too_few_steps_are_said_and_not_passed_on():
+    matrix, wall, right, _ = body(4)
+    with pytest.raises(RuntimeError, match=r"no solution in 3 steps for \[\[0, 0\], \[2, 1\]\]"):
+        conjugate.System(matrix, wall).solve(right, [(0, 0), (4, 0), (2, 1)], rtol=1e-9, most=3)
 
 
 def test_a_matrix_with_a_row_wider_than_a_lattice_makes_is_refused():
     matrix = np.eye(9)
     matrix[0] = 1
-    with pytest.raises(ValueError, match="more than seven entries"):
-        conjugate.System(sparse.csr_matrix(matrix), np.ones(9))
+    with pytest.raises(ValueError, match="more entries than a cell of a lattice"):
+        conjugate.System(sparse.csr_matrix(matrix), np.zeros(9))
