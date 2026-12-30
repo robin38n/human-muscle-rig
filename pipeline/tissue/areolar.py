@@ -230,27 +230,33 @@ class Areolar:
         self.pulls = np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0)
 
     def _between(self, P, points, face):
+        source = np.array(face, np.int64, copy=True, order="C")
+        portions = np.zeros((len(face), 3))
         if (split := _split()) is not None:
-            portions = np.zeros((len(face), 3))
             split(
                 np.ascontiguousarray(P, float),
                 self.on.faces,
                 self.across,
                 self.corners,
                 np.ascontiguousarray(points, np.int64),
-                np.ascontiguousarray(face, np.int64),
+                source,
                 len(face),
                 portions,
             )
-            i, j = np.nonzero(portions)
-            fraction = portions[i, j]
         else:
-            i, j, fraction = self._overlap(P, points, face)
+            i, j, fraction, other = self._overlap(P, points, source)
+            portions[i, j] = fraction
+            again = np.flatnonzero((other >= 0) & ~portions.any(1))
+            if len(again):
+                source[again] = other[again]
+                i, j, fraction, _ = self._overlap(P, points[again], source[again])
+                portions[again[i], j] = fraction
+        i, j = np.nonzero(portions)
         if not len(i):
             return None
-        adjacent = self.across[face[i], j]
+        fraction, adjacent = portions[i, j], self.across[source[i], j]
         if (bare := self.on.all_bare()) is not None:
-            keep = ~bare[adjacent]
+            keep = ~bare[adjacent] & ~bare[source[i]]
             if not keep.any():
                 return None
             i, adjacent, fraction = i[keep], adjacent[keep], fraction[keep]
@@ -265,15 +271,30 @@ class Areolar:
         apex, edge = P[self.corners[face]], b - a
         left, right = _inward(x, a, b, P[F]), _inward(x, a, b, apex)
         at = np.einsum("...i,...i->...", x - a, edge)
-        some = (left > 0).all(1)[:, None] & (right > 0) & (other >= 0)
-        some &= (at > 0) & (at < np.einsum("...i,...i->...", edge, edge))
+        along = (at > 0) & (at < np.einsum("...i,...i->...", edge, edge)) & (other >= 0)
+        edge = along & (left <= 0) & (right <= 0)
+        twin = np.where(edge.any(1), other[np.arange(len(points)), edge.argmax(1)], -1)
+        some = (left > 0) & (right > 0) & along
         i, j = np.nonzero(some)
         m, n, tip = a[i, j], b[i, j], apex[i, j]
         distance = np.minimum(_inward(x[i, 0], m, tip, n), _inward(x[i, 0], n, tip, m))
         inside = np.minimum(left[i, (j + 1) % 3], left[i, (j + 2) % 3])
         fraction = np.minimum(right[i, j], np.minimum(inside, distance)) / left[i, j]
+        X = x[i, 0]
+        step = n - m
+
+        def dot(u, v):
+            return np.einsum("ij,ij->i", u, v)
+
+        foot = (X - m) - step * (at[i, j] / dot(step, step))[:, None]
+        one = meshops.on_triangles(X, P[F[i]]) - X
+        two = meshops.on_triangles(X, P[self.on.faces[other[i, j]]]) - X
+        d, q, r = dot(foot, foot), dot(one, one), dot(two, two)
+        gap = d - np.maximum(q, r)
+        near = gap > np.finfo(float).eps * d
+        fraction[near] = np.maximum(fraction[near], 1 - np.abs(q[near] - r[near]) / gap[near])
         good = fraction > 0
-        return i[good], j[good], fraction[good]
+        return i[good], j[good], fraction[good], twin
 
     def _before(self, P, gap=None):
         P, faces, m = np.ascontiguousarray(P, float), self.on.faces, len(self.points)

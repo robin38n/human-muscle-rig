@@ -178,34 +178,59 @@ static double inward(const double *x, const double *a, const double *b, const do
     return dot(r, high) / fmax(length, 1e-100);
 }
 
+static int64_t across_fold(const double *p, const int64_t *faces, const int64_t *next, const int64_t *corners,
+                           const double *x, int64_t face, double *share) {
+    const int64_t at = face*3;
+    int64_t twin = -1;
+    const double *v[3];
+    for (int j = 0; j < 3; j++) v[j] = p + 3 * faces[at+j];
+    double margin[3];
+    for (int j = 0; j < 3; j++)
+        margin[j] = inward(x, v[(j+1)%3], v[(j+2)%3], v[j]);
+    double one = -1;
+    for (int j = 0; j < 3; j++) {
+        if (next[at+j] < 0) continue;
+        const int a = (j+1)%3, b = (j+2)%3;
+        double edge[3], r[3];
+        difference(v[b], v[a], edge);
+        difference(x, v[a], r);
+        const double along = dot(edge, r);
+        if (!(along > 0 && along < dot(edge, edge))) continue;
+        const double *tip = p + 3 * corners[at+j];
+        const double across = inward(x, v[a], v[b], tip);
+        if (margin[j] <= 0) {
+            if (across <= 0 && twin < 0) twin = next[at+j];
+            continue;
+        }
+        if (across <= 0) continue;
+        const double far = fmin(inward(x, v[a], tip, v[b]), inward(x, v[b], tip, v[a]));
+        double value = fmin(across, fmin(far, fmin(margin[a], margin[b]))) / margin[j];
+        double q[3], step[3];
+        if (one < 0) {
+            project(x, v[0], v[1], v[2], q);
+            difference(q, x, step);
+            one = dot(step, step);
+        }
+        const int64_t *adjacent = faces + 3 * next[at+j];
+        project(x, p + 3*adjacent[0], p + 3*adjacent[1], p + 3*adjacent[2], q);
+        difference(q, x, step);
+        const double two = dot(step, step), part = along / dot(edge, edge);
+        for (int k = 0; k < 3; k++) r[k] -= part * edge[k];
+        const double distance = dot(r, r), gap = distance - fmax(one, two);
+        if (gap > DBL_EPSILON * distance) value = fmax(value, 1 - fabs(one - two) / gap);
+        share[j] = fmax(0, value);
+    }
+    return share[0] || share[1] || share[2] ? -1 : twin;
+}
+
 void between(const double *p, const int64_t *faces, const int64_t *next, const int64_t *corners,
-             const int64_t *points, const int64_t *face, int64_t n, double *share) {
+             const int64_t *points, int64_t *face, int64_t n, double *share) {
     for (int64_t i = 0; i < n; i++) {
         const double *x = p + 3*points[i];
-        const int64_t at = face[i]*3;
-        const double *v[3];
-        for (int j = 0; j < 3; j++) v[j] = p + 3 * faces[at+j];
-        double margin[3];
-        int j = 0;
-        for (; j < 3; j++) {
-            margin[j] = inward(x, v[(j+1)%3], v[(j+2)%3], v[j]);
-            if (margin[j] <= 0) break;
-        }
-        if (j < 3) continue;
-        for (j = 0; j < 3; j++) {
-            if (next[at+j] < 0) continue;
-            const int a = (j+1)%3, b = (j+2)%3;
-            double edge[3], r[3];
-            difference(v[b], v[a], edge);
-            difference(x, v[a], r);
-            const double along = dot(edge, r);
-            if (!(along > 0 && along < dot(edge, edge))) continue;
-            const double *tip = p + 3 * corners[at+j];
-            const double across = inward(x, v[a], v[b], tip);
-            if (across <= 0) continue;
-            const double far = fmin(inward(x, v[a], tip, v[b]), inward(x, v[b], tip, v[a]));
-            if (far <= 0) continue;
-            share[3*i+j] = fmin(across, fmin(far, fmin(margin[a], margin[b]))) / margin[j];
+        int64_t other = across_fold(p, faces, next, corners, x, face[i], share+3*i);
+        if (other >= 0) {
+            face[i] = other;
+            across_fold(p, faces, next, corners, x, other, share+3*i);
         }
     }
 }

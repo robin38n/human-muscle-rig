@@ -291,6 +291,42 @@ def test_a_pull_turns_gradually_across_a_crease_and_does_not_double():
     assert np.allclose(pull.pressed(P, False)[1].sum((0, 1)), [0.0, 1.0, 0.0])
 
 
+def test_a_pull_near_the_end_of_a_fold_is_continuous_when_both_projections_reach_an_edge():
+    layer, P = crease()
+    forces = []
+    for dx in (-1e-8, 0, 1e-8):
+        P[-1] = [0.003 + dx, 0.003, 0.008]
+        pull = layer.glide(P)
+        assert len(pull.size) == 2 and sum(pull.size) == pytest.approx(1.0)
+        forces.append(pull.pressed(P, False)[1].sum((0, 1)))
+    assert forces[1][0] == pytest.approx(forces[1][1])
+    assert forces[1][2] > 0
+    assert np.allclose(forces, forces[1], atol=1e-5)
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_either_face_of_the_same_nearest_edge_sees_the_fold(native, monkeypatch):
+    if not native:
+        monkeypatch.setattr(areolar, "_split", lambda: None)
+    _, points = crease()
+    P = np.vstack([points, [0.009, -0.01, 0.009]])
+    P[4] = [0.003, 0.003, 0.008]
+    F = np.array([[0, 1, 2], [1, 0, 3], [2, 1, 5]], np.int64)
+    body = np.array([1, 1, 1, 1, 0, 1])
+    on = areolar.touch.Surfaces.of(P, F, np.zeros(len(P), int), body, np.full((len(P), 1), -1), np.full(len(P), GAP))
+    layer = areolar.Areolar(on, P, 1, [1], body == 0)
+    face = np.array([0, 2], np.int64)
+    points = np.array([4, 4], np.int64)
+    i, other, share, keep = layer._between(P, points, face)
+    np.testing.assert_array_equal(face, [0, 2])
+    np.testing.assert_array_equal(i, [0, 1])
+    np.testing.assert_array_equal(other, [1, 1])
+    np.testing.assert_allclose(share, 0.5)
+    np.testing.assert_allclose(keep, 0.5)
+    on.bare = np.array([True, False, False])
+    assert layer._between(P, points, face) is None
+
+
 def test_points_beyond_either_side_of_a_fold_do_not_join_its_pulls():
     layer, P = crease()
     for x, y in ((-0.002, 0.002), (0.002, -0.002), (0.002, 0.011)):
