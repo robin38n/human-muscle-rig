@@ -54,18 +54,8 @@ def _spread(V, F, apart):
     steps = np.maximum(np.ceil(longest / (apart / 4)).astype(int), 1)
     normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
     normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-30)
-    points, face = [], []
-    for n in np.unique(steps):
-        mine = np.flatnonzero(steps == n)
-        i, j = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
-        inside = i + j < n
-        a, b = (i[inside] + 1 / 3) / n, (j[inside] + 1 / 3) / n
-        share = np.stack([a, b, 1 - a - b], axis=1)
-        points.append(np.einsum("kc,tcx->tkx", share, corners[mine]).reshape(-1, 3))
-        face.append(np.repeat(mine, len(share)))
-    points, face = np.concatenate(points), np.concatenate(face)
-    first, _ = meshops.unique_rows(np.floor(points / apart).astype(np.int64))
-    return points[first], normal[face[first]]
+    points, face = meshops.one_a_cell(corners, steps, apart)
+    return points, normal[face]
 
 
 class _Surface:

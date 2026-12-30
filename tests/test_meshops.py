@@ -26,6 +26,23 @@ def test_weld_merges_duplicate_vertices():
     assert np.isclose(meshops.volume(W, G), 1.0)
 
 
+def test_one_point_is_kept_of_each_cell_the_first_over_the_faces_with_fewest_steps():
+    rng = np.random.default_rng(7)
+    corners = rng.random((300, 1, 3)) * 0.1 + rng.random((300, 3, 3)) * 0.01
+    steps = rng.integers(1, 9, len(corners))
+    held = {}
+    for n in np.unique(steps):
+        for face in np.flatnonzero(steps == n):
+            for i in range(n):
+                for j in range(n - i):
+                    a, b = (i + 1 / 3) / n, (j + 1 / 3) / n
+                    point = np.array([a, b, 1 - a - b]) @ corners[face]
+                    held.setdefault(tuple(np.floor(point / 0.004).astype(int).tolist()), (point, face))
+    points, face = meshops.one_a_cell(corners, steps, 0.004)
+    assert np.allclose(points, [held[cell][0] for cell in sorted(held)], rtol=0, atol=1e-15)
+    assert np.array_equal(face, [held[cell][1] for cell in sorted(held)])
+
+
 def test_rows_told_apart_as_numbers_are_those_that_numpy_finds():
     rng = np.random.default_rng(0)
     wide = rng.integers(-(2**40), 2**40, (300, 3))[rng.integers(0, 300, 900)]
