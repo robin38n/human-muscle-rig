@@ -1,10 +1,11 @@
 import os
 import sys
-from contextlib import contextmanager, nullcontext
-from functools import partial
+import threading
+from contextlib import ExitStack, contextmanager
+from functools import cache
 from pathlib import Path
 
-from . import parallel
+from . import parallel, trace
 from .paths import CACHE
 
 THREADS = 2
@@ -32,6 +33,12 @@ def _draw(picture):
     blender_ops.render(layers, path, *view)
 
 
+def _ready(_):
+    from . import blender_ops
+
+    blender_ops.ready()
+
+
 @contextmanager
 def drawing():
     jobs = parallel.jobs()
@@ -42,9 +49,23 @@ def drawing():
     threads = jobs if way == "METAL" else min(THREADS, jobs)
     processes = min(jobs // threads, ON_CARD) if way == "OPTIX" else jobs // threads
     lock, holder = CACHE.resolve() / "card.lock", f"pid {os.getpid()}: drawing"
-    turn = parallel.one_run_at_a_time(lock, holder) if way else nullcontext()
-    with turn, parallel.Pool(_on, (threads,), max_workers=processes) as pool:
-        yield partial(pool.call, _draw)
+    asking = threading.Lock()
+    with parallel.Pool(_on, (threads,), max_workers=processes) as pool, ExitStack() as held:
+        ready = [pool.begin(_ready, None) for _ in range(processes)]
+
+        @cache
+        def take_the_card():
+            for one in ready:
+                one()
+            if way:
+                held.enter_context(parallel.one_run_at_a_time(lock, holder))
+
+        def draw(picture):
+            with asking, trace.aside():
+                take_the_card()
+            return pool.call(_draw, picture)
+
+        yield draw
 
 
 def _play(asked):

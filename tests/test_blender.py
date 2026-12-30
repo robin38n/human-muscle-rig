@@ -31,21 +31,25 @@ def machine(monkeypatch, tmp_path):
 
 @pytest.fixture
 def pools(monkeypatch):
-    asked, held = [], []
+    did = []
 
     @contextmanager
     def turn(path, holder):
-        held.append(path.name)
+        did.append(path.name)
         yield
-        held.clear()
+        did.append("card given back")
+
+    def begin(fn, item):
+        did.append("begun")
+        return lambda: did.append("ready")
 
     def pool(setup, args, max_workers):
-        asked.append((max_workers, *args, held == ["card.lock"]))
-        return nullcontext(SimpleNamespace(call=print))
+        did.append((max_workers, *args))
+        return nullcontext(SimpleNamespace(begin=begin, call=lambda fn, picture: did.append(picture)))
 
     monkeypatch.setattr(blender.parallel, "one_run_at_a_time", turn)
     monkeypatch.setattr(blender.parallel, "Pool", pool)
-    return asked
+    return did
 
 
 @pytest.mark.parametrize(
@@ -71,8 +75,22 @@ def test_the_card_of_a_mac_and_an_nvidia_card_on_windows_draw(machine, system, d
 def test_how_many_processes_draw(machine, pools, monkeypatch, card, jobs, processes, cores):
     machine("darwin", jobs=str(jobs))
     monkeypatch.setattr(blender, "card", lambda: card)
+    with blender.drawing() as draw:
+        draw("a picture")
+    assert pools[0] == (processes, cores) and pools.count("begun") == pools.count("ready") == processes
+    assert ("card.lock" in pools) is (card is not None)
+
+
+def test_blender_begins_at_once_and_takes_the_card_when_it_is_ready_and_a_picture_has_to_be_drawn(machine, pools):
+    machine("darwin")
     with blender.drawing():
-        assert pools == [(processes, cores, card is not None)]
+        pass
+    assert pools == [(1, 4), "begun"]
+    pools.clear()
+    with blender.drawing() as draw:
+        draw("one")
+        draw("two")
+    assert pools == [(1, 4), "begun", "ready", "card.lock", "one", "two", "card given back"]
 
 
 def test_with_one_job_the_pictures_are_drawn_in_this_process(machine):
@@ -84,8 +102,9 @@ def test_with_one_job_the_pictures_are_drawn_in_this_process(machine):
 @pytest.mark.parametrize("driver", [True, False])
 def test_with_one_job_windows_still_draws_in_another_process(machine, pools, driver):
     machine("win32", driver, jobs="1")
-    with blender.drawing():
-        assert pools == [(1, 1, driver)]
+    with blender.drawing() as draw:
+        draw("a picture")
+    assert pools[0] == (1, 1) and ("card.lock" in pools) is driver
 
 
 def test_what_draws_loads_no_openusd():

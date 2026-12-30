@@ -71,11 +71,15 @@ class Pool:
             self._pool.__enter__()
         return self._pool
 
-    def call(self, fn, item):
+    def begin(self, fn, item):
         recordings = trace.open_here()
         with self._starting:
             pool = self._ensure_pool(self.workers, bool(recordings))
-        return _taken(pool.submit(_work, fn, item, bool(recordings)), recordings)
+        begun = pool.submit(_work, fn, item, bool(recordings))
+        return lambda: _taken(begun, recordings)
+
+    def call(self, fn, item):
+        return self.begin(fn, item)()
 
     def imap(self, fn, items):
         items = list(items)

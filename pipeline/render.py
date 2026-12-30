@@ -1,6 +1,5 @@
 import json
 from contextlib import nullcontext
-from functools import partial
 
 import numpy as np
 
@@ -83,7 +82,8 @@ def drawn(name, path, layers, view, draw, made):
 def run(only=None, release=None, draw=True):
     out = BUILD / "renders" / "blender"
     out.mkdir(parents=True, exist_ok=True)
-    files, made, removed = _matching(out, only, release, draw) if draw or any(out.glob("*.png")) else ([], [], 0)
+    with blender.drawing() if draw else nullcontext() as engine:
+        files, made, removed = _matching(out, only, release, engine) if draw or any(out.glob("*.png")) else ([], [], 0)
     with open(out / "index.json", "w", encoding="utf-8") as f:
         json.dump([p.name for p in files], f)
     note = "" if draw else f"; Blender skipped (--blender draws), {removed} outdated removed"
@@ -113,7 +113,7 @@ def _matching(out, only, release, draw):
     shown = [(s, out / f"{s['name']}.png") for s in spec["shots"] if s["name"].startswith(only or "")]
     shown = [(s, p) for s, p in shown if draw or p.exists()]
 
-    def matches(one, draw):
+    def matches(one):
         shot, path = one
         view = (
             shot["view"]["azimuth"],
@@ -137,7 +137,6 @@ def _matching(out, only, release, draw):
 
         return kept.result(f"renders/{shot['name']}.scene", scene, *given, made=[path], keep=bool)
 
-    with blender.drawing() if draw else nullcontext() as engine:
-        found = parallel.tmap(partial(matches, draw=engine), shown)
+    found = parallel.tmap(matches, shown)
     files = [path for (_, path), stands in zip(shown, found) if stands]
     return files, made, len(shown) - len(files)

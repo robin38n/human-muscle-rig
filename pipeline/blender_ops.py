@@ -1,4 +1,6 @@
 import math
+import tempfile
+from pathlib import Path
 
 import bpy
 import numpy as np
@@ -130,6 +132,12 @@ def _on_card():
     for device in cycles.devices:
         device.use = device.type == way
     return cycles.has_active_device()
+
+
+def ready():
+    corner = {"V": np.eye(3), "F": np.array([[0, 1, 2]]), "color": np.ones((3, 3))}
+    with tempfile.TemporaryDirectory() as folder:
+        render([corner], Path(folder) / "ready.png", 0, 0, (0, 0, 0), 1.0, (16, 16))
 
 
 def render(layers, path, azimuth, elevation, center, height, resolution, samples=12, background=(0.949, 0.949, 0.957)):
