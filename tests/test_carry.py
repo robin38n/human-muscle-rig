@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pipeline import anchors, carry, kept, limits, motionfile, placing, pose
+from pipeline import anchors, balance, carry, kept, limits, motionfile, placing, pose
 from pipeline.paths import BODIES, RIG, ROOT, build_of, dist_of
 from tests.shapes import chain_skeleton
 
@@ -106,11 +106,8 @@ def test_poses_that_a_clip_joins_or_that_have_the_same_angles_are_fitted_togethe
 def test_a_passed_key_is_reached_where_the_shared_clock_shows_its_time():
     passed = {"pass": True}
     keys = [[0.0, "a", {}], [1.0, "b", passed], [2.0, "c", {}], [3.0, "d", passed], [5.0, "e", {}]]
-    assert (
-        carry._reached(keys, 0, 151) == 0 and carry._reached(keys, 2, 151) == 60 and carry._reached(keys, 4, 151) == 150
-    )
-    assert carry._reached(keys, 1, 151) == 30
-    f = carry._reached(keys, 3, 151)
+    *others, f, last = carry._reached(keys, 151)
+    assert others == [0, 30, 60] and last == 150 and carry._reached(keys, 141)[-1] == 140
     s = (f / pose.FPS - 2.0) / 3.0
     assert s * s * (3 - 2 * s) == pytest.approx(1 / 3, abs=0.01) and f > 90
 
@@ -149,6 +146,31 @@ def test_the_poses_around_a_place_give_way_where_a_clip_goes_farther_past_a_rule
     assert pressed(hers)["b"][0] == pytest.approx(0.05)
     his[10, 0] = 0.7
     assert pressed(hers) == {}
+
+
+def test_the_poses_around_a_place_shift_the_weight_where_a_clip_nearly_tips_and_his_does_not():
+    keys = [[0.0, "a", {}], [1.0, "b", {}], [1.2, "c", {}], [2.2, "d", {}]]
+    inside, way = np.full(67, 0.02), np.tile([0.6, -0.8], (67, 1))
+    clip = {"rotations": np.tile(pose.IDENTITY, (67, 1, 1)), "root_translation": np.zeros((67, 3)), "loop": False}
+    her = SimpleNamespace(
+        sk=chain_skeleton(),
+        motion=SimpleNamespace(clips={"clip": {"keys": keys}}),
+        mass=SimpleNamespace(centre=lambda world: np.array([0.0, 0.981, 0.0])),
+        borne=lambda clip: (inside, way),
+    )
+
+    def tipping(his):
+        return carry._tipping(her, "clip", clip, lambda: np.array([0.03, his]))
+
+    assert tipping(his=0.02) == {}
+    inside[33] = 0.004
+    assert tipping(his=0.003) == {}
+    found = tipping(his=0.02)
+    assert set(found) == {("clip", 30), ("clip", 36)}
+    path = np.interp(np.arange(67), [0, 30, 36, 66], [0.0, 1.0, 1.0, 0.0])[:, None] * np.linalg.norm(found["clip", 30])
+    gained = (path - 0.1 * balance._rate(path, loop=False))[33, 0]
+    assert found["clip", 36] == pytest.approx(found["clip", 30]) and found["clip", 30] @ way[33] > 0
+    assert gained == pytest.approx(0.010)
 
 
 @made

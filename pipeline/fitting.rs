@@ -20,7 +20,6 @@ const CENTRE: f64 = 3e-3;
 const DEEPER: f64 = 0.5e-3;
 const SHIFT: f64 = 0.2;
 const SHALLOW: f64 = 1e-3;
-const INSIDE: f64 = 0.014;
 const ALIKE: f64 = 1e-9;
 const NUDGE: f64 = 1e-4;
 const REACHED: f64 = 0.02;
@@ -32,6 +31,7 @@ const NOWHERE: Place<3> = [[0.0; 4]; 3];
 #[repr(C)]
 pub struct Task<'a> {
     pub held_within: f64,
+    pub steady: f64,
     pub base: Given<'a, f64>,
     pub first_moved: Given<'a, usize>,
     pub moved: Given<'a, usize>,
@@ -597,17 +597,17 @@ impl<'a> Fit<'a> {
         let x = take(&mut self.x);
         self.turn_to(&x[self.roots()..]);
         let mut found = false;
-        let Self { skin, light, now, cloud, centre, touches, .. } = self;
+        let Self { task, skin, light, now, cloud, centre, touches, .. } = self;
         for (touch, own) in touches.iter_mut().zip(x.chunks_exact(ROOT)) {
             let root = Root::of(touch, own);
             let bones: Vec<Place<3>> = now.bones.iter().map(|bone| root.under(bone)).collect();
             let shapes = touch.solids.iter().map(|solid| solid.numbers);
             if touch.stands
                 && let Some((inside, Some(out))) = standing(light, &bones, shapes, &root.put(cloud.of(*centre)))
-                && inside < 0.9 * INSIDE
+                && inside < 0.9 * task.steady
             {
                 found = true;
-                touch.over = from_fn(|k| touch.over[k] - (INSIDE - inside) * out[k]);
+                touch.over = from_fn(|k| touch.over[k] - (task.steady - inside) * out[k]);
             }
             for solid in &mut touch.solids {
                 let known = |vertex: usize| solid.watched.iter().any(|watched| skin.vertex[watched.place] == vertex);

@@ -38,6 +38,7 @@ HELD = 0.5e-3
 KEPT = np.radians(0.25)
 ROUNDS = 3
 SPARED = 0.5
+STEADY = 0.014
 RULED = 0.1
 DEEPER = 0.5e-3
 LOOSE = 20.0
@@ -138,6 +139,14 @@ class Figure:
         inside = native.compiled("fitted", "stood")(self.tiles[1], *self._laid(world, solids), centre, out)
         return None if np.isnan(inside) else (centre[[0, 2]], inside, out if out.any() else None)
 
+    def borne(self, clip):
+        setup, turns, root = self.motion.setups.get(clip["setup"], {}), clip["rotations"], clip["root_translation"]
+        frames = anchors.clip_frames(self.sk, turns, root, clip["holds"], self.motion.anchors, setup)
+        held, worlds = [None if f.flying else f.targets for f in frames], pose.world_matrices(self.sk, turns, root)
+        run = [(0, len(held), clip["loop"], False)]
+        inside, *way, on = check_run.support_of(self.light).of(worlds, held, [setup] * len(held), run).T
+        return np.where(on == 1, inside, np.inf), np.stack(way, axis=1)
+
     def _laid(self, world, solids):
         bones = pose.skin_matrices(self.sk, world)[:, :3]
         return np.ascontiguousarray(bones), np.array([shapes.numbers(prop) for prop in solids.values()])
@@ -166,14 +175,15 @@ class Touch:
     bent: dict = field(default_factory=dict)
 
 
-def _reached(keys, k, frames):
-    stops = [i for i, key in enumerate(keys) if not key[2].get("pass")]
-    time = keys[k][0]
-    if k not in stops:
-        first, last = (keys[i][0] for i in (max(s for s in stops if s < k), min(s for s in stops if s > k)))
-        eased = (time - first) / (last - first)
-        time = first + (last - first) * (0.5 - np.sin(np.arcsin(1 - 2 * eased) / 3))
-    return min(int(round(time * pose.FPS)), frames - 1)
+def _reached(keys, frames):
+    stops, out = [k for k, key in enumerate(keys) if not key[2].get("pass")], []
+    for k, (time, *_) in enumerate(keys):
+        if k not in stops:
+            first, last = keys[max(s for s in stops if s < k)][0], keys[min(s for s in stops if s > k)][0]
+            eased = (time - first) / (last - first)
+            time = first + (last - first) * (0.5 - np.sin(np.arcsin(1 - 2 * eased) / 3))
+        out.append(min(int(round(time * pose.FPS)), frames - 1))
+    return out
 
 
 def touches(him, poses, clips, keyed):
@@ -222,7 +232,7 @@ def touches(him, poses, clips, keyed):
             own(name)
     for name in clips:
         keys, (times, *_), setup = motion.clips[name]["keys"], motion.sample(name), anchors.clip_holds(motion, name)[0]
-        at = [_reached(keys, k, len(times)) for k in range(len(keys))]
+        at = _reached(keys, len(times))
         for (_, key, *_), f, found in zip(keys, at, placing.place_keys(him.m, motion, name, at)):
             if found:
                 seen(key, False, found.q, found.root, setup, found.hold, played=(name, f), key=found)
@@ -348,6 +358,7 @@ class Fit:
             "fitting",
             "Task",
             held_within=self.held,
+            steady=STEADY,
             base=pose.rows(sk, [self.base], 4 * len(rules.arms))[0],
             first_moved=first([joints for joints, _ in self.free]),
             moved=[column[j, rotation] for joints, rotation in self.free for j in joints],
@@ -495,10 +506,28 @@ def _pressed(her, name, clip, his):
     if (past <= her.between).all():
         return out
     past -= np.maximum(her.between, his().max(axis=0))
-    at = [_reached(keys, k, len(past)) for k in range(len(keys))]
-    for before, here, after in zip([at[0], *at], keys, [*at[1:], at[-1]]):
+    at = _reached(keys, len(past))
+    for before, (_, key, *_), after in zip([at[0], *at], keys, [*at[1:], at[-1]]):
         if (far := past[before : after + 1].max(axis=0)).max() > 0:
-            out[here[1]] = np.maximum(out.get(here[1], -np.inf), far)
+            out[key] = np.maximum(out.get(key, -np.inf), far)
+    return out
+
+
+def _tipping(her, name, clip, his):
+    inside, way = her.borne(clip)
+    if (inside >= 0.9 * STEADY).all():
+        return {}
+    lack, out = np.minimum(STEADY, his().min()) - inside, {}
+    at = _reached(her.motion.clips[name]["keys"], len(lack))
+    for pair in zip(at, at[1:]):
+        worst = pair[0] + int(np.argmax(lack[pair[0] : pair[1] + 1]))
+        if lack[worst] > 0:
+            world = pose.world_matrices(her.sk, clip["rotations"][worst], clip["root_translation"][worst])
+            falls = her.mass.centre(world)[1] / -masses.GRAVITY[1]
+            moved = np.interp(range(len(lack)), at, np.isin(at, pair))
+            gain = (moved - falls * balance._rate(moved, clip["loop"]))[worst]
+            for f in pair:
+                out[name, f] = max(out.get((name, f), way[:0]), lack[worst] * way[worst] / gain, key=np.linalg.norm)
     return out
 
 
@@ -652,7 +681,9 @@ class _Try:
 class _Fits:
     def __init__(self, him, her, poses, clips):
         self.him, self.written, self.her = him, her, her
-        self.his_past = cache(lambda name: _past(him, him.played(name)))
+        self.his = cache(him.played)
+        self.his_past = lambda name: _past(him, self.his(name))
+        self.his_support = lambda name: him.borne(self.his(name))[0]
         self.size, flat = bodies.load(BODY)["stature"], her.motion.poses
         self.poses = {name: flat[name] for name in poses}
         keyed = {key[1] for clip in her.motion.clips.values() for key in clip["keys"]}
@@ -688,12 +719,18 @@ class _Fits:
         self.her = self.her.playing(self.her.motion.replaced(self.poses))
 
     def _press(self, names):
-        played, pressed = {name: c for name, c in self.played.items() if not isinstance(c, ValueError)}, set()
+        played = {name: c for name, c in self.played.items() if not isinstance(c, ValueError)}
+        pressed, tipping = set(), {}
         for name in (name for name in names if name in played):
             for key, far in _pressed(self.her, name, played[name], partial(self.his_past, name)).items():
                 if (k := self.own.get(key)) is not None:
                     self.back[k] = np.maximum(self.back[k], _held_back(self.her, key, far))
                     pressed.add(k)
+            tipping |= _tipping(self.her, name, played[name], partial(self.his_support, name))
+        for k, touch in ((k, touch) for k, seen in enumerate(self.seen) for touch in seen):
+            if touch.played in tipping:
+                touch.over = touch.over - tipping[touch.played] / self.size
+                pressed.add(k)
         for touch in chain.from_iterable(self.seen[k] for k in pressed):
             if touch.played and touch.played[0] in played:
                 touch.kept = _as_played(self.her.sk, touch, played[touch.played[0]])
