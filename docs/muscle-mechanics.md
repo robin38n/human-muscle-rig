@@ -118,6 +118,10 @@ After the last update of the pulls between muscles, the solver rebuilds the stif
 
 If updating the pulls repeatedly leaves too large a step despite a small residual, the solver takes a step under the mean of the old and new pulls. It then finds the neighbours again. Only the full, freshly determined pulls can establish balance. In a trial at 135 degrees at the female elbow a change of the neighbour facing the thumb extensors kept the step above the limit for 200 iterations. Starting from those nodes the mean took 14 more iterations to reach balance.
 
+Two sides of a deep fold can be nearly equidistant without sharing any vertices. Switching the nearest side then abruptly changes how much of a third surface is hidden. In a trial at 130 degrees at the knee, a point on adductor magnus moved 0.031 mm and alternately saw and lost the pull of semimembranosus behind the medial head of gastrocnemius. To measure how much is hidden, the solver weighs a second projection on the same body by the same squared-distance rule as at a corner. Its share also fades to zero at the end of the search range. Only the nearer side and its adjacent faces carry the direct pull. The search for a second projection is needed only in front of a surface that could pull.
+
+Let the nearest and second projections relative to the point be `p` and `q`. A candidate can improve a share `s` only if `4 (|q|² − |p|²) ≤ (1 − s) |q − p|²`. Completing the square bounds the search by a ball about `−p (1 − s) / (3 + s)` with radius `4 |p| / (3 + s)`. The fade with distance gives another bound. The search uses the smaller ball and tests the actual triangles inside it.
+
 The poses stand with their `regions` in `rig/tissue.yaml`: those of the two pilots, those that weights and shapes may be fitted to, and some kept back until the last check, with six whole movements.
 
 ## State

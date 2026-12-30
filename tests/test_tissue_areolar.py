@@ -267,6 +267,64 @@ def test_each_search_excludes_exactly_the_current_attachments(pair):
         assert np.array_equal(now, old)
 
 
+@pytest.mark.parametrize("dense", [False, True])
+def test_two_facing_parts_of_one_body_hide_the_same_share_at_a_tie(monkeypatch, dense):
+    from types import SimpleNamespace
+
+    if dense:
+        monkeypatch.setattr(areolar, "_facing", lambda: None)
+    triangle = np.array([[-1, -1, 0], [1, -1, 0], [0, 1, 0]], float) * GAP
+    front = triangle + [0, 0, 1.5 * GAP]
+    side = triangle[:, [2, 1, 0]] + [2 * GAP, 0, 0]
+    back = triangle + [0, 0, 4 * GAP]
+    V = np.concatenate([triangle, front, side, back])
+    V[0] = 0.0
+    on = SimpleNamespace(
+        body=np.repeat([0, 1, 1, 2], 3),
+        faces=np.arange(12, dtype=np.int64).reshape(-1, 3),
+        tied=np.full((12, 1), -1),
+        reach=np.full(12, GAP / 2),
+        all_bare=lambda: None,
+    )
+    layer = areolar.Areolar(on, V, 1, [1, 2], np.arange(12) == 0)
+    area = np.cross(V[1], V[2])[2] / 6
+
+    def share(distance):
+        V[3:6, 2] = distance
+        _, face, force = layer._before(V)
+        return force[face == 3].sum() / (area * areolar.PULL)
+
+    assert share(GAP / 2) == 0
+    assert share(2 * GAP) == pytest.approx(1 / 3)
+    assert share(2 * GAP - 1e-12) == pytest.approx(1 / 3)
+    assert share(2 * GAP + 1e-12) == pytest.approx(1 / 3)
+    assert share(4 * GAP) == 1
+
+
+@pytest.mark.skipif(areolar._facing() is None, reason="needs the native triangle search")
+def test_a_second_projection_in_another_fold_agrees_with_a_search_of_all_the_faces():
+    rng = np.random.default_rng(133)
+    find = areolar._facing()
+    rival = areolar.native.compiled("projection", "rival")
+    V = rng.normal(size=(550, 3)) * 0.008
+    F = rng.integers(0, len(V), size=(840, 3), dtype=np.int64)
+    order = areolar.native.beside(V[F].mean(1))
+    X = rng.normal(size=(95, 3)) * 0.011
+    X[:3] = V[F[0]]
+    out = rng.normal(size=X.shape)
+    boxes = np.empty((2 * len(F), 6))
+    far, face, cosine = np.full(len(X), np.inf), np.full(len(X), -1, np.int64), np.zeros(len(X))
+    test = np.arange(len(X), dtype=np.int64)
+    find(V, F, order, len(order), boxes, X, out, test, len(test), areolar.FAR, far, cosine, face)
+    test = np.flatnonzero(face >= 0)
+    second, weight = np.full(len(X), -1, np.int64), np.zeros(len(X))
+    other, fraction = second.copy(), weight.copy()
+    rival(V, F, order, boxes, X, test, face, far, areolar.FAR, second, weight)
+    areolar._rivals(V, F, order, X, test, face, far, other, fraction)
+    assert (weight > 0).any() and np.array_equal(other, second)
+    assert np.array_equal(fraction, weight)
+
+
 def test_refresh_keeps_the_small_pulls_as_well_as_the_large_ones(pair):
     _, layer = pair
     at = np.array([0, 1])

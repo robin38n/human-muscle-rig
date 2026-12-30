@@ -417,3 +417,80 @@ pub extern "C" fn turns(
         out[i] = hits + rim / std::f64::consts::TAU;
     }
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rival(
+    p: Given<[f64; 3]>,
+    faces: Given<[usize; 3]>,
+    order: Given<usize>,
+    tree: Given<[f64; 6]>,
+    x: Given<[f64; 3]>,
+    test: Given<usize>,
+    face: Given<i64>,
+    far: Given<f64>,
+    reach: f64,
+    mut next: Filled<i64>,
+    mut weight: Filled<f64>,
+) {
+    let n = order.len();
+    let mut stack = [1; 64];
+    let span = tree[1].iter().map(|v| v.abs()).fold(1.0, f64::max);
+    let slack = 16.0 * f64::EPSILON * span;
+    for &i in test.iter() {
+        let which = face[i];
+        let origin = faces[which as usize];
+        let point = x[i];
+        let here = project(point, origin.map(|v| p[v]));
+        let d = far[i];
+        let ball = |side: f64| {
+            let r = 4.0 * d / (3.0 + side);
+            let far = d + (1.0 - side) * (reach - d);
+            if far < r {
+                (point, far + slack)
+            } else {
+                let center = from_fn(|j| point[j] + (point[j] - here[j]) * ((1.0 - side) / (3.0 + side)));
+                (center, r + slack)
+            }
+        };
+        let (mut center, mut until) = ball(0.0);
+        let mut top = 1;
+        stack[0] = 1;
+        let mut second = -1_i64;
+        let mut side = 0.0;
+        while top > 0 {
+            top -= 1;
+            let at = stack[top];
+            if off(tree[at], center) > until * until {
+                continue;
+            }
+            if at < n {
+                stack[top] = 2 * at;
+                stack[top + 1] = 2 * at + 1;
+                top += 2;
+                continue;
+            }
+            let k = order[at - n];
+            let f = faces[k];
+            if f.iter().any(|v| origin.contains(v)) {
+                continue;
+            }
+            let q = project(point, f.map(|v| p[v]));
+            let delta = difference(q, point);
+            let gap = difference(here, q);
+            let span = dot(gap, gap);
+            let b = dot(delta, delta);
+            if b >= reach * reach || span <= f64::EPSILON * d * d {
+                continue;
+            }
+            let diff = 4.0 * (b - d * d).abs();
+            let fraction = 1.0 - (diff / span).max((b.sqrt() - d) / (reach - d));
+            if fraction > side || (fraction == side && (k as i64) < second) {
+                side = fraction;
+                second = k as i64;
+                (center, until) = ball(side);
+            }
+        }
+        next[i] = second;
+        weight[i] = side;
+    }
+}

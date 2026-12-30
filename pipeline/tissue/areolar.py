@@ -47,7 +47,7 @@ def _facing():
     return native.compiled("projection", "facing") if native.projector() is not None else None
 
 
-def _nearest(P, faces, its, X, out, some, far, cosine, face, limit=FAR):
+def _within(P, faces, its, X, some, limit):
     triangles = P[faces[its]]
     middle = triangles.mean(1)
     reach = limit + np.linalg.norm(triangles - middle[:, None], axis=2).max()
@@ -59,6 +59,11 @@ def _nearest(P, faces, its, X, out, some, far, cosine, face, limit=FAR):
         if not len(at):
             continue
         ids = its[np.concatenate(near).astype(np.int64)]
+        yield at, ids
+
+
+def _nearest(P, faces, its, X, out, some, far, cosine, face, limit=FAR):
+    for at, ids in _within(P, faces, its, X, some, limit):
         way = meshops.on_triangles(X[at], P[faces[ids]]) - X[at]
         d = np.linalg.norm(way, axis=1)
         order = np.lexsort((ids, d, at))
@@ -102,13 +107,62 @@ def _at_seam(on, P, points, out, distance, face, cosine):
     cosine[row, col] = opposed + blend * (cosine[row, col] - opposed)
 
 
-def _shares(d, cosine):
-    order = d.argsort(axis=0, kind="stable")
-    at = order, np.arange(d.shape[1])
+def _rivals(P, faces, its, X, test, face, far, other, weight):
+    for at, ids in _within(P, faces, its, X, test, FAR):
+        different = ~(faces[ids, :, None] == faces[face[at], None, :]).any((1, 2))
+        ids, at = ids[different], at[different]
+        if not len(at):
+            continue
+        x, d = X[at], far[at]
+        a = meshops.on_triangles(x, P[faces[face[at]]])
+        b = meshops.on_triangles(x, P[faces[ids]])
+        delta, gap = b - x, a - b
+        square = np.einsum("ni,ni->n", delta, delta)
+        span = np.einsum("ni,ni->n", gap, gap)
+        ok = (span > np.finfo(float).eps * d * d) & (square < FAR * FAR)
+        at, ids, d, square, span = (q[ok] for q in (at, ids, d, square, span))
+        if not len(at):
+            continue
+        fraction = 1 - np.maximum(4 * np.abs(square - d * d) / span, (np.sqrt(square) - d) / (FAR - d))
+        order = np.lexsort((ids, -fraction, at))
+        take = order[np.r_[True, np.diff(at[order]) != 0]]
+        take = take[fraction[take] > 0]
+        other[at[take]], weight[at[take]] = ids[take], fraction[take]
+
+
+def _shadows(P, faces, trees, X, out, far, cosine, face, at, visible):
+    behind = np.logical_or.accumulate(visible[:0:-1], axis=0)[::-1]
+    row, col = np.nonzero(behind)
+    blocked = np.zeros_like(visible)
+    blocked[at[0][row, col], col] = True
+    second, share = np.full_like(face, -1), np.empty_like(far)
+    find = native.compiled("projection", "rival") if _facing() else None
+    for row, (its, boxes) in trees.items():
+        test = np.flatnonzero(blocked[row])
+        if not len(test):
+            continue
+        if find is not None:
+            find(P, faces, its, boxes, X, test, face[row], far[row], FAR, second[row], share[row])
+        else:
+            _rivals(P, faces, its, X, test, face[row], far[row], second[row], share[row])
+    row, col = np.nonzero(second >= 0)
+    if len(row):
+        x = X[col]
+        q = meshops.on_triangles(x, P[faces[second[row, col]]]) - x
+        co = (q * out[col]).sum(1) / np.maximum(np.linalg.norm(q, axis=1), 1e-12)
+        scale = share[row, col]
+        cosine[row, col] = (cosine[row, col] + scale * co) / (1 + scale)
+
+
+def _shares(d, cosine, at=None, screen=None):
+    if at is None:
+        at = d.argsort(axis=0, kind="stable"), np.arange(d.shape[1])
     d, cosine = d[at], cosine[at]
     facing = np.clip((cosine - ASIDE[0]) / (ASIDE[1] - ASIDE[0]), 0, 1)
     near = np.clip((FAR - np.minimum(d, FAR)) / (FAR / 4), 0, 1)
     weight = cosine * near * facing
+    if screen is not None:
+        facing = np.clip((screen[at] - ASIDE[0]) / (ASIDE[1] - ASIDE[0]), 0, 1)
     weight[1:] *= np.cumprod(1 - facing[:-1], axis=0)
     return at, weight
 
@@ -342,12 +396,14 @@ class Areolar:
         shape = len(self.bodies), m
         far, cosine, face = np.full(shape, np.inf), np.zeros(shape), np.full(shape, -1, np.int64)
         bare, find = self.on.all_bare(), _facing()
-        boxes = np.empty((2 * max(map(len, self.bodies.values()), default=0), 6))
+        trees = {}
         for row, (number, its) in enumerate(self.bodies.items()):
             its = its if bare is None else its[~bare[its]]
             if not len(its):
                 continue
             some = np.flatnonzero(eligible[number])
+            boxes = np.empty((2 * len(its), 6))
+            trees[row] = its, boxes
             if find is not None:
                 find(
                     P,
@@ -376,8 +432,12 @@ class Areolar:
             q = meshops.on_triangles(x, P[faces[extra]]) - x
             co = (q * out[where[i]]).sum(1) / np.maximum(np.linalg.norm(q, axis=1), 1e-12)
             cosine[row, where] = cosine[row, where] * keep + np.bincount(i, share * co, minlength=len(where))
+        screen = cosine.copy()
         _at_seam(self.on, P, self.points, out, far, face, cosine)
-        at, weight = _shares(far, cosine)
+        at = far.argsort(axis=0, kind="stable"), np.arange(m)
+        _shadows(P, faces, trees, X, out, far, screen, face, at, cosine[at] > ASIDE[0])
+        _at_seam(self.on, P, self.points, out, far, face, screen)
+        at, weight = _shares(far, cosine, at, screen)
         row, which = np.nonzero(weight > 0)
         return np.ascontiguousarray(which), face[at[0][row, which], which], PULL * area[which] * weight[row, which]
 
