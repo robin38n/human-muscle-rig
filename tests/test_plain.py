@@ -2,9 +2,12 @@ import pickle
 
 import numpy as np
 import pytest
+from scipy.sparse import coo_matrix, diags
+from scipy.sparse.linalg import spsolve
 
 from pipeline import catalog, meshops, plain
 from pipeline.paths import BODIES, build_of
+from tests.shapes import sphere
 
 
 @pytest.fixture(scope="module", params=BODIES)
@@ -13,6 +16,17 @@ def built(request):
     if not all(path.exists() for path in paths):
         pytest.skip(f"build the {request.param} model first")
     return [pickle.loads(path.read_bytes()) for path in paths]
+
+
+def test_what_lies_on_the_surface_is_spread_as_scipy_solves_it():
+    V, F = sphere(radius=0.08, rings=10, segments=16)
+    rng = np.random.default_rng(1)
+    values, width = rng.random((len(V), 4)), rng.uniform(0.005, 0.03, len(V))
+    i, j = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2).T
+    rates = (width**2 / np.bincount(i))[i] / np.sum((V[i] - V[j]) ** 2, axis=1)
+    graph = coo_matrix((rates, (i, j)), shape=(len(V), len(V))).tocsc()
+    expected = spsolve(diags(1 + graph.sum(axis=1).A1, format="csc") - graph, values)
+    assert np.allclose(plain._diffuse(V, F, values, width), expected, rtol=0, atol=1e-12)
 
 
 def test_it_stands_for_the_face_and_leaves_the_neck(built):

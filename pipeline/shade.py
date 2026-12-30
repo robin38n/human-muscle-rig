@@ -1,5 +1,4 @@
 import numpy as np
-from scipy import ndimage
 
 from . import native, parallel, voxel
 from .tree import Tree
@@ -111,7 +110,7 @@ def border_field(label, blur=1.2):
 def borders(points, field, grid):
     p = np.array(points, np.float64)
     p[:, 0] = -np.abs(p[:, 0])
-    return np.clip(ndimage.map_coordinates(field, grid.index(p).T, order=1, mode="nearest") * 1.6, 0, 1)
+    return np.clip(voxel.interpolated(field, grid.index(p).T) * 1.6, 0, 1)
 
 
 def hidden(points, normals, code, V, F, face_code, size=0.01):

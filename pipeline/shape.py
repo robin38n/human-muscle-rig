@@ -1,10 +1,24 @@
 import functools
+from types import SimpleNamespace
 
 import numpy as np
-import scipy
-from scipy import ndimage, sparse
 
-from . import bodies, bp3d, catalog, conjugate, geometry, lattice, meshops, native, parallel, rig, skin, voxel
+from . import (
+    bodies,
+    bp3d,
+    catalog,
+    conjugate,
+    curves,
+    geometry,
+    lattice,
+    meshops,
+    native,
+    parallel,
+    rig,
+    skin,
+    solvers,
+    voxel,
+)
 from .lattice import Body, H
 from .paths import BODIES, BUILD, build_of
 
@@ -27,7 +41,7 @@ class Segment:
         full, own = np.linalg.norm(end - start), min(END, np.linalg.norm(end - start) / 3)
         knots = [-1.0, 0.0, own, full - own, full, full + 1.0]
         values = [-across, 0.0, across * own, length - across * own, length, length + across]
-        self.along, self.across = scipy.interpolate.PchipInterpolator(knots, values), across
+        self.along, self.across = curves.monotone(knots, values), across
 
     def __call__(self, points):
         v = np.asarray(points, float) - self.start
@@ -58,9 +72,7 @@ class Trunk:
 class Bent:
     def __init__(self, base, landmarks, targets):
         self.base = base
-        self.spline = scipy.interpolate.RBFInterpolator(
-            landmarks, targets - base(landmarks), kernel="thin_plate_spline"
-        )
+        self.spline = solvers.Radial(landmarks, targets - base(landmarks), thin=True)
 
     def __call__(self, points):
         points = np.asarray(points, float)
@@ -68,14 +80,14 @@ class Bent:
 
 
 def _steady(knots, values):
-    curve, low, high = scipy.interpolate.PchipInterpolator(knots, values), knots[0], knots[-1]
+    curve, low, high = curves.monotone(knots, values), knots[0], knots[-1]
     return lambda y: curve(np.clip(y, low, high))
 
 
 def _onward(knots, values):
     slope = [(values[1] - values[0]) / (knots[1] - knots[0]), (values[-1] - values[-2]) / (knots[-1] - knots[-2])]
     ends = [knots[0] - 1.0, *knots, knots[-1] + 1.0], [values[0] - slope[0], *values, values[-1] + slope[1]]
-    return scipy.interpolate.PchipInterpolator(*ends)
+    return curves.monotone(*ends)
 
 
 def _pelvis(points, hip):
@@ -322,7 +334,7 @@ class Tissue:
             self.fixed_slope[own] = bodies.slopes(maps[name], self.centres[own], self.spacing)
         self.fixed[shell] = maps["head"](self.centres[shell])
         self.fixed_slope[shell] = bodies.slopes(maps["head"], self.centres[shell], self.spacing)
-        way = np.stack(np.gradient(ndimage.gaussian_filter(deep, 2.0)), axis=-1)[free]
+        way = np.stack(np.gradient(voxel.smoothed(deep, 2.0)), axis=-1)[free]
         self.way = way / np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-9)
 
         limb_of_joint = skin._limbs(skeleton)
@@ -340,7 +352,8 @@ class Tissue:
         index = np.full(self.domain.shape, -1, np.int64)
         index[self.free] = np.arange(self.free.sum())
         weight = np.where(self.domain, np.where((self.owner > 0) | self.bone, 1.0, FREE), 0.0)
-        n, diagonal, rows, cols, values = int(self.free.sum()), np.zeros(int(self.free.sum())), [], [], []
+        n = int(self.free.sum())
+        diagonal, beside, pulled = np.zeros(n), np.full((n, 7), -1, np.int32), np.zeros((n, 7))
         self.pairs = []
         for axis in range(3):
             near, far = [slice(None)] * 3, [slice(None)] * 3
@@ -352,22 +365,24 @@ class Tissue:
             i, j, w = flat[near][own], flat[far][own], np.minimum(weight[near], weight[far])[own]
             self.pairs.append((i, j, w))
             a, b = index.ravel()[i], index.ravel()[j]
-            for p, q in ((a, b), (b, a)):
+            for p, q, column in ((a, b, 6 - axis), (b, a, axis)):
                 mine = p >= 0
                 np.add.at(diagonal, p[mine], w[mine])
                 both = mine & (q >= 0)
-                rows.append(p[both]), cols.append(q[both]), values.append(-w[both])
+                beside[p[both], column], pulled[p[both], column] = q[both], -w[both]
         wall = np.zeros(self.domain.shape, bool)
         wall[-1] = self.free[-1] & (self.limb[-1] == 0)
         self.wall = wall[self.free] * weight[self.free]
         self.index, self.n = index.ravel(), n
-        own = np.arange(n)
-        off = (np.concatenate(values), (np.concatenate(rows), np.concatenate(cols)))
-        links = sparse.csr_matrix(off, shape=(n, n))
         lonely = diagonal == 0
         self.diagonal = np.where(lonely, 1.0, diagonal)
         self.lonely = lonely
-        self.system = conjugate.System.of(links + sparse.csr_matrix((self.diagonal, (own, own))), 2 * self.wall)
+        beside[:, 3], pulled[:, 3] = np.arange(n), self.diagonal
+        held = beside >= 0
+        first = np.zeros(n + 1, np.int32)
+        np.cumsum(held.sum(axis=1), out=first[1:])
+        links = SimpleNamespace(indptr=first, indices=beside[held], data=pulled[held])
+        self.system = conjugate.System.of(links, 2 * self.wall)
         log(f"tissue: {n / 1e3:.0f}k cells, {int(self.bone.sum()) / 1e3:.0f}k of bone, {int(lonely.sum())} cut off")
 
     def asked(self, thin):
@@ -562,7 +577,7 @@ def _back(carried, tissue, held, limb, size, shape, origin):
     there = np.floor((carried(tissue.centres[held | tissue.usable()[limb]], limb) - origin) / spacing).astype(int)
     near = np.zeros(shape, bool)
     near[tuple(there[((there >= 0) & (there < shape)).all(axis=1)].T)] = True
-    near = ndimage.maximum_filter(near, 2 * ROOM + 1)
+    near = voxel.highest(near, 2 * ROOM + 1)
     way[near] = carried.back(bodies.centres(shape, origin, spacing)[near], limb, size)
     return Back(way, origin, spacing)
 
@@ -598,7 +613,7 @@ def _lattice(structures, his, carried, tissue, limb, size, log):
     geometry.claim_bones(body, structures)
 
     soft = [s for s in structures if s.layer != "bones" and s.id in body.index]
-    boxes = ndimage.find_objects(label, max_label=len(his.index))
+    boxes = voxel.boxes(label, len(his.index))
     jobs = []
     for s in soft:
         n = body.index[s.id]
