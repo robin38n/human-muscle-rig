@@ -61,13 +61,15 @@ def _cell_limbs(skeleton, joints, domain, free, dirichlet, label, structures):
     limb_of_joint = _limbs(skeleton)[joints]
     count = int(limb_of_joint.max()) + 1
     share = np.zeros(domain.shape + (count,), np.float32)
+    weighted = domain | (dirichlet.max(axis=-1) > 0)
+    known = dirichlet[weighted]
     for k in range(1, count):
-        share[..., k] = dirichlet[..., limb_of_joint == k].sum(-1)
+        share[..., k][weighted] = known[:, limb_of_joint == k].sum(-1)
     given, tasks, alike = share[..., 1:].copy(), [(k, 0) for k in range(count - 1)], np.zeros(domain.shape)
     share[free, 1:] = _solved(domain, free, given, alike, tasks, alike.astype(np.int64), alike > 0).T
     share[..., 0] = 1 - share[..., 1:].sum(-1)
-    owner = np.zeros((structures + 1, count))
-    np.add.at(owner, label[domain], share[domain])
+    held, of = share[domain], label[domain]
+    owner = np.stack([np.bincount(of, held[:, k], structures + 1) for k in range(count)], axis=1)
     of_structure = owner.argmax(1)
     return np.where(label > 0, of_structure[label], share.argmax(-1)), of_structure
 
