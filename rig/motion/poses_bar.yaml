@@ -20,6 +20,7 @@ poses:
     base: bar_grip
     setup: pullup_bar
     hold: {palm: bar}
+    plumb: true
     index_01: {flexion: 69}
     index_02: {flexion: 62}
     index_03: {flexion: 36}

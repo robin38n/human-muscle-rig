@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { DEGREES, METRES, built, degrees, meta, metres, shipped } from "./built";
+import { DEGREES, METRES, built, degrees, examples, meta, metres, shipped } from "./built";
 import { type Reach, clipFrames } from "./clipframes";
 import { type Held, type Skin, type Target, Holds, toTarget, turned } from "./holds";
 import type { Hold, HoldTarget, PortsFile, Quat, Vec3 } from "./meta";
@@ -281,7 +281,8 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     expect(Object.values(reference!.poses).some((pose) => pose.reach)).toBe(true);
     for (const [name, pose] of Object.entries(reference!.poses)) {
       const q = quats(pose.rotations);
-      const { turn, root, rotations } = holds.pose(q, pose.hold, pose.lift, pose.reach);
+      const { plumb } = examples!.poses![name];
+      const { turn, root, rotations } = holds.pose(q, pose.hold, pose.lift, pose.reach, plumb);
       expect(metres(root, pose.rootTranslation), name).toBeLessThan(METRES);
       expect(degrees(turn, new THREE.Quaternion(...pose.turn).normalize()), name).toBeLessThan(DEGREES);
       expect(rotations === undefined, name).toBe(pose.placed === undefined);
