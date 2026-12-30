@@ -165,3 +165,47 @@ void facing(const double *p, const int64_t *faces, const int64_t *order, int64_t
         if (which >= 0) far[i] = d, face[i] = which, cosine[i] = co;
     }
 }
+
+
+static double inward(const double *x, const double *a, const double *b, const double *apex) {
+    double edge[3], high[3], r[3];
+    difference(b, a, edge);
+    difference(apex, a, high);
+    difference(x, a, r);
+    const double along = dot(edge, high) / fmax(dot(edge, edge), 1e-100);
+    for (int k = 0; k < 3; k++) high[k] -= along * edge[k];
+    const double length = sqrt(high[0]*high[0] + high[1]*high[1] + high[2]*high[2]);
+    return dot(r, high) / fmax(length, 1e-100);
+}
+
+void between(const double *p, const int64_t *faces, const int64_t *next, const int64_t *corners,
+             const int64_t *points, const int64_t *face, int64_t n, double *share) {
+    for (int64_t i = 0; i < n; i++) {
+        const double *x = p + 3*points[i];
+        const int64_t at = face[i]*3;
+        const double *v[3];
+        for (int j = 0; j < 3; j++) v[j] = p + 3 * faces[at+j];
+        double margin[3];
+        int j = 0;
+        for (; j < 3; j++) {
+            margin[j] = inward(x, v[(j+1)%3], v[(j+2)%3], v[j]);
+            if (margin[j] <= 0) break;
+        }
+        if (j < 3) continue;
+        for (j = 0; j < 3; j++) {
+            if (next[at+j] < 0) continue;
+            const int a = (j+1)%3, b = (j+2)%3;
+            double edge[3], r[3];
+            difference(v[b], v[a], edge);
+            difference(x, v[a], r);
+            const double along = dot(edge, r);
+            if (!(along > 0 && along < dot(edge, edge))) continue;
+            const double *tip = p + 3 * corners[at+j];
+            const double across = inward(x, v[a], v[b], tip);
+            if (across <= 0) continue;
+            const double far = fmin(inward(x, v[a], tip, v[b]), inward(x, v[b], tip, v[a]));
+            if (far <= 0) continue;
+            share[3*i+j] = fmin(across, fmin(far, fmin(margin[a], margin[b]))) / margin[j];
+        }
+    }
+}

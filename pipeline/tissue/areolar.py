@@ -22,6 +22,13 @@ def _glide():
     return native.compiled("projection", "glide", native.REALS, ids, ids, ids, count, count, count, ids)
 
 
+def _split():
+    if native.projector() is None:
+        return None
+    ids, points = native.WHOLES, native.REALS
+    return native.compiled("projection", "between", points, *([ids] * 5), native.WHOLE, points)
+
+
 def _facing():
     if native.projector() is None:
         return None
@@ -163,6 +170,34 @@ class Areolar:
         self.pulls = np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0)
 
     def _between(self, P, points, face):
+        if (split := _split()) is not None:
+            portions = np.zeros((len(face), 3))
+            split(
+                np.ascontiguousarray(P, float),
+                self.on.faces,
+                self.across,
+                self.corners,
+                np.ascontiguousarray(points, np.int64),
+                np.ascontiguousarray(face, np.int64),
+                len(face),
+                portions,
+            )
+            i, j = np.nonzero(portions)
+            fraction = portions[i, j]
+        else:
+            i, j, fraction = self._overlap(P, points, face)
+        if not len(i):
+            return None
+        adjacent = self.across[face[i], j]
+        if (bare := self.on.all_bare()) is not None:
+            keep = ~bare[adjacent]
+            if not keep.any():
+                return None
+            i, adjacent, fraction = i[keep], adjacent[keep], fraction[keep]
+        keep = 1 / (1 + np.bincount(i, fraction, minlength=len(points)))
+        return i, adjacent, fraction * keep[i], keep
+
+    def _overlap(self, P, points, face):
         F = self.on.faces[face]
         x = P[points, None]
         a, b = P[np.roll(F, -1, axis=1)], P[np.roll(F, 1, axis=1)]
@@ -172,21 +207,13 @@ class Areolar:
         at = np.einsum("...i,...i->...", x - a, edge)
         some = (left > 0).all(1)[:, None] & (right > 0) & (other >= 0)
         some &= (at > 0) & (at < np.einsum("...i,...i->...", edge, edge))
-        if (bare := self.on.all_bare()) is not None:
-            some &= ~bare[other]
         i, j = np.nonzero(some)
-        if not len(i):
-            return None
         m, n, tip = a[i, j], b[i, j], apex[i, j]
         distance = np.minimum(_inward(x[i, 0], m, tip, n), _inward(x[i, 0], n, tip, m))
         inside = np.minimum(left[i, (j + 1) % 3], left[i, (j + 2) % 3])
         fraction = np.minimum(right[i, j], np.minimum(inside, distance)) / left[i, j]
         good = fraction > 0
-        if not good.any():
-            return None
-        i, j, fraction = i[good], j[good], fraction[good]
-        keep = 1 / (1 + np.bincount(i, fraction, minlength=len(points)))
-        return i, other[i, j], fraction * keep[i], keep
+        return i[good], j[good], fraction[good]
 
     def _before(self, P):
         P, faces, m = np.ascontiguousarray(P, float), self.on.faces, len(self.points)

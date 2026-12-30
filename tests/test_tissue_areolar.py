@@ -275,3 +275,28 @@ def test_points_beyond_either_side_of_a_fold_do_not_join_its_pulls():
     for x, y in ((-0.002, 0.002), (0.002, -0.002), (0.002, 0.011)):
         P[-1, :2] = x, y
         assert np.array_equal(layer.glide(P).size, [1.0])
+
+
+@pytest.mark.skipif(areolar._split() is None, reason="needs the native triangle projection")
+def test_the_crease_shares_match_across_both_projectors(pair, monkeypatch):
+    system, between = pair
+    split = areolar._split()
+    rng = np.random.default_rng(2160)
+    for layer, points in ((between, system.rest), crease()):
+        for scale in (0.0, 0.0007, 0.003):
+            P = points + rng.normal(size=points.shape) * scale
+            for bare in (None, np.arange(len(layer.on.faces)) % 3 == 1):
+                layer.on.bare = bare
+                face = np.arange(len(layer.on.faces), dtype=np.int64)
+                query = rng.choice(layer.points, size=len(face)).astype(np.int64)
+                if len(face) == 2:
+                    query[:] = len(P) - 1
+                monkeypatch.setattr(areolar, "_split", lambda: None)
+                slow = layer._between(P, query, face)
+                monkeypatch.setattr(areolar, "_split", lambda: split)
+                fast = layer._between(np.asfortranarray(P), query, face)
+                if slow is None:
+                    assert fast is None
+                else:
+                    for a, b in zip(slow, fast, strict=True):
+                        assert np.array_equal(a, b)
