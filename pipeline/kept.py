@@ -32,7 +32,8 @@ def key(*values):
         if isinstance(item, Path):
             digest.update(f"{item.name}\0{trace.content(_relative(item))}\0".encode())
         elif isinstance(item, np.ndarray):
-            digest.update(f"{item.dtype}{item.shape}\0".encode() + np.ascontiguousarray(item).tobytes())
+            digest.update(f"{item.dtype}{item.shape}\0".encode())
+            digest.update(np.ascontiguousarray(item))
         elif dataclasses.is_dataclass(item) and not isinstance(item, type):
             digest.update(f"{type(item).__name__}\0".encode())
             add({f.name: getattr(item, f.name) for f in dataclasses.fields(item)})

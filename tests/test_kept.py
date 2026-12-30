@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import subprocess
@@ -113,6 +114,13 @@ def test_key_changes_with_every_kind_of_value(tmp_path):
     path.write_text("x: 20")
     assert path.stat().st_size != size
     assert kept.key(path, np.zeros(3), {"b": [1, 2.0]}, shape) != base
+
+
+def test_array_keys_keep_the_serialized_bytes_for_every_layout():
+    points = np.arange(60, dtype=">f8").reshape(12, 5)
+    for array in (points, points.T, points[::-2], points[:0], np.array(3.0), np.array(["arm", "leg"])):
+        header = f"{array.dtype}{array.shape}\0".encode()
+        assert kept.key(array) == hashlib.sha256(header + array.tobytes()).hexdigest()
 
 
 def test_values_that_only_read_alike_when_run_together_have_keys_of_their_own():
