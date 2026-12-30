@@ -73,6 +73,22 @@ def test_each_sample_falls_in_the_same_tetrahedron_in_every_cube(fine):
         np.testing.assert_array_equal(whole, np.bincount(number, minlength=6))
 
 
+def test_a_moving_bone_still_pushes_on_cells_with_zero_nodal_motion():
+    system = object.__new__(equilibrium.System)
+    system.n = 1
+    system.cells = object.__new__(cells.Cells)
+    system.cells.corners = np.array([[0, -1, -1, -1, -1, -1, -1, -1]])
+    system.carry = np.eye(4, 1)
+    spring = np.zeros((1, 12, 12))
+    spring[0, :3, 3:6] = spring[0, 3:6, :3] = -np.eye(3)
+    spring[0, :3, :3] = spring[0, 3:6, 3:6] = np.eye(3)
+    state = equilibrium.State(0, None, None, np.ones((1, 24, 24)), [(np.arange(4)[None], spring)])
+    surface = np.zeros((4, 3))
+    surface[1] = (1, 2, 3)
+    result = system._product(state, np.zeros((1, 3)), surface)
+    np.testing.assert_array_equal(result, -surface[1:2])
+
+
 def test_a_cage_carries_every_point_with_shares_that_are_never_negative():
     V, F = box([0.0013, 0.0021, 0.0032], [0.0313, 0.0521, 0.0232], (6, 10, 4))
     own = cage.around(V, F, 0.008)

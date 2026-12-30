@@ -457,20 +457,22 @@ class System:
 
     def _product(self, state, d, D):
         corners, out = self.cells.corners, np.zeros_like(d)
-        on = corners >= 0
-        own = np.where(on[:, :, None], d[corners], 0).reshape(len(corners), 24)
-        moved = np.abs(own).max(1) > 0
-        moved = slice(None) if moved.all() else moved
-        f = np.zeros_like(own)
-        f[moved] = np.einsum("cij,cj->ci", state.K[moved], own[moved])
-        f = f.reshape(-1, 8, 3)[on]
+        if d.any():
+            on = corners >= 0
+            own = np.where(on[:, :, None], d[corners], 0).reshape(len(corners), 24)
+            moved = np.abs(own).max(1) > 0
+            moved = slice(None) if moved.all() else moved
+            f = np.zeros_like(own)
+            f[moved] = np.einsum("cij,cj->ci", state.K[moved], own[moved])
+            f = f.reshape(-1, 8, 3)[on]
+            indices = corners[on]
+            for i in range(3):
+                out[:, i] = np.bincount(indices, f[:, i], self.n)
         pushed = np.zeros_like(D)
         for pairs, H in state.contacts:
             g = np.einsum("pij,pj->pi", H, D[pairs].reshape(-1, 12)).reshape(-1, 4, 3)
             for i in range(3):
                 pushed[:, i] += np.bincount(pairs.ravel(), g[:, :, i].ravel(), len(D))
-        for i in range(3):
-            out[:, i] = np.bincount(corners[on], f[:, i], self.n)
         for c, v in state.wide:
             out += c * float((v * d).sum()) * v
         return out + self.carry.T @ pushed
