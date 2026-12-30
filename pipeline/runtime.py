@@ -4,11 +4,12 @@ import os
 import platform
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from functools import partial
 from pathlib import Path
 
 from . import kept, parallel, stages, trace
-from .paths import BUILD, DIST, NAME, ROOT, complete_files, face_files
+from .paths import BODIES, BUILD, DIST, NAME, ROOT, build_of, complete_files, face_files
 
 VIEWER = (
     "viewer/src",
@@ -181,8 +182,15 @@ def _web():
     ]
 
 
+def _in_turn(name):
+    lock = build_of(BODIES[0]) / "kept" / f"{name}.lock"
+    return parallel.one_run_at_a_time(lock, f"pid {os.getpid()}: {name}")
+
+
 def web(log=print):
-    return _run_subtasks(_web(), log, max_workers=min(parallel.jobs(), 4))
+    tasks = _web()
+    with _in_turn("viewer") if _stale(tasks) else nullcontext():
+        return _run_subtasks(tasks, log, max_workers=min(parallel.jobs(), 4))
 
 
 def _checker():
@@ -213,8 +221,9 @@ def _realitykit():
 
 def built_checker():
     binary, sources, script = _checker()
-    if not binary.exists() or binary.stat().st_mtime < max(s.stat().st_mtime for s in [*sources, script]):
-        subprocess.run([str(script)], cwd=ROOT, check=True)
+    with _in_turn("rkcheck"):
+        if not binary.exists() or binary.stat().st_mtime < max(s.stat().st_mtime for s in [*sources, script]):
+            subprocess.run([str(script)], cwd=ROOT, check=True)
     return binary
 
 

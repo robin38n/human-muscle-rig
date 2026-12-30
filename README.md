@@ -70,7 +70,7 @@ npm install -g pnpm                 # once
 uv sync && pnpm install && pnpm exec playwright install chromium
 uv run python -m pipeline fetch     # 278 MB of BodyParts3D source data; the server is slow
 uv run python -m pipeline all       # geometry, build, renders, checks
-uv run python -m pipeline all --body female   # the same for the female body (--body both: one after the other)
+uv run python -m pipeline all --body female   # the same for the female body (--body both: side by side)
 pnpm viewer                         # http://localhost:8080
 uv run pytest
 ```

@@ -124,6 +124,16 @@ export function servedFiles(meta, name, { publish = false } = {}) {
   return files;
 }
 
+function parsed(path, needed) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    if (needed) throw error;
+    console.warn(`left out ${relative(root, path)}: another run is writing it`);
+    return null;
+  }
+}
+
 export function syncAssets({ publish = false } = {}) {
   const target = join(root, "viewer", "public", "model");
   mkdirSync(target, { recursive: true });
@@ -144,7 +154,8 @@ export function syncAssets({ publish = false } = {}) {
       if (id === body) missing(`${name}.json`);
       continue;
     }
-    const meta = JSON.parse(readFileSync(join(root, dist, `${name}.json`), "utf8"));
+    const meta = parsed(join(root, dist, `${name}.json`), id === body);
+    if (!meta) continue;
     const files = servedFiles(meta, name, { publish });
     const absent = files.find((f) => !existsSync(join(root, dist, f)));
     if (absent && id === body) missing(absent);

@@ -5,13 +5,15 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from pipeline import contact, geometry, kept, runtime, stages, trace, verify
-from pipeline.__main__ import _all, main
+from pipeline.__main__ import HELD, _all, main
+from pipeline.paths import BODIES
 from tests.test_trace import edit
 
 REAL = Path(stages.__file__).parent
@@ -270,23 +272,51 @@ def test_the_build_runs_again_when_code_that_ran_only_where_a_result_it_took_was
     ]
 
 
-def test_both_bodies_are_built_in_turn_by_one_beginning_up_to_one_that_fails(monkeypatch):
-    started, ends = [], iter([0, 3])
+def test_both_bodies_are_built_side_by_side_under_one_lock_and_told_one_after_the_other(monkeypatch, capsys):
+    started, at_once, held = [], threading.Barrier(2, timeout=20), []
 
-    def run(command):
-        assert "--fresh" not in command
-        started.append((command[-2:], os.environ[kept.FRESH]))
-        return subprocess.CompletedProcess(command, next(ends))
+    @contextmanager
+    def alone(stage):
+        held.append(stage)
+        yield
+        held.clear()
 
-    monkeypatch.setattr(subprocess, "run", run)
+    class Run:
+        def __init__(self, command, env, **_):
+            assert "--fresh" not in command and held == ["all"]
+            started.append((command[-2:], env[kept.FRESH], env[HELD]))
+            self.body, self.stdout = command[-1], self.told()
+
+        def told(self):
+            at_once.wait()
+            yield from (f"{self.body} {line}\n" for line in range(3))
+
+        def wait(self):
+            return {"male": 0, "female": 3}[self.body]
+
+    monkeypatch.setattr("pipeline.__main__._alone", alone)
+    monkeypatch.setattr(subprocess, "Popen", Run)
     monkeypatch.setattr(kept, "fresh", 0)
     monkeypatch.setenv(kept.FRESH, "1")
     monkeypatch.setattr(sys, "argv", ["pipeline", "all", "--fresh", "--body", "both"])
     with pytest.raises(SystemExit) as end:
         main()
-    assert end.value.code == 3 and [body for body, _ in started] == [["--body", "male"], ["--body", "female"]]
-    assert started[0][1] == started[1][1] == str(kept.fresh) and kept.fresh > 1
+    assert end.value.code == 3 and not held
+    assert started == [(["--body", body], str(kept.fresh), "1") for body in BODIES] and kept.fresh > 1
+    told = [f"{body} {line}" for body in BODIES for line in range(3)]
+    assert [line for line in capsys.readouterr().out.splitlines() if not line.startswith("==")] == told
     monkeypatch.setattr(sys, "argv", ["pipeline", "verify", "--body", "both"])
     with pytest.raises(SystemExit):
         main()
     assert len(started) == 2
+
+
+def test_a_run_within_another_does_not_ask_for_the_lock_that_the_other_holds(monkeypatch):
+    monkeypatch.setattr("pipeline.__main__._alone", lambda stage: pytest.fail("asked for the lock"))
+    monkeypatch.setattr("pipeline.__main__._run", lambda args: None)
+    monkeypatch.setattr(
+        "pipeline.timing.write", lambda path: {"cpu": 0, "children": 0, "peak_mb": 0, "children_peak_mb": 0}
+    )
+    monkeypatch.setattr(sys, "argv", ["pipeline", "all"])
+    monkeypatch.setenv(HELD, "1")
+    main()

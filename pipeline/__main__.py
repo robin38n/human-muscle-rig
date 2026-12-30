@@ -1,9 +1,14 @@
 import argparse
 import os
+import queue
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+
+HELD = "PIPELINE_HELD"
 
 
 def main():
@@ -41,7 +46,7 @@ def main():
     parser.add_argument("--jobs", type=int, help="worker processes (default: PIPELINE_JOBS, or half the cores)")
     parser.add_argument(
         "--body",
-        help="the body to work on: male (default) or female, each with folders of its own; all: also both, in turn",
+        help="the body to work on: male (default) or female, each with its own folders; all: also both, side by side",
     )
     parser.add_argument("--limb", action="append", choices=["arm", "leg", "trunk"], help="space: a limb (default all)")
     parser.add_argument("--level", choices=["easy", "limit"], help="space: one level of the limits (default both)")
@@ -110,10 +115,7 @@ def main():
         closeups.run()
         print(f"closeups done in {time.monotonic() - start:.1f}s")
         return
-    from . import parallel
-    from .paths import CACHE, ROOT
-
-    with parallel.one_run_at_a_time(CACHE.resolve() / "pipeline.lock", f"pid {os.getpid()}: {args.stage} in {ROOT}"):
+    with nullcontext() if os.environ.get(HELD) else _alone(args.stage):
         from . import timing
         from .paths import BUILD
 
@@ -126,13 +128,39 @@ def main():
         print(f"{args.stage} done in {time.monotonic() - start:.1f}s")
 
 
+def _alone(stage):
+    from . import parallel
+    from .paths import CACHE, ROOT
+
+    return parallel.one_run_at_a_time(CACHE.resolve() / "pipeline.lock", f"pid {os.getpid()}: {stage} in {ROOT}")
+
+
+def _told(run):
+    lines = queue.SimpleQueue()
+
+    def listen():
+        for line in run.stdout:
+            lines.put(line)
+        lines.put(None)
+
+    threading.Thread(target=listen, daemon=True).start()
+    return iter(lines.get, None)
+
+
 def _both(arguments):
     from .paths import BODIES
 
-    for body in BODIES:
-        done = subprocess.run([sys.executable, "-m", "pipeline", *arguments, "--body", body])
-        if done.returncode:
-            raise SystemExit(done.returncode)
+    command = [sys.executable, "-m", "pipeline", *arguments, "--body"]
+    how = {"env": os.environ | {HELD: "1", "PYTHONUNBUFFERED": "1"}, "stdout": subprocess.PIPE, "text": True}
+    with _alone("all"):
+        runs = [subprocess.Popen([*command, body], stderr=subprocess.STDOUT, **how) for body in BODIES]
+        for body, lines in zip(BODIES, [_told(run) for run in runs]):
+            print(f"== {body}", flush=True)
+            for line in lines:
+                print(line, end="", flush=True)
+        ends = [run.wait() for run in runs]
+    if failed := next(filter(None, ends), 0):
+        raise SystemExit(failed)
 
 
 def _run(args):
