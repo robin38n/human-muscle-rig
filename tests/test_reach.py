@@ -1,4 +1,5 @@
 import copy
+import functools
 from dataclasses import replace
 
 import numpy as np
@@ -145,8 +146,7 @@ def test_an_arm_that_reaches_lays_its_palm_on_the_floor_and_keeps_its_tilt(armed
     assert anchors.pose_reach(motion, "plank_reach") == [sk.index("upper_arm_r"), sk.index("upper_arm_l")]
     q, lift = motion.local("plank_reach")
     fixed = list(anchors.held(anchors.pose_hold(motion, "plank_reach")[1], A).items())
-    soft = {"flat_palm_r", "flat_palm_l"}
-    turn, root = placing.placement(sk, m.layers, q, lift, fixed, soft=soft)
+    turn, root = placing.placement(sk, m.layers, q, lift, fixed, reach=anchors.pose_reach(motion, "plank_reach"))
     rigid = pose.world_matrices(sk, pose.turned(q, turn), root)
     placed, at = placing.place_pose(m, motion, "plank_reach")
     assert np.array_equal(at, root)
@@ -156,6 +156,22 @@ def test_an_arm_that_reaches_lays_its_palm_on_the_floor_and_keeps_its_tilt(armed
         assert abs(palm.at(sk, m.layers, rigid)[1]) > 2e-4
         assert abs(palm.at(sk, m.layers, world)[1]) < 1e-9
         assert np.allclose(world[hand, :3, :3].T @ Y, rigid[hand, :3, :3].T @ Y, atol=1e-9)
+
+
+def test_the_angles_read_from_limbs_that_reach_make_the_turns_they_were_bent_to(armed):
+    m, motion = armed
+    sk, held = m.skeleton, anchors.held(anchors.pose_hold(motion, "plank_reach")[1], motion.anchors)
+    q, _ = placing.place_pose(m, motion, "plank_reach")
+    reach = anchors.pose_reach(motion, "plank_reach")
+    read = placing.bent(sk, q, reach, held)
+    assert [*read] == [joint + side for side in ("_r", "_l") for joint in ("upper_arm", "forearm", "radius", "hand")]
+    for joint, angles in read.items():
+        own = [q[sk.index(joint)]]
+        if joint.startswith("upper_arm"):
+            girdle = pose.girdle(sk, sk.config["drivers"]["shoulder_rhythm"], joint[-2:])
+            own = [*(q[above] for above in girdle), *own]
+        assert abs(motion._compose(joint, angles) @ functools.reduce(pose.qmul, own)) == pytest.approx(1, abs=1e-12)
+    assert placing.bent(sk, q, reach, [anchor for anchor in held if anchor.name.startswith("ball")]) == {}
 
 
 def test_an_elbow_straightens_as_the_bar_goes_up_and_never_bends_back(armed):
