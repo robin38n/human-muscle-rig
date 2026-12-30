@@ -188,12 +188,12 @@ def window(q, F, size):
 
     out = np.full((size, size), native.NONE)
     if len(F):
-        (u, w, z), F = np.ascontiguousarray(q.T), np.ascontiguousarray(F, np.int64)
-        (i0, i1), (j0, j1) = ((int(np.floor(k[F].min())), int(np.ceil(k[F].max()))) for k in (u, w))
+        axes, F = np.ascontiguousarray(q.T), np.ascontiguousarray(F, np.int64)
+        (i0, i1), (j0, j1) = ((int(np.floor(k[F].min())), int(np.ceil(k[F].max()))) for k in axes[:2])
         wide, bits = j1 - j0 + 1, int(len(F) - 1).bit_length()
         there, back = np.full((2, (i1 - i0 + 1) * wide), native.NONE)
-        if cast := native.cast():
-            cast(u, w, z, F, len(F), i0, j0, wide, bits, there, back)
+        if cast := native.compiled("rays", "cast"):
+            cast(axes, F, (i0, j0), wide, bits, there, back)
         else:
             i, j, depth, behind, face = _laid(_corners(q, F), None, 0)
             line = ((i - i0) * wide + j - j0).astype(np.int64)
