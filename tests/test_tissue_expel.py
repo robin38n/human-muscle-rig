@@ -212,3 +212,44 @@ def test_pressure_at_a_sharp_edge_uses_the_whole_bone_and_the_area_at_rest(nativ
         assert np.allclose(H, np.swapaxes(H, 1, 2))
     P[:3, 1] = -2 * expel.CLEAR
     assert press.at(P) is None
+
+
+@pytest.mark.parametrize("slope", [0.1, 0.3, 0.8])
+def test_pressure_has_one_direction_where_two_bone_faces_are_equally_near(slope):
+    V = np.array([[0, -1, 0], [0, 1, 0], [-1, 0, slope], [1, 0, slope]])
+    F = np.array([[0, 1, 2], [1, 0, 3]])
+    press = expel.Creases(V, F, np.array([1, 0]))
+    d = expel.CLEAR / 3
+    normal = np.array([[slope, 0, 1], [-slope, 0, 1]]) / np.hypot(slope, 1)
+    X = np.array([[0, 0, d * np.hypot(slope, 1)]] * 2)
+    face, depth = np.array([0, 1]), np.full(2, -d)
+    Q = meshops.on_triangles(X, V[F])
+    np.testing.assert_allclose(X - Q, d * normal, atol=1e-14)
+    out = press.outward(V, face, normal, Q, depth)
+    np.testing.assert_allclose(out, [[0, 0, 1]] * 2, atol=1e-12)
+    tangent = np.array([[-1, 0, slope], [1, 0, slope]]) / np.hypot(slope, 1)
+    across = Q + slope * expel.CLEAR * tangent / 2
+    near = press.outward(V, face, normal, across, depth)
+    assert np.all((np.abs(near[:, 0]) < np.abs(normal[:, 0])) & (normal[:, 0] * near[:, 0] > 0))
+    np.testing.assert_allclose(np.linalg.norm(near, axis=1), 1.0)
+    away = Q + 2 * slope * expel.CLEAR * tangent
+    np.testing.assert_array_equal(press.outward(V, face, normal, away, depth), normal)
+
+
+@pytest.mark.parametrize("slope", [-0.5, 0, 2])
+def test_pressure_does_not_mix_outer_flat_or_opposing_faces(slope):
+    V = np.array([[0, -1, 0], [0, 1, 0], [-1, 0, slope], [1, 0, slope]], float)
+    F = np.array([[0, 1, 2], [1, 0, 3]])
+    ways = np.array([[slope, 0, 1], [-slope, 0, 1]]) / np.hypot(slope, 1)
+    for wall in (np.arange(2), np.array([1]), np.array([], int)):
+        press = expel.Creases(V, F, wall)
+        face = np.arange(2)
+        out = press.outward(V, face, ways, np.zeros_like(ways), np.zeros(2))
+        np.testing.assert_array_equal(out, ways)
+
+
+def test_an_edge_of_three_bone_faces_has_no_unique_neighbour():
+    V = np.array([[0, -1, 0], [0, 1, 0], [-1, 0, 0.5], [1, 0, 0.5], [1, 0, 0.2]])
+    F = np.array([[0, 1, 2], [1, 0, 3], [1, 0, 4]])
+    press = expel.Creases(V, F, np.arange(3))
+    assert not press.tangent.any()

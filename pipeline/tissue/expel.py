@@ -43,6 +43,57 @@ class Out:
         return replace(self, pairs=np.ascontiguousarray(number[self.pairs[own]]), **its) if own.any() else None
 
 
+class Creases:
+    def __init__(self, P, F, wall):
+        self.F = F
+        self.across = np.zeros_like(F)
+        self.tangent = np.zeros(F.shape)
+        self.normal = np.zeros(F.shape)
+        if not len(wall):
+            return
+        faces = F[wall]
+        _, which = meshops.edges_of(faces)
+        key = which.ravel()
+        ours = np.arange(len(key), dtype=np.int64) // 3
+        count = np.bincount(key)
+        other = np.bincount(key, weights=ours)[key].astype(np.int64) - ours
+        other = np.where(count[key] == 2, other, ours).reshape(-1, 3)
+        V = P[faces]
+        flat = np.cross(V[:, 1] - V[:, 0], V[:, 2] - V[:, 0])
+        flat /= np.maximum(np.linalg.norm(flat, axis=1, keepdims=True), 1e-300)
+        tip = faces[other].sum(2) - faces - np.roll(faces, -1, axis=1)
+        hollow = np.einsum("nei,ni->ne", P[tip] - V, flat) > 0
+        cosine = np.einsum("nei,ni->ne", flat[other], flat)
+        i, j = np.nonzero(hollow & (cosine > 0) & (cosine < 1) & (other != np.arange(len(faces))[:, None]))
+        self.normal[wall] = flat
+        self.across[wall[i], j] = wall[other[i, j]]
+        c = cosine[i, j]
+        self.tangent[wall[i], j] = np.sqrt((1 - c) / (1 + c))
+
+    def outward(self, P, face, ways, Q, depth):
+        at, j = np.nonzero(self.tangent[face])
+        if not len(at):
+            return ways
+        f = face[at]
+        a = P[self.F[f, j]]
+        edge = P[self.F[f, (j + 1) % 3]] - a
+        d = Q[at] - a
+        u = np.einsum("ni,ni->n", edge, d) / np.maximum(np.einsum("ni,ni->n", edge, edge), 1e-300)
+        h = np.linalg.norm(d - np.clip(u, 0, 1)[:, None] * edge, axis=1)
+        tangent = self.tangent[f, j]
+        away = np.maximum(0, h - np.maximum(-depth[at], 0) * tangent)
+        w = 1 - (away / (CLEAR * tangent)) ** 2
+        normal = self.normal[self.across[f, j]]
+        kept = (w > 0) & (np.einsum("ni,ni->n", ways[at], normal) > 0)
+        if not kept.any():
+            return ways
+        total = ways.copy()
+        np.add.at(total, at[kept], w[kept, None] * normal[kept])
+        chosen = np.unique(at[kept])
+        total[chosen] /= np.maximum(np.linalg.norm(total[chosen], axis=1, keepdims=True), 1e-300)
+        return total
+
+
 class Pressure:
     def __init__(self, on, P, late, area, stress):
         self.F, self.area, self.stress = on.faces, area, stress
@@ -52,7 +103,8 @@ class Pressure:
         self.targets = []
         body = on.body[self.F[:, 0]]
         ties = on.tied[self.F[self.soft]]
-        for number in np.unique(body[late]):
+        bodies = np.unique(body[late])
+        for number in bodies:
             own = ~(ties == number).any((1, 2))
             gates, wall = np.flatnonzero(late & (body == number)), np.flatnonzero(body == number)
             corners = P[self.F[gates]]
@@ -62,6 +114,7 @@ class Pressure:
             if volume.order is not None:
                 wall = wall[volume.order]
             self.targets.append((own, gates, wall, low, high, volume))
+        self.creases = Creases(P, self.F, np.flatnonzero(np.isin(body, bodies)))
 
     def at(self, P):
         low, high, _ = touch._boxes(P, P, self.F[self.soft])
@@ -94,6 +147,7 @@ class Pressure:
         flat = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
         flat /= np.maximum(np.linalg.norm(flat, axis=1, keepdims=True), 1e-300)
         ways = np.divide(step, depth[:, None], out=flat, where=np.abs(depth[:, None]) > measure.PLANE)
+        ways = self.creases.outward(P, face, ways, step + X, depth)
         levels = np.einsum("ni,ni->n", X, ways) + np.minimum(depth + CLEAR, STEP)
         sample = own[at // len(rule)]
         pairs = np.concatenate([self.F[sample], self.F[face, :1]], axis=1)
