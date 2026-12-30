@@ -184,6 +184,7 @@ class Touch:
     bent: dict = field(default_factory=dict)
     free_joints: dict = field(default_factory=dict)
     floor: tuple = ()
+    soles: tuple = ()
 
 
 def _few(him, P, d, near):
@@ -224,7 +225,7 @@ def _reached(keys, k, frames):
 def touches(him, poses, clips, keyed):
     motion, sk, out = him.motion, him.sk, []
 
-    def seen(name, still, q, root, setup, hold, **more):
+    def seen(name, still, q, root, setup, hold, bent=None, pins=None, soft=()):
         by = pose.qmul(q[0], pose.qconj(motion.local(name)[0][0]))
         world = pose.world_matrices(sk, q, root)
         solids, held = him.solids(setup), anchors.held(hold, motion.anchors)
@@ -251,12 +252,21 @@ def touches(him, poses, clips, keyed):
         floor = [a for a in held if hold[a.name].get("prop") == props.FLOOR]
         if len(floor) > 1 and any(a.joint is None for a in floor):
             touch.floor = tuple(a.name for a in floor)
+        elif len(floor) > 1:
+            feet = (("heel_r", "ball_r"), ("heel_l", "ball_l"))
+            on_floor = {a.name for a in floor}
+            if on_floor <= {n for foot in feet for n in foot}:
+                reached = placing.held_by(sk, anchors.pose_reach(motion, name), held) if still else soft
+                touch.soles = tuple(foot for foot in feet if set(foot) <= on_floor - set(reached))
+        support = {a for a in held if a.name not in soft}
+        fixed = pins is not None and len(support) < len(held) and all(held[a] is anchors.PIN for a in support)
         for anchor, target in held.items():
             if anchor.joint is not None:
                 fixes, rests = None if target is anchors.PIN else target.fixes, None
                 if fixes is not None and target.kind == "plane" and anchor.within:
                     rests = target.direction, target.point @ target.direction
-                touch.held.append((anchor.name, anchor.point(world), fixes, rests))
+                point = pins[anchor].point if fixed and anchor in support else anchor.point(world)
+                touch.held.append((anchor.name, point, fixes, rests))
             if balance.grip(anchor) and (on := hold[anchor.name].get("prop")):
                 touch.round_it.setdefault(on, set()).update(sk.below(anchor.joint))
         touch.joined = [
@@ -276,11 +286,24 @@ def touches(him, poses, clips, keyed):
         if anchors.pose_hold(motion, name)[1] or name not in keyed:
             own(name)
     for name in clips:
-        keys, (times, *_), setup = motion.clips[name]["keys"], motion.sample(name), anchors.clip_holds(motion, name)[0]
-        at = _reached(keys, len(times))
-        for (_, key, *_), f, found in zip(keys, at, placing.place_keys(him.m, motion, name, at)):
-            if found:
-                seen(key, False, found.q, found.root, setup, found.hold, played=(name, f), key=found)
+        (_, sampled, lift), keys = motion.sample(name), motion.clips[name]["keys"]
+        setup, holds = anchors.clip_holds(motion, name)
+        placed, roots = placing.place_clip(him.m, motion, name, sampled, lift)
+        frames = anchors.clip_frames(sk, placed, roots, holds, motion.anchors, motion.setups.get(setup, {}))
+        reach = anchors.clip_reach(motion, name)
+        for k, (_, key, *_) in enumerate(keys):
+            f = _reached(keys, k, len(placed))
+            if holds and frames[f].flying:
+                continue
+            q = motion.local(key)[0]
+            if anchors.pose_reach(motion, key):
+                q[1:] = own(key)[0][1:]
+            held = [(anchor, target) for anchor, target, _ in frames[f].targets] if holds else []
+            reaching = next((r["reach"] for r in reversed(reach) if int(round(r["time"] * pose.FPS)) <= f), [])
+            turn = pose.qmul(placed[f][0], pose.qconj(sampled[f][0]))
+            soft = placing.held_by(sk, reaching, dict(held))
+            turn, root = placing.placement(sk, layers, q, lift[f], held, roots[f], turn, soft)
+            seen(key, False, pose.turned(q, turn), root, setup, frames[f].hold, pins=dict(held), soft=soft)
     return out
 
 
@@ -337,6 +360,8 @@ class Fit:
         self.rules, self.ruled = limits.Together(sk), False
         self.over = [size * touch.over for touch in self.seen]
         resting = {name for touch in self.seen for name, *_, rests in touch.held if rests}
+        named = her.motion.anchors
+        self.across = {heel: limbs.across(sk, named[heel], named[ball]) for t in self.seen for heel, ball in t.soles}
         self.under = {name: her.under(her.motion.anchors[name]) for name in resting}
         self.clearance = {}
         self._watch()
@@ -435,6 +460,9 @@ class Fit:
                 normal, height = rests
                 fixed = (placed(self.under[name]) @ normal).min() - self.size * height
             out.append(fixed / HELD)
+        for heel, _ in touch.soles:
+            tilt = world[named[heel].joint, 1, :3] @ self.across[heel]
+            out.append(np.degrees(np.arcsin(np.clip(tilt, -1.0, 1.0))) / TURN)
         out += [(at(a) - at(b) - self.size * way) / HELD for a, b, way in touch.joined]
         for prop, blend, d, bears, group, joints, points in self.skins[k]:
             P = placed(blend)

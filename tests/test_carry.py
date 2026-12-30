@@ -538,3 +538,40 @@ def test_the_contact_residual_uses_the_same_shaped_point_that_triggered_the_retr
     assert fit._watch_floor(0, skin.posed(M)[:, 1], -carry.SUNK)
     assert fit.clearance[0][0] == {point}
     assert fit.rows(0, world, np.zeros(6))[0] == pytest.approx((expected - carry.CLEARANCE) / carry.DEEPER)
+
+
+@made
+def test_the_fit_keeps_the_pin_at_the_start_of_the_hold():
+    full, light = (pickle.loads((build_of(BODIES[0]) / file).read_bytes()) for file in ("model.pkl", "lite.pkl"))
+    him = carry.Figure(full, light, pose.Motion.of(full))
+    touches = carry.touches(him, [], ["push_up"], set())
+    assert len(touches) == len(him.motion.clips["push_up"]["keys"])
+    for side in ("_l", "_r"):
+        pin = [point for t in touches for n, point, fixes, _ in t.held if n == "ball" + side and fixes is None]
+        assert len(pin) == len(touches)
+        for point in pin[1:]:
+            np.testing.assert_array_equal(point, pin[0])
+
+
+@made
+def test_the_sole_is_levelled_only_with_heel_and_ball_on_the_floor():
+    full, light = (pickle.loads((build_of(BODIES[0]) / file).read_bytes()) for file in ("model.pkl", "lite.pkl"))
+    him = carry.Figure(full, light, pose.Motion.of(full))
+    stance, toes, bent, kneeling = carry.touches(
+        him, ["doorway_stretch", "plank", "squat_bottom", "half_kneeling_stretch"], [], set()
+    )
+    assert stance.soles == (("heel_r", "ball_r"), ("heel_l", "ball_l"))
+    assert not (toes.soles or bent.soles or kneeling.soles)
+    fit = carry.Fit(him, [stance], [stance.pose], 1.0, him.sk.offsets[0])
+    world = pose.world_matrices(him.sk, *placing.place_pose(full, him.motion, stance.pose))
+    values = fit.rows(0, world, np.zeros(6))
+    soles = stance.soles
+    stance.soles = ()
+    without = fit.rows(0, world, np.zeros(6))
+    start = sum(3 if fx is None else 4 if rests else 6 for _, _, fx, rests in stance.held)
+    assert len(values) == len(without) + len(soles)
+    for k, (heel, _) in enumerate(soles):
+        joint = him.motion.anchors[heel].joint
+        assert np.sin(np.radians(values[start + k] * carry.TURN)) == pytest.approx(
+            world[joint, 1, :3] @ fit.across[heel]
+        )
