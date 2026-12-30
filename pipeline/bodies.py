@@ -1,10 +1,10 @@
 import functools
 
 import numpy as np
-from scipy.spatial import cKDTree
 
 from . import native, parallel, tables, voxel
 from .paths import BODIES, BODY, RIG, build_of
+from .tree import Tree
 
 STEP = 0.95
 SETTLED = 1e-8
@@ -39,7 +39,7 @@ class Carried:
         shift = self.shifts[limb][:-1]
         cells = centres(shift.shape[:3], self.origin, self.spacing).reshape(-1, 3)
         landed = cells + shift.reshape(-1, 3)
-        distance, nearest = _nearest(landed, points, 4 * self.spacing)
+        distance, nearest = _nearest(landed, points)
         found = cells[nearest] + (points - landed[nearest]) / size
         follow, whole = native.compiled("carried", "followed"), np.ascontiguousarray(self.shifts[limb], np.float32)
 
@@ -61,18 +61,10 @@ class Carried:
         return self.origin + self.spacing * np.array([first - 0.5, -0.5, -0.5])
 
 
-def _nearest(points, asked, reach):
-    around = asked.min(axis=0) - reach, asked.max(axis=0) + reach
-    near = np.flatnonzero(((points > around[0]) & (points < around[1])).all(axis=1))
-    distance, nearest = _tree(points[near]).query(asked, workers=parallel.cores())
-    nearest = near[nearest]
-    if (lone := distance > reach).any():
-        distance[lone], nearest[lone] = _tree(points).query(asked[lone], workers=parallel.cores())
-    return distance, nearest
-
-
-def _tree(points):
-    return cKDTree(points, balanced_tree=False, compact_nodes=False)
+def _nearest(points, asked):
+    tree = Tree(points)
+    found = parallel.tmap(lambda part: tree.query(asked[part]), parallel.runs(len(asked), 50_000))
+    return [np.concatenate(side) for side in zip(*found)]
 
 
 def centres(shape, origin, spacing):

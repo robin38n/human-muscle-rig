@@ -3,7 +3,7 @@ import itertools
 import numpy as np
 import pytest
 
-from pipeline import build, check_run, fixtures, gpu, kept, native, parallel, patches, pose, rays, verify
+from pipeline import build, check_run, fixtures, gpu, judged, kept, native, parallel, patches, pose, rays, verify
 from tests.shapes import armed_model, box, sphere
 
 
@@ -122,12 +122,12 @@ def test_the_build_measures_each_posing_of_the_body_once_however_many_frames_hol
 def test_processes_that_cast_alone_see_what_threads_see(monkeypatch):
     m = armed_model()
     sk, surface = m.skeleton, pose.Surface(m)
-    monkeypatch.setattr(gpu, "_card", lambda: None)
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
-    monkeypatch.setenv("PIPELINE_JOBS", "2")
     q = np.tile(pose.IDENTITY, (12, len(sk.names), 1))
     q[:, sk.index("arm_r")] = [pose.quat((1, 0, 0), 15 * k) for k in range(12)]
     stack = pose.skin_matrices(sk, pose.world_matrices(sk, q))
+    monkeypatch.setattr(gpu, "_card", lambda: None)
+    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    monkeypatch.setenv("PIPELINE_JOBS", "2")
     expected = [rays.see_through(P, surface.faces) for P in surface.each(stack)]
     for few in (0, 100):
         monkeypatch.setattr(rays, "FEW", few)
@@ -154,14 +154,16 @@ def test_a_motion_file_measures_the_rays_of_each_posing_of_the_body_once_however
         return q
 
     frames = {"start": reach(0), "top": reach(60), "hold 1": reach(60), "hold 2": reach(60), "back": reach(0)}
-    measured, see_through = [], rays.see_through
-    monkeypatch.setattr(rays, "see_through", lambda *args, **more: measured.append(1) or see_through(*args, **more))
+    measured, seen_through = [], judged.Figure.seen_through
+    monkeypatch.setattr(
+        judged.Figure, "seen_through", lambda own, stack: measured.append(len(stack)) or seen_through(own, stack)
+    )
     counts = check_run.rays_from_outside(m, frames)
-    assert len(measured) == 2 and list(counts) == list(frames)
+    assert measured == [2] and list(counts) == list(frames)
     V, J, W, F = rays.joined(m)
     for name, q in frames.items():
         posed = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
-        assert counts[name] == see_through(posed, F)[:2]
+        assert counts[name] == rays.see_through(posed, F)[:2]
 
 
 def test_a_closed_surface_passes_and_a_hole_a_pinch_or_a_turned_face_are_named():

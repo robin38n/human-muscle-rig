@@ -76,6 +76,11 @@ def segments(skeleton):
     return _segments(pose.Own(skeleton))
 
 
+@functools.cache
+def weightless():
+    return native.struct("figure", "Masses", joints=(), shares=(), offsets=())
+
+
 @functools.lru_cache(maxsize=8)
 def _segments(skeleton):
     return Mass(skeleton.it)

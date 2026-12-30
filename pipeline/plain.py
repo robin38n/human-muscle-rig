@@ -1,10 +1,10 @@
 import pickle
 
 import numpy as np
-from scipy.spatial import cKDTree
 
-from . import catalog, closed, kept, lattice, lite, meshops, model, parallel, rays, shade, skin, solvers, voxel
+from . import catalog, closed, kept, lattice, lite, meshops, model, rays, shade, skin, solvers, voxel
 from .paths import BODY, BUILD, build_of
+from .tree import Tree
 
 TRIANGLES = 3600
 UNDER = 0.007
@@ -52,7 +52,7 @@ def _weights(V, F, N, mirror, m):
     J = np.concatenate([la.joints for la in layers]).astype(np.int64)
     Wt = np.concatenate([la.weights for la in layers]).astype(np.float64)
     right = np.flatnonzero(V[:, 0] <= 0)
-    distance, nearest = cKDTree(P).query((V - N * UNDER)[right], k=BENEATH, workers=parallel.cores())
+    distance, nearest = Tree(P).query((V - N * UNDER)[right], k=BENEATH)
     share = 1 / np.maximum(distance, 1e-4) ** 2
     share /= share.sum(axis=1, keepdims=True)
     W = np.zeros((len(V), len(skeleton.names)))

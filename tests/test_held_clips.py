@@ -1,4 +1,6 @@
 import numpy as np
+from scipy.optimize import nnls
+from scipy.spatial import Delaunay
 
 from pipeline import anchors, masses, placing, ports, pose, props
 from pipeline.anchors import PIN
@@ -227,8 +229,8 @@ def test_a_body_held_by_its_whole_surface_rolls_to_rest_on_its_front_and_side_an
         world = pose.world_matrices(sk, q, root)
         P = body.surface(sk, m.layers, world)
         assert abs(P[:, 1].min()) < 1e-8, name
-        touching = P[P[:, 1] < placing.REST_TOUCH][:, [0, 2]]
-        assert len(touching) >= 3 and placing._tip(placing._hull(touching), mass.centre(world)[[0, 2]]) is None, name
+        touching, over = P[P[:, 1] < 1e-6][:, [0, 2]], mass.centre(world)[[0, 2]]
+        assert len(touching) >= 3 and Delaunay(touching).find_simplex(over) >= 0, name
         assert np.allclose(root[[0, 2]], 0.0), name
     q, root = clip_of(solved, "side_leg_lift")
     alone, root_alone = solved.placed["side_rest"]
@@ -236,21 +238,39 @@ def test_a_body_held_by_its_whole_surface_rolls_to_rest_on_its_front_and_side_an
     assert np.allclose(root[-1], root[0], atol=1e-9) and np.allclose(q[-1], q[0], atol=1e-9)
 
 
-def test_a_body_in_any_tilt_rolls_to_rest_on_a_few_of_its_vertices_as_on_all_of_them(m):
+def rolled(P, centre):
+    turn, much = np.eye(3), 1e3
+    for _ in range(100):
+        low = [0.0, P[:, 1].min(), 0.0]
+        P, centre = P - low, centre - low
+        on = P[P[:, 1] < 1e-6]
+        shares, _ = nnls(np.vstack([on[:, 0], on[:, 2], np.full(len(on), much)]), [centre[0], centre[2], much])
+        at = shares @ on * [1, 0, 1]
+        out = (centre - at) * [1, 0, 1]
+        if np.linalg.norm(out) < 1e-5:
+            return turn
+        out /= np.linalg.norm(out)
+        far, high = (P - at) @ out, P[:, 1]
+        beyond = (far > 1e-9) & (high >= 1e-6)
+        angle = np.arctan2(high[beyond], far[beyond]).min()
+        step = pose.qmat(pose.quat(np.cross([0, 1, 0], out), np.degrees(angle)))
+        P, centre, turn = (P - at) @ step.T + at, step @ (centre - at) + at, step @ turn
+    raise AssertionError("it never comes to rest")
+
+
+def test_a_body_in_any_tilt_rolls_to_rest_from_vertex_to_vertex(m):
     sk, body, floor = m.skeleton, motion_of(m).anchors["body"], props.floor()
-    rng, mass, held = np.random.default_rng(5), masses.segments(sk), body._held(sk, m.layers)
+    rng, mass = np.random.default_rng(5), masses.segments(sk)
     for _ in range(12):
         q = np.tile(pose.IDENTITY, (len(sk.names), 1))
         q[0], q[1:, 0] = rng.normal(size=4), rng.uniform(-0.1, 0.1, len(q) - 1)
         q /= np.linalg.norm(q, axis=1, keepdims=True)
         world = pose.world_matrices(sk, q)
-        P = held.skinned(np.arange(len(held.V)), pose.skin_matrices(sk, world))
-        R, T = placing._rolled(P, mass.centre(world), 0.0)[0][-1]
-        turn, root = placing.rest(sk, m.layers, q, body, floor)
-        assert (
-            np.allclose(pose.qmat(turn), R, atol=1e-9)
-            and abs((R @ sk.offsets[0] + T)[1] - sk.offsets[0][1] - root[1]) < 1e-9
-        )
+        P = body.surface(sk, m.layers, world)
+        turn, root = placing.placement(sk, m.layers, q, held=[(body, floor)])
+        assert np.allclose(pose.qmat(turn), rolled(P, mass.centre(world)), atol=1e-4)
+        P = body.surface(sk, m.layers, pose.world_matrices(sk, pose.turned(q, turn), root))
+        assert abs(P[:, 1].min()) < 1e-7 and np.allclose(root[[0, 2]], 0)
 
 
 def test_a_headstand_on_the_crown_and_a_tripod_with_the_knees_on_the_upper_arms_pass_every_check_of_pipeline_motion(

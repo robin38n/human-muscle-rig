@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.spatial import cKDTree
 
 from pipeline import native, pose, rays, rust
 from pipeline.checks import body
@@ -13,7 +14,6 @@ from pipeline.paths import ROOT
 
 from .shapes import _muscles, chain_skeleton, sphere, tiny_model
 from .test_gpu import _scene
-from .test_verify import armed_trunk
 
 EXPORTING = [path for path in sorted((ROOT / "pipeline").glob("*.rs")) if "no_mangle" in path.read_text()]
 
@@ -95,12 +95,25 @@ def test_the_nearest_points_are_the_nearest_by_hand_and_by_scipy_however_the_poi
             for start in (None, rng.integers(-1, count, len(asked))):
                 found = native.nearest(moved, order, asked, reach, native.beside(asked), start)
                 assert np.array_equal(found, expected)
-            assert np.array_equal(native._nearest(moved, asked, reach), expected)
+            apart, number = cKDTree(moved).query(asked, distance_upper_bound=reach)
+            assert np.array_equal(np.where(np.isfinite(apart), number, -1), expected)
     assert len(native.nearest(points, order, asked[:0], 1.0)) == 0
     points[count // 2, 1] = np.nan
-    for find in (native.nearest, lambda points, order, *how: native._nearest(points, *how)):
-        with pytest.raises(ValueError, match="must be finite"):
-            find(points, order, asked, 1.0)
+    with pytest.raises(ValueError, match="must be finite"):
+        native.nearest(points, order, asked, 1.0)
+
+
+@pytest.mark.parametrize("count", [2, 17, 700])
+def test_of_points_equally_near_the_lowest_is_found_whatever_the_order_and_the_start(count):
+    rng = np.random.default_rng(count)
+    points = rng.integers(0, 5, (count, 3)) * 0.25
+    asked = rng.integers(-1, 10, (600, 3)) * 0.125
+    for reach in (0.2, 0.25, 9.0):
+        expected = _nearest_by_hand(points, asked, reach)
+        for _ in range(3):
+            order, turn = rng.permutation(count), rng.permutation(len(asked))
+            start = rng.integers(-1, count, len(asked))
+            assert np.array_equal(native.nearest(points, order, asked, reach, turn, start), expected)
 
 
 def _turned(skeleton, frames, by=0.4):
@@ -134,31 +147,17 @@ def test_skinned_points_have_the_bits_that_numpy_gives_them(monkeypatch):
             assert np.array_equal(compiled, pose.skin(V, joints, weights, matrices)) and compiled.shape == (count, 3)
 
 
-def test_faces_compared_in_rust_are_distorted_and_flipped_as_numpy_finds_them():
-    m = tiny_model()
-    faces, stack = body.Faces(m), _turned(m.skeleton, 12)
-    stack[::2, :, :3, :3] *= 1.7
-    seen = np.zeros(2, int)
-    for P, matrices in zip(faces.surface.each(stack), stack):
-        compiled, by_numpy = faces._compared(P, matrices), faces._compared_by_numpy(P, matrices)
-        assert all(np.array_equal(a, b) for a, b in zip(compiled[:2], by_numpy[:2]))
-        assert np.allclose(compiled[2], by_numpy[2], rtol=1e-12, atol=1e-18)
-        seen += [kind.sum() for kind in compiled[:2]]
-    assert seen.all()
-
-
-def test_contacts_and_limbs_are_judged_in_rust_as_in_numpy(monkeypatch):
+def test_contacts_are_judged_in_rust_as_in_numpy(monkeypatch):
     V, F = sphere(0.1)
     both = np.concatenate([V, V + [0.201, 0, 0]]), np.concatenate([F, F + len(V)])
     beside = _muscles(chain_skeleton(), *both, both[0], np.repeat([0, 1], len(V)))
     beside.layers["muscles"].cell[len(V) :] = 130
-    for judged, by in ((body.Contacts(beside), 0.01), (body.Limbs(armed_trunk()), 0.1)):
-        stack = _turned(judged.skeleton, 20, by)
-        compiled = np.array(judged(stack))
-        with monkeypatch.context() as patched:
-            patched.setattr(native, "compiled", lambda *_: None)
-            by_numpy = np.array(judged(stack))
-        assert np.allclose(compiled, by_numpy, rtol=0, atol=1e-12) and (compiled > 0.001).any() and not compiled.all()
+    contacts = body.Contacts(beside)
+    stack = _turned(contacts.skeleton, 20, 0.01)
+    compiled = np.array(contacts(stack))
+    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    by_numpy = np.array(contacts(stack))
+    assert np.allclose(compiled, by_numpy, rtol=0, atol=1e-12) and (compiled > 0.001).any() and not compiled.all()
 
 
 def test_the_looks_at_a_muscle_counted_in_rust_are_those_that_numpy_counts():

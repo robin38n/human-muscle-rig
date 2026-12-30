@@ -1,10 +1,10 @@
 import functools
 
 import numpy as np
-from scipy.spatial import cKDTree
 
 from . import curves, eyes, meshops, solvers, tables, voxel
 from .paths import CATALOG
+from .tree import Tree
 
 STEP = 0.0003
 WIDE = ((-0.0240, 0.0300), (-0.0225, 0.0210))
@@ -62,7 +62,7 @@ def margins():
 
 def opening(P):
     upper, lower = margins()
-    off = cKDTree(np.concatenate([upper, lower])).query(P[:, :2])[0]
+    off = Tree(np.concatenate([upper, lower])).query(P[:, :2])[0]
     x, y = P[:, 0], P[:, 1]
     within = (x > upper[0, 0]) & (x < upper[-1, 0])
     within &= (y < np.interp(x, *upper.T)) & (y > np.interp(x, *lower.T))

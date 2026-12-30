@@ -2,14 +2,12 @@ from collections import Counter
 from dataclasses import dataclass, field, fields
 
 import numpy as np
-from scipy import sparse
-from scipy.sparse import csgraph
-from scipy.spatial import cKDTree
 
-from . import catalog, kept, meshops, model, native, parallel, tables, voxel
+from . import catalog, graph, kept, meshops, model, native, parallel, tables, voxel
 from .lattice import load as load_body
 from .lattice import on_right, savez
 from .paths import BODY, BUILD, CATALOG, build_of
+from .tree import Tree
 
 VARIANTS = ("full", "lite")
 START = 0.002
@@ -222,32 +220,25 @@ class Faces:
         return Faces(self.C[faces], self.area[faces], a[within], b[within])
 
     def kernel(self, sigma):
+        near = self.weighted(sigma)
+        return near.row(), near.to, near.value
+
+    def weighted(self, sigma):
         if sigma not in self.kernels:
             self.kernels[sigma] = self._kernel(sigma)
         return self.kernels[sigma]
 
     def _kernel(self, sigma):
-        C, a, b = self.C, self.a, self.b
-        graph = sparse.coo_matrix((np.linalg.norm(C[a] - C[b], axis=1), (a, b)), (len(C),) * 2).tocsr()
-        starts = list(range(0, len(C), 512))
-
-        def chunk(start):
-            way = csgraph.dijkstra(
-                graph, directed=False, indices=np.arange(start, min(start + 512, len(C))), limit=2.5 * sigma
-            )
-            rows, cols = np.nonzero(np.isfinite(way))
-            return rows + start, cols, way[rows, cols]
-
-        parts = parallel.tmap(chunk, starts)
-        i = np.concatenate([p[0] for p in parts])
-        j = np.concatenate([p[1] for p in parts])
-        d = np.concatenate([p[2] for p in parts])
-        return i, j, np.exp(-0.5 * (d / sigma) ** 2) * self.area[j]
+        C, a, b, n = self.C, self.a, self.b, len(self.C)
+        ways = graph.Rows.summed(a, b, np.linalg.norm(C[a] - C[b], axis=1), n)
+        i, j, step = ways.row(), ways.to, ways.value
+        both = graph.Rows.listed(np.r_[i, j], np.r_[j, i], np.r_[step, step], n)
+        i, j, d = graph.balls(both, 2.5 * sigma)
+        return graph.Rows.listed(i, j, np.exp(-0.5 * (d / sigma) ** 2) * self.area[j], n)
 
     def spots(self, label):
         same = label[self.a] == label[self.b]
-        graph = sparse.coo_matrix((np.ones(same.sum()), (self.a[same], self.b[same])), (len(self.C),) * 2)
-        n, part = csgraph.connected_components(graph, directed=False)
+        n, part = graph.parts(len(self.C), self.a[same], self.b[same])
         return n, part, np.bincount(part, weights=self.area, minlength=n)
 
     def settled(self, label, least):
@@ -259,16 +250,15 @@ class Faces:
         return label
 
     def _smooth(self, x):
-        i, j, w = self.kernel(SMOOTH)
-        n = len(self.C)
-        return np.bincount(i, weights=w * x[j], minlength=n) / np.bincount(i, weights=w, minlength=n)
+        near = self.weighted(SMOOTH)
+        return (near @ x) / (near @ np.ones(len(x)))
 
     def _open(self, label):
         a, b = self.a, self.b
-        i, j, w = self.kernel(OUTLINE)
+        near = self.weighted(OUTLINE)
         labels, label = np.unique(label), label.copy()
         for _ in range(10):
-            share = np.array([np.bincount(i, weights=w * (label[j] == k), minlength=len(self.C)) for k in labels])
+            share = (near @ (label[:, None] == labels)).T
             out = share[np.searchsorted(labels, label), np.arange(len(self.C))] < OUTLINE_SHARE * share.sum(0)
             if not out.any():
                 break
@@ -279,21 +269,8 @@ class Faces:
 
     def _merge_small(self, label, least):
         a, b = self.a, self.b
-        label, kept = label.copy(), set()
-        while True:
-            n, part, size = self.spots(label)
-            first = np.full(n, len(self.C))
-            np.minimum.at(first, part, np.arange(len(self.C)))
-            small = [p for p in np.argsort(size, kind="stable") if size[p] < least and first[p] not in kept]
-            if not small:
-                return label
-            inside = part == small[0]
-            around = np.r_[label[b[inside[a] & ~inside[b]]], label[a[inside[b] & ~inside[a]]]]
-            if not len(around):
-                kept.add(first[small[0]])
-                continue
-            values, counts = np.unique(around, return_counts=True)
-            label[inside] = values[np.argmax(counts)]
+        beside = graph.Rows.listed(np.r_[a, b], np.r_[b, a], 1.0, len(self.C))
+        return graph.merged(beside, self.area, least, label)
 
 
 def _inward(V, F):
@@ -435,7 +412,7 @@ def _twins(C, side):
     twin = np.full(len(C), -1)
     right, left = np.flatnonzero(side == "r"), np.flatnonzero(side == "l")
     if len(right) and len(left):
-        d, j = cKDTree(C[right]).query(C[left] * np.array([-1, 1, 1]))
+        d, j = Tree(C[right]).query(C[left] * np.array([-1, 1, 1]))
         twin[left[d < 1e-7]] = right[j[d < 1e-7]]
     return twin
 
@@ -582,8 +559,7 @@ def _along(layer, face_cell, groups, lattice, least, seams=False, alike=None, we
             continue
         group_cells.append(cells)
         on = surface.part(right)
-        i, j, w = on.kernel(SMOOTH)
-        share = np.array([np.bincount(i, weights=w * (cell[right][j] == c), minlength=len(right)) for c in cells])
+        share = (on.weighted(SMOOTH) @ (cell[right][:, None] == cells)).T
         share /= share.sum(0)
         share *= np.array([(weight or {}).get(c, 1.0) for c in cells.tolist()])[:, None]
         at, count = np.zeros((len(cells), len(U))), np.zeros(len(U))
@@ -592,11 +568,10 @@ def _along(layer, face_cell, groups, lattice, least, seams=False, alike=None, we
             np.add.at(count, W[right, k], 1)
         at /= np.maximum(count, 1)
         best = at.argmax(0)
-        d, k = cKDTree(surface.C[left]).query(on.C * [-1, 1, 1])
+        d, k = Tree(surface.C[left]).query(on.C * [-1, 1, 1])
         twin_face = dict(zip(right.tolist(), np.where(d < 1e-6, left[k], -1).tolist()))
         rv, lv = np.unique(F[right]), np.unique(F[left])
-        d, k = cKDTree(np.c_[V[lv], own[lv] - 1]).query(np.c_[V[rv] * [-1, 1, 1], own[rv]])
-        twin = dict(zip(rv.tolist(), np.where(d < 1e-6, lv[k], -1).tolist()))
+        twin = dict(zip(rv.tolist(), _twin_vertices(V, own, rv, lv).tolist()))
         for f in right.tolist():
             corner, lf = best[W[f]], twin_face[f]
             if len(set(corner.tolist())) != 2:
@@ -655,9 +630,19 @@ def _along(layer, face_cell, groups, lattice, least, seams=False, alike=None, we
         if seams:
             cell[mine] = surface.part(mine)._merge_small(cell[mine], least)
         theirs = np.flatnonzero(np.isin(cell, cells + 1))
-        d, k = cKDTree(surface.C[theirs]).query(surface.C[mine] * [-1, 1, 1])
+        d, k = Tree(surface.C[theirs]).query(surface.C[mine] * [-1, 1, 1])
         cell[theirs[k[d < 1e-6]]] = cell[mine[d < 1e-6]] + 1
     return layer, cell, alike
+
+
+def _twin_vertices(V, own, rv, lv):
+    twin = np.full(len(rv), -1)
+    for cell in np.unique(own[rv]):
+        mine, theirs = own[rv] == cell, lv[own[lv] - 1 == cell]
+        if len(theirs):
+            d, k = Tree(V[theirs]).query(V[rv[mine]] * [-1, 1, 1])
+            twin[mine] = np.where(d < 1e-6, theirs[k], -1)
+    return twin
 
 
 def _cut_or_beside_a_cut(F, pieces, edges, n):
