@@ -15,6 +15,7 @@ pub const LIMIT: usize = 1;
 const NONE: usize = usize::MAX;
 const PARALLEL: f64 = 1e-12;
 const UPRIGHT: f64 = 1e-6;
+const LEVEL: f64 = 1e-12;
 const SWEPT: f64 = 5.0;
 
 pub fn dot(a: &Vector, b: &Vector) -> f64 {
@@ -56,9 +57,13 @@ pub fn back([x, y, z, w]: Turn) -> Turn {
     [-x, -y, -z, w]
 }
 
-pub fn about([x, y, z]: &Vector, degrees: f64) -> Turn {
-    let (sin, cos) = (degrees.to_radians() / 2.0).sin_cos();
+pub fn by([x, y, z]: &Vector, radians: f64) -> Turn {
+    let (sin, cos) = (radians / 2.0).sin_cos();
     [x * sin, y * sin, z * sin, cos]
+}
+
+pub fn about(axis: &Vector, degrees: f64) -> Turn {
+    by(axis, degrees.to_radians())
 }
 
 #[inline(always)]
@@ -68,6 +73,10 @@ pub fn rows([x, y, z, w]: Turn) -> Rows {
     let (xy, xz, yz) = (x * y2, x * z2, y * z2);
     let (wx, wy, wz) = (w * x2, w * y2, w * z2);
     [[1.0 - (yy + zz), xy - wz, xz + wy], [xy + wz, 1.0 - (xx + zz), yz - wx], [xz - wy, yz + wx, 1.0 - (xx + yy)]]
+}
+
+pub fn transposed(rows: &Rows) -> Rows {
+    from_fn(|i| from_fn(|k| rows[k][i]))
 }
 
 pub fn rotated(rows: &Rows, v: &Vector) -> Vector {
@@ -95,6 +104,21 @@ pub fn shared([x, y, z, w]: Turn, shares: &[f64], mut give: impl FnMut(usize, Tu
         let by = if length > 0.0 { sin / length } else { *share };
         give(n, [x * by, y * by, z * by, cos]);
     }
+}
+
+pub fn between(from: Turn, to: Turn, share: f64) -> Turn {
+    let alike = (0..4).fold(0.0, |sum, k| sum + from[k] * to[k]);
+    let to = if alike < -LEVEL { to.map(|x| -x) } else { to };
+    let [apart, along]: [Turn; 2] = [from_fn(|k| from[k] - to[k]), from_fn(|k| from[k] + to[k])];
+    let [apart, along] = [apart, along].map(|v| v.iter().fold(0.0, |sum, x| sum + x * x).sqrt());
+    if apart == 0.0 {
+        return from;
+    }
+    let whole = 2.0 * apart.atan2(along);
+    let (left, right) = (((1.0 - share) * whole).sin(), (share * whole).sin());
+    let out: Turn = from_fn(|k| left * from[k] + right * to[k]);
+    let size = out.iter().fold(0.0, |sum, x| sum + x * x).sqrt();
+    out.map(|x| x / size)
 }
 
 pub fn wrapped(degrees: f64) -> f64 {
@@ -170,6 +194,15 @@ impl Figure<'_> {
 
     pub fn below(&self, joint: usize) -> &[usize] {
         &self.below[span(&self.first_below, joint)]
+    }
+
+    pub fn axes_of(&self, joint: usize) -> &[Vector] {
+        &self.axes[span(&self.first_axis, joint)]
+    }
+
+    pub fn helpers_of(&self, joint: usize) -> &[usize] {
+        let eased = self.eased.iter().position(|eased| *eased == joint);
+        eased.map_or(&[], |k| &self.helpers[span(&self.first_helper, k)])
     }
 
     pub fn composed(&self, joint: usize, angles: &[f64]) -> Turn {
@@ -278,6 +311,78 @@ impl Figure<'_> {
     }
 }
 
+const ROUNDED: f64 = 1e-6;
+const SWEPT_FINELY: f64 = 1.0;
+const REVOLUTION: usize = 180;
+const HALVED: usize = 30;
+
+fn within_turn(degrees: f64, [low, high]: [f64; 2]) -> f64 {
+    let degrees = wrapped(degrees);
+    if degrees < low && degrees + 360.0 <= high + ROUNDED.to_degrees() { degrees + 360.0 } else { degrees }
+}
+
+fn inside(angles: &[f64], ends: &[[f64; 2]]) -> bool {
+    let least = ROUNDED.to_degrees();
+    angles.iter().zip(ends).all(|(angle, [low, high])| low - least <= *angle && *angle <= high + least)
+}
+
+fn least_that_brings_inside(ends: &[[f64; 2]], ways: impl Fn(f64) -> [Vector; 2]) -> Option<(f64, usize)> {
+    let brings = |degrees: f64, side: usize| inside(&ways(degrees)[side], &ends[1..]);
+    let mut best: Option<(f64, usize)> = None;
+    for (sign, side) in [(1.0, 0), (-1.0, 0), (1.0, 1), (-1.0, 1)] {
+        let [low, high] = ends[0];
+        let steps = (1..).map(|k| sign * SWEPT_FINELY * f64::from(k)).take_while(|at| (low..=high).contains(at));
+        let Some(mut enough) = steps.take(REVOLUTION).find(|at| brings(*at, side)) else { continue };
+        let mut short = enough - sign * SWEPT_FINELY;
+        for _ in 0..HALVED {
+            let middle = (short + enough) / 2.0;
+            *if brings(middle, side) { &mut enough } else { &mut short } = middle;
+        }
+        if best.is_none_or(|(least, _)| enough.abs() < least.abs() - ROUNDED) {
+            best = Some((enough, side));
+        }
+    }
+    best
+}
+
+pub fn read_back(axes: &[Vector], turn: Turn, ends: &[[f64; 2]], out: &mut [f64]) {
+    let size = turn.iter().fold(0.0, |sum, x| sum + x * x).sqrt();
+    let turn @ [x, y, z, w] = turn.map(|x| x / size);
+    let near = |radians: &[f64], out: &mut [f64]| {
+        let ends = &ends[ends.len() - out.len()..];
+        out.iter_mut().zip(radians).zip(ends).for_each(|((out, x), ends)| *out = within_turn(x.to_degrees(), *ends));
+    };
+    match axes {
+        [] => {}
+        [axis] => near(&[2.0 * dot(&[x, y, z], axis).atan2(w)], out),
+        [a, b] => {
+            let [first, second] = [a, b].map(|[x, y, z]| [*x, *y, *z, 0.0]);
+            let alike = |one: Turn| (0..4).fold(0.0, |sum, k| sum + one[k] * turn[k]);
+            let (none, last, ahead) = (alike(STILL), alike(second), alike(first));
+            let both = alike(multiplied(first, second));
+            let (sum, less) = ((last + ahead).atan2(none - both), (ahead - last).atan2(none + both));
+            near(&[sum + less, sum - less], out);
+        }
+        [more @ .., a, b, c] => {
+            let (three, last_ends) = (Three::of([*a, *b, *c]), &ends[more.len()..]);
+            let ways = |turn: Turn| three.ways(turn).map(|way| from_fn(|k| within_turn(way[k], last_ends[k])));
+            let found: [Vector; 2] = ways(turn);
+            let (first, last) = out.split_at_mut(more.len());
+            first.fill(0.0);
+            last.copy_from_slice(&found[0]);
+            if let Some(way) = found.iter().find(|way| inside(&way[..], last_ends)) {
+                last.copy_from_slice(way);
+            } else if let [axis] = more {
+                let ways = |degrees: f64| ways(multiplied(back(about(axis, degrees)), turn));
+                if let Some((degrees, side)) = least_that_brings_inside(ends, ways) {
+                    first[0] = degrees;
+                    last.copy_from_slice(&ways(degrees)[side]);
+                }
+            }
+        }
+    }
+}
+
 #[repr(C)]
 pub struct Masses<'a> {
     pub joints: Given<'a, usize>,
@@ -358,40 +463,41 @@ fn apart(a: &Capsule, b: &Capsule) -> f64 {
 
 pub struct Three {
     axes: [Vector; 3],
+    beside: Vector,
+    along: f64,
     fixed: f64,
     size: f64,
     middle: f64,
-    side: Vector,
+    side_of_rest: f64,
 }
 
 impl Three {
     pub fn of([a, b, c]: [Vector; 3]) -> Self {
-        let fixed = dot(&a, &b) * dot(&b, &c);
-        let (x, y) = (dot(&a, &c) - fixed, dot(&a, &cross(&b, &c)));
-        let least = (0..3).fold(0, |least, k| if c[k].abs() < c[least].abs() { k } else { least });
-        let side = unit(&cross(&c, &from_fn(|k| f64::from(u8::from(k == least)))));
-        Self { axes: [a, b, c], fixed, size: x.hypot(y), middle: y.atan2(x), side }
+        let (beside, along) = (cross(&b, &c), dot(&b, &c));
+        let fixed = dot(&a, &b) * along;
+        let (x, y) = (dot(&a, &c) - fixed, dot(&a, &beside));
+        let (size, middle) = (x.hypot(y), y.atan2(x));
+        let side_of_rest = if middle > 0.0 { -1.0 } else { 1.0 };
+        Self { axes: [a, b, c], beside, along, fixed, size, middle, side_of_rest }
     }
 
-    pub fn ways(&self, turn: &Rows) -> [Vector; 2] {
+    pub fn ways(&self, turn: Turn) -> [Vector; 2] {
         let [a, b, c] = &self.axes;
-        let turned = rotated(turn, c);
-        let lean = ((dot(&turned, a) - self.fixed) / self.size).clamp(-1.0, 1.0).acos();
+        let turned = rotated(&rows(turn), c);
+        let ahead = dot(&turned, a);
+        let lean = self.side_of_rest * ((ahead - self.fixed) / self.size).clamp(-1.0, 1.0).acos();
         [lean, -lean].map(|lean| {
-            let middle = (self.middle + lean).to_degrees();
-            let inner = rows(about(b, middle));
-            let v = rotated(&inner, c);
-            let outer = dot(&cross(&v, &turned), a).atan2(dot(&v, &turned) - dot(&v, a) * dot(&turned, a)).to_degrees();
-            let ahead = multiplied(about(a, outer), about(b, middle));
-            let came = rotated(&transposed(&rows(ahead)), &rotated(turn, &self.side));
-            let last = dot(&cross(&self.side, &came), c).atan2(dot(&came, &self.side)).to_degrees();
-            [outer, middle, last].map(wrapped)
+            let middle = self.middle + lean;
+            let (sin, cos) = (middle / 2.0).sin_cos();
+            let (up, less) = (2.0 * sin * cos, 2.0 * sin * sin);
+            let v = from_fn(|k| (1.0 - less) * c[k] + up * self.beside[k] + less * self.along * b[k]);
+            let outer = dot(&cross(&v, &turned), a).atan2(dot(&v, &turned) - dot(&v, a) * ahead);
+            let inner = [b[0] * sin, b[1] * sin, b[2] * sin, cos];
+            let [x, y, z, w] = multiplied(back(multiplied(by(a, outer), inner)), turn);
+            let last = 2.0 * dot(&[x, y, z], c).atan2(w);
+            [outer, middle, last].map(|radians| wrapped(radians.to_degrees()))
         })
     }
-}
-
-pub fn transposed(rows: &Rows) -> Rows {
-    from_fn(|i| from_fn(|k| rows[k][i]))
 }
 
 struct Best {
@@ -551,9 +657,9 @@ impl Rules<'_> {
     }
 
     pub fn readings(&self, figure: &Figure) -> Vec<Option<Three>> {
-        let three = |joint: usize| match figure.axes[span(&figure.first_axis, joint)] {
-            [a, b] => Some(Three::of([a, b, unit(&cross(&a, &b))])),
-            [a, b, c] | [_, a, b, c] => Some(Three::of([a, b, c])),
+        let three = |joint: usize| match figure.axes_of(joint) {
+            [a, b] => Some(Three::of([*a, *b, unit(&cross(a, b))])),
+            [a, b, c] | [_, a, b, c] => Some(Three::of([*a, *b, *c])),
             _ => None,
         };
         (0..figure.joints()).map(three).collect()
@@ -568,7 +674,7 @@ impl Rules<'_> {
             }
             return;
         };
-        let (ends, turn) = (&self.read_within[own], rows(turn));
+        let ends = &self.read_within[own];
         let mut best = Best { off: f64::INFINITY, angles: [0.0; 4] };
         let mut weigh = |angles: [f64; 4]| {
             let mut sums = [0.0; 2];
@@ -581,7 +687,7 @@ impl Rules<'_> {
             }
         };
         if out.len() < 4 {
-            for [a, b, c] in three.ways(&turn) {
+            for [a, b, c] in three.ways(turn) {
                 weigh([a, b, c, 0.0]);
             }
         } else {
@@ -592,9 +698,7 @@ impl Rules<'_> {
                 at.insert(k, 0.0);
             }
             for first in at {
-                let left = rows(back(about(axis, first)));
-                let left = from_fn(|i| from_fn(|k| (0..3).fold(0.0, |sum, n| sum + left[i][n] * turn[n][k])));
-                for [a, b, c] in three.ways(&left) {
+                for [a, b, c] in three.ways(multiplied(back(about(axis, first)), turn)) {
                     weigh([first, a, b, c]);
                 }
             }
