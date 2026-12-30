@@ -122,6 +122,9 @@ wraps:
 
 regions:
   arm:
+    refine: arm
+    shared_pins: true
+    reinforce: {volume: 3.0, local: 2.0, pins: 2.0}
     soft: [biceps_brachii_long, biceps_brachii_short, coracobrachialis, brachialis, triceps_long, triceps_lateral,
            triceps_medial, anconeus, brachioradialis, pronator_teres, supinator, extensor_carpi_radialis_longus,
            extensor_carpi_radialis_brevis, flexor_carpi_radialis, palmaris_longus, flexor_carpi_ulnaris,
@@ -152,6 +155,7 @@ regions:
             [-7, -100]]
     prove: [[31.5, 0], [71, 0]]
   leg:
+    reinforce: {volume: 3.0, local: 2.0, pins: 2.0}
     soft: [gastrocnemius_medial, gastrocnemius_lateral, soleus, calcaneal_tendon, popliteus, biceps_femoris_long,
            biceps_femoris_short, semitendinosus, semimembranosus, gracilis, sartorius, adductor_magnus]
     bones: [hip_bone, femur, tibia, fibula, foot_bones]
@@ -177,6 +181,7 @@ regions:
     moves: [[118, 35], [56, 24], [86, 32], [2, -42], [0, 13], [37, 22], [71, -6], [8, -57], [41, -31]]
     prove: [[40, 0], [80, 0]]
   shoulder:
+    refine: arm
     soft: [deltoid_anterior, deltoid_lateral, deltoid_posterior, pectoralis_major_clavicular,
            pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_minor, latissimus_dorsi, teres_major,
            teres_minor, infraspinatus, supraspinatus, subscapularis, serratus_anterior, trapezius_upper,

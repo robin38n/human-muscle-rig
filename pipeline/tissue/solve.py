@@ -14,7 +14,7 @@ from ..paths import BUILD
 from . import anatomy, areolar, cage, cells, equilibrium, expel, fibres, law, region, rest, wrap
 
 KEPT = BUILD / "tissue"
-VERSION = 25
+VERSION = 26
 LOAD = 30.0
 FIRST, MOST = 0.5, 8.0
 TRIES = 2
@@ -85,7 +85,7 @@ def build(name, halves=None, log=print, side=None, spec=None):
     poses = region.poses_of(spec, "pilot", "fit", "held")
     given = spec["wraps"], spec["turns"], side or spec["side"]
     others = spec.get("active", ()), spec["beside"], spec.get("opens", region.OPENS), spec.get("tone", region.TONE)
-    others += (spec.get("crowded", ()), spec.get("refine"))
+    others += (spec.get("crowded", ()), spec.get("refine"), spec.get("shared_pins", False), spec.get("reinforce"))
     return region.build(half, spec["soft"], spec["bones"], poses, *given, log, before, *others)
 
 
@@ -99,7 +99,7 @@ def _parts(own):
 
 
 def _stamp(own):
-    base = kept.key(VERSION, numbers(), *_parts(own))
+    base = kept.key(VERSION, numbers(), *_parts(own), getattr(own, "reinforce", {}))
     return kept.key(base, own.start_key) if getattr(own, "start_key", "") else base
 
 

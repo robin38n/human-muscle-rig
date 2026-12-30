@@ -10,7 +10,7 @@ from scipy.spatial import cKDTree
 
 from .. import catalog, meshops, pose, stretch
 from ..forms import spec_of
-from . import anatomy, areolar, cage, cells, equilibrium, fibres, law, measure, refine, sheet, touch, wrap
+from . import anatomy, areolar, cage, cells, equilibrium, fibres, law, measure, membrane, refine, sheet, touch, wrap
 
 SIDE = 0.008
 MU = 1000.0
@@ -81,6 +81,7 @@ class Region:
     tone: float = TONE
     crowded: list = field(default_factory=list)
     divided: dict = field(default_factory=dict)
+    reinforce: dict = field(default_factory=dict)
     _looked: ClassVar = None, ()
 
     def __getstate__(self):
@@ -560,8 +561,24 @@ def _loose(system, names):
     return [name for name, own in zip(names, system.of_soft) if np.isin(piece[own], free).any()]
 
 
+def _joined(both, ours, theirs, shared):
+    meet = [(a, b) for a, b in both if b is not None and (a in ours or b in theirs)]
+    if shared:
+        return [(a, b) for a, b in meet if a in ours and b in theirs] or meet
+    return meet
+
+
+def _reinforce(system, flesh, volume, local, pins):
+    system.membrane = membrane.Membrane.of(sheet.Sheet.of(system.rest, flesh, THICK, FASCIA * MU))
+    system.cells.support(system.stress)
+    system.firmness = (*system.firmness[:2], system.firmness[2] * volume)
+    system.straying *= local
+    system.firm[system.core] *= pins
+    system._hold()
+
+
 def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print, before=None, active=(), beside=(),
-          opens=OPENS, tone=TONE, crowded=(), refine_from=None):  # fmt: skip
+          opens=OPENS, tone=TONE, crowded=(), refine_from=None, shared_pins=False, reinforce=None):  # fmt: skip
     bones = [part for name in frame for part in half.parts(name)]
     placed = [pose.matrices(half.skeleton, spec) for spec in ({}, *poses)]
     own = [half.bone_matrices(bones, M) for M in placed]
@@ -678,7 +695,8 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         softs.append(equilibrium.thin(name, V[at], F_, THICK, FASCIA * MU, np.where(held, bone, -1), on.tied[at]))
     glue, first = [], np.cumsum([0, *(len(s.cells.X) for s in softs)])
     links = [(name, *item) for name in names for own in ends[name].values() for item in own.items()]
-    for name, partner, points in [*links, *((*pair, points) for pair, points in grown.items())]:
+    pairs = [*links, *((*pair, points) for pair, points in grown.items())]
+    for i, (name, partner, points) in enumerate(pairs):
         if partner not in cages:
             continue
         a, b = number[name], number[partner]
@@ -687,7 +705,8 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         where = {tuple(q): n for n, q in enumerate(cages[partner].place)}
         both = [(n, where.get(tuple(q))) for n, q in enumerate(cages[name].place)]
         ours, theirs = set(ours.tolist()), set(theirs.tolist())
-        glue += [(first[a] + n, first[b] + m) for n, m in both if m is not None and (n in ours or m in theirs)]
+        meet = _joined(both, ours, theirs, shared_pins and i >= len(links))
+        glue += [(first[a] + n, first[b] + m) for n, m in meet]
     bodies = [equilibrium.Bone(n, *solid[n], on.tied[starts[number[n]] : starts[number[n] + 1]]) for n in hard]
     anchors = None
     if divided:
@@ -702,6 +721,8 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
     system.yields[: system.soft_points] = given[system.cell[: system.soft_points]] < 1
     flesh = system.on.faces[: system.first_face[len(names)]]
     system.epimysium = sheet.Epimysium.of(system.rest, flesh, system.yields, THICK, FASCIA * MU)
+    if reinforce:
+        _reinforce(system, flesh, **reinforce)
     drawn = ~system.yields
     drawn[system.bonds[:, 0]] = False
     others = [k for k in range(len(every)) if not len(names) <= k < len(softs_)]
@@ -721,4 +742,4 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
     share = {n: 100 * (cages[n].filled.sum(1) * (gives[n] < 1)).sum() / cages[n].filled.sum() for n in names}
     log("in joints: " + ", ".join(f"{q:.1f} % of {n}" for n, q in share.items() if q > 0.05))
     made = cages, ways, unclear, bridges, list(sleeves), list(turns), evens, tones, held, gives, list(active), joints
-    return Region(system, names, hard, half, *made, tone, [list(one) for one in crowded], divided)
+    return Region(system, names, hard, half, *made, tone, [list(one) for one in crowded], divided, reinforce or {})

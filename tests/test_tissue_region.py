@@ -406,3 +406,37 @@ def test_open_surfaces_keep_the_direction_and_multiplicity_of_their_boundary():
         points = V.mean(0) + rng.normal(size=(200, 3)) * 0.01
         for faces in (F, np.concatenate([F, F[:, ::-1], F])):
             assert np.array_equal(anatomy.inside(points, V, faces), measure.winding(points, V, faces) > 0.5)
+
+
+def test_grown_bonds_prefer_nodes_supported_from_both_sides():
+    pairs = [(5, 0), (1, 2), (3, None), (6, 8), (9, 7)]
+    a, b = {1, 3, 5}, {0, 7}
+    assert region._joined(pairs, a, b, True) == [(5, 0)]
+    assert region._joined(pairs, a, b, False) == [(5, 0), (1, 2), (9, 7)]
+    assert region._joined(pairs, {1, 3}, b, True) == [(5, 0), (1, 2), (9, 7)]
+
+
+def test_reinforcing_a_joint_keeps_the_rim_and_its_material():
+    own = _bar()
+    s = own.system
+    s._hold()
+    before, pins, local = s.firmness[2], s.firm.copy(), s.straying.copy()
+    material = s.cells.bulk.copy()
+    assert s.membrane is None and s.cells.padding is None
+    region._reinforce(s, s.on.faces[: s.first_face[1]], volume=3.0, local=2.0, pins=2.0)
+    assert s.membrane is not None and s.cells.padding is not None
+    assert s.firmness[2] == 3.0 * before
+    assert np.array_equal(s.firm[s.core], 2.0 * pins[s.core])
+    assert np.array_equal(s.firm[~s.core], pins[~s.core])
+    assert np.array_equal(s.cells.firm, 2.0 * local)
+    assert np.array_equal(s.cells.bulk, material)
+
+
+def test_reinforcement_invalidates_a_result_without_changing_its_grid():
+    from pipeline.tissue import solve
+
+    own = _bar()
+    old, layout = solve._stamp(own), solve._layout(own)
+    own.reinforce = {"volume": 3.0, "local": 2.0, "pins": 2.0}
+    assert solve._layout(own) == layout
+    assert solve._stamp(own) != old
