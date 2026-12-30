@@ -1,6 +1,6 @@
 import numpy as np
 
-from pipeline import older
+from pipeline import meshops, older
 from tests import shapes
 
 
@@ -26,5 +26,5 @@ def test_what_lies_between_two_moved_bones_goes_along():
 def test_a_bone_is_laid_onto_its_namesake():
     V, F = _bone((0, 1, 0))
     U = _turned(V - [0, 1, 0], 8, [0.012, 1.01, -0.015])
-    R, t = older._laid(older._spread(V, F, 0.004)[0], older._Surface(U, F), older._spread(U, F, 0.004)[0])
+    R, t = older._laid(meshops.one_a_cell(V, F, 0.004)[0], older._Surface(U, F), meshops.one_a_cell(U, F, 0.004)[0])
     assert np.abs(V @ R.T + t - U).max() < 0.002

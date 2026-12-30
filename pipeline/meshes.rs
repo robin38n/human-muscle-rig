@@ -217,3 +217,88 @@ pub extern "C" fn clipped(
     points_and_faces[0] = made.len();
     points_and_faces[1] = many;
 }
+
+struct Cells {
+    held: Vec<([i64; 3], [f64; 3], usize)>,
+    slots: Vec<u32>,
+}
+
+impl Cells {
+    fn slot(&self, cell: [i64; 3]) -> usize {
+        let mixed = cell.iter().fold(0u64, |mixed, &along| (mixed ^ along as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut slot = (mixed >> (64 - self.slots.len().trailing_zeros())) as usize;
+        while self.slots[slot] != 0 && self.held[self.slots[slot] as usize - 1].0 != cell {
+            slot = (slot + 1) % self.slots.len();
+        }
+        slot
+    }
+
+    fn take(&mut self, cell: [i64; 3], point: [f64; 3], face: usize) {
+        let slot = self.slot(cell);
+        if self.slots[slot] != 0 {
+            return;
+        }
+        self.held.push((cell, point, face));
+        self.slots[slot] = self.held.len() as u32;
+        if 2 * self.held.len() > self.slots.len() {
+            self.slots = vec![0; 2 * self.slots.len()];
+            for n in 0..self.held.len() {
+                let slot = self.slot(self.held[n].0);
+                self.slots[slot] = n as u32 + 1;
+            }
+        }
+    }
+}
+
+fn steps_of([a, b, c]: [[f64; 3]; 3], apart: f64) -> usize {
+    let length = |p: [f64; 3], q: [f64; 3]| {
+        ((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2])).sqrt()
+    };
+    let longest = length(a, c).max(length(b, a)).max(length(c, b));
+    ((longest / (apart / 4.0)).ceil() as usize).max(1)
+}
+
+fn normal_of([a, b, c]: [[f64; 3]; 3]) -> [f64; 3] {
+    let (u, v): ([f64; 3], [f64; 3]) = (from_fn(|k| b[k] - a[k]), from_fn(|k| c[k] - a[k]));
+    let normal: [f64; 3] = from_fn(|k| u[(k + 1) % 3] * v[(k + 2) % 3] - u[(k + 2) % 3] * v[(k + 1) % 3]);
+    let long = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt().max(1e-30);
+    normal.map(|along| along / long)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn one_a_cell(
+    points: Given<[f64; 3]>,
+    faces: Given<[usize; 3]>,
+    apart: f64,
+    mut held: Filled<[f64; 3]>,
+    mut normals: Filled<[f64; 3]>,
+) -> usize {
+    let corners = |face: usize| faces[face].map(|corner| points[corner]);
+    let steps: Vec<usize> = (0..faces.len()).map(|face| steps_of(corners(face), apart)).collect();
+    let most = steps.iter().max().map_or(0, |most| most + 1);
+    let mut order = vec![0; steps.len()];
+    by_kind(&(0..steps.len()).collect::<Vec<_>>(), &mut order, most, |face| steps[face]);
+    let mut cells = Cells { held: Vec::new(), slots: vec![0; 1024] };
+    let mut last = None;
+    for &face in &order {
+        let (n, [a, b, c]) = (steps[face], corners(face));
+        for i in 0..n {
+            let u = (i as f64 + 1.0 / 3.0) / n as f64;
+            for j in 0..n - i {
+                let v = (j as f64 + 1.0 / 3.0) / n as f64;
+                let w = 1.0 - u - v;
+                let point: [f64; 3] = from_fn(|k| w.mul_add(c[k], v.mul_add(b[k], u * a[k])));
+                let cell: [i64; 3] = from_fn(|k| (point[k] / apart).floor() as i64);
+                if last != Some(cell) {
+                    cells.take(cell, point, face);
+                    last = Some(cell);
+                }
+            }
+        }
+    }
+    cells.held.sort_unstable_by_key(|(cell, ..)| *cell);
+    for ((_, point, face), (held, normal)) in cells.held.iter().zip(held.iter_mut().zip(normals.iter_mut())) {
+        (*held, *normal) = (*point, normal_of(corners(*face)));
+    }
+    cells.held.len()
+}

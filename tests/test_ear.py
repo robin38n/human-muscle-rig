@@ -5,6 +5,7 @@ import pytest
 
 from pipeline import bp3d, ear, lattice, meshops, sheets
 from pipeline.paths import BODIES, build_of
+from pipeline.tree import Surface
 
 from .shapes import box, needs_source, with_blender
 
@@ -34,9 +35,8 @@ def test_the_cartilage_lies_as_far_under_the_skin_as_the_skin_is_thick():
     V, F = ear.cartilage()
     assert _one_closed_piece(V, F) and V[:, 0].max() < 0 and V[:, 1].min() > LOBULE - 0.0001
     skin, faces = bp3d.load(*ear.SKIN)
-    find = meshops.triangle_tree(skin, faces).find_nearest
-    way, normal, _, off = (np.array(part) for part in zip(*map(find, V)))
-    assert (np.einsum("ij,ij->i", V - way, normal) < 0).all()
+    _, _, off, height = Surface(skin, faces).nearest(V)
+    assert (height < 0).all()
     rim = V[:, 1] < LOBULE + 0.003
     assert np.median(off) == pytest.approx(SKIN, abs=0.0001) and off.min() > SKIN - 0.0002
     assert np.percentile(off[~rim], 95) < SKIN + 0.0003

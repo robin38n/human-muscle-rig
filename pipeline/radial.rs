@@ -21,16 +21,17 @@ impl Centres {
     fn felt_at(&self, at: &[f64; 3], thin: bool, out: &mut [f64]) {
         let [x, y, z] = &self.0;
         let apart = out.iter_mut().zip(x.iter().zip(y).zip(z));
-        for (out, ((x, y), z)) in apart {
+        let long = |((x, y), z): ((&f64, &f64), &f64)| {
             let (u, v, w) = (at[0] - x, at[1] - y, at[2] - z);
-            *out = (u * u + v * v + w * w).sqrt();
-        }
+            (u * u + v * v + w * w).sqrt()
+        };
         if thin {
-            for r in out {
-                *r = if *r > 0.0 { *r * *r * r.ln() } else { 0.0 };
+            for (out, from) in apart {
+                let r = long(from);
+                *out = if r > 0.0 { r * r * r.ln() } else { 0.0 };
             }
         } else {
-            out.iter_mut().for_each(|r| *r = -*r);
+            apart.for_each(|(out, from)| *out = -long(from));
         }
     }
 }

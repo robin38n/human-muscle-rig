@@ -14,12 +14,17 @@ def _rows(points):
     return points
 
 
+def _leaves(count):
+    leaves = 1
+    while (count + leaves - 1) // leaves > LEAF:
+        leaves *= 2
+    return leaves
+
+
 class Tree:
     def __init__(self, points):
         points = _rows(points).reshape(-1, 3)
-        self.n, leaves = len(points), 1
-        while (self.n + leaves - 1) // leaves > LEAF:
-            leaves *= 2
+        self.n, leaves = len(points), _leaves(len(points))
         self.held = np.empty((2 * leaves, 2, 3)), np.empty((leaves, 3, LEAF)), np.empty((leaves, LEAF), np.int64)
         native.compiled("tree", "split")(points, *self.held)
 
@@ -46,16 +51,36 @@ class Tree:
 
 class Surface:
     def __init__(self, V, F):
-        corners = np.ascontiguousarray(np.asarray(V, np.float64)[F])
-        _, _, ids = Tree(corners.mean(axis=1)).held
-        self.boxes, self.lanes = np.empty((2 * len(ids), 2, 3)), np.empty((len(ids), 3, 3, LEAF))
-        native.compiled("tree", "enclose")(ids, corners, self.boxes, self.lanes)
+        self.V, self.F = _rows(V), np.ascontiguousarray(F, np.int64)
+        leaves = _leaves(len(self.F))
+        self.ids, self.boxes = np.empty((leaves, LEAF), np.int64), np.empty((2 * leaves, 2, 3))
+        self.lanes = np.empty((leaves, 3, 3, LEAF))
+        native.compiled("tree", "enclose")(self.V, self.F, self.ids, self.boxes, self.lanes)
+
+    def nearest(self, asked):
+        asked = _rows(asked).reshape(-1, 3)
+        place, face = np.empty((len(asked), 3)), np.empty(len(asked), np.int64)
+        distance, height = np.empty(len(asked)), np.empty(len(asked))
+        closest = native.compiled("tree", "closest")
+        closest(self.boxes, self.lanes, self.ids, len(self.F), asked, place, face, distance, height)
+        return place, face, distance, height
 
     def struck(self, starts, ways, reach):
         starts, ways = _rows(starts), _rows(ways)
         along = np.empty(len(starts))
         native.compiled("tree", "struck")(self.boxes, self.lanes, starts, ways, reach, along)
         return along
+
+    def normals(self, face):
+        a, b, c = np.moveaxis(self.V[self.F[face]], -2, 0)
+        return np.cross(b - a, c - a)
+
+    def struck_which(self, starts, ways, reach):
+        starts, ways = _rows(starts), _rows(ways)
+        along, face = np.empty(len(starts)), np.empty(len(starts), np.int64)
+        struck = native.compiled("tree", "struck_which")
+        struck(self.boxes, self.lanes, self.ids, starts, ways, reach, along, face)
+        return along, face
 
 
 def pairs(points, reach):
