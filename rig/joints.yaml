@@ -481,6 +481,7 @@ binding:
           joints: [shoulder, acromion, clavicle, scapula, blade_angle, blade_root, blade_top, trapezius_clavicle,
                    pectoral_outer, pectoral_lower, latissimus_arm, teres_major_arm, spine_03, spine_04, spine_05]
           edge: 0.008
+          higher: 0.008
           reaches: [0.012, 0.045]
           down: 0.140
           free: 0.038

@@ -28,7 +28,7 @@ ROUNDS = 5
 PACE = (0.02, 0.012)
 EDGE_COLUMN = 0.005
 LEVELS_FROM, LEVELS_AT_MOST = 0.01, 0.03
-FULLY_DRAWN_UP = 30
+FULLY_DRAWN_UP, FAR_AWAY = 30, 0.05
 SHOWN_BESIDE, OFF_RIBS, OFF_COVER, COVER_THICK = 0.006, 0.002, 0.0015, 0.012
 FOLLOWS_THE_LIFT, ALIKE_ALONG_THE_EDGE = 2.0, 60.0
 PULL, PRESS = 300.0, 6.0
@@ -356,10 +356,12 @@ def _between(points, ribs, cover):
     return out
 
 
-def edge_drawn_up(V, W, edge, inwards, bone, matrices, lifts, lifted, ribs, cover):
+def edge_drawn_up(V, W, edge, inwards, bone, matrices, lifts, lifted, ribs, cover, higher):
     at = lambda own, given: np.stack([posed(V[edge], own, M) for M in given], axis=1)  # noqa: E731
     with_bone = np.tile(np.eye(W.shape[1])[bone], (len(edge), 1))
     goes = at(W[edge], matrices) + at(with_bone, lifts) - at(W[edge], lifts)
+    away = np.linalg.norm(at(with_bone, matrices) - V[edge][:, None], axis=2)
+    goes[..., 1] += higher * np.clip(away / FAR_AWAY, 0, 1) * (lifted == 0)
     height, beside = V[edge, 1], np.abs(inwards[edge]) < LEVELS_FROM * 1.2
     level = np.clip(np.quantile(height[beside], 0.9) - height, 0, LEVELS_AT_MOST)
     level *= np.clip(inwards[edge] / LEVELS_FROM, 0, 1)
@@ -394,7 +396,7 @@ def riding(skeleton, spec, parts, W, under, over, matrices, lifts, lifted):
     outer, inner = rides["reaches"]
     edge = np.flatnonzero((below < rides["edge"]) & (inwards > -outer) & (inwards < inner))
     ribs = [part for part in under if part[0][:, 2].min() < 0.02]
-    goes = edge_drawn_up(V, W, edge, inwards, bone, matrices, lifts, lifted, ribs, over)
+    goes = edge_drawn_up(V, W, edge, inwards, bone, matrices, lifts, lifted, ribs, over, rides["higher"])
     own = np.zeros((len(edge), W.shape[1]))
     own[:, girdle] = carried_to(V[edge], goes, matrices, girdle, np.where(lifted != 0, FOLLOWS_THE_LIFT, 1.0))
     away, near = cKDTree(V[edge]).query(V, k=min(12, len(edge)))
