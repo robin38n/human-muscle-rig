@@ -216,17 +216,9 @@ fn numbers(shape: &[usize; 3]) -> usize {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn signed(
-    outer: Given<f32>,
-    inner: Given<f32>,
-    solid: Given<bool>,
-    reach: f64,
-    depth: f64,
-    mut out: Filled<f64>,
-) {
-    let squares = outer.iter().zip(inner.iter()).zip(solid.iter());
-    for (out, ((outer, inner), solid)) in out.iter_mut().zip(squares) {
-        let away = lower(f64::from(outer + inner).sqrt(), if *solid { depth } else { reach }) - 0.5;
+pub extern "C" fn signed(squares: Given<f32>, solid: Given<bool>, reach: f64, depth: f64, mut out: Filled<f64>) {
+    for (out, (square, solid)) in out.iter_mut().zip(squares.iter().zip(solid.iter())) {
+        let away = lower(f64::from(*square).sqrt(), if *solid { depth } else { reach }) - 0.5;
         *out = if *solid { -away } else { away };
     }
 }

@@ -82,10 +82,11 @@ def surface(V, F, grid):
 
 
 def _away(occ, reach, depth):
-    outer, inner = _squares(occ, reach), _squares(~occ, depth)
+    squares = _squares(occ, reach)
+    squares += _squares(~occ, depth)
     d, signed = np.empty(occ.shape), native.compiled("voxel", "signed")
     parts = _planes(len(occ), occ.size // max(len(occ), 1))
-    parallel.tmap(lambda part: signed(outer[part], inner[part], occ[part], reach + 1, depth + 1, d[part]), parts)
+    parallel.tmap(lambda part: signed(squares[part], occ[part], reach + 1, depth + 1, d[part]), parts)
     return d
 
 
