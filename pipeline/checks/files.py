@@ -121,8 +121,8 @@ def _reference():
 def expected_cells(meta):
     own = {layer["id"] for layer in meta["layers"]}
     there = [s for s in meta["structures"] if s["layer"] in own and s.get("part", s["layer"]) in own]
-    shown = {s["cell"] for s in there if variant in s.get("variants", ["full"])}
-    return shown | {p["cell"] for p in meta.get("patches", ()) if variant in p["variants"]}
+    shown = {s["cell"] for s in there if "full" in s.get("variants", ["full"])}
+    return shown | {p["cell"] for p in meta.get("patches", ()) if "full" in p["variants"]}
 
 
 def setup_paths(kind):
@@ -158,10 +158,10 @@ def check_glb_structure():
     gltf, accessor = read_glb(DIST / FILES["full"]["glb"])
     problems = []
     layers, primitives = zip(*glb_parts(gltf))
-    if list(layers) != [layer["id"] for layer in spec["layers"]]:
+    if list(layers) != [layer["id"] for layer in meta["layers"]]:
         problems.append(f"primitive layers {layers} differ from the metadata")
     named = {mesh["name"]: mesh["extras"]["targetNames"] for mesh in gltf["meshes"] if "weights" in mesh}
-    if named != {layer["id"]: layer["shapes"] for layer in spec["layers"] if "shapes" in layer}:
+    if named != {layer["id"]: layer["shapes"] for layer in meta["layers"] if "shapes" in layer}:
         problems.append("the morph targets are not the shapes that the metadata names")
     seen_cells, triangles = set(), 0
     ranges = _cell_ranges(meta)
@@ -232,9 +232,7 @@ def check_budgets(variant="full"):
 
 def check_usd_checker():
     tool = shutil.which("usdchecker")
-    figures = [DIST / path for key, path in FILES[variant].items() if key.startswith("usdz")]
-    more = with_full("usdz") if variant == "full" else []
-    paths = [*figures, *more]
+    paths = [DIST / FILES["full"]["usdz"], *with_full("usdz")]
     if not tool:
         from pxr import Usd, UsdValidation
 
@@ -321,7 +319,7 @@ def _blended(skeleton, skinning, points, time):
     query.ComputeDeformedPoints(*found, rows, offsets, points)
 
 
-def check_usd_skinning(variant="full"):
+def check_usd_skinning():
     from pxr import Usd, UsdGeom, UsdSkel, Vt
 
     meta, ref = _metadata(), _reference()

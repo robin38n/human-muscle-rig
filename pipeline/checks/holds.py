@@ -211,25 +211,9 @@ def written(m):
     return anchors.listed(sk, meta["anchors"]), props.load(meta["setups"]), poses, clips
 
 
-def _jumps(worlds, held):
-    places = {}
-    for f, frame in enumerate(held):
-        for anchor, target, on in frame.targets:
-            if anchor.joint is not None and (on is None or target.kind == "plane"):
-                places.setdefault((anchor, on), {})[f] = target.direction
-    for (anchor, on), ups in places.items():
-        frames, at = np.array([*ups]), anchor.point(worlds[[*ups]])
-        if on is not None:
-            up = np.array([*ups.values()], float)
-            at = at - np.einsum("fa,fa->f", at, up)[:, None] * up
-        far = np.linalg.norm(np.diff(at, n=2, axis=0), axis=1) * (frames[2:] - frames[:-2] == 2)
-        if len(far):
-            yield float(far.max()), f"frame {frames[1 + np.argmax(far)]}: {anchor.name} jumps"
-
-
-def check_anchors(m, named, setups, poses, clips, against=None, values=None):
-    sk, against = m.skeleton, against or Against(m)
-    body = against.figure.surface
+def check_anchors(m, named, setups, poses, clips, body=None, enclosing=None, values=None, shown=None):
+    sk = m.skeleton
+    body = body or pose.Surface(m)
     worst = dict.fromkeys(HOLD_LIMITS, (0.0, ""))
     beyond, frames, with_holds = [], 0, 0
 
@@ -261,7 +245,7 @@ def check_anchors(m, named, setups, poses, clips, against=None, values=None):
     for (example, where, q, root, _setup, frame), key in zip(tasks, task_keys):
         found, off = found_in[key]
         if frame.touches:
-            on_body, away = against_body(m, m.layers, pose.world_matrices(sk, q, root), frame.touches)
+            on_body, away = against_body(m, (shown or m).layers, pose.world_matrices(sk, q, root), frame.touches)
             found = {k: max(v, on_body.get(k, (0.0, "")), key=lambda e: e[0]) for k, v in found.items()}
             off = [*off, *away]
         for measure, (metres, what) in found.items():
@@ -308,7 +292,7 @@ class Feet:
             heel, ball = named["heel" + side], named["ball" + side]
             foot = [sk.index(f"foot{side}"), sk.index(f"toes{side}")]
             under, sole = [], []
-            for layer in (shown or m).layers.values():
+            for layer in m.layers.values():
                 for picks, own in ((under, heel.skin(sk, layer)), (sole, anchors.bound_to(layer, foot))):
                     picks.append((layer, own))
             self.sides[side] = {
@@ -323,7 +307,7 @@ class Feet:
                 np.maximum.at(reach, joints[own, k], np.linalg.norm(V[own] - sk.positions[joints[own, k]], axis=1))
             self.sides[side]["reach"] = reach
         self.named, self.mass = named, masses.segments(sk)
-        self.layers = list((shown or m).layers.values())
+        self.layers = list(m.layers.values())
         self.resting = {}
 
     def measured(self, worlds):

@@ -169,6 +169,16 @@ AT_ONCE = 100_000
 SMOOTHED = {np.float32: "smoothed_singles", np.float64: "smoothed_reals"}
 
 
+def _nearer(line, best, reach):
+    n, room = len(line), np.empty_like(line)
+    for k in range(1, int(min(n - 1, reach)) + 1):
+        more = np.float32(k * k)
+        if k % 8 == 0 and best.max() <= more:
+            break
+        for own, other in ((slice(0, n - k), slice(k, n)), (slice(k, n), slice(0, n - k))):
+            np.minimum(best[own], np.add(line[other], more, out=room[: n - k]), out=best[own])
+
+
 def _squares(solid, reach):
     if not solid.size:
         return np.empty(solid.shape, np.float32)
@@ -227,11 +237,6 @@ def _squares_numpy(solid, reach):
     return out
 
 
-def _by_planes_and_lines(planes, lines, shape):
-    parallel.tmap(planes, _planes(shape[0], shape[1] * shape[2]))
-    parallel.tmap(lines, _planes(shape[1], shape[0] * shape[2]))
-
-
 def _planes(count, size):
     return parallel.runs(count, max(BLOCK // max(size, 1), 1))
 
@@ -268,7 +273,8 @@ def _roots(found):
 def _most(radius, h):
     most = int((radius / h) ** 2) + 2
     counts = np.sqrt(np.arange(most + 1, dtype=float)) * h <= radius
-    return np.flatnonzero(counts)[-1]
+    most = np.flatnonzero(counts)[-1]
+    return _squares(solid, np.ceil(np.sqrt(most))) <= most
 
 
 BY_BITS = 64

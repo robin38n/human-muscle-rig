@@ -6,7 +6,7 @@ import pytest
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from pipeline import catalog, forms, laid, meshops, model, native, pose, rays, rig
+from pipeline import catalog, forms, laid, meshops, model, native, pose, rays, rig, voxel
 from pipeline.checks import body, raised
 from pipeline.paths import BODIES, build_of
 
@@ -189,12 +189,10 @@ def test_a_laid_muscle_is_to_be_thinner_where_it_is_stretched():
 def test_face_normals_need_one_triple_for_each_vertex_and_pose():
     V, F, _ = muscle()
     sheet = laid.Sheet([(V, F)])
-    for engine in (sheet.in_c, None):
-        sheet.in_c = engine
-        for x in (V, V[None], V[:-1, None], V[:, None, :2], V[:, None, None]):
-            with pytest.raises(ValueError, match="three coordinates per vertex and pose"):
-                sheet.crosses(x)
-        assert sheet.crosses(V[:, None]).shape == (len(F), 1, 3)
+    for x in (V, V[None], V[:-1, None], V[:, None, :2], V[:, None, None]):
+        with pytest.raises(ValueError, match="three coordinates per vertex and pose"):
+            sheet.crosses(x)
+    assert sheet.crosses(V[:, None]).shape == (len(F), 1, 3)
 
 
 def test_enclosed_volume_and_its_gradient_follow_only_changes_of_bulk():
@@ -394,68 +392,33 @@ def test_a_sheet_feels_what_is_beneath_it_all_over_its_faces():
         assert np.allclose(sheet.spots(V)[len(V) :: len(F)], inside) and len(sheet.facing) == len(sheet.shares)
 
 
-@pytest.mark.skipif(laid._in_c() is None, reason="needs a C compiler")
+@pytest.mark.skipif(laid._crew() is None, reason="needs a C compiler")
+@pytest.mark.parametrize("poses, joints, both", [(5, 5, False), (10, 9, True)])
 @pytest.mark.parametrize("enclosed", [0.0, 100.0])
-def test_the_forces_worked_out_in_c_are_those_of_numpy(monkeypatch, enclosed):
-    under, M = [(*trunk(), np.ones((len(trunk()[0]), 1)))], np.tile(np.eye(4), (5, 1, 1, 1))
-
-    costs = {"contact": laid.CONTACT, "volume": laid.VOLUME, "fair": laid.FAIR, "enclosed": enclosed}
-
-def test_an_even_ramp_costs_an_even_sheet_nothing_but_a_tear_does():
-    (V, F, share), n = muscle(), 21 * 7
-    even, mean = laid.Sheet([(V, F)], even=0.018), laid.Sheet([(V, F)])
-    across = V[:, 1] / np.ptp(V[:, 1])
-    notched, torn = across.copy(), (share > 0.5).astype(float)
-    notched[[70, 70 + n]] += 0.2
-    for ramp in (share, across):
-        assert _uneven(even, ramp) < 2e-5 and _uneven(even, ramp) < 0.06 * _uneven(mean, ramp)
-    assert _uneven(even, notched) > 15 * _uneven(even, across)
-    assert _uneven(even, torn) > 1000 * _uneven(even, share)
-
-
-def test_a_point_among_tiny_faces_is_held_as_even_as_the_ones_around_it():
-    V, F, _ = muscle()
-    for near in (65, 71, 73, 79):
-        V[near] = V[72] + 0.02 * (V[near] - V[72])
-    even = laid.Sheet([(V, F)], even=0.018)
-    usual = np.median(even.area)
-    assert even.area[72] < 0.2 * usual and even.weigh[72] > 0.5 * usual
-    assert (even.weigh >= even.area).all()
-
-
-def _sticking_out(sheet, x, reach):
-    around = laid._from_around(sheet.V, sheet.area, reach)
-    return np.linalg.norm(x - np.stack([around @ x[:, p] for p in range(x.shape[1])], axis=1), axis=2)
-
-
-class Asked:
-    def __init__(self, poses=10, joints=9, even=0.018, seed=0):
-        (V, F, _), (P, faces), rng = muscle(), trunk(), np.random.default_rng(seed)
-        self.sheet, self.held, self.joints = laid.Sheet([(V, F)], laid.SPREAD, even), V[:, 0] > 0.09, np.arange(joints)
-        self.M = np.tile(np.eye(4), (poses, joints, 1, 1))
-        angle = rng.normal(scale=0.2, size=(poses, joints)) * (self.joints > 0)
-        self.M[..., 0, 0] = self.M[..., 2, 2] = np.cos(angle)
-        self.M[..., 0, 2], self.M[..., 2, 0] = np.sin(angle), -np.sin(angle)
-        self.W, bound = rng.random((len(V), joints)) ** 3, rng.random((len(P), joints)) ** 9
-        self.W /= self.W.sum(axis=1, keepdims=True)
-        lo, hi = V.min(axis=0) - laid.ROOM, V.max(axis=0) + laid.ROOM
-        self.beneath, self.above = (
-            laid.Beneath([(P * out, faces, bound)], self.M, lo, hi, 0.008, True) for out in (1, 1.12)
-        )
+def test_the_search_in_c_finds_the_weights_of_numpy_whatever_the_cores(monkeypatch, poses, joints, both, enclosed):
+    monkeypatch.setattr(laid, "STEPS", (12, (4, 3), 6))
+    monkeypatch.setattr(laid, "WORTH_A_THREAD", 1)
+    (V, F, _), (P, faces), rng = muscle(), trunk(), np.random.default_rng(0)
+    M = np.tile(np.eye(4), (poses, joints, 1, 1))
+    angle = rng.normal(scale=0.2, size=(poses, joints)) * (np.arange(joints) > 0)
+    M[..., 0, 0] = M[..., 2, 2] = np.cos(angle)
+    M[..., 0, 2], M[..., 2, 0] = np.sin(angle), -np.sin(angle)
+    W, bound = rng.random((len(V), joints)) ** 3, rng.random((len(P), joints)) ** 9
+    held = V[:, 0] > 0.09
+    lo, hi = V.min(axis=0) + 0.01, V.max(axis=0) - 0.01
+    more = {"contact": laid.CONTACT, "volume": laid.VOLUME, "fair": laid.FAIR}
+    if both:
         own = np.arange(0, len(V), 3)
-        low = rng.normal(scale=0.05, size=(2 * len(own), poses))
-        low[rng.random(low.shape) < 0.2] = -np.inf
-        self.trunk, self.how = rng.random(len(V)), {
-            "contact": (2e6, 1.2e4, 8e6), "volume": laid.VOLUME, "fair": laid.FAIR, "stands": 0.002, "settled": 2e6,
-            "stay": 0.6 * rng.random(len(V)), "pull": laid.TOGETHER,
-            "beside": (own, V[own, None] + rng.normal(scale=0.002, size=(len(own), poses, 3)), np.full(len(own), 1e-3)),
-            "rises": (np.tile(own, 2), np.repeat([1, 0], len(own)), low, 300 * rng.random(2 * len(own))),
-            "flat": (3.0, 0.02), "covered": rng.random(len(V)),
-        }  # fmt: skip
+        theirs = V[own, None] + rng.normal(scale=0.002, size=(len(own), poses, 3))
+        more |= {"beside": (own, theirs, np.full(len(own), 0.001)), "trunk": rng.random(len(V))}
+        more |= {"stands": 0.002, "settled": 2e6, "stay": 0.3, "beside_stiffness": laid.PULL}
 
-    def found(self, start=None):
-        asked = self.sheet, self.M, self.joints, self.held, self.W, self.W if start is None else start
-        return laid.searched(*asked, self.beneath, self.above, self.trunk, **self.how)
+    def found():
+        beneath, over = (laid.Beneath([(P * out, faces, bound)], M, lo, hi, 0.008, both) for out in (1, 1.12))
+        beside = {"over": over} if both else {}
+        sheet = laid.Sheet([(V, F)], laid.SPREAD if both else laid.MIDDLE)
+        fit = laid.Fit(sheet, beneath, M, W, np.arange(joints), held, enclosed=enclosed, **more, **beside)
+        return fit.fitted(W), beneath.fields, over.fields, laid.posed(P, bound, M[1])
 
     def at(self, w):
         return np.einsum("nj,pjab,nb->npa", w, self.M[:, :, :3], np.c_[self.sheet.V, np.ones(len(w))])
@@ -673,7 +636,7 @@ def test_the_extra_pull_to_the_trunk_is_the_same_as_a_second_pass(monkeypatch, c
     if not compiled:
         monkeypatch.setattr(native, "compiled", lambda *_: None)
     sheet = laid.Sheet([muscle()[:2]])
-    if compiled and not sheet.in_c:
+    if compiled and not laid._crew():
         pytest.skip("needs a C compiler")
     under = [(*trunk(), np.ones((len(trunk()[0]), 1)))]
     M = np.tile(np.eye(4), (5, 1, 1, 1))
@@ -685,7 +648,7 @@ def test_the_extra_pull_to_the_trunk_is_the_same_as_a_second_pass(monkeypatch, c
     x = sheet.V[:, None] + np.random.default_rng(42).normal(scale=0.01, size=(len(sheet.V), 5, 3))
     part = slice(0, 5)
     together = fit._pulled(x, part)
-    fit.settled = None
+    fit.settles = None
     assert not np.array_equal(fit._pulled(x, part), together)
     most = fit.presses[0][2]
     fit.presses.append((beneath, np.full_like(most, -np.inf), most, 0.0, 2, sheet.shares * (sheet.places @ spine)))

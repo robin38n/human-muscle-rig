@@ -174,7 +174,7 @@ def compress(source, target):
 def _meshopt_tool():
     return [
         p
-        for p in (SHAPED, ROOT / "package.json", ROOT / "node_modules" / "@gltf-transform" / "cli" / "package.json")
+        for p in (SHAPED, ROOT / "pnpm-lock.yaml", ROOT / "node_modules" / "@gltf-transform" / "cli" / "package.json")
         if p.exists()
     ]
 

@@ -166,7 +166,7 @@ def test_the_import_check_fails_where_blender_has_no_vertex_for_a_sample(monkeyp
     at = np.zeros((1, 3))
     sample = {"clip": "squat", "time": 0.0, "layer": "muscles", "indices": [0], "positions": at.tolist()}
     primitive = {"extras": {"layer": "muscles"}, "attributes": {"POSITION": 0}}
-    monkeypatch.setattr(files, "_reference", lambda variant: {"vertexSamples": [sample] * 2, "tolerance": 0.001})
+    monkeypatch.setattr(files, "_reference", lambda: {"vertexSamples": [sample] * 2, "tolerance": 0.001})
     monkeypatch.setattr(
         files, "read_glb", lambda path: ({"meshes": [{"name": "figure", "primitives": [primitive]}]}, lambda index: at)
     )
@@ -190,6 +190,6 @@ def test_blender_plays_the_layers_and_both_limbs_with_their_own_shapes(tmp_path,
     clip = dict(name="bend", times=times, rotations=turns, root_translation=np.zeros((3, 3)), check_at=times.tolist())
     export_glb.write(tmp_path / files.FILES["full"]["glb"], packed, [clip], INFO)
     monkeypatch.setattr(files, "DIST", tmp_path)
-    monkeypatch.setattr(files, "_reference", lambda variant: fixtures.reference(packed, [clip]))
+    monkeypatch.setattr(files, "_reference", lambda: fixtures.reference(packed, [clip]))
     passed, detail = files.check_blender_import()
     assert passed, detail

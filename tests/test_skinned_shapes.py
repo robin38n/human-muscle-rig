@@ -67,7 +67,7 @@ def _glb(path, sk, drives):
 def _usd(path, sk, drives):
     stage = Usd.Stage.Open(str(path))
     skeleton = UsdSkel.Skeleton.Get(stage, "/Figure/Rig/Skel")
-    assert list(skeleton.GetJointsAttr().Get()) == export_usd.joint_paths(sk)
+    assert list(skeleton.GetJointsAttr().Get()) == sk.paths()
     np.testing.assert_allclose(np.asarray(skeleton.GetRestTransformsAttr().Get())[:, 3, :3], sk.offsets)
     inverse = np.linalg.inv(np.asarray(skeleton.GetBindTransformsAttr().Get()).transpose(0, 2, 1))
     parts = {}

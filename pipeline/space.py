@@ -137,11 +137,9 @@ class Judge:
     def __init__(self, rigged, light, paths):
         sk = rigged.skeleton
         self.skeleton, self.motion = sk, pose.Motion(sk, [])
-        surface = pose.Surface(rigged)
-        figure = judged.Figure(surface)
-        self.contacts, self.faces = (kind(rigged, surface, figure) for kind in (body.Contacts, body.Faces))
-        self.limbs = body.Limbs(rigged, light, surface, figure)
-        self.paths = paths
+        self.contacts, self.limbs = verify.Contacts(rigged), verify.Limbs(rigged, light)
+        self.faces, self.skin = body.Faces(rigged), pose.Surface(rigged)
+        self.paths, self.rest = paths, stretch.lengths_at_rest(sk, paths)
         self.name = {i.cell: i.id for i in rigged.instances}
         self.regions = {}
 
@@ -149,27 +147,22 @@ class Judge:
         sk = self.skeleton
         world = pose.world_matrices(sk, q)
         matrices = pose.skin_matrices(sk, world)
-        out = {}
-        for variant, faces in self.faces.items():
-            tail = "" if variant == "full" else ", lite"
-            if (variant, *names) not in self.regions:
-                around = {name: faces.between(sk.limb(sk.index(name))) for name in names}
-                self.regions[(variant, *names)] = around
-            judged = faces.of(q)
-            *whole, volume = faces.shares(judged)
-            around = {name: faces.shares(judged, own) for name, own in self.regions[(variant, *names)].items()}
-            for k, kind in enumerate(("distorted", "flipped")):
-                out[kind + tail] = (whole[k], "")
-                worst = max(around, key=lambda name: around[name][k])
-                out[f"{kind} round{tail}"] = (around[worst][k], worst)
-            if variant == "full":
-                low, high = min(volume, key=volume.get), max(volume, key=volume.get)
-                out["volume low"] = (volume[low], self.name.get(low, f"cell {low}"))
-                out["volume high"] = (volume[high], self.name.get(high, f"cell {high}"))
-            F = self.meshes[variant][3]
-            back, hit, _ = rays.see_through(rays.placed(self.models[variant], matrices), F, fronts=False)
-            out["see-through" + tail] = (back / max(hit, 1), "")
-        bad = self.contacts.crossed(q) > verify.CROSSING
+        out, faces, names = {}, self.faces, tuple(names)
+        if names not in self.regions:
+            self.regions[names] = {name: faces.between(sk.limb(sk.index(name))) for name in names}
+        found = faces.of(q)
+        *whole, volume = faces.shares(found)
+        around = {name: faces.shares(found, own) for name, own in self.regions[names].items()}
+        for k, kind in enumerate(("distorted", "flipped")):
+            out[kind] = (whole[k], "")
+            worst = max(around, key=lambda name: around[name][k])
+            out[f"{kind} round"] = (around[worst][k], worst)
+        low, high = min(volume, key=volume.get), max(volume, key=volume.get)
+        out["volume low"] = (volume[low], self.name.get(low, f"cell {low}"))
+        out["volume high"] = (volume[high], self.name.get(high, f"cell {high}"))
+        back, hit, _ = rays.see_through(self.skin.posed(matrices), self.skin.faces, fronts=False)
+        out["see-through"] = (back / max(hit, 1), "")
+        bad = self.contacts.crossed(q)
         top = body.most_crossed(self.contacts, bad)
         out["crossing"] = (bad.mean(), f"{self.name[int(top[0])]} through {self.name[int(top[1])]}" if top else "")
         for part, (k, depth) in body.deepest(self.limbs, self.limbs(matrices[None])[0]).items():

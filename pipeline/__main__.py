@@ -28,7 +28,8 @@ def main():
     parser.add_argument(
         "--only",
         help="preview: comma-separated structure ids; render: shot name prefix; verify: comma-separated check filters; "
-        "tissue: some of solve, judge, fit, bench, prove (default the first three)",
+        "tissue: some of solve, judge, fit, bench, prove (default the first three); "
+        "record: cost, to leave the values of the checks as they are recorded",
     )
     parser.add_argument("--list", action="store_true", dest="list_checks", help="verify: list checks and cache status")
     parser.add_argument(

@@ -86,6 +86,15 @@ def anchors_and_props(source, values):
     return holds.check_anchors(source.full, *source.held(), against=against_of(source), values=values)
 
 
+def lite_anchors(source, values):
+    skin = surface_of(source.lite)
+    return holds.check_anchors(source.full, *source.held(), body=skin, enclosing=skin, shown=source.lite, values=values)
+
+
+def lite_stance(source, values):
+    return holds.check_stance(source.lite, *source.held(), values=values)
+
+
 def grip(source, values):
     return holds.check_grip(source.full, *source.held(), values=values)
 
@@ -122,9 +131,11 @@ CHECKS = {
     "broad muscles lie close": lying,
     "limbs out of the trunk": limbs,
     "anchors and props": anchors_and_props,
+    "anchors and props, lite": lite_anchors,
     "grip on a bar": grip,
     "bands": bands,
     "stance": stance,
+    "stance, lite": lite_stance,
     "balance": balanced,
     "see-through": see_through,
     "stretch": stretched,

@@ -226,8 +226,8 @@ def tissue(source, values):
     return check_tissue(source.rigged)
 
 
-def symmetry(source, values, variant="full"):
-    return check_symmetry(source.model(variant), source.listed())
+def symmetry(source, values):
+    return check_symmetry(source.full, source.listed())
 
 
 def closed(source, values):
@@ -305,12 +305,10 @@ def _table():
             _files(check_usd_checker),
             lambda s: (_meta(), _usdz(), *_beside("usdz"), *s.setup_paths("usdz"), shutil.which("usdchecker")),
         ),
-        FileCheck(
-            "OpenUSD skinning", _files(check_usd_skinning), lambda s: (_usdz("full"), _meta(), _reference("full"))
-        ),
-        FileCheck("shapes in step", shapes_in_step, lambda s: (_meta(), _glb("full"))),
-        FileCheck("files beside the figure", beside, lambda s: (_meta(), _glb("full"), *_beside("glb", "usdz"))),
-        FileCheck("smooth head", smooth_head, lambda s: (_meta(), _glb("full"))),
+        FileCheck("OpenUSD skinning", _files(check_usd_skinning), lambda s: (_usdz(), _meta(), _reference("full"))),
+        FileCheck("shapes in step", shapes_in_step, lambda s: (_meta(), _glb())),
+        FileCheck("files beside the figure", beside, lambda s: (_meta(), _glb(), *_beside("glb", "usdz"))),
+        FileCheck("smooth head", smooth_head, lambda s: (_meta(), _glb())),
         FileCheck("setup files", setup_files, lambda s: (_meta(), *s.setup_paths("glb"), *s.setup_paths("usdz"))),
         FileCheck("Blender import skinning", blender_import, lambda s: (_glb(), _reference("full"), s.blender)),
         "deformation",

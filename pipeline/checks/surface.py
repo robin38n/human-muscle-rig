@@ -1,4 +1,3 @@
-import copy
 import json
 
 import numpy as np
@@ -126,53 +125,3 @@ def check_seen(release, motion, lattice, moving):
     problems = [f"not drawn: {', '.join(dict.fromkeys(named[c] for c in lacking))}"] if lacking else []
     problems += [f"never seen: {', '.join(unseen)}"] if unseen else []
     return not problems, "; ".join(problems + [detail])
-
-
-def follower(full, lite):
-    from scipy.spatial import cKDTree
-
-    full = copy.copy(full)
-    full.shaped = ()
-    rest, near = cKDTree(full.V).query(lite.V)
-    order, place = native.beside(full.V), np.argsort(native.beside(lite.V))
-
-    def looked(P, Q, asked):
-        nearest = native.nearest(P, order, Q[asked], np.inf, np.argsort(place[asked]), near[asked])
-        return nearest, np.abs(np.linalg.norm(Q[asked] - P[nearest], axis=1) - rest[asked])
-
-    def follows(stack):
-        out = []
-        for P, Q, matrices in zip(full.each(stack), lite.each(stack), stack):
-            most = np.maximum(np.linalg.norm(Q - P[near], axis=1) - rest, rest)
-            far = np.sort(np.argpartition(most, -min(FAR, len(most)))[-FAR:])
-            asked = np.flatnonzero(most > min(FOLLOW, looked(P, Q, far)[1].max()) - 2 * TIE)
-            nearest, change = looked(P, Q, asked)
-            top = np.flatnonzero(change >= change.max() - TIE)
-            alone = cKDTree(full.skinned(nearest[top], matrices)).query(lite.skinned(asked[top], matrices))[0]
-            change[top] = np.abs(alone - rest[asked[top]])
-            k = int(change.argmax())
-            out.append((float((change > FOLLOW).sum() / len(Q)), int(asked[k]), float(change[k])))
-        return out
-
-    return follows
-
-
-def check_follows(full, lite, clips, motion, values=None, follows=None):
-    cell = np.concatenate([layer.cell for layer in lite.layers.values()])
-    name = {i.cell: i.id for i in lite.instances}
-    follows = follows or follower(pose.Surface(full), pose.Surface(lite))
-    frames = _sampled(clips, motion)
-    share, most = (0.0, ""), (0.0, "")
-    found = each_frame(full.skeleton, [q for *_, q in frames], follows)
-    for (_, example, where, _), (off, k, change) in zip(frames, found):
-        keep_worst(values, example, "lite", "follow", off)
-        if off > share[0]:
-            share = (off, where)
-        if change > most[0]:
-            most = (change, f"{name.get(int(cell[k]), 'a patch')} in {where}")
-    ok = share[0] <= FOLLOW_SHARE
-    return ok, (
-        f"{len(frames)} poses and frames; at most {share[0]:.2%} of the vertices move over {FOLLOW * 1000:g} mm "
-        f"towards or away from the full model ({share[1]}; limit {FOLLOW_SHARE:.1%}), "
-        f"the most {most[0] * 1000:.1f} mm ({most[1]})"
-    )

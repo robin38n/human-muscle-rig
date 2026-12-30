@@ -462,55 +462,57 @@ class Fit:
         anchor = self.her.motion.anchors[name]
         return anchor.joint, (*(share * (self.her.sk.positions[anchor.joint] + anchor.offset)), share)
 
-    def linked(self, touch):
-        held = [([self._part(name)], at) for name, at, fixes, _ in touch.held if fixes is None]
-        joined = [([self._part(a), self._part(b, -1.0)], way) for a, b, way in touch.joined]
-        kept = [([(joint, (*own, 0.0))], way, KEPT) for joint, own, way in touch.kept]
-        return [(parts, self.size * at, self.held) for parts, at in held + joined] + kept
+    def rows(self, k, worlds, owns):
+        touch, named, poses = self.seen[k], self.her.motion.anchors, len(worlds)
+        matrices = pose.skin_matrices(self.her.sk, worlds)
+        stacked = matrices[:, :, :3].transpose(1, 3, 0, 2).reshape(-1, 3 * poses)
 
         def at(name):
-            return named[name].point(world)
+            return named[name].point(worlds)
 
-        def placed(blend):
-            return blend.posed(matrices) if isinstance(blend, pose.Skinned) else blend @ stacked
+        def posed(blend):
+            if isinstance(blend, pose.Skinned):
+                return np.stack(list(blend.each(matrices)), axis=1)
+            return (blend @ stacked).reshape(blend.shape[0], poses, 3)
 
-        matrices = pose.skin_matrices(self.her.sk, world)
-        stacked = matrices[:, :3, :].transpose(0, 2, 1).reshape(-1, 3)
         out = []
         for name, point, fixes, rests in touch.held:
             miss = at(name) - self.size * point
             if fixes is None:
                 out.append(miss / HELD)
                 continue
-            fixed = fixes @ miss
+            fixed = miss @ fixes.T
             out.append((miss - fixed) / ALONG)
             if rests:
                 normal, height = rests
-                fixed = (placed(self.under[name]) @ normal).min() - self.size * height
+                fixed = (posed(self.under[name]) @ normal).min(axis=0)[:, None] - self.size * height
             out.append(fixed / HELD)
         for heel, _ in touch.soles:
-            tilt = world[named[heel].joint, 1, :3] @ self.across[heel]
+            tilt = worlds[:, named[heel].joint, 1, :3] @ self.across[heel]
             out.append(np.degrees(np.arcsin(np.clip(tilt, -1.0, 1.0))) / TURN)
         out += [(at(a) - at(b)) / HELD for a, b in touch.joined]
         for prop, blend, d, bears, group, joints, points in self.skins[k]:
-            P = placed(blend)
-            off = _off(prop, P)
+            P = posed(blend)
+            off = _off(prop, P.reshape(-1, 3)).reshape(-1, poses).T
             out.append(np.where(bears, (off - d) / BEARS, np.minimum(0.0, off - np.minimum(d, CLEARANCE)) / DEEPER))
             if prop is None and joints:
-                apart, count = (P[bears] - points)[:, [0, 2]], np.bincount(group, minlength=joints)[:, None]
-                out.append(np.stack([np.bincount(group, apart[:, i], joints) for i in (0, 1)], 1) / count / SPREAD)
+                apart, count = P[bears] - points[:, None], np.bincount(group, minlength=joints)[:, None]
+                sums = [[np.bincount(group, one, joints) for one in apart[:, :, i].T] for i in (0, 2)]
+                out.append(np.stack(sums, 2) / count / SPREAD)
         if k in self.clearance:
             _, blend, supports = self.clearance[k]
-            height = blend.along(matrices, [0, 1, 0]) if isinstance(blend, pose.Skinned) else blend @ stacked[:, 1]
+            height = posed(blend)[:, :, 1].T
             out.append(np.minimum(0.0, height - CLEARANCE) / DEEPER)
-            out.extend(support.height(matrices, stacked[:, 1]) / HELD for support in supports)
-        out.append((self.her.mass.centre(world)[[0, 2]] - self.over[k]) / CENTRE)
-        turn = LOOSE[0] if touch.free else TURN
-        out += [np.degrees(own[:3]) / turn, own[3:] / LOOSE[1], touch.adrift @ (own[3:] - self.put) / HELD]
+            for support in supports:
+                gap = [support.height(m, column) for m, column in zip(matrices, stacked[:, 1::3].T)]
+                out.append(np.array(gap)[:, None] / HELD)
+        out.append((self.her.mass.centre(worlds)[:, [0, 2]] - self.over[k]) / CENTRE)
+        turn, away = LOOSE[0] if touch.free else TURN, (owns[:, 3:] - self.put) @ touch.adrift.T
+        out += [np.degrees(owns[:, :3]) / turn, owns[:, 3:] / LOOSE[1], away / HELD]
         if self.tracks and touch.free_joints:
             ids, targets = self.tracks[k]
-            out.append((world[ids, :3, 3] - targets) / SPREAD)
-        return np.concatenate([np.ravel(o) for o in out])
+            out.append((worlds[:, ids, :3, 3] - targets) / SPREAD)
+        return np.concatenate([np.broadcast_to(o.reshape(len(o), -1), (poses, o[0].size)) for o in out], axis=1)
 
     def _solve(self):
         sk, motion, n, count = self.her.sk, self.her.motion, len(self.free), len(self.seen)
@@ -593,38 +595,36 @@ class Fit:
         )  # fmt: skip
 
         def parts(qs, x):
-            worlds = [self.placed(t, qs, np.tile(own, (len(qs), 1))) for t, own in zip(self.seen, owns(x))]
-            return [[self.rows(k, w[i], own) for k, (w, own) in enumerate(zip(worlds, owns(x)))]
-                    for i in range(len(qs))]  # fmt: skip
+            return [self.rows(k, self.placed(t, qs, own[None]), own[None])
+                    for k, (t, own) in enumerate(zip(self.seen, owns(x)))]  # fmt: skip
 
         def residual(x):
             q, angles = self.local(x[:n])
-            return np.concatenate([x[:n] / TURN, ruled([angles])[0], *parts([q], x)[0]])
+            return np.concatenate([x[:n] / TURN, ruled([angles])[0], *(rows[0] for rows in parts([q], x))])
 
         def slope(x):
             angles, q = self._composed(x[:n])
-            driven = motion.driven(angles, q.copy())
-            others, steps, qs = [angles], [], [driven]
+            others, steps, given = [angles], [], [(angles, q)]
             for i, (joints, rotation) in enumerate(self.free):
                 step, changed, turned = 0.02 if x[i] + 0.02 < bounds[1][i] else -0.02, {**angles}, q.copy()
                 for j in joints:
                     changed[j] = {**angles[j], rotation: angles[j][rotation] + step}
                     turned[sk.index(j)] = motion._compose(j, changed[j])
-                qs.append(motion.driven(changed, turned))
+                given.append((changed, turned))
                 others.append(changed)
                 steps.append(step)
-            now, *moved = parts(qs, x)
-            first = np.cumsum([n + len(unit), *map(len, now)])
+            qs, steps = motion.all_driven(given), np.array(steps)[:, None]
+            there = parts(qs, x)
+            first = np.cumsum([n + len(unit), *(rows.shape[1] for rows in there)])
             J = np.zeros((first[-1], len(x)))
             J[np.arange(n), np.arange(n)] = 1 / TURN
-            for i, (there, step) in enumerate(zip(moved, steps)):
-                J[first[0] :, i] = np.concatenate([a - b for a, b in zip(there, now)]) / step
             rules = ruled(others)
-            J[n : first[0], :n] = ((rules[1:] - rules[0]) / np.array(steps)[:, None]).T
-            for k, own in enumerate(owns(x)):
-                nudged = own + 1e-4 * np.eye(6)
-                for d, world in enumerate(self.placed(self.seen[k], [driven] * 6, nudged)):
-                    J[first[k] : first[k + 1], n + 6 * k + d] = (self.rows(k, world, nudged[d]) - now[k]) / 1e-4
+            J[n : first[0], :n] = ((rules[1:] - rules[0]) / steps).T
+            for k, (own, rows) in enumerate(zip(owns(x), there)):
+                mine, nudged = slice(first[k], first[k + 1]), own + 1e-4 * np.eye(6)
+                J[mine, :n] = ((rows[1:] - rows[0]) / steps).T
+                turned = self.rows(k, self.placed(self.seen[k], [qs[0]] * 6, nudged), nudged)
+                J[mine, n + 6 * k : n + 6 * k + 6] = ((turned - rows[0]) / 1e-4).T
             return J
 
         self.x = _least(residual, self.x, slope, bounds)

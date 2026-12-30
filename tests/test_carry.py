@@ -521,7 +521,7 @@ def test_the_lighter_shell_clears_the_floor_away_from_its_supports():
     fit.her = SimpleNamespace(
         sk=sk,
         motion=SimpleNamespace(anchors={"back": base, "heel": heel}),
-        mass=SimpleNamespace(centre=lambda _: zero),
+        mass=SimpleNamespace(centre=lambda worlds: np.tile(zero, (len(worlds), 1))),
         solids=lambda _: {"floor": None},
         skin=skin,
         stands=pose.Surface(light),
@@ -533,12 +533,14 @@ def test_the_lighter_shell_clears_the_floor_away_from_its_supports():
     assert fit._wrong()
     assert not fit._wrong()
     assert fit.clearance[0][0] == {2}
-    assert fit.rows(0, world, fit.x)[0] == pytest.approx((-2 * carry.SUNK - carry.CLEARANCE) / carry.DEEPER)
+    assert fit.rows(0, world[None], fit.x[None])[0, 0] == pytest.approx(
+        (-2 * carry.SUNK - carry.CLEARANCE) / carry.DEEPER
+    )
     for height in (carry.SUNK, -carry.SUNK, 0.0):
         world[0, 1, 3] = sk.positions[0, 1] + height
-        assert fit.rows(0, world, fit.x)[1] == pytest.approx(height / carry.HELD)
+        assert fit.rows(0, world[None], fit.x[None])[0, 1] == pytest.approx(height / carry.HELD)
     world[2, 1, 3] += 3 * carry.SUNK
-    assert fit.rows(0, world, fit.x)[0] == 0
+    assert fit.rows(0, world[None], fit.x[None])[0, 0] == 0
     assert not fit._wrong()
     world[2, 1, 3] -= 3 * carry.SUNK
     fit.clearance.clear()
@@ -589,20 +591,22 @@ def test_the_contact_residual_uses_the_same_shaped_point_that_triggered_the_retr
     fit.her = SimpleNamespace(
         sk=sk,
         motion=SimpleNamespace(anchors={"base": anchors.Anchor("base", region=(2, 4))}),
-        mass=SimpleNamespace(centre=lambda _: zero),
+        mass=SimpleNamespace(centre=lambda worlds: np.tile(zero, (len(worlds), 1))),
         skin=skin,
         stands=skin,
     )
     fit.tracks, fit.seen, fit.over, fit.skins, fit.clearance, fit.put = [], [touch], [zero[:2]], [[]], {}, zero
     assert fit._watch_floor(0, skin.posed(M)[:, 1], -carry.SUNK)
     assert fit.clearance[0][0] == {point}
-    assert fit.rows(0, world, np.zeros(6))[0] == pytest.approx((expected - carry.CLEARANCE) / carry.DEEPER)
+    assert fit.rows(0, world[None], np.zeros((1, 6)))[0, 0] == pytest.approx(
+        (expected - carry.CLEARANCE) / carry.DEEPER
+    )
     q[4] = turn([0, 0, 1], -60)
     world = pose.world_matrices(sk, q)
     M = pose.skin_matrices(sk, world)
     true_height = pose.skinned(layer, M)[support, 1]
     assert true_height < 0
-    assert fit.rows(0, world, np.zeros(6))[1] == pytest.approx(true_height / carry.HELD)
+    assert fit.rows(0, world[None], np.zeros((1, 6)))[0, 1] == pytest.approx(true_height / carry.HELD)
 
 
 @made
@@ -618,7 +622,7 @@ def test_paired_anchors_aim_to_touch_even_when_the_source_leaves_a_gap():
     named = him.motion.anchors
     expected = [named["fingertip" + s].point(world) - named["head_side" + s].point(world) for s in ("_r", "_l")]
     assert np.linalg.norm(expected) > 0
-    got = fit.rows(0, world, np.zeros(6))[:6]
+    got = fit.rows(0, world[None], np.zeros((1, 6)))[0][:6]
     np.testing.assert_allclose(np.sort(got * carry.HELD), np.sort(np.ravel(expected)))
 
 
@@ -646,10 +650,10 @@ def test_the_sole_is_levelled_only_with_heel_and_ball_on_the_floor():
     assert not (toes.soles or bent.soles or kneeling.soles)
     fit = carry.Fit(him, [stance], [stance.pose], 1.0, him.sk.offsets[0])
     world = pose.world_matrices(him.sk, *placing.place_pose(full, him.motion, stance.pose))
-    values = fit.rows(0, world, np.zeros(6))
+    values = fit.rows(0, world[None], np.zeros((1, 6)))[0]
     soles = stance.soles
     stance.soles = ()
-    without = fit.rows(0, world, np.zeros(6))
+    without = fit.rows(0, world[None], np.zeros((1, 6)))[0]
     start = sum(3 if fx is None else 4 if rests else 6 for _, _, fx, rests in stance.held)
     assert len(values) == len(without) + len(soles)
     for k, (heel, _) in enumerate(soles):
