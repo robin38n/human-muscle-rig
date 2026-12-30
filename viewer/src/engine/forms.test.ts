@@ -31,6 +31,21 @@ function part(scale = 1) {
 }
 
 describe("shapes", () => {
+  it("normalizes the direction left after a shape cancels the rest normal", () => {
+    const driver = { ...shape, offset: [1], factors: [[0], [0]] };
+    const layers = [{ id: "muscles", shapes: driver.names }] as Layer[];
+    const geometry = new THREE.BufferGeometry();
+    const point = (...xyz: number[]) => new THREE.Float32BufferAttribute(xyz, 3);
+    geometry.setAttribute("position", point(0, 0, 0, 1, 0, 0));
+    geometry.setAttribute("normal", point(0, 0, 1, 0, 0, 1));
+    geometry.morphAttributes.position = [point(0, 0, 0, 0, 0, 0)];
+    geometry.morphAttributes.normal = [point(0, 0, -1, 3e-30, -4e-30, -1)];
+    const meshes = new Map([["muscles", new THREE.Mesh(geometry)]]);
+    const forms = new Forms([driver], layers, meshes, new Map([["lower_r", new THREE.Bone()]]));
+    expect(forms.update()).toBe(true);
+    expect(geometry.attributes.normal.array).toEqual(Float32Array.of(0, 0, 0, 0.6, -0.8, 0));
+  });
+
   it("uses the layer's order for active shapes on either side of an unused one", () => {
     const names = ["arm_r_1", "arm_r_2", "arm_r_3"];
     const driver = {

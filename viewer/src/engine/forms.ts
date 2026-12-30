@@ -94,7 +94,7 @@ export class Forms {
       P[to] = x;
       P[to + 1] = y;
       P[to + 2] = z;
-      const size = Math.hypot(u, v, w) || 1;
+      const size = Math.sqrt(u * u + v * v + w * w) || 1;
       N[to] = u / size;
       N[to + 1] = v / size;
       N[to + 2] = w / size;
