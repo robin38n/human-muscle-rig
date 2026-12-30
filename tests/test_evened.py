@@ -3,7 +3,7 @@ import pytest
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from pipeline import blender_ops, closed, evened, meshops, native, parallel, voxel
+from pipeline import blender_ops, closed, evened, meshops, parallel, voxel
 from pipeline.lattice import SURFACE_OFFSET, H
 
 SHAPE = (70, 60, 24)
@@ -44,15 +44,99 @@ def test_teeth_as_high_as_the_steps_of_the_lattice_go_from_the_rim_of_a_sheet_an
     assert after == pytest.approx(before, rel=0.03)
 
 
-@pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
-def test_the_rims_are_the_same_in_rust_and_in_numpy(toothed, monkeypatch):
+def _read(field, places):
+    return ndimage.map_coordinates(field, places.T, order=1, mode="nearest")
+
+
+def _walked(field, index, ways, at, weight):
+    total, last = weight[0] * field[tuple(at.T)], np.array(field.shape) - 1
+    for sign in (1.0, -1.0):
+        place, way = at.astype(float), sign * ways[index[tuple((at // evened.CELL).T)]]
+        for k in range(1, len(weight)):
+            place += way
+            total += weight[k] * _read(field, place)
+            there = index[tuple(np.clip(np.rint(place).astype(int), 0, last).T // evened.CELL)]
+            on = ways[there]
+            turn = on[:, 0] * way[:, 0] + on[:, 1] * way[:, 1] + on[:, 2] * way[:, 2]
+            way = np.where(((there >= 0) & (np.abs(turn) > 0.7))[:, None], on * np.sign(turn)[:, None], way)
+    return total
+
+
+def test_the_rims_are_those_of_a_plain_walk_along_them(toothed, monkeypatch):
     field = toothed[0]
     monkeypatch.setattr(parallel, "jobs", lambda: 3)
     monkeypatch.setattr(evened, "SOME", 700)
     fast = evened.along_rims(field, GRID, SURFACE_OFFSET, *_mesh(field))
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    monkeypatch.setattr(evened, "_total", _walked)
     slow = evened.along_rims(field, GRID, SURFACE_OFFSET, *_mesh(field))
     assert field.dtype == np.float32 and np.array_equal(fast, slow) and (fast != field).sum() > 5000
+
+
+def test_the_ways_the_faces_around_a_cell_look_are_those_of_a_plain_count(toothed):
+    V, F = _mesh(toothed[0])
+    index, ways, rim = evened._runs(V, F, GRID)
+    h, shape = GRID.h * evened.CELL, tuple(-(-n // evened.CELL) + 1 for n in GRID.shape)
+    n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    area = np.linalg.norm(n, axis=1)
+    n = n / area[:, None]
+    at = np.ravel_multi_index(((V[F].mean(axis=1) - GRID.origin) / h).astype(int).clip(0, np.array(shape) - 1).T, shape)
+    held = np.zeros(shape, bool)
+    held.ravel()[at] = True
+    held = ndimage.binary_dilation(held, np.ones((3, 3, 3)))
+    assert np.array_equal(index >= 0, held) and np.array_equal(index[held], np.arange(len(rim)))
+    turns = np.empty((len(rim), 3, 3))
+    for i, j in np.ndindex(3, 3):
+        share = np.bincount(at, area * n[:, i] * n[:, j], held.size).reshape(shape).astype(np.float32)
+        turns[:, i, j] = ndimage.gaussian_filter(share, evened.LOOK / h, mode="constant", truncate=3)[held]
+    values, found = np.linalg.eigh(turns)
+    values = np.maximum(values, 0) / np.maximum(values.sum(axis=1, keepdims=True), 1e-30)
+    expected = evened._ramp(values[:, 1], evened.RIM)
+    expected *= 1 - evened._ramp(values[:, 0] / np.maximum(values[:, 1], 1e-9), evened.END)
+    assert np.allclose(rim, expected, rtol=0, atol=1e-9) and (rim > 0.5).sum() > 100
+    some = rim > 0.02
+    assert np.abs((ways * found[:, :, 0]).sum(axis=1))[some].min() > 1 - 1e-9
+
+
+def test_the_cells_beside_a_rim_are_found_in_order_however_many_they_are(toothed):
+    field, (V, F) = toothed[0], _mesh(toothed[0])
+    index, _, rim = evened._runs(V, F, GRID)
+    for band in (evened.BAND * H, 1.0):
+        at = np.argwhere(np.abs(field - SURFACE_OFFSET) < band)
+        cell = index[tuple((at // evened.CELL).T)]
+        expected = at[(cell >= 0) & (rim[cell] > 0.02)]
+        assert np.array_equal(evened._beside_rims(field, SURFACE_OFFSET, band, index, rim, 0.02), expected)
+    assert len(expected) > field.size // 8
+
+
+@pytest.mark.parametrize("sigma, truncate, shape", [(2.4, 3, (30, 17, 9)), (5, 6, (20, 41)), (1.3, 4, (7, 1, 30))])
+def test_a_field_is_blurred_as_far_as_asked(sigma, truncate, shape):
+    field = np.random.default_rng(0).random(shape, np.float32)
+    expected = ndimage.gaussian_filter(field, sigma, mode="nearest", truncate=truncate)
+    assert np.array_equal(evened.blurred(field, sigma, truncate), expected)
+
+
+def test_a_face_costs_what_the_slopes_of_the_field_say(toothed):
+    field, (V, F) = toothed[0], _mesh(toothed[0])
+    surface = evened.Surface(field, GRID, SURFACE_OFFSET)
+    corners = (V + np.random.default_rng(0).normal(0, H / 2, V.shape))[F]
+    corners[0, 2] = corners[0, 1]
+    blurred = ndimage.gaussian_filter(field, evened.BLUR)
+
+    def slope(places):
+        ahead, behind = ([_read(blurred, places + side * step) for step in np.eye(3)] for side in (1, -1))
+        return np.stack([a - b for a, b in zip(ahead, behind)], axis=1) / 2
+
+    points = np.einsum("sk,nkx->nsx", evened.SAMPLES, corners)
+    wanted = slope(GRID.index(points.reshape(-1, 3)))
+    wanted = (wanted / np.maximum(np.linalg.norm(wanted, axis=1, keepdims=True), 1e-12)).reshape(points.shape)
+    assert np.allclose(surface.normals(points), wanted, rtol=0, atol=1e-6)
+    n = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    twice = np.linalg.norm(n, axis=1)
+    off = 2 - 2 * np.einsum("nx,nsx->n", n / np.maximum(twice, 1e-15)[:, None], wanted) / len(evened.SAMPLES)
+    longest = np.linalg.norm(corners - np.roll(corners, 1, axis=1), axis=2).max(axis=1)
+    thin = np.maximum(1 - twice / np.maximum(longest, 1e-12) / evened.THIN, 0)
+    expected = twice / 2 * off + evened.SLIVER * thin**2 + evened.OVER * (off > 2)
+    assert np.allclose(surface.misfit(corners), expected, rtol=0, atol=1e-12) and (off > 2).any() and thin[0] == 1
 
 
 def test_a_thin_cord_keeps_its_girth():
