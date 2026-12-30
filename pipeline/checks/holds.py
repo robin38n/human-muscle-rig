@@ -1,10 +1,6 @@
-import functools
-import itertools
-import pickle
-
 import numpy as np
 
-from .. import anchors, balance, limbs, masses, native, parallel, pose, props
+from .. import anchors, balance, judged, limbs, masses, parallel, pose, props, shapes
 from ..paths import DIST
 from . import keep_worst
 from .files import FILES, _metadata, glb_clips
@@ -19,66 +15,170 @@ def _note(worst, measure, value, where):
         worst[measure] = (float(value), where)
 
 
-@functools.lru_cache(maxsize=8)
-def _beside(surface):
-    return native.beside(surface.it.V)
+class Against:
+    def __init__(self, m, figure=None, closed=None):
+        self.m, self.skeleton = m, m.skeleton
+        self.figure, self.closed = figure or judged.Figure(pose.Surface(m)), closed
+        self.regions = {}
+
+    def region(self, figure, joints):
+        return self._kept((figure, joints), lambda: figure.surface.bound(joints))
+
+    def resting(self, anchor):
+        layers = self.m.layers.values()
+        return self._kept(anchor, lambda: np.concatenate([anchor.skin(self.skeleton, layer) for layer in layers]))
+
+    def _kept(self, key, own):
+        if key not in self.regions:
+            own = own()
+            self.regions[key] = judged.Region(key[0] if isinstance(key, tuple) else self.figure, own), bool(own.any())
+        return self.regions[key]
 
 
-def props_inside(closed, Q, shapes):
-    cores = {on: shape.cores() for on, shape in shapes.items()}
-    solid = Solid(Q, closed.faces, _beside(pose.Own(closed))) if cores else None
-    near = {on: c for on, c in cores.items() if any(meets(p.min(axis=0), p.max(axis=0), solid.box) for p, _ in c)}
-    return [(on, metres, v) for on, c in near.items() for metres, v in through(solid, c)]
+def against_props(against, worlds, frames):
+    alike = {}
+    for k, (setup, held) in enumerate(frames):
+        kinds = ((id(anchor), on, t.kind, t.tilt is None, t.half is None) for anchor, t, on in held)
+        alike.setdefault((id(setup), *kinds), []).append(k)
+    out = [None] * len(frames)
+    for own in alike.values():
+        held = [frames[k][1] for k in own]
+        for k, found in zip(own, _Held(against, worlds[own], frames[own[0]][0], held).judged()):
+            out[k] = found
+    return out
 
 
-def against_props(m, body, world, P, setup, held, closed=None, inside=()):
-    sk = m.skeleton
-    worst = dict.fromkeys(("miss", "gap", "sunk", "pressed"), (0.0, ""))
-    beyond, soft, soft_closed = [], {}, {}
-    shapes = {**setup, **anchors.rings(setup, held, world)}
+class _Held:
+    def __init__(self, against, worlds, setup, held):
+        self.against, self.skeleton, self.worlds = against, against.skeleton, worlds
+        self.setup, self.held, self.first = setup, held, held[0]
+        self.stack, self.every = pose.skin_matrices(self.skeleton, worlds), np.arange(len(worlds))
+        self.shapes = {name: prop for name, prop in setup.items() if prop.kind != "band"}
+        moved = [
+            on for _, target, on in self.first if on in setup and setup[on].kind == "ring" and target.tilt is not None
+        ]
+        rings = [anchors.rings({on: setup[on] for on in moved}, *frame) for frame in zip(held, worlds)] if moved else []
+        self.moved = {on: [frame[on] for frame in rings] for on in moved}
+        self.notes, self.beyond = [], [[] for _ in worlds]
 
-    def distance(on, own):
-        return P[own, 1] if on == props.FLOOR else shapes[on].distance(P[own])
+    def note(self, measure, metres, said):
+        self.notes.append((measure, metres, said))
 
-    def within(on):
-        if on == props.FLOOR:
-            return np.flatnonzero(P[:, 1] < 0)
-        if not hasattr(shapes[on], "bounds"):
-            return np.arange(len(P))
-        (low, high), more = shapes[on].bounds(), shapes[on].radius
-        x, y, z = ((P[:, a] >= low[a] - more) & (P[:, a] <= high[a] + more) for a in range(3))
-        return np.flatnonzero(x & y & z)
+    def judged(self):
+        deep, away, low = self._pressed()
+        gaps, rests = iter(away.T), iter(low.transpose(1, 0, 2))
+        for k, (anchor, target, on) in enumerate(self.first):
+            targets = [frame[k][1] for frame in self.held]
+            at = next(rests) if k in self.rests else self._at(anchor, targets)
+            self._anchored(anchor, target, on, targets, at)
+            if k in self.gaps:
+                self.note("gap", next(gaps), f"{anchor.name} from {on}")
+        for on, (free, held) in zip(self.on, deep.transpose(1, 2, 0)):
+            self.note("sunk", free, f"into {on}")
+            self.note("pressed", held, f"into {on} where it holds")
+        if self.against.closed and self.shapes:
+            self._cored()
+        return self._worst()
 
-    for anchor, target, on in held:
-        at = anchor.rested(sk, m.layers, world, target)
-        _note(worst, "miss", target.miss(at), f"{anchor.name} off {on or 'its pin'}")
+    def _at(self, anchor, targets):
+        if not anchor.rests(targets[0].kind):
+            return anchor.point(self.worlds)
+        layers = self.against.m.layers
+        return np.array([anchor.rested(self.skeleton, layers, *frame) for frame in zip(self.worlds, targets)])
+
+    def _anchored(self, anchor, target, on, targets, at):
+        off = at - np.array([target.point for target in targets])
+        if target.kind != "point":
+            along = np.array([target.direction for target in targets])
+            by = np.einsum("fa,fa->f", off, along)[:, None] * along
+            off = by if target.kind == "plane" else off - by
+        self.note("miss", np.linalg.norm(off, axis=1), f"{anchor.name} off {on or 'its pin'}")
         if on is None:
-            continue
+            return
         if target.tilt is not None:
-            off = shapes[on].length - setup[on].strap
-            would = "stretch" if off > 0 else "push (a strap sags)"
-            said = f"{on}'s strap {'longer' if off > 0 else 'shorter'} than it is: it would {would}"
-            _note(worst, "strap", abs(off), said)
-        region = body.bound(anchor.region)
-        soft[on] = soft.get(on, False) | region
-        if closed is not None:
-            soft_closed[on] = soft_closed.get(on, False) | closed.bound(anchor.region)
-        if on != props.FLOOR and not setup[on].carries(target, at):
-            beyond.append(f"{anchor.name} beyond the end of {on}")
-        if anchor.joint is not None and region.any():
-            _note(worst, "gap", distance(on, region).min(), f"{anchor.name} from {on}")
-    for on in (props.FLOOR, *setup):
-        close = within(on)
-        depth, held_here = -distance(on, close), soft[on][close] if on in soft else np.zeros(len(close), bool)
-        _note(worst, "sunk", depth[~held_here].max(initial=0.0), f"into {on}")
-        _note(worst, "pressed", depth[held_here].max(initial=0.0), f"into {on} where it holds")
-    for on, metres, v in inside:
-        part = sk.names[closed.joints[v, np.argmax(closed.weights[v])]]
-        if on in soft_closed and soft_closed[on][v]:
-            _note(worst, "pressed", metres, f"{on} into {part} where it holds")
-        else:
-            _note(worst, "sunk", metres, f"{on} into {part}")
-    return worst, beyond
+            long = self.setup[on].strap
+            off = [shape.length - long for shape in self.moved[on]]
+            said = [f"{on}'s strap {'longer' if by > 0 else 'shorter'} than it is: it would "
+                    f"{'stretch' if by > 0 else 'push (a strap sags)'}" for by in off]  # fmt: skip
+            self.note("strap", np.abs(off), said)
+        if on != props.FLOOR and target.kind != "point":
+            for beyond, *own in zip(self.beyond, targets, at):
+                if not self.setup[on].carries(*own):
+                    beyond.append(f"{anchor.name} beyond the end of {on}")
+
+    def _pressed(self):
+        against, regions = self.against, {}
+
+        def numbered(region):
+            return regions.setdefault(region, len(regions))
+
+        self.on = [props.FLOOR, *self.shapes]
+        self.rests, self.gaps, soft, gaps, rests = [], [], [], [], []
+        for k, (anchor, target, on) in enumerate(self.first):
+            if anchor.rests(target.kind) and target.kind == "plane":
+                if not (anchor.whole(self.skeleton) and target.half is not None):
+                    self.rests.append(k)
+                    rests.append(numbered(against.resting(anchor)[0]))
+            if on is None:
+                continue
+            region, there = against.region(against.figure, anchor.region)
+            soft.append((self.on.index(on), numbered(region)))
+            if anchor.joint is not None and there:
+                self.gaps.append(k)
+                gaps.append(soft[-1])
+        table, rows = [], np.empty((len(self.every), len(self.on)), np.int64)
+        for k, on in enumerate(self.on):
+            own = self.moved.get(on, [self.shapes.get(on)])
+            rows[:, k] = len(table) + (self.every if on in self.moved else 0)
+            table += map(shapes.numbers, own)
+        ways = np.array([[frame[k][1].direction for k in self.rests] for frame in self.held], float)
+        order = np.argsort([entry for entry, _ in gaps], kind="stable")
+        asked = (
+            np.stack([np.repeat(self.every, len(self.on)), rows.ravel()], axis=1),
+            self._in_each(sorted(soft)),
+            self._in_each([gaps[k] for k in order]),
+            np.stack([np.repeat(self.every, len(rests)), np.tile(np.array(rests, np.int64), len(self.every))], axis=1),
+        )
+        deep, away, low = judged.pressed(against.figure, regions, self.stack, np.array(table), *asked, ways)
+        away = away.reshape(len(self.every), -1)[:, np.argsort(order)]
+        return deep.reshape(len(self.every), -1, 2), away, low.reshape(len(self.every), -1, 3)
+
+    def _in_each(self, rows, entries=None):
+        rows, entries = np.array(rows, np.int64).reshape(-1, 2), len(self.on) if entries is None else entries
+        return (rows + (self.every * entries)[:, None, None] * [1, 0]).reshape(-1, 2)
+
+    def _cored(self):
+        closed, regions, sets, columns = self.against.closed, {}, [], []
+        on = [name for name in self.shapes]
+        for name in on:
+            columns.append(len(sets) + (self.every if name in self.moved else 0 * self.every))
+            sets += [shape.cores() for shape in self.moved.get(name, [self.shapes[name]])]
+        soft = [
+            (on.index(name), regions.setdefault(self.against.region(closed, anchor.region)[0], len(regions)))
+            for anchor, _, name in self.first
+            if name in on
+        ]
+        cores = np.stack([np.repeat(self.every, len(on)), np.stack(columns, axis=1).ravel()], axis=1)
+        deep, points = judged.cored(closed, regions, self.stack, sets, cores, self._in_each(sorted(soft), len(on)))
+        deep, points = (found.reshape(len(self.every), len(on), 2) for found in (deep, points))
+        carrying = closed.surface.joints[points, np.argmax(closed.surface.weights[points], axis=-1)]
+        for k, name in enumerate(on):
+            for measure, metres, joints, more in zip(
+                ("sunk", "pressed"), deep[:, k].T, carrying[:, k].T, ("", " where it holds")
+            ):
+                if metres.any():
+                    said = [f"{name} into {self.skeleton.names[joint]}{more}" for joint in joints]
+                    self.note(measure, metres, said)
+
+    def _worst(self):
+        out = [dict.fromkeys(("miss", "gap", "sunk", "pressed"), (0.0, "")) for _ in self.worlds]
+        for measure in dict.fromkeys(measure for measure, *_ in self.notes):
+            metres, said = zip(*(note[1:] for note in self.notes if note[0] == measure))
+            most = np.argmax(metres, axis=0)
+            for frame, (found, k, deep) in enumerate(zip(out, most.tolist(), np.max(metres, axis=0).tolist())):
+                if deep > 0 or measure == "strap":
+                    found[measure] = deep, said[k] if isinstance(said[k], str) else said[k][frame]
+        return list(zip(out, self.beyond))
 
 
 def against_body(m, layers, world, touches):
@@ -120,9 +220,9 @@ def written(m):
     return anchors.listed(sk, meta["anchors"]), props.load(meta["setups"]), poses, clips
 
 
-def check_anchors(m, named, setups, poses, clips, body=None, enclosing=None, values=None):
-    sk = m.skeleton
-    body = body or pose.Surface(m)
+def check_anchors(m, named, setups, poses, clips, against=None, values=None):
+    sk, against = m.skeleton, against or Against(m)
+    body = against.figure.surface
     worst = dict.fromkeys(HOLD_LIMITS, (0.0, ""))
     beyond, frames, with_holds = [], 0, 0
 
@@ -133,31 +233,17 @@ def check_anchors(m, named, setups, poses, clips, body=None, enclosing=None, val
         tasks += [(f"clip {name}", f"{name} frame {f}", rotations[f], root[f], setup, frame)
                   for f, frame in enumerate(held)]  # fmt: skip
 
-    unique = {}
-    task_keys = []
+    unique, task_keys, bare = {}, [], {}
     for _example, _where, q, root, setup, frame in tasks:
-        props_ = setups.get(setup, {})
-        key = q.tobytes(), np.asarray(root).tobytes(), pickle.dumps((props_, frame.targets))
+        props_, targets = setups.get(setup, bare), frame.targets
+        key = q.tobytes(), np.asarray(root).tobytes(), id(props_), *(id(part) for held in targets for part in held)
         task_keys.append(key)
-        if key not in unique:
-            unique[key] = (q, root, props_, frame.targets)
-    keys, placed, inside = list(unique), list(unique.values()), {}
-    worlds = pose.world_matrices(sk, *(np.array(part) for part in list(zip(*placed))[:2])) if placed else []
-
-    def measure(k):
-        own = slice(k, k + pose.BLOCK)
-        frames, stack = list(zip(keys[own], placed[own], worlds[own])), pose.skin_matrices(sk, worlds[own])
-        if enclosing is not None and any(props_ for _, (_, _, props_, _), _ in frames):
-            for (key, (_, _, props_, targets), world), Q in zip(frames, enclosing.each(stack)):
-                shapes = {**props_, **anchors.rings(props_, targets, world)}
-                inside[key] = props_inside(enclosing, np.ascontiguousarray(Q), shapes)
-        return [
-            against_props(m, body, world, np.ascontiguousarray(P), props_, targets, enclosing, inside.get(key, ()))
-            for (key, (_, _, props_, targets), world), P in zip(frames, body.each(stack))
-        ]
-
-    blocks = parallel.tmap(measure, range(0, len(placed), pose.BLOCK))
-    found_in = dict(zip(unique, itertools.chain.from_iterable(blocks)))
+        unique.setdefault(key, (q, root, props_, targets))
+    found_in = {}
+    if unique:
+        q, root, *held = zip(*unique.values())
+        worlds = pose.world_matrices(sk, np.array(q), np.array(root))
+        found_in = dict(zip(unique, against_props(against, worlds, list(zip(*held)))))
 
     def posed(q, root):
         return body.posed(pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
@@ -378,8 +464,8 @@ def stance_detail(worst, judged, not_bearing=()):
 def check_stance(m, named, setups, poses, clips, values=None):
     not_bearing, each = [], {}
     found = stance(m, named, setups, poses, clips, not_bearing=not_bearing, per_example=each)
-    for example, (worst, judged) in each.items():
-        for measure, (value, _) in worst.items() if judged else ():
+    for example, (worst, feet) in each.items():
+        for measure, (value, _) in worst.items() if feet else ():
             keep_worst(values, example, measure, value)
     return stance_detail(*found, not_bearing)
 
@@ -486,90 +572,6 @@ def crossings(P0, P1, V, F):
     v = (q @ d) * inv
     t = np.einsum("ij,ij->i", e2, q) * inv
     return np.sort(t[ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t >= 0) & (t <= 1)])
-
-
-THROUGH_STEP = 0.002
-
-
-class Solid:
-    def __init__(self, V, F, order):
-        self.V, self.F, self.order = V, F, order
-        self.box = tuple(np.array([side(V[:, axis]) for axis in range(3)]) for side in (np.min, np.max))
-
-    def near(self, low, high, faces=None):
-        for axis in np.argsort(np.subtract(high, low), kind="stable"):
-            at, F = self.V[:, axis], self.F if faces is None else self.F[faces]
-            a, b, c = at[F[:, 0]], at[F[:, 1]], at[F[:, 2]]
-            met = np.flatnonzero((np.maximum(np.maximum(a, b), c) >= low[axis])
-                                 & (np.minimum(np.minimum(a, b), c) <= high[axis]))  # fmt: skip
-            faces = met if faces is None else faces[met]
-        return faces
-
-    def inside(self, p, faces=None):
-        if np.any(p < self.box[0]) or np.any(p > self.box[1]):
-            return False
-        top = p + [0.0, self.box[1][1] - p[1] + 1.0, 0.0]
-        return len(crossings(p + NUDGE, top + NUDGE, self.V, self.F[self.near(p, top, faces)])) % 2 == 1
-
-    def depth(self, X):
-        nearest = native.nearest(self.V, self.order, X, np.inf)
-        reach = np.linalg.norm(X - self.V[nearest], axis=1)
-        F = self.F[self.near(X.min(axis=0) - reach.max(), X.max(axis=0) + reach.max())]
-        A, B, C = (self.V[F[:, k]] for k in range(3))
-        chunk = max(1, 100_000 // len(F))
-        metres = np.concatenate([_to_triangles(X[i : i + chunk], A, B, C).min(axis=1) for i in range(0, len(X), chunk)])
-        return metres, nearest
-
-
-def meets(low, high, box):
-    return bool(np.all(high >= box[0]) and np.all(low <= box[1]))
-
-
-def through(solid, cores):
-    cores = [(points, radius) for points, radius in cores if meets(points.min(axis=0), points.max(axis=0), solid.box)]
-    if not cores:
-        return []
-    low = np.min([points.min(axis=0) for points, _ in cores], axis=0) - 1e-6
-    high = np.max([points.max(axis=0) for points, _ in cores], axis=0) + 1e-6
-    column = solid.near(low, [high[0], solid.box[1][1] + 1.0, high[2]])
-    found = []
-    for points, radius in cores:
-        inside = solid.inside(points[0], column)
-        for a, b in zip(points, points[1:]):
-            near = solid.F[solid.near(np.minimum(a, b) - 1e-6, np.maximum(a, b) + 1e-6, column)]
-            t = crossings(a + NUDGE, b + NUDGE, solid.V, near)
-            cuts = np.concatenate([[0.0], t, [1.0]])
-            for k in range(len(t) + 1):
-                if (k % 2 == 0) != inside:
-                    continue
-                n = max(2, int(np.ceil((cuts[k + 1] - cuts[k]) * np.linalg.norm(b - a) / THROUGH_STEP)) + 1)
-                s = np.linspace(cuts[k], cuts[k + 1], n)
-                metres, nearest = solid.depth(a + np.outer(s, b - a))
-                deepest = int(np.argmax(metres))
-                closer = np.linspace(s[max(deepest - 1, 0)], s[min(deepest + 1, n - 1)], 21)
-                more, also = solid.depth(a + np.outer(closer, b - a))
-                found.extend(zip(radius + np.append(metres, more), np.append(nearest, also)))
-            inside ^= len(t) % 2 == 1
-    return found
-
-
-def _to_segments(X, A, B):
-    d = B - A
-    t = np.clip(np.einsum("kmi,mi->km", X[:, None] - A, d) / np.maximum(np.einsum("mi,mi->m", d, d), 1e-30), 0, 1)
-    return np.linalg.norm(X[:, None] - (A + t[..., None] * d), axis=2)
-
-
-def _to_triangles(X, A, B, C):
-    e1, e2 = B - A, C - A
-    n = np.cross(e1, e2)
-    nn = np.einsum("mi,mi->m", n, n)
-    W = X[:, None] - A
-    v = np.einsum("kmi,mi->km", np.cross(W, e2), n) / np.maximum(nn, 1e-30)
-    w = np.einsum("kmi,mi->km", np.cross(e1, W), n) / np.maximum(nn, 1e-30)
-    over = (v >= 0) & (w >= 0) & (v + w <= 1) & (nn > 1e-30)
-    plane = np.abs(np.einsum("kmi,mi->km", W, n)) / np.sqrt(np.maximum(nn, 1e-30))
-    edges = np.minimum(np.minimum(_to_segments(X, A, B), _to_segments(X, B, C)), _to_segments(X, C, A))
-    return np.where(over, plane, edges)
 
 
 def band_inside(band, V, F, tree):

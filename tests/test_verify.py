@@ -10,6 +10,7 @@ from pipeline import (
     check_run,
     export_glb,
     fixtures,
+    judged,
     kept,
     meshops,
     model,
@@ -25,7 +26,7 @@ from pipeline import (
 from pipeline.anchors import Anchor
 from pipeline.checks import body, files, holds, lengths
 from pipeline.props import Prop
-from tests.shapes import INFO, box, chain_skeleton, tiny_model
+from tests.shapes import INFO, _muscles, box, chain_skeleton, tiny_model
 
 
 def test_highlight_fraction_counts_red_also_under_the_xray_veil():
@@ -441,11 +442,9 @@ BAR = Prop("bar", "cylinder", (0.0, 2.0, 0.0), axis="x", radius=0.05, length=1.0
 
 def against(root, setup, held, solid=False):
     m = tiny_model()
-    body, world = pose.Surface(m), pose.world_matrices(m.skeleton, REST, root)
-    P = body.posed(pose.skin_matrices(m.skeleton, world))
-    setup = {p.id: p for p in setup}
-    closed = (body, holds.props_inside(body, P, setup)) if solid else ()
-    return verify.against_props(m, body, world, P, setup, held, *closed)
+    closed, world = judged.Figure(pose.Surface(m)), pose.world_matrices(m.skeleton, REST, root)
+    given = holds.Against(m, closed=closed if solid else None), world[None], [({p.id: p for p in setup}, held)]
+    return verify.against_props(*given)[0]
 
 
 def test_the_surface_poses_every_vertex_as_linear_blend_skinning_does():
@@ -497,13 +496,14 @@ def test_a_body_inside_a_prop_or_the_floor_shows_as_sunk_and_as_pressed_where_it
 def test_a_point_anywhere_inside_a_prop_is_measured_as_deep_as_the_prop_says(prop):
     low, high = prop.bounds()
     P = np.random.default_rng(0).uniform(low - 0.1, high + 0.1, (2000, 3))
-    m = tiny_model()
-    surface, world = pose.Surface(m), pose.world_matrices(m.skeleton, REST)
-    depth = -prop.distance(P)
+    sk, one = chain_skeleton(), np.zeros((3, 3))
+    m = _muscles(sk, one, np.array([[0, 1, 2]]), one, np.zeros(3, int))
+    depth, worlds = -prop.distance(P), pose.world_matrices(sk, np.tile(REST, (len(P), 1, 1)), P)
     assert (depth > 0).sum() > 20
-    for point, deep in zip(P[depth > 0], depth[depth > 0]):
-        worst, _ = verify.against_props(m, surface, world, point[None], {prop.id: prop}, [])
-        assert worst["sunk"] == (deep, f"into {prop.id}")
+    found = verify.against_props(holds.Against(m), worlds, [({prop.id: prop}, ())] * len(P))
+    for (worst, _), deep, under in zip(found, depth, -P[:, 1]):
+        assert worst["sunk"][0] == pytest.approx(max(deep, under, 0), abs=1e-12)
+        assert deep <= max(under, 0) or worst["sunk"][1] == f"into {prop.id}"
 
 
 def through(root, setup, held=()):

@@ -1,18 +1,23 @@
 mod between;
+mod cored;
 mod crossings;
 mod folds;
 mod handed;
 mod lain;
 mod lanes;
 mod limbed;
+mod pressed;
 mod seen;
+mod shapes;
 mod surface;
 mod view;
 
+use cored::{Core, Deep, Solid};
 use folds::Folds;
 use handed::{Filled, Given};
 use lain::{Laid, Sheets};
 use limbed::{Field, Limbs};
+use pressed::{Asked, Found, Near, Region, of};
 use seen::Eye;
 use surface::{Posed, Rest, Surface};
 
@@ -204,4 +209,72 @@ pub extern "C" fn lying(
     let (mut space, rows) = (sheets.space(&figure.surface), out.chunks_exact_mut(2 * many.max(1)));
     let mut rows: Vec<(&mut [f64], &[f64])> = rows.zip(off.chunks_exact(many.max(1))).collect();
     each(figure, &matrices, &mut rows, |posed, (out, off)| sheets.judge(posed, &mut space, off, out));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn region(figure: &Figure, own: Given<bool>) -> Box<Region> {
+    Box::new(Region::new(&figure.surface, &own))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn unheld(region: Box<Region>) {
+    drop(region);
+}
+
+fn held<'a>(regions: &'a Given<usize>) -> Vec<&'a Region> {
+    regions.iter().map(|at| unsafe { &*(*at as *const Region) }).collect()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pressed(
+    figure: &Figure,
+    regions: Given<usize>,
+    table: Given<[f64; 30]>,
+    shapes: Given<[usize; 2]>,
+    soft: Given<[usize; 2]>,
+    gaps: Given<[usize; 2]>,
+    rests: Given<[usize; 2]>,
+    ways: Given<[f64; 3]>,
+    matrices: Given<[[f64; 4]; 4]>,
+    joints: usize,
+    mut deep: Filled<[f64; 2]>,
+    mut away: Filled<f64>,
+    mut low: Filled<[f64; 3]>,
+) {
+    let (mut posed, mut near) = (Posed::new(&figure.surface), Near::new(&figure.surface));
+    let asked = Asked { table: &table, shapes: &shapes, soft: &soft, gaps: &gaps, rests: &rests, ways: &ways };
+    let mut found = Found { deep: &mut deep, away: &mut away, low: &mut low };
+    let (mut at, regions) = ([0; 4], held(&regions));
+    for (frame, matrices) in matrices.chunks_exact(joints).enumerate() {
+        posed.turn(matrices);
+        asked.frame(frame, &mut at, &mut posed, &mut near, &regions, &mut found);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cored(
+    closed: &Figure,
+    regions: Given<usize>,
+    points: Given<[f64; 3]>,
+    lines: Given<[usize; 3]>,
+    radius: Given<f64>,
+    cores: Given<[usize; 2]>,
+    soft: Given<[usize; 2]>,
+    matrices: Given<[[f64; 4]; 4]>,
+    joints: usize,
+    mut deep: Filled<[f64; 4]>,
+) {
+    let (mut posed, mut solid) = (Posed::new(&closed.surface), Solid::new(&closed.surface));
+    let ([mut from, mut at], regions) = ([0; 2], held(&regions));
+    for (frame, matrices) in matrices.chunks_exact(joints).enumerate() {
+        posed.turn(matrices);
+        solid.turn(&posed);
+        for (n, set) in of(&cores, &mut from, frame) {
+            let own = lines.iter().zip(radius.iter()).filter(|(line, _)| line[0] == set);
+            let own = own.map(|([_, first, end], radius)| Core { points: &points[*first..*end], radius: *radius });
+            let soft: Vec<&Region> = of(&soft, &mut at, n).map(|(_, region)| regions[region]).collect();
+            let [sunk, pressed]: [Deep; 2] = solid.deepest(&mut posed, &own.collect::<Vec<_>>(), &soft);
+            deep[n] = [sunk.metres, f64::from(sunk.point), pressed.metres, f64::from(pressed.point)];
+        }
+    }
 }

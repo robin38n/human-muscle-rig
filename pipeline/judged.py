@@ -114,3 +114,32 @@ class Sheets(_Held):
         out = np.empty((len(stack), 2 * len(self.names)))
         self._each("lying", stack, out, self.figure, self, by_frame=(_of(off, np.float64),))
         return out.reshape(-1, len(self.names), 2)
+
+
+class Region(_Held):
+    def __init__(self, figure, own):
+        super().__init__("region", "unheld", figure, own)
+
+
+def _regions(regions):
+    return np.array([region._as_parameter_ for region in regions], np.int64)
+
+
+def pressed(figure, regions, stack, table, shapes, soft, gaps, rests, ways):
+    asked = (_of(rows, np.int64).reshape(-1, 2) for rows in (shapes, soft, gaps, rests))
+    deep, away, low = np.empty((len(shapes), 2)), np.empty(len(gaps)), np.empty((len(rests), 3))
+    given = figure, _regions(regions), _of(table, np.float64), *asked, _of(ways, np.float64).reshape(-1, 3)
+    native.compiled("judged", "pressed")(*given, _of(stack, np.float64), stack.shape[1], deep, away, low)
+    return deep, away, low
+
+
+def cored(closed, regions, stack, sets, cores, soft):
+    lines = [(own, points, radius) for own, lines in enumerate(sets) for points, radius in lines]
+    ends = np.cumsum([0, *(len(points) for _, points, _ in lines)])
+    rows = np.array([(own, *at) for (own, _, _), at in zip(lines, zip(ends, ends[1:]))], np.int64).reshape(-1, 3)
+    points = np.concatenate([np.zeros((0, 3)), *(points for _, points, _ in lines)])
+    asked = (_of(rows, np.int64).reshape(-1, 2) for rows in (cores, soft))
+    given = closed, _regions(regions), points, rows, np.array([radius for *_, radius in lines], float), *asked
+    deep = np.empty((len(cores), 4))
+    native.compiled("judged", "cored")(*given, _of(stack, np.float64), stack.shape[1], deep)
+    return deep[:, ::2], deep[:, 1::2].astype(np.int64)

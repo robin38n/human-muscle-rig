@@ -40,6 +40,8 @@ support_of = _once(lambda m: balance.Support(m, surface_of(m)))
 paths_of = _once(stretch.model_paths)
 _limbs = trace.once(lambda full, lite: body.Limbs(full.it, lite.it, surface_of(full.it), figure_of(full.it)))
 
+_against = trace.once(lambda full, lite: holds.Against(full.it, figure_of(full.it), figure_of(lite.it)))
+
 
 def limbs_of(source):
     return _limbs(pose.Own(source.rigged), pose.Own(source.lite))
@@ -71,8 +73,8 @@ def limbs(source, values):
 
 
 def anchors_and_props(source, values):
-    body, enclosing = surface_of(source.full), surface_of(source.lite)
-    return holds.check_anchors(source.full, *source.held(), body=body, enclosing=enclosing, values=values)
+    against = _against(pose.Own(source.full), pose.Own(source.lite))
+    return holds.check_anchors(source.full, *source.held(), against=against, values=values)
 
 
 def grip(source, values):

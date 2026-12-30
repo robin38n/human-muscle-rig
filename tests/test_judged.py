@@ -3,8 +3,8 @@ import pytest
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from pipeline import judged, native, pose, rays, space, trace
-from pipeline.checks import body
+from pipeline import judged, native, pose, props, rays, shapes, space, trace
+from pipeline.checks import body, holds
 
 from .shapes import _muscles, chain_skeleton, sphere
 from .test_space import pickled
@@ -120,6 +120,110 @@ def test_limbs_lie_as_deep_in_the_trunk_as_the_nearest_of_all_its_points_says(ma
             assert depth == depths[own].max(initial=0) and (depth == 0 or own[k] and depths[k] > depth - 1e-8)
         deep += (depths > 0.01).sum()
     assert deep > 100
+
+
+BAR = props.Prop("bar", "cylinder", (0.0, 0.2, 0.0), axis="x", radius=0.02, length=0.5)
+HOOP = props.Prop("hoop", "ring", (0.0, 0.6, 0.0), strap=0.3, radius=0.1, tube=0.014)
+SHAPES = [
+    None,
+    BAR,
+    HOOP,
+    props.Prop("bent", "cylinder", (0.0, 0.3, 0.02), axis="z", radius=0.03, length=0.4, bend=0.1),
+    props.Prop("block", "box", (0.1, 0.1, 0.0), size=(0.2, 0.3, 0.1)),
+    HOOP.held(np.array([0.05, 0.3, 0.1]), np.array([0.1, 0.2, 1.0]), np.array([1.0, 0.1, 0.0]), 12.0),
+]
+
+
+@pytest.mark.parametrize("made, count, most", BODIES)
+def test_the_depth_in_a_prop_the_gap_to_it_and_the_lowest_point_are_those_of_all_points(made, count, most):
+    figure, rng = judged.Figure(pose.Surface(m := made())), np.random.default_rng(4)
+    V, stack = figure.surface.V, _postures(m.skeleton, count, most)
+    stack[:, :, 1, 3] -= np.quantile(V[:, 1], 0.4) - 0.1
+    middles = V[rng.integers(0, len(V), 3)]
+    masks = [np.linalg.norm(V - middle, axis=1) < reach for middle, reach in zip(middles, (0.05, 0.1, 0.2))]
+    regions = [judged.Region(figure, mask) for mask in masks]
+    each, n = np.arange(count), len(SHAPES)
+    shown = np.stack([np.repeat(each, n), np.tile(np.arange(n), count)], axis=1)
+    soft = np.array([(k, region) for k in range(count * n) for region in range(k % 3)])
+    gaps = np.stack([np.repeat(np.arange(count * n), 3), np.tile(np.arange(3), count * n)], axis=1)
+    rests, ways = np.stack([np.repeat(each, 3), np.tile(np.arange(3), count)], axis=1), rng.normal(size=(3 * count, 3))
+    table = np.array([shapes.numbers(shape) for shape in SHAPES])
+    deep, away, low = judged.pressed(figure, regions, stack, table, shown, soft, gaps, rests, ways)
+    away, low, ways = away.reshape(count, n, 3), low.reshape(count, 3, 3), ways.reshape(count, 3, 3)
+    for f, P in enumerate(figure.surface.each(stack)):
+        for k, shape in enumerate(SHAPES):
+            off = shapes.distances(shape, P)
+            own = np.any([np.zeros(len(P), bool), *masks[: (f * n + k) % 3]], axis=0)
+            by_hand = [-off[~own].min(initial=0), -off[own].min(initial=0)]
+            np.testing.assert_allclose(deep[f * n + k], by_hand, rtol=0, atol=1e-12)
+            np.testing.assert_allclose(away[f, k], [off[mask].min() for mask in masks], rtol=0, atol=1e-12)
+        for mask, way, found in zip(masks, ways[f], low[f]):
+            assert found @ way == pytest.approx((P[mask] @ way).min(), abs=1e-12)
+            assert np.abs(P[mask] - found).max(axis=1).min() < 1e-12
+    assert (deep > 0).any(axis=0).all()
+
+
+def _from_faces(x, A, B, C):
+    def from_edges(a, b):
+        way = b - a
+        share = np.clip(np.einsum("ij,ij->i", x - a, way) / np.maximum(np.einsum("ij,ij->i", way, way), 1e-30), 0, 1)
+        return np.linalg.norm(x - a - share[:, None] * way, axis=1)
+
+    normal = np.cross(B - A, C - A)
+    size = np.maximum(np.einsum("ij,ij->i", normal, normal), 1e-30)
+    v = np.einsum("ij,ij->i", np.cross(x - A, C - A), normal) / size
+    w = np.einsum("ij,ij->i", np.cross(B - A, x - A), normal) / size
+    over = (v >= 0) & (w >= 0) & (v + w <= 1)
+    plane = np.abs(np.einsum("ij,ij->i", x - A, normal)) / np.sqrt(size)
+    return np.where(over, plane, np.minimum(np.minimum(from_edges(A, B), from_edges(B, C)), from_edges(C, A))).min()
+
+
+def _cored(P, F, cores, own):
+    deepest = [(0.0, 0), (0.0, 0)]
+
+    def met(a, b):
+        return holds.crossings(a + holds.NUDGE, b + holds.NUDGE, P, F)
+
+    for points, radius in cores:
+        inside = len(met(points[0], points[0] + [0.0, 9.0, 0.0])) % 2 == 1
+        for a, b in zip(points, points[1:]):
+            cuts = [0.0, *met(a, b), 1.0]
+            for k, (low, high) in enumerate(zip(cuts, cuts[1:])):
+                if (k % 2 == 0) != inside:
+                    continue
+                many = max(2, int(np.ceil((high - low) * np.linalg.norm(b - a) / 0.002)) + 1)
+                shares = np.linspace(low, high, many)
+                offs = [_from_faces(a + share * (b - a), *P[F].transpose(1, 0, 2)) for share in shares]
+                at = int(np.argmax(offs))
+                shares = [*shares, *np.linspace(shares[max(at - 1, 0)], shares[min(at + 1, many - 1)], 21)]
+                for share in shares:
+                    x = a + share * (b - a)
+                    metres = radius + _from_faces(x, *P[F].transpose(1, 0, 2))
+                    point = int(np.argmin(np.linalg.norm(P - x, axis=1)))
+                    deepest[int(own[point])] = max(deepest[int(own[point])], (metres, -point))
+            inside ^= len(cuts) % 2 == 1
+    return deepest
+
+
+def test_the_core_of_a_prop_goes_as_deep_through_a_closed_body_as_a_search_through_all_its_faces_says():
+    skeleton = chain_skeleton(4, 0.15)
+    V, F = sphere(0.09, 14, 20)
+    V = np.concatenate([V * (1, 1.4, 0.8) + (0, 0.15 * j, 0.0) for j in range(4)])
+    F = np.concatenate([F + j * (len(V) // 4) for j in range(4)])[:, ::-1]
+    m = _muscles(skeleton, V, F, V, np.arange(len(V)) * 4 // len(V))
+    figure, stack, solid = judged.Figure(pose.Surface(m)), _postures(skeleton, 6, 40), SHAPES[1:]
+    own = V[:, 0] > 0.02
+    cores = np.stack([np.repeat(np.arange(6), len(solid)), np.tile(np.arange(len(solid)), 6)], axis=1)
+    soft = np.stack([np.arange(0, len(cores), 2), np.zeros(len(cores) // 2, int)], axis=1)
+    sets = [shape.cores() for shape in solid]
+    deep, points = judged.cored(figure, [judged.Region(figure, own)], stack, sets, cores, soft)
+    posed, faces = list(figure.surface.each(stack)), np.asarray(figure.surface.faces)
+    for n, (frame, shape) in enumerate(cores):
+        by_hand = _cored(posed[frame], faces, sets[shape], own if n % 2 == 0 else np.zeros(len(V), bool))
+        np.testing.assert_allclose(deep[n], [metres for metres, _ in by_hand], rtol=0, atol=1e-9)
+        for metres, point, (_, other) in zip(deep[n], points[n], by_hand):
+            assert metres == 0 or np.allclose(posed[frame][point], posed[frame][-other], atol=0.03)
+    assert (deep > 0).any(axis=0).all() and (deep == 0).any(axis=0).all()
 
 
 def _come_through(P, faces, below, step, through):

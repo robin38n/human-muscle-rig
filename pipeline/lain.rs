@@ -104,12 +104,10 @@ impl Sheets {
         let slot = |point: &usize| surface.slot[*point];
         let mut under: Vec<u32> = laid.under.iter().map(slot).collect();
         under.sort_unstable();
-        let mut point = vec![0; surface.slots()];
-        surface.slot.iter().enumerate().for_each(|(at, slot)| point[*slot as usize] = at);
         let held: Vec<&[u32]> = under.chunk_by(|a, b| surface.cluster_of(*a) == surface.cluster_of(*b)).collect();
         let mut order: Vec<u32> = (0..held.len() as u32).collect();
         let (mut leaves, mut slots) = (Vec::new(), Vec::new());
-        let middle = |n: u32| rest.points[point[held[n as usize][0] as usize]];
+        let middle = |n: u32| rest.points[surface.point[held[n as usize][0] as usize] as usize];
         split(&mut order, GROUP, f64::INFINITY, &middle, &mut |some| {
             for same in some.iter().map(|n| held[*n as usize]) {
                 let from = slots.len();
