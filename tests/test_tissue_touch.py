@@ -82,6 +82,9 @@ def test_the_compiled_contact_is_that_of_numpy(kind, project):
     assert np.allclose(touch.distances(kind, flat, pairs), touch.distance(kind, x), rtol=1e-9, atol=1e-12)
     expected = touch.barrier(kind, x, np.full(n, 1.5), np.ones(n), below, project)
     got = touch.pressed(kind, flat, pairs, np.full(n, 1.5), np.ones(n), below, project=project)
+    first = touch.pressed(kind, flat, pairs, np.full(n, 1.5), np.ones(n), below, stiffness=False)
+    for a, b in zip(first[:2], got[:2]):
+        assert a.tobytes() == b.tobytes()
     whole = touch.barrier(kind, x, np.full(n, 1.5), np.ones(n), np.full(n, 1e-30), project)
     for mine, theirs, untouched in zip(expected, got, whole):
         size, most = (np.abs(q).reshape(n, -1).max(1) for q in (mine, untouched))

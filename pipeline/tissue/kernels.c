@@ -820,6 +820,8 @@ static double spread(const double *u, const double *v, double *g, double *H)
     for (int i = 0; i < 3; i++) {
         g[i] = 2 * (vv * u[i] - uv * v[i]);
         g[3 + i] = 2 * (uu * v[i] - uv * u[i]);
+        if (!H)
+            continue;
         for (int j = 0; j < 3; j++) {
             H[6 * i + j] = 2 * (vv * (i == j) - v[i] * v[j]);
             H[6 * (3 + i) + 3 + j] = 2 * (uu * (i == j) - u[i] * u[j]);
@@ -834,11 +836,13 @@ static double spread(const double *u, const double *v, double *g, double *H)
 static double squared(int form, const double *u, const double *v, const double *w, double *g, double *H)
 {
     memset(g, 0, 9 * sizeof *g);
-    memset(H, 0, 81 * sizeof *H);
+    if (H)
+        memset(H, 0, 81 * sizeof *H);
     if (form == 0) {
         for (int i = 0; i < 3; i++) {
             g[6 + i] = 2 * w[i];
-            H[9 * (6 + i) + 6 + i] = 2;
+            if (H)
+                H[9 * (6 + i) + 6 + i] = 2;
         }
         return dot(w, w);
     }
@@ -847,6 +851,8 @@ static double squared(int form, const double *u, const double *v, const double *
         for (int i = 0; i < 3; i++) {
             g[6 + i] = 2 * (w[i] - p * u[i]);
             g[i] = 2 * p * (p * u[i] - w[i]);
+            if (!H)
+                continue;
             for (int j = 0; j < 3; j++) {
                 H[9 * (6 + i) + 6 + j] = 2 * (i == j) - 2 / m * u[i] * u[j];
                 H[9 * (6 + i) + j] = -2 * (u[i] * (w[j] - 2 * p * u[j]) / m + p * (i == j));
@@ -862,10 +868,12 @@ static double squared(int form, const double *u, const double *v, const double *
     cross(v, w, ds);
     cross(w, u, ds + 3);
     memcpy(ds + 6, n, sizeof n);
-    double m = spread(u, v, by, twice), s = dot(w, n), p = s / m;
+    double m = spread(u, v, by, H ? twice : NULL), s = dot(w, n), p = s / m;
     memcpy(dm, by, sizeof by);
     for (int i = 0; i < 9; i++)
         g[i] = 2 * p * ds[i] - p * p * dm[i];
+    if (!H)
+        return s * p;
     for (int i = 0; i < 9; i++)
         for (int j = 0; j < 9; j++)
             H[9 * i + j] = 2 / m * (ds[i] * ds[j] - p * (ds[i] * dm[j] + dm[i] * ds[j]) + p * p * dm[i] * dm[j]) -
@@ -895,6 +903,8 @@ static void carry(const int (*own)[2], int count, const double *g, const double 
                 continue;
             for (int k = 0; k < 3; k++)
                 G[3 * (i - 1) + k] += si * g[3 * a + k];
+            if (!K)
+                continue;
             for (int b = 0; b < count; b++)
                 for (int q = 0; q < 2; q++) {
                     int j = own[b][q];
@@ -988,7 +998,7 @@ void press(int kind, const double *x, const int64_t *pairs, const double *reach,
         if (kind == 1) {
             way(at, EDGES[0], u);
             way(at, EDGES[1], v);
-            c = spread(u, v, by, twice);
+            c = spread(u, v, by, mode ? twice : NULL);
             if (c < parallel[p]) {
                 double q = c / parallel[p];
                 part = q * (2 - q);
@@ -1001,11 +1011,11 @@ void press(int kind, const double *x, const int64_t *pairs, const double *reach,
         way(at, own[0], u);
         way(at, own[1], v);
         way(at, own[2], w);
-        squared(FORM[kind][which], u, v, w, g, H);
-        carry(own, 3, g, H, 9, G, K);
+        squared(FORM[kind][which], u, v, w, g, mode ? H : NULL);
+        carry(own, 3, g, H, 9, G, mode ? K : NULL);
         double M[9] = {0}, T[81] = {0};
         if (part1 != 0 || part2 != 0)
-            carry(EDGES, 2, by, twice, 6, M, T);
+            carry(EDGES, 2, by, twice, 6, M, mode ? T : NULL);
         for (int i = 0; i < 9 && mode; i++)
             for (int j = 0; j < 9; j++)
                 K[9 * i + j] = part * (B2 * G[i] * G[j] + B1 * K[9 * i + j]) + part2 * B * M[i] * M[j] +
