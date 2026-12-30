@@ -33,12 +33,15 @@ def unique_rows(rows):
     return first[:many].copy(), inverse
 
 
-def one_a_cell(corners, steps, apart):
-    corners, steps = np.ascontiguousarray(corners, np.float64), _whole(steps)
-    most = int((steps * (steps + 1) // 2).sum())
-    points, face = np.empty((most, 3)), np.empty(most, np.int64)
-    many = _kernel("one_a_cell")(corners, steps, apart, points, face)
-    return points[:many].copy(), face[:many].copy()
+def one_a_cell(V, F, apart):
+    V, F = np.ascontiguousarray(V, np.float64), _whole(F)
+    room = 2 * len(F) + 1024
+    while True:
+        points, normals = np.empty((room, 3)), np.empty((room, 3))
+        many = _kernel("one_a_cell")(V, F, apart, points, normals)
+        if many <= room:
+            return points[:many].copy(), normals[:many].copy()
+        room = many
 
 
 def places(points):
