@@ -29,7 +29,7 @@ def test_the_factor_solves_what_a_dense_matrix_does(compiled, monkeypatch):
     if not compiled:
         monkeypatch.setattr(fronts, "_kernel", lambda name: None)
     elif fronts._kernel("factorize") is None:
-        pytest.skip("needs a C compiler")
+        pytest.skip("needs Rust")
     body, free, matrix, whole = _system((9, 4, 3))
     at = np.flatnonzero(np.repeat(free, 3))
     own = (matrix.order[:, None] * 3 + np.arange(3)).ravel()
@@ -85,7 +85,7 @@ def test_the_half_ways_add_up_and_lead_on_to_the_answer(compiled, monkeypatch):
 
 def test_the_factor_and_its_answers_are_the_same_to_the_last_digit_however_many_threads_there_are(monkeypatch):
     if fronts._kernel("factorize") is None:
-        pytest.skip("needs a C compiler")
+        pytest.skip("needs Rust")
     body, _, matrix, _ = _system((14, 11, 9))
     assert matrix.total > 10 * fronts.ALONE and len(matrix.branches) > 3 and matrix.trunk > 1
     b, found = np.random.default_rng(7).normal(size=(9, *body.X.shape)), []
@@ -99,7 +99,7 @@ def test_the_factor_and_its_answers_are_the_same_to_the_last_digit_however_many_
 
 def test_a_front_whose_children_all_end_in_it_is_worked_out_by_all_threads_as_by_one(monkeypatch):
     if fronts._kernel("factorize") is None:
-        pytest.skip("needs a C compiler")
+        pytest.skip("needs Rust")
     inner, middle, root = np.split(np.arange(510), [150, 210])
     sets = [np.concatenate([inner, middle])[None], np.concatenate([middle, root])[None]]
     for k in range(12):
@@ -122,7 +122,7 @@ def test_a_front_whose_children_all_end_in_it_is_worked_out_by_all_threads_as_by
 
 def test_what_no_factor_asks_for_any_more_is_given_back():
     if fronts._kernel("spared") is None:
-        pytest.skip("needs a C compiler")
+        pytest.skip("needs Rust")
     script = "from tests.test_tissue_fronts import _check_reuse; _check_reuse()"
     subprocess.run([sys.executable, "-c", script], env=os.environ | {"PIPELINE_JOBS": "1"}, check=True)
 
@@ -141,7 +141,7 @@ def _check_reuse():
 
 def test_a_factor_that_ends_in_the_trunk_leaves_no_block_behind():
     if (lent := fronts._kernel("lent")) is None:
-        pytest.skip("needs a C compiler")
+        pytest.skip("needs Rust")
     matrix = _system((14, 11, 9))[2]
     matrix.factorize()
     front = matrix.branch[-matrix.trunk]
@@ -225,7 +225,7 @@ def test_pairs_of_points_act_on_the_nodes_that_carry_them():
 @pytest.mark.parametrize("low", [False, True])
 def test_the_pattern_and_what_the_fronts_reach_are_the_same_compiled_and_by_hand(low, monkeypatch):
     if fronts._kernel("beside") is None:
-        pytest.skip("needs a C compiler")
+        pytest.skip("needs Rust")
     rng = np.random.default_rng(5)
     sets = [rng.integers(-1, 50, (30, 4)), rng.integers(-1, 50, (9, 7))]
     body, _, matrix, _ = _system((7, 4, 3))
@@ -243,7 +243,7 @@ def test_the_pattern_and_what_the_fronts_reach_are_the_same_compiled_and_by_hand
 
 def test_the_order_takes_every_node_once_and_little_work():
     if fronts._kernel("ordered") is None:
-        pytest.skip("needs a C compiler")
+        pytest.skip("needs Rust")
     for shape in ((24, 2, 2), (12, 9, 2), (7, 6, 6)):
         body, free, matrix, _ = _system(shape)
         assert np.array_equal(np.sort(np.concatenate(matrix.fronts)), np.arange(free.sum()))
@@ -254,7 +254,7 @@ def test_the_order_takes_every_node_once_and_little_work():
 
 def test_gathering_for_the_factor_keeps_the_inputs_and_the_order_of_every_force():
     if fronts._kernel("factorize") is None:
-        pytest.skip("needs a C compiler")
+        pytest.skip("needs Rust")
     body, _, matrix, _ = _system((4, 2, 2))
     matrix.factorize()
     b = np.random.default_rng(8).normal(size=(7, *body.X.shape)).astype(np.float32)
@@ -270,7 +270,7 @@ def test_adding_contacts_in_one_pass_keeps_each_pair_in_order(compiled, monkeypa
     if not compiled:
         monkeypatch.setattr(fronts, "_kernel", lambda name: None)
     elif fronts._kernel("gather") is None:
-        pytest.skip("needs a C compiler")
+        pytest.skip("needs Rust")
     rng = np.random.default_rng(42)
     nodes = rng.integers(10, size=(12, 4))
     nodes[-1] = -1
@@ -290,7 +290,7 @@ def test_adding_contacts_in_one_pass_keeps_each_pair_in_order(compiled, monkeypa
 
 def test_retry_starts_with_the_branch_that_failed_and_keeps_the_same_solution():
     if fronts._kernel("factorize") is None:
-        pytest.skip("needs a C compiler")
+        pytest.skip("needs Rust")
     body, _, matrix, _ = _system((12, 8, 6))
     b = np.random.default_rng(42).normal(size=body.X.shape)
     matrix.factorize()

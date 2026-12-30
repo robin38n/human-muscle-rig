@@ -9,7 +9,7 @@ from scipy import sparse
 from scipy.linalg import cython_blas, cython_lapack
 from scipy.sparse.linalg import splu
 
-from .. import native, parallel
+from .. import native
 
 TOGETHER = 2e5
 ALONE = 3e7
@@ -30,22 +30,7 @@ def _address(module, name):
 
 @functools.cache
 def _kernel(name):
-    whole, wholes, reals, pointer, number = native.WHOLE, native.WHOLES, native.REALS, ctypes.c_void_p, ctypes.c_int
-    stiffness = [number, pointer, pointer, native.REAL, pointer, pointer]
-    takes = {
-        "gather": [*stiffness, wholes, whole, wholes, wholes, reals, pointer, number],
-        "factorize": [number, whole, *8 * [wholes], reals, reals, wholes, wholes, whole, whole, *4 * [pointer]],
-        "substitute": [number, whole, *7 * [wholes], *4 * [whole], reals, reals, whole, number, *4 * [pointer]],
-        "beside": [whole, whole, wholes, wholes, ctypes.c_int, wholes, wholes, whole],
-        "reaches": [whole, *6 * [wholes], whole],
-        "ordered": [whole, wholes, wholes, native.REAL, wholes, wholes],
-        "lent": [],
-        "spared": [],
-    }[name]
-    found = native.compiled("tissue/kernels", name, *takes)
-    if found is not None:
-        found.restype = whole
-    return found
+    return native.compiled("fronts", name)
 
 
 @functools.cache
@@ -86,7 +71,7 @@ def beside(count, sets, low=False):
     first, begin, room = np.concatenate([[0], np.cumsum(wide)]).astype(np.int64), np.empty(count + 1, np.int64), 64
     while True:
         out = np.empty(room * count, np.int64)
-        found = kernel(count, len(wide), first, member, low, begin, out, len(out))
+        found = kernel(first, member, low, begin, out)
         if found < 0:
             raise MemoryError("no room for the pattern of the matrix")
         if found <= len(out):
@@ -98,7 +83,7 @@ def ordered(count, begin, beside):
     if (kernel := _kernel("ordered")) is None:
         return [np.arange(count)]
     order, first = np.empty(count, np.int64), np.empty(count + 1, np.int64)
-    found = kernel(count, begin, beside, TOGETHER, order, first)
+    found = kernel(begin, beside, TOGETHER, order, first)
     if found < 0:
         raise MemoryError("no room for the order of elimination")
     return np.split(order, first[1:found])
@@ -142,7 +127,7 @@ class Matrix:
             room, found = 4 * len(self.rows) + 1, -1
             while found == -1:
                 self.bound = np.zeros(room, np.int64)
-                found = kernel(count, self.first, self.start, self.rows, parent, self.reach, self.bound, room)
+                found = kernel(self.first, self.start, self.rows, parent, self.reach, self.bound)
                 room *= 2
             if found < 0:
                 raise MemoryError("no room for the fronts of the matrix")
@@ -214,18 +199,18 @@ class Matrix:
     def _gathered(self, K, exact, share, pairs, shares, at, count):
         if (kernel := _kernel("gather")) is None:
             return True
-        given = [
-            None if a is None else np.ascontiguousarray(a) for a in (K, exact if share != 1 else None, pairs, shares)
-        ]
-        K, exact, pairs, shares = (None if a is None else a.ctypes.data for a in given)
-        slots, reuse = None, False
+        K = np.ascontiguousarray(K)
+        exact = np.empty(0) if share == 1 else np.ascontiguousarray(exact)
+        reuse, cells = False, pairs is None
         if pairs is None:
             reuse = self._cell_slots is not None and np.array_equal(at, self._cell_slots[0])
             slots = self._cell_slots[1] if reuse else np.zeros((count, 8, 8), np.uint8)
-        saved = None if slots is None else slots.ctypes.data
-        args = K, exact, share, pairs, shares, at, count
-        self._found(kernel(parallel.cores(), *args, self.start, self.rows, self.values, saved, reuse))
-        if slots is not None and not reuse:
+            pairs, shares = np.empty((0, 4), np.int64), np.empty(0)
+        else:
+            slots = np.empty(0, np.uint8)
+            pairs, shares = np.ascontiguousarray(pairs), np.ascontiguousarray(shares)
+        self._found(kernel(K, exact, share, pairs, shares, at, self.start, self.rows, self.values, slots, reuse))
+        if cells and not reuse:
             self._cell_slots = at, slots
         return False
 
@@ -263,13 +248,11 @@ class Matrix:
         if self._lu is None:
             self._lu = np.empty(int(self.panel[-1]))
         blas = _address(cython_lapack, "dpotrf"), *(_address(cython_blas, name) for name in ("dtrsm", "dsyrk", "dgemm"))
-        threads = parallel.cores() if self.total > ALONE else 1
         branch, branches = self._retry or (self.branch, self.branches)
         self._retry = None
         with _undivided():
-            failed = kernel(threads, len(self.fronts), self.first, self.reach, self.bound, self.children, self.child,
-                            self.panel, self.start, self.rows, self.values, self._lu, branch, branches,
-                            len(self.branches) - 1, self.trunk, *blas)  # fmt: skip
+            failed = kernel(self.first, self.reach, self.bound, self.children, self.child, self.panel,
+                            self.start, self.rows, self.values, self._lu, branch, branches[-1], *blas)  # fmt: skip
         if failed < 0:
             raise MemoryError("no room for a front")
         if failed:
@@ -303,12 +286,10 @@ class Matrix:
         x = x.reshape(len(x), 3 * len(self.order))
         if len(x):
             blas = [_address(cython_blas, name) for name in ("dtrsm", "dgemm", "dtrsv", "dgemv")]
-            threads = parallel.cores() if self.total * len(x) > ALONE else 1
             with _undivided():
                 failed = _kernel("substitute")(
-                    threads, len(self.fronts), self.first, self.reach, self.bound, self.panel, self.branch,
-                    self.branches, self.compact, len(self.branches) - 1, self.trunk, self.widest, self.inside, self._lu,
-                    x, len(x), way, *blas)  # fmt: skip
+                    self.first, self.reach, self.bound, self.panel, self.branch, self.branches, self.compact,
+                    self.widest, self.inside, self._lu, x, len(x), way, *blas)  # fmt: skip
             if failed:
                 raise MemoryError("no room to solve")
         return x

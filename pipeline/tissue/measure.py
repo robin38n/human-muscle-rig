@@ -101,10 +101,7 @@ def between(on, found):
 
 @functools.cache
 def _rays():
-    points, ids, n = native.REALS, native.WHOLES, native.WHOLE
-    take = points, ids, ids, n, points
-    prepare = native.compiled("projection", "covered", *take)
-    reach = native.compiled("projection", "turns", *take, ids, n, points, n, points)
+    prepare, reach = (native.compiled("projection", name) for name in ("covered", "turns"))
     return (prepare, reach) if prepare is not None and reach is not None else None
 
 
@@ -144,7 +141,7 @@ def winding(points, V, F):
         full[: len(F)] = corners.reshape(-1, 9)
         T = np.ascontiguousarray(full.reshape(-1, 8, 9).transpose(0, 2, 1))
         points, some = np.ascontiguousarray(points, float), max(1, 500_000 // max(len(F), 1))
-        parallel.tmap(lambda s: kernel(points, T, len(T), s.start, s.stop, out), parallel.runs(len(points), some))
+        parallel.tmap(lambda s: kernel(points[s], T, out[s]), parallel.runs(len(points), some))
         return out
     for at in range(0, len(points), 256):
         a, b, c = np.moveaxis(corners[None] - points[at : at + 256, None, None], 2, 0)

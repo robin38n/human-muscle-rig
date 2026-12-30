@@ -1,4 +1,3 @@
-import ctypes
 import functools
 import itertools
 from dataclasses import dataclass
@@ -100,10 +99,7 @@ def volumes(cells, x):
 
 @functools.cache
 def _contained():
-    real, whole, size = native.REALS, native.WHOLES, native.WHOLE
-    return native.compiled(
-        "tissue/kernels", "contained", size, whole, whole, whole, real, real, size, real, real, ctypes.c_int
-    )
+    return native.compiled("volumes", "contained")
 
 
 @dataclass
@@ -183,10 +179,7 @@ def off(cells, J):
 
 @functools.cache
 def _straying():
-    real, whole = native.REALS, native.WHOLES
-    return native.compiled(
-        "tissue/kernels", "straying", real, whole, whole, *4 * [real], *3 * [native.REAL], native.WHOLE, real
-    )
+    return native.compiled("volumes", "straying")
 
 
 def straying(cells, x):
@@ -251,9 +244,7 @@ def reference(cells, x, project=True, lift=None):
 
 @functools.cache
 def _kernel():
-    real, whole, number = native.REALS, native.WHOLES, ctypes.c_int
-    given = [number, real, whole, whole, *11 * [real], *3 * [native.REAL], real, native.WHOLE, number]
-    return native.compiled("tissue/kernels", "cells", *given, *4 * [real])
+    return native.compiled("elastic", "cells")
 
 
 def evaluate(cells, x, stiffness=True, *, need_exact=True, pressure=None):
@@ -276,9 +267,17 @@ def evaluate(cells, x, stiffness=True, *, need_exact=True, pressure=None):
     mode = (3 if need_exact else 1) if stiffness else 0
     K = np.empty((c, 24, 24) if stiffness else (1, 1, 1))
     exact = np.empty_like(K) if need_exact else np.empty((1, 1, 1))
-    kernel(parallel.cores(), x, cells.corners, np.ascontiguousarray(KUHN, np.int64), cells.inverse, cells.volume,
-           cells.S, cells._root, cells.a, cells.k, cells.bulk, cells.loose, cells.firm, lift, cells.lifts, SPARE,
-           TOE, FLAT, np.array(law.TOES), c, mode, energy, force, K, exact)  # fmt: skip
+    tets = np.ascontiguousarray(KUHN, np.int64)
+
+    def evaluate_part(at):
+        kernel(x, cells.corners[at], tets, cells.inverse[at], cells.volume[at], cells.S[at], cells._root[at],
+               cells.a[at], cells.k[at], cells.bulk[at], cells.loose[at], cells.firm[at], lift[at], cells.lifts[at],
+               SPARE, TOE, FLAT, law.TOES, mode, energy[at], force[at], K[at], exact[at])  # fmt: skip
+
+    if parallel.cores() == 1 or c <= RUN:
+        evaluate_part(slice(None))
+    else:
+        parallel.tmap(evaluate_part, parallel.runs(c, RUN))
     if not np.isfinite(total := float(energy.sum())):
         return np.inf, None, None, None
     return total, cells._gather @ force.reshape(8 * c, 3), K if stiffness else None, exact if mode == 3 else None
@@ -295,12 +294,7 @@ def _polynomial(cells, x, move):
 
 @functools.cache
 def _keeps():
-    real, whole = native.REALS, native.WHOLES
-    found = native.compiled("tissue/kernels", "keeps", real, real, whole, whole, real, real, native.REAL, native.WHOLE,
-                            native.WHOLE)  # fmt: skip
-    if found is not None:
-        found.restype = native.REAL
-    return found
+    return native.compiled("volumes", "keeps")
 
 
 def safe_step(cells, x, move, rounds=60):

@@ -172,16 +172,7 @@ def _enclosed(P, F, middle=None):
 
 @functools.cache
 def _kernel(name):
-    real, whole = native.REALS, native.WHOLE
-    takes = {
-        "pushes": [real, real, real, whole, whole, native.REAL],
-        "enclosed": [real, native.WHOLES, whole, real, real],
-        "pressure_turns": [real, native.WHOLES, whole, real, native.REAL, real],
-    }[name]
-    found = native.compiled("tissue/kernels", name, *takes)
-    if found is not None and name == "enclosed":
-        found.restype = native.REAL
-    return found
+    return native.compiled("volumes", name)
 
 
 def _pushed(A, b, rounds=200, tight=1e-9):

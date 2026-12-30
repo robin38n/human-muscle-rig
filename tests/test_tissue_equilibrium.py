@@ -249,7 +249,7 @@ def test_pressure_stiffness_of_separate_muscles_matches_the_individual_faces(mon
     turns = [(a, -2.37, None), (b[::3], 3.92, P[b[:, 0]].mean(0))]
     assert not equilibrium._pressure_turns(P, [])
     if equilibrium._kernel("pressure_turns") is None:
-        pytest.skip("needs a C compiler")
+        pytest.skip("needs Rust")
     ((faces, stiffness),) = equilibrium._pressure_turns(P, turns)
     monkeypatch.setattr(equilibrium, "_kernel", lambda name: None)
     separate = equilibrium._pressure_turns(P, turns)
@@ -259,7 +259,7 @@ def test_pressure_stiffness_of_separate_muscles_matches_the_individual_faces(mon
 
 def test_what_presses_and_what_a_body_encloses_are_those_of_numpy(pressed, monkeypatch):
     if touch._kernel("contacts") is None:
-        pytest.skip("needs a C compiler")
+        pytest.skip("needs Rust")
     system, x, P = _bent(pressed)
     compiled = system.state(x, P), system._pressed(P, True)
     real, system._last = touch._kernel, (None, None)

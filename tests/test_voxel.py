@@ -128,18 +128,20 @@ def test_connected_parts_have_the_numbers_that_scipy_gives_them(share):
         assert count == expected_count and np.array_equal(labels, expected)
 
 
-@pytest.mark.skipif(voxel.native.cast() is None, reason="needs a C compiler")
+@pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
 @pytest.mark.parametrize("shape", [(1, 1, 1), (17, 7, 65), (3, 81, 5), (76, 17, 64)])
 def test_squared_distances_match_in_every_cell_even_beyond_the_search_radius(monkeypatch, shape):
     monkeypatch.setattr(parallel, "jobs", lambda: 3)
     monkeypatch.setattr(voxel, "BLOCK", 3000)
-    expected = voxel._squares_numpy
-    monkeypatch.setattr(voxel, "_squares_numpy", lambda *_: pytest.fail("the compiled distance kernel was not used"))
+    expected = voxel._squares_of_numpy
+    monkeypatch.setattr(voxel, "_squares_of_numpy", lambda *_: pytest.fail("the compiled distance kernel was not used"))
     rng = np.random.default_rng(42)
     for share in (0, 0.003, 0.4, 1):
         solid = (rng.random(shape) < share)[:, :, ::-1]
         for reach in (0, 1, 2.5, 9, np.inf):
-            assert np.array_equal(voxel._squares(solid, reach), expected(solid, reach))
+            limit = np.ceil(reach)
+            reference = np.minimum(expected(solid, limit), (limit + 1) ** 2)
+            assert np.array_equal(voxel._squares(solid, reach), reference)
 
 
 @pytest.mark.parametrize("shape", [(0, 2, 2), (2, 0, 2), (2, 2, 0)])

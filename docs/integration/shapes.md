@@ -1,6 +1,6 @@
 # Shapes of the limbs
 
-For an app that poses the figure itself: where arms and legs bend, skin weights alone let a muscle lose its volume and pass through its neighbour. A few shapes beside them move the muscle's points in the rest pose, before the skinning, so that it comes out as the pipeline worked it out ([ADR 66](../adr/66-muscles-from-solved-volumes.md)).
+For an app that poses the figure itself: where arms and legs bend, skin weights alone let a muscle lose its volume and pass through its neighbour. A few shapes beside them move the muscle's points in the rest pose, before the skinning, so that it comes out as the pipeline worked it out ([ADR 67](../adr/67-muscles-from-solved-volumes.md)).
 
 **A clip from the files needs nothing:** it keys the shapes in step with the joints, as morph target weights in the GLB and as blend shape weights in the USDZ. An app that leaves them out shows the figure as the weights alone pose it.
 

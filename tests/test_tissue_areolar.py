@@ -94,7 +94,7 @@ def test_each_pull_glides_as_far_as_when_every_point_is_checked_on_every_stride(
 
 
 @pytest.mark.skipif(areolar._glide() is None, reason="needs the native triangle projection")
-def test_gliding_in_c_keeps_every_face_and_force_from_numpy(pair, monkeypatch):
+def test_gliding_in_rust_keeps_every_face_and_force_from_numpy(pair, monkeypatch):
     s, layer = pair
     P, _ = _off(s, (0.0, 0.0, -0.003))
     which, face, _ = layer.pulls

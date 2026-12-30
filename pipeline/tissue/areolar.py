@@ -1,4 +1,3 @@
-import ctypes
 from dataclasses import dataclass
 
 import numpy as np
@@ -17,22 +16,7 @@ RING, STRIDES = 28, 4
 
 
 def _pulls():
-    real = native.REALS
-    return native.compiled(
-        "tissue/kernels",
-        "pulls",
-        real,
-        native.WHOLES,
-        real,
-        real,
-        real,
-        native.REAL,
-        native.WHOLE,
-        ctypes.c_int,
-        real,
-        real,
-        real,
-    )
+    return native.compiled("gaps", "pulls")
 
 
 def _distance(X, faces):
@@ -42,7 +26,8 @@ def _distance(X, faces):
     pairs = np.zeros((len(x), 4), np.int64)
     pairs[:, 0] = np.arange(len(x))
     d = np.empty(len(x))
-    kernel(x, pairs, np.ascontiguousarray(faces, float), d, d, COMES, len(x), -1, d, d, d)
+    nothing = np.empty(0)
+    kernel(x, pairs, np.ascontiguousarray(faces, float), nothing, nothing, COMES, -1, d, np.empty(0), np.empty(0))
     return d
 
 
@@ -51,42 +36,15 @@ def _glide():
 
 
 def _corner():
-    if native.projector() is None:
-        return None
-    ids, count = native.WHOLES, native.WHOLE
-    return native.compiled(
-        "projection", "glide", native.REALS, ids, ids, ids, count, count, count, ids, ids, native.REALS
-    )
+    return native.compiled("projection", "glide") if native.projector() is not None else None
 
 
 def _split():
-    if native.projector() is None:
-        return None
-    ids, points = native.WHOLES, native.REALS
-    return native.compiled("projection", "between", points, *([ids] * 5), native.WHOLE, points)
+    return native.compiled("projection", "between") if native.projector() is not None else None
 
 
 def _facing():
-    if native.projector() is None:
-        return None
-    ids, count, real, points = native.WHOLES, native.WHOLE, native.REAL, native.REALS
-    return native.compiled(
-        "projection",
-        "facing",
-        points,
-        ids,
-        ids,
-        count,
-        points,
-        points,
-        points,
-        ids,
-        count,
-        real,
-        points,
-        points,
-        ids,
-    )
+    return native.compiled("projection", "facing") if native.projector() is not None else None
 
 
 def _nearest(P, faces, its, X, out, some, far, cosine, face, limit=FAR):
@@ -174,7 +132,6 @@ class Pull:
                 np.ascontiguousarray(self.size, float),
                 np.ascontiguousarray(self.least, float),
                 COMES,
-                m,
                 int(stiffness),
                 e,
                 g,

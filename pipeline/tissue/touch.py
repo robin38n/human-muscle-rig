@@ -1,4 +1,3 @@
-import ctypes
 import functools
 from dataclasses import dataclass
 
@@ -216,39 +215,9 @@ def advance(kind, x, move, apart, slack=SLACK, rounds=10_000):
 
 @functools.cache
 def _kernel(name):
-    real, wholes, whole = native.REALS, native.WHOLES, native.WHOLE
-    number = ctypes.c_int
-    boxes = [real, real, wholes, number]
-    takes = {
-        "distances": [number, real, wholes, whole, whole, real],
-        "possible": [number, real, wholes, whole, real, native.REAL, wholes],
-        "press": [number, real, wholes, real, real, real, whole, whole, number, real, real, real],
-        "advance": [number, real, real, wholes, real, native.REAL, whole, whole, real],
-        "contacts": [
-            number,
-            real,
-            wholes,
-            whole,
-            wholes,
-            wholes,
-            whole,
-            *4 * [real],
-            *2 * [native.REAL],
-            number,
-            wholes,
-            *4 * [real],
-            whole,
-        ],
-        "overlaps": [number, *2 * [*boxes, whole], number, *3 * [wholes], number, whole, native.REAL, wholes, whole],
-        "boxes": [real, real, wholes, number, whole, real, real],
-        "beside_boxes": [real, real, whole, native.REAL, real, real, whole, wholes],
-        "leeway": [real, wholes, wholes, real, whole, whole, real],
-        "winding": [real, real, whole, whole, whole, real],
-    }[name]
-    found = native.compiled("tissue/kernels", name, *takes)
-    if found is not None and name in ("contacts", "overlaps", "beside_boxes", "possible"):
-        found.restype = whole
-    return found
+    if name in ("overlaps", "boxes", "beside_boxes"):
+        return native.compiled("bounds", name)
+    return native.compiled("gaps", name)
 
 
 @dataclass
@@ -340,11 +309,11 @@ def _overlapping(lowA, highA, A, lowB, highB, B, same, on):
     if on.tied.shape[1] != TIES:
         raise ValueError(f"surfaces with {on.tied.shape[1]} ties a point where the kernels read {TIES}: made before")
     A, wide = np.ascontiguousarray(A, np.int64), 1.5 * float(np.median((highB - lowB).max(1))) if len(B) else 1.0
-    room, count = 8 * len(A) + 4096, len(on.tied)
+    room = 8 * len(A) + 4096
     while True:
         out = np.empty((room, 2), np.int64)
-        found = kernel(parallel.cores(), lowA, highA, A, A.shape[1], len(A), lowB, highB, B, B.shape[1], len(B),
-                       int(same), on.body, on.rigid, on.tied, TIES, count, max(wide, 1e-9), out, room)  # fmt: skip
+        found = kernel(lowA, highA, A, A.shape[1], lowB, highB, B, B.shape[1], same,
+                       on.body, on.rigid, on.tied, max(wide, 1e-9), out)  # fmt: skip
         if found < 0:
             raise MemoryError("no room for what lies near")
         if found <= room:
@@ -372,7 +341,7 @@ def _boxes(low, high, of):
     if (kernel := _kernel("boxes")) is None:
         return low[of].min(1), high[of].max(1), of
     lowest, highest = np.empty((len(of), 3)), np.empty((len(of), 3))
-    kernel(low, high, of, of.shape[1], len(of), lowest, highest)
+    kernel(low, high, of, of.shape[1], lowest, highest)
     return lowest, highest, of
 
 
@@ -397,7 +366,7 @@ def around(low, high, lowest, highest, cell):
     if (kernel := _kernel("beside_boxes")) is None:
         return ((lowest <= high.max(0)) & (highest >= low.min(0))).all(1) if len(low) else np.zeros(len(lowest), bool)
     flag = np.zeros(len(lowest), np.int64)
-    if kernel(low, high, len(low), cell, lowest, highest, len(lowest), flag) < 0:
+    if kernel(low, high, cell, lowest, highest, flag) < 0:
         raise MemoryError("no room for the cells round some boxes")
     return flag > 0
 
@@ -419,7 +388,7 @@ def distances(kind, x, pairs):
     if (kernel := _kernel("distances")) is None:
         return distance(kind, x[pairs])
     out = np.empty(len(pairs))
-    parallel.tmap(lambda s: kernel(kind, x, pairs, s.start, s.stop, out), parallel.runs(len(pairs), RUN))
+    parallel.tmap(lambda s: kernel(kind, x, pairs[s], out[s]), parallel.runs(len(pairs), RUN))
     return out
 
 
@@ -432,7 +401,7 @@ def pressed(kind, x, pairs, reach, weight, parallel_below, stiffness=True, proje
     mode = (1 + project) if stiffness else 0
 
     def run(s):
-        kernel(kind, x, pairs, reach, weight, parallel_below, s.start, s.stop, mode, energy, force, K)
+        kernel(kind, x, pairs[s], reach[s], weight[s], parallel_below[s], mode, energy[s], force[s], K[s])
 
     parallel.tmap(run, parallel.runs(n, RUN))
     return energy, force.reshape(n, 4, 3), K
@@ -449,7 +418,7 @@ def _possible(on, x):
 
     def selected(kind, pairs):
         indices = np.empty(len(pairs), np.int64)
-        count = kernel(kind, x, pairs, len(pairs), on.reach, 2 * np.sqrt(3) * REUSE + 1e-12, indices)
+        count = kernel(kind, x, pairs, on.reach, 2 * np.sqrt(3) * REUSE + 1e-12, indices)
         return indices[:count].copy()
 
     first, second = selected(FACE, faces), selected(EDGE, edges)
@@ -466,8 +435,8 @@ def contacts(on, x, size, stiffness=True):
     while True:
         chosen, energy, force = np.empty(room, np.int64), np.empty(room), np.empty((room, 12))
         soft, exact = (np.empty((room if stiffness else 1, 12, 12)) for _ in range(2))
-        found = kernel(parallel.cores(), x, faces, len(faces), edges, of, len(edges), on.reach, on.area, on.edge_area,
-                       on.length, size, PARALLEL, int(stiffness), chosen, energy, force, soft, exact, room)  # fmt: skip
+        found = kernel(x, faces, edges, of, on.reach, on.area, on.edge_area, on.length, size, PARALLEL,
+                       stiffness, chosen, energy, force, soft, exact)  # fmt: skip
         if found < 0:
             raise MemoryError("no room for what presses")
         if found <= room:
@@ -483,7 +452,7 @@ def ways(kind, x, move, pairs, apart, slack=SLACK, runs=None):
         return advance(kind, x[pairs], move[pairs], apart, slack)
     out = np.empty(len(pairs))
     spans = parallel.runs(len(pairs), RUN) if runs is None else runs
-    parallel.tmap(lambda s: kernel(kind, x, move, pairs, apart, slack, s.start, s.stop, out), spans)
+    parallel.tmap(lambda s: kernel(kind, x, move, pairs[s], apart[s], slack, out[s]), spans)
     return out
 
 
@@ -525,8 +494,7 @@ def _candidates(on, x, move, bow):
 def _leeway(on, move, pairs, bow):
     apart = np.zeros(len(pairs))
     if (kernel := _kernel("leeway")) is not None:
-        parallel.tmap(lambda s: kernel(move, pairs, on.rigid, bow, s.start, s.stop, apart),
-                      parallel.runs(len(pairs), RUN))  # fmt: skip
+        parallel.tmap(lambda s: kernel(move, pairs[s], on.rigid, bow, apart[s]), parallel.runs(len(pairs), RUN))
         return apart
     some = np.flatnonzero(on.rigid[pairs[:, [0, 2]]].any(1))
     way = move[pairs[some]]

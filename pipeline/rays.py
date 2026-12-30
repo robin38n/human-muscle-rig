@@ -205,7 +205,7 @@ def _looked(surface, faces, look, stack):
 def casting(surfaces, frames):
     from . import gpu, native
 
-    if gpu.card() or native.cast() or frames <= FEW or parallel.jobs() == 1:
+    if gpu.card() or native.compiled("rays", "cast") or frames <= FEW or parallel.jobs() == 1:
         yield lambda name, stack: _looked(*surfaces[name], stack)
         return
     with parallel.Pool(_pose_these, (surfaces,)) as pool:

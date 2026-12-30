@@ -3,7 +3,7 @@ import hashlib
 import math
 import os
 import platform
-import shutil
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -14,12 +14,14 @@ import numpy as np
 from . import parallel, rust, trace
 from .paths import CACHE
 
-COMPILERS = ("cc", "gcc", "clang")
-COMPILE = ("-O3", "-ffp-contract=off", "-fPIC", "-shared")
-_THREADS = (("-static", "-Wa,-muse-unaligned-vector-move"), ("-lpthread",)) if os.name == "nt" else (("-pthread",), ())
-MORE = {"tissue/kernels": [((*own, "-fno-math-errno", *_THREADS[0]), _THREADS[1]) for own in (("-march=native",), ())]}
-WHOLE, REAL = ctypes.c_int64, ctypes.c_double
-WHOLES, REALS = (np.ctypeslib.ndpointer(kind, flags="C_CONTIGUOUS") for kind in (np.int64, np.float64))
+HERE = Path(__file__).parent
+COMPILE = ("--edition=2024", "--crate-type=cdylib", "-Copt-level=3", "-Ccodegen-units=1", "-Cpanic=abort")
+if platform.machine() in ("x86_64", "AMD64"):
+    COMPILE += ("-Ctarget-cpu=x86-64-v3",)
+KINDS = {
+    "f64": np.float64, "f32": np.float32, "usize": np.int64, "i64": np.int64, "i32": np.int32,
+    "u32": np.uint32, "u16": np.uint16, "u8": np.uint8, "bool": np.bool_, "AtomicBool": np.bool_,
+}  # fmt: skip
 NONE = np.iinfo(np.int64).max
 
 
@@ -94,51 +96,57 @@ def made(name, home=HERE):
 
 
 @trace.once
-def compiled(name, function, *takes):
-    source = Path(__file__).parent / f"{name}.c"
-    compiler = next(filter(None, map(shutil.which, COMPILERS)), None)
-    if compiler is None:
+def _processor():
+    command = [RUSTC, "-Ctarget-cpu=native", "--print", "cfg"]
+    return subprocess.run(command, capture_output=True, text=True, check=True).stdout
+
+
+@trace.once
+def compiled(name, function=None):
+    if not RUSTC:
         return None
-    ways = MORE.get(name, [((), ())])
-    command = (Path(compiler).stem, *COMPILE)
-    if name in MORE:
-        command = (*command, ways, platform.processor())
-    made_from = hashlib.sha256(source.read_bytes() + repr((command, platform.platform())).encode()).hexdigest()
-    made = CACHE / f"{name.replace('/', '-')}-{made_from[:16]}.so"
-    try:
-        if not made.exists():
-            tmp = made.with_name(f".tmp.{os.getpid()}.{threading.get_ident()}.{made.name}")
-            made.parent.mkdir(exist_ok=True)
-            for before, after in ways:
-                command = [compiler, *COMPILE, *before, "-o", tmp, source, "-lm", *after]
-                done = subprocess.run(command, capture_output=True)
-                if not done.returncode:
-                    break
-            done.check_returncode()
-            try:
-                os.replace(tmp, made)
-            except OSError:
-                tmp.unlink(missing_ok=True)
-                if not made.exists():
-                    raise
-        found = getattr(ctypes.CDLL(str(made)), function)
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    found.argtypes, found.restype = takes, None
+    source, function = _source(name), function or name
+    options = COMPILE
+    if "mod wide;" in source:
+        options = *options, "-Ctarget-cpu=native"
+        source += _processor()
+    made_from = hashlib.sha256((source + repr((options, platform.platform()))).encode()).hexdigest()
+    made = CACHE / f"{name}-{made_from[:16]}.so"
+    if not made.exists():
+        made.parent.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=made.parent) as folder:
+            fresh = Path(folder, made.name)
+            subprocess.run([RUSTC, *options, "-o", fresh, Path(__file__).with_name(f"{name}.rs")], check=True)
+            os.replace(fresh, made)
+    found = getattr(ctypes.CDLL(str(made)), function)
+    asked, given = re.search(rf"C\" fn {function}(?:<'a>)?\((.*?)\)(?: -> (.*?))? {{\n", source, re.S).groups()
+    found.argtypes = [_taken(kind.strip()) for kind in re.findall(r": ([^,]+)", asked)]
+    found.restype = given and _taken(given)
     return found
 
 
 @trace.once
-def projector():
-    terms = np.array([[1e16, 1.0, -1e16]])
-    if np.einsum("ni,ni->n", terms, np.ones_like(terms))[0] != 1.0:
-        return None
-    return compiled("projection", "onto", REALS, REALS, REALS, REALS, WHOLES, WHOLE, WHOLE, REAL, REALS)
+def _fields(name, kind, home):
+    text = sources(name, home)[f"{name}.rs"]
+    fields = dict(re.findall(r"pub (\w+): (.+),", re.search(rf"pub struct {kind}<'a> {{\n(.*?)\n}}", text, re.S)[1]))
+    laid = [(field, Handed if _rows(rust) else _numbers(rust)) for field, rust in fields.items()]
+    return fields, type(kind, (ctypes.Structure,), {"_fields_": laid})
 
 
-def cast():
-    axes, met = [REALS] * 3, [WHOLES] * 2
-    return compiled("rays", "cast", *axes, WHOLES, WHOLE, WHOLE, WHOLE, WHOLE, ctypes.c_int, *met)
+def struct(name, kind, home=HERE, **given):
+    fields, made = _fields(name, kind, home)
+    if given.keys() != fields.keys():
+        raise TypeError(f"{kind} takes {', '.join(fields)}, not {', '.join(given)}")
+    out = made()
+    out.arrays = {}
+    for field, written in fields.items():
+        if rows := _rows(written):
+            out.arrays[field] = np.ascontiguousarray(given[field], rows[0]).reshape(-1, *rows[1])
+            setattr(out, field, handed(out.arrays[field], rows[1]))
+        else:
+            setattr(out, field, _numbers(written)(*np.ravel(given[field]).tolist()))
+    out._as_parameter_ = ctypes.byref(out)
+    return out
 
 
 def looks(V, F, directions, step):
@@ -177,3 +185,11 @@ def nearest(points, order, asked, reach, turn=None, start=None):
     found = np.full(len(asked), -1) if start is None else np.array(start, np.int64)
     compiled("nearest")(points, order, asked, np.arange(len(asked)) if turn is None else turn, reach, found)
     return found
+
+
+@trace.once
+def projector():
+    terms = np.array([[1e16, 1.0, -1e16]])
+    if np.einsum("ni,ni->n", terms, np.ones_like(terms))[0] != 1.0:
+        return None
+    return compiled("projection", "onto")

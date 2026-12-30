@@ -309,8 +309,31 @@ class Limbs:
             at, P = P[self.trunk], P[self.points]
         else:
             at, P = P[: len(self.trunk)], P[len(self.trunk) :]
-        out = np.zeros(len(P))
         nearest = native.nearest(at, self.order, P, self.reach, self.turn)
+        out, turned = self._sunk(at, P, nearest, matrices)
+        top = np.zeros(len(P), bool)
+        for own in self.parts.values():
+            top |= own & (out > 0) & (out >= out[own].max(initial=0.0) - TIE)
+        top &= turned
+        if top.any():
+            vertices = self.trunk[nearest[top]]
+            M, _ = self._moved(vertices, matrices)
+            if self.surface.shaped:
+                delta = P[top] - at[nearest[top]]
+                back = self.rest[nearest[top]] + np.linalg.solve(M[:, :3, :3], delta[..., None])[..., 0]
+            else:
+                _, posed = self._moved(self.points[top], matrices)
+                back = np.linalg.solve(M[:, :3, :3], (posed - M[:, :3, 3])[..., None])[..., 0]
+            out[top] = self._read(back)
+        return out
+
+    def _sunk(self, at, P, nearest, matrices):
+        out, turned = np.zeros(len(P)), np.zeros(len(P), bool)
+        if in_rust := native.compiled("limbs"):
+            carries, field, grid = self.carries, self.depth_field, self.grid
+            held = carries.indptr, carries.indices, carries.data, np.ascontiguousarray(matrices), P, nearest
+            in_rust(at, self.rest, *held, field, field.shape, grid.lo, self.corner, grid.h, TURNED, TIE, out, turned)
+            return out, turned
         close = np.flatnonzero(nearest >= 0)
         nearest = nearest[close]
         turn = (self.carries @ matrices[:, :3, :3].reshape(len(matrices), 9))[nearest].T.reshape(3, 3, -1)
@@ -319,24 +342,9 @@ class Limbs:
         distance = np.sqrt((off * off).sum(axis=0))
         across = _cross(y, z), _cross(z, x), _cross(x, y)
         back = np.stack([_dot(row, off) for row in across], axis=1) / _dot(x, across[0])[:, None]
-        turned = np.abs(np.linalg.norm(back, axis=1) - distance) < TURNED * distance + TIE
-        out[close] = depth = np.where(turned, self._read(self.surface.V[self.trunk[nearest]] + back), 0.0)
-        top = close == 0
-        for part in self.parts.values():
-            own = part[close]
-            top |= own & (depth > 0) & (depth >= depth[own].max(initial=0.0) - TIE)
-        top &= turned
-        if top.any():
-            vertices = self.trunk[nearest[top]]
-            M, _ = self._moved(vertices, matrices)
-            if self.surface.shaped:
-                delta = P[close[top]] - at[nearest[top]]
-                back = self.surface.V[vertices] + np.linalg.solve(M[:, :3, :3], delta[..., None])[..., 0]
-            else:
-                _, posed = self._moved(self.points[close[top]], matrices)
-                back = np.linalg.solve(M[:, :3, :3], (posed - M[:, :3, 3])[..., None])[..., 0]
-            out[close[top]] = self._read(back)
-        return out
+        turned[close] = np.abs(np.linalg.norm(back, axis=1) - distance) < TURNED * distance + TIE
+        out[close] = np.where(turned[close], self._read(self.rest[nearest] + back), 0.0)
+        return out, turned
 
     def depth(self, q):
         return self(pose.skin_matrices(self.skeleton, pose.world_matrices(self.skeleton, q[None])))[0]

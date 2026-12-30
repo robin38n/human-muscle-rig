@@ -4,7 +4,7 @@ import threading
 
 import numpy as np
 
-from . import fit, forms, motionfile, props
+from . import fit, forms, motionfile, native, props
 from .paths import BODIES
 
 FPS = 30
@@ -602,10 +602,8 @@ class Skinned:
         return next(self.each(matrices[None]))
 
     def each(self, stack):
-        from . import native
-
         blend, start = self.blend, 0
-        compiled = native.posed() if blend.indices.dtype == np.int32 and not self.shaped else None
+        compiled = native.compiled("posed") if blend.indices.dtype == np.int32 and not self.shaped else None
         while start < len(stack):
             count = min(BLOCK, len(stack) - start)
             if compiled and count < BLOCK:
@@ -614,7 +612,7 @@ class Skinned:
             matrices = block[:, :, :3].transpose(1, 3, 0, 2).reshape(-1, 3 * count)
             if compiled:
                 P = np.empty((count, len(self.V), 3))
-                compiled(len(self.V), count, blend.indptr, blend.indices, blend.data, matrices, P)
+                compiled(blend.indptr, blend.indices, blend.data, matrices.reshape(-1, 3), P)
                 yield from P
             else:
                 P = self._apply(blend @ matrices, block, matrices)

@@ -1,4 +1,3 @@
-import ctypes
 import functools
 import itertools
 from dataclasses import dataclass
@@ -28,12 +27,7 @@ def _neighbours():
 
 @functools.cache
 def _nearby():
-    member = np.ctypeslib.ndpointer(np.int32, flags="C_CONTIGUOUS")
-    points, count = native.WHOLES, native.WHOLE
-    kernel = native.compiled("tissue/kernels", "nearby", member, points, points, count, points, count, points)
-    if kernel is not None:
-        kernel.restype = ctypes.c_int
-    return kernel
+    return native.compiled("volumes", "nearby")
 
 
 @dataclass

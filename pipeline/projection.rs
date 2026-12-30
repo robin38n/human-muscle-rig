@@ -1,0 +1,420 @@
+mod handed;
+
+use handed::{Filled, Given, higher, lower};
+use std::array::from_fn;
+
+type Point = [f64; 3];
+type Triangle = [Point; 3];
+type Face = [usize; 3];
+type Bounds = [f64; 6];
+
+#[inline(always)]
+fn dot(a: Point, b: Point) -> f64 {
+    a[0] * b[0] + a[2] * b[2] + a[1] * b[1]
+}
+
+#[inline(always)]
+fn length([x, y, z]: Point) -> f64 {
+    (x * x + y * y + z * z).sqrt()
+}
+
+#[inline(always)]
+fn difference(a: Point, b: Point) -> Point {
+    from_fn(|k| a[k] - b[k])
+}
+
+#[inline(always)]
+fn project(p: Point, [a, b, c]: Triangle) -> Point {
+    let (u, v, w) = (difference(b, a), difference(c, a), difference(p, a));
+    let (uu, uv, vv, wu, wv) = (dot(u, u), dot(u, v), dot(v, v), dot(w, u), dot(w, v));
+    let wide = (uu * vv - uv * uv).max(1e-300);
+    let s = (vv * wu - uv * wv) / wide;
+    let t = (uu * wv - uv * wu) / wide;
+    if s >= 0.0 && t >= 0.0 && s + t <= 1.0 {
+        return from_fn(|k| a[k] + s * u[k] + t * v[k]);
+    }
+    let mut best = f64::INFINITY;
+    let mut result = a;
+    for (from, to) in [(a, b), (b, c), (a, c)] {
+        let edge = difference(to, from);
+        let h = (dot(difference(p, from), edge) / dot(edge, edge).max(1e-300)).clamp(0.0, 1.0);
+        let side = from_fn(|k| from[k] + h * edge[k]);
+        let way = difference(p, side);
+        let d = dot(way, way);
+        if d < best {
+            best = d;
+            result = side;
+        }
+    }
+    result
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn onto(
+    points: Given<[f64; 3]>,
+    triangles: Given<[[f64; 3]; 3]>,
+    normals: Given<[f64; 3]>,
+    face_normals: Given<[f64; 3]>,
+    which: Given<usize>,
+    count: usize,
+    around: usize,
+    aside: f64,
+    mut out: Filled<[f64; 3]>,
+) {
+    for i in 0..count {
+        let mut best = f64::INFINITY;
+        let p = points[i];
+        for &face in &which[i * around..][..around] {
+            let q = project(p, triangles[face]);
+            let penalty = (0.1 - dot(normals[i], face_normals[face])).max(0.0);
+            let d = length(difference(q, p)) + aside * penalty;
+            if d < best {
+                best = d;
+                out[i] = q;
+            }
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn glide(
+    p: Given<[f64; 3]>,
+    faces: Given<[usize; 3]>,
+    ring: Given<usize>,
+    points: Given<usize>,
+    count: usize,
+    width: usize,
+    strides: usize,
+    mut face: Filled<usize>,
+    mut other: Filled<i64>,
+    mut weight: Filled<f64>,
+) {
+    for i in 0..count {
+        let x = p[points[i]];
+        for step in 0..=strides {
+            let current = face[i];
+            let origin = faces[current];
+            let nearby = &ring[width * current..][..width];
+            let here = project(x, origin.map(|v| p[v]));
+            let dx = difference(here, x);
+            let distance = if step < strides && !nearby.contains(&current) { f64::INFINITY } else { length(dx) };
+            let d = dot(dx, dx);
+            let limit = (distance + 1e-9).max(d.sqrt() * (5.0 / 3.0));
+            let (low, high) = (x.map(|v| v - limit), x.map(|v| v + limit));
+            let (mut nearest, mut best) = (current, distance);
+            let (mut second, mut side) = (-1, 0.0);
+            for &k in nearby {
+                if k == current {
+                    continue;
+                }
+                let f = faces[k];
+                let [a, b, c] = f.map(|v| p[v]);
+                let mut far = false;
+                for m in 0..3 {
+                    far |= ((a[m] < low[m]) & (b[m] < low[m]) & (c[m] < low[m]))
+                        | ((a[m] > high[m]) & (b[m] > high[m]) & (c[m] > high[m]));
+                }
+                if far {
+                    continue;
+                }
+                let q = project(x, [a, b, c]);
+                let w = difference(q, x);
+                let r = length(w);
+                if r < best {
+                    best = r;
+                    nearest = k;
+                }
+                let diff = 4.0 * (dot(w, w) - d).abs();
+                let gap = difference(here, q);
+                let span = dot(gap, gap);
+                if span <= diff || span <= f64::EPSILON * d || 1.0 - diff / span <= side {
+                    continue;
+                }
+                if f.iter().filter(|v| origin.contains(v)).count() == 1 {
+                    second = k as i64;
+                    side = 1.0 - diff / span;
+                }
+            }
+            if step == strides || best >= distance - 1e-9 {
+                other[i] = second;
+                weight[i] = side;
+                break;
+            }
+            face[i] = nearest;
+        }
+    }
+}
+
+fn off(bounds: Bounds, point: Point) -> f64 {
+    let mut d = 0.0;
+    for k in 0..3 {
+        let far = higher(bounds[k] - point[k], point[k] - bounds[k + 3]);
+        if far > 0.0 {
+            d += far * far
+        }
+    }
+    d
+}
+
+fn boxes(p: &[Point], faces: &[Face], order: &[usize], tree: &mut [Bounds]) {
+    let n = order.len();
+    for (j, &f) in order.iter().enumerate() {
+        let [a, b, c] = faces[f].map(|v| p[v]);
+        for k in 0..3 {
+            tree[j + n][k] = lower(lower(a[k], b[k]), c[k]);
+            tree[j + n][3 + k] = higher(higher(a[k], b[k]), c[k]);
+        }
+    }
+    for j in (1..n).rev() {
+        let (a, b) = (tree[2 * j], tree[2 * j + 1]);
+        for k in 0..3 {
+            tree[j][k] = lower(a[k], b[k]);
+            tree[j][3 + k] = higher(a[3 + k], b[3 + k]);
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn covered(
+    p: Given<[f64; 3]>,
+    faces: Given<[usize; 3]>,
+    order: Given<usize>,
+    n: usize,
+    mut tree: Filled<[f64; 6]>,
+) {
+    boxes(&p, &faces, &order[..n], &mut tree);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn facing(
+    p: Given<[f64; 3]>,
+    faces: Given<[usize; 3]>,
+    order: Given<usize>,
+    n: usize,
+    mut tree: Filled<[f64; 6]>,
+    x: Given<[f64; 3]>,
+    normal: Given<[f64; 3]>,
+    test: Given<usize>,
+    count: usize,
+    reach: f64,
+    mut far: Filled<f64>,
+    mut cosine: Filled<f64>,
+    mut face: Filled<i64>,
+) {
+    if n == 0 {
+        return;
+    }
+    boxes(&p, &faces, &order[..n], &mut tree);
+    let span = tree[1].iter().map(|v| v.abs()).fold(1.0, f64::max);
+    let slack = 16.0 * f64::EPSILON * span;
+    let mut stack = [(1, 0.0); 64];
+    for &i in &test[..count] {
+        let point = x[i];
+        let mut d = reach;
+        let mut best = (d + slack) * (d + slack);
+        if off(tree[1], point) > best {
+            continue;
+        }
+        stack[0] = (1, 0.0);
+        let mut top = 1;
+        let mut which = -1;
+        let mut co = 0.0;
+        while top > 0 {
+            top -= 1;
+            let (here, until) = stack[top];
+            if until > best {
+                continue;
+            }
+            if here < n {
+                let (a, b) = (2 * here, 2 * here + 1);
+                let (da, db) = (off(tree[a], point), off(tree[b], point));
+                let (distant, close) = if da < db { ((b, db), (a, da)) } else { ((a, da), (b, db)) };
+                if distant.1 <= best {
+                    stack[top] = distant;
+                    top += 1;
+                }
+                if close.1 <= best {
+                    stack[top] = close;
+                    top += 1;
+                }
+                continue;
+            }
+            let f = order[here - n];
+            let w = difference(project(point, faces[f].map(|v| p[v])), point);
+            let dist = length(w);
+            if dist > d || (dist == d && f as i64 >= which) {
+                continue;
+            }
+            co = dot(w, normal[i]) / dist.max(1e-12);
+            d = dist;
+            which = f as i64;
+            best = (d + slack) * (d + slack);
+        }
+        if which >= 0 {
+            far[i] = d;
+            face[i] = which;
+            cosine[i] = co;
+        }
+    }
+}
+
+fn inward(x: Point, a: Point, b: Point, apex: Point) -> f64 {
+    let edge = difference(b, a);
+    let mut high = difference(apex, a);
+    let along = dot(edge, high) / dot(edge, edge).max(1e-100);
+    high = from_fn(|k| high[k] - along * edge[k]);
+    dot(difference(x, a), high) / length(high).max(1e-100)
+}
+
+struct Folds<'a> {
+    p: &'a [Point],
+    faces: &'a [Face],
+    next: &'a [[i64; 3]],
+    corners: &'a [Face],
+}
+
+impl Folds<'_> {
+    fn across(&self, x: Point, face: usize, share: &mut Point) -> i64 {
+        let v = self.faces[face].map(|i| self.p[i]);
+        let margin: Point = from_fn(|j| inward(x, v[(j + 1) % 3], v[(j + 2) % 3], v[j]));
+        let mut twin = -1;
+        let mut one = -1.0;
+        for (j, &other) in self.next[face].iter().enumerate() {
+            if other < 0 {
+                continue;
+            }
+            let (a, b) = ((j + 1) % 3, (j + 2) % 3);
+            let edge = difference(v[b], v[a]);
+            let mut r = difference(x, v[a]);
+            let along = dot(edge, r);
+            if !(along > 0.0 && along < dot(edge, edge)) {
+                continue;
+            }
+            let tip = self.p[self.corners[face][j]];
+            let across = inward(x, v[a], v[b], tip);
+            if margin[j] <= 0.0 {
+                if across <= 0.0 && twin < 0 {
+                    twin = other
+                }
+                continue;
+            }
+            if across <= 0.0 {
+                continue;
+            }
+            let far = inward(x, v[a], tip, v[b]).min(inward(x, v[b], tip, v[a]));
+            let mut value = across.min(far.min(margin[a].min(margin[b]))) / margin[j];
+            if one < 0.0 {
+                let step = difference(project(x, v), x);
+                one = dot(step, step);
+            }
+            let step = difference(project(x, self.faces[other as usize].map(|i| self.p[i])), x);
+            let two = dot(step, step);
+            let part = along / dot(edge, edge);
+            r = from_fn(|k| r[k] - part * edge[k]);
+            let distance = dot(r, r);
+            let gap = distance - one.max(two);
+            if gap > f64::EPSILON * distance {
+                value = value.max(1.0 - (one - two).abs() / gap);
+            }
+            share[j] = value.max(0.0);
+        }
+        if *share == [0.0; 3] { twin } else { -1 }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn between(
+    p: Given<[f64; 3]>,
+    faces: Given<[usize; 3]>,
+    next: Given<[i64; 3]>,
+    corners: Given<[usize; 3]>,
+    points: Given<usize>,
+    mut face: Filled<usize>,
+    n: usize,
+    mut share: Filled<[f64; 3]>,
+) {
+    let folds = Folds { p: &p, faces: &faces, next: &next, corners: &corners };
+    for i in 0..n {
+        let x = p[points[i]];
+        let other = folds.across(x, face[i], &mut share[i]);
+        if other >= 0 {
+            face[i] = other as usize;
+            folds.across(x, face[i], &mut share[i]);
+        }
+    }
+}
+
+fn turn(p: &[Point], faces: &[Face], order: &[usize], tree: &[Bounds], x: Point, eps: f64) -> f64 {
+    let mut sum = 0.0;
+    let mut stack = [1; 64];
+    let mut top = 1;
+    while top > 0 {
+        top -= 1;
+        let node = stack[top];
+        let [x0, y0, _, x1, y1, z1] = tree[node];
+        if x[0] < x0 - eps || x[0] > x1 + eps || x[1] < y0 - eps || x[1] > y1 + eps || x[2] > z1 + eps {
+            continue;
+        }
+        if node < order.len() {
+            stack[top] = 2 * node;
+            stack[top + 1] = 2 * node + 1;
+            top += 2;
+            continue;
+        }
+        let [a, b, c] = faces[order[node - order.len()]].map(|v| difference(p[v], x));
+        let (u, v, w) = (b[0] * c[1] - b[1] * c[0], c[0] * a[1] - c[1] * a[0], a[0] * b[1] - a[1] * b[0]);
+        let band = eps * ((x1 - x0) + (y1 - y0) + eps);
+        if (u < -band || v < -band || w < -band) && (u > band || v > band || w > band) {
+            continue;
+        }
+        if u.abs() <= band || v.abs() <= band || w.abs() <= band {
+            return f64::NAN;
+        }
+        let above = u * a[2] + v * b[2] + w * c[2];
+        if above.abs() <= eps * (u + v + w).abs() + band * (a[2].abs() + b[2].abs() + c[2].abs()) {
+            return f64::NAN;
+        }
+        if (above > 0.0) == (u > 0.0) {
+            sum += if u > 0.0 { 1.0 } else { -1.0 }
+        }
+    }
+    sum
+}
+
+fn back([x, y, z]: Point) -> f64 {
+    let r = x * x + y * y;
+    let norm = (r + z * z).sqrt();
+    if z > 0.0 { r / (norm + z) } else { norm - z }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn turns(
+    p: Given<[f64; 3]>,
+    faces: Given<[usize; 3]>,
+    order: Given<usize>,
+    n: usize,
+    tree: Given<[f64; 6]>,
+    edges: Given<[usize; 2]>,
+    count: usize,
+    points: Given<[f64; 3]>,
+    size: usize,
+    mut out: Filled<f64>,
+) {
+    let span = tree[1].iter().map(|v| v.abs()).fold(1.0, f64::max);
+    let eps = 64.0 * f64::EPSILON * span;
+    for (i, &x) in points[..size].iter().enumerate() {
+        let hits = turn(&p, &faces, &order[..n], &tree, x, eps);
+        let mut rim = 0.0;
+        for edge in &edges[..count] {
+            let [a, b] = edge.map(|j| difference(p[j], x));
+            let area = a[1] * b[0] - a[0] * b[1];
+            let base = back(a) * back(b) + a[0] * b[0] + a[1] * b[1];
+            if area.abs() <= eps * (a[0].abs() + a[1].abs() + b[0].abs() + b[1].abs()) && base <= 0.0 {
+                rim = f64::NAN;
+                break;
+            }
+            rim += area.atan2(base);
+        }
+        out[i] = hits + rim / std::f64::consts::TAU;
+    }
+}

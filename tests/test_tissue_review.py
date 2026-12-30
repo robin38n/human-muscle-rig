@@ -240,7 +240,7 @@ def test_a_barred_step_does_not_open_a_face_on_the_shorter_way(monkeypatch):
 
 def test_sparse_grid_is_coarsened_before_the_cell_count_overflows():
     if touch._kernel("overlaps") is None:
-        pytest.skip("needs a C compiler")
+        pytest.skip("needs Rust")
     width = 2.0**-22
     low = np.array([[0.0] * 3, [width * (1.5 * (2**21 - 1) - 1)] * 3])
     A, B = np.arange(4).reshape(2, 2), np.arange(4, 8).reshape(2, 2)
@@ -251,7 +251,7 @@ def test_sparse_grid_is_coarsened_before_the_cell_count_overflows():
 
 def test_overlaps_keeps_the_order_with_rigid_edges_first_and_empty_groups(monkeypatch):
     if touch._kernel("overlaps") is None:
-        pytest.skip("needs a C compiler")
+        pytest.skip("needs Rust")
     n = 780
     rng = np.random.default_rng(16)
     A = np.arange(2 * n).reshape(n, 2)

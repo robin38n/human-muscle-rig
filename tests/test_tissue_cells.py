@@ -1,5 +1,3 @@
-import shutil
-
 import numpy as np
 import pytest
 from scipy.sparse import coo_matrix
@@ -8,8 +6,8 @@ from scipy.sparse.linalg import splu
 from pipeline import native
 from pipeline.tissue import cells, law, region
 
-COMPILER = any(map(shutil.which, native.COMPILERS))
-needs_compiler = pytest.mark.skipif(not COMPILER, reason="needs a C compiler")
+COMPILER = native.RUSTC is not None
+needs_compiler = pytest.mark.skipif(not COMPILER, reason="needs Rust")
 
 
 def test_inner_volume_follows_the_filled_tetrahedra_with_and_without_native_code(monkeypatch):
@@ -208,7 +206,7 @@ def test_the_projected_stiffness_is_the_same_without_keeping_the_exact_one(compi
     if not compiled:
         monkeypatch.setattr(cells, "_kernel", lambda: None)
     elif cells._kernel() is None:
-        pytest.skip("needs a C compiler")
+        pytest.skip("needs Rust")
     body = block((3, 2, 2), move=0.15, firm=80)
     x = body.X @ np.diag([0.75, 1.1, 0.9])
     both = cells.evaluate(body, x)
@@ -306,7 +304,7 @@ def test_no_tetrahedron_turns_inside_out_on_the_way_a_step_allows():
 
 def test_the_compiled_step_that_keeps_the_volume_is_that_of_numpy(monkeypatch):
     if cells._keeps() is None:
-        pytest.skip("needs a C compiler")
+        pytest.skip("needs Rust")
     body = block((4, 3, 3), move=0.1)
     rng = np.random.default_rng(5)
     moves = [size * rng.normal(size=body.X.shape) for size in (0.01, 0.2, 0.6, 2.0)]

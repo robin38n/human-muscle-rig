@@ -6,7 +6,7 @@ import pytest
 from pipeline.tissue import touch
 from pipeline.tissue.touch import EDGE, FACE
 
-needs_compiler = pytest.mark.skipif(touch._kernel("press") is None, reason="needs a C compiler")
+needs_compiler = pytest.mark.skipif(touch._kernel("press") is None, reason="needs Rust")
 KINDS = pytest.mark.parametrize("kind", [FACE, EDGE])
 
 
@@ -297,7 +297,7 @@ def test_a_separating_plane_cannot_discard_a_pair_that_can_touch(kind):
     pairs = np.arange(len(flat), dtype=np.int64).reshape(-1, 4)
     reach = rng.uniform(0.0001, 0.0007, len(flat))
     indices = np.empty(len(pairs), np.int64)
-    count = touch._kernel("possible")(kind, flat, pairs, len(pairs), reach, 2 * np.sqrt(3) * touch.REUSE, indices)
+    count = touch._kernel("possible")(kind, flat, pairs, reach, 2 * np.sqrt(3) * touch.REUSE, indices)
     far = np.ones(len(pairs), bool)
     far[indices[:count]] = False
     assert far.any() and not far.all()

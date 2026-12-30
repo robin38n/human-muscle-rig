@@ -18,7 +18,7 @@ def _bar():
 
 def test_local_voxels_give_the_same_nearest_points_as_the_whole_grid_including_ties():
     if cage._nearby() is None:
-        pytest.skip("needs a C compiler")
+        pytest.skip("needs Rust")
     own, _, _ = _bar()
     rng = np.random.default_rng(42)
     for shape in ((17, 15, 11), (11, 1, 21)):
