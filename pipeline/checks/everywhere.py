@@ -1,15 +1,12 @@
 import numpy as np
-from scipy import sparse
-from scipy.spatial import cKDTree
 
 from .. import gpu, meshops, rays
 from .places import TABLE, Figure, _unit, limit_of, load, told
 
 AZIMUTHS = range(0, 360, 45)
 STEP = 0.004
-ROUND, REACH, FACING = 0.006, 2.5, 0.2
 SHORT = 0.002
-TURNED, DRAWN = (15, 25), (2, 3)
+TURNED, DRAWN = (20, 35), (2, 3)
 
 
 class Muscles:
@@ -27,34 +24,33 @@ class Muscles:
         _, first, G = np.unique(rows, axis=0, return_index=True, return_inverse=True)
         self.G, self.points = G.reshape(-1, 3), corners[first]
         self.of = self.of[self.own]
-        rest = figure.V[self.points]
-        self.long, self.around = self._long(rest), self._around(rest, rows[first, 3])
+        self.long, self.beside = self._long(figure.V[self.points]), meshops.adjacent(self.G)[1]
+        self.rim = np.minimum(self._turned_in(figure.V[self.points]), 0)
         self.views = [rays.looking({"azimuth": azimuth, "elevation": 0}) for azimuth in AZIMUTHS]
 
     def _long(self, X):
         a, b, c = (X[self.G[:, k]] for k in range(3))
         return np.maximum(np.stack([np.linalg.norm(d, axis=1) for d in (a - b, b - c, c - a)]), SHORT)
 
-    def _around(self, X, cell):
-        n, N = len(X), meshops.vertex_normals(X, self.G)
-        A = np.bincount(self.G.T.ravel(), np.tile(meshops.face_areas(X, self.G), 3), n)
-        i, j = cKDTree(X).query_pairs(ROUND * REACH, output_type="ndarray").T
-        near = (cell[i] == cell[j]) & (np.einsum("ij,ij->i", N[i], N[j]) > FACING)
-        i, j, k = i[near], j[near], np.arange(n)
-        w = np.exp(-(((X[i] - X[j]) / ROUND) ** 2).sum(axis=1) / 2)
-        shares = np.concatenate([w * A[j], w * A[i], A])
-        return sparse.csr_matrix((shares, (np.concatenate([i, j, k]), np.concatenate([j, i, k]))), shape=(n, n))
+    def _turned_in(self, X):
+        a, b, c = (X[self.G[:, k]] for k in range(3))
+        N, middle, (one, other) = _unit(np.cross(b - a, c - a)), (a + b + c) / 3, self.beside.T
+        turned = np.degrees(np.arccos(np.clip(np.einsum("ij,ij->i", N[one], N[other]), -1, 1)))
+        inwards = np.einsum("ij,ij->i", middle[other] - middle[one], N[one] - N[other]) > 0
+        return np.where(inwards, turned, -turned)
+
+    def _creased(self, X):
+        turned, share = self._turned_in(X), np.zeros(len(self.G))
+        folded = np.where(turned > 0, turned, self.rim - turned)
+        np.maximum.at(share, self.beside, np.interp(folded, TURNED, (0, 1))[:, None])
+        return share
 
     def measure(self, P):
         X, count = P[self.points], len(self.figure.F)
         looks = gpu.looks(P, self.figure.F, self.views, STEP)
         seen = sum(np.bincount(face[~behind], minlength=count) for face, behind in looks)[self.own] * STEP**2 * 1e4
-        N = meshops.vertex_normals(X, self.G)
-        turned = np.degrees(np.arccos(np.clip(np.einsum("ij,ij->i", N, _unit(self.around @ N)), -1, 1)))
-        shares = {
-            "creased": np.interp(turned, TURNED, (0, 1))[self.G].mean(axis=1),
-            "stretched": np.interp((self._long(X) / self.long).max(axis=0), DRAWN, (0, 1)),
-        }
+        drawn = np.interp((self._long(X) / self.long).max(axis=0), DRAWN, (0, 1))
+        shares = {"creased": self._creased(X), "stretched": drawn}
         return {kind: np.bincount(self.of, share * seen, len(self.names)) for kind, share in shares.items()}
 
 
