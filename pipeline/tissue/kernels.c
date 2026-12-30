@@ -745,7 +745,7 @@ static double clamped(double t)
     return t < 0 ? 0 : t > 1 ? 1 : t;
 }
 
-static double nearest_places(int kind, const double *x, int *which)
+static inline double nearest_with(int kind, const double *x, int *which, double (*product)(const double *, const double *))
 {
     double u[3], v[3], w[3];
     if (kind == 0) {
@@ -757,7 +757,8 @@ static double nearest_places(int kind, const double *x, int *which)
             to_b[i] = x[i] - x[6 + i];
             to_c[i] = x[i] - x[9 + i];
         }
-        double d1 = dot(u, w), d2 = dot(v, w), d3 = dot(u, to_b), d4 = dot(v, to_b), d5 = dot(u, to_c), d6 = dot(v, to_c);
+        double d1 = product(u, w), d2 = product(v, w), d3 = product(u, to_b),
+               d4 = product(v, to_b), d5 = product(u, to_c), d6 = product(v, to_c);
         double vc = d1 * d4 - d3 * d2, vb = d5 * d2 - d1 * d6, va = d3 * d6 - d5 * d4;
         if (d1 <= 0 && d2 <= 0)
             *which = 0;
@@ -779,7 +780,7 @@ static double nearest_places(int kind, const double *x, int *which)
             v[i] = x[9 + i] - x[6 + i];
             w[i] = x[i] - x[6 + i];
         }
-        double a = dot(u, u), e = dot(v, v), f = dot(v, w), c = dot(u, w), b = dot(u, v), across = a * e - b * b;
+        double a = product(u, u), e = product(v, v), f = product(v, w), c = product(u, w), b = product(u, v), across = a * e - b * b;
         double s = across > 1e-12 * a * e ? clamped((b * f - c * e) / across) : 0, t = (b * s + f) / e;
         if (t < 0) {
             t = 0;
@@ -801,17 +802,27 @@ static double nearest_places(int kind, const double *x, int *which)
     const int(*own)[2] = WAY[kind][*which];
     way(x, own[2], w);
     if (FORM[kind][*which] == 0)
-        return dot(w, w);
+        return product(w, w);
     way(x, own[0], u);
     if (FORM[kind][*which] == 1) {
         cross(u, w, v);
-        return dot(v, v) / dot(u, u);
+        return product(v, v) / product(u, u);
     }
     double b[3], n[3];
     way(x, own[1], b);
     cross(u, b, n);
-    double s = dot(w, n);
-    return s * s / dot(n, n);
+    double s = product(w, n);
+    return s * s / product(n, n);
+}
+
+static double nearest_places(int kind, const double *x, int *which)
+{
+    return nearest_with(kind, x, which, dot);
+}
+
+static double paired(const double *a, const double *b)
+{
+    return a[0] * b[0] + a[2] * b[2] + a[1] * b[1];
 }
 
 static double spread(const double *u, const double *v, double *g, double *H)
@@ -931,6 +942,59 @@ void distances(int kind, const double *x, const int64_t *pairs, int64_t from, in
         int which;
         four(x, pairs + 4 * p, at);
         out[p] = sqrt(nearest_places(kind, at, &which));
+    }
+}
+
+void pulls(const double *x, const int64_t *pairs, const double *faces, const double *size, const double *least,
+           double comes, int64_t count, int mode, double *value, double *force, double *stiffness)
+{
+    for (int64_t p = 0; p < count; p++) {
+        double at[12], u[3], v[3], w[3];
+        int which;
+        memcpy(at, x + 3 * pairs[4 * p], 3 * sizeof(double));
+        memcpy(at + 3, faces + 9 * p, 9 * sizeof(double));
+        const double d = sqrt(nearest_with(0, at, &which, paired));
+        if (mode < 0) {
+            value[p] = d;
+            continue;
+        }
+        const double off = d - least[p];
+        value[p] = 0;
+        if (off <= 0)
+            continue;
+        value[p] = size[p] * (off < comes ? off * off / (2 * comes) : off - comes / 2);
+        const int (*own)[2] = WAY[0][which];
+        const int form = FORM[0][which];
+        double flat[3] = {0}, trace = 0, scale = 0;
+        way(at, own[2], w);
+        if (form == 1) {
+            way(at, own[0], u);
+            double m = paired(u, u), along = paired(u, w) / m;
+            trace = 1;
+            scale = -1 / m;
+            for (int i = 0; i < 3; i++)
+                w[i] -= along * u[i], flat[i] = u[i];
+        } else if (form == 2) {
+            way(at, own[0], u);
+            way(at, own[1], v);
+            cross(u, v, flat);
+            double m = paired(flat, flat), along = paired(w, flat) / m;
+            scale = 1 / m;
+            for (int i = 0; i < 3; i++)
+                w[i] = along * flat[i];
+        } else {
+            trace = 1;
+        }
+        const double first = fmin(off / comes, 1.0), slope = size[p] * first / d;
+        for (int i = 0; i < 3; i++)
+            force[12 * p + i] = slope * w[i];
+        if (!mode)
+            continue;
+        double radial = (size[p] * ((off < comes) / comes) - slope) / (d * d);
+        double *H = stiffness + 144 * p;
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++)
+                H[12 * i + j] = radial * w[i] * w[j] + slope * (trace * (i == j) + scale * flat[i] * flat[j]);
     }
 }
 

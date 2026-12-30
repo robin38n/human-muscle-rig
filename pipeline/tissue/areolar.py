@@ -1,3 +1,4 @@
+import ctypes
 from dataclasses import dataclass
 
 import numpy as np
@@ -13,6 +14,36 @@ COMES = 0.001
 FAR = 0.012
 ASIDE = 0.3, 0.6
 RING, STRIDES = 28, 4
+
+
+def _pulls():
+    real = native.REALS
+    return native.compiled(
+        "tissue/kernels",
+        "pulls",
+        real,
+        native.WHOLES,
+        real,
+        real,
+        real,
+        native.REAL,
+        native.WHOLE,
+        ctypes.c_int,
+        real,
+        real,
+        real,
+    )
+
+
+def _distance(X, faces):
+    x = np.ascontiguousarray(X, float)
+    if (kernel := _pulls()) is None:
+        return touch.distance(touch.FACE, np.concatenate([x[:, None], faces], 1))
+    pairs = np.zeros((len(x), 4), np.int64)
+    pairs[:, 0] = np.arange(len(x))
+    d = np.empty(len(x))
+    kernel(x, pairs, np.ascontiguousarray(faces, float), d, d, COMES, len(x), -1, d, d, d)
+    return d
 
 
 def _glide():
@@ -93,11 +124,28 @@ class Pull:
     least: np.ndarray
 
     def pressed(self, P, stiffness=True):
-        x, m = np.concatenate([P[self.pairs[:, :1]], self.faces], axis=1), len(self.pairs)
+        m = len(self.pairs)
+        g, H = np.zeros((m, 4, 3)), np.zeros((m, 12, 12)) if stiffness else None
+        if (kernel := _pulls()) is not None:
+            e = np.empty(m)
+            kernel(
+                np.ascontiguousarray(P, float),
+                np.ascontiguousarray(self.pairs, np.int64),
+                np.ascontiguousarray(self.faces, float),
+                np.ascontiguousarray(self.size, float),
+                np.ascontiguousarray(self.least, float),
+                COMES,
+                m,
+                int(stiffness),
+                e,
+                g,
+                H if stiffness else np.empty(1),
+            )
+            return float(e.sum()), g, H
+        x = np.concatenate([P[self.pairs[:, :1]], self.faces], axis=1)
         d = touch.distance(touch.FACE, x) if m else np.zeros(0)
         off = np.maximum(d - self.least, 0.0)
         energy = float((self.size * np.where(off < COMES, off**2 / (2 * COMES), off - COMES / 2)).sum())
-        g, H = np.zeros((m, 4, 3)), np.zeros((m, 12, 12)) if stiffness else None
         if len(on := np.flatnonzero(off > 0)):
             x, d, size = x[on], d[on], self.size[on]
             first, second = np.minimum(off[on] / COMES, 1.0), (off[on] < COMES) / COMES
@@ -159,8 +207,7 @@ class Areolar:
         self.ring[row[some], place[some]] = beside.indices[some]
         self.points = np.flatnonzero(free & (on.body < muscles))
         which, face, force = self._before(V)
-        pairs = np.column_stack([self.points[which], on.faces[face]])
-        distances = touch.distance(touch.FACE, V[pairs]) if len(pairs) else np.zeros(0)
+        distances = _distance(V[self.points[which]], V[on.faces[face]])
         least = np.full(len(self.points), np.inf)
         np.minimum.at(least, which, distances)
         gap = np.zeros((len(self.points), int(on.body.max(initial=0)) + 1))
@@ -294,9 +341,8 @@ class Areolar:
         if (over := self._between(P, points, face)) is None:
             return Pull(own, triangles, force, least)
         i, extra, share, keep = over
-        other, x = P[faces[extra]], P[points[i], None]
-        a = touch.distance(touch.FACE, np.concatenate([x, triangles[i]], 1))
-        b = touch.distance(touch.FACE, np.concatenate([x, other], 1))
+        other, x = P[faces[extra]], P[points[i]]
+        a, b = _distance(x, triangles[i]), _distance(x, other)
         return Pull(
             np.concatenate([own, own[i]]),
             np.concatenate([triangles, other]),

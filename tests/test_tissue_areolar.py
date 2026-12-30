@@ -300,3 +300,42 @@ def test_the_crease_shares_match_across_both_projectors(pair, monkeypatch):
                 else:
                     for a, b in zip(slow, fast, strict=True):
                         assert np.array_equal(a, b)
+
+
+@pytest.mark.skipif(areolar._pulls() is None, reason="needs the native distance forces")
+def test_pulls_against_faces_edges_and_corners_agree_with_the_full_derivatives(monkeypatch):
+    rng = np.random.default_rng(2362)
+    real = areolar._pulls()
+    n = 4096
+    P = rng.normal(size=(n, 3)) * 0.002
+    triangle = rng.normal(size=(n, 3, 3)) * 0.003
+    pairs = np.repeat(np.arange(n, dtype=np.int64)[:, None], 4, axis=1)
+    sizes, least = rng.uniform(0, 0.02, n), rng.uniform(0, 0.004, n)
+    pull = areolar.Pull(pairs, triangle, sizes, least)
+    points = np.concatenate([P[:, None], triangle], axis=1)
+    assert np.unique(areolar.touch.case(areolar.touch.FACE, points)).size == 7
+    for use in (True, False):
+        monkeypatch.setattr(areolar, "_pulls", lambda: None)
+        d = areolar._distance(P, triangle)
+        e, g, H = pull.pressed(P, use)
+        monkeypatch.setattr(areolar, "_pulls", lambda: real)
+        assert np.allclose(areolar._distance(P, triangle), d, atol=1e-16, rtol=1e-12)
+        value, gradient, stiff = pull.pressed(np.asfortranarray(P), use)
+        assert value == pytest.approx(e, rel=1e-13)
+        assert np.allclose(gradient, g, atol=1e-14, rtol=1e-11)
+        if use:
+            assert np.allclose(stiff, H, atol=1e-10, rtol=1e-10)
+        else:
+            assert stiff is None
+
+
+def test_a_rest_gap_is_slack_for_either_implementation_of_the_pulls(monkeypatch):
+    rng = np.random.default_rng(9261)
+    P = rng.normal(size=(256, 3)) * 0.002
+    triangle = rng.normal(size=(256, 3, 3)) * 0.003
+    pairs = np.repeat(np.arange(len(P), dtype=np.int64)[:, None], 4, axis=1)
+    for kernel in (areolar._pulls(), None):
+        monkeypatch.setattr(areolar, "_pulls", lambda kernel=kernel: kernel)
+        pull = areolar.Pull(pairs, triangle, np.ones(len(P)), areolar._distance(P, triangle))
+        e, g, H = pull.pressed(P)
+        assert e == 0 and not g.any() and not H.any()
