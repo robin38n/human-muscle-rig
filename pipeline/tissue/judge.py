@@ -50,6 +50,21 @@ def restore(own, place, T, P):
     s._hold()
 
 
+def _balance(own, place, T, P):
+    restore(own, place, T, P)
+    s = own.system
+    state = s.state(place.x, s._looked(P), stiffness=False)
+    if state.gradient is None:
+        return {"residual": np.inf}
+    out = {"residual": s.residual(state)}
+    if not 0 <= out["residual"] <= equilibrium.FORCE and s.free.any():
+        length = np.linalg.norm(state.gradient, axis=1)
+        node = int(np.where(s.free, length, -1).argmax())
+        out["node"] = node
+        out["structures"] = [part.name for part, nodes in zip(s.softs, s.of_soft) if node in nodes]
+    return out
+
+
 def judge(own, place):
     r = place.report
     if not place.reached and r.at == 0 and not r.steps and r.why.startswith("no room"):
@@ -88,8 +103,10 @@ def judge(own, place):
         if not s.core[of].any():
             point, anchor = s.bonds[np.flatnonzero(of)[0], :2]
             slid[f"{every[s.on.body[point]]} on {every[s.on.body[anchor]]}"] = float(np.median(lies[of]))
+    balance = _balance(own, place, T, P) if place.stands and not crossed else None
     return {
         "angles": place.angles, "load": place.load, "reached": place.reached,
+        "restored": balance,
         "given": sum(not one.joint for one in place.given), "given in joints": sum(one.joint for one in place.given),
         "volume": float(kept[worst(kept)]), "volume of": names[worst(kept)],
         "inner volume": inner[worst(inner)], "inner volume of": names[worst(inner)],
@@ -120,6 +137,9 @@ def passes(row):
         fails.append("ends")
     if row["reached"] and not 0 <= row["residual"] <= equilibrium.FORCE:
         fails.append("residual")
+    if (balance := row.get("restored")) is not None:
+        if (value := balance["residual"]) is None or not 0 <= value <= equilibrium.FORCE:
+            fails.append("restored residual")
     if row["reached"] and not 0 <= row["move"] <= equilibrium.MOVE:
         fails.append("move")
     return fails
@@ -204,6 +224,12 @@ def _failure(row, fails):
     detail.extend(row["crossing"] + row["released"])
     if "ends" in fails and "slip" in row["where"]:
         detail.append(" - ".join(row["where"]["slip"]))
+    if "restored residual" in fails:
+        balance = row["restored"]
+        value = balance["residual"]
+        detail.append(f"after restoring forces {value:.3g}" if value is not None else "non-finite restored forces")
+        if "node" in balance:
+            detail.append(f"node {balance['node']} {', '.join(balance['structures'])}")
     detail.extend(
         [
             f"step {row['steps']} at {row['at']:.3f}",
@@ -218,7 +244,7 @@ def _failure(row, fails):
 def review(own, place, checked=None):
     if checked is None or not place.key:
         return judge(own, place)
-    key = kept.key(place.key, place.id, place.x, place.report, place.given)
+    key = kept.key(place.key, place.id, place.x, place.r, place.report, place.given)
     if key not in checked:
         checked[key] = judge(own, place)
     return checked[key]

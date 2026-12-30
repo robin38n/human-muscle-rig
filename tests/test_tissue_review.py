@@ -119,6 +119,9 @@ def test_a_settled_pose_still_needs_finite_errors_within_the_limits():
     for metric in ("volume", "inner volume", "element", "least J", "slip", "residual", "move"):
         for value in (np.nan, np.inf, -np.inf):
             assert judge.passes(row | {metric: value}), (metric, value)
+    assert not judge.passes(row | {"restored": {"residual": equilibrium.FORCE}})
+    for bad in (np.nan, np.inf, -np.inf, np.nextafter(equilibrium.FORCE, np.inf), None):
+        assert judge.passes(row | {"restored": {"residual": bad}}) == ["restored residual"]
 
 
 @pytest.mark.parametrize("x, joint", [(3.5, False), (1.8, True)])

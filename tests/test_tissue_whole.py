@@ -172,6 +172,24 @@ def test_the_fit_checks_even_a_converged_place_and_rechecks_when_it_changes(elbo
         fit.Told("elbow", half)
 
 
+def test_a_pose_must_balance_the_fibre_forces_in_the_saved_state(elbow, half, monkeypatch):
+    own = solve.build("elbow", log=lambda *_: None)
+    place, _ = solve.reach(own, ((20.0,), "reference"), solve.at_rest(own))
+    place.key = "same inputs"
+    monkeypatch.setattr(solve, "kept_places", lambda _: (own, {place.id: place}))
+    checked = {}
+    row = judge.review(own, place, checked)
+    assert not judge.passes(row)
+    assert row["restored"]["residual"] <= solve.equilibrium.FORCE
+    place.r = own.none()
+    other = judge.review(own, place, checked)
+    assert other["residual"] == row["residual"]
+    assert judge.passes(other) == ["restored residual"]
+    assert other["restored"]["structures"] == ["brachialis"]
+    with pytest.raises(ValueError, match=r"restored residual.*node [0-9]+ brachialis"):
+        fit.Told("elbow", half, checked)
+
+
 def test_a_fit_needs_the_same_skeleton_and_rest_surfaces_as_the_solve(elbow, half, monkeypatch):
     own = solve.build("elbow", log=lambda *_: None)
     monkeypatch.setattr(solve, "kept_places", lambda _: (own, {}))
