@@ -361,6 +361,30 @@ def test_either_face_of_the_same_nearest_edge_sees_the_fold(native, monkeypatch)
     assert layer._between(P, points, face) is None
 
 
+@pytest.mark.parametrize("native", [False, True])
+def test_the_two_sides_of_a_hollow_can_meet_at_just_one_vertex(native, monkeypatch):
+    if not native:
+        monkeypatch.setattr(areolar, "_corner", lambda: None)
+    P = np.array([[0, 0, 0], [8, 0, 0], [8, 0, 8], [0, 8, 8], [0, 8, 0], [3, 3, 1]]) * 0.001
+    F = np.array([[0, 1, 2], [0, 3, 4]], np.int64)
+    body = np.array([1, 1, 1, 1, 1, 0])
+    on = areolar.touch.Surfaces.of(P, F, np.zeros(len(P), int), body, np.full((len(P), 1), -1), np.full(len(P), GAP))
+    layer = areolar.Areolar(on, P, 1, [1], body == 0)
+    layer.points = np.array([5], np.int64)
+    layer.least, layer.gap = np.array([GAP]), np.zeros((1, 2))
+    layer.pulls = np.array([0]), np.array([0], np.int64), np.array([1.0])
+    for dx in (-1e-8, 0, 1e-8):
+        P[-1, 0] = 0.003 + dx
+        pull = layer.glide(P)
+        assert len(pull.size) == 2 and sum(pull.size) == pytest.approx(1.0)
+        np.testing.assert_allclose(pull.pressed(P, False)[1].sum((0, 1)), [0.5, 0.5, 0.0], atol=1e-5)
+    layer.on.bare = np.array([False, True])
+    assert np.array_equal(layer.glide(P).size, [1.0])
+    layer.on.bare = None
+    P[-1, 0] = 0.007
+    assert np.array_equal(layer.glide(P).size, [1.0])
+
+
 def test_points_beyond_either_side_of_a_fold_do_not_join_its_pulls():
     layer, P = crease()
     for x, y in ((-0.002, 0.002), (0.002, -0.002), (0.002, 0.011)):

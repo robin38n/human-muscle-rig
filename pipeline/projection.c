@@ -62,6 +62,46 @@ void onto(const double *points, const double *triangles, const double *normals, 
     }
 }
 
+void round_corner(const double *p, const int64_t *faces, const int64_t *ring, const int64_t *points,
+                  const int64_t *face, int64_t count, int64_t width, int64_t *other, double *weight) {
+    for (int64_t i = 0; i < count; i++) {
+        const double *x = p + 3 * points[i];
+        const int64_t *original = faces + 3 * face[i];
+        const int64_t *nearby = ring + width * face[i];
+        double here[3], dx[3];
+        project(x, p + 3 * original[0], p + 3 * original[1], p + 3 * original[2], here);
+        difference(here, x, dx);
+        double d = dot(dx, dx), limit = sqrt(d) * (5.0 / 3.0);
+        for (int64_t j = 0; j < width; j++) {
+            const int64_t k = nearby[j];
+            if (k == face[i]) continue;
+            const int64_t *f = faces + 3 * k;
+            const double *a = p + 3 * f[0], *b = p + 3 * f[1], *c = p + 3 * f[2];
+            int far = 0;
+            for (int m = 0; m < 3; m++) {
+                double low = x[m] - limit, high = x[m] + limit;
+                far |= ((a[m] < low) & (b[m] < low) & (c[m] < low)) |
+                       ((a[m] > high) & (b[m] > high) & (c[m] > high));
+            }
+            if (far) continue;
+            int common = 0;
+            for (int m = 0; m < 3; m++)
+                common += (f[m] == original[0]) | (f[m] == original[1]) | (f[m] == original[2]);
+            if (common != 1) continue;
+            double q[3], w[3], gap[3];
+            project(x, a, b, c, q);
+            difference(q, x, w);
+            difference(here, q, gap);
+            double diff = 4 * fabs(dot(w, w) - d);
+            double span = dot(gap, gap);
+            if (span > diff && span > DBL_EPSILON * d && (1.0 - diff / span) > weight[i]) {
+                weight[i] = 1.0 - diff / span;
+                other[i] = k;
+            }
+        }
+    }
+}
+
 void glide(const double *p, const int64_t *faces, const int64_t *ring, const int64_t *points,
            int64_t count, int64_t width, int64_t strides, int64_t *face) {
     for (int64_t i = 0; i < count; i++) {

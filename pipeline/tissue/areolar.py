@@ -60,6 +60,13 @@ def _split():
     return native.compiled("projection", "between", points, *([ids] * 5), native.WHOLE, points)
 
 
+def _corner():
+    if native.projector() is None:
+        return None
+    ids, n, f = native.WHOLES, native.WHOLE, native.REALS
+    return native.compiled("projection", "round_corner", f, ids, ids, ids, ids, n, n, ids, f)
+
+
 def _facing():
     if native.projector() is None:
         return None
@@ -247,6 +254,46 @@ class Areolar:
         self.points, self.least, self.gap = self.points[near], least[near], gap[near]
         self.pulls = np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0)
 
+    def _corners(self, P, points, face, other, weight):
+        faces = self.on.faces
+        for start in range(0, len(face), 512):
+            at = slice(start, start + 512)
+            x, first, nearby = P[points[at]], faces[face[at]], self.ring[face[at]]
+            same = (faces[nearby, :, None] == first[:, None, None, :]).any(axis=-1)
+            row, col = np.nonzero(same.sum(axis=2) == 1)
+            if not len(row):
+                continue
+            here = meshops.on_triangles(x, P[first])
+            q = meshops.on_triangles(x[row], P[faces[nearby[row, col]]])
+            d = ((here - x) ** 2).sum(axis=1)[row]
+            span = ((here[row] - q) ** 2).sum(axis=1)
+            diff = 4 * np.abs(((q - x[row]) ** 2).sum(axis=1) - d)
+            take = np.flatnonzero((span > diff) & (span > np.finfo(float).eps * d))
+            share = np.zeros(nearby.shape)
+            share[row[take], col[take]] = 1 - diff[take] / span[take]
+            best = np.arange(len(nearby)), share.argmax(axis=1)
+            weight[at] = share[best]
+            other[at] = np.where(weight[at] > 0, nearby[best], -1)
+
+    def _around(self, P, points, face, portions):
+        other = np.full(len(face), -1, np.int64)
+        weight = np.zeros(len(face))
+        if kernel := _corner():
+            kernel(
+                np.ascontiguousarray(P, float),
+                self.on.faces,
+                self.ring,
+                np.ascontiguousarray(points, np.int64),
+                np.ascontiguousarray(face, np.int64),
+                len(face),
+                self.ring.shape[1],
+                other,
+                weight,
+            )
+        else:
+            self._corners(P, points, face, other, weight)
+        return np.flatnonzero((other >= 0) & ~portions.any(1)), other, weight
+
     def _between(self, P, points, face):
         source = np.array(face, np.int64, copy=True, order="C")
         portions = np.zeros((len(face), 3))
@@ -270,9 +317,15 @@ class Areolar:
                 i, j, fraction, _ = self._overlap(P, points[again], source[again])
                 portions[again[i], j] = fraction
         i, j = np.nonzero(portions)
+        fraction, adjacent = portions[i, j], self.across[source[i], j]
+        more, other, weight = self._around(P, points, face, portions)
+        if len(more):
+            i = np.concatenate((i, more))
+            fraction = np.concatenate((fraction, weight[more]))
+            adjacent = np.concatenate((adjacent, other[more]))
+            source[more] = face[more]
         if not len(i):
             return None
-        fraction, adjacent = portions[i, j], self.across[source[i], j]
         if (bare := self.on.all_bare()) is not None:
             keep = ~bare[adjacent] & ~bare[source[i]]
             if not keep.any():
