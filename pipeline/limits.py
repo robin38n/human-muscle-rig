@@ -18,8 +18,6 @@ FAR = 360.0
 NONE = -1
 RANGE, CONTACT = "range", "contact"
 SLACK = 1e-6
-STEP = 1.5
-CLOSE = 1e-3
 SECTIONS = ("limits", "together", "contact")
 
 
@@ -441,19 +439,19 @@ class Together:
             joint = self.skeleton.parents[joint]
 
     def _in_rust(self, function, *given):
-        native.compiled("jointed", function)(pose.figure(self.skeleton), self.laid, *given)
+        return native.compiled("jointed", function)(pose.figure(self.skeleton), self.laid, *given)
+
+    def _rows(self, poses):
+        return pose.rows(self.skeleton, poses, len(self.arms) * len(ARM))
 
     def rows(self, poses):
-        X = pose.rows(self.skeleton, poses, len(self.arms) * len(ARM))
+        X = self._rows(poses)
         self._in_rust("measured", X)
         return X
 
     def excess(self, poses, level="limit"):
-        return self._excess(pose.rows(self.skeleton, poses, len(self.arms) * len(ARM)), level)
-
-    def _excess(self, X, level="limit"):
-        out = np.empty((len(X), len(self.terms)))
-        self._in_rust("excess", LEVELS.index(level), X, out)
+        out = np.empty((len(poses), len(self.terms)))
+        self._in_rust("excess", LEVELS.index(level), self._rows(poses), out)
         return out
 
     def excess_of(self, q):
@@ -474,55 +472,18 @@ class Together:
         return self.breaches(self.excess([angles], level)[0])
 
     def room(self, joint, rotation, angles, level="limit"):
-        row, column = self.rows([angles]), self.column[f"{joint}.{rotation}"]
-        now = float(row[0, column])
-        most = np.maximum(self._excess(row.copy(), level)[0], 0) + SLACK
-
-        def free(values):
-            X = np.repeat(row, len(values), axis=0)
-            X[:, column] = values
-            return (self._excess(X, level) <= most).all(axis=1)
-
-        low, high = self.ranges.get(joint, {}).get(rotation, {}).get(level, (-180.0, 180.0))
-        out = []
-        for end in (min(low, now), max(high, now)):
-            values = np.linspace(now, end, int(np.ceil(abs(end - now) / STEP)) + 1)
-            while len(stops := np.flatnonzero(~free(values))):
-                k = max(int(stops[0]), 1)
-                if abs(values[k] - values[k - 1]) < CLOSE:
-                    values = values[:k]
-                    break
-                values = np.linspace(values[k - 1], values[k], 17)
-            out.append(float(values[-1]))
-        return out
+        ends = self.ranges.get(joint, {}).get(rotation, {}).get(level, (-180.0, 180.0))
+        row, out = self._rows([angles]), np.empty(2)
+        self._in_rust("room", self.column[f"{joint}.{rotation}"], LEVELS.index(level), ends, row, out)
+        return out.tolist()
 
     def settled(self, angles, keep=()):
-        ranged, ends = self.laid.arrays["ranged"], self.laid.arrays["ends"][:, LEVELS.index("limit")]
-        moving = ~np.isin(ranged, [self.column[f"{joint}.{rotation}"] for joint, rotation in keep])
-        columns, (low, high) = ranged[moving], ends[moving].T
-        kept = {f"{joint}.{rotation}" for joint, rotation in keep}
-        row = self.rows([angles])
-        row[0, columns] = np.clip(row[0, columns], low, high)
-        least = (high - low) ** 2
-        for _ in range(60):
-            X = np.repeat(row, len(columns) + 1, axis=0)
-            X[np.arange(1, len(X)), columns] += 0.25
-            past = self._excess(X)
-            bad = past[0] > SLACK
-            if not bad.any():
-                named = {}
-                for key, column in self.column.items():
-                    joint, _, rotation = key.rpartition(".")
-                    if rotation not in ARM and (row[0, column] or key in kept):
-                        named.setdefault(joint, {})[rotation] = float(row[0, column])
-                return named
-            size = np.where([self.terms[k][0] == CONTACT for k in np.flatnonzero(bad)], 1000.0, 1.0)
-            slope = (past[1:, bad] - past[0, bad]) / 0.25 * size
-            weighed = least[:, None] * slope
-            grip = slope.T @ weighed
-            if not grip.any():
-                return None
-            grip += 1e-6 * np.trace(grip) * np.eye(len(grip))
-            step = weighed @ np.linalg.solve(grip, past[0, bad] * size + 0.05)
-            row[0, columns] = np.clip(row[0, columns] - np.clip(step, -10, 10), low, high)
-        return None
+        row, kept = self._rows([angles]), np.zeros(len(self.column), bool)
+        kept[[self.column[f"{joint}.{rotation}"] for joint, rotation in keep]] = True
+        if not self._in_rust("settled", kept, row):
+            return None
+        named = {}
+        for (joint, rotation), degrees, own in zip(pose.columns(self.skeleton), row[0].tolist(), kept):
+            if degrees or own:
+                named.setdefault(joint, {})[rotation] = degrees
+        return named
