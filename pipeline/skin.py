@@ -2,10 +2,8 @@ import functools
 from dataclasses import dataclass, field
 
 import numpy as np
-from scipy import sparse
-from scipy.spatial import cKDTree
 
-from . import conjugate, kept, lattice, meshops, native, parallel, rig, voxel
+from . import conjugate, graph, kept, lattice, meshops, native, rig, tree, voxel
 from .paths import BODY, BUILD, build_of
 
 FACTOR = 3
@@ -234,14 +232,13 @@ def restrict(W, allowed, V):
     if not valid.any():
         raise ValueError("no vertex has weight on the allowed joints")
     if not valid.all():
-        nearest = np.flatnonzero(valid)[cKDTree(V[valid]).query(V[~valid])[1]]
+        nearest = np.flatnonzero(valid)[tree.Tree(V[valid]).query(V[~valid])[1]]
         kept[~valid], total[~valid] = kept[nearest], total[nearest]
     return kept / total[:, None]
 
 
 def apart(points, others, reach=np.inf):
-    tree = cKDTree(others, balanced_tree=False, compact_nodes=False)
-    return tree.query(points, distance_upper_bound=reach, workers=parallel.cores())[0]
+    return tree.Tree(others).query(points, reach=reach)[0]
 
 
 def held(points, bones, mirror, full=0.002, reach=0.006):
@@ -257,17 +254,16 @@ def held(points, bones, mirror, full=0.002, reach=0.006):
                 vectors.append(weights)
     if not vectors:
         return hold, W
-    on_bone = cKDTree(np.concatenate(samples[True]))
-    near = cKDTree(points).sparse_distance_matrix(on_bone, reach, output_type="coo_matrix")
-    if not near.nnz:
-        return hold, W
-    nearest = np.full(len(points), np.inf)
-    np.minimum.at(nearest, near.row, near.data)
-    pull = sparse.coo_matrix(
-        ((reach - near.data) ** 2, (near.row, np.concatenate(owner)[near.col])), shape=(len(points), len(vectors))
-    ).tocsr()
+    on_bone, nearest = np.concatenate(samples[True]), np.full(len(points), np.inf)
+    first, col = tree.Tree(on_bone).within(points, reach)
+    row = np.repeat(np.arange(len(points)), np.diff(first))
+    far = np.linalg.norm(points[row] - on_bone[col], axis=1)
+    np.minimum.at(nearest, row, far)
     lying = np.flatnonzero(nearest < reach)
-    W[lying] = (pull[lying] @ np.array(vectors)) / pull[lying].sum(axis=1).A
+    if not len(lying):
+        return hold, W
+    pull = graph.Rows.summed(row, np.concatenate(owner)[col], (reach - far) ** 2, len(points), len(vectors))
+    W[lying] = (pull @ np.array(vectors))[lying] / (pull @ np.ones(len(vectors)))[lying, None]
     hold[lying] = np.clip((reach - nearest[lying]) / (reach - full), 0.0, 1.0)
     if samples[False]:
         other = apart(points[lying], np.concatenate(samples[False]), 4 * reach)
@@ -305,7 +301,7 @@ def smooth_together(soft, bones, mirror, rounds, reach=0.006, unheld=()):
     owner, limb, joined = np.concatenate(owner), np.concatenate(limb), np.concatenate(joined)
     movable, source = np.concatenate(movable), np.concatenate(source)
 
-    near = cKDTree(P).query_pairs(reach, output_type="ndarray")
+    near = tree.pairs(P, reach)
     a, b = near[:, 0], near[:, 1]
     keep = (owner[a] != owner[b]) & ((limb[a] == limb[b]) | (limb[a] < 0) | (limb[b] < 0) | (joined[a] & joined[b]))
     links = np.concatenate([np.concatenate(edges), near[keep]])

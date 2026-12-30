@@ -4,16 +4,20 @@ mod handed;
 mod holding;
 mod points;
 mod reaching;
+mod regions;
 mod resting;
+mod shapes;
+mod tiles;
 
 use figure::{
     Figure, Masses, Place, STILL, Turn, Vector, back, between, minus, multiplied, plus, rotated, span, transposed,
 };
 use handed::{Filled, Given};
 use holding::{Anchors, Body, Held, LINE, PLANE, POINT, Scratch, Target, axis, share_that_holds, turned};
-use points::Points;
 use reaching::{Limb, Reaching, Trouble, turn_of};
+use regions::Regions;
 use std::array::from_fn;
+use tiles::Skin;
 
 const NONE: usize = usize::MAX;
 
@@ -514,8 +518,8 @@ fn told((frame, trouble): Failure, said: &mut [f64]) -> usize {
 pub extern "C" fn clip(
     figure: &Figure,
     masses: &Masses,
-    skin: &Points,
-    floor: Given<usize>,
+    skin: &Skin,
+    regions: &Regions,
     anchors: &Anchors,
     reaching: &Reaching,
     limbs: &Limbs,
@@ -526,7 +530,7 @@ pub extern "C" fn clip(
     mut out: Filled<[f64; 3]>,
     mut said: Filled<f64>,
 ) -> usize {
-    let stage = Stage { body: Body { figure, masses, skin, anchors, floor: &floor }, reaching, limbs, targets, times };
+    let stage = Stage { body: Body { figure, masses, skin, anchors, regions }, reaching, limbs, targets, times };
     let mut placed = Placed { q: &mut out_q, root: &mut out };
     stage.clip(&rotations, &mut placed, &mut Scratch::default()).map_or_else(|failure| told(failure, &mut said), |()| 0)
 }
@@ -535,8 +539,8 @@ pub extern "C" fn clip(
 pub extern "C" fn pose(
     figure: &Figure,
     masses: &Masses,
-    skin: &Points,
-    floor: Given<usize>,
+    skin: &Skin,
+    regions: &Regions,
     anchors: &Anchors,
     reaching: &Reaching,
     limbs: &Limbs,
@@ -548,7 +552,7 @@ pub extern "C" fn pose(
     mut out: Filled<[f64; 3]>,
     mut said: Filled<f64>,
 ) -> usize {
-    let stage = Stage { body: Body { figure, masses, skin, anchors, floor: &floor }, reaching, limbs, targets, times };
+    let stage = Stage { body: Body { figure, masses, skin, anchors, regions }, reaching, limbs, targets, times };
     match stage.pose(&q, lift, &mut Scratch::default()) {
         Ok((q, root)) => {
             out_q.copy_from_slice(&q);
@@ -563,8 +567,8 @@ pub extern "C" fn pose(
 pub extern "C" fn placement(
     figure: &Figure,
     masses: &Masses,
-    skin: &Points,
-    floor: Given<usize>,
+    skin: &Skin,
+    regions: &Regions,
     anchors: &Anchors,
     _reaching: &Reaching,
     _limbs: &Limbs,
@@ -575,7 +579,7 @@ pub extern "C" fn placement(
     q: Given<[f64; 4]>,
     mut out: Filled<f64>,
 ) {
-    let body = Body { figure, masses, skin, anchors, floor: &floor };
+    let body = Body { figure, masses, skin, anchors, regions };
     let held = times.held.iter().map(|[anchor, target]| Held { anchor: *anchor, target: targets.of(*target) });
     let (held, (at, turn)): (Vec<Held>, _) = (held.collect(), near.split_at(3));
     let (at, turn) = (from_fn(|k| at[k]), from_fn(|k| turn[k]));
@@ -587,8 +591,8 @@ pub extern "C" fn placement(
 #[unsafe(no_mangle)]
 pub extern "C" fn floor(
     figure: &Figure,
-    skin: &Points,
-    floor: Given<usize>,
+    skin: &Skin,
+    regions: &Regions,
     lift: Given<f64>,
     rotations: Given<[f64; 4]>,
     mut out: Filled<[f64; 3]>,
@@ -596,6 +600,6 @@ pub extern "C" fn floor(
     let mut scratch = Scratch::default();
     let stands = rotations.chunks_exact(figure.joints()).zip(lift.iter());
     for ((q, lift), out) in stands.zip(out.iter_mut()) {
-        *out = holding::above_the_floor(figure, skin, &floor, q, *lift, &mut scratch);
+        *out = holding::above_the_floor(figure, skin, (regions, 0), q, *lift, &mut scratch);
     }
 }

@@ -10,6 +10,7 @@ from pipeline import (
     check_run,
     export_glb,
     fixtures,
+    judged,
     kept,
     meshops,
     model,
@@ -25,7 +26,7 @@ from pipeline import (
 from pipeline.anchors import Anchor
 from pipeline.checks import body, files, holds, lengths
 from pipeline.props import Prop
-from tests.shapes import INFO, box, chain_skeleton, tiny_model
+from tests.shapes import INFO, _muscles, box, chain_skeleton, tiny_model
 
 
 def test_highlight_fraction_counts_red_also_under_the_xray_veil():
@@ -142,25 +143,33 @@ def test_a_bend_that_turns_the_side_square_to_the_path_lengthens_it_without_a_ju
     assert np.abs(np.diff(fine)).max() < 0.01 and ratio[150] > 1.1
 
 
-def test_a_jump_is_found_where_it_happens_and_a_steep_smooth_change_is_none(monkeypatch):
+def test_a_jump_is_found_where_it_happens_and_a_steep_smooth_change_is_none():
     sk, points = bent_path()
-    rest = stretch.length(sk, points)
-    smooth = stretch.length
+    along = stretch.Paths(sk, [points])
 
-    def stepped(skeleton, path, frames, rows=...):
-        q = frames.local_q[rows]
-        degrees = np.degrees(2 * np.arctan2(q[..., 1, 0], q[..., 1, 3]))
-        return smooth(skeleton, path, frames=frames, rows=rows) + np.where(degrees > 40, 0.3 * rest, 0.0)
+    def stepped(Q):
+        degrees = np.degrees(2 * np.arctan2(Q[:, 1, 0], Q[:, 1, 3]))
+        ratio = along.lengths(Q)[:, 0] / along.rest[0] + np.where(degrees > 40, 0.3, 0.0)
+        return lambda of, rows: ratio[rows]
 
     turned = np.array([bent(d) for d in (25, 35, 45, 55)])
-    monkeypatch.setattr(stretch, "length", stepped)
-    ratio = stretch.length(sk, points, stretch.Frames(sk, turned)) / rest
-    ((way, t, size),) = jumps(sk, points, rest, turned, ratio)
+    ratio = stepped(turned)(0, np.arange(4))
+    ((way, t, size),) = lengths.leaps(stepped, turned, np.arange(3), np.zeros(3, int), ratio[:-1], ratio[1:])
     assert way == 1 and 35 + 10 * t == pytest.approx(40, abs=1e-3) and size == pytest.approx(0.3, abs=1e-3)
-    monkeypatch.setattr(stretch, "length", smooth)
     once = np.array([bent(0), bent(-150)])
-    ratio = smooth(sk, points, once) / rest
-    assert abs(ratio[1] - ratio[0]) > 0.15 and jumps(sk, points, rest, once, ratio) == []
+    ratio = along.lengths(once)[:, 0] / along.rest[0]
+    assert abs(ratio[1] - ratio[0]) > 0.15 and jumps(sk, points, along.rest[0], once, ratio) == []
+
+
+def _longer_past(degrees, monkeypatch):
+    measure = stretch.Paths._measure
+
+    def stepped(own, Q, pairs, out):
+        measure(own, Q, pairs, out)
+        longer = np.where(np.degrees(2 * np.arctan2(np.abs(Q[:, 1, 0]), Q[:, 1, 3])) > degrees, 1.3, 1.0)
+        out *= longer[pairs[:, 0]] if len(pairs) else longer[:, None]
+
+    monkeypatch.setattr(stretch.Paths, "_measure", stepped)
 
 
 def test_the_stretch_check_fails_a_jump_in_a_clip_or_a_sweep_and_a_stand_that_is_not_at_ease(tmp_path, monkeypatch):
@@ -181,14 +190,7 @@ def test_the_stretch_check_fails_a_jump_in_a_clip_or_a_sweep_and_a_stand_that_is
     assert ok and "jumps: 0 in clip frames, 0 in sweeps" in detail, detail
     ok, detail = check("{j1: {flexion: 150}}")
     assert not ok and detail.startswith("pose stand lengthens m past 1.1;")
-    smooth = stretch.length
-
-    def stepped(skeleton, path, frames, rows=...):
-        q = frames.local_q[rows]
-        degrees = np.degrees(2 * np.arctan2(np.abs(q[..., 1, 0]), q[..., 1, 3]))
-        return smooth(skeleton, path, frames=frames, rows=rows) * np.where(degrees > 100, 1.3, 1.0)
-
-    monkeypatch.setattr(stretch, "length", stepped)
+    _longer_past(100, monkeypatch)
     monkeypatch.setattr(kept, "build_of", lambda body: tmp_path / "stepped")
     ok, detail = check("{public: true}")
     assert not ok and detail.startswith("jump: m +0.")
@@ -217,14 +219,7 @@ def test_the_stretch_check_of_a_motion_file_judges_its_poses_clips_and_mirror_im
         tighter.setattr(lengths, "STRETCH_BOUNDS", (0.9, 1.05))
         ok, detail = check()
         assert not ok and detail.startswith("m in pose stand 1.") and "outside (0.9, 1.05)" in detail
-    smooth = stretch.length
-
-    def stepped(skeleton, path, frames, rows=...):
-        q = frames.local_q[rows]
-        degrees = np.degrees(2 * np.arctan2(np.abs(q[..., 1, 0]), q[..., 1, 3]))
-        return smooth(skeleton, path, frames=frames, rows=rows) * np.where(degrees > 100, 1.3, 1.0)
-
-    monkeypatch.setattr(stretch, "length", stepped)
+    _longer_past(100, monkeypatch)
     ok, detail = check()
     assert not ok and detail.startswith("jump: m +0.") and "at bend frame 20.00" in detail, detail
     assert "jumps: 1 in clip frames (" in detail
@@ -441,11 +436,9 @@ BAR = Prop("bar", "cylinder", (0.0, 2.0, 0.0), axis="x", radius=0.05, length=1.0
 
 def against(root, setup, held, solid=False):
     m = tiny_model()
-    body, world = pose.Surface(m), pose.world_matrices(m.skeleton, REST, root)
-    P = body.posed(pose.skin_matrices(m.skeleton, world))
-    setup = {p.id: p for p in setup}
-    closed = (body, holds.props_inside(body, P, setup)) if solid else ()
-    return verify.against_props(m, body, world, P, setup, held, *closed)
+    closed, world = judged.Figure(pose.Surface(m)), pose.world_matrices(m.skeleton, REST, root)
+    given = holds.Against(m, closed=closed if solid else None), world[None], [({p.id: p for p in setup}, held)]
+    return verify.against_props(*given)[0]
 
 
 def test_the_surface_poses_every_vertex_as_linear_blend_skinning_does():
@@ -497,13 +490,14 @@ def test_a_body_inside_a_prop_or_the_floor_shows_as_sunk_and_as_pressed_where_it
 def test_a_point_anywhere_inside_a_prop_is_measured_as_deep_as_the_prop_says(prop):
     low, high = prop.bounds()
     P = np.random.default_rng(0).uniform(low - 0.1, high + 0.1, (2000, 3))
-    m = tiny_model()
-    surface, world = pose.Surface(m), pose.world_matrices(m.skeleton, REST)
-    depth = -prop.distance(P)
+    sk, one = chain_skeleton(), np.zeros((3, 3))
+    m = _muscles(sk, one, np.array([[0, 1, 2]]), one, np.zeros(3, int))
+    depth, worlds = -prop.distance(P), pose.world_matrices(sk, np.tile(REST, (len(P), 1, 1)), P)
     assert (depth > 0).sum() > 20
-    for point, deep in zip(P[depth > 0], depth[depth > 0]):
-        worst, _ = verify.against_props(m, surface, world, point[None], {prop.id: prop}, [])
-        assert worst["sunk"] == (deep, f"into {prop.id}")
+    found = verify.against_props(holds.Against(m), worlds, [({prop.id: prop}, ())] * len(P))
+    for (worst, _), deep, under in zip(found, depth, -P[:, 1]):
+        assert worst["sunk"][0] == pytest.approx(max(deep, under, 0), abs=1e-12)
+        assert deep <= max(under, 0) or worst["sunk"][1] == f"into {prop.id}"
 
 
 def through(root, setup, held=()):

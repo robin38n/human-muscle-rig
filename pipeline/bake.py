@@ -147,11 +147,7 @@ def models():
     return timing.timed("model", model.build), timing.timed("lighter model", lite.build)
 
 
-def solve(path, out=None, log=print):
-    path, out = Path(path).expanduser().resolve(), _out(path, out)
-    released = [ROOT / "unreleased", *(ROOT / dist_of(body).name for body in BODIES)]
-    if inside := next((r for r in released if out == r.resolve() or r.resolve() in out.parents), None):
-        raise SystemExit(f"the output folder must lie outside {inside.relative_to(ROOT)}/")
+def worked_out(path, log=print):
     try:
         own = motionfile.load(path, strict=True)
         if not own["poses"] and not own["clips"]:
@@ -175,15 +171,25 @@ def solve(path, out=None, log=print):
             result["anchors"] = anchors.describe(sk, anchors.parse(sk, motion.own_anchors))
     except (ValueError, KeyError, OSError) as problem:
         raise SystemExit(problem.args[0] if isinstance(problem, KeyError) else str(problem)) from None
+    return Solved(motion, release.clips, placed), result, resolved
+
+
+def solve(path, out=None, log=print):
+    path, out = Path(path).expanduser().resolve(), _out(path, out)
+    released = [ROOT / "unreleased", *(ROOT / dist_of(body).name for body in BODIES)]
+    if inside := next((r for r in released if out == r.resolve() or r.resolve() in out.parents), None):
+        raise SystemExit(f"the output folder must lie outside {inside.relative_to(ROOT)}/")
+    solved, result, resolved = worked_out(path, log)
+    rigged, light = models()
     out.mkdir(parents=True, exist_ok=True)
     (out / "baked.json").write_text(examples.dumps(result), encoding="utf-8")
     (out / "motion.json").write_text(examples.dumps(resolved), encoding="utf-8")
     for old in out.glob(f"{build.NAME}.clip.*"):
         old.unlink()
-    if release.clips:
-        timing.timed("clip files", build.write_clip_files, rigged, release.clips, build.info(), out)
+    if solved.clips:
+        timing.timed("clip files", build.write_clip_files, rigged, solved.clips, build.info(), out)
     log(f"{len(result['poses'])} poses and {len(result['clips'])} clips baked into {out}")
-    return Solved(motion, release.clips, placed), rigged, light
+    return solved, rigged, light
 
 
 def _models(rigged, light):

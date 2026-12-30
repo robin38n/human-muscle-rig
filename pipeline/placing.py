@@ -2,7 +2,7 @@ import functools
 
 import numpy as np
 
-from . import anchors, limbs, limits, masses, native, pose
+from . import anchors, limbs, limits, masses, native, pose, tiles
 
 FLOOR_STEP = 3
 NONE = -1
@@ -12,18 +12,41 @@ KINDS = {"point": 0, "line": 1, "plane": 2}
 @functools.lru_cache(maxsize=4)
 def _skin(layers):
     parts = zip(*((la.V, la.joints, la.weights) for la in layers.it.values()))
-    return pose.points(*map(np.concatenate, parts))
+    return tiles.skin(*map(np.concatenate, parts))
+
+
+def _region(layers, own):
+    skin = _skin(layers).arrays
+    points = np.flatnonzero(own[skin["vertex"]])
+    found, firsts = points, []
+    for bounds in (skin["first_point"], skin["first_tile"]):
+        found, first = np.unique(np.searchsorted(bounds, found, side="right") - 1, return_index=True)
+        firsts += [found, first]
+    in_tiles, first_point, blocks, first_tile = firsts
+    return blocks, first_tile, in_tiles, first_point, points
 
 
 @functools.lru_cache(maxsize=4)
-def _every(layers, step):
-    starts = np.cumsum([0, *(len(la.V) for la in layers.it.values())])
-    return np.concatenate([np.arange(a, b, step) for a, b in zip(starts, starts[1:])])
+def _floor(layers, step):
+    return _region(layers, np.concatenate([np.arange(len(la.V)) % step == 0 for la in layers.it.values()]))
 
 
 @functools.lru_cache(maxsize=256)
 def _touching(anchor, skeleton, layers):
-    return np.flatnonzero(np.concatenate([anchor.skin(skeleton.it, la) for la in layers.it.values()]))
+    return _region(layers, np.concatenate([anchor.skin(skeleton.it, la) for la in layers.it.values()]))
+
+
+def _regions(found):
+    many = np.cumsum([[0, 0, 0], *([len(part) for part in own[::2]] for own in found)], axis=0)
+    first_tile, first_point = (
+        np.concatenate([*(own[2 * k - 1] + many[n, k] for n, own in enumerate(found)), many[-1:, k]]) for k in (1, 2)
+    )
+    blocks, in_tiles, points = (np.concatenate([own[k] for own in found]) for k in (0, 2, 4))
+    given = {"first_block": many[:, 0], "first_tile": first_tile, "first_point": first_point}
+    return native.struct("regions", "Regions", blocks=blocks, tiles=in_tiles, points=points, **given)
+
+
+NOWHERE = (np.zeros(0, np.int64),) * 5
 
 
 @functools.lru_cache(maxsize=4)
@@ -43,9 +66,7 @@ def _flat(rows):
     return [x for row in rows for x in row]
 
 
-def _anchors(skeleton, layers, used):
-    own = pose.Own(skeleton), pose.Own(layers)
-    points = [_touching(anchor, *own) if flat and anchor.rests("plane") else () for anchor, flat in used.items()]
+def _anchors(skeleton, used):
     carriers = [anchor.region if anchor.joint is None else () for anchor in used]
     return native.struct(
         "holding",
@@ -54,8 +75,6 @@ def _anchors(skeleton, layers, used):
         offsets=[anchor.offset for anchor in used],
         rests=[anchor.rests("plane") for anchor in used],
         whole=[anchor.whole(skeleton) for anchor in used],
-        first_point=_first(points),
-        points=np.concatenate([[], *points]).astype(np.int64),
         first_carrier=_first(carriers),
         carriers=_flat(carriers),
     )
@@ -134,12 +153,15 @@ class _Scene:
         )
         weighed = any(anchor.whole(skeleton) for anchor in self.used) or any(entry["plumb"] for entry in plumb)
         weighed = weighed or len(timeline) > 1 and not all(hold for _, hold, _ in timeline)
+        own = pose.Own(skeleton), pose.Own(layers)
+        rests = [_touching(anchor, *own) if flat and anchor.rests("plane") else NOWHERE
+                 for anchor, flat in self.used.items()]  # fmt: skip
         self.given = (
             pose.figure(skeleton),
             masses.segments(skeleton).laid if weighed else masses.weightless(),
-            _skin(pose.Own(layers)),
-            _every(pose.Own(layers), FLOOR_STEP),
-            _anchors(skeleton, layers, self.used),
+            _skin(own[1]),
+            _regions([*rests, _floor(own[1], FLOOR_STEP)]),
+            _anchors(skeleton, self.used),
             _reaching(pose.Own(skeleton), pose.Own(ranges)),
             _limbs(skeleton, joints, self.used),
             _targets(targets),
@@ -184,8 +206,8 @@ def floor_offset(skeleton, layers, local_q, lift=0.0, step=FLOOR_STEP):
 
 def _on_the_floor(skeleton, layers, rotations, lift, step=FLOOR_STEP):
     out, layers = np.empty((len(rotations), 3)), pose.Own(layers)
-    given = np.array(lift, float), np.ascontiguousarray(rotations, float)
-    native.compiled("placing", "floor")(pose.figure(skeleton), _skin(layers), _every(layers, step), *given, out)
+    given = pose.figure(skeleton), _skin(layers), _regions([_floor(layers, step)])
+    native.compiled("placing", "floor")(*given, np.array(lift, float), np.ascontiguousarray(rotations, float), out)
     return out
 
 

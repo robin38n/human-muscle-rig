@@ -4,11 +4,10 @@ import pickle
 import zipfile
 
 import numpy as np
-import scipy
-from scipy.spatial import cKDTree
 
-from . import bp3d, catalog, kept, meshops, parallel, sources, trace
+from . import bp3d, catalog, kept, meshops, parallel, solvers, sources, trace
 from .paths import BODIES, BUILD, build_of
+from .tree import Tree
 
 ZIP_DIR = "BodyParts3D_3.0_obj_99"
 HEIGHTS = (0.76, 1.40)
@@ -72,7 +71,7 @@ def _spread(V, F, apart):
 class _Surface:
     def __init__(self, V, F, apart=0.003):
         self.points, self.normals = _spread(V, F, apart)
-        self.tree = cKDTree(self.points)
+        self.tree = Tree(self.points)
 
     def nearest(self, points):
         _, i = self.tree.query(points)
@@ -85,13 +84,12 @@ def _laid(P, surface, Q, rounds=40, trim=0.9):
     for _ in range(rounds):
         moved = P @ R.T + t
         d, i = surface.tree.query(moved)
-        e, j = cKDTree(moved).query(Q)
+        e, j = Tree(moved).query(Q)
         a, b, off = np.concatenate([P, P[j]]), np.concatenate([surface.points[i], Q]), np.concatenate([d, e])
         near = off <= np.quantile(off, trim)
         a, b = a[near], b[near]
-        U, _, Vt = np.linalg.svd((a - a.mean(0)).T @ (b - b.mean(0)))
         before = R, t
-        R = Vt.T @ np.diag([1, 1, np.sign(np.linalg.det(Vt.T @ U.T))]) @ U.T
+        R = solvers.turn_between((a - a.mean(0)).T @ (b - b.mean(0)))
         t = b.mean(0) - R @ a.mean(0)
         if all(map(np.array_equal, before, (R, t))):
             break
@@ -141,7 +139,7 @@ def carry(shared):
 
 def _plate(source, goal):
     source, goal = np.concatenate(source), np.concatenate(goal)
-    shift = scipy.interpolate.RBFInterpolator(source, goal - source, kernel="linear", degree=1, smoothing=GIVE)
+    shift = solvers.Radial(source, goal - source, smoothing=GIVE)
     return lambda points: points + shift(points)
 
 

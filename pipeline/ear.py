@@ -1,5 +1,4 @@
 import numpy as np
-from scipy import ndimage
 
 from . import bp3d, meshops, tables, voxel
 from .paths import CATALOG
@@ -15,6 +14,6 @@ def cartilage():
     g = lattice(V.min(axis=0), V.max(axis=0))
     solid = distance((V, F), g, voxel.voxelize(V, F, g)) + own["skin"] / 1000
     solid = without(solid, coords(g)[1] - own["lobule_below"] / 1000, 0.002)
-    V, F = voxel.mesh(ndimage.gaussian_filter(solid, 0.6), g)
+    V, F = voxel.mesh(voxel.smoothed(solid, 0.6), g)
     label = meshops.components(F, len(V))
     return meshops.compact(V, F[label == np.bincount(label).argmax()])

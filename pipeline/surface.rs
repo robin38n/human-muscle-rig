@@ -10,6 +10,7 @@ pub const SIDE: usize = 16;
 const MOST: usize = 64;
 const LANES: usize = 4;
 const CLUSTER: usize = 16;
+const GROUP: usize = 16;
 const BLENDED: f64 = 0.1;
 const WIDEST: f64 = 0.03;
 const PATCH: usize = 48;
@@ -84,6 +85,19 @@ impl Reach {
         gap.times_all(gap).sum_of_three()
     }
 
+    pub fn ball(self) -> (Place, f64) {
+        let mut half = [0.0; 4];
+        self.high.less(self.low).times(0.5).put(&mut half);
+        let [x, y, z] = [0, 1, 2].map(|k| f64::from(half[k]) + f64::from(ROUNDING));
+        (self.middle(), (x * x + y * y + z * z).sqrt())
+    }
+
+    pub fn top(self) -> f32 {
+        let mut high = [0.0; 4];
+        self.high.put(&mut high);
+        high[1]
+    }
+
     pub fn middle(self) -> Place {
         let mut middle = [0.0; 4];
         self.low.plus(self.high).times(0.5).put(&mut middle);
@@ -116,6 +130,15 @@ pub struct Boxes {
 }
 
 impl Boxes {
+    #[inline(always)]
+    pub fn furthest(&self, from: &Spread) -> Singles {
+        let far = |k: usize| {
+            Singles::of(&self.high[k]).less(from.low[k]).higher(from.high[k].less(Singles::of(&self.low[k])))
+        };
+        let [x, y, z] = [far(0), far(1), far(2)];
+        x.times_all(x).plus_product(y, y).plus_product(z, z)
+    }
+
     pub fn of(four: &[Reach; LANES]) -> Self {
         let rows = |end: fn(&Reach) -> Singles| {
             let ends = four.each_ref().map(|reach| {
@@ -157,28 +180,106 @@ impl Turn {
     }
 }
 
-struct Cluster {
+struct Hull {
     joints: Vec<usize>,
     share: Vec<[f32; 2]>,
     middle: [f32; 3],
     half: [f32; 3],
+}
+
+struct Cluster {
+    hull: Hull,
     blocks: Range<usize>,
-    held: usize,
+    slots: Range<usize>,
+}
+
+struct Group {
+    hull: Hull,
+    clusters: Range<usize>,
+}
+
+impl Hull {
+    fn around(rest: &Rest, joints: &[usize], points: &[u32]) -> Self {
+        let rows = || points.iter().map(|point| rest.points[*point as usize]);
+        let [low, high] = [lower, higher].map(|end| rows().reduce(|a, b| from_fn(|k| end(a[k], b[k]))).unwrap());
+        let ends: Vec<[f64; 2]> = joints
+            .iter()
+            .map(|joint| {
+                let of = |point: &u32| rest.carriers(*point as usize).filter(|(of, _)| of == joint);
+                let held = |point: &u32| of(point).map(|(_, weight)| weight).sum::<f64>();
+                [lower, higher].map(|end| points.iter().map(held).reduce(end).unwrap_or(0.0))
+            })
+            .collect();
+        let whole = ends.iter().flatten().sum::<f64>() / 2.0;
+        let share = ends.iter().map(|[low, high]| {
+            let share = (low + high) / 2.0 / whole;
+            [share as f32, higher(high - share, share - low) as f32 + f32::EPSILON]
+        });
+        Self {
+            share: share.collect(),
+            middle: from_fn(|k| ((low[k] + high[k]) / 2.0) as f32),
+            half: from_fn(|k| ((high[k] - low[k]) / 2.0) as f32 + ROUNDING),
+            joints: joints.to_vec(),
+        }
+    }
+
+    fn leading(&self) -> usize {
+        let most = self.share.iter().map(|[share, _]| *share).fold(0.0, higher);
+        self.joints[self.share.iter().position(|[share, _]| *share == most).unwrap()]
+    }
+
+    #[inline(always)]
+    fn reach(&self, turns: &[Turn]) -> Reach {
+        let Self { joints, share, middle: [x, y, z], half: [h, v, d] } = self;
+        let mut placed = [Singles::all(0.0); 4];
+        let (mut middle, mut half) = (Singles::all(0.0), Singles::all(ROUNDING));
+        for ((joint, [share, off]), placed) in joints.iter().zip(share).zip(&mut placed) {
+            let Turn { axes, wide, at } = &turns[*joint];
+            *placed = at.plus_times(axes[0], *x).plus_times(axes[1], *y).plus_times(axes[2], *z);
+            middle = middle.plus_times(*placed, *share);
+            half = half.plus_times(wide[0].times(*h).plus_times(wide[1], *v).plus_times(wide[2], *d), share + off);
+        }
+        for ([_, off], placed) in share.iter().zip(placed) {
+            half = half.plus_times(placed.less(middle).size(), *off);
+        }
+        Reach { low: middle.less(half), high: middle.plus(half) }
+    }
 }
 
 pub struct Patch {
     pub points: Range<usize>,
     pub faces: Range<usize>,
+    pub many: usize,
+}
+
+impl Patch {
+    pub fn corners<'a>(&'a self, shell: &'a Shell) -> impl Iterator<Item = [u32; 3]> + 'a {
+        (0..self.many).map(|n| {
+            let corners = &shell.faces[self.faces.start + n / SIDE];
+            [0, 1, 2].map(|k| shell.points[self.points.start + corners[k][n % SIDE] as usize])
+        })
+    }
+
+    pub fn blocks(&self) -> Range<usize> {
+        self.points.start / LANES..self.points.end / LANES
+    }
+}
+
+#[derive(Default)]
+pub struct Shell {
+    pub patches: Vec<Patch>,
+    pub points: Vec<u32>,
+    pub faces: Vec<[[u8; SIDE]; 3]>,
 }
 
 pub struct Surface {
     clusters: Vec<Cluster>,
     weighted: Vec<Weighted>,
+    groups: Vec<Group>,
     slots: usize,
     pub slot: Vec<u32>,
-    pub patches: Vec<Patch>,
-    pub points: Vec<u32>,
-    pub faces: Vec<[[u8; SIDE]; 3]>,
+    pub point: Vec<u32>,
+    pub shell: Shell,
 }
 
 pub struct Rest<'a> {
@@ -212,25 +313,35 @@ impl Surface {
         let mut own = Self {
             clusters: Vec::new(),
             weighted: Vec::new(),
+            groups: Vec::new(),
             slots: 0,
             slot: vec![0; rest.points.len()],
-            patches: Vec::new(),
-            points: Vec::new(),
-            faces: Vec::new(),
+            point: Vec::new(),
+            shell: Shell::default(),
         };
         own.gather(rest);
-        own.patch(rest, faces);
+        own.shell = Shell::new(rest, &own.slot, faces);
         own
     }
 
     pub fn leading(&self, cluster: u32) -> usize {
-        let Cluster { joints, share, .. } = &self.clusters[cluster as usize];
-        let most = share.iter().map(|[share, _]| *share).fold(0.0, higher);
-        joints[share.iter().position(|[share, _]| *share == most).unwrap()]
+        self.clusters[cluster as usize].hull.leading()
+    }
+
+    pub fn groups(&self) -> impl Iterator<Item = Range<usize>> {
+        self.groups.iter().map(|group| group.clusters.clone())
+    }
+
+    pub fn slots_of(&self, cluster: usize) -> Range<usize> {
+        self.clusters[cluster].slots.clone()
     }
 
     pub fn joints(&self) -> usize {
-        self.clusters.iter().flat_map(|cluster| &cluster.joints).max().map_or(0, |joint| joint + 1)
+        self.clusters.iter().flat_map(|cluster| &cluster.hull.joints).max().map_or(0, |joint| joint + 1)
+    }
+
+    pub fn count(&self) -> usize {
+        self.clusters.len()
     }
 
     pub fn slots(&self) -> usize {
@@ -238,7 +349,7 @@ impl Surface {
     }
 
     pub fn cluster_of(&self, slot: u32) -> u32 {
-        self.clusters.partition_point(|cluster| cluster.held <= slot as usize) as u32 - 1
+        self.clusters.partition_point(|cluster| cluster.slots.start <= slot as usize) as u32 - 1
     }
 
     pub fn clusters_of(&self, slots: impl Iterator<Item = u32>) -> Vec<u32> {
@@ -258,6 +369,7 @@ impl Surface {
             let mut joints: Vec<usize> = rest.carriers(same[0] as usize).map(|(joint, _)| joint).collect();
             joints.sort_unstable();
             joints.dedup();
+            let begun = self.clusters.len();
             let shape = |point: u32| {
                 let [x, y, z] = rest.points[point as usize];
                 let mut shape = [x, y, z, 0.0, 0.0, 0.0, 0.0];
@@ -283,37 +395,28 @@ impl Surface {
                     }
                 }
                 points.iter().enumerate().for_each(|(k, point)| self.slot[*point as usize] = (self.slots + k) as u32);
-                let blocks = first..self.weighted.len();
-                let rows = || points.iter().map(|point| rest.points[*point as usize]);
-                let [low, high] =
-                    [lower, higher].map(|end| rows().reduce(|a, b| from_fn(|k| end(a[k], b[k]))).unwrap());
-                let ends: Vec<[f64; 2]> = joints
-                    .iter()
-                    .map(|joint| {
-                        let of = |point: &u32| rest.carriers(*point as usize).filter(|(of, _)| of == joint);
-                        let held = |point: &u32| of(point).map(|(_, weight)| weight).sum::<f64>();
-                        [lower, higher].map(|end| points.iter().map(held).reduce(end).unwrap_or(0.0))
-                    })
-                    .collect();
-                let whole = ends.iter().flatten().sum::<f64>() / 2.0;
-                let share = ends.iter().map(|[low, high]| {
-                    let share = (low + high) / 2.0 / whole;
-                    [share as f32, higher(high - share, share - low) as f32 + f32::EPSILON]
-                });
+                self.point.extend(points.iter());
+                self.point.resize(self.point.len().next_multiple_of(LANES), points[points.len() - 1]);
                 self.clusters.push(Cluster {
-                    share: share.collect(),
-                    middle: from_fn(|k| ((low[k] + high[k]) / 2.0) as f32),
-                    half: from_fn(|k| ((high[k] - low[k]) / 2.0) as f32 + ROUNDING),
-                    joints: joints.clone(),
-                    blocks,
-                    held: self.slots,
+                    hull: Hull::around(rest, &joints, points),
+                    blocks: first..self.weighted.len(),
+                    slots: self.slots..self.slots + points.len(),
                 });
                 self.slots += points.len().next_multiple_of(LANES);
             });
+            for from in (begun..self.clusters.len()).step_by(GROUP) {
+                let clusters = from..self.clusters.len().min(from + GROUP);
+                let slots = self.clusters[clusters.clone()].iter().flat_map(|cluster| cluster.slots.clone());
+                let points: Vec<u32> = slots.map(|slot| self.point[slot]).collect();
+                self.groups.push(Group { hull: Hull::around(rest, &joints, &points), clusters });
+            }
         }
     }
+}
 
-    fn patch(&mut self, rest: &Rest, faces: &[[usize; 3]]) {
+impl Shell {
+    pub fn new(rest: &Rest, slot: &[u32], faces: &[[usize; 3]]) -> Self {
+        let mut own = Self::default();
         let shape = |face: &[usize; 3]| {
             let [a, b, c] = face.map(|corner| rest.points[corner]);
             let normal = crossed(&apart(&b, &a), &apart(&c, &a));
@@ -326,19 +429,20 @@ impl Surface {
         let cell = |face: u32| rest.cell[faces[face as usize][0]];
         order.sort_by_key(|face| cell(*face));
         for same in order.chunk_by_mut(|a, b| cell(*a) == cell(*b)) {
-            split(same, PATCH, f64::INFINITY, &|face| shapes[face as usize], &mut |of| self.add(of, faces));
+            split(same, PATCH, f64::INFINITY, &|face| shapes[face as usize], &mut |of| own.add(of, slot, faces));
         }
+        own
     }
 
-    fn add(&mut self, of: &[u32], faces: &[[usize; 3]]) {
-        let slots_of = |face: &u32| faces[*face as usize].map(|corner| self.slot[corner]);
+    fn add(&mut self, of: &[u32], slot: &[u32], faces: &[[usize; 3]]) {
+        let slots_of = |face: &u32| faces[*face as usize].map(|corner| slot[corner]);
         let mut slots: Vec<u32> = of.iter().flat_map(slots_of).collect();
         slots.sort_unstable();
         slots.dedup();
         if slots.len() > MOST {
             let (some, others) = of.split_at(of.len() / 2);
-            self.add(some, faces);
-            return self.add(others, faces);
+            self.add(some, slot, faces);
+            return self.add(others, slot, faces);
         }
         let local = |slot: u32| slots.binary_search(&slot).unwrap() as u8;
         let blocks = of.chunks(SIDE).map(|of| {
@@ -349,7 +453,7 @@ impl Surface {
         self.faces.extend(blocks);
         self.points.extend(&slots);
         self.points.resize(self.points.len().next_multiple_of(LANES), slots[slots.len() - 1]);
-        self.patches.push(Patch { points: point..self.points.len(), faces: face..self.faces.len() });
+        self.patches.push(Patch { points: point..self.points.len(), faces: face..self.faces.len(), many: of.len() });
     }
 }
 
@@ -375,19 +479,11 @@ impl<'a> Posed<'a> {
     }
 
     pub fn reach(&self, cluster: usize) -> Reach {
-        let Cluster { joints, share, middle: [x, y, z], half: [h, v, d], .. } = &self.surface.clusters[cluster];
-        let mut placed = [Singles::all(0.0); 4];
-        let (mut middle, mut half) = (Singles::all(0.0), Singles::all(ROUNDING));
-        for ((joint, [share, off]), placed) in joints.iter().zip(share).zip(&mut placed) {
-            let Turn { axes, wide, at } = &self.turns[*joint];
-            *placed = at.plus_times(axes[0], *x).plus_times(axes[1], *y).plus_times(axes[2], *z);
-            middle = middle.plus_times(*placed, *share);
-            half = half.plus_times(wide[0].times(*h).plus_times(wide[1], *v).plus_times(wide[2], *d), share + off);
-        }
-        for ([_, off], placed) in share.iter().zip(placed) {
-            half = half.plus_times(placed.less(middle).size(), *off);
-        }
-        Reach { low: middle.less(half), high: middle.plus(half) }
+        self.surface.clusters[cluster].hull.reach(&self.turns)
+    }
+
+    pub fn reaches(&self) -> impl Iterator<Item = Reach> {
+        self.surface.groups.iter().map(|group| group.hull.reach(&self.turns))
     }
 
     #[inline(always)]
@@ -395,10 +491,11 @@ impl<'a> Posed<'a> {
         if std::mem::replace(&mut self.done[cluster], true) {
             return;
         }
-        let Cluster { joints, blocks, held, .. } = &self.surface.clusters[cluster];
+        let Cluster { hull: Hull { joints, .. }, blocks, slots } = &self.surface.clusters[cluster];
         let rows: [&[[f64; 4]; 3]; 4] =
             from_fn(|k| self.matrices[joints[k.min(joints.len() - 1)]].first_chunk().unwrap());
-        let (weighted, out) = (&self.surface.weighted[blocks.clone()], self.at[*held..].as_chunks_mut::<LANES>().0);
+        let (weighted, out) =
+            (&self.surface.weighted[blocks.clone()], self.at[slots.start..].as_chunks_mut::<LANES>().0);
         match joints.len() {
             1 => blend::<1>(weighted, &from_fn(|k| rows[k]), out),
             2 => blend::<2>(weighted, &from_fn(|k| rows[k]), out),
@@ -414,7 +511,7 @@ impl<'a> Posed<'a> {
     }
 
     pub fn slack(&self, cluster: usize, joint: usize) -> [f32; 2] {
-        let Cluster { joints, share, middle, half, .. } = &self.surface.clusters[cluster];
+        let Hull { joints, share, middle, half } = &self.surface.clusters[cluster].hull;
         let (radius, mut slack) = (half.iter().map(|k| k * k).sum::<f32>().sqrt(), [0.0; 2]);
         for (other, [share, off]) in joints.iter().zip(share).filter(|(other, _)| **other != joint) {
             let [apart, turned] = self.moved_against(*other, joint, middle);

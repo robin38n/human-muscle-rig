@@ -6,12 +6,12 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.spatial import cKDTree
 
 from pipeline import native, pose, rays, rust
-from pipeline.checks import body
 from pipeline.paths import ROOT
 
-from .shapes import _muscles, chain_skeleton, sphere, tiny_model
+from .shapes import chain_skeleton, tiny_model
 from .test_gpu import _scene
 
 EXPORTING = [path for path in sorted((ROOT / "pipeline").glob("*.rs")) if "no_mangle" in path.read_text()]
@@ -46,7 +46,7 @@ def test_compiled_code_refuses_an_array_of_another_kind_or_shape_or_in_pieces():
 
 
 def test_compiled_code_has_nothing_to_do_on_empty_arrays():
-    none, points, faces = np.zeros(0), np.zeros((0, 3)), np.zeros((0, 3), np.int64)
+    none, points = np.zeros(0), np.zeros((0, 3))
     whole, short, field = np.zeros(0, np.int64), np.zeros(0, np.int32), np.zeros((2, 2, 2), np.float32)
     native.compiled("posed")(np.zeros(1, np.int32), short, none, np.zeros((24, 3)), points)
     assert (native.nearest(points, whole, np.ones((20, 3)), 1.0) == -1).all()
@@ -54,11 +54,6 @@ def test_compiled_code_has_nothing_to_do_on_empty_arrays():
     block = (4, 0, 3), whole, none, np.zeros((2, 2, 2, 3), np.float32), (2, 2, 2), 1.0, field, field.shape
     native.compiled("carried", "within")(*block, (0, 0, 0), 0.1, np.zeros((4, 0, 3), bool))
     assert native.compiled("carried", "taken")(*block, (0, 0, 0), 0.1, 1.0, whole, np.zeros(0, np.float32)) == 0
-    own, face = np.tile([[0.0, 0, 0], [0, 40, 0], [40, 0, 0]], (2, 1)), np.array([[0, 1, 2], [0, 2, 1]])
-    looks, late = np.zeros((2, 2, 2), np.int64)
-    axes = own.reshape(2, 3, 3).transpose(0, 2, 1).copy()
-    native.compiled("through")(2, axes.ravel(), face, none, faces, 1.0, looks, late)
-    assert looks.sum() > 1000 and np.array_equal(looks[0], looks[1]) and not late.any()
 
 
 def test_compiled_rays_are_those_of_numpy_one_by_one_in_their_order():
@@ -94,12 +89,25 @@ def test_the_nearest_points_are_the_nearest_by_hand_and_by_scipy_however_the_poi
             for start in (None, rng.integers(-1, count, len(asked))):
                 found = native.nearest(moved, order, asked, reach, native.beside(asked), start)
                 assert np.array_equal(found, expected)
-            assert np.array_equal(native._nearest(moved, asked, reach), expected)
+            apart, number = cKDTree(moved).query(asked, distance_upper_bound=reach)
+            assert np.array_equal(np.where(np.isfinite(apart), number, -1), expected)
     assert len(native.nearest(points, order, asked[:0], 1.0)) == 0
     points[count // 2, 1] = np.nan
-    for find in (native.nearest, lambda points, order, *how: native._nearest(points, *how)):
-        with pytest.raises(ValueError, match="must be finite"):
-            find(points, order, asked, 1.0)
+    with pytest.raises(ValueError, match="must be finite"):
+        native.nearest(points, order, asked, 1.0)
+
+
+@pytest.mark.parametrize("count", [2, 17, 700])
+def test_of_points_equally_near_the_lowest_is_found_whatever_the_order_and_the_start(count):
+    rng = np.random.default_rng(count)
+    points = rng.integers(0, 5, (count, 3)) * 0.25
+    asked = rng.integers(-1, 10, (600, 3)) * 0.125
+    for reach in (0.2, 0.25, 9.0):
+        expected = _nearest_by_hand(points, asked, reach)
+        for _ in range(3):
+            order, turn = rng.permutation(count), rng.permutation(len(asked))
+            start = rng.integers(-1, count, len(asked))
+            assert np.array_equal(native.nearest(points, order, asked, reach, turn, start), expected)
 
 
 def _turned(skeleton, frames, by=0.4):
@@ -111,14 +119,15 @@ def _turned(skeleton, frames, by=0.4):
 
 
 @pytest.mark.parametrize("frames", [1, 3, pose.BLOCK, 2 * pose.BLOCK + 2])
-def test_points_posed_in_rust_lie_where_scipy_puts_them(monkeypatch, frames):
+def test_points_posed_at_once_lie_where_a_plain_sum_over_their_joints_puts_them(frames):
     rng, skeleton = np.random.default_rng(8), tiny_model().skeleton
+    V, joints = rng.random((500, 3)), rng.integers(0, len(skeleton.names), (500, 3))
     weights = rng.random((500, 3)) * (rng.random((500, 3)) < 0.7)
-    skinned = pose.Skinned(skeleton, rng.random((500, 3)), rng.integers(0, len(skeleton.names), (500, 3)), weights)
     stack = _turned(skeleton, frames)
-    compiled = np.array(list(skinned.each(stack)))
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
-    assert np.allclose(compiled, list(skinned.each(stack)), rtol=0, atol=1e-14) and len(compiled) == frames
+    posed = np.array(list(pose.Skinned(skeleton, V, joints, weights).each(stack)))
+    homogeneous = np.column_stack([V, np.ones(500)])
+    expected = np.einsum("nk,fnkij,nj->fni", weights, stack[:, joints, :3], homogeneous)
+    assert posed.shape == expected.shape and np.allclose(posed, expected, rtol=0, atol=1e-14)
 
 
 def test_skinned_points_have_the_bits_that_numpy_gives_them(monkeypatch):
@@ -133,41 +142,14 @@ def test_skinned_points_have_the_bits_that_numpy_gives_them(monkeypatch):
             assert np.array_equal(compiled, pose.skin(V, joints, weights, matrices)) and compiled.shape == (count, 3)
 
 
-def test_contacts_are_judged_in_rust_as_in_numpy(monkeypatch):
-    V, F = sphere(0.1)
-    both = np.concatenate([V, V + [0.201, 0, 0]]), np.concatenate([F, F + len(V)])
-    beside = _muscles(chain_skeleton(), *both, both[0], np.repeat([0, 1], len(V)))
-    beside.layers["muscles"].cell[len(V) :] = 130
-    contacts = body.Contacts(beside)
-    stack = _turned(contacts.skeleton, 20, 0.01)
-    compiled = np.array(contacts(stack))
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
-    by_numpy = np.array(contacts(stack))
-    assert np.allclose(compiled, by_numpy, rtol=0, atol=1e-12) and (compiled > 0.001).any() and not compiled.all()
-
-
-def test_the_looks_at_a_muscle_counted_in_rust_are_those_that_numpy_counts():
-    rng = np.random.default_rng(6)
-    for size, faces, below in ((0.004, 200, 2000), (0.03, 300, 300), (0.2, 4, 40)):
-        P, U = (rng.uniform(-0.1, 0.1, (3, n, 1, 3)) + size * rng.standard_normal((3, n, 3, 3)) for n in (faces, below))
-        P, U = (X.reshape(3, -1, 3) for X in (P, U))
-        U[1:, ::3] = np.round(U[1:, ::3], 3)
-        given = P, np.arange(3 * faces).reshape(-1, 3), U, np.arange(3 * below).reshape(-1, 3)
-        counted, by_numpy = body._come_through(*given), body._come_through_by_numpy(*given)
-        assert np.array_equal(counted[0], by_numpy[0]) and np.array_equal(counted[1], by_numpy[1])
-        assert counted[1].any() and (counted[1] < counted[0]).any()
-    nothing = np.zeros((0, 3), int)
-    assert (
-        body._come_through(P, given[1], U, nothing)[1].sum() == 0 == body._come_through(P, nothing, U, given[3])[0].size
-    )
-
-
-def test_threads_that_ask_first_at_once_each_get_the_compiled_rays(monkeypatch, tmp_path):
+def test_threads_that_ask_first_at_once_each_get_the_rays_which_are_compiled_once(monkeypatch, tmp_path):
+    run, asked = subprocess.run, []
     monkeypatch.setattr(native, "CACHE", tmp_path)
     monkeypatch.setattr(native, "compiled", native.compiled.__wrapped__)
+    monkeypatch.setattr(native.subprocess, "run", lambda *a, **k: asked.append(a) or run(*a, **k))
     with ThreadPoolExecutor(4) as pool:
         assert all(pool.map(lambda _: native.compiled("rays", "cast"), range(4)))
-    assert [p.suffix for p in tmp_path.iterdir()] == [".so"]
+    assert len(asked) == 1 and sorted(p.suffix for p in tmp_path.iterdir()) == [".lock", ".so"]
 
 
 def test_without_rust_the_pipeline_says_how_to_get_it(monkeypatch):
