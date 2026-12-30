@@ -25,7 +25,7 @@ Least sure are the lower trapezius in pulls and the muscles that only steady a j
 
 ### Loads
 
-What a hand holds or what lies on the body comes from the app, with `loads` beside the hold (`Support` in `work.ts`, for a clip `loads` of its `Reel`):
+What a hand holds or what lies on the body comes from the app, with `loads` beside the hold (`Support` in `work.ts`):
 
 ```js
 loads: [
@@ -35,7 +35,9 @@ loads: [
 ]
 ```
 
-`at` names the places that hold it, each `offset` metres from its `joint` in the rest pose as in `anchors`; the middle of a handle lies at `palm_r` or `palm_l`. Its own middle is midway between them. `mass` is in kilograms, `force` in newtons along the axes of the world. Give what both hands hold as one load: they push and pull each other through a bar, which two halves of it would not let them.
+`at` names the places that hold it, each `offset` metres from its `joint` in the rest pose as in `anchors`; the middle of a handle lies at `palm_r` or `palm_l`. Its own middle is midway between them. `mass` is in kilograms, `force` in newtons along the axes of the world. Give what both hands hold as one load: they push and pull each other through a bar, which two halves of it would not let them. The pose counts as it stands: a weight that hangs straight below the shoulder is left to the hand, but one that hangs 10 cm beside it works the shoulder.
+
+Over a clip, `loads(frame, world)` of its `Reel` gives them for each frame, so that a band pulls towards its other end and harder the longer it gets. Keep as many of them in every frame, as their acceleration counts: what is not picked up yet has the mass 0.
 
 ## Roles
 

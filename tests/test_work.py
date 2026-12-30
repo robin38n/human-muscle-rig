@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from scipy.optimize import linprog
+from scipy.optimize import least_squares, linprog
 
 from pipeline import anchors, build, model, placing, pose, tables, work
 from pipeline.paths import BODIES, RIG, build_of
@@ -239,6 +239,31 @@ def test_a_load_in_one_hand_is_held_by_the_other_side_of_the_trunk(loaded):
         assert right[muscle, "l"] == pytest.approx(left[muscle, "r"], abs=0.01), muscle
 
 
+def test_a_load_in_one_hand_presses_the_loins_harder_than_its_halves_in_both(loaded):
+    one, both = loaded("rest", (["palm_r"], 30)), loaded("rest", (["palm_r"], 15), (["palm_l"], 15))
+    assert 1.4 < pressed(one, "spine_02") / pressed(both, "spine_02") < 2.2
+
+
+def test_a_load_straight_below_the_shoulder_hangs_from_it_without_work(m, figure, motions):
+    motion = motions[0]
+    palm, shoulder = motion.anchors["palm_r"], figure.body.index["upper_arm_r"]
+
+    def hanging(turned):
+        arm = dict(zip(("flexion", "abduction"), map(float, turned), strict=True))
+        q = motion.solve({"upper_arm_r": arm, "forearm_r": {"flexion": 5}})
+        return q, np.asarray(pose.world_matrices(m.skeleton, q, (0, 0, 0)))
+
+    def beside(turned):
+        _, world = hanging(turned)
+        return (palm.point(world) - world[shoulder, :3, 3])[[0, 2]]
+
+    q, _ = hanging(least_squares(beside, [0, 0], diff_step=1e-3).x)
+    now = work.Moment(figure, q, stands=True, loads=[work.Load([palm], 10)])
+    assert 0.09 < pressed(now, "upper_arm_r") / (G * figure.mass_weight.sum()) < 0.18
+    by, falls = now.work()
+    assert not falls and max(v for (muscle, _), v in by.items() if muscle.startswith("deltoid")) < 0.05
+
+
 def test_the_more_a_hand_holds_the_stronger_one_has_to_be(figure, loaded):
     needs = [figure.needs(loaded("arm_out", (["palm_r"], kg)).solve().work) for kg in (0, 1, 2, 5, 10, 20)]
     assert needs[0] == pytest.approx(figure.needs(loaded("arm_out").solve().work), abs=1e-4)
@@ -253,6 +278,21 @@ def test_a_load_pulls_with_its_weight_and_harder_as_it_is_lifted(figure, loaded)
     lifted[-1, 1] = G / 5
     heavier = loaded("arm_out", (["palm_r"], 6)).solve().work
     assert np.allclose(loaded("arm_out", (["palm_r"], 5)).solve(lifted).work, heavier, atol=1e-6)
+
+
+def test_the_floor_carries_what_a_band_pulls_in_every_frame_of_a_clip(m, figure, motions):
+    motion = motions[0].only([], ["squat"])
+    (clip,) = build.sample_clips(m, motion)
+    palms = [motion.anchors[f"palm_{s}"] for s in "rl"]
+
+    def band(frame, world):
+        return [work.Load(palms, force=-300 * np.mean([palm.point(world) for palm in palms], axis=0))]
+
+    frames = [0, 20, 40, 60]
+    held, free = (work.of_clip(figure, motion, clip, frames, **own) for own in ({"loads": band}, {}))
+    for (_, now, speeding), (_, bare, other) in zip(held, free, strict=True):
+        floor = pushed(now, now.solve(speeding), lambda t: t.load < 0) - pushed(bare, bare.solve(other), lambda t: True)
+        assert floor[1] == pytest.approx(300 * now.middles[0, 1], abs=5)
 
 
 def test_hands_may_push_and_pull_each_other_through_what_both_hold(figure, loaded):

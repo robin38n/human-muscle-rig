@@ -78,7 +78,7 @@ describe.each([
     const course = new Course(work, {
       last: clip.frames - 1,
       loop: clip.loop,
-      loads: reference.loads[name],
+      loads: () => reference.loads[name],
       posed(frame) {
         const turns = Object.entries(clip.rotations).map(([joint, by]) => [joint, by[frame]]);
         const q = fromRotations(rig, Object.fromEntries(turns));

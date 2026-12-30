@@ -74,6 +74,8 @@ What the tests hold the result to:
 |---|---|---|
 | a hang with bent elbows | the muscles that bend the fingers worked alike in 17 climbers with straight arms and with the elbows at 135 and 90 | [Front Sports Act Living 2023;5:1251089](https://doi.org/10.3389/fspor.2023.1251089) |
 | the hands of a push-up | held still by 28 men, they carry 69 % of the body at the top and 75 at the bottom | [J Strength Cond Res 2011;25:497](https://doi.org/10.1519/JSC.0b013e3181bde2cf) |
+| 10 kg in a relaxed arm beside the body | they press the shoulder with 12 % of the body's weight, 9 to 18, in four people with an instrumented joint | [J Biomech 2009;42:1840](https://doi.org/10.1016/j.jbiomech.2009.05.035) |
+| 30 kg in one hand | they press the lower back 1.8 times as hard as 15 kg in each hand, not measured but worked out from the activity of the muscles of six people who walked. The test allows a quarter to either side | [Ergonomics 2013;56:293](https://doi.org/10.1080/00140139.2012.752528) |
 
 ## The limits of the joints
 

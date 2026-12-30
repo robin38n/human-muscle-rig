@@ -568,9 +568,9 @@ const BELL = Array.from({ length: 2 * REACH + 1 }, (_, i) => Math.exp(-((i - REA
 export interface Reel {
   last: number;
   loop: boolean;
-  loads?: Load[];
   posed(frame: number): { q: THREE.Quaternion[]; world: World };
   support(frame: number, world: World): Support | null;
+  loads?(frame: number, world: World): Load[];
 }
 
 export class Course {
@@ -613,7 +613,7 @@ export class Course {
     let found = this.#moments.get(frame);
     if (!found) {
       const { q, world } = this.#reel.posed(frame);
-      const [support, { loads }] = [this.#reel.support(frame, world), this.#reel];
+      const [support, loads] = [this.#reel.support(frame, world), this.#reel.loads?.(frame, world)];
       found = support ? this.#work.of(q, world, { ...support, loads }, this.#speeding(frame)) : this.#work.none;
       this.#moments.set(frame, found);
     }
@@ -652,7 +652,10 @@ export class Course {
 
   #where(frame: number): Vec3[] {
     let found = this.#masses.get(frame);
-    if (!found) this.#masses.set(frame, (found = this.#work.masses(this.#reel.posed(frame).world, this.#reel.loads)));
+    if (!found) {
+      const { world } = this.#reel.posed(frame);
+      this.#masses.set(frame, (found = this.#work.masses(world, this.#reel.loads?.(frame, world))));
+    }
     return found;
   }
 }

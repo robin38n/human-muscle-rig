@@ -420,7 +420,7 @@ def write_fixture(path, model, motion, clips):
             out["poses"][case] = worked(of_pose(figure, motion, name, *placed[name], loads))
             continue
         last = len(clips[name]["rotations"]) - 1
-        found = of_clip(figure, motion, clips[name], [last // 4, last // 2, last * 3 // 4], loads)
+        found = of_clip(figure, motion, clips[name], [last // 4, last // 2, last * 3 // 4], lambda *_, own=loads: own)
         out["clips"][case] = [{"time": t, **worked(m, speeding)} for t, m, speeding in found if m]
     path.write_text(json.dumps(out) + "\n")
 
@@ -441,17 +441,19 @@ def of_pose(figure, motion, name, q, root, loads=()):
     return Moment(figure, q, root, held, on, stands=not held, loads=loads)
 
 
-def of_clip(figure, motion, clip, frames=None, loads=()):
+def of_clip(figure, motion, clip, frames=None, loads=lambda frame, world: ()):
     sk, q, root = figure.skeleton, clip["rotations"], clip["root_translation"]
     on = motion.setups.get(clip["setup"], {}) if clip["setup"] else {}
     held = anchors.clip_frames(sk, q, root, clip["holds"], motion.anchors, on)
-    points = np.array([figure.masses(world, loads) for world in np.asarray(pose.world_matrices(sk, q, root))])
+    worlds = np.asarray(pose.world_matrices(sk, q, root))
+    carried = [loads(frame, world) for frame, world in enumerate(worlds)]
+    points = np.array([figure.masses(world, own) for world, own in zip(worlds, carried, strict=True)])
     speeding = acceleration(points, clip["loop"])
     if frames is None:
         count = max(2, int(round((len(q) - 1) / pose.FPS * RATE)) + 1)
         frames = np.unique(np.round(np.linspace(0, len(q) - 1, count)).astype(int))
 
     def moment(f):
-        return None if held[f].flying else Moment(figure, q[f], root[f], held[f].targets, on, loads=loads)
+        return None if held[f].flying else Moment(figure, q[f], root[f], held[f].targets, on, loads=carried[f])
 
     return [(f / pose.FPS, moment(f), speeding[f]) for f in frames]
