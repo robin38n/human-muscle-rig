@@ -35,17 +35,37 @@ def _unit(n):
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-300)
 
 
-def _normals(on, x, sides):
-    corners = x[on.faces]
+def _normals(x, faces, sides, size):
+    corners = x[faces]
     ways = np.roll(corners, -1, axis=1) - corners
     face = _unit(np.cross(ways[:, 0], ways[:, 1]))
-    point, edge = np.zeros_like(x), np.zeros((len(on.edges), 3))
+    point, edge = np.zeros_like(x), np.zeros((size, 3))
     for k in range(3):
         angle = np.arccos(np.clip(-_dot(_unit(ways[:, k]), _unit(ways[:, k - 1])), -1, 1))
         for i in range(3):
-            point[:, i] += np.bincount(on.faces[:, k], angle * face[:, i], len(x))
+            point[:, i] += np.bincount(faces[:, k], angle * face[:, i], len(x))
             edge[:, i] += np.bincount(sides[:, k], face[:, i], len(edge))
     return face, _unit(point), _unit(edge)
+
+
+def _moving_normals(on, x, sides):
+    fixed = on.rigid > 0
+    if not fixed.any() or (fixed[on.edges[:, 0]] != fixed[on.edges[:, 1]]).any():
+        return lambda X: _normals(X, on.faces, sides, len(on.edges))
+    points = np.flatnonzero(~fixed)
+    faces = np.flatnonzero(~fixed[on.faces[:, 0]])
+    edges = np.flatnonzero(~fixed[on.edges[:, 0]])
+    local = np.searchsorted(points, on.faces[faces])
+    numbers = np.searchsorted(edges, sides[faces])
+    directions = _normals(x, on.faces, sides, len(on.edges))
+
+    def moved(X):
+        fresh = _normals(X[points], local, numbers, len(edges))
+        for full, at, now in zip(directions, (faces, points, edges), fresh):
+            full[at] = now
+        return directions
+
+    return moved
 
 
 def _apart(kind, x, pairs, ours, theirs, gap):
@@ -92,6 +112,7 @@ def separate(V, on, gap=GAP, rounds=ROUNDS, log=None, most=MOST):
     key = lambda e: np.minimum(e[..., 0], e[..., 1]) * len(x) + np.maximum(e[..., 0], e[..., 1])  # noqa: E731
     sides = np.stack([np.searchsorted(key(on.edges), key(on.faces[:, s])) for s in ([0, 1], [1, 2], [2, 0])], axis=1)
     beside, n = meshops.neighbour_mean(on.edges, len(x)), 0
+    moved = _moving_normals(on, x, sides)
     best, fewest, since = x.copy(), np.inf, 0
     for n in range(rounds):
         if n % AGAIN == 0:
@@ -100,7 +121,7 @@ def separate(V, on, gap=GAP, rounds=ROUNDS, log=None, most=MOST):
             faces, a = np.ascontiguousarray(faces[other]), a[other]
             other = on.body[edges[:, 0]] != on.body[edges[:, 2]]
             edges, b = np.ascontiguousarray(edges[other]), b[other]
-        normals = _normals(on, x, sides)
+        normals = moved(x)
         moves, weight, worst, tight = np.zeros_like(x), np.zeros(len(x)), 0.0, 0
         pushes = _face_pushes(on, x, faces, a[:, 1], sides, normals, gap), _edge_pushes(x, edges, b, normals, gap)
         for pairs, share, out, missing in pushes:

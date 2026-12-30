@@ -113,3 +113,17 @@ def test_grazing_a_triangle_and_cutting_its_edge_agree_with_the_plane_test(monke
     assert found[found[:, 0] < 8, 0].tolist() == [0, 2, 3, 4, 5, 7]
     monkeypatch.setattr(touch, "_kernel", lambda name: None)
     np.testing.assert_array_equal(found, measure._cuts(P, edges, faces, pairs))
+
+
+@pytest.mark.parametrize("rigid", [(), (0,), (1,), (0, 1)])
+def test_only_the_normals_of_the_moving_surfaces_have_to_be_found_again(rigid):
+    X, on = _on(*BLOCKS, rigid=rigid)
+    sides = np.column_stack(
+        [np.searchsorted(on.key(on.edges), on.key(on.faces[:, side])) for side in ([0, 1], [1, 2], [2, 0])]
+    )
+    normals = apart._moving_normals(on, X, sides)
+    rng = np.random.default_rng(42)
+    for _ in range(3):
+        P = X + (on.rigid == 0)[:, None] * rng.normal(size=X.shape) * 0.0001
+        for found, expected in zip(normals(P), apart._normals(P, on.faces, sides, len(on.edges))):
+            np.testing.assert_array_equal(found, expected)
