@@ -1,13 +1,17 @@
 mod between;
+mod crossings;
 mod folds;
 mod handed;
+mod lain;
 mod lanes;
 mod limbed;
 mod seen;
 mod surface;
+mod view;
 
 use folds::Folds;
 use handed::{Filled, Given};
+use lain::{Laid, Sheets};
 use limbed::{Field, Limbs};
 use seen::Eye;
 use surface::{Posed, Rest, Surface};
@@ -55,10 +59,10 @@ pub extern "C" fn seen(
     let mut eye = Eye::new();
     each(figure, &matrices, &mut out, |posed, out| {
         posed.whole();
-        let [back, hit] = eye.see(posed, &figure.surface, &looks, &ways);
+        let [back, hit] = eye.see(posed, &figure.surface.shell, &looks, &ways);
         *out = [back, hit];
         if back as f64 > doubt * hit as f64 {
-            let [back, all] = eye.see(posed, &figure.surface, &fine, &ways);
+            let [back, all] = eye.see(posed, &figure.surface.shell, &fine, &ways);
             out[0] = (hit as f64 * (back as f64 / all as f64)).round_ties_even() as i64;
         }
     });
@@ -149,4 +153,55 @@ pub extern "C" fn sunk(figure: &Figure, limbs: &Limbs, matrices: Given<[[f64; 4]
     each(figure, &matrices, &mut rows, |posed, depths| {
         limbs.judge(posed, &mut space, Some(depths));
     });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sheets(
+    trunk: usize,
+    position: &[f64; 3],
+    looks: Given<[[f64; 3]; 3]>,
+    ways: Given<[f64; 2]>,
+    through: f64,
+) -> Box<Sheets> {
+    Box::new(Sheets::new(trunk, *position, &looks, &ways, through))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn unlaid(sheets: Box<Sheets>) {
+    drop(sheets);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sheet(
+    figure: &Figure,
+    sheets: &mut Sheets,
+    points: Given<[f64; 3]>,
+    joints: Given<[usize; 4]>,
+    weights: Given<[f64; 4]>,
+    cell: Given<usize>,
+    own: Given<usize>,
+    inner: Given<usize>,
+    home: Given<usize>,
+    away: Given<f64>,
+    under: Given<usize>,
+    faces: Given<[usize; 3]>,
+    below: Given<[usize; 3]>,
+) {
+    let rest = Rest { points: &points, joints: &joints, weights: &weights, cell: &cell };
+    let (own, inner, home, away, under) = (&*own, &*inner, &*home, &*away, &*under);
+    sheets.add(&rest, &figure.surface, &Laid { own, inner, home, away, under, faces: &faces, below: &below });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lying(
+    figure: &Figure,
+    sheets: &Sheets,
+    off: Given<f64>,
+    matrices: Given<[[f64; 4]; 4]>,
+    mut out: Filled<f64>,
+) {
+    let many = sheets.count();
+    let (mut space, rows) = (sheets.space(&figure.surface), out.chunks_exact_mut(2 * many.max(1)));
+    let mut rows: Vec<(&mut [f64], &[f64])> = rows.zip(off.chunks_exact(many.max(1))).collect();
+    each(figure, &matrices, &mut rows, |posed, (out, off)| sheets.judge(posed, &mut space, off, out));
 }

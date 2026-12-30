@@ -122,11 +122,73 @@ def test_limbs_lie_as_deep_in_the_trunk_as_the_nearest_of_all_its_points_says(ma
     assert deep > 100
 
 
+def _come_through(P, faces, below, step, through):
+    looks, late = np.zeros((2, len(faces)), int)
+    corners = rays._corners(P, np.concatenate([faces, below]))
+    for direction in rays.DIRECTIONS[rays.VIEWED]:
+        line, depth, behind, face = rays._crossings(corners, direction, step)
+        place = line * 10**9 + depth - depth.min(initial=0)
+        own, under = ~behind & (face < len(faces)), np.sort(place[~behind & (face >= len(faces))])
+        looks += np.bincount(face[own], minlength=len(faces))
+        last = np.searchsorted(under, place[own]) - 1
+        met = (last >= 0) & (place[own] - np.append(under, 0)[last] < through * 1e7)
+        late += np.bincount(face[own][met], minlength=len(faces))
+    return looks, late
+
+
+def _sheets_of_spheres():
+    skeleton, rng = chain_skeleton(3, 0.05), np.random.default_rng(3)
+    (V, F), (U, G) = sphere(0.08, 16, 24), sphere(0.076, 20, 30)
+    points, faces = np.concatenate([V, U]), np.concatenate([F, G + len(V)])
+    m = _muscles(skeleton, points, faces, points, np.repeat([0, 2], [len(V), len(U)]))
+    m.layers["muscles"].cell[len(V) :] = 130
+    m.layers["muscles"].weights[:, 1] = share = rng.uniform(0, 0.3, len(points))
+    m.layers["muscles"].joints[:, 1], m.layers["muscles"].weights[:, 0] = 1, 1 - share
+    surface = pose.Surface(m)
+    under, inner = np.arange(len(V), len(points)), np.arange(0, len(V), 2)
+    away, home = cKDTree(surface.V[under]).query(surface.V[inner])
+    sheets = judged.Sheets(judged.Figure(surface), 1, skeleton.positions[1], body.THROUGH, body.LOOKS)
+    sheets.add(*(given := ("both", np.arange(len(V)), inner, under[home], away, under, F, G + len(V))))
+    return skeleton, sheets, [given], (12, 25)
+
+
+def _sheets_of_the_built():
+    given, add = [], judged.Sheets.add
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(judged.Sheets, "add", lambda own, *some: given.append(some) or add(own, *some))
+        lying = body.Lying(_built())
+    return lying.skeleton, lying.sheets, given, (2, 35)
+
+
+@pytest.mark.parametrize("made", [_sheets_of_spheres, pytest.param(_sheets_of_the_built, marks=pickled)])
+def test_a_broad_muscle_stands_off_and_lets_through_what_a_search_through_all_beneath_it_finds(made):
+    skeleton, sheets, given, (count, most) = made()
+    surface, trunk = sheets.figure.surface, sheets.trunk
+    stack, still = _postures(skeleton, count, most), pose.matrices(skeleton, {})[None]
+    off = np.random.default_rng(1).uniform(0.001, 0.02, (count, len(given)))
+    found, place, seen = sheets.shares(stack, off), skeleton.positions[trunk], np.zeros(2, int)
+    for n, (_, _, inner, _, away, under, faces, below) in enumerate(given):
+        _, late = _come_through(surface.V - place, faces, below, body.LOOKS, body.THROUGH)
+        faces = faces[late == 0]
+        for matrices, P, limit, shares in zip(stack, surface.each(stack), off[:, n], found[:, n]):
+            assert shares[0] == (cKDTree(P[under]).query(P[inner])[0] - away > limit).mean()
+            P = (P - matrices[trunk, :3] @ [*place, 1.0]) @ matrices[trunk, :3, :3]
+            looks, late = _come_through(P, faces, below, body.LOOKS, body.THROUGH)
+            assert shares[1] == late.sum() / max(looks.sum(), 1)
+            seen += shares > 0
+    assert seen.all() and (sheets.shares(still, off[:1])[..., 1] == 0).all()
+
+
 def _judging():
     faces, limbs = body.Faces(m := _limp()), body.Limbs(*_armed())
     stack = _postures(m.skeleton, 40, 90)
     yield from ((judge, stack) for judge in (faces.figure.seen_through, faces.folds.shares))
     yield from ((judge, _postures(limbs.skeleton, 40, 40)) for judge in (limbs.judged.deepest, limbs.judged.depths))
+    skeleton, sheets, *_ = _sheets_of_spheres()
+    yield (
+        lambda stack: sheets.shares(stack, np.full((len(stack), 1), 0.01)),
+        _postures(skeleton, 40, 25),
+    )
 
 
 def _found():

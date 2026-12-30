@@ -171,14 +171,25 @@ pub struct Patch {
     pub faces: Range<usize>,
 }
 
+impl Patch {
+    pub fn blocks(&self) -> Range<usize> {
+        self.points.start / LANES..self.points.end / LANES
+    }
+}
+
+#[derive(Default)]
+pub struct Shell {
+    pub patches: Vec<Patch>,
+    pub points: Vec<u32>,
+    pub faces: Vec<[[u8; SIDE]; 3]>,
+}
+
 pub struct Surface {
     clusters: Vec<Cluster>,
     weighted: Vec<Weighted>,
     slots: usize,
     pub slot: Vec<u32>,
-    pub patches: Vec<Patch>,
-    pub points: Vec<u32>,
-    pub faces: Vec<[[u8; SIDE]; 3]>,
+    pub shell: Shell,
 }
 
 pub struct Rest<'a> {
@@ -214,12 +225,10 @@ impl Surface {
             weighted: Vec::new(),
             slots: 0,
             slot: vec![0; rest.points.len()],
-            patches: Vec::new(),
-            points: Vec::new(),
-            faces: Vec::new(),
+            shell: Shell::default(),
         };
         own.gather(rest);
-        own.patch(rest, faces);
+        own.shell = Shell::new(rest, &own.slot, faces);
         own
     }
 
@@ -231,6 +240,10 @@ impl Surface {
 
     pub fn joints(&self) -> usize {
         self.clusters.iter().flat_map(|cluster| &cluster.joints).max().map_or(0, |joint| joint + 1)
+    }
+
+    pub fn count(&self) -> usize {
+        self.clusters.len()
     }
 
     pub fn slots(&self) -> usize {
@@ -312,8 +325,11 @@ impl Surface {
             });
         }
     }
+}
 
-    fn patch(&mut self, rest: &Rest, faces: &[[usize; 3]]) {
+impl Shell {
+    pub fn new(rest: &Rest, slot: &[u32], faces: &[[usize; 3]]) -> Self {
+        let mut own = Self::default();
         let shape = |face: &[usize; 3]| {
             let [a, b, c] = face.map(|corner| rest.points[corner]);
             let normal = crossed(&apart(&b, &a), &apart(&c, &a));
@@ -326,19 +342,20 @@ impl Surface {
         let cell = |face: u32| rest.cell[faces[face as usize][0]];
         order.sort_by_key(|face| cell(*face));
         for same in order.chunk_by_mut(|a, b| cell(*a) == cell(*b)) {
-            split(same, PATCH, f64::INFINITY, &|face| shapes[face as usize], &mut |of| self.add(of, faces));
+            split(same, PATCH, f64::INFINITY, &|face| shapes[face as usize], &mut |of| own.add(of, slot, faces));
         }
+        own
     }
 
-    fn add(&mut self, of: &[u32], faces: &[[usize; 3]]) {
-        let slots_of = |face: &u32| faces[*face as usize].map(|corner| self.slot[corner]);
+    fn add(&mut self, of: &[u32], slot: &[u32], faces: &[[usize; 3]]) {
+        let slots_of = |face: &u32| faces[*face as usize].map(|corner| slot[corner]);
         let mut slots: Vec<u32> = of.iter().flat_map(slots_of).collect();
         slots.sort_unstable();
         slots.dedup();
         if slots.len() > MOST {
             let (some, others) = of.split_at(of.len() / 2);
-            self.add(some, faces);
-            return self.add(others, faces);
+            self.add(some, slot, faces);
+            return self.add(others, slot, faces);
         }
         let local = |slot: u32| slots.binary_search(&slot).unwrap() as u8;
         let blocks = of.chunks(SIDE).map(|of| {
