@@ -247,7 +247,7 @@ def places_of(spec, sets, load="reference"):
     out = [(tuple(map(float, a)), load) for kind in sets if kind != "activation" for a in spec.get(kind, ())]
     if "activation" in sets:
         out += [(tuple(map(float, angles)), float(a)) for a in spec["activation"] for angles in spec["pilot"]]
-    rest = {(tuple(0.0 for _ in spec["turns"]), given) for given in {load, 0.0}}
+    rest = {(tuple(0.0 for _ in spec["turns"]), given) for given in ("reference", "passive", 0.0)}
     return [p for p in dict.fromkeys(out) if p not in rest]
 
 
@@ -264,7 +264,8 @@ class _Work:
         self.stamp, self.path = _stamp(self.own), self.folder / "region.pkl"
         self.own.system.matrix = self.own.system._order = None
         _save(self.path, self.own, pickle.HIGHEST_PROTOCOL)
-        loads = dict.fromkeys((load, *((0.0,) * ("activation" in sets))))
+        start = load if load in ("reference", "passive") else 0.0
+        loads = dict.fromkeys((start, *((0.0,) * ("activation" in sets))))
         self.done = {p.id: p for p in (at_rest(self.own, given, self.stamp) for given in loads)}
         self.barred, self.missed, spec = set(), {}, anatomy.table()["regions"][name]
         self.deep = spec.get("deep", np.inf)

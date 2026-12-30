@@ -74,6 +74,13 @@ def test_the_judgement_cannot_be_empty_or_fail_silently(monkeypatch, rows):
     run.run(["leg"], "judge")
 
 
+@pytest.mark.parametrize("load", ["other", "-0.2", "1.01", "inf", "nan"])
+def test_invalid_activations_stop_before_starting_a_solver(monkeypatch, load):
+    monkeypatch.setattr(anatomy, "table", lambda: {"regions": {"arm": {}}})
+    with pytest.raises(SystemExit, match="from 0 to 1"):
+        run.run(["arm"], "solve", load=load)
+
+
 def test_a_partial_judgement_needs_the_requested_positions_and_load(monkeypatch):
     spec = {"turns": ["x"], "fit": [[1]], "held": [[2]], "pilot": [[1]], "activation": [0.5]}
     monkeypatch.setattr(anatomy, "table", lambda: {"regions": {"arm": spec}})

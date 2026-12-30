@@ -136,6 +136,20 @@ def test_scheduling_only_needs_muscle_data_for_passive_loads(elbow, tmp_path):
     assert all(kept[p].key == place.key for p, place in found.items())
 
 
+def test_single_activation_is_solved_from_relaxed_rest_even_at_zero_angle(elbow, tmp_path, monkeypatch):
+    spec = TABLE["regions"]["elbow"]
+    monkeypatch.setitem(spec, "active", ["brachialis"])
+    monkeypatch.setitem(spec, "pilot", [[0], [10]])
+    targets = solve.places_of(spec, ("pilot",), 0.5)
+    assert targets == [((0.0,), 0.5), ((10.0,), 0.5)]
+    _, found = solve.run(["elbow"], ("pilot",), 0.5, 1, folder=tmp_path, keep_regions=False)["elbow"]
+    _, saved = solve.kept_places("elbow", tmp_path)
+    assert found[targets[0]].source == ((0.0,), 0.0)
+    assert np.min(found[targets[0]].r) < 1
+    for goal in targets:
+        assert saved[goal].stands and saved[goal].key == found[goal].key
+
+
 @pytest.mark.parametrize("angle", [20, 30])
 def test_the_fit_checks_even_a_converged_place_and_rechecks_when_it_changes(elbow, half, monkeypatch, angle):
     own = solve.build("elbow", log=lambda *_: None)

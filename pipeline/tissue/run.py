@@ -16,7 +16,15 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
     regions = regions or [n for n, spec in known.items() if not activation or spec.get("activation")]
     if unknown := (set(regions) - set(known)) | (set(steps) - {*STEPS, "bench", "prove", "shown"}):
         raise SystemExit(f"tissue: {', '.join(sorted(unknown))}: no region of rig/tissue.yaml and no step")
-    load = float(load) if load and load.replace(".", "", 1).isdigit() else load or "reference"
+    if load is None:
+        load = "reference"
+    elif load not in ("reference", "passive"):
+        try:
+            load = float(load)
+        except ValueError:
+            raise SystemExit("tissue: load must be reference, passive or a number from 0 to 1") from None
+        if not 0 <= load <= 1:
+            raise SystemExit("tissue: activation must be from 0 to 1")
     if unknown := set(asked) - {*solve.ALL, "activation"}:
         raise SystemExit(f"tissue: unknown pose sets: {', '.join(sorted(unknown))}")
     targets = {}
