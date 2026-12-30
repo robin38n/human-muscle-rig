@@ -36,9 +36,17 @@ def _region(m, meshes, names):
     for name in names:
         instance = next(i for i in m.instances if i.structure.id == name and i.side != "l")
         layer = m.layers[instance.structure.layer]
-        own.append((layer, np.flatnonzero(layer.cell == instance.cell)))
-        F.append(meshes[name][0][2].astype(np.int64) + count)
-        count += len(own[-1][1])
+        mine = layer.cell == instance.cell
+        points = np.flatnonzero(mine)
+        own.append((layer, points))
+        _, V, faces = meshes[name][0]
+        if len(points) != len(V):
+            active = layer.F[mine[layer.F[:, 0]]]
+            if not mine[active].all():
+                raise ValueError(f"{name}: face spans more than one structure")
+            faces = (np.cumsum(mine) - 1)[active]
+        F.append(faces.astype(np.int64) + count)
+        count += len(points)
     return own, F
 
 

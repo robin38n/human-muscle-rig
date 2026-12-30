@@ -4,7 +4,7 @@ import json
 import numpy as np
 
 from .. import kept, model, pose
-from ..forms import spec_of
+from ..forms import extended, spec_of
 from ..paths import BODY, BUILD
 from . import cells, equilibrium, expel, fibres, fronts, measure, solve
 
@@ -347,7 +347,11 @@ def _posed(own, m, angles):
     for i in m.instances:
         if i.structure.id in own.names and i.side != "l":
             layer, k = m.layers[i.structure.layer], own.names.index(i.structure.id)
-            P[s.start[k] : s.start[k + 1]] = pose.skinned(layer, M, np.flatnonzero(layer.cell == i.cell))
+            target = P[s.start[k] : s.start[k + 1]]
+            placed = pose.skinned(layer, M, np.flatnonzero(layer.cell == i.cell))
+            if len(placed) != len(target):
+                placed = extended(placed, own.divided[i.structure.id])
+            target[:] = placed
     return P
 
 

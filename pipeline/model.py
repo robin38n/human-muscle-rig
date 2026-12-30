@@ -59,6 +59,7 @@ class Model:
     plain: dict = field(default_factory=dict)
     shapes: forms.Forms | None = None
     not_ridden: dict = field(default_factory=dict)
+    divided: bool = False
 
     @property
     def triangles(self):
@@ -75,6 +76,8 @@ def shapes_of(m):
 def untouched(m):
     if not m.plain:
         return m
+    if getattr(m, "divided", False):
+        return _assemble(lambda _: None, forms.Fitted())
     meshes, layers = lattice.load_meshes(), {name: replace(layer) for name, layer in m.layers.items()}
     for name in {i.structure.layer for i in m.instances if i.structure.id in m.plain}:
         layer = layers[name]
@@ -365,17 +368,29 @@ def _moved(fitted, piece):
     return fitted.shapes(piece.structure.id, piece.instance.side, piece.V.astype(np.float64), piece.F)
 
 
-def _assemble(log):
-    structures, meshes, skeleton = catalog.load(), _meshes(), rig.build()
+def _split_shade(pieces, edges, values):
+    sizes = [len(piece.V) - len(edges.get(piece.structure.id, ())) for piece in pieces]
+    parts = np.split(values, np.cumsum(sizes)[:-1])
+    return np.concatenate([forms.extended(part, edges.get(p.structure.id)) for part, p in zip(parts, pieces)])
+
+
+def _assemble(log, fitted=None):
+    structures, meshes, skeleton = catalog.load(), lattice.load_meshes(), rig.build()
     with parallel.threads(1) as pool:
         shaded = pool.submit(_shaded, log)
         weights, lighter = _weights(structures, meshes, skeleton, log)
         ao, line = shaded.result()
-    fitted = forms.load(skeleton, meshes, log)
+    if fitted is None:
+        fitted = forms.load(skeleton, meshes, log)
     plain = {sid: weights[sid, meshes[sid][0][0]] for sid in fitted.rest}
     weights |= {(sid, meshes[sid][0][0]): own for sid, own in fitted.weights.items()}
-    meshes = {**meshes, **{sid: [(meshes[sid][0][0], V, meshes[sid][0][2])] for sid, V in fitted.rest.items()}}
+    meshes = {
+        **meshes,
+        **{sid: [(meshes[sid][0][0], V, fitted.faces.get(sid, meshes[sid][0][2]))] for sid, V in fitted.rest.items()},
+    }
     instances, pieces = _pieces(structures, meshes)
+    if fitted.edges:
+        ao, line = (_split_shade(pieces, fitted.edges, field) for field in (ao, line))
     moving = []
     for piece in pieces:
         joints, own = weights[piece.part]
@@ -385,7 +400,7 @@ def _assemble(log):
     opened = [pose.matrices(skeleton, spec) for spec in skeleton.config["opened"]]
     ao = np.minimum(ao + np.concatenate(shade.freed(moving, opened)), 1) * (1 - BORDER_STRENGTH * line)
 
-    model = Model(skeleton, instances=instances, plain=plain)
+    model = Model(skeleton, instances=instances, plain=plain, divided=bool(fitted.edges))
     for piece in pieces:
         if piece.instance.side == "r" and piece.part in not_ridden and piece.structure.id not in fitted.weights:
             assert piece.structure.id not in model.not_ridden, "one mesh a muscle"

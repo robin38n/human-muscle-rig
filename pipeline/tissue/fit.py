@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import numpy as np
 
@@ -99,14 +100,42 @@ class Told:
         return self.motion.solve(region.spec_of(self.turns, angles))[self.index if index is None else index]
 
 
-def _weights(half, m, n, told):
+def _subdivided(half, told):
+    soft, divided, seen = dict(half.soft), {}, {}
+    for t in told:
+        for i, n in enumerate(t.names):
+            edges = t.own.divided.get(n)
+            if n in seen and not np.array_equal(seen[n], edges):
+                raise ValueError(f"{n}: regions disagree about subdivision")
+            seen[n] = edges
+            if edges is None:
+                continue
+            b = t.own.system.softs[i]
+            if n in divided and not np.array_equal(soft[n][1], b.F):
+                raise ValueError(f"{n}: regions disagree about faces")
+            if not np.array_equal(forms.extended(half.soft[n][0], edges), b.V):
+                raise ValueError(f"{n}: the new points are not on the original edges")
+            soft[n] = b.V, b.F
+            divided[n] = edges
+    return replace(half, soft=soft), divided
+
+
+def _today(names, raw, divided, placed):
+    if not any(n in divided for n in names):
+        return placed
+    sizes = [len(raw.soft[n][0]) for n in names]
+    parts = np.split(placed, np.cumsum(sizes)[:-1])
+    return np.concatenate([forms.extended(own, divided.get(n)) for n, own in zip(names, parts)])
+
+
+def _weights(half, m, n, told, edges=None):
     X, F = half.soft[n]
     samples, fixed = [transfer.Sample(pose.matrices(half.skeleton, {}), X)], {}
     for t in told:
         if n in t.at:
             samples += [transfer.Sample(t.matrices[k], t.Y[k][t.at[n]]) for k in t.some]
             fixed |= t.fixed[n]
-    W = transfer.fit_weights(X, F, before(m, n), samples, half.skeleton.parents, fixed)
+    W = transfer.fit_weights(X, F, forms.extended(before(m, n), edges), samples, half.skeleton.parents, fixed)
     return skin.top_influences(W, half.skeleton.parents)
 
 
@@ -234,10 +263,14 @@ def run(names, m, log=print, checked=None):
         raise ValueError("cannot fit without solved regions")
     raw, half = rest.load(log=log)
     told, table, out = [Told(name, half, checked, complete=True) for name in names], {}, {}
+    half, divided = _subdivided(half, told)
     structures = list(dict.fromkeys(n for t in told for n in t.names))
     count = len(half.skeleton.names)
     for n in structures:
-        joints, weights = _weights(half, m, n, told)
+        joints, weights = _weights(half, m, n, told, divided.get(n))
+        if n in divided:
+            out[f"{n}/edges"] = divided[n].astype(np.int32)
+            out[f"{n}/faces"] = half.soft[n][1].astype(np.int32)
         out |= {f"{n}/joints": joints.astype(np.uint8), f"{n}/weights": weights.astype(np.float32)}
     every = anatomy.table()["regions"]
     regions, solved = [every[name] for name in names], {n for spec in every.values() for n in spec["soft"]}
@@ -265,7 +298,8 @@ def run(names, m, log=print, checked=None):
         for k, (place, M, Y) in enumerate(zip(t.places, t.matrices, t.Y)):
             taken = np.tensordot(form(t.rotations(place.angles, form.index)), D, 1)
             row = {"angles": place.angles, "fitted": k in t.some, "stands": place.stands}
-            placed = {"today": transfer.skinned(*today, M), "weights": transfer.skinned(X, W, M),
+            previous = _today(t.names, raw, divided, transfer.skinned(*today, M))
+            placed = {"today": previous, "weights": transfer.skinned(X, W, M),
                       "shapes": transfer.skinned(X, W, M, taken)}  # fmt: skip
             for key, P in placed.items():
                 errors = forms.by_structure(Y, P, faces, area)

@@ -6,7 +6,7 @@ from . import meshops
 from .paths import BODY, RIG
 
 FITTED = RIG / "tissue"
-VERSION = 4
+VERSION = 5
 MEANT, LARGEST, STEP = 0.001, 0.003, 5e-5
 VOLUME = 0.02
 LIMBS = {"arm": ("arm", "shoulder"), "leg": ("leg", "hip")}
@@ -179,6 +179,12 @@ def proofs(body=BODY):
     return out
 
 
+def extended(points, edges):
+    if edges is None:
+        return points
+    return np.concatenate([points, points[edges].mean(1)])
+
+
 @dataclass
 class Fitted:
     rest: dict = field(default_factory=dict)
@@ -186,6 +192,8 @@ class Fitted:
     forms: Forms = field(default_factory=lambda: Forms([]))
     moves: dict = field(default_factory=dict)
     changed: list = field(default_factory=list)
+    edges: dict = field(default_factory=dict)
+    faces: dict = field(default_factory=dict)
 
     def limb(self, structure):
         own = {region for name, region in self.moves if name == structure}
@@ -228,6 +236,23 @@ def load(skeleton, meshes, log=print, body=BODY):
                 out.changed.append(name)
                 continue
             out.rest[name] = data[f"{name}/V"]
+            if f"{name}/edges" in data:
+                edges = data[f"{name}/edges"].astype(np.int64)
+                faces = data[f"{name}/faces"].astype(np.int64)
+                if (
+                    edges.ndim != 2
+                    or edges.shape[1] != 2
+                    or (edges < 0).any()
+                    or (edges >= len(V)).any()
+                    or len(V) + len(edges) != len(out.rest[name])
+                    or faces.ndim != 2
+                    or faces.shape[1] != 3
+                    or (faces < 0).any()
+                    or (faces >= len(out.rest[name])).any()
+                    or f"{name}/joints" not in data
+                ):
+                    raise ValueError(f"{name}: invalid subdivision")
+                out.edges[name], out.faces[name] = edges, faces
             if f"{name}/joints" in data:
                 out.weights[name] = data[f"{name}/joints"].astype(np.uint16), data[f"{name}/weights"]
         both = []
