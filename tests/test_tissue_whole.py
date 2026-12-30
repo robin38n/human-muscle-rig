@@ -363,6 +363,18 @@ def test_the_return_leg_does_not_change_load_or_turn_the_forearm_instead_of_exte
     assert prove._beyond(start, places) is places[4]
 
 
+def test_a_wider_region_may_add_bones_but_cannot_drop_a_reference_reaction():
+    from pipeline.tissue import prove
+
+    P = np.zeros((2, 3))
+    force = {"ulna": np.array([0, 0, 1]), "humerus": np.array([0, 0, -1])}
+    args = ["brachialis"], [0, 2], P, P, np.ones(2), force
+    limit = prove.SURFACE, prove.REACTION
+    assert prove._compare(*args, force | {"radius": np.ones(3)}, limit)["holds"]
+    row = prove._compare(*args, {"ulna": force["ulna"]}, limit)
+    assert not row["holds"] and "humerus" in row["why"]
+
+
 def test_a_small_muscle_cannot_hide_behind_the_surface_area_of_a_large_one():
     from pipeline.tissue import prove
 

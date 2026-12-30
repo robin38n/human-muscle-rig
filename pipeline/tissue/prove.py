@@ -60,7 +60,9 @@ def _beyond(place, found):
 
 
 def _compare(names, start, P, Q, area, force, pushed, limit):
-    bones = sorted(set(force) & set(pushed))
+    if missing := sorted(force.keys() - pushed.keys()):
+        return {"holds": False, "why": "missing reactions for " + ", ".join(missing)}
+    bones = sorted(force)
     size = sum(np.linalg.norm(force[b]) for b in bones)
     if not size or not np.isfinite(size):
         return {"holds": False, "why": "no finite nonzero reference for the reactions"}
