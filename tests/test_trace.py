@@ -144,8 +144,7 @@ def repo(tmp_path, monkeypatch):
     monkeypatch.setattr(trace, "ROOT", tmp_path)
     monkeypatch.setattr(trace, "PACKAGE", tmp_path / "pipeline")
     monkeypatch.setattr(trace, "_parsed", {})
-    monkeypatch.setattr(trace, "_known", None)
-    monkeypatch.setattr(trace, "_found", {})
+    monkeypatch.setattr(trace, "_known", {})
     return tmp_path
 
 
@@ -193,8 +192,7 @@ def test_a_source_is_taken_apart_once_for_all_processes_and_again_when_it_change
 
     def later():
         monkeypatch.setattr(trace, "_parsed", {})
-        monkeypatch.setattr(trace, "_known", None)
-        monkeypatch.setattr(trace, "_found", {})
+        monkeypatch.setattr(trace, "_known", {})
         asked.clear()
 
     used = run(repo, "from pipeline import a\na.f(1)")
@@ -204,19 +202,33 @@ def test_a_source_is_taken_apart_once_for_all_processes_and_again_when_it_change
     later()
     assert trace.changed(used) == ["code pipeline/a.py f"] and asked == [(repo / "pipeline/a.py").read_text()]
     later()
-    assert trace.changed(used) == ["code pipeline/a.py f"] and len(asked) == 1
+    assert trace.changed(used) == ["code pipeline/a.py f"] and not asked
     (repo / "pipeline/a.py").write_text(source)
     later()
     assert trace.changed(used) == [] and not asked
-    (repo / trace.KNOWN).write_text('{"pipeline/a.py": ["')
+    for kept_apart in (repo / trace.KNOWN).glob("pipeline-a-*"):
+        kept_apart.write_text('[{"*": "')
     later()
-    assert trace.changed(used) == [] and source in asked
+    assert trace.changed(used) == [] and asked == [source]
 
 
-def test_what_splitting_a_changed_source_takes_is_no_cost_of_the_stage(monkeypatch):
+def test_the_newest_versions_of_a_source_stay_apart_and_older_ones_go(repo, monkeypatch):
+    monkeypatch.setattr(trace, "VERSIONS", 2)
+    source = (repo / "pipeline/a.py").read_text()
+    for more in range(4):
+        trace._split("pipeline/a.py", source + f"\nMORE = {more}\n")
+    trace._split("pipeline/b.py", (repo / "pipeline/b.py").read_text())
+    left = sorted(path.name.rpartition("-")[0] for path in (repo / trace.KNOWN).iterdir())
+    assert left == ["pipeline-a", "pipeline-a", "pipeline-b"]
+    monkeypatch.setattr(trace, "_known", {})
+    monkeypatch.setattr(trace, "pieces", None)
+    assert "MORE=" in trace._split("pipeline/a.py", source + "\nMORE = 3\n")[0]
+
+
+def test_what_splitting_a_changed_source_takes_is_no_cost_of_the_stage(monkeypatch, tmp_path):
     source = Path(carry.__file__).read_text(encoding="utf-8")
     monkeypatch.setattr(trace, "_known", {})
-    monkeypatch.setattr(trace, "_found", {})
+    monkeypatch.setattr(trace, "KNOWN", tmp_path)
     with cost.spending() as splitting:
         trace.pieces(source, "pipeline/carry.py")
     with cost.spending() as stage:
@@ -230,9 +242,8 @@ def test_a_file_of_split_sources_that_is_held_open_ends_no_work(repo, monkeypatc
 
     monkeypatch.setattr(trace.os, "replace", refused)
     monkeypatch.setattr(Path, "unlink", refused)
-    trace._pieces("pipeline/a.py")
-    trace._hand_on()
-    assert trace._found
+    assert "f" in trace._pieces("pipeline/a.py")[0]
+    assert not list((repo / trace.KNOWN).glob("pipeline-*"))
 
 
 def test_an_edit_counts_where_the_code_ran_and_only_there(repo):
