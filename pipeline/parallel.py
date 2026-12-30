@@ -209,6 +209,16 @@ def _unlock(handle):
 
 
 @contextmanager
+def alone(path):
+    with open(path, "a+") as lock:
+        _lock_blocking(lock)
+        try:
+            yield
+        finally:
+            _unlock(lock)
+
+
+@contextmanager
 def one_run_at_a_time(path, holder):
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a+") as lock:
