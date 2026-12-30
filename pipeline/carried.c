@@ -15,25 +15,29 @@ static inline Between between(double at, int64_t count) {
     return (Between){low, low + 1 < count ? low + 1 : low, less, 1.0 - less};
 }
 
-static inline double corner(float value, double x, double y, double z) { return (double)value * x * y * z; }
+static inline double corner(double value, double x, double y, double z) { return value * x * y * z; }
 
-static inline float read(const float *field, const int64_t *shape, int64_t wide, const Between *at) {
-    const Between x = at[0], y = at[1], z = at[2];
-    const int64_t line = shape[2], plane = shape[1] * line;
-    const float *a = field + x.low * plane * wide, *b = field + x.high * plane * wide;
-    const int64_t ll = (y.low * line + z.low) * wide, lh = (y.low * line + z.high) * wide;
-    const int64_t hl = (y.high * line + z.low) * wide, hh = (y.high * line + z.high) * wide;
-    double sum = 0;
-    sum += corner(a[ll], x.less, y.less, z.less);
-    sum += corner(a[lh], x.less, y.less, z.more);
-    sum += corner(a[hl], x.less, y.more, z.less);
-    sum += corner(a[hh], x.less, y.more, z.more);
-    sum += corner(b[ll], x.more, y.less, z.less);
-    sum += corner(b[lh], x.more, y.less, z.more);
-    sum += corner(b[hl], x.more, y.more, z.less);
-    sum += corner(b[hh], x.more, y.more, z.more);
-    return (float)sum;
-}
+#define READS(read, type)                                                                                     \
+    static inline type read(const type *field, const int64_t *shape, int64_t wide, const Between *at) {       \
+        const Between x = at[0], y = at[1], z = at[2];                                                        \
+        const int64_t line = shape[2], plane = shape[1] * line;                                               \
+        const type *a = field + x.low * plane * wide, *b = field + x.high * plane * wide;                     \
+        const int64_t ll = (y.low * line + z.low) * wide, lh = (y.low * line + z.high) * wide;                \
+        const int64_t hl = (y.high * line + z.low) * wide, hh = (y.high * line + z.high) * wide;              \
+        double sum = 0;                                                                                       \
+        sum += corner(a[ll], x.less, y.less, z.less);                                                         \
+        sum += corner(a[lh], x.less, y.less, z.more);                                                         \
+        sum += corner(a[hl], x.less, y.more, z.less);                                                         \
+        sum += corner(a[hh], x.less, y.more, z.more);                                                         \
+        sum += corner(b[ll], x.more, y.less, z.less);                                                         \
+        sum += corner(b[lh], x.more, y.less, z.more);                                                         \
+        sum += corner(b[hl], x.more, y.more, z.less);                                                         \
+        sum += corner(b[hh], x.more, y.more, z.more);                                                         \
+        return (type)sum;                                                                                     \
+    }
+
+READS(read, float)
+READS(read_double, double)
 
 void followed(int64_t n, const double *asked, int64_t rounds, double step, double enough, const float *shift,
               const int64_t *shape, const double *origin, double spacing, double *found) {
@@ -149,4 +153,37 @@ void taken(const int64_t *size, const int64_t *low, const double *share, const f
             }
         }
     many[0] = count;
+}
+
+static inline double on_a_plane(const double *field, int64_t line, Between y, Between z) {
+    const double *a = field + y.low * line, *b = field + y.high * line;
+    double sum = 0;
+    sum += a[z.low] * y.less * z.less;
+    sum += a[z.high] * y.less * z.more;
+    sum += b[z.low] * y.more * z.less;
+    sum += b[z.high] * y.more * z.more;
+    return sum;
+}
+
+void came(int64_t n, const double *at, int64_t rounds, double side, double reach, double h, const int64_t *shape,
+          const double *depth, const double *gives, const double *lack, const double *way, double *source) {
+    const int64_t all = shape[0] * shape[1] * shape[2];
+    for (int64_t i = 0; i < n; i++, at += 3, source += 3) {
+        for (int k = 0; k < 3; k++) source[k] = at[k];
+        for (int64_t round = 0; round < rounds; round++) {
+            Between cell[3];
+            int moved = 0;
+            for (int k = 0; k < 3; k++) cell[k] = between(source[k], shape[k]);
+            const double deep = side * read_double(depth, shape, 1, cell);
+            const double near = 1.0 - (deep > 0 ? deep : 0.0) / reach, share = near < 0 ? 0.0 : near > 1 ? 1.0 : near;
+            const double much = on_a_plane(lack, shape[2], cell[1], cell[2]) * read_double(gives, shape, 1, cell);
+            for (int k = 0; k < 3; k++) {
+                const double by = side * (much * (share * share)) * read_double(way + k * all, shape, 1, cell);
+                const double from = at[k] - by / h;
+                moved |= from != source[k];
+                source[k] = from;
+            }
+            if (!moved) break;
+        }
+    }
 }

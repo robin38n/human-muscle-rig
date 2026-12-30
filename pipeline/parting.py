@@ -1,7 +1,7 @@
 import numpy as np
 from scipy import ndimage
 
-from . import parallel, voxel
+from . import native, parallel, voxel
 
 ROOM = 0.0036
 REACH = 0.018
@@ -12,6 +12,7 @@ BONE = 0.008
 EVEN = 0.006
 WIDE = 0.005
 ROUNDS = 6
+TURNS = 6
 ARM = (
     "humerus",
     "triceps_long",
@@ -57,24 +58,32 @@ class _Sheet:
     def _much(self, depth, gives, lack, trunk):
         return lack * gives * np.clip(1 - np.maximum(depth if trunk else -depth, 0) / REACH, 0, 1) ** 2
 
+    def _came(self, at, trunk):
+        source = at.copy()
+        if in_c := _in_c():
+            fields = self.depth, self.gives, self.lack[trunk], self.way
+            in_c(len(at), at, TURNS, 1 if trunk else -1, REACH, self.h, np.array(self.depth.shape), *fields, source)
+            return source
+        for _ in range(TURNS):
+            source = at - self.move(source, trunk) / self.h
+        return source
+
     def moved(self, label, own, trunk):
         lack = np.broadcast_to(self.lack[trunk], self.depth.shape)
         moves = np.abs(self.depth) < REACH + ROOM
         moves[moves] = self._much(self.depth[moves], self.gives[moves], lack[moves], trunk) > 0
-        at = np.argwhere(moves).astype(np.float64)
-
-        def came_from(part):
-            source = at[part]
-            for _ in range(6):
-                source = at[part] - self.move(source, trunk) / self.h
-            return source
-
-        source = np.concatenate(parallel.tmap(came_from, parallel.runs(len(at), 50_000)))
+        at = np.argwhere(moves).astype(np.float64, order="C")
+        source = np.concatenate(parallel.tmap(lambda part: self._came(at[part], trunk), parallel.runs(len(at), 50_000)))
         source = np.clip(np.rint(source).astype(int), 0, np.array(label.shape) - 1)
         out = np.where(own, label, 0)
         came = tuple(source.T)
         out[tuple(at.astype(int).T)] = np.where(own[came], label[came], 0)
         return out
+
+
+def _in_c():
+    whole, real, reals = native.WHOLE, native.REAL, native.REALS
+    return native.compiled("carried", "came", whole, reals, whole, real, real, real, native.WHOLES, *[reals] * 5)
 
 
 def _giving(bone, h):
