@@ -222,6 +222,11 @@
    "reads": [],
    "units": 500320
   },
+  "laid/latissimus_dorsi riding": {
+   "instructions": 172000000000.0,
+   "reads": [],
+   "units": 188256
+  },
   "laid/pectoralis_major": {
    "instructions": 84300000000.0,
    "reads": [],
@@ -251,6 +256,11 @@
    "instructions": 155000000000.0,
    "reads": [],
    "units": 531300
+  },
+  "laid/trapezius settled": {
+   "instructions": 56500000000.0,
+   "reads": [],
+   "units": 142968
   },
   "lite": {
    "instructions": 30100000000.0,
