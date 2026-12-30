@@ -475,6 +475,35 @@ binding:
         closed: 0.012
         trunk: true
         volume: [100, 4]
+        rides:
+          bone: blade_angle
+          beneath: trapezius
+          joints: [shoulder, acromion, clavicle, scapula, blade_angle, blade_root, blade_top, trapezius_clavicle,
+                   pectoral_outer, pectoral_lower, latissimus_arm, teres_major_arm, spine_03, spine_04, spine_05]
+          edge: 0.008
+          reaches: [0.012, 0.045]
+          down: 0.140
+          free: 0.038
+          fair: 1.5
+          stay: 0.005
+          rounds: 3
+          poses:
+            - {shoulder: {elevation: 10}}
+            - {shoulder: {elevation: 20}}
+            - {scapula: {elevation: 10}}
+            - {scapula: {elevation: -10}}
+            - {scapula: {elevation: 10}, shoulder: {elevation: 20}}
+            - {shoulder: {elevation: 20}, upper_arm: {flexion: 90}}
+            - {shoulder: {elevation: 20}, upper_arm: {abduction: 150, rotation: 45}}
+            - {shoulder: {elevation: 21}, upper_arm: {flexion: 120, abduction: -6}}
+            - {shoulder: {elevation: 21}, upper_arm: {flexion: 140, abduction: -6, rotation: -6}}
+            - {shoulder: {elevation: 21}, upper_arm: {flexion: 157, abduction: -6, rotation: -30}}
+            - {shoulder: {elevation: 21}, upper_arm: {flexion: 170, abduction: -6, rotation: -60}}
+            - {shoulder: {elevation: 10}, upper_arm: {flexion: 157, abduction: -6, rotation: -6}}
+            - &hang {shoulder: {elevation: 21}, upper_arm: {flexion: 157, abduction: -6, rotation: -6}}
+            - *hang
+            - *hang
+          settles: {stay: 8, rounds: 2}
       teres_major:
         under: [scapula, subscapularis, infraspinatus, teres_minor, humerus, triceps_long]
         beside: [latissimus_dorsi]
@@ -492,7 +521,6 @@ binding:
                 semispinalis_capitis, splenius, levator_scapulae, sternocleidomastoid, scalenes, erector_spinae,
                 deep_spinal_muscles, serratus_posterior_inferior, rhomboids, scapula, supraspinatus, infraspinatus]
         over: [latissimus_dorsi]
-        carries: {latissimus_dorsi: {down: 0.060, near: 0, far: 0.030}}
         also:
           - {scapula: {elevation: -5, protraction: -4}, upper_arm: {flexion: -44, abduction: -1, rotation: -16}}
           - {scapula: {elevation: -8, protraction: -14}, upper_arm: {horizontal: -14, flexion: -13, abduction: 26, rotation: -14}}

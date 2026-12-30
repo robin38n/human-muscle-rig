@@ -480,11 +480,10 @@ def carry_over(structures, log=print):
     lattice.savez(BUILD / "shape.npz", shifts | {"spacing": kept.spacing} | joints | ratios, compressed=True)
 
     out = {}
-    for name, parts in (meshes | lattice.load_meshes(source, unraised=True)).items():
-        sid = name.removesuffix(lattice.UNRAISED)
+    for sid, parts in meshes.items():
         soft = by_id[sid].layer != "bones"
-        out[name] = [(key, carried(V, limb[his.index[sid]]) if soft else maps[key_of[sid, key]](V), F)
-                     for key, V, F in parts]  # fmt: skip
+        out[sid] = [(key, carried(V, limb[his.index[sid]]) if soft else maps[key_of[sid, key]](V), F)
+                    for key, V, F in parts]  # fmt: skip
     return _lattice(structures, his, carried, tissue, limb, spec["stature"], log), out
 
 

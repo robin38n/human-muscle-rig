@@ -52,7 +52,6 @@ class Structure:
     cover_mm: float = 0.0
     join_mm: float = 0.0
     grow_mm: float = 0.0
-    rise_mm: float = 0.0
     beside: str | None = None
     joints: tuple = ()
     surface: tuple = ()
@@ -102,7 +101,6 @@ def _structures(path):
             cover_mm=entry.pop("cover_mm", 0.0),
             join_mm=entry.pop("join_mm", 0.0),
             grow_mm=entry.pop("grow_mm", 0.0),
-            rise_mm=entry.pop("rise_mm", 0.0),
             beside=entry.pop("beside", None),
             joints=tuple(entry.pop("joints", ())),
             surface=tuple(entry.pop("surface", ())),
