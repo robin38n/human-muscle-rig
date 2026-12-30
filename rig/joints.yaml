@@ -536,6 +536,52 @@ binding:
         trunk: true
         contact: [4000000, 12000]
         volume: [80, 12]
+      subscapularis:
+        under: [scapula, humerus]
+        poses: &round_the_shoulder
+          - {upper_arm: {abduction: 30}}
+          - {upper_arm: {abduction: 60, rotation: -30}}
+          - {upper_arm: {abduction: 90}}
+          - {upper_arm: {abduction: 90, rotation: 60}}
+          - {upper_arm: {abduction: 120, rotation: 30}}
+          - {upper_arm: {abduction: 150, rotation: 45}}
+          - {upper_arm: {abduction: 168, rotation: 50}}
+          - {upper_arm: {flexion: 45}}
+          - {upper_arm: {flexion: 90, rotation: -45}}
+          - {upper_arm: {flexion: 90, rotation: 30}}
+          - &forward_120 {upper_arm: {flexion: 120}}
+          - {upper_arm: {flexion: 150, rotation: 30}}
+          - {upper_arm: {flexion: 160, rotation: -60}}
+          - &forward_175 {upper_arm: {flexion: 175}}
+          - {upper_arm: {abduction: 90, horizontal: 45}}
+          - {upper_arm: {abduction: 90, horizontal: 90}}
+          - {upper_arm: {abduction: 90, horizontal: -30}}
+          - {upper_arm: {flexion: 90, horizontal: 45}}
+          - {upper_arm: {flexion: -40}}
+          - {upper_arm: {flexion: -80}}
+          - {upper_arm: {flexion: -105, abduction: 10}}
+          - {upper_arm: {flexion: -130, abduction: 8}, scapula: {elevation: -5}}
+          - {upper_arm: {rotation: 60}}
+          - {upper_arm: {rotation: -70}}
+          - *hang
+          - {upper_arm: {flexion: 162, abduction: 14, rotation: -58}, shoulder: {elevation: 21}}
+          - {upper_arm: {abduction: 150, rotation: 50}, shoulder: {elevation: 20}}
+          - {shoulder: {elevation: 22}}
+          - {upper_arm: {flexion: 90}, scapula: {protraction: 18}}
+          - {scapula: {protraction: -15}}
+          - &back_and_bent {upper_arm: {flexion: -60, abduction: 16, rotation: -8}, scapula: {protraction: -6, elevation: 7, upward: 7}, forearm: {flexion: 85}}
+          - &far_back {upper_arm: {flexion: -124, abduction: 4, rotation: -1}, shoulder: {elevation: 10}, spine: {flexion: [5, 5, 6, 6, 6]}}
+        joints: [scapula, upper_arm, upper_arm_ease1, upper_arm_ease2]
+        ends:
+          - {bones: [scapula], within: 0.004, joints: [scapula]}
+          - {bones: [humerus], within: 0.004, joints: [upper_arm]}
+        closed: 0.004
+        contact: [20000000, 0]
+        volume: [100, 4]
+        even: 0.012
+        fair: 100
+        stay: 0.02
+        rounds: 3
       pectoralis_major:
         muscles: [pectoralis_major_clavicular, pectoralis_major_sternocostal, pectoralis_major_abdominal]
         under: [sternum, ribs, costal_cartilage, intercostals, clavicle, scapula, pectoralis_minor, serratus_anterior,
@@ -545,34 +591,78 @@ binding:
                         external_oblique, rectus_abdominis], by: [scapula, upper_arm_ease1, upper_arm_ease2]}
         follows: [deltoid_anterior]
         alike: [0.014, 0.012]
-        joints: [spine_03, spine_04, spine_05, shoulder, clavicle, acromion, scapula, coracoid, upper_arm,
-                 upper_arm_ease1, upper_arm_ease2, pectoral_inner, pectoral_outer, pectoral_upper, pectoral_middle,
-                 pectoral_lower]
+        poses: *round_the_shoulder
+        also: [*hang, *hang]
+        instead: {shoulder: clavicle, pectoral_inner: clavicle, pectoral_outer: clavicle, acromion: scapula}
+        joints: [spine_03, spine_04, spine_05, clavicle, scapula, coracoid, upper_arm, upper_arm_ease1, upper_arm_ease2,
+                 pectoral_upper, pectoral_middle, pectoral_lower]
         ends:
           - {bones: [sternum, costal_cartilage, external_oblique, rectus_abdominis], within: 0.004,
-             joints: [spine_01, spine_02, spine_03, spine_04, spine_05]}
-          - {bones: [clavicle], within: 0.004, joints: [clavicle, pectoral_inner, pectoral_outer]}
+             joints: [spine_01, spine_02, spine_03, spine_04, spine_05], clear: {upper_arm: 0.17}}
+          - {bones: [clavicle], within: 0.004, joints: [clavicle]}
           - {bones: [humerus], within: 0.006, joints: [upper_arm, pectoral_upper, pectoral_middle, pectoral_lower]}
         closed: 0.012
         trunk: true
-        contact: [6000000, 12000]
+        contact: [6000000, 1000000]
         volume: [100, 4]
-        fair: 10
+        even: 0.015
+        fair: 100
+      triceps_long:
+        under: [scapula, humerus, subscapularis, teres_major, triceps_medial, triceps_lateral]
+        poses:
+          - {upper_arm: {abduction: 90}}
+          - {upper_arm: {abduction: 150, rotation: 45}}
+          - {upper_arm: {flexion: 90}}
+          - *forward_175
+          - {upper_arm: {abduction: 90, horizontal: 90}}
+          - &back_50 {upper_arm: {flexion: -50}}
+          - *back_50
+          - *back_and_bent
+          - *back_and_bent
+          - *far_back
+          - *far_back
+          - {upper_arm: {rotation: 60}}
+          - {upper_arm: {rotation: -70}}
+          - *hang
+        joints: [scapula, upper_arm, upper_arm_ease1, upper_arm_ease2, triceps_blade, triceps_arm, teres_major_arm, coracoid]
+        ends:
+          - {bones: [scapula], within: 0.008, joints: [scapula, triceps_blade]}
+          - {bones: [humerus], within: 0.080, joints: [upper_arm, forearm, forearm_ease1], clear: {upper_arm: 0.12}}
+        closed: 0.004
+        contact: [6000000, 0]
+        volume: [100, 4]
+        even: 0.012
+        fair: 60
+        stay: 0.02
+        rounds: 3
       deltoid:
         muscles: [deltoid_anterior, deltoid_lateral, deltoid_posterior]
-        under: [humerus, supraspinatus, infraspinatus, teres_minor, pectoralis_major_clavicular]
+        under: [humerus, supraspinatus, infraspinatus, teres_minor, pectoralis_major_clavicular, teres_major,
+                biceps_brachii_short, biceps_brachii_long, coracobrachialis, subscapularis]
+        beside: [triceps_lateral]
+        pull: 60
+        poses: *round_the_shoulder
+        also:
+          - *far_back
+          - *far_back
+          - *far_back
+          - *far_back
+          - *forward_175
+          - *forward_120
+          - *hang
+          - &raised_and_lifted {upper_arm: {flexion: 160, rotation: -60}, shoulder: {elevation: 21}}
+          - *raised_and_lifted
+          - {upper_arm: {flexion: -130, abduction: 8}, scapula: {elevation: -5}}
         joints: [clavicle, scapula, upper_arm, upper_arm_ease1, upper_arm_ease2]
         ends:
           - {bones: [clavicle, scapula], within: 0.004, joints: [clavicle, scapula]}
-          - {bones: [humerus], within: 0.004, joints: [upper_arm]}
+          - {bones: [humerus], within: 0.004, joints: [upper_arm], clear: {upper_arm: 0.07}}
         closed: 0.004
-        also:
-          - {upper_arm: {horizontal: -2, flexion: -128, abduction: 6}, shoulder: {elevation: 13}}
-          - {upper_arm: {flexion: -130, abduction: 8}, scapula: {elevation: -5}}
-        contact: [30000000, 0]
-        volume: [90, 16]
-        fair: 8
-        stay: 0.3
+        contact: [300000000, 0]
+        volume: [1500, 10000]
+        even: 0.012
+        fair: 400
+        stay: 0.02
       tensor_fasciae_latae:
         under: [hip_bone, femur, gluteus_medius, gluteus_minimus, rectus_femoris, vastus_lateralis, sartorius, iliacus]
         joints: [pelvis, thigh, thigh_ease1, thigh_ease2]
