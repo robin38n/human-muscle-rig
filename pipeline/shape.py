@@ -267,6 +267,12 @@ def _filled(moved, stretch, nearest, centres, cells):
     return parallel.tmap(of, range(len(nearest)))
 
 
+def _share(values, cells, shape, keys, name):
+    out = np.zeros(shape, np.float32)
+    out.reshape(-1)[cells] = values[:, [j for j, key in enumerate(keys) if key == name]].sum(-1)
+    return out
+
+
 class Tissue:
     def __init__(self, skeleton, field, body, maps, keys, part_keys, log):
         self.bone, self.owner = field.bone, field.owner
@@ -277,11 +283,10 @@ class Tissue:
         self.centres = bodies.centres((nx, ny, nz), field.origin, field.spacing)
 
         names = list(dict.fromkeys(keys))
-        held, share = field.values.reshape(-1, len(keys))[field.cells], {}
-        for name in names:
-            share[name] = np.zeros((nx, ny, nz), np.float32)
-            share[name].reshape(-1)[field.cells] = held[:, [j for j, key in enumerate(keys) if key == name]].sum(-1)
-        del held
+        held = field.values.reshape(-1, len(keys))[field.cells]
+        given = functools.partial(_share, held, field.cells, field.owner.shape, keys)
+        share = dict(zip(names, parallel.tmap(given, names)))
+        del held, given
         self.domain = (sum(share.values()) > 0.5) | self.bone
         deep = ndimage.distance_transform_edt(self.domain)
         shell = deep * self.spacing < SHELL
@@ -500,26 +505,37 @@ def carry_over(structures, log=print):
     limb = field.structure_limb
     tissue = Tissue(skeleton, field, his, maps, keys, [key_of[part] for part in his.parts], log)
     del field
-    tissue.link(log)
+    his.part = None
     wanted = {sid: ratio for sid, ratio in targets(structures, spec).items() if sid in meshes}
-    carried, got = _fit(tissue, meshes, his.index, limb, wanted, log)
-
     BUILD.mkdir(parents=True, exist_ok=True)
+    with parallel.threads(1) as beside:
+        bones = beside.submit(_store_bones, structures, maps, key_of)
+        tissue.link(log)
+        carried, got = _fit(tissue, meshes, his.index, limb, wanted, log)
+        way = beside.submit(_store_way, carried.coarser(), skeleton, got)
+        bones.result()
+        out = {}
+        for sid, parts in meshes.items():
+            soft = by_id[sid].layer != "bones"
+            out[sid] = [(key, carried(V, limb[his.index[sid]]) if soft else maps[key_of[sid, key]](V), F)
+                        for key, V, F in parts]  # fmt: skip
+        body = _lattice(structures, his, carried, tissue, limb, spec["stature"], log)
+        way.result()
+    return body, out
+
+
+def _store_bones(structures, maps, key_of):
     bones = {p.element: maps[key_of[s.id, p.key or s.id]](lattice.source_mesh(p)[0])
              for s in structures if s.layer == "bones" for p in s.parts}  # fmt: skip
     lattice.savez(BUILD / "bones.npz", bones)
-    kept = carried.coarser()
-    shifts = {f"shift{k}": shift for k, shift in enumerate(kept.shifts)} | {"origin": kept.origin}
-    joints = {"joints": np.array(skeleton.names), "places": skeleton.positions, "limbs": skin._limbs(skeleton)}
-    ratios = {"muscles": np.array(sorted(got)), "volumes": np.array([got[sid] for sid in sorted(got)])}
-    lattice.savez(BUILD / "shape.npz", shifts | {"spacing": kept.spacing} | joints | ratios, compressed=True)
 
-    out = {}
-    for sid, parts in meshes.items():
-        soft = by_id[sid].layer != "bones"
-        out[sid] = [(key, carried(V, limb[his.index[sid]]) if soft else maps[key_of[sid, key]](V), F)
-                    for key, V, F in parts]  # fmt: skip
-    return _lattice(structures, his, carried, tissue, limb, spec["stature"], log), out
+
+def _store_way(carried, skeleton, volumes):
+    shifts = {f"shift{k}": shift for k, shift in enumerate(carried.shifts)} | {"origin": carried.origin}
+    joints = {"joints": np.array(skeleton.names), "places": skeleton.positions, "limbs": skin._limbs(skeleton)}
+    muscles = sorted(volumes)
+    ratios = {"muscles": np.array(muscles), "volumes": np.array([volumes[sid] for sid in muscles])}
+    lattice.savez(BUILD / "shape.npz", shifts | {"spacing": carried.spacing} | joints | ratios, compressed=True)
 
 
 def _in_c():
