@@ -24,7 +24,13 @@ def jobs():
     return int(os.environ.get("PIPELINE_JOBS") or 0) or max(1, (os.cpu_count() or 2) // 2)
 
 
+def _end_with_the_process_that_began_this():
+    multiprocessing.parent_process().join()
+    os._exit(1)
+
+
 def _start(packed, recorded):
+    threading.Thread(target=_end_with_the_process_that_began_this, daemon=True).start()
     if hasattr(os, "nice"):
         os.nice(10)
     os.environ["PIPELINE_JOBS"] = "1"
