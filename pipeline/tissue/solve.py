@@ -346,8 +346,15 @@ class _Work:
         return {**{p: q for p, q in self.missed.items() if p not in self.done}, **self.done}
 
 
-def run(names, sets=ALL, load="reference", workers=None, log=print, side=None, folder=None, threads=1):
-    works = [_Work(name, sets, load, side, folder, log) for name in names]
+def run(
+    names, sets=ALL, load="reference", workers=None, log=print, side=None, folder=None, threads=1, keep_regions=True
+):
+    works = []
+    for name in names:
+        work = _Work(name, sets, load, side, folder, log)
+        if not keep_regions and all(place[1] != "passive" for place in work.wanted):
+            work.own = work.own.motion
+        works.append(work)
     workers = workers or parallel.jobs()
     given = {"PIPELINE_JOBS": str(threads), "OPENBLAS_NUM_THREADS": str(threads)}
     before, running = {k: os.environ.get(k) for k in given}, {}
@@ -372,7 +379,7 @@ def run(names, sets=ALL, load="reference", workers=None, log=print, side=None, f
     finally:
         for k, v in before.items():
             os.environ.pop(k) if v is None else os.environ.__setitem__(k, v)
-    return {work.name: (work.own, work.places()) for work in works}
+    return {work.name: (work.own if keep_regions else None, work.places()) for work in works}
 
 
 def kept_places(name, folder=None):

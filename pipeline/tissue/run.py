@@ -26,7 +26,7 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
             raise SystemExit("tissue: no activation poses in one or more requested regions")
     if "solve" in steps:
         begin = time.perf_counter()
-        for name, (_, found) in solve.run(regions, asked, load, jobs, log).items():
+        for name, (_, found) in solve.run(regions, asked, load, jobs, log, keep_regions=False).items():
             reached = sum(key in found and found[key].reached for key in targets[name])
             log(f"{name}: {reached} of {len(targets[name])} places reached")
         log(f"worked out in {time.perf_counter() - begin:.0f}s")

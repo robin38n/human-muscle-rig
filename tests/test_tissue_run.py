@@ -133,7 +133,7 @@ def test_activation_and_reference_are_judged_apart(tmp_path, monkeypatch):
     before = main.read_bytes()
     assert set(seen) == set(reference)
     seen.clear()
-    monkeypatch.setattr(solve, "run", lambda *_: {"arm": (own, found)})
+    monkeypatch.setattr(solve, "run", lambda *_, **kw: {"arm": (own, found)})
     monkeypatch.setattr(judge.model, "build", lambda **_: pytest.fail("the activation check tried to refit the model"))
     run.run(sets="activation")
     extra = folder / "judged-activation.json"
@@ -165,7 +165,8 @@ def test_an_activation_run_only_counts_requested_targets(monkeypatch):
     del found[expected[-1]]
     seen, lines = [], []
 
-    def solved(regions, *_):
+    def solved(regions, *_, keep_regions):
+        assert not keep_regions
         seen.extend(regions)
         return {"arm": (None, found)}
 

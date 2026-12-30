@@ -112,11 +112,28 @@ def test_a_region_is_worked_out_kept_taken_again_and_judged(elbow, half, tmp_pat
     monkeypatch.setattr(rest, "load", lambda half_=None, log=print: (half, half))
 
     said.clear()
-    _, again = solve.run(["elbow"], workers=1, folder=tmp_path, log=said.append, threads=2)["elbow"]
+    results = solve.run(["elbow"], workers=1, folder=tmp_path, log=said.append, threads=2, keep_regions=False)
+    small, again = results["elbow"]
+    assert small is None
     assert sum("kept, at rest" in line for line in said) == 3
     assert all(np.array_equal(again[k].x, found[k].x) for k in found)
     kept = solve.kept_places("elbow", tmp_path)[1]
     assert {k for k in kept if k[1] == "reference"} == {k for k in found if k[1] == "reference"}
+
+
+def test_scheduling_only_needs_muscle_data_for_passive_loads(elbow, tmp_path):
+    own = solve.build("elbow", log=lambda *_: None)
+    assert not own.motion.half.bones and not own.motion.half.soft
+    stamp = solve._stamp(own)
+    source = solve.at_rest(own, key=stamp)
+    for load in ("reference", 0.0, 0.5, 1.0):
+        target = ((20.0,), load)
+        assert solve._key(stamp, own.motion, target, source) == solve._key(stamp, own, target, source)
+    full, found = solve.run(["elbow"], ("held",), "passive", 1, folder=tmp_path, keep_regions=False)["elbow"]
+    assert full is None
+    assert found[((30.0,), "passive")].stands
+    kept = solve.kept_places("elbow", tmp_path)[1]
+    assert all(kept[p].key == place.key for p, place in found.items())
 
 
 @pytest.mark.parametrize("angle", [20, 30])

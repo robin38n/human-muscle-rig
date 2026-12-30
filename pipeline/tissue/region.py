@@ -1,5 +1,6 @@
 import itertools
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import ClassVar
 
 import numpy as np
@@ -43,6 +44,23 @@ def poses_of(spec, *kinds):
 
 
 @dataclass
+class Motion:
+    half: anatomy.Half
+    bones: list
+    turns: list
+    active: list
+
+    def matrices(self, angles):
+        return self.half.bone_matrices(self.bones, pose.matrices(self.half.skeleton, spec_of(self.turns, angles)))
+
+    def way(self, here, r, there):
+        def at(q):
+            return self.matrices([(1 - q) * a + q * b for a, b in zip(here[0], there[0])])
+
+        return at
+
+
+@dataclass
 class Region:
     system: equilibrium.System
     names: list
@@ -65,10 +83,14 @@ class Region:
     _looked: ClassVar = None, ()
 
     def __getstate__(self):
-        return {key: value for key, value in vars(self).items() if key != "_looked"}
+        return {key: value for key, value in vars(self).items() if key not in ("_looked", "motion")}
+
+    @cached_property
+    def motion(self):
+        return Motion(replace(self.half, bones={}, soft={}), self.bones, self.turns, self.active)
 
     def matrices(self, angles):
-        return self.half.bone_matrices(self.bones, pose.matrices(self.half.skeleton, spec_of(self.turns, angles)))
+        return self.motion.matrices(angles)
 
     def clash(self, angles):
         T, bones, out = self.matrices(angles), self.half.bones, []
@@ -138,10 +160,12 @@ class Region:
         return out
 
     def way(self, here, r, there):
+        moved = self.motion.way(here, r, there)
+        if there[1] != "passive":
+            return moved
 
         def at(q):
-            T = self.matrices([(1 - q) * a + q * b for a, b in zip(here[0], there[0])])
-            return T if there[1] != "passive" else (T, self.shapes((1 - q) * r + q * self.none()))
+            return moved(q), self.shapes((1 - q) * r + q * self.none())
 
         return at
 
