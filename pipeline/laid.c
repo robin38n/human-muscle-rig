@@ -157,11 +157,12 @@ static void gather(const struct laid *s, const Way *sum, Way *slope) {
     for (int64_t n = 0; n < s->moving; n++) added(slope[s->moves[n]][0], sum[s->moves[n]][0], 1);
 }
 
-static void carried(const struct laid *s, const struct press *press, const int64_t b, const Way *x, Way *slope,
+static void carried(const struct laid *s, const struct press *press, const int64_t block, const Way *x, Way *slope,
                     Way *sum, Way *settled) {
-    const int64_t each = press->points + press->faces, last = b + 1 < s->blocks ? POSES - 1 : s->poses - 1 - b * POSES;
-    const float *fields = press->fields + b * POSES * (int64_t)(press->shape[0] * press->shape[1] * press->shape[2]);
-    struct cell *cell = press->cells + b * each;
+    const int64_t each = press->points + press->faces, rest = s->poses - 1 - block * POSES;
+    const int64_t last = rest < POSES - 1 ? rest : POSES - 1;
+    const float *fields = press->fields + block * POSES * (int64_t)(press->shape[0] * press->shape[1] * press->shape[2]);
+    struct cell *cell = press->cells + block * each;
     const struct spot *spot = press->spots;
     memset(sum, 0, sizeof(Way) * (size_t)s->points);
     if (press->settled > 0) memset(settled, 0, sizeof(Way) * (size_t)s->points);
@@ -171,10 +172,10 @@ static void carried(const struct laid *s, const struct press *press, const int64
     }
     for (int64_t n = 0; n < press->faces; n++, cell++, spot++) {
         const int64_t *face = press->face[n];
-        const double *a = x[face[0]][0], *b_ = x[face[1]][0], *c = x[face[2]][0], *much = press->share[n];
+        const double *a = x[face[0]][0], *b = x[face[1]][0], *c = x[face[2]][0], *much = press->share[n];
         Way at, way, more;
         for (int k = 0; k < 3 * POSES; k++)
-            at[0][k] = ADDED_AS_SCIPY_ROUNDS(ADDED_AS_SCIPY_ROUNDS(much[0] * a[k], b_[k], much[1]), c[k], much[2]);
+            at[0][k] = ADDED_AS_SCIPY_ROUNDS(ADDED_AS_SCIPY_ROUNDS(much[0] * a[k], b[k], much[1]), c[k], much[2]);
         if (!pressed(press, spot, cell, fields, last, at, way, more)) continue;
         spread(face, much, way[0], sum);
         if (press->settled > 0) spread(face, much, more[0], settled);
@@ -302,7 +303,7 @@ static double mean_square(const int64_t joints, const double *slope) {
 }
 
 static void onto_simplex(const int64_t joints, const uint8_t *may, double *w) {
-    double ordered[joints], sum = 0, over = 0;
+    double ordered[joints], all[joints], sum = 0;
     int64_t count = 0;
     for (int64_t j = 0; j < joints; j++) {
         if (!may[j]) w[j] = -1e3;
@@ -310,12 +311,11 @@ static void onto_simplex(const int64_t joints, const uint8_t *may, double *w) {
         for (; k > 0 && ordered[k - 1] < w[j]; k--) ordered[k] = ordered[k - 1];
         ordered[k] = w[j];
     }
-    double all[joints];
     for (int64_t j = 0; j < joints; j++) {
         sum += ordered[j], all[j] = sum - 1;
         count += ordered[j] * (double)(j + 1) > all[j];
     }
-    over = all[count - 1] / (double)count;
+    const double over = all[count - 1] / (double)count;
     for (int64_t j = 0; j < joints; j++) w[j] = w[j] - over > 0 ? w[j] - over : 0;
 }
 

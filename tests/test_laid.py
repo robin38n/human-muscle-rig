@@ -158,7 +158,7 @@ def test_the_search_in_c_finds_the_weights_of_numpy_whatever_the_cores(monkeypat
     M[..., 0, 2], M[..., 2, 0] = np.sin(angle), -np.sin(angle)
     W, bound = rng.random((len(V), joints)) ** 3, rng.random((len(P), joints)) ** 9
     held = V[:, 0] > 0.09
-    lo, hi = V.min(axis=0) - 0.05, V.max(axis=0) + 0.05
+    lo, hi = V.min(axis=0) + 0.01, V.max(axis=0) - 0.01
     more = {"contact": laid.CONTACT, "volume": laid.VOLUME, "fair": laid.FAIR}
     if both:
         own = np.arange(0, len(V), 3)
@@ -171,7 +171,7 @@ def test_the_search_in_c_finds_the_weights_of_numpy_whatever_the_cores(monkeypat
         beside = {"over": over} if both else {}
         sheet = laid.Sheet([(V, F)], laid.SPREAD if both else laid.MIDDLE)
         fit = laid.Fit(sheet, beneath, M, W, np.arange(joints), held, **more, **beside)
-        return fit.fitted(W), beneath.fields, over.fields
+        return fit.fitted(W), beneath.fields, over.fields, laid.posed(P, bound, M[1])
 
     some = []
     for cores in "13":
