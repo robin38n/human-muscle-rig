@@ -1,10 +1,10 @@
 #![allow(dead_code)]
 
-use crate::algebra::dot as along;
-use crate::bounded::{Ends, Problem, least};
+use crate::algebra::add;
+use crate::bounded::{Ends, Model, Problem, least};
 use crate::figure::{
-    Figure, LIMIT, Masses, Place, Rows, Rules, STILL, Space, Turn, Vector, about, dot, minus, multiplied, norm, plus,
-    rotated, rows, span,
+    Figure, LIMIT, Masses, Place, Rows, Rules, STILL, Space, Turn, Vector, about, back, cross, dot, minus, multiplied,
+    norm, plus, rotated, rows, span,
 };
 use crate::handed::{Given, higher, lower};
 use crate::shapes::{Shape, Spot};
@@ -21,26 +21,22 @@ const DEEPER: f64 = 0.5e-3;
 const SHIFT: f64 = 0.2;
 const SHALLOW: f64 = 1e-3;
 const INSIDE: f64 = 0.014;
-const FINE: f64 = 0.15;
 const ALIKE: f64 = 1e-9;
-const NUDGE: f64 = 0.02;
-const ROOT_NUDGE: f64 = 1e-4;
-const EVALUATIONS: usize = 12;
+const NUDGE: f64 = 1e-4;
+const REACHED: f64 = 0.02;
+const EVALUATIONS: usize = 60;
 const ROOT: usize = 6;
 const NONE: usize = usize::MAX;
 const NOWHERE: Place<3> = [[0.0; 4]; 3];
 
 #[repr(C)]
 pub struct Task<'a> {
-    pub even: bool,
-    pub ruled: bool,
     pub held_within: f64,
     pub base: Given<'a, f64>,
     pub first_moved: Given<'a, usize>,
     pub moved: Given<'a, usize>,
     pub ends: Given<'a, [f64; 2]>,
     pub unit: Given<'a, f64>,
-    pub twin: Given<'a, usize>,
     pub inside: Given<'a, f64>,
     pub per: Given<'a, f64>,
     pub put: [f64; 3],
@@ -172,11 +168,18 @@ struct Linked {
     within: f64,
 }
 
+struct Rests {
+    region: usize,
+    normal: Vector,
+    height: f64,
+    met: Vec<usize>,
+}
+
 struct Guided {
     point: usize,
     at: Vector,
     fixes: Rows,
-    rests: Option<(usize, Vector, f64)>,
+    rests: Option<Rests>,
 }
 
 struct Watched {
@@ -266,13 +269,57 @@ struct Pose {
     bones: Vec<Place<3>>,
 }
 
+enum Side {
+    Own,
+    Deeper { deepest: bool },
+    OrDeeper { deepest: bool },
+}
+
+trait Taker {
+    const SLOPES: bool;
+
+    fn row(&mut self, root: &Root, parts: &[Part], normal: &Vector, off: f64);
+    fn side(&mut self, side: Side, root: &Root, parts: &[Part], normal: impl FnOnce() -> Vector, off: f64);
+    fn lowest(&mut self, point: usize);
+}
+
+#[derive(Default)]
+struct Sum {
+    of_squares: f64,
+    lowest: Vec<usize>,
+}
+
+impl Taker for Sum {
+    const SLOPES: bool = false;
+
+    fn row(&mut self, _: &Root, _: &[Part], _: &Vector, off: f64) {
+        self.of_squares += off * off;
+    }
+
+    fn side(&mut self, _: Side, _: &Root, _: &[Part], _: impl FnOnce() -> Vector, off: f64) {
+        self.of_squares += higher(off, 0.0).powi(2);
+    }
+
+    fn lowest(&mut self, point: usize) {
+        self.lowest.push(point);
+    }
+}
+
+fn gather(all: &mut Vec<Part>, parts: &[Part]) {
+    for part in parts {
+        match all.iter_mut().find(|other| other.bone == part.bone) {
+            Some(other) => other.share = from_fn(|k| other.share[k] + part.share[k]),
+            None => all.push(*part),
+        }
+    }
+}
+
 pub struct Fit<'a> {
     figure: &'a Figure<'a>,
     rules: &'a Rules<'a>,
     skin: &'a Skin<'a>,
     light: &'a Skin<'a>,
     task: &'a Task<'a>,
-    pub free: Vec<usize>,
     pub x: Vec<f64>,
     cloud: Cloud,
     standing: usize,
@@ -280,6 +327,7 @@ pub struct Fit<'a> {
     regions: Vec<Region>,
     touches: Vec<Touch<'a>>,
     ruled: bool,
+    learned: bool,
     now: Pose,
     asked: Vec<f64>,
     past: Vec<f64>,
@@ -298,7 +346,7 @@ fn touch_of<'a>(figure: &Figure, task: &'a Task, skin: &Skin, cloud: &mut Cloud,
             point: cloud.point(std::iter::once(Part::of(joint, task.guided_place[k], 1.0))),
             at: task.guided_at[k],
             fixes: task.guided_fixes[k],
-            rests: (region != NONE).then_some((region, [x, y, z], height)),
+            rests: (region != NONE).then(|| Rests { region, normal: [x, y, z], height, met: Vec::new() }),
         }
     });
     let guided = guided.collect();
@@ -358,14 +406,14 @@ impl<'a> Fit<'a> {
             skin,
             light,
             task,
-            free: (0..task.unit.len()).collect(),
             x: vec![0.0; ROOT * touches.len() + task.unit.len()],
             standing: cloud.many(),
             cloud,
             centre,
             regions: regions.collect(),
             touches,
-            ruled: task.ruled,
+            ruled: false,
+            learned: false,
             now: Pose {
                 angles: task.base.to_vec(),
                 composed: vec![STILL; joints],
@@ -413,11 +461,11 @@ impl<'a> Fit<'a> {
     }
 
     fn turn_to(&mut self, x: &[f64]) {
-        let Self { figure, task, now, free, cloud, .. } = self;
+        let Self { figure, task, now, cloud, .. } = self;
         let Pose { angles, composed, driven, q, world, bones } = now;
         angles.copy_from_slice(&task.base);
-        for (own, x) in free.iter().zip(x) {
-            task.moved[span(&task.first_moved, *own)].iter().for_each(|column| angles[*column] += x);
+        for (free, x) in x.iter().enumerate() {
+            task.moved[span(&task.first_moved, free)].iter().for_each(|column| angles[*column] += x);
         }
         composed.iter_mut().enumerate().for_each(|(joint, q)| *q = figure.composed(joint, angles));
         composed[0] = STILL;
@@ -431,16 +479,15 @@ impl<'a> Fit<'a> {
         cloud.pose(bones);
     }
 
-    fn look(&self, t: usize, own: &[f64], mut row: impl FnMut(&Root, &[Part], &Vector, f64)) {
+    fn look<T: Taker>(&self, t: usize, own: &[f64], taker: &mut T) {
         let Self { cloud, skin, regions, now, task, .. } = self;
         let touch = &self.touches[t];
         let root = Root::of(touch, own);
-        let mut row = |parts: &[Part], normal: &Vector, off: f64| row(&root, parts, normal, off);
         let axis = |k: usize, unit: f64| -> Vector { from_fn(|n| if n == k { 1.0 / unit } else { 0.0 }) };
         for linked in &touch.linked {
             let parts = cloud.of(linked.point);
             let miss = minus(&root.put(parts), &linked.at);
-            (0..3).for_each(|k| row(parts, &axis(k, linked.within), miss[k] / linked.within));
+            (0..3).for_each(|k| taker.row(&root, parts, &axis(k, linked.within), miss[k] / linked.within));
         }
         for guided in &touch.guided {
             let (parts, fixes, within) = (cloud.of(guided.point), &guided.fixes, task.held_within);
@@ -448,18 +495,29 @@ impl<'a> Fit<'a> {
             let fixed = rotated(fixes, &miss);
             for k in 0..3 {
                 let way = minus(&axis(k, ALONG), &fixes[k].map(|x| x / ALONG));
-                row(parts, &way, (miss[k] - fixed[k]) / ALONG);
+                taker.row(&root, parts, &way, (miss[k] - fixed[k]) / ALONG);
             }
-            if let Some((region, normal, height)) = &guided.rests {
-                let (mut ways, lift) = (Vec::new(), dot(&root.at, normal));
-                ways_along(&root.seen(normal), &now.bones, &mut ways);
-                ways.iter_mut().for_each(|way| way[3] += lift);
-                let (lowest, point) = regions[*region].lowest(skin, &ways);
+            let Some(rests) = &guided.rests else {
+                (0..3).for_each(|k| taker.row(&root, parts, &fixes[k].map(|x| x / within), fixed[k] / within));
+                continue;
+            };
+            let (mut ways, lift) = (Vec::new(), dot(&root.at, &rests.normal));
+            ways_along(&root.seen(&rests.normal), &now.bones, &mut ways);
+            ways.iter_mut().for_each(|way| way[3] += lift);
+            let (lowest, point) = regions[rests.region].lowest(skin, &ways);
+            taker.lowest(point);
+            let posed = |point: usize| -> Vec<Part> {
                 let parts = skin.held(point).map(|(bone, share)| Part::of(bone, skin.points[point], share));
-                let parts: Vec<Part> = parts.map(|part| part.posed(&now.bones)).collect();
-                row(&parts, &normal.map(|x| x / within), (lowest - height) / within);
-            } else {
-                (0..3).for_each(|k| row(parts, &fixes[k].map(|x| x / within), fixed[k] / within));
+                parts.map(|part| part.posed(&now.bones)).collect()
+            };
+            let (down, up) = (rests.normal.map(|x| x / within), rests.normal.map(|x| -x / within));
+            taker.side(Side::Own, &root, &posed(point), || down, (lowest - rests.height) / within);
+            let met = if T::SLOPES { &rests.met[..] } else { &[point] };
+            for (k, met) in met.iter().enumerate() {
+                let deepest = *met == point;
+                let side = if k == 0 { Side::Deeper { deepest } } else { Side::OrDeeper { deepest } };
+                let off = (rests.height - skin.high(*met, &ways)) / within;
+                taker.side(side, &root, &posed(*met), || up, off);
             }
         }
         for solid in &touch.solids {
@@ -469,33 +527,35 @@ impl<'a> Fit<'a> {
                 let p = root.put(parts);
                 let off = solid.shape.distance(&p);
                 if watched.group == NONE {
-                    let deep = lower(0.0, off - lower(watched.off, SHALLOW));
-                    let way = if deep < 0.0 { solid.shape.away(&p) } else { [0.0; 3] };
-                    row(parts, &way.map(|x| x / DEEPER), deep / DEEPER);
+                    let deep = lower(watched.off, SHALLOW) - off;
+                    if deep > -REACHED {
+                        let way = || solid.shape.away(&p).map(|x| -x / DEEPER);
+                        taker.side(Side::Own, &root, parts, way, deep / DEEPER);
+                    }
                     continue;
                 }
-                row(parts, &solid.shape.away(&p).map(|x| x / BEARS), (off - watched.off) / BEARS);
+                let way = if T::SLOPES { solid.shape.away(&p) } else { [0.0; 3] };
+                taker.row(&root, parts, &way.map(|x| x / BEARS), (off - watched.off) / BEARS);
                 if solid.is_floor() {
                     let (sums, all) = &mut spread[watched.group];
                     *sums = [sums[0] + p[0] - watched.at[0], sums[1] + p[2] - watched.at[2]];
-                    for part in parts {
-                        match all.iter_mut().find(|other| other.bone == part.bone) {
-                            Some(other) => other.share = from_fn(|k| other.share[k] + part.share[k]),
-                            None => all.push(*part),
-                        }
+                    if T::SLOPES {
+                        gather(all, parts);
                     }
                 }
             }
             if solid.is_floor() {
                 for ((sums, parts), many) in spread.iter().zip(&solid.groups) {
                     let unit = many * SPREAD;
-                    [0, 2].iter().zip(sums).for_each(|(k, sum)| row(parts, &axis(*k, unit), sum / unit));
+                    [0, 2].iter().zip(sums).for_each(|(k, sum)| taker.row(&root, parts, &axis(*k, unit), sum / unit));
                 }
             }
         }
         let parts = cloud.of(self.centre);
         let at = root.put(parts);
-        [0, 2].iter().zip(touch.over).for_each(|(k, over)| row(parts, &axis(*k, CENTRE), (at[*k] - over) / CENTRE));
+        for (k, over) in [0, 2].iter().zip(touch.over) {
+            taker.row(&root, parts, &axis(*k, CENTRE), (at[*k] - over) / CENTRE);
+        }
     }
 
     fn drift(&self, t: usize, own: &[f64]) -> Vector {
@@ -510,23 +570,19 @@ impl<'a> Fit<'a> {
 
     fn ruled_rows(&mut self, angles: &[f64], out: &mut [f64]) {
         self.excess(angles, out);
-        out.iter_mut().zip(self.task.per.iter()).for_each(|(out, per)| *out = higher(*out, 0.0) / per);
+        out.iter_mut().zip(self.task.per.iter()).for_each(|(out, per)| *out /= per);
     }
 
     fn breaks_a_rule(&mut self, x: &[f64]) -> bool {
         self.turn_to(x);
         let (angles, mut past) = (self.now.angles.clone(), vec![0.0; self.rules.terms()]);
         self.excess(&angles, &mut past);
-        let contact = self.rules.terms() - self.rules.pairs.len();
-        past.iter()
-            .zip(self.task.per.iter())
-            .enumerate()
-            .any(|(k, (past, per))| *past > if k < contact { *per } else { 0.0 })
+        past.iter().any(|past| *past > 0.0)
     }
 
     pub fn solve(&mut self) {
         let roots = (0..self.roots()).map(|_| [f64::NEG_INFINITY, f64::INFINITY]);
-        let ends: Vec<[f64; 2]> = roots.chain(self.free.iter().map(|own| self.task.ends[*own])).collect();
+        let ends: Vec<[f64; 2]> = roots.chain(self.task.ends.iter().copied()).collect();
         let [low, high]: [Vec<f64>; 2] = from_fn(|side| ends.iter().map(|ends| ends[side]).collect());
         let (ends, mut x) = (Ends { low: &low, high: &high }, take(&mut self.x));
         least(self, &ends, &mut x, EVALUATIONS);
@@ -571,113 +627,254 @@ impl<'a> Fit<'a> {
         self.watch();
         found
     }
+}
 
-    pub fn settled(&mut self) -> bool {
-        let (roots, many) = (self.roots(), self.free.len());
-        let fine: Vec<bool> = self.x[roots..].iter().map(|x| x.abs() >= FINE).collect();
-        let twin = |own: usize| self.free.iter().position(|other| *other == self.task.twin[own]);
-        let stays = |k: usize| fine[k] || self.task.even && twin(self.free[k]).is_some_and(|twin| fine[twin]);
-        let kept: Vec<usize> = (0..many).filter(|k| stays(*k)).collect();
-        self.x = self.x[..roots].iter().copied().chain(kept.iter().map(|k| self.x[roots + k])).collect();
-        self.free = kept.iter().map(|k| self.free[*k]).collect();
-        kept.len() < many
+fn turning_of(way: &Vector) -> Rows {
+    let angle = norm(way);
+    let (once, twice) = if angle < 1e-4 {
+        (0.5, 1.0 / 6.0)
+    } else {
+        ((1.0 - angle.cos()) / (angle * angle), (angle - angle.sin()) / (angle * angle * angle))
+    };
+    let [x, y, z] = *way;
+    let turned = [[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]];
+    from_fn(|r| {
+        from_fn(|c| {
+            let straight = if r == c { 1.0 - twice * angle * angle } else { 0.0 };
+            straight + once * turned[r][c] + twice * way[r] * way[c]
+        })
+    })
+}
+
+#[derive(Clone, Copy)]
+struct Bend {
+    free: usize,
+    turn: Vector,
+    push: Vector,
+}
+
+#[derive(Default)]
+struct Group {
+    frees: Vec<usize>,
+    rows: Vec<f64>,
+    off: Vec<f64>,
+}
+
+struct Bends {
+    own: Vec<Vec<(usize, Vector)>>,
+    along: Vec<Vec<Bend>>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Load {
+    moment: Rows,
+    force: Vector,
+}
+
+impl Load {
+    fn add(&mut self, other: &Load) {
+        self.moment = from_fn(|r| plus(&self.moment[r], &other.moment[r]));
+        self.force = plus(&self.force, &other.force);
+    }
+
+    fn turned_about(&self, at: &Vector, way: &Vector) -> Vector {
+        let (pushed, [x, y, z]) = (dot(&self.force, way), self.moment);
+        let along = x[0] + y[1] + z[2] - dot(at, &self.force);
+        from_fn(|k| dot(&self.moment[k], way) - at[k] * pushed - along * way[k])
     }
 }
 
-fn far(rows: &[f64]) -> f64 {
-    along(rows, rows)
+struct Slopes<'a> {
+    bends: Bends,
+    loads: Vec<Load>,
+    row: Vec<f64>,
+    held: Vec<bool>,
+    groups: Vec<Group>,
+    turning: Rows,
+    own: usize,
+    roots: usize,
+    model: &'a mut Model,
+}
+
+impl Slopes<'_> {
+    fn along(&mut self, root: &Root, parts: &[Part], normal: &Vector, force: f64) -> [f64; ROOT] {
+        let way = root.seen(normal);
+        let (mut turned, mut whole) = ([0.0; 3], 0.0);
+        let pushed = way.map(|x| force * x);
+        for part in parts {
+            let [x, y, z, share] = part.share;
+            let turn = cross(&[x, y, z], &way);
+            let load = Load { moment: [x, y, z].map(|x| pushed.map(|f| x * f)), force: pushed.map(|f| share * f) };
+            self.loads[part.bone].add(&load);
+            (turned, whole) = (plus(&turned, &turn), whole + share);
+            for bend in &self.bends.along[part.bone] {
+                self.row[bend.free] += dot(&bend.turn, &turn) + share * dot(&bend.push, &way);
+                self.held[bend.free] = true;
+            }
+        }
+        let turned = rotated(&root.turn, &turned);
+        from_fn(|k| {
+            if k < 3 { (0..3).fold(0.0, |sum, r| sum + self.turning[r][k] * turned[r]) } else { whole * normal[k - 3] }
+        })
+    }
+
+    fn square(&mut self) {
+        let (whole, Model { gram, pull, .. }) = (self.model.pull.len(), &mut *self.model);
+        for group in self.groups.drain(..) {
+            let wide = ROOT + group.frees.len();
+            let place = |k: usize| if k < ROOT { self.own + k } else { self.roots + group.frees[k - ROOT] };
+            let mut small = vec![0.0; wide * wide];
+            for (row, off) in group.rows.chunks_exact(wide).zip(&group.off) {
+                for k in 0..wide {
+                    pull[place(k)] += off * row[k];
+                    add(&mut small[k * wide + k..][..wide - k], row[k], &row[k..]);
+                }
+            }
+            for k in 0..wide {
+                for n in k..wide {
+                    gram[place(k) * whole + place(n)] += small[k * wide + n];
+                }
+            }
+        }
+    }
+}
+
+impl Slopes<'_> {
+    fn curve(&mut self, figure: &Figure, world: &[Place<3>], root: &Root) {
+        let (whole, joints) = (self.model.pull.len(), figure.joints());
+        let ways: [Vector; 3] = from_fn(|k| root.seen(&self.turning.map(|row| row[k])));
+        for joint in (1..joints).rev() {
+            let own = self.loads[joint];
+            self.loads[figure.parents[joint] as usize].add(&own);
+        }
+        let curve = &mut self.model.curve;
+        let mut both = |a: usize, b: usize, much: f64| {
+            curve[a * whole + b] += much;
+            curve[b * whole + a] += much;
+        };
+        for (k, way) in ways.iter().enumerate() {
+            let turned = self.loads[0].turned_about(&[0.0; 3], way);
+            ways.iter().enumerate().for_each(|(n, other)| both(self.own + n, self.own + k, 0.5 * dot(other, &turned)));
+        }
+        for (joint, own) in self.bends.own.iter().enumerate().skip(1) {
+            let at = world[joint].map(|row| row[3]);
+            for (free, way) in own {
+                let turned = self.loads[joint].turned_about(&at, way);
+                ways.iter()
+                    .enumerate()
+                    .for_each(|(n, other)| both(self.own + n, self.roots + free, dot(other, &turned)));
+                for above in &self.bends.along[figure.parents[joint] as usize] {
+                    both(self.roots + above.free, self.roots + free, dot(&above.turn, &turned));
+                }
+                for (other, beside) in own {
+                    both(self.roots + other, self.roots + free, 0.5 * dot(beside, &turned));
+                }
+            }
+        }
+        self.loads.fill(Load::default());
+    }
+}
+
+impl Taker for Slopes<'_> {
+    const SLOPES: bool = true;
+
+    fn row(&mut self, root: &Root, parts: &[Part], normal: &Vector, off: f64) {
+        let own = self.along(root, parts, normal, off);
+        let Self { row, held, groups, .. } = self;
+        let is = |group: &Group| {
+            let own = held.iter().enumerate().filter(|(_, held)| **held).map(|(k, _)| k);
+            own.eq(group.frees.iter().copied())
+        };
+        let place = groups.iter().position(is).unwrap_or_else(|| {
+            let frees = held.iter().enumerate().filter(|(_, held)| **held).map(|(k, _)| k);
+            groups.push(Group { frees: frees.collect(), ..Group::default() });
+            groups.len() - 1
+        });
+        let group = &mut groups[place];
+        group.rows.extend(own);
+        group.off.push(off);
+        for free in &group.frees {
+            group.rows.push(take(&mut row[*free]));
+            held[*free] = false;
+        }
+    }
+
+    fn side(&mut self, side: Side, root: &Root, parts: &[Part], normal: impl FnOnce() -> Vector, off: f64) {
+        let pushes = !matches!(side, Side::OrDeeper { deepest: false } | Side::Deeper { deepest: false });
+        let own = self.along(root, parts, &normal(), if pushes { higher(off, 0.0) } else { 0.0 });
+        let out = match side {
+            Side::Own | Side::Deeper { .. } => self.model.side(off),
+            Side::OrDeeper { .. } => self.model.or_deeper(off),
+        };
+        out[self.own..][..ROOT].copy_from_slice(&own);
+        out[self.roots..].copy_from_slice(&self.row);
+        self.row.fill(0.0);
+        self.held.fill(false);
+    }
+
+    fn lowest(&mut self, _: usize) {}
 }
 
 impl Fit<'_> {
-    fn rows_at(&self, t: usize, own: &[f64]) -> Vec<f64> {
-        let mut out = Vec::new();
-        self.look(t, own, |_, _, _, off| out.push(off));
-        out
+    fn nudged(&self, free: usize, x: f64, angles: &mut [f64]) -> f64 {
+        let step = if x + NUDGE < self.task.ends[free][1] { NUDGE } else { -NUDGE };
+        angles.copy_from_slice(&self.now.angles);
+        self.task.moved[span(&self.task.first_moved, free)].iter().for_each(|column| angles[*column] += step);
+        step
     }
 
-    fn nudge_of(&self, k: usize, x: f64) -> f64 {
-        if x + NUDGE < self.task.ends[self.free[k]][1] { NUDGE } else { -NUDGE }
+    fn bends(&self, x: &[f64]) -> Bends {
+        let (figure, task, now) = (self.figure, self.task, &self.now);
+        let mut own: Vec<Vec<(usize, Vector)>> = vec![Vec::new(); figure.joints()];
+        let (mut angles, mut q) = (now.angles.clone(), now.composed.clone());
+        for (free, x) in x.iter().enumerate() {
+            let step = self.nudged(free, *x, &mut angles);
+            q.copy_from_slice(&now.composed);
+            for column in &task.moved[span(&task.first_moved, free)] {
+                let joint = figure.first_axis.partition_point(|first| first <= column) - 1;
+                q[joint] = figure.composed(joint, &angles);
+            }
+            figure.driven(&mut angles, &mut q);
+            for (joint, (there, here)) in q.iter().zip(&now.q).enumerate().skip(1).filter(|(_, (a, b))| a != b) {
+                let [x, y, z, w] = multiplied(*there, back(*here));
+                let above = &now.world[figure.parents[joint] as usize];
+                let turn = [x, y, z].map(|x| 2.0 * x * w.signum() / step);
+                let turn = from_fn(|r| dot(&[above[r][0], above[r][1], above[r][2]], &turn));
+                own[joint].push((free, turn));
+            }
+        }
+        let mut along: Vec<Vec<Bend>> = vec![Vec::new(); figure.joints()];
+        for joint in 1..figure.joints() {
+            let (mut chain, at) = (along[figure.parents[joint] as usize].clone(), now.world[joint].map(|row| row[3]));
+            for (free, turn) in &own[joint] {
+                let bend = Bend { free: *free, turn: *turn, push: cross(&at, turn) };
+                match chain.binary_search_by_key(free, |other| other.free) {
+                    Ok(k) => {
+                        chain[k].turn = plus(&chain[k].turn, &bend.turn);
+                        chain[k].push = plus(&chain[k].push, &bend.push);
+                    }
+                    Err(k) => chain.insert(k, bend),
+                }
+            }
+            along[joint] = chain;
+        }
+        Bends { own, along }
     }
-}
 
-impl Problem for Fit<'_> {
-    fn cost(&mut self, x: &[f64]) -> f64 {
-        let roots = self.roots();
-        self.asked.clear();
-        self.asked.extend_from_slice(x);
-        self.turn_to(&x[roots..]);
-        let units = self.free.iter().map(|own| self.task.unit[*own]);
-        let mut sum = x[roots..].iter().zip(units).fold(0.0, |sum, (x, unit)| sum + (x / unit).powi(2));
-        if self.ruled {
-            let (angles, mut past) = (self.now.angles.clone(), take(&mut self.past));
-            self.ruled_rows(&angles, &mut past);
-            sum += far(&past);
-            self.past = past;
+    fn rule_slopes(&mut self, x: &[f64], roots: usize, model: &mut Model) {
+        let (terms, mut angles) = (self.past.len(), self.now.angles.clone());
+        let (mut there, mut steps) = (vec![0.0; terms * x.len()], vec![0.0; x.len()]);
+        for (k, out) in there.chunks_exact_mut(terms).enumerate() {
+            steps[k] = self.nudged(k, x[k], &mut angles);
+            self.ruled_rows(&angles, out);
         }
-        for (t, own) in x[..roots].chunks_exact(ROOT).enumerate() {
-            let loose = self.touches[t].loose;
-            let mut own_sum = far(&self.drift(t, own));
-            own_sum +=
-                (0..3).fold(0.0, |sum, k| sum + (own[k].to_degrees() / loose).powi(2) + (own[3 + k] / SHIFT).powi(2));
-            self.look(t, own, |_, _, _, off| own_sum += off * off);
-            sum += own_sum;
+        for (rule, here) in self.past.iter().enumerate().filter(|(_, here)| here.is_finite()) {
+            let own = there.iter().skip(rule).step_by(terms).zip(&steps).map(|(there, step)| (there - here) / step);
+            let slopes = model.side(*here)[roots..].iter_mut();
+            slopes.zip(own).for_each(|(out, slope)| *out = if slope.is_finite() { slope } else { 0.0 });
         }
-        0.5 * sum
     }
 
-    fn slopes_there(&mut self, gram: &mut [f64], pull: &mut [f64]) {
-        let (roots, many, whole) = (self.roots(), self.free.len(), pull.len());
-        gram.fill(0.0);
-        pull.fill(0.0);
-        let mut x = take(&mut self.asked);
-        for (k, own) in self.free.iter().enumerate() {
-            let much = 1.0 / self.task.unit[*own];
-            gram[(roots + k) * (whole + 1)] = much * much;
-            pull[roots + k] = much * much * x[roots + k];
-        }
-        let touches = self.touches.len();
-        let here: Vec<Vec<f64>> = (0..touches).map(|t| self.rows_at(t, &x[ROOT * t..][..ROOT])).collect();
-        let mut columns: Vec<Vec<f64>> = here.iter().map(|rows| vec![0.0; rows.len() * (ROOT + many)]).collect();
-        for (t, columns) in columns.iter_mut().enumerate() {
-            for (k, column) in columns.chunks_exact_mut(here[t].len()).take(ROOT).enumerate() {
-                let mut own: [f64; ROOT] = from_fn(|n| x[ROOT * t + n]);
-                own[k] += ROOT_NUDGE;
-                slope(&self.rows_at(t, &own), &here[t], ROOT_NUDGE, column);
-            }
-        }
-        let mut rules = vec![0.0; if self.ruled { self.past.len() * many } else { 0 }];
-        for k in 0..many {
-            let (was, step) = (x[roots + k], self.nudge_of(k, x[roots + k]));
-            x[roots + k] = was + step;
-            self.turn_to(&x[roots..]);
-            x[roots + k] = was;
-            for (t, columns) in columns.iter_mut().enumerate() {
-                let there = self.rows_at(t, &x[ROOT * t..][..ROOT]);
-                slope(&there, &here[t], step, &mut columns[(ROOT + k) * there.len()..][..there.len()]);
-            }
-            if self.ruled {
-                let (angles, mut past) = (self.now.angles.clone(), vec![0.0; self.past.len()]);
-                self.ruled_rows(&angles, &mut past);
-                slope(&past, &self.past, step, &mut rules[k * past.len()..][..past.len()]);
-            }
-        }
-        for (t, (columns, rows)) in columns.iter().zip(&here).enumerate() {
-            square(columns, rows, |k| if k < ROOT { ROOT * t + k } else { roots + k - ROOT }, whole, gram, pull);
-            self.square_of_the_root(t, &x[ROOT * t..][..ROOT], whole, gram, pull);
-        }
-        if self.ruled {
-            square(&rules, &self.past, |k| roots + k, whole, gram, pull);
-        }
-        for k in 0..whole {
-            for n in 0..k {
-                gram[k * whole + n] = gram[n * whole + k];
-            }
-        }
-        self.asked = x;
-    }
-}
-
-impl Fit<'_> {
     fn square_of_the_root(&self, t: usize, own: &[f64], whole: usize, gram: &mut [f64], pull: &mut [f64]) {
         let (touch, within) = (&self.touches[t], self.task.held_within);
         let away = self.drift(t, own);
@@ -696,25 +893,66 @@ impl Fit<'_> {
     }
 }
 
-fn slope(there: &[f64], here: &[f64], step: f64, out: &mut [f64]) {
-    for ((out, there), here) in out.iter_mut().zip(there).zip(here) {
-        *out = (there - here) / step;
-    }
-}
-
-fn square(
-    columns: &[f64],
-    rows: &[f64],
-    place: impl Fn(usize) -> usize,
-    whole: usize,
-    gram: &mut [f64],
-    pull: &mut [f64],
-) {
-    let columns: Vec<&[f64]> = columns.chunks_exact(rows.len()).collect();
-    for (k, one) in columns.iter().enumerate() {
-        pull[place(k)] += along(one, rows);
-        for (n, other) in columns.iter().enumerate().skip(k) {
-            gram[place(k) * whole + place(n)] += along(one, other);
+impl Problem for Fit<'_> {
+    fn cost(&mut self, x: &[f64]) -> f64 {
+        let roots = self.roots();
+        self.asked.clear();
+        self.asked.extend_from_slice(x);
+        self.turn_to(&x[roots..]);
+        let mut sum = x[roots..].iter().zip(self.task.unit.iter()).fold(0.0, |sum, (x, unit)| sum + (x / unit).powi(2));
+        if self.ruled {
+            let (angles, mut past) = (self.now.angles.clone(), take(&mut self.past));
+            self.ruled_rows(&angles, &mut past);
+            sum = past.iter().fold(sum, |sum, past| sum + higher(*past, 0.0).powi(2));
+            self.past = past;
         }
+        for (t, own) in x[..roots].chunks_exact(ROOT).enumerate() {
+            let (loose, away) = (self.touches[t].loose, self.drift(t, own));
+            let near = |k: usize| (own[k].to_degrees() / loose).powi(2) + (own[3 + k] / SHIFT).powi(2);
+            let mut taken = Sum { of_squares: dot(&away, &away) + near(0) + near(1) + near(2), ..Sum::default() };
+            self.look(t, own, &mut taken);
+            sum += taken.of_squares;
+            let rests = self.touches[t].guided.iter_mut().filter_map(|guided| guided.rests.as_mut());
+            for (rests, lowest) in rests.zip(taken.lowest).filter(|(rests, lowest)| !rests.met.contains(lowest)) {
+                rests.met.push(lowest);
+                self.learned = true;
+            }
+        }
+        0.5 * sum
+    }
+
+    fn slopes_there(&mut self, model: &mut Model) {
+        let (roots, many, whole) = (self.roots(), self.task.unit.len(), model.pull.len());
+        let x = take(&mut self.asked);
+        self.learned = false;
+        for (k, unit) in self.task.unit.iter().enumerate() {
+            let much = 1.0 / unit;
+            model.gram[(roots + k) * (whole + 1)] = much * much;
+            model.pull[roots + k] = much * much * x[roots + k];
+        }
+        let (bends, groups) = (self.bends(&x[roots..]), Vec::new());
+        let (row, held) = (vec![0.0; many], vec![false; many]);
+        let loads = vec![Load::default(); self.figure.joints()];
+        let mut slopes = Slopes { bends, loads, row, held, groups, turning: [[0.0; 3]; 3], own: 0, roots, model };
+        for (t, own) in x[..roots].chunks_exact(ROOT).enumerate() {
+            (slopes.turning, slopes.own) = (turning_of(&from_fn(|k| own[k])), ROOT * t);
+            self.look(t, own, &mut slopes);
+            slopes.square();
+            slopes.curve(self.figure, &self.now.world, &Root::of(&self.touches[t], own));
+            self.square_of_the_root(t, own, whole, &mut slopes.model.gram, &mut slopes.model.pull);
+        }
+        if self.ruled {
+            self.rule_slopes(&x[roots..], roots, model);
+        }
+        for k in 0..whole {
+            for n in 0..k {
+                model.gram[k * whole + n] = model.gram[n * whole + k];
+            }
+        }
+        self.asked = x;
+    }
+
+    fn learned(&mut self) -> bool {
+        self.learned
     }
 }
