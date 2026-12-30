@@ -26,6 +26,28 @@ def test_weld_merges_duplicate_vertices():
     assert np.isclose(meshops.volume(W, G), 1.0)
 
 
+def test_one_point_is_kept_of_each_cell_the_first_over_the_faces_with_fewest_steps():
+    rng = np.random.default_rng(7)
+    V = (rng.random((300, 1, 3)) * 0.1 + rng.random((300, 3, 3)) * rng.random((300, 1, 1)) * 0.02).reshape(-1, 3)
+    F = np.arange(len(V)).reshape(-1, 3)
+    corners = V[F]
+    steps = [max(int(np.ceil(np.linalg.norm(c - np.roll(c, 1, axis=0), axis=1).max() / 0.001)), 1) for c in corners]
+    held = {}
+    for face in sorted(range(len(F)), key=lambda face: steps[face]):
+        n = steps[face]
+        for i in range(n):
+            for j in range(n - i):
+                a, b = (i + 1 / 3) / n, (j + 1 / 3) / n
+                point = np.array([a, b, 1 - a - b]) @ corners[face]
+                held.setdefault(tuple(np.floor(point / 0.004).astype(int).tolist()), (point, face))
+    points, normals = meshops.one_a_cell(V, F, 0.004)
+    assert len(points) > 2 * len(F)
+    assert np.allclose(points, [held[cell][0] for cell in sorted(held)], rtol=0, atol=1e-15)
+    a, b, c = corners[[held[cell][1] for cell in sorted(held)]].transpose(1, 0, 2)
+    expected = np.cross(b - a, c - a)
+    assert np.allclose(normals, expected / np.linalg.norm(expected, axis=1)[:, None], rtol=0, atol=1e-12)
+
+
 def test_rows_told_apart_as_numbers_are_those_that_numpy_finds():
     rng = np.random.default_rng(0)
     wide = rng.integers(-(2**40), 2**40, (300, 3))[rng.integers(0, 300, 900)]

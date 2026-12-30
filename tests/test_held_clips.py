@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 from scipy.optimize import nnls
 from scipy.spatial import Delaunay
@@ -195,6 +197,52 @@ def test_a_hop_comes_down_with_its_centre_of_mass_where_it_left_whatever_pose_it
     heel = motion.anchors["heel_r"]
     feet = [heel.at(sk, m.layers, pose.world_matrices(sk, q[f], root[f])) for f in (up, down)]
     assert np.linalg.norm((feet[1] - feet[0])[[0, 2]]) < 0.02
+
+
+def test_the_keys_of_a_clip_stand_where_the_clip_stands_when_it_rests_at_them_and_nowhere_in_the_air(m):
+    sk, motion, flying = m.skeleton, motion_of(m), 0
+    for name in ("side_bend", "handstand_push_up", "jumping_jack"):
+        _, rotations, lift = motion.sample(name)
+        q, root = placing.place_clip(m, motion, name, rotations, lift)
+        frames = anchors.clip_frames(sk, q, root, anchors.clip_holds(motion, name)[1], motion.anchors, {})
+        keys = motion.clips[name]["keys"]
+        at = [min(round(time * pose.FPS), len(q) - 1) for time, *_ in keys]
+        for (*_, options), f, found in zip(keys, at, placing.place_keys(m, motion, name, at)):
+            assert (found is None) == frames[f].flying
+            if found is None:
+                flying += 1
+                continue
+            assert [anchor for anchor, _ in found.held] == [anchor for anchor, *_ in frames[f].targets]
+            assert found.hold == frames[f].hold and np.array_equal(found.shown[0], q[f])
+            if not options.get("pass"):
+                where = [pose.world_matrices(sk, *own)[:, :3, 3] for own in ((found.q, found.root), found.shown)]
+                assert np.allclose(*where, atol=1e-9), (name, f)
+    assert flying > 0
+
+
+def placed_clips(m, motion, by=0.0):
+    rng, out = np.random.default_rng(0), {}
+    for name in motion.clips:
+        _, rotations, lift = motion.sample(name)
+        shaken = rotations + rng.uniform(-by, by, rotations.shape)
+        out[name] = placing.place_clip(m, motion, name, shaken, lift)
+    return out
+
+
+def test_every_clip_is_placed_to_the_same_bytes_again_and_in_threads_beside_each_other(m):
+    motion = motion_of(m)
+    first = placed_clips(m, motion)
+    with ThreadPoolExecutor(3) as pool:
+        for again in pool.map(lambda _: placed_clips(m, motion), range(3)):
+            assert all(np.array_equal(a, b) for name in first for a, b in zip(first[name], again[name]))
+
+
+def test_no_placed_clip_hangs_on_the_last_digits_of_its_angles(m):
+    motion = motion_of(m)
+    still, shaken = placed_clips(m, motion), placed_clips(m, motion, 1e-13)
+    for name, placed in still.items():
+        where = [pose.world_matrices(m.skeleton, *own)[..., :3, 3] for own in (placed, shaken[name])]
+        assert np.abs(where[1] - where[0]).max() < 1e-10, name
 
 
 def test_the_muscle_up_passes_every_check_of_pipeline_motion_its_hands_rolling_over_the_bar_in_the_false_grip(

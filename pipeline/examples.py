@@ -1,6 +1,11 @@
 import json
 
-from . import anchors, fixtures, motionfile
+import numpy as np
+
+from . import anchors, fixtures, jsontext, motionfile
+
+_ONE = json.JSONEncoder(ensure_ascii=False, default=np.ndarray.tolist).encode
+AT_ONCE = 16
 
 
 def examples(motion, poses=None, clips=None):
@@ -28,6 +33,8 @@ def examples(motion, poses=None, clips=None):
 
 
 def _left(value, room):
+    if isinstance(value, np.ndarray):
+        return room - 3 * value.size
     if not isinstance(value, (dict, list)):
         return room - 1
     room -= 2 + 2 * max(len(value) - 1, 0)
@@ -38,27 +45,52 @@ def _left(value, room):
     return room
 
 
-def dumps(data, width=100):
+def _floats(value):
+    return type(value) is list and set(map(type, value)) == {float}
 
-    def one(value):
-        return json.dumps(value, ensure_ascii=False)
+
+def _numbers(value):
+    if isinstance(value, np.ndarray):
+        return value.ndim == 1
+    return type(value) is list and len(value) >= AT_ONCE and _floats(value)
+
+
+def _table(value):
+    if type(value) is not list or len(value) * 3 < AT_ONCE or not _floats(value[0]):
+        return False
+    return all(_floats(row) and len(row) == len(value[0]) for row in value)
+
+
+def dumps(data, width=100):
 
     def out(value, depth, prefix=0):
         room = width - depth - prefix
+        pad, end = " " * (depth + 1), " " * depth
+        if _numbers(value):
+            flat = jsontext.text(np.asarray(value))
+            whole = isinstance(value, np.ndarray) and value.dtype.kind in "iu"
+            if whole or len(flat) <= room:
+                return flat
+            return f"[\n{pad}" + flat[1:-1].replace(", ", f",\n{pad}") + f"\n{end}]"
         if isinstance(value, list) and all(type(v) is int for v in value):
-            return one(value)
+            return _ONE(value)
+        if _table(value):
+            flat = jsontext.text(np.array(value))
+            if len(flat) <= room:
+                return flat
+            if max(map(len, flat[2:-2].split("], ["))) + 2 <= width - depth - 1:
+                return f"[\n{pad}" + flat[1:-1].replace("], [", f"],\n{pad}[") + f"\n{end}]"
         if not isinstance(value, (dict, list)) or _left(value, room) >= 0:
-            flat = one(value)
+            flat = _ONE(value)
             if not isinstance(value, (dict, list)) or len(flat) <= room:
                 return flat
-        pad = " " * (depth + 1)
         if isinstance(value, dict):
-            names = map(one, value)
+            names = map(_ONE, value)
             items = [f"{pad}{k}: {out(v, depth + 1, len(k) + 2)}" for k, v in zip(names, value.values())]
         else:
             items = [f"{pad}{out(v, depth + 1)}" for v in value]
         brackets = "{}" if isinstance(value, dict) else "[]"
-        return f"{brackets[0]}\n" + ",\n".join(items) + f"\n{' ' * depth}{brackets[1]}"
+        return f"{brackets[0]}\n" + ",\n".join(items) + f"\n{end}{brackets[1]}"
 
     return out(data, 0) + "\n"
 
@@ -95,5 +127,5 @@ def write_fixture(path, m, motion, data):
     resting = set().union(*(anchors.resting(hold, motion.anchors) for hold in holds))
     surfaces = {name: fixtures._surface(m.skeleton, m.layers, motion.anchors[name]) for name in sorted(resting)}
     surfaces[fixtures.FLOOR] = fixtures._surface(m.skeleton, m.layers)
-    path.write_text(json.dumps({"surfaces": surfaces}) + "\n")
+    path.write_text(jsontext.dumps({"surfaces": surfaces}) + "\n")
     path.with_name("written.json").write_text(json.dumps(written(motion, data)) + "\n")

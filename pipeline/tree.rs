@@ -7,6 +7,7 @@ const LEAF: usize = 8;
 const DEEPEST: usize = 64;
 const SAMPLED: usize = 64;
 const SLACK: f64 = 1e-9;
+const EQUAL: f64 = 1e-12;
 
 type Place = [f64; 3];
 type Box3 = [Place; 2];
@@ -228,28 +229,162 @@ type Corners = [[[f64; LEAF]; 3]; 3];
 
 #[unsafe(no_mangle)]
 pub extern "C" fn enclose(
-    ids: Given<[usize; 8]>,
-    corner: Given<[[f64; 3]; 3]>,
+    points: Given<[f64; 3]>,
+    faces: Given<[usize; 3]>,
+    mut ids: Filled<[usize; 8]>,
     mut boxes: Filled<[[f64; 3]; 2]>,
     mut lanes: Filled<[[[f64; 8]; 3]; 3]>,
 ) {
+    let corners = |face: usize| faces[face].map(|corner| points[corner]);
+    let mut held: Vec<(Place, usize)> = (0..faces.len())
+        .map(|face| {
+            let [a, b, c] = corners(face);
+            (from_fn(|k| (a[k] + b[k] + c[k]) / 3.0), face)
+        })
+        .collect();
+    let mut places = vec![[[0.0; LEAF]; 3]; ids.len()];
+    Split { boxes: &mut boxes, places: &mut places, ids: &mut ids, points: faces.len() }.under(1, &mut held);
     for (leaf, (held, lanes)) in ids.iter().zip(lanes.iter_mut()).enumerate() {
         *lanes = [[[0.0; LEAF]; 3]; 3];
-        for (lane, face) in held.iter().enumerate() {
-            if let Some(corner) = corner.get(*face) {
-                for (c, at) in corner.iter().enumerate() {
-                    for k in 0..3 {
-                        lanes[c][k][lane] = at[k];
-                    }
+        let [mut low, mut high] = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
+        for (lane, face) in held.iter().enumerate().filter(|(_, face)| **face < faces.len()) {
+            for (c, at) in corners(*face).iter().enumerate() {
+                for k in 0..3 {
+                    lanes[c][k][lane] = at[k];
+                    (low[k], high[k]) = (lower(low[k], at[k]), higher(high[k], at[k]));
                 }
             }
         }
-        let corners = held.iter().filter_map(|face| corner.get(*face)).flatten();
-        let [low, high] = around(corners.map(|at| [*at, *at]));
         boxes[ids.len() + leaf] = [low.map(|low| low - SLACK), high.map(|high| high + SLACK)];
     }
     for node in (1..ids.len()).rev() {
         boxes[node] = around([boxes[2 * node], boxes[2 * node + 1]].into_iter());
+    }
+}
+
+#[inline(always)]
+fn dot(a: &Place, b: &Place) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+#[inline(always)]
+fn between(a: &Place, b: &Place, share: f64) -> Place {
+    from_fn(|k| a[k] + (b[k] - a[k]) * share)
+}
+
+#[inline(always)]
+fn on_face([a, b, c]: [Place; 3], to: &Place) -> Place {
+    let off = |from: &Place| -> Place { from_fn(|k| to[k] - from[k]) };
+    let (ab, ac): (Place, Place) = (from_fn(|k| b[k] - a[k]), from_fn(|k| c[k] - a[k]));
+    let from_a = off(&a);
+    let (d1, d2) = (dot(&ab, &from_a), dot(&ac, &from_a));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return a;
+    }
+    let from_b = off(&b);
+    let (d3, d4) = (dot(&ab, &from_b), dot(&ac, &from_b));
+    if d3 >= 0.0 && d4 <= d3 {
+        return b;
+    }
+    let beyond_c = d1 * d4 - d3 * d2;
+    if beyond_c <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        return between(&a, &b, d1 / (d1 - d3));
+    }
+    let from_c = off(&c);
+    let (d5, d6) = (dot(&ab, &from_c), dot(&ac, &from_c));
+    if d6 >= 0.0 && d5 <= d6 {
+        return c;
+    }
+    let beyond_b = d5 * d2 - d1 * d6;
+    if beyond_b <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        return between(&a, &c, d2 / (d2 - d6));
+    }
+    let beyond_a = d3 * d6 - d5 * d4;
+    if beyond_a <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
+        return between(&b, &c, (d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    }
+    let whole = beyond_a + beyond_b + beyond_c;
+    let (v, w) = (beyond_b / whole, beyond_c / whole);
+    from_fn(|k| a[k] + ab[k] * v + ac[k] * w)
+}
+
+struct Met {
+    squared: f64,
+    face: usize,
+    place: Place,
+    height: f64,
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn closest(
+    boxes: Given<[[f64; 3]; 2]>,
+    lanes: Given<[[[f64; 8]; 3]; 3]>,
+    ids: Given<[usize; 8]>,
+    faces: usize,
+    asked: Given<[f64; 3]>,
+    mut place: Filled<[f64; 3]>,
+    mut face: Filled<usize>,
+    mut distance: Filled<f64>,
+    mut height: Filled<f64>,
+) {
+    let leaves = lanes.len();
+    let mut open = [(0, 0.0); DEEPEST];
+    let mut equal: Vec<Met> = Vec::new();
+    let mut last = None;
+    let met = |to: &Place, leaf: usize, lane: usize| {
+        let corner = |c: usize| from_fn(|k| lanes[leaf][c][k][lane]);
+        let [a, b, c]: [Place; 3] = [corner(0), corner(1), corner(2)];
+        let at = on_face([a, b, c], to);
+        let (ab, ac): (Place, Place) = (from_fn(|k| b[k] - a[k]), from_fn(|k| c[k] - a[k]));
+        let normal: Place = from_fn(|k| ab[(k + 1) % 3] * ac[(k + 2) % 3] - ab[(k + 2) % 3] * ac[(k + 1) % 3]);
+        let off: Place = from_fn(|k| to[k] - at[k]);
+        let height = dot(&off, &normal) / dot(&normal, &normal).sqrt();
+        Met { squared: apart(&at, to), face: ids[leaf][lane], place: at, height }
+    };
+    for (n, to) in asked.iter().enumerate() {
+        equal.clear();
+        let mut best = last.map_or(f64::INFINITY, |(leaf, lane)| met(to, leaf, lane).squared);
+        let mut limit = (best.sqrt() + EQUAL) * (best.sqrt() + EQUAL);
+        let (mut many, mut node, mut off) = (0, 1, outside(&boxes[1], to));
+        loop {
+            if off <= limit {
+                if node < leaves {
+                    let (left, right) = (2 * node, 2 * node + 1);
+                    let (a, b) = (outside(&boxes[left], to), outside(&boxes[right], to));
+                    let ((near, first), far) = if b < a { ((right, b), (left, a)) } else { ((left, a), (right, b)) };
+                    open[many] = far;
+                    many += usize::from(far.1 <= limit);
+                    (node, off) = (near, first);
+                    continue;
+                }
+                let leaf = node - leaves;
+                for lane in 0..LEAF {
+                    if ids[leaf][lane] >= faces {
+                        continue;
+                    }
+                    let found = met(to, leaf, lane);
+                    if found.squared <= limit {
+                        if found.squared <= best {
+                            best = found.squared;
+                            limit = (best.sqrt() + EQUAL) * (best.sqrt() + EQUAL);
+                            last = Some((leaf, lane));
+                        }
+                        equal.push(found);
+                    }
+                }
+            }
+            if many == 0 {
+                break;
+            }
+            many -= 1;
+            (node, off) = open[many];
+        }
+        let near = || equal.iter().filter(|met| met.squared <= limit);
+        let furthest = |height: f64, met: &Met| if met.height.abs() > height.abs() { met.height } else { height };
+        height[n] = near().fold(0.0, furthest);
+        (place[n], face[n], distance[n]) = near()
+            .min_by_key(|met| met.face)
+            .map_or(([f64::NAN; 3], faces, f64::INFINITY), |met| (met.place, met.face, met.squared.sqrt()));
     }
 }
 
@@ -281,7 +416,7 @@ impl Ray {
     }
 
     #[inline(always)]
-    fn strikes(&self, corners: &Corners, best: f64) -> f64 {
+    fn strikes(&self, corners: &Corners) -> [f64; LEAF] {
         let [x, y, z] = self.axes;
         let mut along = [f64::INFINITY; LEAF];
         let sheared: [[[f64; LEAF]; 3]; 3] = from_fn(|c| {
@@ -304,7 +439,63 @@ impl Ray {
                 *along = met;
             }
         }
-        along.iter().fold(best, |best, along| lower(*along, best))
+        along
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn cast<const NAMED: bool>(
+    boxes: &[Box3],
+    lanes: &[Corners],
+    ids: &[[usize; LEAF]],
+    from: &[Place],
+    way: &[Place],
+    reach: f64,
+    along: &mut [f64],
+    face: &mut [usize],
+) {
+    let leaves = lanes.len();
+    let mut open = [(0, 0.0); DEEPEST];
+    let mut equal: Vec<(f64, usize)> = Vec::new();
+    for (n, ((from, way), along)) in from.iter().zip(way).zip(along).enumerate() {
+        let ray = Ray::along(*from, *way);
+        equal.clear();
+        let (mut many, mut best) = (0, reach);
+        let (mut node, mut off) = (1, ray.enters(&boxes[1], best));
+        loop {
+            if off < best || (NAMED && off <= best + EQUAL) {
+                if node < leaves {
+                    let (left, right) = (2 * node, 2 * node + 1);
+                    let until = if NAMED { best + EQUAL } else { best };
+                    let (a, b) = (ray.enters(&boxes[left], until), ray.enters(&boxes[right], until));
+                    let ((near, first), far) = if b < a { ((right, b), (left, a)) } else { ((left, a), (right, b)) };
+                    open[many] = far;
+                    many += usize::from(far.1 < best || (NAMED && far.1 <= best + EQUAL));
+                    (node, off) = (near, first);
+                    continue;
+                }
+                let found = ray.strikes(&lanes[node - leaves]);
+                best = found.iter().fold(best, |best, along| lower(*along, best));
+                if NAMED {
+                    for (along, id) in found.iter().zip(&ids[node - leaves]) {
+                        if *along < reach && *along <= best + EQUAL {
+                            equal.push((*along, *id));
+                        }
+                    }
+                }
+            }
+            if many == 0 {
+                break;
+            }
+            many -= 1;
+            (node, off) = open[many];
+        }
+        *along = if best < reach { best } else { f64::INFINITY };
+        if NAMED {
+            let lowest = equal.iter().filter(|(along, _)| *along <= best + EQUAL).map(|(_, id)| *id).min();
+            face[n] = lowest.unwrap_or(usize::MAX);
+        }
     }
 }
 
@@ -317,31 +508,19 @@ pub extern "C" fn struck(
     reach: f64,
     mut along: Filled<f64>,
 ) {
-    let leaves = lanes.len();
-    let mut open = [(0, 0.0); DEEPEST];
-    for ((from, way), along) in from.iter().zip(way.iter()).zip(along.iter_mut()) {
-        let ray = Ray::along(*from, *way);
-        let (mut many, mut best) = (0, reach);
-        let (mut node, mut off) = (1, ray.enters(&boxes[1], best));
-        loop {
-            if off < best {
-                if node < leaves {
-                    let (left, right) = (2 * node, 2 * node + 1);
-                    let (a, b) = (ray.enters(&boxes[left], best), ray.enters(&boxes[right], best));
-                    let ((near, first), far) = if b < a { ((right, b), (left, a)) } else { ((left, a), (right, b)) };
-                    open[many] = far;
-                    many += usize::from(far.1 < best);
-                    (node, off) = (near, first);
-                    continue;
-                }
-                best = ray.strikes(&lanes[node - leaves], best);
-            }
-            if many == 0 {
-                break;
-            }
-            many -= 1;
-            (node, off) = open[many];
-        }
-        *along = if best < reach { best } else { f64::INFINITY };
-    }
+    cast::<false>(&boxes, &lanes, &[], &from, &way, reach, &mut along, &mut []);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn struck_which(
+    boxes: Given<[[f64; 3]; 2]>,
+    lanes: Given<[[[f64; 8]; 3]; 3]>,
+    ids: Given<[usize; 8]>,
+    from: Given<[f64; 3]>,
+    way: Given<[f64; 3]>,
+    reach: f64,
+    mut along: Filled<f64>,
+    mut face: Filled<usize>,
+) {
+    cast::<true>(&boxes, &lanes, &ids, &from, &way, reach, &mut along, &mut face);
 }

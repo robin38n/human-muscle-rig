@@ -1,4 +1,5 @@
 import functools
+from typing import NamedTuple
 
 import numpy as np
 
@@ -200,70 +201,24 @@ class Unplaced(ValueError):
         self.frame = frame
 
 
-def floor_offset(skeleton, layers, local_q, lift=0.0, step=FLOOR_STEP):
-    return _on_the_floor(skeleton, layers, np.asarray(local_q)[None], [lift], step)[0]
-
-
-def _on_the_floor(skeleton, layers, rotations, lift, step=FLOOR_STEP):
+def on_the_floor(skeleton, layers, rotations, lift, step=FLOOR_STEP):
     out, layers = np.empty((len(rotations), 3)), pose.Own(layers)
     given = pose.figure(skeleton), _skin(layers), _regions([_floor(layers, step)])
     native.compiled("placing", "floor")(*given, np.array(lift, float), np.ascontiguousarray(rotations, float), out)
     return out
 
 
-def placement(skeleton, layers, local_q, lift=0.0, held=(), near=(0.0, 0.0, 0.0), turn=pose.IDENTITY, soft=()):
-    if not held:
-        return pose.IDENTITY, floor_offset(skeleton, layers, local_q, lift)
-    scene, out = _Scene(skeleton, layers, [(0, held, ())], None), np.empty(7)
-    given = np.array([anchor.name in soft for anchor in scene.used]), np.array([*near, *turn], float)
-    native.compiled("placing", "placement")(*scene.given, *given, np.ascontiguousarray(local_q, float), out)
-    return out[3:], out[:3]
+def placement(skeleton, layers, local_q, lift=0.0, held=(), near=(0.0, 0.0, 0.0), turn=pose.IDENTITY, reach=()):
+    (found,) = _placements(skeleton, layers, [(held, reach, local_q, lift, near, turn)])
+    return found
 
 
-def legs(skeleton, reach, fixed, world, written=None):
-    by_name = {anchor.name: (anchor, target) for anchor, target in fixed}
-    out = []
-    for joint in reach:
-        if anchors._is_arm(skeleton, joint):
-            if hand := _hand(skeleton, joint, fixed, written or {}, world):
-                out.append(hand)
-            continue
-        side = skeleton.names[joint][-2:]
-        heel, ball = by_name.get(f"heel{side}"), by_name.get(f"ball{side}")
-        if heel is None or ball is None:
-            continue
-        joints = limbs.leg_joints(skeleton, joint)
-        sole = limbs.across(skeleton, heel[0], ball[0])
-        level = tuple((sole, target.direction) for _, target in (heel, ball) if target.kind == "plane")[:1]
-        keep = () if level else ((sole, world[joints[2], :3, :3] @ sole),)
-        out.append(limbs.Limb(joints, (heel, ball), keep, level, knee=joints[1]))
-    return out
-
-
-def _hand(skeleton, limb, fixed, written, world):
-    below = skeleton.below(limb)
-    held = [(anchor, target) for anchor, target in fixed if anchor.joint in below]
-    if len(held) != 1:
-        return None
-    anchor, target = held[0]
-    joints = [anchor.joint]
-    while joints[-1] != limb:
-        joints.append(skeleton.parents[joints[-1]])
-    joints = tuple(reversed(joints))
-    turn = world[anchor.joint, :3, :3]
-    source = written.get(anchor, target)
-    kind = "pin" if source is anchors.PIN else source.kind
-    if kind == "line":
-        keep = ((turn.T @ source.direction, source.direction),)
-    elif source is not anchors.PIN and source.tilt is not None:
-        keep = ()
-    elif kind == "plane" and target.kind == "plane":
-        keep = ((turn.T @ target.direction, target.direction),)
-    else:
-        keep = ((np.array([1.0, 0.0, 0.0]), turn[:, 0].copy()), (np.array([0.0, 1.0, 0.0]), turn[:, 1].copy()))
-    rule = skeleton.config.get("drivers", {}).get("shoulder_rhythm")
-    girdle = tuple(pose.girdle(skeleton, rule, skeleton.names[limb][-2:])) if rule else ()
-    return limbs.Limb(joints, ((anchor, target),), keep, girdle=girdle)
+def _placements(skeleton, layers, asked):
+    held, reach, *given = zip(*asked)
+    scene = _Scene(skeleton, layers, [(k, *own) for k, own in enumerate(zip(held, reach))], None)
+    turns, roots = np.empty((len(asked), 4)), np.empty((len(asked), 3))
+    native.compiled("placing", "placements")(*scene.given, *(np.array(own, float) for own in given), turns, roots)
+    return list(zip(turns, roots))
 
 
 def place_pose(m, motion, name):
@@ -304,9 +259,59 @@ def place_clip(m, motion, name, rotations, lift):
         raise ValueError(f"clip {name} {problem}") from None
 
 
+class Key(NamedTuple):
+    q: np.ndarray
+    root: np.ndarray
+    held: list
+    hold: dict
+    reach: tuple
+    shown: tuple
+
+
+def place_keys(m, motion, name, at):
+    keys, (_, sampled, lift) = motion.clips[name]["keys"], motion.sample(name)
+    setup, holds = anchors.clip_holds(motion, name)
+    placed, root = place_clip(m, motion, name, sampled, lift)
+    frames = anchors.clip_frames(m.skeleton, placed, root, holds, motion.anchors, motion.setups.get(setup, {}))
+    reach, asked = anchors.clip_reach(motion, name), {}
+    for k, ((_, key, *_), f) in enumerate(zip(keys, at)):
+        if frames[f].flying:
+            continue
+        q = motion.local(key)[0]
+        if anchors.pose_reach(motion, key):
+            q[1:] = place_pose(m, motion, key)[0][1:]
+        held = [(anchor, target) for anchor, target, _ in frames[f].targets]
+        limbs_now = next((r["reach"] for r in reversed(reach) if int(round(r["time"] * pose.FPS)) <= f), ())
+        asked[k] = held, limbs_now, q, lift[f], root[f], pose.qmul(placed[f][0], pose.qconj(sampled[f][0]))
+    out = [None] * len(keys)
+    for k, (turn, at_rest) in zip(asked, _placements(m.skeleton, m.layers, [*asked.values()]) if asked else ()):
+        (held, limbs_now, q, *_), f = asked[k], at[k]
+        out[k] = Key(pose.turned(q, turn), at_rest, held, frames[f].hold, limbs_now, (placed[f], root[f]))
+    return out
+
+
+def bent(skeleton, q, reach, held):
+    out, rule = {}, skeleton.config.get("drivers", {}).get("shoulder_rhythm")
+    for limb in reach:
+        carried, side = pose.IDENTITY, skeleton.names[limb][-2:]
+        if anchors._is_arm(skeleton, limb):
+            ends = [anchor.joint for anchor in held if anchor.joint in skeleton.below(limb)]
+            joints = [joint for joint in skeleton.below(limb) if len(ends) == 1 and ends[0] in skeleton.below(joint)]
+            for joint in pose.girdle(skeleton, rule, side) if rule else ():
+                carried = pose.qmul(carried, q[joint])
+        else:
+            stands = {f"heel{side}", f"ball{side}"} <= {anchor.name for anchor in held}
+            joints = limbs.leg_joints(skeleton, limb) if stands else ()
+        for joint in joints:
+            axes = skeleton.axes[skeleton.names[joint]]
+            read = pose.decompose(axes, pose.qmul(carried, q[joint]) if joint == limb else q[joint])
+            out[skeleton.names[joint]] = {name: read.get(name, 0.0) for name in axes}
+    return out
+
+
 def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=(), plumb=(), moves=None):
     if not timeline:
-        return rotations, _on_the_floor(skeleton, layers, rotations, lift)
+        return rotations, on_the_floor(skeleton, layers, rotations, lift)
     timeline = [(f, hold.items(), *(reach or [()])) for f, hold, *reach in timeline]
     scene = _Scene(skeleton, layers, timeline, ranges, keys, plumb, moves)
     try:
@@ -314,15 +319,3 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=(), 
     except Unplaced as problem:
         at = f"at {problem.frame / pose.FPS:.2f} s (frame {problem.frame})"
         raise ValueError(f"{at}: {problem}") from None
-
-
-def held_by(skeleton, reach, hold):
-    out = set()
-    for joint in reach:
-        if anchors._is_arm(skeleton, joint):
-            below = skeleton.below(joint)
-            out |= {anchor.name for anchor in hold if anchor.joint in below}
-        else:
-            side = skeleton.names[joint][-2:]
-            out |= {f"heel{side}", f"ball{side}"}
-    return out

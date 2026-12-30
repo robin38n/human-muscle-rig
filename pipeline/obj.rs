@@ -9,8 +9,8 @@ fn three<T>(words: &str, read: fn(&str) -> Option<T>) -> Option<[T; 3]> {
 }
 
 fn corner(word: &str) -> Option<usize> {
-    let (point, normal) = word.split_once("//")?;
-    normal.parse::<usize>().ok()?.checked_sub(1)?;
+    let (point, normal) = word.split_once('/')?;
+    normal.strip_prefix('/')?.parse::<usize>().ok()?.checked_sub(1)?;
     point.parse::<usize>().ok()?.checked_sub(1)
 }
 

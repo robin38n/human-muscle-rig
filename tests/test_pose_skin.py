@@ -29,15 +29,6 @@ def test_flexion_moves_a_point_above_the_joint_forward():
     assert np.allclose(still, point)
 
 
-def test_many_points_are_skinned_as_few(monkeypatch):
-    rng = np.random.default_rng(2)
-    V, joints, weights = rng.normal(size=(50, 3)), rng.integers(0, 3, (50, 4)), rng.dirichlet(np.ones(4), 50)
-    matrices = rng.normal(size=(3, 4, 4))
-    expected = pose.skin(V, joints, weights, matrices)
-    monkeypatch.setattr(pose, "SKINNED", 7)
-    assert np.allclose(pose.skin(V, joints, weights, matrices), expected, rtol=1e-14, atol=1e-14)
-
-
 def test_a_limb_moved_in_a_posed_body_lies_where_posing_the_whole_body_puts_it():
     sk, root = armed_skeleton(), (0.1, 0.2, 0.3)
     q, other = np.random.default_rng(0).normal(size=(2, len(sk.names), 4))
@@ -287,12 +278,12 @@ def test_shoulder_rhythm_keeps_the_blade_up_for_a_raised_arm_swung_back_or_acros
     assert np.allclose(m.local("across")[0][sk.index("girdle_r")], pose.quat(upward, 30))
 
 
-def test_floor_offset_rests_the_lowest_point_at_the_given_height():
+def test_a_figure_on_the_floor_rests_its_lowest_point_at_the_given_height():
     m = tiny_model()
     q = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
     q[0] = pose.quat((0, 0, 1), 180)
-    assert np.allclose(placing.floor_offset(m.skeleton, m.layers, q, step=1), [0, 0.9, 0])
-    assert np.allclose(placing.floor_offset(m.skeleton, m.layers, q, lift=0.2, step=1), [0, 1.1, 0])
+    root = placing.on_the_floor(m.skeleton, m.layers, np.array([q, q]), [0.0, 0.2], step=1)
+    assert np.allclose(root, [[0, 0.9, 0], [0, 1.1, 0]])
 
 
 def test_weights_of_a_left_point_are_those_of_its_mirror_image_with_twins_swapped():

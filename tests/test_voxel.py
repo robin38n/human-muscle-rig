@@ -6,7 +6,7 @@ import pytest
 from scipy import ndimage
 from skimage import measure
 
-from pipeline import meshops, parallel, voxel
+from pipeline import lattice, meshops, parallel, voxel
 from tests.shapes import box, sphere
 
 H = 0.002
@@ -85,7 +85,7 @@ def test_distances_and_nearest_voxels_are_those_of_scipy_to_the_last_bit(monkeyp
     expected, nearest = ndimage.distance_transform_edt(~solid, return_indices=True)
     assert np.array_equal(voxel.distance(solid), expected)
     assert np.array_equal(voxel.distance(solid, 4), np.minimum(expected, 5))
-    for radius in (0.0021, 0.004, 0.0075):
+    for radius in (0.0, 0.0021, 0.0035, 0.004, 0.0075, 0.016, 0.0162, 0.021):
         assert np.array_equal(voxel.within(solid, radius, H), expected * H <= radius)
     assert np.array_equal(voxel.nearest(solid), np.ravel_multi_index(tuple(nearest), solid.shape))
     with pytest.raises(ValueError, match="no cell is solid"):
@@ -124,6 +124,100 @@ def test_what_is_worked_out_in_slabs_is_what_scipy_gives_for_the_whole(monkeypat
     assert np.array_equal(voxel.filled(solid, levels=False), ndimage.binary_fill_holes(solid))
     levels = [ndimage.binary_fill_holes(solid[:, y]) for y in range(solid.shape[1])]
     assert np.array_equal(voxel.filled(solid), np.stack(levels, axis=1)) and (voxel.filled(solid) != solid).any()
+
+
+@pytest.mark.parametrize("tall", [1, 7, 8, 63, 64, 65, 130, 200])
+def test_opening_closing_and_growing_are_those_of_scipy_however_many_words_a_line_takes(tall):
+    rng = np.random.default_rng(tall)
+    for share, radius in itertools.product((0.05, 0.6, 0.97, 1.0), (0, 1, 1.2, 1.5, 2.4, 3)):
+        solid, ball = rng.random((7, 8, tall)) < share, voxel.ball(radius)
+        assert np.array_equal(voxel.opened(solid, ball), ndimage.binary_opening(solid, ball))
+        assert np.array_equal(voxel.closed(solid, ball), ndimage.binary_closing(solid, ball))
+    for steps in (1, 3):
+        assert np.array_equal(voxel.grown(solid, steps), ndimage.binary_dilation(solid, iterations=steps))
+    assert voxel.grown(solid, 0) is solid
+    for shape in EMPTY:
+        assert voxel.opened(np.zeros(shape, bool), voxel.ball(1)).shape == shape
+
+
+@pytest.mark.parametrize("shape", [(9, 11, 13), (3, 4, 70), (1, 1, 140)])
+def test_around_a_solid_each_cell_has_the_nearest_solid_cell_and_among_equals_the_lowest(shape):
+    solid = np.random.default_rng(shape[2]).random(shape) < 0.04
+    solid.flat[0] = True
+    cells = np.argwhere(solid)
+    for radius in (0.0, H, 1.5 * H, 1.75 * H, 2.5 * H, 3.2 * H):
+        expected = []
+        for at in np.argwhere(~solid):
+            squares = ((cells - at) ** 2).sum(axis=1)
+            x, y, z = cells.T
+            nearest = np.lexsort((x, y, z, squares))[0]
+            if np.sqrt(squares[nearest]) * H <= radius:
+                expected.append([np.ravel_multi_index(at, shape), np.ravel_multi_index(cells[nearest], shape),
+                                 squares[nearest]])  # fmt: skip
+        found = voxel.around(solid, radius, H)
+        assert sorted(found.T.tolist()) == sorted(np.array(expected, int).reshape(-1, 3).tolist())
+
+
+def test_a_solid_grows_only_toward_cells_that_lie_deeper():
+    occ = np.zeros((9, 9, 9), bool)
+    occ[4, 4, 4] = True
+    depth = np.broadcast_to(np.arange(9, dtype=np.float32) * H, occ.shape)
+    at = np.indices(occ.shape) - 4
+    off = np.linalg.norm(at, axis=0)
+    expected = (off > 0) & (off <= 2) & (at[2] >= off / 2)
+    assert np.array_equal(lattice.grow_inward(occ, depth, 2 * H, H), expected)
+    assert not lattice.grow_inward(occ & False, depth, 2 * H, H).any()
+
+
+@pytest.mark.parametrize(("reach", "depth"), [(np.inf, np.inf), (1.8, np.inf), (12, 12), (np.inf, 3)])
+def test_a_signed_distance_field_is_that_of_the_exact_distances(monkeypatch, reach, depth):
+    monkeypatch.setattr(parallel, "jobs", lambda: 3)
+    monkeypatch.setattr(voxel, "BLOCK", 3000)
+    solid = pieces(6)
+    outside, inside = (ndimage.distance_transform_edt(of) for of in (~solid, solid))
+    away = np.where(solid, -(np.minimum(inside, depth + 1) - 0.5), np.minimum(outside, reach + 1) - 0.5)
+    for given in (solid, np.asfortranarray(solid)):
+        _same([voxel.sdf(given, H, 0, reach, depth)], [(away * H).astype(np.float32)])
+    _same([voxel.sdf(solid, H, 0.8, reach, depth)], [(ndimage.gaussian_filter(away, 0.8) * H).astype(np.float32)])
+
+
+def test_numbers_are_among_those_asked_for_as_numpy_says():
+    numbers = np.random.default_rng(9).integers(0, 1 << 16, (5, 6, 7)).astype(np.uint16)
+    numbers[0] = numbers[1] % 4
+    for values in ([], [0], [3, 1, 65535], numbers[2, 3]):
+        _same([voxel.among(numbers, values)], [np.isin(numbers, values)])
+    _same([voxel.among(numbers[:, ::2], [2])], [np.isin(numbers[:, ::2], [2])])
+    _same([voxel.among(numbers.astype(np.int32) - 2, [-1, 1])], [np.isin(numbers.astype(np.int32) - 2, [-1, 1])])
+
+
+@pytest.mark.parametrize("shape", [(2, 2, 2), (7, 9, 33), (40, 2, 3)])
+def test_the_way_up_a_field_is_its_gradient_at_length_one(shape):
+    field = np.random.default_rng(shape[0]).normal(size=shape)
+    field[:2, :2] = 1.5
+    way = np.stack(np.gradient(field, H))
+    _same([voxel.uphill(field, H, 1e-9)], [way / np.maximum(np.linalg.norm(way, axis=0), 1e-9)])
+    with pytest.raises(ValueError, match="no slope"):
+        voxel.uphill(field[:1], H, 1e-9)
+
+
+@pytest.mark.parametrize(("by", "ahead"), [(2, (0, 0, 0)), (2, (1, 0, 0)), (3, (2, 1, 0))])
+def test_the_fine_cells_wanted_read_the_coarse_field_at_their_centres(by, ahead):
+    field = np.random.default_rng(by).normal(size=(5, 6, 7)).astype(np.float32)
+    wanted = np.random.default_rng(ahead[0]).random((5 * by - ahead[0], 6 * by, 7 * by)) < 0.3
+    places = ((np.argwhere(wanted) + ahead).T + 0.5) / by - 0.5
+    _same([voxel.zoomed(field, by, wanted, ahead)], [voxel.interpolated(field, places)])
+
+
+@pytest.mark.parametrize("many", [4, 5, 8, 31])
+def test_the_points_enclosed_are_those_on_the_inner_side_of_every_plane(many):
+    rng = np.random.default_rng(many)
+    normals = rng.normal(size=(many, 3))
+    planes = np.column_stack([normals / np.linalg.norm(normals, axis=1)[:, None], -0.3 - rng.random(many)])
+    points = rng.random((4000, 3)) * 3 - 1.5
+    low, high = np.full(3, -1.0), np.full(3, 1.2)
+    expected = ((points >= low) & (points <= high)).all(axis=1)
+    expected &= (points @ planes[:, :3].T + planes[:, 3] <= 1e-12).all(axis=1)
+    assert np.array_equal(voxel.enclosed(points, planes, low, high, 1e-12), expected) and expected.any()
 
 
 def test_a_field_cut_off_where_it_is_felt_no_more_has_the_same_surface():

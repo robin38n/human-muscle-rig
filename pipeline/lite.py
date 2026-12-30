@@ -94,11 +94,11 @@ class Body:
 
     def _smooth_forms(self):
         apart = np.array([bool(sid) and "lite" not in self.structures[sid].variants for sid in self.ids])
-        self.label = np.where(apart[self.label], 0, self.label).astype(self.label.dtype)
+        self.label = self.label.copy()
+        self.label[voxel.among(self.label, np.flatnonzero(apart))] = 0
         for sid, (grid, mask) in self.solids.items():
-            at = tuple(np.argwhere(mask).T + np.subtract(grid.lo, self.grid.lo)[:, None])
-            at = tuple(i[self.inside[at] & (self.label[at] == 0)] for i in at)
-            self.label[at] = self.number[sid]
+            block = tuple(slice(int(a), int(a) + n) for a, n in zip(np.subtract(grid.lo, self.grid.lo), mask.shape))
+            self.label[block][mask & self.inside[block] & (self.label[block] == 0)] = self.number[sid]
 
     def at(self, points):
         return self.grid.read(self.label, lattice.on_right(points)).astype(np.int64)
@@ -144,11 +144,13 @@ def extremity_regions(body, skeleton, structure_limb):
 
     def region(of_kind):
         kind, radius = of_kind
-        bones = body.extremity[kind][body.label]
+        ids = np.flatnonzero(body.extremity[kind])
+        bones = voxel.among(body.label, ids)
         block = body.window(bones, BLEND + 2 * radius + 0.01)
         label, part = body.label[block], body.part[block]
-        own = body.extremity[kind][label.take(voxel.nearest(part != 0))]
-        own &= structure_limb[label.take(voxel.nearest(label != 0))] == limbs.index(LIMB[kind]) + 1
+        own = voxel.among(label.take(voxel.nearest(part != 0)), ids)
+        of_limb = np.flatnonzero(structure_limb == limbs.index(LIMB[kind]) + 1)
+        own &= voxel.among(label.take(voxel.nearest(label != 0)), of_limb)
         return kind, block, (voxel.distance(own) * body.grid.h).astype(np.float32)
 
     return parallel.tmap(region, CLOSE.items())
@@ -174,10 +176,13 @@ def _extremities(body, occ, skeleton, structure_limb):
 def _phalanges(body, block, bones, root):
     h, g, part = body.grid.h, body.sub(block), body.part[block]
     out = {}
-    for k, (sid, key) in enumerate(body.parts, start=1):
-        if sid != bones or key[:2] not in ("PP", "MP", "DP"):
-            continue
-        P = g.world(np.argwhere(part == k))
+    wanted = {
+        k: key for k, (sid, key) in enumerate(body.parts, start=1) if sid == bones and key[:2] in ("PP", "MP", "DP")
+    }
+    at = np.argwhere(voxel.among(part, list(wanted)))
+    of = part[tuple(at.T)]
+    for k, key in wanted.items():
+        P = g.world(at[of == k])
         c = P.mean(axis=0)
         a = solvers.principal_ways(P)[0]
         t = (P - c) @ a
@@ -218,10 +223,8 @@ def _fingers(body, block, wrist):
 
 
 def _in_hull(X, points):
-    inside = ((X >= points.min(axis=0)) & (X <= points.max(axis=0))).all(axis=-1)
-    planes = solvers.hull_planes(points)
-    inside[inside] = (X[inside] @ planes[:, :3].T + planes[:, 3] <= ON_A_FACE).all(axis=1)
-    return inside
+    low, high, planes = points.min(axis=0), points.max(axis=0), solvers.hull_planes(points)
+    return voxel.enclosed(X.reshape(-1, 3), planes, low, high, ON_A_FACE).reshape(X.shape[:-1])
 
 
 def _toe_box(body, tissue, block, ankle):
@@ -278,8 +281,7 @@ def _closed(occ, radius, h):
 def _near_middle(ahead, where, label, spacing, f=COARSE):
     even = voxel.smoothed(ahead.astype(np.float32), 1.0)
     near = where & lattice.whole(np.abs(even) < GAP / spacing + SWAY, where.shape, f)
-    at = np.argwhere(near) + [(-where.shape[0]) % f, 0, 0]
-    even = voxel.interpolated(even, (at.T + 0.5) / f - 0.5)
+    even = voxel.zoomed(even, f, near, ((-where.shape[0]) % f, 0, 0))
     near[near] = np.abs(even) < np.where(label[near] > 0, GAP / 2, GAP) / spacing
     return near
 

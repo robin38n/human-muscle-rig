@@ -34,7 +34,7 @@ class Body:
         return ["", *self.index]
 
     def mask(self, *ids):
-        return np.isin(self.label, [self.index[i] for i in ids if i in self.index])
+        return voxel.among(self.label, [self.index[i] for i in ids if i in self.index])
 
     def claim(self, sid, region, over=()):
         allowed = (self.label == 0) | self.mask(*over) if over else self.label == 0
@@ -68,7 +68,7 @@ class Body:
 
     def bone(self, sid, *keys):
         numbers = [i for i, (s, k) in enumerate(self.parts, start=1) if s == sid and (not keys or k in keys)]
-        return np.isin(self.part, numbers)
+        return voxel.among(self.part, numbers)
 
     def coords(self, axis):
         shape = [1, 1, 1]
@@ -107,24 +107,34 @@ def on_right(points):
 
 
 def grow_inward(occ, depth, distance, h=H):
-    out = np.zeros_like(occ)
-    if occ.any():
-        at = np.argwhere(voxel.within(occ, distance, h) & ~occ)
-        nearest = np.column_stack(np.unravel_index(voxel.nearest(occ)[tuple(at.T)], occ.shape))
-        d = np.sqrt(((at - nearest) ** 2).sum(axis=1))
-        at = at[depth[tuple(at.T)] >= depth[tuple(nearest.T)] + 0.5 * d * h]
-        out[tuple(at.T)] = True
+    out = np.zeros(occ.shape, bool)
+    at, nearest, squares = voxel.around(occ, distance, h)
+    deeper = depth.take(at) >= depth.take(nearest) + 0.5 * np.sqrt(squares) * h
+    out.put(at[deeper], True)
     return out
+
+
+class Runs:
+    def compress(self, data):
+        data = np.frombuffer(data, np.uint8)
+        out = np.empty(len(data) + len(data) // 8 + 16, np.uint8)
+        return out[: native.compiled("blocks", "deflated")(data, out)].tobytes()
+
+    def flush(self):
+        return b"\x03\x00"
 
 
 def savez(path, arrays, compressed=False):
     kind = zipfile.ZIP_DEFLATED if compressed else zipfile.ZIP_STORED
     with zipfile.ZipFile(path, "w", kind) as archive:
         for name, array in arrays.items():
+            array = np.asanyarray(array)
             entry = zipfile.ZipInfo(f"{name}.npy", date_time=(1980, 1, 1, 0, 0, 0))
             entry.compress_type, entry.compress_level = kind, 1
             with archive.open(entry, "w") as out:
-                np.lib.format.write_array(out, np.asanyarray(array), allow_pickle=False)
+                if compressed and array.dtype in (bool, np.uint16):
+                    out._compressor = Runs()
+                np.lib.format.write_array(out, array, allow_pickle=False)
 
 
 def load(folder=BUILD):
