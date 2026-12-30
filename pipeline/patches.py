@@ -318,14 +318,10 @@ def _near(lattice, exterior, points):
     dirs = np.array([(x, y, z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1) if x or y or z], float)
     dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
     ways, near = np.concatenate([np.zeros((1, 3)), OUTSIDE / 2 * dirs, OUTSIDE * dirs]), np.zeros(len(points), bool)
-    if in_rust := native.compiled("sight", "beside"):
-        points, volume = np.ascontiguousarray(points, float), np.ascontiguousarray(exterior, bool)
-        given = ways, volume, volume.shape, lattice.grid.lo, lattice.grid.h
-        parallel.tmap(lambda part: in_rust(points[part], *given, near[part]), parallel.runs(len(points), 5000))
-        return near
-    for way in ways:
-        pending = np.flatnonzero(~near)
-        near[pending] = lattice.at(points[pending] + way, exterior)
+    points, volume = np.ascontiguousarray(points, float), np.ascontiguousarray(exterior, bool)
+    given = ways, volume, volume.shape, lattice.grid.lo, lattice.grid.h
+    beside = native.compiled("sight", "beside")
+    parallel.tmap(lambda part: beside(points[part], *given, near[part]), parallel.runs(len(points), 5000))
     return near
 
 
