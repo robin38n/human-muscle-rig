@@ -3,7 +3,6 @@ mod handed;
 
 use crossings::{EVERYWHERE, Points};
 use handed::{Filled, Given};
-use std::cmp::Reverse;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn cast(
@@ -34,14 +33,17 @@ pub extern "C" fn pictured(
     wide: usize,
     mut out: Filled<i64>,
 ) {
-    let mut nearest = vec![(i64::MAX, Reverse(0)); out.len()];
+    let (mut nearest, points) = (vec![i64::MAX; out.len()], across.len() / 3);
+    let begins = |face: usize, axis: usize| {
+        faces[face].map(|corner| across[axis * points + corner].ceil() as i32).into_iter().min()
+    };
     let every = |_, _| true;
     Points::of(&across).each(&faces, EVERYWHERE, true, every, |crossing| {
         let line = (i64::from(crossing.i) - first[0]) * wide as i64 + i64::from(crossing.j) - first[1];
         let (nearest, out) = (&mut nearest[line as usize], &mut out[line as usize]);
-        let here = (crossing.depth, Reverse(crossing.face + if crossing.first { 0 } else { faces.len() }));
-        if here < *nearest {
-            (*nearest, *out) = (here, crossing.face as i64);
+        let later = |face: usize| ((begins(face, 0), begins(face, 1)) != (Some(crossing.i), Some(crossing.j)), face);
+        if crossing.depth < *nearest || crossing.depth == *nearest && later(crossing.face) > later(*out as usize) {
+            (*nearest, *out) = (crossing.depth, crossing.face as i64);
         }
     });
 }

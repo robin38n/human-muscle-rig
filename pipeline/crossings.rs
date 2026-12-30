@@ -20,7 +20,6 @@ pub struct Crossing {
     pub face: usize,
     pub i: i32,
     pub j: i32,
-    pub first: bool,
     pub depth: i64,
     pub behind: bool,
 }
@@ -36,6 +35,7 @@ fn wider(a: Reach, b: Reach) -> Reach {
 }
 
 impl<'a> Points<'a> {
+    #[inline(always)]
     pub fn of(across: &'a [f64]) -> Self {
         let points = across.len() / 3;
         let (u, w, z) = (&across[..points], &across[points..][..points], &across[2 * points..][..points]);
@@ -85,8 +85,7 @@ impl<'a> Points<'a> {
                         let (b, c) = ((qu * e1w - qw * e1u) / area, (e0u * qw - e0w * qu) / area);
                         if (b >= -1e-9) & (c >= -1e-9) & (b + c <= 1.0 + 1e-9) {
                             let depth = (z[0] + b * (z[1] - z[0]) + c * (z[2] - z[0])) * 1e7;
-                            let (first, depth) = ((i, j) == (-i0, -j0), depth.round_ties_even() as i64);
-                            found(Crossing { face, i, j, first, depth, behind });
+                            found(Crossing { face, i, j, depth: depth.round_ties_even() as i64, behind });
                         }
                     }
                 }

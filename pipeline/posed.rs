@@ -1,25 +1,24 @@
 mod handed;
 
 use handed::{Filled, Given, added_as_scipy_rounds};
+use std::array::from_fn;
 
-fn product<const FRAMES: usize>(
+fn product<const NUMBERS: usize>(
     first: &[i32],
     column: &[i32],
     value: &[f64],
     matrices: &[[f64; 3]],
     out: &mut [[f64; 3]],
 ) {
-    let (points, (matrices, _)) = (first.len() - 1, matrices.as_chunks::<FRAMES>());
+    let (points, (matrices, _)) = (first.len() - 1, matrices.as_flattened().as_chunks::<NUMBERS>());
     for (n, span) in first.windows(2).enumerate() {
-        let (mut sum, span) = ([[0.0; 3]; FRAMES], span[0] as usize..span[1] as usize);
+        let (mut sum, span) = ([0.0; NUMBERS], span[0] as usize..span[1] as usize);
         for (column, value) in column[span.clone()].iter().zip(&value[span]) {
-            let row = matrices[*column as usize].as_flattened();
-            for (sum, row) in sum.as_flattened_mut().iter_mut().zip(row) {
-                *sum = added_as_scipy_rounds(*sum, *value, *row);
-            }
+            let row = &matrices[*column as usize];
+            sum = from_fn(|k| added_as_scipy_rounds(sum[k], *value, row[k]));
         }
-        for (f, sum) in sum.into_iter().enumerate() {
-            out[f * points + n] = sum;
+        for (out, sum) in out.chunks_exact_mut(points).zip(sum.as_chunks().0) {
+            out[n] = *sum;
         }
     }
 }
@@ -34,8 +33,8 @@ pub extern "C" fn posed(
 ) {
     match out.len().checked_div(first.len() - 1) {
         None => {}
-        Some(1) => product::<1>(&first, &column, &value, &matrices, &mut out),
-        Some(8) => product::<8>(&first, &column, &value, &matrices, &mut out),
+        Some(1) => product::<3>(&first, &column, &value, &matrices, &mut out),
+        Some(8) => product::<24>(&first, &column, &value, &matrices, &mut out),
         Some(frames) => panic!("{frames} frames at once"),
     }
 }
