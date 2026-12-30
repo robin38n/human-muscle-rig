@@ -145,6 +145,16 @@ def at_rest(own, load="reference", key=""):
 _open = {}
 
 
+def _save(path, value, protocol=4):
+    pending = path.with_suffix(f".{os.getpid()}.tmp")
+    try:
+        with pending.open("wb", buffering=1 << 20) as stream:
+            pickle.dump(value, stream, protocol=protocol)
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
 def _read_region(path):
     with path.open("rb") as stream:
         return pickle.load(stream)
@@ -253,7 +263,7 @@ class _Work:
         self.own = build(name, log=log, side=side)
         self.stamp, self.path = _stamp(self.own), self.folder / "region.pkl"
         self.own.system.matrix = self.own.system._order = None
-        self.path.write_bytes(pickle.dumps(self.own, protocol=pickle.HIGHEST_PROTOCOL))
+        _save(self.path, self.own, pickle.HIGHEST_PROTOCOL)
         loads = dict.fromkeys((load, *((0.0,) * ("activation" in sets))))
         self.done = {p.id: p for p in (at_rest(self.own, given, self.stamp) for given in loads)}
         self.barred, self.missed, spec = set(), {}, anatomy.table()["regions"][name]
@@ -283,7 +293,7 @@ class _Work:
             why = "no room, " + ", ".join(f"{one} and {other} lie in each other" for one, other in pairs)
             report, key = equilibrium.Report(0.0, False, why), _key(self.stamp, self.own, place, start)
             self.missed[place] = found = Place(*place, start.x, start.r, report, source=start.id, key=key)
-            (self.folder / f"{named(place)}.pkl").write_bytes(pickle.dumps(found, protocol=4))
+            _save(self.folder / f"{named(place)}.pkl", found)
             self.log(f"  {self.name} {named(place)}: {_told(found)}")
         return bool(pairs)
 
@@ -324,7 +334,7 @@ class _Work:
         return sum(place == p for p, _ in self.barred)
 
     def came(self, place, source, found, told):
-        (self.folder / f"{named(place)}.pkl").write_bytes(pickle.dumps(found, protocol=4))
+        _save(self.folder / f"{named(place)}.pkl", found)
         self.noted(place, found)
         self.log(f"  {self.name} {named(place)} from {named(source)}: {_told(found)}; {told}")
 

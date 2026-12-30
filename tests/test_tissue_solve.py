@@ -1,5 +1,6 @@
 import itertools
 import os
+import pickle
 import types
 from unittest.mock import patch
 
@@ -15,6 +16,29 @@ REST = ((0.0, 0.0), "reference")
 
 def at(*angles, load="reference"):
     return tuple(map(float, angles)), load
+
+
+@pytest.mark.parametrize("protocol", [4, pickle.HIGHEST_PROTOCOL])
+def test_a_checkpoint_changes_only_when_the_entire_write_succeeds(tmp_path, protocol):
+    path = tmp_path / "region.pkl"
+    saved = np.arange(12000)
+    solve._save(path, saved, protocol)
+    expected = pickle.dumps(saved, protocol=protocol)
+    assert path.read_bytes() == expected
+
+    def interrupted(value, stream, protocol):
+        stream.write(b"incomplete")
+        stream.flush()
+        assert path.read_bytes() == expected
+        assert list(tmp_path.glob("*.pkl")) == [path]
+        raise OSError("no space")
+
+    with patch.object(pickle, "dump", interrupted), pytest.raises(OSError, match="no space"):
+        solve._save(path, saved + 1, protocol)
+    assert list(tmp_path.iterdir()) == [path]
+    assert path.read_bytes() == expected
+    solve._save(path, saved + 1, protocol)
+    np.testing.assert_array_equal(solve._read_region(path), saved + 1)
 
 
 def test_pool_obeys_the_process_budget_before_limiting_worker_threads(monkeypatch):
