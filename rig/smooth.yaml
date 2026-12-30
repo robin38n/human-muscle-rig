@@ -162,7 +162,7 @@ places:
     radius: 48
     of: [pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_major_clavicular]
     measures:
-      ragged: {limit: {male: 0.8, female: 0.95}, soft: 4}
+      ragged: {limit: {male: 0.5, female: 0.5}, soft: 4}
   chest-7:
     where: deltoid from below with the arm far behind the body
     pose: arms back 124 and back rounded
@@ -182,8 +182,8 @@ places:
     part: arm
     of: [brachioradialis, extensor_carpi_radialis_longus]
     measures:
-      bent: {limit: {male: 112, female: 119}, of: [brachioradialis]}
-      ragged: {limit: {male: 0.9, female: 1.15}, of: [brachioradialis], soft: 5}
+      bent: {limit: {male: 103, female: 105}, of: [brachioradialis]}
+      ragged: {limit: {male: 0.8, female: 1.05}, of: [brachioradialis], soft: 5}
   arm-2:
     where: ends of the muscles at the tip of the bent elbow
     pose: elbow bent 145
@@ -193,7 +193,7 @@ places:
     part: arm
     of: [extensor_carpi_radialis_brevis, extensor_carpi_ulnaris, anconeus, extensor_digitorum, supinator]
     measures:
-      open: {limit: {male: 1.2, female: 1.1}}
+      open: {limit: {male: 0.23, female: 0.35}}
   arm-3:
     where: middle of the biceps
     pose: rest
@@ -203,7 +203,7 @@ places:
     part: arm
     of: [biceps_brachii_long]
     measures:
-      creased: {limit: {male: 0.55, female: 0.55}}
+      creased: {limit: {male: 0.1, female: 0.1}}
   arm-4:
     where: where two heads of the triceps meet
     pose: rest
@@ -214,8 +214,8 @@ places:
     part: arm
     of: [triceps_long]
     measures:
-      creased: {limit: {male: 0.23}, turn: 10}
-      ragged: {limit: {male: 0.14, female: 0.11}, of: [triceps_lateral], soft: 5}
+      creased: {limit: {male: 0.13}, turn: 10}
+      ragged: {limit: {male: 0.08, female: 0.1}, of: [triceps_lateral], soft: 5}
   arm-5:
     where: edge of the sheet in the palm
     pose: rest
@@ -226,7 +226,7 @@ places:
     part: arm
     of: [palmaris_longus]
     measures:
-      open: {limit: {male: 0.08, female: 0.08}, across: 1.5, deep: 1}
+      open: {limit: {male: 0.09, female: 0.09}, across: 1.5, deep: 1}
   arm-6:
     where: inner side of the bent elbow
     pose: elbow bent 100
@@ -236,7 +236,7 @@ places:
     part: arm
     of: [flexor_carpi_ulnaris]
     measures:
-      stretched: {limit: {male: 2.4, female: 3.8}}
+      stretched: {limit: {male: 0.1, female: 0.1}}
   arm-7:
     where: inner side of the forearm with the palm turned back
     pose: forearm turned 160
@@ -246,7 +246,7 @@ places:
     part: arm
     of: [flexor_carpi_radialis, flexor_digitorum_superficialis, flexor_digitorum_profundus, flexor_carpi_ulnaris]
     measures:
-      open: {limit: {male: 8.6, female: 8.1}, bare: [radius, ulna]}
+      open: {limit: {male: 9.1, female: 8.8}, bare: [radius, ulna]}
   arm-8:
     where: tendons of the fingers in a fist
     pose: fist
@@ -267,7 +267,7 @@ places:
     part: arm
     of: [flexor_retinaculum]
     measures:
-      ragged: {limit: {male: 0.49, female: 0.55}, soft: 2}
+      ragged: {limit: {male: 0.25, female: 0.25}, soft: 2}
   arm-10:
     where: ends of the tendons at the fingers
     pose: rest
@@ -279,7 +279,7 @@ places:
     follow: [flexor_digitorum_superficialis, flexor_digitorum_profundus]
     of: [flexor_digitorum_superficialis]
     measures:
-      ragged: {limit: {male: 0.37, female: 0.33}, soft: 2}
+      ragged: {limit: {male: 0.14, female: 0.13}, soft: 2}
   trunk-1:
     where: middle of the back, where both sides meet
     pose: side bend
@@ -289,7 +289,7 @@ places:
     follow: [thoracolumbar_fascia]
     of: [thoracolumbar_fascia, trapezius_lower]
     measures:
-      open: {limit: {male: 5.5, female: 5.1}, of: [thoracolumbar_fascia, trapezius_lower, trapezius_middle], across: 8}
+      open: {limit: {male: 0.13, female: 0.17}, of: [thoracolumbar_fascia, trapezius_lower, trapezius_middle], across: 8}
   trunk-2:
     where: waist on the inner side of a side bend
     pose: bent far to the left
@@ -307,7 +307,7 @@ places:
     radius: 76
     of: [rectus_abdominis]
     measures:
-      creased: {limit: {male: 3.6, female: 2.9}}
+      creased: {limit: {male: 1.9, female: 1.1}}
   trunk-4:
     where: sheet of the lower back over the tailbone
     pose: rest
@@ -316,7 +316,7 @@ places:
     radius: 60
     of: [thoracolumbar_fascia]
     measures:
-      proud: {limit: {male: 14, female: 13}}
+      proud: {limit: {male: 5.3, female: 4.6}}
   trunk-5:
     where: lower edge of external oblique along the hip bone
     pose: bent far to the left
@@ -325,8 +325,8 @@ places:
     radius: 52
     of: [external_oblique]
     measures:
-      creased: {limit: {male: 1.3, female: 1.35}}
-      ragged: {limit: {male: 0.65, female: 0.7}, soft: 4}
+      creased: {limit: {male: 1.05, female: 1.5}}
+      ragged: {limit: {male: 0.55, female: 0.55}, soft: 4}
   trunk-6:
     where: sheet of the lower back in a side bend
     pose: side bend
@@ -335,7 +335,7 @@ places:
     radius: 29
     of: [thoracolumbar_fascia]
     measures:
-      creased: {limit: {male: 1.6, female: 1.15}}
+      creased: {limit: {male: 0.1, female: 0.1}}
   trunk-7:
     where: edge of the sheet of the lower back along the hip bone
     pose: rest
@@ -344,7 +344,7 @@ places:
     radius: 34
     of: [thoracolumbar_fascia]
     measures:
-      ragged: {limit: {male: 2, female: 1.9}, soft: 8}
+      ragged: {limit: {male: 0.32, female: 0.34}, soft: 8}
   trunk-8:
     where: middle line of the belly
     pose: belly curled in and legs lifted
@@ -354,7 +354,7 @@ places:
     follow: [linea_alba]
     of: [linea_alba]
     measures:
-      bent: {limit: {male: 30, female: 24}}
+      bent: {limit: {male: 28, female: 22}}
   hip-1:
     where: tensor fasciae latae at the bent hip
     pose: hip bent 90
@@ -364,8 +364,8 @@ places:
     part: without arms
     of: [tensor_fasciae_latae]
     measures:
-      creased: {limit: {male: 1.55, female: 1.4}}
-      bent: {limit: {male: 55, female: 57}}
+      creased: {limit: {male: 0.6, female: 1.05}}
+      bent: {limit: {male: 49, female: 60}}
   hip-2:
     where: iliotibial tract and the muscle in front of it
     pose: rest
@@ -375,7 +375,7 @@ places:
     part: without arms
     of: [iliotibial_tract, tensor_fasciae_latae]
     measures:
-      creased: {limit: {male: 1.4, female: 1.5}}
+      creased: {limit: {male: 0.13, female: 0.1}}
   hip-3:
     where: sartorius across the bent hip
     pose: hip bent 90
@@ -385,7 +385,7 @@ places:
     part: without arms
     of: [sartorius]
     measures:
-      creased: {limit: {male: 1.7, female: 1.3}}
+      creased: {limit: {male: 1.4, female: 1.25}}
   hip-4:
     where: gluteus maximus beside the tailbone
     pose: rest
@@ -395,7 +395,7 @@ places:
     part: without arms
     of: [gluteus_maximus]
     measures:
-      open: {limit: {male: 0.33, female: 0.5}, of: [gluteus_maximus, sacrum, thoracolumbar_fascia], across: 6}
+      open: {limit: {male: 0.1, female: 0.1}, of: [gluteus_maximus, sacrum, thoracolumbar_fascia], across: 6}
   hip-5:
     where: sitting bone under gluteus maximus
     pose: rest
@@ -405,7 +405,7 @@ places:
     part: without arms
     of: [gluteus_maximus]
     measures:
-      open: {limit: {male: 6, female: 6.8}, bare: [hip_bone]}
+      open: {limit: {male: 0.1, female: 0.85}, bare: [hip_bone]}
   leg-1:
     where: rectus femoris above the kneecap in a squat
     pose: squatting
@@ -415,8 +415,8 @@ places:
     part: leg
     of: [rectus_femoris, vastus_intermedius]
     measures:
-      loose: {limit: {male: 38, female: 34}, of: [rectus_femoris], bones: [patella]}
-      creased: {limit: {male: 2.1, female: 2.1}}
+      loose: {limit: {male: 38, female: 36}, of: [rectus_femoris], bones: [patella]}
+      creased: {limit: {male: 2.1, female: 1.95}}
   leg-2:
     where: outer hamstring at the bent knee
     pose: knee bent 90
@@ -426,8 +426,8 @@ places:
     part: leg
     of: [biceps_femoris_long, biceps_femoris_short]
     measures:
-      bent: {limit: {male: 114, female: 128}, of: [biceps_femoris_long]}
-      creased: {limit: {male: 2.3, female: 1.85}}
+      bent: {limit: {male: 106, female: 118}, of: [biceps_femoris_long]}
+      creased: {limit: {male: 1.9, female: 1.35}}
   leg-3:
     where: tendons of the inner thigh at the bent knee
     pose: knee bent 100
@@ -437,8 +437,8 @@ places:
     part: leg
     of: [sartorius, gracilis, semitendinosus, semimembranosus]
     measures:
-      bent: {limit: {male: 124, female: 134}, of: [semitendinosus]}
-      creased: {limit: {male: 2.5, female: 2.5}}
+      bent: {limit: {male: 117, female: 128}, of: [semitendinosus]}
+      creased: {limit: {male: 1.5, female: 1.3}}
   leg-4:
     where: heads of the calf between the hamstrings
     pose: knee bent 90
@@ -449,7 +449,7 @@ places:
     follow: [semimembranosus, biceps_femoris_long, semitendinosus]
     of: [gastrocnemius_medial, gastrocnemius_lateral]
     measures:
-      over: {limit: {male: 4.3, female: 3.6}, under: [biceps_femoris_long, biceps_femoris_short, semitendinosus, semimembranosus]}
+      over: {limit: {male: 3.1, female: 2.7}, under: [biceps_femoris_long, biceps_femoris_short, semitendinosus, semimembranosus]}
   leg-5:
     where: lower end of the iliotibial tract
     pose: rest
@@ -459,7 +459,7 @@ places:
     part: leg
     of: [iliotibial_tract]
     measures:
-      ragged: {limit: {male: 0.85, female: 0.85}, soft: 4}
+      ragged: {limit: {male: 0.7, female: 0.7}, soft: 4}
   leg-6:
     where: ends of the inner thigh's muscles on the shin
     pose: rest
@@ -470,7 +470,7 @@ places:
     follow: [sartorius, gracilis, semitendinosus, semimembranosus]
     of: [sartorius]
     measures:
-      proud: {limit: {male: 11, female: 9.5}}
+      proud: {limit: {male: 4.7, female: 4}}
   leg-7:
     where: tendons of the toes with the toes bent up
     pose: toes bent up 60
@@ -480,8 +480,8 @@ places:
     part: leg
     of: [extensor_hallucis_longus, extensor_digitorum_longus]
     measures:
-      bent: {limit: {male: 55, female: 60}, of: [extensor_hallucis_longus]}
-      loose: {limit: {male: 3.3, female: 2.9}, bones: [foot_bones]}
+      bent: {limit: {male: 45, female: 43}, of: [extensor_hallucis_longus]}
+      loose: {limit: {male: 3.9, female: 3.4}, bones: [foot_bones]}
   leg-8:
     where: tendon of the heel with the foot pointed
     pose: foot down 45
@@ -491,7 +491,7 @@ places:
     part: leg
     of: [soleus, calcaneal_tendon]
     measures:
-      bent: {limit: {male: 38, female: 39}}
+      bent: {limit: {male: 36, female: 35}}
   leg-9:
     where: sheet under the sole
     pose: rest
@@ -502,7 +502,7 @@ places:
     part: leg
     of: [plantar_aponeurosis]
     measures:
-      ragged: {limit: {male: 2.5, female: 2.2}, soft: 2}
+      ragged: {limit: {male: 1.05, female: 1.1}, soft: 2}
 
 everywhere:
   poses: [rest, arms forward 90 and knees bent 60, arms forward 130 and fists, arms overhead, hang, arms out 45 and turned out, arms out 45 and turned in, arms out 90 and elbows bent, arms out 150, arm across the chest, arms back 50, arms far back, blades up, blades back and down, trunk forward, trunk back, trunk to the left, trunk to the right, turned to the left, turned to the right, hips and knees bent 90, squatting]
