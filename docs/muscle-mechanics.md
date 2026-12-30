@@ -102,3 +102,14 @@ The poses stand with their `regions` in `rig/tissue.yaml`: those of the two pilo
 ## State
 
 The elbow axis has changed. Results from the previous skeleton cannot verify a fit on this one. There is no final fit in the repository yet.
+
+With the current skeleton and solver version 10, two shoulder targets start with intersecting bones in both bodies. The four angles below follow the order in `rig/tissue.yaml` (flexion, abduction, horizontal movement, rotation), with the other joints at their prescribed settings.
+
+| Target in degrees | Set | Rib at greatest sampled depth | Male | Female |
+|---|---|---|---:|---:|
+| 50, −20, 60, 0 | fit | 3 | 7.74 mm | 6.11 mm |
+| 20, −20, 15, 0 | held | 7 | 6.74 mm | 5.52 mm |
+
+These are distances from rib vertices inside the humerus to its surface. For each bone pair in `Region.clash`, transform both meshes with `Region.matrices`, select vertices with winding number above 0.5 and take the largest distance given by `anatomy.away`. There is no muscle solution at those targets. Both count as failures at step zero.
+
+At 120 degrees of elbow flexion with no supination, the male arm passes the volume checks but a tetrahedron in the long head of the triceps stretches 25.02 times along one principal direction. Its other two stretches are 1.197 and 0.035. In the female arm the inner volume of extensor carpi radialis brevis increases by 3.15%, over the 2% limit. Both results need further work before fitting.
