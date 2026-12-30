@@ -292,11 +292,15 @@ def test_each_closed_surface_applies_its_pressure_to_the_same_nodes_as_the_full_
         np.testing.assert_array_equal(state.pushed, expected)
 
 
-def test_a_part_of_a_system_has_the_forces_of_the_whole_and_what_its_energy_changes_by(pressed):
+@pytest.mark.parametrize("inside", [False, True])
+def test_a_part_of_a_system_has_the_forces_of_the_whole_and_what_its_energy_changes_by(pressed, inside, monkeypatch):
     system, x, P = _bent(pressed)
+    if inside:
+        gives = np.zeros(len(system.cells.volume))
+        monkeypatch.setattr(system, "content", cells.Content.of(system.cells, system.first_cell, gives))
     state = system.state(x, P)
     on = system.free & (np.linalg.norm(x - x[system.free].max(0), axis=1) < 0.02)
-    part, nodes, points = system._part(on, P, state)
+    part, nodes, points = system._part(on, x, P, state)
     assert 10 < on.sum() < system.free.sum() and np.array_equal(nodes[part.free], np.flatnonzero(on))
     own = part.state(x[nodes], P[points])
     assert np.allclose(own.gradient[part.free], state.gradient[on], atol=1e-11 * np.abs(state.gradient).max())

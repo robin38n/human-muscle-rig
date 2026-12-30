@@ -665,6 +665,7 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
     bodies = [equilibrium.Bone(n, *solid[n], on.tied[starts[number[n]] : starts[number[n] + 1]]) for n in hard]
     system = equilibrium.System(softs, bodies, MU, reach, glue)
     given = np.concatenate([gives.get(body_.name, np.ones(len(body_.cells.corners))) for body_ in softs])
+    system.content = cells.Content.of(system.cells, system.first_cell, given)
     system.yields[: system.soft_points] = given[system.cell[: system.soft_points]] < 1
     flesh = F[body[F[:, 0]] < len(names)]
     system.epimysium = sheet.Epimysium.of(system.rest, flesh, system.yields, THICK, FASCIA * MU)

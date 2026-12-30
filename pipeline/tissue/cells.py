@@ -98,6 +98,84 @@ def volumes(cells, x):
     return J, (cells.volume * J).sum(1) / cells.volume.sum(1)
 
 
+@functools.cache
+def _contained():
+    real, whole, size = native.REALS, native.WHOLES, native.WHOLE
+    return native.compiled(
+        "tissue/kernels", "contained", size, whole, whole, whole, real, real, size, real, real, ctypes.c_int
+    )
+
+
+@dataclass
+class Content:
+    index: np.ndarray
+    share: np.ndarray
+    rest: np.ndarray
+    base: np.ndarray
+    target: np.ndarray
+
+    @classmethod
+    def of(cls, cells, first, gives):
+        body = np.repeat(np.arange(len(first) - 1), np.diff(first))
+        on = np.zeros(len(first) - 1, bool)
+        on[body[gives < 1]] = True
+        if not on.any():
+            return None
+        index = np.where(on, on.cumsum() - 1, -1)[body].astype(np.int64)
+        share = np.divide(cells.volume, 6 * cells.whole, out=np.zeros_like(cells.volume), where=cells.whole > 0)
+        rest = np.bincount(body, cells.volume.sum(1), minlength=len(on))[on]
+        return cls(index, share, rest, rest, rest)
+
+    def measured(self, c, x, stiffness):
+        count = len(self.rest)
+        total = np.zeros(count)
+        gradient = np.zeros((count, len(x), 3)) if stiffness else np.empty(1)
+        if kernel := _contained():
+            kernel(
+                len(self.index),
+                c.corners,
+                np.ascontiguousarray(KUHN, np.int64),
+                self.index,
+                np.ascontiguousarray(x, float),
+                self.share,
+                len(x),
+                total,
+                gradient,
+                int(stiffness),
+            )
+        else:
+            row, part = np.nonzero((self.index[:, None] >= 0) & (self.share > 0))
+            to, nodes = self.index[row], c.corners[row[:, None], KUHN[part]]
+            at, share = x[nodes], self.share[row, part]
+            edges = at[:, 1:] - at[:, :1]
+            total = np.bincount(to, share * np.linalg.det(edges), minlength=count)
+            if stiffness:
+                g = share[:, None, None] * law.cofactor(edges)
+                np.add.at(gradient, (to[:, None], nodes[:, 1:]), g)
+                np.add.at(gradient, (to, nodes[:, 0]), -g.sum(1))
+        return total, gradient
+
+    def part(self, cells, x, cubes, local, y):
+        which = self.index[cubes]
+        muscles = np.unique(which[which >= 0])
+        if not len(muscles):
+            return None
+        to = np.full(len(self.rest) + 1, -1, np.int64)
+        to[muscles] = np.arange(len(muscles))
+        index = to[which]
+        base = np.bincount(index[index >= 0], local.volume[index >= 0].sum(1), minlength=len(muscles))
+        sub = Content(index, self.share[cubes], self.rest[muscles], base, self.target[muscles])
+        sub.target += sub.measured(local, y, False)[0] - self.measured(cells, x, False)[0][muscles]
+        return sub
+
+    def pressure(self, c, x, stiffness, bulk):
+        total, gradient = self.measured(c, x, stiffness)
+        change, firm = total - self.target, bulk / self.rest
+        p = firm * change
+        energy = p @ (self.base - self.target - 0.5 * change)
+        return np.append(p, 0.0)[self.index], energy, list(zip(firm, gradient)) if stiffness else []
+
+
 def off(cells, J):
     held, flat = law.beyond(J - 1, SPARE, TOE)[0], law.flattened(np.maximum(J, 1e-6), FLAT)[0]
     return cells.volume * (cells.firm[:, None] * held + cells.bulk[:, None] * flat)
@@ -132,19 +210,20 @@ def straying(cells, x):
     return out
 
 
-def reference(cells, x, project=True):
+def reference(cells, x, project=True, lift=None):
+    lift = cells.lift if lift is None else lift
     c = len(cells.corners)
     F, v = gradients(cells, x), cells.volume
     J = np.linalg.det(F)
     mean = (v * J).sum(1) / v.sum(1)
     cof = law.cofactor(F)
     W, P, A = law.isochoric(F.reshape(-1, 3, 3), *(q.reshape(-1, *q.shape[2:]) for q in (cells.S, cells.a, cells.k)))
-    push = (cells.bulk - cells.loose) * (mean - 1) + cells.lift
+    push = (cells.bulk - cells.loose) * (mean - 1) + lift
     held, flat_ = law.beyond(J - 1, SPARE, TOE), law.flattened(J, FLAT)
     w, w1, w2 = (cells.firm[:, None] * p + cells.bulk[:, None] * q for p, q in zip(held, flat_))
     each = cells.loose[:, None] * (J - 1) + cells.lifts + push[:, None] + w1
     energy = (v.ravel() * W).sum() + ((0.5 * cells.loose[:, None] * (J - 1) + cells.lifts) * v * (J - 1) + v * w).sum()
-    energy += ((0.5 * (cells.bulk - cells.loose) * (mean - 1) + cells.lift) * v.sum(1) * (mean - 1)).sum()
+    energy += ((0.5 * (cells.bulk - cells.loose) * (mean - 1) + lift) * v.sum(1) * (mean - 1)).sum()
     P = P.reshape(c, 6, 3, 3) + each[..., None, None] * cof
     flat = cof.reshape(-1, 9)
     A = A + (cells.loose[:, None] + w2).reshape(-1, 1, 1) * flat[:, :, None] * flat[:, None, :]
@@ -177,13 +256,14 @@ def _kernel():
     return native.compiled("tissue/kernels", "cells", *given, *4 * [real])
 
 
-def evaluate(cells, x, stiffness=True, *, need_exact=True):
+def evaluate(cells, x, stiffness=True, *, need_exact=True, pressure=None):
+    lift = cells.lift if pressure is None else cells.lift + pressure
     kernel = _kernel()
     if kernel is None:
         if volumes(cells, x)[0].min() <= 0:
             return np.inf, None, None, None
-        energy, gradient, K = reference(cells, x)
-        exact = reference(cells, x, False)[2] if stiffness and need_exact else None
+        energy, gradient, K = reference(cells, x, lift=lift)
+        exact = reference(cells, x, False, lift)[2] if stiffness and need_exact else None
         return energy, gradient, K if stiffness else None, exact
     c, x, own = len(cells.corners), np.ascontiguousarray(x, np.float64), vars(cells)
     if own.get("_of") is not cells.S:
@@ -197,7 +277,7 @@ def evaluate(cells, x, stiffness=True, *, need_exact=True):
     K = np.empty((c, 24, 24) if stiffness else (1, 1, 1))
     exact = np.empty_like(K) if need_exact else np.empty((1, 1, 1))
     kernel(parallel.cores(), x, cells.corners, np.ascontiguousarray(KUHN, np.int64), cells.inverse, cells.volume,
-           cells.S, cells._root, cells.a, cells.k, cells.bulk, cells.loose, cells.firm, cells.lift, cells.lifts, SPARE,
+           cells.S, cells._root, cells.a, cells.k, cells.bulk, cells.loose, cells.firm, lift, cells.lifts, SPARE,
            TOE, FLAT, np.array(law.TOES), c, mode, energy, force, K, exact)  # fmt: skip
     if not np.isfinite(total := float(energy.sum())):
         return np.inf, None, None, None

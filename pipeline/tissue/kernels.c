@@ -614,6 +614,42 @@ void cells(int threads, const double *x, const int64_t *corners, const int64_t *
     together(threads, evaluated, &e);
 }
 
+void contained(int64_t count, const int64_t *corners, const int64_t *tets, const int64_t *which, const double *x,
+               const double *share, int64_t size, double *total, double *gradient, int stiffness)
+{
+    for (int64_t c = 0; c < count; c++) {
+        int64_t m = which[c];
+        if (m < 0)
+            continue;
+        const int64_t *nodes = corners + c * 8;
+        for (int t = 0; t < 6; t++) {
+            double v = share[6 * c + t];
+            if (v == 0)
+                continue;
+            const int64_t *tet = tets + t * 4;
+            int64_t start = nodes[tet[0]];
+            double edge[3][3], normal[3];
+            for (int i = 0; i < 3; i++)
+                for (int j = 0; j < 3; j++)
+                    edge[i][j] = x[3 * nodes[tet[i + 1]] + j] - x[3 * start + j];
+            cross(edge[1], edge[2], normal);
+            total[m] += v * (normal[0] * edge[0][0] + normal[1] * edge[0][1] + normal[2] * edge[0][2]);
+            if (!stiffness)
+                continue;
+            double *g = gradient + 3 * m * size;
+            for (int i = 0; i < 3; i++) {
+                if (i)
+                    cross(edge[(i + 1) % 3], edge[(i + 2) % 3], normal);
+                for (int j = 0; j < 3; j++) {
+                    double component = normal[j] * v;
+                    g[3 * nodes[tet[i + 1]] + j] += component;
+                    g[3 * start + j] -= component;
+                }
+            }
+        }
+    }
+}
+
 void straying(const double *x, const int64_t *corners, const int64_t *tets, const double *inverse,
               const double *volume, const double *firm, const double *bulk, double spare, double toe, double flat,
               int64_t count, double *out)

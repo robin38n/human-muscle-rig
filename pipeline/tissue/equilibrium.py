@@ -246,6 +246,7 @@ class State:
 
 
 class System:
+    content = None
     epimysium = None
     areolar = None
     drawn = None
@@ -423,7 +424,13 @@ class System:
     def state(self, x, P, stiffness=True, along=False, projected=False):
         if stiffness and self.areolar is not None:
             self.drawn = self.areolar.glide(P)
-        energy, gradient, K, exact = cells.evaluate(self.cells, x, stiffness, need_exact=not (along or projected))
+        pressure, extra, internal = None, 0.0, []
+        if self.content is not None:
+            pressure, extra, internal = self.content.pressure(self.cells, x, stiffness, self.firmness[2])
+        energy, gradient, K, exact = cells.evaluate(
+            self.cells, x, stiffness, need_exact=not (along or projected), pressure=pressure
+        )
+        energy += extra
         if not np.isfinite(energy):
             return State(np.inf, None, None, None)
         pairs, E, g, soft, sharp = self._pressed(P, stiffness)
@@ -459,6 +466,7 @@ class System:
             if stiffness:
                 wide.append((stiff / rest, carry @ own))
                 turned.append((faces, push, middle))
+        wide.extend(internal)
         if len(self.bonds):
             ours, anchor = self.bonds[:, 0], self.bonds[:, 1]
             pull = self.firm[:, :1, 0] * (P[ours] - P[anchor])
@@ -839,7 +847,7 @@ class System:
         on = self._beside(moved >= max(np.partition(moved, -many)[-many], 1e-300)) & self.free
         if on.sum() > 0.8 * self.free.sum():
             return x, P
-        part, nodes, points = self._part(on, P, state)
+        part, nodes, points = self._part(on, x, P, state)
         y, Q = x[nodes], P[points]
         begin = Q.copy()
         for _ in range(steps):
@@ -871,7 +879,7 @@ class System:
             out[some[some >= 0]] = True
         return out
 
-    def _part(self, on, P, state):
+    def _part(self, on, x, P, state):
         c, s, corners = self.cells, self.on, self.cells.corners
         cubes = np.flatnonzero((on[corners] & (corners >= 0)).any(1))
         goes = (on[self.nodes] & (self.nodes >= 0) & (self.share > 0)).any(1)
@@ -914,6 +922,8 @@ class System:
         q.cells.corners = np.ascontiguousarray(node[its])
         for name in "volume", "S", "a", "k", "bulk", "loose", "firm", "lift", "lifts", "inverse", "whole":
             setattr(q.cells, name, np.ascontiguousarray(getattr(c, name)[cubes]))
+        if self.content is not None:
+            q.content = self.content.part(c, x, cubes, q.cells, x[nodes])
         q.nodes = np.where(goes[points][:, None], node[self.nodes[points]], -1)
         q.share = np.where(q.nodes >= 0, self.share[points], 0.0)
         rows, columns = np.nonzero(q.nodes >= 0)

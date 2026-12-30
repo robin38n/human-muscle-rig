@@ -12,6 +12,58 @@ COMPILER = any(map(shutil.which, native.COMPILERS))
 needs_compiler = pytest.mark.skipif(not COMPILER, reason="needs a C compiler")
 
 
+def test_inner_volume_follows_the_filled_tetrahedra_with_and_without_native_code(monkeypatch):
+    body = block((3, 2, 1), move=0.12)
+    rng = np.random.default_rng(42)
+    body.volume *= rng.uniform(0.1, 1.0, body.volume.shape)
+    body.volume[0, 3] = 0
+    first = np.array([0, 2, 2, 4, 6, 6])
+    assert cells.Content.of(body, first, np.ones(6)) is None
+    content = cells.Content.of(body, first, np.array([0.1, 1, 1, 1, 1, 0.1]))
+    assert np.array_equal(content.index, [0, 0, -1, -1, 1, 1])
+    x = body.X + rng.normal(size=body.X.shape) * 0.035
+    values, grad = content.measured(body, x, True)
+    reference = (body.volume * cells.volumes(body, x)[0]).sum(1)
+    np.testing.assert_allclose(values, [reference[:2].sum(), reference[4:].sum()], rtol=2e-14)
+    np.testing.assert_array_equal(values, content.measured(body, x, False)[0])
+    monkeypatch.setattr(cells, "_contained", lambda: None)
+    for got, want in zip(content.measured(body, x, True), (values, grad)):
+        np.testing.assert_allclose(got, want, atol=1e-14)
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_inner_pressure_derivatives_include_the_volume_of_the_other_cells(monkeypatch, fallback):
+    if fallback:
+        monkeypatch.setattr(cells, "_kernel", lambda: None)
+        monkeypatch.setattr(cells, "_contained", lambda: None)
+    body = block((2, 2, 2), move=0.1)
+    body.lift[:] = 0.2
+    content = cells.Content.of(body, np.array([0, 8]), np.zeros(8))
+    bulk = 2000.0
+    rng = np.random.default_rng(83)
+    x = body.X + 0.015 * rng.normal(size=body.X.shape)
+    d, step = rng.normal(size=x.shape), 1e-6
+
+    def at(x):
+        pressure, extra, wide = content.pressure(body, x, True, bulk)
+        energy, gradient, _, k = cells.evaluate(body, x, pressure=pressure)
+        return energy + extra, gradient, k, wide
+
+    energy, g, k, wide = at(x)
+    change = content.measured(body, x, False)[0] - content.rest
+    expected = cells.evaluate(body, x)[0] + (0.5 * bulk * change**2 / content.rest).sum()
+    assert energy == pytest.approx(expected, abs=1e-12)
+    assert (body.lift == 0.2).all() and len(wide) == 1
+    left, right = at(x - step * d), at(x + step * d)
+    assert (right[0] - left[0]) / (2 * step) == pytest.approx((g * d).sum(), rel=1e-7)
+    second = np.zeros_like(x)
+    for corners, part in zip(body.corners, k):
+        second[corners] += (part @ d[corners].ravel()).reshape(8, 3)
+    for c, v in wide:
+        second += c * (v * d).sum() * v
+    np.testing.assert_allclose((right[1] - left[1]) / (2 * step), second, atol=1e-6, rtol=1e-6)
+
+
 def block(shape, h=1.0, mu=1.0, bulk=100.0, loose=5.0, m=(1.0, 0.0, 0.0), r=1.0, k=0.0, slack=1.0, move=0.0, seed=0,
           firm=0.0):  # fmt: skip
     nodes = np.stack(np.meshgrid(*(np.arange(n + 1) for n in shape), indexing="ij"), -1).reshape(-1, 3)
