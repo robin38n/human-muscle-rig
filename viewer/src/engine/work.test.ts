@@ -89,6 +89,17 @@ describe.each([
     expect([falls("squat_stand"), falls("handstand")]).toEqual([false, true]);
   });
 
+  it("lets a body fall that lets go of its pole for half a second, and not for less", () => {
+    const { rotations, rootTranslation, hold, setup } = meta.poses.human_flag;
+    const q = fromRotations(rig, rotations);
+    const posed = () => ({ q, world: rig.world(q, rootTranslation) });
+    const falls = (from: number, to: number) => {
+      const held = (frame: number) => (frame < from || frame > to ? support(hold, setup) : { stands: true });
+      return new Course(work, { last: 60, loop: false, posed, support: held }).whole.falls;
+    };
+    expect([falls(61, 61), falls(27, 36), falls(27, 39)]).toEqual([false, false, true]);
+  });
+
   it.each(Object.entries(reference.clips))("is as in the pipeline while it moves: %s", (name, moments) => {
     const clip = baked.clips.find((c) => c.name === name.replace(", loaded", ""))!;
     const course = new Course(work, {

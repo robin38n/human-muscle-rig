@@ -615,6 +615,7 @@ const STEP = 3;
 const SMOOTH = 2;
 const SIGMA = 0.1 * FPS;
 const REACH = 4 * SIGMA;
+const FALLEN = (0.5 * FPS) / STEP;
 const BELL = Array.from({ length: 2 * REACH + 1 }, (_, i) => Math.exp(-((i - REACH) ** 2) / (2 * SIGMA ** 2)));
 
 export interface Reel {
@@ -657,9 +658,19 @@ export class Course {
       for (const moment of moments)
         for (const [id, t] of Object.entries(moment.work)) work[id] = Math.max(work[id] ?? 0, t);
       const needs = Math.max(...moments.map((m) => m.needs));
-      this.#whole = { work, falls: moments.some((m) => m.falls), needs, flies: moments.every((m) => m.flies) };
+      const falls = frames.some((frame) => this.#fallsAround(frame) >= FALLEN);
+      this.#whole = { work, falls, needs, flies: moments.every((m) => m.flies) };
     }
     return this.#whole;
+  }
+
+  #fallsAround(frame: number): number {
+    const falling = (by: number): number => {
+      const next = frame + by * STEP;
+      const there = Math.abs(by) < FALLEN && next >= 0 && next <= this.#reel.last && this.moment(next).falls;
+      return there ? 1 + falling(by + Math.sign(by)) : 0;
+    };
+    return this.moment(frame).falls ? 1 + falling(1) + falling(-1) : 0;
   }
 
   moment(frame: number): Worked {

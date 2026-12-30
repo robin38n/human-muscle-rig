@@ -28,7 +28,7 @@ g(v) = 0.8825 - 0.3211 asinh(-8.149 v - 0.374)
 
 Two facts belong beside the colours, in words:
 
-- **It falls,** when what stays out of balance of the whole body is more than its weight at 8 cm.
+- **It falls,** when what stays out of balance of the whole body is more than its weight at 8 cm, in a movement for half a second on end. A shorter while turns the body by a few degrees at most.
 - **How strong one has to be at least,** however the muscles share the load: `Σ v x² (x + 0.01) / Σ v x (x + 0.01)` over all lines, with `x` the work of a line and `v` its volume. Over 1 nobody who trains can hold it, and at 2 it takes twice that strength.
 
 Least sure are the lower trapezius in pulls and the muscles that only steady a joint, which show too little, such as the deltoids in a handstand.
