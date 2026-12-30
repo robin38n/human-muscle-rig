@@ -168,6 +168,34 @@ def _bent(pressed, seed=0):
     return system, x, system.points(x, path(1.0))
 
 
+def test_a_loose_stop_needs_only_projected_cells_and_a_strict_one_keeps_both(pressed, monkeypatch):
+    system, path, places = pressed
+    _, x, _ = places[-1]
+    P = system.points(x, path(1))
+    both, soft = system.state(x, P), system.state(x, P, projected=True)
+    assert soft.exact[0] is None and both.exact[0] is not None
+    np.testing.assert_array_equal(soft.gradient, both.gradient)
+    np.testing.assert_array_equal(soft.K, both.K)
+    seen = []
+    original = system.state
+
+    def observe(*args, **kwargs):
+        state = original(*args, **kwargs)
+        if state.K is not None:
+            seen.append(state.exact[0] is not None)
+        return state
+
+    monkeypatch.setattr(system, "state", observe)
+    for stop, exact in (
+        ((equilibrium.NEAR, None), False),
+        ((equilibrium.FORCE, None), True),
+        ((equilibrium.NEAR, equilibrium.MOVE), True),
+    ):
+        seen.clear()
+        system._come(x, path(1), 1.0, 1, *stop)
+        assert seen and seen[0] == exact
+
+
 def test_pressure_stiffness_of_separate_muscles_matches_the_individual_faces(monkeypatch):
     rng = np.random.default_rng(42)
     P = rng.normal(size=(500, 3))

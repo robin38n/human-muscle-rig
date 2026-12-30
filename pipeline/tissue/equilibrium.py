@@ -392,10 +392,10 @@ class System:
             bounds.append((span, faces - span.start, self.carry[span].T))
         return bounds
 
-    def state(self, x, P, stiffness=True, along=False):
+    def state(self, x, P, stiffness=True, along=False, projected=False):
         if stiffness and self.areolar is not None:
             self.drawn = self.areolar.glide(P)
-        energy, gradient, K, exact = cells.evaluate(self.cells, x, stiffness, need_exact=not along)
+        energy, gradient, K, exact = cells.evaluate(self.cells, x, stiffness, need_exact=not (along or projected))
         if not np.isfinite(energy):
             return State(np.inf, None, None, None)
         pairs, E, g, soft, sharp = self._pressed(P, stiffness)
@@ -716,11 +716,12 @@ class System:
         for n in range(most):
             if load is not None and (made := load(x, at, STILL)) is not None:
                 self.cells.S, self.cells.a = made
-            state = self.state(x, P)
-            state = self._steadied(state) if self.passing else state
+            state = self.state(x, P, projected=move is None and force >= NEAR)
             residual = self.residual(state)
             if residual <= force and move is None:
                 return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
+            if self.passing:
+                self._steadied(state)
             self._stiffened(state, x, P, residual <= NEAR)
             asked = self._solved(-state.gradient)
             last = float(np.abs(asked).max()) / self.length
