@@ -8,6 +8,35 @@ import pytest
 from pipeline.tissue import anatomy, equilibrium, fit, judge, prove, run, solve
 
 
+def test_fitting_does_not_substitute_another_cached_region(tmp_path, monkeypatch):
+    monkeypatch.setattr(solve, "KEPT", tmp_path)
+    monkeypatch.setattr(anatomy, "table", lambda: {"regions": {"arm": {}, "leg": {}}})
+    (tmp_path / "leg").mkdir()
+    (tmp_path / "leg" / "region.pkl").touch()
+    with pytest.raises(SystemExit, match="without solved regions: arm"):
+        run.run(["arm"], "fit")
+    with pytest.raises(ValueError, match="without solved regions"):
+        fit.run([], None)
+
+
+@pytest.mark.parametrize("kind", solve.ALL)
+def test_no_fit_file_when_a_reference_is_missing_blocked_or_incomplete(monkeypatch, kind):
+    spec = {"turns": ["x"], kind: [[0], [20]]}
+    monkeypatch.setattr(anatomy, "table", lambda: {"regions": {"arm": spec}})
+    monkeypatch.setattr(fit.rest, "load", lambda **_: (None, SimpleNamespace(skeleton=None)))
+    monkeypatch.setattr(fit, "_check_region", lambda *_: None)
+    place = solve.Place((20.0,), "passive", None, None, equilibrium.Report(1.0, True))
+    found = {place.id: place}
+    monkeypatch.setattr(solve, "kept_places", lambda _: (SimpleNamespace(system=None), found))
+    with pytest.raises(ValueError, match="cannot fit arm: 1 missing, starting with reference_20"):
+        fit.run(["arm"], None)
+    for at, why in [(0.0, "no room"), (0.9, "no way")]:
+        stopped = dataclasses.replace(place, load="reference", report=equilibrium.Report(at, False, why))
+        found[stopped.id] = stopped
+        with pytest.raises(ValueError, match=f"cannot fit arm: reference_20 not reached: {why}"):
+            fit.run(["arm"], None)
+
+
 def test_a_missing_reference_fails_after_all_proofs_have_been_written(tmp_path, monkeypatch):
     monkeypatch.setattr(anatomy, "table", lambda: {"regions": {"arm": {"prove": [[20], [40]]}}})
     monkeypatch.setattr(solve, "kept_places", lambda _: (None, {}))

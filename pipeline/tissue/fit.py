@@ -53,10 +53,16 @@ def _check_region(name, own, half, spec):
 
 
 class Told:
-    def __init__(self, name, half, checked=None):
+    def __init__(self, name, half, checked=None, *, complete=False):
         self.own, found = solve.kept_places(name)
         s, skeleton, spec = self.own.system, half.skeleton, anatomy.table()["regions"][name]
         _check_region(name, self.own, half, spec)
+        expected = solve.places_of(spec, solve.ALL)
+        for target in expected:
+            if (place := found.get(target)) is not None and not place.reached:
+                raise ValueError(f"cannot fit {name}: {solve.named(target)} not reached: {place.report.why}")
+        if complete and (missing := [solve.named(p) for p in expected if p not in found]):
+            raise ValueError(f"cannot fit {name}: {len(missing)} missing, starting with {missing[0]}")
         calf = {m: judge.arrive(self.own, m) for m in self.own.names if m in judge.CALF}
         if short := judge.short_of_end(calf):
             raise ValueError(
@@ -224,8 +230,10 @@ def _proof(t):
 
 
 def run(names, m, log=print, checked=None):
+    if not names:
+        raise ValueError("cannot fit without solved regions")
     raw, half = rest.load(log=log)
-    told, table, out = [Told(name, half, checked) for name in names], {}, {}
+    told, table, out = [Told(name, half, checked, complete=True) for name in names], {}, {}
     structures = list(dict.fromkeys(n for t in told for n in t.names))
     count = len(half.skeleton.names)
     for n in structures:

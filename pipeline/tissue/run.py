@@ -53,7 +53,10 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
     if "fit" in steps:
         from .. import model
 
-        fit.run([n for n in known if (solve.KEPT / n / "region.pkl").exists()], model.build(log=log), log, checked)
+        available = [n for n in known if (solve.KEPT / n / "region.pkl").exists()]
+        if missing := [name for name in regions if name not in available]:
+            raise SystemExit(f"cannot fit without solved regions: {', '.join(missing)}")
+        fit.run(available, model.build(log=log), log, checked)
     if "shown" in steps:
         from .. import model
 
