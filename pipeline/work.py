@@ -156,8 +156,14 @@ class Figure:
     def _bar(self, world, anchor, prop=None):
         p, cost = anchor.point(world), self.table["costs"]["bar"]
         side = next((s for s in SIDES if self.body.below[self.hands[s]][anchor.joint]), None)
-        if side is None:
+        if side is None and prop is None:
             return [Touch(anchor.joint, p, g, cost) for g in (*np.eye(3), *-np.eye(3))]
+        if side is None:
+            R, middle = world[anchor.joint, :3, :3], world[anchor.joint, :3, 3]
+            away = middle - p if anchor.facing is None else R @ -np.array(anchor.facing)
+            along = away @ prop.direction * prop.direction
+            on_its_end = along @ along > away @ away / 2
+            return self._pushed(anchor.joint, p, unit(along if on_its_end else away - along))
         hand = self.hands[side]
         R, wrist = world[hand, :3, :3], world[hand, :3, 3]
         fingers = unit(world[self.body.knuckles[side], :3, 3].mean(0) - wrist)

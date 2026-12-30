@@ -366,8 +366,8 @@ export class Work {
     for (const hold of held) {
       const prop = props.find((p) => p.id === hold.target.prop);
       if (!prop) continue;
-      const { joint, offset } = hold.anchor;
-      const bar = () => this.#bar(world, { joint: joint!, offset: offset.toArray() }, prop);
+      const { joint, offset, facing } = hold.anchor;
+      const bar = () => this.#bar(world, { joint: joint!, offset: offset.toArray() }, prop, facing?.toArray());
       out.push(...(prop.kind === "box" ? this.#box(skin, world, hold) : bar()));
     }
     return out;
@@ -451,13 +451,21 @@ export class Work {
     });
   }
 
-  #bar(world: World, spot: Spot, prop?: PropSpec): Touch[] {
+  #bar(world: World, spot: Spot, prop?: PropSpec, facing?: Vec3): Touch[] {
     const { along: slide, costs, turn } = this.#table;
     const point = placed(spot, world);
     const touch = (joint: number, at: Vec3, direction: Vec3, grip = 0): Touch => {
       return { joint, point: at, direction, cost: costs.bar, grip, most: ENDLESS };
     };
     const k = SIDES.findIndex((side, i) => spot.joint === this.#hands[side] || this.#fingers[spot.joint] === i + 1);
+    const axis = prop?.kind === "cylinder" && (["x", "y", "z"].map((a) => +(a === prop.axis)) as Vec3);
+    if (k < 0 && axis) {
+      const skin = facing ? placed({ ...spot, offset: facing }, world) : point;
+      const away = plus(world.position[spot.joint].toArray(), skin, -1);
+      const along = times(axis, dot(away, axis));
+      const onItsEnd = dot(along, along) > dot(away, away) / 2;
+      return this.#pushed(spot.joint, point, unit(onItsEnd ? along : plus(away, along, -1)));
+    }
     if (k < 0) {
       const ways: Vec3[] = [[1, 0, 0], UP, [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1]];
       return ways.map((way) => touch(spot.joint, point, way));
@@ -477,7 +485,7 @@ export class Work {
       return [touch(hand, point, pull, byFingers ? k + 1 : 0)];
     }
     const width = cross(fingers, back);
-    const line = prop?.kind === "cylinder" ? (["x", "y", "z"].map((a) => +(a === prop.axis)) as Vec3) : width;
+    const line = axis || width;
     const along = times(line, dot(line, width) < 0 ? -1 : 1);
     const open = unit(cross(back, along));
     const rest = cross(along, open);

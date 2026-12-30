@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from scipy.optimize import least_squares, linprog
 
-from pipeline import anchors, build, model, placing, pose, tables, work
+from pipeline import anchors, build, model, placing, pose, props, tables, work
 from pipeline.paths import BODIES, RIG, build_of
 from tests.baked import DATA, quiet
 
@@ -159,6 +159,22 @@ def test_the_fingers_hold_a_hanging_body_as_hard_with_the_elbows_bent_as_with_st
     names = ["chin_up_hang", "chin_up_15", "chin_up_50", "chin_up_mid", "chin_up_120"]
     straight, *bent = (moment(name).work()[0]["flexor_digitorum_profundus", "r"] for name in names)
     assert 0.8 * straight < min(bent) and max(bent) < 1.3 * straight
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_a_bar_pushes_the_soles_that_stand_on_it_and_nobody_hangs_from_it_by_them(m, figure, motions, axis):
+    motion, sk = motions[0], m.skeleton
+    soles = [motion.anchors[f"ball_{s}"] for s in "rl"]
+
+    def falls(name):
+        q, root = placing.place_pose(m, motion, name)
+        root = root + np.array([0, 1.0, 0])
+        world = np.asarray(pose.world_matrices(sk, q, root))
+        middle = np.mean([sole.point(world) for sole in soles], axis=0)
+        bar = props.Prop("bar", "cylinder", tuple(middle), axis=axis, radius=0.02, length=1.0)
+        return work.Moment(figure, q, root, [(sole, bar.target(), "bar") for sole in soles], {"bar": bar}).work()[1]
+
+    assert falls("handstand") and not falls("squat_stand")
 
 
 def test_a_mirrored_pose_has_mirrored_work(moment):

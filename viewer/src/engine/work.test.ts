@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { plus } from "./algebra";
 import { built } from "./built";
 import { type Held, Holds } from "./holds";
-import type { Clip, Hold, Meta, Pose, Quat, Vec3 } from "./meta";
+import type { Clip, Hold, Meta, Pose, PropSpec, Quat, Vec3 } from "./meta";
 import { Pulls } from "./pulls";
 import { Rig, fromRotations } from "./rig";
 import { type Load, Columns, Course, Work, shareLoad } from "./work";
@@ -71,6 +72,21 @@ describe.each([
     expect(off(found.work, wanted.work)).toEqual([]);
     expect(found.falls).toBe(wanted.falls);
     expect(found.needs).toBeCloseTo(wanted.needs, 2);
+  });
+
+  it.each(["x", "y"] as const)("lets a bar along %s push soles, and nobody hang from it by them", (along) => {
+    const falls = (name: string) => {
+      const { rotations, rootTranslation } = meta.poses[name];
+      const q = fromRotations(rig, rotations);
+      const world = rig.world(q, plus(rootTranslation, [0, 1, 0]));
+      const [right, left] = ["ball_r", "ball_l"].map((sole) => holds.at(holds.anchors.get(sole)!, world));
+      const point = right.add(left).divideScalar(2).toArray();
+      const bar: PropSpec = { id: "bar", kind: "cylinder", axis: along, radius: 0.02, length: 1, at: point };
+      const on = { kind: "line", prop: "bar", point, axis: [1, 0, 0] } as const;
+      const held = holds.targets({ ball_r: on, ball_l: on } as unknown as Hold, [bar]) as Held[];
+      return work.of(q, world, { held, props: [bar] }).falls;
+    };
+    expect([falls("squat_stand"), falls("handstand")]).toEqual([false, true]);
   });
 
   it.each(Object.entries(reference.clips))("is as in the pipeline while it moves: %s", (name, moments) => {
