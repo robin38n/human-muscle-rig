@@ -197,6 +197,28 @@ def test_a_hop_comes_down_with_its_centre_of_mass_where_it_left_whatever_pose_it
     assert np.linalg.norm((feet[1] - feet[0])[[0, 2]]) < 0.02
 
 
+def test_the_keys_of_a_clip_stand_where_the_clip_stands_when_it_rests_at_them_and_nowhere_in_the_air(m):
+    sk, motion, flying = m.skeleton, motion_of(m), 0
+    for name in ("side_bend", "handstand_push_up", "jumping_jack"):
+        _, rotations, lift = motion.sample(name)
+        q, root = placing.place_clip(m, motion, name, rotations, lift)
+        frames = anchors.clip_frames(sk, q, root, anchors.clip_holds(motion, name)[1], motion.anchors, {})
+        keys = motion.clips[name]["keys"]
+        at = [min(round(time * pose.FPS), len(q) - 1) for time, *_ in keys]
+        for (*_, options), f, found in zip(keys, at, placing.place_keys(m, motion, name, at)):
+            assert (found is None) == frames[f].flying
+            if found is None:
+                flying += 1
+                continue
+            turned, stands, held, hold = found
+            assert [anchor for anchor, _ in held] == [anchor for anchor, *_ in frames[f].targets]
+            assert hold == frames[f].hold
+            if not options.get("pass"):
+                where = [pose.world_matrices(sk, *placed)[:, :3, 3] for placed in ((turned, stands), (q[f], root[f]))]
+                assert np.allclose(*where, atol=1e-9), (name, f)
+    assert flying > 0
+
+
 def test_the_muscle_up_passes_every_check_of_pipeline_motion_its_hands_rolling_over_the_bar_in_the_false_grip(
     m, tmp_path
 ):
