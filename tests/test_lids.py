@@ -2,8 +2,10 @@ import functools
 
 import numpy as np
 import pytest
+from scipy.interpolate import RegularGridInterpolator
 
-from pipeline import bp3d, eyes, lattice, lids, meshops
+from pipeline import bp3d, eyes, lattice, lids
+from pipeline.tree import Surface
 
 from .shapes import needs_source, with_blender
 
@@ -37,6 +39,16 @@ def test_the_opening_is_measured_from_its_margins():
     assert np.allclose(lids.opening(middle + off[:, None] * way), -off, atol=2e-5)
     assert lids.opening(np.array([[0.05, 0.0]]))[0] < -0.03
     assert lids.opening(OWN["inner"][:2] + [[0.001, 0.0001]])[0] > 0
+
+
+def test_the_skin_of_the_lids_is_read_off_its_net_as_scipy_reads_it():
+    rng = np.random.default_rng(1)
+    axes = np.sort(rng.random(30)), np.sort(rng.random(20))
+    values, points = rng.normal(size=(30, 20)), rng.random((40, 50, 2)) * 1.2 - 0.1
+    points[0, :30] = np.stack([axes[0], axes[1][np.arange(30) % 20]], axis=1)
+    expected = RegularGridInterpolator(axes, values, bounds_error=False)(points)
+    assert np.allclose(lids.on_net(axes, values, points), expected, rtol=0, atol=1e-14, equal_nan=True)
+    assert 0 < np.isnan(expected).sum() < expected.size
 
 
 def _off_eye(P):
@@ -74,8 +86,7 @@ def test_a_centimetre_off_the_lids_the_skin_is_the_source_s():
     V, F = made.skin()
     new = np.unique(F[F.min(axis=1) >= len(made.V)])
     beyond = new[lids.beyond(lids.place(V[new])) > lids.EDGE[1]]
-    find = meshops.triangle_tree(made.V, made.F).find_nearest
-    assert len(beyond) > 100 and max(find(p)[3] for p in V[beyond]) < 1e-5
+    assert len(beyond) > 100 and Surface(made.V, made.F).nearest(V[beyond])[2].max() < 1e-5
     assert np.array_equal(V[: len(made.V)], made.V)
     left = lids.place(V[F[F.max(axis=1) < len(made.V)]].mean(axis=1))
     assert not ((lids.opening(left) > 0) & (left[:, 2] > -0.012)).any()

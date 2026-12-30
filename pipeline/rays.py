@@ -1,15 +1,12 @@
 import itertools
-from contextlib import contextmanager
 
 import numpy as np
 
-from . import kept, parallel
+from . import kept, native, parallel
 
 STEP = 0.008
 DOUBT, FINE_STEP = 0.001, 0.002
 SEEN_STEP = 0.004
-FACES = 8_000
-FEW = 100
 DIRECTIONS = np.array(
     [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
     + [(x, y, z) for x in (1, -1) for y in (1, -1) for z in (1, -1)],
@@ -79,11 +76,6 @@ COMBINED = {
 }
 
 
-def _corners(V, F):
-    axes, corners = np.ascontiguousarray(np.asarray(V, float).T), [np.ascontiguousarray(F[:, k]) for k in range(3)]
-    return np.array([[axis[corner] for axis in axes] for corner in corners])
-
-
 def across(direction, step):
     d = np.asarray(direction, float) / np.linalg.norm(direction)
     t = np.cross(d, (1.0, 0.0, 0.0) if abs(d[0]) < 0.9 else (0.0, 1.0, 0.0))
@@ -91,69 +83,8 @@ def across(direction, step):
     return np.stack([t / step, np.cross(d, t) / step, d])
 
 
-def _crossings(corners, direction, step, asked=None):
-    axes, count = across(direction, step), corners.shape[2]
-    size = FACES if parallel.jobs() == 1 and asked is None else max(count, 1)
-    found = [
-        _laid(axes @ corners[:, :, some], asked, some.start) for some in parallel.runs(count, size) or [slice(0, 0)]
-    ]
-    i, j, depth, behind, face = (np.concatenate(part) for part in zip(*found))
-    low = j.min(initial=0)
-    line = (i - i.min(initial=0)) * (j.max(initial=0) - low + 1) + (j - low)
-    return line.astype(np.int64), depth, behind, face
-
-
-def _laid(corners, asked, first):
-    (u0, w0, z0), (u1, w1, z1), (u2, w2, z2) = corners
-    i0, i1 = np.ceil(np.minimum(np.minimum(u0, u1), u2)), np.floor(np.maximum(np.maximum(u0, u1), u2))
-    j0, j1 = np.ceil(np.minimum(np.minimum(w0, w1), w2)), np.floor(np.maximum(np.maximum(w0, w1), w2))
-    e0u, e0w, e1u, e1w = u1 - u0, w1 - w0, u2 - u0, w2 - w0
-    area = e0u * e1w - e0w * e1u
-    met = (i0 <= i1) & (j0 <= j1) & (np.abs(area) > 1e-12)
-    met = np.flatnonzero(met if asked is None else met & asked(i0, i1, j0, j1, area))
-    i, j, u, w, e0u, e0w, e1u, e1w, area = (a[met] for a in (i0, j0, u0, w0, e0u, e0w, e1u, e1w, area))
-    ni, nj = i1[met] - i + 1, j1[met] - j + 1
-
-    def through(own, i, j):
-        qu, qw, a = i - u[own], j - w[own], area[own]
-        b1 = (qu * e1w[own] - qw * e1u[own]) / a
-        b2 = (e0u[own] * qw - e0w[own] * qu) / a
-        inside = np.flatnonzero((b1 >= -1e-9) & (b2 >= -1e-9) & (b1 + b2 <= 1 + 1e-9))
-        return np.arange(len(met))[own][inside], i[inside], j[inside], b1[inside], b2[inside]
-
-    more = np.flatnonzero((ni > 1) | (nj > 1))
-    count = (ni[more] * nj[more]).astype(np.int64) - 1
-    own, n = np.repeat(more, count), np.repeat(nj[more], count)
-    k = np.arange(1, len(own) + 1) - np.repeat(np.cumsum(count) - count, count)
-    column = np.floor(k / n)
-    parts = through(slice(None), i, j), through(own, i[own] + column, j[own] + (k - column * n))
-    at, i, j, b1, b2 = (np.concatenate(part) for part in zip(*parts))
-    face = met[at]
-    z = z0[face]
-    depth = np.rint((z + b1 * (z1[face] - z) + b2 * (z2[face] - z)) * 1e7).astype(np.int64)
-    return i, j, depth, area[at] > 0, face + first
-
-
-def _nearest(line, depth, behind, face):
-    if not len(line):
-        return face, behind
-    bits = int(face.max()).bit_length()
-    none = np.iinfo(np.int64).max
-    least = np.full(int(line.max()) + 1, none)
-    np.minimum.at(least, line, ((depth * 2 + behind) << bits) + face)
-    least = least[least != none]
-    return least & ((1 << bits) - 1), (least >> bits) & 1 == 1
-
-
 def looks(V, F, directions, step):
-    corners, kept_lines = _corners(V, F), {}
-    for d in (tuple(np.asarray(d, float).tolist()) for d in directions):
-        if (opposite := tuple(-x for x in d)) in kept_lines:
-            line, depth, behind, face = kept_lines.pop(opposite)
-            yield _nearest(line, -depth, ~behind, face)
-        else:
-            kept_lines[d] = _crossings(corners, d, step)
-            yield _nearest(*kept_lines[d])
+    return native.looks(V, F, directions, step)
 
 
 def first_hits(V, F, direction, step):
@@ -161,26 +92,16 @@ def first_hits(V, F, direction, step):
 
 
 def picture(V, F, direction, step):
-    from . import native
-
-    if (pictured := native.compiled("rays", "pictured")) and len(F):
-        axes = across(direction, step) @ np.ascontiguousarray(np.asarray(V, float).T)
-        low = np.floor(axes[:2].min(axis=1, initial=0)).astype(np.int64)
-        tall, wide = np.ceil(axes[:2].max(axis=1)).astype(np.int64) - low + 1
-        out = np.full((tall, wide), -1)
-        pictured(axes, np.ascontiguousarray(F, np.int64), low, wide, out)
-        met = [np.flatnonzero((out >= 0).any(axis=axis)) for axis in (1, 0)]
-        begin = [int(k.min(initial=-o)) for k, o in zip(met, low)]
-        return out[tuple(slice(b, k.max(initial=b) + 1) for k, b in zip(met, begin))]
-    i, j, depth, _, face = _laid(across(direction, step) @ _corners(V, F), None, 0)
-    i, j = ((k - k.min(initial=0)).astype(np.int64) for k in (i, j))
-    size, bits = (i.max(initial=0) + 1, j.max(initial=0) + 1), len(face).bit_length()
-    none = np.iinfo(np.int64).max
-    least, last = np.full(size, none), np.arange(len(face))[::-1]
-    np.minimum.at(least, (i, j), ((depth - depth.min(initial=0)) << bits) + last)
-    out, hit = np.full(size, -1), least != none
-    out[hit] = face[::-1][least[hit] & ((1 << bits) - 1)]
-    return out
+    if not len(F):
+        return np.full((1, 1), -1)
+    axes = across(direction, step) @ np.ascontiguousarray(np.asarray(V, float).T)
+    low = np.floor(axes[:2].min(axis=1, initial=0)).astype(np.int64)
+    tall, wide = np.ceil(axes[:2].max(axis=1)).astype(np.int64) - low + 1
+    out = np.full((tall, wide), -1)
+    native.compiled("rays", "pictured")(axes, np.ascontiguousarray(F, np.int64), low, wide, out)
+    met = [np.flatnonzero((out >= 0).any(axis=axis)) for axis in (1, 0)]
+    begin = [int(k.min(initial=-o)) for k, o in zip(met, low)]
+    return out[tuple(slice(b, k.max(initial=b) + 1) for k, b in zip(met, begin))]
 
 
 def window(q, F, size):
@@ -271,36 +192,9 @@ def joined(m):
     )
 
 
-_posing = {}
-
-
-def _pose_these(surfaces):
-    _posing.update(surfaces)
-
-
-def _look(asked):
-    name, stack = asked
-    return _looked(*_posing[name], stack)
-
-
-def _looked(surface, faces, look, stack):
-    return [look(P, faces) for P in surface.each(stack)]
-
-
-@contextmanager
-def casting(surfaces, frames):
-    from . import gpu, native
-
-    if gpu.card() or native.compiled("rays", "cast") or frames <= FEW or parallel.jobs() == 1:
-        yield lambda name, stack: _looked(*surfaces[name], stack)
-        return
-    with parallel.Pool(_pose_these, (surfaces,)) as pool:
-        yield lambda name, stack: pool.call(_look, (name, stack))
-
-
-def _seen_in_bits(P, faces):
-    back, hit, front = see_through(P, faces)
-    return back, hit, np.packbits(front)
+def _seen_in_bits(surface, stack):
+    seen = (see_through(P, surface.faces) for P in surface.each(stack))
+    return [(back, hit, np.packbits(front)) for back, hit, front in seen]
 
 
 def measured(models, frames, log=print):
@@ -319,8 +213,8 @@ def measured(models, frames, log=print):
         for v in models:
             stack = [M for w, M in todo if w == v]
             blocks += [(v, np.array(stack[part])) for part in parallel.runs(len(stack), pose.BLOCK)]
-        with casting({v: (s, s.faces, _seen_in_bits) for v, s in surfaces.items()}, len(todo)) as cast:
-            return list(itertools.chain.from_iterable(parallel.tmap(lambda block: cast(*block), blocks)))
+        found = parallel.tmap(lambda block: _seen_in_bits(surfaces[block[0]], block[1]), blocks)
+        return list(itertools.chain.from_iterable(found))
 
     found = iter(kept.each("see-through", measure, items, meshes, prune=True))
     if measuring:

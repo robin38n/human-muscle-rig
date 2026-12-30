@@ -465,6 +465,7 @@ binding:
           - {scapula: {protraction: 15}}
           - {spine: {rotation: 8}, scapula: {protraction: 9}, upper_arm: {flexion: 2, abduction: 6, rotation: -43}}
           - {spine: {rotation: -8}, scapula: {protraction: 9}, upper_arm: {flexion: 2, abduction: 6, rotation: -43}}
+          - {upper_arm: {flexion: 130, abduction: 25, horizontal: -32, rotation: 15}, scapula: {protraction: -8, elevation: 7}}
         settled: 2000000
         stands: 0.002
         fair: 6
@@ -545,6 +546,7 @@ binding:
           - {upper_arm: {abduction: 119, horizontal: -28, rotation: 68}, scapula: {protraction: -9}}
           - {upper_arm: {abduction: 145, rotation: 48}, scapula: {protraction: -12, elevation: -3, upward: -8},
              shoulder: {elevation: 10}}
+          - {upper_arm: {flexion: 130, abduction: 25, horizontal: -32, rotation: 15}, scapula: {protraction: -8, elevation: 7}}
           - {upper_arm: {flexion: 113, rotation: -35}, scapula: {protraction: 19}}
           - {upper_arm: {flexion: 66, horizontal: 40, rotation: -70}, scapula: {protraction: 13}}
           - {spine: {flexion: 15}, upper_arm: {flexion: 120}}

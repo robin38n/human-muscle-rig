@@ -3,8 +3,6 @@ import hashlib
 import json
 import re
 
-import jsonschema
-
 from . import (
     anchors,
     bp3d,
@@ -19,6 +17,7 @@ from . import (
     pose,
     props,
     pulls,
+    schemas,
     stretch,
     tables,
     work,
@@ -303,7 +302,8 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
 
 def validate(data):
     schema = json.load(open(ROOT / "schema" / "metadata.schema.json", encoding="utf-8"))
-    jsonschema.validate(data, schema)
+    if error := schemas.first_error(schemas.Validator(schema), data):
+        raise error
     cells = [s["cell"] for s in data["structures"]]
     if len(cells) != len(set(cells)):
         raise ValueError("two structures share a palette cell")

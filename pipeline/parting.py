@@ -1,5 +1,4 @@
 import numpy as np
-from scipy import ndimage
 
 from . import native, parallel, voxel
 
@@ -41,43 +40,32 @@ class _Sheet:
         off = voxel.distance(midway) * h
         self.h, self.gives = h, gives
         self.depth = voxel.smoothed(np.where(aside > 0, off, -off), 0.002 / h, "nearest")
-        way = np.stack(np.gradient(self.depth, h))
-        self.way = way / np.maximum(np.linalg.norm(way, axis=0), 1e-9)
+        self.way = voxel.uphill(self.depth, h, 1e-9)
         size, self.lack = round(2 * WIDE / h) | 1, []
         for metres in to:
             missing = np.where(midway, wanted[None] - metres, 0).max(axis=0)
-            missing = ndimage.maximum_filter(np.clip(missing, 0, None), size)
-            self.lack.append(np.minimum(ndimage.gaussian_filter(missing, WIDE / h, mode="nearest"), wanted))
+            missing = voxel.highest(np.clip(missing, 0, None), size)
+            self.lack.append(np.minimum(voxel.smoothed(missing, WIDE / h, "nearest"), wanted))
 
     def move(self, points, trunk):
-        depth, gives = (ndimage.map_coordinates(a, points.T, order=1, mode="nearest") for a in (self.depth, self.gives))
-        lack = ndimage.map_coordinates(self.lack[trunk], points.T[1:], order=1, mode="nearest")
-        way = np.stack([ndimage.map_coordinates(a, points.T, order=1, mode="nearest") for a in self.way], axis=1)
+        depth, gives = (voxel.interpolated(a, points.T) for a in (self.depth, self.gives))
+        lack = voxel.interpolated(self.lack[trunk], points.T[1:])
+        way = np.stack([voxel.interpolated(a, points.T) for a in self.way], axis=1)
         return (1 if trunk else -1) * self._much(depth, gives, lack, trunk)[:, None] * way
 
     def _much(self, depth, gives, lack, trunk):
         return lack * gives * np.clip(1 - np.maximum(depth if trunk else -depth, 0) / REACH, 0, 1) ** 2
 
-    def _came(self, at, trunk):
-        source = at.copy()
-        if in_rust := native.compiled("carried", "came"):
-            fields = self.depth, self.gives, self.lack[trunk], self.way
-            in_rust(at, TURNS, 1 if trunk else -1, REACH, self.h, self.depth.shape, *fields, source)
-            return source
-        for _ in range(TURNS):
-            source = at - self.move(source, trunk) / self.h
-        return source
-
     def moved(self, label, own, trunk):
-        lack = np.broadcast_to(self.lack[trunk], self.depth.shape)
-        moves = np.abs(self.depth) < REACH + ROOM
-        moves[moves] = self._much(self.depth[moves], self.gives[moves], lack[moves], trunk) > 0
-        at = np.argwhere(moves).astype(np.float64, order="C")
-        source = np.concatenate(parallel.tmap(lambda part: self._came(at[part], trunk), parallel.runs(len(at), 50_000)))
-        source = np.clip(np.rint(source).astype(int), 0, np.array(label.shape) - 1)
-        out = np.where(own, label, 0)
-        came = tuple(source.T)
-        out[tuple(at.astype(int).T)] = np.where(own[came], label[came], 0)
+        label, own = np.ascontiguousarray(label), np.ascontiguousarray(own)
+        out, parted = np.empty(label.shape, label.dtype), native.compiled("carried", "parted")
+        fields = label, own, self.depth, self.gives, self.lack[trunk], self.way
+        given = TURNS, 1 if trunk else -1, REACH, REACH + ROOM, self.h, label.shape
+        plane = label[0].size
+        parallel.tmap(
+            lambda part: parted(*fields, *given, part.start * plane, out[part]),
+            parallel.runs(len(label), max(50_000 // plane, 1)),
+        )
         return out
 
 
@@ -102,7 +90,7 @@ class Parted:
         self.h, self.bones, self.sheets = h, {sid for sid, _ in body.parts}, []
 
         def between(label):
-            arm = np.isin(label, arms)
+            arm = voxel.among(label, arms)
             return arm, _Sheet(arm, (label > 0) & ~arm, gives, h, wanted)
 
         for _ in range(ROUNDS):

@@ -1,11 +1,8 @@
 import functools
 
 import numpy as np
-import scipy
-from scipy import ndimage, sparse
-from scipy.sparse.linalg import spsolve
 
-from . import bp3d, eyes, lids, meshops, tables, voxel
+from . import bp3d, curves, eyes, lids, meshops, solvers, tables, tree, voxel
 from .paths import CATALOG
 
 FIELD = 0.001
@@ -29,30 +26,40 @@ def load():
 
 
 class Surface:
-    def __init__(self, *meshes):
-        self.tree = meshops.triangle_tree(*meshops.merge(meshes))
+    def __init__(self, *meshes, on=()):
+        self.parts = [*on, *([tree.Surface(*meshops.merge(meshes))] if meshes else [])]
 
     def cast(self, origins, directions, reach):
-        out = np.full(len(origins), np.inf)
-        for i, (o, d) in enumerate(zip(origins, directions)):
-            hit = self.tree.ray_cast(o, d, reach)[3]
-            if hit is not None:
-                out[i] = hit
-        return out
+        return np.min([part.struck(origins, directions, reach) for part in self.parts], axis=0)
+
+    def nearest(self, points):
+        (part,) = self.parts
+        place, _, off, _ = part.nearest(points)
+        return place, off
+
+    def met(self, origins, directions, reach):
+        along, normal = np.full(len(origins), np.inf), np.zeros((len(origins), 3))
+        for part in self.parts:
+            own, face = part.struck_which(origins, directions, reach)
+            nearer = own < along - 1e-12
+            normal[nearer] = part.normals(face[nearer])
+            along = np.minimum(along, own)
+        return along, normal
 
     def channel(self, points, directions, reach):
-        roof, inside = np.full(len(points), np.inf), np.zeros(len(points))
-        for i, (o, d) in enumerate(zip(points, directions)):
-            start = 0.0
-            while start < reach:
-                _, normal, _, t = self.tree.ray_cast(o + (start + 1e-6) * d, d, reach - start)
-                if t is None:
-                    break
-                start += t + 1e-6
-                if normal.dot(d.tolist()) < 0:
-                    roof[i] = start
-                    break
-                inside[i] = start
+        roof, inside, start = np.full(len(points), np.inf), np.zeros(len(points)), np.zeros(len(points))
+        open_ = np.arange(len(points))
+        while len(open_):
+            way = directions[open_]
+            met, normal = self.met(points[open_] + (start[open_, None] + 1e-6) * way, way, reach)
+            hit = met < reach - start[open_]
+            open_, way, met, normal = open_[hit], way[hit], met[hit], normal[hit]
+            start[open_] += met + 1e-6
+            out = np.einsum("ij,ij->i", normal, way) < 0
+            roof[open_[out]] = start[open_[out]]
+            inside[open_[~out]] = start[open_[~out]]
+            open_ = open_[~out]
+            open_ = open_[start[open_] < reach]
         return roof, inside
 
 
@@ -61,7 +68,7 @@ def _curve(points, n):
     if len(P) == 2:
         return P[0] + np.linspace(0, 1, n)[:, None] * (P[1] - P[0])
     t = np.r_[0, np.cumsum(np.sqrt(np.linalg.norm(np.diff(P, axis=0), axis=1)))]
-    fine = scipy.interpolate.CubicSpline(t, P, bc_type="natural")(np.linspace(0, t[-1], 400))
+    fine = curves.spline(t, P)(np.linspace(0, t[-1], 400))
     s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(fine, axis=0), axis=1))]
     return np.stack([np.interp(np.linspace(0, s[-1], n), s, fine[:, k]) for k in range(3)], axis=1)
 
@@ -75,10 +82,11 @@ def net(fibres, across, along, ring=False):
         return lines[0] * (1 - t) + lines[1] * t
     t = np.r_[0, np.cumsum(np.sqrt(np.linalg.norm(np.diff(lines, axis=0), axis=2).mean(axis=1)))]
     fine_t = np.linspace(0, t[-1], 400)
-    fine = scipy.interpolate.CubicSpline(t, lines, bc_type="periodic" if ring else "natural")(fine_t)
+    curve = curves.spline(t, lines, periodic=ring)
+    fine = curve(fine_t)
     s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(fine, axis=0), axis=2).mean(axis=1))]
     want = np.interp(np.linspace(0, s[-1], across + 1 if ring else across), s, fine_t)
-    out = scipy.interpolate.CubicSpline(t, lines, bc_type="periodic" if ring else "natural")(want)
+    out = curve(want)
     return out[:-1] if ring else out
 
 
@@ -109,25 +117,24 @@ def thickness(spec, across, along, ring=False):
 def _bending(across, along, ring, crosswise):
     at = np.arange(across * along).reshape(across, along)
     side = (np.roll(at, 1, 0), at, np.roll(at, -1, 0)) if ring else (at[:-2], at[1:-1], at[2:])
-    rows, cols, values, n = [], [], [], 0
+    cells, weights = [], []
     for (a, b, c), w in (((at[:, :-2], at[:, 1:-1], at[:, 2:]), 1.0), (side, crosswise)):
-        k = np.arange(a.size) + n
-        rows += [k, k, k]
-        cols += [a.ravel(), b.ravel(), c.ravel()]
-        values += [np.full(a.size, w), np.full(a.size, -2 * w), np.full(a.size, w)]
-        n += a.size
-    entries = np.concatenate(values), (np.concatenate(rows), np.concatenate(cols))
-    return sparse.csr_matrix(entries, shape=(n, across * along))
+        cells.append(np.stack([a.ravel(), b.ravel(), c.ravel()], axis=1))
+        weights.append(np.tile([w, -2 * w, w], (a.size, 1)))
+    return np.concatenate(cells), np.concatenate(weights)
 
 
 def settle(target, trust, low, high, ring=False, stiffness=1.0, crosswise=0.5, rounds=12):
-    bend = _bending(*target.shape, ring, crosswise)
-    stiff = stiffness * (bend.T @ bend)
+    cells, weights = _bending(*target.shape, ring, crosswise)
+    own = np.arange(target.size)
+    rows = np.concatenate([np.repeat(cells, 3, axis=1).ravel(), own])
+    columns = np.concatenate([np.tile(cells, 3).ravel(), own])
+    stiff = stiffness * (weights[:, :, None] * weights[:, None, :]).ravel()
     lo, hi = low.ravel(), np.maximum(high, low).ravel()
     x, held, at = target.ravel(), np.zeros(target.size, bool), np.zeros(target.size)
     for _ in range(rounds):
-        x = spsolve((stiff + sparse.diags(trust.ravel() + 1e4 * held)).tocsc(),
-                    trust.ravel() * target.ravel() + 1e4 * held * at)  # fmt: skip
+        values = np.concatenate([stiff, trust.ravel() + 1e4 * held])
+        x = solvers.sparse_solved(rows, columns, values, trust.ravel() * target.ravel() + 1e4 * held * at)
         below, above = x < lo - 1e-6, x > hi + 1e-6
         if not (below | above).any():
             break
@@ -204,13 +211,17 @@ class Region:
         box, open_ = tuple(map(tuple, spec["box"])), tuple(spec["open"])
         self.exact, self.skin, self.slope, self.grid = skin_in(box, open_, spec.get("face", False))
         self.deep = _part_meshes(structures, spec["deep"], self.under)
-        self.bones = Surface(*(mesh for sid, mesh in self.deep))
+        self.deeper = functools.cache(self._deeper)
+        self.bones = self.deeper(frozenset())
         self.up = 1.0 if spec.get("from_below") else -1.0
         self.sheets = []
 
+    def _deeper(self, beside):
+        return Surface(*(mesh for sid, mesh in self.deep if sid not in beside))
+
     def outward(self, points):
         at = self.grid.index(points).T
-        d = np.stack([ndimage.map_coordinates(s, at, order=1, mode="nearest") for s in self.slope], axis=1)
+        d = np.stack([voxel.interpolated(s, at) for s in self.slope], axis=1)
         return d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
 
     def over(self, points, D):
@@ -235,12 +246,12 @@ class Region:
         start, way = np.array([0.0 if v is None else v for v in p]), np.zeros(3)
         way[axis] = (1.0, self.up, -1.0)[axis]
         start[axis] = -2.0 * way[axis]
-        hit = surface.tree.ray_cast(start, way)[0]
-        if hit is not None:
-            return np.array(hit)
+        met = surface.cast(start[None], way[None], np.inf)[0]
+        if np.isfinite(met):
+            return start + met * way
         along = np.linspace(self.grid.origin[axis], self.grid.origin[axis] + self.grid.shape[axis] * FIELD, 80)
-        near = [surface.tree.find_nearest(start + (v - start[axis]) * np.abs(way)) for v in along]
-        return np.array(min(near, key=lambda n: n[3])[0])
+        place, off = surface.nearest(start + (along - start[axis])[:, None] * np.abs(way))
+        return place[np.argmin(off)]
 
     def lay(self, name, spec):
         ring, (across, along) = spec.get("ring", False), spec["net"]
@@ -253,8 +264,8 @@ class Region:
             D = np.tile(np.array(spec["way"], float) / np.linalg.norm(spec["way"]), (len(points), 1))
         beside = spec.get("beside", ())
         laid = [mesh for other, mesh in self.sheets if other not in beside]
-        under = Surface(*(mesh for sid, mesh in self.deep if sid not in beside), *laid,
-                        *(meshops.mirror_x(*mesh) for mesh in laid if mesh[0][:, 0].max() > -0.004))  # fmt: skip
+        under = Surface(*laid, *(meshops.mirror_x(*mesh) for mesh in laid if mesh[0][:, 0].max() > -0.004),
+                        on=self.deeper(frozenset(beside)).parts)  # fmt: skip
         skin = self.over(points, D)
         if not np.isfinite(skin).all():
             raise ValueError(f"{name}: a fibre of catalog/sheets.yaml has no skin over it")
@@ -291,6 +302,7 @@ class Region:
         inner, outer = ((points + (h + t).reshape(-1)[:, None] * D).reshape(*shape, 3) for t in (0 * th, th))
         V, F = shell(inner, outer, ring)
         if spec.get("midline"):
+            V[np.abs(V[:, 0]) < 1e-6, 0] = 0.0
             V, F = meshops.symmetrize_x(V, F)
         else:
             V[:, 0] = np.minimum(V[:, 0], -0.0003)

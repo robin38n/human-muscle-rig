@@ -168,6 +168,16 @@ def test_a_sheet_on_the_midline_is_its_own_mirror_image():
 
 
 @with_blender
+def test_the_faces_of_a_sheet_on_the_midline_do_not_hang_on_the_side_its_middle_falls_to():
+    across = lambda middle: [[[x, y, None] for y in (-10, 0, 10)] for x in (-9, middle, 9)]  # noqa: E731
+    one, *others = [
+        _region().lay("sheet", SHEET | {"fibres": across(middle), "midline": True})[0] for middle in (0, -1e-9, 1e-9)
+    ]
+    for V, F in others:
+        assert len(V) == len(one[0]) and np.array_equal(F, one[1])
+
+
+@with_blender
 def test_a_point_without_one_coordinate_lies_on_the_bone_or_the_skin():
     region = _region()
     for point, radius in (([-10, 5, None], BONE), ([None, 5, 10], BONE), ([-10, 5, None, "skin"], SKIN)):

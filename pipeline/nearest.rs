@@ -151,7 +151,7 @@ pub extern "C" fn nearest(
                         for n in each(tree[0][close[g]].points_nearer(&to, than)) {
                             let point = order[close[g] * GROUP + n];
                             let near = apart(&here[q], &at[point]);
-                            if near < least[q] {
+                            if near < least[q] || (near == least[q] && (point as i64) < best[q]) {
                                 (least[q], best[q], than) = (near, point as i64, bound(near));
                             }
                         }

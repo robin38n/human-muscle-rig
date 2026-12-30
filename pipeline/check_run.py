@@ -1,10 +1,11 @@
+import copy
 import re
 import threading
 from collections.abc import Callable, Collection
 from functools import cached_property, partial
 from typing import NamedTuple, Protocol
 
-from . import balance, kept, limits, parallel, pose, rays, stretch, timing, trace
+from . import balance, judged, kept, limits, parallel, pose, rays, stretch, timing, trace
 from .checks import body, holds, keep_worst, lengths, surface
 from .model import Model
 
@@ -18,6 +19,7 @@ class Source(Protocol):
     lite: Model
     clips: list
     motion: pose.Motion
+    known: dict | None
 
     def held(self) -> tuple: ...
 
@@ -32,16 +34,23 @@ def _once(make):
 
 
 surface_of = _once(pose.Surface)
-faces_of = _once(lambda m: body.Faces(m, surface_of(m)))
-contacts_of = _once(lambda m: body.Contacts(m, surface_of(m)))
-lying_of = _once(body.Lying)
-support_of = _once(lambda m: balance.Support(m, surface_of(m)))
+figure_of = _once(lambda m: judged.Figure(surface_of(m)))
+faces_of = _once(lambda m: body.Faces(m, surface_of(m), figure_of(m)))
+contacts_of = _once(lambda m: body.Contacts(m, surface_of(m), figure_of(m)))
+lying_of = _once(lambda m: body.Lying(m, surface_of(m), figure_of(m)))
+support_of = _once(lambda m: balance.Support(m, figure_of(m)))
 paths_of = _once(stretch.model_paths)
-_limbs = trace.once(lambda full, lite: body.Limbs(full.it, lite.it, surface_of(full.it)))
+_limbs = trace.once(lambda full, lite: body.Limbs(full.it, lite.it, surface_of(full.it), figure_of(full.it)))
+
+_against = trace.once(lambda full, lite: holds.Against(full.it, figure_of(full.it), figure_of(lite.it)))
 
 
 def limbs_of(source):
     return _limbs(pose.Own(source.rigged), pose.Own(source.lite))
+
+
+def against_of(source):
+    return _against(pose.Own(source.full), pose.Own(source.lite))
 
 
 def range_of_motion(source, values):
@@ -53,25 +62,28 @@ def range_of_motion(source, values):
     return True, f"{len(motion.poses)} poses and {frames} frames within their limits"
 
 
+def _moving(source):
+    return source.rigged, source.clips, source.motion
+
+
 def deformation(source, values):
-    return body.check_deformation(source.rigged, source.clips, source.motion, values, faces_of(source.rigged))
+    return body.check_deformation(*_moving(source), values, faces_of(source.rigged), source.known)
 
 
 def contacts(source, values):
-    return body.check_contacts(source.rigged, source.clips, source.motion, values, contacts_of(source.rigged))
+    return body.check_contacts(*_moving(source), values, contacts_of(source.rigged), source.known)
 
 
 def lying(source, values):
-    return body.check_lying(source.rigged, source.clips, source.motion, values, lying_of(source.rigged))
+    return body.check_lying(*_moving(source), values, lying_of(source.rigged), source.known)
 
 
 def limbs(source, values):
-    return body.check_limbs(source.rigged, source.clips, source.motion, limbs_of(source), values)
+    return body.check_limbs(*_moving(source), limbs_of(source), values, source.known)
 
 
 def anchors_and_props(source, values):
-    body, enclosing = surface_of(source.full), surface_of(source.lite)
-    return holds.check_anchors(source.full, *source.held(), body=body, enclosing=enclosing, values=values)
+    return holds.check_anchors(source.full, *source.held(), against=against_of(source), values=values)
 
 
 def grip(source, values):
@@ -79,11 +91,11 @@ def grip(source, values):
 
 
 def bands(source, values):
-    return holds.check_bands(source.full, *source.held(), source.lite, values)
+    return holds.check_bands(source.full, *source.held(), figure_of(source.lite), values)
 
 
 def stance(source, values):
-    return holds.check_stance(source.full, *source.held(), values=values)
+    return holds.check_stance(source.full, *source.held(), values=values, regions=against_of(source))
 
 
 def balanced(source, values):
@@ -128,18 +140,27 @@ def held(motion, poses, clips):
     )
 
 
-def rays_from_outside(m, frames):
-    shown, look = surface_of(m), partial(rays.see_through, fronts=False)
-    with rays.casting({"full": (shown, shown.faces, look)}, len(frames)) as cast:
-        found = body.each_frame(m.skeleton, list(frames.values()), partial(cast, "full"))
-    return {name: met[:2] for name, met in zip(frames, found)}
+def rays_from_outside(m, frames, known=None):
+    found = body.each_frame(m.skeleton, list(frames.values()), figure_of(m).seen_through, known)
+    return dict(zip(frames, map(tuple, found)))
+
+
+LIMITS = {
+    "see-through": {"see_through": surface.SEE_THROUGH},
+    "limbs out of the trunk": {f"limbs_{part}": limit for part, limit in body.LIMB_LIMITS.items()},
+    "broad muscles lie close": {"standing_off": body.LYING_LIMIT, "come_through": body.THROUGH_LIMIT},
+    "structures stay apart": {"crossing": body.CONTACT_LIMITS["clip"]},
+}
 
 
 class Placed:
     keeps = False
     given = ()
 
-    def __init__(self, rigged, light, motion, placed, clips):
+    def __init__(self, rigged, light, motion, placed, clips, alike=None, close=1.0):
+        self.alike, self.close, self.known = dict(alike or {}), close, None
+        if unknown := self.alike.keys() - LIMITS.keys():
+            raise ValueError(f"no frame stands for others in {sorted(unknown)}; it may in {', '.join(LIMITS)}")
         self.rigged = self.full = rigged
         self.lite, self.placed, self.clips = light, placed, clips
         self.motion = motion.only(placed, [c["name"] for c in clips])
@@ -148,6 +169,17 @@ class Placed:
 
     def held(self):
         return self._held
+
+    def apart(self, clips, known):
+        out = copy.copy(self)
+        out.clips, out.known = clips, known
+        for measured in ("frames", "rays"):
+            vars(out).pop(measured, None)
+        return out
+
+    def thinned(self, degrees):
+        poses = [self.motion.local(name)[0] for name in self.motion.poses]
+        return [clip | {"rotations": judged.alike(poses, clip["rotations"], degrees)} for clip in self.clips]
 
     @cached_property
     def frames(self):
@@ -159,7 +191,7 @@ class Placed:
     @cached_property
     def rays(self):
         frames = {name: q for group in self.frames.values() for name, q in group.items()}
-        return rays_from_outside(self.rigged, frames)
+        return rays_from_outside(self.rigged, frames, self.known)
 
     def see_through(self, values):
         kinds = {kind: list(group) for kind, group in self.frames.items()}
@@ -187,6 +219,7 @@ def _quiet(*_):
 class Released:
     keeps = True
     keys = frozenset()
+    alike, known = {}, None
 
     def __init__(self, release=None, log=print):
         self.given = () if release is None else (kept.key(release),)
@@ -265,11 +298,24 @@ def listed(source: Source, checks):
     for check in checks:
         if not isinstance(check, Check):
             if isinstance(check, str):
-                check = check, partial(CHECKS[check], source), (), MODELS if check in OF_THE_MODELS else WRITTEN
+                check = check, partial(_first_alike, check, source), (), MODELS if check in OF_THE_MODELS else WRITTEN
             name, judge, given, reads = check
             check = Check(name, judge, partial(_given, given, source.given), reads)
         out.append(check)
     return out
+
+
+def _first_alike(name, source, values):
+    if name not in source.alike:
+        return CHECKS[name](source, values)
+    known, found = {}, {}
+    said = CHECKS[name](source.apart(source.thinned(source.alike[name]), known), found)
+    limits = LIMITS[name]
+    if any(value > source.close * limits[measure] for own in found.values() for measure, value in own.items()):
+        found.clear()
+        said = CHECKS[name](source.apart(source.clips, known), found)
+    values.update(found)
+    return said
 
 
 def _given(given, more):

@@ -4,7 +4,6 @@ import math
 import os
 import platform
 import re
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -12,11 +11,13 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import trace
+from . import parallel, rust, trace
 from .paths import CACHE
 
-RUSTC = shutil.which("rustc", path=os.pathsep.join([os.environ.get("PATH", ""), str(Path.home() / ".cargo" / "bin")]))
+HERE = Path(__file__).parent
 COMPILE = ("--edition=2024", "--crate-type=cdylib", "-Copt-level=3", "-Ccodegen-units=1", "-Cpanic=abort")
+if platform.machine() in ("x86_64", "AMD64"):
+    COMPILE += ("-Ctarget-cpu=x86-64-v3",)
 KINDS = {
     "f64": np.float64, "f32": np.float32, "usize": np.int64, "i64": np.int64, "i32": np.int32,
     "u32": np.uint32, "u16": np.uint16, "u8": np.uint8, "bool": np.bool_, "AtomicBool": np.bool_,
@@ -38,7 +39,7 @@ def handed(array, row=()):
 def _array(kind, row):
     def from_param(array):
         if array.dtype != kind:
-            raise TypeError(f"{array.dtype} is not {kind}")
+            raise TypeError(f"{array.dtype} is not {np.dtype(kind)}")
         return handed(array, row)
 
     return SimpleNamespace(from_param=from_param)
@@ -53,48 +54,85 @@ def _row(kind):
     return SimpleNamespace(from_param=from_param)
 
 
-def _taken(rust):
-    if array := re.fullmatch(r"(?:Given|Filled|Shared)<\[*(\w+)([^>]*)>", rust):
-        return _array(KINDS[array[1]], tuple(map(int, re.findall(r"\d+", array[2])))[::-1])
-    if row := re.fullmatch(r"&\[(\w+); (\d+)\]", rust):
-        return _row(np.ctypeslib.as_ctypes_type(KINDS[row[1]]) * int(row[2]))
+def _rows(rust):
+    if array := re.fullmatch(r"(?:Given|Filled|Shared)<(?:'a, )?\[*(\w+)([^>]*)>", rust):
+        return KINDS[array[1]], tuple(map(int, re.findall(r"\d+", array[2])))[::-1]
+
+
+def _numbers(rust):
+    if row := re.fullmatch(r"&?\[(\w+); (\d+)\]", rust):
+        return np.ctypeslib.as_ctypes_type(KINDS[row[1]]) * int(row[2])
     return np.ctypeslib.as_ctypes_type(KINDS[rust]) if rust in KINDS else ctypes.c_void_p
 
 
-def compiler():
-    return RUSTC and subprocess.run([RUSTC, "--version"], capture_output=True, text=True, check=True).stdout.strip()
+def _taken(rust):
+    if rows := _rows(rust):
+        return _array(*rows)
+    return _row(_numbers(rust)) if rust.startswith("&[") else _numbers(rust)
 
 
-def _source(name):
-    text = Path(__file__).with_name(f"{name}.rs").read_text()
-    return text + "".join(map(_source, re.findall(r"^mod (\w+);", text, re.M)))
+def sources(name, home=HERE):
+    own = Path(home, f"{name}.rs")
+    text = (own if own.exists() else HERE / own.name).read_text(encoding="utf-8")
+    parts = (sources(part, home) for part in re.findall(r"^mod (\w+);", text, re.M))
+    return {own.name: text} | {file: found for part in parts for file, found in part.items()}
+
+
+def made(name, home=HERE):
+    files = sources(name, home)
+    made_from = hashlib.sha256(repr((files, rust.version(), COMPILE, platform.platform())).encode()).hexdigest()
+    library = CACHE / f"{name}-{made_from[:16]}.so"
+    if not library.exists():
+        library.parent.mkdir(exist_ok=True)
+        own = tempfile.TemporaryDirectory(dir=library.parent)
+        with parallel.alone(library.with_name(f"{name}.lock")), own as folder:
+            if not library.exists():
+                for file, text in files.items():
+                    Path(folder, file).write_text(text, encoding="utf-8")
+                fresh = Path(folder, library.name)
+                subprocess.run([rust.RUSTC, *COMPILE, "-o", fresh, Path(folder, f"{name}.rs")], check=True)
+                os.replace(fresh, library)
+    return library
 
 
 @trace.once
-def compiled(name, function=None):
-    if not RUSTC:
-        return None
-    source, function = _source(name), function or name
-    made_from = hashlib.sha256((source + repr((COMPILE, platform.platform()))).encode()).hexdigest()
-    made = CACHE / f"{name}-{made_from[:16]}.so"
-    if not made.exists():
-        made.parent.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=made.parent) as folder:
-            fresh = Path(folder, made.name)
-            subprocess.run([RUSTC, *COMPILE, "-o", fresh, Path(__file__).with_name(f"{name}.rs")], check=True)
-            os.replace(fresh, made)
-    found = getattr(ctypes.CDLL(str(made)), function)
-    asked, given = re.search(rf"C\" fn {function}(?:<'a>)?\((.*?)\)(?: -> (.*?))? {{\n", source, re.S).groups()
+def compiled(name, function=None, home=HERE):
+    function = function or name
+    found = getattr(ctypes.CDLL(str(made(name, home))), function)
+    exported = rf"C\" fn {function}(?:<'a>)?\((.*?)\)(?: -> (.*?))? {{\n"
+    asked, given = re.search(exported, sources(name, home)[f"{name}.rs"], re.S).groups()
     found.argtypes = [_taken(kind.strip()) for kind in re.findall(r": ([^,]+)", asked)]
     found.restype = given and _taken(given)
     return found
 
 
-def looks(V, F, directions, step):
-    from . import rays
+@trace.once
+def _fields(name, kind, home):
+    text = sources(name, home)[f"{name}.rs"]
+    fields = dict(re.findall(r"pub (\w+): (.+),", re.search(rf"pub struct {kind}<'a> {{\n(.*?)\n}}", text, re.S)[1]))
+    laid = [(field, Handed if _rows(rust) else _numbers(rust)) for field, rust in fields.items()]
+    return fields, type(kind, (ctypes.Structure,), {"_fields_": laid})
 
-    if compiled("rays", "cast") is None or not len(F):
-        return rays.looks(V, F, directions, step)
+
+def struct(name, kind, home=HERE, **given):
+    fields, made = _fields(name, kind, home)
+    if given.keys() != fields.keys():
+        raise TypeError(f"{kind} takes {', '.join(fields)}, not {', '.join(given)}")
+    out = made()
+    out.arrays = {}
+    for field, written in fields.items():
+        if rows := _rows(written):
+            out.arrays[field] = np.ascontiguousarray(given[field], rows[0]).reshape(-1, *rows[1])
+            setattr(out, field, handed(out.arrays[field], rows[1]))
+        else:
+            setattr(out, field, _numbers(written)(*np.ravel(given[field]).tolist()))
+    out._as_parameter_ = ctypes.byref(out)
+    return out
+
+
+def looks(V, F, directions, step):
+    if not len(F):
+        return ((np.zeros(0, np.int64), np.zeros(0, bool)) for _ in directions)
     return _looks(np.ascontiguousarray(np.asarray(V, float).T), np.ascontiguousarray(F, np.int64), directions, step)
 
 
@@ -116,29 +154,15 @@ def _looks(axes, F, directions, step):
 
 
 def beside(points):
-    from scipy.spatial import cKDTree
+    from .tree import Tree
 
-    return cKDTree(points, leafsize=1).indices.astype(np.int64)
+    return Tree(points).order()
 
 
 def nearest(points, order, asked, reach, turn=None, start=None):
     points, asked = (np.ascontiguousarray(a, np.float64) for a in (points, asked))
-    if (search := compiled("nearest")) is None:
-        return _nearest(points, asked, reach)
     if not np.isfinite(points).all():
         raise ValueError("points must be finite")
     found = np.full(len(asked), -1) if start is None else np.array(start, np.int64)
-    search(points, order, asked, np.arange(len(asked)) if turn is None else turn, reach, found)
-    return found
-
-
-def _nearest(points, asked, reach):
-    from scipy.spatial import cKDTree
-
-    found = np.full(len(asked), -1)
-    low, high = points.min(axis=0) - reach, points.max(axis=0) + reach
-    close = np.flatnonzero(np.all((asked > low) & (asked < high), axis=1))
-    tree = cKDTree(points, leafsize=32, balanced_tree=False, compact_nodes=False)
-    distance, number = tree.query(asked[close], distance_upper_bound=reach)
-    found[close] = np.where(np.isfinite(distance), number, -1)
+    compiled("nearest")(points, order, asked, np.arange(len(asked)) if turn is None else turn, reach, found)
     return found

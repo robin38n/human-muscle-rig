@@ -2,33 +2,18 @@ import functools
 from dataclasses import dataclass, field
 
 import numpy as np
-from scipy import sparse
-from scipy.spatial import cKDTree
 
-from . import conjugate, kept, lattice, meshops, parallel, rig, voxel
+from . import conjugate, graph, kept, lattice, meshops, native, rig, tree, voxel
 from .paths import BODY, BUILD, build_of
 
 FACTOR = 3
+BONE = 4
 MAX_INFLUENCES = 4
 
 
-def block_mean(a):
-    if a.dtype == bool:
-        return lattice.filled(a, FACTOR) / np.float32(FACTOR**3)
-    return lattice.blocks(a, FACTOR)[0].mean(axis=(1, 3, 5))
-
-
-def _added_in_order(rows):
-    return rows.cumsum(axis=1)[:, -1]
-
-
-def _of_bones(part, table, fraction):
-    at = np.nonzero(fraction)
-    own = lattice.blocks(part, FACTOR)[0].transpose(0, 2, 4, 1, 3, 5)[at]
-    out = np.zeros((*fraction.shape, table.shape[1]), np.float32)
-    for k, given in enumerate(table.T):
-        rows = given[own].sum(axis=-1).reshape(len(own), -1)
-        out[(*at, k)] = _added_in_order(rows) / FACTOR**3 / fraction[at]
+def _of_bones(part, table, held):
+    out = np.zeros((*held.shape, table.shape[1]), np.float32)
+    native.compiled("blocks", "mean_of_bones")(part, part.shape, FACTOR, table, held, out)
     return out
 
 
@@ -60,66 +45,31 @@ def _one_piece(skeleton, shape, origin, spacing):
     return out
 
 
-def _assemble(domain, index, dirichlet, limb=None, one_piece=None):
-    n = int(index.max()) + 1
-    rows, cols = [], []
-    diag = np.zeros(n)
-    rhs = np.zeros((n, dirichlet.shape[-1]))
-    for axis in range(3):
-        a = [slice(None)] * 3
-        b = [slice(None)] * 3
-        a[axis], b[axis] = slice(0, -1), slice(1, None)
-        a, b = tuple(a), tuple(b)
-        both = domain[a] & domain[b]
-        for near, far in ((a, b), (b, a)):
-            i = index[near][both]
-            j = index[far][both]
-            joined = i >= 0
-            if limb is not None:
-                same = limb[near][both] == limb[far][both]
-                if one_piece is not None:
-                    same |= one_piece[near][both] & one_piece[far][both]
-                joined &= same | (j < 0)
-            diag += np.bincount(i[joined], minlength=n)
-            link = joined & (j >= 0)
-            rows.append(i[link])
-            cols.append(j[link])
-            fixed = joined & (j < 0)
-            rhs[i[fixed]] += dirichlet[far][both][fixed]
-    return np.concatenate(rows), np.concatenate(cols), diag, rhs
+def _numbered(domain, free):
+    number = np.full(domain.shape, conjugate.OUTSIDE, np.int64)
+    number[domain] = conjugate.FIXED
+    number[free] = np.arange(free.sum())
+    return number
 
 
-def _system(rows, cols, diagonal):
-    n = len(diagonal)
-    own = np.arange(n)
-    entries = np.concatenate([-np.ones(len(rows)), diagonal])
-    matrix = sparse.csr_matrix((entries, (np.concatenate([rows, own]), np.concatenate([cols, own]))), shape=(n, n))
-    return conjugate.System(matrix, 1.0 / np.maximum(diagonal, 1))
+def _solved(domain, free, fixed, wall, tasks, limb, joined):
+    system, right = conjugate.System.of_cells(_numbered(domain, free), limb, joined, fixed, wall[free])
+    return system.solve(right, tasks, rtol=1e-5)
 
 
-def _solve(system, b, name):
-    x, info = system.solve(b, rtol=1e-5, maxiter=5000)
-    if info != 0:
-        raise RuntimeError(f"weight solve for {name} did not converge ({info})")
-    return x
-
-
-def _cell_limbs(skeleton, joints, domain, free, index, dirichlet, label, structures):
+def _cell_limbs(skeleton, joints, domain, free, dirichlet, label, structures):
     limb_of_joint = _limbs(skeleton)[joints]
     count = int(limb_of_joint.max()) + 1
-    rows, cols, diag, rhs = _assemble(domain, index, dirichlet)
-    even = _system(rows, cols, diag)
     share = np.zeros(domain.shape + (count,), np.float32)
-
-    def solved(k):
-        mine = limb_of_joint == k
-        share[..., k] = dirichlet[..., mine].sum(-1)
-        share[..., k][free] = _solve(even, rhs[:, mine].sum(1), f"limb {k}")
-
-    parallel.tmap(solved, range(1, count))
+    weighted = domain | (dirichlet.max(axis=-1) > 0)
+    known = dirichlet[weighted]
+    for k in range(1, count):
+        share[..., k][weighted] = known[:, limb_of_joint == k].sum(-1)
+    given, tasks, alike = share[..., 1:].copy(), [(k, 0) for k in range(count - 1)], np.zeros(domain.shape)
+    share[free, 1:] = _solved(domain, free, given, alike, tasks, alike.astype(np.int64), alike > 0).T
     share[..., 0] = 1 - share[..., 1:].sum(-1)
-    owner = np.zeros((structures + 1, count))
-    np.add.at(owner, label[domain], share[domain])
+    held, of = share[domain], label[domain]
+    owner = np.stack([np.bincount(of, held[:, k], structures + 1) for k in range(count)], axis=1)
     of_structure = owner.argmax(1)
     return np.where(label > 0, of_structure[label], share.argmax(-1)), of_structure
 
@@ -218,16 +168,13 @@ def _coarse(skeleton, bone_weights, body):
     table = np.zeros((len(parts) + 1, len(skeleton.names)), np.float32)
     for i, key in enumerate(parts, start=1):
         table[i] = bone_weights[key]
-    bone_fraction = block_mean(part > 0)
-    is_bone = bone_fraction >= 4 / 27
-    domain = (block_mean(body.inside) > 0.5) | is_bone
-    joints = [j for j in range(len(skeleton.names)) if table[:, j].any()]
-    dirichlet = _of_bones(part, table[:, joints], bone_fraction)
-    free = domain & ~is_bone
-    index = np.full(domain.shape, -1, np.int64)
-    index[free] = np.arange(free.sum())
+    of_bone = lattice.filled(part > 0, f)
+    is_bone = of_bone >= BONE
+    domain = (2 * lattice.filled(body.inside, f) > f**3) | is_bone
+    joints = np.flatnonzero(table.any(axis=0))
+    dirichlet = _of_bones(part, np.ascontiguousarray(table[:, joints]), of_bone)
     owner = labels[:, f // 2, :, f // 2, :, f // 2].copy()
-    limbs = _cell_limbs(skeleton, joints, domain, free, index, dirichlet, owner, len(body.index))
+    limbs = _cell_limbs(skeleton, joints, domain, domain & ~is_bone, dirichlet, owner, len(body.index))
     return pads, domain, is_bone, owner, joints, dirichlet, *limbs
 
 
@@ -239,25 +186,17 @@ def solve_field(skeleton, bone_weights, log=print):
     f, shape, free = FACTOR, domain.shape, domain & ~is_bone
     for sid, metres in skeleton.config["binding"].get("reach", {}).items():
         own = np.isin(part, [i for i, key in enumerate(parts, start=1) if key[0] == sid])
-        bone = block_mean(own) >= 4 / 27
+        bone = lattice.filled(own, f) >= BONE
         distance, others = voxel.distance(bone), voxel.distance(is_bone & ~bone)
         grown = free & (limb == 0) & (distance * grid.h * f <= metres) & (distance < others)
         dirichlet[grown] = dirichlet.reshape(-1, dirichlet.shape[-1])[voxel.nearest(bone)[grown]]
         free &= ~grown
-    n = int(free.sum())
-    index = np.full(shape, -1, np.int64)
-    index[free] = np.arange(n)
     origin = (np.array(grid.lo) - [p[0] for p in pads]) * grid.h
     one_piece = _one_piece(skeleton, shape, origin, grid.h * f)
-    rows, cols, diag, rhs = _assemble(domain, index, dirichlet, limb, one_piece)
-    even = _system(rows, cols, diag)
-    wall = np.zeros(shape, bool)
-    wall[-1] = limb[-1] == 0
-    odd = _system(rows, cols, diag + 2.0 * wall[free])
-    tasks = []
-    for k, j in enumerate(joints):
-        tasks += [(system, k, j) for system in ((even,) if int(skeleton.mirror[j]) == j else (even, odd))]
-    solved = iter(parallel.tmap(lambda task: _solve(task[0], rhs[:, task[1]], skeleton.names[task[2]]), tasks))
+    wall = np.zeros(shape)
+    wall[-1] = 2.0 * (limb[-1] == 0)
+    tasks = [(k, odd) for k, j in enumerate(joints) for odd in ((0,) if int(skeleton.mirror[j]) == j else (0, 1))]
+    solved = iter(_solved(domain, free, dirichlet, wall, tasks, limb, one_piece))
     given = np.flatnonzero(free | dirichlet.any(axis=-1))
     unknown, fixed = free.reshape(-1)[given], dirichlet.reshape(-1, len(joints))[given]
     del dirichlet
@@ -273,7 +212,7 @@ def solve_field(skeleton, bone_weights, log=print):
         difference[unknown] = next(solved)
         own[:, j] = (sum_field + difference) / 2
         own[:, twin] = (sum_field - difference) / 2
-    log(f"weight field {shape}, {n / 1e3:.0f}k unknowns, {len(joints)} joints")
+    log(f"weight field {shape}, {free.sum() / 1e3:.0f}k unknowns, {len(joints)} joints")
     held = np.zeros(shape, bool)
     held.reshape(-1)[given] = unknown & (own.sum(-1) > 0.5)
     full = np.zeros(shape + (len(skeleton.names),), np.float32)
@@ -295,14 +234,13 @@ def restrict(W, allowed, V):
     if not valid.any():
         raise ValueError("no vertex has weight on the allowed joints")
     if not valid.all():
-        nearest = np.flatnonzero(valid)[cKDTree(V[valid]).query(V[~valid])[1]]
+        nearest = np.flatnonzero(valid)[tree.Tree(V[valid]).query(V[~valid])[1]]
         kept[~valid], total[~valid] = kept[nearest], total[nearest]
     return kept / total[:, None]
 
 
 def apart(points, others, reach=np.inf):
-    tree = cKDTree(others, balanced_tree=False, compact_nodes=False)
-    return tree.query(points, distance_upper_bound=reach, workers=parallel.cores())[0]
+    return tree.Tree(others).query(points, reach=reach)[0]
 
 
 def held(points, bones, mirror, full=0.002, reach=0.006):
@@ -318,17 +256,16 @@ def held(points, bones, mirror, full=0.002, reach=0.006):
                 vectors.append(weights)
     if not vectors:
         return hold, W
-    on_bone = cKDTree(np.concatenate(samples[True]))
-    near = cKDTree(points).sparse_distance_matrix(on_bone, reach, output_type="coo_matrix")
-    if not near.nnz:
-        return hold, W
-    nearest = np.full(len(points), np.inf)
-    np.minimum.at(nearest, near.row, near.data)
-    pull = sparse.coo_matrix(
-        ((reach - near.data) ** 2, (near.row, np.concatenate(owner)[near.col])), shape=(len(points), len(vectors))
-    ).tocsr()
+    on_bone, nearest = np.concatenate(samples[True]), np.full(len(points), np.inf)
+    first, col = tree.Tree(on_bone).within(points, reach)
+    row = np.repeat(np.arange(len(points)), np.diff(first))
+    far = np.linalg.norm(points[row] - on_bone[col], axis=1)
+    np.minimum.at(nearest, row, far)
     lying = np.flatnonzero(nearest < reach)
-    W[lying] = (pull[lying] @ np.array(vectors)) / pull[lying].sum(axis=1).A
+    if not len(lying):
+        return hold, W
+    pull = graph.Rows.summed(row, np.concatenate(owner)[col], (reach - far) ** 2, len(points), len(vectors))
+    W[lying] = (pull @ np.array(vectors))[lying] / (pull @ np.ones(len(vectors)))[lying, None]
     hold[lying] = np.clip((reach - nearest[lying]) / (reach - full), 0.0, 1.0)
     if samples[False]:
         other = apart(points[lying], np.concatenate(samples[False]), 4 * reach)
@@ -366,7 +303,7 @@ def smooth_together(soft, bones, mirror, rounds, reach=0.006, unheld=()):
     owner, limb, joined = np.concatenate(owner), np.concatenate(limb), np.concatenate(joined)
     movable, source = np.concatenate(movable), np.concatenate(source)
 
-    near = cKDTree(P).query_pairs(reach, output_type="ndarray")
+    near = tree.pairs(P, reach)
     a, b = near[:, 0], near[:, 1]
     keep = (owner[a] != owner[b]) & ((limb[a] == limb[b]) | (limb[a] < 0) | (limb[b] < 0) | (joined[a] & joined[b]))
     links = np.concatenate([np.concatenate(edges), near[keep]])

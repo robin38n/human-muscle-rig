@@ -1,11 +1,12 @@
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 
 import jsonschema
 import numpy as np
 import pytest
 
-from pipeline import anchors, check_run, motionfile, placing, pose, props, verify
+from pipeline import anchors, check_run, motionfile, native, placing, pose, verify
 from pipeline.anchors import PIN, Anchor
 from pipeline.paths import ROOT
 from pipeline.props import Target
@@ -35,7 +36,7 @@ def test_without_a_hold_the_figure_is_set_on_the_floor():
     m = tiny_model()
     q = REST.copy()
     q[0] = pose.quat((0, 0, 1), 180)
-    assert np.allclose(place(q), placing.floor_offset(m.skeleton, m.layers, q))
+    assert np.allclose(place(q), placing.on_the_floor(m.skeleton, m.layers, q[None], [0.0])[0])
     assert np.allclose(place(q, lift=0.2), [0, 1.1, 0], atol=1e-3)
 
 
@@ -86,7 +87,7 @@ def test_holds_that_a_translation_cannot_all_meet_share_what_is_left():
 
 
 FLOOR = Target("plane", np.zeros(3), Y)
-MET = placing.MET
+MET = 1e-6
 
 
 def lying(degrees):
@@ -99,7 +100,7 @@ def placed(q, held, **more):
     m = tiny_model()
     turn, root = placing.placement(m.skeleton, m.layers, q, held=held, **more)
     world = pose.world_matrices(m.skeleton, pose.turned(q, turn), root)
-    return turn, root, {anchor.name: anchor.at(m.skeleton, m.layers, world) for anchor, _ in held}
+    return turn, root, {anchor.name: anchor.at(m.skeleton, m.layers, world, target) for anchor, target in held}
 
 
 def same_rotation(a, b):
@@ -142,21 +143,32 @@ def test_a_turn_applies_on_top_of_the_roots_own_rotation_and_none_leaves_the_rot
     assert same_rotation(got[0], pose.quat((1, 0, 0), 90)) and np.array_equal(got[1:], q[1:]) and got is not q
 
 
-def test_the_turn_stops_when_the_worst_hold_comes_no_closer(monkeypatch):
-    translation, looks = placing._translation, []
+def test_holds_too_far_apart_are_missed_alike_from_whichever_side_the_figure_turns_to_them():
+    held = [(HAND, Target("point", np.array([0.0, 0.0, 1.5]))), (FOOT, Target("point", np.zeros(3)))]
+    for degrees in (40, 80, 100, 130):
+        turn, _, at = placed(lying(80), held, turn=pose.quat((1, 0, 0), degrees - 80))
+        assert np.allclose(at["hand"], [0, 0, 1.2], atol=1e-5) and np.allclose(at["foot"], [0, 0, 0.3], atol=1e-5)
+        assert same_rotation(turn, pose.quat((1, 0, 0), 10))
 
-    def flipping(*args):
-        root, points, *rest = translation(*args)
-        looks.append(0)
-        points[0] += [0, 1e-5 * (len(looks) % 2), 0]
-        return root, points, *rest
 
-    held = [(HAND, FLOOR), (FOOT, FLOOR)]
-    steady = placed(lying(80), held)
-    monkeypatch.setattr(placing, "_translation", flipping)
-    turn, root, _ = placed(lying(80), held)
-    assert len(looks) < 10 < placing.TURNS
-    assert same_rotation(turn, steady[0]) and np.allclose(root, steady[1], atol=1e-4)
+def test_a_symmetric_figure_pulled_up_at_both_hands_lies_on_both_edges_and_noise_tips_it_to_neither_side():
+    m, frames = armed_model(), 20
+    sk = m.skeleton
+    hands = [Anchor("hand" + side, sk.index("forearm" + side), (0.0, -0.3, 0.0)) for side in ("_r", "_l")]
+    hold = {Anchor("trunk", region=(0,)): FLOOR, Anchor("neck", joint=0): Target("plane", 0.15 * Y, Y)}
+    hold |= {hand: Target("plane", 0.15 * Y, Y) for hand in hands}
+    pitched = np.tile(pose.IDENTITY, (frames, len(sk.names), 1))
+    pitched[:, 0] = [pose.quat((1, 0, 0), degrees) for degrees in np.linspace(97, 80, frames)]
+
+    def stands(rotations):
+        turned, root = placing.roots(sk, m.layers, rotations, np.zeros(frames), [(0, hold)])
+        return pose.world_matrices(sk, turned, root)[..., :3, 3]
+
+    still = stands(pitched)
+    assert np.array_equal(still[:, sk.mirror] * [-1, 1, 1], still)
+    for seed in range(5):
+        noise = np.random.default_rng(seed).uniform(-1e-13, 1e-13, pitched.shape)
+        assert np.abs(stands(pitched + noise) - still).max() < 1e-10
 
 
 def test_pinned_hands_and_feet_keep_the_figure_in_place_however_the_pose_tips_it():
@@ -181,7 +193,7 @@ def test_a_clip_without_holds_is_set_on_the_floor_frame_by_frame():
     lift = np.array([0.0, 0.1, 0.0])
     turned, got = placing.roots(m.skeleton, m.layers, rotations, lift)
     assert turned is rotations
-    want = [placing.floor_offset(m.skeleton, m.layers, q, h) for q, h in zip(rotations, lift)]
+    want = [placing.on_the_floor(m.skeleton, m.layers, q[None], [h])[0] for q, h in zip(rotations, lift)]
     assert np.array_equal(got, want)
 
 
@@ -571,35 +583,50 @@ def test_reach_takes_legs_whose_heel_and_ball_are_held_and_arms_whose_hand_is(tm
         anchors.pose_reach(motion, "bad")
 
 
-def test_the_hull_of_what_touches_and_where_a_figure_tips_over_it():
-    square = np.array([[1.0, 1.0], [0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.5, 0.5], [0.0, 0.0]])
-    corners = placing._hull(square)
-    assert [tuple(c) for c in corners] == [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
-    assert placing._tip(corners, np.array([0.5, 0.5])) is None
-    at, along = placing._tip(corners, np.array([0.5, -1.0]))
-    assert np.allclose(at, [0.5, 0.0]) and np.allclose(np.abs(along), [1.0, 0.0])
-    at, along = placing._tip(corners, np.array([2.0, -1.0]))
-    assert np.allclose(at, [1.0, 0.0]) and along is None
-    line = placing._hull(np.array([[0.0, 0.0], [2.0, 0.0], [1.0, 0.0]]))
-    assert [tuple(c) for c in line] == [(0.0, 0.0), (2.0, 0.0)]
-    assert np.allclose(placing._tip(line, np.array([1.5, 1.0]))[0], [1.5, 0.0])
-    assert placing._tip(placing._hull(np.array([[0.3, 0.4]])), np.array([1.0, 1.0]))[1] is None
+WHOLE = Anchor("body", region=(0, 1, 2))
 
 
-def test_only_the_whole_surface_alone_on_a_level_plane_lies():
-    sk = armed_skeleton()
-    whole = Anchor("body", region=tuple(range(len(sk.names))))
-    floor, wall = props.floor(), Target("plane", np.zeros(3), np.array([0.0, 0.0, 1.0]))
-    assert placing.lying(sk, [(whole, floor)])
-    assert not placing.lying(sk, [(whole, wall)]) and not placing.lying(sk, [(BASE, floor)])
-    assert not placing.lying(sk, [(whole, floor), (HAND, floor)])
+def heavy_at(monkeypatch, *place):
+    weight = native.struct("figure", "Masses", joints=[0], shares=[1.0], offsets=[place])
+    monkeypatch.setattr(placing.masses, "segments", lambda skeleton: SimpleNamespace(laid=weight))
 
 
-def test_a_figure_rolls_on_whole_blocks_of_16_vertices_blas_rounds_rows_left_over_differently(monkeypatch):
-    rolled, sizes = placing._rolled, []
-    monkeypatch.setattr(placing, "_rolled", lambda P, *rest: sizes.append(len(P)) or rolled(P, *rest))
-    centre = SimpleNamespace(centre=lambda world: np.array([0.0, 0.45, 0.0]))
-    monkeypatch.setattr(placing.masses, "segments", lambda skeleton: centre)
-    m = tiny_model()
-    placing.rest(m.skeleton, m.layers, REST, Anchor("body", region=(0, 1, 2)), FLOOR)
-    assert sizes and not any(n % 16 for n in sizes), sizes
+@pytest.mark.parametrize("degrees, turned", [(5, -5), (-5, 5), (10, 80), (-10, -80), (85, 5), (100, -10), (176, 4)])
+def test_a_box_rolls_over_its_edges_onto_the_face_that_its_centre_is_over(monkeypatch, degrees, turned):
+    heavy_at(monkeypatch, 0.0, 0.45, 0.0)
+    for axis in ((1, 0, 0), (0, 0, 1)):
+        tilted = REST.copy()
+        tilted[0] = pose.quat(axis, degrees)
+        turn, _, at = placed(tilted, [(WHOLE, FLOOR)], near=(0.3, 5.0, 0.2))
+        assert same_rotation(turn, pose.quat(axis, turned)) and abs(at["body"][1]) < 1e-9
+
+
+def test_a_box_let_go_on_a_corner_comes_down_flat(monkeypatch):
+    heavy_at(monkeypatch, 0.0, 0.45, 0.0)
+    for x, z in np.random.default_rng(2).uniform(-170, 170, (20, 2)):
+        tilted = REST.copy()
+        tilted[0] = pose.qmul(pose.quat((1, 0, 0), x), pose.quat((0, 0, 1), z))
+        turn, _, _ = placed(tilted, [(WHOLE, FLOOR)])
+        up = np.sort(np.abs(pose.qmat(pose.qmul(turn, tilted[0]))[1]))
+        assert np.allclose(up, [0, 0, 1], atol=1e-9)
+
+
+def test_a_figure_rolls_to_the_same_rest_whatever_the_order_of_its_vertices(monkeypatch):
+    heavy_at(monkeypatch, 0.0, 0.45, 0.0)
+    m, tilted = tiny_model(), REST.copy()
+    tilted[0] = pose.qmul(pose.quat((1, 0, 0), 20), pose.quat((0, 0, 1), 33))
+    layer, found = m.layers["muscles"], []
+    for order in (np.arange(8), np.arange(8)[::-1], np.random.default_rng(1).permutation(8)):
+        own = replace(layer, V=layer.V[order], joints=layer.joints[order], weights=layer.weights[order])
+        found.append(np.concatenate(placing.placement(m.skeleton, {"muscles": own}, tilted, held=[(WHOLE, FLOOR)])))
+    assert np.allclose(found[1:], found[0], atol=1e-12)
+
+
+def test_only_the_whole_surface_alone_on_a_level_plane_rolls(monkeypatch):
+    heavy_at(monkeypatch, 0.0, 0.45, 0.0)
+    wall, step = Target("plane", np.zeros(3), np.array([0.0, 0.0, 1.0])), Target("plane", 0.5 * Y, Y)
+    for held in ([(WHOLE, wall)], [(BASE, FLOOR)], [(WHOLE, FLOOR), (HAND, step)]):
+        turn, _, at = placed(lying(50), held)
+        assert np.degrees(2 * np.arccos(min(1, abs(turn[3])))) < 10
+        assert all(target.miss(at[anchor.name]) < MET for anchor, target in held)
+    assert same_rotation(placed(lying(50), [(WHOLE, FLOOR)])[0], pose.quat((1, 0, 0), 40))

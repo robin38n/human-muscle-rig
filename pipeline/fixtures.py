@@ -3,7 +3,7 @@ import math
 
 import numpy as np
 
-from . import anchors, catalog, metadata, parallel, placing, pose, stretch, tables
+from . import anchors, catalog, jsontext, metadata, parallel, placing, pose, stretch, tables
 from .paths import BUILD, RIG
 
 VERTICES_PER_LAYER = 400
@@ -41,7 +41,7 @@ def shot_setup(clips, motion, shot):
 
 
 def extent(P, setup):
-    lo, hi = P.min(0), P.max(0)
+    lo, hi = (np.array([end(column) for column in P.T]) for end in (np.min, np.max))
     for prop in setup.values():
         low, high = prop.bounds()
         lo, hi = np.minimum(lo, low), np.maximum(hi, high)
@@ -184,8 +184,8 @@ def reference(m, clips):
                 {
                     "clip": clip["name"],
                     "time": time,
-                    "rotations": np.round(q, 7).tolist(),
-                    "rootTranslation": np.round(root, 7).tolist(),
+                    "rotations": np.round(q, 7),
+                    "rootTranslation": np.round(root, 7),
                 }
             )
             for name, layer in m.layers.items():
@@ -195,7 +195,7 @@ def reference(m, clips):
                         "time": time,
                         "layer": name,
                         "indices": picks[name].tolist(),
-                        "positions": np.round(pose.skinned(layer, matrices, picks[name]), 6).tolist(),
+                        "positions": np.round(pose.skinned(layer, matrices, picks[name]), 6),
                     }
                 )
     return {
@@ -222,9 +222,9 @@ def _surface(skeleton, layers, anchor=None):
             pick = anchor.skin(skeleton, layer)
         own.append((layer, pick))
     return {
-        "positions": np.round(np.concatenate([la.V[o] for la, o in own]), 6).ravel().tolist(),
-        "joints": np.concatenate([la.joints[o] for la, o in own]).ravel().tolist(),
-        "weights": np.round(np.concatenate([la.weights[o] for la, o in own]), 6).ravel().tolist(),
+        "positions": np.round(np.concatenate([la.V[o] for la, o in own]), 6).ravel(),
+        "joints": np.concatenate([la.joints[o] for la, o in own]).ravel(),
+        "weights": np.round(np.concatenate([la.weights[o] for la, o in own]), 6).ravel(),
     }
 
 
@@ -246,12 +246,12 @@ def write_holds(path, m, motion, clips):
         placed, root = placing.place_pose(m, motion, name)
         reach = [m.skeleton.names[j] for j in anchors.pose_reach(motion, name)]
         entries["poses"][name] = {
-            "rotations": np.round(q, 7).tolist(),
+            "rotations": np.round(q, 7),
             "lift": lift,
             "hold": hold,
-            "turn": np.round(_turns(placed[None], q[None])[0], 9).tolist(),
-            "rootTranslation": np.round(root, 7).tolist(),
-            **({"reach": reach, "placed": np.round(placed, 7).tolist()} if reach else {}),
+            "turn": np.round(_turns(placed[None], q[None])[0], 9),
+            "rootTranslation": np.round(root, 7),
+            **({"reach": reach, "placed": np.round(placed, 7)} if reach else {}),
         }
     for clip in clips:
         if not clip.get("holds"):
@@ -265,14 +265,14 @@ def write_holds(path, m, motion, clips):
         entries["clips"][clip["name"]] = {
             "fps": pose.FPS,
             "holds": clip["holds"],
-            "lift": np.round(lift, 7).tolist(),
-            "rotations": np.round(q, 7).tolist(),
-            "turns": np.round(_turns(clip["rotations"], q), 9).tolist(),
-            "rootTranslation": np.round(clip["root_translation"], 7).tolist(),
-            **({"reach": reach, "placed": np.round(clip["rotations"], 7).tolist()} if reach else {}),
+            "lift": np.round(lift, 7),
+            "rotations": np.round(q, 7),
+            "turns": np.round(_turns(clip["rotations"], q), 9),
+            "rootTranslation": np.round(clip["root_translation"], 7),
+            **({"reach": reach, "placed": np.round(clip["rotations"], 7)} if reach else {}),
         }
     surfaces = {name: _surface(m.skeleton, m.layers, motion.anchors.get(name)) for name in sorted(regions)}
-    path.write_text(json.dumps({"jointNames": m.skeleton.names, **entries, "surfaces": surfaces}) + "\n")
+    path.write_text(jsontext.dumps({"jointNames": m.skeleton.names, **entries, "surfaces": surfaces}) + "\n")
 
 
 def reference_path(variant):
@@ -285,7 +285,7 @@ def write(release, motion=None, attachments=None):
 
     def write_ref(variant):
         data = reference(release.written(variant), release.clips)
-        reference_path(variant).write_text(json.dumps(data), encoding="utf-8")
+        reference_path(variant).write_text(jsontext.dumps(data), encoding="utf-8")
 
     with parallel.beside(2) as pool:
         refs = [pool.submit(write_ref, variant) for variant in ("full", "face", "complete")]

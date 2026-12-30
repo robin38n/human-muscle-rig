@@ -6,11 +6,11 @@ import pytest
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from pipeline import laid, limits, meshops, native, pose, rays, rig, voxel
+from pipeline import laid, limits, meshops, model, native, pose, rays, rig, voxel
 from pipeline.checks import body, raised
 from pipeline.paths import BODIES, build_of
 
-from .shapes import box
+from .shapes import box, crossings_by_hand
 from .test_shade import _fine
 
 RADIUS, THICK, OUT = 0.10, 0.006, 0.0015
@@ -317,7 +317,6 @@ def test_a_point_among_tiny_faces_is_held_as_even_as_the_ones_around_it():
     assert (even.weigh >= even.area).all()
 
 
-@pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
 @pytest.mark.parametrize("poses, joints, both, even", [(5, 5, False, None), (10, 9, True, None), (10, 9, True, 0.018)])
 def test_the_search_in_rust_finds_the_weights_of_numpy_whatever_the_cores(monkeypatch, poses, joints, both, even):
     monkeypatch.setattr(laid, "STEPS", (12, (4, 3), 6))
@@ -351,7 +350,8 @@ def test_the_search_in_rust_finds_the_weights_of_numpy_whatever_the_cores(monkey
     for cores in "13":
         monkeypatch.setenv("PIPELINE_JOBS", cores)
         some.append(found())
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    others = native.compiled
+    monkeypatch.setattr(native, "compiled", lambda name, *more: None if name == "laid" else others(name, *more))
     slow = found()
     assert all(np.array_equal(a, b) for fast in some for a, b in zip(fast, slow))
     moved = np.abs(slow[0] - W / W.sum(axis=1, keepdims=True))[~held]
@@ -402,7 +402,7 @@ def test_the_searches_ask_for_no_pose_far_beyond_the_range_of_a_joint(built):
 
 def test_no_broad_muscle_stands_off_the_body_like_a_wing_or_lets_the_ribs_through(built):
     lying, sk = body.Lying(built), built.skeleton
-    assert {name for name, *_ in lying.muscles} == {
+    assert set(lying.sheets.names) == {
         f"{name}_{side}" for name in ("latissimus_dorsi", "trapezius", "pectoralis_major", "deltoid") for side in "rl"
     }
     arms = [{"abduction": 80}, {"abduction": 120, "rotation": 30}, {"abduction": 150, "rotation": 40}, {"flexion": 160},
@@ -525,8 +525,9 @@ def test_the_rhomboids_are_a_sheet_without_a_hole(built):
 @pytest.mark.parametrize("arm", [{"abduction": 90}, {"abduction": 119, "horizontal": -28, "rotation": 68}])
 def test_no_light_comes_through_beside_a_raised_arm(built, arm):
     P, F, _ = _posed(built, {"upper_arm": arm})
-    axes = rays.across(rays.looking({"azimuth": 0, "elevation": 0}), LOOK)
-    row, column, *_ = rays._laid(axes @ rays._corners(P, F), None, 0)
+    front = rays.looking({"azimuth": 0, "elevation": 0})
+    axes, found = rays.across(front, LOOK), crossings_by_hand(P, F, front, LOOK)
+    row, column = found.i, found.j
     first = [int(k.min()) - 1 for k in (row, column)]
     figure = np.zeros([int(k.max()) - low + 2 for k, low in zip((row, column), first)], bool)
     figure[row.astype(int) - first[0], column.astype(int) - first[1]] = True
@@ -581,26 +582,34 @@ def test_the_first_slip_of_serratus_stays_on_the_ribs_in_a_shrug(built):
     assert np.linalg.norm(went[0] - went[1][beneath], axis=1).max() < 0.015
 
 
+def _bound(built, name, joints_of):
+    (cell,) = (i.cell for i in built.instances if i.id == name)
+    layers = {}
+    for kind, layer in built.layers.items():
+        own, joints, weights = layer.cell == cell, layer.joints.copy(), layer.weights.copy()
+        if own.any():
+            joints[own], weights[own] = 0, 0
+            joints[own, 0], weights[own, 0] = joints_of(layer.V[own]), 1
+        layers[kind] = dataclasses.replace(layer, joints=joints, weights=weights)
+    return model.Model(built.skeleton, layers, built.instances)
+
+
 def test_the_check_finds_a_muscle_that_stands_off(built):
-    lying, sk = body.Lying(built), built.skeleton
-    k = next(k for k, (name, *_) in enumerate(lying.muscles) if name == "latissimus_dorsi_r")
-    name, own, *rest = lying.muscles[k]
-    joints = np.full((len(own.V), 1), sk.index("spine_03"), np.uint16)
-    joints[own.V[:, 1] > np.quantile(own.V[:, 1], 0.67)] = sk.index("upper_arm_r")
-    lying.muscles[k] = name, pose.Skinned(sk, own.V, joints, np.ones((len(own.V), 1))), *rest
+    sk = built.skeleton
+
+    def by_height(V):
+        return np.where(V[:, 1] > np.quantile(V[:, 1], 0.67), sk.index("upper_arm_r"), sk.index("spine_03"))
+
+    lying = body.Lying(_bound(built, "latissimus_dorsi_r", by_height))
     (share, found), _ = lying(pose.matrices(sk, {"upper_arm_r": {"abduction": 120}})[None])[0]
     assert found == "latissimus_dorsi_r" and share > 3 * body.LYING_LIMIT
 
 
 def test_the_check_finds_what_comes_through_a_muscle(built):
-    lying, sk = body.Lying(built), built.skeleton
-    k = next(k for k, (name, *_) in enumerate(lying.muscles) if name == "latissimus_dorsi_r")
-    name, own, *rest = lying.muscles[k]
-    inward = own.V * [-1, 0, -1]
-    inward /= np.linalg.norm(inward, axis=1, keepdims=True)
-    still = pose.matrices(sk, {})[None]
+    sk, spare = built.skeleton, built.skeleton.index("toes_l")
+    lying, still = body.Lying(_bound(built, "latissimus_dorsi_r", lambda V: spare)), pose.matrices(sk, {})[None]
     assert lying(still)[0][1][0] < 0.01
-    lying.muscles[k] = name, pose.Skinned(sk, own.V + 0.015 * inward, own.joints, own.weights), *rest
+    still[0, spare, :3, 3] = 0.0075, 0, 0.013
     _, (share, found) = lying(still)[0]
     assert found == "latissimus_dorsi_r" and share > 1.5 * body.THROUGH_LIMIT
 

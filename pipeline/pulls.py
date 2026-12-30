@@ -1,9 +1,10 @@
 import json
+import math
 from dataclasses import dataclass
 
 import numpy as np
 
-from . import lines, pose, tables
+from . import lines, native, pose, tables
 from .lines import unit
 from .rig import MIRROR_POINT
 
@@ -56,33 +57,10 @@ def moved(world, joints, offsets):
     return np.einsum("...kij,kj->...ki", at[..., :3, :3], offsets) + at[..., :3, 3]
 
 
-def _norm(v):
-    return np.sqrt(np.vecdot(v, v))
-
-
-def _turned(R):
-    twice = np.stack([R[..., k, j] - R[..., j, k] for j, k in ((1, 2), (2, 0), (0, 1))], axis=-1)
-    size = _norm(twice)
-    return twice / np.maximum(size, 1e-12)[..., None], np.arctan2(size, np.trace(R, axis1=-2, axis2=-1) - 1)
-
-
-def _about(axis, angle, v):
-    cosine, sine = np.cos(angle)[..., None], np.sin(angle)[..., None]
-    return cosine * v + sine * np.cross(axis, v) + (1 - cosine) * np.vecdot(axis, v)[..., None] * axis
-
-
-def _of_share(axis, angle, share, moment):
-    along = np.vecdot(axis, moment)[..., None] * axis
-    half = np.maximum(angle / 2, 1e-9)
-    size = np.sin(share * half) / np.sin(half)
-    return share[..., None] * along + size[..., None] * _about(axis, (1 - share) * half, moment - along)
-
-
-def _angle(x, y):
-    cosine = np.vecdot(x, y)
-    sine = _norm(np.cross(x, y))
-    over = np.maximum(sine, 1e-9)[..., None]
-    return np.arctan2(sine, cosine), (cosine[..., None] * x - y) / over, (cosine[..., None] * y - x) / over
+def wound(u, v, way, rest, radius, drum):
+    out = np.empty(10)
+    native.compiled("strands", "wound_once")(u, v, way, rest, radius, drum, out)
+    return out[0], *out[1:].reshape(3, 3)
 
 
 def works(skeleton):
@@ -103,6 +81,7 @@ class Pulls:
         table = tables.read(lines.TABLE)
         self.hidden, self.knuckle_arms = set(table["hidden"]), table["knuckles"]
         self._arrays(works(sk))
+        self._turns = self._turning()
 
     def _arrays(self, found):
         sk = self.skeleton
@@ -132,7 +111,6 @@ class Pulls:
         self.drum = np.array([w.axis is not None for _, w in winds])
         self.wind_way = np.array([w.side if w.axis is None else w.axis for _, w in winds])
         self.wind_rest = np.array([w.rest for _, w in winds])
-        self.segment_of = np.eye(len(muscle))[self.segments[:, 0]]
         _, a, b = self.segments.T
         after = [self.below[w.joint][places[b[segment]].joint] for segment, w in winds]
         self.wind_sense = np.where(after, 1.0, -1.0)
@@ -149,88 +127,38 @@ class Pulls:
         self.shared = np.flatnonzero(self.share_of < 1)
         self.acts_on = np.concatenate([on, self.parents[on[self.shared]]])
         self.acts_for = np.concatenate([strands, strands[self.shared]])
+        given = ("point_joint", "point_offset", "segments", "wind_segment", "wind_joint", "parents", "radius", "drum")
+        given += ("wind_way", "wind_rest", "wind_sense", "share_of", "shared", "acts_on", "acts_for")
+        self._lines = native.struct("strands", "Lines", **{name: getattr(self, name) for name in given})
+
+    def _turning(self):
+        sk, turns = self.skeleton, self.turns
+        blades = [t.part == "blade" for t in turns]
+        return native.struct(
+            "strands",
+            "Turns",
+            taken=[t.part != "body" and t.kind != "fingers" for t in turns],
+            slides=[t.kind == "slide" for t in turns],
+            joint=[t.joint for t in turns],
+            collarbone=[self.index[f"clavicle_{t.side}"] if blade else -1 for t, blade in zip(turns, blades)],
+            reaches=[
+                self.acromion[t.side] - sk.positions[t.joint] if blade else np.zeros(3)
+                for t, blade in zip(turns, blades)
+            ],
+            below=self.below,
+        )
 
     def lengths(self, worlds):
-        a, b, u, v = self._ends(worlds)
-        straight = _norm(b - a)
-        past, *_ = self._wound(u, v, *self._ways(worlds))
-        longer = past - straight[..., self.wind_segment]
-        return straight @ self.segment_of + longer @ self.segment_of[self.wind_segment]
-
-    def _ends(self, worlds):
-        P = moved(worlds, self.point_joint, self.point_offset)
-        a, b = P[..., self.segments[:, 1], :], P[..., self.segments[:, 2], :]
-        middle = worlds[..., :3, 3][..., self.wind_joint, :]
-        return a, b, a[..., self.wind_segment, :] - middle, b[..., self.wind_segment, :] - middle
-
-    def _ways(self, worlds):
-        above, own = (worlds[..., j, :3, :3] for j in (self.parents[self.wind_joint], self.wind_joint))
-        axis, angle = _turned(np.swapaxes(above, -1, -2) @ own)
-        side = _about(axis, angle / 2, self.wind_way)
-        turn = 2 * np.arctan2(np.sin(angle / 2) * np.vecdot(axis, self.wind_way), np.cos(angle / 2))
-        way = np.einsum("...ij,...j->...i", above, np.where(self.drum[:, None], self.wind_way, side))
-        return way, self.wind_rest + self.wind_sense * turn
-
-    def _wound(self, u, v, way, near):
-        drum = self.drum
-        axis = np.where(drum[:, None], way, 0.0)
-        along_u, along_v = np.vecdot(u, axis), np.vecdot(v, axis)
-        fu, fv = u - along_u[..., None] * axis, v - along_v[..., None] * axis
-        A, B = np.maximum(_norm(fu), 1e-9), np.maximum(_norm(fv), 1e-9)
-        eu, ev = fu / A[..., None], fv / B[..., None]
-
-        short, turn_u, turn_v = _angle(eu, ev)
-        turned = np.arctan2(np.vecdot(np.cross(eu, ev), axis), np.vecdot(eu, ev))
-        off = (turned - near + np.pi) % (2 * np.pi) - np.pi
-        back = np.where(np.abs(off) > np.pi / 2, -1.0, 1.0)
-        turned = near + np.where(back < 0, np.sign(off) * np.pi - off, off)
-        first, over_u, side_u = _angle(eu, way)
-        second, over_v, side_v = _angle(ev, way)
-        behind = np.where(first + second > np.pi, 2.0, 0.0)
-        angle = np.where(drum, turned, short + behind * (first + second - np.pi))
-        turn_u = np.where(drum[:, None], back[..., None] * np.cross(eu, axis), turn_u + behind[..., None] * over_u)
-        turn_v = np.where(drum[:, None], back[..., None] * np.cross(axis, ev), turn_v + behind[..., None] * over_v)
-
-        radius = self.radius * ((self.radius / A) ** NEAR + (self.radius / B) ** NEAR + 1) ** (-1 / NEAR)
-        by_u, by_v = radius / A, radius / B
-        round_it = angle - np.arccos(by_u) - np.arccos(by_v)
-        touches = round_it > 0
-        cosine = np.cos(angle)
-        chord = np.maximum(np.sqrt(np.maximum(A * A + B * B - 2 * A * B * cosine, 0)), 1e-9)
-        up, down = np.sqrt(1 - by_u * by_u), np.sqrt(1 - by_v * by_v)
-        flat = np.where(touches, A * up + B * down + radius * round_it, chord)
-        out_u = np.where(touches, up + round_it * by_u ** (NEAR + 1), (A - B * cosine) / chord)
-        out_v = np.where(touches, down + round_it * by_v ** (NEAR + 1), (B - A * cosine) / chord)
-        lever = np.where(touches, radius, A * B * np.sin(angle) / chord)
-
-        length = np.maximum(np.hypot(flat, along_v - along_u), 1e-9)
-        flat_share, along_share = flat / length, (along_v - along_u) / length
-        grows_u = flat_share[..., None] * (out_u[..., None] * eu + (lever / A)[..., None] * turn_u)
-        grows_v = flat_share[..., None] * (out_v[..., None] * ev + (lever / B)[..., None] * turn_v)
-        lengthwise = along_share[..., None] * axis
-        by_side = np.where(drum, 0.0, lever * behind)[..., None] * (side_u + side_v)
-        return length, grows_u - lengthwise, grows_v + lengthwise, by_side
+        worlds = np.ascontiguousarray(worlds, float)
+        lead, joints, strands = worlds.shape[:-3], worlds.shape[-3], len(self.strength)
+        out = np.empty((math.prod(lead), strands))
+        native.compiled("strands", "lengths")(self._lines, worlds, joints, strands, out)
+        return out.reshape(*lead, strands)
 
     def _acting(self, world):
-        a, b, u, v = self._ends(world)
-        along = (b - a) / np.maximum(_norm(b - a), 1e-9)[:, None]
-        way, near = self._ways(world)
-        at_a, at_b, by_side = (-g for g in self._wound(u, v, way, near)[1:])
-        wa, wb = a[self.wind_segment], b[self.wind_segment]
-        push, press = -(at_a + at_b), -(np.cross(wa, at_a) + np.cross(wb, at_b))
-        held = np.cross(way, by_side)
-        straight = along[self.wind_segment]
-        pulls = [(a, along), (b, -along), (wa, at_a - straight), (wb, at_b + straight)]
-        force = np.concatenate([*(f for _, f in pulls), push, np.zeros_like(held)])
-        moment = np.concatenate([*(np.cross(p, f) for p, f in pulls), press - held, held])
-        some, joint = self.shared, self.acts_on[self.shared]
-        above = world[self.parents[joint], :3, :3]
-        axis, angle = _turned(np.swapaxes(above, -1, -2) @ world[joint, :3, :3])
-        axis = np.einsum("nij,nj->ni", above, axis)
-        own = _of_share(axis, angle, self.share_of[some], moment[some] - np.cross(world[joint, :3, 3], force[some]))
-        rest = force[some], moment[some] - own
-        force[some], moment[some] = 0.0, own
-        return np.concatenate([force, rest[0]]), np.concatenate([moment, rest[1]])
+        force, moment = np.empty((2, len(self.acts_on), 3))
+        native.compiled("strands", "pulls")(self._lines, np.ascontiguousarray(world, float), force, moment)
+        return force, moment
 
     def axes(self, world):
         sk = self.skeleton
@@ -252,27 +180,13 @@ class Pulls:
         return U, C
 
     def arms(self, world, U, C):
-        force, moment = self._acting(world)
         out = np.zeros((len(self.turns), len(self.strength)))
+        world, U, C = (np.ascontiguousarray(a, float) for a in (world, U, C))
+        native.compiled("strands", "arms")(self._lines, self._turns, world, U, C, len(self.strength), out)
         for i, t in enumerate(self.turns):
-            if t.part == "body":
-                continue
-            if t.kind == "fingers":
+            if t.part != "body" and t.kind == "fingers":
                 for muscle, arm in self.knuckle_arms.items():
                     out[i, (self.strand_muscle == muscle) & (self.strand_side == t.side)] = arm
-                continue
-            slides = t.kind == "slide"
-            by = force @ U[i] if slides else moment @ U[i] - force @ np.cross(U[i], C[i])
-            by = np.where(self.below[t.joint][self.acts_on], by, 0.0)
-            if t.part == "blade":
-                root = world[self.index[f"clavicle_{t.side}"], :3, 3]
-                offset = self.acromion[t.side] - self.skeleton.positions[t.joint]
-                tip = world[t.joint, :3, :3] @ offset + world[t.joint, :3, 3]
-                goes = U[i] if slides else np.cross(U[i], tip - C[i])
-                turn = np.cross(tip - root, goes) / ((tip - root) @ (tip - root))
-                on = self.acts_on == self.index[f"clavicle_{t.side}"]
-                by = np.where(on, moment @ turn - force @ np.cross(turn, root), by)
-            out[i] = np.bincount(self.acts_for, by, len(self.strength))
         return out
 
 

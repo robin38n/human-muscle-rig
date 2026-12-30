@@ -14,17 +14,22 @@ def turn(v, degrees):
     return np.array([v[0], v[1] * np.cos(t) - v[2] * np.sin(t), v[1] * np.sin(t) + v[2] * np.cos(t)])
 
 
+def wrapped(p, q, c, radius, side):
+    path = [stretch.Point(0, p - c), stretch.Point(0, q - c, (stretch.Wrap(1, radius, side),))]
+    return stretch.length(chain_skeleton(2, 0.0), path)
+
+
 def test_a_bend_away_from_the_path_wraps_it_round_the_joint_and_a_bend_towards_it_does_not():
     c, side, r = np.zeros(3), np.array([0.0, 0.0, 1.0]), 0.02
     p, q = np.array([0.0, 0.2, r]), np.array([0.0, -0.2, r])
     rest = np.pi - 2 * np.arctan2(r, 0.2)
-    assert stretch.wrapped(p, q, c, r, side) == pytest.approx(0.4)
+    assert wrapped(p, q, c, r, side) == pytest.approx(0.4)
     a = np.hypot(0.2, r)
     tangents = 2 * np.sqrt(a * a - r * r)
     arc = rest + np.pi / 2 - 2 * np.arccos(r / a)
-    assert stretch.wrapped(p, turn(q, 90), c, r, turn(side, 45)) == pytest.approx(tangents + r * arc)
+    assert wrapped(p, turn(q, 90), c, r, turn(side, 45)) == pytest.approx(tangents + r * arc)
     q2 = turn(q, -90)
-    assert stretch.wrapped(p, q2, c, r, turn(side, -45)) == pytest.approx(np.linalg.norm(q2 - p))
+    assert wrapped(p, q2, c, r, turn(side, -45)) == pytest.approx(np.linalg.norm(q2 - p))
 
 
 def test_a_point_nearer_to_the_joint_than_the_sphere_shrinks_it_and_the_length_does_not_jump():
@@ -33,7 +38,7 @@ def test_a_point_nearer_to_the_joint_than_the_sphere_shrinks_it_and_the_length_d
     beyond = np.array([0.0, np.cos(np.radians(200)), np.sin(np.radians(200))])
 
     def length(distance):
-        return stretch.wrapped(p, beyond * distance, c, r, side)
+        return wrapped(p, beyond * distance, c, r, side)
 
     outside, inside = length(r * (1 + 1e-7)), length(r * (1 - 1e-7))
     assert inside == pytest.approx(outside, abs=1e-6) and outside > np.linalg.norm(beyond * r - p) + 0.01
@@ -45,7 +50,7 @@ def test_the_path_turns_from_the_short_way_to_round_its_side_without_a_jump_as_t
     p, q = np.array([0.0, 0.2, 0.0]), 0.2 * turn(np.array([0.0, 1.0, 0.0]), 100)
     middle, normal = (p + q) / np.linalg.norm(p + q), np.array([1.0, 0.0, 0.0])
     sides = np.radians(np.arange(0, 180.01, 0.25))
-    lengths = np.array([stretch.wrapped(p, q, c, r, np.cos(t) * middle + np.sin(t) * normal) for t in sides])
+    lengths = np.array([wrapped(p, q, c, r, np.cos(t) * middle + np.sin(t) * normal) for t in sides])
     touching = 2 * np.arccos(r / 0.2)
     assert lengths[0] == pytest.approx(np.linalg.norm(q - p))
     assert lengths[-1] == pytest.approx(2 * np.sqrt(0.04 - r * r) + r * (np.radians(260) - touching))
@@ -146,7 +151,7 @@ def test_a_path_along_a_line_is_as_long_as_the_muscle_and_lengthens_as_the_line_
     assert stretch.length(m.skeleton, whole, bent) - rest == pytest.approx(stretch.length(m.skeleton, line, bent) - own)
 
 
-def test_the_stretch_check_poses_each_frame_once_for_all_its_paths_and_measures_what_a_path_alone_does(monkeypatch):
+def test_the_stretch_check_measures_of_all_paths_what_a_path_alone_does_and_of_some_the_same():
     sk = chain_skeleton()
     paths = {
         f"m{i}": [
@@ -157,12 +162,13 @@ def test_the_stretch_check_poses_each_frame_once_for_all_its_paths_and_measures_
     }
     frames = np.stack([bend(sk, degrees) for degrees in (-40, 0, 25, 70)])
     rest = [stretch.length(sk, p) for p in paths.values()]
-    posed, world_matrices = [], pose.world_matrices
-    monkeypatch.setattr(pose, "world_matrices", lambda sk, q: posed.append(np.shape(q)) or world_matrices(sk, q))
     got = lengths.measured(sk, paths, frames)
-    assert posed.count(frames.shape) == 1
     alone = [[stretch.length(sk, p, q) / r for p, r in zip(paths.values(), rest)] for q in frames]
     assert np.array_equal(got, alone)
+    rows, of = np.array([3, 0, 2, 0, 3]), np.array([5, 39, 0, 5, 5])
+    some = stretch.laid(sk, paths).lengths_of(frames, rows, of)
+    assert np.array_equal(some / np.array(rest)[of], got[rows, of])
+    assert len(stretch.laid(sk, paths).lengths_of(frames, rows[:0], of[:0])) == 0
 
 
 def test_the_metadata_lists_the_paths_as_the_pipeline_measures_them():

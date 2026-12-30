@@ -216,6 +216,46 @@ fn numbers(shape: &[usize; 3]) -> usize {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn signed(squares: Given<f32>, solid: Given<bool>, reach: f64, depth: f64, mut out: Filled<f64>) {
+    for (out, (square, solid)) in out.iter_mut().zip(squares.iter().zip(solid.iter())) {
+        let away = lower(f64::from(*square).sqrt(), if *solid { depth } else { reach }) - 0.5;
+        *out = if *solid { -away } else { away };
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn among(numbers: Given<u16>, table: Given<bool>, mut out: Filled<bool>) {
+    let mut held = vec![false; usize::from(u16::MAX) + 1];
+    held.iter_mut().zip(table.iter()).for_each(|(held, of)| *held = *of);
+    let held: &[bool; 1 << 16] = held.first_chunk().expect("a place for every number");
+    out.iter_mut().zip(numbers.iter()).for_each(|(out, number)| *out = held[usize::from(*number)]);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uphill(field: Given<f64>, shape: &[usize; 3], h: f64, floor: f64, mut out: Filled<f64>) {
+    let [deep, wide, tall] = *shape;
+    let all = field.len();
+    let (first, rest) = out.split_at_mut(all);
+    let (second, third) = rest.split_at_mut(all);
+    let step = |at: usize, count: usize, stride: usize, cell: usize| {
+        let (low, high) = (at.saturating_sub(1), (at + 1).min(count - 1));
+        let apart = if high - low == 2 { 2.0 * h } else { h };
+        (field[cell + (high - at) * stride] - field[cell - (at - low) * stride]) / apart
+    };
+    let mut cell = 0;
+    for x in 0..deep {
+        for y in 0..wide {
+            for z in 0..tall {
+                let way = [step(x, deep, wide * tall, cell), step(y, wide, tall, cell), step(z, tall, 1, cell)];
+                let long = higher((way[0] * way[0] + way[1] * way[1] + way[2] * way[2]).sqrt(), floor);
+                (first[cell], second[cell], third[cell]) = (way[0] / long, way[1] / long, way[2] / long);
+                cell += 1;
+            }
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn nearest_in_planes(solid: Given<bool>, shape: &[usize; 3], from: usize, mut out: Filled<f64>) {
     let ([deep, wide, tall], scale) = (*shape, numbers(shape) as f64);
     let ahead = (1..tall + 1).map(|k| scale * (k * k) as f64).collect();
@@ -251,6 +291,39 @@ fn cells(corners: [f64; 3], many: usize) -> Range<usize> {
     let [a, b, c] = corners;
     let (least, most) = (lower(a, lower(b, c)).ceil(), higher(a, higher(b, c)).floor() + 1.0);
     least as usize..many.min(most as usize)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn crossed(
+    field: Given<f32>,
+    shape: &[usize; 3],
+    level: f64,
+    out: Shared<bool>,
+    from: usize,
+    to: usize,
+) {
+    let [_, wide, tall] = *shape;
+    if wide < 2 || tall < 2 {
+        return;
+    }
+    let side = |value: f32| if f64::from(value) > level { 1u8 } else { 2 };
+    let pairs = |x: usize, into: &mut [u8]| {
+        let lines = field[x * wide * tall..][..wide * tall].chunks_exact(tall);
+        for ((here, beside), into) in lines.clone().zip(lines.skip(1)).zip(into.chunks_exact_mut(tall)) {
+            into.iter_mut().zip(here.iter().zip(beside)).for_each(|(into, (a, b))| *into = side(*a) | side(*b));
+        }
+    };
+    let (mut under, mut over, mut both) = (vec![0; (wide - 1) * tall], vec![0; (wide - 1) * tall], vec![0; tall]);
+    pairs(from, &mut under);
+    for x in from..to {
+        pairs(x + 1, &mut over);
+        for (y, (under, over)) in under.chunks_exact(tall).zip(over.chunks_exact(tall)).enumerate() {
+            both.iter_mut().zip(under.iter().zip(over)).for_each(|(both, (a, b))| *both = a | b);
+            let out = own(out, ((x + 1) * wide + y + 1) * tall + 1, tall - 1);
+            out.iter_mut().zip(both.iter().zip(&both[1..])).for_each(|(out, (a, b))| *out = a | b == 3);
+        }
+        std::mem::swap(&mut under, &mut over);
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -372,9 +445,18 @@ fn weighed<'a>(sum: &mut [f64], share: &[f64], row: impl Fn(usize) -> &'a [f64])
     for (sum, own) in sum.iter_mut().zip(row(radius)) {
         *sum = own * share[radius];
     }
-    for (r, share) in share[..radius].iter().enumerate() {
-        for (sum, (a, b)) in sum.iter_mut().zip(row(r).iter().zip(row(2 * radius - r))) {
-            *sum = if r < apart { *sum + (a + b) * share } else { added_as_scipy_rounds(*sum, a + b, *share) };
+    let added = |sum: f64, pair: f64, r: usize| {
+        if r < apart { sum + pair * share[r] } else { added_as_scipy_rounds(sum, pair, share[r]) }
+    };
+    let pairs = |r: usize| row(r).iter().zip(row(2 * radius - r));
+    for r in (0..radius / 2 * 2).step_by(2) {
+        for (sum, ((a, b), (c, d))) in sum.iter_mut().zip(pairs(r).zip(pairs(r + 1))) {
+            *sum = added(added(*sum, a + b, r), c + d, r + 1);
+        }
+    }
+    if radius % 2 == 1 {
+        for (sum, (a, b)) in sum.iter_mut().zip(pairs(radius - 1)) {
+            *sum = added(*sum, a + b, radius - 1);
         }
     }
 }
@@ -393,7 +475,13 @@ fn smoothed<T: Real>(
         let (mut line, mut sum) = (vec![0.0; place.len()], vec![0.0; length]);
         for from in slabs.flat_map(|n| (0..many).map(move |k| n * steps[0] + k * steps[2])) {
             let row = own(field, from, length);
-            line.iter_mut().zip(place).for_each(|(line, at)| *line = row[*at].into());
+            let radius = share.len() / 2;
+            let (before, rest) = line.split_at_mut(radius);
+            let (middle, after) = rest.split_at_mut(length);
+            middle.iter_mut().zip(&*row).for_each(|(line, own)| *line = (*own).into());
+            for (ends, places) in [(before, &place[..radius]), (after, &place[radius + length..])] {
+                ends.iter_mut().zip(places).for_each(|(line, at)| *line = row[*at].into());
+            }
             weighed(&mut sum, share, |r| &line[r..][..length]);
             own(out, from, length).iter_mut().zip(&sum).for_each(|(out, sum)| *out = T::rounded(*sum));
         }
@@ -437,6 +525,218 @@ pub extern "C" fn smoothed_reals(
     to: usize,
 ) {
     smoothed(field, steps, &place, &share, out, many, from..to);
+}
+
+fn as_bytes(words: &mut [u64]) -> &mut [u8] {
+    unsafe { std::slice::from_raw_parts_mut(words.as_mut_ptr().cast(), 8 * words.len()) }
+}
+
+struct Bits {
+    shape: [usize; 3],
+    stride: usize,
+    of: Vec<u64>,
+}
+
+impl Bits {
+    fn filled(shape: [usize; 3], word: u64) -> Self {
+        let stride = shape[2].div_ceil(64) + 1;
+        Self { shape, stride, of: vec![word; shape[0] * shape[1] * stride + 1] }
+    }
+
+    fn of(solid: &[bool], shape: [usize; 3]) -> Self {
+        let mut bits = Self::filled(shape, 0);
+        let lines = bits.of.chunks_exact_mut(bits.stride);
+        for (line, solid) in lines.zip(solid.chunks_exact(shape[2].max(1))) {
+            let (eights, rest) = solid.as_chunks::<8>();
+            let bytes = as_bytes(&mut line[1..]);
+            for (byte, eight) in bytes.iter_mut().zip(eights) {
+                let ones = u64::from_le(unsafe { eight.as_ptr().cast::<u64>().read_unaligned() });
+                *byte = (ones.wrapping_mul(0x0102040810204080) >> 56) as u8;
+            }
+            for (k, cell) in rest.iter().enumerate() {
+                bytes[eights.len()] |= u8::from(*cell) << k;
+            }
+        }
+        bits
+    }
+
+    fn unpack(&mut self, out: &mut [bool]) {
+        let lines = self.of.chunks_exact_mut(self.stride);
+        for (line, out) in lines.zip(out.chunks_exact_mut(self.shape[2].max(1))) {
+            let (eights, rest) = out.as_chunks_mut::<8>();
+            let bytes = as_bytes(&mut line[1..]);
+            for (eight, byte) in eights.iter_mut().zip(bytes.iter()) {
+                let kept = u64::from(*byte).wrapping_mul(0x0101010101010101) & 0x8040201008040201;
+                let ones = (kept.wrapping_add(0x7f7f7f7f7f7f7f7f) >> 7) & 0x0101010101010101;
+                unsafe { eight.as_mut_ptr().cast::<u64>().write_unaligned(ones.to_le()) }
+            }
+            for (k, cell) in rest.iter_mut().enumerate() {
+                *cell = (bytes[eights.len()] >> k) & 1 != 0;
+            }
+        }
+    }
+
+    fn line(&self, x: i64, y: i64) -> Option<usize> {
+        let [deep, wide, _] = self.shape;
+        let inside = (0..deep as i64).contains(&x) && (0..wide as i64).contains(&y);
+        inside.then(|| (x as usize * wide + y as usize) * self.stride)
+    }
+
+    fn end(&self) -> u64 {
+        u64::MAX >> (self.shape[2].wrapping_neg() % 64)
+    }
+}
+
+#[inline(always)]
+fn shifted(from: &[u64], by: i64, into: &mut [u64], met: impl Fn(u64, u64) -> u64) {
+    let (words, bits) = (into.len(), by.unsigned_abs() as u32);
+    let here = &from[1..1 + words];
+    if by >= 0 {
+        for ((into, here), before) in into.iter_mut().zip(here).zip(&from[..words]) {
+            *into = met(*into, (here << bits) | ((before >> 1) >> (63 - bits)));
+        }
+    } else {
+        for ((into, here), after) in into.iter_mut().zip(here).zip(&from[2..2 + words]) {
+            *into = met(*into, (here >> bits) | ((after << 1) << (63 - bits)));
+        }
+    }
+}
+
+type Columns = [(Vec<i64>, Vec<[i64; 2]>)];
+
+fn combined<const ALL: bool>(bits: &Bits, columns: &Columns) -> Bits {
+    let [deep, wide, _] = bits.shape;
+    let none = if ALL { u64::MAX } else { 0 };
+    let met = |a: u64, b: u64| if ALL { a & b } else { a | b };
+    let (mut out, stride) = (Bits::filled(bits.shape, none), bits.stride);
+    let (inner, plane) = (bits.of.len() - 2, wide * stride);
+    for (along, across) in columns {
+        let mut thick = vec![none; inner + 2];
+        for by in along {
+            shifted(&bits.of, *by, &mut thick[1..=inner], met);
+        }
+        for [dx, dy] in across {
+            let (first, last) = ((*dy).max(0) as usize, (wide as i64 + dy.min(&0)).max(0) as usize);
+            for x in 0..deep {
+                let into = &mut out.of[x * plane..][..plane];
+                let from = x as i64 - dx;
+                if !(0..deep as i64).contains(&from) || first >= last {
+                    if ALL {
+                        into.fill(0);
+                    }
+                    continue;
+                }
+                let start = from as usize * plane + (first as i64 - dy) as usize * stride;
+                let (below, rest) = into.split_at_mut(first * stride);
+                let (middle, above) = rest.split_at_mut((last - first) * stride);
+                middle.iter_mut().zip(&thick[start..]).for_each(|(into, value)| *into = met(*into, *value));
+                if ALL {
+                    below.fill(0);
+                    above.fill(0);
+                }
+            }
+        }
+    }
+    let end = bits.end();
+    for line in out.of.chunks_exact_mut(stride) {
+        line[0] = 0;
+        line[stride - 1] &= end;
+    }
+    out.of[inner + 1] = 0;
+    out
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn morphed(
+    solid: Given<bool>,
+    shape: &[usize; 3],
+    steps: Given<[i64; 3]>,
+    eroding: Given<bool>,
+    mut out: Filled<bool>,
+) {
+    let mut steps: Vec<[i64; 3]> = steps.to_vec();
+    steps.sort_unstable();
+    let mut columns: Vec<(Vec<i64>, Vec<[i64; 2]>)> = Vec::new();
+    for column in steps.chunk_by(|a, b| a[..2] == b[..2]) {
+        let along: Vec<i64> = column.iter().map(|step| step[2]).collect();
+        let at = [column[0][0], column[0][1]];
+        match columns.iter_mut().find(|(own, _)| *own == along) {
+            Some((_, across)) => across.push(at),
+            None => columns.push((along, vec![at])),
+        }
+    }
+    if out.is_empty() {
+        return;
+    }
+    let mut bits = Bits::of(&solid, *shape);
+    for all in eroding.iter() {
+        bits = if *all { combined::<true>(&bits, &columns) } else { combined::<false>(&bits, &columns) };
+    }
+    bits.unpack(&mut out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn around(
+    solid: Given<bool>,
+    shape: &[usize; 3],
+    steps: Given<[i64; 3]>,
+    mut out: Filled<[i64; 3]>,
+) -> usize {
+    let [deep, wide, tall] = *shape;
+    if solid.is_empty() {
+        return 0;
+    }
+    let bits = Bits::of(&solid, *shape);
+    let (stride, end) = (bits.stride, bits.end());
+    let held: Vec<bool> = bits.of.chunks_exact(stride).map(|line| line.iter().any(|word| *word != 0)).collect();
+    let mut columns: Vec<[i64; 2]> = steps.iter().map(|step| [step[0], step[1]]).collect();
+    columns.sort_unstable();
+    columns.dedup();
+    let mut reachable = vec![false; held.len()];
+    for (n, _) in held.iter().enumerate().filter(|(_, held)| **held) {
+        for [dx, dy] in &columns {
+            if let Some(at) = bits.line((n / wide) as i64 - dx, (n % wide) as i64 - dy) {
+                reachable[at / stride] = true;
+            }
+        }
+    }
+    let (mut left, mut reached) = (vec![0u64; stride - 1], vec![0u64; stride - 1]);
+    let (mut near, mut found) = (Vec::new(), 0);
+    for x in 0..deep {
+        for y in 0..wide {
+            if !reachable[x * wide + y] {
+                continue;
+            }
+            near.clear();
+            for step in steps.iter() {
+                if let Some(at) = bits.line(x as i64 + step[0], y as i64 + step[1]) {
+                    if held[at / stride] {
+                        near.push((*step, at));
+                    }
+                }
+            }
+            let own = (x * wide + y) * stride;
+            left.iter_mut().zip(&bits.of[own + 1..]).for_each(|(left, solid)| *left = !solid);
+            left[stride - 2] &= end;
+            for ([dx, dy, dz], at) in &near {
+                let square = dx * dx + dy * dy + dz * dz;
+                reached.fill(u64::MAX);
+                shifted(&bits.of[*at..at + stride + 1], -dz, &mut reached, |a, b| a & b);
+                for (w, value) in reached.iter().enumerate() {
+                    let mut new = value & left[w];
+                    left[w] &= !new;
+                    while new != 0 {
+                        let z = 64 * w + new.trailing_zeros() as usize;
+                        let from = ((x as i64 + dx) * wide as i64 + y as i64 + dy) * tall as i64 + z as i64 + dz;
+                        out[found] = [((x * wide + y) * tall + z) as i64, from, square];
+                        found += 1;
+                        new &= new - 1;
+                    }
+                }
+            }
+        }
+    }
+    found
 }
 
 struct Run {

@@ -1,6 +1,6 @@
 # 66. Compiled parts are plain Rust, without packages
 
-Accepted 2026-12-30
+Accepted 2026-12-30. Superseded by [ADR 67](67-numerical-work-is-rust.md).
 
 The longest steps of the pipeline need compiled code. It was C until now.
 

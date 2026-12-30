@@ -13,11 +13,11 @@ import tomllib
 from importlib.machinery import PathFinder
 from pathlib import Path
 
-from . import cost
+from . import cost, rust
 
 PACKAGE = Path(__file__).resolve().parent
 ROOT = PACKAGE.parent
-FORMAT = 2
+FORMAT = 3
 WHOLE, LEVEL, TOP = "*", "=", "<module>"
 QUIET = {"cache", "cached_property", "contextmanager", "dataclass", "lru_cache", "once"}
 ONLY_COUNT = {f"{PACKAGE.name}/{name}.py" for name in ("cost", "timing")}
@@ -35,8 +35,9 @@ _stat = os.stat
 _follows = {}
 _imports = {}
 _parsed = {}
-KNOWN = Path(".cache") / "pieces.json"
-_known, _found = None, {}
+KNOWN = Path(".cache") / "pieces"
+VERSIONS = 8
+_known = {}
 _knowing = threading.Lock()
 _hashed = {}
 _numbers = itertools.count()
@@ -194,42 +195,36 @@ def piece_of(qualname, known, classes):
 _SPLITTER = _hash(Path(__file__).read_bytes(), sys.version)
 
 
-def _left():
-    try:
-        return json.loads((ROOT / KNOWN).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-
-
 def _split(file, source):
-    global _known
-    made_from = _hash(_SPLITTER, source)
+    of_file = file.removesuffix(".py").replace("/", "-")
+    made = ROOT / KNOWN / f"{of_file}-{_hash(_SPLITTER, file, source)}.json"
     with _knowing:
-        if _known is None:
-            _known = _left()
-        if _known.get(file, [None])[0] != made_from:
-            with cost.spending():
-                found, classes, mentions = pieces(source, file)
-            _known[file] = _found[file] = [made_from, found, sorted(classes), mentions]
-        _, found, classes, mentions = _known[file]
+        if made not in _known:
+            try:
+                _known[made] = json.loads(made.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                with cost.spending():
+                    found, classes, mentions = pieces(source, file)
+                    _known[made] = found, sorted(classes), mentions
+                    _hand_on(made, of_file)
+        found, classes, mentions = _known[made]
     return found, set(classes), mentions
 
 
-def _hand_on():
-    path = ROOT / KNOWN
-    with _knowing:
-        if _found:
-            tmp = path.with_name(f".tmp.{os.getpid()}.{path.name}")
-            try:
-                try:
-                    path.parent.mkdir(exist_ok=True)
-                    tmp.write_text(json.dumps(_left() | _found), encoding="utf-8")
-                    os.replace(tmp, path)
-                    _found.clear()
-                finally:
-                    tmp.unlink(missing_ok=True)
-            except OSError:
-                pass
+def _hand_on(made, of_file):
+    tmp = made.with_name(f".tmp.{os.getpid()}.{made.name}")
+    try:
+        try:
+            made.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(_known[made]), encoding="utf-8")
+            os.replace(tmp, made)
+            versions = sorted(made.parent.glob(f"{of_file}-{'?' * 16}.json"), key=os.path.getmtime)
+            for old in versions[:-VERSIONS]:
+                old.unlink(missing_ok=True)
+        finally:
+            tmp.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def _pieces(file):
@@ -634,7 +629,6 @@ class recording:
                 if seen := _at_import(file):
                     names["files"] = seen["files"] | names["files"]
                     names["folders"] = [*names["folders"], *seen["folders"]]
-            _hand_on()
             files = set(names["files"]) - set(leave)
             for file in sorted(files - set(names["wrote"])):
                 if _sign(ROOT / file) != names["files"][file]:
@@ -643,6 +637,7 @@ class recording:
                 "format": FORMAT,
                 "python": sys.version,
                 "lock": lock(),
+                "rust": rust.version(),
                 "code": dict(sorted(code.items())),
                 "files": {f: content(f) for f in sorted(files)},
                 "folders": {f: listing(f) for f in sorted(set(names["folders"]) - set(leave))},
@@ -770,6 +765,7 @@ def _now(files, folders, paths, code):
             "format": FORMAT,
             "python": sys.version,
             "lock": lock(),
+            "rust": rust.version(),
             "code": {file: _pieces(file)[0] for file in code if (ROOT / file).is_file()},
             "files": {f: content(f) for f in files},
             "folders": {f: listing(f) for f in folders},
@@ -789,7 +785,7 @@ def changed(record, now=None):
         now = _now(record["files"], record["folders"], record["paths"], record["code"])
     if record.get("format") != now["format"]:
         return ["format"]
-    out = [name for name in ("python", "lock") if record[name] != now[name]]
+    out = [name for name in ("python", "lock", "rust") if record[name] != now[name]]
     for file, found in record["code"].items():
         moved = [piece for piece, was in found.items() if now["code"].get(file, {}).get(piece) != was]
         out += [f"code {file} {piece.rstrip('=') or TOP}" for piece in moved]

@@ -262,10 +262,7 @@ def test_a_muscle_that_turns_over_is_asked_for_each_way_on_its_side_of_the_angle
 
 
 def wound(u, v, way, radius=0.02, drum=False, rest=0.0):
-    one = pulls.Pulls.__new__(pulls.Pulls)
-    one.drum, one.radius = np.array([drum]), np.array([radius])
-    past = one._wound(*(np.array([x], float) for x in (u, v, way, rest)))
-    return [np.asarray(x)[0] for x in past]
+    return pulls.wound(*(np.array(x, float) for x in (u, v, way)), rest, radius, drum)
 
 
 def at(degrees, distance=0.2):

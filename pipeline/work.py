@@ -3,10 +3,10 @@ from collections import namedtuple
 from functools import cached_property
 
 import numpy as np
-from scipy.ndimage import gaussian_filter1d
 
-from . import anchors, balance, bodies, masses, placing, pose, props, tables
+from . import anchors, balance, bodies, masses, placing, pose, props, tables, voxel
 from .fibres import Fibres, paces
+from .native import compiled
 from .paths import RIG
 from .pulls import MIRROR, SIDES, Pulls, moved, unit
 from .tissue import Tissue, twist
@@ -19,6 +19,7 @@ FALLS = 0.08
 ENDLESS = 1e6
 HUNG = 0.1
 SMALL = 0.01
+EQUALLY_LOW = 1e-6
 WAYS = {n: np.array([p for p in np.ndindex(n + 1, n + 1, n + 1) if {0, n} & {*p}], float) - n / 2 for n in (2, 4)}
 WAYS = {n: ways / np.linalg.norm(ways, axis=1)[:, None] for n, ways in WAYS.items()}
 FINGERS = ("thumb", "index", "middle", "ring", "little")
@@ -33,9 +34,14 @@ Support = namedtuple("Support", "by side column cost most")
 Solution = namedtuple("Solution", "work residual forces held")
 
 
+def cross(a, b):
+    (x, y, z), (u, v, w) = a.tolist(), b.tolist()
+    return np.array([y * w - z * v, z * u - x * w, x * v - y * u])
+
+
 def across(normal):
-    one = unit(np.cross(normal, [1.0, 0, 0] if abs(normal[0]) < 0.9 else [0, 1.0, 0]))
-    return one, np.cross(normal, one)
+    one = unit(cross(normal, np.array([1.0, 0, 0] if abs(normal[0]) < 0.9 else [0, 1.0, 0])))
+    return one, cross(normal, one)
 
 
 def cone(normal, mu):
@@ -94,6 +100,11 @@ class Figure:
         blade = bodies.his(sk, "scapula_r")
         self.ribs = [bodies.place(sk, "scapula_r", np.array(place) - blade)[0] for place in table["ribs"]]
         self.on = {i: body.below[t.joint][self.mass_joint] for i, t in enumerate(self.turns) if t.kind != "fingers"}
+        self.under = np.array([body.below[t.joint] for t in self.turns])
+        self.loose = np.array([t.kind not in ("slide", "fingers") and t.part != "body" for t in self.turns])
+        self.slides = np.array([t.kind == "slide" for t in self.turns])[:, None]
+        self.fingered = np.array([t.kind == "fingers" for t in self.turns])
+        self.grips_of = np.array([1 + SIDES.index(t.side) for t in self.turns if t.kind == "fingers"])
 
     def by_muscle(self, work):
         body = self.body
@@ -135,9 +146,9 @@ class Figure:
         out = []
         if not any(a.name.startswith(("crown", "forehead")) and on == props.FLOOR for a, _, on in held):
             if (near & head).any():
-                k = np.flatnonzero(head)[np.argmin(P[head, 1])]
-                cost = self.table["costs"]["straight"]
-                out.append(Touch(int(self.skin_joint[k]), P[k], UP, cost, most=self.table["head"] / LOAD))
+                low = P[head & (height < height[head].min() + EQUALLY_LOW)].mean(axis=0)
+                cost, most = self.table["costs"]["straight"], self.table["head"] / LOAD
+                out.append(Touch(self.body.index["head"], low, UP, cost, most=most))
             near = near & ~head
         return out + self._patches(P, near, height, UP)
 
@@ -211,15 +222,12 @@ class Figure:
             return out
         joint, grip, load = (np.array(own) for own in zip(*((t.joint, t.grip, t.load) for t in touches)))
         point, direction = np.array([t.point for t in touches]), np.array([t.direction for t in touches])
-        for i, turn in enumerate(self.turns):
-            if turn.kind == "fingers":
-                on = grip == 1 + SIDES.index(turn.side)
-            else:
-                on = self.body.below[turn.joint][joint]
-            along = direction @ U[i]
-            force = along if turn.kind == "slide" else np.cross(point - C[i], direction) @ U[i]
-            moment = 0.0 if turn.kind in ("slide", "fingers") else along
-            out[i] = on * np.where(grip == -1, moment, LOAD * force)
+        on = self.under[:, joint]
+        on[self.fingered] = grip == self.grips_of[:, None]
+        along = (direction * U[:, None]).sum(-1)
+        force = np.where(self.slides, along, (np.cross(point - C[:, None], direction) * U[:, None]).sum(-1))
+        moment = np.where(self.slides | self.fingered[:, None], 0.0, along)
+        out[: len(self.turns)] = on * np.where(grip == -1, moment, LOAD * force)
         turned = (grip == -1)[:, None]
         for k, middle in enumerate(middles):
             force = np.where(turned, 0.0, LOAD * direction)
@@ -240,7 +248,7 @@ class Figure:
             def push(by, p, g, cost=costs["bone"], most=ENDLESS, side=s):
                 column = np.zeros(len(self.turns))
                 for i in self.blade[side]:
-                    along = g if self.turns[i].kind == "slide" else np.cross(p - C[i], g)
+                    along = g if self.turns[i].kind == "slide" else cross(p - C[i], g)
                     column[i] = along @ U[i] * LOAD
                 out.append(Support(by, side, column, cost, most))
 
@@ -279,10 +287,12 @@ def skin(model):
         [layer.joints[np.arange(len(layer.V)), layer.weights.argmax(1)] for layer in model.layers.values()]
     )
     main, joints, offsets = bone[main], [], []
-    for j in np.unique(main):
+    order = np.argsort(main, kind="stable")
+    of_joint, starts = np.unique(main[order], return_index=True)
+    for j, held in zip(of_joint, np.split(order, starts[1:])):
         if not (finger := sk.names[j].startswith(FINGERS)) and not sk.names[j].startswith(tuple(BONES)):
             continue
-        own = V[main == j] - sk.positions[j]
+        own = V[held] - sk.positions[j]
         own = own[sorted({int(np.argmax(own @ way)) for way in WAYS[2 if finger else 4]})]
         if not sk.names[j].endswith(("_r", "_l")):
             own = np.unique(np.concatenate([own, own * [-1, 1, 1]]).round(6), axis=0)
@@ -292,39 +302,13 @@ def skin(model):
 
 
 def share_load(A, b, w, up, sigma, power, x0=None, iters=60):
-    lam = np.zeros(len(b)) if x0 is None else x0.copy()
-    S2 = sigma**2
-    cubic = np.broadcast_to(power, w.shape) == 3
-
-    def x_of(multipliers):
-        g = np.maximum(A.T @ multipliers, 0) / w
-        x = np.where(cubic, (np.sqrt(SMALL**2 + 4 * g) - SMALL) / 2, g)
-        hit = x >= up
-        x = np.minimum(x, up)
-        slope = 1 / (w * np.where(cubic, 2 * x + SMALL, 1))
-        return x, np.where((g <= 0) | hit, 0, slope)
-
-    def dual(multipliers, x):
-        cost = w * x * x * np.where(cubic, x / 3 + SMALL / 2, 1 / 2)
-        return b @ multipliers - (S2 * multipliers * multipliers).sum() / 2 - ((A.T @ multipliers) * x - cost).sum()
-
-    x, d = x_of(lam)
-    f = dual(lam, x)
-    for _ in range(iters):
-        g = b - A @ x - S2 * lam
-        if np.abs(g / sigma).max() < 1e-4:
-            break
-        step = np.linalg.solve((A * d) @ A.T + np.diag(S2 + 1e-9), g)
-        t = 1.0
-        while True:
-            lam2 = lam + t * step
-            x2, d2 = x_of(lam2)
-            f2 = dual(lam2, x2)
-            if f2 >= f + 1e-4 * t * (g @ step) or t < 1e-6:
-                break
-            t *= 0.5
-        lam, x, d, f = lam2, x2, d2, f2
-    return x, S2 * lam, lam
+    lam = np.zeros(len(b)) if x0 is None else x0.astype(float)
+    x, columns = np.empty(len(w)), np.ascontiguousarray(A.T, float)
+    given = (np.ascontiguousarray(a, float) for a in (b, w, up, sigma))
+    cubic = np.ascontiguousarray(np.broadcast_to(power, w.shape) == 3)
+    if not compiled("shares", "shared")(columns, *given, cubic, SMALL, iters, x, lam):
+        raise np.linalg.LinAlgError("the loads do not settle how to share them")
+    return x, sigma**2 * lam, lam
 
 
 class Moment:
@@ -365,10 +349,9 @@ class Moment:
         for k, load in enumerate(self.loads):
             asked[len(turns) + 6 * k :][:3] = hung[k] + load.force
         sigma = np.append(figure.sigma, np.full(6 * len(hung), HUNG))
-        for i, on in figure.on.items():
-            U, C = self.U[i], self.C[i]
-            along = F[on] if turns[i].kind == "slide" else np.cross(self.points[on] - C, F[on])
-            asked[i] = -(along @ U).sum()
+        turning = np.cross(self.points - self.C[:, None], F)
+        along = (np.where(figure.slides[:, None], F, turning) * self.U[:, None]).sum(-1)
+        asked[: len(turns)] = -(figure.under[:, figure.mass_joint] * along).sum(1) * ~figure.fingered
         pushed = [*self.touches, *self.supports]
         w = np.concatenate([figure.volumes, [p.cost for p in pushed]])
         up = np.concatenate([np.full(lines, ENDLESS), [p.most for p in pushed]])
@@ -381,11 +364,8 @@ class Moment:
         for k, t in enumerate(self.touches):
             pushes[k] = 0 if t.grip == -1 else t.direction * LOAD * x[lines + k]
         at, loose = np.array([t.joint for t in self.touches], int), np.zeros(len(asked))
-        for i, turn in enumerate(turns):
-            if turn.kind not in ("slide", "fingers") and turn.part != "body":
-                below = figure.body.below[turn.joint]
-                carried = F[below[figure.mass_joint]].sum(0) + pushes[below[at]].sum(0)
-                loose[i] = figure.table["slack"] * np.linalg.norm(carried) + 1e-6
+        carried = figure.under[:, figure.mass_joint] @ F + figure.under[:, at] @ pushes
+        loose[: len(turns)] = np.where(figure.loose, figure.table["slack"] * np.linalg.norm(carried, axis=1) + 1e-6, 0)
         free = np.flatnonzero(loose)
         either = np.repeat(np.eye(len(asked))[:, free], 2, axis=1) * np.tile([1, -1], len(free))
         Z, up = np.hstack([Z, either]), np.concatenate([up, np.repeat(loose[free], 2)])
@@ -466,8 +446,8 @@ def acceleration(points, loop):
     rate = balance._rate(points, loop)
     sigma = 0.1 * pose.FPS
     if not (loop and len(rate) > 2):
-        return gaussian_filter1d(rate, sigma, axis=0, mode="nearest")
-    once = gaussian_filter1d(rate[:-1], sigma, axis=0, mode="wrap")
+        return voxel.smoothed(rate, sigma, "nearest", axes=(0,))
+    once = voxel.smoothed(rate[:-1], sigma, "wrap", axes=(0,))
     return np.concatenate([once, once[:1]])
 
 

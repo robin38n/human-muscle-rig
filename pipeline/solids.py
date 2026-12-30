@@ -1,7 +1,8 @@
 import numpy as np
 
-from . import meshops, parallel, voxel
+from . import parallel, voxel
 from .lattice import H
+from .tree import Surface
 
 FINE = H / 2
 
@@ -43,13 +44,8 @@ def coords(grid):
 
 def distance(mesh, grid, inside):
     field = voxel.sdf(inside, grid.h, smooth=0)
-    find = meshops.triangle_tree(*mesh).find_nearest
     near = np.argwhere(np.abs(field) < 1.6 * grid.h)
-    value = np.empty(len(near))
-    for i, p in enumerate(grid.world(near)):
-        q, n, _, d = find(p)
-        outside = (p[0] - q[0]) * n[0] + (p[1] - q[1]) * n[1] + (p[2] - q[2]) * n[2] > 0
-        value[i] = d if outside else -d
-    known = np.abs(value) < 2.5 * grid.h
-    field[tuple(near[known].T)] = value[known]
+    _, _, off, height = Surface(*mesh).nearest(grid.world(near))
+    known = off < 2.5 * grid.h
+    field[tuple(near[known].T)] = np.where(height > 0, off, -off)[known]
     return field

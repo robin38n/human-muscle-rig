@@ -1,0 +1,83 @@
+import numpy as np
+
+from . import native, parallel
+
+AT_ONCE = 2000
+
+
+def _in_space(points):
+    points = np.asarray(points, np.float64)
+    out = np.zeros((len(points), 3))
+    out[:, : points.shape[1]] = points
+    return out
+
+
+class Radial:
+    def __init__(self, centres, values, thin=False, smoothing=0.0):
+        centres, values = np.asarray(centres, np.float64), np.ascontiguousarray(values, np.float64)
+        self.axes, self.thin, self.one = centres.shape[1], thin, values.ndim == 1
+        self.centres, low, high = _in_space(centres), centres.min(axis=0), centres.max(axis=0)
+        self.shift, self.scale = np.zeros(3), np.ones(3)
+        self.shift[: self.axes] = (high + low) / 2
+        self.scale[: self.axes] = np.where(high > low, (high - low) / 2, 1.0)
+        values = values.reshape(len(centres), -1)
+        self.weights = np.empty((values.shape[1], len(centres) + self.axes + 1))
+        fit = native.compiled("radial", "fitted")
+        if not fit(self.centres, self.axes, values, self.shift, self.scale, smoothing, thin, self.weights):
+            raise np.linalg.LinAlgError("the centres do not settle a radial basis function")
+
+    def __call__(self, points):
+        points = _in_space(points)
+        out = np.empty((len(points), len(self.weights)))
+        evaluate = native.compiled("radial", "evaluated")
+
+        def some(part):
+            given = self.centres, self.axes, self.weights, self.shift, self.scale, self.thin
+            evaluate(*given, points[part], out[part])
+
+        parallel.tmap(some, parallel.runs(len(points), AT_ONCE))
+        return out[:, 0] if self.one else out
+
+
+def sparse_solved(rows, columns, values, right):
+    right = np.ascontiguousarray(right, np.float64)
+    out = np.empty_like(right)
+    if not out.size:
+        return out
+    rows, columns = (np.ascontiguousarray(a, np.int64).ravel() for a in (rows, columns))
+    values = np.ascontiguousarray(values, np.float64).ravel()
+    wide = right[0].size
+    if not native.compiled("envelope", "solved")(rows, columns, values, right, wide, out):
+        raise np.linalg.LinAlgError("the matrix is not positive definite")
+    return out
+
+
+def principal_ways(points):
+    points = np.asarray(points, np.float64)
+    ways = np.empty((3, 3))
+    native.compiled("fits", "principal")(np.ascontiguousarray((points - points.mean(axis=0)).T), ways)
+    return ways
+
+
+def least_squares(matrix, right):
+    matrix = np.asarray(matrix, np.float64)
+    out = np.empty(matrix.shape[1])
+    cut = np.finfo(float).eps * max(matrix.shape)
+    columns, right = np.ascontiguousarray(matrix.T), np.ascontiguousarray(right, np.float64)
+    native.compiled("fits", "least")(columns, right, cut, out)
+    return out
+
+
+def turn_between(from_by_to):
+    out = np.empty((3, 3))
+    native.compiled("fits", "turned")(np.ascontiguousarray(from_by_to, np.float64), out)
+    return out
+
+
+def hull_planes(points):
+    points = np.ascontiguousarray(points, np.float64)
+    out = np.empty((2 * len(points), 4))
+    count = native.compiled("hull", "planes")(points, out) if len(points) > 3 else 0
+    if not count:
+        raise ValueError("the points do not span a volume")
+    return out[:count].copy()
