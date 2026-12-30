@@ -140,7 +140,9 @@ def ready():
         render([corner], Path(folder) / "ready.png", 0, 0, (0, 0, 0), 1.0, (16, 16))
 
 
-def render(layers, path, azimuth, elevation, center, height, resolution, samples=12, background=(0.949, 0.949, 0.957)):
+def render(
+    layers, path, azimuth, elevation, center, height, resolution, samples=None, background=(0.949, 0.949, 0.957)
+):
     scene = _empty_scene()
     for i, layer in enumerate(layers):
         if not len(layer["F"]):
@@ -188,7 +190,9 @@ def render(layers, path, azimuth, elevation, center, height, resolution, samples
     scene.collection.objects.link(cam)
     scene.camera = cam
     cam.data.type = "ORTHO"
-    scene.cycles.samples = samples
+    veiled = any(layer.get("alpha", 1.0) < 1.0 for layer in layers)
+    enough, scene.cycles.denoising_prefilter = (12, "ACCURATE") if veiled else (16, "NONE")
+    scene.cycles.samples = samples or enough
     scene.cycles.use_denoising = True
     card = _on_card()
     scene.cycles.device = "GPU" if card else "CPU"
