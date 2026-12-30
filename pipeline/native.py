@@ -129,27 +129,16 @@ def compiled(name, function, *takes):
 
 
 @trace.once
-def _fields(name, kind, home):
-    text = sources(name, home)[f"{name}.rs"]
-    fields = dict(re.findall(r"pub (\w+): (.+),", re.search(rf"pub struct {kind}<'a> {{\n(.*?)\n}}", text, re.S)[1]))
-    laid = [(field, Handed if _rows(rust) else _numbers(rust)) for field, rust in fields.items()]
-    return fields, type(kind, (ctypes.Structure,), {"_fields_": laid})
+def projector():
+    terms = np.array([[1e16, 1.0, -1e16]])
+    if np.einsum("ni,ni->n", terms, np.ones_like(terms))[0] != 1.0:
+        return None
+    return compiled("projection", "onto", REALS, REALS, REALS, REALS, WHOLES, WHOLE, WHOLE, REAL, REALS)
 
 
-def struct(name, kind, home=HERE, **given):
-    fields, made = _fields(name, kind, home)
-    if given.keys() != fields.keys():
-        raise TypeError(f"{kind} takes {', '.join(fields)}, not {', '.join(given)}")
-    out = made()
-    out.arrays = {}
-    for field, written in fields.items():
-        if rows := _rows(written):
-            out.arrays[field] = np.ascontiguousarray(given[field], rows[0]).reshape(-1, *rows[1])
-            setattr(out, field, handed(out.arrays[field], rows[1]))
-        else:
-            setattr(out, field, _numbers(written)(*np.ravel(given[field]).tolist()))
-    out._as_parameter_ = ctypes.byref(out)
-    return out
+def cast():
+    axes, met = [REALS] * 3, [WHOLES] * 2
+    return compiled("rays", "cast", *axes, WHOLES, WHOLE, WHOLE, WHOLE, WHOLE, ctypes.c_int, *met)
 
 
 def looks(V, F, directions, step):

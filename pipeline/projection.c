@@ -1,0 +1,62 @@
+#include <math.h>
+#include <stdint.h>
+
+static double dot(const double a[3], const double b[3]) {
+    return a[0] * b[0] + a[2] * b[2] + a[1] * b[1];
+}
+
+static void difference(const double a[3], const double b[3], double out[3]) {
+    for (int k = 0; k < 3; k++) out[k] = a[k] - b[k];
+}
+
+static void project(const double p[3], const double a[3], const double b[3], const double c[3], double q[3]) {
+    double u[3], v[3], w[3];
+    difference(b, a, u);
+    difference(c, a, v);
+    difference(p, a, w);
+    const double uu = dot(u, u), uv = dot(u, v), vv = dot(v, v), wu = dot(w, u), wv = dot(w, v);
+    const double wide = fmax(uu * vv - uv * uv, 1e-300);
+    const double s = (vv * wu - uv * wv) / wide, t = (uu * wv - uv * wu) / wide;
+    if (s >= 0 && t >= 0 && s + t <= 1) {
+        for (int k = 0; k < 3; k++) q[k] = a[k] + s * u[k] + t * v[k];
+        return;
+    }
+    const double *start[] = {a, b, a}, *end[] = {b, c, c};
+    double best = INFINITY;
+    for (int i = 0; i < 3; i++) {
+        double edge[3], side[3];
+        difference(end[i], start[i], edge);
+        difference(p, start[i], w);
+        double h = dot(w, edge) / fmax(dot(edge, edge), 1e-300);
+        h = h < 0 ? 0 : h > 1 ? 1 : h;
+        for (int k = 0; k < 3; k++) side[k] = start[i][k] + h * edge[k];
+        difference(p, side, w);
+        const double d = dot(w, w);
+        if (!i || d < best) {
+            best = d;
+            for (int k = 0; k < 3; k++) q[k] = side[k];
+        }
+    }
+}
+
+void onto(const double *points, const double *triangles, const double *normals, const double *face_normals,
+          const int64_t *which, int64_t count, int64_t around, double aside, double *out) {
+    for (int64_t i = 0; i < count; i++) {
+        double best = INFINITY;
+        const double *p = points + 3 * i;
+        for (int64_t j = 0; j < around; j++) {
+            const int64_t f = which[i * around + j];
+            const double *a = triangles + 9 * f;
+            double q[3], w[3];
+            project(p, a, a + 3, a + 6, q);
+            difference(q, p, w);
+            const double distance = sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+            const double penalty = fmax(0.1 - dot(normals + 3 * i, face_normals + 3 * f), 0);
+            const double d = distance + aside * penalty;
+            if (!j || d < best) {
+                best = d;
+                for (int k = 0; k < 3; k++) out[3 * i + k] = q[k];
+            }
+        }
+    }
+}

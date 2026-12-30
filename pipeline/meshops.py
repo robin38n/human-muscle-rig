@@ -205,14 +205,28 @@ def on_triangles(P, T):
 def onto(P, V, F, N=None, around=28, aside=0.02):
     from scipy.spatial import cKDTree
 
+    from . import native
+
     T, k = V[F], min(around, len(F))
     which = cKDTree(T.mean(1)).query(P, k=k)[1].reshape(-1)
+    if N is not None:
+        n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-300)
+        if (
+            P.dtype == T.dtype == N.dtype == np.float64
+            and P.shape == N.shape == (len(P), 3)
+            and T.shape == (len(F), 3, 3)
+            and which.max(initial=-1) < len(T)
+            and (project := native.projector()) is not None
+        ):
+            out = np.empty(P.shape)
+            data = [np.ascontiguousarray(q) for q in (P, T, N, n)]
+            project(*data, np.ascontiguousarray(which, np.int64), len(P), k, aside, out)
+            return out
     of = np.repeat(np.arange(len(P)), k)
     Q = on_triangles(P[of], T[which])
     d = np.linalg.norm(Q - P[of], axis=1)
     if N is not None:
-        n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
-        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-300)
         d = d + aside * np.maximum(0.1 - np.einsum("ni,ni->n", N[of], n[which]), 0)
     return Q[d.reshape(len(P), k).argmin(1) + k * np.arange(len(P))]
 
