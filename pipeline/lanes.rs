@@ -57,6 +57,13 @@ mod chosen {
         }
 
         #[inline(always)]
+        pub fn ones(self) -> [u32; 4] {
+            let mut ones = [0; 4];
+            unsafe { vst1q_u32(ones.as_mut_ptr(), vshrq_n_u32::<31>(self.0)) }
+            ones
+        }
+
+        #[inline(always)]
         pub fn but(self, other: Self) -> Self {
             unsafe { Self(vbicq_u32(self.0, other.0)) }
         }
@@ -233,14 +240,6 @@ mod chosen {
         }
 
         #[inline(always)]
-        pub fn not_under(self, limit: Self, first: usize) -> Which {
-            unsafe {
-                let over = vget_lane_u64::<0>(vreinterpret_u64_u16(vmovn_u32(vcgeq_f32(self.0, limit.0))));
-                Which { left: over & 0x0001_0001_0001_0001 & (u64::MAX >> (64 - 16 * first)), wide: 16 }
-            }
-        }
-
-        #[inline(always)]
         pub fn floor(self) -> Wholes {
             unsafe { Wholes(vcvtmq_s32_f32(self.0)) }
         }
@@ -387,6 +386,16 @@ mod chosen {
         }
 
         #[inline(always)]
+        pub fn bits([a, b, c, d]: [Self; 4]) -> u64 {
+            unsafe {
+                let each = vreinterpretq_s8_u8(vreinterpretq_u8_u64(vdupq_n_u64(0x8040_2010_0804_0201)));
+                let [a, b, c, d] = [a, b, c, d].map(|k| vreinterpretq_u8_s8(vandq_s8(k.0, each)));
+                let all = vpaddq_u8(vpaddq_u8(a, b), vpaddq_u8(c, d));
+                vgetq_lane_u64::<0>(vreinterpretq_u64_u8(vpaddq_u8(all, all)))
+            }
+        }
+
+        #[inline(always)]
         pub fn or_least(self, own: Self) -> Self {
             unsafe { Self(vbslq_s8(vreinterpretq_u8_s8(self.0), own.0, vdupq_n_s8(i8::MIN))) }
         }
@@ -460,6 +469,11 @@ mod chosen {
         #[inline(always)]
         pub fn or(self, other: Self) -> Self {
             Self(from_fn(|n| self.0[n] | other.0[n]))
+        }
+
+        #[inline(always)]
+        pub fn ones(self) -> [u32; 4] {
+            self.0.map(u32::from)
         }
 
         #[inline(always)]
@@ -634,11 +648,6 @@ mod chosen {
         }
 
         #[inline(always)]
-        pub fn not_under(self, limit: Self, first: usize) -> Which {
-            self.at_least(limit).and(Any::first(first)).which()
-        }
-
-        #[inline(always)]
         pub fn floor(self) -> Wholes {
             Wholes(self.0.map(|x| x.floor() as i32))
         }
@@ -766,6 +775,11 @@ mod chosen {
         #[inline(always)]
         pub fn either(self, own: Self, other: Self) -> Self {
             Self(from_fn(|n| if self.0[n] < 0 { own.0[n] } else { other.0[n] }))
+        }
+
+        #[inline(always)]
+        pub fn bits(four: [Self; 4]) -> u64 {
+            (0..64).fold(0, |bits, n| bits | u64::from(four[n / 16].0[n % 16] < 0) << n)
         }
 
         #[inline(always)]

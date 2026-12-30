@@ -1,10 +1,8 @@
 use crate::handed::{higher, lower};
-use crate::lanes::{Any, Singles};
 use crate::surface::{Posed, SIDE, Shell};
 use crate::view::{ALIKE, Exact, Lines, Look, Met, NONE, Raster, View};
 use std::array::from_fn;
 
-const FOUR: usize = 4;
 const BUCKETS: usize = 256;
 
 pub type Ways = [f64; 2];
@@ -23,7 +21,7 @@ pub struct Eye {
     turn: Vec<u32>,
     nearest: Raster,
     face: Vec<u32>,
-    pub blocks: Vec<Vec<u32>>,
+    met: Vec<Vec<u32>>,
 }
 
 fn wider(a: Lines, b: Lines) -> Lines {
@@ -33,35 +31,42 @@ fn wider(a: Lines, b: Lines) -> Lines {
 impl Eye {
     pub fn new() -> Self {
         let (view, nearest) = (View::new(), Raster::default());
-        Self { view, shown: Vec::new(), turn: Vec::new(), nearest, face: Vec::new(), blocks: Vec::new() }
+        Self { view, shown: Vec::new(), turn: Vec::new(), nearest, face: Vec::new(), met: Vec::new() }
     }
 
     pub fn see(&mut self, posed: &Posed, shell: &Shell, looks: &[[[f64; 3]; 3]], ways: &[Ways]) -> [i64; 2] {
         self.view.take(posed, shell, 0..shell.patches.len() as u32);
         let mut sum = [0; 2];
-        self.blocks.resize_with(looks.len(), Vec::new);
+        self.met.resize_with(looks.len() * ways[0].len(), Vec::new);
         for (n, (look, ways)) in looks.iter().zip(ways).enumerate() {
-            self.blocks[n].clear();
-            self.blocks[n].resize(shell.patches.len(), 0);
             let look = look.map(|[a, b, c]| [a, b, c, 0.0]);
             self.view.project(shell, &look);
-            for way in ways.iter().filter(|way| **way != 0.0) {
+            for (k, way) in ways.iter().enumerate().filter(|(_, way)| **way != 0.0) {
                 self.sort(*way as f32);
                 for n in 0..self.turn.len() {
                     let shown = self.shown[self.turn[n] as usize];
-                    if !self.hidden(&shown) {
-                        self.draw(posed, shell, &shown, &look, *way);
-                    }
+                    self.draw(posed, shell, &shown, &look, *way);
                 }
-                for (_, face) in self.nearest.held.iter().zip(&self.face).filter(|(nearest, _)| **nearest != NONE) {
-                    let (block, behind) = (*face as usize / (2 * SIDE), face & 1);
-                    let patch = shell.owner[block] as usize;
-                    self.blocks[n][patch] |= 1 << (block - shell.patches[patch].faces.start);
-                    sum = [sum[0] + i64::from(behind), sum[1] + 1];
-                }
+                let hit: u32 = self.nearest.held.iter().map(|nearest| u32::from(*nearest != NONE)).sum();
+                let behind: u32 = self.face.iter().map(|face| face & 1).sum();
+                sum = [sum[0] + i64::from(behind), sum[1] + i64::from(hit)];
+                std::mem::swap(&mut self.face, &mut self.met[n * ways.len() + k]);
             }
         }
         sum
+    }
+
+    pub fn blocks(&self, shell: &Shell) -> Vec<Vec<u32>> {
+        let of_look = |met: &[Vec<u32>]| {
+            let mut blocks = vec![0; shell.patches.len()];
+            for face in met.iter().flatten().filter(|face| **face != 0) {
+                let block = *face as usize / (2 * SIDE);
+                let patch = shell.owner[block] as usize;
+                blocks[patch] |= 1 << (block - shell.patches[patch].faces.start);
+            }
+            blocks
+        };
+        self.met.chunks(2).map(of_look).collect()
     }
 
     fn sort(&mut self, way: f32) {
@@ -92,39 +97,15 @@ impl Eye {
         self.face.resize(self.nearest.held.len(), 0);
     }
 
-    #[inline(always)]
-    fn hidden(&self, Shown { near, lines, .. }: &Shown) -> bool {
-        let [i1, j1, i0, j0] = lines.map(i32::from);
-        let (tall, wide, near) = ((i0 + i1) as usize + 1, (j0 + j1) as usize + 1, Singles::all(*near));
-        let (mut row, mut open) = (
-            (-i0 - self.nearest.first[0]) as usize * self.nearest.wide + (-j0 - self.nearest.first[1]) as usize,
-            Any::none(),
-        );
-        let last = Any::first(wide - (wide - 1) / FOUR * FOUR);
-        for _ in 0..tall {
-            let row_of = &self.nearest.held[row..][..wide.next_multiple_of(FOUR)];
-            let (end, before) = row_of.as_chunks::<FOUR>().0.split_last().unwrap();
-            for held in before {
-                open = open.or(Singles::of(held).at_least(near));
-            }
-            open = open.or(Singles::of(end).at_least(near).and(last));
-            row += self.nearest.wide;
-        }
-        !open.any()
-    }
-
     fn draw(&mut self, posed: &Posed, shell: &Shell, shown: &Shown, look: &Look, way: f64) {
         let Self { view, nearest, face: by, .. } = self;
         let mut met = |held: &mut f32, met: Met| {
             let (by, id) = (&mut by[met.cell], met.face * 2);
-            if met.sure {
-                if met.depth > *held + ALIKE {
-                    return;
-                }
-                if met.depth < *held - ALIKE {
-                    (*held, *by) = (met.depth, id + u32::from(met.behind));
-                    return;
-                }
+            if met.sure & ((met.depth - *held).abs() > ALIKE) {
+                let nearer = met.depth < *held;
+                *held = if nearer { met.depth } else { *held };
+                *by = if nearer { id + u32::from(met.behind) } else { *by };
+                return;
             }
             let exact = |face: u32| Exact::of(posed, shell, face, look, way, met.at);
             let (one, other) = (exact(met.face), if *held == NONE { Exact::NOTHING } else { exact(*by / 2) });

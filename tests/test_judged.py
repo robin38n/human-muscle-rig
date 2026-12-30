@@ -48,7 +48,7 @@ def _built():
 
 
 BODIES = [(_limp, 12, 90), pytest.param(_built, 3, 35, marks=pickled)]
-SEEN = [*BODIES, (_of_wide_faces, 12, 90)]
+SEEN = [*BODIES, (_of_wide_faces, 2, 90)]
 
 
 @pytest.mark.parametrize("made, count, most", SEEN)
