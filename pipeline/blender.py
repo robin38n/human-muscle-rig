@@ -9,7 +9,7 @@ from . import parallel, trace
 from .paths import CACHE
 
 THREADS = 2
-ON_CARD = 3
+ON_CARD = {"METAL": 2, "OPTIX": 3}
 
 
 def card():
@@ -46,17 +46,16 @@ def drawing():
         yield _draw
         return
     way = card()
-    threads = jobs if way == "METAL" else min(THREADS, jobs)
-    processes = min(jobs // threads, ON_CARD) if way == "OPTIX" else jobs // threads
+    threads = min(THREADS, jobs)
+    processes = min(jobs // threads, ON_CARD.get(way, jobs))
     lock, holder = CACHE.resolve() / "card.lock", f"pid {os.getpid()}: drawing"
     asking = threading.Lock()
     with parallel.Pool(_on, (threads,), max_workers=processes) as pool, ExitStack() as held:
-        ready = [pool.begin(_ready, None) for _ in range(processes)]
+        ready = pool.begin(_ready, None)
 
         @cache
         def take_the_card():
-            for one in ready:
-                one()
+            ready()
             if way:
                 held.enter_context(parallel.one_run_at_a_time(lock, holder))
 

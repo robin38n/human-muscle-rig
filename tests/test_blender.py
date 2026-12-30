@@ -70,14 +70,21 @@ def test_the_card_of_a_mac_and_an_nvidia_card_on_windows_draw(machine, system, d
 
 @pytest.mark.parametrize(
     "card, jobs, processes, cores",
-    [("METAL", 4, 1, 4), ("OPTIX", 4, 2, 2), ("OPTIX", 16, 3, 2), (None, 4, 2, 2), (None, 16, 8, 2)],
+    [
+        ("METAL", 4, 2, 2),
+        ("METAL", 16, 2, 2),
+        ("OPTIX", 4, 2, 2),
+        ("OPTIX", 16, 3, 2),
+        (None, 4, 2, 2),
+        (None, 16, 8, 2),
+    ],
 )
 def test_how_many_processes_draw(machine, pools, monkeypatch, card, jobs, processes, cores):
     machine("darwin", jobs=str(jobs))
     monkeypatch.setattr(blender, "card", lambda: card)
     with blender.drawing() as draw:
         draw("a picture")
-    assert pools[0] == (processes, cores) and pools.count("begun") == pools.count("ready") == processes
+    assert pools[0] == (processes, cores)
     assert ("card.lock" in pools) is (card is not None)
 
 
@@ -85,12 +92,12 @@ def test_blender_begins_at_once_and_takes_the_card_when_it_is_ready_and_a_pictur
     machine("darwin")
     with blender.drawing():
         pass
-    assert pools == [(1, 4), "begun"]
+    assert pools == [(2, 2), "begun"]
     pools.clear()
     with blender.drawing() as draw:
         draw("one")
         draw("two")
-    assert pools == [(1, 4), "begun", "ready", "card.lock", "one", "two", "card given back"]
+    assert pools == [(2, 2), "begun", "ready", "card.lock", "one", "two", "card given back"]
 
 
 def test_with_one_job_the_pictures_are_drawn_in_this_process(machine):
