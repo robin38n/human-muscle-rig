@@ -461,26 +461,72 @@ impl Columns<'_> {
         lost
     }
 
-    fn pairs(&mut self, matrices: &Matrices, pairs: &[[usize; 4]], shares: &[f64], at: &[i64]) -> i64 {
-        let mut lost = 0;
-        for (p, pair) in pairs.iter().enumerate() {
-            let places: [usize; 16] = std::array::from_fn(|i| 4 * pair[i / 4] + i % 4);
-            let nodes = places.map(|i| at[i]);
-            let weights = places.map(|i| shares[i]);
-            for (n, &column) in nodes.iter().enumerate() {
-                if column < 0 || weights[n] == 0.0 {
-                    continue;
-                }
-                for (m, &row) in nodes.iter().enumerate() {
-                    let both = weights[n] * weights[m];
-                    if row < column || both == 0.0 {
-                        continue;
+    fn pairs<const WIDTH: usize>(
+        &mut self,
+        matrices: &Matrices,
+        pairs: &[[usize; 4]],
+        shares: &[f64],
+        at: &[i64],
+    ) -> i64 {
+        let mut by = vec![0; self.start.len()];
+        for &pair in pairs {
+            for &id in &pair[..WIDTH] {
+                for j in 4 * id..4 * id + 4 {
+                    if at[j] >= 0 && shares[j] != 0.0 {
+                        by[at[j] as usize + 1] += 1;
                     }
-                    let Some(slot) = self.slot(row as usize, column as usize) else {
-                        lost += 1;
-                        continue;
-                    };
-                    matrices.add::<12>(&mut self.values[slot], 144 * p + 36 * (m / 4) + 3 * (n / 4), both);
+                }
+            }
+        }
+        let mut count = 0;
+        for i in &mut by {
+            let next = count + *i;
+            *i = count;
+            count = next;
+        }
+        let mut list = vec![0; count];
+        for (p, &pair) in pairs.iter().enumerate() {
+            for (n, &id) in pair[..WIDTH].iter().enumerate() {
+                for i in 0..4 {
+                    let j = 4 * id + i;
+                    if at[j] >= 0 && shares[j] != 0.0 {
+                        let pos = &mut by[at[j] as usize + 1];
+                        list[*pos] = 16 * p + 4 * n + i;
+                        *pos += 1;
+                    }
+                }
+            }
+        }
+        let mut lost = 0;
+        let copies = |i: usize| if i == WIDTH - 1 { 5 - WIDTH as i64 } else { 1 };
+        let mut saved = vec![NONE; self.start.len()];
+        for (column, range) in by.windows(2).enumerate() {
+            if range[1] == range[0] {
+                continue;
+            }
+            let (start, end) = (self.start[column], self.start[column + 1]);
+            for i in start..end {
+                saved[self.rows[i]] = i;
+            }
+            for &code in &list[range[0]..range[1]] {
+                let p = code / 16;
+                let n = (code % 16) / 4;
+                let w = shares[4 * pairs[p][n] + code % 4];
+                for (m, &id) in pairs[p][..WIDTH].iter().enumerate() {
+                    let entry = 144 * p + 36 * m + 3 * n;
+                    for k in 4 * id..4 * id + 4 {
+                        let row = at[k];
+                        let both = w * shares[k];
+                        if row < column as i64 || both == 0.0 {
+                            continue;
+                        }
+                        let slot = saved[row as usize];
+                        if slot < start || slot >= end {
+                            lost += copies(n) * copies(m);
+                        } else {
+                            matrices.add::<12>(&mut self.values[slot], entry, both);
+                        }
+                    }
                 }
             }
         }
@@ -495,6 +541,16 @@ struct Matrices<'a> {
 }
 
 impl Matrices<'_> {
+    fn padded(&self, pairs: &[[usize; 4]], n: usize) -> bool {
+        pairs.iter().all(|p| p[n..].iter().all(|&k| k == p[n - 1]))
+            && [self.soft, self.exact].iter().all(|a| {
+                a.chunks_exact(144).all(|p| {
+                    p[36 * n..].iter().all(|&v| v == 0.0)
+                        && p[..36 * n].chunks_exact(12).all(|r| r[3 * n..].iter().all(|&v| v == 0.0))
+                })
+            })
+    }
+
     #[inline(always)]
     fn add<const N: usize>(&self, to: &mut Block, start: usize, both: f64) {
         let k = &self.soft[start..][..2 * N + 3];
@@ -534,8 +590,12 @@ pub extern "C" fn gather(
     let matrices = Matrices { soft: &soft, exact: &exact, mix };
     if pairs.is_empty() {
         columns.cells(&matrices, &at, &mut slots, reuse)
+    } else if matrices.padded(&pairs, 2) {
+        columns.pairs::<2>(&matrices, &pairs, &share, &at)
+    } else if matrices.padded(&pairs, 3) {
+        columns.pairs::<3>(&matrices, &pairs, &share, &at)
     } else {
-        columns.pairs(&matrices, &pairs, &share, &at)
+        columns.pairs::<4>(&matrices, &pairs, &share, &at)
     }
 }
 

@@ -288,6 +288,55 @@ def test_adding_contacts_in_one_pass_keeps_each_pair_in_order(compiled, monkeypa
     assert np.array_equal(matrix.values, expected)
 
 
+@pytest.mark.parametrize("width", [2, 3, 4])
+@pytest.mark.parametrize("mix", [0.0, 0.35, 1.0])
+def test_gathering_by_column_preserves_repeated_vertices_and_the_order_of_addition(width, mix):
+    if fronts._kernel("gather") is None:
+        pytest.skip("needs Rust")
+    rng = np.random.default_rng(16)
+    nodes = rng.integers(13, size=(11, 4))
+    shares = rng.dirichlet(np.ones(4), len(nodes))
+    shares[::2, :2] = 0
+    pairs = rng.integers(len(nodes), size=(9, 4))
+    pairs[:, width:] = pairs[:, width - 1 : width]
+    matrix = fronts.Matrix(np.arange(13) % 3 != 0, [nodes[pairs].reshape(len(pairs), 16)])
+    at = matrix.place[nodes]
+    K, E = rng.normal(size=(2, len(pairs), 12, 12))
+    for H in K, E:
+        H[:, 3 * width :] = H[:, :, 3 * width :] = 0
+    for exact in K, E, E.copy():
+        if exact is not K and exact is not E:
+            exact[0, -1, 0] = 3.0
+            exact[1, 0, -1] = -2.0
+        matrix.clear()
+        expected = np.zeros_like(matrix.values)
+        H = K if mix == 1 else exact + mix * (K - exact)
+        for k, pair in enumerate(pairs):
+            where = at[pair].ravel()
+            weights = shares[pair].ravel()
+            for n, col in enumerate(where):
+                for m, row in enumerate(where):
+                    if col < 0 or row < col or weights[n] * weights[m] == 0:
+                        continue
+                    lo, hi = matrix.start[col : col + 2]
+                    (slot,) = np.flatnonzero(matrix.rows[lo:hi] == row)
+                    i, j = 3 * (m // 4), 3 * (n // 4)
+                    expected[lo + slot] += weights[n] * weights[m] * H[k, i : i + 3, j : j + 3]
+        matrix.add_pairs(pairs, K, nodes, shares, exact, mix)
+        assert np.array_equal(matrix.values, expected)
+
+
+def test_padded_contacts_still_report_every_block_outside_the_pattern():
+    if fronts._kernel("gather") is None:
+        pytest.skip("needs Rust")
+    matrix = fronts.Matrix(np.ones(3, bool), [np.array([[0, 1], [1, 2]])])
+    nodes = np.repeat(np.arange(3)[:, None], 4, axis=1)
+    shares = np.zeros((3, 4))
+    shares[:, 0] = 1.0
+    with pytest.raises(KeyError, match="3 blocks"):
+        matrix.add_pairs(np.array([[0, 2, 2, 2]]), np.zeros((1, 12, 12)), nodes, shares)
+
+
 def test_retry_starts_with_the_branch_that_failed_and_keeps_the_same_solution():
     if fronts._kernel("factorize") is None:
         pytest.skip("needs Rust")

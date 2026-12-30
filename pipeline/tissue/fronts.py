@@ -200,7 +200,7 @@ class Matrix:
         if (kernel := _kernel("gather")) is None:
             return True
         K = np.ascontiguousarray(K)
-        exact = np.empty(0) if share == 1 else np.ascontiguousarray(exact)
+        exact = np.empty(0) if share == 1 or K is exact else np.ascontiguousarray(exact)
         reuse, cells = False, pairs is None
         if pairs is None:
             reuse = self._cell_slots is not None and np.array_equal(at, self._cell_slots[0])
