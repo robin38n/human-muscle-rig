@@ -63,7 +63,7 @@ Everything comes as GLB (web, Android) and USDZ (RealityKit) with JSON metadata,
 
 ## Run it
 
-Needs [uv](https://docs.astral.sh/uv/), Node 22.18+ and [pnpm](https://pnpm.io). With [Rust](https://rustup.rs) installed the longest steps are several times as fast. The RealityKit check also needs macOS with Xcode; it is skipped elsewhere.
+Needs [uv](https://docs.astral.sh/uv/), [Rust](https://rustup.rs), Node 22.18+ and [pnpm](https://pnpm.io). The RealityKit check also needs macOS with Xcode; it is skipped elsewhere.
 
 ```sh
 npm install -g pnpm                 # once
@@ -82,7 +82,7 @@ uv run pytest
 <details>
 <summary>More commands</summary>
 
-- Unchanged stages are reused; `--fresh` redoes everything (`all --fresh --body both`: for both bodies, hers from what his has just made). A stage runs again when code it ran, a file it read or what made a model it took changed: an edit of formatting, to a function that ran nowhere or to a constant that nothing it ran uses leaves it (`build/kept/`, [ADR 4.5](docs/adr/04.5-kept-results-and-repeatable-builds.md)). With nothing changed, `all` takes its build, renders and checks as the last run left them and prints that run's results.
+- Unchanged stages are reused; `--fresh` redoes everything (`all --fresh --body both`: for both bodies, hers from what his has just made). A stage runs again when code it ran, a file it read or what made a model it took changed: an edit of formatting, to a function that ran nowhere or to a constant that nothing it ran uses leaves it (`build/kept/`, [ADR 68](docs/adr/68-models-change-on-purpose.md)). With nothing changed, `all` takes its build, renders and checks as the last run left them and prints that run's results.
 - `status` (`--body female`, `--json`) reports which stages and kept results are fresh or stale without modifying files.
 - Fast iteration: `all --no-runtime` skips web/RealityKit checks; `verify --only <filters>` runs only matching checks (`--list` shows cached/stale status; `--no-record` skips `build/verify/values.json`).
 - Tests in parallel on any platform: `uv run python -m pipeline test` (every file, or those named, several at a time).
@@ -91,7 +91,7 @@ uv run pytest
 - `dist/` and `dist-female/` hold the last release, the files an app pins by their checksums: a build leaves them alone, and a release moves the files it verified from `unreleased/` there ([ADR 4.4](docs/adr/04.4-a-release-is-a-contract.md)).
 - `--body female` works on the female body on any stage ([ADR 43](docs/adr/43-female-body-from-the-male.md)); `motion` carries a file to her first, and `carry` writes the carried file alone.
 - `--jobs N` sets the number of workers. A second run waits for the first.
-- The longest steps of the checks and of the build run in Rust (`pipeline/*.rs`), which `rustc` compiles once, or without it in NumPy and SciPy, with the same results. On Windows an NVIDIA card casts the rays and draws Blender's renders where there is one, on a Mac the graphics card draws Blender's renders and the viewer's pictures; `PIPELINE_GPU=0` leaves all of it to the processor.
+- The work on many numbers runs in Rust (`pipeline/*.rs`), which `rustc` compiles once ([ADR 67](docs/adr/67-numerical-work-is-rust.md)). On Windows an NVIDIA card casts the rays and draws Blender's renders where there is one, on a Mac the graphics card draws Blender's renders and the viewer's pictures; `PIPELINE_GPU=0` leaves all of it to the processor.
 - A run ends with the wall time, CPU time and peak memory of its steps and checks (those of a second or more; all of them in `build/timing/<stage>.json`).
 - `record` makes the last run the record, after a change that moves it on purpose: the values of the checks ([ADR 36](docs/adr/36-limits-follow-what-shows.md)), and what each stage takes in instructions, which a busy computer does not change. The tests refuse a stage that takes more than recorded for the same work ([ADR 65](docs/adr/65-only-the-full-model-is-judged.md)).
 - Viewer: `pnpm check`, `pnpm test`; `pnpm viewer:build` builds it with the release in `dist/`, which `node tools/last-release.mjs` fetches; `pnpm viewer:publish` has GitHub put the viewer on `main` online with that release ([Hosting](docs/adr/56-viewer-hosting.md)). In the viewer, `?` on the figure lists what the mouse and every key do.

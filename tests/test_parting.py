@@ -4,9 +4,9 @@ from types import SimpleNamespace
 import numpy as np
 from scipy import ndimage
 
-from pipeline import meshops, parting, voxel
+from pipeline import parting, voxel
 
-from .shapes import box, with_blender
+from .shapes import blender_tree, box, with_blender
 from .test_shade import _fine
 
 H = 0.002
@@ -81,7 +81,7 @@ def test_the_labels_part_as_scipy_follows_them_back(monkeypatch):
 
 
 def _crosses_itself(V, F):
-    tree = meshops.triangle_tree(V, F)
+    tree = blender_tree(V, F)
     a, b = F[np.asarray(tree.overlap(tree), dtype=np.int64).reshape(-1, 2)].transpose(1, 0, 2)
     return not (a[:, :, None] == b[:, None, :]).any(axis=(1, 2)).all()
 

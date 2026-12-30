@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from scipy import ndimage
@@ -6,7 +8,7 @@ from scipy.spatial import cKDTree
 from pipeline import judged, native, pose, props, rays, shapes, space, trace
 from pipeline.checks import body, holds
 
-from .shapes import _muscles, chain_skeleton, sphere
+from .shapes import _muscles, chain_skeleton, crossings_by_hand, sphere
 from .test_space import pickled
 from .test_verify import armed_trunk
 
@@ -20,9 +22,9 @@ def _postures(skeleton, count, most, seed=5):
     return pose.skin_matrices(skeleton, pose.world_matrices(skeleton, q))
 
 
-def _limp(seed=0):
-    skeleton, rng = chain_skeleton(4, 0.15), np.random.default_rng(seed)
-    V, F = sphere(0.09, 16, 24)
+def _limp(size=(0.09, 16, 24)):
+    skeleton, rng = chain_skeleton(4, 0.15), np.random.default_rng(0)
+    V, F = sphere(*size)
     V = np.concatenate([V * (1, 1.4, 0.8) + (0, 0.15 * j, 0.05 * (j % 2)) for j in range(4)])
     F = np.concatenate([F + j * (len(V) // 4) for j in range(4)])
     F = F[rng.random(len(F)) > 0.02]
@@ -37,20 +39,36 @@ def _limp(seed=0):
     return m
 
 
+def _of_wide_faces():
+    return _limp((0.6, 6, 8))
+
+
 def _built():
     return space.load()[0]
 
 
 BODIES = [(_limp, 12, 90), pytest.param(_built, 3, 35, marks=pickled)]
+SEEN = [*BODIES, (_of_wide_faces, 12, 90)]
 
 
-@pytest.mark.parametrize("made, count, most", BODIES)
+@pytest.mark.parametrize("made, count, most", SEEN)
 def test_the_rays_that_meet_a_back_first_are_those_of_a_search_through_every_face(made, count, most):
     surface = pose.Surface(m := made())
     stack = _postures(m.skeleton, count, most)
     found = judged.Figure(surface).seen_through(stack)
     assert found.tolist() == [list(rays.see_through(P, surface.faces, fronts=False)[:2]) for P in surface.each(stack)]
     assert (found[:, 0] > 0).any() and (found[:, 1] > 1000).all()
+
+
+@pytest.mark.parametrize("made, count, most", SEEN)
+def test_the_finer_count_meets_the_same_backs_as_the_first_one_on_the_same_rays(made, count, most, monkeypatch):
+    surface = pose.Surface(m := made())
+    figure, stack, found = judged.Figure(surface), _postures(m.skeleton, count, most), []
+    monkeypatch.setattr(rays, "STEP", rays.FINE_STEP)
+    for doubt in (1, -1):
+        monkeypatch.setattr(rays, "DOUBT", doubt)
+        found.append(figure.seen_through(stack))
+    assert found[0].tolist() == found[1].tolist() and (found[0] > 0).any(axis=0).all()
 
 
 def _enclosed(V, F, cell):
@@ -203,11 +221,27 @@ def _from_faces(x, A, B, C):
     return np.where(over, plane, np.minimum(np.minimum(from_edges(A, B), from_edges(B, C)), from_edges(C, A))).min()
 
 
+def _crossings(start, end, V, F):
+    start, d = start + (1.234e-7, 2.345e-7, 3.456e-7), end - start
+    a = V[F[:, 0]]
+    e1, e2 = V[F[:, 1]] - a, V[F[:, 2]] - a
+    h = np.cross(d, e2)
+    det = np.einsum("ij,ij->i", e1, h)
+    ok = np.abs(det) > 1e-12
+    inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+    s = start - a
+    u = np.einsum("ij,ij->i", s, h) * inv
+    q = np.cross(s, e1)
+    v = (q @ d) * inv
+    t = np.einsum("ij,ij->i", e2, q) * inv
+    return np.sort(t[ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t >= 0) & (t <= 1)])
+
+
 def _cored(P, F, cores, own):
     deepest = [(0.0, 0), (0.0, 0)]
 
     def met(a, b):
-        return holds.crossings(a + holds.NUDGE, b + holds.NUDGE, P, F)
+        return _crossings(a, b, P, F)
 
     for points, radius in cores:
         inside = len(met(points[0], points[0] + [0.0, 9.0, 0.0])) % 2 == 1
@@ -230,12 +264,42 @@ def _cored(P, F, cores, own):
     return deepest
 
 
-def test_the_core_of_a_prop_goes_as_deep_through_a_closed_body_as_a_search_through_all_its_faces_says():
+def _closed():
     skeleton = chain_skeleton(4, 0.15)
     V, F = sphere(0.09, 14, 20)
     V = np.concatenate([V * (1, 1.4, 0.8) + (0, 0.15 * j, 0.0) for j in range(4)])
     F = np.concatenate([F + j * (len(V) // 4) for j in range(4)])[:, ::-1]
-    m = _muscles(skeleton, V, F, V, np.arange(len(V)) * 4 // len(V))
+    return skeleton, V, _muscles(skeleton, V, F, V, np.arange(len(V)) * 4 // len(V))
+
+
+def test_a_band_goes_as_deep_into_a_closed_body_as_a_search_through_all_its_faces_and_points_says():
+    skeleton, _, m = _closed()
+    figure, stack, rng, end = judged.Figure(pose.Surface(m)), _postures(skeleton, 8, 40), np.random.default_rng(3), 0.02
+    frames, lines = np.repeat(np.arange(8), 6), rng.uniform((-0.2, -0.2, -0.2), (0.2, 0.6, 0.2), (48, 2, 3))
+    found, posed = judged.threaded(figure, stack, frames, lines, end), list(figure.surface.each(stack))
+    for deep, frame, (a, b) in zip(found, frames, lines):
+        cuts, long = _crossings(a, b, posed[frame], np.asarray(figure.surface.faces)), np.linalg.norm(b - a)
+        shares = np.linspace(0, 1, max(2, int(np.ceil(long / 0.005)) + 1))
+        within = (np.searchsorted(cuts, shares, side="right") % 2 == 1) & (shares * long <= long - end)
+        offs = cKDTree(posed[frame]).query(a + shares[within, None] * (b - a))[0]
+        np.testing.assert_allclose(deep, offs.max(initial=0), rtol=0, atol=1e-12)
+    assert (found > 0.02).any() and (found == 0).any()
+
+
+def test_a_band_through_the_body_is_refused_and_one_beside_it_is_not():
+    skeleton, _, m = _closed()
+    figure, q = judged.Figure(pose.Surface(m)), np.tile([0.0, 0.0, 0.0, 1.0], (len(skeleton.names), 1))
+    band = props.Prop("band", "band", (0.0, 0.15, -0.5), anchor="end", length=0.3, longest=2.0, radius=0.006)
+    poses = [("still", q, np.zeros(3), "tied", None)]
+    for end, through in (((0.0, 0.15, 0.5), True), ((0.5, 0.15, -0.5), False)):
+        named, values = {"end": SimpleNamespace(point=lambda world, end=end: np.array(end))}, {}
+        passed, said = holds.check_bands(m, named, {"tied": {"band": band}}, poses, [], figure, values)
+        assert passed != through and ("through the body" in said) == through
+        assert (values["still"]["band_body"] > holds.BAND_LIMITS["sunk"]) == through
+
+
+def test_the_core_of_a_prop_goes_as_deep_through_a_closed_body_as_a_search_through_all_its_faces_says():
+    skeleton, V, m = _closed()
     figure, stack, solid = judged.Figure(pose.Surface(m)), _postures(skeleton, 6, 40), SHAPES[1:]
     own = V[:, 0] > 0.02
     cores = np.stack([np.repeat(np.arange(6), len(solid)), np.tile(np.arange(len(solid)), 6)], axis=1)
@@ -253,9 +317,11 @@ def test_the_core_of_a_prop_goes_as_deep_through_a_closed_body_as_a_search_throu
 
 def _come_through(P, faces, below, step, through):
     looks, late = np.zeros((2, len(faces)), int)
-    corners = rays._corners(P, np.concatenate([faces, below]))
+    every = np.concatenate([faces, below])
     for direction in rays.DIRECTIONS[rays.VIEWED]:
-        line, depth, behind, face = rays._crossings(corners, direction, step)
+        found = crossings_by_hand(P, every, direction, step)
+        line = (found.i - found.i.min()) * (found.j.max() - found.j.min() + 1) + (found.j - found.j.min())
+        depth, behind, face = np.rint(found.depth * 1e7).astype(np.int64), found.behind, found.face
         place = line * 10**9 + depth - depth.min(initial=0)
         own, under = ~behind & (face < len(faces)), np.sort(place[~behind & (face >= len(faces))])
         looks += np.bincount(face[own], minlength=len(faces))

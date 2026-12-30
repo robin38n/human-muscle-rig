@@ -4,10 +4,10 @@ from dataclasses import dataclass, field
 from typing import NamedTuple
 
 import numpy as np
-from scipy.spatial import cKDTree
 
 from . import catalog, geometry, kept, laid, lattice, meshops, parallel, pose, rig, shade, skin, strung
 from .paths import BODY, BUILD, build_of
+from .tree import Surface, Tree
 
 LAYER_ORDER = ("muscles", "bones", "connective", "shell")
 LAYER_COLOR = {
@@ -173,17 +173,17 @@ def _shade_fine(pieces, ao, line, log):
     lo, hi = (f(np.stack([f(piece.V, axis=0) for piece, *_ in own]), axis=0) for f in (np.min, np.max))
     reach = shade.DISTANCES[-1]
     beside = [p for p in pieces if (p.V.max(axis=0) > lo - reach).all() and (p.V.min(axis=0) < hi + reach).all()]
-    tree, right = meshops.triangle_tree(*meshops.merge([(piece.V, piece.F) for piece in beside])), {}
+    faces, right = Surface(*meshops.merge([(piece.V, piece.F) for piece in beside])), {}
     for piece, ao, line in own:
         side = piece.V[:, 0] <= 1e-9
         if piece.part in right:
             ao[:] = right[piece.part]
         else:
-            ao[side] = shade.among(piece.V[side], piece.N[side], tree) ** AO_GAMMA
+            ao[side] = shade.among(piece.V[side], piece.N[side], faces) ** AO_GAMMA
             if side.all():
                 right[piece.part] = ao.copy()
             else:
-                nearest = cKDTree(piece.V[side]).query(piece.V[~side] * [-1.0, 1.0, 1.0])[1]
+                nearest = Tree(piece.V[side]).query(piece.V[~side] * [-1.0, 1.0, 1.0])[1]
                 ao[~side] = ao[side][nearest]
         line[:] = 1.0
     fine = {piece.structure.id for piece, *_ in own}

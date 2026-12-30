@@ -13,7 +13,6 @@ import numpy as np
 
 from . import parallel, rust, trace
 from .paths import CACHE
-from .rust import RUSTC  # noqa: F401
 
 HERE = Path(__file__).parent
 COMPILE = ("--edition=2024", "--crate-type=cdylib", "-Copt-level=3", "-Ccodegen-units=1", "-Cpanic=abort")
@@ -72,34 +71,36 @@ def _taken(rust):
     return _row(_numbers(rust)) if rust.startswith("&[") else _numbers(rust)
 
 
-def _sources(name, home):
+def sources(name, home=HERE):
     own = Path(home, f"{name}.rs")
     text = (own if own.exists() else HERE / own.name).read_text(encoding="utf-8")
-    parts = (_sources(part, home) for part in re.findall(r"^mod (\w+);", text, re.M))
+    parts = (sources(part, home) for part in re.findall(r"^mod (\w+);", text, re.M))
     return {own.name: text} | {file: found for part in parts for file, found in part.items()}
 
 
-def _made(name, sources):
-    made_from = hashlib.sha256(repr((sources, rust.version(), COMPILE, platform.platform())).encode()).hexdigest()
-    made = CACHE / f"{name}-{made_from[:16]}.so"
-    if not made.exists():
-        made.parent.mkdir(exist_ok=True)
-        with parallel.alone(made.with_name(f"{name}.lock")), tempfile.TemporaryDirectory(dir=made.parent) as folder:
-            if not made.exists():
-                for file, text in sources.items():
+def made(name, home=HERE):
+    files = sources(name, home)
+    made_from = hashlib.sha256(repr((files, rust.version(), COMPILE, platform.platform())).encode()).hexdigest()
+    library = CACHE / f"{name}-{made_from[:16]}.so"
+    if not library.exists():
+        library.parent.mkdir(exist_ok=True)
+        own = tempfile.TemporaryDirectory(dir=library.parent)
+        with parallel.alone(library.with_name(f"{name}.lock")), own as folder:
+            if not library.exists():
+                for file, text in files.items():
                     Path(folder, file).write_text(text, encoding="utf-8")
-                fresh = Path(folder, made.name)
+                fresh = Path(folder, library.name)
                 subprocess.run([rust.RUSTC, *COMPILE, "-o", fresh, Path(folder, f"{name}.rs")], check=True)
-                os.replace(fresh, made)
-    return made
+                os.replace(fresh, library)
+    return library
 
 
 @trace.once
 def compiled(name, function=None, home=HERE):
-    sources, function = _sources(name, home), function or name
-    found = getattr(ctypes.CDLL(str(_made(name, sources))), function)
+    function = function or name
+    found = getattr(ctypes.CDLL(str(made(name, home))), function)
     exported = rf"C\" fn {function}(?:<'a>)?\((.*?)\)(?: -> (.*?))? {{\n"
-    asked, given = re.search(exported, sources[f"{name}.rs"], re.S).groups()
+    asked, given = re.search(exported, sources(name, home)[f"{name}.rs"], re.S).groups()
     found.argtypes = [_taken(kind.strip()) for kind in re.findall(r": ([^,]+)", asked)]
     found.restype = given and _taken(given)
     return found
@@ -107,7 +108,7 @@ def compiled(name, function=None, home=HERE):
 
 @trace.once
 def _fields(name, kind, home):
-    text = _sources(name, home)[f"{name}.rs"]
+    text = sources(name, home)[f"{name}.rs"]
     fields = dict(re.findall(r"pub (\w+): (.+),", re.search(rf"pub struct {kind}<'a> {{\n(.*?)\n}}", text, re.S)[1]))
     laid = [(field, Handed if _rows(rust) else _numbers(rust)) for field, rust in fields.items()]
     return fields, type(kind, (ctypes.Structure,), {"_fields_": laid})
@@ -130,10 +131,8 @@ def struct(name, kind, home=HERE, **given):
 
 
 def looks(V, F, directions, step):
-    from . import rays
-
-    if compiled("rays", "cast") is None or not len(F):
-        return rays.looks(V, F, directions, step)
+    if not len(F):
+        return ((np.zeros(0, np.int64), np.zeros(0, bool)) for _ in directions)
     return _looks(np.ascontiguousarray(np.asarray(V, float).T), np.ascontiguousarray(F, np.int64), directions, step)
 
 
@@ -162,22 +161,8 @@ def beside(points):
 
 def nearest(points, order, asked, reach, turn=None, start=None):
     points, asked = (np.ascontiguousarray(a, np.float64) for a in (points, asked))
-    if (search := compiled("nearest")) is None:
-        return _nearest(points, asked, reach)
     if not np.isfinite(points).all():
         raise ValueError("points must be finite")
     found = np.full(len(asked), -1) if start is None else np.array(start, np.int64)
-    search(points, order, asked, np.arange(len(asked)) if turn is None else turn, reach, found)
-    return found
-
-
-def _nearest(points, asked, reach):
-    from scipy.spatial import cKDTree
-
-    found = np.full(len(asked), -1)
-    low, high = points.min(axis=0) - reach, points.max(axis=0) + reach
-    close = np.flatnonzero(np.all((asked > low) & (asked < high), axis=1))
-    tree = cKDTree(points, leafsize=32, balanced_tree=False, compact_nodes=False)
-    distance, number = tree.query(asked[close], distance_upper_bound=reach)
-    found[close] = np.where(np.isfinite(distance), number, -1)
+    compiled("nearest")(points, order, asked, np.arange(len(asked)) if turn is None else turn, reach, found)
     return found

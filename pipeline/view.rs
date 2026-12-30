@@ -283,7 +283,7 @@ impl Exact {
     #[cold]
     pub fn of(posed: &Posed, shell: &Shell, face: u32, look: &Look, way: f64, [i, j]: [i32; 2]) -> Self {
         let (block, lane) = (face as usize / SIDE, face as usize % SIDE);
-        let patch = &shell.patches[shell.patches.partition_point(|patch| patch.faces.end <= block)];
+        let patch = &shell.patches[shell.owner[block] as usize];
         let corners = shell.faces[block].map(|corner| {
             let [x, y, z]: Place = posed.at[shell.points[patch.points.start + corner[lane] as usize] as usize];
             look.map(|[a, b, c, off]| x.mul_add(a, y.mul_add(b, z.mul_add(c, off))))

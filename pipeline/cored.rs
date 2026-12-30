@@ -9,6 +9,7 @@ const NUDGE: Place = [1.234e-7, 2.345e-7, 3.456e-7];
 const FLAT: f64 = 1e-12;
 const STEP: f64 = 0.002;
 const CLOSER: usize = 21;
+const APART: f64 = 0.005;
 const MARGIN: f32 = 1e-5;
 const ALIKE: f64 = 1e-9;
 
@@ -154,7 +155,7 @@ impl<'a> Solid<'a> {
         least.sqrt()
     }
 
-    fn nearest(&self, posed: &Posed, x: &Place) -> u32 {
+    fn nearest(&self, posed: &Posed, x: &Place) -> (f64, u32) {
         let (here, shell) = (Reach::at(x), self.shell());
         let spread = here.spread();
         let most = self.around.iter().map(|boxes| boxes.furthest(&spread).lowest()).fold(f32::INFINITY, lower);
@@ -169,7 +170,17 @@ impl<'a> Solid<'a> {
                 least = lower(least, off);
             }
         }
-        found
+        (least, found)
+    }
+
+    pub fn threaded(&mut self, posed: &mut Posed, [a, b]: &[Place; 2], end: f64) -> f64 {
+        self.place(posed);
+        let (met, way) = (self.crossings(posed, a, b), apart(b, a));
+        let long = dot(&way, &way).sqrt();
+        let many = (((long / APART).ceil()) as usize + 1).max(2);
+        spaced(0.0, 1.0, many)
+            .filter(|share| share * long <= long - end && met.partition_point(|cut| cut <= share) % 2 == 1)
+            .fold(0.0, |deepest, share| higher(deepest, self.nearest(posed, &along(a, b, share)).0))
     }
 
     pub fn deepest(&mut self, posed: &mut Posed, cores: &[Core], soft: &[&Region]) -> [Deep; 2] {
@@ -216,7 +227,7 @@ impl<'a> Solid<'a> {
             before = Some((share, off));
             let metres = radius + off;
             if metres > lower(deepest[0].metres, deepest[1].metres) {
-                let point = self.nearest(posed, &x);
+                let (_, point) = self.nearest(posed, &x);
                 let slot = self.surface.slot[point as usize] as usize;
                 let own = &mut deepest[usize::from(soft.iter().any(|region| region.holds(slot)))];
                 if metres > own.metres {

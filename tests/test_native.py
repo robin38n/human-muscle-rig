@@ -11,7 +11,7 @@ from scipy.spatial import cKDTree
 from pipeline import native, pose, rays, rust
 from pipeline.paths import ROOT
 
-from .shapes import chain_skeleton, tiny_model
+from .shapes import chain_skeleton, crossings_by_hand, first_hits_by_hand, sphere, tiny_model
 from .test_gpu import _scene
 
 EXPORTING = [path for path in sorted((ROOT / "pipeline").glob("*.rs")) if "no_mangle" in path.read_text()]
@@ -24,8 +24,8 @@ def _alike(expected, got):
 
 @pytest.mark.parametrize("source", EXPORTING, ids=lambda source: source.stem)
 def test_rust_compiles_without_a_warning(source, tmp_path):
-    compiler = Path(native.RUSTC).with_name("clippy-driver")
-    compiler = compiler if compiler.exists() else native.RUSTC
+    compiler = Path(rust.RUSTC).with_name("clippy-driver")
+    compiler = compiler if compiler.exists() else rust.RUSTC
     asked = "--emit=metadata", "-Dwarnings", "-Aclippy::style", "-Aclippy::complexity", "-o", tmp_path / "made"
     done = subprocess.run([compiler, *native.COMPILE, *asked, source], capture_output=True, text=True)
     assert not done.returncode, done.stderr
@@ -56,20 +56,39 @@ def test_compiled_code_has_nothing_to_do_on_empty_arrays():
     assert native.compiled("carried", "taken")(*block, (0, 0, 0), 0.1, 1.0, whole, np.zeros(0, np.float32)) == 0
 
 
-def test_compiled_rays_are_those_of_numpy_one_by_one_in_their_order():
+def _rays_by_hand(V, F, directions, step):
+    waiting = set()
+    for d in (tuple(float(x) for x in d) for d in directions):
+        found = crossings_by_hand(V, F, d, step)
+        first = first_hits_by_hand(found)
+        if (opposite := tuple(-x for x in d)) in waiting:
+            waiting.remove(opposite)
+            first = first[np.lexsort((found.j[first], -found.i[first]))]
+        else:
+            waiting.add(d)
+        yield found.face[first], found.behind[first]
+
+
+def test_compiled_rays_are_those_of_a_search_by_hand_one_by_one_in_their_order():
     lone = [(0.2, -0.7, 0.4), (0.0, 0.0, 2.0), (0.0, 0.0, -2.0), (0.0, 0.0, 2.0)]
     for V, F in _scene():
         for directions, step in ((rays.DIRECTIONS, 0.01), (rays.DIRECTIONS, 0.003), (lone, 0.02), (lone[:1], 0.1)):
-            _alike(list(rays.looks(V, F, directions, step)), list(native.looks(V, F, directions, step)))
+            _alike(_rays_by_hand(V, F, directions, step), native.looks(V, F, directions, step))
 
 
-def test_compiled_rays_on_faces_of_every_size_and_turn_are_those_of_numpy():
+def test_compiled_rays_on_faces_of_every_size_and_turn_are_those_of_a_search_by_hand():
     rng = np.random.default_rng(0)
+    F = np.arange(2700).reshape(-1, 3)
     for size in (0.002, 0.02, 0.2):
         V = (rng.random((900, 1, 3)) + size * rng.standard_normal((900, 3, 3))).reshape(-1, 3)
         V = np.round(V, 2) if size > 0.1 else V
-        _alike(list(rays.looks(V, np.arange(2700).reshape(-1, 3), rays.DIRECTIONS, 0.01)),
-               list(native.looks(V, np.arange(2700).reshape(-1, 3), rays.DIRECTIONS, 0.01)))  # fmt: skip
+        _alike(_rays_by_hand(V, F, rays.DIRECTIONS, 0.01), native.looks(V, F, rays.DIRECTIONS, 0.01))
+
+
+def test_rays_at_no_faces_hit_nothing():
+    V = sphere(0.2)[0]
+    for face, behind in native.looks(V, np.zeros((0, 3), int), rays.DIRECTIONS[:3], 0.01):
+        assert face.shape == behind.shape == (0,)
 
 
 def _nearest_by_hand(points, asked, reach):

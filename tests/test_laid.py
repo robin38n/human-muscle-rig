@@ -10,7 +10,7 @@ from pipeline import laid, meshops, model, native, pose, rays, rig, voxel
 from pipeline.checks import body, raised
 from pipeline.paths import BODIES, build_of
 
-from .shapes import box
+from .shapes import box, crossings_by_hand
 from .test_shade import _fine
 
 RADIUS, THICK, OUT = 0.10, 0.006, 0.0015
@@ -146,7 +146,6 @@ def test_a_sheet_feels_what_is_beneath_it_all_over_its_faces():
         assert np.allclose((sheet.places @ V)[len(V) :: len(F)], inside) and len(sheet.facing) == len(sheet.shares)
 
 
-@pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
 @pytest.mark.parametrize("poses, joints, both", [(5, 5, False), (10, 9, True)])
 def test_the_search_in_rust_finds_the_weights_of_numpy_whatever_the_cores(monkeypatch, poses, joints, both):
     monkeypatch.setattr(laid, "STEPS", (12, (4, 3), 6))
@@ -177,7 +176,8 @@ def test_the_search_in_rust_finds_the_weights_of_numpy_whatever_the_cores(monkey
     for cores in "13":
         monkeypatch.setenv("PIPELINE_JOBS", cores)
         some.append(found())
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    others = native.compiled
+    monkeypatch.setattr(native, "compiled", lambda name, *more: None if name == "laid" else others(name, *more))
     slow = found()
     assert all(np.array_equal(a, b) for fast in some for a, b in zip(fast, slow))
     moved = np.abs(slow[0] - W / W.sum(axis=1, keepdims=True))[~held]
@@ -340,8 +340,9 @@ def test_the_rhomboids_are_a_sheet_without_a_hole(built):
 @pytest.mark.parametrize("arm", [{"abduction": 90}, {"abduction": 119, "horizontal": -28, "rotation": 68}])
 def test_no_light_comes_through_beside_a_raised_arm(built, arm):
     P, F, _ = _posed(built, {"upper_arm": arm})
-    axes = rays.across(rays.looking({"azimuth": 0, "elevation": 0}), LOOK)
-    row, column, *_ = rays._laid(axes @ rays._corners(P, F), None, 0)
+    front = rays.looking({"azimuth": 0, "elevation": 0})
+    axes, found = rays.across(front, LOOK), crossings_by_hand(P, F, front, LOOK)
+    row, column = found.i, found.j
     first = [int(k.min()) - 1 for k in (row, column)]
     figure = np.zeros([int(k.max()) - low + 2 for k, low in zip((row, column), first)], bool)
     figure[row.astype(int) - first[0], column.astype(int) - first[1]] = True
