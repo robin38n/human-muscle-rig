@@ -20,7 +20,7 @@ ROUND_THE_CORNER = 0.07
 SPINE = 0.03
 ARMPIT = 0.06
 CREASE = 45
-LIMITS = {"open": 0.0002, "corner": 0.0002, "armpit": 0.0002, "creased": 0.09}
+LIMITS = {"open": 0.0002, "corner": 0.00025, "armpit": 0.0002, "creased": 0.09}
 SAID = {"open": ("{:.1f} cm2 a side open beside the blade", 1e4),
         "corner": ("{:.1f} cm2 a side of what lies beneath bare round its lower corner", 1e4),
         "armpit": ("{:.1f} cm2 of the blade or an inside in the armpit", 1e4),

@@ -32,6 +32,8 @@ FULLY_DRAWN_UP = 30
 SHOWN_BESIDE, OFF_RIBS, OFF_COVER, COVER_THICK = 0.006, 0.002, 0.0015, 0.012
 FOLLOWS_THE_LIFT, ALIKE_ALONG_THE_EDGE = 2.0, 60.0
 PULL, PRESS = 300.0, 6.0
+MIDDLE = np.full((1, 3), 1 / 3)
+SPREAD = np.concatenate([MIDDLE, *(np.eye(3) * (a - b) + b for a, b in ((2 / 3, 1 / 6), (0.1, 0.45)))])
 
 
 class Beneath:
@@ -106,7 +108,7 @@ def _times(much, ways):
 
 
 class Sheet:
-    def __init__(self, parts):
+    def __init__(self, parts, touches=MIDDLE):
         self.in_c = _in_c()
         self.V, self.F = V, F = meshops.merge(parts)
         n = len(V)
@@ -150,13 +152,12 @@ class Sheet:
         rows = np.tile(np.arange(m), 2)
         self.step = sparse.csr_matrix((np.repeat([1.0, -1.0], m), (rows, self.pairs.T.ravel())), shape=(m, n))
         rows, corners = np.repeat(np.arange(len(F)), 3), F.ravel()
-        middles = sparse.csr_matrix((np.full(3 * len(F), 1 / 3), (rows, corners)), shape=(len(F), n))
-        self.places = sparse.vstack([sparse.identity(n), middles]).tocsr()
-        self.shares = np.r_[self.area, faces] / 2
+        within = [sparse.csr_matrix((np.tile(at, len(F)), (rows, corners)), shape=(len(F), n)) for at in touches]
+        self.places = sparse.vstack([sparse.identity(n), *within]).tocsr()
+        self.shares = np.concatenate([self.area, *[faces / len(touches)] * len(touches)]) / 2
         facing = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
-        self.facing = np.concatenate(
-            [self.normals, facing / np.maximum(np.linalg.norm(facing, axis=1), 1e-12)[:, None]]
-        )
+        facing = facing / np.maximum(np.linalg.norm(facing, axis=1), 1e-12)[:, None]
+        self.facing = np.concatenate([self.normals, *[facing] * len(touches)])
         i, j = np.concatenate([edges, beside]).T
         graph = sparse.coo_matrix((np.ones(2 * len(i)), (np.r_[i, j], np.r_[j, i])), shape=(n, n)).tocsr()
         self.mean = sparse.diags(1 / np.maximum(np.asarray(graph.sum(axis=1)).ravel(), 1)) @ graph
@@ -386,7 +387,7 @@ def carried_to(V, goes, matrices, joints, much):
 
 
 def riding(skeleton, spec, parts, W, under, over, matrices, lifts, lifted):
-    rides, sheet = spec["rides"], Sheet(parts)
+    rides, sheet = spec["rides"], Sheet(parts, SPREAD)
     V, index = sheet.V, lambda names: [skeleton.index(skeleton.joints(name)[0]) for name in names]
     (bone,), girdle = index([rides["bone"]]), index(rides["joints"])
     below, inwards = below_upper_edge(V), V[:, 0] - skeleton.positions[bone][0]

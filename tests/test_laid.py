@@ -134,6 +134,18 @@ def test_an_edge_comes_to_lie_between_the_ribs_and_what_covers_it():
     assert np.allclose(laid._between(points, ribs, cover)[:, 2], [-0.002, -0.0045, -0.003, 0.02])
 
 
+def test_a_sheet_feels_what_is_beneath_it_all_over_its_faces():
+    V, F = (
+        np.array([[0.0, 0, 0], [0.03, 0, 0], [0, 0.03, 0], [0.01, 0.01, 0.01]]),
+        [[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]],
+    )
+    parts = [(V, np.array(F))]
+    for touches in (laid.MIDDLE, laid.SPREAD):
+        sheet, inside = laid.Sheet(parts, touches), touches @ V[F[0]]
+        assert np.allclose(touches.sum(axis=1), 1) and np.allclose(sheet.shares.sum(), sheet.area.sum())
+        assert np.allclose((sheet.places @ V)[len(V) :: len(F)], inside) and len(sheet.facing) == len(sheet.shares)
+
+
 @pytest.mark.skipif(laid._in_c() is None, reason="needs a C compiler")
 def test_the_forces_worked_out_in_c_are_those_of_numpy(monkeypatch):
     under, M = [(*trunk(), np.ones((len(trunk()[0]), 1)))], np.tile(np.eye(4), (5, 1, 1, 1))
