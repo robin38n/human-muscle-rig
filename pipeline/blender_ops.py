@@ -132,7 +132,7 @@ def _on_card():
     return cycles.has_active_device()
 
 
-def render(layers, path, azimuth, elevation, center, height, resolution, samples=24, background=(0.949, 0.949, 0.957)):
+def render(layers, path, azimuth, elevation, center, height, resolution, samples=12, background=(0.949, 0.949, 0.957)):
     scene = _empty_scene()
     for i, layer in enumerate(layers):
         if not len(layer["F"]):
