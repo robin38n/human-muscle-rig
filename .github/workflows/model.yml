@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: model-${{ github.ref }}-${{ github.event.label.name }}
+  group: model-${{ github.event_name == 'push' && github.sha || github.ref }}-${{ github.event.label.name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -72,8 +72,8 @@ jobs:
             .cache/sources
             build
             unreleased
-          key: model-${{ matrix.body }}-${{ github.sha }}
-          restore-keys: model-${{ matrix.body }}-
+          key: model-2-${{ matrix.body }}-${{ github.sha }}
+          restore-keys: model-2-${{ matrix.body }}-
       - name: Download the source data
         run: gh release download v1.1.0 --skip-existing --dir .cache/sources --pattern "*obj_99.zip" --pattern "*.txt"
         env:
@@ -88,6 +88,8 @@ jobs:
         run: uv run --no-sync python -m pipeline all --no-runtime --only budgets
       - name: Build and check the model
         run: uv run --no-sync python -m pipeline all --body ${{ matrix.body }} 2>&1 | tee checks.log
+      - name: Find nothing to do in a second run
+        run: uv run --no-sync python -m pipeline all --body ${{ matrix.body }} 2>&1 | tee again.log | grep "renders and checks unchanged"
       - name: Check the public moves
         if: ${{ !cancelled() }}
         run: uv run --no-sync python -m pipeline motion ${{ matrix.body == 'male' && 'motion' || 'motion/female' }} --body ${{ matrix.body }} 2>&1 | tee moves.log
@@ -121,4 +123,4 @@ jobs:
         if: ${{ github.ref == 'refs/heads/main' && !cancelled() }}
         with:
           path: *kept
-          key: model-${{ matrix.body }}-${{ github.sha }}
+          key: model-2-${{ matrix.body }}-${{ github.sha }}
