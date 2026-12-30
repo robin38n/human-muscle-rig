@@ -63,7 +63,7 @@ Everything comes as GLB (web, Android) and USDZ (RealityKit) with JSON metadata,
 
 ## Run it
 
-Needs [uv](https://docs.astral.sh/uv/), Node 22.18+ and [pnpm](https://pnpm.io). With [Rust](https://rustup.rs) installed the longest steps take a half to a quarter of the time. The RealityKit check also needs macOS with Xcode; it is skipped elsewhere.
+Needs [uv](https://docs.astral.sh/uv/), Node 22.18+ and [pnpm](https://pnpm.io). With [Rust](https://rustup.rs) installed the longest steps are several times as fast. The RealityKit check also needs macOS with Xcode; it is skipped elsewhere.
 
 ```sh
 npm install -g pnpm                 # once
