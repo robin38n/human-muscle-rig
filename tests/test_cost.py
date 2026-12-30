@@ -70,6 +70,18 @@ def test_what_helping_threads_spend_counts_for_who_asked_them(monkeypatch, cores
     assert 1_200_000 < units <= 1_200_003 and (instructions > 1e7 or sys.platform != "darwin")
 
 
+@counted
+def test_a_process_hands_over_what_any_of_its_threads_did_but_no_part_twice():
+    cost.handed()
+    apart = threading.Thread(target=_adds, args=(900_000,))
+    apart.start()
+    apart.join()
+    with cost.spending() as told:
+        _adds(3_000_000)
+    rest = cost.handed()[0]
+    assert rest > 5e6 and told.spent[0] > 1.5 * rest
+
+
 def test_a_process_beside_this_one_hands_its_cost_over():
     cost.handed()
     with parallel.Pool(max_workers=2) as pool:
@@ -86,6 +98,14 @@ def test_a_kept_result_holds_what_making_it_took(monkeypatch, tmp_path):
     kept.each("squares", lambda items: [x * x for x in items], [1, 2, 3, 4])
     rows = {name: held["spent"] for name, _, held in kept.each_of()}
     assert {name: units for name, (_, units) in rows.items()} == {"sum": 7, "squares": 4}
+
+
+def test_the_pictures_and_the_files_are_recorded_as_one_stage_each_and_the_checks_one_by_one(monkeypatch, tmp_path):
+    monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
+    for count, name in enumerate(("renders/front", "renders/back", "artifacts/a.glb", "checks/a", "checks/b"), start=2):
+        kept.result(name, lambda count=count: _busy(count))
+    units = {name: row["units"] for name, row in record.costs().items()}
+    assert units == {"renders": 5, "artifacts": 4, "checks/a": 5, "checks/b": 6}
 
 
 def test_parts_made_one_after_the_other_cost_what_they_do_at_once(monkeypatch, tmp_path):
