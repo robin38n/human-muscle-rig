@@ -1,6 +1,6 @@
 import numpy as np
 
-from .. import gpu, meshops, rays
+from .. import gpu, meshops, pictures, rays
 from .places import TABLE, Figure, _unit, limit_of, load, told
 
 AZIMUTHS = range(0, 360, 45)
@@ -21,7 +21,7 @@ class Muscles:
         self.own = np.flatnonzero(self.of >= 0)
         corners = figure.F[self.own].ravel()
         rows = np.c_[np.round(figure.V[corners] * 1e6), np.repeat(figure.cell[self.own], 3)]
-        _, first, G = np.unique(rows, axis=0, return_index=True, return_inverse=True)
+        first, G = meshops.unique_rows(rows.astype(np.int64))
         self.G, self.points = G.reshape(-1, 3), corners[first]
         self.of = self.of[self.own]
         self.long, self.beside = self._long(figure.V[self.points]), meshops.adjacent(self.G)[1]
@@ -29,8 +29,7 @@ class Muscles:
         self.views = [rays.looking({"azimuth": azimuth, "elevation": 0}) for azimuth in AZIMUTHS]
 
     def _long(self, X):
-        a, b, c = (X[self.G[:, k]] for k in range(3))
-        return np.maximum(np.stack([np.linalg.norm(d, axis=1) for d in (a - b, b - c, c - a)]), SHORT)
+        return np.maximum(pictures.side_lengths(X, self.G), SHORT)
 
     def _turned_in(self, X):
         a, b, c = (X[self.G[:, k]] for k in range(3))
