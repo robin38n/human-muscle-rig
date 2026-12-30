@@ -102,28 +102,40 @@ def test_a_passed_key_is_reached_where_the_shared_clock_shows_its_time():
     assert s * s * (3 - 2 * s) == pytest.approx(1 / 3, abs=0.01) and f > 90
 
 
-def played(past):
-    rules = SimpleNamespace(excess_of=lambda rotations: np.array(past, float))
-    keys = [[0.0, "a", {}], [1.0, "b", {}], [2.0, "c", {}], [3.0, "d", {}]]
-    motion = SimpleNamespace(clips={"clip": {"keys": keys}})
-    return SimpleNamespace(
-        rules=rules, motion=motion, between=np.array([0.25, 0.005]), played=lambda _: {"rotations": None}
-    )
+def test_the_later_of_two_holds_says_how_a_hand_keeps_its_direction(monkeypatch):
+    def target(kind, tilt=None):
+        return SimpleNamespace(kind=kind, tilt=tilt, direction=kind)
+
+    monkeypatch.setattr(anchors, "_is_arm", lambda _, joint: joint == 1)
+    sk, hand, fingers = SimpleNamespace(below=lambda _: [1, 2, 3]), SimpleNamespace(joint=2), SimpleNamespace(joint=3)
+    assert carry._grips(sk, [1], [(hand, target("plane")), (hand, target("line"))]) == {2: "line"}
+    assert carry._grips(sk, [1], [(hand, target("line")), (hand, target("point"))]) == {2: None}
+    assert carry._grips(sk, [1], [(hand, target("plane", tilt=30.0))]) == {}
+    assert carry._grips(sk, [1], [(hand, target("line")), (fingers, target("line"))]) == {}
+    assert carry._grips(sk, [0], [(hand, target("line"))]) == {}
 
 
 def test_the_poses_around_a_place_give_way_where_a_clip_goes_farther_past_a_rule_than_he_does():
     within, between = np.full((3 * pose.FPS + 1, 2), -np.inf), int(1.5 * pose.FPS)
     his, hers = within.copy(), within.copy()
     hers[between] = 0.65, 0.004
-    clip = {"rotations": None}
-    assert carry._pressed(played(his), played(within), "clip", clip) == {}
-    pressed = carry._pressed(played(his), played(hers), "clip", clip)
-    assert set(pressed) == {"b", "c"}
-    assert all(far[0] == pytest.approx(0.4) and far[1] < 0 for far in pressed.values())
+    keys = [[0.0, "a", {}], [1.0, "b", {}], [2.0, "c", {}], [3.0, "d", {}]]
+    her = SimpleNamespace(
+        rules=SimpleNamespace(excess_of=np.copy),
+        motion=SimpleNamespace(clips={"clip": {"keys": keys}}),
+        between=np.array([0.25, 0.005]),
+    )
+
+    def pressed(past):
+        return carry._pressed(her, "clip", {"rotations": past}, lambda: his)
+
+    assert pressed(within) == {}
+    assert set(pressed(hers)) == {"b", "c"}
+    assert all(far[0] == pytest.approx(0.4) and far[1] < 0 for far in pressed(hers).values())
     his[10, 0] = 0.6
-    assert carry._pressed(played(his), played(hers), "clip", clip)["b"][0] == pytest.approx(0.05)
+    assert pressed(hers)["b"][0] == pytest.approx(0.05)
     his[10, 0] = 0.7
-    assert carry._pressed(played(his), played(hers), "clip", clip) == {}
+    assert pressed(hers) == {}
 
 
 @made
