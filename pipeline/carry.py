@@ -4,7 +4,6 @@ from functools import partial
 from pathlib import Path
 
 import numpy as np
-from scipy.optimize import least_squares
 
 from . import (
     anchors,
@@ -20,29 +19,26 @@ from . import (
     masses,
     model,
     motionfile,
+    native,
     parallel,
     placing,
     pose,
     props,
+    shapes,
+    tiles,
     trace,
 )
 from .paths import BODIES, BODY, BUILD
 
 HAND = 0.03
 TURN = 1.5
-HELD, ALONG = 0.5e-3, 2e-3
-BEARS, SPREAD = 2e-3, 10e-3
-CENTRE = 3e-3
+HELD = 0.5e-3
 RULED = 0.1
 DEEPER = 0.5e-3
-LOOSE = 20.0, 0.2
-NEAR = 0.015
-BEARING = balance.TOUCH
-APART, WATCHED = 0.02, 6
-SUNK = 0.0015
-INSIDE = 0.014
-ROUNDS = 4
+LOOSE = 20.0
+WATCHED = 6
 FINE = 0.15
+NOWHERE = -1
 TURNED = 5.0
 STEPS = 4
 JUMP = 0.02
@@ -93,32 +89,41 @@ def sized(data, factor):
 class Figure:
     def __init__(self, m, light, motion):
         self.m, self.light, self.sk, self.motion = m, light, m.skeleton, motion
-        self.skin, self.stands, self.mass = pose.Surface(m), pose.Surface(light), masses.segments(m.skeleton)
-        self.lead = self.skin.joints[np.arange(len(self.skin.joints)), np.argmax(self.skin.weights, axis=1)]
-        self.V = np.concatenate([layer.V for layer in m.layers.values()])
-
-    def posed(self, world):
-        return self.skin.posed(pose.skin_matrices(self.sk, world))
+        self.mass, self.rules, self.skin = masses.segments(m.skeleton), limits.Together(m.skeleton), pose.Surface(m)
+        self.tiles = tuple(tiles.skin(own.V, own.joints, own.weights) for own in (self.skin, pose.Surface(light)))
+        self._under = {}
 
     def under(self, anchor):
-        near = np.linalg.norm(self.V - (self.sk.positions[anchor.joint] + anchor.offset), axis=1) < anchor.within
-        return self.skin.blend[self.skin.bound(anchor.region) & near]
+        key = anchor.joint, tuple(anchor.offset), anchor.within, anchor.region
+        if key not in self._under:
+            off = self.skin.V - (self.sk.positions[anchor.joint] + anchor.offset)
+            near = np.linalg.norm(off, axis=1) < anchor.within
+            self._under[key] = np.flatnonzero(self.skin.bound(anchor.region) & near)
+        return self._under[key]
 
     def solids(self, setup):
         props_ = self.motion.setups.get(setup, {}).items()
         return {props.FLOOR: None, **{name: p for name, p in props_ if p.kind not in ("ring", "band")}}
 
+    def touched(self, world, solids):
+        n, many = len(self.skin.V), np.empty((len(solids), 2), np.int64)
+        near, off = np.empty(n * len(solids), np.int64), np.empty(n * len(solids))
+        watched = np.empty(WATCHED * len(self.sk.names) * len(solids), np.int64)
+        at = np.empty((len(watched), 3))
+        native.compiled("fitted", "touched")(self.tiles[0], *self._laid(world, solids), near, off, watched, at, many)
+        ends = np.cumsum(many, axis=0)
+        near, off = (np.split(own[: ends[-1, 0]].copy(), ends[:-1, 0]) for own in (near, off))
+        watched, at = (np.split(own[: ends[-1, 1]].copy(), ends[:-1, 1]) for own in (watched, at))
+        return dict(zip(solids, zip(near, off))), dict(zip(solids, zip(watched, at)))
 
-def _off(prop, P, near=None):
-    if prop is None:
-        return P[:, 1]
-    if near is None:
-        return prop.distance(P)
-    (low, high), more = prop.bounds(), near + prop.radius
-    close = np.flatnonzero(((P > low - more) & (P < high + more)).all(axis=1))
-    out = np.full(len(P), np.inf)
-    out[close] = prop.distance(P[close])
-    return out
+    def stood(self, world, solids):
+        centre, out = self.mass.centre(world), np.empty(2)
+        inside = native.compiled("fitted", "stood")(self.tiles[1], *self._laid(world, solids), centre, out)
+        return None if np.isnan(inside) else (centre[[0, 2]], inside, out if out.any() else None)
+
+    def _laid(self, world, solids):
+        bones = pose.skin_matrices(self.sk, world)[:, :3]
+        return np.ascontiguousarray(bones), np.array([shapes.numbers(prop) for prop in solids.values()])
 
 
 @dataclass
@@ -141,29 +146,6 @@ class Touch:
     bent: dict = field(default_factory=dict)
 
 
-def _few(him, P, d, near):
-    keep = []
-    for j in np.unique(him.lead[near]):
-        mine, got = near[him.lead[near] == j], []
-        for v in mine[np.argsort(d[mine], kind="stable")]:
-            if len(got) == WATCHED:
-                break
-            if all(np.linalg.norm(P[v] - P[w]) > APART for w in got):
-                got.append(int(v))
-        keep += got
-    return np.array(keep, np.int64)
-
-
-def _stands(figure, world, solids):
-    P, under = figure.stands.posed(pose.skin_matrices(figure.sk, world)), False
-    for prop in solids.values():
-        if prop is None or prop.kind == "box":
-            top = 0.0 if prop is None else prop.at[1] + prop.half[1]
-            under |= (np.abs(_off(prop, P, balance.TOUCH)) < balance.TOUCH) & (P[:, 1] > top - balance.TOUCH)
-    at = figure.mass.centre(world)[[0, 2]]
-    return (at, *balance.within(P[under][:, [0, 2]], at)) if np.any(under) else None
-
-
 def _reached(keys, k, frames):
     stops = [i for i, key in enumerate(keys) if not key[2].get("pass")]
     time = keys[k][0]
@@ -180,10 +162,10 @@ def touches(him, poses, clips, keyed):
     def seen(name, still, q, root, setup, hold, bent=None):
         by = pose.qmul(q[0], pose.qconj(motion.local(name)[0][0]))
         world = pose.world_matrices(sk, q, root)
-        P, solids, held = him.posed(world), him.solids(setup), anchors.held(hold, motion.anchors)
+        solids, held = him.solids(setup), anchors.held(hold, motion.anchors)
         hung = any("tilt" in e or (solids.get(e.get("prop")) and solids[e["prop"]].kind == "cylinder")
                    for e in hold.values())  # fmt: skip
-        stands = None if hung else _stands(him, world, solids)
+        stands = None if hung else him.stood(world, solids)
         stands = stands is not None and stands[1] > 0.9 * balance.MARGIN
         over = him.mass.centre(world)[[0, 2]]
         fixes = [np.eye(3) if t is anchors.PIN else t.fixes for t in held.values()] or [np.diag([0.0, 1.0, 0.0])]
@@ -204,12 +186,7 @@ def touches(him, poses, clips, keyed):
         touch.joined = [
             (a.name, b.name, a.point(world) - b.point(world)) for a, b in anchors.touches(hold, motion.anchors)
         ]
-        for on, prop in solids.items():
-            d = _off(prop, P, NEAR)
-            near = np.flatnonzero(d < NEAR)
-            few = _few(him, P, d, near)
-            touch.near[on] = dict(zip(near.tolist(), d[near].tolist()))
-            touch.watched[on] = few, P[few]
+        touch.near, touch.watched = him.touched(world, solids)
         out.append(touch)
 
     def own(name):
@@ -253,14 +230,8 @@ def _bent(him, name, q, root, hold):
     return out
 
 
-def _least(residual, start, slope, bounds):
-    for nudge in (0, 1e-9, 1e-7):
-        try:
-            x = np.clip(start + nudge, *bounds)
-            return least_squares(residual, x, slope, bounds, x_scale="jac", max_nfev=12, ftol=1e-4, xtol=1e-5).x
-        except np.linalg.LinAlgError as problem:
-            failed = problem
-    raise failed
+def _within_a_turn(degrees):
+    return 180.0 - (180.0 - degrees) % 360.0
 
 
 def _turn(v):
@@ -273,8 +244,11 @@ class Fit:
         self.her, self.size = her, size
         sk, self.seen = her.sk, [t for t in seen if t.pose in names]
         angles, q, hung = her.motion._given(her.motion.poses[names[0]], f"pose {names[0]}")
+        ranges = limits.load(sk)
         for j in hung:
-            angles[sk.names[j]] = pose.decompose(sk.axes[sk.names[j]], q[j])
+            name = sk.names[j]
+            within = {r: own["limit"] for r, own in ranges.get(name, {}).items()}
+            angles[name] = pose.decompose(dict([*sk.axes[name].items()][-3:]), q[j], within)
         bent = next((t.bent for t in self.seen if t.still), {})
         self.base = {**{j: dict(r) for j, r in angles.items()}, **bent}
         self.made_up = {
@@ -288,11 +262,6 @@ class Fit:
         self.even = self._even()
         self.put = sk.offsets[0] - size * him_offset
         self.x = np.zeros(len(self.free) + 6 * len(self.seen))
-        self.rules, self.ruled = limits.Together(sk), False
-        self.over = [size * touch.over for touch in self.seen]
-        resting = {name for touch in self.seen for name, *_, rests in touch.held if rests}
-        self.under = {name: her.under(her.motion.anchors[name]) for name in resting}
-        self._watch()
 
     def _even(self):
         sk, rest = self.her.sk, {}
@@ -305,23 +274,6 @@ class Fit:
             if uneven or any(aside):
                 return False
         return True
-
-    def _watch(self):
-        self.skins, lead = [], self.her.lead
-        for touch in self.seen:
-            solids, rows = self.her.solids(touch.setup), []
-            for on, (few, points) in touch.watched.items():
-                pick = ~np.isin(lead[few], list(touch.round_it.get(on, ())))
-                few, points = few[pick], points[pick]
-                if not len(few):
-                    continue
-                d = np.array([touch.near[on].get(int(v), NEAR) for v in few])
-                bears = d < BEARING
-                joints, group = np.unique(lead[few[bears]], return_inverse=True)
-                rows.append(
-                    (solids[on], self.her.skin.blend[few], d, bears, group, len(joints), self.size * points[bears])
-                )
-            self.skins.append(rows)
 
     def _composed(self, x):
         angles = {j: dict(r) for j, r in self.base.items()}
@@ -336,165 +288,105 @@ class Fit:
         angles, q = self._composed(x)
         return self.her.motion.driven(angles, q), angles
 
-    def placed(self, touch, qs, owns):
-        qs, roots = np.array(qs), self.size * touch.hip + np.array(owns)[:, 3:] - self.her.sk.offsets[0]
-        qs[:, 0] = [pose.qmul(_turn(own[:3]), touch.turn) for own in owns]
-        return pose.world_matrices(self.her.sk, qs, roots)
+    def _part(self, name, share=1.0):
+        anchor = self.her.motion.anchors[name]
+        return anchor.joint, (*(share * (self.her.sk.positions[anchor.joint] + anchor.offset)), share)
 
-    def rows(self, k, worlds, owns):
-        touch, named, poses = self.seen[k], self.her.motion.anchors, len(worlds)
-        stacked = pose.skin_matrices(self.her.sk, worlds)[:, :, :3].transpose(1, 3, 0, 2).reshape(-1, 3 * poses)
+    def linked(self, touch):
+        held = [([self._part(name)], at) for name, at, fixes, _ in touch.held if fixes is None]
+        joined = [([self._part(a), self._part(b, -1.0)], way) for a, b, way in touch.joined]
+        return [(parts, self.size * at, HELD) for parts, at in held + joined]
 
-        def at(name):
-            return named[name].point(worlds)
-
-        def posed(blend):
-            return (blend @ stacked).reshape(blend.shape[0], poses, 3)
-
-        out = []
-        for name, point, fixes, rests in touch.held:
-            miss = at(name) - self.size * point
-            if fixes is None:
-                out.append(miss / HELD)
-                continue
-            fixed = miss @ fixes.T
-            out.append((miss - fixed) / ALONG)
-            if rests:
-                normal, height = rests
-                fixed = (posed(self.under[name]) @ normal).min(axis=0)[:, None] - self.size * height
-            out.append(fixed / HELD)
-        out += [(at(a) - at(b) - self.size * way) / HELD for a, b, way in touch.joined]
-        for prop, blend, d, bears, group, joints, points in self.skins[k]:
-            P = posed(blend)
-            off = _off(prop, P.reshape(-1, 3)).reshape(-1, poses).T
-            out.append(np.where(bears, (off - d) / BEARS, np.minimum(0.0, off - np.minimum(d, 1e-3)) / DEEPER))
-            if prop is None and joints:
-                apart, count = P[bears] - points[:, None], np.bincount(group, minlength=joints)[:, None]
-                sums = [[np.bincount(group, one, joints) for one in apart[:, :, i].T] for i in (0, 2)]
-                out.append(np.stack(sums, 2) / count / SPREAD)
-        out.append((self.her.mass.centre(worlds)[:, [0, 2]] - self.over[k]) / CENTRE)
-        turn, away = LOOSE[0] if touch.free else TURN, (owns[:, 3:] - self.put) @ touch.adrift.T
-        out += [np.degrees(owns[:, :3]) / turn, owns[:, 3:] / LOOSE[1], away / HELD]
-        return np.concatenate([np.broadcast_to(o.reshape(len(o), -1), (poses, o[0].size)) for o in out], axis=1)
-
-    def _solve(self):
-        sk, motion, n, count = self.her.sk, self.her.motion, len(self.free), len(self.seen)
-        ranges, low, high = limits.load(sk), [], []
+    def _ends(self):
+        ranges, out = limits.load(self.her.sk), []
         for joints, rotation in self.free:
             lo, hi = -np.inf, np.inf
             for j in joints:
                 least, most = ranges.get(j, {}).get(rotation, {}).get("limit", (-np.inf, np.inf))
                 now = self.base.get(j, {}).get(rotation, 0.0)
                 lo, hi = max(lo, min(least - now, 0.0)), min(hi, max(most - now, 0.0))
-            low.append(lo - 1e-9)
-            high.append(hi + 1e-9)
-        bounds = np.r_[low, np.full(6 * count, -np.inf)], np.r_[high, np.full(6 * count, np.inf)]
+            out.append((lo - 1e-9, hi + 1e-9))
+        return out
 
-        contact = np.array([rule == limits.CONTACT for rule, _ in self.rules.terms])
-        unit, inside = np.where(contact, DEEPER, RULED), np.where(contact, 1e-3, limits.SLACK / 2)
+    def _task(self):
+        her, sk, size, seen = self.her, self.her.sk, self.size, self.seen
+        rules, column, anchor = her.rules, pose.columns(sk), her.motion.anchors
+        contact = np.array([rule == limits.CONTACT for rule, _ in rules.terms])
+        spare, past = np.where(contact, 1e-3, limits.SLACK / 2), rules.excess([self.base])[0]
+        linked = [self.linked(touch) for touch in seen]
+        guided = [[held for held in touch.held if held[2] is not None] for touch in seen]
+        parts = [own for links in linked for own, *_ in links]
+        resting = list(dict.fromkeys(name for own in guided for name, *_, rests in own if rests))
+        solids = [(touch, on) for touch in seen for on in touch.watched]
+        shaped = [her.solids(touch.setup) for touch in seen]
+        round_it = np.zeros((len(solids), len(sk.names)), bool)
+        for own, (touch, on) in zip(round_it, solids):
+            own[list(touch.round_it.get(on, ()))] = True
 
-        def past(poses):
-            found = self.rules.excess(poses)
-            return np.where(np.isfinite(found), found, -np.inf)
+        def first(rows):
+            return np.cumsum([0, *map(len, rows)])
 
-        had = np.maximum(past([self.base])[0] + inside, 0.0)
+        def joined(rows):
+            return np.concatenate([*rows, ()])
 
-        def ruled(poses):
-            if not self.ruled:
-                return np.zeros((len(poses), len(unit)))
-            return np.maximum(past(poses) + inside - had, 0.0) / unit
+        return native.struct(
+            "fitting",
+            "Task",
+            even=self.even,
+            ruled=False,
+            held_within=HELD,
+            base=pose.rows(sk, [self.base], 4 * len(rules.arms))[0],
+            first_moved=first([joints for joints, _ in self.free]),
+            moved=[column[j, rotation] for joints, rotation in self.free for j in joints],
+            ends=self._ends(),
+            unit=np.full(len(self.free), TURN),
+            twin=self._twins(),
+            inside=spare - np.maximum(np.where(np.isfinite(past), past, -np.inf) + spare, 0.0),
+            per=np.where(contact, DEEPER, RULED),
+            put=self.put,
+            turns=[touch.turn for touch in seen],
+            hips=[size * touch.hip for touch in seen],
+            adrift=[touch.adrift for touch in seen],
+            over=[size * touch.over for touch in seen],
+            loose=[LOOSE if touch.free else TURN for touch in seen],
+            stands=[touch.stands for touch in seen],
+            first_linked=first(linked),
+            linked_at=[at for own in linked for _, at, _ in own],
+            linked_within=[within for own in linked for *_, within in own],
+            first_part=first(parts),
+            part_joint=[joint for own in parts for joint, _ in own],
+            part_share=[share for own in parts for _, share in own],
+            first_guided=first(guided),
+            guided=[(anchor[name].joint, resting.index(name) if rests else NOWHERE)
+                    for own in guided for name, *_, rests in own],
+            guided_place=[self._part(name)[1][:3] for own in guided for name, *_ in own],
+            guided_at=[size * at for own in guided for _, at, *_ in own],
+            guided_fixes=[fixes for own in guided for _, _, fixes, _ in own],
+            guided_rests=[(*rests[0], size * rests[1]) if rests else (0.0,) * 4 for own in guided for *_, rests in own],
+            first_under=first([her.under(anchor[name]) for name in resting]),
+            under=joined(her.under(anchor[name]) for name in resting),
+            first_solid=first([touch.watched for touch in seen]),
+            shapes=[shapes.numbers(own[on]) for own, touch in zip(shaped, seen) for on in touch.watched],
+            round_it=round_it,
+            first_near=first([touch.near[on][0] for touch, on in solids]),
+            near=joined(touch.near[on][0] for touch, on in solids),
+            near_off=joined(touch.near[on][1] for touch, on in solids),
+            first_watched=first([touch.watched[on][0] for touch, on in solids]),
+            watched=joined(touch.watched[on][0] for touch, on in solids),
+            watched_at=np.concatenate([np.zeros((0, 3)), *(size * touch.watched[on][1] for touch, on in solids)]),
+        )  # fmt: skip
 
-        def owns(x):
-            return x[n:].reshape(count, 6)
-
-        def parts(qs, x):
-            return [self.rows(k, self.placed(t, qs, own[None]), own[None])
-                    for k, (t, own) in enumerate(zip(self.seen, owns(x)))]  # fmt: skip
-
-        def residual(x):
-            q, angles = self.local(x[:n])
-            return np.concatenate([x[:n] / TURN, ruled([angles])[0], *(rows[0] for rows in parts([q], x))])
-
-        def slope(x):
-            angles, q = self._composed(x[:n])
-            others, steps, given = [angles], [], [(angles, q)]
-            for i, (joints, rotation) in enumerate(self.free):
-                step, changed, turned = 0.02 if x[i] + 0.02 < bounds[1][i] else -0.02, {**angles}, q.copy()
-                for j in joints:
-                    changed[j] = {**angles[j], rotation: angles[j][rotation] + step}
-                    turned[sk.index(j)] = motion._compose(j, changed[j])
-                given.append((changed, turned))
-                others.append(changed)
-                steps.append(step)
-            qs, steps = motion.all_driven(given), np.array(steps)[:, None]
-            there = parts(qs, x)
-            first = np.cumsum([n + len(unit), *(rows.shape[1] for rows in there)])
-            J = np.zeros((first[-1], len(x)))
-            J[np.arange(n), np.arange(n)] = 1 / TURN
-            rules = ruled(others)
-            J[n : first[0], :n] = ((rules[1:] - rules[0]) / steps).T
-            for k, (own, rows) in enumerate(zip(owns(x), there)):
-                mine, nudged = slice(first[k], first[k + 1]), own + 1e-4 * np.eye(6)
-                J[mine, :n] = ((rows[1:] - rows[0]) / steps).T
-                turned = self.rows(k, self.placed(self.seen[k], [qs[0]] * 6, nudged), nudged)
-                J[mine, n + 6 * k : n + 6 * k + 6] = ((turned - rows[0]) / 1e-4).T
-            return J
-
-        self.x = _least(residual, self.x, slope, bounds)
-        if not self.ruled and (past([self.local(self.x[:n])[1]])[0] + inside > had + RULED * (~contact)).any():
-            self.ruled = True
-            self.x = _least(residual, self.x, slope, bounds)
-
-    def _wrong(self):
-        q, found = self.local(self.x[: len(self.free)])[0], False
-        for k, (touch, own) in enumerate(zip(self.seen, self.x[len(self.free) :].reshape(-1, 6))):
-            (world,), solids = self.placed(touch, [q], [own]), self.her.solids(touch.setup)
-            if touch.stands and (stands := _stands(self.her, world, solids)) and stands[1] < 0.9 * INSIDE:
-                found, (_, inside, out) = True, stands
-                self.over[k] = self.over[k] - (INSIDE - inside) * out
-            P = self.her.posed(world)
-            for on, prop in solids.items():
-                d, allowed, (few, points) = _off(prop, P, 0.0), np.zeros(len(P)), touch.watched[on]
-                if near := touch.near[on]:
-                    allowed[list(near)] = np.minimum(0.0, list(near.values()))
-                allowed[np.isin(self.her.lead, list(touch.round_it.get(on, ())))] = -np.inf
-                if not (d <= allowed - SUNK).any():
-                    continue
-                d, new = _off(prop, P), []
-                for v in np.argsort(d - allowed)[:400]:
-                    if d[v] > allowed[v] - SUNK or len(new) == 2 * WATCHED:
-                        break
-                    if v not in few and all(np.linalg.norm(P[v] - P[w]) > APART for w in new):
-                        new.append(int(v))
-                if new:
-                    found = True
-                    for v in new:
-                        near.setdefault(v, NEAR)
-                    touch.watched[on] = np.r_[few, new], np.concatenate([points, P[new] / self.size])
-        self._watch()
-        return found
-
-    def _settled(self):
-        n = len(self.free)
-        keep = np.abs(self.x[:n]) >= FINE
-        if self.even:
-            keep |= keep[self._twins()]
-        self.free = [one for one, kept in zip(self.free, keep) if kept]
-        self.x = np.r_[self.x[:n][keep], self.x[n:]]
-        return not keep.all()
+    def _solve(self):
+        her, x, left = self.her, np.zeros(len(self.x)), np.zeros(len(self.free), bool)
+        figure, rules, mass = pose.figure(her.sk), her.rules.laid, her.mass.laid
+        native.compiled("fitted")(figure, rules, mass, *her.tiles, self._task(), x, left)
+        self.free = [one for one, kept in zip(self.free, left) if kept]
+        self.x = np.r_[x[: len(left)][left], x[len(left) :]]
 
     def solve(self):
         sk = self.her.sk
         if self.seen:
             self._solve()
-            for _ in range(ROUNDS - 1):
-                if not self._wrong():
-                    break
-                self._solve()
-            for _ in range(ROUNDS - 1):
-                if not self._settled() or not self.free:
-                    break
-                self._solve()
         n = len(self.free)
         if self.even:
             for i, twin in enumerate(self._twins()):
@@ -504,7 +396,7 @@ class Fit:
                     self.x[i] = self.x[twin] = (self.x[i] + self.x[twin]) / 2
         _, angles = self.local(self.x[:n])
         if (turn := self._root()) is not None:
-            angles["root"] = pose.decompose(sk.axes["root"], turn)
+            angles["root"] = self._as_written(pose.decompose(sk.axes["root"], turn))
             if self.even:
                 angles["root"] = self._upright(turn, angles["root"])
         ranges = limits.load(sk)
@@ -535,6 +427,15 @@ class Fit:
         return np.array([
             index.get((sk.names[sk.mirror[sk.index(joint)]], r), i) for (joint, r), i in index.items()
         ], int)  # fmt: skip
+
+    def _as_written(self, angles):
+        written = self.base.get("root", {})
+
+        def off(way):
+            return sum(abs(_within_a_turn(degrees - written.get(r, 0.0))) for r, degrees in way.items())
+
+        twin = {r: _within_a_turn(180.0 + (-v if r == AXES[1] else v)) for r, v in angles.items()}
+        return twin if off(twin) < off(angles) - 1e-6 else angles
 
     def _upright(self, turn, given):
         for side_bend in (0.0, 180.0):

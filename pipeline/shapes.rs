@@ -114,11 +114,86 @@ impl Shape {
         });
     }
 
+    pub fn away(&self, p: &Place) -> Place {
+        match *self {
+            Self::Floor => [0.0, 1.0, 0.0],
+            Self::Box { middle, half } => {
+                let off = apart(p, &middle);
+                let share = share_of::<3>(from_fn(|k| off[k].abs() - half[k]));
+                from_fn(|k| share[k].copysign(off[k]))
+            }
+            Self::Cylinder { middle, axis, half, radius } => {
+                away_from_a_cylinder(&apart(p, &middle), axis, half, radius)
+            }
+            Self::Bent { middle, axis, half, radius, at, bend } => {
+                let straight = away_from_a_cylinder(&apart(p, &middle), axis, half, radius);
+                let bends = away_from_its_bends(&apart(p, &at), axis, half, bend);
+                let off = Self::Cylinder { middle, axis, half, radius }.distance(p);
+                if off <= self.distance(p) { straight } else { bends }
+            }
+            Self::Ring { centre, turn, radius, top, strap, half, .. } => {
+                let [off, up, front] = seen_from(&turn, &apart(p, &centre));
+                let [wide, hung, deep] = seen_from(&strap, &apart(p, &top));
+                let hung = [wide, hung + half[1], deep];
+                if past_a_box(&hung, &half) <= self.distance(p) {
+                    let share = share_of::<3>(from_fn(|k| hung[k].abs() - half[k]));
+                    let way: Place = from_fn(|k| share[k].copysign(hung[k]));
+                    return from_fn(|r| (0..3).fold(0.0, |sum, c| sum + strap[r][c] * way[c]));
+                }
+                let around = parts_of(up, front);
+                let [out, aside] = parts_of(long(up, front) - radius, off);
+                let way = [aside, out * around[0], out * around[1]];
+                from_fn(|r| (0..3).fold(0.0, |sum, c| sum + turn[r][c] * way[c]))
+            }
+        }
+    }
+
     pub fn distance(&self, p: &Place) -> f64 {
         let mut out = [0.0];
         self.distances(&[*p], &mut out);
         out[0]
     }
+}
+
+fn share_of<const SIDES: usize>(sides: [f64; SIDES]) -> [f64; SIDES] {
+    let out = sides.map(|side| higher(side, 0.0));
+    let far = out.iter().fold(0.0, |sum, out| sum + out * out).sqrt();
+    if far > 0.0 {
+        return out.map(|out| out / far);
+    }
+    let most = (0..SIDES).fold(0, |most, k| if sides[k] > sides[most] { k } else { most });
+    from_fn(|k| if k == most { 1.0 } else { 0.0 })
+}
+
+fn parts_of(a: f64, b: f64) -> [f64; 2] {
+    let far = long(a, b);
+    if far > 0.0 { [a / far, b / far] } else { [0.0; 2] }
+}
+
+fn away_from_a_cylinder(off: &Place, axis: usize, half: f64, radius: f64) -> Place {
+    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+    let [out, on] = share_of([long(off[u], off[v]) - radius, off[axis].abs() - half]);
+    let [a, b] = parts_of(off[u], off[v]);
+    let mut way = [0.0; 3];
+    (way[u], way[v], way[axis]) = (out * a, out * b, on.copysign(off[axis]));
+    way
+}
+
+fn away_from_its_bends(off: &Place, axis: usize, half: f64, bend: f64) -> Place {
+    let (u, v) = (off[axis].abs() - half, off[1] + bend);
+    let (down, up) = ([u, v - bend], [u - bend, v]);
+    let nearer = if long(down[0], down[1]) < long(up[0], up[1]) { down } else { up };
+    let curved = u >= 0.0 && v >= 0.0;
+    let (flat, [a, b]) = if curved {
+        let beyond = long(u, v) - bend;
+        (beyond.abs(), parts_of(u, v).map(|part| part * 1.0_f64.copysign(beyond)))
+    } else {
+        (long(nearer[0], nearer[1]), parts_of(nearer[0], nearer[1]))
+    };
+    let [on, aside] = parts_of(flat, off[2 - axis]);
+    let mut way = [0.0; 3];
+    (way[axis], way[1], way[2 - axis]) = (on * a * 1.0_f64.copysign(off[axis]), on * b, aside);
+    way
 }
 
 #[inline(always)]

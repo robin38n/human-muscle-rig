@@ -10,6 +10,8 @@ const MOVED: f64 = 1e-5;
 const INSIDE: f64 = 0.995;
 const TRIES: usize = 10;
 const MET: f64 = 0.01;
+const OPEN: f64 = 1e-13;
+const RIDGE: f64 = 1e-12;
 
 pub trait Problem {
     fn cost(&mut self, x: &[f64]) -> f64;
@@ -74,7 +76,9 @@ impl Bowl {
         let many = out.len();
         self.root.copy_from_slice(&self.square);
         (0..many).for_each(|k| self.root[k * many + k] += damping);
-        let stands = cholesky(&mut self.root, many);
+        let found = cholesky(&mut self.root, many);
+        let decided = |k: usize| self.root[k * many + k].powi(2) > OPEN * (self.square[k * many + k] + damping);
+        let stands = found && (0..many).all(decided);
         if stands {
             out.iter_mut().zip(&self.pull).for_each(|(out, pull)| *out = -pull);
             solve(&self.root, out);
@@ -90,18 +94,19 @@ impl Bowl {
     }
 
     fn step_within(&mut self, radius: f64, damping: &mut f64, out: &mut [f64]) {
-        let (mut least, mut most) = (0.0, norm(&self.pull) / radius);
-        let between = |least: f64, most: f64| higher(0.001 * most, (least * most).sqrt());
-        if self.step_at(0.0, out) {
-            if norm(out) <= radius {
-                *damping = 0.0;
-                return;
-            }
-            let (beyond, slope) = self.beyond(out, radius);
-            least = -beyond / slope;
-        } else if *damping == 0.0 {
-            *damping = between(least, most);
+        let many = out.len();
+        let mut firm = 0.0;
+        if !self.step_at(firm, out) {
+            firm = RIDGE * (0..many).map(|k| self.square[k * many + k]).fold(0.0, higher);
+            self.step_at(firm, out);
         }
+        if norm(out) <= radius {
+            *damping = 0.0;
+            return;
+        }
+        let (beyond, slope) = self.beyond(out, radius);
+        let (mut least, mut most) = (firm - beyond / slope, norm(&self.pull) / radius);
+        let between = |least: f64, most: f64| higher(0.001 * most, (least * most).sqrt());
         for _ in 0..TRIES {
             if *damping < least || *damping > most {
                 *damping = between(least, most);
@@ -118,7 +123,7 @@ impl Bowl {
                 break;
             }
         }
-        self.step_at(*damping, out);
+        self.step_at(if firm > 0.0 { higher(*damping, firm) } else { *damping }, out);
         let much = radius / norm(out);
         times(out, much);
     }
