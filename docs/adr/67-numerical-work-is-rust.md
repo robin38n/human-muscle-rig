@@ -15,7 +15,7 @@ Each numerical step existed twice, in Rust and in NumPy or SciPy, with the same 
 - C: an error in it goes on with wrong values. Rust stops.
 - Crates: each brings a licence and has to be kept up to date.
 - SciPy for the rest: loading it takes longer than most of the work.
-- Marching cubes in Rust: the usual tables have no licence. scikit-image stays.
+- Marching cubes in Rust: the licence of scikit-image's tables cannot be settled, and others change every mesh.
 - The whole pipeline in Rust: Blender takes orders only from Python.
 
 **Consequences.** Tests hold a step to cases with a known answer.
