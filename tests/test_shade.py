@@ -1,8 +1,11 @@
+import ctypes
+
 import numpy as np
 import pytest
+from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from pipeline import lattice, meshops, model, native, rays, shade, voxel
+from pipeline import lattice, meshops, model, rays, shade, voxel
 from tests.shapes import box
 
 SHEETS = {"iliotibial_tract": 0.06, "thoracolumbar_fascia": 0.055}
@@ -61,7 +64,40 @@ def test_lines_kept_near_another_structure_outside():
     assert np.all(kept[(code == 0) & (V[:, 2] == -0.05)] == 0)
 
 
-def test_the_compiled_shading_is_that_of_numpy_to_the_last_bit(monkeypatch):
+def _met_by_scipy(density, grid, start, way, steps, mirrored=False):
+    first = np.full(len(start), len(steps))
+    for k in reversed(range(len(steps))):
+        q = start + way * steps[k]
+        if mirrored:
+            q[:, 0] = -np.abs(q[:, 0])
+        first[ndimage.map_coordinates(density, grid.index(q).T, order=1, mode="nearest") > 0.5] = k
+    return first
+
+
+def _meets_by_scipy(label):
+    big = np.iinfo(label.dtype).max
+    highest = ndimage.maximum_filter(label, size=5)
+    lowest = ndimage.minimum_filter(np.where(label == 0, big, label), size=5)
+    return ((lowest != big) & (highest != lowest)).astype(np.float32)
+
+
+def _hidden_among_all_faces(points, normals, code, V, F, face_code):
+    a, e1, e2 = V[F[:, 0]], V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]
+    out = np.zeros(len(points), bool)
+    for k, (point, way) in enumerate(zip(points, normals)):
+        p, t = np.cross(way, e2), point - a
+        r = np.cross(t, e1)
+        det = (e1 * p).sum(1)
+        inverse = 1 / np.where(np.abs(det) > 1e-14, det, np.inf)
+        u, w, along = (t * p).sum(1) * inverse, (way * r).sum(1) * inverse, (e2 * r).sum(1) * inverse
+        hit = (face_code != code[k]) & (u >= 0) & (w >= 0) & (u + w <= 1) & (along > 0) & (along <= shade.INSIDE)
+        if hit.any():
+            nearest = np.flatnonzero(hit)[np.argmin(along[hit])]
+            out[k] = det[nearest] < 0 or along[nearest] <= shade.OUTSIDE
+    return out
+
+
+def test_the_shading_is_that_of_scipy_and_of_every_face_tried_in_turn(monkeypatch):
     random = np.random.default_rng(3)
     grid = voxel.Grid((-12, -3, 5), (23, 31, 17), 0.0025)
     label = (random.integers(1, 5, grid.shape) * (random.random(grid.shape) < 0.05)).astype(np.uint16)
@@ -72,19 +108,25 @@ def test_the_compiled_shading_is_that_of_numpy_to_the_last_bit(monkeypatch):
     V = grid.world(random.uniform(0, grid.shape, (900, 3)))
     F, face_code, code = random.integers(0, 900, (700, 3)), random.integers(0, 3, 700), random.integers(0, 3, 4000)
 
-    def shaded():
-        return [
-            shade.occlusion(points, normals, density, grid),
-            shade.open_sky(points, normals, density, grid),
-            shade.border_field(label),
-            shade.hidden(points, normals, code, V, F, face_code),
-        ]
+    def marched():
+        return [shade.occlusion(points, normals, density, grid), shade.open_sky(points, normals, density, grid)]
 
-    assert native.RUSTC is None or native.compiled("shade", "met")
-    compiled = shaded()
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
-    for own, numpys in zip(compiled, shaded(), strict=True):
-        assert len(np.unique(own)) > 1 and np.array_equal(own, numpys)
+    found = marched()
+    found += [shade.border_field(label), shade.hidden(points, normals, code, V, F, face_code)]
+    monkeypatch.setattr(shade, "_met", _met_by_scipy)
+    expected = marched()
+    expected += [voxel.smoothed(_meets_by_scipy(label), 1.2)]
+    expected += [_hidden_among_all_faces(points, normals, code, V, F, face_code)]
+    for own, reference in zip(found, expected, strict=True):
+        assert len(np.unique(own)) > 1 and np.array_equal(own, reference)
+
+
+def test_shading_takes_no_field_and_no_labels_of_another_kind():
+    grid, points = voxel.Grid((0, 0, 0), (4, 4, 4), 0.01), np.zeros((2, 3))
+    with pytest.raises(ctypes.ArgumentError, match="float64 is not .*float32"):
+        shade.occlusion(points, points + [0, 0, 1], np.zeros(grid.shape), grid)
+    with pytest.raises(ctypes.ArgumentError, match="int32 is not .*uint16"):
+        shade.border_field(np.zeros(grid.shape, np.int32))
 
 
 def test_what_a_pose_uncovers_is_lighter_and_nothing_else():
