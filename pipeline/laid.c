@@ -404,3 +404,15 @@ void descend(const struct laid *sheet, const struct state *now, int64_t size) {
     work(workers);
     for (int64_t k = 1; k < size; k++) pthread_join(workers[k].thread, NULL);
 }
+
+void posed(int64_t points, const int32_t *first, const int32_t *column, const double *value, const double *V,
+           const double *matrices, double *out) {
+    for (int64_t n = 0; n < points; n++, V += 3, out += 3) {
+        out[0] = out[1] = out[2] = 0;
+        for (int32_t k = first[n]; k < first[n + 1]; k++) {
+            const double *row = matrices + 16 * (int64_t)column[k];
+            for (int a = 0; a < 3; a++, row += 4)
+                out[a] += value[k] * (ADDED_AS_SCIPY_ROUNDS(row[0] * V[0], row[2], V[2]) + row[1] * V[1] + row[3]);
+        }
+    }
+}

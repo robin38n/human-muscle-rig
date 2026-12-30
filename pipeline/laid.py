@@ -64,14 +64,12 @@ class Beneath:
             self.grid = voxel.Grid(self.grid.lo, (-self.grid.lo[0], *self.grid.shape[1:]), H)
 
         def field(M):
-            occupied = voxel.surface(posed(V, W, M), F, self.grid)
+            shut = voxel.within(voxel.surface(posed(V, W, M), F, self.grid), closed, H)
             if trunk:
-                occupied = np.concatenate([occupied, occupied[::-1]])
-            shut = voxel.within(occupied, closed, H)
-            if trunk:
-                shut = voxel.filled(shut)
-            solid = ~voxel.within(~shut, closed, H)
-            return voxel.sdf(solid, H)[: self.grid.shape[0] + 1 if trunk else None]
+                middle = np.ones_like(shut[:1])
+                shut = voxel.filled(np.concatenate([shut, middle]))[:-1]
+            off = voxel.sdf(~voxel.within(~shut, closed, H), H)
+            return np.concatenate([off, off[-1:]]) if trunk else off
 
         self.fields = np.stack(parallel.tmap(field, matrices))
 
@@ -119,7 +117,13 @@ def _handed(**given):
 
 
 def posed(V, W, M):
-    W = sparse.csr_matrix(W).tocoo()
+    W = sparse.csr_matrix(W)
+    small, reals = np.ctypeslib.ndpointer(np.int32, flags="C_CONTIGUOUS"), native.REALS
+    if kernel := native.compiled("laid", "posed", native.WHOLE, small, small, *[reals] * 4):
+        out = np.empty((len(V), 3))
+        kernel(len(V), W.indptr, W.indices, W.data, V, M, out)
+        return out
+    W = W.tocoo()
     moved = np.einsum("nij,nj->ni", M[W.col, :3, :3], V[W.row]) + M[W.col, :3, 3]
     return np.stack([np.bincount(W.row, W.data * moved[:, a], minlength=len(V)) for a in range(3)], axis=1)
 
@@ -548,7 +552,8 @@ def weights(skeleton, spec, parts, W, under, bones, matrices, beside=(), over=()
         lies = [meshops.surface_points(P, F, strung.SAMPLING)[0] for sid in begins["from"] for _, P, F in bones[sid]]
         ends = [index(spec["ends"][k]["joints"]) for k in (0, -1)]
         W = turned(sheet.V, W, np.concatenate(lies), there, ends, index(begins["by"]))
-    reach = np.concatenate([posed(sheet.V, W, M) for M in matrices])
+    bound = sparse.csr_matrix(W)
+    reach = np.concatenate([posed(sheet.V, bound, M) for M in matrices])
     lo, hi = reach.min(axis=0) - ROOM, reach.max(axis=0) + ROOM
     beneath = Beneath(under, matrices, lo, hi, spec["closed"], spec.get("trunk", False))
     upon = Beneath(over, matrices, lo, hi, spec["closed"], spec.get("trunk", False)) if over else None
