@@ -30,7 +30,7 @@ from . import (
     tiles,
     trace,
 )
-from .checks import body as shaped
+from .checks.body import BETWEEN, SHAPES
 from .paths import BODIES, BODY, BUILD
 
 HAND = 0.03
@@ -96,8 +96,8 @@ class Figure:
         self.m, self.light, self.sk, self.motion = m, light, m.skeleton, motion
         self.mass, self.rules, self.skin = masses.segments(m.skeleton), limits.Together(m.skeleton), pose.Surface(m)
         self.tiles = tuple(tiles.skin(own.V, own.joints, own.weights) for own in (self.skin, pose.Surface(light)))
-        contact = np.array([rule == limits.CONTACT for rule, _ in self.rules.terms])
-        self.between, self._under = SPARED * np.where(contact, shaped.SHAPES, shaped.BETWEEN), {}
+        self.contact, self._under = np.array([rule == limits.CONTACT for rule, _ in self.rules.terms]), {}
+        self.between = SPARED * np.where(self.contact, SHAPES, BETWEEN)
 
     def playing(self, motion):
         out = copy.copy(self)
@@ -278,6 +278,8 @@ def _turn(v):
 
 
 class Fit:
+    held = HELD
+
     def __init__(self, her, seen, names, size, him_offset, back=-np.inf):
         self.her, self.size, self.names, self.back = her, size, names, back
         sk, self.seen = her.sk, [t for t in seen if t.pose in names]
@@ -299,7 +301,7 @@ class Fit:
         self.free = [(joints, r) for joints, r in chains + single if not hung & set(joints)]
         self.even = self._even()
         self.put = sk.offsets[0] - size * him_offset
-        self.x = np.zeros(len(self.free) + 6 * len(self.seen))
+        self.unit, self.x = np.full(len(self.free), TURN), np.zeros(len(self.free) + 6 * len(self.seen))
 
     def _even(self):
         sk, rest = self.her.sk, {}
@@ -334,7 +336,7 @@ class Fit:
         held = [([self._part(name)], at) for name, at, fixes, _ in touch.held if fixes is None]
         joined = [([self._part(a), self._part(b, -1.0)], way) for a, b, way in touch.joined]
         kept = [([(joint, (*own, 0.0))], way, KEPT) for joint, own, way in touch.kept]
-        return [(parts, self.size * at, HELD) for parts, at in held + joined] + kept
+        return [(parts, self.size * at, self.held) for parts, at in held + joined] + kept
 
     def _ends(self):
         ranges, out = limits.load(self.her.sk), []
@@ -347,11 +349,13 @@ class Fit:
             out.append((lo - 1e-9, hi + 1e-9))
         return out
 
+    def _inside(self):
+        spare, past = np.where(self.her.contact, 1e-3, limits.SLACK / 2), self.her.rules.excess([self.base])[0]
+        return np.maximum(spare - np.maximum(np.where(np.isfinite(past), past, -np.inf) + spare, 0.0), self.back)
+
     def _task(self):
         her, sk, size, seen = self.her, self.her.sk, self.size, self.seen
         rules, column, anchor = her.rules, pose.columns(sk), her.motion.anchors
-        contact = np.array([rule == limits.CONTACT for rule, _ in rules.terms])
-        spare, past = np.where(contact, 1e-3, limits.SLACK / 2), rules.excess([self.base])[0]
         linked = [self.linked(touch) for touch in seen]
         guided = [[held for held in touch.held if held[2] is not None] for touch in seen]
         parts = [own for links in linked for own, *_ in links]
@@ -371,14 +375,14 @@ class Fit:
         return native.struct(
             "fitting",
             "Task",
-            held_within=HELD,
+            held_within=self.held,
             base=pose.rows(sk, [self.base], 4 * len(rules.arms))[0],
             first_moved=first([joints for joints, _ in self.free]),
             moved=[column[j, rotation] for joints, rotation in self.free for j in joints],
             ends=self._ends(),
-            unit=np.full(len(self.free), TURN),
-            inside=np.maximum(spare - np.maximum(np.where(np.isfinite(past), past, -np.inf) + spare, 0.0), self.back),
-            per=np.where(contact, DEEPER, RULED),
+            unit=self.unit,
+            inside=self._inside(),
+            per=np.where(her.contact, DEEPER, RULED),
             put=self.put,
             turns=[touch.turn for touch in seen],
             hips=[size * touch.hip for touch in seen],
