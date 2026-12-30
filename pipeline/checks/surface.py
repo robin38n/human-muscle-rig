@@ -2,7 +2,7 @@ import json
 
 import numpy as np
 
-from .. import fixtures, parallel, pose, rays
+from .. import fixtures, graph, parallel, pose, rays
 from ..paths import BUILD
 from . import keep_worst
 from .files import _metadata
@@ -11,9 +11,6 @@ SEE_THROUGH = 0.0016
 
 
 def closed_manifold(V, F):
-    from scipy import sparse
-    from scipy.sparse import csgraph
-
     from .. import meshops
 
     V, F = meshops.weld(np.asarray(V, np.float64), np.asarray(F, np.int64))
@@ -27,8 +24,7 @@ def closed_manifold(V, F):
     n, corner = len(V), F.ravel()
     ends = np.concatenate([corner * n + np.roll(F, -1, axis=1).ravel(), corner * n + np.roll(F, -2, axis=1).ravel()])
     nodes, index = np.unique(ends, return_inverse=True)
-    ring = sparse.coo_matrix((np.ones(len(corner)), (index[: len(corner)], index[len(corner) :])), (len(nodes),) * 2)
-    fans, used = csgraph.connected_components(ring, directed=False)[0], len(np.unique(F))
+    fans, used = graph.parts(len(nodes), index[: len(corner)], index[len(corner) :])[0], len(np.unique(F))
     if fans != used:
         problems.append(f"{fans - used} vertices where the faces meet in more than one fan")
     if (pieces := len(np.unique(meshops.components(F, n)))) != 1:

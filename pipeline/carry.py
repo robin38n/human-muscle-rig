@@ -1,6 +1,8 @@
+import copy
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
+from itertools import chain
 from pathlib import Path
 
 import numpy as np
@@ -28,16 +30,19 @@ from . import (
     tiles,
     trace,
 )
+from .checks.body import BETWEEN, SHAPES
 from .paths import BODIES, BODY, BUILD
 
 HAND = 0.03
 TURN = 1.5
 HELD = 0.5e-3
+KEPT = np.radians(0.25)
+ROUNDS = 3
+SPARED = 0.5
 RULED = 0.1
 DEEPER = 0.5e-3
 LOOSE = 20.0
 WATCHED = 6
-FINE = 0.15
 NOWHERE = -1
 TURNED = 5.0
 STEPS = 4
@@ -91,7 +96,19 @@ class Figure:
         self.m, self.light, self.sk, self.motion = m, light, m.skeleton, motion
         self.mass, self.rules, self.skin = masses.segments(m.skeleton), limits.Together(m.skeleton), pose.Surface(m)
         self.tiles = tuple(tiles.skin(own.V, own.joints, own.weights) for own in (self.skin, pose.Surface(light)))
-        self._under = {}
+        self.contact, self._under = np.array([rule == limits.CONTACT for rule, _ in self.rules.terms]), {}
+        self.between = SPARED * np.where(self.contact, SHAPES, BETWEEN)
+
+    def playing(self, motion):
+        out = copy.copy(self)
+        out.motion = motion
+        return out
+
+    def played(self, name):
+        try:
+            return build.sample_clips(self.m, self.motion.only([], [name]))[0]
+        except ValueError as problem:
+            return problem
 
     def under(self, anchor):
         key = anchor.joint, tuple(anchor.offset), anchor.within, anchor.region
@@ -140,6 +157,9 @@ class Touch:
     stands: bool
     held: list = field(default_factory=list)
     joined: list = field(default_factory=list)
+    played: tuple = ()
+    grips: dict = field(default_factory=dict)
+    kept: list = field(default_factory=list)
     near: dict = field(default_factory=dict)
     watched: dict = field(default_factory=dict)
     round_it: dict = field(default_factory=dict)
@@ -159,7 +179,7 @@ def _reached(keys, k, frames):
 def touches(him, poses, clips, keyed):
     motion, sk, layers, out = him.motion, him.sk, him.m.layers, []
 
-    def seen(name, still, q, root, setup, hold, bent=None):
+    def seen(name, still, q, root, setup, hold, bent=None, reach=(), played=(), shown=None):
         by = pose.qmul(q[0], pose.qconj(motion.local(name)[0][0]))
         world = pose.world_matrices(sk, q, root)
         solids, held = him.solids(setup), anchors.held(hold, motion.anchors)
@@ -186,6 +206,9 @@ def touches(him, poses, clips, keyed):
         touch.joined = [
             (a.name, b.name, a.point(world) - b.point(world)) for a, b in anchors.touches(hold, motion.anchors)
         ]
+        touch.played = played
+        for hand, way in _grips(sk, reach, held).items():
+            touch.grips[hand] = way, shown[hand, :3, :3].T @ world[hand, :3, :3]
         touch.near, touch.watched = him.touched(world, solids)
         out.append(touch)
 
@@ -215,7 +238,22 @@ def touches(him, poses, clips, keyed):
             turn = pose.qmul(placed[f][0], pose.qconj(sampled[f][0]))
             soft = placing.held_by(sk, reaching, dict(held))
             turn, root = placing.placement(sk, layers, q, lift[f], held, roots[f], turn, soft)
-            seen(key, False, pose.turned(q, turn), root, setup, frames[f].hold)
+            given = {"reach": reaching, "played": (name, f), "shown": pose.world_matrices(sk, placed[f], roots[f])}
+            seen(key, False, pose.turned(q, turn), root, setup, frames[f].hold, **given)
+    return out
+
+
+def _grips(sk, reach, held):
+    out = {}
+    for arm in reach:
+        own = [(anchor.joint, target) for anchor, target in held.items() if anchor.joint in sk.below(arm)]
+        if not anchors._is_arm(sk, arm) or len(own) != 1:
+            continue
+        hand, target = own[0]
+        if target is not anchors.PIN and (target.kind == "line" or target.kind == "plane" and target.tilt is None):
+            out[hand] = target.direction
+        elif target is anchors.PIN or target.tilt is None:
+            out[hand] = None
     return out
 
 
@@ -240,8 +278,10 @@ def _turn(v):
 
 
 class Fit:
-    def __init__(self, her, seen, names, size, him_offset):
-        self.her, self.size = her, size
+    held = HELD
+
+    def __init__(self, her, seen, names, size, him_offset, back=-np.inf):
+        self.her, self.size, self.names, self.back = her, size, names, back
         sk, self.seen = her.sk, [t for t in seen if t.pose in names]
         angles, q, hung = her.motion._given(her.motion.poses[names[0]], f"pose {names[0]}")
         ranges = limits.load(sk)
@@ -261,7 +301,7 @@ class Fit:
         self.free = [(joints, r) for joints, r in chains + single if not hung & set(joints)]
         self.even = self._even()
         self.put = sk.offsets[0] - size * him_offset
-        self.x = np.zeros(len(self.free) + 6 * len(self.seen))
+        self.unit, self.x = np.full(len(self.free), TURN), np.zeros(len(self.free) + 6 * len(self.seen))
 
     def _even(self):
         sk, rest = self.her.sk, {}
@@ -270,8 +310,8 @@ class Fit:
             uneven = {r for r in {*mine, *twin} if abs(mine.get(r, 0.0) - twin.get(r, 0.0)) > 1e-6}
             aside = [mine.get(r, 0.0) for r in AXES[1:]] if sk.mirror[j] == j else [0.0, 0.0]
             if name == "root":
-                aside[0] %= 180.0
-            if uneven or any(aside):
+                aside[0] = (aside[0] + 90.0) % 180.0 - 90.0
+            if uneven or max(map(abs, aside)) > 1e-6:
                 return False
         return True
 
@@ -295,7 +335,8 @@ class Fit:
     def linked(self, touch):
         held = [([self._part(name)], at) for name, at, fixes, _ in touch.held if fixes is None]
         joined = [([self._part(a), self._part(b, -1.0)], way) for a, b, way in touch.joined]
-        return [(parts, self.size * at, HELD) for parts, at in held + joined]
+        kept = [([(joint, (*own, 0.0))], way, KEPT) for joint, own, way in touch.kept]
+        return [(parts, self.size * at, self.held) for parts, at in held + joined] + kept
 
     def _ends(self):
         ranges, out = limits.load(self.her.sk), []
@@ -308,11 +349,13 @@ class Fit:
             out.append((lo - 1e-9, hi + 1e-9))
         return out
 
+    def _inside(self):
+        spare, past = np.where(self.her.contact, 1e-3, limits.SLACK / 2), self.her.rules.excess([self.base])[0]
+        return np.maximum(spare - np.maximum(np.where(np.isfinite(past), past, -np.inf) + spare, 0.0), self.back)
+
     def _task(self):
         her, sk, size, seen = self.her, self.her.sk, self.size, self.seen
         rules, column, anchor = her.rules, pose.columns(sk), her.motion.anchors
-        contact = np.array([rule == limits.CONTACT for rule, _ in rules.terms])
-        spare, past = np.where(contact, 1e-3, limits.SLACK / 2), rules.excess([self.base])[0]
         linked = [self.linked(touch) for touch in seen]
         guided = [[held for held in touch.held if held[2] is not None] for touch in seen]
         parts = [own for links in linked for own, *_ in links]
@@ -332,17 +375,14 @@ class Fit:
         return native.struct(
             "fitting",
             "Task",
-            even=self.even,
-            ruled=False,
-            held_within=HELD,
+            held_within=self.held,
             base=pose.rows(sk, [self.base], 4 * len(rules.arms))[0],
             first_moved=first([joints for joints, _ in self.free]),
             moved=[column[j, rotation] for joints, rotation in self.free for j in joints],
             ends=self._ends(),
-            unit=np.full(len(self.free), TURN),
-            twin=self._twins(),
-            inside=spare - np.maximum(np.where(np.isfinite(past), past, -np.inf) + spare, 0.0),
-            per=np.where(contact, DEEPER, RULED),
+            unit=self.unit,
+            inside=self._inside(),
+            per=np.where(her.contact, DEEPER, RULED),
             put=self.put,
             turns=[touch.turn for touch in seen],
             hips=[size * touch.hip for touch in seen],
@@ -377,11 +417,9 @@ class Fit:
         )  # fmt: skip
 
     def _solve(self):
-        her, x, left = self.her, np.zeros(len(self.x)), np.zeros(len(self.free), bool)
+        her = self.her
         figure, rules, mass = pose.figure(her.sk), her.rules.laid, her.mass.laid
-        native.compiled("fitted")(figure, rules, mass, *her.tiles, self._task(), x, left)
-        self.free = [one for one, kept in zip(self.free, left) if kept]
-        self.x = np.r_[x[: len(left)][left], x[len(left) :]]
+        native.compiled("fitted")(figure, rules, mass, *her.tiles, self._task(), self.x)
 
     def solve(self):
         sk = self.her.sk
@@ -404,6 +442,8 @@ class Fit:
             least, most = ranges.get(j, {}).get(r, {}).get("limit", (-np.inf, np.inf))
             angles[j][r] = min(max(angles[j][r] - degrees, least), most)
         out = {j: {r: round(float(v), 3) + 0.0 for r, v in angles[j].items()} for j in sk.names if j in angles}
+        out = {j: {r: v for r, v in own.items() if v or r in self.base.get(j, ())} for j, own in out.items()}
+        out = {j: own for j, own in out.items() if own}
         if not self.free:
             return out, (0.0, "root", AXES[0])
         most = int(np.argmax(np.abs(self.x[:n])))
@@ -416,9 +456,9 @@ class Fit:
             turn = pose.qmul(_turn(own), touch.turn)
             if abs(touch.by[3]) > np.cos(np.radians(TURNED / 2)):
                 turn = pose.qmul(pose.qconj(touch.by), turn)
-            found.setdefault(touch.still, (turn, np.degrees(np.linalg.norm(own)), touch.free))
-        if not found or (True in found and not found[True][2]):
-            return found[True][0] if found and found[True][1] >= FINE else None
+            found.setdefault(touch.still, (turn, touch.free))
+        if not found or (True in found and not found[True][1]):
+            return found[True][0] if found else None
         turns = [found[still][0] for still in (False, True) if still in found]
         return turns[0] if abs(turns[0] @ turns[-1]) > np.cos(np.radians(TURNED / 2)) else turns[-1]
 
@@ -473,21 +513,61 @@ def _jump(sk, clip):
     return float(over[f, j]), int(f) + 2, sk.names[j]
 
 
-def quick_check(her, motion, poses, clips):
-    m, light, placed, sampled, out = her.m, her.light, {}, [], []
+def _past(figure, clip):
+    past = figure.rules.excess_of(clip["rotations"])
+    return np.where(np.isfinite(past), past, -np.inf)
+
+
+def _pressed(him, her, name, clip):
+    keys, past, out = her.motion.clips[name]["keys"], _past(her, clip), {}
+    if (past <= her.between).all():
+        return out
+    past -= np.maximum(her.between, _past(him, him.played(name)).max(axis=0))
+    at = [_reached(keys, k, len(past)) for k in range(len(keys))]
+    for before, here, after in zip([at[0], *at], keys, [*at[1:], at[-1]]):
+        if (far := past[before : after + 1].max(axis=0)).max() > 0:
+            out[here[1]] = np.maximum(out.get(here[1], -np.inf), far)
+    return out
+
+
+def _held_back(her, name, far):
+    own = her.rules.excess_of(her.motion.local(name)[0][None])[0]
+    return np.where(far > 0, far - np.where(np.isfinite(own), own, np.inf), -np.inf)
+
+
+def _as_played(her, touch, clip):
+    shown, out = pose.world_matrices(her.sk, clip["rotations"][touch.played[1]], np.zeros(3))[:, :3, :3], []
+    for hand, (way, apart) in touch.grips.items():
+        turn = shown[hand] @ apart
+        out += [(hand, turn.T @ along, along) for along in (turn.T[:2] if way is None else [way])]
+    return out
+
+
+def _problems(her, poses, played):
+    placed, out, clips = {}, [], []
     try:
         for name in poses:
-            placed[name] = placing.place_pose(m, motion, name)
-        for name in clips:
-            clip = build.sample_clips(m, motion.only([], [name]))[0]
-            far, frame, joint = _jump(m.skeleton, clip)
+            placed[name] = placing.place_pose(her.m, her.motion, name)
+        for clip in played:
+            if isinstance(clip, ValueError):
+                raise clip
+            far, frame, joint = _jump(her.sk, clip)
             if far > JUMP:
-                out.append(f"steps: {name} frame {frame}: {joint} jumps by {far * 1000:.0f} mm")
-            sampled.append(_thinned(clip, motion.clips[name]))
+                out.append(f"steps: {clip['name']} frame {frame}: {joint} jumps by {far * 1000:.0f} mm")
+            clips.append(_thinned(clip, her.motion.clips[clip["name"]]))
     except ValueError as problem:
         return [f"placement: {problem}"]
-    results, _ = check_run.run(check_run.Placed(m, light, motion, placed, sampled), QUICK, _quiet)
+    results, _ = check_run.run(check_run.Placed(her.m, her.light, her.motion, placed, clips), QUICK, _quiet)
     return out + [f"{r['name']}: {r['detail'].split('; ')[0]}" for r in results if not r["ok"]]
+
+
+def _fails(her, poses, played):
+    if not _problems(her, poses, played.values()):
+        return {}
+    units = [(("pose", name), ([name], [])) for name in poses]
+    units += [(("clip", name), ([], [clip])) for name, clip in played.items()]
+    found = parallel.tmap(lambda unit: _problems(her, *unit[1]), units)
+    return {unit: problems for (unit, _), problems in zip(units, found) if problems}
 
 
 def _quiet(*_):
@@ -495,22 +575,15 @@ def _quiet(*_):
 
 
 @trace.once
-def _models(body):
-    return model.build(_quiet, body), lite.build(_quiet, body)
+def _figure(body):
+    m = model.build(_quiet, body)
+    return Figure(m, lite.build(_quiet, body), None), pose.Body(m), anchors.load(m.skeleton)
 
 
-_shared = {}
-
-
-def _share(data, flat, before):
-
-    def figure(body, own):
-        m, light = _models(body)
-        parts = [motionfile.examples(body), own] if before else [own]
-        return Figure(m, light, pose.Motion(m.skeleton, parts, pose.Body(m), anchors.load(m.skeleton)))
-
-    _shared.update(him=figure(BODIES[0], data), her=figure(BODY, flat), size=bodies.load()["stature"])
-    _shared["keyed"] = {key[1] for clip in flat["clips"].values() for key in clip["keys"]}
+def _playing(body, own, before):
+    figure, solid, places = _figure(body)
+    parts = [motionfile.examples(body), own] if before else [own]
+    return figure.playing(pose.Motion(figure.sk, parts, solid, places))
 
 
 def _alike(poses):
@@ -534,22 +607,6 @@ def _reaching(motion, name):
         return None
     time, key, options = spec["keys"][0]
     return {**spec, "keys": [[time, key, {**options, "reach": legs + arms}], *spec["keys"][1:]]}
-
-
-def _touched(unit):
-    kind, name = unit
-    return touches(_shared["him"], *(([name], []) if kind == "pose" else ([], [name])), keyed=_shared["keyed"])
-
-
-def _fitted(work):
-    names, seen = work
-    return Fit(_shared["her"], seen, names, _shared["size"], _shared["him"].sk.offsets[0]).solve()
-
-
-def _checked(work):
-    (kind, name), poses, clips = work
-    motion = _shared["her"].motion.replaced(poses, clips)
-    return quick_check(_shared["her"], motion, *(([name], []) if kind == "pose" else ([], [name])))
 
 
 def _groups(data):
@@ -587,87 +644,136 @@ def _group(names, played, data, flat):
     )
 
 
-def _judged(pool, flat, units, poses, clips):
-    if not units:
-        return {}
-    keys = {("clip", c): [key[1] for key in spec["keys"]] for c, spec in flat["clips"].items()}
-    mine = [{n: poses[n] for n in keys.get(unit, [unit[1]]) if n in poses} for unit in units]
-    return dict(zip(units, pool.imap(_checked, [(unit, own, clips) for unit, own in zip(units, mine)])))
+@dataclass
+class _Try:
+    her: Figure
+    changes: dict
+    played: dict
+    clips: dict = field(default_factory=dict)
+    fails: dict = field(default_factory=dict)
+
+    def judged(self, names, clips):
+        self.fails = _fails(self.her, names, {name: self.played[name] for name in clips})
+        return self
+
+    def reaching(self, written):
+        out, found = {}, dict(self.fails)
+        for name in [name for kind, name in self.fails if kind == "clip"]:
+            if spec := _reaching(written, name):
+                her = self.her.playing(self.her.motion.replaced(clips={name: spec}))
+                left = _problems(her, [], [her.played(name)])
+                if len(left) < len(found["clip", name]):
+                    out[name], found["clip", name] = spec, left
+        return replace(self, clips=out, fails={unit: left for unit, left in found.items() if left})
+
+    def many(self):
+        return sum(map(len, self.fails.values()))
 
 
-def _work(data, flat, before, skeleton, todo):
-    poses, changes, clips, fails, notes = {}, {}, {}, {}, {}
-    todo_poses = [n for names, _, _ in todo for n in names]
-    todo_clips = [c for _, played, _ in todo for c in played]
-    units = [("clip", c) for c in todo_clips] + [("pose", n) for n in todo_poses]
-    rest = [n for n in todo_poses if set(flat["poses"][n]) <= {"public"}]
-    poses.update({n: flat["poses"][n] for n in rest})
-    alike = _alike({n: flat["poses"][n] for n in todo_poses if n not in rest})
-    with parallel.Pool(_share, (data, flat, before)) as pool:
-        seen = [touch for found in pool.imap(_touched, units) for touch in found]
-        for names, (angles, change) in zip(
-            alike, pool.imap(_fitted, [(n, [t for t in seen if t.pose in n]) for n in alike])
-        ):
-            for name in names:
-                spec, changes[name] = flat["poses"][name], change
-                poses[name] = {k: spec[k] for k in motionfile.NOT_ANGLES if k in spec and k != "hang"} | angles
+class _Fits:
+    def __init__(self, him, her, poses, clips):
+        self.him, self.written, self.her = him, her, her
+        self.size, flat = bodies.load(BODY)["stature"], her.motion.poses
+        self.poses = {name: flat[name] for name in poses}
+        keyed = {key[1] for clip in her.motion.clips.values() for key in clip["keys"]}
+        units = [([], [name]) for name in clips] + [([name], []) for name in poses]
+        self.alike = _alike({name: spec for name, spec in self.poses.items() if not set(spec) <= {"public"}})
+        self.own = {name: k for k, names in enumerate(self.alike) for name in names}
+        self.seen, self.back, self.changes = [[] for _ in self.alike], [-np.inf] * len(self.alike), {}
+        for touch in chain.from_iterable(parallel.tmap(lambda unit: touches(him, *unit, keyed), units)):
+            if touch.pose in self.own:
+                self.seen[self.own[touch.pose]].append(touch)
+        self.played, self.first, open_, stale = {}, None, range(len(self.alike)), clips
+        for left in reversed(range(ROUNDS)):
+            self._fit(open_)
+            self.played.update(zip(stale, parallel.tmap(self.her.played, stale)))
+            if not left or not (open_ := self._press(stale)):
+                break
+            self.first = self.first or self.now()
+            stale = [name for name in clips if any(self.own.get(k[1]) in open_ for k in her.motion.clips[name]["keys"])]
 
-        fails |= _judged(pool, flat, units, poses, {})
-        written = pose.Motion(
-            skeleton, [*([motionfile.examples()] if before else []), flat], anchors=anchors.load(skeleton)
-        )
-        reaching = {name: _reaching(written, name) for kind, name in units if kind == "clip" and fails[kind, name]}
-        reaching = {name: spec for name, spec in reaching.items() if spec}
-        for unit, found in _judged(pool, flat, [("clip", name) for name in reaching], poses, reaching).items():
-            if len(found) < len(fails[unit]):
-                fails[unit], clips[unit[1]] = found, reaching[unit[1]]
-        failing_groups = []
-        fallback_units = []
-        for names, played, _ in todo:
-            mine = [("pose", name) for name in names] + [("clip", name) for name in played]
-            found = [f"{kind} {name}: {p}" for kind, name in mine for p in fails[kind, name]]
-            if found:
-                failing_groups.append((names, played, mine, found))
-                fallback_units.extend(mine)
-        fallback_results = _judged(pool, flat, fallback_units, {}, {})
-        for names, played, mine, found in failing_groups:
-            as_written = {u: fallback_results[u] for u in mine}
-            if sum(map(len, as_written.values())) < len(found):
-                notes[tuple(names), tuple(played)] = f"as written: {', '.join(names)} (fitted, {'; '.join(found)})"
-                fails |= as_written
-                for name in names:
-                    poses[name] = flat["poses"][name]
-                    changes.pop(name, None)
-                for name in played:
-                    clips.pop(name, None)
-    return [
-        {
-            "poses": {n: poses[n] for n in names},
-            "clips": {c: clips[c] for c in played if c in clips},
-            "changes": {n: changes[n] for n in names if n in changes},
-            "fails": [[kind, name, fails[kind, name]] for kind, name in [*(("pose", n) for n in names),
-                                                                            *(("clip", c) for c in played)]],
-            "as_written": notes.get((tuple(names), tuple(played))),
+    def now(self):
+        return _Try(self.her, dict(self.changes), dict(self.played))
+
+    def _fit(self, those):
+        def fitted(k):
+            given = self.seen[k], self.alike[k], self.size, self.him.sk.offsets[0], self.back[k]
+            return Fit(self.written, *given).solve()
+
+        for k, (angles, change) in zip(those, parallel.tmap(fitted, those)):
+            for name in self.alike[k]:
+                spec, self.changes[name] = self.poses[name], change
+                kept = {key: spec[key] for key in motionfile.NOT_ANGLES if key in spec and key != "hang"}
+                self.poses[name] = kept | angles
+        self.her = self.her.playing(self.her.motion.replaced(self.poses))
+
+    def _press(self, names):
+        played, pressed = {name: c for name, c in self.played.items() if not isinstance(c, ValueError)}, set()
+        for name in (name for name in names if name in played):
+            for key, far in _pressed(self.him, self.her, name, played[name]).items():
+                if (k := self.own.get(key)) is not None:
+                    self.back[k] = np.maximum(self.back[k], _held_back(self.her, key, far))
+                    pressed.add(k)
+        for touch in chain.from_iterable(self.seen[k] for k in pressed):
+            if touch.grips and touch.played and touch.played[0] in played:
+                touch.kept = _as_played(self.her, touch, played[touch.played[0]])
+        return sorted(pressed)
+
+
+def _work(data, flat, before, todo):
+    him, written = _playing(BODIES[0], data, before), _playing(BODY, flat, before)
+    fits = _Fits(him, written, *([name for group in todo for name in group[own]] for own in (0, 1)))
+
+    def tries(names, clips):
+        yield (eased := fits.now().judged(names, clips))
+        yield eased.reaching(written.motion)
+        if fits.first and any(fits.first.her.motion.poses[name] != fits.poses[name] for name in names):
+            yield fits.first.judged(names, clips)
+        yield _Try(written, {}, {name: written.played(name) for name in clips}).judged(names, clips)
+
+    def settled(group):
+        names, clips, _ = group
+        best = first = None
+        for one in tries(names, clips):
+            first = first or one
+            best = one if best is None or one.many() < best.many() else best
+            if not best.fails:
+                break
+        said = [f"{kind} {name}: {problem}" for (kind, name), found in first.fails.items() for problem in found]
+        return {
+            "poses": {name: best.her.motion.poses[name] for name in names},
+            "clips": best.clips,
+            "changes": {name: best.changes[name] for name in names if name in best.changes},
+            "fails": [[kind, name, found] for (kind, name), found in best.fails.items()],
+            "as_written": f"as written: {', '.join(names)} (fitted, {'; '.join(said)})"
+            if best.her is written
+            else None,
         }
-        for names, played, _ in todo
-    ]  # fmt: skip
+
+    return parallel.tmap(settled, todo)
+
+
+def _written(data, before):
+    skeleton = _figure(BODY)[0].sk
+    every = {**(motionfile.load(motionfile.examples(BODIES[0]))["poses"] if before else {}), **data["poses"]}
+    flat = {name: motionfile.based(every, name) for name in data["poses"]}
+    flat = {**sized({**data, "poses": flat}, bodies.load(BODY)["stature"]), "body": skeleton.body}
+    return {**flat, "anchors": anchors.carried(skeleton, data["anchors"])}
+
+
+def _pieces(data, flat):
+    groups = _groups(flat)
+    grouped = {clip for _, played in groups for clip in played}
+    alone = [([], [clip]) for clip in flat["clips"] if clip not in grouped]
+    return [_group(names, played, data, flat) for names, played in [*groups, *alone]]
 
 
 def carried(data, before=True, log=print):
-    _models(BODIES[0])
-    skeleton, size = _models(BODY)[0].skeleton, bodies.load()["stature"]
-    every = {**(motionfile.load(motionfile.examples(BODIES[0]))["poses"] if before else {}), **data["poses"]}
-    flat = {name: motionfile.based(every, name) for name in data["poses"]}
-    flat = {**sized({**data, "poses": flat}, size), "body": skeleton.body}
-    flat["anchors"] = anchors.carried(skeleton, data["anchors"])
-
-    groups = _groups(flat)
-    grouped_clips = {c for _, played in groups for c in played}
-    all_groups = [*groups, *[([], [c]) for c in flat["clips"] if c not in grouped_clips]]
-    items = [_group(names, played, data, flat) for names, played in all_groups]
+    size, flat = bodies.load(BODY)["stature"], _written(data, before)
+    items = _pieces(data, flat)
     poses, changes, clips, fails = {}, {}, {}, {}
     store = "carry-groups" if before else "carry-examples"
-    for found in kept.each(store, partial(_work, data, flat, before, skeleton), items, size, before):
+    for found in kept.each(store, partial(_work, data, flat, before), items, size, before):
         poses.update(found["poses"])
         clips.update(found["clips"])
         changes.update(found["changes"])
@@ -680,11 +786,11 @@ def carried(data, before=True, log=print):
     if changes:
         most = max(changes, key=lambda name: abs(changes[name][0]))
         middle, (degrees, joint, rotation) = np.median([abs(v) for v, *_ in changes.values()]), changes[most]
-        reused = len(all_groups) - kept.ran(store)
+        reused = len(items) - kept.ran(store)
         log(
-            f"{len(poses)} poses and {len(data['clips'])} clips on the {skeleton.body} body; the most an angle changes "
+            f"{len(poses)} poses and {len(data['clips'])} clips on the {BODY} body; the most an angle changes "
             f"is {middle:.1f} degrees in the middle pose, {abs(degrees):.1f} in {most} ({joint}.{rotation})"
-            + (f" ({reused} of {len(all_groups)} groups kept)" if reused else "")
+            + (f" ({reused} of {len(items)} groups kept)" if reused else "")
         )
     if clips:
         log(f"limbs that reach now: {', '.join(sorted(clips))}")
