@@ -126,6 +126,17 @@ def test_points_are_carried_where_they_are_to_go_by_the_joints_that_go_there():
     assert np.allclose(W, [0.25, 0.5, 0.25], atol=0.01)
 
 
+def test_joints_that_move_alike_share_an_edge_evenly_and_not_by_the_last_bits():
+    V, rng = np.array([[-0.08, 1.2, 0.0], [-0.06, 1.2, 0.0], [-0.04, 1.2, 0.0]]), np.random.default_rng(0)
+    still, up = np.eye(4), np.eye(4)
+    up[1, 3] = 0.04
+    matrices = np.array([[still, still, still], [still, up, up]])
+    goes = np.stack([V, V + [0, 0.02, 0]], axis=1)
+    for by in (0, 1e-12, 1e-9):
+        shaken = matrices + by * rng.standard_normal(matrices.shape)
+        assert np.allclose(laid.carried_to(V, goes, shaken, [0, 1, 2], np.ones(2)), [0.5, 0.25, 0.25], atol=0.01)
+
+
 def test_an_edge_comes_to_lie_between_the_ribs_and_what_covers_it():
     x, y = (axis.ravel() for axis in np.meshgrid(np.linspace(-0.1, 0, 41), np.linspace(1.1, 1.3, 81)))
     ribs = np.stack([x, y, np.zeros_like(x)], axis=1)
