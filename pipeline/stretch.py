@@ -26,6 +26,7 @@ NOT_ATTACHED = {
     "gastrocnemius_medial": ("shin",),
     "gastrocnemius_lateral": ("shin",),
     "infrahyoid_muscles": ("clavicle",),
+    "palmaris_longus": ("radius", "index_01"),
 }
 
 
@@ -223,9 +224,10 @@ def attachments(m):
 
     def spanning(inst):
         first = found(inst)
-        closer = [{"between": True}] + [{"reach": REACH[0]}] * (inst.structure.layer == "connective")
-        ways = (first, *(found(inst, **way) for way in closer)) if len(_groups(first)) < 2 else (first,)
-        return next((way for way in ways if len(_groups(way)) > 1), first)
+        if len(_groups(first)) > 1:
+            return first
+        wider = found(inst, REACH[0], between=inst.structure.layer == "muscles")
+        return wider if len(_groups(wider)) > 1 else first
 
     contacts = _units(m, {inst.id: spanning(inst) for inst in own})
     for inst in own:
