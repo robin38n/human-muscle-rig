@@ -85,7 +85,7 @@ def build(name, halves=None, log=print, side=None, spec=None):
     poses = region.poses_of(spec, "pilot", "fit", "held")
     given = spec["wraps"], spec["turns"], side or spec["side"]
     others = spec.get("active", ()), spec["beside"], spec.get("opens", region.OPENS), spec.get("tone", region.TONE)
-    others += (spec.get("crowded", ()),)
+    others += (spec.get("crowded", ()), spec.get("refine"))
     return region.build(half, spec["soft"], spec["bones"], poses, *given, log, before, *others)
 
 

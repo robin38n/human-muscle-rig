@@ -245,6 +245,16 @@ class State:
     pressure: np.ndarray | None = None
 
 
+def attachments(on, bound):
+    free = np.zeros(len(on.body), bool)
+    free[: len(bound)] = bound < 0
+    rim = np.zeros(len(on.body), bool)
+    for a, b in ((0, 1), (1, 0)):
+        rim[on.edges[free[on.edges[:, a]], b]] = True
+    ours = np.flatnonzero(bound >= 0)
+    return ~rim[ours], on.area[ours]
+
+
 class System:
     content = None
     epimysium = None
@@ -260,7 +270,7 @@ class System:
     by = ()
     given = ()
 
-    def __init__(self, softs, bones, stress, reach, glue=()):
+    def __init__(self, softs, bones, stress, reach, glue=(), anchors=None):
         self.softs, self.bones, self.stress = softs, bones, stress
         first = np.cumsum([0, *(len(b.cells.X) for b in softs)])
         X = np.concatenate([b.cells.X for b in softs])
@@ -317,12 +327,7 @@ class System:
             (self.share[: self.soft_points].ravel(), (rows, self.nodes[: self.soft_points].ravel())),
             shape=(len(self.rest), self.n),
         )
-        free = np.zeros(len(self.rest), bool)
-        free[: self.soft_points] = bound < 0
-        rim = np.zeros(len(self.rest), bool)
-        for a, b in ((0, 1), (1, 0)):
-            rim[self.on.edges[free[self.on.edges[:, a]], b]] = True
-        self.core = ~rim[ours]
+        self.core, bonded = attachments(self.on, bound) if anchors is None else anchors
         loose = np.concatenate([np.full(len(b.V), b.loose) for b in softs])[ours]
         weak = np.concatenate([np.zeros(len(b.V), bool) if b.weak is None else b.weak for b in softs])[ours]
         pairs = np.stack([number[ours], number[start[-1] :]], axis=1)
@@ -333,7 +338,7 @@ class System:
             first = own[np.lexsort((far, ~self.core[own], weak[own]))[:HOLD]]
             self.core[first] = True
         self.core &= ~(loose | weak)
-        firm = BOND * self.on.area[ours] * np.where(self.core, 1.0, RIM)
+        firm = BOND * bonded * np.where(self.core, 1.0, RIM)
         self.shells = [(start[k], b.shell) for k, b in enumerate(softs) if b.shell is not None]
         self.whole = []
         for k, b in enumerate(softs):

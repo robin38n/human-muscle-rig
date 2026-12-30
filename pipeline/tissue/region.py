@@ -10,7 +10,7 @@ from scipy.spatial import cKDTree
 
 from .. import catalog, meshops, pose, stretch
 from ..forms import spec_of
-from . import anatomy, areolar, cage, cells, equilibrium, fibres, law, measure, sheet, touch, wrap
+from . import anatomy, areolar, cage, cells, equilibrium, fibres, law, measure, refine, sheet, touch, wrap
 
 SIDE = 0.008
 MU = 1000.0
@@ -80,6 +80,7 @@ class Region:
     joints: list = field(default_factory=list)
     tone: float = TONE
     crowded: list = field(default_factory=list)
+    divided: dict = field(default_factory=dict)
     _looked: ClassVar = None, ()
 
     def __getstate__(self):
@@ -531,6 +532,23 @@ def _held(half, bones, alike, ends, cages):
     return out
 
 
+def _divisions(refine_from, source, half, names, bones, ends):
+    divisions = {}
+    spec = anatomy.table()["regions"][refine_from]
+    use = [n for n in names if n in spec["soft"]]
+    source_bones = [p for n in spec["bones"] for p in source.parts(n)]
+    other = ends
+    if source_bones != bones or names != spec["soft"]:
+        other, _ = fixed(source, use, source_bones, poses_of(spec, "pilot", "fit", "held"))
+    for n in use:
+        points, faces = half.soft[n]
+        held = refine.pins(len(points), other[n], source_bones)
+        x, f, edge = refine.cut(points, faces, held, spec["side"])
+        if len(edge):
+            divisions[n] = x, f, edge
+    return divisions
+
+
 def _loose(system, names):
     corners = system.cells.corners
     a, b = np.repeat(corners, 8, 1).ravel(), np.tile(corners, (1, 8)).ravel()
@@ -543,7 +561,7 @@ def _loose(system, names):
 
 
 def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print, before=None, active=(), beside=(),
-          opens=OPENS, tone=TONE, crowded=()):  # fmt: skip
+          opens=OPENS, tone=TONE, crowded=(), refine_from=None):  # fmt: skip
     bones = [part for name in frame for part in half.parts(name)]
     placed = [pose.matrices(half.skeleton, spec) for spec in ({}, *poses)]
     own = [half.bone_matrices(bones, M) for M in placed]
@@ -617,14 +635,18 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
     wide = np.percentile(reach[own] * 1e3, [5, 25, 50])
     log(f"contact begins at {wide[0]:.2f}, {wide[1]:.2f} and {wide[2]:.2f} mm (5, 25, 50 % of the points)")
 
+    divisions = _divisions(refine_from, before or half, half, names, bones, ends) if refine_from else {}
+    divided = {n: v[2] for n, v in divisions.items()}
+    at_rest, farther = [], []
     softs, cages, ways, bridges, gives = [], {}, {}, {}, {}
     for name in names:
         k = number[name]
         at = slice(starts[k], starts[k + 1])
         X = V[at]
+        Z, faces, edge = divisions.get(name, (X, half.soft[name][1], None))
         try:
             also, gaps = _bridged(X, half.soft[name][1], ends[name], side / (2 * cage.FINE))
-            box = cage.around(X, half.soft[name][1], side, also=also)
+            box = cage.around(Z, half.soft[name][1], side, also=also)
         except ValueError as problem:
             raise ValueError(f"{name}: {problem}") from None
         if gaps:
@@ -634,17 +656,21 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         stop = np.setdiff1d(carried["to"], carried["from"])
         share = 1.0 if name.endswith("tendon") else 0.0 if name in anatomy.table().get("fleshy", ()) else None
         way = fibres.of(box, carried["from"], stop, tendon=share)
-        bound = np.full(len(X), -1)
-        for partner, points in (item for own in ends[name].values() for item in own.items()):
-            if partner in half.bones:
-                bound[points] = number[partner] - len(softs_)
+        bound = refine.pins(len(Z), ends[name], bones)
+        at_rest.append(bound[: len(X)])
+        tags = on.tied[at]
+        current = reach[at]
+        if edge is not None:
+            tags = refine.links(tags, edge)
+            current = np.concatenate([current, current[edge].min(1)])
+        farther.append(current)
         gives[name] = np.where(_squeezed(half, box, bones, alike, poses_of_bones, crowded), GIVES, 1.0)
         slack = [part for bone in anatomy.table().get("slack", {}).get(name, ()) for part in half.parts(bone)]
         weak = np.isin(bound, [number[part] - len(softs_) for part in slack if part in number])
         body_ = cells.Cells(box.X, box.corners, box.filled, *_material(box, way, gives=gives[name]))
-        softs.append(equilibrium.Soft(name, X, half.soft[name][1], body_, box.nodes, box.share, box.cell,
+        softs.append(equilibrium.Soft(name, Z, faces, body_, box.nodes, box.share, box.cell,
                                       np.full(len(box.X), -1), bound, weak=weak | (gives[name][box.cell] < 1),
-                                      tied=on.tied[at]))  # fmt: skip
+                                      tied=tags))  # fmt: skip
         cages[name], ways[name] = box, way
     for name, (_, F_, held) in sleeves.items():
         at = slice(starts[number[name]], starts[number[name] + 1])
@@ -663,11 +689,18 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         ours, theirs = set(ours.tolist()), set(theirs.tolist())
         glue += [(first[a] + n, first[b] + m) for n, m in both if m is not None and (n in ours or m in theirs)]
     bodies = [equilibrium.Bone(n, *solid[n], on.tied[starts[number[n]] : starts[number[n] + 1]]) for n in hard]
-    system = equilibrium.System(softs, bodies, MU, reach, glue)
+    anchors = None
+    if divided:
+        reach = np.concatenate([*farther, reach[starts[len(names)] :]])
+        at_rest.extend(b.bound for b in softs[len(names) :])
+        anchors = equilibrium.attachments(on, np.concatenate(at_rest))
+    system = equilibrium.System(softs, bodies, MU, reach, glue, anchors)
+    if divided:
+        refine.release(system, divided)
     given = np.concatenate([gives.get(body_.name, np.ones(len(body_.cells.corners))) for body_ in softs])
     system.content = cells.Content.of(system.cells, system.first_cell, given)
     system.yields[: system.soft_points] = given[system.cell[: system.soft_points]] < 1
-    flesh = F[body[F[:, 0]] < len(names)]
+    flesh = system.on.faces[: system.first_face[len(names)]]
     system.epimysium = sheet.Epimysium.of(system.rest, flesh, system.yields, THICK, FASCIA * MU)
     drawn = ~system.yields
     drawn[system.bonds[:, 0]] = False
@@ -688,4 +721,4 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
     share = {n: 100 * (cages[n].filled.sum(1) * (gives[n] < 1)).sum() / cages[n].filled.sum() for n in names}
     log("in joints: " + ", ".join(f"{q:.1f} % of {n}" for n, q in share.items() if q > 0.05))
     made = cages, ways, unclear, bridges, list(sleeves), list(turns), evens, tones, held, gives, list(active), joints
-    return Region(system, names, hard, half, *made, tone, [list(one) for one in crowded])
+    return Region(system, names, hard, half, *made, tone, [list(one) for one in crowded], divided)
