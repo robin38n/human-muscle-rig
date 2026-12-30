@@ -4,7 +4,7 @@ import pickle
 import numpy as np
 from scipy import ndimage
 
-from . import bp3d, catalog, ear, eyes, generate, kept, meshops, older, parallel, sheets, voxel
+from . import bp3d, catalog, closed, ear, eyes, generate, kept, meshops, older, parallel, sheets, voxel
 from .lattice import SKIN, SURFACE_OFFSET, Body, H, bounds, grow_inward, part_mesh, savez
 from .paths import BODIES, BODY, BUILD, build_of
 
@@ -287,7 +287,8 @@ def _meshed(item):
         return [(p.key or s.id, *bone_mesh(s, p)) for p in s.parts]
     folder, grid, index, solid, box = voxels
     body = Body(grid, dist=None, inside=None, index=index, solid=solid, **_attached(folder))
-    return [(s.id, *simplify(s, *_surface(body, s, box)))]
+    V, F = simplify(s, *_surface(body, s, box))
+    return [(s.id, *(closed.unpinned(V, F) if meshops.edge_stats(F)[1] else (V, F)))]
 
 
 def bone_mesh(s, part):

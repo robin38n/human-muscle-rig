@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from pipeline import meshops, native
+from pipeline import closed, meshops, native
 from tests.shapes import box, sphere
 
 
@@ -14,6 +14,14 @@ def test_an_obj_file_of_triangles_is_read_and_one_with_other_faces_refused(monke
     for other in (b"f 1//1 2//2 3//3 1//1\n", b"f 1 2 3 1 2 3\n", b"f -3//1 -2//1 -1//1\n", b"f 1//1 2//2\n"):
         with pytest.raises(ValueError, match="triangle"):
             meshops.load_obj(points + other)
+
+
+def test_two_bodies_pinched_together_along_an_edge_are_parted():
+    V, F = meshops.weld(*meshops.merge([box((0, 0, 0), (1, 1, 1)), box((1, 1, 0), (2, 2, 1))]))
+    assert meshops.edge_stats(F) == (0, 1)
+    W, G = closed.unpinned(V, F)
+    assert meshops.edge_stats(G) == (0, 0)
+    assert meshops.volume(W, G) == pytest.approx(2, abs=0.001)
 
 
 def test_weld_merges_duplicate_vertices():

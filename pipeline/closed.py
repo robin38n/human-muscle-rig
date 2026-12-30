@@ -62,7 +62,7 @@ def collapse(V, F, ratio, part):
     return blender_ops.collapsed(V, F, ratio, part)
 
 
-def _unpinned(V, F, apart=0.0002):
+def unpinned(V, F, apart=0.0002):
     for _ in range(20):
         E = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
         edges, which, count = np.unique(np.sort(E, axis=1), axis=0, return_inverse=True, return_counts=True)
@@ -104,7 +104,7 @@ def repaired(V, F):
     F = F[count[inverse.ravel()] == 1]
     V, F = meshops.symmetrize_x(*meshops.compact(V, F))
     if meshops.edge_stats(F)[1]:
-        V, F = _unpinned(V, F)
+        V, F = unpinned(V, F)
         V[np.abs(V[:, 0]) < 1e-9, 0] = 0.0
         V, F = meshops.symmetrize_x(V, F)
     boundary, non_manifold = meshops.edge_stats(F)
