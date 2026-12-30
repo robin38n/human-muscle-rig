@@ -4,7 +4,7 @@ from scipy.spatial import cKDTree
 
 from pipeline import shade, tree
 
-from .shapes import blender_tree, sphere
+from .shapes import blender_tree, sphere, with_blender
 
 
 def _by_hand(points, asked, k, reach):
@@ -198,6 +198,7 @@ class _Blender:
         return np.array([np.inf if distance is None else distance for distance in met])
 
 
+@with_blender
 def test_what_lies_about_a_point_shades_it_as_blender_finds_it():
     V, F = sphere(0.02)
     points, normals = V * 0.6, -V / np.linalg.norm(V, axis=1, keepdims=True)
