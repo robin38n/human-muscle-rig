@@ -1,12 +1,13 @@
 mod handed;
 
-use handed::{Filled, Given};
+use handed::{Filled, Given, higher, lower};
 use std::array::from_fn;
 
 const GROUP: usize = 16;
-const NOWHERE: Boxes = Boxes { lo: [[f64::MAX; GROUP]; 3], hi: [[f64::MIN; GROUP]; 3] };
+const ROUNDING: f64 = 1e-6;
 
-type Lanes = [[f64; GROUP]; 3];
+type Place = [f64; 3];
+type Lanes = [[f32; GROUP]; 3];
 
 #[derive(Clone, Copy)]
 struct Boxes {
@@ -14,58 +15,75 @@ struct Boxes {
     hi: Lanes,
 }
 
-impl Boxes {
-    fn around(within: &[Self]) -> Vec<Self> {
-        let around = |within: &[Self]| {
-            let mut out = NOWHERE;
-            for (g, within) in within.iter().enumerate() {
-                for k in 0..3 {
-                    out.lo[k][g] =
-                        within.lo[k].iter().fold(f64::MAX, |least, lo| if *lo < least { *lo } else { least });
-                    out.hi[k][g] = within.hi[k].iter().fold(f64::MIN, |most, hi| if *hi > most { *hi } else { most });
-                }
-            }
-            out
-        };
-        within.chunks(GROUP).map(around).collect()
-    }
+const NOWHERE: Boxes = Boxes { lo: [[f32::INFINITY; GROUP]; 3], hi: [[f32::NEG_INFINITY; GROUP]; 3] };
 
-    fn off(&self, p: &[f64; 3], q: &[f64; 3]) -> [f64; GROUP] {
-        let mut off = [0.0; GROUP];
-        for k in 0..3 {
-            for (off, (lo, hi)) in off.iter_mut().zip(self.lo[k].iter().zip(&self.hi[k])) {
-                let (below, above) = (lo - q[k], p[k] - hi);
-                let far = if below > above { below } else { above };
-                *off += if far > 0.0 { far * far } else { 0.0 };
+fn fold(lanes: &[f32; GROUP], one: fn(f32, f32) -> f32) -> f32 {
+    let four: [f32; 4] = from_fn(|n| one(one(lanes[n], lanes[n + 4]), one(lanes[n + 8], lanes[n + 12])));
+    one(one(four[0], four[1]), one(four[2], four[3]))
+}
+
+fn bits(is: impl Fn(usize) -> bool) -> u32 {
+    (0..GROUP).fold(0, |bits, n| bits | u32::from(is(n)) << n)
+}
+
+fn each(mut bits: u32) -> impl Iterator<Item = usize> {
+    std::iter::from_fn(move || {
+        let n = bits.trailing_zeros() as usize;
+        bits &= bits.wrapping_sub(1);
+        (n < 32).then_some(n)
+    })
+}
+
+impl Boxes {
+    fn of_points(at: &[Place], order: &[usize]) -> Self {
+        let mut out = NOWHERE;
+        for (n, point) in order.iter().enumerate() {
+            for (k, at) in at[*point].iter().enumerate() {
+                (out.lo[k][n], out.hi[k][n]) = (*at as f32, *at as f32);
             }
         }
-        off
+        out
+    }
+
+    fn around(within: &[Self]) -> Self {
+        let mut out = NOWHERE;
+        for (n, within) in within.iter().enumerate() {
+            for k in 0..3 {
+                (out.lo[k][n], out.hi[k][n]) = (fold(&within.lo[k], lower), fold(&within.hi[k], higher));
+            }
+        }
+        out
     }
 
     fn hold(&mut self, at: usize, other: &Self, of: usize) {
         for k in 0..3 {
-            self.lo[k][at] = other.lo[k][of];
-            self.hi[k][at] = other.hi[k][of];
+            (self.lo[k][at], self.hi[k][at]) = (other.lo[k][of], other.hi[k][of]);
         }
+    }
+
+    fn nearer(&self, from: &[f32; 3], to: &[f32; 3], than: f32) -> u32 {
+        let mut off = [0.0; GROUP];
+        for k in 0..3 {
+            for (off, (lo, hi)) in off.iter_mut().zip(self.lo[k].iter().zip(&self.hi[k])) {
+                let far = (lo - to[k]).max(from[k] - hi).max(0.0);
+                *off += far * far;
+            }
+        }
+        bits(|n| off[n] < than)
+    }
+
+    fn points_nearer(&self, to: &[f32; 3], than: f32) -> u32 {
+        let mut off = [0.0; GROUP];
+        for k in 0..3 {
+            off.iter_mut().zip(&self.lo[k]).for_each(|(off, at)| *off += (at - to[k]) * (at - to[k]));
+        }
+        bits(|n| off[n] < than)
     }
 }
 
-fn from_points(lying: &Lanes, p: &[f64; 3]) -> [f64; GROUP] {
-    from_fn(|n| {
-        let (x, y, z) = (p[0] - lying[0][n], p[1] - lying[1][n], p[2] - lying[2][n]);
-        x * x + y * y + z * z
-    })
-}
-
-fn apart(p: &[f64; 3], q: &[f64; 3]) -> f64 {
+fn apart(p: &Place, q: &Place) -> f64 {
     let (x, y, z) = (p[0] - q[0], p[1] - q[1], p[2] - q[2]);
     x * x + y * y + z * z
-}
-
-fn widest(points: &[[f64; 3]]) -> [[f64; 3]; 2] {
-    points.iter().fold([[f64::MAX; 3], [f64::MIN; 3]], |[from, to], p| {
-        [from_fn(|k| if p[k] < from[k] { p[k] } else { from[k] }), from_fn(|k| if p[k] > to[k] { p[k] } else { to[k] })]
-    })
 }
 
 #[unsafe(no_mangle)]
@@ -77,33 +95,33 @@ pub extern "C" fn nearest(
     reach: f64,
     mut found: Filled<i64>,
 ) {
-    let lying = |order: &[usize]| -> Lanes { from_fn(|k| from_fn(|n| at[order[n.min(order.len() - 1)]][k])) };
-    let lying: Vec<Lanes> = order.chunks(GROUP).map(lying).collect();
-    let points: Vec<Boxes> = lying.iter().map(|lanes| Boxes { lo: *lanes, hi: *lanes }).collect();
-    let groups = Boxes::around(&points);
-    let bundles = Boxes::around(&groups);
-    let all = widest(&at);
-    let (mut guess, mut close) = (order[0] as i64, vec![(0, 0); lying.len() + 1]);
-    let mut boxes = vec![NOWHERE; groups.len() + 1];
+    let Some(first) = order.first() else { return found.fill(-1) };
+    let mut tree: Vec<Vec<Boxes>> = vec![order.chunks(GROUP).map(|order| Boxes::of_points(&at, order)).collect()];
+    while tree.len() < 2 || tree[tree.len() - 1].len() > 1 {
+        tree.push(tree[tree.len() - 1].chunks(GROUP).map(Boxes::around).collect());
+    }
+    let all = Boxes::around(&tree[tree.len() - 1]);
+    let widest = all.lo.iter().chain(&all.hi).map(|side| f64::from(side[0].abs())).fold(0.0, higher);
+    let (mut guess, mut open, mut close) = (*first as i64, Vec::new(), Vec::new());
+    let mut boxes = vec![NOWHERE; tree[0].len() / GROUP + 1];
     for turn in turn.chunks(GROUP) {
         let (mut here, mut best, mut least) = ([[0.0; 3]; GROUP], [-1; GROUP], [0.0; GROUP]);
         for (q, turn) in turn.iter().enumerate() {
             (here[q], best[q]) = (asked[*turn], std::mem::replace(&mut found[*turn], -1));
         }
         let here = &here[..turn.len()];
-        let [from, to] = widest(here);
-        let off = (0..3).fold(0.0, |sum, k| {
-            let (below, above) = (all[0][k] - to[k], from[k] - all[1][k]);
-            let far = if below > above { below } else { above };
-            sum + if far > 0.0 { far * far } else { 0.0 }
-        });
-        if off >= reach * reach {
+        let from: Place = from_fn(|k| here.iter().fold(f64::MAX, |least, here| lower(here[k], least)));
+        let to: Place = from_fn(|k| here.iter().fold(f64::MIN, |most, here| higher(here[k], most)));
+        let margin = ROUNDING * from.iter().chain(&to).fold(widest, |most, k| higher(k.abs(), most));
+        let bound = |least: f64| (least.sqrt() * (1.0 + ROUNDING) + margin).powi(2) as f32;
+        let single = |at: &Place| at.map(|k| k as f32);
+        if all.nearer(&single(&from), &single(&to), bound(reach * reach)) == 0 {
             continue;
         }
         let middle = here.len() / 2;
         let some = if best[middle] >= 0 { 1 } else { 0 };
         for own in [middle..middle + 1, 0..here.len()].into_iter().skip(some) {
-            let [from, to] = if own.len() < here.len() { [here[middle]; 2] } else { [from, to] };
+            let (from, to) = if own.len() < here.len() { (&here[middle], &here[middle]) } else { (&from, &to) };
             let mut most = 0.0;
             for q in own.clone() {
                 if best[q] < 0 {
@@ -111,37 +129,30 @@ pub extern "C" fn nearest(
                 }
                 let off = apart(&here[q], &at[best[q] as usize]);
                 (least[q], best[q]) = if off < reach * reach { (off, best[q]) } else { (reach * reach, -1) };
-                most = if least[q] > most { least[q] } else { most };
+                most = higher(least[q], most);
             }
-            let mut held = 0;
-            for (b, bundle) in bundles.iter().enumerate() {
-                for (n, off) in bundle.off(&from, &to).into_iter().enumerate() {
-                    if off >= most {
-                        continue;
-                    }
-                    let near = groups[b * GROUP + n].off(&from, &to);
-                    for (g, near) in near.into_iter().enumerate() {
-                        close[held] = (b * GROUP + n, g);
-                        held += usize::from(near < most);
-                    }
+            let (from, to, most) = (single(from), single(to), bound(most));
+            close.clear();
+            close.push(0);
+            for boxes in tree[1..].iter().rev() {
+                std::mem::swap(&mut open, &mut close);
+                close.clear();
+                for n in &open {
+                    close.extend(each(boxes[*n].nearer(&from, &to, most)).map(|under| n * GROUP + under));
                 }
             }
-            for (at, (n, g)) in close[..held].iter().enumerate() {
-                boxes[at / GROUP].hold(at % GROUP, &groups[*n], *g);
+            for (at, group) in close.iter().enumerate() {
+                boxes[at / GROUP].hold(at % GROUP, &tree[1][group / GROUP], group % GROUP);
             }
             for q in own.clone() {
-                for (close, boxes) in close[..held].chunks(GROUP).zip(&boxes) {
-                    for ((n, g), far) in close.iter().zip(boxes.off(&here[q], &here[q])) {
-                        if far >= least[q] {
-                            continue;
-                        }
-                        let group = n * GROUP + g;
-                        let near = from_points(&lying[group], &here[q]);
-                        if near.iter().fold(false, |nearer, near| nearer | (*near < least[q])) {
-                            for (n, near) in near.into_iter().enumerate() {
-                                if near < least[q] {
-                                    (least[q], best[q]) = (near, order[group * GROUP + n] as i64);
-                                }
+                let (to, mut than) = (single(&here[q]), bound(least[q]));
+                for (close, boxes) in close.chunks(GROUP).zip(&boxes) {
+                    for g in each(boxes.nearer(&to, &to, than) & (u32::MAX >> (32 - close.len()))) {
+                        for n in each(tree[0][close[g]].points_nearer(&to, than)) {
+                            let point = order[close[g] * GROUP + n];
+                            let near = apart(&here[q], &at[point]);
+                            if near < least[q] {
+                                (least[q], best[q], than) = (near, point as i64, bound(near));
                             }
                         }
                     }

@@ -11,8 +11,9 @@ from pipeline import gpu, native, pose, rays
 from pipeline.checks import body
 from pipeline.paths import ROOT
 
-from .shapes import tiny_model
+from .shapes import _muscles, chain_skeleton, sphere, tiny_model
 from .test_gpu import _scene
+from .test_verify import armed_trunk
 
 needs_rust = pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
 EXPORTING = [path for path in sorted((ROOT / "pipeline").glob("*.rs")) if "no_mangle" in path.read_text()]
@@ -107,8 +108,8 @@ def test_the_nearest_points_are_the_nearest_by_hand_and_by_scipy_however_the_poi
             find(points, order, asked, 1.0)
 
 
-def _turned(skeleton, frames):
-    q = np.tile(pose.IDENTITY, (frames, len(skeleton.names), 1)) + 0.4 * np.random.default_rng(7).normal(
+def _turned(skeleton, frames, by=0.4):
+    q = np.tile(pose.IDENTITY, (frames, len(skeleton.names), 1)) + by * np.random.default_rng(7).normal(
         size=(frames, len(skeleton.names), 4)
     )
     q /= np.linalg.norm(q, axis=2, keepdims=True)
@@ -139,6 +140,21 @@ def test_faces_compared_in_rust_are_distorted_and_flipped_as_numpy_finds_them():
         assert np.allclose(compiled[2], by_numpy[2], rtol=1e-12, atol=1e-18)
         seen += [kind.sum() for kind in compiled[:2]]
     assert seen.all()
+
+
+@needs_rust
+def test_contacts_and_limbs_are_judged_in_rust_as_in_numpy(monkeypatch):
+    V, F = sphere(0.1)
+    both = np.concatenate([V, V + [0.201, 0, 0]]), np.concatenate([F, F + len(V)])
+    beside = _muscles(chain_skeleton(), *both, both[0], np.repeat([0, 1], len(V)))
+    beside.layers["muscles"].cell[len(V) :] = 130
+    for judged, by in ((body.Contacts(beside), 0.01), (body.Limbs(armed_trunk()), 0.1)):
+        stack = _turned(judged.skeleton, 20, by)
+        compiled = np.array(judged(stack))
+        with monkeypatch.context() as patched:
+            patched.setattr(native, "compiled", lambda *_: None)
+            by_numpy = np.array(judged(stack))
+        assert np.allclose(compiled, by_numpy, rtol=0, atol=1e-12) and (compiled > 0.001).any() and not compiled.all()
 
 
 @needs_rust
