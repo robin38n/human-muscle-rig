@@ -67,6 +67,12 @@ What `rig/work.yaml` and `pipeline/work.py` go by. Friction, the costs of leanin
 | the rule by which muscles share a load | the least sum of the cubes of force over section, by how much sooner a muscle tires the harder it pulls | [J Biomech 1981;14:793](https://doi.org/10.1016/0021-9290(81)90035-X) |
 | `strength` | after four years of training men had 1.60 times the torque of untrained ones at the knee and 1.41 times the section of muscle; students of sport turned one arm back with 106 Nm and up with 83, 1.15 and 1.32 times those above. Somebody who trains lies at 1.25 | [J Appl Physiol 2020;128:1000](https://doi.org/10.1152/japplphysiol.00224.2019), [Biomechanics 2025;5:49](https://doi.org/10.3390/biomechanics5030049) |
 
+What the tests hold the result to:
+
+| What | Measured | Source |
+|---|---|---|
+| a hang with bent elbows | the muscles that bend the fingers worked alike in 17 climbers with straight arms and with the elbows at 135 and 90 | [Front Sports Act Living 2023;5:1251089](https://doi.org/10.3389/fspor.2023.1251089) |
+
 ## The limits of the joints
 
 What the ranges and rules of `rig/limits.yaml` go by, in degrees unless it says otherwise.

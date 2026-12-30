@@ -155,6 +155,12 @@ def test_nobody_weaker_holds_a_pose(figure, moment, name):
     assert (figure.needs(found.work) > 1) == (name == "planche")
 
 
+def test_the_fingers_hold_a_hanging_body_as_hard_with_the_elbows_bent_as_with_straight_arms(moment):
+    names = ["chin_up_hang", "chin_up_15", "chin_up_50", "chin_up_mid", "chin_up_120"]
+    straight, *bent = (moment(name).work()[0]["flexor_digitorum_profundus", "r"] for name in names)
+    assert 0.8 * straight < min(bent) and max(bent) < 1.3 * straight
+
+
 def test_a_mirrored_pose_has_mirrored_work(moment):
     one, other = moment("arm_out").work()[0], moment("other_arm_out").work()[0]
     for muscle, side in one:

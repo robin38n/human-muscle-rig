@@ -168,7 +168,11 @@ class Figure:
             d = unit(np.asarray(prop.at, float) - p)
             by_fingers = (d @ fingers > 0 or d @ back < 0) and d @ back < 0.5
             return [Touch(hand, p, d, cost, carried if by_fingers else 0)]
-        along, out = np.cross(fingers, back), []
+        width, out = np.cross(fingers, back), []
+        line = prop.direction if prop else width
+        along = line if line @ width >= 0 else -line
+        fingers = unit(np.cross(back, along))
+        back = np.cross(along, fingers)
         for w in (-0.03, 0.03):
             for a in np.arange(8) * np.pi / 4:
                 base = np.cos(a) * fingers + np.sin(a) * back

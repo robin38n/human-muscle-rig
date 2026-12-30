@@ -476,12 +476,16 @@ export class Work {
       const byFingers = (dot(pull, fingers) > 0 || dot(pull, back) < 0) && dot(pull, back) < 0.5;
       return [touch(hand, point, pull, byFingers ? k + 1 : 0)];
     }
-    const along = cross(fingers, back);
+    const width = cross(fingers, back);
+    const line = prop?.kind === "cylinder" ? (["x", "y", "z"].map((a) => +(a === prop.axis)) as Vec3) : width;
+    const along = times(line, dot(line, width) < 0 ? -1 : 1);
+    const open = unit(cross(back, along));
+    const rest = cross(along, open);
     const out: Touch[] = [];
     for (const beside of [-0.03, 0.03]) {
       for (let way = 0; way < 8; way++) {
-        const base = plus(times(fingers, Math.cos((way * Math.PI) / 4)), times(back, Math.sin((way * Math.PI) / 4)));
-        const pulls = dot(base, plus(fingers, back, -1)) > 0.1;
+        const base = plus(times(open, Math.cos((way * Math.PI) / 4)), times(rest, Math.sin((way * Math.PI) / 4)));
+        const pulls = dot(base, plus(open, rest, -1)) > 0.1;
         for (const sign of [1, -1]) {
           const direction = plus(base, along, sign * (pulls ? slide.fingers : slide.palm));
           out.push(touch(hand, plus(point, along, beside), direction, pulls ? k + 1 : 0));
