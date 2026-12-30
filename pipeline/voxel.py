@@ -188,9 +188,16 @@ def _most(radius, h):
     return np.flatnonzero(counts)[-1]
 
 
+BY_BITS = 64
+
+
 def within(solid, radius, h):
     most = _most(radius, h)
-    return _squares(solid, np.sqrt(most)) <= most
+    if most > BY_BITS:
+        return _squares(solid, np.sqrt(most)) <= most
+    reach = math.isqrt(most)
+    away = np.indices(3 * (2 * reach + 1,)) - reach
+    return _morphed(solid, (away * away).sum(axis=0) <= most, [False])
 
 
 def _steps(ball):

@@ -85,7 +85,7 @@ def test_distances_and_nearest_voxels_are_those_of_scipy_to_the_last_bit(monkeyp
     expected, nearest = ndimage.distance_transform_edt(~solid, return_indices=True)
     assert np.array_equal(voxel.distance(solid), expected)
     assert np.array_equal(voxel.distance(solid, 4), np.minimum(expected, 5))
-    for radius in (0.0021, 0.004, 0.0075):
+    for radius in (0.0, 0.0021, 0.0035, 0.004, 0.0075, 0.016, 0.0162, 0.021):
         assert np.array_equal(voxel.within(solid, radius, H), expected * H <= radius)
     assert np.array_equal(voxel.nearest(solid), np.ravel_multi_index(tuple(nearest), solid.shape))
     with pytest.raises(ValueError, match="no cell is solid"):
