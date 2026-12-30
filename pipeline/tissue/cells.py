@@ -247,12 +247,15 @@ def _kernel():
     return native.compiled("elastic", "cells")
 
 
-def evaluate(cells, x, stiffness=True, *, need_exact=True, pressure=None):
+def evaluate(cells, x, stiffness=True, *, need_exact=True, pressure=None, defer=False):
     lift = cells.lift if pressure is None else cells.lift + pressure
     kernel = _kernel()
     if kernel is None:
         if volumes(cells, x)[0].min() <= 0:
             return np.inf, None, None, None
+        if stiffness and need_exact and defer:
+            energy, gradient, exact = reference(cells, x, False, lift)
+            return energy, gradient, None, exact
         energy, gradient, K = reference(cells, x, lift=lift)
         exact = reference(cells, x, False, lift)[2] if stiffness and need_exact else None
         return energy, gradient, K if stiffness else None, exact
@@ -265,8 +268,10 @@ def evaluate(cells, x, stiffness=True, *, need_exact=True, pressure=None):
         own["_gather"] = sparse.csr_matrix((np.ones(len(at[0])), at), shape=(len(x), 8 * c))
     energy, force = np.empty(c), np.empty((c, 24))
     mode = (3 if need_exact else 1) if stiffness else 0
+    if mode == 3 and defer:
+        mode = 2
     K = np.empty((c, 24, 24) if stiffness else (1, 1, 1))
-    exact = np.empty_like(K) if need_exact else np.empty((1, 1, 1))
+    exact = np.empty_like(K) if mode == 3 else np.empty((1, 1, 1))
     tets = np.ascontiguousarray(KUHN, np.int64)
 
     def evaluate_part(at):
@@ -280,7 +285,10 @@ def evaluate(cells, x, stiffness=True, *, need_exact=True, pressure=None):
         parallel.tmap(evaluate_part, parallel.runs(c, RUN))
     if not np.isfinite(total := float(energy.sum())):
         return np.inf, None, None, None
-    return total, cells._gather @ force.reshape(8 * c, 3), K if stiffness else None, exact if mode == 3 else None
+    gradient = cells._gather @ force.reshape(8 * c, 3)
+    if mode == 2:
+        return total, gradient, None, K
+    return total, gradient, K if stiffness else None, exact if mode == 3 else None
 
 
 KEPT = 0.2

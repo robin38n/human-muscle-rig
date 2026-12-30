@@ -216,6 +216,24 @@ def test_the_projected_stiffness_is_the_same_without_keeping_the_exact_one(compi
         assert np.asarray(a).tobytes() == np.asarray(b).tobytes()
 
 
+@pytest.mark.parametrize("compiled", [False, True])
+def test_waiting_to_project_keeps_the_energy_force_and_exact_tangent_with_pressure(compiled, monkeypatch):
+    if not compiled:
+        monkeypatch.setattr(cells, "_kernel", lambda: None)
+    elif cells._kernel() is None:
+        pytest.skip("needs Rust")
+    body = block((3, 2, 2), move=0.15, firm=80)
+    x = body.X @ np.diag([0.75, 1.1, 0.9])
+    pressure = np.linspace(-1, 1, len(body.volume))
+    both = cells.evaluate(body, x, pressure=pressure)
+    delayed = cells.evaluate(body, x, pressure=pressure, defer=True)
+    assert delayed[2] is None
+    for i in (0, 1, 3):
+        assert np.asarray(both[i]).tobytes() == np.asarray(delayed[i]).tobytes()
+    _, _, projected, exact = cells.evaluate(body, x, need_exact=False, pressure=pressure, defer=True)
+    assert exact is None and np.array_equal(projected, both[2])
+
+
 def test_a_rigid_motion_costs_nothing_and_keeps_every_volume():
     body = block((4, 3, 3), h=0.01, k=10, move=0.2)
     x = body.X @ _rotation(7).T + [0.3, -1.2, 0.7]

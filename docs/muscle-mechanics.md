@@ -63,6 +63,8 @@ Only ratios shape the tissue, as nothing but the bones drives it. Forces are the
 | reach of the contact `REACH` | 0.3 mm | what the muscles are meshed too wide | higher presses at rest |
 | cubes `SIDE` | 8 mm | technical choice | halved for the check of refinement |
 
+When the preceding step used the exact element stiffness, the next one can wait to project it. If the factor fails or the solver calls for a blend, the projected stiffness is computed at the same positions and pressure. In paired tests on one pose per region and body, energy, forces and each requested stiffness agreed exactly with computing both matrices. On the male arm at 135 degrees the median of nine evaluations went from 79.9 ms to 69.4 ms for both matrices and to 13.3 ms for the exact one alone. On the male leg at 110 degrees the times were 110.5, 95.2 and 21.5 ms. In single runs of the whole solve, the arm from 60 to 68 degrees took 69.0 CPU seconds before and 66.9 after, the leg from 40 to 50 degrees 55.5 and 53.7. The positions were identical. Other work was running on the machine.
+
 ## Run it
 
 The repeatability check in `prove` solves the same pose three times from rest. Each run must pass the pose checks. Node positions and fibre shortening must match bit for bit across all three runs.

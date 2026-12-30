@@ -195,7 +195,7 @@ def _bent(pressed, seed=0):
     return system, x, system.points(x, path(1.0))
 
 
-def test_a_loose_stop_needs_only_projected_cells_and_a_strict_one_keeps_both(pressed, monkeypatch):
+def test_a_loose_stop_needs_only_projected_cells_and_a_strict_one_needs_the_exact_tangent(pressed, monkeypatch):
     system, path, places = pressed
     _, x, _ = places[-1]
     P = system.points(x, path(1))
@@ -208,7 +208,7 @@ def test_a_loose_stop_needs_only_projected_cells_and_a_strict_one_keeps_both(pre
 
     def observe(*args, **kwargs):
         state = original(*args, **kwargs)
-        if state.K is not None:
+        if state.K is not None or state.exact is not None and state.exact[0] is not None:
             seen.append(state.exact[0] is not None)
         return state
 
@@ -221,6 +221,20 @@ def test_a_loose_stop_needs_only_projected_cells_and_a_strict_one_keeps_both(pre
         seen.clear()
         system._come(x, path(1), 1.0, 1, *stop)
         assert seen and seen[0] == exact
+
+
+def test_a_retry_can_still_project_the_cells_after_an_exact_step(pressed):
+    system, path, places = pressed
+    _, x, _ = places[-1]
+    P = system.points(x, path(1))
+    both = system.state(x, P)
+    delayed = system.state(x, P, defer=True)
+    assert delayed.K is None and np.array_equal(delayed.exact[0], both.exact[0])
+    system._factorized(delayed, x, P)
+    np.testing.assert_array_equal(delayed.K, both.K)
+    direction = system._solved(-delayed.gradient)
+    system._factorized(both, x, P)
+    np.testing.assert_array_equal(direction, system._solved(-both.gradient))
 
 
 def test_a_long_final_rest_tries_the_exact_stiffness_even_if_forces_are_still_large(pressed, monkeypatch):

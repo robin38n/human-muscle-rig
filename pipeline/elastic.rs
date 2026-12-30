@@ -150,7 +150,7 @@ fn fibres(
 }
 
 impl Cells<'_> {
-    fn evaluate(&self, start: usize, many: usize, mode: i32, out: &mut ResultOfStep) {
+    fn evaluate<const MODE: i32>(&self, start: usize, many: usize, out: &mut ResultOfStep) {
         let cube: [usize; WIDTH] = from_fn(|i| start + i.min(many - 1));
         let x: [Axes; 8] = from_fn(|c| {
             from_fn(|k| {
@@ -205,7 +205,7 @@ impl Cells<'_> {
         let push = rest * (mean - 1.0) + lift;
         let mut energy = total * (0.5 * rest * (mean - 1.0) + lift) * (mean - 1.0);
         for t in 0..6 {
-            if mode == 0 && many == 1 && flat[0] {
+            if MODE == 0 && many == 1 && flat[0] {
                 break;
             }
             let tet = self.tets[t];
@@ -249,7 +249,7 @@ impl Cells<'_> {
             let mut stress: Matrix = from_fn(|i| scale * (fs[i] - third * co[i]) + each * co[i]);
             let mut bending = each - scale * third;
             let mut a = [[ZERO; 9]; 9];
-            if mode != 0 {
+            if MODE != 0 {
                 let both = -2.0 * scale * over_j / 3.0;
                 let twice = 5.0 * scale * trace * over_j * over_j / 9.0 + loose + stiffer;
                 for p in 0..9 {
@@ -286,7 +286,7 @@ impl Cells<'_> {
                     stress[i] += stiff * rate * d[i]
                 }
                 energy += v * stiff * cost;
-                if mode == 0 {
+                if MODE == 0 {
                     continue;
                 }
                 let w = stiff * rate * root;
@@ -300,7 +300,7 @@ impl Cells<'_> {
                     g[at + i] += v * dot(&co[3 * i..], dirs[n]);
                 }
             }
-            if mode == 0 {
+            if MODE == 0 {
                 continue;
             }
             for p in 0..9 {
@@ -309,30 +309,32 @@ impl Cells<'_> {
                 }
             }
             bend(f, bending, &mut a);
-            if mode & 2 != 0 {
+            if MODE == 3 {
                 add(&a, v, dirs, tet, &mut exact)
             }
-            let good = definite(&a);
-            project(&mut a, Mask(from_fn(|n| good.0[n] | (v.0[n] <= 0.0) | flat[n])));
+            if MODE != 2 {
+                let good = definite(&a);
+                project(&mut a, Mask(from_fn(|n| good.0[n] | (v.0[n] <= 0.0) | flat[n])));
+            }
             add(&a, v, dirs, tet, &mut k);
         }
         for n in 0..many {
             out.energy[cube[n]] = if flat[n] { f64::INFINITY } else { energy.0[n] };
             out.force[cube[n]] = if flat[n] { [0.0; 24] } else { force.map(|x| x.0[n]) };
         }
-        if mode != 0 {
+        if MODE != 0 {
             let share = rest / total;
             for p in 0..24 {
                 for q in 0..=p + 2 - p % 3 {
                     let a = share * g[p] * g[q];
                     k[p][q] += a;
-                    if mode & 2 != 0 {
+                    if MODE == 3 {
                         exact[p][q] += a
                     }
                 }
             }
             unpack(&k, &mut out.projected[576 * start..], many);
-            if mode & 2 != 0 {
+            if MODE == 3 {
                 unpack(&exact, &mut out.exact[576 * start..], many)
             }
         }
@@ -388,6 +390,12 @@ pub extern "C" fn cells(
     };
     let mut out = ResultOfStep { energy: &mut energy, force: &mut force, projected: &mut projected, exact: &mut exact };
     for start in (0..count).step_by(WIDTH) {
-        data.evaluate(start, WIDTH.min(count - start), mode, &mut out);
+        let many = WIDTH.min(count - start);
+        match mode {
+            0 => data.evaluate::<0>(start, many, &mut out),
+            1 => data.evaluate::<1>(start, many, &mut out),
+            2 => data.evaluate::<2>(start, many, &mut out),
+            _ => data.evaluate::<3>(start, many, &mut out),
+        }
     }
 }

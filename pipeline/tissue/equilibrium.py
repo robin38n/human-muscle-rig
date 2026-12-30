@@ -234,6 +234,7 @@ class State:
     wide: list = field(default_factory=list)
     turned: list = field(default_factory=list)
     exact: tuple = None
+    pressure: np.ndarray | None = None
 
 
 class System:
@@ -412,14 +413,14 @@ class System:
             bounds.append((span, faces - span.start, self.carry[span].T))
         return bounds
 
-    def state(self, x, P, stiffness=True, along=False, projected=False):
+    def state(self, x, P, stiffness=True, along=False, projected=False, defer=False):
         if stiffness and self.areolar is not None:
             self.drawn = self.areolar.glide(P)
         pressure, extra, internal = None, 0.0, []
         if self.content is not None:
             pressure, extra, internal = self.content.pressure(self.cells, x, stiffness, self.firmness[2])
         energy, gradient, K, exact = cells.evaluate(
-            self.cells, x, stiffness, need_exact=not (along or projected), pressure=pressure
+            self.cells, x, stiffness, need_exact=not (along or projected), pressure=pressure, defer=defer
         )
         energy += extra
         if not np.isfinite(energy):
@@ -475,7 +476,7 @@ class System:
             contacts.append((one.pairs, H))
             sharp.append(H)
         return State(energy, gradient + self.carry.T @ pushed, gradient, K, contacts, pushed, count, wide, turned,
-                     (exact, sharp))  # fmt: skip
+                     (exact, sharp), pressure if defer else None)  # fmt: skip
 
     @property
     def _layers(self):
@@ -533,12 +534,17 @@ class System:
 
     def _factorized(self, state, x, P, shares=(1.0, 1.0)):
         K, sharp = state.exact
+        if state.K is None and shares[0] != 0:
+            state.K = cells.evaluate(self.cells, x, need_exact=False, pressure=state.pressure)[2]
         for again in (False, True):
             if self.matrix is None or again:
                 self._pattern(x, P)
             self.matrix.clear()
             try:
-                self.matrix.add_cells(self.cells.corners, state.K, K, shares[0])
+                if shares[0] == 0:
+                    self.matrix.add_cells(self.cells.corners, K)
+                else:
+                    self.matrix.add_cells(self.cells.corners, state.K, K, shares[0])
                 self.matrix.add_contacts(state.contacts, self.nodes, self.share, sharp, shares[1])
                 break
             except KeyError:
@@ -748,7 +754,8 @@ class System:
                 self.out = joint.at(P)
             if load is not None and (made := load(x, at, STILL)) is not None:
                 self.cells.S, self.cells.a = made
-            state = self.state(x, P, projected=move is None and force >= NEAR)
+            defer = self._blend <= 1 and not self.passing
+            state = self.state(x, P, projected=move is None and force >= NEAR, defer=defer)
             residual = self.residual(state)
             if residual <= force and move is None:
                 return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
@@ -842,7 +849,7 @@ class System:
         y, Q = x[nodes], P[points]
         begin = Q.copy()
         for _ in range(steps):
-            now = part.state(y, Q)
+            now = part.state(y, Q, defer=part._blend <= 1)
             residual = part.residual(now)
             part._stiffened(now, y, Q, residual <= NEAR)
             own = part._solved(-now.gradient)
