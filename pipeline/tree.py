@@ -47,15 +47,31 @@ class Tree:
 class Surface:
     def __init__(self, V, F):
         corners = np.ascontiguousarray(np.asarray(V, np.float64)[F])
-        _, _, ids = Tree(corners.mean(axis=1)).held
-        self.boxes, self.lanes = np.empty((2 * len(ids), 2, 3)), np.empty((len(ids), 3, 3, LEAF))
-        native.compiled("tree", "enclose")(ids, corners, self.boxes, self.lanes)
+        _, _, self.ids = Tree(corners.mean(axis=1)).held
+        self.boxes, self.lanes = np.empty((2 * len(self.ids), 2, 3)), np.empty((len(self.ids), 3, 3, LEAF))
+        native.compiled("tree", "enclose")(self.ids, corners, self.boxes, self.lanes)
+        self.corners = corners
+
+    def nearest(self, asked):
+        asked = _rows(asked).reshape(-1, 3)
+        place, face = np.empty((len(asked), 3)), np.empty(len(asked), np.int64)
+        distance, height = np.empty(len(asked)), np.empty(len(asked))
+        closest = native.compiled("tree", "closest")
+        closest(self.boxes, self.lanes, self.ids, len(self.corners), asked, place, face, distance, height)
+        return place, face, distance, height
 
     def struck(self, starts, ways, reach):
         starts, ways = _rows(starts), _rows(ways)
         along = np.empty(len(starts))
         native.compiled("tree", "struck")(self.boxes, self.lanes, starts, ways, reach, along)
         return along
+
+    def struck_which(self, starts, ways, reach):
+        starts, ways = _rows(starts), _rows(ways)
+        along, face = np.empty(len(starts)), np.empty(len(starts), np.int64)
+        struck = native.compiled("tree", "struck_which")
+        struck(self.boxes, self.lanes, self.ids, starts, ways, reach, along, face)
+        return along, face
 
 
 def pairs(points, reach):
