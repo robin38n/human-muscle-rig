@@ -249,6 +249,22 @@ def test_sparse_grid_is_coarsened_before_the_cell_count_overflows():
     assert found.tolist() == [[0, 0], [1, 1]]
 
 
+@pytest.mark.parametrize("n", [0, 1, 21, 22, 65, 66])
+def test_overlap_search_with_odd_even_and_zero_median_box_widths(n):
+    if touch._kernel("overlaps") is None:
+        pytest.skip("needs Rust")
+    low = np.zeros((n, 3))
+    low[:, 0] = np.arange(n) % 4
+    high = low.copy()
+    high[: n // 2, 0] += np.arange(n // 2) % 5 + 1
+    edge = np.arange(2 * n).reshape(n, 2)
+    on = SimpleNamespace(
+        body=np.arange(n).repeat(2), rigid=np.zeros(2 * n, np.int64), tied=np.full((2 * n, touch.TIES), -1)
+    )
+    args = low, high, edge, low, high, edge, True, on
+    assert np.array_equal(touch._overlapping(*args), touch._overlapping_by_hand(*args))
+
+
 def test_overlaps_keeps_the_order_with_rigid_edges_first_and_empty_groups(monkeypatch):
     if touch._kernel("overlaps") is None:
         pytest.skip("needs Rust")

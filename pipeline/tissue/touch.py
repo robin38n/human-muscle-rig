@@ -308,12 +308,12 @@ def _overlapping(lowA, highA, A, lowB, highB, B, same, on):
         return _overlapping_by_hand(lowA, highA, A, lowB, highB, B, same, on)
     if on.tied.shape[1] != TIES:
         raise ValueError(f"surfaces with {on.tied.shape[1]} ties a point where the kernels read {TIES}: made before")
-    A, wide = np.ascontiguousarray(A, np.int64), 1.5 * float(np.median((highB - lowB).max(1))) if len(B) else 1.0
+    A = np.ascontiguousarray(A, np.int64)
     room = 8 * len(A) + 4096
     while True:
         out = np.empty((room, 2), np.int64)
         found = kernel(lowA, highA, A, A.shape[1], lowB, highB, B, B.shape[1], same,
-                       on.body, on.rigid, on.tied, max(wide, 1e-9), out)  # fmt: skip
+                       on.body, on.rigid, on.tied, out)  # fmt: skip
         if found < 0:
             raise MemoryError("no room for what lies near")
         if found <= room:

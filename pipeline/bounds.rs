@@ -329,6 +329,15 @@ fn ordered(items: &mut [[usize; 2]], many: usize) {
     }
 }
 
+fn diameter(low: &[Point], high: &[Point]) -> f64 {
+    let mut spans: Vec<_> =
+        low.iter().zip(high).map(|(a, b)| (b[0] - a[0]).max(b[1] - a[1]).max(b[2] - a[2])).collect();
+    let n = spans.len();
+    let (left, mid, _) = spans.select_nth_unstable_by(n / 2, f64::total_cmp);
+    let median = if n % 2 == 0 { (*mid + left.iter().copied().fold(f64::NEG_INFINITY, f64::max)) * 0.5 } else { *mid };
+    (1.5 * median).max(1e-9)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn overlaps(
     low: Given<[f64; 3]>,
@@ -343,7 +352,6 @@ pub extern "C" fn overlaps(
     body: Given<i64>,
     rigid: Given<i64>,
     tied: Given<[i64; 8]>,
-    cell: f64,
     mut out: Filled<[usize; 2]>,
 ) -> i64 {
     if low.is_empty() || lowest.is_empty() {
@@ -351,6 +359,7 @@ pub extern "C" fn overlaps(
     }
     let a = Pieces { low: &low, high: &high, of: &a, arity: na, rigid: &rigid };
     let b = Pieces { low: &lowest, high: &highest, of: &b, arity: nb, rigid: &rigid };
+    let cell = diameter(&lowest, &highest);
     let first = a.soft();
     let second = if same { first } else { b.soft() };
     let buckets = match Buckets::build(&a, &b, first, cell) {
