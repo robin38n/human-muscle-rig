@@ -1,15 +1,22 @@
+import ctypes
+import re
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from pipeline import gpu, native, pose, rays
 from pipeline.checks import body
+from pipeline.paths import ROOT
 
-from .shapes import tiny_model
+from .shapes import _muscles, chain_skeleton, sphere, tiny_model
 from .test_gpu import _scene
+from .test_verify import armed_trunk
 
-needs_compiler = pytest.mark.skipif(native.cast() is None, reason="needs a C compiler")
+needs_rust = pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
+EXPORTING = [path for path in sorted((ROOT / "pipeline").glob("*.rs")) if "no_mangle" in path.read_text()]
 
 
 def _alike(expected, got):
@@ -17,7 +24,49 @@ def _alike(expected, got):
         assert np.array_equal(face, its_face) and np.array_equal(behind, its_behind)
 
 
-@needs_compiler
+@needs_rust
+@pytest.mark.parametrize("source", EXPORTING, ids=lambda source: source.stem)
+def test_rust_compiles_without_a_warning(source, tmp_path):
+    compiler = Path(native.RUSTC).with_name("clippy-driver")
+    compiler = compiler if compiler.exists() else native.RUSTC
+    asked = "--emit=metadata", "-Dwarnings", "-Aclippy::style", "-Aclippy::complexity", "-o", tmp_path / "made"
+    done = subprocess.run([compiler, *native.COMPILE, *asked, source], capture_output=True, text=True)
+    assert not done.returncode, done.stderr
+    for function in re.findall(r'extern "C" fn (\w+)', source.read_text()):
+        assert native.compiled(source.stem, function)
+
+
+@needs_rust
+def test_compiled_code_refuses_an_array_of_another_kind_or_shape_or_in_pieces():
+    V, F, shape = np.zeros((6, 3)), np.zeros((2, 3), np.int64), (3, 4, 5)
+    fill, out = native.compiled("voxel", "voxelized"), np.ones(shape, bool)
+    fill(V, F, shape, out)
+    assert not out.any()
+    for wrong in (V.astype(np.float32), V[:, :2], V[::2], V.T, V.reshape(3, 6), np.asfortranarray(V)):
+        with pytest.raises(ctypes.ArgumentError):
+            fill(wrong, F, shape, out)
+    with pytest.raises(ctypes.ArgumentError):
+        fill(V, F, shape[:2], out)
+
+
+@needs_rust
+def test_compiled_code_has_nothing_to_do_on_empty_arrays():
+    none, points, faces = np.zeros(0), np.zeros((0, 3)), np.zeros((0, 3), np.int64)
+    whole, short, field = np.zeros(0, np.int64), np.zeros(0, np.int32), np.zeros((2, 2, 2), np.float32)
+    native.compiled("posed")(np.zeros(1, np.int32), short, none, np.zeros((24, 3)), points)
+    assert (native.nearest(points, whole, np.ones((20, 3)), 1.0) == -1).all()
+    native.compiled("shade", "meets")(np.zeros((3, 0, 4), np.uint16), (3, 0, 4), 0, np.zeros((3, 0, 4), np.float32))
+    block = (4, 0, 3), whole, none, np.zeros((2, 2, 2, 3), np.float32), (2, 2, 2), 1.0, field, field.shape
+    native.compiled("carried", "within")(*block, (0, 0, 0), 0.1, np.zeros((4, 0, 3), bool))
+    assert native.compiled("carried", "taken")(*block, (0, 0, 0), 0.1, 1.0, whole, np.zeros(0, np.float32)) == 0
+    own, face = np.tile([[0.0, 0, 0], [0, 40, 0], [40, 0, 0]], (2, 1)), np.array([[0, 1, 2], [0, 2, 1]])
+    looks, late = np.zeros((2, 2, 2), np.int64)
+    axes = own.reshape(2, 3, 3).transpose(0, 2, 1).copy()
+    native.compiled("through")(2, axes.ravel(), face, none, faces, 1.0, looks, late)
+    assert looks.sum() > 1000 and np.array_equal(looks[0], looks[1]) and not late.any()
+
+
+@needs_rust
 def test_compiled_rays_are_those_of_numpy_one_by_one_in_their_order():
     lone = [(0.2, -0.7, 0.4), (0.0, 0.0, 2.0), (0.0, 0.0, -2.0), (0.0, 0.0, 2.0)]
     for V, F in _scene():
@@ -25,7 +74,7 @@ def test_compiled_rays_are_those_of_numpy_one_by_one_in_their_order():
             _alike(list(rays.looks(V, F, directions, step)), list(native.looks(V, F, directions, step)))
 
 
-@needs_compiler
+@needs_rust
 def test_compiled_rays_on_faces_of_every_size_and_turn_are_those_of_numpy():
     rng = np.random.default_rng(0)
     for size in (0.002, 0.02, 0.2):
@@ -40,7 +89,7 @@ def _nearest_by_hand(points, asked, reach):
     return np.where(apart.min(axis=1) < reach**2, apart.argmin(axis=1), -1)
 
 
-@needs_compiler
+@needs_rust
 @pytest.mark.parametrize("count", [1, 16, 17, 300, 1500])
 def test_the_nearest_points_are_the_nearest_by_hand_and_by_scipy_however_the_points_have_moved(count):
     rng = np.random.default_rng(count)
@@ -61,28 +110,41 @@ def test_the_nearest_points_are_the_nearest_by_hand_and_by_scipy_however_the_poi
             find(points, order, asked, 1.0)
 
 
-def _turned(skeleton, frames):
-    q = np.tile(pose.IDENTITY, (frames, len(skeleton.names), 1)) + 0.4 * np.random.default_rng(7).normal(
+def _turned(skeleton, frames, by=0.4):
+    q = np.tile(pose.IDENTITY, (frames, len(skeleton.names), 1)) + by * np.random.default_rng(7).normal(
         size=(frames, len(skeleton.names), 4)
     )
     q /= np.linalg.norm(q, axis=2, keepdims=True)
     return pose.skin_matrices(skeleton, pose.world_matrices(skeleton, q))
 
 
-@needs_compiler
+@needs_rust
 @pytest.mark.parametrize("frames", [1, 3, pose.BLOCK, 2 * pose.BLOCK + 2])
-def test_points_posed_in_c_lie_where_scipy_puts_them(monkeypatch, frames):
+def test_points_posed_in_rust_lie_where_scipy_puts_them(monkeypatch, frames):
     rng, skeleton = np.random.default_rng(8), tiny_model().skeleton
     weights = rng.random((500, 3)) * (rng.random((500, 3)) < 0.7)
     skinned = pose.Skinned(skeleton, rng.random((500, 3)), rng.integers(0, len(skeleton.names), (500, 3)), weights)
     stack = _turned(skeleton, frames)
     compiled = np.array(list(skinned.each(stack)))
-    monkeypatch.setattr(native, "posed", lambda: None)
+    monkeypatch.setattr(native, "compiled", lambda *_: None)
     assert np.allclose(compiled, list(skinned.each(stack)), rtol=0, atol=1e-14) and len(compiled) == frames
 
 
-@needs_compiler
-def test_faces_compared_in_c_are_distorted_and_flipped_as_numpy_finds_them():
+@needs_rust
+def test_skinned_points_have_the_bits_that_numpy_gives_them(monkeypatch):
+    rng, skeleton = np.random.default_rng(3), tiny_model().skeleton
+    matrices = _turned(skeleton, 1)[0]
+    for count in (0, 1, 700):
+        V, joints = rng.normal(size=(count, 3)), rng.integers(0, len(skeleton.names), (count, 4))
+        weights = rng.random((count, 4)).astype(np.float32)
+        compiled = pose.skin(V, joints, weights, matrices)
+        with monkeypatch.context() as patched:
+            patched.setattr(native, "compiled", lambda *_: None)
+            assert np.array_equal(compiled, pose.skin(V, joints, weights, matrices)) and compiled.shape == (count, 3)
+
+
+@needs_rust
+def test_faces_compared_in_rust_are_distorted_and_flipped_as_numpy_finds_them():
     m = tiny_model()
     faces, stack = body.Faces(m), _turned(m.skeleton, 12)
     stack[::2, :, :3, :3] *= 1.7
@@ -95,8 +157,23 @@ def test_faces_compared_in_c_are_distorted_and_flipped_as_numpy_finds_them():
     assert seen.all()
 
 
-@needs_compiler
-def test_the_looks_at_a_muscle_counted_in_c_are_those_that_numpy_counts():
+@needs_rust
+def test_contacts_and_limbs_are_judged_in_rust_as_in_numpy(monkeypatch):
+    V, F = sphere(0.1)
+    both = np.concatenate([V, V + [0.201, 0, 0]]), np.concatenate([F, F + len(V)])
+    beside = _muscles(chain_skeleton(), *both, both[0], np.repeat([0, 1], len(V)))
+    beside.layers["muscles"].cell[len(V) :] = 130
+    for judged, by in ((body.Contacts(beside), 0.01), (body.Limbs(armed_trunk()), 0.1)):
+        stack = _turned(judged.skeleton, 20, by)
+        compiled = np.array(judged(stack))
+        with monkeypatch.context() as patched:
+            patched.setattr(native, "compiled", lambda *_: None)
+            by_numpy = np.array(judged(stack))
+        assert np.allclose(compiled, by_numpy, rtol=0, atol=1e-12) and (compiled > 0.001).any() and not compiled.all()
+
+
+@needs_rust
+def test_the_looks_at_a_muscle_counted_in_rust_are_those_that_numpy_counts():
     rng = np.random.default_rng(6)
     for size, faces, below in ((0.004, 200, 2000), (0.03, 300, 300), (0.2, 4, 40)):
         P, U = (rng.uniform(-0.1, 0.1, (3, n, 1, 3)) + size * rng.standard_normal((3, n, 3, 3)) for n in (faces, below))
@@ -112,20 +189,20 @@ def test_the_looks_at_a_muscle_counted_in_c_are_those_that_numpy_counts():
     )
 
 
-@needs_compiler
+@needs_rust
 def test_threads_that_ask_first_at_once_each_get_the_compiled_rays(monkeypatch, tmp_path):
     monkeypatch.setattr(native, "CACHE", tmp_path)
     monkeypatch.setattr(native, "compiled", native.compiled.__wrapped__)
     with ThreadPoolExecutor(4) as pool:
-        assert all(pool.map(lambda _: native.cast(), range(4)))
+        assert all(pool.map(lambda _: native.compiled("rays", "cast"), range(4)))
     assert [p.suffix for p in tmp_path.iterdir()] == [".so"]
 
 
-def test_without_a_compiler_numpy_casts_and_scipy_searches(monkeypatch):
+def test_without_rust_numpy_casts_and_scipy_searches(monkeypatch):
     monkeypatch.setattr(gpu, "_card", lambda: None)
-    monkeypatch.setattr(native, "COMPILE", ("no-such-compiler",))
+    monkeypatch.setattr(native, "RUSTC", None)
     monkeypatch.setattr(native, "compiled", native.compiled.__wrapped__)
     V, F = _scene()[0]
-    assert not any(find() for find in (native.cast, native.search, native.through, native.folded, native.posed))
+    assert not any(native.compiled(name) for name in ("rays", "nearest", "through", "folded", "posed"))
     assert native.nearest(V, native.beside(V), V[:9] + 1e-6, 0.01).tolist() == list(range(9))
     _alike(list(rays.looks(V, F, rays.DIRECTIONS, 0.01)), list(gpu.looks(V, F, rays.DIRECTIONS, 0.01)))

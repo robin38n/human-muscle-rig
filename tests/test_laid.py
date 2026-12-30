@@ -146,9 +146,9 @@ def test_a_sheet_feels_what_is_beneath_it_all_over_its_faces():
         assert np.allclose((sheet.places @ V)[len(V) :: len(F)], inside) and len(sheet.facing) == len(sheet.shares)
 
 
-@pytest.mark.skipif(laid._crew() is None, reason="needs a C compiler")
+@pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
 @pytest.mark.parametrize("poses, joints, both", [(5, 5, False), (10, 9, True)])
-def test_the_search_in_c_finds_the_weights_of_numpy_whatever_the_cores(monkeypatch, poses, joints, both):
+def test_the_search_in_rust_finds_the_weights_of_numpy_whatever_the_cores(monkeypatch, poses, joints, both):
     monkeypatch.setattr(laid, "STEPS", (12, (4, 3), 6))
     monkeypatch.setattr(laid, "WORTH_A_THREAD", 1)
     (V, F, _), (P, faces), rng = muscle(), trunk(), np.random.default_rng(0)

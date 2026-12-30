@@ -52,8 +52,8 @@ def parted():
     return body, meshes, parting.Parted(body, SHOULDER, ELBOW).moved(meshes, lambda *_: None), before
 
 
-@pytest.mark.skipif(parting._in_c() is None, reason="needs a C compiler")
-def test_the_labels_part_in_c_as_in_numpy(monkeypatch):
+@pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
+def test_the_labels_part_in_rust_as_in_numpy(monkeypatch):
     def labels():
         body, _ = touching()
         before = body.label.copy()

@@ -1,11 +1,13 @@
 import numpy as np
 import pytest
 
-from pipeline import meshops
+from pipeline import meshops, native
 from tests.shapes import box, sphere
 
 
-def test_an_obj_file_of_triangles_is_read_and_one_with_other_faces_refused():
+@pytest.mark.parametrize("compiled", [native.compiled, lambda *_: None], ids=["compiled", "in numpy"])
+def test_an_obj_file_of_triangles_is_read_and_one_with_other_faces_refused(monkeypatch, compiled):
+    monkeypatch.setattr(native, "compiled", compiled)
     points = b"# 1 2\nv 0.1 -2 3e-3\nv 1 0 0\nvn 0 0 1\nv 0 1.25 0\n"
     V, F = meshops.load_obj(points + b"g part\nf 3//1 1//1 2//1 \nf 1//3 2//3 3//3 \n")
     assert np.array_equal(V, [[0.1, -2, 0.003], [1, 0, 0], [0, 1.25, 0]]) and np.array_equal(F, [[2, 0, 1], [0, 1, 2]])
@@ -31,6 +33,14 @@ def test_rows_told_apart_as_numbers_are_those_that_numpy_finds():
         _, first, inverse = np.unique(rows, axis=0, return_index=True, return_inverse=True)
         found = meshops.unique_rows(rows)
         assert np.array_equal(found[0], first) and np.array_equal(found[1], inverse.reshape(-1))
+
+
+def test_points_at_the_same_place_get_the_number_that_numpy_gives_them():
+    points = np.random.default_rng(2).choice([-1.5, -0.0, 0.0, 0.25, 7e-9], (400, 3))
+    for given in (points, points.astype(np.float32)):
+        places, expected = np.unique(given + 0.0, axis=0, return_inverse=True)
+        first, inverse = meshops.places(given)
+        assert np.array_equal(given[first], places) and np.array_equal(inverse, expected.reshape(-1))
 
 
 def test_the_rim_of_an_open_mesh_is_its_edges_with_a_face_on_one_side():

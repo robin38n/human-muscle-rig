@@ -161,6 +161,17 @@ def first_hits(V, F, direction, step):
 
 
 def picture(V, F, direction, step):
+    from . import native
+
+    if (pictured := native.compiled("rays", "pictured")) and len(F):
+        axes = across(direction, step) @ np.ascontiguousarray(np.asarray(V, float).T)
+        low = np.floor(axes[:2].min(axis=1, initial=0)).astype(np.int64)
+        tall, wide = np.ceil(axes[:2].max(axis=1)).astype(np.int64) - low + 1
+        out = np.full((tall, wide), -1)
+        pictured(axes, np.ascontiguousarray(F, np.int64), low, wide, out)
+        met = [np.flatnonzero((out >= 0).any(axis=axis)) for axis in (1, 0)]
+        begin = [int(k.min(initial=-o)) for k, o in zip(met, low)]
+        return out[tuple(slice(b, k.max(initial=b) + 1) for k, b in zip(met, begin))]
     i, j, depth, _, face = _laid(across(direction, step) @ _corners(V, F), None, 0)
     i, j = ((k - k.min(initial=0)).astype(np.int64) for k in (i, j))
     size, bits = (i.max(initial=0) + 1, j.max(initial=0) + 1), len(face).bit_length()
@@ -256,7 +267,7 @@ def _looked(surface, faces, look, stack):
 def casting(surfaces, frames):
     from . import gpu, native
 
-    if gpu.card() or native.cast() or frames <= FEW or parallel.jobs() == 1:
+    if gpu.card() or native.compiled("rays", "cast") or frames <= FEW or parallel.jobs() == 1:
         yield lambda name, stack: _looked(*surfaces[name], stack)
         return
     with parallel.Pool(_pose_these, (surfaces,)) as pool:

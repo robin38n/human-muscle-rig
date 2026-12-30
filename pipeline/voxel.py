@@ -1,9 +1,7 @@
-import ctypes
 from dataclasses import dataclass
 
 import numpy as np
 from scipy import ndimage
-from scipy.spatial import cKDTree
 from skimage import measure
 
 from . import meshops, native, parallel
@@ -67,8 +65,12 @@ OFF_EDGES = (1.2345e-4, 2.3456e-4)
 
 def voxelize(V, F, grid, chunk=4_000_000):
     P = grid.index(V)
-    px, py, pz = P[:, 0] + OFF_EDGES[0], P[:, 1] + OFF_EDGES[1], P[:, 2]
-    nx, ny, nz = grid.shape
+    P[:, :2] += OFF_EDGES
+    if in_rust := native.compiled("voxel", "voxelized"):
+        out = np.empty(grid.shape, bool)
+        in_rust(P, np.ascontiguousarray(F, np.int64), grid.shape, out)
+        return out
+    (px, py, pz), (nx, ny, nz) = P.T, grid.shape
     ax, ay, az = px[F], py[F], pz[F]
     x0 = np.clip(np.ceil(ax.min(1)), 0, nx).astype(np.int64)
     x1 = np.clip(np.floor(ax.max(1)), -1, nx - 1).astype(np.int64)
@@ -103,30 +105,19 @@ def voxelize(V, F, grid, chunk=4_000_000):
     return np.cumsum(acc, axis=2, dtype=np.int16)[:, :, :nz] > 0
 
 
-def _in_c(name, *takes):
-    return native.compiled("voxel", name, *takes)
-
-
-SIDE = native.WHOLES
-FLAGS, SINGLES = (np.ctypeslib.ndpointer(kind, flags="C_CONTIGUOUS") for kind in (bool, np.float32))
-SMOOTHED = (
-    *[ctypes.c_void_p, native.WHOLE, SIDE, native.WHOLE, native.WHOLE, SIDE, native.REALS, native.WHOLE],
-    *[ctypes.c_void_p, native.WHOLE, native.WHOLE],
-)
-SPACING, FUSED = 0.6, 8
+SPACING = 0.6
 
 
 def surface(V, F, grid):
     P, out = grid.index(V), np.zeros(grid.shape, bool)
-    kernel = _in_c("surface", native.REALS, SIDE, native.WHOLE, native.WHOLE, native.REAL, SIDE, FLAGS)
+    faces, in_rust = np.ascontiguousarray(F, np.int64), native.compiled("voxel", "surface")
 
     def passed(part):
-        if kernel:
-            return kernel(P, faces, part.start, part.stop, SPACING, shape, out)
+        if in_rust:
+            return in_rust(P, faces[part], SPACING, grid.shape, out)
         index = np.round(meshops.surface_points(P, F[part], SPACING)[0]).astype(int)
         out[tuple(index[((index >= 0) & (index < grid.shape)).all(axis=1)].T)] = True
 
-    faces, shape = np.ascontiguousarray(F, np.int64), np.array(grid.shape, np.int64)
     parallel.tmap(passed, parallel.runs(len(F), 10_000))
     return out
 
@@ -181,23 +172,26 @@ def _nearer(line, best, reach):
             np.minimum(best[own], np.add(line[other], more, out=room[: n - k]), out=best[own])
 
 
-def _squares(solid, reach, most=np.inf):
-    planes = _in_c("planes", FLAGS, SIDE, ctypes.c_void_p, native.WHOLE, SINGLES, native.WHOLE, native.WHOLE)
+def _squares(solid, reach):
+    planes, lines = (native.compiled("voxel", name) for name in ("planes", "lines"))
+    reach = np.ceil(reach)
+    shape, limit = solid.shape, np.float32((reach + 1) ** 2)
     if planes is None:
-        return _squares_of_numpy(solid, reach)
-    lines = _in_c("lines", SIDE, ctypes.c_void_p, native.WHOLE, SINGLES, native.WHOLE, native.WHOLE)
-    solid, out = np.ascontiguousarray(solid, bool), np.empty(solid.shape, np.float32)
-    shape, room = np.array(solid.shape, np.int64), max(solid.shape) + 8
-    square = np.arange(-room, room + 1, dtype=np.float32) ** 2
-    square[square > most] = np.inf
-    middle = square.ctypes.data + room * square.itemsize
-    deep, wide = (int(min(n - 1, reach)) for n in solid.shape[:2])
-    for work, count in (
-        (lambda part: planes(solid, shape, middle, wide, out, part.start, part.stop), solid.shape[0]),
-        (lambda part: lines(shape, middle, deep, out, part.start, part.stop), solid.shape[1]),
-    ):
-        parallel.tmap(work, _planes(count, solid.size // max(count, 1)))
+        return np.minimum(_squares_of_numpy(solid, reach), limit)
+    solid, out = np.ascontiguousarray(solid, bool), np.empty(shape, np.float32)
+    if not out.size:
+        return out
+    _by_planes_and_lines(
+        lambda part: planes(solid[part], shape, limit, out[part]),
+        lambda part: lines(shape, limit, out, part.start, part.stop),
+        shape,
+    )
     return out
+
+
+def _by_planes_and_lines(planes, lines, shape):
+    parallel.tmap(planes, _planes(shape[0], shape[1] * shape[2]))
+    parallel.tmap(lines, _planes(shape[1], shape[0] * shape[2]))
 
 
 def _squares_of_numpy(solid, reach):
@@ -241,13 +235,29 @@ def distance(solid, reach=np.inf):
     return _roots(_squares(solid, reach))
 
 
+def nearest(solid):
+    if not solid.any():
+        raise ValueError("no cell is solid")
+    planes, lines = (native.compiled("voxel", name) for name in ("nearest_in_planes", "nearest_in_lines"))
+    if planes is None:
+        at = ndimage.distance_transform_edt(~solid, return_distances=False, return_indices=True)
+        return np.ravel_multi_index(at.reshape(3, -1), solid.shape).reshape(solid.shape)
+    solid, shape, out = np.ascontiguousarray(solid), solid.shape, np.empty(solid.shape)
+    _by_planes_and_lines(
+        lambda part: planes(solid[part], shape, part.start, out[part]),
+        lambda part: lines(shape, out, part.start, part.stop),
+        shape,
+    )
+    return out.view(np.int64)
+
+
 def _roots(found):
     out = np.empty(found.shape)
 
     def root(part):
         np.sqrt(found[part], out=out[part], dtype=float)
 
-    parallel.tmap(root, _planes(len(found), found[0].size))
+    parallel.tmap(root, _planes(len(found), found.size // max(len(found), 1)))
     return out
 
 
@@ -255,25 +265,7 @@ def within(solid, radius, h):
     most = int((radius / h) ** 2) + 2
     counts = np.sqrt(np.arange(most + 1, dtype=float)) * h <= radius
     most = np.flatnonzero(counts)[-1]
-    return _squares(solid, np.ceil(np.sqrt(most)), most) <= most
-
-
-class Nearest:
-    def __init__(self, solid):
-        self.solid = solid
-        rim = np.argwhere(solid & grown(~solid))
-        self.rim = rim[np.lexsort(rim.T)]
-        self.tree = cKDTree(self.rim)
-
-    def __call__(self, index):
-        out, many = np.array(index), 8
-        todo = np.flatnonzero(~self.solid[tuple(out.T)])
-        while len(todo):
-            far, near = self.tree.query(index[todo], k=many, workers=parallel.cores() if len(todo) > 10_000 else 1)
-            alike = far == far[:, :1]
-            out[todo] = self.rim[np.where(alike, near, len(self.rim)).min(axis=1)]
-            todo, many = todo[alike[:, -1]], 4 * many
-        return out
+    return _squares(solid, np.sqrt(most)) <= most
 
 
 def grown(solid, steps=1):
@@ -305,20 +297,27 @@ def opened(solid, ball):
     return moved(held, np.zeros_like(held), np.logical_or)[tuple(slice(s, -s or None) for s in size)]
 
 
+def labelled(solid):
+    if in_rust := native.compiled("voxel", "labelled"):
+        labels = np.zeros(solid.shape, np.int32)
+        return labels, in_rust(np.ascontiguousarray(solid), solid.shape, labels)
+    return ndimage.label(solid)
+
+
 def filled(solid, levels=True):
     if not levels:
-        free, count = ndimage.label(~solid)
+        free, count = labelled(~solid)
         faces = [np.unique(np.moveaxis(free, axis, 0)[[0, -1]]) for axis in range(3)]
         open_ = np.zeros(count + 1, bool)
         open_[np.concatenate(faces)] = True
         open_[0] = False
         return ~open_[free]
     out = np.empty_like(solid)
-    kernel = _in_c("filled", FLAGS, SIDE, FLAGS, native.WHOLE, native.WHOLE)
-    if kernel and out.flags.c_contiguous:
-        whole, shape = np.ascontiguousarray(solid), np.array(solid.shape, np.int64)
+    in_rust = native.compiled("voxel", "filled")
+    if in_rust and out.flags.c_contiguous:
+        whole, shape = np.ascontiguousarray(solid), solid.shape
         levels = _planes(shape[1], shape[0] * shape[2])
-        parallel.tmap(lambda part: kernel(whole, shape, out, part.start, part.stop), levels)
+        parallel.tmap(lambda part: in_rust(whole, shape, out, part.start, part.stop), levels)
         return out
 
     def level(y):
@@ -335,8 +334,9 @@ def filled(solid, levels=True):
 
 def smoothed(field, sigma, mode="reflect"):
     radius, out = int(4 * float(sigma) + 0.5), np.empty_like(field)
-    kernel = _in_c("smoothed", *SMOOTHED) if field.dtype in (np.float32, np.float64) and radius <= FUSED else None
-    if kernel:
+    kernel = {np.float32: "smoothed_singles", np.float64: "smoothed_reals"}.get(field.dtype.type)
+    in_rust = native.compiled("voxel", kernel) if kernel else None
+    if in_rust:
         field, out = np.ascontiguousarray(field), np.empty(field.shape, field.dtype)
         single = np.zeros(4 * radius + 1)
         single[2 * radius] = 1
@@ -346,15 +346,14 @@ def smoothed(field, sigma, mode="reflect"):
         across = 1 if axis == 0 else 0
         slabs = parallel.runs(field.shape[across], -(-field.shape[across] // (4 * parallel.jobs())))
         source = field if axis == 0 else out
-        if kernel:
+        if in_rust:
             beside = 3 - axis - across
             place = np.pad(np.arange(out.shape[axis]), radius, mode={"reflect": "symmetric", "nearest": "edge"}[mode])
-            given = field.dtype == np.float32, strides[[across, axis, beside]], out.shape[axis], out.shape[beside]
-            given = source.ctypes.data, *given, place, share, radius, out.ctypes.data
+            given = source, strides[[across, axis, beside]], place, share, out, out.shape[beside]
 
-        def slab(part, axis=axis, across=across, source=source, given=given if kernel else None):
+        def slab(part, axis=axis, across=across, source=source, given=given if in_rust else None):
             if given:
-                return kernel(*given, part.start, part.stop)
+                return in_rust(*given, part.start, part.stop)
             own = (part,) if across == 0 else (slice(None), part)
             ndimage.gaussian_filter1d(source[own], sigma, axis, output=out[own], mode=mode)
 

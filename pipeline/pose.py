@@ -8,7 +8,7 @@ import numpy as np
 from scipy import sparse
 from scipy.spatial import cKDTree
 
-from . import fit, motionfile, props
+from . import fit, motionfile, native, props
 from .paths import BODIES
 
 FPS = 30
@@ -550,6 +550,10 @@ def matrices(skeleton, spec):
 
 def skin(V, joints, weights, matrices):
     out, rows = np.zeros((len(V), 3)), matrices[:, :3]
+    if in_rust := native.compiled("posed", "skinned"):
+        given = (V, np.float64), (joints, np.int64), (weights, np.float64), (rows, np.float64)
+        in_rust(*(np.ascontiguousarray(array, kind) for array, kind in given), out)
+        return out
     for start in range(0, len(V), SKINNED):
         some = slice(start, start + SKINNED)
         homogeneous = np.concatenate([V[some], np.ones((len(V[some]), 1))], axis=1)
@@ -580,10 +584,8 @@ class Skinned:
         return next(self.each(matrices[None]))
 
     def each(self, stack):
-        from . import native
-
         blend, start = self.blend, 0
-        compiled = native.posed() if blend.indices.dtype == np.int32 else None
+        compiled = native.compiled("posed") if blend.indices.dtype == np.int32 else None
         while start < len(stack):
             count = min(BLOCK, len(stack) - start)
             if compiled and count < BLOCK:
@@ -591,7 +593,7 @@ class Skinned:
             matrices = stack[start : start + count, :, :3].transpose(1, 3, 0, 2).reshape(-1, 3 * count)
             if compiled:
                 P = np.empty((count, len(self.V), 3))
-                compiled(len(self.V), count, blend.indptr, blend.indices, blend.data, matrices, P)
+                compiled(blend.indptr, blend.indices, blend.data, matrices.reshape(-1, 3), P)
                 yield from P
             else:
                 P = blend @ matrices

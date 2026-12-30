@@ -115,8 +115,8 @@ def test_only_what_lies_near_the_middle_of_two_limbs_parts():
     assert np.array_equal(near, where & (np.abs(even) < asked)) and 1000 < near.sum() < where.sum() / 2
 
 
-@pytest.mark.skipif(lite._sight() is None, reason="needs a C compiler")
-def test_the_skin_is_seen_the_same_in_c_and_in_numpy(monkeypatch):
+@pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
+def test_the_skin_is_seen_the_same_in_rust_and_in_numpy(monkeypatch):
     rng = np.random.default_rng(5)
     tissue, inside = rng.random((14, 20, 16)) < 0.03, np.zeros((14, 20, 16), bool)
     inside[3:, 2:-2, 3:-3] = True

@@ -1,4 +1,6 @@
 import multiprocessing
+import subprocess
+import sys
 import threading
 
 import numpy as np
@@ -98,6 +100,12 @@ def start_method(_):
 def test_workers_start_fresh_a_fork_of_blender_or_accelerate_is_unsafe(monkeypatch):
     monkeypatch.setenv("PIPELINE_JOBS", "2")
     assert list(parallel.imap(start_method, [1, 2])) == ["spawn", "spawn"]
+
+
+def test_workers_end_with_the_process_that_began_them_however_it_ends():
+    begun = "import os; from pipeline import parallel; print(parallel.Pool().call(abs, -3), flush=True); os._exit(0)"
+    ended = subprocess.run([sys.executable, "-c", begun], cwd=ROOT, stdout=subprocess.PIPE, text=True, timeout=60)
+    assert ended.stdout == "3\n"
 
 
 def test_a_block_is_at_most_a_megabyte_of_doubles_windows_maps_larger_arrays_anew():

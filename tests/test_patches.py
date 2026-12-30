@@ -209,8 +209,8 @@ def test_the_full_model_counts_only_faces_on_the_outside_of_the_solid(exact):
         assert np.allclose(V[..., 2], 0.02)
 
 
-@pytest.mark.skipif(patches._beside() is None, reason="needs a C compiler")
-def test_what_lies_beside_the_free_space_is_found_in_c_as_by_numpy(monkeypatch):
+@pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
+def test_what_lies_beside_the_free_space_is_found_in_rust_as_by_numpy(monkeypatch):
     rng = np.random.default_rng(0)
     free = rng.random((14, 20, 9)) < 0.01
     lattice = patches.Lattice(voxel.Grid((-12, -8, -4), free.shape, 0.002), free, free, [])

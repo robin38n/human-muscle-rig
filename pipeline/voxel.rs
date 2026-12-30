@@ -1,0 +1,501 @@
+mod handed;
+
+use handed::{Filled, Given, Real, Shared, added_as_scipy_rounds, higher, lower};
+use std::array::from_fn;
+use std::ops::{Add, Div, Mul, Range, Sub};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+const LANES: usize = 16;
+const SCIPY_ROUNDS_PRODUCTS_FROM: usize = 10;
+const IN_BLOCKS_OF: usize = 8;
+
+fn own<'a, T>(of: Shared<'a, T>, from: usize, many: usize) -> &'a mut [T] {
+    unsafe { of.part_of_this_thread_alone(from, many) }
+}
+
+fn run(of: bool, cells: &[bool]) -> usize {
+    let alike = |cells: &&[bool; LANES]| cells.iter().fold(true, |all, cell| all & (*cell == of));
+    let whole = LANES * cells.as_chunks::<LANES>().0.iter().take_while(alike).count();
+    whole + cells[whole..].iter().take_while(|cell| **cell == of).count()
+}
+
+trait Number:
+    Copy + PartialOrd + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> + Div<Output = Self>
+{
+    fn of(count: usize) -> Self;
+    fn rounded_up(self) -> Self;
+    fn whole(self) -> usize;
+}
+
+macro_rules! number {
+    ($kind:ty) => {
+        impl Number for $kind {
+            fn of(count: usize) -> Self {
+                count as Self
+            }
+            fn rounded_up(self) -> Self {
+                self.ceil()
+            }
+            fn whole(self) -> usize {
+                self as usize
+            }
+        }
+    };
+}
+
+number!(f32);
+number!(f64);
+
+struct Line<T> {
+    ahead: Vec<T>,
+    limit: T,
+    number: T,
+    step: T,
+}
+
+impl<T: Number> Line<T> {
+    fn fill(&self, solid: &[bool], out: &mut [T]) {
+        let number = |z: usize| self.number + T::of(z) * self.step;
+        let mut begin = 0;
+        while begin < solid.len() {
+            let end = begin + run(false, &solid[begin..]);
+            let gap = &mut out[begin..end];
+            let near = match (begin, end == solid.len()) {
+                (0, true) => return gap.fill(self.limit),
+                (0, false) => 0,
+                (_, true) => gap.len(),
+                (_, false) => gap.len().div_ceil(2),
+            };
+            let (left, right) = gap.split_at_mut(near);
+            let (before, after) = (number(begin.max(1) - 1), number(end));
+            left.iter_mut().zip(&self.ahead).for_each(|(out, ahead)| *out = *ahead + before);
+            right.iter_mut().rev().zip(&self.ahead).for_each(|(out, ahead)| *out = *ahead + after);
+            begin = end + run(true, &solid[end..]);
+            out[end..begin].iter_mut().zip(end..).for_each(|(out, z)| *out = number(z));
+        }
+    }
+}
+
+type Row<T> = [T; LANES];
+
+fn fold<T: Number>(row: &Row<T>, one: fn(T, T) -> T) -> T {
+    let eight: [T; 8] = from_fn(|l| one(row[l], row[l + 8]));
+    let four: [T; 4] = from_fn(|l| one(eight[l], eight[l + 4]));
+    one(one(four[0], four[1]), one(four[2], four[3]))
+}
+
+struct Site<T> {
+    at: usize,
+    off: Row<T>,
+    from: Row<T>,
+}
+
+fn enter<T: Number>(sites: &mut Vec<Site<T>>, at: usize, off: Row<T>, scale: T) {
+    let from = loop {
+        let Some(last) = sites.last() else { break [T::of(0); LANES] };
+        let (apart, middle) = (scale * T::of(2 * (at - last.at)), T::of(at + last.at) / T::of(2));
+        let from: Row<T> = from_fn(|l| ((off[l] - last.off[l]) / apart + middle).rounded_up());
+        if !from.iter().zip(&last.from).fold(true, |all, (from, last)| all & (from <= last)) {
+            break from;
+        }
+        sites.pop();
+    };
+    sites.push(Site { at, off, from });
+}
+
+#[derive(Clone, Copy)]
+struct Bundle<'a, T> {
+    out: Shared<'a, T>,
+    from: usize,
+    stride: usize,
+    lanes: usize,
+}
+
+impl<'a, T> Bundle<'a, T> {
+    fn row(self, i: usize) -> &'a mut [T] {
+        own(self.out, self.from + i * self.stride, self.lanes)
+    }
+}
+
+struct Reach<T> {
+    square: Vec<T>,
+    scale: T,
+    limit: T,
+    cells: usize,
+}
+
+fn settle<T: Number>(line: &mut [Row<T>], sites: &[Site<T>], reach: &Reach<T>, rows: Range<usize>, bundle: Bundle<T>) {
+    let Reach { square, cells: reach, .. } = reach;
+    for (j, site) in sites.iter().enumerate() {
+        let first = fold(&site.from, lower).whole();
+        let last = sites.get(j + 1).map_or(usize::MAX, |next| fold(&next.from, higher).whole());
+        let first = rows.start.max(first).max((site.at + 1).saturating_sub(*reach));
+        let last = rows.end.min(last).min(site.at.saturating_add(*reach));
+        if first < last {
+            let squares = &square[square.len() / 2 + first - site.at..];
+            for (row, square) in line[first..last].iter_mut().zip(squares) {
+                *row = from_fn(|l| lower(site.off[l] + *square, row[l]));
+            }
+        }
+    }
+    for (i, row) in rows.clone().zip(&line[rows]) {
+        match bundle.row(i).first_chunk_mut() {
+            Some(whole) => *whole = *row,
+            None => bundle.row(i).copy_from_slice(&row[..bundle.lanes]),
+        }
+    }
+}
+
+fn nearer<T: Number>(line: &mut [Row<T>], sites: &mut Vec<Site<T>>, reach: &Reach<T>, bundle: Bundle<T>) {
+    for (i, row) in line.iter_mut().enumerate() {
+        match bundle.row(i).first_chunk() {
+            Some(whole) => *row = *whole,
+            None => row[..bundle.lanes].copy_from_slice(bundle.row(i)),
+        }
+    }
+    let mut begin = 0;
+    sites.clear();
+    for at in 0..line.len() {
+        let off = line[at];
+        if off.iter().fold(true, |all, off| all & (*off < reach.scale)) {
+            if begin < at {
+                enter(sites, at, off, reach.scale);
+                settle(line, sites, reach, begin..at, bundle);
+            }
+            sites.clear();
+            sites.push(Site { at, off, from: [T::of(0); LANES] });
+            begin = at + 1;
+        } else if fold(&off, lower) < reach.limit {
+            enter(sites, at, off, reach.scale);
+        }
+    }
+    settle(line, sites, reach, begin..line.len(), bundle);
+}
+
+impl<T: Number> Reach<T> {
+    fn of(count: usize, scale: T, limit: T, cells: usize) -> Self {
+        let square = (0..2 * count + 1).map(|k| scale * T::of(k.abs_diff(count).pow(2))).collect();
+        Self { square, scale, limit, cells }
+    }
+
+    fn along(&self, out: Shared<T>, from: usize, stride: usize, lines: usize) {
+        let count = self.square.len() / 2;
+        let (mut line, mut sites) = (vec![[T::of(0); LANES]; count], Vec::with_capacity(count));
+        for at in (0..lines).step_by(LANES) {
+            let bundle = Bundle { out, from: from + at, stride, lanes: LANES.min(lines - at) };
+            nearer(&mut line, &mut sites, self, bundle);
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn planes(solid: Given<bool>, shape: &[usize; 3], limit: f32, mut out: Filled<f32>) {
+    let (wide, tall) = (shape[1], shape[2]);
+    let ahead = (1..tall + 1).map(|k| lower((k * k) as f32, limit)).collect();
+    let line = Line { ahead, limit, number: 0.0, step: 0.0 };
+    for (solid, out) in solid.chunks_exact(tall).zip(out.chunks_exact_mut(tall)) {
+        line.fill(solid, out);
+    }
+    let (many, out, reach) =
+        (out.len() / (wide * tall), out.among_threads(), Reach::of(wide, 1.0, limit, limit.sqrt() as usize));
+    for x in 0..many {
+        reach.along(out, x * wide * tall, tall, tall);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lines(shape: &[usize; 3], limit: f32, out: Shared<f32>, from: usize, to: usize) {
+    let (wide, tall, reach) = (shape[1], shape[2], Reach::of(shape[0], 1.0, limit, limit.sqrt() as usize));
+    for y in from..to {
+        reach.along(out, y * tall, wide * tall, tall);
+    }
+}
+
+fn numbers(shape: &[usize; 3]) -> usize {
+    shape.iter().product::<usize>().next_power_of_two()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nearest_in_planes(solid: Given<bool>, shape: &[usize; 3], from: usize, mut out: Filled<f64>) {
+    let ([deep, wide, tall], scale) = (*shape, numbers(shape) as f64);
+    let ahead = (1..tall + 1).map(|k| scale * (k * k) as f64).collect();
+    let mut line = Line { ahead, limit: f64::INFINITY, number: 0.0, step: (deep * wide) as f64 };
+    for (n, (solid, out)) in solid.chunks_exact(tall).zip(out.chunks_exact_mut(tall)).enumerate() {
+        line.number = (n % wide * deep + from + n / wide) as f64;
+        line.fill(solid, out);
+    }
+    let (many, out) = (out.len() / (wide * tall), out.among_threads());
+    let reach = Reach::of(wide, scale, f64::INFINITY, usize::MAX);
+    for x in 0..many {
+        reach.along(out, x * wide * tall, tall, tall);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nearest_in_lines(shape: &[usize; 3], out: Shared<f64>, from: usize, to: usize) {
+    let ([deep, wide, tall], numbers) = (*shape, numbers(shape));
+    let reach = Reach::of(deep, numbers as f64, f64::INFINITY, usize::MAX);
+    for y in from..to {
+        reach.along(out, y * tall, wide * tall, tall);
+        for x in 0..deep {
+            for out in own(out, (x * wide + y) * tall, tall) {
+                let number = *out as usize % numbers;
+                let (z, rest) = (number / (deep * wide), number % (deep * wide));
+                *out = f64::from_bits(((rest % deep * wide + rest / deep) * tall + z) as u64);
+            }
+        }
+    }
+}
+
+fn cells(corners: [f64; 3], many: usize) -> Range<usize> {
+    let [a, b, c] = corners;
+    let (least, most) = (lower(a, lower(b, c)).ceil(), higher(a, higher(b, c)).floor() + 1.0);
+    least as usize..many.min(most as usize)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn voxelized(
+    points: Given<[f64; 3]>,
+    faces: Given<[usize; 3]>,
+    shape: &[usize; 3],
+    mut out: Filled<bool>,
+) {
+    let [deep, wide, tall] = *shape;
+    let mut turns = vec![0i16; deep * wide * (tall + 1)];
+    for face in faces.iter() {
+        let [a, b, c] = face.map(|corner| &points[corner]);
+        let twice = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+        for x in cells([a[0], b[0], c[0]], deep) {
+            for y in cells([a[1], b[1], c[1]], wide) {
+                let (u, v) = (x as f64, y as f64);
+                let of_a = (b[0] - u) * (c[1] - v) - (c[0] - u) * (b[1] - v);
+                let of_b = (c[0] - u) * (a[1] - v) - (a[0] - u) * (c[1] - v);
+                let of_c = twice - of_a - of_b;
+                if twice != 0.0 && [of_a, of_b, of_c].iter().all(|of| of * twice.signum() >= 0.0) {
+                    let depth = (of_a * a[2] + of_b * b[2] + of_c * c[2]) / twice;
+                    let turn = &mut turns[(x * wide + y) * (tall + 1)..][tall.min(depth.ceil() as usize)];
+                    *turn -= twice.signum() as i16;
+                }
+            }
+        }
+    }
+    for (turns, out) in turns.chunks_exact(tall + 1).zip(out.chunks_exact_mut(tall.max(1))) {
+        if turns.iter().fold(0, |any, turn| any | turn) == 0 {
+            out.fill(false);
+            continue;
+        }
+        let mut depth = 0;
+        for (turn, out) in turns.iter().zip(out) {
+            depth += turn;
+            *out = depth > 0;
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn surface(
+    points: Given<[f64; 3]>,
+    faces: Given<[usize; 3]>,
+    spacing: f64,
+    shape: &[usize; 3],
+    out: Given<AtomicBool>,
+) {
+    for face in faces.iter() {
+        let [a, b, c] = face.map(|corner| &points[corner]);
+        let outside =
+            |k: usize| higher(a[k], higher(b[k], c[k])) < -1.0 || lower(a[k], lower(b[k], c[k])) > shape[k] as f64;
+        if (0..3).any(outside) {
+            continue;
+        }
+        let longest = [(a, c), (b, a), (c, b)].iter().fold(0.0, |longest, (a, b)| {
+            let (u, v, w) = (a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+            higher((u * u + v * v + w * w).sqrt(), longest)
+        });
+        let steps = (longest / spacing).ceil().max(1.0) as usize;
+        for i in 0..steps + 1 {
+            for j in 0..steps - i + 1 {
+                let share = [i, j, steps - i - j].map(|part| part as f64 / steps as f64);
+                let [x, y, z] = from_fn(|k| {
+                    let sum = added_as_scipy_rounds(share[0] * a[k], share[1], b[k]);
+                    added_as_scipy_rounds(sum, share[2], c[k]).round_ties_even() as i64 as usize
+                });
+                if x < shape[0] && y < shape[1] && z < shape[2] {
+                    out[(x * shape[1] + y) * shape[2] + z].store(true, Ordering::Relaxed);
+                }
+            }
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn filled(solid: Given<bool>, shape: &[usize; 3], out: Shared<bool>, from: usize, to: usize) {
+    let [deep, many, tall] = *shape;
+    let (step, wide) = (many * tall, tall + 2);
+    let (mut room, mut left) = (vec![true; (deep + 2) * wide], Vec::new());
+    for y in from..to {
+        let given = |x: usize| &solid[x * step + y * tall..][..tall];
+        room.fill(true);
+        for x in 0..deep {
+            room[(x + 1) * wide + 1..][..tall].copy_from_slice(given(x));
+        }
+        left.extend((1..deep + 1).flat_map(|x| [x * wide + 1, x * wide + tall]));
+        left.extend((1..tall + 1).flat_map(|z| [wide + z, deep * wide + z]));
+        while let Some(at) = left.pop() {
+            if room[at] {
+                continue;
+            }
+            let from = at - room[at / wide * wide..at].iter().rev().take_while(|seen| !**seen).count();
+            let to = at + run(false, &room[at..]);
+            room[from..to].fill(true);
+            for (mut at, end) in [(from - wide, to - wide), (from + wide, to + wide)] {
+                while at < end {
+                    at += run(true, &room[at..end]);
+                    if at < end {
+                        left.push(at);
+                        at += run(false, &room[at..end]);
+                    }
+                }
+            }
+        }
+        for x in 0..deep {
+            let into = own(out, x * step + y * tall, tall);
+            for ((out, solid), seen) in into.iter_mut().zip(given(x)).zip(&room[(x + 1) * wide + 1..]) {
+                *out = *solid | !seen;
+            }
+        }
+    }
+}
+
+fn weighed<'a>(sum: &mut [f64], share: &[f64], row: impl Fn(usize) -> &'a [f64]) {
+    let radius = share.len() / 2;
+    let apart = if radius >= SCIPY_ROUNDS_PRODUCTS_FROM { radius / IN_BLOCKS_OF * IN_BLOCKS_OF } else { 0 };
+    for (sum, own) in sum.iter_mut().zip(row(radius)) {
+        *sum = own * share[radius];
+    }
+    for (r, share) in share[..radius].iter().enumerate() {
+        for (sum, (a, b)) in sum.iter_mut().zip(row(r).iter().zip(row(2 * radius - r))) {
+            *sum = if r < apart { *sum + (a + b) * share } else { added_as_scipy_rounds(*sum, a + b, *share) };
+        }
+    }
+}
+
+fn smoothed<T: Real>(
+    field: Shared<T>,
+    steps: &[usize; 3],
+    place: &[usize],
+    share: &[f64],
+    out: Shared<T>,
+    many: usize,
+    slabs: Range<usize>,
+) {
+    let length = place.len() + 1 - share.len();
+    if steps[1] == 1 {
+        let (mut line, mut sum) = (vec![0.0; place.len()], vec![0.0; length]);
+        for from in slabs.flat_map(|n| (0..many).map(move |k| n * steps[0] + k * steps[2])) {
+            let row = own(field, from, length);
+            line.iter_mut().zip(place).for_each(|(line, at)| *line = row[*at].into());
+            weighed(&mut sum, share, |r| &line[r..][..length]);
+            own(out, from, length).iter_mut().zip(&sum).for_each(|(out, sum)| *out = T::rounded(*sum));
+        }
+        return;
+    }
+    let (mut plane, mut sum) = (vec![0.0; length * many], vec![0.0; many]);
+    for from in slabs.map(|n| n * steps[0]) {
+        for (i, row) in plane.chunks_exact_mut(many.max(1)).enumerate() {
+            row.iter_mut().zip(own(field, from + i * steps[1], many)).for_each(|(row, own)| *row = (*own).into());
+        }
+        for i in 0..length {
+            weighed(&mut sum, share, |r| &plane[place[i + r] * many..][..many]);
+            own(out, from + i * steps[1], many).iter_mut().zip(&sum).for_each(|(out, sum)| *out = T::rounded(*sum));
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn smoothed_singles(
+    field: Shared<f32>,
+    steps: &[usize; 3],
+    place: Given<usize>,
+    share: Given<f64>,
+    out: Shared<f32>,
+    many: usize,
+    from: usize,
+    to: usize,
+) {
+    smoothed(field, steps, &place, &share, out, many, from..to);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn smoothed_reals(
+    field: Shared<f64>,
+    steps: &[usize; 3],
+    place: Given<usize>,
+    share: Given<f64>,
+    out: Shared<f64>,
+    many: usize,
+    from: usize,
+    to: usize,
+) {
+    smoothed(field, steps, &place, &share, out, many, from..to);
+}
+
+struct Run {
+    cells: Range<usize>,
+    part: usize,
+}
+
+fn first_of(parts: &mut [usize], mut part: usize) -> usize {
+    while parts[part] != part {
+        parts[part] = parts[parts[part]];
+        part = parts[part];
+    }
+    part
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn labelled(solid: Given<bool>, shape: &[usize; 3], mut out: Filled<i32>) -> usize {
+    let [_, wide, tall] = *shape;
+    let (mut runs, mut parts, mut lines) = (Vec::<Run>::new(), Vec::new(), vec![0]);
+    for (n, solid) in solid.chunks_exact(tall.max(1)).enumerate() {
+        let beside = if n % wide > 0 { lines[n - 1]..lines[n] } else { 0..0 };
+        let before = if n >= wide { lines[n - wide]..lines[n - wide + 1] } else { 0..0 };
+        let mut near = [beside, before];
+        let mut at = run(false, solid);
+        while at < tall {
+            let cells = at..at + run(true, &solid[at..]);
+            let mut part = parts.len();
+            parts.push(part);
+            for near in &mut near {
+                while near.start < near.end && runs[near.start].cells.start < cells.end {
+                    if runs[near.start].cells.end > cells.start {
+                        let other = first_of(&mut parts, runs[near.start].part);
+                        let (low, high) = (part.min(other), part.max(other));
+                        (parts[high], part) = (low, low);
+                    }
+                    if runs[near.start].cells.end > cells.end {
+                        break;
+                    }
+                    near.start += 1;
+                }
+            }
+            at = cells.end + run(false, &solid[cells.end..]);
+            runs.push(Run { cells, part });
+        }
+        lines.push(runs.len());
+    }
+    let (mut count, mut label) = (0, vec![0; parts.len()]);
+    for part in 0..parts.len() {
+        let first = first_of(&mut parts, part);
+        if first == part {
+            count += 1;
+            label[part] = count;
+        }
+        label[part] = label[first];
+    }
+    for (n, out) in out.chunks_exact_mut(tall.max(1)).enumerate() {
+        for run in &runs[lines[n]..lines[n + 1]] {
+            out[run.cells.clone()].fill(label[run.part]);
+        }
+    }
+    count as usize
+}

@@ -2,10 +2,10 @@ import functools
 from dataclasses import dataclass, field
 
 import numpy as np
-from scipy import ndimage, sparse
+from scipy import sparse
 from scipy.spatial import cKDTree
 
-from . import conjugate, kept, lattice, meshops, parallel, rig
+from . import conjugate, kept, lattice, meshops, parallel, rig, voxel
 from .paths import BODY, BUILD, build_of
 
 FACTOR = 3
@@ -155,9 +155,7 @@ class Field:
         if limb not in self._nearest:
             usable, bone = self.limb == limb, self.cells[self.limb.reshape(-1)[self.cells] == -1]
             usable.reshape(-1)[bone] = self.values.reshape(-1, self.values.shape[-1])[bone].sum(-1) > 0.5
-            self._nearest[limb] = ndimage.distance_transform_edt(
-                ~usable, return_distances=False, return_indices=True
-            ).astype(np.int32)
+            self._nearest[limb] = voxel.nearest(usable)
         return self._nearest[limb]
 
     def sample(self, points, mirror, limb=0):
@@ -168,12 +166,12 @@ class Field:
         shape = np.array(self.values.shape[:3])
         base = np.clip(np.floor(at).astype(int), 0, shape - 2)
         t = np.clip(at - base, 0, 1)
-        cells = self._cells(limb)
+        values, cells = self.values.reshape(-1, self.values.shape[-1]), self._cells(limb)
         W = np.zeros((len(p), self.values.shape[-1]))
         for corner in np.ndindex(2, 2, 2):
             i, j, k = (base + corner).T
             share = np.prod(np.where(np.array(corner) == 1, t, 1 - t), axis=1)
-            W += share[:, None] * self.values[cells[0, i, j, k], cells[1, i, j, k], cells[2, i, j, k]]
+            W += share[:, None] * values[cells[i, j, k]]
         W[left] = W[left][:, mirror]
         on_midline = np.abs(np.asarray(points)[:, 0]) < 1e-9
         W[on_midline] = (W[on_midline] + W[on_midline][:, mirror]) / 2
@@ -242,10 +240,9 @@ def solve_field(skeleton, bone_weights, log=print):
     for sid, metres in skeleton.config["binding"].get("reach", {}).items():
         own = np.isin(part, [i for i, key in enumerate(parts, start=1) if key[0] == sid])
         bone = block_mean(own) >= 4 / 27
-        distance, nearest = ndimage.distance_transform_edt(~bone, return_indices=True)
-        others = ndimage.distance_transform_edt(~(is_bone & ~bone))
+        distance, others = voxel.distance(bone), voxel.distance(is_bone & ~bone)
         grown = free & (limb == 0) & (distance * grid.h * f <= metres) & (distance < others)
-        dirichlet[grown] = dirichlet[tuple(n[grown] for n in nearest)]
+        dirichlet[grown] = dirichlet.reshape(-1, dirichlet.shape[-1])[voxel.nearest(bone)[grown]]
         free &= ~grown
     n = int(free.sum())
     index = np.full(shape, -1, np.int64)

@@ -9,7 +9,7 @@ from . import TIE, keep_worst
 
 STRETCH_LIMIT = (0.35, 2.8)
 LIMITS = dict.fromkeys(("clip", "pose"), {"distorted": 0.02, "flipped": 0.02, "volume": (0.3, 2.6)})
-CROSSING = 0.002
+CROSSING, FACING = 0.002, 0.02
 CONTACT_LIMITS = dict.fromkeys(("clip", "pose"), 0.035)
 LIMB_LIMITS = {"upper": 0.036, "thigh": 0.037, "lower": 0.012}
 TURNED = 0.5
@@ -126,7 +126,8 @@ class Faces:
         return distorted, self.counted & (_dot(turned, n) < 0), n
 
     def judged(self, P, matrices):
-        distorted, flipped, enclosed = (self._compared if native.folded() else self._compared_by_numpy)(P, matrices)
+        compared = self._compared if native.compiled("folded") else self._compared_by_numpy
+        distorted, flipped, enclosed = compared(P, matrices)
         volume = dict(zip(self.solids, (enclosed[list(self.solids)] / self.volume).tolist()))
         low, high = min(volume.values()) + TIE, max(volume.values()) - TIE
         for c in [c for c, v in volume.items() if v <= low or v >= high]:
@@ -135,12 +136,11 @@ class Faces:
         return distorted, flipped, volume
 
     def _compared(self, P, matrices):
-        distorted, flipped = np.empty((2, len(self.F)), bool)
-        middle, enclosed = np.empty((len(self.count), 3)), np.empty(len(self.count))
+        (distorted, flipped), enclosed = np.empty((2, len(self.F)), bool), np.empty(len(self.count))
         P, turns = np.ascontiguousarray(P), np.ascontiguousarray(matrices[:, :3, :3])
         at_rest = self.normals, self.area, self.counted, self.lead, self.cell
-        native.folded()(P, self.F, len(self.F), *at_rest, turns, *STRETCH_LIMIT, self.count, len(self.count),
-                        distorted, flipped, middle, enclosed)  # fmt: skip
+        found = distorted, flipped, enclosed
+        native.compiled("folded")(P, self.F.T, *at_rest, turns, *STRETCH_LIMIT, self.count, *found)
         return distorted, flipped, enclosed
 
     def _compared_by_numpy(self, P, matrices):
@@ -230,7 +230,7 @@ class Contacts:
         self.a, self.b = a[outside], b[outside]
         round_them = np.isin(F, self.a)
         faces = np.flatnonzero(round_them.any(axis=1))
-        self.F = np.asfortranarray(F[faces])
+        self.F = np.asfortranarray(F[faces], np.int64)
         corner, face = np.nonzero(round_them[faces].T)
         point = np.searchsorted(self.a, self.F[face, corner])
         shape = len(self.a), len(faces)
@@ -242,6 +242,10 @@ class Contacts:
         return [self._crossed(P) for P in self.surface.each(stack)]
 
     def _crossed(self, P):
+        if in_rust := native.compiled("contacts"):
+            crossed = np.empty(len(self.a))
+            in_rust(P, self.F.T, self.a, self.b, self.round.indptr, self.round.indices, self.one, FACING, crossed)
+            return crossed
         between = P[self.b] - P[self.a]
         across = np.stack(_across(*_corners(P, self.F)), axis=1)
         normals = self.round @ across
@@ -251,7 +255,7 @@ class Contacts:
         length[lost] = np.linalg.norm(normals[lost], axis=1)
         normals[length < 1e-12], length[length < 1e-12] = (0.0, 1.0, 0.0), 1.0
         gap = np.einsum("ij,ij->i", between, normals / length[:, None])
-        still_facing = np.linalg.norm(between, axis=1) < 0.02
+        still_facing = np.linalg.norm(between, axis=1) < FACING
         return np.where(still_facing, np.maximum(-gap, 0.0), 0.0)
 
     def crossed(self, q):
@@ -322,8 +326,9 @@ def solid(m, spacing):
 
 class Limbs:
     def __init__(self, m, closed=None, surface=None, spacing=0.004):
-        from scipy import ndimage, sparse
-        from scipy.spatial import cKDTree
+        from scipy import sparse
+
+        from .. import voxel
 
         sk = m.skeleton
         surface = surface or pose.Surface(m)
@@ -344,17 +349,18 @@ class Limbs:
         trunk = in_limbs < 0.5
         self.grid, inside = solid(closed or m, spacing)
         cells = np.argwhere(inside)
-        nearest = cKDTree(V).query(self.grid.world(cells), workers=parallel.cores())[1]
+        in_blocks = np.lexsort((cells // 4).T)
+        nearest = native.nearest(V, native.beside(V), self.grid.world(cells), np.inf, in_blocks)
         inside[tuple(cells[~trunk[nearest]].T)] = False
         box = [slice(own.min() - 1, own.max() + 2) for own in np.nonzero(inside)]
         self.corner = [own.start for own in box]
-        self.depth_field = ndimage.distance_transform_edt(inside[tuple(box)]) * spacing
+        self.depth_field = voxel.distance(~inside[tuple(box)]) * spacing
         self.reach = float(self.depth_field.max()) + 0.02
         self.skeleton, self.surface, self.cell = sk, surface, surface.cell
         which = np.unique(surface.cell, return_inverse=True)[1]
         of_trunk = (np.bincount(which, in_limbs > 0.5) / np.bincount(which) < 0.5)[which]
         self.trunk = near = np.flatnonzero(trunk & of_trunk)
-        self.order = native.beside(V[near])
+        self.order, self.rest = native.beside(V[near]), np.ascontiguousarray(V[near], float)
         self.points, part = np.concatenate(points), np.concatenate(part)
         self.turn = native.beside(V[self.points])
         self.parts = {name: part == name for name in LIMB_LIMITS}
@@ -379,8 +385,25 @@ class Limbs:
 
     def _depth(self, P, matrices):
         at, P = P[: len(self.trunk)], P[len(self.trunk) :]
-        out = np.zeros(len(P))
         nearest = native.nearest(at, self.order, P, self.reach, self.turn)
+        out, turned = self._sunk(at, P, nearest, matrices)
+        top = np.zeros(len(P), bool)
+        for own in self.parts.values():
+            top |= own & (out > 0) & (out >= out[own].max(initial=0.0) - TIE)
+        top &= turned
+        if top.any():
+            M, _ = self._moved(self.trunk[nearest[top]], matrices)
+            _, P = self._moved(self.points[top], matrices)
+            out[top] = self._read(np.linalg.solve(M[:, :3, :3], (P - M[:, :3, 3])[..., None])[..., 0])
+        return out
+
+    def _sunk(self, at, P, nearest, matrices):
+        out, turned = np.zeros(len(P)), np.zeros(len(P), bool)
+        if in_rust := native.compiled("limbs"):
+            carries, field, grid = self.carries, self.depth_field, self.grid
+            held = carries.indptr, carries.indices, carries.data, np.ascontiguousarray(matrices), P, nearest
+            in_rust(at, self.rest, *held, field, field.shape, grid.lo, self.corner, grid.h, TURNED, TIE, out, turned)
+            return out, turned
         close = np.flatnonzero(nearest >= 0)
         nearest = nearest[close]
         turn = (self.carries @ matrices[:, :3, :3].reshape(len(matrices), 9))[nearest].T.reshape(3, 3, -1)
@@ -389,18 +412,9 @@ class Limbs:
         distance = np.sqrt((off * off).sum(axis=0))
         across = _cross(y, z), _cross(z, x), _cross(x, y)
         back = np.stack([_dot(row, off) for row in across], axis=1) / _dot(x, across[0])[:, None]
-        turned = np.abs(np.linalg.norm(back, axis=1) - distance) < TURNED * distance + TIE
-        out[close] = depth = np.where(turned, self._read(self.surface.V[self.trunk[nearest]] + back), 0.0)
-        top = close == 0
-        for part in self.parts.values():
-            own = part[close]
-            top |= own & (depth > 0) & (depth >= depth[own].max(initial=0.0) - TIE)
-        top &= turned
-        if top.any():
-            M, _ = self._moved(self.trunk[nearest[top]], matrices)
-            _, P = self._moved(self.points[close[top]], matrices)
-            out[close[top]] = self._read(np.linalg.solve(M[:, :3, :3], (P - M[:, :3, 3])[..., None])[..., 0])
-        return out
+        turned[close] = np.abs(np.linalg.norm(back, axis=1) - distance) < TURNED * distance + TIE
+        out[close] = np.where(turned[close], self._read(self.rest[nearest] + back), 0.0)
+        return out, turned
 
     def depth(self, q):
         return self(pose.skin_matrices(self.skeleton, pose.world_matrices(self.skeleton, q[None])))[0]
@@ -441,16 +455,14 @@ def check_limbs(m, clips, motion, limbs=None, values=None):
 
 
 def _come_through(P, faces, U, below):
-    if (count := native.through()) is None:
+    if (count := native.compiled("through")) is None:
         return _come_through_by_numpy(P, faces, U, below)
     looks, late = np.zeros((2, len(P), len(faces)), np.int64)
     P, U = (np.ascontiguousarray(X.transpose(0, 2, 1)) for X in (P, U))
     faces, below = (np.ascontiguousarray(F, np.int64) for F in (faces, below))
     for direction in rays.DIRECTIONS[rays.VIEWED]:
         axes = rays.across(direction, LOOKS)
-        own, under = axes @ P, axes @ U
-        count(len(P), own, own.shape[2], faces, len(faces), under, under.shape[2], below, len(below), THROUGH * 1e7,
-              looks, late)  # fmt: skip
+        count(len(P), axes @ P, faces, axes @ U, below, THROUGH * 1e7, looks, late)
     return looks, late
 
 

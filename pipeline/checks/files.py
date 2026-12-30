@@ -5,7 +5,7 @@ import subprocess
 
 import numpy as np
 
-from .. import blender, export_glb, fixtures, metadata, parallel, pose, props, reduce
+from .. import blender, export_glb, fixtures, meshops, metadata, parallel, pose, props, reduce
 from ..paths import DIST, NAME, ROOT
 
 FILES = {"full": {"glb": f"{NAME}.glb", "glbMeshopt": f"{NAME}.meshopt.glb", "usdz": f"{NAME}.usdz"},
@@ -343,10 +343,9 @@ def _beside(meta, key):
 
 def _triangles(*sets):
     corners = [np.concatenate([part["POSITION"][part["F"]] for part in parts]) for parts in sets]
-    places, at = np.unique(np.concatenate(corners).reshape(-1, 3) + 0.0, axis=0, return_inverse=True)
-    at = at.reshape(-1, 3)
-    at = np.take_along_axis(at, (at.argmin(axis=1)[:, None] + np.arange(3)) % 3, axis=1)
-    return np.split(at @ [len(places) ** 2, len(places), 1], np.cumsum([len(c) for c in corners])[:-1])
+    at = meshops.places(np.concatenate(corners).reshape(-1, 3))[1].reshape(-1, 3)
+    at, places = np.take_along_axis(at, (at.argmin(axis=1)[:, None] + np.arange(3)) % 3, axis=1), at.max() + 1
+    return np.split(at @ [places**2, places, 1], np.cumsum([len(c) for c in corners])[:-1])
 
 
 def check_beside():

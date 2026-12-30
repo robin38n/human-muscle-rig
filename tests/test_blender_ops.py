@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from pipeline import blender, trace
+from pipeline import blender, native, trace
 from tests.shapes import with_blender
 
 CORNERS = np.array([[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [0.0, 1.0, 0.0]])
@@ -105,3 +105,15 @@ def test_the_edges_of_a_mesh_are_ours_and_not_sorted_by_the_number_of_cores():
         np.sort(edges[begins], axis=1), np.sort(np.stack([F, np.roll(F, -1, axis=1)], 2).reshape(-1, 2))
     )
     assert (np.diff(edges[:, 0] % 8) >= 0).all()
+
+
+@with_blender
+def test_edges_are_numbered_alike_with_and_without_rust():
+    from pipeline import blender_ops
+
+    for faces in (grid(30)[1], grid(5)[1], np.random.default_rng(0).integers(0, 50, (1500, 3)), np.zeros((0, 3), int)):
+        compiled = blender_ops._edges(faces)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(native, "compiled", lambda *_: None)
+            by_numpy = blender_ops._edges(faces)
+        assert all(np.array_equal(a, b) for a, b in zip(compiled, by_numpy, strict=True))

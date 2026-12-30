@@ -1,3 +1,5 @@
+import itertools
+
 import numpy as np
 import pytest
 
@@ -121,7 +123,7 @@ def test_processes_that_cast_alone_see_what_threads_see(monkeypatch):
     m = armed_model()
     sk, surface = m.skeleton, pose.Surface(m)
     monkeypatch.setattr(gpu, "_card", lambda: None)
-    monkeypatch.setattr(native, "cast", lambda: None)
+    monkeypatch.setattr(native, "compiled", lambda *_: None)
     monkeypatch.setenv("PIPELINE_JOBS", "2")
     q = np.tile(pose.IDENTITY, (12, len(sk.names), 1))
     q[:, sk.index("arm_r")] = [pose.quat((1, 0, 0), 15 * k) for k in range(12)]
@@ -212,15 +214,17 @@ def test_the_metadata_lists_the_patches_of_both_variants_once_in_the_order_of_th
     assert listed[336] == ["full"] and listed[337] == both and 348 not in listed
 
 
-def test_a_picture_shows_the_nearest_face_on_every_line_and_the_last_of_those_equally_near():
+@pytest.mark.parametrize("compiled", [native.compiled, lambda *_: None], ids=["compiled", "in numpy"])
+def test_a_picture_shows_the_nearest_face_on_every_line_and_the_last_of_those_equally_near(monkeypatch, compiled):
+    monkeypatch.setattr(native, "compiled", compiled)
     rng = np.random.default_rng(5)
     V, F = rng.random((300, 3)) * [1, 1, 0.2], rng.integers(0, 300, (400, 3))
     V[:150, 2] = 0.1
-    for d in (rays.DIRECTIONS[4], rays.DIRECTIONS[7]):
-        i, j, depth, _, face = rays._laid(rays.across(d, 0.02) @ rays._corners(V, F), None, 0)
+    for d, by in itertools.product((rays.DIRECTIONS[4], rays.DIRECTIONS[7]), (0, -3, 2)):
+        i, j, depth, _, face = rays._laid(rays.across(d, 0.02) @ rays._corners(V + by, F), None, 0)
         i, j = ((k - k.min(initial=0)).astype(int) for k in (i, j))
         expected = np.full((i.max() + 1, j.max() + 1), -1)
         nearest_last = np.argsort(-depth, kind="stable")
         expected[i[nearest_last], j[nearest_last]] = face[nearest_last]
-        assert len(np.unique(expected)) > 100 and np.array_equal(rays.picture(V, F, d, 0.02), expected)
+        assert len(np.unique(expected)) > 100 and np.array_equal(rays.picture(V + by, F, d, 0.02), expected)
     assert (rays.picture(V, F[:0], rays.DIRECTIONS[0], 0.02) == -1).all()

@@ -186,8 +186,7 @@ def _candidates(body, s):
             _join(occ, solid, s.join_mm / 1000)
         occ |= solid
     if s.min_thickness_mm and (occ & ~inside).any():
-        nearest = ndimage.distance_transform_edt(~inside, return_indices=True)[1]
-        occ[tuple(n[occ & ~inside] for n in nearest)] = True
+        occ.reshape(-1)[voxel.nearest(inside)[occ & ~inside]] = True
     occ &= inside
     if s.min_thickness_mm:
         thin = occ & ~voxel.grown(voxel.opened(occ, voxel.ball(s.min_thickness_mm / 2000 / H)), 2)

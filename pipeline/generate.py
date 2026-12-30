@@ -61,7 +61,7 @@ def rectus_abdominis(body, s):
 
 
 def _largest(region, keep=0.05):
-    labels, n = ndimage.label(region)
+    labels, n = voxel.labelled(region)
     if n < 2:
         return region
     size = np.bincount(labels.ravel())[1:]
@@ -103,7 +103,7 @@ BACK = (
 
 
 def _connected(region, seed):
-    labels, _ = ndimage.label(region)
+    labels, _ = voxel.labelled(region)
     hit = np.bincount(labels[seed & region])
     hit[0] = 0
     return labels == hit.argmax()

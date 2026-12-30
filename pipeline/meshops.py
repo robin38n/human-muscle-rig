@@ -2,15 +2,26 @@ import math
 
 import numpy as np
 
+from . import native
+
 
 def load_obj(data: bytes):
+    if in_rust := native.compiled("obj"):
+        rows = [data.count(b"\n" + kind) + data.startswith(kind) for kind in (b"v ", b"f ")]
+        points, faces = (np.empty((count, 3), kind) for count, kind in zip(rows, (np.float64, np.int64)))
+        if not in_rust(np.frombuffer(data, np.uint8), points, faces):
+            raise ValueError(NO_TRIANGLES)
+        return points, faces
     rows = data.split(b"\n")
     points, faces = ([row[2:] for row in rows if row.startswith(kind)] for kind in (b"v ", b"f "))
     written = b" ".join(faces)
     corners = np.fromstring(written.replace(b"//", b" "), np.int64, sep=" ")
     if written.count(b"//") != 3 * len(faces) or len(corners) != 6 * len(faces) or (corners < 1).any():
-        raise ValueError("every face of an OBJ file has to be a triangle written as vertex//normal")
+        raise ValueError(NO_TRIANGLES)
     return np.fromstring(b" ".join(points), np.float64, sep=" ").reshape(-1, 3), corners.reshape(-1, 6)[:, ::2] - 1
+
+
+NO_TRIANGLES = "every face of an OBJ file has to be a triangle written as vertex//normal"
 
 
 def drop_degenerate(F):
@@ -35,6 +46,11 @@ def unique_rows(rows):
     else:
         _, first, inverse = np.unique(key, return_index=True, return_inverse=True)
     return first, inverse.reshape(-1)
+
+
+def places(points):
+    ranks = [np.unique(along, return_inverse=True)[1] for along in np.transpose(points)]
+    return unique_rows(np.stack(ranks, axis=1))
 
 
 def weld(V, F, tol=1e-6):

@@ -31,4 +31,6 @@ jobs:
       - run: uv sync --locked --no-install-package bpy
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync ruff format --check .
+      - run: rustfmt --check pipeline/*.rs
+      - run: rustup component add clippy
       - run: uv run --no-sync python -m pipeline test --jobs "$(nproc)"

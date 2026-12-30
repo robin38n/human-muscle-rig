@@ -317,7 +317,8 @@ def test_a_limb_is_read_by_structures_of_the_trunk_where_their_tissue_keeps_its_
     layer.cell[beside[::7]] = 130
     limbs = verify.Limbs(m)
     assert set(layer.cell[limbs.trunk]) == {128}
-    limbs._read = lambda places: np.full(len(places), 0.05)
+    assert limbs.reach < 40 * limbs.grid.h
+    limbs.depth_field, limbs.corner = np.full(np.add(limbs.depth_field.shape, 80), 0.05), np.subtract(limbs.corner, 40)
     q = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
     near = limbs.depth(q) == 0.05
     assert near.sum() > 1000

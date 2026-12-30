@@ -5,7 +5,7 @@ from scipy.sparse.linalg import cg
 
 from pipeline import conjugate, native
 
-needs_compiler = pytest.mark.skipif(conjugate._in_c() is None, reason="needs a C compiler")
+needs_rust = pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
 
 
 def body(seed):
@@ -28,7 +28,7 @@ def body(seed):
     return links + sparse.diags(diagonal, format="csr"), 1 / diagonal, rng
 
 
-@needs_compiler
+@needs_rust
 @pytest.mark.parametrize("seed", range(3))
 def test_the_compiled_solver_takes_the_steps_of_scipy_to_the_last_bit(seed):
     matrix, scale, rng = body(seed)
@@ -41,7 +41,7 @@ def test_the_compiled_solver_takes_the_steps_of_scipy_to_the_last_bit(seed):
     assert not system.solve(np.zeros(n), rtol=1e-5, maxiter=9)[0].any()
 
 
-def test_without_a_compiler_scipy_solves(monkeypatch):
+def test_without_rust_scipy_solves(monkeypatch):
     matrix, scale, rng = body(0)
     b = rng.normal(size=len(scale))
     monkeypatch.setattr(native, "compiled", lambda *_: None)

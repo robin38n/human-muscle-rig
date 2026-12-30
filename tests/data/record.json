@@ -1,7 +1,7 @@
 {
  "cost": {
   "artifacts": {
-   "instructions": 82200000000.0,
+   "instructions": 82300000000.0,
    "reads": [
     "catalog/structures.yaml"
    ],
@@ -15,7 +15,7 @@
    "units": 0
   },
   "build": {
-   "instructions": 81600000000.0,
+   "instructions": 90700000000.0,
    "reads": [
     "catalog/groups.yaml",
     "catalog/patches.yaml",
@@ -50,17 +50,17 @@
    "units": 0
   },
   "checks/anchors_and_props": {
-   "instructions": 29300000000.0,
+   "instructions": 27400000000.0,
    "reads": [],
    "units": 0
   },
   "checks/blender_import_skinning": {
-   "instructions": 27500000000.0,
+   "instructions": 27900000000.0,
    "reads": [],
    "units": 0
   },
   "checks/broad_muscles_lie_close": {
-   "instructions": 42500000000.0,
+   "instructions": 43400000000.0,
    "reads": [
     "rig/anchors.yaml",
     "rig/motion/clips.yaml",
@@ -80,7 +80,7 @@
    "units": 0
   },
   "checks/cells_and_patches_seen": {
-   "instructions": 47800000000.0,
+   "instructions": 32200000000.0,
    "reads": [
     "catalog/patches.yaml",
     "catalog/structures.yaml",
@@ -103,7 +103,7 @@
    "units": 0
   },
   "checks/colours_read_clean": {
-   "instructions": 26700000000.0,
+   "instructions": 25700000000.0,
    "reads": [
     "catalog/groups.yaml",
     "catalog/patches.yaml",
@@ -129,7 +129,7 @@
    "units": 0
   },
   "checks/covered_muscle_parts_stay_covered": {
-   "instructions": 27000000000.0,
+   "instructions": 5500000000.0,
    "reads": [
     "rig/anchors.yaml",
     "rig/motion/clips.yaml",
@@ -149,7 +149,7 @@
    "units": 0
   },
   "checks/deformation": {
-   "instructions": 19700000000.0,
+   "instructions": 18700000000.0,
    "reads": [
     "rig/anchors.yaml",
     "rig/motion/clips.yaml",
@@ -169,12 +169,12 @@
    "units": 0
   },
   "checks/files_beside_the_figure": {
-   "instructions": 18500000000.0,
+   "instructions": 8790000000.0,
    "reads": [],
    "units": 0
   },
   "checks/limbs_out_of_the_trunk": {
-   "instructions": 124000000000.0,
+   "instructions": 52300000000.0,
    "reads": [
     "rig/anchors.yaml",
     "rig/motion/clips.yaml",
@@ -194,7 +194,7 @@
    "units": 0
   },
   "checks/limits_hold": {
-   "instructions": 42600000000.0,
+   "instructions": 30100000000.0,
    "reads": [
     "rig/anchors.yaml",
     "rig/limits.yaml",
@@ -215,12 +215,12 @@
    "units": 0
   },
   "checks/muscles_of_raised_arms": {
-   "instructions": 13400000000.0,
+   "instructions": 11500000000.0,
    "reads": [],
    "units": 0
   },
   "checks/muscles_pull_their_way": {
-   "instructions": 44500000000.0,
+   "instructions": 44400000000.0,
    "reads": [
     "rig/anchors.yaml",
     "rig/limits.yaml",
@@ -242,7 +242,7 @@
    "units": 0
   },
   "checks/roles_visible": {
-   "instructions": 15500000000.0,
+   "instructions": 15000000000.0,
    "reads": [
     "rig/anchors.yaml",
     "rig/motion/clips.yaml",
@@ -262,7 +262,7 @@
    "units": 0
   },
   "checks/structures_stay_apart": {
-   "instructions": 22500000000.0,
+   "instructions": 10100000000.0,
    "reads": [
     "rig/anchors.yaml",
     "rig/motion/clips.yaml",
@@ -282,7 +282,7 @@
    "units": 0
   },
   "clips": {
-   "instructions": 69600000000.0,
+   "instructions": 72400000000.0,
    "reads": [
     "rig/anchors.yaml",
     "rig/balance.yaml",
@@ -304,86 +304,86 @@
    "units": 0
   },
   "exterior": {
-   "instructions": 45700000000.0,
+   "instructions": 27100000000.0,
    "reads": [],
    "units": 0
   },
   "field": {
-   "instructions": 179000000000.0,
+   "instructions": 178000000000.0,
    "reads": [],
    "units": 0
   },
   "geometry": {
-   "instructions": 458000000000.0,
+   "instructions": 340000000000.0,
    "reads": [
     "catalog/structures.yaml"
    ],
    "units": 0
   },
   "head": {
-   "instructions": 28800000000.0,
+   "instructions": 27400000000.0,
    "reads": [
     "catalog/structures.yaml"
    ],
    "units": 0
   },
   "laid/deltoid": {
-   "instructions": 55600000000.0,
+   "instructions": 48200000000.0,
    "reads": [],
    "units": 192225
   },
   "laid/infraspinatus": {
-   "instructions": 17500000000.0,
+   "instructions": 14300000000.0,
    "reads": [],
    "units": 61215
   },
   "laid/latissimus_dorsi": {
-   "instructions": 197000000000.0,
+   "instructions": 181000000000.0,
    "reads": [],
    "units": 500320
   },
   "laid/latissimus_dorsi riding": {
-   "instructions": 161000000000.0,
+   "instructions": 127000000000.0,
    "reads": [],
    "units": 188256
   },
   "laid/pectoralis_major": {
-   "instructions": 89700000000.0,
+   "instructions": 80200000000.0,
    "reads": [],
    "units": 239030
   },
   "laid/rhomboids": {
-   "instructions": 23100000000.0,
+   "instructions": 20500000000.0,
    "reads": [],
    "units": 50085
   },
   "laid/serratus_anterior": {
-   "instructions": 49100000000.0,
+   "instructions": 46300000000.0,
    "reads": [],
    "units": 168805
   },
   "laid/teres_major": {
-   "instructions": 20400000000.0,
+   "instructions": 15300000000.0,
    "reads": [],
    "units": 35400
   },
   "laid/teres_minor": {
-   "instructions": 11900000000.0,
+   "instructions": 9880000000.0,
    "reads": [],
    "units": 25440
   },
   "laid/trapezius": {
-   "instructions": 164000000000.0,
+   "instructions": 150000000000.0,
    "reads": [],
    "units": 531300
   },
   "laid/trapezius settled": {
-   "instructions": 63800000000.0,
+   "instructions": 51000000000.0,
    "reads": [],
    "units": 142968
   },
   "lite": {
-   "instructions": 32900000000.0,
+   "instructions": 26000000000.0,
    "reads": [
     "catalog/structures.yaml",
     "rig/joints.yaml"
@@ -391,7 +391,7 @@
    "units": 0
   },
   "made": {
-   "instructions": 103000000000.0,
+   "instructions": 85000000000.0,
    "reads": [
     "catalog/sheets.yaml",
     "catalog/structures.yaml"
@@ -399,7 +399,7 @@
    "units": 0
   },
   "model": {
-   "instructions": 70400000000.0,
+   "instructions": 60600000000.0,
    "reads": [
     "catalog/structures.yaml",
     "rig/joints.yaml"
@@ -407,12 +407,12 @@
    "units": 0
   },
   "older": {
-   "instructions": 130000000000.0,
+   "instructions": 123000000000.0,
    "reads": [],
    "units": 0
   },
   "patched": {
-   "instructions": 38800000000.0,
+   "instructions": 37800000000.0,
    "reads": [
     "catalog/patches.yaml",
     "catalog/structures.yaml"
@@ -444,7 +444,7 @@
    "units": 0
   },
   "render": {
-   "instructions": 24200000000.0,
+   "instructions": 24000000000.0,
    "reads": [
     "catalog/groups.yaml",
     "catalog/patches.yaml",
@@ -472,7 +472,7 @@
    "units": 0
   },
   "renders": {
-   "instructions": 230000000000.0,
+   "instructions": 218000000000.0,
    "reads": [
     "catalog/structures.yaml",
     "rig/finishes.yaml",
@@ -481,19 +481,19 @@
    "units": 71
   },
   "see-through": {
-   "instructions": 253000000000.0,
+   "instructions": 244000000000.0,
    "reads": [],
    "units": 1145
   },
   "shade": {
-   "instructions": 60700000000.0,
+   "instructions": 61200000000.0,
    "reads": [
     "catalog/structures.yaml"
    ],
    "units": 0
   },
   "surface": {
-   "instructions": 289000000000.0,
+   "instructions": 220000000000.0,
    "reads": [
     "catalog/structures.yaml"
    ],
@@ -1980,7 +1980,7 @@
   }
  },
  "tools": {
-  "compiler": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
+  "compiler": "rustc 1.101.0 (4fe83d837 2026-12-22)",
   "counts_instructions": true,
   "packages": "6e1b3ba4149c978a",
   "system": "macOS-27.2.1-arm64-arm-64bit-Mach-O"

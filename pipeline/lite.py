@@ -131,11 +131,8 @@ def extremity_regions(body, skeleton, structure_limb):
         bones = body.extremity[kind][body.label]
         block = body.window(bones, BLEND + 2 * radius + 0.01)
         label, part = body.label[block], body.part[block]
-        nearest = ndimage.distance_transform_edt(part == 0, return_distances=False, return_indices=True)
-        own = body.extremity[kind][label[tuple(nearest)]]
-        nearest = ndimage.distance_transform_edt(label == 0, return_distances=False, return_indices=True)
-        own &= structure_limb[label[tuple(nearest)]] == limbs.index(LIMB[kind]) + 1
-        del nearest
+        own = body.extremity[kind][label.take(voxel.nearest(part != 0))]
+        own &= structure_limb[label.take(voxel.nearest(label != 0))] == limbs.index(LIMB[kind]) + 1
         return kind, block, (voxel.distance(own) * body.grid.h).astype(np.float32)
 
     return parallel.tmap(region, CLOSE.items())
@@ -304,8 +301,7 @@ def limbs_of(body, skeleton, structure_limb):
     blocks, pads = lattice.blocks(body.label, COARSE)
     label = blocks[:, f // 2, :, f // 2, :, f // 2]
     limb = np.where(label > 0, structure_limb[label], -1)
-    nearest = ndimage.distance_transform_edt(limb < 0, return_distances=False, return_indices=True)
-    limb = limb[tuple(nearest)]
+    limb = limb.take(voxel.nearest(limb >= 0))
     origin = (np.array(body.grid.lo) - [p[0] for p in pads]) * body.grid.h
     centres = [origin[a] + (np.arange(limb.shape[a]) + 0.5) * body.grid.h * f for a in range(3)]
     x, y, z = np.meshgrid(*centres, indexing="ij", sparse=True)
@@ -323,20 +319,14 @@ def _directions(n):
     return np.stack([r * np.cos(phi), r * np.sin(phi), z], axis=1)
 
 
-def _sight():
-    truths = np.ctypeslib.ndpointer(bool, flags="C_CONTIGUOUS")
-    whole, wholes, reals = native.WHOLE, native.WHOLES, native.REALS
-    return native.compiled("sight", "sight", whole, reals, reals, whole, wholes, truths, truths, reals)
-
-
 def _skin_in_sight(tissue, inside, candidates, reach=SIGHT_STEPS, rays=SIGHT_RAYS):
     at = np.argwhere(candidates).astype(np.float64, order="C")
-    shape, in_c = np.array(tissue.shape), _sight()
+    shape, in_rust = np.array(tissue.shape), native.compiled("sight")
 
     def along(d):
         seen, todo, p = np.zeros(len(at)), np.arange(len(at)), at.copy()
-        if in_c:
-            in_c(len(at), at, d, reach, shape, tissue, inside, seen)
+        if in_rust:
+            in_rust(at, d, reach, shape, tissue, inside, seen)
             return seen
         for _ in range(reach):
             p += d

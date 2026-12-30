@@ -290,7 +290,7 @@ class Tissue:
         share = dict(zip(names, parallel.tmap(given, names)))
         del held, given
         self.domain = (sum(share.values()) > 0.5) | self.bone
-        deep = ndimage.distance_transform_edt(self.domain)
+        deep = voxel.distance(~self.domain)
         shell = deep * self.spacing < SHELL
         shell &= ~self.bone & (share["head"] > 0.97)
         free = self.free = self.domain & ~self.bone & ~shell
@@ -384,10 +384,10 @@ class Tissue:
         return out - ((1 - bound) * less)[:, None, None] * np.einsum("ni,nj->nij", through, self.way)
 
     def _pulls(self, stretch):
-        fixed, right, in_c = self.fixed.reshape(-1, 3), np.zeros((self.n, 3)), _pulls()
+        fixed, right, in_rust = self.fixed.reshape(-1, 3), np.zeros((self.n, 3)), native.compiled("carried", "pulls")
         for axis, (i, j, w) in enumerate(self.pairs):
-            if in_c:
-                in_c(len(i), i, j, w, self.index, axis, self.spacing / 2, stretch, fixed, right)
+            if in_rust:
+                in_rust(i, j, w, self.index, axis, self.spacing / 2, stretch, fixed, right)
                 continue
             step = (stretch[i, :, axis] + stretch[j, :, axis]) * (self.spacing / 2 * w)[:, None]
             a, b = self.index[i], self.index[j]
@@ -430,21 +430,10 @@ class Tissue:
 
     @functools.cached_property
     def nearest(self):
-
-        def to(own):
-            near = ndimage.distance_transform_edt(~own, return_distances=False, return_indices=True)
-            return np.ravel_multi_index(near.reshape(3, -1), own.shape)
-
-        return parallel.tmap(to, self.usable())
+        return parallel.tmap(lambda own: voxel.nearest(own).ravel(), self.usable())
 
     def usable(self):
         return [self.domain & ((self.limb == k) | self.joined) for k in range(self.limbs)]
-
-
-def _pulls():
-    whole, real, wholes, reals = native.WHOLE, native.REAL, native.WHOLES, native.REALS
-    singles = np.ctypeslib.ndpointer(np.float32, flags="C_CONTIGUOUS")
-    return native.compiled("carried", "pulls", whole, wholes, wholes, reals, wholes, whole, real, singles, reals, reals)
 
 
 def targets(structures, spec):
@@ -540,19 +529,9 @@ def _store_way(carried, skeleton, volumes):
     lattice.savez(BUILD / "shape.npz", shifts | {"spacing": carried.spacing} | joints | ratios, compressed=True)
 
 
-def _in_c():
-    real, wholes, reals = native.REAL, native.WHOLES, native.REALS
-    singles, truths = (np.ctypeslib.ndpointer(kind, flags="C_CONTIGUOUS") for kind in (np.float32, bool))
-    block = wholes, wholes, reals, singles, wholes, real, singles, wholes
-    within = native.compiled("carried", "within", *block, reals, real, reals, truths)
-    taken = native.compiled("carried", "taken", *block, wholes, real, real, reals, wholes, singles, wholes)
-    return within and (within, taken)
-
-
 class Back:
     def __init__(self, way, origin, spacing):
         self.way, self.origin, self.spacing = way, origin, spacing
-        self.in_c = _in_c()
 
     def _between(self, grid):
         counts = self.way.shape[:3]
@@ -562,8 +541,7 @@ class Back:
 
     def _asked(self, grid, field):
         low, share = (np.concatenate(axes) for axes in self._between(grid))
-        counts = np.array(self.way.shape[:3])
-        return np.array(grid.shape), low, share, self.way, counts, NOWHERE / 2, field, np.array(field.shape)
+        return grid.shape, low, share, self.way, self.way.shape[:3], NOWHERE / 2, field, field.shape
 
     def __call__(self, grid):
         low, share = self._between(grid)
@@ -575,18 +553,16 @@ class Back:
         return out.astype(np.float32)
 
     def within(self, grid, share, origin, out):
-        if self.in_c:
-            line = np.empty((self.way.shape[2], 3))
-            return self.in_c[0](*self._asked(grid, share), np.asarray(origin, float), self.spacing, line, out)
+        if in_rust := native.compiled("carried", "within"):
+            return in_rust(*self._asked(grid, share), origin, self.spacing, out)
         there = [(p - o) / self.spacing - 0.5 for p, o in zip(self(grid), origin)]
         out |= ndimage.map_coordinates(share, there, order=1, mode="constant") > 0.5
 
     def taken(self, grid, distance, lo, reach):
-        if self.in_c:
+        if in_rust := native.compiled("carried", "taken"):
             found, depth = np.empty(np.prod(grid.shape), np.int64), np.empty(np.prod(grid.shape), np.float32)
-            line, count = np.empty((self.way.shape[2], 3)), np.zeros(1, np.int64)
-            self.in_c[1](*self._asked(grid, distance), np.array(lo), H, reach, line, found, depth, count)
-            return found[: count[0]].copy(), depth[: count[0]].copy()
+            count = in_rust(*self._asked(grid, distance), lo, H, reach, found, depth)
+            return found[:count].copy(), depth[:count].copy()
         at = [p / H - o - 0.5 for p, o in zip(self(grid), lo)]
         d = ndimage.map_coordinates(distance, at, order=1, mode="nearest").ravel()
         found = np.flatnonzero(d <= 0)

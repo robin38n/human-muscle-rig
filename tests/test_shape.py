@@ -59,7 +59,7 @@ def test_every_muscle_has_a_volume_and_the_body_names_no_structure_that_is_not_t
         shape.targets(structures, wrong)
 
 
-needs_compiler = pytest.mark.skipif(shape._in_c() is None, reason="needs a C compiler")
+needs_rust = pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
 SPACING = 3 * lattice.H
 
 
@@ -69,8 +69,8 @@ def bent(counts=(17, 28, 14), by=0.006):
     return bodies.Carried([(by * wave).astype(np.float32)], np.array([-counts[0] * SPACING, 0.1, -0.02]), SPACING)
 
 
-@needs_compiler
-def test_the_way_back_found_in_c_is_that_of_numpy_and_leads_to_the_point(monkeypatch):
+@needs_rust
+def test_the_way_back_found_in_rust_is_that_of_numpy_and_leads_to_the_point(monkeypatch):
     carried, rng = bent(), np.random.default_rng(1)
     points = carried.origin + rng.uniform(-0.1, 1.1, (900, 3)) * [0.07, 0.1, 0.05]
     fast = carried.back(points, 0, 1.0)
@@ -80,29 +80,32 @@ def test_the_way_back_found_in_c_is_that_of_numpy_and_leads_to_the_point(monkeyp
     assert there[(np.abs(points - carried.origin - [0.03, 0.05, 0.025]) < 0.02).all(axis=1)].all()
 
 
-@needs_compiler
-def test_what_comes_from_a_solid_is_the_same_in_c_and_in_numpy():
+@needs_rust
+def test_what_comes_from_a_solid_is_the_same_in_rust_and_in_numpy(monkeypatch):
     way = bodies.centres((9, 21, 11), np.array([-9 * SPACING, 0.1, -0.02]), SPACING)
     way = (way + 0.002 * np.sin(90 * way[..., ::-1])).astype(np.float32)
     way[:2], way[:, 18:] = shape.NOWHERE, shape.NOWHERE
-    fast, slow = (shape.Back(way, np.array([-9 * SPACING, 0.1, -0.02]), SPACING) for _ in range(2))
-    slow.in_c = None
+    back = shape.Back(way, np.array([-9 * SPACING, 0.1, -0.02]), SPACING)
     grid = voxel.Grid((-25, 78, -17), (25, 64, 33), lattice.H)
     solid = np.zeros((26, 60, 34), bool)
     solid[8:19, 6:50, 9:13], solid[12:26, 30:36, 10:30] = True, True
-    for reach in (2, 5, 9):
-        distance = voxel.sdf(solid, lattice.H, smooth=0, reach=reach)
-        (at, depth), expected = (back.taken(grid, distance, (-26, 80, -18), reach) for back in (fast, slow))
-        assert np.array_equal(at, expected[0]) and np.array_equal(depth, expected[1]) and len(at) > 1000
+    distances = [voxel.sdf(solid, lattice.H, smooth=0, reach=reach) for reach in (2, 5, 9)]
     share = np.random.default_rng(2).random((9, 21, 11)).astype(np.float32)
-    inside = np.zeros((2, *grid.shape), bool)
-    for back, out in zip((fast, slow), inside):
-        back.within(grid, share, np.array([-9 * SPACING, 0.1, -0.02]), out)
-    assert np.array_equal(*inside) and 0.1 < inside[0].mean() < 0.9
+
+    def found():
+        inside = np.zeros(grid.shape, bool)
+        back.within(grid, share, np.array([-9 * SPACING, 0.1, -0.02]), inside)
+        taken = (back.taken(grid, distance, (-26, 80, -18), reach) for distance, reach in zip(distances, (2, 5, 9)))
+        return [inside, *(part for both in taken for part in both)]
+
+    fast = found()
+    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    assert all(np.array_equal(a, b) for a, b in zip(fast, found(), strict=True))
+    assert 0.1 < fast[0].mean() < 0.9 and min(map(len, fast[1:])) > 1000
 
 
-@needs_compiler
-def test_the_tissue_is_pulled_the_same_in_c_and_in_numpy(monkeypatch):
+@needs_rust
+def test_the_tissue_is_pulled_the_same_in_rust_and_in_numpy(monkeypatch):
     rng, form = np.random.default_rng(3), (7, 9, 6)
     kind = rng.choice(3, form, p=(0.1, 0.25, 0.65))
     cells = SimpleNamespace(domain=kind > 0, bone=kind == 1, free=kind == 2, owner=rng.integers(0, 3, form))

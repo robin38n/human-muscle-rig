@@ -16,7 +16,7 @@ CREDIT = re.compile(
 )
 WRITTEN = {
     *("", ".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".lock"),
-    *(".py", ".c", ".h", ".sh", ".swift", ".ts", ".js", ".mjs", ".svelte", ".css", ".html"),
+    *(".py", ".rs", ".sh", ".swift", ".ts", ".js", ".mjs", ".svelte", ".css", ".html"),
 }
 MADE_HERE = ("docs/img/", "docs/progress/", "motion/")
 
