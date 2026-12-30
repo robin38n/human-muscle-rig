@@ -58,6 +58,14 @@ def lapped(own, over, reach):
     return own | over & hidden & _within(own, reach)
 
 
+def tucked(V, over, by):
+    middle = V[:, 0] == 0
+    hidden = middle & (V[:, 1] < over[over[:, 0] == 0, 1].max())
+    if not hidden.any() or hidden.all():
+        raise ValueError("a part tucks its edge under one that covers none of it in the middle")
+    return np.where(np.outer(hidden, [True, False, False]), -by, V)
+
+
 def _level(heights, known, sigma):
     share, total = (
         ndimage.gaussian_filter(a.astype(np.float32), sigma, mode="nearest", truncate=6)

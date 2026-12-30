@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from pipeline import catalog, shaping, voxel
 from pipeline.lattice import Body, H
@@ -32,6 +33,15 @@ def test_a_part_reaches_under_the_next_one_and_never_shows_through_it():
     added = shaping.lapped(own, over, 3) & ~own
     assert added[10:30, 30:33, 13:19].all() and not added[:, 33:].any()
     assert not added[:, :, :12].any() and not added[:, :, 20:].any()
+
+
+def test_an_edge_in_the_middle_keeps_back_beneath_the_part_that_covers_it():
+    V = np.array([[0, 1.30, 0.01], [0, 1.36, 0.01], [-0.02, 1.30, 0.01], [-0.0025, 1.31, 0.01]])
+    over = np.array([[0, 1.10, 0], [0, 1.34, 0], [-0.05, 1.38, 0]])
+    out = shaping.tucked(V, over, 0.001)
+    assert np.array_equal(out[0], [-0.001, 1.30, 0.01]) and np.array_equal(out[1:], V[1:])
+    with pytest.raises(ValueError, match="covers none of it"):
+        shaping.tucked(V, over - [0, 0.5, 0], 0.001)
 
 
 def test_the_hidden_edge_of_a_muscle_is_lifted_to_a_line_and_stays_beneath_what_covers_it():

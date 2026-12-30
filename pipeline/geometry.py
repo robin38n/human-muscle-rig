@@ -381,6 +381,9 @@ def _build(log=print):
             log(f"{s.id:32s} SKIPPED (no voxels)")
             continue
         out[s.id] = meshes[s.id]
+        if s.tucks:
+            ((key, V, F),), ((_, over, _),) = meshes[s.id], meshes[s.tucks["under"]]
+            out[s.id] = [(key, shaping.tucked(V, over, s.tucks["mm"] / 1000), F)]
         log(f"{s.id:32s} {len(out[s.id]):2d} part(s) {sum(len(F) for _, _, F in out[s.id]):6d} tris")
     save(body, parted.moved(out, log))
 

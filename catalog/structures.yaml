@@ -491,6 +491,7 @@ structures:
     parts:
       - {element: FJ1554, name: transverse part of right trapezius}
     meets: true
+    tucks: {under: trapezius_lower, mm: 1}
   - id: trapezius_lower
     cell: 152
     layer: muscles
