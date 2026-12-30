@@ -6,7 +6,7 @@ from functools import partial
 
 import numpy as np
 
-from . import bake, build, kept, limits, meshops, parallel, pose, stretch, tables, verify
+from . import bake, build, judged, kept, limits, meshops, parallel, pose, stretch, tables, verify
 from .checks import body
 from .paths import BUILD, RIG
 
@@ -138,8 +138,9 @@ class Judge:
         sk = rigged.skeleton
         self.skeleton, self.motion = sk, pose.Motion(sk, [])
         surface = pose.Surface(rigged)
-        self.contacts, self.faces = body.Contacts(rigged, surface), body.Faces(rigged, surface)
-        self.limbs = body.Limbs(rigged, light, surface, self.faces.figure)
+        figure = judged.Figure(surface)
+        self.contacts, self.faces = (kind(rigged, surface, figure) for kind in (body.Contacts, body.Faces))
+        self.limbs = body.Limbs(rigged, light, surface, figure)
         self.paths = paths
         self.name = {i.cell: i.id for i in rigged.instances}
         self.regions = {}
@@ -151,9 +152,9 @@ class Judge:
         out, faces, names = {}, self.faces, tuple(names)
         if names not in self.regions:
             self.regions[names] = {name: faces.between(sk.limb(sk.index(name))) for name in names}
-        judged = faces.of(q)
-        *whole, volume = faces.shares(judged)
-        around = {name: faces.shares(judged, own) for name, own in self.regions[names].items()}
+        found = faces.of(q)
+        *whole, volume = faces.shares(found)
+        around = {name: faces.shares(found, own) for name, own in self.regions[names].items()}
         for k, kind in enumerate(("distorted", "flipped")):
             out[kind] = (whole[k], "")
             worst = max(around, key=lambda name: around[name][k])
@@ -163,7 +164,7 @@ class Judge:
         out["volume high"] = (volume[high], self.name.get(high, f"cell {high}"))
         ((back, hit),) = self.faces.figure.seen_through(matrices[None]).tolist()
         out["see-through"] = (back / max(hit, 1), "")
-        bad = self.contacts.crossed(q) > verify.CROSSING
+        bad = self.contacts.crossed(q)
         top = body.most_crossed(self.contacts, bad)
         out["crossing"] = (bad.mean(), f"{self.name[int(top[0])]} through {self.name[int(top[1])]}" if top else "")
         for part, (k, depth) in body.deepest(self.limbs, self.limbs(matrices[None])[0]).items():

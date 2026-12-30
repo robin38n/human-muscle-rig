@@ -3,9 +3,8 @@ import itertools
 from functools import cached_property
 
 import numpy as np
-from scipy import ndimage
 
-from .. import catalog, judged, native, parallel, pose, rays
+from .. import catalog, graph, judged, native, parallel, pose, rays, tree
 from . import keep_worst
 
 STRETCH_LIMIT = (0.35, 2.8)
@@ -58,10 +57,6 @@ def in_blocks(compute):
     return computed
 
 
-def _across(a, b, c):
-    return np.cross(b - a, c - a)
-
-
 class Faces:
     def __init__(self, m, surface=None, figure=None):
         self.surface = surface = surface or pose.Surface(m)
@@ -71,7 +66,8 @@ class Faces:
 
     def _told(self):
         self.cell = self.surface.cell[self.F[:, 0]].astype(np.int64)
-        area = np.linalg.norm(_across(*(self.surface.V[self.F[:, k]] for k in range(3))), axis=1) / 2
+        A, B, C = (self.surface.V[self.F[:, k]] for k in range(3))
+        area = np.linalg.norm(np.cross(B - A, C - A), axis=1) / 2
         self.counted = area > 1e-6
         self.folds = judged.Folds(self.figure, self.F, self.counted, STRETCH_LIMIT)
 
@@ -142,17 +138,14 @@ def check_deformation(m, clips, motion, values=None, faces=None, known=None):
 
 
 class Contacts:
-    def __init__(self, m, surface=None, reach=0.004):
-        from scipy import sparse
-        from scipy.spatial import cKDTree
-
+    def __init__(self, m, surface=None, figure=None, reach=0.004):
         from .. import meshops
 
         self.surface = surface = surface or pose.Surface(m)
         self.skeleton, self.cell = m.skeleton, surface.cell
         V, F = surface.V, surface.faces
         bone = np.concatenate([np.full(len(la.V), la.name == "bones") for la in m.layers.values()])
-        distance, index = cKDTree(V).query(V, k=12, distance_upper_bound=reach)
+        distance, index = tree.Tree(V).query(V, k=12, reach=reach)
         partner = np.full(len(V), -1)
         for k in range(11, 0, -1):
             j = np.where(np.isfinite(distance[:, k]), index[:, k], 0)
@@ -163,38 +156,11 @@ class Contacts:
         normals = meshops.vertex_normals(V, F)
         outside = np.einsum("ij,ij->i", V[b] - V[a], normals[a]) > -0.0005
         self.a, self.b = a[outside], b[outside]
-        round_them = np.isin(F, self.a)
-        faces = np.flatnonzero(round_them.any(axis=1))
-        self.F = np.asfortranarray(F[faces], np.int64)
-        corner, face = np.nonzero(round_them[faces].T)
-        point = np.searchsorted(self.a, self.F[face, corner])
-        shape = len(self.a), len(faces)
-        self.round = sparse.coo_matrix((np.ones(len(face)), (point, face)), shape=shape).tocsr()
-        self.one = np.zeros(len(self.a), np.int64)
-        self.one[point] = face
-
-    def __call__(self, stack):
-        return [self._crossed(P) for P in self.surface.each(stack)]
-
-    def _crossed(self, P):
-        if in_rust := native.compiled("contacts"):
-            crossed = np.empty(len(self.a))
-            in_rust(P, self.F.T, self.a, self.b, self.round.indptr, self.round.indices, self.one, FACING, crossed)
-            return crossed
-        between = P[self.b] - P[self.a]
-        across = _across(*(P[self.F[:, k]] for k in range(3)))
-        normals = self.round @ across
-        length = np.linalg.norm(normals, axis=1)
-        lost = np.flatnonzero(length < 1e-12)
-        normals[lost] = across[self.one[lost]]
-        length[lost] = np.linalg.norm(normals[lost], axis=1)
-        normals[length < 1e-12], length[length < 1e-12] = (0.0, 1.0, 0.0), 1.0
-        gap = np.einsum("ij,ij->i", between, normals / length[:, None])
-        still_facing = np.linalg.norm(between, axis=1) < FACING
-        return np.where(still_facing, np.maximum(-gap, 0.0), 0.0)
+        pairs = np.stack([self.a, self.b], axis=1)
+        self.judged = judged.Touching(figure or judged.Figure(surface), pairs, (CROSSING, FACING))
 
     def crossed(self, q):
-        return self(pose.skin_matrices(self.skeleton, pose.world_matrices(self.skeleton, q[None])))[0]
+        return self.judged.crossing(pose.skin_matrices(self.skeleton, pose.world_matrices(self.skeleton, q)))
 
 
 def _sampled(clips, motion):
@@ -215,8 +181,7 @@ def check_contacts(m, clips, motion, values=None, contacts=None, known=None):
     name = {i.cell: i.id for i in m.instances}
     frames = _sampled(clips, motion)
     worst = {kind: (0.0, "", None) for kind in CONTACT_LIMITS}
-    crossing = in_blocks(lambda stack: [float((c > CROSSING).mean()) for c in contacts(stack)])
-    shares = each_frame(m.skeleton, [q for *_, q in frames], crossing, known)
+    shares = each_frame(m.skeleton, [q for *_, q in frames], contacts.judged.shares, known)
     for (kind, example, where, q), share in zip(frames, shares):
         keep_worst(values, example, "crossing", share)
         if share > worst[kind][0]:
@@ -224,7 +189,7 @@ def check_contacts(m, clips, motion, values=None, contacts=None, known=None):
     described = {}
     for kind, (share, where, q) in worst.items():
         if q is not None and share > 0.0:
-            bad = contacts.crossed(q) > CROSSING
+            bad = contacts.crossed(q)
             a, b = most_crossed(contacts, bad)
             described[kind] = (float(bad.mean()), where, f"mostly {name[int(a)]} through {name[int(b)]}")
         else:
@@ -421,8 +386,11 @@ def check_lying(m, clips, motion, values=None, lying=None, known=None):
 
 def flecks(P, F, under, step=FLECK_STEP):
     seen = rays.picture(P, F, (0.0, 0.0, 1.0), step)
-    islands, _ = ndimage.label(under[seen] & (seen >= 0), np.ones((3, 3)))
-    areas = np.bincount(islands.ravel())[1:]
+    shown = np.pad(under[seen] & (seen >= 0), 1)
+    number, wide = np.cumsum(shown.ravel()) - 1, shown.shape[1]
+    ends = np.concatenate([(a, a + way) for way in (1, wide - 1, wide, wide + 1)
+                           for a in [np.flatnonzero(shown.ravel()[:-way] & shown.ravel()[way:])]], axis=1)  # fmt: skip
+    areas = np.bincount(graph.parts(int(shown.sum()), *number[ends])[1])
     return float(areas.sum() - areas.max(initial=0)) * step**2
 
 

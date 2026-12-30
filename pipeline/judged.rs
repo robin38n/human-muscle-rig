@@ -10,6 +10,7 @@ mod pressed;
 mod seen;
 mod shapes;
 mod surface;
+mod touching;
 mod view;
 
 use cored::{Core, Deep, Solid};
@@ -20,6 +21,7 @@ use limbed::{Field, Limbs};
 use pressed::{Asked, Found, Near, Region, of};
 use seen::Eye;
 use surface::{Posed, Rest, Surface};
+use touching::Touching;
 
 pub struct Figure {
     surface: Surface,
@@ -311,4 +313,40 @@ pub extern "C" fn alike(
         }
         *out = best.1;
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn touching(
+    figure: &Figure,
+    points: Given<[f64; 3]>,
+    joints: Given<[usize; 4]>,
+    weights: Given<[f64; 4]>,
+    faces: Given<[usize; 3]>,
+    pairs: Given<[usize; 2]>,
+    limits: &[f64; 2],
+) -> Box<Touching> {
+    let rest = Rest { points: &points, joints: &joints, weights: &weights, cell: &[] };
+    Box::new(Touching::new(&rest, &figure.surface, &faces, &pairs, *limits))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn untouched(touching: Box<Touching>) {
+    drop(touching);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn crossed(figure: &Figure, touching: &Touching, matrices: Given<[[f64; 4]; 4]>, mut out: Filled<f64>) {
+    each(figure, &matrices, &mut out, |posed, out| *out = touching.judge(posed, |_| {}));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn crossing(
+    figure: &Figure,
+    touching: &Touching,
+    matrices: Given<[[f64; 4]; 4]>,
+    mut out: Filled<bool>,
+) {
+    let mut posed = Posed::new(&figure.surface);
+    posed.turn(&matrices);
+    touching.judge(&mut posed, |pair| out[pair] = true);
 }

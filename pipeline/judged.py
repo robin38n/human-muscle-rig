@@ -82,6 +82,20 @@ class Folds(_Held):
         return distorted, flipped, volumes
 
 
+class Touching(_Held):
+    def __init__(self, figure, pairs, limits):
+        self.figure, self.pairs, faces = figure, len(pairs), _of(figure.surface.faces, np.int64)
+        super().__init__("touching", "untouched", figure, *_rest(figure.surface), faces, _of(pairs, np.int64), limits)
+
+    def shares(self, stack):
+        return self._each("crossed", stack, np.empty(len(stack)), self.figure, self)
+
+    def crossing(self, matrices):
+        out = np.zeros(self.pairs, bool)
+        native.compiled("judged", "crossing")(self.figure, self, _of(matrices, np.float64), out)
+        return out
+
+
 class Limbs(_Held):
     def __init__(self, figure, trunk, points, part, depth, low, corner, spacing, reach, turned):
         self.figure, self.points = figure, len(points)

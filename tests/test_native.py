@@ -9,10 +9,9 @@ import pytest
 from scipy.spatial import cKDTree
 
 from pipeline import native, pose, rays, rust
-from pipeline.checks import body
 from pipeline.paths import ROOT
 
-from .shapes import _muscles, chain_skeleton, sphere, tiny_model
+from .shapes import chain_skeleton, tiny_model
 from .test_gpu import _scene
 
 EXPORTING = [path for path in sorted((ROOT / "pipeline").glob("*.rs")) if "no_mangle" in path.read_text()]
@@ -140,19 +139,6 @@ def test_skinned_points_have_the_bits_that_numpy_gives_them(monkeypatch):
         with monkeypatch.context() as patched:
             patched.setattr(native, "compiled", lambda *_: None)
             assert np.array_equal(compiled, pose.skin(V, joints, weights, matrices)) and compiled.shape == (count, 3)
-
-
-def test_contacts_are_judged_in_rust_as_in_numpy(monkeypatch):
-    V, F = sphere(0.1)
-    both = np.concatenate([V, V + [0.201, 0, 0]]), np.concatenate([F, F + len(V)])
-    beside = _muscles(chain_skeleton(), *both, both[0], np.repeat([0, 1], len(V)))
-    beside.layers["muscles"].cell[len(V) :] = 130
-    contacts = body.Contacts(beside)
-    stack = _turned(contacts.skeleton, 20, 0.01)
-    compiled = np.array(contacts(stack))
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
-    by_numpy = np.array(contacts(stack))
-    assert np.allclose(compiled, by_numpy, rtol=0, atol=1e-12) and (compiled > 0.001).any() and not compiled.all()
 
 
 def test_threads_that_ask_first_at_once_each_get_the_compiled_rays(monkeypatch, tmp_path):

@@ -36,7 +36,7 @@ def _once(make):
 surface_of = _once(pose.Surface)
 figure_of = _once(lambda m: judged.Figure(surface_of(m)))
 faces_of = _once(lambda m: body.Faces(m, surface_of(m), figure_of(m)))
-contacts_of = _once(lambda m: body.Contacts(m, surface_of(m)))
+contacts_of = _once(lambda m: body.Contacts(m, surface_of(m), figure_of(m)))
 lying_of = _once(lambda m: body.Lying(m, surface_of(m), figure_of(m)))
 support_of = _once(lambda m: balance.Support(m, surface_of(m)))
 paths_of = _once(stretch.model_paths)

@@ -87,6 +87,31 @@ def test_faces_are_stretched_flipped_and_enclose_what_they_do_one_by_one(made, c
     assert seen.all()
 
 
+def _touching():
+    m = _spheres()[0]
+    m.layers["muscles"].V *= np.float32(0.4)
+    return m
+
+
+def _crossing_by_hand(P, F, a, b):
+    between, across = P[b] - P[a], np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
+    normals = sum(np.stack([np.bincount(F[:, k], axis, len(P)) for axis in across.T], axis=1) for k in range(3))[a]
+    gap = np.einsum("ij,ij->i", between, normals / np.linalg.norm(normals, axis=1, keepdims=True))
+    return (gap < -body.CROSSING) & (np.linalg.norm(between, axis=1) < body.FACING)
+
+
+@pytest.mark.parametrize("made, count, most", [(_touching, 12, 25), pytest.param(_built, 3, 35, marks=pickled)])
+def test_points_cross_that_have_come_behind_the_face_of_their_neighbour(made, count, most):
+    contacts = body.Contacts(m := made())
+    surface, seen = contacts.surface, 0
+    stack = _postures(m.skeleton, count, most)
+    for matrices, P, share in zip(stack, surface.each(stack), contacts.judged.shares(stack), strict=True):
+        by_hand = _crossing_by_hand(P, surface.faces, contacts.a, contacts.b)
+        assert np.array_equal(contacts.judged.crossing(matrices), by_hand) and share == by_hand.mean()
+        seen += by_hand.sum()
+    assert seen > 20 and len(contacts.a) > 200
+
+
 def _depths_by_hand(limbs, matrices):
     s = limbs.surface
     M = np.einsum("nk,nkij->nij", s.weights, matrices[s.joints])
@@ -240,7 +265,7 @@ def _come_through(P, faces, below, step, through):
     return looks, late
 
 
-def _sheets_of_spheres():
+def _spheres():
     skeleton, rng = chain_skeleton(3, 0.05), np.random.default_rng(3)
     (V, F), (U, G) = sphere(0.08, 16, 24), sphere(0.076, 20, 30)
     points, faces = np.concatenate([V, U]), np.concatenate([F, G + len(V)])
@@ -248,11 +273,16 @@ def _sheets_of_spheres():
     m.layers["muscles"].cell[len(V) :] = 130
     m.layers["muscles"].weights[:, 1] = share = rng.uniform(0, 0.3, len(points))
     m.layers["muscles"].joints[:, 1], m.layers["muscles"].weights[:, 0] = 1, 1 - share
-    surface = pose.Surface(m)
-    under, inner = np.arange(len(V), len(points)), np.arange(0, len(V), 2)
+    return m, (V, F), (U, G + len(V))
+
+
+def _sheets_of_spheres():
+    m, (V, F), (U, G) = _spheres()
+    skeleton, surface = m.skeleton, pose.Surface(m)
+    under, inner = np.arange(len(V), len(V) + len(U)), np.arange(0, len(V), 2)
     away, home = cKDTree(surface.V[under]).query(surface.V[inner])
     sheets = judged.Sheets(judged.Figure(surface), 1, skeleton.positions[1], body.THROUGH, body.LOOKS)
-    sheets.add(*(given := ("both", np.arange(len(V)), inner, under[home], away, under, F, G + len(V))))
+    sheets.add(*(given := ("both", np.arange(len(V)), inner, under[home], away, under, F, G)))
     return skeleton, sheets, [given], (12, 25)
 
 
