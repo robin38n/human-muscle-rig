@@ -2,10 +2,9 @@ import functools
 from types import SimpleNamespace
 
 import numpy as np
-import pytest
 from scipy import ndimage
 
-from pipeline import meshops, native, parting, voxel
+from pipeline import meshops, parting, voxel
 
 from .shapes import box, with_blender
 from .test_shade import _fine
@@ -52,8 +51,16 @@ def parted():
     return body, meshes, parting.Parted(body, SHOULDER, ELBOW).moved(meshes, lambda *_: None), before
 
 
-@pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
-def test_the_labels_part_in_rust_as_in_numpy(monkeypatch):
+def _came_by_scipy(at, turns, side, reach, h, _shape, depth, gives, lack, way, source):
+    read = functools.partial(ndimage.map_coordinates, order=1, mode="nearest")
+    for _ in range(turns):
+        place = source.T
+        near = np.clip(1 - np.maximum(side * read(depth, place), 0) / reach, 0, 1)
+        much = read(lack, place[1:]) * read(gives, place) * near**2
+        source[:] = at - side * much[:, None] * np.stack([read(along, place) for along in way], axis=1) / h
+
+
+def test_the_labels_part_as_scipy_follows_them_back(monkeypatch):
     def labels():
         body, _ = touching()
         before = body.label.copy()
@@ -61,7 +68,7 @@ def test_the_labels_part_in_rust_as_in_numpy(monkeypatch):
         return body.label, (body.label != before).sum()
 
     fast, moved = labels()
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    monkeypatch.setattr(parting, "native", SimpleNamespace(compiled=lambda *_: _came_by_scipy))
     assert np.array_equal(fast, labels()[0]) and moved > 1000
 
 

@@ -1,8 +1,11 @@
+import itertools
+import math
+
 import numpy as np
 import pytest
 from scipy import ndimage
 
-from pipeline import meshops, native, parallel, voxel
+from pipeline import meshops, parallel, voxel
 from tests.shapes import box, sphere
 
 H = 0.002
@@ -116,41 +119,89 @@ def test_surface_voxels_cover_a_sheet_thinner_than_a_voxel():
     assert sheet.any(axis=2)[5:-5, 5:-5].all()
 
 
-@pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
+EMPTY = (0, 3, 4), (3, 0, 4), (3, 4, 0)
+
+
+def _squares_by_scipy(solid, reach):
+    far = ndimage.distance_transform_edt(~solid) if solid.any() else np.full(solid.shape, np.inf)
+    return np.minimum(np.rint(far**2), (np.ceil(reach) + 1) ** 2).astype(np.float32)
+
+
+def _voxelized_by_hand(V, F, grid):
+    P, (nx, ny, nz) = grid.index(V), grid.shape
+    P[:, :2] += voxel.OFF_EDGES
+    turns = np.zeros((nx, ny, nz + 1), int)
+    for a, b, c in P[F].tolist():
+        twice = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+        across = [
+            range(max(math.ceil(min(of)), 0), min(math.floor(max(of)) + 1, many))
+            for of, many in zip(zip(a[:2], b[:2], c[:2]), (nx, ny))
+        ]
+        for x, y in itertools.product(*across):
+            of_a = (b[0] - x) * (c[1] - y) - (c[0] - x) * (b[1] - y)
+            of_b = (c[0] - x) * (a[1] - y) - (a[0] - x) * (c[1] - y)
+            of_c = twice - of_a - of_b
+            if twice and min(of_a * np.sign(twice), of_b * np.sign(twice), of_c * np.sign(twice)) >= 0:
+                depth = (of_a * a[2] + of_b * b[2] + of_c * c[2]) / twice
+                turns[x, y, min(max(math.ceil(depth), 0), nz)] -= int(np.sign(twice))
+    return np.cumsum(turns, axis=2)[:, :, :nz] > 0
+
+
+def _surface_by_hand(V, F, grid):
+    out = np.zeros(grid.shape, bool)
+    index = np.round(meshops.surface_points(grid.index(V), F, voxel.SPACING)[0]).astype(int)
+    out[tuple(index[((index >= 0) & (index < grid.shape)).all(axis=1)].T)] = True
+    return out
+
+
+def _same(found, expected):
+    for a, b in zip(found, expected, strict=True):
+        assert a.dtype == b.dtype and a.shape == b.shape and a.tobytes() == b.tobytes()
+
+
 @pytest.mark.parametrize("seed", range(6))
-def test_the_kernels_give_the_bits_of_numpy_and_scipy(monkeypatch, seed):
+def test_the_kernels_give_the_bits_of_scipy_and_of_a_reference_in_python(monkeypatch, seed):
     rng = np.random.default_rng(seed)
     solid = pieces(seed, (0.0, 0.001, 0.05, 0.3, 0.98, 1.0)[seed])[:, :: rng.choice([-1, 1]), : rng.integers(1, 41)]
     field = rng.normal(size=solid.shape)
-    V, F = sphere(radius=0.03)
-    onto_edges = np.round(V / (H / 2)) * (H / 2)
-    whole = voxel.Grid.around(V.min(0), V.max(0), H)
-    part = voxel.Grid(tuple(np.add(whole.lo, (4, 9, 0))), (11, 7, 40), H)
 
-    def all_of_them():
+    def measured():
         for reach in (np.inf, 0, 3.5, 9):
             yield voxel.distance(solid, reach)
             yield voxel.sdf(solid, H, reach=reach, depth=9 - min(reach, 9))
         for radius in (0.0021, 0.004, 0.0075, 0.03):
             yield voxel.within(solid, radius, H)
-        yield voxel.filled(solid)
-        yield voxel.labelled(solid)[0]
-        if solid.any():
-            yield voxel.nearest(solid)
-        for sigma in (0.6, 1.3, 2.1, 3.0, 5.1):
-            for mode in ("reflect", "nearest"):
-                yield voxel.smoothed(field, sigma, mode)
-                yield voxel.smoothed(field.astype(np.float32), sigma, mode)
-        for grid in (whole, part):
-            for P in (V, onto_edges):
-                yield voxel.surface(P, F, grid)
-                yield voxel.voxelize(P, F, grid)
-        for shape in ((0, 3, 4), (3, 0, 4), (3, 4, 0)):
+        for shape in EMPTY:
             yield voxel.distance(np.zeros(shape, bool))
-            yield voxel.labelled(np.zeros(shape, bool))[0]
-            yield voxel.voxelize(V, F, voxel.Grid(whole.lo, shape, H))
 
-    fast = list(all_of_them())
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
-    for a, b in zip(fast, all_of_them(), strict=True):
-        assert a.dtype == b.dtype and a.shape == b.shape and a.tobytes() == b.tobytes()
+    found = list(measured())
+    with monkeypatch.context() as patched:
+        patched.setattr(voxel, "_squares", _squares_by_scipy)
+        _same(found, measured())
+    levels = [ndimage.binary_fill_holes(solid[:, y]) for y in range(solid.shape[1])]
+    for given in (solid, np.asfortranarray(solid)):
+        _same([voxel.filled(given)], [np.stack(levels, axis=1)])
+    for own in (solid, *(np.zeros(shape, bool) for shape in EMPTY)):
+        _same([voxel.labelled(own)[0]], [ndimage.label(own)[0]])
+    if solid.any():
+        at = ndimage.distance_transform_edt(~solid, return_distances=False, return_indices=True)
+        _same([voxel.nearest(solid)], [np.ravel_multi_index(tuple(at), solid.shape)])
+    for sigma, mode in itertools.product((0.6, 1.3, 2.1, 3.0, 5.1), ("reflect", "nearest")):
+        for own in (field, field.astype(np.float32)):
+            _same([voxel.smoothed(own, sigma, mode)], [ndimage.gaussian_filter(own, sigma, mode=mode)])
+
+
+def test_the_voxels_of_a_surface_and_of_what_it_holds_are_those_found_by_hand():
+    V, F = sphere(radius=0.03)
+    whole = voxel.Grid.around(V.min(0), V.max(0), H)
+    part = voxel.Grid(tuple(np.add(whole.lo, (4, 9, 0))), (11, 7, 40), H)
+    for grid, P in itertools.product((whole, part), (V, np.round(V / (H / 2)) * (H / 2))):
+        _same([voxel.surface(P, F, grid)], [_surface_by_hand(P, F, grid)])
+        _same([voxel.voxelize(P, F, grid)], [_voxelized_by_hand(P, F, grid)])
+    for shape in EMPTY:
+        assert voxel.voxelize(V, F, voxel.Grid(whole.lo, shape, H)).shape == shape
+
+
+def test_only_fields_of_floats_are_smoothed():
+    with pytest.raises(TypeError, match="int64 is not a float32 or float64 field"):
+        voxel.smoothed(np.zeros((3, 4, 5), np.int64), 1.0)

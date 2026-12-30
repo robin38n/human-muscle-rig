@@ -1,25 +1,22 @@
 import weakref
 
 import numpy as np
-from scipy import sparse
-from scipy.sparse.linalg import cg
 
 from . import native
 
 
 class System:
     def __init__(self, matrix, scale):
-        self.matrix, self.scale, self.held = matrix, scale, None
-        if kept := native.compiled("conjugate", "matrix"):
-            self.held = kept(matrix.indptr, matrix.indices, matrix.data)
-            weakref.finalize(self, native.compiled("conjugate", "dismissed"), self.held)
+        self.matrix, self.scale = matrix, scale
+        self.held = native.compiled("conjugate", "matrix")(matrix.indptr, matrix.indices, matrix.data)
+        if self.held is None:
+            raise ValueError("a row of the matrix has more than seven entries, a cell of a lattice and its six sides")
+        weakref.finalize(self, native.compiled("conjugate", "dismissed"), self.held)
 
     def __reduce__(self):
         return System, (self.matrix, self.scale)
 
     def solve(self, b, x0=None, *, rtol, maxiter):
-        if self.held is None:
-            return cg(self.matrix, b, x0, rtol=rtol, maxiter=maxiter, M=sparse.diags(self.scale))
         product, stepped, turned = (native.compiled("conjugate", name) for name in ("product", "stepped", "turned"))
         n, b = len(b), np.ascontiguousarray(b, np.float64)
         x, pushed = np.zeros(n) if x0 is None else np.array(x0, np.float64), np.empty(n)

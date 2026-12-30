@@ -321,26 +321,11 @@ def _directions(n):
 
 def _skin_in_sight(tissue, inside, candidates, reach=SIGHT_STEPS, rays=SIGHT_RAYS):
     at = np.argwhere(candidates).astype(np.float64, order="C")
-    shape, in_rust = np.array(tissue.shape), native.compiled("sight")
+    sight = native.compiled("sight")
 
     def along(d):
-        seen, todo, p = np.zeros(len(at)), np.arange(len(at)), at.copy()
-        if in_rust:
-            in_rust(at, d, reach, shape, tissue, inside, seen)
-            return seen
-        for _ in range(reach):
-            p += d
-            i = np.round(p).astype(int)
-            i[:, 0] = np.where(i[:, 0] >= shape[0], 2 * shape[0] - 1 - i[:, 0], i[:, 0])
-            out = (i < 0).any(axis=1) | (i >= shape).any(axis=1)
-            i = np.clip(i, 0, shape - 1)
-            reached = out | ~inside[tuple(i.T)]
-            seen[todo[reached]] += 1
-            keep = ~reached & ~tissue[tuple(i.T)]
-            todo, p = todo[keep], p[keep]
-            if not len(todo):
-                break
-        seen[todo] += 1
+        seen = np.zeros(len(at))
+        sight(at, d, reach, tissue.shape, tissue, inside, seen)
         return seen
 
     share = np.zeros(candidates.shape)
