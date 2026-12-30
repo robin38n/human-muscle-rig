@@ -212,6 +212,24 @@ def test_a_loose_stop_needs_only_projected_cells_and_a_strict_one_keeps_both(pre
         assert seen and seen[0] == exact
 
 
+def test_a_long_final_rest_tries_the_exact_stiffness_even_if_forces_are_still_large(pressed, monkeypatch):
+    system, path, places = pressed
+    _, x, _ = places[-1]
+    monkeypatch.setattr(equilibrium, "SOON", 0)
+    monkeypatch.setattr(system, "residual", lambda state: 2 * equilibrium.NEAR)
+    asked = []
+
+    def observe(state, x, P, near):
+        asked.append((near, state.exact[0] is not None))
+        raise StopIteration
+
+    monkeypatch.setattr(system, "_stiffened", observe)
+    for move in (None, equilibrium.MOVE):
+        with pytest.raises(StopIteration):
+            system._come(x, path(1), 1.0, 1, equilibrium.NEAR, move)
+    assert asked == [(False, False), (True, True)]
+
+
 def test_pressure_stiffness_of_separate_muscles_matches_the_individual_faces(monkeypatch):
     rng = np.random.default_rng(42)
     P = rng.normal(size=(500, 3))

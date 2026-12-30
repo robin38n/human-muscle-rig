@@ -749,7 +749,7 @@ class System:
                 return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
             if self.passing:
                 self._steadied(state)
-            self._stiffened(state, x, P, residual <= NEAR)
+            self._stiffened(state, x, P, residual <= NEAR or move is not None and n >= SOON)
             asked = self._solved(-state.gradient)
             last = float(np.abs(asked).max()) / self.length
             if residual <= force and move is not None and last <= move:

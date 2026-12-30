@@ -14,7 +14,7 @@ from ..paths import BUILD
 from . import anatomy, areolar, cage, cells, equilibrium, expel, fibres, law, region, rest, wrap
 
 KEPT = BUILD / "tissue"
-VERSION = 14
+VERSION = 15
 LOAD = 30.0
 FIRST, MOST = 0.5, 8.0
 TRIES = 2
@@ -65,7 +65,7 @@ SHAPING = {
     cells: ("SPARE", "TOE", "FLAT"),
     expel: ("SIDE", "COARSE", "CLEAR", "STEP", "ROOM", "THROUGH", "ASIDE", "STAYS", "RIM"),
     equilibrium: ("FORCE", "MOVE", "STILL", "BOND", "RIM", "HOLD", "CONTACT", "WHOLE", "DRAWN", "HARDER", "HARDEST",
-                  "STUCK", "CREEPS", "PATIENCE", "ROUND", "ENOUGH"),
+                  "STUCK", "CREEPS", "PATIENCE", "ROUND", "ENOUGH", "SOON", "NEAR", "BLENDS", "LEVELS"),
     law: ("TOE", "TAUT"),
     fibres: ("FAINT", "FAINT_FLOW", "BINS", "BELLY", "TENDON", "ALONG", "ACROSS"),
     region: ("MU", "FIBRE", "TENDON_MATRIX", "TENDON_FIBRE", "FASCIA", "THICK", "BULK", "LOOSE", "FIRM", "REACH",
