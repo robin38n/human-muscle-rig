@@ -384,18 +384,10 @@ class Tissue:
         return out - ((1 - bound) * less)[:, None, None] * np.einsum("ni,nj->nij", through, self.way)
 
     def _pulls(self, stretch):
-        fixed, right, in_rust = self.fixed.reshape(-1, 3), np.zeros((self.n, 3)), native.compiled("carried", "pulls")
+        fixed, right = self.fixed.reshape(-1, 3), np.zeros((self.n, 3))
+        pulls = native.compiled("carried", "pulls")
         for axis, (i, j, w) in enumerate(self.pairs):
-            if in_rust:
-                in_rust(i, j, w, self.index, axis, self.spacing / 2, stretch, fixed, right)
-                continue
-            step = (stretch[i, :, axis] + stretch[j, :, axis]) * (self.spacing / 2 * w)[:, None]
-            a, b = self.index[i], self.index[j]
-            for p, q, other, sign in ((a, b, j, -1.0), (b, a, i, 1.0)):
-                mine = p >= 0
-                np.add.at(right, p[mine], sign * step[mine])
-                held = mine & (q < 0)
-                np.add.at(right, p[held], w[held, None] * fixed[other[held]])
+            pulls(i, j, w, self.index, axis, self.spacing / 2, stretch, fixed, right)
         return right
 
     def solve(self, thin, start=None):
@@ -543,30 +535,13 @@ class Back:
         low, share = (np.concatenate(axes) for axes in self._between(grid))
         return grid.shape, low, share, self.way, self.way.shape[:3], NOWHERE / 2, field, field.shape
 
-    def __call__(self, grid):
-        low, share = self._between(grid)
-        out = np.moveaxis(self.way[tuple(slice(cell[0], cell[-1] + 2) for cell in low)], -1, 0).astype(float)
-        for a in range(3):
-            own = low[a] - low[a][0]
-            below = out.take(own, a + 1)
-            out = below + share[a].reshape(-1, *(1,) * (2 - a)) * (out.take(own + 1, a + 1) - below)
-        return out.astype(np.float32)
-
     def within(self, grid, share, origin, out):
-        if in_rust := native.compiled("carried", "within"):
-            return in_rust(*self._asked(grid, share), origin, self.spacing, out)
-        there = [(p - o) / self.spacing - 0.5 for p, o in zip(self(grid), origin)]
-        out |= ndimage.map_coordinates(share, there, order=1, mode="constant") > 0.5
+        native.compiled("carried", "within")(*self._asked(grid, share), origin, self.spacing, out)
 
     def taken(self, grid, distance, lo, reach):
-        if in_rust := native.compiled("carried", "taken"):
-            found, depth = np.empty(np.prod(grid.shape), np.int64), np.empty(np.prod(grid.shape), np.float32)
-            count = in_rust(*self._asked(grid, distance), lo, H, reach, found, depth)
-            return found[:count].copy(), depth[:count].copy()
-        at = [p / H - o - 0.5 for p, o in zip(self(grid), lo)]
-        d = ndimage.map_coordinates(distance, at, order=1, mode="nearest").ravel()
-        found = np.flatnonzero(d <= 0)
-        return found, d[found]
+        found, depth = np.empty(np.prod(grid.shape), np.int64), np.empty(np.prod(grid.shape), np.float32)
+        count = native.compiled("carried", "taken")(*self._asked(grid, distance), lo, H, reach, found, depth)
+        return found[:count].copy(), depth[:count].copy()
 
 
 def _slabs(grid, thick):
