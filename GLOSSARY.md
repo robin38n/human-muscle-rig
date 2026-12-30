@@ -53,7 +53,7 @@ The poses within every range of a rotation, every rule between rotations and eve
 _Avoid_: valid, legal
 
 **Work**:
-How hard a muscle works in a pose or at a moment of a movement, as a share of what it can do: worked out from the body's weight, what it touches and how it moves.
+How hard a muscle works in a pose or at a moment of a movement, as a share of what it can do: worked out from the body's weight, what it touches, what it carries and how it moves.
 _Avoid_: activation, load
 
 **Effort**:

@@ -188,6 +188,70 @@ def test_pushing_off_takes_more_than_standing_still(figure, moment):
         assert off[muscle, "r"] > 1.2 * still[muscle, "r"]
 
 
+@pytest.fixture(scope="module")
+def loaded(m, figure, motions):
+    def of(name, *loads):
+        motion = next(motion for motion in motions if name in motion.poses)
+        at = placing.place_pose(m, motion, name)
+        held = [work.Load([motion.anchors[place] for place in places], *load) for places, *load in loads]
+        return work.of_pose(figure, motion, name, *at, held)
+
+    return of
+
+
+def pushed(now, found, by):
+    return sum(t.direction * f for t, f in zip(now.touches, found.forces, strict=True) if t.grip != -1 and by(t))
+
+
+def pressed(now, joint):
+    body, found = now.figure.body, now.solve()
+    below, F = body.below[body.index[joint]], now.figure.mass_weight
+    on, pulled = below[body.acts_on], (found.work * now.figure.newtons)[body.acts_for]
+    pulls = (body._acting(now.world)[0] * pulled[:, None])[on].sum(0)
+    weight = np.array([0, -G * F[below[now.figure.mass_joint]].sum(), 0])
+    return np.linalg.norm(pulls + weight + pushed(now, found, lambda t: below[t.joint]))
+
+
+def test_two_kilograms_in_the_outstretched_hand_press_the_shoulder_about_twice_as_hard(figure, loaded):
+    two = 2 * figure.mass_weight.sum() / 72
+    empty, held = (pressed(loaded("arm_out", *load), "upper_arm_r") for load in ([], [(["palm_r"], two)]))
+    assert 1.6 < held / empty < 2.4
+
+
+def test_a_load_in_one_hand_is_held_by_the_other_side_of_the_trunk(loaded):
+    right, left = (loaded("rest", ([f"palm_{s}"], 20)).work()[0] for s in "rl")
+    for muscle in ("erector_spinae", "quadratus_lumborum", "external_oblique"):
+        assert right[muscle, "l"] > max(0.03, 1.5 * right[muscle, "r"]), muscle
+        assert right[muscle, "l"] == pytest.approx(left[muscle, "r"], abs=0.01), muscle
+
+
+def test_the_more_a_hand_holds_the_stronger_one_has_to_be(figure, loaded):
+    needs = [figure.needs(loaded("arm_out", (["palm_r"], kg)).solve().work) for kg in (0, 1, 2, 5, 10, 20)]
+    assert needs[0] == pytest.approx(figure.needs(loaded("arm_out").solve().work), abs=1e-4)
+    assert np.all(np.diff(needs) > 0.02), needs
+
+
+def test_a_load_pulls_with_its_weight_and_harder_as_it_is_lifted(figure, loaded):
+    still = loaded("arm_out", (["palm_r"], 5)).solve().work
+    pulled = loaded("arm_out", (["palm_r"], 0, (0, -5 * G, 0))).solve().work
+    assert np.allclose(pulled, still, atol=1e-6)
+    lifted = np.zeros((len(figure.mass_joint) + 1, 3))
+    lifted[-1, 1] = G / 5
+    heavier = loaded("arm_out", (["palm_r"], 6)).solve().work
+    assert np.allclose(loaded("arm_out", (["palm_r"], 5)).solve(lifted).work, heavier, atol=1e-6)
+
+
+def test_hands_may_push_and_pull_each_other_through_what_both_hold(figure, loaded):
+    def cost(found):
+        return (figure.body.share * (found.work**3 / 3 + work.SMALL * found.work**2 / 2)).sum()
+
+    one = loaded("overhead_elbows_bent", (["palm_r", "palm_l"], 20))
+    both = one.solve()
+    halves = loaded("overhead_elbows_bent", (["palm_r"], 10), (["palm_l"], 10)).solve()
+    assert cost(both) < 0.9 * cost(halves)
+    assert pushed(one, both, lambda t: t.load == 0) == pytest.approx([0, -20 * G, 0], abs=0.1)
+
+
 def test_the_legs_work_most_at_the_bottom_of_a_squat(m, figure, motions):
     motion = motions[0].only([], ["squat"])
     (clip,) = build.sample_clips(m, motion)

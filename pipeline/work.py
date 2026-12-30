@@ -15,13 +15,16 @@ RATE = 10
 LOAD = 100.0
 FALLS = 0.08
 ENDLESS = 1e6
+HUNG = 0.1
 SMALL = 0.01
 WAYS = {n: np.array([p for p in np.ndindex(n + 1, n + 1, n + 1) if {0, n} & {*p}], float) - n / 2 for n in (2, 4)}
 WAYS = {n: ways / np.linalg.norm(ways, axis=1)[:, None] for n, ways in WAYS.items()}
 FINGERS = ("thumb", "index", "middle", "ring", "little")
 BONES = "pelvis spine neck head scapula upper_arm forearm radius hand thigh shin foot toes".split()
 
-Touch = namedtuple("Touch", "joint point direction cost grip most", defaults=(0, ENDLESS))
+Touch = namedtuple("Touch", "joint point direction cost grip most load", defaults=(0, ENDLESS, -1))
+
+Load = namedtuple("Load", "at mass force", defaults=(0.0, (0.0, 0.0, 0.0)))
 
 Solution = namedtuple("Solution", "work residual forces")
 
@@ -93,8 +96,9 @@ class Figure:
         weight = GRAVITY * self.mass_weight.sum()
         return bool(np.linalg.norm(residual[3:6]) > FALLS * weight or np.linalg.norm(residual[:3]) > FALLS * weight)
 
-    def masses(self, world):
-        return moved(world, self.mass_joint, self.mass_offset)
+    def masses(self, world, loads=()):
+        middles = [np.mean([place.point(world) for place in load.at], axis=0) for load in loads]
+        return np.concatenate([moved(world, self.mass_joint, self.mass_offset), *(m[None] for m in middles)])
 
     def contacts(self, world, held, setup, stands=False):
         P = moved(world, self.skin_joint, self.skin_offset)
@@ -104,6 +108,9 @@ class Figure:
             if prop is not None:
                 out += self._box(P, world, anchor, target) if prop.kind == "box" else self._bar(world, anchor, prop)
         return out
+
+    def grips(self, world, loads):
+        return [t._replace(load=k) for k, load in enumerate(loads) for at in load.at for t in self._bar(world, at)]
 
     def _floor(self, P, held, floor):
         height = P[:, 1] - floor
@@ -146,9 +153,10 @@ class Figure:
         edges = [Touch(joint, point, g, leaning, grip) for g in cone(normal, self.table["friction"])]
         return [Touch(joint, point, normal, straight, grip), *edges]
 
-    def _bar(self, world, anchor, prop):
-        side, p, cost = anchor.name[-1], anchor.point(world), self.table["costs"]["bar"]
-        if side not in SIDES or not self.body.below[self.hands[side]][anchor.joint]:
+    def _bar(self, world, anchor, prop=None):
+        p, cost = anchor.point(world), self.table["costs"]["bar"]
+        side = next((s for s in SIDES if self.body.below[self.hands[s]][anchor.joint]), None)
+        if side is None:
             return [Touch(anchor.joint, p, g, cost) for g in (*np.eye(3), *-np.eye(3))]
         hand = self.hands[side]
         R, wrist = world[hand, :3, :3], world[hand, :3, 3]
@@ -156,7 +164,7 @@ class Figure:
         palm = unit(np.cross(R @ np.asarray(self.skeleton.axes[self.skeleton.names[hand]]["flexion"], float), fingers))
         back = palm if palm @ (wrist - p) > 0 else -palm
         carried = 1 + SIDES.index(side)
-        if prop.kind == "ring":
+        if prop and prop.kind == "ring":
             d = unit(np.asarray(prop.at, float) - p)
             by_fingers = (d @ fingers > 0 or d @ back < 0) and d @ back < 0.5
             return [Touch(hand, p, d, cost, carried if by_fingers else 0)]
@@ -171,11 +179,11 @@ class Figure:
         turned = self.table["costs"]["turn"], -1, self.table["turn"]
         return out + [Touch(hand, p, e, *turned) for e in (along, -along)]
 
-    def pushes(self, U, C, touches):
-        out = np.zeros((len(self.turns), len(touches)))
+    def pushes(self, U, C, touches, middles=()):
+        out = np.zeros((len(self.turns) + 6 * len(middles), len(touches)))
         if not touches:
             return out
-        joint, grip = np.array([t.joint for t in touches]), np.array([t.grip for t in touches])
+        joint, grip, load = (np.array(own) for own in zip(*((t.joint, t.grip, t.load) for t in touches)))
         point, direction = np.array([t.point for t in touches]), np.array([t.direction for t in touches])
         for i, turn in enumerate(self.turns):
             if turn.kind == "fingers":
@@ -186,6 +194,11 @@ class Figure:
             force = along if turn.kind == "slide" else np.cross(point - C[i], direction) @ U[i]
             moment = 0.0 if turn.kind in ("slide", "fingers") else along
             out[i] = on * np.where(grip == -1, moment, LOAD * force)
+        turned = (grip == -1)[:, None]
+        for k, middle in enumerate(middles):
+            force = np.where(turned, 0.0, LOAD * direction)
+            moment = np.where(turned, direction, LOAD * np.cross(point - middle, direction))
+            out[len(self.turns) + 6 * k :][:6] = np.hstack([force, moment]).T * (load == k)
         return out
 
     def supports(self, q, world, U, C):
@@ -289,13 +302,14 @@ def share_load(A, b, w, up, sigma, power, x0=None, iters=60):
 
 
 class Moment:
-    def __init__(self, figure, q, root=(0.0, 0.0, 0.0), held=(), setup=None, stands=False):
+    def __init__(self, figure, q, root=(0.0, 0.0, 0.0), held=(), setup=None, stands=False, loads=()):
         self.figure, body = figure, figure.body
-        self.q = np.asarray(q)
+        self.q, self.loads = np.asarray(q), loads
         world = self.world = np.asarray(pose.world_matrices(figure.skeleton, self.q, root))
         self.U, self.C = body.axes(world)
-        self.touches = figure.contacts(world, held, setup or {}, stands)
-        self.points = figure.masses(world)
+        touches = figure.contacts(world, held, setup or {}, stands)
+        self.touches = touches and touches + figure.grips(world, loads)
+        self.points, self.middles = np.split(figure.masses(world, loads), [len(figure.mass_joint)])
 
     @cached_property
     def pull(self):
@@ -303,7 +317,7 @@ class Moment:
 
     @cached_property
     def ground(self):
-        return self.figure.pushes(self.U, self.C, self.touches)
+        return self.figure.pushes(self.U, self.C, self.touches, self.middles)
 
     @cached_property
     def supports(self):
@@ -312,8 +326,12 @@ class Moment:
     def solve(self, acceleration=None):
         figure, turns, lines = self.figure, self.figure.turns, len(self.figure.newtons)
         falling = np.array([0, -GRAVITY, 0]) - (0 if acceleration is None else acceleration)
-        F = figure.mass_weight[:, None] * falling
-        asked = np.zeros(len(turns))
+        weights = np.append(figure.mass_weight, [load.mass for load in self.loads])
+        F, hung = np.split(weights[:, None] * falling, [len(figure.mass_weight)])
+        asked = np.zeros(len(turns) + 6 * len(hung))
+        for k, load in enumerate(self.loads):
+            asked[len(turns) + 6 * k :][:3] = hung[k] + load.force
+        sigma = np.append(figure.sigma, np.full(6 * len(hung), HUNG))
         for i, on in figure.on.items():
             U, C = self.U[i], self.C[i]
             along = F[on] if turns[i].kind == "slide" else np.cross(self.points[on] - C, F[on])
@@ -322,27 +340,28 @@ class Moment:
         w = np.concatenate([figure.body.share, [t.cost for t in self.touches], costs])
         up = np.concatenate([np.full(lines, ENDLESS), [t.most for t in self.touches], most])
         power = np.concatenate([np.full(lines, 3), np.full(len(w) - lines, 2)])
-        Z = np.hstack([self.pull, self.ground, columns])
-        x, _, lam = share_load(Z, asked, w, up, figure.sigma, power)
+        apart = ((0, 6 * len(hung)), (0, 0))
+        Z = np.hstack([np.pad(self.pull, apart), self.ground, np.pad(columns, apart)])
+        x, _, lam = share_load(Z, asked, w, up, sigma, power)
         pushes = np.zeros((len(self.touches), 3))
         for k, t in enumerate(self.touches):
             pushes[k] = 0 if t.grip == -1 else t.direction * LOAD * x[lines + k]
-        at, loose = np.array([t.joint for t in self.touches], int), np.zeros(len(turns))
+        at, loose = np.array([t.joint for t in self.touches], int), np.zeros(len(asked))
         for i, turn in enumerate(turns):
             if turn.kind not in ("slide", "fingers") and turn.part != "body":
                 below = figure.body.below[turn.joint]
                 carried = F[below[figure.mass_joint]].sum(0) + pushes[below[at]].sum(0)
                 loose[i] = figure.table["slack"] * np.linalg.norm(carried) + 1e-6
         free = np.flatnonzero(loose)
-        either = np.repeat(np.eye(len(turns))[:, free], 2, axis=1) * np.tile([1, -1], len(free))
+        either = np.repeat(np.eye(len(asked))[:, free], 2, axis=1) * np.tile([1, -1], len(free))
         Z, up = np.hstack([Z, either]), np.concatenate([up, np.repeat(loose[free], 2)])
         power = np.concatenate([power, np.full(2 * len(free), 2)])
         for cost in figure.table["costs"]["slack"] * np.array([10, 1]):
             costs = np.concatenate([w, np.full(2 * len(free), cost)])
-            x, residual, lam = share_load(Z, asked, costs, up, figure.sigma, power, lam)
+            x, residual, lam = share_load(Z, asked, costs, up, sigma, power, lam)
             lam = np.where(np.abs(lam) < cost * loose, lam / 10, lam)
         size = np.array([1.0 if t.grip == -1 else LOAD for t in self.touches])
-        return Solution(x[:lines], residual, x[lines : lines + len(self.touches)] * size)
+        return Solution(x[:lines], residual[: len(turns)], x[lines : lines + len(self.touches)] * size)
 
     def work(self, acceleration=None):
         figure = self.figure
@@ -367,20 +386,39 @@ def describe(figure):
 
 def write_fixture(path, model, motion, clips):
     figure = Figure(model)
+    right, left = (motion.anchors[f"palm_{s}"] for s in SIDES)
+    back = anchors.Anchor("back", figure.body.index["spine_05"], (0.0, 0.06, -0.06))
+    loaded = {
+        "stand": [Load([right], 10)],
+        "t_pose": [Load([right], force=(-30.0, 20.0, 10.0)), Load([left], 2)],
+        "overhead_elbows_bent": [Load([right, left], 10)],
+        "squat_bottom": [Load([back], 40)],
+        "squat": [Load([right, left], 10)],
+    }
 
     def worked(moment, speeding=None):
         found = moment.solve(speeding)
         by = {f"{muscle}_{side}": round(value, 5) for (muscle, side), value in figure.by_muscle(found.work).items()}
         return {"work": by, "falls": figure.falls(found.residual), "needs": round(figure.needs(found.work), 5)}
 
+    def described(load):
+        at = [{"joint": figure.skeleton.names[a.joint], "offset": pose.rounded(a.offset)} for a in load.at]
+        return {"at": at, "mass": load.mass, "force": load.force}
+
     placed = {name: placing.place_pose(model, motion, name) for name in motion.public}
-    poses = {name: worked(of_pose(figure, motion, name, *at)) for name, at in placed.items()}
-    moments = {}
-    for clip in clips:
-        last = len(clip["rotations"]) - 1
-        found = of_clip(figure, motion, clip, [last // 4, last // 2, last * 3 // 4])
-        moments[clip["name"]] = [{"time": t, **worked(m, speeding)} for t, m, speeding in found if m]
-    path.write_text(json.dumps({"poses": poses, "clips": moments}) + "\n")
+    clips = {clip["name"]: clip for clip in clips}
+    cases = {name: (name, ()) for name in (*placed, *clips)}
+    cases |= {f"{name}, loaded": (name, loads) for name, loads in loaded.items()}
+    out = {"poses": {}, "clips": {}, "loads": {}}
+    for case, (name, loads) in cases.items():
+        out["loads"][case] = [described(load) for load in loads]
+        if name in placed:
+            out["poses"][case] = worked(of_pose(figure, motion, name, *placed[name], loads))
+            continue
+        last = len(clips[name]["rotations"]) - 1
+        found = of_clip(figure, motion, clips[name], [last // 4, last // 2, last * 3 // 4], loads)
+        out["clips"][case] = [{"time": t, **worked(m, speeding)} for t, m, speeding in found if m]
+    path.write_text(json.dumps(out) + "\n")
 
 
 def acceleration(points, loop):
@@ -392,23 +430,24 @@ def acceleration(points, loop):
     return np.concatenate([once, once[:1]])
 
 
-def of_pose(figure, motion, name, q, root):
+def of_pose(figure, motion, name, q, root, loads=()):
     setup, hold = anchors.pose_hold(motion, name)
     on = motion.setups.get(setup, {}) if setup else {}
     held = anchors.pose_frame(hold, motion.anchors, on).targets if hold else ()
-    return Moment(figure, q, root, held, on, stands=not held)
+    return Moment(figure, q, root, held, on, stands=not held, loads=loads)
 
 
-def of_clip(figure, motion, clip, frames=None):
+def of_clip(figure, motion, clip, frames=None, loads=()):
     sk, q, root = figure.skeleton, clip["rotations"], clip["root_translation"]
     on = motion.setups.get(clip["setup"], {}) if clip["setup"] else {}
     held = anchors.clip_frames(sk, q, root, clip["holds"], motion.anchors, on)
-    points = np.array([figure.masses(world) for world in np.asarray(pose.world_matrices(sk, q, root))])
+    points = np.array([figure.masses(world, loads) for world in np.asarray(pose.world_matrices(sk, q, root))])
     speeding = acceleration(points, clip["loop"])
     if frames is None:
         count = max(2, int(round((len(q) - 1) / pose.FPS * RATE)) + 1)
         frames = np.unique(np.round(np.linspace(0, len(q) - 1, count)).astype(int))
-    return [
-        (f / pose.FPS, None if held[f].flying else Moment(figure, q[f], root[f], held[f].targets, on), speeding[f])
-        for f in frames
-    ]
+
+    def moment(f):
+        return None if held[f].flying else Moment(figure, q[f], root[f], held[f].targets, on, loads=loads)
+
+    return [(f / pose.FPS, moment(f), speeding[f]) for f in frames]

@@ -10,17 +10,32 @@ The work of a muscle is the share of what it can do, from 0 (at rest) to 1. Over
 
 1. **Weight.** Each entry of `masses` is two points, `offset` plus and minus `rod` from its `joint`, each with half of `share` times `work.weight` kilograms. Gravity pulls on them, and in a movement their acceleration counts as well: second differences over the frames, smoothed over a tenth of a second.
 2. **What touches.** The points of `work.skin` move with their joints. Those less than `work.touch` above the floor push on it, and so do those of a held anchor's region on its box or wall. Of the points of one bone the six that lie farthest out are enough. Each pushes straight and in four leaning ways, as far as `friction` lets it. A hand on a bar pushes in every way round it, a hand on a ring along its strap. A pose without a hold stands on its lowest point.
-3. **Bone and ligament.** The ribs push the shoulder blade at `ribs`, and cannot pull it; the collarbone props its outer end, and `collarbone` holds that end where the shoulder is as far down or up as it goes. `stops` hold elbow, knee, hip and wrist near the end of their way.
-4. **Balance.** In every turn of every joint, every slide of a shoulder blade and for the whole body, the weight beyond it, what pushes there and the pull of the muscles that pass it add up to nothing. A muscle pulls with at most `newtons` times `work.strength`, at the lever arm of its line there.
-5. **Sharing.** Many ways of sharing the load meet this. The one that counts has the least sum of the muscles' cubed work, each line by its part of its muscle, and of the squares of all pushes times their `costs`. A joint may lie `slack` metres off the line of its load, so a second pass takes that much off its torques for next to nothing; as Newton's method bounces at so low a cost, start it from the result at ten times `costs.slack`. On 64 unknowns it takes 2 to 3 ms on a laptop from the pose before, 5 to 9 without one.
-6. **Muscles without a line** work as hard as those that `with` names, on average.
+3. **What is carried.** Each load, a weight or a pull, is a body of its own ([below](#loads)): what pushes on it at the places that hold it adds up to its weight, its acceleration and its `force`, and turns it round its middle in no way. A hand holds it as it holds a bar: with the fingers where it pulls out of them, with the palm where it rests there.
+4. **Bone and ligament.** The ribs push the shoulder blade at `ribs`, and cannot pull it; the collarbone props its outer end, and `collarbone` holds that end where the shoulder is as far down or up as it goes. `stops` hold elbow, knee, hip and wrist near the end of their way.
+5. **Balance.** In every turn of every joint, every slide of a shoulder blade and for the whole body, the weight beyond it, what pushes there and the pull of the muscles that pass it add up to nothing. A muscle pulls with at most `newtons` times `work.strength`, at the lever arm of its line there.
+6. **Sharing.** Many ways of sharing the load meet this. The one that counts has the least sum of the muscles' cubed work, each line by its part of its muscle, and of the squares of all pushes times their `costs`. A joint may lie `slack` metres off the line of its load, so a second pass takes that much off its torques for next to nothing; as Newton's method bounces at so low a cost, start it from the result at ten times `costs.slack`. On 64 unknowns, and six more for every load, it takes 2 to 3 ms on a laptop from the pose before, 5 to 10 without one.
+7. **Muscles without a line** work as hard as those that `with` names, on average.
 
 Two facts belong beside the colours, in words:
 
 - **It falls,** when what stays out of balance of the whole body is more than its weight at 8 cm.
 - **How strong one has to be at least,** however the muscles share the load: `Σ p x² (x + 0.01) / Σ p x (x + 0.01)` over all lines, with `x` the work of a line and `p` its part of its muscle's `newtons`. Over 1 nobody who trains can hold it, and at 2 it takes twice that strength.
 
-A load in the hands or a band is not in it, so an exercise with one needs roles of the app's own. Least sure are the lower trapezius in pulls and the muscles that only steady a joint, which show too little, such as the deltoids in a handstand.
+Least sure are the lower trapezius in pulls and the muscles that only steady a joint, which show too little, such as the deltoids in a handstand.
+
+### Loads
+
+What a hand holds or what lies on the body comes from the app, with `loads` beside the hold (`Support` in `work.ts`, for a clip `loads` of its `Reel`):
+
+```js
+loads: [
+  { at: [anchors.palm_r, anchors.palm_l], mass: 20 }, // a bar in both hands
+  { at: [{ joint: "spine_05", offset: [0, 0.06, -0.06] }], mass: 40 }, // a weight on the back
+  { at: [anchors.palm_r], force: [0, 50, 0] }, // a band that pulls the hand up
+]
+```
+
+`at` names the places that hold it, each `offset` metres from its `joint` in the rest pose as in `anchors`; the middle of a handle lies at `palm_r` or `palm_l`. Its own middle is midway between them. `mass` is in kilograms, `force` in newtons along the axes of the world. Give what both hands hold as one load: they push and pull each other through a bar, which two halves of it would not let them.
 
 ## Roles
 

@@ -8,10 +8,17 @@ import type { Rig } from "./rig";
 type World = ReturnType<Rig["world"]>;
 type Side = "r" | "l";
 
+export interface Load {
+  at: { joint: string; offset: Vec3 }[];
+  mass?: number;
+  force?: Vec3;
+}
+
 export interface Support {
   held?: Held[];
   props?: PropSpec[];
   stands?: boolean;
+  loads?: Load[];
 }
 
 export interface Worked {
@@ -26,6 +33,7 @@ const GRAVITY = 9.81;
 const LOAD = 100;
 const FALLS = 0.08;
 const ENDLESS = 1e6;
+const HUNG = 0.1;
 const SMALL = 0.01;
 const NEARBY = 8;
 const FINGERS = ["thumb", "index", "middle", "ring", "little"];
@@ -40,6 +48,7 @@ interface Touch {
   cost: number;
   grip: number;
   most: number;
+  load?: number;
 }
 
 const MOMENT_NOT_FORCE = -1;
@@ -236,13 +245,17 @@ export class Work {
     return { work: this.#byMuscle(new Float64Array(this.#newtons.length)), falls: false, needs: 0, flies: true };
   }
 
-  masses(world: World): Vec3[] {
-    return this.points.map((spot) => placed(spot, world));
+  masses(world: World, loads: Load[] = []): Vec3[] {
+    const middle = ({ at }: Load) =>
+      at.reduce((sum, place) => plus(sum, placed(this.#spot(place), world), 1 / at.length), [0, 0, 0] as Vec3);
+    return [...this.points.map((spot) => placed(spot, world)), ...loads.map(middle)];
   }
 
   of(q: THREE.Quaternion[], world: World, on: Support = {}, speeding?: Vec3[]): Worked {
-    const touches = this.#contacts(world, on);
-    if (!touches.length) return this.none;
+    const { loads = [] } = on;
+    const ground = this.#contacts(world, on);
+    if (!ground.length) return this.none;
+    const touches = [...ground, ...this.#grips(world, loads)];
     const turns = this.#turns;
     const axes = this.#pulls.axes(world);
     const axis = turns.map((_, i) => [...axes.axis.subarray(3 * i, 3 * i + 3)] as Vec3);
@@ -250,12 +263,18 @@ export class Work {
     const push = (i: number, point: Vec3, force: Vec3) =>
       turns[i].kind === "slide" ? dot(force, axis[i]) : dot(cross(plus(point, centre[i], -1), force), axis[i]);
 
-    const masses = this.masses(world);
+    const masses = this.masses(world, loads);
+    const weights = [...this.#weights, ...loads.map(({ mass = 0 }) => mass)];
     const falling = masses.map((_, k): Vec3 => {
       const [x, y, z] = speeding?.[k] ?? [0, 0, 0];
-      return times([-x, -GRAVITY - y, -z], this.#weights[k]);
+      return times([-x, -GRAVITY - y, -z], weights[k]);
     });
-    const asked = new Float64Array(turns.length);
+    const [hung, middles] = [falling, masses].map((all) => all.slice(this.points.length));
+    const rowsOf = (load: number) => turns.length + 6 * load;
+    const asked = new Float64Array(rowsOf(loads.length));
+    loads.forEach(({ force = [0, 0, 0] }, k) => asked.set(plus(hung[k], force), rowsOf(k)));
+    const reserve = new Float64Array(asked.length).fill(HUNG);
+    reserve.set(this.#reserve);
     const carried = turns.map(({ kind, below }, i): Vec3 => {
       let sum: Vec3 = [0, 0, 0];
       if (kind === "fingers") return sum;
@@ -274,18 +293,25 @@ export class Work {
       turns.forEach((_, i) => columns.put(i, arms[i * lines + k] * this.#newtons[k]));
       columns.end(this.#shares[k]);
     }
-    for (const { joint, point, direction, cost, grip, most } of touches) {
+    for (const { joint, point, direction, cost, grip, most, load } of touches) {
       turns.forEach(({ kind, side, below }, i) => {
         if (kind === "fingers" ? grip !== 1 + SIDES.indexOf(side as Side) : !below[joint]) return;
         if (grip !== MOMENT_NOT_FORCE) columns.put(i, LOAD * push(i, point, direction));
         else if (kind !== "slide") columns.put(i, dot(direction, axis[i]));
       });
+      if (load !== undefined) {
+        const turning = grip === MOMENT_NOT_FORCE;
+        const force = times(direction, turning ? 0 : LOAD);
+        const moment = turning ? direction : cross(plus(point, middles[load], -1), force);
+        [...force, ...moment].forEach((value, i) => columns.put(rowsOf(load) + i, value));
+      }
       columns.end(cost, most);
     }
     this.#supports(columns, q, world, push);
 
-    const first = shareLoad(columns, asked, this.#reserve, lines, this.#before?.[0]);
-    const [held, loose] = [columns.costs.length, new Float64Array(turns.length)];
+    const before = this.#before?.[0].length === asked.length ? this.#before : null;
+    const first = shareLoad(columns, asked, reserve, lines, before?.[0]);
+    const [held, loose] = [columns.costs.length, new Float64Array(asked.length)];
     turns.forEach(({ part, kind, below }, i) => {
       if (kind === "slide" || kind === "fingers" || part === "body") return;
       let load = carried[i];
@@ -301,9 +327,9 @@ export class Work {
     const { slack } = this.#table.costs;
     const share = (cost: number, from: Float64Array, steps?: number) => {
       columns.costs.fill(cost, held);
-      return shareLoad(columns, asked, this.#reserve, lines, from, steps);
+      return shareLoad(columns, asked, reserve, lines, from, steps);
     };
-    let found = this.#before && share(slack, this.#before[1], NEARBY);
+    let found = before && share(slack, before[1], NEARBY);
     if (!found?.done) {
       const { multipliers } = share(10 * slack, first.multipliers);
       const from = multipliers.map((m, i) => (Math.abs(m) < 10 * slack * loose[i] ? m / 10 : m));
@@ -339,9 +365,22 @@ export class Work {
     const out = this.#floor(skin, held, stands ? Math.min(...skin.map((p) => p[1])) : 0);
     for (const hold of held) {
       const prop = props.find((p) => p.id === hold.target.prop);
-      if (prop) out.push(...(prop.kind === "box" ? this.#box(skin, world, hold) : this.#bar(world, hold, prop)));
+      if (!prop) continue;
+      const { joint, offset } = hold.anchor;
+      const bar = () => this.#bar(world, { joint: joint!, offset: offset.toArray() }, prop);
+      out.push(...(prop.kind === "box" ? this.#box(skin, world, hold) : bar()));
     }
     return out;
+  }
+
+  #grips(world: World, loads: Load[]): Touch[] {
+    return loads.flatMap(({ at }, load) =>
+      at.flatMap((place) => this.#bar(world, this.#spot(place)).map((touch) => ({ ...touch, load }))),
+    );
+  }
+
+  #spot({ joint, offset }: Load["at"][number]): Spot {
+    return { joint: this.#rig.index.get(joint)!, offset };
   }
 
   #floor(skin: Vec3[], held: Held[], floor: number): Touch[] {
@@ -412,16 +451,16 @@ export class Work {
     });
   }
 
-  #bar(world: World, { anchor }: Held, prop: PropSpec): Touch[] {
+  #bar(world: World, spot: Spot, prop?: PropSpec): Touch[] {
     const { along: slide, costs, turn } = this.#table;
-    const point = placed({ joint: anchor.joint!, offset: anchor.offset.toArray() }, world);
+    const point = placed(spot, world);
     const touch = (joint: number, at: Vec3, direction: Vec3, grip = 0): Touch => {
       return { joint, point: at, direction, cost: costs.bar, grip, most: ENDLESS };
     };
-    const k = SIDES.indexOf(anchor.name.at(-1) as Side);
-    if (k < 0 || !(anchor.joint === this.#hands[SIDES[k]] || this.#fingers[anchor.joint!] === k + 1)) {
+    const k = SIDES.findIndex((side, i) => spot.joint === this.#hands[side] || this.#fingers[spot.joint] === i + 1);
+    if (k < 0) {
       const ways: Vec3[] = [[1, 0, 0], UP, [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1]];
-      return ways.map((way) => touch(anchor.joint!, point, way));
+      return ways.map((way) => touch(spot.joint, point, way));
     }
     const hand = this.#hands[SIDES[k]];
     const wrist = world.position[hand].toArray();
@@ -432,7 +471,7 @@ export class Work {
     const flexion = this.#rig.joints[hand].dof.find(([name]) => name === "flexion")![1];
     const palm = unit(cross(flexion.clone().applyQuaternion(world.rotation[hand]).toArray(), fingers));
     const back = dot(palm, plus(wrist, point, -1)) > 0 ? palm : times(palm, -1);
-    if (prop.kind === "ring") {
+    if (prop?.kind === "ring") {
       const pull = unit(plus(prop.at, point, -1));
       const byFingers = (dot(pull, fingers) > 0 || dot(pull, back) < 0) && dot(pull, back) < 0.5;
       return [touch(hand, point, pull, byFingers ? k + 1 : 0)];
@@ -525,6 +564,7 @@ const BELL = Array.from({ length: 2 * REACH + 1 }, (_, i) => Math.exp(-((i - REA
 export interface Reel {
   last: number;
   loop: boolean;
+  loads?: Load[];
   posed(frame: number): { q: THREE.Quaternion[]; world: World };
   support(frame: number, world: World): Support | null;
 }
@@ -569,8 +609,8 @@ export class Course {
     let found = this.#moments.get(frame);
     if (!found) {
       const { q, world } = this.#reel.posed(frame);
-      const support = this.#reel.support(frame, world);
-      found = support ? this.#work.of(q, world, support, this.#speeding(frame)) : this.#work.none;
+      const [support, { loads }] = [this.#reel.support(frame, world), this.#reel];
+      found = support ? this.#work.of(q, world, { ...support, loads }, this.#speeding(frame)) : this.#work.none;
       this.#moments.set(frame, found);
     }
     return found;
@@ -608,7 +648,7 @@ export class Course {
 
   #where(frame: number): Vec3[] {
     let found = this.#masses.get(frame);
-    if (!found) this.#masses.set(frame, (found = this.#work.masses(this.#reel.posed(frame).world)));
+    if (!found) this.#masses.set(frame, (found = this.#work.masses(this.#reel.posed(frame).world, this.#reel.loads)));
     return found;
   }
 }
