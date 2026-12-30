@@ -51,13 +51,21 @@ def parted():
     return body, meshes, parting.Parted(body, SHOULDER, ELBOW).moved(meshes, lambda *_: None), before
 
 
-def _came_by_scipy(at, turns, side, reach, h, _shape, depth, gives, lack, way, source):
+def _parted_by_scipy(label, own, depth, gives, lack, way, turns, side, reach, far, h, shape, first, out):
     read = functools.partial(ndimage.map_coordinates, order=1, mode="nearest")
+    deep = np.clip(1 - np.maximum(side * depth, 0) / reach, 0, 1)
+    moves = (np.abs(depth) < far) & (lack[None] * gives * deep**2 > 0)
+    at = np.argwhere(moves).astype(np.float64)
+    source = at.copy()
     for _ in range(turns):
         place = source.T
         near = np.clip(1 - np.maximum(side * read(depth, place), 0) / reach, 0, 1)
         much = read(lack, place[1:]) * read(gives, place) * near**2
         source[:] = at - side * much[:, None] * np.stack([read(along, place) for along in way], axis=1) / h
+    came = tuple(np.clip(np.rint(source).astype(int), 0, np.array(shape) - 1).T)
+    whole = np.where(own, label, 0)
+    whole[tuple(at.astype(int).T)] = np.where(own[came], label[came], 0)
+    out[:] = whole.ravel()[first : first + out.size].reshape(out.shape)
 
 
 def test_the_labels_part_as_scipy_follows_them_back(monkeypatch):
@@ -68,7 +76,7 @@ def test_the_labels_part_as_scipy_follows_them_back(monkeypatch):
         return body.label, (body.label != before).sum()
 
     fast, moved = labels()
-    monkeypatch.setattr(parting, "native", SimpleNamespace(compiled=lambda *_: _came_by_scipy))
+    monkeypatch.setattr(parting, "native", SimpleNamespace(compiled=lambda *_: _parted_by_scipy))
     assert np.array_equal(fast, labels()[0]) and moved > 1000
 
 

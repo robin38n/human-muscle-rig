@@ -227,6 +227,24 @@ def around(solid, radius, h):
     return found[:count].T
 
 
+def among(numbers, values):
+    table = np.zeros(1 << 16, bool)
+    table[np.asarray(values, np.int64)] = True
+    numbers = np.ascontiguousarray(numbers)
+    out = np.empty(numbers.shape, bool)
+    native.compiled("voxel", "among")(numbers, table, out)
+    return out
+
+
+def uphill(field, h, floor):
+    if min(field.shape) < 2:
+        raise ValueError(f"a field {field.shape} has no slope in every direction")
+    field = np.ascontiguousarray(field, np.float64)
+    out = np.empty((3, *field.shape))
+    native.compiled("voxel", "uphill")(field, field.shape, h, floor, out)
+    return out
+
+
 def labelled(solid):
     labels = np.zeros(solid.shape, np.int32)
     return labels, native.compiled("voxel", "labelled")(np.ascontiguousarray(solid), solid.shape, labels)

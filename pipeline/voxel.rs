@@ -232,6 +232,38 @@ pub extern "C" fn signed(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn among(numbers: Given<u16>, table: Given<bool>, mut out: Filled<bool>) {
+    let mut held = vec![false; usize::from(u16::MAX) + 1];
+    held.iter_mut().zip(table.iter()).for_each(|(held, of)| *held = *of);
+    let held: &[bool; 1 << 16] = held.first_chunk().expect("a place for every number");
+    out.iter_mut().zip(numbers.iter()).for_each(|(out, number)| *out = held[usize::from(*number)]);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uphill(field: Given<f64>, shape: &[usize; 3], h: f64, floor: f64, mut out: Filled<f64>) {
+    let [deep, wide, tall] = *shape;
+    let all = field.len();
+    let (first, rest) = out.split_at_mut(all);
+    let (second, third) = rest.split_at_mut(all);
+    let step = |at: usize, count: usize, stride: usize, cell: usize| {
+        let (low, high) = (at.saturating_sub(1), (at + 1).min(count - 1));
+        let apart = if high - low == 2 { 2.0 * h } else { h };
+        (field[cell + (high - at) * stride] - field[cell - (at - low) * stride]) / apart
+    };
+    let mut cell = 0;
+    for x in 0..deep {
+        for y in 0..wide {
+            for z in 0..tall {
+                let way = [step(x, deep, wide * tall, cell), step(y, wide, tall, cell), step(z, tall, 1, cell)];
+                let long = higher((way[0] * way[0] + way[1] * way[1] + way[2] * way[2]).sqrt(), floor);
+                (first[cell], second[cell], third[cell]) = (way[0] / long, way[1] / long, way[2] / long);
+                cell += 1;
+            }
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn nearest_in_planes(solid: Given<bool>, shape: &[usize; 3], from: usize, mut out: Filled<f64>) {
     let ([deep, wide, tall], scale) = (*shape, numbers(shape) as f64);
     let ahead = (1..tall + 1).map(|k| scale * (k * k) as f64).collect();

@@ -34,7 +34,7 @@ class Body:
         return ["", *self.index]
 
     def mask(self, *ids):
-        return np.isin(self.label, [self.index[i] for i in ids if i in self.index])
+        return voxel.among(self.label, [self.index[i] for i in ids if i in self.index])
 
     def claim(self, sid, region, over=()):
         allowed = (self.label == 0) | self.mask(*over) if over else self.label == 0
@@ -68,7 +68,7 @@ class Body:
 
     def bone(self, sid, *keys):
         numbers = [i for i, (s, k) in enumerate(self.parts, start=1) if s == sid and (not keys or k in keys)]
-        return np.isin(self.part, numbers)
+        return voxel.among(self.part, numbers)
 
     def coords(self, axis):
         shape = [1, 1, 1]

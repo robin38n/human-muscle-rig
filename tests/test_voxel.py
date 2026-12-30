@@ -181,6 +181,24 @@ def test_a_signed_distance_field_is_that_of_the_exact_distances(monkeypatch, rea
     _same([voxel.sdf(solid, H, 0.8, reach, depth)], [(ndimage.gaussian_filter(away, 0.8) * H).astype(np.float32)])
 
 
+def test_numbers_are_among_those_asked_for_as_numpy_says():
+    numbers = np.random.default_rng(9).integers(0, 1 << 16, (5, 6, 7)).astype(np.uint16)
+    numbers[0] = numbers[1] % 4
+    for values in ([], [0], [3, 1, 65535], numbers[2, 3]):
+        _same([voxel.among(numbers, values)], [np.isin(numbers, values)])
+    _same([voxel.among(numbers[:, ::2], [2])], [np.isin(numbers[:, ::2], [2])])
+
+
+@pytest.mark.parametrize("shape", [(2, 2, 2), (7, 9, 33), (40, 2, 3)])
+def test_the_way_up_a_field_is_its_gradient_at_length_one(shape):
+    field = np.random.default_rng(shape[0]).normal(size=shape)
+    field[:2, :2] = 1.5
+    way = np.stack(np.gradient(field, H))
+    _same([voxel.uphill(field, H, 1e-9)], [way / np.maximum(np.linalg.norm(way, axis=0), 1e-9)])
+    with pytest.raises(ValueError, match="no slope"):
+        voxel.uphill(field[:1], H, 1e-9)
+
+
 def test_a_field_cut_off_where_it_is_felt_no_more_has_the_same_surface():
     at = np.stack(np.meshgrid(*3 * [np.arange(-30, 31)], indexing="ij"))
     solid = (np.linalg.norm(at, axis=0) < 14) & (np.abs(at[0]) > 1)
