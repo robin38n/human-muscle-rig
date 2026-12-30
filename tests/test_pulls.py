@@ -126,6 +126,24 @@ def test_the_metadata_has_every_line_in_the_form_its_schema_asks_for(body):
         assert [len(p.get("winds", ())) for p in entry["path"]] == [len(p.winds) for p in path]
 
 
+DELTOID = ("deltoid_anterior", "deltoid_lateral", "deltoid_posterior")
+
+
+@pytest.mark.parametrize(
+    "muscle, others, least, most",
+    [
+        ("brachialis", ("biceps_brachii_long", "biceps_brachii_short"), 1.17, 1.76),
+        ("coracobrachialis", DELTOID, 0.096, 0.097),
+        ("triceps_long", ("triceps_lateral", "triceps_medial"), 0.41, 0.41),
+        ("triceps_long", DELTOID, 0.26, 0.26),
+    ],
+)
+def test_a_muscle_of_the_arm_is_as_strong_beside_others_as_its_section_is_large(muscle, others, least, most):
+    newtons = {name: sum(line.get("newtons", 0) for line in own) for name, own in LINES.items()}
+    share = newtons[muscle] / sum(newtons[name] for name in others)
+    assert least / 1.15 < share < most * 1.15
+
+
 def test_another_body_has_its_places_where_its_tissue_went_and_winds_round_what_is_as_much_smaller():
     if not (build_of("female") / "model.pkl").exists():
         pytest.skip("build the female model first")
