@@ -52,6 +52,22 @@ def sparse_solved(rows, columns, values, right):
     return out
 
 
+def normal_solved(rows, weight, diagonal, right):
+    right = np.ascontiguousarray(right, np.float64)
+    out = np.empty_like(right)
+    if not out.size:
+        return out
+    weight, diagonal = (np.ascontiguousarray(a, np.float64) for a in (weight, diagonal))
+    first, to = (np.ascontiguousarray(a, np.int64) for a in (rows.first, rows.to))
+    value = np.ascontiguousarray(rows.value, np.float64)
+    if (len(diagonal), len(weight)) != (len(right), rows.shape[0]) or rows.shape[1] != len(right):
+        raise ValueError(f"rows {rows.shape} do not go with {len(diagonal)} unknowns")
+    solve = native.compiled("envelope", "normal")
+    if not solve(first, to, value, weight, diagonal, right, right[0].size, out):
+        raise np.linalg.LinAlgError("the matrix is not positive definite")
+    return out
+
+
 def principal_ways(points):
     points = np.asarray(points, np.float64)
     ways = np.empty((3, 3))
