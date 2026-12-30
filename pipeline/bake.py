@@ -13,6 +13,7 @@ from . import (
     check_run,
     effort,
     examples,
+    kept,
     lite,
     metadata,
     model,
@@ -109,9 +110,31 @@ class Solved:
     placed: dict
 
 
-def run(path, out=None, blender=False, log=print):
-    solved, rigged, light = solve(path, out, log)
-    return check(solved, rigged, light, _out(path, out), blender, log)
+def run(path, out=None, blender=False, log=print, used=None):
+    folder, lines = _out(path, out), []
+    asked = [f"motion/{folder.name}", str(folder), *_files_of(Path(path).expanduser().resolve())]
+    if used and not blender and kept.stands(*asked, made=_files_of(folder)):
+        lines, results = kept.value(asked[0])
+        for line in (*lines, f"motion unchanged: its results above are those of {folder}/report.json"):
+            log(line)
+        return results
+
+    def told(line):
+        lines.append(line)
+        log(line)
+
+    solved, rigged, light = solve(path, out, told)
+    results = check(solved, rigged, light, folder, blender, told)
+    if used and not blender:
+        made = _files_of(folder)
+        kept.recorded(asked[0], used, made, *asked[1:], value=(lines, results), leave=made)
+    return results
+
+
+def _files_of(path):
+    if path.is_file():
+        return [path]
+    return sorted(p for p in path.rglob("*") if p.is_file() and p.suffix != ".png" and not p.name.startswith("."))
 
 
 def _out(path, out):

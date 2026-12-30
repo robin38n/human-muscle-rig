@@ -199,9 +199,12 @@ def _run(args):
         with trace.recording() as used:
             _all(args, used)
     elif args.stage == "motion":
-        from . import bake
+        from . import trace
 
-        bake.run(args.path, args.out, blender=args.blender)
+        with trace.recording() as used:
+            from . import bake
+
+            bake.run(args.path, args.out, blender=args.blender, used=used)
     elif args.stage == "carry":
         from . import carry
 

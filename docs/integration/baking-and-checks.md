@@ -13,7 +13,7 @@ uv run python -m pipeline motion my-poses.json --blender   # with renders
 
 reads the files on top of the examples as `rig/motion/` writes them, so a pose may start from an example by `base` and a clip may name one in its keys; a name in your files replaces the example's. It bakes your poses and clips on the built model and judges them: range of motion, deformation, structures stay apart, broad muscles lie close, limbs out of the trunk, anchors and props, the grip on a bar (the bar within 30° of the line of the hand it lies along, a held hand sliding at most 5 mm along it), the stance and the balance (below), see-through and the stretch of your poses and clips. A clip's frames are judged as poses are, by the same limits ([ADR 36](../adr/36-limits-follow-what-shows.md)).
 
-It prints PASS or FAIL for each and exits non-zero on a failure; a failure names its value, the limit, the pose or clip frame and the place (the structure, the anchor or the foot). The release files do not change; the results go to `build/motion/<name of the folder, or of the file without its extension>/` (`--out` names another folder):
+It prints PASS or FAIL for each and exits non-zero on a failure; a failure names its value, the limit, the pose or clip frame and the place (the structure, the anchor or the foot). Files that passed are not checked again while they and the model stay the same: the command prints the results it had. The release files do not change; the results go to `build/motion/<name of the folder, or of the file without its extension>/` (`--out` names another folder):
 
 | File | Content |
 |---|---|
