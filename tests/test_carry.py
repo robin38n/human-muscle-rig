@@ -1,7 +1,6 @@
 import copy
 import functools
 import json
-import os
 import pickle
 import subprocess
 import sys
@@ -10,7 +9,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pipeline import anchors, carry, limits, motionfile, placing, pose
+from pipeline import anchors, carry, kept, limits, motionfile, placing, pose
 from pipeline.paths import BODIES, RIG, ROOT, build_of, dist_of
 from tests.shapes import chain_skeleton
 
@@ -18,6 +17,20 @@ HERS = build_of("female")
 made = pytest.mark.skipif(
     not ((HERS / "motion.json").exists() and (HERS / "model.pkl").exists()), reason="build the female body first"
 )
+
+
+@functools.cache
+def built(body):
+    m, light = (pickle.loads((build_of(body) / f"{name}.pkl").read_bytes()) for name in ("model", "lite"))
+    return carry.Figure(m, light, None), pose.Body(m), anchors.load(m.skeleton)
+
+
+@pytest.fixture
+def to_her(monkeypatch, tmp_path):
+    monkeypatch.setattr(carry, "_figure", built)
+    monkeypatch.setattr(carry, "BODY", "female")
+    monkeypatch.setattr(kept, "where", lambda name, body=None: tmp_path / "kept" / f"{name}.json")
+
 
 FILE = {
     "poses": {
@@ -139,13 +152,7 @@ def test_the_poses_around_a_place_give_way_where_a_clip_goes_farther_past_a_rule
 
 
 @made
-def test_one_or_several_threads_carry_a_file_to_the_same_angles(monkeypatch):
-    def figure(body):
-        m, light = (pickle.loads((build_of(body) / f"{name}.pkl").read_bytes()) for name in ("model", "lite"))
-        return carry.Figure(m, light, None), pose.Body(m), anchors.load(m.skeleton)
-
-    monkeypatch.setattr(carry, "_figure", functools.cache(figure))
-    monkeypatch.setattr(carry, "BODY", "female")
+def test_one_or_several_threads_carry_a_file_to_the_same_angles(monkeypatch, to_her):
     his = motionfile.load(motionfile.examples(BODIES[0]))
     clips = {name: his["clips"][name] for name in ("side_bend", "chin_up")}
     names = {key[1] for spec in clips.values() for key in spec["keys"]}
@@ -238,7 +245,7 @@ def test_no_joint_of_hers_jumps_in_a_frame():
 
 
 @made
-def test_a_file_of_his_is_carried_to_her_by_the_command(tmp_path):
+def test_a_file_of_his_is_carried_to_her(tmp_path, to_her):
     his = {
         "anchors": {
             "knuckle": {"joint": "forearm", "at": [-0.03, -0.3, 0.0], "facing": [0, -1, 0], "region": ["forearm"]},
@@ -257,13 +264,9 @@ def test_a_file_of_his_is_carried_to_her_by_the_command(tmp_path):
         },
     }  # fmt: skip
     (tmp_path / "his.json").write_text(json.dumps(motionfile.public_form(his)))
-    env = {**os.environ, "PIPELINE_JOBS": "2"}
-    command = [sys.executable, "-m", "pipeline", "carry", str(tmp_path / "his.json"), "--body", "female"]
-    done = subprocess.run(
-        [*command, "--out", str(tmp_path / "hers.json")], cwd=ROOT, env=env, capture_output=True, text=True
-    )
-    assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
-    assert "on the female body" in done.stdout
+    said = []
+    carry.write(tmp_path / "his.json", tmp_path / "hers.json", said.append)
+    assert any("4 poses and 1 clips on the female body" in line for line in said), said
     hers = motionfile.load(tmp_path / "hers.json", strict=True)
     assert hers["body"] == "female" and set(hers["poses"]) == set(his["poses"]) and set(hers["clips"]) == {"up"}
     bar = hers["setups"]["low_bar"]["props"][0]
@@ -277,6 +280,18 @@ def test_a_file_of_his_is_carried_to_her_by_the_command(tmp_path):
     together = limits.Together(sk)
     past = together.excess_of(motion.local("bent_wrists")[0][None])[0]
     assert all(breach.by < 0.5 for breach in together.breaches(past) if breach.rule != limits.CONTACT)
+
+
+def test_the_command_writes_a_file_for_the_body_it_is_asked_for(tmp_path):
+    (tmp_path / "hers.json").write_text(json.dumps({"body": "female", "poses": {"a": {"lift": 0.1}}}))
+    command = [sys.executable, "-m", "pipeline", "carry", tmp_path / "hers.json", "--out", tmp_path / "again.json"]
+    his, done = (
+        subprocess.run([*command, "--body", body], cwd=ROOT, capture_output=True, text=True) for body in BODIES
+    )
+    assert his.returncode and "carry takes --body" in his.stderr
+    assert not done.returncode and "hers.json on the female body" in done.stdout, done.stdout + done.stderr
+    again = motionfile.load(tmp_path / "again.json", strict=True)
+    assert again["body"] == "female" and again["poses"] == {"a": {"lift": 0.1}}
 
 
 @made
