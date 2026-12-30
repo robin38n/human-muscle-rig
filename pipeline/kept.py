@@ -6,6 +6,7 @@ import os
 import pickle
 import subprocess
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 import numpy as np
@@ -21,7 +22,7 @@ with trace.recording() as used:
     from pipeline import kept
     kept._make(used, *sys.argv[1:])
 """
-_ran = {}
+_ran, _begun = {}, {}
 
 
 def key(*values):
@@ -249,25 +250,50 @@ def _settle(stamp, log):
             list(pool.map(settled, stale))
 
 
+def begin(name, work, first, body=BODY):
+    _begun[where(name, body)] = _process(body, work, first)
+
+
+def dismiss():
+    while _begun:
+        _begun.popitem()[1].communicate()
+
+
+def _process(body, *asked, **env):
+    env = os.environ | {"PIPELINE_BODY": body} | env
+    pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE}
+    return subprocess.Popen([sys.executable, "-c", _MAKE, *asked], cwd=ROOT, env=env, text=True, **pipes)
+
+
 def _anew(name, stamp, how, given, made, log):
-    asked = json.dumps({"given": given, "made": [str(p) for p in made], "how": how})
-    command = [sys.executable, "-c", _MAKE, str(stamp), asked]
-    env = os.environ | {"PIPELINE_BODY": how["body"]} | ({"MallocLargeCache": "0"} if how["tight"] else {})
-    with subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True) as run:
+    asked = {"stamp": str(stamp), "given": given, "made": [str(p) for p in made], "how": how}
+    tight = {"MallocLargeCache": "0"} if how["tight"] else {}
+    with _begun.pop(stamp, None) or _process(how["body"], how["work"], **tight) as run:
+        with suppress(BrokenPipeError), run.stdin as job:
+            job.write(json.dumps(asked))
         for line in run.stdout:
             log(line.rstrip())
     if run.returncode:
         raise SystemExit(f"{name} could not be made")
 
 
-def _make(used, stamp, asked):
+def _named(work):
+    module, function = work.rsplit(".", 1)
+    return getattr(importlib.import_module(f"{__package__}.{module}"), function)
+
+
+def _make(used, work, first=None):
+    make = _named(work)
+    if first:
+        _named(first)()
+    if not (asked := sys.stdin.read()):
+        return
     asked = json.loads(asked)
-    module, function = asked["how"]["work"].rsplit(".", 1)
-    wrote = getattr(importlib.import_module(f"{__package__}.{module}"), function)()
+    wrote = make()
     made = [Path(p) for p in (asked["made"] if wrote is None else wrote)]
     spent = cost.handed()
     record = used.record(leave=[*map(_relative, made), *asked["how"]["leave"]])
-    _store(Path(stamp), record, asked["given"], made, spent=spent, how=asked["how"])
+    _store(Path(asked["stamp"]), record, asked["given"], made, spent=spent, how=asked["how"])
 
 
 def recorded(name, used, made, *given, value=None, leave=(), body=BODY):

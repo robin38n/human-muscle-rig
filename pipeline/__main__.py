@@ -214,8 +214,11 @@ def _run(args):
 
 def _all(args, used):
     from . import geometry, kept, render, runtime, stages, timing, trace
+    from .paths import CARRIED
 
     timing.timed("geometry", geometry.run)
+    if args.blender and not CARRIED and not stages.models_stand():
+        kept.begin("render", "stages._render", "blender.begin")
     timing.timed("models", stages.models)
     fast_mode = args.no_runtime or args.no_record or bool(args.only)
     need_runtime = not args.no_runtime
@@ -224,6 +227,8 @@ def _all(args, used):
 
         need_runtime = verify.needs_runtime(args.only)
     redraw, stands = stages.why("render", args.blender), stages.build_stands()
+    if not redraw:
+        kept.dismiss()
     if stands:
         timing.timed("build", stages.build)
     recheck = stages.why("verify", args.blender) if stands else "the release files are written anew"

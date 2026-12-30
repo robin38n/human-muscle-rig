@@ -10,6 +10,7 @@ from .paths import CACHE
 
 THREADS = 2
 ON_CARD = {"METAL": 2, "OPTIX": 3}
+_begun = []
 
 
 def card():
@@ -39,24 +40,33 @@ def _ready(_):
     blender_ops.ready()
 
 
+def _here():
+    return parallel.jobs() == 1 and sys.platform != "win32"
+
+
+def begin():
+    if not _here():
+        jobs = parallel.jobs()
+        threads = min(THREADS, jobs)
+        pool = parallel.Pool(_on, (threads,), max_workers=min(jobs // threads, ON_CARD.get(card(), jobs)))
+        _begun.append((pool, pool.begin(_ready, None)))
+
+
 @contextmanager
 def drawing():
-    jobs = parallel.jobs()
-    if jobs == 1 and sys.platform != "win32":
+    if _here():
         yield _draw
         return
-    way = card()
-    threads = min(THREADS, jobs)
-    processes = min(jobs // threads, ON_CARD.get(way, jobs))
+    if not _begun:
+        begin()
     lock, holder = CACHE.resolve() / "card.lock", f"pid {os.getpid()}: drawing"
-    asking = threading.Lock()
-    with parallel.Pool(_on, (threads,), max_workers=processes) as pool, ExitStack() as held:
-        ready = pool.begin(_ready, None)
+    asking, (pool, ready) = threading.Lock(), _begun.pop()
+    with pool, ExitStack() as held:
 
         @cache
         def take_the_card():
             ready()
-            if way:
+            if card():
                 held.enter_context(parallel.one_run_at_a_time(lock, holder))
 
         def draw(picture):

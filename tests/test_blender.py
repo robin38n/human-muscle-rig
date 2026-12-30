@@ -3,7 +3,6 @@ import os
 import subprocess
 import sys
 from contextlib import contextmanager, nullcontext
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -39,16 +38,20 @@ def pools(monkeypatch):
         yield
         did.append("card given back")
 
-    def begin(fn, item):
-        did.append("begun")
-        return lambda: did.append("ready")
+    class Pool(nullcontext):
+        def __init__(self, setup, args, max_workers):
+            super().__init__(self)
+            did.append((max_workers, *args))
 
-    def pool(setup, args, max_workers):
-        did.append((max_workers, *args))
-        return nullcontext(SimpleNamespace(begin=begin, call=lambda fn, picture: did.append(picture)))
+        def begin(self, fn, item):
+            did.append("begun")
+            return lambda: did.append("ready")
+
+        def call(self, fn, picture):
+            did.append(picture)
 
     monkeypatch.setattr(blender.parallel, "one_run_at_a_time", turn)
-    monkeypatch.setattr(blender.parallel, "Pool", pool)
+    monkeypatch.setattr(blender.parallel, "Pool", Pool)
     return did
 
 
@@ -98,6 +101,12 @@ def test_blender_begins_at_once_and_takes_the_card_when_it_is_ready_and_a_pictur
         draw("one")
         draw("two")
     assert pools == [(2, 2), "begun", "ready", "card.lock", "one", "two", "card given back"]
+    pools.clear()
+    blender.begin()
+    assert pools == [(2, 2), "begun"]
+    with blender.drawing() as draw:
+        draw("one")
+    assert pools == [(2, 2), "begun", "ready", "card.lock", "one", "card given back"]
 
 
 def test_with_one_job_the_pictures_are_drawn_in_this_process(machine):

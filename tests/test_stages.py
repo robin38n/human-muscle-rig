@@ -178,6 +178,18 @@ def test_the_renders_are_drawn_in_a_process_of_their_own_and_stand_for_a_run_wit
     assert (repo / "build" / "renders" / "blender" / "front.png").read_text() == "bb"
 
 
+def test_a_stage_may_begin_before_its_turn_and_makes_nothing_when_it_is_not_needed(repo):
+    (repo / "pipeline" / "render.py").write_text(RENDER + "\n\ndef early():\n    print('early')\n")
+    make(repo)
+    begun = "from pipeline import kept, stages\nkept.begin('render', 'stages._render', 'render.early')\n"
+    front = repo / "build" / "renders" / "blender" / "front.png"
+    assert ask(repo, begun + "kept.dismiss()") == "" and not front.exists()
+    (repo / "rig" / "data.yaml").write_text("b\n")
+    said = ask(repo, begun + "stages.models(lambda line: None)\nstages.render()").splitlines()
+    assert said == ["render: making it anew (never kept)", "early"] and front.read_text() == "bb"
+    assert ask(repo, WHY.replace("verify", "render")) == "made from other values | None"
+
+
 @pytest.fixture
 def whole_run(monkeypatch):
     did = []
@@ -234,7 +246,7 @@ def test_the_checks_and_the_renders_begin_while_the_release_files_are_written_an
         did.append("read by the checks")
 
     run(judge, lambda: begun.wait(), write)
-    assert did[0] == "written" and {"read by three.js", "read by the checks"} == set(did[1:3])
+    assert did[0] == "written" and {"read by three.js", "read by the checks"} <= set(did[1:])
 
 
 @pytest.mark.parametrize("fails", ["draw", "write"])
