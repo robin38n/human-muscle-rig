@@ -83,6 +83,8 @@ For a visual check, look up `corners` in each pose of `judged.json` and `shown.j
 
 In `judged.json`, `stretch` locates the muscle tetrahedron with the greatest extension in any direction. The three principal stretches are the singular values of its deformation gradient, largest first. Their product is J. A fourfold extension with both transverse lengths halved keeps J at one. Cube and tetrahedron indices start at zero within the muscle and cube respectively. This diagnostic includes tissue in a closing joint. It has no pass limit.
 
+The `edge midpoints` entry compares two ways of moving each muscle edge's midpoint. The straight surface moves it by the mean displacement of the endpoints. The volume moves it with the tetrahedron that contains it at rest. The report gives the greatest distance between these predictions in metres, the muscle and the two local vertex indices. `mapped` counts midpoints in active tetrahedra out of `total` muscle edges. When none map, the maximum is null. A midpoint can map even where part of the edge leaves the volume. This sample can reveal a missed contact or a spurious one. It has no pass limit.
+
 ## Judged by
 
 Set on 2026-12-28, before anything was fitted, and not to be moved to pass. For each structure, pose, body and platform:
@@ -115,3 +117,5 @@ With the current skeleton and solver version 10, two shoulder targets start with
 These are distances from rib vertices inside the humerus to its surface. For each bone pair in `Region.clash`, transform both meshes with `Region.matrices`, select vertices with winding number above 0.5 and take the largest distance given by `anatomy.away`. There is no muscle solution at those targets. Both count as failures at step zero.
 
 At 120 degrees of elbow flexion with no supination, the male arm passes the volume checks but a tetrahedron in the long head of the triceps stretches 25.02 times along one principal direction. Its other two stretches are 1.197 and 0.035. In the female arm the inner volume of extensor carpi radialis brevis increases by 3.15%, over the 2% limit. Both results need further work before fitting.
+
+At 150 degrees with no supination, the male arm has 11,659 mapped midpoints on 11,784 edges. The largest discrepancy is 60.84 mm on edge 77–81 of pronator teres. On the medial head of the triceps, the straight edges 19–46 and 106–142 come within 0.012 mm. Splitting both rest edges at voxel and tetrahedron boundaries, moving each piece with its tetrahedron and taking the smallest distance over all pairs of pieces gives 3.836 mm. Both paths lie entirely in active tetrahedra. This difference concerns one pair of edges. Other parts of the surfaces may still touch.

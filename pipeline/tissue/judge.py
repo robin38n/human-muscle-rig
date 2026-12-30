@@ -224,6 +224,8 @@ def describe(name, place, r, fails):
             f"crossings {r['crossings']}", f"slip {r['slip'] * 1e3:.3f} mm"]  # fmt: skip
     if stretch := r.get("stretch"):
         said.append(f"peak stretch {stretch['principal stretches'][0]:.2f} {stretch['muscle']}")
+    if (mid := r.get("edge midpoints")) and mid["maximum"] is not None:
+        said.append(f"midpoint off {mid['maximum'] * 1e3:.2f} mm {mid['muscle']} ({mid['mapped']}/{mid['total']})")
     said.append(f"in joints {r['at joints']} crossings")
     said += [f"and {r['slid of']} {r['slid in joints'] * 1e3:.2f} mm off"] * bool(r["slid of"])
     said.append(_failure(r, fails) if fails else "passes")
@@ -248,9 +250,14 @@ def table(name, log=print, checked=None, expected=None, activation=False):
         f"{len(ways) - len(lost)} of {len(ways)} muscles{', not in ' * bool(lost)}{', '.join(lost)}")  # fmt: skip
     targets = found if expected is None else dict.fromkeys(expected)
     places = [p for p in found.values() if p.source and p.id in targets]
+    midpoints = None
     for place in sorted(places, key=lambda p: (str(p.load), p.angles)):
-        rows.append(review(own, place, checked))
-        r, fails = rows[-1], passes(rows[-1])
+        r = review(own, place, checked)
+        if r.get("corners"):
+            midpoints = midpoints or measure.edge_midpoints(own)
+            r = {**r, "edge midpoints": midpoints(place.x)}
+        rows.append(r)
+        fails = passes(r)
         log("  " + describe(name, place, r, fails))
     missing = [{"angles": angles, "load": load} for angles, load in targets if (angles, load) not in found]
     for row in missing:

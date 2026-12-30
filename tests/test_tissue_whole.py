@@ -6,7 +6,7 @@ import pytest
 
 from pipeline import pose, rig
 from pipeline.forms import spec_of
-from pipeline.tissue import anatomy, fit, judge, region, rest, solve
+from pipeline.tissue import anatomy, cells, fit, judge, measure, region, rest, solve
 
 from .test_tissue_equilibrium import box
 
@@ -45,6 +45,32 @@ def elbow(half, monkeypatch):
     monkeypatch.setattr(rest, "load", lambda half_=None, log=print: (half, half))
 
 
+def test_straight_edges_follow_affine_motion_but_can_miss_the_tissue_between_vertices(elbow):
+    own = solve.build("elbow", log=lambda *_: None)
+    s, box = own.system, own.cages["brachialis"]
+    compare = measure.edge_midpoints(own)
+    assert compare(s.X)["maximum"] == 0
+    affine = s.X @ np.array([[0, -2, 0], [1, 0, 0], [0.5, 0, 0.5]]) + [1, 2, 3]
+    assert compare(affine)["maximum"] < 1e-12
+
+    x = s.X.copy()
+    x[:, 2] += s.X[:, 1] ** 2
+    edge = s.on.edges[s.on.edges[:, 0] < s.start[1]]
+    c, t, w = box.find(s.rest[edge].mean(1))
+    ok = c >= 0
+    pts = (s.carry @ x)[edge[ok]].mean(1)
+    nodes = box.corners[c[ok, None], cells.KUHN[t[ok]]]
+    inside = np.einsum("ni,nij->nj", w[ok], x[s.of_soft[0][nodes]])
+    distances = np.linalg.norm(inside - pts, axis=1)
+    report = compare(x)
+    assert report["total"] == len(edge) and report["mapped"] == ok.sum()
+    assert report["maximum"] == pytest.approx(distances.max()) and report["maximum"] > 0
+    hit = (edge[ok] == report["edge"]).all(1)
+    assert hit.sum() == 1 and distances[hit][0] == pytest.approx(distances.max())
+    box.member = np.full_like(box.member, -1)
+    assert measure.edge_midpoints(own)(x) == {"total": len(edge), "mapped": 0, "maximum": None}
+
+
 def test_a_region_is_worked_out_kept_taken_again_and_judged(elbow, half, tmp_path, monkeypatch):
     said = []
     own, found = solve.run(["elbow"], workers=2, folder=tmp_path, log=said.append)["elbow"]
@@ -76,6 +102,8 @@ def test_a_region_is_worked_out_kept_taken_again_and_judged(elbow, half, tmp_pat
     monkeypatch.setattr(solve, "kept_places", lambda name, folder=None: (own, found))
     monkeypatch.setattr(judge, "BUILD", tmp_path)
     (tmp_path / "tissue" / "elbow").mkdir(parents=True)
+    rows, _ = judge.table("elbow", said.append)
+    assert len(rows) == 3 and all(row["edge midpoints"]["muscle"] == "brachialis" for row in rows)
     rows = {row["angles"]: row for row in judge.shown("elbow", m, said.append) if row["model"] == "now"}
     assert rows[(0.0,)]["crossings"] == 0 and rows[(0.0,)]["volume"] == 0 and rows[(0.0,)]["ends off"] < 1e-9
     assert rows[(40.0,)]["volume"] < -0.005 and rows[(40.0,)]["volume of"] == "brachialis"

@@ -1,7 +1,8 @@
 import numpy as np
+from scipy import sparse
 
 from .. import parallel
-from . import touch
+from . import cells, touch
 
 PLANE = 1e-9
 
@@ -9,6 +10,37 @@ PLANE = 1e-9
 def volumes(on, P, count):
     A, B, C = (P[on.faces[:, k]] for k in range(3))
     return np.bincount(on.body[on.faces[:, 0]], np.einsum("ij,ij->i", A, np.cross(B, C)) / 6, count)
+
+
+def edge_midpoints(own):
+    s = own.system
+    bounds = np.searchsorted(s.on.edges[:, 0], s.start[: len(own.names) + 1])
+    edges, nodes, weights = [], [], []
+    for k, name in enumerate(own.names):
+        box = own.cages[name]
+        pair = s.on.edges[bounds[k] : bounds[k + 1]]
+        cube, tet, share = box.find(s.rest[pair].mean(axis=1))
+        use = cube >= 0
+        edges.append(pair[use])
+        nodes.append(s.of_soft[k][box.corners[cube[use, None], cells.KUHN[tet[use]]]])
+        weights.append(share[use])
+    edge = np.concatenate(edges)
+    rows = np.repeat(np.arange(len(edge)), 4)
+    material = sparse.csr_matrix(
+        (np.concatenate(weights).ravel(), (rows, np.concatenate(nodes).ravel())), shape=(len(edge), len(s.X))
+    )
+    difference = material - 0.5 * (s.carry[edge[:, 0]] + s.carry[edge[:, 1]])
+
+    def measure(x):
+        result = {"total": int(bounds[-1]), "mapped": len(edge), "maximum": None}
+        if len(edge):
+            distance = np.linalg.norm(difference @ (x - s.X), axis=1)
+            i = distance.argmax()
+            k = s.on.body[edge[i, 0]]
+            result.update(maximum=float(distance[i]), muscle=own.names[k], edge=(edge[i] - s.start[k]).tolist())
+        return result
+
+    return measure
 
 
 def corners(edges, start, names, rest, P):
