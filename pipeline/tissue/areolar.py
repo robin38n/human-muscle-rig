@@ -120,6 +120,24 @@ def nearest(P, faces, its, X, limit):
     return d, face
 
 
+def _at_seam(on, P, points, out, distance, face, cosine):
+    row, col = np.nonzero(distance < on.reach[points])
+    triangles = on.faces[face[row, col]]
+    shared = (on.tied[triangles] == on.body[points[col], None, None]).any(axis=(1, 2))
+    if not shared.any():
+        return
+    row, col, triangles = row[shared], col[shared], triangles[shared]
+    reach = np.minimum(on.reach[points[col]], on.reach[triangles].min(axis=1))
+    a, b, c = np.moveaxis(P[triangles], 1, 0)
+    normal = np.cross(b - a, c - a)
+    length = np.linalg.norm(normal, axis=1)
+    valid = (reach > distance[row, col]) & (length > 0)
+    row, col = row[valid], col[valid]
+    opposed = -np.einsum("ni,ni->n", normal[valid], out[col]) / length[valid]
+    blend = distance[row, col] / reach[valid]
+    cosine[row, col] = opposed + blend * (cosine[row, col] - opposed)
+
+
 def _shares(d, cosine):
     order = d.argsort(axis=0, kind="stable")
     at = order, np.arange(d.shape[1])
@@ -341,6 +359,7 @@ class Areolar:
             q = meshops.on_triangles(x, P[faces[extra]]) - x
             co = (q * out[where[i]]).sum(1) / np.maximum(np.linalg.norm(q, axis=1), 1e-12)
             cosine[row, where] = cosine[row, where] * keep + np.bincount(i, share * co, minlength=len(where))
+        _at_seam(self.on, P, self.points, out, far, face, cosine)
         at, weight = _shares(far, cosine)
         row, which = np.nonzero(weight > 0)
         return np.ascontiguousarray(which), face[at[0][row, which], which], PULL * area[which] * weight[row, which]

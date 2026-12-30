@@ -9,6 +9,17 @@ from pipeline.tissue import cage, cells, equilibrium, expel, law, measure, touch
 MU = 1000.0
 
 
+def test_a_step_only_returns_if_it_would_undo_most_of_the_previous_one():
+    step = np.array([[0.0, 1.0, 0.0]])
+    assert equilibrium._returning(step, -step)
+    assert equilibrium._returning(step, -0.75 * step)
+    assert not equilibrium._returning(step, -0.5 * step)
+    assert not equilibrium._returning(step, -2.0 * step)
+    assert not equilibrium._returning(step, step)
+    assert not equilibrium._returning(step, np.roll(step, 1))
+    assert not equilibrium._returning(step, np.zeros_like(step))
+
+
 @pytest.mark.parametrize("count", [0, 1, 7, equilibrium.MET, equilibrium.MET + 10, 1024])
 def test_the_same_elements_are_chosen_in_the_same_order_even_at_equal_cost(count):
     rng = np.random.default_rng(12)

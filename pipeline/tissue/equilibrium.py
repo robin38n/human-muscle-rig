@@ -55,6 +55,11 @@ DRAWN, HARDER, HARDEST, LAST, STUCK = 14, 2.0, 128.0, 3, 3
 BRIEF, LESS = 6, 0.35
 
 
+def _returning(step, asked):
+    over = np.vdot(step, asked)
+    return over < 0 and -2 * over > max(np.vdot(step, step), np.vdot(asked, asked))
+
+
 def masks(shut, T):
     tight = shut(T, "tight")
     return shut(T), shut(T, "parted"), tight
@@ -738,6 +743,7 @@ class System:
     def _come(self, x, T, at, most, force, move, load=None, joint=None):
         begin, P = time.perf_counter(), self.points(x, T)
         last, idle, share, fresh = np.inf, 0, 1.0, False
+        previous = None
         for n in range(most):
             if n and joint is not None:
                 self.out = joint.at(P)
@@ -766,6 +772,17 @@ class System:
                 x, P = down
                 continue
             fresh = False
+            reverse = previous is not None and _returning(x - previous, asked)
+            previous = x if move is not None and self.areolar is not None else None
+            if reverse:
+                d = 0.5 * asked
+                D = self.carry @ d
+                if np.abs(d).max() < STRIDE and self.allowed(x, d, P, D) == 1:
+                    ahead = self.state(x + d, P + D, stiffness=False)
+                    if ahead.energy <= state.energy + 1e-4 * np.vdot(state.gradient, d):
+                        x, P = x + d, P + D
+                        del state, ahead
+                        continue
             found, whole = self._stepped(x, P, state, residual, asked)
             if found is None:
                 why = "contact leaves no way" if whole < 1e-8 else "the energy no longer falls"

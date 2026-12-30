@@ -8,6 +8,28 @@ from .test_tissue_equilibrium import MU, box, moved, soft
 GAP = 0.001
 
 
+def test_passing_a_shared_face_keeps_the_body_behind_it_hidden_at_contact():
+    from types import SimpleNamespace
+
+    P = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0]], dtype=float)
+    tied = np.full((len(P), 2), -1)
+    tied[1, 1] = 0
+    on = SimpleNamespace(body=np.array([1, 1, 1, 0]), faces=np.array([[0, 1, 2]]), reach=np.full(4, GAP), tied=tied)
+    at = np.array([3, 3, 3, 3])
+    normal = np.tile([0, 0, -1.0], (len(at), 1))
+    distance = np.array([[0, 0.01, 0.01, 1.0], [2, 2, 2, 2]]) * GAP
+    cosine = np.array([[0, -1, 1, -1], [1, 1, 1, 1]], dtype=float)
+    face = np.zeros_like(cosine, dtype=int)
+    before = cosine.copy()
+    areolar._at_seam(on, P, at, normal, distance, face, cosine)
+    np.testing.assert_allclose(cosine[0], [1, 0.98, 1, -1])
+    assert np.array_equal(areolar._shares(distance, cosine)[1][1], [0, 0, 0, 1])
+    tied[1, 1] = 2
+    cosine = before.copy()
+    areolar._at_seam(on, P, at, normal, distance, face, cosine)
+    assert np.array_equal(cosine, before)
+
+
 @pytest.fixture
 def pair():
     V, F = box([0.001, 0.001, GAP], [0.079, 0.021, 0.009], (12, 3, 1))
@@ -420,6 +442,7 @@ def test_a_hidden_surface_keeps_its_own_gap_when_the_neighbour_in_front_moves_aw
         body=np.repeat(np.arange(3), 3),
         faces=np.arange(9, dtype=np.int64).reshape(-1, 3),
         tied=np.full((9, 1), -1),
+        reach=np.full(9, GAP / 2),
         all_bare=lambda: None,
     )
     tissue = areolar.Areolar(on, V, 1, [1, 2], np.arange(9) == 0)
