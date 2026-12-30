@@ -146,9 +146,36 @@ def test_a_sheet_feels_what_is_beneath_it_all_over_its_faces():
         assert np.allclose((sheet.places @ V)[len(V) :: len(F)], inside) and len(sheet.facing) == len(sheet.shares)
 
 
+def _uneven(sheet, w):
+    apart = w - sheet.like @ w
+    return (sheet.weigh * apart**2).sum() / sheet.weigh.sum()
+
+
+def test_an_even_ramp_costs_an_even_sheet_nothing_but_a_tear_does():
+    (V, F, share), n = muscle(), 21 * 7
+    even, mean = laid.Sheet([(V, F)], even=0.018), laid.Sheet([(V, F)])
+    across = V[:, 1] / np.ptp(V[:, 1])
+    notched, torn = across.copy(), (share > 0.5).astype(float)
+    notched[[70, 70 + n]] += 0.2
+    for ramp in (share, across):
+        assert _uneven(even, ramp) < 2e-5 and _uneven(even, ramp) < 0.06 * _uneven(mean, ramp)
+    assert _uneven(even, notched) > 15 * _uneven(even, across)
+    assert _uneven(even, torn) > 1000 * _uneven(even, share)
+
+
+def test_a_point_among_tiny_faces_is_held_as_even_as_the_ones_around_it():
+    V, F, _ = muscle()
+    for near in (65, 71, 73, 79):
+        V[near] = V[72] + 0.02 * (V[near] - V[72])
+    even = laid.Sheet([(V, F)], even=0.018)
+    usual = np.median(even.area)
+    assert even.area[72] < 0.2 * usual and even.weigh[72] > 0.5 * usual
+    assert (even.weigh >= even.area).all()
+
+
 @pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
-@pytest.mark.parametrize("poses, joints, both", [(5, 5, False), (10, 9, True)])
-def test_the_search_in_rust_finds_the_weights_of_numpy_whatever_the_cores(monkeypatch, poses, joints, both):
+@pytest.mark.parametrize("poses, joints, both, even", [(5, 5, False, None), (10, 9, True, None), (10, 9, True, 0.018)])
+def test_the_search_in_rust_finds_the_weights_of_numpy_whatever_the_cores(monkeypatch, poses, joints, both, even):
     monkeypatch.setattr(laid, "STEPS", (12, (4, 3), 6))
     monkeypatch.setattr(laid, "WORTH_A_THREAD", 1)
     (V, F, _), (P, faces), rng = muscle(), trunk(), np.random.default_rng(0)
@@ -169,7 +196,7 @@ def test_the_search_in_rust_finds_the_weights_of_numpy_whatever_the_cores(monkey
     def found():
         beneath, over = (laid.Beneath([(P * out, faces, bound)], M, lo, hi, 0.008, both) for out in (1, 1.12))
         beside = {"over": over} if both else {}
-        sheet = laid.Sheet([(V, F)], laid.SPREAD if both else laid.MIDDLE)
+        sheet = laid.Sheet([(V, F)], laid.SPREAD if both else laid.MIDDLE, even)
         fit = laid.Fit(sheet, beneath, M, W, np.arange(joints), held, **more, **beside)
         return fit.fitted(W), beneath.fields, over.fields, laid.posed(P, bound, M[1])
 

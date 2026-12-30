@@ -22,6 +22,7 @@ BESIDE = 0.010
 LIES = 0.004
 ACROSS = 0.03
 FACING = -0.2
+FLAT, AT_LEAST, AS_FAR, AS_BROAD = 0.01, 14, 2.2, 0.012
 MOVES = 0.85
 STEPS = (300, (6, 4), 150)
 ROUNDS = 5
@@ -140,8 +141,32 @@ def _times(much, ways):
     return ways * np.repeat(much, 3, axis=1).reshape(ways.shape)
 
 
+def _from_around(V, area, reach):
+    tree, rows, columns, shares = cKDTree(V), [], [], []
+    reaches = np.maximum(reach, tree.query(V, k=min(AT_LEAST, len(V) - 1) + 1)[0][:, -1] / 2)
+    for k, near in enumerate(tree.query_ball_point(V, AS_FAR * reaches, return_sorted=True)):
+        near = np.setdiff1d(near, k)
+        way = (V[near] - V[k]) / reaches[k]
+        much = (area[near] + 1e-7) * np.exp(-(way**2).sum(axis=1) / 2)
+        plane = np.c_[np.ones(len(near)), way]
+        pulled = plane.T * (much / much.sum())
+        rows.append(np.full(len(near), k))
+        columns.append(near)
+        shares.append(np.linalg.solve(pulled @ plane + np.diag([0, FLAT, FLAT, FLAT]), pulled)[0])
+    held = np.concatenate(shares), (np.concatenate(rows), np.concatenate(columns))
+    return sparse.csr_matrix(held, shape=(len(V), len(V)))
+
+
+def _broadly(V, area):
+    tree = cKDTree(V)
+    near = tree.sparse_distance_matrix(tree, 2.5 * AS_BROAD, output_type="coo_matrix")
+    much = np.exp(-(near.data**2) / (2 * AS_BROAD**2))
+    around = np.bincount(near.row, much * area[near.col], len(V)) / np.bincount(near.row, much, len(V))
+    return np.maximum(area, around)
+
+
 class Sheet:
-    def __init__(self, parts, touches=MIDDLE):
+    def __init__(self, parts, touches=MIDDLE, even=None):
         self.V, self.F = V, F = meshops.merge(parts)
         n = len(V)
         self.normals = meshops.vertex_normals(V, F)
@@ -193,7 +218,10 @@ class Sheet:
         i, j = np.concatenate([edges, beside]).T
         graph = sparse.coo_matrix((np.ones(2 * len(i)), (np.r_[i, j], np.r_[j, i])), shape=(n, n)).tocsr()
         self.mean = sparse.diags(1 / np.maximum(np.asarray(graph.sum(axis=1)).ravel(), 1)) @ graph
-        self.back = {name: getattr(self, name).T.tocsr() for name in ("step", "places", "across", "mean")}
+        self.like, self.weigh = self.mean, self.area
+        if even:
+            self.like, self.weigh = _from_around(V, self.area, even), _broadly(V, self.area)
+        self.back = {name: getattr(self, name).T.tocsr() for name in ("step", "places", "across", "like")}
 
     def thickness(self, x):
         a, b, c = (x[self.F[:, k]] for k in range(3))
@@ -296,9 +324,9 @@ class Fit:
     def slope(self, w, each=map):
         sheet, x = self.sheet, self.at(w)
         slope = np.concatenate(list(each(lambda part: self._pulled(x[:, part], part), self.parts)), axis=1)
-        apart = w - sheet.mean @ w
-        pulled = self.fair / OUT**2 * sheet.area[:, None] * np.einsum("nkl,nl->nk", self.alike, apart)
-        slope = self.turned(slope) / self.poses + 2 * (pulled - sheet.back["mean"] @ pulled)
+        apart = w - sheet.like @ w
+        pulled = self.fair / OUT**2 * sheet.weigh[:, None] * np.einsum("nkl,nl->nk", self.alike, apart)
+        slope = self.turned(slope) / self.poses + 2 * (pulled - sheet.back["like"] @ pulled)
         if self.stay:
             away = np.einsum("nkl,nl->nk", self.alike, w - self.given)
             slope += 2 * self.stay / OUT**2 * sheet.area[:, None] * away
@@ -354,7 +382,7 @@ class InRust:
         whole = np.ascontiguousarray
         moves = np.flatnonzero(fit.moves)
         springs, walls = (fit.moves[ends].any(axis=1) for ends in (sheet.pairs, sheet.through))
-        fan, back = sheet.fan[walls], sheet.back["mean"]
+        fan, back = sheet.fan[walls], sheet.back["like"]
         crossed, crossing = np.unique(fan.indices, return_inverse=True)
         presses = self._presses(fit, blocks)
         own, theirs, length = fit.beside or (np.zeros(0, int), np.zeros((0, fit.poses, 3)), np.zeros(0))
@@ -376,11 +404,11 @@ class InRust:
             presses=presses,
             ties=_rows(TIE, own, length, 2 * (fit.pull / OUT**2) * sheet.area[own]),
             theirs=_as_rows(WAY, theirs[:, pose].reshape(-1, blocks, POSES, 3).transpose(1, 0, 3, 2)),
-            beside_first=whole(sheet.mean.indptr, np.int64),
-            beside=_rows(PART, sheet.mean.indices, sheet.mean.data),
+            beside_first=whole(sheet.like.indptr, np.int64),
+            beside=_rows(PART, sheet.like.indices, sheet.like.data),
             back_first=whole(back.indptr, np.int64), back=_rows(PART, back.indices, back.data),
             alike=whole(fit.alike.transpose(0, 2, 1)), given=whole(fit.given),
-            fair=fit.fair / OUT**2 * sheet.area, stay=2 * fit.stay / OUT**2 * sheet.area,
+            fair=fit.fair / OUT**2 * sheet.weigh, stay=2 * fit.stay / OUT**2 * sheet.area,
         )  # fmt: skip
 
     def _presses(self, fit, blocks):
@@ -506,7 +534,7 @@ def carried_to(V, goes, matrices, joints, much):
 
 
 def riding(skeleton, spec, parts, W, under, over, matrices, lifts, lifted):
-    rides, sheet = spec["rides"], Sheet(parts, SPREAD)
+    rides, sheet = spec["rides"], Sheet(parts, SPREAD, spec.get("even"))
     V, index = sheet.V, lambda names: [skeleton.index(skeleton.joints(name)[0]) for name in names]
     (bone,), girdle = index([rides["bone"]]), index(rides["joints"])
     below, inwards = below_upper_edge(V), V[:, 0] - skeleton.positions[bone][0]
@@ -545,7 +573,7 @@ def riding(skeleton, spec, parts, W, under, over, matrices, lifts, lifted):
 
 
 def weights(skeleton, spec, parts, W, under, bones, matrices, beside=(), over=(), follows=()):
-    sheet = Sheet(parts)
+    sheet = Sheet(parts, even=spec.get("even"))
     index = lambda names: [skeleton.index(skeleton.joints(name)[0]) for name in names]  # noqa: E731
     joints = index(spec["joints"])
     if "stay" not in spec:
