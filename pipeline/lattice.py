@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import bp3d, older, voxel
+from . import bp3d, native, older, voxel
 from .paths import BUILD, CARRIED
 
 H = 0.00125
@@ -84,14 +84,15 @@ def blocks(a, f):
 
 
 def filled(a, f):
-    parts = blocks(a, f)[0]
-    return sum(parts[:, i, :, j, :, k].astype(np.uint8) for i, j, k in np.ndindex(f, f, f))
+    out = np.empty([-(-n // f) for n in a.shape], np.uint8)
+    native.compiled("blocks", "filled")(np.ascontiguousarray(a), a.shape, f, out)
+    return out
 
 
 def whole(a, shape, f):
-    pad = (-shape[0]) % f
-    a = np.repeat(np.repeat(np.repeat(a, f, 0), f, 1), f, 2)
-    return a[pad : pad + shape[0], : shape[1], : shape[2]]
+    out = np.empty(shape, bool)
+    native.compiled("blocks", "whole")(np.ascontiguousarray(a), shape, f, out)
+    return out
 
 
 def bounds(mask):

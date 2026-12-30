@@ -5,30 +5,17 @@ import numpy as np
 from scipy import sparse
 from scipy.spatial import cKDTree
 
-from . import conjugate, kept, lattice, meshops, parallel, rig, voxel
+from . import conjugate, kept, lattice, meshops, native, parallel, rig, voxel
 from .paths import BODY, BUILD, build_of
 
 FACTOR = 3
+BONE = 4
 MAX_INFLUENCES = 4
 
 
-def block_mean(a):
-    if a.dtype == bool:
-        return lattice.filled(a, FACTOR) / np.float32(FACTOR**3)
-    return lattice.blocks(a, FACTOR)[0].mean(axis=(1, 3, 5))
-
-
-def _added_in_order(rows):
-    return rows.cumsum(axis=1)[:, -1]
-
-
-def _of_bones(part, table, fraction):
-    at = np.nonzero(fraction)
-    own = lattice.blocks(part, FACTOR)[0].transpose(0, 2, 4, 1, 3, 5)[at]
-    out = np.zeros((*fraction.shape, table.shape[1]), np.float32)
-    for k, given in enumerate(table.T):
-        rows = given[own].sum(axis=-1).reshape(len(own), -1)
-        out[(*at, k)] = _added_in_order(rows) / FACTOR**3 / fraction[at]
+def _of_bones(part, table, held):
+    out = np.zeros((*held.shape, table.shape[1]), np.float32)
+    native.compiled("blocks", "mean_of_bones")(part, part.shape, FACTOR, table, held, out)
     return out
 
 
@@ -60,51 +47,26 @@ def _one_piece(skeleton, shape, origin, spacing):
     return out
 
 
-def _assemble(domain, index, dirichlet, limb=None, one_piece=None):
-    n = int(index.max()) + 1
-    rows, cols = [], []
-    diag = np.zeros(n)
-    rhs = np.zeros((n, dirichlet.shape[-1]))
-    for axis in range(3):
-        a = [slice(None)] * 3
-        b = [slice(None)] * 3
-        a[axis], b[axis] = slice(0, -1), slice(1, None)
-        a, b = tuple(a), tuple(b)
-        both = domain[a] & domain[b]
-        for near, far in ((a, b), (b, a)):
-            i = index[near][both]
-            j = index[far][both]
-            joined = i >= 0
-            if limb is not None:
-                same = limb[near][both] == limb[far][both]
-                if one_piece is not None:
-                    same |= one_piece[near][both] & one_piece[far][both]
-                joined &= same | (j < 0)
-            diag += np.bincount(i[joined], minlength=n)
-            link = joined & (j >= 0)
-            rows.append(i[link])
-            cols.append(j[link])
-            fixed = joined & (j < 0)
-            rhs[i[fixed]] += dirichlet[far][both][fixed]
-    return np.concatenate(rows), np.concatenate(cols), diag, rhs
+def _numbered(domain, free):
+    number = np.full(domain.shape, conjugate.OUTSIDE, np.int64)
+    number[domain] = conjugate.FIXED
+    number[free] = np.arange(free.sum())
+    return number
 
 
-def _solved(rows, cols, diagonal, right, wall, tasks):
-    n = len(diagonal)
-    own = np.arange(n)
-    entries = np.concatenate([-np.ones(len(rows)), diagonal])
-    matrix = sparse.csr_matrix((entries, (np.concatenate([rows, own]), np.concatenate([cols, own]))), shape=(n, n))
-    return conjugate.System(matrix, wall).solve(right, tasks, rtol=1e-5)
+def _solved(domain, free, fixed, wall, tasks, limb, joined):
+    system, right = conjugate.System.of_cells(_numbered(domain, free), limb, joined, fixed, wall[free])
+    return system.solve(right, tasks, rtol=1e-5)
 
 
-def _cell_limbs(skeleton, joints, domain, free, index, dirichlet, label, structures):
+def _cell_limbs(skeleton, joints, domain, free, dirichlet, label, structures):
     limb_of_joint = _limbs(skeleton)[joints]
     count = int(limb_of_joint.max()) + 1
     share = np.zeros(domain.shape + (count,), np.float32)
     for k in range(1, count):
         share[..., k] = dirichlet[..., limb_of_joint == k].sum(-1)
-    tasks = [(k, 0) for k in range(count - 1)]
-    share[free, 1:] = _solved(*_assemble(domain, index, share[..., 1:]), np.zeros(free.sum()), tasks).T
+    given, tasks, alike = share[..., 1:].copy(), [(k, 0) for k in range(count - 1)], np.zeros(domain.shape)
+    share[free, 1:] = _solved(domain, free, given, alike, tasks, alike.astype(np.int64), alike > 0).T
     share[..., 0] = 1 - share[..., 1:].sum(-1)
     owner = np.zeros((structures + 1, count))
     np.add.at(owner, label[domain], share[domain])
@@ -206,16 +168,13 @@ def _coarse(skeleton, bone_weights, body):
     table = np.zeros((len(parts) + 1, len(skeleton.names)), np.float32)
     for i, key in enumerate(parts, start=1):
         table[i] = bone_weights[key]
-    bone_fraction = block_mean(part > 0)
-    is_bone = bone_fraction >= 4 / 27
-    domain = (block_mean(body.inside) > 0.5) | is_bone
-    joints = [j for j in range(len(skeleton.names)) if table[:, j].any()]
-    dirichlet = _of_bones(part, table[:, joints], bone_fraction)
-    free = domain & ~is_bone
-    index = np.full(domain.shape, -1, np.int64)
-    index[free] = np.arange(free.sum())
+    of_bone = lattice.filled(part > 0, f)
+    is_bone = of_bone >= BONE
+    domain = (2 * lattice.filled(body.inside, f) > f**3) | is_bone
+    joints = np.flatnonzero(table.any(axis=0))
+    dirichlet = _of_bones(part, np.ascontiguousarray(table[:, joints]), of_bone)
     owner = labels[:, f // 2, :, f // 2, :, f // 2].copy()
-    limbs = _cell_limbs(skeleton, joints, domain, free, index, dirichlet, owner, len(body.index))
+    limbs = _cell_limbs(skeleton, joints, domain, domain & ~is_bone, dirichlet, owner, len(body.index))
     return pads, domain, is_bone, owner, joints, dirichlet, *limbs
 
 
@@ -227,20 +186,17 @@ def solve_field(skeleton, bone_weights, log=print):
     f, shape, free = FACTOR, domain.shape, domain & ~is_bone
     for sid, metres in skeleton.config["binding"].get("reach", {}).items():
         own = np.isin(part, [i for i, key in enumerate(parts, start=1) if key[0] == sid])
-        bone = block_mean(own) >= 4 / 27
+        bone = lattice.filled(own, f) >= BONE
         distance, others = voxel.distance(bone), voxel.distance(is_bone & ~bone)
         grown = free & (limb == 0) & (distance * grid.h * f <= metres) & (distance < others)
         dirichlet[grown] = dirichlet.reshape(-1, dirichlet.shape[-1])[voxel.nearest(bone)[grown]]
         free &= ~grown
-    n = int(free.sum())
-    index = np.full(shape, -1, np.int64)
-    index[free] = np.arange(n)
     origin = (np.array(grid.lo) - [p[0] for p in pads]) * grid.h
     one_piece = _one_piece(skeleton, shape, origin, grid.h * f)
     wall = np.zeros(shape)
     wall[-1] = 2.0 * (limb[-1] == 0)
     tasks = [(k, odd) for k, j in enumerate(joints) for odd in ((0,) if int(skeleton.mirror[j]) == j else (0, 1))]
-    solved = iter(_solved(*_assemble(domain, index, dirichlet, limb, one_piece), wall[free], tasks))
+    solved = iter(_solved(domain, free, dirichlet, wall, tasks, limb, one_piece))
     given = np.flatnonzero(free | dirichlet.any(axis=-1))
     unknown, fixed = free.reshape(-1)[given], dirichlet.reshape(-1, len(joints))[given]
     del dirichlet
@@ -256,7 +212,7 @@ def solve_field(skeleton, bone_weights, log=print):
         difference[unknown] = next(solved)
         own[:, j] = (sum_field + difference) / 2
         own[:, twin] = (sum_field - difference) / 2
-    log(f"weight field {shape}, {n / 1e3:.0f}k unknowns, {len(joints)} joints")
+    log(f"weight field {shape}, {free.sum() / 1e3:.0f}k unknowns, {len(joints)} joints")
     held = np.zeros(shape, bool)
     held.reshape(-1)[given] = unknown & (own.sum(-1) > 0.5)
     full = np.zeros(shape + (len(skeleton.names),), np.float32)

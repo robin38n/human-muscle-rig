@@ -367,7 +367,7 @@ class Tissue:
         lonely = diagonal == 0
         self.diagonal = np.where(lonely, 1.0, diagonal)
         self.lonely = lonely
-        self.system = conjugate.System(links + sparse.csr_matrix((self.diagonal, (own, own))), 2 * self.wall)
+        self.system = conjugate.System.of(links + sparse.csr_matrix((self.diagonal, (own, own))), 2 * self.wall)
         log(f"tissue: {n / 1e3:.0f}k cells, {int(self.bone.sum()) / 1e3:.0f}k of bone, {int(lonely.sum())} cut off")
 
     def asked(self, thin):
@@ -582,7 +582,7 @@ def _lattice(structures, his, carried, tissue, limb, size, log):
     back = [_back(carried, tissue, held, k, size, shape, new.origin)
             for k, held in enumerate(_held_by_limb(his, limb, tissue.limbs))]  # fmt: skip
 
-    filled = skin.block_mean(his.inside)
+    filled = lattice.filled(his.inside, skin.FACTOR) / np.float32(skin.FACTOR**3)
     within = np.zeros(new.shape, bool)
     shares = [np.pad(np.where(own, filled, 0.0), ((0, 1), (0, 0), (0, 0)), mode="edge") for own in tissue.usable()]
 

@@ -1,6 +1,6 @@
 mod handed;
 
-use handed::{Given, Shared};
+use handed::{Filled, Given, Shared};
 use std::array::from_fn;
 use std::ops::Range;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 const SIDE: usize = 3;
 const LANES: usize = 4;
 const TOGETHER: usize = 512;
+const FIXED: i64 = -1;
 const RELAXED: f64 = 0.97;
 const LEAST: f64 = 0.25;
 const NEAR: f64 = 1.2;
@@ -48,6 +49,29 @@ fn pivots(beside: &[Beside], value: &[[[f64; SIDE]; 2]], diagonal: &[f64]) -> Ve
     pivot
 }
 
+fn made(beside: Vec<Beside>, value: Vec<[[f64; SIDE]; 2]>, diagonal: Vec<f64>, wall: &[f64]) -> Box<Matrix> {
+    let size = diagonal.len();
+    let pivot = pivots(&beside, &value, &diagonal);
+    let root: Vec<f64> = pivot.iter().map(|pivot| pivot.sqrt()).collect();
+    let of = |i: usize, half: usize, k: usize| {
+        root.get(beside[i][half][k] as usize).map_or(0.0, |other| (-value[i][half][k] / (root[i] * other)) as f32)
+    };
+    let begin = wall.iter().position(|wall| *wall != 0.0).unwrap_or(size);
+    Box::new(Matrix {
+        links: (0..size).map(|i| from_fn(|half| from_fn(|k| of(i, half, k)))).collect(),
+        inverse: root.iter().map(|root| (1.0 / root) as f32).collect(),
+        middle: diagonal.iter().zip(&pivot).map(|(full, pivot)| (full / pivot - 2.0) as f32).collect(),
+        more: wall.iter().zip(&pivot).map(|(wall, pivot)| (wall / pivot) as f32).collect(),
+        root: root.iter().map(|root| *root as f32).collect(),
+        pivot: pivot.iter().map(|pivot| *pivot as f32).collect(),
+        walled: begin..size,
+        wall: wall.to_vec(),
+        beside,
+        value,
+        diagonal,
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn matrix(
     first: Given<i32>,
@@ -76,25 +100,42 @@ pub extern "C" fn matrix(
             many[half] += 1;
         }
     }
-    let pivot = pivots(&beside, &value, &diagonal);
-    let root: Vec<f64> = pivot.iter().map(|pivot| pivot.sqrt()).collect();
-    let of = |i: usize, half: usize, k: usize| {
-        root.get(beside[i][half][k] as usize).map_or(0.0, |other| (-value[i][half][k] / (root[i] * other)) as f32)
-    };
-    let begin = wall.iter().position(|wall| *wall != 0.0).unwrap_or(size);
-    Some(Box::new(Matrix {
-        links: (0..size).map(|i| from_fn(|half| from_fn(|k| of(i, half, k)))).collect(),
-        inverse: root.iter().map(|root| (1.0 / root) as f32).collect(),
-        middle: diagonal.iter().zip(&pivot).map(|(full, pivot)| (full / pivot - 2.0) as f32).collect(),
-        more: wall.iter().zip(&pivot).map(|(wall, pivot)| (wall / pivot) as f32).collect(),
-        root: root.iter().map(|root| *root as f32).collect(),
-        pivot: pivot.iter().map(|pivot| *pivot as f32).collect(),
-        walled: begin..size,
-        wall: wall.to_vec(),
-        beside,
-        value,
-        diagonal,
-    }))
+    Some(made(beside, value, diagonal, &wall))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lattice(
+    shape: &[usize; 3],
+    number: Given<i64>,
+    limb: Given<i64>,
+    joined: Given<bool>,
+    fixed: Given<f32>,
+    wall: Given<f64>,
+    mut right: Filled<f64>,
+) -> Box<Matrix> {
+    let (size, wide, step) = (wall.len(), fixed.len() / number.len(), [shape[1] * shape[2], shape[2], 1]);
+    let mut beside = vec![[[size as u32; SIDE]; 2]; size];
+    let (mut value, mut diagonal) = (vec![[[0.0; SIDE]; 2]; size], vec![0.0; size]);
+    for (cell, own) in number.iter().enumerate().filter(|(_, own)| **own >= 0) {
+        let (own, at) = (*own as usize, [cell / step[0], cell / step[1] % shape[1], cell % shape[2]]);
+        for k in 0..2 * SIDE {
+            let (half, axis) = (k / SIDE, if k < SIDE { k } else { 2 * SIDE - 1 - k });
+            if at[axis] == [0, shape[axis] - 1][half] {
+                continue;
+            }
+            let other = if half == 0 { cell - step[axis] } else { cell + step[axis] };
+            if number[other] == FIXED {
+                let row = right[own * wide..][..wide].iter_mut().zip(&fixed[other * wide..][..wide]);
+                row.for_each(|(right, fixed)| *right += f64::from(*fixed));
+                diagonal[own] += 1.0;
+            } else if number[other] >= 0 && (limb[cell] == limb[other] || joined[cell] && joined[other]) {
+                beside[own][half][k % SIDE] = number[other] as u32;
+                value[own][half][k % SIDE] = -1.0;
+                diagonal[own] += 1.0;
+            }
+        }
+    }
+    made(beside, value, diagonal, &wall)
 }
 
 #[unsafe(no_mangle)]
