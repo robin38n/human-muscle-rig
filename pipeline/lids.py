@@ -2,10 +2,9 @@ import functools
 
 import numpy as np
 import scipy
-from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from . import eyes, meshops, tables
+from . import eyes, meshops, tables, voxel
 from .paths import CATALOG
 
 STEP = 0.0003
@@ -106,7 +105,7 @@ class Lids:
         self.x, self.y = (np.arange(lo, hi + STEP / 2, STEP) for lo, hi in WIDE)
         self.net = np.stack(np.meshgrid(self.x, self.y, indexing="ij"), axis=-1)
         P, skin = self.net.reshape(-1, 2), self._bare()
-        even = ndimage.gaussian_filter(skin, EVEN / STEP, mode="nearest").ravel()
+        even = voxel.smoothed(skin, EVEN / STEP, "nearest").ravel()
         within = opening(P)
         off = np.maximum(-within, 0)
         thick = scipy.interpolate.PchipInterpolator(*np.transpose(THICK))(np.minimum(off, THICK[-1][0]))
@@ -116,9 +115,7 @@ class Lids:
         around = lower + (upper - lower) * _smooth(0.5 + (P[:, 1] - _corners(P, 1)) / 0.004)
         around = around + (skin.ravel() - around) * _smooth((beyond(P) - EDGE[0]) / (EDGE[1] - EDGE[0]))
         height = around + (face(P) - around) * _smooth(0.5 + within / 0.0006)
-        self.height = scipy.interpolate.RegularGridInterpolator(
-            (self.x, self.y), height.reshape(self.net.shape[:2]), bounds_error=False
-        )
+        self.height = functools.partial(on_net, (self.x, self.y), height.reshape(self.net.shape[:2]))
 
     def _bare(self):
         near = (np.abs(self.seen[:, :2]) < 0.036).all(axis=1) & (np.abs(self.seen[:, 2]) < 0.06)
@@ -126,12 +123,13 @@ class Lids:
         tree = meshops.triangle_tree(*meshops.compact(self.seen, faces))
         hits = [tree.ray_cast((*p, 0.05), (0, 0, -1))[0] for p in self.net.reshape(-1, 2).tolist()]
         height = np.array([np.nan if hit is None else hit[2] for hit in hits]).reshape(self.net.shape[:2])
-        behind = np.isnan(height) | (height < ndimage.grey_closing(np.nan_to_num(height, nan=-0.05), 25) - 0.004)
-        label, _ = ndimage.label(behind)
+        closed = voxel.lowest(voxel.highest(np.nan_to_num(height, nan=-0.05), 25), 25)
+        behind = np.isnan(height) | (height < closed - 0.004)
+        label = voxel.labelled(behind[None])[0][0]
         at = label[np.abs(self.x).argmin(), np.abs(self.y).argmin()]
         if not at:
             raise RuntimeError("The source's skin has no opening before the eye")
-        off = ndimage.distance_transform_edt(label != at) * STEP
+        off = voxel.distance((label == at)[None])[0] * STEP
         known = np.isfinite(height) & (off > RIM)
         ring = np.argwhere(known & (off < RIM + 0.006))[::7]
         spots, there = self.net[tuple(ring.T)], height[tuple(ring.T)]
@@ -145,11 +143,20 @@ class Lids:
         P = np.c_[self.net.reshape(-1, 2), self.height(self.net).ravel()]
         faces = np.concatenate(_quads(at[:-1, :-1], at[:-1, 1:], at[1:, 1:], at[1:, :-1]))
         own = beyond(P).reshape(nx, ny) < EDGE[1]
-        faces = faces[(ndimage.distance_transform_edt(~own) * STEP < OVERLAP).ravel()[faces].all(axis=1)]
+        faces = faces[(voxel.distance(own[None])[0] * STEP < OVERLAP).ravel()[faces].all(axis=1)]
         behind = np.abs(self.seen[:, 2] - self.height(self.seen[:, :2])) < 0.015
         gone = behind & (beyond(self.seen) < EDGE[1])
         F = np.concatenate([self.F[~gone[self.F].any(axis=1)], faces + len(self.V)])
         return np.concatenate([self.V, back(P)]), F
+
+
+def on_net(axes, values, points):
+    at = []
+    for k, ticks in enumerate(axes):
+        asked = points[..., k]
+        low = np.clip(np.searchsorted(ticks, asked, "right") - 1, 0, len(ticks) - 2)
+        at.append(low + (asked - ticks[low]) / (ticks[low + 1] - ticks[low]))
+    return voxel.interpolated(values, np.stack(at), np.nan)
 
 
 def _quads(a, b, c, d):

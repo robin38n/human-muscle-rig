@@ -1,10 +1,9 @@
 import functools
 
 import numpy as np
-from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from . import native, parallel, tables
+from . import native, parallel, tables, voxel
 from .paths import BODIES, BODY, RIG, build_of
 
 STEP = 0.95
@@ -34,8 +33,7 @@ class Carried:
         points = points * side
         at = ((points - self.origin) / self.spacing - 0.5).reshape(-1, 3).T
         shift = self.shifts[limb]
-        move = [ndimage.map_coordinates(shift[..., k], at, order=1, mode="nearest") for k in range(3)]
-        return (points + np.stack(move, axis=-1).reshape(points.shape)) * side
+        return (points + voxel.interpolated(shift, at).reshape(points.shape)) * side
 
     def back(self, points, limb, size, rounds=24):
         shift = self.shifts[limb][:-1]

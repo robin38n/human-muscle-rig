@@ -1,7 +1,7 @@
 import pickle
 
 import numpy as np
-from scipy import ndimage, sparse
+from scipy import sparse
 from scipy.spatial import ConvexHull, cKDTree
 
 from . import catalog, closed, kept, lattice, meshops, model, native, parallel, rig, shade, skin, strung, voxel
@@ -263,7 +263,7 @@ def _near_middle(ahead, where, label, spacing, f=COARSE):
     even = voxel.smoothed(ahead.astype(np.float32), 1.0)
     near = where & lattice.whole(np.abs(even) < GAP / spacing + SWAY, where.shape, f)
     at = np.argwhere(near) + [(-where.shape[0]) % f, 0, 0]
-    even = ndimage.map_coordinates(even, (at.T + 0.5) / f - 0.5, order=1, mode="nearest")
+    even = voxel.interpolated(even, (at.T + 0.5) / f - 0.5)
     near[near] = np.abs(even) < np.where(label[near] > 0, GAP / 2, GAP) / spacing
     return near
 

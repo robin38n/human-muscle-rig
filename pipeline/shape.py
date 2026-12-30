@@ -2,7 +2,7 @@ import functools
 
 import numpy as np
 import scipy
-from scipy import ndimage, sparse
+from scipy import sparse
 
 from . import bodies, bp3d, catalog, conjugate, geometry, lattice, meshops, native, parallel, rig, skin, voxel
 from .lattice import Body, H
@@ -322,7 +322,7 @@ class Tissue:
             self.fixed_slope[own] = bodies.slopes(maps[name], self.centres[own], self.spacing)
         self.fixed[shell] = maps["head"](self.centres[shell])
         self.fixed_slope[shell] = bodies.slopes(maps["head"], self.centres[shell], self.spacing)
-        way = np.stack(np.gradient(ndimage.gaussian_filter(deep, 2.0)), axis=-1)[free]
+        way = np.stack(np.gradient(voxel.smoothed(deep, 2.0)), axis=-1)[free]
         self.way = way / np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-9)
 
         limb_of_joint = skin._limbs(skeleton)
@@ -562,7 +562,7 @@ def _back(carried, tissue, held, limb, size, shape, origin):
     there = np.floor((carried(tissue.centres[held | tissue.usable()[limb]], limb) - origin) / spacing).astype(int)
     near = np.zeros(shape, bool)
     near[tuple(there[((there >= 0) & (there < shape)).all(axis=1)].T)] = True
-    near = ndimage.maximum_filter(near, 2 * ROOM + 1)
+    near = voxel.highest(near, 2 * ROOM + 1)
     way[near] = carried.back(bodies.centres(shape, origin, spacing)[near], limb, size)
     return Back(way, origin, spacing)
 
@@ -598,7 +598,7 @@ def _lattice(structures, his, carried, tissue, limb, size, log):
     geometry.claim_bones(body, structures)
 
     soft = [s for s in structures if s.layer != "bones" and s.id in body.index]
-    boxes = ndimage.find_objects(label, max_label=len(his.index))
+    boxes = voxel.boxes(label, len(his.index))
     jobs = []
     for s in soft:
         n = body.index[s.id]

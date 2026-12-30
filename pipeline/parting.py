@@ -1,5 +1,4 @@
 import numpy as np
-from scipy import ndimage
 
 from . import native, parallel, voxel
 
@@ -46,13 +45,13 @@ class _Sheet:
         size, self.lack = round(2 * WIDE / h) | 1, []
         for metres in to:
             missing = np.where(midway, wanted[None] - metres, 0).max(axis=0)
-            missing = ndimage.maximum_filter(np.clip(missing, 0, None), size)
-            self.lack.append(np.minimum(ndimage.gaussian_filter(missing, WIDE / h, mode="nearest"), wanted))
+            missing = voxel.highest(np.clip(missing, 0, None), size)
+            self.lack.append(np.minimum(voxel.smoothed(missing, WIDE / h, "nearest"), wanted))
 
     def move(self, points, trunk):
-        depth, gives = (ndimage.map_coordinates(a, points.T, order=1, mode="nearest") for a in (self.depth, self.gives))
-        lack = ndimage.map_coordinates(self.lack[trunk], points.T[1:], order=1, mode="nearest")
-        way = np.stack([ndimage.map_coordinates(a, points.T, order=1, mode="nearest") for a in self.way], axis=1)
+        depth, gives = (voxel.interpolated(a, points.T) for a in (self.depth, self.gives))
+        lack = voxel.interpolated(self.lack[trunk], points.T[1:])
+        way = np.stack([voxel.interpolated(a, points.T) for a in self.way], axis=1)
         return (1 if trunk else -1) * self._much(depth, gives, lack, trunk)[:, None] * way
 
     def _much(self, depth, gives, lack, trunk):
