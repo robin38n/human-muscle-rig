@@ -26,6 +26,36 @@ fn looks_out(state: &[u8], shape: &[usize; 3], (axis, forward): (usize, bool), s
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn probed(
+    start: Given<[f64; 3]>,
+    way: Given<[f64; 3]>,
+    depth: Given<f64>,
+    within: Given<i64>,
+    label: Given<u16>,
+    shape: &[usize; 3],
+    lo: &[i64; 3],
+    h: f64,
+    wall: Given<bool>,
+    under: Given<i64>,
+    mut met: Filled<i64>,
+) {
+    for ((start, way), met) in start.iter().zip(way.iter()).zip(met.iter_mut()) {
+        *met = 0;
+        for (depth, within) in depth.iter().zip(within.iter()) {
+            let mut at: [f64; 3] = from_fn(|k| start[k] + way[k] * depth);
+            at[0] = -at[0].abs();
+            let cell: [usize; 3] = from_fn(|k| (at[k] / h - lo[k] as f64).floor() as i64 as usize);
+            let held = (0..3).all(|k| cell[k] < shape[k]);
+            let here = if held { usize::from(label[(cell[0] * shape[1] + cell[1]) * shape[2] + cell[2]]) } else { 0 };
+            if wall[here] {
+                break;
+            }
+            *met |= under[here] & within;
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn enclosed(
     state: Given<u8>,
     shape: &[usize; 3],

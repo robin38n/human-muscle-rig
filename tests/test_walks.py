@@ -38,5 +38,5 @@ def test_what_is_shut_in_is_what_sees_no_way_out_and_has_tissue_on_the_way_to_it
     deep = (state == 0) & (rng.random(state.shape) < 0.9)
     expected = _step_by_step(state, deep, nearest)
     got = np.empty(state.shape, bool)
-    native.compiled("cavity", "enclosed")(state, state.shape, deep, nearest, got)
+    native.compiled("walks", "enclosed")(state, state.shape, deep, nearest, got)
     assert np.array_equal(got, expected) and (seed or expected.any())
