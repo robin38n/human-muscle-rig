@@ -6,7 +6,7 @@ import platform
 import re
 import shutil
 import subprocess
-import threading
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -70,10 +70,11 @@ def compiled(name, function=None):
     made_from = hashlib.sha256((source + repr((COMPILE, platform.platform()))).encode()).hexdigest()
     made = CACHE / f"{name}-{made_from[:16]}.so"
     if not made.exists():
-        tmp = made.with_name(f".tmp.{os.getpid()}.{threading.get_ident()}.{made.name}")
         made.parent.mkdir(exist_ok=True)
-        subprocess.run([RUSTC, *COMPILE, "-o", tmp, Path(__file__).with_name(f"{name}.rs")], check=True)
-        os.replace(tmp, made)
+        with tempfile.TemporaryDirectory(dir=made.parent) as folder:
+            fresh = Path(folder, made.name)
+            subprocess.run([RUSTC, *COMPILE, "-o", fresh, Path(__file__).with_name(f"{name}.rs")], check=True)
+            os.replace(fresh, made)
     found = getattr(ctypes.CDLL(str(made)), function)
     asked, given = re.search(rf"C\" fn {function}(?:<'a>)?\((.*?)\)(?: -> (.*?))? {{\n", source, re.S).groups()
     found.argtypes = [_taken(kind.strip()) for kind in re.findall(r": ([^,]+)", asked)]

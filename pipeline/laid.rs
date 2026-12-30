@@ -625,7 +625,7 @@ fn step(s: &Sheet, now: &State, i: usize, pace: Option<&[f64; 2]>, room: &mut Ro
 fn piece(s: &Sheet, now: &State, phase: usize, k: usize, room: &mut Room) {
     if phase == 0 {
         (k * FEW..s.points.min((k + 1) * FEW)).for_each(|i| step(s, now, i, None, room));
-    } else if phase % 2 == 0 {
+    } else if phase.is_multiple_of(2) {
         let pace = Some(&now.pace[phase / 2 - 1]);
         s.moves.iter().skip(k * FEW).take(FEW).for_each(|i| step(s, now, *i, pace, room));
     } else if k < s.blocks {

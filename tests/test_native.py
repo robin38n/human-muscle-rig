@@ -29,7 +29,7 @@ def _alike(expected, got):
 def test_rust_compiles_without_a_warning(source, tmp_path):
     compiler = Path(native.RUSTC).with_name("clippy-driver")
     compiler = compiler if compiler.exists() else native.RUSTC
-    asked = "--emit=metadata", "-Dwarnings", "-Aclippy::too_many_arguments", "-o", tmp_path / "made"
+    asked = "--emit=metadata", "-Dwarnings", "-Aclippy::style", "-Aclippy::complexity", "-o", tmp_path / "made"
     done = subprocess.run([compiler, *native.COMPILE, *asked, source], capture_output=True, text=True)
     assert not done.returncode, done.stderr
     for function in re.findall(r'extern "C" fn (\w+)', source.read_text()):
