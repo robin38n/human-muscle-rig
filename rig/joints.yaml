@@ -496,8 +496,11 @@ binding:
         closed: 0.004
         contact: [2000000, 0]
         volume: [100, 4]
-      trapezius_lighter:
-        lighter: true
+        enclosed: 20
+        edge_stiffness: 30
+        fair: 12
+        beside_stiffness: 5
+      trapezius:
         muscles: [trapezius_upper, trapezius_middle, trapezius_lower]
         under: &beneath_trapezius
                [skull, cervical_vertebrae, thoracic_vertebrae, ribs, intercostals, costal_cartilage, sternum,

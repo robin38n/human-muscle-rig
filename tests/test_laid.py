@@ -186,19 +186,94 @@ def test_a_laid_muscle_is_to_be_thinner_where_it_is_stretched():
     assert np.allclose(thick, [2, 1, -1], atol=0.06)
 
 
-def plate(lo, hi, size=0.005):
-    x, y = (np.arange(lo[k], hi[k] + size / 2, size) for k in (0, 1))
-    V = np.array([(a, b, c) for c in (lo[2], hi[2]) for a in x for b in y])
-    n, m = len(x), len(y)
-    corner = np.array([(i * m + j, i * m + j + 1, (i + 1) * m + j, (i + 1) * m + j + 1)
-                       for i in range(n - 1) for j in range(m - 1)])  # fmt: skip
-    under = np.concatenate([corner[:, [0, 1, 2]], corner[:, [1, 3, 2]]])
-    rim = [i * m for i in range(n)] + [(n - 1) * m + j for j in range(1, m)]
-    rim += [i * m + m - 1 for i in range(n - 2, -1, -1)] + list(range(m - 2, 0, -1))
-    ends = np.array([(a, b) for a, b in zip(rim, rim[1:] + rim[:1])])
-    sides = [np.c_[ends, ends[:, 0] + n * m], np.c_[ends[:, 1], ends[:, 1] + n * m, ends[:, 0] + n * m]]
-    return V, np.concatenate([under, under[:, ::-1] + n * m, *sides])
+def test_enclosed_volume_and_its_gradient_follow_only_changes_of_bulk():
+    V, F, _ = muscle()
+    sheet = laid.Sheet([(V, F)])
+    rest = sheet.rest_volume()
+    assert rest == pytest.approx(meshops.volume(V, F))
+    x = np.stack([V, V * [2, 0.5, 1], V * 1.2], axis=1) + [2, -3, 5]
+    sizes, gradient = sheet.volume(x, sheet.crosses(x))
+    np.testing.assert_allclose(sizes / rest, [1, 1, 1.2**3])
+    assert np.allclose(gradient.sum(axis=0), 0)
+    assert np.allclose(np.cross(x, gradient).sum(axis=0), 0)
+    direction = np.random.default_rng(42).normal(size=x.shape)
+    h = 1e-7
+    before, after = [sheet.volume(p, sheet.crosses(p))[0] for p in (x - h * direction, x + h * direction)]
+    np.testing.assert_allclose((after - before) / (2 * h), (gradient * direction).sum(axis=(0, 2)), rtol=1e-6)
 
+
+def test_only_a_closed_outward_surface_can_be_kept_at_its_rest_volume():
+    V, F, _ = muscle()
+    turned = F.copy()
+    turned[0] = turned[0, ::-1]
+    for wrong in (F[1:], turned):
+        with pytest.raises(ValueError, match="closed surface"):
+            laid.Sheet([(V, wrong)]).rest_volume()
+    with pytest.raises(ValueError, match="positive volume"):
+        laid.Sheet([(V, F[:, ::-1])]).rest_volume()
+    with pytest.raises(ValueError, match="one connected surface"):
+        laid.Sheet([(V, F), (V + [1, 0, 0], F)]).rest_volume()
+
+
+def test_stiffening_edges_leaves_the_springs_across_the_sheet_alone():
+    V, F, _ = muscle()
+    base = laid.Sheet([(V, F)])
+    stronger = laid.Sheet([(V, F)], edge_stiffness=3)
+    edges = np.unique(np.sort(np.stack([F.ravel(), np.roll(F, -1, axis=1).ravel()], axis=1), axis=1), axis=0)
+    assert np.array_equal(stronger.pairs[: len(edges)], edges)
+    assert np.array_equal(stronger.cost[: len(edges)], 3 * base.cost[: len(edges)])
+    assert np.array_equal(stronger.cost[len(edges) :], base.cost[len(edges) :])
+    assert np.array_equal(stronger.stiff, base.stiff)
+
+
+def _laid_along_trunk(**options):
+    V, F, _ = muscle()
+    sheet = laid.Sheet([(V, F)])
+    M = np.eye(4)[None, None]
+    W, held = np.ones((len(V), 1)), np.zeros(len(V), bool)
+    P, faces = trunk()
+    under = [(P, faces, np.ones((len(P), 1)))]
+    beneath = laid.Beneath(under, M, V.min(axis=0) - 0.03, V.max(axis=0) + 0.03, 0.008, True)
+    return laid.Fit(sheet, beneath, M, W, [0], held, contact=laid.CONTACT,
+                    volume=laid.VOLUME, fair=laid.FAIR, **options)  # fmt: skip
+
+
+def test_pulling_a_laid_muscle_back_to_its_volume_costs_the_squared_relative_change():
+    free, kept = _laid_along_trunk(), _laid_along_trunk(enclosed=20)
+    V, F, _ = muscle()
+    rest, surface = meshops.volume(V, F), meshops.face_areas(V, F).sum()
+
+    def cost(P):
+        return 20 * surface * (meshops.volume(P, F) / rest - 1) ** 2
+
+    for scale in (0.97, 1.03):
+        P = V * scale
+        h = 1e-6
+        expected = (cost(P + h * V) - cost(P - h * V)) / (2 * h)
+        change = kept._pulled(P[:, None], slice(1)) - free._pulled(P[:, None], slice(1))
+        assert (change[:, 0] * V).sum() == pytest.approx(expected, rel=1e-6)
+
+
+def test_stiffening_a_join_only_pulls_the_vertices_next_to_the_other_muscle():
+    V, _, _ = muscle()
+    beside = np.array([3]), V[[3], None] + [0.006, 0, 0], np.array([0.004])
+
+    def pulled(**options):
+        return _laid_along_trunk(beside=beside, **options)._pulled(V[:, None], slice(1))
+
+    free = pulled(beside_stiffness=0)
+    join = pulled() - free
+    assert np.flatnonzero(join[:, 0].any(axis=1)).tolist() == [3]
+    assert join[3, 0, 0] < 0
+    np.testing.assert_allclose(pulled(beside_stiffness=3 * laid.TOGETHER) - free, 3 * join)
+
+
+@pytest.mark.skipif(laid._in_c() is None, reason="needs a C compiler")
+@pytest.mark.parametrize("enclosed", [0.0, 100.0])
+def test_the_forces_worked_out_in_c_are_those_of_numpy(monkeypatch, enclosed):
+    under, M = [(*trunk(), np.ones((len(trunk()[0]), 1)))], np.tile(np.eye(4), (5, 1, 1, 1))
+
+    costs = {"contact": laid.CONTACT, "volume": laid.VOLUME, "fair": laid.FAIR, "enclosed": enclosed}
 
 def blade():
     names, still = ["spine_05", "blade_angle_r"], {"up": np.array([0.0, 1.0, 0.0])}
