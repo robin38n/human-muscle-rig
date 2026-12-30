@@ -108,9 +108,9 @@ class Region:
 
     def shut(self, T, how="closed"):
         out, widest = np.zeros(len(self.system.on.faces), bool), "tight" if how == "tight" else "parted"
-        key = widest, np.asarray(T).tobytes()
-        if key != self._looked[0]:
-            self._looked = key, [self._facing(T, *joint, widest) for joint in self.joints]
+        pose = np.asarray(T).tobytes()
+        if self._looked[0] not in ((widest, pose), ("tight", pose)):
+            self._looked = (widest, pose), [self._facing(T, *joint, widest) for joint in self.joints]
         for (a, b), (faces, far, across, size, inside) in zip(self.joints, self._looked[1]):
             reach, facing = self._within(a, b, how)
             under = far < reach

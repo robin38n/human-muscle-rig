@@ -55,6 +55,11 @@ DRAWN, HARDER, HARDEST, LAST, STUCK = 14, 2.0, 128.0, 3, 3
 BRIEF, LESS = 6, 0.35
 
 
+def masks(shut, T):
+    tight = shut(T, "tight")
+    return shut(T), shut(T, "parted"), tight
+
+
 @dataclass
 class Soft:
     name: str
@@ -1002,7 +1007,8 @@ class System:
 
     def again(self, x, T, load=None, at=1.0, shut=None):
         x, P = self.placed(T, x)
-        closed, self.tight = (shut(T), (shut(T, "parted"), shut(T, "tight"))) if shut else (None, (None, None))
+        closed, parted, tight = masks(shut, T) if shut else (None, None, None)
+        self.tight = parted, tight
         if self._unfit(x, P, closed) or self.through:
             return None
         rest = self._cleared(x, T, at, closed, load) if shut else self.settle(x, T, at, AFTER, FORCE, MOVE, load)
@@ -1051,7 +1057,10 @@ class System:
                 ahead = ends[0]
             T1, made = there(ahead)
             bare, inside = self.on.bare, self.on.inside
-            closed = shut(T1) if shut else None
+            if shut and ahead == ends[0]:
+                closed, parted, tightest = masks(shut, T1)
+            else:
+                closed = shut(T1) if shut else None
             if shut and self.cover(bare | closed, inside):
                 state = None
             if state is None:
@@ -1124,7 +1133,7 @@ class System:
                     self.cells.S, self.cells.a = made
                 asked, y = ahead == ends[0], x1 + (move - d)
                 if shut and asked:
-                    self.tight = shut(T1, "parted"), shut(T1, "tight")
+                    self.tight = parted, tightest
                     y, report = self._cleared(y, T1, ahead, closed, load)
                 elif shut:
                     parted = shut(T1, "parted") | closed

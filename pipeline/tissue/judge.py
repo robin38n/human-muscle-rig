@@ -42,7 +42,7 @@ def _stretch(gradient, volume, first, names):
 
 
 def _masks(own, T):
-    return own.shut(T), own.shut(T, "parted"), own.shut(T, "tight")
+    return equilibrium.masks(own.shut, T)
 
 
 def restore(own, place, T, P, masks=None):
@@ -338,8 +338,8 @@ def shown(name, m, log=print):
     rest = {key: _posed(own, figure, (0.0,) * len(own.turns)) for key, figure in (("before", before), ("now", m))}
     for angles in sorted({p.angles for p in found.values()}):
         T = own.matrices(angles)
-        s.cover(own.shut(T))
-        room = own.shut(T, "parted"), own.shut(T, "tight")
+        closed, *room = _masks(own, T)
+        s.cover(closed)
         for key, figure in (("before", before), ("now", m)):
             P = _posed(own, figure, angles)
             volumes = (measure.volumes(s.on, q, count)[: len(own.names)] for q in (P, rest[key]))

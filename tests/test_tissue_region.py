@@ -243,8 +243,20 @@ def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and
     assert on.covered() is None
     T[1, 2, 3] = 0.002
     assert not own.shut(T).any()
+    narrow = own._looked[1]
     assert np.array_equal(own.shut(T, "parted"), facing)
-    assert own.shut(T, "tight").sum() > facing.sum()
+    assert own._looked[1] is narrow
+    tight = own.shut(T, "tight")
+    assert tight.sum() > facing.sum()
+    common = own._looked[1]
+    assert common is not narrow
+    closed, parted, again = equilibrium.masks(own.shut, T)
+    assert own._looked[1] is common
+    assert not closed.any() and np.array_equal(parted, facing) and np.array_equal(again, tight)
+    T[1, 2, 3] = 0.009
+    assert not own.shut(T, "tight").any()
+    assert own._looked[1] is not common
+    T[1, 2, 3] = 0.002
     system.bones = [equilibrium.Bone(f"beside/{one.name}", one.V, one.F) for one in solid]
     half.bones = {f"beside/{name}": mesh for name, mesh in half.bones.items()}
     walls = region.Region(system, [], ["beside/low", "beside/high"], half, {}, {}, joints=[(0, 1), (1, 0)])
