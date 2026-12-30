@@ -95,6 +95,25 @@ def test_the_compiled_contact_is_that_of_numpy(kind, project):
 
 
 @KINDS
+@needs_compiler
+def test_steps_match_individually_with_a_turn_and_relative_motion(kind):
+    rng = np.random.default_rng(42)
+    x = _pairs(360, 28, 0.003)
+    if kind == EDGE:
+        x = np.concatenate([x, 0.003 * _nearly_parallel(80, 14)])
+    n = len(x)
+    pairs = np.arange(4 * n, dtype=np.int64).reshape(-1, 4)
+    move = _pairs(n, 32, 0.003) * rng.uniform(0, 1, (n, 1, 1)) ** 3
+    move += rng.normal(0, 0.01, (n, 1, 3))
+    bow = rng.uniform(0, 0.0004, n)
+    spans = [slice(i, i + 1) for i in range(n)]
+    expected = touch.advance(kind, x, move, bow)
+    actual = touch.ways(kind, x.reshape(-1, 3), move.reshape(-1, 3), pairs, bow, runs=spans)
+    assert (expected == 0).any() and (expected == 1).any() and ((expected > 0) & (expected < 1)).any()
+    np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-11)
+
+
+@KINDS
 def test_no_pair_meets_on_the_way_a_step_allows_and_one_that_never_would_goes_all_of_it(kind):
     x, move = _pairs(400, 9), _pairs(400, 10, 2.0)
     t = touch.advance(kind, x, move, np.zeros(len(x)))

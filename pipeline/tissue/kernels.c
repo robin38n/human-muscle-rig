@@ -1106,6 +1106,19 @@ void press(int kind, const double *x, const int64_t *pairs, const double *reach,
     }
 }
 
+static inline int beyond_step(int kind, const double *x, double limit)
+{
+    double u[3], v[3], w[3], n[3];
+    for (int i = 0; i < 3; i++) {
+        w[i] = x[i] - x[(kind ? 6 : 3) + i];
+        u[i] = kind ? x[3 + i] - x[i] : x[6 + i] - x[3 + i];
+        v[i] = x[9 + i] - x[(kind ? 6 : 3) + i];
+    }
+    cross(u, v, n);
+    double along = dot(w, n), square = dot(n, n);
+    return along * along > square * limit * limit && square > 1e-12 * dot(u, u) * dot(v, v);
+}
+
 void advance(int kind, const double *x, const double *move, const int64_t *pairs, const double *apart, double slack,
              int64_t from, int64_t to, double *out)
 {
@@ -1119,12 +1132,18 @@ void advance(int kind, const double *x, const double *move, const int64_t *pairs
             mean[i % 3] += by[i] / 4;
         for (int i = 0; i < 12; i++)
             by[i] -= mean[i % 3];
+        double squared[4];
         for (int i = 0; i < 4; i++)
-            length[i] = sqrt(dot(by + 3 * i, by + 3 * i));
+            squared[i] = dot(by + 3 * i, by + 3 * i);
+        double speed = sqrt(2 * (squared[0] + squared[1] + squared[2] + squared[3]));
+        out[p] = 1;
+        if (slack < 1 && beyond_step(kind, at, apart[p] + 1e-10 + speed / (1 - slack)))
+            continue;
+        for (int i = 0; i < 4; i++)
+            length[i] = sqrt(squared[i]);
         double fast = kind == 0 ? length[0] + fmax(length[1], fmax(length[2], length[3]))
                                 : fmax(length[0], length[1]) + fmax(length[2], length[3]);
         double left = sqrt(nearest_places(kind, at, &which)) - apart[p], keep = slack * left, t = 0;
-        out[p] = 1;
         if (left <= 0) {
             out[p] = least = 0;
             continue;
