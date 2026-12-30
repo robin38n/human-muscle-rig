@@ -111,13 +111,21 @@ def build_body(structures, log=print):
     (rectus,) = (p for s in structures if s.id == "rectus_abdominis" for p in s.parts)
     body.edge = generate.edges(body, part_mesh(rectus)[0])
     look([s for s in soft if s.id in of_older])
+    cover = np.zeros(len(body.index) + 1, np.float32)
+    continuous = []
     for s, number in zip(soft, numbers):
         g, at, d, raw = found.pop(s.id)
         sl = g.slices_in(grid)
+        cover[number] = s.cover_mm / 1000
+        if s.continuous:
+            continuous.append((number, sl, at, d))
         if raw is not None:
             body.raw[s.id] = np.zeros(grid.shape, bool)
             body.raw[s.id][sl] = raw
         body.compete(number, sl, np.unravel_index(at, g.shape), d)
+    for number, sl, at, d in continuous:
+        kept = _restore(body.label[sl], body.dist[sl], cover, number, at, d)
+        log(f"{body.ids[number]}: {kept} cells kept on its course")
     for s in soft:
         if s.grow_mm:
             _spread(body, s)
@@ -232,6 +240,38 @@ def _candidates(body, s):
     d = voxel.sdf(occ, H, smooth=0, reach=GROW[s.layer] / H + 1) - cover
     at = np.flatnonzero((d < GROW[s.layer] - cover) & inside)
     return g, at, d.ravel()[at], raw
+
+
+def _restore(label, dist, cover, number, at, d):
+    source = d + cover[number]
+    lost = (source < 0) & (label.flat[at] != number)
+    where = np.unravel_index(at[lost], label.shape)
+    available = np.zeros(label.shape, bool)
+    rim = np.maximum(source[lost], -H)
+    available[where] = rim - cover[label[where]] <= dist[where]
+    strand = _strand(label == number, available)
+    label[strand] = number
+    take = strand[where]
+    dist.flat[at[lost][take]] = d[lost][take]
+    return np.count_nonzero(take)
+
+
+def _strand(owned, source):
+    part, count = ndimage.label(owned)
+    if count < 2:
+        return np.zeros_like(owned)
+    a, b = np.argsort(-np.bincount(part.ravel())[1:], kind="stable")[:2] + 1
+    lost = source & ~owned
+    box = ndimage.find_objects(lost, 1)[0]
+    if box is None:
+        return lost
+    near = tuple(slice(max(0, span.start - 1), span.stop + 1) for span in box)
+    part, here = part[near], lost[near]
+    across = ndimage.binary_dilation(part == a) & here
+    reached = ndimage.binary_propagation(across, mask=here)
+    shared = ndimage.binary_dilation(part == b) & reached
+    lost[near] = ndimage.binary_propagation(shared, mask=reached)
+    return lost
 
 
 def _spread(body, s):

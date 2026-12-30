@@ -52,6 +52,58 @@ def test_parts_near_each_other_are_joined_by_what_lies_between_them(lattice):
     assert not joined[:12].any() and not joined[38:].any()
 
 
+def test_a_severed_tendon_recovers_the_section_lost_to_a_neighbour():
+    raw = np.zeros(SHAPE, bool)
+    raw[14:59, 10:30, 10:20] = True
+    held = raw.copy()
+    held[26:31] = False
+    held[18:21, 14:17, 15:18] = False
+    path = geometry._strand(held, raw)
+    want = np.zeros_like(held)
+    want[26:31, 10:30, 10:20] = True
+    assert np.array_equal(path, want)
+    assert not geometry._strand(held | path, raw).any()
+    raw[28] = False
+    assert not geometry._strand(held, raw).any()
+    assert not geometry._strand(held, held).any()
+
+
+def test_only_a_tie_or_a_neighbours_extra_cover_can_yield_to_an_interrupted_tendon():
+    label = np.ones((8, 2, 1), np.uint16)
+    label[2:6] = 2
+    cover = np.array([0, 0, 3 * H], np.float32)
+    dist = np.full(label.shape, -H, np.float32)
+    dist[2:6] -= cover[2]
+    dist[2, 1] = -np.inf
+    dist[3, 1] -= H
+    dist[4, 1] = -H
+    dist[5, 1] = -2 * H
+    d = np.full(label.shape, -H, np.float32)
+    d[3, 1] = -3 * H
+    d[4, 1] = H
+    at = np.arange(label.size)[::-1]
+    before = dist.copy()
+    assert geometry._restore(label, dist, cover, 1, at, d.flat[at]) == 5
+    assert (label[:, 0] == 1).all()
+    assert (label[2:5, 1] == 2).all() and label[5, 1, 0] == 1
+    assert np.array_equal(dist, np.where(label == 1, d, before))
+
+
+def test_a_strand_can_follow_a_bend_but_cannot_cut_across_a_bone():
+    held = np.zeros((9, 6, 3), bool)
+    held[[1, 7], 1, 1] = True
+    allowed = held.copy()
+    allowed[1:8, 4, 1] = True
+    allowed[[1, 7], 1:5, 1] = True
+    allowed[4, 5, 1] = True
+    path = geometry._strand(held, allowed)
+    assert np.array_equal(path, allowed & ~held)
+    assert path[1:8, 4, 1].all() and path[[1, 7], 2:5, 1].all()
+    assert not (path & (held | ~allowed)).any()
+    allowed[4, 4, 1] = False
+    assert not geometry._strand(held, allowed).any()
+
+
 def test_parts_a_generator_makes_a_structure_from_claim_nothing_themselves(lattice):
     claimed, source = _claimed(lattice, [((-50, 10, 10), (-40, 30, 20))], generate="x")
     assert not claimed.any() and source.sum() == 10 * 20 * 10

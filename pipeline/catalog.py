@@ -69,6 +69,7 @@ class Structure:
     joints: tuple = ()
     surface: tuple = ()
     variants: tuple = VARIANTS
+    continuous: bool = False
 
     @property
     def paired(self):
@@ -125,6 +126,7 @@ def _structures(path):
             joints=tuple(entry.pop("joints", ())),
             surface=tuple(entry.pop("surface", ())),
             variants=tuple(entry.pop("variants", VARIANTS)),
+            continuous=entry.pop("continuous", False),
         )
         if entry:
             raise ValueError(f"{s.id}: unknown keys {sorted(entry)}")
