@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from pipeline import build, check_run, fixtures, gpu, judged, kept, native, parallel, patches, pose, rays, verify
-from tests.shapes import armed_model, box, sphere
+from tests.shapes import armed_model, box, only_posed_in_rust, sphere
 
 
 def test_rays_from_outside_meet_a_closed_surface_from_the_front_and_an_inward_one_from_behind():
@@ -126,7 +126,7 @@ def test_processes_that_cast_alone_see_what_threads_see(monkeypatch):
     q[:, sk.index("arm_r")] = [pose.quat((1, 0, 0), 15 * k) for k in range(12)]
     stack = pose.skin_matrices(sk, pose.world_matrices(sk, q))
     monkeypatch.setattr(gpu, "_card", lambda: None)
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    only_posed_in_rust(monkeypatch)
     monkeypatch.setenv("PIPELINE_JOBS", "2")
     expected = [rays.see_through(P, surface.faces) for P in surface.each(stack)]
     for few in (0, 100):

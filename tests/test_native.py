@@ -11,7 +11,7 @@ from pipeline import native, pose, rays, rust
 from pipeline.checks import body
 from pipeline.paths import ROOT
 
-from .shapes import _muscles, chain_skeleton, sphere, tiny_model
+from .shapes import _muscles, chain_skeleton, only_posed_in_rust, sphere, tiny_model
 from .test_gpu import _scene
 
 EXPORTING = [path for path in sorted((ROOT / "pipeline").glob("*.rs")) if "no_mangle" in path.read_text()]
@@ -111,14 +111,15 @@ def _turned(skeleton, frames, by=0.4):
 
 
 @pytest.mark.parametrize("frames", [1, 3, pose.BLOCK, 2 * pose.BLOCK + 2])
-def test_points_posed_in_rust_lie_where_scipy_puts_them(monkeypatch, frames):
+def test_points_posed_at_once_lie_where_a_plain_sum_over_their_joints_puts_them(frames):
     rng, skeleton = np.random.default_rng(8), tiny_model().skeleton
+    V, joints = rng.random((500, 3)), rng.integers(0, len(skeleton.names), (500, 3))
     weights = rng.random((500, 3)) * (rng.random((500, 3)) < 0.7)
-    skinned = pose.Skinned(skeleton, rng.random((500, 3)), rng.integers(0, len(skeleton.names), (500, 3)), weights)
     stack = _turned(skeleton, frames)
-    compiled = np.array(list(skinned.each(stack)))
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
-    assert np.allclose(compiled, list(skinned.each(stack)), rtol=0, atol=1e-14) and len(compiled) == frames
+    posed = np.array(list(pose.Skinned(skeleton, V, joints, weights).each(stack)))
+    homogeneous = np.column_stack([V, np.ones(500)])
+    expected = np.einsum("nk,fnkij,nj->fni", weights, stack[:, joints, :3], homogeneous)
+    assert posed.shape == expected.shape and np.allclose(posed, expected, rtol=0, atol=1e-14)
 
 
 def test_skinned_points_have_the_bits_that_numpy_gives_them(monkeypatch):
@@ -141,7 +142,7 @@ def test_contacts_are_judged_in_rust_as_in_numpy(monkeypatch):
     contacts = body.Contacts(beside)
     stack = _turned(contacts.skeleton, 20, 0.01)
     compiled = np.array(contacts(stack))
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    only_posed_in_rust(monkeypatch)
     by_numpy = np.array(contacts(stack))
     assert np.allclose(compiled, by_numpy, rtol=0, atol=1e-12) and (compiled > 0.001).any() and not compiled.all()
 
