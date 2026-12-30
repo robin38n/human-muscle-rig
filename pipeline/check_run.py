@@ -4,7 +4,7 @@ from collections.abc import Callable, Collection
 from functools import cached_property, partial
 from typing import NamedTuple, Protocol
 
-from . import balance, kept, limits, parallel, pose, rays, stretch, timing, trace
+from . import balance, judged, kept, limits, parallel, pose, rays, stretch, timing, trace
 from .checks import body, holds, keep_worst, lengths, surface
 from .model import Model
 
@@ -32,12 +32,13 @@ def _once(make):
 
 
 surface_of = _once(pose.Surface)
-faces_of = _once(lambda m: body.Faces(m, surface_of(m)))
+figure_of = _once(lambda m: judged.Figure(surface_of(m)))
+faces_of = _once(lambda m: body.Faces(m, surface_of(m), figure_of(m)))
 contacts_of = _once(lambda m: body.Contacts(m, surface_of(m)))
 lying_of = _once(body.Lying)
 support_of = _once(lambda m: balance.Support(m, surface_of(m)))
 paths_of = _once(stretch.model_paths)
-_limbs = trace.once(lambda full, lite: body.Limbs(full.it, lite.it, surface_of(full.it)))
+_limbs = trace.once(lambda full, lite: body.Limbs(full.it, lite.it, surface_of(full.it), figure_of(full.it)))
 
 
 def limbs_of(source):
@@ -129,10 +130,8 @@ def held(motion, poses, clips):
 
 
 def rays_from_outside(m, frames):
-    shown, look = surface_of(m), partial(rays.see_through, fronts=False)
-    with rays.casting({"full": (shown, shown.faces, look)}, len(frames)) as cast:
-        found = body.each_frame(m.skeleton, list(frames.values()), partial(cast, "full"))
-    return {name: met[:2] for name, met in zip(frames, found)}
+    found = body.each_frame(m.skeleton, list(frames.values()), figure_of(m).seen_through)
+    return dict(zip(frames, map(tuple, found)))
 
 
 class Placed:
