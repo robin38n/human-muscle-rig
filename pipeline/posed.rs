@@ -38,3 +38,22 @@ pub extern "C" fn posed(
         Some(frames) => panic!("{frames} frames at once"),
     }
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn skinned(
+    points: Given<[f64; 3]>,
+    joints: Given<usize>,
+    weights: Given<f64>,
+    matrices: Given<[[f64; 4]; 3]>,
+    mut out: Filled<[f64; 3]>,
+) {
+    let held = joints.len() / points.len().max(1);
+    let carried = joints.chunks_exact(held.max(1)).zip(weights.chunks_exact(held.max(1)));
+    for ((out, [x, y, z]), (joints, weights)) in out.iter_mut().zip(points.iter()).zip(carried) {
+        *out = joints.iter().zip(weights).fold([0.0; 3], |sum, (joint, weight)| {
+            let rows = &matrices[*joint];
+            let moved = rows.map(|[a, b, c, d]| added_as_scipy_rounds(a * x, c, *z) + (b * y + d));
+            from_fn(|k| sum[k] + weight * moved[k])
+        });
+    }
+}

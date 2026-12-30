@@ -2,10 +2,12 @@ mod handed;
 
 use handed::{Filled, Given, Real, Shared, added_as_scipy_rounds, higher, lower};
 use std::array::from_fn;
-use std::ops::Range;
+use std::ops::{Add, Div, Mul, Range, Sub};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const LANES: usize = 16;
+const SCIPY_ROUNDS_PRODUCTS_FROM: usize = 10;
+const IN_BLOCKS_OF: usize = 8;
 
 fn own<'a, T>(of: Shared<'a, T>, from: usize, many: usize) -> &'a mut [T] {
     unsafe { of.part_of_this_thread_alone(from, many) }
@@ -17,44 +19,82 @@ fn run(of: bool, cells: &[bool]) -> usize {
     whole + cells[whole..].iter().take_while(|cell| **cell == of).count()
 }
 
-fn along(solid: &[bool], ahead: &[f32], limit: f32, out: &mut [f32]) {
-    let mut begin = 0;
-    while begin < solid.len() {
-        let end = begin + run(false, &solid[begin..]);
-        let gap = &mut out[begin..end];
-        let near = match (begin, end == solid.len()) {
-            (0, true) => return gap.fill(limit),
-            (0, false) => 0,
-            (_, true) => gap.len(),
-            (_, false) => gap.len() / 2,
-        };
-        let (left, right) = gap.split_at_mut(near);
-        left.copy_from_slice(&ahead[..left.len()]);
-        right.iter_mut().rev().zip(ahead).for_each(|(out, ahead)| *out = *ahead);
-        begin = end + run(true, &solid[end..]);
-        out[end..begin].fill(0.0);
+trait Number:
+    Copy + PartialOrd + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> + Div<Output = Self>
+{
+    fn of(count: usize) -> Self;
+    fn rounded_up(self) -> Self;
+    fn whole(self) -> usize;
+}
+
+macro_rules! number {
+    ($kind:ty) => {
+        impl Number for $kind {
+            fn of(count: usize) -> Self {
+                count as Self
+            }
+            fn rounded_up(self) -> Self {
+                self.ceil()
+            }
+            fn whole(self) -> usize {
+                self as usize
+            }
+        }
+    };
+}
+
+number!(f32);
+number!(f64);
+
+struct Line<T> {
+    ahead: Vec<T>,
+    limit: T,
+    number: T,
+    step: T,
+}
+
+impl<T: Number> Line<T> {
+    fn fill(&self, solid: &[bool], out: &mut [T]) {
+        let number = |z: usize| self.number + T::of(z) * self.step;
+        let mut begin = 0;
+        while begin < solid.len() {
+            let end = begin + run(false, &solid[begin..]);
+            let gap = &mut out[begin..end];
+            let near = match (begin, end == solid.len()) {
+                (0, true) => return gap.fill(self.limit),
+                (0, false) => 0,
+                (_, true) => gap.len(),
+                (_, false) => gap.len().div_ceil(2),
+            };
+            let (left, right) = gap.split_at_mut(near);
+            let (before, after) = (number(begin.max(1) - 1), number(end));
+            left.iter_mut().zip(&self.ahead).for_each(|(out, ahead)| *out = *ahead + before);
+            right.iter_mut().rev().zip(&self.ahead).for_each(|(out, ahead)| *out = *ahead + after);
+            begin = end + run(true, &solid[end..]);
+            out[end..begin].iter_mut().zip(end..).for_each(|(out, z)| *out = number(z));
+        }
     }
 }
 
-type Row = [f32; LANES];
+type Row<T> = [T; LANES];
 
-fn fold(row: &Row, one: fn(f32, f32) -> f32) -> f32 {
-    let eight: [f32; 8] = from_fn(|l| one(row[l], row[l + 8]));
-    let four: [f32; 4] = from_fn(|l| one(eight[l], eight[l + 4]));
+fn fold<T: Number>(row: &Row<T>, one: fn(T, T) -> T) -> T {
+    let eight: [T; 8] = from_fn(|l| one(row[l], row[l + 8]));
+    let four: [T; 4] = from_fn(|l| one(eight[l], eight[l + 4]));
     one(one(four[0], four[1]), one(four[2], four[3]))
 }
 
-struct Site {
+struct Site<T> {
     at: usize,
-    off: Row,
-    from: Row,
+    off: Row<T>,
+    from: Row<T>,
 }
 
-fn enter(sites: &mut Vec<Site>, at: usize, off: Row) {
+fn enter<T: Number>(sites: &mut Vec<Site<T>>, at: usize, off: Row<T>, scale: T) {
     let from = loop {
-        let Some(last) = sites.last() else { break [0.0; LANES] };
-        let (apart, middle) = (2.0 * (at - last.at) as f32, (at + last.at) as f32 / 2.0);
-        let from: Row = from_fn(|l| ((off[l] - last.off[l]) / apart + middle).ceil());
+        let Some(last) = sites.last() else { break [T::of(0); LANES] };
+        let (apart, middle) = (scale * T::of(2 * (at - last.at)), T::of(at + last.at) / T::of(2));
+        let from: Row<T> = from_fn(|l| ((off[l] - last.off[l]) / apart + middle).rounded_up());
         if !from.iter().zip(&last.from).fold(true, |all, (from, last)| all & (from <= last)) {
             break from;
         }
@@ -64,30 +104,37 @@ fn enter(sites: &mut Vec<Site>, at: usize, off: Row) {
 }
 
 #[derive(Clone, Copy)]
-struct Bundle<'a> {
-    out: Shared<'a, f32>,
+struct Bundle<'a, T> {
+    out: Shared<'a, T>,
     from: usize,
     stride: usize,
     lanes: usize,
 }
 
-impl<'a> Bundle<'a> {
-    fn row(self, i: usize) -> &'a mut [f32] {
+impl<'a, T> Bundle<'a, T> {
+    fn row(self, i: usize) -> &'a mut [T] {
         own(self.out, self.from + i * self.stride, self.lanes)
     }
 }
 
-fn settle(line: &mut [Row], sites: &[Site], square: &[f32], limit: f32, rows: Range<usize>, bundle: Bundle) {
-    let reach = limit.sqrt() as usize;
+struct Reach<T> {
+    square: Vec<T>,
+    scale: T,
+    limit: T,
+    cells: usize,
+}
+
+fn settle<T: Number>(line: &mut [Row<T>], sites: &[Site<T>], reach: &Reach<T>, rows: Range<usize>, bundle: Bundle<T>) {
+    let Reach { square, cells: reach, .. } = reach;
     for (j, site) in sites.iter().enumerate() {
-        let first = fold(&site.from, lower) as usize;
-        let last = sites.get(j + 1).map_or(usize::MAX, |next| fold(&next.from, higher) as usize);
-        let first = rows.start.max(first).max((site.at + 1).saturating_sub(reach));
-        let last = rows.end.min(last).min(site.at.saturating_add(reach));
+        let first = fold(&site.from, lower).whole();
+        let last = sites.get(j + 1).map_or(usize::MAX, |next| fold(&next.from, higher).whole());
+        let first = rows.start.max(first).max((site.at + 1).saturating_sub(*reach));
+        let last = rows.end.min(last).min(site.at.saturating_add(*reach));
         if first < last {
             let squares = &square[square.len() / 2 + first - site.at..];
             for (row, square) in line[first..last].iter_mut().zip(squares) {
-                *row = from_fn(|l| lower(site.off[l] + square, row[l]));
+                *row = from_fn(|l| lower(site.off[l] + *square, row[l]));
             }
         }
     }
@@ -99,7 +146,7 @@ fn settle(line: &mut [Row], sites: &[Site], square: &[f32], limit: f32, rows: Ra
     }
 }
 
-fn nearer(line: &mut [Row], sites: &mut Vec<Site>, square: &[f32], limit: f32, bundle: Bundle) {
+fn nearer<T: Number>(line: &mut [Row<T>], sites: &mut Vec<Site<T>>, reach: &Reach<T>, bundle: Bundle<T>) {
     for (i, row) in line.iter_mut().enumerate() {
         match bundle.row(i).first_chunk() {
             Some(whole) => *row = *whole,
@@ -110,48 +157,93 @@ fn nearer(line: &mut [Row], sites: &mut Vec<Site>, square: &[f32], limit: f32, b
     sites.clear();
     for at in 0..line.len() {
         let off = line[at];
-        if off.iter().fold(true, |all, off| all & (*off == 0.0)) {
+        if off.iter().fold(true, |all, off| all & (*off < reach.scale)) {
             if begin < at {
-                enter(sites, at, off);
-                settle(line, sites, square, limit, begin..at, bundle);
+                enter(sites, at, off, reach.scale);
+                settle(line, sites, reach, begin..at, bundle);
             }
             sites.clear();
-            sites.push(Site { at, off, from: [0.0; LANES] });
+            sites.push(Site { at, off, from: [T::of(0); LANES] });
             begin = at + 1;
-        } else if fold(&off, lower) < limit {
-            enter(sites, at, off);
+        } else if fold(&off, lower) < reach.limit {
+            enter(sites, at, off, reach.scale);
         }
     }
-    settle(line, sites, square, limit, begin..line.len(), bundle);
+    settle(line, sites, reach, begin..line.len(), bundle);
 }
 
-fn all_nearer(count: usize, limit: f32, out: Shared<f32>, from: usize, stride: usize, lines: usize) {
-    let square: Vec<f32> = (0..2 * count + 1).map(|k| (k as f32 - count as f32).powi(2)).collect();
-    let (mut line, mut sites) = (vec![[0.0; LANES]; count], Vec::with_capacity(count));
-    for at in (0..lines).step_by(LANES) {
-        let bundle = Bundle { out, from: from + at, stride, lanes: LANES.min(lines - at) };
-        nearer(&mut line, &mut sites, &square, limit, bundle);
+impl<T: Number> Reach<T> {
+    fn of(count: usize, scale: T, limit: T, cells: usize) -> Self {
+        let square = (0..2 * count + 1).map(|k| scale * T::of(k.abs_diff(count).pow(2))).collect();
+        Self { square, scale, limit, cells }
+    }
+
+    fn along(&self, out: Shared<T>, from: usize, stride: usize, lines: usize) {
+        let count = self.square.len() / 2;
+        let (mut line, mut sites) = (vec![[T::of(0); LANES]; count], Vec::with_capacity(count));
+        for at in (0..lines).step_by(LANES) {
+            let bundle = Bundle { out, from: from + at, stride, lanes: LANES.min(lines - at) };
+            nearer(&mut line, &mut sites, self, bundle);
+        }
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn planes(solid: Given<bool>, shape: &[usize; 3], limit: f32, mut out: Filled<f32>) {
     let (wide, tall) = (shape[1], shape[2]);
-    let ahead: Vec<f32> = (1..tall + 1).map(|k| lower((k * k) as f32, limit)).collect();
+    let ahead = (1..tall + 1).map(|k| lower((k * k) as f32, limit)).collect();
+    let line = Line { ahead, limit, number: 0.0, step: 0.0 };
     for (solid, out) in solid.chunks_exact(tall).zip(out.chunks_exact_mut(tall)) {
-        along(solid, &ahead, limit, out);
+        line.fill(solid, out);
     }
-    let (many, out) = (out.len() / (wide * tall), out.among_threads());
+    let (many, out, reach) =
+        (out.len() / (wide * tall), out.among_threads(), Reach::of(wide, 1.0, limit, limit.sqrt() as usize));
     for x in 0..many {
-        all_nearer(wide, limit, out, x * wide * tall, tall, tall);
+        reach.along(out, x * wide * tall, tall, tall);
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn lines(shape: &[usize; 3], limit: f32, out: Shared<f32>, from: usize, to: usize) {
-    let [deep, wide, tall] = *shape;
+    let (wide, tall, reach) = (shape[1], shape[2], Reach::of(shape[0], 1.0, limit, limit.sqrt() as usize));
     for y in from..to {
-        all_nearer(deep, limit, out, y * tall, wide * tall, tall);
+        reach.along(out, y * tall, wide * tall, tall);
+    }
+}
+
+fn numbers(shape: &[usize; 3]) -> usize {
+    shape.iter().product::<usize>().next_power_of_two()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nearest_in_planes(solid: Given<bool>, shape: &[usize; 3], from: usize, mut out: Filled<f64>) {
+    let ([deep, wide, tall], scale) = (*shape, numbers(shape) as f64);
+    let ahead = (1..tall + 1).map(|k| scale * (k * k) as f64).collect();
+    let mut line = Line { ahead, limit: f64::INFINITY, number: 0.0, step: (deep * wide) as f64 };
+    for (n, (solid, out)) in solid.chunks_exact(tall).zip(out.chunks_exact_mut(tall)).enumerate() {
+        line.number = (n % wide * deep + from + n / wide) as f64;
+        line.fill(solid, out);
+    }
+    let (many, out) = (out.len() / (wide * tall), out.among_threads());
+    let reach = Reach::of(wide, scale, f64::INFINITY, usize::MAX);
+    for x in 0..many {
+        reach.along(out, x * wide * tall, tall, tall);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nearest_in_lines(shape: &[usize; 3], out: Shared<f64>, from: usize, to: usize) {
+    let ([deep, wide, tall], numbers) = (*shape, numbers(shape));
+    let reach = Reach::of(deep, numbers as f64, f64::INFINITY, usize::MAX);
+    for y in from..to {
+        reach.along(out, y * tall, wide * tall, tall);
+        for x in 0..deep {
+            for out in own(out, (x * wide + y) * tall, tall) {
+                let number = *out as usize % numbers;
+                let (z, rest) = (number / (deep * wide), number % (deep * wide));
+                *out = f64::from_bits(((rest % deep * wide + rest / deep) * tall + z) as u64);
+            }
+        }
     }
 }
 
@@ -276,12 +368,13 @@ pub extern "C" fn filled(solid: Given<bool>, shape: &[usize; 3], out: Shared<boo
 
 fn weighed<'a>(sum: &mut [f64], share: &[f64], row: impl Fn(usize) -> &'a [f64]) {
     let radius = share.len() / 2;
+    let apart = if radius >= SCIPY_ROUNDS_PRODUCTS_FROM { radius / IN_BLOCKS_OF * IN_BLOCKS_OF } else { 0 };
     for (sum, own) in sum.iter_mut().zip(row(radius)) {
         *sum = own * share[radius];
     }
     for (r, share) in share[..radius].iter().enumerate() {
         for (sum, (a, b)) in sum.iter_mut().zip(row(r).iter().zip(row(2 * radius - r))) {
-            *sum = added_as_scipy_rounds(*sum, a + b, *share);
+            *sum = if r < apart { *sum + (a + b) * share } else { added_as_scipy_rounds(*sum, a + b, *share) };
         }
     }
 }
@@ -344,4 +437,65 @@ pub extern "C" fn smoothed_reals(
     to: usize,
 ) {
     smoothed(field, steps, &place, &share, out, many, from..to);
+}
+
+struct Run {
+    cells: Range<usize>,
+    part: usize,
+}
+
+fn first_of(parts: &mut [usize], mut part: usize) -> usize {
+    while parts[part] != part {
+        parts[part] = parts[parts[part]];
+        part = parts[part];
+    }
+    part
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn labelled(solid: Given<bool>, shape: &[usize; 3], mut out: Filled<i32>) -> usize {
+    let [_, wide, tall] = *shape;
+    let (mut runs, mut parts, mut lines) = (Vec::<Run>::new(), Vec::new(), vec![0]);
+    for (n, solid) in solid.chunks_exact(tall.max(1)).enumerate() {
+        let beside = if n % wide > 0 { lines[n - 1]..lines[n] } else { 0..0 };
+        let before = if n >= wide { lines[n - wide]..lines[n - wide + 1] } else { 0..0 };
+        let mut near = [beside, before];
+        let mut at = run(false, solid);
+        while at < tall {
+            let cells = at..at + run(true, &solid[at..]);
+            let mut part = parts.len();
+            parts.push(part);
+            for near in &mut near {
+                while near.start < near.end && runs[near.start].cells.start < cells.end {
+                    if runs[near.start].cells.end > cells.start {
+                        let other = first_of(&mut parts, runs[near.start].part);
+                        let (low, high) = (part.min(other), part.max(other));
+                        (parts[high], part) = (low, low);
+                    }
+                    if runs[near.start].cells.end > cells.end {
+                        break;
+                    }
+                    near.start += 1;
+                }
+            }
+            at = cells.end + run(false, &solid[cells.end..]);
+            runs.push(Run { cells, part });
+        }
+        lines.push(runs.len());
+    }
+    let (mut count, mut label) = (0, vec![0; parts.len()]);
+    for part in 0..parts.len() {
+        let first = first_of(&mut parts, part);
+        if first == part {
+            count += 1;
+            label[part] = count;
+        }
+        label[part] = label[first];
+    }
+    for (n, out) in out.chunks_exact_mut(tall.max(1)).enumerate() {
+        for run in &runs[lines[n]..lines[n + 1]] {
+            out[run.cells.clone()].fill(label[run.part]);
+        }
+    }
+    count as usize
 }

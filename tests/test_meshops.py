@@ -35,6 +35,14 @@ def test_rows_told_apart_as_numbers_are_those_that_numpy_finds():
         assert np.array_equal(found[0], first) and np.array_equal(found[1], inverse.reshape(-1))
 
 
+def test_points_at_the_same_place_get_the_number_that_numpy_gives_them():
+    points = np.random.default_rng(2).choice([-1.5, -0.0, 0.0, 0.25, 7e-9], (400, 3))
+    for given in (points, points.astype(np.float32)):
+        places, expected = np.unique(given + 0.0, axis=0, return_inverse=True)
+        first, inverse = meshops.places(given)
+        assert np.array_equal(given[first], places) and np.array_equal(inverse, expected.reshape(-1))
+
+
 def test_the_rim_of_an_open_mesh_is_its_edges_with_a_face_on_one_side():
     V, F = sphere(radius=0.1)
     assert len(meshops.rim(F, len(V))) == 0

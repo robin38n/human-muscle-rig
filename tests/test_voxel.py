@@ -57,8 +57,9 @@ def test_distances_and_nearest_voxels_are_those_of_scipy_to_the_last_bit(monkeyp
     assert np.array_equal(voxel.distance(solid, 4), np.minimum(expected, 5))
     for radius in (0.0021, 0.004, 0.0075):
         assert np.array_equal(voxel.within(solid, radius, H), expected * H <= radius)
-    at = np.argwhere(np.ones(solid.shape, bool))
-    assert np.array_equal(voxel.Nearest(solid)(at), nearest.reshape(3, -1).T)
+    assert np.array_equal(voxel.nearest(solid), np.ravel_multi_index(tuple(nearest), solid.shape))
+    with pytest.raises(ValueError, match="no cell is solid"):
+        voxel.nearest(solid & False)
 
 
 @pytest.mark.parametrize("shape", [(700, 2, 21), (2, 700, 21), (2, 3, 700), (1, 1, 5), (64, 48, 16)])
@@ -67,9 +68,19 @@ def test_distances_are_exact_however_long_the_grid_and_however_few_its_voxels(sh
     for share in (0.0003, 0.004, 0.5):
         solid = rng.random(shape) < share
         solid[tuple(rng.integers(0, shape))] = True
-        expected = ndimage.distance_transform_edt(~solid)
+        expected, nearest = ndimage.distance_transform_edt(~solid, return_indices=True)
         assert np.array_equal(voxel.distance(solid), expected)
+        assert np.array_equal(voxel.nearest(solid), np.ravel_multi_index(tuple(nearest), shape))
         assert np.array_equal(voxel.distance(solid, 13.4), np.minimum(expected, 15))
+
+
+@pytest.mark.parametrize("share", [0.0, 0.1, 0.35, 0.6, 1.0])
+def test_connected_parts_have_the_numbers_that_scipy_gives_them(share):
+    rng = np.random.default_rng(3)
+    for shape in ((9, 14, 37), (1, 40, 3), (30, 1, 1)):
+        solid = rng.random(shape) < share
+        (labels, count), (expected, expected_count) = voxel.labelled(solid), ndimage.label(solid)
+        assert count == expected_count and np.array_equal(labels, expected)
 
 
 def test_what_is_worked_out_in_slabs_is_what_scipy_gives_for_the_whole(monkeypatch):
@@ -123,7 +134,10 @@ def test_the_kernels_give_the_bits_of_numpy_and_scipy(monkeypatch, seed):
         for radius in (0.0021, 0.004, 0.0075, 0.03):
             yield voxel.within(solid, radius, H)
         yield voxel.filled(solid)
-        for sigma in (0.6, 1.3, 2.1, 3.0):
+        yield voxel.labelled(solid)[0]
+        if solid.any():
+            yield voxel.nearest(solid)
+        for sigma in (0.6, 1.3, 2.1, 3.0, 5.1):
             for mode in ("reflect", "nearest"):
                 yield voxel.smoothed(field, sigma, mode)
                 yield voxel.smoothed(field.astype(np.float32), sigma, mode)
@@ -133,6 +147,7 @@ def test_the_kernels_give_the_bits_of_numpy_and_scipy(monkeypatch, seed):
                 yield voxel.voxelize(P, F, grid)
         for shape in ((0, 3, 4), (3, 0, 4), (3, 4, 0)):
             yield voxel.distance(np.zeros(shape, bool))
+            yield voxel.labelled(np.zeros(shape, bool))[0]
             yield voxel.voxelize(V, F, voxel.Grid(whole.lo, shape, H))
 
     fast = list(all_of_them())

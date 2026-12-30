@@ -8,7 +8,7 @@ The longest steps of the pipeline need compiled code. It was C until now.
 - A compiled part is one file, `pipeline/*.rs`. `rustc` compiles it when it is first needed, and Python calls it.
 - It uses Rust's standard library only, without Cargo and crates.
 - NumPy and SciPy can do the same work with the same result. The model builds without Rust too.
-- A step moves to Rust when that saves much time and keeps every bit of the result.
+- A step moves to Rust if that saves much time and keeps every bit.
 - Python divides the work among the cores. A compiled part starts no threads.
 
 **Rejected.**

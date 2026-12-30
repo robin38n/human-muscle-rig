@@ -48,6 +48,11 @@ def unique_rows(rows):
     return first, inverse.reshape(-1)
 
 
+def places(points):
+    ranks = [np.unique(along, return_inverse=True)[1] for along in np.transpose(points)]
+    return unique_rows(np.stack(ranks, axis=1))
+
+
 def weld(V, F, tol=1e-6):
     first, inverse = unique_rows(np.round(V / tol).astype(np.int64))
     F = drop_degenerate(inverse[F])

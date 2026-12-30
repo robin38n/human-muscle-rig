@@ -1,5 +1,4 @@
 import numpy as np
-from scipy import ndimage
 from scipy.spatial import cKDTree
 from skimage import measure
 
@@ -15,7 +14,7 @@ def fill_holes(occ):
 
 
 def largest(occ):
-    labels, n = ndimage.label(occ)
+    labels, n = voxel.labelled(occ)
     if n <= 1:
         return occ
     return labels == np.bincount(labels[occ]).argmax()

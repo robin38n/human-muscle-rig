@@ -56,7 +56,7 @@ def measure(m, arm):
     corner = (matrices[sk.index("blade_angle_r")] @ np.append(sk.positions[sk.index("blade_angle_r")], 1))[:2]
     round_the_corner = np.hypot(np.abs(x) + corner[0], y - corner[1]) < ROUND_THE_CORNER
     deltoid = F[of("deltoid_anterior", "deltoid_lateral", "deltoid_posterior")]
-    pairs = meshops.adjacent(np.unique(V, axis=0, return_inverse=True)[1].ravel()[deltoid])[1]
+    pairs = meshops.adjacent(meshops.places(V)[1][deltoid])[1]
     turned = _angles(P, deltoid, pairs) - _angles(V, deltoid, pairs)
     size = meshops.face_areas(V, deltoid)[pairs].sum(axis=1)
     return {

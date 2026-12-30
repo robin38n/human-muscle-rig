@@ -131,11 +131,8 @@ def extremity_regions(body, skeleton, structure_limb):
         bones = body.extremity[kind][body.label]
         block = body.window(bones, BLEND + 2 * radius + 0.01)
         label, part = body.label[block], body.part[block]
-        nearest = ndimage.distance_transform_edt(part == 0, return_distances=False, return_indices=True)
-        own = body.extremity[kind][label[tuple(nearest)]]
-        nearest = ndimage.distance_transform_edt(label == 0, return_distances=False, return_indices=True)
-        own &= structure_limb[label[tuple(nearest)]] == limbs.index(LIMB[kind]) + 1
-        del nearest
+        own = body.extremity[kind][label.take(voxel.nearest(part != 0))]
+        own &= structure_limb[label.take(voxel.nearest(label != 0))] == limbs.index(LIMB[kind]) + 1
         return kind, block, (voxel.distance(own) * body.grid.h).astype(np.float32)
 
     return parallel.tmap(region, CLOSE.items())
@@ -304,8 +301,7 @@ def limbs_of(body, skeleton, structure_limb):
     blocks, pads = lattice.blocks(body.label, COARSE)
     label = blocks[:, f // 2, :, f // 2, :, f // 2]
     limb = np.where(label > 0, structure_limb[label], -1)
-    nearest = ndimage.distance_transform_edt(limb < 0, return_distances=False, return_indices=True)
-    limb = limb[tuple(nearest)]
+    limb = limb.take(voxel.nearest(limb >= 0))
     origin = (np.array(body.grid.lo) - [p[0] for p in pads]) * body.grid.h
     centres = [origin[a] + (np.arange(limb.shape[a]) + 0.5) * body.grid.h * f for a in range(3)]
     x, y, z = np.meshgrid(*centres, indexing="ij", sparse=True)

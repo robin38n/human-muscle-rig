@@ -2,7 +2,7 @@ from collections import Counter
 from dataclasses import dataclass, field, fields
 
 import numpy as np
-from scipy import ndimage, sparse
+from scipy import sparse
 from scipy.sparse import csgraph
 from scipy.spatial import cKDTree
 
@@ -124,20 +124,20 @@ class Lattice:
     def _around(self):
         solid = (self.label > 0) | _upsample(self.cavities(), self.label.shape)
         free = np.pad(~solid, ((1, 0), (1, 1), (1, 1)), constant_values=True)
-        parts, _ = ndimage.label(free)
+        parts, _ = voxel.labelled(free)
         return (parts == parts[0, 0, 0])[1:, 1:-1, 1:-1]
 
     def cavities(self):
         h = 2 * self.grid.h
         inside = self.inside[::2, ::2, ::2]
-        depth, nearest = ndimage.distance_transform_edt(inside, return_indices=True)
+        depth, nearest = voxel.distance(~inside), voxel.nearest(~inside)
         tissue = _coarsen(self.label > 0)[: inside.shape[0], : inside.shape[1], : inside.shape[2]]
         state = np.where(tissue, 1, np.where(inside, 0, 2)).astype(np.int8)
         sees = np.zeros(inside.shape, bool)
         for axis, sign in ((0, -1), (1, 1), (1, -1), (2, 1), (2, -1)):
             sees |= _sight(state, axis, sign)
         start = np.argwhere((depth * h > CAVITY) & ~sees)
-        end = nearest[:, start[:, 0], start[:, 1], start[:, 2]].T
+        end = np.column_stack(np.unravel_index(nearest[tuple(start.T)], inside.shape))
         length = np.linalg.norm(end - start, axis=1)
         direction = (end - start) / length[:, None]
         blocked = np.zeros(len(start), bool)
@@ -198,8 +198,8 @@ def _owners(model_, entries):
 
 
 def _weld(V, F):
-    U, inverse = np.unique(V, axis=0, return_inverse=True)
-    return U, inverse.ravel()[F]
+    first, inverse = meshops.places(V)
+    return V[first], inverse[F]
 
 
 @dataclass

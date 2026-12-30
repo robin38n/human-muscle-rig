@@ -327,7 +327,6 @@ def solid(m, spacing):
 class Limbs:
     def __init__(self, m, closed=None, surface=None, spacing=0.004):
         from scipy import sparse
-        from scipy.spatial import cKDTree
 
         from .. import voxel
 
@@ -350,7 +349,8 @@ class Limbs:
         trunk = in_limbs < 0.5
         self.grid, inside = solid(closed or m, spacing)
         cells = np.argwhere(inside)
-        nearest = cKDTree(V).query(self.grid.world(cells), workers=parallel.cores())[1]
+        in_blocks = np.lexsort((cells // 4).T)
+        nearest = native.nearest(V, native.beside(V), self.grid.world(cells), np.inf, in_blocks)
         inside[tuple(cells[~trunk[nearest]].T)] = False
         box = [slice(own.min() - 1, own.max() + 2) for own in np.nonzero(inside)]
         self.corner = [own.start for own in box]

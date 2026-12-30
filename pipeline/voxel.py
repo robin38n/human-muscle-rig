@@ -2,7 +2,6 @@ from dataclasses import dataclass
 
 import numpy as np
 from scipy import ndimage
-from scipy.spatial import cKDTree
 from skimage import measure
 
 from . import meshops, native, parallel
@@ -106,7 +105,7 @@ def voxelize(V, F, grid, chunk=4_000_000):
     return np.cumsum(acc, axis=2, dtype=np.int16)[:, :, :nz] > 0
 
 
-SPACING, FUSED = 0.6, 8
+SPACING = 0.6
 
 
 def surface(V, F, grid):
@@ -182,12 +181,17 @@ def _squares(solid, reach):
     solid, out = np.ascontiguousarray(solid, bool), np.empty(shape, np.float32)
     if not out.size:
         return out
-    for work, count in (
-        (lambda part: planes(solid[part], shape, limit, out[part]), shape[0]),
-        (lambda part: lines(shape, limit, out, part.start, part.stop), shape[1]),
-    ):
-        parallel.tmap(work, _planes(count, solid.size // max(count, 1)))
+    _by_planes_and_lines(
+        lambda part: planes(solid[part], shape, limit, out[part]),
+        lambda part: lines(shape, limit, out, part.start, part.stop),
+        shape,
+    )
     return out
+
+
+def _by_planes_and_lines(planes, lines, shape):
+    parallel.tmap(planes, _planes(shape[0], shape[1] * shape[2]))
+    parallel.tmap(lines, _planes(shape[1], shape[0] * shape[2]))
 
 
 def _squares_of_numpy(solid, reach):
@@ -231,6 +235,22 @@ def distance(solid, reach=np.inf):
     return _roots(_squares(solid, reach))
 
 
+def nearest(solid):
+    if not solid.any():
+        raise ValueError("no cell is solid")
+    planes, lines = (native.compiled("voxel", name) for name in ("nearest_in_planes", "nearest_in_lines"))
+    if planes is None:
+        at = ndimage.distance_transform_edt(~solid, return_distances=False, return_indices=True)
+        return np.ravel_multi_index(at.reshape(3, -1), solid.shape).reshape(solid.shape)
+    solid, shape, out = np.ascontiguousarray(solid), solid.shape, np.empty(solid.shape)
+    _by_planes_and_lines(
+        lambda part: planes(solid[part], shape, part.start, out[part]),
+        lambda part: lines(shape, out, part.start, part.stop),
+        shape,
+    )
+    return out.view(np.int64)
+
+
 def _roots(found):
     out = np.empty(found.shape)
 
@@ -246,24 +266,6 @@ def within(solid, radius, h):
     counts = np.sqrt(np.arange(most + 1, dtype=float)) * h <= radius
     most = np.flatnonzero(counts)[-1]
     return _squares(solid, np.sqrt(most)) <= most
-
-
-class Nearest:
-    def __init__(self, solid):
-        self.solid = solid
-        rim = np.argwhere(solid & grown(~solid))
-        self.rim = rim[np.lexsort(rim.T)]
-        self.tree = cKDTree(self.rim)
-
-    def __call__(self, index):
-        out, many = np.array(index), 8
-        todo = np.flatnonzero(~self.solid[tuple(out.T)])
-        while len(todo):
-            far, near = self.tree.query(index[todo], k=many, workers=parallel.cores() if len(todo) > 10_000 else 1)
-            alike = far == far[:, :1]
-            out[todo] = self.rim[np.where(alike, near, len(self.rim)).min(axis=1)]
-            todo, many = todo[alike[:, -1]], 4 * many
-        return out
 
 
 def grown(solid, steps=1):
@@ -295,9 +297,16 @@ def opened(solid, ball):
     return moved(held, np.zeros_like(held), np.logical_or)[tuple(slice(s, -s or None) for s in size)]
 
 
+def labelled(solid):
+    if in_rust := native.compiled("voxel", "labelled"):
+        labels = np.zeros(solid.shape, np.int32)
+        return labels, in_rust(np.ascontiguousarray(solid), solid.shape, labels)
+    return ndimage.label(solid)
+
+
 def filled(solid, levels=True):
     if not levels:
-        free, count = ndimage.label(~solid)
+        free, count = labelled(~solid)
         faces = [np.unique(np.moveaxis(free, axis, 0)[[0, -1]]) for axis in range(3)]
         open_ = np.zeros(count + 1, bool)
         open_[np.concatenate(faces)] = True
@@ -326,7 +335,7 @@ def filled(solid, levels=True):
 def smoothed(field, sigma, mode="reflect"):
     radius, out = int(4 * float(sigma) + 0.5), np.empty_like(field)
     kernel = {np.float32: "smoothed_singles", np.float64: "smoothed_reals"}.get(field.dtype.type)
-    in_rust = native.compiled("voxel", kernel) if kernel and radius <= FUSED else None
+    in_rust = native.compiled("voxel", kernel) if kernel else None
     if in_rust:
         field, out = np.ascontiguousarray(field), np.empty(field.shape, field.dtype)
         single = np.zeros(4 * radius + 1)

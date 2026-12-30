@@ -44,12 +44,20 @@ def _array(kind, row):
     return SimpleNamespace(from_param=from_param)
 
 
+def _row(kind):
+    def from_param(numbers):
+        if len(numbers) != kind._length_:
+            raise TypeError(f"{len(numbers)} numbers are not {kind._length_}")
+        return kind(*numbers)
+
+    return SimpleNamespace(from_param=from_param)
+
+
 def _taken(rust):
     if array := re.fullmatch(r"(?:Given|Filled|Shared)<\[*(\w+)([^>]*)>", rust):
         return _array(KINDS[array[1]], tuple(map(int, re.findall(r"\d+", array[2])))[::-1])
     if row := re.fullmatch(r"&\[(\w+); (\d+)\]", rust):
-        row = np.ctypeslib.as_ctypes_type(KINDS[row[1]]) * int(row[2])
-        return SimpleNamespace(from_param=lambda numbers: row(*numbers))
+        return _row(np.ctypeslib.as_ctypes_type(KINDS[row[1]]) * int(row[2]))
     return np.ctypeslib.as_ctypes_type(KINDS[rust]) if rust in KINDS else ctypes.c_void_p
 
 

@@ -6,7 +6,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from . import blender, meshops, parallel, trace
+from . import blender, meshops, native, parallel, trace
 
 
 def _to_blender(points):
@@ -20,9 +20,14 @@ def _from_blender(points):
 
 
 def _edges(F):
+    shares = 8 if len(F) >= 1000 else 1
+    if in_rust := native.compiled("edges"):
+        F = np.ascontiguousarray(F, np.int64)
+        ends, begins = np.empty((F.size, 2), np.int64), np.empty(F.shape, np.int64)
+        return ends[: in_rust(F, shares, ends, begins)], begins
     ends = np.sort(np.stack([np.roll(F, 1, axis=1), F], axis=2).reshape(-1, 2).astype(np.int64), axis=1)
     _, first, which = np.unique(ends[:, 0] << 32 | ends[:, 1], return_index=True, return_inverse=True)
-    order = np.lexsort((first, ends[first, 0] % (8 if len(F) >= 1000 else 1)))
+    order = np.lexsort((first, ends[first, 0] % shares))
     place = np.empty_like(order)
     place[order] = np.arange(len(order))
     return ends[first[order]], np.roll(place[which].reshape(-1, 3), -1, axis=1)

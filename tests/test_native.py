@@ -45,6 +45,8 @@ def test_compiled_code_refuses_an_array_of_another_kind_or_shape_or_in_pieces():
     for wrong in (V.astype(np.float32), V[:, :2], V[::2], V.T, V.reshape(3, 6), np.asfortranarray(V)):
         with pytest.raises(ctypes.ArgumentError):
             fill(wrong, F, shape, out)
+    with pytest.raises(ctypes.ArgumentError):
+        fill(V, F, shape[:2], out)
 
 
 @needs_rust
@@ -126,6 +128,19 @@ def test_points_posed_in_rust_lie_where_scipy_puts_them(monkeypatch, frames):
     compiled = np.array(list(skinned.each(stack)))
     monkeypatch.setattr(native, "compiled", lambda *_: None)
     assert np.allclose(compiled, list(skinned.each(stack)), rtol=0, atol=1e-14) and len(compiled) == frames
+
+
+@needs_rust
+def test_skinned_points_have_the_bits_that_numpy_gives_them(monkeypatch):
+    rng, skeleton = np.random.default_rng(3), tiny_model().skeleton
+    matrices = _turned(skeleton, 1)[0]
+    for count in (0, 1, 700):
+        V, joints = rng.normal(size=(count, 3)), rng.integers(0, len(skeleton.names), (count, 4))
+        weights = rng.random((count, 4)).astype(np.float32)
+        compiled = pose.skin(V, joints, weights, matrices)
+        with monkeypatch.context() as patched:
+            patched.setattr(native, "compiled", lambda *_: None)
+            assert np.array_equal(compiled, pose.skin(V, joints, weights, matrices)) and compiled.shape == (count, 3)
 
 
 @needs_rust

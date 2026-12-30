@@ -430,12 +430,7 @@ class Tissue:
 
     @functools.cached_property
     def nearest(self):
-
-        def to(own):
-            near = ndimage.distance_transform_edt(~own, return_distances=False, return_indices=True)
-            return np.ravel_multi_index(near.reshape(3, -1), own.shape)
-
-        return parallel.tmap(to, self.usable())
+        return parallel.tmap(lambda own: voxel.nearest(own).ravel(), self.usable())
 
     def usable(self):
         return [self.domain & ((self.limb == k) | self.joined) for k in range(self.limbs)]
