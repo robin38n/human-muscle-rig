@@ -170,17 +170,60 @@ SMOOTHED = {np.float32: "smoothed_singles", np.float64: "smoothed_reals"}
 
 
 def _squares(solid, reach):
-    planes, lines = (native.compiled("voxel", name) for name in ("planes", "lines"))
-    reach = np.ceil(reach)
-    shape, limit = solid.shape, np.float32((reach + 1) ** 2)
-    solid, out = np.ascontiguousarray(solid, bool), np.empty(shape, np.float32)
-    if not out.size:
-        return out
-    _by_planes_and_lines(
-        lambda part: planes(solid[part], shape, limit, out[part]),
-        lambda part: lines(shape, limit, out, part.start, part.stop),
-        shape,
-    )
+    if not solid.size:
+        return np.empty(solid.shape, np.float32)
+    if sum((n - 1) ** 2 for n in solid.shape) > 1 << (np.finfo(np.float32).nmant + 1):
+        return _squares_numpy(solid, reach)
+    bits, values, small = (np.ctypeslib.ndpointer(t, flags="C_CONTIGUOUS") for t in (bool, np.float32, np.int32))
+    first = native.compiled("voxel", "first_axis", native.WHOLE, native.WHOLE, bits, values)
+    more = native.compiled("voxel", "next_axis", *([native.WHOLE] * 5), values, values, small)
+    if first is None or more is None:
+        return _squares_numpy(solid, reach)
+    solid = np.ascontiguousarray(solid, dtype=bool)
+    n, h, w = solid.shape
+    limit = max(0, int(min(reach, max(n, h))))
+    out = np.empty(solid.shape, np.float32)
+
+    def room(length):
+        return np.empty((length, 64), np.float32), np.empty((3, length), np.int32)
+
+    def planes(part):
+        first((part.stop - part.start) * h, w, solid[part], out[part])
+        work, indices = room(h)
+        for k in range(part.start, part.stop):
+            more(h, w, w, limit, work.shape[1], out[k], work, indices)
+
+    def columns(part):
+        work, indices = room(n)
+        start = out.reshape(-1)[part.start * w :]
+        more(n, (part.stop - part.start) * w, h * w, limit, work.shape[1], start, work, indices)
+
+    parallel.tmap(planes, _planes(n, h * w))
+    parallel.tmap(columns, _planes(h, n * w))
+    return out
+
+
+def _squares_numpy(solid, reach):
+    out = np.empty(solid.shape, np.float32)
+    z, none = np.arange(solid.shape[2], dtype=np.float32), np.float32(np.inf)
+
+    def across(part):
+        own = solid[:, part]
+        before = np.maximum.accumulate(np.where(own, z, -none), axis=2)
+        after = np.minimum.accumulate(np.where(own, z, none)[:, :, ::-1], axis=2)[:, :, ::-1]
+        line = np.minimum(z - before, after - z) ** 2
+        best = line.copy()
+        _nearer(line, best, reach)
+        out[:, part] = best
+
+    def up(part):
+        line = np.ascontiguousarray(out[part].transpose(1, 0, 2))
+        best = line.copy()
+        _nearer(line, best, reach)
+        out[part] = best.transpose(1, 0, 2)
+
+    for work, own, other in ((across, 0, 1), (up, 1, 0)):
+        parallel.tmap(work, _planes(solid.shape[other], solid.shape[own] * solid.shape[2]))
     return out
 
 
@@ -212,6 +255,8 @@ def nearest(solid):
 
 def _roots(found):
     out = np.empty(found.shape)
+    if not found.size:
+        return out
 
     def root(part):
         np.sqrt(found[part], out=out[part], dtype=float)
