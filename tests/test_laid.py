@@ -176,7 +176,8 @@ def test_the_search_in_rust_finds_the_weights_of_numpy_whatever_the_cores(monkey
     for cores in "13":
         monkeypatch.setenv("PIPELINE_JOBS", cores)
         some.append(found())
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    others = native.compiled
+    monkeypatch.setattr(native, "compiled", lambda name, *more: None if name == "laid" else others(name, *more))
     slow = found()
     assert all(np.array_equal(a, b) for fast in some for a, b in zip(fast, slow))
     moved = np.abs(slow[0] - W / W.sum(axis=1, keepdims=True))[~held]
