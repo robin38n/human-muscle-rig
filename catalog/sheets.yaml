@@ -665,7 +665,7 @@ sheets:
     rounded: [0, 1.5]
     thickness: [1.4, 1.26, 1.01]
     depth: [0.2, 1, 1]
-    cover: [2]
+    cover: [2, 2, 1]
   - structure: plantar_aponeurosis
     part: plantar_aponeurosis_slip_2
     region: sole

@@ -542,6 +542,7 @@ structures:
       - {element: FJ1534, name: right longissimus cervicis}
       - {element: FJ1533, name: right longissimus capitis}
       - {element: FJ1543, name: spinalis}
+    flush: {with: [erector_spinae], round: 3, reach: 3}
   - id: deep_spinal_muscles
     cell: 160
     layer: muscles
@@ -1092,7 +1093,7 @@ structures:
     parts:
       - {element: FJ1403, name: right adductor magnus}
       - {element: FJ1404, name: right adductor minimus}
-    clings: {to: hip_bone, mm: 30}
+    clings: {to: hip_bone, mm: 40}
   - id: gracilis
     cell: 272
     layer: muscles
