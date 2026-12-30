@@ -1,11 +1,8 @@
 import numpy as np
-from scipy import ndimage
-from scipy.spatial import ConvexHull
-from skimage import measure as lines
 
-from .. import closed, meshops, pose, rays
+from .. import closed, meshops, native, pictures, pose, rays
 from . import raised
-from .places import _across, _shaded, _unit
+from .places import _unit
 
 POSES = {
     "in a hang": raised.HANG,
@@ -51,21 +48,12 @@ class Picture:
     def __init__(self, P, F, kind, part, view):
         self.P, self.F = P, F
         self.axes = rays.across(rays.looking(view), STEP)
-        i, j, depth, _, face = rays._laid(self.axes @ rays._corners(P, F), None, 0)
-        self.low = np.array([i.min(), j.min()])
-        at = tuple((k - low).astype(int) for k, low in zip((i, j), self.low))
-        size, bits = tuple(k.max() + 1 for k in at), len(F).bit_length()
-
-        def nearest(some, numbered):
-            least = np.full(size, np.iinfo(np.int64).max)
-            np.minimum.at(least, tuple(k[some] for k in at), numbered[some])
-            return least
-
-        first = nearest(slice(None), ((depth - depth.min()) << bits) + face)
-        hit = first < np.iinfo(np.int64).max
+        lines = np.ascontiguousarray(self.axes @ P.T)
+        least, self.low, first, cover = pictures.layered(lines, F, kind == TRAPEZIUS)
+        hit, bits = first != native.NONE, len(F).bit_length()
         self.face = np.where(hit, first & ((1 << bits) - 1), -1)
-        self.depth = np.where(hit, (first >> bits) * 1e-7, np.inf)
-        self.cover = nearest(kind[face] == TRAPEZIUS, depth - depth.min()) * 1e-7
+        self.depth = np.where(hit, ((first >> bits) - least) * 1e-7, np.inf)
+        self.cover = np.where(cover != native.NONE, cover - least, native.NONE) * 1e-7
         self.kind, self.part = np.where(hit, kind[self.face], NOTHING), np.where(hit, part[self.face], -1)
 
     def place(self, point):
@@ -73,20 +61,14 @@ class Picture:
 
     def normals(self, N, mask):
         i, j = np.nonzero(mask)
-        F = self.F[self.face[i, j]]
-        q = self.P[F] @ self.axes[:2].T
-        a, b, p = q[:, 1] - q[:, 0], q[:, 2] - q[:, 0], np.stack([i, j], 1) + self.low - q[:, 0]
-        area = _across(a, b)
-        s, t = _across(p, b) / area, _across(a, p) / area
-        shares = np.clip(np.stack([1 - s - t, s, t], 1), 0, 1)
+        places, spots = self.P @ self.axes[:2].T, np.stack([i, j], 1) + self.low
         out = np.zeros((*mask.shape, 3))
-        out[i, j] = _unit(np.einsum("nk,nkc->nc", shares, N[F]))
+        out[i, j] = pictures.between_corners(places, self.F, self.face[i, j], spots, N)
         return out
 
 
 def _outline(mask):
-    found = lines.find_contours(np.pad(mask, 1).astype(float), 0.5)
-    return max(found, key=len)[:-1] - 1 if found else np.zeros((0, 2))
+    return pictures.outline(mask)
 
 
 def _until(line, stop):
@@ -98,7 +80,7 @@ def _reversed(ring):
 
 
 def _edge_of_trapezius(picture, mask, root):
-    ring = _outline(ndimage.binary_fill_holes(closed.largest(mask[None])[0]))
+    ring = _outline(pictures.filled_holes(closed.largest(mask[None])[0]))
     if not len(ring):
         return ring
     ring = np.roll(ring, -np.argmin(ring[:, 0]), axis=0)
@@ -107,7 +89,7 @@ def _edge_of_trapezius(picture, mask, root):
 
 
 def _beside(picture, mask, ring):
-    along = _unit(np.gradient(ndimage.gaussian_filter1d(ring, 1, axis=0, mode="wrap"), axis=0))
+    along = _unit(np.gradient(pictures.gaussian(ring, 1, mode="wrap", axes=(0,)), axis=0))
     out = np.stack([-along[:, 1], along[:, 0]], axis=1)
 
     def at(values, points):
@@ -124,16 +106,16 @@ def _edge_of_latissimus(picture, mask):
         return ring
     beside, further = _beside(picture, mask, ring)
     covered = (beside == TRAPEZIUS) & (further < 0.001)
-    covered = ndimage.binary_closing(np.tile(covered, 3), np.ones(5))[len(ring) : 2 * len(ring)]
+    covered = pictures.shrunk(pictures.grown(np.tile(covered, 3), 2), 2)[len(ring) : 2 * len(ring)]
     if covered.all() or not covered.any():
         return ring[:0]
-    runs, _ = ndimage.label(np.roll(covered, -np.argmin(covered)))
+    runs, _ = pictures.labelled(np.roll(covered, -np.argmin(covered)))
     run = np.roll(runs == np.argmax(np.bincount(runs)[1:]) + 1, np.argmin(covered))
     top = np.flatnonzero(run)[np.argmax(ring[run, 0])]
     ring, beside, run = (np.roll(each, -top, axis=0) for each in (ring, beside, run))
     if run[1:6].mean() > 0.5:
         ring, beside = _reversed(ring), _reversed(beside)
-    ends = ndimage.binary_opening(np.isin(beside, (NOTHING, ARM)), np.ones(3))
+    ends = pictures.grown(pictures.shrunk(np.isin(beside, (NOTHING, ARM))))
     return _until(ring, ends)
 
 
@@ -144,7 +126,7 @@ def _curve(line):
         return np.zeros((0, 2))
     even = np.stack([np.interp(np.arange(far[-1]), far, axis) for axis in line.T], axis=1)
     before, after = 2 * even[0] - even[4 * SMOOTHED_MM : 0 : -1], 2 * even[-1] - even[-2 : -4 * SMOOTHED_MM - 2 : -1]
-    soft = ndimage.gaussian_filter1d(np.concatenate([before, even, after]), SMOOTHED_MM, axis=0)
+    soft = pictures.gaussian(np.concatenate([before, even, after]), SMOOTHED_MM, mode="reflect", axes=(0,))
     return soft[4 * SMOOTHED_MM + TRIMMED_MM : -4 * SMOOTHED_MM - TRIMMED_MM]
 
 
@@ -171,8 +153,7 @@ def _hollow(curve):
     if not len(curve):
         return 0.0
     inside = curve[[0, -1]] - [0, 1000]
-    sides = ConvexHull(np.concatenate([curve, inside])).equations
-    return max(-(curve @ sides[:, :2].T + sides[:, 2]).max(axis=1).min(), 0.0) / 1000
+    return pictures.deepest(np.concatenate([curve, inside]), curve) / 1000
 
 
 def _sheets(picture, mask):
@@ -182,8 +163,8 @@ def _sheets(picture, mask):
         ahead, behind = ((slice(None),) * axis + (some,) for some in (slice(1, None), slice(None, -1)))
         single[ahead] &= ~step
         single[behind] &= ~step
-    labels, _ = ndimage.label(single)
-    for n, box in enumerate(ndimage.find_objects(labels), 1):
+    labels, count = pictures.labelled(single)
+    for n, box in enumerate(pictures.boxes(labels, count), 1):
         sheet = labels[box] == n
         if sheet.sum() * STEP**2 > SHEET_AREA:
             yield box, sheet
@@ -192,29 +173,17 @@ def _sheets(picture, mask):
 def _off_the_broad_form(depth, sheet):
     size = BROAD / STEP
     x = np.arange(-round(REACH * size), round(REACH * size) + 1) / size
-    weights = [np.exp(-(x**2) / 2) * x**p for p in range(5)]
+    weights = np.stack([np.exp(-(x**2) / 2) * x**p for p in range(5)])
     at = np.nonzero(sheet)
     held = np.where(sheet, depth - depth[at].mean(), 0.0)
-
-    def round_about(values, p, q):
-        rows = ndimage.correlate1d(values, weights[p], axis=0, mode="constant")
-        return ndimage.correlate1d(rows, weights[q], axis=1, mode="constant")[at]
-
-    terms = [(0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2)]
-    there = sheet.astype(float)
-    moments = {(p, q): round_about(there, p, q) for p in range(5) for q in range(5 - p)}
-    A = np.stack([np.stack([moments[a + c, b + d] for c, d in terms], -1) for a, b in terms], -2)
-    A += 1e-6 * A[:, :1, :1] * np.eye(6)
-    form = np.linalg.solve(A, np.stack([round_about(held, *term) for term in terms], -1)[..., None])[..., 0]
+    form = pictures.local_forms(sheet.astype(float), held, weights, np.stack(at, 1), 1e-6)
     slope = np.hypot(form[:, 1], form[:, 2]) / BROAD
     return np.where(slope < STEEP, np.abs(held[at] - form[:, 0]) / np.hypot(1, slope), 0.0)
 
 
 def _turned(normals, sheet):
-    around = [
-        ndimage.gaussian_filter(n, BROAD / STEP, truncate=REACH, mode="constant") for n in normals.transpose(2, 0, 1)
-    ]
-    inner = ndimage.binary_erosion(sheet, iterations=RIM)
+    around = [pictures.gaussian(n, BROAD / STEP, truncate=REACH) for n in normals.transpose(2, 0, 1)]
+    inner = pictures.shrunk(sheet, RIM)
     turned = np.einsum("ij,ij->i", normals[inner], _unit(np.stack(around, axis=-1)[inner]))
     return np.degrees(np.arccos(np.clip(turned, -1, 1)))
 
@@ -230,7 +199,7 @@ def _surface(picture, N, mask):
 
 
 def look(P, F, kind, part, corner, root, view):
-    picture, N = Picture(P, F, kind, part, view), _shaded(P, F[np.isin(kind, list(MUSCLES.values()))])
+    picture, N = Picture(P, F, kind, part, view), pictures.angle_normals(P, F[np.isin(kind, list(MUSCLES.values()))])
     masks = {name: picture.kind == of for name, of in MUSCLES.items()}
     lies_over = masks["latissimus"] & (picture.cover - np.where(masks["latissimus"], picture.depth, 0) < THROUGH)
     i, j = np.nonzero(picture.kind == BONE)
@@ -274,8 +243,9 @@ class Back:
         sk, matrices = self.skeleton, pose.matrices(self.skeleton, spec)
         P = pose.skin(self.V.astype(float), self.joints, self.weights, matrices)
         waist, top = (sk.positions[sk.index(name)][1] for name in ("spine_02", "acromion_r"))
-        x, y = P[self.F, 0], P[self.F, 1]
-        near = (y.max(axis=1) > waist - BELOW) & (y.min(axis=1) < top + ABOVE) & (x.min(axis=1) < PAST_THE_MIDDLE)
+        above, below = np.nextafter(waist - BELOW, np.inf), np.nextafter(top + ABOVE, -np.inf)
+        aside = np.nextafter(PAST_THE_MIDDLE, -np.inf)
+        near = pictures.reaching(P, self.F, (-np.inf, above, -np.inf), (aside, below, np.inf))
         corner, root = (
             (matrices[j] @ np.append(sk.positions[j], 1))[:3] for j in map(sk.index, ("blade_angle_r", "blade_root_r"))
         )
