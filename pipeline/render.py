@@ -79,6 +79,10 @@ def drawn(name, path, layers, view, draw, made):
     return kept.file(name, path, draw_it, layers, view)
 
 
+def begin():
+    blender.begin()
+
+
 def run(only=None, release=None, draw=True):
     out = BUILD / "renders" / "blender"
     out.mkdir(parents=True, exist_ok=True)

@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from . import anchors, catalog, metadata, placing, pose, stretch, tables, trace
+from . import anchors, catalog, metadata, parallel, placing, pose, stretch, tables, trace
 from .paths import BUILD, RIG
 
 VERTICES_PER_LAYER = 400
@@ -104,25 +104,26 @@ def shots(release, motion=None, attachments=None):
     instances = m.instances + [i for i in release.lite.instances if i.id not in names]
     surfaces = catalog.surfaces([i.structure for i in instances])
     use = metadata.usage(instances, motion)
-    paths = dict(attachments) if attachments is not None else {}
-    skin, shown = pose.Surface(m), []
-    for shot in spec["shots"]:
+    if attachments is None and any(shot.get("stretched") for shot in spec["shots"]):
+        attachments = stretch.cached_attachments(m)
+    skin = pose.Surface(m)
+
+    def shown(shot):
         if shot.get("pose") and shot.get("clip"):
             raise ValueError(f"shot {shot['name']}: give a pose or a clip, not both")
         if shot.get("pose") and shot["pose"] not in motion.public:
             raise ValueError(f"shot {shot['name']}: pose {shot['pose']} is not public")
         if (shot.get("use") or shot.get("stretched")) and shot.get("mode", "normal") != "normal":
             raise ValueError(f"shot {shot['name']}: roles are shown in the normal view only")
-        if shot.get("stretched") and not paths:
-            paths.update(stretch.cached_attachments(m))
-        roles = _roles(shot, use, paths, m, clips, motion)
-        shown.append({**_shot(shot, instances, m, skin, clips, motion, width, height, surfaces), **roles})
+        roles = _roles(shot, use, attachments, m, clips, motion)
+        return {**_shot(shot, instances, m, skin, clips, motion, width, height, surfaces), **roles}
+
     return {
         "size": spec["size"],
         "highlightColor": spec["highlight_color"],
         "roleColors": spec["role_colors"],
         "xrayOpacity": spec["xray_opacity"],
-        "shots": shown,
+        "shots": parallel.tmap(shown, spec["shots"]),
         "colourings": [
             {
                 "name": colouring["name"],

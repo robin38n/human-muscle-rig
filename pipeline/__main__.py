@@ -218,7 +218,7 @@ def _all(args, used):
 
     timing.timed("geometry", geometry.run)
     if args.blender and not CARRIED and not stages.models_stand():
-        kept.begin("render", "stages._render", "blender.begin")
+        kept.begin("render", "stages._render", "render.begin")
     timing.timed("models", stages.models)
     fast_mode = args.no_runtime or args.no_record or bool(args.only)
     need_runtime = not args.no_runtime
