@@ -146,23 +146,44 @@ def test_a_sheet_feels_what_is_beneath_it_all_over_its_faces():
         assert np.allclose((sheet.places @ V)[len(V) :: len(F)], inside) and len(sheet.facing) == len(sheet.shares)
 
 
-@pytest.mark.skipif(laid._in_c() is None, reason="needs a C compiler")
-def test_the_forces_worked_out_in_c_are_those_of_numpy(monkeypatch):
-    under, M = [(*trunk(), np.ones((len(trunk()[0]), 1)))], np.tile(np.eye(4), (5, 1, 1, 1))
+@pytest.mark.skipif(laid._descend() is None, reason="needs a C compiler")
+@pytest.mark.parametrize("poses, joints, both", [(5, 5, False), (10, 9, True)])
+def test_the_search_in_c_finds_the_weights_of_numpy_whatever_the_cores(monkeypatch, poses, joints, both):
+    monkeypatch.setattr(laid, "STEPS", (12, (4, 3), 6))
+    monkeypatch.setattr(laid, "WORTH_A_THREAD", 1)
+    (V, F, _), (P, faces), rng = muscle(), trunk(), np.random.default_rng(0)
+    M = np.tile(np.eye(4), (poses, joints, 1, 1))
+    angle = rng.normal(scale=0.2, size=(poses, joints)) * (np.arange(joints) > 0)
+    M[..., 0, 0] = M[..., 2, 2] = np.cos(angle)
+    M[..., 0, 2], M[..., 2, 0] = np.sin(angle), -np.sin(angle)
+    W = rng.random((len(V), joints)) ** 3
+    held = V[:, 0] > 0.09
+    lo, hi = V.min(axis=0) - 0.05, V.max(axis=0) + 0.05
+    beneath, over = (
+        laid.Beneath([(P * out, faces, np.eye(joints)[[0] * len(P)])], M, lo, hi, 0.008, True) for out in (1, 1.12)
+    )
+    more = {"contact": laid.CONTACT, "volume": laid.VOLUME, "fair": laid.FAIR}
+    if both:
+        own = np.arange(0, len(V), 3)
+        theirs = V[own, None] + rng.normal(scale=0.002, size=(len(own), poses, 3))
+        more |= {"beside": (own, theirs, np.full(len(own), 0.001)), "over": over, "trunk": rng.random(len(V))}
+        more |= {"stands": 0.002, "settled": 2e6, "stay": 0.3, "pull": laid.PULL}
 
-    costs = {"contact": laid.CONTACT, "volume": laid.VOLUME, "fair": laid.FAIR}
+    def found():
+        sheet = laid.Sheet([(V, F)], laid.SPREAD if both else laid.MIDDLE)
+        return laid.Fit(sheet, beneath, M, W, np.arange(joints), held, **more).fitted(W)
 
-    def pulled():
-        sheet = laid.Sheet([muscle()[:2]])
-        beneath = laid.Beneath(under, M, sheet.V.min(axis=0) - 0.03, sheet.V.max(axis=0) + 0.03, 0.008, True)
-        fit = laid.Fit(sheet, beneath, M, np.ones((len(sheet.V), 1)), [0], np.zeros(len(sheet.V), bool), **costs)
-        x = sheet.V[:, None] + np.random.default_rng(0).normal(scale=0.01, size=(len(sheet.V), 5, 3))
-        x[:2] += 1
-        return fit._pulled(x, slice(0, 5))
-
-    fast = pulled()
+    some = []
+    for cores in "13":
+        monkeypatch.setenv("PIPELINE_JOBS", cores)
+        some.append(found())
     monkeypatch.setattr(native, "compiled", lambda *_: None)
-    assert np.array_equal(fast, pulled()) and np.abs(fast).min(axis=(0, 1)).all()
+    slow = found()
+    assert all(np.array_equal(fast, slow) for fast in some)
+    assert (
+        np.abs(slow - W / W.sum(axis=1, keepdims=True))[~held].max() > 0.1
+        and ((slow > 0).sum(axis=1)[~held] <= 3).all()
+    )
 
 
 @pytest.fixture(scope="module", params=BODIES)
