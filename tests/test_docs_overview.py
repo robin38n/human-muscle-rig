@@ -32,8 +32,8 @@ def all_stages():
     tree = ast.parse((ROOT / "pipeline" / "__main__.py").read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef) and node.name == "_all":
-            found = {a.name for sub in ast.walk(node) if isinstance(sub, ast.ImportFrom) for a in sub.names}
-            return found - {"kept", "stages", "timing", "trace"}
+            modules = [sub for sub in ast.walk(node) if isinstance(sub, ast.ImportFrom) and not sub.module]
+            return {a.name for sub in modules for a in sub.names} - {"kept", "parallel", "stages", "timing", "trace"}
     pytest.fail("no function _all in pipeline/__main__.py")
 
 
