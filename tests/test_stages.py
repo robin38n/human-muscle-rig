@@ -117,6 +117,13 @@ def test_the_build_runs_in_a_process_of_its_own_and_stands_while_what_it_used_an
     assert stale(repo) == "made other files"
 
 
+def test_what_only_counts_time_and_cost_makes_nothing_anew(repo):
+    make(repo)
+    edit(repo, "pipeline/cost.py", "account[k] += more", "account[k] += 2 * more")
+    edit(repo, "pipeline/timing.py", "with step(name):", "with step(str(name)):")
+    assert stale(repo) == "None"
+
+
 def test_a_stage_after_the_build_stands_when_the_build_runs_again_and_writes_the_same(repo, monkeypatch):
     make(repo)
     used = checks(repo)

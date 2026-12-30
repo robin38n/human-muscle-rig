@@ -17,6 +17,7 @@ ROOT = PACKAGE.parent
 FORMAT = 2
 WHOLE, LEVEL, TOP = "*", "=", "<module>"
 QUIET = {"cache", "cached_property", "contextmanager", "dataclass", "lru_cache", "once"}
+ONLY_COUNT = {f"{PACKAGE.name}/{name}.py" for name in ("cost", "timing")}
 HIDES = {*dir(builtins)}
 ANY = {"eval", "exec", "globals"}
 _FUNCTION = 1
@@ -339,6 +340,7 @@ def _relative(path):
         or "__pycache__" in parts
         or parts[-1] == ".DS_Store"
         or parts[-1].startswith(".tmp.")
+        or "/".join(parts) in ONLY_COUNT
     ):
         return None
     return "/".join(parts)
