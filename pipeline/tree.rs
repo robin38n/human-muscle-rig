@@ -5,6 +5,7 @@ use std::array::from_fn;
 
 const LEAF: usize = 8;
 const DEEPEST: usize = 64;
+const SAMPLED: usize = 64;
 
 type Place = [f64; 3];
 type Box3 = [Place; 2];
@@ -29,18 +30,20 @@ struct Split<'a> {
     points: usize,
 }
 
+fn around(places: impl Iterator<Item = Box3>) -> Box3 {
+    places.fold([[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]], |[low, high], [from, to]| {
+        [
+            from_fn(|k| if from[k] < low[k] { from[k] } else { low[k] }),
+            from_fn(|k| if to[k] > high[k] { to[k] } else { high[k] }),
+        ]
+    })
+}
+
 impl Split<'_> {
     fn under(&mut self, node: usize, held: &mut [(Place, usize)]) {
-        let mut around = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
-        for (at, _) in held.iter() {
-            for k in 0..3 {
-                around[0][k] = around[0][k].min(at[k]);
-                around[1][k] = around[1][k].max(at[k]);
-            }
-        }
-        self.boxes[node] = around;
         let leaves = self.places.len();
         if node >= leaves {
+            self.boxes[node] = around(held.iter().map(|(at, _)| [*at, *at]));
             let (places, ids) = (&mut self.places[node - leaves], &mut self.ids[node - leaves]);
             (*places, *ids) = ([[f64::INFINITY; LEAF]; 3], [self.points; LEAF]);
             for (n, (at, id)) in held.iter().enumerate() {
@@ -55,7 +58,8 @@ impl Split<'_> {
         let position = node - (1 << level);
         let from = position * self.points >> level;
         let middle = ((2 * position + 1) * self.points >> (level + 1)) - from;
-        let wide: Place = from_fn(|k| around[1][k] - around[0][k]);
+        let [low, high] = around(held.iter().step_by((held.len() / SAMPLED).max(1)).map(|(at, _)| [*at, *at]));
+        let wide: Place = from_fn(|k| high[k] - low[k]);
         let axis = if wide[0] >= wide[1] && wide[0] >= wide[2] {
             0
         } else if wide[1] >= wide[2] {
@@ -64,11 +68,12 @@ impl Split<'_> {
             2
         };
         if middle < held.len() {
-            held.select_nth_unstable_by(middle, |a, b| a.0[axis].total_cmp(&b.0[axis]).then(a.1.cmp(&b.1)));
+            held.select_nth_unstable_by(middle, |a, b| a.0[axis].total_cmp(&b.0[axis]));
         }
-        let (low, high) = held.split_at_mut(middle);
-        self.under(2 * node, low);
-        self.under(2 * node + 1, high);
+        let (first, second) = held.split_at_mut(middle);
+        self.under(2 * node, first);
+        self.under(2 * node + 1, second);
+        self.boxes[node] = around([self.boxes[2 * node], self.boxes[2 * node + 1]].into_iter());
     }
 }
 
