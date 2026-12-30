@@ -51,7 +51,7 @@ struct Deepest {
 }
 
 impl Model {
-    fn of(many: usize) -> Self {
+    pub fn of(many: usize) -> Self {
         let (gram, curve, pull) = (vec![0.0; many * many], vec![0.0; many * many], vec![0.0; many]);
         Self { many, gram, curve, pull, values: Vec::new(), slopes: Vec::new(), begins: Vec::new() }
     }
@@ -135,6 +135,12 @@ impl Model {
                 stiffen(counted as f64 / (counted as f64 + SMOOTHED), &mean);
             }
         }
+    }
+
+    pub fn here(&self) -> (Vec<f64>, Vec<f64>) {
+        let (mut bowl, mut way) = (self.gram.clone(), self.pull.iter().map(|pull| -pull).collect::<Vec<f64>>());
+        self.stiffen(&vec![0.0; self.many], &mut Space::default(), &mut bowl, &mut way);
+        (way, bowl)
     }
 
     fn height(&self, bowl: &[f64], held: &[f64], step: &[f64], space: &mut Space) -> f64 {
