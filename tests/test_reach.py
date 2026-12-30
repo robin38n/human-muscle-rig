@@ -177,7 +177,10 @@ mod handed;
 mod holding;
 mod points;
 mod reaching;
+mod regions;
 mod resting;
+mod shapes;
+mod tiles;
 
 use handed::{Filled, Given};
 

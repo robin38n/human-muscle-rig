@@ -6,17 +6,19 @@ use crate::figure::{
     rotated, rows, span, times,
 };
 use crate::handed::Given;
-use crate::holding::{Body, Held, Scratch, axis, turned};
+use crate::holding::{Body, Held, Scratch, axis, felt, turned};
 use std::array::from_fn;
 use std::ops::Range;
 
 const STEPS: usize = 30;
 const HALVINGS: usize = 12;
+const AS_NEAR: f64 = 1.0 + 1e-9;
 const STILL_STANDING: f64 = 1e-10;
 const LONGEST: f64 = 0.2;
 const SLACK: f64 = 1e-3;
 const CUT: f64 = 1e-6;
 const SETTLED: f64 = 1e-4;
+const UNFELT: f64 = 1e-9;
 const KNEE_LOCK: f64 = 90.0;
 const PAST: f64 = 1e-12;
 const FREE: f64 = 1e-9;
@@ -152,6 +154,7 @@ trait Bent {
     fn look(&mut self, x: &[f64], out: &mut Look);
     fn toward(&self, x: &[f64], out: &mut Vec<f64>);
     fn bounds(&self, x: &[f64], low: &mut Vec<f64>, high: &mut Vec<f64>);
+    fn steady(&self, _: &mut [f64]) {}
 }
 
 fn steps(bent: &mut impl Bent, x: &mut Vec<f64>, solver: &mut Solver) -> Vec<f64> {
@@ -167,11 +170,12 @@ fn steps(bent: &mut impl Bent, x: &mut Vec<f64>, solver: &mut Solver) -> Vec<f64
         let (before, mut share, mut better) = (now.off().max(SLACK), 1.0, None);
         for _ in 0..HALVINGS {
             solver.step_within(&now, share, &toward, &low, &high);
+            bent.steady(&mut solver.step);
             let longest = solver.step.iter().fold(0.0_f64, |most, x| most.max(x.abs()));
             if longest <= LONGEST {
                 let next: Vec<f64> = x.iter().zip(&solver.step).map(|(x, step)| x + step.to_degrees()).collect();
                 bent.look(&next, &mut then);
-                if then.off() <= before || longest < STILL_STANDING {
+                if then.off() <= before * AS_NEAR || longest < STILL_STANDING {
                     better = Some((next, longest));
                     break;
                 }
@@ -283,7 +287,7 @@ impl<'a> Bending<'a> {
     fn look(
         &self,
         body: &Body,
-        scratch: &Scratch,
+        scratch: &mut Scratch,
         turns: &[[Vector; 2]],
         (row, columns): (usize, &[usize]),
         out: &mut Look,
@@ -470,6 +474,11 @@ impl Bent for Whole<'_, '_, '_> {
             bend.bounds(&x[own[0]..own[1]], low, high);
         }
     }
+
+    fn steady(&self, step: &mut [f64]) {
+        let turn = felt(multiplied(self.turn, self.local[0]), &from_fn(|k| step[k]), UNFELT);
+        step[..3].copy_from_slice(&turn);
+    }
 }
 
 fn skew([x, y, z]: Vector) -> Rows {
@@ -482,7 +491,7 @@ struct FreeMoves {
 }
 
 impl Body<'_> {
-    fn free_moves(&self, limbs: &[Limb], free: &[Held], scratch: &Scratch) -> FreeMoves {
+    fn free_moves(&self, limbs: &[Limb], free: &[Held], scratch: &mut Scratch) -> FreeMoves {
         let pivot = at_of(&scratch.world[0]);
         let mut blocks: Vec<[f64; 6]> = Vec::new();
         for held in limbs.iter().flat_map(|limb| &limb.held).chain(free) {
@@ -511,7 +520,7 @@ impl Body<'_> {
         FreeMoves { pivot, moves }
     }
 
-    fn free_axis(&self, limbs: &[Limb], free: &[Held], scratch: &Scratch) -> Option<Vector> {
+    fn free_axis(&self, limbs: &[Limb], free: &[Held], scratch: &mut Scratch) -> Option<Vector> {
         let FreeMoves { pivot, moves } = self.free_moves(limbs, free, scratch);
         let turns: Vec<f64> = (0..3).flat_map(|k| moves.iter().map(move |way| way[k])).collect();
         let mut found = Singular::default();
@@ -646,7 +655,7 @@ impl Body<'_> {
         Ok((turn, root, q))
     }
 
-    fn plumb_axis(&self, limbs: &[Limb], held: &[Held], scratch: &Scratch) -> Result<[Vector; 2], Trouble> {
+    fn plumb_axis(&self, limbs: &[Limb], held: &[Held], scratch: &mut Scratch) -> Result<[Vector; 2], Trouble> {
         if held.is_empty() {
             return Err(Trouble::Unheld);
         }
