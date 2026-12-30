@@ -423,7 +423,7 @@ def cut(W, points, skeleton, joint, start, end):
     return _hand(W, skeleton, joint, np.clip((place - start) / (end - start), 0.0, 1.0))
 
 
-def folded(W, points, skeleton, joint, near, far, half=90):
+def folded(W, points, skeleton, joint, near, far, half=90, begins=0):
     W = np.array(W, dtype=np.float64)
     axis = next(iter(skeleton.axes[skeleton.names[joint]].values()))
     bone = skeleton.bone(joint)
@@ -433,7 +433,8 @@ def folded(W, points, skeleton, joint, near, far, half=90):
     v = np.asarray(points, np.float64) - skeleton.positions[joint]
     angle = np.arctan2(v @ inner, v @ bone)
     share = W[:, skeleton.below(joint)].sum(axis=1)
-    reach = np.clip((far - np.linalg.norm(v, axis=1)) / (far - near), 0.0, 1.0) * (angle > 0)
+    inside = np.clip(angle / max(np.radians(begins), 1e-9), 0.0, 1.0)
+    reach = np.clip((far - np.linalg.norm(v, axis=1)) / (far - near), 0.0, 1.0) * inside**2 * (3 - 2 * inside)
     turned = np.clip(0.5 + (np.pi / 2 - angle) / (2 * np.radians(half)), 0.0, 1.0)
     return _hand(W, skeleton, joint, share + reach * (turned - share))
 

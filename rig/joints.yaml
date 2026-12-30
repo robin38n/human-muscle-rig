@@ -792,7 +792,7 @@ binding:
   fold:
     shin: {near: 0.06, far: 0.12}
   crook:
-    forearm: {near: 0.10, far: 0.14, half: 70, but: [brachialis, biceps_brachii_long, biceps_brachii_short]}
+    forearm: {near: 0.10, far: 0.14, half: 70, begins: 25, but: [brachialis, biceps_brachii_long, biceps_brachii_short]}
 
 drivers:
   shoulder_rhythm:
