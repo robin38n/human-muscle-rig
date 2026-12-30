@@ -1,5 +1,6 @@
 #include <math.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -345,66 +346,87 @@ static void stepped(const struct laid *s, const struct state *now, const int64_t
     onto_simplex(joints, now->may + joints * i, w);
 }
 
+struct room { Way *sum, *settled, *crossing; };
+
 struct crew {
     const struct laid *sheet;
     const struct state *now;
     pthread_mutex_t lock;
-    pthread_cond_t all;
-    int64_t size, here, times;
+    pthread_cond_t next;
+    _Atomic int64_t phase;
+    int64_t begun, done;
 };
-struct worker { struct crew *crew; int64_t number; pthread_t thread; };
 
-static void together(struct crew *crew) {
-    if (crew->size == 1) return;
-    pthread_mutex_lock(&crew->lock);
-    const int64_t times = crew->times;
-    if (++crew->here == crew->size) {
-        crew->here = 0, crew->times++;
-        pthread_cond_broadcast(&crew->all);
-    } else
-        while (times == crew->times) pthread_cond_wait(&crew->all, &crew->lock);
-    pthread_mutex_unlock(&crew->lock);
+enum { FEW = 32, MANY = 128, SOON = 20000 };
+
+static int64_t shared(const int64_t many, const int64_t each) { return many ? (many + each - 1) / each : 1; }
+
+static int64_t pieces(const struct laid *s, const int64_t phase) {
+    if (phase % 2) return s->blocks + shared(s->points, MANY);
+    return shared(phase ? s->moving : s->points, FEW);
+}
+
+static void evened(const struct laid *s, const struct state *now, const int64_t from, const int64_t to) {
+    const int64_t joints = s->joints;
+    for (int64_t i = from; i < to && i < s->points; i++) {
+        double way[joints], *out = now->pulled + joints * i;
+        apart(s, i, now->w, way);
+        across(joints, s->alike + joints * joints * i, way, out);
+        for (int64_t j = 0; j < joints; j++) out[j] *= s->fair[i];
+    }
+}
+
+static void piece(const struct laid *s, const struct state *now, const int64_t phase, const int64_t k,
+                  const struct room *room) {
+    const int64_t from = k * FEW, to = from + FEW, late = (k - s->blocks) * MANY;
+    if (phase % 2 && k < s->blocks)
+        pulled(s, k, now->x + k * s->points, now->slope + k * s->points, room->sum, room->settled, room->crossing);
+    else if (phase % 2)
+        evened(s, now, late, late + MANY);
+    else if (phase)
+        for (int64_t n = from; n < to && n < s->moving; n++) {
+            stepped(s, now, s->moves[n], now->pace[phase / 2 - 1]);
+            reached(s, s->moves[n], now->w + s->joints * s->moves[n], now->x);
+        }
+    else
+        for (int64_t i = from; i < to && i < s->points; i++) reached(s, i, now->w + s->joints * i, now->x);
 }
 
 static void *work(void *given) {
-    const struct worker *own = given;
-    struct crew *crew = own->crew;
+    struct crew *crew = given;
     const struct laid *s = crew->sheet;
-    const struct state *now = crew->now;
-    const int64_t k = own->number, size = crew->size, joints = s->joints;
-    Way *sum = malloc(sizeof(Way) * (size_t)s->points), *settled = malloc(sizeof(Way) * (size_t)s->points);
-    Way *crossing = malloc(sizeof(Way) * (size_t)s->crossed);
-    for (int64_t i = k * s->points / size; i < (k + 1) * s->points / size; i++)
-        reached(s, i, now->w + joints * i, now->x);
-    for (int64_t step = 0; step < now->steps; step++) {
-        for (int64_t i = k * s->points / size; i < (k + 1) * s->points / size; i++) {
-            double way[joints], *out = now->pulled + joints * i;
-            apart(s, i, now->w, way);
-            across(joints, s->alike + joints * joints * i, way, out);
-            for (int64_t j = 0; j < joints; j++) out[j] *= s->fair[i];
+    const size_t each = sizeof(Way) * (size_t)s->points;
+    const struct room room = {malloc(each), malloc(each), malloc(sizeof(Way) * (size_t)s->crossed)};
+    pthread_mutex_lock(&crew->lock);
+    while (crew->phase <= 2 * crew->now->steps) {
+        const int64_t phase = crew->phase, all = pieces(s, phase);
+        if (crew->begun == all) {
+            pthread_mutex_unlock(&crew->lock);
+            for (int k = 0; k < SOON && phase == crew->phase; k++) continue;
+            pthread_mutex_lock(&crew->lock);
+            while (phase == crew->phase) pthread_cond_wait(&crew->next, &crew->lock);
+            continue;
         }
-        together(crew);
-        for (int64_t b = k * s->blocks / size; b < (k + 1) * s->blocks / size; b++)
-            pulled(s, b, now->x + b * s->points, now->slope + b * s->points, sum, settled, crossing);
-        together(crew);
-        for (int64_t n = k * s->moving / size; n < (k + 1) * s->moving / size; n++) {
-            stepped(s, now, s->moves[n], now->pace[step]);
-            reached(s, s->moves[n], now->w + joints * s->moves[n], now->x);
-        }
-        together(crew);
+        const int64_t k = crew->begun++;
+        pthread_mutex_unlock(&crew->lock);
+        piece(s, crew->now, phase, k, &room);
+        pthread_mutex_lock(&crew->lock);
+        if (++crew->done < all) continue;
+        crew->phase++, crew->begun = crew->done = 0;
+        pthread_cond_broadcast(&crew->next);
     }
-    free(sum), free(settled), free(crossing);
+    pthread_mutex_unlock(&crew->lock);
+    free(room.sum), free(room.settled), free(room.crossing);
     return NULL;
 }
 
 void descend(const struct laid *sheet, const struct state *now, int64_t size) {
-    struct crew crew = {sheet, now, PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, size, 0, 0};
-    struct worker workers[size];
-    for (int64_t k = 0; k < size; k++) workers[k] = (struct worker){&crew, k, 0};
-    for (int64_t k = 1; k < size; k++)
-        if (pthread_create(&workers[k].thread, NULL, work, workers + k)) abort();
-    work(workers);
-    for (int64_t k = 1; k < size; k++) pthread_join(workers[k].thread, NULL);
+    struct crew crew = {sheet, now, PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0, 0};
+    pthread_t others[size];
+    int64_t more = 0;
+    while (more < size - 1 && !pthread_create(others + more, NULL, work, &crew)) more++;
+    work(&crew);
+    while (more) pthread_join(others[--more], NULL);
 }
 
 void posed(int64_t points, const int32_t *first, const int32_t *column, const double *value, const double *V,
