@@ -187,6 +187,7 @@ def test_numbers_are_among_those_asked_for_as_numpy_says():
     for values in ([], [0], [3, 1, 65535], numbers[2, 3]):
         _same([voxel.among(numbers, values)], [np.isin(numbers, values)])
     _same([voxel.among(numbers[:, ::2], [2])], [np.isin(numbers[:, ::2], [2])])
+    _same([voxel.among(numbers.astype(np.int32) - 2, [-1, 1])], [np.isin(numbers.astype(np.int32) - 2, [-1, 1])])
 
 
 @pytest.mark.parametrize("shape", [(2, 2, 2), (7, 9, 33), (40, 2, 3)])

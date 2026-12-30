@@ -235,6 +235,8 @@ def around(solid, radius, h):
 
 
 def among(numbers, values):
+    if numbers.dtype != np.uint16:
+        return np.isin(numbers, values)
     table = np.zeros(1 << 16, bool)
     table[np.asarray(values, np.int64)] = True
     numbers = np.ascontiguousarray(numbers)
