@@ -66,7 +66,7 @@ Only ratios shape the tissue, as nothing but the bones drives it. Forces are the
 uv run python -m pipeline tissue                                    # all regions: work out, judge, fit (hours)
 uv run python -m pipeline tissue --region arm                       # one region; only what changed is worked out
 uv run python -m pipeline tissue --region arm --only solve,judge    # without a new fit
-uv run python -m pipeline tissue --region arm --only solve --set activation   # the pilot's activations
+uv run python -m pipeline tissue --region arm --set activation      # solve and judge the pilot's activations
 uv run python -m pipeline tissue --region arm --only prove          # finer cubes, shorter steps, the way back, thrice
 uv run python -m pipeline tissue --region arm --only bench          # cold, and twenty times warm
 uv run python -m pipeline tissue --body female                      # the other body, in folders of its own
@@ -76,6 +76,8 @@ uv run pytest tests/test_tissue_*.py tests/test_forms.py
 ```
 
 Every place is kept in `build/tissue/<region>/` under all that it was worked out from, so a run that was stopped goes on; a change of numbers begins anew. Between regions nothing is shared but the rest: a change to one leaves the others as they are.
+
+The judge reports only the poses and loads requested in this run. An activation-only run writes `judged-activation.json` beside `judged.json`. This keeps the 15 activation results in the arm separate from the reference results, including when a reference pose served as a starting point.
 
 For a visual check, look up `corners` in each pose of `judged.json` and `shown.json`. Each muscle lists the point whose distance from the mean of its neighbours grew most, and the edge whose length grew most. The indices start at zero on that muscle. The distances are in metres relative to the corresponding surface at rest. These locate folds or spikes for inspection even when the volumes pass. They have no pass limit.
 

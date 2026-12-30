@@ -1,5 +1,6 @@
 import dataclasses
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -74,3 +75,76 @@ def test_only_successful_repeats_are_timed_as_warm_starts(monkeypatch, failure):
     with pytest.raises(SystemExit, match=failure):
         run.bench("arm", messages.append)
     assert not any("median" in line for line in messages)
+
+
+def test_activation_and_reference_are_judged_apart(tmp_path, monkeypatch):
+    spec = anatomy.table()["regions"]["arm"]
+    activated = solve.places_of(spec, ("activation",))
+    reference = solve.places_of(spec, solve.ALL)
+    assert len(activated) == 15
+    rest = solve.Place((0, 0), "reference", None, None, equilibrium.Report(1, True))
+    found = {rest.id: rest}
+    for angles, load in activated + reference:
+        place = dataclasses.replace(rest, angles=angles, load=load, source=rest.id)
+        found[place.id] = place
+    own = SimpleNamespace(names=[])
+    folder = tmp_path / "tissue" / "arm"
+    folder.mkdir(parents=True)
+    failed, seen = {reference[0]}, []
+
+    def review(_, place, checked):
+        seen.append(place.id)
+        return {"angles": place.angles, "load": place.load, "fails": place.id in failed}
+
+    monkeypatch.setattr(solve, "kept_places", lambda name: (own, found))
+    monkeypatch.setattr(judge, "BUILD", tmp_path)
+    monkeypatch.setattr(judge, "review", review)
+    monkeypatch.setattr(judge, "passes", lambda row: row["fails"])
+    monkeypatch.setattr(judge, "describe", lambda *_: "")
+    with pytest.raises(SystemExit, match="arm judge"):
+        run.run(["arm"], "judge")
+    main = folder / "judged.json"
+    before = main.read_bytes()
+    assert set(seen) == set(reference)
+    seen.clear()
+    monkeypatch.setattr(solve, "run", lambda *_: {"arm": (own, found)})
+    monkeypatch.setattr(judge.model, "build", lambda **_: pytest.fail("the activation check tried to refit the model"))
+    run.run(sets="activation")
+    extra = folder / "judged-activation.json"
+    report = json.loads(extra.read_text())
+    assert len(report["places"]) == len(seen) == 15 and not report["missing"]
+    assert report["body"] == judge.BODY and set(seen) == set(activated)
+    assert main.read_bytes() == before
+    failed.clear()
+    failed.add(activated[0])
+    run.run(["arm"], "judge")
+    with pytest.raises(SystemExit, match="arm judge"):
+        run.run(["arm"], "judge", "activation")
+    failed.clear()
+    angles, load = activated[-1]
+    del found[angles, load]
+    with pytest.raises(SystemExit, match="arm judge"):
+        run.run(["arm"], "judge", "activation")
+    report = json.loads(extra.read_text())
+    assert len(report["places"]) == 14 and report["missing"] == [{"angles": list(angles), "load": load}]
+
+
+def test_an_activation_run_only_counts_requested_targets(monkeypatch):
+    expected = solve.places_of(anatomy.table()["regions"]["arm"], ("activation",))
+    rest = solve.Place((0, 0), "reference", None, None, equilibrium.Report(1, True))
+    found = {key: dataclasses.replace(rest, angles=key[0], load=key[1], source=rest.id) for key in expected}
+    found[rest.id] = rest
+    found[rest.angles, 0.0] = dataclasses.replace(rest, load=0.0)
+    found[expected[0][0], "reference"] = dataclasses.replace(rest, angles=expected[0][0], source=rest.id)
+    del found[expected[-1]]
+    seen, lines = [], []
+
+    def solved(regions, *_):
+        seen.extend(regions)
+        return {"arm": (None, found)}
+
+    monkeypatch.setattr(solve, "run", solved)
+    run.run(None, "solve", "activation", log=lines.append)
+    assert seen == ["arm"] and "arm: 14 of 15 places reached" in lines
+    with pytest.raises(SystemExit, match="activation"):
+        run.run(["leg"], "solve", "activation")

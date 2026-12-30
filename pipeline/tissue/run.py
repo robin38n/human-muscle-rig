@@ -9,31 +9,39 @@ WARM = 20
 
 def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None):
     log = log or (lambda *a: print(*a, flush=True))
-    known, steps = list(anatomy.table()["regions"]), (only or ",".join(STEPS)).split(",")
-    regions = regions or known
+    known = anatomy.table()["regions"]
+    asked = tuple(sets.split(",")) if sets else solve.ALL
+    activation = set(asked) == {"activation"}
+    steps = only.split(",") if only else STEPS[:2] if activation else STEPS
+    regions = regions or [n for n, spec in known.items() if not activation or spec.get("activation")]
     if unknown := (set(regions) - set(known)) | (set(steps) - {*STEPS, "bench", "prove", "shown"}):
         raise SystemExit(f"tissue: {', '.join(sorted(unknown))}: no region of rig/tissue.yaml and no step")
     load = float(load) if load and load.replace(".", "", 1).isdigit() else load or "reference"
-    asked = tuple(sets.split(",")) if sets else solve.ALL
     if unknown := set(asked) - {*solve.ALL, "activation"}:
         raise SystemExit(f"tissue: unknown pose sets: {', '.join(sorted(unknown))}")
+    targets = {}
+    if "solve" in steps or "judge" in steps:
+        targets = {n: solve.places_of(known[n], asked, load) for n in regions}
+        if activation and (not targets or not all(targets.values())):
+            raise SystemExit("tissue: no activation poses in one or more requested regions")
     if "solve" in steps:
         begin = time.perf_counter()
         for name, (_, found) in solve.run(regions, asked, load, jobs, log).items():
-            log(f"{name}: {sum(place.reached for place in found.values())} of {len(found)} places reached")
+            reached = sum(key in found and found[key].reached for key in targets[name])
+            log(f"{name}: {reached} of {len(targets[name])} places reached")
         log(f"worked out in {time.perf_counter() - begin:.0f}s")
     checked = {} if "judge" in steps and "fit" in steps else None
     failed, proofs = [], 0
     for name in regions:
         if "judge" in steps:
-            expected = solve.places_of(anatomy.table()["regions"][name], asked, load)
-            rows = judge.table(name, log, checked, expected)
+            expected = targets[name]
+            rows = judge.table(name, log, checked, expected, activation)
             missing = set(expected) - {(tuple(r["angles"]), r["load"]) for r in rows}
             if not rows or missing or any(judge.passes(row) for row in rows):
                 failed.append(f"{name} judge")
         if "bench" in steps:
             bench(name, log)
-        for angles in anatomy.table()["regions"][name].get("prove", ()) if "prove" in steps else ():
+        for angles in known[name].get("prove", ()) if "prove" in steps else ():
             results = prove.prove(name, angles, log)
             proofs += len(results)
             failed.extend(f"{name} {angles} {key}" for key, row in results.items() if not row["holds"])

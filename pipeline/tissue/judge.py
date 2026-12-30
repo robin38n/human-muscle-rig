@@ -234,23 +234,24 @@ def _record(value):
     return value
 
 
-def table(name, log=print, checked=None, expected=()):
+def table(name, log=print, checked=None, expected=None, activation=False):
     own, found = solve.kept_places(name)
     ways, rows = {muscle: arrive(own, muscle) for muscle in own.names}, []
     lost = [f"{muscle} {share * 100:.1f} %" for muscle, share in ways.items() if share < ARRIVE]
     log(f"  {name}: at least {ARRIVE * 100:.0f} % of the fibres get to the other end in "
         f"{len(ways) - len(lost)} of {len(ways)} muscles{', not in ' * bool(lost)}{', '.join(lost)}")  # fmt: skip
-    for place in sorted((p for p in found.values() if p.source), key=lambda p: (str(p.load), p.angles)):
+    targets = found if expected is None else dict.fromkeys(expected)
+    places = [p for p in found.values() if p.source and p.id in targets]
+    for place in sorted(places, key=lambda p: (str(p.load), p.angles)):
         rows.append(review(own, place, checked))
         r, fails = rows[-1], passes(rows[-1])
         log("  " + describe(name, place, r, fails))
-    missing = [{"angles": angles, "load": load} for angles, load in expected if (angles, load) not in found]
+    missing = [{"angles": angles, "load": load} for angles, load in targets if (angles, load) not in found]
     for row in missing:
         log(f"  {BODY} {name} {solve.named((row['angles'], row['load']))}: FAILS: no result")
     report = _record({"body": BODY, "places": rows, "missing": missing, "fibres that arrive": ways})
-    (BUILD / "tissue" / name / "judged.json").write_text(
-        json.dumps(report, indent=1, allow_nan=False), encoding="utf-8"
-    )
+    file = "judged-activation.json" if activation else "judged.json"
+    (BUILD / "tissue" / name / file).write_text(json.dumps(report, indent=1, allow_nan=False), encoding="utf-8")
     log(f"{name}: {sum(not passes(r) for r in rows)} of {len(rows) + len(missing)} places pass")
     return rows
 
