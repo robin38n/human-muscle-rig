@@ -120,6 +120,75 @@ def test_no_ray_slips_between_the_faces_of_a_closed_surface():
     assert np.isfinite(met).all()
 
 
+def _off_face(a, b, c, p):
+    ways = np.stack([b - a, c - a])
+    share = np.linalg.lstsq(ways.T, p - a, rcond=None)[0]
+    if (share >= 0).all() and share.sum() <= 1:
+        return np.linalg.norm(p - a - share @ ways)
+    best = np.inf
+    for u, v in ((a, b), (b, c), (c, a)):
+        along = np.clip(np.dot(p - u, v - u) / np.dot(v - u, v - u), 0, 1)
+        best = min(best, np.linalg.norm(p - u - along * (v - u)))
+    return best
+
+
+def test_the_nearest_place_is_on_the_nearest_face_of_all_and_the_lowest_of_those_equally_near():
+    rng = np.random.default_rng(4)
+    V, F = sphere(0.1)
+    asked = np.concatenate([rng.random((150, 3)) * 0.3 - 0.15, 1.2 * V[::5], 0.8 * V[::5]])
+    place, face, distance, height = tree.Surface(V, F).nearest(asked)
+    for n, p in enumerate(asked):
+        off = np.array([_off_face(*V[f], p) for f in F])
+        assert distance[n] == pytest.approx(off.min(), abs=1e-12)
+        assert face[n] == np.flatnonzero(off <= off.min() + 1e-12)[0]
+    assert np.allclose(np.linalg.norm(asked - place, axis=1), distance, rtol=0, atol=1e-15)
+    radius = np.linalg.norm(asked, axis=1)
+    off_the_skin = (radius > 0.1) | (radius < 0.095)
+    assert np.array_equal(height[off_the_skin] > 0, radius[off_the_skin] > 0.1)
+    assert (np.abs(height) <= distance + 1e-12).all()
+
+
+def test_outside_a_sharp_edge_is_outside_whichever_face_comes_first():
+    V = np.array([[0.0, 0, 0], [0, 0, 1], [1, 0.05, 0], [1, -0.05, 0]])
+    F = np.array([[0, 1, 2], [1, 0, 3]])
+    asked = np.array([[-0.02, 0.01, 0.3], [-0.02, -0.01, 0.3], [-0.3, 0.002, 0.3]])
+    for faces in (F, F[::-1]):
+        _, face, _, height = tree.Surface(V, faces).nearest(asked)
+        assert (face == 0).all() and (height > 0).all()
+
+
+def test_the_places_do_not_depend_on_what_was_asked_before():
+    V, F = sphere(0.1)
+    asked = np.random.default_rng(5).random((300, 3)) * 0.3 - 0.15
+    surface = tree.Surface(V, F)
+    order = np.random.default_rng(0).permutation(len(asked))
+    for whole, shuffled in zip(surface.nearest(asked), surface.nearest(asked[order]), strict=True):
+        assert np.array_equal(whole[order], shuffled)
+
+
+@pytest.mark.parametrize("reach", [0.4, 3.0])
+def test_the_face_a_ray_strikes_is_the_nearest_of_all(reach):
+    rng = np.random.default_rng(6)
+    V = (rng.random((200, 1, 3)) + 0.15 * rng.standard_normal((200, 3, 3))).reshape(-1, 3)
+    F = np.arange(len(V)).reshape(-1, 3)
+    starts, ways = rng.random((200, 3)) * 1.4 - 0.2, rng.standard_normal((200, 3))
+    surface = tree.Surface(V, F)
+    along, face = surface.struck_which(starts, ways, reach)
+    assert np.array_equal(along, surface.struck(starts, ways, reach))
+    met = np.isfinite(along)
+    assert met.any()
+    for n in np.flatnonzero(met):
+        alone = _struck_by_every_face(V, F[[face[n]]], starts[[n]], ways[[n]], reach)
+        assert alone[0] == pytest.approx(along[n], rel=1e-9)
+
+
+def test_the_normal_of_a_face_of_a_sphere_points_out_of_it():
+    V, F = sphere(0.1)
+    surface = tree.Surface(V, F)
+    middles = V[F].mean(axis=1)
+    assert (np.einsum("ij,ij->i", surface.normals(np.arange(len(F))), middles) > 0).all()
+
+
 class _Blender:
     def __init__(self, V, F):
         self.tree = meshops.triangle_tree(V, F)

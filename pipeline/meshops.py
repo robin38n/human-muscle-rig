@@ -33,6 +33,17 @@ def unique_rows(rows):
     return first[:many].copy(), inverse
 
 
+def one_a_cell(V, F, apart):
+    V, F = np.ascontiguousarray(V, np.float64), _whole(F)
+    room = 2 * len(F) + 1024
+    while True:
+        points, normals = np.empty((room, 3)), np.empty((room, 3))
+        many = _kernel("one_a_cell")(V, F, apart, points, normals)
+        if many <= room:
+            return points[:many].copy(), normals[:many].copy()
+        room = many
+
+
 def places(points):
     ranks = [np.unique(along, return_inverse=True)[1] for along in np.transpose(points)]
     return unique_rows(np.stack(ranks, axis=1))

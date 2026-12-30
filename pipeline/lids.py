@@ -4,7 +4,7 @@ import numpy as np
 
 from . import curves, eyes, meshops, solvers, tables, voxel
 from .paths import CATALOG
-from .tree import Tree
+from .tree import Surface, Tree
 
 STEP = 0.0003
 WIDE = ((-0.0240, 0.0300), (-0.0225, 0.0210))
@@ -119,9 +119,10 @@ class Lids:
     def _bare(self):
         near = (np.abs(self.seen[:, :2]) < 0.036).all(axis=1) & (np.abs(self.seen[:, 2]) < 0.06)
         faces = self.F[near[self.F].all(axis=1)][:, ::-1]
-        tree = meshops.triangle_tree(*meshops.compact(self.seen, faces))
-        hits = [tree.ray_cast((*p, 0.05), (0, 0, -1))[0] for p in self.net.reshape(-1, 2).tolist()]
-        height = np.array([np.nan if hit is None else hit[2] for hit in hits]).reshape(self.net.shape[:2])
+        P = self.net.reshape(-1, 2)
+        starts, down = np.c_[P, np.full(len(P), 0.05)], np.tile([0.0, 0.0, -1.0], (len(P), 1))
+        along = Surface(*meshops.compact(self.seen, faces)).struck(starts, down, np.inf)
+        height = np.where(np.isfinite(along), 0.05 - along, np.nan).reshape(self.net.shape[:2])
         closed = voxel.lowest(voxel.highest(np.nan_to_num(height, nan=-0.05), 25), 25)
         behind = np.isnan(height) | (height < closed - 0.004)
         label = voxel.labelled(behind[None])[0][0]

@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pytest
 
-from pipeline import motionfile, pose
+from pipeline import jsontext, motionfile, pose
 from pipeline.paths import BUILD, RIG, ROOT
 from tests.baked import motion_of
 
@@ -108,5 +108,5 @@ def test_pipeline_motion_bakes_a_saved_clip_and_writes_what_the_viewer_plays_it_
     }
     (BUILD / "verify").mkdir(parents=True, exist_ok=True)
     (BUILD / "verify" / f"{path.name.removesuffix('.motion.json')}.json").write_text(
-        json.dumps(fixture) + "\n", encoding="utf-8"
+        jsontext.dumps(fixture) + "\n", encoding="utf-8"
     )

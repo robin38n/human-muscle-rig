@@ -178,6 +178,9 @@ def test_what_fits_on_a_line_stands_on_one_and_so_do_whole_numbers():
         kind = rng.integers(0, 3 if depth else 1)
         if kind == 0:
             return [None, True, 0.1, 12, 'ä"' * int(rng.integers(0, 30))][rng.integers(0, 5)]
+        if kind == 1 and rng.integers(0, 3) == 0:
+            shape = [int(rng.choice([1, 3, 4, 40])), int(rng.choice([1, 4, 30]))][int(rng.integers(0, 2)) :]
+            return (rng.normal(size=shape) * 10.0 ** rng.integers(-7, 7)).round(int(rng.integers(0, 9))).tolist()
         values = [made(depth - 1) for _ in range(rng.choice([0, 1, 3, 12]))]
         return values if kind == 1 else {f"k{i}é": value for i, value in enumerate(values)}
 
@@ -185,6 +188,9 @@ def test_what_fits_on_a_line_stands_on_one_and_so_do_whole_numbers():
         for _ in range(60):
             value = made(4)
             assert examples.dumps(value, width) == laid_out(value, width) + "\n"
+        for array in (rng.normal(size=90).round(3), rng.integers(0, 9, 90), np.ones(2), np.zeros(0)):
+            value, listed = {"a": array, "b": {"c": array}}, {"a": array.tolist(), "b": {"c": array.tolist()}}
+            assert examples.dumps(value, width) == laid_out(listed, width) + "\n"
 
 
 def test_a_later_path_replaces_a_name(tmp_path):

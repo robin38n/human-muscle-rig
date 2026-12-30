@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 from scipy.interpolate import RegularGridInterpolator
 
-from pipeline import bp3d, eyes, lattice, lids, meshops
+from pipeline import bp3d, eyes, lattice, lids
+from pipeline.tree import Surface
 
 from .shapes import needs_source, with_blender
 
@@ -85,8 +86,7 @@ def test_a_centimetre_off_the_lids_the_skin_is_the_source_s():
     V, F = made.skin()
     new = np.unique(F[F.min(axis=1) >= len(made.V)])
     beyond = new[lids.beyond(lids.place(V[new])) > lids.EDGE[1]]
-    find = meshops.triangle_tree(made.V, made.F).find_nearest
-    assert len(beyond) > 100 and max(find(p)[3] for p in V[beyond]) < 1e-5
+    assert len(beyond) > 100 and Surface(made.V, made.F).nearest(V[beyond])[2].max() < 1e-5
     assert np.array_equal(V[: len(made.V)], made.V)
     left = lids.place(V[F[F.max(axis=1) < len(made.V)]].mean(axis=1))
     assert not ((lids.opening(left) > 0) & (left[:, 2] > -0.012)).any()
