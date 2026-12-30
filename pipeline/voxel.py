@@ -81,13 +81,16 @@ def surface(V, F, grid):
     return out
 
 
-def sdf(occ, h, smooth=0.8, reach=np.inf, depth=np.inf):
-    occ = np.ascontiguousarray(occ, bool)
+def _away(occ, reach, depth):
     outer, inner = _squares(occ, reach), _squares(~occ, depth)
     d, signed = np.empty(occ.shape), native.compiled("voxel", "signed")
     parts = _planes(len(occ), occ.size // max(len(occ), 1))
     parallel.tmap(lambda part: signed(outer[part], inner[part], occ[part], reach + 1, depth + 1, d[part]), parts)
-    del outer, inner
+    return d
+
+
+def sdf(occ, h, smooth=0.8, reach=np.inf, depth=np.inf):
+    d = _away(np.ascontiguousarray(occ, bool), reach, depth)
     if smooth:
         d = smoothed(d, smooth)
     d *= h
