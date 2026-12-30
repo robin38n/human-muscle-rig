@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from pipeline import meshops
-from pipeline.tissue import cage, cells, equilibrium, expel, law, measure, touch
+from pipeline.tissue import cage, cells, equilibrium, expel, law, measure, membrane, sheet, touch
 
 MU = 1000.0
 
@@ -307,8 +307,16 @@ def test_each_closed_surface_applies_its_pressure_to_the_same_nodes_as_the_full_
 
 
 @pytest.mark.parametrize("inside", [False, True])
-def test_a_part_of_a_system_has_the_forces_of_the_whole_and_what_its_energy_changes_by(pressed, inside, monkeypatch):
+@pytest.mark.parametrize("covered", [False, True])
+def test_a_part_of_a_system_has_the_forces_of_the_whole_and_what_its_energy_changes_by(
+    pressed, inside, covered, monkeypatch
+):
     system, x, P = _bent(pressed)
+    if covered:
+        b = system.softs[0]
+        skin = membrane.Membrane.of(sheet.Sheet.of(b.V, b.F, 0.001, 300 * MU))
+        assert skin.pressed(P)[0] > 0
+        monkeypatch.setattr(system, "membrane", skin)
     if inside:
         gives = np.zeros(len(system.cells.volume))
         monkeypatch.setattr(system, "content", cells.Content.of(system.cells, system.first_cell, gives))

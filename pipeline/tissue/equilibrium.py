@@ -248,6 +248,7 @@ class State:
 class System:
     content = None
     epimysium = None
+    membrane = None
     areolar = None
     drawn = None
     out = None
@@ -488,7 +489,7 @@ class System:
 
     @property
     def _layers(self):
-        return [one for one in (self.epimysium, self.out, self.drawn) if one is not None]
+        return [one for one in (self.epimysium, self.membrane, self.out, self.drawn) if one is not None]
 
     def _product(self, state, d, D):
         corners, out = self.cells.corners, np.zeros_like(d)
@@ -955,8 +956,8 @@ class System:
         if s.inside:
             q.on.inside = {m: faces[chosen[0]] for m, faces in s.inside.items() if faces[chosen[0]].any()}
         q.bonds, q.firm = np.ascontiguousarray(point[self.bonds[bonds]]), self.firm[bonds]
-        layers = self.out, self.epimysium, self.drawn
-        q.out, q.epimysium, q.drawn = (one and one.part(goes, point) for one in layers)
+        layers = self.out, self.epimysium, self.membrane, self.drawn
+        q.out, q.epimysium, q.membrane, q.drawn = (one and one.part(goes, point) for one in layers)
         q.shells = [(0, replace(
             shell, faces=np.ascontiguousarray(point[first + shell.faces[f]]), inverse=shell.inverse[f],
             volume=shell.volume[f], hinges=np.ascontiguousarray(point[first + shell.hinges[h]]), angle=shell.angle[h],
