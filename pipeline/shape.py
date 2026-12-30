@@ -4,7 +4,7 @@ import numpy as np
 from scipy import ndimage, sparse
 from scipy.interpolate import PchipInterpolator, RBFInterpolator
 
-from . import bodies, bp3d, catalog, conjugate, geometry, lattice, meshops, parallel, rig, skin, voxel
+from . import bodies, bp3d, catalog, conjugate, geometry, lattice, meshops, native, parallel, rig, skin, voxel
 from .lattice import Body, H
 from .paths import BODIES, BUILD, build_of
 
@@ -16,6 +16,8 @@ ROUNDS = 8
 NEAR = 0.01
 THIN = (0.35, 1.6)
 AGAIN = 1.5
+NOWHERE = 1e6
+ROOM = 4
 
 
 class Segment:
@@ -248,14 +250,20 @@ def bone_key(skeleton, of, structure, part):
     return of[joint if joint in of else joint + "_r"]
 
 
-def _filled(moved, stretch, nearest, centres):
+def _filled(moved, stretch, nearest, centres, cells):
+    nx, ny, nz, _ = moved.shape
+    moved, stretch, centres = moved.reshape(-1, 3), stretch.reshape(-1, 3, 3), centres.reshape(-1, 3)
 
-    def of(near):
-        there = moved[near] + np.einsum("...ij,...j->...i", stretch[near], centres - centres[near])
-        shift = (there - centres).astype(np.float32)
-        return np.concatenate([shift, shift[-1:] * np.float32([-1, 1, 1])])
+    def of(limb):
+        own = slice(None) if cells is None else cells[limb]
+        near, at = nearest[limb][own], centres[own]
+        shift = np.zeros((nx + 1, ny, nz, 3), np.float32)
+        there = moved[near] + np.einsum("nij,nj->ni", stretch[near], at - centres[near])
+        shift[:-1].reshape(-1, 3)[own] = there - at
+        shift[-1] = shift[-2] * np.float32([-1, 1, 1])
+        return shift
 
-    return parallel.tmap(of, nearest)
+    return parallel.tmap(of, range(len(nearest)))
 
 
 class Tissue:
@@ -398,16 +406,22 @@ class Tissue:
             out[:, k] = sol
         return out, ask
 
-    def carried(self, moved, ask):
+    def carried(self, moved, ask, cells=None):
         where, stretch = self.fixed.copy(), self.fixed_slope.copy()
         where[self.free], stretch[self.free] = moved, ask
-        return bodies.Carried(_filled(where, stretch, self.nearest, self.centres), self.origin, self.spacing)
+        return bodies.Carried(_filled(where, stretch, self.nearest, self.centres, cells), self.origin, self.spacing)
+
+    def read_at(self, points):
+        low = np.floor((lattice.on_right(points) - self.origin) / self.spacing - 0.5).astype(int)
+        corners = np.clip(low[:, None] + list(np.ndindex(2, 2, 2)), 0, np.array(self.domain.shape) - 1)
+        return np.unique(np.ravel_multi_index(corners.reshape(-1, 3).T, self.domain.shape))
 
     @functools.cached_property
     def nearest(self):
 
         def to(own):
-            return tuple(ndimage.distance_transform_edt(~own, return_distances=False, return_indices=True))
+            near = ndimage.distance_transform_edt(~own, return_distances=False, return_indices=True)
+            return np.ravel_multi_index(near.reshape(3, -1), own.shape)
 
         return parallel.tmap(to, self.usable())
 
@@ -430,10 +444,13 @@ def _fit(tissue, meshes, number, limb, wanted, log):
     owner = tissue.owner[tissue.free]
     ways = {sid: 1 + tissue.bound[owner == number[sid]].mean() for sid in wanted if (owner == number[sid]).any()}
     before = {sid: meshops.volume(V, F) for sid in wanted for _, V, F in meshes[sid]}
-    moved = None
+    moved, points = None, [[np.zeros((0, 3))] for _ in range(tissue.limbs)]
+    for sid in wanted:
+        points[limb[number[sid]]] += [V for _, V, _ in meshes[sid]]
+    cells = [tissue.read_at(np.concatenate(of_limb)) for of_limb in points]
     for round_ in range(ROUNDS):
         moved, ask = tissue.solve(thin, moved)
-        carried = tissue.carried(moved, ask)
+        carried = tissue.carried(moved, ask, cells)
         got = {sid: meshops.volume(carried(V, limb[number[sid]]), F) / before[sid] for sid in wanted
                for _, V, F in meshes[sid]}  # fmt: skip
         off = {sid: got[sid] / wanted[sid] for sid in ways if wanted[sid]}
@@ -446,7 +463,7 @@ def _fit(tissue, meshes, number, limb, wanted, log):
             thin[at] = np.clip(thin[at] * ratio ** (-AGAIN / ways[sid]), *THIN)
     else:
         log(f"tissue: stopped after {ROUNDS} rounds, {worst} {got[worst] / wanted[worst] - 1:+.1%} off its volume")
-    return carried, got
+    return tissue.carried(moved, ask), got
 
 
 def _build(log=print):
@@ -492,32 +509,94 @@ def carry_over(structures, log=print):
     return _lattice(structures, his, carried, tissue, limb, spec["stature"], log), out
 
 
-def _source_of(grid, way, origin, spacing):
-    at = [np.clip((grid.centers(a) - origin[a]) / spacing - 0.5, 0, way.shape[a] - 1) for a in range(3)]
-    low = [np.minimum(axis.astype(int), count - 2) for axis, count in zip(at, way.shape)]
-    out = np.moveaxis(way[tuple(slice(cell[0], cell[-1] + 2) for cell in low)], -1, 0).astype(float)
-    for a in range(3):
-        share, own = (at[a] - low[a]).reshape(-1, *(1,) * (2 - a)), low[a] - low[a][0]
-        below = out.take(own, a + 1)
-        out = below + share * (out.take(own + 1, a + 1) - below)
-    return out.astype(np.float32)
+def _in_c():
+    real, wholes, reals = native.REAL, native.WHOLES, native.REALS
+    singles, truths = (np.ctypeslib.ndpointer(kind, flags="C_CONTIGUOUS") for kind in (np.float32, bool))
+    block = wholes, wholes, reals, singles, wholes, real, singles, wholes
+    within = native.compiled("carried", "within", *block, reals, real, reals, truths)
+    taken = native.compiled("carried", "taken", *block, wholes, real, real, reals, wholes, singles, wholes)
+    return within and (within, taken)
 
 
-def _come_from(lo, occ, block, back):
-    occ = np.pad(occ, 3)
-    own = voxel.Grid(tuple(int(v) - 3 for v in lo), occ.shape, H)
-    if own.lo[0] + own.shape[0] > 0:
-        occ[-3:] = occ[-6:-3][::-1]
-    distance = voxel.sdf(occ, H, smooth=0, reach=3)
-    found, depth, plane = [], [], block.shape[1] * block.shape[2]
-    for part in parallel.runs(block.shape[0], 16):
-        slab = voxel.Grid((block.lo[0] + part.start, *block.lo[1:]), (part.stop - part.start, *block.shape[1:]), H)
-        at = [p / H - o - 0.5 for p, o in zip(back(slab), own.lo)]
+class Back:
+    def __init__(self, way, origin, spacing):
+        self.way, self.origin, self.spacing = way, origin, spacing
+        self.in_c = _in_c()
+
+    def _between(self, grid):
+        counts = self.way.shape[:3]
+        at = [np.clip((grid.centers(a) - self.origin[a]) / self.spacing - 0.5, 0, counts[a] - 1) for a in range(3)]
+        low = [np.minimum(axis.astype(int), count - 2) for axis, count in zip(at, counts)]
+        return low, [axis - cell for axis, cell in zip(at, low)]
+
+    def _asked(self, grid, field):
+        low, share = (np.concatenate(axes) for axes in self._between(grid))
+        counts = np.array(self.way.shape[:3])
+        return np.array(grid.shape), low, share, self.way, counts, NOWHERE / 2, field, np.array(field.shape)
+
+    def __call__(self, grid):
+        low, share = self._between(grid)
+        out = np.moveaxis(self.way[tuple(slice(cell[0], cell[-1] + 2) for cell in low)], -1, 0).astype(float)
+        for a in range(3):
+            own = low[a] - low[a][0]
+            below = out.take(own, a + 1)
+            out = below + share[a].reshape(-1, *(1,) * (2 - a)) * (out.take(own + 1, a + 1) - below)
+        return out.astype(np.float32)
+
+    def within(self, grid, share, origin, out):
+        if self.in_c:
+            line = np.empty((self.way.shape[2], 3))
+            return self.in_c[0](*self._asked(grid, share), np.asarray(origin, float), self.spacing, line, out)
+        there = [(p - o) / self.spacing - 0.5 for p, o in zip(self(grid), origin)]
+        out |= ndimage.map_coordinates(share, there, order=1, mode="constant") > 0.5
+
+    def taken(self, grid, distance, lo, reach):
+        if self.in_c:
+            found, depth = np.empty(np.prod(grid.shape), np.int64), np.empty(np.prod(grid.shape), np.float32)
+            line, count = np.empty((self.way.shape[2], 3)), np.zeros(1, np.int64)
+            self.in_c[1](*self._asked(grid, distance), np.array(lo), H, reach, line, found, depth, count)
+            return found[: count[0]].copy(), depth[: count[0]].copy()
+        at = [p / H - o - 0.5 for p, o in zip(self(grid), lo)]
         d = ndimage.map_coordinates(distance, at, order=1, mode="nearest").ravel()
-        found.append(np.flatnonzero(d <= 0))
-        depth.append(d[found[-1]])
-        found[-1] += part.start * plane
-    return np.concatenate(found), np.concatenate(depth)
+        found = np.flatnonzero(d <= 0)
+        return found, d[found]
+
+
+def _slabs(grid, thick):
+    for part in parallel.runs(grid.shape[0], thick):
+        yield part, voxel.Grid((grid.lo[0] + part.start, *grid.lo[1:]), (part.stop - part.start, *grid.shape[1:]), H)
+
+
+def _come_from(lo, occ, block, back, reach=5):
+    occ = np.pad(occ, 3)
+    lo = tuple(int(v) - 3 for v in lo)
+    if lo[0] + occ.shape[0] > 0:
+        occ[-3:] = occ[-6:-3][::-1]
+    distance = voxel.sdf(occ, H, smooth=0, reach=reach)
+    found, depth = zip(*(back.taken(slab, distance, lo, reach) for _, slab in _slabs(block, 16)))
+    starts = (part.start * block.shape[1] * block.shape[2] for part, _ in _slabs(block, 16))
+    return np.concatenate([at + start for at, start in zip(found, starts)]), np.concatenate(depth)
+
+
+def _held_by_limb(his, limb, limbs):
+    of_label = np.zeros(len(his.index) + 1, np.uint8)
+    of_label[1:] = 1 << limb[1 : len(his.index) + 1]
+    blocks, pads = lattice.blocks(of_label[his.label], skin.FACTOR)
+    held = np.bitwise_or.reduce(blocks, axis=(1, 3, 5))
+    for own, mask in his.solid.values():
+        at = np.argwhere(mask) + np.subtract(own.lo, his.grid.lo) + [pad[0] for pad in pads]
+        held[tuple((at // skin.FACTOR).T)] |= 1
+    return [held >> k & 1 == 1 for k in range(limbs)]
+
+
+def _back(carried, tissue, held, limb, size, shape, origin):
+    way, spacing = np.full((*shape, 3), NOWHERE, np.float32), tissue.spacing
+    there = np.floor((carried(tissue.centres[held | tissue.usable()[limb]], limb) - origin) / spacing).astype(int)
+    near = np.zeros(shape, bool)
+    near[tuple(there[((there >= 0) & (there < shape)).all(axis=1)].T)] = True
+    near = ndimage.maximum_filter(near, 2 * ROOM + 1)
+    way[near] = carried.back(bodies.centres(shape, origin, spacing)[near], limb, size)
+    return Back(way, origin, spacing)
 
 
 def _lattice(structures, his, carried, tissue, limb, size, log):
@@ -532,22 +611,18 @@ def _lattice(structures, his, carried, tissue, limb, size, log):
 
     spacing = tissue.spacing
     shape = tuple(int(np.ceil(n * H / spacing)) + 1 for n in new.shape)
-    at = bodies.centres(shape, new.origin, spacing).reshape(-1, 3)
-    back = [carried.back(at, k, size).reshape(*shape, 3).astype(np.float32) for k in range(tissue.limbs)]
+    back = [_back(carried, tissue, held, k, size, shape, new.origin)
+            for k, held in enumerate(_held_by_limb(his, limb, tissue.limbs))]  # fmt: skip
 
     filled = skin.block_mean(his.inside)
     within = np.zeros(new.shape, bool)
     shares = [np.pad(np.where(own, filled, 0.0), ((0, 1), (0, 0), (0, 0)), mode="edge") for own in tissue.usable()]
 
-    def fill(part):
-        tall = part.stop - part.start
-        slab = voxel.Grid((new.lo[0], new.lo[1] + part.start, new.lo[2]), (new.shape[0], tall, new.shape[2]), H)
+    def fill(slab):
         for way, share in zip(back, shares):
-            points = _source_of(slab, way, new.origin, spacing)
-            there = [(p - o) / spacing - 0.5 for p, o in zip(points, tissue.origin)]
-            within[:, part] |= ndimage.map_coordinates(share, there, order=1, mode="constant") > 0.5
+            way.within(slab[1], share, tissue.origin, within[slab[0]])
 
-    parallel.tmap(fill, parallel.runs(new.shape[1], 50))
+    parallel.tmap(fill, _slabs(new, 8))
 
     body = Body(new, np.zeros(new.shape, np.uint16), np.full(new.shape, np.inf, np.float32), within, None)
     body.part = np.zeros(new.shape, np.uint16)
@@ -577,8 +652,7 @@ def _lattice(structures, his, carried, tissue, limb, size, log):
         sid, n, k, lo, hi = job
         block = block_of(k, lo, hi)
         occ = his.solid[sid][1] if n < 0 else label[tuple(slice(a, b) for a, b in zip(lo, hi))] == n
-        source_of = functools.partial(_source_of, way=back[k], origin=new.origin, spacing=spacing)
-        return block, *_come_from(np.add(grid.lo, lo), occ, block, source_of)
+        return block, *_come_from(np.add(grid.lo, lo), occ, block, back[k])
 
     for (sid, n, *_), (block, at, d) in zip(jobs, parallel.tmap(taken, jobs)):
         at = np.unravel_index(at, block.shape)

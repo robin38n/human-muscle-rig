@@ -4,10 +4,11 @@ import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from . import parallel, tables
+from . import native, parallel, tables
 from .paths import BODIES, BODY, RIG, build_of
 
 STEP = 0.95
+SETTLED = 1e-8
 
 
 def load(body=BODY):
@@ -40,16 +41,23 @@ class Carried:
         shift = self.shifts[limb][:-1]
         cells = centres(shift.shape[:3], self.origin, self.spacing).reshape(-1, 3)
         landed = cells + shift.reshape(-1, 3)
-        distance, nearest = cKDTree(landed).query(points, workers=parallel.cores())
+        distance, nearest = _nearest(landed, points, 4 * self.spacing)
         found = cells[nearest] + (points - landed[nearest]) / size
+        in_c, whole = _followed(), np.ascontiguousarray(self.shifts[limb], np.float32)
+        grid = np.array(whole.shape[:3]), np.asarray(self.origin, float), self.spacing
 
         def followed(active):
+            if in_c:
+                there = found[active]
+                in_c(len(active), points[active], rounds, STEP, SETTLED, whole, *grid, there)
+                found[active] = there
+                return
             for _ in range(rounds):
                 if not len(active):
                     break
                 delta = self(found[active], limb) - points[active]
                 found[active] -= STEP * delta
-                active = active[np.abs(delta).max(axis=1) > 1e-8]
+                active = active[np.abs(delta).max(axis=1) > SETTLED]
 
         near = np.flatnonzero(distance < 2 * self.spacing)
         parallel.tmap(followed, [near[part] for part in parallel.runs(len(near), 50_000)])
@@ -61,6 +69,23 @@ class Carried:
     def _origin_of_half(self):
         first = (len(self.shifts[0]) - 1) % 2
         return self.origin + self.spacing * np.array([first - 0.5, -0.5, -0.5])
+
+
+def _followed():
+    whole, real, wholes, reals = native.WHOLE, native.REAL, native.WHOLES, native.REALS
+    singles = np.ctypeslib.ndpointer(np.float32, flags="C_CONTIGUOUS")
+    takes = whole, reals, whole, real, real, singles, wholes, reals, real, reals
+    return native.compiled("carried", "followed", *takes)
+
+
+def _nearest(points, asked, reach):
+    around = asked.min(axis=0) - reach, asked.max(axis=0) + reach
+    near = np.flatnonzero(((points > around[0]) & (points < around[1])).all(axis=1))
+    distance, nearest = cKDTree(points[near]).query(asked, workers=parallel.cores())
+    nearest = near[nearest]
+    if (lone := distance > reach).any():
+        distance[lone], nearest[lone] = cKDTree(points).query(asked[lone], workers=parallel.cores())
+    return distance, nearest
 
 
 def centres(shape, origin, spacing):
