@@ -77,7 +77,8 @@ pub extern "C" fn seen(
         *out = [back, hit];
         if back as f64 > doubt * hit as f64 {
             closer.take(posed, &figure.surface.shell);
-            let [back, all] = closer.see(posed, &figure.surface.shell, &fine, &ways, &eye.blocks);
+            let [back, all] =
+                closer.see(posed, &figure.surface.shell, &fine, &ways, &eye.blocks(&figure.surface.shell));
             out[0] = (hit as f64 * (back as f64 / all as f64)).round_ties_even() as i64;
         }
     });

@@ -616,37 +616,32 @@ impl Cast {
         let deeper = steps.times(self.depth[2]);
         let (off, least_off) = (Singles::all(self.off), Singles::all(-self.off));
         let [nearer, further] = self.slip.map(Singles::all);
-        for i in 0..tall {
-            let row: [f32; 3] = from_fn(|k| (i as f32).mul_add(self.down[k], self.sides[k]));
-            let depth = (i as f32).mul_add(self.depth[1], self.depth[0]);
-            for j in (0..wide).step_by(FOUR) {
-                let first = |k: usize| Singles::all((j as f32).mul_add(self.along[k], row[k])).plus(along[k]);
-                let least = first(0).lower(first(1)).lower(first(2));
-                let maybe = least.at_least(least_off);
-                if !maybe.any() {
-                    continue;
-                }
-                let (within, cell) = (least.at_least(off), start + i * grid.wide + j);
-                let depths = Singles::all((j as f32).mul_add(self.depth[2], depth)).plus(deeper);
-                for way in 0..ways {
-                    let depths = if way == 0 { depths } else { depths.times(-1.0) };
-                    let near: &mut [f32; FOUR] = grid.near[way][cell..].first_chunk_mut().unwrap();
-                    let by: &mut [u32; FOUR] = face[way][cell..].first_chunk_mut().unwrap();
-                    let held = Singles::of(near);
-                    let sure = within.and(depths.plus(nearer).below(held));
-                    let beyond = held.plus(further).below(depths);
-                    if sure.any() {
-                        sure.either(depths, held).put(near);
-                        sure.mark(self.face * 2 + u32::from(self.ahead == (way == 0)), by);
-                    }
-                    let left = maybe.but(sure.or(beyond)).which();
-                    unsure.extend(left.map(|lane| Unsure {
-                        face: self.face,
-                        cell: (cell + lane) as u32,
-                        way: way as u32,
-                    }));
+        let (mut i, mut j, mut cell) = (0, 0, start);
+        for _ in 0..tall * wide.div_ceil(FOUR) {
+            let (down, right) = (i as f32, j as f32);
+            let first = |k: usize| right.mul_add(self.along[k], down.mul_add(self.down[k], self.sides[k]));
+            let side = |k: usize| Singles::all(first(k)).plus(along[k]);
+            let least = side(0).lower(side(1)).lower(side(2));
+            let (maybe, within) = (least.at_least(least_off), least.at_least(off));
+            let depth = right.mul_add(self.depth[2], down.mul_add(self.depth[1], self.depth[0]));
+            let depths = Singles::all(depth).plus(deeper);
+            for way in 0..ways {
+                let depths = if way == 0 { depths } else { depths.times(-1.0) };
+                let near: &mut [f32; FOUR] = grid.near[way][cell..].first_chunk_mut().unwrap();
+                let by: &mut [u32; FOUR] = face[way][cell..].first_chunk_mut().unwrap();
+                let held = Singles::of(near);
+                let sure = within.and(depths.plus(nearer).below(held));
+                sure.either(depths, held).put(near);
+                sure.mark(self.face * 2 + u32::from(self.ahead == (way == 0)), by);
+                let left = maybe.but(sure.or(held.plus(further).below(depths)));
+                if left.any() {
+                    let of_lane = |lane| Unsure { face: self.face, cell: (cell + lane) as u32, way: way as u32 };
+                    unsure.extend(left.which().map(of_lane));
                 }
             }
+            let last = j + FOUR >= wide;
+            cell += if last { grid.wide - j } else { FOUR };
+            (i, j) = (i + usize::from(last), if last { 0 } else { j + FOUR });
         }
     }
 }

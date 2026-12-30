@@ -1,15 +1,16 @@
-use crate::lanes::{Bytes, Singles, Table};
-use crate::surface::{Patch, Place, Posed, SIDE, Shell};
+use crate::lanes::{Any, Bytes, Singles, Table};
+use crate::surface::{MOST, Patch, Place, Posed, SIDE, Shell};
 use std::array::from_fn;
 
 const FOUR: usize = 4;
+const PAIRS: usize = 256;
 const BLOCKS: usize = 4;
 const WINDOW: i32 = 120;
 pub const NONE: f32 = f32::INFINITY;
 const SINGLE: f32 = 8e-7;
 pub const NEARER: f32 = 2e-6;
 pub const ALIKE: f32 = 2e-5;
-const FLAT: f32 = 8.0;
+const HALF: f32 = 1e-5;
 const FINE: f32 = 2_500.0;
 const AREA: f64 = 1e-12;
 const OUTSIDE: f64 = 1e-9;
@@ -32,8 +33,36 @@ impl Reach {
 
 struct Near {
     points: [[[i8; SIDE]; FOUR]; 5],
-    across: [[Four; SIDE]; 3],
-    faces: [[Bytes; 5]; BLOCKS],
+    corners: [Four; MOST],
+    lines: [Vec<[Bytes; BLOCKS]>; 2],
+    open: Vec<[u8; 2]>,
+    asked: Vec<Asked>,
+    pairs: Pairs,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Asked {
+    faces: u64,
+    cell: u32,
+    at: [f32; 2],
+}
+
+struct Pairs {
+    many: usize,
+    face: [u8; PAIRS],
+    cell: [u32; PAIRS],
+    at: [[f32; PAIRS]; 2],
+    kept: [u8; PAIRS + 1],
+    sure: [u32; PAIRS],
+    behind: [u32; PAIRS],
+    depth: [f32; PAIRS],
+}
+
+struct Measured {
+    outside: Any,
+    sure: Any,
+    behind: Any,
+    depth: Singles,
 }
 
 #[derive(Default)]
@@ -44,6 +73,22 @@ pub struct Raster {
 }
 
 impl Raster {
+    fn cell(&self, [i, j]: [i32; 2]) -> usize {
+        (i - self.first[0]) as usize * self.wide + (j - self.first[1]) as usize
+    }
+
+    #[inline(always)]
+    fn open(&self, start: usize, [tall, wide]: [usize; 2], near: f32) -> bool {
+        let (near, last) = (Singles::all(near), Any::first(wide - (wide - 1) / FOUR * FOUR));
+        let open = (0..tall).fold(Any::none(), |open, i| {
+            let row = &self.held[start + i * self.wide..][..wide.next_multiple_of(FOUR)];
+            let (end, before) = row.as_chunks::<FOUR>().0.split_last().unwrap();
+            let end = Singles::of(end).at_least(near).and(last);
+            before.iter().fold(open.or(end), |open, four| open.or(Singles::of(four).at_least(near)))
+        });
+        open.any()
+    }
+
     pub fn clear(&mut self, lines: Lines, held: f32) {
         let [i1, j1, i0, j0] = lines.map(i32::from);
         let (tall, wide) = ((i0 + i1 + 1).max(0) as usize, (j0 + j1 + 1).max(0) as usize + 2 * FOUR);
@@ -73,13 +118,29 @@ pub struct View {
 
 impl View {
     pub fn new() -> Self {
-        let (points, across) = ([[[0; SIDE]; FOUR]; 5], [[[0.0; FOUR]; SIDE]; 3]);
+        let pairs = Pairs {
+            many: 0,
+            face: [0; PAIRS],
+            cell: [0; PAIRS],
+            at: [[0.0; PAIRS]; 2],
+            kept: [0; PAIRS + 1],
+            sure: [0; PAIRS],
+            behind: [0; PAIRS],
+            depth: [0.0; PAIRS],
+        };
         Self {
             kept: Vec::new(),
             reaches: Vec::new(),
             at: Vec::new(),
             across: Vec::new(),
-            near: Box::new(Near { points, across, faces: [[Bytes::all(0); 5]; BLOCKS] }),
+            near: Box::new(Near {
+                points: [[[0; SIDE]; FOUR]; 5],
+                corners: [[0.0; FOUR]; MOST],
+                lines: [Vec::new(), Vec::new()],
+                open: Vec::new(),
+                asked: Vec::new(),
+                pairs,
+            }),
             margin: 0.0,
         }
     }
@@ -158,56 +219,84 @@ impl View {
         raster: &mut Raster,
         met: &mut impl FnMut(&mut f32, Met),
     ) {
-        let (tall, wide, mut placed) = ((i1 - i0) as usize + 1, (j1 - j0) as usize + 1, false);
-        let (limit, off) = (Singles::all(near), 8.0 * self.margin * (tall + wide) as f32);
+        let (tall, wide) = ((i1 - i0) as usize + 1, (j1 - j0) as usize + 1);
+        let start = raster.cell([i0, j0]);
+        if !raster.open(start, [tall, wide], near) {
+            return;
+        }
         let (own, faces) = (&mut *self.near, &shell.faces[patch.faces.clone()]);
-        let mut row = (i0 - raster.first[0]) as usize * raster.wide + (j0 - raster.first[1]) as usize;
+        own.place(&self.across[patch.blocks().start..], patch.points.len(), near, way, self.margin, [i0, j0]);
+        let none = Bytes::all(-1);
+        let mut reaches = [[none; BLOCKS]; 5];
+        for (plane, reach) in own.points.iter().zip(&mut reaches) {
+            let plane = Table::of(plane);
+            for ([a, b, c], reach) in faces.iter().zip(reach) {
+                *reach = plane.at(a).higher(plane.at(b)).higher(plane.at(c));
+            }
+        }
+        let [i1, j1, i0n, j0n, nearer] = &reaches;
+        let size = |[a, b]: [&[Bytes; BLOCKS]; 2]| from_fn::<_, BLOCKS, _>(|n| a[n].plus(b[n]));
+        let [down, across] = [size([i1, i0n]), size([j1, j0n])];
+        let highest = |each: [Bytes; BLOCKS]| each.into_iter().reduce(Bytes::higher).unwrap().highest();
+        let size = highest(from_fn(|n| down[n].higher(none).plus(across[n].higher(none))));
+        let beyond = highest(from_fn(|n| i1[n].higher(j1[n]).higher(i0n[n]).higher(j0n[n]))).max(size);
+        let size = if beyond == i32::from(i8::MAX) { f32::INFINITY } else { (size + 2) as f32 };
+        let within = |low: &[Bytes; BLOCKS], high: &[Bytes; BLOCKS], line: usize| -> [Bytes; BLOCKS] {
+            let (least, most) = (Bytes::all(line as i8), Bytes::all(-(line as i8)));
+            from_fn(|n| high[n].at_least(least).both(low[n].at_least(most)))
+        };
+        let [rows, along] = &mut own.lines;
+        for (lines, low, high, many) in
+            [(&mut *rows, i0n, i1, tall), (&mut *along, j0n, j1, wide.next_multiple_of(FOUR))]
+        {
+            lines.clear();
+            lines.extend((0..many).map(|line| within(low, high, line)));
+        }
+        let cells = tall * wide.next_multiple_of(FOUR) + 1;
+        own.open.resize(cells.max(own.open.len()), [0; 2]);
+        own.asked.resize(cells.max(own.asked.len()), Asked::default());
+        let (mut open, mut many) = (0, 0);
         for i in 0..tall {
-            let (start, held) = (row, &mut raster.held[row..][..wide + FOUR]);
-            row += raster.wide;
-            let mut rows = None;
-            for from in (0..wide).step_by(FOUR) {
-                let four = Singles::of(held[from..][..FOUR].try_into().unwrap());
-                for lane in four.not_under(limit, (wide - from).min(FOUR)) {
-                    if !placed {
-                        let across = &self.across[patch.blocks().start..];
-                        own.place(across, patch.points.len(), near, way, self.margin, [i0, j0]);
-                        own.reach(faces);
-                        placed = true;
-                    }
-                    let rows = rows.get_or_insert_with(|| own.row(i as i32));
-                    let j = from + lane;
-                    let held = &mut held[j];
-                    let behind = -((*held - near) * FINE).min(126.0) as i32 - 2;
-                    let least = [j as i32, -(j as i32), behind].map(|k| Bytes::all(k as i8));
-                    let at = [i0 + i as i32, j0 + j as i32];
-                    for (block, corners) in faces.iter().enumerate() {
-                        let [_, w, _, under, behind] = own.faces[block];
-                        let within =
-                            w.at_least(least[0]).both(under.at_least(least[1])).both(behind.at_least(least[2]));
-                        for lane in rows[block].both(within).which() {
-                            let sides = own.sides(corners, lane, at.map(|k| k as f32));
-                            let (least, most) = (sides.lowest(), sides.highest());
-                            if (least < -off) & (most > off) {
-                                continue;
-                            }
-                            let (depth, area) = own.depth(corners, lane, sides);
-                            met(
-                                held,
-                                Met {
-                                    cell: start + j,
-                                    at,
-                                    face: ((patch.faces.start + block) * SIDE + lane) as u32,
-                                    depth: depth * way,
-                                    behind: area * way > 0.0,
-                                    sure: ((least >= off) | (most <= -off)) & (area.abs() > FLAT * off),
-                                },
-                            );
-                        }
-                    }
+            let row = &raster.held[start + i * raster.wide..][..wide.next_multiple_of(FOUR)];
+            for (n, four) in row.as_chunks::<FOUR>().0.iter().enumerate() {
+                for (lane, is_open) in Singles::of(four).at_least(Singles::all(near)).ones().into_iter().enumerate() {
+                    own.open[open] = [i as u8, (n * FOUR + lane) as u8];
+                    open += is_open as usize;
                 }
             }
         }
+        for [i, j] in &own.open[..open] {
+            let (i, j) = (usize::from(*i), usize::from(*j));
+            let cell = start + i * raster.wide + j;
+            let (row, along) = (&rows[i], &along[j]);
+            let behind = Bytes::all((-(((raster.held[cell] - near) * FINE).min(126.0) as i32) - 2) as i8);
+            let faces = Bytes::bits(from_fn(|n| row[n].both(along[n]).both(nearer[n].at_least(behind))));
+            let at = [(i0 + i as i32) as f32, (j0 + j as i32) as f32];
+            own.asked[many] = Asked { faces, cell: cell as u32, at };
+            many += usize::from(faces != 0);
+        }
+        let (mut n, mut asked) = (0, own.asked[0]);
+        while n < many {
+            own.pairs.push(asked.faces.trailing_zeros() as u8, &asked);
+            asked.faces &= asked.faces - 1;
+            n += usize::from(asked.faces == 0);
+            let next = own.asked[n];
+            asked = if asked.faces == 0 { next } else { asked };
+            if own.pairs.many == PAIRS {
+                own.settle(faces, patch.faces.start, size, self.margin, way, raster, met);
+            }
+        }
+        own.settle(faces, patch.faces.start, size, self.margin, way, raster, met);
+    }
+}
+
+impl Pairs {
+    #[inline(always)]
+    fn push(&mut self, face: u8, asked: &Asked) {
+        let n = self.many % PAIRS;
+        (self.face[n], self.cell[n]) = (face, asked.cell);
+        (self.at[0][n], self.at[1][n]) = (asked.at[0], asked.at[1]);
+        self.many += 1;
     }
 }
 
@@ -228,46 +317,81 @@ impl Near {
             for (plane, row) in planes.into_iter().zip(&mut self.points) {
                 Bytes::narrowed(plane.map(Singles::floor)).put(&mut row[n]);
             }
-            for (axis, row) in [u, w, z].into_iter().zip(&mut self.across) {
-                axis.into_iter().zip(&mut row[n * FOUR..]).for_each(|(from, to)| from.put(to));
+            for k in 0..FOUR {
+                Singles::put_crossed(
+                    [u[k], w[k], z[k], z[k]],
+                    self.corners[n * SIDE + k * FOUR..].first_chunk_mut().unwrap(),
+                );
             }
         }
     }
 
     #[inline(always)]
-    fn reach(&mut self, faces: &[[[u8; SIDE]; 3]]) {
-        for (plane, points) in self.points.iter().enumerate() {
-            let points = Table::of(points);
-            for ([a, b, c], reach) in faces.iter().zip(&mut self.faces) {
-                reach[plane] = points.at(a).higher(points.at(b)).higher(points.at(c));
+    #[allow(clippy::too_many_arguments)]
+    fn settle(
+        &mut self,
+        faces: &[[[u8; SIDE]; 3]],
+        first: usize,
+        size: f32,
+        margin: f32,
+        way: f32,
+        raster: &mut Raster,
+        met: &mut impl FnMut(&mut f32, Met),
+    ) {
+        let many = std::mem::take(&mut self.pairs.many);
+        self.pairs.face[many..many.next_multiple_of(FOUR)].fill(0);
+        let mut left = 0;
+        for from in (0..many).step_by(FOUR) {
+            let Measured { outside, sure, behind, depth } = self.measured(faces, from, size, margin);
+            let own = &mut self.pairs;
+            *own.sure[from..].first_chunk_mut::<FOUR>().unwrap() = sure.ones();
+            *own.behind[from..].first_chunk_mut::<FOUR>().unwrap() = behind.ones();
+            depth.times(way).put(own.depth[from..].first_chunk_mut().unwrap());
+            let inside = Any::first(FOUR).but(outside).ones();
+            for (lane, inside) in inside.into_iter().enumerate() {
+                own.kept[left] = (from + lane) as u8;
+                left += inside as usize;
             }
+        }
+        let own = &self.pairs;
+        for n in own.kept[..left].iter().map(|n| usize::from(*n)).filter(|n| *n < many) {
+            let (cell, at) = (own.cell[n] as usize, [own.at[0][n] as i32, own.at[1][n] as i32]);
+            let face = (first * SIDE + usize::from(own.face[n])) as u32;
+            let (depth, behind, sure) = (own.depth[n], (own.behind[n] == 1) == (way > 0.0), own.sure[n] == 1);
+            met(&mut raster.held[cell], Met { cell, at, face, depth, behind, sure });
         }
     }
 
     #[inline(always)]
-    fn row(&self, i: i32) -> [Bytes; BLOCKS] {
-        let (least, most) = (Bytes::all(i as i8), Bytes::all(-i as i8));
-        self.faces.map(|[u, _, under, ..]| u.at_least(least).both(under.at_least(most)))
-    }
-
-    #[inline(always)]
-    fn of(&self, axis: usize, corners: &[[u8; SIDE]; 3], lane: usize) -> Singles {
-        let row = self.across[axis].as_flattened();
-        let [a, b, c] = [0, 1, 2].map(|k| row[(corners[k][lane] as usize) % row.len()]);
-        Singles::of(&[a, b, c, a])
-    }
-
-    #[inline(always)]
-    fn sides(&self, corners: &[[u8; SIDE]; 3], lane: usize, [i, j]: [f32; 2]) -> Singles {
-        let u = self.of(0, corners, lane).less(Singles::all(i));
-        let w = self.of(1, corners, lane).less(Singles::all(j));
-        u.times_all(w.next()).less_times(u.next(), w)
-    }
-
-    #[inline(always)]
-    fn depth(&self, corners: &[[u8; SIDE]; 3], lane: usize, sides: Singles) -> (f32, f32) {
-        let area = sides.sum_of_three();
-        (sides.times_all(self.of(2, corners, lane).next().next()).sum_of_three() / area, area)
+    fn measured(&self, faces: &[[[u8; SIDE]; 3]], from: usize, size: f32, margin: f32) -> Measured {
+        let four: &[u8; FOUR] = self.pairs.face[from..].first_chunk().unwrap();
+        let corner = |k: usize| {
+            Singles::crossed(four.map(|face| {
+                let corner = faces[usize::from(face) / SIDE][k][usize::from(face) % SIDE];
+                Singles::of(&self.corners[usize::from(corner) % MOST])
+            }))
+        };
+        let [i, j] = self.pairs.at.each_ref().map(|at| Singles::of(at[from..].first_chunk().unwrap()));
+        let [[ua, wa, za, _], [ub, wb, zb, _], [uc, wc, zc, _]] = [corner(0), corner(1), corner(2)];
+        let ([ua, ub, uc], [wa, wb, wc]) = ([ua, ub, uc].map(|u| u.less(i)), [wa, wb, wc].map(|w| w.less(j)));
+        let of_a = ub.times_all(wc).less_times(uc, wb);
+        let of_b = uc.times_all(wa).less_times(ua, wc);
+        let of_c = ua.times_all(wb).less_times(ub, wa);
+        let area = of_a.plus(of_b).plus(of_c);
+        let (least, most) = (of_a.lower(of_b).lower(of_c), of_a.higher(of_b).higher(of_c));
+        let (off, zero) = (4.0 * margin * size, Singles::all(0.0));
+        let (over, under) = (Singles::all(off), Singles::all(-off));
+        let (zb, zc) = (zb.less(za), zc.less(za));
+        let depth = za.plus(of_b.times_all(zb).plus_product(of_c, zc).over(area));
+        let down = wc.less(wa).times_all(zb).plus_product(wa.less(wb), zc).over(area).size();
+        let along = ua.less(uc).times_all(zb).plus_product(ub.less(ua), zc).over(area).size();
+        let slip = Singles::all(NEARER).plus_times(down.plus(along), margin);
+        Measured {
+            outside: least.below(under).and(over.below(most)),
+            sure: least.at_least(over).or(under.at_least(most)).and(slip.below(Singles::all(HALF))),
+            behind: zero.below(area),
+            depth,
+        }
     }
 }
 
