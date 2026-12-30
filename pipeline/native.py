@@ -17,6 +17,8 @@ from .rust import RUSTC  # noqa: F401
 
 HERE = Path(__file__).parent
 COMPILE = ("--edition=2024", "--crate-type=cdylib", "-Copt-level=3", "-Ccodegen-units=1", "-Cpanic=abort")
+if platform.machine() in ("x86_64", "AMD64"):
+    COMPILE += ("-Ctarget-cpu=x86-64-v3",)
 KINDS = {
     "f64": np.float64, "f32": np.float32, "usize": np.int64, "i64": np.int64, "i32": np.int32,
     "u32": np.uint32, "u16": np.uint16, "u8": np.uint8, "bool": np.bool_, "AtomicBool": np.bool_,
