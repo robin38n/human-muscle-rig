@@ -59,6 +59,7 @@ class Structure:
     lies: dict | None = None
     flush: dict | None = None
     clings: dict | None = None
+    hem: dict | None = None
     joints: tuple = ()
     surface: tuple = ()
     variants: tuple = VARIANTS
@@ -111,7 +112,7 @@ def _structures(path):
             beside=entry.pop("beside", None),
             down_to=entry.pop("down_to", None),
             meets=entry.pop("meets", False),
-            **{key: entry.pop(key, None) for key in ("lies", "flush", "clings")},
+            **{key: entry.pop(key, None) for key in ("lies", "flush", "clings", "hem")},
             joints=tuple(entry.pop("joints", ())),
             surface=tuple(entry.pop("surface", ())),
             variants=tuple(entry.pop("variants", VARIANTS)),

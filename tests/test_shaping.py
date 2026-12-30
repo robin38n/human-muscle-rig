@@ -26,6 +26,21 @@ def test_the_step_between_two_parts_of_a_muscle_is_filled_and_nothing_else():
     assert (body.label[before > 0] == before[before > 0]).all()
 
 
+def test_the_hidden_edge_of_a_muscle_is_lifted_to_a_line_and_stays_beneath_what_covers_it():
+    body = _body(m=np.s_[4:36, 5:25, 14:19], cover=np.s_[4:36, 15:55, 6:11], floor=np.s_[4:36, 0:60, 24:36])
+    before = body.label.copy()
+    x = body.grid.centers(0) * 1000
+    line = [[x[4], 50.0], [x[20], 52.0], [x[36], 50.0]]
+    shaping.hemmed(body, catalog.Structure(**MUSCLE, hem={"line": line, "mm": 2.5, "beneath": ["cover"], "over": []}))
+    added = (body.label == 1) & (before == 0)
+    height = body.grid.centers(1) * 1000
+    assert added[8:32, 26:39].any(axis=2).all() and not added[:, height > 52.5].any()
+    assert added[8:32, 38, 22:24].all() and (added[8:32, 26:39].sum(axis=2) == 2).all()
+    assert (body.label[before > 0] == before[before > 0]).all()
+    seen = np.argmax(added[20], axis=1)[26:39]
+    assert np.abs(np.diff(seen)).max() <= 1
+
+
 def test_a_muscle_spreads_over_the_back_of_its_bone_and_not_over_the_front():
     body = _body(m=np.s_[5:15, 20:40, 13:18], bone=np.s_[5:35, 10:50, 18:22], o=np.s_[20:35, 10:50, 10:18])
     s = catalog.Structure(**MUSCLE, clings={"to": "bone", "mm": 12, "behind": True, "over": ["o"]})

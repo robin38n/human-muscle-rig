@@ -118,7 +118,7 @@ def build_body(structures, log=print):
             windows[region] = body.window(*shaping.window(body, *generate.REGIONS[region]))
         claimed = getattr(generate, name)(windows[region], generated[name])
         log(f"generated {generated[name].id}: {claimed.sum() * H**3 * 1e6:.0f} cm3")
-    for asked, shape in (("clings", shaping.cling), ("flush", shaping.flush)):
+    for asked, shape in (("clings", shaping.cling), ("flush", shaping.flush), ("hem", shaping.hemmed)):
         for s in (s for s in soft if getattr(s, asked)):
             shape(body, s)
     return body

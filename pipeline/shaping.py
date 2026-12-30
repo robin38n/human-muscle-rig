@@ -1,5 +1,6 @@
 import numpy as np
 from scipy import ndimage
+from scipy.interpolate import PchipInterpolator
 from scipy.spatial import cKDTree
 
 from . import meshops, voxel
@@ -9,6 +10,7 @@ LAYER = 0.003
 BESIDE = 0.008
 CLOSE = 0.0002
 BRIDGE, ARCH = 4, 8
+ROOM, REST = 0.03, 0.018
 
 
 def window(body, ids, margin):
@@ -48,6 +50,37 @@ def flush(body, s):
     between = _within(own, reach) & _within(others, reach)
     filled = _closed(own | others, round_) & between
     near.claim(s.id, voxel.opened(own | filled & (near.label == 0), voxel.ball(1.5)))
+
+
+def _level(heights, known, sigma):
+    share, total = (
+        ndimage.gaussian_filter(a.astype(np.float32), sigma, mode="nearest", truncate=6)
+        for a in (known, np.where(known, heights, 0))
+    )
+    return total / np.maximum(share, 1e-9)
+
+
+def hemmed(body, s):
+    line = np.array(s.hem["line"]) / 1000
+    near = body.window(*window(body, (s.id,), ROOM))
+    x, y = near.grid.centers(0), near.grid.centers(1)
+    own, cover = near.mask(s.id), near.mask(*s.hem["beneath"])
+    under = (near.label > 0) & ~own & ~cover
+    top = PchipInterpolator(*line[np.argsort(line[:, 0])].T)(np.clip(x, line[:, 0].min(), line[:, 0].max()))
+    rim = np.where(own.any(axis=(1, 2)), y[-1 - np.argmax(own.any(axis=2)[:, ::-1], axis=1)], np.inf)
+    along = (x > line[:, 0].min()) & (x < line[:, 0].max())
+    above = y - rim[:, None]
+    within = along[:, None] & (y < top[:, None]) & (above > -REST / 2)
+    has, bears = own.any(axis=2), under.any(axis=2)
+    thick = round(s.hem["mm"] / 1000 / H)
+    goes_on = _level(np.argmax(own, axis=2), has, 5)
+    rests = _level(ndimage.minimum_filter(np.where(bears, np.argmax(under, axis=2), own.shape[2]), 5), bears, 2) - thick
+    share = np.clip(above / REST, 0, 1)
+    share = share * share * (3 - 2 * share)
+    room = np.where(cover.any(axis=2), own.shape[2] - np.argmax(cover[:, :, ::-1], axis=2), 0)
+    start = np.round(np.maximum((1 - share) * goes_on + share * rests, room))[:, :, None]
+    k = np.arange(own.shape[2])
+    near.claim(s.id, within[:, :, None] & (k >= start) & (k < start + thick), s.hem["over"])
 
 
 def cling(body, s):
