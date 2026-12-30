@@ -317,6 +317,9 @@ def test_a_part_of_a_system_has_the_forces_of_the_whole_and_what_its_energy_chan
         skin = membrane.Membrane.of(sheet.Sheet.of(b.V, b.F, 0.001, 300 * MU))
         assert skin.pressed(P)[0] > 0
         monkeypatch.setattr(system, "membrane", skin)
+        monkeypatch.setattr(system.cells, "padding", None)
+        system.cells.support(system.stress)
+        assert system.cells.padding.any()
     if inside:
         gives = np.zeros(len(system.cells.volume))
         monkeypatch.setattr(system, "content", cells.Content.of(system.cells, system.first_cell, gives))

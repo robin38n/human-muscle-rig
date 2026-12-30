@@ -184,6 +184,48 @@ def test_what_is_pressed_flat_resists_by_the_derivative_of_its_energy_and_withou
 
 
 @needs_compiler
+def test_stiffening_a_cut_element_checks_distortion_without_resisting_a_uniform_change_of_size():
+    body = block((2, 1, 1))
+    body.volume[0, 0] = 0.0
+    body.volume[0, 2:] *= 0.2
+    x = body.X @ _rotation(10) * 0.7
+    energy, grad, _, tangent = cells.evaluate(body, x)
+    body.support(1000)
+    assert not body.padding[0, :2].any() and not body.padding[1].any()
+    assert np.allclose(body.padding[0, 2:], 4000)
+    now, force, _, stiff = cells.evaluate(body, x)
+    assert now == pytest.approx(energy)
+    assert np.allclose(force, grad, atol=1e-10)
+    assert np.allclose(stiff, tangent, atol=1e-10)
+
+
+@pytest.mark.parametrize("flat", [0.6, 1.0])
+def test_a_partial_cell_has_the_same_energy_and_derivatives_in_both_paths(flat):
+    body = block((3, 2, 2), move=0.15, firm=80)
+    rng = np.random.default_rng(42)
+    body.volume *= rng.uniform(0.1, 0.9, body.volume.shape)
+    x = body.X @ np.diag([0.8, flat, 1.3]) + rng.normal(size=body.X.shape) * 0.02
+    u = rng.normal(size=x.shape)
+    before = cells.evaluate(body, x)[0]
+    body.support(1000)
+    energy, grad, projected, tangent = cells.evaluate(body, x)
+    F = cells.gradients(body, x)
+    norm = (F * F).sum((2, 3)) / np.linalg.det(F) ** (2 / 3)
+    assert energy - before == pytest.approx((250 * (body.whole - body.volume) * (norm - 3) ** 2).sum())
+    expected = *cells.reference(body, x), cells.reference(body, x, project=False)[2]
+    for ours, other in zip((energy, grad, projected, tangent), expected, strict=True):
+        assert np.allclose(ours, other, rtol=1e-9, atol=1e-9)
+    h = 1e-6
+    a, left, *_ = cells.evaluate(body, x - h * u, False)
+    b, right, *_ = cells.evaluate(body, x + h * u, False)
+    delta = np.zeros_like(grad)
+    np.add.at(delta, body.corners, (tangent @ u[body.corners].reshape(-1, 24, 1)).reshape(-1, 8, 3))
+    assert (b - a) / (2 * h) == pytest.approx(np.vdot(grad, u), rel=1e-8, abs=1e-6)
+    assert np.allclose((right - left) / (2 * h), delta, rtol=1e-8, atol=1e-5)
+    e, g, _, k = cells.evaluate(body, x, defer=True)
+    assert e == energy and np.array_equal(g, grad) and np.array_equal(k, tangent)
+
+
 @pytest.mark.parametrize("flat", [1.0, 0.12])
 def test_the_compiled_elements_are_those_of_numpy(flat):
     body = block((3, 2, 2), m=(0.0, 0.6, 0.8), r=0.8, k=20, slack=0.9, move=0.2, firm=80)

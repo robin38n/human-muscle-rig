@@ -941,6 +941,8 @@ class System:
         q.cells.corners = np.ascontiguousarray(node[its])
         for name in "volume", "S", "a", "k", "bulk", "loose", "firm", "lift", "lifts", "inverse", "whole":
             setattr(q.cells, name, np.ascontiguousarray(getattr(c, name)[cubes]))
+        if c.padding is not None:
+            q.cells.padding = np.ascontiguousarray(c.padding[cubes])
         if self.content is not None:
             q.content = self.content.part(c, x, cubes, q.cells, x[nodes])
         q.nodes = np.where(goes[points][:, None], node[self.nodes[points]], -1)

@@ -55,12 +55,15 @@ class Cells:
     firm: np.ndarray = None
     lift: np.ndarray = None
     lifts: np.ndarray = None
+    padding: np.ndarray = None
 
     def __post_init__(self):
         self.corners = np.ascontiguousarray(self.corners, np.int64)
         self.firm = np.zeros(len(self.corners)) if self.firm is None else self.firm
         self.lift = np.zeros(len(self.corners)) if self.lift is None else self.lift
         self.lifts = np.zeros((len(self.corners), 6)) if self.lifts is None else self.lifts
+        if self.padding is not None:
+            self.padding = np.ascontiguousarray(self.padding, np.float64)
         for name in ("X", "volume", "S", "a", "k", "bulk", "loose", "firm", "lift", "lifts"):
             setattr(self, name, np.ascontiguousarray(getattr(self, name), np.float64))
         on = self.volume > 0
@@ -77,6 +80,10 @@ class Cells:
     @property
     def held(self):
         return self.corners >= 0
+
+    def support(self, stress):
+        extra = np.maximum(0, self.whole - self.volume)
+        self.padding = stress * np.divide(extra, self.volume, out=np.zeros_like(extra), where=self.volume > 0)
 
 
 def gradients(cells, x, some=slice(None)):
@@ -211,6 +218,19 @@ def reference(cells, x, project=True, lift=None):
     mean = (v * J).sum(1) / v.sum(1)
     cof = law.cofactor(F)
     W, P, A = law.isochoric(F.reshape(-1, 3, 3), *(q.reshape(-1, *q.shape[2:]) for q in (cells.S, cells.a, cells.k)))
+    if cells.padding is not None and cells.padding.any():
+        ids = np.flatnonzero(cells.padding)
+        n = len(ids)
+        eye = np.broadcast_to(np.eye(3), (n, 3, 3))
+        value, stress, tangent = law.isochoric(F.reshape(-1, 3, 3)[ids], eye, np.empty((n, 0, 3)), np.empty((n, 0)))
+        excess = np.maximum(0, value)
+        weight = cells.padding.ravel()[ids]
+        W[ids] += weight * excess**2
+        P[ids] += (2 * weight * excess)[:, None, None] * stress
+        vector = stress.reshape(n, 9)
+        A[ids] += (2 * weight)[:, None, None] * (
+            (value > 0)[:, None, None] * vector[:, :, None] * vector[:, None, :] + excess[:, None, None] * tangent
+        )
     push = (cells.bulk - cells.loose) * (mean - 1) + lift
     held, flat_ = law.beyond(J - 1, SPARE, TOE), law.flattened(J, FLAT)
     w, w1, w2 = (cells.firm[:, None] * p + cells.bulk[:, None] * q for p, q in zip(held, flat_))
@@ -260,6 +280,7 @@ def evaluate(cells, x, stiffness=True, *, need_exact=True, pressure=None, defer=
         exact = reference(cells, x, False, lift)[2] if stiffness and need_exact else None
         return energy, gradient, K if stiffness else None, exact
     c, x, own = len(cells.corners), np.ascontiguousarray(x, np.float64), vars(cells)
+    padding = np.empty((0, 6)) if cells.padding is None else cells.padding
     if own.get("_of") is not cells.S:
         own["_root"], own["_of"] = np.cbrt(np.linalg.det(cells.S)), cells.S
     if "_gather" not in own:
@@ -276,8 +297,9 @@ def evaluate(cells, x, stiffness=True, *, need_exact=True, pressure=None, defer=
 
     def evaluate_part(at):
         kernel(x, cells.corners[at], tets, cells.inverse[at], cells.volume[at], cells.S[at], cells._root[at],
-               cells.a[at], cells.k[at], cells.bulk[at], cells.loose[at], cells.firm[at], lift[at], cells.lifts[at],
-               SPARE, TOE, FLAT, law.TOES, mode, energy[at], force[at], K[at], exact[at])  # fmt: skip
+               cells.a[at], cells.k[at], cells.bulk[at], cells.loose[at], cells.firm[at], padding[at],
+               lift[at], cells.lifts[at], SPARE, TOE, FLAT, law.TOES, mode,
+               energy[at], force[at], K[at], exact[at])  # fmt: skip
 
     if parallel.cores() == 1 or c <= RUN:
         evaluate_part(slice(None))

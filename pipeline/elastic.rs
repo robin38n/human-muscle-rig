@@ -100,6 +100,7 @@ struct Cells<'a> {
     bulk: &'a [f64],
     loose: &'a [f64],
     firm: &'a [f64],
+    padding: &'a [[f64; 6]],
     lift: &'a [f64],
     lifts: &'a [[f64; 6]],
     spare: f64,
@@ -150,7 +151,7 @@ fn fibres(
 }
 
 impl Cells<'_> {
-    fn evaluate<const MODE: i32>(&self, start: usize, many: usize, out: &mut ResultOfStep) {
+    fn evaluate<const MODE: i32, const CUT: bool>(&self, start: usize, many: usize, out: &mut ResultOfStep) {
         let cube: [usize; WIDTH] = from_fn(|i| start + i.min(many - 1));
         let x: [Axes; 8] = from_fn(|c| {
             from_fn(|k| {
@@ -245,20 +246,52 @@ impl Cells<'_> {
             }
             each += own;
             energy += v * (0.5 * scale * trace - 1.5 * base + (0.5 * loose * (j - 1.0) + own) * (j - 1.0) + held);
+            let (active, added, norm, d, shear) = if CUT {
+                let missing = Lane(cube.map(|i| self.padding[i][t]));
+                let mut norm = ZERO;
+                for u in f {
+                    norm += u * u
+                }
+                let over = scale * norm - 3.0;
+                let active = over.positive().select(missing, ZERO);
+                let added = active * over;
+                energy += v * (0.25 * added * over);
+                let d = norm * over_j / 3.0;
+                let shear: Matrix = from_fn(|i| scale * (f[i] - d * co[i]));
+                (active, added, norm, d, shear)
+            } else {
+                (ZERO, ZERO, ZERO, ZERO, [ZERO; 9])
+            };
             let third = trace * over_j / 3.0;
             let mut stress: Matrix = from_fn(|i| scale * (fs[i] - third * co[i]) + each * co[i]);
             let mut bending = each - scale * third;
+            if CUT {
+                for i in 0..9 {
+                    stress[i] += added * shear[i]
+                }
+                bending = bending - added * scale * d;
+            }
             let mut a = [[ZERO; 9]; 9];
             if MODE != 0 {
+                if CUT {
+                    for i in 0..9 {
+                        fs[i] += added * f[i]
+                    }
+                    trace += added * norm
+                }
                 let both = -2.0 * scale * over_j / 3.0;
                 let twice = 5.0 * scale * trace * over_j * over_j / 9.0 + loose + stiffer;
                 for p in 0..9 {
                     for q in 0..=p {
                         let mut z = both * (fs[p] * co[q] + co[p] * fs[q]) + twice * co[p] * co[q];
                         if p / 3 == q / 3 {
-                            z += scale * shape[3 * (p % 3) + q % 3]
+                            let mut value = shape[3 * (p % 3) + q % 3];
+                            if CUT && p == q {
+                                value += added
+                            }
+                            z += scale * value
                         }
-                        a[p][q] = z;
+                        a[p][q] = if CUT { z + 2.0 * active * shear[p] * shear[q] } else { z };
                     }
                 }
             }
@@ -355,6 +388,7 @@ pub extern "C" fn cells(
     bulk: Given<f64>,
     loose: Given<f64>,
     firm: Given<f64>,
+    padding: Given<[f64; 6]>,
     lift: Given<f64>,
     lifts: Given<[f64; 6]>,
     spare: f64,
@@ -381,6 +415,7 @@ pub extern "C" fn cells(
         bulk: &bulk,
         loose: &loose,
         firm: &firm,
+        padding: &padding,
         lift: &lift,
         lifts: &lifts,
         spare,
@@ -391,11 +426,15 @@ pub extern "C" fn cells(
     let mut out = ResultOfStep { energy: &mut energy, force: &mut force, projected: &mut projected, exact: &mut exact };
     for start in (0..count).step_by(WIDTH) {
         let many = WIDTH.min(count - start);
-        match mode {
-            0 => data.evaluate::<0>(start, many, &mut out),
-            1 => data.evaluate::<1>(start, many, &mut out),
-            2 => data.evaluate::<2>(start, many, &mut out),
-            _ => data.evaluate::<3>(start, many, &mut out),
+        match (padding.is_empty(), mode) {
+            (true, 0) => data.evaluate::<0, false>(start, many, &mut out),
+            (true, 1) => data.evaluate::<1, false>(start, many, &mut out),
+            (true, 2) => data.evaluate::<2, false>(start, many, &mut out),
+            (true, _) => data.evaluate::<3, false>(start, many, &mut out),
+            (false, 0) => data.evaluate::<0, true>(start, many, &mut out),
+            (false, 1) => data.evaluate::<1, true>(start, many, &mut out),
+            (false, 2) => data.evaluate::<2, true>(start, many, &mut out),
+            (false, _) => data.evaluate::<3, true>(start, many, &mut out),
         }
     }
 }
