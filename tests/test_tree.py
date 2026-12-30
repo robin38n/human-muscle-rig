@@ -120,10 +120,19 @@ def test_no_ray_slips_between_the_faces_of_a_closed_surface():
     assert np.isfinite(met).all()
 
 
+class _Blender:
+    def __init__(self, V, F):
+        self.tree = meshops.triangle_tree(V, F)
+
+    def struck(self, starts, ways, reach):
+        met = (self.tree.ray_cast(o, way, reach)[3] for o, way in zip(starts.tolist(), ways.tolist(), strict=True))
+        return np.array([np.inf if distance is None else distance for distance in met])
+
+
 def test_what_lies_about_a_point_shades_it_as_blender_finds_it():
     V, F = sphere(0.02)
     points, normals = V * 0.6, -V / np.linalg.norm(V, axis=1, keepdims=True)
-    expected = shade.among(points, normals, meshops.triangle_tree(V, F))
+    expected = shade.among(points, normals, _Blender(V, F))
     got = shade.among(points, normals, tree.Surface(V, F))
     assert expected.min() < 0.9
     assert np.allclose(got, expected, rtol=0, atol=1e-5)

@@ -2,7 +2,7 @@ import numpy as np
 from scipy import ndimage
 
 from . import native, parallel, voxel
-from .tree import Surface, Tree
+from .tree import Tree
 
 DISTANCES = np.array([0.003, 0.006, 0.010, 0.015, 0.021, 0.028])
 RAYS = 24
@@ -63,7 +63,7 @@ def occlusion(points, normals, density, grid):
 
 
 def _cast(surface, start, ways, reach):
-    if isinstance(surface, Surface):
+    if hasattr(surface, "struck"):
         return surface.struck(start, ways, reach)
     met = (surface.ray_cast(o, way, reach)[3] for o, way in zip(start.tolist(), ways.tolist()))
     return np.fromiter((np.inf if d is None else d for d in met), float, len(start))
