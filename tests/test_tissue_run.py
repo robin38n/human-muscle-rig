@@ -113,7 +113,7 @@ def test_activation_and_reference_are_judged_apart(tmp_path, monkeypatch):
     for angles, load in activated + reference:
         place = dataclasses.replace(rest, angles=angles, load=load, source=rest.id)
         found[place.id] = place
-    own = SimpleNamespace(names=[])
+    own = SimpleNamespace(names=[], active=spec["active"])
     folder = tmp_path / "tissue" / "arm"
     folder.mkdir(parents=True)
     failed, seen = {reference[0]}, []
@@ -125,12 +125,14 @@ def test_activation_and_reference_are_judged_apart(tmp_path, monkeypatch):
     monkeypatch.setattr(solve, "kept_places", lambda name: (own, found))
     monkeypatch.setattr(judge, "BUILD", tmp_path)
     monkeypatch.setattr(judge, "review", review)
+    monkeypatch.setattr(judge, "sections", lambda _, place, muscle: [muscle, place.load])
     monkeypatch.setattr(judge, "passes", lambda row: row["fails"])
     monkeypatch.setattr(judge, "describe", lambda *_: "")
     with pytest.raises(SystemExit, match="arm judge"):
         run.run(["arm"], "judge")
     main = folder / "judged.json"
     before = main.read_bytes()
+    assert all("sections" not in row for row in json.loads(before)["places"])
     assert set(seen) == set(reference)
     seen.clear()
     monkeypatch.setattr(solve, "run", lambda *_, **kw: {"arm": (own, found)})
@@ -140,6 +142,8 @@ def test_activation_and_reference_are_judged_apart(tmp_path, monkeypatch):
     report = json.loads(extra.read_text())
     assert len(report["places"]) == len(seen) == 15 and not report["missing"]
     assert report["body"] == judge.BODY and set(seen) == set(activated)
+    for row in report["places"]:
+        assert row["sections"] == {m: [m, row["load"]] for m in spec["active"]}
     assert main.read_bytes() == before
     failed.clear()
     failed.add(activated[0])

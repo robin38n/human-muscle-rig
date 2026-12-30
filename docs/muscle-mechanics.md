@@ -83,6 +83,8 @@ Every place is kept in `build/tissue/<region>/` under all that it was worked out
 
 The judge reports only the poses and loads requested in this run. An activation-only run writes `judged-activation.json` beside `judged.json`. This keeps the 15 activation results in the arm separate from the reference results, including when a reference pose served as a starting point.
 
+In that report, `sections` gives five cuts through each activated muscle at 10, 30, 50, 70 and 90% of the range of its fibre potential between the 2nd and 98th percentiles in the belly. Each cut passes through the local centre, perpendicular to the mean deformed fibre direction. The area is in square metres. The two axes in metres are the diameters of the ellipse with the same second moments per unit area. The report also gives the centre in metres, mean fibre stretch and mean volume ratio `J` near each cut.
+
 For a visual check, look up `corners` in each pose of `judged.json` and `shown.json`. Each muscle lists the point whose distance from the mean of its neighbours grew most, and the edge whose length grew most. The indices start at zero on that muscle. The distances are in metres relative to the corresponding surface at rest. These locate folds or spikes for inspection even when the volumes pass. They have no pass limit.
 
 In `judged.json`, `stretch` locates the muscle tetrahedron with the greatest extension in any direction. The three principal stretches are the singular values of its deformation gradient, largest first. Their product is J. A fourfold extension with both transverse lengths halved keeps J at one. Cube and tetrahedron indices start at zero within the muscle and cube respectively. This diagnostic includes tissue in a closing joint. It has no pass limit.

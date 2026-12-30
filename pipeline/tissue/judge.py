@@ -256,6 +256,8 @@ def table(name, log=print, checked=None, expected=None, activation=False):
         if r.get("corners"):
             midpoints = midpoints or measure.edge_midpoints(own)
             r = {**r, "edge midpoints": midpoints(place.x)}
+        if activation and place.stands:
+            r = {**r, "sections": {m: sections(own, place, m) for m in own.active}}
         rows.append(r)
         fails = passes(r)
         log("  " + describe(name, place, r, fails))
