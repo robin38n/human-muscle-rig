@@ -154,13 +154,12 @@ def test_a_motion_file_measures_the_rays_of_each_posing_of_the_body_once_however
     frames = {"start": reach(0), "top": reach(60), "hold 1": reach(60), "hold 2": reach(60), "back": reach(0)}
     measured, see_through = [], rays.see_through
     monkeypatch.setattr(rays, "see_through", lambda *args, **more: measured.append(1) or see_through(*args, **more))
-    counts = check_run.rays_from_outside({"full": m, "lite": m}, frames)
-    assert len(measured) == 2 * 2
+    counts = check_run.rays_from_outside(m, frames)
+    assert len(measured) == 2 and list(counts) == list(frames)
     V, J, W, F = rays.joined(m)
-    for variant in counts:
-        for name, q in frames.items():
-            posed = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
-            assert counts[variant][name] == see_through(posed, F)[:2]
+    for name, q in frames.items():
+        posed = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
+        assert counts[name] == see_through(posed, F)[:2]
 
 
 def test_a_closed_surface_passes_and_a_hole_a_pinch_or_a_turned_face_are_named():
@@ -179,15 +178,14 @@ def test_a_closed_surface_passes_and_a_hole_a_pinch_or_a_turned_face_are_named()
 def test_see_through_is_limited_in_poses_and_clip_frames_and_only_reported_in_the_sweeps():
     kinds = {"pose": ["pose a"], "clip frame": ["c frame 0", "c frame 1"], "range sweep": ["sweep s"]}
     counts = {"pose a": (1, 10_000), "c frame 0": (0, 10_000), "c frame 1": (3, 10_000), "sweep s": (90, 10_000)}
-    ok, detail = verify.check_see_through(counts, kinds, "full")
+    ok, detail = verify.check_see_through(counts, kinds)
     assert ok and "2 clip frames at most 0.030% (c frame 1)" in detail and "1 range sweeps at most 0.900%" in detail
     counts["c frame 1"] = (20, 10_000)
-    assert verify.check_see_through(counts, kinds, "lite")[0]
-    ok, detail = verify.check_see_through(counts, kinds, "full")
+    ok, detail = verify.check_see_through(counts, kinds)
     assert not ok and detail.startswith("c frame 1: 0.200% of the rays (limit 0.16%)")
     kinds["clip frame"] += ["d frame 0"]
     counts |= {"c frame 0": (17, 10_000), "d frame 0": (18, 10_000)}
-    detail = verify.check_see_through(counts, kinds, "full")[1]
+    detail = verify.check_see_through(counts, kinds)[1]
     over = "; ".join(f"{name}% of the rays (limit 0.16%)" for name in ("c frame 1: 0.200", "d frame 0: 0.180"))
     assert detail.startswith(f"{over}; 1 poses")
 

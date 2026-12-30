@@ -41,7 +41,6 @@ struct Comparison {
     let scene: FigureScene
     let meta: Metadata
     let reference: Reference
-    let layers: [Metadata.Layer]
 
     func fileLoads() -> CheckResult {
         let name = "1 file loads, one skeleton, parts/materials == layers, PBR materials"
@@ -53,7 +52,7 @@ struct Comparison {
         let parts = model.mesh.contents.models.reduce(0) { $0 + $1.parts.count }
         let skeletons = model.mesh.contents.skeletons.count
         let pbr = model.materials.allSatisfy { $0 is PhysicallyBasedMaterial }
-        let want = layers.count
+        let want = meta.layers.count
         let ok = skeletons == 1 && parts == want && model.materials.count == want && pbr
         return .init(name: name, ok: ok, detail: "models \(models.count), skeletons \(skeletons), parts \(parts), materials \(model.materials.count), layers \(want), allPBR \(pbr)")
     }
@@ -185,16 +184,6 @@ struct Comparison {
         } catch {
             return .init(name: name, ok: false, detail: "\(error)")
         }
-    }
-
-    func faceCulling(originals: [any Material], configured: [any Material], doubleSided: Bool) -> CheckResult {
-        let name = "12 double-sided: replaced materials cull no faces"
-        func culling(_ list: [any Material]) -> [String] {
-            list.map { ($0 as? PhysicallyBasedMaterial).map { "\($0.faceCulling)" } ?? "not PBR" }
-        }
-        let none = configured.allSatisfy { ($0 as? PhysicallyBasedMaterial)?.faceCulling == MaterialParameterTypes.FaceCulling.none }
-        return .init(name: name, ok: doubleSided && none,
-                     detail: "metadata doubleSided \(doubleSided); loaded \(culling(originals).joined(separator: ", ")), replaced \(culling(configured).joined(separator: ", "))")
     }
 
     static func coverage(_ px: [UInt8]) -> Double {

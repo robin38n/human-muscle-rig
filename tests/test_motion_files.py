@@ -385,7 +385,7 @@ OWN = {
 def test_the_command_bakes_a_files_own_places_and_fails_a_hand_held_on_one_it_does_not_reach(models, tmp_path):
     folder = mine(tmp_path / "mine", {"own.json": OWN})
     _, results = judged(folder, tmp_path / "out")
-    assert failed(results) == ["anchors and props", "anchors and props, lite"], results
+    assert failed(results) == ["anchors and props"], results
     assert re.search(r"flat_palm_(r|l) off hip_point_\1 by", results["anchors and props"]["detail"])
     baked = json.loads((tmp_path / "out" / "baked.json").read_text())
     place = {"joint": "pelvis", "offset": [0.09, 0.05, 0.12], "region": ["pelvis"], "within": 0.03, "facing": [0, 0, 1]}
@@ -434,7 +434,7 @@ def test_a_new_pose_within_the_limits_passes(passing):
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     assert {r["name"] for r in results} >= {
         "range of motion",
-        "deformation, lite",
+        "deformation",
         "see-through",
         "anchors and props",
         "grip on a bar",

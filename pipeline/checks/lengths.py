@@ -113,10 +113,10 @@ def check_stretch(m, clips, motion, log=print, paths=None, poses=None, values=No
         if name.startswith("mirrored ") or name in sweeps:
             continue
         example = name if name.startswith("pose ") else f"clip {name}"
-        keep_worst(values, example, "full", "stretch_low", float(ratios.min()))
-        keep_worst(values, example, "full", "stretch_high", float(ratios.max()))
+        keep_worst(values, example, "stretch_low", float(ratios.min()))
+        keep_worst(values, example, "stretch_high", float(ratios.max()))
         if len(ratios) > 1:
-            keep_worst(values, example, "full", "stretch_step", float(np.abs(np.diff(ratios, axis=0)).max()))
+            keep_worst(values, example, "stretch_step", float(np.abs(np.diff(ratios, axis=0)).max()))
     problems = []
     low, high = (1.0, ""), (1.0, "")
     for name, ratios in R.items():

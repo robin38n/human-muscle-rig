@@ -105,27 +105,34 @@ def shots(release, motion=None, attachments=None):
     surfaces = catalog.surfaces([i.structure for i in instances])
     use = metadata.usage(instances, motion)
     paths = dict(attachments) if attachments is not None else {}
-    out = {"shots": [], "lite": []}
-    for variant, shown in (("shots", m), ("lite", release.lite)):
-        for shot in spec.get(variant, ()):
-            if shot.get("pose") and shot.get("clip"):
-                raise ValueError(f"shot {shot['name']}: give a pose or a clip, not both")
-            if shot.get("pose") and shot["pose"] not in motion.public:
-                raise ValueError(f"shot {shot['name']}: pose {shot['pose']} is not public")
-            if variant == "lite" and shot.get("mode", "normal") != "normal":
-                raise ValueError(f"shot {shot['name']}: the lighter model has the normal view only")
-            if (shot.get("use") or shot.get("stretched")) and shot.get("mode", "normal") != "normal":
-                raise ValueError(f"shot {shot['name']}: roles are shown in the normal view only")
-            if shot.get("stretched") and not paths:
-                paths.update(stretch.cached_attachments(m))
-            roles = _roles(shot, use, paths, m, clips, motion)
-            out[variant].append({**_shot(shot, shown, instances, m, clips, motion, width, height, surfaces), **roles})
+    shown = []
+    for shot in spec["shots"]:
+        if shot.get("pose") and shot.get("clip"):
+            raise ValueError(f"shot {shot['name']}: give a pose or a clip, not both")
+        if shot.get("pose") and shot["pose"] not in motion.public:
+            raise ValueError(f"shot {shot['name']}: pose {shot['pose']} is not public")
+        if (shot.get("use") or shot.get("stretched")) and shot.get("mode", "normal") != "normal":
+            raise ValueError(f"shot {shot['name']}: roles are shown in the normal view only")
+        if shot.get("stretched") and not paths:
+            paths.update(stretch.cached_attachments(m))
+        roles = _roles(shot, use, paths, m, clips, motion)
+        shown.append({**_shot(shot, instances, m, clips, motion, width, height, surfaces), **roles})
     return {
         "size": spec["size"],
         "highlightColor": spec["highlight_color"],
         "roleColors": spec["role_colors"],
         "xrayOpacity": spec["xray_opacity"],
-        **out,
+        "shots": shown,
+        "colourings": [
+            {
+                "name": colouring["name"],
+                "pose": colouring.get("pose"),
+                "clip": None,
+                "mode": "normal",
+                "highlightCells": highlight_cells(instances, colouring["highlight"], "normal", surfaces),
+            }
+            for colouring in spec["colourings"]
+        ],
     }
 
 
@@ -143,12 +150,12 @@ def _roles(shot, use, paths, m, clips, motion):
     return {"roles": roles} if roles else {}
 
 
-def _shot(shot, shown, instances, m, clips, motion, width, height, surfaces=None):
+def _shot(shot, instances, m, clips, motion, width, height, surfaces=None):
     cells = highlight_cells(instances, shot.get("highlight", {}), shot.get("mode", "normal"), surfaces)
     q, root = shot_pose(m, clips, motion, shot)
     matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, root))
     P = np.concatenate(
-        [pose.skin(la.V.astype(np.float64), la.joints, la.weights, matrices) for la in shown.layers.values()]
+        [pose.skin(la.V.astype(np.float64), la.joints, la.weights, matrices) for la in m.layers.values()]
     )
     setup = shot_setup(clips, motion, shot)
     lo, hi = extent(P, motion.setups.get(setup, {}))
@@ -281,12 +288,10 @@ def write(release, motion=None, attachments=None):
 
     def write_ref(variant):
         data = reference(release.written(variant), release.clips)
-        with open(reference_path(variant), "w", encoding="utf-8") as f:
-            json.dump(data, f)
+        reference_path(variant).write_text(json.dumps(data), encoding="utf-8")
 
     with ThreadPoolExecutor(max_workers=2, initializer=trace.heirs()) as pool:
-        held = ("full", "lite", "face", "complete")
-        refs = [pool.submit(write_ref, variant) for variant in held]
+        refs = [pool.submit(write_ref, variant) for variant in ("full", "face", "complete")]
         shot_data = shots(release, motion=motion, attachments=attachments)
         with open(out / "shots.json", "w", encoding="utf-8") as f:
             json.dump(shot_data, f, indent=1)

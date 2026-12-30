@@ -23,7 +23,7 @@ def test_rows_come_from_each_source_folder_and_a_missing_render_stays_white(tmp_
         if folder.name != "c":
             _png(folder / "shot_2.png", color)
     out = tmp_path / "out"
-    files = contact.write_sheets([(sources, ["shot_1", "shot_2"])], out)
+    files = contact.write_sheets(sources, ["shot_1", "shot_2"], out)
     assert [f.name for f in files] == ["contact_01.png"]
     sheet = Image.open(files[0])
     assert sheet.size == (60, (30 + contact.LABEL) * 2 + contact.LABEL)
@@ -34,18 +34,14 @@ def test_rows_come_from_each_source_folder_and_a_missing_render_stays_white(tmp_
     assert any(p[0] > 150 and p[1] < 100 for _, p in missing.getcolors())
 
 
-def test_lite_shots_follow_the_full_ones_and_read_the_lite_folders(tmp_path):
-    sources, lite = _sources(tmp_path), tuple((t, tmp_path / f"lite_{f.name}") for t, f in _sources(tmp_path))
-    for names, srcs in ((["full_1", "full_2", "full_3", "full_4"], sources), (["lite_1"], lite)):
-        for _, folder in srcs:
-            for name in names:
-                _png(folder / f"{name}.png", (10, 10, 10) if srcs is sources else (200, 200, 0))
-    files = contact.write_sheets(
-        [(sources, ["full_1", "full_2", "full_3", "full_4"]), (lite, ["lite_1"])], tmp_path / "out"
-    )
-    assert [f.name for f in files] == ["contact_01.png", "contact_02.png", "contact_03.png"]
-    assert [_cell(Image.open(files[2]), c, 0) for c in range(3)] == [(200, 200, 0)] * 3
-    assert _cell(Image.open(files[1]), 0, 0) == (10, 10, 10)
+def test_more_shots_than_a_sheet_holds_go_on_in_the_next(tmp_path):
+    sources, names = _sources(tmp_path), [f"shot_{n}" for n in range(contact.ROWS_PER_SHEET + 1)]
+    for _, folder in sources:
+        for n, name in enumerate(names):
+            _png(folder / f"{name}.png", (10 * n, 10, 10))
+    files = contact.write_sheets(sources, names, tmp_path / "out")
+    assert [f.name for f in files] == ["contact_01.png", "contact_02.png"]
+    assert [_cell(Image.open(files[1]), c, 0) for c in range(3)] == [(10 * contact.ROWS_PER_SHEET, 10, 10)] * 3
 
 
 def test_the_pictures_before_a_change_stand_beside_the_new_ones_and_no_column_is_empty(tmp_path, monkeypatch):
@@ -66,6 +62,6 @@ def test_stale_sheets_of_an_earlier_run_are_removed(tmp_path):
     for n in (1, 2, 7):
         _png(out / f"contact_{n:02d}.png", (9, 9, 9))
     (out / "notes.txt").write_text("keep")
-    contact.write_sheets([(sources, ["shot"])], out)
+    contact.write_sheets(sources, ["shot"], out)
     assert sorted(p.name for p in out.iterdir()) == ["contact_01.png", "notes.txt"]
     assert Image.open(out / "contact_01.png").getpixel((10, contact.LABEL * 2 + 15)) == (1, 2, 3)

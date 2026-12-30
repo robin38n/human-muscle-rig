@@ -42,13 +42,13 @@ struct LayerMapping {
         .init(try TextureResource(image: image, options: .init(semantic: .raw, mipmapsMode: .none)), sampler: sampler)
     }
 
-    static func configure(originals: [any Material], layers: [Metadata.Layer], mapping: LayerMapping, meta: Metadata,
-                          shots: Shots, shot: Shots.Shot, doubleSided: Bool = false) throws -> [any Material] {
+    static func configure(originals: [any Material], mapping: LayerMapping, meta: Metadata, shots: Shots,
+                          shot: Shots.Shot) throws -> [any Material] {
         let highlight = Set(shot.highlightCells)
         let solidOnly = shot.mode != "normal"
         let roles = PaletteBuilder.roles(meta, shot.roles, ramps: shots.roleColors, normal: !solidOnly)
         var out = originals
-        for layer in layers {
+        for layer in meta.layers {
             guard let i = mapping.materialIndexOfLayer[layer.id], var m = originals[i] as? PhysicallyBasedMaterial else {
                 throw RKError("material for layer \(layer.id) is not a PhysicallyBasedMaterial")
             }
@@ -57,7 +57,6 @@ struct LayerMapping {
             m.baseColor = .init(tint: .white, texture: .init(try texture(image), sampler: sampler))
             m.blending = .opaque
             m.opacityThreshold = nil
-            if doubleSided { m.faceCulling = .none }
             if solidOnly && layer.id != "bones" {
                 let hidden = layer.allCells.subtracting(PaletteBuilder.withPatches(meta, highlight))
                 let mask = try maskTexture(PaletteBuilder.mask(meta, black: hidden))
@@ -69,13 +68,13 @@ struct LayerMapping {
         return out
     }
 
-    static func veil(originals: [any Material], layers: [Metadata.Layer], mapping: LayerMapping, meta: Metadata,
-                     shots: Shots, shot: Shots.Shot) throws -> [any Material]? {
+    static func veil(originals: [any Material], mapping: LayerMapping, meta: Metadata, shots: Shots,
+                     shot: Shots.Shot) throws -> [any Material]? {
         guard shot.mode == "xray" else { return nil }
         let solid = PaletteBuilder.withPatches(meta, Set(shot.highlightCells))
         let image = PaletteBuilder.image(meta, highlight: [], highlightColor: shots.highlightColor)
         var out = originals
-        for layer in layers {
+        for layer in meta.layers {
             guard let i = mapping.materialIndexOfLayer[layer.id], var m = originals[i] as? PhysicallyBasedMaterial else {
                 throw RKError("material for layer \(layer.id) is not a PhysicallyBasedMaterial")
             }

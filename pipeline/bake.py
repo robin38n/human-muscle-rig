@@ -1,4 +1,3 @@
-import itertools
 import json
 import pickle
 from dataclasses import dataclass
@@ -40,11 +39,6 @@ CHECKED = (
     "stance",
     "balance",
     "see-through",
-    "deformation, lite",
-    "anchors and props, lite",
-    "stance, lite",
-    "see-through, lite",
-    "lite follows the full",
     "stretch",
 )
 
@@ -93,17 +87,15 @@ def renders(release, motion, poses, out, log):
     folder.mkdir(parents=True, exist_ok=True)
     made = []
 
-    def picture(one, draw):
-        variant, shot = one
-        m = release.model(variant)
-        framed = fixtures._shot(shot, m, release.rigged.instances, release.rigged, release.clips, motion, width, height)
-        layers = render.shot_layers(release, motion, framed, look, variant)
+    def picture(shot, draw):
+        framed = fixtures._shot(shot, release.rigged.instances, release.rigged, release.clips, motion, width, height)
+        layers = render.shot_layers(release, motion, framed, look)
         view = (*VIEW, framed["frame"]["center"], framed["frame"]["height"], (width, height))
-        path = folder / f"{shot['name']}{'' if variant == 'full' else '_lite'}.png"
+        path = folder / f"{shot['name']}.png"
         return render.drawn(f"motion/{out.name}/{path.stem}", path, layers, view, draw, made)
 
     with blender.drawing() as draw:
-        drawn = parallel.tmap(partial(picture, draw=draw), itertools.product(("full", "lite"), shots))
+        drawn = parallel.tmap(partial(picture, draw=draw), shots)
     for old in folder.glob("*.png"):
         if old not in drawn:
             old.unlink()

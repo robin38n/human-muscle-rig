@@ -5,7 +5,7 @@ from .paths import BUILD, DIST, NAME, ROOT
 
 RELEASE = BUILD / "release.pkl"
 REWRITTEN = (DIST / f"{NAME}.build.json", DIST / f"{NAME}.SHA256SUMS")
-FIXTURES = ("shots", "reference", "reference-lite", "stretch", "pulls", "holds", "motion", "baked")
+FIXTURES = ("shots", "reference", "stretch", "pulls", "holds", "motion", "baked")
 
 
 def files(*roots):

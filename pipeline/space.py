@@ -30,14 +30,9 @@ LIMIT = {
     "volume high": verify.LIMITS["pose"]["volume"][1],
     "crossing": verify.CONTACT_LIMITS["pose"],
     **{f"trunk {part}": limit for part, limit in verify.LIMB_LIMITS.items()},
-    "see-through": verify.SEE_THROUGH["full"],
+    "see-through": verify.SEE_THROUGH,
     "stretch low": verify.STRETCH_BOUNDS[0],
     "stretch high": verify.STRETCH_BOUNDS[1],
-    "distorted, lite": verify.LITE_LIMITS["pose"]["distorted"],
-    "flipped, lite": verify.LITE_LIMITS["pose"]["flipped"],
-    "distorted round, lite": verify.LITE_JOINT_LIMITS["distorted"],
-    "flipped round, lite": verify.LITE_JOINT_LIMITS["flipped"],
-    "see-through, lite": verify.SEE_THROUGH["lite"],
 }
 MEASURES = list(LIMIT)
 LOW = ("volume low", "stretch low")
@@ -141,11 +136,9 @@ def label(rots, angles):
 class Judge:
     def __init__(self, rigged, light, paths):
         sk = rigged.skeleton
-        self.skeleton, self.models = sk, {"full": rigged, "lite": light}
-        self.motion = pose.Motion(sk, [])
+        self.skeleton, self.motion = sk, pose.Motion(sk, [])
         self.contacts, self.limbs = verify.Contacts(rigged), verify.Limbs(rigged, light)
-        self.faces = {variant: body.Faces(m) for variant, m in self.models.items()}
-        self.meshes = {variant: rays.joined(m) for variant, m in self.models.items()}
+        self.faces, self.mesh = body.Faces(rigged), rays.joined(rigged)
         self.paths, self.rest = paths, stretch.lengths_at_rest(sk, paths)
         self.name = {i.cell: i.id for i in rigged.instances}
         self.regions = {}
@@ -154,26 +147,22 @@ class Judge:
         sk = self.skeleton
         world = pose.world_matrices(sk, q)
         matrices = pose.skin_matrices(sk, world)
-        out = {}
-        for variant, faces in self.faces.items():
-            tail = "" if variant == "full" else ", lite"
-            if (variant, *names) not in self.regions:
-                around = {name: faces.between(sk.limb(sk.index(name))) for name in names}
-                self.regions[(variant, *names)] = around
-            judged = faces.of(q)
-            *whole, volume = faces.shares(judged)
-            around = {name: faces.shares(judged, own) for name, own in self.regions[(variant, *names)].items()}
-            for k, kind in enumerate(("distorted", "flipped")):
-                out[kind + tail] = (whole[k], "")
-                worst = max(around, key=lambda name: around[name][k])
-                out[f"{kind} round{tail}"] = (around[worst][k], worst)
-            if variant == "full":
-                low, high = min(volume, key=volume.get), max(volume, key=volume.get)
-                out["volume low"] = (volume[low], self.name.get(low, f"cell {low}"))
-                out["volume high"] = (volume[high], self.name.get(high, f"cell {high}"))
-            V, J, W, F = self.meshes[variant]
-            back, hit, _ = rays.see_through(pose.skin(V, J, W, matrices), F, fronts=False)
-            out["see-through" + tail] = (back / max(hit, 1), "")
+        out, faces, names = {}, self.faces, tuple(names)
+        if names not in self.regions:
+            self.regions[names] = {name: faces.between(sk.limb(sk.index(name))) for name in names}
+        judged = faces.of(q)
+        *whole, volume = faces.shares(judged)
+        around = {name: faces.shares(judged, own) for name, own in self.regions[names].items()}
+        for k, kind in enumerate(("distorted", "flipped")):
+            out[kind] = (whole[k], "")
+            worst = max(around, key=lambda name: around[name][k])
+            out[f"{kind} round"] = (around[worst][k], worst)
+        low, high = min(volume, key=volume.get), max(volume, key=volume.get)
+        out["volume low"] = (volume[low], self.name.get(low, f"cell {low}"))
+        out["volume high"] = (volume[high], self.name.get(high, f"cell {high}"))
+        V, J, W, F = self.mesh
+        back, hit, _ = rays.see_through(pose.skin(V, J, W, matrices), F, fronts=False)
+        out["see-through"] = (back / max(hit, 1), "")
         bad = self.contacts.crossed(q) > verify.CROSSING
         top = body.most_crossed(self.contacts, bad)
         out["crossing"] = (bad.mean(), f"{self.name[int(top[0])]} through {self.name[int(top[1])]}" if top else "")
@@ -342,7 +331,7 @@ def written(charts, log=print):
         if len(c["rows"]) > 25:
             lines.append(f"| and {len(c['rows']) - 25} more in map.json | | | | | |")
         drawn = [f"{r['render']} ({r['combination']}, {r['measure']})" for r in c["rows"] if "render" in r]
-        lines += ["", f"Renders, both models (`_lite`): {'; '.join(drawn)}."] if drawn else []
+        lines += ["", f"Renders: {'; '.join(drawn)}."] if drawn else []
         lines.append("")
     (OUT / "map.md").write_text("\n".join(lines))
     log(f"map in {OUT / 'map.md'}")
@@ -394,13 +383,12 @@ def renders(rigged, light, charts, log=print):
             cells = fixtures.highlight_cells(rigged.instances, {"structures": [row["where"]]}, mode)
             shot = {"name": name, "pose": name, "mode": mode, "highlightCells": cells}
             view = (*view, tuple(centre), CLOSE, tuple(shots["size"]))
-            shown += [(shot, variant, view) for variant in ("full", "lite")]
+            shown.append((shot, view))
             row["render"] = f"renders/{name}.png"
 
     def picture(one, draw):
-        shot, variant, view = one
-        path = folder / f"{shot['name']}{'' if variant == 'full' else '_lite'}.png"
-        draw((render.shot_layers(release, motion, shot, look, variant), path, view))
+        shot, view = one
+        draw((render.shot_layers(release, motion, shot, look), folder / f"{shot['name']}.png", view))
 
     with blender.drawing() as draw:
         parallel.tmap(partial(picture, draw=draw), shown)

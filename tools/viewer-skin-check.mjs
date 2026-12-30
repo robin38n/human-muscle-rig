@@ -11,18 +11,16 @@ registerHooks({ resolve: (name, from, next) => next(/^\.\/\w+$/.test(name) ? `${
 const { addBeside, loadBeside, loadModel, setPose, skinnedPositions } = await import("../viewer/src/engine/model.ts");
 
 const meshopt = process.argv.includes("--meshopt");
-const lite = process.argv.includes("--lite");
 const beside = ["face", "complete"].find((of) => process.argv.includes(`--${of}`));
-const of = lite ? "-lite" : beside ? `-${beside}` : "";
+const of = beside ? `-${beside}` : "";
 const meta = JSON.parse(readFileSync(join(root, dist, `${name}.json`), "utf8"));
 const ref = JSON.parse(readFileSync(join(root, build, `verify/reference${of}.json`), "utf8"));
-const files = lite ? meta.variants.lite.files : meta.files;
 const errors = [];
 console.error = (...said) => errors.push(said.join(" "));
 const urlOf = (file) => URL.createObjectURL(new Blob([readFileSync(join(root, dist, file))]));
-const own = meshopt ? files.glbMeshopt : files.glb;
-const model = await loadModel(urlOf(own), meta, null, null, lite ? "lite" : "full");
-const file = beside ? meta[beside].files[meshopt ? "glbMeshopt" : "glb"] : own;
+const kind = meshopt ? "glbMeshopt" : "glb";
+const model = await loadModel(urlOf(meta.files[kind]), meta, null, null, "full");
+const file = (meta[beside] ?? meta).files[kind];
 if (beside) {
   const layers = meta[beside].layers.map((layer, index) => (typeof layer === "string" ? { id: layer, index } : layer));
   const parts = { file: urlOf(file), layers };

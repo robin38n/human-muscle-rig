@@ -12,19 +12,15 @@ class Source(Protocol):
     keeps: bool
     given: tuple
     keys: Collection[str]
-    inside: dict | None
     rigged: Model
     full: Model
     lite: Model
     clips: list
     motion: pose.Motion
 
-    def model(self, variant: str) -> Model: ...
+    def held(self) -> tuple: ...
 
-    def held(self, variant: str) -> tuple:
-        pass
-
-    def see_through(self, variant: str, values: dict) -> tuple[bool, str]: ...
+    def see_through(self, values: dict) -> tuple[bool, str]: ...
 
     def stretch(self, values: dict) -> tuple[bool, str]: ...
 
@@ -40,7 +36,6 @@ contacts_of = _once(lambda m: body.Contacts(m, surface_of(m)))
 lying_of = _once(body.Lying)
 support_of = _once(lambda m: balance.Support(m, surface_of(m)))
 paths_of = _once(stretch.model_paths)
-_follower = trace.once(lambda full, lite: surface.follower(surface_of(full.it), surface_of(lite.it)))
 _limbs = trace.once(lambda full, lite: body.Limbs(full.it, lite.it, surface_of(full.it)))
 
 
@@ -50,19 +45,15 @@ def limbs_of(source):
 
 def range_of_motion(source, values):
     motion = source.motion
-    outside = body.outside_limits(motion, limits.Together(motion.skeleton), source.held("full")[2], source.clips)
+    outside = body.outside_limits(motion, limits.Together(motion.skeleton), source.held()[2], source.clips)
     if outside:
         return False, "; ".join(outside[:5]) + (f"; and {len(outside) - 5} more" if len(outside) > 5 else "")
     frames = sum(len(clip["rotations"]) for clip in source.clips)
     return True, f"{len(motion.poses)} poses and {frames} frames within their limits"
 
 
-def deformation(source, values, variant="full"):
-    if variant == "full":
-        m, limits = source.rigged, body.LIMITS
-    else:
-        m, limits = source.lite, body.LITE_LIMITS
-    return body.check_deformation(m, source.clips, source.motion, limits, variant, values, faces_of(m))
+def deformation(source, values):
+    return body.check_deformation(source.rigged, source.clips, source.motion, values, faces_of(source.rigged))
 
 
 def contacts(source, values):
@@ -77,51 +68,34 @@ def limbs(source, values):
     return body.check_limbs(source.rigged, source.clips, source.motion, limbs_of(source), values)
 
 
-def anchors_and_props(source, values, variant="full"):
-    return holds.check_anchors(
-        source.full,
-        *source.held(variant),
-        None if variant == "full" else source.lite,
-        closed=source.lite,
-        body=surface_of(source.model(variant)),
-        enclosing=surface_of(source.lite),
-        inside=source.inside,
-        values=values,
-        variant=variant,
-    )
+def anchors_and_props(source, values):
+    body, enclosing = surface_of(source.full), surface_of(source.lite)
+    return holds.check_anchors(source.full, *source.held(), body=body, enclosing=enclosing, values=values)
 
 
-def grip(source, values, variant="full"):
-    return holds.check_grip(source.full, *source.held(variant), values=values, variant=variant)
+def grip(source, values):
+    return holds.check_grip(source.full, *source.held(), values=values)
 
 
 def bands(source, values):
-    return holds.check_bands(source.full, *source.held("full"), source.lite, values)
+    return holds.check_bands(source.full, *source.held(), source.lite, values)
 
 
-def stance(source, values, variant="full"):
-    shown = None if variant == "full" else source.lite
-    return holds.check_stance(source.full, *source.held(variant), shown, values=values, variant=variant)
+def stance(source, values):
+    return holds.check_stance(source.full, *source.held(), values=values)
 
 
 def balanced(source, values):
     each, support = {}, support_of(source.lite)
-    found = balance.check(
-        source.full, *source.held("full"), source.lite, source.keys, support=support, per_example=each
-    )
+    found = balance.check(source.full, *source.held(), source.lite, source.keys, support=support, per_example=each)
     for example, least in each.items():
         for kind, measure in zip(balance.KINDS, ("balance", "balance_held")):
-            keep_worst(values, example, "full", measure, least[kind][0])
+            keep_worst(values, example, measure, least[kind][0])
     return found
 
 
-def follows(source, values):
-    follows = _follower(pose.Own(source.full), pose.Own(source.lite))
-    return surface.check_follows(source.full, source.lite, source.clips, source.motion, values, follows)
-
-
-def see_through(source, values, variant="full"):
-    return source.see_through(variant, values)
+def see_through(source, values):
+    return source.see_through(values)
 
 
 def stretched(source, values):
@@ -131,21 +105,15 @@ def stretched(source, values):
 CHECKS = {
     "range of motion": range_of_motion,
     "deformation": deformation,
-    "deformation, lite": partial(deformation, variant="lite"),
     "structures stay apart": contacts,
     "broad muscles lie close": lying,
     "limbs out of the trunk": limbs,
     "anchors and props": anchors_and_props,
-    "anchors and props, lite": partial(anchors_and_props, variant="lite"),
     "grip on a bar": grip,
-    "grip on a bar, lite": partial(grip, variant="lite"),
     "bands": bands,
     "stance": stance,
-    "stance, lite": partial(stance, variant="lite"),
     "balance": balanced,
     "see-through": see_through,
-    "see-through, lite": partial(see_through, variant="lite"),
-    "lite follows the full": follows,
     "stretch": stretched,
 }
 
@@ -159,13 +127,11 @@ def held(motion, poses, clips):
     )
 
 
-def rays_from_outside(models, frames):
-    counts, surfaces, look = {}, {v: surface_of(m) for v, m in models.items()}, partial(rays.see_through, fronts=False)
-    with rays.casting({v: (s, s.faces, look) for v, s in surfaces.items()}, len(models) * len(frames)) as cast:
-        for v, m in models.items():
-            found = body.each_frame(m.skeleton, list(frames.values()), partial(cast, v))
-            counts[v] = {name: met[:2] for name, met in zip(frames, found)}
-    return counts
+def rays_from_outside(m, frames):
+    shown, look = surface_of(m), partial(rays.see_through, fronts=False)
+    with rays.casting({"full": (shown, shown.faces, look)}, len(frames)) as cast:
+        found = body.each_frame(m.skeleton, list(frames.values()), partial(cast, "full"))
+    return {name: met[:2] for name, met in zip(frames, found)}
 
 
 class Placed:
@@ -176,13 +142,10 @@ class Placed:
         self.rigged = self.full = rigged
         self.lite, self.placed, self.clips = light, placed, clips
         self.motion = motion.only(placed, [c["name"] for c in clips])
-        self.keys, self.inside = balance.keyed(motion, motion.clips), {}
+        self.keys = balance.keyed(motion, motion.clips)
         self._held = (motion.anchors, motion.setups, *held(motion, placed, clips))
 
-    def model(self, variant):
-        return {"full": self.rigged, "lite": self.lite}[variant]
-
-    def held(self, variant):
+    def held(self):
         return self._held
 
     @cached_property
@@ -195,15 +158,15 @@ class Placed:
     @cached_property
     def rays(self):
         frames = {name: q for group in self.frames.values() for name, q in group.items()}
-        return rays_from_outside({"full": self.rigged, "lite": self.lite}, frames)
+        return rays_from_outside(self.rigged, frames)
 
-    def see_through(self, variant, values):
-        kinds, shown = {kind: list(group) for kind, group in self.frames.items()}, self.model(variant)
+    def see_through(self, values):
+        kinds = {kind: list(group) for kind, group in self.frames.items()}
 
         def place(name):
-            return surface.see_through_place(shown, next(g[name] for g in self.frames.values() if name in g))
+            return surface.see_through_place(self.rigged, next(g[name] for g in self.frames.values() if name in g))
 
-        return surface.check_see_through(self.rays[variant], kinds, variant, place, values)
+        return surface.check_see_through(self.rays, kinds, place, values)
 
     def stretch(self, values):
         m, paths = self.rigged, paths_of(self.rigged)
@@ -227,7 +190,6 @@ def _quiet(*_):
 class Released:
     keeps = True
     keys = frozenset()
-    inside = None
 
     def __init__(self, release=None, log=print):
         self.given = () if release is None else (kept.key(release),)
@@ -257,26 +219,22 @@ class Released:
     def motion(self):
         return self._motion()
 
-    def model(self, variant):
-        return self.release().model(variant)
-
     def _loaded(self):
         return pose.Motion.of(self.release().rigged)
 
-    def _held(self, variant):
-        return holds.written(self.release().full, variant)
+    def _held(self):
+        return holds.written(self.release().full)
 
     def _rays(self):
         kinds = surface.see_through_frames(self.release(), self.motion)
         frames = {name: q for group in kinds.values() for name, q in group.items()}
-        counts, seen, fronts = rays.measured({"full": self.full, "lite": self.lite}, frames, self.log)
+        counts, seen, fronts = rays.measured({"full": self.full}, frames, self.log)
         return counts, {kind: list(group) for kind, group in kinds.items()}, seen, fronts, frames
 
-    def see_through(self, variant, values):
+    def see_through(self, values):
         counts, kinds, _, _, frames = self.rays()
-        shown = self.model(variant)
-        place = lambda name: surface.see_through_place(shown, frames[name])  # noqa: E731
-        return surface.check_see_through(counts[variant], kinds, variant, place, values)
+        place = lambda name: surface.see_through_place(self.full, frames[name])  # noqa: E731
+        return surface.check_see_through(counts["full"], kinds, place, values)
 
     def stretch(self, values):
         return lengths.check_stretch(self.rigged, self.clips, self.motion, self.log, values=values)

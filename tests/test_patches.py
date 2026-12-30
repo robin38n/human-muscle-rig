@@ -468,7 +468,7 @@ def test_a_patch_that_is_covered_or_not_drawn_fails_the_check(tmp_path, monkeypa
     m, lattice = scene("muscles")
     found = [p for p in patches.apply(m, "full", entries, lattice) if p["faces"]]
     (tmp_path / "verify").mkdir()
-    (tmp_path / "verify" / "shots.json").write_text('{"shots": [], "lite": []}')
+    (tmp_path / "verify" / "shots.json").write_text('{"shots": []}')
     monkeypatch.setattr(surface, "BUILD", tmp_path)
     monkeypatch.setattr(patches, "load", lambda: entries)
     monkeypatch.setattr(patches, "unlisted", lambda *_, **__: [])
@@ -476,7 +476,7 @@ def test_a_patch_that_is_covered_or_not_drawn_fails_the_check(tmp_path, monkeypa
     def check(m, listed):
         monkeypatch.setattr(surface, "_metadata", lambda: {"patches": listed, "structures": []})
         faces = sum(len(layer.F) for layer in m.layers.values())
-        return surface.check_seen(SimpleNamespace(model=lambda _: m), "full", None, lattice, np.zeros(faces, bool))
+        return surface.check_seen(SimpleNamespace(full=m), None, lattice, np.zeros(faces, bool))
 
     ok, detail = check(m, found)
     assert ok and detail.startswith("2 of 2 listed patches seen"), detail
@@ -503,8 +503,8 @@ def test_outlines_along_the_edges_of_the_triangles_fail_the_check_and_cut_ones_p
         sloped(lattice)
         m.layers["muscles"].V[:] *= size
         lattice.grid = voxel.Grid(lattice.grid.lo, lattice.grid.shape, H * size)
-        patches.apply(m, "lite", entries, lattice)
-        return colour.check_outlines(m, "lite", lattice)
+        patches.apply(m, "full", entries, lattice)
+        return colour.check_outlines(m, lattice)
 
     ok, detail = check()
     assert ok, detail
@@ -536,15 +536,14 @@ def test_outlines_split_into_paths_where_three_cells_meet():
 
 
 @built
-@pytest.mark.parametrize("variant,stored", [("full", "model.pkl"), ("lite", "lite.pkl")])
-def test_the_outlines_along_the_edges_are_stepped(variant, stored):
+def test_the_outlines_along_the_edges_are_stepped():
     from pipeline import verify
 
     lattice = patches.Lattice.load()
-    edges = pickle.loads((BUILD / stored).read_bytes())
+    edges = pickle.loads((BUILD / "model.pkl").read_bytes())
     cut, patches._along = patches._along, lambda layer, cell, *_, **__: (layer, cell, None)
     try:
-        patches.apply(edges, variant, lattice=lattice)
+        patches.apply(edges, "full", lattice=lattice)
     finally:
         patches._along = cut
-    assert not verify.check_outlines(edges, variant, lattice)[0]
+    assert not verify.check_outlines(edges, lattice)[0]

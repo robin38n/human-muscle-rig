@@ -27,7 +27,7 @@ def run():
     (BUILD / "verify").mkdir(parents=True, exist_ok=True)
     made = shape.made((RIG / "data.yaml").read_text())
     (DIST / "model.json").write_text(made)
-    for name in ("shots", "reference", "reference-lite", "stretch", "pulls", "holds", "motion", "baked"):
+    for name in ("shots", "reference", "stretch", "pulls", "holds", "motion", "baked"):
         (BUILD / "verify" / f"{name}.json").write_text("{}")
     write_record_and_sums()
     return {"made": made}

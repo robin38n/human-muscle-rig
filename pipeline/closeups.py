@@ -8,7 +8,7 @@ import time
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import build, kept, metadata, parallel, placing, pose, rays, runtime, stretch
+from . import build, kept, parallel, placing, pose, rays, runtime, stretch
 from .paths import BUILD, DIST, ROOT
 
 OUT = BUILD / "closeups"
@@ -18,7 +18,7 @@ FOV = {"viewer": 35.0, "realitykit": 60.0}
 AZIMUTHS = tuple(range(0, 360, 45))
 ELEVATIONS = (-15, 45)
 AIMS = ("upper", "lower")
-COLOURINGS = {"full": ("plain", "use", "stretched", "xray"), "lite": ("plain", "use", "stretched")}
+COLOURINGS = ("plain", "use", "stretched", "xray")
 SHEET_SCALE = 0.5
 ITS_OWN_CHECKS_FAILED = 1
 
@@ -97,36 +97,28 @@ def views(m, meta, motion, clips, log=print):
 
 
 def render(listed, log=print):
-    meta_path, lighter = DIST / f"{build.NAME}.json", metadata.lite_files(build.NAME)
-    files = {"full": DIST / build.info()["files"]["usdz"], "lite": DIST / lighter["usdz"]}
+    usdz, meta_path = DIST / build.info()["files"]["usdz"], DIST / f"{build.NAME}.json"
     spec = json.load(open(BUILD / "verify" / "shots.json"))
-    fixtures = OUT / "fixtures"
+    fixtures, folder, start = OUT / "fixtures", OUT / "renders", time.time()
     fixtures.mkdir(parents=True, exist_ok=True)
-    for name in ("reference.json", "reference-lite.json", "baked.json"):
+    for name in ("reference.json", "baked.json"):
         (fixtures / name).write_bytes((BUILD / "verify" / name).read_bytes())
-    shots = {variant: [v[5] for v in listed if v[1] in COLOURINGS[variant]] for variant in files}
+    shots = [v[5] for v in listed]
     looks = {k: spec[k] for k in ("size", "highlightColor", "roleColors", "xrayOpacity")}
-    (fixtures / "shots.json").write_text(json.dumps({**looks, "shots": shots["full"], "lite": shots["lite"]}))
-    binary, seconds = runtime.built_checker(), {}
-    for variant, usdz in files.items():
-        folder, start, ran = OUT / "renders" / variant, time.time(), []
+    (fixtures / "shots.json").write_text(json.dumps({**looks, "shots": shots}))
+    binary = runtime.built_checker()
 
-        def draw(variant=variant, usdz=usdz, folder=folder, ran=ran):
-            ran.append(variant)
-            args = [binary, usdz, meta_path, fixtures, folder] + (["--lite"] if variant == "lite" else [])
-            result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
-            missing = [s["name"] for s in shots[variant] if not (folder / f"{s['name']}.png").exists()]
-            if result.returncode > ITS_OWN_CHECKS_FAILED or missing:
-                raise RuntimeError(f"rkcheck on the {variant} model: {result.stdout[-2000:]}{result.stderr[-2000:]}")
-            list(parallel.imap(_jpeg, [folder / f"{s['name']}.png" for s in shots[variant]]))
+    def draw():
+        args = [binary, usdz, meta_path, fixtures, folder]
+        result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
+        missing = [s["name"] for s in shots if not (folder / f"{s['name']}.png").exists()]
+        if result.returncode > ITS_OWN_CHECKS_FAILED or missing:
+            raise RuntimeError(f"rkcheck: {result.stdout[-2000:]}{result.stderr[-2000:]}")
+        list(parallel.imap(_jpeg, [folder / f"{s['name']}.png" for s in shots]))
 
-        given = (usdz, meta_path, binary, shots[variant], looks)
-        made = [folder / f"{s['name']}.jpg" for s in shots[variant]]
-        kept.result(f"closeups/{variant}", draw, *given, made=made)
-        seconds[variant] = time.time() - start if ran else 0.0
-        if ran:
-            log(f"{len(shots[variant])} renders of the {variant} model in {seconds[variant]:.0f} s")
-    return seconds
+    made = [folder / f"{s['name']}.jpg" for s in shots]
+    kept.result("closeups/full", draw, usdz, meta_path, binary, shots, looks, made=made)
+    log(f"{len(shots)} renders in {time.time() - start:.0f} s")
 
 
 def _jpeg(path):
@@ -139,29 +131,27 @@ def sheets(listed, log=print):
     for name, colouring, *_ in listed:
         shown.setdefault(name, set()).add(colouring)
     size = json.load(open(BUILD / "verify" / "shots.json"))["size"]
-    jobs = [(variant, name, [c for c in order if c in shown[name]], size) for variant, order in COLOURINGS.items()
-            for name in shown]  # fmt: skip
-    for variant in COLOURINGS:
-        (OUT / "sheets" / variant).mkdir(parents=True, exist_ok=True)
+    jobs = [(name, [c for c in COLOURINGS if c in there], size) for name, there in shown.items()]
+    (OUT / "sheets").mkdir(parents=True, exist_ok=True)
     list(parallel.imap(_sheet, jobs))
     log(f"{len(jobs)} contact sheets in {OUT / 'sheets'}")
 
 
 def _sheet(job):
-    variant, name, blocks, size = job
+    name, blocks, size = job
     w, h = (round(s * SHEET_SCALE) for s in size)
     label, rows = 18, [(a, e) for a in AIMS for e in ELEVATIONS]
     sheet = Image.new("RGB", (w * len(AZIMUTHS), len(blocks) * (label + len(rows) * h)), (255, 255, 255))
     draw = ImageDraw.Draw(sheet)
     for b, colouring in enumerate(blocks):
         top = b * (label + len(rows) * h)
-        draw.text((4, top + 3), f"{name}  {variant}  {colouring}   rows: {', '.join(f'{a} {e}°' for a, e in rows)}   "
+        draw.text((4, top + 3), f"{name}  {colouring}   rows: {', '.join(f'{a} {e}°' for a, e in rows)}   "
                   f"columns: azimuth {', '.join(map(str, AZIMUTHS))}", fill=(0, 0, 0))  # fmt: skip
         for r, (aim, elevation) in enumerate(rows):
             for c, azimuth in enumerate(AZIMUTHS):
-                path = OUT / "renders" / variant / f"{name}__{colouring}__{aim}__e{elevation}__a{azimuth}.jpg"
+                path = OUT / "renders" / f"{name}__{colouring}__{aim}__e{elevation}__a{azimuth}.jpg"
                 sheet.paste(Image.open(path).convert("RGB").resize((w, h), Image.LANCZOS), (c * w, top + label + r * h))
-    sheet.save(OUT / "sheets" / variant / f"{name}.jpg", quality=90)
+    sheet.save(OUT / "sheets" / f"{name}.jpg", quality=90)
 
 
 def run(log=print):
@@ -173,7 +163,7 @@ def run(log=print):
     meta = json.load(open(DIST / f"{build.NAME}.json"))
     listed = views(m, meta, motion, build.sample_clips(m, motion), log)
     log(f"views worked out in {time.time() - start:.0f} s")
-    seconds = render(listed, log)
+    render(listed, log)
     start = time.time()
     sheets(listed, log)
-    log(f"sheets in {time.time() - start:.0f} s; renders {', '.join(f'{v} {s:.0f} s' for v, s in seconds.items())}")
+    log(f"sheets in {time.time() - start:.0f} s")

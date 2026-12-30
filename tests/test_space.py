@@ -92,8 +92,8 @@ def test_the_shoulders_deep_muscles_keep_their_volume_with_the_arm_raised_and_tu
 
 
 @pickled
-def test_the_calf_keeps_its_volume_and_its_place_with_the_knee_fully_bent_and_the_skin_behind_it_folds_less():
-    rigged, light = space.load()
+def test_the_calf_keeps_its_volume_and_its_place_with_the_knee_fully_bent():
+    rigged, _ = space.load()
     sk = rigged.skeleton
     cell = {i.id: i.cell for i in rigged.instances}
     faces = body.Faces(rigged)
@@ -110,13 +110,10 @@ def test_the_calf_keeps_its_volume_and_its_place_with_the_knee_fully_bent_and_th
         rigid = muscles.V[calf] @ matrices[shin, :3, :3].T + matrices[shin, :3, 3]
         below = (muscles.V[calf] - sk.positions[shin]) @ [0, -1, 0] > 0.03
         assert np.percentile(np.linalg.norm(posed - rigid, axis=1)[below], 90) < 0.005
-    faces = body.Faces(light)
-    _, flipped, _ = faces.shares(faces.of(pose.Motion(sk, []).solve({"shin": {"flexion": 145}})))
-    assert flipped < 0.005
 
 
 @pickled
-def test_the_command_measures_a_limb_on_both_models_writes_the_map_and_reuses_what_it_measured(tmp_path, monkeypatch):
+def test_the_command_measures_a_limb_writes_the_map_and_reuses_what_it_measured(tmp_path, monkeypatch):
     monkeypatch.setattr(space, "LIMBS", {"toes": ("toes_l",)})
     monkeypatch.setattr(space, "OUT", tmp_path)
     monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)

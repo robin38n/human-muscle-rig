@@ -105,7 +105,7 @@ def against_body(m, layers, world, touches):
     return worst, away
 
 
-def written(m, variant="full"):
+def written(m):
     meta = _metadata()
     sk = m.skeleton
     index = {name: j for j, name in enumerate(sk.names)}
@@ -115,30 +115,14 @@ def written(m, variant="full"):
         for joint, rotation in entry["rotations"].items():
             q[index[joint]] = rotation
         poses.append((f"pose {name}", q, np.array(entry["rootTranslation"]), entry.get("setup"), entry.get("hold")))
-    baked = glb_clips(DIST / FILES[variant]["glb"])
+    baked = glb_clips(DIST / FILES["full"]["glb"])
     clips = [(c["name"], *baked[c["name"]], c.get("holds", ()), c.get("setup"), c["loop"]) for c in meta["clips"]]
     return anchors.listed(sk, meta["anchors"]), props.load(meta["setups"]), poses, clips
 
 
-def check_anchors(
-    m,
-    named,
-    setups,
-    poses,
-    clips,
-    shown=None,
-    closed=None,
-    body=None,
-    enclosing=None,
-    inside=None,
-    values=None,
-    variant="full",
-):
+def check_anchors(m, named, setups, poses, clips, body=None, enclosing=None, values=None):
     sk = m.skeleton
-    shown_m = shown or m
-    body = pose.Surface(shown_m) if body is None else body
-    if enclosing is None and closed is not None:
-        enclosing = body if closed is shown_m else pose.Surface(closed)
+    body = body or pose.Surface(m)
     worst = dict.fromkeys(HOLD_LIMITS, (0.0, ""))
     beyond, frames, with_holds = [], 0, 0
 
@@ -157,13 +141,13 @@ def check_anchors(
         task_keys.append(key)
         if key not in unique:
             unique[key] = (q, root, props_, frame.targets)
-    keys, placed, inside = list(unique), list(unique.values()), {} if inside is None else inside
+    keys, placed, inside = list(unique), list(unique.values()), {}
     worlds = pose.world_matrices(sk, *(np.array(part) for part in list(zip(*placed))[:2])) if placed else []
 
     def measure(k):
         own = slice(k, k + pose.BLOCK)
         frames, stack = list(zip(keys[own], placed[own], worlds[own])), pose.skin_matrices(sk, worlds[own])
-        if enclosing is not None and any(props_ and key not in inside for key, (_, _, props_, _), _ in frames):
+        if enclosing is not None and any(props_ for _, (_, _, props_, _), _ in frames):
             for (key, (_, _, props_, targets), world), Q in zip(frames, enclosing.each(stack)):
                 shapes = {**props_, **anchors.rings(props_, targets, world)}
                 inside[key] = props_inside(enclosing, np.ascontiguousarray(Q), shapes)
@@ -181,11 +165,11 @@ def check_anchors(
     for (example, where, q, root, _setup, frame), key in zip(tasks, task_keys):
         found, off = found_in[key]
         if frame.touches:
-            on_body, away = against_body(m, shown_m.layers, pose.world_matrices(sk, q, root), frame.touches)
+            on_body, away = against_body(m, m.layers, pose.world_matrices(sk, q, root), frame.touches)
             found = {k: max(v, on_body.get(k, (0.0, "")), key=lambda e: e[0]) for k, v in found.items()}
             off = [*off, *away]
         for measure, (metres, what) in found.items():
-            keep_worst(values, example, variant, measure, metres)
+            keep_worst(values, example, measure, metres)
             if metres > worst[measure][0]:
                 worst[measure] = (metres, f"{where}: {what}")
         beyond.extend(f"{where}: {what}" for what in off)
@@ -195,7 +179,7 @@ def check_anchors(
         apart = float(np.linalg.norm(posed(rotations[-1], root[-1]) - posed(rotations[0], root[0]), axis=1).max())
         apart = apart if loops else 0.0
         if loops:
-            keep_worst(values, f"clip {name}", variant, "loop", apart)
+            keep_worst(values, f"clip {name}", "loop", apart)
         if apart > worst["loop"][0]:
             worst["loop"] = (apart, f"{name} ends away from where it began")
     problems = beyond[:5] + [
@@ -219,7 +203,7 @@ def check_anchors(
 class Feet:
     SIDES = ("_r", "_l")
 
-    def __init__(self, m, named, shown=None):
+    def __init__(self, m, named):
         sk = m.skeleton
         self.sk = sk
         self.pelvis = sk.index("pelvis")
@@ -228,7 +212,7 @@ class Feet:
             heel, ball = named["heel" + side], named["ball" + side]
             foot = [sk.index(f"foot{side}"), sk.index(f"toes{side}")]
             under, sole = [], []
-            for layer in (shown or m).layers.values():
+            for layer in m.layers.values():
                 for picks, own in ((under, heel.skin(sk, layer)), (sole, anchors.bound_to(layer, foot))):
                     picks.append((layer.V[own].astype(np.float64), layer.joints[own], layer.weights[own]))
             self.sides[side] = {
@@ -244,7 +228,7 @@ class Feet:
                 np.maximum.at(reach, joints[own, k], np.linalg.norm(V[own] - sk.positions[joints[own, k]], axis=1))
             self.sides[side]["reach"] = reach
         self.named, self.mass = named, masses.segments(sk)
-        layers = list((shown or m).layers.values())
+        layers = list(m.layers.values())
         self.surface = [np.concatenate([la.V for la in layers]).astype(np.float64),
                         np.concatenate([la.joints for la in layers]),
                         np.concatenate([la.weights for la in layers]).astype(np.float64)]  # fmt: skip
@@ -304,8 +288,8 @@ def flat_on_floor(entries, side):
     return True
 
 
-def stance(m, named, setups, poses, clips, shown=None, not_bearing=None, per_example=None):
-    feet = Feet(m, named, shown)
+def stance(m, named, setups, poses, clips, not_bearing=None, per_example=None):
+    feet = Feet(m, named)
     worst = dict.fromkeys(STANCE_LIMITS, (0.0, ""))
     judged = 0
 
@@ -391,12 +375,12 @@ def stance_detail(worst, judged, not_bearing=()):
     return not problems, "; ".join(problems + [detail])
 
 
-def check_stance(m, named, setups, poses, clips, shown=None, values=None, variant="full"):
+def check_stance(m, named, setups, poses, clips, values=None):
     not_bearing, each = [], {}
-    found = stance(m, named, setups, poses, clips, shown, not_bearing, per_example=each)
+    found = stance(m, named, setups, poses, clips, not_bearing=not_bearing, per_example=each)
     for example, (worst, judged) in each.items():
         for measure, (value, _) in worst.items() if judged else ():
-            keep_worst(values, example, variant, measure, value)
+            keep_worst(values, example, measure, value)
     return stance_detail(*found, not_bearing)
 
 
@@ -462,13 +446,13 @@ def grip(m, named, setups, poses, clips, per_example=None):
     return worst, judged
 
 
-def check_grip(m, named, setups, poses, clips, values=None, variant="full"):
+def check_grip(m, named, setups, poses, clips, values=None):
     each = {}
     worst, judged = grip(m, named, setups, poses, clips, per_example=each)
     for example, (most, held) in each.items():
         if held:
-            keep_worst(values, example, variant, "grip", max(most[k][0] for k in GRIPS))
-            keep_worst(values, example, variant, "grip_slide", most["slide"][0])
+            keep_worst(values, example, "grip", max(most[k][0] for k in GRIPS))
+            keep_worst(values, example, "grip_slide", most["slide"][0])
     problems = [
         f"{worst[k][1]}: slid {worst[k][0] * 1000:.1f} mm along the bar (limit {limit * 1000:g})"
         if k == "slide"
@@ -654,7 +638,7 @@ def check_bands(m, named, setups, poses, clips, light, values=None):
         for name, found in local_cache[key].items():
             judged += 1
             for k in worst:
-                keep_worst(values, example, "full", f"band_{k}", found[k])
+                keep_worst(values, example, f"band_{k}", found[k])
                 if found[k] > worst[k][0]:
                     worst[k] = (
                         found[k],

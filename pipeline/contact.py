@@ -10,11 +10,6 @@ SOURCES = (
     ("GLB in three.js", BUILD / "renders" / "web"),
     ("USDZ in RealityKit", BUILD / "verify" / "realitykit"),
 )
-LITE_SOURCES = (
-    ("pipeline reference (Blender)", BUILD / "renders" / "blender"),
-    ("lighter GLB in three.js", BUILD / "renders" / "web"),
-    ("lighter USDZ in RealityKit", BUILD / "verify" / "realitykit-lite"),
-)
 BEFORE = ("three.js before the change", BUILD / "renders" / "before")
 ROWS_PER_SHEET = 3
 SCALE = 0.5
@@ -55,10 +50,10 @@ def there(sources):
     return [source for source in (*sources, BEFORE) if any(source[1].glob("*.png"))]
 
 
-def write_sheets(groups, out):
+def write_sheets(sources, shots, out):
     out.mkdir(parents=True, exist_ok=True)
-    parts = [(shots[part], sources) for sources, shots in groups for part in parallel.runs(len(shots), ROWS_PER_SHEET)]
-    sheets = [sheet for sheet in parallel.tmap(lambda part: _sheet(*part), parts) if sheet]
+    parts = [shots[part] for part in parallel.runs(len(shots), ROWS_PER_SHEET)]
+    sheets = [sheet for sheet in parallel.tmap(lambda names: _sheet(names, sources), parts) if sheet]
     files = [out / f"contact_{n:02d}.png" for n in range(1, len(sheets) + 1)]
     parallel.tmap(lambda made: made[0].save(made[1]), zip(sheets, files))
     for stale in set(out.glob("contact_*.png")) - set(files):
@@ -68,11 +63,7 @@ def write_sheets(groups, out):
 
 def run(log=print):
     spec = json.load(open(BUILD / "verify" / "shots.json"))
-    groups = [
-        (there(source), [s["name"] for s in spec.get(key, ())])
-        for source, key in ((SOURCES, "shots"), (LITE_SOURCES, "lite"))
-    ]
     out = BUILD / "renders" / "contact"
-    files = write_sheets(groups, out)
+    files = write_sheets(there(SOURCES), [s["name"] for s in spec["shots"]], out)
     log(f"{len(files)} contact sheets in {out}")
     return files

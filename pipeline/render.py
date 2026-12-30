@@ -10,8 +10,8 @@ from .paths import BUILD
 SOFT = ("muscles", "connective", "shell")
 
 
-def shot_layers(release, motion, shot, spec, variant="full", patches=()):
-    m = release.model(variant)
+def shot_layers(release, motion, shot, spec, patches=()):
+    m = release.full
     q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
     matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, root))
     instances = release.rigged.instances + release.lite.instances
@@ -103,17 +103,17 @@ def _matching(out, only, release, draw):
     cell_of = {i.id: i.cell for i in instances}
     surfaces_digest = kept.key(catalog.surfaces([i.structure for i in instances]))
     anchors_digest = kept.key([(n, a.joint, a.offset, a.along, a.back) for n, a in sorted(motion.anchors.items())])
-    model_digests = {v: kept.key(release.model(v)) for v in ("full", "lite")}
+    model_digest = kept.key(release.full)
     setup_digests = {
         name: kept.key([(p_name, prop.describe()) for p_name, prop in sorted(setup.items())])
         for name, setup in motion.setups.items()
     }
     made = []
-    shown = [(v, s, out / f"{s['name']}.png") for v, k in (("full", "shots"), ("lite", "lite")) for s in spec[k]]
-    shown = [(v, s, p) for v, s, p in shown if s["name"].startswith(only or "") and (draw or p.exists())]
+    shown = [(s, out / f"{s['name']}.png") for s in spec["shots"] if s["name"].startswith(only or "")]
+    shown = [(s, p) for s, p in shown if draw or p.exists()]
 
     def matches(one, draw):
-        variant, shot, path = one
+        shot, path = one
         view = (
             shot["view"]["azimuth"],
             shot["view"]["elevation"],
@@ -127,16 +127,16 @@ def _matching(out, only, release, draw):
             (a.name, t.kind, t.point, t.direction, t.tilt, prop_id)
             for a, t, prop_id in shot_held(release.clips, motion, shot)
         ]
-        given = (model_digests[variant], q, root, shot, look, patches, cell_of, surfaces_digest, anchors_digest,
+        given = (model_digest, q, root, shot, look, patches, cell_of, surfaces_digest, anchors_digest,
                  setup_digests.get(setup_name), held_sig, view)  # fmt: skip
 
         def scene():
-            layers = shot_layers(release, motion, shot, spec, variant, patches)
+            layers = shot_layers(release, motion, shot, spec, patches)
             return drawn(f"renders/{shot['name']}", path, layers, view, draw, made)
 
         return kept.result(f"renders/{shot['name']}.scene", scene, *given, made=[path], keep=bool)
 
     with blender.drawing() if draw else nullcontext() as engine:
         found = parallel.tmap(partial(matches, draw=engine), shown)
-    files = [path for (_, _, path), stands in zip(shown, found) if stands]
+    files = [path for (_, path), stands in zip(shown, found) if stands]
     return files, made, len(shown) - len(files)

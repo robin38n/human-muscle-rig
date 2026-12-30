@@ -8,15 +8,7 @@ from functools import partial
 from pathlib import Path
 
 from . import kept, parallel, stages, trace
-from .paths import (
-    BUILD,
-    DIST,
-    NAME,
-    ROOT,
-    complete_files,
-    face_files,
-    lite_files,
-)
+from .paths import BUILD, DIST, NAME, ROOT, complete_files, face_files
 
 VIEWER = (
     "viewer/src",
@@ -79,12 +71,11 @@ def _rk_release_files():
     return _existing(*paths)
 
 
-def _shot_pngs(out_dir, groups=("shots", "lite")):
+def _shot_pngs(out_dir):
     shots_path = BUILD / "verify" / "shots.json"
     if not shots_path.exists():
         return []
-    spec = json.loads(shots_path.read_text(encoding="utf-8"))
-    return [out_dir / f"{s['name']}.png" for group in groups for s in spec.get(group, ())]
+    return [out_dir / f"{s['name']}.png" for s in json.loads(shots_path.read_text(encoding="utf-8"))["shots"]]
 
 
 def _task(name, command, reads, writes):
@@ -127,7 +118,6 @@ def _run_subtasks(tasks, log, *, max_workers=4, prepare=None):
 def _web():
     node = node_version()
     meta_path = DIST / f"{NAME}.json"
-    lighter = lite_files(NAME)
     shots_out = BUILD / "renders" / "web"
 
     def tools(*names):
@@ -157,8 +147,6 @@ def _web():
                     BUILD / "verify" / "shots.json",
                     DIST / f"{NAME}.glb",
                     DIST / f"{NAME}.meshopt.glb",
-                    DIST / lighter["glb"],
-                    DIST / lighter["glbMeshopt"],
                     DIST / face_files(NAME)["glbMeshopt"],
                 ),
                 *_setup_files("glb"),
@@ -168,14 +156,6 @@ def _web():
         skin_task("web-skin", (), f"{NAME}.glb", "reference.json", "web-skin-check.json"),
         skin_task(
             "web-skin-meshopt", ("--meshopt",), f"{NAME}.meshopt.glb", "reference.json", "web-skin-check-meshopt.json"
-        ),
-        skin_task("web-skin-lite", ("--lite",), lighter["glb"], "reference-lite.json", "web-skin-check-lite.json"),
-        skin_task(
-            "web-skin-lite-meshopt",
-            ("--lite", "--meshopt"),
-            lighter["glbMeshopt"],
-            "reference-lite.json",
-            "web-skin-check-lite-meshopt.json",
         ),
         skin_task(
             "web-skin-face",
@@ -218,32 +198,16 @@ def _realitykit():
     if not _draws():
         return []
     binary, sources, script = _checker()
-    meta, fixtures = DIST / f"{NAME}.json", BUILD / "verify"
-    lighter = lite_files(NAME)
-    macos = platform.mac_ver()[0]
-    rk_files = [
-        *sources,
-        *_existing(script, meta, fixtures / "shots.json", fixtures / "baked.json"),
-        *_rk_release_files(),
-    ]
-    full_out, lite_out = fixtures / "realitykit", fixtures / "realitykit-lite"
+    usdz, meta, fixtures = DIST / f"{NAME}.usdz", DIST / f"{NAME}.json", BUILD / "verify"
+    out = fixtures / "realitykit"
+    given = _existing(script, usdz, meta, *(fixtures / f"{name}.json" for name in ("shots", "baked", "reference")))
     return [
         _task(
             "realitykit",
-            [binary, DIST / f"{NAME}.usdz", meta, fixtures, full_out],
-            (macos, *rk_files, *_existing(DIST / f"{NAME}.usdz", fixtures / "reference.json")),
-            [full_out / "rkcheck.json", *_shot_pngs(full_out, ("shots",))],
-        ),
-        _task(
-            "realitykit-lite",
-            [binary, DIST / lighter["usdz"], meta, fixtures, lite_out, "--lite"],
-            (
-                macos,
-                *rk_files,
-                *_existing(DIST / lighter["usdz"], DIST / lighter["usdzNoClips"], fixtures / "reference-lite.json"),
-            ),
-            [lite_out / "rkcheck.json", *_shot_pngs(lite_out, ("lite",))],
-        ),
+            [binary, usdz, meta, fixtures, out],
+            (platform.mac_ver()[0], *sources, *given, *_rk_release_files()),
+            [out / "rkcheck.json", *_shot_pngs(out)],
+        )
     ]
 
 

@@ -111,7 +111,7 @@ A pose is a few joint angles in a motion file:
 }
 ```
 
-The right arm raised by 120°, the elbow bent by 20°. Write the file by hand or with the sliders of the viewer's Joints tab, then bake and check it on both models:
+The right arm raised by 120°, the elbow bent by 20°. Write the file by hand or with the sliders of the viewer's Joints tab, then bake and check it:
 
 ```sh
 uv run python -m pipeline motion my-poses.json   # writes build/motion/my-poses/
