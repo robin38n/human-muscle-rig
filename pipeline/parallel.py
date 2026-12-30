@@ -144,8 +144,10 @@ def runs(count, length):
 def shared(**arrays):
     folder = Path(tempfile.mkdtemp(prefix="pipeline-"))
     try:
-        for name, array in arrays.items():
+        while arrays:
+            name, array = arrays.popitem()
             np.save(folder / f"{name}.npy", array)
+            del array
         yield str(folder)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
