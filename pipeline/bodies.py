@@ -81,11 +81,15 @@ def _followed():
 def _nearest(points, asked, reach):
     around = asked.min(axis=0) - reach, asked.max(axis=0) + reach
     near = np.flatnonzero(((points > around[0]) & (points < around[1])).all(axis=1))
-    distance, nearest = cKDTree(points[near]).query(asked, workers=parallel.cores())
+    distance, nearest = _tree(points[near]).query(asked, workers=parallel.cores())
     nearest = near[nearest]
     if (lone := distance > reach).any():
-        distance[lone], nearest[lone] = cKDTree(points).query(asked[lone], workers=parallel.cores())
+        distance[lone], nearest[lone] = _tree(points).query(asked[lone], workers=parallel.cores())
     return distance, nearest
+
+
+def _tree(points):
+    return cKDTree(points, balanced_tree=False, compact_nodes=False)
 
 
 def centres(shape, origin, spacing):
@@ -94,8 +98,11 @@ def centres(shape, origin, spacing):
 
 
 def slopes(one, points, spacing):
-    columns = [(one(points + step) - one(points - step)) / spacing for step in np.eye(3) * spacing / 2]
-    return np.stack(columns, axis=2)
+    def slope(step):
+        return (one(points + step) - one(points - step)) / spacing
+
+    some = 1 + len(points) // 1000
+    return np.stack(parallel.tmap(slope, np.eye(3) * spacing / 2, max_workers=some), axis=2)
 
 
 @functools.cache

@@ -1,6 +1,7 @@
 import functools
 import json
 import pickle
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -98,6 +99,20 @@ def test_what_comes_from_a_solid_is_the_same_in_c_and_in_numpy():
     for back, out in zip((fast, slow), inside):
         back.within(grid, share, np.array([-9 * SPACING, 0.1, -0.02]), out)
     assert np.array_equal(*inside) and 0.1 < inside[0].mean() < 0.9
+
+
+@needs_compiler
+def test_the_tissue_is_pulled_the_same_in_c_and_in_numpy(monkeypatch):
+    rng, form = np.random.default_rng(3), (7, 9, 6)
+    kind = rng.choice(3, form, p=(0.1, 0.25, 0.65))
+    cells = SimpleNamespace(domain=kind > 0, bone=kind == 1, free=kind == 2, owner=rng.integers(0, 3, form))
+    cells.limb, cells.joined, cells.spacing = rng.integers(0, 2, form), rng.random(form) < 0.5, SPACING
+    cells.fixed = rng.normal(size=(*form, 3))
+    shape.Tissue._links(cells, lambda _: None)
+    stretch = rng.normal(size=(kind.size, 3, 3)).astype(np.float32)
+    fast = shape.Tissue._pulls(cells, stretch)
+    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    assert np.array_equal(fast, shape.Tissue._pulls(cells, stretch)) and (fast != 0).any(axis=1).mean() > 0.9
 
 
 @both

@@ -282,7 +282,8 @@ class Tissue:
             share[name].reshape(-1)[field.cells] = held[:, [j for j, key in enumerate(keys) if key == name]].sum(-1)
         del held
         self.domain = (sum(share.values()) > 0.5) | self.bone
-        shell = ndimage.distance_transform_edt(self.domain) * self.spacing < SHELL
+        deep = ndimage.distance_transform_edt(self.domain)
+        shell = deep * self.spacing < SHELL
         shell &= ~self.bone & (share["head"] > 0.97)
         free = self.free = self.domain & ~self.bone & ~shell
         n = int(free.sum())
@@ -313,8 +314,7 @@ class Tissue:
             self.fixed_slope[own] = bodies.slopes(maps[name], self.centres[own], self.spacing)
         self.fixed[shell] = maps["head"](self.centres[shell])
         self.fixed_slope[shell] = bodies.slopes(maps["head"], self.centres[shell], self.spacing)
-        depth = ndimage.gaussian_filter(ndimage.distance_transform_edt(self.domain), 2.0)
-        way = np.stack(np.gradient(depth), axis=-1)[free]
+        way = np.stack(np.gradient(ndimage.gaussian_filter(deep, 2.0)), axis=-1)[free]
         self.way = way / np.maximum(np.linalg.norm(way, axis=1, keepdims=True), 1e-9)
 
         limb_of_joint = skin._limbs(skeleton)
@@ -376,14 +376,12 @@ class Tissue:
         out += (bound * less)[:, None, None] * np.einsum("ni,nj->nij", along, self.axis)
         return out - ((1 - bound) * less)[:, None, None] * np.einsum("ni,nj->nij", through, self.way)
 
-    def solve(self, thin, start=None):
-        ask = self.asked(thin)
-        stretch = self.fixed_slope.reshape(-1, 3, 3).copy()
-        free = np.flatnonzero(self.free.ravel())
-        stretch[free] = ask
-        fixed = self.fixed.reshape(-1, 3)
-        right = np.zeros((self.n, 3))
+    def _pulls(self, stretch):
+        fixed, right, in_c = self.fixed.reshape(-1, 3), np.zeros((self.n, 3)), _pulls()
         for axis, (i, j, w) in enumerate(self.pairs):
+            if in_c:
+                in_c(len(i), i, j, w, self.index, axis, self.spacing / 2, stretch, fixed, right)
+                continue
             step = (stretch[i, :, axis] + stretch[j, :, axis]) * (self.spacing / 2 * w)[:, None]
             a, b = self.index[i], self.index[j]
             for p, q, other, sign in ((a, b, j, -1.0), (b, a, i, 1.0)):
@@ -391,6 +389,13 @@ class Tissue:
                 np.add.at(right, p[mine], sign * step[mine])
                 held = mine & (q < 0)
                 np.add.at(right, p[held], w[held, None] * fixed[other[held]])
+        return right
+
+    def solve(self, thin, start=None):
+        ask = self.asked(thin)
+        stretch = self.fixed_slope.reshape(-1, 3, 3).copy()
+        stretch[np.flatnonzero(self.free.ravel())] = ask
+        right = self._pulls(stretch)
         right[:, 0] -= self.wall * ask[:, 0, 0] * self.spacing
         start = self.start if start is None else start
         right[self.lonely] = self.start[self.lonely]
@@ -427,6 +432,12 @@ class Tissue:
 
     def usable(self):
         return [self.domain & ((self.limb == k) | self.joined) for k in range(self.limbs)]
+
+
+def _pulls():
+    whole, real, wholes, reals = native.WHOLE, native.REAL, native.WHOLES, native.REALS
+    singles = np.ctypeslib.ndpointer(np.float32, flags="C_CONTIGUOUS")
+    return native.compiled("carried", "pulls", whole, wholes, wholes, reals, wholes, whole, real, singles, reals, reals)
 
 
 def targets(structures, spec):

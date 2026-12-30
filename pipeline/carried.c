@@ -187,3 +187,20 @@ void came(int64_t n, const double *at, int64_t rounds, double side, double reach
         }
     }
 }
+
+void pulls(int64_t pairs, const int64_t *i, const int64_t *j, const double *weight, const int64_t *index, int64_t axis,
+           double half, const float *stretch, const double *fixed, double *right) {
+    for (int back = 0; back < 2; back++) {
+        const int64_t *own = back ? j : i, *other = back ? i : j;
+        for (int64_t n = 0; n < pairs; n++) {
+            const int64_t at = index[own[n]], held = index[other[n]] < 0;
+            const double much = half * weight[n];
+            if (at < 0) continue;
+            for (int k = 0; k < 3; k++) {
+                const float both = stretch[9 * i[n] + 3 * k + axis] + stretch[9 * j[n] + 3 * k + axis];
+                right[3 * at + k] += back ? (double)both * much : -((double)both * much);
+                if (held) right[3 * at + k] += weight[n] * fixed[3 * other[n] + k];
+            }
+        }
+    }
+}
