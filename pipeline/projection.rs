@@ -145,13 +145,12 @@ pub extern "C" fn glide(
     }
 }
 
+#[inline(always)]
 fn off(bounds: Bounds, point: Point) -> f64 {
     let mut d = 0.0;
     for k in 0..3 {
-        let far = higher(bounds[k] - point[k], point[k] - bounds[k + 3]);
-        if far > 0.0 {
-            d += far * far
-        }
+        let far = higher(higher(bounds[k] - point[k], point[k] - bounds[k + 3]), 0.0);
+        d += far * far
     }
     d
 }
