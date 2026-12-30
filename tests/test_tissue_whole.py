@@ -308,6 +308,13 @@ def test_three_identical_stops_are_not_proof_of_repeatability(elbow, tmp_path, m
     monkeypatch.setattr(prove, "_walk", lambda *_: kept)
     same = prove.prove("elbow", [20], what=("thrice",))
     assert same["thrice"] == {"holds": True, "most": 0.0}
+    different = dataclasses.replace(kept, r=kept.r.copy())
+    different.r.flat[0] = np.nextafter(different.r.flat[0], 0.0)
+    trials = iter((kept, different, kept))
+    monkeypatch.setattr(prove, "_walk", lambda *_: next(trials))
+    failed = prove.prove("elbow", [20], what=("thrice",))
+    assert not failed["thrice"]["holds"] and failed["thrice"]["most"] == 0.0
+    assert "shortening" in failed["thrice"]["why"]
     monkeypatch.setattr(prove, "_walk", lambda *_: stopped)
     failed = prove.prove("elbow", [20], what=("thrice",))
     assert not failed["thrice"]["holds"] and "run 1 no room" in failed["thrice"]["why"]

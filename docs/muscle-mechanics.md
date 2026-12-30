@@ -62,6 +62,8 @@ Only ratios shape the tissue, as nothing but the bones drives it. Forces are the
 
 ## Run it
 
+The repeatability check in `prove` solves the same pose three times from rest. Each run must pass the pose checks. Node positions and fibre shortening must match bit for bit across all three runs.
+
 ```sh
 uv run python -m pipeline tissue                                    # all regions: work out, judge, fit (hours)
 uv run python -m pipeline tissue --region arm                       # one region; only what changed is worked out

@@ -79,6 +79,10 @@ def _compare(names, start, P, Q, area, force, pushed, limit):
     }
 
 
+def _same(a, b):
+    return a.shape == b.shape and a.dtype == b.dtype and a.tobytes() == b.tobytes()
+
+
 def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", "wider", "finer")):
     own, found = solve.kept_places(name)
     place = tuple(map(float, angles)), "reference"
@@ -127,18 +131,26 @@ def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", 
             tell("back", own, _walk(own, place, source))
             out["back"]["from"] = source.angles
     if "thrice" in what:
-        xs = []
+        most, differences = 0.0, set()
         for n in range(3):
             run = _walk(own, place)
             if why := _failed(name, own, run):
                 out["thrice"] = {"holds": False, "why": f"run {n + 1} {why}"}
                 log(f"  {label} thrice    FAILS {out['thrice']['why']}")
                 break
-            xs.append(run.x)
+            if n == 0:
+                x, r = run.x.copy(), run.r.copy()
+                continue
+            if not _same(x, run.x):
+                differences.add("node positions")
+                most = max(most, float(np.abs(x - run.x).max()))
+            if not _same(r, run.r):
+                differences.add("fibre shortening")
         else:
-            same = all(np.array_equal(xs[0], x) for x in xs[1:])
-            out["thrice"] = {"holds": same, "most": float(max(np.abs(xs[0] - x).max() for x in xs[1:]))}
-            log(f"  {label} thrice    {'bit for bit the same' if same else 'NOT the same'}")
+            out["thrice"] = {"holds": not differences, "most": most}
+            if differences:
+                out["thrice"]["why"] = "different " + " and ".join(sorted(differences))
+            log(f"  {label} thrice    {out['thrice'].get('why', 'bit for bit the same')}")
     if "wider" in what and name in WIDER:
         more = {**spec, "soft": spec["soft"] + WIDER[name], "bones": [*spec["bones"], *_bones(WIDER[name], spec)]}
         other = solve.build(name, log=lambda *_: None, spec=more)
