@@ -6,10 +6,9 @@ import numpy as np
 
 from . import anchors, balance, bodies, masses, placing, pose, props, tables, voxel
 from .fibres import Fibres, paces
-from .native import compiled
+from .passive import Tissue, twist
 from .paths import RIG
 from .pulls import MIRROR, SIDES, Pulls, moved, unit
-from .tissue import Tissue, twist
 
 GRAVITY = 9.81
 UP = np.array([0, 1.0, 0])
@@ -19,7 +18,8 @@ FALLS = 0.08
 ENDLESS = 1e6
 HUNG = 0.1
 SMALL = 0.01
-EQUALLY_LOW = 1e-6
+AROUND = np.arange(8)[:, None] * np.pi / 4
+RADIAL = np.cos(AROUND), np.sin(AROUND)
 WAYS = {n: np.array([p for p in np.ndindex(n + 1, n + 1, n + 1) if {0, n} & {*p}], float) - n / 2 for n in (2, 4)}
 WAYS = {n: ways / np.linalg.norm(ways, axis=1)[:, None] for n, ways in WAYS.items()}
 FINGERS = ("thumb", "index", "middle", "ring", "little")
@@ -193,7 +193,8 @@ class Figure:
             return self._pushed(anchor.joint, p, unit(along if on_its_end else away - along))
         hand = self.hands[side]
         R, wrist = world[hand, :3, :3], world[hand, :3, 3]
-        fingers = unit(world[self.body.knuckles[side], :3, 3].mean(0) - wrist)
+        middle = world[self.body.knuckles[side], :3, 3].mean(0)
+        fingers = unit(middle - wrist)
         palm = unit(np.cross(R @ np.asarray(self.skeleton.axes[self.skeleton.names[hand]]["flexion"], float), fingers))
         back = palm if palm @ (wrist - p) > 0 else -palm
         carried = 1 + SIDES.index(side)
@@ -201,18 +202,25 @@ class Figure:
             d = unit(np.asarray(prop.at, float) - p)
             by_fingers = (d @ fingers > 0 or d @ back < 0) and d @ back < 0.5
             return [Touch(hand, p, d, cost, carried if by_fingers else 0)]
+        axis = R @ np.asarray(self.skeleton.axes[f"middle_01_{side}"]["flexion"], float)
+        opening = np.cross(p - middle, axis)
         width, out = np.cross(fingers, back), []
         line = prop.direction if prop else width
         along = line if line @ width >= 0 else -line
         fingers = unit(np.cross(back, along))
         back = np.cross(along, fingers)
+        bases = RADIAL[0] * fingers + RADIAL[1] * back
+        slide = self.table["along"]
+        ways = []
+        for base in bases:
+            pull = base @ opening > 0
+            lean = slide["fingers" if pull else "palm"] * along
+            ways.append((base + lean, base - lean, carried if pull else 0))
         for w in (-0.03, 0.03):
-            for a in np.arange(8) * np.pi / 4:
-                base = np.cos(a) * fingers + np.sin(a) * back
-                pull = base @ (fingers - back) > 0.1
-                for e in (along, -along):
-                    lean = self.table["along"]["fingers" if pull else "palm"] * e
-                    out.append(Touch(hand, p + w * along, base + lean, cost, carried if pull else 0))
+            point = p + w * along
+            for left, right, grip in ways:
+                out.append(Touch(hand, point, left, cost, grip))
+                out.append(Touch(hand, point, right, cost, grip))
         turned = self.table["costs"]["turn"], -1, self.table["turn"]
         return out + [Touch(hand, p, e, *turned) for e in (along, -along)]
 

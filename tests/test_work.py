@@ -305,6 +305,19 @@ def test_the_socket_looks_and_stands_as_on_the_mesh_of_the_blade(m, figure, side
     assert np.linalg.norm(np.cross(up, longest)) < np.sin(np.radians(5))
 
 
+@pytest.mark.parametrize("side", ["r", "l"])
+def test_a_bar_loads_the_fingers_when_its_radial_push_opens_them(figure, moment, side):
+    now = moment("chin_up_mid")
+    i = figure.at["fingers", side, "flexion"]
+    own = [t for t in now.touches if t.joint == figure.hands[side] and t.grip >= 0]
+    assert own
+    centre = np.mean([t.point for t in own], axis=0)
+    for a, b in zip(own[::2], own[1::2], strict=True):
+        radial = (a.direction + b.direction) / 2
+        opens = np.cross(centre - now.C[i], radial) @ now.U[i] < 0
+        assert bool(a.grip) == bool(b.grip) == opens
+
+
 def test_the_fingers_hold_a_hanging_body_as_hard_with_the_elbows_bent_as_with_straight_arms(moment):
     names = ["chin_up_hang", "chin_up_15", "chin_up_50", "chin_up_mid", "chin_up_120"]
     straight, *bent = (moment(name).work()[0]["flexor_digitorum_profundus", "r"] for name in names)

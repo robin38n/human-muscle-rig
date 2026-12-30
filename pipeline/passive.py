@@ -16,7 +16,7 @@ def sized(moment, share):
 
 
 class Tissue:
-    def __init__(self, body, path=RIG / "tissue.yaml"):
+    def __init__(self, body, path=RIG / "passive.yaml"):
         self.body, table = body, tables.read(path)
         shares = table["share"][body.skeleton.body]
         self.moments = [sized(moment, share) for part, share in shares.items() for moment in table[part]]
