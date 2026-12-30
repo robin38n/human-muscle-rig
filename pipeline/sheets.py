@@ -180,14 +180,14 @@ def _skin_in(box, open_, face):
     if whole:
         wall = np.concatenate([wall, wall[::-1]])
         g = voxel.Grid(g.lo, wall.shape, FIELD)
-    wall = ndimage.binary_closing(np.pad(wall, 6), iterations=3)[6:-6, 6:-6, 6:-6]
+    wall = ~voxel.grown(~voxel.grown(np.pad(wall, 6), 3), 3)[6:-6, 6:-6, 6:-6]
     faces = []
     for name in open_:
         side = [slice(None)] * 3
         side["xyz".index(name[0])] = 0 if name[1] == "-" else -1
         faces.append(tuple(side))
         wall[faces[-1]] = True
-    filled = ndimage.binary_fill_holes(wall)
+    filled = voxel.filled(wall, levels=False)
     for side in faces:
         filled[side] = filled[tuple(i if isinstance(i, slice) else (1 if i == 0 else -2) for i in side)]
     if filled.sum() < 3 * wall.sum():

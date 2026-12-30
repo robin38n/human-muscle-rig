@@ -62,7 +62,7 @@ class Body:
             {k: v[block] for k, v in self.raw.items()},
             {k: v[block[1]] for k, v in self.edge.items()},
             solid=self.solid,
-            part=self.part[block],
+            part=None if self.part is None else self.part[block],
             parts=self.parts,
         )
 

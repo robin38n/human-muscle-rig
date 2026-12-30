@@ -69,19 +69,27 @@ def _largest(region, keep=0.05):
 
 
 def thoracolumbar_fascia(body, s):
-    x, y = body.coords(0), body.coords(1)
     crest, low = _top(body, "hip_bone"), _bottom(body, "sacrum") + 0.035
+    x, y = body.coords(0), body.coords(1)
     upper = body.raw[s.id] & (x > -body.edge[s.id].reshape(1, -1, 1)) & (y > crest - 0.045)
+    lies = upper.any(axis=2, keepdims=True) | ((x > -KITE[-1]) & (y > low) & (y < crest))
+    lo, hi = (np.array(ends) for ends in zip(*(_extent(lies, axis) for axis in range(2))))
+    lo, hi = np.maximum(lo - ROOM, 0), np.minimum(hi + 1 + ROOM, lies.shape[:2])
+    upper = upper[lo[0] : hi[0], lo[1] : hi[1]]
+    body = body.window([*lo, 0], [*hi, body.label.shape[2]])
+    x, y = body.coords(0), body.coords(1)
     under = body.mask("lumbar_vertebrae", "sacrum", "hip_bone", *BACK)
     free = ~np.logical_or.accumulate(under, axis=2)
-    kite = np.interp(y, [low, crest - 0.05, crest - 0.012], [0.012, 0.050, 0.090])
+    kite = np.interp(y, [low, crest - 0.05, crest - 0.012], KITE)
     lower = free & (_distance(under, 0.005) <= 0.005) & (x > -kite) & (y > low) & (y < crest)
-    region = ndimage.binary_opening(ndimage.binary_closing(upper | lower, voxel.ball(2)), voxel.ball(1.5)) | upper
+    region = voxel.opened(ndimage.binary_closing(upper | lower, voxel.ball(2)), voxel.ball(1.5)) | upper
     sheet = _largest(region)
     behind = np.logical_or.accumulate(sheet[:, :, ::-1], axis=2)[:, :, ::-1]
     return body.claim(s.id, sheet | (behind & body.mask(*BACK)), over=BACK)
 
 
+KITE = 0.012, 0.050, 0.090
+ROOM = 8
 BACK = (
     "erector_spinae",
     "deep_spinal_muscles",
