@@ -1,3 +1,5 @@
+import itertools
+
 import numpy as np
 
 from .. import catalog, meshops
@@ -65,12 +67,17 @@ class Regions:
         for s in np.unique(self.structure[self.structure >= 0]):
             faces = np.flatnonzero(self.structure == s)
             self.faces[s], self.surfaces[s], self.cells[s] = faces, whole.part(faces), np.unique(self.cell[faces])
+        counts = [len(cells) for cells in self.cells.values()]
+        self.every, self.starts = np.concatenate(list(self.cells.values())), np.cumsum([0, *counts[:-1]])
+        self.first = np.repeat(self.every[self.starts], counts)
         self.kernels, self.judged = {}, {}
 
     def judge(self, colours):
         lab = oklab(colours)
+        differs = np.logical_or.reduceat((lab[self.every] != lab[self.first]).any(1), self.starts)
         out = {}
-        for s, cells in self.cells.items():
+        for s in itertools.compress(self.cells, differs):
+            cells = self.cells[s]
             klass = _alike(lab[cells])
             if len(set(klass)) > 1:
                 key = (s, klass)

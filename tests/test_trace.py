@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from pipeline import carry, parallel, trace
+from pipeline import carry, cost, parallel, trace
 
 REAL = Path(trace.__file__).parent
 LOCK = """version = 1
@@ -135,7 +135,7 @@ FILES = {
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
-    for name in ("__init__", "trace", "kept", "parallel", "paths"):
+    for name in ("__init__", "trace", "kept", "cost", "parallel", "paths"):
         (tmp_path / "pipeline").mkdir(exist_ok=True)
         shutil.copy(REAL / f"{name}.py", tmp_path / "pipeline" / f"{name}.py")
     for name, text in FILES.items():
@@ -211,6 +211,17 @@ def test_a_source_is_taken_apart_once_for_all_processes_and_again_when_it_change
     (repo / trace.KNOWN).write_text('{"pipeline/a.py": ["')
     later()
     assert trace.changed(used) == [] and source in asked
+
+
+def test_what_splitting_a_changed_source_takes_is_no_cost_of_the_stage(monkeypatch):
+    source = Path(carry.__file__).read_text(encoding="utf-8")
+    monkeypatch.setattr(trace, "_known", {})
+    monkeypatch.setattr(trace, "_found", {})
+    with cost.spending() as splitting:
+        trace.pieces(source, "pipeline/carry.py")
+    with cost.spending() as stage:
+        trace._split("pipeline/carry.py", source)
+    assert stage.spent[0] < splitting.spent[0] / 20 or not cost.counted()
 
 
 def test_a_file_of_split_sources_that_is_held_open_ends_no_work(repo, monkeypatch):
@@ -688,6 +699,32 @@ def test_who_asks_for_kept_work_depends_on_what_it_wrote_and_not_on_how(repo):
     edit(repo, "pipeline/made.py", "return 2 - 1", "return 7")
     kept(repo)
     assert trace.changed(used) == ["file build/made.txt"]
+
+
+def test_kept_work_stands_when_what_it_read_is_made_anew_and_comes_out_the_same(repo):
+    (repo / "pipeline" / "over.py").write_text(
+        textwrap.dedent("""
+            from . import kept
+            from .paths import BUILD
+
+
+            def write():
+                kept.apart("made", "made.write", [BUILD / "made.txt"], print)
+                (BUILD / "over.txt").write_text(2 * (BUILD / "made.txt").read_text())
+        """)
+    )
+    over = "over.write", "over.txt"
+    assert kept(repo, *over)[0][0] == "over: making it anew (never kept)"
+    edit(repo, "pipeline/made.py", "return 1", "return 2 - 1")
+    first, *_, last = kept(repo, *over)[0]
+    assert first == "made: making it anew (code pipeline/made.py helper changed)"
+    assert last == "over unchanged: reusing build/over.txt"
+    assert kept(repo, *over)[0] == [last]
+    edit(repo, "pipeline/made.py", "return 2 - 1", "return 7")
+    first, *between = kept(repo, *over)[0]
+    assert first == "made: making it anew (code pipeline/made.py helper changed)"
+    assert "over: making it anew (file build/made.txt changed)" in between
+    assert (repo / "build" / "over.txt").read_text() == 2 * "8x: 1\n"
 
 
 def test_a_file_that_changed_after_the_work_read_it_leaves_no_record(repo):

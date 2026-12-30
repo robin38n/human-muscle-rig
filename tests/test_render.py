@@ -21,10 +21,10 @@ def test_a_run_that_draws_nothing_works_out_no_scene_where_no_render_lies(tmp_pa
 def test_a_run_that_draws_nothing_does_not_wait_for_the_card(monkeypatch, tmp_path):
     (tmp_path / "front.png").write_bytes(b"png")
     shot = {"name": "front", "view": {"azimuth": 0, "elevation": 0}, "frame": {"center": (0, 0, 0), "height": 1}}
-    spec = {"shots": [shot], "lite": [], "size": (4, 4), "highlightColor": 0, "roleColors": 0, "xrayOpacity": 0}
+    spec = {"shots": [shot], "size": (4, 4), "highlightColor": 0, "roleColors": 0, "xrayOpacity": 0}
     motion = SimpleNamespace(anchors={}, setups={})
     figure = SimpleNamespace(instances=[])
-    release = SimpleNamespace(rigged=figure, lite=figure, patches={}, clips=[], model=lambda variant: variant)
+    release = SimpleNamespace(rigged=figure, full=figure, lite=figure, patches={}, clips=[])
     monkeypatch.setattr(render.blender, "drawing", lambda: pytest.fail("asked for the card"))
     monkeypatch.setattr(render.pose.Motion, "of", lambda rigged: motion)
     monkeypatch.setattr(render.fixtures, "shots", lambda *_, **__: spec)

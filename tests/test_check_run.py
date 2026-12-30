@@ -15,20 +15,16 @@ def held(models, tmp_path_factory):
 def test_a_run_gives_each_check_in_its_order_with_the_values_it_measured_per_example(held):
     solved, rigged, light = held
     source = check_run.Placed(rigged, light, solved.motion, solved.placed, solved.clips)
-    asked = ["stretch", "range of motion", "see-through, lite", "anchors and props", "balance"]
+    asked = ["stretch", "range of motion", "see-through", "anchors and props", "balance"]
     lines = []
     results, values = check_run.run(source, asked, lines.append)
     assert [r["name"] for r in results] == asked and all(r["ok"] for r in results)
     assert [line[6:37].strip() for line in lines] == asked
     stretch, _, see_through, anchors, balance = values
     examples = {f"pose {name}" for name in solved.placed} | {f"clip {c['name']}" for c in solved.clips}
-    assert set(stretch) == examples and set(stretch["clip swing"]["full"]) == {
-        "stretch_low",
-        "stretch_high",
-        "stretch_step",
-    }
-    assert set(see_through) == examples and set(see_through["clip swing"]) == {"lite"}
-    assert "pose level_hang_arms_open" in anchors and "balance_held" in balance["clip swing"]["full"]
+    assert set(stretch) == examples and set(stretch["clip swing"]) == {"stretch_low", "stretch_high", "stretch_step"}
+    assert set(see_through) == examples and set(see_through["clip swing"]) == {"see_through"}
+    assert "pose level_hang_arms_open" in anchors and "balance_held" in balance["clip swing"]
 
 
 def test_a_check_may_give_a_bool_of_numpy():

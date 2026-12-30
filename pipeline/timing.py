@@ -87,6 +87,18 @@ def timed(name, work, *args, **kwargs):
         return work(*args, **kwargs)
 
 
+def taken():
+    with _lock:
+        out = rows[:]
+        rows.clear()
+    return out
+
+
+def add(more):
+    with _lock:
+        rows.extend(more)
+
+
 def table(least=0.0):
     shown = [r for r in sorted(rows, key=lambda r: r["start"]) if max(r["wall"], r["cpu"] + r["children"]) >= least]
     lines = [f"{'step':48s} {'wall s':>8s} {'cpu s':>8s} {'+child s':>8s} {'peak MB':>8s} {'child MB':>8s}"]

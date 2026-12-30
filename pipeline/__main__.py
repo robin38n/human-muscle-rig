@@ -1,9 +1,14 @@
 import argparse
 import os
+import queue
+import signal
 import subprocess
 import sys
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+
+HELD = "PIPELINE_HELD"
 
 
 def main():
@@ -22,7 +27,8 @@ def main():
     )
     parser.add_argument(
         "--only",
-        help="preview: comma-separated structure ids; render: shot name prefix; verify: comma-separated check filters",
+        help="preview: comma-separated structure ids; render: shot name prefix; verify: comma-separated check filters; "
+        "record: cost, to leave the values of the checks as they are recorded",
     )
     parser.add_argument("--list", action="store_true", dest="list_checks", help="verify: list checks and cache status")
     parser.add_argument(
@@ -41,7 +47,7 @@ def main():
     parser.add_argument("--jobs", type=int, help="worker processes (default: PIPELINE_JOBS, or half the cores)")
     parser.add_argument(
         "--body",
-        help="the body to work on: male (default) or female, each with folders of its own; all: also both, in turn",
+        help="the body to work on: male (default) or female, each with its own folders; all: also both, side by side",
     )
     parser.add_argument("--limb", action="append", choices=["arm", "leg", "trunk"], help="space: a limb (default all)")
     parser.add_argument("--level", choices=["easy", "limit"], help="space: one level of the limits (default both)")
@@ -101,7 +107,7 @@ def main():
     if args.stage == "record":
         from . import record
 
-        record.record()
+        record.record(args.only)
         return
     if args.stage == "closeups":
         from . import closeups
@@ -110,10 +116,7 @@ def main():
         closeups.run()
         print(f"closeups done in {time.monotonic() - start:.1f}s")
         return
-    from . import parallel
-    from .paths import CACHE, ROOT
-
-    with parallel.one_run_at_a_time(CACHE.resolve() / "pipeline.lock", f"pid {os.getpid()}: {args.stage} in {ROOT}"):
+    with nullcontext() if os.environ.get(HELD) else _alone(args.stage):
         from . import timing
         from .paths import BUILD
 
@@ -126,13 +129,55 @@ def main():
         print(f"{args.stage} done in {time.monotonic() - start:.1f}s")
 
 
+def _alone(stage):
+    from . import parallel
+    from .paths import CACHE, ROOT
+
+    return parallel.one_run_at_a_time(CACHE.resolve() / "pipeline.lock", f"pid {os.getpid()}: {stage} in {ROOT}")
+
+
+def _told(run):
+    lines = queue.SimpleQueue()
+
+    def listen():
+        for line in run.stdout:
+            lines.put(line)
+        lines.put(None)
+
+    threading.Thread(target=listen, daemon=True).start()
+    return iter(lines.get, None)
+
+
 def _both(arguments):
     from .paths import BODIES
 
-    for body in BODIES:
-        done = subprocess.run([sys.executable, "-m", "pipeline", *arguments, "--body", body])
-        if done.returncode:
-            raise SystemExit(done.returncode)
+    command = [sys.executable, "-m", "pipeline", *arguments, "--body"]
+    how = {"env": os.environ | {HELD: "1", "PYTHONUNBUFFERED": "1"}, "stdout": subprocess.PIPE, "text": True}
+
+    def end(*_):
+        sys.exit(128 + signal.SIGTERM)
+
+    signal.signal(signal.SIGTERM, end)
+    with _alone("all"):
+        runs, early = [], []
+        signal.signal(signal.SIGTERM, lambda *_: early.append(True))
+        try:
+            for body in BODIES:
+                runs.append(subprocess.Popen([*command, body], stderr=subprocess.STDOUT, **how))
+            signal.signal(signal.SIGTERM, end)
+            if early:
+                end()
+            for body, lines in zip(BODIES, [_told(run) for run in runs]):
+                print(f"== {body}", flush=True)
+                for line in lines:
+                    print(line, end="", flush=True)
+        finally:
+            for run in runs:
+                if sys.exception():
+                    run.terminate()
+            ends = [run.wait() for run in runs]
+    if failed := next(filter(None, ends), 0):
+        raise SystemExit(failed)
 
 
 def _run(args):
@@ -171,9 +216,12 @@ def _run(args):
         with trace.recording() as used:
             _all(args, used)
     elif args.stage == "motion":
-        from . import bake
+        from . import trace
 
-        bake.run(args.path, args.out, blender=args.blender)
+        with trace.recording() as used:
+            from . import bake
+
+            bake.run(args.path, args.out, blender=args.blender, used=used)
     elif args.stage == "carry":
         from . import carry
 
@@ -181,43 +229,55 @@ def _run(args):
 
 
 def _all(args, used):
-    from . import geometry, kept, render, runtime, stages, timing, trace
+    from . import geometry, kept, parallel, render, runtime, stages, timing, trace
+    from .paths import CARRIED
 
     timing.timed("geometry", geometry.run)
-    timing.timed("build", stages.build)
-    release = None
-
-    def models():
-        nonlocal release
-        release = release or timing.timed("models", stages.release)
-        return release
-
-    redraw, recheck = stages.why("render", args.blender), stages.why("verify", args.blender)
+    if args.blender and not CARRIED and not stages.models_stand():
+        kept.begin("render", "stages._render", "render.begin")
+    timing.timed("models", stages.models)
     fast_mode = args.no_runtime or args.no_record or bool(args.only)
     need_runtime = not args.no_runtime
     if need_runtime and args.only:
         from . import verify
 
         need_runtime = verify.needs_runtime(args.only)
-    outside_stands = need_runtime and not runtime.stale()
-    if not fast_mode and not redraw and not recheck and outside_stands:
+    redraw, stands = stages.why("render", args.blender), stages.build_stands()
+    if not redraw:
+        kept.dismiss()
+    if stands:
+        timing.timed("build", stages.build)
+    recheck = stages.why("verify", args.blender) if stands else "the release files are written anew"
+    if not fast_mode and not redraw and not recheck and not runtime.stale():
         print(*kept.value("verify"), sep="\n")
         print("renders and checks unchanged: their results above are those of build/verify/report.json")
         return
-    lines, beside = [], []
+    logged = []
 
-    def outside_python():
-        with trace.aside():
-            timing.timed("runtime: three.js", runtime.web, lines.append)
-            timing.timed("runtime: RealityKit", runtime.realitykit, lines.append)
+    def log(line):
+        logged.append(line)
+        print(line)
 
-    def drawing():
-        with trace.aside():
-            timing.timed("render", stages.render)
+    with parallel.beside(5) as pool:
+        exporting = None if stands else pool.submit(timing.timed, "build", stages.build)
 
-    with ThreadPoolExecutor(2) as pool:
+        def exported():
+            if exporting:
+                exporting.result()
+
+        def outside_python(name, work):
+            exported()
+            with trace.aside():
+                timing.timed(name, work, log)
+
+        def drawing():
+            with trace.aside():
+                timing.timed("render", stages.render)
+
+        beside = []
         if need_runtime:
-            beside.append(pool.submit(outside_python))
+            beside.append(pool.submit(outside_python, "runtime: three.js", runtime.web))
+            beside.append(pool.submit(outside_python, "runtime: RealityKit", runtime.realitykit))
         elif args.no_runtime:
             print("runtime checks skipped (--no-runtime)")
         if not redraw:
@@ -226,38 +286,33 @@ def _all(args, used):
             beside.append(pool.submit(drawing))
         else:
             print(f"render: running it ({redraw})")
-            timing.timed("render", render.run, release=models(), draw=False)
+            timing.timed("render", render.run, release=stages.release(), draw=False)
             stages.keep("render", used, False)
         from . import contact, verify
 
-        logged = []
-
-        def log(line):
-            logged.append(line)
-            print(line)
-
         def rendered():
-            with timing.step("wait for the renders and the runtime checks"):
-                for work in beside:
-                    work.result()
-            for line in lines:
-                log(line)
-            if need_runtime:
-                timing.timed("contact sheets", contact.run)
+            for work in beside:
+                work.result()
 
+        def sheets():
+            rendered()
+            timing.timed("contact sheets", contact.run)
+
+        laid_out = pool.submit(sheets if need_runtime else rendered)
         print(f"verify: running it ({recheck or 'a stage before it ran'})")
         timing.timed(
             "verify",
             verify.run,
             log=log,
             blender=args.blender,
+            exported=exported,
             rendered=rendered,
             only=args.only,
             measure_record=not args.no_record,
             include_runtime=not args.no_runtime,
         )
-        for work in beside:
-            work.result()
+        exported()
+        laid_out.result()
         if not fast_mode:
             stages.keep("verify", used, args.blender, logged)
 

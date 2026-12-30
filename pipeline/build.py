@@ -5,7 +5,6 @@ import os
 import pickle
 import re
 import subprocess
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -18,7 +17,6 @@ from . import (
     effort,
     examples,
     export_glb,
-    export_usd,
     fixtures,
     kept,
     lite,
@@ -136,23 +134,24 @@ def _as_from_a_worker(value):
 
 
 def _store_clips():
-    rigged, motion = _examples()
-
-    def ported():
-        ports.write(BUILD / "ports.json", rigged, motion, pack.figure(rigged, plain.build(lambda line: None)))
-
-    with parallel.threads(1) as pool:
-        written = pool.submit(ported)
-        clips = list(parallel.imap(_example_clip, motion.clips))
-        written.result()
-    clips = [_as_from_a_worker(clip) for clip in clips]
+    clips = [_as_from_a_worker(clip) for clip in parallel.imap(_example_clip, _examples()[1].clips)]
     (BUILD / "clips.pkl").write_bytes(pickle.dumps(clips, protocol=pickle.HIGHEST_PROTOCOL))
 
 
 def example_clips(log=print):
     stored = BUILD / "clips.pkl"
-    kept.apart("clips", "build._store_clips", [stored, BUILD / "ports.json"], log)
+    kept.apart("clips", "build._store_clips", [stored], log)
     return pickle.loads(stored.read_bytes())
+
+
+def _store_ports():
+    rigged, motion = _examples()
+    ports.write(BUILD / "ports.json", rigged, motion, pack.figure(rigged, plain.build(lambda line: None)))
+
+
+def _ported(log):
+    kept.apart("ports", "build._store_ports", [BUILD / "ports.json"], log)
+    return (BUILD / "ports.json").read_bytes()
 
 
 def _gltf_transform():
@@ -176,7 +175,7 @@ def compress(source, target):
 def _meshopt_tool():
     return [
         p
-        for p in (ROOT / "package.json", ROOT / "node_modules" / "@gltf-transform" / "cli" / "package.json")
+        for p in (ROOT / "pnpm-lock.yaml", ROOT / "node_modules" / "@gltf-transform" / "cli" / "package.json")
         if p.exists()
     ]
 
@@ -237,7 +236,7 @@ def _clip_carrier(m):
 
 
 def write_clip_files(m, clips, meta, out=DIST):
-    from . import bake
+    from . import bake, export_usd
 
     carrier = _clip_carrier(m)
     out.mkdir(parents=True, exist_ok=True)
@@ -272,15 +271,19 @@ class Release:
 
 
 def _store_patched():
+    entries, lattice = patches.load(), patches.Lattice.load()
+
+    def lighter():
+        light = lite.build(print)
+        return light, patches.apply(light, "lite", entries, lattice)
+
     with parallel.threads(2) as pool:
-        light, around, full = pool.submit(lite.build, print), pool.submit(patches.exterior, print), model.build(print)
+        light, around, full = pool.submit(lighter), pool.submit(patches.exterior, print), model.build(print)
         with timing.step("patches"):
             around.result()
-            entries, lattice = patches.load(), patches.Lattice.load()
             source = (model.build(print, BODIES[0]), patches.Lattice.load(BODIES[0])) if CARRIED else None
             found = {"full": patches.apply(full, "full", entries, lattice, like=source)}
-            light = light.result()
-            found["lite"] = patches.apply(light, "lite", entries, lattice)
+            light, found["lite"] = light.result()
     (BUILD / "patched.pkl").write_bytes(pickle.dumps((full, light, found), protocol=pickle.HIGHEST_PROTOCOL))
 
 
@@ -292,19 +295,20 @@ def patched(log=print, body=BODY):
 
 
 def models(log=print):
-    with parallel.threads(2) as pool:
+    with parallel.threads(3) as pool:
         both = pool.submit(timing.timed, "patches", patched, log)
         rigged = timing.timed("model", model.build, log)
+        head = pool.submit(timing.timed, "head", plain.build, log)
         if CARRIED:
             from . import carry
 
             carry.run(log)
         clips = pool.submit(timing.timed, "clips", example_clips, log)
         full, light, found = both.result()
-        clips = clips.result()
+        clips, head = clips.result(), head.result()
     for variant, listed in found.items():
         log(f"patches on the {variant} model: {len(listed)} cells, {sum(p['faces'] for p in listed)} faces")
-    return Release(rigged, full, light, clips, found, plain.build(log))
+    return Release(rigged, full, light, clips, found, head)
 
 
 def listed_patches(found):
@@ -333,6 +337,8 @@ def write_sums():
 
 def write_record_and_sums():
     meta = info()
+    notice = release_notice((ROOT / "NOTICE.md").read_text(encoding="utf-8"))
+    _write_if_changed(DIST / meta["files"]["notice"], notice)
     write_record(DIST / meta["files"]["build"], meta, json.loads((DIST / f"{NAME}.json").read_text(encoding="utf-8")))
     write_sums()
 
@@ -341,10 +347,10 @@ def release_notice(text):
     return re.sub(r"\]\((?![a-z]+:|#)([^)\s]+)\)", lambda link: f"]({REPOSITORY}/{link[1]})", text)
 
 
-def run(log=print):
-    from . import bake
+def run(release=None, log=print):
+    from . import bake, export_usd
 
-    release = timing.timed("build: models", models, log)
+    release = release or timing.timed("build: models", models, log)
     m, light, clips = release.rigged, release.lite, release.clips
     motion = timing.timed("build: motion load", pose.Motion.of, m)
     meta = info()
@@ -399,8 +405,8 @@ def run(log=print):
                     meta,
                 )
 
-    with ThreadPoolExecutor(max_workers=1, initializer=trace.heirs()) as one_usd_thread:
-        usd_future = one_usd_thread.submit(_export_usd_on_one_thread)
+    with parallel.beside(1) as one_usd_thread, parallel.beside(1) as waiting:
+        usd_future, ported = one_usd_thread.submit(_export_usd_on_one_thread), waiting.submit(_ported, log)
         with timing.step("build: GLB"):
             made = [
                 (files, _cached_file(files["glb"], partial(export_glb.write, m=own, clips=played, info=meta), *given))
@@ -443,19 +449,16 @@ def run(log=print):
         found = listed_patches(release.patches)
         data = metadata.build(m, clips, starts, meta, motion, attached, lite=light, patches=found, release=release)
         metadata.write(DIST / f"{NAME}.json", data)
-    with timing.step("build: motion, ports, notice"):
+    with timing.step("build: motion and ports"):
         motionfile.load(RIG / "motion", strict=True)
         shown = examples.examples(motion)
         for clip in data["clips"]:
             shown["clips"][clip["name"]] |= effort.example(clip)
         _write_if_changed(DIST / meta["files"]["motion"], examples.dumps(shown))
-        _write_if_changed(DIST / meta["files"]["ports"], (BUILD / "ports.json").read_bytes())
-        _write_if_changed(
-            DIST / meta["files"]["notice"], release_notice((ROOT / "NOTICE.md").read_text(encoding="utf-8"))
-        )
+        _write_if_changed(DIST / meta["files"]["ports"], ported.result())
     _forget_others(expected)
-    write_record(DIST / meta["files"]["build"], meta, data)
-    write_sums()
+    with trace.aside():
+        write_record_and_sums()
     log(f"{m.triangles} triangles, {len(m.skeleton.names)} joints, {len(m.instances)} structures, {len(clips)} clips")
     for files, own, *_ in packed:
         names = [files[kind] for kind in ("glb", "glbMeshopt", "usdz") if kind in files]
@@ -473,4 +476,3 @@ def run(log=print):
     with timing.step("build: baked.json"):
         baked = bake.baked(m, motion, shown["poses"], clips, shown["setups"])
         (out / "baked.json").write_text(examples.dumps(baked), encoding="utf-8")
-    return release

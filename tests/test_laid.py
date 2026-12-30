@@ -6,7 +6,7 @@ import pytest
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from pipeline import laid, meshops, native, pose, rays, rig
+from pipeline import laid, meshops, native, pose, rays, rig, voxel
 from pipeline.checks import body, raised
 from pipeline.paths import BODIES, build_of
 
@@ -146,23 +146,63 @@ def test_a_sheet_feels_what_is_beneath_it_all_over_its_faces():
         assert np.allclose((sheet.places @ V)[len(V) :: len(F)], inside) and len(sheet.facing) == len(sheet.shares)
 
 
-@pytest.mark.skipif(laid._in_c() is None, reason="needs a C compiler")
-def test_the_forces_worked_out_in_c_are_those_of_numpy(monkeypatch):
-    under, M = [(*trunk(), np.ones((len(trunk()[0]), 1)))], np.tile(np.eye(4), (5, 1, 1, 1))
+@pytest.mark.skipif(laid._crew() is None, reason="needs a C compiler")
+@pytest.mark.parametrize("poses, joints, both", [(5, 5, False), (10, 9, True)])
+def test_the_search_in_c_finds_the_weights_of_numpy_whatever_the_cores(monkeypatch, poses, joints, both):
+    monkeypatch.setattr(laid, "STEPS", (12, (4, 3), 6))
+    monkeypatch.setattr(laid, "WORTH_A_THREAD", 1)
+    (V, F, _), (P, faces), rng = muscle(), trunk(), np.random.default_rng(0)
+    M = np.tile(np.eye(4), (poses, joints, 1, 1))
+    angle = rng.normal(scale=0.2, size=(poses, joints)) * (np.arange(joints) > 0)
+    M[..., 0, 0] = M[..., 2, 2] = np.cos(angle)
+    M[..., 0, 2], M[..., 2, 0] = np.sin(angle), -np.sin(angle)
+    W, bound = rng.random((len(V), joints)) ** 3, rng.random((len(P), joints)) ** 9
+    held = V[:, 0] > 0.09
+    lo, hi = V.min(axis=0) + 0.01, V.max(axis=0) - 0.01
+    more = {"contact": laid.CONTACT, "volume": laid.VOLUME, "fair": laid.FAIR}
+    if both:
+        own = np.arange(0, len(V), 3)
+        theirs = V[own, None] + rng.normal(scale=0.002, size=(len(own), poses, 3))
+        more |= {"beside": (own, theirs, np.full(len(own), 0.001)), "trunk": rng.random(len(V))}
+        more |= {"stands": 0.002, "settled": 2e6, "stay": 0.3, "pull": laid.PULL}
 
-    costs = {"contact": laid.CONTACT, "volume": laid.VOLUME, "fair": laid.FAIR}
+    def found():
+        beneath, over = (laid.Beneath([(P * out, faces, bound)], M, lo, hi, 0.008, both) for out in (1, 1.12))
+        beside = {"over": over} if both else {}
+        sheet = laid.Sheet([(V, F)], laid.SPREAD if both else laid.MIDDLE)
+        fit = laid.Fit(sheet, beneath, M, W, np.arange(joints), held, **more, **beside)
+        return fit.fitted(W), beneath.fields, over.fields, laid.posed(P, bound, M[1])
 
-    def pulled():
-        sheet = laid.Sheet([muscle()[:2]])
-        beneath = laid.Beneath(under, M, sheet.V.min(axis=0) - 0.03, sheet.V.max(axis=0) + 0.03, 0.008, True)
-        fit = laid.Fit(sheet, beneath, M, np.ones((len(sheet.V), 1)), [0], np.zeros(len(sheet.V), bool), **costs)
-        x = sheet.V[:, None] + np.random.default_rng(0).normal(scale=0.01, size=(len(sheet.V), 5, 3))
-        x[:2] += 1
-        return fit._pulled(x, slice(0, 5))
-
-    fast = pulled()
+    some = []
+    for cores in "13":
+        monkeypatch.setenv("PIPELINE_JOBS", cores)
+        some.append(found())
     monkeypatch.setattr(native, "compiled", lambda *_: None)
-    assert np.array_equal(fast, pulled()) and np.abs(fast).min(axis=(0, 1)).all()
+    slow = found()
+    assert all(np.array_equal(a, b) for fast in some for a, b in zip(fast, slow))
+    moved = np.abs(slow[0] - W / W.sum(axis=1, keepdims=True))[~held]
+    assert moved.max() > 0.1 and ((slow[0] > 0).sum(axis=1)[~held] <= 3).all()
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_a_field_rises_by_no_more_than_the_way_it_is_gone(whole):
+    (P, faces), M = trunk(), np.tile(np.eye(4), (2, 1, 1, 1))
+    M[1, 0, :3, :3] = [[0.6, 0, 0.8], [0, 1, 0], [-0.8, 0, 0.6]]
+    fields = laid.Beneath([(P, faces, np.ones((len(P), 1)))], M, P.min(0), P.max(0) + 0.05, 0.008, whole).fields
+    assert all(np.abs(np.diff(fields, axis=axis)).max() < laid.H * (1 + 1e-5) for axis in (1, 2, 3))
+
+
+def test_half_a_trunk_gives_the_field_of_the_whole():
+    (P, faces), M = trunk(), np.eye(4)[None, None]
+    P = P * [1, 1, 1.5] + [0, 0, 0.01]
+    beneath = laid.Beneath(
+        [(P, faces, np.ones((len(P), 1)))], M, P.min(axis=0) - 0.03, P.max(axis=0) + 0.03, 0.02, True
+    )
+    half, h = voxel.surface(P, faces, beneath.grid), laid.H
+    shut = voxel.filled(voxel.within(np.concatenate([half, half[::-1]]), 0.02, h))
+    whole = voxel.sdf(~voxel.within(~shut, 0.02, h), h)
+    assert np.array_equal(beneath.fields[0], whole[: len(half) + 1])
+    assert whole[len(half), whole.shape[1] // 2].min() < -0.05
 
 
 @pytest.fixture(scope="module", params=BODIES)

@@ -18,9 +18,7 @@ def test_runtime_rk_files_outputs_and_thread_aside_isolation(monkeypatch, tmp_pa
     (dist / f"{runtime.NAME}.json").write_text(json.dumps(meta), encoding="utf-8")
     for fname in ("m.motion.json", "m.ports.json", "m.clip.c1.usdz", "m.clip.c1.bin", "m.setup.bar.usdz"):
         (dist / fname).write_bytes(b"x")
-    (bld / "verify" / "shots.json").write_text(
-        json.dumps({"shots": [{"name": "front"}], "lite": [{"name": "front_lite"}]}), encoding="utf-8"
-    )
+    (bld / "verify" / "shots.json").write_text('{"shots": [{"name": "front"}]}', encoding="utf-8")
     monkeypatch.setattr(runtime, "DIST", dist)
     monkeypatch.setattr(runtime, "BUILD", bld)
 
@@ -30,7 +28,7 @@ def test_runtime_rk_files_outputs_and_thread_aside_isolation(monkeypatch, tmp_pa
     rk_out.mkdir()
     rk_json = rk_out / "rkcheck.json"
     rk_json.write_text('{"ok": true}\n', encoding="utf-8")
-    pngs = runtime._shot_pngs(rk_out, ("shots",))
+    pngs = runtime._shot_pngs(rk_out)
     assert [p.name for p in pngs] == ["front.png"]
     monkeypatch.setattr(kept, "build_of", lambda body: bld)
     ran = []
@@ -80,7 +78,7 @@ def test_a_library_the_viewer_bundles_takes_no_part_in_its_shots_and_skin_checks
     runtime.web(log=lambda *_: None)
     (tmp_path / "a.json").write_text("{}", encoding="utf-8")
     runtime.web(log=lambda *_: None)
-    assert len(keys[0]) == 8 and keys[0] == keys[1]
+    assert len(keys[0]) == 6 and keys[0] == keys[1]
 
 
 def test_the_skin_checks_are_kept_by_all_they_run_of_the_viewer():

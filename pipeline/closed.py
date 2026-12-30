@@ -11,20 +11,14 @@ PAD = 16
 
 
 def fill_holes(occ):
-    padded = np.pad(occ, ((0, 1), (0, 0), (0, 0)), constant_values=True)
-    labels, _ = ndimage.label(~padded)
-    border = np.unique(np.concatenate([labels[0].ravel(), labels[:, [0, -1]].ravel(), labels[:, :, [0, -1]].ravel()]))
-    outside = np.isin(labels[:-1], border[border > 0])
-    return ~outside
+    return voxel.filled(np.pad(occ, ((0, 1), (0, 0), (0, 0)), constant_values=True), levels=False)[:-1]
 
 
 def largest(occ):
     labels, n = ndimage.label(occ)
     if n <= 1:
         return occ
-    sizes = np.bincount(labels.ravel())
-    sizes[0] = 0
-    return labels == sizes.argmax()
+    return labels == np.bincount(labels[occ]).argmax()
 
 
 def surface(grid, occ, smoothing, log=print):

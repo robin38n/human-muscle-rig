@@ -6,14 +6,13 @@ from functools import partial
 from typing import NamedTuple
 
 from . import check_run, kept, limits, metadata, trace
+from .check_run import MODELS, RUNTIME, WRITTEN
 from .checks.body import (  # noqa: F401
     CONTACT_LIMITS,
     CROSSING,
     JOINT_LIMITS,
     LIMB_LIMITS,
     LIMITS,
-    LITE_JOINT_LIMITS,
-    LITE_LIMITS,
     Contacts,
     Limbs,
     check_contacts,
@@ -50,7 +49,6 @@ from .checks.files import (  # noqa: F401
     check_smooth_head,
     check_usd_checker,
     check_usd_skinning,
-    check_usd_without_timeline,
     glb_clips,
     read_glb,
     setup_paths,
@@ -76,7 +74,6 @@ from .checks.raised import check_shoulders
 from .checks.surface import (  # noqa: F401
     SEE_THROUGH,
     check_closed,
-    check_follows,
     check_see_through,
     check_seen,
     closed_manifold,
@@ -93,7 +90,7 @@ class FileCheck(NamedTuple):
     name: str
     check: Callable
     given: Callable = _nothing
-    runtime: bool = False
+    reads: int = WRITTEN
 
 
 class Files(check_run.Released):
@@ -141,22 +138,22 @@ def _meta():
     return DIST / f"{NAME}.json"
 
 
-def _glb(variant):
-    return DIST / FILES[variant]["glb"]
+def _glb():
+    return DIST / FILES["full"]["glb"]
 
 
-def _usdz(variant):
-    return DIST / FILES[variant]["usdz"]
+def _usdz():
+    return DIST / FILES["full"]["usdz"]
 
 
 def _beside(*kinds):
     return [DIST / files(NAME)[kind] for files in (metadata.face_files, metadata.complete_files) for kind in kinds]
 
 
-def _files(check):
+def _files(check, *of):
 
-    def judged(source, values, variant="full"):
-        return check(variant)
+    def judged(source, values):
+        return check(*of)
 
     return judged
 
@@ -173,14 +170,10 @@ def smooth_head(source, values):
     return check_smooth_head()
 
 
-def without_timeline(source, values):
-    return check_usd_without_timeline()
-
-
-def blender_import(source, values, variant="full"):
+def blender_import(source, values):
     if not source.blender:
         return None, "skipped: Blender checks run with --blender"
-    return check_blender_import(variant)
+    return check_blender_import()
 
 
 def covered(source, values):
@@ -195,37 +188,41 @@ def pulling(source, values):
     return check_pulling(source.rigged, source.clips, source.motion)
 
 
-def limits_hold(source, values, variant="full"):
+def limits_hold(source, values):
     together, ends = source.ends()
-    m = source.rigged if variant == "full" else source.lite
-    known = {"together": together, "ends": ends, "faces": check_run.faces_of(m)}
-    if variant == "full":
-        known |= {"limbs": check_run.limbs_of(source), "placed": source.held("full")[2], "clips": source.clips}
-        return check_limits(source.rigged, source.motion, trunk=True, **known)
-    return check_limits(source.lite, source.motion, LITE_JOINT_LIMITS, **known)
+    return check_limits(
+        source.rigged,
+        source.motion,
+        limbs=check_run.limbs_of(source),
+        faces=check_run.faces_of(source.rigged),
+        together=together,
+        placed=source.held()[2],
+        clips=source.clips,
+        ends=ends,
+    )
 
 
-def symmetry(source, values, variant="full"):
-    return check_symmetry(source.model(variant), source.listed())
+def symmetry(source, values):
+    return check_symmetry(source.full, source.listed())
 
 
 def closed(source, values):
     return check_closed(source.lite)
 
 
-def seen(source, values, variant="full"):
-    return check_seen(source.release(), variant, source.motion, source.lattice(), source.rays()[2][variant])
+def seen(source, values):
+    return check_seen(source.release(), source.motion, source.lattice(), source.rays()[2]["full"])
 
 
-def clean(source, values, variant="full"):
+def clean(source, values):
     from .checks.regions import Regions
 
-    regions = Regions(source.model(variant), variant, source.lattice())
-    return check_clean(regions, source.colourings(), source.rays()[3][variant])
+    regions = Regions(source.full, "full", source.lattice())
+    return check_clean(regions, source.colourings(), source.rays()[3]["full"])
 
 
-def outlines(source, values, variant="full"):
-    return check_outlines(source.model(variant), variant, source.lattice())
+def outlines(source, values):
+    return check_outlines(source.full, source.lattice())
 
 
 def highlights(source, values):
@@ -249,15 +246,11 @@ def three_js(source, values, report):
     return check_external(BUILD / "verify" / report, deviation)
 
 
-def realitykit(source, values, folder):
+def realitykit(source, values):
     def passed(d):
         return f"{sum(c['ok'] for c in d['checks'])}/{len(d['checks'])} checks passed"
 
-    return check_external(BUILD / "verify" / folder / "rkcheck.json", passed)
-
-
-def _lite(check):
-    return partial(check, variant="lite")
+    return check_external(BUILD / "verify" / "realitykit" / "rkcheck.json", passed)
 
 
 def _outside(name, check, *reads):
@@ -267,10 +260,10 @@ def _outside(name, check, *reads):
             return False if source.ran else None, f"not passed on these files: {', '.join(lacking)}"
         return check(source, values)
 
-    return FileCheck(name, judged, lambda source: (source.lacking(reads),), runtime=True)
+    return FileCheck(name, judged, lambda source: (source.lacking(reads),), RUNTIME)
 
 
-RENDERERS = ("web-shots", "realitykit", "realitykit-lite")
+RENDERERS = ("web-shots", "realitykit")
 
 
 def _table():
@@ -278,28 +271,27 @@ def _table():
         FileCheck(
             "glTF validator",
             _files(check_gltf_validator),
-            lambda s: (_glb("full"), _meta(), VALIDATOR, *_beside("glb"), *s.setup_paths("glb")),
+            lambda s: (_glb(), _meta(), VALIDATOR, *_beside("glb"), *s.setup_paths("glb")),
         ),
         FileCheck("GLB structure", _files(check_glb_structure)),
         FileCheck("budgets", _files(check_budgets)),
+        FileCheck("budgets, lite", _files(check_budgets, "lite")),
         FileCheck(
             "usdchecker --arkit",
             _files(check_usd_checker),
-            lambda s: (_meta(), _usdz("full"), *_beside("usdz"), *s.setup_paths("usdz"), shutil.which("usdchecker")),
+            lambda s: (_meta(), _usdz(), *_beside("usdz"), *s.setup_paths("usdz"), shutil.which("usdchecker")),
         ),
-        FileCheck(
-            "OpenUSD skinning", _files(check_usd_skinning), lambda s: (_usdz("full"), _meta(), _reference("full"))
-        ),
-        FileCheck("files beside the figure", beside, lambda s: (_meta(), _glb("full"), *_beside("glb", "usdz"))),
-        FileCheck("smooth head", smooth_head, lambda s: (_meta(), _glb("full"))),
+        FileCheck("OpenUSD skinning", _files(check_usd_skinning), lambda s: (_usdz(), _meta(), _reference("full"))),
+        FileCheck("files beside the figure", beside, lambda s: (_meta(), _glb(), *_beside("glb", "usdz"))),
+        FileCheck("smooth head", smooth_head, lambda s: (_meta(), _glb())),
         FileCheck("setup files", setup_files, lambda s: (_meta(), *s.setup_paths("glb"), *s.setup_paths("usdz"))),
-        FileCheck("Blender import skinning", blender_import, lambda s: (_glb("full"), _reference("full"), s.blender)),
+        FileCheck("Blender import skinning", blender_import, lambda s: (_glb(), _reference("full"), s.blender)),
         "deformation",
         "structures stay apart",
         "broad muscles lie close",
         "limbs out of the trunk",
-        FileCheck("covered muscle parts stay covered", covered),
-        FileCheck("muscles of raised arms", shoulders),
+        FileCheck("covered muscle parts stay covered", covered, reads=MODELS),
+        FileCheck("muscles of raised arms", shoulders, reads=MODELS),
         FileCheck("limits hold", limits_hold),
         "anchors and props",
         "grip on a bar",
@@ -307,48 +299,11 @@ def _table():
         "stance",
         "balance",
         FileCheck("left/right symmetry", symmetry),
+        FileCheck("closed 2-manifold, lite", closed, reads=MODELS),
         "see-through",
         FileCheck("cells and patches seen", seen),
         FileCheck("colours read clean", clean),
-        FileCheck("outlines smooth", outlines),
-        FileCheck("glTF validator, lite", _lite(_files(check_gltf_validator)), lambda s: (_glb("lite"), VALIDATOR)),
-        FileCheck("GLB structure, lite", _lite(_files(check_glb_structure))),
-        FileCheck("budgets, lite", _lite(_files(check_budgets))),
-        FileCheck(
-            "usdchecker --arkit, lite",
-            _lite(_files(check_usd_checker)),
-            lambda s: (
-                *(DIST / p for k, p in FILES["lite"].items() if k.startswith("usdz")),
-                shutil.which("usdchecker"),
-            ),
-        ),
-        FileCheck(
-            "OpenUSD skinning, lite",
-            _lite(_files(check_usd_skinning)),
-            lambda s: (_usdz("lite"), _meta(), _reference("lite")),
-        ),
-        FileCheck(
-            "lite USDZ without the timeline",
-            without_timeline,
-            lambda s: (_meta(), _usdz("lite"), DIST / FILES["lite"]["usdzNoClips"]),
-        ),
-        FileCheck(
-            "Blender import skinning, lite",
-            _lite(blender_import),
-            lambda s: (_glb("lite"), _reference("lite"), s.blender),
-        ),
-        "deformation, lite",
-        FileCheck("limits hold, lite", _lite(limits_hold)),
-        "anchors and props, lite",
-        "grip on a bar, lite",
-        "stance, lite",
-        FileCheck("left/right symmetry, lite", _lite(symmetry)),
-        FileCheck("closed 2-manifold, lite", closed),
-        "see-through, lite",
-        FileCheck("cells and patches seen, lite", _lite(seen)),
-        FileCheck("colours read clean, lite", _lite(clean)),
-        FileCheck("outlines smooth, lite", _lite(outlines)),
-        "lite follows the full",
+        FileCheck("outlines smooth", outlines, reads=MODELS),
         "stretch",
         FileCheck("muscles pull their way", pulling),
         _outside("highlights visible", highlights, *RENDERERS),
@@ -356,12 +311,6 @@ def _table():
         _outside("three.js skinning", partial(three_js, report="web-skin-check.json"), "web-skin"),
         _outside(
             "three.js skinning, meshopt", partial(three_js, report="web-skin-check-meshopt.json"), "web-skin-meshopt"
-        ),
-        _outside("three.js skinning, lite", partial(three_js, report="web-skin-check-lite.json"), "web-skin-lite"),
-        _outside(
-            "three.js skinning, lite meshopt",
-            partial(three_js, report="web-skin-check-lite-meshopt.json"),
-            "web-skin-lite-meshopt",
         ),
         _outside(
             "three.js skinning, face meshopt",
@@ -376,13 +325,23 @@ def _table():
             partial(three_js, report="web-skin-check-complete-meshopt.json"),
             "web-skin-complete-meshopt",
         ),
-        _outside("RealityKit", partial(realitykit, folder="realitykit"), "realitykit"),
-        _outside("RealityKit, lite", partial(realitykit, folder="realitykit-lite"), "realitykit-lite"),
+        _outside("RealityKit", realitykit, "realitykit"),
     )
 
 
 RUN = _table()
-RUNTIME_CHECKS = tuple(c.name for c in RUN if isinstance(c, FileCheck) and c.runtime)
+RUNTIME_CHECKS = tuple(c.name for c in RUN if isinstance(c, FileCheck) and c.reads == RUNTIME)
+
+
+def _bound(source):
+    return [
+        c if isinstance(c, str) else (c.name, partial(c.check, source), partial(c.given, source), c.reads) for c in RUN
+    ]
+
+
+def _again(blender, ran):
+    source = Files(blender=blender, ran=ran)
+    return source, _bound(source)
 
 
 def _filter_terms(only):
@@ -413,6 +372,7 @@ def run(
     release=None,
     log=print,
     blender=True,
+    exported=None,
     rendered=None,
     only=None,
     list_checks=False,
@@ -422,15 +382,11 @@ def run(
     from . import stages
 
     source = Files(release, log, blender, ran=rendered is not None)
-    bound = (
-        c if isinstance(c, str) else (c.name, partial(c.check, source), partial(c.given, source), c.runtime)
-        for c in RUN
-    )
-    checks = check_run.listed(source, list(bound))
-    active = checks if include_runtime else [c for c in checks if not c[3]]
+    checks = sorted(check_run.listed(source, _bound(source)), key=lambda check: check.reads)
+    active = checks if include_runtime else [c for c in checks if c.reads != RUNTIME]
     selected = _filter_checks(active, only)
     if list_checks:
-        built = release is not None or stages.release_stands()
+        built = release is not None or stages.models_stand()
         summary = []
         for name, _, given, _ in selected:
             try:
@@ -442,7 +398,13 @@ def run(
             summary.append({"name": name, "status": status})
         return summary
 
-    results, measured = check_run.run(source, selected, log, rendered)
+    again = None
+    if release is None:
+        if not stages.models_stand():
+            stages.models(log)
+        again = partial(_again, blender, source.ran)
+    waits = {what: wait for what, wait in ((WRITTEN, exported), (RUNTIME, rendered)) if wait}
+    results, measured = check_run.run(source, selected, log, waits, again)
     if not only:
         if include_runtime:
             (BUILD / "verify").mkdir(parents=True, exist_ok=True)
@@ -452,7 +414,7 @@ def run(
             from . import record
 
             examples = record.write(measured)
-            log(f"values of {len(examples)} examples on both models in {record.VALUES.relative_to(BUILD.parent)}")
+            log(f"values of {len(examples)} examples in {record.VALUES.relative_to(BUILD.parent)}")
     if failed := sum(r["ok"] is False for r in results):
         raise SystemExit(f"{failed} check(s) failed")
     return results

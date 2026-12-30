@@ -2,15 +2,12 @@ import json
 
 import numpy as np
 
-from .. import fixtures, native, parallel, pose, rays
-from ..paths import BUILD, CARRIED
-from . import TIE, keep_worst
-from .body import _sampled, each_frame
+from .. import fixtures, parallel, pose, rays
+from ..paths import BUILD
+from . import keep_worst
 from .files import _metadata
 
-SEE_THROUGH = {"full": 0.0016, "lite": 0.004}
-FOLLOW, FOLLOW_SHARE = 0.01, 0.01
-FAR = 200
+SEE_THROUGH = 0.0016
 
 
 def closed_manifold(V, F):
@@ -71,39 +68,38 @@ def see_through_place(m, q):
     return names.get(most, f"cell {most}")
 
 
-def check_see_through(counts, kinds, variant, place=None, values=None):
-    limit, problems, parts = SEE_THROUGH[variant], [], []
+def check_see_through(counts, kinds, place=None, values=None):
+    problems, parts = [], []
     for kind, names in kinds.items():
         share = {name: counts[name][0] / max(counts[name][1], 1) for name in names}
         frames = {}
         for name in names if kind != "range sweep" else ():
             example = name if kind == "pose" else f"clip {name.rsplit(' frame ', 1)[0]}"
-            keep_worst(values, example, variant, "see_through", share[name])
+            keep_worst(values, example, "see_through", share[name])
             if example not in frames or share[name] > share[frames[example]]:
                 frames[example] = name
         worst = max(share, key=share.get)
         total = sum(counts[name][0] for name in names) / max(sum(counts[name][1] for name in names), 1)
         for name in sorted(frames.values(), key=share.get, reverse=True):
-            if share[name] > limit:
+            if share[name] > SEE_THROUGH:
                 at = f", most on {place(name)}" if place else ""
-                problems.append(f"{name}: {share[name]:.3%} of the rays (limit {limit:.2%}){at}")
+                problems.append(f"{name}: {share[name]:.3%} of the rays (limit {SEE_THROUGH:.2%}){at}")
         parts.append(f"{len(names)} {kind}s at most {share[worst]:.3%} ({worst}), {total:.3%} of all rays")
     return not problems, "; ".join(problems + parts) + " (sweeps not limited)"
 
 
-def check_seen(release, variant, motion, lattice, moving):
+def check_seen(release, motion, lattice, moving):
     from .. import patches
 
     meta, shots = _metadata(), json.load(open(BUILD / "verify" / "shots.json"))
-    m = release.model(variant)
+    m = release.full
     sk = m.skeleton
     V, J, W, F = rays.joined(m)
     F.flags.writeable = False
     cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in m.layers.values()]).astype(int)
     seen = rays.seen(V, F)
-    shown = shots["shots"] + shots["lite"]
     shot_tasks = []
-    for shot in shown:
+    for shot in shots["shots"]:
         q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
         shot_tasks.append((q, root, rays.looking(shot["view"])))
 
@@ -115,70 +111,21 @@ def check_seen(release, variant, motion, lattice, moving):
     for mask in parallel.tmap(_shot_seen, shot_tasks):
         seen |= mask
     listed = {p["cell"]: f"{p['covering']} over {'+'.join(p['deep'])}" for p in meta.get("patches", ())
-              if variant in p["variants"]}  # fmt: skip
+              if "full" in p["variants"]}  # fmt: skip
     named = {c.cell + left: f"{c.structure} over {'+'.join(e.deep)}" for e in patches.load() for c in e.covering
-             if variant in c.variants for left in (0, 1)}  # fmt: skip
-    lacking = sorted(set(named) - set(listed)) if variant == "full" or not CARRIED else ()
-    wanted = set(listed) | (set(np.unique(cell).tolist()) if variant == "lite" else set())
+             if "full" in c.variants for left in (0, 1)}  # fmt: skip
+    lacking, wanted = sorted(set(named) - set(listed)), set(listed)
     name = {s["cell"]: s["id"] for s in meta["structures"]} | listed
     shot_seen = set(np.unique(cell[seen]).tolist())
     seen |= moving
     unseen = [name.get(c, f"cell {c}") for c in sorted(wanted - set(np.unique(cell[seen]).tolist()))]
     later = len(wanted - shot_seen) - len(unseen)
-    found = patches.unlisted(m, variant, lattice=lattice)
+    found = patches.unlisted(m, "full", lattice=lattice)
     note = ", ".join(f"{p['covering'][:-2]} over {'+'.join(d[:-2] for d in p['deep'])} {p['faces']}"
                      for p in found if p["covering"].endswith("_r"))  # fmt: skip
-    what = f"{len(wanted) - len(unseen)} of {len(wanted)} {'cells' if variant == 'lite' else 'listed patches'}"
-    detail = (f"{what} seen at rest or in {len(shown)} shots, {later} of them only in poses, clip frames or range "
+    what = f"{len(wanted) - len(unseen)} of {len(wanted)} listed patches"
+    detail = (f"{what} seen at rest or in {len(shot_tasks)} shots, {later} of them only in poses, clip frames or range "
               f"sweeps; unlisted pairs, not drawn (right side): {note or 'none'}")  # fmt: skip
     problems = [f"not drawn: {', '.join(dict.fromkeys(named[c] for c in lacking))}"] if lacking else []
     problems += [f"never seen: {', '.join(unseen)}"] if unseen else []
     return not problems, "; ".join(problems + [detail])
-
-
-def follower(full, lite):
-    from scipy.spatial import cKDTree
-
-    rest, near = cKDTree(full.V).query(lite.V)
-    order, place = native.beside(full.V), np.argsort(native.beside(lite.V))
-
-    def looked(P, Q, asked):
-        nearest = native.nearest(P, order, Q[asked], np.inf, np.argsort(place[asked]), near[asked])
-        return nearest, np.abs(np.linalg.norm(Q[asked] - P[nearest], axis=1) - rest[asked])
-
-    def follows(stack):
-        out = []
-        for P, Q, matrices in zip(full.each(stack), lite.each(stack), stack):
-            most = np.maximum(np.linalg.norm(Q - P[near], axis=1) - rest, rest)
-            far = np.sort(np.argpartition(most, -min(FAR, len(most)))[-FAR:])
-            asked = np.flatnonzero(most > min(FOLLOW, looked(P, Q, far)[1].max()) - 2 * TIE)
-            nearest, change = looked(P, Q, asked)
-            top = np.flatnonzero(change >= change.max() - TIE)
-            alone = cKDTree(full.skinned(nearest[top], matrices)).query(lite.skinned(asked[top], matrices))[0]
-            change[top] = np.abs(alone - rest[asked[top]])
-            k = int(change.argmax())
-            out.append((float((change > FOLLOW).sum() / len(Q)), int(asked[k]), float(change[k])))
-        return out
-
-    return follows
-
-
-def check_follows(full, lite, clips, motion, values=None, follows=None):
-    cell = np.concatenate([layer.cell for layer in lite.layers.values()])
-    name = {i.cell: i.id for i in lite.instances}
-    follows = follows or follower(pose.Surface(full), pose.Surface(lite))
-    frames = _sampled(clips, motion)
-    share, most = (0.0, ""), (0.0, "")
-    found = each_frame(full.skeleton, [q for *_, q in frames], follows)
-    for (_, example, where, _), (off, k, change) in zip(frames, found):
-        keep_worst(values, example, "lite", "follow", off)
-        if off > share[0]:
-            share = (off, where)
-        if change > most[0]:
-            most = (change, f"{name.get(int(cell[k]), 'a patch')} in {where}")
-    ok = share[0] <= FOLLOW_SHARE
-    return ok, (
-        f"{len(frames)} poses and frames; at most {share[0]:.2%} of the vertices move over {FOLLOW * 1000:g} mm "
-        f"towards or away from the full model ({share[1]}; limit {FOLLOW_SHARE:.1%}), "
-        f"the most {most[0] * 1000:.1f} mm ({most[1]})"
-    )

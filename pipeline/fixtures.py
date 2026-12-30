@@ -1,10 +1,9 @@
 import json
 import math
-from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from . import anchors, catalog, metadata, placing, pose, stretch, tables, trace
+from . import anchors, catalog, metadata, parallel, placing, pose, stretch, tables
 from .paths import BUILD, RIG
 
 VERTICES_PER_LAYER = 400
@@ -73,7 +72,7 @@ def painted(cells, patches, cell_of, mode):
 
 def role_color(ramps, role, intensity=1.0):
     light, full = ramps[role]["light"], ramps[role]["full"]
-    return tuple(math.floor(a + (b - a) * intensity + 0.5) for a, b in zip(light, full))
+    return tuple([math.floor(a + (b - a) * intensity + 0.5) for a, b in zip(light, full)])
 
 
 def role_paint(roles, ramps, patches, cell_of, surfaces):
@@ -104,28 +103,36 @@ def shots(release, motion=None, attachments=None):
     instances = m.instances + [i for i in release.lite.instances if i.id not in names]
     surfaces = catalog.surfaces([i.structure for i in instances])
     use = metadata.usage(instances, motion)
-    paths = dict(attachments) if attachments is not None else {}
-    out = {"shots": [], "lite": []}
-    for variant, shown in (("shots", m), ("lite", release.lite)):
-        for shot in spec.get(variant, ()):
-            if shot.get("pose") and shot.get("clip"):
-                raise ValueError(f"shot {shot['name']}: give a pose or a clip, not both")
-            if shot.get("pose") and shot["pose"] not in motion.public:
-                raise ValueError(f"shot {shot['name']}: pose {shot['pose']} is not public")
-            if variant == "lite" and shot.get("mode", "normal") != "normal":
-                raise ValueError(f"shot {shot['name']}: the lighter model has the normal view only")
-            if (shot.get("use") or shot.get("stretched")) and shot.get("mode", "normal") != "normal":
-                raise ValueError(f"shot {shot['name']}: roles are shown in the normal view only")
-            if shot.get("stretched") and not paths:
-                paths.update(stretch.cached_attachments(m))
-            roles = _roles(shot, use, paths, m, clips, motion)
-            out[variant].append({**_shot(shot, shown, instances, m, clips, motion, width, height, surfaces), **roles})
+    if attachments is None and any(shot.get("stretched") for shot in spec["shots"]):
+        attachments = stretch.cached_attachments(m)
+    skin = pose.Surface(m)
+
+    def shown(shot):
+        if shot.get("pose") and shot.get("clip"):
+            raise ValueError(f"shot {shot['name']}: give a pose or a clip, not both")
+        if shot.get("pose") and shot["pose"] not in motion.public:
+            raise ValueError(f"shot {shot['name']}: pose {shot['pose']} is not public")
+        if (shot.get("use") or shot.get("stretched")) and shot.get("mode", "normal") != "normal":
+            raise ValueError(f"shot {shot['name']}: roles are shown in the normal view only")
+        roles = _roles(shot, use, attachments, m, clips, motion)
+        return {**_shot(shot, instances, m, skin, clips, motion, width, height, surfaces), **roles}
+
     return {
         "size": spec["size"],
         "highlightColor": spec["highlight_color"],
         "roleColors": spec["role_colors"],
         "xrayOpacity": spec["xray_opacity"],
-        **out,
+        "shots": parallel.tmap(shown, spec["shots"]),
+        "colourings": [
+            {
+                "name": colouring["name"],
+                "pose": colouring.get("pose"),
+                "clip": None,
+                "mode": "normal",
+                "highlightCells": highlight_cells(instances, colouring["highlight"], "normal", surfaces),
+            }
+            for colouring in spec["colourings"]
+        ],
     }
 
 
@@ -143,15 +150,12 @@ def _roles(shot, use, paths, m, clips, motion):
     return {"roles": roles} if roles else {}
 
 
-def _shot(shot, shown, instances, m, clips, motion, width, height, surfaces=None):
+def _shot(shot, instances, m, skin, clips, motion, width, height, surfaces=None):
     cells = highlight_cells(instances, shot.get("highlight", {}), shot.get("mode", "normal"), surfaces)
     q, root = shot_pose(m, clips, motion, shot)
     matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, root))
-    P = np.concatenate(
-        [pose.skin(la.V.astype(np.float64), la.joints, la.weights, matrices) for la in shown.layers.values()]
-    )
     setup = shot_setup(clips, motion, shot)
-    lo, hi = extent(P, motion.setups.get(setup, {}))
+    lo, hi = extent(skin.posed(matrices), motion.setups.get(setup, {}))
     span = max(hi[1] - lo[1], (hi[0] - lo[0]) * height / width, (hi[2] - lo[2]) * height / width)
     return {
         "name": shot["name"],
@@ -281,12 +285,10 @@ def write(release, motion=None, attachments=None):
 
     def write_ref(variant):
         data = reference(release.written(variant), release.clips)
-        with open(reference_path(variant), "w", encoding="utf-8") as f:
-            json.dump(data, f)
+        reference_path(variant).write_text(json.dumps(data), encoding="utf-8")
 
-    with ThreadPoolExecutor(max_workers=2, initializer=trace.heirs()) as pool:
-        held = ("full", "lite", "face", "complete")
-        refs = [pool.submit(write_ref, variant) for variant in held]
+    with parallel.beside(2) as pool:
+        refs = [pool.submit(write_ref, variant) for variant in ("full", "face", "complete")]
         shot_data = shots(release, motion=motion, attachments=attachments)
         with open(out / "shots.json", "w", encoding="utf-8") as f:
             json.dump(shot_data, f, indent=1)

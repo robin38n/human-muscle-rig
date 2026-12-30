@@ -1,11 +1,11 @@
-import os
+import functools
 import pickle
 
 import numpy as np
 from scipy import ndimage
 
-from . import bp3d, catalog, ear, eyes, generate, kept, meshops, parallel, sheets, voxel
-from .lattice import SKIN, SURFACE_OFFSET, Body, H, grow_inward, part_mesh, savez
+from . import bp3d, catalog, ear, eyes, generate, kept, meshops, older, parallel, sheets, voxel
+from .lattice import SKIN, SURFACE_OFFSET, Body, H, bounds, grow_inward, part_mesh, savez
 from .paths import BODIES, BODY, BUILD, build_of
 
 SMOOTH = 0.8
@@ -19,16 +19,22 @@ MARGIN = 0.03
 
 def _body_grid(structures):
     lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
-    for s in structures:
-        for part in s.parts:
-            V, _ = part_mesh(part)
-            lo, hi = np.minimum(lo, V.min(0)), np.maximum(hi, V.max(0))
+    for part in (part for s in structures for part in s.parts if not part.older):
+        V, _ = part_mesh(part)
+        lo, hi = np.minimum(lo, V.min(0)), np.maximum(hi, V.max(0))
     skin, _ = bp3d.load(*SKIN)
     band = skin[(skin[:, 1] > lo[1] - MARGIN) & (skin[:, 1] < hi[1] + MARGIN)]
     lo = np.array([band[:, 0].min(), lo[1] - MARGIN, band[:, 2].min()])
     hi = np.array([0.0, hi[1] + MARGIN, band[:, 2].max()])
     g = voxel.Grid.around(lo, hi, H)
     return voxel.Grid(g.lo, (-g.lo[0], g.shape[1], g.shape[2]), H)
+
+
+def _within(grid, structures):
+    for part in (part for s in structures for part in s.parts if part.older):
+        y = part_mesh(part)[0][:, 1] / H - grid.lo[1]
+        if y.min() < 0 or y.max() > grid.shape[1]:
+            raise RuntimeError(f"{part.name} reaches beyond the lattice, which is laid around the other meshes")
 
 
 def _inside_skin(grid):
@@ -73,12 +79,21 @@ def build_body(structures, log=print):
     body = Body(grid, np.zeros(grid.shape, np.uint16), np.full(grid.shape, np.inf, np.float32), inside, depth)
 
     claim_bones(body, structures)
-    (rectus,) = (p for s in structures if s.id == "rectus_abdominis" for p in s.parts)
-    body.edge = generate.edges(body, part_mesh(rectus)[0])
-
     soft = [s for s in structures if s.layer != "bones" and s.parts and not s.own_mesh]
     numbers = [body.number(s.id) for s in soft]
-    for s, number, (g, at, d, raw) in zip(soft, numbers, parallel.tmap(lambda s: _candidates(body, s), soft)):
+    of_older = {s.id for s in soft if s.beside or any(part.older for part in s.parts)}
+    found = {}
+
+    def look(some):
+        found.update(zip((s.id for s in some), parallel.tmap(lambda s: _candidates(body, s), some)))
+
+    look([s for s in soft if s.id not in of_older])
+    _within(grid, structures)
+    (rectus,) = (p for s in structures if s.id == "rectus_abdominis" for p in s.parts)
+    body.edge = generate.edges(body, part_mesh(rectus)[0])
+    look([s for s in soft if s.id in of_older])
+    for s, number in zip(soft, numbers):
+        g, at, d, raw = found.pop(s.id)
         sl = g.slices_in(grid)
         if raw is not None:
             body.raw[s.id] = np.zeros(grid.shape, bool)
@@ -106,9 +121,13 @@ def build_body(structures, log=print):
 MADE = ("sheet", "eye", "ear")
 
 
+def _has_own_mesh(s):
+    return s.generate in MADE or (s.own_mesh and s.layer != "bones")
+
+
 def _made(log):
-    stored = BUILD / "made.pkl"
-    kept.apart("made", "geometry._store_made", [stored], log)
+    stored = build_of(BODIES[0]) / "made.pkl"
+    kept.apart("made", "geometry._store_made", [stored], log, BODIES[0])
     return pickle.loads(stored.read_bytes())
 
 
@@ -150,7 +169,6 @@ def claim_made(body, meshes):
         block = tuple(g.slices_in(body.grid))
         free = occ & (body.label[block] == 0) & body.inside[block]
         body.label[block][free] = number
-        body.dist[block][free] = -H
 
 
 def _candidates(body, s):
@@ -195,7 +213,7 @@ def _spread(body, s):
 
 
 def _join(occ, part, reach):
-    lo, hi = _bbox(part)
+    lo, hi = bounds(part)
     pad = int(np.ceil(reach / H))
     block = tuple(slice(max(a - pad, 0), b + pad) for a, b in zip(lo, hi))
     ends = [ndimage.distance_transform_edt(~m[block], return_indices=True) for m in (occ, part)]
@@ -204,14 +222,9 @@ def _join(occ, part, reach):
 
 
 def _window(body, ids, margin):
-    lo, hi = _bbox(body.mask(*ids))
+    lo, hi = bounds(body.mask(*ids))
     pad = int(round(margin / H))
     return np.maximum(lo - pad, 0), np.minimum(hi + pad, body.label.shape)
-
-
-def _bbox(mask):
-    idx = np.nonzero(mask)
-    return np.array([i.min() for i in idx]), np.array([i.max() + 1 for i in idx])
 
 
 def _thicken(occ, depth, need):
@@ -227,7 +240,7 @@ def _surface(body, s, box):
         if not mask.any():
             raise RuntimeError(f"{s.id} owns no voxels")
         offset = np.subtract(solid_grid.lo, grid.lo)
-        lo, hi = (corner + offset for corner in _bbox(mask))
+        lo, hi = (corner + offset for corner in bounds(mask))
     else:
         if box is None:
             raise RuntimeError(f"{s.id} owns no voxels")
@@ -266,18 +279,16 @@ def simplify(s, V, F):
     return blender_ops.decimate(V, F, target)
 
 
-_body = {}
-
-
-def _take(folder, grid, index, solid):
-    _body["it"] = Body(grid, dist=None, inside=None, index=index, solid=solid, **parallel.attach(folder))
+_attached = functools.cache(parallel.attach)
 
 
 def _meshed(item):
-    s, box = item
-    if s.layer == "bones":
+    s, *voxels = item
+    if not voxels:
         return [(p.key or s.id, *bone_mesh(s, p)) for p in s.parts]
-    return [(s.id, *simplify(s, *_surface(_body["it"], s, box)))]
+    folder, grid, index, solid, box = voxels
+    body = Body(grid, dist=None, inside=None, index=index, solid=solid, **_attached(folder))
+    return [(s.id, *simplify(s, *_surface(body, s, box)))]
 
 
 def bone_mesh(s, part):
@@ -290,42 +301,51 @@ def bone_mesh(s, part):
 def run(log=print):
     from . import rig
 
-    rig.frame(log, BODIES[0])
-    for body in dict.fromkeys((BODIES[0], BODY)):
-        folder, names, maker = build_of(body), ["meshes.npz", "body.npz"], "geometry._build"
-        if body != BODIES[0]:
-            names, maker = [*names, "bones.npz", "shape.npz"], "shape._build"
-        kept.apart("geometry", maker, [folder / name for name in names], log, body)
+    with parallel.threads(2) as pool:
+        beside = [pool.submit(work, log) for work in (older.made, _made)]
+        rig.frame(log, BODIES[0])
+        for body in dict.fromkeys((BODIES[0], BODY)):
+            folder, names, maker = build_of(body), ["meshes.npz", "body.npz"], "geometry._build"
+            if body != BODIES[0]:
+                names, maker = [*names, "bones.npz", "shape.npz"], "shape._build"
+            kept.apart("geometry", maker, [folder / name for name in names], log, body, tight=True)
+        for work in beside:
+            work.result()
 
 
 def _build(log=print):
-    structures = catalog.load()
-    with parallel.threads(1) as pool:
-        made = pool.submit(_made, log)
-        body = build_body(structures, log)
-        made = made.result()
-    claim_made(body, made)
-    boxes = ndimage.find_objects(body.label, max_label=len(body.index))
-    todo = [(s, boxes[body.index[s.id] - 1]) for s in structures
-            if s.id in body.index and s.id not in made and "full" in s.variants]  # fmt: skip
-    out = {}
-    os.environ["MallocLargeCache"] = "0"
-    with parallel.shared(label=body.label, depth=body.depth) as folder:
-        meshed = parallel.imap(_meshed, todo, _take, (folder, body.grid, body.index, body.solid))
-        for s in structures:
-            if "full" not in s.variants:
-                continue
-            if s.id not in body.index:
-                log(f"{s.id:32s} SKIPPED (no voxels)")
-                continue
-            out[s.id] = [(s.id, *made[s.id])] if s.id in made else next(meshed)
-            tris = sum(len(F) for _, _, F in out[s.id])
-            log(f"{s.id:32s} {len(out[s.id]):2d} part(s) {tris:6d} tris")
     from . import parting, rig
 
-    skeleton = rig.frame(log)
-    ends = (skeleton.positions[skeleton.index(name)] for name in ("upper_arm_r", "forearm_r"))
-    save(body, parting.part(body, out, *ends, log))
+    structures = catalog.load()
+    shown = [s for s in structures if "full" in s.variants]
+    with parallel.Pool() as pool, parallel.threads(2 * pool.workers) as waiting:
+
+        def meshed(items):
+            return {item[0].id: waiting.submit(pool.call, _meshed, item) for item in items}
+
+        meshes = meshed((s,) for s in shown if s.layer == "bones")
+        body = build_body(structures, log)
+        boxes = dict(zip(body.index, ndimage.find_objects(body.label, max_label=len(body.index))))
+        soft = [s for s in shown if s.layer != "bones" and s.id in body.index and not _has_own_mesh(s)]
+        with parallel.shared(label=body.label, depth=body.depth) as folder:
+            own = {s.id: ({s.id: body.index[s.id]}, {k: v for k, v in body.solid.items() if k == s.id}) for s in soft}
+            meshes |= meshed((s, folder, body.grid, *own[s.id], boxes[s.id]) for s in soft)
+            body.dist, body.depth, body.raw = None, None, {}
+            made = _made(log)
+            claim_made(body, made)
+            skeleton = rig.frame(log)
+            ends = (skeleton.positions[skeleton.index(name)] for name in ("upper_arm_r", "forearm_r"))
+            parted = parting.Parted(body, *ends)
+            meshes = {sid: parts.result() for sid, parts in meshes.items()}
+    meshes |= {sid: [(sid, *mesh)] for sid, mesh in made.items()}
+    out = {}
+    for s in shown:
+        if s.id not in body.index:
+            log(f"{s.id:32s} SKIPPED (no voxels)")
+            continue
+        out[s.id] = meshes[s.id]
+        log(f"{s.id:32s} {len(out[s.id]):2d} part(s) {sum(len(F) for _, _, F in out[s.id]):6d} tris")
+    save(body, parted.moved(out, log))
 
 
 def save(body, meshes):
@@ -338,7 +358,7 @@ def save(body, meshes):
     savez(BUILD / "meshes.npz", arrays)
     solids = {}
     for sid, (grid, mask) in body.solid.items():
-        lo, hi = _bbox(mask)
+        lo, hi = bounds(mask)
         solids[f"solid|{sid}|lo"] = np.add(grid.lo, lo)
         solids[f"solid|{sid}|mask"] = mask[tuple(slice(a, b) for a, b in zip(lo, hi))]
     whole = {

@@ -7,6 +7,7 @@ import pytest
 from pipeline import (
     anchors,
     build,
+    check_run,
     export_glb,
     fixtures,
     kept,
@@ -22,7 +23,7 @@ from pipeline import (
     verify,
 )
 from pipeline.anchors import Anchor
-from pipeline.checks import body, files, holds, lengths, surface
+from pipeline.checks import body, files, holds, lengths
 from pipeline.props import Prop
 from tests.shapes import INFO, box, chain_skeleton, tiny_model
 
@@ -38,7 +39,8 @@ def test_highlight_fraction_counts_red_also_under_the_xray_veil():
 def test_usdchecker_that_prints_nothing_fails_its_check(monkeypatch):
     monkeypatch.setattr(files.shutil, "which", lambda _: "usdchecker")
     monkeypatch.setattr(files.subprocess, "run", lambda *_, **__: SimpleNamespace(returncode=1, stdout="", stderr=""))
-    ok, detail = files.check_usd_checker("lite")
+    monkeypatch.setattr(files, "with_full", lambda kind: [])
+    ok, detail = files.check_usd_checker()
     assert ok is False and detail.startswith("no output") and "failed: " in detail
 
 
@@ -339,20 +341,17 @@ def test_a_body_that_cannot_be_filled_is_refused_not_taken_for_a_hollow_one():
 def test_the_values_that_name_a_frame_are_those_of_the_frame_posed_vertex_by_vertex_to_the_last_bit():
     from scipy.spatial import cKDTree
 
-    full, light = armed_trunk(), armed_trunk()
-    share = np.random.default_rng(0).uniform(0, 0.2, (len(full.layers["muscles"].V), 2))
-    for m, part in ((full, 1.0), (light, 0.8)):
-        layer = m.layers["muscles"]
-        layer.joints[:, 1:3] = 0, 1
-        layer.weights[:, 1:3], layer.weights[:, 0] = part * share, 1 - part * share.sum(axis=1)
-    sk, V, L = full.skeleton, pose.Surface(full), pose.Surface(light)
-    limbs, faces, follows = verify.Limbs(full), body.Faces(full), surface.follower(V, L)
-    rest, F = cKDTree(V.V).query(L.V)[0], V.faces
+    m = armed_trunk()
+    layer = m.layers["muscles"]
+    share = np.random.default_rng(0).uniform(0, 0.2, (len(layer.V), 2))
+    layer.joints[:, 1:3] = 0, 1
+    layer.weights[:, 1:3], layer.weights[:, 0] = share, 1 - share.sum(axis=1)
+    sk, V = m.skeleton, pose.Surface(m)
+    limbs, faces, F = verify.Limbs(m), body.Faces(m), V.faces
     turns = np.random.default_rng(1).uniform(-40, 10, 20)
     q = [[pose.quat((0, 1, 0), 3 * a), pose.quat((1, 0, 0), a / 5), pose.quat((0, 0, 1), a)] for a in turns]
     stack = pose.skin_matrices(sk, pose.world_matrices(sk, np.array(q)))
-    found = zip(stack, limbs(stack), faces(stack), follows(stack), strict=True)
-    for matrices, depths, (_, _, volume), (_, k, change) in found:
+    for matrices, depths, (_, _, volume) in zip(stack, limbs(stack), faces(stack), strict=True):
         M = np.einsum("nk,nkij->nij", V.weights, matrices[V.joints])
         P = np.einsum("nij,nj->ni", M[:, :3, :3], V.V) + M[:, :3, 3]
         distance, nearest = cKDTree(P[limbs.trunk]).query(P[limbs.points], distance_upper_bound=limbs.reach)
@@ -362,12 +361,10 @@ def test_the_values_that_name_a_frame_are_those_of_the_frame_posed_vertex_by_ver
         off = np.linalg.norm(back - V.V[limbs.trunk[nearest[near]]], axis=1)
         depth[near] = np.where(np.abs(off / distance[near] - 1) < body.TURNED, limbs._read(back), 0)
         assert body.deepest(limbs, depths) == body.deepest(limbs, depth)
-        P, Q = (pose.skin(s.V, s.joints, s.weights, matrices) for s in (V, L))
+        P = pose.skin(V.V, V.joints, V.weights, matrices)
         cell = (V.cell[F[:, 0]] == 130).astype(int)
         share = body._volumes(P, F, cell) / body._volumes(V.V, F, cell)
         assert volume == {128: share[0], 130: share[1]}
-        moved = np.abs(cKDTree(P).query(Q)[0] - rest)
-        assert (k, change) == (moved.argmax(), moved.max())
 
 
 def test_some_of_the_faces_are_judged_as_among_all():
@@ -396,7 +393,7 @@ def test_limits_hold_keeps_an_upper_arm_out_of_the_trunk_at_the_ends_of_its_own_
     path.write_text("poses:\n  rest: {public: true}\n")
     motion = pose.Motion(m.skeleton, path)
     assert verify.check_limits(m, motion, together=together)[0]
-    ok, detail = verify.check_limits(m, motion, trunk=True, together=together)
+    ok, detail = verify.check_limits(m, motion, limbs=verify.Limbs(m), together=together)
     assert not ok and detail.startswith("upper arm ") and "mm in the trunk at arm.abduction -40 (limit 36);" in detail
 
 
@@ -672,10 +669,10 @@ def test_verify_only_list_and_per_check_cache(monkeypatch, tmp_path):
 
 def test_a_listing_of_the_checks_reads_what_the_build_left_and_never_builds(monkeypatch, tmp_path):
     monkeypatch.setattr(verify, "BUILD", tmp_path / "build")
-    monkeypatch.setattr(stages, "release_stands", lambda: False)
+    monkeypatch.setattr(stages, "models_stand", lambda: False)
     monkeypatch.setattr(build, "models", lambda *_: pytest.fail("the listing built the models"))
     listed = verify.run(log=lambda *_: None, only="limits hold", list_checks=True)
-    assert listed == [{"name": name, "status": "stale"} for name in ("limits hold", "limits hold, lite")]
+    assert listed == [{"name": "limits hold", "status": "stale"}]
 
 
 def test_what_a_tool_outside_python_left_counts_only_while_it_passed_on_these_files(monkeypatch, tmp_path):
@@ -684,7 +681,7 @@ def test_what_a_tool_outside_python_left_counts_only_while_it_passed_on_these_fi
     monkeypatch.setattr(verify, "BUILD", tmp_path)
     monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
     (tmp_path / "verify").mkdir()
-    for file in ("", "-meshopt", "-lite", "-lite-meshopt", "-face-meshopt", "-complete", "-complete-meshopt"):
+    for file in ("", "-meshopt", "-face-meshopt", "-complete", "-complete-meshopt"):
         (tmp_path / "verify" / f"web-skin-check{file}.json").write_text('{"ok": true, "maxDeviation": 0.0}')
     stale = []
     monkeypatch.setattr(runtime, "stale", lambda: stale)
@@ -704,7 +701,7 @@ def test_the_checks_of_what_the_tools_outside_python_wrote_name_those_tools(monk
     monkeypatch.setattr(runtime.platform, "system", lambda: "Darwin")
     monkeypatch.delenv("PIPELINE_REALITYKIT", raising=False)
     asked = SimpleNamespace(lacking=tuple)
-    checks = [c for c in verify.RUN if isinstance(c, verify.FileCheck) and c.runtime]
+    checks = [c for c in verify.RUN if isinstance(c, verify.FileCheck) and c.reads == check_run.RUNTIME]
     named = {tool for check in checks for tool in check.given(asked)[0]}
     assert named == {name for name, *_ in [*runtime._web(), *runtime._realitykit()]}
 

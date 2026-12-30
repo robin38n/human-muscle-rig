@@ -5,7 +5,7 @@ import pickle
 import numpy as np
 import pytest
 
-from pipeline import catalog, meshops, model, patches, voxel
+from pipeline import catalog, meshops, model, native, patches, voxel
 from pipeline.checks import regions
 from pipeline.paths import BUILD
 from tests.shapes import chain_skeleton
@@ -207,6 +207,19 @@ def test_the_full_model_counts_only_faces_on_the_outside_of_the_solid(exact):
         area = 0.5 * np.linalg.norm(np.cross(V[:, 1] - V[:, 0], V[:, 2] - V[:, 0]), axis=1).sum()
         assert 0.9 * 32 * 25e-6 < area <= 32 * 25e-6 + 1e-9
         assert np.allclose(V[..., 2], 0.02)
+
+
+@pytest.mark.skipif(patches._beside() is None, reason="needs a C compiler")
+def test_what_lies_beside_the_free_space_is_found_in_c_as_by_numpy(monkeypatch):
+    rng = np.random.default_rng(0)
+    free = rng.random((14, 20, 9)) < 0.01
+    lattice = patches.Lattice(voxel.Grid((-12, -8, -4), free.shape, 0.002), free, free, [])
+    points = rng.uniform((-0.03, -0.02, -0.012), (0.03, 0.03, 0.014), (12_000, 3))
+    points[:40] = np.round(points[:40] / 0.002) * 0.002
+    fast, none = patches._near(lattice, free, points), patches._near(lattice, free, points[:0])
+    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    assert np.array_equal(fast, patches._near(lattice, free, points)) and 0.05 < fast.mean() < 0.95
+    assert len(none) == len(patches._near(lattice, free, points[:0])) == 0
 
 
 def test_the_free_space_of_a_saved_lattice_is_kept_as_it_was_found(monkeypatch, tmp_path):
@@ -468,7 +481,7 @@ def test_a_patch_that_is_covered_or_not_drawn_fails_the_check(tmp_path, monkeypa
     m, lattice = scene("muscles")
     found = [p for p in patches.apply(m, "full", entries, lattice) if p["faces"]]
     (tmp_path / "verify").mkdir()
-    (tmp_path / "verify" / "shots.json").write_text('{"shots": [], "lite": []}')
+    (tmp_path / "verify" / "shots.json").write_text('{"shots": []}')
     monkeypatch.setattr(surface, "BUILD", tmp_path)
     monkeypatch.setattr(patches, "load", lambda: entries)
     monkeypatch.setattr(patches, "unlisted", lambda *_, **__: [])
@@ -476,7 +489,7 @@ def test_a_patch_that_is_covered_or_not_drawn_fails_the_check(tmp_path, monkeypa
     def check(m, listed):
         monkeypatch.setattr(surface, "_metadata", lambda: {"patches": listed, "structures": []})
         faces = sum(len(layer.F) for layer in m.layers.values())
-        return surface.check_seen(SimpleNamespace(model=lambda _: m), "full", None, lattice, np.zeros(faces, bool))
+        return surface.check_seen(SimpleNamespace(full=m), None, lattice, np.zeros(faces, bool))
 
     ok, detail = check(m, found)
     assert ok and detail.startswith("2 of 2 listed patches seen"), detail
@@ -503,8 +516,8 @@ def test_outlines_along_the_edges_of_the_triangles_fail_the_check_and_cut_ones_p
         sloped(lattice)
         m.layers["muscles"].V[:] *= size
         lattice.grid = voxel.Grid(lattice.grid.lo, lattice.grid.shape, H * size)
-        patches.apply(m, "lite", entries, lattice)
-        return colour.check_outlines(m, "lite", lattice)
+        patches.apply(m, "full", entries, lattice)
+        return colour.check_outlines(m, lattice)
 
     ok, detail = check()
     assert ok, detail
@@ -536,15 +549,14 @@ def test_outlines_split_into_paths_where_three_cells_meet():
 
 
 @built
-@pytest.mark.parametrize("variant,stored", [("full", "model.pkl"), ("lite", "lite.pkl")])
-def test_the_outlines_along_the_edges_are_stepped(variant, stored):
+def test_the_outlines_along_the_edges_are_stepped():
     from pipeline import verify
 
     lattice = patches.Lattice.load()
-    edges = pickle.loads((BUILD / stored).read_bytes())
+    edges = pickle.loads((BUILD / "model.pkl").read_bytes())
     cut, patches._along = patches._along, lambda layer, cell, *_, **__: (layer, cell, None)
     try:
-        patches.apply(edges, variant, lattice=lattice)
+        patches.apply(edges, "full", lattice=lattice)
     finally:
         patches._along = cut
-    assert not verify.check_outlines(edges, variant, lattice)[0]
+    assert not verify.check_outlines(edges, lattice)[0]

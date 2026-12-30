@@ -16,7 +16,7 @@ Until 2026-12-28 these files held all of that as well: [as they were](https://gi
 
 ## The project
 
-- [14. The goal is a body to pose, not a catalogue of movements](14-goal.md)
+- [65. The goal is a body to pose, and only the full model is judged](65-only-the-full-model-is-judged.md)
 - [1. Only permissively licensed sources](01-permissive-sources.md)
 - [2. Trunk muscles that release 4.0 lacks come from release 3.0](02-trunk-muscles-from-release-3.md)
 - [61. Decisions are records that stay as they are](61-decisions-stay-as-they-are.md)
@@ -100,6 +100,7 @@ Until 2026-12-28 these files held all of that as well: [as they were](https://gi
 
 ## Superseded
 
+- [14. The goal is a body to pose, not a catalogue of movements](14-goal.md)
 - [11. Which muscles work is given, what stretches is computed](11-roles-and-stretch.md)
 - [13.5. Deep muscles show as patches on what covers them](13.5-deep-muscles-as-patches.md)
 - [63. How hard muscles work is worked out from the pose](63-muscle-work-is-worked-out.md)

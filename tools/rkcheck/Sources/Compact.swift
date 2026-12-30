@@ -52,11 +52,8 @@ extension Checker {
                       let resource = FigureScene.timeline(of: carrier) else {
                     compared.failures.append("\(info.usdFile): no joint animation"); continue
                 }
-                for step in 0...(2 * (info.frames - 1)) {
-                    let clock = Double(step) / Double(2 * info.fps)
-                    try scene.play(resource, time: clock)
-                    let want = rig.jointTransforms
-                    try scene.pose(clip: nil, time: 0)
+                let clocks = (0...(2 * (info.frames - 1))).map { Double($0) / Double(2 * info.fps) }
+                for (clock, want) in zip(clocks, try scene.played(resource, at: clocks)) {
                     rig.jointTransforms = jointTransforms(of: clip, at: clock, joints: joints, rest: restTransforms)
                     compared.add(rig.jointTransforms, want, "\(info.name)@\(clock)")
                 }

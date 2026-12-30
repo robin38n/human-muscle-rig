@@ -10,7 +10,6 @@ from . import (
     bp3d,
     catalog,
     export_glb,
-    export_usd,
     limits,
     masses,
     model,
@@ -195,7 +194,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
         if inst.id in attachments:
             entry["attachments"] = attachments[inst.id]
         structures.append(entry)
-    paths = export_usd.joint_paths(sk)
+    paths = sk.paths()
     ranges = limits.load(sk)
     eased = {
         helper: {"of": sk.names[joint], "share": round(step / (len(between) + 1), 6)}
@@ -267,8 +266,8 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
                 "fps": pose.FPS,
                 "frames": len(clip["times"]),
                 "loop": bool(clip["loop"]),
-                "usdStart": round(start / export_usd.FPS, 6),
-                "usdEnd": round((start + len(clip["times"]) - 1) / export_usd.FPS, 6),
+                "usdStart": round(start / pose.FPS, 6),
+                "usdEnd": round((start + len(clip["times"]) - 1) / pose.FPS, 6),
                 "usdFile": clip_files(info["name"], clip["name"])["usdz"],
                 "dataFile": clip_files(info["name"], clip["name"])["data"],
                 **({"setup": clip["setup"]} if clip.get("setup") else {}),

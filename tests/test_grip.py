@@ -69,7 +69,7 @@ def test_a_hand_sliding_along_the_bar_fails_naming_the_clip_frame_and_hand():
 
 def test_the_grip_check_is_one_of_the_checks_of_a_run():
     listed = verify.run(list_checks=True, only="grip on a bar", log=lambda *_: None)
-    assert [c["name"] for c in listed] == ["grip on a bar", "grip on a bar, lite"]
+    assert [c["name"] for c in listed] == ["grip on a bar"]
     assert "grip on a bar" in bake.CHECKED
 
 
@@ -77,13 +77,9 @@ def test_a_hang_with_the_bar_along_the_fingers_fails(models, tmp_path):
     _, results = judged(DATA / "bar_along_fingers.yaml", tmp_path)
     grip = results["grip on a bar"]
     assert grip["detail"].startswith("pose hang_along_fingers: palm_") and "degrees off" in grip["detail"], grip
-    held = ("anchors and props", "anchors and props, lite")
-    for name in held:
-        detail = results[name]["detail"]
-        assert detail.startswith("pose hang_along_fingers: bar into thumb_02") and "where it holds by 22." in detail, (
-            detail
-        )
-    assert set(failed(results)) == {"grip on a bar", *held}, results
+    detail = results["anchors and props"]["detail"]
+    assert detail.startswith("pose hang_along_fingers: bar into thumb_02") and "where it holds by 22." in detail, detail
+    assert set(failed(results)) == {"grip on a bar", "anchors and props"}, results
 
 
 def test_the_grip_is_measured_for_each_example_apart():

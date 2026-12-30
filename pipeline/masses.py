@@ -61,8 +61,8 @@ class Mass:
         ]
 
     def centre(self, world):
-        W = world[self.joint]
-        return self.mass @ (np.einsum("nij,nj->ni", W[:, :3, :3], self.offset) + W[:, :3, 3])
+        W = world[..., self.joint, :, :]
+        return self.mass @ (np.einsum("...nij,nj->...ni", W[..., :3, :3], self.offset) + W[..., :3, 3])
 
     def spread(self, world):
         W = world[self.joint]

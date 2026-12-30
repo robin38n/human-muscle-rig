@@ -6,7 +6,6 @@ import numpy as np
 from pxr import Usd, UsdGeom, UsdShade, UsdSkel
 
 from pipeline import export_glb, export_usd, model, props, verify
-from pipeline.checks import files as release_files
 from tests.shapes import INFO, tiny_clip, tiny_model
 
 
@@ -176,12 +175,75 @@ def test_setup_usdz_has_a_mesh_for_each_prop_and_is_reproducible(tmp_path):
         assert all(e.compress_type == zipfile.ZIP_STORED for e in archive.infolist())
 
 
+TIMELINE_PRIM = "/Figure/Rig/Skel/Clips"
+BINDS_TIMELINE = ("/Figure/Rig/Skel", "skel:animationSource")
+
+
+def _equal(a, b):
+    if hasattr(a, "resolvedPath"):
+        return hasattr(b, "resolvedPath") and a.path == b.path
+    try:
+        return bool(np.array_equal(np.asarray(a), np.asarray(b)))
+    except (TypeError, ValueError):
+        return a == b
+
+
+def usd_differences(with_timeline, without):
+    a, b = Usd.Stage.Open(str(with_timeline)), Usd.Stage.Open(str(without))
+    found, kept = {str(p.GetPath()): p for p in a.TraverseAll()}, {str(p.GetPath()): p for p in b.TraverseAll()}
+    problems, attributes = [], 0
+    if [p for p in a.TraverseAll() if p.IsA(UsdSkel.Animation)] != [found.get(TIMELINE_PRIM)]:
+        problems.append(f"the file with the timeline has no animation prim {TIMELINE_PRIM}, or more than one")
+    if any(p.IsA(UsdSkel.Animation) for p in b.TraverseAll()):
+        problems.append("the file without the timeline holds an animation")
+    only_first, only_second = sorted(set(found) - set(kept)), sorted(set(kept) - set(found))
+    if only_first != [TIMELINE_PRIM] or only_second:
+        problems.append(f"prims differ: only in the first {only_first}, only in the second {only_second}")
+    for path in sorted(set(found) & set(kept)):
+        x, y = found[path], kept[path]
+        if x.GetTypeName() != y.GetTypeName() or Usd.ModelAPI(x).GetKind() != Usd.ModelAPI(y).GetKind():
+            problems.append(f"{path}: type or kind")
+        if path != BINDS_TIMELINE[0] and x.GetAppliedSchemas() != y.GetAppliedSchemas():
+            problems.append(f"{path}: applied schemas")
+        names = [x.GetAuthoredAttributes(), y.GetAuthoredAttributes()]
+        if [t.GetName() for t in names[0]] != [t.GetName() for t in names[1]]:
+            problems.append(f"{path}: attributes")
+            continue
+        for u, v in zip(*names):
+            attributes += 1
+            if not _equal(u.Get(), v.Get()) or u.GetNumTimeSamples() != v.GetNumTimeSamples():
+                problems.append(f"{path}.{u.GetName()}: value")
+        targets = [{r.GetName(): r.GetTargets() for r in p.GetAuthoredRelationships()} for p in (x, y)]
+        if path == BINDS_TIMELINE[0]:
+            targets[0].pop(BINDS_TIMELINE[1], None)
+        if targets[0] != targets[1]:
+            problems.append(f"{path}: relationships")
+    for what, get in (
+        ("custom layer data", lambda s: s.GetRootLayer().customLayerData),
+        ("comment", lambda s: s.GetRootLayer().comment),
+        ("up axis", UsdGeom.GetStageUpAxis),
+        ("metres per unit", UsdGeom.GetStageMetersPerUnit),
+        ("time codes per second", lambda s: s.GetTimeCodesPerSecond()),
+        ("frames per second", lambda s: s.GetFramesPerSecond()),
+        ("start time", lambda s: s.GetStartTimeCode()),
+        ("default prim", lambda s: s.GetDefaultPrim().GetPath()),
+    ):
+        if get(a) != get(b):
+            problems.append(f"the layers' {what}")
+    with zipfile.ZipFile(with_timeline) as first, zipfile.ZipFile(without) as second:
+        others = [n for n in first.namelist() if not n.endswith((".usdc", ".usda", ".usd"))]
+        if others != [n for n in second.namelist() if not n.endswith((".usdc", ".usda", ".usd"))]:
+            problems.append("the package holds other files")
+        problems += [f"{n}: bytes" for n in others if n in second.namelist() and first.read(n) != second.read(n)]
+    return problems, len(found) - 1, attributes
+
+
 def test_a_usdz_without_animation_is_the_one_with_it_less_its_timeline(tmp_path):
     m = tiny_model()
     with_timeline, without = tmp_path / "with.usdz", tmp_path / "without.usdz"
     export_usd.write(str(with_timeline), m, [tiny_clip(m)], INFO)
     export_usd.write(str(without), m, [], INFO, animated=False)
-    problems, prims, attributes = release_files.usd_differences(with_timeline, without)
+    problems, prims, attributes = usd_differences(with_timeline, without)
     assert problems == [] and prims >= 8 and attributes >= 25
     stage = Usd.Stage.Open(str(without))
     assert not [p for p in stage.TraverseAll() if p.IsA(UsdSkel.Animation)]
@@ -217,11 +279,11 @@ def test_the_comparison_of_the_two_usdz_files_finds_what_differs_besides_the_tim
     ):
         kwargs = {"info": INFO, **kwargs}
         export_usd.write(str(tmp_path / name), changed, [], animated=False, **kwargs)
-        problems, _, _ = release_files.usd_differences(tmp_path / "with.usdz", tmp_path / name)
+        problems, _, _ = usd_differences(tmp_path / "with.usdz", tmp_path / name)
         assert problems, name
     monkeypatch.setattr(export_glb, "BOTH_SIDES", {"muscles"})
     export_usd.write(str(tmp_path / "sided.usdz"), m, [], INFO, animated=False)
-    assert release_files.usd_differences(tmp_path / "with.usdz", tmp_path / "sided.usdz")[0]
+    assert usd_differences(tmp_path / "with.usdz", tmp_path / "sided.usdz")[0]
     export_usd.write(str(tmp_path / "animated.usdz"), m, [tiny_clip(m)], INFO)
-    problems, _, _ = release_files.usd_differences(tmp_path / "with.usdz", tmp_path / "animated.usdz")
+    problems, _, _ = usd_differences(tmp_path / "with.usdz", tmp_path / "animated.usdz")
     assert any("animation" in p for p in problems)

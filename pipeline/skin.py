@@ -3,10 +3,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from scipy import ndimage, sparse
-from scipy.sparse.linalg import cg
 from scipy.spatial import cKDTree
 
-from . import kept, lattice, meshops, parallel, rig
+from . import conjugate, kept, lattice, meshops, parallel, rig
 from .paths import BODY, BUILD, build_of
 
 FACTOR = 3
@@ -86,7 +85,7 @@ def _assemble(domain, index, dirichlet, limb=None, one_piece=None):
             rows.append(i[link])
             cols.append(j[link])
             fixed = joined & (j < 0)
-            np.add.at(rhs, i[fixed], dirichlet[far][both][fixed])
+            rhs[i[fixed]] += dirichlet[far][both][fixed]
     return np.concatenate(rows), np.concatenate(cols), diag, rhs
 
 
@@ -95,11 +94,11 @@ def _system(rows, cols, diagonal):
     own = np.arange(n)
     entries = np.concatenate([-np.ones(len(rows)), diagonal])
     matrix = sparse.csr_matrix((entries, (np.concatenate([rows, own]), np.concatenate([cols, own]))), shape=(n, n))
-    return matrix, sparse.diags(1.0 / np.maximum(diagonal, 1))
+    return conjugate.System(matrix, 1.0 / np.maximum(diagonal, 1))
 
 
 def _solve(system, b, name):
-    x, info = cg(system[0], b, M=system[1], rtol=1e-5, maxiter=5000)
+    x, info = system.solve(b, rtol=1e-5, maxiter=5000)
     if info != 0:
         raise RuntimeError(f"weight solve for {name} did not converge ({info})")
     return x
@@ -201,7 +200,7 @@ class Field:
 def body_field(log=print, body=BODY):
     rig.frame(log, body)
     stored = build_of(body) / "field.npz"
-    kept.apart("field", "skin._store", [stored], log, body)
+    kept.apart("field", "skin._store", [stored], log, body, tight=True)
     return Field.load(stored)
 
 
@@ -210,8 +209,8 @@ def _store():
     solve_field(skeleton, rig.bone_weights(skeleton, lattice.load_meshes())).save(BUILD / "field.npz")
 
 
-def structure_limb(skeleton):
-    return _coarse(skeleton, rig.bone_weights(skeleton, lattice.load_meshes()), lattice.load())[-1]
+def structure_limb(skeleton, body):
+    return _coarse(skeleton, rig.bone_weights(skeleton, lattice.load_meshes()), body)[-1]
 
 
 def _coarse(skeleton, bone_weights, body):
@@ -229,7 +228,7 @@ def _coarse(skeleton, bone_weights, body):
     free = domain & ~is_bone
     index = np.full(domain.shape, -1, np.int64)
     index[free] = np.arange(free.sum())
-    owner = labels[:, f // 2, :, f // 2, :, f // 2]
+    owner = labels[:, f // 2, :, f // 2, :, f // 2].copy()
     limbs = _cell_limbs(skeleton, joints, domain, free, index, dirichlet, owner, len(body.index))
     return pads, domain, is_bone, owner, joints, dirichlet, *limbs
 
@@ -264,6 +263,7 @@ def solve_field(skeleton, bone_weights, log=print):
     solved = iter(parallel.tmap(lambda task: _solve(task[0], rhs[:, task[1]], skeleton.names[task[2]]), tasks))
     given = np.flatnonzero(free | dirichlet.any(axis=-1))
     unknown, fixed = free.reshape(-1)[given], dirichlet.reshape(-1, len(joints))[given]
+    del dirichlet
     own = np.zeros((len(given), len(skeleton.names)), np.float32)
     for k, j in enumerate(joints):
         twin = int(skeleton.mirror[j])

@@ -1,9 +1,10 @@
+import itertools
 import json
 
 import numpy as np
 from PIL import Image
 
-from .. import catalog, contact, fixtures, metadata, placing, pose, rays, stretch
+from .. import catalog, contact, fixtures, metadata, native, placing, pose, rays, stretch
 from ..paths import BUILD
 from .files import _metadata
 from .lengths import stretch_ratios
@@ -26,14 +27,13 @@ def highlight_fraction(pixels):
 def check_highlights():
     spec = json.load(open(BUILD / "verify" / "shots.json"))
     seen, missing = 0, []
-    for sources, shots in ((contact.SOURCES, spec["shots"]), (contact.LITE_SOURCES, spec["lite"])):
-        for (title, folder), shot in ((source, shot) for source in sources for shot in shots):
-            path = folder / f"{shot['name']}.png"
-            if not shot["highlightCells"] or not path.exists():
-                continue
-            seen += 1
-            if highlight_fraction(np.asarray(Image.open(path).convert("RGB"))) < HIGHLIGHT_MIN:
-                missing.append(f"{shot['name']} in {title}")
+    for (title, folder), shot in itertools.product(contact.SOURCES, spec["shots"]):
+        path = folder / f"{shot['name']}.png"
+        if not shot["highlightCells"] or not path.exists():
+            continue
+        seen += 1
+        if highlight_fraction(np.asarray(Image.open(path).convert("RGB"))) < HIGHLIGHT_MIN:
+            missing.append(f"{shot['name']} in {title}")
     if not seen:
         return None, "no renders found"
     return not missing, f"missing in {', '.join(missing)}" if missing else f"shown in all {seen} highlighted renders"
@@ -83,7 +83,7 @@ def role_view(m, q, root, role_of_cell, shot, size, setup=(), joined=None):
         prop_V, prop_F = prop.mesh()
         P, F = np.concatenate([P, prop_V]), np.concatenate([F, prop_F + len(P)])
         cell = np.concatenate([cell, np.full(len(prop_F), -1)])
-    face, behind = rays.first_hits(P, F, rays.looking(shot["view"]), shot["frame"]["height"] / size[1])
+    ((face, behind),) = native.looks(P, F, [rays.looking(shot["view"])], shot["frame"]["height"] / size[1])
     seen, count = np.unique(cell[face[~behind]], return_counts=True)
     out = {}
     for c, n in zip(seen.tolist(), count.tolist()):
@@ -100,39 +100,34 @@ def check_roles(release, motion, patches):
     index = {role: {"light": (k,) * 3, "full": (k,) * 3} for k, role in enumerate(fixtures.ROLES)}
     width, height = spec["size"]
     shares, hidden, problems, shots, renders = [], {}, [], 0, 0
-    models = (("full", contact.SOURCES, spec["shots"]), ("lite", contact.LITE_SOURCES, spec["lite"]))
-    for variant, sources, listed in models:
-        shown_m = release.model(variant)
-        joined = (
-            *rays.joined(shown_m),
-            np.concatenate([la.cell[la.F[:, 0]] for la in shown_m.layers.values()]).astype(int),
-        )
-        for shot in listed:
-            if not shot.get("roles"):
+    m = release.full
+    joined = *rays.joined(m), np.concatenate([la.cell[la.F[:, 0]] for la in m.layers.values()]).astype(int)
+    for shot in spec["shots"]:
+        if not shot.get("roles"):
+            continue
+        lit = fixtures.painted(shot["highlightCells"], patches, cell_of, shot["mode"])
+        painted = fixtures.role_paint(shot["roles"], index, patches, cell_of, surfaces)
+        role_of_cell = {c: fixtures.ROLES[k[0]] for c, k in painted.items() if c not in lit}
+        q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
+        setup = motion.setups.get(shot.get("setup"), {}).values()
+        expected = role_view(m, q, root, role_of_cell, shot, (width, height), setup, joined=joined)
+        colors = {role: [fixtures.role_color(spec["roleColors"], role, i) for i in sorted(set(by_id.values()))]
+                  for role, by_id in shot["roles"].items()}  # fmt: skip
+        shots += 1
+        for title, folder in contact.SOURCES:
+            path = folder / f"{shot['name']}.png"
+            if not path.exists():
                 continue
-            lit = fixtures.painted(shot["highlightCells"], patches, cell_of, shot["mode"])
-            painted = fixtures.role_paint(shot["roles"], index, patches, cell_of, surfaces)
-            role_of_cell = {c: fixtures.ROLES[k[0]] for c, k in painted.items() if c not in lit}
-            q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
-            setup = motion.setups.get(shot.get("setup"), {}).values()
-            expected = role_view(shown_m, q, root, role_of_cell, shot, (width, height), setup, joined=joined)
-            colors = {role: [fixtures.role_color(spec["roleColors"], role, i) for i in sorted(set(by_id.values()))]
-                      for role, by_id in shot["roles"].items()}  # fmt: skip
-            shots += 1
-            for title, folder in sources:
-                path = folder / f"{shot['name']}.png"
-                if not path.exists():
+            renders += 1
+            pixels = np.asarray(Image.open(path).convert("RGB"))
+            for roles, (shown, wanted) in role_shares(pixels, colors, expected, spec["highlightColor"]).items():
+                what = "+".join(roles)
+                if wanted < ROLE_SEEN * width * height:
+                    hidden[f"{what} in {shot['name']}"] = wanted
                     continue
-                renders += 1
-                pixels = np.asarray(Image.open(path).convert("RGB"))
-                for roles, (shown, wanted) in role_shares(pixels, colors, expected, spec["highlightColor"]).items():
-                    what = "+".join(roles)
-                    if wanted < ROLE_SEEN * width * height:
-                        hidden[f"{what} in {shot['name']}"] = wanted
-                        continue
-                    shares.append(shown / wanted)
-                    if not ROLE_SHARE[0] <= shares[-1] <= ROLE_SHARE[1]:
-                        problems.append(f"{shot['name']} in {title}: {what} {shares[-1]:.2f} of the pixels expected")
+                shares.append(shown / wanted)
+                if not ROLE_SHARE[0] <= shares[-1] <= ROLE_SHARE[1]:
+                    problems.append(f"{shot['name']} in {title}: {what} {shares[-1]:.2f} of the pixels expected")
     if not renders:
         return None, "no renders found"
     detail = (
@@ -180,13 +175,12 @@ def clean_colourings(release, motion, log=print):
         for colouring, roles in (("in use", use), ("stretched", stretched), ("in use and stretched", both)):
             if roles:
                 out.append((frame, colouring, painted(fixtures.role_paint(roles, ramps, listed, cell_of, surfaces))))
-    for variant in ("shots", "lite"):
-        for shot in spec[variant]:
-            if shot["mode"] == "normal" and shot["highlightCells"]:
-                frame = (f"pose {shot['pose']}" if shot["pose"] else f"{shot['clip']} frame "
-                         f"{round(shot['time'] * pose.FPS)}" if shot["clip"] else "pose rest")  # fmt: skip
-                lit = fixtures.painted(shot["highlightCells"], listed, cell_of, shot["mode"])
-                out.append((frame, f"highlight of {shot['name']}", painted(dict.fromkeys(lit, spec["highlightColor"]))))
+    for shot in (*spec["shots"], *spec["colourings"]):
+        if shot["mode"] == "normal" and shot["highlightCells"]:
+            frame = (f"pose {shot['pose']}" if shot["pose"] else f"{shot['clip']} frame "
+                     f"{round(shot['time'] * pose.FPS)}" if shot["clip"] else "pose rest")  # fmt: skip
+            lit = fixtures.painted(shot["highlightCells"], listed, cell_of, shot["mode"])
+            out.append((frame, f"highlight of {shot['name']}", painted(dict.fromkeys(lit, spec["highlightColor"]))))
     return out
 
 
@@ -219,10 +213,10 @@ def check_clean(regions, colourings, fronts):
     return not bad, "; ".join(problems + [detail])
 
 
-def check_outlines(m, variant, lattice):
+def check_outlines(m, lattice):
     from .regions import outlines
 
-    found = outlines(m, variant, lattice)
+    found = outlines(m, "full", lattice)
     strays = {s: float(np.sqrt(np.mean(stray**2))) for s, (stray, _) in found.items() if len(stray)}
     every = np.concatenate([stray for stray, _ in found.values()]) if strays else np.zeros(1)
     mean = float(np.sqrt(np.mean(every**2)))

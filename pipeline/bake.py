@@ -1,5 +1,5 @@
-import itertools
 import json
+import os
 import pickle
 from dataclasses import dataclass
 from functools import partial
@@ -14,6 +14,7 @@ from . import (
     check_run,
     effort,
     examples,
+    kept,
     lite,
     metadata,
     model,
@@ -40,11 +41,6 @@ CHECKED = (
     "stance",
     "balance",
     "see-through",
-    "deformation, lite",
-    "anchors and props, lite",
-    "stance, lite",
-    "see-through, lite",
-    "lite follows the full",
     "stretch",
 )
 
@@ -91,19 +87,17 @@ def renders(release, motion, poses, out, log):
                           "view": VIEW})  # fmt: skip
     folder = out / "renders"
     folder.mkdir(parents=True, exist_ok=True)
-    made = []
+    m, skin, made = release.rigged, pose.Surface(release.rigged), []
 
-    def picture(one, draw):
-        variant, shot = one
-        m = release.model(variant)
-        framed = fixtures._shot(shot, m, release.rigged.instances, release.rigged, release.clips, motion, width, height)
-        layers = render.shot_layers(release, motion, framed, look, variant)
+    def picture(shot, draw):
+        framed = fixtures._shot(shot, m.instances, m, skin, release.clips, motion, width, height)
+        layers = render.shot_layers(release, motion, framed, look)
         view = (*VIEW, framed["frame"]["center"], framed["frame"]["height"], (width, height))
-        path = folder / f"{shot['name']}{'' if variant == 'full' else '_lite'}.png"
+        path = folder / f"{shot['name']}.png"
         return render.drawn(f"motion/{out.name}/{path.stem}", path, layers, view, draw, made)
 
     with blender.drawing() as draw:
-        drawn = parallel.tmap(partial(picture, draw=draw), itertools.product(("full", "lite"), shots))
+        drawn = parallel.tmap(partial(picture, draw=draw), shots)
     for old in folder.glob("*.png"):
         if old not in drawn:
             old.unlink()
@@ -117,9 +111,31 @@ class Solved:
     placed: dict
 
 
-def run(path, out=None, blender=False, log=print):
-    solved, rigged, light = solve(path, out, log)
-    return check(solved, rigged, light, _out(path, out), blender, log)
+def run(path, out=None, blender=False, log=print, used=None):
+    folder, lines = _out(path, out), []
+    asked = [f"motion/{folder.name}", str(folder), *_files_of(Path(path).expanduser().resolve())]
+    if used and not blender and kept.stands(*asked, made=_files_of(folder)):
+        lines, results = kept.value(asked[0])
+        for line in (*lines, f"motion unchanged: its results above are those of {folder}/report.json"):
+            log(line)
+        return results
+
+    def told(line):
+        lines.append(line)
+        log(line)
+
+    solved, rigged, light = solve(path, out, told)
+    results = check(solved, rigged, light, folder, blender, told)
+    if used and not blender:
+        made = _files_of(folder)
+        kept.recorded(asked[0], used, made, *asked[1:], value=(lines, results), leave=made)
+    return results
+
+
+def _files_of(path):
+    if path.is_file():
+        return [path]
+    return sorted(p for p in path.rglob("*") if p.is_file() and p.suffix != ".png" and not p.name.startswith("."))
 
 
 def _out(path, out):
@@ -196,9 +212,17 @@ def taken(file, rigged, light):
         return Reader(read).load()
 
 
+def _again(source, threads):
+    os.environ["PIPELINE_JOBS"] = str(threads)
+    return source, CHECKED
+
+
 def check(solved, rigged, light, out, blender=False, log=print):
     source = check_run.Placed(rigged, light, solved.motion, solved.placed, solved.clips)
-    results, _ = check_run.run(source, CHECKED, log)
+    frames = len(solved.placed) + sum(len(clip["rotations"]) for clip in solved.clips)
+    threads = max((os.cpu_count() or 1) // parallel.jobs(), 1)
+    again = partial(_again, source, threads) if frames > check_run.WORTH_PROCESSES else None
+    results, _ = check_run.run(source, CHECKED, log, again=again)
     (out / "report.json").write_text(json.dumps(results, indent=1) + "\n")
     if blender:
         release = build.Release(rigged, rigged, light, solved.clips, {})

@@ -4,8 +4,8 @@ from . import kept, timing, trace
 from .paths import BUILD, DIST, NAME, ROOT
 
 RELEASE = BUILD / "release.pkl"
-REWRITTEN = (DIST / f"{NAME}.build.json", DIST / f"{NAME}.SHA256SUMS")
-FIXTURES = ("shots", "reference", "reference-lite", "stretch", "pulls", "holds", "motion", "baked")
+REWRITTEN = tuple(DIST / f"{NAME}.{name}" for name in ("build.json", "NOTICE.md", "SHA256SUMS"))
+FIXTURES = ("shots", "reference", "stretch", "pulls", "holds", "motion", "baked")
 
 
 def files(*roots):
@@ -19,9 +19,42 @@ def files(*roots):
     return out
 
 
+def models(log=print):
+    def write(path):
+        from . import build
+
+        with open(path, "wb") as file:
+            pickle.dump(build.models(log), file, protocol=pickle.HIGHEST_PROTOCOL)
+
+    with trace.aside():
+        kept.file("release", RELEASE, write)
+    trace.took(kept.where("release"), [RELEASE])
+    if not kept.ran("release"):
+        log(f"models unchanged: reusing {RELEASE.relative_to(ROOT).as_posix()}")
+
+
+def models_stand():
+    return kept.stands("release", made=[RELEASE])
+
+
+_release = {}
+
+
+def release():
+    at = RELEASE.stat()
+    if _release.get("sign") != (at.st_mtime_ns, at.st_size):
+        with open(RELEASE, "rb") as file:
+            _release.update(sign=(at.st_mtime_ns, at.st_size), value=pickle.load(file))
+    trace.read(RELEASE)
+    return _release["value"]
+
+
 def built():
-    fixtures = [BUILD / "verify" / f"{n}.json" for n in FIXTURES]
-    return [p for p in files(DIST) if p not in REWRITTEN] + fixtures + [RELEASE]
+    return [p for p in files(DIST) if p not in REWRITTEN] + [BUILD / "verify" / f"{name}.json" for name in FIXTURES]
+
+
+def build_stands():
+    return kept.stands("build", made=built())
 
 
 def build(log=print):
@@ -38,28 +71,10 @@ def build(log=print):
 def _build():
     from . import build as building
 
-    release = timing.timed("build", building.run)
-    with timing.step("build: the models for the stages after it"), open(RELEASE, "wb") as file:
-        pickle.dump(release, file, protocol=pickle.HIGHEST_PROTOCOL)
+    timing.timed("build", building.run, release())
     timing.write(BUILD / "timing" / "build.json")
     print(*timing.table(least=1.0), sep="\n")
     return built()
-
-
-def release_stands():
-    return kept.stands("build", made=built())
-
-
-_release = {}
-
-
-def release():
-    at = RELEASE.stat()
-    if _release.get("sign") != (at.st_mtime_ns, at.st_size):
-        with open(RELEASE, "rb") as file:
-            _release.update(sign=(at.st_mtime_ns, at.st_size), value=pickle.load(file))
-    trace.read(RELEASE)
-    return _release["value"]
 
 
 MADE = {

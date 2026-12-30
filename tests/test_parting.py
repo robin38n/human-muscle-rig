@@ -2,9 +2,10 @@ import functools
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 from scipy import ndimage
 
-from pipeline import meshops, parting, voxel
+from pipeline import meshops, native, parting, voxel
 
 from .shapes import box, with_blender
 from .test_shade import _fine
@@ -48,7 +49,20 @@ UNDER, ABOVE = SHOULDER[1] - 0.5 * LENGTH, SHOULDER[1] - 0.2 * LENGTH
 def parted():
     body, meshes = touching()
     before = apart(body, UNDER)
-    return body, meshes, parting.part(body, meshes, SHOULDER, ELBOW, lambda *_: None), before
+    return body, meshes, parting.Parted(body, SHOULDER, ELBOW).moved(meshes, lambda *_: None), before
+
+
+@pytest.mark.skipif(parting._in_c() is None, reason="needs a C compiler")
+def test_the_labels_part_in_c_as_in_numpy(monkeypatch):
+    def labels():
+        body, _ = touching()
+        before = body.label.copy()
+        parting.Parted(body, SHOULDER, ELBOW)
+        return body.label, (body.label != before).sum()
+
+    fast, moved = labels()
+    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    assert np.array_equal(fast, labels()[0]) and moved > 1000
 
 
 def _crosses_itself(V, F):

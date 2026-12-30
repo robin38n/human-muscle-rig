@@ -79,15 +79,6 @@ shots:
   - {name: ring_hang_q, pose: ring_hang, view: [145, 8], highlight: {groups: [lats, forearm_flexors, shoulders]}}
   - {name: ring_support_q, pose: ring_support, view: [35, 8], highlight: {groups: [chest, shoulders]}}
 
-lite:
-  - {name: lite_rest_front, view: [0, 5]}
-  - {name: lite_rest_back, view: [180, 5]}
-  - {name: lite_iliopsoas_front_q, view: [20, 8], highlight: {structures: [iliacus_r, iliacus_l, psoas_major_r, psoas_major_l]}}
-  - {name: lite_pancake_back_q, pose: pancake, view: [150, 30], highlight: {groups: [lower_back, hip_rotators]}}
-  - {name: lite_chin_up_hang_q, pose: chin_up_hang, view: [35, 8], highlight: {groups: [lats, forearm_flexors, shoulders]}}
-  - {name: lite_push_up_bottom_use_q, clip: push_up, time: 2.0, view: [35, 12], use: true}
-  - {name: lite_squat_bottom_side, pose: squat_bottom, view: [90, 5]}
-  - {name: lite_squat_bottom_front, pose: squat_bottom, view: [0, 5]}
-  - {name: lite_pike_side, pose: pike, view: [90, 5]}
-  - {name: lite_pike_push_up_bottom_side, clip: pike_push_up, time: 2.0, view: [90, 5]}
-  - {name: lite_ring_support_q, pose: ring_support, view: [35, 8]}
+colourings:
+  - {name: iliopsoas, highlight: {structures: [iliacus_r, iliacus_l, psoas_major_r, psoas_major_l]}}
+  - {name: lower_back_in_a_pancake, pose: pancake, highlight: {groups: [lower_back, hip_rotators]}}

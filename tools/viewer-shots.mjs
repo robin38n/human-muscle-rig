@@ -16,15 +16,11 @@ const fixture = JSON.parse(readFileSync(join(root, build, "verify/shots.json"), 
 const metaPath = join(root, dist, `${name}.json`);
 const meta = JSON.parse(readFileSync(metaPath, "utf8"));
 const [width, height] = fixture.size;
-const groups = [
-  ["full", fixture.shots],
-  ["lite", fixture.lite ?? []],
-];
 const library = process.env.VIEWER_LIBRARY;
 process.env.VIEWER_LIBRARY = "";
 
 const examples = { pose: new Set(Object.keys(meta.poses)), clip: new Set(meta.clips.map((clip) => clip.name)) };
-for (const shot of groups.flatMap(([, shots]) => shots)) {
+for (const shot of fixture.shots) {
   for (const [kind, known] of Object.entries(examples)) {
     if (!shot[kind] || known.has(shot[kind])) continue;
     console.error(`shot ${shot.name}: ${dist}/${name}.json has no ${kind} ${shot[kind]}`);
@@ -63,21 +59,17 @@ const look = {
   xrayOpacity: fixture.xrayOpacity,
 };
 
-function shotKey(variant, shot) {
-  const files = variant === "lite" ? meta.variants?.lite?.files : meta.files;
-  const glbPath = files?.glb ? join(root, dist, files.glb) : "";
-  const meshoptPath = files?.glbMeshopt ? join(root, dist, files.glbMeshopt) : "";
+function shotKey(shot) {
   const setupGlb = shot.setup && meta.setups?.[shot.setup]?.files?.glb;
   const setupPath = setupGlb ? join(root, dist, setupGlb) : "";
   return createHash("sha256")
     .update(
       JSON.stringify({
-        variant,
         shot,
         look,
         metaHash,
-        glbHash: glbPath ? sha256(glbPath) : "",
-        meshoptHash: meshoptPath ? sha256(meshoptPath) : "",
+        glbHash: sha256(join(root, dist, meta.files.glb)),
+        meshoptHash: sha256(join(root, dist, meta.files.glbMeshopt)),
         setupHash: setupPath ? sha256(setupPath) : "",
         viewerHash,
         scriptHash,
@@ -88,20 +80,16 @@ function shotKey(variant, shot) {
 
 mkdirSync(outDir, { recursive: true });
 const planned = [];
-const listed = new Set();
-for (const [variant, shots] of groups) {
-  for (const shot of shots) {
-    listed.add(shot.name);
-    if (only && !shot.name.startsWith(only)) continue;
-    const file = join(outDir, `${shot.name}.png`);
-    const stamp = join(outDir, `${shot.name}.key`);
-    const key = shotKey(variant, shot);
-    const cached = !fresh && existsSync(file) && existsSync(stamp) && readFileSync(stamp, "utf8").trim() === key;
-    planned.push({ variant, shot, file, stamp, key, cached });
-  }
+for (const shot of fixture.shots) {
+  if (only && !shot.name.startsWith(only)) continue;
+  const file = join(outDir, `${shot.name}.png`);
+  const stamp = join(outDir, `${shot.name}.key`);
+  const key = shotKey(shot);
+  const cached = !fresh && existsSync(file) && existsSync(stamp) && readFileSync(stamp, "utf8").trim() === key;
+  planned.push({ shot, file, stamp, key, cached });
 }
 
-if (!only) pruneShots(outDir, listed);
+if (!only) pruneShots(outDir, new Set(fixture.shots.map((shot) => shot.name)));
 
 const todo = planned.filter((item) => !item.cached);
 const kept = planned.length - todo.length;
@@ -121,11 +109,10 @@ if (todo.length > 0) {
       await page.evaluate(() => window.hmr.setUiVisible(false));
       while (cursor < todo.length) {
         const item = todo[cursor++];
-        const { shot, variant, file, stamp } = item;
+        const { shot, file, stamp } = item;
         await page.evaluate(
-          async ({ shot, variant, opacity }) => {
+          async ({ shot, opacity }) => {
             const { hmr } = window;
-            hmr.setVariant(variant);
             hmr.setMode(shot.mode, opacity);
             hmr.setHighlight(shot.highlightCells);
             hmr.setRoles(shot.roles ?? {});
@@ -133,12 +120,12 @@ if (todo.length > 0) {
             hmr.setView({ ...shot.view, center: shot.frame.center, height: shot.frame.height });
             hmr.render();
           },
-          { shot, variant, opacity: fixture.xrayOpacity },
+          { shot, opacity: fixture.xrayOpacity },
         );
         rmSync(stamp, { force: true });
         writeFileSync(file, await picture(page));
         rendered.push(item);
-        console.log(`${shot.name.padEnd(18)} ${variant.padEnd(4)} ${shot.mode.padEnd(8)} -> ${file}`);
+        console.log(`${shot.name.padEnd(18)} ${shot.mode.padEnd(8)} -> ${file}`);
       }
       await page.close();
     };

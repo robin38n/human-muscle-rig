@@ -42,7 +42,7 @@ class Anchor:
         return _held(self, pose.Own(skeleton), tuple(pose.Own(layer) for layer in layers.values()))
 
     def point(self, world):
-        return world[self.joint, :3, :3] @ np.asarray(self.offset, float) + world[self.joint, :3, 3]
+        return world[..., self.joint, :3, :3] @ np.asarray(self.offset, float) + world[..., self.joint, :3, 3]
 
     def at(self, skeleton, layers, world, target=None):
         kind = target.kind if target else None

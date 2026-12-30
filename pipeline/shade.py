@@ -1,8 +1,10 @@
+import ctypes
+
 import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from . import parallel, voxel
+from . import native, parallel, voxel
 
 DISTANCES = np.array([0.003, 0.006, 0.010, 0.015, 0.021, 0.028])
 RAYS = 24
@@ -17,6 +19,7 @@ SAMPLE = 0.002
 OPENED = 0.0025
 TOGETHER = 8_000
 CELLS = 2_000
+LABELS, SINGLES, FLAGS = (np.ctypeslib.ndpointer(k, flags="C_CONTIGUOUS") for k in (np.uint16, np.float32, bool))
 
 
 def _hemisphere(n):
@@ -43,7 +46,17 @@ def _together(points, normals, share):
     return np.concatenate([np.zeros(0), *parts])
 
 
+def _in_c(name, *takes):
+    return native.compiled("shade", name, *takes)
+
+
 def _met(density, grid, start, way, steps, mirrored=False):
+    size, many, real = native.WHOLE, native.WHOLES, native.REAL
+    asked = SINGLES, many, many, real, size, native.REALS, native.REALS, size, native.REALS, ctypes.c_int, many
+    if met := density.dtype == np.float32 and _in_c("met", *asked):
+        first, held = np.empty(len(start), np.int64), (np.array(density.shape), np.array(grid.lo), grid.h)
+        met(density, *held, len(start), start, way, len(steps), steps, mirrored, first)
+        return first
     first, free = np.full(len(start), len(steps)), np.arange(len(start))
     for k, metres in enumerate(steps):
         q = start[free] + way[free] * metres
@@ -105,6 +118,12 @@ def border_field(label, radius=2, blur=1.2):
     big = np.iinfo(label.dtype).max
     size = 2 * radius + 1
     interface = np.empty(label.shape, np.float32)
+    meets_in_c = _in_c("meets", LABELS, native.WHOLES, native.WHOLE, native.WHOLE, SINGLES)
+    if meets_in_c and label.dtype == np.uint16 and radius == 2:
+        shape = np.array(label.shape)
+        parallel.tmap(lambda part: meets_in_c(label, shape, part.start, part.stop, interface),
+                      parallel.runs(len(label), 32))  # fmt: skip
+        return voxel.smoothed(interface, blur)
 
     def meets(part):
         first = max(part.start - radius, 0)
@@ -135,6 +154,14 @@ def _cells(lo, hi, size):
 
 
 def hidden(points, normals, code, V, F, face_code, size=0.01):
+    whole, wholes, real, reals = native.WHOLE, native.WHOLES, native.REAL, native.REALS
+    asked = whole, reals, reals, wholes, whole, reals, wholes, real, real, real, FLAGS
+    if hidden_in_c := _in_c("hidden", *asked):
+        out = np.empty(len(points), bool)
+        code, face_code = (np.ascontiguousarray(c, np.int64) for c in (code, face_code))
+        faces = len(F), np.ascontiguousarray(V[F], np.float64), face_code
+        hidden_in_c(len(points), points, normals, code, *faces, size, INSIDE, OUTSIDE, out)
+        return out
     A, B, C = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
     fi, fc = _cells(np.minimum(np.minimum(A, B), C), np.maximum(np.maximum(A, B), C), size)
     end = points + normals * INSIDE

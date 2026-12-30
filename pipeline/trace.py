@@ -3,6 +3,7 @@ import atexit
 import builtins
 import functools
 import hashlib
+import itertools
 import json
 import os
 import stat
@@ -12,17 +13,20 @@ import tomllib
 from importlib.machinery import PathFinder
 from pathlib import Path
 
+from . import cost
+
 PACKAGE = Path(__file__).resolve().parent
 ROOT = PACKAGE.parent
 FORMAT = 2
 WHOLE, LEVEL, TOP = "*", "=", "<module>"
 QUIET = {"cache", "cached_property", "contextmanager", "dataclass", "lru_cache", "once"}
+ONLY_COUNT = {f"{PACKAGE.name}/{name}.py" for name in ("cost", "timing")}
 HIDES = {*dir(builtins)}
 ANY = {"eval", "exec", "globals"}
 _FUNCTION = 1
 _EVENTS = sys.monitoring.events.PY_START | sys.monitoring.events.PY_RESUME
 _TOOL = sys.monitoring.PROFILER_ID
-_live = ()
+_live = _bare = ()
 _own = threading.local()
 _before = None
 _beginning = threading.Lock()
@@ -35,6 +39,7 @@ KNOWN = Path(".cache") / "pieces.json"
 _known, _found = None, {}
 _knowing = threading.Lock()
 _hashed = {}
+_numbers = itertools.count()
 
 
 def _hash(*parts):
@@ -203,7 +208,8 @@ def _split(file, source):
         if _known is None:
             _known = _left()
         if _known.get(file, [None])[0] != made_from:
-            found, classes, mentions = pieces(source, file)
+            with cost.spending():
+                found, classes, mentions = pieces(source, file)
             _known[file] = _found[file] = [made_from, found, sorted(classes), mentions]
         _, found, classes, mentions = _known[file]
     return found, set(classes), mentions
@@ -298,7 +304,8 @@ def _reached(code):
                 todo += [(file, piece_of(n, *_pieces(file)[:2]), False) for n in ran if n != TOP]
     out = {}
     for file, piece, _ in done:
-        out.setdefault(file, set()).add(piece)
+        if file not in ONLY_COUNT:
+            out.setdefault(file, set()).add(piece)
     return {file: {WHOLE} if WHOLE in found else found for file, found in out.items()}
 
 
@@ -339,6 +346,7 @@ def _relative(path):
         or "__pycache__" in parts
         or parts[-1] == ".DS_Store"
         or parts[-1].startswith(".tmp.")
+        or "/".join(parts) in ONLY_COUNT
     ):
         return None
     return "/".join(parts)
@@ -374,11 +382,18 @@ def _stop():
     os.stat = _stat
 
 
+@functools.cache
+def _ours(file):
+    return file != __file__ and _relative(file) is not None
+
+
 def _ran(code, _offset):
+    if not _ours(code.co_filename):
+        return sys.monitoring.DISABLE
     targets = _targets()
     for recording in targets:
         recording.codes.add(code)
-    if targets and all(r.covered or r in targets for r in _live):
+    if targets and len(_bare) <= len(targets) and all(r in targets for r in _bare):
         return sys.monitoring.DISABLE
 
 
@@ -497,11 +512,12 @@ class recording:
         self.callers, self.apart = callers, apart
         self.codes, self.named = set(), {}
         self.files, self.folders, self.paths, self.ran, self.wrote = {}, set(), set(), set(), set()
-        self.kept = {}
+        self.kept, self.shared = {}, {}
         self.covered = False
         self.alone = False
         self.told = False
         self.imports = False
+        self.changed = None
 
     def __enter__(self):
         global _before, _began
@@ -547,9 +563,10 @@ class recording:
         self._open(False)
 
     def _open(self, begins):
-        global _live
+        global _live, _bare
         with _beginning:
             _live = tuple(r for r in _live if r is not self) + (self,) * begins
+            _bare = tuple(r for r in _live if not r.covered)
             sys.monitoring.set_events(_TOOL, _EVENTS if _live else 0)
             if _live:
                 sys.monitoring.restart_events()
@@ -571,6 +588,8 @@ class recording:
         out = {"code": {f: sorted(n) for f, n in code.items()}, "sources": {f: self.sources.get(f) for f in code}}
         out["files"], self.files = self.files, {}
         out["kept"], self.kept = self.kept, {}
+        out["shared"], self.shared = self.shared, {}
+        out["changed"] = self.changed
         for k in ("folders", "paths", "ran", "wrote"):
             vals = getattr(self, k)
             setattr(self, k, set())
@@ -581,19 +600,26 @@ class recording:
         for file, found in names["code"].items():
             self.named.setdefault(file, set()).update(found)
             if tuple(names["sources"].get(file) or ()) != tuple(self.sources.get(file) or ()):
-                raise Changed(f"{file} changed while the work ran")
+                self.changed = self.changed or file
         for file, signed in names["files"].items():
             if self.files.setdefault(file, signed) != signed and file not in self.wrote | set(names["wrote"]):
-                raise Changed(f"{file} changed while the work ran")
+                self.changed = self.changed or file
+        self.changed = self.changed or names["changed"]
         self.kept.update(names["kept"])
+        self.shared.update(names["shared"])
         for kind in ("folders", "paths", "ran", "wrote"):
             getattr(self, kind).update(names[kind])
+
+    def with_shared(self, spent):
+        return tuple(map(sum, zip(spent, *self.shared.values())))
 
     def record(self, leave=()):
         with aside():
             names = self.names()
             self.add(names)
             self.told = False
+            if self.changed:
+                raise Changed(f"{self.changed} changed while the work ran")
             code = {}
             for file, found in names["code"].items():
                 if _source(file) != self.sources.get(file):
@@ -646,7 +672,7 @@ def open_here():
 def handed():
     names = _live[0].names()
     sys.monitoring.restart_events()
-    return names if any(names[k] for k in ("code", "files", "folders", "paths", "ran", "wrote")) else None
+    return names if any(names[k] for k in ("code", "files", "folders", "paths", "ran", "wrote", "shared")) else None
 
 
 def read(*paths):
@@ -675,7 +701,7 @@ def of(used):
         return used.record()
     finally:
         used.told = True
-        names = used.names()
+        names = used.names() | {"shared": {}}
         for outer in _targets():
             outer.add(names)
 
@@ -686,9 +712,10 @@ def once(fn):
     @functools.wraps(fn)
     def take(*args):
         if args not in made:
-            with recording(callers=0) as used:
+            with recording(callers=0) as used, cost.spending() as spending:
                 value = fn(*args)
             used.told = True
+            used.shared[f"{os.getpid()}.{next(_numbers)}"] = spending.spent
             made[args] = value, used.names()
         value, names = made[args]
         for outer in _targets():

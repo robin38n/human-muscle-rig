@@ -5,7 +5,7 @@ from scipy.sparse import coo_matrix, diags
 from scipy.sparse.linalg import spsolve
 from scipy.spatial import cKDTree
 
-from . import catalog, closed, kept, lite, meshops, model, parallel, rays, shade, skin, voxel
+from . import catalog, closed, kept, lattice, lite, meshops, model, parallel, rays, shade, skin, voxel
 from .paths import BODY, BUILD, build_of
 
 TRIANGLES = 3600
@@ -17,12 +17,13 @@ LIGHT = 0.4
 
 def build(log=print, body=BODY):
     stored = build_of(body) / "head.pkl"
-    kept.apart("head", "plain._store", [stored], log, body)
+    kept.apart("head", "plain._store", [stored], log, body, tight=True)
     return pickle.loads(stored.read_bytes())
 
 
 def _store():
-    (BUILD / "head.pkl").write_bytes(pickle.dumps(_made(lite.Body(), model.build(print)), pickle.HIGHEST_PROTOCOL))
+    made = _made(lite.Body(lattice.load()), model.build(print))
+    (BUILD / "head.pkl").write_bytes(pickle.dumps(made, pickle.HIGHEST_PROTOCOL))
 
 
 def _form(grid, mask):

@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from scipy import ndimage
 
-from pipeline import meshops, parallel, voxel
+from pipeline import meshops, native, parallel, voxel
 from tests.shapes import box, sphere
 
 H = 0.002
@@ -93,3 +93,35 @@ def test_surface_voxels_cover_a_sheet_thinner_than_a_voxel():
     assert not voxel.voxelize(V, F, grid).any()
     sheet = voxel.surface(V, F, grid)
     assert sheet.any(axis=2)[5:-5, 5:-5].all()
+
+
+@pytest.mark.skipif(native.compiled("voxel", "surface") is None, reason="needs a C compiler")
+@pytest.mark.parametrize("seed", range(6))
+def test_the_kernels_give_the_bits_of_numpy_and_scipy(monkeypatch, seed):
+    rng = np.random.default_rng(seed)
+    solid = pieces(seed, (0.0, 0.001, 0.05, 0.3, 0.98, 1.0)[seed])[:, :: rng.choice([-1, 1]), : rng.integers(1, 41)]
+    field = rng.normal(size=solid.shape)
+    V, F = sphere(radius=0.03)
+    onto_edges = np.round(V / (H / 2)) * (H / 2)
+    whole = voxel.Grid.around(V.min(0), V.max(0), H)
+    part = voxel.Grid(tuple(np.add(whole.lo, (4, 9, 0))), (11, 7, 40), H)
+
+    def all_of_them():
+        for reach in (np.inf, 0, 3.5, 9):
+            yield voxel.distance(solid, reach)
+            yield voxel.sdf(solid, H, reach=reach, depth=9 - min(reach, 9))
+        for radius in (0.0021, 0.004, 0.0075, 0.03):
+            yield voxel.within(solid, radius, H)
+        yield voxel.filled(solid)
+        for sigma in (0.6, 1.3, 2.1, 3.0):
+            for mode in ("reflect", "nearest"):
+                yield voxel.smoothed(field, sigma, mode)
+                yield voxel.smoothed(field.astype(np.float32), sigma, mode)
+        for grid in (whole, part):
+            yield voxel.surface(V, F, grid)
+            yield voxel.surface(onto_edges, F, grid)
+
+    fast = list(all_of_them())
+    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    for a, b in zip(fast, all_of_them(), strict=True):
+        assert a.dtype == b.dtype and a.shape == b.shape and a.tobytes() == b.tobytes()

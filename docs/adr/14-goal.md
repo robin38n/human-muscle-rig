@@ -1,6 +1,6 @@
 # 14. The goal is a body to pose, not a catalogue of movements
 
-Accepted 2026-11-24
+Accepted 2026-11-24. Superseded by [ADR 65](65-only-the-full-model-is-judged.md).
 
 The owner wants an open body model for any program that shows movements and poses. Without a stated goal, work drifts toward collecting movements.
 

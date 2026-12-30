@@ -72,14 +72,30 @@ def test_the_card_of_this_machine_draws():
     assert bpy.context.scene.cycles.device == "GPU"
 
 
+def grid(n):
+    corner = (np.arange(n)[:, None] * (n + 1) + np.arange(n)).ravel()
+    F = np.concatenate([corner + np.array([[0], [n + 1], [n + 2]]), corner + np.array([[0], [n + 2], [1]])], axis=1).T
+    return np.random.default_rng(1).random(((n + 1) ** 2, 3)), F
+
+
+@with_blender
+def test_a_mesh_holds_what_it_was_given():
+    from pipeline import blender_ops
+
+    V, F = grid(30)
+    for ordered in (True, False):
+        me = blender_ops._new_mesh("grid", V, F, ordered)
+        assert not me.validate() and {polygon.loop_total for polygon in me.polygons} == {3}
+        found, faces = blender_ops._read_mesh(me)
+        assert np.array_equal(found, V.astype(np.float32)) and np.array_equal(faces, F)
+
+
 @with_blender
 def test_the_edges_of_a_mesh_are_ours_and_not_sorted_by_the_number_of_cores():
     from pipeline import blender_ops
 
-    n = 30
-    corner = (np.arange(n)[:, None] * (n + 1) + np.arange(n)).ravel()
-    F = np.concatenate([corner + np.array([[0], [n + 1], [n + 2]]), corner + np.array([[0], [n + 2], [1]])], axis=1).T
-    me = blender_ops._new_mesh("grid", np.random.default_rng(1).random(((n + 1) ** 2, 3)), F)
+    V, F = grid(30)
+    me = blender_ops._new_mesh("grid", V, F)
     edges, begins = np.empty(len(me.edges) * 2, np.int32), np.empty(len(me.loops), np.int32)
     me.edges.foreach_get("vertices", edges)
     me.loops.foreach_get("edge_index", begins)

@@ -1,13 +1,14 @@
 import csv
 import functools
+import pickle
 import zipfile
 
 import numpy as np
-from scipy.interpolate import RBFInterpolator
+import scipy
 from scipy.spatial import cKDTree
 
-from . import bp3d, catalog, kept, meshops, parallel, sources
-from .paths import BODIES
+from . import bp3d, catalog, kept, meshops, parallel, sources, trace
+from .paths import BODIES, BUILD, build_of
 
 ZIP_DIR = "BodyParts3D_3.0_obj_99"
 HEIGHTS = (0.76, 1.40)
@@ -89,8 +90,11 @@ def _laid(P, surface, Q, rounds=40, trim=0.9):
         near = off <= np.quantile(off, trim)
         a, b = a[near], b[near]
         U, _, Vt = np.linalg.svd((a - a.mean(0)).T @ (b - b.mean(0)))
+        before = R, t
         R = Vt.T @ np.diag([1, 1, np.sign(np.linalg.det(Vt.T @ U.T))]) @ U.T
         t = b.mean(0) - R @ a.mean(0)
+        if all(map(np.array_equal, before, (R, t))):
+            break
     return R, t
 
 
@@ -137,22 +141,33 @@ def carry(shared):
 
 def _plate(source, goal):
     source, goal = np.concatenate(source), np.concatenate(goal)
-    shift = RBFInterpolator(source, goal - source, kernel="linear", degree=1, smoothing=GIVE)
+    shift = scipy.interpolate.RBFInterpolator(source, goal - source, kernel="linear", degree=1, smoothing=GIVE)
     return lambda points: points + shift(points)
 
 
-@functools.cache
-def _carried():
+def _asked():
     structures = catalog.load()
     wanted = sorted({part.element for s in structures for part in s.parts if part.older})
     shared = [(s.id in BONES, s.side == "midline", part.element, part.name) for s in structures
               if s.id in BONES | SAME_FORM_MUSCLES for part in s.parts if not part.older]  # fmt: skip
+    return wanted, shared
 
-    def moved():
-        warp, meshes = carry(_both(shared)), {fma: load(fma) for fma in wanted}
-        return {fma: (warp(V), F) for fma, (V, F) in meshes.items()}
 
-    return kept.result("older", moved, wanted, shared, body=BODIES[0])
+def _store():
+    with trace.aside():
+        wanted, shared = _asked()
+    warp, meshes = carry(_both(shared)), {fma: load(fma) for fma in wanted}
+    moved = {fma: (warp(V), F) for fma, (V, F) in meshes.items()}
+    (BUILD / "older.pkl").write_bytes(pickle.dumps(moved, protocol=pickle.HIGHEST_PROTOCOL))
+
+
+def made(log=lambda line: None):
+    stored = build_of(BODIES[0]) / "older.pkl"
+    kept.apart("older", "older._store", [stored], log, BODIES[0], given=_asked())
+    return pickle.loads(stored.read_bytes())
+
+
+_carried = functools.cache(made)
 
 
 def carried(fma, name):

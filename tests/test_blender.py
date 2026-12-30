@@ -3,7 +3,6 @@ import os
 import subprocess
 import sys
 from contextlib import contextmanager, nullcontext
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -31,21 +30,29 @@ def machine(monkeypatch, tmp_path):
 
 @pytest.fixture
 def pools(monkeypatch):
-    asked, held = [], []
+    did = []
 
     @contextmanager
     def turn(path, holder):
-        held.append(path.name)
+        did.append(path.name)
         yield
-        held.clear()
+        did.append("card given back")
 
-    def pool(setup, args, max_workers):
-        asked.append((max_workers, *args, held == ["card.lock"]))
-        return nullcontext(SimpleNamespace(call=print))
+    class Pool(nullcontext):
+        def __init__(self, setup, args, max_workers):
+            super().__init__(self)
+            did.append((max_workers, *args))
+
+        def begin(self, fn, item):
+            did.append("begun")
+            return lambda: did.append("ready")
+
+        def call(self, fn, picture):
+            did.append(picture)
 
     monkeypatch.setattr(blender.parallel, "one_run_at_a_time", turn)
-    monkeypatch.setattr(blender.parallel, "Pool", pool)
-    return asked
+    monkeypatch.setattr(blender.parallel, "Pool", Pool)
+    return did
 
 
 @pytest.mark.parametrize(
@@ -66,13 +73,40 @@ def test_the_card_of_a_mac_and_an_nvidia_card_on_windows_draw(machine, system, d
 
 @pytest.mark.parametrize(
     "card, jobs, processes, cores",
-    [("METAL", 4, 1, 4), ("OPTIX", 4, 2, 2), ("OPTIX", 16, 3, 2), (None, 4, 2, 2), (None, 16, 8, 2)],
+    [
+        ("METAL", 4, 2, 2),
+        ("METAL", 16, 2, 2),
+        ("OPTIX", 4, 2, 2),
+        ("OPTIX", 16, 3, 2),
+        (None, 4, 2, 2),
+        (None, 16, 8, 2),
+    ],
 )
 def test_how_many_processes_draw(machine, pools, monkeypatch, card, jobs, processes, cores):
     machine("darwin", jobs=str(jobs))
     monkeypatch.setattr(blender, "card", lambda: card)
+    with blender.drawing() as draw:
+        draw("a picture")
+    assert pools[0] == (processes, cores)
+    assert ("card.lock" in pools) is (card is not None)
+
+
+def test_blender_begins_at_once_and_takes_the_card_when_it_is_ready_and_a_picture_has_to_be_drawn(machine, pools):
+    machine("darwin")
     with blender.drawing():
-        assert pools == [(processes, cores, card is not None)]
+        pass
+    assert pools == [(2, 2), "begun"]
+    pools.clear()
+    with blender.drawing() as draw:
+        draw("one")
+        draw("two")
+    assert pools == [(2, 2), "begun", "ready", "card.lock", "one", "two", "card given back"]
+    pools.clear()
+    blender.begin()
+    assert pools == [(2, 2), "begun"]
+    with blender.drawing() as draw:
+        draw("one")
+    assert pools == [(2, 2), "begun", "ready", "card.lock", "one", "card given back"]
 
 
 def test_with_one_job_the_pictures_are_drawn_in_this_process(machine):
@@ -84,8 +118,9 @@ def test_with_one_job_the_pictures_are_drawn_in_this_process(machine):
 @pytest.mark.parametrize("driver", [True, False])
 def test_with_one_job_windows_still_draws_in_another_process(machine, pools, driver):
     machine("win32", driver, jobs="1")
-    with blender.drawing():
-        assert pools == [(1, 1, driver)]
+    with blender.drawing() as draw:
+        draw("a picture")
+    assert pools[0] == (1, 1) and ("card.lock" in pools) is driver
 
 
 def test_what_draws_loads_no_openusd():
@@ -95,10 +130,11 @@ def test_what_draws_loads_no_openusd():
     subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
 
 
-def test_the_checks_load_no_blender():
-    checks = "pipeline.verify, pipeline.geometry, pipeline.closed, pipeline.meshops"
-    code = f"import sys, {checks}; sys.exit('bpy' in sys.modules)"
-    subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
+def test_a_process_loads_no_heavy_library_before_it_needs_it():
+    begun = "pipeline.verify, pipeline.build, pipeline.render, pipeline.geometry, pipeline.closed, pipeline.carry"
+    code = f"import sys, {begun}; print(*{{'bpy', 'pxr', 'scipy.interpolate'}} & {{*sys.modules}})"
+    done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True)
+    assert done.stdout == "\n"
 
 
 def test_a_process_that_has_loaded_openusd_has_blender_draw(tmp_path):
@@ -130,7 +166,7 @@ def test_the_import_check_fails_where_blender_has_no_vertex_for_a_sample(monkeyp
     at = np.zeros((1, 3))
     sample = {"clip": "squat", "time": 0.0, "layer": "muscles", "indices": [0], "positions": at.tolist()}
     primitive = {"extras": {"layer": "muscles"}, "attributes": {"POSITION": 0}}
-    monkeypatch.setattr(files, "_reference", lambda variant: {"vertexSamples": [sample] * 2, "tolerance": 0.001})
+    monkeypatch.setattr(files, "_reference", lambda: {"vertexSamples": [sample] * 2, "tolerance": 0.001})
     monkeypatch.setattr(files, "read_glb", lambda path: ({"meshes": [{"primitives": [primitive]}]}, lambda index: at))
     monkeypatch.setattr(blender, "played", lambda *asked: (1, ["squat"], [at] * found))
     assert files.check_blender_import()[0] is stands

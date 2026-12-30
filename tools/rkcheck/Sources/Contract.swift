@@ -27,20 +27,6 @@ struct Metadata: Decodable {
         let covering: String
         let deep: [String]
     }
-    struct Lite: Decodable {
-        struct Files: Decodable {
-            let usdzNoClips: String?
-        }
-        struct Layer: Decodable {
-            let id: String
-            let index: Int
-            let usdPrim: String
-        }
-        let files: Files
-        let layers: [Layer]
-        let doubleSided: Bool
-    }
-    struct Variants: Decodable { let lite: Lite? }
     struct Files: Decodable { let motion: String }
     struct Joint: Decodable {
         let name, path: String
@@ -103,7 +89,6 @@ struct Metadata: Decodable {
     let layers: [Layer]
     let structures: [Structure]
     let patches: [Patch]?
-    let variants: Variants?
     let joints: [Joint]
     let clips: [Clip]
     let poses: [String: Pose]

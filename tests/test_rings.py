@@ -93,7 +93,7 @@ def test_holds_on_rings_that_a_strap_cannot_give_fail_by_name_and_the_dip_on_the
     _, results = judged(DATA / "rings_wrong.yaml", tmp_path, rays=False)
     held = results["anchors and props"]["detail"]
     assert "pose rings_too_low: ring_r's strap shorter than it is: it would push (a strap sags) by 66.3 mm" in held
-    assert {"anchors and props", "anchors and props, lite", "grip on a bar"} <= set(failed(results))
+    assert {"anchors and props", "grip on a bar"} <= set(failed(results))
     assert results["grip on a bar"]["detail"].startswith("pose ring_across_hand: palm_r: the bar or ring 75.")
     data = yaml.safe_load((DATA / "rings_wrong.yaml").read_text())
     data["poses"] = {"rings_too_high": data["poses"]["rings_too_high"]}
@@ -141,11 +141,10 @@ def test_a_bar_through_a_limb_or_a_thumb_fails_where_the_body_s_points_read_it_c
     _, results = judged(DATA / "against_the_body.yaml", tmp_path / "against")
     assert not failed(results), results
     solved, results = judged(DATA / "through_the_body.yaml", tmp_path / "through", rays=False)
-    assert failed(results) == ["anchors and props", "anchors and props, lite"], results
-    for name in failed(results):
-        detail = results[name]["detail"]
-        assert detail.startswith("pose thigh_through_bar: bar into thigh_r by 56."), detail
-        assert "pose thumb_through_bar: bar into thumb_0" in detail and "where it holds by 19." in detail, detail
+    assert failed(results) == ["anchors and props"], results
+    detail = results["anchors and props"]["detail"]
+    assert detail.startswith("pose thigh_through_bar: bar into thigh_r by 56."), detail
+    assert "pose thumb_through_bar: bar into thumb_0" in detail and "where it holds by 19." in detail, detail
     m, light = models
     sk, motion = m.skeleton, solved.motion
     closed = pose.Surface(light)

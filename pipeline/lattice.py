@@ -1,5 +1,4 @@
 import functools
-import io
 import zipfile
 from dataclasses import dataclass, field
 
@@ -63,7 +62,7 @@ class Body:
             {k: v[block] for k, v in self.raw.items()},
             {k: v[block[1]] for k, v in self.edge.items()},
             solid=self.solid,
-            part=self.part[block],
+            part=None if self.part is None else self.part[block],
             parts=self.parts,
         )
 
@@ -95,6 +94,11 @@ def whole(a, shape, f):
     return a[pad : pad + shape[0], : shape[1], : shape[2]]
 
 
+def bounds(mask):
+    held = [np.flatnonzero(mask.any(axis=other)) for other in ((1, 2), (0, 2), (0, 1))]
+    return np.array([at[0] for at in held]), np.array([at[-1] + 1 for at in held])
+
+
 def on_right(points):
     out = np.array(points, np.float64)
     out[:, 0] = -np.abs(out[:, 0])
@@ -113,13 +117,13 @@ def grow_inward(occ, depth, distance, h=H):
 
 
 def savez(path, arrays, compressed=False):
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED if compressed else zipfile.ZIP_STORED) as archive:
+    kind = zipfile.ZIP_DEFLATED if compressed else zipfile.ZIP_STORED
+    with zipfile.ZipFile(path, "w", kind) as archive:
         for name, array in arrays.items():
-            data = io.BytesIO()
-            np.lib.format.write_array(data, np.asanyarray(array), allow_pickle=False)
             entry = zipfile.ZipInfo(f"{name}.npy", date_time=(1980, 1, 1, 0, 0, 0))
-            entry.compress_type = archive.compression
-            archive.writestr(entry, data.getvalue())
+            entry.compress_type, entry.compress_level = kind, 1
+            with archive.open(entry, "w") as out:
+                np.lib.format.write_array(out, np.asanyarray(array), allow_pickle=False)
 
 
 def load(folder=BUILD):

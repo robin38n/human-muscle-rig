@@ -1,4 +1,5 @@
 import os
+import subprocess
 
 import pytest
 
@@ -31,3 +32,15 @@ def release():
 
     _built(stages.RELEASE)
     return stages.release()
+
+
+@pytest.fixture(autouse=True)
+def starts_no_whole_run(monkeypatch):
+    begin = subprocess.Popen.__init__
+
+    def checked(self, args, *more, **given):
+        if isinstance(args, (list, tuple)) and list(args[1:4]) == ["-m", "pipeline", "all"]:
+            pytest.fail("a test starts a whole run of the pipeline")
+        begin(self, args, *more, **given)
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", checked)

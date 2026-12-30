@@ -9,7 +9,6 @@ from . import TIE, keep_worst
 
 STRETCH_LIMIT = (0.35, 2.8)
 LIMITS = dict.fromkeys(("clip", "pose"), {"distorted": 0.02, "flipped": 0.02, "volume": (0.3, 2.6)})
-LITE_LIMITS = dict.fromkeys(("clip", "pose"), {"distorted": 0.041, "flipped": 0.024})
 CROSSING = 0.002
 CONTACT_LIMITS = dict.fromkeys(("clip", "pose"), 0.035)
 LIMB_LIMITS = {"upper": 0.036, "thigh": 0.037, "lower": 0.012}
@@ -23,7 +22,6 @@ FREE = 0.010
 OVER = "trapezius_lower", "trapezius_middle"
 FLECK_LIMIT, FLECK_STEP = 20e-6, 0.001
 JOINT_LIMITS = {"distorted": 0.20, "flipped": 0.22}
-LITE_JOINT_LIMITS = {"distorted": 0.36, "flipped": 0.22}
 WITH = {
     ("scapula", "upward", 1): [{"upper_arm": {"abduction": 30}}],
     ("upper_arm", "horizontal", 1): [{"upper_arm": {"abduction": 80}}],
@@ -168,19 +166,18 @@ class Faces:
         return int((distorted & beside).sum()) / total, int((flipped & beside).sum()) / total, volume
 
 
-def check_deformation(m, clips, motion, limits=LIMITS, variant="full", values=None, faces=None):
+def check_deformation(m, clips, motion, values=None, faces=None):
     cell_name = {i.cell: i.id for i in m.instances}
     frames = _sampled(clips, motion)
     start = {"distorted": (0.0, "", None), "flipped": (0.0, "", None), "volume": (1.0, "", None)}
-    worst = {kind: dict(start) for kind in limits}
+    worst = {kind: dict(start) for kind in LIMITS}
     faces = faces or Faces(m)
     found = each_frame(m.skeleton, [q for *_, q in frames], lambda stack: [faces.shares(f) for f in faces(stack)])
     for (kind, example, where, q), (distorted, flipped, volume) in zip(frames, found):
-        keep_worst(values, example, variant, "distorted", distorted)
-        keep_worst(values, example, variant, "flipped", flipped)
-        if variant == "full":
-            keep_worst(values, example, variant, "volume_low", min(volume.values()))
-            keep_worst(values, example, variant, "volume_high", max(volume.values()))
+        keep_worst(values, example, "distorted", distorted)
+        keep_worst(values, example, "flipped", flipped)
+        keep_worst(values, example, "volume_low", min(volume.values()))
+        keep_worst(values, example, "volume_high", max(volume.values()))
         w = worst[kind]
         if distorted > w["distorted"][0]:
             w["distorted"] = (distorted, where, q)
@@ -190,7 +187,7 @@ def check_deformation(m, clips, motion, limits=LIMITS, variant="full", values=No
         if abs(np.log(max(volume[cell], 1e-9))) > abs(np.log(max(w["volume"][0], 1e-9))):
             w["volume"] = (volume[cell], f"{cell_name.get(cell, f'cell {cell}')} in {where}", q)
     problems, details = [], []
-    for kind, limit in limits.items():
+    for kind, limit in LIMITS.items():
         w = worst[kind]
         for measure in ("distorted", "flipped"):
             value, where, q = w[measure]
@@ -199,13 +196,12 @@ def check_deformation(m, clips, motion, limits=LIMITS, variant="full", values=No
                 cell = int(np.bincount(faces.cell[distorted if measure == "distorted" else flipped]).argmax())
                 problems.append(f"{kind}s: {value:.2%} of the triangles {measure} (limit {limit[measure]:.1%}) in "
                                 f"{where}, most on {cell_name.get(cell, f'cell {cell}')}")  # fmt: skip
-        if "volume" in limit and not limit["volume"][0] <= w["volume"][0] <= limit["volume"][1]:
-            low, high = limit["volume"]
+        low, high = limit["volume"]
+        if not low <= w["volume"][0] <= high:
             problems.append(f"{kind}s: volume x{w['volume'][0]:.2f} (limit {low:g} to {high:g}) of {w['volume'][1]}")
-        volume = f", worst volume x{w['volume'][0]:.2f} ({w['volume'][1]})" if "volume" in limit else ""
         details.append(
             f"{kind}s: distorted {w['distorted'][0]:.2%} ({w['distorted'][1]}), flipped {w['flipped'][0]:.2%} "
-            f"({w['flipped'][1]}){volume}"
+            f"({w['flipped'][1]}), worst volume x{w['volume'][0]:.2f} ({w['volume'][1]})"
         )
     return not problems, "; ".join(problems + details)
 
@@ -283,7 +279,7 @@ def check_contacts(m, clips, motion, values=None, contacts=None):
     shares = each_frame(m.skeleton, [q for *_, q in frames],
                         lambda stack: [float((c > CROSSING).mean()) for c in contacts(stack)])  # fmt: skip
     for (kind, example, where, q), share in zip(frames, shares):
-        keep_worst(values, example, "full", "crossing", share)
+        keep_worst(values, example, "crossing", share)
         if share > worst[kind][0]:
             worst[kind] = (share, where, q)
     described = {}
@@ -429,7 +425,7 @@ def check_limbs(m, clips, motion, limbs=None, values=None):
     depths = each_frame(m.skeleton, [q for *_, q in frames], lambda stack: [deepest(limbs, d) for d in limbs(stack)])
     for (example, where, _), found in zip(frames, depths):
         for part, (k, depth) in found.items():
-            keep_worst(values, example, "full", f"limbs_{part}", depth)
+            keep_worst(values, example, f"limbs_{part}", depth)
             if depth > worst[part][0]:
                 worst[part] = (depth, f"{where}, {name.get(int(limbs.cell[limbs.points[k]]), 'a limb')}")
     problems = [
@@ -582,7 +578,7 @@ def check_lying(m, clips, motion, values=None, lying=None):
     worst = [(0.0, "", "")] * 2
     for (_, example, where, _), both in zip(frames, found):
         for k, (value, (share, name)) in enumerate(zip(("standing_off", "come_through"), both)):
-            keep_worst(values, example, "full", value, share)
+            keep_worst(values, example, value, share)
             if share > worst[k][0]:
                 worst[k] = share, name, where
     stands = f"of the inner side of a broad muscle stand {OFF[0] * 1000:g} mm further off than at rest "
@@ -689,18 +685,7 @@ def posed_ends(motion, together):
     return [(where, motion.solve(angles, where), index(joint)) for where, (joint, angles) in ends.items()], missed
 
 
-def check_limits(
-    m,
-    motion,
-    joint_limits=JOINT_LIMITS,
-    trunk=False,
-    limbs=None,
-    faces=None,
-    together=None,
-    placed=(),
-    clips=(),
-    ends=None,
-):
+def check_limits(m, motion, limbs=None, faces=None, together=None, placed=(), clips=(), ends=None):
     from .. import limits
 
     sk = m.skeleton
@@ -709,7 +694,7 @@ def check_limits(
     tasks, missed = ends or posed_ends(motion, together)
     used = {key[1] for clip in motion.clips.values() for key in clip["keys"]}
     worst = {key: (0.0, "") for key in ("distorted", "flipped", *LIMB_LIMITS)}
-    limbs, faces = (limbs or Limbs(m)) if trunk else None, faces or Faces(m)
+    faces = faces or Faces(m)
     tops = [sk.index(joint) for name in sk.config.get("limbs") or {} for joint in sk.joints(name)]
     moved = {j for top in tops for j in sk.below(top)}
     turning = {}
@@ -736,7 +721,7 @@ def check_limits(
             for part, (_, metres) in found.items():
                 if metres > worst[part][0]:
                     worst[part] = (metres, where)
-    broken = [key for key in joint_limits if worst[key][0] > joint_limits[key]]
+    broken = [key for key in JOINT_LIMITS if worst[key][0] > JOINT_LIMITS[key]]
     detail = (
         f"{len(motion.poses)} poses, {len(used)} of them keys of clips, and "
         f"{sum(len(clip['rotations']) for clip in clips)} frames; {sum(len(r) for r in together.ranges.values())} "
