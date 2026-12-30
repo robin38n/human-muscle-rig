@@ -268,7 +268,7 @@ def _opened(half, bones, alike, placed, room):
     for name in half.parts("beside"):
         (V, F), own = shapes.pop(name), name.partition("/")[2]
         others = [other for other, way in zip(bones, alike) if way != alike[bones.index(own)]]
-        stays = _nearest_bone(half, V, own, others, placed) >= room
+        stays = ~_approaches(half, V, own, others, placed, room)
         if len(F := F[stays[F].all(1)]):
             used, at = np.unique(F, return_inverse=True)
             shapes[name] = V[used], at.reshape(-1, 3)
@@ -285,8 +285,10 @@ def _finer(half, bones, alike, placed, within=SHUT):
             size = np.linalg.norm(V[edges[:, 0]] - V[edges[:, 1]], axis=1)
             some = np.flatnonzero((size[which] > FINER).any(1) & near[F].any(1))
             wide = size[which[some]].max(1) * (0.5 if within == SHUT else 2 / 3)
-            far = _nearest_bone(half, V[F[some]].mean(1), name, others, placed, wide=within + wide.max(initial=0.0))
-            some = some[far < within + wide]
+            close = _approaches(
+                half, V[F[some]].mean(1), name, others, placed, within + wide, wide=within + wide.max(initial=0.0)
+            )
+            some = some[close]
             split = np.zeros(len(edges), bool)
             split[which[some]] = True
             if not (split := split & (size > FINER)).any():
@@ -314,13 +316,14 @@ def _squeezed(half, box, bones, alike, placed, crowded=()):
     for b in np.unique(own[own >= 0]):
         some = np.flatnonzero(own == b)
         others = [name for name, way in zip(bones, alike) if way != alike[b]]
-        shut = far[some] + _nearest_bone(half, P[some], bones[b], others, placed, deep=True) < CLEFT
+        shut = _approaches(half, P[some], bones[b], others, placed, CLEFT, offset=far[some])
         for *pair, share in crowded:
             mine = bones[b].partition("/")[0]
             them = [name for name in others if {mine, name.partition("/")[0]} == set(pair)]
             at, rest = (half, P[some], bones[b], them), {name: T[:1] for name, T in placed.items()}
-            was, least = (np.minimum(_nearest_bone(*at, T, deep=True, wide=0.04), 0.04) for T in (rest, placed))
-            shut |= far[some] + least < share * (far[some] + was)
+            was = np.minimum(_nearest_bone(*at, rest, deep=True, wide=0.04), 0.04)
+            limit = share * (far[some] + was)
+            shut |= (far[some] + 0.04 < limit) | _approaches(*at, placed, limit, wide=0.04, offset=far[some])
         shut = some[shut]
         out += np.bincount(cube[shut], box.filled[cube[shut], tet[shut]], len(out))
     return out > PARTLY * np.maximum(box.filled.sum(1), 1e-300)
@@ -335,19 +338,58 @@ def _closest(on, V, reach):
     return out
 
 
+def _relative(placed, own, name):
+    ways = (np.linalg.inv(placed[name]) @ placed[own]).reshape(-1, 16)
+    return ways[np.unique(np.round(ways, 7), axis=0, return_index=True)[1]].reshape(-1, 4, 4)
+
+
+def _approaches(half, points, own, others, placed, limit, wide=0.0, offset=None):
+    wide = max(wide, 2 * ROUND)
+    limit = np.broadcast_to(limit, len(points))
+    out = np.zeros(len(points), bool)
+    for name in others:
+        which = np.flatnonzero(~out & (limit > 0)) if offset is None else np.flatnonzero(~out)
+        if not len(which):
+            break
+        W, F = half.bones[name]
+        low, high = W.min(0) - wide, W.max(0) + wide
+        T = _relative(placed, own, name)
+        at = points[which] @ T[:, :3, :3].transpose(0, 2, 1) + T[:, None, :3, 3]
+        pose, close = np.nonzero(((at > low) & (at < high)).all(2))
+        if len(close):
+            near, index = at[pose, close], which[close]
+            if offset is None:
+                bound = max(np.sqrt(np.finfo(float).tiny), np.nextafter(limit[index].max(), np.inf))
+                far = anatomy.nearest(near, W, F, bound)[0]
+                out[index[far < limit[index]]] = True
+                test = ~out[index]
+                out[index[test][anatomy.inside(near[test], W, F)]] = True
+            else:
+                inside = anatomy.inside(near, W, F)
+                short = offset[index] < limit[index]
+                out[index[inside & short]] = True
+                test = ~out[index] & (inside | short)
+                where = index[test]
+                far = anatomy.away(near[test], W, F)
+                out[where[offset[where] + np.where(inside[test], -far, far) < limit[where]]] = True
+    return out
+
+
 def _nearest_bone(half, points, own, others, placed, deep=False, wide=0.0):
     out, wide = np.full(len(points), np.inf), max(wide, 2 * ROUND)
+    if not len(points):
+        return out
     for name in others:
         W, F = half.bones[name]
-        low, high, back = W.min(0) - wide, W.max(0) + wide, np.linalg.inv(placed[name])
-        ways = (back @ placed[own]).reshape(-1, 16)
-        for T in ways[np.unique(np.round(ways, 7), axis=0, return_index=True)[1]].reshape(-1, 4, 4):
-            at = points @ T[:3, :3].T + T[:3, 3]
-            close = np.flatnonzero(((at > low) & (at < high)).all(1))
-            if len(close):
-                far = anatomy.away(at[close], W, F)
-                far[anatomy.inside(at[close], W, F)] *= -1.0 if deep else 0.0
-                out[close] = np.minimum(out[close], far)
+        low, high = W.min(0) - wide, W.max(0) + wide
+        T = _relative(placed, own, name)
+        at = points @ T[:, :3, :3].transpose(0, 2, 1) + T[:, None, :3, 3]
+        pose, close = np.nonzero(((at > low) & (at < high)).all(2))
+        if len(close):
+            near = at[pose, close]
+            far = anatomy.away(near, W, F)
+            far[anatomy.inside(near, W, F)] *= -1.0 if deep else 0.0
+            np.minimum.at(out, close, far)
     return out
 
 

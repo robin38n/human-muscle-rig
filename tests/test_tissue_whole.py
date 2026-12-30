@@ -71,6 +71,25 @@ def test_straight_edges_follow_affine_motion_but_can_miss_the_tissue_between_ver
     assert measure.edge_midpoints(own)(x) == {"total": len(edge), "mapped": 0, "maximum": None}
 
 
+def test_regions_reuse_the_rest_geometry_but_each_has_its_own_system(elbow, half, tmp_path, monkeypatch):
+    seen = []
+
+    def load(log):
+        seen.append(1)
+        return half, half
+
+    monkeypatch.setattr(rest, "load", load)
+    monkeypatch.setattr(solve, "KEPT", tmp_path)
+    monkeypatch.setitem(TABLE["regions"], "other", TABLE["regions"]["elbow"])
+    results = solve.run(["elbow", "other"], sets=(), workers=1, log=lambda *_: None)
+    left, right = (results[name][0] for name in ("elbow", "other"))
+    assert len(seen) == 1
+    assert left.system is not right.system
+    assert solve._stamp(left) == solve._stamp(right)
+    left.system.X[0, 0] += 1e-8
+    assert not np.array_equal(left.system.X, right.system.X)
+
+
 def test_a_region_is_worked_out_kept_taken_again_and_judged(elbow, half, tmp_path, monkeypatch):
     said = []
     own, found = solve.run(["elbow"], workers=2, folder=tmp_path, log=said.append)["elbow"]

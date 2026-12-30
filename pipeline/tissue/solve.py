@@ -312,11 +312,11 @@ ALL = tuple(kind for stage in STAGES[:3] for kind in stage)
 class _Work:
     starts = None
 
-    def __init__(self, name, sets, load, side, folder, log, warm=False):
+    def __init__(self, name, sets, load, side, folder, log, warm=False, halves=None):
         self.name, self.log, self.busy = name, log, set()
         self.folder = folder or KEPT / name
         self.folder.mkdir(parents=True, exist_ok=True)
-        self.own = build(name, log=log, side=side)
+        self.own = build(name, halves=halves, log=log, side=side)
         if warm:
             self.starts = _starts(self.own, self.folder / "starts.npz")
             self.own.start_key = kept.key(self.starts)
@@ -433,13 +433,16 @@ def run(
     keep_regions=True,
     warm=False,
 ):
-    works = []
+    works, halves = [], None
     for name in names:
-        work = _Work(name, sets, load, side, folder, log, warm)
+        if halves is None:
+            halves = rest.load(log=log)
+        work = _Work(name, sets, load, side, folder, log, warm, halves)
         if not keep_regions and all(place[1] != "passive" for place in work.wanted):
             work.own = work.own.motion
             anatomy.release()
         works.append(work)
+    del halves
     workers = workers or parallel.jobs()
     given = {"PIPELINE_JOBS": str(threads), "OPENBLAS_NUM_THREADS": str(threads)}
     before, running = {k: os.environ.get(k) for k in given}, {}

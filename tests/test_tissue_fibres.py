@@ -193,6 +193,39 @@ def test_a_point_that_another_bone_runs_into_is_no_end():
     assert still[2] > region.CLEFT
 
 
+def test_approaching_a_bone_agrees_with_the_nearest_distance_in_every_pose():
+    bones = {
+        "left": box([-0.028, -0.02, -0.008], [-0.01, 0.02, 0.008], (2, 4, 2)),
+        "right": box([0.007, -0.02, -0.01], [0.02, 0.02, 0.01], (2, 4, 2)),
+    }
+    rng = np.random.default_rng(42)
+    points = rng.uniform(-0.04, 0.04, (530, 3))
+    placed = {name: np.tile(np.eye(4), (6, 1, 1)) for name in ("own", *bones)}
+    for path in placed.values():
+        path[:4, :3, 3] = rng.uniform(-0.015, 0.015, (4, 3))
+    args = SimpleNamespace(bones=bones), points, "own", list(bones), placed
+    for deep in (True, False):
+        gap = region._nearest_bone(*args, deep=deep)
+        assert np.isinf(gap).any() and np.any(gap < region.CLEFT)
+        if deep:
+            assert np.any(gap < 0)
+        offset = rng.uniform(-0.01, 0.01, len(points)) if deep else None
+        total = gap + offset if deep else gap
+        threshold = np.minimum(total, 0.03)
+        for limit in (region.CLEFT, threshold, np.nextafter(threshold, np.inf), np.nextafter(threshold, -np.inf)):
+            got = region._approaches(*args, limit, offset=offset)
+            assert np.array_equal(got, total < limit)
+
+
+def test_zero_gap_is_strictly_less_than_the_first_positive_distance():
+    V, F = box([-0.028, -0.02, -0.008], [-0.01, 0.02, 0.008], (2, 4, 2))
+    placed = {name: np.eye(4)[None] for name in ("own", "bone")}
+    args = SimpleNamespace(bones={"bone": (V, F)}), V, "own", ["bone"], placed
+    on = region._nearest_bone(*args) == 0
+    assert on.any() and not region._approaches(*args, 0).any()
+    assert np.array_equal(region._approaches(*args, np.nextafter(0.0, 1.0)), on)
+
+
 def test_a_value_spreads_along_the_fibres_and_hardly_across_them():
     V, F = box([0.0, 0.0011, 0.0013], [0.24 - 1e-9, 0.1589, 0.0087], (24, 16, 1))
     own = cage.around(V, F, 0.01)
