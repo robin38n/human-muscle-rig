@@ -196,10 +196,11 @@ static void carried(const struct laid *s, const struct press *press, const int64
         const double went = much[0] * gone[face[0]] + much[1] * gone[face[1]] + much[2] * gone[face[2]];
         if (went <= *until) continue;
         const double *a = x[face[0]][0], *b = x[face[1]][0], *c = x[face[2]][0];
-        Way at, way, more;
+        double at[3 * POSES];
+        Way way, more;
         for (int k = 0; k < 3 * POSES; k++)
-            at[0][k] = ADDED_AS_SCIPY_ROUNDS(ADDED_AS_SCIPY_ROUNDS(much[0] * a[k], b[k], much[1]), c[k], much[2]);
-        *until = went + pressed(press, spot, cell, fields, last, at, way, more);
+            at[k] = ADDED_AS_SCIPY_ROUNDS(ADDED_AS_SCIPY_ROUNDS(much[0] * a[k], b[k], much[1]), c[k], much[2]);
+        *until = went + pressed(press, spot, cell, fields, last, (const Beam *)at, way, more);
         if (*until > -INFINITY) continue;
         spread(face, much, way[0], sum);
         if (press->settled > 0) spread(face, much, more[0], settled);
@@ -222,19 +223,19 @@ static void thickened(const struct laid *s, const Way *x, Way *crossing, Way *su
     for (int64_t n = 0; n < s->walls; n++) {
         const struct wall g = s->wall[n];
         const Beam *a = x[g.a], *b = x[g.b];
-        Way out = {{0}};
+        double out[3 * POSES] = {0}, *ox = out, *oy = out + POSES, *oz = out + 2 * POSES;
         for (int64_t f = g.first; f < g.last; f++) {
             const double *way = crossing[s->fan[f].of][0], much = s->fan[f].much;
-            for (int k = 0; k < 3 * POSES; k++) out[0][k] = ADDED_AS_SCIPY_ROUNDS(out[0][k], way[k], much);
+            for (int k = 0; k < 3 * POSES; k++) out[k] = ADDED_AS_SCIPY_ROUNDS(out[k], way[k], much);
         }
         for (int p = 0; p < POSES; p++) {
             const double u = a[0][p] - b[0][p], v = a[1][p] - b[1][p], w = a[2][p] - b[2][p];
-            const double thick = ADDED_AS_SCIPY_ROUNDS(u * out[0][p], w, out[2][p]) + v * out[1][p];
+            const double thick = ADDED_AS_SCIPY_ROUNDS(u * ox[p], w, oz[p]) + v * oy[p];
             const double change = thick - g.thick, much = (change < 0 ? g.thinner : g.thicker) * change;
-            out[0][p] *= much, out[1][p] *= much, out[2][p] *= much;
+            ox[p] *= much, oy[p] *= much, oz[p] *= much;
         }
-        added(sum[g.a][0], out[0], 1);
-        added(sum[g.b][0], out[0], -1);
+        added(sum[g.a][0], out, 1);
+        added(sum[g.b][0], out, -1);
     }
 }
 
