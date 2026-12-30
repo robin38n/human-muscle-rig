@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.spatial import cKDTree
 
 from pipeline import native, pose, rays, rust
 from pipeline.checks import body
@@ -94,12 +95,25 @@ def test_the_nearest_points_are_the_nearest_by_hand_and_by_scipy_however_the_poi
             for start in (None, rng.integers(-1, count, len(asked))):
                 found = native.nearest(moved, order, asked, reach, native.beside(asked), start)
                 assert np.array_equal(found, expected)
-            assert np.array_equal(native._nearest(moved, asked, reach), expected)
+            apart, number = cKDTree(moved).query(asked, distance_upper_bound=reach)
+            assert np.array_equal(np.where(np.isfinite(apart), number, -1), expected)
     assert len(native.nearest(points, order, asked[:0], 1.0)) == 0
     points[count // 2, 1] = np.nan
-    for find in (native.nearest, lambda points, order, *how: native._nearest(points, *how)):
-        with pytest.raises(ValueError, match="must be finite"):
-            find(points, order, asked, 1.0)
+    with pytest.raises(ValueError, match="must be finite"):
+        native.nearest(points, order, asked, 1.0)
+
+
+@pytest.mark.parametrize("count", [2, 17, 700])
+def test_of_points_equally_near_the_lowest_is_found_whatever_the_order_and_the_start(count):
+    rng = np.random.default_rng(count)
+    points = rng.integers(0, 5, (count, 3)) * 0.25
+    asked = rng.integers(-1, 10, (600, 3)) * 0.125
+    for reach in (0.2, 0.25, 9.0):
+        expected = _nearest_by_hand(points, asked, reach)
+        for _ in range(3):
+            order, turn = rng.permutation(count), rng.permutation(len(asked))
+            start = rng.integers(-1, count, len(asked))
+            assert np.array_equal(native.nearest(points, order, asked, reach, turn, start), expected)
 
 
 def _turned(skeleton, frames, by=0.4):

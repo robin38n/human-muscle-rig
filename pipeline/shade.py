@@ -1,8 +1,8 @@
 import numpy as np
 from scipy import ndimage
-from scipy.spatial import cKDTree
 
 from . import native, parallel, voxel
+from .tree import Tree
 
 DISTANCES = np.array([0.003, 0.006, 0.010, 0.015, 0.021, 0.028])
 RAYS = 24
@@ -161,7 +161,7 @@ def seen_lines(V, N, F, code, line, soft, density, grid, fine):
     order = np.argsort(owner, kind="stable")
     codes, first = np.unique(owner[order], return_index=True)
     trees = {
-        c: (cKDTree(mine), mine.min(0) - NEAR[1], mine.max(0) + NEAR[1])
+        c: (Tree(mine), mine.min(0) - NEAR[1], mine.max(0) + NEAR[1])
         for c, mine in zip(codes, np.split(points[order], first[1:]))
     }
     ask = np.flatnonzero(out & soft & (line > 0))
@@ -173,7 +173,7 @@ def seen_lines(V, N, F, code, line, soft, density, grid, fine):
         d = np.full(len(q), np.inf)
         for other, (tree, tlo, thi) in trees.items():
             if other != c and (hi >= tlo).all() and (lo <= thi).all():
-                d = np.minimum(d, tree.query(V[q], distance_upper_bound=NEAR[1])[0])
+                d = np.minimum(d, tree.query(V[q], reach=NEAR[1])[0])
         return q, d
 
     for q, d in parallel.tmap(measure_group, np.unique(code[ask])):
