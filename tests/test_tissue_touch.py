@@ -286,6 +286,26 @@ def test_a_separating_plane_cannot_discard_a_pair_that_can_touch(kind):
 
 
 @needs_compiler
+def test_a_second_large_contact_set_needs_only_one_search(monkeypatch):
+    V, on = _two(_sheet(0, 9), _sheet(0.01, 9))
+    original = touch._kernel
+    calls = []
+
+    def recorded(*args):
+        calls.append(None)
+        return original("contacts")(*args)
+
+    monkeypatch.setattr(touch, "_kernel", lambda name: recorded if name == "contacts" else original(name))
+    first = touch.contacts(on, V, 1.0, False)
+    assert len(first[0]) > 2048
+    calls.clear()
+    second = touch.contacts(on, V, 1.0, False)
+    assert len(calls) == 1
+    for a, b in zip(first[:3], second[:3]):
+        assert a.tobytes() == b.tobytes()
+
+
+@needs_compiler
 def test_the_contact_box_filter_keeps_every_pair_inside_its_shortest_reach():
     V, on = _two(_sheet(0.0), _sheet(0.0625))
     on.reach[:] = 0.0625

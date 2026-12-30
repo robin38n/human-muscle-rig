@@ -267,6 +267,7 @@ class Surfaces:
     gone: tuple = None
     inside: dict = None
     shortlist: tuple = None
+    press_room = 2048
 
     @classmethod
     def of(cls, X, faces, body, rigid, tied, reach):
@@ -461,7 +462,7 @@ def contacts(on, x, size, stiffness=True):
     if (kernel := _kernel("contacts")) is None:
         return None
     faces, edges, of = _possible(on, x)
-    room = 2048
+    room = on.press_room
     while True:
         chosen, energy, force = np.empty(room, np.int64), np.empty(room), np.empty((room, 12))
         soft, exact = (np.empty((room if stiffness else 1, 12, 12)) for _ in range(2))
@@ -471,7 +472,7 @@ def contacts(on, x, size, stiffness=True):
             raise MemoryError("no room for what presses")
         if found <= room:
             break
-        room = found
+        on.press_room = room = (found + 255) // 256 * 256
     chosen, first = chosen[:found], int(np.searchsorted(chosen[:found], len(faces)))
     pairs = np.concatenate([faces[chosen[:first]], edges[chosen[first:] - len(faces)]])
     return pairs, energy[:found], force[:found].reshape(-1, 4, 3), soft[:found], exact[:found]
