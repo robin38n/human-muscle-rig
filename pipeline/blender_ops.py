@@ -26,20 +26,25 @@ def _edges(F):
     return ends[first[order]], np.roll(place[which].reshape(-1, 3), -1, axis=1)
 
 
-def _new_mesh(name, V, F):
-    edges, begins = _edges(F)
+def _put(me, name, kind, domain, values):
+    held = me.attributes.get(name) or me.attributes.new(name, kind, domain)
+    held.data.foreach_set("value", np.ascontiguousarray(values, np.int32).ravel())
+
+
+def _new_mesh(name, V, F, ordered=True):
     me = bpy.data.meshes.new(name)
     me.vertices.add(len(V))
     me.vertices.foreach_set("co", np.ascontiguousarray(V, dtype=np.float32).ravel())
     me.loops.add(len(F) * 3)
-    me.loops.foreach_set("vertex_index", np.ascontiguousarray(F, dtype=np.int32).ravel())
-    me.edges.add(len(edges))
-    me.edges.foreach_set("vertices", edges.astype(np.int32).ravel())
-    me.loops.foreach_set("edge_index", begins.astype(np.int32).ravel())
     me.polygons.add(len(F))
     me.polygons.foreach_set("loop_start", np.arange(0, len(F) * 3, 3, dtype=np.int32))
-    me.polygons.foreach_set("loop_total", np.full(len(F), 3, dtype=np.int32))
-    me.update()
+    _put(me, ".corner_vert", "INT", "CORNER", F)
+    if ordered:
+        edges, begins = _edges(F)
+        me.edges.add(len(edges))
+        _put(me, ".edge_verts", "INT32_2D", "EDGE", edges)
+        _put(me, ".corner_edge", "INT", "CORNER", begins)
+    me.update(calc_edges=not ordered)
     return me
 
 
@@ -132,8 +137,8 @@ def render(layers, path, azimuth, elevation, center, height, resolution, samples
     for i, layer in enumerate(layers):
         if not len(layer["F"]):
             continue
-        me = _new_mesh(f"layer{i}", _to_blender(layer["V"]), layer["F"])
-        me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), dtype=bool))
+        me = _new_mesh(f"layer{i}", _to_blender(layer["V"]), layer["F"], ordered=False)
+        me.shade_smooth()
         colors = np.concatenate(
             [np.asarray(layer["color"], dtype=np.float32), np.ones((len(layer["V"]), 1), np.float32)], axis=1
         )
