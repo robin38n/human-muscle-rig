@@ -216,7 +216,7 @@ class Areolar:
             at = slice(start, start + 512)
             x, first, nearby = P[points[at]], faces[face[at]], self.ring[face[at]]
             same = (faces[nearby, :, None] == first[:, None, None, :]).any(axis=-1)
-            row, col = np.nonzero(same.sum(axis=2) == 1)
+            row, col = np.nonzero((same.sum(axis=2) >= 1) & (nearby != face[at, None]))
             if not len(row):
                 continue
             here = meshops.on_triangles(x, P[first])
@@ -276,6 +276,8 @@ class Areolar:
         i, j = np.nonzero(portions)
         fraction, adjacent = portions[i, j], self.across[source[i], j]
         other, weight = self._around(P, points, face) if around is None else around
+        agree = adjacent == other[i]
+        fraction[agree] = np.maximum(fraction[agree], weight[i[agree]])
         more = np.flatnonzero((other >= 0) & ~portions.any(1))
         if len(more):
             i = np.concatenate((i, more))

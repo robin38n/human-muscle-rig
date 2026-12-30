@@ -130,7 +130,7 @@ pub extern "C" fn glide(
                 if span <= diff || span <= f64::EPSILON * d || 1.0 - diff / span <= side {
                     continue;
                 }
-                if f.iter().filter(|v| origin.contains(v)).count() == 1 {
+                if f.iter().any(|v| origin.contains(v)) {
                     second = k as i64;
                     side = 1.0 - diff / span;
                 }

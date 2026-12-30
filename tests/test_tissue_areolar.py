@@ -387,6 +387,27 @@ def test_the_two_sides_of_a_hollow_can_meet_at_just_one_vertex(native, monkeypat
     assert np.array_equal(layer.glide(P).size, [1.0])
 
 
+@pytest.mark.parametrize("native", [False, True])
+def test_the_same_edge_keeps_the_same_pull_when_the_nearest_face_switches(native, monkeypatch):
+    if not native:
+        monkeypatch.setattr(areolar, "_corner", lambda: None)
+        monkeypatch.setattr(areolar, "_split", lambda: None)
+    P = np.array([[0, 0, 0], [13, 0, 0], [11, 3, -2], [12, -5, -0.2], [1.5, -5, 2.4], [2, 0, 2.4]]) * 0.001
+    F = np.array([[0, 1, 2], [1, 0, 3], [3, 0, 4]], np.int64)
+    body = np.array([1, 1, 1, 1, 1, 0])
+    on = areolar.touch.Surfaces.of(P, F, np.zeros(len(P), int), body, np.full((len(P), 1), -1), np.full(len(P), GAP))
+    layer = areolar.Areolar(on, P, 1, [1], body == 0)
+    points, face = np.array([5, 5], np.int64), np.array([0, 1], np.int64)
+    for y in (-5e-6, -8e-7, -7e-7, 0, 5e-6):
+        P[-1, 1] = y
+        rows, other, share, keep = layer._between(P, points, face)
+        np.testing.assert_array_equal(rows, [0, 1])
+        np.testing.assert_array_equal(other, [2, 2])
+        assert 0 < share[0] < 0.5
+        assert share[0] == pytest.approx(share[1])
+        np.testing.assert_allclose(keep + share, 1)
+
+
 def test_points_beyond_either_side_of_a_fold_do_not_join_its_pulls():
     layer, P = crease()
     for x, y in ((-0.002, 0.002), (0.002, -0.002), (0.002, 0.011)):
