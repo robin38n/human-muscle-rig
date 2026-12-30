@@ -747,6 +747,7 @@ class System:
             x, P, energy = self._corrected(*found[:3])
             if n >= SOON and residual > 10 * FORCE:
                 x, P = self._eased(x, P, state, asked, (state.energy - energy) / self._cost())
+            del state, found
         state = self.state(x, P, stiffness=False)
         why = f"not at rest after {most} steps"
         return x, self.report(x, P, state, at, False, why, most, self.residual(state), last, begin)
@@ -1095,6 +1096,7 @@ class System:
             if blocked and self.cover(bare, inside):
                 state = None
             if share >= 1:
+                state = None
                 before = self.cells.S, self.cells.a, self.on.tied.copy(), self.by, self.out
                 pressures, tight, through = self.pressures, self.tight, self.through
                 previous = getattr(load, "r", None)
@@ -1118,7 +1120,7 @@ class System:
                 else:
                     y, report = self.settle(y, T1, ahead, *(AFTER, FORCE, MOVE, load) if asked else (STEPS, *PASSING))
                 if report.settled or not asked:
-                    step, s, x, state, tries = abs(ahead - s), ahead, y, None, 0
+                    step, s, x, tries = abs(ahead - s), ahead, y, 0
                     eased = EASES + 1 if asked else 0
                     T, P = T1, self.points(x, T1)
                     if load is not None and not asked and (own := load(x, s)) is not None:
@@ -1138,7 +1140,6 @@ class System:
                     load.r = previous
                 self._last, self.on.looked = (None, None), None
                 share, why = 0.5, report.why
-                state = None
             elif tries < TRIES and step > FINE * most:
                 step, tries = abs(ahead - s) * max(0.1, 0.8 * share), tries + 1
                 continue
