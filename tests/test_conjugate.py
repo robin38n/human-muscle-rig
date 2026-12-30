@@ -3,9 +3,7 @@ import pytest
 from scipy import ndimage, sparse
 from scipy.sparse.linalg import cg
 
-from pipeline import conjugate, native
-
-needs_rust = pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
+from pipeline import conjugate
 
 
 def body(seed):
@@ -28,7 +26,6 @@ def body(seed):
     return links + sparse.diags(diagonal, format="csr"), 1 / diagonal, rng
 
 
-@needs_rust
 @pytest.mark.parametrize("seed", range(3))
 def test_the_compiled_solver_takes_the_steps_of_scipy_to_the_last_bit(seed):
     matrix, scale, rng = body(seed)
@@ -41,9 +38,8 @@ def test_the_compiled_solver_takes_the_steps_of_scipy_to_the_last_bit(seed):
     assert not system.solve(np.zeros(n), rtol=1e-5, maxiter=9)[0].any()
 
 
-def test_without_rust_scipy_solves(monkeypatch):
-    matrix, scale, rng = body(0)
-    b = rng.normal(size=len(scale))
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
-    x, failed = conjugate.System(matrix, scale).solve(b, rtol=1e-9, maxiter=5000)
-    assert not failed and np.allclose(matrix @ x, b, atol=1e-6)
+def test_a_matrix_with_a_row_wider_than_a_lattice_makes_is_refused():
+    matrix = np.eye(9)
+    matrix[0] = 1
+    with pytest.raises(ValueError, match="more than seven entries"):
+        conjugate.System(sparse.csr_matrix(matrix), np.ones(9))
