@@ -47,13 +47,18 @@ pub extern "C" fn filled(given: Given<bool>, shape: &[usize; 3], by: usize, mut 
     }
 }
 
+fn repeated<const BY: usize>(fine: &mut [bool], given: &[bool]) {
+    fine.as_chunks_mut::<BY>().0.iter_mut().zip(given).for_each(|(fine, cell)| *fine = [*cell; BY]);
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn whole(given: Given<bool>, shape: &[usize; 3], by: usize, mut out: Filled<bool>) {
     let blocks = Blocks::of(shape, by);
     let mut fine = vec![false; blocks.deep * by];
     for (block, given) in given.chunks_exact(blocks.deep).enumerate() {
-        for (fine, cell) in fine.chunks_exact_mut(by).zip(given) {
-            fine.fill(*cell);
+        match by {
+            2 => repeated::<2>(&mut fine, given),
+            _ => fine.chunks_exact_mut(by).zip(given).for_each(|(fine, cell)| fine.fill(*cell)),
         }
         for row in blocks.rows(block) {
             let along = row.len();

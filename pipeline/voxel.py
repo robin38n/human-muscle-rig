@@ -316,6 +316,23 @@ def interpolated(field, at, outside=None):
     return out.reshape(*many, *parts)
 
 
+def zoomed(field, by, wanted, ahead=(0, 0, 0)):
+    field, wanted = np.ascontiguousarray(field, np.float32), np.ascontiguousarray(wanted, bool)
+    if field.ndim != 3 or wanted.ndim != 3:
+        raise ValueError(f"a field {field.shape} is not zoomed to {wanted.shape}")
+    out = np.empty(np.count_nonzero(wanted), np.float32)
+    shape = np.array(field.shape, np.int64), wanted, np.array(wanted.shape, np.int64), by, np.array(ahead, np.int64)
+    native.compiled("grids", "zoomed")(field, shape[0], *shape[1:], out)
+    return out
+
+
+def enclosed(points, planes, low, high, most):
+    points, planes = np.ascontiguousarray(points, np.float64), np.ascontiguousarray(planes, np.float64)
+    out = np.empty(len(points), bool)
+    native.compiled("grids", "enclosed")(points, planes, low, high, most, out)
+    return out
+
+
 def _extreme(field, size, largest):
     if size % 2 == 0:
         raise ValueError(f"a box {size} cells wide has no cell in its middle")

@@ -199,6 +199,26 @@ def test_the_way_up_a_field_is_its_gradient_at_length_one(shape):
         voxel.uphill(field[:1], H, 1e-9)
 
 
+@pytest.mark.parametrize(("by", "ahead"), [(2, (0, 0, 0)), (2, (1, 0, 0)), (3, (2, 1, 0))])
+def test_the_fine_cells_wanted_read_the_coarse_field_at_their_centres(by, ahead):
+    field = np.random.default_rng(by).normal(size=(5, 6, 7)).astype(np.float32)
+    wanted = np.random.default_rng(ahead[0]).random((5 * by - ahead[0], 6 * by, 7 * by)) < 0.3
+    places = ((np.argwhere(wanted) + ahead).T + 0.5) / by - 0.5
+    _same([voxel.zoomed(field, by, wanted, ahead)], [voxel.interpolated(field, places)])
+
+
+@pytest.mark.parametrize("many", [4, 5, 8, 31])
+def test_the_points_enclosed_are_those_on_the_inner_side_of_every_plane(many):
+    rng = np.random.default_rng(many)
+    normals = rng.normal(size=(many, 3))
+    planes = np.column_stack([normals / np.linalg.norm(normals, axis=1)[:, None], -0.3 - rng.random(many)])
+    points = rng.random((4000, 3)) * 3 - 1.5
+    low, high = np.full(3, -1.0), np.full(3, 1.2)
+    expected = ((points >= low) & (points <= high)).all(axis=1)
+    expected &= (points @ planes[:, :3].T + planes[:, 3] <= 1e-12).all(axis=1)
+    assert np.array_equal(voxel.enclosed(points, planes, low, high, 1e-12), expected) and expected.any()
+
+
 def test_a_field_cut_off_where_it_is_felt_no_more_has_the_same_surface():
     at = np.stack(np.meshgrid(*3 * [np.arange(-30, 31)], indexing="ij"))
     solid = (np.linalg.norm(at, axis=0) < 14) & (np.abs(at[0]) > 1)
