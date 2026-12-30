@@ -183,6 +183,30 @@ def picture(V, F, direction, step):
     return out
 
 
+def window(q, F, size):
+    from . import native
+
+    out = np.full((size, size), native.NONE)
+    if len(F):
+        (u, w, z), F = np.ascontiguousarray(q.T), np.ascontiguousarray(F, np.int64)
+        (i0, i1), (j0, j1) = ((int(np.floor(k[F].min())), int(np.ceil(k[F].max()))) for k in (u, w))
+        wide, bits = j1 - j0 + 1, int(len(F) - 1).bit_length()
+        there, back = np.full((2, (i1 - i0 + 1) * wide), native.NONE)
+        if cast := native.cast():
+            cast(u, w, z, F, len(F), i0, j0, wide, bits, there, back)
+        else:
+            i, j, depth, behind, face = _laid(_corners(q, F), None, 0)
+            line = ((i - i0) * wide + j - j0).astype(np.int64)
+            np.minimum.at(there, line, ((depth * 2 + behind) << bits) + face)
+        i, j = (slice(max(k, 0), min(k_end + 1, size)) for k, k_end in ((i0, i1), (j0, j1)))
+        out[i, j] = there.reshape(-1, wide)[i.start - i0 : i.stop - i0, j.start - j0 : j.stop - j0]
+    face, depth, behind = np.full(out.shape, -1), np.full(out.shape, np.inf), np.zeros(out.shape, bool)
+    if (hit := out != native.NONE).any():
+        keys = out[hit]
+        face[hit], depth[hit], behind[hit] = keys & ((1 << bits) - 1), (keys >> bits + 1) * 1e-7, keys >> bits & 1
+    return face, depth, behind
+
+
 def looking(view):
     az, el = np.radians(view["azimuth"]), np.radians(view["elevation"])
     return -np.array([np.sin(az) * np.cos(el), np.sin(el), np.cos(az) * np.cos(el)])

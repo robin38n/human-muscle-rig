@@ -1,0 +1,485 @@
+poses:
+  arm forward 175: {upper_arm: {flexion: 175}}
+  shrug: {scapula: {elevation: 10}, shoulder: {elevation: 20}}
+  arms back 60 and elbows bent: {spine: {flexion: 0.6}, upper_arm: {flexion: -60, abduction: 16, rotation: -8}, scapula: {protraction: -6, elevation: 7, upward: 7}, forearm: {flexion: 85}}
+  arm turned out 60: {upper_arm: {abduction: 20, rotation: 60}}
+  arm forward 120: {upper_arm: {flexion: 120}}
+  arms back 124 and back rounded: {upper_arm: {flexion: -124, abduction: 4, rotation: -1}, shoulder: {elevation: 10}, spine: {flexion: [5, 5, 6, 6, 6]}, radius: {supination: -170}}
+  head turned 22: {neck: {rotation: 22}}
+  hang: {upper_arm: {flexion: 157, abduction: -6, rotation: -6}, shoulder: {elevation: 21}}
+  arm to the side 150: {upper_arm: {abduction: 150, rotation: 45}}
+  rest: {}
+  elbow bent 100: {forearm: {flexion: 100}}
+  elbow bent 145: {forearm: {flexion: 145}}
+  forearm turned 160: {radius: {supination: -160}}
+  fist: {fingers_01: {flexion: 80}, fingers_02: {flexion: 90}, fingers_03: {flexion: 60}, thumb_02: {flexion: 40}, thumb_03: {flexion: 50}}
+  side bend: {spine: {side_bend: 7}}
+  bent far to the left: {spine: {side_bend: [4, 8.8, 9.6, 8.3, 6.6]}, upper_arm_r: {flexion: -12, abduction: -11, rotation: -40}, upper_arm_l: {flexion: -10, abduction: 28, rotation: -32}, forearm_r: {flexion: 25}, forearm_l: {flexion: 9}, thigh_l: {flexion: 5, abduction: 6, rotation: -2}, thigh_r: {abduction: -2.5}, shin_l: {flexion: 11}}
+  trunk curled up: {spine: {flexion: [8, 8.3, 8.3, 11.5, 13]}, thigh: {flexion: 27}, shin: {flexion: 90}, upper_arm: {abduction: 88, horizontal: -2, rotation: 73}, scapula: {protraction: -7, elevation: 1}, forearm: {flexion: 122}}
+  belly curled in and legs lifted: {spine: {flexion: [12.4, 12.4, 9.6, 4.2, 0.9]}, thigh: {flexion: 70}, upper_arm: {flexion: 5, abduction: 146, rotation: 48}, shoulder: {elevation: 8}, scapula: {protraction: -11, elevation: -3, upward: -8}}
+  hip bent 90: {thigh: {flexion: 90}, shin: {flexion: 90}}
+  squatting: {upper_arm: {flexion: 122, rotation: -30}, thigh: {flexion: 129, abduction: 20, rotation: 14}, shin: {flexion: 116, rotation: -30}, foot: {dorsiflexion: 26, inversion: -12}}
+  knee bent 90: {shin: {flexion: 90}}
+  knee bent 100: {shin: {flexion: 100}}
+  toes bent up 60: {toes: {extension: 60}}
+  foot down 45: {foot: {dorsiflexion: -45}}
+
+places:
+  shoulder-1:
+    where: top of the shoulder, where deltoid and trapezius end on the bone
+    pose: arm forward 175
+    view: [200, 30]
+    at: {male: [-0.154, 1.341, 0.085], female: [-0.136, 1.233, 0.083]}
+    radius: 44
+    of: [deltoid_anterior, deltoid_lateral, trapezius_upper]
+    measures:
+      creased: {limit: {male: 2.8, female: 2.3}}
+  shoulder-2:
+    where: between the raised upper trapezius and the collarbone
+    pose: shrug
+    view: [30, 25]
+    at: {male: [-0.074, 1.356, 0.085], female: [-0.065, 1.245, 0.083]}
+    radius: 44
+    of: [trapezius_upper]
+    measures:
+      open: {limit: {male: 7, female: 6.7}, of: [trapezius_upper, clavicle, sternocleidomastoid], across: 12, deep: 10}
+  shoulder-3:
+    where: back of the shoulder with the arm behind the body
+    pose: arms back 60 and elbows bent
+    view: [185, 10]
+    at: {male: [-0.155, 1.255, 0.055], female: [-0.137, 1.157, 0.057]}
+    radius: 36
+    of: [deltoid_posterior, triceps_long, teres_major, teres_minor, latissimus_dorsi]
+    measures:
+      creased: {limit: {male: 3.1, female: 4.2}}
+  shoulder-4:
+    where: back of the deltoid with the arm turned out
+    pose: arm turned out 60
+    view: [205, 10]
+    at: {male: [-0.177, 1.296, 0.018], female: [-0.155, 1.192, 0.028]}
+    radius: 22
+    of: [deltoid_posterior]
+    measures:
+      creased: {limit: {male: 0.65, female: 1.85}, turn: 10}
+  shoulder-5:
+    where: lower edge of the deltoid over the muscles beneath it
+    pose: arm forward 120
+    view: [220, 10]
+    at: {male: [-0.139, 1.301, 0.009], female: [-0.123, 1.197, 0.019]}
+    radius: 31
+    of: [deltoid_posterior]
+    measures:
+      over: {limit: {male: 4.5, female: 0.19}, of: [teres_minor, teres_major, infraspinatus, triceps_long], under: [deltoid_posterior]}
+  shoulder-6:
+    where: back of the deltoid with the arm far behind the body
+    pose: arms back 124 and back rounded
+    view: [225, 20]
+    at: {male: [-0.14, 1.301, 0.016], female: [-0.125, 1.197, 0.025]}
+    radius: 48
+    of: [deltoid_posterior]
+    measures:
+      creased: {limit: {male: 5.7, female: 3.6}}
+  shoulder-7:
+    where: front edge of the upper trapezius with the head turned
+    pose: head turned 22
+    view: [255, 10]
+    at: {male: [-0.062, 1.374, 0.067], female: [-0.053, 1.261, 0.068]}
+    radius: 44
+    of: [trapezius_upper]
+    measures:
+      creased: {limit: {male: 3, female: 2.3}, broad: 8, turn: 12}
+  chest-1:
+    where: chest muscle on its way to a raised arm
+    pose: hang
+    view: [340, 0]
+    at: {male: [-0.145, 1.268, 0.12], female: [-0.128, 1.168, 0.11]}
+    radius: 72
+    of: [pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_major_clavicular]
+    measures:
+      creased: {limit: {male: 5.5, female: 4.4}}
+      stretched: {limit: {male: 22, female: 15}}
+  chest-2:
+    where: lower edge of the chest muscle with the arm far behind the body
+    pose: arms back 124 and back rounded
+    view: [315, -35]
+    at: {male: [-0.142, 1.242, 0.12], female: [-0.125, 1.145, 0.11]}
+    radius: 30
+    of: [pectoralis_major_abdominal]
+    measures:
+      bent: {limit: {male: 38, female: 43}, over: 25}
+  chest-3:
+    where: front edge of latissimus in a hang
+    pose: hang
+    view: [300, 0]
+    at: {male: [-0.134, 1.208, 0.018], female: [-0.116, 1.118, 0.026]}
+    radius: 68
+    of: [latissimus_dorsi]
+    measures:
+      creased: {limit: {male: 13, female: 8.8}}
+      ragged: {limit: {male: 1.35, female: 0.85}, soft: 4}
+  chest-4:
+    where: between chest muscle, collarbone and breastbone
+    pose: hang
+    view: [0, 0]
+    at: {male: [0.001, 1.308, 0.154], female: [0.001, 1.203, 0.144]}
+    radius: 51
+    of: [pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_major_clavicular]
+    measures:
+      open: {limit: {male: 3.6, female: 1.9}, of: [pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_major_clavicular, clavicle, sternum], across: 8}
+  chest-5:
+    where: outer part of the chest muscle with the arm raised to the side
+    pose: arm to the side 150
+    view: [340, 0]
+    at: {male: [-0.135, 1.253, 0.144], female: [-0.116, 1.154, 0.13]}
+    radius: 20
+    of: [pectoralis_major_sternocostal]
+    measures:
+      creased: {limit: {male: 0.35, female: 2}}
+  chest-6:
+    where: edge of the chest muscle along the breastbone
+    pose: rest
+    view: [0, 0]
+    at: {male: [-0.002, 1.273, 0.183], female: [-0.002, 1.173, 0.169]}
+    radius: 48
+    of: [pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_major_clavicular]
+    measures:
+      ragged: {limit: {male: 0.8, female: 0.95}, soft: 4}
+  chest-7:
+    where: deltoid from below with the arm far behind the body
+    pose: arms back 124 and back rounded
+    view: [315, -35]
+    at: {male: [-0.168, 1.339, 0.09], female: [-0.148, 1.23, 0.087]}
+    radius: 44
+    of: [deltoid_anterior, deltoid_lateral, deltoid_posterior]
+    measures:
+      creased: {limit: {male: 3.8, female: 4.6}}
+      open: {limit: {male: 0.03, female: 0.18}, bare: [humerus]}
+  arm-1:
+    where: brachioradialis at the bent elbow
+    pose: elbow bent 100
+    view: [270, 0]
+    at: {male: [-0.25, 1.049, 0.07], female: [-0.222, 0.964, 0.07]}
+    radius: 34
+    part: arm
+    of: [brachioradialis, extensor_carpi_radialis_longus]
+    measures:
+      bent: {limit: {male: 112, female: 119}, of: [brachioradialis]}
+      ragged: {limit: {male: 0.9, female: 1.15}, of: [brachioradialis], soft: 5}
+  arm-2:
+    where: ends of the muscles at the tip of the bent elbow
+    pose: elbow bent 145
+    view: [180, 0]
+    at: {male: [-0.23, 1.048, 0.054], female: [-0.206, 0.963, 0.056]}
+    radius: 20
+    part: arm
+    of: [extensor_carpi_radialis_brevis, extensor_carpi_ulnaris, anconeus, extensor_digitorum, supinator]
+    measures:
+      open: {limit: {male: 1.2, female: 1.1}}
+  arm-3:
+    where: middle of the biceps
+    pose: rest
+    view: [0, 0]
+    at: {male: [-0.197, 1.187, 0.103], female: [-0.175, 1.092, 0.096]}
+    radius: 18
+    part: arm
+    of: [biceps_brachii_long]
+    measures:
+      creased: {limit: {male: 0.55, female: 0.55}}
+  arm-4:
+    where: where two heads of the triceps meet
+    pose: rest
+    view: [180, 0]
+    at: {male: [-0.191, 1.165, 0.024], female: [-0.171, 1.07, 0.034]}
+    radius: 14
+    step: 0.5
+    part: arm
+    of: [triceps_long]
+    measures:
+      creased: {limit: {male: 0.23}, turn: 10}
+      ragged: {limit: {male: 0.14, female: 0.11}, of: [triceps_lateral], soft: 5}
+  arm-5:
+    where: edge of the sheet in the palm
+    pose: rest
+    view: [0, 0]
+    at: {male: [-0.259, 0.743, 0.146], female: [-0.249, 0.689, 0.138]}
+    radius: 34
+    part: arm
+    of: [palmaris_longus]
+    measures:
+      ragged: {limit: {male: 0.65, female: 0.65}, soft: 3}
+  arm-6:
+    where: inner side of the bent elbow
+    pose: elbow bent 100
+    view: [90, 0]
+    at: {male: [-0.183, 1.028, 0.071], female: [-0.167, 0.945, 0.071]}
+    radius: 38
+    part: arm
+    of: [flexor_carpi_ulnaris]
+    measures:
+      stretched: {limit: {male: 2.4, female: 3.8}}
+  arm-7:
+    where: inner side of the forearm with the palm turned back
+    pose: forearm turned 160
+    view: [90, 0]
+    at: {male: [-0.241, 0.919, 0.107], female: [-0.223, 0.848, 0.101]}
+    radius: 58
+    part: arm
+    of: [flexor_carpi_radialis, flexor_digitorum_superficialis, flexor_digitorum_profundus, flexor_carpi_ulnaris]
+    measures:
+      open: {limit: {male: 8.6, female: 8.1}, bare: [radius, ulna]}
+  arm-8:
+    where: tendons of the fingers in a fist
+    pose: fist
+    view: [90, 0]
+    at: {male: [-0.231, 0.714, 0.157], female: [-0.226, 0.661, 0.149]}
+    radius: 31
+    part: arm
+    of: [flexor_digitorum_superficialis, flexor_digitorum_profundus]
+    measures:
+      loose: {limit: {male: 3.5, female: 3.1}, bones: [hand_bones]}
+  arm-9:
+    where: edges of the band across the wrist
+    pose: rest
+    view: [0, 0]
+    at: {male: [-0.254, 0.797, 0.136], female: [-0.241, 0.74, 0.129]}
+    radius: 21
+    step: 0.5
+    part: arm
+    of: [flexor_retinaculum]
+    measures:
+      ragged: {limit: {male: 0.49, female: 0.55}, soft: 2}
+  arm-10:
+    where: ends of the tendons at the fingers
+    pose: rest
+    view: [0, 0]
+    at: {male: [-0.272, 0.686, 0.166], female: [-0.265, 0.637, 0.157]}
+    radius: 13
+    step: 0.5
+    part: arm
+    follow: [flexor_digitorum_superficialis, flexor_digitorum_profundus]
+    of: [flexor_digitorum_superficialis]
+    measures:
+      ragged: {limit: {male: 0.37, female: 0.33}, soft: 2}
+  trunk-1:
+    where: middle of the back, where both sides meet
+    pose: side bend
+    view: [180, 0]
+    at: {male: [-0.002, 1.037, 0.018], female: [-0.002, 0.967, 0.028]}
+    radius: 124
+    follow: [thoracolumbar_fascia]
+    of: [thoracolumbar_fascia, trapezius_lower]
+    measures:
+      open: {limit: {male: 5.5, female: 5.1}, of: [thoracolumbar_fascia, trapezius_lower, trapezius_middle], across: 8}
+  trunk-2:
+    where: waist on the inner side of a side bend
+    pose: bent far to the left
+    view: [0, 0]
+    at: {male: [0.108, 1.007, 0.16], female: [0.093, 0.938, 0.151]}
+    radius: 63
+    of: [external_oblique]
+    measures:
+      ragged: {limit: {male: 4.1, female: 4.8}, soft: 16}
+  trunk-3:
+    where: rectus abdominis with the trunk curled up
+    pose: trunk curled up
+    view: [0, 0]
+    at: {male: [0, 1.072, 0.209], female: [0, 0.999, 0.192]}
+    radius: 76
+    of: [rectus_abdominis]
+    measures:
+      creased: {limit: {male: 3.6, female: 2.9}}
+  trunk-4:
+    where: sheet of the lower back over the tailbone
+    pose: rest
+    view: [240, 0]
+    at: {male: [-0.002, 0.869, 0], female: [-0.002, 0.802, 0.004]}
+    radius: 60
+    of: [thoracolumbar_fascia]
+    measures:
+      proud: {limit: {male: 14, female: 13}}
+  trunk-5:
+    where: lower edge of external oblique along the hip bone
+    pose: bent far to the left
+    view: [45, 0]
+    at: {male: [0.135, 0.931, 0.116], female: [0.133, 0.863, 0.114]}
+    radius: 52
+    of: [external_oblique]
+    measures:
+      creased: {limit: {male: 1.3, female: 1.35}}
+      ragged: {limit: {male: 0.65, female: 0.7}, soft: 4}
+  trunk-6:
+    where: sheet of the lower back in a side bend
+    pose: side bend
+    view: [180, 0]
+    at: {male: [0.052, 0.932, 0.017], female: [0.051, 0.864, 0.021]}
+    radius: 29
+    of: [thoracolumbar_fascia]
+    measures:
+      creased: {limit: {male: 1.6, female: 1.15}}
+  trunk-7:
+    where: edge of the sheet of the lower back along the hip bone
+    pose: rest
+    view: [195, 0]
+    at: {male: [-0.07, 0.933, 0.028], female: [-0.069, 0.865, 0.031]}
+    radius: 34
+    of: [thoracolumbar_fascia]
+    measures:
+      ragged: {limit: {male: 2, female: 1.9}, soft: 8}
+  trunk-8:
+    where: middle line of the belly
+    pose: belly curled in and legs lifted
+    view: [315, 0]
+    at: {male: [-0.001, 0.978, 0.19], female: [-0.001, 0.91, 0.181]}
+    radius: 72
+    follow: [linea_alba]
+    of: [linea_alba]
+    measures:
+      bent: {limit: {male: 30, female: 24}}
+  hip-1:
+    where: tensor fasciae latae at the bent hip
+    pose: hip bent 90
+    view: [270, 0]
+    at: {male: [-0.152, 0.808, 0.107], female: [-0.144, 0.747, 0.104]}
+    radius: 41
+    part: without arms
+    of: [tensor_fasciae_latae]
+    measures:
+      creased: {limit: {male: 1.55, female: 1.4}}
+      bent: {limit: {male: 55, female: 57}}
+  hip-2:
+    where: iliotibial tract and the muscle in front of it
+    pose: rest
+    view: [265, 0]
+    at: {male: [-0.154, 0.743, 0.094], female: [-0.143, 0.687, 0.092]}
+    radius: 66
+    part: without arms
+    of: [iliotibial_tract, tensor_fasciae_latae]
+    measures:
+      creased: {limit: {male: 1.4, female: 1.5}}
+  hip-3:
+    where: sartorius across the bent hip
+    pose: hip bent 90
+    view: [340, 35]
+    at: {male: [-0.088, 0.719, 0.133], female: [-0.087, 0.667, 0.125]}
+    radius: 38
+    part: without arms
+    of: [sartorius]
+    measures:
+      creased: {limit: {male: 1.7, female: 1.3}}
+  hip-4:
+    where: gluteus maximus beside the tailbone
+    pose: rest
+    view: [180, 0]
+    at: {male: [-0.001, 0.804, 0.004], female: [-0.001, 0.743, 0.005]}
+    radius: 22
+    part: without arms
+    of: [gluteus_maximus]
+    measures:
+      open: {limit: {male: 0.33, female: 0.5}, of: [gluteus_maximus, sacrum, thoracolumbar_fascia], across: 6}
+  hip-5:
+    where: sitting bone under gluteus maximus
+    pose: rest
+    view: [205, -20]
+    at: {male: [0.011, 0.762, 0.021], female: [0.013, 0.707, 0.024]}
+    radius: 43
+    part: without arms
+    of: [gluteus_maximus]
+    measures:
+      open: {limit: {male: 6, female: 6.8}, bare: [hip_bone]}
+  leg-1:
+    where: rectus femoris above the kneecap in a squat
+    pose: squatting
+    view: [0, 10]
+    at: {male: [-0.083, 0.39, 0.108], female: [-0.075, 0.358, 0.105]}
+    radius: 28
+    part: leg
+    of: [rectus_femoris, vastus_intermedius]
+    measures:
+      loose: {limit: {male: 38, female: 34}, of: [rectus_femoris], bones: [patella]}
+      creased: {limit: {male: 2.1, female: 2.1}}
+  leg-2:
+    where: outer hamstring at the bent knee
+    pose: knee bent 90
+    view: [270, 0]
+    at: {male: [-0.114, 0.378, 0.058], female: [-0.103, 0.347, 0.06]}
+    radius: 26
+    part: leg
+    of: [biceps_femoris_long, biceps_femoris_short]
+    measures:
+      bent: {limit: {male: 114, female: 128}, of: [biceps_femoris_long]}
+      creased: {limit: {male: 2.3, female: 1.85}}
+  leg-3:
+    where: tendons of the inner thigh at the bent knee
+    pose: knee bent 100
+    view: [90, 0]
+    at: {male: [-0.03, 0.379, 0.074], female: [-0.028, 0.349, 0.074]}
+    radius: 37
+    part: leg
+    of: [sartorius, gracilis, semitendinosus, semimembranosus]
+    measures:
+      bent: {limit: {male: 124, female: 134}, of: [semitendinosus]}
+      creased: {limit: {male: 2.5, female: 2.5}}
+  leg-4:
+    where: heads of the calf between the hamstrings
+    pose: knee bent 90
+    view: [200, 30]
+    at: {male: [-0.08, 0.435, 0.046], female: [-0.073, 0.398, 0.05]}
+    radius: 48
+    part: leg
+    follow: [semimembranosus, biceps_femoris_long, semitendinosus]
+    of: [gastrocnemius_medial, gastrocnemius_lateral]
+    measures:
+      over: {limit: {male: 4.3, female: 3.6}, under: [biceps_femoris_long, biceps_femoris_short, semitendinosus, semimembranosus]}
+  leg-5:
+    where: lower end of the iliotibial tract
+    pose: rest
+    view: [270, 0]
+    at: {male: [-0.106, 0.341, 0.082], female: [-0.095, 0.314, 0.081]}
+    radius: 31
+    part: leg
+    of: [iliotibial_tract]
+    measures:
+      ragged: {limit: {male: 0.85, female: 0.85}, soft: 4}
+  leg-6:
+    where: ends of the inner thigh's muscles on the shin
+    pose: rest
+    view: [60, 0]
+    at: {male: [-0.06, 0.311, 0.098], female: [-0.054, 0.287, 0.096]}
+    radius: 32
+    part: leg
+    follow: [sartorius, gracilis, semitendinosus, semimembranosus]
+    of: [sartorius]
+    measures:
+      proud: {limit: {male: 11, female: 9.5}}
+  leg-7:
+    where: tendons of the toes with the toes bent up
+    pose: toes bent up 60
+    view: [30, 35]
+    at: {male: [-0.127, -0.053, 0.187], female: [-0.115, -0.055, 0.177]}
+    radius: 32
+    part: leg
+    of: [extensor_hallucis_longus, extensor_digitorum_longus]
+    measures:
+      bent: {limit: {male: 55, female: 60}, of: [extensor_hallucis_longus]}
+      loose: {limit: {male: 3.3, female: 2.9}, bones: [foot_bones]}
+  leg-8:
+    where: tendon of the heel with the foot pointed
+    pose: foot down 45
+    view: [90, 0]
+    at: {male: [-0.05, -0.022, 0.037], female: [-0.045, -0.028, 0.041]}
+    radius: 31
+    part: leg
+    of: [soleus, calcaneal_tendon]
+    measures:
+      bent: {limit: {male: 38, female: 39}}
+  leg-9:
+    where: sheet under the sole
+    pose: rest
+    view: [0, -89]
+    at: {male: [-0.117, -0.069, 0.155], female: [-0.105, -0.069, 0.148]}
+    radius: 36
+    step: 0.5
+    part: leg
+    of: [plantar_aponeurosis]
+    measures:
+      ragged: {limit: {male: 2.5, female: 2.2}, soft: 2}

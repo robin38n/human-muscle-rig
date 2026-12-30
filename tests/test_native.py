@@ -84,6 +84,19 @@ def test_compiled_rays_on_faces_of_every_size_and_turn_are_those_of_numpy():
                list(native.looks(V, np.arange(2700).reshape(-1, 3), rays.DIRECTIONS, 0.01)))  # fmt: skip
 
 
+@needs_compiler
+def test_a_compiled_window_is_that_of_numpy(monkeypatch):
+    windows = []
+    for V, F in _scene():
+        q = (V - V.mean(axis=0)) @ rays.across((0.2, -0.7, 0.4), 0.01).T + [20, 30, 0]
+        windows += [(q, F, 40), (q - [15, 0, 0], F[::3], 25), (q, F[:0], 5), (q + 900, F, 5)]
+    found = [rays.window(*window) for window in windows]
+    monkeypatch.setattr(native, "cast", lambda: None)
+    for expected, got in zip([rays.window(*window) for window in windows], found, strict=True):
+        assert all(np.array_equal(a, b) for a, b in zip(expected, got, strict=True))
+    assert any((face >= 0).any() for face, *_ in found)
+
+
 def _nearest_by_hand(points, asked, reach):
     apart = ((asked[:, None] - points[None]) ** 2).sum(axis=2)
     return np.where(apart.min(axis=1) < reach**2, apart.argmin(axis=1), -1)
