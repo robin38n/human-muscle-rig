@@ -1,10 +1,8 @@
 import numpy as np
-from scipy import ndimage
-from scipy.interpolate import PchipInterpolator
-from scipy.spatial import cKDTree
 
-from . import meshops, voxel
-from .lattice import H, bounds
+from . import curves, meshops, tree, voxel
+from .evened import blurred
+from .lattice import H
 
 LAYER = 0.003
 BESIDE = 0.008
@@ -14,8 +12,15 @@ HIDDEN = 2
 ROOM, REST = 0.03, 0.018
 
 
+def extent(body, *ids):
+    boxes = voxel.boxes(body.label, max(body.index.values(), default=0))
+    found = (boxes[body.index[i] - 1] for i in ids if i in body.index)
+    ends = np.array([[(side.start, side.stop) for side in box] for box in found if box])
+    return ends[:, :, 0].min(axis=0), ends[:, :, 1].max(axis=0)
+
+
 def window(body, ids, margin):
-    lo, hi = bounds(body.mask(*ids))
+    lo, hi = extent(body, *ids)
     pad = int(round(margin / H))
     return np.maximum(lo - pad, 0), np.minimum(hi + pad, body.label.shape)
 
@@ -26,7 +31,7 @@ def _within(mask, reach):
 
 def sealed(occ):
     room = np.pad(occ, 2)
-    return voxel.filled(ndimage.binary_closing(room, voxel.ball(1)), levels=False)[2:-2, 2:-2, 2:-2] | occ
+    return voxel.filled(voxel.closed(room, voxel.ball(1)), levels=False)[2:-2, 2:-2, 2:-2] | occ
 
 
 def _closed(mask, reach):
@@ -67,10 +72,7 @@ def tucked(V, over, by):
 
 
 def _level(heights, known, sigma):
-    share, total = (
-        ndimage.gaussian_filter(a.astype(np.float32), sigma, mode="nearest", truncate=6)
-        for a in (known, np.where(known, heights, 0))
-    )
+    share, total = (blurred(a, sigma, 6) for a in (known, np.where(known, heights, 0)))
     return total / np.maximum(share, 1e-9)
 
 
@@ -80,7 +82,7 @@ def hemmed(body, s):
     x, y = near.grid.centers(0), near.grid.centers(1)
     own, cover = near.mask(s.id), near.mask(*s.hem["beneath"])
     under = (near.label > 0) & ~own & ~cover
-    top = PchipInterpolator(*line[np.argsort(line[:, 0])].T)(np.clip(x, line[:, 0].min(), line[:, 0].max()))
+    top = curves.monotone(*line[np.argsort(line[:, 0])].T)(np.clip(x, line[:, 0].min(), line[:, 0].max()))
     rim = np.where(own.any(axis=(1, 2)), y[-1 - np.argmax(own.any(axis=2)[:, ::-1], axis=1)], np.inf)
     along = (x > line[:, 0].min()) & (x < line[:, 0].max())
     above = y - rim[:, None]
@@ -88,7 +90,8 @@ def hemmed(body, s):
     has, bears = own.any(axis=2), under.any(axis=2)
     thick = round(s.hem["mm"] / 1000 / H)
     goes_on = _level(np.argmax(own, axis=2), has, 5)
-    rests = _level(ndimage.minimum_filter(np.where(bears, np.argmax(under, axis=2), own.shape[2]), 5), bears, 2) - thick
+    lowest = voxel.lowest(np.where(bears, np.argmax(under, axis=2), own.shape[2]).astype(float), 5)
+    rests = _level(lowest, bears, 2) - thick
     share = np.clip(above / REST, 0, 1)
     share = share * share * (3 - 2 * share)
     room = np.where(cover.any(axis=2), own.shape[2] - np.argmax(cover[:, :, ::-1], axis=2), 0)
@@ -106,19 +109,21 @@ def cling(body, s):
     layer = ((near.label == 0) | near.mask(*over)) & near.inside & _within(bone, LAYER / H)
     if s.clings.get("behind"):
         first = np.where(bone.any(axis=2), np.argmax(bone, axis=2), 0)
-        layer &= np.arange(bone.shape[2]) < ndimage.maximum_filter(first, 5)[:, :, None] + 2
-    near.claim(s.id, ndimage.binary_dilation(own, iterations=round(1.5 * reach), mask=own | layer), over)
+        layer &= np.arange(bone.shape[2]) < voxel.highest(first.astype(float), 5)[:, :, None] + 2
+    spread = own
+    for _ in range(round(1.5 * reach)):
+        spread = spread | voxel.grown(spread) & layer
+    near.claim(s.id, spread, over)
 
 
 def laid(V, F, under, heights):
     low, high = (h / 1000 for h in heights)
     out, some = V.copy(), np.flatnonzero(V[:, 1] < high)
     points = np.concatenate([meshops.surface_points(*mesh, 0.001)[0] for mesh in under])
-    away, near = cKDTree(points).query(V[some])
-    spots = cKDTree(V[some])
-    pairs = spots.sparse_distance_matrix(spots, BESIDE, output_type="coo_matrix")
+    away, near = tree.Tree(points).query(V[some])
+    first, beside = tree.Tree(V[some]).within(V[some], BESIDE)
     gap = away.copy()
-    np.minimum.at(gap, pairs.row, away[pairs.col])
+    np.minimum.at(gap, np.repeat(np.arange(len(some)), np.diff(first)), away[beside])
     share = np.clip((high - V[some, 1]) / (high - low), 0, 1)
     share = share * share * (3 - 2 * share) * np.maximum(gap - CLOSE, 0) / np.maximum(away, 1e-9)
     out[some] += share[:, None] * (points[near] - V[some])

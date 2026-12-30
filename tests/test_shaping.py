@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from pipeline import catalog, shaping, voxel
-from pipeline.lattice import Body, H
+from pipeline.lattice import Body, H, bounds
 from tests import shapes
 
 MUSCLE = dict(id="m", cell=128, layer="muscles", side="paired", group="g", names={})
@@ -15,6 +15,15 @@ def _body(**regions):
     for number, (name, at) in enumerate(regions.items(), start=1):
         label[at], index[name] = number, number
     return Body(grid, label, nothing.copy(), np.ones(SHAPE, bool), nothing, index, part=np.zeros_like(label))
+
+
+def test_a_window_is_laid_round_the_cells_of_the_structures_that_are_there():
+    body = _body(m=np.s_[5:15, 20:40, 13:18], n=np.s_[20:35, 10:50, 3:8])
+    body.index["gone"] = 3
+    for ids in (["m"], ["m", "n", "gone", "unknown"]):
+        assert np.array_equal(shaping.extent(body, *ids), bounds(body.mask(*ids)))
+    lo, hi = shaping.window(body, ["m"], 4 * H)
+    assert lo.tolist() == [1, 16, 9] and hi.tolist() == [19, 44, 22]
 
 
 def test_the_step_between_two_parts_of_a_muscle_is_filled_and_nothing_else():
