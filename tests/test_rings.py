@@ -6,6 +6,7 @@ import yaml
 
 from pipeline import anchors, placing, pose, verify
 from pipeline.checks import holds
+from pipeline.judged import Figure
 from tests.baked import DATA, failed, judged, motion_of
 
 RINGS = """
@@ -147,7 +148,7 @@ def test_a_bar_through_a_limb_or_a_thumb_fails_where_the_body_s_points_read_it_c
     assert "pose thumb_through_bar: bar into thumb_0" in detail and "where it holds by 19." in detail, detail
     m, light = models
     sk, motion = m.skeleton, solved.motion
-    closed = pose.Surface(light)
+    closed = Figure(pose.Surface(light))
     for name, measure in (
         ("forearms_through_bar", "sunk"),
         ("thigh_through_bar", "sunk"),
@@ -155,12 +156,10 @@ def test_a_bar_through_a_limb_or_a_thumb_fails_where_the_body_s_points_read_it_c
     ):
         setup, hold = anchors.pose_hold(motion, name)
         held = anchors.pose_frame(hold, motion.anchors).targets
-        world = pose.world_matrices(sk, *solved.placed[name])
-        matrices = pose.skin_matrices(sk, world)
+        frame = pose.world_matrices(sk, *solved.placed[name])[None], [(motion.setups[setup], held)]
         for shown in (m, light):
-            body = pose.Surface(shown)
-            given = m, body, world, body.posed(matrices), motion.setups[setup], held
-            before = verify.against_props(*given)[0][measure][0]
-            inside = holds.props_inside(closed, closed.posed(matrices), motion.setups[setup])
-            after = verify.against_props(*given, closed, inside)[0][measure][0]
+            before, after = (
+                verify.against_props(holds.Against(shown, closed=solid), *frame)[0][0][measure][0]
+                for solid in (None, closed)
+            )
             assert before < holds.HOLD_LIMITS[measure] < after, (name, before, after)

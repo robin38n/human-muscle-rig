@@ -1,10 +1,10 @@
+import functools
 import json
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.spatial import cKDTree
 
-from . import kept, lines, meshops, pose
+from . import kept, lines, meshops, native, pose, tree
 from .lines import INSET, LEAST, closest, crossed, tree_path
 from .rig import MIRROR_POINT
 
@@ -15,7 +15,6 @@ MIN_CONTACTS = 3
 END = 0.015
 MERGE = 0.02
 UNIT = 0.03
-BLEND = 0.1
 RELAXED = "stand"
 STRETCHED = 1.045
 FULL = 1.2
@@ -49,10 +48,10 @@ class Bones:
         main = bones.joints[np.arange(len(bones.V)), bones.weights.argmax(1)]
         P, T = meshops.surface_points(bones.V, bones.F, SAMPLING)
         self.joint = main[bones.F[T, 0]]
-        self.tree = cKDTree(P)
+        self.tree = tree.Tree(P)
 
     def contacts(self, V, reach=CONTACT):
-        d, k = self.tree.query(V, distance_upper_bound=reach)
+        d, k = self.tree.query(V, reach=reach)
         hit = d < reach
         return {int(j): V[hit][self.joint[k[hit]] == j] for j in np.unique(self.joint[k[hit]])}
 
@@ -91,7 +90,7 @@ def rest_points(skeleton, contacts):
 
 
 def _end(P, other, far):
-    d = cKDTree(other).query(P)[0]
+    d = tree.Tree(other).query(P)[0]
     pick = d > d.max() - END if far else d < d.min() + END
     return P[pick].mean(0)
 
@@ -105,7 +104,7 @@ def _units(m, contacts):
         return layer.V[layer.cell == soft[sid].cell].astype(np.float64)
 
     def touch(A, B):
-        return (cKDTree(A).query(B, distance_upper_bound=CONTACT)[0] < CONTACT).sum() >= MIN_CONTACTS
+        return (tree.Tree(A).query(B, reach=CONTACT)[0] < CONTACT).sum() >= MIN_CONTACTS
 
     def layer(sid):
         return soft[sid].structure.layer
@@ -115,7 +114,7 @@ def _units(m, contacts):
         if layer(sid) != "connective" or not contacts[sid] or len(_groups(contacts[sid])) > 1:
             continue
         V = vertices(sid)
-        free = V[cKDTree(np.concatenate(list(contacts[sid].values()))).query(V)[0] > UNIT]
+        free = V[tree.Tree(np.concatenate(list(contacts[sid].values()))).query(V)[0] > UNIT]
         if not len(free):
             continue
         bone = max(contacts[sid], key=lambda j: len(contacts[sid][j]))
@@ -145,24 +144,6 @@ def _units(m, contacts):
 def _join(into, more):
     for j, P in more.items():
         into[j] = np.concatenate([into[j], P]) if j in into else P
-
-
-def _norm(v):
-    return np.sqrt(np.vecdot(v, v))
-
-
-def _between(x, y):
-    return np.arccos(np.clip(np.vecdot(x, y), -1.0, 1.0))
-
-
-def _round_side(u, v, side):
-    short = _between(u, v)
-    via = _between(u, side) + _between(side, v)
-    middle = _norm(u + v)
-    apart = middle <= 1e-12
-    towards = np.where(apart, 0.0, np.vecdot(u + v, side) / np.where(apart, 1.0, middle))
-    held = np.clip((BLEND - towards) / (2 * BLEND), 0.0, 1.0)
-    return short + held * (via - short)
 
 
 def _with_wraps(skeleton, points):
@@ -295,62 +276,58 @@ def model_paths(m):
     return listed(m.skeleton, [{"id": sid, "attachments": path} for sid, path in described.items()])
 
 
-def wrapped(p, q, c, radius, side):
-    a, b = _norm(p - c), _norm(q - c)
-    at_centre = np.minimum(a, b) < 1e-9
-    a, b = np.where(at_centre, 1.0, a), np.where(at_centre, 1.0, b)
-    radius = np.minimum(np.minimum(radius, a), b)
-    angle = _round_side((p - c) / a[..., None], (q - c) / b[..., None], side)
-    touching = np.arccos(np.minimum(radius / a, 1.0)) + np.arccos(np.minimum(radius / b, 1.0))
-    clear = np.sqrt(np.maximum(a * a + b * b - 2 * a * b * np.cos(angle), 0.0))
-    tangents = np.sqrt(np.maximum(a * a - radius * radius, 0.0)) + np.sqrt(np.maximum(b * b - radius * radius, 0.0))
-    round_it = np.where(angle <= touching, clear, tangents + radius * (angle - touching))
-    return np.where(at_centre, _norm(q - p), round_it)
+class Paths:
+    def __init__(self, skeleton, paths):
+        points = [point for path in paths for point in path]
+        wraps = [wrap for point in points for wrap in point.wraps]
+        self.skeleton, self.many = skeleton, len(paths)
+        self.laid = native.struct(
+            "strained",
+            "Paths",
+            first=np.cumsum([0, *map(len, paths)]),
+            joints=[point.joint for point in points],
+            offsets=[point.offset for point in points],
+            first_wrap=np.cumsum([0, *(len(point.wraps) for point in points)]),
+            wraps=[wrap.joint for wrap in wraps],
+            radii=[wrap.radius for wrap in wraps],
+            sides=[wrap.side for wrap in wraps],
+        )
+        self.rest = self.lengths(np.tile(pose.IDENTITY, (1, len(skeleton.names), 1)))[0]
+
+    def lengths(self, Q):
+        out = np.empty((len(Q), self.many))
+        self._measure(Q, np.empty((0, 2), np.int64), out)
+        return out
+
+    def lengths_of(self, Q, rows, paths):
+        order, out = np.argsort(rows, kind="stable"), np.empty(len(rows))
+        if len(rows):
+            self._measure(Q, np.stack([rows, paths], axis=1).astype(np.int64)[order], out)
+        return out[np.argsort(order)]
+
+    def _measure(self, Q, pairs, out):
+        given = pose.figure(self.skeleton), self.laid, np.ascontiguousarray(Q, np.float64), pairs, out
+        native.compiled("strained", "lengths")(*given)
 
 
-class Frames:
-    def __init__(self, skeleton, local_q, world=None):
-        self.local_q = local_q
-        self.world = pose.world_matrices(skeleton, local_q) if world is None else world
-        self._parents, self._turned = skeleton.parents, {}
-
-    def turned(self, joint):
-        if joint not in self._turned:
-            half = pose.qmat(pose.slerp(pose.IDENTITY, self.local_q[..., joint, :], 0.5))
-            self._turned[joint] = self.world[..., self._parents[joint], :3, :3] @ half
-        return self._turned[joint]
+@functools.lru_cache(maxsize=8)
+def _paths(skeleton, paths):
+    return Paths(skeleton.it, list(paths.it.values()))
 
 
-def length(skeleton, points, local_q=None, frames=None, rows=...):
-    if frames is None:
-        frames = Frames(skeleton, _still(skeleton) if local_q is None else local_q)
-    world = frames.world
-    P = [world[rows, p.joint, :3, :3] @ p.offset + world[rows, p.joint, :3, 3] for p in points]
-    total = 0.0
-    for before, here, point in zip(P, P[1:], points[1:]):
-        straight = _norm(here - before)
-        total = total + straight
-        for w in point.wraps:
-            side = frames.turned(w.joint)[rows] @ w.side
-            total = total + (wrapped(before, here, world[rows, w.joint, :3, 3], w.radius, side) - straight)
-    return total
+def laid(skeleton, paths):
+    return _paths(pose.Own(skeleton), pose.Own(paths))
 
 
-def _still(skeleton):
-    return np.tile(pose.IDENTITY, (len(skeleton.names), 1))
-
-
-def lengths_at_rest(skeleton, paths):
-    rest = Frames(skeleton, _still(skeleton))
-    return [length(skeleton, points, frames=rest) for points in paths.values()]
+def length(skeleton, points, local_q=None):
+    along = Paths(skeleton, [points])
+    return float(along.rest[0] if local_q is None else along.lengths(local_q[None])[0, 0])
 
 
 def ratios(skeleton, paths, local_q):
-    frames = Frames(skeleton, local_q)
-    return {
-        sid: length(skeleton, points, frames=frames) / rest
-        for (sid, points), rest in zip(paths.items(), lengths_at_rest(skeleton, paths))
-    }
+    along = laid(skeleton, paths)
+    found = along.lengths(np.reshape(local_q, (-1, *np.shape(local_q)[-2:]))) / along.rest
+    return dict(zip(paths, found[0] if np.ndim(local_q) == 2 else found.T))
 
 
 def intensity(ratio):
