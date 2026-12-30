@@ -387,6 +387,27 @@ def test_the_file_she_ships_reads_back_as_it_is():
 
 
 @made
+def test_correcting_an_arm_turn_keeps_the_other_arm_hanging_by_gravity():
+    with (HERS / "model.pkl").open("rb") as f:
+        sk = pickle.load(f).skeleton
+    with (build_of(BODIES[0]) / "model.pkl").open("rb") as f:
+        source = pickle.load(f).skeleton
+    bars = motionfile.load(ROOT / "motion" / "bars.json")
+    keys = [[t, n, {}] for t, n, _ in bars["clips"]["flag_lowering"]["keys"]]
+    poses = {}
+    for _, name, _ in keys:
+        written = bars["poses"][name]
+        poses[name] = {k: written[k] for k in ("root", "upper_arm_r", "forearm_r")}
+        poses[name]["hang"] = ["upper_arm_l"]
+    data = {"poses": poses, "clips": {"free": {"keys": keys}}}
+    original = pose.Motion(source, [data])
+    motion = pose.Motion(sk, [{**data, "body": sk.body}])
+    resolved = motion.replaced({name: motion.resolved(name) for name in poses})
+    turns = carry._arm_turns(original, resolved, "free")
+    assert turns and all(set(arms) == {"upper_arm_r"} for arms in turns.values())
+
+
+@made
 def test_the_arm_turn_stays_within_its_limits_between_held_keys():
     with (HERS / "model.pkl").open("rb") as f:
         sk = pickle.load(f).skeleton
@@ -410,3 +431,32 @@ def test_the_arm_turn_stays_within_its_limits_between_held_keys():
     assert rules.excess_of(adjusted.sample(name)[1])[:, turn].max() <= limits.SLACK
     assert anchors.clip_holds(adjusted, name) == anchors.clip_holds(motion, name)
     assert carry._arm_turns(original, adjusted, name) == {}
+
+
+def test_a_second_fit_of_the_same_pose_starts_from_the_original_contacts():
+    from types import SimpleNamespace
+
+    solids = {"floor": None, "platform": None}
+    points = np.array([[0.0, -2 * carry.SUNK, 0.0]])
+    her = SimpleNamespace(solids=lambda _: solids, posed=lambda _: points, lead=np.array([0]))
+    zero = np.zeros(3)
+    source = carry.Touch("same", True, False, pose.IDENTITY, pose.IDENTITY, zero, np.eye(3), None, zero[[0, 2]], False)
+    source.near = {name: {} for name in solids}
+    source.watched = {name: (np.empty(0, int), np.empty((0, 3))) for name in solids}
+    for _ in range(2):
+        fit = SimpleNamespace(
+            her=her,
+            size=1.0,
+            seen=[source],
+            x=np.zeros(6),
+            free=[],
+            local=lambda _: (None, None),
+            placed=lambda *_: [None],
+            _watch=lambda: None,
+        )
+        assert carry.Fit._wrong(fit)
+        assert not carry.Fit._wrong(fit)
+        for name in solids:
+            assert fit.seen[0].near[name] == {0: carry.NEAR}
+            assert fit.seen[0].watched[name][0].tolist() == [0]
+            assert not source.near[name] and not len(source.watched[name][0])

@@ -1,8 +1,7 @@
 import copy
 import json
 from dataclasses import dataclass, field, replace
-from functools import cache, partial
-from itertools import chain
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -445,10 +444,85 @@ class Fit:
             watched_at=np.concatenate([np.zeros((0, 3)), *(size * touch.watched[on][1] for touch, on in solids)]),
         )  # fmt: skip
 
-    def _solve(self):
-        her = self.her
-        figure, rules, mass = pose.figure(her.sk), her.rules.laid, her.mass.laid
-        native.compiled("fitted")(figure, rules, mass, *her.tiles, self._task(), self.x)
+        def parts(qs, x):
+            worlds = [self.placed(t, qs, np.tile(own, (len(qs), 1))) for t, own in zip(self.seen, owns(x))]
+            return [[self.rows(k, w[i], own) for k, (w, own) in enumerate(zip(worlds, owns(x)))]
+                    for i in range(len(qs))]  # fmt: skip
+
+        def residual(x):
+            q, angles = self.local(x[:n])
+            return np.concatenate([x[:n] / TURN, ruled([angles])[0], *parts([q], x)[0]])
+
+        def slope(x):
+            angles, q = self._composed(x[:n])
+            driven = motion.driven(angles, q.copy())
+            others, steps, qs = [angles], [], [driven]
+            for i, (joints, rotation) in enumerate(self.free):
+                step, changed, turned = 0.02 if x[i] + 0.02 < bounds[1][i] else -0.02, {**angles}, q.copy()
+                for j in joints:
+                    changed[j] = {**angles[j], rotation: angles[j][rotation] + step}
+                    turned[sk.index(j)] = motion._compose(j, changed[j])
+                qs.append(motion.driven(changed, turned))
+                others.append(changed)
+                steps.append(step)
+            now, *moved = parts(qs, x)
+            first = np.cumsum([n + len(unit), *map(len, now)])
+            J = np.zeros((first[-1], len(x)))
+            J[np.arange(n), np.arange(n)] = 1 / TURN
+            for i, (there, step) in enumerate(zip(moved, steps)):
+                J[first[0] :, i] = np.concatenate([a - b for a, b in zip(there, now)]) / step
+            rules = ruled(others)
+            J[n : first[0], :n] = ((rules[1:] - rules[0]) / np.array(steps)[:, None]).T
+            for k, own in enumerate(owns(x)):
+                nudged = own + 1e-4 * np.eye(6)
+                for d, world in enumerate(self.placed(self.seen[k], [driven] * 6, nudged)):
+                    J[first[k] : first[k + 1], n + 6 * k + d] = (self.rows(k, world, nudged[d]) - now[k]) / 1e-4
+            return J
+
+        self.x = _least(residual, self.x, slope, bounds)
+        if not self.ruled and (past([self.local(self.x[:n])[1]])[0] + inside > had + RULED * (~contact)).any():
+            self.ruled = True
+            self.x = _least(residual, self.x, slope, bounds)
+
+    def _wrong(self):
+        q, found = self.local(self.x[: len(self.free)])[0], False
+        for k, (touch, own) in enumerate(zip(self.seen, self.x[len(self.free) :].reshape(-1, 6))):
+            (world,), solids = self.placed(touch, [q], [own]), self.her.solids(touch.setup)
+            if touch.stands and (stands := _stands(self.her, world, solids)) and stands[1] < 0.9 * INSIDE:
+                found, (_, inside, out) = True, stands
+                self.over[k] = self.over[k] - (INSIDE - inside) * out
+            P = self.her.posed(world)
+            for on, prop in solids.items():
+                d, allowed, (few, points) = _off(prop, P, 0.0), np.zeros(len(P)), touch.watched[on]
+                if near := touch.near[on]:
+                    allowed[list(near)] = np.minimum(0.0, list(near.values()))
+                allowed[np.isin(self.her.lead, list(touch.round_it.get(on, ())))] = -np.inf
+                if not (d <= allowed - SUNK).any():
+                    continue
+                d, new = _off(prop, P), []
+                for v in np.argsort(d - allowed)[:400]:
+                    if d[v] > allowed[v] - SUNK or len(new) == 2 * WATCHED:
+                        break
+                    if v not in few and all(np.linalg.norm(P[v] - P[w]) > APART for w in new):
+                        new.append(int(v))
+                if new:
+                    found, near = True, near.copy()
+                    for v in new:
+                        near.setdefault(v, NEAR)
+                    watched = np.r_[few, new], np.concatenate([points, P[new] / self.size])
+                    touch = replace(touch, near={**touch.near, on: near}, watched={**touch.watched, on: watched})
+                    self.seen[k] = touch
+        self._watch()
+        return found
+
+    def _settled(self):
+        n = len(self.free)
+        keep = np.abs(self.x[:n]) >= FINE
+        if self.even:
+            keep |= keep[self._twins()]
+        self.free = [one for one, kept in zip(self.free, keep) if kept]
+        self.x = np.r_[self.x[:n][keep], self.x[n:]]
+        return not keep.all()
 
     def solve(self):
         sk = self.her.sk
@@ -697,6 +771,8 @@ def _arm_turns(original, motion, clip):
         key = f"{joint}.turn"
         shift = source[:, before.column[key]] - target[:, rules.column[key]]
         for n, delta in zip(names, (shift + 180) % 360 - 180):
+            if any(joint in original.skeleton.joints(group) for group in original.poses[n].get("hang", ())):
+                continue
             arm = motion.angles(motion.poses[n]).get(joint, {})
             changed[n][joint] = round(arm.get("rotation", 0.0) + float(delta), 3)
     return changed
