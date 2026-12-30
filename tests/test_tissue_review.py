@@ -9,6 +9,20 @@ from pipeline.tissue import equilibrium, expel, judge, measure, region, solve, t
 from .test_tissue_equilibrium import MU, box, moved, soft
 
 
+def test_stretch_finds_a_long_thin_tetrahedron_even_when_its_volume_is_unchanged():
+    F = np.tile(np.eye(3), (6, 6, 1, 1))
+    F[0, 0] *= 3
+    F[3, 5] = [[0, -0.5, 0], [4, 0, 0], [0, 0, 0.5]]
+    F[4, 1] *= 30
+    F[5, 3] *= 40
+    volume = np.ones((6, 6))
+    volume[4, 1] = 0
+    out = judge._stretch(F, volume, [0, 2, 5, 6], ["first", "second"])
+    assert out["muscle"] == "second" and out["cube"] == 1 and out["tetrahedron"] == 5
+    assert out["principal stretches"] == pytest.approx([4, 0.5, 0.5])
+    assert np.linalg.det(F[3, 5]) == pytest.approx(1)
+
+
 def test_a_corner_is_measured_beside_its_neighbours_on_the_same_muscle():
     triangle = np.array([[-1.0, 0, 0], [1.0, 0, 0], [0, 0.1, 0]])
     rest = np.tile(triangle, (3, 1))
@@ -47,6 +61,7 @@ def test_an_old_release_in_a_joint_does_not_hide_a_crossing_in_the_open():
     s.yields[top] = True
     place = solve.Place((1,), "reference", s.X, None, equilibrium.Report(1, True, residual=0, move=0), [given])
     row = judge.judge(own, place)
+    assert row["stretch"]["principal stretches"] == pytest.approx([1, 1, 1])
     assert row["given in joints"] == 1 and not row["at joints"]
     assert row["crossings"] > 0 and judge.passes(row) == ["crossings"]
     text = judge._failure(row, judge.passes(row))

@@ -79,6 +79,8 @@ Every place is kept in `build/tissue/<region>/` under all that it was worked out
 
 For a visual check, look up `corners` in each pose of `judged.json` and `shown.json`. Each muscle lists the point whose distance from the mean of its neighbours grew most, and the edge whose length grew most. The indices start at zero on that muscle. The distances are in metres relative to the corresponding surface at rest. These locate folds or spikes for inspection even when the volumes pass. They have no pass limit.
 
+In `judged.json`, `stretch` locates the muscle tetrahedron with the greatest extension in any direction. The three principal stretches are the singular values of its deformation gradient, largest first. Their product is J. A fourfold extension with both transverse lengths halved keeps J at one. Cube and tetrahedron indices start at zero within the muscle and cube respectively. This diagnostic includes tissue in a closing joint. It has no pass limit.
+
 ## Judged by
 
 Set on 2026-12-28, before anything was fitted, and not to be moved to pass. For each structure, pose, body and platform:

@@ -20,6 +20,24 @@ def _percentile(values, weight, share):
     return float(values[order][np.searchsorted(over, share * over[-1])])
 
 
+def _stretch(gradient, volume, first, names):
+    count = first[len(names)]
+    F, on = gradient[:count], volume[:count] > 0
+    squared = np.einsum("...ij,...ij->...", F, F)
+    if not np.isfinite(squared[on]).all():
+        return None
+    cube, tet = np.nonzero(on & (3 * squared >= squared[on].max()))
+    lengths = np.linalg.svd(F[cube, tet], compute_uv=False)
+    k = lengths[:, 0].argmax()
+    m = np.searchsorted(first, cube[k], side="right") - 1
+    return {
+        "muscle": names[m],
+        "cube": int(cube[k] - first[m]),
+        "tetrahedron": int(tet[k]),
+        "principal stretches": lengths[k].tolist(),
+    }
+
+
 def judge(own, place):
     r = place.report
     if not place.reached and r.at == 0 and not r.steps and r.why.startswith("no room"):
@@ -27,7 +45,7 @@ def judge(own, place):
             "angles": place.angles, "load": place.load, "reached": False, "blocked": True,
             "why": r.why, "at": r.at, "steps": r.steps, "seconds": r.seconds, "where": r.where,
             "residual": r.residual, "move": r.move, "gap": r.gap, "slip": None, "volume": None,
-            "inner volume": None, "element": None, "least J": None, "corners": None, "crossings": None,
+            "inner volume": None, "element": None, "least J": None, "corners": None, "crossings": None, "stretch": None,
         }  # fmt: skip
     s, names = own.system, own.names
     s.begin()
@@ -38,7 +56,8 @@ def judge(own, place):
     s.cover(own.shut(T))
     P, count = s.points(place.x, T), len(s.softs) + len(s.bones)
     kept = (measure.volumes(s.on, P, count)[: len(names)] / measure.volumes(s.on, s.rest, count)[: len(names)]) - 1
-    J, w = cells.volumes(s.cells, place.x)[0], s.cells.volume
+    gradient, w = cells.gradients(s.cells, place.x), s.cells.volume
+    J = np.linalg.det(gradient)
     inner, off, least = [], [], []
     for name, a, b in zip(names, s.first_cell, s.first_cell[1:]):
         on = w[a:b] > 0
@@ -64,6 +83,7 @@ def judge(own, place):
         "inner volume": inner[worst(inner)], "inner volume of": names[worst(inner)],
         "element": max(off), "element of": names[int(np.argmax(off))],
         "least J": min(least), "least J of": names[int(np.argmin(least))],
+        "stretch": _stretch(gradient, w, s.first_cell, names),
         "corners": measure.corners(s.on.edges, s.start, names, s.rest, P),
         "crossings": int(sum(crossed.values())),
         "crossing": sorted(f"{every[a]} - {every[b]}" for a, b in crossed), "at joints": int(joints.sum()),
@@ -196,6 +216,8 @@ def describe(name, place, r, fails):
             f"elements {r['element'] * 100:.1f} % {r['element of']}",
             f"least J {r['least J']:.4f} {r['least J of']}",
             f"crossings {r['crossings']}", f"slip {r['slip'] * 1e3:.3f} mm"]  # fmt: skip
+    if stretch := r.get("stretch"):
+        said.append(f"peak stretch {stretch['principal stretches'][0]:.2f} {stretch['muscle']}")
     said.append(f"in joints {r['at joints']} crossings")
     said += [f"and {r['slid of']} {r['slid in joints'] * 1e3:.2f} mm off"] * bool(r["slid of"])
     said.append(_failure(r, fails) if fails else "passes")
