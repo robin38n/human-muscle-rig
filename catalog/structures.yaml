@@ -417,6 +417,7 @@ structures:
     names: {la: Musculus latissimus dorsi, en: Latissimus dorsi, de: Breiter Rückenmuskel}
     beside: thoracolumbar_fascia
     cover_mm: 3
+    edge_mm: 18
     parts:
       - {element: FMA13358, name: right latissimus dorsi}
   - id: serratus_anterior
@@ -481,6 +482,7 @@ structures:
       de: Trapezmuskel, mittlerer Anteil
     parts:
       - {element: FJ1554, name: transverse part of right trapezius}
+    meets: true
   - id: trapezius_lower
     cell: 152
     layer: muscles
@@ -493,6 +495,7 @@ structures:
     cover_mm: 0.6
     parts:
       - {element: FJ1520, name: ascending part of right trapezius}
+    meets: true
   - id: rhomboids
     cell: 154
     layer: muscles
@@ -642,6 +645,7 @@ structures:
       de: "Trapezmuskel, oberer Anteil"
     parts:
       - {element: FJ1521, name: descending part of right trapezius}
+    meets: true
   - id: deltoid_anterior
     cell: 180
     layer: muscles
@@ -848,6 +852,7 @@ structures:
     parts:
       - {element: FJ1475, name: right flexor digitorum superficialis}
       - {element: FJ1499, name: right flexor digitorum superficialis}
+    triangle_mm2: 26
   - id: flexor_digitorum_profundus
     cell: 222
     layer: muscles
@@ -856,6 +861,7 @@ structures:
     names: {la: Musculus flexor digitorum profundus, en: Flexor digitorum profundus, de: Tiefer Fingerbeuger}
     parts:
       - {element: FJ1497, name: right flexor digitorum profundus}
+    triangle_mm2: 26
   - id: flexor_pollicis_longus
     cell: 224
     layer: muscles
@@ -1670,6 +1676,7 @@ structures:
     group: connective
     names: {la: Fascia thoracolumbalis, en: Thoracolumbar fascia, de: Fascia thoracolumbalis}
     generate: thoracolumbar_fascia
+    meets: true
     min_thickness_mm: 4
     smooth: 1.6
     triangle_mm2: 30

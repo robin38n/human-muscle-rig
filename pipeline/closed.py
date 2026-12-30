@@ -98,6 +98,18 @@ def unpinned(V, F, apart=0.0002):
     return V, F
 
 
+def capped(V, F):
+    from . import blender_ops
+
+    F = blender_ops.filled(V, F)
+    lid = (V[F][:, :, 0] == 0).all(axis=1)
+    turned = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])[:, 0] < 0
+    F[lid & turned] = F[lid & turned][:, ::-1]
+    if meshops.edge_stats(F)[0]:
+        raise RuntimeError(f"half a surface is left open at {meshops.edge_stats(F)[0]} edges")
+    return V, F
+
+
 def repaired(V, F):
     key = np.sort(F, axis=1)
     _, inverse, count = np.unique(key, axis=0, return_inverse=True, return_counts=True)

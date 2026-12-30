@@ -4,7 +4,7 @@ import pickle
 import numpy as np
 from scipy import ndimage
 
-from . import bp3d, catalog, closed, ear, eyes, generate, kept, meshops, older, parallel, sheets, voxel
+from . import bp3d, catalog, closed, ear, evened, eyes, generate, kept, meshops, older, parallel, shaping, sheets, voxel
 from .lattice import SKIN, SURFACE_OFFSET, Body, H, bounds, grow_inward, part_mesh, savez
 from .paths import BODIES, BODY, BUILD, build_of
 
@@ -15,6 +15,9 @@ MIN_TRIS = {"muscles": 96, "bones": 40, "connective": 64, "shell": 96}
 MIN_VOXELS = 3
 EYE = ("FJ1368", "right sclera")
 MARGIN = 0.03
+PAD = 6
+SEAM = 0.0025
+BEFORE_SPLITS = 0.95
 
 
 def _body_grid(structures):
@@ -231,7 +234,7 @@ def _thicken(occ, depth, need):
     return occ | grow_inward(thin, depth, (need - 1) * H)
 
 
-def _surface(body, s, box):
+def _field(body, s, box):
     grid, label, solid = body.grid, body.label, body.solid
     shape = label.shape
     if s.id in solid:
@@ -244,10 +247,11 @@ def _surface(body, s, box):
         if box is None:
             raise RuntimeError(f"{s.id} owns no voxels")
         lo, hi = np.array([b.start for b in box]), np.array([b.stop for b in box])
-    pad = 6
+    pad = PAD
     lo = np.maximum(lo - pad, 0)
     hi = np.minimum(hi + pad, shape)
-    if not s.paired:
+    joined = not s.paired or s.meets
+    if joined:
         hi[0] = shape[0]
     block = tuple(slice(a, b) for a, b in zip(lo, hi))
     g = voxel.Grid(tuple(int(v) for v in np.add(grid.lo, lo)), tuple(int(v) for v in hi - lo), H)
@@ -256,7 +260,7 @@ def _surface(body, s, box):
     else:
         region = label[block] == body.index[s.id]
     occ = _thicken(region, body.depth[block], MIN_VOXELS + 2 * (max(s.smooth, SMOOTH) - SMOOTH))
-    if s.paired:
+    if not joined:
         if hi[0] == shape[0]:
             occ[-1] = False
         occ = np.pad(occ, pad, constant_values=False)
@@ -264,17 +268,37 @@ def _surface(body, s, box):
     else:
         occ = np.concatenate([occ, occ[::-1]], axis=0)
         occ = np.pad(occ, ((0, 0), (pad, pad), (pad, pad)), constant_values=False)
+        occ = shaping.bridged(occ) if s.meets else occ
         g = voxel.Grid((g.lo[0], g.lo[1] - pad, g.lo[2] - pad), occ.shape, H)
     extra = max(s.smooth - SMOOTH, 0) * H * 0.35
     smooth = max(s.smooth, SMOOTH)
-    V, F = voxel.mesh(voxel.sdf(occ, H, smooth, *2 * [voxel.felt(smooth)]), g, level=SURFACE_OFFSET + extra)
-    return meshops.drop_debris(V, F, min_area_fraction=0.02)
+    return voxel.sdf(occ, H, smooth, *2 * [voxel.felt(smooth)]), g, SURFACE_OFFSET + extra
 
 
-def simplify(s, V, F):
+def _dense(field, grid, level):
+    return meshops.drop_debris(*voxel.mesh(field, grid, level=level), min_area_fraction=0.02)
+
+
+def _surface(s, field, grid, level):
+    dense = _dense(field, grid, level)
+    even = evened.along_rims(field, grid, level, *dense)
+    rough = even + evened.ripple(*np.ix_(*(grid.centers(a) for a in range(3))))
+    V, F = simplify(s, *_dense(rough.astype(np.float32), grid, level), BEFORE_SPLITS * meshops.area(*dense))
+    if meshops.edge_stats(F)[1]:
+        V, F = closed.unpinned(V, F)
+    surface = evened.Surface(even, grid, level)
+    V = V + evened.ripple(*V.T)[:, None] * surface.normals(V)
+    V, F = evened.short(V, F, surface, s.edge_mm / 1000 or evened.SPLIT)
+    if not s.meets:
+        return evened.settled(V, F, surface, np.zeros(len(V), bool))
+    V, F = evened.lined(*evened.half(V, F), -SEAM)
+    return closed.capped(*evened.settled(V, F, surface, V[:, 0] > -1.01 * SEAM))
+
+
+def simplify(s, V, F, area=None):
     from . import blender_ops
 
-    target = max(MIN_TRIS[s.layer], int(meshops.area(V, F) / (s.triangle_mm2 * 1e-6 or TRI_AREA[s.layer])))
+    target = max(MIN_TRIS[s.layer], int((area or meshops.area(V, F)) / (s.triangle_mm2 * 1e-6 or TRI_AREA[s.layer])))
     return blender_ops.decimate(V, F, target)
 
 
@@ -287,8 +311,7 @@ def _meshed(item):
         return [(p.key or s.id, *bone_mesh(s, p)) for p in s.parts]
     folder, grid, index, solid, box = voxels
     body = Body(grid, dist=None, inside=None, index=index, solid=solid, **_attached(folder))
-    V, F = simplify(s, *_surface(body, s, box))
-    return [(s.id, *(closed.unpinned(V, F) if meshops.edge_stats(F)[1] else (V, F)))]
+    return [(s.id, *_surface(s, *_field(body, s, box)))]
 
 
 def bone_mesh(s, part):

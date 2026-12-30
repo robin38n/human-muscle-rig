@@ -49,10 +49,12 @@ class Structure:
     under_skin_mm: float = 0.0
     color: tuple | None = None
     triangle_mm2: float = 0.0
+    edge_mm: float = 0.0
     cover_mm: float = 0.0
     join_mm: float = 0.0
     grow_mm: float = 0.0
     beside: str | None = None
+    meets: bool = False
     joints: tuple = ()
     surface: tuple = ()
     variants: tuple = VARIANTS
@@ -98,10 +100,12 @@ def _structures(path):
             under_skin_mm=entry.pop("under_skin_mm", 0.0),
             color=tuple(entry.pop("color")) if "color" in entry else None,
             triangle_mm2=entry.pop("triangle_mm2", 0.0),
+            edge_mm=entry.pop("edge_mm", 0.0),
             cover_mm=entry.pop("cover_mm", 0.0),
             join_mm=entry.pop("join_mm", 0.0),
             grow_mm=entry.pop("grow_mm", 0.0),
             beside=entry.pop("beside", None),
+            meets=entry.pop("meets", False),
             joints=tuple(entry.pop("joints", ())),
             surface=tuple(entry.pop("surface", ())),
             variants=tuple(entry.pop("variants", VARIANTS)),
