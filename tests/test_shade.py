@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
-from pipeline import lattice, meshops, model, rays, shade
+from pipeline import lattice, meshops, model, native, rays, shade, voxel
 from tests.shapes import box
 
 SHEETS = {"iliotibial_tract": 0.06, "thoracolumbar_fascia": 0.055}
@@ -48,7 +48,7 @@ def test_lines_kept_near_another_structure_outside():
     V, F, code = _merged(block, sheet)
     N = meshops.vertex_normals(V, F)
     density = np.zeros((8, 8, 8), np.float32)
-    grid = type("Grid", (), {"index": staticmethod(lambda p: np.zeros_like(p))})()
+    grid = voxel.Grid((0, 0, 0), density.shape, 0.01)
     line = np.ones(len(V))
     kept = shade.seen_lines(V, N, F, code, line, np.ones(len(V), bool), density, grid, np.zeros(len(V), bool))
     rim = np.abs(V[:, :2]).max(1)
@@ -59,6 +59,32 @@ def test_lines_kept_near_another_structure_outside():
     assert np.all(kept[block_top & (rim > 0.031) & (rim < 0.033)] == 1)
     assert np.all(kept[block_top & (rim < 0.029)] == 1)
     assert np.all(kept[(code == 0) & (V[:, 2] == -0.05)] == 0)
+
+
+def test_the_compiled_shading_is_that_of_numpy_to_the_last_bit(monkeypatch):
+    random = np.random.default_rng(3)
+    grid = voxel.Grid((-12, -3, 5), (23, 31, 17), 0.0025)
+    label = (random.integers(1, 5, grid.shape) * (random.random(grid.shape) < 0.05)).astype(np.uint16)
+    density = shade.density(random.random(grid.shape) < 0.2)
+    points = grid.world(random.uniform(-3, np.array(grid.shape) + 3, (4000, 3)))
+    normals = random.normal(size=points.shape)
+    normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+    V = grid.world(random.uniform(0, grid.shape, (900, 3)))
+    F, face_code, code = random.integers(0, 900, (700, 3)), random.integers(0, 3, 700), random.integers(0, 3, 4000)
+
+    def shaded():
+        return [
+            shade.occlusion(points, normals, density, grid),
+            shade.open_sky(points, normals, density, grid),
+            shade.border_field(label),
+            shade.hidden(points, normals, code, V, F, face_code),
+        ]
+
+    assert shade._in_c("met") is not None or native.cast() is None
+    compiled = shaded()
+    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    for own, numpys in zip(compiled, shaded(), strict=True):
+        assert len(np.unique(own)) > 1 and np.array_equal(own, numpys)
 
 
 def test_what_a_pose_uncovers_is_lighter_and_nothing_else():
