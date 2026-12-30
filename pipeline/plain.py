@@ -6,7 +6,7 @@ from scipy.sparse.linalg import spsolve
 
 from . import catalog, closed, kept, lattice, lite, meshops, model, rays, shade, skin, voxel
 from .paths import BODY, BUILD, build_of
-from .tree import Tree
+from .tree import Surface, Tree
 
 TRIANGLES = 3600
 UNDER = 0.007
@@ -82,7 +82,7 @@ def _made(body, m):
     points, *_, faces = rays.joined(m)
     cells = np.concatenate([la.cell for la in m.layers.values()])
     faces = faces[~np.isin(cells[faces[:, 0]], list(gone))]
-    around = meshops.triangle_tree(np.concatenate([V, points]), np.concatenate([F, faces + len(V)]))
+    around = Surface(np.concatenate([V, points]), np.concatenate([F, faces + len(V)]))
     shown = (LIGHT + (1 - LIGHT) * shade.among(V, N, around, FAR_SHADE, 96)).astype(np.float32)
     cell = np.full(len(V), head.cell, np.uint16)
     out = model.Model(m.skeleton, instances=[model.Instance(head.id, head, head.cell, "m", len(F))])

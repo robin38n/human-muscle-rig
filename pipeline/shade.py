@@ -2,7 +2,7 @@ import numpy as np
 from scipy import ndimage
 
 from . import native, parallel, voxel
-from .tree import Tree
+from .tree import Surface, Tree
 
 DISTANCES = np.array([0.003, 0.006, 0.010, 0.015, 0.021, 0.028])
 RAYS = 24
@@ -62,12 +62,17 @@ def occlusion(points, normals, density, grid):
     return _together(points, normals, share)
 
 
-def among(points, normals, tree, far=None, rays=RAYS):
-    start, blocked = (points + normals * START / 5).tolist(), np.zeros(len(points))
-    reach = far or DISTANCES[-1]
-    for directions in _round(normals, rays):
-        met = (tree.ray_cast(o, way, reach)[3] for o, way in zip(start, directions.tolist()))
-        distance = np.fromiter((np.inf if d is None else d for d in met), float, len(start))
+def _cast(surface, start, ways, reach):
+    if isinstance(surface, Surface):
+        return surface.struck(start, ways, reach)
+    met = (surface.ray_cast(o, way, reach)[3] for o, way in zip(start.tolist(), ways.tolist()))
+    return np.fromiter((np.inf if d is None else d for d in met), float, len(start))
+
+
+def among(points, normals, surface, far=None, rays=RAYS):
+    start, blocked = points + normals * START / 5, np.zeros(len(points))
+    for ways in _round(normals, rays):
+        distance = _cast(surface, start, ways, far or DISTANCES[-1])
         blocked += np.where(distance < np.inf, 1 - distance / (far or DISTANCES[-1] * 1.5), 0)
     return 1 - blocked / rays
 

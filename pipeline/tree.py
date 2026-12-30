@@ -44,6 +44,20 @@ class Tree:
         return first, found[:many]
 
 
+class Surface:
+    def __init__(self, V, F):
+        corners = np.ascontiguousarray(np.asarray(V, np.float64)[F])
+        _, _, ids = Tree(corners.mean(axis=1)).held
+        self.boxes, self.lanes = np.empty((2 * len(ids), 2, 3)), np.empty((len(ids), 3, 3, LEAF))
+        native.compiled("tree", "enclose")(ids, corners, self.boxes, self.lanes)
+
+    def struck(self, starts, ways, reach):
+        starts, ways = _rows(starts), _rows(ways)
+        along = np.empty(len(starts))
+        native.compiled("tree", "struck")(self.boxes, self.lanes, starts, ways, reach, along)
+        return along
+
+
 def pairs(points, reach):
     first, second = Tree(points).within(points, reach, later=True)
     return np.column_stack([np.repeat(np.arange(len(first) - 1), np.diff(first)), second])
