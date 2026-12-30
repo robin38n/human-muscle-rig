@@ -182,6 +182,13 @@ def test_the_face_a_ray_strikes_is_the_nearest_of_all(reach):
         assert alone[0] == pytest.approx(along[n], rel=1e-9)
 
 
+def test_the_normal_of_a_face_of_a_sphere_points_out_of_it():
+    V, F = sphere(0.1)
+    surface = tree.Surface(V, F)
+    middles = V[F].mean(axis=1)
+    assert (np.einsum("ij,ij->i", surface.normals(np.arange(len(F))), middles) > 0).all()
+
+
 class _Blender:
     def __init__(self, V, F):
         self.tree = meshops.triangle_tree(V, F)

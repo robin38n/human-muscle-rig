@@ -229,24 +229,32 @@ type Corners = [[[f64; LEAF]; 3]; 3];
 
 #[unsafe(no_mangle)]
 pub extern "C" fn enclose(
-    ids: Given<[usize; 8]>,
-    corner: Given<[[f64; 3]; 3]>,
+    points: Given<[f64; 3]>,
+    faces: Given<[usize; 3]>,
+    mut ids: Filled<[usize; 8]>,
     mut boxes: Filled<[[f64; 3]; 2]>,
     mut lanes: Filled<[[[f64; 8]; 3]; 3]>,
 ) {
+    let corners = |face: usize| faces[face].map(|corner| points[corner]);
+    let mut held: Vec<(Place, usize)> = (0..faces.len())
+        .map(|face| {
+            let [a, b, c] = corners(face);
+            (from_fn(|k| (a[k] + b[k] + c[k]) / 3.0), face)
+        })
+        .collect();
+    let mut places = vec![[[0.0; LEAF]; 3]; ids.len()];
+    Split { boxes: &mut boxes, places: &mut places, ids: &mut ids, points: faces.len() }.under(1, &mut held);
     for (leaf, (held, lanes)) in ids.iter().zip(lanes.iter_mut()).enumerate() {
         *lanes = [[[0.0; LEAF]; 3]; 3];
-        for (lane, face) in held.iter().enumerate() {
-            if let Some(corner) = corner.get(*face) {
-                for (c, at) in corner.iter().enumerate() {
-                    for k in 0..3 {
-                        lanes[c][k][lane] = at[k];
-                    }
+        let [mut low, mut high] = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
+        for (lane, face) in held.iter().enumerate().filter(|(_, face)| **face < faces.len()) {
+            for (c, at) in corners(*face).iter().enumerate() {
+                for k in 0..3 {
+                    lanes[c][k][lane] = at[k];
+                    (low[k], high[k]) = (lower(low[k], at[k]), higher(high[k], at[k]));
                 }
             }
         }
-        let corners = held.iter().filter_map(|face| corner.get(*face)).flatten();
-        let [low, high] = around(corners.map(|at| [*at, *at]));
         boxes[ids.len() + leaf] = [low.map(|low| low - SLACK), high.map(|high| high + SLACK)];
     }
     for node in (1..ids.len()).rev() {
