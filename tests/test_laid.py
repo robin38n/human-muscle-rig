@@ -6,7 +6,7 @@ import pytest
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from pipeline import laid, meshops, native, pose, rays, rig, voxel
+from pipeline import laid, limits, meshops, native, pose, rays, rig, voxel
 from pipeline.checks import body, raised
 from pipeline.paths import BODIES, build_of
 
@@ -377,6 +377,17 @@ def built(request):
     if not stored.exists():
         pytest.skip("build the model first")
     return pickle.loads(stored.read_bytes())
+
+
+def test_the_searches_ask_for_no_pose_far_beyond_the_range_of_a_joint(built):
+    flat = built.skeleton.config["binding"]["laid"]
+    asked = [
+        *flat["poses"],
+        *(at for s in flat["sheets"].values() for key in ("poses", "also") for at in s.get(key, ())),
+    ]
+    motion, together = pose.Motion(built.skeleton, []), limits.Together(built.skeleton)
+    past = together.excess_of(np.array([motion.solve(at) for at in asked]))
+    assert past[:, [rule == limits.RANGE for rule, _ in together.terms]].max() < 6
 
 
 def test_no_broad_muscle_stands_off_the_body_like_a_wing_or_lets_the_ribs_through(built):

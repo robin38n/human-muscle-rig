@@ -545,11 +545,11 @@ binding:
              shoulder: {elevation: 10}}
           - {upper_arm: {flexion: 113, rotation: -35}, scapula: {protraction: 19}}
           - {upper_arm: {flexion: 66, horizontal: 40, rotation: -70}, scapula: {protraction: 13}}
-          - {spine: {flexion: 40}, upper_arm: {flexion: 120}}
-          - {spine: {flexion: -20}}
-          - {spine: {flexion: 40}, upper_arm: {flexion: 155}, shoulder: {elevation: 18}}
-          - {spine: {flexion: 40}, upper_arm: {flexion: 60}, scapula: {protraction: 10}}
-          - {spine: {flexion: 40}, upper_arm: {abduction: 120, rotation: 30}}
+          - {spine: {flexion: 15}, upper_arm: {flexion: 120}}
+          - {spine: {flexion: -10}}
+          - {spine: {flexion: 15}, upper_arm: {flexion: 155}, shoulder: {elevation: 18}}
+          - {spine: {flexion: 15}, upper_arm: {flexion: 60}, scapula: {protraction: 10}}
+          - {spine: {flexion: 15}, upper_arm: {abduction: 120, rotation: 30}}
           - *drawn_up
           - *drawn_up
           - *drawn_up
