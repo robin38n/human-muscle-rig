@@ -795,6 +795,12 @@ binding:
           - {thigh: {abduction: 80, rotation: 30}}
           - {thigh: {flexion: -20}}
           - {thigh: {rotation: -40}}
+  strapped:
+    flexor_digitorum_superficialis: &fingers
+      along: [[index_01, index_02, index_03], [middle_01, middle_02, middle_03], [ring_01, ring_02, ring_03],
+              [little_01, little_02, little_03]]
+      within: 0.003
+    flexor_digitorum_profundus: *fingers
   handed:
     evened:
       - {muscles: [sartorius], near: {joint: thigh, within: 0.3}, reach: 0.018, much: 30, held: [hip_bone]}

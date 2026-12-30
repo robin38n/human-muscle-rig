@@ -6,7 +6,22 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import catalog, geometry, handed, kept, laid, lattice, meshops, parallel, pose, rig, shade, skin, strung
+from . import (
+    catalog,
+    geometry,
+    handed,
+    kept,
+    laid,
+    lattice,
+    meshops,
+    parallel,
+    pose,
+    rig,
+    shade,
+    skin,
+    strapped,
+    strung,
+)
 from .paths import BODY, BUILD, build_of
 from .tree import Surface, Tree
 
@@ -197,7 +212,8 @@ def _bound(skeleton, structures):
     joint = lambda spec: skeleton.index(skeleton.joints(spec["joint"])[0])  # noqa: E731
     outward, cuts = binding.get("outward", {}), binding.get("cut", {})
     by_field = {s.id for s in structures if s.layer != "bones"}
-    for name, given in (("strung", strings), ("outward", outward), ("cut", cuts)):
+    named = {"strung": strings, "outward": outward, "cut": cuts, "strapped": binding.get("strapped", {})}
+    for name, given in named.items():
         if unknown := set(given) - by_field:
             raise ValueError(f"binding.{name} names no soft structure handed over by the field: {sorted(unknown)}")
     outward = {sid: (joint(spec), *spec["span"], spec.get("blend", 1.0)) for sid, spec in outward.items()}
@@ -244,6 +260,9 @@ def _weights(structures, meshes, skeleton, log):
         given = np.concatenate([evened[part] for part, *_ in parts])
         W = strung.weights(skeleton, spec, [(V, F) for _, V, F in parts], given, meshes, bone_weights)
         evened |= _split(parts, W)
+    for sid, spec in binding.get("strapped", {}).items():
+        for key, V, _ in meshes.get(sid, ()):
+            evened[(sid, key)] = strapped.weights(skeleton, spec, V, evened[(sid, key)])
     flat = binding.get("laid", {})
 
     def of(ids, now):
