@@ -135,7 +135,7 @@ FILES = {
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
-    for name in ("__init__", "trace", "kept", "parallel", "paths"):
+    for name in ("__init__", "trace", "kept", "cost", "parallel", "paths"):
         (tmp_path / "pipeline").mkdir(exist_ok=True)
         shutil.copy(REAL / f"{name}.py", tmp_path / "pipeline" / f"{name}.py")
     for name, text in FILES.items():

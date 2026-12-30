@@ -11,6 +11,7 @@ from tests.test_verify import armed_trunk
 
 measured = pytest.mark.parametrize("body_", BODIES)
 HOW = "`uv run python -m pipeline record` records the values of the last run on purpose"
+COST = "the same work may not cost more; more work may, and `uv run python -m pipeline record --only cost` records it"
 
 
 def measured_on(body_):
@@ -25,6 +26,13 @@ def test_no_example_measures_worse_than_recorded_and_none_is_on_one_side_only(bo
     values, kept = measured_on(body_)
     lines = record.worse(values, json.loads(kept.read_text())["examples"])
     assert not lines, f"against {kept.relative_to(ROOT)} ({HOW}):\n" + "\n".join(lines)
+
+
+@measured
+def test_no_stage_costs_more_than_recorded(body_):
+    held = json.loads(measured_on(body_)[1].read_text())
+    lines = record.dearer(record.costs(body_), held["cost"], held["tools"] == record.tools())
+    assert not lines, f"{COST}:\n" + "\n".join(lines)
 
 
 @measured
@@ -111,5 +119,8 @@ def test_the_record_takes_only_the_values_of_a_run_that_checked_the_repository_a
         record.record()
     assert not kept.exists()
     stale[True] = None
+    monkeypatch.setattr(record, "costs", dict)
+    record.record("cost")
+    assert json.loads(kept.read_text())["examples"] == {}
     record.record()
     assert json.loads(kept.read_text())["examples"] == {"pose a": {"miss": 0.001}}

@@ -1,5 +1,8 @@
 import json
+import platform
+import subprocess
 
+from . import kept, trace
 from .checks import LOWER_WORSE, keep_worst
 from .paths import BODIES, BODY, ROOT, build_of
 
@@ -19,6 +22,9 @@ NOISE = {
     "band_over": 1e-4, "band_body": 1e-4, "band_props": 1e-4, "standing_off": 0.015, "come_through": 0.013,
 }  # fmt: skip
 DIGITS = 6
+DATA = ("catalog", "motion", "rig", "schema")
+WORTH_A_ROW = 1e10
+DEARER, UNSTEADY = 0.15, 0.05
 
 
 def write(found):
@@ -51,7 +57,58 @@ def worse(values, recorded):
     return lines
 
 
-def record():
+def tools():
+    compiler = subprocess.run(["cc", "--version"], capture_output=True, text=True, check=False).stdout
+    return {"compiler": compiler.partition("\n")[0], "packages": trace.lock(), "system": platform.platform()}
+
+
+def costs(body=BODY):
+    found = {}
+    for name, why, held in kept.each_of(body):
+        if not why and held.get("spent"):
+            reads = [file for file in held["used"]["files"] if file.split("/")[0] in DATA]
+            found[name] = dict(zip(("instructions", "units"), held["spent"])) | {"reads": reads}
+    return found
+
+
+def _each(row):
+    return row["instructions"] / max(row["units"], 1)
+
+
+def _a_part(now, was):
+    return now["units"] < was["units"] / 2
+
+
+def dearer(now, recorded, same_tools):
+    lines = []
+    for name, row in now.items():
+        if (was := recorded.get(name)) is None:
+            if row["instructions"] >= WORTH_A_ROW:
+                lines.append(f"{name}: {row['instructions'] / 1e9:.0f} billion instructions, not recorded")
+            continue
+        if more := sorted(set(row["reads"]) - set(was["reads"])):
+            lines.append(f"{name}: a change of {', '.join(more)} makes it anew now")
+        if row["units"] > (1 + DEARER) * was["units"]:
+            lines.append(f"{name}: {row['units'] / max(was['units'], 1):.2f} times the work recorded")
+        if same_tools and not _a_part(row, was) and _each(row) > (1 + DEARER) * _each(was):
+            lines.append(f"{name}: {_each(row) / _each(was):.2f} times the instructions for the same work")
+    return lines
+
+
+def _settled(now, recorded, same_tools):
+    rows = {}
+    for name, row in now.items():
+        was = recorded.get(name)
+        if was and (_a_part(row, was) or not row["instructions"]):
+            row = {**was, "reads": row["reads"]}
+        elif was and same_tools and abs(_each(row) / _each(was) - 1) < UNSTEADY and row["units"] == was["units"]:
+            row = {**was, "reads": row["reads"]}
+        if was or row["instructions"] >= WORTH_A_ROW:
+            rows[name] = {**row, "instructions": float(f"{row['instructions']:.3g}")}
+    return rows
+
+
+def record(only=None):
     from . import stages
 
     if not VALUES.exists():
@@ -60,10 +117,19 @@ def record():
         why = next((w for w in whys if w != "made from other values"), whys[0])
         here = VALUES.relative_to(ROOT)
         raise SystemExit(f"{here} is not of the repository as it is ({why}): run `uv run python -m pipeline all` first")
-    values = json.loads(VALUES.read_text())["examples"]
-    before = json.loads(RECORD.read_text())["examples"] if RECORD.exists() else {}
-    changed = sum(
-        values.get(e, {}).get(k) != before.get(e, {}).get(k) for side in (values, before) for e in side for k in side[e]
-    )
-    RECORD.write_text(json.dumps({"examples": values}, indent=1, sort_keys=True) + "\n")
-    print(f"{RECORD.relative_to(ROOT)}: {len(values)} examples recorded, {changed} values changed (both sides counted)")
+    held = {"examples": {}, "cost": {}, "tools": None} | (json.loads(RECORD.read_text()) if RECORD.exists() else {})
+    if only != "cost":
+        values, before = json.loads(VALUES.read_text())["examples"], held["examples"]
+        both = [(e, k) for side in (values, before) for e in side for k in side[e]]
+        changed = sum(values.get(e, {}).get(k) != before.get(e, {}).get(k) for e, k in both)
+        held["examples"] = values
+        print(f"{len(values)} examples recorded, {changed} values changed (both sides counted)")
+    now, used = costs(), tools()
+    same = used == held["tools"]
+    for line in dearer(now, held["cost"], same):
+        print(line)
+    held["cost"] = _settled(now, held["cost"], same)
+    if any(row["instructions"] for row in now.values()):
+        held["tools"] = used
+    RECORD.write_text(json.dumps(held, indent=1, sort_keys=True) + "\n")
+    print(f"{RECORD.relative_to(ROOT)}: the cost of {len(held['cost'])} stages, sheets and checks recorded")

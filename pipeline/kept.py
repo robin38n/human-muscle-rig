@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import parallel, trace
+from . import cost, parallel, trace
 from .paths import BODY, ROOT, build_of
 
 FRESH = "PIPELINE_FRESH"
@@ -81,22 +81,22 @@ def _write(path, data):
     os.replace(tmp, path)
 
 
-def _keep(stamp, used, given, made, value=None, record=None):
+def _keep(stamp, used, given, made, value=None, record=None, spent=None):
     try:
         made_with = trace.of(used)
     except trace.Changed as why:
         print(f"{stamp.stem} is not kept: {why}")
         return _forget(stamp)
-    _store(stamp, made_with if record is None else _merged(record, made_with), given, made, value)
+    _store(stamp, made_with if record is None else _merged(record, made_with), given, made, value, spent)
 
 
-def _store(stamp, record, given, made, value=None):
+def _store(stamp, record, given, made, value=None, spent=None):
     with trace.aside():
         stamp.parent.mkdir(parents=True, exist_ok=True)
         if value is not None:
             _write(stamp.with_suffix(".pkl"), pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL))
         made = {_relative(p): trace.content(_relative(p)) for p in made}
-        held = {"given": given, "used": record, "made": made, "value": value is not None}
+        held = {"given": given, "used": record, "made": made, "value": value is not None, "spent": spent}
         _write(stamp, (json.dumps(held, indent=1) + "\n").encode())
 
 
@@ -153,10 +153,10 @@ def result(name, make, *given, made=(), keep=None, body=BODY):
     if not why:
         trace.taken(held["used"])
         return value
-    with trace.recording(callers=0) as used:
+    with trace.recording(callers=0) as used, cost.spending() as spending:
         value = make()
     if keep is None or keep(value):
-        _keep(stamp, used, hashed, made, value)
+        _keep(stamp, used, hashed, made, value, spent=spending.spent)
     else:
         try:
             trace.of(used)
@@ -197,10 +197,11 @@ def each(name, measure, items, *given, prune=False, body=BODY):
     todo = {k: item for k, item in todo.items() if k not in known}
     _ran[stamp] = len(todo)
     if todo:
-        with trace.recording(callers=0) as used:
+        with trace.recording(callers=0) as used, cost.spending() as spending:
             known.update(zip(todo, measure(list(todo.values()))))
+            cost.units(len(todo))
         stored = {k: known[k] for k in keys} if prune else known
-        _keep(stamp, used, hashed, (), stored, None if why else held["used"])
+        _keep(stamp, used, hashed, (), stored, None if why else held["used"], spending.spent)
     return [known[k] for k in keys]
 
 
@@ -241,8 +242,9 @@ def _make(used, stamp, work, asked):
     module, function = work.rsplit(".", 1)
     wrote = getattr(importlib.import_module(f"{__package__}.{module}"), function)()
     made = [Path(p) for p in (asked["made"] if wrote is None else wrote)]
+    spent = cost.handed()
     record = used.record(leave=[_relative(p) for p in [*made, *map(Path, asked["leave"])]])
-    _store(Path(stamp), record, asked["given"], made)
+    _store(Path(stamp), record, asked["given"], made, spent=spent)
 
 
 def recorded(name, used, made, *given, value=None, leave=(), body=BODY):
@@ -257,12 +259,17 @@ def recorded(name, used, made, *given, value=None, leave=(), body=BODY):
     _store(stamp, record, hashed, made, value)
 
 
-def overview(body=BODY):
-    folder, out = build_of(body) / "kept", {}
+def each_of(body=BODY):
+    folder = build_of(body) / "kept"
     with trace.aside():
-        for stamp in sorted(folder.rglob("*.json")) if folder.is_dir() else ():
-            store = stamp.relative_to(folder).parts[0].removesuffix(".json")
-            why = _why(stamp)[0]
-            count, stale, first = out.get(store, (0, 0, None))
-            out[store] = (count + 1, stale + bool(why), first or why)
+        stamps = sorted(folder.rglob("*.json")) if folder.is_dir() else ()
+        return [(stamp.relative_to(folder).with_suffix("").as_posix(), *_why(stamp)) for stamp in stamps]
+
+
+def overview(body=BODY):
+    out = {}
+    for name, why, _ in each_of(body):
+        store = name.split("/")[0]
+        count, stale, first = out.get(store, (0, 0, None))
+        out[store] = (count + 1, stale + bool(why), first or why)
     return out

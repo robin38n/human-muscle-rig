@@ -130,7 +130,7 @@ def test_the_import_check_fails_where_blender_has_no_vertex_for_a_sample(monkeyp
     at = np.zeros((1, 3))
     sample = {"clip": "squat", "time": 0.0, "layer": "muscles", "indices": [0], "positions": at.tolist()}
     primitive = {"extras": {"layer": "muscles"}, "attributes": {"POSITION": 0}}
-    monkeypatch.setattr(files, "_reference", lambda variant: {"vertexSamples": [sample] * 2, "tolerance": 0.001})
+    monkeypatch.setattr(files, "_reference", lambda: {"vertexSamples": [sample] * 2, "tolerance": 0.001})
     monkeypatch.setattr(files, "read_glb", lambda path: ({"meshes": [{"primitives": [primitive]}]}, lambda index: at))
     monkeypatch.setattr(blender, "played", lambda *asked: (1, ["squat"], [at] * found))
     assert files.check_blender_import()[0] is stands

@@ -27,7 +27,8 @@ def main():
     )
     parser.add_argument(
         "--only",
-        help="preview: comma-separated structure ids; render: shot name prefix; verify: comma-separated check filters",
+        help="preview: comma-separated structure ids; render: shot name prefix; verify: comma-separated check filters; "
+        "record: cost, to leave the values of the checks as they are recorded",
     )
     parser.add_argument("--list", action="store_true", dest="list_checks", help="verify: list checks and cache status")
     parser.add_argument(
@@ -106,7 +107,7 @@ def main():
     if args.stage == "record":
         from . import record
 
-        record.record()
+        record.record(args.only)
         return
     if args.stage == "closeups":
         from . import closeups

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import trace
+from . import cost, trace
 
 if sys.platform == "win32":
     import msvcrt
@@ -36,7 +36,16 @@ def _start(packed, recorded):
 
 
 def _work(fn, item, recorded):
-    return fn(item), trace.handed() if recorded else None
+    value = fn(item)
+    return value, trace.handed() if recorded else None, cost.handed()
+
+
+def _taken(future, recordings):
+    value, used, spent = future.result()
+    for recording in recordings if used else ():
+        recording.add(used)
+    cost.add(spent)
+    return value
 
 
 class Pool:
@@ -66,10 +75,7 @@ class Pool:
         recordings = trace.open_here()
         with self._starting:
             pool = self._ensure_pool(self.workers, bool(recordings))
-        value, used = pool.submit(_work, fn, item, bool(recordings)).result()
-        for recording in recordings if used else ():
-            recording.add(used)
-        return value
+        return _taken(pool.submit(_work, fn, item, bool(recordings)), recordings)
 
     def imap(self, fn, items):
         items = list(items)
@@ -82,20 +88,13 @@ class Pool:
         recordings = trace.open_here()
         recorded = bool(recordings)
         pool = self._ensure_pool(self.workers, recorded)
-
-        def result(future):
-            value, used = future.result()
-            for recording in recordings if used else ():
-                recording.add(used)
-            return value
-
         pending = deque()
         for item in items:
             pending.append(pool.submit(_work, fn, item, recorded))
             if len(pending) > 2 * self.workers:
-                yield result(pending.popleft())
+                yield _taken(pending.popleft(), recordings)
         while pending:
-            yield result(pending.popleft())
+            yield _taken(pending.popleft(), recordings)
 
 
 def imap(fn, items, setup=None, args=()):

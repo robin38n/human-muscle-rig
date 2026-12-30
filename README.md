@@ -93,7 +93,7 @@ uv run pytest
 - `--jobs N` sets the number of workers. A second run waits for the first.
 - The longest steps of the checks and of the build run in C code that the machine's compiler (`cc`) makes once, or without one in NumPy and SciPy, which take two to four times as long, with the same results. On Windows an NVIDIA card casts the rays and draws Blender's renders where there is one, on a Mac the graphics card draws Blender's renders and the viewer's pictures; `PIPELINE_GPU=0` leaves all of it to the processor.
 - A run ends with the wall time, CPU time and peak memory of its steps and checks (those of a second or more; all of them in `build/timing/<stage>.json`).
-- `record` makes the values of the last run the record, after a change that moves them on purpose ([ADR 36](docs/adr/36-limits-follow-what-shows.md)).
+- `record` makes the last run the record, after a change that moves it on purpose: the values of the checks ([ADR 36](docs/adr/36-limits-follow-what-shows.md)), and what each stage takes in instructions, which a busy computer does not change. The tests refuse a stage that takes more than recorded for the same work ([ADR 65](docs/adr/65-only-the-full-model-is-judged.md)).
 - Viewer: `pnpm check`, `pnpm test`; `pnpm viewer:build` builds it with the release in `dist/`, which `node tools/last-release.mjs` fetches; `pnpm viewer:publish` has GitHub put the viewer on `main` online with that release ([Hosting](docs/adr/56-viewer-hosting.md)). In the viewer, `?` on the figure lists what the mouse and every key do.
 - The README's pictures and the repository's social preview (`docs/img/social-preview.jpg`): `pnpm readme:pictures` makes them again from the built model.
 

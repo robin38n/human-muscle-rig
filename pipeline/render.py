@@ -4,7 +4,7 @@ from functools import partial
 
 import numpy as np
 
-from . import anchors, blender, build, catalog, fixtures, kept, model, parallel, pose, props
+from . import anchors, blender, build, catalog, cost, fixtures, kept, model, parallel, pose, props
 from .paths import BUILD
 
 SOFT = ("muscles", "connective", "shell")
@@ -74,6 +74,7 @@ def drawn(name, path, layers, view, draw, made):
 
     def draw_it(tmp):
         draw((layers, tmp, view))
+        cost.units(1)
         made.append(path)
 
     return kept.file(name, path, draw_it, layers, view)

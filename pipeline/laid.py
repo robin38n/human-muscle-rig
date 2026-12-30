@@ -5,7 +5,7 @@ from scipy import sparse
 from scipy.optimize import nnls
 from scipy.spatial import cKDTree
 
-from . import meshops, native, parallel, strung, voxel
+from . import cost, meshops, native, parallel, strung, voxel
 
 H = 0.004
 ROOM = 0.05
@@ -575,6 +575,7 @@ def weights(skeleton, spec, parts, W, under, bones, matrices, beside=(), over=()
     trunk = W[:, of_trunk].sum(axis=1) ** 2
     fit = Fit(sheet, beneath, matrices, W, joints, held, near, upon, trunk, **costs)
     for _ in range(spec.get("rounds", ROUNDS)):
+        cost.units(len(W) * len(matrices))
         found = np.zeros_like(W)
         found[:, joints] = fit.fitted(W)
         found[held] = given[held]
