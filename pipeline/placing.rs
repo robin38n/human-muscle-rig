@@ -131,6 +131,10 @@ fn eases_over(before: &[Held], now: &[Held], made: &[bool]) -> bool {
     !before.is_empty() && changed && now.iter().all(steady)
 }
 
+fn on_targets(hold: &Hold) -> Vec<Held> {
+    hold.iter().filter_map(|(anchor, target)| target.map(|target| Held { anchor: *anchor, target })).collect()
+}
+
 fn anchor_in(held: &[Held], anchor: usize) -> Option<Held> {
     held.iter().find(|held| held.anchor == anchor).copied()
 }
@@ -265,10 +269,7 @@ impl Stage<'_> {
         let (hold, reach, first) = (self.hold(entry), self.reach(entry), !state.started);
         state.started = true;
         if first {
-            state.fixed = hold
-                .iter()
-                .filter_map(|(anchor, target)| target.map(|target| Held { anchor: *anchor, target }))
-                .collect();
+            state.fixed = on_targets(&hold);
             state.soft = self.soft(reach);
         }
         let (mut turn, mut root) = self.body.placement(q, &state.fixed, &state.near, state.turn, &state.soft, scratch);
@@ -564,28 +565,32 @@ pub extern "C" fn pose(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn placement(
+pub extern "C" fn placements(
     figure: &Figure,
     masses: &Masses,
     skin: &Skin,
     regions: &Regions,
     anchors: &Anchors,
-    _reaching: &Reaching,
-    _limbs: &Limbs,
+    reaching: &Reaching,
+    limbs: &Limbs,
     targets: &Targets,
     times: &Timeline,
-    soft: Given<bool>,
-    near: Given<f64>,
-    q: Given<[f64; 4]>,
-    mut out: Filled<f64>,
+    rotations: Given<[f64; 4]>,
+    lift: Given<f64>,
+    near: Given<[f64; 3]>,
+    turns: Given<[f64; 4]>,
+    mut out_turns: Filled<[f64; 4]>,
+    mut out: Filled<[f64; 3]>,
 ) {
-    let body = Body { figure, masses, skin, anchors, regions };
-    let held = times.held.iter().map(|[anchor, target]| Held { anchor: *anchor, target: targets.of(*target) });
-    let (held, (at, turn)): (Vec<Held>, _) = (held.collect(), near.split_at(3));
-    let (at, turn) = (from_fn(|k| at[k]), from_fn(|k| turn[k]));
-    let (turn, root) = body.placement(&q, &held, &at, turn, &soft, &mut Scratch::default());
-    out[..3].copy_from_slice(&root);
-    out[3..].copy_from_slice(&turn);
+    let stage = Stage { body: Body { figure, masses, skin, anchors, regions }, reaching, limbs, targets, times };
+    let mut scratch = Scratch::default();
+    for (k, q) in rotations.chunks_exact(figure.joints()).enumerate() {
+        let (held, soft) = (on_targets(&stage.hold(k)), stage.soft(stage.reach(k)));
+        (out_turns[k], out[k]) = match held.is_empty() {
+            true => (STILL, stage.body.above_the_floor(q, lift[k], &mut scratch)),
+            false => stage.body.placement(q, &held, &near[k], turns[k], &soft, &mut scratch),
+        };
+    }
 }
 
 #[unsafe(no_mangle)]

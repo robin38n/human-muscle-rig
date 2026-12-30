@@ -118,23 +118,13 @@ def sample_clips(m, motion):
     return clips
 
 
-@functools.cache
 def _examples():
     rigged = model.build(lambda line: None)
     return rigged, pose.Motion.of(rigged)
 
 
-def _example_clip(name):
-    rigged, motion = _examples()
-    return sample_clips(rigged, motion.only([], [name]))[0]
-
-
-def _as_from_a_worker(value):
-    return pickle.loads(pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL))
-
-
 def _store_clips():
-    clips = [_as_from_a_worker(clip) for clip in parallel.imap(_example_clip, _examples()[1].clips)]
+    clips = sample_clips(*_examples())
     (BUILD / "clips.pkl").write_bytes(pickle.dumps(clips, protocol=pickle.HIGHEST_PROTOCOL))
 
 
