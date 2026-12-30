@@ -37,6 +37,7 @@ const FALLS = 0.08;
 const ENDLESS = 1e6;
 const HUNG = 0.1;
 const SMALL = 0.01;
+const EQUALLY_LOW = 1e-6;
 const NEARBY = 8;
 const FINGERS = ["thumb", "index", "middle", "ring", "little"];
 const UP: Vec3 = [0, 1, 0];
@@ -416,9 +417,13 @@ export class Work {
     if (rests) return this.#patches(skin, [...on, ...own], off, UP);
     const out = this.#patches(skin, on, off, UP);
     if (own.length) {
-      const low = own.reduce((a, b) => (off(b) < off(a) ? b : a));
-      const most = head / LOAD;
-      out.unshift({ joint: top, point: skin[low], direction: UP, cost: costs.straight, grip: 0, most });
+      const lowest = Math.min(...own.map(off));
+      const low = own.filter((k) => off(k) < lowest + EQUALLY_LOW).map((k) => skin[k]);
+      const point = times(
+        low.reduce((a, b) => plus(a, b)),
+        1 / low.length,
+      );
+      out.unshift({ joint: top, point, direction: UP, cost: costs.straight, grip: 0, most: head / LOAD });
     }
     return out;
   }

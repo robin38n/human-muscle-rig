@@ -19,6 +19,7 @@ FALLS = 0.08
 ENDLESS = 1e6
 HUNG = 0.1
 SMALL = 0.01
+EQUALLY_LOW = 1e-6
 WAYS = {n: np.array([p for p in np.ndindex(n + 1, n + 1, n + 1) if {0, n} & {*p}], float) - n / 2 for n in (2, 4)}
 WAYS = {n: ways / np.linalg.norm(ways, axis=1)[:, None] for n, ways in WAYS.items()}
 FINGERS = ("thumb", "index", "middle", "ring", "little")
@@ -145,9 +146,9 @@ class Figure:
         out = []
         if not any(a.name.startswith(("crown", "forehead")) and on == props.FLOOR for a, _, on in held):
             if (near & head).any():
-                k = np.flatnonzero(head)[np.argmin(P[head, 1])]
-                cost = self.table["costs"]["straight"]
-                out.append(Touch(int(self.skin_joint[k]), P[k], UP, cost, most=self.table["head"] / LOAD))
+                low = P[head & (height < height[head].min() + EQUALLY_LOW)].mean(axis=0)
+                cost, most = self.table["costs"]["straight"], self.table["head"] / LOAD
+                out.append(Touch(self.body.index["head"], low, UP, cost, most=most))
             near = near & ~head
         return out + self._patches(P, near, height, UP)
 
