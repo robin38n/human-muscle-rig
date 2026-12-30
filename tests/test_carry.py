@@ -272,6 +272,43 @@ def test_the_floor_and_feet_are_checked_between_the_keys_on_both_models(monkeypa
     assert set(carry.quick_check(her, motion, [], ["lift"])) == {f"{name}: frame 7" for name in checks}
 
 
+def test_a_single_floor_support_keeps_the_angles_only_if_the_whole_group_passes(monkeypatch):
+    from types import SimpleNamespace
+
+    sk = chain_skeleton()
+    named = {
+        "back": anchors.Anchor("back", region=(0,)),
+        "heel": anchors.Anchor("heel", joint=1),
+        "body": anchors.Anchor("body", region=tuple(range(len(sk.names)))),
+    }
+    poses = {
+        "first": {"hold": {"back": "floor"}},
+        "last": {"hold": {"back": "floor"}},
+        "foot": {"hold": {"heel": "floor"}},
+        "both": {"hold": {"back": "floor", "heel": "floor"}},
+        "whole": {"hold": {"body": "floor"}},
+    }
+    clips = {"roll": {"keys": [[0, "first", {}], [1, "last", {}]]}}
+    motion = SimpleNamespace(skeleton=sk, anchors=named, poses=poses, clips=clips, setups={})
+    todo = [(["first", "last"], ["roll"], None), *[([n], [], None) for n in ("foot", "both", "whole")]]
+    checked = {("pose", "first"): [], ("pose", "last"): [], ("clip", "roll"): []}
+
+    def judge(pool, flat, units, changed, played):
+        assert set(units) == set(checked)
+        assert not changed and not played
+        return checked
+
+    monkeypatch.setattr(carry, "_judged", judge)
+    assert carry._resting(None, {}, motion, todo) == checked
+    for unit in checked:
+        checked[unit] = ["contact"]
+        assert not carry._resting(None, {}, motion, todo)
+        checked[unit] = []
+    clips["roll"]["keys"][1][2]["hold"] = {"back": "floor", "heel": "floor"}
+    checked.clear()
+    assert not carry._resting(None, {}, motion, todo)
+
+
 def test_a_joint_that_jumps_to_another_place_in_one_frame_is_found():
     sk = chain_skeleton()
     frames = 40

@@ -942,23 +942,45 @@ def _fit_group(pool, flat, seen, alike, turns):
     return poses, changes
 
 
+def _resting(pool, flat, motion, todo):
+    def alone(hold):
+        if not hold or len(hold) != 1:
+            return False
+        ((name, entry),) = hold.items()
+        anchor = motion.anchors[name]
+        return entry.get("prop") == props.FLOOR and anchor.joint is None and not anchor.whole(motion.skeleton)
+
+    groups = []
+    for names, played, _ in todo:
+        if not all(alone(anchors.pose_hold(motion, n)[1]) for n in names):
+            continue
+        if not all(alone(h["hold"]) for c in played for h in anchors.clip_holds(motion, c)[1]):
+            continue
+        groups.append([("pose", n) for n in names] + [("clip", c) for c in played])
+    checked = _judged(pool, flat, [u for group in groups for u in group], {}, {})
+    return {u: checked[u] for group in groups if not any(checked[v] for v in group) for u in group}
+
+
 def _work(data, flat, before, skeleton, todo):
-    poses, changes, clips, fails, notes = {}, {}, {}, {}, {}
+    poses, clips, notes = {}, {}, {}
     todo_poses = [n for names, _, _ in todo for n in names]
     todo_clips = [c for _, played, _ in todo for c in played]
     units = [("clip", c) for c in todo_clips] + [("pose", n) for n in todo_poses]
-    rest = [n for n in todo_poses if set(flat["poses"][n]) <= {"public"}]
-    poses.update({n: flat["poses"][n] for n in rest})
-    alike = _alike({n: flat["poses"][n] for n in todo_poses if n not in rest})
+    written = pose.Motion(
+        skeleton, [*([motionfile.examples()] if before else []), flat], anchors=anchors.load(skeleton)
+    )
     with parallel.Pool(_share, (data, flat, before)) as pool:
+        fails = _resting(pool, flat, written, todo)
+        for n in todo_poses:
+            if ("pose", n) in fails or set(flat["poses"][n]) <= {"public"}:
+                poses[n] = flat["poses"][n]
+        units = [u for u in units if u not in fails]
+        alike = _alike({n: flat["poses"][n] for n in todo_poses if n not in poses})
         seen = [touch for found in pool.imap(_touched, units) for touch in found]
         fitted, changes = _fit_group(pool, flat, seen, alike, {})
         poses.update(fitted)
 
         fails |= _judged(pool, flat, units, poses, {})
-        written = pose.Motion(
-            skeleton, [*([motionfile.examples()] if before else []), flat], anchors=anchors.load(skeleton)
-        )
         for names, played, _ in todo:
             for clip in played:
                 if not any(problem.startswith("range of motion:") for problem in fails["clip", clip]):
