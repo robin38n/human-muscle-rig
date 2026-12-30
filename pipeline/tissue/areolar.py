@@ -83,10 +83,10 @@ def _facing():
     )
 
 
-def _nearest(P, faces, its, X, out, some, far, cosine, face):
+def _nearest(P, faces, its, X, out, some, far, cosine, face, limit=FAR):
     triangles = P[faces[its]]
     middle = triangles.mean(1)
-    reach = FAR + np.linalg.norm(triangles - middle[:, None], axis=2).max()
+    reach = limit + np.linalg.norm(triangles - middle[:, None], axis=2).max()
     tree = cKDTree(middle)
     for begin in range(0, len(some), 256):
         here = some[begin : begin + 256]
@@ -100,9 +100,24 @@ def _nearest(P, faces, its, X, out, some, far, cosine, face):
         order = np.lexsort((ids, d, at))
         take = order[np.r_[True, np.diff(at[order]) != 0]]
         along = np.einsum("ij,ij->i", way[take], out[at[take]]) / np.maximum(d[take], 1e-12)
-        good = d[take] < FAR
+        good = d[take] < limit
         take = take[good]
         far[at[take]], cosine[at[take]], face[at[take]] = d[take], along[good], ids[take]
+
+
+def nearest(P, faces, its, X, limit):
+    X = np.ascontiguousarray(X, np.float64)
+    some = np.arange(len(X), dtype=np.int64)
+    d, cosine = np.full(len(X), limit, np.float64), np.empty(len(X))
+    face, out = np.full(len(X), -1, np.int64), np.zeros_like(X)
+    if not len(its) or not len(X):
+        return d, face
+    if (find := _facing()) is None:
+        _nearest(P, faces, its, X, out, some, d, cosine, face, limit)
+    else:
+        boxes = np.empty((2 * len(its), 6))
+        find(P, faces, its, len(its), boxes, X, out, some, len(some), limit, d, cosine, face)
+    return d, face
 
 
 def _shares(d, cosine):

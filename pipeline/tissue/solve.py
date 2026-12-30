@@ -11,10 +11,10 @@ from scipy.spatial import cKDTree
 
 from .. import kept, parallel
 from ..paths import BUILD
-from . import anatomy, areolar, cage, cells, equilibrium, fibres, law, region, rest, wrap
+from . import anatomy, areolar, cage, cells, equilibrium, expel, fibres, law, region, rest, wrap
 
 KEPT = BUILD / "tissue"
-VERSION = 13
+VERSION = 14
 LOAD = 30.0
 FIRST, MOST = 0.5, 8.0
 TRIES = 2
@@ -63,6 +63,7 @@ SHAPING = {
     areolar: ("PULL", "NEAR", "COMES", "FAR", "ASIDE", "RING", "STRIDES"),
     cage: ("FINE", "LEAST"),
     cells: ("SPARE", "TOE", "FLAT"),
+    expel: ("SIDE", "COARSE", "CLEAR", "STEP", "ROOM", "THROUGH", "ASIDE", "STAYS", "RIM"),
     equilibrium: ("FORCE", "MOVE", "STILL", "BOND", "RIM", "HOLD", "CONTACT", "WHOLE", "DRAWN", "HARDER", "HARDEST",
                   "STUCK", "CREEPS", "PATIENCE", "ROUND", "ENOUGH"),
     law: ("TOE", "TAUT"),

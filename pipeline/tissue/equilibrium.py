@@ -722,7 +722,7 @@ class System:
         self._hold([(EASY * firm * q + p) / (1 + EASY)
                     for firm, q, p in zip(self.firmness, self._off(x, P), self.pressures)])  # fmt: skip
 
-    def settle(self, x, T, at=0.0, most=AFTER, force=FORCE, move=MOVE, load=None):
+    def settle(self, x, T, at=0.0, most=AFTER, force=FORCE, move=MOVE, load=None, joint=None):
         P = self._looked(self.points(x, T))
         if move is None:
             if self.pressures is None:
@@ -731,14 +731,16 @@ class System:
             self._draw(x, self.points(x, T))
         else:
             self._hold()
-            x, report = self._come(x, T, at, most, force, move, load)
+            x, report = self._come(x, T, at, most, force, move, load, joint)
             self._hold(self._held_at(x, self.points(x, T)))
         return x, report
 
-    def _come(self, x, T, at, most, force, move, load=None):
+    def _come(self, x, T, at, most, force, move, load=None, joint=None):
         begin, P = time.perf_counter(), self.points(x, T)
         last, idle, share = np.inf, 0, 1.0
         for n in range(most):
+            if n and joint is not None:
+                self.out = joint.at(P)
             if load is not None and (made := load(x, at, STILL)) is not None:
                 self.cells.S, self.cells.a = made
             state = self.state(x, P, projected=move is None and force >= NEAR)
@@ -754,6 +756,8 @@ class System:
                 if self._blend == 0 or move > MOVE or (down := self._off_the_ridge(x, P, state)) is None:
                     if self.areolar is not None:
                         P = self.points(x, T)
+                        if joint is not None:
+                            self.out = joint.at(P)
                         residual = self._refreshed_residual(x, P, force, share)
                         if residual is None:
                             share = 0.5
@@ -1290,11 +1294,20 @@ class System:
     def meet(self, faces, P):
         self.cover(self.on.rigid[self.on.faces[:, 0]] > 0)
         self.uncover(faces, P)
-        self._draw_out(P, faces)
+        return self._draw_out(P, faces)
+
+    @functools.cached_property
+    def _areas(self):
+        return meshops.face_areas(self.rest, self.on.faces)
 
     def _draw_out(self, P, closed, times=1.0, found=None):
         hard = times * CONTACT * self.stress
-        self.out = expel.places(self.on, P, self.on.all_bare() & ~closed, closed, hard, self.by, found)
+        late = self.on.all_bare() & ~closed
+        if times == 1.0 and not self.through and not self.by and late.any() and not self.on.inside:
+            pressure = expel.Pressure(self.on, P, late, self._areas, hard)
+            self.out = pressure.at(P)
+            return pressure
+        self.out = expel.places(self.on, P, late, closed, hard, self.by, found)
 
     def _cleared(self, x, T, at, closed, load):
         briefly, nearly, strictly = (BRIEF, *NEARLY, load), (AFTER, *NEARLY, load), (AFTER, FORCE, MOVE, load)
@@ -1321,8 +1334,8 @@ class System:
                 how = strictly
             if how is strictly or not self.through:
                 times = 1.0
-            self._draw_out(P, closed, times, self.met if self.through else None)
-            x, report = self.settle(x, T, at, *how)
+            joint = self._draw_out(P, closed, times, self.met if self.through else None)
+            x, report = self.settle(x, T, at, *how, joint)
             if not report.settled and (how is not briefly or report.steps < BRIEF):
                 break
             rounds, tries = rounds + 1, tries + (how is strictly)

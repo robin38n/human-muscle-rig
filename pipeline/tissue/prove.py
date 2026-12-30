@@ -115,9 +115,9 @@ def prove(name, angles, log=print, what=("steps", "stricter", "back", "thrice", 
         tell("steps", own, _walk(own, place, most=min(half, 1.0), step=min(half / 16, 1.0)))
     if "stricter" in what:
         T = own.matrices(kept.angles)
-        judge.restore(own, kept, T, own.system.points(kept.x, T))
+        joint = judge.restore(own, kept, T, own.system.points(kept.x, T))
         given = 1.0, 2 * equilibrium.AFTER, *judge.STRICT
-        x, report = own.system.settle(kept.x, T, *given)
+        x, report = own.system.settle(kept.x, T, *given, joint=joint)
         tell("stricter", own, dataclasses.replace(kept, x=x, report=report), (0.0001, 0.01))
     if "back" in what:
         source = _beyond(place, found)

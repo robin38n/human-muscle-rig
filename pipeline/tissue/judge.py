@@ -50,9 +50,10 @@ def restore(own, place, T, P, masks=None):
     s.begin()
     closed, parted, tight = _masks(own, T) if masks is None else masks
     s.tight = parted, tight
-    s.meet(closed, P)
+    joint = s.meet(closed, P)
     own.hold(place.r)
     s._hold()
+    return joint
 
 
 def _balance(own, place, T, P, masks):

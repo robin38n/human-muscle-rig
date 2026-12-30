@@ -177,3 +177,38 @@ def test_a_contact_given_up_in_a_joint_is_restored_before_the_last_rest():
     assert report.settled and s.given == [given]
     s.begin()
     assert not len(measure.crossings(s.on, s.points(x, T)))
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_pressure_at_a_sharp_edge_uses_the_whole_bone_and_the_area_at_rest(native, monkeypatch):
+    from pipeline.tissue import areolar
+
+    if not native:
+        monkeypatch.setattr(areolar, "_facing", lambda: None)
+        monkeypatch.setattr(measure, "_rays", lambda: None)
+    V, F = box([0.0, 0.0, 0.0], [0.01, 0.01, 0.01], (1, 1, 1))
+    V[:, 0] += 4 * V[:, 1]
+    F = F[np.argsort(V[F, 1].max(1), kind="stable")]
+    X = np.array([[0.005, 0.0, 0.003], [0.006, 0.0, 0.003], [0.005, 0.0, 0.004]])
+    P = np.concatenate([X, V])
+    faces = np.concatenate([[[0, 1, 2]], F + 3])
+    body = (np.arange(len(P)) >= 3).astype(np.int64)
+    on = SimpleNamespace(faces=faces, body=body, rigid=body, tied=np.full((len(P), 1), -1))
+    area = meshops.face_areas(P, faces)
+    press = expel.Pressure(on, P, body[faces[:, 0]] > 0, area, MU)
+    P[:3, 0] -= 0.007
+    P[:3, 1] = 0.001
+    assert press.at(P) is None
+    P[:3] = X
+    P[2, 2] += 0.001
+    for height in (0.00055, -0.5 * expel.CLEAR):
+        P[:3, 1] = height
+        out = press.at(P)
+        assert np.allclose(out.ways, [0.0, -1.0, 0.0])
+        assert out.firm.sum() == pytest.approx(MU * area[0] / expel.CLEAR)
+        _, g, H = out.pressed(P)
+        assert np.allclose(g.sum(1), 0.0)
+        assert g[:, :3, 1].sum() == pytest.approx(MU * area[0] * (1 + height / expel.CLEAR))
+        assert np.allclose(H, np.swapaxes(H, 1, 2))
+    P[:3, 1] = -2 * expel.CLEAR
+    assert press.at(P) is None

@@ -4,8 +4,8 @@ import numpy as np
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
-from .. import meshops
-from . import measure, touch
+from .. import meshops, native
+from . import areolar, measure, touch
 
 SIDE, COARSE = 8, 3
 CLEAR = 0.0003
@@ -41,6 +41,65 @@ class Out:
         own = goes[self.pairs].any(1)
         its = {k: getattr(self, k)[own] for k in ("shares", "ways", "levels", "firm")}
         return replace(self, pairs=np.ascontiguousarray(number[self.pairs[own]]), **its) if own.any() else None
+
+
+class Pressure:
+    def __init__(self, on, P, late, area, stress):
+        self.F, self.area, self.stress = on.faces, area, stress
+        self.soft = np.flatnonzero(on.rigid[self.F[:, 0]] == 0)
+        low, high, _ = touch._boxes(P, P, self.F[late])
+        self.low, self.high = low - ROOM, high + ROOM
+        self.targets = []
+        body = on.body[self.F[:, 0]]
+        ties = on.tied[self.F[self.soft]]
+        for number in np.unique(body[late]):
+            own = ~(ties == number).any((1, 2))
+            gates, wall = np.flatnonzero(late & (body == number)), np.flatnonzero(body == number)
+            corners = P[self.F[gates]]
+            low, high = corners.min((0, 1)) - ROOM, corners.max((0, 1)) + ROOM
+            gates = gates[native.beside(corners.mean(1))]
+            volume = measure.Enclosure(P, self.F[wall])
+            if volume.order is not None:
+                wall = wall[volume.order]
+            self.targets.append((own, gates, wall, low, high, volume))
+
+    def at(self, P):
+        low, high, _ = touch._boxes(P, P, self.F[self.soft])
+        near = touch.around(self.low, self.high, low, high, CELL)
+        out = []
+        for free, gates, wall, a, b, volume in self.targets:
+            own = self.soft[near & free & (high > a).all(1) & (low < b).all(1)]
+            if len(own) and (part := self._part(P, own, gates, wall, volume)) is not None:
+                out.append(part)
+        return Out(*(np.ascontiguousarray(np.concatenate(q)) for q in zip(*out))) if out else None
+
+    def _part(self, P, own, gates, wall, volume):
+        rule = _spread(SIDE)
+        points = np.einsum("nk,mki->mni", rule, P[self.F[own]]).reshape(-1, 3)
+        far, where = areolar.nearest(P, self.F, gates, points, THROUGH)
+        near = np.flatnonzero(where >= 0)
+        if not len(near):
+            return None
+        dist, face = areolar.nearest(P, self.F, wall, points[near], THROUGH)
+        fade = np.clip(1 - (far[near] - dist) / STAYS, 0, 1)
+        keep = (fade > 0) & (face >= 0)
+        near, dist, face, fade = (q[keep] for q in (near, dist, face, fade))
+        depth = np.where(volume.inside(points[near]), dist, -dist)
+        due = depth > -CLEAR
+        if not due.any():
+            return None
+        at, depth, face = near[due], depth[due], face[due]
+        X, triangles = points[at], P[self.F[face]]
+        step = meshops.on_triangles(X, triangles) - X
+        flat = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+        flat /= np.maximum(np.linalg.norm(flat, axis=1, keepdims=True), 1e-300)
+        ways = np.divide(step, depth[:, None], out=flat, where=np.abs(depth[:, None]) > measure.PLANE)
+        levels = np.einsum("ni,ni->n", X, ways) + np.minimum(depth + CLEAR, STEP)
+        sample = own[at // len(rule)]
+        pairs = np.concatenate([self.F[sample], self.F[face, :1]], axis=1)
+        held = np.concatenate([rule[at % len(rule)], -np.ones((len(at), 1))], axis=1)
+        firm = self.area[sample] / len(rule) * self.stress / CLEAR * fade[due]
+        return pairs, held, ways, levels, firm
 
 
 def places(on, P, late, closed, stress, by=(), found=None):
