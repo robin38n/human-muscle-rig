@@ -82,15 +82,12 @@ def surface(V, F, grid):
 
 
 def sdf(occ, h, smooth=0.8, reach=np.inf, depth=np.inf):
-    squares, free = _squares(occ, reach), ~occ
-    squares += _squares(free, depth)
-    d = _roots(squares)
-    del squares
-    for side, last in ((free, reach + 1), (occ, depth + 1)):
-        if last < np.inf:
-            np.minimum(d, last, out=d, where=side)
-    d -= 0.5
-    np.negative(d, out=d, where=occ)
+    occ = np.ascontiguousarray(occ, bool)
+    outer, inner = _squares(occ, reach), _squares(~occ, depth)
+    d, signed = np.empty(occ.shape), native.compiled("voxel", "signed")
+    parts = _planes(len(occ), occ.size // max(len(occ), 1))
+    parallel.tmap(lambda part: signed(outer[part], inner[part], occ[part], reach + 1, depth + 1, d[part]), parts)
+    del outer, inner
     if smooth:
         d = smoothed(d, smooth)
     d *= h

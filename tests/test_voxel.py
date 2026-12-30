@@ -169,6 +169,18 @@ def test_a_solid_grows_only_toward_cells_that_lie_deeper():
     assert not lattice.grow_inward(occ & False, depth, 2 * H, H).any()
 
 
+@pytest.mark.parametrize(("reach", "depth"), [(np.inf, np.inf), (1.8, np.inf), (12, 12), (np.inf, 3)])
+def test_a_signed_distance_field_is_that_of_the_exact_distances(monkeypatch, reach, depth):
+    monkeypatch.setattr(parallel, "jobs", lambda: 3)
+    monkeypatch.setattr(voxel, "BLOCK", 3000)
+    solid = pieces(6)
+    outside, inside = (ndimage.distance_transform_edt(of) for of in (~solid, solid))
+    away = np.where(solid, -(np.minimum(inside, depth + 1) - 0.5), np.minimum(outside, reach + 1) - 0.5)
+    for given in (solid, np.asfortranarray(solid)):
+        _same([voxel.sdf(given, H, 0, reach, depth)], [(away * H).astype(np.float32)])
+    _same([voxel.sdf(solid, H, 0.8, reach, depth)], [(ndimage.gaussian_filter(away, 0.8) * H).astype(np.float32)])
+
+
 def test_a_field_cut_off_where_it_is_felt_no_more_has_the_same_surface():
     at = np.stack(np.meshgrid(*3 * [np.arange(-30, 31)], indexing="ij"))
     solid = (np.linalg.norm(at, axis=0) < 14) & (np.abs(at[0]) > 1)

@@ -216,6 +216,22 @@ fn numbers(shape: &[usize; 3]) -> usize {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn signed(
+    outer: Given<f32>,
+    inner: Given<f32>,
+    solid: Given<bool>,
+    reach: f64,
+    depth: f64,
+    mut out: Filled<f64>,
+) {
+    let squares = outer.iter().zip(inner.iter()).zip(solid.iter());
+    for (out, ((outer, inner), solid)) in out.iter_mut().zip(squares) {
+        let away = lower(f64::from(outer + inner).sqrt(), if *solid { depth } else { reach }) - 0.5;
+        *out = if *solid { -away } else { away };
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn nearest_in_planes(solid: Given<bool>, shape: &[usize; 3], from: usize, mut out: Filled<f64>) {
     let ([deep, wide, tall], scale) = (*shape, numbers(shape) as f64);
     let ahead = (1..tall + 1).map(|k| scale * (k * k) as f64).collect();
@@ -405,9 +421,18 @@ fn weighed<'a>(sum: &mut [f64], share: &[f64], row: impl Fn(usize) -> &'a [f64])
     for (sum, own) in sum.iter_mut().zip(row(radius)) {
         *sum = own * share[radius];
     }
-    for (r, share) in share[..radius].iter().enumerate() {
-        for (sum, (a, b)) in sum.iter_mut().zip(row(r).iter().zip(row(2 * radius - r))) {
-            *sum = if r < apart { *sum + (a + b) * share } else { added_as_scipy_rounds(*sum, a + b, *share) };
+    let added = |sum: f64, pair: f64, r: usize| {
+        if r < apart { sum + pair * share[r] } else { added_as_scipy_rounds(sum, pair, share[r]) }
+    };
+    let pairs = |r: usize| row(r).iter().zip(row(2 * radius - r));
+    for r in (0..radius / 2 * 2).step_by(2) {
+        for (sum, ((a, b), (c, d))) in sum.iter_mut().zip(pairs(r).zip(pairs(r + 1))) {
+            *sum = added(added(*sum, a + b, r), c + d, r + 1);
+        }
+    }
+    if radius % 2 == 1 {
+        for (sum, (a, b)) in sum.iter_mut().zip(pairs(radius - 1)) {
+            *sum = added(*sum, a + b, radius - 1);
         }
     }
 }
@@ -426,7 +451,13 @@ fn smoothed<T: Real>(
         let (mut line, mut sum) = (vec![0.0; place.len()], vec![0.0; length]);
         for from in slabs.flat_map(|n| (0..many).map(move |k| n * steps[0] + k * steps[2])) {
             let row = own(field, from, length);
-            line.iter_mut().zip(place).for_each(|(line, at)| *line = row[*at].into());
+            let radius = share.len() / 2;
+            let (before, rest) = line.split_at_mut(radius);
+            let (middle, after) = rest.split_at_mut(length);
+            middle.iter_mut().zip(&*row).for_each(|(line, own)| *line = (*own).into());
+            for (ends, places) in [(before, &place[..radius]), (after, &place[radius + length..])] {
+                ends.iter_mut().zip(places).for_each(|(line, at)| *line = row[*at].into());
+            }
             weighed(&mut sum, share, |r| &line[r..][..length]);
             own(out, from, length).iter_mut().zip(&sum).for_each(|(out, sum)| *out = T::rounded(*sum));
         }
