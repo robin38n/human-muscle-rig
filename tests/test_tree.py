@@ -2,9 +2,9 @@ import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
-from pipeline import meshops, shade, tree
+from pipeline import shade, tree
 
-from .shapes import sphere
+from .shapes import blender_tree, sphere
 
 
 def _by_hand(points, asked, k, reach):
@@ -191,7 +191,7 @@ def test_the_normal_of_a_face_of_a_sphere_points_out_of_it():
 
 class _Blender:
     def __init__(self, V, F):
-        self.tree = meshops.triangle_tree(V, F)
+        self.tree = blender_tree(V, F)
 
     def struck(self, starts, ways, reach):
         met = (self.tree.ray_cast(o, way, reach)[3] for o, way in zip(starts.tolist(), ways.tolist(), strict=True))

@@ -61,17 +61,10 @@ def occlusion(points, normals, density, grid):
     return _together(points, normals, share)
 
 
-def _cast(surface, start, ways, reach):
-    if hasattr(surface, "struck"):
-        return surface.struck(start, ways, reach)
-    met = (surface.ray_cast(o, way, reach)[3] for o, way in zip(start.tolist(), ways.tolist()))
-    return np.fromiter((np.inf if d is None else d for d in met), float, len(start))
-
-
 def among(points, normals, surface, far=None, rays=RAYS):
     start, blocked = points + normals * START / 5, np.zeros(len(points))
     for ways in _round(normals, rays):
-        distance = _cast(surface, start, ways, far or DISTANCES[-1])
+        distance = surface.struck(start, ways, far or DISTANCES[-1])
         blocked += np.where(distance < np.inf, 1 - distance / (far or DISTANCES[-1] * 1.5), 0)
     return 1 - blocked / rays
 

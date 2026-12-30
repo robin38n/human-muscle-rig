@@ -1,8 +1,7 @@
 import numpy as np
-from scipy.spatial import cKDTree
-from skimage import measure
 
 from . import lattice, meshops, voxel
+from .tree import Tree
 
 RELAX = 6
 SMOOTH = 0.8
@@ -42,7 +41,7 @@ def surface(grid, occ, smoothing, log=print):
     near = np.abs(smooth - level) < tiny
     smooth[near] = level + np.where(smooth[near] < level, -tiny, tiny)
     del near
-    V, F, _, _ = measure.marching_cubes(smooth, level=level, allow_degenerate=False)
+    V, F, _, _ = voxel.marched(smooth, level, allow_degenerate=False)
     del smooth
     V = g.world(V)
     F = F.astype(np.int64)
@@ -137,7 +136,7 @@ def relaxed(V, F, mirror, movable, rounds=RELAX):
 
 
 def mirror_map(V):
-    distance, partner = cKDTree(V).query(V * [-1.0, 1.0, 1.0])
+    distance, partner = Tree(V).query(V * [-1.0, 1.0, 1.0])
     if distance.max() > 1e-7 or (partner[partner] != np.arange(len(V))).any():
         raise RuntimeError("lighter surface is not its own mirror image")
     return partner

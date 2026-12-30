@@ -1,8 +1,6 @@
 import numpy as np
-from scipy import ndimage
-from scipy.spatial import ConvexHull
 
-from . import voxel
+from . import solvers, voxel
 from .lattice import H
 
 RAW = ("external_oblique",)
@@ -36,7 +34,7 @@ def edges(body, rectus):
     reach = np.zeros(len(y))
     np.maximum.at(reach, row, -rectus[:, 0])
     rows = np.flatnonzero(reach)
-    belly = np.interp(np.arange(len(y)), rows, ndimage.gaussian_filter1d(reach[rows], 3, mode="nearest"))
+    belly = np.interp(np.arange(len(y)), rows, voxel.smoothed(reach[rows], 3, "nearest"))
     crest, angle = _top(body, "hip_bone"), _bottom(body, "scapula")
     back = np.interp(y, [crest + 0.02, angle - 0.02, angle + 0.01], [0.072, 0.022, 0.0])
     return {"rectus_abdominis": np.maximum(belly, 0.030), "thoracolumbar_fascia": back}
@@ -82,7 +80,7 @@ def thoracolumbar_fascia(body, s):
     free = ~np.logical_or.accumulate(under, axis=2)
     kite = np.interp(y, [low, crest - 0.05, crest - 0.012], KITE)
     lower = free & (_distance(under, 0.005) <= 0.005) & (x > -kite) & (y > low) & (y < crest)
-    region = voxel.opened(ndimage.binary_closing(upper | lower, voxel.ball(2)), voxel.ball(1.5)) | upper
+    region = voxel.opened(voxel.closed(upper | lower, voxel.ball(2)), voxel.ball(1.5)) | upper
     sheet = _largest(region)
     behind = np.logical_or.accumulate(sheet[:, :, ::-1], axis=2)[:, :, ::-1]
     return body.claim(s.id, sheet | (behind & body.mask(*BACK)), over=BACK)
@@ -116,11 +114,11 @@ def _shell(body, s, region):
 
 
 def _convex(body, mask):
-    points = body.grid.world(np.argwhere(mask & ~ndimage.binary_erosion(mask)))
-    hull = ConvexHull(np.concatenate([points, points * [-1.0, 1.0, 1.0]]))
+    points = body.grid.world(np.argwhere(mask & voxel.grown(~np.pad(mask, 1))[1:-1, 1:-1, 1:-1]))
+    planes = solvers.hull_planes(np.concatenate([points, points * [-1.0, 1.0, 1.0]]))
     x, y, z = body.coords(0)[:, :, 0], body.coords(1)[:, :, 0], body.grid.centers(2)
     low, high = np.full(mask.shape[:2], -np.inf), np.full(mask.shape[:2], np.inf)
-    for a, b, c, d in hull.equations:
+    for a, b, c, d in planes:
         d -= 1e-3 * H
         if abs(c) < 1e-9:
             high[a * x + b * y + d > 0] = -np.inf

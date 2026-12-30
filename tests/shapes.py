@@ -20,6 +20,13 @@ def _apart_from_openusd(test):
     subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
 
 
+def blender_tree(V, F):
+    import bpy  # noqa: F401
+    from mathutils.bvhtree import BVHTree
+
+    return BVHTree.FromPolygons(V.tolist(), F.tolist(), all_triangles=True)
+
+
 def with_blender(test):
 
     @functools.wraps(test)

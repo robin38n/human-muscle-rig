@@ -92,13 +92,6 @@ def volume(V, F):
     return float(_moments(V, F).sum() / 6)
 
 
-def triangle_tree(V, F):
-    import bpy  # noqa: F401
-    from mathutils.bvhtree import BVHTree
-
-    return BVHTree.FromPolygons(V.tolist(), F.tolist(), all_triangles=True)
-
-
 def edges_of(F):
     E = np.sort(np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2), axis=1)
     first, which = unique_rows(E)
