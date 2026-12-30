@@ -53,9 +53,10 @@ def rectus_abdominis(body, s):
     outline = body.coords(0) > -body.edge[s.id].reshape(1, -1, 1)
     sheet = (body.raw["external_oblique"] | body.mask("external_oblique")) & outline
     sheet = _largest(sheet, keep=0.5)
-    k = np.arange(sheet.shape[2])
-    front = np.where(sheet.any(axis=2), len(k) - 1 - np.argmax(sheet[:, :, ::-1], axis=2), 0)[:, :, None]
-    behind = (k > front - body.raw[s.id].sum(axis=2, keepdims=True)) & (k <= front)
+    k = np.arange(sheet.shape[2], dtype=np.int16)
+    front = np.where(sheet.any(axis=2), k[-1] - np.argmax(sheet[:, :, ::-1], axis=2), 0)[:, :, None].astype(np.int16)
+    thick = body.raw[s.id].sum(axis=2, keepdims=True, dtype=np.int16)
+    behind = (k > front - thick) & (k <= front)
     return body.claim(s.id, _largest(sheet | behind, keep=0.5), over=("external_oblique",))
 
 
@@ -63,8 +64,11 @@ def _largest(region, keep=0.05):
     labels, n = voxel.labelled(region)
     if n < 2:
         return region
-    size = np.bincount(labels.ravel())[1:]
-    return np.isin(labels, 1 + np.flatnonzero(size >= keep * size.max()))
+    own = labels[region]
+    size = np.bincount(own)[1:]
+    out = np.zeros_like(region)
+    out[region] = np.isin(own, 1 + np.flatnonzero(size >= keep * size.max()))
+    return out
 
 
 def _taut(back):
