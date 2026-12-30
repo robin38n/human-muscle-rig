@@ -14,6 +14,11 @@ def judged(*parts, spec=None, limits=None):
     return everywhere.check_everywhere(made(*parts), asked)
 
 
+def test_each_view_has_its_opposite_to_the_last_bit_so_the_two_share_their_rays():
+    views = everywhere.Muscles(made(BENEATH)).views
+    assert len(views) == 8 and all(np.array_equal(view, -other) for view, other in zip(views, views[4:]))
+
+
 def test_a_pit_in_any_muscle_is_found_where_one_can_see_it():
     ok, detail = judged(muscle("a", sheet(0.08, swelling)), BENEATH)
     assert ok, detail

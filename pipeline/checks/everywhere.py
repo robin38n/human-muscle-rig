@@ -26,7 +26,7 @@ class Muscles:
         self.of = self.of[self.own]
         self.long, self.beside = self._long(figure.V[self.points]), meshops.adjacent(self.G)[1]
         self.rim = np.minimum(self._turned_in(figure.V[self.points]), 0)
-        self.views = [rays.looking({"azimuth": azimuth, "elevation": 0}) for azimuth in AZIMUTHS]
+        self.views = [np.round(rays.looking({"azimuth": azimuth, "elevation": 0}), 12) for azimuth in AZIMUTHS]
 
     def _long(self, X):
         return np.maximum(pictures.side_lengths(X, self.G), SHORT)
