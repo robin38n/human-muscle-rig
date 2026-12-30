@@ -1,7 +1,7 @@
 import functools
+from types import SimpleNamespace
 
 import numpy as np
-from scipy import sparse
 
 from . import (
     bodies,
@@ -352,7 +352,8 @@ class Tissue:
         index = np.full(self.domain.shape, -1, np.int64)
         index[self.free] = np.arange(self.free.sum())
         weight = np.where(self.domain, np.where((self.owner > 0) | self.bone, 1.0, FREE), 0.0)
-        n, diagonal, rows, cols, values = int(self.free.sum()), np.zeros(int(self.free.sum())), [], [], []
+        n = int(self.free.sum())
+        diagonal, beside, pulled = np.zeros(n), np.full((n, 7), -1, np.int32), np.zeros((n, 7))
         self.pairs = []
         for axis in range(3):
             near, far = [slice(None)] * 3, [slice(None)] * 3
@@ -364,22 +365,24 @@ class Tissue:
             i, j, w = flat[near][own], flat[far][own], np.minimum(weight[near], weight[far])[own]
             self.pairs.append((i, j, w))
             a, b = index.ravel()[i], index.ravel()[j]
-            for p, q in ((a, b), (b, a)):
+            for p, q, column in ((a, b, 6 - axis), (b, a, axis)):
                 mine = p >= 0
                 np.add.at(diagonal, p[mine], w[mine])
                 both = mine & (q >= 0)
-                rows.append(p[both]), cols.append(q[both]), values.append(-w[both])
+                beside[p[both], column], pulled[p[both], column] = q[both], -w[both]
         wall = np.zeros(self.domain.shape, bool)
         wall[-1] = self.free[-1] & (self.limb[-1] == 0)
         self.wall = wall[self.free] * weight[self.free]
         self.index, self.n = index.ravel(), n
-        own = np.arange(n)
-        off = (np.concatenate(values), (np.concatenate(rows), np.concatenate(cols)))
-        links = sparse.csr_matrix(off, shape=(n, n))
         lonely = diagonal == 0
         self.diagonal = np.where(lonely, 1.0, diagonal)
         self.lonely = lonely
-        self.system = conjugate.System.of(links + sparse.csr_matrix((self.diagonal, (own, own))), 2 * self.wall)
+        beside[:, 3], pulled[:, 3] = np.arange(n), self.diagonal
+        held = beside >= 0
+        first = np.zeros(n + 1, np.int32)
+        np.cumsum(held.sum(axis=1), out=first[1:])
+        links = SimpleNamespace(indptr=first, indices=beside[held], data=pulled[held])
+        self.system = conjugate.System.of(links, 2 * self.wall)
         log(f"tissue: {n / 1e3:.0f}k cells, {int(self.bone.sum()) / 1e3:.0f}k of bone, {int(lonely.sum())} cut off")
 
     def asked(self, thin):
