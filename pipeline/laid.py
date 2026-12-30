@@ -540,6 +540,7 @@ def riding(skeleton, spec, parts, W, under, over, matrices, lifts, lifted):
     costs |= {"fair": rides["fair"], "stay": rides["stay"], "pull": PULL}
     fit, now = Fit(sheet, beneath, matrices, W, joints, held, (edge, goes, np.zeros(len(edge))), upon, **costs), begin
     for _ in range(rides["rounds"]):
+        cost.units(len(W) * len(matrices))
         found = np.zeros_like(W)
         found[:, joints] = fit.fitted(now)
         found[held] = W[held]
