@@ -4,19 +4,13 @@ import numpy as np
 
 
 def load_obj(data: bytes):
-    verts, faces = [], []
-    for line in data.split(b"\n"):
-        if line.startswith(b"v "):
-            p = line.split()
-            verts.append((float(p[1]), float(p[2]), float(p[3])))
-        elif line.startswith(b"f "):
-            idx = [int(tok.split(b"/")[0]) for tok in line.split()[1:]]
-            faces.extend((idx[0], idx[k], idx[k + 1]) for k in range(1, len(idx) - 1))
-    V = np.asarray(verts, dtype=np.float64).reshape(-1, 3)
-    F = np.asarray(faces, dtype=np.int64).reshape(-1, 3)
-    if len(F):
-        F = np.where(F < 0, F + len(V), F - 1)
-    return V, F
+    rows = data.split(b"\n")
+    points, faces = ([row[2:] for row in rows if row.startswith(kind)] for kind in (b"v ", b"f "))
+    written = b" ".join(faces)
+    corners = np.fromstring(written.replace(b"//", b" "), np.int64, sep=" ")
+    if written.count(b"//") != 3 * len(faces) or len(corners) != 6 * len(faces) or (corners < 1).any():
+        raise ValueError("every face of an OBJ file has to be a triangle written as vertex//normal")
+    return np.fromstring(b" ".join(points), np.float64, sep=" ").reshape(-1, 3), corners.reshape(-1, 6)[:, ::2] - 1
 
 
 def drop_degenerate(F):
