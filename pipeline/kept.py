@@ -62,7 +62,7 @@ def _relative(path):
     return Path(os.path.relpath(path, ROOT)).as_posix()
 
 
-def _why(stamp, given=None, made=None):
+def _why(stamp, given=None, made=None, above=True):
     try:
         held = json.loads(stamp.read_text(encoding="utf-8"))
         if stamp.stat().st_mtime_ns < fresh:
@@ -71,7 +71,8 @@ def _why(stamp, given=None, made=None):
         return "never kept", None
     if given is not None and held.get("given") != given:
         return "made from other values", None
-    why = trace.unkept(held, None if made is None else [_relative(p) for p in made])
+    judged = held if above else {**held, "used": {**held["used"], "kept": {}}}
+    why = trace.unkept(judged, None if made is None else [_relative(p) for p in made])
     return why, None if why else held
 
 
@@ -90,13 +91,14 @@ def _keep(stamp, used, given, made, value=None, record=None, spent=None):
     _store(stamp, made_with if record is None else _merged(record, made_with), given, made, value, spent)
 
 
-def _store(stamp, record, given, made, value=None, spent=None):
+def _store(stamp, record, given, made, value=None, spent=None, how=None):
     with trace.aside():
         stamp.parent.mkdir(parents=True, exist_ok=True)
         if value is not None:
             _write(stamp.with_suffix(".pkl"), pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL))
         made = {_relative(p): trace.content(_relative(p)) for p in made}
         held = {"given": given, "used": record, "made": made, "value": value is not None, "spent": spent}
+        held |= {"how": how} if how else {}
         _write(stamp, (json.dumps(held, indent=1) + "\n").encode())
 
 
@@ -207,29 +209,50 @@ def each(name, measure, items, *given, prune=False, body=BODY):
 
 def apart(name, work, made, log=print, body=BODY, *, given=(), leave=(), tight=False):
     stamp = where(name, body)
+    how = {"work": work, "leave": [_relative(p) for p in leave], "body": body, "tight": tight}
     with trace.aside():
-        hashed = key(*given)
-        why, held = _why(stamp, hashed, made)
-        if why:
-            with parallel.one_run_at_a_time(stamp.with_suffix(".lock"), f"pid {os.getpid()}: {name}"):
-                why, held = _why(stamp, hashed, made)
-                if why:
-                    log(f"{name}: making it anew ({why})")
-                    _anew(name, stamp, work, hashed, made, leave, log, body, tight)
-                    held = json.loads(stamp.read_text(encoding="utf-8"))
-    if not why:
-        named = list(held["made"])
-        log(f"{name} unchanged: reusing {', '.join(named) if len(named) <= 3 else f'its {len(named)} files'}")
+        why, held = _stood(stamp, how, key(*given), made, log)
     made = [ROOT / name for name in held["made"]]
     trace.read(*made)
     trace.took(stamp, made)
     return bool(why)
 
 
-def _anew(name, stamp, work, given, made, leave, log, body, tight):
-    asked = json.dumps({"given": given, "made": [str(p) for p in made], "leave": [str(p) for p in leave]})
-    command = [sys.executable, "-c", _MAKE, str(stamp), work, asked]
-    env = os.environ | {"PIPELINE_BODY": body} | ({"MallocLargeCache": "0"} if tight else {})
+def _stood(stamp, how, given, made, log):
+    name = stamp.stem
+    why, held = _why(stamp, given, made)
+    if why and not _why(stamp, given, made, above=False)[0]:
+        _settle(stamp, log)
+        why, held = _why(stamp, given, made)
+    if why:
+        with parallel.one_run_at_a_time(stamp.with_suffix(".lock"), f"pid {os.getpid()}: {name}"):
+            why, held = _why(stamp, given, made)
+            if why:
+                log(f"{name}: making it anew ({why})")
+                _anew(name, stamp, how, given, made, log)
+                held = json.loads(stamp.read_text(encoding="utf-8"))
+    if not why:
+        named = list(held["made"])
+        log(f"{name} unchanged: reusing {', '.join(named) if len(named) <= 3 else f'its {len(named)} files'}")
+    return why, held
+
+
+def _settle(stamp, log):
+    def settled(above):
+        held = json.loads(above.read_text(encoding="utf-8"))
+        if how := held.get("how"):
+            _stood(above, how, held["given"], [ROOT / name for name in held["made"]], log)
+
+    above = [ROOT / name for name in json.loads(stamp.read_text(encoding="utf-8"))["used"]["kept"]]
+    if stale := [stamp for stamp in above if stamp.exists() and _why(stamp)[0]]:
+        with parallel.threads(len(stale)) as pool:
+            list(pool.map(settled, stale))
+
+
+def _anew(name, stamp, how, given, made, log):
+    asked = json.dumps({"given": given, "made": [str(p) for p in made], "how": how})
+    command = [sys.executable, "-c", _MAKE, str(stamp), asked]
+    env = os.environ | {"PIPELINE_BODY": how["body"]} | ({"MallocLargeCache": "0"} if how["tight"] else {})
     with subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True) as run:
         for line in run.stdout:
             log(line.rstrip())
@@ -237,14 +260,14 @@ def _anew(name, stamp, work, given, made, leave, log, body, tight):
         raise SystemExit(f"{name} could not be made")
 
 
-def _make(used, stamp, work, asked):
+def _make(used, stamp, asked):
     asked = json.loads(asked)
-    module, function = work.rsplit(".", 1)
+    module, function = asked["how"]["work"].rsplit(".", 1)
     wrote = getattr(importlib.import_module(f"{__package__}.{module}"), function)()
     made = [Path(p) for p in (asked["made"] if wrote is None else wrote)]
     spent = cost.handed()
-    record = used.record(leave=[_relative(p) for p in [*made, *map(Path, asked["leave"])]])
-    _store(Path(stamp), record, asked["given"], made, spent=spent)
+    record = used.record(leave=[*map(_relative, made), *asked["how"]["leave"]])
+    _store(Path(stamp), record, asked["given"], made, spent=spent, how=asked["how"])
 
 
 def recorded(name, used, made, *given, value=None, leave=(), body=BODY):

@@ -690,6 +690,32 @@ def test_who_asks_for_kept_work_depends_on_what_it_wrote_and_not_on_how(repo):
     assert trace.changed(used) == ["file build/made.txt"]
 
 
+def test_kept_work_stands_when_what_it_read_is_made_anew_and_comes_out_the_same(repo):
+    (repo / "pipeline" / "over.py").write_text(
+        textwrap.dedent("""
+            from . import kept
+            from .paths import BUILD
+
+
+            def write():
+                kept.apart("made", "made.write", [BUILD / "made.txt"], print)
+                (BUILD / "over.txt").write_text(2 * (BUILD / "made.txt").read_text())
+        """)
+    )
+    over = "over.write", "over.txt"
+    assert kept(repo, *over)[0][0] == "over: making it anew (never kept)"
+    edit(repo, "pipeline/made.py", "return 1", "return 2 - 1")
+    first, *_, last = kept(repo, *over)[0]
+    assert first == "made: making it anew (code pipeline/made.py helper changed)"
+    assert last == "over unchanged: reusing build/over.txt"
+    assert kept(repo, *over)[0] == [last]
+    edit(repo, "pipeline/made.py", "return 2 - 1", "return 7")
+    first, *between = kept(repo, *over)[0]
+    assert first == "made: making it anew (code pipeline/made.py helper changed)"
+    assert "over: making it anew (file build/made.txt changed)" in between
+    assert (repo / "build" / "over.txt").read_text() == 2 * "8x: 1\n"
+
+
 def test_a_file_that_changed_after_the_work_read_it_leaves_no_record(repo):
     work = """
         import subprocess, sys
