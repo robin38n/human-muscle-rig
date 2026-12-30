@@ -55,8 +55,13 @@ def _work(half, log):
 def _beside(half, found, log):
     asked = [name for spec in anatomy.table()["regions"].values() for name in spec["beside"]]
     out, solved = {}, [(V, half.soft[name][1]) for name, V in found.items()]
+    lower = np.array([V.min(0) for V, _ in solved]).reshape(-1, 3)
+    upper = np.array([V.max(0) for V, _ in solved]).reshape(-1, 3)
+    room = WAY + apart.LOOK
     for name in dict.fromkeys(name for name in asked if name not in found):
-        meshes = [half.soft[name], *solved]
+        X = half.soft[name][0]
+        near = np.all((lower <= X.max(0) + room) & (upper >= X.min(0) - room), axis=1)
+        meshes = [half.soft[name], *(solved[k] for k in np.flatnonzero(near))]
         starts = np.cumsum([0, *(len(V) for V, _ in meshes)])
         V, body = np.concatenate([V for V, _ in meshes]), np.repeat(np.arange(len(meshes)), np.diff(starts))
         F = np.concatenate([F + s for (_, F), s in zip(meshes, starts)])

@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from pipeline.tissue import apart, measure, touch
+from pipeline.tissue import anatomy, apart, measure, rest, touch
 
 from .test_tissue_equilibrium import box
 
@@ -60,6 +60,29 @@ def test_neighbours_that_overlap_come_apart_by_as_little_as_it_takes():
     moved = np.linalg.norm(made.V - V, axis=1)
     assert moved.max() < 0.0012
     assert np.allclose(measure.volumes(on, made.V, 2), measure.volumes(on, V, 2), rtol=0.05)
+
+
+def test_a_wall_that_moves_away_from_a_muscle_still_sees_the_next_one(monkeypatch):
+    from types import SimpleNamespace
+
+    skin, near = BLOCKS
+    away = np.array([0, 0, -0.02 - rest.WAY - apart.LOOK / 2])
+    next_to = skin[0] + away, skin[1]
+    far = skin[0] + [1, 0, 0], skin[1]
+    half = SimpleNamespace(soft=dict(wall=skin, first=near, second=next_to, last=far))
+    monkeypatch.setattr(anatomy, "table", lambda: {"regions": {"arm": {"beside": ["wall"]}}})
+    V, on = _on(skin, near, next_to, far, rigid=(1, 2, 3))
+    separate = apart.separate
+    expected = separate(V, on, most=rest.WAY).V[: len(skin[0])]
+
+    def checked(V, on, most):
+        assert on.body.max() == 2
+        return separate(V, on, most=most)
+
+    monkeypatch.setattr(apart, "separate", checked)
+    found = {name: half.soft[name][0] for name in ("first", "second", "last")}
+    actual = rest._beside(half, found, lambda *_: None)
+    np.testing.assert_array_equal(actual["wall"], expected)
 
 
 def test_a_bone_stays_and_what_is_joined_is_left_as_it_is():
