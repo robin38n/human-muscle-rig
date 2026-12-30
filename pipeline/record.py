@@ -25,7 +25,7 @@ DIGITS = 6
 DATA = ("catalog", "motion", "rig", "schema")
 OF_ONE_KIND = ("artifacts", "renders", "runtime")
 MEASURED = ("instructions", "units")
-WORTH_A_ROW, CLEARLY = 1e10, 1.5
+WORTH_A_ROW, LOADED_BY_THE_FIRST = 1e10, 6e9
 DEARER, UNSTEADY = 0.15, 0.05
 
 
@@ -81,6 +81,11 @@ def _each(row):
     return row["instructions"] / max(row["units"], 1)
 
 
+def _beyond(row, was, share):
+    expected = _each(was) * max(row["units"], 1)
+    return (row["instructions"] - expected) / (share * expected + LOADED_BY_THE_FIRST)
+
+
 def _a_part(now, was):
     return now["units"] < was["units"] / 2
 
@@ -89,7 +94,7 @@ def dearer(now, recorded, same_tools):
     lines = []
     for name, row in now.items():
         if (was := recorded.get(name)) is None:
-            if row["instructions"] >= CLEARLY * WORTH_A_ROW:
+            if row["instructions"] >= WORTH_A_ROW + LOADED_BY_THE_FIRST:
                 lines.append(f"{name}: {row['instructions'] / 1e9:.0f} billion instructions, not recorded")
             continue
         if same_tools and not row["instructions"]:
@@ -98,7 +103,7 @@ def dearer(now, recorded, same_tools):
             lines.append(f"{name}: a change of {', '.join(more)} makes it anew now")
         if row["units"] > (1 + DEARER) * was["units"]:
             lines.append(f"{name}: {row['units'] / max(was['units'], 1):.2f} times the work recorded")
-        if same_tools and not _a_part(row, was) and _each(row) > (1 + DEARER) * _each(was):
+        if same_tools and not _a_part(row, was) and _beyond(row, was, DEARER) > 1:
             lines.append(f"{name}: {_each(row) / _each(was):.2f} times the instructions for the same work")
     return lines
 
@@ -109,7 +114,7 @@ def _settled(now, recorded, same_tools):
         was = recorded.get(name)
         if was and (_a_part(row, was) or not row["instructions"]):
             row = {**was, "reads": row["reads"]}
-        elif was and same_tools and abs(_each(row) / _each(was) - 1) < UNSTEADY and row["units"] == was["units"]:
+        elif was and same_tools and abs(_beyond(row, was, UNSTEADY)) < 1 and row["units"] == was["units"]:
             row = {**was, "reads": row["reads"]}
         if was or row["instructions"] >= WORTH_A_ROW:
             rows[name] = {**row, "instructions": float(f"{row['instructions']:.3g}")}

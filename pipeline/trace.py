@@ -3,6 +3,7 @@ import atexit
 import builtins
 import functools
 import hashlib
+import itertools
 import json
 import os
 import stat
@@ -38,6 +39,7 @@ KNOWN = Path(".cache") / "pieces.json"
 _known, _found = None, {}
 _knowing = threading.Lock()
 _hashed = {}
+_numbers = itertools.count()
 
 
 def _hash(*parts):
@@ -503,7 +505,7 @@ class recording:
         self.callers, self.apart = callers, apart
         self.codes, self.named = set(), {}
         self.files, self.folders, self.paths, self.ran, self.wrote = {}, set(), set(), set(), set()
-        self.kept = {}
+        self.kept, self.shared = {}, {}
         self.covered = False
         self.alone = False
         self.told = False
@@ -578,6 +580,7 @@ class recording:
         out = {"code": {f: sorted(n) for f, n in code.items()}, "sources": {f: self.sources.get(f) for f in code}}
         out["files"], self.files = self.files, {}
         out["kept"], self.kept = self.kept, {}
+        out["shared"], self.shared = self.shared, {}
         out["changed"] = self.changed
         for k in ("folders", "paths", "ran", "wrote"):
             vals = getattr(self, k)
@@ -595,8 +598,12 @@ class recording:
                 self.changed = self.changed or file
         self.changed = self.changed or names["changed"]
         self.kept.update(names["kept"])
+        self.shared.update(names["shared"])
         for kind in ("folders", "paths", "ran", "wrote"):
             getattr(self, kind).update(names[kind])
+
+    def with_shared(self, spent):
+        return tuple(map(sum, zip(spent, *self.shared.values())))
 
     def record(self, leave=()):
         with aside():
@@ -657,7 +664,7 @@ def open_here():
 def handed():
     names = _live[0].names()
     sys.monitoring.restart_events()
-    return names if any(names[k] for k in ("code", "files", "folders", "paths", "ran", "wrote")) else None
+    return names if any(names[k] for k in ("code", "files", "folders", "paths", "ran", "wrote", "shared")) else None
 
 
 def read(*paths):
@@ -686,7 +693,7 @@ def of(used):
         return used.record()
     finally:
         used.told = True
-        names = used.names()
+        names = used.names() | {"shared": {}}
         for outer in _targets():
             outer.add(names)
 
@@ -697,9 +704,10 @@ def once(fn):
     @functools.wraps(fn)
     def take(*args):
         if args not in made:
-            with recording(callers=0) as used:
+            with recording(callers=0) as used, cost.spending() as spending:
                 value = fn(*args)
             used.told = True
+            used.shared[f"{os.getpid()}.{next(_numbers)}"] = spending.spent
             made[args] = value, used.names()
         value, names = made[args]
         for outer in _targets():

@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from pipeline import cost, kept, parallel, record
+from pipeline import cost, kept, parallel, record, trace
 
 counted = pytest.mark.skipif(sys.platform != "darwin", reason="only macOS counts the instructions of a thread")
 
@@ -100,6 +100,16 @@ def test_a_kept_result_holds_what_making_it_took(monkeypatch, tmp_path):
     assert {name: units for name, (_, units) in rows.items()} == {"sum": 7, "squares": 4}
 
 
+@counted
+def test_what_two_results_share_is_in_the_cost_of_both_but_not_of_the_one_around_them(monkeypatch, tmp_path):
+    monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
+    shared = trace.once(lambda: _adds(3_000_000))
+    kept.result("first", shared)
+    kept.result("around", lambda: kept.result("second", shared))
+    spent = {name: held["spent"][0] for name, _, held in kept.each_of()}
+    assert spent["second"] == pytest.approx(spent["first"], rel=0.1) and spent["around"] < spent["second"] / 2
+
+
 def test_the_pictures_and_the_files_are_recorded_as_one_stage_each_and_the_checks_one_by_one(monkeypatch, tmp_path):
     monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
     for count, name in enumerate(("renders/front", "renders/back", "artifacts/a.glb", "checks/a", "checks/b"), start=2):
@@ -128,7 +138,8 @@ ROW = {"instructions": 4e10, "units": 100, "reads": ["rig/joints.yaml"]}
         ({}, []),
         ({"instructions": 4.5e10}, []),
         ({"instructions": 2e10}, []),
-        ({"instructions": 5e10}, ["model: 1.25 times the instructions for the same work"]),
+        ({"instructions": 4e10 + record.LOADED_BY_THE_FIRST}, []),
+        ({"instructions": 5.6e10}, ["model: 1.40 times the instructions for the same work"]),
         ({"instructions": 8e10, "units": 200}, ["model: 2.00 times the work recorded"]),
         ({"instructions": 3e10, "units": 40}, []),
         ({"instructions": 0, "units": 0}, ["model: stands without what it cost"]),
@@ -144,7 +155,7 @@ def test_instructions_are_compared_only_when_the_tools_are_those_of_the_record()
 
 
 def test_a_costly_stage_that_nobody_recorded_is_told_and_a_cheap_one_is_not():
-    now = {"new": ROW, "small": ROW | {"instructions": 1e9}, "on the limit": ROW | {"instructions": 1.1e10}}
+    now = {"new": ROW, "small": ROW | {"instructions": 1e9}, "on the limit": ROW | {"instructions": 1.5e10}}
     assert record.dearer(now, {}, True) == ["new: 40 billion instructions, not recorded"]
 
 

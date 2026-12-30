@@ -159,7 +159,7 @@ def result(name, make, *given, made=(), keep=None, body=BODY):
     with trace.recording(callers=0) as used, cost.spending() as spending:
         value = make()
     if keep is None or keep(value):
-        _keep(stamp, used, hashed, made, value, spent=spending.spent)
+        _keep(stamp, used, hashed, made, value, spent=used.with_shared(spending.spent))
     else:
         try:
             trace.of(used)
@@ -204,7 +204,7 @@ def each(name, measure, items, *given, prune=False, body=BODY):
             known.update(zip(todo, measure(list(todo.values()))))
             cost.units(len(todo))
         stored, before = {k: known[k] for k in keys} if prune else known, {} if why else held
-        spent = cost.on_average(len(stored), spending.spent, before.get("spent"))
+        spent = cost.on_average(len(stored), used.with_shared(spending.spent), before.get("spent"))
         _keep(stamp, used, hashed, (), stored, before.get("used"), spent)
     return [known[k] for k in keys]
 
@@ -292,7 +292,7 @@ def _make(used, work, first=None):
     asked = json.loads(asked)
     wrote = make()
     made = [Path(p) for p in (asked["made"] if wrote is None else wrote)]
-    spent = cost.handed()
+    spent = used.with_shared(cost.handed())
     record = used.record(leave=[*map(_relative, made), *asked["how"]["leave"]])
     _store(Path(asked["stamp"]), record, asked["given"], made, spent=spent, how=asked["how"])
 
