@@ -136,6 +136,47 @@ impl<'a> Near<'a> {
     }
 
     pub fn lowest(&mut self, posed: &mut Posed, region: &Region, way: &Place) -> Place {
+        self.least(posed, region, way, |_| true).unwrap_or([0.0; 3])
+    }
+
+    pub fn under(
+        &mut self,
+        posed: &mut Posed,
+        region: Option<&Region>,
+        way: &Place,
+        limit: f64,
+        mut met: impl FnMut(&Place),
+    ) {
+        let long = dot(way, way).sqrt();
+        for group in 0..self.groups.len() {
+            let (middle, radius) = self.groups[group];
+            if dot(&middle, way) - radius * long >= limit {
+                continue;
+            }
+            for cluster in self.clusters[group].clone().filter(|own| region.is_none_or(|region| region.held[*own] > 0))
+            {
+                let (middle, radius) = self.ball(posed, cluster);
+                if dot(&middle, way) - radius * long >= limit {
+                    continue;
+                }
+                posed.pose(cluster);
+                let own = self.surface.slots_of(cluster);
+                for slot in own.filter(|slot| region.is_none_or(|region| region.inside[*slot])) {
+                    if dot(&posed.at[slot], way) < limit {
+                        met(&posed.at[slot]);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn least(
+        &mut self,
+        posed: &mut Posed,
+        region: &Region,
+        way: &Place,
+        own: impl Fn(&Place) -> bool,
+    ) -> Option<Place> {
         let (mut least, mut found, long) = (f64::INFINITY, (u32::MAX, [0.0; 3]), dot(way, way).sqrt());
         for group in &region.groups {
             let (middle, radius) = self.groups[*group as usize];
@@ -151,6 +192,9 @@ impl<'a> Near<'a> {
                 for slot in self.surface.slots_of(cluster).filter(|slot| region.inside[*slot]) {
                     let (point, place) = (self.surface.point[slot], posed.at[slot]);
                     let off = dot(&place, way);
+                    if !own(&place) {
+                        continue;
+                    }
                     if off < least - ALIKE || off <= least + ALIKE && point < found.0 {
                         found = (point, place);
                     }
@@ -158,7 +202,7 @@ impl<'a> Near<'a> {
                 }
             }
         }
-        found.1
+        (found.0 != u32::MAX).then_some(found.1)
     }
 }
 

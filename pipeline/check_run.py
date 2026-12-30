@@ -38,7 +38,7 @@ figure_of = _once(lambda m: judged.Figure(surface_of(m)))
 faces_of = _once(lambda m: body.Faces(m, surface_of(m), figure_of(m)))
 contacts_of = _once(lambda m: body.Contacts(m, surface_of(m), figure_of(m)))
 lying_of = _once(lambda m: body.Lying(m, surface_of(m), figure_of(m)))
-support_of = _once(lambda m: balance.Support(m, surface_of(m)))
+support_of = _once(lambda m: balance.Support(m, figure_of(m)))
 paths_of = _once(stretch.model_paths)
 _limbs = trace.once(lambda full, lite: body.Limbs(full.it, lite.it, surface_of(full.it), figure_of(full.it)))
 
@@ -47,6 +47,10 @@ _against = trace.once(lambda full, lite: holds.Against(full.it, figure_of(full.i
 
 def limbs_of(source):
     return _limbs(pose.Own(source.rigged), pose.Own(source.lite))
+
+
+def against_of(source):
+    return _against(pose.Own(source.full), pose.Own(source.lite))
 
 
 def range_of_motion(source, values):
@@ -79,8 +83,7 @@ def limbs(source, values):
 
 
 def anchors_and_props(source, values):
-    against = _against(pose.Own(source.full), pose.Own(source.lite))
-    return holds.check_anchors(source.full, *source.held(), against=against, values=values)
+    return holds.check_anchors(source.full, *source.held(), against=against_of(source), values=values)
 
 
 def grip(source, values):
@@ -92,7 +95,7 @@ def bands(source, values):
 
 
 def stance(source, values):
-    return holds.check_stance(source.full, *source.held(), values=values)
+    return holds.check_stance(source.full, *source.held(), values=values, regions=against_of(source))
 
 
 def balanced(source, values):

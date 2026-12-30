@@ -142,14 +142,33 @@ class Region(_Held):
         super().__init__("region", "unheld", figure, own)
 
 
-def _regions(regions):
+class Regions:
+    def __init__(self, m, figure):
+        self.m, self.skeleton, self.figure, self.kept = m, m.skeleton, figure, {}
+
+    def bound(self, joints, figure=None):
+        figure = figure or self.figure
+        return self.region((figure, joints), lambda: figure.surface.bound(joints), figure)
+
+    def resting(self, anchor):
+        layers = self.m.layers.values()
+        return self.region(anchor, lambda: np.concatenate([anchor.skin(self.skeleton, layer) for layer in layers]))
+
+    def region(self, key, own, figure=None):
+        if key not in self.kept:
+            own = own()
+            self.kept[key] = Region(figure or self.figure, own), bool(own.any())
+        return self.kept[key]
+
+
+def handles(regions):
     return np.array([region._as_parameter_ for region in regions], np.int64)
 
 
 def pressed(figure, regions, stack, table, shapes, soft, gaps, rests, ways):
     asked = (_of(rows, np.int64).reshape(-1, 2) for rows in (shapes, soft, gaps, rests))
     deep, away, low = np.empty((len(shapes), 2)), np.empty(len(gaps)), np.empty((len(rests), 3))
-    given = figure, _regions(regions), _of(table, np.float64), *asked, _of(ways, np.float64).reshape(-1, 3)
+    given = figure, handles(regions), _of(table, np.float64), *asked, _of(ways, np.float64).reshape(-1, 3)
     native.compiled("judged", "pressed")(*given, _of(stack, np.float64), stack.shape[1], deep, away, low)
     return deep, away, low
 
@@ -160,7 +179,7 @@ def cored(closed, regions, stack, sets, cores, soft):
     rows = np.array([(own, *at) for (own, _, _), at in zip(lines, zip(ends, ends[1:]))], np.int64).reshape(-1, 3)
     points = np.concatenate([np.zeros((0, 3)), *(points for _, points, _ in lines)])
     asked = (_of(rows, np.int64).reshape(-1, 2) for rows in (cores, soft))
-    given = closed, _regions(regions), points, rows, np.array([radius for *_, radius in lines], float), *asked
+    given = closed, handles(regions), points, rows, np.array([radius for *_, radius in lines], float), *asked
     deep = np.empty((len(cores), 4))
     native.compiled("judged", "cored")(*given, _of(stack, np.float64), stack.shape[1], deep)
     return deep[:, ::2], deep[:, 1::2].astype(np.int64)

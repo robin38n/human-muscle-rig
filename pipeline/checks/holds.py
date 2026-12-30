@@ -1,6 +1,6 @@
 import numpy as np
 
-from .. import anchors, balance, judged, limbs, masses, parallel, pose, props, shapes
+from .. import anchors, balance, judged, limbs, masses, native, parallel, pose, props, shapes
 from ..paths import DIST
 from . import keep_worst
 from .files import FILES, _metadata, glb_clips
@@ -15,24 +15,10 @@ def _note(worst, measure, value, where):
         worst[measure] = (float(value), where)
 
 
-class Against:
+class Against(judged.Regions):
     def __init__(self, m, figure=None, closed=None):
-        self.m, self.skeleton = m, m.skeleton
-        self.figure, self.closed = figure or judged.Figure(pose.Surface(m)), closed
-        self.regions = {}
-
-    def region(self, figure, joints):
-        return self._kept((figure, joints), lambda: figure.surface.bound(joints))
-
-    def resting(self, anchor):
-        layers = self.m.layers.values()
-        return self._kept(anchor, lambda: np.concatenate([anchor.skin(self.skeleton, layer) for layer in layers]))
-
-    def _kept(self, key, own):
-        if key not in self.regions:
-            own = own()
-            self.regions[key] = judged.Region(key[0] if isinstance(key, tuple) else self.figure, own), bool(own.any())
-        return self.regions[key]
+        super().__init__(m, figure or judged.Figure(pose.Surface(m)))
+        self.closed = closed
 
 
 def against_props(against, worlds, frames):
@@ -121,7 +107,7 @@ class _Held:
                     rests.append(numbered(against.resting(anchor)[0]))
             if on is None:
                 continue
-            region, there = against.region(against.figure, anchor.region)
+            region, there = against.bound(anchor.region)
             soft.append((self.on.index(on), numbered(region)))
             if anchor.joint is not None and there:
                 self.gaps.append(k)
@@ -154,7 +140,7 @@ class _Held:
             columns.append(len(sets) + (self.every if name in self.moved else 0 * self.every))
             sets += [shape.cores() for shape in self.moved.get(name, [self.shapes[name]])]
         soft = [
-            (on.index(name), regions.setdefault(self.against.region(closed, anchor.region)[0], len(regions)))
+            (on.index(name), regions.setdefault(self.against.bound(anchor.region, closed)[0], len(regions)))
             for anchor, _, name in self.first
             if name in on
         ]
@@ -288,78 +274,37 @@ def check_anchors(m, named, setups, poses, clips, against=None, values=None):
 
 class Feet:
     SIDES = ("_r", "_l")
+    PARTS = {"heel": slice(0, 3), "ball": slice(3, 6), "under": 6, "roll": 7, "knee": 8, "touch": 9}
 
-    def __init__(self, m, named):
+    def __init__(self, m, named, regions=None):
         sk = m.skeleton
-        self.sk = sk
-        self.pelvis = sk.index("pelvis")
-        self.sides = {}
+        self.sk, self.named, self.mass, self.regions = sk, named, masses.segments(sk), regions or Against(m)
+        joints, offsets, self.under = [], [], []
         for side in self.SIDES:
-            heel, ball = named["heel" + side], named["ball" + side]
-            foot = [sk.index(f"foot{side}"), sk.index(f"toes{side}")]
-            under, sole = [], []
-            for layer in m.layers.values():
-                for picks, own in ((under, heel.skin(sk, layer)), (sole, anchors.bound_to(layer, foot))):
-                    picks.append((layer.V[own].astype(np.float64), layer.joints[own], layer.weights[own]))
-            self.sides[side] = {
-                "heel": heel, "ball": ball, "shin": sk.index(f"shin{side}"), "foot": foot[0],
-                "across": limbs.across(sk, heel, ball),
-                **{name: pose.Skinned(sk, *(np.concatenate(part) for part in zip(*picks)))
-                   for name, picks in (("under", under), ("sole", sole))},
-            }  # fmt: skip
-            V, joints, weights = (getattr(self.sides[side]["sole"], name) for name in ("V", "joints", "weights"))
-            reach = np.full(len(sk.names), -np.inf)
-            for k in range(joints.shape[1]):
-                own = weights[:, k] > 0
-                np.maximum.at(reach, joints[own, k], np.linalg.norm(V[own] - sk.positions[joints[own, k]], axis=1))
-            self.sides[side]["reach"] = reach
-        self.named, self.mass = named, masses.segments(sk)
-        layers = list(m.layers.values())
-        self.surface = [np.concatenate([la.V for la in layers]).astype(np.float64),
-                        np.concatenate([la.joints for la in layers]),
-                        np.concatenate([la.weights for la in layers]).astype(np.float64)]  # fmt: skip
-        self.resting = {}
+            heel, ball, foot = named["heel" + side], named["ball" + side], sk.index(f"foot{side}")
+            joints.append((heel.joint, ball.joint, foot, sk.index(f"shin{side}")))
+            offsets.append((heel.offset, ball.offset, limbs.across(sk, heel, ball)))
+            self.under += [self.regions.resting(heel)[0], self.regions.bound((foot, sk.index(f"toes{side}")))[0]]
+        self.joints, self.offsets = np.array(joints, np.int64), np.array(offsets, np.float64)
 
-    def bears(self, q, root, entries, sides):
+    def measured(self, worlds):
+        out = np.empty((len(worlds), len(self.SIDES), 10))
+        matrices, count = pose.skin_matrices(self.sk, worlds), len(self.sk.names)
+        given = self.regions.figure, judged.handles(self.under), self.joints, self.offsets, self.sk.index("pelvis")
+        native.compiled("judged", "feet")(*given, worlds, matrices, count, out.reshape(-1, 10))
+        return {part: out[:, :, own] for part, own in self.PARTS.items()}
+
+    def bears(self, world, entries, sides):
         flat = {part + side for part in ("heel", "ball") for side in sides}
         others = tuple(sorted(name for name in entries if name not in flat))
         if not others or not balance.on_floor(entries):
             return True
-        V, J, W = self.surface
-        key = (others, tuple(sides))
-        if key not in self.resting:
-            places = [j for name in others for j in self.named[name].region]
-            feet = [self.sk.index(part + side) for side in sides for part in ("foot", "toes")]
-            on = (W * np.isin(J, places)).sum(axis=1) > 0.5
-            own = on & ((W * np.isin(J, feet)).sum(axis=1) <= 0.5)
-            self.resting[key] = pose.Skinned(self.sk, V[own], J[own], W[own])
-        resting, world = self.resting[key], pose.world_matrices(self.sk, q, root)
-        matrices = pose.skin_matrices(self.sk, world)
-        P = resting.skinned(np.flatnonzero(resting.along(matrices, UP) < 2 * TOUCH), matrices)
-        support = balance.hull(P[P[:, 1] < TOUCH][:, [0, 2]])
-        return balance.inside(support, self.mass.centre(world)[[0, 2]]) < balance.MARGIN
-
-    def off_floor(self, world, side):
-        return bool((world[:, 1, 3] - self.sides[side]["reach"]).min() > TOUCH)
-
-    def measure(self, q, root, side, world=None):
-        s, sk = self.sides[side], self.sk
-        world = pose.world_matrices(sk, q, root) if world is None else world
-        matrices = pose.skin_matrices(sk, world)
-        heel, ball = (s[name].point(world) for name in ("heel", "ball"))
-        across = world[s["foot"], :3, :3] @ s["across"]
-        along = (ball - heel) * [1.0, 0.0, 1.0]
-        normal = np.cross([0.0, 1.0, 0.0], along / np.linalg.norm(along))
-        inward = world[self.pelvis, :3, 0] * (1.0 if side == "_r" else -1.0)
-        normal *= 1.0 if normal @ inward >= 0 else -1.0
-        return {
-            "heel": heel,
-            "ball": ball,
-            "low": (s["under"].lowest(matrices, UP)[1], ball[1]),
-            "roll": float(np.degrees(np.arcsin(min(1.0, abs(across[1]))))),
-            "knee": float((world[s["shin"], :3, 3] - heel) @ normal),
-            "touch": float(s["sole"].lowest(matrices, UP)[1]),
-        }
+        places = tuple(j for name in others for j in self.named[name].region)
+        feet = tuple(self.sk.index(part + side) for side in sides for part in ("foot", "toes"))
+        surface = self.regions.figure.surface
+        region, _ = self.regions.region((places, feet), lambda: surface.bound(places) & ~surface.bound(feet))
+        given = self.regions.figure, region, pose.skin_matrices(self.sk, world), self.mass.centre(world), TOUCH
+        return native.compiled("judged", "rested")(*given) < balance.MARGIN
 
 
 def flat_on_floor(entries, side):
@@ -374,71 +319,68 @@ def flat_on_floor(entries, side):
     return True
 
 
-def stance(m, named, setups, poses, clips, not_bearing=None, per_example=None):
-    feet = Feet(m, named)
+def stance(m, named, setups, poses, clips, not_bearing=None, per_example=None, regions=None):
+    feet = Feet(m, named, regions)
     worst = dict.fromkeys(STANCE_LIMITS, (0.0, ""))
-    judged = 0
+    judged, known = 0, {}
 
-    def slide(got, start):
-        return max(np.linalg.norm((got[p] - start[p]) * [1.0, 0.0, 1.0]) for p in ("heel", "ball"))
+    def held_flat(targets):
+        if id(targets) not in known:
+            entries = {a.name: (t, prop) for a, t, prop in targets}
+            sides = [side for side in Feet.SIDES if flat_on_floor(entries, side)]
+            parts = [a[-2:] for a in entries if a.startswith(("heel", "ball", "toes"))]
+            known[id(targets)] = targets, entries, sides, parts
+        return known[id(targets)][1:]
 
-    def judge(ex_worst, where, got, start=None, bears=True):
+    def slide(got, k, f, start):
+        return max(np.hypot(*(got[p][f, k] - got[p][start, k])[[0, 2]]) for p in ("heel", "ball"))
+
+    def judge(ex_worst, where, got, k, f, start, bears):
         nonlocal judged
         judged += 1
         for bucket in (worst, ex_worst):
-            _note(bucket, "off", max(abs(v) for v in got["low"]), where)
-            _note(bucket, "roll", got["roll"], where)
+            _note(bucket, "off", max(abs(got["under"][f, k]), abs(got["ball"][f, k, 1])), where)
+            _note(bucket, "roll", got["roll"][f, k], where)
             if bears:
-                _note(bucket, "inside", got["knee"], where)
-                _note(bucket, "outside", -got["knee"], where)
+                _note(bucket, "inside", got["knee"][f, k], where)
+                _note(bucket, "outside", -got["knee"][f, k], where)
             if start is not None:
-                _note(bucket, "slide", slide(got, start), where)
+                _note(bucket, "slide", slide(got, k, f, start), where)
         if not bears and not_bearing is not None:
             not_bearing.append(where)
 
     for where, q, root, _setup, hold in poses:
         ex_worst, ex_before = dict.fromkeys(STANCE_LIMITS, (0.0, "")), judged
-        entries = {a.name: (t, prop) for a, t, prop in anchors.pose_frame(hold, named).targets}
-        sides = [side for side in Feet.SIDES if flat_on_floor(entries, side)]
-        bears = bool(sides) and feet.bears(q, root, entries, sides)
-        for side in sides:
-            judge(ex_worst, f"{where}, {side[1:]} foot", feet.measure(q, root, side), bears=bears)
+        _, sides, _ = found = held_flat(anchors.pose_frame(hold, named).targets)
+        if sides:
+            world = pose.world_matrices(m.skeleton, q, root)
+            got, bears = feet.measured(world[None]), feet.bears(world, *found[:2])
+            for side in sides:
+                judge(ex_worst, f"{where}, {side[1:]} foot", got, Feet.SIDES.index(side), 0, None, bears)
         if per_example is not None:
             per_example[where] = (ex_worst, judged - ex_before)
     for name, rotations, root, holds, setup, _loops in clips:
         ex_worst, ex_before = dict.fromkeys(STANCE_LIMITS, (0.0, "")), judged
         frames = anchors.clip_frames(m.skeleton, rotations, root, holds, named, setups.get(setup, {}))
         worlds = pose.world_matrices(m.skeleton, rotations, root)
-        bearing = {}
-        for side in Feet.SIDES:
+        got, bearing = feet.measured(worlds), {}
+        for k, side in enumerate(Feet.SIDES):
             start = free = None
-            for f in range(len(rotations)):
-                if frames[f].flying:
-                    start = free = None
-                    continue
-                entries = {a.name: (t, prop) for a, t, prop in frames[f].targets}
-                flat = flat_on_floor(entries, side)
-                foot_held = any(a.endswith(side) and a.startswith(("heel", "ball", "toes")) for a in entries)
-                if not flat and (foot_held or feet.off_floor(worlds[f], side)):
-                    start = free = None
-                    continue
-                got = feet.measure(rotations[f], root[f], side, worlds[f])
-                where = f"{name} frame {f}, {side[1:]} foot"
-                if flat:
+            for f, frame in enumerate(frames):
+                entries, sides, parts = held_flat(frame.targets)
+                if side in sides and not frame.flying:
                     if f not in bearing:
-                        sides = [s for s in Feet.SIDES if flat_on_floor(entries, s)]
-                        bearing[f] = feet.bears(rotations[f], root[f], entries, sides)
-                    start, free = start or got, None
-                    judge(ex_worst, where, got, start, bearing[f])
+                        bearing[f] = feet.bears(worlds[f], entries, sides)
+                    start, free = f if start is None else start, None
+                    judge(ex_worst, f"{name} frame {f}, {side[1:]} foot", got, k, f, start, bearing[f])
                     continue
                 start = None
-                if got["touch"] > TOUCH:
+                if frame.flying or side in parts or got["touch"][f, k] > TOUCH:
                     free = None
                     continue
-                free = free or got
-                s_val = slide(got, free)
-                _note(worst, "slide", s_val, where)
-                _note(ex_worst, "slide", s_val, where)
+                free = f if free is None else free
+                for bucket in (worst, ex_worst):
+                    _note(bucket, "slide", slide(got, k, f, free), f"{name} frame {f}, {side[1:]} foot")
         if per_example is not None:
             per_example[f"clip {name}"] = (ex_worst, judged - ex_before)
     return worst, judged
@@ -461,9 +403,9 @@ def stance_detail(worst, judged, not_bearing=()):
     return not problems, "; ".join(problems + [detail])
 
 
-def check_stance(m, named, setups, poses, clips, values=None):
+def check_stance(m, named, setups, poses, clips, values=None, regions=None):
     not_bearing, each = [], {}
-    found = stance(m, named, setups, poses, clips, not_bearing=not_bearing, per_example=each)
+    found = stance(m, named, setups, poses, clips, not_bearing=not_bearing, per_example=each, regions=regions)
     for example, (worst, feet) in each.items():
         for measure, (value, _) in worst.items() if feet else ():
             keep_worst(values, example, measure, value)

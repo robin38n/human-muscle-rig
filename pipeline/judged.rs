@@ -1,6 +1,8 @@
 mod between;
+mod borne;
 mod cored;
 mod crossings;
+mod figure;
 mod folds;
 mod handed;
 mod lain;
@@ -13,13 +15,16 @@ mod surface;
 mod touching;
 mod view;
 
+use borne::{Bar, Face, Frame, Limits, Moving, Places, Run, Weighed};
 use cored::{Core, Deep, Solid};
+use figure::{Masses, cross, dot, minus, put, rotated, span, unit};
 use folds::Folds;
 use handed::{Filled, Given, lower};
 use lain::{Laid, Sheets};
 use limbed::{Field, Limbs};
 use pressed::{Asked, Found, Near, Region, of};
 use seen::Eye;
+use shapes::{hull, within};
 use surface::{Posed, Rest, Surface};
 use touching::Touching;
 
@@ -349,4 +354,135 @@ pub extern "C" fn crossing(
     let mut posed = Posed::new(&figure.surface);
     posed.turn(&matrices);
     touching.judge(&mut posed, |pair| out[pair] = true);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn borne(
+    figure: &Figure,
+    regions: Given<usize>,
+    masses: &Masses,
+    rods: Given<[f64; 3]>,
+    first: Given<usize>,
+    asked: Given<[f64; 19]>,
+    of: Given<i64>,
+    runs: Given<[usize; 4]>,
+    worlds: Given<[[f64; 4]; 4]>,
+    matrices: Given<[[f64; 4]; 4]>,
+    limits: &[f64; 4],
+    mut out: Filled<[f64; 4]>,
+) {
+    let (mut posed, mut near) = (Posed::new(&figure.surface), Near::new(&figure.surface));
+    let (joints, regions, mut speeds) = (worlds.len() / out.len().max(1), held(&regions), Vec::new());
+    let [touch, stand, gravity, frames] = *limits;
+    let limits = Limits { touch, stand, gravity, frames };
+    let weighed = Weighed::of(masses, &rods, &worlds, joints);
+    for [from, to, loops, still] in runs.iter() {
+        let run = Run { from: *from, to: *to, loops: *loops != 0 };
+        for frame in (*from..*to).filter(|frame| of[*frame] >= 0) {
+            let own = frame * joints..(frame + 1) * joints;
+            posed.turn(&matrices[own.clone()]);
+            near.turn(&posed);
+            let asked = &asked[span(&first, of[frame] as usize)];
+            let mut own = Frame { posed: &mut posed, near: &mut near, regions: &regions, world: &worlds[own] };
+            let places = own.places(asked, &limits);
+            if places.points.is_empty() {
+                continue;
+            }
+            let moved = (*still == 0).then(|| run.moving(&weighed, frame, limits.frames, &mut speeds));
+            let ends = &weighed.ends[frame * weighed.many()..][..weighed.many()];
+            let moving = moved.map(|[accel, turning]| Moving {
+                accel,
+                turning,
+                points: ends,
+                speeds: &speeds,
+                shares: &weighed.shares,
+            });
+            let (off, way) = borne::borne(&places, &weighed.centres[frame], moving.as_ref(), &limits);
+            let [x, z] = way.unwrap_or([0.0; 2]);
+            out[frame] = [off, x, z, 1.0 + f64::from(u8::from(places.hung))];
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn borne_by(
+    places: Given<[f64; 3]>,
+    bars: Given<[f64; 4]>,
+    faces: Given<[f64; 5]>,
+    centre: &[f64; 3],
+    moved: Given<[f64; 3]>,
+    speeds: Given<[f64; 3]>,
+    shares: Given<f64>,
+    limits: &[f64; 4],
+    mut out: Filled<f64>,
+) -> f64 {
+    let [touch, stand, gravity, frames] = *limits;
+    let places = Places {
+        points: places.to_vec(),
+        bars: bars.iter().map(|[x, y, z, height]| Bar { at: [*x, *y, *z], height: *height }).collect(),
+        faces: faces.iter().map(|[x, y, z, u, w]| Face { at: [*x, *y, *z], way: [*u, *w] }).collect(),
+        hung: false,
+    };
+    let moving = moved.split_first_chunk().map(|([accel, turning], points)| Moving {
+        accel: *accel,
+        turning: *turning,
+        points,
+        speeds: &speeds,
+        shares: &shares,
+    });
+    let limits = Limits { touch, stand, gravity, frames };
+    let (off, way) = borne::borne(&places, centre, moving.as_ref(), &limits);
+    out.copy_from_slice(&way.unwrap_or([0.0; 2]));
+    off
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn feet(
+    figure: &Figure,
+    regions: Given<usize>,
+    joints_of: Given<[usize; 4]>,
+    offsets: Given<[[f64; 3]; 3]>,
+    pelvis: usize,
+    worlds: Given<[[f64; 4]; 4]>,
+    matrices: Given<[[f64; 4]; 4]>,
+    joints: usize,
+    mut out: Filled<[f64; 10]>,
+) {
+    let (mut posed, mut near) = (Posed::new(&figure.surface), Near::new(&figure.surface));
+    let (up, regions) = ([0.0, 1.0, 0.0], held(&regions));
+    let feet = out.chunks_exact_mut(joints_of.len());
+    for ((world, matrices), feet) in worlds.chunks_exact(joints).zip(matrices.chunks_exact(joints)).zip(feet) {
+        posed.turn(matrices);
+        near.turn(&posed);
+        for (side, foot) in feet.iter_mut().enumerate() {
+            let ([heel, ball, ankle, shin], [to_heel, to_ball, across]) = (joints_of[side], offsets[side]);
+            let (heel, ball) = (put(&world[heel], &to_heel), put(&world[ball], &to_ball));
+            let along = unit(&[ball[0] - heel[0], 0.0, ball[2] - heel[2]]);
+            let (normal, way) = (cross(&up, &along), if side == 0 { 1.0 } else { -1.0 });
+            let inward = [0, 1, 2].map(|k| world[pelvis][k][0] * way);
+            let normal = if dot(&normal, &inward) >= 0.0 { normal } else { normal.map(|k| -k) };
+            let turn = [0, 1, 2].map(|r| [0, 1, 2].map(|c| world[ankle][r][c]));
+            let roll = lower(rotated(&turn, &across)[1].abs(), 1.0).asin().to_degrees();
+            let knee = dot(&minus(&[0, 1, 2].map(|k| world[shin][k][3]), &heel), &normal);
+            let [under, sole] = [0, 1].map(|k| near.lowest(&mut posed, regions[2 * side + k], &up)[1]);
+            *foot = [heel[0], heel[1], heel[2], ball[0], ball[1], ball[2], under, roll, knee, sole];
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rested(
+    figure: &Figure,
+    region: &Region,
+    matrices: Given<[[f64; 4]; 4]>,
+    centre: &[f64; 3],
+    touch: f64,
+) -> f64 {
+    let (mut posed, mut near) = (Posed::new(&figure.surface), Near::new(&figure.surface));
+    let (mut touching, mut corners) = (Vec::new(), Vec::new());
+    posed.turn(&matrices);
+    near.turn(&posed);
+    near.under(&mut posed, Some(region), &[0.0, 1.0, 0.0], touch, |[x, _, z]| touching.push([*x, *z]));
+    hull(&mut touching, &mut corners);
+    within(&corners, &[centre[0], centre[2]]).0
 }
