@@ -141,10 +141,15 @@ def at_rest(own, load="reference", key=""):
 _open = {}
 
 
+def _read_region(path):
+    with path.open("rb") as stream:
+        return pickle.load(stream)
+
+
 def _region(path):
     if _open.get("path") != path:
         _open.clear()
-        _open.update(path=path, region=pickle.loads(path.read_bytes()))
+        _open.update(path=path, region=_read_region(path))
         for box in _open["region"].cages.values():
             box.member = None
     return _open["region"]
@@ -355,7 +360,7 @@ def run(names, sets=ALL, load="reference", workers=None, log=print, side=None, f
 
 def kept_places(name, folder=None):
     folder = folder or KEPT / name
-    own = pickle.loads((folder / "region.pkl").read_bytes())
+    own = _read_region(folder / "region.pkl")
     stamp = _stamp(own)
     found = {place.id: place for load in ("reference", "passive", 0.0) for place in (at_rest(own, load, stamp),)}
     left = [pickle.loads(p.read_bytes()) for p in sorted(folder.glob("*.pkl")) if p.name != "region.pkl"]
