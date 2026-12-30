@@ -1,5 +1,6 @@
 mod between;
 mod borne;
+mod closer;
 mod cored;
 mod crossing;
 mod crossings;
@@ -16,6 +17,7 @@ mod surface;
 mod view;
 
 use borne::{Bar, Face, Frame, Limits, Moving, Places, Run, Weighed};
+use closer::Closer;
 use cored::{Core, Deep, Solid};
 use crossing::Touching;
 use figure::{Masses, cross, dot, minus, put, rotated, span, unit};
@@ -68,13 +70,14 @@ pub extern "C" fn seen(
     matrices: Given<[[f64; 4]; 4]>,
     mut out: Filled<[i64; 2]>,
 ) {
-    let mut eye = Eye::new();
+    let (mut eye, mut closer) = (Eye::new(), Closer::new(&figure.surface.shell));
     each(figure, &matrices, &mut out, |posed, out| {
         posed.whole();
         let [back, hit] = eye.see(posed, &figure.surface.shell, &looks, &ways);
         *out = [back, hit];
         if back as f64 > doubt * hit as f64 {
-            let [back, all] = eye.see(posed, &figure.surface.shell, &fine, &ways);
+            closer.take(posed, &figure.surface.shell);
+            let [back, all] = closer.see(posed, &figure.surface.shell, &fine, &ways, &eye.blocks);
             out[0] = (hit as f64 * (back as f64 / all as f64)).round_ties_even() as i64;
         }
     });

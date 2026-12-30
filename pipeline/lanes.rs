@@ -57,6 +57,21 @@ mod chosen {
         }
 
         #[inline(always)]
+        pub fn but(self, other: Self) -> Self {
+            unsafe { Self(vbicq_u32(self.0, other.0)) }
+        }
+
+        #[inline(always)]
+        pub fn either(self, own: Singles, other: Singles) -> Singles {
+            unsafe { Singles(vbslq_f32(self.0, own.0, other.0)) }
+        }
+
+        #[inline(always)]
+        pub fn mark(self, number: u32, into: &mut [u32; 4]) {
+            unsafe { vst1q_u32(into.as_mut_ptr(), vbslq_u32(self.0, vdupq_n_u32(number), vld1q_u32(into.as_ptr()))) }
+        }
+
+        #[inline(always)]
         pub fn and(self, other: Self) -> Self {
             unsafe { Self(vandq_u32(self.0, other.0)) }
         }
@@ -84,6 +99,45 @@ mod chosen {
         #[inline(always)]
         pub fn of(from: &[f32; 4]) -> Self {
             unsafe { Self(vld1q_f32(from.as_ptr())) }
+        }
+
+        #[inline(always)]
+        pub fn put_crossed([a, b, c, d]: [Self; 4], into: &mut [[f32; 4]; 4]) {
+            unsafe { vst4q_f32(into.as_mut_ptr().cast(), float32x4x4_t(a.0, b.0, c.0, d.0)) }
+        }
+
+        #[inline(always)]
+        pub fn crossed([a, b, c, d]: [Self; 4]) -> [Self; 4] {
+            unsafe {
+                let (ac, bd) = (vzipq_f32(a.0, c.0), vzipq_f32(b.0, d.0));
+                let (low, high) = (vzipq_f32(ac.0, bd.0), vzipq_f32(ac.1, bd.1));
+                [Self(low.0), Self(low.1), Self(high.0), Self(high.1)]
+            }
+        }
+
+        #[inline(always)]
+        pub fn root(self) -> Self {
+            unsafe { Self(vsqrtq_f32(self.0)) }
+        }
+
+        #[inline(always)]
+        pub fn round(self) -> Wholes {
+            unsafe { Wholes(vcvtnq_s32_f32(self.0)) }
+        }
+
+        #[inline(always)]
+        pub fn over(self, by: Self) -> Self {
+            unsafe { Self(vdivq_f32(self.0, by.0)) }
+        }
+
+        #[inline(always)]
+        pub fn corners([a, b, c]: [Self; 3]) -> [Self; 3] {
+            unsafe {
+                let [a, b, c] = [a.0, b.0, c.0];
+                let (ac, ba) = (vzip1q_f32(a, c), vzip1q_f32(b, a));
+                let (cb, ac_far) = (vzip2q_f32(c, b), vzip2q_f32(a, c));
+                [Self(vzip1q_f32(ac, ba)), Self(vzip2q_f32(ac, ba)), Self(vzip1q_f32(cb, ac_far))]
+            }
         }
 
         #[inline(always)]
@@ -288,6 +342,11 @@ mod chosen {
         }
 
         #[inline(always)]
+        pub fn plus(self, more: Self) -> Self {
+            unsafe { Self(vqaddq_s8(self.0, more.0)) }
+        }
+
+        #[inline(always)]
         pub fn higher(self, other: Self) -> Self {
             unsafe { Self(vmaxq_s8(self.0, other.0)) }
         }
@@ -295,6 +354,46 @@ mod chosen {
         #[inline(always)]
         pub fn at_least(self, least: Self) -> Self {
             unsafe { Self(vreinterpretq_s8_u8(vcgeq_s8(self.0, least.0))) }
+        }
+
+        #[inline(always)]
+        pub fn any(self) -> bool {
+            unsafe { vmaxvq_u8(vreinterpretq_u8_s8(self.0)) != 0 }
+        }
+
+        #[inline(always)]
+        pub fn toward(normals: &[[i8; 16]; 3], way: [i8; 3], unsure: i16) -> [Self; 2] {
+            unsafe {
+                let [x, y, z] = normals.each_ref().map(|row| vld1q_s8(row.as_ptr()));
+                let [u, v, w] = way.map(|k| vdupq_n_s8(k));
+                let low = vmull_s8(vget_low_s8(x), vget_low_s8(u));
+                let low = vmlal_s8(low, vget_low_s8(y), vget_low_s8(v));
+                let low = vmlal_s8(low, vget_low_s8(z), vget_low_s8(w));
+                let high = vmlal_high_s8(vmlal_high_s8(vmull_high_s8(x, u), y, v), z, w);
+                let (most, least) = (vdupq_n_s16(unsure), vdupq_n_s16(-unsure));
+                let both = |a: uint16x8_t, b: uint16x8_t| Self(vreinterpretq_s8_u8(vmovn_high_u16(vmovn_u16(a), b)));
+                [both(vcgtq_s16(low, least), vcgtq_s16(high, least)), both(vcltq_s16(low, most), vcltq_s16(high, most))]
+            }
+        }
+
+        #[inline(always)]
+        pub fn lower(self, other: Self) -> Self {
+            unsafe { Self(vminq_s8(self.0, other.0)) }
+        }
+
+        #[inline(always)]
+        pub fn either(self, own: Self, other: Self) -> Self {
+            unsafe { Self(vbslq_s8(vreinterpretq_u8_s8(self.0), own.0, other.0)) }
+        }
+
+        #[inline(always)]
+        pub fn or_least(self, own: Self) -> Self {
+            unsafe { Self(vbslq_s8(vreinterpretq_u8_s8(self.0), own.0, vdupq_n_s8(i8::MIN))) }
+        }
+
+        #[inline(always)]
+        pub fn highest(self) -> i32 {
+            unsafe { i32::from(vmaxvq_s8(self.0)) }
         }
 
         #[inline(always)]
@@ -364,6 +463,21 @@ mod chosen {
         }
 
         #[inline(always)]
+        pub fn but(self, other: Self) -> Self {
+            Self(from_fn(|n| self.0[n] & !other.0[n]))
+        }
+
+        #[inline(always)]
+        pub fn either(self, own: Singles, other: Singles) -> Singles {
+            Singles(from_fn(|n| if self.0[n] { own.0[n] } else { other.0[n] }))
+        }
+
+        #[inline(always)]
+        pub fn mark(self, number: u32, into: &mut [u32; 4]) {
+            *into = from_fn(|n| if self.0[n] { number } else { into[n] });
+        }
+
+        #[inline(always)]
         pub fn and(self, other: Self) -> Self {
             Self(from_fn(|n| self.0[n] & other.0[n]))
         }
@@ -388,6 +502,37 @@ mod chosen {
         #[inline(always)]
         pub fn of(from: &[f32; 4]) -> Self {
             Self(*from)
+        }
+
+        #[inline(always)]
+        pub fn put_crossed(four: [Self; 4], into: &mut [[f32; 4]; 4]) {
+            *into = from_fn(|n| from_fn(|k| four[k].0[n]));
+        }
+
+        #[inline(always)]
+        pub fn crossed(four: [Self; 4]) -> [Self; 4] {
+            from_fn(|n| Self(from_fn(|k| four[k].0[n])))
+        }
+
+        #[inline(always)]
+        pub fn root(self) -> Self {
+            Self(self.0.map(f32::sqrt))
+        }
+
+        #[inline(always)]
+        pub fn round(self) -> Wholes {
+            Wholes(self.0.map(|x| x.round_ties_even() as i32))
+        }
+
+        #[inline(always)]
+        pub fn over(self, by: Self) -> Self {
+            self.with(by, |a, b| a / b)
+        }
+
+        #[inline(always)]
+        pub fn corners([a, b, c]: [Self; 3]) -> [Self; 3] {
+            let [a, b, c] = [a.0, b.0, c.0];
+            [Self([a[0], b[0], c[0], a[0]]), Self([a[1], b[1], c[1], a[1]]), Self([c[2], a[2], b[2], c[2]])]
         }
 
         #[inline(always)]
@@ -588,6 +733,11 @@ mod chosen {
         }
 
         #[inline(always)]
+        pub fn plus(self, more: Self) -> Self {
+            Self(from_fn(|n| self.0[n].saturating_add(more.0[n])))
+        }
+
+        #[inline(always)]
         pub fn higher(self, other: Self) -> Self {
             Self(from_fn(|n| self.0[n].max(other.0[n])))
         }
@@ -595,6 +745,37 @@ mod chosen {
         #[inline(always)]
         pub fn at_least(self, least: Self) -> Self {
             Self(from_fn(|n| -i8::from(self.0[n] >= least.0[n])))
+        }
+
+        #[inline(always)]
+        pub fn any(self) -> bool {
+            self.0.into_iter().any(|k| k != 0)
+        }
+
+        #[inline(always)]
+        pub fn toward(normals: &[[i8; 16]; 3], way: [i8; 3], unsure: i16) -> [Self; 2] {
+            let along = |n: usize| (0..3).fold(0, |sum, k| sum + i16::from(normals[k][n]) * i16::from(way[k]));
+            [Self(from_fn(|n| -i8::from(along(n) > -unsure))), Self(from_fn(|n| -i8::from(along(n) < unsure)))]
+        }
+
+        #[inline(always)]
+        pub fn lower(self, other: Self) -> Self {
+            Self(from_fn(|n| self.0[n].min(other.0[n])))
+        }
+
+        #[inline(always)]
+        pub fn either(self, own: Self, other: Self) -> Self {
+            Self(from_fn(|n| if self.0[n] < 0 { own.0[n] } else { other.0[n] }))
+        }
+
+        #[inline(always)]
+        pub fn or_least(self, own: Self) -> Self {
+            Self(from_fn(|n| if self.0[n] < 0 { own.0[n] } else { i8::MIN }))
+        }
+
+        #[inline(always)]
+        pub fn highest(self) -> i32 {
+            i32::from(self.0.into_iter().max().unwrap())
         }
 
         #[inline(always)]

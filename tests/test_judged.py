@@ -20,9 +20,9 @@ def _postures(skeleton, count, most, seed=5):
     return pose.skin_matrices(skeleton, pose.world_matrices(skeleton, q))
 
 
-def _limp(seed=0):
-    skeleton, rng = chain_skeleton(4, 0.15), np.random.default_rng(seed)
-    V, F = sphere(0.09, 16, 24)
+def _limp(size=(0.09, 16, 24)):
+    skeleton, rng = chain_skeleton(4, 0.15), np.random.default_rng(0)
+    V, F = sphere(*size)
     V = np.concatenate([V * (1, 1.4, 0.8) + (0, 0.15 * j, 0.05 * (j % 2)) for j in range(4)])
     F = np.concatenate([F + j * (len(V) // 4) for j in range(4)])
     F = F[rng.random(len(F)) > 0.02]
@@ -37,20 +37,36 @@ def _limp(seed=0):
     return m
 
 
+def _of_wide_faces():
+    return _limp((0.6, 6, 8))
+
+
 def _built():
     return space.load()[0]
 
 
 BODIES = [(_limp, 12, 90), pytest.param(_built, 3, 35, marks=pickled)]
+SEEN = [*BODIES, (_of_wide_faces, 12, 90)]
 
 
-@pytest.mark.parametrize("made, count, most", BODIES)
+@pytest.mark.parametrize("made, count, most", SEEN)
 def test_the_rays_that_meet_a_back_first_are_those_of_a_search_through_every_face(made, count, most):
     surface = pose.Surface(m := made())
     stack = _postures(m.skeleton, count, most)
     found = judged.Figure(surface).seen_through(stack)
     assert found.tolist() == [list(rays.see_through(P, surface.faces, fronts=False)[:2]) for P in surface.each(stack)]
     assert (found[:, 0] > 0).any() and (found[:, 1] > 1000).all()
+
+
+@pytest.mark.parametrize("made, count, most", SEEN)
+def test_the_finer_count_meets_the_same_backs_as_the_first_one_on_the_same_rays(made, count, most, monkeypatch):
+    surface = pose.Surface(m := made())
+    figure, stack, found = judged.Figure(surface), _postures(m.skeleton, count, most), []
+    monkeypatch.setattr(rays, "STEP", rays.FINE_STEP)
+    for doubt in (1, -1):
+        monkeypatch.setattr(rays, "DOUBT", doubt)
+        found.append(figure.seen_through(stack))
+    assert found[0].tolist() == found[1].tolist() and (found[0] > 0).any(axis=0).all()
 
 
 def _enclosed(V, F, cell):

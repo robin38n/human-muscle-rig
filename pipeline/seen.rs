@@ -1,6 +1,6 @@
 use crate::handed::{higher, lower};
 use crate::lanes::{Any, Singles};
-use crate::surface::{Posed, Shell};
+use crate::surface::{Posed, SIDE, Shell};
 use crate::view::{ALIKE, Exact, Lines, Look, Met, NONE, Raster, View};
 use std::array::from_fn;
 
@@ -23,6 +23,7 @@ pub struct Eye {
     turn: Vec<u32>,
     nearest: Raster,
     face: Vec<u32>,
+    pub blocks: Vec<Vec<u32>>,
 }
 
 fn wider(a: Lines, b: Lines) -> Lines {
@@ -32,13 +33,16 @@ fn wider(a: Lines, b: Lines) -> Lines {
 impl Eye {
     pub fn new() -> Self {
         let (view, nearest) = (View::new(), Raster::default());
-        Self { view, shown: Vec::new(), turn: Vec::new(), nearest, face: Vec::new() }
+        Self { view, shown: Vec::new(), turn: Vec::new(), nearest, face: Vec::new(), blocks: Vec::new() }
     }
 
     pub fn see(&mut self, posed: &Posed, shell: &Shell, looks: &[[[f64; 3]; 3]], ways: &[Ways]) -> [i64; 2] {
         self.view.take(posed, shell, 0..shell.patches.len() as u32);
         let mut sum = [0; 2];
-        for (look, ways) in looks.iter().zip(ways) {
+        self.blocks.resize_with(looks.len(), Vec::new);
+        for (n, (look, ways)) in looks.iter().zip(ways).enumerate() {
+            self.blocks[n].clear();
+            self.blocks[n].resize(shell.patches.len(), 0);
             let look = look.map(|[a, b, c]| [a, b, c, 0.0]);
             self.view.project(shell, &look);
             for way in ways.iter().filter(|way| **way != 0.0) {
@@ -49,9 +53,11 @@ impl Eye {
                         self.draw(posed, shell, &shown, &look, *way);
                     }
                 }
-                for (nearest, face) in self.nearest.held.iter().zip(&self.face) {
-                    sum[0] += i64::from((*nearest != NONE) as u32 & face);
-                    sum[1] += i64::from(*nearest != NONE);
+                for (_, face) in self.nearest.held.iter().zip(&self.face).filter(|(nearest, _)| **nearest != NONE) {
+                    let (block, behind) = (*face as usize / (2 * SIDE), face & 1);
+                    let patch = shell.owner[block] as usize;
+                    self.blocks[n][patch] |= 1 << (block - shell.patches[patch].faces.start);
+                    sum = [sum[0] + i64::from(behind), sum[1] + 1];
                 }
             }
         }
