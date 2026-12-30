@@ -10,6 +10,14 @@ pub extern "C" fn distances(shape: &[f64; 30], points: Given<[f64; 3]>, mut out:
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn ways_out(shape: &[f64; 30], points: Given<[f64; 3]>, mut out: Filled<[f64; 3]>) {
+    let shape = Shape::of(shape);
+    for (out, p) in out.iter_mut().zip(points.iter()) {
+        *out = shape.away(p);
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn within(mut points: Filled<[f64; 2]>, p: &[f64; 2], mut out: Filled<f64>) -> f64 {
     let mut corners = Vec::new();
     hull(&mut points, &mut corners);
