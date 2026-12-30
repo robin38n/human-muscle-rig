@@ -24,8 +24,8 @@ def _alike(expected, got):
 
 @pytest.mark.parametrize("source", EXPORTING, ids=lambda source: source.stem)
 def test_rust_compiles_without_a_warning(source, tmp_path):
-    compiler = Path(native.RUSTC).with_name("clippy-driver")
-    compiler = compiler if compiler.exists() else native.RUSTC
+    compiler = Path(rust.RUSTC).with_name("clippy-driver")
+    compiler = compiler if compiler.exists() else rust.RUSTC
     asked = "--emit=metadata", "-Dwarnings", "-Aclippy::style", "-Aclippy::complexity", "-o", tmp_path / "made"
     done = subprocess.run([compiler, *native.COMPILE, *asked, source], capture_output=True, text=True)
     assert not done.returncode, done.stderr
