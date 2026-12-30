@@ -1,8 +1,8 @@
 import functools
 
 import numpy as np
+import scipy
 from scipy import ndimage, sparse
-from scipy.interpolate import CubicSpline
 from scipy.sparse.linalg import spsolve
 
 from . import bp3d, eyes, lids, meshops, tables, voxel
@@ -61,7 +61,7 @@ def _curve(points, n):
     if len(P) == 2:
         return P[0] + np.linspace(0, 1, n)[:, None] * (P[1] - P[0])
     t = np.r_[0, np.cumsum(np.sqrt(np.linalg.norm(np.diff(P, axis=0), axis=1)))]
-    fine = CubicSpline(t, P, bc_type="natural")(np.linspace(0, t[-1], 400))
+    fine = scipy.interpolate.CubicSpline(t, P, bc_type="natural")(np.linspace(0, t[-1], 400))
     s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(fine, axis=0), axis=1))]
     return np.stack([np.interp(np.linspace(0, s[-1], n), s, fine[:, k]) for k in range(3)], axis=1)
 
@@ -75,10 +75,10 @@ def net(fibres, across, along, ring=False):
         return lines[0] * (1 - t) + lines[1] * t
     t = np.r_[0, np.cumsum(np.sqrt(np.linalg.norm(np.diff(lines, axis=0), axis=2).mean(axis=1)))]
     fine_t = np.linspace(0, t[-1], 400)
-    fine = CubicSpline(t, lines, bc_type="periodic" if ring else "natural")(fine_t)
+    fine = scipy.interpolate.CubicSpline(t, lines, bc_type="periodic" if ring else "natural")(fine_t)
     s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(fine, axis=0), axis=2).mean(axis=1))]
     want = np.interp(np.linspace(0, s[-1], across + 1 if ring else across), s, fine_t)
-    out = CubicSpline(t, lines, bc_type="periodic" if ring else "natural")(want)
+    out = scipy.interpolate.CubicSpline(t, lines, bc_type="periodic" if ring else "natural")(want)
     return out[:-1] if ring else out
 
 

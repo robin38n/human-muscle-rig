@@ -4,7 +4,7 @@ import pickle
 import zipfile
 
 import numpy as np
-from scipy.interpolate import RBFInterpolator
+import scipy
 from scipy.spatial import cKDTree
 
 from . import bp3d, catalog, kept, meshops, parallel, sources, trace
@@ -141,7 +141,7 @@ def carry(shared):
 
 def _plate(source, goal):
     source, goal = np.concatenate(source), np.concatenate(goal)
-    shift = RBFInterpolator(source, goal - source, kernel="linear", degree=1, smoothing=GIVE)
+    shift = scipy.interpolate.RBFInterpolator(source, goal - source, kernel="linear", degree=1, smoothing=GIVE)
     return lambda points: points + shift(points)
 
 

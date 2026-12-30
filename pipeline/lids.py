@@ -1,8 +1,8 @@
 import functools
 
 import numpy as np
+import scipy
 from scipy import ndimage
-from scipy.interpolate import PchipInterpolator, RBFInterpolator, RegularGridInterpolator
 from scipy.spatial import cKDTree
 
 from . import eyes, meshops, tables
@@ -109,14 +109,16 @@ class Lids:
         even = ndimage.gaussian_filter(skin, EVEN / STEP, mode="nearest").ravel()
         within = opening(P)
         off = np.maximum(-within, 0)
-        thick = PchipInterpolator(*np.transpose(THICK))(np.minimum(off, THICK[-1][0]))
+        thick = scipy.interpolate.PchipInterpolator(*np.transpose(THICK))(np.minimum(off, THICK[-1][0]))
         lid = _greater(_over_eye(P, thick, STEEP, 0.0015), _corners(P) + thick / 3, 0.0015)
         upper = lid + (_greater(lid, even, CREASE) - lid) * _smooth((off - UPPER[0]) / (UPPER[1] - UPPER[0]))
         lower = lid + (even - lid) * _smooth((off - LOWER[0]) / (LOWER[1] - LOWER[0]))
         around = lower + (upper - lower) * _smooth(0.5 + (P[:, 1] - _corners(P, 1)) / 0.004)
         around = around + (skin.ravel() - around) * _smooth((beyond(P) - EDGE[0]) / (EDGE[1] - EDGE[0]))
         height = around + (face(P) - around) * _smooth(0.5 + within / 0.0006)
-        self.height = RegularGridInterpolator((self.x, self.y), height.reshape(self.net.shape[:2]), bounds_error=False)
+        self.height = scipy.interpolate.RegularGridInterpolator(
+            (self.x, self.y), height.reshape(self.net.shape[:2]), bounds_error=False
+        )
 
     def _bare(self):
         near = (np.abs(self.seen[:, :2]) < 0.036).all(axis=1) & (np.abs(self.seen[:, 2]) < 0.06)
@@ -133,7 +135,7 @@ class Lids:
         known = np.isfinite(height) & (off > RIM)
         ring = np.argwhere(known & (off < RIM + 0.006))[::7]
         spots, there = self.net[tuple(ring.T)], height[tuple(ring.T)]
-        fill = RBFInterpolator(spots, there, kernel="thin_plate_spline", smoothing=1e-9)
+        fill = scipy.interpolate.RBFInterpolator(spots, there, kernel="thin_plate_spline", smoothing=1e-9)
         height[~known] = fill(self.net[~known])
         return height
 

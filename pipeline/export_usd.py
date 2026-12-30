@@ -15,14 +15,6 @@ TIMELINE = "/Figure/Rig/Skel/Clips"
 GAP = 1
 
 
-def joint_paths(skeleton):
-    paths = []
-    for j, name in enumerate(skeleton.names):
-        parent = skeleton.parents[j]
-        paths.append(name if parent < 0 else f"{paths[parent]}/{name}")
-    return paths
-
-
 def timeline(clips, rest_frame=True):
     if not rest_frame:
         if len(clips) != 1:
@@ -99,7 +91,7 @@ def write(path, m, clips, info, rest_frame=True, animated=True):
         stage.SetDefaultPrim(figure.GetPrim())
         Usd.ModelAPI(figure.GetPrim()).SetKind("component")
         UsdSkel.Root.Define(stage, "/Figure/Rig")
-        joints = joint_paths(sk)
+        joints = sk.paths()
         skel = UsdSkel.Skeleton.Define(stage, "/Figure/Rig/Skel")
         skel.CreateJointsAttr(joints)
         skel.CreateBindTransformsAttr(Vt.Matrix4dArray([_translate(p) for p in sk.positions]))

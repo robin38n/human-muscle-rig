@@ -42,6 +42,12 @@ class Skeleton:
     def limb(self, joint):
         return sorted({*self.eases.get(joint, ()), *self.below(joint)})
 
+    def paths(self):
+        out = []
+        for name, parent in zip(self.names, self.parents):
+            out.append(name if parent < 0 else f"{out[parent]}/{name}")
+        return out
+
     def child(self, joint):
         between = {helper for helpers in self.eases.values() for helper in helpers}
         return next(j for j, parent in enumerate(self.parents) if parent == joint and j not in between)

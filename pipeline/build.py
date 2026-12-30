@@ -18,7 +18,6 @@ from . import (
     effort,
     examples,
     export_glb,
-    export_usd,
     fixtures,
     kept,
     lite,
@@ -237,7 +236,7 @@ def _clip_carrier(m):
 
 
 def write_clip_files(m, clips, meta, out=DIST):
-    from . import bake
+    from . import bake, export_usd
 
     carrier = _clip_carrier(m)
     out.mkdir(parents=True, exist_ok=True)
@@ -345,7 +344,7 @@ def release_notice(text):
 
 
 def run(release=None, log=print):
-    from . import bake
+    from . import bake, export_usd
 
     release = release or timing.timed("build: models", models, log)
     m, light, clips = release.rigged, release.lite, release.clips

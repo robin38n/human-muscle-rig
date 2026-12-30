@@ -130,10 +130,11 @@ def test_what_draws_loads_no_openusd():
     subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
 
 
-def test_the_checks_load_no_blender():
-    checks = "pipeline.verify, pipeline.geometry, pipeline.closed, pipeline.meshops"
-    code = f"import sys, {checks}; sys.exit('bpy' in sys.modules)"
-    subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
+def test_a_process_loads_no_heavy_library_before_it_needs_it():
+    begun = "pipeline.verify, pipeline.build, pipeline.render, pipeline.geometry, pipeline.closed, pipeline.carry"
+    code = f"import sys, {begun}; print(*{{'bpy', 'pxr', 'scipy.interpolate'}} & {{*sys.modules}})"
+    done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True)
+    assert done.stdout == "\n"
 
 
 def test_a_process_that_has_loaded_openusd_has_blender_draw(tmp_path):
