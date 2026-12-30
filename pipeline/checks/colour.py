@@ -4,7 +4,7 @@ import json
 import numpy as np
 from PIL import Image
 
-from .. import catalog, contact, fixtures, metadata, placing, pose, rays, stretch
+from .. import catalog, contact, fixtures, metadata, native, placing, pose, rays, stretch
 from ..paths import BUILD
 from .files import _metadata
 from .lengths import stretch_ratios
@@ -83,7 +83,7 @@ def role_view(m, q, root, role_of_cell, shot, size, setup=(), joined=None):
         prop_V, prop_F = prop.mesh()
         P, F = np.concatenate([P, prop_V]), np.concatenate([F, prop_F + len(P)])
         cell = np.concatenate([cell, np.full(len(prop_F), -1)])
-    face, behind = rays.first_hits(P, F, rays.looking(shot["view"]), shot["frame"]["height"] / size[1])
+    ((face, behind),) = native.looks(P, F, [rays.looking(shot["view"])], shot["frame"]["height"] / size[1])
     seen, count = np.unique(cell[face[~behind]], return_counts=True)
     out = {}
     for c, n in zip(seen.tolist(), count.tolist()):

@@ -1,6 +1,6 @@
 import numpy as np
 
-from .. import meshops, pose, rays
+from .. import meshops, native, pose, rays
 
 ARMS = {
     " ".join(f"{rotation} {angle}" for rotation, angle in arm.items()): {"upper_arm": arm}
@@ -50,7 +50,7 @@ def measure(m, arm):
     trunk = (y > waist[1]) & (y < joint[1])
 
     def met(views, there, bare):
-        seen = (rays.first_hits(P, F, rays.looking(view), STEP) for view in views)
+        seen = native.looks(P, F, [rays.looking(view) for view in views], STEP)
         return float(sum((there[face] & (bare[face] | inside)).sum() for face, inside in seen) * STEP**2 / len(views))
 
     corner = (matrices[sk.index("blade_angle_r")] @ np.append(sk.positions[sk.index("blade_angle_r")], 1))[:2]

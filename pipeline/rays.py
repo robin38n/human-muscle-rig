@@ -163,9 +163,12 @@ def first_hits(V, F, direction, step):
 def picture(V, F, direction, step):
     i, j, depth, _, face = _laid(across(direction, step) @ _corners(V, F), None, 0)
     i, j = ((k - k.min(initial=0)).astype(np.int64) for k in (i, j))
-    out = np.full((i.max(initial=0) + 1, j.max(initial=0) + 1), -1)
-    nearest_last = np.argsort(-depth, kind="stable")
-    out[i[nearest_last], j[nearest_last]] = face[nearest_last]
+    size, bits = (i.max(initial=0) + 1, j.max(initial=0) + 1), len(face).bit_length()
+    none = np.iinfo(np.int64).max
+    least, last = np.full(size, none), np.arange(len(face))[::-1]
+    np.minimum.at(least, (i, j), ((depth - depth.min(initial=0)) << bits) + last)
+    out, hit = np.full(size, -1), least != none
+    out[hit] = face[::-1][least[hit] & ((1 << bits) - 1)]
     return out
 
 

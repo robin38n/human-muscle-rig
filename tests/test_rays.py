@@ -210,3 +210,17 @@ def test_the_metadata_lists_the_patches_of_both_variants_once_in_the_order_of_th
     lacking = [{**p, "faces": 0 if p["cell"] in (336, 348) else 9} for p in lite]
     listed = {p["cell"]: p["variants"] for p in build.listed_patches({"full": full, "lite": lacking})}
     assert listed[336] == ["full"] and listed[337] == both and 348 not in listed
+
+
+def test_a_picture_shows_the_nearest_face_on_every_line_and_the_last_of_those_equally_near():
+    rng = np.random.default_rng(5)
+    V, F = rng.random((300, 3)) * [1, 1, 0.2], rng.integers(0, 300, (400, 3))
+    V[:150, 2] = 0.1
+    for d in (rays.DIRECTIONS[4], rays.DIRECTIONS[7]):
+        i, j, depth, _, face = rays._laid(rays.across(d, 0.02) @ rays._corners(V, F), None, 0)
+        i, j = ((k - k.min(initial=0)).astype(int) for k in (i, j))
+        expected = np.full((i.max() + 1, j.max() + 1), -1)
+        nearest_last = np.argsort(-depth, kind="stable")
+        expected[i[nearest_last], j[nearest_last]] = face[nearest_last]
+        assert len(np.unique(expected)) > 100 and np.array_equal(rays.picture(V, F, d, 0.02), expected)
+    assert (rays.picture(V, F[:0], rays.DIRECTIONS[0], 0.02) == -1).all()
