@@ -114,7 +114,7 @@ pub fn cholesky(a: &mut [f64], many: usize) -> bool {
             return false;
         }
         own.iter_mut().for_each(|own| *own /= root);
-        for (column, j) in rest.chunks_exact_mut(many).zip(1..) {
+        for (column, j) in rest.chunks_exact_mut(many).zip(1..).filter(|(_, j)| own[*j] != 0.0) {
             add(&mut column[k + j..], -own[j], &own[j..]);
         }
     }

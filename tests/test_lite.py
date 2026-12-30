@@ -7,7 +7,7 @@ from scipy import ndimage
 from scipy.signal import find_peaks
 from scipy.spatial import cKDTree
 
-from pipeline import catalog, closed, lattice, lite, meshops, native, verify, voxel
+from pipeline import catalog, closed, lattice, lite, meshops, verify, voxel
 from pipeline.paths import BUILD
 
 BUDGET = 45_000
@@ -115,13 +115,27 @@ def test_only_what_lies_near_the_middle_of_two_limbs_parts():
     assert np.array_equal(near, where & (np.abs(even) < asked)) and 1000 < near.sum() < where.sum() / 2
 
 
-@pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
-def test_the_skin_is_seen_the_same_in_rust_and_in_numpy(monkeypatch):
+def _sight_step_by_step(at, way, reach, shape, tissue, inside, seen):
+    todo, point = np.arange(len(at)), at.copy()
+    for _ in range(reach):
+        point += way
+        i = np.round(point).astype(int)
+        i[:, 0] = np.where(i[:, 0] >= shape[0], 2 * shape[0] - 1 - i[:, 0], i[:, 0])
+        left = (i < 0).any(axis=1) | (i >= shape).any(axis=1)
+        i = np.clip(i, 0, np.array(shape) - 1)
+        reached = left | ~inside[tuple(i.T)]
+        seen[todo[reached]] += 1
+        keep = ~reached & ~tissue[tuple(i.T)]
+        todo, point = todo[keep], point[keep]
+    seen[todo] += 1
+
+
+def test_the_skin_is_seen_as_stepped_to_by_hand(monkeypatch):
     rng = np.random.default_rng(5)
     tissue, inside = rng.random((14, 20, 16)) < 0.03, np.zeros((14, 20, 16), bool)
     inside[3:, 2:-2, 3:-3] = True
     fast = lite._skin_in_sight(tissue, inside, inside & ~tissue, reach=12)
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
+    monkeypatch.setattr(lite, "native", SimpleNamespace(compiled=lambda *_: _sight_step_by_step))
     assert np.array_equal(fast, lite._skin_in_sight(tissue, inside, inside & ~tissue, reach=12))
     assert len(np.unique(fast)) > 20
 

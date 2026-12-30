@@ -367,11 +367,7 @@ class Tissue:
         lonely = diagonal == 0
         self.diagonal = np.where(lonely, 1.0, diagonal)
         self.lonely = lonely
-        across, along = (
-            conjugate.System(links + sparse.csr_matrix((diagonal, (own, own))), 1.0 / diagonal)
-            for diagonal in (self.diagonal + 2 * self.wall, self.diagonal)
-        )
-        self.systems = across, along, along
+        self.system = conjugate.System.of(links + sparse.csr_matrix((self.diagonal, (own, own))), 2 * self.wall)
         log(f"tissue: {n / 1e3:.0f}k cells, {int(self.bone.sum()) / 1e3:.0f}k of bone, {int(lonely.sum())} cut off")
 
     def asked(self, thin):
@@ -384,18 +380,10 @@ class Tissue:
         return out - ((1 - bound) * less)[:, None, None] * np.einsum("ni,nj->nij", through, self.way)
 
     def _pulls(self, stretch):
-        fixed, right, in_rust = self.fixed.reshape(-1, 3), np.zeros((self.n, 3)), native.compiled("carried", "pulls")
+        fixed, right = self.fixed.reshape(-1, 3), np.zeros((self.n, 3))
+        pulls = native.compiled("carried", "pulls")
         for axis, (i, j, w) in enumerate(self.pairs):
-            if in_rust:
-                in_rust(i, j, w, self.index, axis, self.spacing / 2, stretch, fixed, right)
-                continue
-            step = (stretch[i, :, axis] + stretch[j, :, axis]) * (self.spacing / 2 * w)[:, None]
-            a, b = self.index[i], self.index[j]
-            for p, q, other, sign in ((a, b, j, -1.0), (b, a, i, 1.0)):
-                mine = p >= 0
-                np.add.at(right, p[mine], sign * step[mine])
-                held = mine & (q < 0)
-                np.add.at(right, p[held], w[held, None] * fixed[other[held]])
+            pulls(i, j, w, self.index, axis, self.spacing / 2, stretch, fixed, right)
         return right
 
     def solve(self, thin, start=None):
@@ -406,17 +394,7 @@ class Tissue:
         right[:, 0] -= self.wall * ask[:, 0, 0] * self.spacing
         start = self.start if start is None else start
         right[self.lonely] = self.start[self.lonely]
-        out = np.empty_like(right)
-
-        def solve_axis(k):
-            sol, failed = self.systems[k].solve(right[:, k], start[:, k], rtol=1e-6, maxiter=4000)
-            if failed:
-                raise RuntimeError("the tissue's map did not settle")
-            return sol
-
-        for k, sol in enumerate(parallel.tmap(solve_axis, (0, 1, 2), max_workers=3)):
-            out[:, k] = sol
-        return out, ask
+        return self.system.solve(right, [(0, 1), (1, 0), (2, 0)], start, rtol=3e-7).T, ask
 
     def carried(self, moved, ask, cells=None):
         where, stretch = self.fixed.copy(), self.fixed_slope.copy()
@@ -470,7 +448,7 @@ def _fit(tissue, meshes, number, limb, wanted, log):
             thin[at] = np.clip(thin[at] * ratio ** (-AGAIN / ways[sid]), *THIN)
     else:
         log(f"tissue: stopped after {ROUNDS} rounds, {worst} {got[worst] / wanted[worst] - 1:+.1%} off its volume")
-    del tissue.systems, tissue.pairs
+    del tissue.system, tissue.pairs
     return tissue.carried(moved, ask), got
 
 
@@ -543,30 +521,13 @@ class Back:
         low, share = (np.concatenate(axes) for axes in self._between(grid))
         return grid.shape, low, share, self.way, self.way.shape[:3], NOWHERE / 2, field, field.shape
 
-    def __call__(self, grid):
-        low, share = self._between(grid)
-        out = np.moveaxis(self.way[tuple(slice(cell[0], cell[-1] + 2) for cell in low)], -1, 0).astype(float)
-        for a in range(3):
-            own = low[a] - low[a][0]
-            below = out.take(own, a + 1)
-            out = below + share[a].reshape(-1, *(1,) * (2 - a)) * (out.take(own + 1, a + 1) - below)
-        return out.astype(np.float32)
-
     def within(self, grid, share, origin, out):
-        if in_rust := native.compiled("carried", "within"):
-            return in_rust(*self._asked(grid, share), origin, self.spacing, out)
-        there = [(p - o) / self.spacing - 0.5 for p, o in zip(self(grid), origin)]
-        out |= ndimage.map_coordinates(share, there, order=1, mode="constant") > 0.5
+        native.compiled("carried", "within")(*self._asked(grid, share), origin, self.spacing, out)
 
     def taken(self, grid, distance, lo, reach):
-        if in_rust := native.compiled("carried", "taken"):
-            found, depth = np.empty(np.prod(grid.shape), np.int64), np.empty(np.prod(grid.shape), np.float32)
-            count = in_rust(*self._asked(grid, distance), lo, H, reach, found, depth)
-            return found[:count].copy(), depth[:count].copy()
-        at = [p / H - o - 0.5 for p, o in zip(self(grid), lo)]
-        d = ndimage.map_coordinates(distance, at, order=1, mode="nearest").ravel()
-        found = np.flatnonzero(d <= 0)
-        return found, d[found]
+        found, depth = np.empty(np.prod(grid.shape), np.int64), np.empty(np.prod(grid.shape), np.float32)
+        count = native.compiled("carried", "taken")(*self._asked(grid, distance), lo, H, reach, found, depth)
+        return found[:count].copy(), depth[:count].copy()
 
 
 def _slabs(grid, thick):
@@ -621,7 +582,7 @@ def _lattice(structures, his, carried, tissue, limb, size, log):
     back = [_back(carried, tissue, held, k, size, shape, new.origin)
             for k, held in enumerate(_held_by_limb(his, limb, tissue.limbs))]  # fmt: skip
 
-    filled = skin.block_mean(his.inside)
+    filled = lattice.filled(his.inside, skin.FACTOR) / np.float32(skin.FACTOR**3)
     within = np.zeros(new.shape, bool)
     shares = [np.pad(np.where(own, filled, 0.0), ((0, 1), (0, 0), (0, 0)), mode="edge") for own in tissue.usable()]
 

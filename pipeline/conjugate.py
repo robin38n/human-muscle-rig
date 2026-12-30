@@ -1,41 +1,42 @@
+import ctypes
 import weakref
 
 import numpy as np
-from scipy import sparse
-from scipy.sparse.linalg import cg
 
-from . import native
+from . import native, parallel
+
+LANES = 4
+FIXED, OUTSIDE = -1, -2
 
 
 class System:
-    def __init__(self, matrix, scale):
-        self.matrix, self.scale, self.held = matrix, scale, None
-        if kept := native.compiled("conjugate", "matrix"):
-            self.held = kept(matrix.indptr, matrix.indices, matrix.data)
-            weakref.finalize(self, native.compiled("conjugate", "dismissed"), self.held)
+    def __init__(self, held, size):
+        self.held, self.size = held, size
+        weakref.finalize(self, native.compiled("conjugate", "dismissed"), held)
 
-    def __reduce__(self):
-        return System, (self.matrix, self.scale)
+    @classmethod
+    def of(cls, matrix, wall):
+        held = native.compiled("conjugate", "matrix")(matrix.indptr, matrix.indices, matrix.data, wall)
+        if held is None:
+            raise ValueError("a row of the matrix has more entries than a cell of a lattice and its six sides")
+        return cls(held, len(wall))
 
-    def solve(self, b, x0=None, *, rtol, maxiter):
-        if self.held is None:
-            return cg(self.matrix, b, x0, rtol=rtol, maxiter=maxiter, M=sparse.diags(self.scale))
-        product, stepped, turned = (native.compiled("conjugate", name) for name in ("product", "stepped", "turned"))
-        n, b = len(b), np.ascontiguousarray(b, np.float64)
-        x, pushed = np.zeros(n) if x0 is None else np.array(x0, np.float64), np.empty(n)
-        left, enough = b.copy(), rtol * np.sqrt(b.dot(b))
-        if x.any():
-            product(self.held, x, pushed)
-            left -= pushed
-        scaled = self.scale * left
-        way, before = scaled.copy(), None
-        for _ in range(maxiter if enough else 0):
-            if np.sqrt(left.dot(left)) < enough:
-                return x, 0
-            now = left.dot(scaled)
-            if before is not None:
-                turned(now / before, scaled, way)
-            product(self.held, way, pushed)
-            stepped(now / way.dot(pushed), way, pushed, self.scale, x, left, scaled)
-            before = now
-        return (x, maxiter) if enough else (b, 0)
+    @classmethod
+    def of_cells(cls, number, limb, joined, fixed, wall):
+        right = np.zeros((len(wall), fixed.shape[-1]))
+        held = native.compiled("conjugate", "lattice")(number.shape, number, limb, joined, fixed, wall, right)
+        return cls(held, len(wall)), right
+
+    def solve(self, right, tasks, start=None, *, rtol, most=5000):
+        right, tasks = np.ascontiguousarray(right, np.float64), np.array(tasks, np.int64).reshape(-1, 2)
+        x = np.zeros((len(tasks), self.size)) if start is None else np.array(start.T, np.float64, order="C")
+        steps, turn, solved = np.empty(len(tasks), np.int64), ctypes.c_int64(), native.compiled("conjugate", "solved")
+        crew = min(parallel.cores(), -(-len(tasks) // LANES))
+
+        def work(_):
+            solved(self.held, right, tasks, rtol, most, ctypes.byref(turn), x, steps)
+
+        parallel.tmap(work, range(crew))
+        if (steps < 0).any():
+            raise RuntimeError(f"no solution in {most} steps for {tasks[steps < 0].tolist()}")
+        return x

@@ -43,21 +43,13 @@ class Carried:
         landed = cells + shift.reshape(-1, 3)
         distance, nearest = _nearest(landed, points, 4 * self.spacing)
         found = cells[nearest] + (points - landed[nearest]) / size
-        in_rust, whole = native.compiled("carried", "followed"), np.ascontiguousarray(self.shifts[limb], np.float32)
+        follow, whole = native.compiled("carried", "followed"), np.ascontiguousarray(self.shifts[limb], np.float32)
 
         def followed(active):
-            if in_rust:
-                there = found[active]
-                grid = whole.shape[:3], self.origin, self.spacing
-                in_rust(points[active], rounds, STEP, SETTLED, whole, *grid, there)
-                found[active] = there
-                return
-            for _ in range(rounds):
-                if not len(active):
-                    break
-                delta = self(found[active], limb) - points[active]
-                found[active] -= STEP * delta
-                active = active[np.abs(delta).max(axis=1) > SETTLED]
+            there = found[active]
+            grid = whole.shape[:3], self.origin, self.spacing
+            follow(points[active], rounds, STEP, SETTLED, whole, *grid, there)
+            found[active] = there
 
         near = np.flatnonzero(distance < 2 * self.spacing)
         parallel.tmap(followed, [near[part] for part in parallel.runs(len(near), 50_000)])

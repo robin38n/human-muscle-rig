@@ -1,11 +1,12 @@
 import copy
 import dataclasses
 import pickle
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from pipeline import catalog, meshops, model, native, patches, voxel
+from pipeline import catalog, meshops, model, patches, voxel
 from pipeline.checks import regions
 from pipeline.paths import BUILD
 from tests.shapes import chain_skeleton
@@ -209,15 +210,19 @@ def test_the_full_model_counts_only_faces_on_the_outside_of_the_solid(exact):
         assert np.allclose(V[..., 2], 0.02)
 
 
-@pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
-def test_what_lies_beside_the_free_space_is_found_in_rust_as_by_numpy(monkeypatch):
+def test_what_lies_beside_the_free_space_is_what_each_way_tried_in_turn_finds(monkeypatch):
     rng = np.random.default_rng(0)
     free = rng.random((14, 20, 9)) < 0.01
     lattice = patches.Lattice(voxel.Grid((-12, -8, -4), free.shape, 0.002), free, free, [])
     points = rng.uniform((-0.03, -0.02, -0.012), (0.03, 0.03, 0.014), (12_000, 3))
     points[:40] = np.round(points[:40] / 0.002) * 0.002
     fast, none = patches._near(lattice, free, points), patches._near(lattice, free, points[:0])
-    monkeypatch.setattr(native, "compiled", lambda *_: None)
+
+    def beside(points, ways, volume, _shape, _lo, _h, near):
+        for way in ways:
+            near |= lattice.at(points + way, volume).astype(bool)
+
+    monkeypatch.setattr(patches, "native", SimpleNamespace(compiled=lambda *_: beside))
     assert np.array_equal(fast, patches._near(lattice, free, points)) and 0.05 < fast.mean() < 0.95
     assert len(none) == len(patches._near(lattice, free, points[:0])) == 0
 

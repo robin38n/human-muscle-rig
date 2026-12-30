@@ -40,7 +40,7 @@ def handed(array, row=()):
 def _array(kind, row):
     def from_param(array):
         if array.dtype != kind:
-            raise TypeError(f"{array.dtype} is not {kind}")
+            raise TypeError(f"{array.dtype} is not {np.dtype(kind)}")
         return handed(array, row)
 
     return SimpleNamespace(from_param=from_param)
