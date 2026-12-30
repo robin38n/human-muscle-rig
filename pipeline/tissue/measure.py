@@ -80,8 +80,16 @@ def crossings(on, P):
     P = np.ascontiguousarray(P, np.float64)
     pairs = touch._overlapping(*touch._boxes(P, P, on.edges), *touch._boxes(P, P, on.faces), False, on)
     pairs = on.retained(pairs, 1, 2)
-    p, q = (P[on.edges[pairs[:, 0], k]] for k in range(2))
-    a, b, c = (P[on.faces[pairs[:, 1], k]] for k in range(3))
+    return _cuts(P, on.edges, on.faces, pairs)
+
+
+def _cuts(P, edges, faces, pairs):
+    if (kernel := touch._kernel("crossings")) is not None and native.projector() is not None:
+        out = np.empty_like(pairs)
+        count = kernel(P, edges, faces, pairs, PLANE, out)
+        return out[:count].copy()
+    p, q = (P[edges[pairs[:, 0], k]] for k in range(2))
+    a, b, c = (P[faces[pairs[:, 1], k]] for k in range(3))
     way, u, v = q - p, b - a, c - a
     across, off = np.cross(way, v), p - a
     beside = np.cross(off, u)

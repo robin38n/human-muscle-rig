@@ -69,3 +69,24 @@ def test_a_bone_stays_and_what_is_joined_is_left_as_it_is():
     V, on = _on(*BLOCKS, tied=lambda V, body: np.where(body == 0, 1, 0)[:, None])
     made = apart.separate(V, on)
     assert made.before == 0 and np.array_equal(made.V, V)
+
+
+def test_grazing_a_triangle_and_cutting_its_edge_agree_with_the_plane_test(monkeypatch):
+    x = np.random.default_rng(59).uniform(-1, 1, (1000, 5, 3))
+    x[:8, 2:] = np.eye(3) * [1, 1, 0]
+    x[:8, 0] = [0.25, 0.25, -1]
+    x[:8, 1] = [0.25, 0.25, 1]
+    x[1, :, 2] = 0
+    x[2, :2, 0] = 0
+    x[3, :2, :2] = 0
+    x[4, :2, :2] = 0.5
+    x[5, 1, 2] = 0
+    x[6:8, 1, 0] -= 0.5
+    x[6:8, :2, 2] *= measure.PLANE * np.array([[0.125], [0.375]])
+    edges, faces = (np.ascontiguousarray(part) for part in np.split(np.arange(x.size // 3).reshape(-1, 5), [2], axis=1))
+    pairs = np.repeat(np.arange(len(x))[:, None], 2, axis=1)
+    P = x.reshape(-1, 3)
+    found = measure._cuts(P, edges, faces, pairs)
+    assert found[found[:, 0] < 8, 0].tolist() == [0, 2, 3, 4, 5, 7]
+    monkeypatch.setattr(touch, "_kernel", lambda name: None)
+    np.testing.assert_array_equal(found, measure._cuts(P, edges, faces, pairs))

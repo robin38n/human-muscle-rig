@@ -766,3 +766,40 @@ pub extern "C" fn contacts(
     }
     total as i64
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn crossings(
+    x: Given<[f64; 3]>,
+    edges: Given<[usize; 2]>,
+    faces: Given<[usize; 3]>,
+    pairs: Given<[usize; 2]>,
+    plane: f64,
+    mut out: Filled<[usize; 2]>,
+) -> usize {
+    let mut count = 0;
+    for &[i, j] in pairs.iter() {
+        let [p, q] = edges[i].map(|k| x[k]);
+        let [a, b, c] = faces[j].map(|k| x[k]);
+        let way = difference(q, p);
+        let u = difference(b, a);
+        let v = difference(c, a);
+        let across = cross(way, v);
+        let size = paired(u, across);
+        let off = difference(p, a);
+        let s = paired(off, across) / size;
+        if !(0.0..=1.0).contains(&s) {
+            continue;
+        }
+        let beside = cross(off, u);
+        let t = paired(way, beside) / size;
+        if !(t >= 0.0 && s + t <= 1.0) {
+            continue;
+        }
+        let r = paired(v, beside) / size;
+        if (0.0..=1.0).contains(&r) && size.abs() > plane * (paired(way, way) * paired(u, u) * paired(v, v)).sqrt() {
+            out[count] = [i, j];
+            count += 1;
+        }
+    }
+    count
+}
