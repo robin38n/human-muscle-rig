@@ -98,7 +98,7 @@ def _reversed(ring):
 
 
 def _edge_of_trapezius(picture, mask, root):
-    ring = _outline(ndimage.binary_fill_holes(closed.largest(mask)))
+    ring = _outline(ndimage.binary_fill_holes(closed.largest(mask[None])[0]))
     if not len(ring):
         return ring
     ring = np.roll(ring, -np.argmin(ring[:, 0]), axis=0)
@@ -119,7 +119,7 @@ def _beside(picture, mask, ring):
 
 
 def _edge_of_latissimus(picture, mask):
-    ring = _outline(closed.largest(mask))
+    ring = _outline(closed.largest(mask[None])[0])
     if not len(ring):
         return ring
     beside, further = _beside(picture, mask, ring)
