@@ -158,3 +158,22 @@ def test_a_fold_left_after_strict_balance_gets_another_bounded_attempt(release):
         2 if release == "pressure" else equilibrium.LAST
     )
     assert rests[-1] == (equilibrium.FORCE, 1.0)
+
+
+def test_a_contact_given_up_in_a_joint_is_restored_before_the_last_rest():
+    flesh, side, hold, to, *_ = CASES["a block on a blade"]
+    block = soft("block", *box(*flesh), side, hold)
+    plate = box([-0.02, -0.01, -0.02], [0.02, 0.04, 0.003], (1, 1, 1))
+    bones = [equilibrium.Bone("anchor", *box(*to)), equilibrium.Bone("plate", *plate)]
+    s, T = equilibrium.System([block], bones, MU, 0.0003), np.tile(np.eye(4), (2, 1, 1))
+    x, P = s.placed(T)
+    point = int(P[: s.soft_points, 2].argmin())
+    s.yields[point] = True
+    given = equilibrium.Given(0.5, ("block", "plate"), [point, *s.on.faces[-1]], 1e-6, MU, joint=True)
+    assert len(measure.crossings(s.on, P))
+    s.begin([given])
+    assert not len(measure.crossings(s.on, P))
+    x, report = s._cleared(x, T, 1.0, np.zeros(len(s.on.faces), bool), None)
+    assert report.settled and s.given == [given]
+    s.begin()
+    assert not len(measure.crossings(s.on, s.points(x, T)))

@@ -137,7 +137,9 @@ def test_a_failure_on_one_way_is_not_taken_for_that_on_another(tmp_path, monkeyp
     goal, slack = at(-8, 0, load=0.5), ((0.0, 0.0), 0.0)
     own = _work(tmp_path, monkeypatch, [goal], REST, slack)
     first = own.next()[1]
-    failed = types.SimpleNamespace(key="", source=first, reached=False, report=types.SimpleNamespace(why="barred"))
+    failed = types.SimpleNamespace(
+        key="", source=first, reached=False, report=types.SimpleNamespace(why="barred"), given=[]
+    )
     monkeypatch.setattr(solve.pickle, "loads", lambda _: failed)
     (tmp_path / f"{solve.named(goal)}.pkl").write_bytes(b"")
     second = own.next()
@@ -152,6 +154,37 @@ class _Pressed:
 
     def none(self):
         return np.ones((1, 6))
+
+
+def test_an_old_solution_with_a_released_contact_and_its_children_need_a_new_rest(tmp_path, monkeypatch):
+    near, far = at(30, 0), at(60, 0)
+    table = {"turns": _Pressed.turns, "fit": [near[0], far[0]]}
+    monkeypatch.setattr(anatomy, "table", lambda: {"regions": {"arm": table}})
+    monkeypatch.setattr(solve, "build", lambda *_, **__: _Pressed())
+    monkeypatch.setattr(solve, "_stamp", lambda _: "geometry")
+    monkeypatch.setattr(solve, "_key", lambda stamp, own, target, source: source.key + solve.named(target))
+
+    def work():
+        return solve._Work("arm", ("fit",), "reference", None, tmp_path, lambda *_: None)
+
+    old = work()
+    reached = solve.equilibrium.Report(1, True)
+    given = solve.equilibrium.Given(0.5, ("a", "b"), [0, 1, 2, 3], 1e-6, 1, joint=True)
+    for target, source in ((near, REST), (far, near)):
+        key = solve._key(old.stamp, old.own, target, old.done[source])
+        found = solve.Place(*target, None, None, reached, [given] if target == near else [], source, key)
+        old.came(target, source, found, "")
+
+    found = solve.kept_places("arm", tmp_path)[1]
+    assert near not in found and far not in found
+    now = work()
+    assert now.next()[:2] == (near, REST)
+    fixed = old.done[near]
+    fixed.key = solve._result_key(fixed.key, fixed.given)
+    now.came(near, REST, fixed, "")
+    found = solve.kept_places("arm", tmp_path)[1]
+    assert near in found and far not in found
+    assert work().next()[:2] == (far, near)
 
 
 def test_a_pose_without_room_is_told_at_once_and_no_way_leads_to_it_or_on_from_it(tmp_path, monkeypatch):

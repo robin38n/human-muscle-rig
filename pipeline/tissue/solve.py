@@ -133,6 +133,10 @@ def _key(stamp, own, place, source):
     return kept.key(stamp, source.key, place, [way(q) for q in (0.0, 0.5, 1.0)], *told)
 
 
+def _result_key(key, given):
+    return kept.key(key, "restore contacts before settling") if key and given else key
+
+
 def at_rest(own, load="reference", key=""):
     angles, report = tuple(0.0 for _ in own.turns), equilibrium.Report(1.0, True)
     return Place(angles, load, own.system.X, own.none(), report, key=key)
@@ -177,7 +181,9 @@ def reach(own, place, source, key="", before=None, **steps):
     def made(x, load, report, warm=False):
         report = dataclasses.replace(report, seconds=time.perf_counter() - begin)
         r = load.r if load else (1 - report.at) * source.r + report.at * own.none()
-        return Place(*place, x, r, report, list(system.given), source.id, key, frame, warm=warm)
+        return Place(
+            *place, x, r, report, list(system.given), source.id, _result_key(key, system.given), frame, warm=warm
+        )
 
     def log(report):
         count[0], count[1] = count[0] + 1, count[1] + report.steps
@@ -301,7 +307,7 @@ class _Work:
                 file = self.folder / f"{named(place)}.pkl"
                 key = _key(self.stamp, self.own, place, self.done[source])
                 held = pickle.loads(file.read_bytes()) if file.exists() else None
-                if held and held.key == key and held.source == source:
+                if held and held.source == source and held.key == _result_key(key, held.given):
                     self.noted(place, held)
                     self.log(f"  {self.name} {named(place)}: kept, {'at rest' if held.reached else held.report.why}")
                     break
@@ -366,8 +372,12 @@ def kept_places(name, folder=None):
     found = {place.id: place for load in ("reference", "passive", 0.0) for place in (at_rest(own, load, stamp),)}
     left = [pickle.loads(p.read_bytes()) for p in sorted(folder.glob("*.pkl")) if p.name != "region.pkl"]
     while True:
-        on = [p.source in found and found[p.source].reached and p.key == _key(stamp, own, p.id, found[p.source])
-              for p in left]  # fmt: skip
+        on = [
+            p.source in found
+            and found[p.source].reached
+            and p.key == _result_key(_key(stamp, own, p.id, found[p.source]), p.given)
+            for p in left
+        ]
         if not any(on):
             return own, found
         found |= {p.id: p for p, good in zip(left, on) if good}

@@ -229,6 +229,7 @@ class System:
     _steady = None
     tight = None, None
     by = ()
+    given = ()
 
     def __init__(self, softs, bones, stress, reach, glue=()):
         self.softs, self.bones, self.stress = softs, bones, stress
@@ -1266,8 +1267,10 @@ class System:
     def _cleared(self, x, T, at, closed, load):
         briefly, nearly, strictly = (BRIEF, *NEARLY, load), (AFTER, *NEARLY, load), (AFTER, FORCE, MOVE, load)
         times, how, rounds, tries, least, idle = 1.0, nearly, 0, 0, None, 0
-        if self.by:
+        if self.by or self.given:
             self._held_again()
+            for one in self.given:
+                self.on.tied[one.points] = self._tied[one.points]
         while tries < LAST:
             P = self.points(x, T)
             changed = self.uncover(closed, P)
