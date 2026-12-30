@@ -663,3 +663,27 @@ def test_pushes_part_what_is_too_near_and_never_pull(monkeypatch):
         assert f.min() >= 0 and left.min() > -1e-4 and np.abs(f * left).max() < 1e-4
         found.append(f)
     assert np.allclose(*found, atol=1e-9)
+
+
+def test_a_sealed_edge_can_have_a_second_closed_pair_of_faces():
+    first = np.array([[0, 2, 1], [1, 2, 3], [0, 1, 3], [2, 0, 3]])
+    F = np.concatenate([first, np.array([0, 1, 4, 5])[first]])
+    assert np.array_equal(equilibrium._closed_surface(F), F)
+    assert equilibrium._closed_surface(F[:-1]) is None
+
+
+def test_a_free_triangle_on_two_sealed_edges_carries_no_pressure():
+    F = np.array([[0, 2, 1], [1, 2, 3], [0, 1, 3], [2, 0, 3]])
+    sealed = np.concatenate([F, np.array([0, 4, 5, 6])[F]])
+    fin = np.array([[1, 0, 4]])
+    with_fin = np.concatenate([sealed, fin])
+    faces = equilibrium._closed_surface(with_fin)
+    assert np.array_equal(faces, sealed)
+    assert equilibrium._closed_surface(fin) is None
+    assert equilibrium._closed_surface(np.concatenate([sealed[:-1], fin])) is None
+    assert equilibrium._closed_surface(np.concatenate([sealed, [[1, 4, 7]]])) is None
+    P = np.random.default_rng(6928).normal(size=(7, 3))
+    volume, gradient = equilibrium._enclosed(P, faces)
+    moved, after = equilibrium._enclosed(P + [1.0, -3.0, 0.6], faces)
+    assert moved == pytest.approx(volume) and np.allclose(gradient, after)
+    assert np.allclose(gradient.sum(0), 0.0)

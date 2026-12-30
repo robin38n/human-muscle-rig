@@ -101,6 +101,24 @@ def _largest_penalties(rise, worth):
     return some[rise[some] > worth]
 
 
+def _closed_surface(F):
+    if not len(F):
+        return None
+    F = np.asarray(F, np.int64)
+    _, edge = meshops.edges_of(F)
+    direction = np.sign(np.roll(F, -1, axis=1) - F)
+    net = np.bincount(edge.ravel(), weights=direction.ravel())
+    if not net.any():
+        return F
+    degree = np.bincount(edge.ravel())[edge]
+    fin = ((degree == 1).sum(1) == 1) & ((degree > 2).sum(1) == 2) & (direction == net[edge]).all(1)
+    if not fin.any() or fin.all():
+        return None
+    if np.bincount(edge[~fin].ravel(), weights=direction[~fin].ravel()).any():
+        return None
+    return F[~fin]
+
+
 def _volume(P, F, middle=None):
     middle = P[F[:, 0]].mean(0) if middle is None else middle
     a, b, c = (P[F[:, k]] - middle for k in range(3))
@@ -307,8 +325,9 @@ class System:
         self.shells = [(start[k], b.shell) for k, b in enumerate(softs) if b.shell is not None]
         self.whole = []
         for k, b in enumerate(softs):
-            if b.shell is None and 2 * len(meshops.adjacent(b.F)[0]) == 3 * len(b.F):
-                self.whole.append((b.F + start[k], _volume(self.rest, b.F + start[k])[0]))
+            if b.shell is None and (boundary := _closed_surface(b.F)) is not None:
+                faces = boundary + start[k]
+                self.whole.append((faces, _volume(self.rest, faces)[0]))
         self.firmness = (self.cells.bulk - self.cells.loose, self.cells.loose[:, None], WHOLE * stress)
         self.straying = self.cells.firm.copy()
         self._hold([np.zeros(len(corners)), np.zeros((len(corners), 6)), np.zeros(len(self.whole))])

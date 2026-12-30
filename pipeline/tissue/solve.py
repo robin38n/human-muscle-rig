@@ -14,7 +14,7 @@ from ..paths import BUILD
 from . import anatomy, areolar, cage, cells, equilibrium, fibres, law, region, rest, wrap
 
 KEPT = BUILD / "tissue"
-VERSION = 11
+VERSION = 12
 LOAD = 30.0
 FIRST, MOST = 0.5, 8.0
 TRIES = 2
