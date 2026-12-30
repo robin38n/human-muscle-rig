@@ -2279,22 +2279,35 @@ static int placed(const factoring *f, int64_t s, int64_t from, int64_t **place, 
     return 1;
 }
 
+static void three(double *restrict a, double *restrict b, double *restrict c, const double *restrict v, int64_t pitch,
+                  int64_t length)
+{
+    for (int64_t q = 0; q < length; q++) {
+        a[q] += v[q];
+        b[q] += v[q + pitch];
+        c[q] += v[q + 2 * pitch];
+    }
+}
+
 static void added(const double *V, int64_t size, const int64_t *place, const int64_t *end, int64_t j0, int64_t j1,
                   double *P, int64_t tall, double *U, int64_t n1, int64_t n2)
 {
-    for (int64_t j = j0; j < j1; j++)
-        for (int b = 0; b < 3; b++) {
-            int64_t column = place[j] + b;
-            double *to = column < n1 ? P + column * tall : U + (column - n1) * n2 - n1;
-            const double *from = V + (3 * j + b) * 3 * size;
-            for (int64_t i = j, over = b; i < size; i = end[i], over = 0) {
-                double *restrict t = to + place[i] + over;
-                const double *restrict v = from + 3 * i + over;
-                int64_t long_ = 3 * (end[i] - i) - over;
-                for (int64_t q = 0; q < long_; q++)
-                    t[q] += v[q];
-            }
+    int64_t pitch = 3 * size;
+    for (int64_t j = j0; j < j1; j++) {
+        int64_t column = place[j], step = column < n1 ? tall : n2;
+        double *base = column < n1 ? P + column * (tall + 1) : U + (column - n1) * (n2 + 1);
+        const double *src = V + 3 * j * (pitch + 1);
+        base[0] += src[0];
+        base[1] += src[1];
+        base[2] += src[2];
+        base[step + 1] += src[pitch + 1];
+        base[step + 2] += src[pitch + 2];
+        base[2 * step + 2] += src[2 * pitch + 2];
+        for (int64_t i = j + 1; i < size; i = end[i]) {
+            double *d = base + (place[i] - column);
+            three(d, d + step, d + 2 * step, src + 3 * (i - j), pitch, 3 * (end[i] - i));
         }
+    }
 }
 
 static void own_blocks(const factoring *f, int64_t s, double *P, int64_t tall, int64_t c0, int64_t c1)
