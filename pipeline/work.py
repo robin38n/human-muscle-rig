@@ -7,6 +7,7 @@ from scipy.ndimage import gaussian_filter1d
 
 from . import anchors, balance, bodies, masses, placing, pose, props, tables
 from .fibres import Fibres, paces
+from .native import compiled
 from .paths import RIG
 from .pulls import MIRROR, SIDES, Pulls, moved, unit
 from .tissue import Tissue, twist
@@ -292,39 +293,13 @@ def skin(model):
 
 
 def share_load(A, b, w, up, sigma, power, x0=None, iters=60):
-    lam = np.zeros(len(b)) if x0 is None else x0.copy()
-    S2 = sigma**2
-    cubic = np.broadcast_to(power, w.shape) == 3
-
-    def x_of(multipliers):
-        g = np.maximum(A.T @ multipliers, 0) / w
-        x = np.where(cubic, (np.sqrt(SMALL**2 + 4 * g) - SMALL) / 2, g)
-        hit = x >= up
-        x = np.minimum(x, up)
-        slope = 1 / (w * np.where(cubic, 2 * x + SMALL, 1))
-        return x, np.where((g <= 0) | hit, 0, slope)
-
-    def dual(multipliers, x):
-        cost = w * x * x * np.where(cubic, x / 3 + SMALL / 2, 1 / 2)
-        return b @ multipliers - (S2 * multipliers * multipliers).sum() / 2 - ((A.T @ multipliers) * x - cost).sum()
-
-    x, d = x_of(lam)
-    f = dual(lam, x)
-    for _ in range(iters):
-        g = b - A @ x - S2 * lam
-        if np.abs(g / sigma).max() < 1e-4:
-            break
-        step = np.linalg.solve((A * d) @ A.T + np.diag(S2 + 1e-9), g)
-        t = 1.0
-        while True:
-            lam2 = lam + t * step
-            x2, d2 = x_of(lam2)
-            f2 = dual(lam2, x2)
-            if f2 >= f + 1e-4 * t * (g @ step) or t < 1e-6:
-                break
-            t *= 0.5
-        lam, x, d, f = lam2, x2, d2, f2
-    return x, S2 * lam, lam
+    lam = np.zeros(len(b)) if x0 is None else x0.astype(float)
+    x, columns = np.empty(len(w)), np.ascontiguousarray(A.T, float)
+    given = (np.ascontiguousarray(a, float) for a in (b, w, up, sigma))
+    cubic = np.ascontiguousarray(np.broadcast_to(power, w.shape) == 3)
+    if not compiled("shares", "shared")(columns, *given, cubic, SMALL, iters, x, lam):
+        raise np.linalg.LinAlgError("the loads do not settle how to share them")
+    return x, sigma**2 * lam, lam
 
 
 class Moment:
