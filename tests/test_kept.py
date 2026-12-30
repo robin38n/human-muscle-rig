@@ -5,6 +5,7 @@ import sys
 import textwrap
 import time
 import zipfile
+import zlib
 from dataclasses import dataclass
 
 import numpy as np
@@ -131,3 +132,30 @@ def test_an_npz_of_the_same_arrays_holds_the_same_bytes_whenever_it_is_written(t
         assert {entry.date_time for entry in archive.infolist()} == {(1980, 1, 1, 0, 0, 0)}
     read = np.load(tmp_path / "one.npz")
     assert set(read.files) == set(arrays) and np.array_equal(read["a|V"], arrays["a|V"]) and read["h"] == 0.002
+
+
+def test_what_is_deflated_by_its_runs_is_read_back_by_zlib():
+    from pipeline import lattice
+
+    rng = np.random.default_rng(1)
+    pieces = [bytes(range(256)), rng.integers(0, 256, 5000).astype(np.uint8).tobytes(), b"", b"a", b"ab"]
+    pieces += [bytes(n) for n in (2, 4, 5, 258, 259, 260, 261, 262, 263, 516, 517, 100_000)]
+    pieces += [np.repeat(rng.integers(0, 200, 400).astype(np.uint16), rng.integers(1, 700, 400)).tobytes()]
+    runs = lattice.Runs()
+    for data in pieces:
+        assert zlib.decompress(runs.compress(data) + runs.flush(), -15) == data
+    together = b"".join(runs.compress(data) for data in pieces) + runs.flush()
+    assert zlib.decompress(together, -15) == b"".join(pieces)
+    assert len(runs.compress(bytes(1_000_000))) < 8_000
+
+
+def test_the_masks_and_labels_of_an_npz_are_read_back_as_they_were(tmp_path):
+    from pipeline import lattice
+
+    label = np.zeros((40, 50, 60), np.uint16)
+    label[5:30, 4:44, 3:57] = 7
+    arrays = {"label": label, "inside": label > 0, "turned": np.asfortranarray(label), "lo": np.array([1, 2, 3])}
+    lattice.savez(tmp_path / "body.npz", arrays, compressed=True)
+    read = np.load(tmp_path / "body.npz")
+    assert all(read[name].dtype == array.dtype and np.array_equal(read[name], array) for name, array in arrays.items())
+    assert (tmp_path / "body.npz").stat().st_size < 3 * label.nbytes / 10

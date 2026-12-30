@@ -52,6 +52,50 @@ pub extern "C" fn reals(
     sampled(&field, shape, wide, &at, edge, outside, &mut out);
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn zoomed(
+    field: Given<f32>,
+    shape: &[usize; 3],
+    wanted: Given<bool>,
+    fine: &[usize; 3],
+    by: usize,
+    ahead: &[usize; 3],
+    mut out: Filled<f32>,
+) {
+    let [_, wide, tall] = *fine;
+    let centre = |k: usize, cell: usize| ((cell + ahead[k]) as f64 + 0.5) / by as f64 - 0.5;
+    let mut out = out.iter_mut();
+    for (n, line) in wanted.chunks_exact(tall.max(1)).enumerate() {
+        let across = [(0, n / wide), (1, n % wide)].map(|(k, cell)| Between::cells(centre(k, cell), shape[k]));
+        for (z, _) in line.iter().enumerate().filter(|(_, wanted)| **wanted) {
+            let cell = [across[0], across[1], Between::cells(centre(2, z), shape[2])];
+            let value = f32::rounded(mean(&corners(&field, shape, 1, &cell), &cell));
+            *out.next().expect("a place for every cell wanted") = value;
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn enclosed(
+    points: Given<[f64; 3]>,
+    planes: Given<[f64; 4]>,
+    low: &[f64; 3],
+    high: &[f64; 3],
+    most: f64,
+    mut out: Filled<bool>,
+) {
+    let fours: Vec<[[f64; 4]; 4]> =
+        planes.chunks(4).map(|four| from_fn(|part| from_fn(|k| four.get(k).unwrap_or(&four[0])[part]))).collect();
+    for (point, out) in points.iter().zip(out.iter_mut()) {
+        let [x, y, z] = *point;
+        *out = (0..3).all(|k| point[k] >= low[k] && point[k] <= high[k])
+            && fours.iter().all(|[a, b, c, d]| {
+                let off: [f64; 4] = from_fn(|k| x * a[k] + y * b[k] + z * c[k] + d[k]);
+                off.iter().fold(true, |all, off| all & (*off <= most))
+            });
+    }
+}
+
 fn spread<T: Copy>(field: &mut [T], shape: &[usize; 3], reach: usize, pick: impl Fn(T, T) -> T) {
     for axis in 0..3 {
         let (many, run) = (shape[axis], shape[axis + 1..].iter().product::<usize>());
