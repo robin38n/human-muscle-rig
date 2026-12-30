@@ -1,7 +1,6 @@
 import math
 
 LOWER_WORSE = {"volume_low", "stretch_low", "balance", "balance_held"}
-TIE = 1e-9
 
 
 def keep_worst(values, example, measure, value):
