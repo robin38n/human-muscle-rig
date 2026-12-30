@@ -113,6 +113,18 @@ def test_a_tied_face_and_a_gain_below_a_nanometre_leave_a_pull_where_it_was():
         assert face[0] == expected
 
 
+@pytest.mark.skipif(areolar._glide() is None, reason="needs the native triangle projection")
+def test_a_truncated_ring_can_leave_out_the_start_and_break_ties_by_the_ring_order():
+    P = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1.0], [0, 0, -0.5]])
+    faces = np.array([[0, 1, 2], [4, 1, 2], [4, 1, 2]], np.int64)
+    ring = np.array([[2, 1], [1, 0], [2, 0]], np.int64)
+    face = np.array([0], np.int64)
+    areolar._glide()(P, faces, ring, np.array([3], np.int64), 1, 2, 1, face)
+    assert face[0] == 2
+    areolar._glide()(P, faces, ring, np.array([3], np.int64), 1, 2, 1, face)
+    assert face[0] == 0
+
+
 def test_what_draws_neighbours_together_has_the_forces_and_the_stiffness_that_its_energy_asks_for(pair):
     system, _ = pair
     rng = np.random.default_rng(2)

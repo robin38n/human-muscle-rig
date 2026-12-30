@@ -69,16 +69,35 @@ void glide(const double *p, const int64_t *faces, const int64_t *ring, const int
         for (int64_t step = 0; step < strides; step++) {
             const int64_t current = face[i];
             int64_t nearest = current;
-            double here = INFINITY, best = INFINITY;
+            const int64_t *origin = faces + 3 * current, *nearby = ring + width * current;
+            double here = INFINITY, low[3], high[3];
             for (int64_t j = 0; j < width; j++) {
-                const int64_t k = ring[width * current + j];
-                if (k == current && here < INFINITY) continue;
-                const int64_t *f = faces + 3 * k;
+                if (nearby[j] != current) continue;
                 double q[3], w[3];
-                project(x, p + 3 * f[0], p + 3 * f[1], p + 3 * f[2], q);
+                project(x, p + 3 * origin[0], p + 3 * origin[1], p + 3 * origin[2], q);
+                difference(q, x, w);
+                here = sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+                break;
+            }
+            double best = here;
+            for (int m = 0; m < 3; m++) {
+                low[m] = x[m] - here - 1e-9;
+                high[m] = x[m] + here + 1e-9;
+            }
+            for (int64_t j = 0; j < width; j++) {
+                const int64_t k = nearby[j];
+                if (k == current) continue;
+                const int64_t *f = faces + 3 * k;
+                const double *a = p + 3 * f[0], *b = p + 3 * f[1], *c = p + 3 * f[2];
+                int far = 0;
+                for (int m = 0; m < 3; m++)
+                    far |= ((a[m] < low[m]) & (b[m] < low[m]) & (c[m] < low[m])) |
+                           ((a[m] > high[m]) & (b[m] > high[m]) & (c[m] > high[m]));
+                if (far) continue;
+                double q[3], w[3];
+                project(x, a, b, c, q);
                 difference(q, x, w);
                 const double d = sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
-                if (k == current) here = d;
                 if (d < best) {
                     best = d;
                     nearest = k;
