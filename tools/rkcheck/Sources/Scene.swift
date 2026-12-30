@@ -139,6 +139,20 @@ struct RKError: Error, CustomStringConvertible {
         try renderFrame(deltaTime: time)
     }
 
+    func played(_ resource: AnimationResource, at times: [Double]) throws -> [[Transform]] {
+        try pose(clip: nil, time: 0)
+        let playback = rig.playAnimation(resource, transitionDuration: 0, startsPaused: true)
+        controller = playback
+        try renderer.update(0)
+        let found = try times.map { time in
+            playback.time = time
+            try renderer.update(0)
+            return rig.jointTransforms
+        }
+        try pose(clip: nil, time: 0)
+        return found
+    }
+
     private func slice(_ clip: Metadata.Clip) throws -> AnimationResource {
         if let cached = clips[clip.name] { return cached }
         guard let timeline else { throw RKError("rig has no animation") }
