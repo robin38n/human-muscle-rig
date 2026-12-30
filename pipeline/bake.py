@@ -86,10 +86,10 @@ def renders(release, motion, poses, out, log):
                           "view": VIEW})  # fmt: skip
     folder = out / "renders"
     folder.mkdir(parents=True, exist_ok=True)
-    made = []
+    m, skin, made = release.rigged, pose.Surface(release.rigged), []
 
     def picture(shot, draw):
-        framed = fixtures._shot(shot, release.rigged.instances, release.rigged, release.clips, motion, width, height)
+        framed = fixtures._shot(shot, m.instances, m, skin, release.clips, motion, width, height)
         layers = render.shot_layers(release, motion, framed, look)
         view = (*VIEW, framed["frame"]["center"], framed["frame"]["height"], (width, height))
         path = folder / f"{shot['name']}.png"

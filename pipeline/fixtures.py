@@ -105,7 +105,7 @@ def shots(release, motion=None, attachments=None):
     surfaces = catalog.surfaces([i.structure for i in instances])
     use = metadata.usage(instances, motion)
     paths = dict(attachments) if attachments is not None else {}
-    shown = []
+    skin, shown = pose.Surface(m), []
     for shot in spec["shots"]:
         if shot.get("pose") and shot.get("clip"):
             raise ValueError(f"shot {shot['name']}: give a pose or a clip, not both")
@@ -116,7 +116,7 @@ def shots(release, motion=None, attachments=None):
         if shot.get("stretched") and not paths:
             paths.update(stretch.cached_attachments(m))
         roles = _roles(shot, use, paths, m, clips, motion)
-        shown.append({**_shot(shot, instances, m, clips, motion, width, height, surfaces), **roles})
+        shown.append({**_shot(shot, instances, m, skin, clips, motion, width, height, surfaces), **roles})
     return {
         "size": spec["size"],
         "highlightColor": spec["highlight_color"],
@@ -150,15 +150,12 @@ def _roles(shot, use, paths, m, clips, motion):
     return {"roles": roles} if roles else {}
 
 
-def _shot(shot, instances, m, clips, motion, width, height, surfaces=None):
+def _shot(shot, instances, m, skin, clips, motion, width, height, surfaces=None):
     cells = highlight_cells(instances, shot.get("highlight", {}), shot.get("mode", "normal"), surfaces)
     q, root = shot_pose(m, clips, motion, shot)
     matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, root))
-    P = np.concatenate(
-        [pose.skin(la.V.astype(np.float64), la.joints, la.weights, matrices) for la in m.layers.values()]
-    )
     setup = shot_setup(clips, motion, shot)
-    lo, hi = extent(P, motion.setups.get(setup, {}))
+    lo, hi = extent(skin.posed(matrices), motion.setups.get(setup, {}))
     span = max(hi[1] - lo[1], (hi[0] - lo[0]) * height / width, (hi[2] - lo[2]) * height / width)
     return {
         "name": shot["name"],
