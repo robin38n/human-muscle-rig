@@ -3,10 +3,10 @@ import pickle
 from dataclasses import dataclass, field, replace
 
 import numpy as np
-from scipy.spatial import cKDTree
 
 from . import bodies, catalog, kept, lattice, tables
 from .paths import BODIES, BODY, BUILD, RIG, build_of
+from .tree import Tree
 
 MIRROR_AXIS = np.array([1.0, -1.0, -1.0])
 MIRROR_POINT = np.array([-1.0, 1.0, 1.0])
@@ -98,9 +98,9 @@ def _points(structures, refs, mesh=lattice.part_mesh):
 
 
 def _facing(A, B, reach, enough):
-    tree = cKDTree(B)
+    tree = Tree(B)
     while reach < 0.08:
-        near = A[tree.query(A, distance_upper_bound=reach)[0] < np.inf]
+        near = A[tree.query(A, reach=reach)[0] < np.inf]
         if len(near) >= enough:
             return near
         reach *= 1.4
@@ -129,7 +129,7 @@ def _flat(A):
 
 
 def _glide(A, B, lying=0.02):
-    on = A[cKDTree(B).query(A)[0] < lying]
+    on = A[Tree(B).query(A)[0] < lying]
     centre, normal = on.mean(0), _flat(A)
     middle = B.mean(0) * [0.0, 1.0, 1.0]
     across = np.array([normal[0], normal[2]])
