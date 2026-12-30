@@ -41,7 +41,7 @@ def shot_setup(clips, motion, shot):
 
 
 def extent(P, setup):
-    lo, hi = P.min(0), P.max(0)
+    lo, hi = (np.array([end(column) for column in P.T]) for end in (np.min, np.max))
     for prop in setup.values():
         low, high = prop.bounds()
         lo, hi = np.minimum(lo, low), np.maximum(hi, high)
