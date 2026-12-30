@@ -1,8 +1,17 @@
 import math
+from dataclasses import dataclass
 
 import numpy as np
 
 from . import native
+
+
+def _kernel(name):
+    return native.compiled("meshes", name)
+
+
+def _whole(array):
+    return np.ascontiguousarray(array, np.int64)
 
 
 def load_obj(data: bytes):
@@ -13,28 +22,18 @@ def load_obj(data: bytes):
     return points, faces
 
 
-def drop_degenerate(F):
-    return F[(F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2])]
-
-
-def _numbered(rows):
-    low = rows.min(axis=0)
-    spans = [int(span) for span in rows.max(axis=0) - low + 1]
-    if math.prod(spans) >= 2**63:
-        return None
-    key = np.zeros(len(rows), np.int64)
-    for column, span in zip((rows - low).T, spans):
-        key = key * span + column
-    return key
+def drop_degenerate(F, renumbered=None):
+    out = np.empty((len(F), 3), np.int64)
+    of = np.zeros(0, np.int64) if renumbered is None else _whole(renumbered)
+    many = _kernel("proper")(_whole(F), of, out)
+    return out[:many].copy()
 
 
 def unique_rows(rows):
-    key = _numbered(rows) if len(rows) else None
-    if key is None:
-        _, first, inverse = np.unique(rows, axis=0, return_index=True, return_inverse=True)
-    else:
-        _, first, inverse = np.unique(key, return_index=True, return_inverse=True)
-    return first, inverse.reshape(-1)
+    rows = _whole(rows)
+    first, inverse = np.empty(len(rows), np.int64), np.empty(len(rows), np.int64)
+    many = _kernel("told_apart")(rows, rows.shape[1], first, inverse)
+    return first[:many].copy(), inverse
 
 
 def places(points):
@@ -44,30 +43,35 @@ def places(points):
 
 def weld(V, F, tol=1e-6):
     first, inverse = unique_rows(np.round(V / tol).astype(np.int64))
-    F = drop_degenerate(inverse[F])
-    return compact(V[first], F)
+    return compact(V.take(first, axis=0), drop_degenerate(F, inverse))
 
 
 def compact(V, F):
-    used = np.zeros(len(V), bool)
-    used[F.ravel()] = True
-    used = np.flatnonzero(used)
-    remap = np.full(len(V), -1, dtype=np.int64)
-    remap[used] = np.arange(len(used))
-    return V[used], remap[F]
+    F, used = np.array(F, np.int64, order="C"), np.empty(len(V), np.int64)
+    many = _kernel("used_only")(F, used)
+    return V.take(used[:many], axis=0), F
+
+
+def joined(links, n):
+    labels = np.empty(n, np.int32)
+    links = _whole(links)
+    _kernel("joined")(links, links.shape[1], labels)
+    return labels
 
 
 def components(F, n_verts):
-    from scipy.sparse import coo_matrix
-    from scipy.sparse.csgraph import connected_components
+    return joined(F, n_verts)[F[:, 0]]
 
-    edges = np.concatenate([F[:, [0, 1]], F[:, [1, 2]]])
-    graph = coo_matrix((np.ones(len(edges), dtype=np.int8), (edges[:, 0], edges[:, 1])), shape=(n_verts, n_verts))
-    _, labels = connected_components(graph, directed=False)
-    return labels[F[:, 0]]
+
+def _of_faces(V, F, moments):
+    out = np.empty(len(F))
+    _kernel("of_faces")(np.ascontiguousarray(V), _whole(F), moments, out)
+    return out
 
 
 def face_areas(V, F):
+    if V.dtype == np.float64:
+        return _of_faces(V, F, moments=False)
     return np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1) / 2
 
 
@@ -75,9 +79,15 @@ def area(V, F):
     return float(face_areas(V, F).sum())
 
 
-def volume(V, F):
+def _moments(V, F):
+    if V.dtype == np.float64:
+        return _of_faces(V, F, moments=True)
     a, b, c = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
-    return float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6)
+    return np.einsum("ij,ij->i", a, np.cross(b, c))
+
+
+def volume(V, F):
+    return float(_moments(V, F).sum() / 6)
 
 
 def triangle_tree(V, F):
@@ -144,21 +154,44 @@ def rim(F, n):
 
 
 def adjacent(F):
-    edges = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)
-    order = np.lexsort((edges[:, 1], edges[:, 0]))
-    edges, faces = edges[order], np.tile(np.arange(len(F)), 3)[order]
-    same = (edges[1:] == edges[:-1]).all(axis=1)
-    return edges[1:][same], np.stack([faces[:-1][same], faces[1:][same]], axis=1)
+    edges, faces = (np.empty((3 * len(F), 2), np.int64) for _ in range(2))
+    many = _kernel("shared_edges")(_whole(F), edges, faces)
+    return edges[:many].astype(F.dtype), faces[:many].copy()
+
+
+@dataclass(frozen=True)
+class Means:
+    starts: np.ndarray
+    indices: np.ndarray
+    shares: np.ndarray
+    nodes: int
+
+    def __matmul__(self, values):
+        values = np.ascontiguousarray(values, np.float64)
+        if len(values) != self.nodes:
+            raise ValueError(f"{len(values)} values for {self.nodes} nodes")
+        out = np.empty((len(self.starts) - 1, *values.shape[1:]))
+        width = math.prod(values.shape[1:])
+        _kernel("averaged")(self.starts, self.indices, self.shares, values, width, out)
+        return out
+
+    def __getitem__(self, rows):
+        rows = np.arange(len(self.starts) - 1)[rows]
+        many = np.diff(self.starts)[rows]
+        starts = np.concatenate([[0], np.cumsum(many)])
+        at = np.repeat(self.starts[rows] - starts[:-1], many) + np.arange(starts[-1])
+        return Means(starts, self.indices[at], self.shares[at], self.nodes)
+
+    def sum(self):
+        return self.shares.sum()
 
 
 def neighbour_mean(pairs, n, own=False):
-    from scipy.sparse import coo_matrix, diags, identity
-
-    graph = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(n, n))
-    graph = (graph + graph.T).tocsr()
-    if own:
-        graph = graph + identity(n, format="csr")
-    return diags(1.0 / np.maximum(graph.sum(axis=1).A1, 1)) @ graph
+    pairs = _whole(pairs)
+    starts, room = np.empty(n + 1, np.int64), 2 * len(pairs) + n * own
+    indices, shares = np.empty(room, np.int64), np.empty(room)
+    many = _kernel("neighbours")(pairs, own, starts, indices, shares)
+    return Means(starts, indices[:many].copy(), shares[:many].copy(), n)
 
 
 def surface_points(V, F, spacing):
@@ -190,24 +223,21 @@ def drop_debris(V, F, min_area_fraction=0.002):
     labels = components(F, len(V))
     areas = np.bincount(labels, weights=face_areas(V, F))
     keep = areas >= areas.max() * min_area_fraction
-    return compact(V, F[keep[labels]])
+    return compact(V, F.compress(keep[labels], axis=0))
 
 
 def orient_outward(V, F):
     labels = components(F, len(V))
-    a, b, c = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
-    signed = np.bincount(labels, weights=np.einsum("ij,ij->i", a, np.cross(b, c)))
-    flip = signed[labels] < 0
+    flip = np.bincount(labels, weights=_moments(V, F))[labels] < 0
     F = F.copy()
     F[flip] = F[flip][:, [0, 2, 1]]
     return F
 
 
 def edge_stats(F):
-    a, b = (corners.astype(np.int64).ravel() for corners in (F, np.roll(F, -1, axis=1)))
-    edges = np.sort(np.minimum(a, b) * (F.max(initial=0) + 1) + np.maximum(a, b))
-    counts = np.diff(np.flatnonzero(np.diff(edges, prepend=-1, append=-1)))
-    return int((counts == 1).sum()), int((counts > 2).sum())
+    out = np.zeros(2, np.int64)
+    _kernel("edge_counts")(_whole(F), out)
+    return tuple(out.tolist())
 
 
 def vertex_normals(V, F):
@@ -242,41 +272,15 @@ def merge(meshes):
 
 
 def clip_halfspace_x(V, F):
-    s = V[:, 0]
-    inside = s <= 0
-    n_in = inside[F].sum(axis=1)
-    out_V = [V]
-    out_F = [F[n_in == 3]]
-    cache = {}
-
-    def cut(i, j):
-        key = (min(i, j), max(i, j))
-        if key not in cache:
-            t = s[i] / (s[i] - s[j])
-            p = V[i] + t * (V[j] - V[i])
-            p[0] = 0.0
-            cache[key] = len(V) + len(cache)
-            new_points.append(p)
-        return cache[key]
-
-    new_points, new_faces = [], []
-    for tri in F[(n_in == 1) | (n_in == 2)]:
-        ins = inside[tri]
-        k = int(np.argmax(ins)) if ins.sum() == 1 else int(np.argmin(ins))
-        a, b, c = tri[k], tri[(k + 1) % 3], tri[(k + 2) % 3]
-        if ins.sum() == 1:
-            new_faces.append((a, cut(a, b), cut(a, c)))
-        else:
-            ab, ac = cut(b, a), cut(c, a)
-            new_faces.extend([(ab, b, c), (ab, c, ac)])
-    if new_points:
-        out_V.append(np.asarray(new_points))
-        out_F.append(np.asarray(new_faces, dtype=np.int64))
-    Vc, Fc = np.concatenate(out_V), np.concatenate(out_F)
-    return compact(Vc, drop_degenerate(Fc))
+    V, F = np.ascontiguousarray(V, np.float64), _whole(F)
+    cuts, pieces, made = np.empty((2 * len(F), 3)), np.empty((2 * len(F), 3), np.int64), np.zeros(2, np.int64)
+    _kernel("clipped")(V, F, cuts, pieces, made)
+    points, faces = made.tolist()
+    return compact(np.concatenate([V, cuts[:points]]), drop_degenerate(pieces[:faces]))
 
 
 def symmetrize_x(V, F, tol=1e-6):
     Vh, Fh = clip_halfspace_x(V, F)
-    Vh, Fh = compact(Vh, Fh[(Vh[Fh][:, :, 0] < -tol / 2).any(axis=1)])
+    off = Vh[:, 0] < -tol / 2
+    Vh, Fh = compact(Vh, Fh.compress(off.take(Fh[:, 0]) | off.take(Fh[:, 1]) | off.take(Fh[:, 2]), axis=0))
     return weld(*merge([(Vh, Fh), mirror_x(Vh, Fh)]), tol=tol)

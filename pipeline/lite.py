@@ -1,7 +1,7 @@
 import pickle
 
 import numpy as np
-from scipy import ndimage, sparse
+from scipy import ndimage
 from scipy.spatial import ConvexHull, cKDTree
 
 from . import catalog, closed, kept, lattice, meshops, model, native, parallel, rig, shade, skin, strung, voxel
@@ -452,13 +452,9 @@ def face_cells(body, V, F, extremities, structures_of_kind, seen):
         pick = np.where(n[:, 0] == n[:, 1], 0, np.where(n[:, 0] == n[:, 2], 0, np.where(n[:, 1] == n[:, 2], 1, -1)))
         rows = np.flatnonzero((pick >= 0) & (n[np.arange(len(F)), np.maximum(pick, 0)] != cell))
         found[rows] = found[across[rows, pick[rows]]]
-    graph_all = sparse.coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(len(F), len(F)))
-    graph_all = (graph_all + graph_all.T).tocsr()
     for _ in range(10):
         cell = cells(found)
-        same = cell[pairs[:, 0]] == cell[pairs[:, 1]]
-        graph = sparse.coo_matrix((np.ones(same.sum()), (pairs[same, 0], pairs[same, 1])), shape=(len(F), len(F)))
-        _, region = sparse.csgraph.connected_components(graph, directed=False)
+        region = meshops.joined(pairs[cell[pairs[:, 0]] == cell[pairs[:, 1]]], len(F))
         size = np.bincount(region)
         small = np.flatnonzero(size[region] < MIN_REGION)
         if not len(small):
@@ -466,7 +462,7 @@ def face_cells(body, V, F, extremities, structures_of_kind, seen):
         changed = False
         for r in np.unique(region[small]):
             faces = np.flatnonzero(region == r)
-            around = np.setdiff1d(graph_all[faces].indices, faces)
+            around = np.setdiff1d(across[faces], faces)
             if not len(around):
                 continue
             numbers, counts = np.unique(found[around], return_counts=True)
