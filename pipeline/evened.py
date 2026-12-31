@@ -84,32 +84,36 @@ def _total(field, index, ways, at, weight):
     return total
 
 
+def _flat(at, shape):
+    return at @ [shape[1] * shape[2], shape[2], 1]
+
+
 def along_rims(field, grid, level, V, F, along=ALONG):
     field = np.ascontiguousarray(field, np.float32)
     index, ways, rim = _runs(V, F, grid)
     at = _beside_rims(field, level, BAND * grid.h, index, rim, 0.02)
-    cell = index[tuple((at // CELL).T)]
-    own = field[tuple(at.T)]
+    cell = index.ravel()[_flat(at // CELL, index.shape)]
+    place = _flat(at, field.shape)
+    own = field.ravel()[place]
     steps = np.arange(int(np.ceil(2.2 * along / grid.h)) + 1)
     weight = np.exp(-0.5 * (steps * grid.h / along) ** 2)
     total = _total(field, index, np.ascontiguousarray(ways), at, weight)
     out = field.copy()
-    out[tuple(at.T)] = own + rim[cell] * (total / (2 * weight.sum() - weight[0]) - own)
+    out.ravel()[place] = own + rim[cell] * (total / (2 * weight.sum() - weight[0]) - own)
     return holes.kept(field, _without_crumbs(field, out, level), level, grid.h)
 
 
 def _without_crumbs(field, out, level):
-    left, parts = voxel.labelled(out < level)
+    left, parts = voxel.labelled(voxel.below(out, level))
     if parts < 2:
         return out
-    whole, _ = voxel.labelled(field < level)
-    size = np.bincount(whole.ravel())
-    size[0] = 0
-    broken_from = np.zeros(parts + 1, size.dtype)
-    some = left > 0
-    np.maximum.at(broken_from, left[some], size[whole[some]])
-    crumb = some & (np.bincount(left.ravel()) < CRUMB * broken_from)[left]
-    out[crumb] = 2 * level - out[crumb]
+    whole, many = voxel.labelled(voxel.below(field, level))
+    size = np.bincount(whole.ravel()[np.flatnonzero(whole)], minlength=many + 1)
+    some = np.flatnonzero(left)
+    own, broken_from = left.ravel()[some], np.zeros(parts + 1, size.dtype)
+    np.maximum.at(broken_from, own, size[whole.ravel()[some]])
+    crumbs = some[(np.bincount(own, minlength=parts + 1) < CRUMB * broken_from)[own]]
+    out.ravel()[crumbs] = 2 * level - out.ravel()[crumbs]
     return out
 
 
@@ -119,8 +123,11 @@ def ripple(x, y, z):
 
 
 def rippled(field, grid, level):
-    out = field + ripple(*np.ix_(*(grid.centers(a) for a in range(3)))).astype(np.float32)
-    return np.where((out < level) == (field < level), out, field)
+    x, y, z = (grid.centers(a) for a in range(3))
+    turn, field = 2 * np.pi / WAVE, np.ascontiguousarray(field, np.float32)
+    lines, out = RIPPLE * np.cos(turn * x)[:, None] * np.sin(turn * y), np.empty(field.shape, np.float32)
+    native.compiled("evened", "rippled")(field, level, np.ascontiguousarray(lines), np.sin(turn * z), out)
+    return out
 
 
 class Surface:

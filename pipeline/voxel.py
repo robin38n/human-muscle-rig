@@ -246,6 +246,12 @@ def around(solid, radius, h):
     return found[:count].T
 
 
+def below(field, level):
+    out = np.empty(field.shape, bool)
+    native.compiled("voxel", "below")(np.ascontiguousarray(field, np.float32), level, out)
+    return out
+
+
 def among(numbers, values):
     if numbers.dtype != np.uint16:
         return np.isin(numbers, values)

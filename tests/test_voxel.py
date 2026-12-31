@@ -323,6 +323,13 @@ def test_the_voxels_of_a_surface_and_of_what_it_holds_are_those_found_by_hand():
         assert voxel.voxelize(V, F, voxel.Grid(whole.lo, shape, H)).shape == shape
 
 
+def test_cells_below_a_level_are_those_of_numpy():
+    field = np.random.default_rng(0).normal(size=(9, 8, 31)).astype(np.float32)
+    for level in (0.1, float(field[4, 4, 4])):
+        for some in (field, field[:, :, ::2]):
+            assert np.array_equal(voxel.below(some, level), some < level)
+
+
 @pytest.mark.parametrize("mode, truncate", [("reflect", 4), ("nearest", 3)])
 @pytest.mark.parametrize("shape", [(30, 21, 40), (3, 50, 17)])
 def test_a_field_smoothed_near_some_cells_has_there_the_bits_of_the_whole(shape, mode, truncate):

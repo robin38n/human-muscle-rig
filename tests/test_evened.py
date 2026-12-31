@@ -140,6 +140,13 @@ def test_a_face_costs_what_the_slopes_of_the_field_say(toothed):
     assert np.allclose(surface.misfit(corners), expected, rtol=0, atol=1e-12) and (off > 2).any() and thin[0] == 1
 
 
+def test_the_ripple_is_added_where_it_keeps_the_side(toothed):
+    field = toothed[0]
+    out = field + evened.ripple(X, Y, Z).astype(np.float32)
+    stays = (out < SURFACE_OFFSET) != (field < SURFACE_OFFSET)
+    assert np.array_equal(evened.rippled(field, GRID, SURFACE_OFFSET), np.where(stays, field, out)) and stays.any()
+
+
 def test_a_surface_read_far_from_itself_is_smoothed_whole(toothed):
     field, (V, F) = toothed[0], _mesh(toothed[0])
     surface = evened.Surface(field, GRID, SURFACE_OFFSET)

@@ -220,6 +220,11 @@ pub extern "C" fn signed(squares: Given<f32>, solid: Given<bool>, reach: f64, de
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn below(field: Given<f32>, level: f32, mut out: Filled<bool>) {
+    out.iter_mut().zip(field.iter()).for_each(|(out, value)| *out = *value < level);
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn among(numbers: Given<u16>, table: Given<bool>, mut out: Filled<bool>) {
     let mut held = vec![false; usize::from(u16::MAX) + 1];
     held.iter_mut().zip(table.iter()).for_each(|(held, of)| *held = *of);

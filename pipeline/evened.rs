@@ -199,6 +199,17 @@ pub extern "C" fn along(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn rippled(field: Given<f32>, level: f32, lines: Given<f64>, along: Given<f64>, mut out: Filled<f32>) {
+    let rows = field.chunks_exact(along.len()).zip(out.chunks_exact_mut(along.len()));
+    for ((field, out), height) in rows.zip(lines.iter()) {
+        for ((own, out), along) in field.iter().zip(out).zip(along.iter()) {
+            let more = own + (height * along) as f32;
+            *out = if (more < level) == (*own < level) { more } else { *own };
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn slopes(field: Given<f32>, shape: &[usize; 3], at: Given<[f64; 3]>, mut out: Filled<[f32; 3]>) {
     let field = Field::of(&field, shape);
     for (at, out) in at.chunks(2).zip(out.chunks_mut(2)) {

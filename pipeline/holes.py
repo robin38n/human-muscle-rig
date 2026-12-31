@@ -114,7 +114,7 @@ def _groups(at, apart):
 
 
 def _led(field, held, level, h, other):
-    wrong = (field < level) != held
+    wrong = voxel.below(field, level) != held
     at = np.stack(np.unravel_index(np.flatnonzero(wrong), wrong.shape), axis=1)
     if not len(at):
         return field
@@ -139,7 +139,7 @@ def _of_cells(held, level, h):
 
 
 def mended(field, level, h, across, torn=0):
-    whole = sewn(joined(field < level), round(torn / h))
+    whole = sewn(joined(voxel.below(field, level)), round(torn / h))
     held = cleared(closed(whole, across / h), np.abs(field - level))
     return _led(field, held, level, h, _of_cells(held, np.float32(level), h))
 
@@ -149,7 +149,7 @@ def _towards_both(own, wanted, field, out):
 
 
 def kept(field, out, level, h):
-    own, wanted = field < level, out < level
+    own, wanted = voxel.below(field, level), voxel.below(out, level)
     held = _towards_both(own, wanted, field, out)
     torn = held != wanted
     if torn.any():

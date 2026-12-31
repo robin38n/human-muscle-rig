@@ -196,7 +196,10 @@ def shell_faces(F):
 
 
 def drop_debris(V, F, min_area_fraction=0.002):
-    labels = components(F, len(V))
+    many, part = graph.parts(len(V), F[:, :2], F[:, 1:])
+    if many == 1:
+        return V, F
+    labels = part[F[:, 0]]
     areas = np.bincount(labels, weights=face_areas(V, F))
     keep = areas >= areas.max() * min_area_fraction
     return compact(V, F.compress(keep[labels], axis=0))

@@ -202,6 +202,11 @@ def test_orient_outward_flips_inverted_component():
     assert np.isclose(meshops.volume(V, meshops.orient_outward(V, F[:, [0, 2, 1]])), 6.0)
 
 
+def test_a_mesh_in_one_part_has_no_debris():
+    V, F = sphere(radius=0.1)
+    assert all(np.array_equal(kept, given) for kept, given in zip(meshops.drop_debris(V, F, 0.5), (V, F)))
+
+
 def test_drop_debris_removes_tiny_component():
     big = box((0, 0, 0), (1, 1, 1))
     speck = box((5, 5, 5), (5.001, 5.001, 5.001))
