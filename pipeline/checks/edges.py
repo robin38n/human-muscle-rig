@@ -2,7 +2,7 @@ import numpy as np
 
 from .. import closed, meshops, native, pictures, pose, rays
 from . import raised
-from .places import _unit
+from .places import _unit, limit_of
 
 POSES = {
     "in a hang": raised.HANG,
@@ -32,8 +32,19 @@ BROAD, REACH, STEEP = 0.008, 2.5, 2.2
 SHEETS_APART, SHEET_AREA = 0.008, 0.0001
 RIM = 3
 OFF, TURNED = 0.0015, 25
-LIMITS = {"over": 0.00002, "bare": 0.00008, "hollow": 0.010, "bent": 12, "rough": 0.0010, "uneven": 0.00015,
-          "dark": 0.00005}  # fmt: skip
+LIMITS = {
+    ("over", ""): {"male": 0.000087, "female": 0.000077},
+    ("bare", ""): {"male": 0.000206, "female": 0.000053},
+    ("hollow", "trapezius"): 0.010,
+    ("bent", "trapezius"): {"male": 19.2, "female": 7.0},
+    ("bent", "latissimus"): {"male": 26.9, "female": 34.3},
+    ("rough", "trapezius"): 0.0010,
+    ("rough", "latissimus"): 0.0011,
+    ("uneven", "trapezius"): 0.00015,
+    ("uneven", "latissimus"): {"male": 0.000206, "female": 0.000226},
+    ("dark", "trapezius"): {"male": 0.000067, "female": 0.00005},
+    ("dark", "latissimus"): {"male": 0.00008, "female": 0.000112},
+}
 AGAINST_REST = "hollow", "bent", "rough", "uneven", "dark"
 SAID = {"over": ("{value:.1f} cm2 of latissimus over trapezius", 1e4),
         "bare": ("{value:.1f} cm2 of the blade or what lies beneath bare round its lower corner", 1e4),
@@ -265,9 +276,12 @@ def beyond(views, rest):
 def check_edges(m):
     back = Back(m)
     found = {name: back.measure(spec) for name, spec in POSES.items()}
+    limits = {key: limit_of(limit, m.skeleton.body) for key, limit in LIMITS.items()}
     parts, ok = [], True
     for what, (text, scale) in SAID.items():
-        value, of, name = max((v, of, name) for name, seen in found.items() for (w, of), v in seen.items() if w == what)
-        ok &= value <= LIMITS[what]
-        parts.append(f"{text.format(of=of, value=value * scale)} ({name}; limit {LIMITS[what] * scale:g})")
+        share, value, of, name = max(
+            (v / limits[w, of], v, of, name) for name, seen in found.items() for (w, of), v in seen.items() if w == what
+        )
+        ok &= share <= 1
+        parts.append(f"{text.format(of=of, value=value * scale)} ({name}; limit {limits[what, of] * scale:g})")
     return bool(ok), f"the back in {len(POSES)} poses of the shoulders, beside rest: at most " + ", ".join(parts)

@@ -5,6 +5,7 @@ import pytest
 
 from pipeline import meshops
 from pipeline.checks import edges
+from pipeline.checks.places import limit_of
 from pipeline.paths import BODIES, build_of
 
 CORNER, ROOT = np.array([-0.10, 0.19, 0.0]), np.array([-0.12, 0.25, 0.0])
@@ -51,9 +52,11 @@ def back(outer=straight, upper=rising, relief=flat, over=flat, more=()):
     return [edges.look(P, F, kind, kind, CORNER, ROOT, view) for view in edges.VIEWS]
 
 
-def beyond_limits(**shape):
+def beyond_limits(of_bodies=all, **shape):
     found = edges.beyond(back(**shape), back())
-    return {(what, of) for (what, of), value in found.items() if value > edges.LIMITS[what]}
+    return {
+        key for key, value in found.items() if of_bodies(value > limit_of(edges.LIMITS[key], body) for body in BODIES)
+    }
 
 
 def spot(out, y, size):
@@ -65,9 +68,10 @@ def plate(of, out, y, size, depth):
 
 
 def test_straight_and_gently_curved_edges_over_a_broad_swelling_pass():
-    assert not beyond_limits()
+    assert not beyond_limits(any)
     swelling = spot(0.11, 0.10, 0.035)
     assert not beyond_limits(
+        any,
         outer=lambda y: straight(y) + 0.008 * np.sin(np.pi * np.clip(y / 0.27, 0, 1)),
         upper=lambda out: rising(out) - 0.006 * np.sin(np.pi * np.clip((out - 0.07) / 0.1, 0, 1)),
         relief=lambda out, y: 0.008 * swelling(out, y),
@@ -109,7 +113,7 @@ def test_a_flap_is_uneven():
 
 def test_bone_beside_the_corner_is_bare_and_farther_away_is_not():
     assert ("bare", "") in beyond_limits(more=[plate(edges.BONE, 0.12, 0.20, 0.02, 0.0)])
-    assert not beyond_limits(more=[plate(edges.BONE, 0.12, 0.28, 0.02, 0.0)])
+    assert not beyond_limits(any, more=[plate(edges.BONE, 0.12, 0.28, 0.02, 0.0)])
 
 
 @pytest.fixture(scope="module", params=BODIES)
