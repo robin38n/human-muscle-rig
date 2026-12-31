@@ -40,6 +40,13 @@ class Tree:
         native.compiled("tree", "nearest")(*self.held, self.n, rows, k, reach, found, squared)
         return np.sqrt(squared).reshape(shape), found.reshape(shape)
 
+    def sampled(self, asked, reach=np.inf):
+        rows = _rows(asked)
+        values = rows.reshape(-1, 3)
+        at, squared = np.empty_like(values), np.empty(len(values))
+        native.compiled("tree", "sampled")(*self.held, self.n, values, reach, at, squared)
+        return np.sqrt(squared).reshape(rows.shape[:-1]), at.reshape(rows.shape)
+
     def within(self, asked, reach, later=False):
         asked = _rows(asked).reshape(-1, 3)
         first, found = np.empty(len(asked) + 1, np.int64), np.empty(8 * len(asked), np.int64)

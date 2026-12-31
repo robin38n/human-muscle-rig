@@ -87,7 +87,7 @@ def load():
 @functools.cache
 def _tree(V, F):
     points = meshops.surface_points(V.it, F.it, SAMPLING)[0]
-    return Tree(points), points
+    return Tree(points), points[-1:].copy()
 
 
 class _Same:
@@ -121,9 +121,11 @@ def away(P, V, F):
 
 
 def nearest(P, V, F, within=np.inf):
-    tree, points = _tree(_Same(V), _Same(F))
-    far, which = tree.query(P, reach=within)
-    return far, points[np.minimum(which, len(points) - 1)]
+    tree, last = _tree(_Same(V), _Same(F))
+    far, at = tree.sampled(P, within)
+    if len(last):
+        at[np.isinf(far)] = last[0]
+    return far, at
 
 
 def _epicondyle(V, beside):
