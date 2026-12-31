@@ -150,7 +150,7 @@ const SCENES = [
     },
   ],
   ["in-use-stretched", async (page) => press(page, "stretch")],
-  ["in-use-deep", async (page) => page.locator(".stage-foot .legend .link").click()],
+  ["in-use-deep", async (page) => press(page, "deep")],
   [
     "other-side",
     async (page) => {

@@ -354,12 +354,6 @@ def _hand(W, skeleton, joint, share):
     return W
 
 
-def cut(W, points, skeleton, joint, start, end):
-    W = np.array(W, dtype=np.float64)
-    place = (np.asarray(points, np.float64) - skeleton.positions[joint]) @ skeleton.bone(joint)
-    return _hand(W, skeleton, joint, np.clip((place - start) / (end - start), 0.0, 1.0))
-
-
 def folded(W, points, skeleton, joint, near, far, half=90, begins=0):
     W = np.array(W, dtype=np.float64)
     axis = next(iter(skeleton.axes[skeleton.names[joint]].values()))

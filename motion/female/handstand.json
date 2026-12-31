@@ -42,13 +42,13 @@
     "foot_r": {"dorsiflexion": 35.917, "inversion": 17.855},
     "foot_l": {"dorsiflexion": 3.583, "inversion": -0.379},
     "toes_r": {"extension": 26.466},
-    "toes_l": {"extension": 42.603}
+    "toes_l": {"extension": 42.602}
    }
   },
   "kick_up_2": {
    "step": true,
    "angles": {
-    "root": {"flexion": 107.912, "side_bend": 0.148, "rotation": 0.169},
+    "root": {"flexion": 107.912, "side_bend": 0.148, "rotation": 0.168},
     "pelvis": {"flexion": 0.295, "side_bend": 0.039, "rotation": 0.043},
     "spine_01": {"flexion": 1.22, "side_bend": -0.028, "rotation": -0.043},
     "spine_02": {"flexion": 1.32, "side_bend": -0.028, "rotation": -0.043},
@@ -146,7 +146,7 @@
     "head": {"flexion": -2.134},
     "shoulder_r": {"elevation": 2.5},
     "shoulder_l": {"elevation": 2.5},
-    "scapula_r": {"elevation": 10.168, "protraction": -4.34},
+    "scapula_r": {"elevation": 10.168, "protraction": -4.339},
     "scapula_l": {"elevation": 10.152, "protraction": -4.316},
     "upper_arm_r": {"flexion": 120.718, "abduction": -1.792, "rotation": -30.146},
     "upper_arm_l": {"flexion": 120.648, "abduction": -1.843, "rotation": -30.519},
@@ -178,7 +178,7 @@
    "step": true,
    "angles": {
     "root": {"flexion": 119.584, "side_bend": 0.257, "rotation": -0.594},
-    "pelvis": {"flexion": 0.295, "side_bend": 0.068, "rotation": -0.147},
+    "pelvis": {"flexion": 0.295, "side_bend": 0.068, "rotation": -0.148},
     "spine_01": {"flexion": 1.026, "side_bend": -0.081, "rotation": 0.161},
     "spine_02": {"flexion": 1.026, "side_bend": -0.081, "rotation": 0.161},
     "spine_03": {"flexion": 1.026, "side_bend": -0.081, "rotation": 0.161},
@@ -824,7 +824,7 @@
     "scapula_r": {"elevation": 14.49, "protraction": 2.059},
     "scapula_l": {"elevation": 13.586, "protraction": 2.537},
     "upper_arm_r": {"flexion": 74.419, "abduction": -2.345, "rotation": -17.722},
-    "upper_arm_l": {"flexion": 74.356, "abduction": -1.213, "rotation": -19.299},
+    "upper_arm_l": {"flexion": 74.356, "abduction": -1.212, "rotation": -19.299},
     "forearm_r": {"flexion": -6.289},
     "forearm_l": {"flexion": -6.371},
     "radius_r": {"supination": -143.824},
@@ -1509,7 +1509,7 @@
     "ring_01_l": {"flexion": -12},
     "little_01_r": {"flexion": -12},
     "little_01_l": {"flexion": -12},
-    "thigh_r": {"flexion": 8.222, "abduction": 2.636, "rotation": -3.323},
+    "thigh_r": {"flexion": 8.222, "abduction": 2.637, "rotation": -3.323},
     "thigh_l": {"flexion": 18.554, "abduction": -5.756, "rotation": -15.545},
     "shin_r": {"flexion": -0.021, "rotation": -1.034},
     "shin_l": {"flexion": 9.013, "rotation": 1.321},
@@ -2195,7 +2195,7 @@
     "little_01_r": {"flexion": -12},
     "little_01_l": {"flexion": -12},
     "thigh_r": {"flexion": 4.979, "abduction": -5.631, "rotation": -4.688},
-    "thigh_l": {"flexion": 9.534, "abduction": 1.408, "rotation": 5.793},
+    "thigh_l": {"flexion": 9.534, "abduction": 1.409, "rotation": 5.793},
     "shin_r": {"flexion": 2.268, "rotation": -1.594},
     "shin_l": {"flexion": 2.188, "rotation": 0.393},
     "foot_r": {"dorsiflexion": 3.703, "inversion": -18.603},
@@ -2484,7 +2484,7 @@
     "forearm_l": {"flexion": -6.379},
     "radius_r": {"supination": -132.632},
     "radius_l": {"supination": -119.185},
-    "hand_r": {"flexion": -84.105, "deviation": 12.551},
+    "hand_r": {"flexion": -84.105, "deviation": 12.552},
     "hand_l": {"flexion": -110.913, "deviation": 3.252},
     "index_01_r": {"flexion": -12},
     "index_01_l": {"flexion": -12},
@@ -2699,7 +2699,7 @@
     "radius_r": {"supination": -126.099},
     "radius_l": {"supination": -117.758},
     "hand_r": {"flexion": -111.612, "deviation": 7.554},
-    "hand_l": {"flexion": -90.141, "deviation": 2.118},
+    "hand_l": {"flexion": -90.14, "deviation": 2.118},
     "index_01_r": {"flexion": -12},
     "index_01_l": {"flexion": -12},
     "middle_01_r": {"flexion": -12},
@@ -4210,7 +4210,7 @@
  "anchors": {
   "toe_tip": {
    "joint": "toes",
-   "at": [0.005144963963287605, -0.006852013256992251, 0.05515229119521306],
+   "at": [0.00514496303196503, -0.006852015352468044, 0.05515229119521306],
    "region": ["toes"]
   }
  }

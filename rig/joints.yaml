@@ -183,6 +183,7 @@ riders:
   trapezius_middle: {parent: scapula, at: [-0.0958, 0.0820, -0.0628], keeps: spine_05}
   trapezius_outer: {parent: scapula, at: [-0.1218, 0.0920, -0.0348], keeps: spine_05}
   trapezius_clavicle: {parent: clavicle, at: [-0.0780, 0.0310, -0.0580], keeps: spine_05}
+  fibula_head: {parent: shin, at: [-0.0417, -0.0443, -0.0176], keeps: thigh}
 
 limbs:
   upper_arm: {joined: 0.06}
@@ -661,7 +662,7 @@ binding:
           - {upper_arm: {flexion: -80}}
           - {upper_arm: {flexion: -105, abduction: 10}}
           - {upper_arm: {flexion: -130, abduction: 8}, scapula: {elevation: -5}}
-          - {upper_arm: {rotation: 60}}
+          - &turned_out {upper_arm: {rotation: 60}}
           - {upper_arm: {rotation: -70}}
           - *hang
           - {upper_arm: {flexion: 162, abduction: 14, rotation: -58}, shoulder: {elevation: 21}}
@@ -756,16 +757,20 @@ binding:
           - &raised_and_lifted {upper_arm: {flexion: 160, rotation: -60}, shoulder: {elevation: 21}}
           - *raised_and_lifted
           - {upper_arm: {flexion: -130, abduction: 8}, scapula: {elevation: -5}}
+          - {upper_arm: {flexion: 145, rotation: 50}}
+          - {upper_arm: {flexion: 165, rotation: 50}}
+          - *turned_out
         joints: [clavicle, scapula, upper_arm, upper_arm_ease1, upper_arm_ease2]
         ends:
           - {bones: [clavicle, scapula], within: 0.004, joints: [clavicle, scapula]}
           - {bones: [humerus], within: 0.004, joints: [upper_arm], clear: {upper_arm: 0.07}}
         closed: 0.004
         contact: [300000000, 0]
+        deep: [0.004, 10]
         volume: [20000, 30000]
         even: 0.012
         blend: 20
-        fair: 400
+        fair: 1000
         flat: [300, 0.03]
         stay: 0.02
       tensor_fasciae_latae:
@@ -803,7 +808,24 @@ binding:
     flexor_digitorum_profundus: *fingers
   handed:
     evened:
+      - muscles: [external_oblique, internal_oblique, transversus_abdominis]
+        chain: [pelvis, spine_01, spine_02, spine_03, spine_04, spine_05]
+        again: true
+        reach: 0.03
+        much: 5
+        held: [hip_bone, ribs, latissimus_dorsi]
+      - muscles: [rectus_abdominis, linea_alba]
+        beside: [external_oblique, internal_oblique, transversus_abdominis]
+        chain: [pelvis, spine_01, spine_02, spine_03, spine_04, spine_05]
+        reach: 0.018
+        much: 150
+        held: [hip_bone]
       - {muscles: [sartorius], near: {joint: thigh, within: 0.3}, reach: 0.018, much: 30, held: [hip_bone]}
+      - muscles: [iliotibial_tract]
+        beside: [tensor_fasciae_latae, gluteus_maximus]
+        reach: 0.018
+        much: 30
+        held: [hip_bone]
     over:
       - joint: forearm
         span: [-0.06, 0.07]
@@ -822,6 +844,22 @@ binding:
         halfway: 2
         muscles: [flexor_carpi_ulnaris]
       - {joint: forearm, span: [-0.02, 0.042], halfway: 2, muscles: [anconeus]}
+      - {joint: shin, span: [-0.10, 0.08], halfway: 1, muscles: [semitendinosus, semimembranosus, gracilis, sartorius]}
+      - joint: shin
+        span: [-0.085, 0]
+        halfway: 0.5
+        muscles: [rectus_femoris, vastus_intermedius, vastus_medialis, vastus_lateralis]
+      - {joint: shin, span: [-0.07, 0.04], halfway: 1, muscles: [gastrocnemius_medial, gastrocnemius_lateral, soleus]}
+      - {joint: shin, span: [-0.05, 0.05], muscles: [popliteus]}
+      - {joint: shin, span: [-0.15, 0.03], rider: fibula_head, muscles: [biceps_femoris_long]}
+      - joint: shin
+        span: [-0.15, 0.03]
+        rider: fibula_head
+        stays: {bones: [femur], against: [biceps_femoris_long], until: [-0.02, 0.02]}
+        muscles: [biceps_femoris_short]
+      - {joint: foot, span: [-0.08, 0.04], muscles: [soleus, calcaneal_tendon]}
+      - {joint: toes, span: [-0.01, 0.02], muscles: [extensor_hallucis_longus]}
+      - {joint: toes, span: [-0.018, 0.014], muscles: [extensor_digitorum_longus]}
     turned:
       - {joint: radius, span: [0, 1.15], muscles: [flexor_carpi_radialis, palmaris_longus]}
       - joint: radius
@@ -833,11 +871,6 @@ binding:
         span: [0, 0.7]
         muscles: [brachioradialis, extensor_carpi_radialis_brevis]
       - {joint: radius, span: [-0.1, 0.75], muscles: [extensor_carpi_radialis_longus]}
-  cut:
-    popliteus: {joint: shin, span: [-0.01, 0.015]}
-    soleus: {joint: shin, span: [-0.01, 0.03]}
-    gastrocnemius_medial: {joint: shin, span: [-0.02, 0.02]}
-    gastrocnemius_lateral: {joint: shin, span: [-0.02, 0.02]}
   fold:
     shin: {near: 0.06, far: 0.12}
   crook:

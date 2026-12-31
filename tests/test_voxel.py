@@ -56,6 +56,21 @@ def test_the_cells_passed_over_change_nothing_of_the_surface(monkeypatch, level)
                 assert found.dtype == whole.dtype and found.tobytes() == whole.tobytes()
 
 
+def test_a_surface_is_cut_to_the_bits_of_scikit_image_and_by_it_where_a_cube_can_be_read_in_two_ways(monkeypatch):
+    whole, unclear, noise = voxel.marched, [], np.random.default_rng(0).normal(size=(30, 27, 41))
+    monkeypatch.setattr(voxel, "marched", lambda *given, **more: unclear.append(given) or whole(*given, **more))
+    layers = np.indices((9, 8, 7))[0] % 2 - 0.4
+    for field, asked in (
+        (ndimage.gaussian_filter(noise, 5) * 50, 0),
+        (layers, 0),
+        (ndimage.gaussian_filter(noise, 1), 1),
+    ):
+        V, F, _, _ = measure.marching_cubes(field.astype(np.float32), level=0.1, gradient_direction="ascent")
+        found = voxel._cut(field, 0.1)
+        assert np.array_equal(found[0], V) and np.array_equal(found[1], F) and len(F) > 100
+        assert found[0].dtype == V.dtype and len(unclear) == asked
+
+
 def test_the_cells_marched_are_those_with_corners_on_both_sides_of_the_level(monkeypatch):
     masks, march = [], measure.marching_cubes
     monkeypatch.setattr(voxel.measure, "marching_cubes", lambda *a, **k: masks.append(k["mask"]) or march(*a, **k))
@@ -321,6 +336,24 @@ def test_the_voxels_of_a_surface_and_of_what_it_holds_are_those_found_by_hand():
         _same([voxel.voxelize(P, F, grid)], [_voxelized_by_hand(P, F, grid)])
     for shape in EMPTY:
         assert voxel.voxelize(V, F, voxel.Grid(whole.lo, shape, H)).shape == shape
+
+
+def test_cells_below_a_level_are_those_of_numpy():
+    field = np.random.default_rng(0).normal(size=(9, 8, 31)).astype(np.float32)
+    for level in (0.1, float(field[4, 4, 4])):
+        for some in (field, field[:, :, ::2]):
+            assert np.array_equal(voxel.below(some, level), some < level)
+
+
+@pytest.mark.parametrize("mode, truncate", [("reflect", 4), ("nearest", 3)])
+@pytest.mark.parametrize("shape", [(30, 21, 40), (3, 50, 17)])
+def test_a_field_smoothed_near_some_cells_has_there_the_bits_of_the_whole(shape, mode, truncate):
+    rng = np.random.default_rng(0)
+    field, near = rng.normal(size=shape).astype(np.float32), voxel.smoothed(rng.normal(size=shape), 2) > 0.1
+    found = voxel.smoothed_near(field, 1.6, near, mode, truncate)
+    whole = ndimage.gaussian_filter(field, 1.6, mode=mode, truncate=truncate)
+    assert np.array_equal(found[near], whole[near]) and 0 < near.sum() < np.isfinite(found).sum() < field.size
+    assert np.isnan(voxel.smoothed_near(field, 1.6, np.zeros(shape, bool))).all()
 
 
 def test_only_fields_of_floats_are_smoothed():

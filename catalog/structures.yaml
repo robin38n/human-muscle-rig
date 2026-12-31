@@ -1057,6 +1057,7 @@ structures:
     side: paired
     group: quads
     names: {la: Musculus rectus femoris, en: Rectus femoris, de: Gerader Oberschenkelmuskel}
+    bends: [{joints: [shin], within_mm: 110, edge_mm: 12}]
     parts:
       - {element: FJ1433, name: right rectus femoris}
   - id: vastus_lateralis
@@ -1240,6 +1241,7 @@ structures:
     side: paired
     group: shins
     names: {la: Musculus extensor digitorum longus, en: Extensor digitorum longus, de: Langer Zehenstrecker}
+    bends: [{joints: [toes], within_mm: 40, edge_mm: 8}]
     parts:
       - {element: FJ1406, name: right extensor digitorum longus}
       - {element: FJ1411, name: right fibularis tertius}

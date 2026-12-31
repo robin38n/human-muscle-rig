@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from skimage import measure
 
-from pipeline import evened, holes, lattice, meshops, voxel
+from pipeline import evened, holes, lattice, meshops, native, voxel
 from pipeline.lattice import SURFACE_OFFSET, H
 from pipeline.paths import BODIES, build_of
 
@@ -44,14 +44,20 @@ def _twisted():
     return (X > 4) & (X < 60) & (np.abs(along) < 11) & (np.abs(through) < 1.3)
 
 
-def _blobs(seed):
-    return voxel.smoothed(np.random.default_rng(seed).normal(size=SHAPE), 1.5) > 0.03
+def _blobs(seed, least=0.03):
+    return voxel.smoothed(np.random.default_rng(seed).normal(size=SHAPE), 1.5) > least
 
 
 def test_holes_are_counted_in_every_piece():
     ring = PLATE & (ROUND > 6)
     both = ring & (np.abs(X - 46) > 1) & ~((np.abs(X - 52) < 2) & (np.abs(Y - 28) < 3))
     assert [_holes(_field(solid)) for solid in (PLATE, ring, both)] == [0, 1, 2]
+
+
+@pytest.mark.parametrize("solid", [_blobs(0), np.random.default_rng(0).random(SHAPE) < 0.5], ids=["blobs", "noise"])
+def test_the_number_of_euler_is_that_of_the_cells(solid):
+    expected = measure.euler_number(solid, connectivity=1)
+    assert native.compiled("holes", "euler")(solid, SHAPE) == expected != 0
 
 
 @pytest.mark.parametrize("hole", [ROUND < 3, (np.abs(X - 30) < 2) & (np.abs(Y - 28) < 15)], ids=["round", "slit"])
@@ -70,6 +76,14 @@ def test_a_gap_that_is_wide_or_open_stays(gap):
     assert np.array_equal(holes.closed(solid, 8), solid)
 
 
+@pytest.mark.parametrize("seed", range(3))
+def test_a_hollow_that_the_outside_does_not_reach_is_filled(seed):
+    solid = np.pad(_blobs(seed, least=-0.08), 1)
+    full, empty = solid.copy(), measure.label(~solid, connectivity=3)
+    native.compiled("holes", "filled")(full, full.shape)
+    assert np.array_equal(full, empty != empty[0, 0, 0]) and (full & ~solid).sum() > 100
+
+
 def test_parts_that_meet_on_the_diagonal_alone_are_joined_and_a_crumb_is_not():
     corner = PLATE & ((X < 30) & (Y < 28) | (X >= 30) & (Y >= 28))
     crumb = (X == 58) & (Y == 50) & (Z == 13)
@@ -78,6 +92,20 @@ def test_parts_that_meet_on_the_diagonal_alone_are_joined_and_a_crumb_is_not():
     assert 0 < (whole & ~corner & ~crumb).sum() < 30 and (whole >= corner).all()
     apart = PLATE & (np.abs(X - 30) > 1)
     assert np.array_equal(holes.joined(apart), apart)
+
+
+@pytest.mark.parametrize("solid, many", [(_blobs(0), False), (np.random.default_rng(0).random(SHAPE) < 0.2, True)])
+def test_all_cells_where_two_parts_touch_on_the_diagonal_are_found_in_order(solid, many, monkeypatch):
+    monkeypatch.setattr(holes, "PART", 5)
+    labels, parts = voxel.labelled(solid)
+    size = np.bincount(labels.ravel())
+    held, expected = np.where(size < holes.PART, 0, np.arange(parts + 1))[np.pad(labels, 1)], []
+    for way in np.array(holes.DIAGONALS) - 1:
+        there = np.roll(held, tuple(-way), axis=(0, 1, 2))
+        at = np.argwhere((held > 0) & (there > 0) & (held != there)) - 1
+        expected.append(np.stack([at, at + way], axis=1))
+    found = holes._touching(labels, parts)
+    assert np.array_equal(found, np.concatenate(expected)) and (len(found) > 1024) == many and len(found)
 
 
 def test_a_torn_strand_is_sewn_and_folds_close_together_stay_apart():
@@ -95,6 +123,16 @@ def test_a_dent_that_smoothing_wears_through_is_closed_again():
     assert _holes(field) == 1
     mended = holes.mended(field, SURFACE_OFFSET, H, 0.010)
     assert _holes(mended) == 0 and np.array_equal(mended[ROUND > 15], field[ROUND > 15])
+
+
+def test_places_far_apart_are_mended_as_if_all_were_one(monkeypatch):
+    dents = (np.hypot(X - 14, Y - 14) < 5) | (np.hypot(X - 49, Y - 41) < 5)
+    field, groups, found = _field(PLATE & ~(dents & (Z != 13)), smooth=1.2), holes._groups, []
+    monkeypatch.setattr(holes, "_groups", lambda *given: found.append(groups(*given)) or found[-1])
+    mended = holes.mended(field, SURFACE_OFFSET, H, 0.010)
+    monkeypatch.setattr(holes, "_groups", lambda at, _: [at])
+    assert np.array_equal(holes.mended(field, SURFACE_OFFSET, H, 0.010), mended)
+    assert len(found[-1]) == 2 and _holes(field) == 2 and _holes(mended) == 0
 
 
 @pytest.mark.parametrize("seed", range(3))

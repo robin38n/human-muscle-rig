@@ -1,5 +1,7 @@
+mod alike;
 mod handed;
 
+use alike::run;
 use handed::{Filled, Given, Real, Shared, added_as_scipy_rounds, higher, lower};
 use std::array::from_fn;
 use std::ops::{Add, Div, Mul, Range, Sub};
@@ -11,12 +13,6 @@ const IN_BLOCKS_OF: usize = 8;
 
 fn own<'a, T>(of: Shared<'a, T>, from: usize, many: usize) -> &'a mut [T] {
     unsafe { of.part_of_this_thread_alone(from, many) }
-}
-
-fn run(of: bool, cells: &[bool]) -> usize {
-    let alike = |cells: &&[bool; LANES]| cells.iter().fold(true, |all, cell| all & (*cell == of));
-    let whole = LANES * cells.as_chunks::<LANES>().0.iter().take_while(alike).count();
-    whole + cells[whole..].iter().take_while(|cell| **cell == of).count()
 }
 
 trait Number:
@@ -221,6 +217,11 @@ pub extern "C" fn signed(squares: Given<f32>, solid: Given<bool>, reach: f64, de
         let away = lower(f64::from(*square).sqrt(), if *solid { depth } else { reach }) - 0.5;
         *out = if *solid { -away } else { away };
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn below(field: Given<f32>, level: f32, mut out: Filled<bool>) {
+    out.iter_mut().zip(field.iter()).for_each(|(out, value)| *out = *value < level);
 }
 
 #[unsafe(no_mangle)]
@@ -525,6 +526,96 @@ pub extern "C" fn smoothed_reals(
     to: usize,
 ) {
     smoothed(field, steps, &place, &share, out, many, from..to);
+}
+
+type Span = [usize; 2];
+
+const NOWHERE: Span = [usize::MAX, 0];
+
+fn hull(a: Span, b: Span) -> Span {
+    [a[0].min(b[0]), a[1].max(b[1])]
+}
+
+fn span(near: &[bool]) -> Span {
+    let from = run(false, near);
+    if from == near.len() { NOWHERE } else { [from, near.len() - near.iter().rev().take_while(|near| !**near).count()] }
+}
+
+fn smoothed_near<T: Real>(
+    field: &[T],
+    shape: &[usize; 3],
+    near: &[bool],
+    place: &[usize],
+    share: &[f64],
+    out: &mut [T],
+) {
+    let ([deep, wide, tall], more) = (*shape, share.len() - 1);
+    let (along_x, rest) = place.split_at(deep + more);
+    let (along_y, along_z) = rest.split_at(wide + more);
+    let wanted: Vec<Span> = near.chunks_exact(tall).map(span).collect();
+    let longer =
+        |[from, to]: Span| [from.saturating_sub(more / 2), if from < to { tall.min(to + more / 2) } else { 0 }];
+    let mut asked = vec![NOWHERE; wanted.len()];
+    for (n, own) in wanted.iter().enumerate().filter(|(_, own)| own[0] < own[1]) {
+        for y in &along_y[n % wide..=n % wide + more] {
+            let beside = &mut asked[n / wide * wide + y];
+            *beside = hull(*beside, longer(*own));
+        }
+    }
+    let widen = |into: &mut [f64], line: &[T], [from, to]: Span| {
+        if from < to {
+            into[from..to].iter_mut().zip(&line[from..to]).for_each(|(into, own)| *into = (*own).into());
+        }
+    };
+    let (mut half, mut plane) = (vec![T::rounded(0.0); field.len()], vec![0.0; deep.max(wide) * tall]);
+    let (mut sum, mut line) = (vec![0.0; tall], vec![0.0; tall + more]);
+    for y in 0..wide {
+        let mut read = vec![NOWHERE; deep];
+        for x in 0..deep {
+            along_x[x..=x + more].iter().for_each(|beside| read[*beside] = hull(read[*beside], asked[x * wide + y]));
+        }
+        for (x, read) in read.iter().enumerate() {
+            widen(&mut plane[x * tall..][..tall], &field[(x * wide + y) * tall..][..tall], *read);
+        }
+        for x in 0..deep {
+            let [from, to] = asked[x * wide + y];
+            if from < to {
+                weighed(&mut sum[from..to], share, |r| &plane[along_x[x + r] * tall..][from..to]);
+                let half = &mut half[(x * wide + y) * tall..][from..to];
+                half.iter_mut().zip(&sum[from..to]).for_each(|(half, sum)| *half = T::rounded(*sum));
+            }
+        }
+    }
+    for x in 0..deep {
+        for y in 0..wide {
+            let at = x * wide + y;
+            widen(&mut plane[y * tall..][..tall], &half[at * tall..][..tall], asked[at]);
+        }
+        for y in 0..wide {
+            let [from, to] = wanted[x * wide + y];
+            if from < to {
+                let [low, high] = longer([from, to]);
+                weighed(&mut sum[low..high], share, |r| &plane[along_y[y + r] * tall..][low..high]);
+                let line = &mut line[from..to + more];
+                line.iter_mut().zip(&along_z[from..]).for_each(|(line, z)| *line = T::rounded(sum[*z]).into());
+                weighed(&mut sum[from..to], share, |r| &line[r..][..to - from]);
+                let out = &mut out[(x * wide + y) * tall..][from..to];
+                out.iter_mut().zip(&sum[from..to]).for_each(|(out, sum)| *out = T::rounded(*sum));
+            }
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn smoothed_singles_near(
+    field: Given<f32>,
+    shape: &[usize; 3],
+    near: Given<bool>,
+    place: Given<usize>,
+    share: Given<f64>,
+    mut out: Filled<f32>,
+) {
+    smoothed_near(&field, shape, &near, &place, &share, &mut out);
 }
 
 fn as_bytes(words: &mut [u64]) -> &mut [u8] {

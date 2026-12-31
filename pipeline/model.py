@@ -210,14 +210,14 @@ def _bound(skeleton, structures):
     binding = skeleton.config["binding"]
     strings = {sid: spec for name, spec in binding.get("strung", {}).items() for sid in spec.get("muscles", [name])}
     joint = lambda spec: skeleton.index(skeleton.joints(spec["joint"])[0])  # noqa: E731
-    outward, cuts = binding.get("outward", {}), binding.get("cut", {})
+    outward = binding.get("outward", {})
     by_field = {s.id for s in structures if s.layer != "bones"}
-    named = {"strung": strings, "outward": outward, "cut": cuts, "strapped": binding.get("strapped", {})}
+    named = {"strung": strings, "outward": outward, "strapped": binding.get("strapped", {})}
     for name, given in named.items():
         if unknown := set(given) - by_field:
             raise ValueError(f"binding.{name} names no soft structure handed over by the field: {sorted(unknown)}")
     outward = {sid: (joint(spec), *spec["span"], spec.get("blend", 1.0)) for sid, spec in outward.items()}
-    return strings, outward, {sid: (joint(spec), *spec["span"]) for sid, spec in cuts.items()}
+    return strings, outward
 
 
 def _weights(structures, meshes, skeleton, log):
@@ -228,7 +228,7 @@ def _weights(structures, meshes, skeleton, log):
     holding = set(binding.get("hold", ()))
     if unknown := holding - {s.id for s in structures if s.layer == "bones"}:
         raise ValueError(f"binding.hold names no bone: {sorted(unknown)}")
-    strings, outward, cuts = _bound(skeleton, structures)
+    strings, outward = _bound(skeleton, structures)
     crooks = {skeleton.index(skeleton.joints(n)[0]): dict(at) for n, at in binding.get("crook", {}).items()}
     besides = {joint: set(at.pop("but", ())) for joint, at in crooks.items()}
     limb_of = skin._limbs(skeleton)
@@ -242,8 +242,6 @@ def _weights(structures, meshes, skeleton, log):
             W = field_.sample(V, skeleton.mirror, limb)
             if s.joints:
                 W = skin.restrict(W, skin.allowed(skeleton, s), V)
-            if s.id in cuts:
-                W = skin.cut(W, V, skeleton, *cuts[s.id])
             if s.id in outward:
                 W = skin.outward(W, V, skeleton, *outward[s.id])
             staged = skin.ease(skin.twist(W, V, skeleton), skeleton, others)

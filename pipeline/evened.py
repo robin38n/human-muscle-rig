@@ -9,6 +9,7 @@ RIM = (0.03, 0.10)
 END = (0.35, 0.60)
 BAND = 3.0
 BLUR = 1.6
+BESIDE = 5
 FAULT = 4e-6
 GAIN = 1e-6
 THIN = 0.0012
@@ -48,16 +49,23 @@ def blurred(field, sigma, truncate):
     return out[(0,) * lead]
 
 
+def _flat(at, shape):
+    return at @ [shape[1] * shape[2], shape[2], 1]
+
+
 def _runs(V, F, grid):
     h, shape = grid.h * CELL, tuple(-(-n // CELL) + 1 for n in grid.shape)
     held, shares = np.zeros(np.prod(shape), bool), np.zeros((np.prod(shape), 6))
     facing = native.compiled("evened", "facing")
     facing(np.ascontiguousarray(V, np.float64), np.ascontiguousarray(F, np.int64), grid.origin, h, shape, held, shares)
-    held = voxel.highest(held.reshape(shape), 3)
-    turns = np.empty((held.sum(), 3, 3))
+    some, held = np.flatnonzero(held), voxel.highest(held.reshape(shape), 3)
+    near, share = np.pad(held, 1), np.zeros(np.add(shape, 2), np.float32)
+    given = _flat(np.stack(np.unravel_index(some, shape), axis=1) + 1, near.shape)
+    asked = np.flatnonzero(near)
+    turns = np.empty((len(asked), 3, 3))
     for k, (i, j) in enumerate(((0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2))):
-        share = np.pad(shares[:, k].reshape(shape).astype(np.float32), 1)
-        turns[:, i, j] = turns[:, j, i] = blurred(share, LOOK / h, 3)[1:-1, 1:-1, 1:-1][held]
+        share.put(given, shares[some, k])
+        turns[:, i, j] = turns[:, j, i] = voxel.smoothed_near(share, LOOK / h, near, "nearest", 3).take(asked)
     values, ways = solvers.symmetric_ways(turns)
     values = np.maximum(values, 0) / np.maximum(values.sum(axis=1, keepdims=True), 1e-30)
     rim = _ramp(values[:, 1], RIM) * (1 - _ramp(values[:, 0] / np.maximum(values[:, 1], 1e-9), END))
@@ -87,28 +95,28 @@ def along_rims(field, grid, level, V, F, along=ALONG):
     field = np.ascontiguousarray(field, np.float32)
     index, ways, rim = _runs(V, F, grid)
     at = _beside_rims(field, level, BAND * grid.h, index, rim, 0.02)
-    cell = index[tuple((at // CELL).T)]
-    own = field[tuple(at.T)]
+    cell = index.take(_flat(at // CELL, index.shape))
+    place = _flat(at, field.shape)
+    own = field.take(place)
     steps = np.arange(int(np.ceil(2.2 * along / grid.h)) + 1)
     weight = np.exp(-0.5 * (steps * grid.h / along) ** 2)
     total = _total(field, index, np.ascontiguousarray(ways), at, weight)
     out = field.copy()
-    out[tuple(at.T)] = own + rim[cell] * (total / (2 * weight.sum() - weight[0]) - own)
+    out.put(place, own + rim[cell] * (total / (2 * weight.sum() - weight[0]) - own))
     return holes.kept(field, _without_crumbs(field, out, level), level, grid.h)
 
 
 def _without_crumbs(field, out, level):
-    left, parts = voxel.labelled(out < level)
+    left, parts = voxel.labelled(voxel.below(out, level))
     if parts < 2:
         return out
-    whole, _ = voxel.labelled(field < level)
-    size = np.bincount(whole.ravel())
-    size[0] = 0
-    broken_from = np.zeros(parts + 1, size.dtype)
-    some = left > 0
-    np.maximum.at(broken_from, left[some], size[whole[some]])
-    crumb = some & (np.bincount(left.ravel()) < CRUMB * broken_from)[left]
-    out[crumb] = 2 * level - out[crumb]
+    whole, many = voxel.labelled(voxel.below(field, level))
+    size = np.bincount(whole.take(np.flatnonzero(whole)), minlength=many + 1)
+    some = np.flatnonzero(left)
+    own, broken_from = left.take(some), np.zeros(parts + 1, size.dtype)
+    np.maximum.at(broken_from, own, size[whole.take(some)])
+    crumbs = some[(np.bincount(own, minlength=parts + 1) < CRUMB * broken_from)[own]]
+    out.put(crumbs, 2 * level - out.take(crumbs))
     return out
 
 
@@ -118,14 +126,25 @@ def ripple(x, y, z):
 
 
 def rippled(field, grid, level):
-    out = field + ripple(*np.ix_(*(grid.centers(a) for a in range(3)))).astype(np.float32)
-    return np.where((out < level) == (field < level), out, field)
+    x, y, z = (grid.centers(a) for a in range(3))
+    turn, field = 2 * np.pi / WAVE, np.ascontiguousarray(field, np.float32)
+    lines, out = RIPPLE * np.cos(turn * x)[:, None] * np.sin(turn * y), np.empty(field.shape, np.float32)
+    native.compiled("evened", "rippled")(field, level, np.ascontiguousarray(lines), np.sin(turn * z), out)
+    return out
 
 
 class Surface:
     def __init__(self, field, grid, level):
         self.field, self.grid, self.level = field, grid, level
-        self.blurred = voxel.smoothed(field, BLUR)
+        inner, outer = (voxel.below(field, level + side * BESIDE * grid.h) for side in (-1, 1))
+        self.blurred = voxel.smoothed_near(field, BLUR, outer & ~inner)
+
+    def _of_blurred(self, read):
+        found = read(self.blurred)
+        if np.isnan(found).any():
+            self.blurred = voxel.smoothed(self.field, BLUR)
+            found = read(self.blurred)
+        return found
 
     def _slope(self, field, places):
         places = np.ascontiguousarray(places, np.float64)
@@ -134,7 +153,8 @@ class Surface:
         return out
 
     def normals(self, points):
-        slope = self._slope(self.blurred, self.grid.index(points.reshape(-1, 3)))
+        places = self.grid.index(points.reshape(-1, 3))
+        slope = self._of_blurred(lambda blurred: self._slope(blurred, places))
         return (slope / np.maximum(np.linalg.norm(slope, axis=1, keepdims=True), 1e-12)).reshape(points.shape)
 
     def onto(self, points, rounds=3):
@@ -146,12 +166,16 @@ class Surface:
         return self.grid.world(places)
 
     def misfit(self, corners):
-        corners = np.ascontiguousarray(corners, np.float64)
-        out = np.empty(len(corners))
-        field, lo = np.ascontiguousarray(self.blurred), np.asarray(self.grid.lo, np.float64)
-        misfit = native.compiled("evened", "misfit")
-        misfit(field, field.shape, self.grid.h, lo, corners, SAMPLES, THIN, SLIVER, OVER, out)
-        return out
+        corners, lo = np.ascontiguousarray(corners, np.float64), np.asarray(self.grid.lo, np.float64)
+        samples = np.ascontiguousarray(SAMPLES.reshape(-1, 2, 3).swapaxes(1, 2))
+        given = self.field.shape, self.grid.h, lo, corners, samples, THIN, SLIVER, OVER
+
+        def read(blurred):
+            out = np.empty(len(corners))
+            native.compiled("evened", "misfit")(blurred, *given, out)
+            return out
+
+        return self._of_blurred(read)
 
 
 def short(V, F, surface, longest=SPLIT):
@@ -198,7 +222,13 @@ def half(V, F):
     return meshops.compact(V, F[(x <= 0).all(axis=1) & (x < 0).any(axis=1)])
 
 
-def _turned(V, F, surface, cost):
+def _forget(turned, which, faces):
+    beside = np.zeros(which.max() + 1, bool)
+    beside[which[faces]] = True
+    turned[beside[which].ravel()] = np.nan
+
+
+def _turned(V, F, surface, cost, turned):
     F, cost = F.copy(), cost.copy()
     while True:
         edges, which = meshops.edges_of(F)
@@ -208,11 +238,14 @@ def _turned(V, F, surface, cost):
         (t, k), (u, m) = (np.divmod(order[at], 3) for at in (first, first + 1))
         a, b, c, d = F[t, k], F[t, (k + 1) % 3], F[t, (k + 2) % 3], F[u, (m + 2) % 3]
         pair = np.minimum(c, d) * len(V) + np.maximum(c, d)
-        free = (F[u, m] == b) & (c != d) & ~np.isin(pair, edges[:, 0] * len(V) + edges[:, 1])
+        there = edges[:, 0] * len(V) + edges[:, 1]
+        free = (F[u, m] == b) & (c != d) & (there[np.searchsorted(there[:-1], pair)] != pair)
         free &= np.linalg.norm(V[c] - V[d], axis=1) < np.maximum(TURNED, np.linalg.norm(V[a] - V[b], axis=1))
-        t, u, pair = t[free], u[free], pair[free]
+        t, u, pair, side = t[free], u[free], pair[free], order[first][free]
         new = np.stack([np.stack([a, d, c], axis=1)[free], np.stack([d, b, c], axis=1)[free]])
-        costs = np.stack([surface.misfit(V[faces]) for faces in new])
+        unknown = np.isnan(turned[side, 0])
+        turned[side[unknown]] = surface.misfit(V[new[:, unknown]].reshape(-1, 3, 3)).reshape(2, -1).T
+        costs = turned[side].T
         gain = cost[t] + cost[u] - costs.sum(axis=0)
         best = np.argsort(-gain, kind="stable")
         best = best[gain[best] > GAIN]
@@ -223,6 +256,7 @@ def _turned(V, F, surface, cost):
                 some.append(i)
         if not some:
             return F, cost
+        _forget(turned, which, [*t[some], *u[some]])
         F[t[some]], F[u[some]] = new[0][some], new[1][some]
         cost[t[some]], cost[u[some]] = costs[0][some], costs[1][some]
 
@@ -255,9 +289,9 @@ def _set_right(V, F, surface, cost, held):
     places[1:] = surface.onto(places[1:].reshape(-1, 3)).reshape(places[1:].shape)
     own = np.repeat(np.arange(len(some)), count[some])
     ring = np.concatenate([corner[start[i] : start[i] + count[i]] for i in some])
-    corners = np.repeat(V[F[ring // 3]][None], len(places), axis=0)
-    corners[:, np.arange(len(ring)), ring % 3] = places[:, own]
-    costs = surface.misfit(corners.reshape(-1, 3, 3)).reshape(len(places), -1)
+    corners = np.repeat(V[F[ring // 3]][None], len(places) - 1, axis=0)
+    corners[:, np.arange(len(ring)), ring % 3] = places[1:, own]
+    costs = np.concatenate([cost[ring // 3], surface.misfit(corners.reshape(-1, 3, 3))]).reshape(len(places), -1)
     costs = np.stack([np.bincount(own, row, len(some)) for row in costs])
     best = costs.argmin(axis=0)
     better = costs[0] - costs[best, np.arange(len(some))] > GAIN
@@ -303,10 +337,17 @@ def _joined(V, F, surface, held):
 
 
 def settled(V, F, surface, held):
+    cost, turned = surface.misfit(V[F]), np.full((F.size, 2), np.nan)
     for _ in range(TURNS):
-        F, cost = _turned(V, F, surface, surface.misfit(V[F]))
-        V, more = _set_right(V, F, surface, cost, held)
+        F, cost = _turned(V, F, surface, cost, turned)
+        before, (V, more) = V, _set_right(V, F, surface, cost, held)
         if not more:
             break
+        faces = np.flatnonzero((V != before).any(axis=1)[F].any(axis=1))
+        _forget(turned, meshops.edges_of(F)[1], faces)
+        cost[faces] = surface.misfit(V[F[faces]])
+    many = len(F)
     V, F = _joined(V, F, surface, held.copy())
-    return V, _turned(V, F, surface, surface.misfit(V[F]))[0]
+    if len(F) < many:
+        cost, turned = surface.misfit(V[F]), np.full((F.size, 2), np.nan)
+    return V, _turned(V, F, surface, cost, turned)[0]

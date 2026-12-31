@@ -1,3 +1,4 @@
+import functools
 import math
 from dataclasses import dataclass
 
@@ -98,6 +99,17 @@ def sdf(occ, h, smooth=0.8, reach=np.inf, depth=np.inf):
     return d.astype(np.float32)
 
 
+def sdf_in_boxes(occ, h, smooth=0.8):
+    d, reach = _away(np.ascontiguousarray(occ, bool), np.inf, np.inf), _radius(smooth)
+
+    def inside(box):
+        around = tuple(slice(max(along.start - reach, 0), along.stop + reach) for along in box)
+        inner = tuple(slice(along.start - wide.start, along.stop - wide.start) for along, wide in zip(box, around))
+        return (smoothed(d[around], smooth)[inner] * h).astype(np.float32)
+
+    return inside
+
+
 def felt(sigma):
     return 10 * sigma + 4
 
@@ -110,12 +122,37 @@ def marched(field, level, **given):
     return measure.marching_cubes(field, level=level, mask=crossed, **given)
 
 
+@functools.cache
+def _tiles():
+    out = np.zeros((1 << 8, 16), np.uint8)
+    for code, tile in enumerate(out):
+        above = (code >> np.arange(8) & 1 == 1).reshape(2, 2, 2)
+        if labelled(above)[1] == labelled(~above)[1] == 1:
+            field = np.where(above, 1, -1).astype(np.float32)
+            V, F, _, _ = measure.marching_cubes(field, level=0, gradient_direction="ascent")
+            edges = 3 * (V.astype(int) @ [4, 2, 1]) + np.argmax(V % 1, axis=1)
+            tile[: F.size + 1] = F.size, *edges[F.ravel()]
+    return out
+
+
+def _cut(field, level):
+    field, cubes = np.ascontiguousarray(field, np.float32), native.compiled("cubes")
+    room = field.size // 8, field.size // 4
+    while True:
+        V, F, many = np.empty((room[0], 3), np.float32), np.empty((room[1], 3), np.int64), np.zeros(2, np.int64)
+        if not cubes(field, field.shape, level, _tiles(), V, F, many):
+            V, F, _, _ = marched(field, level, gradient_direction="ascent")
+            return V, F.astype(np.int64)
+        if (many <= room).all():
+            return V[: many[0]], F[: many[1]].copy()
+        room = many.tolist()
+
+
 def mesh(field, grid, level=0.0):
     if field.min() >= level or field.max() <= level:
         return np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64)
-    V, F, _, _ = marched(field, level, gradient_direction="ascent")
+    V, F = _cut(field, level)
     V = grid.world(V)
-    F = F.astype(np.int64)
     if meshops.volume(V, F) < 0:
         F = F[:, [0, 2, 1]]
     return V, F
@@ -235,6 +272,12 @@ def around(solid, radius, h):
     return found[:count].T
 
 
+def below(field, level):
+    out = np.empty(field.shape, bool)
+    native.compiled("voxel", "below")(np.ascontiguousarray(field, np.float32), level, out)
+    return out
+
+
 def among(numbers, values):
     if numbers.dtype != np.uint16:
         return np.isin(numbers, values)
@@ -278,18 +321,35 @@ def filled(solid, levels=True):
 BEYOND = {"reflect": "symmetric", "nearest": "edge", "wrap": "wrap"}
 
 
+def _radius(sigma):
+    return int(4 * float(sigma) + 0.5)
+
+
+def _shares(sigma, radius):
+    share = np.exp(-0.5 / (sigma * sigma) * np.arange(-radius, radius + 1) ** 2)
+    return share / share.sum()
+
+
+def smoothed_near(field, sigma, near, mode="reflect", truncate=4):
+    radius, field = int(truncate * float(sigma) + 0.5), np.ascontiguousarray(field, np.float32)
+    place = np.concatenate([np.pad(np.arange(many), radius, mode=BEYOND[mode]) for many in field.shape])
+    out = np.full(field.shape, np.nan, np.float32)
+    smooth = native.compiled("voxel", "smoothed_singles_near")
+    smooth(field, field.shape, np.ascontiguousarray(near), place, _shares(sigma, radius), out)
+    return out
+
+
 def smoothed(field, sigma, mode="reflect", axes=None):
     if not (kernel := SMOOTHED.get(field.dtype.type)):
         raise TypeError(f"{field.dtype} is not a float32 or float64 field")
-    radius, smooth = int(4 * float(sigma) + 0.5), native.compiled("voxel", kernel)
+    radius, smooth = _radius(sigma), native.compiled("voxel", kernel)
     lead = 3 - field.ndim
     axes = [lead + axis for axis in (range(field.ndim) if axes is None else axes)]
     field = np.ascontiguousarray(field)[(None,) * lead]
     out = np.empty(field.shape, field.dtype)
     if not out.size:
         return out.reshape(field.shape[lead:])
-    share = np.exp(-0.5 / (sigma * sigma) * np.arange(-radius, radius + 1) ** 2)
-    share /= share.sum()
+    share = _shares(sigma, radius)
     strides = np.array([out.size // len(out), out.shape[2], 1])
     for n, axis in enumerate(axes):
         across = 1 if axis == 0 else 0

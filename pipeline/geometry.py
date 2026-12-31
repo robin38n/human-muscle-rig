@@ -314,8 +314,8 @@ def _surface(s, field, grid, level, bends):
     field = holes.mended(field, level, grid.h, s.hole_mm / 1000 or HOLE, s.torn_mm / 1000)
     dense = _dense(field, grid, level)
     V, F = _even_surface(s, field, grid, level, bends, dense)
-    if holes.through(V, F) > holes.through(*dense):
-        raise RuntimeError(f"{s.id} has {holes.through(V, F)} holes, {holes.through(*dense)} in the lattice")
+    if (found := holes.through(V, F)) and found > (before := holes.through(*dense)):
+        raise RuntimeError(f"{s.id} has {found} holes, {before} in the lattice")
     return V, F
 
 

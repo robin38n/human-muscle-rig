@@ -22,8 +22,10 @@ poses:
   squatting: {upper_arm: {flexion: 122, rotation: -30}, thigh: {flexion: 129, abduction: 20, rotation: 14}, shin: {flexion: 116, rotation: -30}, foot: {dorsiflexion: 26, inversion: -12}}
   knee bent 90: {shin: {flexion: 90}}
   knee bent 100: {shin: {flexion: 100}}
+  knee bent 140: {shin: {flexion: 140}}
   toes bent up 60: {toes: {extension: 60}}
   foot down 45: {foot: {dorsiflexion: -45}}
+  foot down 60: {foot: {dorsiflexion: -60}}
   arms forward 90 and knees bent 60: {upper_arm: {flexion: 90}, forearm: {flexion: 30}, thigh: {flexion: 30}, shin: {flexion: 60}}
   arms forward 130 and fists: {upper_arm: {flexion: 130}, fingers_01: {flexion: 80}, fingers_02: {flexion: 90}, fingers_03: {flexion: 60}, thumb_02: {flexion: 40}, thumb_03: {flexion: 50}, foot: {dorsiflexion: 20}}
   arms overhead: {upper_arm: {flexion: 175}, toes: {extension: 40}}
@@ -319,7 +321,7 @@ places:
     radius: 63
     of: [external_oblique]
     measures:
-      ragged: {limit: {male: 4.1, female: 4.8}, soft: 16}
+      ragged: {limit: {male: 3, female: 4.2}, soft: 16}
   trunk-3:
     where: rectus abdominis with the trunk curled up
     pose: trunk curled up
@@ -328,7 +330,7 @@ places:
     radius: 76
     of: [rectus_abdominis]
     measures:
-      creased: {limit: {male: 1.3, female: 0.51}}
+      creased: {limit: {male: 0.31, female: 0.1}}
   trunk-4:
     where: sheet of the lower back over the tailbone
     pose: rest
@@ -350,7 +352,7 @@ places:
       ragged: {limit: {male: 0.49, female: 0.54}, soft: 4}
   trunk-6:
     where: sheet of the lower back in a side bend
-    pose: side bend
+    pose: trunk to the left
     view: [180, 0]
     at: {male: [0.052, 0.932, 0.017], female: [0.051, 0.864, 0.021]}
     radius: 29
@@ -375,7 +377,7 @@ places:
     follow: [linea_alba]
     of: [linea_alba]
     measures:
-      bent: {limit: {male: 32, female: 26}}
+      bent: {limit: {male: 20, female: 22}}
   hip-1:
     where: tensor fasciae latae at the bent hip
     pose: hip bent 90
@@ -436,8 +438,8 @@ places:
     part: leg
     of: [rectus_femoris, vastus_intermedius]
     measures:
-      loose: {limit: {male: 44, female: 36}, of: [rectus_femoris], bones: [patella]}
-      creased: {limit: {male: 1.2, female: 1.7}}
+      loose: {limit: {male: 3.6, female: 3}, of: [rectus_femoris], bones: [patella]}
+      creased: {limit: {male: 0.22, female: 0.14}}
   leg-2:
     where: outer hamstring at the bent knee
     pose: knee bent 90
@@ -447,8 +449,8 @@ places:
     part: leg
     of: [biceps_femoris_long, biceps_femoris_short]
     measures:
-      bent: {limit: {male: 110, female: 133}, of: [biceps_femoris_long]}
-      creased: {limit: {male: 1.7, female: 1.5}}
+      bent: {limit: {male: 23, female: 22}, of: [biceps_femoris_long]}
+      creased: {limit: {male: 0.29, female: 0.32}}
   leg-3:
     where: tendons of the inner thigh at the bent knee
     pose: knee bent 100
@@ -458,8 +460,8 @@ places:
     part: leg
     of: [sartorius, gracilis, semitendinosus, semimembranosus]
     measures:
-      bent: {limit: {male: 119, female: 130}, of: [semitendinosus]}
-      creased: {limit: {male: 1.3, female: 1.5}}
+      bent: {limit: {male: 45, female: 43}, of: [semitendinosus]}
+      creased: {limit: {male: 0.97, female: 0.71}}
   leg-4:
     where: heads of the calf between the hamstrings
     pose: knee bent 90
@@ -470,7 +472,7 @@ places:
     follow: [semimembranosus, biceps_femoris_long, semitendinosus]
     of: [gastrocnemius_medial, gastrocnemius_lateral]
     measures:
-      over: {limit: {male: 3.6, female: 3.1}, under: [biceps_femoris_long, biceps_femoris_short, semitendinosus, semimembranosus]}
+      over: {limit: {male: 0.37, female: 0.59}, under: [biceps_femoris_long, biceps_femoris_short, semitendinosus, semimembranosus]}
   leg-5:
     where: lower end of the iliotibial tract
     pose: rest
@@ -501,8 +503,8 @@ places:
     part: leg
     of: [extensor_hallucis_longus, extensor_digitorum_longus]
     measures:
-      bent: {limit: {male: 49, female: 49}, of: [extensor_hallucis_longus]}
-      loose: {limit: {male: 3.8, female: 3.4}, bones: [foot_bones]}
+      bent: {limit: {male: 20, female: 17}, of: [extensor_hallucis_longus]}
+      loose: {limit: {male: 3.1, female: 3}, bones: [foot_bones]}
   leg-8:
     where: tendon of the heel with the foot pointed
     pose: foot down 45
@@ -512,7 +514,7 @@ places:
     part: leg
     of: [soleus, calcaneal_tendon]
     measures:
-      bent: {limit: {male: 35, female: 36}}
+      bent: {limit: {male: 24, female: 21}}
   leg-9:
     where: sheet under the sole
     pose: rest
@@ -524,6 +526,36 @@ places:
     of: [plantar_aponeurosis]
     measures:
       ragged: {limit: {male: 1.2, female: 1.2}, soft: 2}
+  leg-10:
+    where: tendon of the heel over the long flexors of the toes, foot pointed as far as it goes
+    pose: foot down 60
+    view: [180, 20]
+    at: {male: [-0.062, 0.039, 0.042], female: [-0.053, 0.036, 0.047]}
+    radius: 40
+    part: leg
+    of: [calcaneal_tendon]
+    measures:
+      over: {limit: {male: 0.1, female: 0.1}, of: [flexor_hallucis_longus, flexor_digitorum_longus], under: [calcaneal_tendon]}
+  leg-11:
+    where: lower edge of vastus medialis on the thigh bone and the kneecap
+    pose: knee bent 90
+    view: [60, 0]
+    at: {male: [-0.055, 0.415, 0.115], female: [-0.05, 0.381, 0.108]}
+    radius: 36
+    part: leg
+    of: [vastus_medialis]
+    measures:
+      loose: {limit: {male: 12.3, female: 13.5}, bones: [femur, patella]}
+  leg-12:
+    where: vastus medialis over the inner condyle, knee bent as far as it goes
+    pose: knee bent 140
+    view: [60, -25]
+    at: {male: [-0.055, 0.415, 0.115], female: [-0.05, 0.381, 0.108]}
+    radius: 36
+    part: leg
+    of: [vastus_medialis]
+    measures:
+      over: {limit: {male: 0.1, female: 0.1}, of: [femur], under: [vastus_medialis], within: 14}
 
 everywhere:
   poses: [rest, arms forward 90 and knees bent 60, arms forward 130 and fists, arms overhead, hang, arms out 45 and turned out, arms out 45 and turned in, arms out 90 and elbows bent, arms out 150, arm across the chest, arms back 50, arms far back, blades up, blades back and down, trunk forward, trunk back, trunk to the left, trunk to the right, turned to the left, turned to the right, hips and knees bent 90, squatting]
@@ -535,10 +567,10 @@ everywhere:
     adductor_pollicis: {creased: {male: 23, female: 19}}
     anconeus: {creased: {male: 27, female: 16}}
     biceps_brachii_short: {creased: {male: 72, female: 90}}
-    biceps_femoris_long: {creased: {male: 123, female: 101}, stretched: {male: 17, female: 9}}
-    biceps_femoris_short: {creased: {male: 14, female: 12}}
+    biceps_femoris_long: {creased: {male: 88, female: 72}, stretched: {male: 17, female: 9}}
+    biceps_femoris_short: {creased: {male: 39, female: 22}, stretched: {male: 20, female: 14}}
     brachioradialis: {creased: {male: 99, female: 69}}
-    calcaneal_tendon: {creased: {male: 21, female: 17}}
+    calcaneal_tendon: {creased: {male: 20, female: 17}}
     coracobrachialis: {creased: {male: 31, female: 28}}
     deltoid_anterior: {creased: {male: 227, female: 174}}
     deltoid_lateral: {creased: {male: 168, female: 120}, stretched: {male: 6, female: 6}}
@@ -547,10 +579,10 @@ everywhere:
     extensor_carpi_radialis_longus: {creased: {male: 76, female: 50}}
     extensor_carpi_ulnaris: {creased: {male: 32, female: 24}}
     extensor_digitorum: {creased: {male: 191, female: 148}}
-    extensor_digitorum_longus: {creased: {male: 300, female: 251}}
+    extensor_digitorum_longus: {creased: {male: 282, female: 244}}
     extensor_hallucis_brevis: {creased: {male: 10, female: 12}}
     extensor_hallucis_longus: {creased: {male: 73, female: 60}}
-    external_oblique: {creased: {male: 516, female: 699}, stretched: {male: 5, female: 3}}
+    external_oblique: {creased: {male: 516, female: 699}}
     fibularis_brevis: {creased: {male: 11, female: 10}}
     fibularis_longus: {creased: {male: 16, female: 11}}
     flexor_carpi_radialis: {creased: {male: 15, female: 19}}
@@ -562,20 +594,19 @@ everywhere:
     flexor_hallucis_brevis: {creased: {male: 12, female: 12}}
     flexor_hallucis_longus: {creased: {male: 28, female: 19}}
     flexor_pollicis_longus: {creased: {male: 49, female: 36}}
-    gastrocnemius_lateral: {creased: {male: 59, female: 51}}
-    gastrocnemius_medial: {creased: {male: 12, female: 12}}
+    gastrocnemius_lateral: {creased: {male: 36, female: 26}}
     gluteus_maximus: {creased: {male: 269, female: 170}, stretched: {male: 55, female: 33}}
-    gluteus_medius: {creased: {male: 14, female: 14}}
-    gracilis: {creased: {male: 116, female: 108}, stretched: {male: 9, female: 6}}
+    gluteus_medius: {creased: {male: 14, female: 13}}
+    gracilis: {creased: {male: 105, female: 97}, stretched: {male: 9, female: 6}}
     hypothenar_muscles: {creased: {male: 25, female: 14}}
-    iliotibial_tract: {creased: {male: 196, female: 138}}
+    iliotibial_tract: {creased: {male: 109, female: 82}}
     infrahyoid_muscles: {creased: {male: 183, female: 145}}
     interossei_foot: {creased: {male: 24, female: 21}}
     interossei_hand: {creased: {male: 82, female: 78}}
     larynx: {creased: {male: 25, female: 13}}
     latissimus_dorsi: {creased: {male: 1409, female: 1193}, stretched: {male: 378, female: 323}}
     levator_scapulae: {creased: {male: 32, female: 22}}
-    linea_alba: {creased: {male: 119, female: 99}}
+    linea_alba: {creased: {male: 113, female: 94}}
     little_toe_muscles: {creased: {male: 42, female: 38}}
     lumbricals_hand: {creased: {male: 23, female: 23}}
     palmaris_longus: {creased: {male: 160, female: 125}}
@@ -585,15 +616,15 @@ everywhere:
     pectoralis_major_sternocostal: {creased: {male: 402, female: 423}, stretched: {male: 101, female: 73}}
     pectoralis_minor: {creased: {male: 15, female: 18}}
     plantar_aponeurosis: {creased: {male: 33, female: 28}}
-    rectus_abdominis: {creased: {male: 277, female: 104}}
-    rectus_femoris: {creased: {male: 119, female: 81}, stretched: {male: 34, female: 20}}
+    rectus_abdominis: {creased: {male: 247, female: 73}}
+    rectus_femoris: {creased: {male: 55, female: 48}, stretched: {male: 34, female: 20}}
     rhomboids: {creased: {male: 11, female: 10}}
-    sartorius: {creased: {male: 86, female: 72}, stretched: {male: 4, female: 3}}
+    sartorius: {creased: {male: 53, female: 42}}
     scalenes: {creased: {male: 106, female: 83}}
-    semimembranosus: {creased: {male: 66, female: 68}, stretched: {male: 16, female: 11}}
-    semitendinosus: {creased: {male: 135, female: 113}, stretched: {male: 26, female: 19}}
+    semimembranosus: {creased: {male: 56, female: 57}, stretched: {male: 16, female: 11}}
+    semitendinosus: {creased: {male: 119, female: 101}, stretched: {male: 26, female: 19}}
     serratus_anterior: {creased: {male: 352, female: 338}}
-    soleus: {creased: {male: 45, female: 52}}
+    soleus: {creased: {male: 45, female: 49}}
     sternocleidomastoid: {creased: {male: 195, female: 158}}
     subscapularis: {creased: {male: 19, female: 15}}
     suprahyoid_muscles: {creased: {male: 13, female: 10}, stretched: {male: 4, female: 3}}
@@ -610,6 +641,5 @@ everywhere:
     triceps_lateral: {creased: {male: 37, female: 27}}
     triceps_long: {creased: {male: 138, female: 122}, stretched: {male: 26, female: 19}}
     triceps_medial: {creased: {male: 47, female: 33}}
-    vastus_intermedius: {stretched: {male: 3, female: 4}}
-    vastus_lateralis: {creased: {male: 56, female: 41}, stretched: {male: 12, female: 5}}
-    vastus_medialis: {creased: {male: 15, female: 12}}
+    vastus_lateralis: {creased: {male: 128, female: 98}, stretched: {male: 43, female: 26}}
+    vastus_medialis: {creased: {male: 54, female: 44}, stretched: {male: 45, female: 26}}
