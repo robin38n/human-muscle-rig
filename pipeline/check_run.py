@@ -148,7 +148,11 @@ def rays_from_outside(m, frames, known=None):
 LIMITS = {
     "see-through": {"see_through": surface.SEE_THROUGH},
     "limbs out of the trunk": {f"limbs_{part}": limit for part, limit in body.LIMB_LIMITS.items()},
-    "broad muscles lie close": {"standing_off": body.LYING_LIMIT, "come_through": body.THROUGH_LIMIT},
+    "broad muscles lie close": {
+        "standing_off": body.LYING_LIMIT,
+        "come_through": body.THROUGH_LIMIT,
+        "hole": body.HOLE_LIMIT,
+    },
     "structures stay apart": {"crossing": body.CONTACT_LIMITS["clip"]},
 }
 
