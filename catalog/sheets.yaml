@@ -676,7 +676,7 @@ sheets:
     rounded: [0, 1.5]
     thickness: [1.4, 1.04, 0.83]
     depth: [0.2, 1, 1]
-    cover: [2]
+    cover: [2, 2.5]
   - structure: plantar_aponeurosis
     part: plantar_aponeurosis_slip_3
     region: sole
@@ -687,7 +687,7 @@ sheets:
     rounded: [0, 1.5]
     thickness: [1.4, 0.91, 0.73]
     depth: [0.2, 1, 1]
-    cover: [2]
+    cover: [2, 3]
   - structure: plantar_aponeurosis
     part: plantar_aponeurosis_slip_4
     region: sole
@@ -698,7 +698,7 @@ sheets:
     rounded: [0, 1.5]
     thickness: [1.4, 0.84, 0.67]
     depth: [0.2, 1, 1]
-    cover: [2]
+    cover: [2, 3]
   - structure: plantar_aponeurosis
     part: plantar_aponeurosis_slip_5
     region: sole
@@ -719,6 +719,7 @@ sheets:
       - [[-59, null, 49], [-77.5, null, 98], [-97, null, 147]]
     rounded: [1, 1]
     thickness: [2.8, 3.1, 2.2, 1.0]
+    least: 1
     depth: [0, 0, 0.3]
     cover: [6, 6, 2]
   - structure: plantar_aponeurosis
