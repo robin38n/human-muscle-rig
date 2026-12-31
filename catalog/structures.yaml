@@ -1057,6 +1057,7 @@ structures:
     side: paired
     group: quads
     names: {la: Musculus rectus femoris, en: Rectus femoris, de: Gerader Oberschenkelmuskel}
+    bends: [{joints: [shin], within_mm: 110, edge_mm: 12}]
     parts:
       - {element: FJ1433, name: right rectus femoris}
   - id: vastus_lateralis
