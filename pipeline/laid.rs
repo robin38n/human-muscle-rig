@@ -71,6 +71,7 @@ pub struct Pulls<'a> {
 pub struct How<'a> {
     pub phases: Given<'a, [usize; 2]>,
     pub refresh: usize,
+    pub most: usize,
     pub momentum: f64,
     pub stride: f64,
     pub ridge: f64,
@@ -544,7 +545,7 @@ impl<'a> Search<'a> {
             if much == 0.0 {
                 continue;
             }
-            self.load += 0.5 * much * spot.beyond(felt.off());
+            self.load += spot.price(felt.off());
             let (way, slope) = (felt.way(), &mut self.slope[b * n..][..n]);
             for (i, share) in spot.corners.iter().zip(spot.shares) {
                 let (slope, much) = (&mut slope[*i as usize], share * much);
@@ -666,13 +667,24 @@ impl<'a> Search<'a> {
         (0..m).for_each(|r| own.stiff[r * m + r] += ridge);
     }
 
-    fn step(&mut self, stiffly: bool, keep: usize) {
+    fn used_around(&self, i: usize, j: usize) -> bool {
+        let around = &self.s.like[self.s.like_first[i]..self.s.like_first[i + 1]];
+        around.iter().chain([&i]).any(|k| self.w[k * self.s.joints + j] > 0.0)
+    }
+
+    fn step(&mut self, stiffly: bool, keep: usize, fills: bool) {
         let joints = self.s.joints;
-        let on = if keep > 0 { 0.0 } else { self.how.momentum };
         let mut all = std::mem::take(&mut self.own);
         let (mut pull, mut now) = (vec![], vec![]);
         for (own, i) in all.iter_mut().zip(&self.moving) {
-            let (may, from) = (own.may.clone(), i * joints);
+            let from = i * joints;
+            let used = own.may.iter().filter(|j| self.w[from + **j] > 0.0).count();
+            let room = fills && used < self.how.most;
+            if room {
+                own.may = (0..joints).filter(|j| self.used_around(*i, *j)).collect();
+            }
+            let on = if room || keep > 0 { 0.0 } else { self.how.momentum };
+            let may = own.may.clone();
             self.slope_of(*i, &may, &mut pull);
             now.clear();
             now.extend(may.iter().map(|j| self.w[from + j]));
@@ -686,7 +698,10 @@ impl<'a> Search<'a> {
             if keep > 0 {
                 own.choose(keep, &pull, TIE * self.round(*i), self.how.margin, &mut now);
             } else {
-                own.settle(&pull, &mut now);
+                own.settle(if room { self.how.most } else { joints }, &pull, &mut now);
+            }
+            if room {
+                own.leave_the_rest();
             }
             for (j, now) in may.iter().zip(&now) {
                 let w = &mut self.w[from + j];
@@ -704,12 +719,17 @@ impl<'a> Search<'a> {
         self.placed();
     }
 
+    fn allow(&mut self, those_it_has: bool) {
+        let joints = self.s.joints;
+        for (own, i) in self.own.iter_mut().zip(&self.moving) {
+            own.may = (0..joints).filter(|j| !those_it_has || self.w[i * joints + j] > 0.0).collect();
+        }
+    }
+
     fn settle(&mut self, steps: usize, keep: usize) {
         let (mut least, mut safe) = (f64::INFINITY, self.w.clone());
-        let (joints, only) = (self.s.joints, keep == THOSE_IT_HAS);
-        for (own, i) in self.own.iter_mut().zip(&self.moving) {
-            own.may = (0..joints).filter(|j| !only || self.w[i * joints + j] > 0.0).collect();
-        }
+        let only = keep == THOSE_IT_HAS;
+        self.allow(only);
         let keep = if only { 0 } else { keep };
         self.begin(&safe);
         for k in 0..=steps {
@@ -721,13 +741,16 @@ impl<'a> Search<'a> {
             if look && !(self.load <= RUNAWAY * least) {
                 self.stride *= 2.0;
                 self.begin(&safe);
+                if only {
+                    self.allow(only);
+                }
                 self.feel(true);
             } else if look && self.load < least {
                 least = self.load;
                 safe.copy_from_slice(&self.w);
             }
             if k < steps {
-                self.step(look, if k == 0 { keep } else { 0 });
+                self.step(look, if k == 0 { keep } else { 0 }, only && look);
             }
             if k == 0 && keep > 0 {
                 least = f64::INFINITY;

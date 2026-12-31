@@ -60,7 +60,7 @@ impl Shares {
         height
     }
 
-    pub fn settle(&mut self, pull: &[f64], w: &mut [f64]) {
+    pub fn settle(&mut self, many: usize, pull: &[f64], w: &mut [f64]) {
         let all = self.may.len();
         let least = NOTHING * pull.iter().fold(0.0f64, |most, pull| most.max(pull.abs()));
         for _ in 0..4 * all + 8 {
@@ -90,7 +90,7 @@ impl Shares {
                     most = (held - height, j);
                 }
             }
-            if most.1 == all {
+            if most.1 == all || self.on.len() == many {
                 return;
             }
             let at = self.on.partition_point(|j| *j < most.1);
@@ -101,7 +101,7 @@ impl Shares {
 
     pub fn choose(&mut self, many: usize, pull: &[f64], tie: f64, margin: f64, w: &mut [f64]) {
         let now: Vec<usize> = (0..w.len()).filter(|j| w[*j] > 0.0).collect();
-        self.settle(pull, w);
+        self.settle(w.len(), pull, w);
         if self.on.len() > many {
             let (mut from, mut best) = (self.on.clone(), None);
             if now.len() <= many {
@@ -116,7 +116,15 @@ impl Shares {
             (0..best.many).for_each(|k| w[best.on[k]] = best.w[k]);
             self.on = best.on[..best.many].to_vec();
         }
-        self.may = self.on.iter().map(|j| self.may[*j]).collect();
+        self.leave_the_rest();
+    }
+
+    pub fn leave_the_rest(&mut self) {
+        let (stiff, on, all) = (&self.stiff, &self.on, self.may.len());
+        self.stiff = on.iter().flat_map(|r| on.iter().map(move |q| stiff[r * all + q])).collect();
+        self.may = on.iter().map(|j| self.may[*j]).collect();
+        self.on = (0..self.may.len()).collect();
+        self.factored();
     }
 
     fn worth(&self, pull: &[f64], w: &[f64]) -> f64 {

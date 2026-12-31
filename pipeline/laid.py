@@ -12,7 +12,7 @@ ASLANT = 0.5
 TOGETHER = 2.0
 CONTACT = 2e6, 1.2e4
 FAIR, OUT = 3.0, 0.004
-COSTS = "contact", "volume", "fair", "flat", "stands", "settled", "stay", "pull", "blend"
+COSTS = "contact", "volume", "fair", "flat", "stands", "settled", "stay", "pull", "blend", "fills", "deep"
 LEAST, MOST, SLACK = 0.0005, 0.0015, 0.001
 OUTSIDE = 0.6, 0.003
 TOUCH = 0.0025
@@ -169,7 +169,7 @@ class Sheet:
         return np.c_[a, other[facing][first]]
 
 
-def _touching(sheet, moves, beneath, above, trunk, contact, stands, settled, covered):
+def _touching(sheet, moves, beneath, above, trunk, contact, stands, settled, covered, deep):
     (sink, lift, against), still = (*contact, contact[0])[:3], sheet.spots(sheet.V)
     off, way = beneath.at(still)
     inner = np.einsum("ij,ij->i", sheet.facing, way) < FACING * np.linalg.norm(way, axis=1)
@@ -186,13 +186,14 @@ def _touching(sheet, moves, beneath, above, trunk, contact, stands, settled, cov
         some = moves[sheet.corners].any(axis=1) & ((sinks > 0) | (lifts > 0))
         columns = sheet.corners, sheet.within, np.full(len(some), which == 1), least, most, sinks, lifts
         rows.append([column[some] for column in columns])
-    return native.struct("lying", "Touches", **dict(zip(names, map(np.concatenate, zip(*rows)))))
+    columns = dict(zip(names, map(np.concatenate, zip(*rows))))
+    return native.struct("lying", "Touches", **columns, deep=deep[0], deeper=deep[1])
 
 
 def searched(
     sheet, matrices, joints, held, given, start, beneath, above=None, trunk=None, *, contact=CONTACT, volume=VOLUME,
     fair=FAIR, flat=(0.0, AS_BROAD), stands=np.inf, settled=0.0, stay=0.0, pull=TOGETHER, beside=None, rises=None,
-    covered=None, blend=0,
+    covered=None, blend=0, fills=False, deep=(1.0, 0.0),
 ):  # fmt: skip
     n, poses, moves = len(sheet.V), len(matrices), ~held
     cost.units(n * poses)
@@ -219,13 +220,13 @@ def searched(
         axis=axis, least=least, rise=2 * rate,
     )  # fmt: skip
     covered = np.ones(n) if covered is None else covered
-    touches = _touching(sheet, moves, beneath, above, trunk, contact, stands, settled, covered)
+    touches = _touching(sheet, moves, beneath, above, trunk, contact, stands, settled, covered, deep)
     w = np.ascontiguousarray(w)
 
     fields = beneath.held, (above or beneath).held
 
     def search(*phases):
-        how = native.struct("laid", "How", phases=np.array(phases), **SEARCH)
+        how = native.struct("laid", "How", phases=np.array(phases), most=KEPT if fills else 0, **SEARCH)
         native.compiled("laid", "settled")(laid, pulls, touches, *fields, how, w.reshape(-1))
 
     if not blend:

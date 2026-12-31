@@ -359,7 +359,7 @@ class Asked:
             "stay": 0.6 * rng.random(len(V)), "pull": laid.TOGETHER,
             "beside": (own, V[own, None] + rng.normal(scale=0.002, size=(len(own), poses, 3)), np.full(len(own), 1e-3)),
             "rises": (np.tile(own, 2), np.repeat([1, 0], len(own)), low, 300 * rng.random(2 * len(own))),
-            "flat": (3.0, 0.02), "covered": rng.random(len(V)),
+            "flat": (3.0, 0.02), "covered": rng.random(len(V)), "deep": (0.001, 5.0),
         }  # fmt: skip
 
     def found(self, start=None):
@@ -371,7 +371,8 @@ class Asked:
 
     def cost(self, w):
         sheet, how, x = self.sheet, self.how, self.at(w)
-        (sink, lift, against), (thinner, thicker) = how["contact"], how["volume"]
+        (sink, lift, against), (thinner, thicker), (deep, deeper) = how["contact"], how["volume"], how["deep"]
+        sunk = lambda under: np.maximum(under, 0) ** 2 + deeper * np.maximum(under - deep, 0) ** 2  # noqa: E731
         i, j = sheet.pairs.T
         change = np.linalg.norm(x[i] - x[j], axis=2) - sheet.length[:, None]
         over = np.maximum(change + sheet.length[:, None] * (1 - laid.SEARCH["taut"]), 0)
@@ -386,12 +387,12 @@ class Asked:
         most = np.maximum(np.minimum(off, how["stands"]), laid.MOST) + laid.SLACK
         now, up = (np.stack([field.at(spots[:, p], p)[0] for p in range(x.shape[1])], axis=1)
                       for field in (self.beneath, self.above))  # fmt: skip
-        each.append(shares * sink * np.maximum(least[:, None] - now, 0) ** 2)
+        each.append(shares * sink * sunk(least[:, None] - now))
         lifts = inner * (lift + how["settled"] * sheet.spots(self.trunk))
         each.append(shares * lifts[:, None] * np.maximum(now - most[:, None], 0) ** 2)
         under = np.minimum(laid.OUTSIDE[0] * covered, laid.OUTSIDE[1])
         hold = ~inner * against * sheet.spots(how["covered"])
-        each.append(shares * hold[:, None] * np.maximum(under[:, None] - up, 0) ** 2)
+        each.append(shares * hold[:, None] * sunk(under[:, None] - up))
         own, theirs, away = how["beside"]
         tie = how["pull"] / laid.OUT**2 * sheet.area[own]
         each.append(tie[:, None] * (np.linalg.norm(x[own] - theirs, axis=2) - away[:, None]) ** 2)
@@ -443,6 +444,24 @@ def test_what_the_search_finds_hangs_neither_on_the_start_nor_on_the_last_bits(a
         asked.cost(asked.found(start)) for start in (asked.W, np.eye(len(asked.joints))[asked.W.argmax(axis=1)])
     )
     assert np.isclose(begun, other, rtol=0.1)
+
+
+def test_a_point_with_room_for_another_joint_takes_the_one_around_it_that_helps(asked, monkeypatch):
+    monkeypatch.setattr(laid, "STEPS", ((300, 0), (300, laid.KEPT)))
+    monkeypatch.setitem(laid.SEARCH, "ridge", 1e-6)
+    monkeypatch.setitem(asked.how, "blend", 20)
+    monkeypatch.setitem(asked.how, "fills", True)
+    w, by, like = asked.found(), 1e-3, asked.sheet.like
+    cost, used, around = asked.cost(w), w > 0, np.zeros(w.shape, bool)
+    np.logical_or.at(around, like.row(), used[like.to])
+    room = ~asked.held & (used.sum(axis=1) < laid.KEPT)
+    left = np.argwhere(room[:, None] & around & ~used)
+    assert len(left) > 20
+    for i, j in left:
+        more = w.copy()
+        more[i] *= 1 - by
+        more[i, j] += by
+        assert asked.cost(more) > cost, (i, j)
 
 
 def test_a_search_that_runs_away_goes_back_and_takes_smaller_steps(asked, monkeypatch):

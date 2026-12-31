@@ -23,6 +23,8 @@ pub struct Touches<'a> {
     pub most: Given<'a, f64>,
     pub sink: Given<'a, f64>,
     pub lift: Given<'a, f64>,
+    pub deep: f64,
+    pub deeper: f64,
 }
 
 pub struct Felt {
@@ -82,6 +84,8 @@ pub struct Spot {
     pub most: f64,
     pub sink: f64,
     pub lift: f64,
+    pub deep: f64,
+    pub deeper: f64,
 }
 
 impl Spot {
@@ -105,7 +109,8 @@ impl Spot {
     #[inline(always)]
     pub fn pushed(&self, off: f64) -> f64 {
         if off < self.least {
-            self.sink * (off - self.least)
+            let under = off - self.least;
+            self.sink * self.deeper.mul_add(lower(under + self.deep, 0.0), under)
         } else if off > self.most {
             self.lift * (off - self.most)
         } else {
@@ -114,8 +119,13 @@ impl Spot {
     }
 
     #[inline(always)]
-    pub fn beyond(&self, off: f64) -> f64 {
-        if off < self.least { off - self.least } else { higher(off - self.most, 0.0) }
+    pub fn price(&self, off: f64) -> f64 {
+        if off < self.least {
+            let (under, far) = (off - self.least, lower(off - self.least + self.deep, 0.0));
+            0.5 * self.sink * under.mul_add(under, self.deeper * far * far)
+        } else {
+            0.5 * self.lift * higher(off - self.most, 0.0).powi(2)
+        }
     }
 
     pub fn room(&self, off: f64, near: f64) -> f64 {
@@ -125,7 +135,8 @@ impl Spot {
     }
 
     pub fn rate(&self, off: f64, near: f64) -> f64 {
-        let sinks = if self.sink > 0.0 && off - self.least - near <= 0.0 { self.sink } else { 0.0 };
+        let deeper = if off - self.least + self.deep - 2.0 * near <= 0.0 { self.deeper } else { 0.0 };
+        let sinks = if self.sink > 0.0 && off - self.least - near <= 0.0 { self.sink * (1.0 + deeper) } else { 0.0 };
         sinks + if off > self.most { self.lift } else { 0.0 }
     }
 }
@@ -140,6 +151,8 @@ impl Touches<'_> {
             most: self.most[k],
             sink: self.sink[k],
             lift: self.lift[k],
+            deep: self.deep,
+            deeper: self.deeper,
         };
         (0..self.corners.len()).map(spot).collect()
     }
