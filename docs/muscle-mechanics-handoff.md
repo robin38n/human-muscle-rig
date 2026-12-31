@@ -1,5 +1,17 @@
 # Handoff: the limbs' muscles from solved volumes
 
+## Checkpoint on feature/muscle-realism, 2026-12-31
+
+Start at `3fa009b1` or later on [the fork](https://github.com/simon-fritz/human-muscle-rig/tree/feature/muscle-realism). The owner delegated the two decisions below. The original notes describe the starting point at `2ff79dc`. Keep that branch untouched. This page is temporary. Remove it before the final merge.
+
+- The elbow hinge through the trochlea is in use. The knee axis stays put. The merge at `1426f6ba` includes the upstream surface work through `d55cddb6`. Fetch both repositories before continuing. Upstream through `f30cca56` was still being tested separately. Resolve the motion files, rebuild both bodies and retain the stricter checks. Recheck the meshes, joints and pose keys before reusing a solved position.
+- Solver version 33 includes the finer arm grid, contact beside fixed attachments and the pull across a fold with a third side. The last run checked 143 of 556 reference targets successfully, with 409 open. At step zero each body still has two collisions of the humerus with the ribs. The targets are `(20, -20, 15, 0)` and `(50, -20, 60, 0)`. Keep both in the results. At 110° knee flexion and −60° of foot dorsiflexion the male solve still needs a repeatable route to rest. Check the medial triceps tip in deep flexion.
+- The separate archive `Rechenstand-33.zip` contains the reference results and initial estimates. Restore its two tissue directories into a clean build of the same revision. For each of `male` and `female`, use `uv run python -m pipeline tissue --body male --region arm --only solve,judge --jobs 1` with the body in question. Run the same command with `--region leg --warm`, then with `--region hip --warm` and `--region shoulder --warm`. The female leg has estimates only. Without the archive, omit `--warm` throughout. Let the solver validate every saved result.
+- Complete the fitting, export and proof work below. No final shapes are committed. The original brief, specification and draft patch in the ignored folders were unavailable in the cloud. The speed work here was measured independently. The separate German handoff includes per-pose results, timings and the local paths.
+- Fetch before each ordinary push to `simon-fritz:feature/muscle-realism`. Only the final pull request goes to `robin38n/human-muscle-rig`. No merge or release.
+
+## Original handoff
+
 This handoff describes `feature/muscle-mechanics` at `2ff79dc` on 2026-12-29. Remove this page before merging into `main`. See [the current state](muscle-mechanics.md#state) for work since the handoff.
 
 What it is about and how it works: [muscle-mechanics.md](muscle-mechanics.md), [ADR 70](adr/70-muscles-from-solved-volumes.md), and for an app [shapes.md](integration/shapes.md).
