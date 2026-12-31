@@ -533,6 +533,12 @@ def test_a_hanging_arm_rests_against_the_body_instead_of_passing_through_it(tmp_
     assert np.allclose(arm_direction(sk, resting, "_l"), out * 0.3 * [-1, 1, 1], atol=1e-6)
 
 
+def test_each_part_is_thinned_from_its_own_first_point_so_both_sides_keep_the_same():
+    kept = np.split(pose.thinned(np.repeat([5, 9, 2], [7, 7, 4]), 3), [7, 14])
+    assert np.array_equal(kept[0], kept[1]) and np.flatnonzero(kept[0]).tolist() == [0, 3, 6]
+    assert np.flatnonzero(kept[2]).tolist() == [0, 3] and not len(pose.thinned(np.zeros(0, int), 3))
+
+
 def test_a_following_joint_keeps_pointing_at_its_point_on_the_leader(tmp_path):
     positions = np.array([[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]])
     axes = {"trunk": {}, "strut": {}, "blade": {"turn": np.array([0.0, 0.0, 1.0])}}
