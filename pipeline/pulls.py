@@ -210,7 +210,7 @@ def describe(skeleton):
         return entry | {"axis": pose.rounded(w.axis), "rest": round(w.rest, 6)}
 
     def place(p):
-        entry = {"joint": skeleton.names[p.joint], "offset": pose.rounded(p.offset)}
+        entry = {"joint": skeleton.names[p.joint], "offset": pose.rounded(p.offset, digits=8)}
         return entry | {"winds": [wind(w) for w in p.winds]} if p.winds else entry
 
     table = tables.read(lines.TABLE)

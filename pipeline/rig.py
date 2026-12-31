@@ -7,7 +7,7 @@ import numpy as np
 from scipy.optimize import least_squares
 from scipy.spatial import cKDTree
 
-from . import bodies, catalog, kept, lattice, meshops, tables
+from . import bodies, catalog, kept, lattice, meshops, solvers, tables
 from .paths import BODIES, BODY, BUILD, RIG, build_of
 from .tree import Tree
 

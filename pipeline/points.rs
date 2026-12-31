@@ -4,8 +4,10 @@ use crate::figure::{Figure, Place, Vector, dot, put, span};
 use crate::handed::Given;
 use std::array::from_fn;
 
+#[derive(Clone, Copy)]
 #[repr(C)]
 pub struct Points<'a> {
+    pub forms: &'a crate::morphs::Forms<'a>,
     pub places: Given<'a, [f64; 3]>,
     pub first: Given<'a, usize>,
     pub joints: Given<'a, usize>,
@@ -22,6 +24,20 @@ pub fn unbound<const ROWS: usize>(figure: &Figure, world: &[Place<ROWS>], out: &
 }
 
 impl Points<'_> {
+    pub fn shaped<'a>(&'a self, bones: &[Place<3>], points: &'a mut Vec<Vector>) -> Points<'a> {
+        if self.forms.spans.is_empty() {
+            return *self;
+        }
+        if points.is_empty() {
+            points.extend_from_slice(&self.places);
+        }
+        let shares = self.forms.shares(bones);
+        for (i, delta) in self.forms.shifts(&shares) {
+            points[i] = from_fn(|k| self.places[i][k] + delta[k]);
+        }
+        Points { places: points.as_slice().into(), ..*self }
+    }
+
     pub fn height(&self, n: usize, skin: &[Place<3>]) -> f64 {
         let (own, [x, y, z]) = (span(&self.first, n), self.places[n]);
         self.joints[own.clone()].iter().zip(&self.weights[own]).fold(0.0, |sum, (joint, weight)| {

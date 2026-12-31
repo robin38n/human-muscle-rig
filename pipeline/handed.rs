@@ -33,11 +33,18 @@ pub fn higher<T: PartialOrd>(a: T, b: T) -> T {
     if a > b { a } else { b }
 }
 
+#[derive(Clone, Copy)]
 #[repr(C)]
 pub struct Given<'a, T> {
     at: *const T,
     many: usize,
     held: PhantomData<&'a [T]>,
+}
+
+impl<'a, T> From<&'a [T]> for Given<'a, T> {
+    fn from(values: &'a [T]) -> Self {
+        Self { at: values.as_ptr(), many: values.len(), held: PhantomData }
+    }
 }
 
 impl<T> Deref for Given<'_, T> {

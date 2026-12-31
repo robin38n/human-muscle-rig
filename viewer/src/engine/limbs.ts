@@ -250,6 +250,7 @@ export function steps(
   theta: number[],
   toward: (theta: number[]) => number[],
   bounds: (theta: number[]) => number[][],
+  steady?: (step: number[]) => void,
 ) {
   let { residual, jacobian } = rows(theta);
   for (let s = 0; s < REACH_STEPS; s++) {
@@ -267,10 +268,11 @@ export function steps(
         hi.map((v, k) => rad(v - theta[k])),
         svd,
       );
+      steady?.(step);
       const longest = Math.max(...step.map(Math.abs));
       if (longest > REACH_LONGEST) continue;
       const after = rows(theta.map((v, k) => v + deg(step[k])));
-      if (norm(after.residual) <= before || longest < REACH_STILL) found = { step, after, longest };
+      if (norm(after.residual) <= before * (1 + 1e-9) || longest < REACH_STILL) found = { step, after, longest };
     }
     if (!found) break;
     theta = theta.map((v, k) => v + deg(found.step[k]));

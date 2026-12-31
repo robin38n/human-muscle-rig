@@ -330,13 +330,17 @@ fn inside(angles: &[f64], ends: &[[f64; 2]]) -> bool {
     angles.iter().zip(ends).all(|(angle, [low, high])| low - least <= *angle && *angle <= high + least)
 }
 
-fn least_that_brings_inside(ends: &[[f64; 2]], ways: impl Fn(f64) -> [Vector; 2]) -> Option<(f64, usize)> {
-    let brings = |degrees: f64, side: usize| inside(&ways(degrees)[side], &ends[1..]);
+fn least_that_brings_inside(ends: &[[f64; 2]], ways: impl Fn(f64) -> ([Vector; 2], bool)) -> Option<(f64, usize)> {
+    let brings = |degrees: f64, side: usize| {
+        let (found, reachable) = ways(degrees);
+        reachable && inside(&found[side], &ends[1..])
+    };
     let mut best: Option<(f64, usize)> = None;
     for (sign, side) in [(1.0, 0), (-1.0, 0), (1.0, 1), (-1.0, 1)] {
         let [low, high] = ends[0];
         let steps = (1..).map(|k| sign * SWEPT_FINELY * f64::from(k)).take_while(|at| (low..=high).contains(at));
-        let Some(mut enough) = steps.take(REVOLUTION).find(|at| brings(*at, side)) else { continue };
+        let last = best.map_or(REVOLUTION, |(at, _)| (at.abs() / SWEPT_FINELY).ceil() as usize);
+        let Some(mut enough) = steps.take(last).find(|at| brings(*at, side)) else { continue };
         let mut short = enough - sign * SWEPT_FINELY;
         for _ in 0..HALVED {
             let middle = (short + enough) / 2.0;
@@ -350,6 +354,23 @@ fn least_that_brings_inside(ends: &[[f64; 2]], ways: impl Fn(f64) -> [Vector; 2]
 }
 
 pub fn read_back(axes: &[Vector], turn: Turn, ends: &[[f64; 2]], out: &mut [f64]) {
+    read_many(axes, std::slice::from_ref(&turn), ends, out);
+}
+
+pub fn read_many(axes: &[Vector], turns: &[Turn], ends: &[[f64; 2]], out: &mut [f64]) {
+    if axes.is_empty() {
+        return;
+    }
+    let three = match axes {
+        [.., a, b, c] => Some(Three::of([*a, *b, *c])),
+        _ => None,
+    };
+    for (turn, result) in turns.iter().zip(out.chunks_exact_mut(axes.len())) {
+        reading(axes, *turn, ends, three.as_ref(), result);
+    }
+}
+
+fn reading(axes: &[Vector], turn: Turn, ends: &[[f64; 2]], three: Option<&Three>, out: &mut [f64]) {
     let size = turn.iter().fold(0.0, |sum, x| sum + x * x).sqrt();
     let turn @ [x, y, z, w] = turn.map(|x| x / size);
     let near = |radians: &[f64], out: &mut [f64]| {
@@ -367,24 +388,35 @@ pub fn read_back(axes: &[Vector], turn: Turn, ends: &[[f64; 2]], out: &mut [f64]
             let (sum, less) = ((last + ahead).atan2(none - both), (ahead - last).atan2(none + both));
             near(&[sum + less, sum - less], out);
         }
-        [more @ .., a, b, c] => {
-            let (three, last_ends) = (Three::of([*a, *b, *c]), &ends[more.len()..]);
-            let ways = |turn: Turn| three.ways(turn).map(|way| from_fn(|k| within_turn(way[k], last_ends[k])));
-            let found: [Vector; 2] = ways(turn);
+        [more @ .., _, _, _] => {
+            let (three, last_ends) = (three.unwrap(), &ends[more.len()..]);
+            let free = last_ends.as_flattened().iter().all(|end| end.is_infinite());
+            let ways = |turn: Turn| {
+                let (found, reachable) = three.readings(turn);
+                if free {
+                    return (found, reachable);
+                }
+                (found.map(|way| from_fn(|k| within_turn(way[k], last_ends[k]))), reachable)
+            };
+            let (found, reachable) = ways(turn);
             let (first, last) = out.split_at_mut(more.len());
             let turned = found.map(|way| way.iter().fold(0.0, |sum, x| sum + x.abs()));
             first.fill(0.0);
             last.copy_from_slice(&found[usize::from(turned[1] < turned[0] - ROUNDED)]);
-            if last_ends.as_flattened().iter().all(|end| end.is_infinite()) {
-                return;
+            if reachable || more.is_empty() {
+                if free {
+                    return;
+                }
+                if let Some(way) = found.iter().find(|way| inside(&way[..], last_ends)) {
+                    last.copy_from_slice(way);
+                    return;
+                }
             }
-            if let Some(way) = found.iter().find(|way| inside(&way[..], last_ends)) {
-                last.copy_from_slice(way);
-            } else if let [axis] = more {
+            if let [axis] = more {
                 let ways = |degrees: f64| ways(multiplied(back(about(axis, degrees)), turn));
                 if let Some((degrees, side)) = least_that_brings_inside(ends, ways) {
                     first[0] = degrees;
-                    last.copy_from_slice(&ways(degrees)[side]);
+                    last.copy_from_slice(&ways(degrees).0[side]);
                 }
             }
         }
@@ -490,11 +522,15 @@ impl Three {
     }
 
     pub fn ways(&self, turn: Turn) -> [Vector; 2] {
+        self.readings(turn).0
+    }
+
+    fn readings(&self, turn: Turn) -> ([Vector; 2], bool) {
         let [a, b, c] = &self.axes;
         let turned = rotated(&rows(turn), c);
         let ahead = dot(&turned, a);
         let lean = self.side_of_rest * ((ahead - self.fixed) / self.size).clamp(-1.0, 1.0).acos();
-        [lean, -lean].map(|lean| {
+        let ways = [lean, -lean].map(|lean| {
             let middle = self.middle + lean;
             let (sin, cos) = (middle / 2.0).sin_cos();
             let (up, less) = (2.0 * sin * cos, 2.0 * sin * sin);
@@ -504,7 +540,8 @@ impl Three {
             let [x, y, z, w] = multiplied(back(multiplied(by(a, outer), inner)), turn);
             let last = 2.0 * dot(&[x, y, z], c).atan2(w);
             [outer, middle, last].map(|radians| wrapped(radians.to_degrees()))
-        })
+        });
+        (ways, (ahead - self.fixed).abs() <= self.size)
     }
 }
 

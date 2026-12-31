@@ -57,3 +57,41 @@ pub extern "C" fn skinned(
         });
     }
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn shifted(
+    points: Given<usize>,
+    moves: Given<[f64; 3]>,
+    shares: Given<f64>,
+    joints: Given<i32>,
+    weights: Given<f64>,
+    matrices: Given<[[f64; 4]; 3]>,
+    mut out: Filled<[f64; 3]>,
+) {
+    if points.is_empty() || shares.is_empty() {
+        return;
+    }
+    let n = out.len() / shares.len();
+    let width = joints.len() / n;
+    let bones = matrices.len() / shares.len();
+    for (&point, d) in points.iter().zip(moves.iter()) {
+        for (frame, &share) in shares.iter().enumerate() {
+            if share == 0.0 {
+                continue;
+            }
+            let mut add = [0.; 3];
+            for index in point * width..(point + 1) * width {
+                let m = &matrices[frame * bones + joints[index] as usize];
+                for h in 0..3 {
+                    let step = weights[index] * d[h];
+                    for j in 0..3 {
+                        add[j] = added_as_scipy_rounds(add[j], step, m[j][h]);
+                    }
+                }
+            }
+            for j in 0..3 {
+                out[frame * n + point][j] += share * add[j];
+            }
+        }
+    }
+}

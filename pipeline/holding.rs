@@ -105,6 +105,7 @@ pub struct Body<'a> {
 
 #[derive(Default)]
 pub struct Scratch {
+    pub changes: crate::tiles::Changes,
     pub world: Vec<Place<3>>,
     pub bones: Vec<Place<3>>,
     pub lowest: Lowest,
@@ -132,6 +133,8 @@ pub fn above_the_floor(
 ) -> Vector {
     scratch.stand(figure, q, &[0.0; 3]);
     scratch.unbind(figure);
+    skin.shape(&scratch.bones, &mut scratch.changes);
+    let skin = &skin.changed(&scratch.changes);
     let up = (&[0.0, 1.0, 0.0], &scratch.bones[..]);
     let low = regions.lowest(skin, region, up, 0.0, |_| true, &mut scratch.lowest);
     [0.0, lift - low.high, 0.0]
@@ -225,6 +228,7 @@ impl Body<'_> {
 
     pub fn unbind(&self, scratch: &mut Scratch) {
         scratch.unbind(self.figure);
+        self.skin.shape(&scratch.bones, &mut scratch.changes);
     }
 
     pub fn centre(&self, q: &[Turn], root: &Vector, scratch: &mut Scratch) -> Vector {
@@ -244,7 +248,8 @@ impl Body<'_> {
     }
 
     fn touching(&self, anchor: usize, way: &Vector, scratch: &mut Scratch) -> Vector {
-        self.regions.touching(self.skin, anchor, (way, &scratch.bones), &mut scratch.lowest)
+        let skin = self.skin.changed(&scratch.changes);
+        self.regions.touching(&skin, anchor, (way, &scratch.bones), &mut scratch.lowest)
     }
 
     pub fn lying(&self, held: &[Held]) -> bool {

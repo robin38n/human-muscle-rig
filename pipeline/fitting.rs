@@ -9,7 +9,7 @@ use crate::figure::{
 use crate::handed::{Given, higher, lower};
 use crate::shapes::{Shape, Spot};
 use crate::tiles::{Skin, ways_along};
-use crate::touching::{NEAR, TOUCH, standing, sunk};
+use crate::touching::{NEAR, SUNK, TOUCH, standing, sunk};
 use std::array::from_fn;
 use std::mem::take;
 
@@ -60,6 +60,14 @@ pub struct Task<'a> {
     pub guided_rests: Given<'a, [f64; 4]>,
     pub first_under: Given<'a, usize>,
     pub under: Given<'a, usize>,
+    pub first_floor: Given<'a, usize>,
+    pub floor: Given<'a, usize>,
+    pub first_excluded: Given<'a, usize>,
+    pub excluded: Given<'a, usize>,
+    pub first_sole: Given<'a, usize>,
+    pub sole: Given<'a, usize>,
+    pub across: Given<'a, [f64; 3]>,
+    pub level: f64,
     pub first_solid: Given<'a, usize>,
     pub shapes: Given<'a, [f64; 30]>,
     pub round_it: Given<'a, bool>,
@@ -124,13 +132,13 @@ impl Cloud {
     }
 }
 
-struct Region {
+pub struct Region {
     points: Vec<usize>,
     tiles: Vec<[usize; 3]>,
 }
 
 impl Region {
-    fn of(skin: &Skin, vertices: &[usize]) -> Self {
+    pub fn of(skin: &Skin, vertices: &[usize]) -> Self {
         let mut points: Vec<usize> = vertices.iter().map(|vertex| skin.place[*vertex]).collect();
         points.sort_unstable();
         let (mut tiles, mut begun) = (Vec::new(), 0);
@@ -143,7 +151,7 @@ impl Region {
         Self { points, tiles }
     }
 
-    fn lowest(&self, skin: &Skin, ways: &[[f64; 4]]) -> (f64, usize) {
+    pub fn lowest(&self, skin: &Skin, ways: &[[f64; 4]]) -> (f64, usize) {
         let bounds: Vec<f64> = self.tiles.iter().map(|[tile, ..]| skin.lowest_of(*tile, ways)).collect();
         let first = (0..bounds.len()).fold(0, |first, k| if bounds[k] < bounds[first] { k } else { first });
         let (mut least, mut found) = (f64::INFINITY, Vec::new());
@@ -214,7 +222,51 @@ impl Solid<'_> {
     }
 }
 
+pub struct Floor<'a> {
+    pub supports: &'a [usize],
+    pub excluded: &'a [usize],
+    pub watched: Vec<usize>,
+}
+
+impl Floor<'_> {
+    pub fn watch(&mut self, light: &Skin, bones: &[Place<3>]) -> bool {
+        if self.supports.is_empty() {
+            return false;
+        }
+        let mut ways = Vec::new();
+        ways_along(&[0.0, 1.0, 0.0], bones, &mut ways);
+        let mut lowest = vec![(f64::INFINITY, NONE); bones.len()];
+        light.tiles_that(
+            |tile| light.lowest_of(tile, &ways) <= -SUNK,
+            |points| {
+                for point in points {
+                    let high = light.high(point, &ways);
+                    if high <= -SUNK && self.excluded.binary_search(&light.vertex[point]).is_err() {
+                        let one = &mut lowest[light.lead[point]];
+                        if high < one.0 || high == one.0 && light.vertex[point] < light.vertex[one.1] {
+                            *one = (high, point);
+                        }
+                    }
+                }
+            },
+        );
+        let before = self.watched.len();
+        for (_, point) in lowest {
+            if point != NONE && !self.watched.contains(&point) {
+                self.watched.push(point);
+            }
+        }
+        self.watched.len() > before
+    }
+
+    pub fn offsets(&self, light: &Skin, ways: &[[f64; 4]]) -> impl Iterator<Item = (usize, f64)> {
+        self.watched.iter().map(|&point| (point, (SHALLOW - light.high(point, ways)) / DEEPER))
+    }
+}
+
 struct Touch<'a> {
+    floor: Floor<'a>,
+    soles: Vec<usize>,
     turn: Turn,
     hip: Vector,
     adrift: Rows,
@@ -261,6 +313,8 @@ impl Root {
 }
 
 struct Pose {
+    light: crate::tiles::Changes,
+    changes: crate::tiles::Changes,
     angles: Vec<f64>,
     composed: Vec<Turn>,
     driven: Vec<f64>,
@@ -371,6 +425,17 @@ fn touch_of<'a>(figure: &Figure, task: &'a Task, skin: &Skin, cloud: &mut Cloud,
         }
     });
     Touch {
+        floor: Floor {
+            supports: &task.floor[span(&task.first_floor, t)],
+            excluded: &task.excluded[span(&task.first_excluded, t)],
+            watched: Vec::new(),
+        },
+        soles: span(&task.first_sole, t)
+            .map(|k| {
+                let [x, y, z] = task.across[k];
+                cloud.point(std::iter::once(Part { bone: task.sole[k], share: [x, y, z, 0.0] }))
+            })
+            .collect(),
         turn: task.turns[t],
         hip: task.hips[t],
         adrift: task.adrift[t],
@@ -415,6 +480,8 @@ impl<'a> Fit<'a> {
             ruled: false,
             learned: false,
             now: Pose {
+                light: crate::tiles::Changes::default(),
+                changes: crate::tiles::Changes::default(),
                 angles: task.base.to_vec(),
                 composed: vec![STILL; joints],
                 driven: task.base.to_vec(),
@@ -462,7 +529,7 @@ impl<'a> Fit<'a> {
 
     fn turn_to(&mut self, x: &[f64]) {
         let Self { figure, task, now, cloud, .. } = self;
-        let Pose { angles, composed, driven, q, world, bones } = now;
+        let Pose { angles, composed, driven, q, world, bones, changes, light } = now;
         angles.copy_from_slice(&task.base);
         for (free, x) in x.iter().enumerate() {
             task.moved[span(&task.first_moved, free)].iter().for_each(|column| angles[*column] += x);
@@ -476,14 +543,53 @@ impl<'a> Fit<'a> {
         for ((bone, world), position) in bones.iter_mut().zip(world.iter()).zip(figure.positions.iter()) {
             *bone = world.map(|row| [row[0], row[1], row[2], row[3] - dot(&[row[0], row[1], row[2]], position)]);
         }
+        if !self.skin.forms.spans.is_empty() {
+            self.skin.shape(bones, changes);
+            let skin = self.skin.changed(changes);
+            let seen = self.touches.iter().flat_map(|touch| &touch.solids).flat_map(Solid::seen);
+            for watched in seen {
+                let at = skin.points[watched.place];
+                let parts = &mut cloud.parts[cloud.first[watched.point]..];
+                for (part, (bone, share)) in parts.iter_mut().zip(skin.held(watched.place)) {
+                    *part = Part::of(bone, at, share);
+                }
+            }
+        }
+        self.light.shape(bones, light);
         cloud.pose(bones);
     }
 
     fn look<T: Taker>(&self, t: usize, own: &[f64], taker: &mut T) {
         let Self { cloud, skin, regions, now, task, .. } = self;
+        let skin = &skin.changed(&now.changes);
         let touch = &self.touches[t];
         let root = Root::of(touch, own);
         let axis = |k: usize, unit: f64| -> Vector { from_fn(|n| if n == k { 1.0 / unit } else { 0.0 }) };
+        for &sole in &touch.soles {
+            let parts = cloud.of(sole);
+            let sine = root.put(parts)[1].clamp(-1.0, 1.0);
+            let cosine = (1.0 - sine * sine).sqrt().max(f64::EPSILON.sqrt());
+            taker.row(&root, parts, &axis(1, cosine * task.level), sine.asin() / task.level);
+        }
+        if !touch.floor.watched.is_empty() {
+            let light = &self.light.changed(&now.light);
+            let mut ways = Vec::new();
+            ways_along(&root.turn[1], &now.bones, &mut ways);
+            ways.iter_mut().for_each(|way| way[3] += root.at[1]);
+            let posed = |surface: &Skin, point| -> Vec<Part> {
+                surface
+                    .held(point)
+                    .map(|(bone, share)| Part::of(bone, surface.points[point], share).posed(&now.bones))
+                    .collect()
+            };
+            for (point, behind) in touch.floor.offsets(light, &ways) {
+                taker.side(Side::Own, &root, &posed(light, point), || axis(1, -DEEPER), behind);
+            }
+            for &region in touch.floor.supports {
+                let (low, point) = regions[region].lowest(skin, &ways);
+                taker.row(&root, &posed(skin, point), &axis(1, task.held_within), low / task.held_within);
+            }
+        }
         for linked in &touch.linked {
             let parts = cloud.of(linked.point);
             let miss = minus(&root.put(parts), &linked.at);
@@ -598,9 +704,12 @@ impl<'a> Fit<'a> {
         self.turn_to(&x[self.roots()..]);
         let mut found = false;
         let Self { task, skin, light, now, cloud, centre, touches, .. } = self;
+        let skin = &skin.changed(&now.changes);
+        let light = &light.changed(&now.light);
         for (touch, own) in touches.iter_mut().zip(x.chunks_exact(ROOT)) {
             let root = Root::of(touch, own);
             let bones: Vec<Place<3>> = now.bones.iter().map(|bone| root.under(bone)).collect();
+            found |= touch.floor.watch(light, &bones);
             let shapes = touch.solids.iter().map(|solid| solid.numbers);
             if touch.stands
                 && let Some((inside, Some(out))) = standing(light, &bones, shapes, &root.put(cloud.of(*centre)))

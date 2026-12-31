@@ -1,6 +1,6 @@
 # How the muscles of the limbs are worked out
 
-Muscles and tendons as volumes that come to rest between the moving bones, worked out before a release (`pipeline/tissue/`, `rig/tissue.yaml`). An app gets skin weights and a few local shapes from it and computes nothing. The decision is [ADR 67](adr/67-muscles-from-solved-volumes.md), what an app does with the shapes stands in [the guide](integration/shapes.md). The [handoff](muscle-mechanics-handoff.md) describes the earlier solver and measurements before the elbow axis changed.
+Muscles and tendons as volumes that come to rest between the moving bones, worked out before a release (`pipeline/tissue/`, `rig/tissue.yaml`). An app gets skin weights and a few local shapes from it and computes nothing. The decision is [ADR 69](adr/69-muscles-from-solved-volumes.md), what an app does with the shapes stands in [the guide](integration/shapes.md). The [handoff](muscle-mechanics-handoff.md) describes the earlier solver and measurements before the elbow axis changed.
 
 ## Why
 

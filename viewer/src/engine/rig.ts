@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { solveLinear } from "./algebra";
 import type { Meta, Quat, Vec3 } from "./meta";
 
 export type Angles = Record<string, Record<string, number>>;
@@ -40,6 +39,7 @@ const deg = THREE.MathUtils.radToDeg;
 const wrap = (a: number) => a - 360 * Math.ceil((a - 180) / 360);
 
 export class Rig {
+  readonly #directions = new Map<number, ReturnType<typeof directions>>();
   readonly joints: RigJoint[];
   readonly index: Map<string, number>;
   readonly #rhythm?: { from: number; share: number; limit: number };
@@ -231,31 +231,13 @@ export class Rig {
       return { [name]: wrap(2 * deg(Math.atan2(axis.x * target.x + axis.y * target.y + axis.z * target.z, target.w))) };
     }
     if (dof.length === 2) return nearestOfTwo(dof, target);
-    const names = dof.map(([name]) => name);
-    if (names.length > 3) {
-      const inner = this.#search(joint, target, names.slice(1));
-      if (inner.error < 1e-12 && inner.outside === 0) return { [names[0]]: 0, ...inner.angles };
+    if (!dof.length) return {};
+    let read = this.#directions.get(joint);
+    if (!read) {
+      read = directions(this.joints[joint]);
+      this.#directions.set(joint, read);
     }
-    return this.#search(joint, target, names).angles;
-  }
-
-  #search(joint: number, target: THREE.Quaternion, names: string[]) {
-    const ranges = names.map((name) => this.limit(joint, name));
-    let best: { theta: number[]; error: number; outside: number } | null = null;
-    for (const seed of seeds(names.length)) {
-      const theta = fit(this, joint, target, names, seed);
-      const error = misfit(this, joint, target, names, theta);
-      const outside = theta.reduce((s, a, i) => s + Math.max(0, ranges[i][0] - a, a - ranges[i][1]), 0);
-      const better =
-        !best ||
-        error < best.error - 1e-9 ||
-        (error < best.error + 1e-9 &&
-          (outside < best.outside - 1e-6 || (outside <= best.outside + 1e-6 && norm(theta) < norm(best.theta))));
-      if (better) best = { theta, error, outside };
-      if (best && best.error < 1e-12 && best.outside === 0) break;
-    }
-    const { theta, error, outside } = best!;
-    return { angles: named(names, theta), error, outside };
+    return read(target);
   }
 
   #between(q: THREE.Quaternion[], a: number, b: number): THREE.Quaternion {
@@ -316,61 +298,95 @@ function nearestOfTwo([[first, a], [second, b]]: RigJoint["dof"], target: THREE.
   return { [first]: wrap(deg(sum + difference)), [second]: wrap(deg(sum - difference)) };
 }
 
-function norm(v: number[]) {
-  return Math.hypot(...v);
+const ROUNDING = 1e-6;
+type Range = [number, number];
+
+function within(degrees: number, [low, high]: Range) {
+  const centre = Number.isFinite(low + high) ? (low + high) / 2 : 0;
+  return centre + wrap(degrees - centre);
 }
 
-function seeds(n: number): number[][] {
-  const steps = [0, -90, 90, -150, 150, -45, 45];
-  let out: number[][] = [[]];
-  for (let i = 0; i < n; i++) out = out.flatMap((s) => steps.map((a) => [...s, a]));
-  return out;
-}
-
-function quatDistance(a: THREE.Quaternion, b: THREE.Quaternion): number {
-  return 1 - Math.abs(a.dot(b));
-}
-
-function misfit(rig: Rig, joint: number, target: THREE.Quaternion, names: string[], theta: number[]): number {
-  return quatDistance(rig.compose(joint, named(names, theta)), target);
-}
-
-function named(names: string[], theta: number[]): Record<string, number> {
-  return Object.fromEntries(names.map((name, i) => [name, theta[i]]));
-}
-
-function fit(rig: Rig, joint: number, target: THREE.Quaternion, names: string[], seed: number[]): number[] {
-  const theta = [...seed];
-  const n = theta.length;
-  const residual = (t: number[]) => {
-    const c = rig.compose(joint, named(names, t));
-    const s = c.dot(target) < 0 ? -1 : 1;
-    return [c.x - s * target.x, c.y - s * target.y, c.z - s * target.z, c.w - s * target.w];
-  };
-  for (let iter = 0; iter < 40; iter++) {
-    const r = residual(theta);
-    const r2 = r.reduce((s, v) => s + v * v, 0);
-    if (r2 < 1e-24) break;
-    const h = 1e-4;
-    const J = theta.map((_, i) => {
-      const plus = [...theta];
-      plus[i] += h;
-      return residual(plus).map((v, k) => (v - r[k]) / h);
-    });
-    const A = J.map((ci) => J.map((cj) => ci.reduce((s, v, k) => s + v * cj[k], 0)));
-    const g = J.map((ci) => -ci.reduce((s, v, k) => s + v * r[k], 0));
-    for (let i = 0; i < n; i++) A[i][i] += 1e-9;
-    const delta = solveLinear(A, g);
-    let step = 1;
-    while (step > 1e-4) {
-      const trial = theta.map((v, i) => v + step * delta[i]);
-      if (residual(trial).reduce((s, v) => s + v * v, 0) < r2) {
-        theta.splice(0, n, ...trial);
-        break;
-      }
-      step /= 2;
+function threeAxes([[, a], [, b], [, c]]: RigJoint["dof"], ranges: Range[]) {
+  const beside = new THREE.Vector3().crossVectors(b, c);
+  const along = b.dot(c);
+  const fixed = a.dot(b) * along;
+  const [x, y] = [a.dot(c) - fixed, a.dot(beside)];
+  const size = Math.hypot(x, y);
+  const zero = Math.atan2(y, x);
+  const turned = new THREE.Vector3();
+  const v = new THREE.Vector3();
+  const cross = new THREE.Vector3();
+  const rest = new THREE.Quaternion();
+  const inner = new THREE.Quaternion();
+  return (turn: THREE.Quaternion) => {
+    turned.copy(c).applyQuaternion(turn);
+    const ahead = turned.dot(a);
+    const lean = (zero > 0 ? -1 : 1) * Math.acos(THREE.MathUtils.clamp((ahead - fixed) / size, -1, 1));
+    function way(signed: number) {
+      const middle = zero + signed;
+      inner.setFromAxisAngle(b, middle);
+      v.copy(c).applyQuaternion(inner);
+      const outer = Math.atan2(cross.crossVectors(v, turned).dot(a), v.dot(turned) - v.dot(a) * ahead);
+      rest.setFromAxisAngle(a, outer).multiply(inner).invert().multiply(turn);
+      const last = 2 * Math.atan2(c.x * rest.x + c.y * rest.y + c.z * rest.z, rest.w);
+      return [outer, middle, last].map((v, i) => within(deg(v), ranges[i]));
     }
-    if (step <= 1e-4) break;
-  }
-  return theta.map(wrap);
+    return { ways: [way(lean), way(-lean)], reachable: Math.abs(ahead - fixed) <= size };
+  };
+}
+
+function directions(joint: RigJoint) {
+  const axes = joint.dof.slice(-3);
+  const ranges = axes.map(([name]) => joint.limits[name]?.limit ?? FREE);
+  const read = threeAxes(axes, ranges);
+  const fits = (q: number[]) => q.every((x, k) => x >= ranges[k][0] && x <= ranges[k][1]);
+  const size = (q: number[]) => Math.abs(q[0]) + Math.abs(q[1]) + Math.abs(q[2]);
+  const extra = joint.dof.length === 4 ? joint.dof[0] : null;
+  const result = (q: number[], lead = 0) => {
+    const angles: Record<string, number> = {};
+    if (extra) angles[extra[0]] = lead;
+    for (let i = 0; i < 3; i++) angles[axes[i][0]] = q[i];
+    return angles;
+  };
+  return (target: THREE.Quaternion) => {
+    const { ways, reachable } = read(target);
+    if (reachable || !extra) {
+      const inside = ways.find(fits);
+      if (inside) return result(inside);
+    }
+    let angles = size(ways[1]) < size(ways[0]) - ROUNDING ? ways[1] : ways[0];
+    if (!extra) return result(angles);
+    const [low, high] = joint.limits[extra[0]]?.limit ?? FREE;
+    const turn = new THREE.Quaternion();
+    const at = (angle: number, side: number) => {
+      const { ways, reachable } = read(turn.setFromAxisAngle(extra[1], -rad(angle)).multiply(target));
+      return reachable && fits(ways[side]) ? ways[side] : null;
+    };
+    let best = 0;
+    for (let side = 0; side < 2; side++)
+      for (const sign of [1, -1]) {
+        const stop = best ? Math.ceil(Math.abs(best)) : 180;
+        for (let d = 1; d <= stop; d++) {
+          let enough = sign * d;
+          if (enough < low || enough > high) break;
+          let found = at(enough, side);
+          if (!found) continue;
+          let short = enough - sign;
+          for (let i = 0; i < 30; i++) {
+            const mid = (short + enough) / 2;
+            const part = at(mid, side);
+            if (part) {
+              found = part;
+              enough = mid;
+            } else short = mid;
+          }
+          if (!best || Math.abs(enough) < Math.abs(best) - ROUNDING) {
+            angles = found;
+            best = enough;
+          }
+          break;
+        }
+      }
+    return result(angles, best);
+  };
 }

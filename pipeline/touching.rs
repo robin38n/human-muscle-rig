@@ -10,7 +10,7 @@ pub const TOUCH: f64 = 0.01;
 const APART: f64 = 0.02;
 const WATCHED: usize = 6;
 const LOOKED_AT: usize = 400;
-const SUNK: f64 = 0.0015;
+pub const SUNK: f64 = 0.0015;
 const ALIKE: f64 = 1e-9;
 
 pub struct Close {

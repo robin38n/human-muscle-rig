@@ -96,30 +96,11 @@ def made(name, home=HERE):
 
 
 @trace.once
-def _processor():
-    command = [RUSTC, "-Ctarget-cpu=native", "--print", "cfg"]
-    return subprocess.run(command, capture_output=True, text=True, check=True).stdout
-
-
-@trace.once
-def compiled(name, function=None):
-    if not RUSTC:
-        return None
-    source, function = _source(name), function or name
-    options = COMPILE
-    if "mod wide;" in source:
-        options = *options, "-Ctarget-cpu=native"
-        source += _processor()
-    made_from = hashlib.sha256((source + repr((options, platform.platform()))).encode()).hexdigest()
-    made = CACHE / f"{name}-{made_from[:16]}.so"
-    if not made.exists():
-        made.parent.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=made.parent) as folder:
-            fresh = Path(folder, made.name)
-            subprocess.run([RUSTC, *options, "-o", fresh, Path(__file__).with_name(f"{name}.rs")], check=True)
-            os.replace(fresh, made)
-    found = getattr(ctypes.CDLL(str(made)), function)
-    asked, given = re.search(rf"C\" fn {function}(?:<'a>)?\((.*?)\)(?: -> (.*?))? {{\n", source, re.S).groups()
+def compiled(name, function=None, home=HERE):
+    function = function or name
+    found = getattr(ctypes.CDLL(str(made(name, home))), function)
+    exported = rf"C\" fn {function}(?:<'a>)?\((.*?)\)(?: -> (.*?))? {{\n"
+    asked, given = re.search(exported, sources(name, home)[f"{name}.rs"], re.S).groups()
     found.argtypes = [_taken(kind.strip()) for kind in re.findall(r": ([^,]+)", asked)]
     found.restype = given and _taken(given)
     return found
@@ -138,11 +119,14 @@ def struct(name, kind, home=HERE, **given):
     if given.keys() != fields.keys():
         raise TypeError(f"{kind} takes {', '.join(fields)}, not {', '.join(given)}")
     out = made()
-    out.arrays = {}
+    out.arrays, out.borrowed = {}, {}
     for field, written in fields.items():
         if rows := _rows(written):
             out.arrays[field] = np.ascontiguousarray(given[field], rows[0]).reshape(-1, *rows[1])
             setattr(out, field, handed(out.arrays[field], rows[1]))
+        elif written.startswith("&") and isinstance(given[field], ctypes.Structure):
+            out.borrowed[field] = given[field]
+            setattr(out, field, ctypes.addressof(given[field]))
         else:
             setattr(out, field, _numbers(written)(*np.ravel(given[field]).tolist()))
     out._as_parameter_ = ctypes.byref(out)

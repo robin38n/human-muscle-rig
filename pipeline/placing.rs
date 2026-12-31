@@ -2,6 +2,7 @@ mod algebra;
 mod figure;
 mod handed;
 mod holding;
+mod morphs;
 mod points;
 mod reaching;
 mod regions;
@@ -201,6 +202,12 @@ impl Stage<'_> {
             Some(source) if source.tilted => Vec::new(),
             Some(source) if source.kind == PLANE && held.target.kind == PLANE => along(held.target.direction),
             _ => [0, 1].map(|k| [axis(k), own[k]]).to_vec(),
+        };
+        let held = if self.reaching.align && held.target.kind == LINE {
+            let at = world[joints[0]].map(|r| r[3]);
+            Held { target: Target::at(minus(&at, &held.target.off(&at))), ..held }
+        } else {
+            held
         };
         let girdle = self.limbs.girdle[span(&self.limbs.first_girdle, limb)].to_vec();
         Some(Limb { joints, held: vec![held], keep, level: None, girdle, knee: None })

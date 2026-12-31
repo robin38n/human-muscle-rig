@@ -257,20 +257,22 @@ def _restore(label, dist, cover, number, at, d):
 
 
 def _strand(owned, source):
-    part, count = ndimage.label(owned)
+    part, count = voxel.labelled(owned)
     if count < 2:
         return np.zeros_like(owned)
     a, b = np.argsort(-np.bincount(part.ravel())[1:], kind="stable")[:2] + 1
     lost = source & ~owned
-    box = ndimage.find_objects(lost, 1)[0]
-    if box is None:
+    coords = np.nonzero(lost)
+    if not len(coords[0]):
         return lost
-    near = tuple(slice(max(0, span.start - 1), span.stop + 1) for span in box)
-    part, here = part[near], lost[near]
-    across = ndimage.binary_dilation(part == a) & here
-    reached = ndimage.binary_propagation(across, mask=here)
-    shared = ndimage.binary_dilation(part == b) & reached
-    lost[near] = ndimage.binary_propagation(shared, mask=reached)
+    near = tuple(slice(max(0, v.min() - 1), v.max() + 2) for v in coords)
+    part = part[near]
+    islands, n = voxel.labelled(lost[near])
+    left, right = np.zeros((2, n + 1), bool)
+    left[islands[voxel.grown(part == a)]] = True
+    right[islands[voxel.grown(part == b)]] = True
+    left[0] = False
+    lost[near] = (left & right)[islands]
     return lost
 
 

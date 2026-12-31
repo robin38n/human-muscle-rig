@@ -264,7 +264,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
                 "name": name,
                 "path": paths[j],
                 "parent": sk.names[sk.parents[j]] if sk.parents[j] >= 0 else None,
-                "position": pose.rounded(sk.positions[j]),
+                "position": pose.rounded(sk.positions[j], digits=8),
                 "mirror": sk.names[sk.mirror[j]],
                 "dof": {rotation: pose.rounded(axis) for rotation, axis in sk.axes[name].items()},
                 **({"limits": ranges[name]} if name in ranges else {}),

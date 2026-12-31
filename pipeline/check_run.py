@@ -87,12 +87,15 @@ def anchors_and_props(source, values):
 
 
 def lite_anchors(source, values):
-    skin = surface_of(source.lite)
-    return holds.check_anchors(source.full, *source.held(), body=skin, enclosing=skin, shown=source.lite, values=values)
+    lite = pose.Own(source.lite)
+    return holds.check_anchors(
+        source.full, *source.held(), against=_against(lite, lite), shown=source.lite, values=values
+    )
 
 
 def lite_stance(source, values):
-    return holds.check_stance(source.lite, *source.held(), values=values)
+    lite = pose.Own(source.lite)
+    return holds.check_stance(source.lite, *source.held(), values=values, regions=_against(lite, lite))
 
 
 def grip(source, values):

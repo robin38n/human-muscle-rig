@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import meshops
+from . import meshops, native
 from .paths import BODY, RIG
 
 FITTED = RIG / "tissue"
@@ -102,6 +102,47 @@ class Forms:
             ],
             axis=-1,
         )
+
+
+def driven(shaped):
+    sizes, joints, numbers, rows, columns, shifts, used = [], [], [], [], [], [], {}
+    count = 0
+    for drive, moves in shaped:
+        which = []
+        for form in drive.forms:
+            key = id(form)
+            if key not in used:
+                n, r, g, k = len(form.index), len(form.poses), len(form.width), len(form.offset)
+                if form.poses.shape != (r, n, 4) or form.scale.shape != (g, n) or form.factors.shape != (r, k):
+                    raise ValueError(f"{form.id} does not match its joints, poses and shapes")
+                sizes.append((n, r, g, k))
+                joints.extend(zip(form.index, form.parents, strict=True))
+                numbers.extend([a.ravel() for a in (form.poses, form.scale, form.width**2, form.offset, form.factors)])
+                used[key] = range(count, count + k)
+                count += k
+            which.extend(used[key])
+        for column, (points, shift) in zip(which, moves, strict=True):
+            if len(points):
+                rows.append(points)
+                columns.append(np.full(len(points), column))
+                shifts.append(shift)
+    spans, at, delta = [], [], []
+    if rows:
+        vertex = np.concatenate(rows)
+        order = np.argsort(vertex, kind="stable")
+        start = np.flatnonzero(np.r_[True, np.diff(vertex[order]) != 0])
+        spans = np.column_stack([vertex[order[start]], start, np.r_[start[1:], len(order)]])
+        at, delta = np.concatenate(columns)[order], np.concatenate(shifts)[order]
+    return native.struct(
+        "morphs",
+        "Forms",
+        sizes=sizes,
+        joints=joints,
+        numbers=np.concatenate(numbers) if numbers else [],
+        spans=spans,
+        columns=at,
+        delta=delta,
+    )
 
 
 def path(body=BODY):

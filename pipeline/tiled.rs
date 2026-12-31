@@ -1,5 +1,6 @@
 mod figure;
 mod handed;
+mod morphs;
 mod tiles;
 
 use handed::{Filled, Given, higher, lower};

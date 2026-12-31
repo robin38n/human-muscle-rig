@@ -8,8 +8,7 @@ import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
-from pipeline import gpu, meshops, native, pose, rays
-from pipeline.checks import body
+from pipeline import meshops, native, pose, rays, rust
 from pipeline.paths import ROOT
 
 from .shapes import chain_skeleton, crossings_by_hand, crossings_of, first_hits_by_hand, sphere, tiny_model
@@ -18,7 +17,6 @@ from .test_gpu import _scene
 EXPORTING = [path for path in sorted((ROOT / "pipeline").glob("*.rs")) if "no_mangle" in path.read_text()]
 
 
-@needs_rust
 def test_surface_projection_matches_numpy_for_faces_edges_and_collapsed_triangles(monkeypatch):
     project = native.projector()
     if project is None:

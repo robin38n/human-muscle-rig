@@ -27,7 +27,7 @@ def _keys(of, values, bound):
         return [0]
     values = np.ascontiguousarray(values, np.float64)
     kept = np.zeros(len(values), bool)
-    native.compiled("keyed", of)(values, bound, kept)
+    native.compiled("keyed", of)(values.ravel() if of == "shares" else values, bound, kept)
     return np.flatnonzero(kept).tolist()
 
 
@@ -49,9 +49,7 @@ def translation_keys(v, bound=TRANSLATION_BOUND):
 
 
 def value_keys(v, bound=SHARE_BOUND):
-    if len(v) < 2 or (v == v[0]).all():
-        return [0]
-    return _keys(v, bound, lambda a, b, t: a + (b - a) * t[:, None], lambda e, x: np.abs(e - x).max(axis=-1))
+    return _keys("shares", v, bound)
 
 
 def continuous(q):

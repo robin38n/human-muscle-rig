@@ -137,9 +137,11 @@ class Judge:
     def __init__(self, rigged, light, paths):
         sk = rigged.skeleton
         self.skeleton, self.motion = sk, pose.Motion(sk, [])
-        self.contacts, self.limbs = verify.Contacts(rigged), verify.Limbs(rigged, light)
-        self.faces, self.skin = body.Faces(rigged), pose.Surface(rigged)
-        self.paths, self.rest = paths, stretch.lengths_at_rest(sk, paths)
+        surface = pose.Surface(rigged)
+        figure = judged.Figure(surface)
+        self.contacts, self.faces = (kind(rigged, surface, figure) for kind in (body.Contacts, body.Faces))
+        self.limbs = body.Limbs(rigged, light, surface, figure)
+        self.paths = paths
         self.name = {i.cell: i.id for i in rigged.instances}
         self.regions = {}
 
@@ -160,7 +162,7 @@ class Judge:
         low, high = min(volume, key=volume.get), max(volume, key=volume.get)
         out["volume low"] = (volume[low], self.name.get(low, f"cell {low}"))
         out["volume high"] = (volume[high], self.name.get(high, f"cell {high}"))
-        back, hit, _ = rays.see_through(self.skin.posed(matrices), self.skin.faces, fronts=False)
+        ((back, hit),) = self.faces.figure.seen_through(matrices[None]).tolist()
         out["see-through"] = (back / max(hit, 1), "")
         bad = self.contacts.crossed(q)
         top = body.most_crossed(self.contacts, bad)
@@ -342,7 +344,7 @@ def close_up(m, q, root, where, fallback):
         return pose.world_matrices(sk, q, root)[sk.index(where if where in sk.names else fallback), :3, 3], bake.VIEW
     P, N = [], []
     for layer in m.layers.values():
-        V = pose.skinned(layer, matrices)
+        V = pose.skin(layer.V.astype(np.float64), layer.joints, layer.weights, matrices)
         mine = layer.cell == cell
         if mine.any():
             P.append(V[mine])

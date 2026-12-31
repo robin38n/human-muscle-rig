@@ -2,7 +2,7 @@ mod algebra;
 mod figure;
 mod handed;
 
-use figure::{Figure, LIMIT, Rules, Space, Turn, dot, read_back};
+use figure::{Figure, LIMIT, Rules, Space, Turn, dot, read_many};
 use handed::{Filled, Given};
 
 #[unsafe(no_mangle)]
@@ -75,9 +75,7 @@ pub extern "C" fn decomposed(
     turns: Given<[f64; 4]>,
     mut out: Filled<f64>,
 ) {
-    for (turn, out) in turns.iter().zip(out.chunks_exact_mut(axes.len())) {
-        read_back(&axes, *turn, &ends, out);
-    }
+    read_many(&axes, &turns, &ends, &mut out);
 }
 
 #[unsafe(no_mangle)]

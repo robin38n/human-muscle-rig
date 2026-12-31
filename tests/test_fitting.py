@@ -16,6 +16,7 @@ mod bounded;
 mod figure;
 mod fitting;
 mod handed;
+mod morphs;
 mod shapes;
 mod tiles;
 mod touching;

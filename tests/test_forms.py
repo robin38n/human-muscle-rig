@@ -161,6 +161,19 @@ def test_mirrored_shapes_share_their_bytes_but_have_their_own_binds_and_weights(
     assert np.isclose(arm.shapes[0, 0, 0], 0.09)
 
 
+@pytest.mark.parametrize("columns", [1, 3, 73])
+def test_the_kept_frames_hold_every_share_within_the_bound(columns):
+    at = np.arange(221)
+    values = np.sin(np.linspace(0.0, 0.035, columns + 1)[1:, None] * at).T
+    values[117, -1] -= 0.2
+    for limit in (reduce.SHARE_BOUND, 0.02, 0.3):
+        frames = reduce.value_keys(values, limit)
+        assert frames[0] == 0 and frames[-1] == len(at) - 1
+        for row in values.T:
+            assert np.abs(row - np.interp(at, frames, row[frames])).max() <= limit + 1e-14
+    assert reduce.value_keys(values[:1]) == reduce.value_keys(np.zeros_like(values)) == [0]
+
+
 def test_a_glb_holds_the_shapes_so_that_a_player_poses_them_as_the_model_does(tmp_path):
     sk = skeleton()
     m = shaped(sk)
@@ -247,7 +260,7 @@ def test_floor_and_anchor_pick_the_lowest_point_of_the_deformed_arm():
     np.testing.assert_allclose(region.surface(sk, m.layers, world), expected[own], atol=1e-12)
     for step in (1, 3):
         on = slice(None, None, step)
-        floor = placing.floor_offset(sk, m.layers, q, step=step)
+        (floor,) = placing.on_the_floor(sk, m.layers, q[None], [0.0], step=step)
         assert floor[1] == pytest.approx(-expected[on, 1].min(), abs=1e-12)
 
 

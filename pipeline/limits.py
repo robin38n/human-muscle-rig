@@ -453,36 +453,6 @@ class Together:
         self._in_rust("measured", X)
         return X
 
-    def arm(self, arm, q):
-        bone, fore = self.arms[arm]
-        mirror = np.array([-1.0 if arm.endswith(SIDES[1]) else 1.0, 1.0, 1.0])
-        R = pose.qmat(q)
-        u, f = (R @ bone) * mirror, (R @ fore) * mirror
-        level = np.stack([u[:, 2], np.zeros(len(u)), -u[:, 0]], axis=-1)
-        length = np.linalg.norm(level, axis=1, keepdims=True)
-        upright = length < 1e-6
-        level = np.where(upright, [0.0, 0.0, 1.0], level / np.where(upright, 1.0, length))
-        lift = np.arccos(np.clip(-u[:, 1], -1, 1))
-        plane = np.where(upright[:, 0], 0.0, np.arctan2(u[:, 2], -u[:, 0]))
-        turn = np.arctan2(_dot(f, _cross(u, level)), _dot(f, level))
-        rhythm = pose.rhythm(self.rhythm, bone * mirror, u) if self.rhythm else np.zeros(len(u))
-        return np.stack([np.degrees(lift), np.degrees(plane), np.degrees(turn), rhythm], axis=-1)
-
-    def arm_reach(self, arm, against_chest, elbow):
-        if arm not in self.arms:
-            return None
-        X = np.zeros((1, len(self.column)))
-        first = self.column[f"{arm}.{ARM[0]}"]
-        X[:, first : first + len(ARM)] = self.arm(arm, against_chest[None])
-        fore = f"forearm{arm[-2:]}.flexion"
-        X[0, self.column[fore]] = elbow
-        for rule, parts in zip(self.rules, self._parts):
-            if rule["name"] in ("arm_lift", "arm_turn", "triceps"):
-                key = next(iter(rule["parts"][0]["of"]))
-                if (key == fore or key.startswith(f"{arm}.")) and self._past_rule(rule, parts, X, "limit")[0] > SLACK:
-                    return rule["name"]
-        return None
-
     def excess(self, poses, level="limit"):
         out = np.empty((len(poses), len(self.terms)))
         self._in_rust("excess", LEVELS.index(level), self._rows(poses), out)

@@ -94,13 +94,8 @@ class Faces:
 
     def only(self, own):
         out = copy.copy(self)
-        vertices, F = np.unique(self.F[own], return_inverse=True)
-        out.F = np.asfortranarray(F.reshape(-1, 3))
-        out.surface = self.surface.subset(self.skeleton, vertices)
-        out.normals, out.counted, out.area = self.normals[:, own], self.counted[own], self.area[own]
-        ends = np.r_[0, np.cumsum(own)]
-        carried = [(j, slice(int(ends[s.start]), int(ends[s.stop]))) for j, s in self.carried]
-        out.carried = [(j, s) for j, s in carried if s.start < s.stop]
+        out.F = self.F[own]
+        out._told()
         return out
 
     def judged(self, matrices):
@@ -285,66 +280,16 @@ class Limbs:
         self.trunk = np.flatnonzero(trunk & of_trunk)
         self.points, part = np.concatenate(points), np.concatenate(part)
         self.parts = {name: part == name for name in LIMB_LIMITS}
-        own = np.concatenate([near, self.points])
-        self.moving = surface if surface.shaped else pose.Skinned(sk, V[own], joints[own], weights[own])
-        rows = np.repeat(np.arange(len(near)), joints.shape[1]), joints[near].ravel()
-        self.carries = sparse.csr_matrix((weights[near].ravel(), rows), shape=(len(near), len(sk.names)))
+        self.figure = figure or judged.Figure(surface)
+
+    @cached_property
+    def judged(self):
+        part = np.select([*self.parts.values()], range(len(self.parts)))
+        field = self.depth_field, self.grid.lo, self.corner, self.grid.h, self.reach, TURNED
+        return judged.Limbs(self.figure, self.trunk, self.points, part, *field)
 
     def __call__(self, stack):
-        return [self._depth(P, matrices) for P, matrices in zip(self.moving.each(stack), stack)]
-
-    def _read(self, rest):
-        from scipy import ndimage
-
-        index = self.grid.index(rest) - self.corner
-        return ndimage.map_coordinates(self.depth_field, index.T, order=1, cval=0.0)
-
-    def _moved(self, vertices, matrices):
-        joints, weights = self.surface.joints[vertices], self.surface.weights[vertices]
-        M = np.einsum("nk,nkij->nij", weights, matrices[joints])
-        return M, np.einsum("nij,nj->ni", M[:, :3, :3], self.surface.V[vertices]) + M[:, :3, 3]
-
-    def _depth(self, P, matrices):
-        if self.surface.shaped:
-            at, P = P[self.trunk], P[self.points]
-        else:
-            at, P = P[: len(self.trunk)], P[len(self.trunk) :]
-        nearest = native.nearest(at, self.order, P, self.reach, self.turn)
-        out, turned = self._sunk(at, P, nearest, matrices)
-        top = np.zeros(len(P), bool)
-        for own in self.parts.values():
-            top |= own & (out > 0) & (out >= out[own].max(initial=0.0) - TIE)
-        top &= turned
-        if top.any():
-            vertices = self.trunk[nearest[top]]
-            M, _ = self._moved(vertices, matrices)
-            if self.surface.shaped:
-                delta = P[top] - at[nearest[top]]
-                back = self.rest[nearest[top]] + np.linalg.solve(M[:, :3, :3], delta[..., None])[..., 0]
-            else:
-                _, posed = self._moved(self.points[top], matrices)
-                back = np.linalg.solve(M[:, :3, :3], (posed - M[:, :3, 3])[..., None])[..., 0]
-            out[top] = self._read(back)
-        return out
-
-    def _sunk(self, at, P, nearest, matrices):
-        out, turned = np.zeros(len(P)), np.zeros(len(P), bool)
-        if in_rust := native.compiled("limbs"):
-            carries, field, grid = self.carries, self.depth_field, self.grid
-            held = carries.indptr, carries.indices, carries.data, np.ascontiguousarray(matrices), P, nearest
-            in_rust(at, self.rest, *held, field, field.shape, grid.lo, self.corner, grid.h, TURNED, TIE, out, turned)
-            return out, turned
-        close = np.flatnonzero(nearest >= 0)
-        nearest = nearest[close]
-        turn = (self.carries @ matrices[:, :3, :3].reshape(len(matrices), 9))[nearest].T.reshape(3, 3, -1)
-        x, y, z = turn[:, 0], turn[:, 1], turn[:, 2]
-        off = (P[close] - at[nearest]).T
-        distance = np.sqrt((off * off).sum(axis=0))
-        across = _cross(y, z), _cross(z, x), _cross(x, y)
-        back = np.stack([_dot(row, off) for row in across], axis=1) / _dot(x, across[0])[:, None]
-        turned[close] = np.abs(np.linalg.norm(back, axis=1) - distance) < TURNED * distance + TIE
-        out[close] = np.where(turned[close], self._read(self.rest[nearest] + back), 0.0)
-        return out, turned
+        return self.judged.depths(stack)
 
     def depth(self, q):
         return self(pose.skin_matrices(self.skeleton, pose.world_matrices(self.skeleton, q[None])))[0]
@@ -390,18 +335,14 @@ def _beneath(sheets, name):
 
 
 class Lying:
-    def __init__(self, m):
-        from scipy.spatial import cKDTree
-
-        layers = list(m.layers.values())
-        V, N, cell = (np.concatenate([getattr(la, name) for la in layers]) for name in ("V", "N", "cell"))
-        ends = np.cumsum([0, *(len(la.V) for la in layers)])
-        F = np.concatenate([la.F.astype(np.int64) + end for la, end in zip(layers, ends)])
-
-        def moving(points):
-            parts = np.split(points, np.searchsorted(points, ends[1:-1]))
-            picks = [(la, part - start) for la, part, start in zip(layers, parts, ends) if len(part)]
-            return pose.Skinned.of(m.skeleton, picks)
+    def __init__(self, m, surface=None, figure=None):
+        surface = surface or pose.Surface(m)
+        V, F, cell, self.skeleton = surface.V, surface.faces, surface.cell, m.skeleton
+        N = np.concatenate([layer.N for layer in m.layers.values()])
+        trunk = m.skeleton.index("spine_05")
+        place = m.skeleton.positions[trunk]
+        self.sheets = judged.Sheets(figure or judged.Figure(surface), trunk, place, THROUGH, LOOKS)
+        self.holes = judged.Sheets(self.sheets.figure, trunk, place, HOLE, HOLE_LOOKS, BEHIND)
 
         def of(ids, side):
             here = [i.cell for i in m.instances if i.structure.id in ids and i.side in (side, "m")]
@@ -426,16 +367,23 @@ class Lying:
                     inner &= beside(laid_on, own)[1] < FREE
                 if inner.sum() < POINTS:
                     continue
-                shows = None
-                if spec.get("trunk"):
-                    faces = np.searchsorted(own, F[np.isin(F[:, 0], own)])
-                    below = np.searchsorted(under, F[np.isin(F[:, 0], laid_on)])
-                    faces = faces[~inner[faces].any(axis=1)]
-                    P, on = (V[k][None] - m.skeleton.positions[m.skeleton.index("spine_05")] for k in (own, under))
-                    shows = faces[_come_through(P, faces, on, below)[1][0] == 0], below
-                order = native.beside(V[under])
-                self.muscles.append(
-                    (f"{name}_{side}", moving(own), moving(under), order, np.flatnonzero(inner), away[inner], shows)
+                shows = np.zeros(len(V), bool)
+                shows[own[~inner]] = spec.get("trunk", False)
+                if name in SEEN_BESIDE:
+                    deep = of(_beneath(sheets, name) - SEEN_BESIDE[name], side)
+                    other = of(spec.get("muscles", [name]), "rl".replace(side, ""))
+                    hides = (under | other | of(spec.get("cover", ()), side)) & ~deep
+                    self.holes.add(
+                        f"{name}_{side}",
+                        np.flatnonzero(shows | hides),
+                        *(own[:1], np.flatnonzero(deep)[:1], np.ones(1), np.flatnonzero(deep)),
+                        *(F[shows[F].all(axis=1)], F[deep[F[:, 0]]], F[hides[F[:, 0]]]),
+                    )
+                self.sheets.add(
+                    f"{name}_{side}",
+                    own,
+                    *(own[inner], nearest[inner], away[inner], np.flatnonzero(under)),
+                    *(F[shows[F].all(axis=1)], F[laid_on[F[:, 0]]]),
                 )
 
     def raised(self, stack, side):

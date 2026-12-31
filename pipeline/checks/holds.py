@@ -211,9 +211,9 @@ def written(m):
     return anchors.listed(sk, meta["anchors"]), props.load(meta["setups"]), poses, clips
 
 
-def check_anchors(m, named, setups, poses, clips, body=None, enclosing=None, values=None, shown=None):
-    sk = m.skeleton
-    body = body or pose.Surface(m)
+def check_anchors(m, named, setups, poses, clips, against=None, values=None, shown=None):
+    sk, against = m.skeleton, against or Against(m)
+    body = against.figure.surface
     worst = dict.fromkeys(HOLD_LIMITS, (0.0, ""))
     beyond, frames, with_holds = [], 0, 0
 
@@ -289,26 +289,11 @@ class Feet:
         self.sk, self.named, self.mass, self.regions = sk, named, masses.segments(sk), regions or Against(m)
         joints, offsets, self.under = [], [], []
         for side in self.SIDES:
-            heel, ball = named["heel" + side], named["ball" + side]
-            foot = [sk.index(f"foot{side}"), sk.index(f"toes{side}")]
-            under, sole = [], []
-            for layer in m.layers.values():
-                for picks, own in ((under, heel.skin(sk, layer)), (sole, anchors.bound_to(layer, foot))):
-                    picks.append((layer, own))
-            self.sides[side] = {
-                "heel": heel, "ball": ball, "shin": sk.index(f"shin{side}"), "foot": foot[0],
-                "across": limbs.across(sk, heel, ball),
-                "under": pose.Skinned.of(sk, under), "sole": pose.Skinned.of(sk, sole),
-            }  # fmt: skip
-            V, joints, weights = (getattr(self.sides[side]["sole"], name) for name in ("V", "joints", "weights"))
-            reach = np.full(len(sk.names), -np.inf)
-            for k in range(joints.shape[1]):
-                own = weights[:, k] > 0
-                np.maximum.at(reach, joints[own, k], np.linalg.norm(V[own] - sk.positions[joints[own, k]], axis=1))
-            self.sides[side]["reach"] = reach
-        self.named, self.mass = named, masses.segments(sk)
-        self.layers = list(m.layers.values())
-        self.resting = {}
+            heel, ball, foot = named["heel" + side], named["ball" + side], sk.index(f"foot{side}")
+            joints.append((heel.joint, ball.joint, foot, sk.index(f"shin{side}")))
+            offsets.append((heel.offset, ball.offset, limbs.across(sk, heel, ball)))
+            self.under += [self.regions.resting(heel)[0], self.regions.bound((foot, sk.index(f"toes{side}")))[0]]
+        self.joints, self.offsets = np.array(joints, np.int64), np.array(offsets, np.float64)
 
     def measured(self, worlds):
         out = np.empty((len(worlds), len(self.SIDES), 10))
@@ -322,44 +307,12 @@ class Feet:
         others = tuple(sorted(name for name in entries if name not in flat))
         if not others or not balance.on_floor(entries):
             return True
-        key = (others, tuple(sides))
-        if key not in self.resting:
-            places = [j for name in others for j in self.named[name].region]
-            feet = [self.sk.index(part + side) for side in sides for part in ("foot", "toes")]
-            picks = []
-            for layer in self.layers:
-                W, J = layer.weights.astype(np.float64), layer.joints
-                on = (W * np.isin(J, places)).sum(axis=1) > 0.5
-                own = on & ((W * np.isin(J, feet)).sum(axis=1) <= 0.5)
-                picks.append((layer, own))
-            self.resting[key] = pose.Skinned.of(self.sk, picks)
-        resting, world = self.resting[key], pose.world_matrices(self.sk, q, root)
-        matrices = pose.skin_matrices(self.sk, world)
-        P = resting.skinned(np.flatnonzero(resting.along(matrices, UP) < 2 * TOUCH), matrices)
-        support = balance.hull(P[P[:, 1] < TOUCH][:, [0, 2]])
-        return balance.inside(support, self.mass.centre(world)[[0, 2]]) < balance.MARGIN
-
-    def off_floor(self, world, side):
-        return bool((world[:, 1, 3] - self.sides[side]["reach"]).min() > TOUCH)
-
-    def measure(self, q, root, side, world=None):
-        s, sk = self.sides[side], self.sk
-        world = pose.world_matrices(sk, q, root) if world is None else world
-        matrices = pose.skin_matrices(sk, world)
-        heel, ball = (s[name].point(world) for name in ("heel", "ball"))
-        across = world[s["foot"], :3, :3] @ s["across"]
-        along = (ball - heel) * [1.0, 0.0, 1.0]
-        normal = np.cross([0.0, 1.0, 0.0], along / np.linalg.norm(along))
-        inward = world[self.pelvis, :3, 0] * (1.0 if side == "_r" else -1.0)
-        normal *= 1.0 if normal @ inward >= 0 else -1.0
-        return {
-            "heel": heel,
-            "ball": ball,
-            "low": (s["under"].lowest(matrices, UP)[1], ball[1]),
-            "roll": float(np.degrees(np.arcsin(min(1.0, abs(across[1]))))),
-            "knee": float((world[s["shin"], :3, 3] - heel) @ normal),
-            "touch": float(s["sole"].lowest(matrices, UP)[1]),
-        }
+        places = tuple(j for name in others for j in self.named[name].region)
+        feet = tuple(self.sk.index(part + side) for side in sides for part in ("foot", "toes"))
+        surface = self.regions.figure.surface
+        region, _ = self.regions.region((places, feet), lambda: surface.bound(places) & ~surface.bound(feet))
+        given = self.regions.figure, region, pose.skin_matrices(self.sk, world), self.mass.centre(world), TOUCH
+        return native.compiled("judged", "rested")(*given) < balance.MARGIN
 
 
 def flat_on_floor(entries, side):
@@ -583,126 +536,7 @@ def against_bands(skeleton, closed, named, frames):
     ]
 
 
-class Solid:
-    def __init__(self, V, F, order):
-        self.V, self.F, self.order = V, F, order
-        self.box = tuple(np.array([side(V[:, axis]) for axis in range(3)]) for side in (np.min, np.max))
-
-    def near(self, low, high, faces=None):
-        for axis in np.argsort(np.subtract(high, low), kind="stable"):
-            at, F = self.V[:, axis], self.F if faces is None else self.F[faces]
-            a, b, c = at[F[:, 0]], at[F[:, 1]], at[F[:, 2]]
-            met = np.flatnonzero((np.maximum(np.maximum(a, b), c) >= low[axis])
-                                 & (np.minimum(np.minimum(a, b), c) <= high[axis]))  # fmt: skip
-            faces = met if faces is None else faces[met]
-        return faces
-
-    def inside(self, p, faces=None):
-        if np.any(p < self.box[0]) or np.any(p > self.box[1]):
-            return False
-        top = p + [0.0, self.box[1][1] - p[1] + 1.0, 0.0]
-        return len(crossings(p + NUDGE, top + NUDGE, self.V, self.F[self.near(p, top, faces)])) % 2 == 1
-
-    def depth(self, X):
-        nearest = native.nearest(self.V, self.order, X, np.inf)
-        reach = np.linalg.norm(X - self.V[nearest], axis=1)
-        F = self.F[self.near(X.min(axis=0) - reach.max(), X.max(axis=0) + reach.max())]
-        A, B, C = (self.V[F[:, k]] for k in range(3))
-        chunk = max(1, 100_000 // len(F))
-        metres = np.concatenate([_to_triangles(X[i : i + chunk], A, B, C).min(axis=1) for i in range(0, len(X), chunk)])
-        return metres, nearest
-
-
-def meets(low, high, box):
-    return bool(np.all(high >= box[0]) and np.all(low <= box[1]))
-
-
-def through(solid, cores):
-    cores = [(points, radius) for points, radius in cores if meets(points.min(axis=0), points.max(axis=0), solid.box)]
-    if not cores:
-        return []
-    low = np.min([points.min(axis=0) for points, _ in cores], axis=0) - 1e-6
-    high = np.max([points.max(axis=0) for points, _ in cores], axis=0) + 1e-6
-    column = solid.near(low, [high[0], solid.box[1][1] + 1.0, high[2]])
-    found = []
-    for points, radius in cores:
-        inside = solid.inside(points[0], column)
-        for a, b in zip(points, points[1:]):
-            near = solid.F[solid.near(np.minimum(a, b) - 1e-6, np.maximum(a, b) + 1e-6, column)]
-            t = crossings(a + NUDGE, b + NUDGE, solid.V, near)
-            cuts = np.concatenate([[0.0], t, [1.0]])
-            for k in range(len(t) + 1):
-                if (k % 2 == 0) != inside:
-                    continue
-                n = max(2, int(np.ceil((cuts[k + 1] - cuts[k]) * np.linalg.norm(b - a) / THROUGH_STEP)) + 1)
-                s = np.linspace(cuts[k], cuts[k + 1], n)
-                metres, nearest = solid.depth(a + np.outer(s, b - a))
-                deepest = int(np.argmax(metres))
-                closer = np.linspace(s[max(deepest - 1, 0)], s[min(deepest + 1, n - 1)], 21)
-                more, also = solid.depth(a + np.outer(closer, b - a))
-                found.extend(zip(radius + np.append(metres, more), np.append(nearest, also)))
-            inside ^= len(t) % 2 == 1
-    return found
-
-
-def _to_segments(X, A, B):
-    d = B - A
-    t = np.clip(np.einsum("kmi,mi->km", X[:, None] - A, d) / np.maximum(np.einsum("mi,mi->m", d, d), 1e-30), 0, 1)
-    return np.linalg.norm(X[:, None] - (A + t[..., None] * d), axis=2)
-
-
-def _to_triangles(X, A, B, C):
-    e1, e2 = B - A, C - A
-    n = np.cross(e1, e2)
-    nn = np.einsum("mi,mi->m", n, n)
-    W = X[:, None] - A
-    v = np.einsum("kmi,mi->km", np.cross(W, e2), n) / np.maximum(nn, 1e-30)
-    w = np.einsum("kmi,mi->km", np.cross(e1, W), n) / np.maximum(nn, 1e-30)
-    over = (v >= 0) & (w >= 0) & (v + w <= 1) & (nn > 1e-30)
-    plane = np.abs(np.einsum("kmi,mi->km", W, n)) / np.sqrt(np.maximum(nn, 1e-30))
-    edges = np.minimum(np.minimum(_to_segments(X, A, B), _to_segments(X, B, C)), _to_segments(X, C, A))
-    return np.where(over, plane, edges)
-
-
-def band_inside(band, V, F, tree):
-    t = crossings(band.start + NUDGE, band.end + NUDGE, V, F)
-    n = max(2, int(np.ceil(band.length / BAND_STEP)) + 1)
-    s = np.linspace(0.0, 1.0, n)
-    inside = (np.searchsorted(t, s, side="right") % 2 == 1) & (s * band.length <= band.length - BAND_END)
-    if not inside.any():
-        return 0.0, 0.0
-    depth, _ = tree.query(band.start + np.outer(s[inside], band.end - band.start))
-    k = int(np.argmax(depth))
-    return float(depth[k]), float(s[inside][k] * band.length)
-
-
-def against_bands(m, light, q, root, setup, named):
-    world = pose.world_matrices(m.skeleton, q, root)
-    drawn = anchors.bands(setup, named, world)
-    if not drawn:
-        return {}
-    from scipy.spatial import cKDTree
-
-    layer = next(iter(light.layers.values()))
-    V = pose.skinned(layer, pose.skin_matrices(m.skeleton, world))
-    F, tree = layer.F.astype(np.int64), cKDTree(V)
-    out = {}
-    for name, band in drawn.items():
-        body, _ = band_inside(band, V, F, tree)
-        n = max(2, int(np.ceil(band.length / BAND_STEP)) + 1)
-        P = band.start + np.outer(np.linspace(0.0, 1.0, n), band.end - band.start)
-        near = np.linalg.norm(P - band.start, axis=1) > BAND_END
-        into = {props.FLOOR: float(np.max(-P[:, 1], initial=0.0))}
-        for other, prop in setup.items():
-            if prop.kind in ("box", "cylinder", "ring"):
-                into[other] = float(np.max(-prop.distance(P[near]), initial=0.0))
-        where = max(into, key=into.get)
-        out[name] = {"short": band.band.length - band.length, "over": band.length - band.band.longest, "body": body,
-                     "props": into[where], "where": where}  # fmt: skip
-    return out
-
-
-def check_bands(m, named, setups, poses, clips, light, values=None):
+def check_bands(m, named, setups, poses, clips, closed, values=None):
     worst = {key: (-np.inf, "") for key in ("short", "over", "body", "props")}
     judged = 0
     has_band = {s for s, props_ in setups.items() if any(p.kind == "band" for p in props_.values())}

@@ -11,8 +11,8 @@ type World = ReturnType<Rig["world"]>;
 export const MET = 1e-6;
 const TURNS = 50;
 const TURN_CUT = 1e-3;
-const TOGETHER = 1e-6;
-const STILL = 1e-12;
+const UNTURNED = 1e-7;
+const CLOSER = 1 - 1e-9;
 const REBENDS = 12;
 const REBENT = 1e-5;
 
@@ -198,7 +198,7 @@ export class Holds {
       const worst = Math.max(...residual.map((v) => v.length()));
       if (worst < MET * Math.min(...weights)) break;
       const off = alike ? worst : Math.sqrt(residual.reduce((s, v) => s + v.lengthSq(), 0));
-      if (off >= last.off) {
+      if (off >= CLOSER * last.off) {
         ({ turn: r, root } = last);
         break;
       }
@@ -216,9 +216,10 @@ export class Holds {
         residual.flatMap((v) => [v.x, v.y, v.z]),
         TURN_CUT,
       ).map((v) => -v);
-      const angle = Math.hypot(...w);
-      if (angle < STILL) break;
-      const axis = new THREE.Vector3(w[0] / angle, w[1] / angle, w[2] / angle);
+      const axis = felt(r.clone().multiply(q[0]), w, UNTURNED);
+      const angle = axis.length();
+      if (angle < UNTURNED / 2) break;
+      axis.multiplyScalar(1 / angle);
       r = new THREE.Quaternion().setFromAxisAngle(axis, angle).multiply(r).normalize();
       ({ root, points, pivot } = this.#translation(turned(q, r), held, fixes, start, A, inverse));
     }
@@ -402,7 +403,10 @@ export class Holds {
         [...far, ...parts.flatMap(([, hi]) => hi)],
       ];
     };
-    const { theta: x, residual } = steps(rows, [0, 0, 0, 0, 0, 0, ...bent.flat()], toward, bounds);
+    const facing = turn.clone().multiply(q[0]);
+    const { theta: x, residual } = steps(rows, [0, 0, 0, 0, 0, 0, ...bent.flat()], toward, bounds, (step) => {
+      felt(facing, step, 1e-9).toArray(step);
+    });
     const { now, there, p } = posed(x);
     let rotations = p;
     const missed: [Limb, Off][] = [];
@@ -637,4 +641,12 @@ function posed(skin: Skin, rig: Rig, world: World, visit: (i: number, x: number,
     }
     visit(i, x, y, z);
   }
+}
+
+function felt(facing: THREE.Quaternion, turn: number[], least: number) {
+  const own = new THREE.Vector3(turn[0], turn[1], turn[2]).applyQuaternion(facing.clone().invert());
+  if (Math.abs(own.x) < least) own.x = 0;
+  if (Math.abs(own.y) < least) own.y = 0;
+  if (Math.abs(own.z) < least) own.z = 0;
+  return own.applyQuaternion(facing);
 }

@@ -1,9 +1,9 @@
 import numpy as np
 
-from . import native
+from . import forms, native
 
 
-def skin(V, joints, weights):
+def skin(V, joints, weights, shaped=()):
     n, wide = joints.shape
     V = np.ascontiguousarray(V, np.float64)
     held, share = np.zeros((n, 4), np.uint16), np.zeros((n, 4))
@@ -20,15 +20,21 @@ def skin(V, joints, weights):
         found = native.compiled("tiled", "bounded")(V, held, share, first, middle, radius, first_bone, bones)
         bounds.append((middle, radius, first_bone, bones[:found]))
     (middle, radius, first_bone, bones), (wide_middle, wide_radius, wide_first, wide_bones) = bounds
+    driven, place = forms.driven(shaped), np.argsort(order, kind="stable")
+    points = place[driven.arrays["spans"][:, 0]]
+    tiles = np.searchsorted(first_point, points, side="right") - 1
+    blocks = np.searchsorted(first_tile, tiles, side="right") - 1
     return native.struct(
         "tiles",
         "Skin",
+        forms=driven,
+        bounds=np.column_stack([tiles, len(middle) + blocks]),
         points=V,
         joints=held,
         weights=share,
         lead=lead[order],
         vertex=order,
-        place=np.argsort(order, kind="stable"),
+        place=place,
         first_point=first_point,
         first_tile=first_tile,
         middle=np.concatenate([middle, wide_middle]),

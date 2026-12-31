@@ -8,6 +8,16 @@ import { drag, handlePoint, handles } from "./solver";
 const deg = (rad: number) => (rad * 180) / Math.PI;
 const misfit = (a: THREE.Quaternion, b: THREE.Quaternion) => 1 - Math.abs(a.dot(b));
 
+it("uses the fourth axis when the last three oblique axes cannot produce the turn", () => {
+  const dof = { horizontal: [0, 1, 0], flexion: [1, 0, 0], abduction: [0, 0, 1], rotation: [0, 0.6, 0.8] };
+  const rig = new Rig({ joints: [{ name: "arm", parent: null, position: [0, 0, 0], dof }] } as unknown as Meta);
+  const target = rig.compose(0, { horizontal: 70 });
+  const read = rig.decompose(0, target);
+  expect(read.horizontal).toBeGreaterThan(0);
+  expect(read.horizontal).toBeLessThan(70);
+  expect(misfit(rig.compose(0, read), target)).toBeLessThan(1e-12);
+});
+
 describe("a joint that turns about two axes", () => {
   const dof = { flexion: [1, 0, 0], deviation: [0.1, -0.3, 0.95] };
   const rig = new Rig({ joints: [{ name: "hand", parent: null, position: [0, 0, 0], dof }] } as unknown as Meta);

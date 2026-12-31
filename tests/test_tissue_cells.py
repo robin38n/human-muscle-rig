@@ -3,10 +3,10 @@ import pytest
 from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import splu
 
-from pipeline import native
+from pipeline import rust
 from pipeline.tissue import cells, law, region
 
-COMPILER = native.RUSTC is not None
+COMPILER = rust.RUSTC is not None
 needs_compiler = pytest.mark.skipif(not COMPILER, reason="needs Rust")
 
 

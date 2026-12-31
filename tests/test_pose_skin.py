@@ -217,6 +217,24 @@ def test_a_turn_about_the_bone_listed_after_a_bend_turns_about_the_bent_bone_and
     assert np.isclose(found["flexion"], 90) and np.isclose(found["rotation"], 30)
 
 
+@pytest.mark.parametrize("bounded", [False, True])
+def test_a_turn_outside_the_reach_of_three_oblique_axes_uses_the_fourth(bounded):
+    axes = {
+        "horizontal": np.array([0.0, 1.0, 0.0]),
+        "flexion": np.array([1.0, 0.0, 0.0]),
+        "abduction": np.array([0.0, 0.0, 1.0]),
+        "rotation": np.array([0.0, 0.6, 0.8]),
+    }
+    turn = pose.quat(axes["horizontal"], 70)
+    ends = dict.fromkeys(axes, (-180, 180)) if bounded else None
+    angles = pose.decompose(axes, turn, ends)
+    assert 0 < angles["horizontal"] < 70
+    rebuilt = pose.IDENTITY
+    for name, degrees in angles.items():
+        rebuilt = pose.qmul(rebuilt, pose.quat(axes[name], degrees))
+    np.testing.assert_allclose(rebuilt, turn, rtol=0.0, atol=1e-8)
+
+
 def test_rotations_compose_in_listed_order_first_outermost(tmp_path):
     sk = armed_skeleton()
     q, _ = motion(tmp_path, sk, "{p: {arm_r: {flexion: 90, abduction: 90}}}").local("p")

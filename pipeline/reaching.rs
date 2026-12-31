@@ -33,6 +33,7 @@ pub struct Reaching<'a> {
     pub flexion: Given<'a, usize>,
     pub rotation: Given<'a, usize>,
     pub most: [f64; 2],
+    pub align: bool,
 }
 
 #[derive(Clone)]

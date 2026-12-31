@@ -392,7 +392,6 @@ def test_a_sheet_feels_what_is_beneath_it_all_over_its_faces():
         assert np.allclose(sheet.spots(V)[len(V) :: len(F)], inside) and len(sheet.facing) == len(sheet.shares)
 
 
-@pytest.mark.skipif(native.RUSTC is None, reason="needs Rust")
 @pytest.mark.parametrize("poses, joints, both", [(5, 5, False), (10, 9, True)])
 @pytest.mark.parametrize("enclosed", [0.0, 100.0])
 def test_the_search_in_rust_finds_the_weights_of_numpy_whatever_the_cores(monkeypatch, poses, joints, both, enclosed):
@@ -634,7 +633,8 @@ def test_half_a_trunk_gives_the_field_of_the_whole():
 @pytest.mark.parametrize("compiled", [False, True])
 def test_the_extra_pull_to_the_trunk_is_the_same_as_a_second_pass(monkeypatch, compiled):
     if not compiled:
-        monkeypatch.setattr(native, "compiled", lambda *_: None)
+        others = native.compiled
+        monkeypatch.setattr(native, "compiled", lambda name, *more: None if name == "laid" else others(name, *more))
     sheet = laid.Sheet([muscle()[:2]])
     if compiled and not native.compiled("laid", "crewed"):
         pytest.skip("needs Rust")
@@ -903,9 +903,10 @@ def test_the_lying_check_sees_shapes_of_the_muscle_and_what_lies_under_it():
     assert rest == plain[0]
     assert through[1][0] > body.THROUGH_LIMIT
     assert lifted[0][0] > body.LYING_LIMIT
-    _, own, under, *_ = lying.muscles[0]
-    for part, layer in ((own, m.layers["wrap"]), (under, m.layers["core"])):
-        np.testing.assert_allclose(list(part.each(stack)), [pose.skinned(layer, M) for M in stack], atol=1e-12)
+    figure = lying.sheets.figure
+    expected = [np.concatenate([pose.skinned(layer, M) for layer in m.layers.values()]) for M in stack]
+    np.testing.assert_allclose(figure.positions(stack), expected, atol=1e-12)
+    np.testing.assert_allclose(list(figure.surface.each(stack)), expected, atol=1e-12)
 
 
 @pytest.mark.parametrize("step", [1, 3])
@@ -986,8 +987,11 @@ def test_a_joint_sweep_keeps_the_shapes():
     faces = body.Faces(m)
     for cell, layer in enumerate(m.layers.values()):
         part = faces.only(faces.cell == cell)
-        for M, P in zip(stack, part.surface.each(stack)):
-            np.testing.assert_allclose(P, pose.skinned(layer, M), atol=1e-12)
+        vertices = np.unique(part.F)
+        assert len(vertices) == len(layer.V)
+        expected = [pose.skinned(layer, M) for M in stack]
+        np.testing.assert_allclose(part.figure.positions(stack)[:, vertices], expected, atol=1e-12)
+        np.testing.assert_allclose([P[vertices] for P in part.surface.each(stack)], expected, atol=1e-12)
 
 
 def test_a_volume_extreme_keeps_the_shapes():
@@ -997,6 +1001,18 @@ def test_a_volume_extreme_keeps_the_shapes():
             posed = pose.skinned(layer, M)
             expected = meshops.volume(posed, layer.F) / meshops.volume(layer.V, layer.F)
             assert volume[cell] == pytest.approx(expected)
+
+
+def _bound(built, name, joints_of):
+    (cell,) = (i.cell for i in built.instances if i.id == name)
+    layers = {}
+    for kind, layer in built.layers.items():
+        own, joints, weights = layer.cell == cell, layer.joints.copy(), layer.weights.copy()
+        if own.any():
+            joints[own], weights[own] = 0, 0
+            joints[own, 0], weights[own, 0] = joints_of(layer.V[own]), 1
+        layers[kind] = dataclasses.replace(layer, joints=joints, weights=weights)
+    return model.Model(built.skeleton, layers, built.instances)
 
 
 def test_the_check_finds_a_muscle_that_stands_off(built):

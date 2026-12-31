@@ -168,6 +168,12 @@ def sweeps(motion):
     return {name: motion.solve(spec, name) for name, spec in specs.items()}
 
 
+def placed(m, matrices):
+    from . import pose
+
+    return np.concatenate([pose.skinned(layer, matrices) for layer in m.layers.values()])
+
+
 def joined(m):
     layers = list(m.layers.values())
     offsets = np.cumsum([0] + [len(la.V) for la in layers[:-1]])
@@ -179,42 +185,9 @@ def joined(m):
     )
 
 
-def placed(m, matrices):
-    from . import pose
-
-    return np.concatenate([pose.skinned(layer, matrices) for layer in m.layers.values()])
-
-
-_posing = {}
-
-
-def _pose_these(surfaces):
-    _posing.update(surfaces)
-
-
-def _look(asked):
-    name, stack = asked
-    return _looked(*_posing[name], stack)
-
-
-def _looked(surface, faces, look, stack):
-    return [look(P, faces) for P in surface.each(stack)]
-
-
-@contextmanager
-def casting(surfaces, frames):
-    from . import gpu, native
-
-    if gpu.card() or native.compiled("rays", "cast") or frames <= FEW or parallel.jobs() == 1:
-        yield lambda name, stack: _looked(*surfaces[name], stack)
-        return
-    with parallel.Pool(_pose_these, (surfaces,)) as pool:
-        yield lambda name, stack: pool.call(_look, (name, stack))
-
-
-def _seen_in_bits(P, faces):
-    back, hit, front = see_through(P, faces)
-    return back, hit, np.packbits(front)
+def _seen_in_bits(surface, stack):
+    seen = (see_through(P, surface.faces) for P in surface.each(stack))
+    return [(back, hit, np.packbits(front)) for back, hit, front in seen]
 
 
 def measured(models, frames, log=print):

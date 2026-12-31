@@ -187,10 +187,32 @@ def test_an_elbow_straightens_as_the_bar_goes_up_and_never_bends_back(armed):
     assert np.min(bent) > -1e-6 and np.allclose(bent[-1], 0, atol=1e-6)
 
 
+def test_a_higher_bar_keeps_the_hands_apart_and_the_bend_within_the_arm_and_wrist_limits(armed):
+    m, motion = armed
+    sk, motion = m.skeleton, copy.copy(motion)
+    bar = motion.setups["pullup_bar"]["bar"]
+    hands = [motion.anchors["palm_" + side] for side in ("r", "l")]
+    turns, bends = [], []
+    for up in np.arange(1.8, 1.94, 0.005):
+        motion.setups = {"pullup_bar": {"bar": replace(bar, at=(0.0, up, -0.03))}}
+        q, root = placing.place_pose(m, motion, "arms_up")
+        world = pose.world_matrices(sk, q, root)
+        right, left = [palm.at(sk, m.layers, world) for palm in hands]
+        assert right[0] < 0 < left[0]
+        for hand in (right, left):
+            assert np.linalg.norm(hand[1:] - [up, -0.03]) < limbs.REACH_MISS
+        turns.append(q)
+        bends.append([pose.decompose(sk.axes[e], q[sk.index(e)])["flexion"] for e in ("forearm_r", "forearm_l")])
+    together = limits.Together(sk)
+    assert not together.breaches(together.excess_of(np.stack(turns)).max(axis=0))
+    assert np.all(np.diff(bends, axis=0) <= 1e-6)
+
+
 STEP = """mod algebra;
 mod figure;
 mod handed;
 mod holding;
+mod morphs;
 mod points;
 mod reaching;
 mod regions;
@@ -287,9 +309,9 @@ def test_a_palm_already_on_its_pin_still_needs_a_possible_arm(armed, shoulder, e
     q = motion.solve({"upper_arm_r": shoulder, "forearm_r": {"flexion": elbow}})
     world = pose.world_matrices(sk, q)
     fixed = [(palm, props.Target("point", palm.at(sk, m.layers, world)))]
-    arms = placing.legs(sk, [sk.index("upper_arm_r")], fixed, world)
+    timeline = [(0, dict(fixed), [sk.index("upper_arm_r")])]
     with pytest.raises(ValueError, match=f"upper_arm_r cannot reach: the arm exceeds {rule}"):
-        limbs.reach(sk, m.layers, q, np.zeros(3), arms, limits.load(sk))
+        placing.roots(sk, m.layers, q[None], [0.0], timeline, limits.load(sk))
 
 
 def test_reaching_both_palms_on_a_bar_cannot_take_a_shoulder_past_its_lift(armed):

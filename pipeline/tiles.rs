@@ -9,8 +9,11 @@ pub const TILE: usize = 32;
 pub const BLOCK: usize = 512;
 const ROUNDED: f64 = 1e-6;
 
+#[derive(Clone, Copy)]
 #[repr(C)]
 pub struct Skin<'a> {
+    pub forms: &'a crate::morphs::Forms<'a>,
+    pub bounds: Given<'a, [usize; 2]>,
     pub points: Given<'a, [f64; 3]>,
     pub joints: Given<'a, [u16; 4]>,
     pub weights: Given<'a, [f64; 4]>,
@@ -25,7 +28,47 @@ pub struct Skin<'a> {
     pub bones: Given<'a, usize>,
 }
 
+#[derive(Default)]
+pub struct Changes {
+    points: Vec<Vector>,
+    radius: Vec<f64>,
+}
+
 impl Skin<'_> {
+    pub fn shape(&self, bones: &[Place<3>], changes: &mut Changes) {
+        if self.forms.spans.is_empty() {
+            return;
+        }
+        let shares = self.forms.shares(bones);
+        let Changes { points, radius } = changes;
+        points.clear();
+        points.extend_from_slice(&self.points);
+        radius.clear();
+        radius.extend_from_slice(&self.radius);
+        for ((vertex, delta), bounds) in self.forms.shifts(&shares).zip(self.bounds.iter()) {
+            if delta == [0.0; 3] {
+                continue;
+            }
+            let point = self.place[vertex];
+            let at = from_fn(|k| self.points[point][k] + delta[k]);
+            points[point] = at;
+            for &tile in bounds {
+                let v = minus(&at, &self.middle[tile]);
+                let d = crate::figure::dot(&v, &v);
+                if d > radius[tile] * radius[tile] {
+                    radius[tile] = d.sqrt();
+                }
+            }
+        }
+    }
+
+    pub fn changed<'a>(&'a self, changes: &'a Changes) -> Skin<'a> {
+        if self.forms.spans.is_empty() {
+            return *self;
+        }
+        Skin { points: changes.points.as_slice().into(), radius: changes.radius.as_slice().into(), ..*self }
+    }
+
     pub fn tiles(&self) -> usize {
         self.first_point.len() - 1
     }

@@ -3,7 +3,7 @@ from functools import cache
 
 import numpy as np
 
-from . import native, parallel, rays
+from . import forms, native, parallel, rays
 
 CARRIERS = 4
 TOGETHER = 16
@@ -61,7 +61,15 @@ class Figure(_Held):
     def __init__(self, surface):
         self.surface = surface
         faces = _of(surface.faces, np.int64)
-        super().__init__("figure", "dismissed", *_rest(surface), _of(surface.cell, np.int64), faces)
+        super().__init__(
+            "figure", "dismissed", *_rest(surface), _of(surface.cell, np.int64), faces, forms.driven(surface.shaped)
+        )
+
+    def positions(self, stack):
+        points = np.empty((len(stack), len(self.surface.V), 3))
+        if points.size:
+            native.compiled("judged", "positions")(self, _of(stack, np.float64), points)
+        return points
 
     def seen_through(self, stack):
         (looks, ways), (fine, _) = _looks(rays.STEP), _looks(rays.FINE_STEP)

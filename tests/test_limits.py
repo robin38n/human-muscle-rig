@@ -192,7 +192,7 @@ def test_axial_rotation_changes_neither_the_arm_direction_nor_the_shoulder_rhyth
     np.testing.assert_allclose(rows[0, columns], rows[1, columns], rtol=0, atol=1e-10)
     motion = bare(built.skeleton)
     before, after = (motion.solve(angles) for angles in poses)
-    girdle = pose.girdle(built.skeleton, together.rhythm, side)
+    girdle = pose.girdle(built.skeleton, built.skeleton.config["drivers"]["shoulder_rhythm"], side)
     np.testing.assert_allclose(before[girdle], after[girdle], rtol=0, atol=1e-12)
 
 

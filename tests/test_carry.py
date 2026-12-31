@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from pipeline import anchors, balance, carry, kept, limits, motionfile, placing, pose
+from pipeline.checks import holds
 from pipeline.paths import BODIES, RIG, ROOT, build_of, dist_of
 from tests.shapes import chain_skeleton
 
@@ -261,15 +262,15 @@ def test_the_floor_and_feet_are_checked_between_the_keys_on_both_models(monkeypa
         "setup": None,
         "loop": False,
     }
-    monkeypatch.setattr(carry.build, "sample_clips", lambda *_: [clip])
+    her.motion, her.sk = motion, sk
     checks = {"anchors and props", "anchors and props, lite", "stance", "stance, lite"}
 
     def judge(source, _):
         return 7 / pose.FPS not in source.clips[0]["times"], "frame 7"
 
-    for name in set(carry.QUICK) | checks:
+    for name in set(carry.EVERY_FRAME + carry.SOME_FRAMES) | checks:
         monkeypatch.setitem(carry.check_run.CHECKS, name, judge if name in checks else lambda *_: (True, ""))
-    assert set(carry.quick_check(her, motion, [], ["lift"])) == {f"{name}: frame 7" for name in checks}
+    assert set(carry._problems(her, [], [clip])) == {f"{name}: frame 7" for name in checks}
 
 
 def test_a_single_floor_support_keeps_the_angles_only_if_the_whole_group_passes(monkeypatch):
@@ -293,20 +294,21 @@ def test_a_single_floor_support_keeps_the_angles_only_if_the_whole_group_passes(
     todo = [(["first", "last"], ["roll"], None), *[([n], [], None) for n in ("foot", "both", "whole")]]
     checked = {("pose", "first"): [], ("pose", "last"): [], ("clip", "roll"): []}
 
-    def judge(pool, flat, units, changed, played):
-        assert set(units) == set(checked)
-        assert not changed and not played
-        return checked
+    def judge(her, names, played):
+        assert set([("pose", n) for n in names] + [("clip", c) for c in played]) == set(checked)
+        return {key: why for key, why in checked.items() if why}
 
-    monkeypatch.setattr(carry, "_judged", judge)
-    assert carry._resting(None, {}, motion, todo) == checked
+    monkeypatch.setattr(carry, "_fails", judge)
+    her = SimpleNamespace(motion=motion, played=clips.get)
+    kept, *others = carry._resting(her, todo)
+    assert not any(others) and kept.her is her and not kept.changes and not kept.fails
     for unit in checked:
         checked[unit] = ["contact"]
-        assert not carry._resting(None, {}, motion, todo)
+        assert not any(carry._resting(her, todo))
         checked[unit] = []
     clips["roll"]["keys"][1][2]["hold"] = {"back": "floor", "heel": "floor"}
     checked.clear()
-    assert not carry._resting(None, {}, motion, todo)
+    assert not any(carry._resting(her, todo))
 
 
 def test_a_joint_that_jumps_to_another_place_in_one_frame_is_found():
@@ -322,6 +324,22 @@ def test_a_joint_that_jumps_to_another_place_in_one_frame_is_found():
     clip["root_translation"][30:] += (0.0, 0.0, 0.05)
     far, frame, _ = carry._jump(sk, clip)
     assert far == pytest.approx(np.hypot(0.01, 0.05) - 0.03) and frame == 30
+
+
+@made
+def test_a_whole_body_support_also_keeps_the_lighter_surface_on_the_floor(to_her):
+    data = motionfile.load(motionfile.examples(BODIES[0]))
+    flat = carry._written(data, False)
+    name = "supine_rest"
+    group = next(group for group in carry._pieces(data, flat) if name in group[0])
+    (result,) = carry._work(data, flat, False, [group])
+    assert not result["fails"]
+    her = carry._playing("female", flat, False)
+    motion = her.motion.replaced(result["poses"])
+    rotations, root = placing.place_pose(her.m, motion, name)
+    bones = pose.skin_matrices(her.sk, pose.world_matrices(her.sk, rotations, root))
+    for surface in (her.skin, her.stands):
+        assert abs(surface.posed(bones)[:, 1].min()) <= holds.HOLD_LIMITS["miss"]
 
 
 @made
@@ -470,147 +488,176 @@ def test_the_arm_turn_stays_within_its_limits_between_held_keys():
     assert carry._arm_turns(original, adjusted, name) == {}
 
 
-def test_a_second_fit_of_the_same_pose_starts_from_the_original_contacts():
-    from types import SimpleNamespace
+@pytest.fixture(scope="module")
+def support(tmp_path_factory):
+    from pipeline import native
+    from tests.test_fitting import KERNEL
 
-    solids = {"floor": None, "platform": None}
-    points = np.array([[0.0, -2 * carry.SUNK, 0.0]])
-    her = SimpleNamespace(solids=lambda _: solids, posed=lambda _: points, lead=np.array([0]))
-    zero = np.zeros(3)
-    source = carry.Touch("same", True, False, pose.IDENTITY, pose.IDENTITY, zero, np.eye(3), None, zero[[0, 2]], False)
-    source.near = {name: {} for name in solids}
-    source.watched = {name: (np.empty(0, int), np.empty((0, 3))) for name in solids}
+    folder = tmp_path_factory.mktemp("supports")
+    (folder / "supports.rs").write_text(
+        KERNEL
+        + """
+#[unsafe(no_mangle)]
+pub extern "C" fn at_rest(
+    figure: &Figure, rules: &Rules, masses: &Masses, skin: &Skin, light: &Skin, task: &Task,
+) -> f64 {
+    let mut fit = Fit::of(figure, rules, masses, (skin, light), task);
+    let at = fit.x.clone();
+    fit.cost(&at)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn floor(
+    surface: &Skin,
+    light: &Skin,
+    region: Given<usize>,
+    excluded: Given<usize>,
+    matrices: Given<[[f64;4];3]>,
+    mut out: Filled<[f64;6]>,
+) {
+    let mut floor = fitting::Floor { supports: &[0], excluded: &excluded, watched: Vec::new() };
+    let support = fitting::Region::of(surface, &region);
+    let mut ways = Vec::new();
+    let (mut full, mut lite) = (tiles::Changes::default(),tiles::Changes::default());
+    for (bones, row) in matrices.chunks_exact(matrices.len()/out.len()).zip(out.iter_mut()) {
+        surface.shape(bones,&mut full);
+        light.shape(bones,&mut lite);
+        let light=&light.changed(&lite);
+        let skin=&surface.changed(&full);
+        tiles::ways_along(&[0.0,1.0,0.0],bones,&mut ways);
+        let found = floor.watch(light,bones);
+        let again = floor.watch(light,bones);
+        let (low, _) = support.lowest(skin,&ways);
+        let (vertex,off) = floor.offsets(light,&ways)
+            .map(|(i,d)| (light.vertex[i] as f64,d.max(0.0)))
+            .max_by(|a,b| a.1.total_cmp(&b.1)).unwrap_or((-1.0,0.0));
+        *row = [f64::from(found),f64::from(again),floor.watched.len() as f64,vertex,off,low];
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn retries(
+    skin: &Skin, matrices: Given<[[f64;4];3]>, floor: Given<[f64;30]>, mut out: Filled<[usize;3]>,
+) {
+    let around = vec![false;matrices.len()];
+    let mut known = Vec::new();
+    for row in out.iter_mut() {
+        let extra = touching::sunk(skin, &matrices, &floor[0], &around, |_| touching::NEAR, |v| known.contains(&v));
+        known.extend(extra.iter().map(|one| one.vertex));
+        *row = [extra.len(), known.len(), known.first().copied().unwrap_or(usize::MAX)];
+    }
+}
+"""
+    )
+    return lambda fn, *args: native.compiled("supports", fn, folder)(*args)
+
+
+def _tiles(skin):
+    from pipeline import tiles
+
+    return tiles.skin(skin.V, skin.joints, skin.weights, skin.shaped)
+
+
+def _floor(support, skin, light, base, skip, stack):
+    result = np.empty((len(stack), 6))
+    region = np.flatnonzero(skin.bound(base))
+    excluded = np.flatnonzero(light.bound(skip))
+    support("floor", _tiles(skin), _tiles(light), region, excluded, np.ascontiguousarray(stack[:, :, :3]), result)
+    return result
+
+
+def test_a_second_fit_of_the_same_pose_starts_from_the_original_contacts(support):
+    from pipeline import shapes
+    from tests.shapes import tiny_model
+
+    full = tiny_model()
+    layer = full.layers["muscles"]
+    layer.V[:, 1] = 0.1
+    layer.V[0, 1] = -0.003
+    skin = _tiles(pose.Surface(full))
+    matrices = np.tile(np.eye(4)[:3], (len(full.skeleton.names), 1, 1))
+    original = skin.arrays["points"].copy()
+    floor = np.array([shapes.numbers(None)])
     for _ in range(2):
-        fit = SimpleNamespace(
-            her=her,
-            size=1.0,
-            seen=[source],
-            x=np.zeros(6),
-            free=[],
-            local=lambda _: (None, None),
-            placed=lambda *_: [None],
-            _watch=lambda: None,
-        )
-        assert carry.Fit._wrong(fit)
-        assert not carry.Fit._wrong(fit)
-        for name in solids:
-            assert fit.seen[0].near[name] == {0: carry.NEAR}
-            assert fit.seen[0].watched[name][0].tolist() == [0]
-            assert not source.near[name] and not len(source.watched[name][0])
+        result = np.empty((2, 3), np.int64)
+        support("retries", skin, matrices, floor, result)
+        np.testing.assert_array_equal(result, [[1, 1, 0], [0, 1, 0]])
+        np.testing.assert_array_equal(skin.arrays["points"], original)
 
 
-def test_the_lighter_shell_clears_the_floor_away_from_its_supports():
-    from types import SimpleNamespace
-
+def test_the_lighter_shell_clears_the_floor_away_from_its_supports(support):
     from tests.shapes import tiny_model
 
     full = tiny_model()
     sk, light = full.skeleton, copy.deepcopy(full)
     p = light.layers["muscles"].V
-    p[0, 1], p[2, 1] = -4 * carry.SUNK, -2 * carry.SUNK
-    skin = pose.Surface(full)
-    base = anchors.Anchor("back", region=(0,))
-    heel = anchors.Anchor("heel", joint=1, region=(1,))
-    zero = np.zeros(3)
-    source = carry.Touch("lying", True, False, pose.IDENTITY, pose.IDENTITY, zero, np.eye(3), None, zero[:2], False)
-    source.floor = ("back", "heel")
-    source.near = {"floor": {}}
-    source.watched = {"floor": (np.empty(0, int), np.empty((0, 3)))}
-    world = pose.world_matrices(sk, np.tile(pose.IDENTITY, (len(sk.names), 1)))
-    fit = carry.Fit.__new__(carry.Fit)
-    fit.her = SimpleNamespace(
-        sk=sk,
-        motion=SimpleNamespace(anchors={"back": base, "heel": heel}),
-        mass=SimpleNamespace(centre=lambda worlds: np.tile(zero, (len(worlds), 1))),
-        solids=lambda _: {"floor": None},
-        skin=skin,
-        stands=pose.Surface(light),
-        lead=skin.joints[:, 0],
-    )
-    fit.local, fit.placed = lambda _: (None, None), lambda *_: [world]
-    fit.free, fit.tracks, fit.seen, fit.over, fit.clearance = [], [], [source], [zero[:2]], {}
-    fit.x, fit.put = np.zeros(6), zero
-    assert fit._wrong()
-    assert not fit._wrong()
-    assert fit.clearance[0][0] == {2}
-    assert fit.rows(0, world[None], fit.x[None])[0, 0] == pytest.approx(
-        (-2 * carry.SUNK - carry.CLEARANCE) / carry.DEEPER
-    )
-    for height in (carry.SUNK, -carry.SUNK, 0.0):
-        world[0, 1, 3] = sk.positions[0, 1] + height
-        assert fit.rows(0, world[None], fit.x[None])[0, 1] == pytest.approx(height / carry.HELD)
-    world[2, 1, 3] += 3 * carry.SUNK
-    assert fit.rows(0, world[None], fit.x[None])[0, 0] == 0
-    assert not fit._wrong()
-    world[2, 1, 3] -= 3 * carry.SUNK
-    fit.clearance.clear()
-    fit.her.motion.anchors["head"] = anchors.Anchor("head", region=(2,))
-    source.floor += ("head",)
-    assert not fit._wrong()
+    sunk, clearance = 0.0015, 0.001
+    p[0, 1], p[2, 1] = -4 * sunk, -2 * sunk
+    skin, lite = pose.Surface(full), pose.Surface(light)
+    matrices = np.tile(np.eye(4), (5, len(sk.names), 1, 1))
+    heights = np.array([0, sunk, -sunk, 0, 0])
+    matrices[:, 0, 1, 3] = heights
+    matrices[-1, 2, 1, 3] = 3 * sunk
+    result = _floor(support, skin, lite, (0,), (0, 1), matrices)
+    np.testing.assert_array_equal(result[:, 0], [1, 0, 0, 0, 0])
+    np.testing.assert_array_equal(result[:, 1:4], np.tile([0, 1, 2], (5, 1)))
+    np.testing.assert_allclose(result[:4, 4], (2 * sunk + clearance) / carry.DEEPER)
+    assert result[-1, 4] == 0
+    np.testing.assert_allclose(result[:, 5] / carry.HELD, heights / carry.HELD)
+    held = _floor(support, skin, lite, (0,), (0, 1, 2), matrices)
+    assert not held[:, :3].any()
 
 
-def test_floor_support_tracks_a_new_lowest_point_inside_and_beyond_the_shortlist():
+def test_floor_support_tracks_a_new_lowest_point_inside_and_beyond_the_shortlist(support):
     from tests.shapes import tiny_model
 
     full = tiny_model()
-    sk = full.skeleton
     skin = pose.Surface(full)
-    support = carry._Support(skin, sk, (0, 2))
-    world = pose.world_matrices(sk, np.tile(pose.IDENTITY, (len(sk.names), 1)))
-    for angle in (0, 0.1, -0.1, 180, 179.99, -90, 90, 0):
-        M = pose.skin_matrices(sk, world)
-        a = np.radians(angle)
-        M[:, 1, :3] = [np.sin(a), np.cos(a), 0]
-        expected = skin.along(M, [0, 1, 0]).min()
-        assert support.height(M, M[:, 1].ravel()) == expected
+    angles = np.radians([0, 0.1, -0.1, 180, 179.99, -90, 90, 0])
+    stack = np.tile(np.eye(4), (len(angles), len(full.skeleton.names), 1, 1))
+    stack[:, :, 1, 0] = np.sin(angles)[:, None]
+    stack[:, :, 1, 1] = np.cos(angles)[:, None]
+    result = _floor(support, skin, skin, (0, 2), (0, 2), stack)
+    expected = [skin.along(M, [0, 1, 0]).min() for M in stack]
+    np.testing.assert_allclose(result[:, 5], expected, atol=1e-14)
 
 
-def test_the_contact_residual_uses_the_same_shaped_point_that_triggered_the_retry():
-    from types import SimpleNamespace
-
+def test_the_contact_residual_uses_the_same_shaped_point_that_triggered_the_retry(support):
     from tests.test_forms import shaped, skeleton, turn
 
     sk = skeleton()
     m = shaped(sk)
     q = np.tile(pose.IDENTITY, (len(sk.names), 1))
     q[3] = turn([0, 0, 1], 60)
-    world = pose.world_matrices(sk, q)
-    M = pose.skin_matrices(sk, world)
+    M = pose.skin_matrices(sk, pose.world_matrices(sk, q))
     layer = m.layers["muscles"]
     point = int(np.flatnonzero(layer.shapes[:, 0, 1])[-1])
     layer.shapes[point, 0, 1] = -5
-    support = int(np.flatnonzero(layer.shapes[:, 2, 1])[-1])
-    layer.shapes[support, 2, 1] = -4
+    other = int(np.flatnonzero(layer.shapes[:, 2, 1])[-1])
+    layer.shapes[other, 2, 1] = -4
     expected = pose.skinned(layer, M)[point, 1]
     assert expected < 0
-    zero = np.zeros(3)
-    touch = carry.Touch("lying", True, False, pose.IDENTITY, pose.IDENTITY, zero, np.eye(3), None, zero[:2], False)
-    touch.floor = ("base",)
-    skin = pose.Surface(m)
-    fit = carry.Fit.__new__(carry.Fit)
-    fit.her = SimpleNamespace(
-        sk=sk,
-        motion=SimpleNamespace(anchors={"base": anchors.Anchor("base", region=(2, 4))}),
-        mass=SimpleNamespace(centre=lambda worlds: np.tile(zero, (len(worlds), 1))),
-        skin=skin,
-        stands=skin,
-    )
-    fit.tracks, fit.seen, fit.over, fit.skins, fit.clearance, fit.put = [], [touch], [zero[:2]], [[]], {}, zero
-    assert fit._watch_floor(0, skin.posed(M)[:, 1], -carry.SUNK)
-    assert fit.clearance[0][0] == {point}
-    assert fit.rows(0, world[None], np.zeros((1, 6)))[0, 0] == pytest.approx(
-        (expected - carry.CLEARANCE) / carry.DEEPER
-    )
     q[4] = turn([0, 0, 1], -60)
-    world = pose.world_matrices(sk, q)
-    M = pose.skin_matrices(sk, world)
-    true_height = pose.skinned(layer, M)[support, 1]
+    next_pose = pose.skin_matrices(sk, pose.world_matrices(sk, q))
+    true_height = pose.skinned(layer, next_pose)[other, 1]
     assert true_height < 0
-    assert fit.rows(0, world[None], np.zeros((1, 6)))[0, 1] == pytest.approx(true_height / carry.HELD)
+    skin = pose.Surface(m)
+    result = _floor(support, skin, skin, (2, 4), (2, 4), np.array([M, next_pose]))
+    np.testing.assert_array_equal(result[0, :4], [1, 0, 1, point])
+    assert result[0, 4] == pytest.approx((0.001 - expected) / carry.DEEPER)
+    assert result[1, 5] / carry.HELD == pytest.approx(true_height / carry.HELD)
 
 
-@made
-def test_paired_anchors_aim_to_touch_even_when_the_source_leaves_a_gap():
+male_models = pytest.mark.skipif(
+    not all((build_of(BODIES[0]) / file).exists() for file in ("model.pkl", "lite.pkl")),
+    reason="build the male body first",
+)
+
+
+@male_models
+def test_paired_anchors_aim_to_touch_even_when_the_source_leaves_a_gap(support):
+    from tests.test_fitting import laid
+
     full, light = (pickle.loads((build_of(BODIES[0]) / file).read_bytes()) for file in ("model.pkl", "lite.pkl"))
     him = carry.Figure(full, light, pose.Motion.of(full))
     name = "crunch_top"
@@ -622,11 +669,16 @@ def test_paired_anchors_aim_to_touch_even_when_the_source_leaves_a_gap():
     named = him.motion.anchors
     expected = [named["fingertip" + s].point(world) - named["head_side" + s].point(world) for s in ("_r", "_l")]
     assert np.linalg.norm(expected) > 0
-    got = fit.rows(0, world[None], np.zeros((1, 6)))[0][:6]
-    np.testing.assert_allclose(np.sort(got * carry.HELD), np.sort(np.ravel(expected)))
+    matrices = pose.skin_matrices(him.sk, world)
+    got = [sum(matrices[j, :3] @ share for j, share in parts) - aim for parts, aim, _ in fit.linked(touch, align=True)]
+    np.testing.assert_allclose(np.sort(np.ravel(got)), np.sort(np.ravel(expected)))
+    together = support("at_rest", *laid(him), fit._task(align=True))
+    touch.joined = []
+    apart = support("at_rest", *laid(him), fit._task(align=True))
+    assert 2 * (together - apart) == pytest.approx((np.linalg.norm(expected) / carry.HELD) ** 2)
 
 
-@made
+@male_models
 def test_the_fit_keeps_the_pin_at_the_start_of_the_hold():
     full, light = (pickle.loads((build_of(BODIES[0]) / file).read_bytes()) for file in ("model.pkl", "lite.pkl"))
     him = carry.Figure(full, light, pose.Motion.of(full))
@@ -639,8 +691,11 @@ def test_the_fit_keeps_the_pin_at_the_start_of_the_hold():
             np.testing.assert_array_equal(point, pin[0])
 
 
-@made
-def test_the_sole_is_levelled_only_with_heel_and_ball_on_the_floor():
+@male_models
+def test_the_sole_is_levelled_only_with_heel_and_ball_on_the_floor(support):
+    from pipeline import limbs
+    from tests.test_fitting import laid
+
     full, light = (pickle.loads((build_of(BODIES[0]) / file).read_bytes()) for file in ("model.pkl", "lite.pkl"))
     him = carry.Figure(full, light, pose.Motion.of(full))
     stance, toes, bent, kneeling = carry.touches(
@@ -650,14 +705,13 @@ def test_the_sole_is_levelled_only_with_heel_and_ball_on_the_floor():
     assert not (toes.soles or bent.soles or kneeling.soles)
     fit = carry.Fit(him, [stance], [stance.pose], 1.0, him.sk.offsets[0])
     world = pose.world_matrices(him.sk, *placing.place_pose(full, him.motion, stance.pose))
-    values = fit.rows(0, world[None], np.zeros((1, 6)))[0]
+    with_soles = support("at_rest", *laid(him), fit._task(align=True))
     soles = stance.soles
     stance.soles = ()
-    without = fit.rows(0, world[None], np.zeros((1, 6)))[0]
-    start = sum(3 if fx is None else 4 if rests else 6 for _, _, fx, rests in stance.held)
-    assert len(values) == len(without) + len(soles)
-    for k, (heel, _) in enumerate(soles):
+    without = support("at_rest", *laid(him), fit._task(align=True))
+    expected = []
+    for heel, ball in soles:
+        across = limbs.across(him.sk, him.motion.anchors[heel], him.motion.anchors[ball])
         joint = him.motion.anchors[heel].joint
-        assert np.sin(np.radians(values[start + k] * carry.TURN)) == pytest.approx(
-            world[joint, 1, :3] @ fit.across[heel]
-        )
+        expected.append(np.degrees(np.arcsin(world[joint, 1, :3] @ across)) / carry.TURN)
+    assert 2 * (with_soles - without) == pytest.approx(np.sum(np.square(expected)), abs=1e-10)

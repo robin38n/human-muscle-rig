@@ -6,6 +6,7 @@ import numpy as np
 
 from . import anchors, balance, bodies, masses, placing, pose, props, tables, voxel
 from .fibres import Fibres, paces
+from .native import compiled
 from .passive import Tissue, twist
 from .paths import RIG
 from .pulls import MIRROR, SIDES, Pulls, moved, unit
@@ -18,6 +19,7 @@ FALLS = 0.08
 ENDLESS = 1e6
 HUNG = 0.1
 SMALL = 0.01
+EQUALLY_LOW = 1e-6
 AROUND = np.arange(8)[:, None] * np.pi / 4
 RADIAL = np.cos(AROUND), np.sin(AROUND)
 WAYS = {n: np.array([p for p in np.ndindex(n + 1, n + 1, n + 1) if {0, n} & {*p}], float) - n / 2 for n in (2, 4)}

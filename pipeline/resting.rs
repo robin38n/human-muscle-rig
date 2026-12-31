@@ -80,7 +80,7 @@ impl Body<'_> {
         now: &Move,
         (at, out): (&Vector, &Vector),
         among: impl Fn(usize) -> bool,
-        scratch: &mut Scratch,
+        (skin, bones, lowest): (&crate::tiles::Skin, &[crate::figure::Place<3>], &mut crate::regions::Lowest),
     ) -> Option<f64> {
         let (up, far) = (now.turn[1], rotated(&transposed(&now.turn), out));
         let mut found = None;
@@ -88,9 +88,8 @@ impl Body<'_> {
             let angle = found.unwrap_or(std::f64::consts::FRAC_PI_2);
             let (sin, cos) = angle.sin_cos();
             let way = from_fn(|k| cos * up[k] - sin * far[k]);
-            let Scratch { bones, lowest, .. } = &mut *scratch;
-            let point = self.regions.lowest(self.skin, region, (&way, bones), 0.0, &among, lowest).point;
-            let off = minus(&now.put(&self.skin.posed(point, bones)), at);
+            let point = self.regions.lowest(skin, region, (&way, bones), 0.0, &among, lowest).point;
+            let off = minus(&now.put(&skin.posed(point, bones)), at);
             let (ahead, above) = (dot(&off, out), off[1]);
             if ahead <= BEYOND || above.atan2(ahead) >= angle - CLOSER {
                 break;
@@ -104,20 +103,21 @@ impl Body<'_> {
         self.stand(q, near, scratch);
         self.unbind(scratch);
         let (centre, height, region) = (self.masses.centre(&scratch.world), held.target.point[1], held.anchor);
-        let bones = scratch.bones.clone();
-        let over = |point: usize| held.target.over(&self.skin.posed(point, &bones));
+        let bones = &scratch.bones;
+        let skin = &self.skin.changed(&scratch.changes);
+        let over = |point: usize| held.target.over(&skin.posed(point, bones));
         let bounded = held.target.half.iter().any(|half| half.is_finite());
         let bounded = bounded && self.regions.points_of(region).any(over);
         let among = |point: usize| !bounded || over(point);
         let mut now = Move { turn: from_fn(axis), shift: [0.0; 3] };
         for step in 0..=STEPS {
-            let Scratch { bones, lowest, .. } = &mut *scratch;
-            let low = self.regions.lowest(self.skin, region, (&now.turn[1], bones), TOUCH, among, lowest);
+            let lowest = &mut scratch.lowest;
+            let low = self.regions.lowest(skin, region, (&now.turn[1], bones), TOUCH, among, lowest);
             now.shift[1] = height - low.high;
             if step == STEPS {
                 break;
             }
-            let touching = lowest.points().map(|point| now.put(&self.skin.posed(point, bones)));
+            let touching = lowest.points().map(|point| now.put(&skin.posed(point, bones)));
             let (mut touching, mut corners) = (touching.map(|p| [p[0], p[2]]).collect::<Vec<Spot>>(), Vec::new());
             hull(&mut touching, &mut corners);
             let centre = now.put(&centre);
@@ -130,7 +130,7 @@ impl Body<'_> {
             }
             let size = norm(&out);
             let out = out.map(|x| x / size);
-            let Some(angle) = self.swept(region, &now, (&at, &out), among, scratch) else { break };
+            let Some(angle) = self.swept(region, &now, (&at, &out), among, (skin, bones, lowest)) else { break };
             let turn = rows(about(&cross(&[0.0, 1.0, 0.0], &out), angle.to_degrees()));
             let shift = plus(&rotated(&turn, &minus(&now.shift, &at)), &at);
             now = Move { turn: times(&turn, &now.turn), shift };
