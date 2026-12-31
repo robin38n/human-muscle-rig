@@ -1575,7 +1575,7 @@
  "anchors": {
   "on_roller": {
    "joint": "spine_03",
-   "at": [0, 0.146, -0.184],
+   "at": [0, 0.146, -0.1853],
    "facing": [0, 0, -1],
    "region": ["spine_04", "spine_05", "scapula"]
   },

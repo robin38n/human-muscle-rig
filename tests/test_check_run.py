@@ -95,6 +95,15 @@ def test_near_a_limit_every_frame_is_measured_and_none_twice(monkeypatch):
     assert counts[2:] == [8, 32, 4, 36]
 
 
+def test_a_check_in_which_frames_stand_for_others_has_a_limit_for_all_it_measures(held):
+    solved, rigged, light = held
+    alike = dict.fromkeys(check_run.LIMITS, 3)
+    source = check_run.Placed(rigged, light, solved.motion, solved.placed, solved.clips, alike=alike)
+    _, values = check_run.run(source, list(alike), quiet)
+    for name, found in zip(alike, values):
+        assert {measure for own in found.values() for measure in own} == check_run.LIMITS[name].keys(), name
+
+
 def test_no_frame_stands_for_others_in_a_check_that_has_no_limit_for_it():
     with pytest.raises(ValueError, match=r"\['balance'\]; it may in see-through, limbs"):
         _swung({"balance": 3})

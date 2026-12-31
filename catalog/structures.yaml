@@ -420,6 +420,7 @@ structures:
     edge_mm: 18
     parts:
       - {element: FMA13358, name: right latissimus dorsi}
+    stands_out: {mm: 3, fades: 25, with: [trapezius_lower, trapezius_middle]}
     hem:
       line: [[-8, 1204], [-30, 1206], [-52, 1208], [-70, 1211], [-93, 1217], [-111, 1223], [-120, 1228], [-129, 1233], [-138, 1241], [-147, 1253]]
       mm: 2.5

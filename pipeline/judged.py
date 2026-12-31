@@ -24,7 +24,10 @@ def _rest(surface):
 
 
 @cache
-def _looks(step):
+def _looks(step, azimuths=()):
+    if azimuths:
+        views = [rays.looking({"azimuth": azimuth, "elevation": 0}) for azimuth in azimuths]
+        return np.array([rays.across(view, step) for view in views]), np.array([(1.0, 0.0)] * len(views))
     viewed = [tuple(d) for d in rays.DIRECTIONS[rays.VIEWED].tolist()]
     opposite = {d: tuple(-x for x in d) for d in viewed}
     once = [d for k, d in enumerate(viewed) if opposite[d] not in viewed[:k]]
@@ -112,15 +115,15 @@ class Limbs(_Held):
 
 
 class Sheets(_Held):
-    def __init__(self, figure, trunk, position, through, step):
+    def __init__(self, figure, trunk, position, through, step, azimuths=()):
         self.figure, self.trunk, self.names = figure, trunk, []
-        super().__init__("sheets", "unlaid", trunk, position, *_looks(step), through)
+        super().__init__("sheets", "unlaid", trunk, position, *_looks(step, azimuths), through)
 
-    def add(self, name, own, inner, home, away, under, faces, below):
+    def add(self, name, own, inner, home, away, under, faces, below, hides=()):
         self.names.append(name)
         surface = self.figure.surface
         points = (_of(some, np.int64) for some in (own, inner, home))
-        faces = (_of(some, np.int64).reshape(-1, 3) for some in (faces, below))
+        faces = (_of(some, np.int64).reshape(-1, 3) for some in (faces, below, hides))
         given = (
             *_rest(surface),
             _of(surface.cell, np.int64),
@@ -132,9 +135,9 @@ class Sheets(_Held):
         native.compiled("judged", "sheet")(self.figure, self, *given)
 
     def shares(self, stack, off):
-        out = np.empty((len(stack), 2 * len(self.names)))
+        out = np.empty((len(stack), 3 * len(self.names)))
         self._each("lying", stack, out, self.figure, self, by_frame=(_of(off, np.float64),))
-        return out.reshape(-1, len(self.names), 2)
+        return out.reshape(-1, len(self.names), 3)
 
 
 class Region(_Held):

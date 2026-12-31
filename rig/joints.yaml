@@ -562,18 +562,27 @@ binding:
           - {spine: {flexion: [12.4, 12.4, 9.6, 4.2, 0.9]}, upper_arm: {flexion: 5, abduction: 146, rotation: 48},
              shoulder: {elevation: 8}, scapula: {protraction: -11, elevation: -3, upward: -8}}
         also:
-          - {spine: {rotation: [2.2, 3, 4.5, 13.5, 10.5]}, upper_arm: {flexion: 175}}
-          - {spine: {rotation: [-2.2, -3, -4.5, -13.5, -10.5]}, upper_arm: {flexion: 175}}
+          - {spine: {rotation: [3, 4, 6, 14, 11]}, upper_arm: {flexion: 150}, scapula: {elevation: -8}}
+          - {spine: {rotation: [3, 4, 6, 14, 11]}, upper_arm: {flexion: 80, horizontal: 40}, scapula: {elevation: -8}}
           - {spine: {flexion: [-12, -12, -12, -10, -10], rotation: [2.1, 2.8, 4.2, 12.6, 9.8]},
-             upper_arm: {abduction: 150, rotation: 45}}
-          - {spine: {flexion: [-12, -12, -12, -10, -10], rotation: [-2.1, -2.8, -4.2, -12.6, -9.8]},
              upper_arm: {abduction: 150, rotation: 45}}
           - {spine: {rotation: [2.2, 3, 4.5, 13.5, 10.5]}}
           - {spine: {rotation: [-2.2, -3, -4.5, -13.5, -10.5]}}
-          - &across_the_chest {upper_arm: {flexion: 80, horizontal: 60}, scapula: {protraction: 15}}
-          - *across_the_chest
-          - {upper_arm: {flexion: 90, rotation: -20}, scapula: {protraction: -20, elevation: -8}}
-          - {upper_arm: {flexion: 125, rotation: -20}, scapula: {protraction: -20, elevation: -8}}
+          - {spine: {rotation: [3, 4, 6, 17, 13]}, scapula: {protraction: 16},
+             upper_arm: {flexion: 75, horizontal: 45, rotation: -28}}
+          - {upper_arm: {flexion: 80, horizontal: 60}, scapula: {protraction: 15}}
+          - &arched {spine: {flexion: [3, 1, -3, -8, -9]}, scapula: {protraction: -18, elevation: -7},
+                     upper_arm: {flexion: 72, abduction: 15}}
+          - &drawn_back {upper_arm: {flexion: 125, rotation: -20}, scapula: {protraction: -20, elevation: -8}}
+          - {scapula: {elevation: 16, protraction: 14}}
+          - {scapula: {elevation: -8}, upper_arm: {flexion: 150}}
+          - {upper_arm: {flexion: 12, abduction: 143, rotation: 48}, shoulder: {elevation: 21}}
+          - {spine: {flexion: [5, 2, 5, 12, 13]}, scapula: {protraction: 20, elevation: -9}, upper_arm: {flexion: 72}}
+          - {spine: {flexion: [10, 12, 15, 15, 15]}, scapula: {protraction: 19}, upper_arm: {flexion: 112, rotation: -38}}
+          - {spine: {rotation: [3, 4, 6, 14, 11]}, upper_arm: {flexion: -50}, scapula: {elevation: 10, protraction: 10}}
+          - *arched
+          - *drawn_back
+          - *hang
         rises:
           with: blade_angle
           joints: [clavicle, trapezius_clavicle, blade_angle, spine_04]
@@ -595,14 +604,15 @@ binding:
         stay: 60
         settled: 2000000
         stands: 0.002
-        fair: 105
-        flat: [190, 0.014]
+        fair: 200
+        flat: [340, 0.014]
         joints: [pelvis, spine_01, spine_02, spine_03, spine_04, spine_05, clavicle, trapezius_clavicle, blade_angle,
                  blade_root, latissimus_arm, teres_major_arm, upper_arm, upper_arm_ease1, upper_arm_ease2]
         ends: *ends_of_latissimus
-        closed: 0.012
+        closed: 0.008
+        keeps: 0.003
         trunk: true
-        contact: [12000000, 20000000, 288000000]
+        contact: [56000000, 20000000, 288000000]
         deep: [0.003, 30]
         volume: [100, 4]
         fills: true
@@ -611,10 +621,11 @@ binding:
         lighter: false
         also: []
         poses: *round_the_blade
+        cover: [latissimus_dorsi]
         even: 0.018
         blend: 20
-        fair: 30
-        contact: [12000000, 0]
+        fair: 45
+        contact: [12000000, 0, 96000000]
       trapezius:
         muscles: [trapezius_upper, trapezius_middle, trapezius_lower]
         under: *beneath_trapezius
@@ -636,7 +647,7 @@ binding:
         midline: 0.012
         closed: 0.014
         trunk: true
-        contact: [12000000, 1000000]
+        contact: [12000000, 24000]
         volume: [80, 12]
       latissimus_dorsi:
         <<: *latissimus

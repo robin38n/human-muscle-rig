@@ -202,10 +202,12 @@ pub extern "C" fn sheet(
     under: Given<usize>,
     faces: Given<[usize; 3]>,
     below: Given<[usize; 3]>,
+    hides: Given<[usize; 3]>,
 ) {
     let rest = Rest { points: &points, joints: &joints, weights: &weights, cell: &cell };
     let (own, inner, home, away, under) = (&*own, &*inner, &*home, &*away, &*under);
-    sheets.add(&rest, &figure.surface, &Laid { own, inner, home, away, under, faces: &faces, below: &below });
+    let (faces, below, hides) = (&*faces, &*below, &*hides);
+    sheets.add(&rest, &figure.surface, &Laid { own, inner, home, away, under, faces, below, hides });
 }
 
 #[unsafe(no_mangle)]
@@ -217,7 +219,7 @@ pub extern "C" fn lying(
     mut out: Filled<f64>,
 ) {
     let many = sheets.count();
-    let (mut space, rows) = (sheets.space(&figure.surface), out.chunks_exact_mut(2 * many.max(1)));
+    let (mut space, rows) = (sheets.space(&figure.surface), out.chunks_exact_mut(3 * many.max(1)));
     let mut rows: Vec<(&mut [f64], &[f64])> = rows.zip(off.chunks_exact(many.max(1))).collect();
     each(figure, &matrices, &mut rows, |posed, (out, off)| sheets.judge(posed, &mut space, off, out));
 }

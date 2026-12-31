@@ -12,7 +12,7 @@ ASLANT = 0.5
 TOGETHER = 2.0
 CONTACT = 2e6, 1.2e4
 FAIR, OUT = 3.0, 0.004
-COSTS = "contact", "volume", "fair", "flat", "stands", "settled", "stay", "pull", "blend", "fills", "deep"
+COSTS = "contact", "volume", "fair", "flat", "stands", "settled", "stay", "pull", "blend", "fills", "deep", "keeps"
 LEAST, MOST, SLACK = 0.0005, 0.0015, 0.001
 OUTSIDE = 0.6, 0.003
 TOUCH = 0.0025
@@ -169,12 +169,12 @@ class Sheet:
         return np.c_[a, other[facing][first]]
 
 
-def _touching(sheet, moves, beneath, above, trunk, contact, stands, settled, covered, deep):
+def _touching(sheet, moves, beneath, above, trunk, contact, stands, settled, covered, deep, keeps):
     (sink, lift, against), still = (*contact, contact[0])[:3], sheet.spots(sheet.V)
     off, way = beneath.at(still)
     inner = np.einsum("ij,ij->i", sheet.facing, way) < FACING * np.linalg.norm(way, axis=1)
     beside = np.minimum(OUTSIDE[0] * off, OUTSIDE[1])
-    least, most = np.where(inner, np.minimum(off, LEAST), beside), np.maximum(np.minimum(off, stands), MOST) + SLACK
+    least, most = np.where(inner, np.minimum(off, keeps), beside), np.maximum(np.minimum(off, stands), MOST) + SLACK
     lifts = 2 * sheet.shares * inner * (lift + settled * sheet.spots(trunk))
     kinds = [(least, most, 2 * sheet.shares * sink, lifts)]
     if above:
@@ -193,7 +193,7 @@ def _touching(sheet, moves, beneath, above, trunk, contact, stands, settled, cov
 def searched(
     sheet, matrices, joints, held, given, start, beneath, above=None, trunk=None, *, contact=CONTACT, volume=VOLUME,
     fair=FAIR, flat=(0.0, AS_BROAD), stands=np.inf, settled=0.0, stay=0.0, pull=TOGETHER, beside=None, rises=None,
-    covered=None, blend=0, fills=False, deep=(1.0, 0.0),
+    covered=None, blend=0, fills=False, deep=(1.0, 0.0), keeps=LEAST,
 ):  # fmt: skip
     n, poses, moves = len(sheet.V), len(matrices), ~held
     cost.units(n * poses)
@@ -220,7 +220,7 @@ def searched(
         axis=axis, least=least, rise=2 * rate,
     )  # fmt: skip
     covered = np.ones(n) if covered is None else covered
-    touches = _touching(sheet, moves, beneath, above, trunk, contact, stands, settled, covered, deep)
+    touches = _touching(sheet, moves, beneath, above, trunk, contact, stands, settled, covered, deep, keeps)
     w = np.ascontiguousarray(w)
 
     fields = beneath.held, (above or beneath).held
