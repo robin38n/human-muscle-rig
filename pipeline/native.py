@@ -78,9 +78,22 @@ def sources(name, home=HERE):
     return {own.name: text} | {file: found for part in parts for file, found in part.items()}
 
 
+@trace.once
+def _features():
+    result = subprocess.run([rust.RUSTC, "--print", "cfg", "-Ctarget-cpu=native"], capture_output=True, text=True)
+    return set(re.findall(r'^target_feature="(\w+)"$', result.stdout, re.M)) if not result.returncode else set()
+
+
+def _options(name):
+    if name == "elastic" and "-Ctarget-cpu=x86-64-v3" in COMPILE and "avx512f" in _features():
+        return (*COMPILE, "-Ctarget-feature=+avx512f")
+    return COMPILE
+
+
 def made(name, home=HERE):
-    files = sources(name, home)
-    made_from = hashlib.sha256(repr((files, rust.version(), COMPILE, platform.platform())).encode()).hexdigest()
+    files, version = sources(name, home), rust.version()
+    options = _options(name)
+    made_from = hashlib.sha256(repr((files, version, options, platform.platform())).encode()).hexdigest()
     library = CACHE / f"{name}-{made_from[:16]}.so"
     if not library.exists():
         library.parent.mkdir(exist_ok=True)
@@ -90,7 +103,7 @@ def made(name, home=HERE):
                 for file, text in files.items():
                     Path(folder, file).write_text(text, encoding="utf-8")
                 fresh = Path(folder, library.name)
-                subprocess.run([rust.RUSTC, *COMPILE, "-o", fresh, Path(folder, f"{name}.rs")], check=True)
+                subprocess.run([rust.RUSTC, *options, "-o", fresh, Path(folder, f"{name}.rs")], check=True)
                 os.replace(fresh, library)
     return library
 

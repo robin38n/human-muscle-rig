@@ -228,6 +228,32 @@ def test_threads_that_ask_first_at_once_each_get_the_rays_which_are_compiled_onc
     assert len(asked) == 1 and sorted(p.suffix for p in tmp_path.iterdir()) == [".lock", ".so"]
 
 
+@pytest.mark.parametrize("features", [set(), {"avx2"}, {"avx512f"}])
+def test_only_the_elastic_tangent_uses_wide_lanes_on_a_processor_that_has_them(monkeypatch, features):
+    flags = ("--edition=2024", "-Ctarget-cpu=x86-64-v3")
+    monkeypatch.setattr(native, "COMPILE", flags)
+    monkeypatch.setattr(native, "_features", lambda: features)
+    assert native._options("rays") == flags
+    extra = ("-Ctarget-feature=+avx512f",) if "avx512f" in features else ()
+    assert native._options("elastic") == flags + extra
+
+
+def test_a_non_x86_build_needs_no_query_for_extended_lanes(monkeypatch):
+    monkeypatch.setattr(native, "COMPILE", ("--edition=2024",))
+    monkeypatch.setattr(native, "_features", lambda: pytest.fail("unexpected host query"))
+    assert native._options("elastic") == native.COMPILE
+
+
+@pytest.mark.parametrize("error", [0, 1])
+def test_unavailable_features_never_enable_wider_lanes(monkeypatch, error):
+    def done(args, **kwargs):
+        assert args == [rust.RUSTC, "--print", "cfg", "-Ctarget-cpu=native"]
+        return subprocess.CompletedProcess(args, error, stdout='target_feature="avx512f"\ntarget_feature="avx2"\n')
+
+    monkeypatch.setattr(native.subprocess, "run", done)
+    assert native._features.__wrapped__() == (set() if error else {"avx512f", "avx2"})
+
+
 def test_without_rust_the_pipeline_says_how_to_get_it(monkeypatch):
     monkeypatch.setattr(rust, "RUSTC", None)
     with pytest.raises(SystemExit, match="rustup.rs"):
