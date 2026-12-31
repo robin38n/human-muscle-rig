@@ -8,7 +8,7 @@ from scipy.spatial import cKDTree
 from pipeline import judged, native, pose, props, rays, shapes, space, trace
 from pipeline.checks import body, holds
 
-from .shapes import _muscles, chain_skeleton, crossings_by_hand, sphere
+from .shapes import _muscles, box, chain_skeleton, crossings_by_hand, sphere
 from .test_space import pickled
 from .test_verify import armed_trunk
 
@@ -317,7 +317,7 @@ def test_the_core_of_a_prop_goes_as_deep_through_a_closed_body_as_a_search_throu
 
 
 def _come_through(P, faces, below, step, through):
-    looks, late = np.zeros((2, len(faces)), int)
+    (looks, late), most = np.zeros((2, len(faces)), int), 0
     every = np.concatenate([faces, below])
     for direction in rays.DIRECTIONS[rays.VIEWED]:
         found = crossings_by_hand(P, every, direction, step)
@@ -329,7 +329,8 @@ def _come_through(P, faces, below, step, through):
         last = np.searchsorted(under, place[own]) - 1
         met = (last >= 0) & (place[own] - np.append(under, 0)[last] < through * 1e7)
         late += np.bincount(face[own][met], minlength=len(faces))
-    return looks, late
+        most = max(most, met.sum())
+    return looks, late, most
 
 
 def _spheres():
@@ -356,9 +357,9 @@ def _sheets_of_spheres():
 def _sheets_of_the_built():
     given, add = [], judged.Sheets.add
     with pytest.MonkeyPatch.context() as patched:
-        patched.setattr(judged.Sheets, "add", lambda own, *some: given.append(some) or add(own, *some))
+        patched.setattr(judged.Sheets, "add", lambda own, *some: given.append((own, some)) or add(own, *some))
         lying = body.Lying(_built())
-    return lying.skeleton, lying.sheets, given, (2, 35)
+    return lying.skeleton, lying.sheets, [some for own, some in given if own is lying.sheets], (2, 35)
 
 
 @pytest.mark.parametrize("made", [_sheets_of_spheres, pytest.param(_sheets_of_the_built, marks=pickled)])
@@ -367,17 +368,37 @@ def test_a_broad_muscle_stands_off_and_lets_through_what_a_search_through_all_be
     surface, trunk = sheets.figure.surface, sheets.trunk
     stack, still = _postures(skeleton, count, most), pose.matrices(skeleton, {})[None]
     off = np.random.default_rng(1).uniform(0.001, 0.02, (count, len(given)))
-    found, place, seen = sheets.shares(stack, off), skeleton.positions[trunk], np.zeros(2, int)
+    found, place, seen = sheets.shares(stack, off), skeleton.positions[trunk], np.zeros(3, int)
     for n, (_, _, inner, _, away, under, faces, below) in enumerate(given):
-        _, late = _come_through(surface.V - place, faces, below, body.LOOKS, body.THROUGH)
+        _, late, _ = _come_through(surface.V - place, faces, below, body.LOOKS, body.THROUGH)
         faces = faces[late == 0]
         for matrices, P, limit, shares in zip(stack, surface.each(stack), off[:, n], found[:, n]):
             assert shares[0] == (cKDTree(P[under]).query(P[inner])[0] - away > limit).mean()
             P = (P - matrices[trunk, :3] @ [*place, 1.0]) @ matrices[trunk, :3, :3]
-            looks, late = _come_through(P, faces, below, body.LOOKS, body.THROUGH)
-            assert shares[1] == late.sum() / max(looks.sum(), 1)
+            looks, late, most_met = _come_through(P, faces, below, body.LOOKS, body.THROUGH)
+            assert shares[1:].tolist() == [late.sum() / max(looks.sum(), 1), most_met]
             seen += shares > 0
     assert seen.all() and (sheets.shares(still, off[:1])[..., 1] == 0).all()
+
+
+def test_only_what_nothing_hides_is_seen_through_a_broad_muscle():
+    skeleton = chain_skeleton(3, 0.05)
+    boxes = ((-0.05, -0.05, 0), (0.05, 0.05, 0.006)), ((-0.02, -0.02, -0.02), (0.02, 0.02, -0.001)), (
+        (0.0002, -0.05, 0.02), (0.05, 0.05, 0.022))  # fmt: skip
+    parts = [box(*corners) for corners in boxes]
+    V, joints = np.concatenate([V for V, _ in parts]), np.repeat([0, 2, 0], 8)
+    own, below, hides = (F + 8 * n for n, (_, F) in enumerate(parts))
+    surface = pose.Surface(_muscles(skeleton, V, np.concatenate([own, below, hides]), V, joints))
+    stack = pose.matrices(skeleton, {})[None].repeat(2, 0)
+    stack[1, 2, 2, 3] = 0.010
+
+    def seen(*hides):
+        sheets = judged.Sheets(judged.Figure(surface), 1, skeleton.positions[1], 0.012, 0.001, (0,))
+        first = np.arange(1), np.array([8]), np.ones(1), np.arange(8, 16)
+        sheets.add("plate", np.arange(24), *first, own, below, *hides)
+        return sheets.shares(stack, np.full((2, 1), np.inf))[:, 0, 2] * 0.001**2
+
+    assert seen() == pytest.approx([0, 0.0016], rel=0.06) and seen(hides) == pytest.approx([0, 0.0008], rel=0.06)
 
 
 def _judging():

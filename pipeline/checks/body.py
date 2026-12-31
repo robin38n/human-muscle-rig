@@ -19,6 +19,9 @@ THROUGH_LIMIT, THROUGH, LOOKS = 0.07, 0.03, 0.003
 POINTS = 60
 NOT_JUDGED = {"serratus_anterior", "tensor_fasciae_latae"}
 FREE = 0.010
+HOLE, HOLE_LOOKS, HOLE_LIMIT = 0.012, 0.005, 0.00015
+BEHIND = 135, 180, 225
+DEEP = {"latissimus_dorsi": ("ribs", "intercostals", "erector_spinae", "serratus_posterior_inferior")}
 OVER = "trapezius_lower", "trapezius_middle"
 FLECK_LIMIT, FLECK_STEP = 20e-6, 0.001
 JOINT_LIMITS = {"distorted": 0.20, "flipped": 0.22}
@@ -315,6 +318,7 @@ class Lying:
         trunk = m.skeleton.index("spine_05")
         place = m.skeleton.positions[trunk]
         self.sheets = judged.Sheets(figure or judged.Figure(surface), trunk, place, THROUGH, LOOKS)
+        self.holes = judged.Sheets(self.sheets.figure, trunk, place, HOLE, HOLE_LOOKS, BEHIND)
 
         def of(ids, side):
             here = [i.cell for i in m.instances if i.structure.id in ids and i.side in (side, "m")]
@@ -341,6 +345,15 @@ class Lying:
                     continue
                 shows = np.zeros(len(V), bool)
                 shows[own[~inner]] = spec.get("trunk", False)
+                if name in DEEP:
+                    deep = of(DEEP[name], side)
+                    hides = (under | of(spec.get("cover", ()), side)) & ~deep
+                    self.holes.add(
+                        f"{name}_{side}",
+                        np.flatnonzero(shows | hides),
+                        *(own[:1], np.flatnonzero(deep)[:1], np.ones(1), np.flatnonzero(deep)),
+                        *(F[shows[F].all(axis=1)], F[deep[F[:, 0]]], F[hides[F[:, 0]]]),
+                    )
                 self.sheets.add(
                     f"{name}_{side}",
                     own,
@@ -358,27 +371,32 @@ class Lying:
         raised = {side: self.raised(stack, side) for side in "rl"}
         names = self.sheets.names
         off = np.stack([np.where(raised[name[-1]], *OFF) for name in names], axis=1)
-        shares = self.sheets.shares(stack, off).transpose(0, 2, 1).tolist()
-        return [[max((0.0, ""), *zip(kind, names)) for kind in frame] for frame in shares]
+        standing, through, _ = self.sheets.shares(stack, off).transpose(2, 0, 1)
+        holes = self.holes.shares(stack, np.full((len(stack), len(self.holes.names)), np.inf))[..., 2] * HOLE_LOOKS**2
+        kinds = (standing, names), (through, names), (holes, self.holes.names)
+        return [[max((0.0, ""), *zip(kind[n].tolist(), of)) for kind, of in kinds] for n in range(len(stack))]
 
 
 def check_lying(m, clips, motion, values=None, lying=None, known=None):
     frames = _sampled(clips, motion)
     found = each_frame(m.skeleton, [q for *_, q in frames], lying or Lying(m), known)
-    worst = [(0.0, "", "")] * 2
-    for (_, example, where, _), both in zip(frames, found):
-        for k, (value, (share, name)) in enumerate(zip(("standing_off", "come_through"), both)):
-            keep_worst(values, example, value, share)
-            worst[k] = worse(worst[k], share, name, where)
+    worst = [(0.0, "", "")] * 3
+    for (_, example, where, _), three in zip(frames, found):
+        for k, (value, (most, name)) in enumerate(zip(("standing_off", "come_through", "hole"), three)):
+            keep_worst(values, example, value, most)
+            worst[k] = worse(worst[k], most, name, where)
     stands = f"of the inner side of a broad muscle stand {OFF[0] * 1000:g} mm further off than at rest "
     stands += f"({OFF[1] * 1000:g} with the arm under the shoulder)"
     ok, said = True, []
-    for (share, name, where), limit, what in zip(
-        worst, (LYING_LIMIT, THROUGH_LIMIT), (stands, "of the looks at one meet what it lies on first")
+    for (most, name, where), limit, what, told in zip(
+        worst,
+        (LYING_LIMIT, THROUGH_LIMIT, HOLE_LIMIT),
+        (stands, "of the looks at one meet what it lies on first", "of ribs and deep muscles seen through one"),
+        (*[lambda share: f"{share:.1%}"] * 2, lambda area: f"{area * 1e4:.1f} cm²"),
     ):
-        ok &= share <= limit
-        said.append(f"{share:.1%} {what}" + (f" ({name}, {where})" if name else ""))
-        said[-1] += "" if share <= limit else f" (limit {limit:.0%})"
+        ok &= most <= limit
+        said.append(f"{told(most)} {what}" + (f" ({name}, {where})" if name else ""))
+        said[-1] += "" if most <= limit else f" (limit {told(limit)})"
     return ok, f"{len(frames)} poses and frames; at most " + "; ".join(said)
 
 

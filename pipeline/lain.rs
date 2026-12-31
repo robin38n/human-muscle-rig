@@ -21,6 +21,7 @@ pub struct Laid<'a> {
     pub under: &'a [usize],
     pub faces: &'a [[usize; 3]],
     pub below: &'a [[usize; 3]],
+    pub hides: &'a [[usize; 3]],
 }
 
 struct Leaf {
@@ -44,7 +45,9 @@ struct Sheet {
 
 struct Shows {
     slots: Vec<u32>,
+    seen: Vec<u32>,
     faces: Vec<[usize; 3]>,
+    own: usize,
     below: Shell,
     clusters: Vec<u32>,
     of_patch: Vec<Range<usize>>,
@@ -128,7 +131,7 @@ impl Sheets {
             home: home.collect(),
             leaves,
             slots,
-            shows: (!laid.faces.is_empty()).then(|| Shows::new(rest, surface, laid.faces, laid.below)),
+            shows: (!laid.faces.is_empty()).then(|| Shows::new(rest, surface, laid)),
         });
         self.settle(surface);
     }
@@ -147,8 +150,9 @@ impl Sheets {
         if let Some(shows) = &mut sheet.shows {
             let mut late = vec![false; shows.faces.len()];
             shows.cast(&mut posed, &mut space, &looks, &self.ways, self.through, |own| {
-                late[own.face as usize] |= own.late
+                own.iter().for_each(|own| late[own.face as usize] |= own.late)
             });
+            shows.own -= late.iter().filter(|late| **late).count();
             let mut late = late.into_iter();
             shows.faces.retain(|_| !late.next().unwrap());
         }
@@ -182,13 +186,16 @@ impl Sheets {
         let looks = self.looks_from(&posed.matrices[self.trunk]);
         for (n, (sheet, off)) in self.sheets.iter().zip(off).enumerate() {
             posed.pose_all(&sheet.clusters);
-            out[2 * n] = sheet.standing_off(posed, &mut space.reaches, &mut space.last[n], *off);
-            out[2 * n + 1] = sheet.shows.as_ref().map_or(0.0, |shows| {
-                let mut late = 0;
-                let count =
-                    shows.cast(posed, space, &looks, &self.ways, self.through, |own| late += u64::from(own.late));
+            let (mut late, mut most) = (0, 0);
+            out[3 * n] = sheet.standing_off(posed, &mut space.reaches, &mut space.last[n], *off);
+            out[3 * n + 1] = sheet.shows.as_ref().map_or(0.0, |shows| {
+                let count = shows.cast(posed, space, &looks, &self.ways, self.through, |own| {
+                    let here = own.iter().filter(|own| own.late).count();
+                    (late, most) = (late + here, most.max(here));
+                });
                 late as f64 / count.max(1) as f64
             });
+            out[3 * n + 2] = most as f64;
         }
     }
 }
@@ -238,23 +245,28 @@ impl Sheet {
 }
 
 impl Shows {
-    fn new(rest: &Rest, surface: &Surface, faces: &[[usize; 3]], below: &[[usize; 3]]) -> Self {
-        let mut slots: Vec<u32> = faces.as_flattened().iter().map(|corner| surface.slot[*corner]).collect();
-        slots.sort_unstable();
-        slots.dedup();
+    fn new(rest: &Rest, surface: &Surface, laid: &Laid) -> Self {
+        let slots_of = |faces: &[[usize; 3]]| {
+            let mut slots: Vec<u32> = faces.as_flattened().iter().map(|corner| surface.slot[*corner]).collect();
+            slots.sort_unstable();
+            slots.dedup();
+            slots
+        };
+        let faces = [laid.faces, laid.hides].concat();
+        let (slots, seen) = (slots_of(&faces), slots_of(laid.faces));
         let own = |corner: usize| slots.binary_search(&surface.slot[corner]).unwrap();
         let faces = faces.iter().map(|face| face.map(own)).collect();
-        let (below, mut clusters, mut of_patch) = (Shell::new(rest, &surface.slot, below), Vec::new(), Vec::new());
+        let (below, mut clusters, mut of_patch) = (Shell::new(rest, &surface.slot, laid.below), Vec::new(), Vec::new());
         for patch in &below.patches {
             let from = clusters.len();
             clusters.extend(surface.clusters_of(below.points[patch.points.clone()].iter().copied()));
             of_patch.push(from..clusters.len());
         }
-        Self { slots, faces, below, clusters, of_patch }
+        Self { slots, seen, faces, own: laid.faces.len(), below, clusters, of_patch }
     }
 
     fn keep(&self, posed: &mut Posed, reaches: &mut [Option<Reach>], through: f64) -> Vec<u32> {
-        let own = self.slots.chunks(GROUP).map(|some| around(some.iter().map(|at| Reach::at(&posed.at[*at as usize]))));
+        let own = self.seen.chunks(GROUP).map(|some| around(some.iter().map(|at| Reach::at(&posed.at[*at as usize]))));
         let own: Vec<Reach> = own.collect();
         let (whole, own) = (around(own.iter().copied()), in_fours(&own));
         let limit = (through as f32 + MARGIN).powi(2);
@@ -278,7 +290,7 @@ impl Shows {
         looks: &[[[f64; 4]; 3]],
         ways: &[[f64; 2]],
         through: f64,
-        mut done: impl FnMut(&Own),
+        mut done: impl FnMut(&[Own]),
     ) -> usize {
         let kept = self.keep(posed, &mut space.reaches, through);
         let Space { view, raster, across, met, own, latest, tiles, .. } = space;
@@ -293,7 +305,10 @@ impl Shows {
                 }));
             }
             met.clear();
-            Points::of(across).each(&self.faces, EVERYWHERE, true, |_, _| true, |crossing| met.push(crossing));
+            let (points, backs) = (Points::of(across), ways[1] != 0.0);
+            let all_own = self.own == self.faces.len();
+            let within = if all_own { EVERYWHERE } else { points.reach_of_fronts(&self.faces[..self.own]) };
+            points.each(&self.faces, within, backs, |_, _| true, |crossing| met.push(crossing));
             view.project(&self.below, look);
             for way in ways.iter().filter(|way| **way != 0.0) {
                 let mut all: Lines = [i16::MIN; 4];
@@ -316,8 +331,15 @@ impl Shows {
                 for Crossing { face, i, j, depth, .. } in fronts() {
                     let [i, j] = [(i - raster.first[0]) as usize, (j - raster.first[1]) as usize];
                     let (cell, depth) = (i * raster.wide + j, if *way > 0.0 { *depth } else { -depth });
-                    let next = std::mem::replace(&mut latest[cell], own.len() as u32);
-                    own.push(Own { next, face: *face as u32, depth, late: false });
+                    let before = latest[cell];
+                    if before != NONE && !all_own {
+                        if depth < own[before as usize].depth {
+                            own[before as usize] = Own { next: NONE, face: *face as u32, depth, late: false };
+                        }
+                    } else {
+                        latest[cell] = own.len() as u32;
+                        own.push(Own { next: before, face: *face as u32, depth, late: false });
+                    }
                     raster.held[cell] = higher(raster.held[cell], shallow(depth));
                     let tile = &mut tiles[i / TILE * many[1] + j / TILE];
                     *tile = higher(*tile, shallow(depth));
@@ -359,8 +381,9 @@ impl Shows {
                         view.draw(&self.below, *patch, near, lines, *way as f32, raster, &mut met);
                     }
                 }
+                own.iter_mut().for_each(|own| own.late &= (own.face as usize) < self.own);
                 count += own.len();
-                own.iter().for_each(&mut done);
+                done(own);
             }
         }
         count

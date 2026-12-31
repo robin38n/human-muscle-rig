@@ -608,7 +608,7 @@ def test_no_broad_muscle_stands_off_the_body_like_a_wing_or_lets_the_ribs_throug
     specs = [{"upper_arm": arm} for arm in arms]
     specs.append({"upper_arm": {"flexion": 160, "rotation": -60}, "shoulder": {"elevation": 21}})
     stack = np.array([pose.matrices(sk, spec) for spec in specs])
-    for spec, ((share, name), (through, other)) in zip(specs, lying(stack)):
+    for spec, ((share, name), (through, other), _) in zip(specs, lying(stack)):
         assert share <= body.LYING_LIMIT, (spec, name, round(share, 3))
         assert through <= body.THROUGH_LIMIT, (spec, other, round(through, 3))
 
@@ -799,17 +799,36 @@ def test_the_check_finds_a_muscle_that_stands_off(built):
         return np.where(V[:, 1] > np.quantile(V[:, 1], 0.67), sk.index("upper_arm_r"), sk.index("spine_03"))
 
     lying = body.Lying(_bound(built, "latissimus_dorsi_r", by_height))
-    (share, found), _ = lying(pose.matrices(sk, {"upper_arm_r": {"abduction": 120}})[None])[0]
+    (share, found), *_ = lying(pose.matrices(sk, {"upper_arm_r": {"abduction": 120}})[None])[0]
     assert found == "latissimus_dorsi_r" and share > 3 * body.LYING_LIMIT
 
 
 def test_the_check_finds_what_comes_through_a_muscle(built):
     sk, spare = built.skeleton, built.skeleton.index("toes_l")
     lying, still = body.Lying(_bound(built, "latissimus_dorsi_r", lambda V: spare)), pose.matrices(sk, {})[None]
-    assert lying(still)[0][1][0] < 0.01
+    assert lying(still)[0][1][0] < 0.01 and lying(still)[0][2][0] == 0
     still[0, spare, :3, 3] = 0.0075, 0, 0.013
-    _, (share, found) = lying(still)[0]
-    assert found == "latissimus_dorsi_r" and share > 1.5 * body.THROUGH_LIMIT
+    _, (share, found), (hole, bare) = lying(still)[0]
+    assert found == bare == "latissimus_dorsi_r"
+    assert share > 1.5 * body.THROUGH_LIMIT and hole > 20 * body.HOLE_LIMIT
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        {"spine": {"flexion": [5, 3, -3, -9, -10]}, "scapula": {"protraction": -20, "elevation": -8},
+         "upper_arm": {"flexion": 55, "horizontal": 20}},
+        {"spine": {"rotation": [3, 4, 6, 18, 14], "flexion": -15}, "scapula_r": {"protraction": 17},
+         "upper_arm_r": {"flexion": 65, "horizontal": 35, "rotation": -20},
+         "scapula_l": {"protraction": -11, "elevation": -7}, "upper_arm_l": {"flexion": 70, "abduction": -15}},
+        {"spine": {"rotation": [3, 4, 6, 17, 12]}, "scapula": {"elevation": -7},
+         "upper_arm": {"abduction": 75, "flexion": -40}},
+        {"scapula": {"elevation": 20, "protraction": 15}},
+    ],
+    ids=["arched", "turned across", "turned out", "blades up and forward"],
+)  # fmt: skip
+def test_no_rib_shows_through_latissimus(built, spec):
+    assert body.Lying(built)(pose.matrices(built.skeleton, spec)[None])[0][2][0] <= body.HOLE_LIMIT
 
 
 def test_what_shows_apart_of_a_covered_part_counts_as_flecks():
