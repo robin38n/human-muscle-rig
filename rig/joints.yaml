@@ -260,6 +260,7 @@ binding:
   hold: [humerus, hip_bone]
   outward:
     pectineus: {joint: thigh, span: [0, 0.9], blend: 0.5}
+    adductor_brevis: {joint: thigh, span: [0, 0.9], blend: 0.5}
   strung:
     trapezius:
       muscles: [trapezius_upper, trapezius_middle, trapezius_lower]
