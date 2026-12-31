@@ -34,7 +34,7 @@ def run(regions=None, only=None, sets=None, load=None, jobs=None, log=None, warm
             raise SystemExit("tissue: no activation poses in one or more requested regions")
     if "seed" in steps:
         for name in regions:
-            log(f"{name}: saved {solve.save_starts(name)} starting points")
+            log(f"{name}: saved {solve.save_starts(name, restored=judge.restored)} starting points")
     if "solve" in steps:
         begin = time.perf_counter()
         for name, (_, found) in solve.run(regions, asked, load, jobs, log, keep_regions=False, warm=warm).items():

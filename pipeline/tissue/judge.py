@@ -168,6 +168,11 @@ def passes(row, *, stricter=False):
     return fails
 
 
+def restored(own, place):
+    row = judge(own, place)
+    return row.get("restored") is not None and not passes(row)
+
+
 def sections(own, place, muscle, shares=SECTIONS, at_rest=False):
     k = own.names.index(muscle)
     s, box, way = own.system, own.cages[muscle], own.fibres[muscle]

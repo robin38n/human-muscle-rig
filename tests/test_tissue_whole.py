@@ -239,6 +239,46 @@ def test_earlier_nodes_are_starting_points_only_for_the_same_route_and_layout(el
     assert np.array_equal(fallback[first].x, cold[first].x)
 
 
+def test_a_released_joint_only_supplies_a_start_when_the_whole_pose_stands_again(elbow, tmp_path, monkeypatch):
+    own, places = solve.run(["elbow"], workers=1, folder=tmp_path, log=lambda *_: None)["elbow"]
+    monkeypatch.setattr(solve, "kept_places", lambda *_: (own, places))
+    a, b, c = (places[((angle,), "reference")] for angle in (20, 30, 40))
+    joint = solve.equilibrium.Given(0.5, ("brachialis", "ulna"), [0], 0.0, 0.0, joint=True)
+    b.given = [joint]
+    calls = []
+
+    def confirm(body, p):
+        calls.append(p.id)
+        return judge.restored(body, p)
+
+    def starts():
+        calls.clear()
+        solve.save_starts("elbow", tmp_path, restored=confirm)
+        return solve._starts(own, tmp_path / "starts.npz")
+
+    assert solve.save_starts("elbow", tmp_path) == 1
+    route = solve._route(own, c.id, b)
+    saved = starts()
+    assert len(saved) == 3 and calls == [b.id]
+    for key, place in ((solve._route(own, b.id, a), b), (route, c)):
+        x, r = saved[key]
+        np.testing.assert_array_equal(x, place.x)
+        np.testing.assert_array_equal(r, place.r)
+    old = solve._key("stamp", own, c.id, b)
+    own.start_keys = {route: "earlier"}
+    assert solve._key("stamp", own, c.id, b) == old
+    b.given = [dataclasses.replace(joint, joint=False)]
+    assert len(starts()) == 1 and not calls
+    b.given = [joint]
+    original = judge._balance
+    for balance in (None, {"residual": np.inf}, {"residual": 0.0, "move": np.inf}):
+        monkeypatch.setattr(judge, "_balance", lambda *_, result=balance: result)
+        assert len(starts()) == 1 and calls == [b.id]
+    monkeypatch.setattr(judge, "_balance", original)
+    b.report = dataclasses.replace(b.report, slip=2 * judge.SLIP)
+    assert len(starts()) == 1 and calls == [b.id]
+
+
 def test_a_pose_must_balance_the_fibre_forces_in_the_saved_state(elbow, half, monkeypatch):
     own = solve.build("elbow", log=lambda *_: None)
     place, _ = solve.reach(own, ((20.0,), "reference"), solve.at_rest(own))

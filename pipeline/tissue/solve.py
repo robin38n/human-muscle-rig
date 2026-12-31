@@ -188,15 +188,28 @@ def _route(own, place, source):
     return _way_key(source, _inputs(own, place, source))
 
 
-def save_starts(name, folder=None):
+def save_starts(name, folder=None, *, restored=None):
     folder = folder or KEPT / name
     own, found = kept_places(name, folder)
+    checked = {}
+
+    def ready(p):
+        if p.load != "reference" or not p.stands:
+            return False
+        if not p.given:
+            return True
+        if restored is None:
+            return False
+        if p.id not in checked:
+            checked[p.id] = restored(own, p)
+        return checked[p.id]
+
     arrays = {}
     for p in found.values():
-        if p.load != "reference" or not p.source or not p.reached or p.given:
+        if not p.source or not ready(p):
             continue
         source = found[p.source]
-        if source.load != "reference" or not source.reached or source.given:
+        if not ready(source):
             continue
         way = _route(own, p.id, source)
         arrays["x" + way], arrays["r" + way] = p.x, p.r
