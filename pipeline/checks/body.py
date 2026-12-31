@@ -19,7 +19,8 @@ THROUGH_LIMIT, THROUGH, LOOKS = 0.07, 0.03, 0.003
 POINTS = 60
 NOT_JUDGED = {"serratus_anterior", "tensor_fasciae_latae"}
 FREE = 0.010
-HOLE, HOLE_LOOKS, HOLE_LIMIT = 0.012, 0.005, 0.00015
+HOLE, HOLE_LOOKS = 0.012, 0.005
+HOLE_LIMIT = 6 * HOLE_LOOKS**2
 BEHIND = 135, 180, 225
 SEEN_BESIDE = {
     "latissimus_dorsi": {
