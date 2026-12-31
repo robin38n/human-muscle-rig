@@ -803,6 +803,18 @@ binding:
     flexor_digitorum_profundus: *fingers
   handed:
     evened:
+      - muscles: [external_oblique, internal_oblique, transversus_abdominis]
+        chain: [pelvis, spine_01, spine_02, spine_03, spine_04, spine_05]
+        again: true
+        reach: 0.03
+        much: 5
+        held: [hip_bone, ribs, latissimus_dorsi]
+      - muscles: [rectus_abdominis, linea_alba]
+        beside: [external_oblique, internal_oblique, transversus_abdominis]
+        chain: [pelvis, spine_01, spine_02, spine_03, spine_04, spine_05]
+        reach: 0.018
+        much: 150
+        held: [hip_bone]
       - {muscles: [sartorius], near: {joint: thigh, within: 0.3}, reach: 0.018, much: 30, held: [hip_bone]}
     over:
       - joint: forearm
