@@ -7,44 +7,39 @@ use std::array::from_fn;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-const fn beside(most: i32) -> [u32; 27] {
-    let mut near = [0; 27];
-    let mut pair = 0;
-    while pair < 27 * 27 {
-        let (a, b) = ((pair / 27) as i32, (pair % 27) as i32);
-        let away = [a / 9 - b / 9, a / 3 % 3 - b / 3 % 3, a % 3 - b % 3];
-        let squares = away[0] * away[0] + away[1] * away[1] + away[2] * away[2];
-        let next = away[0] * away[0] < 2 && away[1] * away[1] < 2 && away[2] * away[2] < 2;
-        if a != b && next && squares <= most {
-            near[a as usize] |= 1 << b;
-        }
-        pair += 1;
-    }
-    near
+const MIDDLE: usize = 13;
+const ALL: u32 = (1 << 27) - 1 ^ 1 << MIDDLE;
+const FIRST_IN_LINE: u32 = 0o111_111_111;
+const FIRST_LINES: u32 = 0o007_007_007;
+const FACES: u32 = 1 << 4 | 1 << 10 | 1 << 12 | 1 << 14 | 1 << 16 | 1 << 22;
+const CORNERS: u32 = 1 | 1 << 2 | 1 << 6 | 1 << 8 | 1 << 18 | 1 << 20 | 1 << 24 | 1 << 26;
+const EDGES: u32 = ALL ^ CORNERS;
+
+fn along(cells: u32) -> u32 {
+    (cells & !(FIRST_IN_LINE << 2)) << 1 | (cells & !FIRST_IN_LINE) >> 1
 }
 
-const MIDDLE: usize = 13;
-const BY_FACES: [u32; 27] = beside(1);
-const BY_CORNERS: [u32; 27] = beside(3);
-const FACES: u32 = BY_FACES[MIDDLE];
-const EDGES: u32 = beside(2)[MIDDLE];
-const ALL: u32 = BY_CORNERS[MIDDLE];
+fn across(cells: u32) -> u32 {
+    (cells & !(FIRST_LINES << 6)) << 3 | (cells & !FIRST_LINES) >> 3
+}
 
-fn pieces(room: u32, from: u32, near: &[u32; 27]) -> usize {
-    let (mut left, mut many) = (room & from, 0);
-    while left != 0 {
-        let mut piece = left & left.wrapping_neg();
-        let mut next = piece;
-        while next != 0 {
-            let more = near[next.trailing_zeros() as usize] & room & !piece;
-            next &= next - 1;
-            piece |= more;
-            next |= more;
-        }
-        left &= !piece;
-        many += 1;
+fn by_faces(cells: u32) -> u32 {
+    cells | along(cells) | across(cells) | cells << 9 | cells >> 9
+}
+
+fn by_corners(cells: u32) -> u32 {
+    let line = cells | along(cells);
+    let plane = line | across(line);
+    plane | plane << 9 | plane >> 9
+}
+
+fn in_one_piece(cells: u32, room: u32, beside: impl Fn(u32) -> u32) -> bool {
+    let (mut piece, mut next) = (0, cells & cells.wrapping_neg());
+    while next != piece {
+        piece = next;
+        next = beside(piece) & room;
     }
-    many
+    cells != 0 && cells & !piece == 0
 }
 
 fn around(shape: &[usize; 3], at: usize, mut visit: impl FnMut(usize, usize)) {
@@ -75,12 +70,12 @@ fn held_around(solid: &[bool], shape: &[usize; 3], at: usize) -> u32 {
 }
 
 fn may_change(held: u32) -> bool {
-    let parts = pieces(held & EDGES, FACES, &BY_FACES);
-    if held >> MIDDLE & 1 == 1 {
-        held & ALL == 0 || parts == 1 && pieces(!held & ALL, ALL, &BY_CORNERS) == 1
-    } else {
-        parts == 1
+    let solid = held & EDGES;
+    if !in_one_piece(solid & FACES, solid, by_faces) {
+        return held >> MIDDLE & 1 == 1 && held & ALL == 0;
     }
+    let empty = !held & ALL;
+    held >> MIDDLE & 1 == 0 || in_one_piece(empty, empty, by_corners)
 }
 
 fn is_unclear(cube: [bool; 8]) -> bool {
