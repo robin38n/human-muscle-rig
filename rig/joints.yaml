@@ -662,7 +662,7 @@ binding:
           - {upper_arm: {flexion: -80}}
           - {upper_arm: {flexion: -105, abduction: 10}}
           - {upper_arm: {flexion: -130, abduction: 8}, scapula: {elevation: -5}}
-          - {upper_arm: {rotation: 60}}
+          - &turned_out {upper_arm: {rotation: 60}}
           - {upper_arm: {rotation: -70}}
           - *hang
           - {upper_arm: {flexion: 162, abduction: 14, rotation: -58}, shoulder: {elevation: 21}}
@@ -757,16 +757,20 @@ binding:
           - &raised_and_lifted {upper_arm: {flexion: 160, rotation: -60}, shoulder: {elevation: 21}}
           - *raised_and_lifted
           - {upper_arm: {flexion: -130, abduction: 8}, scapula: {elevation: -5}}
+          - {upper_arm: {flexion: 145, rotation: 50}}
+          - {upper_arm: {flexion: 165, rotation: 50}}
+          - *turned_out
         joints: [clavicle, scapula, upper_arm, upper_arm_ease1, upper_arm_ease2]
         ends:
           - {bones: [clavicle, scapula], within: 0.004, joints: [clavicle, scapula]}
           - {bones: [humerus], within: 0.004, joints: [upper_arm], clear: {upper_arm: 0.07}}
         closed: 0.004
         contact: [300000000, 0]
+        deep: [0.004, 10]
         volume: [20000, 30000]
         even: 0.012
         blend: 20
-        fair: 400
+        fair: 1000
         flat: [300, 0.03]
         stay: 0.02
       tensor_fasciae_latae:
