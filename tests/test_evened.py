@@ -3,8 +3,9 @@ import pytest
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from pipeline import blender_ops, closed, evened, holes, meshops, parallel, voxel
+from pipeline import closed, evened, holes, meshops, parallel, voxel
 from pipeline.lattice import SURFACE_OFFSET, H
+from tests.shapes import with_blender
 
 SHAPE = (70, 60, 24)
 GRID = voxel.Grid((0, 0, 0), SHAPE, H)
@@ -204,6 +205,7 @@ def test_a_pit_is_lifted_onto_the_surface_and_points_without_fault_stay():
     assert (np.linalg.norm(P - V, axis=1) == 0).mean() > 0.5
 
 
+@with_blender
 def test_half_of_a_body_is_cut_in_the_middle_has_a_row_of_points_beside_it_and_is_closed():
     grid = voxel.Grid((-35, 0, 0), SHAPE, H)
     x, hole = X - 35 * H, (np.abs(Y - 0.035) < 0.005) & (np.abs(Z - 0.015) < 0.003)
@@ -217,7 +219,10 @@ def test_half_of_a_body_is_cut_in_the_middle_has_a_row_of_points_beside_it_and_i
     assert meshops.volume(P, G) == pytest.approx(meshops.volume(V, F) / 2, rel=0.01)
 
 
+@with_blender
 def test_a_long_smooth_muscle_has_no_long_edges():
+    from pipeline import blender_ops
+
     solid = np.broadcast_to(
         (Y - 0.0375) ** 2 / 0.016**2 + (Z - 0.015) ** 2 / 0.009**2 < 1 - ((X - 0.044) / 0.038) ** 4, SHAPE
     )
@@ -231,7 +236,10 @@ def test_a_long_smooth_muscle_has_no_long_edges():
     assert meshops.edge_stats(G) == (0, 0)
 
 
+@with_blender
 def test_edges_are_short_beside_a_joint_and_as_they_were_elsewhere():
+    from pipeline import blender_ops
+
     solid = np.broadcast_to((Y - 0.0375) ** 2 + (Z - 0.015) ** 2 < 0.007**2 * (1 - ((X - 0.044) / 0.038) ** 4), SHAPE)
     field = _field(solid)
     surface = evened.Surface(field, GRID, SURFACE_OFFSET)
@@ -289,7 +297,10 @@ def test_points_that_are_held_stay():
     assert (away[held] == 0).all() and (away[~held] > 0).any()
 
 
+@with_blender
 def test_points_close_beside_another_are_merged_and_the_mesh_stays_closed():
+    from pipeline import blender_ops
+
     solid = np.broadcast_to(
         (X - 0.044) ** 2 / 0.036**2 + (Y - 0.037) ** 2 / 0.025**2 + (Z - 0.015) ** 2 / 0.01**2 < 1, SHAPE
     )
