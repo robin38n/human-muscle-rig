@@ -88,6 +88,20 @@ def test_parts_that_meet_on_the_diagonal_alone_are_joined_and_a_crumb_is_not():
     assert np.array_equal(holes.joined(apart), apart)
 
 
+@pytest.mark.parametrize("solid, many", [(_blobs(0), False), (np.random.default_rng(0).random(SHAPE) < 0.2, True)])
+def test_all_cells_where_two_parts_touch_on_the_diagonal_are_found_in_order(solid, many, monkeypatch):
+    monkeypatch.setattr(holes, "PART", 5)
+    labels, parts = voxel.labelled(solid)
+    size = np.bincount(labels.ravel())
+    held, expected = np.where(size < holes.PART, 0, np.arange(parts + 1))[np.pad(labels, 1)], []
+    for way in np.array(holes.DIAGONALS) - 1:
+        there = np.roll(held, tuple(-way), axis=(0, 1, 2))
+        at = np.argwhere((held > 0) & (there > 0) & (held != there)) - 1
+        expected.append(np.stack([at, at + way], axis=1))
+    found = holes._touching(labels, parts)
+    assert np.array_equal(found, np.concatenate(expected)) and (len(found) > 1024) == many and len(found)
+
+
 def test_a_torn_strand_is_sewn_and_folds_close_together_stay_apart():
     rim = (np.abs(ROUND - 18) < 3) & (np.abs(Z - 13) <= 1)
     torn = rim & ~((np.abs(X - 30) < 1) & (Y > 28))

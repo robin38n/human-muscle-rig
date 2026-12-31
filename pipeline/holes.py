@@ -54,20 +54,21 @@ def closed(solid, across):
     return towards(full, whole | plug & full, middle_last)[pad:-pad, pad:-pad, pad:-pad]
 
 
+def _touching(labels, parts):
+    touching, met = native.compiled("holes", "touching"), np.empty((1024, 2, 3), np.int64)
+    while (many := touching(labels, labels.shape, parts, PART, np.array(DIAGONALS) - 1, met)) > len(met):
+        met = np.empty((many, 2, 3), np.int64)
+    return met[:many]
+
+
 def joined(solid):
     labels, parts = voxel.labelled(solid)
-    if parts < 2:
-        return solid
-    labels = np.pad(np.where(np.bincount(labels.ravel()) < PART, 0, np.arange(parts + 1))[labels], 1)
-    neck = np.zeros(labels.shape, bool)
-    for way in np.array(DIAGONALS) - 1:
-        there = np.roll(labels, tuple(-way), axis=(0, 1, 2))
-        for at in np.argwhere((labels > 0) & (there > 0) & (labels != there)):
-            one, other = labels[tuple(at)], labels[tuple(at + way)]
-            if one != other:
-                neck[tuple(at + way * [1, 0, 0])] = neck[tuple(at + way * [1, 1, 0])] = True
-                labels[labels == other] = one
-    neck = neck[1:-1, 1:-1, 1:-1]
+    neck, one_with = np.zeros(solid.shape, bool), np.arange(parts + 1)
+    for at, there in _touching(labels, parts) if parts > 1 else ():
+        one, other = one_with[labels[tuple(at)]], one_with[labels[tuple(there)]]
+        if one != other:
+            neck[there[0], at[1], at[2]] = neck[there[0], there[1], at[2]] = True
+            one_with[one_with == other] = one
     return towards(solid | neck, solid | voxel.grown(neck, SKIN), np.zeros(solid.shape)) if neck.any() else solid
 
 

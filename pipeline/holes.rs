@@ -166,6 +166,54 @@ pub extern "C" fn filled(mut solid: Filled<bool>, shape: &[usize; 3]) {
     solid.iter_mut().zip(shut).for_each(|(solid, shut)| *solid |= !shut);
 }
 
+const SEVERAL: i32 = -1;
+
+#[unsafe(no_mangle)]
+pub extern "C" fn touching(
+    labels: Given<i32>,
+    shape: &[usize; 3],
+    parts: usize,
+    least: usize,
+    ways: Given<[i64; 3]>,
+    mut out: Filled<[[i64; 3]; 2]>,
+) -> usize {
+    let empty = |line: &[i32]| line.iter().fold(0, |any, label| any | label) == 0;
+    let lines: Vec<&[i32]> =
+        labels.chunks_exact(shape[2].max(1)).map(|line| if empty(line) { &[] } else { line }).collect();
+    let mut size = vec![0; parts + 1];
+    lines.iter().flat_map(|line| line.iter()).for_each(|label| size[*label as usize] += 1);
+    let counts = |label: i32| label > 0 && size[label as usize] >= least;
+    let one_part = |line: &&[i32]| {
+        let mut held = line.iter().copied().filter(|label| counts(*label));
+        let first = held.next().unwrap_or(0);
+        if held.all(|label| label == first) { first } else { SEVERAL }
+    };
+    let of_line: Vec<i32> = lines.iter().map(one_part).collect();
+    let mut many = 0;
+    for [dx, dy, dz] in ways.iter() {
+        for (n, line) in lines.iter().enumerate().filter(|(n, _)| of_line[*n] != 0) {
+            let [x, y] = [(n / shape[1]) as i64, (n % shape[1]) as i64];
+            if !(0..shape[0] as i64).contains(&(x + dx)) || !(0..shape[1] as i64).contains(&(y + dy)) {
+                continue;
+            }
+            let beside = (x + dx) as usize * shape[1] + (y + dy) as usize;
+            if of_line[beside] == 0 || of_line[beside] == of_line[n] && of_line[n] != SEVERAL {
+                continue;
+            }
+            for z in (-dz).max(0)..line.len() as i64 - dz.max(&0) {
+                let [one, other] = [line[z as usize], lines[beside][(z + dz) as usize]];
+                if one != other && counts(one) && counts(other) {
+                    if let Some(out) = out.get_mut(many) {
+                        *out = [[x, y, z], [x + dx, y + dy, z + dz]];
+                    }
+                    many += 1;
+                }
+            }
+        }
+    }
+    many
+}
+
 fn beside_unclear(solid: &[bool], shape: &[usize; 3], cubes: &[bool; 256]) -> Vec<bool> {
     let [_, wide, long] = *shape;
     let mut out = vec![false; solid.len()];
