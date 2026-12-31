@@ -5,7 +5,15 @@ from ..paths import DIST
 from . import first_worst, keep_worst, worse
 from .files import FILES, _metadata, glb_clips
 
-HOLD_LIMITS = {"miss": 0.005, "gap": 0.005, "sunk": 0.008, "pressed": 0.015, "loop": 0.001, "strap": 0.005}
+HOLD_LIMITS = {
+    "miss": 0.005,
+    "gap": 0.005,
+    "sunk": 0.008,
+    "pressed": 0.015,
+    "loop": 0.001,
+    "strap": 0.005,
+    "jump": 0.02,
+}
 STANCE_LIMITS = {"off": 0.005, "slide": 0.005, "roll": 3.0, "inside": 0.10, "outside": 0.05}
 TOUCH, UP = balance.TOUCH, np.array([0.0, 1.0, 0.0])
 
@@ -203,6 +211,22 @@ def written(m):
     return anchors.listed(sk, meta["anchors"]), props.load(meta["setups"]), poses, clips
 
 
+def _jumps(worlds, held):
+    places = {}
+    for f, frame in enumerate(held):
+        for anchor, target, on in frame.targets:
+            if anchor.joint is not None and (on is None or target.kind == "plane"):
+                places.setdefault((anchor, on), {})[f] = target.direction
+    for (anchor, on), ups in places.items():
+        frames, at = np.array([*ups]), anchor.point(worlds[[*ups]])
+        if on is not None:
+            up = np.array([*ups.values()], float)
+            at = at - np.einsum("fa,fa->f", at, up)[:, None] * up
+        far = np.linalg.norm(np.diff(at, n=2, axis=0), axis=1) * (frames[2:] - frames[:-2] == 2)
+        if len(far):
+            yield float(far.max()), f"frame {frames[1 + np.argmax(far)]}: {anchor.name} jumps"
+
+
 def check_anchors(m, named, setups, poses, clips, against=None, values=None):
     sk, against = m.skeleton, against or Against(m)
     body = against.figure.surface
@@ -215,6 +239,9 @@ def check_anchors(m, named, setups, poses, clips, against=None, values=None):
         held = anchors.clip_frames(sk, rotations, root, holds, named, setups.get(setup, {}))
         tasks += [(f"clip {name}", f"{name} frame {f}", rotations[f], root[f], setup, frame)
                   for f, frame in enumerate(held)]  # fmt: skip
+        for metres, where in _jumps(pose.world_matrices(sk, rotations, root), held):
+            keep_worst(values, f"clip {name}", "jump", metres)
+            worst["jump"] = worse(worst["jump"], metres, f"{name} {where}")
 
     unique, task_keys, bare = {}, [], {}
     for _example, _where, q, root, setup, frame in tasks:
@@ -264,6 +291,8 @@ def check_anchors(m, named, setups, poses, clips, against=None, values=None):
     if worst["strap"][1]:
         detail += f"; straps of held rings at most {mm('strap')} off their length"
     detail += f"; body at most {mm('sunk')} into a prop or the floor; loops close to {mm('loop')}"
+    if worst["jump"][1]:
+        detail += f"; held places jump at most {mm('jump')}"
     return not problems, "; ".join(problems + [detail])
 
 

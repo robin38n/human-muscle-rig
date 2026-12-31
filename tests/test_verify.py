@@ -470,6 +470,21 @@ def test_a_bar_that_is_off_shows_as_an_anchor_off_its_target():
     assert beyond == ["hand beyond the end of bar"] and worst["miss"][0] < 1e-9
 
 
+@pytest.mark.parametrize("on", ["floor", "pin"])
+def test_a_held_place_may_slide_but_never_jump(on):
+    named = {"foot": Anchor("foot", joint=0, region=(0,))}
+    held = [{"time": 0.0, "hold": anchors.described({"foot": on}, named, {}, "here")}]
+
+    def checked(jump):
+        root, values = np.outer(0.015 * np.arange(30) + jump * (np.arange(30) > 12), [1, 0, 0]), {}
+        clip = "slide", np.tile(REST, (30, 1, 1)), root, held, None, False
+        _, detail = verify.check_anchors(tiny_model(), named, {}, [], [clip], values=values)
+        return values["clip slide"]["jump"], "foot jumps by" in detail
+
+    even, sudden = checked(0.0), checked(0.035)
+    assert even[0] < 1e-9 and np.isclose(sudden[0], 0.035) and (even[1], sudden[1]) == (False, True)
+
+
 def test_a_body_inside_a_prop_or_the_floor_shows_as_sunk_and_as_pressed_where_it_is_held():
     shelf = Prop("shelf", "box", (0.0, 0.0, 0.0), size=(0.3, 0.06, 0.3))
     worst, _ = against([0, 0, 0], [shelf], [])
