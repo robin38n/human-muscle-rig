@@ -96,7 +96,8 @@ impl Look {
 
 #[derive(Default)]
 struct Solver {
-    singular: Singular,
+    factors: Vec<(Vec<usize>, Singular)>,
+    used: usize,
     free: Vec<usize>,
     right: Vec<f64>,
     columns: Vec<f64>,
@@ -106,7 +107,7 @@ struct Solver {
 
 impl Solver {
     fn step_within(&mut self, look: &Look, share: f64, toward: &[f64], low: &[f64], high: &[f64]) {
-        let Self { singular, free, right, columns, found, step } = self;
+        let Self { factors, used, free, right, columns, found, step } = self;
         free.clear();
         free.extend(0..toward.len());
         step.clear();
@@ -125,7 +126,18 @@ impl Solver {
             }
             if !free.is_empty() {
                 found.resize(free.len(), 0.0);
-                singular.of(columns, look.tall);
+                let entry = factors[..*used].iter().position(|(active, _)| active == free).unwrap_or_else(|| {
+                    let slot = *used;
+                    if slot == factors.len() {
+                        factors.push(Default::default());
+                    }
+                    let (active, singular) = &mut factors[slot];
+                    active.clone_from(free);
+                    singular.of(columns, look.tall);
+                    *used += 1;
+                    slot
+                });
+                let singular = &mut factors[entry].1;
                 singular.least(right, CUT, found);
                 free.iter().zip(&*found).for_each(|(c, found)| step[*c] = found + share * toward[*c]);
             }
@@ -169,6 +181,7 @@ fn steps(bent: &mut impl Bent, x: &mut Vec<f64>, solver: &mut Solver) -> Vec<f64
         low.iter_mut().zip(&*x).for_each(|(low, x)| *low = (*low - x).to_radians());
         high.iter_mut().zip(&*x).for_each(|(high, x)| *high = (*high - x).to_radians());
         let (before, mut share, mut better) = (now.off().max(SLACK), 1.0, None);
+        solver.used = 0;
         for _ in 0..HALVINGS {
             solver.step_within(&now, share, &toward, &low, &high);
             bent.steady(&mut solver.step);
