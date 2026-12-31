@@ -795,9 +795,44 @@ binding:
           - {thigh: {abduction: 80, rotation: 30}}
           - {thigh: {flexion: -20}}
           - {thigh: {rotation: -40}}
+  strapped:
+    flexor_digitorum_superficialis: &fingers
+      along: [[index_01, index_02, index_03], [middle_01, middle_02, middle_03], [ring_01, ring_02, ring_03],
+              [little_01, little_02, little_03]]
+      within: 0.003
+    flexor_digitorum_profundus: *fingers
   handed:
     evened:
       - {muscles: [sartorius], near: {joint: thigh, within: 0.3}, reach: 0.018, much: 30, held: [hip_bone]}
+    over:
+      - joint: forearm
+        span: [-0.06, 0.07]
+        crook: {span: [-0.06, 0.03], deep: 0.04}
+        halfway: 2
+        muscles: [brachioradialis, extensor_carpi_radialis_longus]
+      - joint: forearm
+        span: [-0.04, 0.06]
+        crook: {span: [-0.04, 0.025], deep: 0.03}
+        halfway: 2
+        muscles: [extensor_carpi_radialis_brevis, extensor_digitorum, extensor_carpi_ulnaris, supinator,
+                  flexor_carpi_radialis, palmaris_longus, flexor_digitorum_superficialis, pronator_teres]
+      - joint: forearm
+        span: [-0.05, 0.06]
+        crook: {span: [-0.05, 0.025], deep: 0.03}
+        halfway: 2
+        muscles: [flexor_carpi_ulnaris]
+      - {joint: forearm, span: [-0.02, 0.042], halfway: 2, muscles: [anconeus]}
+    turned:
+      - {joint: radius, span: [0, 1.15], muscles: [flexor_carpi_radialis, palmaris_longus]}
+      - joint: radius
+        span: [0, 1.1]
+        muscles: [flexor_carpi_ulnaris, flexor_digitorum_superficialis, flexor_digitorum_profundus,
+                  extensor_carpi_ulnaris]
+      - {joint: radius, span: [0, 0.8], muscles: [extensor_digitorum]}
+      - joint: radius
+        span: [0, 0.7]
+        muscles: [brachioradialis, extensor_carpi_radialis_brevis]
+      - {joint: radius, span: [-0.1, 0.75], muscles: [extensor_carpi_radialis_longus]}
   cut:
     popliteus: {joint: shin, span: [-0.01, 0.015]}
     soleus: {joint: shin, span: [-0.01, 0.03]}

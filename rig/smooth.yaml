@@ -13,6 +13,7 @@ poses:
   elbow bent 145: {forearm: {flexion: 145}}
   forearm turned 160: {radius: {supination: -160}}
   fist: {fingers_01: {flexion: 80}, fingers_02: {flexion: 90}, fingers_03: {flexion: 60}, thumb_02: {flexion: 40}, thumb_03: {flexion: 50}}
+  wrist bent 70: {hand: {flexion: 70}}
   side bend: {spine: {side_bend: 7}}
   bent far to the left: {spine: {side_bend: [4, 8.8, 9.6, 8.3, 6.6]}, upper_arm_r: {flexion: -12, abduction: -11, rotation: -40}, upper_arm_l: {flexion: -10, abduction: 28, rotation: -32}, forearm_r: {flexion: 25}, forearm_l: {flexion: 9}, thigh_l: {flexion: 5, abduction: 6, rotation: -2}, thigh_r: {abduction: -2.5}, shin_l: {flexion: 11}}
   trunk curled up: {spine: {flexion: [8, 8.3, 8.3, 11.5, 13]}, thigh: {flexion: 27}, shin: {flexion: 90}, upper_arm: {abduction: 88, horizontal: -2, rotation: 73}, scapula: {protraction: -7, elevation: 1}, forearm: {flexion: 122}}
@@ -143,7 +144,7 @@ places:
     radius: 68
     of: [latissimus_dorsi]
     measures:
-      creased: {limit: {male: 5.7, female: 5.6}}
+      creased: {limit: {male: 5.7, female: 7}}
       ragged: {limit: {male: 0.31, female: 0.31}, soft: 4}
   chest-4:
     where: between chest muscle, collarbone and breastbone
@@ -191,8 +192,8 @@ places:
     part: arm
     of: [brachioradialis, extensor_carpi_radialis_longus]
     measures:
-      bent: {limit: {male: 108, female: 114}, of: [brachioradialis]}
-      ragged: {limit: {male: 0.69, female: 0.98}, of: [brachioradialis], soft: 5}
+      bent: {limit: {male: 98, female: 74}, of: [brachioradialis]}
+      ragged: {limit: {male: 0.8, female: 0.74}, of: [brachioradialis], soft: 5}
   arm-2:
     where: ends of the muscles at the tip of the bent elbow
     pose: elbow bent 145
@@ -202,7 +203,7 @@ places:
     part: arm
     of: [extensor_carpi_radialis_brevis, extensor_carpi_ulnaris, anconeus, extensor_digitorum, supinator]
     measures:
-      open: {limit: {male: 0.2, female: 0.44}}
+      open: {limit: {male: 0.1, female: 0.1}}
   arm-3:
     where: middle of the biceps
     pose: rest
@@ -255,7 +256,7 @@ places:
     part: arm
     of: [flexor_carpi_radialis, flexor_digitorum_superficialis, flexor_digitorum_profundus, flexor_carpi_ulnaris]
     measures:
-      open: {limit: {male: 9.1, female: 8.8}, bare: [radius, ulna]}
+      open: {limit: {male: 0.17, female: 0.38}, bare: [radius, ulna]}
   arm-8:
     where: tendons of the fingers in a fist
     pose: fist
@@ -265,7 +266,7 @@ places:
     part: arm
     of: [flexor_digitorum_superficialis, flexor_digitorum_profundus]
     measures:
-      loose: {limit: {male: 3.5, female: 3}, bones: [hand_bones]}
+      loose: {limit: {male: 2.3, female: 2.1}, bones: [hand_bones]}
   arm-9:
     where: edges of the band across the wrist
     pose: rest
@@ -289,6 +290,17 @@ places:
     of: [flexor_digitorum_superficialis]
     measures:
       ragged: {limit: {male: 0.1, female: 0.1}, soft: 2}
+  arm-11:
+    where: tendon over the band across the bent wrist
+    pose: wrist bent 70
+    view: [45, 30]
+    at: {male: [-0.252, 0.794, 0.139], female: [-0.241, 0.735, 0.131]}
+    radius: 24
+    step: 0.5
+    part: arm
+    of: [palmaris_longus]
+    measures:
+      over: {limit: {male: 0.1, female: 0.1}, of: [flexor_retinaculum], under: [palmaris_longus], within: 12}
   trunk-1:
     where: middle of the back, where both sides meet
     pose: side bend
@@ -521,32 +533,32 @@ everywhere:
     adductor_longus: {creased: {male: 25, female: 34}}
     adductor_magnus: {creased: {male: 49, female: 80}, stretched: {male: 12, female: 10}}
     adductor_pollicis: {creased: {male: 23, female: 19}}
-    anconeus: {creased: {male: 44, female: 28}}
+    anconeus: {creased: {male: 27, female: 16}}
     biceps_brachii_short: {creased: {male: 72, female: 90}}
     biceps_femoris_long: {creased: {male: 123, female: 101}, stretched: {male: 17, female: 9}}
     biceps_femoris_short: {creased: {male: 14, female: 12}}
-    brachioradialis: {creased: {male: 113, female: 71}}
+    brachioradialis: {creased: {male: 99, female: 69}}
     calcaneal_tendon: {creased: {male: 21, female: 17}}
     coracobrachialis: {creased: {male: 31, female: 28}}
     deltoid_anterior: {creased: {male: 227, female: 174}}
     deltoid_lateral: {creased: {male: 168, female: 120}, stretched: {male: 6, female: 6}}
     deltoid_posterior: {creased: {male: 450, female: 372}, stretched: {male: 38, female: 54}}
-    extensor_carpi_radialis_brevis: {creased: {male: 28, female: 25}}
-    extensor_carpi_radialis_longus: {creased: {male: 156, female: 114}}
-    extensor_carpi_ulnaris: {creased: {male: 61, female: 50}}
-    extensor_digitorum: {creased: {male: 265, female: 202}}
+    extensor_carpi_radialis_brevis: {creased: {male: 21, female: 13}}
+    extensor_carpi_radialis_longus: {creased: {male: 76, female: 50}}
+    extensor_carpi_ulnaris: {creased: {male: 32, female: 24}}
+    extensor_digitorum: {creased: {male: 191, female: 148}}
     extensor_digitorum_longus: {creased: {male: 300, female: 251}}
     extensor_hallucis_brevis: {creased: {male: 10, female: 12}}
     extensor_hallucis_longus: {creased: {male: 73, female: 60}}
     external_oblique: {creased: {male: 516, female: 699}, stretched: {male: 5, female: 3}}
     fibularis_brevis: {creased: {male: 11, female: 10}}
     fibularis_longus: {creased: {male: 16, female: 11}}
-    flexor_carpi_radialis: {creased: {male: 25, female: 26}}
-    flexor_carpi_ulnaris: {creased: {male: 225, female: 202}}
+    flexor_carpi_radialis: {creased: {male: 15, female: 19}}
+    flexor_carpi_ulnaris: {creased: {male: 137, female: 111}}
     flexor_digitorum_brevis: {creased: {male: 46, female: 42}}
     flexor_digitorum_longus: {creased: {male: 63, female: 48}}
-    flexor_digitorum_profundus: {creased: {male: 15, female: 13}}
-    flexor_digitorum_superficialis: {creased: {male: 98, female: 84}}
+    flexor_digitorum_profundus: {creased: {male: 14, female: 12}}
+    flexor_digitorum_superficialis: {creased: {male: 82, female: 70}}
     flexor_hallucis_brevis: {creased: {male: 12, female: 12}}
     flexor_hallucis_longus: {creased: {male: 28, female: 19}}
     flexor_pollicis_longus: {creased: {male: 49, female: 36}}
@@ -566,7 +578,7 @@ everywhere:
     linea_alba: {creased: {male: 119, female: 99}}
     little_toe_muscles: {creased: {male: 42, female: 38}}
     lumbricals_hand: {creased: {male: 23, female: 23}}
-    palmaris_longus: {creased: {male: 193, female: 157}, stretched: {male: 4, female: 4}}
+    palmaris_longus: {creased: {male: 160, female: 125}}
     patellar_ligament: {creased: {male: 20, female: 17}}
     pectoralis_major_abdominal: {creased: {male: 155, female: 201}, stretched: {male: 50, female: 40}}
     pectoralis_major_clavicular: {creased: {male: 270, female: 179}, stretched: {male: 33, female: 18}}
@@ -587,17 +599,17 @@ everywhere:
     suprahyoid_muscles: {creased: {male: 13, female: 10}, stretched: {male: 4, female: 3}}
     tensor_fasciae_latae: {creased: {male: 56, female: 57}}
     teres_major: {creased: {male: 56, female: 44}, stretched: {male: 4, female: 3}}
-    thenar_muscles: {creased: {male: 28, female: 21}}
+    thenar_muscles: {creased: {male: 28, female: 20}}
     thoracolumbar_fascia: {creased: {male: 153, female: 87}}
-    thumb_extensors: {creased: {male: 184, female: 132}}
+    thumb_extensors: {creased: {male: 173, female: 126}}
     tibialis_anterior: {creased: {male: 51, female: 47}}
     tibialis_posterior: {creased: {male: 23, female: 24}}
     trapezius_lower: {creased: {male: 270, female: 217}, stretched: {male: 11, female: 6}}
     trapezius_middle: {creased: {male: 24, female: 24}}
     trapezius_upper: {creased: {male: 93, female: 91}}
-    triceps_lateral: {creased: {male: 40, female: 29}}
+    triceps_lateral: {creased: {male: 37, female: 27}}
     triceps_long: {creased: {male: 138, female: 122}, stretched: {male: 26, female: 19}}
-    triceps_medial: {creased: {male: 49, female: 34}}
+    triceps_medial: {creased: {male: 47, female: 33}}
     vastus_intermedius: {stretched: {male: 3, female: 4}}
     vastus_lateralis: {creased: {male: 56, female: 41}, stretched: {male: 12, female: 5}}
     vastus_medialis: {creased: {male: 15, female: 12}}

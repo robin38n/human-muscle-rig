@@ -814,6 +814,7 @@ structures:
     names: {la: Musculus anconeus, en: Anconeus, de: Ellenbogenhöckermuskel}
     parts:
       - {element: FJ1485, name: right anconeus}
+    bends: [{joints: [forearm], within_mm: 40, edge_mm: 12}]
   - id: brachioradialis
     cell: 210
     layer: muscles
@@ -918,6 +919,7 @@ structures:
       de: Kurzer speichenseitiger Handstrecker
     parts:
       - {element: FJ1489, name: right extensor carpi radialis brevis}
+    bends: [{joints: [forearm], within_mm: 36, edge_mm: 12}]
   - id: extensor_digitorum
     cell: 232
     layer: muscles
@@ -928,6 +930,11 @@ structures:
       - {element: FJ1492, name: right extensor digitorum}
       - {element: FJ1491, name: right extensor digiti minimi}
       - {element: FJ1493, name: right extensor indicis}
+    bends:
+      - {joints: [forearm], within_mm: 40, edge_mm: 12}
+      - joints: [index_01, index_02, middle_01, middle_02, ring_01, ring_02, little_01, little_02]
+        within_mm: 15
+        edge_mm: 8
   - id: extensor_carpi_ulnaris
     cell: 234
     layer: muscles
@@ -960,6 +967,7 @@ structures:
       - {element: FJ1484, name: right abductor pollicis longus}
       - {element: FJ1494, name: right extensor pollicis brevis}
       - {element: FJ1495, name: right extensor pollicis longus}
+    bends: [{joints: [thumb_02, thumb_03], within_mm: 20, edge_mm: 12}]
   - id: gluteus_maximus
     cell: 240
     layer: muscles
