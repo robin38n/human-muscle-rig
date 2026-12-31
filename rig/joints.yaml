@@ -768,9 +768,12 @@ binding:
         ends:
           - {bones: [hip_bone], within: 0.004, joints: [pelvis]}
           - {bones: [iliotibial_tract], within: 0.002, joints: [pelvis, thigh, thigh_ease1, thigh_ease2]}
-        closed: 0.008
+        closed: 0.014
         contact: [200000, 4000]
-        volume: [12, 4]
+        volume: [120, 40]
+        even: 0.036
+        fair: 8
+        stay: 0.02
         poses:
           - {thigh: {flexion: 45}}
           - {thigh: {flexion: 90}}
