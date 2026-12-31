@@ -533,7 +533,8 @@ def _divisions(refine_from, source, half, names, bones, ends):
     for n in use:
         points, faces = half.soft[n]
         held = refine.pins(len(points), other[n], source_bones)
-        x, f, edge = refine.cut(points, faces, held, spec["side"])
+        split = refine.finer if n in spec.get("half_side", ()) else refine.cut
+        x, f, edge = split(points, faces, held, spec["side"])
         if len(edge):
             divisions[n] = x, f, edge
     return divisions
@@ -547,6 +548,11 @@ def _loose(system, names):
     fixed = np.concatenate([np.flatnonzero(~system.free), system.nodes[system.bonds[:, 0]].ravel()])
     free = np.setdiff1d(piece, piece[fixed])
     return [name for name, own in zip(names, system.of_soft) if np.isin(piece[own], free).any()]
+
+
+def _matching(one, other):
+    where = {tuple(q): n for n, q in enumerate(other.X)}
+    return [(n, where.get(tuple(q))) for n, q in enumerate(one.X)]
 
 
 def _joined(both, ours, theirs, shared):
@@ -566,7 +572,10 @@ def _reinforce(system, flesh, volume, local, pins):
 
 
 def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print, before=None, active=(), beside=(),
-          opens=OPENS, tone=TONE, crowded=(), refine_from=None, shared_pins=False, reinforce=None):  # fmt: skip
+          opens=OPENS, tone=TONE, crowded=(), refine_from=None, shared_pins=False, reinforce=None,
+          half_side=()):  # fmt: skip
+    if unknown := set(half_side).difference(names):
+        raise ValueError(f"unknown muscles with half the grid spacing: {sorted(unknown)}")
     bones = [part for name in frame for part in half.parts(name)]
     placed = [pose.matrices(half.skeleton, spec) for spec in ({}, *poses)]
     own = [half.bone_matrices(bones, M) for M in placed]
@@ -650,8 +659,9 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         X = V[at]
         Z, faces, edge = divisions.get(name, (X, half.soft[name][1], None))
         try:
-            also, gaps = _bridged(X, half.soft[name][1], ends[name], side / (2 * cage.FINE))
-            box = cage.around(Z, half.soft[name][1], side, also=also)
+            h = side / 2 if name in half_side else side
+            also, gaps = _bridged(X, half.soft[name][1], ends[name], h / (2 * cage.FINE))
+            box = cage.around(Z, half.soft[name][1], h, also=also)
         except ValueError as problem:
             raise ValueError(f"{name}: {problem}") from None
         if gaps:
@@ -666,8 +676,9 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         tags = on.tied[at]
         current = reach[at]
         if edge is not None:
-            tags = refine.links(tags, edge)
-            current = np.concatenate([current, current[edge].min(1)])
+            for pairs in meshops.generations(len(tags), edge):
+                tags = refine.links(tags, pairs)
+                current = np.concatenate([current, current[pairs].min(1)])
         farther.append(current)
         gives[name] = np.where(_squeezed(half, box, bones, alike, poses_of_bones, crowded), GIVES, 1.0)
         slack = [part for bone in anatomy.table().get("slack", {}).get(name, ()) for part in half.parts(bone)]
@@ -690,8 +701,7 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         a, b = number[name], number[partner]
         back = grown.get((partner, name), np.flatnonzero((on.tied[starts[b] : starts[b + 1]] == a).any(1)))
         ours, theirs = np.unique(cages[name].nodes[points]), np.unique(cages[partner].nodes[back])
-        where = {tuple(q): n for n, q in enumerate(cages[partner].place)}
-        both = [(n, where.get(tuple(q))) for n, q in enumerate(cages[name].place)]
+        both = _matching(cages[name], cages[partner])
         ours, theirs = set(ours.tolist()), set(theirs.tolist())
         meet = _joined(both, ours, theirs, shared_pins and i >= len(links))
         glue += [(first[a] + n, first[b] + m) for n, m in meet]

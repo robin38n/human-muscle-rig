@@ -408,6 +408,23 @@ def test_open_surfaces_keep_the_direction_and_multiplicity_of_their_boundary():
             assert np.array_equal(anatomy.inside(points, V, faces), measure.winding(points, V, faces) > 0.5)
 
 
+def test_only_nodes_at_the_same_position_can_meet_across_two_grid_sizes():
+    V, F = box([-0.009, -0.003, -0.003], [0.009, 0.003, 0.003], (4, 2, 2))
+    wide, fine = (cage.around(V, F, h) for h in (0.008, 0.004))
+    pairs = region._matching(fine, wide)
+    meet = [(a, b) for a, b in pairs if b is not None]
+    assert 0 < len(meet) < len(pairs)
+    assert [(b, a) for a, b in region._matching(wide, fine) if b is not None] == sorted(meet, key=lambda x: x[1])
+    i, j = np.array(meet).T
+    np.testing.assert_array_equal(fine.X[i], wide.X[j])
+    np.testing.assert_array_equal(fine.place[i], 2 * wide.place[j])
+
+
+def test_a_misspelt_muscle_cannot_silently_keep_the_coarse_grid():
+    with pytest.raises(ValueError, match="missing"):
+        region.build(None, ["bar"], [], half_side=["missing"])
+
+
 def test_grown_bonds_prefer_nodes_supported_from_both_sides():
     pairs = [(5, 0), (1, 2), (3, None), (6, 8), (9, 7)]
     a, b = {1, 3, 5}, {0, 7}

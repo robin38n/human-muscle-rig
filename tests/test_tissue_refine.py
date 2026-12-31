@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pipeline import meshops
+from pipeline import forms, meshops
 from pipeline.tissue import anatomy, cage, equilibrium, measure, refine, region, touch
 
 from .test_tissue_equilibrium import box
@@ -24,6 +24,24 @@ def test_cut_uses_only_long_edges_between_distinct_attachments():
         assert np.all(meshops.face_areas(X, G) > 0)
         np.testing.assert_allclose(meshops.face_areas(X, G).sum(), 1)
         assert (np.cross(X[G[:, 1]] - X[G[:, 0]], X[G[:, 2]] - X[G[:, 0]])[:, 2] > 0).all()
+
+
+def test_edges_leaving_an_attachment_are_cut_again_without_moving_the_end():
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0.0]])
+    F = np.array([[0, 1, 2], [1, 3, 2]])
+    pin = np.array([3, -1, -1, -1])
+    X, G, split = refine.finer(V, F, pin, 0.5)
+    assert split.max() >= len(V)
+    np.testing.assert_array_equal(forms.extended(V, split), X)
+    np.testing.assert_allclose(meshops.face_areas(X, G).sum(), 1)
+    assert (np.cross(X[G[:, 1]] - X[G[:, 0]], X[G[:, 2]] - X[G[:, 0]])[:, 2] > 0).all()
+    near = X[G[(G == 0).any(1)]]
+    assert np.linalg.norm(near, axis=2).max() <= 0.25
+    tags = np.full((len(V), touch.TIES), -1)
+    tags[0, 0] = 3
+    for part in meshops.generations(len(V), split):
+        tags = refine.links(tags, part)
+    assert (tags[len(V) :, 0] == 3).all()
 
 
 def test_extra_points_keep_their_soft_links_without_dropping_an_excess_link():

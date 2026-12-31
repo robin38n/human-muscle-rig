@@ -20,6 +20,19 @@ def cut(V, F, bound, side):
     return *meshops.halved(V, F, edges, which, chosen), edges[chosen]
 
 
+def finer(V, F, bound, side):
+    X, faces, first = cut(V, F, bound, side)
+    all_edges = [first]
+    for _ in range(2):
+        kept = np.full(len(X), -1)
+        kept[: len(bound)] = bound
+        X, faces, added = cut(X, faces, kept, side / 2)
+        if not len(added):
+            break
+        all_edges.append(added)
+    return X, faces, np.concatenate(all_edges)
+
+
 def links(tied, edges):
     parents = np.sort(tied[edges].reshape(len(edges), 2 * touch.TIES), axis=1)
     keep = (parents >= 0) & (parents != np.roll(parents, 1, axis=1))

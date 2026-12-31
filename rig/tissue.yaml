@@ -123,8 +123,9 @@ wraps:
 regions:
   arm:
     refine: arm
+    half_side: [extensor_carpi_ulnaris]
     shared_pins: true
-    reinforce: {volume: 6.0, local: 2.0, pins: 2.0}
+    reinforce: {volume: 6.0, local: 2.0, pins: 4.0}
     soft: [biceps_brachii_long, biceps_brachii_short, coracobrachialis, brachialis, triceps_long, triceps_lateral,
            triceps_medial, anconeus, brachioradialis, pronator_teres, supinator, extensor_carpi_radialis_longus,
            extensor_carpi_radialis_brevis, flexor_carpi_radialis, palmaris_longus, flexor_carpi_ulnaris,

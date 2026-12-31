@@ -87,6 +87,7 @@ def build(name, halves=None, log=print, side=None, spec=None):
     given = spec["wraps"], spec["turns"], side or spec["side"]
     others = spec.get("active", ()), spec["beside"], spec.get("opens", region.OPENS), spec.get("tone", region.TONE)
     others += (spec.get("crowded", ()), spec.get("refine"), spec.get("shared_pins", False), spec.get("reinforce"))
+    others += (spec.get("half_side", ()),)
     return region.build(half, spec["soft"], spec["bones"], poses, *given, log, before, *others)
 
 
