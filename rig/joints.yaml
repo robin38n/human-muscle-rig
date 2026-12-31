@@ -834,6 +834,13 @@ binding:
         halfway: 2
         muscles: [flexor_carpi_ulnaris]
       - {joint: forearm, span: [-0.02, 0.042], halfway: 2, muscles: [anconeus]}
+      - {joint: shin, span: [-0.10, 0.08], halfway: 1, muscles: [semitendinosus, semimembranosus, gracilis, sartorius]}
+      - joint: shin
+        span: [-0.09, 0]
+        halfway: 0.75
+        muscles: [rectus_femoris, vastus_intermedius, vastus_medialis, vastus_lateralis]
+      - {joint: shin, span: [-0.07, 0.04], halfway: 1, muscles: [gastrocnemius_medial, gastrocnemius_lateral, soleus]}
+      - {joint: shin, span: [-0.05, 0.05], muscles: [popliteus]}
     turned:
       - {joint: radius, span: [0, 1.15], muscles: [flexor_carpi_radialis, palmaris_longus]}
       - joint: radius
@@ -845,11 +852,6 @@ binding:
         span: [0, 0.7]
         muscles: [brachioradialis, extensor_carpi_radialis_brevis]
       - {joint: radius, span: [-0.1, 0.75], muscles: [extensor_carpi_radialis_longus]}
-  cut:
-    popliteus: {joint: shin, span: [-0.01, 0.015]}
-    soleus: {joint: shin, span: [-0.01, 0.03]}
-    gastrocnemius_medial: {joint: shin, span: [-0.02, 0.02]}
-    gastrocnemius_lateral: {joint: shin, span: [-0.02, 0.02]}
   fold:
     shin: {near: 0.06, far: 0.12}
   crook:
