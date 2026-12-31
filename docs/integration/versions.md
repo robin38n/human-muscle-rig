@@ -13,6 +13,10 @@ The release version follows SemVer on this contract. Major: a structure ID, join
 - **A stretch counts from standing at ease,** where that is longer than the rest pose: standing no longer shows the supinator as stretched ([The stretch of a pose](roles-and-stretch.md#the-stretch-of-a-pose)).
 - **Another grip.** The point `palm` lies 5 mm further from the hand and the fingers of `bar_grip` are fitted anew: every part of the hand stands about 2 mm off a bar instead of touching it.
 
+## From 1.2 to 1.3
+
+- **Two more joints, so another key.** `fibula_head_r` and `fibula_head_l` stand at the end of the list, so the 118 before them keep their numbers. They ride on the shin and carry the outer hamstring over the bent knee; an app that sets the riders by their rule ([Riders](poses.md#six-rules-beside-the-angles)) sets them too. Motion baked on 1.2 has to be baked again: without a turn for these two the outer hamstring runs forward through the thigh once the knee bends by some 30 degrees.
+
 ## The key of the skeleton
 
 `compatibility.skeletonSha256` in `human-muscle-rig.json` tells an app whether motion baked against one build of the model fits another: the baked frames, the compact clip files and the muscle lists an app keeps depend on the joints and their rest positions, on the ids of the structures and on the anchors that place a body on equipment, and on nothing else. Two builds with the same key take the same baked motion; with another key it has to be checked or baked again.
