@@ -745,3 +745,14 @@ def test_a_free_triangle_on_two_sealed_edges_carries_no_pressure():
     moved, after = equilibrium._enclosed(P + [1.0, -3.0, 0.6], faces)
     assert moved == pytest.approx(volume) and np.allclose(gradient, after)
     assert np.allclose(gradient.sum(0), 0.0)
+
+
+def test_a_reversing_contact_uses_the_secant_only_if_it_shortens_the_next_step():
+    step = np.array([1.0, -2.0, 0.0])
+    assert equilibrium._shorter(step, 2 * step, -3 * step) == pytest.approx(0.2)
+    assert equilibrium._shorter(step, 3 * step, -step) == pytest.approx(0.25)
+    assert equilibrium._shorter(step, None, -step) == 0.5
+    assert equilibrium._shorter(step, -step, -step) == 0.5
+    assert equilibrium._shorter(step, step, step) is None
+    assert equilibrium._shorter(4 * step, step, -step) is None
+    assert equilibrium._shorter(step * 0, step, -step) is None

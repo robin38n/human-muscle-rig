@@ -46,6 +46,7 @@ EASY = 0.1
 STILL = 4e-3
 NEARLY = 1e-2, 1e-3
 SOON = 6
+DAMPING = 0.25
 LEVELS = (5e-5, 600, 4), (2e-4, 150, 15)
 FAR, LITTLE = 0.008, 0.0005
 CELL = 0.006
@@ -55,17 +56,27 @@ DRAWN, HARDER, HARDEST, LAST, STUCK = 14, 2.0, 128.0, 3, 3
 BRIEF, LESS = 6, 0.35
 
 
-def _fraction(step, old, asked, share):
+def _slope(step, old, asked):
     if np.vdot(asked, old) >= 0:
-        return share
+        return 0.0
     change = old - asked
-    slope = np.vdot(step, change) / np.vdot(change, change)
+    return np.vdot(step, change) / np.vdot(change, change)
+
+
+def _fraction(step, old, asked, share):
+    slope = _slope(step, old, asked)
     return min(share, max(share / 4, slope)) if slope > 0 else share
 
 
 def _returning(step, asked):
     over = np.vdot(step, asked)
     return over < 0 and -2 * over > max(np.vdot(step, step), np.vdot(asked, asked))
+
+
+def _shorter(step, old, asked):
+    if old is not None and 0 < (slope := _slope(step, old, asked)) < 1:
+        return slope
+    return 0.5 if _returning(step, asked) else None
 
 
 def masks(shut, T):
@@ -804,10 +815,13 @@ class System:
                     fresh, mixed = False, True
                     continue
             fresh, mixed = False, False
-            reverse = previous is not None and _returning(x - previous, asked)
-            previous = x if move is not None and self.areolar is not None else None
-            if reverse:
-                d = 0.5 * asked
+            fraction = _shorter(x - previous[0], previous[1], asked) if previous is not None else None
+            if n >= SOON and joint is not None and self.out is not None and residual > NEARLY[0]:
+                fraction = min(fraction or 1.0, DAMPING)
+            if move is not None and self.areolar is not None:
+                previous = x, asked if joint is not None else None
+            if fraction is not None:
+                d = fraction * asked
                 D = self.carry @ d
                 if np.abs(d).max() < STRIDE and self.allowed(x, d, P, D) == 1:
                     ahead = self.state(x + d, P + D, stiffness=False)
