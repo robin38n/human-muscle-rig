@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from skimage import measure
 
-from pipeline import evened, holes, lattice, meshops, voxel
+from pipeline import evened, holes, lattice, meshops, native, voxel
 from pipeline.lattice import SURFACE_OFFSET, H
 from pipeline.paths import BODIES, build_of
 
@@ -44,8 +44,8 @@ def _twisted():
     return (X > 4) & (X < 60) & (np.abs(along) < 11) & (np.abs(through) < 1.3)
 
 
-def _blobs(seed):
-    return voxel.smoothed(np.random.default_rng(seed).normal(size=SHAPE), 1.5) > 0.03
+def _blobs(seed, least=0.03):
+    return voxel.smoothed(np.random.default_rng(seed).normal(size=SHAPE), 1.5) > least
 
 
 def test_holes_are_counted_in_every_piece():
@@ -68,6 +68,14 @@ def test_a_narrow_hole_is_closed_by_a_skin_in_its_middle_and_nothing_else_change
 def test_a_gap_that_is_wide_or_open_stays(gap):
     solid = PLATE & ~gap
     assert np.array_equal(holes.closed(solid, 8), solid)
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_a_hollow_that_the_outside_does_not_reach_is_filled(seed):
+    solid = np.pad(_blobs(seed, least=-0.08), 1)
+    full, empty = solid.copy(), measure.label(~solid, connectivity=3)
+    native.compiled("holes", "filled")(full, full.shape)
+    assert np.array_equal(full, empty != empty[0, 0, 0]) and (full & ~solid).sum() > 100
 
 
 def test_parts_that_meet_on_the_diagonal_alone_are_joined_and_a_crumb_is_not():

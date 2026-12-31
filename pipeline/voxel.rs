@@ -1,5 +1,7 @@
+mod alike;
 mod handed;
 
+use alike::run;
 use handed::{Filled, Given, Real, Shared, added_as_scipy_rounds, higher, lower};
 use std::array::from_fn;
 use std::ops::{Add, Div, Mul, Range, Sub};
@@ -11,12 +13,6 @@ const IN_BLOCKS_OF: usize = 8;
 
 fn own<'a, T>(of: Shared<'a, T>, from: usize, many: usize) -> &'a mut [T] {
     unsafe { of.part_of_this_thread_alone(from, many) }
-}
-
-fn run(of: bool, cells: &[bool]) -> usize {
-    let alike = |cells: &&[bool; LANES]| cells.iter().fold(true, |all, cell| all & (*cell == of));
-    let whole = LANES * cells.as_chunks::<LANES>().0.iter().take_while(alike).count();
-    whole + cells[whole..].iter().take_while(|cell| **cell == of).count()
 }
 
 trait Number:

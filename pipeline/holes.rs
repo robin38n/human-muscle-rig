@@ -1,5 +1,7 @@
+mod alike;
 mod handed;
 
+use alike::run;
 use handed::{Filled, Given};
 use std::array::from_fn;
 use std::cmp::Reverse;
@@ -136,18 +138,32 @@ pub extern "C" fn towards(mut solid: Filled<bool>, shape: &[usize; 3], wanted: G
 
 #[unsafe(no_mangle)]
 pub extern "C" fn filled(mut solid: Filled<bool>, shape: &[usize; 3]) {
-    let mut open = vec![false; solid.len()];
-    let mut next: Vec<usize> = (0..solid.len().min(1)).filter(|at| !solid[*at]).collect();
-    next.iter().for_each(|at| open[*at] = true);
+    let [deep, wide, long] = *shape;
+    let mut shut = solid.to_vec();
+    let mut next = vec![0; solid.len().min(1)];
     while let Some(at) = next.pop() {
-        around(shape, at, |_, there| {
-            if !solid[there] && !open[there] {
-                open[there] = true;
-                next.push(there);
+        if shut[at] {
+            continue;
+        }
+        let (x, y, line) = (at / long / wide, at / long % wide, at / long * long);
+        let from = at - shut[line..at].iter().rev().take_while(|shut| !**shut).count();
+        let to = at + run(false, &shut[at..line + long]);
+        shut[from..to].fill(true);
+        let (low, high) = ((from - line).saturating_sub(1), (to - line + 1).min(long));
+        for beside in
+            (x.max(1) - 1..deep.min(x + 2)).flat_map(|x| (y.max(1) - 1..wide.min(y + 2)).map(move |y| x * wide + y))
+        {
+            let (mut at, end) = (beside * long + low, beside * long + high);
+            while at < end {
+                at += run(true, &shut[at..end]);
+                if at < end {
+                    next.push(at);
+                    at += run(false, &shut[at..end]);
+                }
             }
-        });
+        }
     }
-    solid.iter_mut().zip(open).for_each(|(solid, open)| *solid = !open);
+    solid.iter_mut().zip(shut).for_each(|(solid, shut)| *solid |= !shut);
 }
 
 fn beside_unclear(solid: &[bool], shape: &[usize; 3], cubes: &[bool; 256]) -> Vec<bool> {
