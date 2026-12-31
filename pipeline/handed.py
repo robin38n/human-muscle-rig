@@ -46,15 +46,13 @@ def over(W, points, skeleton, joint, begin, end, halfway=0.0, rider=None, crook=
 
 
 def turned(W, points, skeleton, joint, begin, end):
-    W, below = np.array(W, float), skeleton.below(joint)
-    stages = [skeleton.parents[joint], *skeleton.eases.get(joint, ())]
+    W, stages = np.array(W, float), [skeleton.parents[joint], *skeleton.eases.get(joint, ()), joint]
     bone = skeleton.positions[skeleton.child(joint)] - skeleton.positions[joint]
     along = (np.asarray(points, float) - skeleton.positions[joint]) @ bone / (bone @ bone)
-    stage = len(stages) * np.clip((along - begin) / (end - begin), 0, 1)
-    whole, lower = W[:, [*stages, *below]].sum(axis=1), _shared(W, below, joint)[:, below]
+    stage = (len(stages) - 1) * np.clip((along - begin) / (end - begin), 0, 1)
+    whole = W[:, stages].sum(axis=1)
     for k, helper in enumerate(stages):
         W[:, helper] = whole * np.clip(1 - np.abs(stage - k), 0, 1)
-    W[:, below] = (whole * np.clip(1 + stage - len(stages), 0, 1))[:, None] * lower
     return W
 
 

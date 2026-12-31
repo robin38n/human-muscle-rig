@@ -64,11 +64,11 @@ def test_the_side_a_limb_folds_to_is_handed_over_along_a_span_of_its_own():
         assert np.allclose(own, plain if same else [0, 0, 0.5, 1, 1])
 
 
-def test_a_muscle_turns_with_a_bone_step_by_step_along_its_own_span():
+def test_a_muscle_turns_with_a_bone_step_by_step_along_its_own_span_and_the_next_bone_keeps_its_share():
     sk, points = eased_skeleton(1), np.array([[0.05, y, 0.0] for y in (0.9, 1.25, 1.5, 1.75, 2.1)])
     W = handed.turned(np.tile([0.2, 0.3, 0.1, 0.4], (5, 1)), points, sk, 1, 0.0, 1.0)
-    assert np.allclose(W[:, 0], [1, 0.5, 0, 0, 0]) and np.allclose(W[:, 2], [0, 0.5, 1, 0.5, 0])
-    assert np.allclose(W[:, 1], 3 / 4 * W[:, 3]) and np.allclose(W[:, [1, 3]].sum(axis=1), [0, 0, 0, 0.5, 1])
+    steps = [[1, 0, 0], [0.5, 0.5, 0], [0, 1, 0], [0, 0.5, 0.5], [0, 0, 1]]
+    assert np.allclose(W[:, [0, 2, 1]], 0.6 * np.array(steps)) and np.allclose(W[:, 3], 0.4)
     longer = handed.turned(np.tile([1.0, 0, 0, 0], (5, 1)), points, sk, 1, 0.0, 1.5)
     assert np.allclose(longer[3], [0, 0, 1, 0]) and np.allclose(longer.sum(axis=1), 1)
 

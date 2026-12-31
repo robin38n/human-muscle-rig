@@ -13,6 +13,7 @@ poses:
   elbow bent 145: {forearm: {flexion: 145}}
   forearm turned 160: {radius: {supination: -160}}
   fist: {fingers_01: {flexion: 80}, fingers_02: {flexion: 90}, fingers_03: {flexion: 60}, thumb_02: {flexion: 40}, thumb_03: {flexion: 50}}
+  wrist bent 70: {hand: {flexion: 70}}
   side bend: {spine: {side_bend: 7}}
   bent far to the left: {spine: {side_bend: [4, 8.8, 9.6, 8.3, 6.6]}, upper_arm_r: {flexion: -12, abduction: -11, rotation: -40}, upper_arm_l: {flexion: -10, abduction: 28, rotation: -32}, forearm_r: {flexion: 25}, forearm_l: {flexion: 9}, thigh_l: {flexion: 5, abduction: 6, rotation: -2}, thigh_r: {abduction: -2.5}, shin_l: {flexion: 11}}
   trunk curled up: {spine: {flexion: [8, 8.3, 8.3, 11.5, 13]}, thigh: {flexion: 27}, shin: {flexion: 90}, upper_arm: {abduction: 88, horizontal: -2, rotation: 73}, scapula: {protraction: -7, elevation: 1}, forearm: {flexion: 122}}
@@ -289,6 +290,17 @@ places:
     of: [flexor_digitorum_superficialis]
     measures:
       ragged: {limit: {male: 0.1, female: 0.1}, soft: 2}
+  arm-11:
+    where: tendon over the band across the bent wrist
+    pose: wrist bent 70
+    view: [45, 30]
+    at: {male: [-0.252, 0.794, 0.139], female: [-0.241, 0.735, 0.131]}
+    radius: 24
+    step: 0.5
+    part: arm
+    of: [palmaris_longus]
+    measures:
+      over: {limit: {male: 0.1, female: 0.1}, of: [flexor_retinaculum], under: [palmaris_longus], within: 12}
   trunk-1:
     where: middle of the back, where both sides meet
     pose: side bend
