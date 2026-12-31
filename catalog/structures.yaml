@@ -781,6 +781,9 @@ structures:
       de: "Trizeps, langer Kopf"
     parts:
       - {element: FJ1479, name: long head of right triceps brachii}
+    bends:
+      - {joints: [forearm], within_mm: 40, edge_mm: 12}
+      - {joints: [forearm], within_mm: 28, edge_mm: 8}
   - id: triceps_lateral
     cell: 204
     layer: muscles

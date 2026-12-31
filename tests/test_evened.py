@@ -231,6 +231,42 @@ def test_a_long_smooth_muscle_has_no_long_edges():
     assert meshops.edge_stats(G) == (0, 0)
 
 
+def test_edges_are_short_beside_a_joint_and_as_they_were_elsewhere():
+    solid = np.broadcast_to((Y - 0.0375) ** 2 + (Z - 0.015) ** 2 < 0.007**2 * (1 - ((X - 0.044) / 0.038) ** 4), SHAPE)
+    field = _field(solid)
+    surface = evened.Surface(field, GRID, SURFACE_OFFSET)
+    V, F = blender_ops.decimate(*_mesh(field), 60)
+    joint, within, longest = np.array([[0.030, 0.0375, 0.015]]), 0.016, 0.006
+    P, G = evened.finer(V, F, surface, [(joint, within, longest)])
+    edges, ends = meshops.edges_of(G)[0], np.linalg.norm(P - joint, axis=1)
+    long = np.linalg.norm(P[edges[:, 0]] - P[edges[:, 1]], axis=1)
+    near = np.linalg.norm(P[edges].mean(axis=1) - joint, axis=1) < within
+    assert near.any() and long[near].max() <= longest < 2 * longest < long[~near].max()
+    assert np.array_equal(P[: len(V)], V) and ends[len(V) :].max() < within + longest
+    assert np.abs(voxel.interpolated(field, GRID.index(P[len(V) :]).T) - SURFACE_OFFSET).max() < 0.0002
+    assert meshops.edge_stats(G) == (0, 0)
+
+
+def test_the_narrow_side_of_a_tendon_does_not_turn_over_in_a_bend_once_its_edges_are_short():
+    along = 0.010 * np.arange(-5, 6)
+    V = np.stack([0 * along, along, np.where(np.arange(11) % 2, -0.017, -0.020)], axis=1)
+    F = np.array([(k, k + 1, k + 2) if k % 2 else (k + 1, k, k + 2) for k in range(9)])
+
+    class Flat:
+        onto = staticmethod(np.asarray)
+
+    def turned_over(V, F, degrees):
+        angle = np.radians(degrees) * np.clip(0.5 - V[:, 1] / 0.040, 0, 1)
+        y, z = np.cos(angle) * V[:, 1] + np.sin(angle) * V[:, 2], np.cos(angle) * V[:, 2] - np.sin(angle) * V[:, 1]
+        (ay, by, cy), (az, bz, cz) = y[F].T, z[F].T
+        return int(((by - ay) * (cz - az) <= (bz - az) * (cy - ay)).sum())
+
+    hinge = np.zeros((1, 3))
+    short = evened.finer(V, F, Flat, [(hinge, 0.040, 0.012), (hinge, 0.028, 0.008)])
+    assert turned_over(V, F, 0) == 0 < turned_over(V, F, 60)
+    assert [turned_over(*short, bend) for bend in (0, 60, 100, 145)] == [0, 0, 0, 0]
+
+
 def test_a_face_turned_over_costs_more_than_two_slivers():
     solid = np.broadcast_to((X > 0.01) & (X < 0.07) & (Y > 0.01) & (Y < 0.06) & (np.abs(Z - 12 * H) < 4 * H), SHAPE)
     surface = evened.Surface(_field(solid), GRID, SURFACE_OFFSET)

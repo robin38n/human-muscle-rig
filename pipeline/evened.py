@@ -162,6 +162,21 @@ def short(V, F, surface, longest=SPLIT):
     return V, F
 
 
+def finer(V, F, surface, bends):
+    for places, within, longest in bends:
+        while True:
+            edges, which = meshops.edges_of(F)
+            ends = V[edges]
+            near = np.linalg.norm(ends.mean(axis=1)[:, None] - places, axis=2).min(axis=1) < within
+            long = near & (np.linalg.norm(ends[:, 0] - ends[:, 1], axis=1) > longest)
+            if not long.any():
+                break
+            count = len(V)
+            V, F = meshops.halved(V, F, edges, which, long)
+            V[count:] = surface.onto(V[count:])
+    return V, F
+
+
 def lined(V, F, x):
     near = np.abs(V[:, 0] - x) < SNAP
     V = V.copy()

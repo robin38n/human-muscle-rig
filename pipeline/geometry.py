@@ -310,16 +310,16 @@ def _dense(field, grid, level):
     return meshops.drop_debris(*voxel.mesh(field, grid, level=level), min_area_fraction=0.03)
 
 
-def _surface(s, field, grid, level):
+def _surface(s, field, grid, level, bends):
     field = holes.mended(field, level, grid.h, s.hole_mm / 1000 or HOLE, s.torn_mm / 1000)
     dense = _dense(field, grid, level)
-    V, F = _even_surface(s, field, grid, level, dense)
+    V, F = _even_surface(s, field, grid, level, bends, dense)
     if holes.through(V, F) > holes.through(*dense):
         raise RuntimeError(f"{s.id} has {holes.through(V, F)} holes, {holes.through(*dense)} in the lattice")
     return V, F
 
 
-def _even_surface(s, field, grid, level, dense):
+def _even_surface(s, field, grid, level, bends, dense):
     even = evened.along_rims(field, grid, level, *dense)
     rough = _dense(evened.rippled(even, grid, level), grid, level)
     V, F = simplify(s, *rough, BEFORE_SPLITS * meshops.area(*dense))
@@ -329,7 +329,7 @@ def _even_surface(s, field, grid, level, dense):
     V = V + evened.ripple(*V.T)[:, None] * surface.normals(V)
     V, F = evened.short(V, F, surface, s.edge_mm / 1000 or evened.SPLIT)
     if not s.meets:
-        return evened.settled(V, F, surface, np.zeros(len(V), bool))
+        return evened.finer(*evened.settled(V, F, surface, np.zeros(len(V), bool)), surface, bends)
     V, F = evened.lined(*evened.half(V, F), -SEAM)
     return closed.capped(*evened.settled(V, F, surface, V[:, 0] > -1.01 * SEAM))
 
@@ -348,9 +348,9 @@ def _meshed(item):
     s, *voxels = item
     if not voxels:
         return [(p.key or s.id, *bone_mesh(s, p)) for p in s.parts]
-    folder, grid, index, solid, box = voxels
+    folder, grid, index, solid, box, bends = voxels
     body = Body(grid, dist=None, inside=None, index=index, solid=solid, **_attached(folder))
-    V, F = _surface(s, *_field(body, s, box))
+    V, F = _surface(s, *_field(body, s, box), bends)
     if meshops.edge_stats(F) != (0, 0):
         raise RuntimeError(f"{s.id} is not a closed surface: open and pinched edges {meshops.edge_stats(F)}")
     return [(s.id, V, F)]
@@ -378,10 +378,15 @@ def run(log=print):
             work.result()
 
 
+def _bends(s, skeleton):
+    places = [skeleton.positions[[skeleton.index(name + "_r") for name in bend["joints"]]] for bend in s.bends]
+    return [(at, bend["within_mm"] / 1000, bend["edge_mm"] / 1000) for at, bend in zip(places, s.bends)]
+
+
 def _build(log=print):
     from . import parting, rig
 
-    structures = catalog.load()
+    structures, skeleton = catalog.load(), rig.frame(log)
     shown = [s for s in structures if "full" in s.variants]
     with parallel.Pool() as pool, parallel.threads(2 * pool.workers) as waiting:
 
@@ -395,11 +400,10 @@ def _build(log=print):
         with parallel.shared(label=body.label, depth=body.depth) as folder:
             known = {s.id: {i: body.index[i] for i in (s.id, *([s.laps["under"]] if s.laps else []))} for s in soft}
             own = {s.id: (known[s.id], {k: v for k, v in body.solid.items() if k == s.id}) for s in soft}
-            meshes |= meshed((s, folder, body.grid, *own[s.id], boxes[s.id]) for s in soft)
+            meshes |= meshed((s, folder, body.grid, *own[s.id], boxes[s.id], _bends(s, skeleton)) for s in soft)
             body.dist, body.depth, body.raw = None, None, {}
             made = _made(log)
             claim_made(body, made)
-            skeleton = rig.frame(log)
             ends = (skeleton.positions[skeleton.index(name)] for name in ("upper_arm_r", "forearm_r"))
             parted = parting.Parted(body, *ends)
             meshes = {sid: parts.result() for sid, parts in meshes.items()}

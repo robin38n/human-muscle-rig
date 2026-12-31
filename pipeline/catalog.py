@@ -52,6 +52,7 @@ class Structure:
     edge_mm: float = 0.0
     hole_mm: float = 0.0
     torn_mm: float = 0.0
+    bends: tuple = ()
     cover_mm: float = 0.0
     join_mm: float = 0.0
     grow_mm: float = 0.0
@@ -112,6 +113,7 @@ def _structures(path):
             edge_mm=entry.pop("edge_mm", 0.0),
             hole_mm=entry.pop("hole_mm", 0.0),
             torn_mm=entry.pop("torn_mm", 0.0),
+            bends=tuple(entry.pop("bends", ())),
             cover_mm=entry.pop("cover_mm", 0.0),
             join_mm=entry.pop("join_mm", 0.0),
             grow_mm=entry.pop("grow_mm", 0.0),
@@ -141,6 +143,8 @@ def _structures(path):
             raise ValueError(f"{s.id}: names must cover {LANGUAGES}")
         if not s.variants or set(s.variants) - set(VARIANTS):
             raise ValueError(f"{s.id}: variants must be some of {VARIANTS}")
+        if s.bends and s.meets:
+            raise ValueError(f"{s.id}: a structure that meets in the middle has no bends")
         if not s.parts and not s.generate and "full" in s.variants:
             raise ValueError(f"{s.id}: needs parts or a generator")
         structures.append(s)
