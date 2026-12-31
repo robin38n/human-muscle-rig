@@ -21,7 +21,24 @@ NOT_JUDGED = {"serratus_anterior", "tensor_fasciae_latae"}
 FREE = 0.010
 HOLE, HOLE_LOOKS, HOLE_LIMIT = 0.012, 0.005, 0.00015
 BEHIND = 135, 180, 225
-DEEP = {"latissimus_dorsi": ("ribs", "intercostals", "erector_spinae", "serratus_posterior_inferior")}
+SEEN_BESIDE = {
+    "latissimus_dorsi": {
+        "thoracolumbar_fascia",
+        "external_oblique",
+        "scapula",
+        "infraspinatus",
+        "teres_major",
+        "rhomboids",
+    },
+    "trapezius": {
+        "skull",
+        "cervical_vertebrae",
+        "thoracic_vertebrae",
+        "scapula",
+        "infraspinatus",
+        "latissimus_dorsi",
+    },
+}
 OVER = "trapezius_lower", "trapezius_middle"
 FLECK_LIMIT, FLECK_STEP = 20e-6, 0.001
 JOINT_LIMITS = {"distorted": 0.20, "flipped": 0.22}
@@ -310,6 +327,12 @@ def check_limbs(m, clips, motion, limbs=None, values=None, known=None):
     return not problems, "; ".join(problems + [detail])
 
 
+def _beneath(sheets, name):
+    own = {*sheets[name].get("muscles", [name])}
+    covered = [spec.get("muscles", [other]) for other, spec in sheets.items() if own & {*spec.get("cover", ())}]
+    return {*sheets[name]["under"]}.union(*covered) - own
+
+
 class Lying:
     def __init__(self, m, surface=None, figure=None):
         surface = surface or pose.Surface(m)
@@ -345,9 +368,10 @@ class Lying:
                     continue
                 shows = np.zeros(len(V), bool)
                 shows[own[~inner]] = spec.get("trunk", False)
-                if name in DEEP:
-                    deep = of(DEEP[name], side)
-                    hides = (under | of(spec.get("cover", ()), side)) & ~deep
+                if name in SEEN_BESIDE:
+                    deep = of(_beneath(sheets, name) - SEEN_BESIDE[name], side)
+                    other = of(spec.get("muscles", [name]), "rl".replace(side, ""))
+                    hides = (under | other | of(spec.get("cover", ()), side)) & ~deep
                     self.holes.add(
                         f"{name}_{side}",
                         np.flatnonzero(shows | hides),

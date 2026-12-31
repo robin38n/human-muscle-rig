@@ -34,6 +34,7 @@ poses:
   arms out 45 and turned in: {upper_arm: {abduction: 45, rotation: -60}, forearm: {flexion: 60}, radius: {supination: -80}, thigh: {rotation: -30}}
   arms out 90 and elbows bent: {upper_arm: {abduction: 90, rotation: 15}, forearm: {flexion: 140}, thigh: {abduction: 30}}
   arms out 150: {upper_arm: {abduction: 150, rotation: 45}, hand: {flexion: -60}}
+  leaning on the hands with the back rounded: {spine: {flexion: 6}, scapula: {protraction: 12, elevation: 16}, upper_arm: {flexion: 44, abduction: 8, rotation: -90}}
   blades down and back and arms forward 100: {scapula: {protraction: -20, elevation: -8}, upper_arm: {flexion: 100, rotation: -20}}
   blades up and forward: {scapula: {protraction: 15, elevation: 20}}
   blades down and back and arms back 60: {scapula: {protraction: -20, elevation: -8}, upper_arm: {flexion: -60}}
@@ -141,6 +142,15 @@ places:
     of: [latissimus_dorsi]
     measures:
       over: {limit: {male: 13.5, female: 17.3}, of: [erector_spinae], under: [latissimus_dorsi], within: 12}
+  shoulder-11:
+    where: rhomboids over the lower corner of the blade
+    pose: leaning on the hands with the back rounded
+    view: [200, 0]
+    at: {male: [-0.092, 1.194, -0.01], female: [-0.081, 1.105, 0.0]}
+    radius: 45
+    of: [trapezius_lower, latissimus_dorsi, rhomboids]
+    measures:
+      over: {limit: 0.3, of: [scapula], under: [trapezius_lower, trapezius_middle, latissimus_dorsi, rhomboids], within: 12}
   chest-1:
     where: chest muscle on its way to a raised arm
     pose: hang
@@ -677,7 +687,7 @@ everywhere:
     serratus_anterior: {creased: {male: 355, female: 338}}
     soleus: {creased: {male: 45, female: 49}}
     sternocleidomastoid: {creased: {male: 195, female: 158}}
-    subscapularis: {creased: {male: 19, female: 15}}
+    subscapularis: {creased: {male: 20, female: 15}}
     suprahyoid_muscles: {creased: {male: 13, female: 10}, stretched: {male: 4, female: 3}}
     tensor_fasciae_latae: {creased: {male: 56, female: 57}}
     teres_major: {creased: {male: 56, female: 44}, stretched: {male: 4, female: 3}}

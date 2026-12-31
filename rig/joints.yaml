@@ -442,7 +442,8 @@ binding:
           - {bones: [humerus], within: 0.004, joints: [upper_arm]}
         closed: 0.004
         volume: [100, 4]
-      rhomboids:
+      rhomboids_first: &rhomboids
+        muscles: [rhomboids]
         under: [ribs, intercostals, cervical_vertebrae, thoracic_vertebrae, erector_spinae, deep_spinal_muscles, splenius,
                 semispinalis_capitis, serratus_posterior_inferior, serratus_anterior]
         joints: [spine_03, spine_04, spine_05, neck_01, neck_02, scapula, blade_root, blade_angle, blade_top, shoulder,
@@ -501,7 +502,7 @@ binding:
         under: &beneath_trapezius
                [skull, cervical_vertebrae, thoracic_vertebrae, ribs, intercostals, costal_cartilage, sternum,
                 semispinalis_capitis, splenius, levator_scapulae, sternocleidomastoid, scalenes, erector_spinae,
-                deep_spinal_muscles, serratus_posterior_inferior, rhomboids, scapula, supraspinatus, infraspinatus,
+                deep_spinal_muscles, serratus_posterior_inferior, scapula, supraspinatus, infraspinatus,
                 latissimus_dorsi]
         also:
           - {scapula: {elevation: -5, protraction: -4}, upper_arm: {flexion: -44, abduction: -1, rotation: -16}}
@@ -637,9 +638,16 @@ binding:
           - {neck: {flexion: -15}}
           - {neck: {side_bend: [12, 12, 8]}}
           - {neck: {side_bend: [-12, -12, -8]}}
+          - &arms_far_back {scapula: {elevation: -7, protraction: -8}, upper_arm: {flexion: -71, rotation: -25}}
+          - *arms_far_back
+          - *arms_far_back
+          - *arms_far_back
+          - *arms_far_back
+          - &blades_low {scapula: {elevation: -8}, upper_arm: {flexion: 160}}
+          - *blades_low
         even: 0.018
         blend: 20
-        fair: 60
+        fair: 59
         flat: [100, 0.045]
         stay: 0.5
         joints: *joints_of_trapezius
@@ -651,6 +659,48 @@ binding:
         volume: [80, 12]
       latissimus_dorsi:
         <<: *latissimus
+      rhomboids: &rhomboids_covered
+        <<: *rhomboids
+        poses: *round_the_blade
+        also:
+          - *arms_far_back
+          - {scapula: {protraction: -15}, upper_arm: {flexion: -50}}
+          - {scapula: {protraction: -15, elevation: 10}, upper_arm: {flexion: -50}}
+          - {scapula: {elevation: -8}, upper_arm: {flexion: -90, rotation: -38}}
+          - {upper_arm: {flexion: -85}}
+          - {scapula: {elevation: 8}, upper_arm: {flexion: -80}}
+        cover: [trapezius_upper, trapezius_middle, trapezius_lower, latissimus_dorsi]
+        ends:
+          - {bones: [scapula], within: 0.001, joints: [scapula, blade_root, blade_angle, blade_top]}
+          - {bones: [scapula], within: 0.004, joints: [scapula, blade_root, blade_angle, blade_top],
+             clear: {blade_root: 0.07}}
+          - {bones: [cervical_vertebrae, thoracic_vertebrae], within: 0.006,
+             joints: [spine_03, spine_04, spine_05, neck_01, neck_02]}
+        even: 0.018
+        blend: 20
+        fair: 60
+        contact: [2000000, 0, 48000000]
+      levator_scapulae:
+        <<: *rhomboids_covered
+        muscles: [levator_scapulae]
+        under: [cervical_vertebrae, thoracic_vertebrae, ribs, intercostals, splenius, semispinalis_capitis, scalenes,
+                erector_spinae, deep_spinal_muscles, serratus_anterior, rhomboids]
+        joints: [spine_05, neck_01, neck_02, head, scapula, blade_top, blade_root, blade_angle, shoulder, acromion,
+                 clavicle]
+        also:
+          - {neck: {rotation: [16, 22, 22]}}
+          - {neck: {rotation: [-16, -22, -22]}}
+          - {neck: {flexion: 15}}
+          - {neck: {flexion: -15}}
+          - {neck: {side_bend: [12, 12, 8]}}
+          - {neck: {side_bend: [-12, -12, -8]}}
+          - {scapula: {protraction: -4, elevation: -2}, upper_arm: {flexion: 173, abduction: -15, rotation: -47}}
+          - {spine: {side_bend: -6}, scapula: {protraction: -4, elevation: -2},
+             upper_arm: {flexion: 173, abduction: -15, rotation: -47}}
+          - *arms_far_back
+        ends:
+          - {bones: [scapula], within: 0.004, joints: [scapula, blade_top, blade_root, blade_angle]}
+          - {bones: [cervical_vertebrae], within: 0.006, joints: [neck_01, neck_02, head]}
       subscapularis:
         under: [scapula, humerus]
         poses: &round_the_shoulder
