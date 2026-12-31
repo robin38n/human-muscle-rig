@@ -77,6 +77,7 @@ Until 2026-12-28 these files held all of that as well: [as they were](https://gi
 - [4.4. A release is a contract that apps pin](04.4-a-release-is-a-contract.md)
 - [68. Results are reused by what made them, and models change only on purpose](68-models-change-on-purpose.md)
 - [67. Numerical work is done in Rust](67-numerical-work-is-rust.md)
+- [72. The tissue solver is written once, for the graphics card and the processor](72-one-tissue-solver-for-card-and-processor.md)
 - [4.7. Every model file has a size budget](04.7-size-budgets.md)
 - [24. Release files are made to sit in an app bundle](24-files-for-an-app-bundle.md)
 - [32. Animations keep only the keys a player needs](32-animations-keep-the-keys-needed.md)
