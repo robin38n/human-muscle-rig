@@ -189,18 +189,27 @@ def test_an_elbow_straightens_as_the_bar_goes_up_and_never_bends_back(armed):
     assert np.min(bent) > -1e-6 and np.allclose(bent[-1], 0, atol=1e-6)
 
 
-def test_a_higher_bar_keeps_the_hands_apart_and_the_bend_within_the_arm_and_wrist_limits(armed):
-    m, motion = armed
+def _higher_bars(m, motion):
     sk, motion = m.skeleton, copy.copy(motion)
     bar = motion.setups["pullup_bar"]["bar"]
     hands = [motion.anchors["palm_" + side] for side in ("r", "l")]
-    turns, bends, targets = [], [], []
+    turns, bends, grips, targets = [], [], [], []
     for up in np.arange(1.8, 1.94, 0.005):
         motion.setups = {"pullup_bar": {"bar": replace(bar, at=(0.0, up, -0.03))}}
         q, root = placing.place_pose(m, motion, "arms_up")
+        setup, hold = anchors.pose_hold(motion, "arms_up")
+        held = anchors.held(hold, motion.anchors, motion.setups[setup])
+        timeline = [(0, held, anchors.pose_reach(motion, "arms_up"))]
+        local, lift = motion.local("arms_up")
+        clip, roots = placing.roots(
+            sk, m.layers, np.stack([local, local]), np.repeat(lift, 2), timeline, limits.load(sk)
+        )
+        assert np.allclose(clip, q, rtol=0, atol=1e-10)
+        assert np.allclose(roots, root, rtol=0, atol=1e-10)
         world = pose.world_matrices(sk, q, root)
         right, left = [palm.at(sk, m.layers, world) for palm in hands]
         assert right[0] < 0 < left[0]
+        grips.append([right[0], left[0]])
         for hand in (right, left):
             assert np.linalg.norm(hand[1:] - [up, -0.03]) < limbs.REACH_MISS
         turns.append(q)
@@ -209,9 +218,22 @@ def test_a_higher_bar_keeps_the_hands_apart_and_the_bend_within_the_arm_and_wris
     together = limits.Together(sk)
     assert not together.breaches(together.excess_of(np.stack(turns)).max(axis=0))
     assert np.all(np.diff(bends, axis=0) <= 1e-6)
+    assert np.ptp(grips, axis=0).max() < limbs.REACH_MISS
+    return targets
+
+
+def test_a_higher_bar_keeps_the_hands_apart_and_the_bend_within_the_arm_and_wrist_limits(armed):
+    _, motion = armed
+    targets = _higher_bars(*armed)
     fixture = {"rotations": np.round(motion.local("arms_up")[0], 7), "targets": targets}
     (BUILD / "verify").mkdir(parents=True, exist_ok=True)
     (BUILD / "verify" / "higher-bars.json").write_text(jsontext.dumps(fixture) + "\n", encoding="utf-8")
+
+
+def test_a_free_initial_grip_keeps_the_hands_steady_as_the_bar_rises(armed):
+    m, motion = armed
+    free = {name: v for name, v in motion.poses["arms_up"].items() if name != "hang"}
+    _higher_bars(m, motion.replaced(poses={"arms_up": free}))
 
 
 STEP = """mod algebra;

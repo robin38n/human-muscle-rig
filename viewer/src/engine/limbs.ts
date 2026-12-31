@@ -53,14 +53,18 @@ export class Limbs {
     return this.arm !== null && joint === this.arm + joint.slice(-2);
   }
 
-  check<T extends Bent>(placed: T, retry?: () => T | null): T {
+  check<T extends Bent>(placed: T, sliding = false, retry?: () => T | null): T {
     const problem = trouble(this.#rig, placed.missed);
     if (problem) throw new Error(problem);
-    const excess = this.#past(placed, !!retry);
+    const excess = this.#past(placed, sliding);
     if (!excess) return placed;
     const aligned = retry?.();
-    if (aligned && !trouble(this.#rig, aligned.missed) && !this.#past(aligned, true)) return aligned;
+    if (aligned && this.fitsBar(aligned)) return aligned;
     throw new Error(excess);
+  }
+
+  fitsBar(placed: Bent) {
+    return !trouble(this.#rig, placed.missed) && !this.#past(placed, true);
   }
 
   #past({ rotations, missed }: Bent, sliding: boolean) {

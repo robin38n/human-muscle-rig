@@ -192,6 +192,7 @@ class _Scene:
         rests = [_touching(anchor, *own) if flat and anchor.rests("plane") else NOWHERE
                  for anchor, flat in self.used.items()]  # fmt: skip
         self.spread = tuple(arms.values()) if arms and any(t.kind == "line" for t in targets) else ()
+        self.braced = bool(self.spread) and any(t.kind == "plane" for t in targets)
         self.reach = pose.Own(skeleton), pose.Own(ranges)
         self.body = (
             pose.figure(skeleton),
@@ -213,16 +214,22 @@ class _Scene:
     def place(self, function, *given, frames=1):
         q, root, said = np.empty((frames, len(self.skeleton.names), 4)), np.empty((frames, 3)), np.empty(4)
         solve = native.compiled("placing", function)
-        if code := solve(*self.given, *given, q, root, said):
+        out = q, root, said
+        if self.braced and self._aligned(solve, given, out):
+            return q, root
+        if code := solve(*self.given, *given, *out):
             frame, limb, about, much = said
             raise Unplaced(int(frame), self._problem(code, int(limb), int(about), much))
         if self.check and (past := _past_reach(self.skeleton, self.check, q, bool(self.spread))):
-            aligned = _reaching(*self.reach, self.spread) if self.spread else None
-            if aligned is None or solve(*self.body, aligned, *self.targets, *given, q, root, said):
-                raise past
-            if _past_reach(self.skeleton, self.check, q, True):
+            if self.braced or not self.spread or not self._aligned(solve, given, out):
                 raise past
         return q, root
+
+    def _aligned(self, solve, given, out):
+        aligned = _reaching(*self.reach, self.spread)
+        if aligned is None or solve(*self.body, aligned, *self.targets, *given, *out):
+            return False
+        return not _past_reach(self.skeleton, self.check, out[0], True)
 
     def _problem(self, code, limb, about, much):
         if code == 1:

@@ -282,18 +282,21 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
 
   const worst = (a: THREE.Quaternion[], b: Quat[]) => Math.max(...quats(b).map((r, j) => degrees(a[j], r)));
 
-  it.skipIf(!bars)("reaches higher bars at the same angles as the pipeline and within the wrist limits", () => {
+  const reachHigher = (q: THREE.Quaternion[], expected?: NonNullable<typeof bars>["targets"]) => {
     const together = new Together(rig, meta!);
-    const q = quats(bars!.rotations);
     const floor = plane(0);
     const bends = [Infinity, Infinity];
-    expect(bars!.targets).toHaveLength(28);
-    for (const { height: up, root: expected, placed } of bars!.targets) {
+    const hands: number[] = [];
+    for (let k = 0; k < 28; k++) {
+      const up = 1.8 + k * 0.005;
       const line: HoldTarget = { ...bar, point: [0, up, -0.03] };
       const held = { heel_r: floor, heel_l: floor, ball_r: floor, ball_l: floor, palm_l: line, palm_r: line };
       const { root, rotations } = holds.pose(q, held, 0, ["upper_arm_r", "upper_arm_l"]);
-      expect(metres(root, expected), String(up)).toBeLessThan(METRES);
-      expect(worst(rotations!, placed), String(up)).toBeLessThan(DEGREES);
+      if (expected) {
+        expect(up).toBeCloseTo(expected[k].height);
+        expect(metres(root, expected[k].root), String(up)).toBeLessThan(METRES);
+        expect(worst(rotations!, expected[k].placed), String(up)).toBeLessThan(DEGREES);
+      }
       const world = rig.world(rotations!, root);
       const angles = rig.anglesOf(rotations!);
       expect(together.outside(angles)).toEqual([]);
@@ -301,11 +304,24 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
         const p = holds.at(holds.anchors.get(`palm_${side}`)!, world);
         expect(j ? p.x : -p.x).toBeGreaterThan(0);
         expect(Math.hypot(p.y - up, p.z + 0.03)).toBeLessThan(REACH_MISS);
+        if (!k) hands[j] = p.x;
+        expect(Math.abs(p.x - hands[j])).toBeLessThan(REACH_MISS);
         const angle = angles[`forearm_${side}`].flexion;
         expect(angle).toBeLessThanOrEqual(bends[j] + 1e-6);
         bends[j] = angle;
       }
     }
+  };
+
+  it.skipIf(!bars)("reaches higher bars at the same angles as the pipeline and within the wrist limits", () => {
+    expect(bars!.targets).toHaveLength(28);
+    reachHigher(quats(bars!.rotations), bars!.targets);
+  });
+
+  it("keeps a steady grip and straightens the elbows as the bar rises from a free starting pose", () => {
+    reachHigher(
+      rig.solve(twins({ upper_arm: { flexion: 160 }, forearm: { flexion: 20 }, radius: { supination: -75 } })),
+    );
   });
 
   it("places every held pose, and bends the legs that reach", () => {
