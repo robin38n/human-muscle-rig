@@ -154,28 +154,52 @@ struct Side {
     gap: Point,
     distance: f64,
     length: f64,
+    corner: f64,
+    spread: f64,
     given: f64,
 }
 
 impl Side {
     fn new(face: usize, share: f64) -> Self {
-        Self { face, share, gap: [0.0; 3], distance: 0.0, length: 0.0, given: 0.0 }
+        Self { face, share, gap: [0.0; 3], distance: 0.0, length: 0.0, corner: 0.0, spread: 0.0, given: 0.0 }
     }
+}
+
+fn separate(sides: &[Side], gap: Point, spread: f64, radius: f64) -> f64 {
+    let own = (1.0 - 2.0 * dot(gap, gap) / (radius + spread).max(1e-300)).max(0.0);
+    let (mut total, mut top) = (own, own);
+    for b in sides {
+        let v = difference(gap, b.gap);
+        let wide = 2.0 * dot(v, v) / (spread + b.spread).max(1e-300);
+        let share = (1.0 - wide).max(0.0) * b.given;
+        total += share;
+        top = top.max(share);
+    }
+    top / total.max(1e-300)
 }
 
 fn divide_pull(p: &[Point], faces: &[Face], x: Point, face: usize, sides: &mut [Side]) {
     let here = project(x, faces[face].map(|v| p[v]));
+    let delta = difference(here, x);
+    let primary = dot(delta, delta);
     for side in sides.iter_mut() {
         let q = project(x, faces[side.face].map(|v| p[v]));
         let d = difference(q, x);
         side.gap = difference(q, here);
         side.distance = dot(d, d);
         side.length = dot(side.gap, side.gap);
+        if side.length > f64::EPSILON * side.distance {
+            side.corner = (1.0 - 4.0 * (side.distance - primary).abs() / side.length).max(0.0);
+        }
     }
     for i in 0..sides.len() {
         let a = &sides[i];
         let mut share = a.share;
+        let edge = (a.share - a.corner).max(0.0);
         for b in sides.iter() {
+            if a.face != b.face {
+                share = share.min(a.share - edge * b.corner);
+            }
             if a.distance <= b.distance {
                 continue;
             }
@@ -188,17 +212,20 @@ fn divide_pull(p: &[Point], faces: &[Face], x: Point, face: usize, sides: &mut [
         }
         sides[i].given = share;
     }
+    let radius = sides.iter().fold(0.0_f64, |r, b| r.max(b.length * b.given));
     for i in 0..sides.len() {
         let a = &sides[i];
-        let (mut total, mut top) = (0.0, 0.0_f64);
+        let mut r = a.length;
         for b in sides.iter() {
             let v = difference(a.gap, b.gap);
-            let wide = 2.0 * dot(v, v) / (a.length + b.length).max(1e-300);
-            let shared = (1.0 - wide).max(0.0) * b.given;
-            total += shared;
-            top = top.max(shared);
+            r = r.max(dot(v, v) * b.given);
         }
-        sides[i].share = a.given * (top / total.max(1e-300));
+        sides[i].spread = r;
+    }
+    let base = separate(sides, [0.0; 3], radius, radius);
+    for i in 0..sides.len() {
+        let a = &sides[i];
+        sides[i].share = a.given * separate(sides, a.gap, a.spread, radius) / base;
     }
 }
 

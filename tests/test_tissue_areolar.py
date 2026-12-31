@@ -889,3 +889,34 @@ def test_the_first_trace_of_a_face_at_a_corner_cannot_replace_the_pull_on_the_ed
     before, after = shares(0.000102), shares(0.000104)
     assert before[2] == 0 < after[2] < after[1]
     assert 0 < before[1] - after[1] < 2 * after[2]
+
+
+@pytest.mark.parametrize("dense", [False, True])
+def test_the_pull_stays_on_both_sides_of_a_fold_when_one_side_has_a_second_edge(monkeypatch, dense):
+    if dense:
+        monkeypatch.setattr(areolar, "_corner", lambda: None)
+        monkeypatch.setattr(areolar, "_split", lambda: None)
+    V = np.array([[1, 0, -4], [0, 5, 0], [0, 0, 0], [5, 0, 0], [0, 0, 8], [2, 2, 0]]) * 0.001
+    F = np.array([[0, 1, 2], [2, 1, 4], [3, 2, 4]], np.int64)
+    body = np.array([1, 1, 1, 1, 1, 0])
+    on = areolar.touch.Surfaces.of(V, F, np.zeros(len(V), int), body, np.full((len(V), 1), -1), np.full(len(V), GAP))
+    layer = areolar.Areolar(on, V, 1, [1], body == 0)
+
+    def portions(z, dx):
+        P = V.copy()
+        P[-1, 0] += dx
+        P[-1, 2] = z
+        face = np.array([1, 2], np.int64)
+        i, adjacent, fraction, keep = layer._between(P, np.array([5, 5], np.int64), face)
+        weights = np.zeros((2, 3))
+        weights[[0, 1], face] = keep
+        np.add.at(weights, (i, adjacent), fraction)
+        np.testing.assert_allclose(weights.sum(1), 1)
+        return weights
+
+    for height in (0.00025, 0.0003, 0.00033):
+        left, right = portions(height, 0)
+        np.testing.assert_allclose(left, right, atol=1e-12)
+        np.testing.assert_allclose(portions(height, -1e-10)[0], portions(height, 1e-10)[1], atol=1e-6)
+    assert portions(0.00025, 0)[0, 0] > portions(0.0003, 0)[0, 0] > 0
+    np.testing.assert_allclose(portions(0.00033, 0)[0], [0, 0.5, 0.5])
