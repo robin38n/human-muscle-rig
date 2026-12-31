@@ -447,12 +447,22 @@ def contacts(on, x, size, stiffness=True):
     return pairs, energy[:found], force[:found].reshape(-1, 4, 3), soft[:found], exact[:found]
 
 
-def ways(kind, x, move, pairs, apart, slack=SLACK, runs=None):
+def ways(kind, x, move, pairs, apart, slack=SLACK, runs=None, *, on=None, bow=None):
     if (kernel := _kernel("advance")) is None:
+        if apart is None:
+            apart = _leeway(on, move, pairs, bow) if bow is not None else np.zeros(len(pairs))
         return advance(kind, x[pairs], move[pairs], apart, slack)
+    rigid, bow = (on.rigid, bow) if bow is not None else (np.empty(0, np.int64), np.empty(0))
+    apart = np.empty(0) if apart is None else apart
     out = np.empty(len(pairs))
-    spans = parallel.runs(len(pairs), RUN) if runs is None else runs
-    parallel.tmap(lambda s: kernel(kind, x, move, pairs[s], apart[s], slack, out[s]), spans)
+    if runs is None and parallel.cores() == 1:
+        kernel(kind, x, move, pairs, apart, rigid, bow, slack, RUN, out)
+    else:
+
+        def run(s):
+            kernel(kind, x, move, pairs[s], apart[s], rigid, bow, slack, len(pairs), out[s])
+
+        parallel.tmap(run, parallel.runs(len(pairs), RUN) if runs is None else runs)
     return out
 
 
@@ -487,8 +497,7 @@ def meeting(on, x, move, bow=0.0, checked=None):
 def _candidates(on, x, move, bow):
     bow = np.where(on.rigid > 0, bow, 0.0)
     faces, edges, *_ = about(on, x, 2 * bow + 1e-9, move)
-    return [(kind, pairs, _leeway(on, move, pairs, bow) if bow.any() else np.zeros(len(pairs)))
-            for kind, pairs in ((FACE, faces), (EDGE, edges))]  # fmt: skip
+    return ((FACE, faces), (EDGE, edges)), bow if bow.any() else None
 
 
 def _leeway(on, move, pairs, bow):
@@ -517,20 +526,20 @@ def _within_shortlist(on, x, move, bow):
 
 
 def _times(on, x, move, bow):
-    candidates = _candidates(on, x, move, bow)
+    candidates, extra = _candidates(on, x, move, bow)
     short = on.shortlist if _within_shortlist(on, x, move, bow) else None
-    for kind, pairs, apart in candidates:
+    for kind, pairs in candidates:
         if not len(pairs):
             continue
         if short is None:
-            yield kind, pairs, ways(kind, x, move, pairs, apart)
+            yield kind, pairs, ways(kind, x, move, pairs, None, on=on, bow=extra)
             continue
         _, _, kept, indices = short
         selected = indices[kind]
         cuts = np.searchsorted(selected, np.arange(0, len(pairs) + RUN, RUN))
         runs = [slice(a, b) for a, b in zip(cuts, cuts[1:]) if b > a]
         times = np.ones(len(pairs))
-        times[selected] = ways(kind, x, move, kept[kind], apart[selected], runs=runs)
+        times[selected] = ways(kind, x, move, kept[kind], None, runs=runs)
         yield kind, pairs, times
 
 
@@ -545,9 +554,11 @@ def safe_step(on, x, move, bow=0.0, checked=None):
 
 def stopping(on, x, move, bow=0.0):
     least, found = 1.0, None
-    for kind, pairs, apart in _candidates(on, x, move, bow):
+    candidates, extra = _candidates(on, x, move, bow)
+    for kind, pairs in candidates:
         if not len(pairs):
             continue
+        apart = _leeway(on, move, pairs, extra) if extra is not None else np.zeros(len(pairs))
         t = advance(kind, x[pairs], move[pairs], apart)
         if t.min() < least:
             least, found = float(t.min()), pairs[int(t.argmin())]

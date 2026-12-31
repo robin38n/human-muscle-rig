@@ -1,4 +1,5 @@
 import itertools
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -182,6 +183,31 @@ def test_bounds_reused_to_predict_contacts_belong_only_to_that_move(monkeypatch)
         for a, b in zip(got, expected):
             for one, other in zip(a, b):
                 np.testing.assert_array_equal(one, other)
+
+
+@needs_compiler
+@KINDS
+def test_curved_sweeps_give_the_same_times_as_explicit_clearance_in_each_batch(kind, monkeypatch):
+    n = 2 * touch.RUN + 17
+    x, move = (_pairs(n, seed).reshape(-1, 3) for seed in (13, 14))
+    pairs = np.arange(4 * n).reshape(n, 4)
+    rigid = np.zeros(len(x), np.int64)
+    rigid[pairs[::3, 1 if kind == FACE else 2 :]] = 1
+    rigid[pairs[1::3, : 1 if kind == FACE else 2]] = 2
+    move[pairs[::7]] = 0.0
+    on = SimpleNamespace(rigid=rigid, shortlist=None)
+    empty = pairs[:0]
+    found = (pairs, empty) if kind == FACE else (empty, pairs)
+    monkeypatch.setattr(touch, "about", lambda *args: found)
+    for bow in (0.0, 0.02, np.linspace(0.0, 0.08, len(x))):
+        apart = touch._leeway(on, move, pairs, np.where(rigid, bow, 0.0))
+        batches = touch.parallel.runs(n, touch.RUN)
+        expected = np.concatenate([touch.ways(kind, x, move, pairs[s], apart[s]) for s in batches])
+        for cores in (1, 2):
+            monkeypatch.setattr(touch.parallel, "cores", lambda size=cores: size)
+            [(which, _, times)] = touch._times(on, x, move, bow)
+            assert which == kind
+            np.testing.assert_array_equal(times, expected)
 
 
 @needs_compiler

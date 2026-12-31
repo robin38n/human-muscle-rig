@@ -284,6 +284,20 @@ fn relative(by: Four) -> Four {
     by.map(|p| difference(p, mean))
 }
 
+#[inline(always)]
+fn clearance(pair: Pair, by: Four, squares: [f64; 4], rigid: &[i64], bow: &[f64]) -> f64 {
+    if rigid[pair[0]] == 0 && rigid[pair[2]] == 0 {
+        return 0.0;
+    }
+    let far = by.into_iter().map(|u| dot(u, u)).fold(0.0, f64::max);
+    if far == 0.0 {
+        return 0.0;
+    }
+    let off = squares.into_iter().fold(0.0, f64::max);
+    let most = pair.iter().map(|&i| bow[i]).fold(0.0, f64::max);
+    most * (2.0 * (off / far).sqrt()).min(1.0)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn advance(
     kind: usize,
@@ -291,22 +305,38 @@ pub extern "C" fn advance(
     motion: Given<[f64; 3]>,
     pairs: Given<[usize; 4]>,
     apart: Given<f64>,
+    rigid: Given<i64>,
+    bow: Given<f64>,
     slack: f64,
+    run: usize,
     mut out: Filled<f64>,
 ) {
     let mut least = 1.0;
+    let mut next = run;
     for (p, pair) in pairs.iter().enumerate() {
+        if p == next {
+            least = 1.0;
+            next += run;
+        }
         let at = pair.map(|i| x[i]);
-        let by = relative(pair.map(|i| motion[i]));
+        let raw = pair.map(|i| motion[i]);
+        let by = relative(raw);
         let squares = by.map(|v| dot(v, v));
+        let gap = if !bow.is_empty() {
+            clearance(*pair, raw, squares, &rigid, &bow)
+        } else if apart.is_empty() {
+            0.0
+        } else {
+            apart[p]
+        };
         let speed = (2.0 * (squares[0] + squares[1] + squares[2] + squares[3])).sqrt();
         out[p] = 1.0;
-        if slack < 1.0 && beyond(kind, &at, apart[p] + 1e-10 + speed / (1.0 - slack)) {
+        if slack < 1.0 && beyond(kind, &at, gap + 1e-10 + speed / (1.0 - slack)) {
             continue;
         }
         let [a, b, c, d] = squares.map(f64::sqrt);
         let fast = if kind == 0 { a + b.max(c.max(d)) } else { a.max(b) + c.max(d) };
-        let mut left = nearest(kind, &at, dot).0.sqrt() - apart[p];
+        let mut left = nearest(kind, &at, dot).0.sqrt() - gap;
         let keep = slack * left;
         if left <= 0.0 {
             out[p] = 0.0;
@@ -320,7 +350,7 @@ pub extern "C" fn advance(
         let mut t = 0.0;
         for _ in 0..10002 {
             let next = from_fn(|i| from_fn(|j| at[i][j] + (t + step) * by[i][j]));
-            left = nearest(kind, &next, dot).0.sqrt() - apart[p];
+            left = nearest(kind, &next, dot).0.sqrt() - gap;
             if left < keep && t > 0.0 {
                 break;
             }
@@ -350,18 +380,8 @@ pub extern "C" fn leeway(
     mut out: Filled<f64>,
 ) {
     for (p, pair) in pairs.iter().enumerate() {
-        out[p] = 0.0;
-        if rigid[pair[0]] == 0 && rigid[pair[2]] == 0 {
-            continue;
-        }
         let by = pair.map(|i| motion[i]);
-        let longest = |v: Four| v.into_iter().map(|u| dot(u, u)).fold(0.0, f64::max);
-        let off = longest(relative(by));
-        let far = longest(by);
-        let most = pair.iter().map(|&i| bow[i]).fold(0.0, f64::max);
-        if far > 0.0 {
-            out[p] = most * (2.0 * (off / far).sqrt()).min(1.0)
-        }
+        out[p] = clearance(*pair, by, relative(by).map(|u| dot(u, u)), &rigid, &bow);
     }
 }
 
