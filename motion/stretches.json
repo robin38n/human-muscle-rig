@@ -677,7 +677,7 @@
     "thigh_l": {"flexion": 24.12, "abduction": 0.86, "rotation": 6.98},
     "shin_r": {"flexion": 92.93, "rotation": -24.22},
     "shin_l": {"flexion": 152.53, "rotation": 1.52},
-    "foot_r": {"dorsiflexion": 3.24, "inversion": -0.27},
+    "foot_r": {"dorsiflexion": 3.24, "inversion": 0.93},
     "foot_l": {"dorsiflexion": -59.32, "inversion": -5.2},
     "toes_l": {"extension": -30}
    }
@@ -746,7 +746,7 @@
     "thigh_l": {"flexion": 7.72, "abduction": 0.87, "rotation": 6.95},
     "shin_r": {"flexion": 93.41, "rotation": -24.35},
     "shin_l": {"flexion": 152.13, "rotation": 1.49},
-    "foot_r": {"dorsiflexion": 3.67, "inversion": -0.3},
+    "foot_r": {"dorsiflexion": 3.67, "inversion": 0.9},
     "foot_l": {"dorsiflexion": -59.01, "inversion": -5.2},
     "toes_l": {"extension": -30}
    }
@@ -815,7 +815,7 @@
     "thigh_l": {"flexion": -4.57, "abduction": 1.3, "rotation": 6.69},
     "shin_r": {"flexion": 95.77, "rotation": -24.98},
     "shin_l": {"flexion": 150.13, "rotation": 1.32},
-    "foot_r": {"dorsiflexion": 6.05, "inversion": -0.11},
+    "foot_r": {"dorsiflexion": 6.05, "inversion": 1.09},
     "foot_l": {"dorsiflexion": -59.27, "inversion": -5.12},
     "toes_l": {"extension": -30}
    }
@@ -884,7 +884,7 @@
     "thigh_l": {"flexion": -6.99, "abduction": 3, "rotation": 5.63},
     "shin_r": {"flexion": 97.46, "rotation": -25.56},
     "shin_l": {"flexion": 148.67, "rotation": 1.36},
-    "foot_r": {"dorsiflexion": 8.51, "inversion": 0.35},
+    "foot_r": {"dorsiflexion": 8.51, "inversion": 1.55},
     "foot_l": {"dorsiflexion": -59.45, "inversion": -5.18},
     "toes_l": {"extension": -30}
    }
