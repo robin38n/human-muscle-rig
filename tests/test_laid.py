@@ -6,7 +6,7 @@ import pytest
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from pipeline import laid, limits, meshops, model, native, pose, rays, rig, voxel
+from pipeline import laid, limits, meshops, model, pose, rays, rig, voxel
 from pipeline.checks import body, raised
 from pipeline.paths import BODIES, build_of
 
@@ -114,23 +114,29 @@ def test_an_end_does_not_hold_a_muscle_where_it_only_passes_over_the_bone():
     assert free[passes, 1].mean() < 0.8
 
 
-def test_a_joint_that_moves_as_another_one_hands_its_share_to_it():
+def test_a_joint_that_moves_as_another_one_takes_no_part_and_gets_the_shares_that_lie_nearest_to_it():
     sk, (V, F, share) = skeleton(), muscle()
     sk.names[2], sk.parents[2], sk.axes["twin_r"] = "twin_r", 1, {}
     W = np.stack([1 - share, share / 2, share / 2], axis=1)
     bone = {}
     for name, own in (("spine", share < 0.02), ("humerus", share > 0.98)):
         bone[name] = [(name, *_fine(*box(V[own].min(axis=0) - 0.001, V[own].max(axis=0) + 0.001)))]
-    spec = {"joints": ["trunk", "arm_r"], "closed": 0.008, "trunk": True, "rounds": 1,
+    spec = {"joints": ["trunk", "arm_r"], "closed": 0.008, "trunk": True,
             "ends": [{"bones": ["spine"], "within": 0.003, "joints": ["trunk"]},
                      {"bones": ["humerus"], "within": 0.003, "joints": ["arm_r", "twin_r"]}]}  # fmt: skip
     M = np.array([pose.matrices(sk, {"arm_r": {"swing": angle}}) for angle in (0, -40, 40)])
     P, faces = trunk()
     asked = [(V, F)], W, [(P, faces, np.tile([1.0, 0.0, 0.0], (len(P), 1)))], bone, M
     assert laid.weights(sk, spec, *asked)[:, 2].max() > 0.1
-    out = laid.weights(sk, spec | {"instead": {"twin_r": "arm_r"}}, *asked)
+    spec["instead"] = {"twin_r": "arm_r"}
+    out = laid.weights(sk, spec, *asked)
     assert not out[:, 2].any() and np.allclose(out.sum(axis=1), 1, atol=1e-6)
     assert np.allclose(out[share > 0.98], [0, 1, 0]) and np.allclose(W[share > 0.98], [0, 0.5, 0.5])
+    sk.positions[2] = V[share > 0.8].mean(axis=0)
+    near = np.linalg.norm(V - sk.positions[2], axis=1) < np.linalg.norm(V - sk.positions[1], axis=1)
+    back = laid.weights(sk, spec, *asked)
+    assert near.any() and not near.all() and np.array_equal(back[:, 0], out[:, 0])
+    assert np.array_equal(back[:, 2], out[:, 1] * near) and np.array_equal(back[:, 1], out[:, 1] * ~near)
 
 
 def test_a_sheet_is_held_to_its_neighbour_as_firmly_as_it_is_told():
@@ -176,7 +182,7 @@ def test_a_laid_muscle_is_to_be_thinner_where_it_is_stretched():
     n = 21 * 7
     half[n:] = (V[:n] + V[n:]) / 2
     turned = np.concatenate([V[n:], V[:n]])
-    thick = sheet.thickness(np.stack([longer, half * [1, 2, 1], turned], axis=1))[0][middle] / sheet.thick[middle]
+    thick = sheet.thickness(np.stack([longer, half * [1, 2, 1], turned], axis=1))[middle] / sheet.thick[middle, None]
     assert np.allclose(thick, [2, 1, -1], atol=0.06)
 
 
@@ -218,10 +224,19 @@ def test_all_that_lies_behind_a_cover_counts_as_within_it_while_the_trunk_is_upr
     assert hides.tolist() == [True, False]
     lo, hi = np.array([-0.12, -0.07, -0.06]), np.array([0.0, 0.07, 0.03])
     off = laid.Beneath([(V, F, W)], M, lo, hi, 0.004, False, hides)
-    before, within, behind = (np.array([[[-0.06, 0.0, z]] * 2]) for z in (0.01, -0.009, -0.04))
-    assert np.allclose(off(before)[0][0, 0], 0.016, atol=0.002) and off(within)[0][0, 0] < 0
-    assert off(behind)[0][0, 0] < -0.025 and off(behind)[1][0, 0, 2] > 0.9
-    assert (np.array([off(x)[0][0, 1] for x in (before, within, behind)]) == laid.FAR).all()
+    places = [(-0.06, 0.0, z) for z in (0.01, -0.009, -0.04)]
+    (before, within, behind), way = off.at(places)
+    assert np.allclose(before, 0.016, atol=0.002) and within < 0
+    assert behind < -0.025 and way[2, 2] > 0.9
+    assert (off.at(places, 1)[0] == laid.FAR).all()
+
+
+def test_a_cover_holds_down_what_lies_beneath_it_and_nothing_beside_it():
+    (V, F), M = plate((-0.10, -0.05, -0.012), (-0.02, 0.05, -0.006)), went((0, 0))
+    lo, hi = np.array([-0.12, -0.07, -0.06]), np.array([0.02, 0.07, 0.03])
+    above = laid.Beneath([(V, F, np.tile([0.0, 1.0], (len(V), 1)))], M, lo, hi, 0.004, False, np.array([True]))
+    share = laid.under_the_cover(np.array([(x, 0.0, 0.0) for x in (-0.06, -0.018, -0.0135, -0.008, 0.01)]), above)
+    assert np.allclose(share[:2], 1) and 0 < share[2] < 1 and np.allclose(share[3:], 0)
 
 
 def test_an_edge_is_to_go_up_as_far_as_the_bone_it_lies_at_and_out_no_further():
@@ -287,7 +302,7 @@ def test_a_sheet_feels_what_is_beneath_it_all_over_its_faces():
     for touches in (laid.MIDDLE, laid.SPREAD):
         sheet, inside = laid.Sheet(parts, touches), touches @ V[F[0]]
         assert np.allclose(touches.sum(axis=1), 1) and np.allclose(sheet.shares.sum(), sheet.area.sum())
-        assert np.allclose((sheet.places @ V)[len(V) :: len(F)], inside) and len(sheet.facing) == len(sheet.shares)
+        assert np.allclose(sheet.spots(V)[len(V) :: len(F)], inside) and len(sheet.facing) == len(sheet.shares)
 
 
 def _uneven(sheet, w):
@@ -317,45 +332,177 @@ def test_a_point_among_tiny_faces_is_held_as_even_as_the_ones_around_it():
     assert (even.weigh >= even.area).all()
 
 
-@pytest.mark.parametrize("poses, joints, both, even", [(5, 5, False, None), (10, 9, True, None), (10, 9, True, 0.018)])
-def test_the_search_in_rust_finds_the_weights_of_numpy_whatever_the_cores(monkeypatch, poses, joints, both, even):
-    monkeypatch.setattr(laid, "STEPS", (12, (4, 3), 6))
-    monkeypatch.setattr(laid, "WORTH_A_THREAD", 1)
-    (V, F, _), (P, faces), rng = muscle(), trunk(), np.random.default_rng(0)
-    M = np.tile(np.eye(4), (poses, joints, 1, 1))
-    angle = rng.normal(scale=0.2, size=(poses, joints)) * (np.arange(joints) > 0)
-    M[..., 0, 0] = M[..., 2, 2] = np.cos(angle)
-    M[..., 0, 2], M[..., 2, 0] = np.sin(angle), -np.sin(angle)
-    W, bound = rng.random((len(V), joints)) ** 3, rng.random((len(P), joints)) ** 9
-    held = V[:, 0] > 0.09
-    lo, hi = V.min(axis=0) + 0.01, V.max(axis=0) - 0.01
-    more = {"contact": laid.CONTACT, "volume": laid.VOLUME, "fair": laid.FAIR}
-    if both:
+def _sticking_out(sheet, x, reach):
+    around = laid._from_around(sheet.V, sheet.area, reach)
+    return np.linalg.norm(x - np.stack([around @ x[:, p] for p in range(x.shape[1])], axis=1), axis=2)
+
+
+class Asked:
+    def __init__(self, poses=10, joints=9, even=0.018, seed=0):
+        (V, F, _), (P, faces), rng = muscle(), trunk(), np.random.default_rng(seed)
+        self.sheet, self.held, self.joints = laid.Sheet([(V, F)], laid.SPREAD, even), V[:, 0] > 0.09, np.arange(joints)
+        self.M = np.tile(np.eye(4), (poses, joints, 1, 1))
+        angle = rng.normal(scale=0.2, size=(poses, joints)) * (self.joints > 0)
+        self.M[..., 0, 0] = self.M[..., 2, 2] = np.cos(angle)
+        self.M[..., 0, 2], self.M[..., 2, 0] = np.sin(angle), -np.sin(angle)
+        self.W, bound = rng.random((len(V), joints)) ** 3, rng.random((len(P), joints)) ** 9
+        self.W /= self.W.sum(axis=1, keepdims=True)
+        lo, hi = V.min(axis=0) - laid.ROOM, V.max(axis=0) + laid.ROOM
+        self.beneath, self.above = (
+            laid.Beneath([(P * out, faces, bound)], self.M, lo, hi, 0.008, True) for out in (1, 1.12)
+        )
         own = np.arange(0, len(V), 3)
-        theirs = V[own, None] + rng.normal(scale=0.002, size=(len(own), poses, 3))
-        more |= {"beside": (own, theirs, np.full(len(own), 0.001)), "trunk": rng.random(len(V))}
         low = rng.normal(scale=0.05, size=(2 * len(own), poses))
         low[rng.random(low.shape) < 0.2] = -np.inf
-        more |= {"rises": (np.tile(own, 2), np.repeat([1, 0], len(own)), low, 300 * rng.random(2 * len(own)))}
-        more |= {"stands": 0.002, "settled": 2e6, "stay": 0.6 * rng.random(len(V)), "contact": (2e6, 1.2e4, 8e6)}
+        self.trunk, self.how = rng.random(len(V)), {
+            "contact": (2e6, 1.2e4, 8e6), "volume": laid.VOLUME, "fair": laid.FAIR, "stands": 0.002, "settled": 2e6,
+            "stay": 0.6 * rng.random(len(V)), "pull": laid.TOGETHER,
+            "beside": (own, V[own, None] + rng.normal(scale=0.002, size=(len(own), poses, 3)), np.full(len(own), 1e-3)),
+            "rises": (np.tile(own, 2), np.repeat([1, 0], len(own)), low, 300 * rng.random(2 * len(own))),
+            "flat": (3.0, 0.02), "covered": rng.random(len(V)),
+        }  # fmt: skip
 
-    def found():
-        beneath, over = (laid.Beneath([(P * out, faces, bound)], M, lo, hi, 0.008, both) for out in (1, 1.12))
-        beside = {"over": over} if both else {}
-        sheet = laid.Sheet([(V, F)], laid.SPREAD if both else laid.MIDDLE, even)
-        fit = laid.Fit(sheet, beneath, M, W, np.arange(joints), held, **more, **beside)
-        return fit.fitted(W), beneath.fields, over.fields, laid.posed(P, bound, M[1])
+    def found(self, start=None):
+        asked = self.sheet, self.M, self.joints, self.held, self.W, self.W if start is None else start
+        return laid.searched(*asked, self.beneath, self.above, self.trunk, **self.how)
 
-    some = []
-    for cores in "13":
-        monkeypatch.setenv("PIPELINE_JOBS", cores)
-        some.append(found())
-    others = native.compiled
-    monkeypatch.setattr(native, "compiled", lambda name, *more: None if name == "laid" else others(name, *more))
-    slow = found()
-    assert all(np.array_equal(a, b) for fast in some for a, b in zip(fast, slow))
-    moved = np.abs(slow[0] - W / W.sum(axis=1, keepdims=True))[~held]
-    assert moved.max() > 0.1 and ((slow[0] > 0).sum(axis=1)[~held] <= 3).all()
+    def at(self, w):
+        return np.einsum("nj,pjab,nb->npa", w, self.M[:, :, :3], np.c_[self.sheet.V, np.ones(len(w))])
+
+    def cost(self, w):
+        sheet, how, x = self.sheet, self.how, self.at(w)
+        (sink, lift, against), (thinner, thicker) = how["contact"], how["volume"]
+        i, j = sheet.pairs.T
+        change = np.linalg.norm(x[i] - x[j], axis=2) - sheet.length[:, None]
+        over = np.maximum(change + sheet.length[:, None] * (1 - laid.SEARCH["taut"]), 0)
+        longer = change**2 + laid.SEARCH["tauter"] * over**2
+        each = [sheet.cost[:, None] * np.where(change > 0, longer, sheet.short[:, None] * change**2)]
+        change = sheet.thickness(x) - sheet.thick[:, None]
+        each.append(sheet.stiff[:, None] * np.where(change < 0, thinner, thicker) * change**2)
+        rest, spots, shares = sheet.spots(sheet.V), sheet.spots(x), sheet.shares[:, None]
+        (off, way), covered = self.beneath.at(rest), self.above.at(rest)[0]
+        inner = np.einsum("ij,ij->i", sheet.facing, way) < laid.FACING * np.linalg.norm(way, axis=1)
+        least = np.where(inner, np.minimum(off, laid.LEAST), np.minimum(laid.OUTSIDE[0] * off, laid.OUTSIDE[1]))
+        most = np.maximum(np.minimum(off, how["stands"]), laid.MOST) + laid.SLACK
+        now, up = (np.stack([field.at(spots[:, p], p)[0] for p in range(x.shape[1])], axis=1)
+                      for field in (self.beneath, self.above))  # fmt: skip
+        each.append(shares * sink * np.maximum(least[:, None] - now, 0) ** 2)
+        lifts = inner * (lift + how["settled"] * sheet.spots(self.trunk))
+        each.append(shares * lifts[:, None] * np.maximum(now - most[:, None], 0) ** 2)
+        under = np.minimum(laid.OUTSIDE[0] * covered, laid.OUTSIDE[1])
+        hold = ~inner * against * sheet.spots(how["covered"])
+        each.append(shares * hold[:, None] * np.maximum(under[:, None] - up, 0) ** 2)
+        own, theirs, away = how["beside"]
+        tie = how["pull"] / laid.OUT**2 * sheet.area[own]
+        each.append(tie[:, None] * (np.linalg.norm(x[own] - theirs, axis=2) - away[:, None]) ** 2)
+        own, axis, low, rate = how["rises"]
+        each.append(rate[:, None] * np.maximum(low - x[own, :, axis], 0) ** 2)
+        much, reach = how["flat"]
+        still, now = (_sticking_out(sheet, points, reach) for points in (sheet.V[:, None], x))
+        each.append(much / laid.OUT**2 * sheet.weigh[:, None] * np.maximum(now - still, 0) ** 2)
+        total = sum(some.sum() for some in each) / x.shape[1]
+        apart = w - np.stack([sheet.like @ column for column in w.T], axis=1)
+        for much, off in ((how["fair"] * sheet.weigh, apart), (how["stay"] * sheet.area, w - self.W)):
+            turned = np.einsum("nj,pjab,nb->npa", off, self.M[:, :, :3], np.c_[sheet.V, np.ones(len(w))])
+            alike = (turned**2).sum(axis=2).mean(axis=1) + laid.SEARCH["unlike"] ** 2 * (off**2).sum(axis=1)
+            total += (much / laid.OUT**2 * alike).sum()
+        return total
+
+
+@pytest.fixture(scope="module")
+def asked():
+    return Asked()
+
+
+def test_the_search_ends_where_no_shift_between_two_joints_of_a_point_would_help(asked, monkeypatch):
+    monkeypatch.setattr(laid, "STEPS", ((300, 0), (300, laid.KEPT)))
+    monkeypatch.setitem(laid.SEARCH, "ridge", 1e-6)
+    w, rng, by = asked.found(), np.random.default_rng(1), 1e-3
+    assert np.array_equal(w[asked.held], asked.W[asked.held]) and np.allclose(w.sum(axis=1), 1) and (w >= 0).all()
+    assert (np.count_nonzero(w[~asked.held], axis=1) <= laid.KEPT).all()
+    cost, begun = asked.cost(w), asked.cost(asked.W)
+    assert cost < begun
+    aslant = []
+    for i in rng.choice(np.flatnonzero(~asked.held & ((w > 10 * by).sum(axis=1) > 1)), 80, replace=False):
+        one, other = rng.permutation(np.flatnonzero(w[i] > 10 * by))[:2]
+        shifted = np.repeat(w[None], 2, axis=0)
+        shifted[0, i, [one, other]] += [by, -by]
+        shifted[1, i, [one, other]] += [-by, by]
+        more, less = (asked.cost(some) - cost for some in shifted)
+        assert more + less > 0, i
+        aslant.append(abs(more - less) / (more + less))
+    assert np.median(aslant) < 0.05 and np.mean(np.array(aslant) < 1) > 0.95
+
+
+def test_what_the_search_finds_hangs_neither_on_the_start_nor_on_the_last_bits(asked):
+    w, rng = asked.found(), np.random.default_rng(2)
+    assert np.array_equal(w, asked.found())
+    shaken = asked.found(asked.W * (1 + 1e-9 * rng.standard_normal(asked.W.shape)))
+    assert np.abs(asked.at(w) - asked.at(shaken)).max() < 1e-8
+    begun, other = (
+        asked.cost(asked.found(start)) for start in (asked.W, np.eye(len(asked.joints))[asked.W.argmax(axis=1)])
+    )
+    assert np.isclose(begun, other, rtol=0.1)
+
+
+def test_a_search_that_runs_away_goes_back_and_takes_smaller_steps(asked, monkeypatch):
+    usual = asked.cost(asked.found())
+    monkeypatch.setitem(laid.SEARCH, "stride", 0.02)
+    assert asked.cost(asked.found()) < 1.3 * usual
+
+
+def test_neighbours_are_moved_by_the_same_joints(asked, monkeypatch):
+    i, j = asked.sheet.pairs[~asked.held[asked.sheet.pairs].any(axis=1)].T
+
+    def found(blend):
+        monkeypatch.setitem(asked.how, "blend", blend)
+        w = asked.found()
+        return ((w[i] > 0) != (w[j] > 0)).sum(axis=1).mean(), asked.cost(w)
+
+    (alone, cost), (together, more) = found(0), found(20)
+    assert together < 0.5 * alone and more < 1.01 * cost
+
+
+def test_no_point_sticks_out_of_its_surroundings_where_something_beneath_comes_up():
+    V, F = plate((-0.05, -0.05, 0.0), (0.05, 0.05, 0.006))
+    sheet, held = laid.Sheet([(V, F)], laid.SPREAD, 0.018), np.abs(V[:, :2]).max(axis=1) > 0.049
+    P, faces = _fine(*box((-0.006, -0.006, -0.02), (0.006, 0.006, -0.001)))
+    M, W = went((0, 0), (0, 0)), np.tile([1.0, 0.0], (len(V), 1))
+    M[1, 1, 2, 3] = 0.010
+    peg = [(P, faces, np.tile([0.0, 1.0], (len(P), 1)))]
+    beneath = laid.Beneath(peg, M, V.min(axis=0) - laid.ROOM, V.max(axis=0) + laid.ROOM, 0.004, False)
+    still = _sticking_out(sheet, V[:, None], 0.02)
+
+    def most(flat):
+        w = laid.searched(sheet, M, [0, 1], held, W, W, beneath, flat=(flat, 0.02))
+        return (_sticking_out(sheet, laid.posed(V, w, M[1])[:, None], 0.02) - still).max()
+
+    assert most(0) > 0.003 and most(100) < 0.001
+
+
+def test_a_sheet_that_is_drawn_out_gives_way_all_along_instead_of_at_one_place(monkeypatch):
+    sk, (V, F, share) = skeleton(), muscle()
+    W = np.stack([share < 0.5, share >= 0.5, 0 * share], axis=1).astype(float)
+    bone = {}
+    for name, own in (("spine", share < 0.02), ("humerus", share > 0.98)):
+        bone[name] = [(name, *_fine(*box(V[own].min(axis=0) - 0.001, V[own].max(axis=0) + 0.001)))]
+    spec = {"joints": ["trunk", "arm_r", "between_r"], "closed": 0.008, "trunk": True, "fair": 0.01,
+            "ends": [{"bones": ["spine"], "within": 0.003, "joints": ["trunk"]},
+                     {"bones": ["humerus"], "within": 0.003, "joints": ["arm_r"]}]}  # fmt: skip
+    M = np.array(
+        [pose.matrices(sk, {"arm_r": {"swing": angle}, "between_r": {"swing": angle / 2}}) for angle in (0, 60)]
+    )
+    P, faces = trunk()
+    under, sheet = [(P, faces, np.tile([1.0, 0.0, 0.0], (len(P), 1)))], laid.Sheet([(V, F)])
+
+    def longest():
+        x = laid.posed(V, laid.weights(sk, spec, [(V, F)], W, under, bone, M), M[1])
+        i, j = sheet.pairs.T
+        return (np.linalg.norm(x[i] - x[j], axis=1) / sheet.length).max()
+
+    taut = longest()
+    monkeypatch.setitem(laid.SEARCH, "tauter", 0.0)
+    assert taut < 0.8 * longest()
 
 
 @pytest.mark.parametrize("whole", [False, True])

@@ -256,7 +256,7 @@ def _weights(structures, meshes, skeleton, log):
     for name, spec in flat.get("sheets", {}).items():
         now = lighter if spec.get("lighter") else evened
         parts = [((sid, key), V, F) for sid in spec.get("muscles", [name]) for key, V, F in meshes[sid]]
-        under, *others = (of(spec.get(key, ()), now) for key in ("under", "beside", "over", "follows", "cover"))
+        under, *others = (of(spec.get(key, ()), now) for key in ("under", "beside", "follows", "cover"))
         W = np.concatenate([begun[part] for part, *_ in parts])
         over_all = {}, *spec.get("poses", flat["poses"]), *spec.get("also", ())
         matrices = np.array([pose.matrices(skeleton, at) for at in over_all])

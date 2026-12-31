@@ -419,6 +419,7 @@ binding:
           - {bones: [ribs], within: 0.004, joints: [spine_03, spine_04, spine_05, neck_01]}
         closed: 0.012
         trunk: true
+        contact: [12000000, 12000]
         volume: [100, 4]
       infraspinatus:
         under: [scapula, humerus, supraspinatus]
@@ -470,7 +471,6 @@ binding:
         settled: 2000000
         stands: 0.002
         fair: 6
-        rounds: 10
         joints: [pelvis, spine_01, spine_02, spine_03, spine_04, spine_05, scapula, blade_angle, blade_root, upper_arm,
                  upper_arm_ease1, upper_arm_ease2, latissimus_arm, teres_major_arm]
         ends: &ends_of_latissimus
@@ -499,12 +499,11 @@ binding:
         under: &beneath_trapezius
                [skull, cervical_vertebrae, thoracic_vertebrae, ribs, intercostals, costal_cartilage, sternum,
                 semispinalis_capitis, splenius, levator_scapulae, sternocleidomastoid, scalenes, erector_spinae,
-                deep_spinal_muscles, serratus_posterior_inferior, rhomboids, scapula, supraspinatus, infraspinatus]
-        over: [latissimus_dorsi]
+                deep_spinal_muscles, serratus_posterior_inferior, rhomboids, scapula, supraspinatus, infraspinatus,
+                latissimus_dorsi]
         also:
           - {scapula: {elevation: -5, protraction: -4}, upper_arm: {flexion: -44, abduction: -1, rotation: -16}}
           - {scapula: {elevation: -8, protraction: -14}, upper_arm: {horizontal: -14, flexion: -13, abduction: 26, rotation: -14}}
-        rounds: 10
         joints: &joints_of_trapezius
                 [spine_02, spine_03, spine_04, spine_05, neck_01, neck_02, head, shoulder, acromion, clavicle, scapula,
                  blade_angle, blade_root, blade_top, trapezius_middle, trapezius_outer, trapezius_clavicle]
@@ -590,14 +589,14 @@ binding:
         stay: 60
         settled: 2000000
         stands: 0.002
-        fair: 60
-        rounds: 3
+        fair: 100
+        flat: [100, 0.018]
         joints: [pelvis, spine_01, spine_02, spine_03, spine_04, spine_05, clavicle, trapezius_clavicle, blade_angle,
                  blade_root, latissimus_arm, teres_major_arm, upper_arm, upper_arm_ease1, upper_arm_ease2]
         ends: *ends_of_latissimus
         closed: 0.012
         trunk: true
-        contact: [24000000, 12000, 48000000]
+        contact: [12000000, 5000000, 288000000]
         volume: [100, 4]
       teres_major:
         <<: *teres_major
@@ -607,12 +606,10 @@ binding:
         even: 0.018
         blend: 20
         fair: 30
-        rounds: 2
         contact: [12000000, 0]
       trapezius:
         muscles: [trapezius_upper, trapezius_middle, trapezius_lower]
         under: *beneath_trapezius
-        over: [latissimus_dorsi]
         poses: *round_the_blade
         also:
           - {neck: {rotation: [16, 22, 22]}}
@@ -624,18 +621,17 @@ binding:
         even: 0.018
         blend: 20
         fair: 60
-        rounds: 3
+        flat: [100, 0.045]
+        stay: 0.5
         joints: *joints_of_trapezius
         ends: *ends_of_trapezius
         midline: 0.012
-        closed: 0.020
+        closed: 0.014
         trunk: true
-        contact: [48000000, 12000, 96000000]
+        contact: [12000000, 1000000]
         volume: [80, 12]
       latissimus_dorsi:
         <<: *latissimus
-        fair: 100
-        contact: [48000000, 12000, 288000000]
       subscapularis:
         under: [scapula, humerus]
         poses: &round_the_shoulder
@@ -681,7 +677,6 @@ binding:
         even: 0.012
         fair: 100
         stay: 0.02
-        rounds: 3
       pectoralis_major:
         muscles: [pectoralis_major_clavicular, pectoralis_major_sternocostal, pectoralis_major_abdominal]
         under: [sternum, ribs, costal_cartilage, intercostals, clavicle, scapula, pectoralis_minor, serratus_anterior,
@@ -704,9 +699,10 @@ binding:
         closed: 0.012
         trunk: true
         contact: [6000000, 1000000]
-        volume: [100, 4]
+        volume: [2000, 4]
         even: 0.015
-        fair: 100
+        fair: 60
+        flat: [100, 0.025]
       triceps_long:
         under: [scapula, humerus, subscapularis, teres_major, triceps_medial, triceps_lateral]
         poses:
@@ -734,7 +730,6 @@ binding:
         even: 0.012
         fair: 60
         stay: 0.02
-        rounds: 3
       deltoid:
         muscles: [deltoid_anterior, deltoid_lateral, deltoid_posterior]
         under: [humerus, supraspinatus, infraspinatus, teres_minor, pectoralis_major_clavicular, teres_major,
@@ -759,9 +754,11 @@ binding:
           - {bones: [humerus], within: 0.004, joints: [upper_arm], clear: {upper_arm: 0.07}}
         closed: 0.004
         contact: [300000000, 0]
-        volume: [1500, 10000]
+        volume: [20000, 30000]
         even: 0.012
+        blend: 20
         fair: 400
+        flat: [300, 0.03]
         stay: 0.02
       tensor_fasciae_latae:
         under: [hip_bone, femur, gluteus_medius, gluteus_minimus, rectus_femoris, vastus_lateralis, sartorius, iliacus]
