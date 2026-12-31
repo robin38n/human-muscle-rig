@@ -22,6 +22,11 @@ def _alike(expected, got):
         assert np.array_equal(face, its_face) and np.array_equal(behind, its_behind)
 
 
+def test_the_pipeline_does_without_scipy():
+    asks = re.compile(r"^\s*(from|import) scipy", re.MULTILINE)
+    assert not [path.name for path in (ROOT / "pipeline").rglob("*.py") if asks.search(path.read_text())]
+
+
 @pytest.mark.parametrize("source", EXPORTING, ids=lambda source: source.stem)
 def test_rust_compiles_without_a_warning(source, tmp_path):
     compiler = Path(rust.RUSTC).with_name("clippy-driver")
