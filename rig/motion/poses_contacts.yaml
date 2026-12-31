@@ -33,10 +33,10 @@ poses:
     spine: {flexion: [0.7, 0.7, 0.5, -0.1, -0.1]}
     neck: {flexion: 14.8}
     scapula: {elevation: -4.2, protraction: 1.7}
-    upper_arm: {flexion: -32.5, abduction: 4.4, rotation: -48}
-    forearm: {flexion: -0.6}
-    radius: {supination: -124.6}
-    hand: {flexion: -10.4, deviation: -2.2}
+    upper_arm: {flexion: -32, abduction: 4, rotation: -48.5}
+    forearm: {flexion: -1.9}
+    radius: {supination: -124.3}
+    hand: {flexion: -10.8, deviation: -2.3}
     thigh: {flexion: -0.7, abduction: 3.2, rotation: 7.7}
     shin: {flexion: 109.9, rotation: -20}
     foot: {dorsiflexion: -1.9, inversion: -1.4}
