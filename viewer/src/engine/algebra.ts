@@ -97,29 +97,36 @@ export function boundedStep(
   const n = toward.length;
   const free = new Array(n).fill(true);
   const step = new Array(n).fill(0);
+  const rhs = new Array<number>(r.length);
+  const columns: number[] = [];
   for (;;) {
-    const columns = [...Array(n).keys()].filter((k) => free[k]);
+    columns.length = 0;
+    for (let k = 0; k < n; k++) if (free[k]) columns.push(k);
     if (columns.length) {
-      const rhs = r.map((v, i) => -v - J[i].reduce((s, x, k) => s + x * (free[k] ? toward[k] : step[k]), 0));
+      for (let i = 0; i < r.length; i++) {
+        const row = J[i];
+        let sum = 0;
+        for (let k = 0; k < n; k++) sum += row[k] * (free[k] ? toward[k] : step[k]);
+        rhs[i] = -r[i] - sum;
+      }
       const key = columns.join();
       let parts = svd.get(key);
-      if (!parts)
-        svd.set(
-          key,
-          (parts = decompose(
-            J.map((row) => columns.map((k) => row[k])),
-            columns.length,
-          )),
-        );
+      if (!parts) svd.set(key, (parts = decompose(J, columns)));
       const y = solved(parts, rhs, STEP_CUT);
-      columns.forEach((k, c) => (step[k] = y[c] + toward[k]));
+      for (let c = 0; c < columns.length; c++) {
+        const k = columns[c];
+        step[k] = y[c] + toward[k];
+      }
     }
-    const out = columns.filter((k) => step[k] < low[k] - 1e-12 || step[k] > high[k] + 1e-12);
-    if (!out.length) return step;
-    for (const k of out) {
-      step[k] = THREE.MathUtils.clamp(step[k], low[k], high[k]);
-      free[k] = false;
+    let within = true;
+    for (const k of columns) {
+      if (step[k] < low[k] - 1e-12 || step[k] > high[k] + 1e-12) {
+        step[k] = THREE.MathUtils.clamp(step[k], low[k], high[k]);
+        free[k] = false;
+        within = false;
+      }
     }
+    if (within) return step;
   }
 }
 
@@ -133,14 +140,20 @@ export interface Decomposition {
   sizes: number[];
 }
 
-export function decompose(J: number[][], n: number): Decomposition {
+export function decompose(J: number[][], columns: number | readonly number[]): Decomposition {
   const m = J.length;
-  const cols = Array.from({ length: n }, (_, c) => Float64Array.from(J, (row) => row[c]));
-  const v = Array.from({ length: n }, (_, k) => {
-    const column = new Float64Array(n);
-    column[k] = 1;
-    return column;
-  });
+  const n = typeof columns === "number" ? columns : columns.length;
+  const cols: Float64Array[] = [];
+  const v: Float64Array[] = [];
+  for (let k = 0; k < n; k++) {
+    const column = new Float64Array(m);
+    const c = typeof columns === "number" ? k : columns[k];
+    for (let i = 0; i < m; i++) column[i] = J[i][c];
+    cols.push(column);
+    const unit = new Float64Array(n);
+    unit[k] = 1;
+    v.push(unit);
+  }
   const negligible = cols.reduce((s, c) => s + dotOf(c, c), 0) * 1e-200;
   for (let sweep = 0; sweep < 60; sweep++) {
     let rotated = false;
