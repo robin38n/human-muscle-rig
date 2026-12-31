@@ -555,6 +555,7 @@ structures:
       de: Tiefe Rückenmuskeln (Multifidus-Gruppe)
     min_thickness_mm: 4
     cover_mm: 3
+    hole_mm: 3.75
     joints: [pelvis, spine, neck]
     parts:
       - {element: FMA22878, name: right multifidus}

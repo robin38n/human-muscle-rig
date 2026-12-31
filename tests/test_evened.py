@@ -3,7 +3,7 @@ import pytest
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from pipeline import blender_ops, closed, evened, meshops, parallel, voxel
+from pipeline import blender_ops, closed, evened, holes, meshops, parallel, voxel
 from pipeline.lattice import SURFACE_OFFSET, H
 
 SHAPE = (70, 60, 24)
@@ -153,7 +153,7 @@ def test_a_neck_that_would_be_cut_through_stays_and_what_is_lost_elsewhere_stays
     field = _field(solid & (X > 0.008) & (X < 0.077))
     out = np.where((np.abs(X - 0.0425) < 0.004) | (across > 0.017), np.maximum(field, 2 * SURFACE_OFFSET + H), field)
     assert ndimage.label(out < SURFACE_OFFSET)[1] == 2
-    kept = evened._with_necks(field, out, SURFACE_OFFSET)
+    kept = holes.kept(field, evened._without_crumbs(field, out, SURFACE_OFFSET), SURFACE_OFFSET, H)
     assert ndimage.label(kept < SURFACE_OFFSET)[1] == 1
     assert (kept < SURFACE_OFFSET)[34, 28, 12] and not (kept < SURFACE_OFFSET)[:, (across > 0.017)[0, :, 0]].any()
 
@@ -166,7 +166,8 @@ def test_a_crumb_that_breaks_off_goes_and_a_small_part_of_its_own_stays():
     out = np.where(cut & ~own, H, field)
     parts = [ndimage.label(f < SURFACE_OFFSET)[1] for f in (field, out)]
     assert parts == [2, 3]
-    kept, count = ndimage.label(evened._with_necks(field, out, SURFACE_OFFSET) < SURFACE_OFFSET)
+    kept = holes.kept(field, evened._without_crumbs(field, out, SURFACE_OFFSET), SURFACE_OFFSET, H)
+    kept, count = ndimage.label(kept < SURFACE_OFFSET)
     assert count == 2 and (kept > 0)[own].any()
 
 

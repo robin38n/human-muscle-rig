@@ -50,6 +50,7 @@ class Structure:
     color: tuple | None = None
     triangle_mm2: float = 0.0
     edge_mm: float = 0.0
+    hole_mm: float = 0.0
     cover_mm: float = 0.0
     join_mm: float = 0.0
     grow_mm: float = 0.0
@@ -108,6 +109,7 @@ def _structures(path):
             color=tuple(entry.pop("color")) if "color" in entry else None,
             triangle_mm2=entry.pop("triangle_mm2", 0.0),
             edge_mm=entry.pop("edge_mm", 0.0),
+            hole_mm=entry.pop("hole_mm", 0.0),
             cover_mm=entry.pop("cover_mm", 0.0),
             join_mm=entry.pop("join_mm", 0.0),
             grow_mm=entry.pop("grow_mm", 0.0),

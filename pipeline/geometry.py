@@ -3,7 +3,23 @@ import pickle
 
 import numpy as np
 
-from . import bp3d, catalog, closed, ear, evened, eyes, generate, kept, meshops, older, parallel, shaping, sheets, voxel
+from . import (
+    bp3d,
+    catalog,
+    closed,
+    ear,
+    evened,
+    eyes,
+    generate,
+    holes,
+    kept,
+    meshops,
+    older,
+    parallel,
+    shaping,
+    sheets,
+    voxel,
+)
 from .lattice import SKIN, SURFACE_OFFSET, Body, H, bounds, grow_inward, part_mesh, savez
 from .paths import BODIES, BODY, BUILD, build_of
 
@@ -17,6 +33,7 @@ MARGIN = 0.03
 PAD = 6
 SEAM = 0.0025
 BEFORE_SPLITS = 0.95
+HOLE = 0.0075
 
 
 def _body_grid(structures):
@@ -294,10 +311,18 @@ def _dense(field, grid, level):
 
 
 def _surface(s, field, grid, level):
+    field = holes.mended(field, level, grid.h, s.hole_mm / 1000 or HOLE)
     dense = _dense(field, grid, level)
+    V, F = _even_surface(s, field, grid, level, dense)
+    if holes.through(V, F) > holes.through(*dense):
+        raise RuntimeError(f"{s.id} has {holes.through(V, F)} holes, {holes.through(*dense)} in the lattice")
+    return V, F
+
+
+def _even_surface(s, field, grid, level, dense):
     even = evened.along_rims(field, grid, level, *dense)
-    rough = even + evened.ripple(*np.ix_(*(grid.centers(a) for a in range(3))))
-    V, F = simplify(s, *_dense(rough.astype(np.float32), grid, level), BEFORE_SPLITS * meshops.area(*dense))
+    rough = _dense(evened.rippled(even, grid, level), grid, level)
+    V, F = simplify(s, *rough, BEFORE_SPLITS * meshops.area(*dense))
     if meshops.edge_stats(F)[1]:
         V, F = closed.unpinned(V, F)
     surface = evened.Surface(even, grid, level)

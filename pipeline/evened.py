@@ -1,7 +1,6 @@
 import numpy as np
 
-from . import meshops, native, parallel, solvers, voxel
-from .lattice import bounds
+from . import holes, meshops, native, parallel, solvers, voxel
 
 CELL = 2
 LOOK = 0.006
@@ -23,7 +22,6 @@ SNAP = 0.0008
 TURNED, SPLIT = 0.025, 0.030
 RIPPLE, WAVE = 0.0001, 0.006
 CRUMB = 0.02
-MARGIN = 12
 SOME = 20_000
 SAMPLES = np.array([[1 / 3, 1 / 3, 1 / 3], [2 / 3, 1 / 6, 1 / 6], [1 / 6, 2 / 3, 1 / 6], [1 / 6, 1 / 6, 2 / 3]])
 
@@ -96,16 +94,10 @@ def along_rims(field, grid, level, V, F, along=ALONG):
     total = _total(field, index, np.ascontiguousarray(ways), at, weight)
     out = field.copy()
     out[tuple(at.T)] = own + rim[cell] * (total / (2 * weight.sum() - weight[0]) - own)
-    return _with_necks(field, out, level)
+    return holes.kept(field, _without_crumbs(field, out, level), level, grid.h)
 
 
-def _around_cells(volume, at):
-    steps = np.indices((3, 3, 3)).reshape(3, -1) - 1
-    near = np.clip(at.T[:, :, None] + steps[:, None], 0, np.array(volume.shape)[:, None, None] - 1)
-    return volume[tuple(near)]
-
-
-def _with_necks(field, out, level):
+def _without_crumbs(field, out, level):
     left, parts = voxel.labelled(out < level)
     if parts < 2:
         return out
@@ -116,29 +108,18 @@ def _with_necks(field, out, level):
     some = left > 0
     np.maximum.at(broken_from, left[some], size[whole[some]])
     crumb = some & (np.bincount(left.ravel()) < CRUMB * broken_from)[left]
-    left[crumb] = 0
     out[crumb] = 2 * level - out[crumb]
-    lost, count = voxel.labelled((field < level) & (out >= level))
-    if not count:
-        return out
-    at = np.argwhere(lost)
-    which, near = lost[tuple(at.T)], _around_cells(left, at)
-    last, first = np.zeros(count + 1, left.dtype), np.full(count + 1, parts + 1, left.dtype)
-    np.maximum.at(last, which, near.max(axis=1))
-    np.minimum.at(first, which, np.where(near > 0, near, parts + 1).min(axis=1))
-    neck = (last > first)[lost]
-    if not neck.any():
-        return out
-    lo, hi = bounds(neck)
-    box = tuple(slice(max(a - MARGIN, 0), b + MARGIN) for a, b in zip(lo, hi))
-    share = voxel.smoothed(voxel.grown(neck[box], 4).astype(np.float32), 1)
-    out[box] += share * (field[box] - out[box])
     return out
 
 
 def ripple(x, y, z):
     turn = 2 * np.pi / WAVE
     return RIPPLE * np.cos(turn * x) * np.sin(turn * y) * np.sin(turn * z)
+
+
+def rippled(field, grid, level):
+    out = field + ripple(*np.ix_(*(grid.centers(a) for a in range(3)))).astype(np.float32)
+    return np.where((out < level) == (field < level), out, field)
 
 
 class Surface:
