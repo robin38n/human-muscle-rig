@@ -20,6 +20,7 @@ poses:
   belly curled in and legs lifted: {spine: {flexion: [12.4, 12.4, 9.6, 4.2, 0.9]}, thigh: {flexion: 70}, upper_arm: {flexion: 5, abduction: 146, rotation: 48}, shoulder: {elevation: 8}, scapula: {protraction: -11, elevation: -3, upward: -8}}
   hip bent 90: {thigh: {flexion: 90}, shin: {flexion: 90}}
   squatting: {upper_arm: {flexion: 122, rotation: -30}, thigh: {flexion: 129, abduction: 20, rotation: 14}, shin: {flexion: 116, rotation: -30}, foot: {dorsiflexion: 26, inversion: -12}}
+  knee bent 45: {shin: {flexion: 45}}
   knee bent 90: {shin: {flexion: 90}}
   knee bent 100: {shin: {flexion: 100}}
   knee bent 140: {shin: {flexion: 140}}
@@ -468,7 +469,7 @@ places:
     part: leg
     of: [rectus_femoris, vastus_intermedius]
     measures:
-      loose: {limit: {male: 3.6, female: 3}, of: [rectus_femoris], bones: [patella]}
+      loose: {limit: {male: 1.85, female: 1.55}, of: [rectus_femoris], bones: [patella]}
       creased: {limit: {male: 0.22, female: 0.14}}
   leg-2:
     where: outer hamstring at the bent knee
@@ -575,7 +576,7 @@ places:
     part: leg
     of: [vastus_medialis]
     measures:
-      loose: {limit: {male: 12.3, female: 13.5}, bones: [femur, patella]}
+      loose: {limit: {male: 11, female: 12}, bones: [femur, patella]}
   leg-12:
     where: vastus medialis over the inner condyle, knee bent as far as it goes
     pose: knee bent 140
@@ -586,6 +587,26 @@ places:
     of: [vastus_medialis]
     measures:
       over: {limit: {male: 0.1, female: 0.1}, of: [femur], under: [vastus_medialis], within: 14}
+  leg-13:
+    where: vastus medialis over the inner condyle, knee bent half way
+    pose: knee bent 45
+    view: [60, -25]
+    at: {male: [-0.055, 0.415, 0.115], female: [-0.05, 0.381, 0.108]}
+    radius: 36
+    part: leg
+    of: [vastus_medialis]
+    measures:
+      over: {limit: {male: 0.1, female: 0.1}, of: [femur], under: [vastus_medialis], within: 14}
+  leg-14:
+    where: outer band beside the kneecap in a squat
+    pose: squatting
+    view: [285, 0]
+    at: {male: [-0.105, 0.385, 0.105], female: [-0.095, 0.353, 0.1]}
+    radius: 40
+    part: leg
+    of: [iliotibial_tract]
+    measures:
+      over: {limit: {male: 0.4, female: 0.3}, of: [patella, vastus_lateralis], under: [iliotibial_tract], within: 8}
 
 everywhere:
   poses: [rest, arms forward 90 and knees bent 60, arms forward 130 and fists, arms overhead, hang, arms out 45 and turned out, arms out 45 and turned in, arms out 90 and elbows bent, arms out 150, arm across the chest, arms back 50, arms far back, blades up, blades back and down, trunk forward, trunk back, trunk to the left, trunk to the right, turned to the left, turned to the right, hips and knees bent 90, squatting]
@@ -640,14 +661,14 @@ everywhere:
     little_toe_muscles: {creased: {male: 42, female: 38}}
     lumbricals_hand: {creased: {male: 23, female: 23}}
     palmaris_longus: {creased: {male: 160, female: 125}}
-    patellar_ligament: {creased: {male: 20, female: 17}}
+    patellar_ligament: {creased: {male: 13, female: 12}}
     pectoralis_major_abdominal: {creased: {male: 155, female: 201}, stretched: {male: 50, female: 40}}
     pectoralis_major_clavicular: {creased: {male: 270, female: 179}, stretched: {male: 33, female: 18}}
     pectoralis_major_sternocostal: {creased: {male: 402, female: 500}, stretched: {male: 101, female: 73}}
     pectoralis_minor: {creased: {male: 19, female: 18}}
     plantar_aponeurosis: {creased: {male: 33, female: 28}}
     rectus_abdominis: {creased: {male: 247, female: 73}}
-    rectus_femoris: {creased: {male: 55, female: 48}, stretched: {male: 34, female: 20}}
+    rectus_femoris: {creased: {male: 44, female: 35}}
     rhomboids: {creased: {male: 11, female: 10}}
     sartorius: {creased: {male: 53, female: 42}}
     scalenes: {creased: {male: 106, female: 83}}
@@ -671,5 +692,5 @@ everywhere:
     triceps_lateral: {creased: {male: 37, female: 27}}
     triceps_long: {creased: {male: 138, female: 122}, stretched: {male: 26, female: 19}}
     triceps_medial: {creased: {male: 47, female: 33}}
-    vastus_lateralis: {creased: {male: 128, female: 98}, stretched: {male: 43, female: 26}}
-    vastus_medialis: {creased: {male: 54, female: 44}, stretched: {male: 45, female: 26}}
+    vastus_lateralis: {creased: {male: 39, female: 32}}
+    vastus_medialis: {creased: {male: 17, female: 15}, stretched: {male: 4, female: 3}}

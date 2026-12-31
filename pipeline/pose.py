@@ -140,6 +140,8 @@ def _figure(own):
         for side in sides
     ]  # fmt: skip
     leading = [_leading(sk, joint, leader) for joint, (leader, _) in sk.follows.items()]
+    shares = sorted(sk.shares.items(), key=lambda own: own[1].of)
+    leaders = {joint: [own for own in shares if own[1].of == joint] for joint in sorted({s.of for _, s in shares})}
     ways = [_way(sk.parents, sk.parents[rider], kept) for rider, kept in sk.keeps.items()]
     return native.struct(
         "figure",
@@ -165,10 +167,10 @@ def _figure(own):
         follower_points=[point for _, point in sk.follows.values()],
         first_leading=_first(leading),
         leading=_flat(leading),
-        eased=list(sk.eases),
-        first_helper=_first(helpers := list(sk.eases.values())),
-        helpers=_flat(helpers),
-        helper_shares=[step / (len(own) + 1) for own in helpers for step in range(1, len(own) + 1)],
+        eased=list(leaders),
+        first_helper=_first(leaders.values()),
+        helpers=[helper for helper, _ in shares],
+        helper_shares=[share.part for _, share in shares],
         riders=list(sk.keeps),
         first_way=_first(ways),
         way=[joint for own in ways for joint, _ in own],
@@ -516,7 +518,7 @@ class Surface(Skinned):
 
 
 def eased(skeleton, q, joints=None):
-    joints = np.array([*(skeleton.eases if joints is None else joints)], np.int64)
+    joints = np.array([*({s.of for s in skeleton.shares.values()} if joints is None else joints)], np.int64)
     native.compiled("jointed", "eased")(figure(skeleton), joints, q)
     return q
 

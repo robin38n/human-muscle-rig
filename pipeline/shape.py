@@ -248,9 +248,10 @@ def _pelvic_map(points, hip, hip_at, body, vertebrae, thigh, spec, size):
 
 def map_of(skeleton, maps):
     out = []
-    for name, parent in zip(skeleton.names, skeleton.parents):
+    for j, (name, parent) in enumerate(zip(skeleton.names, skeleton.parents)):
         base = name[:-2] if name.endswith(("_r", "_l")) else name
-        out.append(base if base in maps else out[parent] if parent >= 0 else "pelvis")
+        above = skeleton.glides[j].of if j in skeleton.glides else parent
+        out.append(base if base in maps else out[above] if above >= 0 else "pelvis")
     return out
 
 

@@ -15,7 +15,9 @@ The release version follows SemVer on this contract. Major: a structure ID, join
 
 ## From 1.2 to 1.3
 
-- **Two more joints, so another key.** `fibula_head_r` and `fibula_head_l` stand at the end of the list, so the 118 before them keep their numbers. They ride on the shin and carry the outer hamstring over the bent knee; an app that sets the riders by their rule ([Riders](poses.md#six-rules-beside-the-angles)) sets them too. Motion baked on 1.2 has to be baked again: without a turn for these two the outer hamstring runs forward through the thigh once the knee bends by some 30 degrees.
+- **Four more joints, so another key.** `fibula_head_r` and `_l`, then `kneecap_r` and `_l` stand at the end of the list, so the 118 before them keep their numbers. Motion baked on 1.2 has to be baked again.
+- **The kneecap has a joint of its own.** It was fixed to the shin; now it hangs on the thigh and glides over the end of the thigh bone. Its `ease` entry is that of an in-between joint ([In-between joints](poses.md#six-rules-beside-the-angles)), so an app that follows that rule for every joint with such an entry needs no change. Without a turn for these two the kneecap stays behind as the knee bends.
+- **The outer hamstring has one too.** The `fibula_head` joints ride on the shin and carry the outer hamstring over the bent knee; an app that sets the riders by their rule ([Riders](poses.md#six-rules-beside-the-angles)) sets them too. Without a turn for these two the outer hamstring runs forward through the thigh once the knee bends by some 30 degrees.
 
 ## The key of the skeleton
 

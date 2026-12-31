@@ -416,6 +416,17 @@ def test_joints_that_ease_and_ride_turn_as_worked_out_one_by_one():
         assert np.allclose(found, expected, atol=1e-15)
 
 
+def test_a_gliding_joint_takes_its_share_of_the_whole_turn():
+    names = ["trunk", "limb", "cap", "tip"]
+    places = np.array([[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 1.0, 0.1], [0.0, 2.0, 0.0]])
+    sk = rig.Skeleton(names, [-1, 0, 0, 1], places, {n: {} for n in names}, {}, np.arange(4), {},
+                      glides={2: rig.Share(1, 0.6)})  # fmt: skip
+    for bend, turn in ((80, 0), (80, 25), (-20, -30)):
+        q = np.tile(pose.IDENTITY, (4, 1))
+        q[1] = pose.qmul(pose.quat((1, 0, 0), bend), pose.quat((0, 1, 0), turn))
+        assert np.allclose(pose.eased(sk, q)[2], pose.slerp(pose.IDENTITY, q[1], 0.6), atol=1e-12)
+
+
 def test_in_between_joints_take_equal_shares_of_the_rotation(tmp_path):
     sk = eased_skeleton(2)
     q, _ = motion(tmp_path, sk, "{bent: {limb: {flexion: 90}}}").local("bent")

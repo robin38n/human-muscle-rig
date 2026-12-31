@@ -154,11 +154,11 @@ def body_field(log=print, body=BODY):
 
 def _store():
     skeleton = rig.frame()
-    solve_field(skeleton, rig.bone_weights(skeleton, lattice.load_meshes())).save(BUILD / "field.npz")
+    solve_field(skeleton, rig.bone_weights(skeleton, lattice.load_meshes(), gliding=False)).save(BUILD / "field.npz")
 
 
 def structure_limb(skeleton, body):
-    return _coarse(skeleton, rig.bone_weights(skeleton, lattice.load_meshes()), body)[-1]
+    return _coarse(skeleton, rig.bone_weights(skeleton, lattice.load_meshes(), gliding=False), body)[-1]
 
 
 def _coarse(skeleton, bone_weights, body):

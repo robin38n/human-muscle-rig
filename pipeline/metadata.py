@@ -195,11 +195,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
         structures.append(entry)
     paths = sk.paths()
     ranges = limits.load(sk)
-    eased = {
-        helper: {"of": sk.names[joint], "share": round(step / (len(between) + 1), 6)}
-        for joint, between in sk.eases.items()
-        for step, helper in enumerate(between, start=1)
-    }
+    eased = {helper: {"of": sk.names[share.of], "share": round(share.part, 6)} for helper, share in sk.shares.items()}
     pose_use, clip_use = usage(instances, motion)
     poses = {
         name: {**baked_pose(m, motion, name), **({"use": pose_use[name]} if name in pose_use else {})}

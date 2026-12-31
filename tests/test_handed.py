@@ -100,6 +100,42 @@ def test_a_muscle_handed_to_a_riding_joint_reaches_its_end_straight_and_turns_on
         assert np.allclose(P[-1], V[-1] @ M[1][:3, :3].T + M[1][:3, 3])
 
 
+def kneed(more, x=(0.0,)):
+    sk = eased_skeleton(1)
+    names, bends = ["trunk_r", "limb_r", "limb_ease1_r", "tip_r", "cap_r"], {"flexion": np.array([1.0, 0.0, 0.0])}
+    sk = rig.replace(sk, names=names, parents=[*sk.parents, 0], positions=sk.positions[[0, 1, 2, 3, 1]],
+                     axes={n: bends if n == "limb_r" else {} for n in names})  # fmt: skip
+    points = np.array([[at, y, 0.05] for y in (0.85, 0.95, 1.02, 1.06, 1.2) for at in x])
+    bone = box((-0.02, 0.5, 0.0), (0.02, 1.5, 0.05))
+    meshes = {"bone": [(None, *bone)], "muscle": [(None, points, np.zeros((0, 3), int))]}
+    given = {("muscle", None): np.tile([1.0, 0, 0, 0, 0], (len(points), 1))}
+    return handed.settled(sk, more, meshes, given)["muscle", None].reshape(5, len(x), 5)
+
+
+HINGE = {"muscles": ["muscle"], "joint": "limb", "rider": "cap", "span": [-0.1, 0]}
+
+
+def test_a_muscle_handed_to_a_gliding_bone_runs_on_to_the_limb():
+    W = kneed({"over": [HINGE | {"onward": [0.04, 0.08]}]})[:, 0]
+    assert np.allclose(W[[0, 2, 3, 4]], [[1, 0, 0, 0, 0], [0, 0, 0, 0, 1], [0, 0.5, 0, 0, 0.5], [0, 1, 0, 0, 0]])
+
+
+def test_what_lies_close_to_a_bone_is_lifted_over_it_by_the_half_turn():
+    lift = {"bones": ["bone"], "within": 0.04, "much": 0.5, "until": [0.03, 0.05]}
+    W = kneed({"over": [HINGE | {"lifted": lift}]}, x=(0.0, 0.04, 0.08))
+    assert np.allclose(W.sum(axis=2), 1)
+    assert np.allclose(W[2, :, 2], [0.5, 0.25, 0], atol=0.02) and np.allclose(W[2, :, 4], [0.5, 0.75, 1], atol=0.02)
+    assert np.allclose(W[4, :, 4], 1)
+
+
+def test_a_band_goes_with_the_bone_beside_it_by_how_close_it_lies():
+    draw = {"muscles": ["muscle"], "joint": "limb", "to": "cap", "bones": ["bone"], "within": 0.04, "much": 0.8,
+            "until": [0.03, 0.05]}  # fmt: skip
+    W = kneed({"drawn": [draw]}, x=(0.0, 0.04, 0.08))
+    assert np.allclose(W[2, :, 4], [0.8, 0.4, 0], atol=0.02) and np.allclose(W[2, :, 0], [0.2, 0.6, 1], atol=0.02)
+    assert np.allclose(W[4, :, 0], 1)
+
+
 def test_a_muscle_spans_from_the_bone_it_comes_from_to_the_tendon_it_ends_on():
     sk = eased_skeleton(1)
     sk.names[1], sk.axes["limb_r"] = "limb_r", sk.axes["limb"]

@@ -45,6 +45,20 @@ def over(W, points, skeleton, joint, begin, end, halfway=0.0, rider=None, crook=
     return out
 
 
+def passed(W, giving, taking, share):
+    W = np.array(W, float)
+    given = W[:, giving] * share[:, None]
+    W[:, giving] -= given
+    W[:, taking] += given.sum(axis=1, keepdims=True) / len(taking)
+    return W
+
+
+def close_to(V, meshes, skeleton, joint, spec):
+    first, last = spec["until"]
+    near = _eased(1 - strung._near(V, meshes, spec["bones"]) / spec["within"])
+    return spec["much"] * near * _eased((last - place(V, skeleton, joint)[0]) / (last - first))
+
+
 def turned(W, points, skeleton, joint, begin, end):
     W, stages = np.array(W, float), [skeleton.parents[joint], *skeleton.eases.get(joint, ()), joint]
     bone = skeleton.positions[skeleton.child(joint)] - skeleton.positions[joint]
@@ -116,7 +130,18 @@ def settled(skeleton, spec, meshes, W):
             bone, tendon = (strung._near(V, meshes, on[side]) + SOFT for side in ("bones", "against"))
             stays = tendon / (bone + tendon) * _eased((free - place(V, skeleton, joint)[0]) / (free - firm))
         how = hinge.get("halfway", 0.0), rider, hinge.get("crook"), stays
-        W |= _split(parts, over(given, V, skeleton, joint, *hinge["span"], *how))
+        now = over(given, V, skeleton, joint, *hinge["span"], *how)
+        if lift := hinge.get("lifted"):
+            now = passed(now, [rider], skeleton.eases[joint], close_to(V, meshes, skeleton, joint, lift))
+        if "onward" in hinge:
+            first, last = hinge["onward"]
+            now = passed(now, [rider], [joint], _eased((place(V, skeleton, joint)[0] - first) / (last - first)))
+        W |= _split(parts, now)
+    for draw in spec.get("drawn", ()):
+        parts, given = _of(meshes, W, draw["muscles"])
+        V = np.concatenate([V for _, V, _ in parts])
+        joint, to = (skeleton.index(draw[key] + "_r") for key in ("joint", "to"))
+        W |= _split(parts, passed(given, slice(None), [to], close_to(V, meshes, skeleton, joint, draw)))
     for bone in spec.get("turned", ()):
         parts, given = _of(meshes, W, bone["muscles"])
         V = np.concatenate([V for _, V, _ in parts])
