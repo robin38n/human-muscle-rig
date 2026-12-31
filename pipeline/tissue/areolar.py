@@ -293,21 +293,7 @@ class Areolar:
         else:
             self._corners(P, points, face, other, weight, end)
         count = end[-1] if len(face) else 0
-        row = np.searchsorted(end, np.arange(count), side="right")
-        return row, other[:count], weight[:count]
-
-    def _together(self, P, points, face, row, adjacent, fraction):
-        native.compiled("projection", "together")(
-            np.ascontiguousarray(P, float),
-            self.on.faces,
-            np.ascontiguousarray(points, np.int64),
-            np.ascontiguousarray(face, np.int64),
-            np.ascontiguousarray(row, np.int64),
-            adjacent,
-            fraction,
-            len(face),
-            len(row),
-        )
+        return end, other[:count], weight[:count]
 
     def _between(self, P, points, face, around=None):
         source = np.array(face, np.int64, copy=True, order="C")
@@ -331,34 +317,29 @@ class Areolar:
                 source[again] = other[again]
                 i, j, fraction, _ = self._overlap(P, points[again], source[again])
                 portions[again[i], j] = fraction
-        more, extra, weight = self._around(P, points, face) if around is None else around
-        if len(more):
-            agree = (self.across[source[more]] == extra[:, None]) & (portions[more] > 0)
-            added, slot = np.nonzero(agree)
-            np.maximum.at(portions, (more[added], slot), weight[added])
-            uncounted = ~agree.any(axis=1)
-            more, extra, weight = more[uncounted], extra[uncounted], weight[uncounted]
-        i, j = np.nonzero(portions)
-        fraction, adjacent = portions[i, j], self.across[source[i], j]
-        origin = source[i]
-        if len(more):
-            i = np.concatenate((i, more))
-            fraction = np.concatenate((fraction, weight))
-            adjacent = np.concatenate((adjacent, extra))
-            origin = np.concatenate((origin, face[more]))
-        if not len(i):
-            return None
-        if (bare := self.on.all_bare()) is not None:
-            keep = ~bare[adjacent] & ~bare[origin]
-            if not keep.any():
-                return None
-            i, adjacent, fraction = i[keep], adjacent[keep], fraction[keep]
-        self._together(P, points, face, i, adjacent, fraction)
-        seen = fraction > 0
-        if not seen.all():
-            i, adjacent, fraction = i[seen], adjacent[seen], fraction[seen]
-        keep = 1 / (1 + np.bincount(i, fraction, minlength=len(points)))
-        return i, adjacent, fraction * keep[i], keep
+        end, extra, weight = self._around(P, points, face) if around is None else around
+        size = portions.size + len(extra)
+        row, adjacent = np.empty(size, np.int64), np.empty(size, np.int64)
+        fraction, keep = np.empty(size), np.empty(len(face))
+        bare = self.on.all_bare()
+        count = native.compiled("projection", "together")(
+            np.ascontiguousarray(P, float),
+            self.on.faces,
+            np.ascontiguousarray(points, np.int64),
+            np.ascontiguousarray(face, np.int64),
+            source,
+            self.across,
+            portions,
+            end,
+            extra,
+            weight,
+            np.empty(0, bool) if bare is None else np.ascontiguousarray(bare, bool),
+            row,
+            adjacent,
+            fraction,
+            keep,
+        )
+        return (row[:count], adjacent[:count], fraction[:count], keep) if count else None
 
     def _overlap(self, P, points, face):
         F = self.on.faces[face]

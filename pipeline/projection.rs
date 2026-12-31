@@ -148,70 +148,137 @@ pub extern "C" fn glide(
     }
 }
 
+struct Side {
+    face: usize,
+    share: f64,
+    gap: Point,
+    distance: f64,
+    length: f64,
+    given: f64,
+}
+
+impl Side {
+    fn new(face: usize, share: f64) -> Self {
+        Self { face, share, gap: [0.0; 3], distance: 0.0, length: 0.0, given: 0.0 }
+    }
+}
+
+fn divide_pull(p: &[Point], faces: &[Face], x: Point, face: usize, sides: &mut [Side]) {
+    let here = project(x, faces[face].map(|v| p[v]));
+    for side in sides.iter_mut() {
+        let q = project(x, faces[side.face].map(|v| p[v]));
+        let d = difference(q, x);
+        side.gap = difference(q, here);
+        side.distance = dot(d, d);
+        side.length = dot(side.gap, side.gap);
+    }
+    for i in 0..sides.len() {
+        let a = &sides[i];
+        let mut share = a.share;
+        for b in sides.iter() {
+            if a.distance <= b.distance {
+                continue;
+            }
+            let delta = difference(a.gap, b.gap);
+            let gap = dot(delta, delta);
+            if gap > f64::EPSILON * a.distance {
+                share = share.min((1.0 - 4.0 * (a.distance - b.distance) / gap).max(0.0));
+            }
+        }
+        sides[i].given = share;
+    }
+    for i in 0..sides.len() {
+        let a = &sides[i];
+        let (mut total, mut top) = (0.0, 0.0_f64);
+        for b in sides.iter() {
+            let v = difference(a.gap, b.gap);
+            let wide = 2.0 * dot(v, v) / (a.length + b.length).max(1e-300);
+            let shared = (1.0 - wide).max(0.0) * b.given;
+            total += shared;
+            top = top.max(shared);
+        }
+        sides[i].share = a.given * (top / total.max(1e-300));
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn together(
     p: Given<[f64; 3]>,
     faces: Given<[usize; 3]>,
     points: Given<usize>,
     face: Given<usize>,
-    row: Given<usize>,
-    adjacent: Given<usize>,
-    mut weight: Filled<f64>,
-    count: usize,
-    n: usize,
-) {
-    let mut head = vec![n; count];
-    let mut next = vec![n; n];
-    for i in (0..n).rev() {
-        next[i] = head[row[i]];
-        head[row[i]] = i;
-    }
-    let mut part = Vec::new();
-    let mut scaled = Vec::new();
-    for i in 0..n {
-        let r = row[i];
-        if next[i] == n || head[r] != i {
+    source: Given<usize>,
+    across: Given<[i64; 3]>,
+    portions: Given<[f64; 3]>,
+    end: Given<usize>,
+    extra: Given<usize>,
+    weights: Given<f64>,
+    bare: Given<bool>,
+    mut row: Filled<usize>,
+    mut adjacent: Filled<usize>,
+    mut fraction: Filled<f64>,
+    mut keep: Filled<f64>,
+) -> usize {
+    let mut list = Vec::new();
+    let mut later = Vec::new();
+    let mut count = 0;
+    let mut begin = 0;
+    let shown = |f: usize| bare.is_empty() || !bare[f];
+    for i in 0..points.len() {
+        let around = begin..end[i];
+        begin = end[i];
+        keep[i] = 1.0;
+        if around.is_empty() && portions[i] == [0.0; 3] {
             continue;
         }
-        let x = p[points[r]];
-        let here = project(x, faces[face[r]].map(|v| p[v]));
-        part.clear();
-        let mut j = i;
-        while j != n {
-            let q = project(x, faces[adjacent[j]].map(|v| p[v]));
-            let step = difference(q, here);
-            let d = difference(q, x);
-            part.push((j, step, dot(step, step), dot(d, d)));
-            j = next[j];
-        }
-        for &(k, a, _, d) in &part {
-            for &(_, b, _, q) in &part {
-                if d <= q {
-                    continue;
-                }
-                let delta = difference(a, b);
-                let gap = dot(delta, delta);
-                if gap > f64::EPSILON * d {
-                    weight[k] = weight[k].min((1.0 - 4.0 * (d - q) / gap).max(0.0));
-                }
+        list.clear();
+        let own = source[i];
+        let edge = across[own];
+        for j in 0..3 {
+            if portions[i][j] > 0.0 && shown(own) && shown(edge[j] as usize) {
+                list.push(Side::new(edge[j] as usize, portions[i][j]));
             }
         }
-
-        for &(k, a, d, _) in &part {
-            let (mut total, mut top) = (0.0, 0.0_f64);
-            for &(m, b, q, _) in &part {
-                let v = difference(a, b);
-                let wide = 2.0 * dot(v, v) / (d + q).max(1e-300);
-                let shared = (1.0 - wide).max(0.0) * weight[m];
-                total += shared;
-                top = top.max(shared);
+        let direct = list.len();
+        for j in around {
+            let f = extra[j];
+            if (0..3).any(|k| edge[k] == f as i64 && portions[i][k] > 0.0) {
+                for part in &mut list[..direct] {
+                    if part.face == f {
+                        part.share = part.share.max(weights[j]);
+                    }
+                }
+            } else if shown(face[i]) && shown(f) {
+                list.push(Side::new(f, weights[j]));
             }
-            scaled.push((k, weight[k] * (top / total.max(1e-300))));
         }
-        for (k, v) in scaled.drain(..) {
-            weight[k] = v;
+        if list.len() > 1 {
+            divide_pull(&p, &faces, p[points[i]], face[i], &mut list);
+        }
+        let retained = 1.0 / (1.0 + list.iter().map(|one| one.share).sum::<f64>());
+        keep[i] = retained;
+        for (k, side) in list.iter().enumerate() {
+            if side.share <= 0.0 {
+                continue;
+            }
+            let part = side.share * retained;
+            if k < direct {
+                row[count] = i;
+                adjacent[count] = side.face;
+                fraction[count] = part;
+                count += 1;
+            } else {
+                later.push((i, side.face, part));
+            }
         }
     }
+    for (i, f, value) in later {
+        row[count] = i;
+        adjacent[count] = f;
+        fraction[count] = value;
+        count += 1;
+    }
+    count
 }
 
 #[inline(always)]
