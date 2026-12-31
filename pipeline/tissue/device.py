@@ -1,11 +1,13 @@
 import functools
 import os
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 import numpy as np
 import warp as wp
 
 wp.config.log_level = wp.LOG_WARNING
+UNROLLED = {False: 5, True: 1}
+SMALL, ON_CARD = 800, 4
 _chosen = []
 
 
@@ -28,14 +30,23 @@ def on(name):
         _chosen.pop()
 
 
+def workers(jobs):
+    return min(jobs, ON_CARD) if _best().is_cuda else jobs
+
+
+def fit_for(cubes):
+    return on("cpu") if cubes < SMALL else nullcontext()
+
+
 def kernel(function):
-    options = {"max_unroll": 1 if _best().is_cuda else 5}
-    return wp.kernel(function, enable_backward=False, module="unique", module_options=options)
+    made = functools.partial(wp.kernel, function, enable_backward=False, module="unique")
+    return {kind: made(module_options={"max_unroll": most}) for kind, most in UNROLLED.items()}
 
 
-def run(kernel, many, *given):
+def run(kernel, many, *given, block=128, record=False):
     if np.all(many):
-        wp.launch(kernel, many, given, device=here(), block_dim=128)
+        there = here()
+        return wp.launch(kernel[there.is_cuda], many, given, device=there, block_dim=block, record_cmd=record)
 
 
 def zeros(shape, kind):

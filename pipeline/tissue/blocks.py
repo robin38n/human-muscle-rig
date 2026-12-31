@@ -9,6 +9,7 @@ class Unknowns:
     first: wp.array(dtype=wp.int32)
     to: wp.array(dtype=wp.int32)
     much: wp.array(dtype=f)
+    count: wp.int32
 
 
 @wp.struct

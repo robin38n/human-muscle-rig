@@ -34,11 +34,23 @@ def ordered(count, begin, beside, together):
 
 
 class Unknowns(device.Sent):
-    def __init__(self, free, nodes, share):
+    def __init__(self, free, nodes, share, held=()):
         first = np.concatenate([[0], np.cumsum(free)]).astype(np.int64)
         self.count = int(first[-1])
         self.nodes = first, np.arange(self.count), np.ones(self.count)
+        if len(held):
+            self.nodes = self._turned(np.ascontiguousarray(free, bool), nodes[held], share[held])
         self.points = self._carried(nodes, share)
+
+    def _turned(self, free, nodes, share):
+        room = 2 * len(free)
+        given = np.ascontiguousarray(nodes, np.int64), np.ascontiguousarray(share, np.float64), free
+        while True:
+            first, to, much = np.empty(len(free) + 1, np.int64), np.empty(room, np.int64), np.empty(room)
+            many = native.compiled("card", "turned")(*given, first, to, much)
+            if many <= room:
+                return first, self.nodes[0][to[:many]], much[:many].copy()
+            room = many
 
     def _carried(self, nodes, share):
         first, to, much = self.nodes
@@ -60,21 +72,19 @@ class Unknowns(device.Sent):
     def of(self, name):
         out, (first, to, much) = blocks.Unknowns(), getattr(self, name)
         out.first, out.to = self.sent(f"{name} first", first, wp.int32), self.sent(f"{name} to", to, wp.int32)
-        out.much = self.sent(f"{name} much", much, f)
+        out.much, out.count = self.sent(f"{name} much", much, f), self.count
         return out
 
 
 class Pattern:
-    together = 2e5
-
-    def __init__(self, unknowns, cubes, pairs=(), order=None):
+    def __init__(self, unknowns, cubes, pairs, together, order=None):
         self.unknowns, n = unknowns, unknowns.count
         first, member = unknowns.members(cubes, pairs)
         if order is None:
-            order = ordered(n, *beside(n, first, member), self.together)
-        self.fronts, place = order, np.empty(n, np.int64)
-        place[np.concatenate(order)] = np.arange(n)
-        self.start, self.rows = beside(n, first, place[member], low=True)
+            order = ordered(n, *beside(n, first, member), together)
+        self.fronts, self.place = order, np.empty(n, np.int64)
+        self.place[np.concatenate(order)] = np.arange(n)
+        self.start, self.rows = beside(n, first, self.place[member], low=True)
         self.first = np.concatenate([[0], np.cumsum([len(own) for own in order])]).astype(np.int64)
         parent = self._reached()
         size, beyond, kids = np.diff(self.first), np.diff(self.reach), np.flatnonzero(parent >= 0)
@@ -83,10 +93,6 @@ class Pattern:
         self.children[1:] = np.cumsum(np.bincount(parent[kids], minlength=len(size)))
         self.work = 27.0 * (size**3 / 3 + size**2 * beyond + size * beyond**2)
         self.total, self.parent = float(self.work.sum()), parent
-        self.blocks = out = blocks.Blocks()
-        out.place, out.first = device.given(place, wp.int32), device.given(self.start, wp.int32)
-        out.rows, out.lost = device.given(self.rows, wp.int32), device.zeros(1, wp.int32)
-        out.values = device.zeros(len(self.rows), Matrix)
 
     def _reached(self):
         count, room, found = len(self.fronts), 4 * len(self.rows) + 1, -1
@@ -98,8 +104,17 @@ class Pattern:
         self.bound = bound[: found + 1].copy()
         return parent
 
+
+class Assembly:
+    def __init__(self, pattern):
+        self.pattern, self.blocks = pattern, blocks.Blocks()
+        out = self.blocks
+        out.place, out.first = device.given(pattern.place, wp.int32), device.given(pattern.start, wp.int32)
+        out.rows, out.lost = device.given(pattern.rows, wp.int32), device.zeros(1, wp.int32)
+        out.values = device.zeros(len(pattern.rows), Matrix)
+
     def gather(self, corners, K, families, shares=(1.0, 1.0)):
-        nodes, points = self.unknowns.of("nodes"), self.unknowns.of("points")
+        nodes, points = self.pattern.unknowns.of("nodes"), self.pattern.unknowns.of("points")
         self.blocks.values.zero_()
         self.blocks.lost.zero_()
         device.run(blocks.added, (len(corners), 36), corners, *K, shares[0], nodes, self.blocks)
@@ -110,22 +125,23 @@ class Pattern:
             raise KeyError(f"{lost} blocks lie outside the pattern of the matrix")
 
 
-class Factor(Pattern):
+class Factor(Assembly):
+    TOGETHER = 2e5
     _retry = _wide = None
 
-    def __init__(self, unknowns, cubes, pairs=(), order=None):
-        super().__init__(unknowns, cubes, pairs, order)
-        size, beyond = np.diff(self.first), np.diff(self.reach)
-        self.order = np.flatnonzero(np.diff(unknowns.nodes[0]))[np.concatenate(self.fronts)]
-        self.place = np.full(len(unknowns.nodes[0]), -1)
+    def __init__(self, pattern):
+        super().__init__(pattern)
+        size, beyond, nodes = np.diff(pattern.first), np.diff(pattern.reach), pattern.unknowns.nodes[0]
+        self.order = np.flatnonzero(np.diff(nodes))[np.concatenate(pattern.fronts)]
+        self.place = np.full(len(nodes), -1)
         self.place[self.order] = np.arange(len(self.order))
         self.panel = np.concatenate([[0], np.cumsum(9 * size * (size + beyond))]).astype(np.int64)
         self.widest = int(3 * max(beyond.max(initial=0), size.max(initial=0))) + 1
-        self._levels(self.parent)
+        self._levels(pattern.first, pattern.parent, pattern.work)
         self._lu = np.empty(int(self.panel[-1]))
 
-    def _levels(self, parent):
-        total = self.work.copy()
+    def _levels(self, first, parent, work):
+        total = work.copy()
         for s, p in enumerate(parent):
             if p >= 0:
                 total[p] += total[s]
@@ -140,22 +156,22 @@ class Factor(Pattern):
         trunk = np.flatnonzero(branch < 0)
         cuts = np.flatnonzero(np.diff(branch[order])) + 1
         branches = [own for own in np.split(order, cuts) if len(own) and branch[own[0]] >= 0]
-        branches.sort(key=lambda own: -self.work[own].sum())
+        branches.sort(key=lambda own: -work[own].sum())
         self.branch, self.trunk = np.concatenate([*branches, trunk]).astype(np.int64), len(trunk)
         self.branches = np.concatenate([[0], np.cumsum([len(own) for own in branches])]).astype(np.int64)
-        size = np.diff(self.first)[trunk]
-        own = np.repeat(self.first[trunk] - np.cumsum(size) + size, size) + np.arange(size.sum())
-        self.compact = np.full(self.first[-1], -1)
+        size = np.diff(first)[trunk]
+        own = np.repeat(first[trunk] - np.cumsum(size) + size, size) + np.arange(size.sum())
+        self.compact = np.full(first[-1], -1)
         self.compact[own] = np.arange(len(own))
         self.inside = 3 * len(own)
 
     def factorize(self):
-        functions = blas.addresses("dpotrf", "dtrsm", "dsyrk", "dgemm")
+        functions, p = blas.addresses("dpotrf", "dtrsm", "dsyrk", "dgemm"), self.pattern
         branch, branches = self._retry or (self.branch, self.branches)
         self._retry = self._wide = None
         with blas.undivided():
             failed = _kernel("factorize")(
-                self.first, self.reach, self.bound, self.children, self.child, self.panel, self.start, self.rows,
+                p.first, p.reach, p.bound, p.children, p.child, self.panel, p.start, p.rows,
                 self.blocks.values.numpy(), self._lu, branch, branches[-1], *functions)  # fmt: skip
         if failed < 0:
             raise MemoryError("no room for a front")
@@ -189,10 +205,10 @@ class Factor(Pattern):
     def _substituted(self, x, way):
         x = x.reshape(len(x), 3 * len(self.order))
         if len(x):
-            functions = blas.addresses("dtrsm", "dgemm", "dtrsv", "dgemv")
+            functions, p = blas.addresses("dtrsm", "dgemm", "dtrsv", "dgemv"), self.pattern
             with blas.undivided():
                 failed = _kernel("substitute")(
-                    self.first, self.reach, self.bound, self.panel, self.branch, self.branches, self.compact,
+                    p.first, p.reach, p.bound, self.panel, self.branch, self.branches, self.compact,
                     self.widest, self.inside, self._lu, x, len(x), way, *functions)  # fmt: skip
             if failed:
                 raise MemoryError("no room to solve")

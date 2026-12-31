@@ -194,10 +194,11 @@ class Lists:
 
 def _placed(kind, x, pairs, some):
     pairs = np.reshape(pairs, (-1, 4))
-    far, shares = device.zeros(len(pairs), f), device.zeros(len(pairs) * some, contact.Arms)
-    ways = device.zeros(len(pairs) * some, wp.int32)
-    given = device.given(pairs, wp.int32), device.given(x, Vector), far, shares, ways
-    device.run(contact.places, len(pairs), kind, *given)
+    with device.on("cpu"):
+        far, shares = device.zeros(len(pairs), f), device.zeros(len(pairs) * some, contact.Arms)
+        ways = device.zeros(len(pairs) * some, wp.int32)
+        given = device.given(pairs, wp.int32), device.given(x, Vector), far, shares, ways
+        device.run(contact.places, len(pairs), kind, *given)
     return far.numpy(), shares.numpy(), ways.numpy()
 
 

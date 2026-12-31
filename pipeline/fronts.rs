@@ -39,43 +39,39 @@ pub extern "C" fn beside(
     of.copy_within(0..count, 1);
     of[0] = 0;
     begin.fill(0);
-    for pass in 0..2 {
-        mark.fill(NONE);
-        for i in 0..count {
-            let mut add = |j: usize| {
-                if pass == 0 {
-                    begin[j + 1] += 1
-                } else {
-                    out[begin[j]] = i;
-                    begin[j] += 1;
-                }
-            };
-            mark[i] = i;
-            add(i);
-            for &s in &own[of[i]..of[i + 1]] {
-                for &m in &member[first[s]..first[s + 1]] {
-                    if m < 0 {
-                        continue;
-                    }
-                    let j = m as usize;
-                    if mark[j] == i {
-                        continue;
-                    }
+    let (mut found, mut ends) = (Vec::with_capacity(out.len()), vec![0; count]);
+    for i in 0..count {
+        mark[i] = i;
+        found.push(i);
+        for &s in &own[of[i]..of[i + 1]] {
+            for &m in member[first[s]..first[s + 1]].iter().filter(|&&m| m >= 0) {
+                let j = m as usize;
+                if mark[j] != i {
                     mark[j] = i;
                     if !low || i >= j {
-                        add(j)
+                        found.push(j)
                     }
                 }
             }
         }
-        if pass == 0 {
-            for i in 0..count {
-                begin[i + 1] += begin[i]
-            }
-            if begin[count] > out.len() {
-                return begin[count] as i64;
-            }
+        ends[i] = found.len()
+    }
+    if found.len() > out.len() {
+        return found.len() as i64;
+    }
+    for &j in &found {
+        begin[j + 1] += 1
+    }
+    for i in 0..count {
+        begin[i + 1] += begin[i]
+    }
+    let mut from = 0;
+    for (i, &end) in ends.iter().enumerate() {
+        for &j in &found[from..end] {
+            out[begin[j]] = i;
+            begin[j] += 1
         }
+        from = end
     }
     begin.copy_within(0..count, 1);
     begin[0] = 0;

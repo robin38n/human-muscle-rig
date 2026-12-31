@@ -7,6 +7,7 @@ from . import device
 from .contact import FACE, FORMS, Arms, four, leg, nearest
 from .elements import ENERGY, Matrix, Nine, Vector, f, part, positive, slot
 
+AT_REST = 1e-12
 COMES = 0.001
 Flat = wp.types.matrix((2, 2), f)
 
@@ -177,7 +178,7 @@ def pulls(
     off = d - least[t]
     if curve.shape[0] > 0:
         emptied(curve, t)
-    if off <= none:
+    if off <= f(AT_REST):
         return
     w, flat, trace, scale = leg(at, near.way, 2), Vector(), one, none
     if FORMS[near.way] == 1:

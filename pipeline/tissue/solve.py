@@ -497,7 +497,7 @@ def run(
             anatomy.release()
         works.append(work)
     del halves
-    workers = workers or parallel.jobs()
+    workers = workers or device.workers(parallel.jobs())
     given = {"PIPELINE_JOBS": str(threads), "OPENBLAS_NUM_THREADS": str(threads)}
     before, running = {k: os.environ.get(k) for k in given}, {}
     os.environ.update(given)

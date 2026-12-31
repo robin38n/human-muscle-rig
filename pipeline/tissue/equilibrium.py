@@ -7,7 +7,7 @@ import warp as wp
 
 from .. import graph, meshops, native
 from ..tree import Tree
-from . import blocks, cells, device, elements, expel, fronts, law, measure, sheet, touch, volumes
+from . import blocks, card, cells, device, elements, expel, fronts, law, measure, sheet, touch, volumes
 from .elements import COUNT, ENERGY, SQUARE, Matrix, Vector, f
 from .near import PAD, touching
 
@@ -446,15 +446,19 @@ class System(device.Sent):
 
     @functools.cached_property
     def unknowns(self):
-        return fronts.Unknowns(self.free, self.nodes, self.share)
+        bonds = self._bonded
+        held = bonds.pairs[bonds.firm > card.STIFF, 0] if bonds and device.here().is_cuda else ()
+        return fronts.Unknowns(self.free, self.nodes, self.share, held)
 
     def _pattern(self, P):
         close = self.on.lists.within(self.on.sent("P", P, Vector), touch.MARGIN)
-        given = self.unknowns, self.cells.corners, [close, *(one.pairs for one in self._layers)]
-        self.matrix = fronts.Factor(*given, self._order)
-        if self._order is not None and self.matrix.total > GROWN * self._least:
-            self.matrix, self._least = fronts.Factor(*given), np.inf
-        self._order, self._least = self.matrix.fronts, min(self._least, self.matrix.total)
+        factor = card.Factor if device.here().is_cuda else fronts.Factor
+        pairs, self.matrix = [close, *(one.pairs for one in self._layers)], None
+        given = self.unknowns, self.cells.corners, pairs, factor.TOGETHER
+        pattern = fronts.Pattern(*given, self._order)
+        if self._order is not None and pattern.total > GROWN * self._least:
+            pattern, self._least = fronts.Pattern(*given), np.inf
+        self.matrix, self._order, self._least = factor(pattern), pattern.fronts, min(self._least, pattern.total)
 
     def _factorized(self, state, P, shares=(1.0, 1.0)):
         K, families = self._bent(state, shares[0] < 1, shares[0] > 0, shares[1] > 0)
@@ -736,7 +740,7 @@ class System(device.Sent):
 
     def _cost(self):
         some, cube, operation = COST
-        return some + cube * len(self.cells.corners) + operation * (self.matrix.total if self.matrix else 0.0)
+        return some + cube * len(self.cells.corners) + operation * (self.matrix.pattern.total if self.matrix else 0.0)
 
     def _eased(self, x, P, state, asked, rate, level=0, room=FAR):
         if level == len(LEVELS) or room < LITTLE:
@@ -753,21 +757,22 @@ class System(device.Sent):
         part, nodes, points = self._part(on, x, P, state)
         y, Q = x[nodes], P[points]
         begin = Q.copy()
-        for _ in range(steps):
-            now = part.state(y, Q)
-            residual = part.residual(now)
-            part._stiffened(now, Q, residual <= NEAR)
-            own = part._solved(-now.gradient)
-            found, _ = part._stepped(y, Q, now, residual, own)
-            if found is None:
-                break
-            z, R, energy = part._corrected(*found[:3])
-            if (gone := float(np.abs(R - begin).max())) > room:
-                break
-            y, Q, its = z, R, (now.energy - energy) / part._cost()
-            y, Q = part._eased(y, Q, now, own, its, level + 1, room - gone)
-            if its < rate:
-                break
+        with device.fit_for(len(part.cells.corners)):
+            for _ in range(steps):
+                now = part.state(y, Q)
+                residual = part.residual(now)
+                part._stiffened(now, Q, residual <= NEAR)
+                own = part._solved(-now.gradient)
+                found, _ = part._stepped(y, Q, now, residual, own)
+                if found is None:
+                    break
+                z, R, energy = part._corrected(*found[:3])
+                if (gone := float(np.abs(R - begin).max())) > room:
+                    break
+                y, Q, its = z, R, (now.energy - energy) / part._cost()
+                y, Q = part._eased(y, Q, now, own, its, level + 1, room - gone)
+                if its < rate:
+                    break
         x, P = x.copy(), P.copy()
         x[nodes], P[points] = y, Q
         return x, P
@@ -1287,6 +1292,7 @@ class System(device.Sent):
 
     def begin(self, given=()):
         self.on.tied[:], self.given, self.matrix = self._tied, [], None
+        self.__dict__.pop("unknowns", None)
         self._order, self._least, self._blend = None, np.inf, len(BLENDS) - 1
         self.on.bare, self.on.inside = np.zeros(len(self.on.faces), bool), None
         self.out, self.through, self.by, self.tight, self.drawn = None, 0, (), (None, None), None
