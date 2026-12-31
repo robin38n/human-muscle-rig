@@ -620,6 +620,24 @@ def test_pieces_of_work_apart_in_one_process_each_record_what_they_would_in_a_pr
     assert trace.changed(second) == ["code pipeline/a.py LIMIT", "code pipeline/b.py at_import"]
 
 
+def test_the_compiler_is_asked_for_its_version_once_for_all_pieces_of_work_apart(repo):
+    script = """
+        import subprocess
+        from pipeline import trace
+        asked, run = [], subprocess.run
+        subprocess.run = lambda command, **given: asked.append(command) or run(command, **given)
+        for _ in range(3):
+            with trace.recording(apart=True) as used:
+                pass
+            assert used.record()["rust"]
+        print(len(asked))
+    """
+    done = subprocess.run(
+        [sys.executable, "-c", textwrap.dedent(script)], cwd=repo, capture_output=True, text=True, check=True
+    )
+    assert done.stdout == "1\n"
+
+
 def test_a_later_piece_of_work_is_not_recorded_on_code_that_changed_after_the_process_began(repo):
     work = """
         from pipeline import a
