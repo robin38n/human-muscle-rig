@@ -24,6 +24,7 @@ poses:
   knee bent 100: {shin: {flexion: 100}}
   toes bent up 60: {toes: {extension: 60}}
   foot down 45: {foot: {dorsiflexion: -45}}
+  foot down 60: {foot: {dorsiflexion: -60}}
   arms forward 90 and knees bent 60: {upper_arm: {flexion: 90}, forearm: {flexion: 30}, thigh: {flexion: 30}, shin: {flexion: 60}}
   arms forward 130 and fists: {upper_arm: {flexion: 130}, fingers_01: {flexion: 80}, fingers_02: {flexion: 90}, fingers_03: {flexion: 60}, thumb_02: {flexion: 40}, thumb_03: {flexion: 50}, foot: {dorsiflexion: 20}}
   arms overhead: {upper_arm: {flexion: 175}, toes: {extension: 40}}
@@ -524,6 +525,16 @@ places:
     of: [plantar_aponeurosis]
     measures:
       ragged: {limit: {male: 1.2, female: 1.2}, soft: 2}
+  leg-10:
+    where: tendon of the heel over the long flexors of the toes, foot pointed as far as it goes
+    pose: foot down 60
+    view: [180, 20]
+    at: {male: [-0.062, 0.039, 0.042], female: [-0.053, 0.036, 0.047]}
+    radius: 40
+    part: leg
+    of: [calcaneal_tendon]
+    measures:
+      over: {limit: {male: 0.1, female: 0.1}, of: [flexor_hallucis_longus, flexor_digitorum_longus], under: [calcaneal_tendon]}
 
 everywhere:
   poses: [rest, arms forward 90 and knees bent 60, arms forward 130 and fists, arms overhead, hang, arms out 45 and turned out, arms out 45 and turned in, arms out 90 and elbows bent, arms out 150, arm across the chest, arms back 50, arms far back, blades up, blades back and down, trunk forward, trunk back, trunk to the left, trunk to the right, turned to the left, turned to the right, hips and knees bent 90, squatting]

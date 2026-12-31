@@ -853,7 +853,7 @@ binding:
         rider: fibula_head
         stays: {bones: [femur], against: [biceps_femoris_long], until: [-0.02, 0.02]}
         muscles: [biceps_femoris_short]
-      - {joint: foot, span: [-0.09, 0.03], muscles: [soleus, calcaneal_tendon]}
+      - {joint: foot, span: [-0.08, 0.04], muscles: [soleus, calcaneal_tendon]}
       - {joint: toes, span: [-0.01, 0.02], muscles: [extensor_hallucis_longus]}
       - {joint: toes, span: [-0.018, 0.014], muscles: [extensor_digitorum_longus]}
     turned:
