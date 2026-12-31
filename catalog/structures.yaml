@@ -951,6 +951,8 @@ structures:
       la: Musculi abductor pollicis longus et extensores pollicis
       en: Long thumb muscles (abductor and extensors)
       de: Lange Daumenmuskeln (Abspreizer und Strecker)
+    hole_mm: 3.75
+    torn_mm: 2.5
     parts:
       - {element: FJ1484, name: right abductor pollicis longus}
       - {element: FJ1494, name: right extensor pollicis brevis}

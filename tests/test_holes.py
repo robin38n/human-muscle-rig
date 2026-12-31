@@ -70,6 +70,26 @@ def test_a_gap_that_is_wide_or_open_stays(gap):
     assert np.array_equal(holes.closed(solid, 8), solid)
 
 
+def test_parts_that_meet_on_the_diagonal_alone_are_joined_and_a_crumb_is_not():
+    corner = PLATE & ((X < 30) & (Y < 28) | (X >= 30) & (Y >= 28))
+    crumb = (X == 58) & (Y == 50) & (Z == 13)
+    whole = holes.joined(corner | crumb)
+    assert [_of_cells(solid)[0] for solid in (corner | crumb, whole)] == [3, 2]
+    assert 0 < (whole & ~corner & ~crumb).sum() < 30 and (whole >= corner).all()
+    apart = PLATE & (np.abs(X - 30) > 1)
+    assert np.array_equal(holes.joined(apart), apart)
+
+
+def test_a_torn_strand_is_sewn_and_folds_close_together_stay_apart():
+    rim = (np.abs(ROUND - 18) < 3) & (np.abs(Z - 13) <= 1)
+    torn = rim & ~((np.abs(X - 30) < 1) & (Y > 28))
+    sewn = holes.sewn(torn, 2)
+    assert _of_cells(torn) == (1, 0) and _of_cells(sewn) == (1, 1)
+    assert (sewn >= torn).all() and (np.abs(X - 30)[sewn & ~torn] < 4).all()
+    folded = PLATE & ~((np.abs(X - 30) < 1) & (Y > 44))
+    assert np.array_equal(holes.sewn(folded, 2), folded)
+
+
 def test_a_dent_that_smoothing_wears_through_is_closed_again():
     field = _field(PLATE & ~((ROUND < 5) & (Z != 13)), smooth=1.2)
     assert _holes(field) == 1

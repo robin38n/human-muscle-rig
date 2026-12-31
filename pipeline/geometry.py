@@ -307,11 +307,11 @@ def _field(body, s, box):
 
 
 def _dense(field, grid, level):
-    return meshops.drop_debris(*voxel.mesh(field, grid, level=level), min_area_fraction=0.02)
+    return meshops.drop_debris(*voxel.mesh(field, grid, level=level), min_area_fraction=0.03)
 
 
 def _surface(s, field, grid, level):
-    field = holes.mended(field, level, grid.h, s.hole_mm / 1000 or HOLE)
+    field = holes.mended(field, level, grid.h, s.hole_mm / 1000 or HOLE, s.torn_mm / 1000)
     dense = _dense(field, grid, level)
     V, F = _even_surface(s, field, grid, level, dense)
     if holes.through(V, F) > holes.through(*dense):
