@@ -10,7 +10,8 @@ CLOSE = 0.0002
 BRIDGE, ARCH = 4, 8
 HIDDEN = 2
 ROOM, REST = 0.03, 0.018
-BROAD, ALONG, ASIDE = 0.02, 0.032, 0.04
+BROAD, ALONG, ASIDE, MIDDLE = 0.02, 0.032, 0.04, 0.05
+SHOWN, BENEATH, UNDER, OVER = 0.003, 0.02, 0.008, 0.020
 
 
 def extent(body, *ids):
@@ -75,20 +76,28 @@ def tucked(V, over, by):
 def standing_out(meshes, s):
     ((_, V, F),) = meshes[s.id]
     N, area = meshops.vertex_normals(V, F), np.bincount(F.ravel(), np.repeat(meshops.face_areas(V, F), 3), len(V))
-    outer = np.einsum("ij,ij->i", N, V * [1, 0, 1]) > 0
+    outer = np.einsum("ij,ij->i", N, (V - [0, 0, MIDDLE]) * [1, 0, 1]) > 0
     rim = tree.Tree(V[F[outer[F].any(axis=1) & ~outer[F].all(axis=1)]].mean(axis=1))
+    cover = tree.Surface(*meshops.merge([part[1:] for sid in s.stands_out["with"] for part in meshes[sid]]))
+    outside = F[outer[F].all(axis=1)]
+    shown, face = meshops.surface_points(V, outside, SHOWN)
+    way = tree.Surface(V, outside).normals(face)
+    way /= np.linalg.norm(way, axis=1)[:, None]
+    bare = tree.Tree(shown[~np.isfinite(cover.struck(shown, way, BENEATH))])
     front, N, area = V[outer], N[outer], area[outer]
     around = tree.Tree(front)
 
-    def moved(points, reach):
+    def moved(points, along):
         away, near = around.query(points, k=64)
         way = np.einsum("nk,nkj->nj", np.exp(-((away / BROAD) ** 2) / 2) * area[near], N[near])
-        inwards = rim.query(front[near[:, 0]])[0] / s.stands_out["fades"]
-        beside = np.abs(front[near[:, 0], 0]) / ASIDE
-        much = _eased(1000 * inwards) * _eased(beside) * _eased((reach - away[:, 0]) / BROAD)
-        return points + (s.stands_out["mm"] / 1000 * much / np.linalg.norm(way, axis=1))[:, None] * way
+        at = front[near[:, 0]]
+        free = _eased(1000 * rim.query(at)[0] / s.stands_out["fades"]) * _eased(np.abs(at[:, 0]) / ASIDE)
+        hidden = _eased(bare.query(at)[0] / (OVER if along else UNDER))
+        much = s.stands_out["mm"] * free * (1 - hidden)
+        much = much * _eased((ALONG - away[:, 0]) / BROAD) if along else much - s.stands_out["beneath"] * hidden
+        return points + (much / 1000 / np.linalg.norm(way, axis=1))[:, None] * way
 
-    goes = {s.id: np.inf} | dict.fromkeys(s.stands_out["with"], ALONG)
+    goes = {s.id: False} | dict.fromkeys(s.stands_out["with"], True)
     return {
         sid: [(key, moved(V, goes[sid]) if sid in goes else V, F) for key, V, F in parts]
         for sid, parts in meshes.items()

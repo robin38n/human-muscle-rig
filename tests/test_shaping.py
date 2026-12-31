@@ -109,12 +109,27 @@ def test_a_notch_in_the_middle_is_bridged_and_the_rest_stays():
     assert np.array_equal(whole[:26], occ[:26]) and np.array_equal(whole[34:], occ[34:])
 
 
-def test_a_muscle_stands_out_but_for_its_rim_and_the_middle_and_takes_along_what_lies_close_to_it():
-    s = catalog.Structure(**MUSCLE, stands_out={"mm": 3, "fades": 25, "with": ["cover"]})
+STANDS_OUT = {"mm": 3, "fades": 25, "beneath": 1.5, "with": ["cover"]}
+
+
+def test_a_muscle_stands_out_but_for_its_rim_and_the_middle_and_takes_along_the_edge_of_what_hides_it():
+    s = catalog.Structure(**MUSCLE, stands_out=STANDS_OUT)
     (V, F), (C, G) = plate((-0.1, -0.05, 0.3), (0.1, 0.05, 0.306)), plate((0.045, -0.02, 0.308), (0.07, 0.02, 0.35))
     out = shaping.standing_out({"m": [("m", V, F)], "cover": [("cover", C, G)], "other": [("other", C, G)]}, s)
     went, along = (np.linalg.norm(out[sid][0][1] - was, axis=1) for sid, was in (("m", V), ("cover", C)))
-    (x, y), full = np.abs(V[:, :2]).T, lambda way: np.allclose(way, 0.003, atol=1e-4)
-    assert full(went[(x > 0.041) & (x < 0.07) & (y < 0.022)]) and full(along[C[:, 2] < 0.31])
-    assert went[(x > 0.099) | (y > 0.049) | (x < 0.004)].max() < 3e-4 and along[C[:, 2] > 0.34].max() == 0
+    (x, _, _), y = V.T, np.abs(V[:, 1])
+    assert np.allclose(went[(x < -0.041) & (x > -0.07) & (y < 0.022)], 0.003, atol=1e-4)
+    assert along[(C[:, 2] < 0.31) & (C[:, 0] < 0.046)].min() > 0.0025 and along[C[:, 2] > 0.34].max() == 0
+    assert went[(np.abs(x) > 0.099) | (y > 0.049) | (np.abs(x) < 0.004)].max() < 3e-4
     assert out["other"][0][1] is C
+
+
+def test_a_muscle_goes_inwards_only_where_another_hides_it_and_takes_nothing_inwards():
+    s = catalog.Structure(**MUSCLE, stands_out=STANDS_OUT)
+    (V, F), (C, G) = plate((-0.1, -0.05, 0.002), (0.1, 0.05, 0.008)), plate((0.045, -0.05, -0.006), (0.1, 0.05, -0.001))
+    out = shaping.standing_out({"m": [("m", V, F)], "cover": [("cover", C, G)]}, s)
+    inwards, along = (out[sid][0][1][:, 2] - was[:, 2] for sid, was in (("m", V), ("cover", C)))
+    x, within = V[:, 0], np.abs(V[:, 1]) < 0.022
+    assert np.allclose(inwards[(x < -0.041) & (x > -0.07) & within], -0.003, atol=1e-4)
+    assert np.allclose(inwards[(x > 0.056) & (x < 0.08) & within], 0.0015, atol=1e-4)
+    assert max(inwards[x < 0.041].max(), along.max()) < 1e-6

@@ -831,6 +831,19 @@ def test_no_rib_shows_through_latissimus(built, spec):
     assert body.Lying(built)(pose.matrices(built.skeleton, spec)[None])[0][2][0] <= body.HOLE_LIMIT
 
 
+@pytest.mark.parametrize(
+    "spec",
+    [
+        {"scapula": {"elevation": -7, "protraction": -8}, "upper_arm": {"flexion": -71, "rotation": -25}},
+        {"spine": {"flexion": [5, 6, 7, 7, 7]}, "scapula": {"elevation": -8, "protraction": -8},
+         "upper_arm": {"horizontal": -3, "flexion": -86, "abduction": 9, "rotation": -20}},
+    ],
+    ids=["arms far back", "arms far back, trunk rounded"],
+)  # fmt: skip
+def test_nothing_shows_through_trapezius(built, spec):
+    assert body.Lying(built)(pose.matrices(built.skeleton, spec)[None])[0][2][0] <= body.HOLE_LIMIT
+
+
 def test_what_shows_apart_of_a_covered_part_counts_as_flecks():
     under, over, peg = (
         box((-0.05, -0.05, 0.004), (0.05, 0.05, 0.006)),
