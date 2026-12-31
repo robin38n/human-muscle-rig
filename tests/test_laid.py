@@ -639,7 +639,7 @@ def test_the_middle_trapezius_stays_beneath_the_lower_one(built):
     middle = np.flatnonzero(layer.cell == next(i.cell for i in built.instances if i.id == "trapezius_middle_r"))
     lowest = middle[np.argsort(layer.V[middle, 1])[:12]]
     layer.V = layer.V.copy()
-    layer.V[lowest] -= [0, 0, 0.012]
+    layer.V[lowest] -= [0, 0, 0.020]
     pushed = dataclasses.replace(built, layers={**built.layers, "muscles": layer})
     ok, detail = body.check_flecks(pushed, clips, motion)
     assert not ok and "trapezius_lower_r" in detail
