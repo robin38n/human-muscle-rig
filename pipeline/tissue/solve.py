@@ -159,11 +159,25 @@ def carried(place, own):
     return dataclasses.replace(place, x=x, r=r, frame=now)
 
 
-def _key(stamp, own, place, source):
+def _inputs(own, place, source):
     way, told = own.way(source.id, source.r, place), ()
     if place[1] not in ("reference", "passive"):
         told = region.FULL, own.active
-    return kept.key(stamp, source.key, place, [way(q) for q in (0.0, 0.5, 1.0)], *told)
+    return place, [way(q) for q in (0.0, 0.5, 1.0)], *told
+
+
+def _way_key(source, inputs):
+    return kept.key(source.id, kept.key("", "", *inputs))
+
+
+def _key(stamp, own, place, source):
+    inputs = _inputs(own, place, source)
+    starts = getattr(own, "start_keys", None)
+    if starts and place[1] == "reference" and not source.given:
+        seed = starts.get(_way_key(source, inputs))
+        if seed:
+            stamp = kept.key(stamp, seed)
+    return kept.key(stamp, source.key, *inputs)
 
 
 def _result_key(key, given):
@@ -171,7 +185,7 @@ def _result_key(key, given):
 
 
 def _route(own, place, source):
-    return kept.key(source.id, _key("", own, place, dataclasses.replace(source, key="")))
+    return _way_key(source, _inputs(own, place, source))
 
 
 def save_starts(name, folder=None):
@@ -341,7 +355,7 @@ class _Work:
         self.own = build(name, halves=halves, log=log, side=side)
         if warm:
             self.starts = _starts(self.own, self.folder / "starts.npz")
-            self.own.start_key = kept.key(self.starts)
+            self.own.start_keys = {way: kept.key(x, r) for way, (x, r) in self.starts.items()}
             log(f"  {name}: {len(self.starts)} earlier positions available as starting points")
         self.stamp, self.path = _stamp(self.own), self.folder / "region.pkl"
         self.own.system.matrix = self.own.system._order = None
@@ -461,7 +475,10 @@ def run(
             halves = rest.load(log=log)
         work = _Work(name, sets, load, side, folder, log, warm, halves)
         if not keep_regions and all(place[1] != "passive" for place in work.wanted):
-            work.own = work.own.motion
+            motion = work.own.motion
+            if work.starts:
+                motion.start_keys = work.own.start_keys
+            work.own = motion
             anatomy.release()
         works.append(work)
     del halves

@@ -215,6 +215,17 @@ def test_earlier_nodes_are_starting_points_only_for_the_same_route_and_layout(el
             assert not judge.passes(judge.judge(other, place))
     with np.load(path) as old:
         arrays = dict(old)
+    route = solve._route(other, second, warm[first])
+    arrays["x" + route][0, 0] += 1e-8
+    np.savez(path, **arrays)
+    log = []
+    solve.run(["elbow"], **(kwargs | {"log": log.append}), warm=True)
+    again, partly = solve.kept_places("elbow", tmp_path)
+    assert any("reference_20: kept" in line for line in log)
+    assert not any("reference_30: kept" in line for line in log)
+    assert partly[first].key == warm[first].key
+    assert partly[second].key != warm[second].key
+    assert not judge.passes(judge.judge(again, partly[second]))
     way = solve._route(other, first, rest)
     arrays["x" + way][0, 0] = np.nan
     np.savez(path, **arrays)
@@ -223,6 +234,7 @@ def test_earlier_nodes_are_starting_points_only_for_the_same_route_and_layout(el
     arrays["x" + way].fill(0.0)
     np.savez(path, **arrays)
     _, fallback = solve.run(["elbow"], **kwargs, warm=True)["elbow"]
+    assert fallback[second].key != partly[second].key
     assert not fallback[first].warm and fallback[first].stands
     assert np.array_equal(fallback[first].x, cold[first].x)
 
