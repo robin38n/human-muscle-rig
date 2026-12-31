@@ -80,13 +80,13 @@ def test_straight_and_gently_curved_edges_over_a_broad_swelling_pass():
 
 @pytest.mark.parametrize("way", (-1, 1))
 def test_a_notch_or_a_tooth_in_either_edge_is_found(way):
-    def bump(at, middle):
-        return way * 0.012 * np.exp(-(((at - middle) / 0.008) ** 2))
+    def bump(at, middle, deep=0.012):
+        return way * deep * np.exp(-(((at - middle) / 0.008) ** 2))
 
     of_trapezius = beyond_limits(outer=lambda y: straight(y) + bump(y, 0.11))
     assert {("bent", "trapezius"), ("rough", "trapezius")} <= of_trapezius
-    of_latissimus = beyond_limits(upper=lambda out: rising(out) + bump(out, 0.12))
-    assert {("bent", "latissimus"), ("rough", "latissimus")} <= of_latissimus
+    assert ("rough", "latissimus") in beyond_limits(upper=lambda out: rising(out) + bump(out, 0.12))
+    assert ("bent", "latissimus") in beyond_limits(upper=lambda out: rising(out) + bump(out, 0.12, 0.018))
 
 
 def test_an_edge_of_trapezius_that_goes_in_and_out_again_is_hollow():

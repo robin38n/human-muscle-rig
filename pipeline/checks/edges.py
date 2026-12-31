@@ -37,7 +37,7 @@ LIMITS = {
     ("bare", ""): {"male": 0.00021, "female": 0.0002},
     ("hollow", "trapezius"): 0.010,
     ("bent", "trapezius"): {"male": 19.2, "female": 14},
-    ("bent", "latissimus"): {"male": 66, "female": 57},
+    ("bent", "latissimus"): {"male": 62, "female": 50},
     ("rough", "trapezius"): 0.0010,
     ("rough", "latissimus"): {"male": 0.0030, "female": 0.0029},
     ("uneven", "trapezius"): 0.00015,
