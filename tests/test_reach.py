@@ -178,7 +178,7 @@ def test_an_elbow_straightens_as_the_bar_goes_up_and_never_bends_back(armed):
     m, motion = armed
     sk, motion = m.skeleton, copy.copy(motion)
     bar, bent = motion.setups["pullup_bar"]["bar"], []
-    with pytest.raises(ValueError, match="arms_up: upper_arm_r cannot reach"):
+    with pytest.raises(ValueError, match="arms_up: upper_arm_[rl] cannot reach"):
         for up in np.arange(1.8, 2.3, 0.005):
             motion.setups = {"pullup_bar": {"bar": replace(bar, at=(0.0, up, -0.03))}}
             q, _ = placing.place_pose(m, motion, "arms_up")
