@@ -359,7 +359,7 @@ class Asked:
             "stay": 0.6 * rng.random(len(V)), "pull": laid.TOGETHER,
             "beside": (own, V[own, None] + rng.normal(scale=0.002, size=(len(own), poses, 3)), np.full(len(own), 1e-3)),
             "rises": (np.tile(own, 2), np.repeat([1, 0], len(own)), low, 300 * rng.random(2 * len(own))),
-            "flat": (3.0, 0.02), "covered": rng.random(len(V)), "deep": (0.001, 5.0),
+            "flat": (3.0, 0.02), "covered": rng.random(len(V)),
         }  # fmt: skip
 
     def found(self, start=None):
@@ -371,7 +371,8 @@ class Asked:
 
     def cost(self, w):
         sheet, how, x = self.sheet, self.how, self.at(w)
-        (sink, lift, against), (thinner, thicker), (deep, deeper) = how["contact"], how["volume"], how["deep"]
+        (sink, lift, against), (thinner, thicker) = how["contact"], how["volume"]
+        deep, deeper = how.get("deep", (1, 0))
         sunk = lambda under: np.maximum(under, 0) ** 2 + deeper * np.maximum(under - deep, 0) ** 2  # noqa: E731
         i, j = sheet.pairs.T
         change = np.linalg.norm(x[i] - x[j], axis=2) - sheet.length[:, None]
@@ -444,6 +445,20 @@ def test_what_the_search_finds_hangs_neither_on_the_start_nor_on_the_last_bits(a
         asked.cost(asked.found(start)) for start in (asked.W, np.eye(len(asked.joints))[asked.W.argmax(axis=1)])
     )
     assert np.isclose(begun, other, rtol=0.1)
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_what_lies_deep_is_pushed_out_harder(seed):
+    plain, asked = Asked(seed=seed), Asked(seed=seed)
+    asked.how["deep"] = 0.001, 5.0
+    before, w = plain.found(), asked.found()
+    assert np.array_equal(w, asked.found())
+    assert asked.cost(w) < asked.cost(before)
+    deep_inside, deep_before = (asked.cost(each) - plain.cost(each) for each in (w, before))
+    assert 0 < deep_inside < 0.9 * deep_before
+    shaken = asked.W * (1 + 1e-9 * np.random.default_rng(seed).standard_normal(asked.W.shape))
+    for start, within in ((shaken, 1e-4), (before, 1e-2)):
+        assert np.isclose(asked.cost(asked.found(start)), asked.cost(w), rtol=within)
 
 
 def test_a_point_with_room_for_another_joint_takes_the_one_around_it_that_helps(asked, monkeypatch):
