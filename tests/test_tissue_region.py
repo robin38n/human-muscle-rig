@@ -240,7 +240,7 @@ def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and
     level = points[on.faces][:, :, 2].mean(1)
     facing = flat & ((np.abs(level - 0.02) < 1e-9) | (np.abs(level - 0.021) < 1e-9))
     assert np.array_equal(on.bare, facing)
-    gone, edges, _ = on.covered()
+    (gone, edges, _), _ = on.covered()
     inner = ((points[:, :2] > 0.001) & (points[:, :2] < 0.039)).all(1)
     between = (points[:, 2] > 0.019) & (points[:, 2] < 0.022)
     assert np.array_equal(gone, inner & between)
@@ -254,7 +254,7 @@ def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and
     assert level.min() > 0.0149 and level.max() < 0.0201 and np.ptp(points[middle][:, :, 2], axis=1).any()
     T[1, 2, 3] = 0.003
     on.bare = own.shut(T)
-    assert on.covered() is None
+    assert on.covered()[0] is None
     T[1, 2, 3] = 0.002
     assert not own.shut(T).any()
     narrow = own._looked[1]
@@ -439,9 +439,9 @@ def test_reinforcing_a_joint_keeps_the_rim_and_its_material():
     s._hold()
     before, pins, local = s.firmness[2], s.firm.copy(), s.straying.copy()
     material = s.cells.bulk.copy()
-    assert s.membrane is None and s.cells.padding is None
+    assert s.membrane is None and not s.cells.padding.any()
     region._reinforce(s, s.on.faces[: s.first_face[1]], volume=3.0, local=2.0, pins=2.0)
-    assert s.membrane is not None and s.cells.padding is not None
+    assert s.membrane is not None and s.cells.padding.shape == s.cells.volume.shape
     assert s.firmness[2] == 3.0 * before
     assert np.array_equal(s.firm[s.core], 2.0 * pins[s.core])
     assert np.array_equal(s.firm[~s.core], pins[~s.core])

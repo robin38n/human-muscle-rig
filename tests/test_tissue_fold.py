@@ -3,6 +3,7 @@ import numpy as np
 from pipeline import meshops
 from pipeline.tissue import equilibrium, expel, touch
 
+from .evaluated import layer, spread
 from .test_tissue_equilibrium import MU, box
 
 
@@ -51,23 +52,22 @@ def test_a_fold_and_its_edge_contact_use_the_same_potential():
     regular = expel.places(on, P, late, closed, MU)
     out = expel.places(on, P, late, closed, MU, found=found)
     assert len(out.pairs) > len(regular.pairs)
-    E, g, H = out.pressed(P)
-    assert E > 0 and np.allclose(g.sum(1), 0)
+    E, g, H = layer(out, P)
+    assert E > 0 and np.allclose(g.sum(0), 0)
     assert np.allclose(H, np.swapaxes(H, 1, 2))
     assert np.allclose(out.shares[:, :3].sum(1), 1)
     d = np.random.default_rng(42).normal(size=P.shape)
     d[on.rigid > 0] = 0
     e = 1e-8
-    forward = out.pressed(P + e * d, False)
-    backward = out.pressed(P - e * d, False)
+    forward = layer(out, P + e * d, False)
+    backward = layer(out, P - e * d, False)
     slope = (forward[0] - backward[0]) / (2 * e)
-    direction = d[out.pairs]
-    assert np.isclose(slope, np.einsum("nki,nki->", g, direction), rtol=1e-6)
+    assert np.isclose(slope, (g * d).sum(), rtol=1e-6)
     bend = (forward[1] - backward[1]) / (2 * e)
-    assert np.allclose(bend.reshape(-1, 12), np.einsum("nij,nj->ni", H, direction.reshape(-1, 12)), atol=1e-6)
+    assert np.allclose(bend, spread(out.pairs, H, d), atol=1e-6)
     away = P.copy()
     away[on.rigid == 0, 2] += expel.STEP
-    assert not out.pressed(away)[1].any()
+    assert not layer(out, away)[1].any()
 
 
 def test_a_nearly_parallel_bone_edge_uses_the_contact_mollifier():

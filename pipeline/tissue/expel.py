@@ -1,9 +1,13 @@
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import numpy as np
+import warp as wp
 
 from .. import graph, meshops, native, tree
-from . import areolar, measure, touch
+from . import areolar, device, layers, measure, touch
+from .contact import Arms
+from .elements import Vector, f
+from .near import touching
 
 SIDE, COARSE = 8, 3
 CLEAR = 0.0003
@@ -12,33 +16,21 @@ ROOM = 0.004
 THROUGH = 0.008
 ASIDE = 0.01
 STAYS = 0.001
-CELL = 0.006
 RIM = 0.003
 
 
 @dataclass
-class Out:
+class Out(layers.Layer):
     pairs: np.ndarray
     shares: np.ndarray
     ways: np.ndarray
     levels: np.ndarray
     firm: np.ndarray
+    kernel, kinds = layers.opens, {"shares": Arms, "ways": Vector, "levels": f, "firm": f}
 
-    def pressed(self, P, stiffness=True):
-        at = np.einsum("nk,nki->ni", self.shares[:, :3], P[self.pairs[:, :3]])
-        short = np.maximum(self.levels - np.einsum("ni,ni->n", at, self.ways), 0.0)
-        pull = self.shares[:, :, None] * self.ways[:, None]
-        g = -(self.firm * short)[:, None, None] * pull
-        if not stiffness:
-            return 0.5 * float((self.firm * short**2).sum()), g, None
-        flat = pull.reshape(-1, 12)
-        H = (self.firm * (short > 0))[:, None, None] * flat[:, :, None] * flat[:, None]
-        return 0.5 * float((self.firm * short**2).sum()), g, H
 
-    def part(self, goes, number):
-        own = goes[self.pairs].any(1)
-        its = {k: getattr(self, k)[own] for k in ("shares", "ways", "levels", "firm")}
-        return replace(self, pairs=np.ascontiguousarray(number[self.pairs[own]]), **its) if own.any() else None
+def _beside(P, faces, low, high):
+    return touching(device.given(P, Vector), device.given(faces, wp.int32), low - ROOM, high + ROOM)
 
 
 class Creases:
@@ -96,8 +88,7 @@ class Pressure:
     def __init__(self, on, P, late, area, stress):
         self.F, self.area, self.stress = on.faces, area, stress
         self.soft = np.flatnonzero(on.rigid[self.F[:, 0]] == 0)
-        low, high, _ = touch._boxes(P, P, self.F[late])
-        self.low, self.high = low - ROOM, high + ROOM
+        self.low, self.high = P[self.F[late]].min(1), P[self.F[late]].max(1)
         self.targets = []
         body = on.body[self.F[:, 0]]
         ties = on.tied[self.F[self.soft]]
@@ -115,11 +106,10 @@ class Pressure:
         self.creases = Creases(P, self.F, np.flatnonzero(np.isin(body, bodies)))
 
     def at(self, P):
-        low, high, _ = touch._boxes(P, P, self.F[self.soft])
-        near = touch.around(self.low, self.high, low, high, CELL)
-        out = []
+        near = np.flatnonzero(_beside(P, self.F[self.soft], self.low, self.high))
+        low, high, out = P[self.F[self.soft[near]]].min(1), P[self.F[self.soft[near]]].max(1), []
         for free, gates, wall, a, b, volume in self.targets:
-            own = self.soft[near & free & (high > a).all(1) & (low < b).all(1)]
+            own = self.soft[near[free[near] & (high > a).all(1) & (low < b).all(1)]]
             if len(own) and (part := self._part(P, own, gates, wall, volume)) is not None:
                 out.append(part)
         return Out(*(np.ascontiguousarray(np.concatenate(q)) for q in zip(*out))) if out else None
@@ -160,9 +150,7 @@ def places(on, P, late, closed, stress, by=(), found=None):
         return None
     soft, body, asked = on.rigid[on.faces[:, 0]] == 0, on.body[on.faces[:, 0]], []
     if opened:
-        lowest, highest, _ = touch._boxes(P, P, on.faces)
-        some = touch.around(lowest[late] - ROOM, highest[late] + ROOM, lowest, highest, CELL)
-        near = some & soft
+        near = _beside(P, on.faces, P[on.faces[late]].min(1), P[on.faces[late]].max(1)) & soft
         ties = on.tied[on.faces[near]]
         for b in np.unique(body[late]):
             own = near.copy()
@@ -222,15 +210,15 @@ def _edge_contacts(on, P, out, found, closed, stress, sampled):
         bones, count = np.unique(left[opposite], return_counts=True)
         if not len(bones):
             continue
-        shared = on.covered()
-        gone = on.gone[3].get(m, shared) if on.inside else shared
+        shared, inside = on.covered()
+        gone = inside.get(m, shared)
         if gone is None:
             continue
         bones = bones[(count == 2) & gone[1][bones]]
         if not len(bones):
             continue
         pairs = np.concatenate([np.tile(edge, (len(bones), 1)), on.edges[bones]], axis=1)
-        w = touch.foot(touch.EDGE, P[pairs])
+        w = touch.nearest(touch.EDGE, P, pairs)[1]
         delta = np.einsum("ni,nij->nj", w, P[pairs])
         Q = w[:, :2] @ P[edge]
         d = np.linalg.norm(delta, axis=1)
@@ -321,14 +309,14 @@ def _grazed(on, P, found, own, bone):
             shares.append(np.where(corners == u, 1 - half, np.where(corners == v, half, 0.0)))
     points = np.unique(on.faces[bone])
     hard = np.isin(ours[:, 0], points)
-    for f in np.unique(found[hard & own[found[:, 1]], 1]):
-        some = hard & (found[:, 1] == f)
+    for face in np.unique(found[hard & own[found[:, 1]], 1]):
+        some = hard & (found[:, 1] == face)
         if some.sum() > 1:
             way, (p, q) = _crossed(P, ours[some], theirs[some])[0][:, None], np.moveaxis(P[ours[some]], 1, 0)
             middle = (p + way * (q - p)).mean(0)
-            faces.append(f)
+            faces.append(face)
             shares.append(
-                np.linalg.lstsq(np.vstack([P[on.faces[f]].T, np.ones(3)]), np.append(middle, 1.0), rcond=None)[0]
+                np.linalg.lstsq(np.vstack([P[on.faces[face]].T, np.ones(3)]), np.append(middle, 1.0), rcond=None)[0]
             )
     return np.array(faces, int), np.array(shares).reshape(-1, 3)
 

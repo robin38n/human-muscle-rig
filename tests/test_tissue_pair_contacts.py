@@ -3,6 +3,7 @@ import numpy as np
 from pipeline import meshops
 from pipeline.tissue import equilibrium, measure, touch
 
+from .evaluated import step
 from .test_tissue_equilibrium import box
 
 
@@ -28,7 +29,7 @@ def test_a_face_is_left_out_of_contact_with_just_the_body_around_it():
         return measure.between(on, measure.crossings(on, X))
 
     def near():
-        faces, edges, *_ = touch.about(on, X, 10.0)
+        faces, edges, *_ = touch.near(on, X, 10.0)
         return [set(tuple(x) for x in np.sort(on.body[p[:, [0, 2]]], axis=1)) for p in (faces, edges)]
 
     assert crossed() == {(0, 2): 2, (1, 2): 2}
@@ -53,9 +54,9 @@ def test_the_other_body_is_stopped_before_it_enters_the_bone():
     D = np.zeros_like(X)
     s.cover(np.zeros(3, bool), {0: np.array([False, False, True])})
     D[:3, 2] = -2
-    assert touch.safe_step(s.on, X, D) == 1
+    assert step(s.on, X, D) == 1
     D[3:6, 2] = -2
-    assert 0 < touch.safe_step(s.on, X, D) < 1
+    assert 0 < step(s.on, X, D) < 1
 
 
 def test_a_bone_inside_one_body_still_holds_back_another():
@@ -75,18 +76,17 @@ def test_a_bone_inside_one_body_still_holds_back_another():
     assert not len(measure.crossings(on, P))
     D = np.zeros_like(P)
     D[body == 1, 2] = -0.1
-    assert 0 < touch.safe_step(on, P, D) < 1
+    assert 0 < step(on, P, D) < 1
     s.cover(on.all_bare())
-    assert touch.safe_step(on, P, D) == 1
+    assert step(on, P, D) == 1
 
 
-def test_pair_filter_uses_surface_numbers_even_when_only_some_points_take_part():
-    _, s = _three()
-    used = np.array([[1], [4], [8]])
-    pairs = np.array([[2, 1], [1, 2], [2, 0], [0, 2]])
-    bone = np.array([False, False, True])
-    for body, kept in ((0, [0, 1]), (1, [2, 3])):
-        s.cover(np.zeros(3, bool), {body: bone})
-        assert np.array_equal(s.on.retained(pairs, 0, 2, used), pairs[kept])
-    s.cover(np.zeros(3, bool), {0: bone, 1: bone})
-    assert s.on.retained(pairs, 0, 2, used).shape == (0, 2)
+def test_what_is_uncovered_presses_even_if_crossings_were_sought_in_between():
+    V, F = meshops.merge([box([0, 0, 0], [1, 1, 1], (2, 2, 2)), box([0, 0, 1.05], [1, 1, 2], (2, 2, 2))])
+    body = np.repeat([0, 1], len(V) // 2)
+    on = touch.Surfaces.of(V, F, body, body == 1, np.full((len(V), 1), -1), np.full(len(V), 0.1))
+    on.bare = body[F[:, 0]] == 1
+    assert not len(on.lists.pressing(V)[0])
+    on.bare = np.zeros(len(F), bool)
+    assert not len(measure.crossings(on, V))
+    assert len(on.lists.pressing(V)[0]) > 5

@@ -78,20 +78,12 @@ def sources(name, home=HERE):
     return {own.name: text} | {file: found for part in parts for file, found in part.items()}
 
 
-@trace.once
-def _features():
-    result = subprocess.run([rust.RUSTC, "--print", "cfg", "-Ctarget-cpu=native"], capture_output=True, text=True)
-    return set(re.findall(r'^target_feature="(\w+)"$', result.stdout, re.M)) if not result.returncode else set()
-
-
 def _options(name):
     if name == "fronts":
         from . import blas
 
         if (held := blas.provider()) and held.wide:
             return (*COMPILE, "--cfg=wide_blas")
-    if name == "elastic" and "-Ctarget-cpu=x86-64-v3" in COMPILE and "avx512f" in _features():
-        return (*COMPILE, "-Ctarget-feature=+avx512f")
     return COMPILE
 
 

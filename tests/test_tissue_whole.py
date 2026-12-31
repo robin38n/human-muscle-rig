@@ -86,7 +86,7 @@ def test_regions_reuse_the_rest_geometry_but_each_has_its_own_system(elbow, half
     assert len(seen) == 1
     assert left.system is not right.system
     assert solve._stamp(left) == solve._stamp(right)
-    left.system.X[0, 0] += 1e-8
+    left.system.X = left.system.X + 1e-8
     assert not np.array_equal(left.system.X, right.system.X)
 
 
@@ -202,7 +202,7 @@ def test_earlier_nodes_are_starting_points_only_for_the_same_route_and_layout(el
     rest = places[places[first].source]
     assert solve._route(own, second, rest) not in starts
     assert solve._route(own, second, places[first]) in starts
-    own.system.X[0, 0] += 1e-8
+    own.system.X = own.system.X + 1e-8
     with pytest.raises(ValueError, match="different rest geometry"):
         solve._starts(own, path)
     solve.run(["elbow"], **kwargs, keep_regions=False, warm=True)
@@ -236,7 +236,7 @@ def test_earlier_nodes_are_starting_points_only_for_the_same_route_and_layout(el
     _, fallback = solve.run(["elbow"], **kwargs, warm=True)["elbow"]
     assert fallback[second].key != partly[second].key
     assert not fallback[first].warm and fallback[first].stands
-    assert np.array_equal(fallback[first].x, cold[first].x)
+    np.testing.assert_allclose(fallback[first].x, cold[first].x, rtol=0, atol=1e-8)
 
 
 def test_a_released_joint_only_supplies_a_start_when_the_whole_pose_stands_again(elbow, tmp_path, monkeypatch):

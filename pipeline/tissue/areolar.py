@@ -4,30 +4,20 @@ import numpy as np
 
 from .. import meshops, native
 from ..tree import Tree
-from . import touch
+from . import layers, touch
+from .elements import Vector, f
+from .layers import COMES as COMES
 
 PULL = 255.0
 NEAR = 0.0025
-COMES = 0.001
 FAR = 0.012
 ASIDE = 0.3, 0.6
 RING, STRIDES = 28, 4
 
 
-def _pulls():
-    return native.compiled("gaps", "pulls")
-
-
 def _distance(X, faces):
-    x = np.ascontiguousarray(X, float)
-    if (kernel := _pulls()) is None:
-        return touch.distance(touch.FACE, np.concatenate([x[:, None], faces], 1))
-    pairs = np.zeros((len(x), 4), np.int64)
-    pairs[:, 0] = np.arange(len(x))
-    d = np.empty(len(x))
-    nothing = np.empty(0)
-    kernel(x, pairs, np.ascontiguousarray(faces, float), nothing, nothing, COMES, -1, d, np.empty(0), np.empty(0))
-    return d
+    x = np.concatenate([X[:, None], faces], axis=1)
+    return touch.distances(touch.FACE, x.reshape(-1, 3), np.arange(4 * len(x)))
 
 
 def _glide():
@@ -162,52 +152,12 @@ def _shares(d, cosine, surface, shadows=None):
 
 
 @dataclass
-class Pull:
+class Pull(layers.Layer):
     pairs: np.ndarray
     faces: np.ndarray
     size: np.ndarray
     least: np.ndarray
-
-    def pressed(self, P, stiffness=True):
-        m = len(self.pairs)
-        g, H = np.zeros((m, 4, 3)), np.zeros((m, 12, 12)) if stiffness else None
-        if (kernel := _pulls()) is not None:
-            e = np.empty(m)
-            kernel(
-                np.ascontiguousarray(P, float),
-                np.ascontiguousarray(self.pairs, np.int64),
-                np.ascontiguousarray(self.faces, float),
-                np.ascontiguousarray(self.size, float),
-                np.ascontiguousarray(self.least, float),
-                COMES,
-                int(stiffness),
-                e,
-                g,
-                H if stiffness else np.empty(1),
-            )
-            return float(e.sum()), g, H
-        x = np.concatenate([P[self.pairs[:, :1]], self.faces], axis=1)
-        d = touch.distance(touch.FACE, x) if m else np.zeros(0)
-        off = np.maximum(d - self.least, 0.0)
-        energy = float((self.size * np.where(off < COMES, off**2 / (2 * COMES), off - COMES / 2)).sum())
-        if len(on := np.flatnonzero(off > 0)):
-            x, d, size = x[on], d[on], self.size[on]
-            first, second = np.minimum(off[on] / COMES, 1.0), (off[on] < COMES) / COMES
-            _, G, K = touch.squared(touch.FACE, x)
-            B1, B2 = size * first / (2 * d), size * (second - first / d) / (4 * d**2)
-            own = touch.LED[:, :3]
-            G = G @ own
-            g[on, 0] = B1[:, None] * G
-            if stiffness:
-                H[on, :3, :3] = B2[:, None, None] * G[:, :, None] * G[:, None] + B1[:, None, None] * (own.T @ K @ own)
-        return energy, g, H
-
-    def part(self, goes, number):
-        own = goes[self.pairs[:, 0]]
-        if not own.any():
-            return None
-        its = {k: getattr(self, k)[own] for k in ("faces", "size", "least")}
-        return Pull(np.ascontiguousarray(number[self.pairs[own]]), **its)
+    kernel, kinds = layers.pulls, {"faces": Vector, "size": f, "least": f}
 
 
 def _neighbours(F):

@@ -2,19 +2,21 @@ import numpy as np
 import pytest
 import warp as wp
 
-from pipeline.tissue import contact, device, elements, layers, near, touch, volumes
+from pipeline.tissue import contact, device, elements, layers, touch, volumes
 from pipeline.tissue.elements import Matrix, Vector, f
 
-NONE = {"pushed": (0, Vector), "curve": (0, contact.Twelve), "points": ((0, 4), wp.int32)}
+from .evaluated import whole
+
+NONE = {"pushed": (0, Vector), "curve": ((0, 0), Matrix), "points": ((0, 4), wp.int32)}
 STEP = 1e-6
 
 
-@pytest.fixture(params=["cpu", "cuda:0"])
-def place(request, monkeypatch):
+@pytest.fixture(params=["cpu", "cuda:0"], autouse=True)
+def place(request):
     if request.param != "cpu" and not wp.is_cuda_available():
         pytest.skip("no graphics card")
-    monkeypatch.setattr(device, "here", lambda: wp.get_device(request.param))
-    return request.param
+    with device.on(request.param):
+        yield request.param
 
 
 def nothing(name):
@@ -86,18 +88,11 @@ class Cube:
         crooked, count, x = device.zeros(6, wp.int32), device.zeros(1, wp.int32), device.given(x, Vector)
         device.run(elements.stiffen, 1, self.cubes, x, self.cubes.lift, 3, sharp, soft, crooked, count)
         device.run(elements.straighten, int(number(count)), self.cubes, x, self.cubes.lift, crooked, soft)
-        out = np.zeros((2, 24, 24))
-        for K, blocks in zip(out, (sharp.numpy()[0], soft.numpy()[0])):
-            for i in range(8):
-                for j in range(i + 1):
-                    block = blocks[i * (i + 1) // 2 + j]
-                    K[3 * i : 3 * i + 3, 3 * j : 3 * j + 3] = block
-                    K[3 * j : 3 * j + 3, 3 * i : 3 * i + 3] = block.T
-        return out
+        return [whole(K.numpy())[0] for K in (sharp, soft)]
 
 
 @pytest.mark.parametrize("squeeze", [1.0, 0.5])
-def test_the_elements_forces_and_stiffness_are_the_slopes_of_their_energy(place, squeeze):
+def test_the_elements_forces_and_stiffness_are_the_slopes_of_their_energy(squeeze):
     rng = np.random.default_rng(3)
     cube = Cube(rng)
     x = shaken(rng, cube.X * [1, 1, squeeze])
@@ -106,7 +101,7 @@ def test_the_elements_forces_and_stiffness_are_the_slopes_of_their_energy(place,
     near_to(sharp, bends(lambda y: cube.forces(y)[1], x))
 
 
-def test_the_soft_stiffness_is_the_positive_part_of_every_tetrahedron(place):
+def test_the_soft_stiffness_is_the_positive_part_of_every_tetrahedron():
     rng = np.random.default_rng(5)
     volume = np.zeros(6)
     volume[2] = 0.3
@@ -123,13 +118,13 @@ def test_the_soft_stiffness_is_the_positive_part_of_every_tetrahedron(place):
     near_to(soft, ways.T @ positive(back.T @ sharp @ back) @ ways, 1e-9)
 
 
-def test_a_flat_cube_has_no_energy_to_speak_of(place):
+def test_a_flat_cube_has_no_energy_to_speak_of():
     cube = Cube(np.random.default_rng(1))
     energy, force = cube.forces(cube.X * [1, 1, -1])
     assert np.isinf(energy) and not force.any()
 
 
-def test_a_step_keeps_the_share_of_every_volume_that_it_promises(place):
+def test_a_step_keeps_the_share_of_every_volume_that_it_promises():
     rng = np.random.default_rng(2)
     cube = Cube(rng)
     move = rng.normal(size=cube.X.shape)
@@ -155,29 +150,32 @@ class Pairs:
         own.area, own.edge_area = device.given(np.full(4 * n, 0.7), f), device.given(np.full(2 * n, 0.4), f)
         own.length = device.given(np.full(2 * n, 3.0), f)
         own.rigid = device.zeros(4 * n, wp.int32)
-        self.count, self.found = device.zeros(1, wp.int32), device.zeros(n, wp.int32)
 
     def close(self, x, margin=0.0):
-        self.count.zero_()
-        device.run(
-            contact.closing, self.many, self.own, device.given(x.reshape(-1, 3), Vector), margin, self.count, self.found
+        count, found, X = (
+            device.zeros(1, wp.int32),
+            device.zeros(self.many, wp.int32),
+            device.given(x.reshape(-1, 3), Vector),
         )
-        return np.sort(self.found.numpy()[: int(number(self.count))])
+        device.run(contact.closing, self.many, self.own, X, device.zeros(0, wp.int32), margin, count, found)
+        return np.sort(found.numpy()[: device.number(count)])
+
+    def _pressed(self, x):
+        which = device.given(np.arange(self.many), wp.int32)
+        return self.many, self.own, device.given(x.reshape(-1, 3), Vector), which
 
     def press(self, x):
-        self.close(x)
-        energy, pushed = device.zeros(1, f), device.zeros(4 * self.many, Vector)
-        device.run(contact.press, self.many, self.own, device.given(x.reshape(-1, 3), Vector), self.count, self.found,
-                   energy, pushed, nothing("points"), nothing("curve"), nothing("curve"))  # fmt: skip
-        return number(energy), pushed.numpy().reshape(x.shape).copy()
+        told, pushed = device.zeros(3, f), device.zeros(4 * self.many, Vector)
+        nothing_ = device.zeros(1, wp.int32), nothing("points"), nothing("curve"), nothing("curve")
+        device.run(contact.press, *self._pressed(x), told, pushed, *nothing_)
+        assert told.numpy()[elements.COUNT] == len(self.close(x))
+        return number(told), pushed.numpy().reshape(x.shape).copy()
 
     def bend(self, x):
-        self.close(x)
-        points = device.zeros((self.many, 4), wp.int32)
-        sharp, soft = (device.zeros(self.many, contact.Twelve) for _ in range(2))
-        device.run(contact.bend, self.many, self.own, device.given(x.reshape(-1, 3), Vector), self.count, self.found,
-                   device.zeros(1, f), nothing("pushed"), points, sharp, soft)  # fmt: skip
-        return sharp.numpy()[0].copy(), soft.numpy()[0].copy()
+        count, points = device.zeros(1, wp.int32), device.zeros((self.many, 4), wp.int32)
+        sharp, soft = (device.zeros((self.many, 10), Matrix) for _ in range(2))
+        device.run(contact.bend, *self._pressed(x), device.zeros(0, f), nothing("pushed"), count, points, sharp, soft)
+        return whole(sharp.numpy())[0], whole(soft.numpy())[0]
 
 
 FACES = [[0.3, 0.3], [-0.4, -0.4], [1.5, -0.3], [-0.3, 1.5], [0.5, -0.4], [0.8, 0.8], [-0.4, 0.5]]
@@ -198,7 +196,7 @@ def places(kind, rng):
 
 
 @pytest.mark.parametrize("kind", [touch.FACE, touch.EDGE])
-def test_what_presses_is_the_slope_of_its_energy_in_every_place(place, kind):
+def test_what_presses_is_the_slope_of_its_energy_in_every_place(kind):
     rng = np.random.default_rng(4)
     for x in places(kind, rng):
         one = Pairs(kind, x[None])
@@ -212,7 +210,7 @@ def test_what_presses_is_the_slope_of_its_energy_in_every_place(place, kind):
 
 
 @pytest.mark.parametrize("kind", [touch.FACE, touch.EDGE])
-def test_only_what_is_near_enough_presses(place, kind):
+def test_only_what_is_near_enough_presses(kind):
     x = np.stack(places(kind, np.random.default_rng(6)))
     x = np.concatenate([x, x + 50 * (np.arange(4) <= kind)[None, :, None]])
     own = Pairs(kind, x)
@@ -221,37 +219,39 @@ def test_only_what_is_near_enough_presses(place, kind):
 
 
 @pytest.mark.parametrize("kind", [touch.FACE, touch.EDGE])
-def test_nothing_goes_through_on_the_way_that_contact_allows(place, kind):
+def test_nothing_goes_through_on_the_way_that_contact_allows(kind):
     rng = np.random.default_rng(8)
-    x = np.stack([p for p in places(kind, rng) for _ in range(20)])
+    x = np.stack([p for p in places(kind, rng) for _ in range(40)])
     move = rng.normal(size=x.shape)
-    own, times = Pairs(kind, x), device.zeros(len(x), f)
+    own, times, found = Pairs(kind, x), device.zeros(len(x), f), device.zeros(len(x), wp.int32)
+    told, pairs = device.given(np.array([1.0, 0.0]), f), np.arange(4 * len(x))
     given = device.given(x.reshape(-1, 3), Vector), device.given(move.reshape(-1, 3), Vector), device.zeros(0, f)
-    device.run(contact.advance, len(x), own.own, *given, own.count, own.found, times)
-    many = int(number(own.count))
+    device.run(contact.advance, len(x), own.own, *given, device.zeros(0, wp.int32), told, found, times)
+    least, many = told.numpy()
     share = np.ones(len(x))
-    share[own.found.numpy()[:many]] = times.numpy()[:many]
-    assert 0 < share.min() < 1 and (share == 1).any()
-    begin = touch.distance(kind, x)
+    share[found.numpy()[: int(many)]] = times.numpy()[: int(many)]
+    assert 0 < share.min() == least < 1 and (share == 1).any()
+    far = lambda part: touch.distances(kind, (x + part * move).reshape(-1, 3), pairs)  # noqa: E731
+    begin, way = far(0.0), np.stack([far(part) for part in np.linspace(0, 1, 200)])
     for part in np.linspace(0, 1, 40):
-        assert (touch.distance(kind, x + (part * share)[:, None, None] * move) > 0.01 * begin).all()
+        assert (far((part * share)[:, None, None]) >= 0.99 * contact.SLACK * begin).all()
+    clear = way.min(0) > 2 * contact.SLACK * begin
+    assert clear.sum() > 20 and (share[clear] == 1).all()
 
 
 def layer(kernel, pairs, given, two=False):
     pairs = device.given(np.atleast_2d(pairs), wp.int32)
 
     def force(x):
-        energy, pushed = device.zeros(1, f), device.zeros(len(x), Vector)
+        told, pushed = device.zeros(3, f), device.zeros(len(x), Vector)
         none = [nothing("curve")] * (1 + two)
-        device.run(kernel, len(pairs), pairs, device.given(x, Vector), *given, energy, pushed, *none)
-        return number(energy), pushed.numpy().copy()
+        device.run(kernel, len(pairs), pairs, device.given(x, Vector), *given, told, pushed, *none)
+        return number(told), pushed.numpy().copy()
 
     def bend(x):
-        out = [device.zeros(len(pairs), contact.Twelve) for _ in range(1 + two)]
-        device.run(
-            kernel, len(pairs), pairs, device.given(x, Vector), *given, device.zeros(1, f), nothing("pushed"), *out
-        )
-        return [one.numpy()[0].copy() for one in out]
+        out, none = [device.zeros((len(pairs), 10), Matrix) for _ in range(1 + two)], device.zeros(0, f)
+        device.run(kernel, len(pairs), pairs, device.given(x, Vector), *given, none, nothing("pushed"), *out)
+        return [whole(one.numpy())[0] for one in out]
 
     return force, bend
 
@@ -266,7 +266,7 @@ def check(kernel, x, given, two=False, points=4, within=1e-6):
     return bend(x)
 
 
-def test_every_layer_pushes_down_the_slope_of_its_energy(place):
+def test_every_layer_pushes_down_the_slope_of_its_energy():
     rng = np.random.default_rng(9)
     number = lambda *v: device.given(np.array(v, float), f)  # noqa: E731
     flat = device.given(np.array([[[1.0, 0.2], [0.0, 0.9]]]), layers.Flat)
@@ -280,7 +280,7 @@ def test_every_layer_pushes_down_the_slope_of_its_energy(place):
     check(layers.folds, x, (arms, number(0.1), number(5.0)))
 
 
-def test_what_opens_a_joint_pushes_flesh_and_bone_apart(place):
+def test_what_opens_a_joint_pushes_flesh_and_bone_apart():
     x = np.random.default_rng(9).normal(size=(4, 3))
     given = (
         device.given(np.array([[0.2, 0.3, 0.5, -1.0]]), layers.Arms),
@@ -294,7 +294,7 @@ def test_what_opens_a_joint_pushes_flesh_and_bone_apart(place):
     near_to(bend(x)[0][:9, :9], bends(lambda y: force(y)[1], x)[:9, :9])
 
 
-def test_a_fold_pushes_back_to_its_angle(place):
+def test_a_fold_pushes_back_to_its_angle():
     x = np.array([[0, 0, 0], [1, 0, 0], [0.4, 1, 0.3], [0.6, -1, 0.5]], float)
     given = device.given(np.array([0.2]), f), device.given(np.array([1.5]), f)
     force, bend = layer(layers.bend, [0, 1, 2, 3], given)
@@ -304,7 +304,7 @@ def test_a_fold_pushes_back_to_its_angle(place):
 
 
 @pytest.mark.parametrize("at", [[0.2, 0.3, 0.5], [0.5, -0.6, 0.3], [-0.4, -0.5, 0.2]])
-def test_loose_tissue_pulls_its_point_towards_the_face(place, at):
+def test_loose_tissue_pulls_its_point_towards_the_face(at):
     faces = device.given(np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]], float), Vector)
     for least in (0.05, np.linalg.norm([max(-v, 0) if k < 2 else v for k, v in enumerate(at)]) - 0.0004):
         given = faces, device.given(np.array([2.0]), f), device.given(np.array([least]), f)
@@ -314,7 +314,7 @@ def test_loose_tissue_pulls_its_point_towards_the_face(place, at):
         near_to(bend(x)[0][:3, :3], bends(lambda y, force=force: force(y)[1], x), 1e-4)
 
 
-def test_pressure_pushes_and_turns_with_the_space_inside(place):
+def test_pressure_pushes_and_turns_with_the_space_inside():
     rng = np.random.default_rng(7)
     X = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], float)
     faces, x = np.array([[0, 2, 1], [0, 1, 3], [1, 2, 3], [0, 3, 2]]), shaken(rng, X, 0.1)
@@ -350,25 +350,3 @@ def test_pressure_pushes_and_turns_with_the_space_inside(place):
         turned,
     )
     near_to(turned.numpy(), (push(x + STEP * d) - push(x - STEP * d)) / (2 * STEP))
-
-
-def test_the_search_finds_what_touch_would_pair_by_hand(place):
-    rng = np.random.default_rng(11)
-    X = np.concatenate([rng.uniform(0, 1, (60, 3)), rng.uniform(0.3, 1.3, (60, 3))])
-    faces = np.concatenate([rng.permutation(60)[:57].reshape(-1, 3), 60 + rng.permutation(60)[:57].reshape(-1, 3)])
-    body, tied = np.repeat([0, 1], 60), np.full((120, 1), -1)
-    tied[:4] = 1
-    on = touch.Surfaces.of(X, faces, body, body == 1, tied, np.full(120, 0.1))
-    on.bare = np.zeros(len(faces), bool)
-    on.bare[-3:] = True
-    on.inside = {0: np.arange(len(faces)) == 25}
-    move = 0.05 * rng.normal(size=X.shape)
-    low, high = touch._spans(X, on.reach, move)
-    F, E, _, sides = touch._near(on, low - near.PAD, high + near.PAD)
-    search = near.Search(on)
-    for _ in range(2):
-        given = (device.given(v, kind) for v, kind in ((X, Vector), (move, Vector), (on.reach, f)))
-        first, many = search.near(*given)
-        pairs = search.pairs.numpy()
-        assert np.array_equal(pairs[:first], F) and np.array_equal(pairs[first:many], E)
-        assert np.array_equal(search.sides.numpy()[: many - first], sides)

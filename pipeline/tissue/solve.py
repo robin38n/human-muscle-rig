@@ -11,7 +11,7 @@ import numpy as np
 from .. import kept, parallel
 from ..paths import BUILD
 from ..tree import Tree
-from . import anatomy, areolar, cage, cells, equilibrium, expel, fibres, law, region, rest, wrap
+from . import anatomy, areolar, cage, cells, device, equilibrium, expel, fibres, law, region, rest, wrap
 
 KEPT = BUILD / "tissue"
 VERSION = 33
@@ -88,7 +88,8 @@ def build(name, halves=None, log=print, side=None, spec=None):
     others = spec.get("active", ()), spec["beside"], spec.get("opens", region.OPENS), spec.get("tone", region.TONE)
     others += (spec.get("crowded", ()), spec.get("refine"), spec.get("shared_pins", False), spec.get("reinforce"))
     others += spec.get("half_side", ()), spec.get("slide")
-    return region.build(half, spec["soft"], spec["bones"], poses, *given, log, before, *others)
+    with device.on("cpu"):
+        return region.build(half, spec["soft"], spec["bones"], poses, *given, log, before, *others)
 
 
 def _parts(own):

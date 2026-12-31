@@ -1,7 +1,7 @@
 import numpy as np
 
 from .. import meshops, tree
-from . import equilibrium, measure, touch
+from . import measure, touch
 
 
 def pins(n, ends, bones):
@@ -56,11 +56,10 @@ def closest(on, V, reach):
 
 def _meetings(system):
     on, rest = system.on, system.rest
-    on.looked = on.shortlist = None
+    on.changed()
     crossing = measure.crossings(on, rest)
     hits = np.concatenate([on.edges[crossing[:, 0]], on.faces[crossing[:, 1]]], axis=1)
-    close = touch.contacts(on, rest, equilibrium.CONTACT * system.stress, False)[0]
-    return hits, close
+    return hits, on.lists.pressing(rest)[0]
 
 
 def _unfastened(system, a, b):
@@ -106,9 +105,10 @@ def sliding(system, around, reach):
     for i, part in enumerate([*system.softs, *system.bones]):
         if part.tied is not None:
             part.tied[:] = on.tied[system.start[i] : system.start[i + 1], : part.tied.shape[1]]
-    on.looked = on.shortlist = None
+    on.changed()
     end = system.start[-1]
-    on.reach[:end] = closest(on, rest, reach)[:end]
+    on.reach = np.concatenate([closest(on, rest, reach)[:end], on.reach[end:]])
+    on.changed()
 
 
 def release(system, edges, reach):
@@ -136,6 +136,7 @@ def release(system, edges, reach):
     for j, b in enumerate(system.softs):
         if b.name in edges:
             b.tied[:] = on.tied[system.start[j] : system.start[j + 1]]
-    on.looked = on.shortlist = None
+    on.changed()
     end = system.start[-1]
-    on.reach[:end] = closest(on, rest, reach)[:end]
+    on.reach = np.concatenate([closest(on, rest, reach)[:end], on.reach[end:]])
+    on.changed()

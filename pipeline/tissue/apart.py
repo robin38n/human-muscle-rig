@@ -68,8 +68,7 @@ def _moving_normals(on, x, sides):
     return moved
 
 
-def _apart(kind, x, pairs, ours, theirs, gap):
-    share = touch.foot(kind, x[pairs])
+def _apart(kind, x, pairs, share, ours, theirs, gap):
     way = np.einsum("nk,nki->ni", share, x[pairs])
     far = np.linalg.norm(way, axis=1)
     side = np.where(_dot(way, theirs) >= 0, 1.0, -1.0)
@@ -85,12 +84,12 @@ def _apart(kind, x, pairs, ours, theirs, gap):
 
 def _face_pushes(on, x, pairs, faces, sides, normals, gap):
     face, point, edge = normals
-    which = touch.case(touch.FACE, x[pairs])
+    _, share, which = touch.nearest(touch.FACE, x, pairs)
     theirs = face[faces].copy()
     for k in range(3):
         theirs[which == k] = point[pairs[which == k, 1 + k]]
         theirs[which == 3 + k] = edge[sides[faces[which == 3 + k], k]]
-    share, out, missing, far = _apart(touch.FACE, x, pairs, point[pairs[:, 0]], theirs, gap)
+    share, out, missing, far = _apart(touch.FACE, x, pairs, share, point[pairs[:, 0]], theirs, gap)
     its = on.body[pairs[:, 1]]
     order = np.lexsort((far, its, pairs[:, 0]))
     first = np.ones(len(order), bool)
@@ -100,9 +99,9 @@ def _face_pushes(on, x, pairs, faces, sides, normals, gap):
 
 
 def _edge_pushes(x, pairs, edges, normals, gap):
-    inner = touch.case(touch.EDGE, x[pairs]) == 8
-    pairs, edges = pairs[inner], edges[inner]
-    share, out, missing, _ = _apart(touch.EDGE, x, pairs, normals[2][edges[:, 0]], normals[2][edges[:, 1]], gap)
+    _, share, which = touch.nearest(touch.EDGE, x, pairs)
+    pairs, edges, share = pairs[which == 8], edges[which == 8], share[which == 8]
+    share, out, missing, _ = _apart(touch.EDGE, x, pairs, share, normals[2][edges[:, 0]], normals[2][edges[:, 1]], gap)
     return pairs, share, out, missing
 
 

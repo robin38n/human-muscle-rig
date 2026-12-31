@@ -3,14 +3,13 @@ import pytest
 from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import splu
 
-from pipeline import rust
-from pipeline.tissue import cells, law, region
+from pipeline.tissue import cells, device, law, region
+from pipeline.tissue.elements import KEPT, Vector, f
 
-COMPILER = rust.RUSTC is not None
-needs_compiler = pytest.mark.skipif(not COMPILER, reason="needs Rust")
+from .evaluated import elements, kept, spread
 
 
-def test_inner_volume_follows_the_filled_tetrahedra_with_and_without_native_code(monkeypatch):
+def test_inner_volume_follows_the_filled_tetrahedra():
     body = block((3, 2, 1), move=0.12)
     rng = np.random.default_rng(42)
     body.volume *= rng.uniform(0.1, 1.0, body.volume.shape)
@@ -20,22 +19,18 @@ def test_inner_volume_follows_the_filled_tetrahedra_with_and_without_native_code
     content = cells.Content.of(body, first, np.array([0.1, 1, 1, 1, 1, 0.1]))
     assert np.array_equal(content.index, [0, 0, -1, -1, 1, 1])
     x = body.X + rng.normal(size=body.X.shape) * 0.035
-    values, grad = content.measured(body, x, True)
+    slopes, d = device.zeros((2, len(x)), Vector), rng.normal(size=x.shape)
+    volume = lambda y: content.measured(body, device.given(y, Vector)).numpy()  # noqa: E731
+    values = content.measured(body, device.given(x, Vector), slopes).numpy()
     reference = (body.volume * cells.volumes(body, x)[0]).sum(1)
     np.testing.assert_allclose(values, [reference[:2].sum(), reference[4:].sum()], rtol=2e-14)
-    np.testing.assert_array_equal(values, content.measured(body, x, False)[0])
-    monkeypatch.setattr(cells, "_contained", lambda: None)
-    for got, want in zip(content.measured(body, x, True), (values, grad)):
-        np.testing.assert_allclose(got, want, atol=1e-14)
+    grown = (volume(x + 1e-6 * d) - volume(x - 1e-6 * d)) / 2e-6
+    np.testing.assert_allclose((slopes.numpy() * d).sum((1, 2)), grown, rtol=1e-8)
 
 
-@pytest.mark.parametrize("fallback", [False, True])
-def test_inner_pressure_derivatives_include_the_volume_of_the_other_cells(monkeypatch, fallback):
-    if fallback:
-        monkeypatch.setattr(cells, "_kernel", lambda: None)
-        monkeypatch.setattr(cells, "_contained", lambda: None)
+def test_inner_pressure_derivatives_include_the_volume_of_the_other_cells():
     body = block((2, 2, 2), move=0.1)
-    body.lift[:] = 0.2
+    body.lift = np.full(8, 0.2)
     content = cells.Content.of(body, np.array([0, 8]), np.zeros(8))
     bulk = 2000.0
     rng = np.random.default_rng(83)
@@ -43,22 +38,19 @@ def test_inner_pressure_derivatives_include_the_volume_of_the_other_cells(monkey
     d, step = rng.normal(size=x.shape), 1e-6
 
     def at(x):
-        pressure, extra, wide = content.pressure(body, x, True, bulk)
-        energy, gradient, _, k = cells.evaluate(body, x, pressure=pressure)
-        return energy + extra, gradient, k, wide
+        told, slopes = device.zeros(3, f), device.zeros((1, len(x)), Vector)
+        lift = content.press(body, device.given(x, Vector), bulk, told)
+        energy, gradient, _, k = elements(body, x, pressure=lift.numpy() - body.lift)
+        content.measured(body, device.given(x, Vector), slopes)
+        return energy + device.number(told), gradient, k, slopes.numpy()[0]
 
-    energy, g, k, wide = at(x)
-    change = content.measured(body, x, False)[0] - content.rest
-    expected = cells.evaluate(body, x)[0] + (0.5 * bulk * change**2 / content.rest).sum()
+    energy, g, k, v = at(x)
+    change = content.measured(body, device.given(x, Vector)).numpy() - content.rest
+    expected = elements(body, x)[0] + (0.5 * bulk * change**2 / content.rest).sum()
     assert energy == pytest.approx(expected, abs=1e-12)
-    assert (body.lift == 0.2).all() and len(wide) == 1
     left, right = at(x - step * d), at(x + step * d)
     assert (right[0] - left[0]) / (2 * step) == pytest.approx((g * d).sum(), rel=1e-7)
-    second = np.zeros_like(x)
-    for corners, part in zip(body.corners, k):
-        second[corners] += (part @ d[corners].ravel()).reshape(8, 3)
-    for c, v in wide:
-        second += c * (v * d).sum() * v
+    second = spread(body.corners, k, d) + bulk / content.rest * (v * d).sum() * v
     np.testing.assert_allclose((right[1] - left[1]) / (2 * step), second, atol=1e-6, rtol=1e-6)
 
 
@@ -96,62 +88,39 @@ def test_selected_gradients_match_the_whole_cage_even_for_duplicates_and_empty_c
         assert selected.tobytes() == all_[indices].tobytes()
 
 
-def test_the_penalties_for_predicting_volume_pushes_match_the_full_law():
-    own = block((4, 3, 5), h=0.008, move=0.1, firm=1e6)
-    own.firm[::2] = 0
-    own.volume[::3, 0] = 0
-    for scale in (0.0, 0.18, 0.96, 1.0, 1.07, 1.33):
-        x = own.X @ np.diag([1, 1, scale]) @ _rotation(1)
-        expected = cells.off(own, cells.volumes(own, x)[0])
-        np.testing.assert_allclose(cells.straying(own, x), expected, atol=1e-14)
-
-
-def _strained(n=40, seed=1):
-    rng = np.random.default_rng(seed)
-    F = np.eye(3) + 0.25 * rng.uniform(-1, 1, (n, 3, 3))
-    m = rng.normal(size=(n, 3))
-    m /= np.linalg.norm(m, axis=1, keepdims=True)
-    r = rng.uniform(0.6, 1.0, n)
-    S = law.matrix(rng.uniform(0.5, 2, n), m, r)
-    a = np.stack([m / (r[:, None] * 1.05), m], axis=1)
-    return F, S, a, rng.uniform(1, 9, (n, 2))
-
-
-def test_stress_and_tangent_are_the_derivatives_of_the_energy():
-    F, S, a, k = _strained()
-    W, P, A = law.isochoric(F, S, a, k)
-    assert np.allclose(A, np.swapaxes(A, 1, 2), atol=1e-12)
-    step = 1e-5
-    for i in range(9):
-        d = np.zeros(9)
-        d[i] = step
-        up, down = (law.isochoric(F + sign * d.reshape(3, 3), S, a, k) for sign in (1, -1))
-        assert np.allclose((up[0] - down[0]) / (2 * step), P.reshape(-1, 9)[:, i], atol=2e-8 * np.abs(P).max())
-        assert np.allclose((up[1] - down[1]).reshape(-1, 9) / (2 * step), A[:, i], atol=2e-7 * np.abs(A).max())
+def test_the_penalties_for_predicting_volume_pushes_are_what_the_energy_gains():
+    soft, firm = (block((4, 3, 5), h=0.008, move=0.1, mu=1e-9, loose=0, bulk=0, firm=own) for own in (0.0, 1e6))
+    for scale in (0.18, 0.93, 0.96, 1.0, 1.02, 1.07, 1.33):
+        x = firm.X @ np.diag([1, 1, scale]) @ _rotation(1)
+        gained = elements(firm, x, False)[0] - elements(soft, x, False)[0]
+        assert cells.straying(firm, x).sum() == pytest.approx(gained, rel=1e-9, abs=1e-14)
+        assert (gained > 1e-12) == (abs(scale - 1) > cells.SPARE + 1e-9)
 
 
 def test_the_energy_does_not_see_a_rotation_and_an_active_shape_is_free_of_stress():
-    F, S, a, k = _strained()
-    R = _rotation(3)
-    assert np.allclose(law.isochoric(R @ F, S, a, k)[0], law.isochoric(F, S, a, k)[0], rtol=1e-12)
-    m, r = np.array([[0.6, 0.0, 0.8]]), np.array([0.7])
-    own = np.linalg.inv(law.own_shape(m, r))
-    W, P, _ = law.isochoric(own, law.matrix(np.ones(1), m, r), (m / r)[:, None], np.ones((1, 1)))
+    m, r = (0.6, 0.0, 0.8), 0.7
+    body = block((2, 1, 2), m=m, r=r, k=8, move=0.15, firm=300)
+    x = body.X + 0.05 * np.random.default_rng(1).uniform(-1, 1, body.X.shape)
+    assert elements(body, x @ _rotation(3).T, False)[0] == pytest.approx(elements(body, x, False)[0], rel=1e-12)
+    own = np.linalg.inv(law.own_shape(np.array([m]), np.array([r])))[0]
     assert np.linalg.det(own) == pytest.approx(1, abs=1e-12)
-    assert abs(W[0]) < 1e-12 and np.abs(P).max() < 1e-12
+    energy, force, *_ = elements(body, body.X @ own.T, False)
+    assert abs(energy) < 1e-12 and np.abs(force).max() < 1e-12
 
 
 def test_a_tendon_rests_at_its_length_and_is_stiff_from_there_on_and_slack_below():
-    m, stiff, M = np.array([[0.0, 0.6, 0.8]]), np.array([1000.0]), np.outer([0, 0.6, 0.8], [0, 0.6, 0.8])
-    a, beside = law.tendon(m, stiff)
-    S, a, k = 5 * np.eye(3) + beside, np.stack([m, a], axis=1), np.stack([0 * stiff, stiff], axis=1)
-    assert np.linalg.eigvalsh(S).min() > 0
+    m, stiff, M = np.array([0.0, 0.6, 0.8]), 1000.0, np.outer([0, 0.6, 0.8], [0, 0.6, 0.8])
+    body = block((1, 1, 1), loose=0, bulk=0)
+    a, beside = law.tendon(m[None], np.array([stiff]))
+    body.S, body.a = np.broadcast_to(5 * np.eye(3) + beside, body.S.shape), np.stack([m, a[0]])[None, None]
+    body.a, body.k = np.broadcast_to(body.a, (1, 6, 2, 3)), np.broadcast_to([0.0, stiff], (1, 6, 2))
+    assert np.linalg.eigvalsh(body.S[0, 0]).min() > 0
+    drawn = lambda s: body.X @ (s * M + (np.eye(3) - M) / np.sqrt(s))  # noqa: E731
 
     def force(s):
-        F, along = s * M + (np.eye(3) - M) / np.sqrt(s), M - (np.eye(3) - M) / (2 * s**1.5)
-        return (law.isochoric(F[None], S, a, k)[1][0] * along).sum()
+        return (elements(body, drawn(s + 1e-6), False)[0] - elements(body, drawn(s - 1e-6), False)[0]) / 2e-6
 
-    assert np.abs(law.isochoric(np.eye(3)[None], S, a, k)[1]).max() < 1e-9 * stiff[0]
+    assert abs(force(1.0)) < 1e-6 * stiff
     assert force(1.001) == pytest.approx(1.0, rel=0.03) and force(1.02) == pytest.approx(20.0, rel=0.03)
     assert -1.0 < force(0.999) < -0.8 and -3.0 < force(0.95) < -1.8
 
@@ -161,125 +130,79 @@ def test_the_forces_and_the_stiffness_of_the_elements_are_the_derivatives_of_the
     body = block((2, 1, 2), m=(0.6, 0.0, 0.8), r=r, k=8, slack=0.95, move=0.15, firm=300)
     rng = np.random.default_rng(2)
     x = body.X @ (np.eye(3) + 0.1 * rng.uniform(-1, 1, (3, 3))) + 0.03 * rng.uniform(-1, 1, body.X.shape)
-    _, gradient, K = cells.reference(body, x, project=False)
-    whole = np.zeros((body.X.size, body.X.size))
-    for own, part in zip(body.corners, K):
-        at = (own[:, None] * 3 + np.arange(3)).ravel()
-        whole[np.ix_(at, at)] += part
+    _, gradient, soft, K = elements(body, x)
     d, step = rng.normal(size=x.shape), 1e-5
-    up, down = (cells.reference(body, x + sign * step * d, project=False) for sign in (1, -1))
+    up, down = (elements(body, x + sign * step * d, False) for sign in (1, -1))
     assert (up[0] - down[0]) / (2 * step) == pytest.approx((gradient * d).sum(), rel=1e-6)
-    slope = (up[1] - down[1]).ravel() / (2 * step)
-    assert np.allclose(slope, whole @ d.ravel(), atol=1e-6 * np.abs(slope).max())
+    slope = (up[1] - down[1]) / (2 * step)
+    assert np.allclose(slope, spread(body.corners, K, d), atol=1e-6 * np.abs(slope).max())
+    assert np.linalg.eigvalsh(soft).min() > -1e-9 * np.abs(soft).max()
 
 
-def test_what_is_pressed_flat_resists_by_the_derivative_of_its_energy_and_without_end():
-    J = np.array([0.02, 0.1, 0.2, 0.2499, 0.26, 1.0])
-    w, slope, bend = law.flattened(J, 0.25)
-    up, down = (law.flattened(J + step, 0.25) for step in (1e-7, -1e-7))
-    assert np.allclose((up[0] - down[0]) / 2e-7, slope, rtol=1e-5, atol=1e-6)
-    assert np.allclose((up[1] - down[1]) / 2e-7, bend, rtol=1e-5, atol=1e-3)
-    assert not np.any(np.array([w, slope, bend])[:, 4:]) and (bend[:4] > 0).all()
-    assert law.flattened(np.array([1e-9]), 0.25)[1] < -1e8
+def test_what_is_pressed_flat_resists_ever_more_without_end():
+    body, J = block((1, 1, 1), mu=1e-9, loose=0), np.array([1.0, 0.26, 0.24, 0.1, 1e-3, 1e-6])
+    energy = [elements(body, body.X * [1, 1, one], False)[0] - 50 * (one - 1) ** 2 for one in J]
+    z = np.minimum(J / cells.FLAT, 1)
+    assert np.allclose(energy, -100 * (1 - z) ** 2 * np.log(z), rtol=1e-6, atol=1e-6)
+    assert (np.diff(energy[1:]) > 0).all()
 
 
-@needs_compiler
 def test_stiffening_a_cut_element_checks_distortion_without_resisting_a_uniform_change_of_size():
     body = block((2, 1, 1))
     body.volume[0, 0] = 0.0
     body.volume[0, 2:] *= 0.2
     x = body.X @ _rotation(10) * 0.7
-    energy, grad, _, tangent = cells.evaluate(body, x)
+    energy, grad, _, tangent = elements(body, x)
     body.support(1000)
     assert not body.padding[0, :2].any() and not body.padding[1].any()
     assert np.allclose(body.padding[0, 2:], 4000)
-    now, force, _, stiff = cells.evaluate(body, x)
+    now, force, _, stiff = elements(body, x)
     assert now == pytest.approx(energy)
     assert np.allclose(force, grad, atol=1e-10)
     assert np.allclose(stiff, tangent, atol=1e-10)
 
 
 @pytest.mark.parametrize("flat", [0.6, 1.0])
-def test_a_partial_cell_has_the_same_energy_and_derivatives_in_both_paths(flat):
+def test_a_partial_cell_resists_distortion_as_its_missing_volume_asks(flat):
     body = block((3, 2, 2), move=0.15, firm=80)
     rng = np.random.default_rng(42)
     body.volume *= rng.uniform(0.1, 0.9, body.volume.shape)
     x = body.X @ np.diag([0.8, flat, 1.3]) + rng.normal(size=body.X.shape) * 0.02
     u = rng.normal(size=x.shape)
-    before = cells.evaluate(body, x)[0]
+    before = elements(body, x, False)[0]
     body.support(1000)
-    energy, grad, projected, tangent = cells.evaluate(body, x)
+    energy, grad, _, tangent = elements(body, x)
     F = cells.gradients(body, x)
     norm = (F * F).sum((2, 3)) / np.linalg.det(F) ** (2 / 3)
     assert energy - before == pytest.approx((250 * (body.whole - body.volume) * (norm - 3) ** 2).sum())
-    expected = *cells.reference(body, x), cells.reference(body, x, project=False)[2]
-    for ours, other in zip((energy, grad, projected, tangent), expected, strict=True):
-        assert np.allclose(ours, other, rtol=1e-9, atol=1e-9)
     h = 1e-6
-    a, left, *_ = cells.evaluate(body, x - h * u, False)
-    b, right, *_ = cells.evaluate(body, x + h * u, False)
-    delta = np.zeros_like(grad)
-    np.add.at(delta, body.corners, (tangent @ u[body.corners].reshape(-1, 24, 1)).reshape(-1, 8, 3))
+    a, left, *_ = elements(body, x - h * u, False)
+    b, right, *_ = elements(body, x + h * u, False)
     assert (b - a) / (2 * h) == pytest.approx(np.vdot(grad, u), rel=1e-8, abs=1e-6)
-    assert np.allclose((right - left) / (2 * h), delta, rtol=1e-8, atol=1e-5)
-    e, g, _, k = cells.evaluate(body, x, defer=True)
-    assert e == energy and np.array_equal(g, grad) and np.array_equal(k, tangent)
+    assert np.allclose((right - left) / (2 * h), spread(body.corners, tangent, u), rtol=1e-8, atol=1e-5)
 
 
-@pytest.mark.parametrize("flat", [1.0, 0.12])
-def test_the_compiled_elements_are_those_of_numpy(flat):
-    body = block((3, 2, 2), m=(0.0, 0.6, 0.8), r=0.8, k=20, slack=0.9, move=0.2, firm=80)
-    body.volume[0, 2] = body.volume[4, 5] = 0.0
-    body.a[:, :, 1] *= 1 + law.TAUT
-    body.k[:, :, 1] = 30
-    rng = np.random.default_rng(5)
-    x = (body.X + 0.12 * flat * rng.uniform(-1, 1, body.X.shape)) * [1, flat, 1]
-    least = cells.volumes(body, x)[0].min()
-    assert 0 < least and (least < cells.FLAT / 2) == (flat < 1)
-    expected = *cells.reference(body, x), cells.reference(body, x, project=False)[2]
-    for mine, theirs in zip(expected, cells.evaluate(body, x), strict=True):
-        assert np.allclose(mine, theirs, rtol=1e-9, atol=1e-9 * np.abs(mine).max())
+def test_a_cube_turned_inside_out_has_no_finite_energy():
+    body = block((3, 2, 2), move=0.2)
+    x = body.X.copy()
     x[0] += 3
-    assert cells.evaluate(body, x)[0] == np.inf
+    assert elements(body, x)[0] == np.inf
 
 
-@pytest.mark.parametrize("compiled", [False, True])
-def test_the_projected_stiffness_is_the_same_without_keeping_the_exact_one(compiled, monkeypatch):
-    if not compiled:
-        monkeypatch.setattr(cells, "_kernel", lambda: None)
-    elif cells._kernel() is None:
-        pytest.skip("needs Rust")
+def test_one_stiffness_is_the_same_with_and_without_the_other():
     body = block((3, 2, 2), move=0.15, firm=80)
-    x = body.X @ np.diag([0.75, 1.1, 0.9])
-    both = cells.evaluate(body, x)
-    projected = cells.evaluate(body, x, need_exact=False)
-    assert projected[3] is None and not np.shares_memory(both[2], both[3])
-    for a, b in zip(both[:3], projected[:3], strict=True):
-        assert np.asarray(a).tobytes() == np.asarray(b).tobytes()
-
-
-@pytest.mark.parametrize("compiled", [False, True])
-def test_waiting_to_project_keeps_the_energy_force_and_exact_tangent_with_pressure(compiled, monkeypatch):
-    if not compiled:
-        monkeypatch.setattr(cells, "_kernel", lambda: None)
-    elif cells._kernel() is None:
-        pytest.skip("needs Rust")
-    body = block((3, 2, 2), move=0.15, firm=80)
-    x = body.X @ np.diag([0.75, 1.1, 0.9])
-    pressure = np.linspace(-1, 1, len(body.volume))
-    both = cells.evaluate(body, x, pressure=pressure)
-    delayed = cells.evaluate(body, x, pressure=pressure, defer=True)
-    assert delayed[2] is None
-    for i in (0, 1, 3):
-        assert np.asarray(both[i]).tobytes() == np.asarray(delayed[i]).tobytes()
-    _, _, projected, exact = cells.evaluate(body, x, need_exact=False, pressure=pressure, defer=True)
-    assert exact is None and np.array_equal(projected, both[2])
+    x = device.given(body.X @ np.diag([0.75, 1.1, 0.9]), Vector)
+    lift = device.given(np.linspace(-1, 1, len(body.volume)), f)
+    both = body.bend(x, lift, True, True)
+    sharp, soft = body.bend(x, lift, True, False)[0], body.bend(x, lift, False, True)[1]
+    assert np.allclose(both[0].numpy(), sharp.numpy(), rtol=1e-12, atol=0)
+    assert np.allclose(both[1].numpy(), soft.numpy(), rtol=0, atol=1e-10)
 
 
 def test_a_rigid_motion_costs_nothing_and_keeps_every_volume():
     body = block((4, 3, 3), h=0.01, k=10, move=0.2)
     x = body.X @ _rotation(7).T + [0.3, -1.2, 0.7]
-    energy, gradient, *_ = cells.evaluate(body, x, stiffness=False)
+    energy, gradient, *_ = elements(body, x, False)
     J, mean = cells.volumes(body, x)
     assert abs(energy) < 1e-12 * body.volume.sum() and np.abs(gradient).max() < 1e-12
     assert np.abs(J - 1).max() < 1e-8 and np.abs(mean - 1).max() < 1e-8
@@ -288,7 +211,7 @@ def test_a_rigid_motion_costs_nothing_and_keeps_every_volume():
 def settle(body, x, free, steps=60, most=1e-12):
     at = np.flatnonzero(free.ravel())
     for _ in range(steps):
-        energy, gradient, K, _ = cells.evaluate(body, x)
+        energy, gradient, K, _ = elements(body, x)
         whole = np.zeros((x.size, x.size))
         for own, part in zip(body.corners, K):
             rows = (own[:, None] * 3 + np.arange(3)).ravel()
@@ -297,7 +220,7 @@ def settle(body, x, free, steps=60, most=1e-12):
         move[at] = np.linalg.solve(whole[np.ix_(at, at)], -gradient.ravel()[at])
         share, slope = 1.0, gradient.ravel() @ move
         most_now = lambda share: energy + 1e-4 * share * slope  # noqa: E731, B023
-        while cells.evaluate(body, x + share * move.reshape(x.shape), stiffness=False)[0] > most_now(share):
+        while elements(body, x + share * move.reshape(x.shape), False)[0] > most_now(share):
             share /= 2
             if share < 1e-9:
                 return x
@@ -316,10 +239,9 @@ def test_patch_of_distorted_elements_shears_evenly():
     off = 0.05 * np.random.default_rng(1).uniform(-1, 1, body.X.shape)
     x = body.X @ F.T + ~rim[:, None] * off
     x = settle(body, x, np.repeat(~rim[:, None], 3, 1))
-    at = cells.gradients(body, x).reshape(-1, 3, 3)
-    J = np.linalg.det(at)
-    P = law.isochoric(at, *(q.reshape(-1, *q.shape[2:]) for q in (body.S, body.a, body.k)))[1]
-    stress = np.einsum("nij,nkj->nik", P, at) / J[:, None, None]
+    F = cells.gradients(body, x).reshape(-1, 3, 3)
+    J = np.linalg.det(F)
+    stress = mu * J[:, None, None] ** (-5 / 3) * (F @ np.swapaxes(F, 1, 2))
     assert np.abs(J - 1).max() <= 1e-4
     assert np.abs(stress[:, 0, 1] / (mu * shear) - 1).max() <= 1e-3
 
@@ -354,30 +276,18 @@ def test_no_tetrahedron_turns_inside_out_on_the_way_a_step_allows():
     rng = np.random.default_rng(4)
     for _ in range(20):
         move = rng.normal(size=body.X.shape)
-        share = cells.safe_step(body, body.X, move)
+        share = kept(body, body.X, move)
         at = [cells.volumes(body, body.X + s * share * move)[0].min() for s in np.linspace(0, 1, 60)]
-        assert 0 < share < 1 and min(at) >= 0.99 * cells.KEPT * 0.9
-    assert cells.safe_step(body, body.X, np.full(body.X.shape, 0.3)) == 1.0
+        assert 0 < share < 1 and min(at) >= 0.99 * KEPT * 0.9
+    assert kept(body, body.X, np.full(body.X.shape, 0.3)) == 1.0
     turn = body.X @ np.diag([-1.0, -1.0, 1.0]) - body.X
-    assert cells.volumes(body, body.X + turn)[0].min() > 0 and cells.safe_step(body, body.X, turn) < 0.5
-
-
-def test_the_compiled_step_that_keeps_the_volume_is_that_of_numpy(monkeypatch):
-    if cells._keeps() is None:
-        pytest.skip("needs Rust")
-    body = block((4, 3, 3), move=0.1)
-    rng = np.random.default_rng(5)
-    moves = [size * rng.normal(size=body.X.shape) for size in (0.01, 0.2, 0.6, 2.0)]
-    found = [cells.safe_step(body, body.X, move) for move in moves]
-    monkeypatch.setattr(cells, "_keeps", lambda: None)
-    assert np.allclose(found, [cells.safe_step(body, body.X, move) for move in moves], rtol=1e-9)
-    assert found[0] == 1 and found[-1] < 0.5
+    assert cells.volumes(body, body.X + turn)[0].min() > 0 and kept(body, body.X, turn) < 0.5
 
 
 def test_a_thin_bar_of_the_tissue_bends_nearly_as_easily_as_beams_do():
     thick, long, bulk = 3, 30, region.BULK
     body = block((long, thick, thick), bulk=bulk, loose=region.LOOSE * bulk, firm=region.FIRM * bulk)
-    K = cells.evaluate(body, body.X)[3]
+    K = elements(body, body.X)[3]
     rows = (body.corners[:, :, None] * 3 + np.arange(3)).reshape(len(K), 24)
     at = np.repeat(rows, 24, 1).ravel(), np.tile(rows, (1, 24)).ravel()
     A = coo_matrix((K.ravel(), at), shape=(body.X.size, body.X.size)).tocsr()
@@ -388,13 +298,3 @@ def test_a_thin_bar_of_the_tissue_bends_nearly_as_easily_as_beams_do():
     u[free] = splu(A[free][:, free].tocsc()).solve(-(A[free] @ u))
     beam = 1 / (long**3 / (3 * 3 * thick**4 / 12) + long / (5 / 6 * thick**2))
     assert 1 < (A @ u).reshape(-1, 3)[tip, 2].sum() / beam < 1.6
-
-
-def test_a_tetrahedron_is_free_within_what_it_may_spare_and_held_beyond():
-    off = np.linspace(-0.15, 0.15, 3001)
-    w, push, stiff = law.beyond(off, cells.SPARE, cells.TOE)
-    assert not (w + np.abs(push) + stiff)[np.abs(off) < cells.SPARE].any()
-    assert (push * off >= 0).all() and stiff[0] == stiff[-1] == 1
-    step = off[1] - off[0]
-    assert np.allclose(np.diff(w) / step, (push[1:] + push[:-1]) / 2, atol=1e-6)
-    assert np.allclose(np.diff(push) / step, (stiff[1:] + stiff[:-1]) / 2, atol=3e-3)

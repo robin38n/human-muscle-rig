@@ -169,10 +169,10 @@ def test_the_distance_to_a_joint_is_measured_at_the_crossing(x, joint):
 def test_meeting_a_fully_closed_bone_forgets_cached_pairs():
     s = _block()
     P = s.rest
-    assert len(s._pairs(P)[0][1])
+    assert len(s.on.lists.pressing(P)[0])
     s.meet(s.on.rigid[s.on.faces[:, 0]] > 0, P)
-    assert not len(s._pairs(P)[0][1])
-    near = touch.about(s.on, P, s.on.reach)[0]
+    assert not len(s.on.lists.pressing(P)[0])
+    near = touch.near(s.on, P, s.on.reach)[0]
     assert not (near[:, 1] >= s.soft_points).any()
 
 
@@ -224,8 +224,8 @@ def test_a_barred_step_does_not_open_a_face_on_the_shorter_way(monkeypatch):
     def shut(t, how="closed"):
         return (s.on.rigid[s.on.faces[:, 0]] > 0) & (t[0, 2, 3] > 0.0009)
 
-    monkeypatch.setattr(s, "_ahead", lambda x, P, d, D, bow, share: (d, D, share))
-    monkeypatch.setattr(s, "allowed", lambda x, d, P, D, bow: 0.5 if D[-1, 2] > 0.0009 else 1.0)
+    monkeypatch.setattr(s, "_ahead", lambda x, P, d, D, bow, share, way: (d, D, share))
+    monkeypatch.setattr(s, "way", lambda x, d, P, D, bow=None: (0.5 if D[-1, 2] > 0.0009 else 1.0, None))
 
     seen = []
 
@@ -238,64 +238,12 @@ def test_a_barred_step_does_not_open_a_face_on_the_shorter_way(monkeypatch):
     assert seen[0] == (pytest.approx(0.45), False)
 
 
-def test_sparse_grid_is_coarsened_before_the_cell_count_overflows():
-    if touch._kernel("overlaps") is None:
-        pytest.skip("needs Rust")
-    width = 2.0**-22
-    low = np.array([[0.0] * 3, [width * (1.5 * (2**21 - 1) - 1)] * 3])
-    A, B = np.arange(4).reshape(2, 2), np.arange(4, 8).reshape(2, 2)
-    on = SimpleNamespace(body=np.repeat([0, 1], 4), rigid=np.zeros(8, np.int64), tied=np.full((8, touch.TIES), -1))
-    found = touch._overlapping(low, low + width, A, low, low + width, B, False, on)
-    assert found.tolist() == [[0, 0], [1, 1]]
-
-
-@pytest.mark.parametrize("n", [0, 1, 21, 22, 65, 66])
-def test_overlap_search_with_odd_even_and_zero_median_box_widths(n):
-    if touch._kernel("overlaps") is None:
-        pytest.skip("needs Rust")
-    low = np.zeros((n, 3))
-    low[:, 0] = np.arange(n) % 4
-    high = low.copy()
-    high[: n // 2, 0] += np.arange(n // 2) % 5 + 1
-    edge = np.arange(2 * n).reshape(n, 2)
-    on = SimpleNamespace(
-        body=np.arange(n).repeat(2), rigid=np.zeros(2 * n, np.int64), tied=np.full((2 * n, touch.TIES), -1)
-    )
-    args = low, high, edge, low, high, edge, True, on
-    assert np.array_equal(touch._overlapping(*args), touch._overlapping_by_hand(*args))
-
-
-def test_overlaps_keeps_the_order_with_rigid_edges_first_and_empty_groups(monkeypatch):
-    if touch._kernel("overlaps") is None:
-        pytest.skip("needs Rust")
-    n = 780
-    rng = np.random.default_rng(16)
-    A = np.arange(2 * n).reshape(n, 2)
-    body = rng.integers(0, 6, n).repeat(2)
-    rigid = (body >= 3).astype(np.int64)
-    tied = np.full((2 * n, touch.TIES), -1)
-    tied[::7, 0] = 4
-    low = rng.random((n, 3))
-    high = low + 0.12
-    on = SimpleNamespace(body=body, rigid=rigid, tied=tied)
-    for same in (True, False):
-        other = (low, high, A) if same else (low[256:], high[256:], A[256:])
-        if not same:
-            low[:256] -= 2
-            high[:256] -= 2
-        args = low, high, A, *other, same, on
-        expected = touch._overlapping_by_hand(*args)
-        for threads in (1, 2):
-            monkeypatch.setattr(touch.parallel, "cores", lambda threads=threads: threads)
-            assert np.array_equal(touch._overlapping(*args), expected)
-
-
 def test_a_failed_rest_after_a_release_keeps_the_last_accepted_contact(monkeypatch):
     s = _block()
     T = moved((0, 0, -0.001))
     pair = np.array([s.rest[: s.soft_points, 2].argmax(), *s.on.faces[-1]])
-    monkeypatch.setattr(s, "allowed", lambda *args: 0.0)
-    monkeypatch.setattr(s, "_ahead", lambda x, P, d, D, bow, share: (d, D, share))
+    monkeypatch.setattr(s, "way", lambda *args: (0.0, None))
+    monkeypatch.setattr(s, "_ahead", lambda x, P, d, D, bow, share, way: (d, D, share))
     monkeypatch.setattr(touch, "stopping", lambda *args: pair)
     monkeypatch.setattr(equilibrium, "TRIES", 0)
     monkeypatch.setattr(equilibrium, "LEAST", 0.5)
@@ -349,8 +297,8 @@ def test_a_way_that_ends_has_the_contact_of_the_place_it_ends_at(monkeypatch):
     s, events = _block(), []
     monkeypatch.setattr(equilibrium, "PATIENCE", 1)
     monkeypatch.setattr(equilibrium, "ENOUGH", 2)
-    monkeypatch.setattr(s, "allowed", lambda *_: 0.0)
-    monkeypatch.setattr(s, "_ahead", lambda x, P, d, D, bow, share: (d, D, share))
+    monkeypatch.setattr(s, "way", lambda *_: (0.0, None))
+    monkeypatch.setattr(s, "_ahead", lambda x, P, d, D, bow, share, way: (d, D, share))
     monkeypatch.setattr(s, "settle", lambda x, *_: events.append("rest") or (x, equilibrium.Report(0, True)))
     monkeypatch.setattr(s, "_let_by", lambda *_: events.append("by"))
 

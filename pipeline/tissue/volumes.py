@@ -1,7 +1,10 @@
+from dataclasses import dataclass, replace
+
+import numpy as np
 import warp as wp
 
 from . import device
-from .elements import Vector, f
+from .elements import ENERGY, Vector, f
 
 
 @wp.struct
@@ -26,16 +29,32 @@ def enclosed(s: Closed, x: wp.array(dtype=Vector), volume: wp.array(dtype=f)):
 
 @device.kernel
 def pressed(
-    volume: wp.array(dtype=f), rest: wp.array(dtype=f), stiff: f, lent: wp.array(dtype=f), push: wp.array(dtype=f)
+    volume: wp.array(dtype=f),
+    rest: wp.array(dtype=f),
+    stiff: f,
+    lent: wp.array(dtype=f),
+    told: wp.array(dtype=f),
+    push: wp.array(dtype=f),
 ):
     k = wp.tid()
-    push[k] = stiff * (volume[k] / rest[k] - f(1.0)) + lent[k]
+    off = volume[k] / rest[k] - f(1.0)
+    push[k] = stiff * off + lent[k]
+    wp.atomic_add(told, ENERGY, (f(0.5) * stiff * off + lent[k]) * rest[k] * off)
 
 
 @device.kernel
-def filled(target: wp.array(dtype=f), firm: wp.array(dtype=f), total: wp.array(dtype=f), pressure: wp.array(dtype=f)):
+def filled(
+    volume: wp.array(dtype=f),
+    base: wp.array(dtype=f),
+    target: wp.array(dtype=f),
+    firm: wp.array(dtype=f),
+    told: wp.array(dtype=f),
+    pressure: wp.array(dtype=f),
+):
     m = wp.tid()
-    pressure[m] = firm[m] * (total[m] - target[m])
+    change = volume[m] - target[m]
+    pressure[m] = firm[m] * change
+    wp.atomic_add(told, ENERGY, pressure[m] * (base[m] - target[m] - f(0.5) * change))
 
 
 @device.kernel
@@ -100,3 +119,59 @@ def handed_down(
     for c in range(4):
         if nodes[p, c] >= 0 and share[p, c] != f(0.0):
             wp.atomic_add(out, nodes[p, c], share[p, c] * pushed[p])
+
+
+@dataclass
+class Enclosures(device.Sent):
+    faces: np.ndarray
+    which: np.ndarray
+    rest: np.ndarray
+    middle: np.ndarray = None
+    beyond: np.ndarray = None
+
+    @classmethod
+    def of(cls, X, surfaces):
+        own = [F for F in surfaces if F is not None]
+        faces, which = (
+            np.concatenate([np.zeros((0, 3), np.int64), *own]),
+            np.repeat(np.arange(len(own)), np.array([len(F) for F in own], int)),
+        )
+        out = cls(faces, which, np.ones(len(own)))
+        out.rest = out.volumes(X)
+        return out
+
+    def __len__(self):
+        return len(self.rest)
+
+    def _middle(self, P):
+        if self.middle is not None:
+            return self.middle
+        return P[self.faces[np.searchsorted(self.which, np.arange(len(self))), 0]]
+
+    def closed(self, P):
+        s = Closed()
+        s.faces, s.which = self.sent("faces", self.faces, wp.int32), self.sent("which", self.which, wp.int32)
+        s.middle = device.given(self._middle(P), Vector)
+        return s
+
+    def _measured(self, s, x):
+        volume = device.zeros(len(self), f) if self.beyond is None else device.given(self.beyond, f)
+        device.run(enclosed, len(self.faces), s, x, volume)
+        return volume
+
+    def volumes(self, P):
+        return self._measured(self.closed(P), device.given(P, Vector)).numpy()
+
+    def press(self, s, x, stiff, lent, told, pushed):
+        push = device.empty(len(self), f)
+        given = self.sent("rest", self.rest, f), stiff, device.given(lent, f), told, push
+        device.run(pressed, len(self), self._measured(s, x), *given)
+        device.run(pushing, len(self.faces), s, x, push, pushed, device.zeros((0, 0), Vector))
+        return push
+
+    def part(self, goes, number, P):
+        some = goes[self.faces].any(1)
+        kept, which = np.unique(self.which[some], return_inverse=True)
+        out = Enclosures(self.faces[some], which, self.rest[kept], self._middle(P)[kept])
+        beyond = self.volumes(P)[kept] - out.volumes(P)
+        return replace(out, faces=number[out.faces], beyond=beyond), kept

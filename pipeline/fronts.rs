@@ -3,6 +3,9 @@ mod handed;
 use handed::{Filled, Given};
 
 const NONE: usize = usize::MAX;
+const LEAST: f64 = 1e-12;
+
+type Block = [[f64; 3]; 3];
 
 #[unsafe(no_mangle)]
 pub extern "C" fn beside(
@@ -413,246 +416,69 @@ pub extern "C" fn reaches(
     total as i64
 }
 
-type Block = [[f64; 3]; 3];
-
-struct Columns<'a> {
-    start: &'a [usize],
-    rows: &'a [usize],
-    values: &'a mut [Block],
-}
-
-impl Columns<'_> {
-    #[inline(always)]
-    fn slot(&self, row: usize, column: usize) -> Option<usize> {
-        let start = self.start[column];
-        let rows = &self.rows[start..self.start[column + 1]];
-        let index = rows.partition_point(|&value| value < row);
-        if index < rows.len() && rows[index] == row { Some(start + index) } else { None }
+#[unsafe(no_mangle)]
+pub extern "C" fn carried(
+    nodes: Given<[i64; 4]>,
+    share: Given<[f64; 4]>,
+    start: Given<i64>,
+    to: Given<i64>,
+    much: Given<f64>,
+    mut first: Filled<i64>,
+    mut who: Filled<i64>,
+    mut size: Filled<f64>,
+) -> i64 {
+    let mut at = 0;
+    for (p, (nodes, share)) in nodes.iter().zip(share.iter()).enumerate() {
+        let begin = at;
+        first[p] = at as i64;
+        for (&v, &s) in nodes.iter().zip(share).filter(|&(&v, &s)| v >= 0 && s != 0.0) {
+            for e in start[v as usize] as usize..start[v as usize + 1] as usize {
+                let own = (begin..at).find(|&q| who[q] == to[e]).unwrap_or_else(|| {
+                    who[at] = to[e];
+                    size[at] = 0.0;
+                    at += 1;
+                    at - 1
+                });
+                size[own] += s * much[e];
+            }
+        }
+        let mut kept = begin;
+        for q in begin..at {
+            if size[q].abs() > LEAST {
+                (who[kept], size[kept]) = (who[q], size[q]);
+                kept += 1;
+            }
+        }
+        at = kept;
     }
-
-    fn cell_slots(&self, places: &[i64], slots: &mut [u32]) -> i64 {
-        let mut first = vec![NONE; self.start.len() - 1];
-        let mut next = vec![NONE; places.len()];
-        for (p, &j) in places.iter().enumerate().rev() {
-            if j >= 0 {
-                next[p] = std::mem::replace(&mut first[j as usize], p);
-            }
-        }
-        let mut count = vec![0; places.len() / 8];
-        let mut saved = vec![NONE; first.len()];
-        let mut lost = 0;
-        for (j, mut p) in first.into_iter().enumerate() {
-            if p == NONE {
-                continue;
-            }
-            let span = self.start[j]..self.start[j + 1];
-            for at in span.clone() {
-                saved[self.rows[at]] = at;
-            }
-            while p != NONE {
-                let c = p / 8;
-                for (a, &row) in places[8 * c..][..8].iter().enumerate() {
-                    if row < j as i64 {
-                        continue;
-                    }
-                    let at = saved[row as usize];
-                    if !span.contains(&at) {
-                        lost += 1;
-                        continue;
-                    }
-                    slots[64 * c + count[c]] = ((at << 6) | (a << 3) | (p & 7)) as u32;
-                    count[c] += 1;
-                }
-                p = next[p];
-            }
-        }
-        for (c, n) in count.iter().enumerate() {
-            if *n < 64 {
-                slots[64 * c + n] = u32::MAX;
-            }
-        }
-        lost
-    }
-
-    fn cells(&mut self, matrices: &Matrices, places: &[i64], slots: &mut [u32], reuse: bool) -> i64 {
-        if self.values.len() <= (u32::MAX as usize >> 6) {
-            if !reuse {
-                let lost = self.cell_slots(places, slots);
-                if lost != 0 {
-                    return lost;
-                }
-            }
-            for (c, kept) in slots.chunks_exact(64).enumerate() {
-                let base = 576 * c;
-                for &entry in kept {
-                    if entry == u32::MAX {
-                        break;
-                    }
-                    let at = (entry >> 6) as usize;
-                    let a = ((entry >> 3) & 7) as usize;
-                    let b = (entry & 7) as usize;
-                    matrices.add::<24>(&mut self.values[at], base + 72 * a + 3 * b, 1.0);
-                }
-            }
-            return 0;
-        }
-        let mut lost = 0;
-        for (c, nodes) in places.chunks_exact(8).enumerate() {
-            for (b, &column) in nodes.iter().enumerate() {
-                if column < 0 {
-                    continue;
-                }
-                for (a, &row) in nodes.iter().enumerate() {
-                    if row < column {
-                        continue;
-                    }
-                    if let Some(at) = self.slot(row as usize, column as usize) {
-                        matrices.add::<24>(&mut self.values[at], 576 * c + 72 * a + 3 * b, 1.0);
-                    } else {
-                        lost += 1;
-                    }
-                }
-            }
-        }
-        lost
-    }
-
-    fn pairs<const WIDTH: usize>(
-        &mut self,
-        matrices: &Matrices,
-        pairs: &[[usize; 4]],
-        shares: &[f64],
-        at: &[i64],
-    ) -> i64 {
-        let mut by = vec![0; self.start.len()];
-        for &pair in pairs {
-            for &id in &pair[..WIDTH] {
-                for j in 4 * id..4 * id + 4 {
-                    if at[j] >= 0 && shares[j] != 0.0 {
-                        by[at[j] as usize + 1] += 1;
-                    }
-                }
-            }
-        }
-        let mut count = 0;
-        for i in &mut by {
-            let next = count + *i;
-            *i = count;
-            count = next;
-        }
-        let mut list = vec![0; count];
-        for (p, &pair) in pairs.iter().enumerate() {
-            for (n, &id) in pair[..WIDTH].iter().enumerate() {
-                for i in 0..4 {
-                    let j = 4 * id + i;
-                    if at[j] >= 0 && shares[j] != 0.0 {
-                        let pos = &mut by[at[j] as usize + 1];
-                        list[*pos] = 16 * p + 4 * n + i;
-                        *pos += 1;
-                    }
-                }
-            }
-        }
-        let mut lost = 0;
-        let copies = |i: usize| if i == WIDTH - 1 { 5 - WIDTH as i64 } else { 1 };
-        let mut saved = vec![NONE; self.start.len()];
-        for (column, range) in by.windows(2).enumerate() {
-            if range[1] == range[0] {
-                continue;
-            }
-            let (start, end) = (self.start[column], self.start[column + 1]);
-            for i in start..end {
-                saved[self.rows[i]] = i;
-            }
-            for &code in &list[range[0]..range[1]] {
-                let p = code / 16;
-                let n = (code % 16) / 4;
-                let w = shares[4 * pairs[p][n] + code % 4];
-                for (m, &id) in pairs[p][..WIDTH].iter().enumerate() {
-                    let entry = 144 * p + 36 * m + 3 * n;
-                    for k in 4 * id..4 * id + 4 {
-                        let row = at[k];
-                        let both = w * shares[k];
-                        if row < column as i64 || both == 0.0 {
-                            continue;
-                        }
-                        let slot = saved[row as usize];
-                        if slot < start || slot >= end {
-                            lost += copies(n) * copies(m);
-                        } else {
-                            matrices.add::<12>(&mut self.values[slot], entry, both);
-                        }
-                    }
-                }
-            }
-        }
-        lost
-    }
-}
-
-struct Matrices<'a> {
-    soft: &'a [f64],
-    exact: &'a [f64],
-    mix: f64,
-}
-
-impl Matrices<'_> {
-    fn padded(&self, pairs: &[[usize; 4]], n: usize) -> bool {
-        pairs.iter().all(|p| p[n..].iter().all(|&k| k == p[n - 1]))
-            && [self.soft, self.exact].iter().all(|a| {
-                a.chunks_exact(144).all(|p| {
-                    p[36 * n..].iter().all(|&v| v == 0.0)
-                        && p[..36 * n].chunks_exact(12).all(|r| r[3 * n..].iter().all(|&v| v == 0.0))
-                })
-            })
-    }
-
-    #[inline(always)]
-    fn add<const N: usize>(&self, to: &mut Block, start: usize, both: f64) {
-        let k = &self.soft[start..][..2 * N + 3];
-        if self.exact.is_empty() {
-            for i in 0..3 {
-                for j in 0..3 {
-                    to[i][j] += both * k[N * i + j]
-                }
-            }
-        } else {
-            let e = &self.exact[start..][..2 * N + 3];
-            for i in 0..3 {
-                for j in 0..3 {
-                    let m = N * i + j;
-                    to[i][j] += both * (e[m] + self.mix * (k[m] - e[m]));
-                }
-            }
-        }
-    }
+    first[nodes.len()] = at as i64;
+    at as i64
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn gather(
-    soft: Given<f64>,
-    exact: Given<f64>,
-    mix: f64,
-    pairs: Given<[usize; 4]>,
-    share: Given<f64>,
-    at: Given<i64>,
-    start: Given<usize>,
-    rows: Given<usize>,
-    mut values: Filled<[[f64; 3]; 3]>,
-    mut slots: Filled<u32>,
-    reuse: bool,
+pub extern "C" fn together(
+    sets: Given<i64>,
+    wide: usize,
+    start: Given<i64>,
+    to: Given<i64>,
+    mut first: Filled<i64>,
+    mut member: Filled<i64>,
+    from: usize,
 ) -> i64 {
-    let mut columns = Columns { start: &start, rows: &rows, values: &mut values };
-    let matrices = Matrices { soft: &soft, exact: &exact, mix };
-    if pairs.is_empty() {
-        columns.cells(&matrices, &at, &mut slots, reuse)
-    } else if matrices.padded(&pairs, 2) {
-        columns.pairs::<2>(&matrices, &pairs, &share, &at)
-    } else if matrices.padded(&pairs, 3) {
-        columns.pairs::<3>(&matrices, &pairs, &share, &at)
-    } else {
-        columns.pairs::<4>(&matrices, &pairs, &share, &at)
+    let mut at = from;
+    for (k, set) in sets.chunks_exact(wide).enumerate() {
+        let begin = at;
+        first[k] = at as i64;
+        for &v in set.iter().filter(|&&v| v >= 0) {
+            for &own in &to[start[v as usize] as usize..start[v as usize + 1] as usize] {
+                if !member[begin..at].contains(&own) {
+                    member[at] = own;
+                    at += 1;
+                }
+            }
+        }
     }
+    at as i64
 }
 
 use std::cell::RefCell;

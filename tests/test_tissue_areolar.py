@@ -3,6 +3,7 @@ import pytest
 
 from pipeline.tissue import areolar, equilibrium
 
+from .evaluated import layer as evaluated
 from .test_tissue_equilibrium import MU, box, moved, soft
 
 GAP = 0.001
@@ -60,13 +61,12 @@ def _off(system, way):
 def test_a_neighbour_that_parts_is_drawn_by_the_pressure_over_the_surface_that_faced_it(pair):
     system, between = pair
     P, pull = _off(system, (0, 0, 0))
-    assert pull.pressed(P)[0] == 0 and not pull.pressed(P)[1].any()
+    assert evaluated(pull, P)[0] == 0 and not evaluated(pull, P)[1].any()
     assert (system.rest[between.points, 2] == GAP).all()
     for part in (0.003, 0.007):
         P, pull = _off(system, (0, 0, -part))
-        _, g, _ = pull.pressed(P)
-        assert -g[:, 0].sum(0) == pytest.approx([0, 0, -areolar.PULL * 0.078 * 0.020], rel=0.02, abs=1e-9)
-        assert not g[:, 1:].any()
+        _, g, _ = evaluated(pull, P)
+        assert -g.sum(0) == pytest.approx([0, 0, -areolar.PULL * 0.078 * 0.020], rel=0.02, abs=1e-9)
     P, pull = _off(system, (0, 0, -areolar.FAR - 0.001))
     assert not len(pull.pairs)
 
@@ -74,12 +74,12 @@ def test_a_neighbour_that_parts_is_drawn_by_the_pressure_over_the_surface_that_f
 def test_nothing_holds_neighbours_against_gliding(pair):
     system, _ = pair
     P, pull = _off(system, (0, 0, -0.004))
-    energy = pull.pressed(P)[0]
+    energy = evaluated(pull, P)[0]
     for way in ((0.013, 0.007, -0.004), (-0.021, 0.0, -0.004)):
         Q = system.points(system.X, moved((0, 0, 0), way)(1.0))
         its = system.areolar.glide(Q)
-        assert its.pressed(Q)[0] == pytest.approx(energy, rel=1e-9)
-        assert np.abs(its.pressed(Q)[1][:, 0, :2]).max() < 1e-9 * areolar.PULL
+        assert evaluated(its, Q)[0] == pytest.approx(energy, rel=1e-9)
+        assert np.abs(evaluated(its, Q)[1][:, :2]).max() < 1e-9 * areolar.PULL
         assert np.abs(its.faces - pull.faces).max() > 0.004
 
 
@@ -127,8 +127,8 @@ def test_gliding_in_rust_keeps_every_face_and_force_from_numpy(pair, monkeypatch
             monkeypatch.setattr(areolar, "_glide", lambda: glide)
             fast = layer.glide(np.asfortranarray(Q))
             assert face.tobytes() == expected.tobytes()
-            for a, b in zip((slow.faces, *slow.pressed(Q)), (fast.faces, *fast.pressed(Q))):
-                assert np.array_equal(a, b)
+            for name in ("pairs", "faces", "size", "least"):
+                assert np.array_equal(getattr(slow, name), getattr(fast, name))
     assert called == [len(which)] * 12
 
 
@@ -175,10 +175,10 @@ def test_what_draws_neighbours_together_has_the_forces_and_the_stiffness_that_it
     P, pull = _off(system, (0, 0, -0.0006))
     P = P + rng.normal(size=P.shape) * 1e-4
     D, h = rng.normal(size=P.shape) * 1e-4, 1e-3
-    along = lambda P: np.einsum("mj,mj->", pull.pressed(P, False)[1][:, 0], D[pull.pairs[:, 0]])  # noqa: E731
-    energy, _, H = pull.pressed(P)
+    along = lambda P: (evaluated(pull, P, False)[1] * D).sum()  # noqa: E731
+    energy, _, H = evaluated(pull, P)
     assert energy > 0
-    ahead, back = (pull.pressed(P + s * h * D, False)[0] for s in (1, -1))
+    ahead, back = (evaluated(pull, P + s * h * D, False)[0] for s in (1, -1))
     assert (ahead - back) / (2 * h) == pytest.approx(along(P), rel=1e-5)
     own = D[pull.pairs[:, 0]]
     bends = (along(P + h * D) - along(P - h * D)) / (2 * h)
@@ -188,7 +188,7 @@ def test_what_draws_neighbours_together_has_the_forces_and_the_stiffness_that_it
     goes[pull.pairs[0, 0]] = True
     part = pull.part(goes, np.arange(len(P)))
     assert len(part.pairs) == 1 and pull.part(np.zeros(len(P), bool), np.arange(len(P))) is None
-    assert np.array_equal(part.pressed(P)[1], pull.pressed(P)[1][:1])
+    assert np.array_equal(evaluated(part, P)[1][goes], evaluated(pull, P)[1][goes])
 
 
 def test_rest_reports_the_force_left_after_refreshing_the_pulls(pair):
@@ -463,12 +463,12 @@ def test_a_pull_turns_gradually_across_a_crease_and_does_not_double():
         P[-1, 0] = 0.002 + dx
         pull = layer.glide(P)
         assert len(pull.size) == 2 and sum(pull.size) == pytest.approx(1.0)
-        forces.append(pull.pressed(P, False)[1].sum((0, 1)))
+        forces.append(evaluated(pull, P, False)[1].sum(0))
     assert np.allclose(forces, [0.5, 0.5, 0.0], atol=1e-5)
     layer.on.bare = np.array([False, True])
     pull = layer.glide(P)
     assert np.array_equal(pull.size, [1.0])
-    assert np.allclose(pull.pressed(P, False)[1].sum((0, 1)), [0.0, 1.0, 0.0])
+    assert np.allclose(evaluated(pull, P, False)[1].sum(0), [0.0, 1.0, 0.0])
 
 
 def test_a_pull_near_the_end_of_a_fold_is_continuous_when_both_projections_reach_an_edge():
@@ -478,7 +478,7 @@ def test_a_pull_near_the_end_of_a_fold_is_continuous_when_both_projections_reach
         P[-1] = [0.003 + dx, 0.003, 0.008]
         pull = layer.glide(P)
         assert len(pull.size) == 2 and sum(pull.size) == pytest.approx(1.0)
-        forces.append(pull.pressed(P, False)[1].sum((0, 1)))
+        forces.append(evaluated(pull, P, False)[1].sum(0))
     assert forces[1][0] == pytest.approx(forces[1][1])
     assert forces[1][2] > 0
     assert np.allclose(forces, forces[1], atol=1e-5)
@@ -524,7 +524,7 @@ def test_the_two_sides_of_a_hollow_can_meet_at_just_one_vertex(native, monkeypat
         P[-1, 0] = 0.003 + dx
         pull = layer.glide(P)
         assert len(pull.size) == 2 and sum(pull.size) == pytest.approx(1.0)
-        np.testing.assert_allclose(pull.pressed(P, False)[1].sum((0, 1)), [0.5, 0.5, 0.0], atol=1e-5)
+        np.testing.assert_allclose(evaluated(pull, P, False)[1].sum(0), [0.5, 0.5, 0.0], atol=1e-5)
     layer.on.bare = np.array([False, True])
     assert np.array_equal(layer.glide(P).size, [1.0])
     layer.on.bare = None
@@ -611,43 +611,16 @@ def test_the_crease_shares_match_across_both_projectors(pair, monkeypatch):
                         assert np.array_equal(a, b)
 
 
-@pytest.mark.skipif(areolar._pulls() is None, reason="needs the native distance forces")
-def test_pulls_against_faces_edges_and_corners_agree_with_the_full_derivatives(monkeypatch):
-    rng = np.random.default_rng(2362)
-    real = areolar._pulls()
-    n = 4096
-    P = rng.normal(size=(n, 3)) * 0.002
-    triangle = rng.normal(size=(n, 3, 3)) * 0.003
-    pairs = np.repeat(np.arange(n, dtype=np.int64)[:, None], 4, axis=1)
-    sizes, least = rng.uniform(0, 0.02, n), rng.uniform(0, 0.004, n)
-    pull = areolar.Pull(pairs, triangle, sizes, least)
-    points = np.concatenate([P[:, None], triangle], axis=1)
-    assert np.unique(areolar.touch.case(areolar.touch.FACE, points)).size == 7
-    for use in (True, False):
-        monkeypatch.setattr(areolar, "_pulls", lambda: None)
-        d = areolar._distance(P, triangle)
-        e, g, H = pull.pressed(P, use)
-        monkeypatch.setattr(areolar, "_pulls", lambda: real)
-        assert np.allclose(areolar._distance(P, triangle), d, atol=1e-16, rtol=1e-12)
-        value, gradient, stiff = pull.pressed(np.asfortranarray(P), use)
-        assert value == pytest.approx(e, rel=1e-13)
-        assert np.allclose(gradient, g, atol=1e-14, rtol=1e-11)
-        if use:
-            assert np.allclose(stiff, H, atol=1e-10, rtol=1e-10)
-        else:
-            assert stiff is None
-
-
-def test_a_rest_gap_is_slack_for_either_implementation_of_the_pulls(monkeypatch):
+def test_a_rest_gap_is_slack():
     rng = np.random.default_rng(9261)
     P = rng.normal(size=(256, 3)) * 0.002
     triangle = rng.normal(size=(256, 3, 3)) * 0.003
     pairs = np.repeat(np.arange(len(P), dtype=np.int64)[:, None], 4, axis=1)
-    for kernel in (areolar._pulls(), None):
-        monkeypatch.setattr(areolar, "_pulls", lambda kernel=kernel: kernel)
-        pull = areolar.Pull(pairs, triangle, np.ones(len(P)), areolar._distance(P, triangle))
-        e, g, H = pull.pressed(P)
-        assert e == 0 and not g.any() and not H.any()
+    pull = areolar.Pull(pairs, triangle, np.ones(len(P)), areolar._distance(P, triangle))
+    e, g, H = evaluated(pull, P)
+    assert e == 0 and not g.any() and not H.any()
+    pull = areolar.Pull(pairs, triangle, np.ones(len(P)), 0.5 * pull.least)
+    assert (evaluated(pull, P)[1] != 0).any(1).all()
 
 
 def test_a_hidden_surface_keeps_its_own_gap_when_the_neighbour_in_front_moves_away():
@@ -670,12 +643,12 @@ def test_a_hidden_surface_keeps_its_own_gap_when_the_neighbour_in_front_moves_aw
     V[6:, 2] = 3 * GAP
     tissue.look(V)
     assert np.array_equal(tissue.pulls[1], [2])
-    E, g, H = tissue.glide(V).pressed(V)
+    E, g, H = evaluated(tissue.glide(V), V)
     assert not E and not g.any() and not H.any()
     V[6:, 2] = 8 * GAP
     tissue.look(V)
-    E, g, _ = tissue.glide(V).pressed(V)
-    assert E > 0 and g[0, 0, 2] < 0
+    E, g, _ = evaluated(tissue.glide(V), V)
+    assert E > 0 and g[0, 2] < 0
 
 
 def test_a_corner_seen_from_three_bodies_shares_its_area_at_equal_distance():
@@ -743,7 +716,7 @@ def test_an_extra_edge_on_one_side_of_a_fold_leaves_the_force_balanced(native, m
             layer.pulls = np.array([0]), np.array([face], np.int64), np.array([1.0])
             pull = layer.glide(P)
             assert pull.size.sum() == pytest.approx(1.0)
-            np.testing.assert_allclose(pull.pressed(P, False)[1].sum((0, 1)), [0.5, 0.5, 0.0], atol=1e-6)
+            np.testing.assert_allclose(evaluated(pull, P, False)[1].sum(0), [0.5, 0.5, 0.0], atol=1e-6)
 
 
 @pytest.mark.parametrize("native", [False, True])

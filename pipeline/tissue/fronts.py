@@ -1,11 +1,11 @@
 import functools
 
 import numpy as np
+import warp as wp
 
-from .. import blas, graph, native, solvers
-
-TOGETHER = 2e5
-ALONE = 3e7
+from .. import blas, native
+from . import blocks, device
+from .elements import Matrix, f
 
 
 class NotPositive(ArithmeticError):
@@ -17,94 +17,112 @@ def _kernel(name):
     return native.compiled("fronts", name)
 
 
-def beside(count, sets, low=False):
-    if (kernel := _kernel("beside")) is None:
-        keys = [np.arange(count) * (count + 1)]
-        for own in sets:
-            a, b = np.broadcast_arrays(own[:, :, None], own[:, None, :])
-            both = (a >= 0) & (b >= a if low else b >= 0)
-            keys.append(np.unique(a[both] * count + b[both]))
-        keys = np.unique(np.concatenate(keys))
-        return np.concatenate([[0], np.cumsum(np.bincount(keys // count, minlength=count))]), keys % count
-    member = np.ascontiguousarray(np.concatenate([np.zeros(0, np.int64), *(own.ravel() for own in sets)]))
-    wide = np.concatenate([np.zeros(0, np.int64), *(np.full(len(own), own.shape[1]) for own in sets)])
-    first, begin, room = np.concatenate([[0], np.cumsum(wide)]).astype(np.int64), np.empty(count + 1, np.int64), 64
+def beside(count, first, member, low=False):
+    begin, room = np.empty(count + 1, np.int64), 64
     while True:
         out = np.empty(room * count, np.int64)
-        found = kernel(first, member, low, begin, out)
-        if found < 0:
-            raise MemoryError("no room for the pattern of the matrix")
+        found = _kernel("beside")(first, member, low, begin, out)
         if found <= len(out):
             return begin, out[:found]
         room = found // max(count, 1) + 1
 
 
-def ordered(count, begin, beside):
-    if (kernel := _kernel("ordered")) is None:
-        return [np.arange(count)]
+def ordered(count, begin, beside, together):
     order, first = np.empty(count, np.int64), np.empty(count + 1, np.int64)
-    found = kernel(begin, beside, TOGETHER, order, first)
-    if found < 0:
-        raise MemoryError("no room for the order of elimination")
+    found = _kernel("ordered")(begin, beside, together, order, first)
     return np.split(order, first[1:found])
 
 
-class Matrix:
-    _cell_slots = _retry = None
+class Unknowns(device.Sent):
+    def __init__(self, free, nodes, share):
+        first = np.concatenate([[0], np.cumsum(free)]).astype(np.int64)
+        self.count = int(first[-1])
+        self.nodes = first, np.arange(self.count), np.ones(self.count)
+        self.points = self._carried(nodes, share)
 
-    def __init__(self, free, sets, order=None):
-        n = len(free)
-        self.nodes = np.flatnonzero(free)
-        count = len(self.nodes)
-        self.place = np.full(n + 1, -1, np.int64)
+    def _carried(self, nodes, share):
+        first, to, much = self.nodes
+        room = int(np.append(np.diff(first), 0)[nodes].sum())
+        out = np.zeros(len(nodes) + 1, np.int64), np.empty(room, np.int64), np.empty(room)
+        given = np.ascontiguousarray(nodes, np.int64), np.ascontiguousarray(share, np.float64)
+        many = _kernel("carried")(*given, first, to, much, *out)
+        return out[0], out[1][:many].copy(), out[2][:many].copy()
+
+    def members(self, cubes, pairs):
+        given = [(cubes, *self.nodes[:2]), *((own, *self.points[:2]) for own in pairs)]
+        room = sum(int(np.append(np.diff(first), 0)[own].sum()) for own, first, _ in given)
+        firsts, member, at = [np.empty(len(own), np.int64) for own, *_ in given], np.empty(room, np.int64), 0
+        for (own, first, to), begin in zip(given, firsts):
+            own = np.ascontiguousarray(own, np.int64)
+            at = _kernel("together")(own.ravel(), own.shape[1], first, to, begin, member, at)
+        return np.concatenate([*firsts, [at]]), member[:at]
+
+    def of(self, name):
+        out, (first, to, much) = blocks.Unknowns(), getattr(self, name)
+        out.first, out.to = self.sent(f"{name} first", first, wp.int32), self.sent(f"{name} to", to, wp.int32)
+        out.much = self.sent(f"{name} much", much, f)
+        return out
+
+
+class Pattern:
+    together = 2e5
+
+    def __init__(self, unknowns, cubes, pairs=(), order=None):
+        self.unknowns, n = unknowns, unknowns.count
+        first, member = unknowns.members(cubes, pairs)
         if order is None:
-            self.place[self.nodes] = np.arange(count)
-            order = ordered(count, *beside(count, [self.place[own] for own in sets]))
-        self.fronts = order
-        self.order = self.nodes[np.concatenate(order)]
-        self.place[self.order] = np.arange(count)
-        self.start, self.rows = beside(count, [self.place[own] for own in sets], low=True)
-        self.values = np.zeros((len(self.rows), 3, 3))
-        self._analyse()
-        self._lu = None
-
-    def _analyse(self):
-        self.first = np.concatenate([[0], np.cumsum([len(nodes) for nodes in self.fronts])]).astype(np.int64)
+            order = ordered(n, *beside(n, first, member), self.together)
+        self.fronts, place = order, np.empty(n, np.int64)
+        place[np.concatenate(order)] = np.arange(n)
+        self.start, self.rows = beside(n, first, place[member], low=True)
+        self.first = np.concatenate([[0], np.cumsum([len(own) for own in order])]).astype(np.int64)
         parent = self._reached()
         size, beyond, kids = np.diff(self.first), np.diff(self.reach), np.flatnonzero(parent >= 0)
         self.child = np.append(kids[np.argsort(parent[kids], kind="stable")], 0)
         self.children = np.zeros(len(size) + 1, np.int64)
         self.children[1:] = np.cumsum(np.bincount(parent[kids], minlength=len(size)))
-        self.panel = np.concatenate([[0], np.cumsum(9 * size * (size + beyond))]).astype(np.int64)
-        self.widest = int(3 * max(beyond.max(initial=0), size.max(initial=0))) + 1
         self.work = 27.0 * (size**3 / 3 + size**2 * beyond + size * beyond**2)
-        self._levels(parent)
+        self.total, self.parent = float(self.work.sum()), parent
+        self.blocks = out = blocks.Blocks()
+        out.place, out.first = device.given(place, wp.int32), device.given(self.start, wp.int32)
+        out.rows, out.lost = device.given(self.rows, wp.int32), device.zeros(1, wp.int32)
+        out.values = device.zeros(len(self.rows), Matrix)
 
     def _reached(self):
-        count, kernel = len(self.fronts), _kernel("reaches")
+        count, room, found = len(self.fronts), 4 * len(self.rows) + 1, -1
         parent, self.reach = np.full(count, -1), np.zeros(count + 1, np.int64)
-        if kernel is not None:
-            room, found = 4 * len(self.rows) + 1, -1
-            while found == -1:
-                self.bound = np.zeros(room, np.int64)
-                found = kernel(self.first, self.start, self.rows, parent, self.reach, self.bound)
-                room *= 2
-            if found < 0:
-                raise MemoryError("no room for the fronts of the matrix")
-            self.bound = self.bound[: found + 1].copy()
-            return parent
-        bound, kids = [], [[] for _ in range(count)]
-        for s in range(count):
-            begin, end = self.first[s], self.first[s + 1]
-            reach = self.rows[self.start[begin] : self.start[end]]
-            reach = np.unique(np.concatenate([reach, *(bound[k] for k in kids[s])]))
-            bound.append(reach[reach >= end])
-            if len(bound[s]):
-                parent[s] = np.searchsorted(self.first, bound[s][0], "right") - 1
-                kids[parent[s]].append(s)
-        self.reach[1:] = np.cumsum([len(b) for b in bound])
-        self.bound = np.concatenate([*bound, [0]]).astype(np.int64)
+        while found == -1:
+            bound = np.zeros(room, np.int64)
+            found = _kernel("reaches")(self.first, self.start, self.rows, parent, self.reach, bound)
+            room *= 2
+        self.bound = bound[: found + 1].copy()
         return parent
+
+    def gather(self, corners, K, families, shares=(1.0, 1.0)):
+        nodes, points = self.unknowns.of("nodes"), self.unknowns.of("points")
+        self.blocks.values.zero_()
+        self.blocks.lost.zero_()
+        device.run(blocks.added, (len(corners), 36), corners, *K, shares[0], nodes, self.blocks)
+        for pairs, sharp, soft in families:
+            share = 0.0 if soft is sharp else shares[1]
+            device.run(blocks.added, (len(pairs), 10), pairs, sharp, soft, share, points, self.blocks)
+        if lost := device.number(self.blocks.lost):
+            raise KeyError(f"{lost} blocks lie outside the pattern of the matrix")
+
+
+class Factor(Pattern):
+    _retry = _wide = None
+
+    def __init__(self, unknowns, cubes, pairs=(), order=None):
+        super().__init__(unknowns, cubes, pairs, order)
+        size, beyond = np.diff(self.first), np.diff(self.reach)
+        self.order = np.flatnonzero(np.diff(unknowns.nodes[0]))[np.concatenate(self.fronts)]
+        self.place = np.full(len(unknowns.nodes[0]), -1)
+        self.place[self.order] = np.arange(len(self.order))
+        self.panel = np.concatenate([[0], np.cumsum(9 * size * (size + beyond))]).astype(np.int64)
+        self.widest = int(3 * max(beyond.max(initial=0), size.max(initial=0))) + 1
+        self._levels(self.parent)
+        self._lu = np.empty(int(self.panel[-1]))
 
     def _levels(self, parent):
         total = self.work.copy()
@@ -129,98 +147,16 @@ class Matrix:
         own = np.repeat(self.first[trunk] - np.cumsum(size) + size, size) + np.arange(size.sum())
         self.compact = np.full(self.first[-1], -1)
         self.compact[own] = np.arange(len(own))
-        self.inside, self.total = 3 * len(own), float(self.work.sum())
-
-    def clear(self):
-        self.values[:] = 0
-
-    def add_cells(self, corners, K, exact=None, share=1.0):
-        at = np.ascontiguousarray(self.place[corners])
-        if self._gathered(K, exact, share, None, None, at, len(at)):
-            K = K if share == 1 else exact + share * (K - exact)
-            self._add(at, K.reshape(len(K), 8, 3, 8, 3))
-
-    def add_pairs(self, pairs, H, nodes, shares, exact=None, share=1.0):
-        if not len(pairs):
-            return
-        self.add_contacts([(pairs, H)], nodes, shares, [exact], share)
-
-    def add_contacts(self, contacts, nodes, shares, sharp, share):
-        at = np.ascontiguousarray(self.place[nodes])
-        for (pairs, H), exact in zip(contacts, sharp):
-            if not len(pairs):
-                continue
-            if self._gathered(H, exact, share, pairs, shares, at, len(pairs)):
-                H = H if share == 1 else exact + share * (H - exact)
-                own, part = at[pairs].reshape(len(pairs), 16), shares[pairs].reshape(len(pairs), 16)
-                wide = np.repeat(np.repeat(H.reshape(-1, 4, 3, 4, 3), 4, 1), 4, 3)
-                self._add(own, part[:, :, None, None, None] * wide * part[:, None, None, :, None])
-
-    def _gathered(self, K, exact, share, pairs, shares, at, count):
-        if (kernel := _kernel("gather")) is None:
-            return True
-        K = np.ascontiguousarray(K)
-        exact = np.empty(0) if share == 1 or K is exact else np.ascontiguousarray(exact)
-        reuse, cells = False, pairs is None
-        if pairs is None:
-            reuse = self._cell_slots is not None and np.array_equal(at, self._cell_slots[0])
-            slots = self._cell_slots[1] if reuse else np.empty((count, 8, 8), np.uint32)
-            pairs, shares = np.empty((0, 4), np.int64), np.empty(0)
-        else:
-            slots = np.empty(0, np.uint32)
-            pairs, shares = np.ascontiguousarray(pairs), np.ascontiguousarray(shares)
-        self._found(kernel(K, exact, share, pairs, shares, at, self.start, self.rows, self.values, slots, reuse))
-        if cells and not reuse:
-            self._cell_slots = at, slots
-        return False
-
-    def _add(self, at, blocks):
-        count, keys = len(self.order), np.repeat(np.arange(len(self.order)), np.diff(self.start))
-        keys = keys * count + self.rows
-        for i in range(at.shape[1]):
-            for j in range(at.shape[1]):
-                on = (at[:, i] >= at[:, j]) & (at[:, j] >= 0)
-                key = at[on, j] * count + at[on, i]
-                where = np.minimum(np.searchsorted(keys, key), len(keys) - 1)
-                some = np.abs(blocks[on, i, :, j]).max((1, 2), initial=0) > 0
-                self._found(int((keys[where] != key)[some].sum()))
-                np.add.at(self.values, where[some], blocks[on, i, :, j][some])
-
-    @staticmethod
-    def _found(lost):
-        if lost:
-            raise KeyError(f"{lost} blocks lie outside the pattern of the matrix")
-
-    def whole(self):
-        n = len(self.order)
-        rows = (self.rows[:, None] * 3 + np.arange(3)).repeat(3, 1).ravel()
-        block = np.repeat(np.arange(n), np.diff(self.start))
-        cols = (3 * block[:, None] + np.tile(np.arange(3), 3)).ravel()
-        low, strict = rows >= cols, rows > cols
-        values = self.values.ravel()
-        return graph.Rows.listed(
-            np.concatenate([rows[low], cols[strict]]),
-            np.concatenate([cols[low], rows[strict]]),
-            np.concatenate([values[low], values[strict]]),
-            3 * n,
-        )
+        self.inside = 3 * len(own)
 
     def factorize(self):
-        kernel = _kernel("factorize")
-        if kernel is None or blas.provider() is None:
-            try:
-                self._lu = solvers.Factored(self.whole())
-            except np.linalg.LinAlgError as error:
-                raise NotPositive("the stiffness has a direction it does not resist") from error
-            return
-        if self._lu is None:
-            self._lu = np.empty(int(self.panel[-1]))
         functions = blas.addresses("dpotrf", "dtrsm", "dsyrk", "dgemm")
         branch, branches = self._retry or (self.branch, self.branches)
-        self._retry = None
+        self._retry = self._wide = None
         with blas.undivided():
-            failed = kernel(self.first, self.reach, self.bound, self.children, self.child, self.panel,
-                            self.start, self.rows, self.values, self._lu, branch, branches[-1], *functions)  # fmt: skip
+            failed = _kernel("factorize")(
+                self.first, self.reach, self.bound, self.children, self.child, self.panel, self.start, self.rows,
+                self.blocks.values.numpy(), self._lu, branch, branches[-1], *functions)  # fmt: skip
         if failed < 0:
             raise MemoryError("no room for a front")
         if failed:
@@ -234,20 +170,20 @@ class Matrix:
                 self._retry = branch, branches
             raise NotPositive("the stiffness has a direction it does not resist")
 
+    def widen(self, firm, slopes):
+        half = self._half(slopes.numpy())
+        self._wide = np.linalg.inv(np.diag(1 / firm) + half @ half.T), half
+
     def solve(self, b):
-        return self.solve_all(b[None])[0]
-
-    def solve_all(self, b):
-        if isinstance(self._lu, np.ndarray):
-            return self._placed(self._substituted(self._ordered(b), 0))
-        return self._placed(self._lu.solve(b[:, self.order].reshape(len(b), -1).T).T if len(b) else b[:, self.order])
-
-    def _ordered(self, b):
-        return np.take(np.asarray(b, dtype=np.float64), self.order, axis=1)
-
-    def _placed(self, x):
-        out = np.zeros((len(x), len(self.place) - 1, 3))
-        out[:, self.order] = x.reshape(len(x), len(self.order), 3)
+        x = np.take(b[None], self.order, axis=1)
+        if self._wide is None:
+            x = self._substituted(x, 0)
+        else:
+            small, wide = self._wide
+            x = self._substituted(x, 1)
+            x = self._substituted(x - (x @ wide.T @ small) @ wide, -1)
+        out = np.zeros_like(b)
+        out[self.order] = x.reshape(-1, 3)
         return out
 
     def _substituted(self, x, way):
@@ -262,21 +198,20 @@ class Matrix:
                 raise MemoryError("no room to solve")
         return x
 
-    def half(self, b):
-        return self._substituted(self._ordered(b), 1) if isinstance(self._lu, np.ndarray) else b
+    def _half(self, b):
+        return self._substituted(np.take(b, self.order, axis=1), 1)
 
-    def half_at(self, nodes, forces):
-        ours, on = isinstance(self._lu, np.ndarray), self.place[nodes] >= 0
-        x = np.zeros((len(nodes), len(self.order) if ours else len(self.place) - 1, 3))
-        np.add.at(x, (np.nonzero(on)[0], (self.place[nodes] if ours else nodes)[on]), forces[on])
-        return self._substituted(x, 1) if ours else x
+    def release(self):
+        self._halves, self._felt = np.zeros((0, 3 * len(self.order))), np.zeros((0, 0))
 
-    def back(self, a):
-        return (
-            self._placed(self._substituted(np.array(a), -1)) if isinstance(self._lu, np.ndarray) else self.solve_all(a)
-        )
-
-    def across(self, a, b):
-        if isinstance(self._lu, np.ndarray):
-            return a @ b.T
-        return a.reshape(len(a), -1) @ self.solve_all(b).reshape(len(b), -1).T
+    def press(self, nodes, forces):
+        x, on = np.zeros((len(nodes), len(self.order), 3)), self.place[nodes] >= 0
+        np.add.at(x, (np.nonzero(on)[0], self.place[nodes][on]), forces[on])
+        new, before = self._substituted(x, 1), len(self._halves)
+        self._halves = np.concatenate([self._halves, new])
+        rows = new @ self._halves.T
+        if self._wide is not None:
+            small, wide = self._wide
+            rows -= new @ wide.T @ small @ (self._halves @ wide.T).T
+        self._felt = np.block([[self._felt, rows[:, :before].T], [rows]])
+        return self._felt

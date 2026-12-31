@@ -8,7 +8,7 @@ import numpy as np
 from .. import catalog, graph, meshops, pose, stretch
 from ..forms import spec_of
 from ..tree import Tree
-from . import anatomy, areolar, cage, cells, equilibrium, fibres, law, measure, membrane, refine, sheet, touch, wrap
+from . import anatomy, areolar, cage, cells, equilibrium, fibres, law, measure, refine, sheet, touch, wrap
 
 SIDE = 0.008
 MU = 1000.0
@@ -83,7 +83,7 @@ class Region:
     _looked: ClassVar = None, ()
 
     def __getstate__(self):
-        return {key: value for key, value in vars(self).items() if key not in ("_looked", "motion")}
+        return {key: value for key, value in vars(self).items() if key not in ("_looked", "_along", "motion")}
 
     @cached_property
     def motion(self):
@@ -142,19 +142,24 @@ class Region:
     def none(self):
         return np.ones((int(self.system.first_cell[len(self.names)]), 6))
 
+    @cached_property
+    def _along(self):
+        out = np.zeros((*self.system.cells.volume.shape, 3))
+        for k, name in enumerate(self.names):
+            out[self.system.first_cell[k] : self.system.first_cell[k + 1]] = self.fibres[name].direction
+        return out
+
     def reference(self, x, angles):
-        s, out, R = self.system, self.none(), self.matrices(angles)[:, :3, :3]
+        s, out, stretched, R = self.system, self.none(), None, self.matrices(angles)[:, :3, :3]
         for k, name in enumerate(self.names):
             ones, others = self.held[name]
             turned = sum(a * b * _apart(R, one, other) for one, a in ones for other, b in others)
             turned = np.minimum(turned / WAKING, 1.0)
             if np.max(turned) < 1e-6:
                 continue
-            at = slice(s.first_cell[k], s.first_cell[k + 1])
-            F = cells.gradients(s.cells, x, at)
-            way = self.fibres[name]
-            long = np.linalg.norm(np.einsum("ctij,ctj->cti", F, way.direction), axis=2)
-            long = self.evens[name](long / np.cbrt(np.linalg.det(F)))
+            at, way = slice(s.first_cell[k], s.first_cell[k + 1]), self.fibres[name]
+            stretched = cells.stretches(s.cells, x, self._along)[1] if stretched is None else stretched
+            long = self.evens[name](stretched[at])
             own = np.clip((1 - self.tones[name](turned**2 * (3 - 2 * turned))) * long, LEAST, 1.0)
             out[at] = np.where(way.clear & (way.tendon < 1), own, 1.0)
         return out
@@ -563,7 +568,7 @@ def _joined(both, ours, theirs, shared):
 
 
 def _reinforce(system, flesh, volume, local, pins):
-    system.membrane = membrane.Membrane.of(sheet.Sheet.of(system.rest, flesh, THICK, FASCIA * MU))
+    system.membrane = sheet.Membrane.of(sheet.Sheet.of(system.rest, flesh, THICK, FASCIA * MU))
     system.cells.support(system.stress)
     system.firmness = (*system.firmness[:2], system.firmness[2] * volume)
     system.straying *= local

@@ -4,7 +4,9 @@ import numpy as np
 import pytest
 
 from pipeline import meshops
-from pipeline.tissue import cage, cells, equilibrium, expel, law, measure, membrane, sheet, touch
+from pipeline.tissue import cage, cells, equilibrium, expel, law, measure, sheet, volumes
+
+from .evaluated import elements, layer, spread, step
 
 MU = 1000.0
 
@@ -84,22 +86,6 @@ def test_each_sample_falls_in_the_same_tetrahedron_in_every_cube(fine):
         np.testing.assert_array_equal(whole, np.bincount(number, minlength=6))
 
 
-def test_a_moving_bone_still_pushes_on_cells_with_zero_nodal_motion():
-    system = object.__new__(equilibrium.System)
-    system.n = 1
-    system.cells = object.__new__(cells.Cells)
-    system.cells.corners = np.array([[0, -1, -1, -1, -1, -1, -1, -1]])
-    system.carry = np.eye(4, 1)
-    spring = np.zeros((1, 12, 12))
-    spring[0, :3, 3:6] = spring[0, 3:6, :3] = -np.eye(3)
-    spring[0, :3, :3] = spring[0, 3:6, 3:6] = np.eye(3)
-    state = equilibrium.State(0, None, None, np.ones((1, 24, 24)), [(np.arange(4)[None], spring)])
-    surface = np.zeros((4, 3))
-    surface[1] = (1, 2, 3)
-    result = system._product(state, np.zeros((1, 3)), surface)
-    np.testing.assert_array_equal(result, -surface[1:2])
-
-
 def test_a_cage_carries_every_point_with_shares_that_are_never_negative():
     V, F = box([0.0013, 0.0021, 0.0032], [0.0313, 0.0521, 0.0232], (6, 10, 4))
     own = cage.around(V, F, 0.008)
@@ -152,7 +138,7 @@ def test_nothing_in_a_cage_hangs_as_on_a_hinge(seed):
     bulk = np.full(len(own.corners), 50 * MU)
     body = cells.Cells(own.X, own.corners, own.filled, S, np.stack([m, m], 2), stiff, bulk, 0.05 * bulk)
     whole = np.zeros((own.X.size, own.X.size))
-    for corners, part in zip(own.corners, cells.evaluate(body, own.X)[2]):
+    for corners, part in zip(own.corners, elements(body, own.X)[2]):
         rows = (np.maximum(corners, 0)[:, None] * 3 + np.arange(3)).ravel()
         whole[np.ix_(rows, rows)] += part
     values = np.linalg.eigvalsh(whole)
@@ -195,46 +181,45 @@ def _bent(pressed, seed=0):
     return system, x, system.points(x, path(1.0))
 
 
-def test_a_loose_stop_needs_only_projected_cells_and_a_strict_one_needs_the_exact_tangent(pressed, monkeypatch):
-    system, path, places = pressed
-    _, x, _ = places[-1]
-    P = system.points(x, path(1))
-    both, soft = system.state(x, P), system.state(x, P, projected=True)
-    assert soft.exact[0] is None and both.exact[0] is not None
-    np.testing.assert_array_equal(soft.gradient, both.gradient)
-    np.testing.assert_array_equal(soft.K, both.K)
-    seen = []
-    original = system.state
-
-    def observe(*args, **kwargs):
-        state = original(*args, **kwargs)
-        if state.K is not None or state.exact is not None and state.exact[0] is not None:
-            seen.append(state.exact[0] is not None)
-        return state
-
-    monkeypatch.setattr(system, "state", observe)
-    for stop, exact in (
-        ((equilibrium.NEAR, None), False),
-        ((equilibrium.FORCE, None), True),
-        ((equilibrium.NEAR, equilibrium.MOVE), True),
-    ):
-        seen.clear()
-        system._come(x, path(1), 1.0, 1, *stop)
-        assert seen and seen[0] == exact
+def test_the_forces_and_the_stiffness_of_a_system_are_those_of_its_energy(pressed):
+    system, x, P = _bent(pressed)
+    rng, e = np.random.default_rng(3), 1e-9
+    d = np.where(system.free[:, None], rng.normal(size=x.shape), 0)
+    D = system.carry @ d
+    state = system.state(x, P)
+    assert state.count > 20 and state.count == len(system.on.lists.pressing(P)[0])
+    up, down = (system.state(x + s * e * d, P + s * e * D) for s in (1, -1))
+    assert (up.energy - down.energy) / (2 * e) == pytest.approx((state.gradient * d).sum(), rel=1e-5)
+    system._turned = state
+    push = system._product(state, d, D, sharp=True)[system.free] + system._turning_of(d)[system.free]
+    slope = (up.gradient - down.gradient)[system.free] / (2 * e)
+    assert np.allclose(slope, push, atol=2e-5 * np.abs(push).max())
+    soft = system._product(state, d, D)
+    assert (soft * d).sum() >= (system._product(state, d, D, sharp=True) * d).sum()
 
 
-def test_a_retry_can_still_project_the_cells_after_an_exact_step(pressed):
-    system, path, places = pressed
-    _, x, _ = places[-1]
-    P = system.points(x, path(1))
-    both = system.state(x, P)
-    delayed = system.state(x, P, defer=True)
-    assert delayed.K is None and np.array_equal(delayed.exact[0], both.exact[0])
-    system._factorized(delayed, x, P)
-    np.testing.assert_array_equal(delayed.K, both.K)
-    direction = system._solved(-delayed.gradient)
-    system._factorized(both, x, P)
-    np.testing.assert_array_equal(direction, system._solved(-both.gradient))
+def test_a_moving_bone_pushes_on_flesh_that_stays(pressed):
+    system, x, P = _bent(pressed)
+    D, e = np.zeros_like(P), 1e-9
+    D[system.start[2] : system.start[3]] = (1, 2, 3)
+    push = system._product(system.state(x, P), np.zeros_like(x), D, sharp=True)
+    up, down = (system.state(x, P + s * e * D, stiffness=False).gradient for s in (1, -1))
+    assert push.any() and np.allclose((up - down) / (2 * e), push, atol=1e-5 * np.abs(push).max())
+
+
+def test_only_the_stiffness_that_a_blend_asks_for_is_worked_out(pressed):
+    system, x, P = _bent(pressed)
+    state = system.state(x, P)
+    assert not state.cubes
+    system._factorized(state, P, (0.5, 1.0))
+    both = system._solved(-state.gradient)
+    assert state.cubes.keys() == {"sharp", "soft"}
+    exact, soft = system.state(x, P), system.state(x, P)
+    system._bent(exact, True, False, False)
+    system._factorized(soft, P)
+    assert exact.cubes.keys() == {"sharp"} and soft.cubes.keys() == {"soft"}
+    system._factorized(soft, P, (0.5, 1.0))
+    np.testing.assert_allclose(system._solved(-state.gradient), both, rtol=1e-9, atol=1e-15)
 
 
 def test_a_long_final_rest_tries_the_exact_stiffness_even_if_forces_are_still_large(pressed, monkeypatch):
@@ -244,66 +229,40 @@ def test_a_long_final_rest_tries_the_exact_stiffness_even_if_forces_are_still_la
     monkeypatch.setattr(system, "residual", lambda state: 2 * equilibrium.NEAR)
     asked = []
 
-    def observe(state, x, P, near):
-        asked.append((near, state.exact[0] is not None))
+    def observe(state, P, near):
+        asked.append(near)
         raise StopIteration
 
     monkeypatch.setattr(system, "_stiffened", observe)
     for move in (None, equilibrium.MOVE):
         with pytest.raises(StopIteration):
             system._come(x, path(1), 1.0, 1, equilibrium.NEAR, move)
-    assert asked == [(False, False), (True, True)]
+    assert asked == [False, True]
 
 
-def test_pressure_stiffness_of_separate_muscles_matches_the_individual_faces(monkeypatch):
-    rng = np.random.default_rng(42)
-    P = rng.normal(size=(500, 3))
-    a = rng.integers(0, 300, size=(700, 3), dtype=np.int64)
-    b = rng.integers(300, len(P), size=(500, 3), dtype=np.int64)
-    turns = [(a, -2.37, None), (b[::3], 3.92, P[b[:, 0]].mean(0))]
-    assert not equilibrium._pressure_turns(P, [])
-    if equilibrium._kernel("pressure_turns") is None:
-        pytest.skip("needs Rust")
-    ((faces, stiffness),) = equilibrium._pressure_turns(P, turns)
-    monkeypatch.setattr(equilibrium, "_kernel", lambda name: None)
-    separate = equilibrium._pressure_turns(P, turns)
-    np.testing.assert_array_equal(faces, np.concatenate([f for f, _ in separate]))
-    np.testing.assert_array_equal(stiffness, np.concatenate([H for _, H in separate]))
+def _enclosed(P, F):
+    a, b, c = np.moveaxis(P[F], 1, 0)
+    volume, out = np.einsum("ni,ni->", a, np.cross(b, c)) / 6, np.zeros_like(P)
+    np.add.at(out, F, np.stack([np.cross(b, c), np.cross(c, a), np.cross(a, b)], 1) / 6)
+    return volume, out
 
 
-def test_what_presses_and_what_a_body_encloses_are_those_of_numpy(pressed, monkeypatch):
-    if touch._kernel("contacts") is None:
-        pytest.skip("needs Rust")
-    system, x, P = _bent(pressed)
-    compiled = system.state(x, P), system._pressed(P, True)
-    real, system._last = touch._kernel, (None, None)
-    monkeypatch.setattr(touch, "_kernel", lambda name: None if name == "contacts" else real(name))
-    monkeypatch.setattr(equilibrium, "_kernel", lambda name: None)
-    by_hand = system.state(x, P), system._pressed(P, True)
-    assert compiled[0].count == by_hand[0].count > 20 and np.array_equal(compiled[1][0], by_hand[1][0])
-    for mine, theirs in zip(compiled[1][1:], by_hand[1][1:]):
-        assert np.allclose(mine, theirs, atol=1e-9 * np.abs(theirs).max())
-    assert compiled[0].energy == pytest.approx(by_hand[0].energy, rel=1e-12)
-    assert np.allclose(compiled[0].gradient, by_hand[0].gradient, atol=1e-10 * np.abs(by_hand[0].gradient).max())
-
-
-@pytest.mark.parametrize("stiff", [False, True])
-def test_each_closed_surface_applies_its_pressure_to_the_same_nodes_as_the_full_mesh(stiff):
+def test_each_closed_surface_applies_its_pressure_to_the_same_nodes_as_the_full_mesh():
     V, F = box([0.001] * 3, [0.029] * 3, (3, 3, 3))
     blocks = [soft(str(i), V + [i * 0.06, 0, 0], F, 0.01) for i in range(3)]
     s = equilibrium.System(blocks, [], MU, 0.0005)
     for scale in (1.01, 0.99):
         x = scale * s.X
         P = s.points(x, np.empty((0, 4, 4)))
-        state = s.state(x, P, stiffness=stiff)
-        expected = np.zeros_like(P)
-        for i, (faces, rest) in enumerate(s.whole):
-            volume, own = equilibrium._enclosed(P, faces)
+        state, expected = s.state(x, P), np.zeros_like(P)
+        firm, slopes = s._widths(state)
+        for i, rest in enumerate(s.whole.rest):
+            volume, own = _enclosed(P, s.whole.faces[s.whole.which == i])
             expected += (s.firmness[2] * s.taken * (volume / rest - 1) + s.lent[i]) * own
-            if stiff:
-                np.testing.assert_array_equal(state.wide[i][1], s.carry.T @ own)
+            np.testing.assert_allclose(slopes.numpy()[i], s.carry.T @ own, atol=1e-12)
+            assert firm[i] == pytest.approx(s.firmness[2] * s.taken / rest)
         assert len(s.whole) == 3 and expected.any()
-        np.testing.assert_array_equal(state.pushed, expected)
+        np.testing.assert_allclose(state.pushed.numpy(), expected, atol=1e-9 * np.abs(expected).max())
 
 
 @pytest.mark.parametrize("inside", [False, True])
@@ -314,10 +273,10 @@ def test_a_part_of_a_system_has_the_forces_of_the_whole_and_what_its_energy_chan
     system, x, P = _bent(pressed)
     if covered:
         b = system.softs[0]
-        skin = membrane.Membrane.of(sheet.Sheet.of(b.V, b.F, 0.001, 300 * MU))
-        assert skin.pressed(P)[0] > 0
+        skin = sheet.Membrane.of(sheet.Sheet.of(b.V, b.F, 0.001, 300 * MU))
+        assert layer(skin, P)[0] > 0
         monkeypatch.setattr(system, "membrane", skin)
-        monkeypatch.setattr(system.cells, "padding", None)
+        monkeypatch.setattr(system.cells, "padding", system.cells.padding)
         system.cells.support(system.stress)
         assert system.cells.padding.any()
     if inside:
@@ -493,7 +452,7 @@ def test_flesh_that_gives_is_let_go_past_the_bone_it_lies_on_first_and_drawn_out
     assert np.array_equal(system.on.tied, before) and not system.by
     let = np.flatnonzero(V[:, 2] < 0.001)
     system.on.tied[let, 1] = 1
-    P[: len(V), 2] -= 0.0015
+    P = P - 0.0015 * (np.arange(len(P)) < len(V))[:, None] * [0, 0, 1]
     out = expel.places(system.on, P, ~closed & closed, ~closed & closed, MU, [(let, 1)])
     at = np.einsum("nk,nki->ni", out.shares[:, :3], P[out.pairs[:, :3]])
     assert (at[:, 2] < expel.CLEAR).all() and np.allclose(out.ways, [0, 0, 1], atol=1e-6)
@@ -509,15 +468,15 @@ def test_the_forces_and_stiffness_of_what_draws_tissue_out_are_those_of_its_ener
     pairs = np.array([[0, 1, 2, 8], [1, 2, 3, 8], [4, 5, 6, 7], [2, 5, 6, 7], [0, 3, 6, 8]])
     at = np.einsum("nk,nki,ni->n", shares[:, :3], P[pairs[:, :3]], ways)
     out = expel.Out(pairs, shares, ways, at + [0.3, 0.2, -0.1, 0.5, 0.1], rng.uniform(1, 2, 5))
-    E, g, H = out.pressed(P)
-    assert g[2].any() == 0 and H[2].any() == 0 and g[[0, 1, 3, 4]].any((1, 2)).all()
-    assert np.allclose(g.sum(1), 0)
+    E, g, H = layer(out, P)
+    assert not H[2].any() and H[[0, 1, 3, 4]].any((1, 2)).all() and not g[4].any()
+    assert np.allclose(g.sum(0), 0)
     d, e = rng.normal(size=P.shape), 1e-6
     d[7:] = 0
-    slope = (out.pressed(P + e * d, False)[0] - out.pressed(P - e * d, False)[0]) / (2 * e)
-    assert np.isclose(slope, np.einsum("nki,nki->", g, d[pairs]), rtol=1e-6)
-    bend = (out.pressed(P + e * d, False)[1] - out.pressed(P - e * d, False)[1]) / (2 * e)
-    assert np.allclose(bend.reshape(5, 12), np.einsum("nij,nj->ni", H, d[pairs].reshape(5, 12)), atol=1e-6)
+    slope = (layer(out, P + e * d, False)[0] - layer(out, P - e * d, False)[0]) / (2 * e)
+    assert np.isclose(slope, (g * d).sum(), rtol=1e-6)
+    bend = (layer(out, P + e * d, False)[1] - layer(out, P - e * d, False)[1]) / (2 * e)
+    assert np.allclose(bend, spread(pairs, H, d), atol=1e-6)
 
 
 def test_nothing_begins_where_surfaces_already_pass_through_each_other_or_an_element_is_inside_out():
@@ -563,7 +522,8 @@ def test_a_bone_that_swings_out_is_met_on_its_arc_though_the_straight_way_misses
     D = system.points(x, path(1.0)) - P
     half = system.points(x, path(0.5))
     bow = np.linalg.norm(half - (P + D / 2), axis=1).max()
-    assert touch.safe_step(system.on, P, D) == 1.0 and touch.safe_step(system.on, P, D, 1.5 * bow) < 1.0
+    bows = np.where(system.on.rigid > 0, 1.5 * bow, 0.0)
+    assert step(system.on, P, D) == 1.0 and step(system.on, P, D, bows) < 1.0
     way = []
     stations = np.linspace(0.1, 0.9, 9)
     places = list(system.follow(path, system.X, step=0.05, stations=stations, most=0.05, log=way.append))
@@ -622,7 +582,7 @@ def test_muscle_and_tendon_in_a_row_pull_as_two_springs():
     free[middle[:, 1] & (row.X[:, 1] > 2 - 1e-9), 2] = False
     longer = 0.02
     x = settle(row, row.X * [1 + longer / 40, 1, 1], free)
-    pull = cells.evaluate(row, x, stiffness=False)[1][:, 0]
+    pull = elements(row, x, False)[1][:, 0]
     left, right = pull[row.X[:, 0] < 1e-9].sum(), pull[row.X[:, 0] > 40 - 1e-9].sum()
     E = 2 * np.array([soft_, stiff])
     expected = longer / (20 / (E * 4)).sum()
@@ -687,8 +647,8 @@ def test_a_contact_given_up_is_written_down_with_the_place_and_the_bodies():
         system.begin()
         system.yields[: system.soft_points] = joint
         assert not system._give_up(0.7, P, D, straight, equilibrium.CRUSHED) and not system.given
-        before, count = touch.safe_step(system.on, P, D), 0
-        while touch.safe_step(system.on, P, D) < 1:
+        before, count = step(system.on, P, D), 0
+        while step(system.on, P, D) < 1:
             assert system._give_up(0.7, P, D, straight, 0.0)
             count += 1
             assert count < equilibrium.MOST_GIVEN
@@ -708,19 +668,13 @@ def test_what_a_bone_is_said_not_to_press_on_it_does_not():
         assert (state.count > 0) == pressed_
 
 
-def test_pushes_part_what_is_too_near_and_never_pull(monkeypatch):
+def test_pushes_part_what_is_too_near_and_never_pull():
     rng = np.random.default_rng(6)
     A = rng.normal(size=(12, 12))
     A, b = A @ A.T + np.eye(12), rng.normal(size=12)
-    found = []
-    for compiled in (True, False):
-        if not compiled:
-            monkeypatch.setattr(equilibrium, "_kernel", lambda name: None)
-        f = equilibrium._pushed(A, b, rounds=2000)
-        left = A @ f - b
-        assert f.min() >= 0 and left.min() > -1e-4 and np.abs(f * left).max() < 1e-4
-        found.append(f)
-    assert np.allclose(*found, atol=1e-9)
+    f = equilibrium._pushed(A, b, rounds=2000)
+    left = A @ f - b
+    assert f.min() >= 0 and left.min() > -1e-4 and np.abs(f * left).max() < 1e-4
 
 
 def test_a_sealed_edge_can_have_a_second_closed_pair_of_faces():
@@ -741,9 +695,10 @@ def test_a_free_triangle_on_two_sealed_edges_carries_no_pressure():
     assert equilibrium._closed_surface(np.concatenate([sealed[:-1], fin])) is None
     assert equilibrium._closed_surface(np.concatenate([sealed, [[1, 4, 7]]])) is None
     P = np.random.default_rng(6928).normal(size=(7, 3))
-    volume, gradient = equilibrium._enclosed(P, faces)
-    moved, after = equilibrium._enclosed(P + [1.0, -3.0, 0.6], faces)
+    volume, gradient = _enclosed(P, faces)
+    moved, after = _enclosed(P + [1.0, -3.0, 0.6], faces)
     assert moved == pytest.approx(volume) and np.allclose(gradient, after)
+    assert volumes.Enclosures.of(P, [faces]).rest[0] == pytest.approx(volume)
     assert np.allclose(gradient.sum(0), 0.0)
 
 

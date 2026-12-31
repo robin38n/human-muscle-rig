@@ -1,5 +1,4 @@
 import itertools
-from typing import Any
 
 import numpy as np
 import warp as wp
@@ -8,13 +7,14 @@ from . import device, law
 
 f, Vector, Matrix = wp.float64, wp.vec3d, wp.mat33d
 Nine = wp.types.matrix((9, 9), f)
-Rough = wp.types.matrix((9, 9), wp.float32)
 Long, Corners = wp.types.vector(9, f), wp.types.matrix((8, 3), f)
 Ways, Weights = wp.types.matrix((5, 9), f), wp.types.vector(5, f)
 SPARE, TOE = 0.04, 0.08
 FLAT = 0.25
 KEPT = 0.2
+TINY = 1.2e-16
 SHARP, SOFT = 1, 2
+ENERGY, SQUARE, COUNT = 0, 1, 2
 
 
 def _kuhn():
@@ -264,64 +264,60 @@ def definite(a: Nine):
 
 
 @wp.func
-def turned(a: Any, ways: Any, least: Any):
-    none, one = a.dtype(0.0), a.dtype(1.0)
-    for _ in range(30):
-        off, whole = a.dtype(0.0), a.dtype(0.0)
-        for i in range(9):
-            for j in range(9):
-                whole += a[i, j] * a[i, j]
-                if j < i:
-                    off += a[i, j] * a[i, j]
-        if not off > least * whole:
+def positive(whole: Nine):
+    a, ways, none, one, two = Nine(whole), wp.identity(n=9, dtype=f), f(0.0), f(1.0), f(2.0)
+    for k in range(7):
+        v = Long(a[k])
+        for i in range(k + 1):
+            v[i] = none
+        size = wp.length_sq(v)
+        if size - v[k + 1] * v[k + 1] == none:
+            continue
+        v[k + 1] += wp.where(v[k + 1] < none, -one, one) * wp.sqrt(size)
+        over = two / wp.length_sq(v)
+        w = over * (a @ v)
+        w -= over / two * wp.dot(w, v) * v
+        a -= wp.outer(v, w) + wp.outer(w, v)
+        ways -= wp.outer(over * v, v @ ways)
+    d, e = Long(), Long()
+    for i in range(9):
+        d[i] = a[i, i]
+        if i < 8:
+            e[i] = a[i + 1, i]
+    high = wp.int32(8)
+    for _ in range(200):
+        while high > 0 and wp.abs(e[high - 1]) <= f(TINY) * (wp.abs(d[high - 1]) + wp.abs(d[high])):
+            high -= 1
+        if high <= 0:
             break
-        for p in range(8):
-            for q in range(p + 1, 9):
-                if a[p, q] == none:
-                    continue
-                middle = (a[q, q] - a[p, p]) / (a[p, q] + a[p, q])
-                slope = wp.where(middle >= none, one, -one) / (wp.abs(middle) + wp.sqrt(middle * middle + one))
-                c = one / wp.sqrt(slope * slope + one)
-                s = slope * c
-                step = slope * a[p, q]
-                u, v = a[p], a[q]
-                one_row, other_row = c * u - s * v, s * u + c * v
-                one_row[p] = u[p] - step
-                one_row[q] = none
-                other_row[p] = none
-                other_row[q] = v[q] + step
-                a[p] = one_row
-                a[q] = other_row
-                for k in range(9):
-                    a[k, p] = one_row[k]
-                    a[k, q] = other_row[k]
-                u, v = ways[p], ways[q]
-                ways[p] = c * u - s * v
-                ways[q] = s * u + c * v
-    return a, ways
-
-
-@wp.func
-def positive(a: Nine):
-    largest = f(0.0)
-    for i in range(9):
-        for j in range(9):
-            largest = wp.max(largest, wp.abs(a[i, j]))
-    rough = Rough()
-    for i in range(9):
-        for j in range(9):
-            rough[i, j] = wp.float32(a[i, j] / largest)
-    _, near = turned(rough, wp.identity(n=9, dtype=wp.float32), wp.float32(1e-13))
-    ways = Nine()
-    for i in range(9):
-        for j in range(9):
-            ways[i, j] = f(near[i, j])
-    ways = f(1.5) * ways - f(0.5) * ((ways @ wp.transpose(ways)) @ ways)
-    diagonal, ways = turned((ways @ a) @ wp.transpose(ways), ways, f(1e-26))
-    out = Nine()
+        low = wp.int32(high - 1)
+        while low > 0 and wp.abs(e[low - 1]) > f(TINY) * (wp.abs(d[low - 1]) + wp.abs(d[low])):
+            low -= 1
+        half, last = (d[high - 1] - d[high]) / two, f(e[high - 1])
+        root = wp.sqrt(half * half + last * last)
+        x, z = d[low] - d[high] + last * last / (half + wp.where(half < none, -root, root)), f(e[low])
+        for k in range(low, high):
+            r = wp.sqrt(x * x + z * z)
+            if r == none:
+                break
+            c, s = x / r, z / r
+            if k > low:
+                e[k - 1] = r
+            p, q, m = f(d[k]), f(d[k + 1]), f(e[k])
+            d[k] = c * c * p + two * c * s * m + s * s * q
+            d[k + 1] = s * s * p - two * c * s * m + c * c * q
+            e[k] = c * s * (q - p) + (c * c - s * s) * m
+            if k < high - 1:
+                x = f(e[k])
+                z = s * e[k + 1]
+                e[k + 1] = c * e[k + 1]
+            u, v = Long(ways[k]), Long(ways[k + 1])
+            ways[k] = c * u + s * v
+            ways[k + 1] = c * v - s * u
+    out = Nine(whole)
     for k in range(9):
-        if diagonal[k, k] > f(0.0):
-            out += diagonal[k, k] * wp.outer(ways[k], ways[k])
+        if d[k] < none:
+            out -= wp.outer(d[k] * ways[k], ways[k])
     return out
 
 
@@ -333,6 +329,24 @@ def pushed(cubes: Cubes, s: Squeezed, lift: wp.array(dtype=f), c: int):
 @wp.func
 def slot(i: int, j: int):
     return i * (i + 1) // 2 + j
+
+
+@wp.func
+def sides(s: int):
+    i, j = wp.int32(0), wp.int32(s)
+    while j > i:
+        j -= i + 1
+        i += 1
+    return i, j
+
+
+@wp.func
+def part(m: Nine, i: int, j: int):
+    out = Matrix()
+    for k in range(3):
+        for n in range(3):
+            out[k, n] = m[3 * i + k, 3 * j + n]
+    return out
 
 
 @device.kernel
@@ -431,6 +445,12 @@ def straighten(
 
 
 @device.kernel
+def steadied(which: wp.array(dtype=wp.int32), more: wp.array2d(dtype=f), soft: wp.array2d(dtype=Matrix)):
+    c, p = wp.tid()
+    soft[which[c], p] += more[c, p] * wp.identity(n=3, dtype=f)
+
+
+@device.kernel
 def lifted(
     lift: wp.array(dtype=f),
     muscle: wp.array(dtype=wp.int32),
@@ -448,6 +468,7 @@ def gathered(
     first: wp.array(dtype=wp.int32),
     corners: wp.array(dtype=wp.int32),
     force: wp.array2d(dtype=Vector),
+    told: wp.array(dtype=f),
     out: wp.array(dtype=Vector),
 ):
     node = wp.tid()
@@ -455,6 +476,7 @@ def gathered(
     for e in range(first[node], first[node + 1]):
         total += force[corners[e] // 8, corners[e] % 8]
     out[node] = total
+    wp.atomic_add(told, SQUARE, wp.length_sq(total))
 
 
 @device.kernel

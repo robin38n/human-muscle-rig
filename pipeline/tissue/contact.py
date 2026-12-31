@@ -1,13 +1,13 @@
 import warp as wp
 
 from . import device
-from .elements import Matrix, Nine, Vector, f, positive
+from .elements import COUNT, ENERGY, Matrix, Nine, Vector, f, part, positive, slot
 
 FACE, EDGE = 0, 1
 PARALLEL = 1e-3
 SLACK = 0.2
 Four = wp.types.matrix((4, 3), f)
-Long, Twelve = wp.types.vector(9, f), wp.types.matrix((12, 12), f)
+Long, Arms = wp.types.vector(9, f), wp.types.vector(4, f)
 FORMS = wp.types.vector(18, wp.int32)(0, 0, 0, 1, 1, 1, 2, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2)
 LEGS = wp.types.matrix((18, 6), wp.int32)(
     *(0, 0, 0, 0, 0, 1), *(0, 0, 0, 0, 0, 2), *(0, 0, 0, 0, 0, 3), *(2, 1, 0, 0, 0, 1), *(3, 2, 0, 0, 0, 2),
@@ -148,17 +148,25 @@ def reach_of(s: Surface, t: int):
 def closing(
     s: Surface,
     x: wp.array(dtype=Vector),
+    which: wp.array(dtype=wp.int32),
     margin: f,
     count: wp.array(dtype=wp.int32),
     found: wp.array(dtype=wp.int32),
 ):
     t = wp.tid()
+    if which.shape[0] > 0:
+        t = which[t]
     kind = wp.where(t < s.faces, FACE, EDGE)
     far, at = reach_of(s, t) + margin, four(s.pairs, x, t)
     if reaches(kind, at, far) and wp.sqrt(nearest(kind, at).square) < far:
-        slot = wp.atomic_add(count, 0, 1)
-        if slot < found.shape[0]:
-            found[slot] = t
+        found[wp.atomic_add(count, 0, 1)] = t
+
+
+@device.kernel
+def rows(pairs: wp.array2d(dtype=wp.int32), which: wp.array(dtype=wp.int32), out: wp.array2d(dtype=wp.int32)):
+    slot = wp.tid()
+    for i in range(4):
+        out[slot, i] = pairs[which[slot], i]
 
 
 @wp.func
@@ -258,15 +266,17 @@ def bend_at_points(way: int, by: Nine):
 
 
 @wp.func
-def whole(k: Nine):
-    out = Twelve()
-    for i in range(9):
-        for j in range(9):
-            out[3 + i, 3 + j] = k[i, j]
-            out[j % 3, 3 + i] -= k[i, j]
-            out[3 + i, j % 3] -= k[i, j]
-            out[i % 3, j % 3] += k[i, j]
-    return out
+def led(k: Nine, t: int, out: wp.array2d(dtype=Matrix)):
+    all = Matrix()
+    for i in range(3):
+        column = Matrix()
+        for j in range(3):
+            column += part(k, i, j)
+            if j <= i:
+                out[t, slot(i + 1, j + 1)] = part(k, i, j)
+        out[t, slot(i + 1, 0)] = -column
+        all += column
+    out[t, 0] = all
 
 
 def _pressing(bends):
@@ -274,24 +284,25 @@ def _pressing(bends):
     def press(
         s: Surface,
         x: wp.array(dtype=Vector),
-        count: wp.array(dtype=wp.int32),
-        found: wp.array(dtype=wp.int32),
-        energy: wp.array(dtype=f),
+        which: wp.array(dtype=wp.int32),
+        told: wp.array(dtype=f),
         pushed: wp.array(dtype=Vector),
+        count: wp.array(dtype=wp.int32),
         points: wp.array2d(dtype=wp.int32),
-        sharp: wp.array(dtype=Twelve),
-        soft: wp.array(dtype=Twelve),
+        sharp: wp.array2d(dtype=Matrix),
+        soft: wp.array2d(dtype=Matrix),
     ):
-        slot = wp.tid()
-        if slot >= count[0]:
-            return
-        t, one, two = found[slot], f(1.0), f(2.0)
+        t, one, two = which[wp.tid()], f(1.0), f(2.0)
         kind = wp.where(t < s.faces, FACE, EDGE)
         at, reach = four(s.pairs, x, t), reach_of(s, t)
+        if not reaches(kind, at, reach):
+            return
         near = nearest(kind, at)
+        if not wp.sqrt(near.square) < reach:
+            return
         weight, parallel = s.size * s.area[s.pairs[t, 0]] / two * reach, f(0.0)
         if kind == EDGE:
-            a, b = s.sides[t - s.faces, 0], s.sides[t - s.faces, 1]
+            a, b = s.sides[t, 0], s.sides[t, 1]
             weight = s.size * (s.edge_area[a] + s.edge_area[b]) / f(4.0) * reach
             parallel = f(PARALLEL) * (s.length[a] * s.length[b]) * (s.length[a] * s.length[b])
         d = wp.sqrt(near.square)
@@ -305,18 +316,19 @@ def _pressing(bends):
         form, way = FORMS[near.way], near.way
         u, v, w = leg(at, way, 0), leg(at, way, 1), leg(at, way, 2)
         steep = slope_at_points(way, square_slope(form, u, v, w))
-        part, part1, part2, across = one, f(0.0), f(0.0), Long()
+        whole, part1, part2, across = one, f(0.0), f(0.0), Long()
         if kind == EDGE:
             wide = wp.length_sq(wp.cross(at[1] - at[0], at[3] - at[2]))
             if wide < parallel:
                 q = wide / parallel
-                part = q * (two - q)
+                whole = q * (two - q)
                 part1 = two * (one - q) / parallel
                 part2 = -two / (parallel * parallel)
                 across = slope_at_points(17, width_slope(at[1] - at[0], at[3] - at[2]))
-        slope = part * b1 * steep + part1 * barrier * across
+        slope = whole * b1 * steep + part1 * barrier * across
         if not bends:
-            wp.atomic_add(energy, 0, wp.where(near.square > f(0.0), part * barrier, f(wp.inf)))
+            wp.atomic_add(told, ENERGY, wp.where(near.square > f(0.0), whole * barrier, f(wp.inf)))
+            wp.atomic_add(told, COUNT, one)
             total = Vector()
             for i in range(3):
                 force = Vector(slope[3 * i], slope[3 * i + 1], slope[3 * i + 2])
@@ -324,17 +336,18 @@ def _pressing(bends):
                 total -= force
             wp.atomic_add(pushed, s.pairs[t, 0], total)
             return
+        at_ = wp.atomic_add(count, 0, 1)
         for i in range(4):
-            points[slot, i] = s.pairs[t, i]
-        bent = part * (b2 * wp.outer(steep, steep) + b1 * bend_at_points(way, square_bend(form, u, v, w)))
+            points[at_, i] = s.pairs[t, i]
+        bent = whole * (b2 * wp.outer(steep, steep) + b1 * bend_at_points(way, square_bend(form, u, v, w)))
         if kind == EDGE:
             mixed = wp.outer(across, steep)
             bent += part2 * barrier * wp.outer(across, across)
             apart = bend_at_points(17, width_bend(at[1] - at[0], at[3] - at[2]))
             bent += part1 * (barrier * apart + b1 * (mixed + wp.transpose(mixed)))
-        sharp[slot] = whole(bent)
+        led(bent, at_, sharp)
         if soft.shape[0] > 0:
-            soft[slot] = whole(positive(bent))
+            led(positive(bent), at_, soft)
 
     return press
 
@@ -362,11 +375,14 @@ def advance(
     x: wp.array(dtype=Vector),
     move: wp.array(dtype=Vector),
     bow: wp.array(dtype=f),
-    count: wp.array(dtype=wp.int32),
+    which: wp.array(dtype=wp.int32),
+    told: wp.array(dtype=f),
     found: wp.array(dtype=wp.int32),
     times: wp.array(dtype=f),
 ):
     t, one, slack = wp.tid(), f(1.0), f(SLACK)
+    if which.shape[0] > 0:
+        t = which[t]
     kind = wp.where(t < s.faces, FACE, EDGE)
     at, raw = four(s.pairs, x, t), four(s.pairs, move, t)
     mean = (raw[0] + raw[1] + raw[2] + raw[3]) / f(4.0)
@@ -401,7 +417,8 @@ def advance(
             step = f(0.9) * left / fast
             if step < f(1e-7):
                 break
-    slot = wp.atomic_add(count, 0, 1)
+    slot = wp.int32(wp.atomic_add(told, 1, one))
+    wp.atomic_min(told, 0, time)
     found[slot] = t
     times[slot] = time
 
@@ -413,13 +430,72 @@ def outside(
     within: wp.array(dtype=f),
     low: wp.array(dtype=Vector),
     high: wp.array(dtype=Vector),
-    flag: wp.array(dtype=f),
+    before: wp.array(dtype=Vector),
+    told: wp.array(dtype=f),
 ):
     p = wp.tid()
-    there = x[p]
+    there, wide = Vector(x[p]), within[p] / f(2.0)
     if move.shape[0] > 0:
         there += move[p]
-    wide = within[p] / f(2.0)
     for k in range(3):
         if wp.min(x[p][k], there[k]) - wide < low[p][k] or wp.max(x[p][k], there[k]) + wide > high[p][k]:
-            flag[0] = f(1.0)
+            told[0] = f(1.0)
+        if before.shape[0] > 0 and wp.abs(x[p][k] - before[p][k]) > told[1]:
+            wp.atomic_max(told, 1, wp.abs(x[p][k] - before[p][k]))
+
+
+@wp.func
+def in_face(x: Four, way: int):
+    u, v, w = leg(x, way, 0), leg(x, way, 1), leg(x, way, 2)
+    out, p, q = Arms(), f(0.0), f(0.0)
+    if FORMS[way] == 1:
+        p = wp.dot(u, w) / wp.dot(u, u)
+    if FORMS[way] == 2:
+        uu, vv, uv, uw, vw = wp.dot(u, u), wp.dot(v, v), wp.dot(u, v), wp.dot(w, u), wp.dot(w, v)
+        p, q = (vv * uw - uv * vw) / (uu * vv - uv * uv), (uu * vw - uv * uw) / (uu * vv - uv * uv)
+    sizes = Vector(p, q, f(-1.0))
+    for turn in range(3):
+        k = (turn + 2) % 3
+        out[LEGS[way, 2 * k]] -= sizes[k]
+        out[LEGS[way, 2 * k + 1]] += sizes[k]
+    return out
+
+
+@wp.func
+def in_edges(x: Four, way: int):
+    u, v, w = x[1] - x[0], x[3] - x[2], x[0] - x[2]
+    a, e, g, c, b = wp.dot(u, u), wp.dot(v, v), wp.dot(v, w), wp.dot(u, w), wp.dot(u, v)
+    s, t = f(way // 2), f(way % 2)
+    if way == 4 or way == 5:
+        s = f(way - 4)
+    if way == 6 or way == 7:
+        t = f(way - 6)
+        s = wp.dot(x[way - 4] - x[0], u) / a
+    if way == 8:
+        s = (b * g - c * e) / (a * e - b * b)
+    if way == 4 or way == 5 or way == 8:
+        t = (b * s + g) / e
+    return Arms(f(1.0) - s, s, t - f(1.0), -t)
+
+
+@device.kernel
+def places(
+    kind: int,
+    pairs: wp.array2d(dtype=wp.int32),
+    x: wp.array(dtype=Vector),
+    far: wp.array(dtype=f),
+    share: wp.array(dtype=Arms),
+    way: wp.array(dtype=wp.int32),
+):
+    t = wp.tid()
+    at = four(pairs, x, t)
+    near = nearest(kind, at)
+    far[t] = wp.sqrt(near.square)
+    if share.shape[0] == 0:
+        return
+    if kind == FACE:
+        way[t] = near.way
+        share[t] = in_face(at, near.way)
+    else:
+        way[t] = near.way - 9
+        share[t] = in_edges(at, near.way - 9)

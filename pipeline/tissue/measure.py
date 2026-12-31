@@ -3,7 +3,8 @@ import functools
 import numpy as np
 
 from .. import graph, meshops, native, parallel
-from . import cells, touch
+from . import cells, device, touch
+from .elements import Vector
 
 PLANE = 1e-9
 
@@ -81,13 +82,11 @@ def corners(edges, start, names, rest, P):
 
 def crossings(on, P):
     P = np.ascontiguousarray(P, np.float64)
-    pairs = touch._overlapping(*touch._boxes(P, P, on.edges), *touch._boxes(P, P, on.faces), False, on)
-    pairs = on.retained(pairs, 1, 2)
-    return _cuts(P, on.edges, on.faces, pairs)
+    return _cuts(P, on.edges, on.faces, on.lists.search.crossing(device.given(P, Vector)))
 
 
 def _cuts(P, edges, faces, pairs):
-    if (kernel := touch._kernel("crossings")) is not None and native.projector() is not None:
+    if (kernel := native.compiled("gaps", "crossings")) is not None and native.projector() is not None:
         out = np.empty_like(pairs)
         count = kernel(P, edges, faces, pairs, PLANE, out)
         return out[:count].copy()
@@ -147,7 +146,7 @@ class Enclosure:
 
 def winding(points, V, F):
     out, corners = np.zeros(len(points)), V[F]
-    if (kernel := touch._kernel("winding")) is not None:
+    if (kernel := native.compiled("gaps", "winding")) is not None:
         full = np.zeros((-(-len(F) // 8) * 8, 9))
         full[: len(F)] = corners.reshape(-1, 9)
         T = np.ascontiguousarray(full.reshape(-1, 8, 9).transpose(0, 2, 1))

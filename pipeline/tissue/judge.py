@@ -73,7 +73,7 @@ def _balance(own, place, T, P, masks):
         out["node"], out["structures"] = node, at(node)
     if 0 <= out["residual"] <= equilibrium.FORCE:
         try:
-            s._stiffened(state, place.x, P, True)
+            s._stiffened(state, P, True)
             step = np.abs(s._solved(-state.gradient))
             out["move"] = float(step.max()) / s.length
             if not 0 <= out["move"] <= STRICT[1]:

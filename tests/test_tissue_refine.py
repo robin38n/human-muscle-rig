@@ -73,7 +73,7 @@ def test_refining_preserves_the_original_spring_area_and_rim():
     bone = equilibrium.Bone("wall", *box([0, 0, -0.05], [0.03, 0.03, -0.01], (1, 1, 1)))
     sys = equilibrium.System([s], [bone], region.MU, region.REACH, anchors=(core, area))
     assert np.array_equal(sys.bonds[:, 0], np.flatnonzero(held >= 0))
-    assert np.allclose(sys.firm[:, 0, 0], area * equilibrium.BOND * equilibrium.RIM)
+    assert np.allclose(sys.firm, area * equilibrium.BOND * equilibrium.RIM)
     assert np.array_equal(cage.around(X, F, 0.01).nodes.shape, (len(X), 4))
 
 
@@ -82,15 +82,14 @@ def test_cutting_a_narrow_triangle_measures_the_new_gap_before_contact():
     X, G, split = refine.cut(V, np.array([[0, 1, 2]]), np.array([0, -1, -1]), 0.006)
     tissue = equilibrium.thin("s", X, G, 0.001, 1000, tied=np.full((len(X), touch.TIES), -1))
     s = equilibrium.System([tissue], [], region.MU, region.REACH)
-    stress = equilibrium.CONTACT * s.stress
-    assert len(touch.contacts(s.on, s.rest, stress, False)[0]) == 2
+    assert len(s.on.lists.pressing(s.rest)[0]) == 2
     refine.release(s, {"s": split}, region.REACH)
     altitude = 0.005 * V[2, 1] / np.linalg.norm(V[2])
     np.testing.assert_allclose(s.on.reach, 0.45 * altitude)
-    assert not len(touch.contacts(s.on, s.rest, stress, False)[0])
+    assert not len(s.on.lists.pressing(s.rest)[0])
     closer = s.rest.copy()
     closer[2, 1] = altitude / 4
-    assert len(touch.contacts(s.on, closer, stress, False)[0]) == 2
+    assert len(s.on.lists.pressing(closer)[0]) == 2
 
 
 def test_a_free_new_point_only_keeps_bone_links_blocked_at_rest():

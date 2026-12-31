@@ -6,6 +6,7 @@ import pytest
 from pipeline import meshops
 from pipeline.tissue import equilibrium, expel, measure, touch
 
+from .evaluated import layer
 from .test_tissue_equilibrium import MU, box, soft
 
 ANCHOR = [-0.06, -0.01, 0.0], [-0.04, 0.04, 0.02], (1, 1, 1)
@@ -209,9 +210,9 @@ def test_pressure_at_a_sharp_edge_uses_the_whole_bone_and_the_area_at_rest(nativ
         out = press.at(P)
         assert np.allclose(out.ways, [0.0, -1.0, 0.0])
         assert out.firm.sum() == pytest.approx(MU * area[0] / expel.CLEAR)
-        _, g, H = out.pressed(P)
-        assert np.allclose(g.sum(1), 0.0)
-        assert g[:, :3, 1].sum() == pytest.approx(MU * area[0] * (1 + height / expel.CLEAR))
+        _, g, H = layer(out, P)
+        assert np.allclose(g.sum(0), 0.0)
+        assert g[:3, 1].sum() == pytest.approx(MU * area[0] * (1 + height / expel.CLEAR))
         assert np.allclose(H, np.swapaxes(H, 1, 2))
     P[:3, 1] = -2 * expel.CLEAR
     assert press.at(P) is None

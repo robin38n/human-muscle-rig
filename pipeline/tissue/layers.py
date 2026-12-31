@@ -1,12 +1,14 @@
+from dataclasses import replace
+
+import numpy as np
 import warp as wp
 
 from . import device
-from .contact import FACE, FORMS, Twelve, four, leg, nearest
-from .elements import Matrix, Nine, Vector, f, positive
+from .contact import FACE, FORMS, Arms, four, leg, nearest
+from .elements import ENERGY, Matrix, Nine, Vector, f, part, positive, slot
 
 COMES = 0.001
 Flat = wp.types.matrix((2, 2), f)
-Points, Forces, Arms = wp.array2d(dtype=wp.int32), wp.array(dtype=Vector), wp.types.vector(4, f)
 
 
 @wp.func
@@ -15,12 +17,16 @@ def handed(pairs: wp.array2d(dtype=wp.int32), t: int, i: int, force: Vector, pus
 
 
 @wp.func
-def bounded(m: Nine):
-    out = Twelve()
-    for i in range(9):
-        for j in range(9):
-            out[i, j] = m[i, j]
-    return out
+def emptied(curve: wp.array2d(dtype=Matrix), t: int):
+    for k in range(10):
+        curve[t, k] = Matrix()
+
+
+@wp.func
+def bounded(m: Nine, scale: f, t: int, curve: wp.array2d(dtype=Matrix)):
+    for i in range(3):
+        for j in range(i + 1):
+            curve[t, slot(i, j)] = scale * part(m, i, j)
 
 
 @wp.func
@@ -46,9 +52,9 @@ def taut(
     x: wp.array(dtype=Vector),
     inverse: wp.array(dtype=Flat),
     scale: wp.array(dtype=f),
-    energy: wp.array(dtype=f),
+    told: wp.array(dtype=f),
     pushed: wp.array(dtype=Vector),
-    curve: wp.array(dtype=Twelve),
+    curve: wp.array2d(dtype=Matrix),
 ):
     t, half, one, two = wp.tid(), f(0.5), f(1.0), f(2.0)
     a, b = planar(pairs, x, t, inverse[t], 0), planar(pairs, x, t, inverse[t], 1)
@@ -57,7 +63,7 @@ def taut(
     size = wp.sqrt(d * d + r * r)
     top, bottom = half * (p + q) + size, wp.max(half * (p + q) - size, f(0.0))
     if curve.shape[0] > 0:
-        curve[t] = Twelve()
+        emptied(curve, t)
     if top <= f(0.0):
         return
     u, w = one, f(0.0)
@@ -72,7 +78,7 @@ def taut(
     aside = Vector(-g - h, g, h)
     m = half * scale[t]
     if curve.shape[0] == 0:
-        wp.atomic_add(energy, 0, m / f(4.0) * (top * top + bottom * bottom))
+        wp.atomic_add(told, ENERGY, m / f(4.0) * (top * top + bottom * bottom))
         for i in range(3):
             handed(pairs, t, i, m * (top * z[i] * y + bottom * aside[i] * across), pushed)
         return
@@ -86,18 +92,14 @@ def taut(
         k += two * crossed(aside, aside, wp.outer(across, across))
     k += turn * (crossed(z, z, wp.outer(across, across)) + crossed(aside, aside, wp.outer(y, y)))
     k += turn * (crossed(z, aside, wp.transpose(same)) + crossed(aside, z, same))
-    curve[t] = m * bounded(k)
+    bounded(k, m, t, curve)
 
 
 @wp.func
-def spanned(a: Arms, u: Vector, c: Matrix, factor: f):
-    out = Twelve()
+def spanned(a: Arms, c: Matrix, t: int, curve: wp.array2d(dtype=Matrix)):
     for i in range(4):
-        for j in range(4):
-            for k in range(3):
-                for n in range(3):
-                    out[3 * i + k, 3 * j + n] = factor * a[i] * a[j] * c[k, n]
-    return out
+        for j in range(i + 1):
+            curve[t, slot(i, j)] = a[i] * a[j] * c
 
 
 @device.kernel
@@ -107,9 +109,9 @@ def folds(
     shares: wp.array(dtype=Arms),
     least: wp.array(dtype=f),
     firm: wp.array(dtype=f),
-    energy: wp.array(dtype=f),
+    told: wp.array(dtype=f),
     pushed: wp.array(dtype=Vector),
-    curve: wp.array(dtype=Twelve),
+    curve: wp.array2d(dtype=Matrix),
 ):
     t, none = wp.tid(), f(0.0)
     at, a = four(pairs, x, t), shares[t]
@@ -117,15 +119,15 @@ def folds(
     long = wp.max(wp.length(way), f(1e-300))
     over = long - least[t]
     if curve.shape[0] > 0:
-        curve[t] = Twelve()
+        emptied(curve, t)
     if over <= none:
         return
     way /= long
     if curve.shape[0] > 0:
         along = wp.outer(way, way)
-        curve[t] = spanned(a, way, over / long * (wp.identity(n=3, dtype=f) - along) + along, firm[t])
+        spanned(a, firm[t] * (over / long * (wp.identity(n=3, dtype=f) - along) + along), t, curve)
         return
-    wp.atomic_add(energy, 0, f(0.5) * firm[t] * over * over)
+    wp.atomic_add(told, ENERGY, f(0.5) * firm[t] * over * over)
     for i in range(4):
         handed(pairs, t, i, a[i] * firm[t] * over * way, pushed)
 
@@ -138,21 +140,21 @@ def opens(
     ways: wp.array(dtype=Vector),
     levels: wp.array(dtype=f),
     firm: wp.array(dtype=f),
-    energy: wp.array(dtype=f),
+    told: wp.array(dtype=f),
     pushed: wp.array(dtype=Vector),
-    curve: wp.array(dtype=Twelve),
+    curve: wp.array2d(dtype=Matrix),
 ):
     t = wp.tid()
     at, a = four(pairs, x, t), shares[t]
     short = levels[t] - wp.dot(a[0] * at[0] + a[1] * at[1] + a[2] * at[2], ways[t])
     if curve.shape[0] > 0:
-        curve[t] = Twelve()
+        emptied(curve, t)
     if short <= f(0.0):
         return
     if curve.shape[0] > 0:
-        curve[t] = spanned(a, ways[t], wp.outer(ways[t], ways[t]), firm[t])
+        spanned(a, firm[t] * wp.outer(ways[t], ways[t]), t, curve)
         return
-    wp.atomic_add(energy, 0, f(0.5) * firm[t] * short * short)
+    wp.atomic_add(told, ENERGY, f(0.5) * firm[t] * short * short)
     for i in range(4):
         handed(pairs, t, i, -a[i] * firm[t] * short * ways[t], pushed)
 
@@ -164,9 +166,9 @@ def pulls(
     faces: wp.array2d(dtype=Vector),
     size: wp.array(dtype=f),
     least: wp.array(dtype=f),
-    energy: wp.array(dtype=f),
+    told: wp.array(dtype=f),
     pushed: wp.array(dtype=Vector),
-    curve: wp.array(dtype=Twelve),
+    curve: wp.array2d(dtype=Matrix),
 ):
     t, none, one, comes = wp.tid(), f(0.0), f(1.0), f(COMES)
     at = wp.matrix_from_rows(x[pairs[t, 0]], faces[t, 0], faces[t, 1], faces[t, 2])
@@ -174,7 +176,7 @@ def pulls(
     d = wp.sqrt(near.square)
     off = d - least[t]
     if curve.shape[0] > 0:
-        curve[t] = Twelve()
+        emptied(curve, t)
     if off <= none:
         return
     w, flat, trace, scale = leg(at, near.way, 2), Vector(), one, none
@@ -190,13 +192,9 @@ def pulls(
     if curve.shape[0] > 0:
         radial = (size[t] * rises - slope) / near.square
         block = radial * wp.outer(w, w) + slope * (trace * wp.identity(n=3, dtype=f) + scale * wp.outer(flat, flat))
-        out = Twelve()
-        for i in range(3):
-            for j in range(3):
-                out[i, j] = block[i, j]
-        curve[t] = out
+        curve[t, 0] = block
         return
-    wp.atomic_add(energy, 0, size[t] * wp.where(off < comes, off * off / (f(2.0) * comes), off - comes / f(2.0)))
+    wp.atomic_add(told, ENERGY, size[t] * wp.where(off < comes, off * off / (f(2.0) * comes), off - comes / f(2.0)))
     handed(pairs, t, 0, slope * w, pushed)
 
 
@@ -205,12 +203,19 @@ def bonds(
     pairs: wp.array2d(dtype=wp.int32),
     x: wp.array(dtype=Vector),
     firm: wp.array(dtype=f),
-    energy: wp.array(dtype=f),
+    told: wp.array(dtype=f),
     pushed: wp.array(dtype=Vector),
+    curve: wp.array2d(dtype=Matrix),
 ):
     t = wp.tid()
+    if curve.shape[0] > 0:
+        emptied(curve, t)
+        curve[t, slot(0, 0)] = firm[t] * wp.identity(n=3, dtype=f)
+        curve[t, slot(1, 0)] = -firm[t] * wp.identity(n=3, dtype=f)
+        curve[t, slot(1, 1)] = firm[t] * wp.identity(n=3, dtype=f)
+        return
     off = x[pairs[t, 0]] - x[pairs[t, 1]]
-    wp.atomic_add(energy, 0, f(0.5) * firm[t] * wp.length_sq(off))
+    wp.atomic_add(told, ENERGY, f(0.5) * firm[t] * wp.length_sq(off))
     handed(pairs, t, 0, firm[t] * off, pushed)
     handed(pairs, t, 1, -firm[t] * off, pushed)
 
@@ -221,17 +226,17 @@ def stretch(
     x: wp.array(dtype=Vector),
     inverse: wp.array(dtype=Flat),
     scale: wp.array(dtype=f),
-    energy: wp.array(dtype=f),
+    told: wp.array(dtype=f),
     pushed: wp.array(dtype=Vector),
-    sharp: wp.array(dtype=Twelve),
-    soft: wp.array(dtype=Twelve),
+    sharp: wp.array2d(dtype=Matrix),
+    soft: wp.array2d(dtype=Matrix),
 ):
     t, one, two = wp.tid(), f(1.0), f(2.0)
     a, b = planar(pairs, x, t, inverse[t], 0), planar(pairs, x, t, inverse[t], 1)
     c00, c01, c11 = wp.length_sq(a), wp.dot(a, b), wp.length_sq(b)
     det = c00 * c11 - c01 * c01
     if sharp.shape[0] == 0 and not det > f(0.0):
-        wp.atomic_add(energy, 0, f(wp.inf))
+        wp.atomic_add(told, ENERGY, f(wp.inf))
         return
     u, v = (c11 * a - c01 * b) / det, (c00 * b - c01 * a) / det
     grow = inverse[t]
@@ -240,7 +245,7 @@ def stretch(
         Vector(-grow[0, 1] - grow[1, 1], grow[0, 1], grow[1, 1]),
     )
     if sharp.shape[0] == 0:
-        wp.atomic_add(energy, 0, f(0.5) * scale[t] * (c00 + c11 + one / det - f(3.0)))
+        wp.atomic_add(told, ENERGY, f(0.5) * scale[t] * (c00 + c11 + one / det - f(3.0)))
         for i in range(3):
             handed(pairs, t, i, scale[t] * (p[i] * (a - u / det) + q[i] * (b - v / det)), pushed)
         return
@@ -255,21 +260,19 @@ def stretch(
             for i in range(3):
                 for k in range(3):
                     tangent[3 * j + i, 3 * m + k] = block[i, k]
+    emptied(sharp, t)
+    emptied(soft, t)
     for turn in range(2):
         if turn == 1:
             tangent = positive(tangent)
         bent = Nine()
         for j in range(2):
             for m in range(2):
-                block = Matrix()
-                for i in range(3):
-                    for n in range(3):
-                        block[i, n] = tangent[3 * j + i, 3 * m + n]
-                bent += crossed(corner[j], corner[m], block)
+                bent += crossed(corner[j], corner[m], part(tangent, j, m))
         if turn == 0:
-            sharp[t] = scale[t] * bounded(bent)
+            bounded(bent, scale[t], t, sharp)
         else:
-            soft[t] = scale[t] * bounded(bent)
+            bounded(bent, scale[t], t, soft)
 
 
 @device.kernel
@@ -278,9 +281,9 @@ def bend(
     x: wp.array(dtype=Vector),
     rest: wp.array(dtype=f),
     firm: wp.array(dtype=f),
-    energy: wp.array(dtype=f),
+    told: wp.array(dtype=f),
     pushed: wp.array(dtype=Vector),
-    curve: wp.array(dtype=Twelve),
+    curve: wp.array2d(dtype=Matrix),
 ):
     t, whole, two = wp.tid(), f(2.0 * wp.pi), f(2.0)
     at = four(pairs, x, t)
@@ -297,12 +300,35 @@ def bend(
     off = angle - rest[t]
     off -= whole * wp.floor((off + f(wp.pi)) / whole)
     if curve.shape[0] == 0:
-        wp.atomic_add(energy, 0, firm[t] * off * off)
+        wp.atomic_add(told, ENERGY, firm[t] * off * off)
         for i in range(4):
             handed(pairs, t, i, two * firm[t] * off * slopes[i], pushed)
         return
-    out = Twelve()
-    for i in range(12):
-        for j in range(12):
-            out[i, j] = two * firm[t] * slopes[i // 3, i % 3] * slopes[j // 3, j % 3]
-    curve[t] = out
+    for i in range(4):
+        for j in range(i + 1):
+            curve[t, slot(i, j)] = two * firm[t] * wp.outer(slopes[i], slopes[j])
+
+
+class Layer(device.Sent):
+    kernel, kinds, curves = None, {}, 1
+
+    @classmethod
+    def joined(cls, parts):
+        return cls(*(np.concatenate([getattr(one, name) for one in parts]) for name in ("pairs", *cls.kinds)))
+
+    def _given(self, x):
+        own = [self.sent(name, getattr(self, name), kind) for name, kind in self.kinds.items()]
+        return self.kernel, len(self.pairs), self.sent("pairs", self.pairs, wp.int32), x, *own
+
+    def press(self, x, told, pushed):
+        device.run(*self._given(x), told, pushed, *[device.zeros((0, 0), Matrix)] * self.curves)
+
+    def bend(self, x):
+        curves = [device.empty((len(self.pairs), 10), Matrix) for _ in range(self.curves)]
+        device.run(*self._given(x), device.zeros(0, f), device.zeros(0, Vector), *curves)
+        return self.sent("pairs", self.pairs, wp.int32), curves[0], curves[-1]
+
+    def part(self, goes, number):
+        own = goes[self.pairs].any(1)
+        its = {name: getattr(self, name)[own] for name in self.kinds}
+        return replace(self, pairs=np.ascontiguousarray(number[self.pairs[own]]), **its) if own.any() else None

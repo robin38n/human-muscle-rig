@@ -21,9 +21,9 @@ BLOCKS = box([0, 0, 0], [0.04, 0.04, 0.02], (5, 5, 3)), box([0.0011, 0.0007, 0.0
 @pytest.mark.parametrize("kind", [touch.FACE, touch.EDGE])
 def test_the_shares_of_the_nearest_places_make_the_way_between_them(kind):
     x = np.random.default_rng(3).uniform(-1, 1, (500, 4, 3))
-    share = touch.foot(kind, x)
+    far, share, _ = touch.nearest(kind, x.reshape(-1, 3), np.arange(2000))
     way = np.einsum("nk,nki->ni", share, x)
-    assert np.allclose(np.linalg.norm(way, axis=1), touch.distance(kind, x), atol=1e-9)
+    assert np.allclose(np.linalg.norm(way, axis=1), far, atol=1e-9)
     assert np.allclose(share.sum(1), 0) and (np.abs(share) <= 1 + 1e-9).all()
 
 
@@ -40,16 +40,15 @@ def test_volume_crossings_and_depth_of_two_blocks_that_overlap_by_a_millimetre(m
     assert np.allclose(measure.winding(inner, V, faces), [1, 0], atol=1e-9)
     some = np.random.default_rng(1).uniform(-0.01, 0.05, (300, 3))
     found = measure.winding(some, V, faces[3:])
-    monkeypatch.setattr(touch, "_kernel", lambda name: None)
+    monkeypatch.setattr(measure.native, "compiled", lambda *_: None)
     assert np.allclose(found, measure.winding(some, V, faces[3:]), atol=1e-8) and np.ptp(found) > 0.9
 
 
-def test_the_same_edges_cross_the_same_faces_when_the_coordinates_are_columns(monkeypatch):
+def test_the_same_edges_cross_the_same_faces_when_the_coordinates_are_columns():
     V, on = _on(*BLOCKS, rigid=(0,))
     P = np.asfortranarray(V)
     found = measure.crossings(on, P)
     assert len(found) > 10
-    monkeypatch.setattr(touch, "_kernel", lambda name: None)
     np.testing.assert_array_equal(found, measure.crossings(on, V))
 
 
@@ -111,7 +110,7 @@ def test_grazing_a_triangle_and_cutting_its_edge_agree_with_the_plane_test(monke
     P = x.reshape(-1, 3)
     found = measure._cuts(P, edges, faces, pairs)
     assert found[found[:, 0] < 8, 0].tolist() == [0, 2, 3, 4, 5, 7]
-    monkeypatch.setattr(touch, "_kernel", lambda name: None)
+    monkeypatch.setattr(measure.native, "projector", lambda: None)
     np.testing.assert_array_equal(found, measure._cuts(P, edges, faces, pairs))
 
 
