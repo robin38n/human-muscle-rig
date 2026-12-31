@@ -1,3 +1,5 @@
+#![allow(dead_code, unused_imports)]
+
 pub use chosen::{Any, Bytes, Doubles, Singles, Table};
 
 pub struct Which {
@@ -308,6 +310,44 @@ mod chosen {
         #[inline(always)]
         pub fn sum(self) -> f64 {
             unsafe { vaddvq_f64(self.0) }
+        }
+
+        #[inline(always)]
+        pub fn widened([one, other]: [&[f32; 2]; 2]) -> [Self; 2] {
+            unsafe {
+                let (a, b) = (vld1_f32(one.as_ptr()), vld1_f32(other.as_ptr()));
+                [Self(vcvt_f64_f32(vzip1_f32(a, b))), Self(vcvt_f64_f32(vzip2_f32(a, b)))]
+            }
+        }
+
+        #[inline(always)]
+        pub fn put(self) -> [f64; 2] {
+            unsafe { [vgetq_lane_f64::<0>(self.0), vgetq_lane_f64::<1>(self.0)] }
+        }
+
+        #[inline(always)]
+        pub fn over(self, by: Self) -> Self {
+            unsafe { Self(vdivq_f64(self.0, by.0)) }
+        }
+
+        #[inline(always)]
+        pub fn within(self, low: Self, high: Self) -> Self {
+            unsafe { Self(vminq_f64(vmaxq_f64(self.0, low.0), high.0)) }
+        }
+
+        #[inline(always)]
+        pub fn floor(self) -> Self {
+            unsafe { Self(vrndmq_f64(self.0)) }
+        }
+
+        #[inline(always)]
+        pub fn round(self) -> Self {
+            unsafe { Self(vrndnq_f64(self.0)) }
+        }
+
+        #[inline(always)]
+        pub fn as_singles(self) -> Self {
+            unsafe { Self(vcvt_f64_f32(vcvt_f32_f64(self.0))) }
         }
 
         #[inline(always)]
@@ -717,6 +757,41 @@ mod chosen {
         #[inline(always)]
         pub fn sum(self) -> f64 {
             self.0[0] + self.0[1]
+        }
+
+        #[inline(always)]
+        pub fn widened([one, other]: [&[f32; 2]; 2]) -> [Self; 2] {
+            from_fn(|k| Self([one[k].into(), other[k].into()]))
+        }
+
+        #[inline(always)]
+        pub fn put(self) -> [f64; 2] {
+            self.0
+        }
+
+        #[inline(always)]
+        pub fn over(self, by: Self) -> Self {
+            self.with(by, |a, b| a / b)
+        }
+
+        #[inline(always)]
+        pub fn within(self, low: Self, high: Self) -> Self {
+            self.with(low, |a, low| if a < low { low } else { a }).with(high, |a, high| if a > high { high } else { a })
+        }
+
+        #[inline(always)]
+        pub fn floor(self) -> Self {
+            Self(self.0.map(f64::floor))
+        }
+
+        #[inline(always)]
+        pub fn round(self) -> Self {
+            Self(self.0.map(f64::round_ties_even))
+        }
+
+        #[inline(always)]
+        pub fn as_singles(self) -> Self {
+            Self(self.0.map(|x| f64::from(x as f32)))
         }
 
         #[inline(always)]

@@ -150,7 +150,8 @@ class Surface:
         out = np.empty(len(corners))
         field, lo = np.ascontiguousarray(self.blurred), np.asarray(self.grid.lo, np.float64)
         misfit = native.compiled("evened", "misfit")
-        misfit(field, field.shape, self.grid.h, lo, corners, SAMPLES, THIN, SLIVER, OVER, out)
+        samples = SAMPLES.reshape(-1, 2, 3).swapaxes(1, 2)
+        misfit(field, field.shape, self.grid.h, lo, corners, np.ascontiguousarray(samples), THIN, SLIVER, OVER, out)
         return out
 
 
