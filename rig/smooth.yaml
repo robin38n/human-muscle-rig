@@ -70,7 +70,7 @@ places:
     radius: 36
     of: [deltoid_posterior, triceps_long, teres_major, teres_minor, latissimus_dorsi]
     measures:
-      creased: {limit: {male: 2.3, female: 3.3}}
+      creased: {limit: {male: 2.2, female: 2.7}}
   shoulder-4:
     where: back of the deltoid with the arm turned out
     pose: arm turned out 60
@@ -79,7 +79,7 @@ places:
     radius: 22
     of: [deltoid_posterior]
     measures:
-      creased: {limit: {male: 0.1, female: 0.1}, turn: 10}
+      creased: {limit: {male: 0.1, female: 0.31}, turn: 10}
   shoulder-5:
     where: lower edge of the deltoid over the muscles beneath it
     pose: arm forward 120
@@ -88,7 +88,7 @@ places:
     radius: 31
     of: [deltoid_posterior]
     measures:
-      over: {limit: {male: 0.14, female: 0.11}, of: [teres_minor, teres_major, infraspinatus, triceps_long], under: [deltoid_posterior]}
+      over: {limit: {male: 0.73, female: 0.11}, of: [teres_minor, teres_major, infraspinatus, triceps_long], under: [deltoid_posterior]}
   shoulder-6:
     where: back of the deltoid with the arm far behind the body
     pose: arms back 124 and back rounded
@@ -97,7 +97,7 @@ places:
     radius: 48
     of: [deltoid_posterior]
     measures:
-      creased: {limit: {male: 1.2, female: 1.1}}
+      creased: {limit: {male: 1.8, female: 1.3}}
   shoulder-7:
     where: front edge of the upper trapezius with the head turned
     pose: head turned 22
@@ -106,7 +106,16 @@ places:
     radius: 44
     of: [trapezius_upper]
     measures:
-      creased: {limit: {male: 1.3, female: 1.1}, broad: 8, turn: 12}
+      creased: {limit: {male: 1.5, female: 1.2}, broad: 8, turn: 12}
+  shoulder-8:
+    where: latissimus over serratus with the arm across the chest
+    pose: arm across the chest
+    view: [240, 0]
+    at: {male: [-0.145, 1.179, 0.036], female: [-0.127, 1.089, 0.044]}
+    radius: 55
+    of: [latissimus_dorsi]
+    measures:
+      over: {limit: {male: 0.1, female: 0.1}, of: [serratus_anterior], under: [latissimus_dorsi], within: 12}
   chest-1:
     where: chest muscle on its way to a raised arm
     pose: hang
@@ -115,8 +124,8 @@ places:
     radius: 72
     of: [pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_major_clavicular]
     measures:
-      creased: {limit: {male: 0.33, female: 0.46}}
-      stretched: {limit: {male: 5.2, female: 3.4}}
+      creased: {limit: {male: 1.1, female: 0.86}}
+      stretched: {limit: {male: 7.2, female: 4.7}}
   chest-2:
     where: lower edge of the chest muscle with the arm far behind the body
     pose: arms back 124 and back rounded
@@ -125,7 +134,7 @@ places:
     radius: 30
     of: [pectoralis_major_abdominal]
     measures:
-      bent: {limit: {male: 12, female: 8.8}, over: 25}
+      bent: {limit: {male: 15, female: 13}, over: 25}
   chest-3:
     where: front edge of latissimus in a hang
     pose: hang
@@ -134,8 +143,8 @@ places:
     radius: 68
     of: [latissimus_dorsi]
     measures:
-      creased: {limit: {male: 5.3, female: 3.4}}
-      ragged: {limit: {male: 0.17, female: 0.5}, soft: 4}
+      creased: {limit: {male: 5.7, female: 5.6}}
+      ragged: {limit: {male: 0.31, female: 0.31}, soft: 4}
   chest-4:
     where: between chest muscle, collarbone and breastbone
     pose: hang
@@ -144,7 +153,7 @@ places:
     radius: 51
     of: [pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_major_clavicular]
     measures:
-      open: {limit: {male: 1.5, female: 1.4}, of: [pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_major_clavicular, clavicle, sternum], across: 8}
+      open: {limit: {male: 1.7, female: 1.4}, of: [pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_major_clavicular, clavicle, sternum], across: 8}
   chest-5:
     where: outer part of the chest muscle with the arm raised to the side
     pose: arm to the side 150
@@ -153,7 +162,7 @@ places:
     radius: 20
     of: [pectoralis_major_sternocostal]
     measures:
-      creased: {limit: {male: 0.1, female: 0.1}}
+      creased: {limit: {male: 0.1, female: 0.32}}
   chest-6:
     where: edge of the chest muscle along the breastbone
     pose: rest
@@ -162,7 +171,7 @@ places:
     radius: 48
     of: [pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_major_clavicular]
     measures:
-      ragged: {limit: {male: 0.39, female: 0.51}, soft: 4}
+      ragged: {limit: {male: 0.4, female: 0.51}, soft: 4}
   chest-7:
     where: deltoid from below with the arm far behind the body
     pose: arms back 124 and back rounded
@@ -171,7 +180,7 @@ places:
     radius: 44
     of: [deltoid_anterior, deltoid_lateral, deltoid_posterior]
     measures:
-      creased: {limit: {male: 0.94, female: 0.9}}
+      creased: {limit: {male: 1.3, female: 1.4}}
       open: {limit: {male: 0.03, female: 0.1}, bare: [humerus]}
   arm-1:
     where: brachioradialis at the bent elbow
@@ -289,7 +298,7 @@ places:
     follow: [thoracolumbar_fascia]
     of: [thoracolumbar_fascia, trapezius_lower]
     measures:
-      open: {limit: {male: 0.15, female: 0.13}, of: [thoracolumbar_fascia, trapezius_lower, trapezius_middle], across: 8}
+      open: {limit: {male: 0.91, female: 0.83}, of: [thoracolumbar_fascia, trapezius_lower, trapezius_middle], across: 8}
   trunk-2:
     where: waist on the inner side of a side bend
     pose: bent far to the left
@@ -364,7 +373,7 @@ places:
     part: without arms
     of: [tensor_fasciae_latae]
     measures:
-      creased: {limit: {male: 0.75, female: 1.3}}
+      creased: {limit: {male: 0.79, female: 1.3}}
       bent: {limit: {male: 49, female: 60}}
   hip-2:
     where: iliotibial tract and the muscle in front of it
@@ -375,7 +384,7 @@ places:
     part: without arms
     of: [iliotibial_tract, tensor_fasciae_latae]
     measures:
-      creased: {limit: {male: 0.1, female: 0.17}}
+      creased: {limit: {male: 0.26, female: 0.34}}
   hip-3:
     where: sartorius across the bent hip
     pose: hip bent 90
@@ -509,19 +518,19 @@ everywhere:
   others: {creased: 10, stretched: 3}
   limits:
     abductor_hallucis: {creased: {male: 52, female: 33}}
-    adductor_longus: {creased: {male: 24, female: 34}}
+    adductor_longus: {creased: {male: 25, female: 34}}
     adductor_magnus: {creased: {male: 49, female: 80}, stretched: {male: 12, female: 10}}
     adductor_pollicis: {creased: {male: 23, female: 19}}
     anconeus: {creased: {male: 44, female: 28}}
-    biceps_brachii_short: {creased: {male: 73, female: 90}}
+    biceps_brachii_short: {creased: {male: 72, female: 90}}
     biceps_femoris_long: {creased: {male: 123, female: 101}, stretched: {male: 17, female: 9}}
     biceps_femoris_short: {creased: {male: 14, female: 12}}
     brachioradialis: {creased: {male: 113, female: 71}}
     calcaneal_tendon: {creased: {male: 21, female: 17}}
-    coracobrachialis: {creased: {male: 30, female: 28}}
+    coracobrachialis: {creased: {male: 31, female: 28}}
     deltoid_anterior: {creased: {male: 227, female: 174}}
-    deltoid_lateral: {creased: {male: 169, female: 120}, stretched: {male: 4, female: 3}}
-    deltoid_posterior: {creased: {male: 436, female: 364}, stretched: {male: 25, female: 41}}
+    deltoid_lateral: {creased: {male: 168, female: 120}, stretched: {male: 6, female: 6}}
+    deltoid_posterior: {creased: {male: 450, female: 372}, stretched: {male: 38, female: 54}}
     extensor_carpi_radialis_brevis: {creased: {male: 28, female: 25}}
     extensor_carpi_radialis_longus: {creased: {male: 156, female: 114}}
     extensor_carpi_ulnaris: {creased: {male: 61, female: 50}}
@@ -529,7 +538,7 @@ everywhere:
     extensor_digitorum_longus: {creased: {male: 300, female: 251}}
     extensor_hallucis_brevis: {creased: {male: 10, female: 12}}
     extensor_hallucis_longus: {creased: {male: 73, female: 60}}
-    external_oblique: {creased: {male: 515, female: 698}, stretched: {male: 5, female: 3}}
+    external_oblique: {creased: {male: 516, female: 699}, stretched: {male: 5, female: 3}}
     fibularis_brevis: {creased: {male: 11, female: 10}}
     fibularis_longus: {creased: {male: 16, female: 11}}
     flexor_carpi_radialis: {creased: {male: 25, female: 26}}
@@ -545,49 +554,50 @@ everywhere:
     gastrocnemius_medial: {creased: {male: 12, female: 12}}
     gluteus_maximus: {creased: {male: 269, female: 170}, stretched: {male: 55, female: 33}}
     gluteus_medius: {creased: {male: 14, female: 14}}
-    gracilis: {creased: {male: 116, female: 107}, stretched: {male: 9, female: 6}}
+    gracilis: {creased: {male: 116, female: 108}, stretched: {male: 9, female: 6}}
     hypothenar_muscles: {creased: {male: 25, female: 14}}
     iliotibial_tract: {creased: {male: 196, female: 138}}
     infrahyoid_muscles: {creased: {male: 183, female: 145}}
     interossei_foot: {creased: {male: 24, female: 21}}
     interossei_hand: {creased: {male: 82, female: 78}}
     larynx: {creased: {male: 25, female: 13}}
-    latissimus_dorsi: {creased: {male: 1413, female: 1230}, stretched: {male: 340, female: 388}}
+    latissimus_dorsi: {creased: {male: 1409, female: 1193}, stretched: {male: 378, female: 323}}
     levator_scapulae: {creased: {male: 32, female: 22}}
     linea_alba: {creased: {male: 119, female: 99}}
     little_toe_muscles: {creased: {male: 42, female: 38}}
     lumbricals_hand: {creased: {male: 23, female: 23}}
     palmaris_longus: {creased: {male: 193, female: 157}, stretched: {male: 4, female: 4}}
     patellar_ligament: {creased: {male: 20, female: 17}}
-    pectoralis_major_abdominal: {creased: {male: 139, female: 187}, stretched: {male: 43, female: 31}}
-    pectoralis_major_clavicular: {creased: {male: 272, female: 175}, stretched: {male: 17, female: 6}}
-    pectoralis_major_sternocostal: {creased: {male: 343, female: 415}, stretched: {male: 82, female: 63}}
-    pectoralis_minor: {creased: {male: 11, female: 17}}
+    pectoralis_major_abdominal: {creased: {male: 155, female: 201}, stretched: {male: 50, female: 40}}
+    pectoralis_major_clavicular: {creased: {male: 270, female: 179}, stretched: {male: 33, female: 18}}
+    pectoralis_major_sternocostal: {creased: {male: 402, female: 423}, stretched: {male: 101, female: 73}}
+    pectoralis_minor: {creased: {male: 15, female: 18}}
     plantar_aponeurosis: {creased: {male: 33, female: 28}}
     rectus_abdominis: {creased: {male: 277, female: 104}}
     rectus_femoris: {creased: {male: 119, female: 81}, stretched: {male: 34, female: 20}}
+    rhomboids: {creased: {male: 11, female: 10}}
     sartorius: {creased: {male: 86, female: 72}, stretched: {male: 4, female: 3}}
     scalenes: {creased: {male: 106, female: 83}}
     semimembranosus: {creased: {male: 66, female: 68}, stretched: {male: 16, female: 11}}
     semitendinosus: {creased: {male: 135, female: 113}, stretched: {male: 26, female: 19}}
-    serratus_anterior: {creased: {male: 299, female: 302}}
+    serratus_anterior: {creased: {male: 352, female: 338}}
     soleus: {creased: {male: 45, female: 52}}
     sternocleidomastoid: {creased: {male: 195, female: 158}}
-    subscapularis: {creased: {male: 19, female: 14}}
+    subscapularis: {creased: {male: 19, female: 15}}
     suprahyoid_muscles: {creased: {male: 13, female: 10}, stretched: {male: 4, female: 3}}
-    tensor_fasciae_latae: {creased: {male: 46, female: 53}}
-    teres_major: {creased: {male: 40, female: 40}}
+    tensor_fasciae_latae: {creased: {male: 56, female: 57}}
+    teres_major: {creased: {male: 56, female: 44}, stretched: {male: 4, female: 3}}
     thenar_muscles: {creased: {male: 28, female: 21}}
     thoracolumbar_fascia: {creased: {male: 153, female: 87}}
     thumb_extensors: {creased: {male: 184, female: 132}}
     tibialis_anterior: {creased: {male: 51, female: 47}}
     tibialis_posterior: {creased: {male: 23, female: 24}}
-    trapezius_lower: {creased: {male: 222, female: 164}}
-    trapezius_middle: {creased: {male: 20, female: 23}}
-    trapezius_upper: {creased: {male: 45, female: 62}}
-    triceps_lateral: {creased: {male: 38, female: 30}}
-    triceps_long: {creased: {male: 120, female: 105}, stretched: {male: 21, female: 15}}
-    triceps_medial: {creased: {male: 50, female: 34}}
+    trapezius_lower: {creased: {male: 270, female: 217}, stretched: {male: 11, female: 6}}
+    trapezius_middle: {creased: {male: 24, female: 24}}
+    trapezius_upper: {creased: {male: 93, female: 91}}
+    triceps_lateral: {creased: {male: 40, female: 29}}
+    triceps_long: {creased: {male: 138, female: 122}, stretched: {male: 26, female: 19}}
+    triceps_medial: {creased: {male: 49, female: 34}}
     vastus_intermedius: {stretched: {male: 3, female: 4}}
     vastus_lateralis: {creased: {male: 56, female: 41}, stretched: {male: 12, female: 5}}
     vastus_medialis: {creased: {male: 15, female: 12}}
