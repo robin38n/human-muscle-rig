@@ -542,7 +542,7 @@ def _strung(full):
             layer = full.layers[instance.structure.layer]
             mine = np.flatnonzero(layer.cell == instance.cell)
             own = layer.V[mine], layer.joints[mine], layer.weights[mine]
-            points, by, share = full.not_ridden.get(instance.structure.id, own)
+            points, by, share = full.lighter.get(instance.structure.id, own)
             W = np.zeros((len(points), joints))
             np.add.at(W, (np.arange(len(points))[:, None], by), share)
             out[instance.structure.id] = points.astype(np.float64), W

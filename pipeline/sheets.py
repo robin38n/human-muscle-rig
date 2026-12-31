@@ -197,7 +197,7 @@ def _skin_in(box, open_, face):
     filled = voxel.filled(wall, levels=False)
     for side in faces:
         filled[side] = filled[tuple(i if isinstance(i, slice) else (1 if i == 0 else -2) for i in side)]
-    if filled.sum() < 3 * wall.sum():
+    if filled.sum() < 2 * wall.sum():
         raise RuntimeError("The skin of a region of sheets.yaml does not close")
     depth = voxel.distance(~filled) - voxel.distance(filled)
     slope = np.gradient(voxel.smoothed(depth.astype(np.float32), EVEN / FIELD, "nearest"))

@@ -5,7 +5,7 @@ from scipy.sparse import coo_matrix, identity, random
 from scipy.sparse.linalg import spsolve
 from scipy.spatial import ConvexHull
 
-from pipeline import parallel, solvers
+from pipeline import graph, parallel, solvers
 
 CASES = [(5, 3, False, 8e-3), (400, 3, False, 8e-3), (90, 3, True, 0.0), (250, 2, True, 1e-9), (4, 3, True, 0.0)]
 
@@ -92,6 +92,34 @@ def test_the_fits_in_three_dimensions_are_those_of_lapack(seed):
     assert np.linalg.det(found) == pytest.approx(1, abs=1e-12)
 
 
+def test_the_ways_of_symmetric_matrices_are_those_of_numpy_the_least_first():
+    some = np.random.default_rng(9).normal(size=(500, 3, 3))
+    matrices = some @ some.transpose(0, 2, 1)
+    values, ways = solvers.symmetric_ways(matrices)
+    expected, found = np.linalg.eigh(matrices)
+    assert np.allclose(values, expected, rtol=0, atol=1e-12) and (np.diff(values, axis=1) >= 0).all()
+    assert np.allclose(np.abs((ways * found.transpose(0, 2, 1)).sum(axis=2)), 1, rtol=0, atol=1e-9)
+
+
+@pytest.mark.parametrize("many, rows, each", [(300, 300, 9), (200, 40, 60), (50, 120, 1), (1, 1, 1)])
+def test_the_least_of_weighed_rows_and_a_pull_is_that_of_the_whole_matrix(many, rows, each):
+    rng = np.random.default_rng(10)
+    row, column = np.repeat(np.arange(rows), each), rng.integers(0, many, rows * each)
+    value, weight, diagonal = rng.normal(size=rows * each), rng.random(rows), 0.1 + rng.random(many)
+    right = rng.normal(size=(many, 3))
+    whole = np.zeros((rows, many))
+    np.add.at(whole, (row, column), value)
+    expected = np.linalg.solve(np.diag(diagonal) + whole.T @ (weight[:, None] * whole), right)
+    given = graph.Rows.listed(row, column, value, rows, many)
+    assert np.allclose(solvers.normal_solved(given, weight, diagonal, right), expected, rtol=0, atol=1e-9)
+    assert np.allclose(solvers.normal_solved(given, weight, diagonal, right[:, 0]), expected[:, 0], rtol=0, atol=1e-9)
+
+
+def test_a_pull_that_holds_nothing_has_no_least():
+    with pytest.raises(np.linalg.LinAlgError, match="positive definite"):
+        solvers.normal_solved(graph.Rows.listed([0], [0], 1.0, 1, 2), [1.0], [0.0, 0.0], [1.0, 1.0])
+
+
 def test_a_plane_of_points_has_the_normal_of_the_plane():
     rng = np.random.default_rng(6)
     flat = rng.random((40, 2)) @ np.array([[1.0, 0.0, 1.0], [0.0, 1.0, 1.0]])
@@ -115,6 +143,23 @@ def test_a_hull_holds_what_that_of_qhull_holds(cloud):
     assert (cloud @ planes[:, :3].T + planes[:, 3]).max() < 1e-12
     off = [(asked @ own[:, :3].T + own[:, 3]).max(axis=1) for own in (planes, expected)]
     assert np.allclose(*off, rtol=0, atol=1e-10)
+
+
+def test_each_column_of_a_grid_is_held_between_the_planes():
+    cloud = np.concatenate([np.random.default_rng(11).normal(size=(40, 3)), [[0.0, 0.0, 3.0], [0.0, 3.0, 0.0]]])
+    planes = np.concatenate([solvers.hull_planes(cloud), [[1.0, 0.0, 0.0, -0.8], [0.0, 0.0, -1.0, -1.5]]])
+    x, y = np.linspace(-2, 2, 41), np.linspace(-2, 2, 33)
+    low, high = solvers.columns_between(planes, x, y, 1e-9)
+    least, most = np.full((41, 33), -np.inf), np.full((41, 33), np.inf)
+    for a, b, c, d in planes:
+        over = a * x[:, None] + b * y[None, :] + d
+        if abs(c) < 1e-9:
+            most[over > 0] = -np.inf
+        elif c > 0:
+            most = np.minimum(most, -over / c)
+        else:
+            least = np.maximum(least, -over / c)
+    assert np.array_equal(low, least) and np.array_equal(high, most) and (low <= high).any() and (low > high).any()
 
 
 @pytest.mark.parametrize("cloud", [np.zeros((5, 3)), np.arange(30.0).reshape(10, 3), np.eye(3)])

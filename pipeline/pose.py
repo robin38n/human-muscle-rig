@@ -362,10 +362,15 @@ class Body:
     PROBES = 1500
 
     def __init__(self, m, step=3):
-        layers = list(m.layers.values())
+        layers = [(la, thinned(la.cell, step)) for la in m.layers.values()]
         self.V, self.joints, self.weights = (
-            np.concatenate([getattr(la, name)[::step] for la in layers]) for name in ("V", "joints", "weights")
+            np.concatenate([getattr(la, name)[own] for la, own in layers]) for name in ("V", "joints", "weights")
         )
+
+
+def thinned(cell, step):
+    begins = np.flatnonzero(np.r_[True, cell[1:] != cell[:-1]][: len(cell)])
+    return (np.arange(len(cell)) - np.repeat(begins, np.diff(begins, append=len(cell)))) % step == 0
 
 
 @functools.lru_cache(maxsize=4)

@@ -139,7 +139,6 @@ dependencies = [
     { name = "pillow" },
     { name = "pyyaml" },
     { name = "scikit-image" },
-    { name = "scipy" },
     { name = "usd-core" },
 ]
 
@@ -147,6 +146,7 @@ dependencies = [
 dev = [
     { name = "pytest" },
     { name = "ruff" },
+    { name = "scipy" },
 ]
 gpu = [
     { name = "warp-lang", marker = "platform_machine == 'AMD64' and sys_platform == 'win32'" },
@@ -160,7 +160,6 @@ requires-dist = [
     { name = "pillow", specifier = ">=11,<14" },
     { name = "pyyaml", specifier = ">=6,<7" },
     { name = "scikit-image", specifier = ">=0.25,<1" },
-    { name = "scipy", specifier = ">=1.16,<2" },
     { name = "usd-core", specifier = "==26.11" },
 ]
 
@@ -168,6 +167,7 @@ requires-dist = [
 dev = [
     { name = "pytest", specifier = ">=8,<10" },
     { name = "ruff", specifier = ">=0.9" },
+    { name = "scipy", specifier = ">=1.16,<2" },
 ]
 gpu = [{ name = "warp-lang", marker = "platform_machine == 'AMD64' and sys_platform == 'win32'", specifier = ">=1.20,<2" }]
 

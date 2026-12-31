@@ -1,0 +1,139 @@
+import numpy as np
+import pytest
+from skimage import measure
+
+from pipeline import evened, holes, lattice, meshops, voxel
+from pipeline.lattice import SURFACE_OFFSET, H
+from pipeline.paths import BODIES, build_of
+
+SHAPE = (64, 56, 28)
+GRID = voxel.Grid((0, 0, 0), SHAPE, H)
+X, Y, Z = np.indices(SHAPE)
+PLATE = (X > 5) & (X < 58) & (Y > 5) & (Y < 50) & (np.abs(Z - 13) <= 1)
+ROUND = np.hypot(X - 30, Y - 28)
+WITHOUT_GAPS = """latissimus_dorsi trapezius_lower trapezius_middle trapezius_upper pectoralis_major_sternocostal
+    pectoralis_major_abdominal pectoralis_major_clavicular external_oblique internal_oblique transversus_abdominis
+    rectus_abdominis infraspinatus rhomboids gluteus_maximus adductor_magnus psoas_major splenius
+    semispinalis_capitis""".split()
+
+
+def _field(solid, smooth=0.8):
+    return voxel.sdf(solid, H, smooth)
+
+
+def _mesh(field):
+    return voxel.mesh(field, GRID, level=SURFACE_OFFSET)
+
+
+def _holes(field):
+    V, F = _mesh(field)
+    assert meshops.edge_stats(F) == (0, 0)
+    return holes.through(V, F)
+
+
+def _of_cells(solid):
+    solid = np.pad(solid, 1)
+    parts, hollows = voxel.labelled(solid)[1], measure.label(~solid, connectivity=3).max() - 1
+    return parts, parts + hollows - measure.euler_number(solid, connectivity=1)
+
+
+def _twisted():
+    turn = (X - 32) / 64 * np.pi
+    along = (Y - 28) * np.cos(turn) + (Z - 13.5) * np.sin(turn)
+    through = (Z - 13.5) * np.cos(turn) - (Y - 28) * np.sin(turn)
+    return (X > 4) & (X < 60) & (np.abs(along) < 11) & (np.abs(through) < 1.3)
+
+
+def _blobs(seed):
+    return voxel.smoothed(np.random.default_rng(seed).normal(size=SHAPE), 1.5) > 0.03
+
+
+def test_holes_are_counted_in_every_piece():
+    ring = PLATE & (ROUND > 6)
+    both = ring & (np.abs(X - 46) > 1) & ~((np.abs(X - 52) < 2) & (np.abs(Y - 28) < 3))
+    assert [_holes(_field(solid)) for solid in (PLATE, ring, both)] == [0, 1, 2]
+
+
+@pytest.mark.parametrize("hole", [ROUND < 3, (np.abs(X - 30) < 2) & (np.abs(Y - 28) < 15)], ids=["round", "slit"])
+def test_a_narrow_hole_is_closed_by_a_skin_in_its_middle_and_nothing_else_changes(hole):
+    solid = PLATE & ~hole
+    shut = holes.closed(solid, 8)
+    assert _of_cells(solid) == (1, 1) and _of_cells(shut) == (1, 0)
+    assert (shut >= solid).all() and not (shut & ~solid & ~hole).any()
+    assert np.isin(np.unique(Z[shut & ~solid]), (12, 13, 14)).all()
+
+
+@pytest.mark.parametrize("gap", [ROUND < 6, (np.abs(X - 30) < 2) & (Y > 15), np.abs(X - 30) < 2],
+                         ids=["wide", "open to one side", "between two parts"])  # fmt: skip
+def test_a_gap_that_is_wide_or_open_stays(gap):
+    solid = PLATE & ~gap
+    assert np.array_equal(holes.closed(solid, 8), solid)
+
+
+def test_parts_that_meet_on_the_diagonal_alone_are_joined_and_a_crumb_is_not():
+    corner = PLATE & ((X < 30) & (Y < 28) | (X >= 30) & (Y >= 28))
+    crumb = (X == 58) & (Y == 50) & (Z == 13)
+    whole = holes.joined(corner | crumb)
+    assert [_of_cells(solid)[0] for solid in (corner | crumb, whole)] == [3, 2]
+    assert 0 < (whole & ~corner & ~crumb).sum() < 30 and (whole >= corner).all()
+    apart = PLATE & (np.abs(X - 30) > 1)
+    assert np.array_equal(holes.joined(apart), apart)
+
+
+def test_a_torn_strand_is_sewn_and_folds_close_together_stay_apart():
+    rim = (np.abs(ROUND - 18) < 3) & (np.abs(Z - 13) <= 1)
+    torn = rim & ~((np.abs(X - 30) < 1) & (Y > 28))
+    sewn = holes.sewn(torn, 2)
+    assert _of_cells(torn) == (1, 0) and _of_cells(sewn) == (1, 1)
+    assert (sewn >= torn).all() and (np.abs(X - 30)[sewn & ~torn] < 4).all()
+    folded = PLATE & ~((np.abs(X - 30) < 1) & (Y > 44))
+    assert np.array_equal(holes.sewn(folded, 2), folded)
+
+
+def test_a_dent_that_smoothing_wears_through_is_closed_again():
+    field = _field(PLATE & ~((ROUND < 5) & (Z != 13)), smooth=1.2)
+    assert _holes(field) == 1
+    mended = holes.mended(field, SURFACE_OFFSET, H, 0.010)
+    assert _holes(mended) == 0 and np.array_equal(mended[ROUND > 15], field[ROUND > 15])
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_cells_change_only_where_no_hole_opens_no_part_breaks_off_and_no_two_join(seed):
+    solid, wanted = _blobs(seed), _blobs(seed + 10)
+    turn = np.random.default_rng(seed).random(SHAPE)
+    before = _of_cells(solid)
+    more = holes.towards(solid, solid | wanted, turn)
+    less = holes.towards(solid, solid & wanted, turn)
+    assert before[1] > 50 and (more != solid).sum() > 500 and (less != solid).sum() > 500
+    assert _of_cells(more)[0] == before[0] and _of_cells(more)[1] <= before[1]
+    assert _of_cells(less)[0] <= before[0] and _of_cells(less)[1] == before[1]
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_a_surface_has_the_holes_of_its_cells_once_none_meet_on_the_diagonal_alone(seed):
+    solid = _blobs(seed)
+    clear = holes.cleared(solid, np.ones(SHAPE))
+    before, after = _of_cells(solid), _of_cells(clear)
+    assert after[0] == before[0] and after[1] <= before[1] and (clear != solid).mean() < 0.02
+    inner = np.pad(clear[1:-1, 1:-1, 1:-1], 1)
+    clear = holes.cleared(inner, np.ones(SHAPE))
+    assert _holes(np.where(clear, -H, H).astype(np.float32)) == _of_cells(clear)[1]
+
+
+@pytest.mark.parametrize("solid", [PLATE & ~((ROUND < 7) & (Z != 13)), _twisted()], ids=["dent", "twisted strap"])
+def test_evening_and_the_ripple_never_open_a_hole(solid):
+    field = _field(solid)
+    even = evened.along_rims(field, GRID, SURFACE_OFFSET, *_mesh(field))
+    rough = evened.rippled(even, GRID, SURFACE_OFFSET)
+    assert (even != field).any() and np.abs(rough - even).max() == pytest.approx(evened.RIPPLE, rel=0.05)
+    before = _holes(holes.mended(field, SURFACE_OFFSET, H, 0))
+    assert _holes(even) <= before and _holes(rough) == _holes(even)
+
+
+@pytest.mark.parametrize("body", BODIES)
+def test_broad_muscles_have_no_holes(body):
+    if not (build_of(body) / "meshes.npz").exists():
+        pytest.skip("run `uv run python -m pipeline all`, plain and with --body female, first")
+    meshes = lattice.load_meshes(build_of(body))
+    found = {sid: holes.through(V, F) for sid in WITHOUT_GAPS for _, V, F in meshes[sid]}
+    assert found == dict.fromkeys(WITHOUT_GAPS, 0)

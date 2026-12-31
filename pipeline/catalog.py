@@ -49,10 +49,22 @@ class Structure:
     under_skin_mm: float = 0.0
     color: tuple | None = None
     triangle_mm2: float = 0.0
+    edge_mm: float = 0.0
+    hole_mm: float = 0.0
+    torn_mm: float = 0.0
+    bends: tuple = ()
     cover_mm: float = 0.0
     join_mm: float = 0.0
     grow_mm: float = 0.0
     beside: str | None = None
+    down_to: float | None = None
+    meets: bool = False
+    lies: dict | None = None
+    flush: dict | None = None
+    clings: dict | None = None
+    laps: dict | None = None
+    tucks: dict | None = None
+    hem: dict | None = None
     joints: tuple = ()
     surface: tuple = ()
     variants: tuple = VARIANTS
@@ -98,10 +110,17 @@ def _structures(path):
             under_skin_mm=entry.pop("under_skin_mm", 0.0),
             color=tuple(entry.pop("color")) if "color" in entry else None,
             triangle_mm2=entry.pop("triangle_mm2", 0.0),
+            edge_mm=entry.pop("edge_mm", 0.0),
+            hole_mm=entry.pop("hole_mm", 0.0),
+            torn_mm=entry.pop("torn_mm", 0.0),
+            bends=tuple(entry.pop("bends", ())),
             cover_mm=entry.pop("cover_mm", 0.0),
             join_mm=entry.pop("join_mm", 0.0),
             grow_mm=entry.pop("grow_mm", 0.0),
             beside=entry.pop("beside", None),
+            down_to=entry.pop("down_to", None),
+            meets=entry.pop("meets", False),
+            **{key: entry.pop(key, None) for key in ("lies", "flush", "clings", "laps", "tucks", "hem")},
             joints=tuple(entry.pop("joints", ())),
             surface=tuple(entry.pop("surface", ())),
             variants=tuple(entry.pop("variants", VARIANTS)),
@@ -124,6 +143,8 @@ def _structures(path):
             raise ValueError(f"{s.id}: names must cover {LANGUAGES}")
         if not s.variants or set(s.variants) - set(VARIANTS):
             raise ValueError(f"{s.id}: variants must be some of {VARIANTS}")
+        if s.bends and s.meets:
+            raise ValueError(f"{s.id}: a structure that meets in the middle has no bends")
         if not s.parts and not s.generate and "full" in s.variants:
             raise ValueError(f"{s.id}: needs parts or a generator")
         structures.append(s)

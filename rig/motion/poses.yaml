@@ -269,7 +269,7 @@ poses:
     fingers_02: {flexion: [18, 20, 18, 14, 18, 20, 18, 14]}
     fingers_03: {flexion: [8, 10, 8, 6, 8, 10, 8, 6]}
     thumb_01: {abduction: 18}
-    thigh: {flexion: 11.7, abduction: 88, rotation: 46}
+    thigh: {flexion: 11.7, abduction: 88.4, rotation: 46}
     foot: {dorsiflexion: -10}
   pancake:
     public: true
@@ -298,7 +298,7 @@ poses:
     thigh_l: {flexion: -11.39, abduction: -0.32, rotation: 5.75}
     shin_r: {flexion: 87.87, rotation: -27.13}
     shin_l: {flexion: 79.41, rotation: -29.96}
-    foot_r: {dorsiflexion: 5.99, inversion: 1.45}
+    foot_r: {dorsiflexion: 5.99, inversion: 1.8}
     foot_l: {dorsiflexion: 35, inversion: 20.68}
     toes_l: {extension: 78.74}
   doorway_stretch:

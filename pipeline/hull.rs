@@ -161,6 +161,35 @@ fn wrapped(points: &[Point]) -> Option<Vec<Face>> {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn columns_between(
+    planes: Given<[f64; 4]>,
+    x: Given<f64>,
+    y: Given<f64>,
+    upright: f64,
+    mut low: Filled<f64>,
+    mut high: Filled<f64>,
+) {
+    low.fill(f64::NEG_INFINITY);
+    high.fill(f64::INFINITY);
+    for &[a, b, c, d] in planes.iter() {
+        let rows = low.chunks_exact_mut(y.len().max(1)).zip(high.chunks_exact_mut(y.len().max(1)));
+        for ((low, high), x) in rows.zip(x.iter()) {
+            let cells = y.iter().map(|y| a * x + b * y + d);
+            if c.abs() < upright {
+                high.iter_mut()
+                    .zip(cells)
+                    .filter(|(_, over)| *over > 0.0)
+                    .for_each(|(high, _)| *high = f64::NEG_INFINITY);
+            } else if c > 0.0 {
+                high.iter_mut().zip(cells).for_each(|(high, over)| *high = (-over / c).min(*high));
+            } else {
+                low.iter_mut().zip(cells).for_each(|(low, over)| *low = (-over / c).max(*low));
+            }
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn planes(points: Given<[f64; 3]>, mut out: Filled<[f64; 4]>) -> usize {
     let Some(faces) = wrapped(&points) else { return 0 };
     let mut count = 0;

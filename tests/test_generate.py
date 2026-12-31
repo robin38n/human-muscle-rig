@@ -45,7 +45,7 @@ def test_the_belly_begins_at_the_rectus_edge_and_the_latissimus_beside_a_line_fr
 def _half_body(shape):
     grid = voxel.Grid((-shape[0], 0, 0), shape, H)
     free, inside = np.zeros(shape, dtype=np.int32), np.ones(shape, dtype=bool)
-    return lattice.Body(grid, free, np.zeros(shape), inside, np.zeros(shape))
+    return lattice.Body(grid, free, np.zeros(shape), inside, np.zeros(shape), part=np.zeros(shape, dtype=np.uint16))
 
 
 def test_a_voxel_goes_to_the_structure_that_lies_deepest_in_it():
@@ -61,19 +61,21 @@ def test_a_voxel_goes_to_the_structure_that_lies_deepest_in_it():
 def test_the_fascia_lies_on_the_back_of_the_muscles_and_takes_what_of_them_comes_out_behind_it():
     shape = (80, 160, 40)
     body = _half_body(shape)
-    body.label[:10, :60, 20:30], body.label[75:, :40, 20:30] = body.number("hip_bone"), body.number("sacrum")
+    body.label[:10, :95, 20:30], body.label[75:, :40, 20:30] = body.number("hip_bone"), body.number("sacrum")
     muscle = body.number("erector_spinae")
-    body.label[30:70, 20:140, 12:30] = muscle
-    body.label[40:50, 90:100, 8:12] = muscle
+    body.label[10:70, 20:140, 12:30] = muscle
+    body.label[40:50, 125:135, 8:12] = muscle
     body.raw["thoracolumbar_fascia"] = np.zeros(shape, dtype=bool)
     body.raw["thoracolumbar_fascia"][20:, 25:150, 10:13] = True
     body.edge["thoracolumbar_fascia"] = np.full(shape[1], 0.07)
     generate.thoracolumbar_fascia(body, SimpleNamespace(id="thoracolumbar_fascia"))
     sheet = body.mask("thoracolumbar_fascia")
-    assert sheet[40:50, 90:100, 8:12].all() and body.mask("erector_spinae")[30:70, 20:140, 15:30].all()
+    assert sheet[40:50, 125:135, 8:12].all() and body.mask("erector_spinae")[30:70, 20:140, 15:30].all()
     behind = np.logical_or.accumulate(sheet[:, :, ::-1], axis=2)[:, :, ::-1]
     assert not (behind & body.mask("erector_spinae")).any()
     assert not sheet[:, :, 35:].any()
+    furrow = sheet[70:, 50:80]
+    assert furrow.any(axis=2).all() and (np.argmax(furrow, axis=2) <= 14).all()
 
 
 def test_convex_hull_fills_gaps_and_reaches_the_mirror_image():

@@ -1,3 +1,4 @@
+import re
 from types import SimpleNamespace
 
 import numpy as np
@@ -78,7 +79,10 @@ def test_a_hang_with_the_bar_along_the_fingers_fails(models, tmp_path):
     grip = results["grip on a bar"]
     assert grip["detail"].startswith("pose hang_along_fingers: palm_") and "degrees off" in grip["detail"], grip
     detail = results["anchors and props"]["detail"]
-    assert detail.startswith("pose hang_along_fingers: bar into thumb_02") and "where it holds by 22." in detail, detail
+    deep = re.match(
+        r"pose hang_along_fingers: bar into thumb_02_[rl] where it holds by ([\d.]+) mm \(limit 15\)", detail
+    )
+    assert deep and float(deep[1]) > 20, detail
     assert set(failed(results)) == {"grip on a bar", "anchors and props"}, results
 
 

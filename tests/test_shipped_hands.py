@@ -3,11 +3,19 @@ import json
 import numpy as np
 import pytest
 
-from pipeline import anchors, masses, pose, rig, verify
+from pipeline import anchors, masses, meshops, pose, rig, tree, verify
 from pipeline.paths import BODIES, DIST, PROJECT, RIG, dist_of
 from pipeline.rig import MIRROR_POINT
 
 X = np.eye(3)[0]
+
+
+def _off_the_skin(m, anchor, world):
+    matrices, skins = pose.skin_matrices(m.skeleton, world), []
+    for layer in m.layers.values():
+        own = layer.F[anchor.skin(m.skeleton, layer)[layer.F].all(axis=1)]
+        skins.append((pose.skin(layer.V.astype(np.float64), layer.joints, layer.weights, matrices), own))
+    return tree.Surface(*meshops.merge(skins)).nearest(anchor.at(m.skeleton, m.layers, world))[2][0]
 
 
 def test_the_rigs_places_lie_on_the_skin_and_face_out_of_it(m):
@@ -23,8 +31,7 @@ def test_the_rigs_places_lie_on_the_skin_and_face_out_of_it(m):
     ):
         anchor = found[name]
         point, skin = anchor.at(m.skeleton, m.layers, rest), anchor.surface(m.skeleton, m.layers, rest)
-        nearest = skin[np.argmin(np.linalg.norm(skin - point, axis=1))]
-        assert np.linalg.norm(nearest - point) < 0.004, name
+        assert _off_the_skin(m, anchor, rest) < 0.003, name
         assert np.isclose(np.linalg.norm(anchor.facing), 1.0)
         middle = skin.mean(axis=0)
         assert (point - middle) @ np.asarray(anchor.facing) > 0, name
@@ -48,8 +55,7 @@ def test_the_back_of_the_upper_arm_stays_on_the_skin_with_the_elbow_bent_to_90(m
     moves = pose.Motion(sk, path=[])
     for degrees in (0, 90):
         world = pose.world_matrices(sk, moves.solve({"forearm": {"flexion": degrees}}))
-        skin = back.surface(sk, m.layers, world)
-        assert np.linalg.norm(skin - back.at(sk, m.layers, world), axis=1).min() < 0.003, degrees
+        assert _off_the_skin(m, back, world) < 0.0015, degrees
 
 
 @pytest.mark.parametrize(

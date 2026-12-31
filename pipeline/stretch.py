@@ -20,11 +20,13 @@ STRETCHED = 1.045
 FULL = 1.2
 LAYERS = ("muscles", "connective")
 NOT_SPANNING = {"larynx", "pelvic_floor"}
+ATTACHED = {"adductor_hallucis": "toes_r"}
 NOT_ATTACHED = {
     "soleus": ("thigh",),
     "gastrocnemius_medial": ("shin",),
     "gastrocnemius_lateral": ("shin",),
     "infrahyoid_muscles": ("clavicle",),
+    "palmaris_longus": ("radius", "index_01"),
 }
 
 
@@ -47,13 +49,17 @@ class Bones:
         bones = m.layers["bones"]
         main = bones.joints[np.arange(len(bones.V)), bones.weights.argmax(1)]
         P, T = meshops.surface_points(bones.V, bones.F, SAMPLING)
-        self.joint = main[bones.F[T, 0]]
+        self.points, self.joint = P, main[bones.F[T, 0]]
         self.tree = tree.Tree(P)
 
     def contacts(self, V, reach=CONTACT):
         d, k = self.tree.query(V, reach=reach)
         hit = d < reach
         return {int(j): V[hit][self.joint[k[hit]] == j] for j in np.unique(self.joint[k[hit]])}
+
+    def closest(self, V, joint):
+        off = tree.Tree(self.points[self.joint == joint]).query(V)[0]
+        return V[np.argsort(off, kind="stable")[:MIN_CONTACTS]]
 
 
 def _groups(contacts):
@@ -203,15 +209,27 @@ def attachments(m):
         if inst.structure.layer in LAYERS and inst.structure.id not in NOT_SPANNING and inst.side != "l"
     ]
 
-    def found(inst, reach=CONTACT):
+    def found(inst, reach=CONTACT, between=False):
         layer = m.layers[inst.structure.layer]
-        out = bones.contacts(layer.V[layer.cell == inst.cell].astype(np.float64), reach)
+        mine = layer.cell == inst.cell
+        V = meshops.surface_points(layer.V, layer.F[mine[layer.F[:, 0]]], SAMPLING)[0] if between else layer.V[mine]
+        out = bones.contacts(V.astype(np.float64), reach)
+        if inst.structure.id in ATTACHED:
+            joint = sk.index(ATTACHED[inst.structure.id])
+            out[joint] = bones.closest(V.astype(np.float64), joint)
         for target in NOT_ATTACHED.get(inst.structure.id, ()):
             for name in sk.joints(target):
                 out.pop(sk.index(name), None)
         return out
 
-    contacts = _units(m, {inst.id: found(inst) for inst in own})
+    def spanning(inst):
+        first = found(inst)
+        if len(_groups(first)) > 1:
+            return first
+        wider = found(inst, REACH[0], between=inst.structure.layer == "muscles")
+        return wider if len(_groups(wider)) > 1 else first
+
+    contacts = _units(m, {inst.id: spanning(inst) for inst in own})
     for inst in own:
         for reach in REACH:
             if len(_groups(contacts[inst.id])) < 2:

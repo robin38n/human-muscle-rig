@@ -52,11 +52,34 @@ def sparse_solved(rows, columns, values, right):
     return out
 
 
+def normal_solved(rows, weight, diagonal, right):
+    right = np.ascontiguousarray(right, np.float64)
+    out = np.empty_like(right)
+    if not out.size:
+        return out
+    weight, diagonal = (np.ascontiguousarray(a, np.float64) for a in (weight, diagonal))
+    first, to = (np.ascontiguousarray(a, np.int64) for a in (rows.first, rows.to))
+    value = np.ascontiguousarray(rows.value, np.float64)
+    if (len(diagonal), len(weight)) != (len(right), rows.shape[0]) or rows.shape[1] != len(right):
+        raise ValueError(f"rows {rows.shape} do not go with {len(diagonal)} unknowns")
+    solve = native.compiled("envelope", "normal")
+    if not solve(first, to, value, weight, diagonal, right, right[0].size, out):
+        raise np.linalg.LinAlgError("the matrix is not positive definite")
+    return out
+
+
 def principal_ways(points):
     points = np.asarray(points, np.float64)
     ways = np.empty((3, 3))
     native.compiled("fits", "principal")(np.ascontiguousarray((points - points.mean(axis=0)).T), ways)
     return ways
+
+
+def symmetric_ways(matrices):
+    matrices = np.ascontiguousarray(matrices, np.float64)
+    values, ways = np.empty((len(matrices), 3)), np.empty((len(matrices), 3, 3))
+    native.compiled("fits", "ways_of_symmetric")(matrices, values, ways)
+    return values, ways
 
 
 def least_squares(matrix, right):
@@ -72,6 +95,13 @@ def turn_between(from_by_to):
     out = np.empty((3, 3))
     native.compiled("fits", "turned")(np.ascontiguousarray(from_by_to, np.float64), out)
     return out
+
+
+def columns_between(planes, x, y, upright):
+    planes, x, y = (np.ascontiguousarray(a, np.float64) for a in (planes, x, y))
+    low, high = np.empty((len(x), len(y))), np.empty((len(x), len(y)))
+    native.compiled("hull", "columns_between")(planes, x, y, upright, low, high)
+    return low, high
 
 
 def hull_planes(points):

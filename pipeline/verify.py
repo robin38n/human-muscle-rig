@@ -35,6 +35,8 @@ from .checks.colour import (  # noqa: F401
     role_shares,
     role_view,
 )
+from .checks.edges import check_edges
+from .checks.everywhere import check_everywhere
 from .checks.files import (  # noqa: F401
     FILES,
     VALIDATOR,
@@ -70,6 +72,7 @@ from .checks.lengths import (  # noqa: F401
     check_stretch,
     jumps,
 )
+from .checks.places import check_places
 from .checks.raised import check_shoulders
 from .checks.surface import (  # noqa: F401
     SEE_THROUGH,
@@ -184,6 +187,18 @@ def shoulders(source, values):
     return check_shoulders(source.rigged)
 
 
+def edges(source, values):
+    return check_edges(source.rigged)
+
+
+def places(source, values):
+    return check_places(source.rigged)
+
+
+def everywhere(source, values):
+    return check_everywhere(source.rigged)
+
+
 def pulling(source, values):
     return check_pulling(source.rigged, source.clips, source.motion)
 
@@ -292,6 +307,9 @@ def _table():
         "limbs out of the trunk",
         FileCheck("covered muscle parts stay covered", covered, reads=MODELS),
         FileCheck("muscles of raised arms", shoulders, reads=MODELS),
+        FileCheck("edges of the back muscles", edges, reads=MODELS),
+        FileCheck("muscles smooth place by place", places, reads=MODELS),
+        FileCheck("muscles smooth everywhere", everywhere, reads=MODELS),
         FileCheck("limits hold", limits_hold),
         "anchors and props",
         "grip on a bar",

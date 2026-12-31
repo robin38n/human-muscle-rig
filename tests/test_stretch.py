@@ -139,6 +139,14 @@ def test_a_muscle_on_two_bones_attaches_to_both_and_lengthens_on_the_outside_of_
     assert longer >= stretch.STRETCHED
 
 
+def test_a_muscle_with_few_points_attaches_where_its_surface_lies_on_the_bones():
+    m = hinged_model()
+    m.layers["muscles"] = _layer("muscles", *box((-0.01, 0.1, 0.0201), (0.01, 0.5, 0.03)), 0, 128)
+    path = stretch.attachments(m)["front"]
+    assert [path[0].joint, path[-1].joint] == [0, 1]
+    assert stretch.length(m.skeleton, path) == pytest.approx(0.4, abs=0.02)
+
+
 def test_a_path_along_a_line_is_as_long_as_the_muscle_and_lengthens_as_the_line_does(monkeypatch):
     m = hinged_model()
     line = stretch._with_wraps(m.skeleton, [(0, np.array([0.0, 0.2, 0.025])), (1, np.array([0.0, 0.4, 0.025]))])
@@ -224,6 +232,12 @@ def test_the_metadata_carries_the_default_threshold_and_a_path_for_most_muscles(
     assert not any("attachments" in s for s in muscles if s["id"] in apart)
     spanning = [s for s in muscles if s["id"] not in apart]
     assert sum("attachments" in s for s in spanning) >= 0.95 * len(spanning)
+    ends = {
+        s["base"]: [s["attachments"][k]["joint"] for k in (0, -1)]
+        for s in spanning
+        if s["side"] == "right" and "attachments" in s
+    }
+    assert ends["palmaris_longus"] == ["upper_arm_r", "hand_r"] and ends["adductor_hallucis"] == ["foot_r", "toes_r"]
 
 
 @built

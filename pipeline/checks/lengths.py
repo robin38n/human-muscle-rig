@@ -1,7 +1,7 @@
 import numpy as np
 
 from .. import kept, limits, lines, parallel, pose, pulls, rays, stretch
-from . import keep_worst
+from . import first_worst, keep_worst, worse
 from .files import _metadata
 
 STRETCH_BOUNDS = (0.25, 2.5)
@@ -110,16 +110,15 @@ def check_stretch(m, clips, motion, log=print, paths=None, poses=None, values=No
         if len(ratios) > 1:
             keep_worst(values, example, "stretch_step", float(np.abs(np.diff(ratios, axis=0)).max()))
     problems = []
-    low, high = (1.0, ""), (1.0, "")
+    ends = {-1: (-1.0, ""), 1: (1.0, "")}
     for name, ratios in R.items():
         if name.startswith("mirrored"):
             continue
-        n, s = np.unravel_index(ratios.argmin(), ratios.shape)
-        if ratios[n, s] < low[0]:
-            low = (float(ratios[n, s]), f"{ids[s]} in {name}" + (f" step {n}" if name in sweeps else ""))
-        n, s = np.unravel_index(ratios.argmax(), ratios.shape)
-        if ratios[n, s] > high[0]:
-            high = (float(ratios[n, s]), f"{ids[s]} in {name}" + (f" step {n}" if name in sweeps else ""))
+        for way, held in ends.items():
+            n, s = np.unravel_index(first_worst(way * ratios), ratios.shape)
+            where = f"{ids[s]} in {name}" + (f" step {n}" if name in sweeps else "")
+            ends[way] = worse(held, float((way * ratios).max()), where)
+    low, high = ((way * value, where) for way, (value, where) in ends.items())
     problems += [f"{where} {r:.2f} outside {STRETCH_BOUNDS}" for r, where in (low, high)
                  if not STRETCH_BOUNDS[0] <= r <= STRETCH_BOUNDS[1]]  # fmt: skip
     jumped, rest = {"clip frame": [], "sweep": []}, stretch.laid(sk, paths).rest

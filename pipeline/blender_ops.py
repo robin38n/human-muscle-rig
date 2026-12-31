@@ -100,6 +100,20 @@ def decimate(V, F, target_faces, merge=0.0004):
     return meshops.compact(V, F[meshops.face_areas(V, F) > 1e-12])
 
 
+def filled(V, F):
+    import bmesh
+
+    me, bm = _new_mesh("filled", _to_blender(V), F), bmesh.new()
+    bm.from_mesh(me)
+    rim = [edge for edge in bm.edges if edge.is_boundary]
+    bmesh.ops.triangle_fill(bm, use_beauty=True, use_dissolve=False, edges=rim, normal=(1.0, 0.0, 0.0))
+    bm.to_mesh(me)
+    bm.free()
+    F = _read_mesh(me)[1]
+    bpy.data.meshes.remove(me)
+    return F
+
+
 def reset_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 

@@ -2,7 +2,7 @@ import itertools
 
 import numpy as np
 
-from . import kept, native, parallel
+from . import kept, native, parallel, pictures
 
 STEP = 0.008
 DOUBT, FINE_STEP = 0.001, 0.002
@@ -102,6 +102,17 @@ def picture(V, F, direction, step):
     met = [np.flatnonzero((out >= 0).any(axis=axis)) for axis in (1, 0)]
     begin = [int(k.min(initial=-o)) for k, o in zip(met, low)]
     return out[tuple(slice(b, k.max(initial=b) + 1) for k, b in zip(met, begin))]
+
+
+def window(q, F, size, some=None):
+    some = np.arange(len(F)) if some is None else some
+    keys = pictures.windowed(q.T, F, some, size)
+    face, depth, behind = np.full(keys.shape, -1), np.full(keys.shape, np.inf), np.zeros(keys.shape, bool)
+    if (hit := keys != native.NONE).any():
+        found, bits = keys[hit], int(len(some) - 1).bit_length()
+        face[hit], depth[hit] = some[found & ((1 << bits) - 1)], (found >> bits + 1) * 1e-7
+        behind[hit] = found >> bits & 1
+    return face, depth, behind
 
 
 def looking(view):

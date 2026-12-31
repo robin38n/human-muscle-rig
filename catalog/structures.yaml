@@ -417,8 +417,14 @@ structures:
     names: {la: Musculus latissimus dorsi, en: Latissimus dorsi, de: Breiter Rückenmuskel}
     beside: thoracolumbar_fascia
     cover_mm: 3
+    edge_mm: 18
     parts:
       - {element: FMA13358, name: right latissimus dorsi}
+    hem:
+      line: [[-8, 1204], [-30, 1206], [-52, 1208], [-70, 1211], [-93, 1217], [-111, 1223], [-120, 1228], [-129, 1233], [-138, 1241], [-147, 1253]]
+      mm: 2.5
+      beneath: [trapezius_lower, trapezius_middle]
+      over: [rhomboids, erector_spinae, infraspinatus, teres_major]
   - id: serratus_anterior
     cell: 140
     layer: muscles
@@ -450,6 +456,8 @@ structures:
       de: Großer Brustmuskel, Brustbein-Rippen-Anteil
     parts:
       - {element: FJ1464, name: sternocostal part of right pectoralis major}
+    flush: {with: [pectoralis_major_clavicular, clavicle], round: 20, reach: 12}
+    laps: {under: pectoralis_major_clavicular, mm: 3}
   - id: pectoralis_major_abdominal
     cell: 146
     layer: muscles
@@ -461,6 +469,7 @@ structures:
       de: Großer Brustmuskel, Bauchanteil
     parts:
       - {element: FJ1446, name: abdominal part of right pectoralis major}
+    flush: {with: [pectoralis_major_sternocostal], round: 30, reach: 14}
   - id: pectoralis_minor
     cell: 148
     layer: muscles
@@ -481,6 +490,8 @@ structures:
       de: Trapezmuskel, mittlerer Anteil
     parts:
       - {element: FJ1554, name: transverse part of right trapezius}
+    meets: true
+    tucks: {under: trapezius_lower, mm: 1}
   - id: trapezius_lower
     cell: 152
     layer: muscles
@@ -493,6 +504,7 @@ structures:
     cover_mm: 0.6
     parts:
       - {element: FJ1520, name: ascending part of right trapezius}
+    meets: true
   - id: rhomboids
     cell: 154
     layer: muscles
@@ -504,6 +516,7 @@ structures:
     parts:
       - {element: FJ1536, name: right rhomboid major}
       - {element: FJ1537, name: right rhomboid minor}
+    clings: {to: scapula, mm: 8, behind: true, over: [trapezius_lower, latissimus_dorsi]}
   - id: teres_major
     cell: 156
     layer: muscles
@@ -512,6 +525,7 @@ structures:
     names: {la: Musculus teres major, en: Teres major, de: Großer Rundmuskel}
     parts:
       - {element: FJ1507, name: right teres major}
+    clings: {to: scapula, mm: 26, behind: true, over: [trapezius_lower, latissimus_dorsi]}
   - id: erector_spinae
     cell: 158
     layer: muscles
@@ -529,6 +543,7 @@ structures:
       - {element: FJ1534, name: right longissimus cervicis}
       - {element: FJ1533, name: right longissimus capitis}
       - {element: FJ1543, name: spinalis}
+    flush: {with: [erector_spinae], round: 3, reach: 3}
   - id: deep_spinal_muscles
     cell: 160
     layer: muscles
@@ -540,6 +555,7 @@ structures:
       de: Tiefe Rückenmuskeln (Multifidus-Gruppe)
     min_thickness_mm: 4
     cover_mm: 3
+    hole_mm: 3.75
     joints: [pelvis, spine, neck]
     parts:
       - {element: FMA22878, name: right multifidus}
@@ -642,6 +658,7 @@ structures:
       de: "Trapezmuskel, oberer Anteil"
     parts:
       - {element: FJ1521, name: descending part of right trapezius}
+    meets: true
   - id: deltoid_anterior
     cell: 180
     layer: muscles
@@ -764,6 +781,9 @@ structures:
       de: "Trizeps, langer Kopf"
     parts:
       - {element: FJ1479, name: long head of right triceps brachii}
+    bends:
+      - {joints: [forearm], within_mm: 40, edge_mm: 12}
+      - {joints: [forearm], within_mm: 28, edge_mm: 8}
   - id: triceps_lateral
     cell: 204
     layer: muscles
@@ -827,6 +847,8 @@ structures:
     names: {la: Musculus palmaris longus, en: Palmaris longus, de: Langer Hohlhandmuskel}
     parts:
       - {element: FJ1502, name: right palmaris longus}
+    generate: sheet
+    down_to: 802
   - id: flexor_carpi_ulnaris
     cell: 218
     layer: muscles
@@ -848,6 +870,7 @@ structures:
     parts:
       - {element: FJ1475, name: right flexor digitorum superficialis}
       - {element: FJ1499, name: right flexor digitorum superficialis}
+    triangle_mm2: 26
   - id: flexor_digitorum_profundus
     cell: 222
     layer: muscles
@@ -856,6 +879,7 @@ structures:
     names: {la: Musculus flexor digitorum profundus, en: Flexor digitorum profundus, de: Tiefer Fingerbeuger}
     parts:
       - {element: FJ1497, name: right flexor digitorum profundus}
+    triangle_mm2: 26
   - id: flexor_pollicis_longus
     cell: 224
     layer: muscles
@@ -930,6 +954,8 @@ structures:
       la: Musculi abductor pollicis longus et extensores pollicis
       en: Long thumb muscles (abductor and extensors)
       de: Lange Daumenmuskeln (Abspreizer und Strecker)
+    hole_mm: 3.75
+    torn_mm: 2.5
     parts:
       - {element: FJ1484, name: right abductor pollicis longus}
       - {element: FJ1494, name: right extensor pollicis brevis}
@@ -942,6 +968,7 @@ structures:
     names: {la: Musculus gluteus maximus, en: Gluteus maximus, de: Großer Gesäßmuskel}
     parts:
       - {element: FJ1418, name: right gluteus maximus}
+    flush: {with: [thoracolumbar_fascia, sacrum], round: 12, reach: 12}
   - id: gluteus_medius
     cell: 242
     layer: muscles
@@ -1015,6 +1042,7 @@ structures:
     names: {la: Musculus sartorius, en: Sartorius, de: Schneidermuskel}
     parts:
       - {element: FJ1434, name: right sartorius}
+    lies: {over: [tibia, gracilis, semitendinosus], between: [325, 365]}
   - id: rectus_femoris
     cell: 258
     layer: muscles
@@ -1072,6 +1100,7 @@ structures:
     parts:
       - {element: FJ1403, name: right adductor magnus}
       - {element: FJ1404, name: right adductor minimus}
+    clings: {to: hip_bone, mm: 40}
   - id: gracilis
     cell: 272
     layer: muscles
@@ -1670,6 +1699,7 @@ structures:
     group: connective
     names: {la: Fascia thoracolumbalis, en: Thoracolumbar fascia, de: Fascia thoracolumbalis}
     generate: thoracolumbar_fascia
+    meets: true
     min_thickness_mm: 4
     smooth: 1.6
     triangle_mm2: 30
@@ -1717,10 +1747,7 @@ structures:
     side: paired
     group: connective
     names: {la: Retinaculum musculorum flexorum, en: Flexor retinaculum, de: Karpalband}
-    own_mesh: true
-    triangle_mm2: 8
-    parts:
-      - {element: FJ1471, name: flexor retinaculum of right wrist}
+    generate: sheet
   - id: long_plantar_ligament
     cell: 396
     layer: connective

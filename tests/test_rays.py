@@ -205,3 +205,17 @@ def test_a_picture_shows_the_nearest_face_on_every_line_and_the_last_of_those_eq
         expected[i[nearest_last], j[nearest_last]] = found.face[nearest_last]
         assert len(np.unique(expected)) > 100 and np.array_equal(rays.picture(V + by, F, d, 0.02), expected)
     assert (rays.picture(V, F[:0], rays.DIRECTIONS[0], 0.02) == -1).all()
+
+
+def test_a_window_shows_the_nearest_face_how_far_it_is_and_which_side_and_leaves_out_what_is_beyond():
+    square = np.array([[-9.0, -9, 0], [2.5, -9, 0], [2.5, 9, 0], [-9, 9, 0]])
+    q = np.concatenate([square + [0, 0, 0.3], square + [4, 0, -0.2]])
+    F = np.array([[0, 1, 2], [0, 2, 3], [4, 6, 5], [4, 7, 6]])
+    face, depth, behind = rays.window(q, F, 9)
+    beyond = np.arange(9) > 6
+    assert (np.isin(face, (2, 3)) == ~beyond[:, None]).all() and (face[beyond] == -1).all()
+    assert np.allclose(depth[~beyond], -0.2) and np.isinf(depth[beyond]).all() and not behind.any()
+    face, depth, behind = rays.window(q, F[:2], 9)
+    beyond = np.arange(9) > 2
+    assert (face[~beyond] >= 0).all() and np.allclose(depth[~beyond], 0.3) and behind[~beyond].all()
+    assert (rays.window(q, F[:0], 9)[0] == -1).all()

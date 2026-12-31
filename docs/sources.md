@@ -24,6 +24,7 @@ The licence page, verbatim:
 - Release 3.0 said CC BY-SA 2.1 JP in its README and its files until the archive replaced them on 2026-12-08 (their Last-Modified; the entries of the mesh archive are dated 2026-11-26), without a note in the update history. Read on 2026-12-22, the README says CC BY 4.0 and asks for the credit "BodyParts3D, Copyright© The Database Center for Life Science, licensed under CC BY 4.0"; the date printed in it is still 2013/04/11. Each of the 934 OBJ files opens with "# Wavafront OBJ file of BodyParts3D" and names no licence. The licence page names no release; the download page lists the files of 4.0 only.
 - The archive's terms of service forbid placing excessive load on it, so the build downloads the data once, on one connection, into a checksummed cache.
 - The element IDs and concept names in `catalog/structures.yaml` are part of the database, under the same licence and credit.
+- The mesh of the latissimus dorsi falls away beneath the trapezius. Its upper edge goes on there from the seventh thoracic vertebra, almost level, across the lower corner of the shoulder blade, as A. Thomson describes the muscle in [A Handbook of Anatomy for Art Students](https://archive.org/details/b20410475) (Oxford 1896, public domain); the exact line (`hem` in `catalog/structures.yaml`) is a choice of this project.
 
 ## Latin names
 

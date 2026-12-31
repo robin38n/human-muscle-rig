@@ -182,7 +182,8 @@ def test_the_depth_in_a_prop_the_gap_to_it_and_the_lowest_point_are_those_of_all
     figure, rng = judged.Figure(pose.Surface(m := made())), np.random.default_rng(4)
     V, stack = figure.surface.V, _postures(m.skeleton, count, most)
     stack[:, :, 1, 3] -= np.quantile(V[:, 1], 0.4) - 0.1
-    middles = V[rng.integers(0, len(V), 3)]
+    first = next(iter(figure.surface.each(stack)))
+    middles = [V[shapes.distances(shape, first).argmin()] for shape in SHAPES[-3:]]
     masks = [np.linalg.norm(V - middle, axis=1) < reach for middle, reach in zip(middles, (0.05, 0.1, 0.2))]
     regions = [judged.Region(figure, mask) for mask in masks]
     each, n = np.arange(count), len(SHAPES)

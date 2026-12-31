@@ -395,6 +395,15 @@ def test_folded_runs_the_joints_share_with_the_angle_round_the_axis_on_the_inner
     assert np.allclose(skin.folded(W[:1], beyond, sk, 1, 0.1, 0.2), W[:1])
 
 
+def test_folded_begins_without_a_jump_where_the_inner_side_begins():
+    sk, at = eased_skeleton(1), np.radians([-5, 1, 18, 36, 90])
+    points = np.stack([np.zeros(5), 1 + 0.05 * np.cos(at), 0.05 * np.sin(at)], axis=1)
+    W = np.tile([0.5, 0.3, 0, 0.2], (5, 1))
+    share = skin.folded(W, points, sk, 1, 0.1, 0.2, begins=36)[:, [1, 3]].sum(axis=1)
+    assert share[0] == 0.5 and share[1] < 0.502
+    assert np.allclose(share[2:], [(0.5 + 0.9) / 2, 0.8, 0.5])
+
+
 def test_joints_that_ease_and_ride_turn_as_worked_out_one_by_one():
     sk = armed_skeleton()
     n = len(sk.names)
@@ -522,6 +531,12 @@ def test_a_hanging_arm_rests_against_the_body_instead_of_passing_through_it(tmp_
     out = arm_direction(sk, resting, "_r") / 0.3
     assert out[0] < -0.2 and out[1] < 0
     assert np.allclose(arm_direction(sk, resting, "_l"), out * 0.3 * [-1, 1, 1], atol=1e-6)
+
+
+def test_each_part_is_thinned_from_its_own_first_point_so_both_sides_keep_the_same():
+    kept = np.split(pose.thinned(np.repeat([5, 9, 2], [7, 7, 4]), 3), [7, 14])
+    assert np.array_equal(kept[0], kept[1]) and np.flatnonzero(kept[0]).tolist() == [0, 3, 6]
+    assert np.flatnonzero(kept[2]).tolist() == [0, 3] and not len(pose.thinned(np.zeros(0, int), 3))
 
 
 def test_a_following_joint_keeps_pointing_at_its_point_on_the_leader(tmp_path):

@@ -11,7 +11,7 @@ from scipy.spatial import cKDTree
 from pipeline import native, pose, rays, rust
 from pipeline.paths import ROOT
 
-from .shapes import chain_skeleton, crossings_by_hand, first_hits_by_hand, sphere, tiny_model
+from .shapes import chain_skeleton, crossings_by_hand, crossings_of, first_hits_by_hand, sphere, tiny_model
 from .test_gpu import _scene
 
 EXPORTING = [path for path in sorted((ROOT / "pipeline").glob("*.rs")) if "no_mangle" in path.read_text()]
@@ -20,6 +20,11 @@ EXPORTING = [path for path in sorted((ROOT / "pipeline").glob("*.rs")) if "no_ma
 def _alike(expected, got):
     for (face, behind), (its_face, its_behind) in zip(expected, got, strict=True):
         assert np.array_equal(face, its_face) and np.array_equal(behind, its_behind)
+
+
+def test_the_pipeline_does_without_scipy():
+    asks = re.compile(r"^\s*(from|import) scipy", re.MULTILINE)
+    assert not [path.name for path in (ROOT / "pipeline").rglob("*.py") if asks.search(path.read_text())]
 
 
 @pytest.mark.parametrize("source", EXPORTING, ids=lambda source: source.stem)
@@ -89,6 +94,29 @@ def test_rays_at_no_faces_hit_nothing():
     V = sphere(0.2)[0]
     for face, behind in native.looks(V, np.zeros((0, 3), int), rays.DIRECTIONS[:3], 0.01):
         assert face.shape == behind.shape == (0,)
+
+
+def _window_by_hand(q, F, size):
+    found = crossings_of(q, F)
+    face, depth, behind = np.full((size, size), -1), np.full((size, size), np.inf), np.zeros((size, size), bool)
+    held = (found.i >= 0) & (found.i < size) & (found.j >= 0) & (found.j < size)
+    rounded = np.round(found.depth * 1e7)
+    for k in np.lexsort((found.face, found.behind, rounded))[::-1]:
+        if held[k]:
+            at = found.i[k], found.j[k]
+            face[at], depth[at], behind[at] = found.face[k], rounded[k] * 1e-7, found.behind[k]
+    return face, depth, behind
+
+
+def test_a_compiled_window_is_that_of_a_search_by_hand():
+    windows = []
+    for V, F in _scene():
+        q = (V - V.mean(axis=0)) @ rays.across((0.2, -0.7, 0.4), 0.01).T + [20, 30, 0]
+        windows += [(q, F, 40), (q - [15, 0, 0], F[::3], 25), (q, F[:0], 5), (q + 900, F, 5)]
+    found = [rays.window(*window) for window in windows]
+    for window, got in zip(windows, found, strict=True):
+        assert all(np.array_equal(a, b) for a, b in zip(_window_by_hand(*window), got, strict=True))
+    assert any((face >= 0).any() for face, *_ in found)
 
 
 def _nearest_by_hand(points, asked, reach):

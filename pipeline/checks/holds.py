@@ -2,7 +2,7 @@ import numpy as np
 
 from .. import anchors, balance, judged, limbs, masses, native, pose, props, shapes
 from ..paths import DIST
-from . import keep_worst
+from . import first_worst, keep_worst, worse
 from .files import FILES, _metadata, glb_clips
 
 HOLD_LIMITS = {"miss": 0.005, "gap": 0.005, "sunk": 0.008, "pressed": 0.015, "loop": 0.001, "strap": 0.005}
@@ -11,8 +11,7 @@ TOUCH, UP = balance.TOUCH, np.array([0.0, 1.0, 0.0])
 
 
 def _note(worst, measure, value, where):
-    if value > worst.get(measure, (-1.0,))[0]:
-        worst[measure] = (float(value), where)
+    worst[measure] = worse(worst.get(measure, (-1.0,)), float(value), where)
 
 
 class Against(judged.Regions):
@@ -160,7 +159,7 @@ class _Held:
         out = [dict.fromkeys(("miss", "gap", "sunk", "pressed"), (0.0, "")) for _ in self.worlds]
         for measure in dict.fromkeys(measure for measure, *_ in self.notes):
             metres, said = zip(*(note[1:] for note in self.notes if note[0] == measure))
-            most = np.argmax(metres, axis=0)
+            most = first_worst(metres, axis=0)
             for frame, (found, k, deep) in enumerate(zip(out, most.tolist(), np.max(metres, axis=0).tolist())):
                 if deep > 0 or measure == "strap":
                     found[measure] = deep, said[k] if isinstance(said[k], str) else said[k][frame]
@@ -174,8 +173,7 @@ def against_body(m, layers, world, touches):
         at = held.at(sk, layers, world)
         contact = on.surface(sk, layers, world) if on.region else on.at(sk, layers, world)[None]
         gap = np.linalg.norm(contact - at, axis=1)
-        if gap.min() > worst["miss"][0]:
-            worst["miss"] = (float(gap.min()), f"{held.name} off {on.name}")
+        worst["miss"] = worse(worst["miss"], float(gap.min()), f"{held.name} off {on.name}")
         if on.facing is None:
             continue
         normal = world[on.joint, :3, :3] @ np.asarray(on.facing)
@@ -186,8 +184,7 @@ def against_body(m, layers, world, touches):
             tissue = held.surface(sk, layers, world)
             tissue = tissue[np.linalg.norm(tissue - c, axis=1) < 0.03]
             depth = float(np.max(-(tissue - c) @ normal, initial=0.0))
-            if depth > worst["pressed"][0]:
-                worst["pressed"] = (depth, f"{held.name} into {on.name}")
+            worst["pressed"] = worse(worst["pressed"], depth, f"{held.name} into {on.name}")
     return worst, away
 
 
@@ -242,8 +239,7 @@ def check_anchors(m, named, setups, poses, clips, against=None, values=None):
             off = [*off, *away]
         for measure, (metres, what) in found.items():
             keep_worst(values, example, measure, metres)
-            if metres > worst[measure][0]:
-                worst[measure] = (metres, f"{where}: {what}")
+            worst[measure] = worse(worst[measure], metres, f"{where}: {what}")
         beyond.extend(f"{where}: {what}" for what in off)
         frames += 1
         with_holds += bool(frame.targets or frame.touches)
@@ -252,8 +248,7 @@ def check_anchors(m, named, setups, poses, clips, against=None, values=None):
         apart = apart if loops else 0.0
         if loops:
             keep_worst(values, f"clip {name}", "loop", apart)
-        if apart > worst["loop"][0]:
-            worst["loop"] = (apart, f"{name} ends away from where it began")
+        worst["loop"] = worse(worst["loop"], apart, f"{name} ends away from where it began")
     problems = beyond[:5] + [
         f"{worst[measure][1]} by {worst[measure][0] * 1000:.1f} mm (limit {limit * 1000:g})"
         for measure, limit in HOLD_LIMITS.items()
@@ -557,11 +552,8 @@ def check_bands(m, named, setups, poses, clips, closed, values=None):
             judged += 1
             for k in worst:
                 keep_worst(values, example, f"band_{k}", found[k])
-                if found[k] > worst[k][0]:
-                    worst[k] = (
-                        found[k],
-                        f"{where}: {name}" + (f" into {found['where']}" if k == "props" else ""),
-                    )
+                on = f" into {found['where']}" if k == "props" else ""
+                worst[k] = worse(worst[k], found[k], f"{where}: {name}{on}")
     if not judged:
         return True, "no bands"
     problems = []
