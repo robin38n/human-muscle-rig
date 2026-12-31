@@ -699,6 +699,10 @@ binding:
           - *hang
           - {spine: {side_bend: [4, 9, 9, 9, 8]}, upper_arm: {abduction: 120, rotation: 30}}
           - {spine: {side_bend: [-4, -9, -9, -9, -8]}, upper_arm: {abduction: 25}}
+          - {upper_arm: {flexion: -60}, scapula: {protraction: -20, elevation: -8}}
+          - *hang
+          - &out_120 {upper_arm: {abduction: 120}}
+          - *out_120
         instead: {shoulder: clavicle, pectoral_inner: clavicle, pectoral_outer: clavicle, acromion: scapula}
         joints: [spine_03, spine_04, spine_05, clavicle, scapula, coracoid, upper_arm, upper_arm_ease1, upper_arm_ease2,
                  pectoral_upper, pectoral_middle, pectoral_lower]

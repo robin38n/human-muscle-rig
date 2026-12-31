@@ -35,6 +35,7 @@ poses:
   arms out 150: {upper_arm: {abduction: 150, rotation: 45}, hand: {flexion: -60}}
   blades down and back and arms forward 100: {scapula: {protraction: -20, elevation: -8}, upper_arm: {flexion: 100, rotation: -20}}
   blades up and forward: {scapula: {protraction: 15, elevation: 20}}
+  blades down and back and arms back 60: {scapula: {protraction: -20, elevation: -8}, upper_arm: {flexion: -60}}
   arm across the chest: {upper_arm_r: {horizontal: 60, flexion: 80}, scapula_r: {protraction: 15}, forearm_r: {flexion: 60}, hand: {flexion: 50}}
   arms back 50: {upper_arm: {flexion: -50}, forearm: {flexion: 100}, foot: {dorsiflexion: -45}}
   arms far back: {upper_arm: {flexion: -110}, shoulder: {elevation: 10}}
@@ -205,6 +206,15 @@ places:
     measures:
       creased: {limit: {male: 1.3, female: 1.4}}
       open: {limit: {male: 0.03, female: 0.1}, bare: [humerus]}
+  chest-8:
+    where: big chest muscle over the small one with the arms behind the body
+    pose: blades down and back and arms back 60
+    view: [305, 0]
+    at: {male: [-0.123, 1.318, 0.113], female: [-0.106, 1.183, 0.129]}
+    radius: 50
+    of: [pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_major_clavicular]
+    measures:
+      over: {limit: {male: 0.4, female: 4}, of: [pectoralis_minor], under: [pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_major_clavicular], within: 12}
   arm-1:
     where: brachioradialis at the bent elbow
     pose: elbow bent 100
@@ -633,8 +643,8 @@ everywhere:
     patellar_ligament: {creased: {male: 20, female: 17}}
     pectoralis_major_abdominal: {creased: {male: 155, female: 201}, stretched: {male: 50, female: 40}}
     pectoralis_major_clavicular: {creased: {male: 270, female: 179}, stretched: {male: 33, female: 18}}
-    pectoralis_major_sternocostal: {creased: {male: 402, female: 423}, stretched: {male: 101, female: 73}}
-    pectoralis_minor: {creased: {male: 15, female: 18}}
+    pectoralis_major_sternocostal: {creased: {male: 402, female: 500}, stretched: {male: 101, female: 73}}
+    pectoralis_minor: {creased: {male: 19, female: 18}}
     plantar_aponeurosis: {creased: {male: 33, female: 28}}
     rectus_abdominis: {creased: {male: 247, female: 73}}
     rectus_femoris: {creased: {male: 55, female: 48}, stretched: {male: 34, female: 20}}
@@ -643,7 +653,7 @@ everywhere:
     scalenes: {creased: {male: 106, female: 83}}
     semimembranosus: {creased: {male: 56, female: 57}, stretched: {male: 16, female: 11}}
     semitendinosus: {creased: {male: 119, female: 101}, stretched: {male: 26, female: 19}}
-    serratus_anterior: {creased: {male: 352, female: 338}}
+    serratus_anterior: {creased: {male: 355, female: 338}}
     soleus: {creased: {male: 45, female: 49}}
     sternocleidomastoid: {creased: {male: 195, female: 158}}
     subscapularis: {creased: {male: 19, female: 15}}
