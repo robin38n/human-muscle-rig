@@ -494,3 +494,126 @@ pub extern "C" fn rival(
         weight[i] = side;
     }
 }
+
+fn facing_share(cosine: f64, aside: &[f64; 2]) -> f64 {
+    ((cosine - aside[0]) / (aside[1] - aside[0])).clamp(0.0, 1.0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn share_pull(
+    p: Given<[f64; 3]>,
+    faces: Given<[usize; 3]>,
+    x: Given<[f64; 3]>,
+    normal: Given<[f64; 3]>,
+    second: Given<i64>,
+    share: Given<f64>,
+    aside: &[f64; 2],
+    mut cosine: Filled<f64>,
+    mut ratio: Filled<f64>,
+) {
+    for (at, &face) in second.iter().enumerate() {
+        if face < 0 {
+            continue;
+        }
+        let i = at % x.len();
+        let delta = difference(project(x[i], faces[face as usize].map(|v| p[v])), x[i]);
+        let [a, b, c] = from_fn(|j| delta[j] * normal[i][j]);
+        let co = (a + b + c) / length(delta).max(1e-12);
+        let side = share[at];
+        let direct = cosine[at] * facing_share(cosine[at], aside);
+        let other = side * (co * facing_share(co, aside));
+        ratio[at] = other / (direct + other).max(1e-300);
+        cosine[at] = (cosine[at] + side * co) / (1.0 + side);
+    }
+}
+
+struct Layer {
+    index: usize,
+    distance: f64,
+    hit: Point,
+    fraction: f64,
+    left: f64,
+}
+
+fn alongside(front: &Layer, back: &Layer, reach: f64) -> f64 {
+    let a = front.distance;
+    let b = back.distance;
+    let delta = difference(front.hit, back.hit);
+    let span = dot(delta, delta);
+    if span <= f64::EPSILON * a * a {
+        return 0.0;
+    }
+    let gain = 1.0 - 4.0 * (b * b - a * a) / span;
+    0.5 * gain.clamp(0.0, (reach - b) / (reach - a))
+}
+
+fn visible(layers: &mut [Layer], reach: f64, weight: &mut [f64]) {
+    let mut shared = false;
+    for i in 1..layers.len() {
+        let (near, far) = layers.split_at_mut(i);
+        let back = &mut far[0];
+        for front in near {
+            let swap = alongside(front, back, reach);
+            shared |= swap > 0.0;
+            front.left *= 1.0 - swap * back.fraction;
+            back.left *= 1.0 - (1.0 - swap) * front.fraction;
+        }
+    }
+    let scale = if shared && layers.len() > 2 {
+        let mut clear = 1.0;
+        let mut area = 0.0;
+        let mut total = 0.0;
+        for layer in layers.iter() {
+            area += clear * layer.fraction;
+            clear *= 1.0 - layer.fraction;
+            total += layer.left * layer.fraction;
+        }
+        area / total
+    } else {
+        1.0
+    };
+    for layer in layers {
+        weight[layer.index] *= layer.left * scale;
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn exposure(
+    p: Given<[f64; 3]>,
+    faces: Given<[usize; 3]>,
+    x: Given<[f64; 3]>,
+    nearest: Given<i64>,
+    distances: Given<f64>,
+    cosines: Given<f64>,
+    order: Given<usize>,
+    width: usize,
+    reach: f64,
+    aside: &[f64; 2],
+    mut weight: Filled<f64>,
+) {
+    let mut layers = Vec::new();
+    for i in 0..width {
+        layers.clear();
+        for index in (i..order.len()).step_by(width) {
+            let at = order[index] * width + i;
+            let d = distances[at];
+            if d >= reach {
+                break;
+            }
+            let co = cosines[at];
+            if co <= aside[0] {
+                continue;
+            }
+            let fraction = facing_share(co, aside);
+            let near = ((reach - d) / (reach / 4.0)).min(1.0);
+            let value = co * near * fraction;
+            weight[index] = value;
+            let triangle = faces[nearest[at] as usize].map(|v| p[v]);
+            let hit = project(x[i], triangle);
+            layers.push(Layer { index, distance: d, hit, fraction, left: 1.0 });
+        }
+        if layers.len() > 1 {
+            visible(&mut layers, reach, &mut weight);
+        }
+    }
+}

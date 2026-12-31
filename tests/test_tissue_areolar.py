@@ -8,6 +8,15 @@ from .test_tissue_equilibrium import MU, box, moved, soft
 GAP = 0.001
 
 
+def parallel_layers(d, cosine):
+    face = np.arange(d.size, dtype=np.int64).reshape(d.shape)
+    faces = np.arange(3 * d.size, dtype=np.int64).reshape(-1, 3)
+    x = np.zeros((d.shape[1], 3))
+    triangles = np.tile([[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [0.0, 1.0, 0.0]], (d.size, 1, 1))
+    triangles[:, :, 2] = d.ravel()[:, None]
+    return areolar._shares(d, cosine, (triangles.reshape(-1, 3), faces, x, face))
+
+
 def test_passing_a_shared_face_keeps_the_body_behind_it_hidden_at_contact():
     from types import SimpleNamespace
 
@@ -23,7 +32,7 @@ def test_passing_a_shared_face_keeps_the_body_behind_it_hidden_at_contact():
     before = cosine.copy()
     areolar._at_seam(on, P, at, normal, distance, face, cosine)
     np.testing.assert_allclose(cosine[0], [1, 0.98, 1, -1])
-    assert np.array_equal(areolar._shares(distance, cosine)[1][1], [0, 0, 0, 1])
+    assert np.array_equal(parallel_layers(distance, cosine)[1][1], [0, 0, 0, 1])
     tied[1, 1] = 2
     cosine = before.copy()
     areolar._at_seam(on, P, at, normal, distance, face, cosine)
@@ -201,7 +210,7 @@ def test_a_slack_muscle_follows_the_bone_that_it_lay_on(pair):
 def test_a_partial_face_leaves_the_rest_of_the_area_for_what_lies_behind_it():
     d = np.array([[0.004, 0.001, 0.003, 0.002, 0.020], [0.002, 0.004, 0.003, 0.005, 0.002]])
     cosine = np.array([[1.0, 0.3, 0.45, 0.6, 1.0], [0.45, 1.0, 0.45, 1.0, 0.0]])
-    at, weight = areolar._shares(d, cosine)
+    at, weight = parallel_layers(d, cosine)
     assert np.array_equal(at[0][0], [1, 0, 0, 0, 1])
     assert np.allclose(weight[0], [0.225, 0.0, 0.225, 0.6, 0.0])
     assert np.allclose(weight[1], [0.5, 1.0, 0.1125, 0.0, 0.0])
@@ -528,6 +537,32 @@ def test_the_same_edge_keeps_the_same_pull_when_the_nearest_face_switches(native
         np.testing.assert_allclose(keep + share, 1)
 
 
+@pytest.mark.parametrize("native", [False, True])
+def test_the_pull_around_a_corner_remains_as_a_further_edge_comes_into_view(native, monkeypatch):
+    if not native:
+        monkeypatch.setattr(areolar, "_corner", lambda: None)
+        monkeypatch.setattr(areolar, "_split", lambda: None)
+    P = np.array([[-2, 2, 0], [0, 0, 0], [3, 0, 0], [0, -2, 1], [-1, 2, 2], [0.7, 0.5, 1]]) * 0.001
+    F = np.array([[0, 1, 2], [2, 1, 3], [3, 1, 4]], np.int64)
+    body = np.array([1, 1, 1, 1, 1, 0])
+    on = areolar.touch.Surfaces.of(P, F, np.zeros(len(P), int), body, np.full((len(P), 1), -1), np.full(len(P), GAP))
+    layer = areolar.Areolar(on, P, 1, [1], body == 0)
+    point, face = np.array([5], np.int64), np.array([0], np.int64)
+
+    def portions(y):
+        P[-1, 1] = y
+        rows, other, share, keep = layer._between(P, point, face)
+        assert np.all(rows == 0)
+        weights = np.bincount(other, share, minlength=len(F))
+        weights[0] = keep[0]
+        assert weights.sum() == pytest.approx(1.0)
+        return weights
+
+    a, b = portions(0.0005 + 1e-8), portions(0.0005 - 1e-8)
+    assert a[1] == 0 < b[1] and a[2] > 0
+    np.testing.assert_allclose(a, b, atol=2e-5)
+
+
 def test_points_beyond_either_side_of_a_fold_do_not_join_its_pulls():
     layer, P = crease()
     for x, y in ((-0.002, 0.002), (0.002, -0.002), (0.002, 0.011)):
@@ -625,3 +660,49 @@ def test_a_hidden_surface_keeps_its_own_gap_when_the_neighbour_in_front_moves_aw
     tissue.look(V)
     E, g, _ = tissue.glide(V).pressed(V)
     assert E > 0 and g[0, 0, 2] < 0
+
+
+def test_a_corner_seen_from_three_bodies_shares_its_area_at_equal_distance():
+    P = np.empty((9, 3))
+    F = np.arange(9, dtype=np.int64).reshape(3, 3)
+    x = np.zeros((1, 3))
+    face = np.arange(3, dtype=np.int64)[:, None]
+
+    def contributions(y):
+        for k, v in enumerate([1, y, 1]):
+            normal = np.eye(3)[k]
+            first, second = np.eye(3)[(k + 1) % 3], np.eye(3)[(k + 2) % 3]
+            P[F[k]] = (normal * v + np.array([-first - second, first - second, second])) * 0.001
+        d = np.array([[1.0], [y], [1.0]]) * 0.001
+        at, weights = areolar._shares(d, np.ones_like(d), (P, F, x, face))
+        return weights[:, 0][np.argsort(at[0][:, 0])]
+
+    np.testing.assert_allclose(contributions(1), np.full(3, 1 / 3))
+    np.testing.assert_allclose(contributions(1 - 1.0e-7), contributions(1 + 1.0e-7), atol=1e-6)
+
+
+def test_two_folds_share_the_direct_pull_when_both_faces_are_equally_near():
+    from types import SimpleNamespace
+
+    source = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], float) * GAP
+    left = np.array([[1, -1, 3], [3, -1, 1], [2, 1, 2]], float) * GAP / 2
+    right = left * [-1, 1, 1]
+    P = np.concatenate((source, left, right))
+    on = SimpleNamespace(
+        body=np.repeat([0, 1, 1], 3),
+        faces=np.arange(9, dtype=np.int64).reshape(3, 3),
+        tied=np.full((9, 1), -1),
+        reach=np.full(9, GAP / 2),
+        all_bare=lambda: None,
+    )
+    layer = areolar.Areolar(on, P, 1, [1], np.arange(9) == 0)
+
+    def forces(x):
+        P[0, 0] = x
+        _, face, force = layer._before(P)
+        return np.bincount(face, force, minlength=3)[1:]
+
+    a = forces(0.0)
+    assert a[0] == pytest.approx(a[1]) and a[1] > 0
+    assert a.sum() == pytest.approx(GAP**2 * areolar.PULL / (6 * np.sqrt(2)))
+    np.testing.assert_allclose(forces(1.0e-11), forces(-1.0e-11), rtol=1.0e-6, atol=0.0)

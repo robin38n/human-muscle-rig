@@ -130,11 +130,8 @@ def _rivals(P, faces, its, X, test, face, far, other, weight):
         other[at[take]], weight[at[take]] = ids[take], fraction[take]
 
 
-def _shadows(P, faces, trees, X, out, far, cosine, face, at, visible):
-    behind = np.logical_or.accumulate(visible[:0:-1], axis=0)[::-1]
-    row, col = np.nonzero(behind)
-    blocked = np.zeros_like(visible)
-    blocked[at[0][row, col], col] = True
+def _shadows(P, faces, trees, X, out, far, cosine, face):
+    blocked = face >= 0
     second, share = np.full_like(face, -1), np.empty_like(far)
     find = native.compiled("projection", "rival") if _facing() else None
     for row, (its, boxes) in trees.items():
@@ -145,26 +142,16 @@ def _shadows(P, faces, trees, X, out, far, cosine, face, at, visible):
             find(P, faces, its, boxes, X, test, face[row], far[row], FAR, second[row], share[row])
         else:
             _rivals(P, faces, its, X, test, face[row], far[row], second[row], share[row])
-    row, col = np.nonzero(second >= 0)
-    if len(row):
-        x = X[col]
-        q = meshops.on_triangles(x, P[faces[second[row, col]]]) - x
-        co = (q * out[col]).sum(1) / np.maximum(np.linalg.norm(q, axis=1), 1e-12)
-        scale = share[row, col]
-        cosine[row, col] = (cosine[row, col] + scale * co) / (1 + scale)
+    ratio = np.zeros_like(far)
+    native.compiled("projection", "share_pull")(P, faces, X, out, second, share, ASIDE, cosine, ratio)
+    return second, ratio
 
 
-def _shares(d, cosine, at=None, screen=None):
-    if at is None:
-        at = d.argsort(axis=0, kind="stable"), np.arange(d.shape[1])
-    d, cosine = d[at], cosine[at]
-    facing = np.clip((cosine - ASIDE[0]) / (ASIDE[1] - ASIDE[0]), 0, 1)
-    near = np.clip((FAR - np.minimum(d, FAR)) / (FAR / 4), 0, 1)
-    weight = cosine * near * facing
-    if screen is not None:
-        facing = np.clip((screen[at] - ASIDE[0]) / (ASIDE[1] - ASIDE[0]), 0, 1)
-    weight[1:] *= np.cumprod(1 - facing[:-1], axis=0)
-    return at, weight
+def _shares(d, cosine, surface):
+    order = d.argsort(axis=0, kind="stable")
+    weight = np.zeros_like(d, dtype=float)
+    native.compiled("projection", "exposure")(*surface, d, cosine, order, d.shape[1], FAR, ASIDE, weight)
+    return (order, np.arange(d.shape[1])), weight
 
 
 @dataclass
@@ -332,16 +319,19 @@ class Areolar:
         other, weight = self._around(P, points, face) if around is None else around
         agree = adjacent == other[i]
         fraction[agree] = np.maximum(fraction[agree], weight[i[agree]])
-        more = np.flatnonzero((other >= 0) & ~portions.any(1))
+        additional = other >= 0
+        additional[i[agree]] = False
+        more = np.flatnonzero(additional)
+        origin = source[i]
         if len(more):
             i = np.concatenate((i, more))
             fraction = np.concatenate((fraction, weight[more]))
             adjacent = np.concatenate((adjacent, other[more]))
-            source[more] = face[more]
+            origin = np.concatenate((origin, face[more]))
         if not len(i):
             return None
         if (bare := self.on.all_bare()) is not None:
-            keep = ~bare[adjacent] & ~bare[source[i]]
+            keep = ~bare[adjacent] & ~bare[origin]
             if not keep.any():
                 return None
             i, adjacent, fraction = i[keep], adjacent[keep], fraction[keep]
@@ -432,14 +422,20 @@ class Areolar:
             q = meshops.on_triangles(x, P[faces[extra]]) - x
             co = (q * out[where[i]]).sum(1) / np.maximum(np.linalg.norm(q, axis=1), 1e-12)
             cosine[row, where] = cosine[row, where] * keep + np.bincount(i, share * co, minlength=len(where))
-        screen = cosine.copy()
+        second, ratio = _shadows(P, faces, trees, X, out, far, cosine, face)
         _at_seam(self.on, P, self.points, out, far, face, cosine)
-        at = far.argsort(axis=0, kind="stable"), np.arange(m)
-        _shadows(P, faces, trees, X, out, far, screen, face, at, cosine[at] > ASIDE[0])
-        _at_seam(self.on, P, self.points, out, far, face, screen)
-        at, weight = _shares(far, cosine, at, screen)
+        at, weight = _shares(far, cosine, (P, faces, X, face))
         row, which = np.nonzero(weight > 0)
-        return np.ascontiguousarray(which), face[at[0][row, which], which], PULL * area[which] * weight[row, which]
+        ids = at[0][row, which], which
+        portion = ratio[ids]
+        value = PULL * area[which] * weight[row, which]
+        extra = portion > 0
+        main = portion < 1
+        return (
+            np.concatenate([which[main], which[extra]]),
+            np.concatenate([face[ids][main], second[ids][extra]]),
+            np.concatenate([value[main] * (1 - portion[main]), value[extra] * portion[extra]]),
+        )
 
     def look(self, P, share=1.0):
         which, face, force = self._before(P)
