@@ -687,18 +687,22 @@ binding:
         follows: [deltoid_anterior]
         alike: [0.014, 0.012]
         poses: *round_the_shoulder
-        also: [*hang, *hang]
+        also:
+          - *hang
+          - *hang
+          - {spine: {side_bend: [4, 9, 9, 9, 8]}, upper_arm: {abduction: 120, rotation: 30}}
+          - {spine: {side_bend: [-4, -9, -9, -9, -8]}, upper_arm: {abduction: 25}}
         instead: {shoulder: clavicle, pectoral_inner: clavicle, pectoral_outer: clavicle, acromion: scapula}
         joints: [spine_03, spine_04, spine_05, clavicle, scapula, coracoid, upper_arm, upper_arm_ease1, upper_arm_ease2,
                  pectoral_upper, pectoral_middle, pectoral_lower]
         ends:
           - {bones: [sternum, costal_cartilage, external_oblique, rectus_abdominis], within: 0.004,
-             joints: [spine_01, spine_02, spine_03, spine_04, spine_05], clear: {upper_arm: 0.17}}
+             joints: [spine_01, spine_02, spine_03, spine_04, spine_05], clear: {upper_arm: 0.15}}
           - {bones: [clavicle], within: 0.004, joints: [clavicle]}
           - {bones: [humerus], within: 0.006, joints: [upper_arm, pectoral_upper, pectoral_middle, pectoral_lower]}
         closed: 0.012
         trunk: true
-        contact: [6000000, 1000000]
+        contact: [24000000, 1000000]
         volume: [2000, 4]
         even: 0.015
         fair: 60
