@@ -78,6 +78,18 @@ def test_a_worker_keeps_surface_trees_only_until_the_region_changes(monkeypatch)
     assert all(np.array_equal(a, b) for a, b in zip(old, new))
 
 
+def test_the_nearest_surface_sample_is_strictly_inside_the_search_radius():
+    s = anatomy.SAMPLING
+    vertices = np.eye(3) * s
+    faces = np.array([[0, 1, 2]])
+    asked = vertices[0] + np.array([[s / 2, 0, 0], [s, 0, 0], [2 * s, 0, 0]])
+    far, hit = anatomy.nearest(asked, vertices, faces, s)
+    assert far[0] == pytest.approx(s / 2)
+    assert np.isinf(far[1:]).all()
+    np.testing.assert_array_equal(hit[0], vertices[0])
+    np.testing.assert_allclose(anatomy.away(asked, vertices, faces), [s / 2, s, 2 * s])
+
+
 def test_every_pose_is_reached_from_the_nearest_one_before_it():
     wanted = [at(90, 0), at(30, 0), at(60, 0), at(60, -80)]
     assert solve.plan(wanted, {REST: None}) == [

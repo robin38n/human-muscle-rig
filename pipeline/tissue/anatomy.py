@@ -2,10 +2,10 @@ import functools
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.spatial import cKDTree
 
 from .. import catalog, lattice, meshops, rig, stretch, tables
 from ..paths import RIG
+from ..tree import Tree
 from . import measure
 
 TABLE = RIG / "tissue.yaml"
@@ -86,7 +86,8 @@ def load():
 
 @functools.cache
 def _tree(V, F):
-    return cKDTree(meshops.surface_points(V.it, F.it, SAMPLING)[0])
+    points = meshops.surface_points(V.it, F.it, SAMPLING)[0]
+    return Tree(points), points
 
 
 class _Same:
@@ -115,13 +116,14 @@ def release():
 
 
 def away(P, V, F):
-    return nearest(P, V, F)[0]
+    tree, _ = _tree(_Same(V), _Same(F))
+    return tree.query(P)[0]
 
 
 def nearest(P, V, F, within=np.inf):
-    tree = _tree(_Same(V), _Same(F))
-    far, which = tree.query(P, distance_upper_bound=within)
-    return far, tree.data[np.minimum(which, len(tree.data) - 1)]
+    tree, points = _tree(_Same(V), _Same(F))
+    far, which = tree.query(P, reach=within)
+    return far, points[np.minimum(which, len(points) - 1)]
 
 
 def _epicondyle(V, beside):
