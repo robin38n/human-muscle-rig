@@ -585,13 +585,13 @@ sheets:
     net: [7, 9]
     beside: [thenar_muscles, hypothenar_muscles]
     fibres:
-      - [[-263, 806, null], [-252, 807, null], [-238, 801, null]]
-      - [[-264, 795, null], [-252, 795, null], [-237, 792, null]]
-      - [[-266, 784, null], [-254, 782, null], [-240, 783, null]]
+      - [[-263, 806, null], [-252, 807, null], [-239.5, 801, null]]
+      - [[-264, 795, null], [-252, 795, null], [-238.5, 792, null]]
+      - [[-266, 784, null], [-254, 782, null], [-241.5, 783, null]]
     rounded: [2, 2]
-    thickness: [1.4, 1.8, 1.4]
+    thickness: [1.3, 1.3, 1]
     edge: 6
-    depth: [0.1, 0.35, 0.1]
+    depth: [0.1, 0.15, 0.1]
     cover: [2]
   - structure: palmaris_longus
     part: palmar_slip_2
@@ -652,9 +652,9 @@ sheets:
       - [[-242.6, 826, 132.2], [-249.9, 803, 143.4], [-250.5, 784, null], [-250, 760, null], [-248.5, 741, null]]
       - [[-241.8, 826, 132.2], [-245.6, 803, 142.8], [-246, 784, null], [-241.5, 763, null], [-233.5, 748, null]]
     rounded: [0, 1]
-    thickness: [1.0, 1.8, 1.8, 1.6, 1.3, 0.9]
+    thickness: [0.8, 1, 1.2, 1.5, 1.3, 0.9]
     depth: [null, null, 0.6, 0.4, 0.4, 0.4]
-    cover: [1]
+    cover: [2.6, 2.6, 2, 1, 1, 1]
   - structure: plantar_aponeurosis
     part: plantar_aponeurosis_slip_1
     region: sole
