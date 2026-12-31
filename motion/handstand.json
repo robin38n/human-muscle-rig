@@ -2518,7 +2518,7 @@
     "shoulder_l": {"elevation": 8},
     "scapula_r": {"elevation": 3.7, "protraction": 6.8},
     "scapula_l": {"elevation": -3, "protraction": -5},
-    "upper_arm_r": {"flexion": 148.5, "abduction": 27.4, "rotation": -13.1},
+    "upper_arm_r": {"flexion": 142.5, "abduction": 27.4, "rotation": -13.1},
     "upper_arm_l": {"flexion": 154.4, "abduction": -20.5, "rotation": -35},
     "forearm_r": {"flexion": 30.2},
     "forearm_l": {"flexion": -7},
