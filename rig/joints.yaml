@@ -817,6 +817,11 @@ binding:
         much: 150
         held: [hip_bone]
       - {muscles: [sartorius], near: {joint: thigh, within: 0.3}, reach: 0.018, much: 30, held: [hip_bone]}
+      - muscles: [iliotibial_tract]
+        beside: [tensor_fasciae_latae, gluteus_maximus]
+        reach: 0.018
+        much: 30
+        held: [hip_bone]
     over:
       - joint: forearm
         span: [-0.06, 0.07]
