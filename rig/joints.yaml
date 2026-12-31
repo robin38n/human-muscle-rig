@@ -568,7 +568,8 @@ binding:
              upper_arm: {abduction: 150, rotation: 45}}
           - {spine: {rotation: [2.2, 3, 4.5, 13.5, 10.5]}}
           - {spine: {rotation: [-2.2, -3, -4.5, -13.5, -10.5]}}
-          - {upper_arm: {flexion: 80, horizontal: 60}, scapula: {protraction: 15}}
+          - &across_the_chest {upper_arm: {flexion: 80, horizontal: 60}, scapula: {protraction: 15}}
+          - *across_the_chest
         rises:
           with: blade_angle
           joints: [clavicle, trapezius_clavicle, blade_angle, spine_04]
