@@ -14,9 +14,9 @@ One flat folder, every name beginning with `human-muscle-rig` (`…` below). Tak
 
 | File | What it holds | `.glb` | `.meshopt.glb` | `.usdz` | Triangles |
 |---|---|---|---|---|---|
-| `human-muscle-rig` | the figure: muscles, bones, tendons and fasciae, a smooth head | 8.6 MB | 2.0 MB | 8.5 MB | 210,706 |
+| `human-muscle-rig` | the figure: muscles, bones, tendons and fasciae, a smooth head | 8.7 MB | 2.0 MB | 8.6 MB | 212,562 |
 | `….face` | muscles of face and jaw, eyes, teeth, ears; lies beside the figure | 1.6 MB | 0.3 MB | 0.9 MB | 47,726 |
-| `….complete` | the figure with its face, in one file | 10.2 MB | 2.2 MB | 9.6 MB | 254,816 |
+| `….complete` | the figure with its face, in one file | 10.3 MB | 2.2 MB | 9.7 MB | 256,672 |
 | `….lite` | the lighter model, which ends with 1.x; also `.lite.noclips.usdz` (1.5 MB) | 2.4 MB | 0.8 MB | 4.3 MB | 39,374 |
 
 Beside the models:
