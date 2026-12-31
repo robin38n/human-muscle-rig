@@ -791,6 +791,9 @@ binding:
           - {thigh: {abduction: 80, rotation: 30}}
           - {thigh: {flexion: -20}}
           - {thigh: {rotation: -40}}
+  handed:
+    evened:
+      - {muscles: [sartorius], near: {joint: thigh, within: 0.3}, reach: 0.018, much: 30, held: [hip_bone]}
   cut:
     popliteus: {joint: shin, span: [-0.01, 0.015]}
     soleus: {joint: shin, span: [-0.01, 0.03]}

@@ -385,7 +385,7 @@ places:
     part: without arms
     of: [sartorius]
     measures:
-      creased: {limit: {male: 1.4, female: 1.8}}
+      creased: {limit: {male: 0.1, female: 0.1}}
   hip-4:
     where: gluteus maximus beside the tailbone
     pose: rest
@@ -566,7 +566,7 @@ everywhere:
     plantar_aponeurosis: {creased: {male: 33, female: 28}}
     rectus_abdominis: {creased: {male: 277, female: 104}}
     rectus_femoris: {creased: {male: 119, female: 81}, stretched: {male: 34, female: 20}}
-    sartorius: {creased: {male: 122, female: 108}, stretched: {male: 4, female: 3}}
+    sartorius: {creased: {male: 86, female: 72}, stretched: {male: 4, female: 3}}
     scalenes: {creased: {male: 106, female: 83}}
     semimembranosus: {creased: {male: 66, female: 68}, stretched: {male: 16, female: 11}}
     semitendinosus: {creased: {male: 135, female: 113}, stretched: {male: 26, female: 19}}

@@ -6,7 +6,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import catalog, geometry, kept, laid, lattice, meshops, parallel, pose, rig, shade, skin, strung
+from . import catalog, geometry, handed, kept, laid, lattice, meshops, parallel, pose, rig, shade, skin, strung
 from .paths import BODY, BUILD, build_of
 from .tree import Surface, Tree
 
@@ -270,18 +270,23 @@ def _weights(structures, meshes, skeleton, log):
 
     def finished(s, part, V, W):
         if s.layer == "bones":
-            return skin.top_influences(np.tile(bone_weights[part], (len(V), 1)), skeleton.parents)
+            return np.tile(bone_weights[part], (len(V), 1))
         for joint, at in crooks.items():
             if limbs[s.id] == limb_of[joint] and s.id not in besides[joint]:
                 W = skin.folded(W, V, skeleton, joint, **at)
         W = skin.ease(W, skeleton, hinges)
         if s.joints and s.id not in strings:
             W = skin.restrict(W, skin.allowed(skeleton, s), V)
-        return skin.top_influences(W, skeleton.parents)
+        return W
 
     parts = [(s, (s.id, key), V) for s in structures for key, V, _ in meshes.get(s.id, ())]
-    return {part: finished(s, part, V, evened.get(part)) for s, part, V in parts}, {
-        part: finished(s, part, V, lighter[part]) for s, part, V in parts if part in lighter.maps[0]
+    parents = skeleton.parents
+    whole = {part: finished(s, part, V, evened.get(part)) for s, part, V in parts}
+    whole = handed.settled(skeleton, binding.get("handed", {}), meshes, whole)
+    return {part: skin.top_influences(W, parents) for part, W in whole.items()}, {
+        part: skin.top_influences(finished(s, part, V, lighter[part]), parents)
+        for s, part, V in parts
+        if part in lighter.maps[0]
     }
 
 
