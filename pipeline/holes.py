@@ -39,19 +39,22 @@ def _through_cells(solid):
 
 def closed(solid, across):
     reach, pad = across / 2, int(across) // 2 + 2
-    whole = np.pad(solid, pad)
+    out = np.pad(solid, pad)
+    box = tuple(slice(a - pad, b + pad) for a, b in zip(*bounds(out)))
+    whole = np.ascontiguousarray(out[box])
     if not _through_cells(whole):
         return solid
     near = voxel.distance(whole, reach + 1).astype(np.float32)
-    level = voxel.distance(near > reach, reach + 1) > reach
     full = towards(whole, near <= reach, near)
     native.compiled("holes", "filled")(full, full.shape)
     middle_last = voxel.distance(~full) - near
     skin = towards(full, whole, middle_last) & ~whole
     if not skin.any():
         return solid
+    level = voxel.distance(near > reach, reach + 1) > reach
     plug = voxel.grown(skin, SKIN) | voxel.grown(skin, BESIDE) & level
-    return towards(full, whole | plug & full, middle_last)[pad:-pad, pad:-pad, pad:-pad]
+    out[box] = towards(full, whole | plug & full, middle_last)
+    return out[pad:-pad, pad:-pad, pad:-pad]
 
 
 def _touching(labels, parts):

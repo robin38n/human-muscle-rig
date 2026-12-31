@@ -54,6 +54,12 @@ def test_holes_are_counted_in_every_piece():
     assert [_holes(_field(solid)) for solid in (PLATE, ring, both)] == [0, 1, 2]
 
 
+@pytest.mark.parametrize("solid", [_blobs(0), np.random.default_rng(0).random(SHAPE) < 0.5], ids=["blobs", "noise"])
+def test_the_number_of_euler_is_that_of_the_cells(solid):
+    expected = measure.euler_number(solid, connectivity=1)
+    assert native.compiled("holes", "euler")(solid, SHAPE) == expected != 0
+
+
 @pytest.mark.parametrize("hole", [ROUND < 3, (np.abs(X - 30) < 2) & (np.abs(Y - 28) < 15)], ids=["round", "slit"])
 def test_a_narrow_hole_is_closed_by_a_skin_in_its_middle_and_nothing_else_changes(hole):
     solid = PLATE & ~hole
