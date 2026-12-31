@@ -7,6 +7,7 @@ import pytest
 
 from pipeline import (
     anchors,
+    jsontext,
     limbs,
     limits,
     masses,
@@ -15,6 +16,7 @@ from pipeline import (
     pose,
     props,
 )
+from pipeline.paths import BUILD
 from tests.baked import DATA, motion_of, turned_by
 
 X, Y = np.eye(3)[:2]
@@ -192,7 +194,7 @@ def test_a_higher_bar_keeps_the_hands_apart_and_the_bend_within_the_arm_and_wris
     sk, motion = m.skeleton, copy.copy(motion)
     bar = motion.setups["pullup_bar"]["bar"]
     hands = [motion.anchors["palm_" + side] for side in ("r", "l")]
-    turns, bends = [], []
+    turns, bends, targets = [], [], []
     for up in np.arange(1.8, 1.94, 0.005):
         motion.setups = {"pullup_bar": {"bar": replace(bar, at=(0.0, up, -0.03))}}
         q, root = placing.place_pose(m, motion, "arms_up")
@@ -202,10 +204,14 @@ def test_a_higher_bar_keeps_the_hands_apart_and_the_bend_within_the_arm_and_wris
         for hand in (right, left):
             assert np.linalg.norm(hand[1:] - [up, -0.03]) < limbs.REACH_MISS
         turns.append(q)
+        targets.append({"height": float(up), "root": np.round(root, 7), "placed": np.round(q, 7)})
         bends.append([pose.decompose(sk.axes[e], q[sk.index(e)])["flexion"] for e in ("forearm_r", "forearm_l")])
     together = limits.Together(sk)
     assert not together.breaches(together.excess_of(np.stack(turns)).max(axis=0))
     assert np.all(np.diff(bends, axis=0) <= 1e-6)
+    fixture = {"rotations": np.round(motion.local("arms_up")[0], 7), "targets": targets}
+    (BUILD / "verify").mkdir(parents=True, exist_ok=True)
+    (BUILD / "verify" / "higher-bars.json").write_text(jsontext.dumps(fixture) + "\n", encoding="utf-8")
 
 
 STEP = """mod algebra;

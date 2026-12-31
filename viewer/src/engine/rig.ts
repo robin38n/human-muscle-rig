@@ -223,7 +223,7 @@ export class Rig {
     return angles;
   }
 
-  decompose(joint: number, given: THREE.Quaternion): Record<string, number> {
+  decompose(joint: number, given: THREE.Quaternion, allowExtra = true): Record<string, number> {
     const { dof } = this.joints[joint];
     const target = given.clone().normalize();
     if (dof.length === 1) {
@@ -237,7 +237,7 @@ export class Rig {
       read = directions(this.joints[joint]);
       this.#directions.set(joint, read);
     }
-    return read(target);
+    return read(target, allowExtra);
   }
 
   #between(q: THREE.Quaternion[], a: number, b: number): THREE.Quaternion {
@@ -348,14 +348,14 @@ function directions(joint: RigJoint) {
     for (let i = 0; i < 3; i++) angles[axes[i][0]] = q[i];
     return angles;
   };
-  return (target: THREE.Quaternion) => {
+  return (target: THREE.Quaternion, allowExtra: boolean) => {
     const { ways, reachable } = read(target);
     if (reachable || !extra) {
       const inside = ways.find(fits);
       if (inside) return result(inside);
     }
     let angles = size(ways[1]) < size(ways[0]) - ROUNDING ? ways[1] : ways[0];
-    if (!extra) return result(angles);
+    if (!extra || !allowExtra) return result(angles);
     const [low, high] = joint.limits[extra[0]]?.limit ?? FREE;
     const turn = new THREE.Quaternion();
     const at = (angle: number, side: number) => {

@@ -3,11 +3,16 @@ import { describe, expect, it } from "vitest";
 import { DEGREES, METRES, built, degrees, examples, meta, metres, shipped } from "./built";
 import { type Reach, clipFrames } from "./clipframes";
 import { type Held, type Skin, type Target, Holds, toTarget, turned } from "./holds";
+import { Together } from "./limits";
+import { REACH_MISS } from "./limbs";
 import type { Hold, HoldTarget, PortsFile, Quat, Vec3 } from "./meta";
 import { centreOfMass, segmentsOf } from "./mass";
 import { type Angles, Rig, fromRotations } from "./rig";
 import { drag, handlePoint, handles } from "./solver";
 
+const bars: { rotations: Quat[]; targets: { height: number; root: Vec3; placed: Quat[] }[] } | null = built(
+  "build/verify/higher-bars.json",
+);
 const ports: PortsFile | null = shipped(meta?.files.ports);
 interface Placed {
   rotations: Quat[];
@@ -276,6 +281,32 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
   const holds = new Holds(meta!, rig, (name) => surfaces[name]);
 
   const worst = (a: THREE.Quaternion[], b: Quat[]) => Math.max(...quats(b).map((r, j) => degrees(a[j], r)));
+
+  it.skipIf(!bars)("reaches higher bars at the same angles as the pipeline and within the wrist limits", () => {
+    const together = new Together(rig, meta!);
+    const q = quats(bars!.rotations);
+    const floor = plane(0);
+    const bends = [Infinity, Infinity];
+    expect(bars!.targets).toHaveLength(28);
+    for (const { height: up, root: expected, placed } of bars!.targets) {
+      const line: HoldTarget = { ...bar, point: [0, up, -0.03] };
+      const held = { heel_r: floor, heel_l: floor, ball_r: floor, ball_l: floor, palm_l: line, palm_r: line };
+      const { root, rotations } = holds.pose(q, held, 0, ["upper_arm_r", "upper_arm_l"]);
+      expect(metres(root, expected), String(up)).toBeLessThan(METRES);
+      expect(worst(rotations!, placed), String(up)).toBeLessThan(DEGREES);
+      const world = rig.world(rotations!, root);
+      const angles = rig.anglesOf(rotations!);
+      expect(together.outside(angles)).toEqual([]);
+      for (const [j, side] of ["r", "l"].entries()) {
+        const p = holds.at(holds.anchors.get(`palm_${side}`)!, world);
+        expect(j ? p.x : -p.x).toBeGreaterThan(0);
+        expect(Math.hypot(p.y - up, p.z + 0.03)).toBeLessThan(REACH_MISS);
+        const angle = angles[`forearm_${side}`].flexion;
+        expect(angle).toBeLessThanOrEqual(bends[j] + 1e-6);
+        bends[j] = angle;
+      }
+    }
+  });
 
   it("places every held pose, and bends the legs that reach", () => {
     expect(Object.values(reference!.poses).some((pose) => pose.reach)).toBe(true);

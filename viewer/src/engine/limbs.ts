@@ -14,6 +14,7 @@ export interface Limb {
   level: [THREE.Vector3, THREE.Vector3][];
   girdle: number[];
   knee: number | null;
+  aligned?: boolean;
 }
 
 export const REACH_STEPS = 30;
@@ -26,6 +27,7 @@ export const REACH_TURN = 3;
 const KNEE_LOCK = 90;
 
 export type Off = { metres: number; anchor: string; degrees: number };
+export type Bent = { rotations: THREE.Quaternion[]; missed: [Limb, Off][] };
 export type Rows = { residual: number[]; jacobian: number[][] };
 export type Turn = { axis: THREE.Vector3; origin: THREE.Vector3 };
 
@@ -51,18 +53,27 @@ export class Limbs {
     return this.arm !== null && joint === this.arm + joint.slice(-2);
   }
 
-  check({ rotations, missed }: { rotations: THREE.Quaternion[]; missed: [Limb, Off][] }) {
-    const problem = trouble(this.#rig, missed);
+  check<T extends Bent>(placed: T, retry?: () => T | null): T {
+    const problem = trouble(this.#rig, placed.missed);
     if (problem) throw new Error(problem);
+    const excess = this.#past(placed, !!retry);
+    if (!excess) return placed;
+    const aligned = retry?.();
+    if (aligned && !trouble(this.#rig, aligned.missed) && !this.#past(aligned, true)) return aligned;
+    throw new Error(excess);
+  }
+
+  #past({ rotations, missed }: Bent, sliding: boolean) {
     for (const [leg] of missed) {
       if (leg.knee !== null) continue;
       const [arm, fore] = leg.joints;
       const turn = carriedBy(leg.girdle, rotations).multiply(rotations[arm]);
       const elbow = this.#rig.decompose(fore, rotations[fore]).flexion ?? 0;
       this.#together ??= new Together(this.#rig, this.#meta);
-      const rule = this.#together.armReach(arm, turn, elbow);
-      if (rule) throw new Error(`${this.#rig.joints[arm].name} cannot reach: the arm exceeds ${rule}`);
+      const rule = this.#together.armReach(arm, turn, elbow, sliding ? rotations : undefined);
+      if (rule) return `${this.#rig.joints[arm].name} cannot reach: the arm exceeds ${rule}`;
     }
+    return null;
   }
 
   holding(joint: string, anchors: Anchor[]): Anchor[] {
@@ -163,10 +174,17 @@ export class Limbs {
     const carried = carriedBy(leg.girdle, q);
     const names = leg.joints.flatMap((j) => rig.joints[j].dof.map(([name]) => [j, name] as [number, string]));
     const given = new Map(
-      leg.joints.map((j) => [j, rig.decompose(j, j === first ? carried.clone().multiply(q[j]) : q[j])]),
+      leg.joints.map((j) => [
+        j,
+        rig.decompose(j, j === first ? carried.clone().multiply(q[j]) : q[j], j !== first || !leg.aligned),
+      ]),
     );
     const authored = names.map(([j, name]) => given.get(j)![name] ?? 0);
     const [low, high] = [0, 1].map((k) => names.map(([j, name]) => rig.limit(j, name)[k]));
+    if (leg.aligned) {
+      const across = names.findIndex(([j, name]) => j === first && name === "horizontal");
+      if (across >= 0) low[across] = high[across] = 0;
+    }
     const bend = names.findIndex(([j, name]) => j === leg.joints[1] && name === "flexion");
     low[bend] = Math.max(low[bend], Math.min(0, authored[bend]));
     let bounds: (theta: number[]) => number[][] = () => [low, high];

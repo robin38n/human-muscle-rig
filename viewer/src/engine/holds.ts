@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { type M3, EYE, RCOND, ZERO, add, apply, crossing, decompose, lstsq, mul, pinvSym, rows, sub } from "./algebra";
-import { type Limb, type Off, type Rows, Limbs, offOf, steps, subtree } from "./limbs";
+import { type Bent, type Limb, type Off, type Rows, Limbs, offOf, steps, subtree } from "./limbs";
 import { rolled } from "./lying";
 import { type Segment, centreOfMass, segmentsOf } from "./mass";
 import type { Anchor as Place, AnchorSpec, Hold, Meta, PropSpec, Vec3 } from "./meta";
@@ -309,13 +309,41 @@ export class Holds {
   }
 
   settled(q: THREE.Quaternion[], turn: THREE.Quaternion, root: Vec3, held: Held[], legs: Limb[]) {
-    const bent = this.limbs.bend(turned(q, turn), root, legs);
-    const settled =
-      Math.max(...bent.missed.map(([, off]) => off.metres)) > SETTLE
-        ? this.#whole(q, turn, root, held, legs, bent.angles)
+    const posed = turned(q, turn);
+    const settled = this.reaching(posed, root, legs, (own) => {
+      const bent = this.limbs.bend(posed, root, own);
+      return Math.max(...bent.missed.map(([, off]) => off.metres)) > SETTLE
+        ? this.#whole(q, turn, root, held, own, bent.angles)
         : { turn, root, ...bent };
-    this.limbs.check(settled);
+    });
     return { turn: settled.turn, root: settled.root, rotations: settled.rotations };
+  }
+
+  reaching<T extends Bent>(q: THREE.Quaternion[], root: Vec3, legs: Limb[], solve: (own: Limb[]) => T): T {
+    const placed = solve(legs);
+    const slides = legs.some((leg) => leg.knee === null && leg.held.some(({ target }) => target.kind === "line"));
+    if (!slides) return this.limbs.check(placed);
+    return this.limbs.check(placed, () => {
+      const world = this.rig.world(q, root);
+      const aligned = [];
+      for (const leg of legs) {
+        if (leg.knee !== null) {
+          aligned.push(leg);
+          continue;
+        }
+        const arm = leg.joints[0];
+        const [low, high] = this.rig.limit(arm, "horizontal");
+        if (low > 0 || high < 0) return null;
+        const held = leg.held.map(({ anchor, target }) => {
+          if (target.kind !== "line") return { anchor, target };
+          const at = world.position[arm].clone();
+          const off = apply(target.fixes, at.clone().sub(target.point));
+          return { anchor, target: toTarget("point", at.sub(off)) };
+        });
+        aligned.push({ ...leg, held, aligned: true });
+      }
+      return solve(aligned);
+    });
   }
 
   #whole(q: THREE.Quaternion[], turn: THREE.Quaternion, root: Vec3, held: Held[], legs: Limb[], bent: number[][]) {

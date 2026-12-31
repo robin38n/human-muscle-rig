@@ -207,15 +207,24 @@ export class Together {
     });
   }
 
-  armReach(joint: number, againstChest: THREE.Quaternion, elbow: number): string | null {
+  armReach(joint: number, againstChest: THREE.Quaternion, elbow: number, sliding?: THREE.Quaternion[]): string | null {
     const arm = this.#arms.find((a) => a.joint === joint);
     if (!arm) return null;
     this.#measure(arm, againstChest);
-    const fore = `forearm${this.#rig.joints[joint].name.slice(-2)}.flexion`;
-    this.#row[this.#column.get(fore)!] = elbow;
+    const side = this.#rig.joints[joint].name.slice(-2);
+    this.#row[this.#column.get(`forearm${side}.flexion`)!] = elbow;
+    const hand = sliding ? this.#rig.index.get(`hand${side}`) : undefined;
+    if (sliding && hand !== undefined) {
+      for (const [dof, value] of Object.entries(this.#rig.decompose(hand, sliding[hand]))) {
+        this.#row[this.#column.get(`hand${side}.${dof}`)!] = value;
+      }
+    }
     for (const term of this.#terms) {
-      if (term.rule !== "arm_lift" && term.rule !== "arm_turn" && term.rule !== "triceps") continue;
-      if (term.joints.has(joint) && term.excess("limit") > SLACK) return term.rule;
+      if (term.rule === "wrist") {
+        if (hand !== undefined && term.joints.has(hand) && term.excess("limit") > SLACK) return term.rule;
+      } else if (term.rule === "arm_lift" || term.rule === "arm_turn" || term.rule === "triceps") {
+        if (term.joints.has(joint) && term.excess("limit") > SLACK) return term.rule;
+      }
     }
     return null;
   }

@@ -197,8 +197,7 @@ function* heldFrames(
             .legs(begin.reach, [...before, ...taken], world, hold)
             .filter((leg) => leg.held.some(({ anchor }) => taken.some((h) => h.anchor === anchor)));
           if (coming.length) {
-            const bent = holds.limbs.bend(posed, root, coming);
-            holds.limbs.check(bent);
+            const bent = holds.reaching(posed, root, coming, (legs) => holds.limbs.bend(posed, root, legs));
             posed = bent.rotations;
             world = rig.world(posed, root);
           }
