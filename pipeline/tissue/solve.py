@@ -7,10 +7,10 @@ from dataclasses import dataclass, field
 from multiprocessing import get_context
 
 import numpy as np
-from scipy.spatial import cKDTree
 
 from .. import kept, parallel
 from ..paths import BUILD
+from ..tree import Tree
 from . import anatomy, areolar, cage, cells, equilibrium, expel, fibres, law, region, rest, wrap
 
 KEPT = BUILD / "tissue"
@@ -118,6 +118,18 @@ def _frame(own):
     return [b.name for b in s.softs], own_nodes, s.X.astype(np.float32), cube, middle.astype(np.float32)
 
 
+def _matches(before, now):
+    near = Tree(before).query(now)[1]
+    if len(now) == len(before) and np.array_equal(before, before[near]):
+        return np.arange(len(near))
+    for i in np.flatnonzero(np.bincount(near) > 1):
+        previous = np.flatnonzero((before == before[i]).all(1))
+        active = np.flatnonzero(near == i)
+        if len(active) == len(previous):
+            near[active] = previous
+    return near
+
+
 def carried(place, own):
     now, before = _frame(own), place.frame
     if before is None:
@@ -129,11 +141,20 @@ def carried(place, own):
         if name not in before[0]:
             return None
         j = before[0].index(name)
-        for new, old, to, source in ((1, 2, x, place.x - before[2]), (3, 4, r, place.r)):
-            ours, theirs = np.flatnonzero(now[new] == k), np.flatnonzero(before[new] == j)
-            if len(ours):
-                near = cKDTree(before[old][theirs]).query(now[old][ours])[1]
-                to[ours] = source[theirs][near] + (x[ours] if new == 1 else 0)
+        for group, points, to, source in ((1, 2, x, place.x), (3, 4, r, place.r)):
+            ours, theirs = np.flatnonzero(now[group] == k), np.flatnonzero(before[group] == j)
+            if not len(ours):
+                continue
+            if not len(theirs):
+                return None
+            a, b = now[points][ours], before[points][theirs]
+            if np.array_equal(a, b):
+                to[ours] = source[theirs]
+                continue
+            near = _matches(b, a)
+            to[ours] = source[theirs[near]]
+            if group == 1:
+                to[ours] += a.astype(float) - b[near]
     return dataclasses.replace(place, x=x, r=r, frame=now)
 
 

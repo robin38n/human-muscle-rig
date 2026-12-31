@@ -326,3 +326,48 @@ def test_a_place_is_carried_on_to_a_region_meshed_a_little_differently():
     assert np.allclose(there.x, now.system.X + moved) and np.allclose(there.r, r)
     now.system.softs[1].name = "a third"
     assert solve.carried(place, now) is None
+
+
+@pytest.mark.parametrize("shift", [0.0, 0.0004])
+def test_coincident_rest_nodes_retain_their_separate_displacements(shift):
+    before, now = _region(), _region(0.0004)
+    for region in before, now:
+        region.system.X[7] = region.system.X[0]
+    now.system.X[:8, 1] += shift
+    x = before.system.X.copy()
+    x[[0, 7], 2] += [0.001, -0.002]
+    place = solve.Place((30.0,), "reference", x.copy(), before.none(), None, frame=solve._frame(before))
+    there = solve.carried(place, now)
+    assert np.array_equal(there.x[:8, 2], x[:8, 2])
+    assert np.allclose(there.x[:8, 1], x[:8, 1] + shift)
+    assert np.array_equal(place.x, x)
+
+
+def test_coincident_cells_keep_their_own_shortening_when_a_different_muscle_is_remeshed():
+    before, now = _region(), _region(0.0004)
+    for region in before, now:
+        region.system.cells.corners = region.system.cells.corners[[0, 0, 1]]
+        region.system.first_cell = np.array([0, 2, 3])
+        region.none = lambda: np.ones((3, 6))
+    r = np.repeat([[0.7], [0.9], [0.8]], 6, axis=1)
+    place = solve.Place((30.0,), "reference", before.system.X, r, None, frame=solve._frame(before))
+    assert np.array_equal(solve.carried(place, now).r, r)
+
+
+def test_separate_nodes_stay_in_order_among_coincident_points_when_nodes_are_added():
+    a, b, c = np.eye(3)
+    assert np.array_equal(solve._matches(np.array([a, b, a, c]), np.array([a, c, a, b, c])), [0, 3, 2, 1, 3])
+
+
+def test_coincident_points_shift_together_even_when_their_indices_overlap():
+    a, b, c = np.eye(3)
+    assert np.array_equal(solve._matches(np.array([a, a, b, c]), np.array([b, a, a, c])), [2, 0, 1, 3])
+
+
+@pytest.mark.parametrize("group", [1, 3])
+def test_a_muscle_with_no_old_nodes_or_cells_cannot_supply_a_start(group):
+    now = _region()
+    frame = solve._frame(now)
+    frame[group][:] = 0
+    place = solve.Place((30.0,), "reference", now.system.X, now.none(), None, frame=frame)
+    assert solve.carried(place, now) is None
