@@ -11,6 +11,7 @@ type World = ReturnType<Rig["world"]>;
 export const MET = 1e-6;
 const TURNS = 50;
 const TURN_CUT = 1e-3;
+const TOGETHER = 1e-6;
 const STILL = 1e-12;
 const REBENDS = 12;
 const REBENT = 1e-5;
@@ -529,16 +530,23 @@ export class Holds {
 
   #lowest(anchor: string, world: World, direction: THREE.Vector3): THREE.Vector3 {
     if (!this.#surface) throw new Error(`anchor ${anchor} rests with its surface, and no surface was given`);
-    const best = new THREE.Vector3();
     let low = Infinity;
+    const near: { along: number; point: THREE.Vector3 }[] = [];
     posed(this.#surface(anchor), this.rig, world, (_, x, y, z) => {
       const along = x * direction.x + y * direction.y + z * direction.z;
-      if (along < low) {
-        low = along;
-        best.set(x, y, z);
-      }
+      if (along >= low + TOGETHER) return;
+      near.push({ along, point: new THREE.Vector3(x, y, z) });
+      low = Math.min(low, along);
     });
-    return best;
+    const at = new THREE.Vector3();
+    let whole = 0;
+    for (const { along, point } of near) {
+      const share = Math.max(1 - (along - low) / TOGETHER, 0) ** 2;
+      whole += share;
+      at.addScaledVector(point, share);
+    }
+    at.divideScalar(whole);
+    return at.addScaledVector(direction, low - at.dot(direction));
   }
 }
 
