@@ -2,7 +2,7 @@ import functools
 
 import numpy as np
 
-from . import bodies, native, pose, tables
+from . import bodies, native, pose, tables, trace
 from .paths import BODIES, RIG
 
 SIDES = ("_r", "_l")
@@ -81,7 +81,7 @@ def weightless():
     return native.struct("figure", "Masses", joints=(), shares=(), offsets=())
 
 
-@functools.lru_cache(maxsize=8)
+@trace.once
 def _segments(skeleton):
     return Mass(skeleton.it)
 

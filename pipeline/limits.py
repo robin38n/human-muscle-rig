@@ -5,7 +5,7 @@ from typing import NamedTuple
 import numpy as np
 import yaml
 
-from . import native, pose, tables
+from . import native, pose, tables, trace
 from .paths import RIG
 
 PATH = RIG / "limits.yaml"
@@ -21,7 +21,7 @@ SLACK = 1e-6
 SECTIONS = ("limits", "together", "contact")
 
 
-@functools.lru_cache(maxsize=16)
+@trace.once
 def _parsed(raw):
     data = yaml.load(raw, tables.LOADER)
     if unknown := set(data) - set(SECTIONS):

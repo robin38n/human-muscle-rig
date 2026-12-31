@@ -3,14 +3,14 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import anchors, limbs, limits, masses, native, pose, tiles
+from . import anchors, limbs, limits, masses, native, pose, tiles, trace
 
 FLOOR_STEP = 3
 NONE = -1
 KINDS = {"point": 0, "line": 1, "plane": 2}
 
 
-@functools.lru_cache(maxsize=4)
+@trace.once
 def _skin(layers):
     parts = zip(*((la.V, la.joints, la.weights) for la in layers.it.values()))
     return tiles.skin(*map(np.concatenate, parts))
@@ -27,12 +27,12 @@ def _region(layers, own):
     return blocks, first_tile, in_tiles, first_point, points
 
 
-@functools.lru_cache(maxsize=4)
+@trace.once
 def _floor(layers, step):
     return _region(layers, np.concatenate([np.arange(len(la.V)) % step == 0 for la in layers.it.values()]))
 
 
-@functools.lru_cache(maxsize=256)
+@trace.once
 def _touching(anchor, skeleton, layers):
     return _region(layers, np.concatenate([anchor.skin(skeleton.it, la) for la in layers.it.values()]))
 

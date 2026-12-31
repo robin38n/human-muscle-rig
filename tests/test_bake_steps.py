@@ -1,6 +1,6 @@
 import pytest
 
-from pipeline import bake, kept, trace
+from pipeline import bake, kept, limits, masses, placing, tiles, trace
 from pipeline.paths import ROOT
 from tests.baked import DATA, quiet
 
@@ -26,6 +26,18 @@ def test_the_two_halves_run_apart_give_what_the_whole_gives(models, tmp_path):
     assert bake.check(taken, rigged, light, tmp_path / "apart", log=quiet) == whole
     for name in ("baked.json", "motion.json", "report.json"):
         assert (tmp_path / "apart" / name).read_bytes() == (tmp_path / "whole" / name).read_bytes(), name
+
+
+def test_pieces_of_work_apart_share_what_hangs_on_the_figure_alone(models, monkeypatch, tmp_path):
+    made = []
+    for owner, name in ((tiles, "skin"), (placing, "_region"), (limits.yaml, "load"), (masses, "Mass")):
+        make = getattr(owner, name)
+        monkeypatch.setattr(owner, name, lambda *a, _make=make, _name=name, **k: made.append(_name) or _make(*a, **k))
+    for name in ("first", "second"):
+        made.clear()
+        with trace.recording(apart=True):
+            bake.check(*bake.solve(DATA / "thrown.yaml", tmp_path / name, quiet), tmp_path / name, log=quiet)
+    assert not made
 
 
 def test_a_file_that_passed_is_checked_again_when_it_or_what_was_made_of_it_changed(monkeypatch, tmp_path):
