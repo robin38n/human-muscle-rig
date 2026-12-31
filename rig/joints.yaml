@@ -597,7 +597,7 @@ binding:
         ends: *ends_of_latissimus
         closed: 0.012
         trunk: true
-        contact: [12000000, 5000000, 288000000]
+        contact: [12000000, 20000000, 288000000]
         deep: [0.003, 30]
         volume: [100, 4]
         fills: true
