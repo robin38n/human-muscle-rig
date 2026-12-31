@@ -1,3 +1,4 @@
+import functools
 import math
 from dataclasses import dataclass
 
@@ -121,12 +122,37 @@ def marched(field, level, **given):
     return measure.marching_cubes(field, level=level, mask=crossed, **given)
 
 
+@functools.cache
+def _tiles():
+    out = np.zeros((1 << 8, 16), np.uint8)
+    for code, tile in enumerate(out):
+        above = (code >> np.arange(8) & 1 == 1).reshape(2, 2, 2)
+        if labelled(above)[1] == labelled(~above)[1] == 1:
+            field = np.where(above, 1, -1).astype(np.float32)
+            V, F, _, _ = measure.marching_cubes(field, level=0, gradient_direction="ascent")
+            edges = 3 * (V.astype(int) @ [4, 2, 1]) + np.argmax(V % 1, axis=1)
+            tile[: F.size + 1] = F.size, *edges[F.ravel()]
+    return out
+
+
+def _cut(field, level):
+    field, cubes = np.ascontiguousarray(field, np.float32), native.compiled("cubes")
+    room = field.size // 8, field.size // 4
+    while True:
+        V, F, many = np.empty((room[0], 3), np.float32), np.empty((room[1], 3), np.int64), np.zeros(2, np.int64)
+        if not cubes(field, field.shape, level, _tiles(), V, F, many):
+            V, F, _, _ = marched(field, level, gradient_direction="ascent")
+            return V, F.astype(np.int64)
+        if (many <= room).all():
+            return V[: many[0]], F[: many[1]].copy()
+        room = many.tolist()
+
+
 def mesh(field, grid, level=0.0):
     if field.min() >= level or field.max() <= level:
         return np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64)
-    V, F, _, _ = marched(field, level, gradient_direction="ascent")
+    V, F = _cut(field, level)
     V = grid.world(V)
-    F = F.astype(np.int64)
     if meshops.volume(V, F) < 0:
         F = F[:, [0, 2, 1]]
     return V, F

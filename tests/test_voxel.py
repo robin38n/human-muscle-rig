@@ -56,6 +56,21 @@ def test_the_cells_passed_over_change_nothing_of_the_surface(monkeypatch, level)
                 assert found.dtype == whole.dtype and found.tobytes() == whole.tobytes()
 
 
+def test_a_surface_is_cut_to_the_bits_of_scikit_image_and_by_it_where_a_cube_can_be_read_in_two_ways(monkeypatch):
+    whole, unclear, noise = voxel.marched, [], np.random.default_rng(0).normal(size=(30, 27, 41))
+    monkeypatch.setattr(voxel, "marched", lambda *given, **more: unclear.append(given) or whole(*given, **more))
+    layers = np.indices((9, 8, 7))[0] % 2 - 0.4
+    for field, asked in (
+        (ndimage.gaussian_filter(noise, 5) * 50, 0),
+        (layers, 0),
+        (ndimage.gaussian_filter(noise, 1), 1),
+    ):
+        V, F, _, _ = measure.marching_cubes(field.astype(np.float32), level=0.1, gradient_direction="ascent")
+        found = voxel._cut(field, 0.1)
+        assert np.array_equal(found[0], V) and np.array_equal(found[1], F) and len(F) > 100
+        assert found[0].dtype == V.dtype and len(unclear) == asked
+
+
 def test_the_cells_marched_are_those_with_corners_on_both_sides_of_the_level(monkeypatch):
     masks, march = [], measure.marching_cubes
     monkeypatch.setattr(voxel.measure, "marching_cubes", lambda *a, **k: masks.append(k["mask"]) or march(*a, **k))
