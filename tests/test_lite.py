@@ -29,7 +29,7 @@ def test_lite_takes_each_sheet_and_fitted_muscle_from_the_right_side():
         layers={"muscles": layer},
         instances=[muscle("sheet", "r", 1), muscle("fitted", "r", 2), muscle("fitted", "l", 3)],
         plain={"fitted": None},
-        not_ridden={"sheet": (layer.V[:1] + 1, layer.joints[:1], np.array([[0.125, 0.875]]))},
+        lighter={"sheet": (layer.V[:1] + 1, layer.joints[:1], np.array([[0.125, 0.875]]))},
     )
     taken = lite._strung(full)
     assert set(taken) == {"sheet", "fitted"}

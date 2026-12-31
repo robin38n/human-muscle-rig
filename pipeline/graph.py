@@ -1,3 +1,5 @@
+import functools
+
 import numpy as np
 
 from . import native, parallel
@@ -44,6 +46,15 @@ class Rows:
     def indices(self):
         return self.to
 
+    @functools.cached_property
+    def T(self):
+        return Rows.listed(self.to, self.row(), self.value, self.shape[1], self.shape[0])
+
+    def toarray(self):
+        out = np.zeros(self.shape)
+        np.add.at(out, (self.row(), self.to), self.value)
+        return out
+
     def sum(self):
         return self.value.sum()
 
@@ -52,14 +63,23 @@ class Rows:
         share = 1 / np.maximum(sums, 1)
         return Rows(self.first, self.to, share[self.row()] * self.value, self.shape[1])
 
+    @functools.cached_property
+    def _active(self):
+        if not len(self.to):
+            return slice(0, 0), self.first[:1]
+        a = int(np.searchsorted(self.first, 0, side="right") - 1)
+        b = int(np.searchsorted(self.first, self.first[-1]))
+        return slice(a, b), self.first[a : b + 1]
+
     def __matmul__(self, x):
         x = np.ascontiguousarray(x, np.float64)
         if len(x) != self.shape[1]:
             raise ValueError(f"{len(x)} rows against {self.shape[1]} columns")
-        wide = int(np.prod(x.shape[1:]))
+        wide = x[0].size if len(x) else 0
         y = np.zeros((self.shape[0], *x.shape[1:]))
-        if wide and len(y):
-            native.compiled("graph", "rows")(self.first, self.to, self.value, x.ravel(), wide, y.reshape(-1))
+        if wide and len(self.to):
+            span, first = self._active
+            native.compiled("graph", "rows")(first, self.to, self.value, x.ravel(), wide, y[span].reshape(-1))
         return y
 
 

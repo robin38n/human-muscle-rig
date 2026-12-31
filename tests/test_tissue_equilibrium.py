@@ -756,3 +756,18 @@ def test_a_reversing_contact_uses_the_secant_only_if_it_shortens_the_next_step()
     assert equilibrium._shorter(step, step, step) is None
     assert equilibrium._shorter(4 * step, step, -step) is None
     assert equilibrium._shorter(step * 0, step, -step) is None
+
+
+def test_a_failed_factor_stops_the_step_even_when_the_force_is_small(pressed, monkeypatch):
+    s, path, places = pressed
+    _, x, _ = places[-1]
+    s.begin()
+
+    def unsupported(*args):
+        raise equilibrium.fronts.NotPositive("no support")
+
+    monkeypatch.setattr(s, "_factorized", unsupported)
+    _, report = s.settle(x, path(1.0))
+    assert not report.settled
+    assert report.why == equilibrium.UNRESISTED
+    assert not np.isfinite(report.move)

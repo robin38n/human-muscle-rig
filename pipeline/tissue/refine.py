@@ -32,7 +32,16 @@ def links(tied, edges):
     return np.concatenate([tied, tags])
 
 
-def release(system, edges):
+def closest(on, V, reach):
+    out = np.full(len(V), reach)
+    for kind, pairs in zip((touch.FACE, touch.EDGE), touch.near(on, V, 2.5 * reach)[:2]):
+        d = touch.distances(kind, V, pairs) * 0.45
+        for k in range(4):
+            np.minimum.at(out, pairs[:, k], d)
+    return out
+
+
+def release(system, edges, reach):
     on, rest = system.on, system.rest
     mid = [
         np.arange(end - len(edges[b.name]), end) for b, end in zip(system.softs, system.start[1:]) if b.name in edges
@@ -60,3 +69,5 @@ def release(system, edges):
         if b.name in edges:
             b.tied[:] = on.tied[system.start[j] : system.start[j + 1]]
     on.looked = on.shortlist = None
+    end = system.start[-1]
+    on.reach[:end] = closest(on, rest, reach)[:end]

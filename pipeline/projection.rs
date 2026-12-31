@@ -567,6 +567,8 @@ pub extern "C" fn rival(
     reach: f64,
     mut next: Filled<i64>,
     mut weight: Filled<f64>,
+    mut fold: Filled<i64>,
+    mut amount: Filled<f64>,
 ) {
     let n = order.len();
     let mut stack = [1; 64];
@@ -593,6 +595,7 @@ pub extern "C" fn rival(
         stack[0] = 1;
         let mut second = -1_i64;
         let mut side = 0.0;
+        let (mut crease, mut within) = (-1_i64, 0.0_f64);
         while top > 0 {
             top -= 1;
             let at = stack[top];
@@ -607,7 +610,7 @@ pub extern "C" fn rival(
             }
             let k = order[at - n];
             let f = faces[k];
-            if f.iter().any(|v| origin.contains(v)) {
+            if k as i64 == which {
                 continue;
             }
             let q = project(point, f.map(|v| p[v]));
@@ -620,14 +623,21 @@ pub extern "C" fn rival(
             }
             let diff = 4.0 * (b - d * d).abs();
             let fraction = 1.0 - (diff / span).max((b.sqrt() - d) / (reach - d));
-            if fraction > side || (fraction == side && (k as i64) < second) {
+            if f.iter().any(|v| origin.contains(v)) {
+                if fraction > within || (fraction == within && (k as i64) < crease) {
+                    crease = k as i64;
+                    within = fraction;
+                }
+            } else if fraction > side || (fraction == side && (k as i64) < second) {
                 side = fraction;
                 second = k as i64;
-                (center, until) = ball(side);
             }
+            (center, until) = ball(side.min(within));
         }
         next[i] = second;
         weight[i] = side;
+        fold[i] = crease;
+        amount[i] = within;
     }
 }
 
@@ -667,6 +677,7 @@ struct Layer {
     index: usize,
     distance: f64,
     hit: Point,
+    spread: f64,
     fraction: f64,
     left: f64,
 }
@@ -675,7 +686,7 @@ fn alongside(front: &Layer, back: &Layer, reach: f64) -> f64 {
     let a = front.distance;
     let b = back.distance;
     let delta = difference(front.hit, back.hit);
-    let span = dot(delta, delta);
+    let span = dot(delta, delta) + front.spread + back.spread;
     if span <= f64::EPSILON * a * a {
         return 0.0;
     }
@@ -722,6 +733,10 @@ pub extern "C" fn exposure(
     distances: Given<f64>,
     cosines: Given<f64>,
     order: Given<usize>,
+    fold: Given<i64>,
+    amount: Given<f64>,
+    second: Given<i64>,
+    share: Given<f64>,
     width: usize,
     reach: f64,
     aside: &[f64; 2],
@@ -745,11 +760,73 @@ pub extern "C" fn exposure(
             let value = co * near * fraction;
             weight[index] = value;
             let triangle = faces[nearest[at] as usize].map(|v| p[v]);
-            let hit = project(x[i], triangle);
-            layers.push(Layer { index, distance: d, hit, fraction, left: 1.0 });
+            let mut hit = project(x[i], triangle);
+            let mut spread = 0.0;
+            for (which, weight) in [(&fold, &amount), (&second, &share)] {
+                if !which.is_empty() && which[at] >= 0 {
+                    let other = faces[which[at] as usize].map(|v| p[v]);
+                    let delta = difference(project(x[i], other), hit);
+                    let t = weight[at] / (1.0 + weight[at]);
+                    spread = (1.0 - t) * (spread + t * dot(delta, delta));
+                    hit = from_fn(|j| hit[j] + t * delta[j]);
+                }
+            }
+            layers.push(Layer { index, distance: d, hit, spread, fraction, left: 1.0 });
         }
         if layers.len() > 1 {
             visible(&mut layers, reach, &mut weight);
         }
+    }
+}
+
+fn until(held: &mut [(Point, usize)], order: &mut [usize], root: usize) {
+    if held.len() == 1 {
+        order[root - order.len()] = held[0].1;
+        return;
+    }
+    let mut lo = held[0].0;
+    let mut hi = lo;
+    for &(x, _) in &held[1..] {
+        for k in 0..3 {
+            lo[k] = lo[k].min(x[k]);
+            hi[k] = hi[k].max(x[k]);
+        }
+    }
+    let axis = (0..3).max_by(|&a, &b| (hi[a] - lo[a]).total_cmp(&(hi[b] - lo[b]))).unwrap();
+    let half = held.len().next_power_of_two() / 2;
+    let at = half.min(held.len() - half / 2);
+    held.select_nth_unstable_by(at, |(x, i), (y, j)| x[axis].total_cmp(&y[axis]).then(i.cmp(j)));
+    let (a, b) = held.split_at_mut(at);
+    until(a, order, 2 * root);
+    until(b, order, 2 * root + 1);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ordered(points: Given<[f64; 3]>, mut order: Filled<usize>) {
+    if !points.is_empty() {
+        let mut held: Vec<_> = points.iter().copied().zip(0..).collect();
+        until(&mut held, &mut order, 1);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ring(faces: Given<[usize; 3]>, points: usize, width: usize, mut ring: Filled<usize>) {
+    let mut star = vec![Vec::new(); points];
+    for (i, face) in faces.iter().enumerate() {
+        for &v in face {
+            star[v].push(i);
+        }
+    }
+    let mut near = Vec::new();
+    for (i, (face, row)) in faces.iter().zip(ring.chunks_exact_mut(width)).enumerate() {
+        near.clear();
+        for &v in face {
+            near.extend_from_slice(&star[v]);
+        }
+        near.sort_unstable();
+        near.dedup();
+        let k = width.min(near.len());
+        row[..k].copy_from_slice(&near[..k]);
+        row[k..].fill(i);
     }
 }

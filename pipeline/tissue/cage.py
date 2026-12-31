@@ -3,11 +3,8 @@ import itertools
 from dataclasses import dataclass
 
 import numpy as np
-from scipy import ndimage
-from scipy.sparse import coo_matrix
-from scipy.sparse.csgraph import connected_components
 
-from .. import native, voxel
+from .. import graph, native, voxel
 from . import cells
 
 FINE = 6
@@ -77,8 +74,8 @@ class Cage:
                 if kernel(self.member, shape, offsets, len(offsets), near, len(near), out):
                     return out
         if self._nearest is None:
-            self._nearest = ndimage.distance_transform_edt(self.member < 0, return_distances=False, return_indices=True)
-        return self._nearest[(slice(None), *near.T)].T
+            self._nearest = voxel.nearest(self.member >= 0)
+        return np.column_stack(np.unravel_index(self._nearest[tuple(near.T)], self.member.shape))
 
     def within(self, points):
         at = np.floor(points / self.grid.h).astype(np.int64) - self.grid.lo
@@ -151,8 +148,8 @@ def _braced(node, kept):
 
         def parts(of, count=count):
             rows, size = np.tile(np.arange(count), len(of) // count), count + int(of.max()) + 1
-            graph = coo_matrix((np.ones(len(of)), (rows, count + of)), shape=(size, size))
-            return np.unique(connected_components(graph, directed=False)[1][:count], return_inverse=True)[1]
+            part = graph.parts(size, rows, count + of)[1]
+            return np.unique(part[:count], return_inverse=True)[1]
 
         firm, joined = parts(side), parts(corners.T.ravel())
         size = np.bincount(firm)
@@ -204,7 +201,7 @@ def around(V, F, h, fine=FINE, also=()):
         within.append((a[same], b[same]))
         across.append((a[~same], b[~same]))
     a, b = (np.concatenate([pair[k] for pair in within]) for k in (0, 1))
-    label = connected_components(coo_matrix((np.ones(len(a)), (a, b)), shape=2 * (len(ids),)), directed=False)[1]
+    label = graph.parts(len(ids), a, b)[1]
     _, first, member = np.unique(label, return_index=True, return_inverse=True)
     order = np.argsort(first, kind="stable")
     rank = np.empty(len(order), np.int64)
@@ -221,9 +218,7 @@ def around(V, F, h, fine=FINE, also=()):
         ones.append(8 * a[on] + c)
         others.append(8 * b[on] + its[on] @ [4, 2, 1])
     ones, others, count = np.concatenate(ones), np.concatenate(others), 8 * len(places)
-    node = connected_components(coo_matrix((np.ones(len(ones)), (ones, others)), shape=(count, count)), directed=False)[
-        1
-    ]
+    node = graph.parts(count, ones, others)[1]
 
     label, whole = _partition(fine)
     local = (at % fine) @ [fine * fine, fine, 1]
@@ -236,7 +231,7 @@ def around(V, F, h, fine=FINE, also=()):
     kept[where, tet] = True
     braced = _braced(node.reshape(-1, 8), kept)
     if braced is None:
-        pieces = ndimage.label(solid)[0].ravel()[ids]
+        pieces = voxel.labelled(solid)[0].ravel()[ids]
         group = pieces[first[order]]
         if np.array_equal(group[member], pieces) and not np.ptp(group[where][F], axis=1).any():
             separate = np.repeat(group.astype(np.int64), 8) * len(node) + node

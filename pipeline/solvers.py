@@ -39,6 +39,32 @@ class Radial:
         return out[:, 0] if self.one else out
 
 
+class Factored:
+    def __init__(self, matrix):
+        n = matrix.shape[0]
+        if n != matrix.shape[1]:
+            raise ValueError("the matrix must be square")
+        self.order, place, self.first = (np.empty(n, np.int64) for _ in range(3))
+        rows = np.ascontiguousarray(matrix.row(), np.int64)
+        native.compiled("envelope", "layout")(rows, matrix.to, self.order, place, self.first)
+        self.begin = np.empty(n + 1, np.int64)
+        self.packed = np.empty(n * (n + 1) // 2 - int(self.first.sum()))
+        factor = native.compiled("envelope", "factor")
+        if not factor(rows, matrix.to, matrix.value, place, self.first, self.begin, self.packed):
+            raise np.linalg.LinAlgError("the matrix is not positive definite")
+
+    def solve(self, right):
+        right = np.ascontiguousarray(right, np.float64)
+        if len(right) != len(self.order):
+            raise ValueError("one right hand side per row is needed")
+        out = np.empty_like(right)
+        if right.size:
+            native.compiled("envelope", "substitute")(
+                self.order, self.first, self.begin, self.packed, right, right[0].size, out
+            )
+        return out
+
+
 def sparse_solved(rows, columns, values, right):
     right = np.ascontiguousarray(right, np.float64)
     out = np.empty_like(right)
@@ -89,6 +115,17 @@ def least_squares(matrix, right):
     columns, right = np.ascontiguousarray(matrix.T), np.ascontiguousarray(right, np.float64)
     native.compiled("fits", "least")(columns, right, cut, out)
     return out
+
+
+def circle_axis(points, section, count, first, scale):
+    points, section = np.ascontiguousarray(points, np.float64), np.ascontiguousarray(section, np.int64)
+    if points.shape != (section.size, 2) or not np.all((0 <= section) & (section < count)) or scale <= 0:
+        raise ValueError("invalid sections for the joint axis")
+    centre, radius = np.zeros(2), np.full(count, first, np.float64)
+    fit = native.compiled("fits", "circle_axis")
+    if not fit(points, section, scale, centre, radius):
+        raise ValueError("could not fit the joint axis")
+    return centre
 
 
 def turn_between(from_by_to):

@@ -1,10 +1,8 @@
 from dataclasses import dataclass, replace
 
 import numpy as np
-from scipy.sparse.csgraph import connected_components
-from scipy.spatial import cKDTree
 
-from .. import meshops, native
+from .. import graph, meshops, native, tree
 from . import areolar, measure, touch
 
 SIDE, COARSE = 8, 3
@@ -370,7 +368,7 @@ def _drawn(on, P, own, flesh, bone, open_, shut, stress, found=(), extra=()):
     lost, middle = np.flatnonzero(np.isinf(far) & ((Q > lowest) & (Q < highest)).all(1)), gates.mean(1)
     if len(lost):
         reach = ROOM + float(np.linalg.norm(gates - middle[:, None], axis=2).max())
-        lost = lost[np.isfinite(cKDTree(middle).query(Q[lost], distance_upper_bound=reach)[0])]
+        lost = lost[np.isfinite(tree.Tree(middle).query(Q[lost], reach=reach)[0])]
     if len(lost):
         d, to, which = _nearest(Q[lost], P, on.faces[open_])
         T = gates[which]
@@ -407,8 +405,8 @@ def _back(corners, body, gates):
     some = np.flatnonzero(worth > 0)
     if not len(some):
         return np.zeros_like(back)
-    tree = cKDTree(middle[some])
-    group = connected_components(tree.sparse_distance_matrix(tree, ASIDE), directed=False)[1]
+    a, b = tree.pairs(middle[some], ASIDE).T
+    group = graph.parts(len(some), a, b)[1]
     whole = np.stack([np.bincount(group, worth[some] * back[some, k]) for k in range(3)], axis=1)
     some = some[np.einsum("ni,ni->n", back[some], whole[group]) > 0]
     d = np.linalg.norm(middle[:, None] - middle[some], axis=2)
@@ -428,7 +426,7 @@ def _leaves(Q, ways, gates, body):
 
 def _along(Q, ways, T, around=32):
     k = min(around, len(T))
-    which = cKDTree(T.mean(1)).query(Q + ways * THROUGH / 2, k=k)[1].reshape(len(Q), k)
+    which = tree.Tree(T.mean(1)).query(Q + ways * THROUGH / 2, k=k)[1].reshape(len(Q), k)
     a, b, c = np.moveaxis(T, 1, 0)
     u, v = b - a, c - a
     flat = np.cross(u, v)[which]
@@ -463,10 +461,10 @@ def at_joints(on, P, found, gives=None, parted=None, tight=None):
                 T = P[shut]
                 middle = T.mean(1)
                 radius = np.linalg.norm(T - middle[:, None], axis=2).max(1)
-                hits = cKDTree(at[some]).query_ball_point(middle, radius + RIM)
-                i = np.repeat(np.arange(len(T)), [len(h) for h in hits])
-                if len(i):
-                    j = np.flatnonzero(some)[np.concatenate(hits).astype(np.intp)]
+                first, hits = tree.Tree(at[some]).within(middle, radius.max() + RIM)
+                if len(hits):
+                    i = np.repeat(np.arange(len(T)), np.diff(first))
+                    j = np.flatnonzero(some)[hits]
                     near = meshops.on_triangles(at[j], T[i])
                     out[j[np.linalg.norm(near - at[j], axis=1) < RIM]] = True
     return out
@@ -474,7 +472,7 @@ def at_joints(on, P, found, gives=None, parted=None, tight=None):
 
 def _nearest(Q, P, faces, around=12):
     T, k = P[faces], min(around, len(faces))
-    which = cKDTree(T.mean(1)).query(Q, k=k)[1].reshape(len(Q), k)
+    which = tree.Tree(T.mean(1)).query(Q, k=k)[1].reshape(len(Q), k)
     to = meshops.on_triangles(np.repeat(Q, k, axis=0), T[which.ravel()]).reshape(len(Q), k, 3)
     d = np.linalg.norm(to - Q[:, None], axis=2)
     best = d.argmin(1), np.arange(len(Q))

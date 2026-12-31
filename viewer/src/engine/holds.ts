@@ -13,6 +13,7 @@ const TURNS = 50;
 const TURN_CUT = 1e-3;
 const UNTURNED = 1e-7;
 const CLOSER = 1 - 1e-9;
+const TOGETHER = 1e-6;
 const REBENDS = 12;
 const REBENT = 1e-5;
 

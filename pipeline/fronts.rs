@@ -602,17 +602,21 @@ pub extern "C" fn gather(
 use std::cell::RefCell;
 
 type Letter = *const u8;
-type Int = *const i32;
+#[cfg(wide_blas)]
+type Count = i64;
+#[cfg(not(wide_blas))]
+type Count = i32;
+type Int = *const Count;
 type Read = *const f64;
 type Write = *mut f64;
-type Potrf = unsafe extern "C" fn(Letter, Int, Write, Int, *mut i32);
+type Potrf = unsafe extern "C" fn(Letter, Int, Write, Int, *mut Count);
 type Trsm = unsafe extern "C" fn(Letter, Letter, Letter, Letter, Int, Int, Read, Read, Int, Write, Int);
 type Syrk = unsafe extern "C" fn(Letter, Letter, Int, Int, Read, Read, Int, Read, Write, Int);
 type Gemm = unsafe extern "C" fn(Letter, Letter, Int, Int, Int, Read, Read, Int, Read, Int, Read, Write, Int);
 type Trsv = unsafe extern "C" fn(Letter, Letter, Letter, Int, Read, Int, Write, Int);
 type Gemv = unsafe extern "C" fn(Letter, Int, Int, Read, Read, Int, Read, Int, Read, Write, Int);
 
-fn dim(n: usize) -> i32 {
+fn dim(n: usize) -> Count {
     n.try_into().expect("too many rows for BLAS")
 }
 

@@ -3,10 +3,10 @@ import functools
 import threading
 
 import numpy as np
-from scipy.spatial import cKDTree
 
 from . import forms, motionfile, native, props
 from .paths import BODIES
+from .tree import Tree
 
 FPS = 30
 IDENTITY = np.array([0.0, 0.0, 0.0, 1.0])
@@ -375,15 +375,16 @@ class Body:
         self.probes = probes
         self._targets = {}
         self._obstacles = {}
-        layers = list(m.layers.values())
+        layers = [(la, thinned(la.cell, step)) for la in m.layers.values()]
         self.surface = None
-        if any(getattr(layer, "shapes", None) is not None for layer in layers):
-            self.surface = Skinned.of(m.skeleton, ((layer, slice(None, None, step)) for layer in layers))
+        if any(getattr(la, "shapes", None) is not None for la, _ in layers):
+            self.surface = Skinned.of(m.skeleton, layers)
             self.V, self.joints, self.weights = self.surface.V, self.surface.joints, self.surface.weights
             return
-        self.V = np.concatenate([la.V[::step] for la in layers]).astype(np.float64)
-        self.joints = np.concatenate([la.joints[::step] for la in layers])
-        self.weights = np.concatenate([la.weights[::step] for la in layers])
+        self.V, self.joints, self.weights = (
+            np.concatenate([getattr(la, name)[own] for la, own in layers]) for name in ("V", "joints", "weights")
+        )
+        self.V = self.V.astype(np.float64, copy=False)
 
     def obstacle(self, q, limbs):
         key = frozenset(limbs)
@@ -391,7 +392,7 @@ class Body:
             self._obstacles[key] = self._parts(key)
         fixed, moving = self._obstacles[key]
         matrices = skin_matrices(self.skeleton, world_matrices(self.skeleton, q))
-        return cKDTree(fixed.posed(matrices)), moving
+        return Tree(fixed.posed(matrices)), moving
 
     def _parts(self, limbs):
         own = set().union(*(self.skeleton.limb(j) for j in limbs))
@@ -427,7 +428,7 @@ class Body:
         fixed, moving = obstacle
         matrices = skin_matrices(self.skeleton, world_matrices(self.skeleton, q))
         P = self._targets[joint].posed(matrices)
-        near = fixed.query(P, distance_upper_bound=self.MARGIN)[0] < self.MARGIN
+        near = fixed.query(P, reach=self.MARGIN)[0] < self.MARGIN
         if moving is not None and len(P) and near.sum() < self.TOUCHING:
             Q = moving.posed(matrices)
             for axis, points in enumerate(P.T):
@@ -435,7 +436,7 @@ class Body:
                 Q = Q[(x >= points.min() - self.MARGIN) & (x <= points.max() + self.MARGIN)]
                 if not len(Q):
                     return False
-            near |= cKDTree(Q).query(P, distance_upper_bound=self.MARGIN)[0] < self.MARGIN
+            near |= Tree(Q).query(P, reach=self.MARGIN)[0] < self.MARGIN
         return int(near.sum()) >= self.TOUCHING
 
 

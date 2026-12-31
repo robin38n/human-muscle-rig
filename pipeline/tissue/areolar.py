@@ -1,10 +1,9 @@
 from dataclasses import dataclass
 
 import numpy as np
-from scipy import sparse
-from scipy.spatial import cKDTree
 
 from .. import meshops, native
+from ..tree import Tree
 from . import touch
 
 PULL = 255.0
@@ -51,14 +50,14 @@ def _within(P, faces, its, X, some, limit):
     triangles = P[faces[its]]
     middle = triangles.mean(1)
     reach = limit + np.linalg.norm(triangles - middle[:, None], axis=2).max()
-    tree = cKDTree(middle)
+    tree = Tree(middle)
     for begin in range(0, len(some), 256):
         here = some[begin : begin + 256]
-        near = tree.query_ball_point(X[here], np.nextafter(reach, np.inf))
-        at = np.repeat(here, list(map(len, near)))
-        if not len(at):
+        first, near = tree.within(X[here], np.nextafter(reach, np.inf))
+        if not len(near):
             continue
-        ids = its[np.concatenate(near).astype(np.int64)]
+        at = np.repeat(here, np.diff(first))
+        ids = its[near]
         yield at, ids
 
 
@@ -107,10 +106,11 @@ def _at_seam(on, P, points, out, distance, face, cosine):
     cosine[row, col] = opposed + blend * (cosine[row, col] - opposed)
 
 
-def _rivals(P, faces, its, X, test, face, far, other, weight):
+def _rivals(P, faces, its, X, test, face, far, other, weight, fold, amount):
     for at, ids in _within(P, faces, its, X, test, FAR):
         different = ~(faces[ids, :, None] == faces[face[at], None, :]).any((1, 2))
-        ids, at = ids[different], at[different]
+        distinct = ids != face[at]
+        ids, at, different = ids[distinct], at[distinct], different[distinct]
         if not len(at):
             continue
         x, d = X[at], far[at]
@@ -124,33 +124,40 @@ def _rivals(P, faces, its, X, test, face, far, other, weight):
         if not len(at):
             continue
         fraction = 1 - np.maximum(4 * np.abs(square - d * d) / span, (np.sqrt(square) - d) / (FAR - d))
-        order = np.lexsort((ids, -fraction, at))
-        take = order[np.r_[True, np.diff(at[order]) != 0]]
-        take = take[fraction[take] > 0]
-        other[at[take]], weight[at[take]] = ids[take], fraction[take]
+        for where, which, size in ((different[ok], other, weight), (~different[ok], fold, amount)):
+            group = np.flatnonzero(where & (fraction > 0))
+            if len(group):
+                order = group[np.lexsort((ids[group], -fraction[group], at[group]))]
+                take = order[np.r_[True, np.diff(at[order]) != 0]]
+                which[at[take]], size[at[take]] = ids[take], fraction[take]
 
 
 def _shadows(P, faces, trees, X, out, far, cosine, face):
     blocked = face >= 0
     second, share = np.full_like(face, -1), np.empty_like(far)
+    fold, amount = np.full_like(face, -1), np.empty_like(far)
     find = native.compiled("projection", "rival") if _facing() else None
     for row, (its, boxes) in trees.items():
         test = np.flatnonzero(blocked[row])
         if not len(test):
             continue
         if find is not None:
-            find(P, faces, its, boxes, X, test, face[row], far[row], FAR, second[row], share[row])
+            find(
+                P, faces, its, boxes, X, test, face[row], far[row], FAR, second[row], share[row], fold[row], amount[row]
+            )
         else:
-            _rivals(P, faces, its, X, test, face[row], far[row], second[row], share[row])
+            _rivals(P, faces, its, X, test, face[row], far[row], second[row], share[row], fold[row], amount[row])
     ratio = np.zeros_like(far)
     native.compiled("projection", "share_pull")(P, faces, X, out, second, share, ASIDE, cosine, ratio)
-    return second, ratio
+    return second, ratio, (fold, amount, second, share)
 
 
-def _shares(d, cosine, surface):
+def _shares(d, cosine, surface, shadows=None):
+    if shadows is None:
+        shadows = (np.empty(0, np.int64), np.empty(0)) * 2
     order = d.argsort(axis=0, kind="stable")
     weight = np.zeros_like(d, dtype=float)
-    native.compiled("projection", "exposure")(*surface, d, cosine, order, d.shape[1], FAR, ASIDE, weight)
+    native.compiled("projection", "exposure")(*surface, d, cosine, order, *shadows, d.shape[1], FAR, ASIDE, weight)
     return (order, np.arange(d.shape[1])), weight
 
 
@@ -230,18 +237,14 @@ class Areolar:
         for k in bodies:
             its = np.flatnonzero(body == k)
             if len(its):
-                self.bodies[k] = its[native.beside(V[on.faces[its]].mean(1))]
+                order = np.empty_like(its)
+                native.compiled("projection", "ordered")(V[on.faces[its]].mean(1), order)
+                self.bodies[k] = its[order]
         self.across, self.corners = _neighbours(on.faces)
         self.muscles = on.faces[body < muscles]
         n = len(on.faces)
-        of = sparse.csr_matrix((np.ones(3 * n), (np.repeat(np.arange(n), 3), on.faces.ravel())), shape=(n, len(V)))
-        beside = (of @ of.T).tocsr()
-        beside.sort_indices()
-        row, place = np.repeat(np.arange(n), np.diff(beside.indptr)), np.arange(beside.nnz)
-        place -= beside.indptr[row]
-        some = place < RING
-        self.ring = np.repeat(np.arange(n)[:, None], RING, axis=1)
-        self.ring[row[some], place[some]] = beside.indices[some]
+        self.ring = np.empty((n, RING), np.int64)
+        native.compiled("projection", "ring")(on.faces, len(V), RING, self.ring.ravel())
         self.points = np.flatnonzero(free & (on.body < muscles))
         gap = np.full((len(self.points), int(on.body.max(initial=0)) + 1), FAR)
         which, face, _ = self._before(V, gap)
@@ -425,9 +428,9 @@ class Areolar:
             q = meshops.on_triangles(x, P[faces[extra]]) - x
             co = (q * out[where[i]]).sum(1) / np.maximum(np.linalg.norm(q, axis=1), 1e-12)
             cosine[row, where] = cosine[row, where] * keep + np.bincount(i, share * co, minlength=len(where))
-        second, ratio = _shadows(P, faces, trees, X, out, far, cosine, face)
+        second, ratio, shadows = _shadows(P, faces, trees, X, out, far, cosine, face)
         _at_seam(self.on, P, self.points, out, far, face, cosine)
-        at, weight = _shares(far, cosine, (P, faces, X, face))
+        at, weight = _shares(far, cosine, (P, faces, X, face), shadows)
         row, which = np.nonzero(weight > 0)
         ids = at[0][row, which], which
         portion = ratio[ids]

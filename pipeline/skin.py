@@ -366,7 +366,10 @@ def folded(W, points, skeleton, joint, near, far, half=90, begins=0):
     distance = np.linalg.norm(v, axis=1)
     angle = np.arctan2(across, along)
     inside = angle > 0
-    if half < 90:
+    if begins:
+        phase = np.clip(angle / np.radians(begins), 0.0, 1.0)
+        inside = phase**2 * (3 - 2 * phase)
+    elif half < 90:
         margin = distance * np.cos(np.radians(half))
         radius = np.hypot(along, across)
         covered = np.minimum(radius, margin) + np.clip(across, -margin, margin)

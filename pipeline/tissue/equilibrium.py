@@ -3,10 +3,9 @@ import time
 from dataclasses import dataclass, field, replace
 
 import numpy as np
-from scipy import sparse
-from scipy.spatial import cKDTree
 
-from .. import meshops, native
+from .. import graph, meshops, native
+from ..tree import Tree
 from . import cells, expel, fronts, law, measure, sheet, touch
 
 FORCE = 1e-4
@@ -17,6 +16,7 @@ BOND = 5e11
 RIM, HOLD = 0.00025, 3
 CONTACT = 200.0
 MOST_GIVEN = 30
+UNRESISTED = "the stiffness has a direction it does not resist"
 AFTER = 200
 GROWN = 1.15
 LEAST = 2e-5
@@ -334,9 +334,8 @@ class System:
         self.on.bare = np.zeros(len(faces), bool)
         self.first_face = np.cumsum([0, *(len(b.F) for b in [*softs, *bones])])
         rows = np.repeat(np.arange(self.soft_points), 4)
-        self.carry = sparse.csr_matrix(
-            (self.share[: self.soft_points].ravel(), (rows, self.nodes[: self.soft_points].ravel())),
-            shape=(len(self.rest), self.n),
+        self.carry = graph.Rows.summed(
+            rows, self.nodes[: self.soft_points].ravel(), self.share[: self.soft_points].ravel(), len(self.rest), self.n
         )
         self.core, bonded = attachments(self.on, bound) if anchors is None else anchors
         loose = np.concatenate([np.full(len(b.V), b.loose) for b in softs])[ours]
@@ -787,7 +786,10 @@ class System:
                 return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
             if self.passing:
                 self._steadied(state)
-            self._stiffened(state, x, P, residual <= NEAR or move is not None and n >= SOON)
+            try:
+                self._stiffened(state, x, P, residual <= NEAR or move is not None and n >= SOON)
+            except fronts.NotPositive:
+                return x, self.report(x, P, state, at, False, UNRESISTED, n, residual, np.inf, begin)
             asked = self._solved(-state.gradient)
             last = float(np.abs(asked).max()) / self.length
             if residual <= force and move is not None and last <= move and not mixed:
@@ -967,7 +969,7 @@ class System:
         q.nodes = np.where(goes[points][:, None], node[self.nodes[points]], -1)
         q.share = np.where(q.nodes >= 0, self.share[points], 0.0)
         rows, columns = np.nonzero(q.nodes >= 0)
-        q.carry = sparse.csr_matrix((q.share[rows, columns], (rows, q.nodes[rows, columns])), shape=(len(points), q.n))
+        q.carry = graph.Rows.summed(rows, q.nodes[rows, columns], q.share[rows, columns], len(points), q.n)
         q.soft_points = int(np.searchsorted(points, self.soft_points))
         of = lambda a: np.ascontiguousarray(a[points])  # noqa: E731
         held = np.ascontiguousarray(~goes[points], np.int64)
@@ -1220,7 +1222,7 @@ class System:
                     self._draw_out(P1, parted, LEAD)
                 else:
                     y, report = self.settle(y, T1, ahead, *(AFTER, FORCE, MOVE, load) if asked else (STEPS, *PASSING))
-                if report.settled or not asked:
+                if report.settled or (not asked and report.why != UNRESISTED):
                     step, s, x, tries = abs(ahead - s), ahead, y, 0
                     eased = EASES + 1 if asked else 0
                     T, P = T1, self.points(x, T1)
@@ -1329,7 +1331,7 @@ class System:
         out, bones = np.full(len(self.rest), -1), np.flatnonzero((self.on.rigid > 0) & (self.on.area > 0))
         some = np.flatnonzero(self.yields)
         if len(some) and len(bones):
-            out[some] = self.on.body[bones[cKDTree(self.rest[bones]).query(self.rest[some])[1]]]
+            out[some] = self.on.body[bones[Tree(self.rest[bones]).query(self.rest[some])[1]]]
         return out
 
     def _let_by(self, x, P, move, D, bow, parted, tight):

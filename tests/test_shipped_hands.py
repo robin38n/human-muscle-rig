@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pytest
 
-from pipeline import anchors, masses, pose, rig, verify
+from pipeline import anchors, masses, meshops, pose, rig, tree, verify
 from pipeline.checks import files
 from pipeline.paths import BODIES, DIST, PROJECT, RIG, dist_of
 from pipeline.rig import MIRROR_POINT

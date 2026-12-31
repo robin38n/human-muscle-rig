@@ -1,6 +1,7 @@
 import numpy as np
 
 from . import graph, native
+from .tree import Tree
 
 
 def _kernel(name):
@@ -203,12 +204,8 @@ def on_triangles(P, T):
 
 
 def onto(P, V, F, N=None, around=28, aside=0.02):
-    from scipy.spatial import cKDTree
-
-    from . import native
-
     T, k = V[F], min(around, len(F))
-    which = cKDTree(T.mean(1)).query(P, k=k)[1].reshape(-1)
+    which = Tree(T.mean(1)).query(P, k=k)[1].reshape(-1)
     if N is not None:
         n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
         n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-300)

@@ -1,15 +1,8 @@
-import contextlib
-import ctypes
 import functools
-import sys
-from pathlib import Path
 
 import numpy as np
-from scipy import sparse
-from scipy.linalg import cython_blas, cython_lapack
-from scipy.sparse.linalg import splu
 
-from .. import native
+from .. import blas, graph, native, solvers
 
 TOGETHER = 2e5
 ALONE = 3e7
@@ -20,41 +13,8 @@ class NotPositive(ArithmeticError):
 
 
 @functools.cache
-def _address(module, name):
-    api, capsule = ctypes.pythonapi, module.__pyx_capi__[name]
-    api.PyCapsule_GetName.restype, api.PyCapsule_GetName.argtypes = ctypes.c_char_p, [ctypes.py_object]
-    api.PyCapsule_GetPointer.restype = ctypes.c_void_p
-    api.PyCapsule_GetPointer.argtypes = [ctypes.py_object, ctypes.c_char_p]
-    return api.PyCapsule_GetPointer(capsule, api.PyCapsule_GetName(capsule))
-
-
-@functools.cache
 def _kernel(name):
     return native.compiled("fronts", name)
-
-
-@functools.cache
-def _library():
-    root = Path(sys.modules["scipy"].__file__).parent
-    for file in (*(root.parent / "scipy.libs").glob("*openblas*"), *(root / ".dylibs").glob("*openblas*")):
-        with contextlib.suppress(OSError):
-            library = ctypes.CDLL(str(file))
-            if hasattr(library, "scipy_openblas_set_num_threads"):
-                return library
-    return None
-
-
-@contextlib.contextmanager
-def _undivided():
-    library = _library()
-    before = library.scipy_openblas_get_num_threads() if library else 1
-    if before != 1:
-        library.scipy_openblas_set_num_threads(1)
-    try:
-        yield
-    finally:
-        if before != 1:
-            library.scipy_openblas_set_num_threads(before)
 
 
 def beside(count, sets, low=False):
@@ -233,26 +193,34 @@ class Matrix:
 
     def whole(self):
         n = len(self.order)
-        turned = np.swapaxes(self.values, 1, 2)
-        low = sparse.bsr_matrix((turned, self.rows, self.start), shape=(3 * n, 3 * n)).T.tocsr()
-        return sparse.tril(low) + sparse.tril(low, -1).T
+        rows = (self.rows[:, None] * 3 + np.arange(3)).repeat(3, 1).ravel()
+        block = np.repeat(np.arange(n), np.diff(self.start))
+        cols = (3 * block[:, None] + np.tile(np.arange(3), 3)).ravel()
+        low, strict = rows >= cols, rows > cols
+        values = self.values.ravel()
+        return graph.Rows.listed(
+            np.concatenate([rows[low], cols[strict]]),
+            np.concatenate([cols[low], rows[strict]]),
+            np.concatenate([values[low], values[strict]]),
+            3 * n,
+        )
 
     def factorize(self):
         kernel = _kernel("factorize")
-        if kernel is None:
-            self._lu = splu(self.whole().tocsc(), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0,
-                            options={"SymmetricMode": True})  # fmt: skip
-            if (self._lu.U.diagonal() <= 0).any():
-                raise NotPositive("the stiffness has a direction it does not resist")
+        if kernel is None or blas.provider() is None:
+            try:
+                self._lu = solvers.Factored(self.whole())
+            except np.linalg.LinAlgError as error:
+                raise NotPositive("the stiffness has a direction it does not resist") from error
             return
         if self._lu is None:
             self._lu = np.empty(int(self.panel[-1]))
-        blas = _address(cython_lapack, "dpotrf"), *(_address(cython_blas, name) for name in ("dtrsm", "dsyrk", "dgemm"))
+        functions = blas.addresses("dpotrf", "dtrsm", "dsyrk", "dgemm")
         branch, branches = self._retry or (self.branch, self.branches)
         self._retry = None
-        with _undivided():
+        with blas.undivided():
             failed = kernel(self.first, self.reach, self.bound, self.children, self.child, self.panel,
-                            self.start, self.rows, self.values, self._lu, branch, branches[-1], *blas)  # fmt: skip
+                            self.start, self.rows, self.values, self._lu, branch, branches[-1], *functions)  # fmt: skip
         if failed < 0:
             raise MemoryError("no room for a front")
         if failed:
@@ -285,11 +253,11 @@ class Matrix:
     def _substituted(self, x, way):
         x = x.reshape(len(x), 3 * len(self.order))
         if len(x):
-            blas = [_address(cython_blas, name) for name in ("dtrsm", "dgemm", "dtrsv", "dgemv")]
-            with _undivided():
+            functions = blas.addresses("dtrsm", "dgemm", "dtrsv", "dgemv")
+            with blas.undivided():
                 failed = _kernel("substitute")(
                     self.first, self.reach, self.bound, self.panel, self.branch, self.branches, self.compact,
-                    self.widest, self.inside, self._lu, x, len(x), way, *blas)  # fmt: skip
+                    self.widest, self.inside, self._lu, x, len(x), way, *functions)  # fmt: skip
             if failed:
                 raise MemoryError("no room to solve")
         return x

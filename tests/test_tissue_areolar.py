@@ -340,8 +340,12 @@ def test_a_second_projection_in_another_fold_agrees_with_a_search_of_all_the_fac
     test = np.flatnonzero(face >= 0)
     second, weight = np.full(len(X), -1, np.int64), np.zeros(len(X))
     other, fraction = second.copy(), weight.copy()
-    rival(V, F, order, boxes, X, test, face, far, areolar.FAR, second, weight)
-    areolar._rivals(V, F, order, X, test, face, far, other, fraction)
+    fold, amount = second.copy(), weight.copy()
+    kin, portion = second.copy(), weight.copy()
+    rival(V, F, order, boxes, X, test, face, far, areolar.FAR, second, weight, fold, amount)
+    areolar._rivals(V, F, order, X, test, face, far, other, fraction, kin, portion)
+    assert np.array_equal(kin, fold)
+    assert np.array_equal(portion, amount)
     assert (weight > 0).any() and np.array_equal(other, second)
     assert np.array_equal(fraction, weight)
 
@@ -783,3 +787,77 @@ def test_a_farther_projection_in_the_same_plane_only_pulls_when_the_nearer_face_
     np.testing.assert_array_equal(adjacent, 2)
     assert np.all((0 < fraction) & (fraction < 0.5))
     np.testing.assert_allclose(fraction + keep, 1.0)
+
+
+@pytest.mark.parametrize("dense", [False, True])
+def test_one_facing_sheet_casts_the_same_shadow_across_a_crease(monkeypatch, dense):
+    from types import SimpleNamespace
+
+    if dense:
+        monkeypatch.setattr(areolar, "_facing", lambda: None)
+    P = (
+        np.array(
+            [
+                [0, 0, 0],
+                [0, 0, 1],
+                [1, -1, 0],
+                [2, 2, -6],
+                [2, 2, 6],
+                [2, -4, 0],
+                [-4, 2, 0],
+                [2.2, -4, -4],
+                [2.2, 4, -4],
+                [2.2, 0, 4],
+            ]
+        )
+        * GAP
+    )
+    on = SimpleNamespace(
+        body=np.repeat([0, 1, 2], [3, 4, 3]),
+        faces=np.array([[0, 1, 2], [3, 4, 5], [4, 3, 6], [7, 8, 9]]),
+        tied=np.full((10, 1), -1),
+        reach=np.full(10, GAP / 2),
+        all_bare=lambda: None,
+    )
+    layer = areolar.Areolar(on, P, 1, [1, 2], np.arange(len(P)) == 0)
+    between = ((2.2 - 2) ** 2 + 2.2**2 + 2**2) / 2
+    expected = (1 - 4 * (2.2**2 - 2**2) / between) / 2
+    for shift in (-1e-12, 0, 1e-12):
+        P[:3, 0] = [shift, shift, shift + GAP]
+        _, face, force = layer._before(P)
+        assert force.sum() == pytest.approx(areolar.PULL * GAP**2 / 6)
+        assert force[face == 3].sum() / force.sum() == pytest.approx(expected)
+
+    P[2, 1] = -0.7 * GAP
+    along = []
+    for shift in (-1e-12, 1e-12):
+        P[:3, 0] = [shift, shift, shift + GAP]
+        _, face, force = layer._before(P)
+        along.append([force[face != 3].sum(), force[face == 3].sum()])
+    assert np.min(along) > 0
+    np.testing.assert_allclose(*along, rtol=1e-7, atol=0)
+
+
+def test_the_spatial_order_of_faces_handles_tied_centres_and_partial_levels():
+    ordered = areolar.native.compiled("projection", "ordered")
+    rng = np.random.default_rng(311)
+    for count in (*range(45), 127, 128, 129, 1997):
+        centres = rng.integers(-2, 3, size=(count, 3)).astype(float)
+        first, again = np.full(count, -1, np.int64), np.full(count, -1, np.int64)
+        ordered(centres, first)
+        ordered(centres, again)
+        assert np.array_equal(np.sort(first), np.arange(count))
+        assert np.array_equal(first, again)
+
+
+@pytest.mark.parametrize("width", [1, areolar.RING, 100])
+def test_the_nearby_faces_keep_their_order_skip_duplicates_and_pad_with_the_face_itself(width):
+    rng = np.random.default_rng(31)
+    for count in (0, 7, 73):
+        triangles = rng.integers(0, 12, size=(count, 3), dtype=np.int64)
+        found = np.full((count, width), -1, np.int64)
+        areolar.native.compiled("projection", "ring")(triangles, 12, width, found.ravel())
+        for i, face in enumerate(triangles):
+            near = np.flatnonzero(np.isin(triangles, face).any(1))[:width]
+            assert np.array_equal(found[i, : len(near)], near)
+            assert np.all(found[i, len(near) :] == i)

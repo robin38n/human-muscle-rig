@@ -43,23 +43,12 @@ impl Rows {
         Self { values: vec![0.0; begin[first.len()]], first, begin }
     }
 
-    fn row(&self, i: usize) -> &[f64] {
-        &self.values[self.begin[i]..self.begin[i + 1]]
-    }
-
     #[inline(always)]
     fn answered(&mut self, order: &[usize], right: &[f64], wide: usize, out: &mut [f64]) -> bool {
         if !self.factored() {
             return false;
         }
-        let mut x = Vec::with_capacity(right.len());
-        for at in order {
-            x.extend_from_slice(&right[at * wide..][..wide]);
-        }
-        self.solve(&mut x, wide);
-        for (at, x) in order.iter().zip(x.chunks_exact(wide)) {
-            out[at * wide..][..wide].copy_from_slice(x);
-        }
+        answer(order, &self.first, &self.begin, &self.values, right, wide, out);
         true
     }
 
@@ -83,25 +72,137 @@ impl Rows {
         }
         true
     }
+}
 
-    fn solve(&self, x: &mut [f64], wide: usize) {
-        for i in 0..self.first.len() {
-            let (done, rest) = x.split_at_mut(i * wide);
-            let (own, row) = (&mut rest[..wide], self.row(i));
-            for (part, other) in row.iter().zip(done[self.first[i] * wide..].chunks_exact(wide)) {
-                add(own, -part, other);
+fn solve(first: &[usize], begin: &[usize], values: &[f64], x: &mut [f64], wide: usize) {
+    if wide == 1 {
+        for (i, &from) in first.iter().enumerate() {
+            let row = &values[begin[i]..begin[i + 1]];
+            let mut answer = x[i];
+            for (part, other) in row.iter().zip(&x[from..i]) {
+                answer = (-part).mul_add(*other, answer);
             }
-            own.iter_mut().for_each(|own| *own /= row[row.len() - 1]);
+            x[i] = answer / row[row.len() - 1];
         }
-        for i in (0..self.first.len()).rev() {
-            let (done, rest) = x.split_at_mut(i * wide);
-            let (own, row) = (&mut rest[..wide], self.row(i));
-            own.iter_mut().for_each(|own| *own /= row[row.len() - 1]);
-            for (part, other) in row.iter().zip(done[self.first[i] * wide..].chunks_exact_mut(wide)) {
-                add(other, -part, own);
+        for (i, &from) in first.iter().enumerate().rev() {
+            let row = &values[begin[i]..begin[i + 1]];
+            x[i] /= row[row.len() - 1];
+            let answer = x[i];
+            for (part, other) in row.iter().zip(&mut x[from..i]) {
+                *other = (-part).mul_add(answer, *other);
             }
+        }
+        return;
+    }
+    for i in 0..first.len() {
+        let (done, rest) = x.split_at_mut(i * wide);
+        let (own, row) = (&mut rest[..wide], &values[begin[i]..begin[i + 1]]);
+        for (part, other) in row.iter().zip(done[first[i] * wide..].chunks_exact(wide)) {
+            add(own, -part, other);
+        }
+        own.iter_mut().for_each(|own| *own /= row[row.len() - 1]);
+    }
+    for i in (0..first.len()).rev() {
+        let (done, rest) = x.split_at_mut(i * wide);
+        let (own, row) = (&mut rest[..wide], &values[begin[i]..begin[i + 1]]);
+        own.iter_mut().for_each(|own| *own /= row[row.len() - 1]);
+        for (part, other) in row.iter().zip(done[first[i] * wide..].chunks_exact_mut(wide)) {
+            add(other, -part, own);
         }
     }
+}
+
+fn answer(
+    order: &[usize],
+    first: &[usize],
+    begin: &[usize],
+    values: &[f64],
+    right: &[f64],
+    wide: usize,
+    out: &mut [f64],
+) {
+    let mut x = Vec::with_capacity(right.len());
+    for at in order {
+        x.extend_from_slice(&right[at * wide..][..wide]);
+    }
+    solve(first, begin, values, &mut x, wide);
+    for (at, x) in order.iter().zip(x.chunks_exact(wide)) {
+        out[at * wide..][..wide].copy_from_slice(x);
+    }
+}
+
+fn profile(rows: &[usize], columns: &[usize], many: usize) -> (Vec<usize>, Vec<usize>, Vec<usize>) {
+    let mut near = vec![Vec::new(); many];
+    for (row, column) in rows.iter().zip(columns.iter()).filter(|(row, column)| row > column) {
+        near[*row].push(*column);
+        near[*column].push(*row);
+    }
+    near.iter_mut().for_each(|near| {
+        near.sort_unstable();
+        near.dedup();
+    });
+    let order = narrow_order(&near);
+    let mut place = vec![0; many];
+    order.iter().enumerate().for_each(|(i, at)| place[*at] = i);
+    let first: Vec<usize> = (0..many).map(|i| near[order[i]].iter().map(|at| place[*at]).fold(i, usize::min)).collect();
+
+    (order, place, first)
+}
+
+fn fill(held: &mut Rows, place: &[usize], rows: &[usize], columns: &[usize], values: &[f64]) {
+    for ((row, column), value) in
+        rows.iter().zip(columns.iter()).zip(values.iter()).filter(|((row, column), _)| row >= column)
+    {
+        let (i, j) = (place[*row].max(place[*column]), place[*row].min(place[*column]));
+        held.values[held.begin[i] + j - held.first[i]] += value;
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn layout(
+    rows: Given<usize>,
+    columns: Given<usize>,
+    mut order: Filled<usize>,
+    mut place: Filled<usize>,
+    mut first: Filled<usize>,
+) {
+    let (a, b, c) = profile(&rows, &columns, order.len());
+    order.copy_from_slice(&a);
+    place.copy_from_slice(&b);
+    first.copy_from_slice(&c);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn factor(
+    rows: Given<usize>,
+    columns: Given<usize>,
+    values: Given<f64>,
+    place: Given<usize>,
+    first: Given<usize>,
+    mut begin: Filled<usize>,
+    mut packed: Filled<f64>,
+) -> bool {
+    let mut held = Rows::empty(first.to_vec());
+    fill(&mut held, &place, &rows, &columns, &values);
+    if !held.factored() {
+        return false;
+    }
+    begin.copy_from_slice(&held.begin);
+    packed.copy_from_slice(&held.values);
+    true
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn substitute(
+    order: Given<usize>,
+    first: Given<usize>,
+    begin: Given<usize>,
+    packed: Given<f64>,
+    right: Given<f64>,
+    wide: usize,
+    mut out: Filled<f64>,
+) {
+    answer(&order, &first, &begin, &packed, &right, wide, &mut out);
 }
 
 #[unsafe(no_mangle)]
@@ -114,25 +215,10 @@ pub extern "C" fn solved(
     mut out: Filled<f64>,
 ) -> bool {
     let many = right.len() / wide;
-    let entries = || rows.iter().zip(columns.iter()).zip(values.iter()).filter(|((row, column), _)| row >= column);
-    let mut near = vec![Vec::new(); many];
-    for ((row, column), _) in entries().filter(|((row, column), _)| row != column) {
-        near[*row].push(*column);
-        near[*column].push(*row);
-    }
-    near.iter_mut().for_each(|near| {
-        near.sort_unstable();
-        near.dedup();
-    });
-    let order = narrow_order(&near);
-    let mut place = vec![0; many];
-    order.iter().enumerate().for_each(|(i, at)| place[*at] = i);
-    let first: Vec<usize> = (0..many).map(|i| near[order[i]].iter().map(|at| place[*at]).fold(i, usize::min)).collect();
+
+    let (order, place, first) = profile(&rows, &columns, many);
     let mut held = Rows::empty(first);
-    for ((row, column), value) in entries() {
-        let (i, j) = (place[*row].max(place[*column]), place[*row].min(place[*column]));
-        held.values[held.begin[i] + j - held.first[i]] += value;
-    }
+    fill(&mut held, &place, &rows, &columns, &values);
     held.answered(&order, &right, wide, &mut out)
 }
 

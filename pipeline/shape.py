@@ -475,7 +475,7 @@ def _build(log=print):
 def carry_over(structures, log=print):
     spec, source, by_id = bodies.load(), build_of(BODIES[0]), {s.id: s for s in structures}
     skeleton = rig.frame(log, BODIES[0])
-    his, meshes = lattice.load(source), lattice.load_meshes(source)
+    his, meshes = lattice.load(source), lattice.load_meshes(source, before=True)
     maps = bone_maps(
         skeleton,
         lambda ref: rig._points(by_id, [ref], lattice.source_mesh),
@@ -506,7 +506,7 @@ def carry_over(structures, log=print):
                         for key, V, F in parts]  # fmt: skip
         body = _lattice(structures, his, carried, tissue, limb, spec["stature"], log)
         way.result()
-    return body, out
+    return body, out, got
 
 
 def _store_bones(structures, maps, key_of):

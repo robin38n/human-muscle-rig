@@ -85,6 +85,11 @@ def _features():
 
 
 def _options(name):
+    if name == "fronts":
+        from . import blas
+
+        if (held := blas.provider()) and held.wide:
+            return (*COMPILE, "--cfg=wide_blas")
     if name == "elastic" and "-Ctarget-cpu=x86-64-v3" in COMPILE and "avx512f" in _features():
         return (*COMPILE, "-Ctarget-feature=+avx512f")
     return COMPILE

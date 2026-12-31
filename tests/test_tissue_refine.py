@@ -59,6 +59,22 @@ def test_refining_preserves_the_original_spring_area_and_rim():
     assert np.array_equal(cage.around(X, F, 0.01).nodes.shape, (len(X), 4))
 
 
+def test_cutting_a_narrow_triangle_measures_the_new_gap_before_contact():
+    V = np.array([[0, 0, 0], [0.01, 0, 0], [0.005, 0.00015, 0]])
+    X, G, split = refine.cut(V, np.array([[0, 1, 2]]), np.array([0, -1, -1]), 0.006)
+    tissue = equilibrium.thin("s", X, G, 0.001, 1000, tied=np.full((len(X), touch.TIES), -1))
+    s = equilibrium.System([tissue], [], region.MU, region.REACH)
+    stress = equilibrium.CONTACT * s.stress
+    assert len(touch.contacts(s.on, s.rest, stress, False)[0]) == 2
+    refine.release(s, {"s": split}, region.REACH)
+    altitude = 0.005 * V[2, 1] / np.linalg.norm(V[2])
+    np.testing.assert_allclose(s.on.reach, 0.45 * altitude)
+    assert not len(touch.contacts(s.on, s.rest, stress, False)[0])
+    closer = s.rest.copy()
+    closer[2, 1] = altitude / 4
+    assert len(touch.contacts(s.on, closer, stress, False)[0]) == 2
+
+
 def test_a_free_new_point_only_keeps_bone_links_blocked_at_rest():
     V = np.array([[0.0, 0.0, 0.0], [1, 0, 0], [0, 1, 0]])
     V = np.vstack([V, V + [2.0, 0, 0]])
@@ -69,7 +85,7 @@ def test_a_free_new_point_only_keeps_bone_links_blocked_at_rest():
     s = equilibrium.thin("s", X, G, 0.001, 1000, tied=refine.links(tied, split))
     wall = equilibrium.Bone("wall", *box([0.45, -0.05, -0.05], [0.55, 0.05, 0.05], (1, 1, 1)))
     sys = equilibrium.System([s], [wall], region.MU, region.REACH)
-    refine.release(sys, {"s": split})
+    refine.release(sys, {"s": split}, region.REACH)
     assert np.array_equal(sys.on.tied[: len(X)], s.tied)
     assert (sys.on.tied[[0, 3], 0] == 1).all()
     assert np.array_equal(sys.on.tied[6:10, 0], np.where(X[6:, 0] < 2, 1, -1))

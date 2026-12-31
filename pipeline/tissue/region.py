@@ -4,12 +4,10 @@ from functools import cached_property
 from typing import ClassVar
 
 import numpy as np
-from scipy.sparse import coo_matrix
-from scipy.sparse.csgraph import connected_components
-from scipy.spatial import cKDTree
 
-from .. import catalog, meshops, pose, stretch
+from .. import catalog, graph, meshops, pose, stretch
 from ..forms import spec_of
+from ..tree import Tree
 from . import anatomy, areolar, cage, cells, equilibrium, fibres, law, measure, membrane, refine, sheet, touch, wrap
 
 SIDE = 0.008
@@ -331,15 +329,6 @@ def _squeezed(half, box, bones, alike, placed, crowded=()):
     return out > PARTLY * np.maximum(box.filled.sum(1), 1e-300)
 
 
-def _closest(on, V, reach):
-    out = np.full(len(V), reach)
-    for kind, pairs in zip((touch.FACE, touch.EDGE), touch.near(on, V, 2.5 * reach)[:2]):
-        d = touch.distances(kind, V, pairs) * 0.45
-        for k in range(4):
-            np.minimum.at(out, pairs[:, k], d)
-    return out
-
-
 def _relative(placed, own, name):
     ways = (np.linalg.inv(placed[name]) @ placed[own]).reshape(-1, 16)
     return ways[np.unique(np.round(ways, 7), axis=0, return_index=True)[1]].reshape(-1, 4, 4)
@@ -426,7 +415,7 @@ def _cleared(half, V, ends, bones, placed, short=0.0):
     for one, other in itertools.combinations(sorted(whole, key=lambda j: (-len(whole[j]), str(j))), 2):
         if isinstance(one, str) or isinstance(other, str):
             continue
-        far = cKDTree(V[kept[other]]).query(V[kept[one]])[0]
+        far = Tree(V[kept[other]]).query(V[kept[one]])[0]
         clear = far >= CLEAR
         if clear.sum() < stretch.MIN_CONTACTS:
             clear = far >= np.sort(far)[-min(stretch.MIN_CONTACTS, len(far))]
@@ -472,7 +461,7 @@ def _bridged(V, F, ends, step):
             break
         own = min(lacking, key=lambda p: (part == p).sum())
         ours, theirs = np.flatnonzero(part == own), np.flatnonzero(part != own)
-        far, near = cKDTree(V[theirs]).query(V[ours])
+        far, near = Tree(V[theirs]).query(V[ours])
         a, b, gap = V[ours[far.argmin()]], V[theirs[near[far.argmin()]]], float(far.min())
         if gap > BRIDGE:
             raise ValueError(f"a part of it lies {gap * 1e3:.0f} mm from the rest and lacks an end")
@@ -503,7 +492,7 @@ def fixed(half, names, bones, poses=()):
             if partner in half.soft:
                 its = half.soft[partner][0]
                 near = anatomy.away(its, *half.soft[name]) < stretch.CONTACT
-                near &= cKDTree(V[at]).query(its)[0] < CLEAR
+                near &= Tree(V[at]).query(its)[0] < CLEAR
                 for p in np.flatnonzero(near):
                     joined.setdefault((partner, int(p)), set()).add(name)
     return ends, joined
@@ -554,8 +543,7 @@ def _loose(system, names):
     corners = system.cells.corners
     a, b = np.repeat(corners, 8, 1).ravel(), np.tile(corners, (1, 8)).ravel()
     on = (a >= 0) & (b >= 0)
-    graph = coo_matrix((np.ones(on.sum()), (a[on], b[on])), shape=(system.n, system.n))
-    piece = connected_components(graph, directed=False)[1]
+    piece = graph.parts(system.n, a[on], b[on])[1]
     fixed = np.concatenate([np.flatnonzero(~system.free), system.nodes[system.bonds[:, 0]].ravel()])
     free = np.setdiff1d(piece, piece[fixed])
     return [name for name, own in zip(names, system.of_soft) if np.isin(piece[own], free).any()]
@@ -648,7 +636,7 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
     on = surfaces(V, REACH)
     own = [p for p in range(len(V)) if body[p] < len(softs_)]
     log(f"{len(names)} soft bodies, {len(bones)} bones, {len(left)} crossings at rest")
-    reach = _closest(on, V, REACH)
+    reach = refine.closest(on, V, REACH)
     wide = np.percentile(reach[own] * 1e3, [5, 25, 50])
     log(f"contact begins at {wide[0]:.2f}, {wide[1]:.2f} and {wide[2]:.2f} mm (5, 25, 50 % of the points)")
 
@@ -715,7 +703,7 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         anchors = equilibrium.attachments(on, np.concatenate(at_rest))
     system = equilibrium.System(softs, bodies, MU, reach, glue, anchors)
     if divided:
-        refine.release(system, divided)
+        refine.release(system, divided, REACH)
     given = np.concatenate([gives.get(body_.name, np.ones(len(body_.cells.corners))) for body_ in softs])
     system.content = cells.Content.of(system.cells, system.first_cell, given)
     system.yields[: system.soft_points] = given[system.cell[: system.soft_points]] < 1

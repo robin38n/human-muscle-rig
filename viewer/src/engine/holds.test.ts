@@ -494,15 +494,15 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     const bent = { ...straight, ...twins({ forearm: { flexion: 30 } }) };
     const { root, rotations } = second(straight, bent, floor, ["thigh_r", "thigh_l", "upper_arm_r", "upper_arm_l"]);
     const baked: Record<string, Quat> = {
-      thigh_r: [-0.778252, 0.122914, -0.063246, 0.612548],
-      shin_r: [0.010866, 0.003895, -0.001006, 0.999933],
-      foot_r: [-0.240541, -0.08628, -0.089024, 0.962689],
-      upper_arm_r: [-0.602471, -0.258545, -0.319891, 0.683998],
-      forearm_r: [-0.43208, 0.085191, -0.05913, 0.895853],
-      radius_r: [0.089075, 0.948865, -0.197644, 0.229471],
-      hand_r: [0.355558, -0.128736, 0.106322, 0.91962],
+      thigh_r: [-0.774827, 0.124487, -0.066837, 0.616181],
+      shin_r: [0, 0, 0, 1],
+      foot_r: [-0.235207, -0.085362, -0.090012, 0.963996],
+      upper_arm_r: [-0.602783, -0.258364, -0.320133, 0.683678],
+      forearm_r: [-0.431658, 0.085107, -0.059072, 0.896069],
+      radius_r: [0.089075, 0.948864, -0.197643, 0.229477],
+      hand_r: [0.355684, -0.128735, 0.106193, 0.919586],
     };
-    expect(metres(root, [0, 1.363321, 0.115287])).toBeLessThan(METRES);
+    expect(metres(root, [0, 1.36332, 0.115335])).toBeLessThan(METRES);
     for (const [joint, q] of Object.entries(baked)) {
       expect(degrees(rotations![rig.index.get(joint)!], quats([q])[0]), joint).toBeLessThan(DEGREES);
     }

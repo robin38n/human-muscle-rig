@@ -3,11 +3,8 @@ import itertools
 from dataclasses import dataclass
 
 import numpy as np
-from scipy import sparse
-from scipy.sparse.csgraph import connected_components
-from scipy.sparse.linalg import splu
 
-from .. import meshops
+from .. import graph, meshops, solvers
 from . import cells
 
 SIDES = np.array([[1, 2, 3], [0, 3, 2], [0, 1, 3], [0, 2, 1]])
@@ -42,8 +39,8 @@ def _laplace(cage, volume=None):
     nodes = cage.corners[cube[:, None], cells.KUHN[tet]]
     part = np.einsum("t,tai,tbi->tab", volume[cube, tet], N[cube, tet], N[cube, tet])
     rows, columns = np.repeat(nodes, 4, 1).ravel(), np.tile(nodes, (1, 4)).ravel()
-    K = sparse.csr_matrix((part.ravel(), (rows, columns)), shape=(n, n))
-    return K, connected_components(K, directed=False)[1]
+    K = graph.Rows.summed(rows, columns, part.ravel(), n)
+    return K, graph.parts(n, rows, columns)[1]
 
 
 def _between(K, held, within, flows=0.0):
@@ -52,7 +49,13 @@ def _between(K, held, within, flows=0.0):
     out[known] = held[known]
     if len(free):
         flows = np.broadcast_to(flows, held.shape)[free]
-        out[free] = splu(K[free][:, free].tocsc()).solve(flows - K[free][:, known] @ out[known])
+        block = K[free]
+        order = np.full(K.shape[1], -1, np.int64)
+        order[free] = np.arange(len(free))
+        to = order[block.to]
+        inside = to >= 0
+        right = flows - block @ np.nan_to_num(out)
+        out[free] = solvers.sparse_solved(block.row()[inside], to[inside], block.value[inside], right)
     return out
 
 
@@ -184,7 +187,7 @@ class Even:
         part += (ALONG**2 - ACROSS**2) * np.einsum("t,ta,tb->tab", v, slope, slope)
         part += (self.weight / 16)[:, None, None]
         rows, columns = np.repeat(self.nodes, 4, 1).ravel(), np.tile(self.nodes, (1, 4)).ravel()
-        self.matrix = sparse.csc_matrix((part.ravel(), (rows, columns)), shape=(len(used), len(used)))
+        self.matrix = graph.Rows.summed(rows, columns, part.ravel(), len(used))
         self.shape = cage.kept.shape
 
     def __getstate__(self):
@@ -192,7 +195,7 @@ class Even:
 
     @functools.cached_property
     def factor(self):
-        return splu(self.matrix)
+        return solvers.Factored(self.matrix)
 
     def __call__(self, value):
         own = np.where(self.flesh > 0, value[self.cube, self.tet], 1.0) * self.weight / 4

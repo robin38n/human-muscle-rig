@@ -357,3 +357,27 @@ def test_retry_starts_with_the_branch_that_failed_and_keeps_the_same_solution():
     matrix.values[slot] = old
     matrix.factorize()
     assert np.array_equal(expected, matrix.solve(b))
+
+
+def test_a_solver_without_a_native_blas_still_solves_the_same_block_system(monkeypatch):
+    body, free, matrix, whole = _system((3, 2, 1))
+    monkeypatch.setattr(fronts.blas, "provider", lambda: None)
+    matrix.factorize()
+    right = np.random.default_rng(0).normal(size=(2, *body.X.shape))
+    found = matrix.solve_all(right)
+    held = np.repeat(free, 3)
+    assert np.array_equal(found[:, ~free], np.zeros_like(found[:, ~free]))
+    for load, x in zip(right, found):
+        np.testing.assert_allclose((whole @ x.ravel())[held], load.ravel()[held], rtol=2e-9, atol=2e-9)
+
+
+def test_a_blas_caller_puts_the_thread_count_back_after_failure(monkeypatch):
+    from types import SimpleNamespace
+
+    threads = [3]
+    fake = SimpleNamespace(get=lambda: threads[-1], put=threads.append)
+    monkeypatch.setattr(fronts.blas, "provider", lambda: fake)
+    with pytest.raises(ArithmeticError), fronts.blas.undivided():
+        assert threads[-1] == 1
+        raise ArithmeticError
+    assert threads == [3, 1, 3]

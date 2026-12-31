@@ -758,6 +758,7 @@ structures:
       - {element: FJ1512, name: short head of right biceps brachii}
   - id: coracobrachialis
     continuous: true
+    unfold: {hold: [scapula, humerus], reach_mm: 22, fair: 8}
     cell: 198
     layer: muscles
     side: paired

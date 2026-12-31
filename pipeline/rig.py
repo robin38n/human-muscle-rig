@@ -4,8 +4,6 @@ from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
 import numpy as np
-from scipy.optimize import least_squares
-from scipy.spatial import cKDTree
 
 from . import bodies, catalog, kept, lattice, meshops, solvers, tables
 from .paths import BODIES, BODY, BUILD, RIG, build_of
@@ -153,9 +151,9 @@ def _ball(A, B):
 def _roll(A, faces, B, reach=0.008, step=0.004):
     start = _ball(A, B)
     end = A[np.linalg.norm(A - start, axis=1) < 0.045]
-    along = np.linalg.svd(end - end.mean(0), full_matrices=False)[2][0]
-    across = np.linalg.svd(along[None])[2][1:]
-    gap, which = cKDTree(B).query(A)
+    axes = solvers.principal_ways(end)
+    along, across = axes[0], axes[1:]
+    gap, which = Tree(B).query(A)
     normals = meshops.vertex_normals(A, faces)
     faced = np.einsum("ij,ij->i", (B[which] - A) / np.maximum(gap, 1e-9)[:, None], normals) > 0.7
     on = A[(gap < reach) & faced & (np.abs(normals @ along) < 0.7)] - start
@@ -166,14 +164,7 @@ def _roll(A, faces, B, reach=0.008, step=0.004):
     on = on[keep] @ across.T
     slices, own = np.unique(own[keep], return_inverse=True)
 
-    def off(c):
-        return np.hypot(*(on - c[:2]).T) - c[2:][own]
-
-    first = np.concatenate([[0.0, 0.0], np.full(len(slices), 0.012)])
-    fit = least_squares(off, first, loss="soft_l1", f_scale=0.0005)
-    if not fit.success:
-        raise ValueError(f"could not fit the joint axis: {fit.message}")
-    return start + fit.x[:2] @ across
+    return start + solvers.circle_axis(on, own, len(slices), 0.012, 0.0005) @ across
 
 
 def _flat(A):

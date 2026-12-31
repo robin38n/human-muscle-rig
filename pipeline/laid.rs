@@ -26,30 +26,35 @@ const SOFT: Stiff = [[0.0; POSES]; 6];
 
 #[repr(C)]
 pub struct Sheet<'a> {
-    points: usize,
-    joints: usize,
-    poses: usize,
-    blocks: usize,
-    stays: bool,
-    moves: Given<'a, usize>,
-    places: Given<'a, Posed>,
-    springs: Given<'a, Spring>,
-    cross: Given<'a, [usize; 3]>,
-    walls: Given<'a, Wall>,
-    fan: Given<'a, Part>,
-    presses: Given<'a, Press<'a>>,
-    ties: Given<'a, Tie>,
-    theirs: Given<'a, Way>,
-    beside_first: Given<'a, usize>,
-    beside: Given<'a, Part>,
-    back_first: Given<'a, usize>,
-    back: Given<'a, Part>,
-    alike: Given<'a, f64>,
-    given: Given<'a, f64>,
-    fair: Given<'a, f64>,
-    stay: Given<'a, f64>,
-    rest: f64,
-    bulk: f64,
+    pub poses: usize,
+    pub joints: usize,
+    pub ends: Given<'a, [usize; 2]>,
+    pub enclosed: Given<'a, [f64; 2]>,
+    pub moves: Given<'a, bool>,
+    pub places: Given<'a, [f64; 3]>,
+    pub pairs: Given<'a, [usize; 2]>,
+    pub length: Given<'a, f64>,
+    pub longer: Given<'a, f64>,
+    pub shorter: Given<'a, f64>,
+    pub faces: Given<'a, [usize; 3]>,
+    pub through: Given<'a, [usize; 2]>,
+    pub thick: Given<'a, f64>,
+    pub thinner: Given<'a, f64>,
+    pub thicker: Given<'a, f64>,
+    pub fan_first: Given<'a, usize>,
+    pub fan: Given<'a, usize>,
+    pub fan_share: Given<'a, f64>,
+    pub like_first: Given<'a, usize>,
+    pub like: Given<'a, usize>,
+    pub like_share: Given<'a, f64>,
+    pub fair: Given<'a, f64>,
+    pub flat: Given<'a, f64>,
+    pub bent: Given<'a, f64>,
+    pub flat_first: Given<'a, usize>,
+    pub flat_to: Given<'a, usize>,
+    pub flat_share: Given<'a, f64>,
+    pub stay: Given<'a, f64>,
+    pub given: Given<'a, f64>,
 }
 
 #[repr(C)]
@@ -131,120 +136,9 @@ fn stiffen_along(to: &mut Stiff, way: &Way, much: &Row) {
     }
 }
 
-fn gather(moves: &[usize], sum: &[Way], slope: &mut [Way]) {
-    for i in moves {
-        add(&mut slope[*i], &sum[*i]);
-    }
-}
-
-fn carried(
-    s: &Sheet,
-    press: &Press,
-    block: usize,
-    (cells, until): (&mut [Cell], &mut [f64]),
-    (x, gone): (&[Way], &[f64]),
-    slope: &mut [Way],
-    (sum, settled): (&mut [Way], &mut [Way]),
-) {
-    let poses = (block * POSES, (s.poses - 1 - block * POSES).min(POSES - 1));
-    sum.fill(STILL);
-    if press.settled > 0.0 {
-        settled.fill(STILL);
-    }
-    let (of_points, of_faces) = cells.split_at_mut(press.point.len());
-    let (until_points, until_faces) = until.split_at_mut(press.point.len());
-    let (spot_points, spot_faces) = press.spots.split_at(press.point.len());
-    for (((i, spot), cell), until) in press.point.iter().zip(spot_points).zip(of_points).zip(until_points) {
-        if gone[*i] > *until {
-            *until = gone[*i] + pressed(press, spot, cell, poses, &x[*i], &mut sum[*i], &mut settled[*i]);
-        }
-    }
-    let faces = press.face.iter().zip(press.share.iter());
-    for ((((face, much), spot), cell), until) in faces.zip(spot_faces).zip(of_faces).zip(until_faces) {
-        let went = much[0] * gone[face[0]] + much[1] * gone[face[1]] + much[2] * gone[face[2]];
-        if went <= *until {
-            continue;
-        }
-        let [a, b, c] = face.map(|i| &x[i]);
-        let (mut at, mut way, mut more) = (STILL, STILL, STILL);
-        for k in 0..3 {
-            for p in 0..POSES {
-                let two = added_as_scipy_rounds(much[0] * a[k][p], b[k][p], much[1]);
-                at[k][p] = added_as_scipy_rounds(two, c[k][p], much[2]);
-            }
-        }
-        *until = went + pressed(press, spot, cell, poses, &at, &mut way, &mut more);
-        if *until > f64::NEG_INFINITY {
-            continue;
-        }
-        spread(*face, much, &way, sum);
-        if press.settled > 0.0 {
-            spread(*face, much, &more, settled);
-        }
-    }
-    gather(&s.moves, sum, slope);
-    if press.settled > 0.0 {
-        gather(&s.moves, settled, slope);
-    }
-}
-
-fn enclosed(s: &Sheet, x: &[Way], crossing: &[Way], sum: &mut [Way], slope: &mut [Way]) {
-    sum.fill(STILL);
-    for (corners, normal) in s.cross.iter().zip(crossing) {
-        for &v in corners {
-            add(&mut sum[v], normal);
-        }
-    }
-    let mut size = [0.0; POSES];
-    for (point, gradient) in x.iter().zip(sum.iter_mut()) {
-        for axis in gradient.iter_mut() {
-            for value in axis {
-                *value /= 6.0;
-            }
-        }
-        let [a, b, c] = apart(point, &x[0]);
-        for p in 0..POSES {
-            size[p] += (a[p] * gradient[0][p] + c[p] * gradient[2][p]) + b[p] * gradient[1][p];
-        }
-    }
-    let pressure = size.map(|v| s.bulk * (v / 3.0 / s.rest - 1.0));
-    for (out, gradient) in slope.iter_mut().zip(sum) {
-        for k in 0..3 {
-            for p in 0..POSES {
-                out[k][p] += pressure[p] * gradient[k][p];
-            }
-        }
-    }
-}
-
-fn thickened(s: &Sheet, x: &[Way], crossing: &mut [Way], sum: &mut [Way]) {
-    for (corners, out) in s.cross.iter().zip(crossing.iter_mut()) {
-        let [a, b, c] = corners.map(|i| &x[i]);
-        let (u, v) = (apart(b, a), apart(c, a));
-        *out = [(1, 2), (2, 0), (0, 1)].map(|(i, j)| from_fn(|p| u[i][p] * v[j][p] - u[j][p] * v[i][p]));
-    }
-    sum.fill(STILL);
-    for wall in s.walls.iter() {
-        let (a, b, Wall { thick, thinner, thicker, .. }) = (&x[wall.a], &x[wall.b], *wall);
-        let mut out = STILL;
-        for part in &s.fan[wall.first..wall.last] {
-            let way = &crossing[part.of];
-            out = from_fn(|c| from_fn(|p| added_as_scipy_rounds(out[c][p], way[c][p], part.much)));
-        }
-        let [u, v, w] = apart(a, b);
-        let much: Beam = from_fn(|p| {
-            let change = added_as_scipy_rounds(u[p] * out[0][p], w[p], out[2][p]) + v[p] * out[1][p] - thick;
-            (if change < 0.0 { thinner } else { thicker }) * change
-        });
-        out = out.map(|out| from_fn(|p| out[p] * much[p]));
-        add(&mut sum[wall.a], &out);
-        take(&mut sum[wall.b], &out);
-    }
-}
-
-fn tied(ties: &[Tie], theirs: &[Way], x: &[Way], slope: &mut [Way]) {
-    for (tie, to) in ties.iter().zip(theirs) {
-        let (a, out) = (&x[tie.own], &mut slope[tie.own]);
+#[inline(always)]
+fn stiffen(to: &mut Stiff, much: &Row) {
+    for k in EVERY_WAY {
         for p in 0..POSES {
             to[k][p] += much[p];
         }
@@ -416,15 +310,6 @@ impl<'a> Search<'a> {
         (0..search.uneven.len()).for_each(|k| search.likened(search.uneven[k]));
         search
     }
-    if !s.ties.is_empty() {
-        tied(&s.ties, &s.theirs[b * s.ties.len()..], x, slope);
-    }
-    thickened(s, x, &mut room.crossing, &mut room.sum);
-    if s.bulk != 0.0 {
-        enclosed(s, x, &room.crossing, &mut room.settled, slope);
-    }
-    gather(&s.moves, &room.sum, slope);
-}
 
     fn likened(&mut self, i: usize) {
         let (joints, blocks, poses) = (self.s.joints, self.blocks, self.s.poses);
@@ -487,6 +372,39 @@ impl<'a> Search<'a> {
                     stiffen(&mut stiff[end], &aside);
                 }
             }
+        }
+    }
+
+    fn enclosed(&mut self, b: usize, stiffly: bool) {
+        let (s, n) = (self.s, self.s.moves.len());
+        if s.enclosed.is_empty() {
+            return;
+        }
+        let (x, slope, stiff) = (&self.x[b * n..][..n], &mut self.slope[b * n..][..n], &mut self.stiff[b * n..][..n]);
+        let mut normal = vec![STILL; n];
+        let (mut first, mut face) = (0, 0);
+        for (&[end, stop], &[target, rate]) in s.ends.iter().zip(s.enclosed.iter()) {
+            let mut volume = [0.0; POSES];
+            for &[i, j, k] in &s.faces[face..stop] {
+                let area = cross(&apart(&x[j], &x[i]), &apart(&x[k], &x[i]));
+                let size = dot(&area, &apart(&x[i], &x[first]));
+                for (v, a) in volume.iter_mut().zip(size) {
+                    *v += a;
+                }
+                for at in [i, j, k] {
+                    add(&mut normal[at], &area, 1.0);
+                }
+            }
+            let offset = volume.map(|v| rate * (v - target));
+            for i in first..end {
+                if s.moves[i] {
+                    add_each(&mut slope[i], &normal[i], &offset);
+                    if stiffly {
+                        stiffen_along(&mut stiff[i], &normal[i], &[rate; POSES]);
+                    }
+                }
+            }
+            (first, face) = (end, stop);
         }
     }
 
@@ -706,6 +624,7 @@ impl<'a> Search<'a> {
         for b in 0..self.blocks {
             self.sprung(b, stiffly);
             self.thickened(b, stiffly);
+            self.enclosed(b, stiffly);
             self.held(b, stiffly);
             self.flattened(b, stiffly);
         }

@@ -1,9 +1,8 @@
 import functools
 
 import numpy as np
-from scipy import sparse
 
-from .. import meshops, native, parallel
+from .. import graph, meshops, native, parallel
 from . import cells, touch
 
 PLANE = 1e-9
@@ -28,10 +27,14 @@ def edge_midpoints(own):
         weights.append(share[use])
     edge = np.concatenate(edges)
     rows = np.repeat(np.arange(len(edge)), 4)
-    material = sparse.csr_matrix(
-        (np.concatenate(weights).ravel(), (rows, np.concatenate(nodes).ravel())), shape=(len(edge), len(s.X))
+    left, right = (s.carry[side] for side in edge.T)
+    difference = graph.Rows.summed(
+        np.concatenate([rows, left.row(), right.row()]),
+        np.concatenate([np.concatenate(nodes).ravel(), left.to, right.to]),
+        np.concatenate([np.concatenate(weights).ravel(), -0.5 * left.value, -0.5 * right.value]),
+        len(edge),
+        len(s.X),
     )
-    difference = material - 0.5 * (s.carry[edge[:, 0]] + s.carry[edge[:, 1]])
 
     def measure(x):
         result = {"total": int(bounds[-1]), "mapped": len(edge), "maximum": None}

@@ -18,9 +18,10 @@ from . import (
     parallel,
     shaping,
     sheets,
+    tree,
     voxel,
 )
-from .lattice import SKIN, SURFACE_OFFSET, Body, H, bounds, grow_inward, part_mesh, savez
+from .lattice import SKIN, SURFACE_OFFSET, Body, H, bounds, grow_inward, part_mesh, savez, source_mesh
 from .paths import BODIES, BODY, BUILD, build_of
 
 SMOOTH = 0.8
@@ -118,14 +119,16 @@ def build_body(structures, log=print):
         sl = g.slices_in(grid)
         cover[number] = s.cover_mm / 1000
         if s.continuous:
-            continuous.append((number, sl, at, d))
+            continuous.append((s.id, number, g, sl, at, d))
         if raw is not None:
             body.raw[s.id] = np.zeros(grid.shape, bool)
             body.raw[s.id][sl] = raw
         body.compete(number, sl, np.unravel_index(at, g.shape), d)
-    for number, sl, at, d in continuous:
-        kept = _restore(body.label[sl], body.dist[sl], cover, number, at, d)
-        log(f"{body.ids[number]}: {kept} cells kept on its course")
+    for name, number, g, sl, at, d in continuous:
+        solid, kept = _restore(body.label[sl], body.dist[sl], cover, number, at, d)
+        if kept:
+            body.solid[name] = g, solid
+        log(f"{name}: {kept} cells kept on its course")
     for s in soft:
         if s.grow_mm:
             _spread(body, s)
@@ -249,11 +252,9 @@ def _restore(label, dist, cover, number, at, d):
     available = np.zeros(label.shape, bool)
     rim = np.maximum(source[lost], -H)
     available[where] = rim - cover[label[where]] <= dist[where]
-    strand = _strand(label == number, available)
-    label[strand] = number
-    take = strand[where]
-    dist.flat[at[lost][take]] = d[lost][take]
-    return np.count_nonzero(take)
+    owned = label == number
+    strand = _strand(owned, available)
+    return owned | strand, np.count_nonzero(strand)
 
 
 def _strand(owned, source):
@@ -464,11 +465,31 @@ def _build(log=print):
     save(body, parted.moved(out, log))
 
 
-def save(body, meshes):
-    BUILD.mkdir(exist_ok=True)
+def _unfold(s, V, F, meshes, ratio):
+    from .stretch import CONTACT
+
+    bones = [part[1:] for bone in s.unfold["hold"] for part in meshes[bone]]
+    support = tree.Surface(*meshops.merge(bones))
+    fixed = support.nearest(V)[2] < CONTACT
+    (part,) = s.parts
+    volume = ratio * meshops.volume(*source_mesh(part))
+    while True:
+        W = shaping.unfolded(V, F, fixed, volume, s.unfold["reach_mm"] / 1000, s.unfold["fair"])
+        gained = (support.nearest(W)[2] < CONTACT) & ~fixed
+        if not gained.any():
+            return W
+        fixed |= gained
+
+
+def save(body, meshes, ratios=None):
+    BUILD.mkdir(exist_ok=True, parents=True)
+    by_id = {s.id: s for s in catalog.load()}
     arrays = {}
     for sid, parts in meshes.items():
         for key, V, F in parts:
+            if by_id[sid].unfold:
+                arrays[f"{sid}|{key}|before"] = V
+                V = _unfold(by_id[sid], V, F, meshes, 1.0 if ratios is None else ratios[sid])
             arrays[f"{sid}|{key}|V"] = V
             arrays[f"{sid}|{key}|F"] = F
     savez(BUILD / "meshes.npz", arrays)

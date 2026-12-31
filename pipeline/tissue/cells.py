@@ -3,9 +3,8 @@ import itertools
 from dataclasses import dataclass
 
 import numpy as np
-from scipy import sparse
 
-from .. import native, parallel
+from .. import graph, native, parallel
 from . import law
 
 CORNERS = np.array(list(itertools.product((0, 1), repeat=3)))
@@ -286,7 +285,7 @@ def evaluate(cells, x, stiffness=True, *, need_exact=True, pressure=None, defer=
     if "_gather" not in own:
         on = cells.held
         at = cells.corners[on], np.flatnonzero(on)
-        own["_gather"] = sparse.csr_matrix((np.ones(len(at[0])), at), shape=(len(x), 8 * c))
+        own["_gather"] = graph.Rows.listed(*at, 1.0, len(x), 8 * c)
     energy, force = np.empty(c), np.empty((c, 24))
     mode = (3 if need_exact else 1) if stiffness else 0
     if mode == 3 and defer:

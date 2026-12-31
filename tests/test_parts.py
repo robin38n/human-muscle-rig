@@ -82,11 +82,25 @@ def test_only_a_tie_or_a_neighbours_extra_cover_can_yield_to_an_interrupted_tend
     d[3, 1] = -3 * H
     d[4, 1] = H
     at = np.arange(label.size)[::-1]
-    before = dist.copy()
-    assert geometry._restore(label, dist, cover, 1, at, d.flat[at]) == 5
-    assert (label[:, 0] == 1).all()
-    assert (label[2:5, 1] == 2).all() and label[5, 1, 0] == 1
-    assert np.array_equal(dist, np.where(label == 1, d, before))
+    before, owner = dist.copy(), label.copy()
+    solid, kept = geometry._restore(label, dist, cover, 1, at, d.flat[at])
+    assert kept == 5
+    assert solid[:, 0].all()
+    assert not solid[2:5, 1].any() and solid[5, 1, 0]
+    assert np.array_equal(dist, before)
+    assert np.array_equal(label, owner)
+
+
+def test_restoring_a_tendon_leaves_the_crossing_sheet_in_one_piece():
+    label = np.zeros((9, 9, 1), np.uint16)
+    label[:, 4] = 1
+    label[4, :] = 2
+    weights = np.full(label.shape, -H)
+    at = np.flatnonzero(np.indices(label.shape)[1] == 4)
+    solid, kept = geometry._restore(label, weights, np.zeros(3), 1, at, weights.flat[at])
+    assert kept == 1 and solid[:, 4].all()
+    assert (label[4, :] == 2).all()
+    assert solid.sum() == np.count_nonzero(label == 2) == 9
 
 
 def test_a_strand_can_follow_a_bend_but_cannot_cut_across_a_bone():
