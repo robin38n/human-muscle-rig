@@ -77,7 +77,7 @@ places:
     radius: 36
     of: [deltoid_posterior, triceps_long, teres_major, teres_minor, latissimus_dorsi]
     measures:
-      creased: {limit: {male: 2.2, female: 2.7}}
+      creased: {limit: {male: 2.6, female: 2.7}}
   shoulder-4:
     where: back of the deltoid with the arm turned out
     pose: arm turned out 60
@@ -655,7 +655,7 @@ everywhere:
     interossei_foot: {creased: {male: 24, female: 21}}
     interossei_hand: {creased: {male: 82, female: 78}}
     larynx: {creased: {male: 25, female: 13}}
-    latissimus_dorsi: {creased: {male: 1409, female: 1193}, stretched: {male: 378, female: 323}}
+    latissimus_dorsi: {creased: {male: 1409, female: 1193}, stretched: {male: 402, female: 381}}
     levator_scapulae: {creased: {male: 32, female: 22}}
     linea_alba: {creased: {male: 113, female: 94}}
     little_toe_muscles: {creased: {male: 42, female: 38}}

@@ -18,6 +18,7 @@ from . import (
     pose,
     rig,
     shade,
+    shaping,
     skin,
     strapped,
     strung,
@@ -147,6 +148,13 @@ def _pieces(structures, meshes):
     return instances, sorted(out, key=lambda p: (LAYER_ORDER.index(p.structure.layer), p.structure.id in face))
 
 
+def _meshes():
+    meshes = lattice.load_meshes()
+    for s in (s for s in catalog.load() if s.stands_out):
+        meshes = shaping.standing_out(meshes, s)
+    return meshes
+
+
 def _shaded(log):
     stored = BUILD / "shade.npz"
     kept.apart("shade", "model._store_shade", [stored], log, tight=True)
@@ -155,7 +163,7 @@ def _shaded(log):
 
 
 def _store_shade():
-    ao, line = _shade(_pieces(catalog.load(), lattice.load_meshes())[1], print)
+    ao, line = _shade(_pieces(catalog.load(), _meshes())[1], print)
     lattice.savez(BUILD / "shade.npz", {"ao": ao, "line": line})
 
 
@@ -309,7 +317,7 @@ def _weights(structures, meshes, skeleton, log):
 
 
 def _assemble(log):
-    structures, meshes, skeleton = catalog.load(), lattice.load_meshes(), rig.build()
+    structures, meshes, skeleton = catalog.load(), _meshes(), rig.build()
     with parallel.threads(1) as pool:
         shaded = pool.submit(_shaded, log)
         weights, lighter = _weights(structures, meshes, skeleton, log)

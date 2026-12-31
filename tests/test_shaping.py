@@ -4,6 +4,7 @@ import pytest
 from pipeline import catalog, shaping, voxel
 from pipeline.lattice import Body, H, bounds
 from tests import shapes
+from tests.test_laid import plate
 
 MUSCLE = dict(id="m", cell=128, layer="muscles", side="paired", group="g", names={})
 SHAPE = (40, 60, 40)
@@ -106,3 +107,14 @@ def test_a_notch_in_the_middle_is_bridged_and_the_rest_stays():
     whole = shaping.bridged(occ)
     assert whole[28:32, 12:16, 9:14].all()
     assert np.array_equal(whole[:26], occ[:26]) and np.array_equal(whole[34:], occ[34:])
+
+
+def test_a_muscle_stands_out_but_for_its_rim_and_the_middle_and_takes_along_what_lies_close_to_it():
+    s = catalog.Structure(**MUSCLE, stands_out={"mm": 3, "fades": 25, "with": ["cover"]})
+    (V, F), (C, G) = plate((-0.1, -0.05, 0.3), (0.1, 0.05, 0.306)), plate((0.045, -0.02, 0.308), (0.07, 0.02, 0.35))
+    out = shaping.standing_out({"m": [("m", V, F)], "cover": [("cover", C, G)], "other": [("other", C, G)]}, s)
+    went, along = (np.linalg.norm(out[sid][0][1] - was, axis=1) for sid, was in (("m", V), ("cover", C)))
+    (x, y), full = np.abs(V[:, :2]).T, lambda way: np.allclose(way, 0.003, atol=1e-4)
+    assert full(went[(x > 0.041) & (x < 0.07) & (y < 0.022)]) and full(along[C[:, 2] < 0.31])
+    assert went[(x > 0.099) | (y > 0.049) | (x < 0.004)].max() < 3e-4 and along[C[:, 2] > 0.34].max() == 0
+    assert out["other"][0][1] is C

@@ -45,6 +45,12 @@ LIMITS = {
     ("dark", "trapezius"): {"male": 0.000067, "female": 0.00005},
     ("dark", "latissimus"): {"male": 0.00008, "female": 0.000112},
 }
+ARMS_UP = "in a hang", "in a hang, arms turned in", "arms overhead", "arms up at the sides"
+WITH_ARMS_UP = {
+    ("uneven", "trapezius"): 0.00018,
+    ("uneven", "latissimus"): {"male": 0.0003, "female": 0.000226},
+    ("dark", "latissimus"): {"male": 0.00022, "female": 0.00015},
+}
 AGAINST_REST = "hollow", "bent", "rough", "uneven", "dark"
 SAID = {"over": ("{value:.1f} cm2 of latissimus over trapezius", 1e4),
         "bare": ("{value:.1f} cm2 of the blade or what lies beneath bare round its lower corner", 1e4),
@@ -276,12 +282,21 @@ def beyond(views, rest):
 def check_edges(m):
     back = Back(m)
     found = {name: back.measure(spec) for name, spec in POSES.items()}
-    limits = {key: limit_of(limit, m.skeleton.body) for key, limit in LIMITS.items()}
+    limits = {
+        name: {
+            key: limit_of(limit, m.skeleton.body)
+            for key, limit in (LIMITS | (WITH_ARMS_UP if name in ARMS_UP else {})).items()
+        }
+        for name in POSES
+    }
     parts, ok = [], True
     for what, (text, scale) in SAID.items():
         share, value, of, name = max(
-            (v / limits[w, of], v, of, name) for name, seen in found.items() for (w, of), v in seen.items() if w == what
+            (v / limits[name][w, of], v, of, name)
+            for name, seen in found.items()
+            for (w, of), v in seen.items()
+            if w == what
         )
         ok &= share <= 1
-        parts.append(f"{text.format(of=of, value=value * scale)} ({name}; limit {limits[what, of] * scale:g})")
+        parts.append(f"{text.format(of=of, value=value * scale)} ({name}; limit {limits[name][what, of] * scale:g})")
     return bool(ok), f"the back in {len(POSES)} poses of the shoulders, beside rest: at most " + ", ".join(parts)

@@ -10,6 +10,7 @@ CLOSE = 0.0002
 BRIDGE, ARCH = 4, 8
 HIDDEN = 2
 ROOM, REST = 0.03, 0.018
+BROAD, ALONG, ASIDE = 0.02, 0.032, 0.04
 
 
 def extent(body, *ids):
@@ -69,6 +70,34 @@ def tucked(V, over, by):
     if not hidden.any() or hidden.all():
         raise ValueError("a part tucks its edge under one that covers none of it in the middle")
     return np.where(np.outer(hidden, [True, False, False]), -by, V)
+
+
+def standing_out(meshes, s):
+    ((_, V, F),) = meshes[s.id]
+    N, area = meshops.vertex_normals(V, F), np.bincount(F.ravel(), np.repeat(meshops.face_areas(V, F), 3), len(V))
+    outer = np.einsum("ij,ij->i", N, V * [1, 0, 1]) > 0
+    rim = tree.Tree(V[F[outer[F].any(axis=1) & ~outer[F].all(axis=1)]].mean(axis=1))
+    front, N, area = V[outer], N[outer], area[outer]
+    around = tree.Tree(front)
+
+    def moved(points, reach):
+        away, near = around.query(points, k=64)
+        way = np.einsum("nk,nkj->nj", np.exp(-((away / BROAD) ** 2) / 2) * area[near], N[near])
+        inwards = rim.query(front[near[:, 0]])[0] / s.stands_out["fades"]
+        beside = np.abs(front[near[:, 0], 0]) / ASIDE
+        much = _eased(1000 * inwards) * _eased(beside) * _eased((reach - away[:, 0]) / BROAD)
+        return points + (s.stands_out["mm"] / 1000 * much / np.linalg.norm(way, axis=1))[:, None] * way
+
+    goes = {s.id: np.inf} | dict.fromkeys(s.stands_out["with"], ALONG)
+    return {
+        sid: [(key, moved(V, goes[sid]) if sid in goes else V, F) for key, V, F in parts]
+        for sid, parts in meshes.items()
+    }
+
+
+def _eased(share):
+    share = np.clip(share, 0, 1)
+    return share * share * (3 - 2 * share)
 
 
 def _level(heights, known, sigma):
