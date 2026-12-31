@@ -64,8 +64,8 @@ def _runs(V, F, grid):
     asked = np.flatnonzero(near)
     turns = np.empty((len(asked), 3, 3))
     for k, (i, j) in enumerate(((0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2))):
-        share.ravel()[given] = shares[some, k]
-        turns[:, i, j] = turns[:, j, i] = voxel.smoothed_near(share, LOOK / h, near, "nearest", 3).ravel()[asked]
+        share.put(given, shares[some, k])
+        turns[:, i, j] = turns[:, j, i] = voxel.smoothed_near(share, LOOK / h, near, "nearest", 3).take(asked)
     values, ways = solvers.symmetric_ways(turns)
     values = np.maximum(values, 0) / np.maximum(values.sum(axis=1, keepdims=True), 1e-30)
     rim = _ramp(values[:, 1], RIM) * (1 - _ramp(values[:, 0] / np.maximum(values[:, 1], 1e-9), END))
@@ -95,14 +95,14 @@ def along_rims(field, grid, level, V, F, along=ALONG):
     field = np.ascontiguousarray(field, np.float32)
     index, ways, rim = _runs(V, F, grid)
     at = _beside_rims(field, level, BAND * grid.h, index, rim, 0.02)
-    cell = index.ravel()[_flat(at // CELL, index.shape)]
+    cell = index.take(_flat(at // CELL, index.shape))
     place = _flat(at, field.shape)
-    own = field.ravel()[place]
+    own = field.take(place)
     steps = np.arange(int(np.ceil(2.2 * along / grid.h)) + 1)
     weight = np.exp(-0.5 * (steps * grid.h / along) ** 2)
     total = _total(field, index, np.ascontiguousarray(ways), at, weight)
     out = field.copy()
-    out.ravel()[place] = own + rim[cell] * (total / (2 * weight.sum() - weight[0]) - own)
+    out.put(place, own + rim[cell] * (total / (2 * weight.sum() - weight[0]) - own))
     return holes.kept(field, _without_crumbs(field, out, level), level, grid.h)
 
 
@@ -111,12 +111,12 @@ def _without_crumbs(field, out, level):
     if parts < 2:
         return out
     whole, many = voxel.labelled(voxel.below(field, level))
-    size = np.bincount(whole.ravel()[np.flatnonzero(whole)], minlength=many + 1)
+    size = np.bincount(whole.take(np.flatnonzero(whole)), minlength=many + 1)
     some = np.flatnonzero(left)
-    own, broken_from = left.ravel()[some], np.zeros(parts + 1, size.dtype)
-    np.maximum.at(broken_from, own, size[whole.ravel()[some]])
+    own, broken_from = left.take(some), np.zeros(parts + 1, size.dtype)
+    np.maximum.at(broken_from, own, size[whole.take(some)])
     crumbs = some[(np.bincount(own, minlength=parts + 1) < CRUMB * broken_from)[own]]
-    out.ravel()[crumbs] = 2 * level - out.ravel()[crumbs]
+    out.put(crumbs, 2 * level - out.take(crumbs))
     return out
 
 

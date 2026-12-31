@@ -108,7 +108,7 @@ def _groups(at, apart):
         places = np.unique(along)
         gaps = np.flatnonzero(np.diff(places) > apart)
         if len(gaps):
-            low = along <= places[gaps[0]]
+            low = along <= places[gaps[len(gaps) // 2]]
             return _groups(at[low], apart) + _groups(at[~low], apart)
     return [at]
 
