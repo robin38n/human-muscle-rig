@@ -33,6 +33,8 @@ poses:
   arms out 45 and turned in: {upper_arm: {abduction: 45, rotation: -60}, forearm: {flexion: 60}, radius: {supination: -80}, thigh: {rotation: -30}}
   arms out 90 and elbows bent: {upper_arm: {abduction: 90, rotation: 15}, forearm: {flexion: 140}, thigh: {abduction: 30}}
   arms out 150: {upper_arm: {abduction: 150, rotation: 45}, hand: {flexion: -60}}
+  blades down and back and arms forward 100: {scapula: {protraction: -20, elevation: -8}, upper_arm: {flexion: 100, rotation: -20}}
+  blades up and forward: {scapula: {protraction: 15, elevation: 20}}
   arm across the chest: {upper_arm_r: {horizontal: 60, flexion: 80}, scapula_r: {protraction: 15}, forearm_r: {flexion: 60}, hand: {flexion: 50}}
   arms back 50: {upper_arm: {flexion: -50}, forearm: {flexion: 100}, foot: {dorsiflexion: -45}}
   arms far back: {upper_arm: {flexion: -110}, shoulder: {elevation: 10}}
@@ -119,6 +121,24 @@ places:
     of: [latissimus_dorsi]
     measures:
       over: {limit: {male: 0.1, female: 0.1}, of: [serratus_anterior], under: [latissimus_dorsi], within: 12}
+  shoulder-9:
+    where: latissimus over the ribs beside the lowered blade
+    pose: blades down and back and arms forward 100
+    view: [215, 0]
+    at: {male: [-0.101, 1.212, -0.004], female: [-0.092, 1.118, 0.007]}
+    radius: 55
+    of: [latissimus_dorsi]
+    measures:
+      over: {limit: {male: 2.1, female: 2.8}, of: [ribs, intercostals, serratus_posterior_inferior], under: [latissimus_dorsi], within: 12}
+  shoulder-10:
+    where: latissimus over the muscles along the spine with the blades up and forward
+    pose: blades up and forward
+    view: [180, 0]
+    at: {male: [-0.077, 1.163, -0.01], female: [-0.066, 1.077, 0.003]}
+    radius: 55
+    of: [latissimus_dorsi]
+    measures:
+      over: {limit: {male: 13.5, female: 17.3}, of: [erector_spinae], under: [latissimus_dorsi], within: 12}
   chest-1:
     where: chest muscle on its way to a raised arm
     pose: hang
