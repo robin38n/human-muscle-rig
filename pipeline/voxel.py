@@ -98,6 +98,17 @@ def sdf(occ, h, smooth=0.8, reach=np.inf, depth=np.inf):
     return d.astype(np.float32)
 
 
+def sdf_in_boxes(occ, h, smooth=0.8):
+    d, reach = _away(np.ascontiguousarray(occ, bool), np.inf, np.inf), _radius(smooth)
+
+    def inside(box):
+        around = tuple(slice(max(along.start - reach, 0), along.stop + reach) for along in box)
+        inner = tuple(slice(along.start - wide.start, along.stop - wide.start) for along, wide in zip(box, around))
+        return (smoothed(d[around], smooth)[inner] * h).astype(np.float32)
+
+    return inside
+
+
 def felt(sigma):
     return 10 * sigma + 4
 
@@ -278,10 +289,14 @@ def filled(solid, levels=True):
 BEYOND = {"reflect": "symmetric", "nearest": "edge", "wrap": "wrap"}
 
 
+def _radius(sigma):
+    return int(4 * float(sigma) + 0.5)
+
+
 def smoothed(field, sigma, mode="reflect", axes=None):
     if not (kernel := SMOOTHED.get(field.dtype.type)):
         raise TypeError(f"{field.dtype} is not a float32 or float64 field")
-    radius, smooth = int(4 * float(sigma) + 0.5), native.compiled("voxel", kernel)
+    radius, smooth = _radius(sigma), native.compiled("voxel", kernel)
     lead = 3 - field.ndim
     axes = [lead + axis for axis in (range(field.ndim) if axes is None else axes)]
     field = np.ascontiguousarray(field)[(None,) * lead]

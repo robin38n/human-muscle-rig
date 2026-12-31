@@ -97,24 +97,49 @@ def sewn(solid, apart):
     return whole[inner, inner, inner]
 
 
+def _box(at, margin):
+    return tuple(slice(max(low - margin, 0), high + margin + 1) for low, high in zip(at.min(axis=0), at.max(axis=0)))
+
+
+def _groups(at, apart):
+    for along in at.T:
+        places = np.unique(along)
+        gaps = np.flatnonzero(np.diff(places) > apart)
+        if len(gaps):
+            low = along <= places[gaps[0]]
+            return _groups(at[low], apart) + _groups(at[~low], apart)
+    return [at]
+
+
 def _led(field, held, level, h, other):
     wrong = (field < level) != held
-    if not wrong.any():
+    at = np.stack(np.unravel_index(np.flatnonzero(wrong), wrong.shape), axis=1)
+    if not len(at):
         return field
-    lo, hi = bounds(wrong)
-    box = tuple(slice(max(a - MARGIN, 0), b + MARGIN) for a, b in zip(lo, hi))
-    out, own, held = field.copy(), field[box], held[box]
-    share = voxel.smoothed(voxel.grown(wrong[box], BESIDE).astype(np.float32), 1)
-    even = own + share * (other(box) - own)
-    least = np.where(held, np.minimum(even, level - CLEAR * h), np.maximum(even, level + CLEAR * h))
-    out[box] = np.where((even < level) == held, even, least)
+    out, other = field.copy(), other(at)
+    for box in (_box(some, 2 * BESIDE) for some in _groups(at, 4 * BESIDE)):
+        own, kept = field[box], held[box]
+        share = voxel.smoothed(voxel.grown(wrong[box], BESIDE).astype(np.float32), 1)
+        even = own + share * (other(box) - own)
+        least = np.where(kept, np.minimum(even, level - CLEAR * h), np.maximum(even, level + CLEAR * h))
+        out[box] = np.where((even < level) == kept, even, least)
     return out
+
+
+def _of_cells(held, level, h):
+    def around(at):
+        whole = _box(at, MARGIN)
+        inside = voxel.sdf_in_boxes(held[whole], h)
+        lows = [along.start for along in whole]
+        return lambda box: inside(tuple(slice(b.start - low, b.stop - low) for b, low in zip(box, lows))) + level
+
+    return around
 
 
 def mended(field, level, h, across, torn=0):
     whole = sewn(joined(field < level), round(torn / h))
     held = cleared(closed(whole, across / h), np.abs(field - level))
-    return _led(field, held, level, h, lambda box: voxel.sdf(held[box], h) + np.float32(level))
+    return _led(field, held, level, h, _of_cells(held, np.float32(level), h))
 
 
 def _towards_both(own, wanted, field, out):
@@ -128,4 +153,4 @@ def kept(field, out, level, h):
     if torn.any():
         held = _towards_both(own, np.where(voxel.grown(torn, BESIDE), own, wanted), field, out)
     held = cleared(held, np.abs(out - level))
-    return _led(out, held, level, h, lambda box: field[box])
+    return _led(out, held, level, h, lambda _: field.__getitem__)

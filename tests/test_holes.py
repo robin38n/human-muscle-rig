@@ -125,6 +125,16 @@ def test_a_dent_that_smoothing_wears_through_is_closed_again():
     assert _holes(mended) == 0 and np.array_equal(mended[ROUND > 15], field[ROUND > 15])
 
 
+def test_places_far_apart_are_mended_as_if_all_were_one(monkeypatch):
+    dents = (np.hypot(X - 14, Y - 14) < 5) | (np.hypot(X - 49, Y - 41) < 5)
+    field, groups, found = _field(PLATE & ~(dents & (Z != 13)), smooth=1.2), holes._groups, []
+    monkeypatch.setattr(holes, "_groups", lambda *given: found.append(groups(*given)) or found[-1])
+    mended = holes.mended(field, SURFACE_OFFSET, H, 0.010)
+    monkeypatch.setattr(holes, "_groups", lambda at, _: [at])
+    assert np.array_equal(holes.mended(field, SURFACE_OFFSET, H, 0.010), mended)
+    assert len(found[-1]) == 2 and _holes(field) == 2 and _holes(mended) == 0
+
+
 @pytest.mark.parametrize("seed", range(3))
 def test_cells_change_only_where_no_hole_opens_no_part_breaks_off_and_no_two_join(seed):
     solid, wanted = _blobs(seed), _blobs(seed + 10)
