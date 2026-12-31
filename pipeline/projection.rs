@@ -182,7 +182,8 @@ fn divide_pull(p: &[Point], faces: &[Face], x: Point, face: usize, sides: &mut [
             let delta = difference(a.gap, b.gap);
             let gap = dot(delta, delta);
             if gap > f64::EPSILON * a.distance {
-                share = share.min((1.0 - 4.0 * (a.distance - b.distance) / gap).max(0.0));
+                let cap = 1.0 - 4.0 * (a.distance - b.distance) / gap;
+                share = share.min(cap.max(a.share - b.share).max(0.0));
             }
         }
         sides[i].given = share;
@@ -451,7 +452,9 @@ impl Folds<'_> {
             if gap > f64::EPSILON * distance {
                 value = value.max(1.0 - (one - two).abs() / gap);
             }
-            share[j] = value.max(0.0);
+            let span = dot(edge, edge);
+            let room = along.min(span - along) / span.sqrt();
+            share[j] = value.max(0.0).min(room / margin[j]);
         }
         if *share == [0.0; 3] { twin } else { -1 }
     }

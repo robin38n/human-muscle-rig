@@ -374,6 +374,9 @@ class Areolar:
         gap = d - np.maximum(q, r)
         near = gap > np.finfo(float).eps * d
         fraction[near] = np.maximum(fraction[near], 1 - np.abs(q[near] - r[near]) / gap[near])
+        span = dot(step, step)
+        room = np.minimum(at[i, j], span - at[i, j]) / np.sqrt(span)
+        fraction = np.minimum(fraction, room / left[i, j])
         good = fraction > 0
         return i[good], j[good], fraction[good], twin
 

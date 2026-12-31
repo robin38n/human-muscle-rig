@@ -861,3 +861,31 @@ def test_the_nearby_faces_keep_their_order_skip_duplicates_and_pad_with_the_face
             near = np.flatnonzero(np.isin(triangles, face).any(1))[:width]
             assert np.array_equal(found[i, : len(near)], near)
             assert np.all(found[i, len(near) :] == i)
+
+
+@pytest.mark.parametrize("dense", [False, True])
+def test_the_first_trace_of_a_face_at_a_corner_cannot_replace_the_pull_on_the_edge(monkeypatch, dense):
+    if dense:
+        monkeypatch.setattr(areolar, "_corner", lambda: None)
+        monkeypatch.setattr(areolar, "_split", lambda: None)
+    V = np.array([[-6, 5, -1], [1, -7, 2], [-4, 1, -4], [0, 6, 1], [11, 9, 2], [0, 0, 0]]) * 0.001
+    F = np.array([[2, 0, 1], [3, 0, 2], [2, 4, 3]], np.int64)
+    body = np.array([1, 1, 1, 1, 1, 0])
+    on = areolar.touch.Surfaces.of(V, F, np.zeros(len(V), int), body, np.full((len(V), 1), -1), np.full(len(V), GAP))
+    layer = areolar.Areolar(on, V, 1, [1], body == 0)
+
+    def shares(y):
+        P = V.copy()
+        P[-1, 1] = y
+        weights = np.array([1.0, 0.0, 0.0])
+        if parts := layer._between(P, np.array([5]), np.array([0])):
+            _, adjacent, fraction, keep = parts
+            weights[0] = keep[0]
+            np.add.at(weights, adjacent, fraction)
+        np.testing.assert_allclose(weights.sum(), 1)
+        return weights
+
+    np.testing.assert_allclose(shares(-1e-10), shares(1e-10), atol=1e-6)
+    before, after = shares(0.000102), shares(0.000104)
+    assert before[2] == 0 < after[2] < after[1]
+    assert 0 < before[1] - after[1] < 2 * after[2]
