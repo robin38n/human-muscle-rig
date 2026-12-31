@@ -1,6 +1,6 @@
 import numpy as np
 
-from .. import meshops
+from .. import meshops, tree
 from . import equilibrium, measure, touch
 
 
@@ -54,6 +54,63 @@ def closest(on, V, reach):
     return out
 
 
+def _meetings(system):
+    on, rest = system.on, system.rest
+    on.looked = on.shortlist = None
+    crossing = measure.crossings(on, rest)
+    hits = np.concatenate([on.edges[crossing[:, 0]], on.faces[crossing[:, 1]]], axis=1)
+    close = touch.contacts(on, rest, equilibrium.CONTACT * system.stress, False)[0]
+    return hits, close
+
+
+def _unfastened(system, a, b):
+    on = system.on
+    skin, wall = (np.arange(*system.start[k : k + 2]) for k in (a, b))
+    locked = system.bonds[on.body[system.bonds[:, 1]] == b, 0]
+    loose = skin[(system._tied[skin] == b).any(1) & ~np.isin(skin, locked)]
+    on.tied[loose] = np.where(on.tied[loose] == b, -1, on.tied[loose])
+    on.tied[wall] = np.where(on.tied[wall] == a, -1, on.tied[wall])
+    return loose, wall
+
+
+def _narrow(system, pairs, a, b, loose, wall):
+    on, rest = system.on, system.rest
+    surface = system.bones[b - len(system.softs)]
+    inside = measure.Enclosure(rest[wall], surface.F).inside(rest[loose])
+    distance = tree.Surface(rest[wall], surface.F).nearest(rest[loose])[0] - rest[loose]
+    depth = np.linalg.norm(distance, axis=1) * np.where(inside, 1, -1)
+    retain = inside.copy()
+    for group in pairs:
+        both = (on.body[group] == a).any(1) & (on.body[group] == b).any(1)
+        for hit in group[both]:
+            which = np.flatnonzero(np.isin(loose, hit))
+            if len(which):
+                retain[which[depth[which].argmax()]] = True
+            else:
+                rigid = hit[on.body[hit] == b]
+                on.tied[rigid] = np.where(system._tied[rigid] == a, a, on.tied[rigid])
+    who = loose[retain]
+    on.tied[who] = np.where(system._tied[who] == b, b, on.tied[who])
+
+
+def sliding(system, around, reach):
+    on, rest = system.on, system.rest
+    softs = {part.name: a for a, part in enumerate(system.softs)}
+    hard = {part.name: b for b, part in enumerate(system.bones, len(system.softs))}
+    selected = {(softs[name], hard[bone]) for bone, muscles in around.items() for name in muscles}
+    cleared = [(a, b, *_unfastened(system, a, b)) for a, b in sorted(selected)]
+    pairs = _meetings(system)
+    for entry in cleared:
+        _narrow(system, pairs, *entry)
+    system._tied[:] = on.tied
+    for i, part in enumerate([*system.softs, *system.bones]):
+        if part.tied is not None:
+            part.tied[:] = on.tied[system.start[i] : system.start[i + 1], : part.tied.shape[1]]
+    on.looked = on.shortlist = None
+    end = system.start[-1]
+    on.reach[:end] = closest(on, rest, reach)[:end]
+
+
 def release(system, edges, reach):
     on, rest = system.on, system.rest
     mid = [
@@ -63,9 +120,7 @@ def release(system, edges, reach):
     saved = on.tied[mid]
     rigid = saved >= len(system.softs)
     on.tied[mid] = np.where(rigid, -1, saved)
-    crossing = measure.crossings(on, rest)
-    hits = np.concatenate([on.edges[crossing[:, 0]], on.faces[crossing[:, 1]]], axis=1)
-    close = touch.contacts(on, rest, equilibrium.CONTACT * system.stress, False)[0]
+    hits, close = _meetings(system)
     for bone in np.unique(saved[rigid]):
         linked = saved == bone
         who = mid[linked.any(1)]

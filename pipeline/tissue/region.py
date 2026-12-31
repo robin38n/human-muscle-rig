@@ -573,7 +573,7 @@ def _reinforce(system, flesh, volume, local, pins):
 
 def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print, before=None, active=(), beside=(),
           opens=OPENS, tone=TONE, crowded=(), refine_from=None, shared_pins=False, reinforce=None,
-          half_side=()):  # fmt: skip
+          half_side=(), slide=None):  # fmt: skip
     if unknown := set(half_side).difference(names):
         raise ValueError(f"unknown muscles with half the grid spacing: {sorted(unknown)}")
     bones = [part for name in frame for part in half.parts(name)]
@@ -714,6 +714,8 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
     system = equilibrium.System(softs, bodies, MU, reach, glue, anchors)
     if divided:
         refine.release(system, divided, REACH)
+    if slide:
+        refine.sliding(system, slide, REACH)
     given = np.concatenate([gives.get(body_.name, np.ones(len(body_.cells.corners))) for body_ in softs])
     system.content = cells.Content.of(system.cells, system.first_cell, given)
     system.yields[: system.soft_points] = given[system.cell[: system.soft_points]] < 1

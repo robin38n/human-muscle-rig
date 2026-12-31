@@ -125,3 +125,44 @@ def test_the_arm_and_shoulder_divide_the_same_surface(monkeypatch):
     assert len(arm["muscle"][2])
     for a, b in zip(arm["muscle"], other["muscle"]):
         np.testing.assert_array_equal(a, b)
+
+
+def test_the_free_side_of_an_attachment_can_touch_the_bone_again():
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [2, 0, 0], [3, 0, 0], [2, 1, 0]], dtype=float)
+    F = np.array([[0, 1, 2], [3, 4, 5]])
+    tied = np.full((len(V), touch.TIES), -1)
+    tied[:, 0] = 1
+    bound = np.array([-1, -1, -1, 0, -1, -1])
+    tissue = equilibrium.thin("s", V, F, 0.001, 1000, bound, tied)
+    X, G = box([-0.1, -0.1, -0.1], [0.1, 0.1, 0.1], (1, 1, 1))
+    links = np.full((len(X), touch.TIES), -1)
+    links[:, 1] = 0
+    wall = equilibrium.Bone("wall", X, G, links)
+    sys = equilibrium.System([tissue], [wall], region.MU, region.REACH)
+    bonds, firm = sys.bonds.copy(), sys.firm.copy()
+    refine.sliding(sys, {"wall": ["s"]}, region.REACH)
+    assert np.array_equal(bonds, sys.bonds) and np.array_equal(firm, sys.firm)
+    np.testing.assert_array_equal(tissue.tied[:, 0], [1, -1, -1, 1, -1, -1])
+    assert (wall.tied < 0).all()
+    np.testing.assert_array_equal(sys.on.tied, sys._tied)
+    assert not len(measure.crossings(sys.on, sys.rest))
+    moved = sys.rest.copy()
+    moved[4] = [0.02, 0.01, 0.03]
+    assert len(measure.crossings(sys.on, moved))
+
+
+def test_a_bone_only_keeps_its_own_exceptions_where_the_surfaces_already_cross():
+    V = np.array([[-0.2, -0.2, 0.03], [0.35, -0.2, 0.03], [0, 0.35, 0.03]])
+    tissue = equilibrium.thin("s", V, np.array([[0, 1, 2]]), 0.001, 1000)
+    X, G = box([-0.1, -0.1, -0.1], [0.1, 0.1, 0.1], (1, 1, 1))
+    links = np.full((len(X), touch.TIES), -1)
+    links[X[:, 2] > 0, 1] = 0
+    wall = equilibrium.Bone("wall", X, G, links)
+    sys = equilibrium.System([tissue], [wall], region.MU, region.REACH)
+    original = sys.on.tied.copy()
+    assert not len(measure.crossings(sys.on, sys.rest))
+    refine.sliding(sys, {"wall": ["s"]}, region.REACH)
+    assert (sys.on.tied[: len(V)] < 0).all()
+    assert (wall.tied == 0).any()
+    assert ((sys.on.tied == original) | (sys.on.tied == -1)).all()
+    assert not len(measure.crossings(sys.on, sys.rest))

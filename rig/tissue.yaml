@@ -124,6 +124,7 @@ regions:
   arm:
     refine: arm
     half_side: [extensor_carpi_ulnaris]
+    slide: {humerus: [brachioradialis, triceps_medial, extensor_carpi_ulnaris]}
     shared_pins: true
     reinforce: {volume: 6.0, local: 2.0, pins: 4.0}
     soft: [biceps_brachii_long, biceps_brachii_short, coracobrachialis, brachialis, triceps_long, triceps_lateral,
