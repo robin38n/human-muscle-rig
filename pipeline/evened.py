@@ -136,7 +136,8 @@ def rippled(field, grid, level):
 class Surface:
     def __init__(self, field, grid, level):
         self.field, self.grid, self.level = field, grid, level
-        self.blurred = voxel.smoothed_near(field, BLUR, np.abs(field - level) < BESIDE * grid.h)
+        inner, outer = (voxel.below(field, level + side * BESIDE * grid.h) for side in (-1, 1))
+        self.blurred = voxel.smoothed_near(field, BLUR, outer & ~inner)
 
     def _of_blurred(self, read):
         found = read(self.blurred)
