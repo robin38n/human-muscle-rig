@@ -49,16 +49,23 @@ def blurred(field, sigma, truncate):
     return out[(0,) * lead]
 
 
+def _flat(at, shape):
+    return at @ [shape[1] * shape[2], shape[2], 1]
+
+
 def _runs(V, F, grid):
     h, shape = grid.h * CELL, tuple(-(-n // CELL) + 1 for n in grid.shape)
     held, shares = np.zeros(np.prod(shape), bool), np.zeros((np.prod(shape), 6))
     facing = native.compiled("evened", "facing")
     facing(np.ascontiguousarray(V, np.float64), np.ascontiguousarray(F, np.int64), grid.origin, h, shape, held, shares)
-    held = voxel.highest(held.reshape(shape), 3)
-    turns, near = np.empty((held.sum(), 3, 3)), np.pad(held, 1)
+    some, held = np.flatnonzero(held), voxel.highest(held.reshape(shape), 3)
+    near, share = np.pad(held, 1), np.zeros(np.add(shape, 2), np.float32)
+    given = _flat(np.stack(np.unravel_index(some, shape), axis=1) + 1, near.shape)
+    asked = np.flatnonzero(near)
+    turns = np.empty((len(asked), 3, 3))
     for k, (i, j) in enumerate(((0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2))):
-        share = np.pad(shares[:, k].reshape(shape).astype(np.float32), 1)
-        turns[:, i, j] = turns[:, j, i] = voxel.smoothed_near(share, LOOK / h, near, "nearest", 3)[near]
+        share.ravel()[given] = shares[some, k]
+        turns[:, i, j] = turns[:, j, i] = voxel.smoothed_near(share, LOOK / h, near, "nearest", 3).ravel()[asked]
     values, ways = solvers.symmetric_ways(turns)
     values = np.maximum(values, 0) / np.maximum(values.sum(axis=1, keepdims=True), 1e-30)
     rim = _ramp(values[:, 1], RIM) * (1 - _ramp(values[:, 0] / np.maximum(values[:, 1], 1e-9), END))
@@ -82,10 +89,6 @@ def _total(field, index, ways, at, weight):
     given = np.ascontiguousarray(field), field.shape, index, index.shape, CELL, ways, at, weight, total
     parallel.tmap(lambda part: along(*given, part.start, part.stop), parallel.runs(len(at), SOME))
     return total
-
-
-def _flat(at, shape):
-    return at @ [shape[1] * shape[2], shape[2], 1]
 
 
 def along_rims(field, grid, level, V, F, along=ALONG):
