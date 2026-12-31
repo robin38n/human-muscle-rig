@@ -114,11 +114,31 @@ pub extern "C" fn shared_edges(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn edge_counts(faces: Given<[usize; 3]>, mut open_and_crowded: Filled<usize>) {
+pub extern "C" fn edges_of(
+    faces: Given<[usize; 3]>,
+    mut edges: Filled<[usize; 2]>,
+    mut which: Filled<[usize; 3]>,
+) -> usize {
+    let mut many = 0;
+    for (low, halves) in Halves::of(&faces).by_lower_end().enumerate() {
+        for edge in halves.chunk_by(|a, b| a.0 == b.0) {
+            edges[many] = [low, edge[0].0 as usize];
+            for (_, side) in edge {
+                which[*side as usize % faces.len()][*side as usize / faces.len()] = many;
+            }
+            many += 1;
+        }
+    }
+    many
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn edge_counts(faces: Given<[usize; 3]>, mut all_open_and_crowded: Filled<usize>) {
     for halves in Halves::of(&faces).by_lower_end() {
         for edge in halves.chunk_by(|a, b| a.0 == b.0) {
-            open_and_crowded[0] += usize::from(edge.len() == 1);
-            open_and_crowded[1] += usize::from(edge.len() > 2);
+            all_open_and_crowded[0] += 1;
+            all_open_and_crowded[1] += usize::from(edge.len() == 1);
+            all_open_and_crowded[2] += usize::from(edge.len() > 2);
         }
     }
 }

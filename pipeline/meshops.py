@@ -93,9 +93,15 @@ def volume(V, F):
 
 
 def edges_of(F):
-    E = np.sort(np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2), axis=1)
-    first, which = unique_rows(E)
-    return E[first], which.reshape(-1, 3)
+    edges, which = np.empty((3 * len(F), 2), np.int64), np.empty((len(F), 3), np.int64)
+    many = _kernel("edges_of")(_whole(F), edges, which)
+    return edges[:many].astype(F.dtype), which
+
+
+def edge_counts(F):
+    out = np.zeros(3, np.int64)
+    _kernel("edge_counts")(_whole(F), out)
+    return tuple(out.tolist())
 
 
 def refine(V, F, inside):
@@ -205,9 +211,7 @@ def orient_outward(V, F):
 
 
 def edge_stats(F):
-    out = np.zeros(2, np.int64)
-    _kernel("edge_counts")(_whole(F), out)
-    return tuple(out.tolist())
+    return edge_counts(F)[1:]
 
 
 def vertex_normals(V, F):

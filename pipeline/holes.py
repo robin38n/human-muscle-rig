@@ -1,6 +1,6 @@
 import numpy as np
 
-from . import meshops, native, voxel
+from . import graph, meshops, native, voxel
 from .lattice import bounds
 
 SKIN = 1
@@ -13,9 +13,11 @@ DIAGONALS = [way for way in np.ndindex(3, 3, 3) if way > (1, 1, 1) and way.count
 
 
 def through(V, F):
-    used, edges = np.unique(F), meshops.edges_of(F)[0]
-    pieces = len(np.unique(meshops.components(F, len(V))))
-    return pieces - (len(used) - len(edges) + len(F)) // 2
+    unused = np.ones(len(V), bool)
+    unused[F] = False
+    alone = np.count_nonzero(unused)
+    pieces = graph.parts(len(V), F[:, :2], F[:, 1:])[0] - alone
+    return pieces - (len(V) - alone - meshops.edge_counts(F)[0] + len(F)) // 2
 
 
 def towards(solid, wanted, turn):
