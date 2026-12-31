@@ -191,18 +191,35 @@ def _pitted():
     return V, meshops.shell_faces(roof)[1], 3 * n + 3
 
 
-def test_a_pit_is_lifted_onto_the_surface_and_points_without_fault_stay():
+def _under_the_hill():
     solid = (X > 0.012) & (X < 0.074) & (Y > 0.012) & (Y < 0.062) & (Z > 0.006)
     solid = solid & (Z < _hill(np.stack(np.broadcast_arrays(X, Y), axis=-1)))
-    field = _field(np.broadcast_to(solid, SHAPE))
+    return evened.Surface(_field(np.broadcast_to(solid, SHAPE)), GRID, SURFACE_OFFSET)
+
+
+def test_a_pit_is_lifted_onto_the_surface_and_points_without_fault_stay():
     V, F, pit = _pitted()
-    surface = evened.Surface(field, GRID, SURFACE_OFFSET)
+    surface = _under_the_hill()
     P, G = evened.settled(V, F, surface, np.zeros(len(V), bool))
     assert len(G) == len(F) and meshops.edge_stats(G) == (0, 0)
     before, after = (surface.misfit(points[faces]).sum() for points, faces in ((V, F), (P, G)))
     assert after < 0.7 * before
     assert np.linalg.norm(P[pit] - V[pit]) > 0.001
     assert (np.linalg.norm(P - V, axis=1) == 0).mean() > 0.5
+
+
+def test_what_faces_cost_is_remembered_until_they_change(monkeypatch):
+    (V, F, _), surface, asked, misfit = _pitted(), _under_the_hill(), [], evened.Surface.misfit
+    V = V + 0.0015 * np.sin(1e4 * V @ [[1.0, 0.7, 0.2], [0.4, 1.0, 0.9], [0.8, 0.3, 1.0]])
+    monkeypatch.setattr(
+        evened.Surface, "misfit", lambda own, corners: asked.append(len(corners)) or misfit(own, corners)
+    )
+    P, G = evened.settled(V, F, surface, np.zeros(len(V), bool))
+    remembering = sum(asked)
+    monkeypatch.setattr(evened, "_forget", lambda turned, *_: turned.fill(np.nan))
+    Q, K = evened.settled(V, F, surface, np.zeros(len(V), bool))
+    assert np.array_equal(P, Q) and np.array_equal(G, K) and not np.array_equal(F, G)
+    assert remembering < 0.9 * (sum(asked) - remembering)
 
 
 @with_blender

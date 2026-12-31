@@ -199,7 +199,13 @@ def half(V, F):
     return meshops.compact(V, F[(x <= 0).all(axis=1) & (x < 0).any(axis=1)])
 
 
-def _turned(V, F, surface, cost):
+def _forget(turned, which, faces):
+    beside = np.zeros(which.max() + 1, bool)
+    beside[which[faces]] = True
+    turned[beside[which].ravel()] = np.nan
+
+
+def _turned(V, F, surface, cost, turned):
     F, cost = F.copy(), cost.copy()
     while True:
         edges, which = meshops.edges_of(F)
@@ -209,11 +215,14 @@ def _turned(V, F, surface, cost):
         (t, k), (u, m) = (np.divmod(order[at], 3) for at in (first, first + 1))
         a, b, c, d = F[t, k], F[t, (k + 1) % 3], F[t, (k + 2) % 3], F[u, (m + 2) % 3]
         pair = np.minimum(c, d) * len(V) + np.maximum(c, d)
-        free = (F[u, m] == b) & (c != d) & ~np.isin(pair, edges[:, 0] * len(V) + edges[:, 1])
+        there = edges[:, 0] * len(V) + edges[:, 1]
+        free = (F[u, m] == b) & (c != d) & (there[np.searchsorted(there[:-1], pair)] != pair)
         free &= np.linalg.norm(V[c] - V[d], axis=1) < np.maximum(TURNED, np.linalg.norm(V[a] - V[b], axis=1))
-        t, u, pair = t[free], u[free], pair[free]
+        t, u, pair, side = t[free], u[free], pair[free], order[first][free]
         new = np.stack([np.stack([a, d, c], axis=1)[free], np.stack([d, b, c], axis=1)[free]])
-        costs = np.stack([surface.misfit(V[faces]) for faces in new])
+        unknown = np.isnan(turned[side, 0])
+        turned[side[unknown]] = surface.misfit(V[new[:, unknown]].reshape(-1, 3, 3)).reshape(2, -1).T
+        costs = turned[side].T
         gain = cost[t] + cost[u] - costs.sum(axis=0)
         best = np.argsort(-gain, kind="stable")
         best = best[gain[best] > GAIN]
@@ -224,6 +233,7 @@ def _turned(V, F, surface, cost):
                 some.append(i)
         if not some:
             return F, cost
+        _forget(turned, which, [*t[some], *u[some]])
         F[t[some]], F[u[some]] = new[0][some], new[1][some]
         cost[t[some]], cost[u[some]] = costs[0][some], costs[1][some]
 
@@ -256,9 +266,9 @@ def _set_right(V, F, surface, cost, held):
     places[1:] = surface.onto(places[1:].reshape(-1, 3)).reshape(places[1:].shape)
     own = np.repeat(np.arange(len(some)), count[some])
     ring = np.concatenate([corner[start[i] : start[i] + count[i]] for i in some])
-    corners = np.repeat(V[F[ring // 3]][None], len(places), axis=0)
-    corners[:, np.arange(len(ring)), ring % 3] = places[:, own]
-    costs = surface.misfit(corners.reshape(-1, 3, 3)).reshape(len(places), -1)
+    corners = np.repeat(V[F[ring // 3]][None], len(places) - 1, axis=0)
+    corners[:, np.arange(len(ring)), ring % 3] = places[1:, own]
+    costs = np.concatenate([cost[ring // 3], surface.misfit(corners.reshape(-1, 3, 3))]).reshape(len(places), -1)
     costs = np.stack([np.bincount(own, row, len(some)) for row in costs])
     best = costs.argmin(axis=0)
     better = costs[0] - costs[best, np.arange(len(some))] > GAIN
@@ -304,10 +314,17 @@ def _joined(V, F, surface, held):
 
 
 def settled(V, F, surface, held):
+    cost, turned = surface.misfit(V[F]), np.full((F.size, 2), np.nan)
     for _ in range(TURNS):
-        F, cost = _turned(V, F, surface, surface.misfit(V[F]))
-        V, more = _set_right(V, F, surface, cost, held)
+        F, cost = _turned(V, F, surface, cost, turned)
+        before, (V, more) = V, _set_right(V, F, surface, cost, held)
         if not more:
             break
+        faces = np.flatnonzero((V != before).any(axis=1)[F].any(axis=1))
+        _forget(turned, meshops.edges_of(F)[1], faces)
+        cost[faces] = surface.misfit(V[F[faces]])
+    many = len(F)
     V, F = _joined(V, F, surface, held.copy())
-    return V, _turned(V, F, surface, surface.misfit(V[F]))[0]
+    if len(F) < many:
+        cost, turned = surface.misfit(V[F]), np.full((F.size, 2), np.nan)
+    return V, _turned(V, F, surface, cost, turned)[0]
