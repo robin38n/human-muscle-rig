@@ -184,6 +184,7 @@ riders:
   trapezius_outer: {parent: scapula, at: [-0.1218, 0.0920, -0.0348], keeps: spine_05}
   trapezius_clavicle: {parent: clavicle, at: [-0.0780, 0.0310, -0.0580], keeps: spine_05}
   fibula_head: {parent: shin, at: [-0.0417, -0.0443, -0.0176], keeps: thigh}
+  kneecap: {parent: thigh, at: [0, 0.020, -0.0035], glides: {of: shin, share: 0.65}}
 
 limbs:
   upper_arm: {joined: 0.06}
@@ -250,7 +251,7 @@ binding:
     hand_bones/MP5: little_02
     hand_bones/DP5: little_03
     femur: thigh
-    patella: shin
+    patella: kneecap
     tibia: shin
     fibula: shin
     foot_bones: foot
@@ -851,10 +852,16 @@ binding:
         muscles: [flexor_carpi_ulnaris]
       - {joint: forearm, span: [-0.02, 0.042], halfway: 2, muscles: [anconeus]}
       - {joint: shin, span: [-0.10, 0.08], halfway: 1, muscles: [semitendinosus, semimembranosus, gracilis, sartorius]}
-      - joint: shin
-        span: [-0.085, 0]
-        halfway: 0.5
-        muscles: [rectus_femoris, vastus_intermedius, vastus_medialis, vastus_lateralis]
+      - &on_the_kneecap
+        joint: shin
+        span: [-0.095, -0.0025]
+        halfway: 0.25
+        rider: kneecap
+        onward: [0.017, 0.036]
+        muscles: [rectus_femoris, vastus_intermedius, vastus_lateralis, patellar_ligament]
+      - <<: *on_the_kneecap
+        lifted: {bones: [femur], within: 0.036, much: 0.5, until: [-0.015, 0]}
+        muscles: [vastus_medialis]
       - {joint: shin, span: [-0.07, 0.04], halfway: 1, muscles: [gastrocnemius_medial, gastrocnemius_lateral, soleus]}
       - {joint: shin, span: [-0.05, 0.05], muscles: [popliteus]}
       - {joint: shin, span: [-0.15, 0.03], rider: fibula_head, muscles: [biceps_femoris_long]}
@@ -866,6 +873,8 @@ binding:
       - {joint: foot, span: [-0.08, 0.04], muscles: [soleus, calcaneal_tendon]}
       - {joint: toes, span: [-0.01, 0.02], muscles: [extensor_hallucis_longus]}
       - {joint: toes, span: [-0.018, 0.014], muscles: [extensor_digitorum_longus]}
+    drawn:
+      - {joint: shin, to: kneecap, bones: [patella], within: 0.08, much: 0.8, until: [0.01, 0.07], muscles: [iliotibial_tract]}
     turned:
       - {joint: radius, span: [0, 1.15], muscles: [flexor_carpi_radialis, palmaris_longus]}
       - joint: radius

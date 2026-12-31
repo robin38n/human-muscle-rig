@@ -23,7 +23,7 @@ EQUALLY_LOW = 1e-6
 WAYS = {n: np.array([p for p in np.ndindex(n + 1, n + 1, n + 1) if {0, n} & {*p}], float) - n / 2 for n in (2, 4)}
 WAYS = {n: ways / np.linalg.norm(ways, axis=1)[:, None] for n, ways in WAYS.items()}
 FINGERS = ("thumb", "index", "middle", "ring", "little")
-BONES = "pelvis spine neck head scapula upper_arm forearm radius hand thigh shin foot toes".split()
+BONES = "pelvis spine neck head scapula upper_arm forearm radius hand thigh shin kneecap foot toes".split()
 
 Touch = namedtuple("Touch", "joint point direction cost grip most load", defaults=(0, ENDLESS, -1))
 

@@ -48,6 +48,8 @@ class Bones:
     def __init__(self, m):
         bones = m.layers["bones"]
         main = bones.joints[np.arange(len(bones.V)), bones.weights.argmax(1)]
+        for glider, share in m.skeleton.glides.items():
+            main[main == glider] = share.of
         P, T = meshops.surface_points(bones.V, bones.F, SAMPLING)
         self.points, self.joint = P, main[bones.F[T, 0]]
         self.tree = tree.Tree(P)

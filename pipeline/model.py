@@ -222,6 +222,7 @@ def _bound(skeleton, structures):
 
 def _weights(structures, meshes, skeleton, log):
     bone_weights, field_ = rig.bone_weights(skeleton, meshes), skin.body_field(log)
+    fixed = rig.bone_weights(skeleton, meshes, gliding=False)
     number = {sid: i for i, sid in enumerate(lattice.load_ids(), start=1)}
     binding, hinges = skeleton.config["binding"], skeleton.hinges
     others = [j for j in skeleton.eases if j not in hinges]
@@ -236,7 +237,7 @@ def _weights(structures, meshes, skeleton, log):
     for s in structures:
         for key, V, F in meshes.get(s.id, ()):
             if s.layer == "bones":
-                bones.append((V, F, bone_weights[(s.id, key)], s.paired, s.id in holding))
+                bones.append((V, F, fixed[(s.id, key)], s.paired, s.id in holding))
                 continue
             limb = limbs[s.id] = field_.structure_limb[number[s.id]]
             W = field_.sample(V, skeleton.mirror, limb)

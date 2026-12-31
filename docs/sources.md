@@ -126,6 +126,16 @@ What the `shoulder_rhythm` of `rig/joints.yaml` and `tests/test_strung.py` go by
 | arm | on the chest it reaches 148 ± 24 to the front and 156 ± 11 to the side; the spine gives the rest | [BMC Musculoskelet Disord 2024;25:993](https://doi.org/10.1186/s12891-024-08093-7) |
 | collarbone | drawn back 35 to 44, up 12 to 23 | [J Bone Joint Surg Am 2009;91:378](https://doi.org/10.2106/JBJS.G.01483), [Clin Biomech 2005;20:700](https://doi.org/10.1016/j.clinbiomech.2005.03.008) |
 
+## How the kneecap moves with the knee
+
+What the joint `kneecap` in `rig/joints.yaml` goes by.
+
+| What | Measured | Source |
+|---|---|---|
+| its share of the bend | the kneecap turned 65 % as far as the knee bent in 97 healthy people, and 0.66 times as far, evenly up to a bend of 165, in nine | [Knee 2023;41:9](https://doi.org/10.1016/j.knee.2022.12.011), [Int Orthop 2013](https://doi.org/10.1007/s00264-013-1958-6) |
+
+The place of its axis is a choice of this project: there the kneecap stays near the thigh bone and the tendon below it keeps its length best over the whole bend, on both bodies. That it takes its share of a turn of the shin about its own bone as well is another.
+
 ## The weight of the body's parts
 
 What `rig/balance.yaml` and the `balance` of `rig/bodies/female.yaml` go by: measured means.

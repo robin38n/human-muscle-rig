@@ -1,6 +1,7 @@
 import fnmatch
 import pickle
 from dataclasses import dataclass, field, replace
+from typing import NamedTuple
 
 import numpy as np
 
@@ -10,6 +11,11 @@ from .tree import Tree
 
 MIRROR_AXIS = np.array([1.0, -1.0, -1.0])
 MIRROR_POINT = np.array([-1.0, 1.0, 1.0])
+
+
+class Share(NamedTuple):
+    of: int
+    part: float
 
 
 @dataclass
@@ -27,6 +33,7 @@ class Skeleton:
     keeps: dict = field(default_factory=dict)
     driven: tuple = ()
     body: str = BODIES[0]
+    glides: dict = field(default_factory=dict)
 
     def index(self, name):
         return self.names.index(name)
@@ -39,8 +46,18 @@ class Skeleton:
                 inside.add(j)
         return out
 
+    @property
+    def shares(self):
+        out = {}
+        for joint, between in self.eases.items():
+            out |= {helper: Share(joint, step / (len(between) + 1)) for step, helper in enumerate(between, start=1)}
+        return out | self.glides
+
+    def between(self, joint):
+        return [helper for helper, share in self.shares.items() if share.of == joint]
+
     def limb(self, joint):
-        return sorted({*self.eases.get(joint, ()), *self.below(joint)})
+        return sorted({*self.between(joint), *self.below(joint)})
 
     def paths(self):
         out = []
@@ -57,7 +74,7 @@ class Skeleton:
         return way / np.linalg.norm(way)
 
     def helpers(self, joint):
-        return [*self.eases.get(joint, ()), *(rider for rider in self.keeps if self.parents[rider] == joint)]
+        return [*self.between(joint), *(rider for rider in self.keeps if self.parents[rider] == joint)]
 
     @property
     def offsets(self):
@@ -288,20 +305,24 @@ def _with_riders(skeleton, specs):
     if not specs:
         return skeleton
     names, parents, positions = list(skeleton.names), list(skeleton.parents), list(skeleton.positions)
-    axes, keeps, mirror = dict(skeleton.axes), {}, list(skeleton.mirror)
+    axes, keeps, glides, mirror = dict(skeleton.axes), {}, {}, list(skeleton.mirror)
     for name, spec in specs.items():
-        parent = spec["parent"] + "_r"
-        at = skeleton.positions[skeleton.index(parent)] + bodies.place(skeleton, parent, spec["at"])[0]
+        by = spec.get("glides", {}).get("of", spec["parent"]) + "_r"
+        at = skeleton.positions[skeleton.index(by)] + bodies.place(skeleton, by, spec["at"])[0]
         for side, flip in (("_r", 1.0), ("_l", MIRROR_POINT)):
-            kept = spec["keeps"] if spec["keeps"] in skeleton.names else spec["keeps"] + side
-            keeps[len(names)] = skeleton.index(kept)
+            if "keeps" in spec:
+                kept = spec["keeps"] if spec["keeps"] in skeleton.names else spec["keeps"] + side
+                keeps[len(names)] = skeleton.index(kept)
+            else:
+                glides[len(names)] = Share(skeleton.index(spec["glides"]["of"] + side), spec["glides"]["share"])
             mirror.append(len(names) + (1 if side == "_r" else -1))
             parents.append(skeleton.index(spec["parent"] + side))
             names.append(name + side)
             positions.append(at * flip)
             axes[names[-1]] = {}
     positions, mirror = np.array(positions), np.array(mirror)
-    return replace(skeleton, names=names, parents=parents, positions=positions, axes=axes, mirror=mirror, keeps=keeps)
+    made = replace(skeleton, names=names, parents=parents, positions=positions, axes=axes, mirror=mirror)
+    return replace(made, keeps=keeps, glides=glides)
 
 
 def _chain_weights(skeleton, heights):
@@ -325,7 +346,7 @@ def _chain_weights(skeleton, heights):
     return W
 
 
-def bone_weights(skeleton, meshes):
+def bone_weights(skeleton, meshes, gliding=True):
     binding = skeleton.config["binding"]
     out = {}
     along = binding["along_chain"]["structures"]
@@ -343,7 +364,7 @@ def bone_weights(skeleton, meshes):
     for sid in {ref.partition("/")[0] for ref in binding["rigid"]}:
         for key, _, _ in meshes.get(sid, []):
             joint = _rigid_rule(binding["rigid"], sid, key)
-            w = np.zeros(len(skeleton.names))
-            w[skeleton.index(joint if joint in skeleton.names else joint + "_r")] = 1.0
+            j, w = skeleton.index(joint if joint in skeleton.names else joint + "_r"), np.zeros(len(skeleton.names))
+            w[j if gliding or j not in skeleton.glides else skeleton.glides[j].of] = 1.0
             out[(sid, key)] = w
     return out
