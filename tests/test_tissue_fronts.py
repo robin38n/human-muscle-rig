@@ -381,3 +381,28 @@ def test_a_blas_caller_puts_the_thread_count_back_after_failure(monkeypatch):
         assert threads[-1] == 1
         raise ArithmeticError
     assert threads == [3, 1, 3]
+
+
+def test_all_64_blocks_of_a_cell_can_share_one_slot_in_their_original_order():
+    if fronts._kernel("gather") is None:
+        pytest.skip("needs Rust")
+    free = np.array([True, False, True, True])
+    corners = np.array([[0] * 8, [1] * 8, [3, 0, 3, 2, 1, 0, 3, 1]], dtype=np.int64)
+    matrix = fronts.Matrix(free, [corners])
+    for _ in range(2):
+        matrix.add_cells(corners[:0], np.empty((0, 24, 24)))
+        assert not matrix.values.any()
+    rng = np.random.default_rng(180)
+    for _ in range(2):
+        K = rng.normal(size=(len(corners), 24, 24))
+        want = np.zeros_like(matrix.values)
+        for nodes, blocks in zip(matrix.place[corners], K.reshape(-1, 8, 3, 8, 3)):
+            for b, column in enumerate(nodes):
+                for a, row in enumerate(nodes):
+                    if row >= column >= 0:
+                        first, end = matrix.start[column : column + 2]
+                        at = np.searchsorted(matrix.rows[first:end], row)
+                        want[first + at] += blocks[a, :, b]
+        matrix.clear()
+        matrix.add_cells(corners, K)
+        assert np.array_equal(matrix.values, want)

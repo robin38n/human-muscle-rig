@@ -430,31 +430,87 @@ impl Columns<'_> {
         if index < rows.len() && rows[index] == row { Some(start + index) } else { None }
     }
 
-    fn cells(&mut self, matrices: &Matrices, places: &[i64], slots: &mut [u8], reuse: bool) -> i64 {
+    fn cell_slots(&self, places: &[i64], slots: &mut [u32]) -> i64 {
+        let mut first = vec![NONE; self.start.len() - 1];
+        let mut next = vec![NONE; places.len()];
+        for (p, &j) in places.iter().enumerate().rev() {
+            if j >= 0 {
+                next[p] = std::mem::replace(&mut first[j as usize], p);
+            }
+        }
+        let mut count = vec![0; places.len() / 8];
+        let mut saved = vec![NONE; first.len()];
+        let mut lost = 0;
+        for (j, mut p) in first.into_iter().enumerate() {
+            if p == NONE {
+                continue;
+            }
+            let span = self.start[j]..self.start[j + 1];
+            for at in span.clone() {
+                saved[self.rows[at]] = at;
+            }
+            while p != NONE {
+                let c = p / 8;
+                for (a, &row) in places[8 * c..][..8].iter().enumerate() {
+                    if row < j as i64 {
+                        continue;
+                    }
+                    let at = saved[row as usize];
+                    if !span.contains(&at) {
+                        lost += 1;
+                        continue;
+                    }
+                    slots[64 * c + count[c]] = ((at << 6) | (a << 3) | (p & 7)) as u32;
+                    count[c] += 1;
+                }
+                p = next[p];
+            }
+        }
+        for (c, n) in count.iter().enumerate() {
+            if *n < 64 {
+                slots[64 * c + n] = u32::MAX;
+            }
+        }
+        lost
+    }
+
+    fn cells(&mut self, matrices: &Matrices, places: &[i64], slots: &mut [u32], reuse: bool) -> i64 {
+        if self.values.len() <= (u32::MAX as usize >> 6) {
+            if !reuse {
+                let lost = self.cell_slots(places, slots);
+                if lost != 0 {
+                    return lost;
+                }
+            }
+            for (c, kept) in slots.chunks_exact(64).enumerate() {
+                let base = 576 * c;
+                for &entry in kept {
+                    if entry == u32::MAX {
+                        break;
+                    }
+                    let at = (entry >> 6) as usize;
+                    let a = ((entry >> 3) & 7) as usize;
+                    let b = (entry & 7) as usize;
+                    matrices.add::<24>(&mut self.values[at], base + 72 * a + 3 * b, 1.0);
+                }
+            }
+            return 0;
+        }
         let mut lost = 0;
         for (c, nodes) in places.chunks_exact(8).enumerate() {
             for (b, &column) in nodes.iter().enumerate() {
                 if column < 0 {
                     continue;
                 }
-                let first = self.start[column as usize];
-                let saved = &mut slots[64 * c + 8 * b..][..8];
                 for (a, &row) in nodes.iter().enumerate() {
                     if row < column {
                         continue;
                     }
-                    let at = if reuse && saved[a] != u8::MAX {
-                        first + saved[a] as usize
-                    } else if let Some(at) = self.slot(row as usize, column as usize) {
-                        if !reuse {
-                            saved[a] = u8::try_from(at - first).unwrap_or(u8::MAX)
-                        }
-                        at
+                    if let Some(at) = self.slot(row as usize, column as usize) {
+                        matrices.add::<24>(&mut self.values[at], 576 * c + 72 * a + 3 * b, 1.0);
                     } else {
                         lost += 1;
-                        continue;
-                    };
-                    matrices.add::<24>(&mut self.values[at], 576 * c + 72 * a + 3 * b, 1.0);
+                    }
                 }
             }
         }
@@ -583,7 +639,7 @@ pub extern "C" fn gather(
     start: Given<usize>,
     rows: Given<usize>,
     mut values: Filled<[[f64; 3]; 3]>,
-    mut slots: Filled<u8>,
+    mut slots: Filled<u32>,
     reuse: bool,
 ) -> i64 {
     let mut columns = Columns { start: &start, rows: &rows, values: &mut values };

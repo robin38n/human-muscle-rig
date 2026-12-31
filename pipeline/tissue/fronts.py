@@ -164,10 +164,10 @@ class Matrix:
         reuse, cells = False, pairs is None
         if pairs is None:
             reuse = self._cell_slots is not None and np.array_equal(at, self._cell_slots[0])
-            slots = self._cell_slots[1] if reuse else np.zeros((count, 8, 8), np.uint8)
+            slots = self._cell_slots[1] if reuse else np.empty((count, 8, 8), np.uint32)
             pairs, shares = np.empty((0, 4), np.int64), np.empty(0)
         else:
-            slots = np.empty(0, np.uint8)
+            slots = np.empty(0, np.uint32)
             pairs, shares = np.ascontiguousarray(pairs), np.ascontiguousarray(shares)
         self._found(kernel(K, exact, share, pairs, shares, at, self.start, self.rows, self.values, slots, reuse))
         if cells and not reuse:
