@@ -1,6 +1,8 @@
+mod alike;
 mod between;
 mod handed;
 
+use alike::run;
 use between::{Between, Place, corners, mean};
 use handed::{Filled, Given, Real, higher, lower};
 use std::array::from_fn;
@@ -136,9 +138,9 @@ pub extern "C" fn boxed(label: Given<u16>, shape: &[usize; 3], mut out: Filled<[
     for (n, line) in label.chunks_exact(tall.max(1)).enumerate() {
         let (x, y) = (n / wide, n % wide);
         let mut z = 0;
-        for part in line.chunk_by(|a, b| a == b) {
-            let end = z + part.len();
-            if let Some(held) = (part[0] as usize).checked_sub(1).and_then(|k| out.get_mut(k)) {
+        while z < line.len() {
+            let end = z + run(line[z], &line[z..]);
+            if let Some(held) = (line[z] as usize).checked_sub(1).and_then(|k| out.get_mut(k)) {
                 for (k, (low, high)) in [(x, x + 1), (y, y + 1), (z, end)].into_iter().enumerate() {
                     held[k] = held[k].min(low);
                     held[k + 3] = held[k + 3].max(high);
