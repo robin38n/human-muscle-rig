@@ -251,14 +251,15 @@ class Areolar:
         self.points, self.least, self.gap = self.points[near], least[near], gap[near]
         self.pulls = np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0)
 
-    def _corners(self, P, points, face, other, weight):
-        faces = self.on.faces
+    def _corners(self, P, points, face, other, weight, end):
+        faces, total = self.on.faces, 0
         for start in range(0, len(face), 512):
             at = slice(start, start + 512)
             x, first, nearby = P[points[at]], faces[face[at]], self.ring[face[at]]
             same = (faces[nearby, :, None] == first[:, None, None, :]).any(axis=-1)
             row, col = np.nonzero((same.sum(axis=2) >= 1) & (nearby != face[at, None]))
             if not len(row):
+                end[at] = total
                 continue
             here = meshops.on_triangles(x, P[first])
             q = meshops.on_triangles(x[row], P[faces[nearby[row, col]]])
@@ -266,15 +267,15 @@ class Areolar:
             span = ((here[row] - q) ** 2).sum(axis=1)
             diff = 4 * np.abs(((q - x[row]) ** 2).sum(axis=1) - d)
             take = np.flatnonzero((span > diff) & (span > np.finfo(float).eps * d))
-            share = np.zeros(nearby.shape)
-            share[row[take], col[take]] = 1 - diff[take] / span[take]
-            best = np.arange(len(nearby)), share.argmax(axis=1)
-            weight[at] = share[best]
-            other[at] = np.where(weight[at] > 0, nearby[best], -1)
+            end[at] = total + np.cumsum(np.bincount(row[take], minlength=len(nearby)))
+            to = slice(total, total + len(take))
+            other[to] = nearby[row[take], col[take]]
+            weight[to] = 1 - diff[take] / span[take]
+            total += len(take)
 
     def _around(self, P, points, face, steps=0, move=None):
-        other = np.full(len(face), -1, np.int64)
-        weight = np.zeros(len(face))
+        size = len(face) * self.ring.shape[1]
+        other, weight, end = np.empty(size, np.int64), np.empty(size), np.empty(len(face), np.int64)
         if kernel := move or _corner():
             kernel(
                 np.ascontiguousarray(P, float),
@@ -287,10 +288,26 @@ class Areolar:
                 np.ascontiguousarray(face, np.int64),
                 other,
                 weight,
+                end,
             )
         else:
-            self._corners(P, points, face, other, weight)
-        return other, weight
+            self._corners(P, points, face, other, weight, end)
+        count = end[-1] if len(face) else 0
+        row = np.searchsorted(end, np.arange(count), side="right")
+        return row, other[:count], weight[:count]
+
+    def _together(self, P, points, face, row, adjacent, fraction):
+        native.compiled("projection", "together")(
+            np.ascontiguousarray(P, float),
+            self.on.faces,
+            np.ascontiguousarray(points, np.int64),
+            np.ascontiguousarray(face, np.int64),
+            np.ascontiguousarray(row, np.int64),
+            adjacent,
+            fraction,
+            len(face),
+            len(row),
+        )
 
     def _between(self, P, points, face, around=None):
         source = np.array(face, np.int64, copy=True, order="C")
@@ -314,19 +331,20 @@ class Areolar:
                 source[again] = other[again]
                 i, j, fraction, _ = self._overlap(P, points[again], source[again])
                 portions[again[i], j] = fraction
+        more, extra, weight = self._around(P, points, face) if around is None else around
+        if len(more):
+            agree = (self.across[source[more]] == extra[:, None]) & (portions[more] > 0)
+            added, slot = np.nonzero(agree)
+            np.maximum.at(portions, (more[added], slot), weight[added])
+            uncounted = ~agree.any(axis=1)
+            more, extra, weight = more[uncounted], extra[uncounted], weight[uncounted]
         i, j = np.nonzero(portions)
         fraction, adjacent = portions[i, j], self.across[source[i], j]
-        other, weight = self._around(P, points, face) if around is None else around
-        agree = adjacent == other[i]
-        fraction[agree] = np.maximum(fraction[agree], weight[i[agree]])
-        additional = other >= 0
-        additional[i[agree]] = False
-        more = np.flatnonzero(additional)
         origin = source[i]
         if len(more):
             i = np.concatenate((i, more))
-            fraction = np.concatenate((fraction, weight[more]))
-            adjacent = np.concatenate((adjacent, other[more]))
+            fraction = np.concatenate((fraction, weight))
+            adjacent = np.concatenate((adjacent, extra))
             origin = np.concatenate((origin, face[more]))
         if not len(i):
             return None
@@ -335,6 +353,10 @@ class Areolar:
             if not keep.any():
                 return None
             i, adjacent, fraction = i[keep], adjacent[keep], fraction[keep]
+        self._together(P, points, face, i, adjacent, fraction)
+        seen = fraction > 0
+        if not seen.all():
+            i, adjacent, fraction = i[seen], adjacent[seen], fraction[seen]
         keep = 1 / (1 + np.bincount(i, fraction, minlength=len(points)))
         return i, adjacent, fraction * keep[i], keep
 

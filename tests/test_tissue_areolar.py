@@ -140,7 +140,7 @@ def test_a_tied_face_and_a_gain_below_a_nanometre_leave_a_pull_where_it_was():
     face, points = np.array([0], np.int64), np.array([3], np.int64)
     for distance, expected in ((0.0, 0), (0.5e-9, 0), (2e-9, 1)):
         P[4, 2] = distance
-        areolar._glide()(P, faces, ring, points, 1, 2, 1, face, np.empty_like(face), np.empty(1))
+        areolar._glide()(P, faces, ring, points, 1, 2, 1, face, np.empty(2, np.int64), np.empty(2), np.empty_like(face))
         assert face[0] == expected
 
 
@@ -150,7 +150,19 @@ def test_a_truncated_ring_can_leave_out_the_start_and_break_ties_by_the_ring_ord
     faces = np.array([[0, 1, 2], [4, 1, 2], [4, 1, 2]], np.int64)
     ring = np.array([[2, 1], [1, 0], [2, 0]], np.int64)
     face = np.array([0], np.int64)
-    args = P, faces, ring, np.array([3], np.int64), 1, 2, 1, face, np.empty_like(face), np.empty(1)
+    args = (
+        P,
+        faces,
+        ring,
+        np.array([3], np.int64),
+        1,
+        2,
+        1,
+        face,
+        np.empty(2, np.int64),
+        np.empty(2),
+        np.empty_like(face),
+    )
     areolar._glide()(*args)
     assert face[0] == 2
     areolar._glide()(*args)
@@ -706,3 +718,68 @@ def test_two_folds_share_the_direct_pull_when_both_faces_are_equally_near():
     assert a[0] == pytest.approx(a[1]) and a[1] > 0
     assert a.sum() == pytest.approx(GAP**2 * areolar.PULL / (6 * np.sqrt(2)))
     np.testing.assert_allclose(forces(1.0e-11), forces(-1.0e-11), rtol=1.0e-6, atol=0.0)
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_an_extra_edge_on_one_side_of_a_fold_leaves_the_force_balanced(native, monkeypatch):
+    if not native:
+        monkeypatch.setattr(areolar, "_glide", lambda: None)
+        monkeypatch.setattr(areolar, "_corner", lambda: None)
+        monkeypatch.setattr(areolar, "_split", lambda: None)
+    P = np.array([[0, 0, -10], [0, 0, 10], [10, 0, 0], [0, 4, -10], [0, 4, 10], [2, 2, 0]]) * 0.001
+    F = np.array([[0, 1, 2], [1, 0, 3], [1, 3, 4]], np.int64)
+    body = np.array([1, 1, 1, 1, 1, 0])
+    on = areolar.touch.Surfaces.of(P, F, np.zeros(len(P), int), body, np.full((len(P), 1), -1), np.full(len(P), GAP))
+    layer = areolar.Areolar(on, P, 1, [1], body == 0)
+    layer.points = np.array([5], np.int64)
+    layer.least, layer.gap = np.array([GAP]), np.zeros((1, 2))
+    for z in (-1e-9, 0, 1e-9):
+        P[-1, 2] = z
+        for face in range(3):
+            layer.pulls = np.array([0]), np.array([face], np.int64), np.array([1.0])
+            pull = layer.glide(P)
+            assert pull.size.sum() == pytest.approx(1.0)
+            np.testing.assert_allclose(pull.pressed(P, False)[1].sum((0, 1)), [0.5, 0.5, 0.0], atol=1e-6)
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_a_pull_in_a_three_way_corner_is_shared_across_both_competing_faces(native, monkeypatch):
+    if not native:
+        monkeypatch.setattr(areolar, "_corner", lambda: None)
+        monkeypatch.setattr(areolar, "_split", lambda: None)
+    P = np.array([[0, 0, 0], [8, 0, 0], [0, 0, 8], [0, 8, 0], [8, 0, 0], [0, 0, 8], [0, 8, 0], [2, 2, 2]]) * 0.001
+    F = np.array([[0, 2, 1], [0, 4, 3], [0, 6, 5]], np.int64)
+    body = np.array([1, 1, 1, 1, 1, 1, 1, 0])
+    on = areolar.touch.Surfaces.of(P, F, np.zeros(len(P), int), body, np.full((len(P), 1), -1), np.full(len(P), GAP))
+    layer = areolar.Areolar(on, P, 1, [1], body == 0)
+    for dx in (-1e-10, 0, 1e-10):
+        P[-1, 0] = 0.002 + dx
+        face, point = np.arange(3, dtype=np.int64), np.full(3, 7, np.int64)
+        i, adjacent, fraction, keep = layer._between(P, point, face)
+        weights = np.diag(keep)
+        np.add.at(weights, (i, adjacent), fraction)
+        np.testing.assert_allclose(weights, 1 / 3, atol=1e-6)
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_a_farther_projection_in_the_same_plane_only_pulls_when_the_nearer_face_is_bare(native, monkeypatch):
+    if not native:
+        monkeypatch.setattr(areolar, "_corner", lambda: None)
+        monkeypatch.setattr(areolar, "_split", lambda: None)
+    P = np.array([[0, 0, 0], [8, 0, 0], [0, 0, 8], [0, 8, 0], [0, 0, 8], [0, 0, 8], [0, 5, 8], [2, 2, 2]]) * 0.001
+    F = np.array([[0, 2, 1], [0, 3, 4], [0, 6, 5]], np.int64)
+    body = np.array([1, 1, 1, 1, 1, 1, 1, 0])
+    on = areolar.touch.Surfaces.of(P, F, np.zeros(len(P), int), body, np.full((len(P), 1), -1), np.full(len(P), GAP))
+    layer = areolar.Areolar(on, P, 1, [1], body == 0)
+    face, point = np.zeros(513, dtype=np.int64), np.full(513, 7, np.int64)
+    rows, adjacent, fraction, keep = layer._between(P, point, face)
+    np.testing.assert_array_equal(rows, np.arange(len(point)))
+    np.testing.assert_array_equal(adjacent, 1)
+    np.testing.assert_allclose(fraction, 0.5)
+    np.testing.assert_allclose(keep, 0.5)
+    on.bare = np.array([False, True, False])
+    rows, adjacent, fraction, keep = layer._between(P, point, face)
+    np.testing.assert_array_equal(rows, np.arange(len(point)))
+    np.testing.assert_array_equal(adjacent, 2)
+    assert np.all((0 < fraction) & (fraction < 0.5))
+    np.testing.assert_allclose(fraction + keep, 1.0)

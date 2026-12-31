@@ -86,9 +86,11 @@ pub extern "C" fn glide(
     width: usize,
     strides: usize,
     mut face: Filled<usize>,
-    mut other: Filled<i64>,
+    mut other: Filled<usize>,
     mut weight: Filled<f64>,
+    mut end: Filled<usize>,
 ) {
+    let mut start = 0;
     for i in 0..count {
         let x = p[points[i]];
         for step in 0..=strides {
@@ -102,7 +104,7 @@ pub extern "C" fn glide(
             let limit = (distance + 1e-9).max(d.sqrt() * (5.0 / 3.0));
             let (low, high) = (x.map(|v| v - limit), x.map(|v| v + limit));
             let (mut nearest, mut best) = (current, distance);
-            let (mut second, mut side) = (-1, 0.0);
+            let mut after = start;
             for &k in nearby {
                 if k == current {
                     continue;
@@ -127,20 +129,87 @@ pub extern "C" fn glide(
                 let diff = 4.0 * (dot(w, w) - d).abs();
                 let gap = difference(here, q);
                 let span = dot(gap, gap);
-                if span <= diff || span <= f64::EPSILON * d || 1.0 - diff / span <= side {
+                if span <= diff || span <= f64::EPSILON * d {
                     continue;
                 }
                 if f.iter().any(|v| origin.contains(v)) {
-                    second = k as i64;
-                    side = 1.0 - diff / span;
+                    other[after] = k;
+                    weight[after] = 1.0 - diff / span;
+                    after += 1;
                 }
             }
             if step == strides || best >= distance - 1e-9 {
-                other[i] = second;
-                weight[i] = side;
+                end[i] = after;
+                start = after;
                 break;
             }
             face[i] = nearest;
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn together(
+    p: Given<[f64; 3]>,
+    faces: Given<[usize; 3]>,
+    points: Given<usize>,
+    face: Given<usize>,
+    row: Given<usize>,
+    adjacent: Given<usize>,
+    mut weight: Filled<f64>,
+    count: usize,
+    n: usize,
+) {
+    let mut head = vec![n; count];
+    let mut next = vec![n; n];
+    for i in (0..n).rev() {
+        next[i] = head[row[i]];
+        head[row[i]] = i;
+    }
+    let mut part = Vec::new();
+    let mut scaled = Vec::new();
+    for i in 0..n {
+        let r = row[i];
+        if next[i] == n || head[r] != i {
+            continue;
+        }
+        let x = p[points[r]];
+        let here = project(x, faces[face[r]].map(|v| p[v]));
+        part.clear();
+        let mut j = i;
+        while j != n {
+            let q = project(x, faces[adjacent[j]].map(|v| p[v]));
+            let step = difference(q, here);
+            let d = difference(q, x);
+            part.push((j, step, dot(step, step), dot(d, d)));
+            j = next[j];
+        }
+        for &(k, a, _, d) in &part {
+            for &(_, b, _, q) in &part {
+                if d <= q {
+                    continue;
+                }
+                let delta = difference(a, b);
+                let gap = dot(delta, delta);
+                if gap > f64::EPSILON * d {
+                    weight[k] = weight[k].min((1.0 - 4.0 * (d - q) / gap).max(0.0));
+                }
+            }
+        }
+
+        for &(k, a, d, _) in &part {
+            let (mut total, mut top) = (0.0, 0.0_f64);
+            for &(m, b, q, _) in &part {
+                let v = difference(a, b);
+                let wide = 2.0 * dot(v, v) / (d + q).max(1e-300);
+                let shared = (1.0 - wide).max(0.0) * weight[m];
+                total += shared;
+                top = top.max(shared);
+            }
+            scaled.push((k, weight[k] * (top / total.max(1e-300))));
+        }
+        for (k, v) in scaled.drain(..) {
+            weight[k] = v;
         }
     }
 }

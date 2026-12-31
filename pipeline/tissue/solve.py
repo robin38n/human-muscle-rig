@@ -14,7 +14,7 @@ from ..tree import Tree
 from . import anatomy, areolar, cage, cells, equilibrium, expel, fibres, law, region, rest, wrap
 
 KEPT = BUILD / "tissue"
-VERSION = 29
+VERSION = 30
 LOAD = 30.0
 FIRST, MOST = 0.5, 8.0
 TRIES = 2
