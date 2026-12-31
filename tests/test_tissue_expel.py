@@ -55,6 +55,9 @@ def test_it_comes_out_on_one_side(name):
     s.on.bare = s.on.rigid[s.on.faces[:, 0]] > 0
     s.meet(none, P)
     assert s.on.bare.any() and s.out is not None
+    crossings = s.through
+    assert not s.uncover(none, P)
+    assert s.through == crossings
     _, inverse = np.unique(s.out.pairs[:, :3], axis=0, return_inverse=True)
     for k in range(inverse.max() + 1):
         ways = s.out.ways[inverse == k]

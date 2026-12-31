@@ -1299,7 +1299,10 @@ class System:
             self.met = found if self.met is None else self.met
             if not (on.bare & ~faces).any():
                 away = found[~expel.at_joints(on, P, found, self.yields, *self.tight)]
-                self.through, inside = len(away), expel.within(on, P, away, late)
+                self.through = len(away)
+                if self.through:
+                    late = (on.rigid[on.faces[:, 0]] > 0) & ~faces
+                inside = expel.within(on, P, away, late)
             still = np.isin(on.key(on.faces[:, touch.SIDES]), on.key(on.edges[found[:, 0]])).any(1)
             still[found[:, 1]] = True
             if not (still & late & ~on.bare).any():
