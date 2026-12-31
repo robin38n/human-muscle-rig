@@ -140,6 +140,17 @@ def test_a_face_costs_what_the_slopes_of_the_field_say(toothed):
     assert np.allclose(surface.misfit(corners), expected, rtol=0, atol=1e-12) and (off > 2).any() and thin[0] == 1
 
 
+def test_a_surface_read_far_from_itself_is_smoothed_whole(toothed):
+    field, (V, F) = toothed[0], _mesh(toothed[0])
+    surface = evened.Surface(field, GRID, SURFACE_OFFSET)
+    far = V[F[:50]] + [0, 0, 9 * H]
+    near = surface.normals(V), surface.misfit(V[F])
+    assert np.isnan(surface.blurred).mean() > 0.3
+    found = surface.normals(far), surface.misfit(far)
+    assert not np.isnan(surface.blurred).any() and all(np.isfinite(values).all() for values in found)
+    assert np.array_equal(surface.normals(V), near[0]) and np.array_equal(surface.misfit(V[F]), near[1])
+
+
 def test_a_thin_cord_keeps_its_girth():
     solid = np.broadcast_to((Y - 30 * H) ** 2 + (Z - 12 * H) ** 2 < (2 * H) ** 2, SHAPE) & (X > 5 * H) & (X < 65 * H)
     field = _field(solid)

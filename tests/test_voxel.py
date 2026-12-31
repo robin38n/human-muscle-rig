@@ -323,6 +323,17 @@ def test_the_voxels_of_a_surface_and_of_what_it_holds_are_those_found_by_hand():
         assert voxel.voxelize(V, F, voxel.Grid(whole.lo, shape, H)).shape == shape
 
 
+@pytest.mark.parametrize("mode, truncate", [("reflect", 4), ("nearest", 3)])
+@pytest.mark.parametrize("shape", [(30, 21, 40), (3, 50, 17)])
+def test_a_field_smoothed_near_some_cells_has_there_the_bits_of_the_whole(shape, mode, truncate):
+    rng = np.random.default_rng(0)
+    field, near = rng.normal(size=shape).astype(np.float32), voxel.smoothed(rng.normal(size=shape), 2) > 0.1
+    found = voxel.smoothed_near(field, 1.6, near, mode, truncate)
+    whole = ndimage.gaussian_filter(field, 1.6, mode=mode, truncate=truncate)
+    assert np.array_equal(found[near], whole[near]) and 0 < near.sum() < np.isfinite(found).sum() < field.size
+    assert np.isnan(voxel.smoothed_near(field, 1.6, np.zeros(shape, bool))).all()
+
+
 def test_only_fields_of_floats_are_smoothed():
     with pytest.raises(TypeError, match="int64 is not a float32 or float64 field"):
         voxel.smoothed(np.zeros((3, 4, 5), np.int64), 1.0)

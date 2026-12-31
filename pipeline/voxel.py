@@ -293,6 +293,20 @@ def _radius(sigma):
     return int(4 * float(sigma) + 0.5)
 
 
+def _shares(sigma, radius):
+    share = np.exp(-0.5 / (sigma * sigma) * np.arange(-radius, radius + 1) ** 2)
+    return share / share.sum()
+
+
+def smoothed_near(field, sigma, near, mode="reflect", truncate=4):
+    radius, field = int(truncate * float(sigma) + 0.5), np.ascontiguousarray(field, np.float32)
+    place = np.concatenate([np.pad(np.arange(many), radius, mode=BEYOND[mode]) for many in field.shape])
+    out = np.full(field.shape, np.nan, np.float32)
+    smooth = native.compiled("voxel", "smoothed_singles_near")
+    smooth(field, field.shape, np.ascontiguousarray(near), place, _shares(sigma, radius), out)
+    return out
+
+
 def smoothed(field, sigma, mode="reflect", axes=None):
     if not (kernel := SMOOTHED.get(field.dtype.type)):
         raise TypeError(f"{field.dtype} is not a float32 or float64 field")
@@ -303,8 +317,7 @@ def smoothed(field, sigma, mode="reflect", axes=None):
     out = np.empty(field.shape, field.dtype)
     if not out.size:
         return out.reshape(field.shape[lead:])
-    share = np.exp(-0.5 / (sigma * sigma) * np.arange(-radius, radius + 1) ** 2)
-    share /= share.sum()
+    share = _shares(sigma, radius)
     strides = np.array([out.size // len(out), out.shape[2], 1])
     for n, axis in enumerate(axes):
         across = 1 if axis == 0 else 0

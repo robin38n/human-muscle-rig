@@ -9,6 +9,7 @@ RIM = (0.03, 0.10)
 END = (0.35, 0.60)
 BAND = 3.0
 BLUR = 1.6
+BESIDE = 5
 FAULT = 4e-6
 GAIN = 1e-6
 THIN = 0.0012
@@ -54,10 +55,10 @@ def _runs(V, F, grid):
     facing = native.compiled("evened", "facing")
     facing(np.ascontiguousarray(V, np.float64), np.ascontiguousarray(F, np.int64), grid.origin, h, shape, held, shares)
     held = voxel.highest(held.reshape(shape), 3)
-    turns = np.empty((held.sum(), 3, 3))
+    turns, near = np.empty((held.sum(), 3, 3)), np.pad(held, 1)
     for k, (i, j) in enumerate(((0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2))):
         share = np.pad(shares[:, k].reshape(shape).astype(np.float32), 1)
-        turns[:, i, j] = turns[:, j, i] = blurred(share, LOOK / h, 3)[1:-1, 1:-1, 1:-1][held]
+        turns[:, i, j] = turns[:, j, i] = voxel.smoothed_near(share, LOOK / h, near, "nearest", 3)[near]
     values, ways = solvers.symmetric_ways(turns)
     values = np.maximum(values, 0) / np.maximum(values.sum(axis=1, keepdims=True), 1e-30)
     rim = _ramp(values[:, 1], RIM) * (1 - _ramp(values[:, 0] / np.maximum(values[:, 1], 1e-9), END))
@@ -125,7 +126,14 @@ def rippled(field, grid, level):
 class Surface:
     def __init__(self, field, grid, level):
         self.field, self.grid, self.level = field, grid, level
-        self.blurred = voxel.smoothed(field, BLUR)
+        self.blurred = voxel.smoothed_near(field, BLUR, np.abs(field - level) < BESIDE * grid.h)
+
+    def _of_blurred(self, read):
+        found = read(self.blurred)
+        if np.isnan(found).any():
+            self.blurred = voxel.smoothed(self.field, BLUR)
+            found = read(self.blurred)
+        return found
 
     def _slope(self, field, places):
         places = np.ascontiguousarray(places, np.float64)
@@ -134,7 +142,8 @@ class Surface:
         return out
 
     def normals(self, points):
-        slope = self._slope(self.blurred, self.grid.index(points.reshape(-1, 3)))
+        places = self.grid.index(points.reshape(-1, 3))
+        slope = self._of_blurred(lambda blurred: self._slope(blurred, places))
         return (slope / np.maximum(np.linalg.norm(slope, axis=1, keepdims=True), 1e-12)).reshape(points.shape)
 
     def onto(self, points, rounds=3):
@@ -146,13 +155,16 @@ class Surface:
         return self.grid.world(places)
 
     def misfit(self, corners):
-        corners = np.ascontiguousarray(corners, np.float64)
-        out = np.empty(len(corners))
-        field, lo = np.ascontiguousarray(self.blurred), np.asarray(self.grid.lo, np.float64)
-        misfit = native.compiled("evened", "misfit")
-        samples = SAMPLES.reshape(-1, 2, 3).swapaxes(1, 2)
-        misfit(field, field.shape, self.grid.h, lo, corners, np.ascontiguousarray(samples), THIN, SLIVER, OVER, out)
-        return out
+        corners, lo = np.ascontiguousarray(corners, np.float64), np.asarray(self.grid.lo, np.float64)
+        samples = np.ascontiguousarray(SAMPLES.reshape(-1, 2, 3).swapaxes(1, 2))
+        given = self.field.shape, self.grid.h, lo, corners, samples, THIN, SLIVER, OVER
+
+        def read(blurred):
+            out = np.empty(len(corners))
+            native.compiled("evened", "misfit")(blurred, *given, out)
+            return out
+
+        return self._of_blurred(read)
 
 
 def short(V, F, surface, longest=SPLIT):
