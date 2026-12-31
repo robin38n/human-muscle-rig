@@ -223,7 +223,9 @@ def proofs(body=BODY):
 def extended(points, edges):
     if edges is None:
         return points
-    return np.concatenate([points, points[edges].mean(1)])
+    for part in meshops.generations(len(points), edges):
+        points = np.concatenate([points, points[part].mean(1)])
+    return points
 
 
 @dataclass
@@ -284,7 +286,7 @@ def load(skeleton, meshes, log=print, body=BODY):
                     edges.ndim != 2
                     or edges.shape[1] != 2
                     or (edges < 0).any()
-                    or (edges >= len(V)).any()
+                    or (edges >= (len(V) + np.arange(len(edges)))[:, None]).any()
                     or len(V) + len(edges) != len(out.rest[name])
                     or faces.ndim != 2
                     or faces.shape[1] != 3

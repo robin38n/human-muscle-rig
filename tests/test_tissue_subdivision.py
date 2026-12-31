@@ -53,8 +53,28 @@ def test_the_old_surface_is_divided_only_after_skinning():
     assert fit._today(["a", "b", "c"], half, {}, shifted) is shifted
 
 
-def test_the_same_faces_and_shade_reach_both_sides_of_the_model(tmp_path, monkeypatch):
+def test_split_edges_use_their_parents_for_positions_and_weights():
+    edges = np.array([[0, 1], [1, 2], [0, 3], [4, 5]])
+    points = np.array([0.0, 4.0, 8.0])
+    np.testing.assert_array_equal(forms.extended(points, edges), [0, 4, 8, 2, 6, 1, 3.5])
+    weights = forms.extended(np.eye(3), edges)
+    np.testing.assert_array_equal(weights[-1], [0.375, 0.375, 0.25])
+    for wrong in (np.array([[0, 3]]), np.array([[0, 1], [1, 5]]), np.array([[-1, 0]])):
+        with pytest.raises(ValueError, match="already exist"):
+            forms.extended(points, wrong)
+
+
+@pytest.mark.parametrize("twice", [False, True])
+def test_the_same_faces_and_shade_reach_both_sides_of_the_model(tmp_path, monkeypatch, twice):
     V, F, X, G, edges = _triangle()
+    shade = [0, 0.1, 0.2, 0.05]
+    if twice:
+        cur, which = meshops.edges_of(G)
+        split = (cur == [0, 3]).all(1)
+        X, G = meshops.halved(X, G, cur, which, split)
+        edges = np.vstack([edges, cur[split]])
+        shade.append(0.025)
+    n = len(X)
     monkeypatch.setattr(forms, "FITTED", tmp_path)
     sk = skeleton()
     sk.config["opened"] = []
@@ -72,8 +92,8 @@ def test_the_same_faces_and_shade_reach_both_sides_of_the_model(tmp_path, monkey
         "a/V": X,
         "a/edges": edges,
         "a/faces": G,
-        "a/joints": weights(4)[0],
-        "a/weights": weights(4)[1],
+        "a/joints": weights(n)[0],
+        "a/weights": weights(n)[1],
     }
     meshes = {"a": [("a", V, F)]}
     monkeypatch.setattr(model.lattice, "load_meshes", lambda: meshes)
@@ -88,19 +108,19 @@ def test_the_same_faces_and_shade_reach_both_sides_of_the_model(tmp_path, monkey
     m = model._assemble(lambda *_: None)
     assert m.divided
     layer = m.layers["muscles"]
-    np.testing.assert_array_equal(layer.F[:2], G)
+    np.testing.assert_array_equal(layer.F[: len(G)], G)
     own, actual = tissue._region(m, meshes, ["a"])
-    np.testing.assert_array_equal(own[0][1], np.arange(4))
+    np.testing.assert_array_equal(own[0][1], np.arange(n))
     np.testing.assert_array_equal(actual[0], G)
-    np.testing.assert_allclose(layer.V[:4], X)
-    np.testing.assert_allclose(layer.V[4:], X * [-1, 1, 1])
-    np.testing.assert_allclose(layer.occlusion, [0, 0.1, 0.2, 0.05, 0.3, 0.4, 0.5, 0.35])
-    assert np.array_equal(layer.joints[:, 0], [1] * 4 + [2] * 4)
+    np.testing.assert_allclose(layer.V[:n], X)
+    np.testing.assert_allclose(layer.V[n:], X * [-1, 1, 1])
+    np.testing.assert_allclose(layer.occlusion, np.r_[shade, np.add(shade, 0.3)])
+    assert np.array_equal(layer.joints[:, 0], [1] * n + [2] * n)
     base = model.untouched(m)
     assert not base.plain and not base.divided
     before = base.layers["muscles"]
     np.testing.assert_allclose(before.V[:3], V)
-    assert len(before.F) == 2 and len(before.V) == 6 and len(layer.V) == 8
+    assert len(before.F) == 2 and len(before.V) == 6 and len(layer.V) == 2 * n
     for wrong in ({"a/edges": edges + 3}, {"a/faces": G - 1}, {"a/V": V}, {"a/edges": edges[:, 0]}):
         np.savez(forms.path(), version=forms.VERSION, **(data | wrong))
         with pytest.raises(ValueError, match="invalid subdivision"):

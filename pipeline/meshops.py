@@ -112,6 +112,17 @@ def refine(V, F, inside):
     return halved(V, F, edges, which, split)
 
 
+def generations(n, edges):
+    while len(edges):
+        later = np.flatnonzero((edges >= n).any(1))
+        stop = int(later[0]) if len(later) else len(edges)
+        if not stop or (edges[:stop] < 0).any():
+            raise ValueError("an edge must start and end at points that already exist")
+        yield edges[:stop]
+        edges = edges[stop:]
+        n += stop
+
+
 def halved(V, F, edges, which, split):
     index = np.full(len(edges), -1)
     index[split] = len(V) + np.arange(split.sum())
