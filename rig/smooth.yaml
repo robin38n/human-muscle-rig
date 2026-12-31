@@ -22,6 +22,7 @@ poses:
   squatting: {upper_arm: {flexion: 122, rotation: -30}, thigh: {flexion: 129, abduction: 20, rotation: 14}, shin: {flexion: 116, rotation: -30}, foot: {dorsiflexion: 26, inversion: -12}}
   knee bent 90: {shin: {flexion: 90}}
   knee bent 100: {shin: {flexion: 100}}
+  knee bent 140: {shin: {flexion: 140}}
   toes bent up 60: {toes: {extension: 60}}
   foot down 45: {foot: {dorsiflexion: -45}}
   foot down 60: {foot: {dorsiflexion: -60}}
@@ -535,6 +536,26 @@ places:
     of: [calcaneal_tendon]
     measures:
       over: {limit: {male: 0.1, female: 0.1}, of: [flexor_hallucis_longus, flexor_digitorum_longus], under: [calcaneal_tendon]}
+  leg-11:
+    where: lower edge of vastus medialis on the thigh bone and the kneecap
+    pose: knee bent 90
+    view: [60, 0]
+    at: {male: [-0.055, 0.415, 0.115], female: [-0.05, 0.381, 0.108]}
+    radius: 36
+    part: leg
+    of: [vastus_medialis]
+    measures:
+      loose: {limit: {male: 12.3, female: 13.5}, bones: [femur, patella]}
+  leg-12:
+    where: vastus medialis over the inner condyle, knee bent as far as it goes
+    pose: knee bent 140
+    view: [60, -25]
+    at: {male: [-0.055, 0.415, 0.115], female: [-0.05, 0.381, 0.108]}
+    radius: 36
+    part: leg
+    of: [vastus_medialis]
+    measures:
+      over: {limit: {male: 0.1, female: 0.1}, of: [femur], under: [vastus_medialis], within: 14}
 
 everywhere:
   poses: [rest, arms forward 90 and knees bent 60, arms forward 130 and fists, arms overhead, hang, arms out 45 and turned out, arms out 45 and turned in, arms out 90 and elbows bent, arms out 150, arm across the chest, arms back 50, arms far back, blades up, blades back and down, trunk forward, trunk back, trunk to the left, trunk to the right, turned to the left, turned to the right, hips and knees bent 90, squatting]

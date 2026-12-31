@@ -842,8 +842,8 @@ binding:
       - {joint: forearm, span: [-0.02, 0.042], halfway: 2, muscles: [anconeus]}
       - {joint: shin, span: [-0.10, 0.08], halfway: 1, muscles: [semitendinosus, semimembranosus, gracilis, sartorius]}
       - joint: shin
-        span: [-0.09, 0]
-        halfway: 0.75
+        span: [-0.085, 0]
+        halfway: 0.5
         muscles: [rectus_femoris, vastus_intermedius, vastus_medialis, vastus_lateralis]
       - {joint: shin, span: [-0.07, 0.04], halfway: 1, muscles: [gastrocnemius_medial, gastrocnemius_lateral, soleus]}
       - {joint: shin, span: [-0.05, 0.05], muscles: [popliteus]}
