@@ -22,11 +22,15 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      - name: Fetch what main was before the push, for the same test
+      - name: Fetch the last commit that main had before the push and still has, for the same test
         if: github.event_name == 'push'
         env:
-          BEFORE: ${{ github.event.before }}
-        run: git fetch --depth 1 origin "$BEFORE" && echo "BEFORE_PUSH=$BEFORE" >> "$GITHUB_ENV"
+          GH_TOKEN: ${{ github.token }}
+          PUSH: ${{ github.event.before }}...${{ github.sha }}
+        run: |
+          BEFORE=$(gh api "repos/$GITHUB_REPOSITORY/compare/$PUSH" --jq .merge_base_commit.sha)
+          git fetch --depth 1 origin "$BEFORE"
+          echo "BEFORE_PUSH=$BEFORE" >> "$GITHUB_ENV"
       - run: pipx install uv
       - run: uv sync --locked --no-install-package bpy
       - run: uv run --no-sync ruff check .
