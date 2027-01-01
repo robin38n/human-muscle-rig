@@ -19,9 +19,9 @@ def place(request):
         yield request.param
 
 
-def test_small_systems_and_most_processes_stay_off_the_card(place, monkeypatch):
+def test_small_systems_and_few_processes_share_the_card(place, monkeypatch):
     monkeypatch.setattr(device, "_best", lambda: wp.get_device(place))
-    assert [device.on_card(many) for many in (1, 12)] == ([0, 0] if place == "cpu" else [1, device.ON_CARD])
+    assert device.workers(12) == (12 if place == "cpu" else device.ON_CARD) and device.workers(1) == 1
     for cubes, there in ((device.SMALL - 1, "cpu"), (device.SMALL, place)):
         with device.fit_for(cubes):
             assert device.here().alias == there

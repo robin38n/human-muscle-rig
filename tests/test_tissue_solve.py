@@ -55,17 +55,15 @@ def test_a_checkpoint_changes_only_when_the_entire_write_succeeds(tmp_path, prot
 def test_pool_obeys_the_process_budget_before_limiting_worker_threads(monkeypatch):
     monkeypatch.setenv("PIPELINE_JOBS", "3")
     monkeypatch.setattr(os, "cpu_count", lambda: 32)
-    for on_card, asked, crews in ((0, None, [3]), (2, None, [2, 1]), (2, 2, [2]), (1, 1, [1])):
-        monkeypatch.setattr(solve.device, "on_card", lambda workers, many=on_card: many)
-        with patch.object(solve, "ProcessPoolExecutor") as pool:
-            solve.run([], workers=asked)
-        assert [call.args[0] for call in pool.call_args_list] == crews
-        starts = [call.args[2] for call in pool.call_args_list]
-        assert starts == [None, solve.device.without_card][: len(crews)]
+    with patch.object(solve, "ProcessPoolExecutor") as pool:
+        solve.run([])
+        assert pool.call_args.args[0] == 3
         assert os.environ["PIPELINE_JOBS"] == "3"
+        solve.run([], workers=2)
+        assert pool.call_args.args[0] == 2
 
 
-def test_the_card_gets_the_longest_chains_and_the_processor_what_little_hangs_on(tmp_path, monkeypatch):
+def test_the_pose_that_the_longest_chain_of_others_waits_for_comes_first(tmp_path, monkeypatch):
     chain, leaves = [at(20, 0), at(40, 0), at(60, 0)], [at(0, 10), at(0, -30)]
     works = [_work(tmp_path, monkeypatch, [*leaves, *chain], REST)]
     assert solve._chains(works[0].ways) == {leaves[0]: 1, leaves[1]: 1, **dict(zip(chain, (3, 2, 1)))}

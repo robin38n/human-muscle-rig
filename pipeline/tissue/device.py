@@ -7,7 +7,7 @@ import warp as wp
 
 wp.config.log_level = wp.LOG_WARNING
 UNROLLED = {False: 5, True: 1}
-SMALL, ON_CARD = 800, 2
+SMALL, ON_CARD = 800, 3
 _chosen = []
 
 
@@ -30,12 +30,8 @@ def on(name):
         _chosen.pop()
 
 
-def on_card(workers):
-    return min(workers, ON_CARD) if _best().is_cuda else 0
-
-
-def without_card():
-    os.environ["PIPELINE_GPU"] = "0"
+def workers(jobs):
+    return min(jobs, ON_CARD) if _best().is_cuda else jobs
 
 
 def fit_for(cubes):

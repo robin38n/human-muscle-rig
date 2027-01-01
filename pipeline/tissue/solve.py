@@ -1,4 +1,3 @@
-import contextlib
 import dataclasses
 import os
 import pickle
@@ -523,14 +522,6 @@ def _longest_first(works):
     return [asked for *_, asked in sorted(every, key=lambda one: one[:2], reverse=True)]
 
 
-def _crews(workers, stack):
-    on_card = device.on_card(workers)
-    for many, left, start in ((on_card, 0, None), (workers - on_card, on_card, on_card and device.without_card)):
-        if many:
-            pool = ProcessPoolExecutor(many, get_context("spawn"), start or None)
-            yield stack.enter_context(pool), many, left
-
-
 def run(
     names,
     sets=ALL,
@@ -556,25 +547,21 @@ def run(
             anatomy.release()
         works.append(work)
     del halves
-    workers = workers or parallel.jobs()
+    workers = workers or device.workers(parallel.jobs())
     given = {"PIPELINE_JOBS": str(threads), "OPENBLAS_NUM_THREADS": str(threads)}
     before, running = {k: os.environ.get(k) for k in given}, {}
     os.environ.update(given)
     try:
-        with contextlib.ExitStack() as stack:
-            crews = list(_crews(workers, stack))
+        with ProcessPoolExecutor(workers, mp_context=get_context("spawn")) as pool:
             while True:
-                for pool, many, left in crews:
-                    while [own for own, *_ in running.values()].count(pool) < many:
-                        if len(ready := _longest_first(works)) <= left:
-                            break
-                        work, place, source = ready[-1 if left else 0]
-                        work.busy.add(place)
-                        running[pool.submit(_reach, *work.job(place, source))] = pool, work, place, source
+                while len(running) < workers and (ready := _longest_first(works)):
+                    work, place, source = ready[0]
+                    work.busy.add(place)
+                    running[pool.submit(_reach, *work.job(place, source))] = work, place, source
                 if not running:
                     break
                 for future in wait(running, return_when=FIRST_COMPLETED).done:
-                    _, work, place, source = running.pop(future)
+                    work, place, source = running.pop(future)
                     work.busy.discard(place)
                     work.came(place, source, *future.result())
     finally:
