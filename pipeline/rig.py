@@ -7,7 +7,7 @@ import numpy as np
 
 from . import bodies, catalog, kept, lattice, meshops, solvers, tables
 from .paths import BODIES, BODY, BUILD, RIG, build_of
-from .tree import Tree
+from .tree import Surface, Tree
 
 MIRROR_AXIS = np.array([1.0, -1.0, -1.0])
 MIRROR_POINT = np.array([-1.0, 1.0, 1.0])
@@ -172,6 +172,43 @@ def _roll(A, faces, B, reach=0.008, step=0.004):
     return start + solvers.circle_axis(on, own, len(slices), 0.012, 0.0005) @ across
 
 
+def _turn(axis, degrees):
+    (x, y, z), a = axis, np.radians(degrees)
+    across = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
+    return np.eye(3) + np.sin(a) * across + (1 - np.cos(a)) * across @ across
+
+
+def _least_gap(bone, points, touching=2e-4):
+    place, face, distance, height = bone.nearest(points)
+    gap = np.where(height < 0, -distance, distance)
+    least = gap.argmin()
+    if distance[least] < touching:
+        return gap[least], _unit(bone.normals(face[least : least + 1])[0])
+    return gap[least], _unit(points[least] - place[least]) * np.sign(gap[least])
+
+
+def _rolling(still, moving, axis, start, bends, apart, near=0.07, rounds=20, settled=1e-5):
+    flat = np.stack([(one := _unit(np.cross(axis, [0.0, 1.0, 0.0]))), np.cross(axis, one)])
+    (A, B), (bone, other) = (
+        [V[np.linalg.norm(V - start, axis=1) < near] for V, _ in (still, moving)],
+        [Surface(*mesh) for mesh in (still, moving)],
+    )
+    turns, centre = [_turn(axis, degrees) for degrees in bends], np.array(start)
+    for _ in range(rounds):
+        ways, short = np.empty((len(turns), 2)), np.empty(len(turns))
+        for k, turn in enumerate(turns):
+            gap, away = _least_gap(bone, (B - centre) @ turn.T + centre)
+            back, towards = _least_gap(other, (A - centre) @ turn + centre)
+            if back < gap:
+                gap, away = back, -turn @ towards
+            ways[k], short[k] = flat @ (away - turn.T @ away), apart - gap
+        move = solvers.least_squares(ways, short) @ flat
+        centre = centre + move
+        if np.linalg.norm(move) < settled:
+            return centre
+    raise ValueError("the joint finds no place at which one bone rolls on the other")
+
+
 def _flat(A):
     return solvers.principal_ways(A)[2]
 
@@ -205,6 +242,16 @@ def _unit(v):
     return v / np.linalg.norm(v)
 
 
+def _placed(joint, structures, mesh=lattice.part_mesh):
+    if "rolling" not in joint["at"]:
+        return _position(joint["at"], structures, mesh)
+    spec = joint["at"]["rolling"]
+    still, moving = (meshops.merge([mesh(p) for p in _parts(structures, ref)]) for ref in spec["bones"])
+    start = _ball(still[0], moving[0])
+    axis = _axis(joint["dof"]["flexion"], start, None, moving[0].mean(0), structures, mesh)
+    return _rolling(still, moving, axis, start, np.arange(spec["from"], spec["to"] + 1, 10), spec["apart"])
+
+
 def _axis(spec, position, child, bound, structures, mesh=lattice.part_mesh):
     axis = spec["axis"]
     if axis == "bone":
@@ -213,7 +260,8 @@ def _axis(spec, position, child, bound, structures, mesh=lattice.part_mesh):
         axis = _unit(_position(axis["towards"], structures, mesh) - position)
     elif isinstance(axis, dict) and "across" in axis:
         pts = _points(structures, axis["across"], mesh)
-        near = pts[np.linalg.norm(pts - position, axis=1) < axis.get("reach", 0.045)]
+        middle = _position(axis["round"], structures, mesh) if "round" in axis else position
+        near = pts[np.linalg.norm(pts - middle, axis=1) < axis.get("reach", 0.045)]
         axis = solvers.principal_ways(near)[0]
     elif isinstance(axis, dict):
         ((kind, refs),) = axis.items()
@@ -265,7 +313,7 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
 
     base = {}
     for joint in config["joints"]:
-        position = _position(joint["at"], structures, mesh)
+        position = _placed(joint, structures, mesh)
         paired = joint.get("side") == "paired"
         if not paired:
             position[0] = 0.0

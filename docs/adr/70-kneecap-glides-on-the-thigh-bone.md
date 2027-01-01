@@ -1,6 +1,6 @@
 # 70. The kneecap glides on the thigh bone on a joint of its own
 
-Accepted 2026-12-31
+Accepted 2026-12-31. Superseded by [ADR 73](73-knee-bends-about-one-axis.md).
 
 A kneecap fixed to the shin stands off the thigh bone when the knee bends. The muscle above it then hangs over a hollow. In a body it glides over the end of the thigh bone.
 

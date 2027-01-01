@@ -63,6 +63,24 @@ def test_the_kneecap_glides_on_the_thigh_bone(built):
         assert -2.5 < least < 4, f"{least:.1f} mm off the thigh bone at {bend} degrees"
 
 
+def least_gap(m, still, moving, bend):
+    M = seen_from("thigh_r", m, flexion=bend)[m.skeleton.index("shin_r")]
+    (A, _, _, E), (B, _, _, F) = part(m, still), part(m, moving)
+    B, least = B @ M[:3, :3].T + M[:3, 3], []
+    for (V, faces), points in (((A, E), B), ((B, F), A)):
+        _, _, off, height = Surface(V, faces).nearest(points)
+        least.append(np.where(height < 0, -off, off).min())
+    return min(least) * 1000
+
+
+def test_the_thigh_bone_rolls_on_the_shin_and_does_not_sink_into_it(built):
+    for bend in range(20, 151, 10):
+        least = least_gap(built, "femur", "tibia", bend)
+        assert 1.5 < least < 5, f"{least:.1f} mm between thigh bone and shin bone at {bend} degrees"
+    for bone in ("tibia", "fibula"):
+        assert least_gap(built, "femur", bone, 158) > -0.5
+
+
 def test_the_tendon_below_the_kneecap_keeps_its_length_until_the_deepest_bends(built):
     V, tendon = part(built, "patella")[0], part(built, "patellar_ligament")
     foot = np.argsort(tendon[0][:, 1])[:5]

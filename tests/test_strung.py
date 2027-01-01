@@ -4,6 +4,7 @@ from scipy.spatial import cKDTree
 
 from pipeline import pose, rig, strung
 from pipeline.paths import BODIES, build_of
+from pipeline.tree import Surface
 
 ANCHOR = np.array([0.0, 0.0, 0.0])
 SHOULDER = np.array([-0.10, 0.02, 0.0])
@@ -184,6 +185,19 @@ def test_collarbone_and_blade_turn_with_the_arm_as_bone_pins_found_them(built):
     for what, (low, high) in RAISED.items():
         assert low <= raised[what] <= high, f"{what} {raised[what]:.1f}"
     assert raised["up"] - rest["up"] > 28
+
+
+RAISED_TO = [*({"abduction": angle} for angle in (60, 90, 120)), *({"flexion": angle} for angle in (60, 90, 150))]
+
+
+@pytest.mark.parametrize("arm", RAISED_TO, ids=lambda arm: " ".join(f"{k} {v}" for k, v in arm.items()))
+def test_the_blade_glides_round_the_ribs_under_a_raised_arm(built, arm):
+    bones, cell = built.layers["bones"], {i.id: i.cell for i in built.instances}
+    P = pose.skinned(bones, pose.matrices(built.skeleton, {"upper_arm_r": arm}))
+    owner = bones.cell[bones.F[:, 0]]
+    blade, ribs = (bones.F[owner == cell[name]] for name in ("scapula_r", "ribs_r"))
+    _, _, off, height = Surface(P, ribs).nearest(np.concatenate([P[np.unique(blade)], P[blade].mean(axis=1)]))
+    assert -0.001 < np.where(height < 0, -off, off).min() < 0.009
 
 
 def test_the_shoulder_moves_with_the_raised_arm_as_far_as_in_a_body(built):
