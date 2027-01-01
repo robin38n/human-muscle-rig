@@ -394,14 +394,15 @@ def test_an_end_lies_on_its_bone_only_where_the_table_says_that_it_does(half):
 
 
 @pytest.mark.parametrize("way", [1, -1])
-def test_a_septum_runs_up_from_the_epicondyle_and_holds_what_lies_on_it_and_not_behind_the_bone(way):
+def test_what_comes_from_the_back_of_a_septum_looks_forwards_beside_the_edge_of_the_bone(way):
     V, F = box([-0.01, 0.0, -0.01], [0.01, 0.2, 0.01], (2, 40, 2))
     V[(V[:, 0] > 0.009) & (V[:, 1] < 0.011), 0] += 0.02
-    spots = np.array([[x, y, 0.013] for x in (0.0, 0.01, 0.03) for y in (0.01, 0.1, 0.3)])
-    half = types.SimpleNamespace(parts=lambda name: [name], bones={"humerus": (V * [way, 1, 1], F)})
-    half.soft = {"flesh": (spots * [way, 1, 1], None)}
-    held = anatomy.on_septum(half, "flesh", {"septum": {"humerus": 0.012}})["humerus"]
-    assert spots[held][:, :2].tolist() == [[0.01, 0.1], [0.03, 0.01]]
+    flesh, G = box([0.0, 0.005, -0.03], [0.03, 0.205, -0.008], (3, 4, 2))
+    half = types.SimpleNamespace(parts=lambda name: [name], bones={"humerus": (V * [way, 1, 1], F[:, ::way])})
+    half.soft = {"flesh": (flesh * [way, 1, 1], G[:, ::way])}
+    held = flesh[anatomy.on_septum(half, "flesh", {"septum": {"humerus": 0.022}})["humerus"]].round(3)
+    assert (held[:, 2] == -0.008).all() and held[:, 1].max() == 0.205
+    assert [0.03, 0.005, -0.008] in held.tolist() and held[:, 0].min() == 0.01
     assert anatomy.on_septum(half, "flesh", {}) == {}
 
 

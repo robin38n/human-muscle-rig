@@ -142,12 +142,13 @@ def _ridge(V, F, beside):
 
 
 def on_septum(half, structure, spec):
-    V, found = half.soft[structure][0], {}
+    (V, F), found = half.soft[structure], {}
     for bone, far in spec.get("septum", {}).items():
         for name in half.parts(bone):
             ridge, out = _ridge(*half.bones[name], V)
             away, at = Tree(ridge).query(V)
-            found[name] = np.flatnonzero((away < far) & (out * (V[:, 0] - ridge[at, 0]) > -ASIDE))
+            beside = out * (V[:, 0] - ridge[at, 0]) > -ASIDE
+            found[name] = np.flatnonzero((away < far) & beside & (meshops.vertex_normals(V, F)[:, 2] > 0))
     return found
 
 
