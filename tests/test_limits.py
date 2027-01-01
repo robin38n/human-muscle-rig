@@ -168,6 +168,29 @@ def test_elbow_and_fingers_are_bent_at_rest_as_the_ranges_say_and_can_be_straigh
     assert bent(built.skeleton, joint, own["limit"][0]) < 2
 
 
+def test_no_rule_keeps_a_range_short_of_its_end_in_every_pose(built):
+    ranges, seen = limits.load(built.skeleton), 0
+    for rule in limits.rules(built.skeleton):
+        for part in rule["parts"]:
+            joint, _, rotation = next(iter(part["of"])).rpartition(".")
+            own = ranges[joint].get(rotation) if len(part["of"]) == 1 else None
+            for k, (end, widest) in enumerate(zip(limits.ENDS, (min, max))):
+                for level in limits.LEVELS if own else ():
+                    tables = [table[level] for table in part.get(end, ()) if level in table]
+                    far = sum(widest(np.ravel(values)) for values in tables)
+                    assert not tables or widest(far, own[level][k]) == far, (rule["name"], joint, rotation, level)
+                    seen += bool(tables)
+    assert seen > 40
+
+
+def test_a_joint_with_one_axis_is_read_back_next_to_its_range(built):
+    sk, q = built.skeleton, np.tile(pose.IDENTITY, (1, len(built.skeleton.names), 1)).astype(float)
+    q[0, sk.index("radius_r")] = pose.quat(sk.axes["radius_r"]["supination"], -180.5)
+    (past,) = built.together.breaches(built.together.excess_of(q)[0])
+    low, _ = limits.load(sk)["radius_r"]["supination"]["limit"]
+    assert past.rule == "range" and past.by == pytest.approx(low + 180.5)
+
+
 def test_what_one_angle_moves_together_goes_as_far_as_each_of_it(built, monkeypatch):
     sk, ranges = built.skeleton, limits.load(built.skeleton)
     own = [ranges[joint]["flexion"]["limit"] for joint in sk.chains["fingers_01"]]

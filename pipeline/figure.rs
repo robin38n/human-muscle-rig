@@ -713,9 +713,9 @@ impl Rules<'_> {
     fn read(&self, figure: &Figure, joint: usize, reading: &Option<Three>, turn: Turn, out: &mut [f64]) {
         let own = span(&figure.first_axis, joint);
         let Some(three) = reading else {
-            if let [axis] = figure.axes[own] {
+            if let [axis] = figure.axes[own.clone()] {
                 let [x, y, z, w] = turn;
-                out[0] = wrapped((2.0 * dot(&[x, y, z], &axis).atan2(w)).to_degrees());
+                out[0] = within_turn((2.0 * dot(&[x, y, z], &axis).atan2(w)).to_degrees(), self.read_within[own.start]);
             }
             return;
         };

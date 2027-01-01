@@ -106,10 +106,10 @@ together:
     by: thigh.flexion
     at: [-55, -20, 0, 90, 120, 150]
     min:
-      easy: [-30, -30, -30, -30, -20, -10]
+      easy: [-48, -48, -48, -48, -20, -10]
       limit: [-65, -65, -65, -65, -38, -20]
       per: {thigh.abduction: {easy: -0.3, limit: -0.6}}
-    max: {easy: [28, 28, 40, 40, 40, 40], limit: [40, 53, 60, 60, 60, 60]}
+    max: {easy: [28, 28, 46, 46, 46, 46], limit: [40, 53, 60, 60, 60, 60]}
   knee_rotation:
     of: shin.rotation
     by: shin.flexion
@@ -185,7 +185,7 @@ together:
     of: hand.flexion
     by: fingers_01.flexion + fingers_02.flexion + fingers_03.flexion
     at: [0, 1080]
-    max: {easy: [70, 51], limit: [90, 66]}
+    max: {easy: [75, 51], limit: [90, 66]}
   fingers_back:
     of: fingers_01.flexion
     by: hand.flexion
