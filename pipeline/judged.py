@@ -145,7 +145,7 @@ class Sheets(_Held):
     def shares(self, stack, off):
         out = np.empty((len(stack), 3 * len(self.names)))
         self._each("lying", stack, out, self.figure, self, by_frame=(_of(off, np.float64),))
-        return out.reshape(-1, len(self.names), 3)
+        return out.reshape(len(stack), len(self.names), 3)
 
 
 class Region(_Held):

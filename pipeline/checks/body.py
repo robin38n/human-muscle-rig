@@ -399,7 +399,7 @@ class Lying:
         standing, through, _ = self.sheets.shares(stack, off).transpose(2, 0, 1)
         holes = self.holes.shares(stack, np.full((len(stack), len(self.holes.names)), np.inf))[..., 2] * HOLE_LOOKS**2
         kinds = (standing, names), (through, names), (holes, self.holes.names)
-        return [[max((0.0, ""), *zip(kind[n].tolist(), of)) for kind, of in kinds] for n in range(len(stack))]
+        return [[max([(0.0, ""), *zip(kind[n].tolist(), of)]) for kind, of in kinds] for n in range(len(stack))]
 
 
 def check_lying(m, clips, motion, values=None, lying=None, known=None):

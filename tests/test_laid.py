@@ -879,7 +879,7 @@ def test_the_lying_check_sees_shapes_of_the_muscle_and_what_lies_under_it():
     m, stack = _two_sheets()
     layers = {k: dataclasses.replace(layer, shapes=None, drive=None) for k, layer in m.layers.items()}
     plain = body.Lying(dataclasses.replace(m, layers=layers))(stack)
-    assert all(through[0] == apart[0] == 0 for apart, through in plain)
+    assert all(through[0] == apart[0] == 0 for apart, through, _ in plain)
     lying = body.Lying(m)
     rest, through, lifted = lying(stack)
     assert rest == plain[0]
