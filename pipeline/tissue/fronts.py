@@ -3,7 +3,7 @@ import functools
 import numpy as np
 import warp as wp
 
-from .. import blas, native
+from .. import blas, graph, native
 from . import blocks, device
 from .elements import Matrix, f
 
@@ -105,13 +105,17 @@ class Pattern:
         return parent
 
 
+def _empty(pattern):
+    out = blocks.Blocks()
+    out.place, out.first = device.given(pattern.place, wp.int32), device.given(pattern.start, wp.int32)
+    out.rows, out.lost = device.given(pattern.rows, wp.int32), device.zeros(1, wp.int32)
+    out.values = device.zeros(len(pattern.rows), Matrix)
+    return out
+
+
 class Assembly:
-    def __init__(self, pattern):
-        self.pattern, self.blocks = pattern, blocks.Blocks()
-        out = self.blocks
-        out.place, out.first = device.given(pattern.place, wp.int32), device.given(pattern.start, wp.int32)
-        out.rows, out.lost = device.given(pattern.rows, wp.int32), device.zeros(1, wp.int32)
-        out.values = device.zeros(len(pattern.rows), Matrix)
+    def __init__(self, pattern, filled=None):
+        self.pattern, self.blocks = pattern, filled or _empty(pattern)
 
     def gather(self, corners, K, families, shares=(1.0, 1.0)):
         nodes, points = self.pattern.unknowns.of("nodes"), self.pattern.unknowns.of("points")
@@ -124,17 +128,19 @@ class Assembly:
         if lost := device.number(self.blocks.lost):
             raise KeyError(f"{lost} blocks lie outside the pattern of the matrix")
 
+    @functools.cached_property
+    def doubled(self):
+        return Factor(self.pattern, self.blocks)
+
 
 class Factor(Assembly):
     TOGETHER = 2e5
     _retry = _wide = None
 
-    def __init__(self, pattern):
-        super().__init__(pattern)
-        size, beyond, nodes = np.diff(pattern.first), np.diff(pattern.reach), pattern.unknowns.nodes[0]
-        self.order = np.flatnonzero(np.diff(nodes))[np.concatenate(pattern.fronts)]
-        self.place = np.full(len(nodes), -1)
-        self.place[self.order] = np.arange(len(self.order))
+    def __init__(self, pattern, filled=None):
+        super().__init__(pattern, filled)
+        size, beyond, (first, to, much) = np.diff(pattern.first), np.diff(pattern.reach), pattern.unknowns.nodes
+        self.carry, self.many = graph.Rows(first, pattern.place[to], much, len(pattern.place)), 3 * len(pattern.place)
         self.panel = np.concatenate([[0], np.cumsum(9 * size * (size + beyond))]).astype(np.int64)
         self.widest = int(3 * max(beyond.max(initial=0), size.max(initial=0))) + 1
         self._levels(pattern.first, pattern.parent, pattern.work)
@@ -191,19 +197,17 @@ class Factor(Assembly):
         self._wide = np.linalg.inv(np.diag(1 / firm) + half @ half.T), half
 
     def solve(self, b):
-        x = np.take(b[None], self.order, axis=1)
+        x = (self.carry.T @ b)[None]
         if self._wide is None:
             x = self._substituted(x, 0)
         else:
             small, wide = self._wide
             x = self._substituted(x, 1)
             x = self._substituted(x - (x @ wide.T @ small) @ wide, -1)
-        out = np.zeros_like(b)
-        out[self.order] = x.reshape(-1, 3)
-        return out
+        return self.carry @ x.reshape(-1, 3)
 
     def _substituted(self, x, way):
-        x = x.reshape(len(x), 3 * len(self.order))
+        x = np.ascontiguousarray(x).reshape(len(x), self.many)
         if len(x):
             functions, p = blas.addresses("dtrsm", "dgemm", "dtrsv", "dgemv"), self.pattern
             with blas.undivided():
@@ -215,15 +219,15 @@ class Factor(Assembly):
         return x
 
     def _half(self, b):
-        return self._substituted(np.take(b, self.order, axis=1), 1)
+        return self._substituted((self.carry.T @ b.swapaxes(0, 1)).swapaxes(0, 1), 1)
 
     def release(self):
-        self._halves, self._felt = np.zeros((0, 3 * len(self.order))), np.zeros((0, 0))
+        self._halves, self._felt = np.zeros((0, self.many)), np.zeros((0, 0))
 
     def press(self, nodes, forces):
-        x, on = np.zeros((len(nodes), len(self.order), 3)), self.place[nodes] >= 0
-        np.add.at(x, (np.nonzero(on)[0], self.place[nodes][on]), forces[on])
-        new, before = self._substituted(x, 1), len(self._halves)
+        loads, on = np.zeros((len(nodes), self.carry.shape[0], 3)), nodes >= 0
+        np.add.at(loads, (np.nonzero(on)[0], nodes[on]), forces[on])
+        new, before = self._half(loads), len(self._halves)
         self._halves = np.concatenate([self._halves, new])
         rows = new @ self._halves.T
         if self._wide is not None:

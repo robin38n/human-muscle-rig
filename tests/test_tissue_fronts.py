@@ -181,6 +181,48 @@ def test_a_bond_a_billion_times_as_stiff_as_the_tissue_is_solved_in_single_preci
     assert np.abs(x.ravel()[at] - expected).max() < 1e-6 * np.abs(expected).max() and np.abs(left).max() < 1e-3
 
 
+@pytest.mark.parametrize("wide", [0, 3])
+def test_what_is_too_stiff_for_single_precision_the_processor_solves_from_the_same_blocks(wide):
+    if not wp.is_cuda_available():
+        pytest.skip("no graphics card")
+    body, free, *_ = _system((9, 4, 3))
+    rng, count, moving = np.random.default_rng(5), len(free), np.flatnonzero(free)
+    bonds = np.array([body.corners[rng.integers(len(body.corners)), cells.KUHN[rng.integers(6)]] for _ in range(30)])
+    nodes = np.concatenate([bonds, np.repeat(np.arange(count)[:, None], 4, 1)])
+    share = np.concatenate([rng.dirichlet(np.ones(4), 30), np.tile([1.0, 0, 0, 0], (count, 1))])
+    close, ways = np.stack([rng.choice(moving, 4, replace=False) for _ in range(20)]), rng.normal(size=(20, 3))
+    push = (np.array([1, -0.2, -0.3, -0.5])[:, None] * ways[:, None]).reshape(20, 12)
+    K = elements(body, body.X + 0.05 * rng.uniform(-1, 1, body.X.shape))[2]
+    B, H = np.zeros((30, 12, 12)), 1e9 * np.abs(K).max() * np.einsum("pi,pj->pij", push, push)
+    B[:, :3, :3] = 1e9 * np.eye(3)
+    families = [(np.repeat(np.arange(30)[:, None], 4, 1), B, B), (30 + close, H, H)]
+    with device.on("cuda:0"):
+        unknowns = fronts.Unknowns(free, nodes, share, np.arange(30))
+        matrix = _factor(unknowns, body.corners, [pairs for pairs, *_ in families], kind=card.Factor)
+        gathered(matrix, body.corners, [K, K], families)
+        with pytest.raises(fronts.NotPositive):
+            matrix.factorize()
+        exact = matrix.doubled
+        exact.factorize()
+        firm, slopes = np.full(wide, 3.0), rng.normal(size=(wide, count, 3))
+        if wide:
+            exact.widen(firm, device.given(slopes, Vector))
+        b = rng.normal(size=body.X.shape)
+        x = exact.solve(b)
+        exact.release()
+        felt = exact.press(*(loads := _loads(body, 7)))
+    W = np.zeros((30, count))
+    np.add.at(W, (np.arange(30)[:, None], bonds), share[:30])
+    whole = _whole(count, body.corners, K) + 1e9 * np.kron(W.T @ W, np.eye(3)) + _whole(count, close, H)
+    whole += np.einsum("k,ki,kj->ij", firm, slopes.reshape(wide, 3 * count), slopes.reshape(wide, 3 * count))
+    at = np.flatnonzero(np.repeat(free, 3))
+    expected = np.linalg.solve(whole[np.ix_(at, at)], b.ravel()[at])
+    assert not x[~free].any() and np.abs(x.ravel()[at] - expected).max() < 1e-4 * np.abs(expected).max()
+    asked = _spread_loads(*loads, count)[:, at]
+    asked = asked @ np.linalg.solve(whole[np.ix_(at, at)], asked.T)
+    assert np.allclose(felt, asked, atol=1e-4 * np.abs(asked).max())
+
+
 def test_fixed_nodes_do_not_contribute_to_the_volume_pressure_correction(factor):
     body, free, matrix, _ = _system((4, 2, 2), factor=factor)
     rng, found = np.random.default_rng(16), []

@@ -311,13 +311,13 @@ class System(device.Sent):
         low, high = self.X.min(0), self.X.max(0)
         self.length = float(np.linalg.norm(high - low))
         self.force = stress * float(self.cells.volume.sum()) / self.length
-        self.matrix, self._order, self._least = None, None, np.inf
+        self.matrix, self.factor, self._order, self._least = None, None, None, np.inf
         self.given = []
         self.yields = np.zeros(len(self.rest), bool)
         self._blend, self._tied = len(BLENDS) - 1, self.on.tied.copy()
 
     def __getstate__(self):
-        gone = {"matrix": None, "_order": None, "_turned": None, "_steady": None}
+        gone = dict.fromkeys(("matrix", "factor", "_order", "_turned", "_steady"))
         return {key: value for key, value in vars(self).items() if key not in ("unknowns", "_bonded")} | gone
 
     def placed(self, T, x=None):
@@ -460,7 +460,7 @@ class System(device.Sent):
             pattern, self._least = fronts.Pattern(*given), np.inf
         self.matrix, self._order, self._least = factor(pattern), pattern.fronts, min(self._least, pattern.total)
 
-    def _factorized(self, state, P, shares=(1.0, 1.0)):
+    def _factorized(self, state, P, shares=(1.0, 1.0), doubled=False):
         K, families = self._bent(state, shares[0] < 1, shares[0] > 0, shares[1] > 0)
         for again in (False, True):
             if self.matrix is None or again:
@@ -471,29 +471,33 @@ class System(device.Sent):
             except KeyError:
                 if again:
                     raise
-        self.matrix.factorize()
+        self.factor = self.matrix.doubled if doubled else self.matrix
+        self.factor.factorize()
         self._turned = None
         firm, slopes = self._widths(state)
         if len(firm):
-            self.matrix.widen(firm, slopes)
+            self.factor.widen(firm, slopes)
+
+    def _first_to_resist(self, state, P, blends):
+        for doubled in (False, True) if device.here().is_cuda else (False,):
+            for level in blends:
+                try:
+                    self._factorized(state, P, BLENDS[level], doubled)
+                    return level
+                except fronts.NotPositive as error:
+                    told = error
+        raise told
 
     def _stiffened(self, state, P, near):
-        if near:
-            level = 0 if self.residual(state) <= 10 * FORCE else max(self._blend - 1, 0)
-            while level < len(BLENDS) - 1:
-                try:
-                    self._factorized(state, P, BLENDS[level])
-                    self._blend = level
-                    self._turned = state if len(self.whole) else None
-                    return
-                except fronts.NotPositive:
-                    level += 1
-        self._blend = len(BLENDS) - 1
-        self._factorized(state, P)
+        last = len(BLENDS) - 1
+        first = last if not near else 0 if self.residual(state) <= 10 * FORCE else max(self._blend - 1, 0)
+        self._blend = last
+        self._blend = self._first_to_resist(state, P, range(first, last + 1))
+        self._turned = state if self._blend < last and len(self.whole) else None
 
     def _solved(self, b):
         b = np.where(self.free[:, None], b, 0)
-        x = z = self.matrix.solve(b)
+        x = z = self.factor.solve(b)
         if self._turned is None:
             return x
         x, r, p, Mp, rz = np.zeros_like(b), b, z, b, float((b * z).sum())
@@ -506,7 +510,7 @@ class System(device.Sent):
             x, r = x + step * p, r - step * Ap
             if np.linalg.norm(r) <= 1e-3 * np.linalg.norm(b):
                 break
-            z = self.matrix.solve(r)
+            z = self.factor.solve(r)
             now = float((r * z).sum())
             p, Mp, rz = z + now / rz * p, r + now / rz * Mp, now
         return x
@@ -537,7 +541,7 @@ class System(device.Sent):
         side, level = np.zeros(0), np.zeros(0)
         penalty = cells.straying(self.cells, x) if worth < np.inf else None
         push, own, other, idle = np.zeros(0), np.zeros(0, bool), move, 0
-        self.matrix.release()
+        self.factor.release()
         for _ in range(AHEAD):
             *more, t = touch.meeting(self.on, P, D, way or self.on.lists.advance(P, D, bow)[1])
             order = np.argsort(t)[:MET]
@@ -554,7 +558,7 @@ class System(device.Sent):
                     np.concatenate(q) for q in zip((tets, nodes, turns, side, level), (new, *of))
                 )
             own = np.concatenate([own, np.arange(len(at)) >= len(order)])
-            matrix = self.matrix.press(at, force)
+            matrix = self.factor.press(at, force)
             gap, wanted = np.empty(len(own)), np.empty(len(own))
             gap[~own] = np.einsum("nk,nki,ni->n", shares, (P + there)[pairs], ways)
             wanted[~own] = np.minimum(LEFT * self.on.reach[pairs].min(1), now)
@@ -562,7 +566,7 @@ class System(device.Sent):
             push = _pushed(matrix, wanted - gap)
             force = self._pushes(push[~own], pairs, shares, ways)
             np.add.at(force, nodes, push[own, None, None] * turns)
-            other = first + self.matrix.solve(np.where(self.free[:, None], force, 0.0))
+            other = first + self.factor.solve(np.where(self.free[:, None], force, 0.0))
             if not np.abs(other).max() <= FURTHEST * max(np.abs(first).max(), STRIDE):
                 break
             D = self.carry @ other
@@ -847,7 +851,7 @@ class System(device.Sent):
 
         v = np.where(self.free[:, None], np.random.default_rng(0).normal(size=x.shape), 0.0)
         for _ in range(POWERS):
-            v = v - self.matrix.solve(np.where(self.free[:, None], bears(v), 0.0))
+            v = v - self.factor.solve(np.where(self.free[:, None], bears(v), 0.0))
             v /= np.abs(v).max()
         if float((v * bears(v)).sum()) >= 0:
             return None
@@ -984,7 +988,7 @@ class System(device.Sent):
                 state = self.state(x, P, along=True)
                 state.steady = True
                 try:
-                    self._factorized(state, P)
+                    self._first_to_resist(state, P, [len(BLENDS) - 1])
                 except fronts.NotPositive:
                     self.cover(bare, inside)
                     now, why = time.perf_counter(), "a body is held so little that it turns or slides as a whole"
@@ -1294,7 +1298,7 @@ class System(device.Sent):
         self.on.retied()
 
     def begin(self, given=()):
-        self.on.tied[:], self.given, self.matrix = self._tied, [], None
+        self.on.tied[:], self.given, self.matrix, self.factor = self._tied, [], None, None
         self.__dict__.pop("unknowns", None)
         self._order, self._least, self._blend = None, np.inf, len(BLENDS) - 1
         self.on.bare, self.on.inside = np.zeros(len(self.on.faces), bool), None
