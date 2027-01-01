@@ -45,7 +45,8 @@ describe.skipIf(!meta)("a part of the figure that is on its way", () => {
       "lite",
       ["lite"],
     ]);
-    expect(bone(figures.lite, "thigh_r").angleTo(bone(figures.full, "thigh_r"))).toBeLessThan(2e-3);
+    const [own, other] = [figures.lite, figures.full].map((figure) => bone(figure, "thigh_r").clone().normalize());
+    expect(own.angleTo(other)).toBeLessThan(1e-3);
     v.setCompare(true);
     expect(on()).toEqual(["full", "lite"]);
   });

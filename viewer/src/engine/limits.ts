@@ -76,6 +76,12 @@ function between(x: number, grid: number[]): [number, number] {
   return [k, clamp((x - grid[k]) / (grid[k + 1] - grid[k]), 0, 1)];
 }
 
+export function endAt({ at: [grid], limit }: RuleTable, x: number): number {
+  const [k, share] = between(x, grid);
+  const [below, above] = (limit as number[]).slice(k, k + 2);
+  return (1 - share) * below + share * above;
+}
+
 function apart(a: THREE.Vector3, aEnd: THREE.Vector3, b: THREE.Vector3, bEnd: THREE.Vector3): number {
   const [ux, uy, uz] = [aEnd.x - a.x, aEnd.y - a.y, aEnd.z - a.z];
   const [vx, vy, vz] = [bEnd.x - b.x, bEnd.y - b.y, bEnd.z - b.z];

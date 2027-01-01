@@ -1,7 +1,7 @@
 mod figure;
 mod handed;
 
-use figure::{Turn, between};
+use figure::{Turn, between, on_the_way};
 use handed::{Filled, Given};
 
 fn eased(share: f64) -> f64 {
@@ -15,12 +15,17 @@ fn passed(times: &[f64], at: f64) -> usize {
 struct Keys<'a> {
     times: &'a [f64],
     turns: &'a [Turn],
-    joints: usize,
+    hinges: &'a [bool],
 }
 
 impl Keys<'_> {
     fn turn(&self, key: usize, joint: usize) -> Turn {
-        self.turns[key * self.joints + joint]
+        let turn = self.turns[key * self.hinges.len() + joint];
+        if self.hinges[joint] && turn[3] < 0.0 { turn.map(|x| -x) } else { turn }
+    }
+
+    fn way(&self, joint: usize) -> fn(Turn, Turn, f64) -> Turn {
+        if self.hinges[joint] { on_the_way } else { between }
     }
 
     fn through(&self, k: usize, first: usize, last: usize, clock: f64, out: &mut [Turn]) {
@@ -29,6 +34,7 @@ impl Keys<'_> {
         let after = if k + 1 < last { self.times[k + 2] } else { 2.0 * to - from };
         let share = |a: f64, b: f64| (clock - a) / (b - a);
         for (joint, out) in out.iter_mut().enumerate() {
+            let between = self.way(joint);
             let [here, next] = [k, k + 1].map(|key| self.turn(key, joint));
             let came = if k > first { self.turn(k - 1, joint) } else { here };
             let goes = if k + 1 < last { self.turn(k + 2, joint) } else { next };
@@ -46,14 +52,15 @@ pub extern "C" fn sampled(
     times: Given<f64>,
     stops: Given<usize>,
     turns: Given<[f64; 4]>,
+    hinges: Given<bool>,
     lifts: Given<f64>,
     hops: Given<f64>,
     mut out: Filled<[f64; 4]>,
     mut lift: Filled<f64>,
 ) {
-    let keys = Keys { times: &times, turns: &turns, joints: turns.len() / times.len() };
+    let keys = Keys { times: &times, turns: &turns, hinges: &hinges };
     let at_stops: Vec<f64> = stops.iter().map(|stop| times[*stop]).collect();
-    for ((frame, out), lift) in out.chunks_exact_mut(keys.joints).enumerate().zip(lift.iter_mut()) {
+    for ((frame, out), lift) in out.chunks_exact_mut(hinges.len()).enumerate().zip(lift.iter_mut()) {
         let at = frame as f64 / rate;
         let run = passed(&at_stops, at);
         let (first, last) = (stops[run], stops[run + 1]);
@@ -61,7 +68,7 @@ pub extern "C" fn sampled(
         let gone = eased(share(at, first, last));
         let (k, gone) = if last == first + 1 {
             for (joint, out) in out.iter_mut().enumerate() {
-                *out = between(keys.turn(first, joint), keys.turn(last, joint), gone);
+                *out = keys.way(joint)(keys.turn(first, joint), keys.turn(last, joint), gone);
             }
             (first, gone)
         } else {

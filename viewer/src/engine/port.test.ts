@@ -299,7 +299,7 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
           { rotations: rotations(poses[key.pose].solved), lift: based(key.pose, written).lift ?? 0 },
         ]),
       );
-      const sampled = sample(keys, keyPoses, clip.fps, `clip ${name}`);
+      const sampled = sample(keys, keyPoses, clip.fps, `clip ${name}`, rig.hinges);
       expect(sampled.rotations.length, name).toBe(clip.frames);
       sampled.rotations.forEach((q, f) => {
         const where = `${name} frame ${f}`;

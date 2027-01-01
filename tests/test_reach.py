@@ -86,6 +86,35 @@ def test_without_reach_the_same_pose_rolls_its_feet(squat):
     assert feet(m, motion, q, root)[1].max() > 0.5
 
 
+CROUCHED = """
+poses:
+  crouched:
+    hold: {heel: floor, ball: floor}
+    reach: [thigh]
+    upper_arm: {flexion: 90}
+    thigh: {flexion: 129, abduction: 24.6, rotation: 7}
+    shin: {flexion: 148, rotation: 22}
+    foot: {dorsiflexion: 17.6, inversion: 10.5}
+  twisted:
+    base: crouched
+    thigh: {flexion: 120, abduction: 15}
+    shin: {flexion: 140, rotation: 40}
+    foot: {dorsiflexion: 40, inversion: -15}
+"""
+
+
+def test_a_leg_bent_right_up_finds_the_floor_without_turning_its_shin_into_the_thigh_bone(m, tmp_path):
+    path = tmp_path / "crouched.yaml"
+    path.write_text(CROUCHED)
+    motion, together = motion_of(m, path), limits.Together(m.skeleton)
+    q, root = placing.place_pose(m, motion, "crouched")
+    assert feet(m, motion, q, root)[1].max() < 1e-4
+    past = together.breaches(together.excess_of(q[None])[0], slack=1e-3)
+    assert not [breach for breach in past if breach.rule == "knee_rotation"]
+    with pytest.raises(ValueError, match="thigh_r cannot reach: the sole ends"):
+        placing.place_pose(m, motion, "twisted")
+
+
 ARMS = """
 poses:
   plank_reach: {base: plank, reach: [upper_arm], upper_arm_r: {flexion: 6}}

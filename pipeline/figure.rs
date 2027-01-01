@@ -112,7 +112,10 @@ pub fn shared([x, y, z, w]: Turn, shares: &[f64], mut give: impl FnMut(usize, Tu
 
 pub fn between(from: Turn, to: Turn, share: f64) -> Turn {
     let alike = (0..4).fold(0.0, |sum, k| sum + from[k] * to[k]);
-    let to = if alike < -LEVEL { to.map(|x| -x) } else { to };
+    on_the_way(from, if alike < -LEVEL { to.map(|x| -x) } else { to }, share)
+}
+
+pub fn on_the_way(from: Turn, to: Turn, share: f64) -> Turn {
     let [apart, along]: [Turn; 2] = [from_fn(|k| from[k] - to[k]), from_fn(|k| from[k] + to[k])];
     let [apart, along] = [apart, along].map(|v| v.iter().fold(0.0, |sum, x| sum + x * x).sqrt());
     if apart == 0.0 {
@@ -474,12 +477,12 @@ pub struct Capsule {
     square: f64,
 }
 
-fn within(grid: &[f64], x: f64) -> (usize, f64) {
+pub fn within(grid: &[f64], x: f64) -> (usize, f64) {
     let k = grid.partition_point(|at| *at <= x).clamp(1, grid.len() - 1) - 1;
     (k, ((x - grid[k]) / (grid[k + 1] - grid[k])).clamp(0.0, 1.0))
 }
 
-fn mixed(below: f64, above: f64, share: f64) -> f64 {
+pub fn mixed(below: f64, above: f64, share: f64) -> f64 {
     (1.0 - share) * below + share * above
 }
 

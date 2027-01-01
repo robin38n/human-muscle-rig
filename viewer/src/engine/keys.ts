@@ -21,10 +21,10 @@ export interface Frames {
   lift: number[];
 }
 
-function slerp(a: Q, b: Q, t: number): Q {
+function slerp(a: Q, b: Q, t: number, asGiven = false): Q {
   const dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
-  const sign = dot < 0 ? -1 : 1;
-  const theta = Math.acos(Math.min(1, Math.max(0, Math.abs(dot))));
+  const sign = dot < 0 && !asGiven ? -1 : 1;
+  const theta = Math.acos(THREE.MathUtils.clamp(sign * dot, -1, 1));
   const near = theta < 1e-5;
   const s = near ? 1 : Math.sin(theta);
   const wa = Math.sin((1 - t) * theta);
@@ -34,9 +34,17 @@ function slerp(a: Q, b: Q, t: number): Q {
   return out.map((v) => v / length) as Q;
 }
 
-const slerpAll = (a: Q[], b: Q[], t: number) => a.map((q, j) => slerp(q, b[j], t));
+type SlerpAll = (a: Q[], b: Q[], t: number) => Q[];
 
-function through(poses: Q[][], times: number[], k: number, first: number, last: number, t: number): Q[] {
+function through(
+  poses: Q[][],
+  times: number[],
+  k: number,
+  first: number,
+  last: number,
+  t: number,
+  slerpAll: SlerpAll,
+): Q[] {
   const [p1, p2, t1, t2] = [poses[k], poses[k + 1], times[k], times[k + 1]];
   const [p0, t0] = k > first ? [poses[k - 1], times[k - 1]] : [p1, 2 * t1 - t2];
   const [p3, t3] = k + 1 < last ? [poses[k + 2], times[k + 2]] : [p2, 2 * t2 - t1];
@@ -55,7 +63,13 @@ const roundHalfEven = (x: number) => {
   return Math.abs(x % 1) === 0.5 && r % 2 ? r - 1 : r;
 };
 
-export function sample(keys: KeySpec[], poses: Record<string, KeyPose>, fps = FPS, label = "clip"): Frames {
+export function sample(
+  keys: KeySpec[],
+  poses: Record<string, KeyPose>,
+  fps = FPS,
+  label = "clip",
+  hinges: boolean[] = [],
+): Frames {
   const at = keys.map((key) => key.time);
   if (keys.length < 2 || at[0] !== 0 || at.some((time, k) => k && time <= at[k - 1])) {
     throw new Error(`${label}: the keys begin at 0 s and follow each other in time`);
@@ -68,7 +82,13 @@ export function sample(keys: KeySpec[], poses: Record<string, KeyPose>, fps = FP
   }
   const times = Array.from({ length: roundHalfEven(at[at.length - 1] * fps) + 1 }, (_, f) => f / fps);
   let made: Omit<Frames, "times"> | undefined;
-  const sampled = () => (made ??= between(keys, poses, at, stops, times));
+  const slerpAll: SlerpAll = (a, b, t) => a.map((q, j) => slerp(q, b[j], t, hinges[j]));
+  const turns = (q: THREE.Quaternion, j: number): Q => {
+    const [x, y, z, w] = q.toArray();
+    return hinges[j] && w < 0 ? [-x, -y, -z, -w] : [x, y, z, w];
+  };
+  const local = () => keys.map((key) => poses[key.pose].rotations.map(turns));
+  const sampled = () => (made ??= between(keys, poses, local(), at, stops, times, slerpAll));
   return {
     times,
     get rotations() {
@@ -80,9 +100,16 @@ export function sample(keys: KeySpec[], poses: Record<string, KeyPose>, fps = FP
   };
 }
 
-function between(keys: KeySpec[], poses: Record<string, KeyPose>, at: number[], stops: number[], times: number[]) {
+function between(
+  keys: KeySpec[],
+  poses: Record<string, KeyPose>,
+  local: Q[][],
+  at: number[],
+  stops: number[],
+  times: number[],
+  slerpAll: SlerpAll,
+) {
   const stopAt = stops.map((k) => at[k]);
-  const local = keys.map((key) => poses[key.pose].rotations.map((q) => [q.x, q.y, q.z, q.w] as Q));
   const lifts = keys.map((key) => poses[key.pose].lift ?? 0);
   const frames: Omit<Frames, "times"> = { rotations: [], lift: [] };
   for (const t of times) {
@@ -97,7 +124,7 @@ function between(keys: KeySpec[], poses: Record<string, KeyPose>, at: number[], 
       const clock = at[a] + u * (at[b] - at[a]);
       k = a + clamp(upTo(at.slice(a, b + 1), clock) - 1, 0, b - a - 1);
       v = (clock - at[k]) / (at[k + 1] - at[k]);
-      q = through(local, at, k, a, b, clock);
+      q = through(local, at, k, a, b, clock, slerpAll);
     }
     const h = clamp((t - at[k]) / (at[k + 1] - at[k]), 0, 1);
     frames.rotations.push(q.map((r) => new THREE.Quaternion(...r)));
@@ -266,7 +293,7 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
   const poses = Object.fromEntries(
     names.filter((pose) => motion.poses?.[pose]).map((pose) => [pose, solvePose(rig, motion, pose)]),
   );
-  const frames = sample(clip.keys, poses, FPS, label);
+  const frames = sample(clip.keys, poses, FPS, label, rig.hinges);
   const props = clip.setup ? motion.setups![clip.setup].props : [];
   const places = placesOf(rig, meta, motion.anchors);
   holds.define(places);

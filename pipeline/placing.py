@@ -51,6 +51,14 @@ def _regions(found):
 NOWHERE = (np.zeros(0, np.int64),) * 5
 
 
+def _knee_turns(skeleton, ranges):
+    for rule in limits.rules(skeleton) if ranges else ():
+        if rule["name"] == "knee_rotation":
+            (least,), (most,) = (rule["parts"][0][end] for end in limits.ENDS)
+            return most["at"][0], list(zip(least["limit"], most["limit"]))
+    return [0.0, 1.0], [(-np.inf, np.inf)] * 2
+
+
 @functools.lru_cache(maxsize=4)
 def _reaching(skeleton, ranges, spread=()):
     sk, ranges, column = skeleton.it, ranges.it or {}, pose.columns(skeleton.it)
@@ -64,8 +72,17 @@ def _reaching(skeleton, ranges, spread=()):
             ends[horizontal] = 0.0, 0.0
     turns = ([column.get((joint, name), NONE) for joint in sk.names] for name in ("flexion", "rotation"))
     flexion, rotation = turns
+    knee_bends, knee_turns = _knee_turns(sk, ranges)
     return native.struct(
-        "reaching", "Reaching", ends=ends, flexion=flexion, rotation=rotation, most=limbs.most(), align=bool(spread)
+        "reaching",
+        "Reaching",
+        ends=ends,
+        flexion=flexion,
+        rotation=rotation,
+        knee_bends=knee_bends,
+        knee_turns=knee_turns,
+        most=limbs.most(),
+        align=bool(spread),
     )
 
 

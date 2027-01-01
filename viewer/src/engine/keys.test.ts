@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { DEGREES, METRES, built, degrees, examples, meta, metres, quat, restedSurfaces } from "./built";
 import { Holds } from "./holds";
 import { type KeyPose, playClip, sample, solvePose } from "./keys";
+import { Together } from "./limits";
 import type { HoldSpec, KeySpec, Quat, Vec3 } from "./meta";
 import { Rig } from "./rig";
 
@@ -30,7 +31,7 @@ describe.skipIf(!examples || !baked || !surfaces)("the sampler on the examples' 
   it.each(clips)("samples %s as the pipeline does, before placement", (name) => {
     const clip = examples!.clips![name];
     const poses = Object.fromEntries(clip.keys.map((key) => [key.pose, solvePose(rig, examples!, key.pose)]));
-    const { times, rotations, lift } = sample(clip.keys, poses);
+    const { times, rotations, lift } = sample(clip.keys, poses, 30, name, rig.hinges);
     expect(rotations.length, name).toBe(bakedOf(name).frames);
     const expected = (f: number, j: number): THREE.Quaternion => {
       if (held!.clips[name]) return quat(held!.clips[name].rotations[f][j]);
@@ -60,6 +61,23 @@ describe.skipIf(!examples || !baked || !surfaces)("the sampler on the examples' 
     });
     expect(off, name).toBeLessThan(2 * DEGREES);
     expect(away, name).toBeLessThan(2 * METRES);
+  });
+
+  it("bends legs right up over the floor without turning a shin into the thigh bone", () => {
+    const crouched = {
+      angles: {
+        upper_arm: { flexion: 90 },
+        thigh: { flexion: 129, abduction: 24.6, rotation: 7 },
+        shin: { flexion: 148, rotation: 22 },
+        foot: { dorsiflexion: 17.6, inversion: 10.5 },
+      },
+      hold: { heel: { prop: "floor" }, ball: { prop: "floor" } },
+      reach: ["thigh"],
+    };
+    const keys = [0, 1].map((time) => ({ time, pose: "crouched" }));
+    const { rotations } = playClip(rig, holds, meta!, { poses: { crouched }, clips: { c: { keys } } }, "c");
+    const past = new Together(rig, meta!).outside(rig.anglesOf(rotations[0]));
+    expect(past.filter(({ rule, by }) => rule === "knee_rotation" && by > 1e-3)).toEqual([]);
   });
 
   it("refuses legs that reach without their feet held, as the pipeline does", () => {
@@ -123,6 +141,19 @@ describe("the sampler on made-up keys", () => {
   it("takes the shorter way round", () => {
     const { rotations } = sample(keys([0, "a"], [1, "d"]), { ...poses, d: turn(350) }, 2);
     expect(angle(rotations[1][0])).toBeCloseTo(5, 9);
+  });
+
+  it("takes the way through the rest pose where a joint has one axis, also when it is the longer one", () => {
+    const ends = { down: turn(-178), up: turn(6) };
+    for (const [from, to] of [
+      ["down", "up"],
+      ["up", "down"],
+    ]) {
+      const { rotations } = sample(keys([0, from], [1, to]), ends, 2, "clip", [true]);
+      expect(degrees(rotations[1][0], turn(-86).rotations[0])).toBeLessThan(1e-4);
+      const passed = sample(keys([0, from], [1, to, { pass: true }], [2, from]), ends, 30, "clip", [true]).rotations;
+      passed.slice(1).forEach(([q], f) => expect(degrees(q, passed[f][0])).toBeLessThan(20));
+    }
   });
 
   it("reaches a passed key where the shared clock shows its time, and not at the key's time", () => {

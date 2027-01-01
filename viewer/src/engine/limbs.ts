@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { type Decomposition, apply, boundedStep } from "./algebra";
 import type { Anchor, Held, Target, Targets } from "./holds";
-import { Together } from "./limits";
+import { Together, endAt } from "./limits";
 import type { Meta, Vec3 } from "./meta";
 import { type Rig, carriedBy } from "./rig";
 
@@ -194,10 +194,12 @@ export class Limbs {
     let bounds: (theta: number[]) => number[][] = () => [low, high];
     if (leg.knee !== null) {
       const twist = names.findIndex(([j, name]) => j === leg.knee && name === "rotation");
+      const room = this.#kneeTurn(`${rig.joints[leg.knee].name}.rotation`);
       bounds = (theta: number[]) => {
         const share = Math.min(1, Math.max(0, theta[bend]) / KNEE_LOCK);
-        const lo = low.map((v, k) => (k === twist ? v * share : v));
-        const hi = high.map((v, k) => (k === twist ? v * share : v));
+        const [least, most] = room(theta[bend]);
+        const lo = low.map((v, k) => (k === twist ? Math.max(v * share, least) : v));
+        const hi = high.map((v, k) => (k === twist ? Math.min(v * share, most) : v));
         return [lo, hi];
       };
     }
@@ -214,6 +216,14 @@ export class Limbs {
       this.#reachRows(world, leg, names, theta, carried, extra, own);
     const size = 3 * leg.held.length + leg.level.length + 3 * leg.keep.length;
     return { names, authored, bounds, posed, eased, rows, size, carried, leg };
+  }
+
+  #kneeTurn(turn: string): (bend: number) => [number, number] {
+    const rules = this.#meta.jointRules?.rules.filter((rule) => rule.name === "knee_rotation") ?? [];
+    const part = rules.flatMap(({ parts }) => parts).find(({ of }) => turn in of);
+    if (!part?.min || !part.max) return () => [-Infinity, Infinity];
+    const [[least], [most]] = [part.min, part.max];
+    return (bend) => [endAt(least, bend), endAt(most, bend)];
   }
 
   #reachRows(
