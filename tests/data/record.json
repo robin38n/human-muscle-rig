@@ -494,6 +494,7 @@
    "instructions": 251000000000.0,
    "reads": [
     "catalog/structures.yaml",
+    "rig/balance.yaml",
     "rig/finishes.yaml",
     "rig/limits.yaml"
    ],
