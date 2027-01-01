@@ -4,14 +4,6 @@ For an app that pins a release, keeps motion or muscle lists of its own, or move
 
 The release version follows SemVer on this contract. Major: a structure ID, joint name, the rest pose or the palette layout changed, or how the key of the skeleton is computed, or files were left out. Minor: structures, joints, clips, poses, equipment, files or metadata fields were added. Patch: mesh, weights or shading improved. Palette cells are never renumbered. Pin a version and check the files against `human-muscle-rig.SHA256SUMS`. What each release brought: [CHANGELOG](../../CHANGELOG.md). The male figure's key of the skeleton is the same in 1.0.0, 1.1.0 and 1.1.1, so motion baked against one fits all three.
 
-## After 1.2
-
-Not released yet. The skeleton, the ids and the palette stay, so motion baked on 1.2 fits and an app that plays the clips on the GLB or USDZ changes nothing but its drawing.
-
-- **Muscles of the limbs are parts of their own** beside the four layers: `arm_r_muscles`, `leg_l_connective` and so on, entries of `layers[]` `with` the layer they are shown with. An app that takes a layer by its index in the mesh, or gives each layer a material of its own, gives a part the material of that layer, and hides and shows them together. Up to ten draw calls instead of four.
-- **Shapes** beside the skin weights, so that a bent limb keeps its muscles' volume. The clips key them; an app that poses the figure itself works out how much of each a pose takes, or leaves them out and shows what the weights alone give ([Shapes of the limbs](shapes.md)).
-- **Another rest surface** by half a millimetre: the muscles of a limb no longer cut through each other there.
-
 ## From 1.1 to 1.2
 
 - **Another skeleton, so another key.** 118 joints instead of 76. The 76 keep their names and places, but shoulder blade and collarbone hang on three new ones on either side, `girdle`, `shoulder` (which a pose may turn: a hang and a shrug draw it up) and `acromion`, and 36 more ride on bones to carry the muscles across the shoulder ([Shoulder rhythm, Riders](poses.md#six-rules-beside-the-angles)). Motion baked on 1.1 or before has to be baked again: on this model its raised arms cross over the head and holes open at the shoulders. Files of the two releases do not go together, and an app that turns named angles into rotations itself follows the two rules.
@@ -25,6 +17,7 @@ Not released yet. The skeleton, the ids and the palette stay, so motion baked on
 
 - **Four more joints, so another key.** `fibula_head_r` and `_l`, then `kneecap_r` and `_l` stand at the end of the list, so the 118 before them keep their numbers. Motion baked on 1.2 has to be baked again.
 - **The kneecap has a joint of its own.** It was fixed to the shin; now it hangs on the thigh and glides over the end of the thigh bone. Its `ease` entry is that of an in-between joint ([In-between joints](poses.md#six-rules-beside-the-angles)), so an app that follows that rule for every joint with such an entry needs no change. Without a turn for these two the kneecap stays behind as the knee bends.
+- **The elbow turns about the middle of the spool** at the end of the upper arm bone: `forearm_r`, `_l` and their in-between joints `forearm_ease1` lie 5.9 mm elsewhere at rest, 5.1 in the female body. No other joint moved. An app that reads the joints from the files needs no change.
 - **The outer hamstring has one too.** The `fibula_head` joints ride on the shin and carry the outer hamstring over the bent knee; an app that sets the riders by their rule ([Riders](poses.md#six-rules-beside-the-angles)) sets them too. Without a turn for these two the outer hamstring runs forward through the thigh once the knee bends by some 30 degrees.
 
 ## The key of the skeleton
