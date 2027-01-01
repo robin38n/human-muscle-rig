@@ -126,7 +126,7 @@ def baked_pose(m, motion, name):
     setup, hold = anchors.pose_hold(motion, name)
     return {
         "rootTranslation": pose.rounded(root),
-        "rotations": {sk.names[j]: pose.rounded(q[j]) for j in range(len(sk.names)) if abs(q[j][3]) < 1 - 1e-9},
+        "rotations": {name: turn for name, turn in zip(sk.names, map(pose.rounded, q)) if any(turn[:3])},
         **({"setup": setup} if setup else {}),
         **({"hold": hold} if hold else {}),
     }
