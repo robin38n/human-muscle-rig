@@ -296,7 +296,7 @@ def test_bones_that_glide_on_each_other_close_nothing_and_those_that_come_nearer
 def test_bones_that_no_joint_closes_are_told_where_one_lies_in_the_other(monkeypatch):
     block = lambda z: box([0, 0, z], [0.03, 0.03, z + 0.03], (3, 3, 3))  # noqa: E731
     names = ["humerus", "ulna", "ribs/R7", "beside/ribs"]
-    half = types.SimpleNamespace(bones=dict(zip(names, map(block, (0, 0.032, 0.06, 0.06)))))
+    half = anatomy.Half(None, {}, dict(zip(names, map(block, (0, 0.032, 0.06, 0.06)))), {})
     joints = [(a, b) for a in range(4) for b in range(4) if a != b]
     own = region.Region(None, [], names, half, {}, {}, joints=joints)
 
@@ -305,7 +305,7 @@ def test_bones_that_no_joint_closes_are_told_where_one_lies_in_the_other(monkeyp
         T[1:, 2, 3] = np.multiply([-0.2, -1, -1], down)
         return T
 
-    monkeypatch.setattr(region.Region, "matrices", moved)
+    monkeypatch.setattr(region.Motion, "matrices", moved)
     assert own.clash(0.0) == own.clash(0.025) == []
     assert {frozenset(pair) for pair in own.clash(0.04)} == {frozenset(("humerus", "ribs/R7"))}
     in_walls = {frozenset(("humerus", bone)) for bone in ("ribs/R7", "beside/ribs")}

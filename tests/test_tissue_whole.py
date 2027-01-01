@@ -6,7 +6,7 @@ import pytest
 
 from pipeline import pose, rig
 from pipeline.forms import spec_of
-from pipeline.tissue import anatomy, cells, fit, judge, measure, region, rest, solve
+from pipeline.tissue import anatomy, cells, equilibrium, fit, judge, measure, region, rest, solve
 
 from .test_tissue_equilibrium import box
 
@@ -143,7 +143,7 @@ def test_a_region_is_worked_out_kept_taken_again_and_judged(elbow, half, tmp_pat
 
 def test_scheduling_only_needs_muscle_data_for_passive_loads(elbow, tmp_path):
     own = solve.build("elbow", log=lambda *_: None)
-    assert not own.motion.half.bones and not own.motion.half.soft
+    assert not own.motion.half.soft
     stamp = solve._stamp(own)
     source = solve.at_rest(own, key=stamp)
     for load in ("reference", 0.0, 0.5, 1.0):
@@ -154,6 +154,16 @@ def test_scheduling_only_needs_muscle_data_for_passive_loads(elbow, tmp_path):
     assert found[((30.0,), "passive")].stands
     kept = solve.kept_places("elbow", tmp_path)[1]
     assert all(kept[p].key == place.key for p, place in found.items())
+
+
+def test_another_way_to_a_missed_pose_is_planned_without_the_whole_region(elbow, tmp_path):
+    work = solve._Work("elbow", solve.ALL, "reference", None, tmp_path, lambda *_: None)
+    work.own = work.own.motion
+    ((place, source),) = work.ready()
+    begin, stopped = work.done[source], equilibrium.Report(0.5, False, "surfaces still crossing")
+    work.noted(place, solve.Place(*place, begin.x, begin.r, stopped, source=source))
+    other = work.ready()
+    assert other and (place, source) not in other
 
 
 def test_single_activation_is_solved_from_relaxed_rest_even_at_zero_angle(elbow, tmp_path, monkeypatch):

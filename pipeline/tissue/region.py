@@ -47,6 +47,7 @@ class Motion:
     bones: list
     turns: list
     active: list
+    joints: list
 
     def matrices(self, angles):
         return self.half.bone_matrices(self.bones, pose.matrices(self.half.skeleton, spec_of(self.turns, angles)))
@@ -56,6 +57,20 @@ class Motion:
             return self.matrices([(1 - q) * a + q * b for a, b in zip(here[0], there[0])])
 
         return at
+
+    def clash(self, angles, walls=False):
+        T, bones, out = self.matrices(angles), self.half.bones, []
+        hard = {s.id for s in catalog.load() if s.layer == "bones"}
+        for a, b in self.joints:
+            one, other = self.bones[a], self.bones[b]
+            if sum(name.partition("/")[0] in hard for name in (one, other)) < 2 - walls:
+                continue
+            (V, _), (W, G), M = bones[one], bones[other], np.linalg.solve(T[b], T[a])
+            at = V @ M[:3, :3].T + M[:3, 3]
+            at = at[((at >= W.min(0)) & (at <= W.max(0))).all(1)]
+            if len(at) and anatomy.inside(at, W, G).any() and anatomy.away(V, W, G).min() > JOINED:
+                out.append((one, other))
+        return out
 
 
 @dataclass
@@ -88,24 +103,15 @@ class Region:
 
     @cached_property
     def motion(self):
-        return Motion(replace(self.half, bones={}, soft={}), self.bones, self.turns, self.active)
+        meet = {self.bones[k] for joint in self.joints for k in joint}
+        bones = {name: mesh for name, mesh in self.half.bones.items() if name in meet}
+        return Motion(replace(self.half, bones=bones, soft={}), self.bones, self.turns, self.active, self.joints)
 
     def matrices(self, angles):
         return self.motion.matrices(angles)
 
     def clash(self, angles, walls=False):
-        T, bones, out = self.matrices(angles), self.half.bones, []
-        hard = {s.id for s in catalog.load() if s.layer == "bones"}
-        for a, b in self.joints:
-            one, other = self.bones[a], self.bones[b]
-            if sum(name.partition("/")[0] in hard for name in (one, other)) < 2 - walls:
-                continue
-            (V, _), (W, G), M = bones[one], bones[other], np.linalg.solve(T[b], T[a])
-            at = V @ M[:3, :3].T + M[:3, 3]
-            at = at[((at >= W.min(0)) & (at <= W.max(0))).all(1)]
-            if len(at) and anatomy.inside(at, W, G).any() and anatomy.away(V, W, G).min() > JOINED:
-                out.append((one, other))
-        return out
+        return self.motion.clash(angles, walls)
 
     def shut(self, T):
         out, pose = np.zeros((2, len(self.system.on.faces)), bool), np.asarray(T).tobytes()
