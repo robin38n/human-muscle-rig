@@ -188,3 +188,7 @@ The files carry the same text in their metadata. An app that ships the metadata 
 - Mitsuhashi N, Fujieda K, Tamura T, Kawamoto S, Takagi T, Okubo K. *BodyParts3D: 3D structure database for anatomical concepts.* Nucleic Acids Research 37 (Database issue): D782–D785, 2009. [doi:10.1093/nar/gkn613](https://doi.org/10.1093/nar/gkn613)
 - FIPAT. *Terminologia Anatomica.* 2nd ed. FIPAT.library.dal.ca. Federative International Programme for Anatomical Terminology, 2019. The Latin names of the structures.
 - Built with [Blender](https://www.blender.org) (`bpy`), [OpenUSD](https://openusd.org) (`usd-core`), NumPy, scikit-image and [Rust](https://rust-lang.org) for the pipeline, and [Warp](https://github.com/NVIDIA/warp) for the tissue solver; [three.js](https://threejs.org), [Svelte](https://svelte.dev) and [Vite](https://vite.dev) for the viewer; [glTF-Validator](https://github.com/KhronosGroup/glTF-Validator) and [glTF-Transform](https://gltf-transform.dev) for checks and compression.
+
+## Contributors
+
+<a href="https://github.com/robin38n/human-muscle-rig/graphs/contributors"><img alt="The people who contributed, by their profile pictures" src="https://contrib.rocks/image?repo=robin38n/human-muscle-rig"></a>
