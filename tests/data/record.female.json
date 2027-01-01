@@ -203,7 +203,7 @@
    "units": 0
   },
   "geometry": {
-   "instructions": 180000000000.0,
+   "instructions": 223000000000.0,
    "reads": [
     "catalog/structures.yaml",
     "rig/bodies/female.yaml"
@@ -233,9 +233,9 @@
    "units": 508800
   },
   "laid/latissimus_dorsi_first": {
-   "instructions": 65500000000.0,
+   "instructions": 66400000000.0,
    "reads": [],
-   "units": 60966
+   "units": 62095
   },
   "laid/latissimus_dorsi_lighter": {
    "instructions": 23700000000.0,
@@ -349,9 +349,9 @@
    "units": 71
   },
   "see-through": {
-   "instructions": 231000000000.0,
+   "instructions": 233000000000.0,
    "reads": [],
-   "units": 1146
+   "units": 1153
   },
   "shade": {
    "instructions": 41700000000.0,
