@@ -369,6 +369,23 @@ def test_steps_of_the_few_between_those_of_all_come_to_the_same_rest_in_no_more_
     assert np.abs(one - other).max() < 2e-6
 
 
+def test_surfaces_keep_further_apart_where_steps_get_short_and_rest_as_near_as_ever(pressed, monkeypatch):
+    system, path, _ = pressed
+    found, settle = [], equilibrium.System.settle
+    for times in (1.0, equilibrium.WIDER):
+        wide = []
+        monkeypatch.setattr(equilibrium, "WIDER", times)
+        monkeypatch.setattr(
+            equilibrium.System, "settle", lambda self, *given, own=wide: own.append(self.wider) or settle(self, *given)
+        )
+        system.begin()
+        *_, (_, x, report) = system.follow(path, system.X, step=0.05, most=1.0)
+        assert report.settled and wide[-1] == system.wider == 1.0
+        found.append((x, max(wide)))
+    (near, always), (far, widest) = found
+    assert always == 1.0 and widest > 4 and np.abs(near - far).max() < 2e-6
+
+
 def test_the_bones_are_pushed_apart_by_the_same_force(pressed):
     system, path, places = pressed
     system.begin()
