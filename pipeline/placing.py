@@ -12,8 +12,9 @@ KINDS = {"point": 0, "line": 1, "plane": 2}
 
 @trace.once
 def _skin(layers):
-    parts = zip(*((la.V, la.joints, la.weights) for la in layers.it.values()))
-    return tiles.skin(*map(np.concatenate, parts))
+    own = list(layers.it.values())
+    parts = zip(*((la.V, la.joints, la.weights) for la in own))
+    return tiles.skin(*map(np.concatenate, parts), pose.shapes(own))
 
 
 def _region(layers, own):
@@ -51,12 +52,21 @@ NOWHERE = (np.zeros(0, np.int64),) * 5
 
 
 @functools.lru_cache(maxsize=4)
-def _reaching(skeleton, ranges):
+def _reaching(skeleton, ranges, spread=()):
     sk, ranges, column = skeleton.it, ranges.it or {}, pose.columns(skeleton.it)
     ends = [ranges.get(joint, {}).get(name, {}).get("limit", (-np.inf, np.inf)) for joint, name in column]
+    for arm in spread:
+        horizontal = column.get((arm, "horizontal"))
+        if horizontal is not None:
+            low, high = ends[horizontal]
+            if not low <= 0.0 <= high:
+                return None
+            ends[horizontal] = 0.0, 0.0
     turns = ([column.get((joint, name), NONE) for joint in sk.names] for name in ("flexion", "rotation"))
     flexion, rotation = turns
-    return native.struct("reaching", "Reaching", ends=ends, flexion=flexion, rotation=rotation, most=limbs.most())
+    return native.struct(
+        "reaching", "Reaching", ends=ends, flexion=flexion, rotation=rotation, most=limbs.most(), align=bool(spread)
+    )
 
 
 def _first(rows):
@@ -119,6 +129,28 @@ def _limbs(skeleton, joints, used):
     )
 
 
+@functools.lru_cache(maxsize=4)
+def _coupled(own):
+    return limits.Together(own.it)
+
+
+def _past_reach(skeleton, timeline, q, sliding):
+    coupled = _coupled(pose.Own(skeleton))
+    past = coupled.excess_of(q)
+    for k, (frame, arms) in enumerate(timeline):
+        end = timeline[k + 1][0] if k + 1 < len(timeline) else len(q)
+        if not arms or end <= frame:
+            continue
+        for offset, row in enumerate(past[frame:end]):
+            for term in np.flatnonzero(row > limits.SLACK):
+                name, keys = coupled.terms[term]
+                if name in ("arm_lift", "arm_turn", "triceps") or sliding and name == "wrist":
+                    for arm in arms:
+                        if keys[0].startswith((arm + ".", "forearm" + arm[-2:] + ".", "hand" + arm[-2:] + ".")):
+                            return Unplaced(frame + offset, f"{arm} cannot reach: the arm exceeds {name}")
+    return None
+
+
 class _Scene:
     def __init__(self, skeleton, layers, timeline, ranges, keys=(), plumb=(), moves=None):
         self.skeleton, self.used, targets = skeleton, {}, []
@@ -137,6 +169,8 @@ class _Scene:
         held = [[told(*pair) for pair in hold] for _, hold, _ in timeline]
         moved = [(f, *told(*pair)) for f, now in (moves or {}).items() for pair in now.items()]
         joints = list(dict.fromkeys(joint for *_, reach in timeline for joint in reach))
+        arms = {j: skeleton.names[j] for j in joints if anchors._is_arm(skeleton, j)}
+        self.check = [(f, [arms[j] for j in reach if j in arms]) for f, _, reach in timeline] if arms else []
         times = native.struct(
             "placing",
             "Timeline",
@@ -157,24 +191,45 @@ class _Scene:
         own = pose.Own(skeleton), pose.Own(layers)
         rests = [_touching(anchor, *own) if flat and anchor.rests("plane") else NOWHERE
                  for anchor, flat in self.used.items()]  # fmt: skip
-        self.given = (
+        self.spread = tuple(arms.values()) if arms and any(t.kind == "line" for t in targets) else ()
+        self.braced = bool(self.spread) and any(t.kind == "plane" for t in targets)
+        self.reach = pose.Own(skeleton), pose.Own(ranges)
+        self.body = (
             pose.figure(skeleton),
             masses.segments(skeleton).laid if weighed else masses.weightless(),
             _skin(own[1]),
             _regions([*rests, _floor(own[1], FLOOR_STEP)]),
             _anchors(skeleton, self.used),
-            _reaching(pose.Own(skeleton), pose.Own(ranges)),
+        )
+        self.targets = (
             _limbs(skeleton, joints, self.used),
             _targets(targets),
             times,
         )
 
+    @property
+    def given(self):
+        return *self.body, _reaching(*self.reach), *self.targets
+
     def place(self, function, *given, frames=1):
         q, root, said = np.empty((frames, len(self.skeleton.names), 4)), np.empty((frames, 3)), np.empty(4)
-        if code := native.compiled("placing", function)(*self.given, *given, q, root, said):
+        solve = native.compiled("placing", function)
+        out = q, root, said
+        if self.braced and self._aligned(solve, given, out):
+            return q, root
+        if code := solve(*self.given, *given, *out):
             frame, limb, about, much = said
             raise Unplaced(int(frame), self._problem(code, int(limb), int(about), much))
+        if self.check and (past := _past_reach(self.skeleton, self.check, q, bool(self.spread))):
+            if self.braced or not self.spread or not self._aligned(solve, given, out):
+                raise past
         return q, root
+
+    def _aligned(self, solve, given, out):
+        aligned = _reaching(*self.reach, self.spread)
+        if aligned is None or solve(*self.body, aligned, *self.targets, *given, *out):
+            return False
+        return not _past_reach(self.skeleton, self.check, out[0], True)
 
     def _problem(self, code, limb, about, much):
         if code == 1:

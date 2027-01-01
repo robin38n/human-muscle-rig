@@ -7,6 +7,7 @@ import pytest
 
 from pipeline import (
     anchors,
+    jsontext,
     limbs,
     limits,
     masses,
@@ -15,6 +16,7 @@ from pipeline import (
     pose,
     props,
 )
+from pipeline.paths import BUILD
 from tests.baked import DATA, motion_of, turned_by
 
 X, Y = np.eye(3)[:2]
@@ -187,10 +189,58 @@ def test_an_elbow_straightens_as_the_bar_goes_up_and_never_bends_back(armed):
     assert np.min(bent) > -1e-6 and np.allclose(bent[-1], 0, atol=1e-6)
 
 
+def _higher_bars(m, motion):
+    sk, motion = m.skeleton, copy.copy(motion)
+    bar = motion.setups["pullup_bar"]["bar"]
+    hands = [motion.anchors["palm_" + side] for side in ("r", "l")]
+    turns, bends, grips, targets = [], [], [], []
+    for up in np.arange(1.8, 1.94, 0.005):
+        motion.setups = {"pullup_bar": {"bar": replace(bar, at=(0.0, up, -0.03))}}
+        q, root = placing.place_pose(m, motion, "arms_up")
+        setup, hold = anchors.pose_hold(motion, "arms_up")
+        held = anchors.held(hold, motion.anchors, motion.setups[setup])
+        timeline = [(0, held, anchors.pose_reach(motion, "arms_up"))]
+        local, lift = motion.local("arms_up")
+        clip, roots = placing.roots(
+            sk, m.layers, np.stack([local, local]), np.repeat(lift, 2), timeline, limits.load(sk)
+        )
+        assert np.allclose(clip, q, rtol=0, atol=1e-10)
+        assert np.allclose(roots, root, rtol=0, atol=1e-10)
+        world = pose.world_matrices(sk, q, root)
+        right, left = [palm.at(sk, m.layers, world) for palm in hands]
+        assert right[0] < 0 < left[0]
+        grips.append([right[0], left[0]])
+        for hand in (right, left):
+            assert np.linalg.norm(hand[1:] - [up, -0.03]) < limbs.REACH_MISS
+        turns.append(q)
+        targets.append({"height": float(up), "root": np.round(root, 7), "placed": np.round(q, 7)})
+        bends.append([pose.decompose(sk.axes[e], q[sk.index(e)])["flexion"] for e in ("forearm_r", "forearm_l")])
+    together = limits.Together(sk)
+    assert not together.breaches(together.excess_of(np.stack(turns)).max(axis=0))
+    assert np.all(np.diff(bends, axis=0) <= 1e-6)
+    assert np.ptp(grips, axis=0).max() < limbs.REACH_MISS
+    return targets
+
+
+def test_a_higher_bar_keeps_the_hands_apart_and_the_bend_within_the_arm_and_wrist_limits(armed):
+    _, motion = armed
+    targets = _higher_bars(*armed)
+    fixture = {"rotations": np.round(motion.local("arms_up")[0], 7), "targets": targets}
+    (BUILD / "verify").mkdir(parents=True, exist_ok=True)
+    (BUILD / "verify" / "higher-bars.json").write_text(jsontext.dumps(fixture) + "\n", encoding="utf-8")
+
+
+def test_a_free_initial_grip_keeps_the_hands_steady_as_the_bar_rises(armed):
+    m, motion = armed
+    free = {name: v for name, v in motion.poses["arms_up"].items() if name != "hang"}
+    _higher_bars(m, motion.replaced(poses={"arms_up": free}))
+
+
 STEP = """mod algebra;
 mod figure;
 mod handed;
 mod holding;
+mod morphs;
 mod points;
 mod reaching;
 mod regions;
@@ -272,6 +322,46 @@ def test_a_hand_that_reaches_a_bar_stays_where_it_came_down_and_only_rolls_about
             assert np.allclose(world[hand, :3, :3] @ along, X, atol=1e-8), f
             rolled = max(rolled, turned_by(world[hand, :3, :3], first[hand, :3, :3]))
         assert rolled > 5
+
+
+@pytest.mark.parametrize(
+    "shoulder, elbow, rule",
+    [
+        ({"flexion": 90, "rotation": 90}, 90, "arm_turn"),
+        ({"flexion": 178, "abduction": -10.5}, 150, "triceps"),
+    ],
+)
+def test_a_palm_already_on_its_pin_still_needs_a_possible_arm(armed, shoulder, elbow, rule):
+    m, motion = armed
+    sk, palm = m.skeleton, motion.anchors["palm_r"]
+    q = motion.solve({"upper_arm_r": shoulder, "forearm_r": {"flexion": elbow}})
+    world = pose.world_matrices(sk, q)
+    fixed = [(palm, props.Target("point", palm.at(sk, m.layers, world)))]
+    timeline = [(0, dict(fixed), [sk.index("upper_arm_r")])]
+    with pytest.raises(ValueError, match=f"upper_arm_r cannot reach: the arm exceeds {rule}"):
+        placing.roots(sk, m.layers, q[None], [0.0], timeline, limits.load(sk))
+
+
+def test_reaching_both_palms_on_a_bar_cannot_take_a_shoulder_past_its_lift(armed):
+    m, motion = armed
+    sk = m.skeleton
+    hang = {
+        f"{joint}_{side}": turns
+        for side in ("r", "l")
+        for joint, turns in {
+            "upper_arm": {"flexion": 168.4, "abduction": -5.3},
+            "radius": {"supination": -3.3},
+            "hand": {"flexion": 2.9, "deviation": -18.8},
+            "foot": {"dorsiflexion": -20},
+        }.items()
+    }
+    bent = {**hang, "upper_arm_r": {"flexion": 240, "rotation": 60}, "forearm_r": {"flexion": 150}}
+    bar = props.Target("line", np.array([0.0, 2.3, 0.0]), X)
+    held = {motion.anchors["palm_r"]: bar, motion.anchors["palm_l"]: bar}
+    timeline = [(0, held, [sk.index("upper_arm_r"), sk.index("upper_arm_l")])]
+    q = np.stack([motion.solve(hang), motion.solve(bent)])
+    with pytest.raises(ValueError, match=r"frame 1\): upper_arm_l cannot reach: the arm exceeds arm_lift"):
+        placing.roots(sk, m.layers, q, [0.0, 0.0], timeline, limits.load(sk))
 
 
 def test_arms_that_reach_the_end_of_their_range_on_a_bar_hold_the_figure_still_where_the_keys_stop(armed, monkeypatch):

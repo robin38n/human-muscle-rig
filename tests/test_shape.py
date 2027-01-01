@@ -8,7 +8,7 @@ import pytest
 import yaml
 from scipy import ndimage, sparse
 
-from pipeline import anchors, bodies, catalog, lattice, masses, meshops, rig, shape, voxel
+from pipeline import anchors, bodies, catalog, lattice, masses, meshops, rig, shape, stretch, tree, voxel
 from pipeline.paths import BODIES, DIST, RIG, build_of, dist_of
 
 HIS, HERS = (build_of(body) for body in BODIES)
@@ -188,6 +188,26 @@ def test_her_proportions_are_his_times_the_ratios_of_the_body_file():
     }.items():
         assert apart(hers, a, b) / apart(his, a, b) == pytest.approx(size * ratio, rel=0.02), (a, b)
     assert hers.positions[hers.mirror] == pytest.approx(hers.positions * [-1, 1, 1], abs=1e-9)
+
+
+@both
+def test_the_humeral_and_scapular_attachments_stay_when_the_muscle_recovers_its_volume():
+    muscle = next(s for s in catalog.load() if s.id == "coracobrachialis")
+    (part,) = muscle.parts
+    source = meshops.volume(*lattice.source_mesh(part))
+    with np.load(HERS / "shape.npz") as mapped:
+        ratio = dict(zip(mapped["muscles"], mapped["volumes"]))[muscle.id]
+    for folder, mesh, target in zip((HIS, HERS), meshes(), (source, source * ratio)):
+        ((_, original, _),) = lattice.load_meshes(folder, before=True)[muscle.id]
+        ((_, V, F),) = mesh[muscle.id]
+        assert meshops.volume(V, F) == pytest.approx(target, rel=1e-8, abs=0)
+        assert not np.array_equal(V, original)
+        for bone in ("scapula", "humerus"):
+            support = tree.Surface(*meshops.merge([item[1:] for item in mesh[bone]]))
+            held = support.nearest(original)[2] < stretch.CONTACT
+            assert held.any()
+            np.testing.assert_array_equal(support.nearest(V)[2] < stretch.CONTACT, held)
+            np.testing.assert_array_equal(V[held], original[held])
 
 
 @both

@@ -140,7 +140,7 @@ def test_decisions_keep_to_their_form_and_are_in_the_index():
 def test_an_accepted_decision_changes_in_its_status_alone():
 
     def git(*args):
-        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True).stdout
+        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, encoding="utf-8").stdout
 
     base = os.environ.get("BEFORE_PUSH") or git("merge-base", "origin/main", "HEAD").strip()
     if base in ("", git("rev-parse", "HEAD").strip()):

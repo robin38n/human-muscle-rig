@@ -3,8 +3,9 @@ import json
 import numpy as np
 import pytest
 
-from pipeline import anchors, build, examples, pack, placing, ports, pose, verify
+from pipeline import anchors, build, examples, forms, pack, placing, ports, pose, verify
 from pipeline.paths import DIST
+from tests.glb import primitives
 
 META = DIST / f"{build.NAME}.json"
 built = pytest.mark.skipif(not META.exists(), reason="build the model first")
@@ -159,24 +160,50 @@ def test_every_clip_has_a_value_for_each_frame():
         assert all(len(frames) == clip["frames"] for frames in clip["rotations"].values()), name
 
 
-def taken(name, meta, surfaces, gltf, accessor):
+def surface_layers(surfaces, gltf, accessor):
+    for part, primitive, bind in primitives(gltf, accessor):
+        n = surfaces["vertices"][part]
+        attrs = primitive["attributes"]
+        P, J, W = (accessor(attrs[a])[:n] for a in ("POSITION", "JOINTS_0", "WEIGHTS_0"))
+        yield part, primitive["extras"]["layer"], P @ bind, J, W, gltf["accessors"][attrs["WEIGHTS_0"]]
+
+
+def check_skin(layer, joints, weights, attr):
+    expected = layer.weights
+    if attr.get("normalized"):
+        assert attr["componentType"] == 5123
+        scaled = expected.astype(float) * 65535
+        units = np.floor(scaled)
+        order = np.argsort(units - scaled, axis=1)
+        extra = np.arange(4) < 65535 - units.sum(axis=1, keepdims=True)
+        rows = np.arange(len(units))[:, None]
+        units[rows, order] += extra
+        expected = units / 65535
+        assert np.array_equal(joints, np.where(units, layer.joints, 0))
+    else:
+        assert np.array_equal(joints, layer.joints)
+    assert np.array_equal(weights, expected)
+
+
+def taken(name, meta, surfaces, parts):
     index = {j["name"]: k for k, j in enumerate(meta["joints"])}
     anchor = meta["anchors"].get(name)
     out = []
     for layer in meta["layers"]:
-        primitive = gltf["meshes"][0]["primitives"][layer["index"]]
-        assert primitive["extras"]["layer"] == layer["id"]
-        n = surfaces["vertices"][layer["id"]]
-        P, J, W = (accessor(primitive["attributes"][a])[:n] for a in ("POSITION", "JOINTS_0", "WEIGHTS_0"))
+        part, parent, P, J, W, _ = parts[layer["index"]]
+        assert part == layer["id"] and parent == layer.get("with", part)
         if anchor is None:
-            keep = np.arange(n) % surfaces["floorStep"] == 0
+            indices = np.arange(len(P))
+            for here, original in surfaces.get("floorRuns", {}).get(part, []):
+                indices[here:] = np.arange(original, original + len(P) - here)
+            keep = indices % surfaces["floorStep"] == 0
         else:
             keep = (W.astype(np.float64) * np.isin(J, [index[j] for j in anchor["region"]])).sum(axis=1) > 0.5
             if "within" in anchor:
                 at = np.add(meta["joints"][index[anchor["joint"]]]["position"], anchor["offset"])
                 keep &= np.linalg.norm(P.astype(np.float64) - at, axis=1) < anchor["within"]
-        out.append((P[keep], J[keep], W[keep]))
-    return [np.concatenate(part) for part in zip(*out)]
+        out.append(P[keep])
+    return np.concatenate(out)
 
 
 @built
@@ -186,23 +213,34 @@ def test_the_surface_rule_takes_from_the_glb_the_points_the_pipeline_rests_with(
     gltf, accessor = verify.read_glb(DIST / meta["files"]["glb"])
     surfaces = data["surfaces"]
     assert surfaces["vertices"] == {name: len(layer.V) for name, layer in drawn.layers.items()}
-    for name in set(drawn.layers) - {"shell"}:
-        own = drawn.layers[name].V
-        assert np.array_equal(own, m.layers[name].V[: len(own)]), name
+    parts = list(surface_layers(surfaces, gltf, accessor))
+    assert [part[0] for part in parts] == list(drawn.layers)
+    face = [i.cell for i in pack.of_face(m.instances)]
+    floor = {}
+    for name, parent, P, J, W, attr in parts:
+        layer = drawn.layers[name]
+        assert np.array_equal(P, layer.V), name
+        check_skin(layer, J, W, attr)
+        indices = np.arange(len(P))
+        if name != "shell":
+            source = m.layers[parent]
+            own = ~np.isin(source.cell, face)
+            if source.limb is not None:
+                limb = "" if name == parent else name.removesuffix(f"_{parent}")
+                own &= source.limb == forms.limbs().index(limb)
+            assert np.array_equal(P, source.V[own]), name
+            indices = np.flatnonzero(own)
+        floor[name] = indices % placing.FLOOR_STEP == 0
     for name, count in surfaces["points"].items():
-        P, J, W = taken(name, meta, surfaces, gltf, accessor)
+        P = taken(name, meta, surfaces, parts)
         anchor = motion.anchors.get(name)
         picks = []
-        for layer in drawn.layers.values():
-            pick = (
-                np.arange(0, len(layer.V), placing.FLOOR_STEP)
-                if anchor is None
-                else anchors.bound_to(layer, anchor.region)
-            )
+        for part, layer in drawn.layers.items():
+            pick = floor[part] if anchor is None else anchors.bound_to(layer, anchor.region)
             if anchor is not None and anchor.within:
                 point = m.skeleton.positions[anchor.joint] + np.asarray(anchor.offset, float)
                 pick = pick & (np.linalg.norm(layer.V - point, axis=1) < anchor.within)
-            picks.append((layer.V[pick], layer.joints[pick], layer.weights[pick]))
-        V, joints, weights = (np.concatenate(part) for part in zip(*picks))
+            picks.append(layer.V[pick])
+        V = np.concatenate(picks)
         assert len(P) == len(V) == count, name
-        assert np.array_equal(P, V) and np.array_equal(J, joints) and np.array_equal(W, weights), name
+        assert np.array_equal(P, V), name

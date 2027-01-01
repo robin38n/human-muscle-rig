@@ -398,6 +398,8 @@ def test_every_name_of_a_top_level_that_the_pipelines_bytecode_loads_is_one_that
     if importlib.util.find_spec("bpy") is None or openusd_bars_bpy:
         for name in ("bpy", "mathutils"):
             monkeypatch.setitem(sys.modules, name, MagicMock())
+    if importlib.util.find_spec("warp") is None:
+        monkeypatch.setitem(sys.modules, "warp", MagicMock())
     seen, missed = 0, []
     for path in sorted(REAL.rglob("*.py")):
         file = path.relative_to(REAL.parent).as_posix()

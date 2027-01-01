@@ -227,7 +227,7 @@ def _jumps(worlds, held):
             yield float(far.max()), f"frame {frames[1 + np.argmax(far)]}: {anchor.name} jumps"
 
 
-def check_anchors(m, named, setups, poses, clips, against=None, values=None):
+def check_anchors(m, named, setups, poses, clips, against=None, values=None, shown=None):
     sk, against = m.skeleton, against or Against(m)
     body = against.figure.surface
     worst = dict.fromkeys(HOLD_LIMITS, (0.0, ""))
@@ -261,7 +261,7 @@ def check_anchors(m, named, setups, poses, clips, against=None, values=None):
     for (example, where, q, root, _setup, frame), key in zip(tasks, task_keys):
         found, off = found_in[key]
         if frame.touches:
-            on_body, away = against_body(m, m.layers, pose.world_matrices(sk, q, root), frame.touches)
+            on_body, away = against_body(m, (shown or m).layers, pose.world_matrices(sk, q, root), frame.touches)
             found = {k: max(v, on_body.get(k, (0.0, "")), key=lambda e: e[0]) for k, v in found.items()}
             off = [*off, *away]
         for measure, (metres, what) in found.items():

@@ -368,7 +368,8 @@ export class Figure {
     const full = this.models.full!;
     model.leaveOut(full, this.meta, this.head, this.#hidden());
     const face = (this.meta.face?.layers ?? []).map((l) => [l.id, this.head === "face" && !!on[l.with!]]);
-    model.setLayerVisibility(full, { ...on, ...Object.fromEntries(face) });
+    const limbs = this.meta.layers.filter((l) => l.with).map((l) => [l.id, !!on[l.with!]]);
+    model.setLayerVisibility(full, { ...on, ...Object.fromEntries([...limbs, ...face]) });
     model.setMode(full, this.#choices.mode, this.#choices.opacity, this.#seesThrough);
     this.#hooks.redraw();
   }
@@ -641,6 +642,10 @@ export class Figure {
       return key in this.clips || this.model.clips.has(key);
     }
     return !setup || this.setups.has(setup);
+  }
+
+  shape() {
+    for (const shown of Object.values(this.models)) shown?.forms?.update();
   }
 
   skinnedPositions(layer: string, indices?: number[] | null) {

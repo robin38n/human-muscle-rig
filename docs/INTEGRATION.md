@@ -10,7 +10,7 @@ Metres, +Y up, +Z is the figure's front, +X its left. The rest pose is the anato
 
 A release has two archives for each body: `human-muscle-rig-male-<version>.zip` with the figure and its smooth head, and `human-muscle-rig-male-head-muscles-<version>.zip` with the figure that has the muscles of its head, `complete` below, and its face. The female ones have `female` in their names. The figure is attached by itself too, as `human-muscle-rig.male.glb` and `.usdz` (in the archive `human-muscle-rig.glb`, without the body). The lighter model lies beside the figure alone; clips, equipment and metadata are in both.
 
-One flat folder, every name beginning with `human-muscle-rig` (`…` below). Take one format of each: the compressed GLB for web and Android (needs `EXT_meshopt_compression` and `KHR_mesh_quantization`), the plain GLB for a loader without them, the USDZ for RealityKit and AR Quick Look.
+One flat folder, every name beginning with `human-muscle-rig` (`…` below). Take one format of each: the compressed GLB for web and Android (needs `EXT_meshopt_compression` and `KHR_mesh_quantization`), the plain GLB for a loader without the first (a figure with [shapes](integration/shapes.md) needs the second there too), the USDZ for RealityKit and AR Quick Look.
 
 | File | What it holds | `.glb` | `.meshopt.glb` | `.usdz` | Triangles |
 |---|---|---|---|---|---|
@@ -90,7 +90,7 @@ paint(lat.cell, [214, 48, 38]);
 
 ```swift
 let root = try await Entity(contentsOf: usdzURL)
-let rig = root.findEntity(named: "Rig") as! ModelEntity      // one ModelEntity, one material per layer
+let rig = root.findEntity(named: "Rig") as! ModelEntity      // one ModelEntity, one material per entry of layers[]
 var model = rig.model!
 
 let texture = try await TextureResource(image: paletteImage,  // CGImage built with the formula above, sRGB
@@ -166,6 +166,8 @@ rig.jointTransforms = transforms
 
 For poses of your own, write angles by name or set them in the viewer, and let the pipeline bake and check them: `uv run python -m pipeline motion my-poses.json` ([Bake and check](integration/baking-and-checks.md)). The result plays like the examples. An app that turns angles into rotations itself needs six more rules, for the shoulder and the joints in between: [Poses and clips](integration/poses.md).
 
+Where arms and legs bend, a few shapes beside the skin weights are to keep the muscles in form. No file has them yet: [Shapes of the limbs](integration/shapes.md).
+
 ### The other side
 
 A one-sided pose or clip is mirrored by the app as it shows it: [a few lines](integration/poses.md#the-other-side).
@@ -226,6 +228,7 @@ Releases follow SemVer on the metadata: a major version may rename structures or
 | [Face](integration/face.md) | loading it, what to leave out | an app that shows the muscles of the face |
 | [Playing clips](integration/animation.md) | keys in the files, one timeline, compact clip files | an app that scrubs clips or plays many |
 | [Poses and clips](integration/poses.md) | angles to rotations, the six rules, mirroring | an app that poses at runtime |
+| [Shapes of the limbs](integration/shapes.md) | what is to keep the muscles of a bent limb in form; not in the files yet | an app that poses at runtime |
 | [Motion files](integration/motion-files.md) | the format, its Swift types | authors of poses; an app that reads them |
 | [Bake and check](integration/baking-and-checks.md) | the command, its output, contact, stance and balance | authors of poses |
 | [Limits of a pose](integration/limits.md) | rules between joints, contact | an app whose users pose the figure |

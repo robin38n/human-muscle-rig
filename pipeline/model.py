@@ -1,13 +1,14 @@
 import functools
 import pickle
 from collections import ChainMap
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
 import numpy as np
 
 from . import (
     catalog,
+    forms,
     geometry,
     handed,
     kept,
@@ -53,6 +54,9 @@ class Layer:
     F: np.ndarray
     cell: np.ndarray
     occlusion: np.ndarray
+    shapes: np.ndarray | None = None
+    drive: forms.Forms | None = None
+    limb: np.ndarray | None = None
 
 
 @dataclass
@@ -70,11 +74,43 @@ class Model:
     layers: dict = field(default_factory=dict)
     instances: list = field(default_factory=list)
     outside: dict = field(default_factory=dict)
+    plain: dict = field(default_factory=dict)
+    shapes: forms.Forms | None = None
     lighter: dict = field(default_factory=dict)
+    divided: bool = False
 
     @property
     def triangles(self):
         return sum(len(layer.F) for layer in self.layers.values())
+
+
+def shapes_of(m):
+    if m.shapes:
+        return m.shapes
+    found = {form.id: form for layer in m.layers.values() if layer.drive for form in layer.drive.forms}
+    return forms.Forms(list(found.values())) if found else None
+
+
+def untouched(m):
+    if not m.plain:
+        return m
+    if getattr(m, "divided", False):
+        return _assemble(lambda _: None, forms.Fitted())
+    meshes, layers = shaping.meshes(), {name: replace(layer) for name, layer in m.layers.items()}
+    for name in {i.structure.layer for i in m.instances if i.structure.id in m.plain}:
+        layer = layers[name]
+        layer.V, layer.joints, layer.weights = layer.V.copy(), layer.joints.copy(), layer.weights.copy()
+        layer.shapes = layer.drive = layer.limb = None
+    for i in m.instances:
+        if i.structure.id in m.plain:
+            layer, (joints, weights) = layers[i.structure.layer], m.plain[i.structure.id]
+            _, V, F = meshes[i.structure.id][0]
+            if i.side == "l":
+                V, _ = meshops.mirror_x(V, F)
+                joints = np.where(weights > 0, m.skeleton.mirror[joints], 0).astype(np.uint16)
+            mine = layer.cell == i.cell
+            layer.V[mine], layer.joints[mine], layer.weights[mine] = V, joints, weights
+    return replace(m, layers=layers, plain={})
 
 
 def uv_for(cell, occlusion):
@@ -148,13 +184,6 @@ def _pieces(structures, meshes):
     return instances, sorted(out, key=lambda p: (LAYER_ORDER.index(p.structure.layer), p.structure.id in face))
 
 
-def _meshes():
-    meshes = lattice.load_meshes()
-    for s in (s for s in catalog.load() if s.stands_out):
-        meshes = shaping.standing_out(meshes, s)
-    return meshes
-
-
 def _shaded(log):
     stored = BUILD / "shade.npz"
     kept.apart("shade", "model._store_shade", [stored], log, tight=True)
@@ -163,7 +192,7 @@ def _shaded(log):
 
 
 def _store_shade():
-    ao, line = _shade(_pieces(catalog.load(), _meshes())[1], print)
+    ao, line = _shade(_pieces(catalog.load(), shaping.meshes())[1], print)
     lattice.savez(BUILD / "shade.npz", {"ao": ao, "line": line})
 
 
@@ -259,6 +288,7 @@ def _weights(structures, meshes, skeleton, log):
                 continue
             soft.append((V, F, staged, limb, field_.joined(V), s.paired))
             keys.append((s.id, key))
+    del field_
     unheld = [k for k, (sid, _) in enumerate(keys) if sid in outward]
     evened = dict(zip(keys, skin.smooth_together(soft, bones, skeleton.mirror, WEIGHT_SMOOTHING, unheld=unheld)))
     evened |= apart
@@ -276,10 +306,10 @@ def _weights(structures, meshes, skeleton, log):
         return [(V, F, np.tile(bone_weights[sid, key], (len(V), 1)) if (sid, key) in bone_weights else now[sid, key])
                 for sid in ids for key, V, F in meshes[sid]]  # fmt: skip
 
-    del field_
     asked_of_skeleton = skeleton.names, skeleton.chains
     begun, lighter = dict(evened), ChainMap({}, evened)
     for name, spec in flat.get("sheets", {}).items():
+        spec = spec | spec.get(skeleton.body, {})
         now = lighter if spec.get("lighter") else evened
         parts = [((sid, key), V, F) for sid in spec.get("muscles", [name]) for key, V, F in meshes[sid]]
         under, *others = (of(spec.get(key, ()), now) for key in ("under", "beside", "follows", "cover"))
@@ -316,13 +346,35 @@ def _weights(structures, meshes, skeleton, log):
     }
 
 
-def _assemble(log):
-    structures, meshes, skeleton = catalog.load(), _meshes(), rig.build()
+def _moved(fitted, piece):
+    if piece.structure.id not in fitted.rest:
+        return np.zeros((len(piece.V), len(fitted.forms.names), 6), np.float32)
+    return fitted.shapes(piece.structure.id, piece.instance.side, piece.V.astype(np.float64), piece.F)
+
+
+def _split_shade(pieces, edges, values):
+    sizes = [len(piece.V) - len(edges.get(piece.structure.id, ())) for piece in pieces]
+    parts = np.split(values, np.cumsum(sizes)[:-1])
+    return np.concatenate([forms.extended(part, edges.get(p.structure.id)) for part, p in zip(parts, pieces)])
+
+
+def _assemble(log, fitted=None):
+    structures, meshes, skeleton = catalog.load(), shaping.meshes(), rig.build()
     with parallel.threads(1) as pool:
         shaded = pool.submit(_shaded, log)
         weights, lighter = _weights(structures, meshes, skeleton, log)
         ao, line = shaded.result()
+    if fitted is None:
+        fitted = forms.load(skeleton, meshes, log)
+    plain = {sid: weights[sid, meshes[sid][0][0]] for sid in fitted.rest}
+    weights |= {(sid, meshes[sid][0][0]): own for sid, own in fitted.weights.items()}
+    meshes = {
+        **meshes,
+        **{sid: [(meshes[sid][0][0], V, fitted.faces.get(sid, meshes[sid][0][2]))] for sid, V in fitted.rest.items()},
+    }
     instances, pieces = _pieces(structures, meshes)
+    if fitted.edges:
+        ao, line = (_split_shade(pieces, fitted.edges, field) for field in (ao, line))
     moving = []
     for piece in pieces:
         joints, own = weights[piece.part]
@@ -332,11 +384,11 @@ def _assemble(log):
     opened = [pose.matrices(skeleton, spec) for spec in skeleton.config["opened"]]
     ao = np.minimum(ao + np.concatenate(shade.freed(moving, opened)), 1) * (1 - BORDER_STRENGTH * line)
 
-    model = Model(skeleton, instances=instances)
+    model = Model(skeleton, instances=instances, plain=plain, divided=bool(fitted.edges))
     for piece in pieces:
-        if piece.instance.side == "r" and piece.part in lighter:
+        if piece.instance.side == "r" and piece.part in lighter and piece.structure.id not in fitted.weights:
             assert piece.structure.id not in model.lighter, "one mesh a muscle"
-            model.lighter[piece.structure.id] = piece.V, *lighter[piece.part]
+            model.lighter[piece.structure.id] = piece.V.astype(np.float32, copy=False), *lighter[piece.part]
     ao = np.split(ao, np.cumsum([len(piece.V) for piece in pieces])[:-1])
     for name in LAYER_ORDER:
         own = [k for k, piece in enumerate(pieces) if piece.structure.layer == name]
@@ -346,6 +398,12 @@ def _assemble(log):
         N, joints, weights = (np.concatenate([moving[k][i] for k in own]) for i in (1, 3, 4))
         cell = np.concatenate([pieces[k].full(pieces[k].instance.cell) for k in own]).astype(np.uint16)
         shown = np.concatenate([ao[k] for k in own]).astype(np.float32)
+        beside = {}
+        if any(pieces[k].structure.id in fitted.rest for k in own):
+            beside = dict(shapes=np.concatenate([_moved(fitted, pieces[k]) for k in own]), drive=fitted.forms)
+            limb = [fitted.limb(p.structure.id) for p in (pieces[k] for k in own)]
+            limb = [n + (n > 0 and pieces[k].instance.side == "l") for n, k in zip(limb, own)]
+            beside["limb"] = np.concatenate([pieces[k].full(n) for k, n in zip(own, limb)]).astype(np.uint8)
         model.layers[name] = Layer(
             name,
             V.astype(np.float32),
@@ -356,6 +414,7 @@ def _assemble(log):
             F.astype(np.uint32),
             cell,
             shown,
+            **beside,
         )
         log(f"layer {name:11s} {len(model.layers[name].V):6d} verts {len(model.layers[name].F):6d} tris")
     return model

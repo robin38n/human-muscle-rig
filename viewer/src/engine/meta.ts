@@ -19,7 +19,21 @@ export interface Layer {
   moreCells?: [number, number][];
   defaultColor: Rgb;
   with?: string;
+  shapes?: string[];
 }
+
+export interface Shape {
+  id: string;
+  names: string[];
+  joints: string[];
+  width: number[];
+  scale: number[][];
+  poses: Quat[][];
+  offset: number[];
+  factors: number[][];
+}
+
+export const layersOf = (meta: Meta): Layer[] => meta.layers.filter((layer) => !layer.with);
 
 export interface Structure {
   id: string;
@@ -306,7 +320,12 @@ export interface PortClip {
 
 export interface PortsFile {
   motion: MotionFile;
-  surfaces: { vertices: Record<string, number>; floorStep: number; points: Record<string, number> };
+  surfaces: {
+    vertices: Record<string, number>;
+    floorStep: number;
+    floorRuns?: Record<string, [number, number][]>;
+    points: Record<string, number>;
+  };
   poses: Record<string, PortPose>;
   clips: Record<string, PortClip>;
   limits?: {
@@ -367,6 +386,7 @@ export interface Meta {
   files: { glb: string; glbMeshopt: string; motion?: string; ports?: string; notice?: string };
   palette: Palette;
   layers: Layer[];
+  shapes?: Shape[];
   variants?: { lite?: LiteVariant };
   face?: Face;
   patches?: Patch[];

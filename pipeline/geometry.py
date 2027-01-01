@@ -18,9 +18,10 @@ from . import (
     parallel,
     shaping,
     sheets,
+    tree,
     voxel,
 )
-from .lattice import SKIN, SURFACE_OFFSET, Body, H, bounds, grow_inward, part_mesh, savez
+from .lattice import SKIN, SURFACE_OFFSET, Body, H, bounds, grow_inward, part_mesh, savez, source_mesh
 from .paths import BODIES, BODY, BUILD, build_of
 
 SMOOTH = 0.8
@@ -111,13 +112,23 @@ def build_body(structures, log=print):
     (rectus,) = (p for s in structures if s.id == "rectus_abdominis" for p in s.parts)
     body.edge = generate.edges(body, part_mesh(rectus)[0])
     look([s for s in soft if s.id in of_older])
+    cover = np.zeros(len(body.index) + 1, np.float32)
+    continuous = []
     for s, number in zip(soft, numbers):
         g, at, d, raw = found.pop(s.id)
         sl = g.slices_in(grid)
+        cover[number] = s.cover_mm / 1000
+        if s.continuous:
+            continuous.append((s.id, number, g, sl, at, d))
         if raw is not None:
             body.raw[s.id] = np.zeros(grid.shape, bool)
             body.raw[s.id][sl] = raw
         body.compete(number, sl, np.unravel_index(at, g.shape), d)
+    for name, number, g, sl, at, d in continuous:
+        solid, kept = _restore(body.label[sl], body.dist[sl], cover, number, at, d)
+        if kept:
+            body.solid[name] = g, solid
+        log(f"{name}: {kept} cells kept on its course")
     for s in soft:
         if s.grow_mm:
             _spread(body, s)
@@ -232,6 +243,38 @@ def _candidates(body, s):
     d = voxel.sdf(occ, H, smooth=0, reach=GROW[s.layer] / H + 1) - cover
     at = np.flatnonzero((d < GROW[s.layer] - cover) & inside)
     return g, at, d.ravel()[at], raw
+
+
+def _restore(label, dist, cover, number, at, d):
+    source = d + cover[number]
+    lost = (source < 0) & (label.flat[at] != number)
+    where = np.unravel_index(at[lost], label.shape)
+    available = np.zeros(label.shape, bool)
+    rim = np.maximum(source[lost], -H)
+    available[where] = rim - cover[label[where]] <= dist[where]
+    owned = label == number
+    strand = _strand(owned, available)
+    return owned | strand, np.count_nonzero(strand)
+
+
+def _strand(owned, source):
+    part, count = voxel.labelled(owned)
+    if count < 2:
+        return np.zeros_like(owned)
+    a, b = np.argsort(-np.bincount(part.ravel())[1:], kind="stable")[:2] + 1
+    lost = source & ~owned
+    coords = np.nonzero(lost)
+    if not len(coords[0]):
+        return lost
+    near = tuple(slice(max(0, v.min() - 1), v.max() + 2) for v in coords)
+    part = part[near]
+    islands, n = voxel.labelled(lost[near])
+    left, right = np.zeros((2, n + 1), bool)
+    left[islands[voxel.grown(part == a)]] = True
+    right[islands[voxel.grown(part == b)]] = True
+    left[0] = False
+    lost[near] = (left & right)[islands]
+    return lost
 
 
 def _spread(body, s):
@@ -378,15 +421,20 @@ def run(log=print):
             work.result()
 
 
-def _bends(s, skeleton):
-    places = [skeleton.positions[[skeleton.index(name + "_r") for name in bend["joints"]]] for bend in s.bends]
+def _places(skeleton):
+    return dict(zip(skeleton.names, skeleton.positions)) | {"forearm_r": skeleton.end(skeleton.index("upper_arm_r"))}
+
+
+def _bends(s, at):
+    places = [np.array([at[name + "_r"] for name in bend["joints"]]) for bend in s.bends]
     return [(at, bend["within_mm"] / 1000, bend["edge_mm"] / 1000) for at, bend in zip(places, s.bends)]
 
 
 def _build(log=print):
     from . import parting, rig
 
-    structures, skeleton = catalog.load(), rig.frame(log)
+    structures = catalog.load()
+    at = _places(rig.frame(log))
     shown = [s for s in structures if "full" in s.variants]
     with parallel.Pool() as pool, parallel.threads(2 * pool.workers) as waiting:
 
@@ -400,12 +448,11 @@ def _build(log=print):
         with parallel.shared(label=body.label, depth=body.depth) as folder:
             known = {s.id: {i: body.index[i] for i in (s.id, *([s.laps["under"]] if s.laps else []))} for s in soft}
             own = {s.id: (known[s.id], {k: v for k, v in body.solid.items() if k == s.id}) for s in soft}
-            meshes |= meshed((s, folder, body.grid, *own[s.id], boxes[s.id], _bends(s, skeleton)) for s in soft)
+            meshes |= meshed((s, folder, body.grid, *own[s.id], boxes[s.id], _bends(s, at)) for s in soft)
             body.dist, body.depth, body.raw = None, None, {}
             made = _made(log)
             claim_made(body, made)
-            ends = (skeleton.positions[skeleton.index(name)] for name in ("upper_arm_r", "forearm_r"))
-            parted = parting.Parted(body, *ends)
+            parted = parting.Parted(body, at["upper_arm_r"], at["forearm_r"])
             meshes = {sid: parts.result() for sid, parts in meshes.items()}
     for sid, mesh in made.items():
         meshes[sid] = [(sid, *meshops.merge([*(part[1:] for part in meshes.get(sid, ())), mesh]))]
@@ -422,11 +469,31 @@ def _build(log=print):
     save(body, parted.moved(out, log))
 
 
-def save(body, meshes):
-    BUILD.mkdir(exist_ok=True)
+def _unfold(s, V, F, meshes, ratio):
+    from .stretch import CONTACT
+
+    bones = [part[1:] for bone in s.unfold["hold"] for part in meshes[bone]]
+    support = tree.Surface(*meshops.merge(bones))
+    fixed = support.nearest(V)[2] < CONTACT
+    (part,) = s.parts
+    volume = ratio * meshops.volume(*source_mesh(part))
+    while True:
+        W = shaping.unfolded(V, F, fixed, volume, s.unfold["reach_mm"] / 1000, s.unfold["fair"])
+        gained = (support.nearest(W)[2] < CONTACT) & ~fixed
+        if not gained.any():
+            return W
+        fixed |= gained
+
+
+def save(body, meshes, ratios=None):
+    BUILD.mkdir(exist_ok=True, parents=True)
+    by_id = {s.id: s for s in catalog.load()}
     arrays = {}
     for sid, parts in meshes.items():
         for key, V, F in parts:
+            if by_id[sid].unfold:
+                arrays[f"{sid}|{key}|before"] = V
+                V = _unfold(by_id[sid], V, F, meshes, 1.0 if ratios is None else ratios[sid])
             arrays[f"{sid}|{key}|V"] = V
             arrays[f"{sid}|{key}|F"] = F
     savez(BUILD / "meshes.npz", arrays)

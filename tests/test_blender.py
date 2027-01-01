@@ -167,6 +167,29 @@ def test_the_import_check_fails_where_blender_has_no_vertex_for_a_sample(monkeyp
     sample = {"clip": "squat", "time": 0.0, "layer": "muscles", "indices": [0], "positions": at.tolist()}
     primitive = {"extras": {"layer": "muscles"}, "attributes": {"POSITION": 0}}
     monkeypatch.setattr(files, "_reference", lambda: {"vertexSamples": [sample] * 2, "tolerance": 0.001})
-    monkeypatch.setattr(files, "read_glb", lambda path: ({"meshes": [{"primitives": [primitive]}]}, lambda index: at))
-    monkeypatch.setattr(blender, "played", lambda *asked: (1, ["squat"], [at] * found))
+    monkeypatch.setattr(
+        files, "read_glb", lambda path: ({"meshes": [{"name": "figure", "primitives": [primitive]}]}, lambda index: at)
+    )
+    monkeypatch.setattr(blender, "played", lambda *asked: ({"figure": 1}, ["squat"], [at] * found))
     assert files.check_blender_import()[0] is stands
+
+
+def test_blender_plays_the_layers_and_both_limbs_with_their_own_shapes(tmp_path, monkeypatch):
+    if importlib.util.find_spec("bpy") is None:
+        pytest.skip("needs Blender")
+    from pipeline import export_glb, fixtures, model, pack
+    from tests.shapes import INFO
+    from tests.test_forms import shaped, skeleton, turn
+
+    sk = skeleton()
+    packed = model.Model(sk, pack._limbs(shaped(sk).layers))
+    turns = np.tile([0.0, 0, 0, 1], (3, len(sk.names), 1))
+    turns[1:, 3] = [turn([0, 0, 1], a) for a in (60, 120)]
+    turns[1:, 4] = [turn([0, 0, -1], a) for a in (45, 90)]
+    times = np.arange(3) / files.pose.FPS
+    clip = dict(name="bend", times=times, rotations=turns, root_translation=np.zeros((3, 3)), check_at=times.tolist())
+    export_glb.write(tmp_path / files.FILES["full"]["glb"], packed, [clip], INFO)
+    monkeypatch.setattr(files, "DIST", tmp_path)
+    monkeypatch.setattr(files, "_reference", lambda: fixtures.reference(packed, [clip]))
+    passed, detail = files.check_blender_import()
+    assert passed, detail

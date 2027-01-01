@@ -36,7 +36,7 @@ A rule has `parts`. A part has `of`, a sum of named rotations (`{"thigh_r.flexio
 
 ## The arm's own angles
 
-An arm's four rotations give the same position in many ways, so the rules take it by where it points: `upper_arm_r.lift`, `.plane`, `.turn` and `.rhythm` in `of` and `by`, in degrees. `jointRules.arms` has two unit vectors for each upper arm in the rest pose: `bone`, along the arm, and `fore`, where the forearm points when the elbow bends 90. Turn both by the arm's named rotations (`q` of [Named angles](poses.md#named-angles), before the shoulder rhythm: the direction against the chest) to `u` and `f`; for the left arm change the sign of their `x`. Then
+An arm's four rotations give the same position in many ways, so the rules take it by where it points: `upper_arm_r.lift`, `.plane`, `.turn` and `.rhythm` in `of` and `by`, in degrees. `jointRules.arms` has two unit vectors for each upper arm in the rest pose: `bone`, along the humeral rotation axis towards the elbow, and `fore`, the forearm direction at 90 degrees of elbow flexion projected perpendicular to that axis. The forearm line joins the midpoints of the ulna and radius at their two ends. Each end is estimated from the facing bone surfaces. This is a geometric reference on the model. Turn both by the arm's named rotations (`q` of [Named angles](poses.md#named-angles), before the shoulder rhythm: the direction against the chest) to `u` and `f`; for the left arm change the sign of their `x`. Then
 
 ```
 lift  = acos(-u.y)                              0 hanging, 90 level, 180 overhead

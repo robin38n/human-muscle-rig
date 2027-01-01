@@ -4,8 +4,10 @@ import numpy as np
 import pytest
 
 from pipeline import anchors, masses, meshops, pose, rig, tree, verify
+from pipeline.checks import files
 from pipeline.paths import BODIES, DIST, PROJECT, RIG, dist_of
 from pipeline.rig import MIRROR_POINT
+from tests.glb import primitives
 
 X = np.eye(3)[0]
 
@@ -206,38 +208,48 @@ def chin_up(request):
     meta, sk = _skeleton_from(path)
     bar = next(p for p in meta["setups"]["pullup_bar"]["props"] if p["id"] == "bar")
     file = folder / meta["files"]["glb"]
-    return sk, bar, skinned_vertices(*verify.read_glb(file)), verify.glb_clips(file)["chin_up"]
+    clip = verify.glb_clips(file)["chin_up"]
+    shares = files.glb_shares(file)["chin_up"]
+    return sk, bar, fingers(sk, *verify.read_glb(file), shares, len(clip[0])), clip
 
 
-def skinned_vertices(gltf, accessor):
-    V, J, W = [], [], []
-    for primitive in gltf["meshes"][0]["primitives"]:
-        V.append(accessor(primitive["attributes"]["POSITION"]).astype(np.float64))
-        J.append(accessor(primitive["attributes"]["JOINTS_0"]).astype(np.int64))
-        W.append(accessor(primitive["attributes"]["WEIGHTS_0"]).astype(np.float64))
-    return np.concatenate(V), np.concatenate(J), np.concatenate(W)
+def fingers(sk, gltf, accessor, shares, frames):
+    digits = [j for j, name in enumerate(sk.names) if name.startswith(("index", "middle", "ring", "little", "thumb"))]
+    V, J, W, moved = [], [], [], []
+    for name, primitive, bind in primitives(gltf, accessor):
+        P, joints, weights = (accessor(primitive["attributes"][a]) for a in ("POSITION", "JOINTS_0", "WEIGHTS_0"))
+        own = (weights * np.isin(joints, digits)).sum(axis=1) > 0.5
+        if not own.any():
+            continue
+        rest = P[own].astype(float) @ bind
+        V.append(rest)
+        J.append(joints[own])
+        W.append(weights[own])
+        if targets := primitive.get("targets"):
+            moves = np.stack([accessor(t["POSITION"])[own] @ bind for t in targets])
+            moved.append(rest + np.einsum("fk,kni->fni", shares[name], moves))
+        else:
+            moved.append(np.broadcast_to(rest, (frames, *rest.shape)))
+    return np.concatenate(V), np.concatenate(J), np.concatenate(W), np.concatenate(moved, axis=1)
 
 
 def test_through_the_chin_up_no_finger_or_thumb_is_pressed_into_the_bar(chin_up):
-    sk, bar, (V, J, W), (rotations, roots) = chin_up
-    digits = [j for j, name in enumerate(sk.names) if name.startswith(("index", "middle", "ring", "little", "thumb"))]
-    own = (W * np.isin(J, digits)).sum(axis=1) > 0.5
-    V, J, W = V[own], J[own], W[own]
-    for q, root in zip(rotations, roots):
+    sk, bar, (_, J, W, moved), (rotations, roots) = chin_up
+    for V, q, root in zip(moved, rotations, roots, strict=True):
         P = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q, root))) - bar["at"]
         depth = bar["radius"] - np.linalg.norm(P[:, 1:], axis=1)
         assert depth.max() < 0.002
 
 
 def test_the_thumb_closes_beneath_the_bar_and_comes_up_its_far_side(chin_up):
-    sk, bar, (V, J, W), (rotations, roots) = chin_up
+    sk, bar, (V, J, W, moved), (rotations, roots) = chin_up
     for side in ("_r", "_l"):
         last = sk.index("thumb_03" + side)
         own = np.flatnonzero((W * (J == last)).sum(axis=1) > 0.5)
         tip = own[np.argmax(np.linalg.norm(V[own] - sk.positions[last], axis=1))]
-        for q, root in zip(rotations, roots):
+        for points, q, root in zip(moved, rotations, roots, strict=True):
             world = pose.world_matrices(sk, q, root)
-            at = pose.skin(V[[tip]], J[[tip]], W[[tip]], pose.skin_matrices(sk, world))[0] - bar["at"]
+            at = pose.skin(points[[tip]], J[[tip]], W[[tip]], pose.skin_matrices(sk, world))[0] - bar["at"]
             joint = world[last, :3, 3] - bar["at"]
             assert joint[1] < 0.004 and joint[2] < 0
             assert at[1] < bar["radius"] + 0.006 and at[2] < -0.010

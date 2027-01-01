@@ -1,0 +1,483 @@
+from dataclasses import dataclass
+
+import numpy as np
+
+from .. import meshops, native
+from ..tree import Tree
+from . import layers, touch
+from .elements import Vector, f
+from .layers import COMES as COMES
+
+PULL = 255.0
+NEAR = 0.0025
+FAR = 0.012
+ASIDE = 0.3, 0.6
+RING, STRIDES = 28, 4
+FAINTEST, BACK, ON = 1 / 1024, (1 / 16, 0.8), (1.0, 1.2)
+
+
+def _distance(X, faces):
+    x = np.concatenate([X[:, None], faces], axis=1)
+    return touch.distances(touch.FACE, x.reshape(-1, 3), np.arange(4 * len(x)))
+
+
+def _glide():
+    return _corner()
+
+
+def _corner():
+    return native.compiled("projection", "glide") if native.projector() is not None else None
+
+
+def _split():
+    return native.compiled("projection", "between") if native.projector() is not None else None
+
+
+def _facing():
+    return native.compiled("projection", "facing") if native.projector() is not None else None
+
+
+def _within(P, faces, its, X, some, limit):
+    triangles = P[faces[its]]
+    middle = triangles.mean(1)
+    reach = limit + np.linalg.norm(triangles - middle[:, None], axis=2).max()
+    tree = Tree(middle)
+    for begin in range(0, len(some), 256):
+        here = some[begin : begin + 256]
+        first, near = tree.within(X[here], np.nextafter(reach, np.inf))
+        if not len(near):
+            continue
+        at = np.repeat(here, np.diff(first))
+        ids = its[near]
+        yield at, ids
+
+
+def _nearest(P, faces, its, X, out, some, far, cosine, face, limit=FAR):
+    for at, ids in _within(P, faces, its, X, some, limit):
+        way = meshops.on_triangles(X[at], P[faces[ids]]) - X[at]
+        d = np.linalg.norm(way, axis=1)
+        order = np.lexsort((ids, d, at))
+        take = order[np.r_[True, np.diff(at[order]) != 0]]
+        along = np.einsum("ij,ij->i", way[take], out[at[take]]) / np.maximum(d[take], 1e-12)
+        good = d[take] < limit
+        take = take[good]
+        far[at[take]], cosine[at[take]], face[at[take]] = d[take], along[good], ids[take]
+
+
+def nearest(P, faces, its, X, limit):
+    X = np.ascontiguousarray(X, np.float64)
+    some = np.arange(len(X), dtype=np.int64)
+    d, cosine = np.full(len(X), limit, np.float64), np.empty(len(X))
+    face, out = np.full(len(X), -1, np.int64), np.zeros_like(X)
+    if not len(its) or not len(X):
+        return d, face
+    if (find := _facing()) is None:
+        _nearest(P, faces, its, X, out, some, d, cosine, face, limit)
+    else:
+        boxes = np.empty((2 * len(its), 6))
+        find(P, faces, its, len(its), boxes, X, out, some, len(some), limit, d, cosine, face)
+    return d, face
+
+
+def _at_seam(on, P, points, out, distance, face, cosine):
+    row, col = np.nonzero(distance < on.reach[points])
+    triangles = on.faces[face[row, col]]
+    shared = (on.tied[triangles] == on.body[points[col], None, None]).any(axis=(1, 2))
+    if not shared.any():
+        return
+    row, col, triangles = row[shared], col[shared], triangles[shared]
+    reach = np.minimum(on.reach[points[col]], on.reach[triangles].min(axis=1))
+    a, b, c = np.moveaxis(P[triangles], 1, 0)
+    normal = np.cross(b - a, c - a)
+    length = np.linalg.norm(normal, axis=1)
+    valid = (reach > distance[row, col]) & (length > 0)
+    row, col = row[valid], col[valid]
+    opposed = -np.einsum("ni,ni->n", normal[valid], out[col]) / length[valid]
+    blend = distance[row, col] / reach[valid]
+    cosine[row, col] = opposed + blend * (cosine[row, col] - opposed)
+
+
+def _rivals(P, faces, its, X, test, face, far, other, weight, fold, amount):
+    for at, ids in _within(P, faces, its, X, test, FAR):
+        different = ~(faces[ids, :, None] == faces[face[at], None, :]).any((1, 2))
+        distinct = ids != face[at]
+        ids, at, different = ids[distinct], at[distinct], different[distinct]
+        if not len(at):
+            continue
+        x, d = X[at], far[at]
+        a = meshops.on_triangles(x, P[faces[face[at]]])
+        b = meshops.on_triangles(x, P[faces[ids]])
+        delta, gap = b - x, a - b
+        square = np.einsum("ni,ni->n", delta, delta)
+        span = np.einsum("ni,ni->n", gap, gap)
+        ok = (span > np.finfo(float).eps * d * d) & (square < FAR * FAR)
+        at, ids, d, square, span = (q[ok] for q in (at, ids, d, square, span))
+        if not len(at):
+            continue
+        fraction = 1 - np.maximum(4 * np.abs(square - d * d) / span, (np.sqrt(square) - d) / (FAR - d))
+        for where, which, size in ((different[ok], other, weight), (~different[ok], fold, amount)):
+            group = np.flatnonzero(where & (fraction > 0))
+            if len(group):
+                order = group[np.lexsort((ids[group], -fraction[group], at[group]))]
+                take = order[np.r_[True, np.diff(at[order]) != 0]]
+                which[at[take]], size[at[take]] = ids[take], fraction[take]
+
+
+def _shadows(P, faces, trees, X, out, far, cosine, face):
+    blocked = face >= 0
+    second, share = np.full_like(face, -1), np.empty_like(far)
+    fold, amount = np.full_like(face, -1), np.empty_like(far)
+    find = native.compiled("projection", "rival") if _facing() else None
+    for row, (its, boxes) in trees.items():
+        test = np.flatnonzero(blocked[row])
+        if not len(test):
+            continue
+        if find is not None:
+            find(
+                P, faces, its, boxes, X, test, face[row], far[row], FAR, second[row], share[row], fold[row], amount[row]
+            )
+        else:
+            _rivals(P, faces, its, X, test, face[row], far[row], second[row], share[row], fold[row], amount[row])
+    ratio = np.zeros_like(far)
+    native.compiled("projection", "share_pull")(P, faces, X, out, second, share, ASIDE, cosine, ratio)
+    return second, ratio, (fold, amount, second, share)
+
+
+def _shares(d, cosine, surface, shadows=None):
+    if shadows is None:
+        shadows = (np.empty(0, np.int64), np.empty(0)) * 2
+    order = d.argsort(axis=0, kind="stable")
+    weight = np.zeros_like(d, dtype=float)
+    native.compiled("projection", "exposure")(*surface, d, cosine, order, *shadows, d.shape[1], FAR, ASIDE, weight)
+    return (order, np.arange(d.shape[1])), weight
+
+
+@dataclass
+class Pull(layers.Layer):
+    pairs: np.ndarray
+    faces: np.ndarray
+    size: np.ndarray
+    least: np.ndarray
+    kernel, kinds = layers.pulls, {"faces": Vector, "size": f, "least": f}
+
+
+def _neighbours(F):
+    edge, pairs = meshops.adjacent(F)
+    across = np.full(F.shape, -1, np.int64)
+    corners = np.zeros(F.shape, np.int64)
+    others = F[pairs].sum(2) - edge.sum(1)[:, None]
+    for j in (0, 1):
+        faces = pairs[:, j]
+        at = faces, (F[faces] == others[:, j, None]).argmax(1)
+        across[at] = pairs[:, 1 - j]
+        corners[at] = others[:, 1 - j]
+    return across, corners
+
+
+def _inward(x, a, b, apex):
+    edge, high = b - a, apex - a
+    along = np.einsum("...i,...i->...", edge, high) / np.maximum(np.einsum("...i,...i->...", edge, edge), 1e-100)
+    high -= edge * along[..., None]
+    return np.einsum("...i,...i->...", x - a, high) / np.maximum(np.linalg.norm(high, axis=-1), 1e-100)
+
+
+def _share(share, last, jump):
+    change = last - jump
+    slope = (last * change).sum(1) / np.maximum((change**2).sum(1), 1e-300)
+    grows = np.where(slope > 0, slope, np.inf)
+    turns = (last * jump).sum(1) < 0
+    return np.clip(share * np.where(turns, np.clip(slope, *BACK), np.clip(grows, *ON)), FAINTEST, 1.0)
+
+
+class Areolar:
+    renewal = None
+
+    def __init__(self, on, V, muscles, bodies, free):
+        self.on, body = on, on.body[on.faces[:, 0]]
+        self.bodies = {}
+        for k in bodies:
+            its = np.flatnonzero(body == k)
+            if len(its):
+                order = np.empty_like(its)
+                native.compiled("projection", "ordered")(V[on.faces[its]].mean(1), order)
+                self.bodies[k] = its[order]
+        self.across, self.corners = _neighbours(on.faces)
+        self.muscles = on.faces[body < muscles]
+        n = len(on.faces)
+        self.ring = np.empty((n, RING), np.int64)
+        native.compiled("projection", "ring")(on.faces, len(V), RING, self.ring.ravel())
+        self.points = np.flatnonzero(free & (on.body < muscles))
+        gap = np.full((len(self.points), int(on.body.max(initial=0)) + 1), FAR)
+        which, face, _ = self._before(V, gap)
+        least = np.full(len(self.points), np.inf)
+        np.minimum.at(least, which, gap[which, body[face]])
+        near = least < NEAR
+        self.points, self.least, self.gap = self.points[near], least[near], gap[near]
+        self.pulls = np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0)
+
+    def _corners(self, P, points, face, other, weight, end):
+        faces, total = self.on.faces, 0
+        for start in range(0, len(face), 512):
+            at = slice(start, start + 512)
+            x, first, nearby = P[points[at]], faces[face[at]], self.ring[face[at]]
+            same = (faces[nearby, :, None] == first[:, None, None, :]).any(axis=-1)
+            row, col = np.nonzero((same.sum(axis=2) >= 1) & (nearby != face[at, None]))
+            if not len(row):
+                end[at] = total
+                continue
+            here = meshops.on_triangles(x, P[first])
+            q = meshops.on_triangles(x[row], P[faces[nearby[row, col]]])
+            d = ((here - x) ** 2).sum(axis=1)[row]
+            span = ((here[row] - q) ** 2).sum(axis=1)
+            diff = 4 * np.abs(((q - x[row]) ** 2).sum(axis=1) - d)
+            take = np.flatnonzero((span > diff) & (span > np.finfo(float).eps * d))
+            end[at] = total + np.cumsum(np.bincount(row[take], minlength=len(nearby)))
+            to = slice(total, total + len(take))
+            other[to] = nearby[row[take], col[take]]
+            weight[to] = 1 - diff[take] / span[take]
+            total += len(take)
+
+    def _around(self, P, points, face, steps=0, move=None):
+        size = len(face) * self.ring.shape[1]
+        other, weight, end = np.empty(size, np.int64), np.empty(size), np.empty(len(face), np.int64)
+        if kernel := move or _corner():
+            kernel(
+                np.ascontiguousarray(P, float),
+                self.on.faces,
+                self.ring,
+                np.ascontiguousarray(points, np.int64),
+                len(face),
+                self.ring.shape[1],
+                steps,
+                np.ascontiguousarray(face, np.int64),
+                other,
+                weight,
+                end,
+            )
+        else:
+            self._corners(P, points, face, other, weight, end)
+        count = end[-1] if len(face) else 0
+        return end, other[:count], weight[:count]
+
+    def _between(self, P, points, face, around=None):
+        source = np.array(face, np.int64, copy=True, order="C")
+        portions = np.zeros((len(face), 3))
+        if (split := _split()) is not None:
+            split(
+                np.ascontiguousarray(P, float),
+                self.on.faces,
+                self.across,
+                self.corners,
+                np.ascontiguousarray(points, np.int64),
+                source,
+                len(face),
+                portions,
+            )
+        else:
+            i, j, fraction, other = self._overlap(P, points, source)
+            portions[i, j] = fraction
+            again = np.flatnonzero((other >= 0) & ~portions.any(1))
+            if len(again):
+                source[again] = other[again]
+                i, j, fraction, _ = self._overlap(P, points[again], source[again])
+                portions[again[i], j] = fraction
+        end, extra, weight = self._around(P, points, face) if around is None else around
+        size = portions.size + len(extra)
+        row, adjacent = np.empty(size, np.int64), np.empty(size, np.int64)
+        fraction, keep = np.empty(size), np.empty(len(face))
+        bare = self.on.all_bare()
+        count = native.compiled("projection", "together")(
+            np.ascontiguousarray(P, float),
+            self.on.faces,
+            np.ascontiguousarray(points, np.int64),
+            np.ascontiguousarray(face, np.int64),
+            source,
+            self.across,
+            portions,
+            end,
+            extra,
+            weight,
+            np.empty(0, bool) if bare is None else np.ascontiguousarray(bare, bool),
+            row,
+            adjacent,
+            fraction,
+            keep,
+        )
+        return (row[:count], adjacent[:count], fraction[:count], keep) if count else None
+
+    def _overlap(self, P, points, face):
+        F = self.on.faces[face]
+        x = P[points, None]
+        a, b = P[np.roll(F, -1, axis=1)], P[np.roll(F, 1, axis=1)]
+        other = self.across[face]
+        apex, edge = P[self.corners[face]], b - a
+        left, right = _inward(x, a, b, P[F]), _inward(x, a, b, apex)
+        at = np.einsum("...i,...i->...", x - a, edge)
+        along = (at > 0) & (at < np.einsum("...i,...i->...", edge, edge)) & (other >= 0)
+        edge = along & (left <= 0) & (right <= 0)
+        twin = np.where(edge.any(1), other[np.arange(len(points)), edge.argmax(1)], -1)
+        some = (left > 0) & (right > 0) & along
+        i, j = np.nonzero(some)
+        m, n, tip = a[i, j], b[i, j], apex[i, j]
+        distance = np.minimum(_inward(x[i, 0], m, tip, n), _inward(x[i, 0], n, tip, m))
+        inside = np.minimum(left[i, (j + 1) % 3], left[i, (j + 2) % 3])
+        fraction = np.minimum(right[i, j], np.minimum(inside, distance)) / left[i, j]
+        X = x[i, 0]
+        step = n - m
+
+        def dot(u, v):
+            return np.einsum("ij,ij->i", u, v)
+
+        foot = (X - m) - step * (at[i, j] / dot(step, step))[:, None]
+        one = meshops.on_triangles(X, P[F[i]]) - X
+        two = meshops.on_triangles(X, P[self.on.faces[other[i, j]]]) - X
+        d, q, r = dot(foot, foot), dot(one, one), dot(two, two)
+        gap = d - np.maximum(q, r)
+        near = gap > np.finfo(float).eps * d
+        fraction[near] = np.maximum(fraction[near], 1 - np.abs(q[near] - r[near]) / gap[near])
+        span = dot(step, step)
+        room = np.minimum(at[i, j], span - at[i, j]) / np.sqrt(span)
+        fraction = np.minimum(fraction, room / left[i, j])
+        good = fraction > 0
+        return i[good], j[good], fraction[good], twin
+
+    def _before(self, P, gap=None):
+        P, faces, m = np.ascontiguousarray(P, float), self.on.faces, len(self.points)
+        X = P[self.points]
+        eligible = np.ones((int(self.on.body.max(initial=0)) + 2, m), bool)
+        column = np.arange(m)
+        eligible[self.on.body[self.points], column] = False
+        eligible[self.on.tied[self.points], column[:, None]] = False
+        across = np.cross(*(P[self.muscles[:, k]] - P[self.muscles[:, 0]] for k in (1, 2)))
+        out = np.stack([np.bincount(self.muscles.ravel(), np.repeat(across[:, i], 3), len(P)) for i in range(3)], 1)
+        out = out[self.points] / 6
+        area = np.linalg.norm(out, axis=1)
+        out /= np.maximum(area, 1e-300)[:, None]
+        shape = len(self.bodies), m
+        far, cosine, face = np.full(shape, np.inf), np.zeros(shape), np.full(shape, -1, np.int64)
+        bare, find = self.on.all_bare(), _facing()
+        trees = {}
+        for row, (number, its) in enumerate(self.bodies.items()):
+            its = its if bare is None else its[~bare[its]]
+            if not len(its):
+                continue
+            some = np.flatnonzero(eligible[number])
+            boxes = np.empty((2 * len(its), 6))
+            trees[row] = its, boxes
+            if find is not None:
+                find(
+                    P,
+                    faces,
+                    its,
+                    len(its),
+                    boxes,
+                    X,
+                    out,
+                    some,
+                    len(some),
+                    FAR,
+                    far[row],
+                    cosine[row],
+                    face[row],
+                )
+            else:
+                _nearest(P, faces, its, X, out, some, far[row], cosine[row], face[row])
+        row, where = np.nonzero(face >= 0)
+        if gap is not None:
+            triangles = faces[face[row, where]]
+            gap[where, self.on.body[triangles[:, 0]]] = _distance(X[where], P[triangles])
+        if (over := self._between(P, self.points[where], face[row, where])) is not None:
+            i, extra, share, keep = over
+            x = X[where[i]]
+            q = meshops.on_triangles(x, P[faces[extra]]) - x
+            co = (q * out[where[i]]).sum(1) / np.maximum(np.linalg.norm(q, axis=1), 1e-12)
+            cosine[row, where] = cosine[row, where] * keep + np.bincount(i, share * co, minlength=len(where))
+        second, ratio, shadows = _shadows(P, faces, trees, X, out, far, cosine, face)
+        _at_seam(self.on, P, self.points, out, far, face, cosine)
+        at, weight = _shares(far, cosine, (P, faces, X, face), shadows)
+        row, which = np.nonzero(weight > 0)
+        ids = at[0][row, which], which
+        portion = ratio[ids]
+        value = PULL * area[which] * weight[row, which]
+        extra = portion > 0
+        main = portion < 1
+        return (
+            np.concatenate([which[main], which[extra]]),
+            np.concatenate([face[ids][main], second[ids][extra]]),
+            np.concatenate([value[main] * (1 - portion[main]), value[extra] * portion[extra]]),
+        )
+
+    def look(self, P):
+        self.pulls = self._before(P)
+
+    def pulling(self, P):
+        drawn = self.glide(P)
+        own = drawn.pairs[:, 0]
+        way = meshops.on_triangles(P[own], drawn.faces) - P[own]
+        far = np.linalg.norm(way, axis=1)
+        way *= (drawn.size * np.clip((far - drawn.least) / COMES, 0, 1) / np.maximum(far, 1e-300))[:, None]
+        at = np.searchsorted(self.points, own)
+        return np.stack([np.bincount(at, one, len(self.points)) for one in way.T], axis=1)
+
+    def renew(self, P):
+        before, held = self.pulls, self.pulling(P)
+        self.look(P)
+        jump = self.pulling(P) - held
+        share = _share(*self.renewal[1:], jump) if self.renewal else np.ones(len(jump))
+        self.renewal = before, share, jump
+
+    def mix(self):
+        before, share, _ = self.renewal
+        self.pulls = self.mixed(self.pulls, before, share)
+
+    def mixed(self, new, old, share):
+        which, face = (np.concatenate([a, b]) for a, b in zip(new[:2], old[:2]))
+        force = np.concatenate([share[new[0]] * new[2], (1 - share[old[0]]) * old[2]])
+        _, first, same = np.unique(which * len(self.on.faces) + face, return_index=True, return_inverse=True)
+        return which[first], face[first], np.bincount(same.ravel(), force)
+
+    def glide(self, P):
+        (which, face, force), faces = self.pulls, self.on.faces
+        points = self.points[which]
+        around = None
+        if (
+            P.dtype == np.float64
+            and P.shape == (len(self.on.body), 3)
+            and face.dtype == np.int64
+            and face.flags.c_contiguous
+            and face.flags.writeable
+            and (move := _glide()) is not None
+        ):
+            around = self._around(P, points, face, STRIDES, move)
+        else:
+            self._across(P, points, face, faces)
+        own = np.repeat(points[:, None], 4, axis=1)
+        body = self.on.body[faces[face, 0]]
+        least = np.maximum(self.least[which], self.gap[which, body])
+        triangles = P[faces[face]]
+        if (over := self._between(P, points, face, around)) is None:
+            return Pull(own, triangles, force, least)
+        i, extra, share, keep = over
+        other, x = P[faces[extra]], P[points[i]]
+        a, b = _distance(x, triangles[i]), _distance(x, other)
+        return Pull(
+            np.concatenate([own, own[i]]),
+            np.concatenate([triangles, other]),
+            np.concatenate([force * keep, force[i] * share]),
+            np.concatenate([least, (least[i] - a) + b]),
+        )
+
+    def _across(self, P, points, face, faces):
+        moving = np.arange(len(points))
+        for _ in range(STRIDES):
+            if not len(moving):
+                break
+            current = face[moving]
+            round_ = self.ring[current]
+            at = np.repeat(P[points[moving]], RING, axis=0)
+            d = np.linalg.norm(meshops.on_triangles(at, P[faces[round_.ravel()]]) - at, axis=1).reshape(-1, RING)
+            here = np.where(round_ == current[:, None], d, np.inf).min(1)
+            best = d.argmin(1)
+            nearer = np.flatnonzero(d[np.arange(len(moving)), best] < here - 1e-9)
+            moving = moving[nearer]
+            face[moving] = round_[nearer, best[nearer]]

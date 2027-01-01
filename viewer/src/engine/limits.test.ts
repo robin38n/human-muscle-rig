@@ -11,7 +11,7 @@ interface Case {
 }
 const cases: {
   allowed: Case[];
-  refused: (Case & { by: string[] })[];
+  refused: (Case & { by: string[] | Record<string, string[]> })[];
   room: (Case & { joint: string; rotation: string; low: [number, number]; high: [number, number] })[];
 } = built("tests/data/joint_rules.json");
 const bodies: [string, Meta | null][] = [
@@ -31,7 +31,7 @@ for (const [body, meta] of bodies) {
     });
 
     it.each(cases.refused)("refuses $name", ({ angles, by }) => {
-      expect(together.outside(angles).map(named)).toEqual(expect.arrayContaining(by));
+      expect(together.outside(angles).map(named)).toEqual(expect.arrayContaining(Array.isArray(by) ? by : by[body]));
     });
 
     it.each(cases.room)("bounds the $name", ({ angles, joint, rotation, low, high }) => {

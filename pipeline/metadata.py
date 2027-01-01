@@ -61,7 +61,7 @@ def _lite_variant(info, lite):
             {
                 "id": name,
                 "index": i,
-                "usdPrim": f"/Figure/Rig/{export_glb.LAYER_PRIM[name]}",
+                "usdPrim": f"/Figure/Rig/{export_glb.prim(name)}",
                 "triangles": len(layer.F),
             }
             for i, (name, layer) in enumerate(lite.layers.items())
@@ -126,7 +126,7 @@ def baked_pose(m, motion, name):
     setup, hold = anchors.pose_hold(motion, name)
     return {
         "rootTranslation": pose.rounded(root),
-        "rotations": {sk.names[j]: pose.rounded(q[j]) for j in range(len(sk.names)) if abs(q[j][3]) < 1 - 1e-9},
+        "rotations": {name: turn for name, turn in zip(sk.names, map(pose.rounded, q)) if any(turn[:3])},
         **({"setup": setup} if setup else {}),
         **({"hold": hold} if hold else {}),
     }
@@ -135,20 +135,37 @@ def baked_pose(m, motion, name):
 def _layers(m):
     found = []
     for index, (name, layer) in enumerate(m.layers.items()):
-        shown_with = catalog.SHOWN_WITH.get(name)
+        shown_with = pack.layer_of(name)
         ranges = catalog.CELL_RANGES.get(name) or [(int(layer.cell.min()), int(layer.cell.max()) + 1)]
         (first, last), *more = ranges
         found.append({
             "id": name,
             "index": index,
-            "usdPrim": f"/Figure/Rig/{export_glb.LAYER_PRIM[name]}",
+            "usdPrim": f"/Figure/Rig/{export_glb.prim(name)}",
             "defaultColor": list(model.LAYER_COLOR[name if name in model.LAYER_COLOR else shown_with]),
             "cells": [first, last - 1],
             **({"moreCells": [[lo, hi - 1] for lo, hi in more]} if more else {}),
             **({"with": shown_with} if shown_with else {}),
+            **({"shapes": layer.drive.names} if layer.shapes is not None else {}),
             "triangles": len(layer.F),
         })  # fmt: skip
     return found
+
+
+def _shapes(shapes):
+    return [
+        {
+            "id": form.id,
+            "names": form.names,
+            "joints": form.joints,
+            "width": form.width.tolist(),
+            "scale": form.scale.tolist(),
+            "poses": form.poses.tolist(),
+            "offset": form.offset.tolist(),
+            "factors": form.factors.tolist(),
+        }
+        for form in shapes.forms
+    ]
 
 
 def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(), release=None):
@@ -160,6 +177,10 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
     smooth = release.head.instances if release else []
     own = m.instances + smooth
     apart = {i.id: pack.FACE + i.structure.layer for i in pack.of_face(m.instances)} if release else {}
+    for name, layer in release.figure.layers.items() if release else ():
+        if pack.layer_of(name):
+            cells = set(layer.cell.tolist())
+            apart |= {i.id: name for i in m.instances if i.cell in cells}
     full_ids = {i.id for i in own}
     lite_instances = lite.instances if lite else []
     lite_triangles = {i.id: i.triangles for i in lite_instances}
@@ -202,6 +223,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
         for name in motion.public
     }
     width = catalog.PALETTE_CELLS * model.CELL_PX
+    figure = release.figure if release else m
     data = {
         "name": info["name"],
         **({"body": BODY} if CARRIED else {}),
@@ -222,7 +244,8 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
             "isolateShadeMin": model.ISOLATE_SHADE_MIN,
             "uv": "glTF: u = (cell + 0.5) / cells, v = (0.5 + shade * (rows - 1)) / rows; USD: v flipped (1 - v)",
         },
-        "layers": _layers(release.figure if release else m),
+        "layers": _layers(figure),
+        **({"shapes": _shapes(shapes)} if (shapes := model.shapes_of(pack.scaled(figure))) else {}),
         "structures": structures,
         "groups": [
             {
@@ -241,7 +264,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
                 "name": name,
                 "path": paths[j],
                 "parent": sk.names[sk.parents[j]] if sk.parents[j] >= 0 else None,
-                "position": pose.rounded(sk.positions[j]),
+                "position": pose.rounded(sk.positions[j], digits=8),
                 "mirror": sk.names[sk.mirror[j]],
                 "dof": {rotation: pose.rounded(axis) for rotation, axis in sk.axes[name].items()},
                 **({"limits": ranges[name]} if name in ranges else {}),
@@ -289,7 +312,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
     if release:
         name = info["name"]
         data["face"] = {"files": face_files(name), "layers": _layers(release.face), "replaces": [i.id for i in smooth]}
-        data["complete"] = {"files": complete_files(name), "layers": list(release.full.layers)}
+        data["complete"] = {"files": complete_files(name), "layers": list(release.complete.layers)}
     if patches:
         keys = ("cell", "covering", "deep", "variants")
         data["patches"] = [{k: p[k] for k in keys} for p in patches]
@@ -315,8 +338,13 @@ def validate(data):
     face = data.get("face", {"layers": ()})
     if unknown := set(face.get("replaces", ())) - ids:
         raise ValueError(f"`replaces`: {sorted(unknown)} are not structures")
-    if unknown := {s["part"] for s in data["structures"] if "part" in s} - {layer["id"] for layer in face["layers"]}:
-        raise ValueError(f"`part`: {sorted(unknown)} are no parts of the face's file")
+    parts = {layer["id"] for layer in (*data["layers"], *face["layers"]) if "with" in layer}
+    if unknown := {s["part"] for s in data["structures"] if "part" in s} - parts:
+        raise ValueError(f"`part`: {sorted(unknown)} are no parts of the figure's or the face's file")
+    if {k for layer in data["layers"] for k in layer.get("shapes", ())} != {
+        k for form in data.get("shapes", ()) for k in form["names"]
+    }:
+        raise ValueError("`shapes`: the parts do not have the shapes that are described")
     if data["compatibility"]["skeletonSha256"] != skeleton_key(data):
         raise ValueError("compatibility.skeletonSha256 is not the key of the joints, structures and anchors")
 

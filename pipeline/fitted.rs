@@ -3,6 +3,7 @@ mod bounded;
 mod figure;
 mod fitting;
 mod handed;
+mod morphs;
 mod shapes;
 mod tiles;
 mod touching;
@@ -49,6 +50,9 @@ pub extern "C" fn touched(
     mut at: Filled<[f64; 3]>,
     mut many: Filled<[usize; 2]>,
 ) {
+    let mut changes = tiles::Changes::default();
+    skin.shape(&bones, &mut changes);
+    let skin = &skin.changed(&changes);
     let (mut found, mut seen) = (0, 0);
     for (shape, many) in shapes.iter().zip(many.iter_mut()) {
         let (first, begun, mut close) = (found, seen, Vec::new());
@@ -78,6 +82,9 @@ pub extern "C" fn stood(
     centre: &[f64; 3],
     mut out: Filled<f64>,
 ) -> f64 {
+    let mut changes = tiles::Changes::default();
+    light.shape(&bones, &mut changes);
+    let light = &light.changed(&changes);
     let Some((inside, way)) = standing(light, &bones, shapes.iter(), centre) else {
         return f64::NAN;
     };

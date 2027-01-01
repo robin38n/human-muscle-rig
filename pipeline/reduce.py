@@ -6,6 +6,7 @@ from . import native, trace
 
 ROTATION_BOUND = 0.002
 TRANSLATION_BOUND = 1e-5
+SHARE_BOUND = 3e-5
 
 
 def slerp(a, b, t):
@@ -26,7 +27,7 @@ def _keys(of, values, bound):
         return [0]
     values = np.ascontiguousarray(values, np.float64)
     kept = np.zeros(len(values), bool)
-    native.compiled("keyed", of)(values, bound, kept)
+    native.compiled("keyed", of)(values.ravel() if of == "shares" else values, bound, kept)
     return np.flatnonzero(kept).tolist()
 
 
@@ -45,6 +46,10 @@ def _rotation_keys(rotations, bound):
 
 def translation_keys(v, bound=TRANSLATION_BOUND):
     return _keys("places", v, bound)
+
+
+def value_keys(v, bound=SHARE_BOUND):
+    return _keys("shares", v, bound)
 
 
 def continuous(q):

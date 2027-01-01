@@ -1,13 +1,18 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { DEGREES, METRES, built, degrees, meta, metres, shipped } from "./built";
+import { DEGREES, METRES, built, degrees, examples, meta, metres, shipped } from "./built";
 import { type Reach, clipFrames } from "./clipframes";
 import { type Held, type Skin, type Target, Holds, toTarget, turned } from "./holds";
+import { Together } from "./limits";
+import { REACH_MISS } from "./limbs";
 import type { Hold, HoldTarget, PortsFile, Quat, Vec3 } from "./meta";
 import { centreOfMass, segmentsOf } from "./mass";
 import { type Angles, Rig, fromRotations } from "./rig";
 import { drag, handlePoint, handles } from "./solver";
 
+const bars: { rotations: Quat[]; targets: { height: number; root: Vec3; placed: Quat[] }[] } | null = built(
+  "build/verify/higher-bars.json",
+);
 const ports: PortsFile | null = shipped(meta?.files.ports);
 interface Placed {
   rotations: Quat[];
@@ -111,9 +116,35 @@ describe.skipIf(!meta)("holds on the built model", () => {
     expect(placed.turn.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.01);
   });
 
+  it.each([
+    { shoulder: { flexion: 90, abduction: 0, rotation: 90 }, elbow: 90, rule: "arm_turn" },
+    { shoulder: { flexion: 178, abduction: -10.5, rotation: 0 }, elbow: 150, rule: "triceps" },
+  ])("checks $rule even when the palm is already on its pin", ({ shoulder, elbow, rule }) => {
+    const q = rig.solve({ upper_arm_r: shoulder, forearm_r: { flexion: elbow } });
+    const world = rig.world(q);
+    const anchor = holds.anchors.get("palm_r")!;
+    const fixed = [{ anchor, target: toTarget("point", holds.at(anchor, world)) }];
+    const arms = holds.limbs.legs(["upper_arm_r"], fixed, world);
+    expect(() => holds.limbs.check(holds.limbs.bend(q, [0, 0, 0], arms))).toThrow(
+      `upper_arm_r cannot reach: the arm exceeds ${rule}`,
+    );
+  });
+
   it("rests the heel of the palm on top of a bar and rolls a hand in the false grip over it at its angle to the bar", () => {
     const written: Angles[] = [
-      { upper_arm: { abduction: 160, flexion: 10 }, radius: { supination: -5 }, hand: { flexion: 55, deviation: -15 } },
+      {
+        upper_arm: { abduction: 155.1, flexion: 7.9, rotation: 50 },
+        forearm: { flexion: -0.8 },
+        radius: { supination: -48 },
+        hand: { flexion: 54.8, deviation: -5.8 },
+      },
+      {
+        root: { flexion: -20 },
+        upper_arm: { flexion: 97.7, abduction: 12, rotation: -21.1, horizontal: -4.4 },
+        forearm: { flexion: 75 },
+        radius: { supination: -116.9 },
+        hand: { flexion: 53.1, deviation: 28 },
+      },
       {
         root: { flexion: -25 },
         scapula: { elevation: -9 },
@@ -140,8 +171,8 @@ describe.skipIf(!meta)("holds on the built model", () => {
     ];
     const keys = written.map(({ root, ...rest }) => rig.solve({ root, ...twins(rest) }));
     const offBar = (p: THREE.Vector3) => Math.hypot(p.y - 2.3, p.z);
-    const support = holds.pose(keys[3], { palm_heel_r: bar, palm_heel_l: bar });
-    const onTop = rig.world(turned(keys[3], support.turn), support.root);
+    const support = holds.pose(keys.at(-1)!, { palm_heel_r: bar, palm_heel_l: bar });
+    const onTop = rig.world(turned(keys.at(-1)!, support.turn), support.root);
     for (const side of ["_r", "_l"]) {
       const heel = holds.anchors.get(`palm_heel${side}`)!;
       expect(offBar(holds.at(heel, onTop)), side).toBeLessThan(1e-9);
@@ -251,11 +282,54 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
 
   const worst = (a: THREE.Quaternion[], b: Quat[]) => Math.max(...quats(b).map((r, j) => degrees(a[j], r)));
 
+  const reachHigher = (q: THREE.Quaternion[], expected?: NonNullable<typeof bars>["targets"]) => {
+    const together = new Together(rig, meta!);
+    const floor = plane(0);
+    const bends = [Infinity, Infinity];
+    const hands: number[] = [];
+    for (let k = 0; k < 28; k++) {
+      const up = 1.8 + k * 0.005;
+      const line: HoldTarget = { ...bar, point: [0, up, -0.03] };
+      const held = { heel_r: floor, heel_l: floor, ball_r: floor, ball_l: floor, palm_l: line, palm_r: line };
+      const { root, rotations } = holds.pose(q, held, 0, ["upper_arm_r", "upper_arm_l"]);
+      if (expected) {
+        expect(up).toBeCloseTo(expected[k].height);
+        expect(metres(root, expected[k].root), String(up)).toBeLessThan(METRES);
+        expect(worst(rotations!, expected[k].placed), String(up)).toBeLessThan(DEGREES);
+      }
+      const world = rig.world(rotations!, root);
+      const angles = rig.anglesOf(rotations!);
+      expect(together.outside(angles)).toEqual([]);
+      for (const [j, side] of ["r", "l"].entries()) {
+        const p = holds.at(holds.anchors.get(`palm_${side}`)!, world);
+        expect(j ? p.x : -p.x).toBeGreaterThan(0);
+        expect(Math.hypot(p.y - up, p.z + 0.03)).toBeLessThan(REACH_MISS);
+        if (!k) hands[j] = p.x;
+        expect(Math.abs(p.x - hands[j])).toBeLessThan(REACH_MISS);
+        const angle = angles[`forearm_${side}`].flexion;
+        expect(angle).toBeLessThanOrEqual(bends[j] + 1e-6);
+        bends[j] = angle;
+      }
+    }
+  };
+
+  it.skipIf(!bars)("reaches higher bars at the same angles as the pipeline and within the wrist limits", () => {
+    expect(bars!.targets).toHaveLength(28);
+    reachHigher(quats(bars!.rotations), bars!.targets);
+  });
+
+  it("keeps a steady grip and straightens the elbows as the bar rises from a free starting pose", () => {
+    reachHigher(
+      rig.solve(twins({ upper_arm: { flexion: 160 }, forearm: { flexion: 20 }, radius: { supination: -75 } })),
+    );
+  });
+
   it("places every held pose, and bends the legs that reach", () => {
     expect(Object.values(reference!.poses).some((pose) => pose.reach)).toBe(true);
     for (const [name, pose] of Object.entries(reference!.poses)) {
       const q = quats(pose.rotations);
-      const { turn, root, rotations } = holds.pose(q, pose.hold, pose.lift, pose.reach);
+      const { plumb } = examples!.poses![name];
+      const { turn, root, rotations } = holds.pose(q, pose.hold, pose.lift, pose.reach, plumb);
       expect(metres(root, pose.rootTranslation), name).toBeLessThan(METRES);
       expect(degrees(turn, new THREE.Quaternion(...pose.turn).normalize()), name).toBeLessThan(DEGREES);
       expect(rotations === undefined, name).toBe(pose.placed === undefined);
@@ -420,15 +494,15 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     const bent = { ...straight, ...twins({ forearm: { flexion: 30 } }) };
     const { root, rotations } = second(straight, bent, floor, ["thigh_r", "thigh_l", "upper_arm_r", "upper_arm_l"]);
     const baked: Record<string, Quat> = {
-      thigh_r: [-0.774786, 0.124754, -0.067165, 0.616142],
+      thigh_r: [-0.774827, 0.124487, -0.066837, 0.616181],
       shin_r: [0, 0, 0, 1],
-      foot_r: [-0.236302, -0.085674, -0.090263, 0.963677],
-      upper_arm_r: [-0.601905, -0.259016, -0.321473, 0.683576],
-      forearm_r: [-0.42604, 0.084811, -0.059081, 0.898781],
-      radius_r: [0.089, 0.948061, -0.197476, 0.232941],
-      hand_r: [0.3621, -0.130018, 0.102672, 0.917299],
+      foot_r: [-0.235207, -0.085362, -0.090012, 0.963996],
+      upper_arm_r: [-0.602783, -0.258364, -0.320133, 0.683678],
+      forearm_r: [-0.431658, 0.085107, -0.059072, 0.896069],
+      radius_r: [0.089075, 0.948864, -0.197643, 0.229477],
+      hand_r: [0.355684, -0.128735, 0.106193, 0.919586],
     };
-    expect(metres(root, [0, 1.363676, 0.118536])).toBeLessThan(METRES);
+    expect(metres(root, [0, 1.36332, 0.115335])).toBeLessThan(METRES);
     for (const [joint, q] of Object.entries(baked)) {
       expect(degrees(rotations![rig.index.get(joint)!], quats([q])[0]), joint).toBeLessThan(DEGREES);
     }
@@ -443,7 +517,7 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     });
     const bent = { ...hang, upper_arm_r: { flexion: 240, rotation: 60 }, forearm_r: { flexion: 150 } };
     expect(() => second(hang, bent, { palm_r: bar, palm_l: bar }, ["upper_arm_r", "upper_arm_l"])).toThrow(
-      /frame 1\): upper_arm_r cannot reach: palm_r ends \d+\.\d mm off/,
+      /frame 1\): upper_arm_l cannot reach: the arm exceeds arm_lift/,
     );
   });
 

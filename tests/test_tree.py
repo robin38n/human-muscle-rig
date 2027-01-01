@@ -36,6 +36,20 @@ def test_the_nearest_points_are_those_by_hand_and_the_lowest_of_those_equally_ne
                 assert np.array_equal(expected, got), (k, reach)
 
 
+@pytest.mark.parametrize("count", [0, 1, 8, 9, 100, 1000])
+def test_sampling_returns_the_original_coordinates_without_keeping_the_input(count):
+    points, asked = _lattice(count, count)
+    original = points.copy()
+    samples = tree.Tree(points)
+    points[:] = -1
+    for reach in (0.125, 0.25, 0.4, np.inf):
+        expected, which = _by_hand(original, asked, 1, reach)
+        distance, at = samples.sampled(asked.reshape(3, -1, 3), reach)
+        assert np.array_equal(distance.ravel(), expected)
+        expected_at = np.vstack([original, np.full(3, np.nan)])[which]
+        assert np.array_equal(at.reshape(-1, 3), expected_at, equal_nan=True)
+
+
 def test_distances_are_those_of_scipy_and_the_points_where_none_is_as_near():
     rng = np.random.default_rng(3)
     points, asked = rng.random((5000, 3)), rng.random((4000, 3)) * 1.2 - 0.1

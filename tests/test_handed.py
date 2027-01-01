@@ -37,6 +37,20 @@ def test_a_muscle_handed_over_along_the_bone_bends_in_a_curve_where_a_step_makes
     assert corner > 40 and curve < 12
 
 
+def test_the_end_follows_the_bone_across_the_joint_and_the_far_end_keeps_its_weights():
+    sk = eased_skeleton(1)
+    V, F = cord()
+    support = box((-0.02, 1.20, 0.02), (0.02, 1.21, 0.08))
+    old, bone = (np.tile(w, (len(V), 1)) for w in ([1.0, 0, 0, 0], [0.0, 1, 0, 0]))
+    W = handed.anchored(old, [(V, F)], sk, 1, [support], 0.032, 1.75, 0.03, 3, 0.15)
+    assert np.allclose(W.sum(axis=1), 1) and (W >= 0).all()
+    assert W[:, 2].max() > 0
+    for angle in (60, 150):
+        P, Q = (moved(sk, V, shares, limb={"flexion": angle})[0] for shares in (W, bone))
+        assert np.linalg.norm(P - Q, axis=1)[V[:, 1] > 1.197].max() < 0.0002
+        assert np.linalg.norm(P - V, axis=1)[V[:, 1] < 0.85].max() < 1e-8
+
+
 def test_points_at_one_height_are_handed_over_alike_whatever_their_weights_were():
     sk = eased_skeleton(1)
     points = np.array([[x, 1.02, z] for x in (-0.1, 0.1) for z in (-0.05, 0.05)])
@@ -293,3 +307,18 @@ def test_only_the_muscle_named_is_evened_and_only_near_its_joint_and_off_the_hel
     dent, all_over = np.linalg.norm(V[:, :2] - 0.1, axis=1) < 0.026, changed(1)
     assert (on_bone & dent).sum() > 2 and all_over[on_bone].max() < 0.01 < 0.1 < all_over[dent & ~on_bone].max()
     assert changed(0.05)[np.linalg.norm(V - [0, 0.1, 0], axis=1) > 0.05].max() < 0.01
+
+
+def test_a_point_beside_both_bones_takes_the_half_turn_but_the_belly_follows_its_own_limb():
+    sk = eased_skeleton(1)
+    W = np.tile([0.3, 0.1, 0.5, 0.1], (6, 1))
+    above = np.array([0.001, 0.001, 0.010, 0.010, 0.010, 0.010])
+    below = np.array([0.001, 0.015, 0.001, 0.003, 0.008, 0.015])
+    X = handed.at_hinge(W, sk, 1, above, below)
+    np.testing.assert_array_equal(W, np.tile([0.3, 0.1, 0.5, 0.1], (6, 1)))
+    np.testing.assert_allclose(X.sum(axis=1), 1)
+    assert (X >= 0).all()
+    np.testing.assert_allclose(X[0], [0, 0, 1, 0])
+    np.testing.assert_allclose(X[1:4], W[1:4])
+    np.testing.assert_allclose(X[4], [0.55, 0.1, 0.25, 0.1])
+    np.testing.assert_allclose(X[5], [0.8, 0.1, 0, 0.1])

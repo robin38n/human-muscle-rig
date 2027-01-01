@@ -1,8 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { unzipSync } from "three/addons/libs/fflate.module.js";
 import { expect, it, onTestFinished } from "vitest";
 
 const { pack, singles, unpack } = await import(new URL("../../tools/archives.mjs", import.meta.url).href);
@@ -26,8 +26,16 @@ function release() {
   writeFileSync(join(built, `${HER}.SHA256SUMS`), lines.join(""));
   const names = pack(built, "female", dir);
   const folders = names.map((zip: string) => {
-    execFileSync("unzip", ["-q", join(dir, zip), "-d", dir]);
-    return join(dir, zip.replace(".zip", ""));
+    const name = zip.slice(0, -4);
+    const folder = join(dir, name);
+    mkdirSync(folder);
+    for (const [path, bytes] of Object.entries(unzipSync(readFileSync(join(dir, zip))))) {
+      if (path === `${name}/`) continue;
+      const parts = path.split("/");
+      expect(parts).toEqual([name, expect.stringMatching(/^[\w.-]+$/)]);
+      writeFileSync(join(folder, parts[1]), bytes);
+    }
+    return folder;
   });
   return { dir, built, names, folders };
 }

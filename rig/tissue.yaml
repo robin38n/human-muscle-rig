@@ -1,32 +1,245 @@
-share:
-  male: {leg: 1, back: 1}
-  female: {leg: 0.77, back: 0.64}
+ends:
+  biceps_brachii_long: {from: [scapula], to: [radius]}
+  biceps_brachii_short: {from: [scapula], to: [biceps_brachii_long], tip: 0.03}
+  coracobrachialis: {from: [scapula], to: [humerus]}
+  brachialis: {from: [humerus], to: [ulna], short: 0.025}
+  triceps_long: {from: [scapula], to: [ulna]}
+  triceps_lateral: {from: [humerus], to: [ulna]}
+  triceps_medial: {from: [humerus], to: [ulna, triceps_long, triceps_lateral], short: 0.025,
+                   septum: {humerus: 0.014}}
+  anconeus: {from: [humerus], to: [ulna], below: {humerus: 0.0056}}
+  brachioradialis: {from: [humerus], to: [radius], short: 0.035}
+  pronator_teres: {from: [humerus, ulna], to: [radius], below: {humerus: 0.0085}}
+  supinator: {from: [humerus, ulna], to: [radius], below: {humerus: 0.0056}}
+  extensor_carpi_radialis_longus: {from: [humerus], to: [hand_bones], short: 0.025}
+  extensor_carpi_radialis_brevis: {from: [humerus], to: [hand_bones]}
+  flexor_carpi_radialis: {from: [humerus], to: [hand_bones], below: {humerus: 0.0085}}
+  palmaris_longus: {from: [humerus], to: [hand_bones], below: {humerus: 0.0085}}
+  flexor_carpi_ulnaris: {from: [humerus, ulna], to: [hand_bones], upto: 0.62, sheet: {ulna: 0.012},
+                         below: {humerus: 0.0085}}
+  flexor_digitorum_superficialis: {from: [humerus, ulna, radius], to: [hand_bones], below: {humerus: 0.0085}}
+  extensor_digitorum: {from: [extensor_carpi_radialis_brevis], to: [hand_bones],
+                       heights: {extensor_carpi_radialis_brevis: [forearm, -0.06, 0.03]}}
+  extensor_carpi_ulnaris: {from: [humerus, ulna], to: [hand_bones], upto: 0.5, sheet: {ulna: 0.008},
+                           below: {humerus: 0.0056}}
+  flexor_digitorum_profundus: {from: [ulna], to: [hand_bones]}
+  flexor_pollicis_longus: {from: [radius], to: [hand_bones]}
+  pronator_quadratus: {from: [ulna], to: [radius]}
+  thumb_extensors: {from: [radius, ulna], to: [hand_bones]}
+  deltoid_anterior: {from: [clavicle, scapula], to: [humerus], heights: {humerus: [upper_arm, -0.16, -0.08]},
+                     whole: [clavicle, scapula]}
+  deltoid_lateral: {from: [scapula], to: [humerus], heights: {humerus: [upper_arm, -0.16, -0.08]}, whole: [scapula]}
+  deltoid_posterior: {from: [scapula], to: [humerus], heights: {humerus: [upper_arm, -0.16, -0.08]}, whole: [scapula]}
+  pectoralis_major_clavicular: {from: [clavicle], to: [humerus], whole: [clavicle, humerus]}
+  pectoralis_major_sternocostal: {from: [sternum, costal_cartilage], to: [humerus]}
+  pectoralis_major_abdominal: {from: [costal_cartilage], to: [humerus]}
+  pectoralis_minor: {from: [ribs], to: [scapula]}
+  latissimus_dorsi: {from: [thoracolumbar_fascia, hip_bone, ribs], to: [humerus]}
+  teres_major: {from: [scapula], to: [humerus], whole: [scapula]}
+  teres_minor: {from: [scapula], to: [humerus]}
+  infraspinatus: {from: [scapula], to: [humerus]}
+  supraspinatus: {from: [scapula], to: [humerus]}
+  subscapularis: {from: [scapula], to: [humerus]}
+  serratus_anterior: {from: [ribs], to: [scapula]}
+  trapezius_upper: {from: [skull, cervical_vertebrae], to: [clavicle]}
+  trapezius_middle: {from: [thoracic_vertebrae], to: [scapula, clavicle]}
+  trapezius_lower: {from: [thoracic_vertebrae], to: [scapula]}
+  rhomboids: {from: [thoracic_vertebrae], to: [scapula], whole: [scapula]}
+  levator_scapulae: {from: [cervical_vertebrae], to: [scapula]}
+  gastrocnemius_medial: {from: [femur], to: [calcaneal_tendon]}
+  gastrocnemius_lateral: {from: [femur], to: [calcaneal_tendon]}
+  soleus: {from: [tibia, fibula, femur], to: [calcaneal_tendon], short: 0.03}
+  calcaneal_tendon: {from: [gastrocnemius_medial, gastrocnemius_lateral, soleus], to: [foot_bones]}
+  popliteus: {from: [femur], to: [tibia]}
+  biceps_femoris_long: {from: [hip_bone], to: [fibula]}
+  biceps_femoris_short: {from: [femur], to: [biceps_femoris_long], heights: {femur: [shin, 0.065, 0.5]}}
+  semitendinosus: {from: [hip_bone], to: [tibia], heights: {tibia: [shin, -0.15, -0.06]}}
+  semimembranosus: {from: [hip_bone], to: [tibia]}
+  gracilis: {from: [hip_bone], to: [tibia], heights: {tibia: [shin, -0.15, -0.06]}}
+  sartorius: {from: [hip_bone], to: [tibia], heights: {tibia: [shin, -0.15, -0.06]}}
+  adductor_magnus: {from: [hip_bone], to: [femur]}
+  tibialis_posterior: {from: [tibia, fibula], to: [foot_bones]}
+  flexor_digitorum_longus: {from: [tibia], to: [foot_bones]}
+  flexor_hallucis_longus: {from: [fibula], to: [foot_bones]}
+  tibialis_anterior: {from: [tibia], to: [foot_bones]}
+  extensor_digitorum_longus: {from: [tibia, fibula], to: [foot_bones]}
+  extensor_hallucis_longus: {from: [fibula], to: [foot_bones]}
+  fibularis_longus: {from: [fibula], to: [foot_bones]}
+  fibularis_brevis: {from: [fibula], to: [foot_bones]}
+  gluteus_maximus: {from: [sacrum, hip_bone], to: [femur, iliotibial_tract]}
+  gluteus_medius: {from: [hip_bone], to: [femur]}
+  gluteus_minimus: {from: [hip_bone], to: [femur]}
+  tensor_fasciae_latae: {from: [hip_bone], to: [iliotibial_tract]}
+  piriformis: {from: [sacrum], to: [femur]}
+  deep_hip_rotators: {from: [hip_bone], to: [femur]}
+  iliacus: {from: [hip_bone], to: [femur], heights: {femur: [thigh, -0.15, -0.04]}}
+  psoas_major: {from: [lumbar_vertebrae, thoracic_vertebrae], to: [femur]}
+  pectineus: {from: [hip_bone], to: [femur]}
+  adductor_longus: {from: [hip_bone], to: [femur]}
+  adductor_brevis: {from: [hip_bone], to: [femur]}
+  rectus_femoris: {from: [hip_bone], to: [patella]}
+  vastus_lateralis: {from: [femur], to: [patella]}
+  vastus_medialis: {from: [femur], to: [patella]}
+  vastus_intermedius: {from: [femur], to: [patella]}
+  iliotibial_tract: {from: [hip_bone], to: [tibia]}
 
-leg:
-  - part: hip
-    what: flexion
-    most: 40
-    rest: 8.072
-    pulls:
-      - {torque: 4.33, by: {thigh.flexion: -0.075, shin.flexion: -0.0034}}
-      - {torque: -3.82, by: {thigh.flexion: 0.0305, shin.flexion: -0.0226}}
-  - part: knee
-    what: flexion
-    most: 40
-    rest: -4.82
-    pulls:
-      - {torque: 6.05, by: {thigh.flexion: 0.0217, shin.flexion: -0.0352, foot.dorsiflexion: 0.046}}
-      - {torque: -0.0189, by: {thigh.flexion: -0.0128, shin.flexion: 0.0495, foot.dorsiflexion: 0.0004}}
-      - {torque: 9.207, by: {shin.flexion: -0.15}}
-  - part: ankle
-    what: dorsiflexion
-    most: 30
-    rest: 1.792
-    pulls:
-      - {torque: -8.179, by: {shin.flexion: -0.0176, foot.dorsiflexion: 0.0843}}
-      - {torque: 0.000343, by: {shin.flexion: 0.0008, foot.dorsiflexion: -0.1949}}
+slack:
+  pronator_teres: [ulna]
 
-back:
-  - {part: spine_01, what: flexion, most: 120, rest: 2.239, pulls: [{torque: -2.239, by: {spine_01.flexion: 0.2222}}]}
-  - {part: spine_02, what: flexion, most: 120, rest: 2.239, pulls: [{torque: -2.239, by: {spine_02.flexion: 0.2222}}]}
-  - {part: spine_03, what: flexion, most: 120, rest: 2.239, pulls: [{torque: -2.239, by: {spine_03.flexion: 0.2222}}]}
+fleshy: [pectoralis_major_abdominal, rhomboids, biceps_femoris_short]
+
+grown:
+  flexors: {from: humerus, within: 0.06, muscles: [pronator_teres, flexor_carpi_radialis, palmaris_longus,
+                                                   flexor_digitorum_superficialis, flexor_carpi_ulnaris]}
+  flexor_bellies: {from: humerus, within: 0.12, muscles: [flexor_carpi_radialis, palmaris_longus,
+                                                          flexor_digitorum_superficialis, flexor_carpi_ulnaris]}
+  extensors: {from: humerus, within: 0.06, muscles: [extensor_carpi_radialis_brevis, extensor_digitorum,
+                                                     extensor_carpi_ulnaris]}
+  radial: {from: humerus, within: 0.07, muscles: [brachioradialis, extensor_carpi_radialis_longus,
+                                                  extensor_carpi_radialis_brevis]}
+  biceps: {to: radius, within: 0.13, muscles: [biceps_brachii_long, biceps_brachii_short]}
+  coracoid: {from: scapula, within: 0.06, muscles: [coracobrachialis, biceps_brachii_short]}
+  triceps: {to: ulna, within: 0.06, muscles: [triceps_long, triceps_lateral, triceps_medial]}
+  scapula: {from: scapula, within: 0.06, muscles: [infraspinatus, teres_minor, teres_major]}
+  subscapularis: {from: scapula, within: 0.06, muscles: [subscapularis, teres_major]}
+  latissimus: {to: humerus, within: 0.03, muscles: [latissimus_dorsi, teres_major]}
+  gastrocnemius: {muscles: [gastrocnemius_medial, gastrocnemius_lateral]}
+  hamstrings: {from: hip_bone, within: 0.075, muscles: [biceps_femoris_long, semitendinosus]}
+  biceps_femoris: {to: fibula, within: 0.12, muscles: [biceps_femoris_long, biceps_femoris_short]}
+  pes_anserinus: {to: tibia, within: 0.03, muscles: [sartorius, gracilis, semitendinosus]}
+  iliopsoas: {to: femur, within: 0.06, muscles: [iliacus, psoas_major]}
+  adductors: {to: femur, within: 0.06, muscles: [adductor_longus, adductor_magnus, vastus_medialis]}
+  glutei: {from: hip_bone, within: 0.06, muscles: [gluteus_maximus, gluteus_medius]}
+  quadriceps: {to: patella, within: 0.06, muscles: [rectus_femoris, vastus_lateralis, vastus_medialis,
+                                                    vastus_intermedius]}
+  deltoid: {muscles: [deltoid_anterior, deltoid_lateral, deltoid_posterior]}
+  pectoralis_major: {muscles: [pectoralis_major_clavicular, pectoralis_major_sternocostal, pectoralis_major_abdominal]}
+  trapezius: {muscles: [trapezius_upper, trapezius_middle, trapezius_lower]}
+
+wraps:
+  upper_arm: {along: [upper_arm, forearm], from: 0.25, to: 0.70, bone: humerus, held: rims}
+  forearm: {along: [forearm, hand], from: 0.20, to: 0.90, bone: ulna, held: edge}
+  thigh: {along: [thigh, shin], from: 0.22, to: 0.84, bone: femur, held: rims}
+
+regions:
+  arm:
+    refine: arm
+    half_side: [extensor_carpi_ulnaris, triceps_medial, palmaris_longus]
+    slide: {humerus: [brachioradialis, triceps_medial, extensor_carpi_ulnaris]}
+    shared_pins: true
+    reinforce: {volume: 6.0, local: 2.0, pins: 4.0}
+    soft: [biceps_brachii_long, biceps_brachii_short, coracobrachialis, brachialis, triceps_long, triceps_lateral,
+           triceps_medial, anconeus, brachioradialis, pronator_teres, supinator, extensor_carpi_radialis_longus,
+           extensor_carpi_radialis_brevis, flexor_carpi_radialis, palmaris_longus, flexor_carpi_ulnaris,
+           flexor_digitorum_superficialis, extensor_digitorum, extensor_carpi_ulnaris, flexor_digitorum_profundus,
+           flexor_pollicis_longus, pronator_quadratus, thumb_extensors]
+    bones: [scapula, humerus, radius, ulna, hand_bones]
+    beside: [deltoid_anterior, deltoid_lateral, deltoid_posterior, pectoralis_major_clavicular,
+             pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_minor, latissimus_dorsi, teres_major,
+             teres_minor, infraspinatus, supraspinatus, subscapularis]
+    opens: 0.012
+    wraps: [upper_arm, forearm]
+    side: 0.008
+    turns: [forearm.flexion, radius.supination]
+    deep: 120
+    pilot: [[-8, 0], [31.5, 0], [71, 0], [110.5, 0], [150, 0]]
+    activation: [0, 0.5, 1]
+    active: [biceps_brachii_long, biceps_brachii_short]
+    fit: [[-8, 0], [30, 0], [60, 0], [90, 0], [120, 0], [150, 0],
+          [0, -80], [30, -80], [60, -80], [90, -80], [120, -80], [150, -80],
+          [0, -160], [30, -160], [60, -160], [90, -160], [120, -160], [150, -160],
+          [0, -40], [60, -40], [120, -40], [0, -120], [60, -120], [120, -120],
+          [45, 0], [105, 0], [128, 0], [142, 0], [45, -80], [75, -80], [105, -80], [135, -80], [45, -160], [75, -160],
+          [105, -160], [135, -160], [30, -40], [90, -40], [135, -40], [150, -40], [30, -120], [90, -120], [150, -120]]
+    more: [[80, 0], [97, 0], [124, 0], [131, 0], [138, 0], [146, 0]]
+    held: [[45, -40], [75, -120], [105, -40], [135, -120], [135, 0], [20, -100], [110, -60],
+           [15, -60], [50, -140], [80, -20], [97, -100], [125, -60]]
+    moves: [[6, -130], [132, 9], [64, 8], [99, 7], [-7, -149], [74, -128], [33, -132], [-7, -114], [31, -160],
+            [-7, -100]]
+    prove: [[31.5, 0], [71, 0]]
+  leg:
+    tone: 0.3
+    reinforce: {volume: 3.0, local: 2.0, pins: 2.0}
+    soft: [gastrocnemius_medial, gastrocnemius_lateral, soleus, calcaneal_tendon, popliteus, biceps_femoris_long,
+           biceps_femoris_short, semitendinosus, semimembranosus, gracilis, sartorius, adductor_magnus]
+    bones: [hip_bone, femur, tibia, fibula, foot_bones]
+    beside: [gluteus_maximus, adductor_longus, adductor_brevis, deep_hip_rotators, rectus_femoris, vastus_lateralis,
+             vastus_medialis, vastus_intermedius, iliotibial_tract, tibialis_posterior, flexor_digitorum_longus,
+             flexor_hallucis_longus, fibularis_longus, fibularis_brevis]
+    opens: 0.012
+    wraps: []
+    side: 0.008
+    turns: [shin.flexion, foot.dorsiflexion]
+    deep: 120
+    pilot: [[0, -60], [0, 0], [0, 30], [80, -60], [80, 0], [80, 40], [160, -60], [160, 0], [160, 40]]
+    activation: []
+    fit: [[0, -60], [0, 30], [40, -60], [40, 0], [40, 40], [80, -60], [80, 0], [80, 40],
+          [120, -60], [120, 0], [120, 40], [160, -60], [160, 0], [160, 40],
+          [20, 0], [60, 0], [100, 0], [140, 0], [0, -30], [80, -30], [100, -60], [100, 40], [140, -60], [140, 40],
+          [20, -60], [20, 30], [40, -30], [40, 20], [60, -60], [60, -30], [60, 40], [80, 20], [110, -60], [110, 0],
+          [110, 40], [120, -30], [120, 20], [130, -60], [130, 0], [130, 40], [140, -30], [150, -60], [150, 0],
+          [150, 40], [160, -30]]
+    more: [[90, 0], [105, 0], [115, 0], [125, 0], [135, 0], [145, 0], [155, 0]]
+    held: [[20, -30], [60, 20], [100, -30], [140, 20], [50, -45], [130, -20],
+           [10, 10], [30, -15], [70, -45], [90, 20], [115, -10], [150, -45]]
+    moves: [[118, 35], [56, 24], [86, 32], [2, -42], [0, 13], [37, 22], [71, -6], [8, -57], [41, -31]]
+    prove: [[40, 0], [80, 0]]
+  shoulder:
+    refine: arm
+    soft: [deltoid_anterior, deltoid_lateral, deltoid_posterior, pectoralis_major_clavicular,
+           pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_minor, latissimus_dorsi, teres_major,
+           teres_minor, infraspinatus, supraspinatus, subscapularis, serratus_anterior, trapezius_upper,
+           trapezius_middle, trapezius_lower, rhomboids, levator_scapulae, biceps_brachii_long, biceps_brachii_short,
+           coracobrachialis, triceps_long, triceps_lateral, triceps_medial, brachialis]
+    bones: [scapula, clavicle, humerus, ulna, radius, ribs, costal_cartilage, sternum, thoracic_vertebrae,
+            cervical_vertebrae, skull, hip_bone, thoracolumbar_fascia]
+    still: {thoracolumbar_fascia: spine_01}
+    beside: [erector_spinae, deep_spinal_muscles, splenius, semispinalis_capitis, scalenes, sternocleidomastoid,
+             serratus_posterior_inferior, intercostals, external_oblique, rectus_abdominis]
+    crowded: [[scapula, ribs, 0.5]]
+    parted: 0.004
+    wraps: []
+    side: 0.010
+    turns: [upper_arm.flexion, upper_arm.abduction, upper_arm.horizontal, upper_arm.rotation]
+    pilot: []
+    activation: []
+    fit: [[0, 45, 0, 0], [0, 90, 0, 0], [0, 130, 0, 30], [0, 165, 0, 50], [45, 0, 0, 0], [90, 0, 0, 0], [130, 0, 0, 0],
+          [170, 0, 0, 0], [-40, 0, 0, 0], [-80, 0, 0, 0], [0, 90, 60, 0], [0, 90, -30, 0], [90, 0, 45, 0], [0, 0, 0, 60],
+          [0, 0, 0, -60], [0, 90, 0, 60], [0, 90, 0, -45], [90, 0, 0, 30], [90, 0, 0, -45],
+          [0, 55, 45, -60], [60, -12, 30, 0], [0, 145, 60, 60], [140, 70, 0, -30], [-30, 40, 0, -60], [-40, 25, 0, 90],
+          [50, -20, 0, -60], [60, 55, 15, 0], [0, 40, 0, -45], [40, -15, 0, 45], [-40, 10, 0, 45], [-30, 100, 30, 0],
+          [110, 115, 0, -30], [0, 25, 45, 15]]
+    more: [[169, 0, -10, -15], [136, 1, -5, -20], [-19, 0, 30, -11], [0, 135, 10, 78], [14, 0, 15, -9], [54, 14, 0, -26],
+           [-118, 5, 0, -7], [-34, 2, 5, -44], [112, -1, -5, -30], [47, 0, 0, 12], [-12, -10, 0, -40], [12, 89, 0, 62],
+           [157, 23, -30, 0], [6, -7, 0, 0], [-10, 26, 0, -32], [2, 127, 0, 108], [84, 3, 0, -29], [155, 0, 0, 0]]
+    held: [[0, 70, 0, 20], [60, 0, 0, -20], [110, 0, 20, 0], [0, 110, -15, 30], [-60, 0, 0, 0],
+           [-30, 40, 0, 30], [50, -5, -15, 0], [40, 85, -15, 0], [20, -5, 15, 0]]
+    blocked: [[50, -20, 60, 0], [20, -20, 15, 0]]
+    moves: [[122, 0, 0, -30], [84, 0, 0, -30], [103, 0, 0, -30], [168, -4, 0, -4], [84, -1, 0, -10], [43, 0, 5, 1],
+            [164, -1, -5, -16], [125, 0, 0, -6], [174, -2, -35, -2], [171, 0, 0, -36], [137, 4, -30, 1]]
+  hip:
+    soft: [gluteus_maximus, gluteus_medius, gluteus_minimus, tensor_fasciae_latae, iliotibial_tract, piriformis,
+           deep_hip_rotators, iliacus, psoas_major, pectineus, adductor_longus, adductor_brevis, adductor_magnus,
+           gracilis, sartorius, rectus_femoris, vastus_lateralis, vastus_medialis, vastus_intermedius,
+           biceps_femoris_long, semitendinosus, semimembranosus]
+    bones: [hip_bone, sacrum, lumbar_vertebrae, thoracic_vertebrae, femur, patella, tibia, fibula]
+    beside: [external_oblique, internal_oblique, transversus_abdominis, rectus_abdominis, quadratus_lumborum,
+             erector_spinae, latissimus_dorsi, biceps_femoris_short, gastrocnemius_medial, gastrocnemius_lateral,
+             popliteus]
+    parted: 0.004
+    wraps: [thigh]
+    side: 0.012
+    turns: [thigh.flexion, thigh.abduction, thigh.rotation]
+    pilot: []
+    activation: []
+    fit: [[45, 0, 0], [90, 0, 0], [120, 0, 0], [-25, 0, 0], [-50, 0, 0], [0, 30, 0], [0, 60, 0], [0, -20, 0],
+          [90, 45, 0], [90, 0, -40], [90, 0, 40], [45, 30, 30], [0, 0, 40], [0, 0, -40], [45, 0, -30],
+          [60, 40, -20], [40, -20, 40], [0, 40, 40], [90, 40, 40], [-20, 30, -30], [60, 0, 30], [20, -20, -20],
+          [70, -20, -20], [30, 30, -30], [70, -20, 10]]
+    more: [[12, 88, 46], [19, -1, -2], [138, 58, 0], [4, -2, -12], [116, 7, 9], [65, -2, 9], [124, 22, 57], [27, 3, 5],
+           [4, 1, 7], [-41, 13, 16], [20, 15, 3], [111, 0, 0], [21, 2, 21], [110, -2, 14], [145, 4, 0]]
+    held: [[70, 20, 0], [105, 0, -20], [20, 45, 0], [-35, 0, 20], [80, -10, 40], [20, 10, -10], [40, 10, 30]]
+    moves: [[128, 18, 7], [63, 10, 12], [95, 17, 14], [17, -2, -12], [111, 1, -16], [84, 1, -20], [97, 1, -18],
+            [136, 1, 8], [69, 0, 0], [104, 0, -7], [-34, 3, 12], [2, 2, -30], [15, -5, 16]]
+
+held_clips: [squat, chin_up, box_pike_push_up, kick_up, wall_handstand_push_up, wall_walk]

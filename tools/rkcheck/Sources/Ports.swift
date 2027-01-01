@@ -12,6 +12,7 @@ struct PortsFile: Codable {
 struct PortSurfaces: Codable {
     var vertices: [String: Int]
     var floorStep: Int
+    var floorRuns: [String: [[Int]]]?
     var points: [String: Int]
 }
 

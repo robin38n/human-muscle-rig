@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import subprocess
 
@@ -6,6 +7,8 @@ import pytest
 os.environ.setdefault("PIPELINE_JOBS", "2")
 
 from pipeline.paths import BUILD, DIST
+
+collect_ignore_glob = [] if importlib.util.find_spec("warp") else ["test_tissue_*.py"]
 
 
 def _built(*paths):

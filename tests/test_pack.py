@@ -43,6 +43,13 @@ def test_the_face_goes_into_parts_of_its_own_and_the_smooth_head_into_its_place(
         assert all(la.F.max() == len(la.V) - 1 for la in m.layers.values())
 
 
+def test_the_face_has_no_shapes_where_the_body_has_some():
+    full, *_ = whole()
+    of = full.layers["muscles"]
+    of.shapes, of.limb = np.zeros((len(of.V), 1, 6), np.float32), np.zeros(len(of.V), np.uint8)
+    assert all((la.shapes, la.drive, la.limb) == (None, None, None) for la in pack.face(full).layers.values())
+
+
 def test_the_smooth_head_stands_for_no_part_of_the_neck():
     gone = catalog.of_a_face()
     assert {"masseter", "tongue", "eyeball", "auricle"} <= gone

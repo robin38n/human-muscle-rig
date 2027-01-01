@@ -128,6 +128,31 @@ def test_connected_parts_have_the_numbers_that_scipy_gives_them(share):
         assert count == expected_count and np.array_equal(labels, expected)
 
 
+@pytest.mark.parametrize("shape", [(1, 1, 1), (17, 7, 65), (3, 81, 5), (76, 17, 64)])
+def test_squared_distances_match_in_every_cell_even_beyond_the_search_radius(monkeypatch, shape):
+    monkeypatch.setattr(parallel, "jobs", lambda: 3)
+    monkeypatch.setattr(voxel, "BLOCK", 3000)
+    rng = np.random.default_rng(42)
+    for share in (0, 0.003, 0.4, 1):
+        solid = (rng.random(shape) < share)[:, :, ::-1]
+        squares = np.rint(ndimage.distance_transform_edt(~solid) ** 2) if solid.any() else np.full(shape, np.inf)
+        for reach in (0, 1, 2.5, 9, np.inf):
+            limit = np.ceil(reach)
+            reference = np.minimum(squares, (limit + 1) ** 2)
+            assert np.array_equal(voxel._squares(solid, reach), reference)
+
+
+@pytest.mark.parametrize("shape", [(0, 2, 2), (2, 0, 2), (2, 2, 0)])
+def test_distances_on_an_empty_grid_keep_the_shape(shape):
+    result = voxel.distance(np.empty(shape, bool))
+    assert result.dtype == float and result.shape == shape
+
+
+def test_grid_distances_are_the_same_as_in_scipy():
+    solid = pieces(9)
+    assert np.array_equal(voxel.distance(solid), ndimage.distance_transform_edt(~solid))
+
+
 def test_what_is_worked_out_in_slabs_is_what_scipy_gives_for_the_whole(monkeypatch):
     monkeypatch.setattr(parallel, "jobs", lambda: 3)
     solid, ball = pieces(4), voxel.ball(2)

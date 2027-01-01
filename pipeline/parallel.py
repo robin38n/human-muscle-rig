@@ -139,11 +139,25 @@ def cores():
     return 1 if getattr(_thread, "busy", False) else jobs()
 
 
+@contextmanager
+def pooled():
+    if cores() == 1 or getattr(_thread, "pool", None):
+        yield
+        return
+    with threads(cores()) as _thread.pool:
+        try:
+            yield
+        finally:
+            _thread.pool = None
+
+
 def tmap(fn, items, max_workers=None):
     items = list(items)
     workers = cores() if max_workers is None else min(cores(), max_workers)
     if workers <= 1 or len(items) < 2:
         return [fn(item) for item in items]
+    if max_workers is None and getattr(_thread, "pool", None):
+        return list(_thread.pool.map(fn, items))
     with threads(min(workers, len(items))) as pool:
         return list(pool.map(fn, items))
 

@@ -93,6 +93,18 @@ def test_a_second_run_waits_while_the_first_holds_the_lock(tmp_path):
     assert path.read_text() == "first run"
 
 
+def test_pooled_steps_share_their_threads_and_leave_none_behind(monkeypatch):
+    monkeypatch.setenv("PIPELINE_JOBS", "3")
+    who = lambda _: threading.get_ident()  # noqa: E731
+    with parallel.pooled():
+        seen = {t for _ in range(20) for t in parallel.tmap(who, range(6))}
+        assert len(seen) <= 3 and threading.get_ident() not in seen
+        with parallel.pooled():
+            assert set(parallel.tmap(who, range(6))) <= {t.ident for t in threading.enumerate()}
+        assert parallel.tmap(lambda x: x * x, [3, 1, 2]) == [9, 1, 4]
+    assert not seen & {t.ident for t in threading.enumerate()}
+
+
 def start_method(_):
     return multiprocessing.get_start_method()
 

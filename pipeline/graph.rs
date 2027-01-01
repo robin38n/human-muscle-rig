@@ -204,6 +204,20 @@ pub extern "C" fn rows(
     wide: usize,
     mut y: Filled<f64>,
 ) {
+    if wide == 3 {
+        let x = x.as_chunks::<3>().0;
+        for (out, own) in y.chunks_exact_mut(3).zip(first.array_windows::<2>()) {
+            let mut sum = [0.; 3];
+            for (&at, &part) in to[own[0]..own[1]].iter().zip(&value[own[0]..own[1]]) {
+                let v = &x[at];
+                for j in 0..3 {
+                    sum[j] = added_as_scipy_rounds(sum[j], part, v[j]);
+                }
+            }
+            out.copy_from_slice(&sum);
+        }
+        return;
+    }
     y.fill(0.0);
     for (y, own) in y.chunks_exact_mut(wide).zip(first.array_windows::<2>()) {
         for (to, value) in to[own[0]..own[1]].iter().zip(&value[own[0]..own[1]]) {

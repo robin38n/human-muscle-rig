@@ -58,11 +58,11 @@ joints:
       horizontal: {axis: [0, 1, 0], positive: [0, 0, 1]}
       flexion: {axis: [1, 0, 0], positive: [0, 0, 1]}
       abduction: {axis: [0, 0, 1], positive: [-1, 0, 0]}
-      rotation: {axis: bone}
+      rotation: {axis: {towards: {ball: [humerus, ulna]}}}
   - name: forearm
     side: paired
     parent: upper_arm
-    at: {ball: [humerus, ulna]}
+    at: {roll: [humerus, ulna]}
     ease: 1
     dof:
       flexion: {axis: {across: [humerus]}, positive: [0, 0, 1]}
@@ -345,7 +345,7 @@ binding:
       origin: [scapula]
       insertion: [humerus]
       within: 0.050
-      ends: [0.10, 0.20]
+      ends: [0.05, 0.55]
     biceps_brachii_short:
       from: [coracoid]
       to: [biceps_arm]
@@ -584,6 +584,7 @@ binding:
           - *arched
           - *drawn_back
           - *hang
+          - {upper_arm: {abduction: 150, rotation: 45}}
         rises:
           with: blade_angle
           joints: [clavicle, trapezius_clavicle, blade_angle, spine_04]
@@ -626,6 +627,7 @@ binding:
         even: 0.018
         blend: 20
         fair: 45
+        female: {fair: 80}
         contact: [12000000, 0, 96000000]
       trapezius:
         muscles: [trapezius_upper, trapezius_middle, trapezius_lower]
@@ -659,6 +661,7 @@ binding:
         volume: [80, 12]
       latissimus_dorsi:
         <<: *latissimus
+        fair: 212
       rhomboids: &rhomboids_covered
         <<: *rhomboids
         poses: *round_the_blade
@@ -743,8 +746,38 @@ binding:
         closed: 0.004
         contact: [20000000, 0]
         volume: [100, 4]
+        even: 0.006
+        fair: 200
+        flat: [300, 0.020]
+        stay: 0.02
+      coracobrachialis:
+        under: [scapula, humerus, subscapularis, teres_major, latissimus_dorsi]
+        poses: &along_the_blade
+          - {upper_arm: {abduction: 90}}
+          - {upper_arm: {abduction: 150, rotation: 45}}
+          - {upper_arm: {flexion: 90}}
+          - *forward_175
+          - {upper_arm: {abduction: 90, horizontal: 90}}
+          - &back_50 {upper_arm: {flexion: -50}}
+          - *back_50
+          - *back_and_bent
+          - *back_and_bent
+          - *far_back
+          - *far_back
+          - {upper_arm: {rotation: 60}}
+          - {upper_arm: {rotation: -70}}
+          - *hang
+        joints: [scapula, upper_arm, upper_arm_ease1, upper_arm_ease2, coracoid, coracobrachialis_arm]
+        ends:
+          - {bones: [scapula], within: 0.003, joints: [scapula, coracoid]}
+          - {bones: [humerus], within: 0.003, joints: [upper_arm, coracobrachialis_arm]}
+        closed: 0.004
+        contact: [6000000, 0]
+        volume: [40, 40]
+        enclosed: 30000
         even: 0.012
-        fair: 100
+        fair: 1500
+        flat: [300, 0.025]
         stay: 0.02
       pectoralis_major:
         muscles: [pectoralis_major_clavicular, pectoralis_major_sternocostal, pectoralis_major_abdominal]
@@ -777,26 +810,14 @@ binding:
         trunk: true
         contact: [24000000, 1000000]
         volume: [2000, 4]
-        even: 0.015
-        fair: 60
+        even: 0.016
+        fair: 70
         flat: [100, 0.025]
+        male: {contact: [56000000, 1000000], even: 0.012, fair: 250, flat: [450, 0.025], enclosed: 1400,
+               settled: 10000000, stands: 0.002}
       triceps_long:
         under: [scapula, humerus, subscapularis, teres_major, triceps_medial, triceps_lateral]
-        poses:
-          - {upper_arm: {abduction: 90}}
-          - {upper_arm: {abduction: 150, rotation: 45}}
-          - {upper_arm: {flexion: 90}}
-          - *forward_175
-          - {upper_arm: {abduction: 90, horizontal: 90}}
-          - &back_50 {upper_arm: {flexion: -50}}
-          - *back_50
-          - *back_and_bent
-          - *back_and_bent
-          - *far_back
-          - *far_back
-          - {upper_arm: {rotation: 60}}
-          - {upper_arm: {rotation: -70}}
-          - *hang
+        poses: *along_the_blade
         joints: [scapula, upper_arm, upper_arm_ease1, upper_arm_ease2, triceps_blade, triceps_arm, teres_major_arm, coracoid]
         ends:
           - {bones: [scapula], within: 0.008, joints: [scapula, triceps_blade]}
@@ -838,8 +859,9 @@ binding:
         volume: [20000, 30000]
         even: 0.012
         blend: 20
-        fair: 1000
+        fair: 3000
         flat: [300, 0.03]
+        enclosed: 200
         stay: 0.02
       tensor_fasciae_latae:
         under: [hip_bone, femur, gluteus_medius, gluteus_minimus, rectus_femoris, vastus_lateralis, sartorius, iliacus]
@@ -875,7 +897,19 @@ binding:
       within: 0.003
     flexor_digitorum_profundus: *fingers
   handed:
+    anchored:
+      - muscles: [triceps_long]
+        joint: forearm
+        bones: [ulna]
+        reach: 0.026
+        halfway: 1.75
+        within: 0.15
+        near: 0.030
+        much: 3
     evened:
+      - {muscles: [pectoralis_minor], held: [ribs, scapula], reach: 0.010, much: 1}
+      - {muscles: [triceps_medial], held: [humerus, ulna], hinge: forearm, reach: 0.030, much: 3}
+      - {muscles: [triceps_lateral], held: [humerus, ulna], reach: 0.012, much: 1}
       - muscles: [external_oblique, internal_oblique, transversus_abdominis]
         chain: [pelvis, spine_01, spine_02, spine_03, spine_04, spine_05]
         again: true
@@ -899,19 +933,29 @@ binding:
         span: [-0.06, 0.07]
         crook: {span: [-0.06, 0.03], deep: 0.04}
         halfway: 2
-        muscles: [brachioradialis, extensor_carpi_radialis_longus]
+        muscles: [brachioradialis]
+      - joint: forearm
+        span: [-0.075, 0.06]
+        crook: {span: [-0.075, 0.02], deep: 0.04}
+        halfway: 2
+        muscles: [extensor_carpi_radialis_longus]
+      - joint: forearm
+        span: [-0.055, 0.05]
+        crook: {span: [-0.055, 0.015], deep: 0.03}
+        halfway: 2
+        muscles: [extensor_carpi_radialis_brevis]
       - joint: forearm
         span: [-0.04, 0.06]
         crook: {span: [-0.04, 0.025], deep: 0.03}
         halfway: 2
-        muscles: [extensor_carpi_radialis_brevis, extensor_digitorum, extensor_carpi_ulnaris, supinator,
+        muscles: [extensor_digitorum, extensor_carpi_ulnaris, supinator,
                   flexor_carpi_radialis, palmaris_longus, flexor_digitorum_superficialis, pronator_teres]
       - joint: forearm
-        span: [-0.05, 0.06]
-        crook: {span: [-0.05, 0.025], deep: 0.03}
+        span: [-0.06, 0.055]
+        crook: {span: [-0.06, 0.02], deep: 0.03}
         halfway: 2
         muscles: [flexor_carpi_ulnaris]
-      - {joint: forearm, span: [-0.02, 0.042], halfway: 2, muscles: [anconeus]}
+      - {joint: forearm, span: [-0.03, 0.037], halfway: 2, muscles: [anconeus]}
       - {joint: shin, span: [-0.10, 0.08], halfway: 1, muscles: [semitendinosus, semimembranosus, gracilis, sartorius]}
       - &on_the_kneecap
         joint: shin

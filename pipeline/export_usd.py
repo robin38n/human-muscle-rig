@@ -7,7 +7,7 @@ import zipfile
 import numpy as np
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, UsdSkel, UsdUtils, Vt
 
-from . import export_glb, pose, props, reduce
+from . import export_glb, pack, pose, props, reduce
 from . import model as model_module
 
 FPS = pose.FPS
@@ -63,7 +63,22 @@ def _repack(source, target):
             dst.writestr(entry, src.read(name))
 
 
+def _blend_shapes(stage, binding, prim, layer, surface):
+    targets = []
+    for k, name in enumerate(layer.drive.names):
+        moves = surface.shapes[:, k]
+        some = np.flatnonzero(moves[:, :3].any(axis=1))
+        shape = UsdSkel.BlendShape.Define(stage, f"{prim}/{name}")
+        shape.CreateOffsetsAttr(_vec3(moves[some, :3]))
+        shape.CreateNormalOffsetsAttr(_vec3(moves[some, 3:]))
+        shape.CreatePointIndicesAttr(Vt.IntArray.FromNumpy(some.astype(np.int32)))
+        targets.append(shape.GetPath())
+    binding.CreateBlendShapesAttr(layer.drive.names)
+    binding.CreateBlendShapeTargetsRel().SetTargets(targets)
+
+
 def write(path, m, clips, info, rest_frame=True, animated=True):
+    m = pack.scaled(m)
     sk = m.skeleton
     work = tempfile.mkdtemp(prefix="usd-")
     try:
@@ -102,12 +117,22 @@ def write(path, m, clips, info, rest_frame=True, animated=True):
             anim.CreateJointsAttr(joints)
             anim.CreateScalesAttr(Vt.Vec3hArray([Gf.Vec3h(1, 1, 1)] * len(joints)))
             rotations, translations = anim.CreateRotationsAttr(), anim.CreateTranslationsAttr()
+            shapes = model_module.shapes_of(m)
+            if shapes:
+                anim.CreateBlendShapesAttr(shapes.names)
+                shares = anim.CreateBlendShapeWeightsAttr()
             identity = np.tile([0.0, 0.0, 0.0, 1.0], (len(joints), 1))
             if rest_frame:
                 rotations.Set(_quats(identity), 0)
                 translations.Set(_vec3(sk.offsets), 0)
+                if shapes:
+                    shares.Set(Vt.FloatArray(len(shapes.names), 0.0), 0)
             for clip, start in zip(clips, starts):
                 offsets = sk.offsets.copy()
+                if shapes:
+                    taken = shapes.of_rotations(clip["rotations"]).astype(np.float32)
+                    for f in sorted(set(reduce.value_keys(taken)) | {len(taken) - 1}):
+                        shares.Set(Vt.FloatArray.FromNumpy(np.ascontiguousarray(taken[f])), start + f)
                 for f in frames_needed(clip):
                     offsets[0] = sk.offsets[0] + clip["root_translation"][f]
                     rotations.Set(_quats(clip["rotations"][f]), start + f)
@@ -115,16 +140,17 @@ def write(path, m, clips, info, rest_frame=True, animated=True):
             UsdSkel.BindingAPI.Apply(skel.GetPrim()).CreateAnimationSourceRel().SetTargets([anim.GetPath()])
 
         for name, layer in m.layers.items():
-            prim = f"/Figure/Rig/{export_glb.LAYER_PRIM[name]}"
+            prim = f"/Figure/Rig/{export_glb.prim(name)}"
             mesh = UsdGeom.Mesh.Define(stage, prim)
-            mesh.CreatePointsAttr(_vec3(layer.V))
+            surface, reflected = pack.bind_space(layer, m.layers)
+            mesh.CreatePointsAttr(_vec3(surface.V))
             mesh.CreateFaceVertexCountsAttr(Vt.IntArray.FromNumpy(np.full(len(layer.F), 3, np.int32)))
             mesh.CreateFaceVertexIndicesAttr(Vt.IntArray.FromNumpy(layer.F.astype(np.int32).reshape(-1)))
-            mesh.CreateNormalsAttr(_vec3(layer.N))
+            mesh.CreateNormalsAttr(_vec3(surface.N))
             mesh.SetNormalsInterpolation(UsdGeom.Tokens.vertex)
             mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
             mesh.CreateDoubleSidedAttr(name in export_glb.BOTH_SIDES)
-            mesh.CreateExtentAttr(_vec3(np.stack([layer.V.min(0), layer.V.max(0)])))
+            mesh.CreateExtentAttr(_vec3(np.stack([surface.V.min(0), surface.V.max(0)])))
             st = layer.UV.astype(np.float32).copy()
             st[:, 1] = 1.0 - st[:, 1]
             UsdGeom.PrimvarsAPI(mesh.GetPrim()).CreatePrimvar(
@@ -138,9 +164,15 @@ def write(path, m, clips, info, rest_frame=True, animated=True):
             binding.CreateJointWeightsPrimvar(False, 4).Set(
                 Vt.FloatArray.FromNumpy(layer.weights.astype(np.float32).reshape(-1))
             )
-            binding.CreateGeomBindTransformAttr(Gf.Matrix4d(1.0))
+            bind = Gf.Matrix4d(1.0)
+            if reflected:
+                bind.SetScale(Gf.Vec3d(-1, 1, 1))
+            binding.CreateGeomBindTransformAttr(bind)
 
-            base = f"/Figure/Materials/{export_glb.LAYER_PRIM[name]}"
+            if layer.shapes is not None:
+                _blend_shapes(stage, binding, prim, layer, surface)
+
+            base = f"/Figure/Materials/{export_glb.prim(name)}"
             material = UsdShade.Material.Define(stage, base)
             surface = UsdShade.Shader.Define(stage, f"{base}/Surface")
             surface.CreateIdAttr("UsdPreviewSurface")

@@ -399,7 +399,7 @@ class Lying:
         standing, through, _ = self.sheets.shares(stack, off).transpose(2, 0, 1)
         holes = self.holes.shares(stack, np.full((len(stack), len(self.holes.names)), np.inf))[..., 2] * HOLE_LOOKS**2
         kinds = (standing, names), (through, names), (holes, self.holes.names)
-        return [[max((0.0, ""), *zip(kind[n].tolist(), of)) for kind, of in kinds] for n in range(len(stack))]
+        return [[max([(0.0, ""), *zip(kind[n].tolist(), of)]) for kind, of in kinds] for n in range(len(stack))]
 
 
 def check_lying(m, clips, motion, values=None, lying=None, known=None):
@@ -443,7 +443,7 @@ def check_flecks(m, clips, motion):
         over, under = (cell[f"{part}_{side}"] for part in OVER)
         faces = layer.F[np.isin(of, (over, under))].astype(np.int64)
         points, faces = np.unique(faces, return_inverse=True)
-        skinned = pose.Skinned(m.skeleton, layer.V[points], layer.joints[points], layer.weights[points])
+        skinned = pose.Skinned.of(m.skeleton, [(layer, points)])
         faces = faces.reshape(-1, 3)
         parts[side] = skinned, faces, layer.cell[points][faces[:, 0]] == under
 

@@ -54,9 +54,7 @@ def frames(m, motion, clips):
 def aims(m, q, root):
     matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, root))
     rest = np.concatenate([layer.V[:, 1] for layer in m.layers.values()])
-    P = np.concatenate(
-        [pose.skin(layer.V.astype(np.float64), layer.joints, layer.weights, matrices) for layer in m.layers.values()]
-    )
+    P = np.concatenate([pose.skinned(layer, matrices) for layer in m.layers.values()])
     upper = rest >= (rest.min() + rest.max()) / 2
     return {aim: (P[part].min(0) + P[part].max(0)) / 2 for aim, part in zip(AIMS, (upper, ~upper))}
 

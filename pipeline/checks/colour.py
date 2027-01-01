@@ -74,11 +74,11 @@ def role_shares(pixels, colors, expected, highlight):
 def role_view(m, q, root, role_of_cell, shot, size, setup=(), joined=None):
     sk = m.skeleton
     if joined is None:
-        V, J, W, F = rays.joined(m)
+        *_, F = rays.joined(m)
         cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in m.layers.values()]).astype(int)
     else:
-        V, J, W, F, cell = joined
-    P = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
+        *_, F, cell = joined
+    P = rays.placed(m, pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
     for prop in setup:
         prop_V, prop_F = prop.mesh()
         P, F = np.concatenate([P, prop_V]), np.concatenate([F, prop_F + len(P)])

@@ -39,8 +39,8 @@ impl Touching {
             Self { pairs: Vec::new(), around: Vec::new(), needed: Vec::new(), many: pairs.len(), least, most };
         for (of, [one, other]) in pairs.iter().enumerate() {
             let around = || faces_of[*one].iter().map(|face| faces[*face as usize]);
-            let joint = rest.alone(*one);
-            if joint.is_some() && around().flatten().chain([*other]).all(|point| rest.alone(point) == joint) {
+            let joint = surface.alone(rest, *one);
+            if joint.is_some() && around().flatten().chain([*other]).all(|point| surface.alone(rest, point) == joint) {
                 continue;
             }
             let from = own.around.len() as u32;

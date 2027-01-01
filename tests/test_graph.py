@@ -93,3 +93,17 @@ def test_rows_times_values_are_those_of_scipy_to_the_last_bit(columns):
     plain = sparse.coo_matrix((np.ones(len(i)), (i, j)), (400, 400)).tocsr()
     share = sparse.diags(1 / np.maximum(np.asarray(plain.sum(axis=1)).ravel(), 1)) @ plain
     assert np.allclose(ones @ x, share @ x, rtol=0, atol=1e-14)
+
+
+@pytest.mark.parametrize("width", [1, 3, 5])
+def test_rows_and_their_transpose_keep_empty_ends_gaps_and_repeated_destinations(width):
+    a = np.arange(6 * width).reshape(6, width) - 7
+    b = np.arange(9 * width).reshape(9, width) + 1
+    for i, j in [([], []), ([2, 2, 2, 5, 6, 6], [1, 1, 3, 2, 3, 3])]:
+        rows = graph.Rows.listed(i, j, np.arange(len(i)) + 1, 9, 6)
+        reference = np.zeros(rows.shape)
+        np.add.at(reference, (i, j), np.arange(len(i)) + 1)
+        assert rows.T is rows.T
+        assert np.array_equal(rows.toarray(), reference)
+        assert np.array_equal(rows @ a, reference @ a)
+        assert np.array_equal(rows.T @ b, reference.T @ b)

@@ -28,6 +28,8 @@ const SOFT: Stiff = [[0.0; POSES]; 6];
 pub struct Sheet<'a> {
     pub poses: usize,
     pub joints: usize,
+    pub ends: Given<'a, [usize; 2]>,
+    pub enclosed: Given<'a, [f64; 2]>,
     pub moves: Given<'a, bool>,
     pub places: Given<'a, [f64; 3]>,
     pub pairs: Given<'a, [usize; 2]>,
@@ -373,6 +375,39 @@ impl<'a> Search<'a> {
         }
     }
 
+    fn enclosed(&mut self, b: usize, stiffly: bool) {
+        let (s, n) = (self.s, self.s.moves.len());
+        if s.enclosed.is_empty() {
+            return;
+        }
+        let (x, slope, stiff) = (&self.x[b * n..][..n], &mut self.slope[b * n..][..n], &mut self.stiff[b * n..][..n]);
+        let mut normal = vec![STILL; n];
+        let (mut first, mut face) = (0, 0);
+        for (&[end, stop], &[target, rate]) in s.ends.iter().zip(s.enclosed.iter()) {
+            let mut volume = [0.0; POSES];
+            for &[i, j, k] in &s.faces[face..stop] {
+                let area = cross(&apart(&x[j], &x[i]), &apart(&x[k], &x[i]));
+                let size = dot(&area, &apart(&x[i], &x[first]));
+                for (v, a) in volume.iter_mut().zip(size) {
+                    *v += a;
+                }
+                for at in [i, j, k] {
+                    add(&mut normal[at], &area, 1.0);
+                }
+            }
+            let offset = volume.map(|v| rate * (v - target));
+            for i in first..end {
+                if s.moves[i] {
+                    add_each(&mut slope[i], &normal[i], &offset);
+                    if stiffly {
+                        stiffen_along(&mut stiff[i], &normal[i], &[rate; POSES]);
+                    }
+                }
+            }
+            (first, face) = (end, stop);
+        }
+    }
+
     fn thickened(&mut self, b: usize, stiffly: bool) {
         let (s, n) = (self.s, self.s.moves.len());
         let (x, slope, stiff) = (&self.x[b * n..][..n], &mut self.slope[b * n..][..n], &mut self.stiff[b * n..][..n]);
@@ -589,6 +624,7 @@ impl<'a> Search<'a> {
         for b in 0..self.blocks {
             self.sprung(b, stiffly);
             self.thickened(b, stiffly);
+            self.enclosed(b, stiffly);
             self.held(b, stiffly);
             self.flattened(b, stiffly);
         }

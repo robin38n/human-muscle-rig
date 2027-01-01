@@ -78,9 +78,19 @@ def sources(name, home=HERE):
     return {own.name: text} | {file: found for part in parts for file, found in part.items()}
 
 
+def _options(name):
+    if name == "fronts":
+        from . import blas
+
+        if (held := blas.provider()) and held.wide:
+            return (*COMPILE, "--cfg=wide_blas")
+    return COMPILE
+
+
 def made(name, home=HERE):
-    files = sources(name, home)
-    made_from = hashlib.sha256(repr((files, rust.version(), COMPILE, platform.platform())).encode()).hexdigest()
+    files, version = sources(name, home), rust.version()
+    options = _options(name)
+    made_from = hashlib.sha256(repr((files, version, options, platform.platform())).encode()).hexdigest()
     library = CACHE / f"{name}-{made_from[:16]}.so"
     if not library.exists():
         library.parent.mkdir(exist_ok=True)
@@ -90,7 +100,7 @@ def made(name, home=HERE):
                 for file, text in files.items():
                     Path(folder, file).write_text(text, encoding="utf-8")
                 fresh = Path(folder, library.name)
-                subprocess.run([rust.RUSTC, *COMPILE, "-o", fresh, Path(folder, f"{name}.rs")], check=True)
+                subprocess.run([rust.RUSTC, *options, "-o", fresh, Path(folder, f"{name}.rs")], check=True)
                 os.replace(fresh, library)
     return library
 
@@ -119,11 +129,14 @@ def struct(name, kind, home=HERE, **given):
     if given.keys() != fields.keys():
         raise TypeError(f"{kind} takes {', '.join(fields)}, not {', '.join(given)}")
     out = made()
-    out.arrays = {}
+    out.arrays, out.borrowed = {}, {}
     for field, written in fields.items():
         if rows := _rows(written):
             out.arrays[field] = np.ascontiguousarray(given[field], rows[0]).reshape(-1, *rows[1])
             setattr(out, field, handed(out.arrays[field], rows[1]))
+        elif written.startswith("&") and isinstance(given[field], ctypes.Structure):
+            out.borrowed[field] = given[field]
+            setattr(out, field, ctypes.addressof(given[field]))
         else:
             setattr(out, field, _numbers(written)(*np.ravel(given[field]).tolist()))
     out._as_parameter_ = ctypes.byref(out)
@@ -166,3 +179,11 @@ def nearest(points, order, asked, reach, turn=None, start=None):
     found = np.full(len(asked), -1) if start is None else np.array(start, np.int64)
     compiled("nearest")(points, order, asked, np.arange(len(asked)) if turn is None else turn, reach, found)
     return found
+
+
+@trace.once
+def projector():
+    terms = np.array([[1e16, 1.0, -1e16]])
+    if np.einsum("ni,ni->n", terms, np.ones_like(terms))[0] != 1.0:
+        return None
+    return compiled("projection", "onto")

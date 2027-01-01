@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from pipeline import catalog, shaping, voxel
+from pipeline import catalog, meshops, shaping, voxel
 from pipeline.lattice import Body, H, bounds
 from tests import shapes
 from tests.test_laid import plate
@@ -107,6 +107,32 @@ def test_a_notch_in_the_middle_is_bridged_and_the_rest_stays():
     whole = shaping.bridged(occ)
     assert whole[28:32, 12:16, 9:14].all()
     assert np.array_equal(whole[:26], occ[:26]) and np.array_equal(whole[34:], occ[34:])
+
+
+def test_a_fold_opens_while_both_attachments_stay_and_the_source_volume_returns():
+    source, F = shapes.sphere(0.012, rings=12, segments=12)
+    volume = meshops.volume(source, F)
+    V = source.copy()
+    middle = np.abs(V[:, 1]) < 0.001
+    V[middle] *= 0.4
+    held = np.abs(V[:, 1]) > 0.009
+    before = V.copy()
+    W = shaping.unfolded(V, F, held, volume, 0.008, 8)
+    np.testing.assert_array_equal(W[held], V[held])
+    np.testing.assert_array_equal(V, before)
+    assert np.linalg.norm(W[middle], axis=1).min() > np.linalg.norm(V[middle], axis=1).max()
+    assert meshops.volume(W, F) == pytest.approx(volume, rel=1e-8, abs=0)
+    assert meshops.volume(V, F) < volume
+
+
+def test_a_round_muscle_and_one_held_everywhere_keep_their_points():
+    V, F = shapes.sphere(0.015, rings=10, segments=10)
+    volume = meshops.volume(V, F)
+    assert shaping.unfolded(V, F, np.zeros(len(V), bool), volume, 0.01, 4) is V
+    V[np.abs(V[:, 1]) < 0.001] *= 0.4
+    assert shaping.unfolded(V, F, np.ones(len(V), bool), meshops.volume(V, F), 0.01, 4) is V
+    with pytest.raises(ValueError, match="volume"):
+        shaping.unfolded(V, F, np.ones(len(V), bool), volume, 0.01, 4)
 
 
 STANDS_OUT = {"mm": 3, "fades": 25, "beneath": 1.5, "with": ["cover"]}

@@ -537,8 +537,9 @@ def _bone_parts(body, V, N):
 
 def _strung(full):
     out, joints = {}, len(full.skeleton.names)
+    muscles = {*strung.muscles(full.skeleton.config["binding"]), *full.plain}
     for instance in full.instances:
-        if instance.side == "r" and instance.structure.id in strung.muscles(full.skeleton.config["binding"]):
+        if instance.side == "r" and instance.structure.id in muscles:
             layer = full.layers[instance.structure.layer]
             mine = np.flatnonzero(layer.cell == instance.cell)
             own = layer.V[mine], layer.joints[mine], layer.weights[mine]

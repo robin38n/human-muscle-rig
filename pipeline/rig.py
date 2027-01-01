@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import bodies, catalog, kept, lattice, solvers, tables
+from . import bodies, catalog, kept, lattice, meshops, solvers, tables
 from .paths import BODIES, BODY, BUILD, RIG, build_of
 from .tree import Tree
 
@@ -33,7 +33,9 @@ class Skeleton:
     keeps: dict = field(default_factory=dict)
     driven: tuple = ()
     body: str = BODIES[0]
+    forearm_direction: np.ndarray | None = None
     glides: dict = field(default_factory=dict)
+    ends: dict = field(default_factory=dict)
 
     def index(self, name):
         return self.names.index(name)
@@ -68,6 +70,9 @@ class Skeleton:
     def child(self, joint):
         between = {helper for helpers in self.eases.values() for helper in helpers}
         return next(j for j, parent in enumerate(self.parents) if parent == joint and j not in between)
+
+    def end(self, joint):
+        return self.ends[joint] if joint in self.ends else self.positions[self.child(joint)]
 
     def bone(self, joint):
         way = self.positions[self.child(joint)] - self.positions[joint]
@@ -128,6 +133,13 @@ def _between(A, B):
     return (_facing(A, B, 0.004, 12).mean(0) + _facing(B, A, 0.004, 12).mean(0)) / 2
 
 
+def _forearm_direction(structures, mesh):
+    humerus, hand = (_points(structures, [name], mesh) for name in ("humerus", "hand_bones"))
+    bones = [_points(structures, [name], mesh) for name in ("ulna", "radius")]
+    elbow, wrist = (sum(_between(bone, end) for bone in bones) / 2 for end in (humerus, hand))
+    return _unit(wrist - elbow)
+
+
 def _ball(A, B):
     inward = A.mean(0)
     for reach in (0.012, 0.018, 0.026, 0.036):
@@ -139,6 +151,25 @@ def _ball(A, B):
         if 0.008 < radius < 0.045 and (centre - middle) @ (inward - middle) > 0:
             return centre
     raise ValueError("no rounded bone end found")
+
+
+def _roll(A, faces, B, reach=0.008, step=0.004):
+    start = _ball(A, B)
+    end = A[np.linalg.norm(A - start, axis=1) < 0.045]
+    axes = solvers.principal_ways(end)
+    along, across = axes[0], axes[1:]
+    gap, which = Tree(B).query(A)
+    normals = meshops.vertex_normals(A, faces)
+    faced = np.einsum("ij,ij->i", (B[which] - A) / np.maximum(gap, 1e-9)[:, None], normals) > 0.7
+    on = A[(gap < reach) & faced & (np.abs(normals @ along) < 0.7)] - start
+    _, own, many = np.unique(np.floor(on @ along / step), return_inverse=True, return_counts=True)
+    keep = many[own] >= 6
+    if not keep.any():
+        raise ValueError("no slice of the joint has enough facing points to fit a circle")
+    on = on[keep] @ across.T
+    slices, own = np.unique(own[keep], return_inverse=True)
+
+    return start + solvers.circle_axis(on, own, len(slices), 0.012, 0.0005) @ across
 
 
 def _flat(A):
@@ -161,7 +192,11 @@ def _position(spec, structures, mesh=lattice.part_mesh):
     if kind == "centre":
         pts = _points(structures, refs, mesh)
         return (pts.min(0) + pts.max(0)) / 2
-    first, second = _points(structures, refs[:1], mesh), _points(structures, refs[1:], mesh)
+    second = _points(structures, refs[1:], mesh)
+    if kind == "roll":
+        first, faces = meshops.merge([mesh(p) for p in _parts(structures, refs[0])])
+        return _roll(first, faces, second)
+    first = _points(structures, refs[:1], mesh)
     return {"between": _between, "ball": _ball, "glide": _glide}[kind](first, second)
 
 
@@ -174,6 +209,8 @@ def _axis(spec, position, child, bound, structures, mesh=lattice.part_mesh):
     axis = spec["axis"]
     if axis == "bone":
         axis = _unit(child - position)
+    elif isinstance(axis, dict) and "towards" in axis:
+        axis = _unit(_position(axis["towards"], structures, mesh) - position)
     elif isinstance(axis, dict) and "across" in axis:
         pts = _points(structures, axis["across"], mesh)
         near = pts[np.linalg.norm(pts - position, axis=1) < axis.get("reach", 0.045)]
@@ -249,10 +286,13 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
         centre = np.concatenate(bound[name]).mean(0) if name in bound else None
         entry["dof"] = dof
         entry["axes"] = {k: _axis(v, entry["position"], child, centre, structures, mesh) for k, v in dof.items()}
+        entry["ends"] = [
+            _position(v["axis"]["towards"], structures, mesh) for v in dof.values() if "towards" in v["axis"]
+        ]
     if turns:
         _turned(base, turns)
 
-    names, parents, positions, axes, eases, twists = [], [], [], {}, {}, {}
+    names, parents, positions, axes, eases, twists, ends = [], [], [], {}, {}, {}, {}
     for name, entry in base.items():
         parent = entry["spec"]["parent"]
         for side in ("_r", "_l") if entry["paired"] else ("",):
@@ -263,6 +303,7 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
             names.append(name + side)
             positions.append(position)
             axes[name + side] = {k: v * (MIRROR_AXIS if left else 1.0) for k, v in entry["axes"].items()}
+            ends |= {len(names) - 1: end * (MIRROR_POINT if left else 1.0) for end in entry["ends"]}
             if "twist" in entry["spec"]:
                 twists[len(names) - 1] = tuple(entry["spec"]["twist"])
             for step in range(entry["spec"].get("ease", 0)):
@@ -282,6 +323,9 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
     chains, positions = config["chains"], np.array(positions)
     driven = tuple(name for name in names if base.get(name[:-2], base.get(name, {})).get("spec", {}).get("driven"))
     made = Skeleton(names, parents, positions, axes, chains, mirror, config, eases, follows, twists, {}, driven, body)
+    made.ends = ends
+    if "forearm" in base:
+        made.forearm_direction = _forearm_direction(structures, mesh)
     return _with_riders(made, config.get("riders", {}))
 
 
@@ -297,7 +341,7 @@ def frame(log=print, body=BODY):
 def _store_frame():
     whole = build()
     binding = {name: found for name, found in whole.config["binding"].items() if name in FRAME}
-    made = replace(whole, config={"limbs": whole.config["limbs"], "binding": binding})
+    made = replace(whole, config={"limbs": whole.config["limbs"], "binding": binding}, forearm_direction=None)
     (BUILD / "frame.pkl").write_bytes(pickle.dumps(made, protocol=pickle.HIGHEST_PROTOCOL))
 
 

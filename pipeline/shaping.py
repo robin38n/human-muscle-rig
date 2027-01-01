@@ -1,8 +1,8 @@
 import numpy as np
 
-from . import curves, meshops, tree, voxel
+from . import catalog, curves, graph, meshops, solvers, tree, voxel
 from .evened import blurred
-from .lattice import H
+from .lattice import H, load_meshes
 
 LAYER = 0.003
 BESIDE = 0.008
@@ -71,6 +71,13 @@ def tucked(V, over, by):
     if not hidden.any() or hidden.all():
         raise ValueError("a part tucks its edge under one that covers none of it in the middle")
     return np.where(np.outer(hidden, [True, False, False]), -by, V)
+
+
+def meshes():
+    out = load_meshes()
+    for s in (s for s in catalog.load() if s.stands_out):
+        out = standing_out(out, s)
+    return out
 
 
 def standing_out(meshes, s):
@@ -166,3 +173,59 @@ def laid(V, F, under, heights):
     share = share * share * (3 - 2 * share) * np.maximum(gap - CLOSE, 0) / np.maximum(away, 1e-9)
     out[some] += share[:, None] * (points[near] - V[some])
     return out, F
+
+
+def _folds(V, F, edges, faces):
+    a, b, c = V[F].transpose(1, 0, 2)
+    normals = np.cross(b - a, c - a)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-18)
+    middle, (one, other) = (a + b + c) / 3, faces.T
+    alike = np.einsum("ij,ij->i", normals[one], normals[other])
+    inward = np.einsum("ij,ij->i", middle[other] - middle[one], normals[one] - normals[other])
+    return edges[(inward > 0) & (alike < np.cos(np.radians(35)))]
+
+
+def unfolded(V, F, fixed, volume, reach, fair):
+    edges, faces = meshops.adjacent(F)
+    folds = _folds(V, F, edges, faces)
+    if not len(folds):
+        return V
+    if fixed.all():
+        if abs(meshops.volume(V, F) - volume) > 1e-8 * volume:
+            raise ValueError("the folded muscle cannot keep the volume of its source")
+        return V
+    distance = tree.Tree(V[folds].reshape(-1, 3)).query(V)[0]
+    weight = fair * np.exp(-0.5 * (distance / reach) ** 2)
+    mean = meshops.neighbour_mean(edges, len(V))
+    free, number = ~fixed, np.cumsum(~fixed) - 1
+    i, j = np.flatnonzero(free), free[mean.to]
+    rows = graph.Rows.listed(
+        np.r_[i, mean.row()[j]],
+        np.r_[number[i], number[mean.to[j]]],
+        np.r_[np.ones(len(i)), -mean.value[j]],
+        len(V),
+        len(i),
+    )
+
+    def give(right):
+        return solvers.normal_solved(rows, weight, np.ones(len(i)), right)
+
+    P = V.copy()
+    P[free] -= give(rows.T @ (weight[:, None] * (V - mean @ V)))
+    for _ in range(6):
+        need = volume - meshops.volume(P, F)
+        if abs(need) <= 1e-10 * volume:
+            break
+        a, b, c = P[F].transpose(1, 0, 2)
+        out = np.cross(b - a, c - a) / 6
+        gradient = np.zeros_like(P)
+        for corners in F.T:
+            np.add.at(gradient, corners, out)
+        turn = give(gradient[free])
+        gain = np.sum(turn * gradient[free])
+        if not gain > 0:
+            break
+        P[free] += turn * (need / gain)
+    if not abs(meshops.volume(P, F) - volume) <= 1e-8 * volume:
+        raise ValueError("the folded muscle cannot keep the volume of its source")
+    return P

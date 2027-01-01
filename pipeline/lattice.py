@@ -154,13 +154,15 @@ def load_ids(folder=BUILD):
     return list(np.load(folder / "body.npz")["ids"])
 
 
-def load_meshes(folder=BUILD):
-    data = np.load(folder / "meshes.npz")
+def load_meshes(folder=BUILD, before=False):
     out = {}
-    for name in data.files:
-        sid, key, kind = name.split("|")
-        if kind == "V":
-            out.setdefault(sid, []).append((key, data[name], data[f"{sid}|{key}|F"]))
+    with np.load(folder / "meshes.npz") as data:
+        for name in data.files:
+            sid, key, kind = name.split("|")
+            if kind == "V":
+                original = f"{sid}|{key}|before"
+                V = data[original if before and original in data else name]
+                out.setdefault(sid, []).append((key, V, data[f"{sid}|{key}|F"]))
     return out
 
 

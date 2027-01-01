@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { Forms } from "./forms";
 import { type Head, type Meta, type Mode, type Pose, type Quat, type Variant, type Vec3, withoutOn } from "./meta";
 import { shaded } from "./occluded";
 import { SOFT_LAYERS } from "./palette";
@@ -38,6 +39,7 @@ export interface Model {
   root: THREE.Bone;
   mixer: THREE.AnimationMixer;
   clips: Map<string, THREE.AnimationClip>;
+  forms?: Forms;
 }
 
 function skinnedOf(scene: THREE.Group): THREE.SkinnedMesh[] {
@@ -127,6 +129,9 @@ export async function loadModel(
 
   const layers: Record<string, ModelLayer> = {};
   gltf.scene.updateMatrixWorld(true);
+  const boneByName = new Map(skinned[0].skeleton.bones.map((b) => [b.name, b]));
+  const meshes = new Map(skinned.map((mesh, i) => [byIndex[i].id, mesh]));
+  const forms = !lite && meta.shapes && new Forms(meta.shapes, meta.layers, meshes, boneByName);
   skinned.forEach((mesh, i) => {
     const materials = makeMaterials(palette, veilPalette, lite?.doubleSided);
     if (lite) mesh.userData.line = LITE_LINE;
@@ -136,12 +141,13 @@ export async function loadModel(
   const bones: THREE.Bone[] = [];
   gltf.scene.traverse((o) => o instanceof THREE.Bone && bones.push(o));
   const rest = bones.map((b) => ({ p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.clone() }));
-  const boneByName = new Map(bones.map((b) => [b.name, b]));
   const root = boneByName.get(meta.joints.find((j) => j.parent === null)!.name)!;
 
   const mixer = new THREE.AnimationMixer(gltf.scene);
+  for (const clip of gltf.animations)
+    clip.tracks = clip.tracks.filter((t) => !t.name.endsWith(".morphTargetInfluences"));
   const clips = new Map(gltf.animations.map((c) => [c.name, c]));
-  return { scene: gltf.scene, layers, bones, rest, boneByName, root, mixer, clips };
+  return { scene: gltf.scene, layers, bones, rest, boneByName, root, mixer, clips, forms: forms || undefined };
 }
 
 export function placeAtRest({ skeleton: { bones, boneInverses }, bindMatrix }: THREE.SkinnedMesh): THREE.Matrix4 {
@@ -184,6 +190,9 @@ export function addBeside(
     mesh.bind(skeleton, mesh.bindMatrix);
     model.layers[layer.id] = layerOf(meta, layer, mesh, makeMaterials(palette, veilPalette), true);
   }
+  const shaped = meta.shapes ? meta.layers.filter((l) => l.shapes && layers.some((own) => own.id === l.id)) : [];
+  const meshes = new Map(shaped.map((l) => [l.id, model.layers[l.id].mesh]));
+  if (shaped.length) model.forms = new Forms(meta.shapes!, shaped, meshes, model.boneByName);
   applyVisibility(model);
 }
 
@@ -334,6 +343,7 @@ export function setPose(model: Model, clip: string | null, time: number, pose: P
   }
   model.scene.updateMatrixWorld(true);
   for (const l of Object.values(model.layers)) l.mesh.skeleton.update();
+  model.forms?.update();
 }
 
 export function framesClip(
@@ -394,6 +404,7 @@ export function clipReader(model: Model, clip: string): (time: number) => Pose {
 
 export function lowestPoint(model: Model): number {
   let lowest = Infinity;
+  model.forms?.still();
   for (const { mesh, beside } of Object.values(model.layers)) {
     if (beside) continue;
     const count = mesh.geometry.attributes.position.count;

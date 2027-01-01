@@ -135,6 +135,31 @@ impl Tree<'_> {
     fn place(&self, leaf: usize, lane: usize) -> Place {
         from_fn(|k| self.places[leaf][k][lane])
     }
+
+    #[inline(always)]
+    fn one(&self, to: &Place, beyond: f64, points: usize, last: &mut Option<(Place, usize)>) -> (usize, f64) {
+        let (mut found, mut squared) = (points, beyond);
+        if let Some((at, id)) = *last {
+            let distance = apart(&at, to);
+            if distance < beyond {
+                (found, squared) = (id, distance);
+            }
+        }
+        let mut best = None;
+        self.walk(to, squared, |near, leaf| {
+            for (lane, (&d, &id)) in near.iter().zip(&self.ids[leaf]).enumerate() {
+                if d < squared || (d == squared && id < found && d < beyond) {
+                    (found, squared) = (id, d);
+                    best = Some((leaf, lane));
+                }
+            }
+            squared
+        });
+        if let Some((leaf, lane)) = best {
+            *last = Some((self.place(leaf, lane), found));
+        }
+        (found, if found == points { f64::INFINITY } else { squared })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -151,18 +176,18 @@ pub extern "C" fn nearest(
 ) {
     let tree = Tree { boxes: &boxes, places: &places, ids: &ids };
     let beyond = reach * reach;
-    let mut last: Option<(Place, usize)> = None;
+    if many == 1 {
+        let mut last = None;
+        for ((to, id), distance) in asked.iter().zip(found.iter_mut()).zip(squared.iter_mut()) {
+            (*id, *distance) = tree.one(to, beyond, points, &mut last);
+        }
+        return;
+    }
     for ((to, found), squared) in asked.iter().zip(found.chunks_exact_mut(many)).zip(squared.chunks_exact_mut(many)) {
         found.fill(points);
         squared.fill(beyond);
-        if let Some((at, id)) = last
-            && apart(&at, to) < beyond
-        {
-            (found[0], squared[0]) = (id, apart(&at, to));
-        }
-        let mut best = None;
         tree.walk(to, squared[many - 1], |near, leaf| {
-            for (lane, (near, id)) in near.iter().zip(&tree.ids[leaf]).enumerate() {
+            for (near, id) in near.iter().zip(&tree.ids[leaf]) {
                 let mut n = many - 1;
                 if *near < beyond && (*near < squared[n] || (*near == squared[n] && *id < found[n])) {
                     while n > 0 && (*near < squared[n - 1] || (*near == squared[n - 1] && *id < found[n - 1])) {
@@ -170,21 +195,35 @@ pub extern "C" fn nearest(
                         n -= 1;
                     }
                     (squared[n], found[n]) = (*near, *id);
-                    if many == 1 {
-                        best = Some((leaf, lane));
-                    }
                 }
             }
             squared[many - 1]
         });
-        if let Some((leaf, lane)) = best {
-            last = Some((tree.place(leaf, lane), found[0]));
-        }
         for (squared, found) in squared.iter_mut().zip(found) {
             if *found == points {
                 *squared = f64::INFINITY;
             }
         }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sampled(
+    boxes: Given<[[f64; 3]; 2]>,
+    places: Given<[[f64; 8]; 3]>,
+    ids: Given<[usize; 8]>,
+    points: usize,
+    asked: Given<[f64; 3]>,
+    reach: f64,
+    mut at: Filled<[f64; 3]>,
+    mut squared: Filled<f64>,
+) {
+    let tree = Tree { boxes: &boxes, places: &places, ids: &ids };
+    let mut last = None;
+    for ((to, site), distance) in asked.iter().zip(at.iter_mut()).zip(squared.iter_mut()) {
+        let (id, d) = tree.one(to, reach * reach, points, &mut last);
+        *distance = d;
+        *site = if id < points { last.unwrap().0 } else { [f64::NAN; 3] };
     }
 }
 

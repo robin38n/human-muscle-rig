@@ -1,5 +1,6 @@
 mod figure;
 mod handed;
+mod morphs;
 mod points;
 
 use figure::{Figure, Place, Turn, Vector, dot, from_to, minus, multiplied, rotated, transposed};
@@ -65,6 +66,7 @@ impl Grid {
 struct Limb<'a> {
     figure: &'a Figure<'a>,
     body: &'a Points<'a>,
+    moving: &'a [usize],
     joint: usize,
     given: Turn,
     bone: Vector,
@@ -74,6 +76,7 @@ struct Limb<'a> {
 }
 
 struct Space {
+    places: Vec<Vector>,
     q: Vec<Turn>,
     world: Vec<Place<3>>,
     skin: Vec<Place<3>>,
@@ -98,8 +101,31 @@ impl Limb<'_> {
         space.q.copy_from_slice(q);
         space.q[self.joint] = self.swung(tilt);
         space.pose(self.figure);
-        let touching = self.probes.iter().filter(|probe| blocked.near(&self.body.posed(**probe, &space.skin)));
-        touching.take(enough).count() == enough
+        let body = self.body.shaped(&space.skin, &mut space.places);
+        let mut met = 0;
+        let mut left = Vec::new();
+        for &probe in &self.probes {
+            let p = body.posed(probe, &space.skin);
+            if blocked.near(&p) {
+                met += 1;
+                if met >= enough {
+                    return true;
+                }
+            } else if !self.moving.is_empty() {
+                left.push(p);
+            }
+        }
+        if left.len() < enough - met {
+            return false;
+        }
+        let grid = Grid::of(&left, blocked.reach);
+        let near: Vec<Vector> =
+            self.moving.iter().map(|&i| body.posed(i, &space.skin)).filter(|p| grid.near(p)).collect();
+        if near.is_empty() {
+            return false;
+        }
+        let moved = Grid::of(&near, blocked.reach);
+        left.iter().filter(|point| moved.near(point)).take(enough - met).count() == enough - met
     }
 
     fn tilt(&self, q: &[Turn], blocked: &Grid, enough: usize, space: &mut Space) -> f64 {
@@ -132,7 +158,7 @@ pub extern "C" fn hung(
     mut q: Filled<[f64; 4]>,
 ) {
     let nowhere = vec![[[0.0; 4]; 3]; figure.joints()];
-    let mut space = Space { q: q.to_vec(), world: nowhere.clone(), skin: nowhere.clone() };
+    let mut space = Space { q: q.to_vec(), world: nowhere.clone(), skin: nowhere.clone(), places: Vec::new() };
     let mut world = nowhere;
     figure.world(&q, &[0.0; 3], &mut world);
     let mut hanging = vec![false; figure.joints()];
@@ -141,7 +167,11 @@ pub extern "C" fn hung(
     }
     space.pose(figure);
     let others = (0..body.places.len()).filter(|n| !hanging[led_by(body, *n)]);
-    let others: Vec<Vector> = others.map(|n| body.posed(n, &space.skin)).collect();
+    let mut changes = vec![false; body.places.len()];
+    body.forms.spans.iter().for_each(|&[i, ..]| changes[i] = true);
+    let (moving, still): (Vec<usize>, Vec<usize>) =
+        others.partition(|&n| changes[n] || body.joints[body.first[n]..body.first[n + 1]].iter().any(|&j| hanging[j]));
+    let others: Vec<Vector> = still.iter().map(|&n| body.posed(n, &space.skin)).collect();
     let blocked = Grid::of(&others, reach);
     for ((joint, twin), bone) in joints.iter().zip(twins.iter()).zip(bones.iter()) {
         let at = |j: usize| world[j].map(|row| row[3]);
@@ -155,6 +185,7 @@ pub extern "C" fn hung(
         let mut limb = Limb {
             figure,
             body,
+            moving: &moving,
             joint: *joint,
             given: q[*joint],
             bone: *bone,
@@ -164,7 +195,11 @@ pub extern "C" fn hung(
         };
         let every = (limb.probes.len() / probes).max(1);
         limb.probes = limb.probes.into_iter().step_by(every).collect();
-        let tilt = if joint == twin || others.is_empty() { 0.0 } else { limb.tilt(&q, &blocked, enough, &mut space) };
+        let tilt = if joint == twin || others.is_empty() && moving.is_empty() {
+            0.0
+        } else {
+            limb.tilt(&q, &blocked, enough, &mut space)
+        };
         q[*joint] = limb.swung(tilt);
     }
 }

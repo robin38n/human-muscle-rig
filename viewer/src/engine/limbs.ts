@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { type Decomposition, apply, boundedStep } from "./algebra";
 import type { Anchor, Held, Target, Targets } from "./holds";
+import { Together } from "./limits";
 import type { Meta, Vec3 } from "./meta";
 import { type Rig, carriedBy } from "./rig";
 
@@ -13,6 +14,7 @@ export interface Limb {
   level: [THREE.Vector3, THREE.Vector3][];
   girdle: number[];
   knee: number | null;
+  aligned?: boolean;
 }
 
 export const REACH_STEPS = 30;
@@ -25,6 +27,7 @@ export const REACH_TURN = 3;
 const KNEE_LOCK = 90;
 
 export type Off = { metres: number; anchor: string; degrees: number };
+export type Bent = { rotations: THREE.Quaternion[]; missed: [Limb, Off][] };
 export type Rows = { residual: number[]; jacobian: number[][] };
 export type Turn = { axis: THREE.Vector3; origin: THREE.Vector3 };
 
@@ -35,16 +38,46 @@ const norm = (v: number[]) => Math.sqrt(v.reduce((s, x) => s + x * x, 0));
 export class Limbs {
   readonly arm: string | null;
   readonly #rig: Rig;
+  readonly #meta: Meta;
+  #together?: Together;
   readonly #at: (anchor: Anchor, world: World, on?: Target) => THREE.Vector3;
 
   constructor(meta: Meta, rig: Rig, at: (anchor: Anchor, world: World, on?: Target) => THREE.Vector3) {
     this.#rig = rig;
+    this.#meta = meta;
     this.#at = at;
     this.arm = meta.drivers?.shoulder_rhythm?.arm ?? null;
   }
 
   isArm(joint: string): boolean {
     return this.arm !== null && joint === this.arm + joint.slice(-2);
+  }
+
+  check<T extends Bent>(placed: T, sliding = false, retry?: () => T | null): T {
+    const problem = trouble(this.#rig, placed.missed);
+    if (problem) throw new Error(problem);
+    const excess = this.#past(placed, sliding);
+    if (!excess) return placed;
+    const aligned = retry?.();
+    if (aligned && this.fitsBar(aligned)) return aligned;
+    throw new Error(excess);
+  }
+
+  fitsBar(placed: Bent) {
+    return !trouble(this.#rig, placed.missed) && !this.#past(placed, true);
+  }
+
+  #past({ rotations, missed }: Bent, sliding: boolean) {
+    for (const [leg] of missed) {
+      if (leg.knee !== null) continue;
+      const [arm, fore] = leg.joints;
+      const turn = carriedBy(leg.girdle, rotations).multiply(rotations[arm]);
+      const elbow = this.#rig.decompose(fore, rotations[fore]).flexion ?? 0;
+      this.#together ??= new Together(this.#rig, this.#meta);
+      const rule = this.#together.armReach(arm, turn, elbow, sliding ? rotations : undefined);
+      if (rule) return `${this.#rig.joints[arm].name} cannot reach: the arm exceeds ${rule}`;
+    }
+    return null;
   }
 
   holding(joint: string, anchors: Anchor[]): Anchor[] {
@@ -145,10 +178,17 @@ export class Limbs {
     const carried = carriedBy(leg.girdle, q);
     const names = leg.joints.flatMap((j) => rig.joints[j].dof.map(([name]) => [j, name] as [number, string]));
     const given = new Map(
-      leg.joints.map((j) => [j, rig.decompose(j, j === first ? carried.clone().multiply(q[j]) : q[j])]),
+      leg.joints.map((j) => [
+        j,
+        rig.decompose(j, j === first ? carried.clone().multiply(q[j]) : q[j], j !== first || !leg.aligned),
+      ]),
     );
     const authored = names.map(([j, name]) => given.get(j)![name] ?? 0);
     const [low, high] = [0, 1].map((k) => names.map(([j, name]) => rig.limit(j, name)[k]));
+    if (leg.aligned) {
+      const across = names.findIndex(([j, name]) => j === first && name === "horizontal");
+      if (across >= 0) low[across] = high[across] = 0;
+    }
     const bend = names.findIndex(([j, name]) => j === leg.joints[1] && name === "flexion");
     low[bend] = Math.max(low[bend], Math.min(0, authored[bend]));
     let bounds: (theta: number[]) => number[][] = () => [low, high];
@@ -232,6 +272,7 @@ export function steps(
   theta: number[],
   toward: (theta: number[]) => number[],
   bounds: (theta: number[]) => number[][],
+  steady?: (step: number[]) => void,
 ) {
   let { residual, jacobian } = rows(theta);
   for (let s = 0; s < REACH_STEPS; s++) {
@@ -249,10 +290,11 @@ export function steps(
         hi.map((v, k) => rad(v - theta[k])),
         svd,
       );
+      steady?.(step);
       const longest = Math.max(...step.map(Math.abs));
       if (longest > REACH_LONGEST) continue;
       const after = rows(theta.map((v, k) => v + deg(step[k])));
-      if (norm(after.residual) <= before || longest < REACH_STILL) found = { step, after, longest };
+      if (norm(after.residual) <= before * (1 + 1e-9) || longest < REACH_STILL) found = { step, after, longest };
     }
     if (!found) break;
     theta = theta.map((v, k) => v + deg(found.step[k]));
@@ -278,7 +320,7 @@ export function offOf(leg: Limb, residual: number[]): Off {
   return { metres, anchor, degrees };
 }
 
-export function trouble(rig: Rig, missed: [Limb, Off][]): string | null {
+function trouble(rig: Rig, missed: [Limb, Off][]): string | null {
   for (const [leg, { metres, anchor, degrees }] of missed) {
     const limb = rig.joints[leg.joints[0]].name;
     if (metres > REACH_MISS) {

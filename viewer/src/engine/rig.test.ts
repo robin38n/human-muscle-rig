@@ -8,6 +8,16 @@ import { drag, handlePoint, handles } from "./solver";
 const deg = (rad: number) => (rad * 180) / Math.PI;
 const misfit = (a: THREE.Quaternion, b: THREE.Quaternion) => 1 - Math.abs(a.dot(b));
 
+it("uses the fourth axis when the last three oblique axes cannot produce the turn", () => {
+  const dof = { horizontal: [0, 1, 0], flexion: [1, 0, 0], abduction: [0, 0, 1], rotation: [0, 0.6, 0.8] };
+  const rig = new Rig({ joints: [{ name: "arm", parent: null, position: [0, 0, 0], dof }] } as unknown as Meta);
+  const target = rig.compose(0, { horizontal: 70 });
+  const read = rig.decompose(0, target);
+  expect(read.horizontal).toBeGreaterThan(0);
+  expect(read.horizontal).toBeLessThan(70);
+  expect(misfit(rig.compose(0, read), target)).toBeLessThan(1e-12);
+});
+
 describe("a joint that turns about two axes", () => {
   const dof = { flexion: [1, 0, 0], deviation: [0.1, -0.3, 0.95] };
   const rig = new Rig({ joints: [{ name: "hand", parent: null, position: [0, 0, 0], dof }] } as unknown as Meta);
@@ -107,6 +117,22 @@ describe.skipIf(!meta)("rig on the built model", () => {
     expect(read.scapula_r.elevation).toBeCloseTo(9, 6);
     expect(read.upper_arm_r.abduction).toBeCloseTo(100, 6);
   });
+
+  it.each(["upper_arm_r", "upper_arm_l"])(
+    "reads the direction of %s from the arm rule even with an offset hinge",
+    (name) => {
+      const input = structuredClone(meta!);
+      const arm = rig.index.get(name)!;
+      const axis = rig.joints[arm].dof.find(([dof]) => dof === "rotation")![1].clone();
+      const elbow = rig.child(arm);
+      if (axis.dot(rig.joints[elbow].offset) < 0) axis.negate();
+      input.jointRules!.arms[name].bone = axis.toArray();
+      input.joints[elbow].position[2] += 0.01;
+      const offset = new Rig(input);
+      const rhythm = (rotation: number) => offset.rhythm(name, offset.compose(arm, { flexion: 70, rotation }));
+      expect(rhythm(40)).toBeCloseTo(rhythm(0), 8);
+    },
+  );
 
   it("turns the shoulder blade down with the arm behind the trunk", () => {
     const arm = rig.index.get("upper_arm_r")!;

@@ -10,6 +10,7 @@ mod handed;
 mod lain;
 mod lanes;
 mod limbed;
+mod morphs;
 mod pressed;
 mod seen;
 mod shapes;
@@ -41,9 +42,10 @@ pub extern "C" fn figure(
     weights: Given<[f64; 4]>,
     cell: Given<usize>,
     faces: Given<[usize; 3]>,
+    forms: &morphs::Forms,
 ) -> Box<Figure> {
     let rest = Rest { points: &points, joints: &joints, weights: &weights, cell: &cell };
-    Box::new(Figure { surface: Surface::new(&rest, &faces) })
+    Box::new(Figure { surface: Surface::new(&rest, &faces, forms) })
 }
 
 #[unsafe(no_mangle)]
@@ -57,6 +59,22 @@ fn each<T>(figure: &Figure, matrices: &[[[f64; 4]; 4]], out: &mut [T], mut judge
     for (matrices, out) in matrices.chunks_exact(joints.max(1)).zip(out) {
         posed.turn(matrices);
         judge(&mut posed, out);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn positions(figure: &Figure, matrices: Given<[[f64; 4]; 4]>, mut points: Filled<[f64; 3]>) {
+    let surface = &figure.surface;
+    let mut posed = Posed::new(surface);
+    for (matrices, points) in matrices
+        .chunks_exact(matrices.len() / (points.len() / surface.slot.len()))
+        .zip(points.chunks_exact_mut(surface.slot.len()))
+    {
+        posed.turn(matrices);
+        posed.whole();
+        for (&slot, point) in surface.slot.iter().zip(points) {
+            *point = posed.at[slot as usize];
+        }
     }
 }
 

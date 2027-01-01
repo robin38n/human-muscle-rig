@@ -33,7 +33,25 @@
         "uv": {"type": "string"}
       }
     },
-    "layers": {"description": "The parts of the figure's files, in the order of `index`. Its `shell` is the smooth head.", "type": "array", "items": {"$ref": "#/$defs/layer"}},
+    "layers": {"description": "The parts of the figure's files, in the order of `index`. Its `shell` is the smooth head. What has `shapes` is a part of its own, shown `with` its layer.", "type": "array", "items": {"$ref": "#/$defs/layer"}},
+    "shapes": {
+      "description": "Shapes that go with the skin weights: moves of a part's points in the rest pose, before the skinning (glTF morph targets, USD blend shapes), and how much of each a pose takes. The clips in the files have it in step; for a pose an app sets itself, for each entry c = offset + the sum over `poses` r of factors[r] * the sum over m of sqrt(width[m]^2 + the sum over `joints` j of scale[m][j] * (1 - dot(q[j], poses[r][j])^2)), with q[j] the joint's local rotation as a unit quaternion x, y, z, w. An app that leaves them out shows the figure as the weights alone pose it (docs/integration/shapes.md).",
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "names", "joints", "width", "scale", "poses", "offset", "factors"],
+        "properties": {
+          "id": {"description": "A region of the body and its side.", "$ref": "#/$defs/id"},
+          "names": {"description": "Its shapes, by their names in the files.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+          "joints": {"description": "The joints whose local rotations drive it.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+          "width": {"description": "One for each measure m of how far two poses are apart: by each joint alone and, where there are several, by all together.", "type": "array", "minItems": 1, "items": {"type": "number", "exclusiveMinimum": 0}},
+          "scale": {"description": "For each measure one for each joint; below 0 for one that turns about a single axis in all of the poses and about others besides.", "type": "array", "minItems": 1, "items": {"type": "array", "minItems": 1, "items": {"type": "number"}}},
+          "poses": {"description": "Rotations of its joints in the poses the shapes were made from, the rest pose first.", "type": "array", "minItems": 1, "items": {"type": "array", "items": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number"}}}},
+          "offset": {"description": "One for each shape.", "type": "array", "items": {"type": "number"}},
+          "factors": {"description": "For each pose one for each shape.", "type": "array", "items": {"type": "array", "items": {"type": "number"}}}
+        }
+      }
+    },
     "face": {
       "description": "What makes a face, on the same skeleton in files of their own: the muscles of face and jaw, the eyes, teeth, tongue and cartilages. Load the file beside the figure, give it the same joint transforms and palette, show each part `with` its layer, and leave out `replaces`, the smooth head, while the face shows.",
       "type": "object", "additionalProperties": false, "required": ["files", "layers", "replaces"],
@@ -95,7 +113,7 @@
         "properties": {
           "id": {"$ref": "#/$defs/id"}, "base": {"$ref": "#/$defs/id"},
           "cell": {"type": "integer", "minimum": 0}, "layer": {"type": "string"},
-          "part": {"description": "The part of the face's file that holds it, one of `face.layers`; without it, the part of its layer does.", "$ref": "#/$defs/id"},
+          "part": {"description": "The part of a file that holds it, where that is not its layer's: one of `layers` with `with`, a limb that has shapes, or one of `face.layers`.", "$ref": "#/$defs/id"},
           "defaultColor": {"description": "The default colour of its cell where it is not its layer's: the parts of the eye.", "$ref": "#/$defs/rgb"},
           "side": {"enum": ["left", "right", "midline"]}, "mirror": {"$ref": "#/$defs/id"},
           "surface": {
@@ -389,12 +407,14 @@
       "type": "object", "additionalProperties": false,
       "required": ["id", "index", "usdPrim", "defaultColor", "cells", "triangles"],
       "properties": {
-        "id": {"enum": ["muscles", "bones", "connective", "shell", "face_muscles", "face_bones", "face_connective", "face_shell"]},
+        "id": {"anyOf": [{"enum": ["muscles", "bones", "connective", "shell", "face_muscles", "face_bones", "face_connective", "face_shell"]},
+                         {"description": "What of a layer moves with the shapes of a limb.", "type": "string", "pattern": "^(arm|leg)_[rl]_(muscles|connective)$"}]},
         "index": {"type": "integer"}, "usdPrim": {"type": "string"},
         "defaultColor": {"$ref": "#/$defs/rgb"},
         "cells": {"$ref": "#/$defs/cellRange"},
         "moreCells": {"description": "Further ranges of cells of the layer, each first and last, beside `cells`.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/cellRange"}},
-        "with": {"description": "Shown with this layer, not one of those to choose from: a part of the face with its layer.", "$ref": "#/$defs/id"},
+        "with": {"description": "Shown with this layer, not one of those to choose from: a part of the face or of a limb with its layer.", "$ref": "#/$defs/id"},
+        "shapes": {"description": "The names of its morph targets (glTF) and blend shapes (USD), in their order. `shapes` at the top says how much of each a pose takes; in glTF multiply that by the mesh's extras.shapeScale (1 if absent), which the keys of the clips include. Moves and turns are added before the part's own inverse binds (USD: geomBindTransform), which can reflect the limb.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
         "triangles": {"type": "integer"}
       }
     },

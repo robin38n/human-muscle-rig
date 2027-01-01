@@ -1,6 +1,7 @@
 pub use crate::between::Place;
 use crate::handed::{higher, lower};
 use crate::lanes::{Doubles, Singles};
+use crate::morphs::{Forms, Owned};
 use std::array::from_fn;
 use std::ops::Range;
 
@@ -64,6 +65,11 @@ pub struct Reach {
 }
 
 impl Reach {
+    fn wider(self, by: f32) -> Self {
+        let more = Singles::all(by);
+        Self { low: self.low.less(more), high: self.high.plus(more) }
+    }
+
     pub fn nothing() -> Self {
         Self { low: Singles::all(f32::INFINITY), high: Singles::all(f32::NEG_INFINITY) }
     }
@@ -273,7 +279,22 @@ pub struct Shell {
     pub owner: Vec<u32>,
 }
 
+struct Binding {
+    cluster: usize,
+    slot: usize,
+    joints: [usize; 4],
+    weights: [f64; 4],
+}
+
+struct Changes {
+    forms: Owned,
+    active: Vec<bool>,
+    bindings: Vec<Binding>,
+    joints: usize,
+}
+
 pub struct Surface {
+    changes: Option<Changes>,
     clusters: Vec<Cluster>,
     weighted: Vec<Weighted>,
     groups: Vec<Group>,
@@ -310,8 +331,9 @@ impl Rest<'_> {
 }
 
 impl Surface {
-    pub fn new(rest: &Rest, faces: &[[usize; 3]]) -> Self {
+    pub fn new(rest: &Rest, faces: &[[usize; 3]], forms: &Forms) -> Self {
         let mut own = Self {
+            changes: None,
             clusters: Vec::new(),
             weighted: Vec::new(),
             groups: Vec::new(),
@@ -321,8 +343,34 @@ impl Surface {
             shell: Shell::default(),
         };
         own.gather(rest);
+        if !forms.spans.is_empty() {
+            let mut active = vec![false; rest.points.len()];
+            let bindings = forms
+                .spans
+                .iter()
+                .map(|&[point, ..]| {
+                    let slot = own.slot[point];
+                    active[point] = true;
+                    Binding {
+                        cluster: own.cluster_of(slot) as usize,
+                        slot: slot as usize,
+                        joints: rest.joints[point],
+                        weights: rest.weights[point],
+                    }
+                })
+                .collect();
+            let joints = forms.joints.iter().flatten().max().map_or(0, |j| (j + 1) as usize);
+            own.changes = Some(Changes { forms: Owned::from(forms), bindings, active, joints });
+        }
         own.shell = Shell::new(rest, &own.slot, faces);
         own
+    }
+
+    pub fn alone(&self, rest: &Rest, point: usize) -> Option<usize> {
+        if self.changes.as_ref().is_some_and(|changes| changes.active[point]) {
+            return None;
+        }
+        rest.alone(point)
     }
 
     pub fn leading(&self, cluster: u32) -> usize {
@@ -338,7 +386,8 @@ impl Surface {
     }
 
     pub fn joints(&self) -> usize {
-        self.clusters.iter().flat_map(|cluster| &cluster.hull.joints).max().map_or(0, |joint| joint + 1)
+        let last = self.clusters.iter().flat_map(|cluster| &cluster.hull.joints).max().map_or(0, |joint| joint + 1);
+        last.max(self.changes.as_ref().map_or(0, |changes| changes.joints))
     }
 
     pub fn count(&self) -> usize {
@@ -464,6 +513,7 @@ impl Shell {
 }
 
 pub struct Posed<'a> {
+    extra: Vec<f32>,
     surface: &'a Surface,
     pub matrices: &'a [Matrix],
     turns: Vec<Turn>,
@@ -474,7 +524,8 @@ pub struct Posed<'a> {
 impl<'a> Posed<'a> {
     pub fn new(surface: &'a Surface) -> Self {
         let (at, done) = (vec![[0.0; 3]; surface.slots], vec![false; surface.clusters.len()]);
-        Self { surface, matrices: &[], turns: Vec::new(), at, done }
+        let extra = if surface.changes.is_some() { vec![0.0; done.len()] } else { Vec::new() };
+        Self { surface, matrices: &[], turns: Vec::new(), at, done, extra }
     }
 
     pub fn turn(&mut self, matrices: &'a [Matrix]) {
@@ -482,14 +533,44 @@ impl<'a> Posed<'a> {
         self.turns.clear();
         self.turns.extend(matrices.iter().map(Turn::of));
         self.done.fill(false);
+        if let Some(changes) = &self.surface.changes {
+            self.extra.fill(0.0);
+            let forms = changes.forms.view();
+            let shares = forms.shares(matrices);
+            for (bind, (_, delta)) in changes.bindings.iter().zip(forms.shifts(&shares)) {
+                if delta == [0.0; 3] {
+                    continue;
+                }
+                self.pose(bind.cluster);
+                let mut moved = [0.0; 3];
+                for (joint, weight) in bind.joints.into_iter().zip(bind.weights).filter(|(_, w)| *w != 0.0) {
+                    for (to, row) in moved.iter_mut().zip(&matrices[joint]) {
+                        *to += weight * (row[0] * delta[0] + row[1] * delta[1] + row[2] * delta[2]);
+                    }
+                }
+                for (to, change) in self.at[bind.slot].iter_mut().zip(moved) {
+                    *to += change;
+                }
+                let distance = (dot(&moved, &moved).sqrt() as f32).next_up();
+                self.extra[bind.cluster] = self.extra[bind.cluster].max(distance);
+            }
+        }
     }
 
     pub fn reach(&self, cluster: usize) -> Reach {
-        self.surface.clusters[cluster].hull.reach(&self.turns)
+        let reach = self.surface.clusters[cluster].hull.reach(&self.turns);
+        if self.extra.is_empty() { reach } else { reach.wider(self.extra[cluster]) }
     }
 
     pub fn reaches(&self) -> impl Iterator<Item = Reach> {
-        self.surface.groups.iter().map(|group| group.hull.reach(&self.turns))
+        self.surface.groups.iter().map(|group| {
+            let reach = group.hull.reach(&self.turns);
+            if self.extra.is_empty() {
+                reach
+            } else {
+                reach.wider(self.extra[group.clusters.clone()].iter().copied().fold(0.0, f32::max))
+            }
+        })
     }
 
     #[inline(always)]
@@ -523,6 +604,9 @@ impl<'a> Posed<'a> {
             let [apart, turned] = self.moved_against(*other, joint, middle);
             slack[0] += (share + off) * (apart + turned * radius);
             slack[1] += (share + off) * turned;
+        }
+        if !self.extra.is_empty() {
+            slack[0] += self.extra[cluster];
         }
         slack
     }

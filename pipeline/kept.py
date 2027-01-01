@@ -32,7 +32,8 @@ def key(*values):
         if isinstance(item, Path):
             digest.update(f"{item.name}\0{trace.content(_relative(item))}\0".encode())
         elif isinstance(item, np.ndarray):
-            digest.update(f"{item.dtype}{item.shape}\0".encode() + np.ascontiguousarray(item).tobytes())
+            digest.update(f"{item.dtype}{item.shape}\0".encode())
+            digest.update(np.ascontiguousarray(item))
         elif dataclasses.is_dataclass(item) and not isinstance(item, type):
             digest.update(f"{type(item).__name__}\0".encode())
             add({f.name: getattr(item, f.name) for f in dataclasses.fields(item)})
@@ -245,7 +246,7 @@ def _settle(stamp, log):
         if how := held.get("how"):
             _stood(above, how, held["given"], [ROOT / name for name in held["made"]], log)
 
-    above = [ROOT / name for name in json.loads(stamp.read_text(encoding="utf-8"))["used"]["kept"]]
+    above = [ROOT / name for name in json.loads(stamp.read_text(encoding="utf-8"))["used"].get("kept", ())]
     if stale := [stamp for stamp in above if stamp.exists() and _why(stamp)[0]]:
         with parallel.threads(len(stale)) as pool:
             list(pool.map(settled, stale))

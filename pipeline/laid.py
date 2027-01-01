@@ -12,7 +12,21 @@ ASLANT = 0.5
 TOGETHER = 2.0
 CONTACT = 2e6, 1.2e4
 FAIR, OUT = 3.0, 0.004
-COSTS = "contact", "volume", "fair", "flat", "stands", "settled", "stay", "pull", "blend", "fills", "deep", "keeps"
+COSTS = (
+    "contact",
+    "volume",
+    "fair",
+    "flat",
+    "stands",
+    "settled",
+    "stay",
+    "pull",
+    "blend",
+    "fills",
+    "deep",
+    "enclosed",
+    "keeps",
+)
 LEAST, MOST, SLACK = 0.0005, 0.0015, 0.001
 OUTSIDE = 0.6, 0.003
 TOUCH = 0.0025
@@ -111,6 +125,7 @@ def _broadly(V, area):
 class Sheet:
     def __init__(self, parts, touches=MIDDLE, even=None):
         self.V, self.F = V, F = meshops.merge(parts)
+        self.ends = np.cumsum([(len(P), len(T)) for P, T in parts], axis=0, dtype=np.int64)
         n = len(V)
         self.normals = meshops.vertex_normals(V, F)
         part = np.repeat(np.arange(len(parts)), [len(P) for P, _ in parts])
@@ -151,6 +166,22 @@ class Sheet:
         self.like, self.weigh = self.mean, self.area
         if even:
             self.like, self.weigh = _from_around(V, self.area, even), _broadly(V, self.area)
+
+    def enclosed(self, much):
+        if not much:
+            return np.empty((0, 2))
+        costs = []
+        first, face = 0, 0
+        for end, stop in self.ends:
+            V, F = self.V[first:end], self.F[face:stop] - first
+            initial = 6 * meshops.volume(V, F)
+            edges, which = meshops.edges_of(F)
+            sides = 2 * which + (F < F[:, [1, 2, 0]])
+            if not (initial > 0 and (np.bincount(sides.ravel(), minlength=2 * len(edges)) == 1).all()):
+                raise ValueError("each part of the sheet must enclose a positive volume")
+            costs.append([initial, 2 * much * self.area[first:end].sum() / initial**2])
+            first, face = end, stop
+        return np.asarray(costs)
 
     def spots(self, of_points):
         return np.einsum("sk,sk...->s...", self.within, of_points[self.corners])
@@ -193,7 +224,7 @@ def _touching(sheet, moves, beneath, above, trunk, contact, stands, settled, cov
 def searched(
     sheet, matrices, joints, held, given, start, beneath, above=None, trunk=None, *, contact=CONTACT, volume=VOLUME,
     fair=FAIR, flat=(0.0, AS_BROAD), stands=np.inf, settled=0.0, stay=0.0, pull=TOGETHER, beside=None, rises=None,
-    covered=None, blend=0, fills=False, deep=(1.0, 0.0), keeps=LEAST,
+    covered=None, blend=0, fills=False, deep=(1.0, 0.0), enclosed=0.0, keeps=LEAST,
 ):  # fmt: skip
     n, poses, moves = len(sheet.V), len(matrices), ~held
     cost.units(n * poses)
@@ -204,7 +235,8 @@ def searched(
     much, reach = flat
     around = _from_around(sheet.V, sheet.area, reach)
     laid = native.struct(
-        "laid", "Sheet", poses=poses, joints=len(joints), moves=moves, places=places, pairs=sheet.pairs,
+        "laid", "Sheet", poses=poses, joints=len(joints), ends=sheet.ends, enclosed=sheet.enclosed(enclosed),
+        moves=moves, places=places, pairs=sheet.pairs,
         length=sheet.length, longer=spring, shorter=spring * sheet.short, faces=sheet.F, through=sheet.through,
         thick=sheet.thick, thinner=wall * volume[0], thicker=wall * volume[1], fan_first=sheet.fan.first,
         fan=sheet.fan.to, fan_share=sheet.fan.value, like_first=sheet.like.first, like=sheet.like.to,

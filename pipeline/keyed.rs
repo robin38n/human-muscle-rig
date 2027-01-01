@@ -76,3 +76,16 @@ pub extern "C" fn rotations(values: Given<[f64; 4]>, bound: f64, mut kept: Fille
 pub extern "C" fn places(values: Given<[f64; 3]>, bound: f64, mut kept: Filled<bool>) {
     halved(bound, &mut kept, |a, b| moved(&values, a, b));
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn shares(values: Given<f64>, bound: f64, mut kept: Filled<bool>) {
+    let columns = values.len() / kept.len();
+    let row = |i: usize| &values[i * columns..][..columns];
+    halved(bound, &mut kept, |a, b| {
+        let (from, to) = (row(a), row(b));
+        worst((a + 1..b).map(|i| {
+            let t = (i - a) as f64 / (b - a) as f64;
+            from.iter().zip(to).zip(row(i)).fold(0.0_f64, |most, ((x, y), z)| most.max((x + (y - x) * t - z).abs()))
+        }))
+    });
+}

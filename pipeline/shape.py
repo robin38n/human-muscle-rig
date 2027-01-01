@@ -30,6 +30,7 @@ ROUNDS = 8
 NEAR = 0.01
 THIN = (0.35, 1.6)
 AGAIN = 1.5
+EXACT = 1e-11
 NOWHERE = 1e6
 ROOM = 4
 
@@ -127,6 +128,7 @@ def _ball(radius, n=24):
 def bone_maps(skeleton, points, skin_points, spec):
     size = spec["stature"]
     at = {name[:-2] if name.endswith("_r") else name: p for name, p in zip(skeleton.names, skeleton.positions)}
+    at["forearm"] = skeleton.end(skeleton.index("upper_arm_r"))
     sole, top = skin_points[:, 1].min(), skin_points[:, 1].max()
     hip = at["thigh"]
     middle = hip[2]
@@ -410,7 +412,7 @@ class Tissue:
         right[:, 0] -= self.wall * ask[:, 0, 0] * self.spacing
         start = self.start if start is None else start
         right[self.lonely] = self.start[self.lonely]
-        return self.system.solve(right, [(0, 1), (1, 0), (2, 0)], start, rtol=3e-7).T, ask
+        return self.system.solve(right, [(0, 1), (1, 0), (2, 0)], start, rtol=EXACT).T, ask
 
     def carried(self, moved, ask, cells=None):
         where, stretch = self.fixed.copy(), self.fixed_slope.copy()
@@ -475,7 +477,7 @@ def _build(log=print):
 def carry_over(structures, log=print):
     spec, source, by_id = bodies.load(), build_of(BODIES[0]), {s.id: s for s in structures}
     skeleton = rig.frame(log, BODIES[0])
-    his, meshes = lattice.load(source), lattice.load_meshes(source)
+    his, meshes = lattice.load(source), lattice.load_meshes(source, before=True)
     maps = bone_maps(
         skeleton,
         lambda ref: rig._points(by_id, [ref], lattice.source_mesh),
@@ -506,7 +508,7 @@ def carry_over(structures, log=print):
                         for key, V, F in parts]  # fmt: skip
         body = _lattice(structures, his, carried, tissue, limb, spec["stature"], log)
         way.result()
-    return body, out
+    return body, out, got
 
 
 def _store_bones(structures, maps, key_of):

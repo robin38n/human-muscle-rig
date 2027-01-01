@@ -1,0 +1,32 @@
+share:
+  male: {leg: 1, back: 1}
+  female: {leg: 0.77, back: 0.64}
+
+leg:
+  - part: hip
+    what: flexion
+    most: 40
+    rest: 8.072
+    pulls:
+      - {torque: 4.33, by: {thigh.flexion: -0.075, shin.flexion: -0.0034}}
+      - {torque: -3.82, by: {thigh.flexion: 0.0305, shin.flexion: -0.0226}}
+  - part: knee
+    what: flexion
+    most: 40
+    rest: -4.82
+    pulls:
+      - {torque: 6.05, by: {thigh.flexion: 0.0217, shin.flexion: -0.0352, foot.dorsiflexion: 0.046}}
+      - {torque: -0.0189, by: {thigh.flexion: -0.0128, shin.flexion: 0.0495, foot.dorsiflexion: 0.0004}}
+      - {torque: 9.207, by: {shin.flexion: -0.15}}
+  - part: ankle
+    what: dorsiflexion
+    most: 30
+    rest: 1.792
+    pulls:
+      - {torque: -8.179, by: {shin.flexion: -0.0176, foot.dorsiflexion: 0.0843}}
+      - {torque: 0.000343, by: {shin.flexion: 0.0008, foot.dorsiflexion: -0.1949}}
+
+back:
+  - {part: spine_01, what: flexion, most: 120, rest: 2.239, pulls: [{torque: -2.239, by: {spine_01.flexion: 0.2222}}]}
+  - {part: spine_02, what: flexion, most: 120, rest: 2.239, pulls: [{torque: -2.239, by: {spine_02.flexion: 0.2222}}]}
+  - {part: spine_03, what: flexion, most: 120, rest: 2.239, pulls: [{torque: -2.239, by: {spine_03.flexion: 0.2222}}]}

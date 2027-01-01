@@ -212,6 +212,8 @@ def nearest(solid):
 
 def _roots(found):
     out = np.empty(found.shape)
+    if not found.size:
+        return out
 
     def root(part):
         np.sqrt(found[part], out=out[part], dtype=float)

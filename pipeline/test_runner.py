@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import math
 import os
@@ -13,12 +14,16 @@ from .paths import BUILD, ROOT
 TIMES = BUILD / "timing" / "test.json"
 
 
+def _solver():
+    return set() if importlib.util.find_spec("warp") else set((ROOT / "tests").glob("test_tissue_*.py"))
+
+
 def _every():
     try:
         took = {row["step"]: row["wall"] for row in json.loads(TIMES.read_text())["steps"]}
     except (OSError, ValueError):
         took = {}
-    files = (ROOT / "tests").glob("test_*.py")
+    files = set((ROOT / "tests").glob("test_*.py")) - _solver()
     return sorted(files, key=lambda p: (took.get(p.name, math.inf), p.stat().st_size), reverse=True)
 
 
@@ -43,6 +48,8 @@ def run(paths=(), log=print):
         passed = list(pool.map(passes, paths))
     log(f"{sum(passed)} of {len(passed)} passed in {time.monotonic() - start:.0f} s")
     if every:
+        if left := len(_solver()):
+            log(f"{left} files of the tissue solver left out, they need Warp: uv run --group tissue")
         timing.write(TIMES)
     if not all(passed):
         raise SystemExit(1)

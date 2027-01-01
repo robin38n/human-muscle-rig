@@ -92,8 +92,12 @@ def test_a_clip_places_the_keys_that_stop_by_gravity_and_eases_the_turn_between_
     placed, root = placing.place_clip(m, motion, CLIP, q, lift)
     turns = [about_x(pose.qmul(placed[f, 0], pose.qconj(q0[f, 0]))) for f in range(len(q))]
     for f in (0, 36, 72):
+        before = pose.world_matrices(sk, q0[f], root0[f])
+        bar = motion.anchors["palm_r"].point(before)
+        _, y, z = mass.centre(before) - bar
+        assert turns[f] == pytest.approx(np.degrees(np.arctan2(z, -y)), abs=1e-9), f
         assert abs(mass.centre(pose.world_matrices(sk, placed[f], root[f]))[2]) < 1e-9, f
-    assert turns[36] == pytest.approx(8.14, abs=0.01) and turns[0] == pytest.approx(0, abs=0.01)
+    assert turns[36] - turns[0] == pytest.approx(8.14, abs=0.01)
     assert turns[72] == pytest.approx(turns[0], abs=1e-9)
     for f in (9, 18, 27):
         s = f / 36

@@ -168,6 +168,12 @@ def sweeps(motion):
     return {name: motion.solve(spec, name) for name, spec in specs.items()}
 
 
+def placed(m, matrices):
+    from . import pose
+
+    return np.concatenate([pose.skinned(layer, matrices) for layer in m.layers.values()])
+
+
 def joined(m):
     layers = list(m.layers.values())
     offsets = np.cumsum([0] + [len(la.V) for la in layers[:-1]])

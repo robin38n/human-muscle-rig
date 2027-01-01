@@ -85,7 +85,7 @@ pub struct Folded {
 impl Folds {
     pub fn new(rest: &Rest, surface: &Surface, faces: &[[usize; 3]], counted: &[bool], stretch: &[f64; 2]) -> Self {
         let stiff = |face: usize| {
-            let of = faces[face].map(|corner| rest.alone(corner));
+            let of = faces[face].map(|corner| surface.alone(rest, corner));
             of[0].filter(|_| of[0] == of[1] && of[0] == of[2])
         };
         let normal = |face: usize| {

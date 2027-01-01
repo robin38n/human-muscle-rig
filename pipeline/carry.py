@@ -15,6 +15,7 @@ from . import (
     check_run,
     examples,
     kept,
+    limbs,
     limits,
     lite,
     masses,
@@ -47,7 +48,15 @@ NOWHERE = -1
 TURNED = 5.0
 STEPS = 4
 JUMP = 0.02
-EVERY_FRAME = ("range of motion", "anchors and props", "grip on a bar", "stance", "balance")
+EVERY_FRAME = (
+    "range of motion",
+    "anchors and props",
+    "anchors and props, lite",
+    "grip on a bar",
+    "stance",
+    "stance, lite",
+    "balance",
+)
 SOME_FRAMES = ("limbs out of the trunk",)
 AXES = ("flexion", "side_bend", "rotation")
 ARM = ("upper_arm", "forearm", "radius", "hand")
@@ -96,7 +105,8 @@ class Figure:
     def __init__(self, m, light, motion):
         self.m, self.light, self.sk, self.motion = m, light, m.skeleton, motion
         self.mass, self.rules, self.skin = masses.segments(m.skeleton), limits.Together(m.skeleton), pose.Surface(m)
-        self.tiles = tuple(tiles.skin(own.V, own.joints, own.weights) for own in (self.skin, pose.Surface(light)))
+        self.stands = pose.Surface(light)
+        self.tiles = tuple(tiles.skin(own.V, own.joints, own.weights, own.shaped) for own in (self.skin, self.stands))
         self.contact, self._under = np.array([rule == limits.CONTACT for rule, _ in self.rules.terms]), {}
         self.between = SPARED * np.where(self.contact, SHAPES, BETWEEN)
 
@@ -173,6 +183,8 @@ class Touch:
     watched: dict = field(default_factory=dict)
     round_it: dict = field(default_factory=dict)
     bent: dict = field(default_factory=dict)
+    floor: tuple = ()
+    soles: tuple = ()
 
 
 def _reached(keys, frames):
@@ -183,6 +195,18 @@ def _reached(keys, frames):
             eased = (time - first) / (last - first)
             time = first + (last - first) * (0.5 - np.sin(np.arcsin(1 - 2 * eased) / 3))
         out.append(min(int(round(time * pose.FPS)), frames - 1))
+    return out
+
+
+def _reaching_for(sk, reach, held):
+    out = set()
+    for limb in reach:
+        if anchors._is_arm(sk, limb):
+            below = sk.below(limb)
+            out |= {anchor.name for anchor in held if anchor.joint in below}
+        else:
+            side = sk.names[limb][-2:]
+            out |= {f"heel{side}", f"ball{side}"}
     return out
 
 
@@ -206,12 +230,26 @@ def touches(him, poses, clips, keyed):
         placed = q[0], by, hip, ways @ ways.T, setup, over, stands
         touch = Touch(name, still, bool(held), *placed, **more)
 
+        reach = anchors.pose_reach(motion, name) if still else touch.key.reach
+        soft = _reaching_for(sk, reach, held)
+        floor = [a for a in held if hold[a.name].get("prop") == props.FLOOR]
+        if (len(floor) == 1 and floor[0].whole(sk)) or (len(floor) > 1 and any(a.joint is None for a in floor)):
+            touch.floor = tuple(a.name for a in floor)
+        elif len(floor) > 1:
+            feet = (("heel_r", "ball_r"), ("heel_l", "ball_l"))
+            on_floor = {a.name for a in floor}
+            if on_floor <= {n for foot in feet for n in foot}:
+                touch.soles = tuple(foot for foot in feet if set(foot) <= on_floor - soft)
+        support = {a for a in held if a.name not in soft}
+        fixed = touch.key and len(support) < len(held) and all(held[a] is anchors.PIN for a in support)
+        pins = dict(touch.key.held) if fixed else {}
         for anchor, target in held.items():
             if anchor.joint is not None:
                 fixes, rests = None if target is anchors.PIN else target.fixes, None
                 if fixes is not None and target.kind == "plane" and anchor.within:
                     rests = target.direction, target.point @ target.direction
-                touch.held.append((anchor.name, anchor.point(world), fixes, rests))
+                point = pins[anchor].point if fixed and anchor in support else anchor.point(world)
+                touch.held.append((anchor.name, point, fixes, rests))
             if balance.grip(anchor) and (on := hold[anchor.name].get("prop")):
                 touch.round_it.setdefault(on, set()).update(sk.below(anchor.joint))
         touch.joined = [
@@ -314,9 +352,9 @@ class Fit:
         anchor = self.her.motion.anchors[name]
         return anchor.joint, (*(share * (self.her.sk.positions[anchor.joint] + anchor.offset)), share)
 
-    def linked(self, touch):
+    def linked(self, touch, *, align=False):
         held = [([self._part(name)], at) for name, at, fixes, _ in touch.held if fixes is None]
-        joined = [([self._part(a), self._part(b, -1.0)], way) for a, b, way in touch.joined]
+        joined = [([self._part(a), self._part(b, -1.0)], np.zeros(3) if align else gap) for a, b, gap in touch.joined]
         kept = [([(joint, (*own, 0.0))], way, KEPT) for joint, own, way in touch.kept]
         return [(parts, self.size * at, self.held) for parts, at in held + joined] + kept
 
@@ -335,13 +373,31 @@ class Fit:
         spare, past = np.where(self.her.contact, 1e-3, limits.SLACK / 2), self.her.rules.excess([self.base])[0]
         return np.maximum(spare - np.maximum(np.where(np.isfinite(past), past, -np.inf) + spare, 0.0), self.back)
 
-    def _task(self):
+    def _task(self, *, align=False):
         her, sk, size, seen = self.her, self.her.sk, self.size, self.seen
         rules, column, anchor = her.rules, pose.columns(sk), her.motion.anchors
-        linked = [self.linked(touch) for touch in seen]
+        linked = [self.linked(touch, align=align) for touch in seen]
         guided = [[held for held in touch.held if held[2] is not None] for touch in seen]
         parts = [own for links in linked for own, *_ in links]
         resting = list(dict.fromkeys(name for own in guided for name, *_, rests in own if rests))
+        under = [her.under(anchor[name]) for name in resting]
+        soles = [touch.soles if align else () for touch in seen]
+        feet = [(anchor[heel], anchor[ball]) for pair in soles for heel, ball in pair]
+        floor, excluded = [], []
+        for touch in seen:
+            floor.append([])
+            if not align or not touch.floor:
+                excluded.append(())
+                continue
+            supports = [anchor[name] for name in touch.floor]
+            masked = [her.stands.bound(a.region) for a in supports if not a.whole(sk)]
+            excluded.append(np.flatnonzero(np.logical_or.reduce(masked)) if masked else ())
+            for a in supports:
+                if a.joint is None:
+                    vertices = np.flatnonzero(her.skin.bound(a.region))
+                    if len(vertices):
+                        floor[-1].append(len(under))
+                        under.append(vertices)
         solids = [(touch, on) for touch in seen for on in touch.watched]
         shaped = [her.solids(touch.setup) for touch in seen]
         round_it = np.zeros((len(solids), len(sk.names)), bool)
@@ -386,8 +442,16 @@ class Fit:
             guided_at=[size * at for own in guided for _, at, *_ in own],
             guided_fixes=[fixes for own in guided for _, _, fixes, _ in own],
             guided_rests=[(*rests[0], size * rests[1]) if rests else (0.0,) * 4 for own in guided for *_, rests in own],
-            first_under=first([her.under(anchor[name]) for name in resting]),
-            under=joined(her.under(anchor[name]) for name in resting),
+            first_under=first(under),
+            under=joined(under),
+            first_floor=first(floor),
+            floor=joined(floor),
+            first_excluded=first(excluded),
+            excluded=joined(excluded),
+            first_sole=first(soles),
+            sole=[heel.joint for heel, _ in feet],
+            across=[limbs.across(sk, heel, ball) for heel, ball in feet],
+            level=np.radians(TURN),
             first_solid=first([touch.watched for touch in seen]),
             shapes=[shapes.numbers(own[on]) for own, touch in zip(shaped, seen) for on in touch.watched],
             round_it=round_it,
@@ -399,15 +463,15 @@ class Fit:
             watched_at=np.concatenate([np.zeros((0, 3)), *(size * touch.watched[on][1] for touch, on in solids)]),
         )  # fmt: skip
 
-    def _solve(self):
+    def _solve(self, align):
         her = self.her
         figure, rules, mass = pose.figure(her.sk), her.rules.laid, her.mass.laid
-        native.compiled("fitted")(figure, rules, mass, *her.tiles, self._task(), self.x)
+        native.compiled("fitted")(figure, rules, mass, *her.tiles, self._task(align=align), self.x)
 
-    def solve(self):
+    def solve(self, *, align=False):
         sk = self.her.sk
         if self.seen:
-            self._solve()
+            self._solve(align)
         n = len(self.free)
         if self.even:
             for i, twin in enumerate(self._twins()):
@@ -679,7 +743,8 @@ class _Try:
 
 
 class _Fits:
-    def __init__(self, him, her, poses, clips):
+    def __init__(self, him, her, poses, clips, *, align=False):
+        self.align = align
         self.him, self.written, self.her = him, her, her
         self.his = cache(him.played)
         self.his_past = lambda name: _past(him, self.his(name))
@@ -709,7 +774,7 @@ class _Fits:
     def _fit(self, those):
         def fitted(k):
             given = self.seen[k], self.alike[k], self.size, self.him.sk.offsets[0], self.back[k]
-            return Fit(self.written, *given).solve()
+            return Fit(self.written, *given).solve(align=self.align)
 
         for k, (angles, change) in zip(those, parallel.tmap(fitted, those)):
             for name in self.alike[k]:
@@ -737,21 +802,86 @@ class _Fits:
         return sorted(pressed)
 
 
+def _arm_turns(original, motion, clip):
+    if anchors.clip_reach(motion, clip):
+        return {}
+    rules = limits.Together(motion.skeleton)
+    past = rules.excess_of(motion.sample(clip)[1]).max(axis=0)
+    if not any(rule == "arm_turn" and d > limits.SLACK for (rule, _), d in zip(rules.terms, past)):
+        return {}
+    names = list(dict.fromkeys(key[1] for key in motion.clips[clip]["keys"]))
+    before = limits.Together(original.skeleton)
+    source = before.rows([original.angles(original.poses[n]) for n in names])
+    target = rules.rows([motion.angles(motion.poses[n]) for n in names])
+    changed = {n: {} for n in names}
+    for joint in rules.arms:
+        key = f"{joint}.turn"
+        shift = source[:, before.column[key]] - target[:, rules.column[key]]
+        for n, delta in zip(names, (shift + 180) % 360 - 180):
+            if any(joint in original.skeleton.joints(group) for group in original.poses[n].get("hang", ())):
+                continue
+            arm = motion.angles(motion.poses[n]).get(joint, {})
+            changed[n][joint] = round(arm.get("rotation", 0.0) + float(delta), 3)
+    return changed
+
+
+def _resting(written, todo):
+    motion = written.motion
+
+    def alone(hold):
+        if not hold or len(hold) != 1:
+            return False
+        ((name, entry),) = hold.items()
+        anchor = motion.anchors[name]
+        return entry.get("prop") == props.FLOOR and anchor.joint is None and not anchor.whole(motion.skeleton)
+
+    def test(group):
+        names, clips, _ = group
+        if not all(alone(anchors.pose_hold(motion, n)[1]) for n in names):
+            return None
+        if not all(alone(h["hold"]) for c in clips for h in anchors.clip_holds(motion, c)[1]):
+            return None
+        trial = _Try(written, {}, {name: written.played(name) for name in clips}).judged(names, clips)
+        return None if trial.fails else trial
+
+    return parallel.tmap(test, todo)
+
+
 def _work(data, flat, before, todo):
     him, written = _playing(BODIES[0], data, before), _playing(BODY, flat, before)
-    fits = _Fits(him, written, *([name for group in todo for name in group[own]] for own in (0, 1)))
+    resting = _resting(written, todo)
+    fit = [group for group, kept in zip(todo, resting) if kept is None]
+    if fit:
+        fits = _Fits(him, written, *([name for group in fit for name in group[own]] for own in (0, 1)))
 
     def tries(names, clips):
-        yield (eased := fits.now().judged(names, clips))
+        eased = fits.now().judged(names, clips)
+        contacts = [touch for name in names if name in fits.own for touch in fits.seen[fits.own[name]]]
+        if any(t.joined or (eased.fails and (t.soles or t.floor)) for t in contacts):
+            closer = _Fits(him, written, names, clips, align=True)
+            yield (precise := closer.now().judged(names, clips))
+            yield precise.reaching(written.motion)
+        yield eased
         yield eased.reaching(written.motion)
+        changed = {}
+        for clip in clips:
+            if ("clip", clip) not in eased.fails:
+                continue
+            for name, arms in _arm_turns(him.motion, eased.her.motion, clip).items():
+                turned = changed.setdefault(name, copy.deepcopy(eased.her.motion.poses[name]))
+                for arm, rotation in arms.items():
+                    turned.setdefault(arm, {})["rotation"] = rotation
+        if changed:
+            her = eased.her.playing(eased.her.motion.replaced(changed))
+            yield _Try(her, eased.changes, {name: her.played(name) for name in clips}).judged(names, clips)
         if fits.first and any(fits.first.her.motion.poses[name] != fits.poses[name] for name in names):
             yield fits.first.judged(names, clips)
         yield _Try(written, {}, {name: written.played(name) for name in clips}).judged(names, clips)
 
-    def settled(group):
-        names, clips, _ = group
+    def settled(item):
+        (names, clips, _), kept = item
         best = first = None
-        for one in tries(names, clips):
+        for one in (kept,) if kept else tries(names, clips):
             first = first or one
             best = one if best is None or one.many() < best.many() else best
             if not best.fails:
@@ -763,11 +893,11 @@ def _work(data, flat, before, todo):
             "changes": {name: best.changes[name] for name in names if name in best.changes},
             "fails": [[kind, name, found] for (kind, name), found in best.fails.items()],
             "as_written": f"as written: {', '.join(names)} (fitted, {'; '.join(said)})"
-            if best.her is written
+            if best.her is written and kept is None
             else None,
         }
 
-    return parallel.tmap(settled, todo)
+    return parallel.tmap(settled, list(zip(todo, resting)))
 
 
 def _written(data, before):

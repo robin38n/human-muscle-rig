@@ -10,6 +10,7 @@ from pipeline import (
     check_run,
     export_glb,
     fixtures,
+    forms,
     judged,
     kept,
     meshops,
@@ -302,6 +303,24 @@ def test_a_forearm_swung_into_the_trunk_is_measured_and_fails_the_check(tmp_path
     path.write_text("poses:\n  rest: {public: true}\n  reach: {forearm: {flexion: -35}}\n")
     ok, detail = verify.check_limbs(m, [], pose.Motion(m.skeleton, path))
     assert not ok and detail.startswith("pose reach, a limb 6") and "mm in the trunk (limit 12)" in detail
+
+
+@pytest.mark.parametrize(("trunk", "arm"), [(0, -0.09), (0.09, 0), (0.09, 0.09)])
+def test_depth_follows_shapes_on_both_sides_of_the_gap(trunk, arm):
+    m = armed_trunk()
+    layer = m.layers["muscles"]
+    rest = np.tile(pose.IDENTITY, (3, 1))
+    bent = rest.copy()
+    bent[2] = pose.quat((0, 0, 1), 15)
+    poses = np.stack([rest, bent])[:, 2:3]
+    drive = forms.Form.of("arm", m.skeleton, ["forearm"], poses, np.array([[0.0], [1.0]]))
+    layer.drive = forms.Forms([drive])
+    layer.shapes = np.zeros((len(layer.V), 1, 3))
+    layer.shapes[:, 0, 0] = np.where(layer.cell == 128, trunk, arm)
+    limbs = verify.Limbs(m)
+    upper = limbs.parts["upper"]
+    assert limbs.depth(rest).max() < 1e-3
+    assert limbs.depth(bent)[upper].max() == pytest.approx(max(trunk - arm - 0.05, 0), abs=0.004)
 
 
 def test_a_limb_is_read_by_structures_of_the_trunk_where_their_tissue_keeps_its_distance():

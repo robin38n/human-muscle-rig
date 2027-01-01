@@ -37,17 +37,30 @@ function vertices(data: Buffer) {
     const view = gltf.bufferViews[a.bufferView];
     const type = types[a.componentType];
     const start = 28 + length + (view.byteOffset ?? 0) + (a.byteOffset ?? 0);
-    const size = a.count * (a.type === "VEC3" ? 3 : 4) * type.BYTES_PER_ELEMENT;
-    return new type(new Uint8Array(data.subarray(start, start + size)).buffer);
+    const width = a.type === "MAT4" ? 16 : a.type === "VEC3" ? 3 : 4;
+    const size = a.count * width * type.BYTES_PER_ELEMENT;
+    const values = new type(new Uint8Array(data.subarray(start, start + size)).buffer);
+    return a.normalized ? Float64Array.from(values, (v) => v / (a.componentType === 5123 ? 65535 : 255)) : values;
   };
-  return (gltf.meshes[0].primitives as { attributes: Record<string, number>; extras: { layer: string } }[]).map(
-    ({ attributes, extras }) => ({
-      layer: extras.layer,
-      positions: accessor(attributes.POSITION),
-      joints: accessor(attributes.JOINTS_0),
-      weights: accessor(attributes.WEIGHTS_0),
-    }),
-  );
+  type Primitive = { attributes: Record<string, number>; extras: { layer: string } };
+  const meshes: { name: string; primitives: Primitive[] }[] = gltf.meshes;
+  return meshes.flatMap((mesh, i) => {
+    const node = gltf.nodes.find((n: { mesh?: number }) => n.mesh === i);
+    const inverse = accessor(gltf.skins[node.skin].inverseBindMatrices);
+    const bind = new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().fromArray(inverse));
+    return mesh.primitives.map(({ attributes, extras }) => {
+      const positions = accessor(attributes.POSITION);
+      const point = new THREE.Vector3();
+      for (let k = 0; k < positions.length; k += 3)
+        point.fromArray(positions, k).applyMatrix3(bind).toArray(positions, k);
+      return {
+        layer: i ? mesh.name : extras.layer,
+        positions,
+        joints: accessor(attributes.JOINTS_0),
+        weights: accessor(attributes.WEIGHTS_0),
+      };
+    });
+  });
 }
 
 function based(name: string, poses: Record<string, PoseSpec>): PoseSpec {
@@ -122,9 +135,14 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
       : null;
     const out = { positions: [] as number[], joints: [] as number[], weights: [] as number[] };
     for (const layer of meta!.layers) {
-      const { positions, joints, weights } = primitives[layer.index];
+      const { layer: id, positions, joints, weights } = primitives[layer.index];
+      expect(id).toBe(layer.id);
+      const runs = surfaces.floorRuns?.[id] ?? [];
+      let next = 0;
+      let offset = 0;
       for (let v = 0; v < surfaces.vertices[layer.id]; v++) {
-        if (!anchor && v % surfaces.floorStep) continue;
+        if (runs[next]?.[0] === v) offset = runs[next++][1] - v;
+        if (!anchor && (v + offset) % surfaces.floorStep) continue;
         if (anchor) {
           let held = 0;
           for (let k = 4 * v; k < 4 * v + 4; k++) if (region.has(joints[k])) held += weights[k];
@@ -137,6 +155,7 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
         out.weights.push(...weights.subarray(4 * v, 4 * v + 4));
       }
     }
+    expect(out.positions.length / 3, name).toBe(surfaces.points[name]);
     taken.set(name, out);
     return out;
   };

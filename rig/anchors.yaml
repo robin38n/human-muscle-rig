@@ -50,7 +50,7 @@ anchors:
     within: 0.06
   forearm:
     joint: forearm
-    at: [0.0291, -0.0773, 0.0144]
+    at: [0.0304, -0.0738, 0.0099]
     facing: [0.986, -0.166, -0.024]
     region: [forearm, radius]
     within: 0.05

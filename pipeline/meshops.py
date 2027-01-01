@@ -1,6 +1,7 @@
 import numpy as np
 
 from . import graph, native
+from .tree import Tree
 
 
 def _kernel(name):
@@ -111,6 +112,17 @@ def refine(V, F, inside):
     return halved(V, F, edges, which, split)
 
 
+def generations(n, edges):
+    while len(edges):
+        later = np.flatnonzero((edges >= n).any(1))
+        stop = int(later[0]) if len(later) else len(edges)
+        if not stop or (edges[:stop] < 0).any():
+            raise ValueError("an edge must start and end at points that already exist")
+        yield edges[:stop]
+        edges = edges[stop:]
+        n += stop
+
+
 def halved(V, F, edges, which, split):
     index = np.full(len(edges), -1)
     index[split] = len(V) + np.arange(split.sum())
@@ -182,6 +194,49 @@ def surface_points(V, F, spacing):
         points.append(np.einsum("kc,tcx->tkx", share, corners[steps == n]).reshape(-1, 3))
         faces.append(np.repeat(np.flatnonzero(steps == n), len(share)))
     return np.concatenate(points), np.concatenate(faces)
+
+
+def on_triangles(P, T):
+    a, b, c = T[:, 0], T[:, 1], T[:, 2]
+    u, v, w = b - a, c - a, P - a
+    uu, uv, vv = (np.einsum("ni,ni->n", p, q) for p, q in ((u, u), (u, v), (v, v)))
+    wu, wv = np.einsum("ni,ni->n", w, u), np.einsum("ni,ni->n", w, v)
+    wide = np.maximum(uu * vv - uv * uv, 1e-300)
+    s, t = (vv * wu - uv * wv) / wide, (uu * wv - uv * wu) / wide
+    out = a + s[:, None] * u + t[:, None] * v
+    far = np.where((s >= 0) & (t >= 0) & (s + t <= 1), 0.0, np.inf)
+    for start, way in ((a, u), (b, c - b), (a, v)):
+        share = np.einsum("ni,ni->n", P - start, way) / np.maximum(np.einsum("ni,ni->n", way, way), 1e-300)
+        side = start + np.clip(share, 0, 1)[:, None] * way
+        d = np.einsum("ni,ni->n", P - side, P - side)
+        nearer = d < far
+        out[nearer], far[nearer] = side[nearer], d[nearer]
+    return out
+
+
+def onto(P, V, F, N=None, around=28, aside=0.02):
+    T, k = V[F], min(around, len(F))
+    which = Tree(T.mean(1)).query(P, k=k)[1].reshape(-1)
+    if N is not None:
+        n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-300)
+        if (
+            P.dtype == T.dtype == N.dtype == np.float64
+            and P.shape == N.shape == (len(P), 3)
+            and T.shape == (len(F), 3, 3)
+            and which.max(initial=-1) < len(T)
+            and (project := native.projector()) is not None
+        ):
+            out = np.empty(P.shape)
+            data = [np.ascontiguousarray(q) for q in (P, T, N, n)]
+            project(*data, np.ascontiguousarray(which, np.int64), len(P), k, aside, out)
+            return out
+    of = np.repeat(np.arange(len(P)), k)
+    Q = on_triangles(P[of], T[which])
+    d = np.linalg.norm(Q - P[of], axis=1)
+    if N is not None:
+        d = d + aside * np.maximum(0.1 - np.einsum("ni,ni->n", N[of], n[which]), 0)
+    return Q[d.reshape(len(P), k).argmin(1) + k * np.arange(len(P))]
 
 
 def shell_faces(F):

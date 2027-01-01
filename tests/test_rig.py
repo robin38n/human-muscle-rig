@@ -6,8 +6,9 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from pipeline import rig
-from pipeline.paths import BUILD, ROOT
+from pipeline import catalog, lattice, limits, meshops, pose, rig, tables
+from pipeline.paths import BUILD, RIG, ROOT
+from pipeline.tissue import anatomy, measure
 from tests.shapes import armed_skeleton, sphere
 
 
@@ -15,6 +16,81 @@ def test_ball_finds_the_centre_of_a_rounded_bone_end():
     head, _ = sphere(radius=0.02, center=(0.1, 0.5, 0.0))
     socket = head[head[:, 1] > 0.51] * [1, 1, 1] + [0, 0.002, 0]
     assert np.allclose(rig._ball(head, socket), [0.1, 0.5, 0.0], atol=1e-4)
+
+
+def _spool(wider=0.0, turns=2 * np.pi):
+    x, a = np.linspace(-0.014, 0.014, 15), np.linspace(0, turns, 49)
+    r = 0.008 + 0.005 * (x / 0.014) ** 2 + wider
+    V = np.stack([np.repeat(x, len(a)), np.outer(r, np.cos(a)).ravel(), np.outer(r, np.sin(a)).ravel()], axis=1)
+    at = (np.arange(14)[:, None] * 49 + np.arange(48)).ravel()
+    return V, np.concatenate([np.stack([at, at + 1, at + 50], 1), np.stack([at, at + 50, at + 49], 1)])
+
+
+def test_a_spool_rolls_about_its_own_middle_and_not_about_that_of_a_sphere_through_it():
+    (end, faces), (notch, _) = _spool(), _spool(0.002, turns=np.pi)
+    shaft = [0.0, 0.1, 0.02]
+    found = rig._roll(end + shaft, faces, notch + shaft)
+    assert np.allclose(found[1:], shaft[1:], atol=2e-4)
+
+
+def test_a_spool_needs_enough_facing_points():
+    (end, faces), (notch, _) = _spool(), _spool(0.002, turns=np.pi)
+    with pytest.raises(ValueError, match="facing points"):
+        rig._roll(end, faces, notch, reach=0)
+
+
+def test_the_ulna_rolls_round_the_humerus_and_does_not_sink_into_it():
+    if not (BUILD / "meshes.npz").exists():
+        pytest.skip("build the geometry first")
+    skeleton, structures = rig.build(), {s.id: s for s in catalog.load()}
+    (V, F), (W, _) = (
+        meshops.merge([lattice.part_mesh(p) for p in structures[name].parts]) for name in ("humerus", "ulna")
+    )
+    elbow = skeleton.positions[skeleton.index("forearm_r")]
+    axis = skeleton.axes["forearm_r"]["flexion"]
+    near = W[np.linalg.norm(W - elbow, axis=1) < 0.05]
+    assert len(near)
+
+    def depth(centre, direction, degrees):
+        bent = (near - centre) @ pose.qmat(pose.quat(direction, degrees)).T + centre
+        inside = bent[measure.winding(bent, V, F) > 0.5]
+        return anatomy.away(inside, V, F).max(initial=0) if len(inside) else 0.0
+
+    for degrees in (60, 90, 120):
+        deep = depth(elbow, axis, degrees)
+        assert deep < 0.0015, f"{deep * 1e3:.1f} mm at {degrees} degrees"
+
+    end = limits.spans(skeleton)["forearm"]["flexion"]["limit"][1]
+    joint = next(j for j in tables.read(RIG / "joints.yaml")["joints"] if j["name"] == "forearm")
+    sphere = rig._ball(V, W)
+    former = rig._axis(joint["dof"]["flexion"], sphere, None, W.mean(0), structures)
+    assert depth(elbow, axis, end) < depth(sphere, former, end)
+
+
+def test_the_elbow_hinge_changes_neither_the_axis_of_upper_arm_rotation_nor_where_the_bone_ends():
+    if not (BUILD / "meshes.npz").exists():
+        pytest.skip("build the geometry first")
+    skeleton, structures = rig.build(), {s.id: s for s in catalog.load()}
+    distal = rig._position({"ball": ["humerus", "ulna"]}, structures)
+    shoulder = skeleton.positions[skeleton.index("upper_arm_r")]
+    expected = rig._unit(distal - shoulder)
+    for side, sign in (("r", 1), ("l", -1)):
+        mirrored = expected * [1, sign, sign]
+        assert np.allclose(skeleton.axes[f"upper_arm_{side}"]["rotation"], mirrored, rtol=0, atol=1e-12)
+        end = skeleton.end(skeleton.index(f"upper_arm_{side}"))
+        assert np.allclose(end, distal * [sign, 1, 1], rtol=0, atol=1e-12)
+        assert np.linalg.norm(end - skeleton.positions[skeleton.index(f"forearm_{side}")]) > 0.004
+    shin = skeleton.child(thigh := skeleton.index("thigh_r"))
+    assert np.array_equal(skeleton.end(thigh), skeleton.positions[shin])
+
+
+def test_forearm_direction_uses_both_bones_at_each_end(monkeypatch):
+    proximal = np.array([[-0.03, 0.3, 0.0], [0.03, 0.3, 0.0]])
+    distal = np.array([[-0.01, 0.0, 0.04], [0.01, 0.0, 0.02]])
+    mesh = dict(humerus=proximal, hand_bones=distal, ulna=[proximal[0], distal[0]], radius=[proximal[1], distal[1]])
+    monkeypatch.setattr(rig, "_points", lambda structures, names, get: np.repeat(mesh[names[0]], 12, axis=0))
+    direction = distal.mean(0) - proximal.mean(0)
+    np.testing.assert_allclose(rig._forearm_direction(None, None), direction / np.linalg.norm(direction), atol=1e-12)
 
 
 def test_between_is_the_middle_of_the_gap():

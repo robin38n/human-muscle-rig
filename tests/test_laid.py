@@ -6,7 +6,7 @@ import pytest
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from pipeline import laid, limits, meshops, model, pose, rays, rig, voxel
+from pipeline import catalog, forms, laid, limits, meshops, model, pose, rays, rig, stretch, tree, voxel
 from pipeline.checks import body, raised
 from pipeline.paths import BODIES, build_of
 
@@ -402,6 +402,10 @@ class Asked:
         much, reach = how["flat"]
         still, now = (_sticking_out(sheet, points, reach) for points in (sheet.V[:, None], x))
         each.append(much / laid.OUT**2 * sheet.weigh[:, None] * np.maximum(now - still, 0) ** 2)
+        if how.get("enclosed"):
+            initial = meshops.volume(sheet.V, sheet.F)
+            ratio = np.array([meshops.volume(X, sheet.F) / initial for X in x.transpose(1, 0, 2)])
+            each.append(how["enclosed"] * sheet.area.sum() * (ratio - 1) ** 2)
         total = sum(some.sum() for some in each) / x.shape[1]
         apart = w - np.stack([sheet.like @ column for column in w.T], axis=1)
         for much, off in ((how["fair"] * sheet.weigh, apart), (how["stay"] * sheet.area, w - self.W)):
@@ -416,7 +420,43 @@ def asked():
     return Asked()
 
 
-def test_the_search_ends_where_no_shift_between_two_joints_of_a_point_would_help(asked, monkeypatch):
+def test_each_part_encloses_its_own_volume_with_both_sides_of_every_edge():
+    V, F, _ = muscle()
+    other = V * 0.6 + [0.2, 0, 0]
+    sheet = laid.Sheet([(V, F), (other, F)])
+    first, second = sheet.enclosed(2.0)
+    assert first[0] == pytest.approx(6 * meshops.volume(V, F))
+    assert second[0] == pytest.approx(first[0] * 0.6**3)
+    assert second[1] == pytest.approx(first[1] / 0.6**4)
+    sheet.F[-1] = sheet.F[-1, ::-1]
+    with pytest.raises(ValueError, match="enclose"):
+        sheet.enclosed(2.0)
+
+
+def test_the_volume_of_the_closed_surface_matters_even_with_points_that_cannot_move():
+    trial = Asked(poses=9)
+    trial.held[::17] = True
+    sheet = trial.sheet
+    initial = meshops.volume(sheet.V, sheet.F)
+
+    def loss(w):
+        return np.linalg.norm([meshops.volume(X, sheet.F) / initial - 1 for X in trial.at(w).transpose(1, 0, 2)])
+
+    before = trial.found()
+    trial.how["enclosed"] = 30000
+    after = trial.found()
+    assert np.allclose(after[trial.held], trial.W[trial.held])
+    assert np.allclose(after.sum(axis=1), 1) and (after >= 0).all()
+    assert loss(after) < loss(before) / 10
+    assert trial.cost(after) < trial.cost(before)
+    sheet.F = sheet.F[:-1]
+    with pytest.raises(ValueError, match="enclose"):
+        trial.found()
+
+
+@pytest.mark.parametrize("enclosed", [0.0, 300.0])
+def test_the_search_ends_where_no_shift_between_two_joints_of_a_point_would_help(asked, monkeypatch, enclosed):
+    monkeypatch.setitem(asked.how, "enclosed", enclosed)
     monkeypatch.setattr(laid, "STEPS", ((300, 0), (300, laid.KEPT)))
     monkeypatch.setitem(laid.SEARCH, "ridge", 1e-6)
     w, rng, by = asked.found(), np.random.default_rng(1), 1e-3
@@ -587,6 +627,26 @@ def built(request):
     return pickle.loads(stored.read_bytes())
 
 
+def test_the_long_head_of_the_triceps_stays_on_the_ulna_and_keeps_its_bulk_as_the_elbow_bends(built):
+    sk = built.skeleton
+    arm, bones = built.layers["muscles"], built.layers["bones"]
+    cells = {i.id: i.cell for i in built.instances}
+    own = arm.cell == cells["triceps_long_r"]
+    V = arm.V[own].astype(np.float64)
+    F = np.cumsum(own)[arm.F[own[arm.F[:, 0]]]] - 1
+    ulna = bones.F[bones.cell[bones.F[:, 0]] == cells["ulna_r"]]
+    near = tree.Surface(*meshops.compact(bones.V.astype(np.float64), ulna)).nearest(V)[2] < stretch.CONTACT
+    assert near.sum() >= stretch.MIN_CONTACTS
+    ref = meshops.volume(V, F)
+    for angle in (-8, 30, 60, 90, 120, 150):
+        M = pose.matrices(sk, {"forearm": {"flexion": angle}})
+        bone = M[sk.index("forearm_r")]
+        held = V[near] @ bone[:3, :3].T + bone[:3, 3]
+        X = pose.skin(V, arm.joints[own], arm.weights[own], M)
+        assert np.linalg.norm(X[near] - held, axis=1).max() < 0.0002, angle
+        assert abs(meshops.volume(X, F) / ref - 1) < 0.02, angle
+
+
 def test_the_searches_ask_for_no_pose_far_beyond_the_range_of_a_joint(built):
     flat = built.skeleton.config["binding"]["laid"]
     asked = [
@@ -613,6 +673,14 @@ def test_no_broad_muscle_stands_off_the_body_like_a_wing_or_lets_the_ribs_throug
         assert through <= body.THROUGH_LIMIT, (spec, other, round(through, 3))
 
 
+def test_lite_receives_the_same_vertices_as_the_full_model_with_its_own_weights(built):
+    for name, (points, joints, weights) in built.lighter.items():
+        instance = next(i for i in built.instances if i.structure.id == name and i.side == "r")
+        layer = built.layers[instance.structure.layer]
+        assert np.array_equal(points, layer.V[layer.cell == instance.cell])
+        assert len(points) == len(joints) == len(weights)
+
+
 def test_the_deltoid_keeps_its_bulk_all_round_the_shoulder(built):
     layer, sk = built.layers["muscles"], built.skeleton
     cells = [
@@ -627,7 +695,7 @@ def test_the_deltoid_keeps_its_bulk_all_round_the_shoulder(built):
         ({"upper_arm": {"abduction": 80}}, (0.85, 0.8, 0.85)),
         ({"scapula": {"elevation": -5}, "upper_arm": {"flexion": -130, "abduction": 8}}, (0.6, 0.55, 0.35)),
     ):
-        V = pose.skin(rest, layer.joints, layer.weights, pose.matrices(sk, spec))
+        V = pose.skinned(layer, pose.matrices(sk, spec))
         left = [meshops.volume(V, F) / meshops.volume(rest, F) for F in faces]
         assert (np.array(left) >= least).all(), (spec, np.round(left, 2))
 
@@ -648,14 +716,14 @@ def test_the_chest_stays_closed_under_raised_arms(built):
         {"shoulder": {"elevation": 21}, "upper_arm": {"flexion": 11, "abduction": 143, "rotation": 53}},
         {"upper_arm": {"flexion": 160, "abduction": 10, "rotation": -20}},
     ):
-        V = pose.skin(rest, layer.joints, layer.weights, pose.matrices(sk, spec))
+        V = pose.skinned(layer, pose.matrices(sk, spec))
         assert np.median(np.linalg.norm(V[upper] - V[lower], axis=1)) < 0.008, spec
         assert meshops.volume(V, faces) > 0.85 * meshops.volume(rest, faces), spec
 
 
 def test_the_chest_goes_round_the_head_of_the_humerus_to_a_raised_arm(built):
     sk = built.skeleton
-    V, joints, weights, F = rays.joined(built)
+    *_, F = rays.joined(built)
     cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in built.layers.values()])
     bone = np.isin(cell, [i.cell for i in built.instances if i.structure.id == "humerus"])
     for spec in (
@@ -663,7 +731,7 @@ def test_the_chest_goes_round_the_head_of_the_humerus_to_a_raised_arm(built):
         {"upper_arm": {"abduction": 148, "rotation": 45}},
     ):
         M = pose.matrices(sk, spec)
-        P = pose.skin(V, joints, weights, M)
+        P = rays.placed(built, M)
         head = [(M[j] @ np.append(sk.positions[j], 1))[:3] for j in map(sk.index, ("upper_arm_r", "upper_arm_l"))]
         near = (np.linalg.norm(P[F].mean(axis=1)[:, None] - head, axis=2) < 0.04).any(axis=1) & bone
         for elevation in (5, -15):
@@ -672,10 +740,10 @@ def test_the_chest_goes_round_the_head_of_the_humerus_to_a_raised_arm(built):
 
 
 def _posed(built, spec):
-    V, joints, weights, F = rays.joined(built)
+    *_, F = rays.joined(built)
     name = {i.cell: i.structure.id for i in built.instances}
     cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in built.layers.values()])
-    P = pose.skin(V, joints, weights, pose.matrices(built.skeleton, spec))
+    P = rays.placed(built, pose.matrices(built.skeleton, spec))
     return P, F, np.array([name.get(c, "") for c in cell])
 
 
@@ -744,7 +812,7 @@ def _in_a_hang(built, muscle):
     own, F = np.flatnonzero(layer.cell == cell), layer.F[layer.cell[layer.F[:, 0]] == cell]
     hang = {"shoulder": {"elevation": 21}, "upper_arm": {"flexion": 157, "abduction": -6, "rotation": -6}}
     rest, matrices = layer.V[own].astype(np.float64), pose.matrices(built.skeleton, hang)
-    return rest, pose.skin(rest, layer.joints[own], layer.weights[own], matrices), np.searchsorted(own, F)
+    return rest, pose.skinned(layer, matrices, own), np.searchsorted(own, F)
 
 
 def test_teres_minor_runs_straight_to_a_raised_arm(built):
@@ -774,10 +842,148 @@ def test_the_first_slip_of_serratus_stays_on_the_ribs_in_a_shrug(built):
     slip = slip[(V[:, 1] > top[1] - 0.03) & (V[:, 2] > angle[2] + 0.07)]
     assert len(slip) > 10
     matrices = pose.matrices(sk, {"scapula": {"elevation": 10}, "shoulder": {"elevation": 20}})
-    went = [pose.skin(layer.V[own].astype(np.float64), layer.joints[own], layer.weights[own], matrices) - layer.V[own]
-            for layer, own in ((muscles, slip), (bones, ribs))]  # fmt: skip
+    went = [pose.skinned(layer, matrices, own) - layer.V[own] for layer, own in ((muscles, slip), (bones, ribs))]
     beneath = cKDTree(bones.V[ribs]).query(muscles.V[slip])[1]
     assert np.linalg.norm(went[0] - went[1][beneath], axis=1).max() < 0.015
+
+
+def _two_sheets():
+    names = ["spine_05", "upper_arm_r", "forearm_r", "upper_arm_l", "forearm_l"]
+    sheets = {"wrap": {"under": ["core"], "trunk": True}}
+    sk = rig.Skeleton(
+        names, [-1, 0, 1, 0, 3], np.zeros((5, 3)), {}, {}, np.arange(5), {"binding": {"laid": {"sheets": sheets}}}
+    )
+    turns = np.array([pose.quat([0, 0, 1], angle) for angle in (0, 60, 120)])
+    drive = forms.Forms([forms.Form.of("arm", sk, ["forearm_r"], turns[:, None], np.eye(3)[:, 1:])])
+    stack = np.tile(np.eye(4), (3, 5, 1, 1))
+    stack[:, 2, :3, :3] = pose.qmat(turns)
+    m = model.Model(sk)
+    points, F, _ = muscle()
+    for cell, (name, size) in enumerate((("core", 0.9), ("wrap", 1.0))):
+        V = points * [size, 1, size]
+        part = catalog.Structure(name, cell, "muscles", "paired", "", {})
+        m.instances.append(model.Instance(f"{name}_r", part, cell, "r"))
+        joints = np.zeros((len(V), 1), np.uint16)
+        N, weights = meshops.vertex_normals(V, F), np.ones_like(joints, float)
+        m.layers[name] = model.Layer(name, V, N, None, joints, weights, F, np.full(len(V), cell), None)
+
+    for k, layer in enumerate(m.layers.values()):
+        layer.shapes = np.zeros((len(layer.V), 2, 6), np.float32)
+        scale = (0.15, 0.4)[k]
+        layer.shapes[:, k, :3] = layer.V * [scale, 0, scale]
+        layer.drive = drive
+    return m, stack
+
+
+def test_the_lying_check_sees_shapes_of_the_muscle_and_what_lies_under_it():
+    m, stack = _two_sheets()
+    layers = {k: dataclasses.replace(layer, shapes=None, drive=None) for k, layer in m.layers.items()}
+    plain = body.Lying(dataclasses.replace(m, layers=layers))(stack)
+    assert all(through[0] == apart[0] == 0 for apart, through, _ in plain)
+    lying = body.Lying(m)
+    rest, through, lifted = lying(stack)
+    assert rest == plain[0]
+    assert through[1][0] > body.THROUGH_LIMIT
+    assert lifted[0][0] > body.LYING_LIMIT
+    figure = lying.sheets.figure
+    expected = [np.concatenate([pose.skinned(layer, M) for layer in m.layers.values()]) for M in stack]
+    np.testing.assert_allclose(figure.positions(stack), expected, atol=1e-12)
+    np.testing.assert_allclose(list(figure.surface.each(stack)), expected, atol=1e-12)
+
+
+@pytest.mark.parametrize("step", [1, 3])
+def test_obstacles_and_contact_probes_follow_the_deformed_surface(step):
+    m, stack = _two_sheets()
+    surface = pose.Body(m, step=step)
+    for matrices in stack:
+        expected = np.concatenate([pose.skinned(layer, matrices)[::step] for layer in m.layers.values()])
+        mask = np.arange(len(expected)) % 3 != 0
+        for pick in (mask, np.flatnonzero(mask)[::-1], np.array([], int)):
+            np.testing.assert_allclose(surface._subset(pick).posed(matrices), expected[pick], atol=1e-12)
+
+
+def test_repeated_contact_probes_keep_the_points_below_the_joint_and_update_their_shape():
+    m, stack = _two_sheets()
+    sk = m.skeleton
+    layer = m.layers["wrap"]
+    forearm = sk.index("forearm_r")
+    layer.joints[:, 0] = forearm
+    surface = pose.Body(m, step=3, probes=len(layer.V))
+
+    class Obstacle:
+        def query(self, points, reach):
+            assert reach == surface.MARGIN
+            self.points = points
+            return np.full(len(points), np.inf), None
+
+    obstacle = Obstacle()
+    for angle, matrices in zip((0, 60, 120), stack):
+        q = np.tile(pose.quat([0, 0, 1], 0), (len(sk.names), 1))
+        q[forearm] = pose.quat([0, 0, 1], angle)
+        assert not surface.touches(q, sk.index("upper_arm_r"), (obstacle, None))
+        expected = pose.skinned(layer, matrices)[::3]
+        np.testing.assert_allclose(obstacle.points, expected, atol=1e-12)
+
+
+def test_a_moving_obstacle_follows_the_trial_rotation_even_when_bound_to_the_trunk():
+    m, _ = _two_sheets()
+    sk = m.skeleton
+    trunk, arm = m.layers.values()
+    joint, below = sk.index("upper_arm_r"), sk.index("forearm_r")
+    arm.joints[:, 0] = below
+    arm.V[:] = [0, 0, 0.1]
+    arm.shapes[:] = 0
+    trunk.V[:] = [0, 0, 0.2]
+    trunk.shapes[:] = 0
+    trunk.shapes[:, 0, 2] = -0.1
+    surface = pose.Body(m)
+    q = np.tile(pose.IDENTITY, (len(sk.names), 1))
+    obstacle = surface.obstacle(q, [joint])
+    for angle, expected in ((0, False), (60, True), (120, False), (60, True)):
+        q[below] = pose.quat([0, 0, 1], angle)
+        assert surface.touches(q, joint, obstacle) == expected
+
+
+def test_a_secondary_joint_weight_can_bring_the_obstacle_into_contact():
+    m, _ = _two_sheets()
+    sk = m.skeleton
+    trunk, arm = m.layers.values()
+    joint, below = sk.index("upper_arm_r"), sk.index("forearm_r")
+    for layer in (trunk, arm):
+        layer.shapes = layer.drive = None
+    trunk.V[:] = [0.1, 0, 0]
+    trunk.joints = np.tile([0, below], (len(trunk.V), 1))
+    trunk.weights = np.tile([0.75, 0.25], (len(trunk.V), 1))
+    arm.V[:] = [-0.05, 0, 0]
+    arm.joints = np.tile([below, 0], (len(arm.V), 1))
+    arm.weights = np.tile([1.0, 0.0], (len(arm.V), 1))
+    surface = pose.Body(m)
+    q = np.tile(pose.IDENTITY, (len(sk.names), 1))
+    obstacle = surface.obstacle(q, [joint])
+    assert not surface.touches(q, joint, obstacle)
+    q[joint] = pose.quat([0, 0, 1], 180)
+    assert surface.touches(q, joint, obstacle)
+
+
+def test_a_joint_sweep_keeps_the_shapes():
+    m, stack = _two_sheets()
+    faces = body.Faces(m)
+    for cell, layer in enumerate(m.layers.values()):
+        part = faces.only(faces.cell == cell)
+        vertices = np.unique(part.F)
+        assert len(vertices) == len(layer.V)
+        expected = [pose.skinned(layer, M) for M in stack]
+        np.testing.assert_allclose(part.figure.positions(stack)[:, vertices], expected, atol=1e-12)
+        np.testing.assert_allclose([P[vertices] for P in part.surface.each(stack)], expected, atol=1e-12)
+
+
+def test_a_volume_extreme_keeps_the_shapes():
+    m, stack = _two_sheets()
+    for M, (_, _, volume) in zip(stack, body.Faces(m)(stack)):
+        for cell, layer in enumerate(m.layers.values()):
+            posed = pose.skinned(layer, M)
+            expected = meshops.volume(posed, layer.F) / meshops.volume(layer.V, layer.F)
+            assert volume[cell] == pytest.approx(expected)
 
 
 def _bound(built, name, joints_of):
@@ -872,4 +1078,31 @@ def test_the_middle_trapezius_stays_beneath_the_lower_one(built):
     layer.V[lowest] -= [0, 0, 0.020]
     pushed = dataclasses.replace(built, layers={**built.layers, "muscles": layer})
     ok, detail = body.check_flecks(pushed, clips, motion)
+    assert not ok and "trapezius_lower_r" in detail
+
+
+def test_a_shape_can_push_the_middle_trapezius_through_the_lower_one(built):
+    sk, layer = built.skeleton, copy.copy(built.layers["muscles"])
+    joint = "forearm_r"
+    turns = np.array([pose.IDENTITY, pose.quat(sk.axes[joint]["flexion"], 60)])
+    form = forms.Form.of("test", sk, [joint], turns[:, None], np.array([[0.0], [1.0]]))
+    layer.drive, layer.shapes = forms.Forms([form]), np.zeros((len(layer.V), 1, 6), np.float32)
+    middle = np.flatnonzero(layer.cell == next(i.cell for i in built.instances if i.id == "trapezius_middle_r"))
+    lowest = middle[np.argsort(layer.V[middle, 1])[:12]]
+    layer.shapes[lowest, 0, 2] = -0.012
+    shaped = dataclasses.replace(built, layers={**built.layers, "muscles": layer})
+    motion = pose.Motion(sk, [])
+    motion.poses = {}
+    q = np.tile(pose.IDENTITY, (1, len(sk.names), 1))
+    clip = {"name": "turn", "times": [0], "rotations": q}
+    assert body.check_flecks(shaped, [clip], motion)[0]
+    q[0, sk.index(joint)] = turns[1]
+    for depth in (0.012, 0.020):
+        layer.shapes[lowest, 0, 2] = -depth
+        pushed = copy.copy(built.layers["muscles"])
+        pushed.V = pushed.V.copy()
+        pushed.V[lowest, 2] -= depth
+        direct = dataclasses.replace(built, layers={**built.layers, "muscles": pushed})
+        ok, detail = body.check_flecks(shaped, [clip], motion)
+        assert (ok, detail) == body.check_flecks(direct, [clip], motion)
     assert not ok and "trapezius_lower_r" in detail

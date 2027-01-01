@@ -8,13 +8,39 @@ import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
-from pipeline import native, pose, rays, rust
+from pipeline import meshops, native, pose, rays, rust
 from pipeline.paths import ROOT
 
 from .shapes import chain_skeleton, crossings_by_hand, crossings_of, first_hits_by_hand, sphere, tiny_model
 from .test_gpu import _scene
 
 EXPORTING = [path for path in sorted((ROOT / "pipeline").glob("*.rs")) if "no_mangle" in path.read_text()]
+
+
+def test_surface_projection_matches_numpy_for_faces_edges_and_collapsed_triangles(monkeypatch):
+    project = native.projector()
+    if project is None:
+        pytest.skip("needs matching dot product order")
+    rng = np.random.default_rng(42)
+    V = rng.normal(size=(90, 3))
+    F = np.arange(90).reshape(-1, 3)
+    F[0] = 0
+    F[1, 1] = F[1, 0]
+    P = np.vstack([V, V[F].mean(1), rng.normal(size=(70, 3))])[::2]
+    N = rng.normal(size=P.shape)[:, ::-1]
+    cases = [(P, V, F, N, k, aside) for k in (1, 2, 28, len(F)) for aside in (0.0, 0.02)]
+    monkeypatch.setattr(native, "projector", lambda: None)
+    expected = [meshops.onto(*case) for case in cases]
+    calls = []
+
+    def checked(*args):
+        calls.append(None)
+        project(*args)
+
+    monkeypatch.setattr(native, "projector", lambda: checked)
+    for case, wanted in zip(cases, expected):
+        np.testing.assert_allclose(meshops.onto(*case), wanted, rtol=0, atol=1e-14)
+    assert len(calls) == len(cases)
 
 
 def _alike(expected, got):

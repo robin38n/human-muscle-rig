@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { Meta, Palette, Rgb } from "./meta";
+import { type Meta, type Palette, type Rgb, layersOf } from "./meta";
 
 export const HIGHLIGHT: Rgb = [214, 48, 38];
 
@@ -19,7 +19,7 @@ export function createPaletteTexture(palette: Palette): THREE.DataTexture {
 function defaultCellColors(meta: Meta) {
   const colors: Rgb[] = new Array(meta.palette.cells).fill([200, 200, 200]);
   const soft = new Set<number>();
-  for (const layer of meta.layers) {
+  for (const layer of layersOf(meta)) {
     for (const [first, last] of [layer.cells, ...(layer.moreCells ?? [])]) {
       for (let c = first; c <= last; c++) {
         colors[c] = layer.defaultColor;

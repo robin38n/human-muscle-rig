@@ -5,9 +5,9 @@ import { GUIDE_LAYER, centreOfMass, createGuide, guideTop, segmentsOf } from "./
 import { Rig, fromRotations } from "./rig";
 
 const PIPELINE = {
-  rest: [0, 0.873519, 0.079438],
-  chin_up_hang: [0, 0.944718, 0.019757],
-  plank: [0, 0.166741, 0.881221],
+  rest: [0, 0.873347, 0.079658],
+  chin_up_hang: [0, 0.944886, 0.017012],
+  plank: [0, 0.166102, 0.881422],
 } as const;
 
 describe.skipIf(!meta)("the centre of mass", () => {
@@ -39,6 +39,14 @@ describe.skipIf(!meta)("the centre of mass", () => {
     const hands = Math.max(...world.position.map((p) => p.y));
     expect(guideTop(world)).toBeGreaterThan(hands + 0.1);
     expect(guideTop(world)).toBeGreaterThan(centreOfMass(segments, world).y);
+  });
+
+  it("places the hanging body directly under the bar", () => {
+    const world = worldOf("chin_up_hang");
+    const bar = m.setups[m.poses.chin_up_hang.setup!].props!.find((p) => p.id === "bar")!;
+    const centre = centreOfMass(segments, world);
+    expect(centre.y).toBeLessThan(bar.at[1]);
+    expect(centre.z).toBeCloseTo(bar.at[2], 5);
   });
 });
 

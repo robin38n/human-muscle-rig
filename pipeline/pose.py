@@ -4,8 +4,9 @@ import threading
 
 import numpy as np
 
-from . import motionfile, native, props
+from . import forms, motionfile, native, props
 from .paths import BODIES
+from .tree import Tree
 
 FPS = 30
 IDENTITY = np.array([0.0, 0.0, 0.0, 1.0])
@@ -112,6 +113,12 @@ def girdle(skeleton, rule, side):
     return chain[::-1]
 
 
+def humerus_axis(skeleton, arm):
+    along = skeleton.bone(arm)
+    axis = skeleton.axes[skeleton.names[arm]].get("rotation", along)
+    return axis if axis @ along > 0 else -axis
+
+
 def columns(skeleton):
     return _columns(Own(skeleton))
 
@@ -157,7 +164,7 @@ def _figure(own):
         brought_share=[share for *_, share in with_],
         rhythm=[rule[name] for name in ("from", "share", "limit")] if rule else [0.0] * 3,
         arms=arms,
-        arm_bones=[sk.bone(arm) for arm in arms],
+        arm_bones=[humerus_axis(sk, arm) for arm in arms],
         first_carrying=_first(carrying := [girdle(sk, rule, side) for side in sides]),
         carrying=_flat(carrying),
         first_lifted=_first(lifted),
@@ -363,11 +370,74 @@ class Body:
     TOUCHING = 3
     PROBES = 1500
 
-    def __init__(self, m, step=3):
+    def __init__(self, m, step=3, probes=1500):
+        self.skeleton = m.skeleton
+        self.probes = probes
+        self._targets = {}
+        self._obstacles = {}
         layers = [(la, thinned(la.cell, step)) for la in m.layers.values()]
+        self.surface = None
+        if any(getattr(la, "shapes", None) is not None for la, _ in layers):
+            self.surface = Skinned.of(m.skeleton, layers)
+            self.V, self.joints, self.weights = self.surface.V, self.surface.joints, self.surface.weights
+            return
         self.V, self.joints, self.weights = (
             np.concatenate([getattr(la, name)[own] for la, own in layers]) for name in ("V", "joints", "weights")
         )
+        self.V = self.V.astype(np.float64, copy=False)
+
+    def obstacle(self, q, limbs):
+        key = frozenset(limbs)
+        if key not in self._obstacles:
+            self._obstacles[key] = self._parts(key)
+        fixed, moving = self._obstacles[key]
+        matrices = skin_matrices(self.skeleton, world_matrices(self.skeleton, q))
+        return Tree(fixed.posed(matrices)), moving
+
+    def _parts(self, limbs):
+        own = set().union(*(self.skeleton.limb(j) for j in limbs))
+        outside = ~np.isin(self.joints[:, 0], list(own))
+        turns = own.copy()
+        for rider, kept in self.skeleton.keeps.items():
+            way = _way(self.skeleton.parents, self.skeleton.parents[rider], kept)
+            if any(j in turns for j, _ in way):
+                turns.update(self.skeleton.below(rider))
+        moving = (np.isin(self.joints, list(turns)) & (self.weights > 0)).any(axis=1)
+        if self.surface is not None:
+            for _, moves in self.surface.shaped:
+                for rows, _ in moves:
+                    moving[rows] = True
+        still = np.flatnonzero(outside & ~moving)
+        fixed = Skinned(self.skeleton, self.V[still], self.joints[still], self.weights[still])
+        pick = np.flatnonzero(outside & moving)
+        return fixed, self._subset(pick) if len(pick) else None
+
+    def _subset(self, pick):
+        if self.surface is not None:
+            return self.surface.subset(self.skeleton, pick)
+        return Skinned(self.skeleton, self.V[pick], self.joints[pick], self.weights[pick])
+
+    def _target(self, joint):
+        below = {*self.skeleton.below(joint)} - {joint, *self.skeleton.helpers(joint)}
+        pick = np.flatnonzero(np.isin(self.joints[:, 0], list(below)))
+        return self._subset(pick[:: max(1, len(pick) // self.probes)])
+
+    def touches(self, q, joint, obstacle):
+        if joint not in self._targets:
+            self._targets[joint] = self._target(joint)
+        fixed, moving = obstacle
+        matrices = skin_matrices(self.skeleton, world_matrices(self.skeleton, q))
+        P = self._targets[joint].posed(matrices)
+        near = fixed.query(P, reach=self.MARGIN)[0] < self.MARGIN
+        if moving is not None and len(P) and near.sum() < self.TOUCHING:
+            Q = moving.posed(matrices)
+            for axis, points in enumerate(P.T):
+                x = Q[:, axis]
+                Q = Q[(x >= points.min() - self.MARGIN) & (x <= points.max() + self.MARGIN)]
+                if not len(Q):
+                    return False
+            near |= Tree(Q).query(P, reach=self.MARGIN)[0] < self.MARGIN
+        return int(near.sum()) >= self.TOUCHING
 
 
 def thinned(cell, step):
@@ -377,13 +447,22 @@ def thinned(cell, step):
 
 @functools.lru_cache(maxsize=4)
 def _laid(own):
-    return points(own.it.V, own.it.joints, own.it.weights)
+    body = own.it
+    return points(body.V, body.joints, body.weights, body.surface.shaped if body.surface else ())
 
 
-def points(V, joints, weights):
+def points(V, joints, weights, shaped=()):
     held = weights != 0
     first = np.cumsum([0, *held.sum(axis=1)])
-    return native.struct("points", "Points", places=V, first=first, joints=joints[held], weights=weights[held])
+    return native.struct(
+        "points",
+        "Points",
+        places=V,
+        first=first,
+        joints=joints[held],
+        weights=weights[held],
+        forms=forms.driven(shaped),
+    )
 
 
 def _tidy(value):
@@ -391,8 +470,8 @@ def _tidy(value):
     return int(value) if value.is_integer() else value
 
 
-def rounded(values):
-    return [round(float(v), 6) + 0.0 for v in values]
+def rounded(values, digits=6):
+    return [round(float(v), digits) + 0.0 for v in values]
 
 
 def decompose(axes, q, limits=None):
@@ -451,10 +530,23 @@ BLOCK = 8
 
 
 def skinned(layer, matrices, points=slice(None)):
-    return skin(layer.V[points].astype(np.float64), layer.joints[points], layer.weights[points], matrices)
+    return skin(forms.moved(layer, matrices, points), layer.joints[points], layer.weights[points], matrices)
+
+
+def shapes(layers):
+    start, out = 0, []
+    for layer in layers:
+        if getattr(layer, "shapes", None) is not None:
+            out.append(
+                (layer.drive, [Skinned._moves(layer.shapes[:, k, :3], start) for k in range(layer.shapes.shape[1])])
+            )
+        start += len(layer.V)
+    return out
 
 
 class Skinned:
+    shaped = ()
+
     def __init__(self, skeleton, V, joints, weights):
         assert joints.max(initial=0) < len(skeleton.names), "a point hangs on a joint the skeleton lacks"
         self.V, self.joints, self.weights = V.astype(np.float64), joints, weights.astype(np.float64)
@@ -464,6 +556,86 @@ class Skinned:
         carried = values != 0
         ends = np.cumsum(np.count_nonzero(carried, axis=(1, 2)))
         self.carried = np.append(0, ends).astype(np.int32), columns[carried], values[carried]
+
+    @classmethod
+    def of(cls, skeleton, picks):
+        picks = list(picks)
+        points = [la.V[own] for la, own in picks]
+        parts = (np.concatenate([getattr(la, k)[own] for la, own in picks]) for k in ("joints", "weights"))
+        out = cls(skeleton, np.concatenate(points), *parts)
+        start = 0
+        for (layer, own), P in zip(picks, points):
+            if getattr(layer, "shapes", None) is not None and len(P):
+                out._add_shapes(layer, own, start)
+            start += len(P)
+        return out
+
+    def _add_shapes(self, layer, points, start):
+        moves = [self._moves(layer.shapes[points, k, :3], start) for k in range(layer.shapes.shape[1])]
+        if any(len(rows) for rows, _ in moves):
+            self.shaped = (*self.shaped, (layer.drive, moves))
+
+    @staticmethod
+    def _moves(moves, start):
+        own = np.flatnonzero(np.abs(moves).max(axis=1) > 0)
+        return start + own, np.ascontiguousarray(moves[own], np.float64)
+
+    @staticmethod
+    def _selected(rows, chosen):
+        if not len(rows):
+            return rows, rows
+        at = np.searchsorted(rows, chosen).clip(max=len(rows) - 1)
+        found = np.flatnonzero(rows[at] == chosen)
+        return found, at[found]
+
+    def _indices(self, points):
+        if isinstance(points, slice):
+            return np.arange(*points.indices(len(self.V)))
+        points = np.asarray(points)
+        if points.dtype == bool:
+            return np.flatnonzero(points)
+        return points % len(self.V) if np.any(points < 0) else points
+
+    def subset(self, skeleton, points):
+        out = Skinned(skeleton, self.V[points], self.joints[points], self.weights[points])
+        if not self.shaped:
+            return out
+        points = self._indices(points)
+        for drive, moves in self.shaped:
+            selected = []
+            for rows, shifted in moves:
+                own, at = self._selected(rows, points)
+                selected.append((own, shifted[at]))
+            if any(len(rows) for rows, _ in selected):
+                out.shaped = (*out.shaped, (drive, selected))
+        return out
+
+    def _apply(self, P, stack, points=None):
+        joints, weights = self.joints, self.weights
+        if points is not None:
+            joints, weights = joints[points], weights[points]
+        columns = np.ascontiguousarray(joints, np.int32)
+        frames = np.ascontiguousarray(stack[:, :, :3], np.float64)
+        for drive, moves in self.shaped:
+            shares = drive.of_matrices(stack)
+            shares[np.abs(shares) <= 1e-9] = 0
+            for share, (rows, moved) in zip(shares.T, moves):
+                if not len(rows) or not share.any():
+                    continue
+                if points is not None:
+                    rows, at = self._selected(rows, points)
+                    if not len(rows):
+                        continue
+                    moved = moved[at]
+                native.compiled("posed", "shifted")(
+                    np.ascontiguousarray(rows, np.int64),
+                    moved,
+                    np.ascontiguousarray(share),
+                    columns,
+                    weights,
+                    frames,
+                    P,
+                )
 
     def posed(self, matrices):
         return next(self.each(matrices[None]))
@@ -475,11 +647,18 @@ class Skinned:
             matrices = stack[start : start + count, :, :3].transpose(1, 3, 0, 2)
             P = np.empty((count, len(self.V), 3))
             posed(*self.carried, np.ascontiguousarray(matrices, float).reshape(-1, 3), P)
+            if self.shaped:
+                self._apply(P, stack[start : start + count])
             yield from P
             start += count
 
     def skinned(self, some, matrices):
-        return skin(self.V[some], self.joints[some], self.weights[some], matrices)
+        P = skin(self.V[some], self.joints[some], self.weights[some], matrices)
+        if not self.shaped:
+            return P
+        points = None if isinstance(some, slice) and some == slice(None) else self._indices(some)
+        self._apply(P[None], matrices[None], points)
+        return P
 
     def along(self, matrices, direction):
         return self.posed(matrices) @ np.asarray(direction, float)
@@ -496,6 +675,9 @@ class Surface(Skinned):
         super().__init__(m.skeleton, V, joints, weights)
         self.cell = np.concatenate([la.cell for la in layers])
         starts = np.cumsum([0] + [len(la.V) for la in layers[:-1]])
+        for la, start in zip(layers, starts):
+            if getattr(la, "shapes", None) is not None:
+                self._add_shapes(la, slice(None), start)
         self.faces = np.asfortranarray(np.concatenate([la.F.astype(np.int64) + s for la, s in zip(layers, starts)]))
         self.faces.flags.writeable = False
         self._bound = {}
