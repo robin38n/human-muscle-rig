@@ -55,12 +55,21 @@ def test_a_checkpoint_changes_only_when_the_entire_write_succeeds(tmp_path, prot
 def test_pool_obeys_the_process_budget_before_limiting_worker_threads(monkeypatch):
     monkeypatch.setenv("PIPELINE_JOBS", "3")
     monkeypatch.setattr(os, "cpu_count", lambda: 32)
-    with patch.object(solve, "ProcessPoolExecutor") as pool:
-        solve.run([])
-        assert pool.call_args.args[0] == 3
+    for on_card, asked, crews in ((0, None, [3]), (2, None, [2, 1]), (2, 2, [2]), (1, 1, [1])):
+        monkeypatch.setattr(solve.device, "on_card", lambda workers, many=on_card: many)
+        with patch.object(solve, "ProcessPoolExecutor") as pool:
+            solve.run([], workers=asked)
+        assert [call.args[0] for call in pool.call_args_list] == crews
+        starts = [call.args[2] for call in pool.call_args_list]
+        assert starts == [None, solve.device.without_card][: len(crews)]
         assert os.environ["PIPELINE_JOBS"] == "3"
-        solve.run([], workers=2)
-        assert pool.call_args.args[0] == 2
+
+
+def test_the_card_gets_the_longest_chains_and_the_processor_what_little_hangs_on(tmp_path, monkeypatch):
+    chain, leaves = [at(20, 0), at(40, 0), at(60, 0)], [at(0, 10), at(0, -30)]
+    works = [_work(tmp_path, monkeypatch, [*leaves, *chain], REST)]
+    assert solve._chains(works[0].ways) == {leaves[0]: 1, leaves[1]: 1, **dict(zip(chain, (3, 2, 1)))}
+    assert [place for _, place, _ in solve._longest_first(works)] == [chain[0], leaves[1], leaves[0]]
 
 
 def test_a_worker_keeps_surface_trees_only_until_the_region_changes(monkeypatch):
@@ -169,6 +178,7 @@ def _work(tmp_path, monkeypatch, wanted, *rests):
     own, free = object.__new__(solve._Work), types.SimpleNamespace(clash=lambda *_, **__: [])
     own.name, own.log, own.folder, own.path, own.own, own.stamp = "arm", lambda *_: None, tmp_path, None, free, ""
     own.wanted, own.done, own.busy, own.barred, own.missed = wanted, dict.fromkeys(rests), set(), set(), {}
+    own.looked = set()
     own.deep = np.inf
     own.ways = solve.plan(wanted, own.done)
     monkeypatch.setattr(solve, "_key", lambda *_: "")
@@ -179,26 +189,26 @@ def test_which_worker_is_done_first_does_not_change_the_ways(tmp_path, monkeypat
     a, b, goal = at(10, 10), at(0, 30), at(20, 30)
     own = _work(tmp_path, monkeypatch, [a, b, goal], REST)
     for place in (a, b):
-        assert own.next()[0] == place
+        assert own.ready()[0][0] == place
         own.busy.add(place)
     own.done[b] = own.busy.discard(b)
-    assert own.next() is None
+    assert not own.ready()
     own.done[a] = own.busy.discard(a)
-    assert own.next()[:2] == (goal, a)
+    assert own.ready()[0] == (goal, a)
 
 
 def test_what_failed_is_tried_another_way_only_once_the_rest_is_done(tmp_path, monkeypatch):
     a, b = at(30, 0), at(60, 0)
     own = _work(tmp_path, monkeypatch, [a, b], REST)
     own.busy.add(a)
-    assert own.next() is None
+    assert not own.ready()
     own.busy.clear()
     own.noted(a, types.SimpleNamespace(reached=False, source=REST))
-    assert own.next()[:2] == (b, REST)
+    assert own.ready()[0] == (b, REST)
     own.done[b] = None
-    assert own.next()[:2] == (a, b)
+    assert own.ready()[0] == (a, b)
     own.noted(a, types.SimpleNamespace(reached=False, source=b))
-    assert own.next() is None and own.share() == 1.0
+    assert not own.ready()
 
 
 @pytest.mark.parametrize("settled", [True, False])
@@ -206,31 +216,31 @@ def test_a_restart_can_replay_both_attempts_without_repeating_the_first_failure(
     a, b = at(30, 0), at(60, 0)
     work = _work(tmp_path, monkeypatch, [a, b], REST)
     for goal, source, ok in ((a, REST, False), (b, REST, True), (a, b, settled)):
-        assert work.next()[:2] == (goal, source)
+        assert work.ready()[0] == (goal, source)
         report = solve.equilibrium.Report(1, ok, "" if ok else "stopped")
         result = solve.Place(*goal, None, None, report, source=source)
         work.came(goal, source, result, "")
-    assert work.next() is None
+    assert not work.ready()
     replay = _work(tmp_path, monkeypatch, [a, b], REST)
-    assert replay.next() is None
+    assert not replay.ready()
     assert replay.barred == work.barred and replay.done.keys() == work.done.keys()
     assert replay.places()[a].source == b
     stale = _work(tmp_path, monkeypatch, [a, b], REST)
     monkeypatch.setattr(solve, "_key", lambda *_: "changed")
-    assert stale.next()[:2] == (a, REST)
+    assert stale.ready()[0] == (a, REST)
 
 
 def test_a_failure_on_one_way_is_not_taken_for_that_on_another(tmp_path, monkeypatch):
     goal, slack = at(-8, 0, load=0.5), ((0.0, 0.0), 0.0)
     own = _work(tmp_path, monkeypatch, [goal], REST, slack)
-    first = own.next()[1]
+    first = own.ready()[0][1]
     failed = types.SimpleNamespace(
         key="", source=first, reached=False, report=types.SimpleNamespace(why="barred"), given=[]
     )
     monkeypatch.setattr(solve.pickle, "loads", lambda _: failed)
     (tmp_path / f"{solve.named(goal)}.pkl").write_bytes(b"")
-    second = own.next()
-    assert second[:2] == (goal, slack if first == REST else REST)
+    second = _work(tmp_path, monkeypatch, [goal], REST, slack).ready()[0]
+    assert second == (goal, slack if first == REST else REST)
 
 
 class _Pressed:
@@ -265,13 +275,13 @@ def test_an_old_solution_with_a_released_contact_and_its_children_need_a_new_res
     found = solve.kept_places("arm", tmp_path)[1]
     assert near not in found and far not in found
     now = work()
-    assert now.next()[:2] == (near, REST)
+    assert now.ready()[0] == (near, REST)
     fixed = old.done[near]
     fixed.key = solve._result_key(fixed.key, fixed.given)
     now.came(near, REST, fixed, "")
     found = solve.kept_places("arm", tmp_path)[1]
     assert near in found and far not in found
-    assert work().next()[:2] == (far, near)
+    assert work().ready()[0] == (far, near)
 
 
 def test_a_pose_without_room_is_told_at_once_and_no_way_leads_to_it_or_on_from_it(tmp_path, monkeypatch):

@@ -1,3 +1,4 @@
+import contextlib
 import dataclasses
 import os
 import pickle
@@ -360,6 +361,15 @@ def plan(places, done, barred=(), deep=np.inf, passes=None):
     return out
 
 
+def _chains(ways):
+    of, out = dict(ways), {}
+    for place in of:
+        long = 1
+        while place in of and out.get(place, 0) < long:
+            out[place], place, long = long, of[place], long + 1
+    return out
+
+
 def places_of(spec, sets, load="reference"):
     out = [(tuple(map(float, a)), load) for kind in sets if kind != "activation" for a in spec.get(kind, ())]
     if "activation" in sets:
@@ -390,7 +400,7 @@ class _Work:
         start = load if load in ("reference", "passive") else 0.0
         loads = dict.fromkeys((start, *((0.0,) * ("activation" in sets))))
         self.done = {p.id: p for p in (at_rest(self.own, given, self.stamp) for given in loads)}
-        self.barred, self.missed, spec = set(), {}, anatomy.table()["regions"][name]
+        self.barred, self.missed, self.looked, spec = set(), {}, set(), anatomy.table()["regions"][name]
         self.deep = spec.get("deep", np.inf)
         self.ways = self._laid(spec, sets, load)
         self.wanted = [place for place, _ in self.ways]
@@ -440,8 +450,9 @@ class _Work:
             self.barred.add((place, found.source))
             self.missed[place] = found
 
-    def next(self):
+    def ready(self):
         while True:
+            out = []
             for place, source in self.ways:
                 if (
                     source not in self.done
@@ -450,30 +461,41 @@ class _Work:
                     or (place, source) in self.barred
                 ):
                     continue
-                file = self.folder / f"{named(place)}.pkl"
-                key = _key(self.stamp, self.own, place, self.done[source])
-                held = pickle.loads(file.read_bytes()) if file.exists() else None
-                if held and held.source != source:
-                    prior = self.folder / "first" / file.name
-                    if prior.exists():
-                        held = pickle.loads(prior.read_bytes())
-                if held and held.source == source and held.key == _result_key(key, held.given):
-                    self.noted(place, held)
-                    self.log(f"  {self.name} {named(place)}: kept, {'at rest' if held.reached else held.report.why}")
+                if self._kept(place, source):
                     break
-                job = self.path, place, self.done[source], key
-                if self.starts and place[1] == "reference" and not self.done[source].given:
-                    prior = self.starts.get(_route(self.own, place, self.done[source]))
-                    if prior is not None:
-                        job += (Place(*place, *prior, equilibrium.Report(0.0, False, "initial estimate")),)
-                return place, source, job
+                out.append((place, source))
             else:
                 asked = [p for p in self.wanted if p not in self.done and self.tried(p) < TRIES]
-                if self.busy or not self.barred or not asked:
-                    return None
+                if out or self.busy or not self.barred or not asked:
+                    return out
                 self.ways = plan(asked, sorted(self.done, key=named), self.barred, self.deep, self._passes)
                 if not self.ways:
-                    return None
+                    return []
+
+    def _kept(self, place, source):
+        if (place, source) in self.looked:
+            return False
+        self.looked.add((place, source))
+        file = self.folder / f"{named(place)}.pkl"
+        held = pickle.loads(file.read_bytes()) if file.exists() else None
+        if held and held.source != source:
+            prior = self.folder / "first" / file.name
+            if prior.exists():
+                held = pickle.loads(prior.read_bytes())
+        key = _key(self.stamp, self.own, place, self.done[source])
+        if not held or held.source != source or held.key != _result_key(key, held.given):
+            return False
+        self.noted(place, held)
+        self.log(f"  {self.name} {named(place)}: kept, {'at rest' if held.reached else held.report.why}")
+        return True
+
+    def job(self, place, source):
+        begin, before = self.done[source], None
+        if self.starts and place[1] == "reference" and not begin.given:
+            before = self.starts.get(_route(self.own, place, begin))
+        if before is not None:
+            before = Place(*place, *before, equilibrium.Report(0.0, False, "initial estimate"))
+        return self.path, place, begin, _key(self.stamp, self.own, place, begin), before
 
     def tried(self, place):
         return sum(place == p for p, _ in self.barred)
@@ -488,12 +510,25 @@ class _Work:
         self.noted(place, found)
         self.log(f"  {self.name} {named(place)} from {named(source)}: {_told(found)}; {told}")
 
-    def share(self):
-        left = sum(p not in self.done and self.tried(p) < TRIES for p in self.wanted)
-        return (len(self.busy) + 1) / (1 + left)
-
     def places(self):
         return {**{p: q for p, q in self.missed.items() if p not in self.done}, **self.done}
+
+
+def _longest_first(works):
+    every = []
+    for work in works:
+        ready = work.ready()
+        long = _chains(work.ways) if ready else {}
+        every += [(long[place], float(np.linalg.norm(place[0])), (work, place, source)) for place, source in ready]
+    return [asked for *_, asked in sorted(every, key=lambda one: one[:2], reverse=True)]
+
+
+def _crews(workers, stack):
+    on_card = device.on_card(workers)
+    for many, left, start in ((on_card, 0, None), (workers - on_card, on_card, on_card and device.without_card)):
+        if many:
+            pool = ProcessPoolExecutor(many, get_context("spawn"), start or None)
+            yield stack.enter_context(pool), many, left
 
 
 def run(
@@ -521,25 +556,25 @@ def run(
             anatomy.release()
         works.append(work)
     del halves
-    workers = workers or device.workers(parallel.jobs())
+    workers = workers or parallel.jobs()
     given = {"PIPELINE_JOBS": str(threads), "OPENBLAS_NUM_THREADS": str(threads)}
     before, running = {k: os.environ.get(k) for k in given}, {}
     os.environ.update(given)
     try:
-        with ProcessPoolExecutor(workers, mp_context=get_context("spawn")) as pool:
+        with contextlib.ExitStack() as stack:
+            crews = list(_crews(workers, stack))
             while True:
-                while len(running) < workers:
-                    ready = ((work, work.next()) for work in sorted(works, key=_Work.share))
-                    work, asked = next(((work, asked) for work, asked in ready if asked), (None, None))
-                    if work is None:
-                        break
-                    place, source, given_ = asked
-                    work.busy.add(place)
-                    running[pool.submit(_reach, *given_)] = work, place, source
+                for pool, many, left in crews:
+                    while [own for own, *_ in running.values()].count(pool) < many:
+                        if len(ready := _longest_first(works)) <= left:
+                            break
+                        work, place, source = ready[-1 if left else 0]
+                        work.busy.add(place)
+                        running[pool.submit(_reach, *work.job(place, source))] = pool, work, place, source
                 if not running:
                     break
                 for future in wait(running, return_when=FIRST_COMPLETED).done:
-                    work, place, source = running.pop(future)
+                    _, work, place, source = running.pop(future)
                     work.busy.discard(place)
                     work.came(place, source, *future.result())
     finally:
