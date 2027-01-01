@@ -44,7 +44,7 @@ Until 2026-12-28 these files held all of that as well: [as they were](https://gi
 - [38. The arm takes the blade's share behind the body](38-arm-behind-the-body.md)
 - [39. A joint range widens only for a case that needs it](39-ranges-widen-for-a-case.md)
 - [22. What a body can take is data](22-limits-of-a-pose-are-data.md)
-- [70. The limbs' muscles get their shape from volumes solved before a release](70-muscles-from-solved-volumes.md)
+- [71. The limbs' muscles get their shape from volumes solved before a release](71-muscles-from-solved-volumes.md)
 
 ## Poses, holds and clips
 
