@@ -111,6 +111,40 @@ What the tests hold the result to:
 
 What the ranges and rules of `rig/limits.yaml` go by, in degrees unless it says otherwise.
 
+### The ranges
+
+Counted between the bones, as a goniometer reads them. An outer end lies where 97 to 98 of 100 people have stopped, or at the mean and twice the spread. Where people who train for it go further on average, it lies there. An easy end is the mean of people who do not train for it. A single number in the table is a mean, the one in brackets is what 97.5 of 100 people do not pass.
+
+| Range | Men | Women | Source |
+|---|---|---|---|
+| elbow bent, and beyond straight | 145 (158), 1 (10) | 150 (160), 5 (14) | [CDC](https://archive.cdc.gov/www_cdc_gov/ncbddd/jointrom/index.html) |
+| palm turned down, and up | 77 (90), 85 (102) | 82 (92), 91 (112) | CDC |
+| wrist back, and bent | by itself 66 to 70, 70 to 73; pressed 79 ± 10, 87 ± 9 | 74 to 76, 80; 84 ± 8, 90 ± 13 | [J Hand Microsurg 2019;11:88](https://doi.org/10.1055/s-0038-1676134), [J Physiol Anthropol 2016;35:23](https://doi.org/10.1186/s40101-016-0112-8) |
+| wrist to the thumb, and to the little finger | 23 to 24, 33 to 37; 95 of 100 stop at 37, 48 | 23 to 26, 37 to 38; 36, 43 | the same, [NASA-STD-3000](https://standards.nasa.gov/system/files/tmp/MSIS%20NASA-STD-3000-V1_0.pdf), figure 3.3.2.3.1-1 |
+| fingers at the knuckles, bent and back | 80 to 84 ± 10, 22 to 31 ± 8 to 15, both sexes | the same | [Hand 2019;14:259](https://doi.org/10.1177/1558944717736823) |
+| fingers in the middle, and at the tip, from end to end | 101 to 109 ± 6, 84 to 95 ± 12, both sexes | the same | [J Orthop Surg Res 2019;14:173](https://doi.org/10.1186/s13018-019-1177-y) |
+| thumb at its base, and at the tip, bent and back | 60 (43 to 70) and 8, 88 (80 to 90) and 12, both sexes | the same | [Hand 2013;8:179](https://doi.org/10.1007/s11552-013-9492-y) |
+| arm forwards | 169 (181) | 172 (181) | CDC |
+| arm behind the body | 66 ± 5; in a dip 88 ± 9 | 68 ± 7 | J Physiol Anthropol 2016, [Int J Environ Res Public Health 2022;19:13211](https://doi.org/10.3390/ijerph192013211), swimmers below |
+| thigh raised | 130 (143) | 134 (148) | CDC |
+| thigh turned in, and out | 37 ± 7, 47 ± 8 | 48 ± 9, 41 ± 8; dancers of both sexes 61 ± 6 out | J Physiol Anthropol 2016, [BMC Musculoskelet Disord 2025;26:444](https://doi.org/10.1186/s12891-025-08692-y) |
+| knee bent | 138 (151); kneeling on it 161 ± 3 | 142 (154) | CDC, [J Orthop Surg Res 2022;17:192](https://doi.org/10.1186/s13018-022-03080-x) |
+| foot down | 55 (71) | 62 (79) | CDC |
+| sole turned in, and out | 21 ± 6, 14 ± 5 | 25 ± 6, 17 ± 5 | [J Athl Train 2011;46:126](https://doi.org/10.4085/1062-6050-46.2.126) |
+| toes up, the big one against its bone in the foot | 73 ± 16, both sexes | the same | [J Foot Ankle Res 2015;8:63](https://doi.org/10.1186/s13047-015-0122-5) |
+| neck forwards, back, to a side, turned | 65 ± 12, 61 ± 9, 43 to 45 ± 12, 71 to 75 ± 8, both sexes; 95 of 100 stop at 71, 103, 64, 100 | 84, 103, 63 to 77, 109 | [Chiropr Man Therap 2019;27:9](https://doi.org/10.1186/s12998-018-0223-x), NASA-STD-3000 |
+| lower back forwards, and back | 54 ± 9, 26 ± 9 | 53 ± 9, 35 ± 11 | [PLoS One 2014;9:e116186](https://doi.org/10.1371/journal.pone.0116186) |
+| chest forwards, and back | 12 ± 4, 11 ± 4 | 12 ± 4, 8 ± 4 | [J Orthop Sports Phys Ther 2011;41:266](https://doi.org/10.2519/jospt.2011.3456) |
+| trunk to a side, and turned | 25 ± 4, 52 ± 9 | 21 ± 4, 44 ± 11 | J Physiol Anthropol 2016 |
+
+- **From the CDC** come single measurements of 114 men and 143 women aged 20 to 44, moved by an examiner. The percentiles were worked out from them here, from the mean of both sides of each person.
+- **Where the bones stop it earlier:** in the deepest bend the front tip of the ulna meets the upper arm bone, so the elbow ends at 150 and 154. The bones of the knee touch when it stands straight, so it goes 2 beyond straight, although people go further.
+- **Trunk to a side:** measured on the line to the lowest vertebra of the neck, as in the study, the joints at their ends give 28 in both bodies.
+- **Arm behind the body:** nobody was found who was measured further than in a dip or as a swimmer. The end is their mean and once the spread.
+- **Choices of this project:** the ranges of the pelvis, which tips the whole trunk, of the collarbone and the shoulder blade at will, of the thumb's saddle joint and of the toes downwards; that the middle and the end of a finger stop when straight; the outer ends of neck and trunk, which lie within what was measured, and their easy ends at about two thirds of the way.
+
+### The rules
+
 | Rule | Measured | Source |
 |---|---|---|
 | `hamstrings` | a straight leg raised to 88 ± 9 untrained, 130 to 155 by dancers, 122 to 182 by gymnasts, all with the pelvis' tilt in it; 98 ± 19 with the pelvis held | [PeerJ 2020;8:e9237](https://doi.org/10.7717/peerj.9237), [J Sports Sci Med 2014;13:105](https://pmc.ncbi.nlm.nih.gov/articles/PMC3918545/), [Phys Sportsmed 2024;52:200](https://doi.org/10.1080/00913847.2023.2215775) |
@@ -135,7 +169,7 @@ What the ranges and rules of `rig/limits.yaml` go by, in degrees unless it says 
 
 ## How the shoulder moves with the arm
 
-What the `shoulder_rhythm` of `rig/joints.yaml` and `tests/test_strung.py` go by, in degrees, against the trunk with the arm raised to about 145.
+What the `shoulder_rhythm` of `rig/joints.yaml` and `tests/test_strung.py` go by, in degrees, against the trunk with the arm raised to about 145. The two axes are fitted to these and to the chest of both bodies, so that the blade neither lies in a rib nor stands far off one while the arm rises.
 
 | Where | Measured | Source |
 |---|---|---|
@@ -144,15 +178,17 @@ What the `shoulder_rhythm` of `rig/joints.yaml` and `tests/test_strung.py` go by
 | arm | on the chest it reaches 148 ± 24 to the front and 156 ± 11 to the side; the spine gives the rest | [BMC Musculoskelet Disord 2024;25:993](https://doi.org/10.1186/s12891-024-08093-7) |
 | collarbone | drawn back 35 to 44, up 12 to 23 | [J Bone Joint Surg Am 2009;91:378](https://doi.org/10.2106/JBJS.G.01483), [Clin Biomech 2005;20:700](https://doi.org/10.1016/j.clinbiomech.2005.03.008) |
 
-## How the kneecap moves with the knee
+## How the knee bends
 
-What the joint `kneecap` in `rig/joints.yaml` goes by.
+What the joints `shin` and `kneecap` in `rig/joints.yaml` go by.
 
 | What | Measured | Source |
 |---|---|---|
-| its share of the bend | the kneecap turned 65 % as far as the knee bent in 97 healthy people, and 0.66 times as far, evenly up to a bend of 165, in nine | [Knee 2023;41:9](https://doi.org/10.1016/j.knee.2022.12.011), [Int Orthop 2013](https://doi.org/10.1007/s00264-013-1958-6) |
+| the thigh bone on the shin | up to 120 degrees its outer end rolled back by 15 to 22 mm and its inner end hardly moved, in five living knees and in ten; beyond that both went back by another 9 to 10 | [J Bone Joint Surg Br 2004;86:925](https://doi.org/10.1302/0301-620X.86B6.14589), [J Biomech 2005;38:269](https://doi.org/10.1016/j.jbiomech.2004.02.008) |
+| the cartilage between them | both layers together 3.6 mm thick on the inner side and 4.4 on the outer in 57 men, 2.9 and 3.6 in 40 women | [Osteoarthritis Cartilage 2007;15:666](https://doi.org/10.1016/j.joca.2006.12.003) |
+| the kneecap's share of the bend | it turned 65 % as far as the knee bent in 97 healthy people, and 0.66 times as far, evenly up to a bend of 165, in nine | [Knee 2023;41:9](https://doi.org/10.1016/j.knee.2022.12.011), [Int Orthop 2013](https://doi.org/10.1007/s00264-013-1958-6) |
 
-The place of its axis is a choice of this project: there the kneecap stays near the thigh bone and the tendon below it keeps its length best over the whole bend, on both bodies. That it takes its share of a turn of the shin about its own bone as well is another.
+One axis cannot roll both ends as measured. The axis of the knee stands where the two bones stay 3 mm apart, about the thickness of the cartilage, as evenly as they can from 20 to 150 degrees. That is worked out on the bones of each body. The place of the kneecap's axis is a choice of this project: there it stays near the thigh bone and the tendon below it keeps its length best over the whole bend, on both bodies. That it takes its share of a turn of the shin about its own bone as well is another.
 
 ## The weight of the body's parts
 

@@ -370,7 +370,7 @@ def test_arms_that_reach_the_end_of_their_range_on_a_bar_hold_the_figure_still_w
     path = DATA / "shoulder_behind.yaml"
     ranges = copy.deepcopy(limits.load(sk))
     for joint in ("upper_arm_r", "upper_arm_l"):
-        ranges[joint]["flexion"]["limit"][0] = -118
+        ranges[joint]["flexion"]["limit"][0] = -95
     monkeypatch.setattr(limits, "load", lambda *_: ranges)
     behind = motion_of(m, path)
     _, rotations, lift = behind.sample("into_hang_behind")
@@ -383,8 +383,8 @@ def test_arms_that_reach_the_end_of_their_range_on_a_bar_hold_the_figure_still_w
     assert np.linalg.norm(root[held:] - root[held], axis=1).max() < 1e-6
     assert np.linalg.norm(centre - centre[0], axis=1).max() < 1e-6
     monkeypatch.undo()
-    _, free = placing.place_clip(m, behind, "into_hang_behind", rotations, lift)
-    assert np.linalg.norm(root[held:] - free[held:], axis=1).min() > 1e-3
+    free, _ = placing.place_clip(m, behind, "into_hang_behind", rotations, lift)
+    assert np.abs(q[held:] - free[held:]).max(axis=(1, 2)).min() > 1e-2
 
 
 @pytest.mark.parametrize(

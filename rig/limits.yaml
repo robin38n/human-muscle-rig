@@ -39,46 +39,46 @@ limits:
   scapula:
     protraction: {limit: [-20, 25], easy: [-10, 15]}
     elevation: {limit: [-10, 25], easy: [-5, 15]}
-    upward: {limit: [-10, 60], easy: [-5, 55]}
+    upward: {limit: [-10, 20], easy: [-5, 10]}
   upper_arm:
     horizontal: {limit: [-45, 90], easy: [-30, 60]}
-    flexion: {limit: [-130, 180], easy: [-40, 150]}
+    flexion: {limit: [-100, 180], easy: [-60, 165]}
     abduction: {limit: [-40, 170], easy: [-20, 150]}
     rotation: {limit: [-110, 130], easy: [-60, 90]}
   forearm:
-    flexion: {limit: [-8, 150], easy: [0, 140]}
+    flexion: {rest: 12, limit: [-10, 150], easy: [0, 145], female: {limit: [-14, 154], easy: [-5, 150]}}
   radius:
-    supination: {limit: [-170, 10], easy: [-150, 0]}
+    supination: {rest: 90, limit: [-90, 100], easy: [-77, 90], female: {easy: [-82, 91]}}
   hand:
-    flexion: {limit: [-115, 90], easy: [-60, 70]}
-    deviation: {limit: [-25, 40], easy: [-15, 30]}
+    flexion: {rest: 5, limit: [-98, 95], easy: [-68, 71], female: {easy: [-75, 80]}}
+    deviation: {rest: 2, limit: [-36, 46], easy: [-23, 35]}
   fingers_01:
-    flexion: {limit: [-30, 90], easy: [-10, 85]}
+    flexion: {rest: [14, 14, 12, 9], limit: [-40, 104], easy: [-23, 83]}
   fingers_02:
-    flexion: {limit: [0, 110], easy: [0, 100]}
+    flexion: {rest: [20, 7, 14, 10], limit: [0, 115], easy: [0, 109]}
   fingers_03:
-    flexion: {limit: [-5, 80], easy: [0, 70]}
+    flexion: {rest: [2, 15, 20, 7], limit: [0, 95], easy: [0, 84]}
   thumb_01:
     flexion: {limit: [-20, 50], easy: [-10, 40]}
     abduction: {limit: [-10, 60], easy: [0, 45]}
     rotation: {limit: [-20, 45], easy: [-10, 30]}
   thumb_02:
-    flexion: {limit: [-10, 70], easy: [0, 60]}
+    flexion: {rest: 19, limit: [-8, 70], easy: [0, 60]}
   thumb_03:
-    flexion: {limit: [-20, 90], easy: [0, 80]}
+    flexion: {rest: 1, limit: [-19, 90], easy: [0, 80]}
 
   thigh:
-    flexion: {limit: [-55, 150], easy: [-20, 120]}
+    flexion: {limit: [-55, 143], easy: [-17, 130], female: {limit: [-55, 148], easy: [-18, 134]}}
     abduction: {limit: [-30, 90], easy: [-20, 45]}
-    rotation: {limit: [-60, 60], easy: [-30, 40]}
+    rotation: {limit: [-50, 60], easy: [-37, 46], female: {limit: [-65, 60], easy: [-48, 40]}}
   shin:
-    flexion: {limit: [-5, 160], easy: [0, 140]}
+    flexion: {rest: 3, limit: [-2, 161], easy: [0, 138], female: {easy: [0, 142]}}
     rotation: {limit: [-30, 40], easy: [-25, 30]}
   foot:
-    dorsiflexion: {limit: [-60, 40], easy: [-45, 20]}
-    inversion: {limit: [-25, 35], easy: [-15, 25]}
+    dorsiflexion: {limit: [-70, 40], easy: [-55, 20], female: {limit: [-79, 40], easy: [-62, 20]}}
+    inversion: {limit: [-23, 33], easy: [-14, 20], female: {limit: [-25, 35], easy: [-17, 25]}}
   toes:
-    extension: {limit: [-40, 80], easy: [-30, 60]}
+    extension: {rest: 23, limit: [-17, 103], easy: [-7, 73]}
 
 together:
   hamstrings:
@@ -86,7 +86,7 @@ together:
     max: {easy: 90, limit: 140, per: {shin.flexion: 0.75}}
   rectus_femoris:
     of: shin.flexion
-    max: {easy: 140, limit: 160, per: {-thigh.flexion: -1.6}}
+    max: {easy: 135, limit: 158, per: {-thigh.flexion: -1.6}}
   hip_extension:
     of: thigh.flexion
     min: {easy: -15, limit: -30, per: {thigh.abduction: {easy: -0.2, limit: -0.6}, thigh.rotation: {easy: 0, limit: -0.2}}}
@@ -107,7 +107,7 @@ together:
     at: [-55, -20, 0, 90, 120, 150]
     min:
       easy: [-30, -30, -30, -30, -20, -10]
-      limit: [-60, -60, -60, -60, -38, -20]
+      limit: [-65, -65, -65, -65, -38, -20]
       per: {thigh.abduction: {easy: -0.3, limit: -0.6}}
     max: {easy: [28, 28, 40, 40, 40, 40], limit: [40, 53, 60, 60, 60, 60]}
   knee_rotation:
@@ -128,8 +128,8 @@ together:
     by: upper_arm.plane
     at: [-180, -165, -150, -135, -120, -105, -90, -60, -45, -30, -15, 0, 100, 110, 125, 135, 150, 160, 180]
     max:
-      easy: [40, 25, 15, 20, 28, 40, 50, 60, 75, 95, 130, 165, 165, 150, 105, 85, 60, 50, 40]
-      limit: [50, 35, 30, 35, 60, 95, 131, 140, 160, 170, 180, 180, 180, 180, 140, 115, 90, 70, 50]
+      easy: [40, 25, 15, 20, 28, 45, 60, 65, 75, 95, 130, 165, 165, 150, 105, 85, 60, 50, 40]
+      limit: [50, 35, 30, 35, 60, 85, 100, 125, 147, 170, 180, 180, 180, 180, 140, 115, 90, 70, 50]
     until: {easy: 165, limit: 160}
   arm_turn:
     of: upper_arm.turn
@@ -161,7 +161,7 @@ together:
     of: forearm.flexion
     by: upper_arm.lift
     at: [148, 172, 180]
-    max: {easy: [140, 60, 33], limit: [150, 150, 123]}
+    max: {easy: [138, 60, 33], limit: [142, 142, 123]}
   blade_up:
     of: scapula.upward + upper_arm.rhythm
     max: {easy: 55, limit: 60}
@@ -189,8 +189,8 @@ together:
   fingers_back:
     of: fingers_01.flexion
     by: hand.flexion
-    at: [-115, -40]
-    min: {limit: [-15, -30]}
+    at: [-85, -40]
+    min: {limit: [-42, -54]}
 
   spine_turn:
     oval: [spine.side_bend, spine.rotation]

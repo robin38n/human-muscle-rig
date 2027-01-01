@@ -1,6 +1,6 @@
 # 38. The arm takes the blade's share behind the body
 
-Accepted 2026-12-03
+Accepted 2026-12-03. Superseded by [ADR 74](74-ranges-end-where-people-do.md).
 
 Some poses hang with the arms far behind the trunk. There a body tips the shoulder blade forward, which this rig's blade cannot do. Published ranges were measured with the blade held apart.
 

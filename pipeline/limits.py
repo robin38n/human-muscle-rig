@@ -6,12 +6,13 @@ import numpy as np
 import yaml
 
 from . import native, pose, tables, trace
-from .paths import RIG
+from .paths import BODIES, RIG
 
 PATH = RIG / "limits.yaml"
 LEVELS = ("easy", "limit")
 SIDES = ("_r", "_l")
 ENDS = ("min", "max")
+RANGE_KEYS = {"rest", *LEVELS, *BODIES}
 ARM = ("lift", "plane", "turn", "rhythm")
 ARM_JOINTS = ("upper_arm", "forearm", "hand")
 FAR = 360.0
@@ -42,25 +43,33 @@ def _kept(what, skeleton, path, make):
     return place[0]
 
 
+def _from_rest(ranges, place, where):
+    bent = ranges.get("rest", 0)
+    bent = bent[place % len(bent)] if isinstance(bent, list) else bent
+    (low, high), (easy_low, easy_high) = ([end - bent for end in ranges[level]] for level in ("limit", "easy"))
+    if not low <= easy_low <= 0 <= easy_high <= high:
+        raise ValueError(f"limits: {where} needs limit <= easy <= rest <= easy <= limit")
+    return {"limit": [low, high], "easy": [easy_low, easy_high], **({"rest": bent} if bent else {})}
+
+
 def load(skeleton, path=PATH):
 
     def make(data):
         out, given = {}, {}
         for target, rotations in data["limits"].items():
             joints = skeleton.joints(target)
-            for joint in joints:
+            for place, joint in enumerate(joints):
                 for name, ranges in rotations.items():
                     if name not in skeleton.axes[joint]:
                         raise ValueError(f"limits: {joint} has no rotation {name!r}")
-                    low, high = ranges["limit"]
-                    easy_low, easy_high = ranges["easy"]
-                    if not low <= easy_low <= 0 <= easy_high <= high:
-                        raise ValueError(f"limits: {joint}.{name} needs limit <= easy <= 0 <= easy <= limit")
+                    if unknown := set(ranges) - RANGE_KEYS:
+                        raise ValueError(f"limits: {joint}.{name}: unknown entry {sorted(unknown)[0]!r}")
                     before = given.get((joint, name))
                     if before == len(joints):
                         raise ValueError(f"limits: {joint}.{name} is given twice")
                     if before is None or len(joints) < before:
-                        out.setdefault(joint, {})[name] = {"limit": [low, high], "easy": [easy_low, easy_high]}
+                        own = _from_rest(ranges | ranges.get(skeleton.body, {}), place, f"{joint}.{name}")
+                        out.setdefault(joint, {})[name] = own
                         given[(joint, name)] = len(joints)
         return out
 
@@ -71,16 +80,18 @@ def spans(skeleton):
     ranges, out = load(skeleton), {}
     chained = {joint for joints in skeleton.chains.values() for joint in joints}
     for target in [*skeleton.chains, *(joint for joint in skeleton.names if joint not in chained)]:
-        joints = skeleton.joints(target)
+        joints, one_after_another = skeleton.joints(target), True
         if target[-2:] in SIDES:
             target = target[:-2]
             if target in out:
                 continue
         elif any(joint[-2:] in SIDES for joint in joints):
-            joints = joints[:1]
+            joints, one_after_another = [joint for joint in joints if joint.endswith(SIDES[0])], False
         for rotation in ranges.get(joints[0], {}):
             own = [ranges[joint][rotation] for joint in joints]
-            out.setdefault(target, {})[rotation] = {v: [sum(r[v][k] for r in own) for k in (0, 1)] for v in LEVELS}
+            taken = (sum, sum) if one_after_another else (max, min)
+            ends = {level: [take(r[level][k] for r in own) for k, take in enumerate(taken)] for level in LEVELS}
+            out.setdefault(target, {})[rotation] = ends
     return out
 
 

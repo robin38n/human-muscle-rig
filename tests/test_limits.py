@@ -1,6 +1,7 @@
 import json
 import pickle
 import types
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -53,6 +54,20 @@ def test_what_a_joint_has_of_its_own_goes_before_what_its_chain_gives_it(tmp_pat
         assert ranges["arm_l"]["flexion"] == {"limit": [-60, 180], "easy": [-40, 150]}
     with pytest.raises(ValueError, match="given twice"):
         limits.load(sk, yaml_file(tmp_path, "limits:\n" + chain + chain.replace("arms", "arm")))
+
+
+def test_a_range_counts_between_the_bones_and_each_body_has_its_own(tmp_path):
+    sk = armed_skeleton()
+    sk.chains["arms"] = ["arm_r", "arm_l"]
+    given = "rest: [12, 5], limit: [-10, 150], easy: [0, 145], female: {limit: [-14, 154]}"
+    path = yaml_file(tmp_path, f"limits:\n  arms:\n    flexion: {{{given}}}\n")
+    ranges = limits.load(sk, path)
+    assert ranges["arm_r"]["flexion"] == {"limit": [-22, 138], "easy": [-12, 133], "rest": 12}
+    assert ranges["arm_l"]["flexion"] == {"limit": [-15, 145], "easy": [-5, 140], "rest": 5}
+    hers = limits.load(replace(sk, body="female"), path)
+    assert hers["arm_r"]["flexion"] == {"limit": [-26, 142], "easy": [-12, 133], "rest": 12}
+    with pytest.raises(ValueError, match="unknown entry 'male_'"):
+        limits.load(sk, yaml_file(tmp_path, path.read_text(encoding="utf-8").replace("female", "male_")))
 
 
 @pytest.mark.parametrize(
@@ -129,6 +144,29 @@ def built(request):
         skeleton = pickle.load(f).skeleton
     skeleton.body = request.param
     return types.SimpleNamespace(body=request.param, skeleton=skeleton, together=limits.Together(skeleton))
+
+
+def bent(sk, joint, degrees):
+    M = pose.matrices(sk, {joint: {"flexion": degrees}})
+    k = sk.index(joint)
+    line = [sk.parents[k], k, sk.child(k)]
+    above, at, below = ((M[j] @ np.append(sk.positions[j], 1))[:3] for j in line)
+    axis = M[sk.parents[k]][:3, :3] @ sk.axes[joint]["flexion"]
+    one, other = (way - way @ axis * axis for way in (at - above, below - at))
+    return np.degrees(np.arctan2(np.cross(one, other) @ axis, one @ other))
+
+
+@pytest.mark.parametrize("joint", ["forearm_r", "index_02_r", "middle_02_r", "ring_02_r", "little_02_r"])
+def test_elbow_and_fingers_are_bent_at_rest_as_the_ranges_say_and_can_be_straightened(built, joint):
+    own = limits.load(built.skeleton)[joint]["flexion"]
+    assert bent(built.skeleton, joint, 0) == pytest.approx(own["rest"], abs=2)
+    assert bent(built.skeleton, joint, own["limit"][0]) < 2
+
+
+def test_the_fingers_go_together_as_far_as_each_of_them(built):
+    ranges, together = limits.load(built.skeleton), limits.spans(built.skeleton)["fingers_01"]["flexion"]["limit"]
+    own = [ranges[f"{finger}_01_r"]["flexion"]["limit"] for finger in ("index", "middle", "ring", "little")]
+    assert together == [max(low for low, _ in own), min(high for _, high in own)]
 
 
 @pytest.mark.parametrize("case", CASES["allowed"], ids=lambda c: c["name"])
@@ -256,7 +294,7 @@ def test_a_pose_settles_inside_everything_and_keeps_what_it_is_told_to(built):
     for joint, rotation, degrees, others in (
         ("thigh_r", "flexion", -55, {}),
         ("shin_r", "rotation", 40, {}),
-        ("thigh_l", "flexion", 150, {}),
+        ("thigh_l", "flexion", 143, {}),
         ("upper_arm_r", "rotation", 130, {"abduction": 40}),
         ("upper_arm_r", "abduction", -15, {}),
     ):

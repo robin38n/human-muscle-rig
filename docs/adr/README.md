@@ -38,12 +38,12 @@ Until 2026-12-28 these files held all of that as well: [as they were](https://gi
 - [25. Pectineus is weighted by its distance from the hip](25-pectineus-at-the-hip-crease.md)
 - [31. The calf is handed over along the shin](31-calf-in-a-deep-knee-bend.md)
 - [69. The outer hamstring runs over the bent knee on a joint of its own](69-outer-hamstring-rides-over-the-knee.md)
-- [70. The kneecap glides on the thigh bone on a joint of its own](70-kneecap-glides-on-the-thigh-bone.md)
+- [73. The knee bends about one axis, and the kneecap hangs half way](73-knee-bends-about-one-axis.md)
 - [16. The shin turns about its own bone, the further the more the knee is bent](16-shin-rotation.md)
 - [29. An arm's angles mean the same with and without load](29-shoulder-angles-ignore-load.md)
-- [38. The arm takes the blade's share behind the body](38-arm-behind-the-body.md)
 - [39. A joint range widens only for a case that needs it](39-ranges-widen-for-a-case.md)
 - [22. What a body can take is data](22-limits-of-a-pose-are-data.md)
+- [74. Ranges count between the bones and end where people do](74-ranges-end-where-people-do.md)
 - [71. The limbs' muscles get their shape from volumes solved before a release](71-muscles-from-solved-volumes.md)
 
 ## Poses, holds and clips
@@ -111,6 +111,8 @@ Until 2026-12-28 these files held all of that as well: [as they were](https://gi
 - [63. How hard muscles work is worked out from the pose](63-muscle-work-is-worked-out.md)
 - [4.5. Results are reused by what made them, and builds repeat to the byte](04.5-kept-results-and-repeatable-builds.md)
 - [66. Compiled parts are plain Rust, without packages](66-compiled-parts-are-rust.md)
+- [70. The kneecap glides on the thigh bone on a joint of its own](70-kneecap-glides-on-the-thigh-bone.md)
+- [38. The arm takes the blade's share behind the body](38-arm-behind-the-body.md)
 
 ## A new record
 
