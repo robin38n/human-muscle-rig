@@ -70,6 +70,7 @@
   {"name": "thigh bent 150 and turned in 60", "by": ["hip_rotation"], "angles": {"thigh_r": {"flexion": 150, "rotation": -60}, "shin_r": {"flexion": 90}}},
   {"name": "straight knee turned out 40", "by": ["knee_rotation"], "angles": {"shin_r": {"rotation": 40}}},
   {"name": "straight knee turned in 30", "by": ["knee_rotation"], "angles": {"shin_r": {"rotation": -30}}},
+  {"name": "knee bent right up and turned out 30", "by": ["knee_rotation"], "angles": {"thigh_r": {"flexion": 110}, "shin_r": {"flexion": 155, "rotation": 30}}},
   {"name": "elbow bent 150 and the wrist 90: the hand in the shoulder", "by": ["contact girdle hand_r"], "angles": {"forearm_r": {"flexion": 150}, "hand_r": {"flexion": 90}}},
   {"name": "closed fist bent 90 forward", "by": ["fist"], "angles": {"hand_r": {"flexion": 90}, "index_01_r": {"flexion": 90}, "index_02_r": {"flexion": 110}, "index_03_r": {"flexion": 80}, "middle_01_r": {"flexion": 90}, "middle_02_r": {"flexion": 110}, "middle_03_r": {"flexion": 80}, "ring_01_r": {"flexion": 90}, "ring_02_r": {"flexion": 110}, "ring_03_r": {"flexion": 80}, "little_01_r": {"flexion": 90}, "little_02_r": {"flexion": 110}, "little_03_r": {"flexion": 80}}},
   {"name": "wrist bent far back and to the side", "by": ["wrist"], "angles": {"hand_r": {"flexion": -115, "deviation": 40}}},

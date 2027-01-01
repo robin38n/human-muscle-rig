@@ -19,7 +19,7 @@ Each entry of `jointRules.rules` has a `name` and holds for the joints it names 
 | `hip_extension` | The thigh goes back 30 (easy 15), and to 55 only where it opens to the side and turns out |
 | `hip_abduction` | The leg goes 55 (easy 40) to the side, further with the hip bent (the pelvis tipped forward) or the leg turned out |
 | `hip_adduction`, `hip_rotation` | How far the thigh is drawn in and turned, by its flexion |
-| `knee_rotation` | A straight knee is locked; it turns to −30 and 40 from a bend of 30 on |
+| `knee_rotation` | A straight knee is locked; it turns to −30 and 40 from a bend of 30 on, and hardly outwards when bent right up |
 | `calf` | A straight knee holds the foot down: 30 (easy 8) up, 0.7 more for each degree of bend |
 | `belly` | The thigh stops at the belly at 145, earlier with a rounded trunk, later beside it |
 | `arm_lift`, `arm_turn` | How far the arm goes in each direction, and how far it turns there |

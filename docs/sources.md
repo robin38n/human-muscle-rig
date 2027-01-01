@@ -152,7 +152,7 @@ Counted between the bones, as a goniometer reads them. An outer end lies where 9
 | `hip_extension` | straight back 9 ± 5, nobody past 35; the back leg of dancers in a split 31 ± 7 and 43 ± 13, opened 26 to 30 and turned out 27 | [Acta Orthop Scand 1982;53:205](https://doi.org/10.3109/17453678208992202), [Am J Sports Med 2011;39:557](https://doi.org/10.1177/0363546510386002) |
 | `hip_abduction` | 39 ± 7 (15 to 55); dancers' side split 72 with the hip bent 62 to 73 | the same two |
 | `hip_adduction`, `hip_rotation` | the capsule alone, by the hip's bend: drawn in 4 at −12, 32 at 60, 11 at 112; inward 36 at 30, 10 at 112; outward 15 at −12, 48 at 112 | [J Biomech 2015;48:3803](https://doi.org/10.1016/j.jbiomech.2015.09.002) |
-| `knee_rotation` | 23 out and 10 in with the knee bent 5; 45 and 25 from 30 to 90 | [Am J Sports Med 1983;11:152](https://doi.org/10.1177/036354658301100308) |
+| `knee_rotation` | 23 out and 10 in with the knee bent 5; 45 and 25 from 30 to 90; outwards beyond 140 as far as the bones of the model let it, a choice of this project | [Am J Sports Med 1983;11:152](https://doi.org/10.1177/036354658301100308) |
 | `calf` | 4 ± 8 with a straight knee, 21 ± 9 from a bend of 20 on; under the body's weight 25 ± 7 and 39 ± 7 | [BMC Musculoskelet Disord 2014;15:246](https://doi.org/10.1186/1471-2474-15-246) |
 | `belly` | the model's own: a thigh lies 17 mm in the belly at 130, 31 at 140, 44 at 150 | "limits hold" |
 | `arm_lift` | straight behind 61 ± 14, swimmers 91 ± 10; back from the side 40 ± 6, across the chest 154 ± 7 | [NASA RP-1024](https://ntrs.nasa.gov/citations/19790003563), [Front Psychol 2019;10:478](https://doi.org/10.3389/fpsyg.2019.00478) |

@@ -3,7 +3,7 @@ import pickle
 import numpy as np
 import pytest
 
-from pipeline import pose, rig, shape
+from pipeline import limits, pose, rig, shape
 from pipeline.paths import BODIES, build_of
 from pipeline.tree import Surface
 
@@ -63,8 +63,8 @@ def test_the_kneecap_glides_on_the_thigh_bone(built):
         assert -2.5 < least < 4, f"{least:.1f} mm off the thigh bone at {bend} degrees"
 
 
-def least_gap(m, still, moving, bend):
-    M = seen_from("thigh_r", m, flexion=bend)[m.skeleton.index("shin_r")]
+def least_gap(m, still, moving, bend, turn=0):
+    M = seen_from("thigh_r", m, flexion=bend, rotation=turn)[m.skeleton.index("shin_r")]
     (A, _, _, E), (B, _, _, F) = part(m, still), part(m, moving)
     B, least = B @ M[:3, :3].T + M[:3, 3], []
     for (V, faces), points in (((A, E), B), ((B, F), A)):
@@ -79,6 +79,14 @@ def test_the_thigh_bone_rolls_on_the_shin_and_does_not_sink_into_it(built):
         assert 1.5 < least < 5, f"{least:.1f} mm between thigh bone and shin bone at {bend} degrees"
     for bone in ("tibia", "fibula"):
         assert least_gap(built, "femur", bone, 158) > -0.5
+
+
+def test_a_shin_turned_as_far_as_its_bend_allows_keeps_its_bones_off_the_thigh_bone(built):
+    together = limits.Together(built.skeleton)
+    for bend in (45, 90, 120, 140, 145, 150, 154, 158):
+        for turn in together.room("shin_r", "rotation", {"shin_r": {"flexion": bend}}):
+            least = min(least_gap(built, "femur", bone, bend, turn) for bone in ("tibia", "fibula"))
+            assert least > -1, f"{least:.1f} mm at {bend} degrees, turned by {turn:.0f}"
 
 
 def test_the_tendon_below_the_kneecap_keeps_its_length_until_the_deepest_bends(built):

@@ -113,9 +113,9 @@ together:
   knee_rotation:
     of: shin.rotation
     by: shin.flexion
-    at: [0, 5, 30]
-    min: {easy: [-2, -8, -25], limit: [-5, -12, -30]}
-    max: {easy: [5, 18, 30], limit: [10, 25, 40]}
+    at: [0, 5, 30, 140, 150, 158]
+    min: {easy: [-2, -8, -25, -25, -25, -25], limit: [-5, -12, -30, -30, -30, -30]}
+    max: {easy: [5, 18, 30, 30, 12, 2], limit: [10, 25, 40, 40, 18, 4]}
   calf:
     of: foot.dorsiflexion
     max: {easy: 8, limit: 30, per: {shin.flexion: 0.7}}
