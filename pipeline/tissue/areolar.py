@@ -13,6 +13,7 @@ NEAR = 0.0025
 FAR = 0.012
 ASIDE = 0.3, 0.6
 RING, STRIDES = 28, 4
+FAINTEST, BACK, ON = 1 / 1024, (1 / 16, 0.8), (1.0, 1.2)
 
 
 def _distance(X, faces):
@@ -180,7 +181,17 @@ def _inward(x, a, b, apex):
     return np.einsum("...i,...i->...", x - a, high) / np.maximum(np.linalg.norm(high, axis=-1), 1e-100)
 
 
+def _share(share, last, jump):
+    change = last - jump
+    slope = (last * change).sum(1) / np.maximum((change**2).sum(1), 1e-300)
+    grows = np.where(slope > 0, slope, np.inf)
+    turns = (last * jump).sum(1) < 0
+    return np.clip(share * np.where(turns, np.clip(slope, *BACK), np.clip(grows, *ON)), FAINTEST, 1.0)
+
+
 class Areolar:
+    renewal = None
+
     def __init__(self, on, V, muscles, bodies, free):
         self.on, body = on, on.body[on.faces[:, 0]]
         self.bodies = {}
@@ -396,15 +407,32 @@ class Areolar:
             np.concatenate([value[main] * (1 - portion[main]), value[extra] * portion[extra]]),
         )
 
-    def look(self, P, share=1.0):
-        which, face, force = self._before(P)
-        if share < 1:
-            which, face, force = self.mixed((which, face, force), self.pulls, share)
-        self.pulls = which, face, force
+    def look(self, P):
+        self.pulls = self._before(P)
+
+    def pulling(self, P):
+        drawn = self.glide(P)
+        own = drawn.pairs[:, 0]
+        way = meshops.on_triangles(P[own], drawn.faces) - P[own]
+        far = np.linalg.norm(way, axis=1)
+        way *= (drawn.size * np.clip((far - drawn.least) / COMES, 0, 1) / np.maximum(far, 1e-300))[:, None]
+        at = np.searchsorted(self.points, own)
+        return np.stack([np.bincount(at, one, len(self.points)) for one in way.T], axis=1)
+
+    def renew(self, P):
+        before, held = self.pulls, self.pulling(P)
+        self.look(P)
+        jump = self.pulling(P) - held
+        share = _share(*self.renewal[1:], jump) if self.renewal else np.ones(len(jump))
+        self.renewal = before, share, jump
+
+    def mix(self):
+        before, share, _ = self.renewal
+        self.pulls = self.mixed(self.pulls, before, share)
 
     def mixed(self, new, old, share):
         which, face = (np.concatenate([a, b]) for a, b in zip(new[:2], old[:2]))
-        force = np.concatenate([share * new[2], (1 - share) * old[2]])
+        force = np.concatenate([share[new[0]] * new[2], (1 - share[old[0]]) * old[2]])
         _, first, same = np.unique(which * len(self.on.faces) + face, return_index=True, return_inverse=True)
         return which[first], face[first], np.bincount(same.ravel(), force)
 

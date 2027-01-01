@@ -64,11 +64,6 @@ def _slope(step, old, asked):
     return np.vdot(step, change) / np.vdot(change, change)
 
 
-def _fraction(step, old, asked, share):
-    slope = _slope(step, old, asked)
-    return min(share, max(share / 4, slope)) if slope > 0 else share
-
-
 def _returning(step, asked):
     over = np.vdot(step, asked)
     return over < 0 and -2 * over > max(np.vdot(step, step), np.vdot(asked, asked))
@@ -326,22 +321,19 @@ class System(device.Sent):
         P[self.soft_points :] = np.einsum("nij,nj->ni", own[:, :3, :3], self.rest[self.soft_points :]) + own[:, :3, 3]
         return P
 
-    def _looked(self, P, share=1.0):
+    def _looked(self, P):
         if self.areolar is not None:
-            self.areolar.look(P, share)
+            self.areolar.look(P)
             self.drawn = self.areolar.glide(P)
         return P
 
-    def _refreshed_residual(self, x, P, force, share):
-        before = self.areolar.pulls
-        self._looked(P)
-        residual = self.residual(self.state(x, P, stiffness=False))
-        if residual <= force:
-            return residual
-        if share < 1:
-            self.areolar.pulls = self.areolar.mixed(self.areolar.pulls, before, share)
-            self.drawn = self.areolar.glide(P)
-        return None
+    def _renewed(self, x, P, force):
+        self.areolar.renew(P)
+        self.drawn = self.areolar.glide(P)
+        if self.residual(self.state(x, P, stiffness=False)) <= force:
+            return True
+        self.areolar.mix()
+        return False
 
     @functools.cached_property
     def _bonded(self):
@@ -643,9 +635,9 @@ class System(device.Sent):
 
     def _come(self, x, T, at, most, force, move, load=None, joint=None):
         begin, P = time.perf_counter(), self.points(x, T)
-        last, idle, share, fresh = np.inf, 0, 1.0, False
-        prior, mixed = None, False
-        previous, refresh = None, None
+        last, idle, fresh, mixed, previous = np.inf, 0, False, False, None
+        if self.areolar is not None:
+            self.areolar.renewal = None
         for n in range(most):
             if n and joint is not None:
                 self.out = joint.at(P)
@@ -667,25 +659,17 @@ class System(device.Sent):
                     P = self.points(x, T)
                     if joint is not None:
                         self.out = joint.at(P)
-                    prior = self.areolar.pulls if share < 1 else None
-                    fresh = self._refreshed_residual(x, P, force, share) is not None
-                    share = 0.5
+                    fresh = self._renewed(x, P, force)
                     continue
                 if self._blend == 0 or move > MOVE or (down := self._off_the_ridge(x, P, state)) is None:
                     return x, self.report(x, P, state, at, True, "", n, residual, last, begin)
                 fresh = False
                 x, P = down
                 continue
-            if fresh and last > move:
-                ratio = share
-                if refresh is not None and n >= 2 * SOON:
-                    old_x, old = refresh
-                    ratio = _fraction(x - old_x, old, asked, share)
-                refresh = x, asked
-                if prior is not None:
-                    self.areolar.pulls = self.areolar.mixed(self.areolar.pulls, prior, ratio)
-                    fresh, mixed = False, True
-                    continue
+            if fresh and last > move and (self.areolar.renewal[1] < 1).any():
+                self.areolar.mix()
+                fresh, mixed = False, True
+                continue
             fresh, mixed = False, False
             fraction = _shorter(x - previous[0], previous[1], asked) if previous is not None else None
             if n >= SOON and joint is not None and self.out is not None and residual > NEARLY[0]:

@@ -354,7 +354,8 @@ def test_refresh_keeps_the_small_pulls_as_well_as_the_large_ones(pair):
     _, layer = pair
     at = np.array([0, 1])
     faces = np.array([0, 1])
-    which, face, force = layer.mixed((at, faces, np.array([1.0, 1e-6])), (at, faces, np.array([1.0, 1e-8])), 0.5)
+    half = np.full(2, 0.5)
+    which, face, force = layer.mixed((at, faces, np.array([1.0, 1e-6])), (at, faces, np.array([1.0, 1e-8])), half)
     assert np.array_equal(which, at)
     assert np.array_equal(face, faces)
     assert np.array_equal(force, [1.0, 0.5 * (1e-6 + 1e-8)])
@@ -365,47 +366,61 @@ def test_exhausted_pull_updates_never_count_as_a_rest(pair, monkeypatch, first_b
     system, _ = pair
     system.begin()
     T = moved((0, 0, 0), (0, 0, 0))(1.0)
-    calls = []
+    calls, renewed = [], system._renewed
 
-    def residual(x, P, force, share):
-        calls.append(share)
-        return 0.0 if len(calls) == first_balance else None
+    def balanced(x, P, force):
+        renewed(x, P, force)
+        calls.append(force)
+        return len(calls) == first_balance
 
-    monkeypatch.setattr(system, "_refreshed_residual", residual)
+    monkeypatch.setattr(system, "_renewed", balanced)
     _, report = system.settle(system.X, T, most=14)
     assert report.settled == (first_balance is not None)
-    assert calls == [1.0] + [0.5] * ((first_balance or 14) - 1)
+    assert calls == [equilibrium.FORCE] * (first_balance or 14)
 
 
 def test_motion_is_measured_after_the_neighbouring_pulls_have_been_refreshed(pair, monkeypatch):
     system, _ = pair
     system.begin()
     T = moved((0, 0, 0), (0, 0, 0))(1.0)
-    solved = system._solved
+    solved, renewed = system._solved, system._renewed
 
-    def restore(x, P, force, share):
+    def restore(x, P, force):
+        renewed(x, P, force)
+
         def again(rhs):
             step = solved(rhs)
             step[system.free, 2] += 2 * system.length * equilibrium.MOVE
             return step
 
         monkeypatch.setattr(system, "_solved", again)
-        return 0.0
+        return True
 
-    monkeypatch.setattr(system, "_refreshed_residual", restore)
+    monkeypatch.setattr(system, "_renewed", restore)
     monkeypatch.setattr(system, "_stepped", lambda *args: (None, 1.0))
     _, report = system.settle(system.X, T, most=3)
     assert not report.settled and report.residual <= equilibrium.FORCE and report.move > equilibrium.MOVE
 
 
-def test_reversing_pulls_use_the_last_change_of_position_and_requested_step():
-    old, step = np.array([3.0, 0.0]), np.array([1.0, 0.0])
-    assert equilibrium._fraction(step, old, -step, 0.5) == 0.25
-    assert equilibrium._fraction(step, old, -20 * step, 0.5) == 0.125
-    assert equilibrium._fraction(3 * step, old, -step, 0.5) == 0.5
-    assert equilibrium._fraction(-step, old, -step, 0.5) == 0.5
-    assert equilibrium._fraction(step, old, old, 0.5) == 0.5
-    assert equilibrium._fraction(step, old, step[::-1], 0.5) == 0.5
+def test_each_pull_takes_of_its_renewal_what_its_last_two_changes_tell():
+    last, half = np.tile([3.0, 0.0, 0.0], (6, 1)), np.full(6, 0.5)
+    jump = last * np.array([-1.0, -99.0, -0.1, 0.05, 0.5, 2.0])[:, None]
+    (less, most), (_, more) = areolar.BACK, areolar.ON
+    assert np.allclose(areolar._share(half, last, jump), [0.25, less / 2, most / 2, 0.5 / 0.95, more / 2, more / 2])
+    assert (areolar._share(np.ones(6), last, abs(jump)) == 1).all()
+    assert (areolar._share(np.full(1, 1e-3), last[:1], jump[:1]) == areolar.FAINTEST).all()
+
+
+@pytest.mark.parametrize("steep", [0.3, 3.0, 30.0, 100.0])
+@pytest.mark.parametrize("aims", [-0.7, 0.1, 0.4])
+def test_a_pull_that_a_point_loses_as_it_follows_it_comes_to_rest_all_the_same(steep, aims):
+    held, share, last, left = np.zeros((1, 3)), np.ones(1), None, []
+    for _ in range(18):
+        jump = np.clip(steep * (aims - held), -1, 1) * [1, 0, 0] - held
+        share = share if last is None else areolar._share(share, last, jump)
+        held, last = held + share[:, None] * jump, jump
+        left.append(float(np.abs(jump).max()))
+    assert min(left) < 1e-3
 
 
 @pytest.mark.parametrize("balanced", [True, False])
@@ -413,15 +428,15 @@ def test_a_large_step_after_a_small_force_mixes_the_pulls_but_tests_the_full_loa
     system, layer = pair
     system.begin()
     T = moved((0, 0, 0), (0, 0, 0))(1.0)
-    refresh, mix = system._refreshed_residual, layer.mixed
+    renew, mix = layer.renew, layer.mixed
     events = []
 
-    def update(*args):
+    def update(P):
         events.append("look")
-        return refresh(*args)
+        renew(P)
 
     def damp(new, old, share):
-        assert share == 0.5 and new is layer.pulls and old is not new
+        assert new is layer.pulls and old is not new and (share < 1).all()
         events.append("mix")
         return mix(new, old, share)
 
@@ -435,7 +450,8 @@ def test_a_large_step_after_a_small_force_mixes_the_pulls_but_tests_the_full_loa
         events.append("step")
         return (x, P, state), 1.0
 
-    monkeypatch.setattr(system, "_refreshed_residual", update)
+    monkeypatch.setattr(layer, "renew", update)
+    monkeypatch.setattr(areolar, "_share", lambda share, last, jump: np.full(len(jump), 0.5))
     monkeypatch.setattr(layer, "mixed", damp)
     monkeypatch.setattr(system, "_solved", solve)
     monkeypatch.setattr(system, "_stepped", take)
