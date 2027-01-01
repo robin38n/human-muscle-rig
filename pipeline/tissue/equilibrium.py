@@ -761,7 +761,10 @@ class System(device.Sent):
             for _ in range(steps):
                 now = part.state(y, Q)
                 residual = part.residual(now)
-                part._stiffened(now, Q, residual <= NEAR)
+                try:
+                    part._stiffened(now, Q, residual <= NEAR)
+                except fronts.NotPositive:
+                    break
                 own = part._solved(-now.gradient)
                 found, _ = part._stepped(y, Q, now, residual, own)
                 if found is None:
@@ -1226,7 +1229,7 @@ class System(device.Sent):
 
     def _cleared(self, x, T, at, closed, load):
         briefly, nearly, strictly = (BRIEF, *NEARLY, load), (AFTER, *NEARLY, load), (AFTER, FORCE, MOVE, load)
-        times, how, rounds, tries, least, idle = 1.0, nearly, 0, 0, None, 0
+        times, how, rounds, tries, least, idle, rested = 1.0, nearly, 0, 0, None, 0, False
         if self.by or self.given:
             self._held_again()
             for one in self.given:
@@ -1239,7 +1242,7 @@ class System(device.Sent):
             least, idle = (
                 (left, 0) if least is None or left < least else (least, idle + (LESS if how is briefly else 1))
             )
-            if how is strictly and not goes_on:
+            if rested and not goes_on:
                 break
             if how is strictly and self.through and (idle >= STUCK or rounds >= DRAWN):
                 times, how, rounds, idle = 1.0, briefly, 0, 0
@@ -1251,9 +1254,9 @@ class System(device.Sent):
                 times = 1.0
             joint = self._draw_out(P, closed, times, self.met if self.through else None)
             x, report = self.settle(x, T, at, *how, joint)
-            if not report.settled and (how is not briefly or report.steps < BRIEF):
+            if not report.settled and (report.steps < how[0] or how is not briefly and report.residual > NEARLY[0]):
                 break
-            rounds, tries = rounds + 1, tries + (how is strictly)
+            rounds, tries, rested = rounds + 1, tries + (how is strictly), how is strictly and report.settled
             times = min(times * HARDER, HARDEST)
         else:
             changed = self.uncover(closed, self.points(x, T))

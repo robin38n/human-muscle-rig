@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from pipeline import meshops
-from pipeline.tissue import cage, cells, equilibrium, expel, law, measure, sheet, volumes
+from pipeline.tissue import cage, cells, equilibrium, expel, fronts, law, measure, sheet, volumes
 
 from .evaluated import elements, layer, spread, step
 
@@ -324,6 +324,13 @@ def test_the_few_that_go_on_take_energy_off_and_leave_the_others_and_what_they_d
     for share in (0.9, 0.5):
         z, R = system._eased(y, Q, state, -way, 0.0, room=share * gone)
         assert 0 < np.abs(R - Q).max() <= share * gone * (1 + 1e-9) or np.array_equal(R, Q)
+
+    def without(*_):
+        raise fronts.NotPositive
+
+    monkeypatch.setattr(equilibrium.System, "_stiffened", without)
+    z, R = system._eased(y, Q, state, -way, 0.0)
+    assert np.array_equal(z, y) and np.array_equal(R, Q)
 
 
 def test_a_load_that_follows_the_form_comes_to_rest_with_it(pressed):

@@ -68,6 +68,24 @@ def test_it_comes_out_on_one_side(name):
     assert report.settled and not len(measure.crossings(s.on, s.points(x, T)))
 
 
+@pytest.mark.parametrize("steps, residual, comes", [(None, 2e-5, True), (None, 0.5, False), (7, 2e-5, False)])
+def test_a_rest_that_runs_out_of_steps_goes_on_from_where_it_is_if_little_is_left(steps, residual, comes):
+    asked = []
+
+    def settle(x, T, at, most, force, move, load, joint):
+        asked.append((most, force, move))
+        short = len(asked) == 1
+        said = equilibrium.Report(at, not short, "", (steps or most) if short else 3, residual if short else 0.0)
+        return x + 1, said
+
+    nothing = SimpleNamespace(bare=np.zeros(1, bool))
+    s = SimpleNamespace(by=(), given=(), through=0, met=None, on=nothing, settle=settle, points=lambda x, T: x,
+                        uncover=lambda *_: False, _draw_out=lambda *_: None)  # fmt: skip
+    x, report = equilibrium.System._cleared(s, 0, None, 1.0, np.zeros(1, bool), None)
+    assert report.settled == comes and x == len(asked) == (2 if comes else 1)
+    assert asked[-1] == (equilibrium.AFTER, equilibrium.FORCE, equilibrium.MOVE)
+
+
 def test_a_rim_that_only_grazes_another_is_drawn_out_by_its_edges():
     V, F = box([-0.0195, 0.0005, 0.002], [0.0195, 0.0295, 0.018], (4, 3, 2))
     V[V[:, 2] < 0.0021, 0] *= 0.02
