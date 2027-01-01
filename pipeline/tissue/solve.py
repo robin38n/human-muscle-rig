@@ -73,7 +73,7 @@ SHAPING = {
     region: ("MU", "FIBRE", "TENDON_MATRIX", "TENDON_FIBRE", "FASCIA", "THICK", "SUPPLE", "BULK", "LOOSE", "FIRM",
              "REACH", "CLEFT", "PARTLY", "GIVES", "ROUND", "CRUSH", "CLEAR", "SHUT", "FINER", "OPENS",
              "SHORTEST", "LONGEST", "TONE", "WAKING", "MOST", "LEAST", "TOUCHING", "BRIDGE", "FREE", "PARTED",
-             "TIGHT"),
+             "TIGHT", "CLOSES"),
     wrap: ("ROUND", "ALONG", "OFF"),
 }  # fmt: skip
 

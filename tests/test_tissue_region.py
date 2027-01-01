@@ -229,7 +229,7 @@ def test_the_tone_of_a_muscle_fixed_to_its_bone_all_along_grows_with_the_fibres_
 
 def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and_the_rims_still_hold():
     V, F = box([0, 0, 0], [0.04, 0.04, 0.02], (4, 4, 2))
-    half = types.SimpleNamespace(bones={"low": (V, F), "high": (V + [0, 0, 0.021], F)})
+    half = types.SimpleNamespace(bones={"low": (V, F), "high": (V + [0, 0, 0.071], F)})
     points = np.concatenate([V, V + [0, 0, 0.021]])
     body, none = np.repeat([0, 1], len(V)), np.full((2 * len(V), 1), -1)
     on = touch.Surfaces.of(points, np.concatenate([F, F + len(V)]), body, body >= 0, none, np.zeros(len(points)))
@@ -237,6 +237,8 @@ def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and
     system = types.SimpleNamespace(on=on, first_face=[0, len(F)], softs=[], bones=solid)
     own = region.Region(system, [], ["low", "high"], half, {}, {}, joints=[(0, 1), (1, 0)])
     T = np.tile(np.eye(4), (2, 1, 1))
+    assert not own.shut(T).any()
+    T[1, 2, 3] = -0.05
     on.bare, _ = own.shut(T)
     flat = np.ptp(points[on.faces][:, :, 2], axis=1) == 0
     level = points[on.faces][:, :, 2].mean(1)
@@ -249,27 +251,43 @@ def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and
     ends = points[on.edges][:, :, :2]
     rim = (np.isin(ends.round(6), [0, 0.04]) & (np.ptp(ends, axis=1, keepdims=True) < 1e-9)).any((1, 2))
     assert not edges[rim].any() and edges[gone[on.edges].any(1)].all()
-    T[1, 2, 3] = -0.006
+    T[1, 2, 3] = -0.056
     on.bare, _ = own.shut(T)
     middle = on.faces[on.bare]
     level = (points[middle][:, :, 2] + np.where(middle[:, :1] >= len(V), -0.006, 0)).mean(1)
     assert level.min() > 0.0149 and level.max() < 0.0201 and np.ptp(points[middle][:, :, 2], axis=1).any()
-    T[1, 2, 3] = 0.002
+    T[1, 2, 3] = -0.048
     parted, tight = own.shut(T)
     looked = own._looked[1]
     assert np.array_equal(parted, facing) and tight[facing].all() and tight.sum() > facing.sum()
     assert np.array_equal(own.shut(T), [parted, tight]) and own._looked[1] is looked
-    T[1, 2, 3] = 0.005
-    parted, tight = own.shut(T)
-    assert not parted.any() and np.array_equal(tight, facing)
-    T[1, 2, 3] = 0.009
+    T[1, 2, 3] = -0.045
+    assert np.array_equal(own.shut(T), [facing, facing])
+    T[1, 2, 3] = -0.041
     on.bare, tight = own.shut(T)
     assert not tight.any() and on.covered()[0] is None
-    T[1, 2, 3] = 0.005
+    T[1, 2, 3] = -0.045
     system.bones = [equilibrium.Bone(f"beside/{one.name}", one.V, one.F) for one in solid]
     half.bones = {f"beside/{name}": mesh for name, mesh in half.bones.items()}
     walls = region.Region(system, [], ["beside/low", "beside/high"], half, {}, {}, joints=[(0, 1), (1, 0)])
     assert np.array_equal(walls.shut(T), [facing, facing])
+
+
+def test_bones_that_glide_on_each_other_close_nothing_and_those_that_come_nearer_do():
+    V, F = box([0, 0, 0], [0.04, 0.04, 0.02], (4, 4, 2))
+    half = types.SimpleNamespace(bones={"low": (V, F), "high": (V + [0, 0, 0.023], F)})
+    system = types.SimpleNamespace(on=types.SimpleNamespace(faces=F), first_face=[0], softs=[],
+                                   bones=[equilibrium.Bone("low", V, F)])  # fmt: skip
+    own = region.Region(system, [], ["low", "high"], half, {}, {}, joints=[(0, 1)])
+
+    def opened(*by):
+        T = np.tile(np.eye(4), (2, 1, 1))
+        T[1, :3, 3] = by
+        return own.shut(T)[0]
+
+    top = np.ptp(V[F][:, :, 2], axis=1) + np.abs(V[F][:, :, 2].mean(1) - 0.02) < 1e-9
+    assert not opened(0, 0, 0).any() and not opened(0.02, 0.01, 0).any() and not opened(0.02, 0, -0.0008).any()
+    assert np.array_equal(opened(0, 0, -0.0015), top)
 
 
 def test_bones_that_no_joint_closes_are_told_where_one_lies_in_the_other(monkeypatch):
@@ -345,7 +363,8 @@ def test_the_faces_of_a_bone_are_cut_finer_where_another_comes_and_its_surface_s
 def test_a_wall_closes_only_where_the_other_comes_near_and_holds_where_it_does_not():
     V, F = np.array([[0, 0, 0], [30, 0, 0], [0, 30, 0]]) * 0.001, np.array([[0, 1, 2]])
     names, T = ["beside/a", "beside/b"], np.tile(np.eye(4), (2, 1, 1))
-    half = types.SimpleNamespace(bones=dict(zip(names, [(V, F), (V[[0, 2, 1]] / 5 + [0, 0, 0.0003], F)])))
+    half = types.SimpleNamespace(bones=dict(zip(names, [(V, F), (V[[0, 2, 1]] / 5 + [0, 0, 0.0503], F)])))
+    T[1, 2, 3] = -0.05
     W, G = region._finer(half, names, [0, 1], {name: T[k : k + 1] for k, name in enumerate(names)}, 0.008)[names[0]]
     system = types.SimpleNamespace(softs=[], first_face=[0], bones=[equilibrium.Bone(names[0], W, G)],
                                    on=types.SimpleNamespace(faces=G))  # fmt: skip

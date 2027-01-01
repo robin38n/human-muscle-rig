@@ -24,7 +24,8 @@ CRUSH = 0.003
 CLEAR = 0.012
 JOINED = 0.02
 SHUT = 0.002
-PARTED, TIGHT = (0.004, 0.25), (0.008, -1.0)
+PARTED, TIGHT = (0.008, 0.25), (0.008, -1.0)
+CLOSES, ROOMY = 0.001, 0.02
 FINER = 0.003
 OPENS = 0.004
 SHORTEST, LONGEST = 0.5, 1.6
@@ -109,10 +110,10 @@ class Region:
         out, pose = np.zeros((2, len(self.system.on.faces)), bool), np.asarray(T).tobytes()
         if self._looked[0] != pose:
             self._looked = pose, [self._facing(T, *joint) for joint in self.joints]
-        for (a, b), (faces, far, across, size, inside) in zip(self.joints, self._looked[1]):
+        for (a, b), (faces, far, across, size, closes, inside) in zip(self.joints, self._looked[1]):
             walls = self.system.bones[a].name.startswith("beside/") and self.bones[b].startswith("beside/")
             for own, (reach, facing) in zip(out, (TIGHT if walls else PARTED, TIGHT)):
-                under = far < reach
+                under = closes & (far < reach)
                 if facing > -1:
                     under[under] = across[under] > facing * size[under] * far[under]
                 own[faces[under | inside]] = True
@@ -125,14 +126,19 @@ class Region:
         at, low, high = corners.mean(1), W.min(0), W.max(0)
         near = np.flatnonzero(((at > low - reach) & (at < high + reach)).all(1))
         if not len(near):
-            return near, np.zeros(0), np.zeros(0), np.zeros(0), np.zeros(0, bool)
+            return near, np.zeros(0), np.zeros(0), np.zeros(0), np.zeros(0, bool), np.zeros(0, bool)
         at, corners = at[near], corners[near]
         far, place = anatomy.nearest(at, W, G, reach)
+        met, room = np.flatnonzero(np.isfinite(far)), np.full(len(near), np.inf)
+        if len(met):
+            here, there = (one.V[one.F[near[met]]].mean(1), W, G), (place[met], one.V, one.F)
+            room[met] = np.min([anatomy.nearest(*spots, ROOMY)[0] for spots in (here, there)], axis=0)
         outward = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
         inside = ((at >= low) & (at <= high)).all(1)
         inside[inside] = anatomy.inside(at[inside], W, G)
         across = np.einsum("ni,ni->n", outward, np.where(np.isfinite(place), place, at) - at)
-        return s.first_face[len(s.softs) + a] + near, far, across, np.linalg.norm(outward, axis=1), inside
+        size, faces = np.linalg.norm(outward, axis=1), s.first_face[len(s.softs) + a] + near
+        return faces, far, across, size, far < room - CLOSES, inside
 
     def none(self):
         return np.ones((int(self.system.first_cell[len(self.names)]), 6))
