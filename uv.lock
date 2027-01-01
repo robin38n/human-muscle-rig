@@ -140,7 +140,6 @@ dependencies = [
     { name = "pyyaml" },
     { name = "scikit-image" },
     { name = "usd-core" },
-    { name = "warp-lang" },
 ]
 
 [package.dev-dependencies]
@@ -148,6 +147,12 @@ dev = [
     { name = "pytest" },
     { name = "ruff" },
     { name = "scipy" },
+]
+gpu = [
+    { name = "warp-lang", marker = "platform_machine == 'AMD64' and sys_platform == 'win32'" },
+]
+tissue = [
+    { name = "warp-lang" },
 ]
 
 [package.metadata]
@@ -159,7 +164,6 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6,<7" },
     { name = "scikit-image", specifier = ">=0.25,<1" },
     { name = "usd-core", specifier = "==26.11" },
-    { name = "warp-lang", specifier = ">=1.20,<2" },
 ]
 
 [package.metadata.requires-dev]
@@ -168,6 +172,8 @@ dev = [
     { name = "ruff", specifier = ">=0.9" },
     { name = "scipy", specifier = ">=1.16,<2" },
 ]
+gpu = [{ name = "warp-lang", marker = "platform_machine == 'AMD64' and sys_platform == 'win32'", specifier = ">=1.20,<2" }]
+tissue = [{ name = "warp-lang", specifier = ">=1.20,<2" }]
 
 [[package]]
 name = "idna"

@@ -322,6 +322,7 @@ def test_the_binding_distinguishes_the_order_of_rotations():
 
 
 def test_a_surface_that_slides_along_itself_is_where_it_was():
+    pytest.importorskip("warp")
     from .test_tissue_equilibrium import box
 
     V, F = box([0, 0, 0], [0.1, 0.06, 0.004], (20, 12, 1))

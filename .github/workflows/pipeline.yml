@@ -28,7 +28,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: git fetch --depth 1 origin "$BEFORE" && echo "BEFORE_PUSH=$BEFORE" >> "$GITHUB_ENV"
       - run: pipx install uv
-      - run: uv sync --locked --no-install-package bpy
+      - run: uv sync --locked --no-install-package bpy --group tissue
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync ruff format --check .
       - run: rustfmt --check pipeline/*.rs

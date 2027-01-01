@@ -1,4 +1,5 @@
 import argparse
+import importlib.util
 import os
 import queue
 import signal
@@ -121,6 +122,8 @@ def main():
         print(f"space done in {time.monotonic() - start:.1f}s")
         return
     if args.stage == "tissue":
+        if importlib.util.find_spec("warp") is None:
+            parser.error("the solver needs Warp: uv run --group tissue python -m pipeline tissue")
         from .tissue import run
 
         run.run(args.region, args.only, args.set, args.load, args.jobs, warm=args.warm, poses=args.pose)

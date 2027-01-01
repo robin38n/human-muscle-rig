@@ -3,8 +3,6 @@ import functools
 import numpy as np
 
 from .. import graph, meshops, native, parallel
-from . import cells, device, touch
-from .elements import Vector
 
 PLANE = 1e-9
 
@@ -15,6 +13,8 @@ def volumes(on, P, count):
 
 
 def edge_midpoints(own):
+    from . import cells
+
     s = own.system
     bounds = np.searchsorted(s.on.edges[:, 0], s.start[: len(own.names) + 1])
     edges, nodes, weights = [], [], []
@@ -81,6 +81,9 @@ def corners(edges, start, names, rest, P):
 
 
 def crossings(on, P):
+    from . import device
+    from .elements import Vector
+
     P = np.ascontiguousarray(P, np.float64)
     return _cuts(P, on.edges, on.faces, on.lists.search.crossing(device.given(P, Vector)))
 
@@ -163,6 +166,8 @@ def winding(points, V, F):
 
 
 def depths(on, P, found):
+    from . import touch
+
     out = {}
     for a, b in {pair for one in between(on, found) for pair in (one, one[::-1])}:
         if a == b:

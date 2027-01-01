@@ -75,6 +75,8 @@ When the preceding step used the exact element stiffness, the next one can wait 
 
 ## Run it
 
+Only the solver needs Warp, which `uv sync` installs on Windows alone. On a Mac or on Linux, put `--group tissue` after `uv run`.
+
 The repeatability check in `prove` solves the same pose three times from rest. Each run must pass the pose checks. Node positions and fibre shortening must match bit for bit across all three runs.
 
 ```sh
