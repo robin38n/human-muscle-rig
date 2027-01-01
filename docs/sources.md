@@ -141,6 +141,7 @@ Counted between the bones, as a goniometer reads them. An outer end lies where 9
 - **Where the bones stop it earlier:** in the deepest bend the front tip of the ulna meets the upper arm bone, so the elbow ends at 150 and 154. The bones of the knee touch when it stands straight, so it goes 2 beyond straight, although people go further.
 - **Trunk to a side:** measured on the line to the lowest vertebra of the neck, as in the study, the joints at their ends give 28 in both bodies.
 - **Arm behind the body:** nobody was found who was measured further than in a dip or as a swimmer. The end is their mean and once the spread.
+- **Palm down** ends 2 short of what was measured. There the forearm would stand half a turn from rest, and the way back would no longer be clear.
 - **Choices of this project:** the ranges of the pelvis, which tips the whole trunk, of the collarbone and the shoulder blade at will, of the thumb's saddle joint and of the toes downwards; that the middle and the end of a finger stop when straight; the outer ends of neck and trunk, which lie within what was measured, and their easy ends at about two thirds of the way.
 
 ### The rules

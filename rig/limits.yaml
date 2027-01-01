@@ -48,7 +48,7 @@ limits:
   forearm:
     flexion: {rest: 12, limit: [-10, 150], easy: [0, 145], female: {limit: [-14, 154], easy: [-5, 150]}}
   radius:
-    supination: {rest: 90, limit: [-90, 100], easy: [-77, 90], female: {easy: [-82, 91]}}
+    supination: {rest: 90, limit: [-88, 100], easy: [-77, 90], female: {easy: [-82, 91]}}
   hand:
     flexion: {rest: 5, limit: [-98, 95], easy: [-68, 71], female: {easy: [-75, 80]}}
     deviation: {rest: 2, limit: [-36, 46], easy: [-23, 35]}
@@ -86,7 +86,7 @@ together:
     max: {easy: 90, limit: 140, per: {shin.flexion: 0.75}}
   rectus_femoris:
     of: shin.flexion
-    max: {easy: 135, limit: 158, per: {-thigh.flexion: -1.6}}
+    max: {easy: 139, limit: 158, per: {-thigh.flexion: -1.6}}
   hip_extension:
     of: thigh.flexion
     min: {easy: -15, limit: -30, per: {thigh.abduction: {easy: -0.2, limit: -0.6}, thigh.rotation: {easy: 0, limit: -0.2}}}
@@ -113,7 +113,7 @@ together:
   knee_rotation:
     of: shin.rotation
     by: shin.flexion
-    at: [0, 5, 30, 140, 150, 158]
+    at: [-3, 2, 27, 140, 150, 158]
     min: {easy: [-2, -8, -25, -25, -25, -25], limit: [-5, -12, -30, -30, -30, -30]}
     max: {easy: [5, 18, 30, 30, 12, 2], limit: [10, 25, 40, 40, 18, 4]}
   calf:

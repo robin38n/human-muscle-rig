@@ -23,6 +23,7 @@ ROOMS = (
     ("shoulder_high", "forearm_r", "flexion"),
     ("chains", "spine_04", "rotation"),
     ("past_the_rules", "thigh_l", "flexion"),
+    ("past_the_rules", "shin_l", "rotation"),
     ("past_the_rules", "upper_arm_r", "horizontal"),
 )
 EASED = ("easy_high", "past_the_rules", "legs_too_wide")
@@ -171,7 +172,7 @@ def cases(motion):
                     "shin_r": {"rotation": 40},
                     "foot_r": {"dorsiflexion": 38},
                     "thigh_l": {"flexion": -40, "abduction": 10},
-                    "shin_l": {"flexion": 140},
+                    "shin_l": {"flexion": 150, "rotation": 30},
                     "scapula_r": {"protraction": 25, "elevation": -10, "upward": 20},
                     "upper_arm_r": {"flexion": 178, "abduction": -10.5},
                     "forearm_r": {"flexion": 138},

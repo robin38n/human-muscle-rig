@@ -59,15 +59,20 @@ def test_what_a_joint_has_of_its_own_goes_before_what_its_chain_gives_it(tmp_pat
 def test_a_range_counts_between_the_bones_and_each_body_has_its_own(tmp_path):
     sk = armed_skeleton()
     sk.chains["arms"] = ["arm_r", "arm_l"]
-    given = "rest: [12, 5], limit: [-10, 150], easy: [0, 145], female: {limit: [-14, 154]}"
+    given = "rest: [12], limit: [-10, 150], easy: [0, 145], female: {limit: [-14, 154]}"
     path = yaml_file(tmp_path, f"limits:\n  arms:\n    flexion: {{{given}}}\n")
-    ranges = limits.load(sk, path)
-    assert ranges["arm_r"]["flexion"] == {"limit": [-22, 138], "easy": [-12, 133], "rest": 12}
-    assert ranges["arm_l"]["flexion"] == {"limit": [-15, 145], "easy": [-5, 140], "rest": 5}
-    hers = limits.load(replace(sk, body="female"), path)
-    assert hers["arm_r"]["flexion"] == {"limit": [-26, 142], "easy": [-12, 133], "rest": 12}
-    with pytest.raises(ValueError, match="unknown entry 'male_'"):
-        limits.load(sk, yaml_file(tmp_path, path.read_text(encoding="utf-8").replace("female", "male_")))
+    for arm in ("arm_r", "arm_l"):
+        assert limits.load(sk, path)[arm]["flexion"] == {"limit": [-22, 138], "easy": [-12, 133], "rest": 12}
+        hers = limits.load(replace(sk, body="female"), path)
+        assert hers[arm]["flexion"] == {"limit": [-26, 142], "easy": [-12, 133], "rest": 12}
+    for wrong, problem in (
+        (given.replace("female", "male_"), "unknown entry 'male_'"),
+        (given.replace("{limit", "{limti"), "unknown entry 'limti'"),
+        (given.replace("[12]", "[12, 5]"), "arm_r.flexion needs one `rest` for each pair of its 2 joints"),
+        (given.replace("[12]", "[]"), "needs one `rest` for each pair"),
+    ):
+        with pytest.raises(ValueError, match=problem):
+            limits.load(sk, yaml_file(tmp_path, f"limits:\n  arms:\n    flexion: {{{wrong}}}\n"))
 
 
 @pytest.mark.parametrize(
@@ -163,10 +168,15 @@ def test_elbow_and_fingers_are_bent_at_rest_as_the_ranges_say_and_can_be_straigh
     assert bent(built.skeleton, joint, own["limit"][0]) < 2
 
 
-def test_the_fingers_go_together_as_far_as_each_of_them(built):
-    ranges, together = limits.load(built.skeleton), limits.spans(built.skeleton)["fingers_01"]["flexion"]["limit"]
-    own = [ranges[f"{finger}_01_r"]["flexion"]["limit"] for finger in ("index", "middle", "ring", "little")]
-    assert together == [max(low for low, _ in own), min(high for _, high in own)]
+def test_what_one_angle_moves_together_goes_as_far_as_each_of_it(built, monkeypatch):
+    sk, ranges = built.skeleton, limits.load(built.skeleton)
+    own = [ranges[joint]["flexion"]["limit"] for joint in sk.chains["fingers_01"]]
+    assert len(own) == 8
+    assert limits.spans(sk)["fingers_01"]["flexion"]["limit"] == [max(a for a, _ in own), min(b for _, b in own)]
+    stiff = {"limit": [-5, 60], "easy": [0, 50]}
+    monkeypatch.setattr(limits, "load", lambda _: ranges | {j: {"flexion": stiff} for j in ("index_01_l", "forearm_l")})
+    for target in ("fingers_01", "forearm"):
+        assert limits.spans(sk)[target]["flexion"] == stiff
 
 
 @pytest.mark.parametrize("case", CASES["allowed"], ids=lambda c: c["name"])

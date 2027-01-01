@@ -12,7 +12,7 @@ PATH = RIG / "limits.yaml"
 LEVELS = ("easy", "limit")
 SIDES = ("_r", "_l")
 ENDS = ("min", "max")
-RANGE_KEYS = {"rest", *LEVELS, *BODIES}
+RANGE_KEYS = {"rest", *LEVELS}
 ARM = ("lift", "plane", "turn", "rhythm")
 ARM_JOINTS = ("upper_arm", "forearm", "hand")
 FAR = 360.0
@@ -43,9 +43,12 @@ def _kept(what, skeleton, path, make):
     return place[0]
 
 
-def _from_rest(ranges, place, where):
+def _from_rest(ranges, place, joints, where):
     bent = ranges.get("rest", 0)
-    bent = bent[place % len(bent)] if isinstance(bent, list) else bent
+    if isinstance(bent, list):
+        if 2 * len(bent) != len(joints):
+            raise ValueError(f"limits: {where} needs one `rest` for each pair of its {len(joints)} joints")
+        bent = bent[place % len(bent)]
     (low, high), (easy_low, easy_high) = ([end - bent for end in ranges[level]] for level in ("limit", "easy"))
     if not low <= easy_low <= 0 <= easy_high <= high:
         raise ValueError(f"limits: {where} needs limit <= easy <= rest <= easy <= limit")
@@ -62,13 +65,15 @@ def load(skeleton, path=PATH):
                 for name, ranges in rotations.items():
                     if name not in skeleton.axes[joint]:
                         raise ValueError(f"limits: {joint} has no rotation {name!r}")
-                    if unknown := set(ranges) - RANGE_KEYS:
+                    overrides = [ranges.get(body, {}) for body in BODIES]
+                    if unknown := set().union(set(ranges) - set(BODIES), *overrides) - RANGE_KEYS:
                         raise ValueError(f"limits: {joint}.{name}: unknown entry {sorted(unknown)[0]!r}")
                     before = given.get((joint, name))
                     if before == len(joints):
                         raise ValueError(f"limits: {joint}.{name} is given twice")
                     if before is None or len(joints) < before:
-                        own = _from_rest(ranges | ranges.get(skeleton.body, {}), place, f"{joint}.{name}")
+                        own = ranges | ranges.get(skeleton.body, {})
+                        own = _from_rest(own, place, joints, f"{joint}.{name}")
                         out.setdefault(joint, {})[name] = own
                         given[(joint, name)] = len(joints)
         return out
@@ -80,16 +85,12 @@ def spans(skeleton):
     ranges, out = load(skeleton), {}
     chained = {joint for joints in skeleton.chains.values() for joint in joints}
     for target in [*skeleton.chains, *(joint for joint in skeleton.names if joint not in chained)]:
-        joints, one_after_another = skeleton.joints(target), True
-        if target[-2:] in SIDES:
-            target = target[:-2]
-            if target in out:
-                continue
-        elif any(joint[-2:] in SIDES for joint in joints):
-            joints, one_after_another = [joint for joint in joints if joint.endswith(SIDES[0])], False
+        target = target[:-2] if target[-2:] in SIDES else target
+        joints = skeleton.joints(target)
+        side_by_side = any(joint[-2:] in SIDES for joint in joints)
+        taken = (max, min) if side_by_side else (sum, sum)
         for rotation in ranges.get(joints[0], {}):
             own = [ranges[joint][rotation] for joint in joints]
-            taken = (sum, sum) if one_after_another else (max, min)
             ends = {level: [take(r[level][k] for r in own) for k, take in enumerate(taken)] for level in LEVELS}
             out.setdefault(target, {})[rotation] = ends
     return out
