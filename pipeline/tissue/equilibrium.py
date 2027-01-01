@@ -39,6 +39,7 @@ CORRECTIONS, BETTER = 6, 0.6
 FURTHEST = 3.0
 FINE = 1 / 256
 GROWTH = (2, 2.0), (8, 1.5), (16, 1.0), (np.inf, 0.7)
+WIDER, NARROWER, WIDEST, SMALL = 2.0, 0.8, 32.0, 0.2
 NEAR = 0.05
 BLENDS = (0.0, 0.0), (0.0, 1.0), (0.03, 1.0), (0.15, 1.0), (0.5, 1.0), (1.0, 1.0)
 ROUNDS = 8
@@ -214,6 +215,7 @@ class System(device.Sent):
     through = 0
     met = None
     passing = False
+    wider = 1.0
     _steady = _turned = None
     by = ()
     given = ()
@@ -345,6 +347,10 @@ class System(device.Sent):
         return [one for one in layers if one is not None]
 
     @property
+    def _hard(self):
+        return self.wider * CONTACT * self.stress
+
+    @property
     def _carrying(self):
         return self.sent("nodes", self.nodes, wp.int32), self.sent("share", self.share, f)
 
@@ -357,7 +363,7 @@ class System(device.Sent):
         if self.content is not None:
             lift = self.content.press(self.cells, X, self.firmness[2], told)
         each = self.cells.press(X, lift, told, out)
-        self.on.lists.press(Q, CONTACT * self.stress, told, pushed)
+        self.on.lists.press(Q, self._hard, told, pushed)
         for one in self._layers:
             one.press(Q, told, pushed)
         closed = self.whole.closed(P)
@@ -395,7 +401,7 @@ class System(device.Sent):
         if "layers" not in state.pairs:
             state.pairs["layers"] = [one.bend(state.P) for one in state.layers]
         if flat not in state.pairs:
-            state.pairs[flat] = [self.on.lists.bend(state.P, CONTACT * self.stress, state.count, flat)]
+            state.pairs[flat] = [self.on.lists.bend(state.P, self._hard, state.count, flat)]
         none = device.zeros((0, 0), Matrix)
         K = [state.cubes[name] if on else none for name, on in (("sharp", sharp), ("soft", soft))]
         return K, state.pairs[flat] + state.pairs["layers"]
@@ -797,7 +803,7 @@ class System(device.Sent):
 
         q = object.__new__(System)
         q.n, q.free, q.X, q.rest = len(nodes), on[nodes], self.X[nodes], self.rest[points]
-        q.stress, q.length, q.force = self.stress, self.length, max(state.elastic, self.force)
+        q.stress, q.length, q.force, q.wider = self.stress, self.length, max(state.elastic, self.force), self.wider
         q.cells = c.part(cubes, node[its])
         if self.content is not None:
             q.content = self.content.part(c, x, cubes, q.cells, x[nodes])
@@ -946,9 +952,9 @@ class System(device.Sent):
             yield s, x, self.report(x, P, nothing, s, False, why, 0, np.nan, np.nan, time.perf_counter())
             return
         self._hold(self._held_at(x, self._looked(P)))
-        state, tries, eased, trail, soothed, stuck = None, 0, EASES + 1, [], np.inf, (np.inf, 0)
+        state, tries, eased, trail, soothed, stuck, wider = None, 0, EASES + 1, [], np.inf, (np.inf, 0), 1.0
         while ends:
-            step = min(step, most)
+            step, self.wider = min(step, most), wider
             ahead = s + sign * min(step, abs(ends[0] - s))
             if abs(ends[0] - ahead) < 0.2 * step:
                 ahead = ends[0]
@@ -1028,6 +1034,8 @@ class System(device.Sent):
                 if made is not None:
                     self.cells.S, self.cells.a = made
                 asked, y = ahead == ends[0], x1 + (move - d)
+                wider *= WIDER if abs(ahead - s) < SMALL * most else NARROWER
+                self.wider = 1.0 if asked else (wider := min(max(wider, 1.0), WIDEST))
                 if shut and asked:
                     y, report = self._cleared(y, T1, ahead, parted, tighter, load)
                 elif shut:
@@ -1249,7 +1257,7 @@ class System(device.Sent):
         a, b = int(self.on.body[first[0]]), int(self.on.body[second[0]])
         gap = float(touch.distances(kind, P, pair[None])[0])
         z = min(gap / max(float(self.on.reach[pair].min()), 1e-300), 1.0)
-        pressure = CONTACT * self.stress * ((1 - z) ** 2 / z - 2 * (1 - z) * np.log(z)) if z > 0 else np.inf
+        pressure = self._hard * ((1 - z) ** 2 / z - 2 * (1 - z) * np.log(z)) if z > 0 else np.inf
         if pressure < least * CONTACT * self.stress:
             return False
         names = [body.name for body in [*self.softs, *self.bones]]
@@ -1272,6 +1280,7 @@ class System(device.Sent):
         self.__dict__.pop("unknowns", None)
         self._order, self._least, self._blend = None, np.inf, len(BLENDS) - 1
         self.cover(np.zeros(len(self.on.faces), bool))
+        self.wider = 1.0
         self.out, self.through, self.by, self.drawn = None, 0, (), None
         self.let_go(list(given))
 
