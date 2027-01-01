@@ -421,15 +421,20 @@ def run(log=print):
             work.result()
 
 
-def _bends(s, skeleton):
-    places = [skeleton.positions[[skeleton.index(name + "_r") for name in bend["joints"]]] for bend in s.bends]
+def _places(skeleton):
+    return dict(zip(skeleton.names, skeleton.positions)) | {"forearm_r": skeleton.end(skeleton.index("upper_arm_r"))}
+
+
+def _bends(s, at):
+    places = [np.array([at[name + "_r"] for name in bend["joints"]]) for bend in s.bends]
     return [(at, bend["within_mm"] / 1000, bend["edge_mm"] / 1000) for at, bend in zip(places, s.bends)]
 
 
 def _build(log=print):
     from . import parting, rig
 
-    structures, skeleton = catalog.load(), rig.frame(log)
+    structures = catalog.load()
+    at = _places(rig.frame(log))
     shown = [s for s in structures if "full" in s.variants]
     with parallel.Pool() as pool, parallel.threads(2 * pool.workers) as waiting:
 
@@ -443,12 +448,11 @@ def _build(log=print):
         with parallel.shared(label=body.label, depth=body.depth) as folder:
             known = {s.id: {i: body.index[i] for i in (s.id, *([s.laps["under"]] if s.laps else []))} for s in soft}
             own = {s.id: (known[s.id], {k: v for k, v in body.solid.items() if k == s.id}) for s in soft}
-            meshes |= meshed((s, folder, body.grid, *own[s.id], boxes[s.id], _bends(s, skeleton)) for s in soft)
+            meshes |= meshed((s, folder, body.grid, *own[s.id], boxes[s.id], _bends(s, at)) for s in soft)
             body.dist, body.depth, body.raw = None, None, {}
             made = _made(log)
             claim_made(body, made)
-            ends = (skeleton.positions[skeleton.index(name)] for name in ("upper_arm_r", "forearm_r"))
-            parted = parting.Parted(body, *ends)
+            parted = parting.Parted(body, at["upper_arm_r"], at["forearm_r"])
             meshes = {sid: parts.result() for sid, parts in meshes.items()}
     for sid, mesh in made.items():
         meshes[sid] = [(sid, *meshops.merge([*(part[1:] for part in meshes.get(sid, ())), mesh]))]

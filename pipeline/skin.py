@@ -321,7 +321,7 @@ def twist(W, points, skeleton):
     points = np.asarray(points, np.float64)
     for joint, (start, end) in skeleton.twists.items():
         parent, below = skeleton.parents[joint], skeleton.below(joint)
-        bone = skeleton.positions[skeleton.child(joint)] - skeleton.positions[joint]
+        bone = skeleton.end(joint) - skeleton.positions[joint]
         along = (points - skeleton.positions[joint]) @ bone / (bone @ bone)
         turned = np.clip((along - start) / (end - start), 0.0, 1.0)
         hanging = W[:, below].sum(axis=1)

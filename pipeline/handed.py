@@ -65,7 +65,7 @@ def close_to(V, meshes, skeleton, joint, spec):
 
 def turned(W, points, skeleton, joint, begin, end):
     W, stages = np.array(W, float), [skeleton.parents[joint], *skeleton.eases.get(joint, ()), joint]
-    bone = skeleton.positions[skeleton.child(joint)] - skeleton.positions[joint]
+    bone = skeleton.end(joint) - skeleton.positions[joint]
     along = (np.asarray(points, float) - skeleton.positions[joint]) @ bone / (bone @ bone)
     stage = (len(stages) - 1) * np.clip((along - begin) / (end - begin), 0, 1)
     whole = W[:, stages].sum(axis=1)

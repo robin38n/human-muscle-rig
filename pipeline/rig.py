@@ -34,6 +34,8 @@ class Skeleton:
     driven: tuple = ()
     body: str = BODIES[0]
     forearm_direction: np.ndarray | None = None
+    glides: dict = field(default_factory=dict)
+    ends: dict = field(default_factory=dict)
 
     def index(self, name):
         return self.names.index(name)
@@ -68,6 +70,9 @@ class Skeleton:
     def child(self, joint):
         between = {helper for helpers in self.eases.values() for helper in helpers}
         return next(j for j, parent in enumerate(self.parents) if parent == joint and j not in between)
+
+    def end(self, joint):
+        return self.ends[joint] if joint in self.ends else self.positions[self.child(joint)]
 
     def bone(self, joint):
         way = self.positions[self.child(joint)] - self.positions[joint]
@@ -281,10 +286,13 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
         centre = np.concatenate(bound[name]).mean(0) if name in bound else None
         entry["dof"] = dof
         entry["axes"] = {k: _axis(v, entry["position"], child, centre, structures, mesh) for k, v in dof.items()}
+        entry["ends"] = [
+            _position(v["axis"]["towards"], structures, mesh) for v in dof.values() if "towards" in v["axis"]
+        ]
     if turns:
         _turned(base, turns)
 
-    names, parents, positions, axes, eases, twists = [], [], [], {}, {}, {}
+    names, parents, positions, axes, eases, twists, ends = [], [], [], {}, {}, {}, {}
     for name, entry in base.items():
         parent = entry["spec"]["parent"]
         for side in ("_r", "_l") if entry["paired"] else ("",):
@@ -295,6 +303,7 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
             names.append(name + side)
             positions.append(position)
             axes[name + side] = {k: v * (MIRROR_AXIS if left else 1.0) for k, v in entry["axes"].items()}
+            ends |= {len(names) - 1: end * (MIRROR_POINT if left else 1.0) for end in entry["ends"]}
             if "twist" in entry["spec"]:
                 twists[len(names) - 1] = tuple(entry["spec"]["twist"])
             for step in range(entry["spec"].get("ease", 0)):
@@ -314,6 +323,7 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
     chains, positions = config["chains"], np.array(positions)
     driven = tuple(name for name in names if base.get(name[:-2], base.get(name, {})).get("spec", {}).get("driven"))
     made = Skeleton(names, parents, positions, axes, chains, mirror, config, eases, follows, twists, {}, driven, body)
+    made.ends = ends
     if "forearm" in base:
         made.forearm_direction = _forearm_direction(structures, mesh)
     return _with_riders(made, config.get("riders", {}))

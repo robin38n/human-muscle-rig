@@ -127,6 +127,7 @@ def _ball(radius, n=24):
 def bone_maps(skeleton, points, skin_points, spec):
     size = spec["stature"]
     at = {name[:-2] if name.endswith("_r") else name: p for name, p in zip(skeleton.names, skeleton.positions)}
+    at["forearm"] = skeleton.end(skeleton.index("upper_arm_r"))
     sole, top = skin_points[:, 1].min(), skin_points[:, 1].max()
     hip = at["thigh"]
     middle = hip[2]

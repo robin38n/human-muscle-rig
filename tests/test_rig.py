@@ -67,7 +67,7 @@ def test_the_ulna_rolls_round_the_humerus_and_does_not_sink_into_it():
     assert depth(elbow, axis, end) < depth(sphere, former, end)
 
 
-def test_the_elbow_hinge_does_not_change_the_axis_of_upper_arm_rotation():
+def test_the_elbow_hinge_changes_neither_the_axis_of_upper_arm_rotation_nor_where_the_bone_ends():
     if not (BUILD / "meshes.npz").exists():
         pytest.skip("build the geometry first")
     skeleton, structures = rig.build(), {s.id: s for s in catalog.load()}
@@ -77,6 +77,11 @@ def test_the_elbow_hinge_does_not_change_the_axis_of_upper_arm_rotation():
     for side, sign in (("r", 1), ("l", -1)):
         mirrored = expected * [1, sign, sign]
         assert np.allclose(skeleton.axes[f"upper_arm_{side}"]["rotation"], mirrored, rtol=0, atol=1e-12)
+        end = skeleton.end(skeleton.index(f"upper_arm_{side}"))
+        assert np.allclose(end, distal * [sign, 1, 1], rtol=0, atol=1e-12)
+        assert np.linalg.norm(end - skeleton.positions[skeleton.index(f"forearm_{side}")]) > 0.004
+    shin = skeleton.child(thigh := skeleton.index("thigh_r"))
+    assert np.array_equal(skeleton.end(thigh), skeleton.positions[shin])
 
 
 def test_forearm_direction_uses_both_bones_at_each_end(monkeypatch):
