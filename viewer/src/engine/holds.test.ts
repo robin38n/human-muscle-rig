@@ -118,7 +118,7 @@ describe.skipIf(!meta)("holds on the built model", () => {
 
   it.each([
     { shoulder: { flexion: 90, abduction: 0, rotation: 90 }, elbow: 90, rule: "arm_turn" },
-    { shoulder: { flexion: 178, abduction: -10.5, rotation: 0 }, elbow: 150, rule: "triceps" },
+    { shoulder: { flexion: 178, abduction: -10.5, rotation: 0 }, elbow: 138, rule: "triceps" },
   ])("checks $rule even when the palm is already on its pin", ({ shoulder, elbow, rule }) => {
     const q = rig.solve({ upper_arm_r: shoulder, forearm_r: { flexion: elbow } });
     const world = rig.world(q);
@@ -494,28 +494,28 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     const bent = { ...straight, ...twins({ forearm: { flexion: 30 } }) };
     const { root, rotations } = second(straight, bent, floor, ["thigh_r", "thigh_l", "upper_arm_r", "upper_arm_l"]);
     const baked: Record<string, Quat> = {
-      thigh_r: [-0.774827, 0.124487, -0.066837, 0.616181],
+      thigh_r: [-0.793082, 0.11716, -0.059208, 0.594802],
       shin_r: [0, 0, 0, 1],
-      foot_r: [-0.235207, -0.085362, -0.090012, 0.963996],
-      upper_arm_r: [-0.602783, -0.258364, -0.320133, 0.683678],
-      forearm_r: [-0.431658, 0.085107, -0.059072, 0.896069],
-      radius_r: [0.089075, 0.948864, -0.197643, 0.229477],
-      hand_r: [0.355684, -0.128735, 0.106193, 0.919586],
+      foot_r: [-0.203039, -0.07635, -0.084946, 0.972486],
+      upper_arm_r: [-0.699974, -0.213169, -0.377576, 0.567478],
+      forearm_r: [-0.204354, 0.040291, -0.027966, 0.977668],
+      radius_r: [0.088752, 0.945417, -0.196925, 0.243987],
+      hand_r: [0.441454, -0.137886, 0.050617, 0.88518],
     };
-    expect(metres(root, [0, 1.36332, 0.115335])).toBeLessThan(METRES);
+    expect(metres(root, [0, 1.382878, 0.046622])).toBeLessThan(METRES);
     for (const [joint, q] of Object.entries(baked)) {
       expect(degrees(rotations![rig.index.get(joint)!], quats([q])[0]), joint).toBeLessThan(DEGREES);
     }
   });
 
-  it("refuses, as the pipeline does, an arm asked 240° forward and bent 150° while both hands stay on a bar", () => {
+  it("refuses, as the pipeline does, an arm asked 260° forward and bent 150° while both hands stay on a bar", () => {
     const hang = twins({
       upper_arm: { flexion: 168.4, abduction: -5.3 },
       radius: { supination: -3.3 },
       hand: { flexion: 2.9, deviation: -18.8 },
       foot: { dorsiflexion: -20 },
     });
-    const bent = { ...hang, upper_arm_r: { flexion: 240, rotation: 60 }, forearm_r: { flexion: 150 } };
+    const bent = { ...hang, upper_arm_r: { flexion: 260, rotation: 60 }, forearm_r: { flexion: 150 } };
     expect(() => second(hang, bent, { palm_r: bar, palm_l: bar }, ["upper_arm_r", "upper_arm_l"])).toThrow(
       /frame 1\): upper_arm_l cannot reach: the arm exceeds arm_lift/,
     );

@@ -361,7 +361,7 @@ def test_a_file_of_his_is_carried_to_her(tmp_path, to_her):
         "poses": {
             "hang_wide": {"base": "chin_up_hang", "upper_arm": {"abduction": -3}},
             "on_knuckles": {"base": "plank", "hold": {"knuckle": "floor", "ball": "floor"}},
-            "bent_wrists": {"base": "plank", "hand": {"flexion": -90, "deviation": 25}},
+            "bent_wrists": {"base": "plank", "hand": {"flexion": -90, "deviation": 20}},
             "under_the_bar": {"setup": "low_bar"},
         },
         "clips": {

@@ -5,9 +5,9 @@ import { GUIDE_LAYER, centreOfMass, createGuide, guideTop, segmentsOf } from "./
 import { Rig, fromRotations } from "./rig";
 
 const PIPELINE = {
-  rest: [0, 0.873347, 0.079658],
-  chin_up_hang: [0, 0.944886, 0.017012],
-  plank: [0, 0.166102, 0.881422],
+  rest: [0, 0.87396, 0.078396],
+  chin_up_hang: [0, 0.944515, 0.020322],
+  plank: [0, 0.17167, 0.88549],
 } as const;
 
 describe.skipIf(!meta)("the centre of mass", () => {

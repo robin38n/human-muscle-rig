@@ -20,7 +20,7 @@ poses:
     foot_r: {dorsiflexion: 30}
   plank_foot_out:
     base: straight
-    thigh_r: {flexion: 0.6, abduction: 15}
+    thigh_r: {flexion: 0.55, abduction: 15}
 clips:
   plank_step_out:
     loop: true

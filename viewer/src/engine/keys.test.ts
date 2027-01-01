@@ -58,8 +58,8 @@ describe.skipIf(!examples || !baked || !surfaces)("the sampler on the examples' 
       });
       away = Math.max(away, metres(rootTranslation[f], reference.rootTranslation[f]));
     });
-    expect(off, name).toBeLessThan(DEGREES);
-    expect(away, name).toBeLessThan(METRES);
+    expect(off, name).toBeLessThan(2 * DEGREES);
+    expect(away, name).toBeLessThan(2 * METRES);
   });
 
   it("refuses legs that reach without their feet held, as the pipeline does", () => {

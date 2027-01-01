@@ -11,6 +11,6 @@ poses:
     spine: {flexion: [0, 0, -2, -3, -3]}
     neck: {flexion: [3, 3, 2]}
     upper_arm_r: {flexion: 160}
-    forearm_r: {flexion: 145}
+    forearm_r: {flexion: 138}
     forearm_l: {flexion: 8}
     radius_l: {supination: -75}
