@@ -387,7 +387,7 @@ def test_a_gap_too_narrow_for_the_tissue_is_said_and_not_passed_off_as_reached(l
     block = soft("block", V, F, 0.005, lambda X: np.where(X[:, 2] < 0.002, 0, -1))
     block.tied = np.where((V[:, 2] < 0.005)[:, None], [1, -1], -1)
     system = equilibrium.System([block], [floor, plate], MU, 0.0005)
-    shut = (lambda T, how="closed": np.zeros(len(system.on.faces), bool)) if looked else None
+    shut = (lambda T: np.zeros((2, len(system.on.faces)), bool)) if looked else None
     places = list(system.follow(moved((0, 0, 0), (0, 0, -0.03)), system.X, step=0.1, shut=shut))
     s, x, last = places[-1]
     assert not last.settled and last.why and 0.3 < s < 0.68
@@ -403,8 +403,8 @@ def test_bones_that_all_but_meet_are_let_through_the_tissue_and_met_again_as_the
     block.tied = np.where((V[:, 2] < 0.005)[:, None], [1, -1], -1)
     system = equilibrium.System([block], [floor, plate], MU, 0.0005)
 
-    def shut(T, how="closed"):
-        return (np.arange(len(system.on.faces)) >= system.first_face[1]) & (0.0204 + T[1, 2, 3] < 0.012)
+    def shut(T):
+        return 2 * [(np.arange(len(system.on.faces)) >= system.first_face[1]) & (0.0204 + T[1, 2, 3] < 0.012)]
 
     path = moved((0, 0, 0), (0, 0, -0.018))
     s, x, last = list(system.follow(path, system.X, step=0.1, shut=shut))[-1]
@@ -422,8 +422,8 @@ def test_what_bones_closed_on_is_drawn_out_of_them_as_soon_as_they_part():
     block.tied = np.where((V[:, 2] < 0.005)[:, None], [1, -1], -1)
     system = equilibrium.System([block], [floor, plate], MU, 0.0003)
 
-    def shut(T, how="closed"):
-        return (np.arange(len(system.on.faces)) >= system.first_face[1]) & (0.0204 + T[1, 2, 3] < 0.018)
+    def shut(T):
+        return 2 * [(np.arange(len(system.on.faces)) >= system.first_face[1]) & (0.0204 + T[1, 2, 3] < 0.018)]
 
     path = moved((0, 0, 0), (0, 0, -0.004))
     _, there, _ = list(system.follow(path, system.X, stop=0.4, step=0.1, shut=shut))[-1]
@@ -448,7 +448,7 @@ def test_flesh_that_gives_is_let_go_past_the_bone_it_lies_on_first_and_drawn_out
     beds = lambda: {int(b) for b in system.on.tied[: len(V)].ravel() if b > 0}  # noqa: E731
     before = system.on.tied.copy()
     assert not system._let_by(x, P, move, D, bow, closed, closed)
-    system.yields[: len(V)] = True
+    system.on.gives[: len(V)] = True
     assert not system._let_by(x, P, move, D, bow, closed, closed) and not beds()
     closed[system.first_face[1] :] = True
     assert system._let_by(x, P, move, D, bow, closed, closed) and beds() == {1}
@@ -652,7 +652,7 @@ def test_a_contact_given_up_is_written_down_with_the_place_and_the_bodies():
     straight = np.zeros(len(P))
     for joint in (False, True):
         system.begin()
-        system.yields[: system.soft_points] = joint
+        system.on.gives[: system.soft_points] = joint
         assert not system._give_up(0.7, P, D, straight, equilibrium.CRUSHED) and not system.given
         before, count = step(system.on, P, D), 0
         while step(system.on, P, D) < 1:

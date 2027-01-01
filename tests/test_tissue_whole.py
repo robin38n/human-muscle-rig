@@ -479,20 +479,14 @@ def test_proofs_restore_the_joint_faces_and_full_stiffness_of_the_final_step(elb
     place, _ = solve.reach(own, ((20.0,), "reference"), solve.at_rest(own))
     assert place.stands
     T = own.matrices(place.angles)
-    masks = {mode: own.shut(T, mode) for mode in ("closed", "parted", "tight")}
-    meet, calls, asked = s.meet, [], []
+    opened, meet, calls = [*own.shut(T)], s.meet, []
 
-    def shut(T, mode="closed"):
-        asked.append(mode)
-        return masks[mode]
-
-    def measured(closed, P):
-        assert closed is masks["closed"]
-        assert s.tight[0] is masks["parted"] and s.tight[1] is masks["tight"]
+    def measured(parted, P, tight):
+        assert parted is opened[0] and tight is opened[1]
         calls.append(True)
-        meet(closed, P)
+        meet(parted, P, tight)
 
-    monkeypatch.setattr(own, "shut", shut)
+    monkeypatch.setattr(own, "shut", lambda _: opened)
     monkeypatch.setattr(s, "meet", measured)
     s.begin()
     s._hold(s._held_at(s.X, s.rest))
@@ -500,9 +494,8 @@ def test_proofs_restore_the_joint_faces_and_full_stiffness_of_the_final_step(elb
     _, _, forces = prove._like(own, own.names, place)
     assert calls == [True] and s.taken == 1 and s.pressures is None
     assert set(forces) == set(own.bones)
-    asked.clear()
     assert not judge.passes(judge.judge(own, place))
-    assert calls == [True, True] and sorted(asked) == sorted(masks)
+    assert calls == [True, True]
 
 
 def test_three_identical_stops_are_not_proof_of_repeatability(elbow, tmp_path, monkeypatch):

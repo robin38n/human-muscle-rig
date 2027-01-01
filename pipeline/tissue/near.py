@@ -7,7 +7,7 @@ from . import device
 from .elements import Vector, f
 
 PAD = 0.0005
-HELD, GONE, BODY = 256, 512, 255
+HELD, GONE, GIVES, TIGHT, BODY = 256, 512, 1024, 2048, 255
 WORDS = 4
 POINTS, EDGES, FACES = 0, 1, 2
 
@@ -100,6 +100,7 @@ def meet(
 ):
     i = wp.tid()
     held, body = (one.body[i] & HELD) != 0, one.body[i] & BODY
+    gives, tight = (one.body[i] & GIVES) != 0, (one.body[i] & TIGHT) != 0
     if (one.body[i] & GONE) != 0 or (same != 0 and held):
         return
     query, j = wp.bvh_query_aabb(tree, one.under[i], one.over[i]), wp.int32(0)
@@ -108,6 +109,8 @@ def meet(
         if (other.body[j] & GONE) != 0 or (held and fixed) or (same != 0 and not fixed and j <= i):
             continue
         if told(one.apart, i, beside) or told(other.apart, j, body):
+            continue
+        if gives and (other.body[j] & TIGHT) != 0 or tight and (other.body[j] & GIVES) != 0:
             continue
         if body == beside and shares_a_point(one.points, i, other.points, j):
             continue
@@ -199,7 +202,7 @@ class Search:
 
     def _rules(self):
         on, words = self.on, np.zeros((len(self.on.body), WORDS), np.uint64)
-        self.ruled = shared, inside = on.covered()
+        self.ruled = shared, inside, tight = on.covered()
         for tied in on.tied.T:
             some = np.flatnonzero(tied >= 0)
             words[some, tied[some] // 64] |= np.uint64(1) << (tied[some] % 64).astype(np.uint64)
@@ -208,7 +211,8 @@ class Search:
             bits, first = np.bitwise_or.reduce(words[points], axis=1), points[:, 0]
             for muscle, mask in inside.items():
                 bits[of(mask), muscle // 64] |= np.uint64(1) << np.uint64(muscle % 64)
-            body = on.body[first] + HELD * (on.rigid[first] > 0) + (GONE * of(shared) if shared else 0)
+            body = on.body[first] + HELD * (on.rigid[first] > 0) + GIVES * on.gives[points].any(1)
+            body += sum(flag * of(mask) for flag, mask in ((GONE, shared), (TIGHT, tight)) if mask)
             q.apart, q.body = device.given(bits, wp.uint64), device.given(body, wp.int32)
 
     def _boxed(self, x, move, within, pad):

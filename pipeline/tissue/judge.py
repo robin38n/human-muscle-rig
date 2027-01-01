@@ -41,23 +41,18 @@ def _stretch(gradient, volume, first, names):
     }
 
 
-def _masks(own, T):
-    return equilibrium.masks(own.shut, T)
-
-
-def restore(own, place, T, P, masks=None):
+def restore(own, place, T, P):
     s = own.system
     s.begin()
-    closed, parted, tight = _masks(own, T) if masks is None else masks
-    s.tight = parted, tight
-    joint = s.meet(closed, P)
+    parted, tight = own.shut(T)
+    joint = s.meet(parted, P, tight)
     own.hold(place.r)
     s._hold()
     return joint
 
 
-def _balance(own, place, T, P, masks):
-    restore(own, place, T, P, masks)
+def _balance(own, place, T, P):
+    restore(own, place, T, P)
     s = own.system
     state = s.state(place.x, s._looked(P))
     if state.gradient is None:
@@ -99,8 +94,6 @@ def judge(own, place):
     if not place.reached and place.source:
         angles = [(1 - place.report.at) * a + place.report.at * b for a, b in zip(place.source[0], angles)]
     T = own.matrices(angles)
-    masks = _masks(own, T)
-    s.cover(masks[0])
     P, count = s.points(place.x, T), len(s.softs) + len(s.bones)
     kept = (measure.volumes(s.on, P, count)[: len(names)] / measure.volumes(s.on, s.rest, count)[: len(names)]) - 1
     gradient, w = cells.gradients(s.cells, place.x), s.cells.volume
@@ -113,7 +106,7 @@ def judge(own, place):
         off.append(_percentile(np.abs(J[a:b][flesh] - 1), w[a:b][flesh], 0.99))
         least.append(float(J[a:b][on].min()))
     through = measure.crossings(s.on, P)
-    joints = expel.at_joints(s.on, P, through, s.yields, *masks[1:])
+    joints = expel.at_joints(s.on, P, through, *own.shut(T))
     crossed = measure.between(s.on, through[~joints])
     every = [b.name for b in [*s.softs, *s.bones]]
     worst = lambda values: int(np.argmax(np.abs(values)))  # noqa: E731
@@ -123,7 +116,7 @@ def judge(own, place):
         if not s.core[of].any():
             point, anchor = s.bonds[np.flatnonzero(of)[0], :2]
             slid[f"{every[s.on.body[point]]} on {every[s.on.body[anchor]]}"] = float(np.median(lies[of]))
-    balance = _balance(own, place, T, P, masks) if place.stands and not crossed else None
+    balance = _balance(own, place, T, P) if place.stands and not crossed else None
     return {
         "angles": place.angles, "load": place.load, "reached": place.reached,
         "restored": balance,
@@ -368,15 +361,13 @@ def shown(name, m, log=print):
     every = [b.name for b in [*s.softs, *s.bones]]
     rest = {key: _posed(own, figure, (0.0,) * len(own.turns)) for key, figure in (("before", before), ("now", m))}
     for angles in sorted({p.angles for p in found.values()}):
-        T = own.matrices(angles)
-        closed, *room = _masks(own, T)
-        s.cover(closed)
+        room = own.shut(own.matrices(angles))
         for key, figure in (("before", before), ("now", m)):
             P = _posed(own, figure, angles)
             volumes = (measure.volumes(s.on, q, count)[: len(own.names)] for q in (P, rest[key]))
             kept = np.divide(*volumes) - 1
             through = measure.crossings(s.on, np.where(np.isnan(P), 1e3, P))
-            through = through[~expel.at_joints(s.on, P, through, s.yields, *room)]
+            through = through[~expel.at_joints(s.on, P, through, *room)]
             pairs = {pair: n for pair, n in measure.between(s.on, through).items() if not set(pair) & set(sleeves)}
             deep = {pair: d for pair, d in measure.depths(s.on, P, through).items() if not set(pair) & set(sleeves)}
             worst, k = max(deep, key=deep.get, default=None), int(np.abs(kept).argmax())

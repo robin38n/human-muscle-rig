@@ -28,11 +28,13 @@ class Surfaces:
     area: np.ndarray
     edge_area: np.ndarray
     length: np.ndarray
+    gives: np.ndarray
     bare: np.ndarray = None
     inside: dict = None
+    tight: np.ndarray = None
     sent: device.Mirror = field(default_factory=device.Mirror, repr=False)
     _lists: dict = field(default_factory=dict, repr=False)
-    _gone = None, None, None
+    _gone = None, None, None, None
 
     @classmethod
     def of(cls, X, faces, body, rigid, tied, reach):
@@ -51,7 +53,7 @@ class Surfaces:
         bonds[:, : np.shape(tied)[1]] = tied
         of = lambda a, kind: np.ascontiguousarray(a, kind)  # noqa: E731
         return cls(faces, of(edges, np.int64), of(body, np.int64), of(rigid, np.int64), of(bonds, np.int64),
-                   of(reach, np.float64), area, of_edge, length)  # fmt: skip
+                   of(reach, np.float64), area, of_edge, length, np.zeros(len(X), bool))  # fmt: skip
 
     def __getstate__(self):
         return {key: value for key, value in vars(self).items() if key != "_gone"} | {"_lists": {}}
@@ -83,11 +85,13 @@ class Surfaces:
         return points, edges, bare
 
     def covered(self):
-        if self._gone[2] is None or self._gone[0] is not self.bare or self._gone[1] is not self.inside:
+        given = self.bare, self.inside, self.tight
+        if self._gone[3] is None or any(one is not other for one, other in zip(given, self._gone)):
             shared = self._covered(self.bare) if self.bare is not None and self.bare.any() else None
             inside = {m: self._covered(self.bare | faces) for m, faces in (self.inside or {}).items()}
-            self._gone = self.bare, self.inside, (shared, inside)
-        return self._gone[2]
+            tight = self._covered(self.bare | self.tight) if self.tight is not None and self.tight.any() else None
+            self._gone = *given, (shared, inside, tight)
+        return self._gone[3]
 
     def key(self, edges):
         return edges.min(-1) * len(self.body) + edges.max(-1)

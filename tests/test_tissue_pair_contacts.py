@@ -48,6 +48,23 @@ def test_a_face_is_left_out_of_contact_with_just_the_body_around_it():
     assert crossed() == {(0, 2): 2, (1, 2): 2}
 
 
+def test_flesh_that_gives_passes_the_walls_that_leave_it_too_little_room_and_other_flesh_does_not():
+    X, s = _three()
+    on, clear, bone = s.on, np.zeros(3, bool), np.array([False, False, True])
+    on.gives[:3] = True
+    assert s.cover(clear, None, bone) and not s.cover(clear, None, bone.copy())
+    assert measure.between(on, measure.crossings(on, X)) == {(1, 2): 2}
+    faces, edges, *_ = touch.near(on, X, 10.0)
+    for pairs in (faces, edges):
+        met = {tuple(sorted(q)) for q in on.body[pairs[:, [0, 2]]].tolist()}
+        assert (0, 2) not in met and (1, 2) in met and (0, 1) in met
+    s.uncover(clear, X, bone)
+    assert s.through == 2 and on.bare[2]
+    X[3:6, 2] += 2
+    assert s.uncover(clear, X, bone) and not s.through and not on.bare.any()
+    assert s.uncover(clear, X, clear) and s.through == 2 and on.bare[2]
+
+
 def test_the_other_body_is_stopped_before_it_enters_the_bone():
     X, s = _three()
     X[:6, 2] += 2
@@ -66,7 +83,6 @@ def test_a_bone_inside_one_body_still_holds_back_another():
     P, F = meshops.merge([first, other, bone])
     body = np.repeat(np.arange(3), [len(q[0]) for q in (first, other, bone)])
     s = object.__new__(equilibrium.System)
-    s.yields, s.tight = np.zeros(len(P), bool), (None, None)
     s.on = on = touch.Surfaces.of(P, F, body, body == 2, np.full((len(P), 1), -1), np.full(len(P), 0.15))
     on.bare = body[F[:, 0]] == 2
     top = on.bare & (P[F, 2] == 1).all(1)

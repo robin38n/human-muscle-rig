@@ -17,7 +17,6 @@ def data():
     P, F = meshops.merge([(vertices, faces), plate])
     rigid = np.arange(len(P)) >= len(vertices)
     s = object.__new__(equilibrium.System)
-    s.yields, s.tight = np.zeros(len(P), bool), (None, None)
     s.on = on = touch.Surfaces.of(P, F, rigid, rigid, np.full((len(P), 1), -1), np.full(len(P), 0.0003))
     on.bare = rigid[F[:, 0]]
     closed = np.zeros(len(F), bool)
@@ -76,7 +75,6 @@ def test_a_nearly_parallel_bone_edge_uses_the_contact_mollifier():
     c, s = np.cos(theta), np.sin(theta)
     P[on.rigid > 0, :2] = P[on.rigid > 0, :2] @ np.array([[c, s], [-s, c]])
     system = object.__new__(equilibrium.System)
-    system.yields, system.tight = np.zeros(len(P), bool), (None, None)
     system.on = on
     on.bare = on.rigid[on.faces[:, 0]] > 0
     system.uncover(closed, P)

@@ -80,11 +80,6 @@ def _shorter(step, old, asked):
     return 0.5 if _returning(step, asked) else None
 
 
-def masks(shut, T):
-    tight = shut(T, "tight")
-    return shut(T), shut(T, "parted"), tight
-
-
 @dataclass
 class Soft:
     name: str
@@ -225,7 +220,6 @@ class System(device.Sent):
     met = None
     passing = False
     _steady = _turned = None
-    tight = None, None
     by = ()
     given = ()
 
@@ -313,7 +307,6 @@ class System(device.Sent):
         self.force = stress * float(self.cells.volume.sum()) / self.length
         self.matrix, self.factor, self._order, self._least = None, None, None, np.inf
         self.given = []
-        self.yields = np.zeros(len(self.rest), bool)
         self._blend, self._tied = len(BLENDS) - 1, self.on.tied.copy()
 
     def __getstate__(self):
@@ -833,7 +826,8 @@ class System(device.Sent):
         held = np.ascontiguousarray(~goes[points], np.int64)
         faces, edges = (np.ascontiguousarray(point[own]) for own in kept)
         q.on = touch.Surfaces(faces, edges, of(s.body), held, of(s.tied), of(s.reach), of(s.area),
-                              s.edge_area[chosen[1]], s.length[chosen[1]], s.bare[chosen[0]])  # fmt: skip
+                              s.edge_area[chosen[1]], s.length[chosen[1]], of(s.gives), s.bare[chosen[0]],
+                              tight=s.tight if s.tight is None else s.tight[chosen[0]])  # fmt: skip
         if s.inside:
             q.on.inside = {m: faces[chosen[0]] for m, faces in s.inside.items() if faces[chosen[0]].any()}
         parts = self._bonded, self.out, self.epimysium, self.membrane, self.drawn
@@ -928,19 +922,18 @@ class System(device.Sent):
 
     def again(self, x, T, load=None, at=1.0, shut=None):
         x, P = self.placed(T, x)
-        closed, parted, tight = masks(shut, T) if shut else (None, None, None)
-        self.tight = parted, tight
-        if self._unfit(x, P, closed) or self.through:
+        opened = shut(T) if shut else None
+        if self._unfit(x, P, opened) or self.through:
             return None
-        rest = self._cleared(x, T, at, closed, load) if shut else self.settle(x, T, at, AFTER, FORCE, MOVE, load)
+        rest = self._cleared(x, T, at, *opened, load) if shut else self.settle(x, T, at, AFTER, FORCE, MOVE, load)
         return rest if rest[1].settled else None
 
-    def _unfit(self, x, P, faces=None):
+    def _unfit(self, x, P, opened=None):
         self.out, self.through = None, 0
         if self.by:
             self._held_again()
-        if faces is not None:
-            self.meet(faces, P)
+        if opened is not None:
+            self.meet(opened[0], P, opened[1])
         else:
             self.cover(np.zeros(len(self.on.faces), bool))
         J = cells.volumes(self.cells, x)[0][self.cells.volume > 0]
@@ -964,7 +957,6 @@ class System(device.Sent):
         if made is not None:
             self.cells.S, self.cells.a = made
         x, P = self.placed(T, x)
-        self.tight = None, None
         if why := self._unfit(x, P, shut and shut(T)):
             nothing = State(np.inf)
             yield s, x, self.report(x, P, nothing, s, False, why, 0, np.nan, np.nan, time.perf_counter())
@@ -977,20 +969,18 @@ class System(device.Sent):
             if abs(ends[0] - ahead) < 0.2 * step:
                 ahead = ends[0]
             T1, made = there(ahead)
-            bare, inside = self.on.bare, self.on.inside
-            if shut and ahead == ends[0]:
-                closed, parted, tightest = masks(shut, T1)
-            else:
-                closed = shut(T1) if shut else None
-            if shut and self.cover(bare | closed, inside):
-                state = None
+            held = bare, inside, tight = self.on.bare, self.on.inside, self.on.tight
+            if shut:
+                parted, tighter = shut(T1)
+                if self.cover(bare | parted, inside, tight | tighter):
+                    state = None
             if state is None:
                 state = self.state(x, P, along=True)
                 state.steady = True
                 try:
                     self._first_to_resist(state, P, [len(BLENDS) - 1])
                 except fronts.NotPositive:
-                    self.cover(bare, inside)
+                    self.cover(*held)
                     now, why = time.perf_counter(), "a body is held so little that it turns or slides as a whole"
                     yield s, x, self.report(x, P, state, s, False, why, 0, self.residual(state), np.nan, now)
                     return
@@ -1010,7 +1000,7 @@ class System(device.Sent):
             trail = [*trail[-PATIENCE:], s]
             slow = min(CREEPS * most, WORTH * abs(ends[0] - trail[0]))
             if shut and len(trail) > PATIENCE and abs(s - trail[0]) < slow:
-                self.cover(bare, inside)
+                self.cover(*held)
                 stuck = (stuck[0], stuck[1] + 1) if abs(s - stuck[0]) < CREEPS * most else (s, 1)
                 if stuck[1] > ENOUGH:
                     state, why = self.state(x, P, stiffness=False), "the bones hardly get on"
@@ -1019,7 +1009,7 @@ class System(device.Sent):
                     return
                 step, state, trail = max(step, CREEPS * most), None, []
                 if abs(s - soothed) < CREEPS * most:
-                    self._let_by(x, P, *best[:2], bow, shut(T1, "parted"), shut(T1, "tight"))
+                    self._let_by(x, P, *best[:2], bow, parted, tighter)
                     soothed = np.inf
                     continue
                 pressures, soothed = self.pressures, s
@@ -1037,28 +1027,26 @@ class System(device.Sent):
                 D2 = np.concatenate([(self.carry @ move2)[: self.soft_points], D2[self.soft_points :]])
                 T2, made2 = there(near)
                 if shut:
-                    closed = shut(T2)
-                    if self.cover(bare | closed, inside):
+                    parted, tighter = shut(T2)
+                    if self.cover(bare | parted, inside, tight | tighter):
                         state = None
                 if near != s and self.allowed(x, move2, P, D2, bow2) >= 1:
                     ahead, x1, d, move, D, bow, share = near, x2, d2, move2, D2, bow2, 1.0
                     T1, made = T2, made2
             blocked = share < 1
-            if blocked and self.cover(bare, inside):
+            if blocked and self.cover(*held):
                 state = None
             if share >= 1:
                 state = None
                 before = self.cells.S, self.cells.a, self.on.tied.copy(), self.by, self.out
-                pressures, tight, through = self.pressures, self.tight, self.through
+                pressures, through = self.pressures, self.through
                 previous = getattr(load, "r", None)
                 if made is not None:
                     self.cells.S, self.cells.a = made
                 asked, y = ahead == ends[0], x1 + (move - d)
                 if shut and asked:
-                    self.tight = parted, tightest
-                    y, report = self._cleared(y, T1, ahead, closed, load)
+                    y, report = self._cleared(y, T1, ahead, parted, tighter, load)
                 elif shut:
-                    parted = shut(T1, "parted") | closed
                     self._draw_out(self.points(y, T1), parted, LEAD)
                     self.passing = True
                     try:
@@ -1066,7 +1054,7 @@ class System(device.Sent):
                     finally:
                         self.passing = False
                     P1 = self.points(y, T1)
-                    self.uncover(parted, P1)
+                    self.uncover(parted, P1, tighter)
                     self._draw_out(P1, parted, LEAD)
                 else:
                     y, report = self.settle(y, T1, ahead, *(AFTER, FORCE, MOVE, load) if asked else (STEPS, *PASSING))
@@ -1085,7 +1073,8 @@ class System(device.Sent):
                     step *= next(more for steps, more in GROWTH if report.steps <= steps)
                     continue
                 self.cells.S, self.cells.a, self.on.tied, self.by, self.out = before
-                self.on.bare, self.on.inside, self.tight, self.through = bare, inside, tight, through
+                self.through = through
+                self.cover(*held)
                 self._hold(pressures)
                 if previous is not None:
                     load.r = previous
@@ -1138,46 +1127,44 @@ class System(device.Sent):
         bow[self.soft_points :] = 1.5 * np.linalg.norm(middle, axis=1)
         return x1, d, D, bow
 
-    def _same_cover(self, faces, inside):
+    def _same_cover(self, faces, inside, tight):
         here = self.on.inside
-        if not np.array_equal(faces, self.on.bare):
+        if not np.array_equal(faces, self.on.bare) or not np.array_equal(tight, self.on.tight):
             return False
         if here is inside:
             return True
         here, inside = here or {}, inside or {}
         return here.keys() == inside.keys() and all(np.array_equal(inside[m], here[m]) for m in here)
 
-    def cover(self, faces, inside=None):
-        if self._same_cover(faces, inside):
+    def cover(self, faces, inside=None, tight=None):
+        if self._same_cover(faces, inside, tight):
             return False
-        self.on.bare, self.on.inside = faces, inside
+        self.on.bare, self.on.inside, self.on.tight = faces, inside, tight
         return True
 
-    def uncover(self, faces, P):
+    def uncover(self, faces, P, tight=None):
         on = self.on
-        before, late = (on.bare, on.inside), on.all_bare() & ~faces
+        before, late = (on.bare, on.inside, on.tight), (on.rigid[on.faces[:, 0]] > 0) & ~faces
         self.through, self.met, inside = 0, None, None
-        self.cover(faces)
+        self.cover(faces, None, tight)
         while late.any():
             found = measure.crossings(on, P)
             self.met = found if self.met is None else self.met
             if not (on.bare & ~faces).any():
-                away = found[~expel.at_joints(on, P, found, self.yields, *self.tight)]
+                away = found[~expel.at_joints(on, P, found, faces, tight)]
                 self.through = len(away)
-                if self.through:
-                    late = (on.rigid[on.faces[:, 0]] > 0) & ~faces
                 inside = expel.within(on, P, away, late)
             still = np.isin(on.key(on.faces[:, touch.SIDES]), on.key(on.edges[found[:, 0]])).any(1)
             still[found[:, 1]] = True
             if not (still & late & ~on.bare).any():
                 break
-            self.cover(on.bare | (still & late), inside)
+            self.cover(on.bare | (still & late), inside, tight)
         return not self._same_cover(*before)
 
     @functools.cached_property
     def beds(self):
         out, bones = np.full(len(self.rest), -1), np.flatnonzero((self.on.rigid > 0) & (self.on.area > 0))
-        some = np.flatnonzero(self.yields)
+        some = np.flatnonzero(self.on.gives)
         if len(some) and len(bones):
             out[some] = self.on.body[bones[Tree(self.rest[bones]).query(self.rest[some])[1]]]
         return out
@@ -1190,11 +1177,11 @@ class System(device.Sent):
             place = x[corners[corners >= 0]].mean(0)
         else:
             place = P[pair].mean(0)
-        flesh = self.yields & (np.linalg.norm(P - place, axis=1) < ROUND)
+        flesh = on.gives & (np.linalg.norm(P - place, axis=1) < ROUND)
         if pair is not None:
             flesh[pair[on.rigid[pair] == 0]] = True
         flesh = np.flatnonzero(flesh)
-        faces, around = (tight, ROUND) if self.yields[flesh].any() else (parted, expel.RIM)
+        faces, around = (tight, ROUND) if on.gives[flesh].any() else (parted, expel.RIM)
         near = on.faces[faces]
         corners = np.concatenate([P[near], P[near].mean(1, keepdims=True)], axis=1)
         bones = np.unique(on.body[near[(np.linalg.norm(corners - place, axis=2) < around).any(1), 0]])
@@ -1210,12 +1197,11 @@ class System(device.Sent):
     def _held_again(self):
         for points, b in self.by:
             self.on.tied[points] = np.where(self.on.tied[points] == b, -1, self.on.tied[points])
-        self.by, self.on.bare, self.on.inside = (), self.on.rigid[self.on.faces[:, 0]] > 0, None
+        self.by = ()
         self.on.retied()
 
-    def meet(self, faces, P):
-        self.cover(self.on.rigid[self.on.faces[:, 0]] > 0)
-        self.uncover(faces, P)
+    def meet(self, faces, P, tight=None):
+        self.uncover(faces, P, tight)
         return self._draw_out(P, faces)
 
     @functools.cached_property
@@ -1231,7 +1217,7 @@ class System(device.Sent):
             return pressure
         self.out = expel.places(self.on, P, late, closed, hard, self.by, found)
 
-    def _cleared(self, x, T, at, closed, load):
+    def _cleared(self, x, T, at, parted, tight, load):
         briefly, nearly, strictly = (BRIEF, *NEARLY, load), (AFTER, *NEARLY, load), (AFTER, FORCE, MOVE, load)
         times, how, rounds, tries, least, idle, rested = 1.0, nearly, 0, 0, None, 0, False
         if self.by or self.given:
@@ -1240,9 +1226,9 @@ class System(device.Sent):
                 self.on.tied[one.points] = self._tied[one.points]
         while tries < LAST:
             P = self.points(x, T)
-            changed = self.uncover(closed, P)
+            changed = self.uncover(parted, P, tight)
             goes_on = changed or self.through > 0
-            left = self.through, int((self.on.bare & ~closed).sum()) if not self.through else 0
+            left = self.through, int((self.on.bare & ~parted).sum()) if not self.through else 0
             least, idle = (
                 (left, 0) if least is None or left < least else (least, idle + (LESS if how is briefly else 1))
             )
@@ -1256,14 +1242,14 @@ class System(device.Sent):
                 how = strictly
             if how is strictly or not self.through:
                 times = 1.0
-            joint = self._draw_out(P, closed, times, self.met if self.through else None)
+            joint = self._draw_out(P, parted, times, self.met if self.through else None)
             x, report = self.settle(x, T, at, *how, joint)
             if not report.settled and (report.steps < how[0] or how is not briefly and report.residual > NEARLY[0]):
                 break
             rounds, tries, rested = rounds + 1, tries + (how is strictly), how is strictly and report.settled
             times = min(times * HARDER, HARDEST)
         else:
-            changed = self.uncover(closed, self.points(x, T))
+            changed = self.uncover(parted, self.points(x, T), tight)
             if self.through or changed:
                 why = "surfaces still crossing" if self.through else "contact changed after the last rest"
                 report = replace(report, settled=False, why=why)
@@ -1283,7 +1269,7 @@ class System(device.Sent):
         if pressure < least * CONTACT * self.stress:
             return False
         names = [body.name for body in [*self.softs, *self.bones]]
-        joint = bool(self.yields[pair].any())
+        joint = bool(self.on.gives[pair].any())
         self.let_go([Given(float(at), (names[a], names[b]), pair.tolist(), gap, float(pressure), joint)])
         return True
 
@@ -1301,8 +1287,8 @@ class System(device.Sent):
         self.on.tied[:], self.given, self.matrix, self.factor = self._tied, [], None, None
         self.__dict__.pop("unknowns", None)
         self._order, self._least, self._blend = None, np.inf, len(BLENDS) - 1
-        self.on.bare, self.on.inside = np.zeros(len(self.on.faces), bool), None
-        self.out, self.through, self.by, self.tight, self.drawn = None, 0, (), (None, None), None
+        self.cover(np.zeros(len(self.on.faces), bool))
+        self.out, self.through, self.by, self.drawn = None, 0, (), None
         self.let_go(list(given))
 
     def _is_face(self, points):

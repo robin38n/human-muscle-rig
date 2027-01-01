@@ -23,9 +23,8 @@ ROUND = 0.008
 CRUSH = 0.003
 CLEAR = 0.012
 JOINED = 0.02
-SHUT, FACING = 0.002, 0.5
-WIDER = {"parted": (0.004, 0.25), "tight": (0.008, -1.0)}
-WIDENED = {"closed": "parted", "parted": "tight", "tight": "tight"}
+SHUT = 0.002
+PARTED, TIGHT = (0.004, 0.25), (0.008, -1.0)
 FINER = 0.003
 OPENS = 0.004
 SHORTEST, LONGEST = 0.5, 1.6
@@ -106,26 +105,22 @@ class Region:
                 out.append((one, other))
         return out
 
-    def shut(self, T, how="closed"):
-        out, widest = np.zeros(len(self.system.on.faces), bool), "tight" if how == "tight" else "parted"
-        pose = np.asarray(T).tobytes()
-        if self._looked[0] not in ((widest, pose), ("tight", pose)):
-            self._looked = (widest, pose), [self._facing(T, *joint, widest) for joint in self.joints]
+    def shut(self, T):
+        out, pose = np.zeros((2, len(self.system.on.faces)), bool), np.asarray(T).tobytes()
+        if self._looked[0] != pose:
+            self._looked = pose, [self._facing(T, *joint) for joint in self.joints]
         for (a, b), (faces, far, across, size, inside) in zip(self.joints, self._looked[1]):
-            reach, facing = self._within(a, b, how)
-            under = far < reach
-            if facing > -1:
-                under[under] = across[under] > facing * size[under] * far[under]
-            out[faces[under | inside]] = True
+            walls = self.system.bones[a].name.startswith("beside/") and self.bones[b].startswith("beside/")
+            for own, (reach, facing) in zip(out, (TIGHT if walls else PARTED, TIGHT)):
+                under = far < reach
+                if facing > -1:
+                    under[under] = across[under] > facing * size[under] * far[under]
+                own[faces[under | inside]] = True
         return out
 
-    def _within(self, a, b, how):
-        walls = self.system.bones[a].name.startswith("beside/") and self.bones[b].startswith("beside/")
-        return WIDER.get(WIDENED[how] if walls else how, (SHUT, FACING))
-
-    def _facing(self, T, a, b, how):
+    def _facing(self, T, a, b):
         s, one, (W, G) = self.system, self.system.bones[a], self.half.bones[self.bones[b]]
-        reach, M = self._within(a, b, how)[0], np.linalg.solve(T[b], T[a])
+        reach, M = TIGHT[0], np.linalg.solve(T[b], T[a])
         corners = (one.V @ M[:3, :3].T + M[:3, 3])[one.F]
         at, low, high = corners.mean(1), W.min(0), W.max(0)
         near = np.flatnonzero(((at > low - reach) & (at < high + reach)).all(1))
@@ -571,7 +566,7 @@ def _joined(both, ours, theirs, shared):
 
 def _reinforce(system, flesh, volume, local, pins):
     skin = sheet.Membrane.of(sheet.Sheet.of(system.rest, flesh, THICK, FASCIA * MU))
-    system.membrane = replace(skin, scale=skin.scale * np.where(system.yields[flesh].any(1), 1.0, SUPPLE))
+    system.membrane = replace(skin, scale=skin.scale * np.where(system.on.gives[flesh].any(1), 1.0, SUPPLE))
     system.cells.support(system.stress)
     system.firmness = (*system.firmness[:2], system.firmness[2] * volume)
     system.straying *= local
@@ -592,7 +587,7 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
     solid = {**half.bones, **_finer(half, bones, alike, poses_of_bones)}
     walls = {wall: bones.index(wall.partition("/")[2]) for wall in half.parts("beside")}
     placed_walls = {wall: poses_of_bones[bones[b]] for wall, b in walls.items()}
-    solid |= _finer(half, list(walls), alike[list(walls.values())], placed_walls, max(far for far, _ in WIDER.values()))
+    solid |= _finer(half, list(walls), alike[list(walls.values())], placed_walls, TIGHT[0])
     hard, sleeves = [*bones, *walls], {}
     for name in wraps:
         spec = anatomy.table()["wraps"][name]
@@ -726,12 +721,12 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
         refine.sliding(system, slide, REACH)
     given = np.concatenate([gives.get(body_.name, np.ones(len(body_.cells.corners))) for body_ in softs])
     system.content = cells.Content.of(system.cells, system.first_cell, given)
-    system.yields[: system.soft_points] = given[system.cell[: system.soft_points]] < 1
+    system.on.gives[: system.soft_points] = given[system.cell[: system.soft_points]] < 1
     flesh = system.on.faces[: system.first_face[len(names)]]
-    system.epimysium = sheet.Epimysium.of(system.rest, flesh, system.yields, THICK, FASCIA * MU)
+    system.epimysium = sheet.Epimysium.of(system.rest, flesh, system.on.gives, THICK, FASCIA * MU)
     if reinforce:
         _reinforce(system, flesh, **reinforce)
-    drawn = ~system.yields
+    drawn = ~system.on.gives
     drawn[system.bonds[:, 0]] = False
     others = [k for k in range(len(every)) if not len(names) <= k < len(softs_)]
     system.areolar = areolar.Areolar(system.on, system.rest, len(names), others, drawn)

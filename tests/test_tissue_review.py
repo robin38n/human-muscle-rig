@@ -54,11 +54,11 @@ def test_an_old_release_in_a_joint_does_not_hide_a_crossing_in_the_open():
         names=["block"],
         matrices=lambda angles: T,
         gives={"block": np.ones(len(s.cells.corners))},
-        shut=lambda *_: np.zeros(len(s.on.faces), bool),
+        shut=lambda _: np.zeros((2, len(s.on.faces)), bool),
     )
     top = int(s.rest[: s.soft_points, 2].argmax())
     given = equilibrium.Given(0.5, ("block", "plate"), [top, *s.on.faces[-1]], 1e-6, MU, joint=True)
-    s.yields[top] = True
+    s.on.gives[top] = True
     place = solve.Place((1,), "reference", s.X, None, equilibrium.Report(1, True, residual=0, move=0), [given])
     row = judge.judge(own, place)
     assert row["stretch"]["principal stretches"] == pytest.approx([1, 1, 1])
@@ -79,7 +79,7 @@ def test_a_pose_without_room_writes_a_readable_failure_without_inventing_measure
         names=["block"],
         matrices=lambda angles: moved((0, 0, 0))(1),
         gives={"block": np.ones(len(s.cells.corners))},
-        shut=lambda *_: np.zeros(len(s.on.faces), bool),
+        shut=lambda _: np.zeros((2, len(s.on.faces)), bool),
     )
     report = equilibrium.Report(0, False, "no room", gap=np.inf)
     place = solve.Place((1,), "reference", s.X, None, report, source=((0,), "reference"))
@@ -163,7 +163,7 @@ def test_the_distance_to_a_joint_is_measured_at_the_crossing(x, joint):
     found = measure.crossings(on, V)
     hit = found[(on.edges[found[:, 0]] == [0, 1]).all(1)]
     assert len(hit) == 1
-    assert expel.at_joints(on, V, hit).tolist() == [joint]
+    assert expel.at_joints(on, V, hit, on.bare).tolist() == [joint]
 
 
 def test_meeting_a_fully_closed_bone_forgets_cached_pairs():
@@ -194,10 +194,10 @@ def test_a_rejected_target_leaves_the_contacts_pressures_and_load_at_the_start(m
     load = region.Taut(own, np.ones_like(s.cells.volume), ((0,), "reference"), ((1,), "reference"))
     at_start = s._held_at(s.X, s.points(s.X, T(0)))
 
-    def shut(t, how="closed"):
-        return (s.on.rigid[s.on.faces[:, 0]] > 0) & (t[0, 2, 3] > 0.0009)
+    def shut(t):
+        return 2 * [(s.on.rigid[s.on.faces[:, 0]] > 0) & (t[0, 2, 3] > 0.0009)]
 
-    def rejected(x, T, at, closed, load):
+    def rejected(x, T, at, parted, tight, load):
         s._hold(s._held_at(x * 1.01, s.points(x * 1.01, T)))
         s.through = 7
         load(x, at)
@@ -210,7 +210,7 @@ def test_a_rejected_target_leaves_the_contacts_pressures_and_load_at_the_start(m
     changed = {
         "faces": s.on.bare.any(),
         "through": bool(s.through),
-        "tight": s.tight[0] is not None,
+        "tight": s.on.tight.any(),
         "pressure": any(not np.allclose(p, q) for p, q in zip(s.pressures, at_start)),
         "load": not np.all(load.r == 1),
     }
@@ -221,8 +221,8 @@ def test_a_barred_step_does_not_open_a_face_on_the_shorter_way(monkeypatch):
     s = _block()
     T = moved((0, 0, 0.001))
 
-    def shut(t, how="closed"):
-        return (s.on.rigid[s.on.faces[:, 0]] > 0) & (t[0, 2, 3] > 0.0009)
+    def shut(t):
+        return 2 * [(s.on.rigid[s.on.faces[:, 0]] > 0) & (t[0, 2, 3] > 0.0009)]
 
     monkeypatch.setattr(s, "_ahead", lambda x, P, d, D, bow, share, way: (d, D, share))
     monkeypatch.setattr(s, "way", lambda x, d, P, D, bow=None: (0.5 if D[-1, 2] > 0.0009 else 1.0, None))
@@ -274,8 +274,8 @@ def test_tight_includes_the_face_pointing_directly_away():
     half = SimpleNamespace(bones={"bottom": (W, F)})
     own = region.Region(s, [], ["top", "bottom"], half, {}, {}, joints=[(0, 1)])
     T = np.tile(np.eye(4), (2, 1, 1))
-    assert not own.shut(T, "parted")[0]
-    assert own.shut(T, "tight")[0]
+    parted, tight = own.shut(T)
+    assert not parted[0] and tight[0]
 
 
 @pytest.mark.parametrize("links", [[(0, 2), (1, 2)], [(1, 2), (0, 2)], [(2, 1), (0, 1)]])
@@ -302,8 +302,8 @@ def test_a_way_that_ends_has_the_contact_of_the_place_it_ends_at(monkeypatch):
     monkeypatch.setattr(s, "settle", lambda x, *_: events.append("rest") or (x, equilibrium.Report(0, True)))
     monkeypatch.setattr(s, "_let_by", lambda *_: events.append("by"))
 
-    def shut(T, how="closed"):
-        return (s.on.rigid[s.on.faces[:, 0]] > 0) & (T[0, 2, 3] > 0)
+    def shut(T):
+        return 2 * [(s.on.rigid[s.on.faces[:, 0]] > 0) & (T[0, 2, 3] > 0)]
 
     at, _, report = next(s.follow(moved((0, 0, 0.001)), s.X, shut=shut))
     assert at == 0 and not report.settled and report.why == "the bones hardly get on"
@@ -317,7 +317,7 @@ def test_a_pose_that_was_not_reached_is_judged_where_its_bones_got_to():
     block.weak = np.ones(len(block.V), bool)
     s = equilibrium.System([block], base.bones, MU, 0.0005)
     own = SimpleNamespace(system=s, names=["block"], gives={"block": np.ones(len(s.cells.corners))},
-                          shut=lambda *_: np.zeros(len(s.on.faces), bool),
+                          shut=lambda _: np.zeros((2, len(s.on.faces)), bool),
                           matrices=lambda angles: moved((0, 0, 0.01))(angles[0]))  # fmt: skip
     place = solve.Place((1,), "reference", s.X, None, equilibrium.Report(0.5, False), source=((0,), "reference"))
     row = judge.judge(own, place)

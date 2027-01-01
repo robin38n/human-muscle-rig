@@ -210,7 +210,7 @@ def _edge_contacts(on, P, out, found, closed, stress, sampled):
         bones, count = np.unique(left[opposite], return_counts=True)
         if not len(bones):
             continue
-        shared, inside = on.covered()
+        shared, inside, _ = on.covered()
         gone = inside.get(m, shared)
         if gone is None:
             continue
@@ -429,7 +429,7 @@ def _along(Q, ways, T, around=32):
     return np.where(~level & (s >= -1e-9) & (r >= -1e-9) & (s + r <= 1 + 1e-9), t, np.nan), rise > 0, which
 
 
-def at_joints(on, P, found, gives=None, parted=None, tight=None):
+def at_joints(on, P, found, parted, tight=None):
     ours, theirs = on.edges[found[:, 0]], on.faces[found[:, 1]]
     edge = on.rigid[ours[:, 0]] > 0
     p, q = P[ours[:, 0]], P[ours[:, 1]]
@@ -438,13 +438,10 @@ def at_joints(on, P, found, gives=None, parted=None, tight=None):
     along = ((a - p) * normal).sum(1) / ((q - p) * normal).sum(1)
     at = p + along[:, None] * (q - p)
     bones = np.where(edge, on.body[ours[:, 0]], on.body[theirs[:, 0]])
-    out, soft = np.zeros(len(found), bool), np.zeros(len(found), bool)
-    if tight is not None and gives is not None:
-        soft = gives[ours].any(1) | gives[theirs].any(1)
-    shuts = on.bare if parted is None else on.bare | parted
+    out, gives = np.zeros(len(found), bool), on.gives[ours].any(1) | on.gives[theirs].any(1)
     for b in np.unique(bones[edge | (on.rigid[theirs[:, 0]] > 0)]):
-        for faces, some in ((shuts, bones == b), (tight, (bones == b) & soft)):
-            shut = on.faces[faces & (on.body[on.faces[:, 0]] == b)] if some.any() else ()
+        for faces, some in ((parted, bones == b), (tight, (bones == b) & gives)):
+            shut = on.faces[faces & (on.body[on.faces[:, 0]] == b)] if faces is not None and some.any() else ()
             if len(shut):
                 T = P[shut]
                 middle = T.mean(1)

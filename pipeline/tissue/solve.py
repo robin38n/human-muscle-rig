@@ -14,7 +14,7 @@ from ..tree import Tree
 from . import anatomy, areolar, cage, cells, device, equilibrium, expel, fibres, law, region, rest, wrap
 
 KEPT = BUILD / "tissue"
-VERSION = 34
+VERSION = 35
 LOAD = 30.0
 FIRST, MOST = 0.5, 8.0
 TRIES = 2
@@ -70,9 +70,9 @@ SHAPING = {
     law: ("TOE", "TAUT"),
     fibres: ("FAINT", "FAINT_FLOW", "BINS", "BELLY", "TENDON", "ALONG", "ACROSS"),
     region: ("MU", "FIBRE", "TENDON_MATRIX", "TENDON_FIBRE", "FASCIA", "THICK", "SUPPLE", "BULK", "LOOSE", "FIRM",
-             "REACH", "CLEFT", "PARTLY", "GIVES", "ROUND", "CRUSH", "CLEAR", "SHUT", "FACING", "FINER", "OPENS",
-             "SHORTEST", "LONGEST", "TONE", "WAKING", "MOST", "LEAST", "TOUCHING", "BRIDGE", "FREE", "WIDER",
-             "WIDENED"),
+             "REACH", "CLEFT", "PARTLY", "GIVES", "ROUND", "CRUSH", "CLEAR", "SHUT", "FINER", "OPENS",
+             "SHORTEST", "LONGEST", "TONE", "WAKING", "MOST", "LEAST", "TOUCHING", "BRIDGE", "FREE", "PARTED",
+             "TIGHT"),
     wrap: ("ROUND", "ALONG", "OFF"),
 }  # fmt: skip
 
@@ -98,7 +98,7 @@ def _parts(own):
     shapes = [(b.name, b.V, b.F, b.cells.corners, b.cells.volume, b.nodes, b.share, b.bound) for b in s.softs]
     bones = [(b.name, b.V, b.F) for b in s.bones]
     crowded = [own.crowded] if getattr(own, "crowded", None) else []
-    given = s.on.tied, s.on.reach, own.tone, s.of_soft, s.core, s.yields, *crowded
+    given = s.on.tied, s.on.reach, own.tone, s.of_soft, s.core, s.on.gives, *crowded
     return shapes, bones, *given
 
 

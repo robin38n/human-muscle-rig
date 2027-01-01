@@ -63,7 +63,7 @@ def test_it_comes_out_on_one_side(name):
     for k in range(inverse.max() + 1):
         ways = s.out.ways[inverse == k]
         assert (ways @ ways.T).min() > 0
-    x, report = s._cleared(x, T, 1.0, none, None)
+    x, report = s._cleared(x, T, 1.0, none, None, None)
     s.cover(none)
     assert report.settled and not len(measure.crossings(s.on, s.points(x, T)))
 
@@ -81,7 +81,7 @@ def test_a_rest_that_runs_out_of_steps_goes_on_from_where_it_is_if_little_is_lef
     nothing = SimpleNamespace(bare=np.zeros(1, bool))
     s = SimpleNamespace(by=(), given=(), through=0, met=None, on=nothing, settle=settle, points=lambda x, T: x,
                         uncover=lambda *_: False, _draw_out=lambda *_: None)  # fmt: skip
-    x, report = equilibrium.System._cleared(s, 0, None, 1.0, np.zeros(1, bool), None)
+    x, report = equilibrium.System._cleared(s, 0, None, 1.0, np.zeros(1, bool), None, None)
     assert report.settled == comes and x == len(asked) == (2 if comes else 1)
     assert asked[-1] == (equilibrium.AFTER, equilibrium.FORCE, equilibrium.MOVE)
 
@@ -105,7 +105,7 @@ def test_a_rim_that_only_grazes_another_is_drawn_out_by_its_edges():
     a, b, c = np.moveaxis(P[s.out.pairs[:, :3]], 1, 0)
     area = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
     assert np.allclose(s.out.firm, area * equilibrium.CONTACT * s.stress / expel.CLEAR)
-    x, report = s._cleared(x, T, 1.0, none, None)
+    x, report = s._cleared(x, T, 1.0, none, None, None)
     s.cover(none)
     assert report.settled and not len(measure.crossings(s.on, s.points(x, T)))
 
@@ -139,7 +139,7 @@ def test_the_last_rest_is_drawn_no_harder_than_at_first(monkeypatch, last):
     s, rests = object.__new__(equilibrium.System), []
     s.on = SimpleNamespace(bare=np.array([True]))
 
-    def uncover(closed, P):
+    def uncover(parted, P, tight):
         s.through = last if rests else 1
         return False
 
@@ -147,7 +147,7 @@ def test_the_last_rest_is_drawn_no_harder_than_at_first(monkeypatch, last):
     s.points = lambda x, T: x
     s.uncover, s._draw_out = uncover, lambda P, closed, times=1.0, found=None: setattr(s, "out", times)
     s.settle = lambda x, T, at, most, force, *_: rests.append((force, s.out)) or (x, equilibrium.Report(at, True))
-    s._cleared(None, None, 1.0, np.array([False]), None)
+    s._cleared(None, None, 1.0, np.array([False]), None, None)
     assert rests[-1] == (equilibrium.FORCE, 1.0) and s.out == 1.0
 
 
@@ -159,7 +159,7 @@ def test_a_fold_left_after_strict_balance_gets_another_bounded_attempt(release):
     s._draw_out = lambda P, closed, times=1.0, found=None: setattr(s, "out", times)
     rests = []
 
-    def uncover(closed, P):
+    def uncover(parted, P, tight):
         s.through = int(not P)
         return False
 
@@ -172,7 +172,7 @@ def test_a_fold_left_after_strict_balance_gets_another_bounded_attempt(release):
         return x or released, equilibrium.Report(at, True)
 
     s.uncover, s.settle = uncover, settle
-    free, report = s._cleared(False, None, 1.0, np.array([False]), None)
+    free, report = s._cleared(False, None, 1.0, np.array([False]), None, None)
     assert free is report.settled is (release != "never")
     assert s.through == int(not free)
     assert free or "crossing" in report.why
@@ -190,12 +190,12 @@ def test_a_contact_given_up_in_a_joint_is_restored_before_the_last_rest():
     s, T = equilibrium.System([block], bones, MU, 0.0003), np.tile(np.eye(4), (2, 1, 1))
     x, P = s.placed(T)
     point = int(P[: s.soft_points, 2].argmin())
-    s.yields[point] = True
+    s.on.gives[point] = True
     given = equilibrium.Given(0.5, ("block", "plate"), [point, *s.on.faces[-1]], 1e-6, MU, joint=True)
     assert len(measure.crossings(s.on, P))
     s.begin([given])
     assert not len(measure.crossings(s.on, P))
-    x, report = s._cleared(x, T, 1.0, np.zeros(len(s.on.faces), bool), None)
+    x, report = s._cleared(x, T, 1.0, np.zeros(len(s.on.faces), bool), None, None)
     assert report.settled and s.given == [given]
     s.begin()
     assert not len(measure.crossings(s.on, s.points(x, T)))

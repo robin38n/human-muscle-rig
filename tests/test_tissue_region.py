@@ -237,12 +237,12 @@ def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and
     system = types.SimpleNamespace(on=on, first_face=[0, len(F)], softs=[], bones=solid)
     own = region.Region(system, [], ["low", "high"], half, {}, {}, joints=[(0, 1), (1, 0)])
     T = np.tile(np.eye(4), (2, 1, 1))
-    on.bare = own.shut(T)
+    on.bare, _ = own.shut(T)
     flat = np.ptp(points[on.faces][:, :, 2], axis=1) == 0
     level = points[on.faces][:, :, 2].mean(1)
     facing = flat & ((np.abs(level - 0.02) < 1e-9) | (np.abs(level - 0.021) < 1e-9))
     assert np.array_equal(on.bare, facing)
-    (gone, edges, _), _ = on.covered()
+    (gone, edges, _), *_ = on.covered()
     inner = ((points[:, :2] > 0.001) & (points[:, :2] < 0.039)).all(1)
     between = (points[:, 2] > 0.019) & (points[:, 2] < 0.022)
     assert np.array_equal(gone, inner & between)
@@ -250,33 +250,26 @@ def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and
     rim = (np.isin(ends.round(6), [0, 0.04]) & (np.ptp(ends, axis=1, keepdims=True) < 1e-9)).any((1, 2))
     assert not edges[rim].any() and edges[gone[on.edges].any(1)].all()
     T[1, 2, 3] = -0.006
-    on.bare = own.shut(T)
+    on.bare, _ = own.shut(T)
     middle = on.faces[on.bare]
     level = (points[middle][:, :, 2] + np.where(middle[:, :1] >= len(V), -0.006, 0)).mean(1)
     assert level.min() > 0.0149 and level.max() < 0.0201 and np.ptp(points[middle][:, :, 2], axis=1).any()
-    T[1, 2, 3] = 0.003
-    on.bare = own.shut(T)
-    assert on.covered()[0] is None
     T[1, 2, 3] = 0.002
-    assert not own.shut(T).any()
-    narrow = own._looked[1]
-    assert np.array_equal(own.shut(T, "parted"), facing)
-    assert own._looked[1] is narrow
-    tight = own.shut(T, "tight")
-    assert tight.sum() > facing.sum()
-    common = own._looked[1]
-    assert common is not narrow
-    closed, parted, again = equilibrium.masks(own.shut, T)
-    assert own._looked[1] is common
-    assert not closed.any() and np.array_equal(parted, facing) and np.array_equal(again, tight)
+    parted, tight = own.shut(T)
+    looked = own._looked[1]
+    assert np.array_equal(parted, facing) and tight[facing].all() and tight.sum() > facing.sum()
+    assert np.array_equal(own.shut(T), [parted, tight]) and own._looked[1] is looked
+    T[1, 2, 3] = 0.005
+    parted, tight = own.shut(T)
+    assert not parted.any() and np.array_equal(tight, facing)
     T[1, 2, 3] = 0.009
-    assert not own.shut(T, "tight").any()
-    assert own._looked[1] is not common
-    T[1, 2, 3] = 0.002
+    on.bare, tight = own.shut(T)
+    assert not tight.any() and on.covered()[0] is None
+    T[1, 2, 3] = 0.005
     system.bones = [equilibrium.Bone(f"beside/{one.name}", one.V, one.F) for one in solid]
     half.bones = {f"beside/{name}": mesh for name, mesh in half.bones.items()}
     walls = region.Region(system, [], ["beside/low", "beside/high"], half, {}, {}, joints=[(0, 1), (1, 0)])
-    assert np.array_equal(walls.shut(T), facing)
+    assert np.array_equal(walls.shut(T), [facing, facing])
 
 
 def test_bones_that_no_joint_closes_are_told_where_one_lies_in_the_other(monkeypatch):
@@ -354,7 +347,7 @@ def test_a_wall_closes_only_where_the_other_comes_near_and_holds_where_it_does_n
     W, G = region._finer(half, names, [0, 1], {name: T[k : k + 1] for k, name in enumerate(names)}, 0.008)[names[0]]
     system = types.SimpleNamespace(softs=[], first_face=[0], bones=[equilibrium.Bone(names[0], W, G)],
                                    on=types.SimpleNamespace(faces=G))  # fmt: skip
-    shut = region.Region(system, [], names, half, {}, {}, joints=[(0, 1)]).shut(T)
+    shut = region.Region(system, [], names, half, {}, {}, joints=[(0, 1)]).shut(T)[0]
     assert shut[(G == 0).any(1)].all() and not shut[(G == 1).any(1)].any()
     assert meshops.face_areas(W, G).sum() == pytest.approx(meshops.face_areas(V, F).sum())
 
@@ -455,8 +448,8 @@ def test_reinforcing_a_joint_keeps_the_rim_and_its_material():
 def test_the_skin_is_firm_on_flesh_that_a_joint_squeezes_and_supple_on_a_belly_that_has_to_thicken():
     s = _bar().system
     flesh = s.on.faces[: s.first_face[1]]
-    s.yields = np.zeros(len(s.rest), bool)
-    s.yields[flesh[0, 0]] = True
+    s.on.gives = np.zeros(len(s.rest), bool)
+    s.on.gives[flesh[0, 0]] = True
     region._reinforce(s, flesh, volume=3.0, local=2.0, pins=2.0)
     whole = sheet.Sheet.of(s.rest, flesh, region.THICK, region.FASCIA * region.MU)
     squeezed = (flesh == flesh[0, 0]).any(1)
