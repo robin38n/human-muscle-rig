@@ -11,7 +11,7 @@ from . import measure
 TABLE = RIG / "tissue.yaml"
 SAMPLING = 0.001
 ENOUGH = 6
-LOWER = 0.03
+LOWER, ASIDE = 0.03, 0.004
 
 
 @dataclass
@@ -131,6 +131,24 @@ def nearest(P, V, F, within=np.inf):
 def _epicondyle(V, beside):
     low = V[V[:, 1] < V[:, 1].min() + LOWER]
     return low[(np.sign(beside[:, 0].mean() - low[:, 0].mean()) * low[:, 0]).argmax()]
+
+
+def _ridge(V, F, beside):
+    tip, P = _epicondyle(V, beside), meshops.surface_points(V, F, SAMPLING)[0]
+    P, out = P[P[:, 1] >= tip[1]], np.sign(tip[0] - V[:, 0].mean())
+    level = np.floor(P[:, 1] / SAMPLING)
+    order = np.lexsort((out * P[:, 0], level))
+    return P[order[np.append(np.diff(level[order]) > 0, True)]], out
+
+
+def on_septum(half, structure, spec):
+    V, found = half.soft[structure][0], {}
+    for bone, far in spec.get("septum", {}).items():
+        for name in half.parts(bone):
+            ridge, out = _ridge(*half.bones[name], V)
+            away, at = Tree(ridge).query(V)
+            found[name] = np.flatnonzero((away < far) & (out * (V[:, 0] - ridge[at, 0]) > -ASIDE))
+    return found
 
 
 def ends(half, structure, spec):

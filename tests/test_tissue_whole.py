@@ -393,6 +393,29 @@ def test_an_end_lies_on_its_bone_only_where_the_table_says_that_it_does(half):
     assert len(on) and 0 <= up[on].min() and up[on].max() <= 0.06
 
 
+@pytest.mark.parametrize("way", [1, -1])
+def test_a_septum_runs_up_from_the_epicondyle_and_holds_what_lies_on_it_and_not_behind_the_bone(way):
+    V, F = box([-0.01, 0.0, -0.01], [0.01, 0.2, 0.01], (2, 40, 2))
+    V[(V[:, 0] > 0.009) & (V[:, 1] < 0.011), 0] += 0.02
+    spots = np.array([[x, y, 0.013] for x in (0.0, 0.01, 0.03) for y in (0.01, 0.1, 0.3)])
+    half = types.SimpleNamespace(parts=lambda name: [name], bones={"humerus": (V * [way, 1, 1], F)})
+    half.soft = {"flesh": (spots * [way, 1, 1], None)}
+    held = anatomy.on_septum(half, "flesh", {"septum": {"humerus": 0.012}})["humerus"]
+    assert spots[held][:, :2].tolist() == [[0.01, 0.1], [0.03, 0.01]]
+    assert anatomy.on_septum(half, "flesh", {}) == {}
+
+
+def test_what_a_septum_holds_is_bound_also_where_the_origin_has_ended(half, monkeypatch):
+    spec = {"from": ["humerus"], "to": ["ulna"], "short": 0.06}
+    monkeypatch.setattr(anatomy, "table", lambda: {**TABLE, "ends": {"brachialis": spec}})
+    turned = [spec_of(["forearm.flexion"], [90.0])]
+    held = lambda: region.fixed(half, ["brachialis"], ["humerus", "ulna"], turned)[0]["brachialis"]["from"]  # noqa: E731
+    plain, V = held()["humerus"], half.soft["brachialis"][0]
+    low = np.setdiff1d(np.flatnonzero(V[:, 1] < V[plain, 1].min()), plain)[:3]
+    monkeypatch.setattr(anatomy, "on_septum", lambda *_: {"humerus": low})
+    assert np.array_equal(held()["humerus"], np.union1d(plain, low))
+
+
 def test_an_end_that_is_known_is_fixed_all_over_and_what_is_flesh_has_no_tendon(half, monkeypatch):
     bones, ends = ["humerus", "ulna"], anatomy.ends(half, "brachialis", TABLE["ends"]["brachialis"])
     turned = [spec_of(["forearm.flexion"], [angle]) for angle in (0.0, 130.0)]

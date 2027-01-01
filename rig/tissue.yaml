@@ -5,7 +5,8 @@ ends:
   brachialis: {from: [humerus], to: [ulna], short: 0.025}
   triceps_long: {from: [scapula], to: [ulna]}
   triceps_lateral: {from: [humerus], to: [ulna]}
-  triceps_medial: {from: [humerus], to: [ulna, triceps_long, triceps_lateral], short: 0.025}
+  triceps_medial: {from: [humerus], to: [ulna, triceps_long, triceps_lateral], short: 0.025,
+                   septum: {humerus: 0.014}}
   anconeus: {from: [humerus], to: [ulna], below: {humerus: 0.0056}}
   brachioradialis: {from: [humerus], to: [radius], short: 0.035}
   pronator_teres: {from: [humerus, ulna], to: [radius], below: {humerus: 0.0085}}

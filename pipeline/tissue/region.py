@@ -489,6 +489,8 @@ def fixed(half, names, bones, poses=()):
         V = half.soft[name][0]
         lasting = _lasting(half, V, anatomy.ends(half, name, table[name]), placed, table[name].get("whole", ()))
         ends[name] = _cleared(half, V, lasting, bones, placed, table[name].get("short", 0.0))
+        for bone, at in anatomy.on_septum(half, name, table[name]).items():
+            ends[name]["from"][bone] = np.union1d(ends[name]["from"].get(bone, at), at)
         for partner, at in (item for own in ends[name].values() for item in own.items()):
             if partner not in bones and partner not in names:
                 continue
