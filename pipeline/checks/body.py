@@ -53,8 +53,8 @@ WITH = {
     ("thigh", "flexion", 1): [{"thigh": {"abduction": 8}, "shin": {"flexion": 120}}],
     ("thigh", "abduction", -1): [{"thigh": {"flexion": 60}}],
     ("thigh", "abduction", 1): [{"thigh": {"flexion": 45, "rotation": 20}}],
-    ("shin", "rotation", -1): [{"shin": {"flexion": 90}}, {"shin": {"flexion": 160}}],
-    ("shin", "rotation", 1): [{"shin": {"flexion": 90}}, {"shin": {"flexion": 160}}],
+    ("shin", "rotation", -1): [{"shin": {"flexion": 90}}, {"shin": {"flexion": 158}}],
+    ("shin", "rotation", 1): [{"shin": {"flexion": 90}}, {"shin": {"flexion": 140}}],
     ("foot", "dorsiflexion", 1): [{"shin": {"flexion": 60}}],
 }
 BETWEEN, SHAPES = 0.5, 0.010

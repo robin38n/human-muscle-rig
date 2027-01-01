@@ -58,7 +58,7 @@ def test_a_clip_pinned_from_its_first_key_starts_where_its_poses_hold_puts_it_an
     assert {e["kind"] for e in holds[1]["hold"].values()} == {PIN}
     alone, at = placing.place_pose(m, motion, "plank")
     assert np.abs(root[0] - at).max() < 1e-5 and degrees_between(q[0], alone).max() < 1e-3
-    assert "least 243" in results["balance"]["detail"]
+    assert "least 229" in results["balance"]["detail"]
 
 
 def test_an_arm_let_go_reaches_in_that_frame_and_lets_its_bend_go_by_the_next_key(m, tmp_path):

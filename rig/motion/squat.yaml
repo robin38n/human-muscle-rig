@@ -33,9 +33,9 @@ poses:
     spine: {flexion: -0.3}
     neck: {flexion: -12.4}
     upper_arm: {flexion: 121.6, rotation: -30}
-    thigh: {flexion: 128.1, abduction: 20.5, rotation: 10.1}
-    shin: {flexion: 117.2, rotation: -29.4}
-    foot: {dorsiflexion: 25.9, inversion: -15.8}
+    thigh: {flexion: 128.1, abduction: 20.5, rotation: 9.66}
+    shin: {flexion: 117.14, rotation: -29.4}
+    foot: {dorsiflexion: 26.4, inversion: -15.3}
 
 clips:
   squat:

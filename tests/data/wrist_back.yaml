@@ -9,9 +9,9 @@ poses:
     setup: box_40
     hold: {flat_palm: floor, ball: {prop: box, face: top}}
     root: {flexion: 86}
-    upper_arm: {flexion: 65, abduction: 5.4, rotation: -32.3}
+    upper_arm: {flexion: 77, abduction: 5.4, rotation: -32.3}
     scapula: {protraction: 5}
     radius: {supination: -144.5}
     thigh: {rotation: -25}
     toes: {extension: 80}
-    hand: {flexion: -115}
+    hand: {flexion: -103}

@@ -9,7 +9,7 @@ import pytest
 from pipeline import catalog, lattice, limits, meshops, pose, rig, tables
 from pipeline.paths import BUILD, RIG, ROOT
 from pipeline.tissue import anatomy, measure
-from tests.shapes import armed_skeleton, sphere
+from tests.shapes import armed_skeleton, box, sphere
 
 
 def test_ball_finds_the_centre_of_a_rounded_bone_end():
@@ -37,6 +37,14 @@ def test_a_spool_needs_enough_facing_points():
     (end, faces), (notch, _) = _spool(), _spool(0.002, turns=np.pi)
     with pytest.raises(ValueError, match="facing points"):
         rig._roll(end, faces, notch, reach=0)
+
+
+def test_a_plate_rolls_about_the_middle_of_the_ball_it_lies_on():
+    ball, plate = sphere(radius=0.02), box([-0.03, -0.033, -0.03], [0.03, -0.023, 0.03])
+    given = ball, plate, np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.004, -0.006]), range(0, 121, 10), 0.003
+    assert np.allclose(rig._rolling(*given)[1:], 0, atol=2e-4)
+    with pytest.raises(ValueError, match="no place"):
+        rig._rolling(*given, rounds=1)
 
 
 def test_the_ulna_rolls_round_the_humerus_and_does_not_sink_into_it():

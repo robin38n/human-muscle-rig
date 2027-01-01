@@ -482,14 +482,14 @@ def test_poses_past_a_limit_and_past_the_bounds_of_the_stretch_fail_by_name(mode
     monkeypatch.setattr(lengths, "STRETCH_BOUNDS", (0.25, 1.5))
     arm = {
         "upper_arm": {"horizontal": -45, "flexion": 80, "abduction": 170, "rotation": 30},
-        "scapula": {"protraction": -20, "upward": 60},
+        "scapula": {"protraction": -20, "upward": 20},
     }
     far = {"too_far": {"angles": {"forearm_r": {"flexion": 155}}}, "overhead": {"angles": arm}}
     folder = mine(tmp_path / "mine", {"far.json": {"poses": far}})
     _, report = judged(folder, tmp_path / "out")
     detail = report["range of motion"]["detail"]
     assert not report["range of motion"]["ok"] and "past its end by arm_turn" in detail
-    assert detail.startswith("pose too_far: forearm_r.flexion 155 outside -8..150")
+    assert detail.startswith("pose too_far: forearm_r.flexion 155 outside -22..138")
     assert not report["stretch"]["ok"]
     assert re.match(r"\w+ in pose overhead 1\.[5-9]\d outside \(0\.25, 1\.5\);", report["stretch"]["detail"])
 

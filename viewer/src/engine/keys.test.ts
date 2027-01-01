@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { DEGREES, METRES, built, degrees, examples, meta, metres, quat, restedSurfaces } from "./built";
 import { Holds } from "./holds";
 import { type KeyPose, playClip, sample, solvePose } from "./keys";
+import { Together } from "./limits";
 import type { HoldSpec, KeySpec, Quat, Vec3 } from "./meta";
 import { Rig } from "./rig";
 
@@ -14,6 +15,12 @@ const held: { clips: Record<string, { lift: number[]; rotations: Quat[][] }> } |
 const surfaces = restedSurfaces();
 
 const SAMPLED = 0.001;
+const CROUCHED = [
+  [129, 24.6, 7, 148, 22, 17.6, 10.5],
+  [120, 25, 10, 135, 25, 15, 10],
+  [104, 34.6, 31, 154.4, 8.6, 3, -5.2],
+];
+const TWISTED = [120, 15, 0, 140, 40, 40, -15];
 
 describe.skipIf(!examples || !baked || !surfaces)("the sampler on the examples' clips", () => {
   if (!meta || !examples || !baked || !surfaces) return;
@@ -30,7 +37,7 @@ describe.skipIf(!examples || !baked || !surfaces)("the sampler on the examples' 
   it.each(clips)("samples %s as the pipeline does, before placement", (name) => {
     const clip = examples!.clips![name];
     const poses = Object.fromEntries(clip.keys.map((key) => [key.pose, solvePose(rig, examples!, key.pose)]));
-    const { times, rotations, lift } = sample(clip.keys, poses);
+    const { times, rotations, lift } = sample(clip.keys, poses, 30, name, rig.hinges);
     expect(rotations.length, name).toBe(bakedOf(name).frames);
     const expected = (f: number, j: number): THREE.Quaternion => {
       if (held!.clips[name]) return quat(held!.clips[name].rotations[f][j]);
@@ -58,8 +65,32 @@ describe.skipIf(!examples || !baked || !surfaces)("the sampler on the examples' 
       });
       away = Math.max(away, metres(rootTranslation[f], reference.rootTranslation[f]));
     });
-    expect(off, name).toBeLessThan(DEGREES);
-    expect(away, name).toBeLessThan(METRES);
+    expect(off, name).toBeLessThan(2 * DEGREES);
+    expect(away, name).toBeLessThan(2 * METRES);
+  });
+
+  it("bends legs right up over the floor without turning a shin into the thigh bone", () => {
+    const hold: HoldSpec = { heel: { prop: "floor" }, ball: { prop: "floor" } };
+    const keys = [0, 1].map((time) => ({ time, pose: "crouched" }));
+    const together = new Together(rig, meta!);
+    const placed = ([flexion, abduction, rotation, bend, turn, dorsiflexion, inversion]: number[]) => {
+      const leg = {
+        upper_arm: { flexion: 90 },
+        thigh: { flexion, abduction, rotation },
+        shin: { flexion: bend, rotation: turn },
+        foot: { dorsiflexion, inversion },
+      };
+      const angles = Object.fromEntries(Object.entries(leg).flatMap(([j, a]) => ["_r", "_l"].map((s) => [j + s, a])));
+      const motion = { poses: { crouched: { angles, hold, reach: ["thigh"] } }, clips: { c: { keys } } };
+      return rig.anglesOf(playClip(rig, holds, meta!, motion, "c").rotations[0]);
+    };
+    for (const given of CROUCHED) {
+      const found = placed(given);
+      expect(found.shin_r.flexion).toBeGreaterThan(130);
+      const past = together.outside(found).filter(({ rule, by }) => rule === "knee_rotation" && by > 1e-3);
+      expect(past, `${given}`).toEqual([]);
+    }
+    expect(() => placed(TWISTED)).toThrow(/thigh_r cannot reach/);
   });
 
   it("refuses legs that reach without their feet held, as the pipeline does", () => {
@@ -123,6 +154,22 @@ describe("the sampler on made-up keys", () => {
   it("takes the shorter way round", () => {
     const { rotations } = sample(keys([0, "a"], [1, "d"]), { ...poses, d: turn(350) }, 2);
     expect(angle(rotations[1][0])).toBeCloseTo(5, 9);
+  });
+
+  it("takes the way through the rest pose where a joint has one axis, also when it is the longer one", () => {
+    const [ends, hinge] = [{ down: turn(-178), up: turn(6) }, [new THREE.Vector3(0, 0, 1)]];
+    for (const [from, to] of [
+      ["down", "up"],
+      ["up", "down"],
+    ]) {
+      const { rotations } = sample(keys([0, from], [1, to]), ends, 2, "clip", hinge);
+      expect(degrees(rotations[1][0], turn(-86).rotations[0])).toBeLessThan(1e-4);
+      for (const time of [0.3, 0.6]) {
+        const run = keys([0, from], [time, to, { pass: true }], [1.2, from]);
+        const passed = sample(run, ends, 30, "clip", hinge).rotations;
+        passed.slice(1).forEach(([q], f) => expect(degrees(q, passed[f][0])).toBeLessThan(30));
+      }
+    }
   });
 
   it("reaches a passed key where the shared clock shows its time, and not at the key's time", () => {

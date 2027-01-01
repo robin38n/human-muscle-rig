@@ -115,6 +115,10 @@ export class Rig {
     }
   }
 
+  get hinges(): (THREE.Vector3 | null)[] {
+    return this.joints.map(({ dof }) => (dof.length === 1 ? dof[0][1] : null));
+  }
+
   limit(joint: number, dof: string): [number, number] {
     return this.joints[joint].limits[dof]?.limit ?? FREE;
   }
@@ -228,7 +232,8 @@ export class Rig {
     const target = given.clone().normalize();
     if (dof.length === 1) {
       const [name, axis] = dof[0];
-      return { [name]: wrap(2 * deg(Math.atan2(axis.x * target.x + axis.y * target.y + axis.z * target.z, target.w))) };
+      const turned = 2 * deg(Math.atan2(axis.x * target.x + axis.y * target.y + axis.z * target.z, target.w));
+      return { [name]: within(turned, this.limit(joint, name)) };
     }
     if (dof.length === 2) return nearestOfTwo(dof, target);
     if (!dof.length) return {};

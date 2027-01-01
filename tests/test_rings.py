@@ -93,14 +93,14 @@ def test_a_ring_hold_is_a_point_with_its_tilt_and_the_hands_lines_are_in_the_anc
 def test_holds_on_rings_that_a_strap_cannot_give_fail_by_name_and_the_dip_on_the_rings_passes(models, tmp_path):
     _, results = judged(DATA / "rings_wrong.yaml", tmp_path, rays=False)
     held = results["anchors and props"]["detail"]
-    assert "pose rings_too_low: ring_r's strap shorter than it is: it would push (a strap sags) by 66.3 mm" in held
+    assert "pose rings_too_low: ring_r's strap shorter than it is: it would push (a strap sags) by 64.1 mm" in held
     assert {"anchors and props", "grip on a bar"} <= set(failed(results))
-    assert results["grip on a bar"]["detail"].startswith("pose ring_across_hand: palm_r: the bar or ring 75.")
+    assert results["grip on a bar"]["detail"].startswith("pose ring_across_hand: palm_r: the bar or ring 76.")
     data = yaml.safe_load((DATA / "rings_wrong.yaml").read_text())
     data["poses"] = {"rings_too_high": data["poses"]["rings_too_high"]}
     (tmp_path / "high.yaml").write_text(yaml.safe_dump(data))
     _, high = judged(tmp_path / "high.yaml", tmp_path / "high", rays=False)
-    stretched = r"pose rings_too_high: ring_[rl]'s strap longer than it is: it would stretch by 27\.0 mm \(limit 5\)"
+    stretched = r"pose rings_too_high: ring_[rl]'s strap longer than it is: it would stretch by 29\.2 mm \(limit 5\)"
     assert re.search(stretched, high["anchors and props"]["detail"])
     for name in ("ring_dip", "rings_apart"):
         _, results = judged(DATA / f"{name}.yaml", tmp_path / name)
@@ -129,8 +129,8 @@ def test_bands_that_are_slack_overstretched_or_run_through_the_body_or_a_prop_fa
     assert failed(results) == ["bands"], results
     detail = results["bands"]["detail"]
     for problem in (
-        "pose band_slack: band slack by 189.9 mm: a band is drawn taut only",
-        "pose band_too_short: band stretched 110.1 mm past its longest",
+        "pose band_slack: band slack by 188.3 mm: a band is drawn taut only",
+        "pose band_too_short: band stretched 111.7 mm past its longest",
         "pose band_through_post: band through post_r by 31.",
     ):
         assert problem in detail, detail

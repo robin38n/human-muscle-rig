@@ -827,7 +827,7 @@ const RULES: Texts = {
   hip_abduction: ["the hip is not bent or turned out", "die Hüfte ist nicht gebeugt oder ausgedreht"],
   hip_adduction: ["with the hip bent like this", "bei dieser Beugung der Hüfte"],
   hip_rotation: ["with the hip bent like this", "bei dieser Beugung der Hüfte"],
-  knee_rotation: ["the knee is not bent enough", "das Knie ist zu wenig gebeugt"],
+  knee_rotation: ["with the knee bent like this", "bei dieser Beugung des Knies"],
   calf: ["the knee is straight", "das Knie ist gestreckt"],
   belly: ["the thigh meets the belly", "der Oberschenkel stößt an den Bauch"],
   arm_lift: ["in this direction", "in dieser Richtung"],

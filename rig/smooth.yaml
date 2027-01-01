@@ -4,13 +4,13 @@ poses:
   arms back 60 and elbows bent: {spine: {flexion: 0.6}, upper_arm: {flexion: -60, abduction: 16, rotation: -8}, scapula: {protraction: -6, elevation: 7, upward: 7}, forearm: {flexion: 85}}
   arm turned out 60: {upper_arm: {abduction: 20, rotation: 60}}
   arm forward 120: {upper_arm: {flexion: 120}}
-  arms back 124 and back rounded: {upper_arm: {flexion: -124, abduction: 4, rotation: -1}, shoulder: {elevation: 10}, spine: {flexion: [5, 5, 6, 6, 6]}, radius: {supination: -170}}
+  arms back 97 and back rounded: {upper_arm: {flexion: -97, abduction: 4, rotation: -1}, shoulder: {elevation: 10}, spine: {flexion: [5, 5, 6, 6, 6]}, radius: {supination: -170}}
   head turned 22: {neck: {rotation: 22}}
   hang: {upper_arm: {flexion: 157, abduction: -6, rotation: -6}, shoulder: {elevation: 21}}
   arm to the side 150: {upper_arm: {abduction: 150, rotation: 45}}
   rest: {}
   elbow bent 100: {forearm: {flexion: 100}}
-  elbow bent 145: {forearm: {flexion: 145}}
+  elbow bent 138: {forearm: {flexion: 138}}
   forearm turned 160: {radius: {supination: -160}}
   fist: {fingers_01: {flexion: 80}, fingers_02: {flexion: 90}, fingers_03: {flexion: 60}, thumb_02: {flexion: 40}, thumb_03: {flexion: 50}}
   wrist bent 70: {hand: {flexion: 70}}
@@ -24,6 +24,7 @@ poses:
   knee bent 90: {shin: {flexion: 90}}
   knee bent 100: {shin: {flexion: 100}}
   knee bent 140: {shin: {flexion: 140}}
+  knee bent 155: {shin: {flexion: 155}}
   toes bent up 60: {toes: {extension: 60}}
   foot down 45: {foot: {dorsiflexion: -45}}
   foot down 60: {foot: {dorsiflexion: -60}}
@@ -32,7 +33,7 @@ poses:
   arms overhead: {upper_arm: {flexion: 175}, toes: {extension: 40}}
   arms out 45 and turned out: {upper_arm: {abduction: 45, rotation: 60}, forearm: {flexion: 90}, thigh: {rotation: 30}}
   arms out 45 and turned in: {upper_arm: {abduction: 45, rotation: -60}, forearm: {flexion: 60}, radius: {supination: -80}, thigh: {rotation: -30}}
-  arms out 90 and elbows bent: {upper_arm: {abduction: 90, rotation: 15}, forearm: {flexion: 140}, thigh: {abduction: 30}}
+  arms out 90 and elbows bent: {upper_arm: {abduction: 90, rotation: 15}, forearm: {flexion: 138}, thigh: {abduction: 30}}
   arms out 150: {upper_arm: {abduction: 150, rotation: 45}, hand: {flexion: -60}}
   leaning on the hands with the back rounded: {spine: {flexion: 6}, scapula: {protraction: 12, elevation: 16}, upper_arm: {flexion: 44, abduction: 8, rotation: -90}}
   blades down and back and arms forward 100: {scapula: {protraction: -20, elevation: -8}, upper_arm: {flexion: 100, rotation: -20}}
@@ -40,7 +41,7 @@ poses:
   blades down and back and arms back 60: {scapula: {protraction: -20, elevation: -8}, upper_arm: {flexion: -60}}
   arm across the chest: {upper_arm_r: {horizontal: 60, flexion: 80}, scapula_r: {protraction: 15}, forearm_r: {flexion: 60}, hand: {flexion: 50}}
   arms back 50: {upper_arm: {flexion: -50}, forearm: {flexion: 100}, foot: {dorsiflexion: -45}}
-  arms far back: {upper_arm: {flexion: -110}, shoulder: {elevation: 10}}
+  arms far back: {upper_arm: {flexion: -98}, shoulder: {elevation: 10}}
   blades up: {scapula: {elevation: 10}, shoulder: {elevation: 20}, shin: {flexion: 30}}
   blades back and down: {scapula: {protraction: -14, elevation: -8}, upper_arm: {flexion: -14, abduction: 29, rotation: -22}, radius: {supination: -150}}
   trunk forward: {spine: {flexion: 12}, neck: {flexion: 15}, thigh: {flexion: 60}, shin: {flexion: 25}}
@@ -99,7 +100,7 @@ places:
       over: {limit: {male: 0.73, female: 0.11}, of: [teres_minor, teres_major, infraspinatus, triceps_long], under: [deltoid_posterior]}
   shoulder-6:
     where: back of the deltoid with the arm far behind the body
-    pose: arms back 124 and back rounded
+    pose: arms back 97 and back rounded
     view: [225, 20]
     at: {male: [-0.14, 1.301, 0.016], female: [-0.125, 1.197, 0.025]}
     radius: 48
@@ -163,7 +164,7 @@ places:
       stretched: {limit: {male: 7.2, female: 4.7}}
   chest-2:
     where: lower edge of the chest muscle with the arm far behind the body
-    pose: arms back 124 and back rounded
+    pose: arms back 97 and back rounded
     view: [315, -35]
     at: {male: [-0.142, 1.242, 0.12], female: [-0.125, 1.145, 0.11]}
     radius: 30
@@ -188,7 +189,7 @@ places:
     radius: 51
     of: [pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_major_clavicular]
     measures:
-      open: {limit: {male: 1.7, female: 1.4}, of: [pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_major_clavicular, clavicle, sternum], across: 8}
+      open: {limit: {male: 1.7, female: 1.5}, of: [pectoralis_major_sternocostal, pectoralis_major_abdominal, pectoralis_major_clavicular, clavicle, sternum], across: 8}
   chest-5:
     where: outer part of the chest muscle with the arm raised to the side
     pose: arm to the side 150
@@ -209,7 +210,7 @@ places:
       ragged: {limit: {male: 0.4, female: 0.51}, soft: 4}
   chest-7:
     where: deltoid from below with the arm far behind the body
-    pose: arms back 124 and back rounded
+    pose: arms back 97 and back rounded
     view: [315, -35]
     at: {male: [-0.168, 1.339, 0.09], female: [-0.148, 1.23, 0.087]}
     radius: 44
@@ -239,7 +240,7 @@ places:
       ragged: {limit: {male: 0.8, female: 0.74}, of: [brachioradialis], soft: 5}
   arm-2:
     where: ends of the muscles at the tip of the bent elbow
-    pose: elbow bent 145
+    pose: elbow bent 138
     view: [180, 0]
     at: {male: [-0.23, 1.048, 0.054], female: [-0.206, 0.963, 0.056]}
     radius: 20
@@ -344,6 +345,39 @@ places:
     of: [palmaris_longus]
     measures:
       over: {limit: {male: 0.1, female: 0.1}, of: [flexor_retinaculum], under: [palmaris_longus], within: 12}
+  arm-12:
+    where: outer side of the bent elbow, between brachioradialis and triceps
+    pose: elbow bent 100
+    view: [240, 0]
+    at: {male: [-0.222, 1.09, 0.06], female: [-0.198, 1.002, 0.061]}
+    radius: 26
+    part: arm
+    follow: [triceps_lateral]
+    of: [brachioradialis]
+    measures:
+      open: {limit: {male: 0.1, female: 0.1}, bare: [humerus]}
+  arm-13:
+    where: outer side of the elbow bent far, between brachioradialis and triceps
+    pose: elbow bent 138
+    view: [240, 0]
+    at: {male: [-0.222, 1.09, 0.06], female: [-0.198, 1.002, 0.061]}
+    radius: 26
+    part: arm
+    follow: [triceps_lateral]
+    of: [brachioradialis]
+    measures:
+      open: {limit: {male: 0.1, female: 0.1}, bare: [humerus]}
+  arm-14:
+    where: front of the bent elbow, between brachioradialis and brachialis
+    pose: elbow bent 100
+    view: [300, 15]
+    at: {male: [-0.22, 1.08, 0.072], female: [-0.197, 0.992, 0.072]}
+    radius: 30
+    part: arm
+    follow: [brachialis]
+    of: [brachioradialis]
+    measures:
+      open: {limit: {male: 0.1, female: 0.5}, bare: [humerus]}
   trunk-1:
     where: middle of the back, where both sides meet
     pose: side bend
@@ -617,6 +651,16 @@ places:
     of: [iliotibial_tract]
     measures:
       over: {limit: {male: 0.4, female: 0.3}, of: [patella, vastus_lateralis], under: [iliotibial_tract], within: 8}
+  leg-15:
+    where: front of the thigh over the outer condyle, knee bent as far as it goes
+    pose: knee bent 155
+    view: [330, 5]
+    at: {male: [-0.083, 0.415, 0.108], female: [-0.075, 0.381, 0.105]}
+    radius: 40
+    part: leg
+    of: [rectus_femoris, vastus_lateralis]
+    measures:
+      over: {limit: {male: 0.1, female: 0.1}, of: [femur], under: [rectus_femoris, vastus_lateralis], within: 14}
 
 everywhere:
   poses: [rest, arms forward 90 and knees bent 60, arms forward 130 and fists, arms overhead, hang, arms out 45 and turned out, arms out 45 and turned in, arms out 90 and elbows bent, arms out 150, arm across the chest, arms back 50, arms far back, blades up, blades back and down, trunk forward, trunk back, trunk to the left, trunk to the right, turned to the left, turned to the right, hips and knees bent 90, squatting]
@@ -646,7 +690,7 @@ everywhere:
     external_oblique: {creased: {male: 516, female: 699}}
     fibularis_brevis: {creased: {male: 11, female: 10}}
     fibularis_longus: {creased: {male: 16, female: 11}}
-    flexor_carpi_radialis: {creased: {male: 15, female: 19}}
+    flexor_carpi_radialis: {creased: {male: 16, female: 19}}
     flexor_carpi_ulnaris: {creased: {male: 137, female: 111}}
     flexor_digitorum_brevis: {creased: {male: 46, female: 42}}
     flexor_digitorum_longus: {creased: {male: 63, female: 48}}
@@ -659,7 +703,7 @@ everywhere:
     gluteus_maximus: {creased: {male: 269, female: 170}, stretched: {male: 55, female: 33}}
     gluteus_medius: {creased: {male: 14, female: 13}}
     gracilis: {creased: {male: 105, female: 97}, stretched: {male: 9, female: 6}}
-    hypothenar_muscles: {creased: {male: 25, female: 14}}
+    hypothenar_muscles: {creased: {male: 25, female: 15}}
     iliotibial_tract: {creased: {male: 109, female: 82}}
     infrahyoid_muscles: {creased: {male: 183, female: 145}}
     interossei_foot: {creased: {male: 24, female: 21}}

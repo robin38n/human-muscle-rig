@@ -31,7 +31,8 @@ def place(points, skeleton, joint):
 def over(W, points, skeleton, joint, begin, end, halfway=0.0, rider=None, crook=None, stays=0.0):
     along, inward = place(points, skeleton, joint)
     if crook is not None:
-        inside = _eased(inward / crook["deep"])
+        outer, inner = crook["deep"]
+        inside = _eased((inward - outer) / (inner - outer))
         begin, end = (out + inside * (within - out) for out, within in zip((begin, end), crook["span"]))
     share = _eased((along - begin) / (end - begin)) * (1 - stays)
     return _carried(W, skeleton, joint, share, halfway, rider)

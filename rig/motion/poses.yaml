@@ -29,10 +29,10 @@ poses:
     spine: {flexion: [8, 7.6, 4, -3, -7.3]}
     neck: {flexion: 2.5}
     scapula: {protraction: -7, elevation: 1.3}
-    upper_arm: {abduction: 89, horizontal: -1.8, rotation: 73.27, flexion: 0.52}
+    upper_arm: {abduction: 88.69, horizontal: -1.8, rotation: 73.27, flexion: 0.52}
     forearm: {flexion: 123.93}
     radius: {supination: -1.3}
-    hand: {flexion: -6.74, deviation: -11.22}
+    hand: {flexion: -7.43, deviation: -8.1}
     fingers_01: {flexion: [-22, -16, -5, 1, -22, -16, -5, 1]}
     thumb_01: {flexion: 20, abduction: 10}
     thumb_02: {flexion: 12}
@@ -43,22 +43,22 @@ poses:
     base: crunch_start
     spine: {flexion: [8, 7.7, 4.5, -0.7, -3.1]}
     neck: {flexion: 3.1}
-    hand: {flexion: -6.24, deviation: -9.32}
+    hand: {flexion: -6.93, deviation: -6.2}
   crunch_75:
     base: crunch_start
     spine: {flexion: [8, 8.1, 6.9, 7.6, 8.6]}
     neck: {flexion: 4.4}
     scapula: {protraction: -7.2, elevation: 1.3}
-    upper_arm: {abduction: 89, horizontal: -1.8, rotation: 73.17, flexion: 0.42}
-    hand: {flexion: -5.14, deviation: -5.22}
+    upper_arm: {abduction: 88.69, horizontal: -1.8, rotation: 73.17, flexion: 0.42}
+    hand: {flexion: -5.83, deviation: -2.1}
   crunch_top:
     public: true
     base: crunch_start
     spine: {flexion: [8, 8.3, 8.3, 11.5, 13]}
     neck: {flexion: 4.8}
     scapula: {protraction: -7.2, elevation: 1.3}
-    upper_arm: {abduction: 89, horizontal: -1.8, rotation: 73.17, flexion: 0.42}
-    hand: {flexion: -4.84, deviation: -4.02}
+    upper_arm: {abduction: 88.69, horizontal: -1.8, rotation: 73.17, flexion: 0.42}
+    hand: {flexion: -5.53, deviation: -0.9}
   side_bend_stand:
     hold: {heel: floor, ball: floor}
     root: {flexion: -1.39}
@@ -170,10 +170,10 @@ poses:
     neck: {flexion: -3}
     shoulder: {elevation: 8}
     scapula: {protraction: 0.59, elevation: 6.75}
-    upper_arm: {flexion: 170.46, abduction: 2.6, rotation: -23.52}
-    forearm: {flexion: -7.52}
+    upper_arm: {flexion: 169.65, abduction: 2.6, rotation: -20.77}
+    forearm: {flexion: -6.52}
     radius: {supination: -146.76}
-    hand: {flexion: -101.94, deviation: 10.85}
+    hand: {flexion: -101.18, deviation: 9.29}
     thigh: {abduction: -1.6}
     foot: {dorsiflexion: -45, inversion: -12}
   planche:
@@ -269,13 +269,13 @@ poses:
     fingers_02: {flexion: [18, 20, 18, 14, 18, 20, 18, 14]}
     fingers_03: {flexion: [8, 10, 8, 6, 8, 10, 8, 6]}
     thumb_01: {abduction: 18}
-    thigh: {flexion: 11.7, abduction: 88.4, rotation: 46}
-    foot: {dorsiflexion: -10}
+    thigh: {flexion: 13.8, abduction: 87.78, rotation: 46.55}
+    foot: {dorsiflexion: -6.11}
   pancake:
     public: true
     base: flat_hand
     hold: {seat: floor, heel: floor, flat_palm: floor}
-    root: {flexion: 3.5}
+    root: {flexion: 3.62}
     pelvis: {flexion: 51.4}
     spine: {flexion: [9, 9, 8, 6, 4]}
     scapula: {protraction: -6.5, elevation: -2.7}
@@ -283,7 +283,7 @@ poses:
     forearm: {flexion: 12.2}
     radius: {supination: -122.4}
     hand: {flexion: -27.6, deviation: 13.8}
-    thigh: {flexion: 137.6, abduction: 58}
+    thigh: {flexion: 138.85, abduction: 55.79}
   deep_lunge:
     public: true
     hold: {heel_r: floor, ball_r: floor, ball_l: floor}
@@ -294,10 +294,10 @@ poses:
     upper_arm_l: {flexion: 10.51, abduction: -9.72, rotation: -0.67}
     forearm: {flexion: 8}
     radius: {supination: -75}
-    thigh_r: {flexion: 88.43, abduction: 0.26, rotation: 5.57}
+    thigh_r: {flexion: 88.43, abduction: 0.26, rotation: 5.76}
     thigh_l: {flexion: -11.39, abduction: -0.32, rotation: 5.75}
     shin_r: {flexion: 87.87, rotation: -27.13}
-    shin_l: {flexion: 79.41, rotation: -29.96}
+    shin_l: {flexion: 77.7, rotation: -29.96}
     foot_r: {dorsiflexion: 5.99, inversion: 1.8}
     foot_l: {dorsiflexion: 35, inversion: 20.68}
     toes_l: {extension: 78.74}
@@ -314,9 +314,9 @@ poses:
     radius_l: {supination: -75}
     hand_r: {flexion: -9.7, deviation: -1.12}
     fingers_01: {flexion: [-12, -12, -12, -12, 0, 0, 0, 0]}
-    thigh_r: {flexion: 19.04, abduction: -0.59, rotation: -1.72}
-    thigh_l: {flexion: -9.34, abduction: 3.89, rotation: -4.56}
-    shin_r: {flexion: 22.81}
-    shin_l: {flexion: 7.13}
-    foot_r: {dorsiflexion: 6.53, inversion: 4.2}
-    foot_l: {dorsiflexion: 21.14, inversion: 12.74}
+    thigh_r: {flexion: 18.1, abduction: -1.14, rotation: -1.77}
+    thigh_l: {flexion: -9.31, abduction: 3.81, rotation: -4.86}
+    shin_r: {flexion: 22.93}
+    shin_l: {flexion: 7.19}
+    foot_r: {dorsiflexion: 6.53, inversion: 4.25}
+    foot_l: {dorsiflexion: 21.14, inversion: 12.69}

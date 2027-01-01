@@ -25,8 +25,8 @@ describe.skipIf(!meta?.jointRules)("the own pose within what a body can take", (
     own.setAngle("thigh_r", "flexion", 150);
     expect(own.angles!.thigh_r.flexion).toBeCloseTo(140, 1);
     own.setAngle("shin_r", "flexion", 40);
-    own.setAngle("thigh_r", "flexion", 144);
-    expect(own.angles!.thigh_r.flexion).toBe(144);
+    own.setAngle("thigh_r", "flexion", 142);
+    expect(own.angles!.thigh_r.flexion).toBe(142);
     expect(own.outside).toEqual([]);
   });
 
@@ -70,7 +70,7 @@ describe.skipIf(!meta?.jointRules)("the own pose within what a body can take", (
     const own = posed({ thigh_l: { flexion: -45 }, shin_l: { flexion: 150 } });
     expect(own.outside.map((b) => b.rule)).toEqual(["rectus_femoris", "hip_extension"]);
     expect(own.outside.map((b) => breachText("en", b))).toEqual([
-      "Knee (left), Flexion: 62° too far, the hip is stretched back",
+      "Knee (left), Flexion: 64° too far, the hip is stretched back",
       "Hip (left), Flexion: 15° too far, the leg is not opened to the side",
     ]);
     expect(breachText("de", own.outside[1])).toBe(

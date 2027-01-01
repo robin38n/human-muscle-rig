@@ -97,7 +97,7 @@ def test_the_calf_keeps_its_volume_and_its_place_with_the_knee_fully_bent():
     sk = rigged.skeleton
     cell = {i.id: i.cell for i in rigged.instances}
     faces = body.Faces(rigged)
-    for bent in ({"shin": {"flexion": 160}}, {"thigh": {"flexion": 125}, "shin": {"flexion": 145}}):
+    for bent in ({"shin": {"flexion": 158}}, {"thigh": {"flexion": 125}, "shin": {"flexion": 145}}):
         q = pose.Motion(sk, []).solve(bent)
         matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
         *_, volume = faces.of(q)
@@ -129,4 +129,4 @@ def test_the_command_measures_a_limb_writes_the_map_and_reuses_what_it_measured(
     logs.clear()
     chart = space.run(["toes"], ["easy"], 2, log=logs.append)[("toes", "easy")]
     assert not any("measuring" in line for line in logs)
-    assert {r["combination"] for r in chart["rows"] if r["measure"] == "stretch high"} >= {"toes.extension 60"}
+    assert {r["combination"] for r in chart["rows"] if r["measure"] == "stretch high"} >= {"toes.extension 50"}

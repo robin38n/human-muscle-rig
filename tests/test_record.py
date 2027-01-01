@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import yaml
 
-from pipeline import pose, record, stages, verify
+from pipeline import limits, pose, record, stages, verify
 from pipeline.paths import BODIES, ROOT
 from tests.baked import DATA, failed, judged
 from tests.test_verify import armed_trunk
@@ -61,13 +61,16 @@ def test_worse_counts_what_got_worse_beyond_the_noise_and_what_is_on_one_side():
     assert lines == ["pose a: balance not measured in this run", "pose c: not recorded"]
 
 
+def far_end(models, joint):
+    return limits.load(models[0].skeleton)[joint]["flexion"]["limit"][0]
+
+
 def test_the_shoulder_behind_the_body_passes_at_the_end_of_its_range_and_with_the_elbows_above_a_bar(models, tmp_path):
     path = DATA / "shoulder_behind.yaml"
     _, results = judged(path, tmp_path)
     assert not failed(results), results
     spec = yaml.safe_load(path.read_text())["poses"]["hang_behind"]
-    end = yaml.safe_load((ROOT / "rig" / "limits.yaml").read_text())["limits"]["upper_arm"]["flexion"]["limit"][0]
-    assert spec["upper_arm"]["flexion"] == end
+    assert spec["upper_arm"]["flexion"] == far_end(models, "upper_arm_r")
 
 
 def test_the_wrist_bent_back_to_the_end_of_its_range_passes_in_a_lean_on_flat_palms(models, tmp_path):
@@ -75,8 +78,7 @@ def test_the_wrist_bent_back_to_the_end_of_its_range_passes_in_a_lean_on_flat_pa
     _, results = judged(path, tmp_path)
     assert not failed(results), results
     spec = yaml.safe_load(path.read_text())["poses"]["lean_on_box"]
-    end = yaml.safe_load((ROOT / "rig" / "limits.yaml").read_text())["limits"]["hand"]["flexion"]["limit"][0]
-    assert spec["hand"]["flexion"] == end
+    assert spec["hand"]["flexion"] == far_end(models, "hand_r")
 
 
 def test_poses_and_clips_that_look_right_pass_and_a_pose_that_looks_wrong_fails(models, tmp_path):

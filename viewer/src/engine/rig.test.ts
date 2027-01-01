@@ -18,6 +18,17 @@ it("uses the fourth axis when the last three oblique axes cannot produce the tur
   expect(misfit(rig.compose(0, read), target)).toBeLessThan(1e-12);
 });
 
+it("reads a joint with one axis back within its range, also past half a turn from rest", () => {
+  const limits = { supination: { limit: [-190, 10], easy: [-170, 0] } };
+  const dof = { supination: [0, 1, 0] };
+  const rig = new Rig({
+    joints: [{ name: "radius", parent: null, position: [0, 0, 0], dof, limits }],
+  } as unknown as Meta);
+  for (const supination of [-190, -180, -90, 0, 10]) {
+    expect(rig.decompose(0, rig.compose(0, { supination })).supination).toBeCloseTo(supination, 9);
+  }
+});
+
 describe("a joint that turns about two axes", () => {
   const dof = { flexion: [1, 0, 0], deviation: [0.1, -0.3, 0.95] };
   const rig = new Rig({ joints: [{ name: "hand", parent: null, position: [0, 0, 0], dof }] } as unknown as Meta);

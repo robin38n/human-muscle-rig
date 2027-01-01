@@ -6,12 +6,12 @@ She has a full set of files of her own, `human-muscle-rig.female.glb`, `human-mu
 
 | The same on both bodies, by name or number | Each body's own: take it from its metadata |
 |---|---|
-| structure ids, names and groups, palette layout and cells | joint positions and the axes of some rotations |
+| structure ids, names and groups, palette layout and cells | joint positions, the axes of some rotations and `limits` |
 | face indices in the full model and its face | face indices in the lighter model, the lighter model's structures (`structures[].variants`) and its `patches` |
-| joint names and tree, `dof` names, `limits`, drivers | anchors' offsets, the balance's masses, the equipment's sizes and places |
+| joint names and tree, `dof` names, drivers | anchors' offsets, the balance's masses, the equipment's sizes and places |
 | the names of the example poses and clips | their rotations, root translations and holds, and every baked frame |
 
-Her pectorals are bare, as his are: neither model has breasts. Her joints have the male figure's ranges.
+Her pectorals are bare, as his are: neither model has breasts. Her joints have ranges of their own where women were measured to go further than men, or less far.
 
 ## Motion belongs to a body
 

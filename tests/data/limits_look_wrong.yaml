@@ -1,4 +1,4 @@
 poses:
   arms_up_blades_turned:
     upper_arm: {abduction: 170}
-    scapula: {upward: 45}
+    scapula: {upward: 60}

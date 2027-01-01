@@ -9,13 +9,13 @@ poses:
     upper_arm_l: {flexion: 5.91, abduction: -8.87, rotation: -0.3}
     forearm: {flexion: 8}
     radius: {supination: -75}
-    thigh_r: {flexion: 82.9, abduction: 2.2, rotation: 8.6}
-    thigh_l: {flexion: -30.3, abduction: 0.1, rotation: -0.3}
-    shin_r: {flexion: 102.8, rotation: -5.2}
-    shin_l: {flexion: 75.8, rotation: 0.9}
+    thigh_r: {flexion: 83.74, abduction: 3.76, rotation: 8.72}
+    thigh_l: {flexion: -30.36, abduction: 0.98, rotation: -0.35}
+    shin_r: {flexion: 103.8, rotation: -5.9}
+    shin_l: {flexion: 75.8, rotation: -0.69}
     foot_r: {dorsiflexion: 12.8, inversion: 3.9}
-    foot_l: {dorsiflexion: -40.2}
-    toes_l: {extension: -20}
+    foot_l: {dorsiflexion: -40.76, inversion: 0.09}
+    toes_l: {extension: -20.12}
   wall_sit:
     public: true
     base: stand
@@ -36,7 +36,7 @@ poses:
     upper_arm: {flexion: -32, abduction: 4, rotation: -48.5}
     forearm: {flexion: -1.9}
     radius: {supination: -124.3}
-    hand: {flexion: -10.8, deviation: -2.3}
-    thigh: {flexion: -0.7, abduction: 3.2, rotation: 7.7}
-    shin: {flexion: 109.9, rotation: -20}
-    foot: {dorsiflexion: -1.9, inversion: -1.4}
+    hand: {flexion: -9.8, deviation: -2.3}
+    thigh: {flexion: 0.8, abduction: 3.2, rotation: 7.95}
+    shin: {flexion: 112.65, rotation: -19.88}
+    foot: {dorsiflexion: -2.46, inversion: -1.34}

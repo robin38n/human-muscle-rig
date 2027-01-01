@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { type Decomposition, apply, boundedStep } from "./algebra";
 import type { Anchor, Held, Target, Targets } from "./holds";
-import { Together } from "./limits";
+import { Together, endAt } from "./limits";
 import type { Meta, Vec3 } from "./meta";
 import { type Rig, carriedBy } from "./rig";
 
@@ -164,7 +164,7 @@ export class Limbs {
       const toward = (theta: number[]) => limb.authored.map((a, k) => rad(a - theta[k]));
       const [lo, hi] = limb.bounds(limb.authored);
       const start = limb.authored.map((a, k) => THREE.MathUtils.clamp(a, lo[k], hi[k]));
-      const { theta, residual } = steps(rows, start, toward, limb.bounds);
+      const { theta, residual } = steps(rows, start, toward, limb.bounds, limb.steady);
       rotations = limb.eased(limb.posed(base, theta));
       missed.push([leg, offOf(leg, residual)]);
       angles.push(theta);
@@ -192,13 +192,21 @@ export class Limbs {
     const bend = names.findIndex(([j, name]) => j === leg.joints[1] && name === "flexion");
     low[bend] = Math.max(low[bend], Math.min(0, authored[bend]));
     let bounds: (theta: number[]) => number[][] = () => [low, high];
+    let steady: (step: number[], theta: number[]) => void = () => {};
     if (leg.knee !== null) {
       const twist = names.findIndex(([j, name]) => j === leg.knee && name === "rotation");
-      bounds = (theta: number[]) => {
+      const kneeTurn = this.#kneeTurn(`${rig.joints[leg.knee].name}.rotation`);
+      bounds = (theta) => {
         const share = Math.min(1, Math.max(0, theta[bend]) / KNEE_LOCK);
-        const lo = low.map((v, k) => (k === twist ? v * share : v));
-        const hi = high.map((v, k) => (k === twist ? v * share : v));
+        const [least, most] = kneeTurn(theta[bend]);
+        const lo = low.map((v, k) => (k === twist ? Math.max(v * share, least) : v));
+        const hi = high.map((v, k) => (k === twist ? Math.min(v * share, most) : v));
         return [lo, hi];
+      };
+      steady = (step, theta) => {
+        const [bent, turned] = [bend, twist].map((k) => theta[k] + deg(step[k]));
+        const within = THREE.MathUtils.clamp(turned, ...kneeTurn(bent));
+        if (within !== turned) step[twist] = rad(within - theta[twist]);
       };
     }
     const posed = (base: THREE.Quaternion[], theta: number[]) => {
@@ -213,7 +221,15 @@ export class Limbs {
     const rows = (world: World, theta: number[], extra: Turn[] = [], own?: Turn[]) =>
       this.#reachRows(world, leg, names, theta, carried, extra, own);
     const size = 3 * leg.held.length + leg.level.length + 3 * leg.keep.length;
-    return { names, authored, bounds, posed, eased, rows, size, carried, leg };
+    return { names, authored, bounds, steady, posed, eased, rows, size, carried, leg };
+  }
+
+  #kneeTurn(turn: string): (bend: number) => [number, number] {
+    const rules = this.#meta.jointRules?.rules.filter((rule) => rule.name === "knee_rotation") ?? [];
+    const part = rules.flatMap(({ parts }) => parts).find(({ of }) => turn in of);
+    if (!part?.min || !part.max) return () => [-Infinity, Infinity];
+    const [[least], [most]] = [part.min, part.max];
+    return (bend) => [endAt(least, bend), endAt(most, bend)];
   }
 
   #reachRows(
@@ -272,7 +288,7 @@ export function steps(
   theta: number[],
   toward: (theta: number[]) => number[],
   bounds: (theta: number[]) => number[][],
-  steady?: (step: number[]) => void,
+  steady: (step: number[], theta: number[]) => void,
 ) {
   let { residual, jacobian } = rows(theta);
   for (let s = 0; s < REACH_STEPS; s++) {
@@ -290,7 +306,7 @@ export function steps(
         hi.map((v, k) => rad(v - theta[k])),
         svd,
       );
-      steady?.(step);
+      steady(step, theta);
       const longest = Math.max(...step.map(Math.abs));
       if (longest > REACH_LONGEST) continue;
       const after = rows(theta.map((v, k) => v + deg(step[k])));

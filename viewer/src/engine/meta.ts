@@ -116,7 +116,7 @@ export interface Joint {
   mirror: string;
   position: Vec3;
   dof: Record<string, Vec3>;
-  limits?: Record<string, { limit: [number, number]; easy: [number, number] }>;
+  limits?: Record<string, { limit: [number, number]; easy: [number, number]; rest?: number }>;
   ease?: { of: string; share: number };
   keeps?: string;
   driven?: true;

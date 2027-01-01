@@ -128,6 +128,23 @@ def test_clip_sampling_starts_and_ends_on_its_key_poses(tmp_path):
     assert np.allclose(frames[15, 1], pose.quat((1, 0, 0), 20))
 
 
+def test_a_joint_with_one_axis_turns_through_its_rest_also_where_that_is_the_longer_way(tmp_path):
+    sk = chain_skeleton()
+    path = tmp_path / "motion.yaml"
+    path.write_text(
+        "poses:\n  down:\n    j1: {flexion: -178}\n  up:\n    j1: {flexion: 6}\n"
+        "clips:\n  over:\n    keys:\n      - [0.0, down]\n      - [1.0, up]\n"
+        "  passed:\n    keys:\n      - [0.0, down]\n      - [1.0, up, {pass: true}]\n      - [2.0, down]\n"
+        "  hurried:\n    keys:\n      - [0.0, up]\n      - [0.3, down, {pass: true}]\n      - [1.2, up]\n"
+    )
+    motion = pose.Motion(sk, path)
+    assert np.allclose(motion.sample("over")[1][15, 1], pose.quat((1, 0, 0), -86))
+    for clip, low, high, most in (("passed", -179, 7, 20), ("hurried", -215, 7, 30)):
+        frames = motion.sample(clip)[1][:, 1]
+        turned = np.unwrap(2 * np.degrees(np.arctan2(frames[:, 0], frames[:, 3])), period=360)
+        assert low < turned.min() and turned.max() < high and np.abs(np.diff(turned)).max() < most, clip
+
+
 def test_a_passed_key_is_reached_at_its_time_without_stopping_on_a_smooth_curve(tmp_path):
     sk = chain_skeleton()
     path = tmp_path / "motion.yaml"

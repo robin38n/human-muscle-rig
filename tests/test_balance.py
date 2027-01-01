@@ -392,7 +392,7 @@ def test_figures_a_bar_holds_pass_where_it_carries_them_and_fail_by_name_where_t
     wrong, results = judged(DATA / "held_wrong.yaml", tmp_path / "wrong", rays=False)
     assert failed(results) == ["balance"], results
     detail = results["balance"]["detail"]
-    assert detail.startswith("pose tuck_beside_bar: centre of mass 708.")
+    assert detail.startswith("pose tuck_beside_bar: centre of mass 707.")
     assert "(at most 75 off), towards the feet" in detail
     off, way = inside(models, wrong, "level_hang_arms_square")
     assert way == "towards the feet" and off < -0.35

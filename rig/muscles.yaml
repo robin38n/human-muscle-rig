@@ -129,7 +129,7 @@ muscles:
       round: {upper_arm: {radius: 0.026, side: [-0.55, -0.84, -0.06]}}
     - newtons: 200
       path: [[clavicle, [-0.036, 1.324, 0.14]], [upper_arm, [-0.182, 1.252, 0.084]]]
-      round: {upper_arm: {radius: 0.025, side: [-0.67, -0.73, -0.16]}}
+      round: {upper_arm: {radius: 0.025, side: [-0.68, -0.74, 0.01]}}
   pectoralis_major_sternocostal:
     - newtons: 340
       path: [[spine_05, [-0.02, 1.24, 0.172]], [spine_05, [-0.085, 1.235, 0.166]], [upper_arm, [-0.184, 1.255, 0.088]]]
@@ -139,13 +139,13 @@ muscles:
       round: {upper_arm: {radius: 0.037, side: [-0.36, -0.25, 0.9]}}
     - newtons: 290
       path: [[spine_05, [-0.07, 1.15, 0.203]], [spine_05, [-0.1, 1.18, 0.176]], [upper_arm, [-0.178, 1.264, 0.09]]]
-      round: {upper_arm: {radius: 0.033, side: [-0.5, -0.03, 0.87]}}
+      round: {upper_arm: {radius: 0.036, side: [-0.5, -0.03, 0.87]}}
   deltoid_anterior:
     - newtons: 750
-      path: [[clavicle, [-0.138, 1.352, 0.098]], [upper_arm, [-0.205, 1.223, 0.091]]]
+      path: [[clavicle, [-0.14, 1.352, 0.094]], [upper_arm, [-0.205, 1.223, 0.091]]]
       round: {upper_arm: {radius: 0.023, side: [-0.11, 0.4, 0.91]}}
   deltoid_lateral:
-    - path: [[scapula, [-0.166, 1.346, 0.07]], [upper_arm_ease2, [-0.203, 1.31, 0.088]],
+    - path: [[scapula, [-0.166, 1.346, 0.07]], [upper_arm_ease2, [-0.207, 1.31, 0.093]],
              [upper_arm, [-0.207, 1.225, 0.079]]]
     - newtons: 1050
       path: [[scapula, [-0.166, 1.346, 0.07]], [upper_arm, [-0.207, 1.225, 0.079]]]
@@ -188,7 +188,7 @@ muscles:
       round: {upper_arm: {radius: 0.022, side: front}}
   biceps_brachii_long:
     - newtons: 200
-      path: [[scapula, [-0.142, 1.333, 0.07]], [upper_arm, [-0.177, 1.318, 0.09]], [upper_arm, [-0.178, 1.285, 0.091]],
+      path: [[scapula, [-0.142, 1.333, 0.07]], [upper_arm, [-0.174, 1.312, 0.09]], [upper_arm, [-0.178, 1.285, 0.091]],
              [forearm, [-0.222, 1.006, 0.0805]], [radius, [-0.2225, 1.005, 0.077]]]
       round: {upper_arm: {radius: 0.02, side: [0, 0.5, 0.87]}, forearm: {radius: 0.018, side: front},
               radius: {radius: 0.009, side: [1, 0, 0]}}
@@ -237,7 +237,7 @@ muscles:
       round: {radius: {radius: 0.011, side: [-0.7, 0, -0.7]}}
   pronator_quadratus:
     - newtons: 200
-      path: [[forearm, [-0.233, 0.848, 0.11]], [radius, [-0.257, 0.842, 0.112]]]
+      path: [[forearm, [-0.233, 0.848, 0.107]], [radius, [-0.257, 0.842, 0.112]]]
   flexor_carpi_radialis:
     - newtons: 400
       path: [[upper_arm, [-0.189, 1.05, 0.077]], [radius, [-0.242, 0.87, 0.124]], [hand, [-0.265, 0.797, 0.133]]]
@@ -492,7 +492,7 @@ does:
                                scapula.protraction]
   deltoid_anterior: [upper_arm.flexion, {-upper_arm.abduction: 20}, upper_arm.horizontal]
   deltoid_lateral: [upper_arm.abduction]
-  deltoid_posterior: [{upper_arm.flexion: -115}, -upper_arm.horizontal, upper_arm.rotation]
+  deltoid_posterior: [-upper_arm.flexion, -upper_arm.horizontal, upper_arm.rotation]
   supraspinatus: [upper_arm.abduction]
   infraspinatus: [upper_arm.rotation, -upper_arm.horizontal]
   teres_minor: [upper_arm.rotation, -upper_arm.horizontal, -upper_arm.abduction]
@@ -541,7 +541,7 @@ does:
   adductor_longus: [{thigh.flexion: 60}, -thigh.abduction]
   adductor_brevis: [{thigh.flexion: 55}, -thigh.abduction]
   adductor_magnus: [{thigh.flexion: -10}, -thigh.abduction]
-  gracilis: [{thigh.flexion: 30}, -thigh.abduction, shin.flexion, -shin.rotation]
+  gracilis: [{thigh.flexion: 35}, -thigh.abduction, shin.flexion, -shin.rotation]
   pectineus: [{thigh.flexion: 80}, -thigh.abduction]
   biceps_femoris_long: [-thigh.flexion, -thigh.abduction, shin.flexion, shin.rotation]
   biceps_femoris_short: [shin.flexion, shin.rotation]

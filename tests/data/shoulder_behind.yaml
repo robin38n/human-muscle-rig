@@ -13,8 +13,8 @@ poses:
     foot: {dorsiflexion: -40}
   hang_behind:
     base: back_lever_pike
-    root: {flexion: 42.4}
-    upper_arm: {flexion: -130, abduction: 8}
+    root: {flexion: 63.6}
+    upper_arm: {flexion: -100, abduction: 8}
   transition_elbows_above:
     base: bar_grip
     setup: pullup_bar

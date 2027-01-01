@@ -86,6 +86,41 @@ def test_without_reach_the_same_pose_rolls_its_feet(squat):
     assert feet(m, motion, q, root)[1].max() > 0.5
 
 
+CROUCHED = """
+poses:
+  crouched:
+    hold: {heel: floor, ball: floor}
+    reach: [thigh]
+    upper_arm: {flexion: 90}
+    thigh: {flexion: 129, abduction: 24.6, rotation: 7}
+    shin: {flexion: 148, rotation: 22}
+    foot: {dorsiflexion: 17.6, inversion: 10.5}
+  twisted:
+    base: crouched
+    thigh: {flexion: 120, abduction: 15}
+    shin: {flexion: 140, rotation: 40}
+    foot: {dorsiflexion: 40, inversion: -15}
+  sinking:
+    base: crouched
+    thigh: {flexion: 120, abduction: 25, rotation: 10}
+    shin: {flexion: 135, rotation: 25}
+    foot: {dorsiflexion: 15, inversion: 10}
+"""
+
+
+def test_a_leg_bent_right_up_finds_the_floor_without_turning_its_shin_into_the_thigh_bone(m, tmp_path):
+    path = tmp_path / "crouched.yaml"
+    path.write_text(CROUCHED)
+    motion, together = motion_of(m, path), limits.Together(m.skeleton)
+    for name in ("crouched", "sinking"):
+        q, root = placing.place_pose(m, motion, name)
+        assert feet(m, motion, q, root)[1].max() < 1e-4, name
+        past = together.breaches(together.excess_of(q[None])[0], slack=1e-3)
+        assert not [breach for breach in past if breach.rule == "knee_rotation"], name
+    with pytest.raises(ValueError, match="thigh_r cannot reach"):
+        placing.place_pose(m, motion, "twisted")
+
+
 ARMS = """
 poses:
   plank_reach: {base: plank, reach: [upper_arm], upper_arm_r: {flexion: 6}}
@@ -370,7 +405,7 @@ def test_arms_that_reach_the_end_of_their_range_on_a_bar_hold_the_figure_still_w
     path = DATA / "shoulder_behind.yaml"
     ranges = copy.deepcopy(limits.load(sk))
     for joint in ("upper_arm_r", "upper_arm_l"):
-        ranges[joint]["flexion"]["limit"][0] = -118
+        ranges[joint]["flexion"]["limit"][0] = -95
     monkeypatch.setattr(limits, "load", lambda *_: ranges)
     behind = motion_of(m, path)
     _, rotations, lift = behind.sample("into_hang_behind")
@@ -383,8 +418,8 @@ def test_arms_that_reach_the_end_of_their_range_on_a_bar_hold_the_figure_still_w
     assert np.linalg.norm(root[held:] - root[held], axis=1).max() < 1e-6
     assert np.linalg.norm(centre - centre[0], axis=1).max() < 1e-6
     monkeypatch.undo()
-    _, free = placing.place_clip(m, behind, "into_hang_behind", rotations, lift)
-    assert np.linalg.norm(root[held:] - free[held:], axis=1).min() > 1e-3
+    free, _ = placing.place_clip(m, behind, "into_hang_behind", rotations, lift)
+    assert np.abs(q[held:] - free[held:]).max(axis=(1, 2)).min() > 1e-2
 
 
 @pytest.mark.parametrize(

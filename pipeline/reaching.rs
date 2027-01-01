@@ -2,8 +2,8 @@
 
 use crate::algebra::Singular;
 use crate::figure::{
-    Figure, Place, Rows, STILL, Turn, Vector, about, back, by, cross, dot, minus, multiplied, norm, plus, read_back,
-    rotated, rows, span, times,
+    Figure, Place, Rows, STILL, Turn, Vector, about, back, by, cross, dot, minus, mixed, multiplied, norm, plus,
+    read_back, rotated, rows, span, times, within,
 };
 use crate::handed::Given;
 use crate::holding::{Body, Held, Scratch, axis, felt, turned};
@@ -32,8 +32,17 @@ pub struct Reaching<'a> {
     pub ends: Given<'a, [f64; 2]>,
     pub flexion: Given<'a, usize>,
     pub rotation: Given<'a, usize>,
+    pub knee_bends: Given<'a, f64>,
+    pub knee_turns: Given<'a, [f64; 2]>,
     pub most: [f64; 2],
     pub align: bool,
+}
+
+impl Reaching<'_> {
+    fn knee_turn(&self, bend: f64) -> [f64; 2] {
+        let (k, share) = within(&self.knee_bends, bend);
+        from_fn(|end| mixed(self.knee_turns[k][end], self.knee_turns[k + 1][end], share))
+    }
 }
 
 #[derive(Clone)]
@@ -167,7 +176,7 @@ trait Bent {
     fn look(&mut self, x: &[f64], out: &mut Look);
     fn toward(&self, x: &[f64], out: &mut Vec<f64>);
     fn bounds(&self, x: &[f64], low: &mut Vec<f64>, high: &mut Vec<f64>);
-    fn steady(&self, _: &mut [f64]) {}
+    fn steady(&self, x: &[f64], step: &mut [f64]);
 }
 
 fn steps(bent: &mut impl Bent, x: &mut Vec<f64>, solver: &mut Solver) -> Vec<f64> {
@@ -184,7 +193,7 @@ fn steps(bent: &mut impl Bent, x: &mut Vec<f64>, solver: &mut Solver) -> Vec<f64
         solver.used = 0;
         for _ in 0..HALVINGS {
             solver.step_within(&now, share, &toward, &low, &high);
-            bent.steady(&mut solver.step);
+            bent.steady(x, &mut solver.step);
             let longest = solver.step.iter().fold(0.0_f64, |most, x| most.max(x.abs()));
             if longest <= LONGEST {
                 let next: Vec<f64> = x.iter().zip(&solver.step).map(|(x, step)| x + step.to_degrees()).collect();
@@ -215,6 +224,7 @@ fn at_of(place: &Place<3>) -> Vector {
 }
 
 pub struct Bending<'a> {
+    reaching: &'a Reaching<'a>,
     limb: &'a Limb,
     back: Turn,
     starts: Vec<usize>,
@@ -228,7 +238,7 @@ pub struct Bending<'a> {
 }
 
 impl<'a> Bending<'a> {
-    fn of(figure: &Figure, reaching: &Reaching, limb: &'a Limb, q: &[Turn]) -> Self {
+    fn of(figure: &Figure, reaching: &'a Reaching<'a>, limb: &'a Limb, q: &[Turn]) -> Self {
         let carried = limb.girdle.iter().map(|joint| q[*joint]).reduce(multiplied).unwrap_or(STILL);
         let (mut starts, mut axes, mut authored, mut ends) = (vec![0], Vec::new(), Vec::new(), Vec::new());
         for (n, joint) in limb.joints.iter().enumerate() {
@@ -254,7 +264,7 @@ impl<'a> Bending<'a> {
         let [mut low, high]: [Vec<f64>; 2] = from_fn(|side| ends.iter().map(|ends| ends[side]).collect());
         low[bend] = low[bend].max(authored[bend].min(0.0));
         let before = vec![STILL; axes.len()];
-        Self { limb, back: back(carried), starts, axes, authored, low, high, bend, turn, before }
+        Self { reaching, limb, back: back(carried), starts, axes, authored, low, high, bend, turn, before }
     }
 
     fn own(&self, n: usize) -> Range<usize> {
@@ -271,8 +281,19 @@ impl<'a> Bending<'a> {
         high.extend_from_slice(&self.high);
         if let Some(turn) = self.turn {
             let share = (theta[self.bend].max(0.0) / KNEE_LOCK).min(1.0);
-            low[from + turn] *= share;
-            high[from + turn] *= share;
+            let [least, most] = self.reaching.knee_turn(theta[self.bend]);
+            low[from + turn] = (low[from + turn] * share).max(least);
+            high[from + turn] = (high[from + turn] * share).min(most);
+        }
+    }
+
+    fn steady(&self, theta: &[f64], step: &mut [f64]) {
+        if let Some(turn) = self.turn {
+            let [bend, turned] = [self.bend, turn].map(|k| theta[k] + step[k].to_degrees());
+            let [least, most] = self.reaching.knee_turn(bend);
+            if turned < least || turned > most {
+                step[turn] = (turned.clamp(least, most) - theta[turn]).to_radians();
+            }
         }
     }
 
@@ -390,6 +411,10 @@ impl Bent for One<'_, '_> {
         high.clear();
         self.bend.bounds(theta, low, high);
     }
+
+    fn steady(&self, theta: &[f64], step: &mut [f64]) {
+        self.bend.steady(theta, step);
+    }
 }
 
 struct Whole<'a, 'b, 'c> {
@@ -489,9 +514,12 @@ impl Bent for Whole<'_, '_, '_> {
         }
     }
 
-    fn steady(&self, step: &mut [f64]) {
+    fn steady(&self, x: &[f64], step: &mut [f64]) {
         let turn = felt(multiplied(self.turn, self.local[0]), &from_fn(|k| step[k]), UNFELT);
         step[..3].copy_from_slice(&turn);
+        for (bend, own) in self.bends.iter().zip(self.starts.windows(2)) {
+            bend.steady(&x[own[0]..own[1]], &mut step[own[0]..own[1]]);
+        }
     }
 }
 

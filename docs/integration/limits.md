@@ -2,7 +2,7 @@
 
 For an app that lets its user pose the figure, or checks poses that come from elsewhere: what a body can take, as data.
 
-What a body can take is data in the metadata, in three parts: the range of each rotation (`joints[].limits`), what the rotations leave each other (`jointRules`) and how far the body's parts may lie in each other (`contact`). A pose is one that a body can take when it breaks none of them; each is asked by itself, and a rule only ever takes away from the ranges. `limit` is as far as a very flexible person goes, `easy` as far as the joints go by themselves. Where the numbers come from: [Sources](../sources.md#the-limits-of-the-joints).
+What a body can take is data in the metadata, in three parts: the range of each rotation (`joints[].limits`), what the rotations leave each other (`jointRules`) and how far the body's parts may lie in each other (`contact`). A pose is one that a body can take when it breaks none of them; each is asked by itself, and a rule only ever takes away from the ranges. `limit` is as far as a very flexible person goes, `easy` as far as an untrained one does. They count from the rest pose, as the angles of a pose do; where a joint is bent there already, `rest` says by how much, so that the angle between the bones is the angle of the pose plus `rest`. The two bodies have ranges of their own. Where the numbers come from: [Sources](../sources.md#the-limits-of-the-joints).
 
 The rig itself stops nothing: a posing interface asks. `Together` in `viewer/src/engine/limits.ts` is the reference runtime (`outside(angles)`: what a pose breaks and by how much; `room(joint, rotation, angles)`: how far one rotation may go with the others as they are); `limits` in the port data tests a port ([Testing a port](testing-a-port.md)).
 
@@ -19,7 +19,7 @@ Each entry of `jointRules.rules` has a `name` and holds for the joints it names 
 | `hip_extension` | The thigh goes back 30 (easy 15), and to 55 only where it opens to the side and turns out |
 | `hip_abduction` | The leg goes 55 (easy 40) to the side, further with the hip bent (the pelvis tipped forward) or the leg turned out |
 | `hip_adduction`, `hip_rotation` | How far the thigh is drawn in and turned, by its flexion |
-| `knee_rotation` | A straight knee is locked; it turns to −30 and 40 from a bend of 30 on |
+| `knee_rotation` | A straight knee is locked; it turns to −30 and 40 from a bend of 30 on, and hardly outwards when bent right up |
 | `calf` | A straight knee holds the foot down: 30 (easy 8) up, 0.7 more for each degree of bend |
 | `belly` | The thigh stops at the belly at 145, earlier with a rounded trunk, later beside it |
 | `arm_lift`, `arm_turn` | How far the arm goes in each direction, and how far it turns there |

@@ -23,6 +23,7 @@ ROOMS = (
     ("shoulder_high", "forearm_r", "flexion"),
     ("chains", "spine_04", "rotation"),
     ("past_the_rules", "thigh_l", "flexion"),
+    ("past_the_rules", "shin_l", "rotation"),
     ("past_the_rules", "upper_arm_r", "horizontal"),
 )
 EASED = ("easy_high", "past_the_rules", "legs_too_wide")
@@ -162,24 +163,30 @@ def cases(motion):
                 "base": "hang_behind",
                 "angles": {
                     "root": {"flexion": 55},
-                    **{"upper_arm" + side: {"flexion": -115, "abduction": 8} for side in ("_r", "_l")},
+                    **{"upper_arm" + side: {"flexion": -90, "abduction": 8} for side in ("_r", "_l")},
                 },
             },
             "past_the_rules": {
                 "angles": {
-                    "thigh_r": {"flexion": 150, "abduction": -25, "rotation": -50},
+                    "thigh_r": {"flexion": 143, "abduction": -25, "rotation": -50},
                     "shin_r": {"rotation": 40},
                     "foot_r": {"dorsiflexion": 38},
                     "thigh_l": {"flexion": -40, "abduction": 10},
-                    "shin_l": {"flexion": 140},
+                    "shin_l": {"flexion": 150, "rotation": 30},
                     "scapula_r": {"protraction": 25, "elevation": -10, "upward": 20},
                     "upper_arm_r": {"flexion": 178, "abduction": -10.5},
-                    "forearm_r": {"flexion": 145},
+                    "forearm_r": {"flexion": 138},
                     "scapula_l": {"elevation": 15},
                     "shoulder_l": {"elevation": 20},
                     "upper_arm_l": {"flexion": 150, "abduction": -40},
-                    "hand_l": {"flexion": -115},
-                    "index_01_l": {"flexion": -30},
+                    "hand_l": {"flexion": -103},
+                    "index_01_l": {"flexion": -50},
+                    "hand_r": {"flexion": 80},
+                    **{
+                        f"{finger}_0{k}_r": {"flexion": degrees}
+                        for finger in ("index", "middle", "ring", "little")
+                        for k, degrees in ((1, 90), (2, 95), (3, 75))
+                    },
                 }
             },
             "legs_too_wide": {"angles": {"thigh": {"abduction": 80}, "forearm_r": {"flexion": 160}}},

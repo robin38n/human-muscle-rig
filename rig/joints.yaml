@@ -22,7 +22,7 @@ joints:
     at: {between: [clavicle, sternum/manubrium]}
     driven: true
     dof:
-      lift: {axis: [-0.5713, -0.0852, -0.8163]}
+      lift: {axis: [-0.4114, -0.4185, -0.8097]}
   - name: shoulder
     side: paired
     parent: girdle
@@ -36,7 +36,7 @@ joints:
     driven: true
     dof:
       level: {axis: [0.489, 0.635, -0.597]}
-      turn: {axis: [-0.6822, 0.7120, 0.1662]}
+      turn: {axis: [-0.5987, 0.7989, 0.0575]}
   - name: clavicle
     side: paired
     parent: shoulder
@@ -138,7 +138,7 @@ joints:
   - name: shin
     side: paired
     parent: thigh
-    at: {ball: [femur, tibia]}
+    at: {rolling: {bones: [femur, tibia], from: 20, to: 150, apart: 0.003}}
     ease: 1
     dof:
       flexion: {axis: {across: [femur]}, positive: [0, 0, -1]}
@@ -183,8 +183,8 @@ riders:
   trapezius_middle: {parent: scapula, at: [-0.0958, 0.0820, -0.0628], keeps: spine_05}
   trapezius_outer: {parent: scapula, at: [-0.1218, 0.0920, -0.0348], keeps: spine_05}
   trapezius_clavicle: {parent: clavicle, at: [-0.0780, 0.0310, -0.0580], keeps: spine_05}
-  fibula_head: {parent: shin, at: [-0.0417, -0.0443, -0.0176], keeps: thigh}
-  kneecap: {parent: thigh, at: [0, 0.020, -0.0035], glides: {of: shin, share: 0.65}}
+  fibula_head: {parent: shin, at: [-0.0409, -0.0480, -0.0099], keeps: thigh}
+  kneecap: {parent: shin_ease1, at: [0, 0.079, -0.045], glides: {of: shin, share: 0.16}}
 
 limbs:
   upper_arm: {joined: 0.06}
@@ -351,7 +351,7 @@ binding:
       to: [biceps_arm]
       origin: [scapula]
       joins: 0.11
-      ends: [0.10, 0.20]
+      ends: [0.10, 0.25]
     triceps_long:
       from: [triceps_blade]
       to: [triceps_arm]
@@ -381,9 +381,9 @@ binding:
       - {upper_arm: {flexion: 90, horizontal: 45}}
       - {upper_arm: {flexion: -40}}
       - {upper_arm: {flexion: -80}}
-      - {upper_arm: {flexion: -105, abduction: 10}}
-      - {upper_arm: {flexion: -130, abduction: 5}}
-      - {upper_arm: {flexion: -130, abduction: 8}, scapula: {elevation: -5}}
+      - {upper_arm: {flexion: -94, abduction: 10}}
+      - {upper_arm: {flexion: -100, abduction: 5}}
+      - {upper_arm: {flexion: -99, abduction: 8}, scapula: {elevation: -5}}
       - {upper_arm: {rotation: 60}}
       - {upper_arm: {rotation: -70}}
       - {upper_arm: {flexion: 175, abduction: -13, rotation: 5}}
@@ -409,7 +409,7 @@ binding:
       - {upper_arm: {abduction: 145, rotation: 48}, scapula: {protraction: -12, elevation: -3, upward: -8}, shoulder: {elevation: 10}}
       - {upper_arm: {flexion: 160, rotation: -12}, scapula: {protraction: 3, elevation: 8}}
       - {upper_arm: {flexion: 140, abduction: 15, horizontal: -15}, scapula: {protraction: 5, elevation: 16}}
-      - {upper_arm: {flexion: -106, rotation: -20}, shoulder: {elevation: 12}}
+      - {upper_arm: {flexion: -96, rotation: -20}, shoulder: {elevation: 12}}
       - {upper_arm: {abduction: 38, horizontal: -10}, scapula: {protraction: -10, elevation: -9}}
       - {upper_arm: {abduction: 20, rotation: -100}, scapula: {protraction: -8}}
     sheets:
@@ -464,7 +464,7 @@ binding:
                 erector_spinae, thoracolumbar_fascia, serratus_posterior_inferior, serratus_anterior, external_oblique,
                 rectus_abdominis, scapula, subscapularis, infraspinatus, teres_major]
         also: &reaching_round
-          - {upper_arm: {horizontal: -2, flexion: -128, abduction: 6}, shoulder: {elevation: 13}}
+          - {upper_arm: {horizontal: -2, flexion: -98, abduction: 6}, shoulder: {elevation: 13}}
           - {scapula: {protraction: 13}, upper_arm: {flexion: 66, horizontal: 28, abduction: -13, rotation: -76}}
           - {scapula: {protraction: 9}, upper_arm: {flexion: 2, abduction: 6, rotation: -43, horizontal: 3}}
           - {scapula: {protraction: 15}}
@@ -545,7 +545,7 @@ binding:
           - {scapula: {protraction: -14, elevation: -8}, upper_arm: {flexion: -14, abduction: 30, rotation: -23}}
           - {upper_arm: {flexion: -60}, shoulder: {elevation: -8}}
           - {upper_arm: {flexion: -80}}
-          - {upper_arm: {flexion: -130, abduction: 8}, scapula: {elevation: -5}}
+          - {upper_arm: {flexion: -99, abduction: 8}, scapula: {elevation: -5}}
           - {upper_arm: {abduction: 119, horizontal: -28, rotation: 68}, scapula: {protraction: -9}}
           - {upper_arm: {abduction: 145, rotation: 48}, scapula: {protraction: -12, elevation: -3, upward: -8},
              shoulder: {elevation: 10}}
@@ -605,7 +605,8 @@ binding:
         blend: 24
         stay: 60
         settled: 2000000
-        stands: 0.002
+        stands: 0.003
+        female: {stands: 0.004}
         fair: 200
         flat: [340, 0.014]
         joints: [pelvis, spine_01, spine_02, spine_03, spine_04, spine_05, clavicle, trapezius_clavicle, blade_angle,
@@ -658,10 +659,12 @@ binding:
         closed: 0.014
         trunk: true
         contact: [12000000, 24000]
+        male: {contact: [12000000, 10000000]}
         volume: [80, 12]
       latissimus_dorsi:
         <<: *latissimus
         fair: 212
+        male: {fair: 205}
       rhomboids: &rhomboids_covered
         <<: *rhomboids
         poses: *round_the_blade
@@ -681,7 +684,7 @@ binding:
              joints: [spine_03, spine_04, spine_05, neck_01, neck_02]}
         even: 0.018
         blend: 20
-        fair: 60
+        fair: 260
         contact: [2000000, 0, 48000000]
       levator_scapulae:
         <<: *rhomboids_covered
@@ -727,8 +730,8 @@ binding:
           - {upper_arm: {flexion: 90, horizontal: 45}}
           - {upper_arm: {flexion: -40}}
           - {upper_arm: {flexion: -80}}
-          - {upper_arm: {flexion: -105, abduction: 10}}
-          - {upper_arm: {flexion: -130, abduction: 8}, scapula: {elevation: -5}}
+          - {upper_arm: {flexion: -94, abduction: 10}}
+          - {upper_arm: {flexion: -99, abduction: 8}, scapula: {elevation: -5}}
           - &turned_out {upper_arm: {rotation: 60}}
           - {upper_arm: {rotation: -70}}
           - *hang
@@ -738,7 +741,7 @@ binding:
           - {upper_arm: {flexion: 90}, scapula: {protraction: 18}}
           - {scapula: {protraction: -15}}
           - &back_and_bent {upper_arm: {flexion: -60, abduction: 16, rotation: -8}, scapula: {protraction: -6, elevation: 7, upward: 7}, forearm: {flexion: 85}}
-          - &far_back {upper_arm: {flexion: -124, abduction: 4, rotation: -1}, shoulder: {elevation: 10}, spine: {flexion: [5, 5, 6, 6, 6]}}
+          - &far_back {upper_arm: {flexion: -97, abduction: 4, rotation: -1}, shoulder: {elevation: 10}, spine: {flexion: [5, 5, 6, 6, 6]}}
         joints: [scapula, upper_arm, upper_arm_ease1, upper_arm_ease2]
         ends:
           - {bones: [scapula], within: 0.004, joints: [scapula]}
@@ -776,7 +779,7 @@ binding:
         volume: [40, 40]
         enclosed: 30000
         even: 0.012
-        fair: 1500
+        fair: 4000
         flat: [300, 0.025]
         stay: 0.02
       pectoralis_major:
@@ -787,17 +790,24 @@ binding:
         begins: {from: [sternum, ribs, costal_cartilage, intercostals, clavicle, pectoralis_minor, serratus_anterior,
                         external_oblique, rectus_abdominis], by: [scapula, upper_arm_ease1, upper_arm_ease2]}
         follows: [deltoid_anterior]
-        alike: [0.014, 0.012]
+        alike: [0.0156, 0.012]
         poses: *round_the_shoulder
         also:
           - *hang
           - *hang
-          - {spine: {side_bend: [4, 9, 9, 9, 8]}, upper_arm: {abduction: 120, rotation: 30}}
-          - {spine: {side_bend: [-4, -9, -9, -9, -8]}, upper_arm: {abduction: 25}}
-          - {upper_arm: {flexion: -60}, scapula: {protraction: -20, elevation: -8}}
+          - &reaching {spine: {side_bend: [4, 9, 9, 9, 8]}, upper_arm: {abduction: 120, rotation: 30}}
+          - &leaning {spine: {side_bend: [-4, -9, -9, -9, -8]}, upper_arm: {abduction: 25}}
+          - &pulled_back {upper_arm: {flexion: -60}, scapula: {protraction: -20, elevation: -8}}
           - *hang
           - &out_120 {upper_arm: {abduction: 120}}
           - *out_120
+          - *hang
+          - *hang
+          - *hang
+          - *hang
+          - *hang
+          - &up_and_out {upper_arm: {flexion: 11, abduction: 143, rotation: 53}, shoulder: {elevation: 21}}
+          - *up_and_out
         instead: {shoulder: clavicle, pectoral_inner: clavicle, pectoral_outer: clavicle, acromion: scapula}
         joints: [spine_03, spine_04, spine_05, clavicle, scapula, coracoid, upper_arm, upper_arm_ease1, upper_arm_ease2,
                  pectoral_upper, pectoral_middle, pectoral_lower]
@@ -808,13 +818,23 @@ binding:
           - {bones: [humerus], within: 0.006, joints: [upper_arm, pectoral_upper, pectoral_middle, pectoral_lower]}
         closed: 0.012
         trunk: true
-        contact: [24000000, 1000000]
+        contact: [56000000, 1000000]
         volume: [2000, 4]
-        even: 0.016
-        fair: 70
-        flat: [100, 0.025]
-        male: {contact: [56000000, 1000000], even: 0.012, fair: 250, flat: [450, 0.025], enclosed: 1400,
-               settled: 10000000, stands: 0.002}
+        even: 0.012
+        fair: 250
+        flat: [450, 0.025]
+        enclosed: 1400
+        settled: 10000000
+        stands: 0.002
+        female:
+          alike: [0.0144, 0.012]
+          also: [*hang, *hang, *reaching, *leaning, *pulled_back, *hang, *out_120, *out_120, *hang, *hang, *hang, *hang,
+                 *far_back, *far_back, *far_back, *far_back, *far_back, *far_back, *far_back, *far_back, *far_back, *far_back]
+          contact: [43000000, 1000000]
+          even: 0.0133
+          fair: 220
+          flat: [370, 0.025]
+          enclosed: 950
       triceps_long:
         under: [scapula, humerus, subscapularis, teres_major, triceps_medial, triceps_lateral]
         poses: *along_the_blade
@@ -845,18 +865,32 @@ binding:
           - *hang
           - &raised_and_lifted {upper_arm: {flexion: 160, rotation: -60}, shoulder: {elevation: 21}}
           - *raised_and_lifted
-          - {upper_arm: {flexion: -130, abduction: 8}, scapula: {elevation: -5}}
+          - {upper_arm: {flexion: -99, abduction: 8}, scapula: {elevation: -5}}
           - {upper_arm: {flexion: 145, rotation: 50}}
           - {upper_arm: {flexion: 165, rotation: 50}}
           - *turned_out
+          - *forward_120
+          - *forward_120
+          - *forward_120
+          - *forward_120
+          - *forward_120
+          - *raised_and_lifted
+          - *raised_and_lifted
+          - &out_80 {upper_arm: {abduction: 80}}
+          - *out_80
+          - *out_80
+          - *out_80
+          - *out_80
+          - *out_80
         joints: [clavicle, scapula, upper_arm, upper_arm_ease1, upper_arm_ease2]
         ends:
           - {bones: [clavicle, scapula], within: 0.004, joints: [clavicle, scapula]}
           - {bones: [humerus], within: 0.004, joints: [upper_arm], clear: {upper_arm: 0.07}}
         closed: 0.004
         contact: [300000000, 0]
-        deep: [0.004, 10]
-        volume: [20000, 30000]
+        deep: [0.001, 30]
+        volume: [43000, 64500]
+        male: {volume: [55000, 82500], deep: [0.002, 20]}
         even: 0.012
         blend: 20
         fair: 3000
@@ -930,56 +964,64 @@ binding:
         held: [hip_bone]
     over:
       - joint: forearm
-        span: [-0.06, 0.07]
-        crook: {span: [-0.06, 0.03], deep: 0.04}
+        span: [-0.072, 0.065]
+        crook: {span: [-0.042, 0.035], deep: [-0.014, 0.027]}
         halfway: 2
         muscles: [brachioradialis]
       - joint: forearm
         span: [-0.075, 0.06]
-        crook: {span: [-0.075, 0.02], deep: 0.04}
+        crook: {span: [-0.075, 0.02], deep: [0, 0.04]}
         halfway: 2
         muscles: [extensor_carpi_radialis_longus]
       - joint: forearm
         span: [-0.055, 0.05]
-        crook: {span: [-0.055, 0.015], deep: 0.03}
+        crook: {span: [-0.055, 0.015], deep: [0, 0.03]}
         halfway: 2
         muscles: [extensor_carpi_radialis_brevis]
       - joint: forearm
         span: [-0.04, 0.06]
-        crook: {span: [-0.04, 0.025], deep: 0.03}
+        crook: {span: [-0.04, 0.025], deep: [0, 0.03]}
         halfway: 2
         muscles: [extensor_digitorum, extensor_carpi_ulnaris, supinator,
                   flexor_carpi_radialis, palmaris_longus, flexor_digitorum_superficialis, pronator_teres]
       - joint: forearm
         span: [-0.06, 0.055]
-        crook: {span: [-0.06, 0.02], deep: 0.03}
+        crook: {span: [-0.06, 0.02], deep: [0, 0.03]}
         halfway: 2
         muscles: [flexor_carpi_ulnaris]
       - {joint: forearm, span: [-0.03, 0.037], halfway: 2, muscles: [anconeus]}
-      - {joint: shin, span: [-0.10, 0.08], halfway: 1, muscles: [semitendinosus, semimembranosus, gracilis, sartorius]}
+      - {joint: shin, span: [-0.14, 0.08], halfway: 1, muscles: [semitendinosus, semimembranosus, gracilis, sartorius]}
       - &on_the_kneecap
         joint: shin
-        span: [-0.095, -0.0025]
-        halfway: 0.25
+        span: [-0.112, -0.006]
+        halfway: 0.12
         rider: kneecap
+        lifted: {bones: [femur], within: 0.046, much: 0.36, until: [-0.04, -0.02]}
         onward: [0.017, 0.036]
-        muscles: [rectus_femoris, vastus_intermedius, vastus_lateralis, patellar_ligament]
+        muscles: [rectus_femoris, vastus_intermedius, patellar_ligament]
       - <<: *on_the_kneecap
-        lifted: {bones: [femur], within: 0.036, much: 0.5, until: [-0.015, 0]}
+        span: [-0.1, 0.007]
+        halfway: 0.35
+        lifted: {bones: [femur], within: 0.045, much: 0.34, until: [-0.027, 0.003]}
+        muscles: [vastus_lateralis]
+      - <<: *on_the_kneecap
+        span: [-0.102, 0.008]
+        halfway: 0.25
+        lifted: {bones: [femur], within: 0.05, much: 0.75, until: [-0.008, 0.04]}
         muscles: [vastus_medialis]
-      - {joint: shin, span: [-0.07, 0.04], halfway: 1, muscles: [gastrocnemius_medial, gastrocnemius_lateral, soleus]}
+      - {joint: shin, span: [-0.10, 0.03], halfway: 1, muscles: [gastrocnemius_medial, gastrocnemius_lateral, soleus]}
       - {joint: shin, span: [-0.05, 0.05], muscles: [popliteus]}
       - {joint: shin, span: [-0.15, 0.03], rider: fibula_head, muscles: [biceps_femoris_long]}
       - joint: shin
         span: [-0.15, 0.03]
         rider: fibula_head
-        stays: {bones: [femur], against: [biceps_femoris_long], until: [-0.02, 0.02]}
+        stays: {bones: [femur], against: [biceps_femoris_long], until: [-0.04, 0.03]}
         muscles: [biceps_femoris_short]
       - {joint: foot, span: [-0.08, 0.04], muscles: [soleus, calcaneal_tendon]}
       - {joint: toes, span: [-0.01, 0.02], muscles: [extensor_hallucis_longus]}
       - {joint: toes, span: [-0.018, 0.014], muscles: [extensor_digitorum_longus]}
     drawn:
-      - {joint: shin, to: kneecap, bones: [patella], within: 0.08, much: 0.8, until: [0.01, 0.07], muscles: [iliotibial_tract]}
+      - {joint: shin, to: kneecap, bones: [patella], within: 0.08, much: 0.7, until: [0.01, 0.07], muscles: [iliotibial_tract]}
     turned:
       - {joint: radius, span: [0, 1.15], muscles: [flexor_carpi_radialis, palmaris_longus]}
       - joint: radius
@@ -1002,7 +1044,7 @@ drivers:
     from: 30
     share: 0.36
     limit: 55
-    split: {girdle.lift: 0.6913, acromion.turn: 0.8243}
+    split: {girdle.lift: 0.5932, acromion.turn: 0.9975}
   with:
     acromion.level: {shoulder.elevation: -0.85}
   follow:

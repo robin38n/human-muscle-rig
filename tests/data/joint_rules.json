@@ -29,7 +29,7 @@
   {"name": "side split, pelvis tipped forward (measured)", "angles": {"upper_arm_r": {"abduction": 70}, "upper_arm_l": {"abduction": 70}, "thigh_r": {"flexion": 67, "abduction": 72, "rotation": -3}, "thigh_l": {"flexion": 67, "abduction": 72, "rotation": -3}}},
   {"name": "front split, hips opened (measured)", "angles": {"thigh_r": {"flexion": 117, "abduction": 35, "rotation": -38}, "thigh_l": {"flexion": -31, "abduction": 26, "rotation": 27}}},
   {"name": "thigh bent square and turned out 58", "angles": {"thigh_r": {"flexion": 95, "abduction": 25, "rotation": 58}, "shin_r": {"flexion": 95}}},
-  {"name": "sitting, one leg out behind, bent square and turned in 60", "angles": {"upper_arm_r": {"abduction": 45}, "thigh_r": {"flexion": 80, "abduction": 70, "rotation": -60}, "shin_r": {"flexion": 90}}},
+  {"name": "sitting, one leg out behind, bent square and turned in 50", "angles": {"upper_arm_r": {"abduction": 45}, "thigh_r": {"flexion": 80, "abduction": 70, "rotation": -50}, "shin_r": {"flexion": 90}}},
   {"name": "sitting, one knee over the other", "angles": {"thigh_r": {"flexion": 104, "abduction": -14, "rotation": -5}, "shin_r": {"flexion": 85}, "thigh_l": {"flexion": 84, "abduction": 3}, "shin_l": {"flexion": 90}}},
   {"name": "standing, ankles crossed", "angles": {"thigh_r": {"flexion": 9, "abduction": -7}, "thigh_l": {"flexion": -6, "abduction": -3}}},
   {"name": "looking over the shoulder", "angles": {"neck_01": {"rotation": 12}, "neck_02": {"rotation": 18}, "head": {"rotation": 42}}},
@@ -37,12 +37,12 @@
   {"name": "ear to the shoulder", "angles": {"neck_01": {"side_bend": 17}, "neck_02": {"side_bend": 16}, "head": {"side_bend": 7}}},
   {"name": "trunk turned 40", "angles": {"spine_01": {"rotation": 2.5}, "spine_02": {"rotation": 3.5}, "spine_03": {"rotation": 5}, "spine_04": {"rotation": 16}, "spine_05": {"rotation": 12}}},
   {"name": "trunk turned 34 with a side bend", "angles": {"spine_01": {"flexion": 5, "side_bend": 1, "rotation": 2}, "spine_02": {"flexion": 5, "side_bend": 3, "rotation": 2.5}, "spine_03": {"flexion": 5, "side_bend": 4, "rotation": 4}, "spine_04": {"flexion": 5, "side_bend": 4, "rotation": 14}, "spine_05": {"flexion": 5, "side_bend": 3, "rotation": 11}}},
-  {"name": "fist, wrist bent back", "angles": {"hand_r": {"flexion": -60}, "index_01_r": {"flexion": 85}, "index_02_r": {"flexion": 100}, "index_03_r": {"flexion": 65}, "middle_01_r": {"flexion": 85}, "middle_02_r": {"flexion": 100}, "middle_03_r": {"flexion": 65}, "ring_01_r": {"flexion": 85}, "ring_02_r": {"flexion": 100}, "ring_03_r": {"flexion": 65}, "little_01_r": {"flexion": 85}, "little_02_r": {"flexion": 100}, "little_03_r": {"flexion": 65}}},
+  {"name": "fist, wrist bent back", "angles": {"hand_r": {"flexion": -60}, "index_01_r": {"flexion": 85}, "index_02_r": {"flexion": 95}, "index_03_r": {"flexion": 65}, "middle_01_r": {"flexion": 85}, "middle_02_r": {"flexion": 100}, "middle_03_r": {"flexion": 65}, "ring_01_r": {"flexion": 85}, "ring_02_r": {"flexion": 100}, "ring_03_r": {"flexion": 65}, "little_01_r": {"flexion": 85}, "little_02_r": {"flexion": 100}, "little_03_r": {"flexion": 65}}},
   {"name": "hand on the hip", "angles": {"upper_arm_r": {"flexion": -15, "abduction": 38, "rotation": -45}, "forearm_r": {"flexion": 85}}},
-  {"name": "hand at the ear", "angles": {"upper_arm_r": {"flexion": 35, "abduction": 30, "rotation": 10}, "forearm_r": {"flexion": 142}}}
+  {"name": "hand at the ear", "angles": {"upper_arm_r": {"flexion": 35, "abduction": 30, "rotation": 10}, "forearm_r": {"flexion": 138}}}
  ],
  "refused": [
-  {"name": "hand on the other elbow, bent behind the head", "by": {"male": ["contact forearm_r forearm_l", "contact forearm_l hand_r"], "female": ["contact head hand_r", "contact upper_arm_l fingers_r", "contact upper_arm_l fingertips_r"]}, "angles": {"upper_arm_r": {"horizontal": 5, "abduction": 144, "rotation": 48}, "forearm_r": {"flexion": 111}, "upper_arm_l": {"flexion": 139, "abduction": -24, "rotation": -52}, "forearm_l": {"flexion": 76}, "hand_l": {"flexion": -18}}},
+  {"name": "hand on the other elbow, bent behind the head", "by": {"male": ["contact forearm_r forearm_l", "contact forearm_l hand_r"], "female": ["contact head hand_r", "contact upper_arm_l fingers_r", "contact upper_arm_l hand_r"]}, "angles": {"upper_arm_r": {"horizontal": 5, "abduction": 144, "rotation": 48}, "forearm_r": {"flexion": 111}, "upper_arm_l": {"flexion": 139, "abduction": -24, "rotation": -52}, "forearm_l": {"flexion": 76}, "hand_l": {"flexion": -18}}},
   {"name": "arm drawn 40 into the side", "by": ["contact lower_chest upper_arm_r"], "angles": {"upper_arm_r": {"abduction": -40}}},
   {"name": "hanging arm turned in 90, elbow square: the forearm in the belly", "by": ["contact lower_chest forearm_r"], "angles": {"upper_arm_r": {"rotation": -90}, "forearm_r": {"flexion": 90}}},
   {"name": "raised arm drawn in and turned in: the forearm through the chest", "by": ["contact chest forearm_r"], "angles": {"upper_arm_r": {"flexion": 30, "abduction": -40, "rotation": -90}, "forearm_r": {"flexion": 120}}},
@@ -70,6 +70,7 @@
   {"name": "thigh bent 150 and turned in 60", "by": ["hip_rotation"], "angles": {"thigh_r": {"flexion": 150, "rotation": -60}, "shin_r": {"flexion": 90}}},
   {"name": "straight knee turned out 40", "by": ["knee_rotation"], "angles": {"shin_r": {"rotation": 40}}},
   {"name": "straight knee turned in 30", "by": ["knee_rotation"], "angles": {"shin_r": {"rotation": -30}}},
+  {"name": "knee bent right up and turned out 30", "by": ["knee_rotation"], "angles": {"thigh_r": {"flexion": 110}, "shin_r": {"flexion": 155, "rotation": 30}}},
   {"name": "elbow bent 150 and the wrist 90: the hand in the shoulder", "by": ["contact girdle hand_r"], "angles": {"forearm_r": {"flexion": 150}, "hand_r": {"flexion": 90}}},
   {"name": "closed fist bent 90 forward", "by": ["fist"], "angles": {"hand_r": {"flexion": 90}, "index_01_r": {"flexion": 90}, "index_02_r": {"flexion": 110}, "index_03_r": {"flexion": 80}, "middle_01_r": {"flexion": 90}, "middle_02_r": {"flexion": 110}, "middle_03_r": {"flexion": 80}, "ring_01_r": {"flexion": 90}, "ring_02_r": {"flexion": 110}, "ring_03_r": {"flexion": 80}, "little_01_r": {"flexion": 90}, "little_02_r": {"flexion": 110}, "little_03_r": {"flexion": 80}}},
   {"name": "wrist bent far back and to the side", "by": ["wrist"], "angles": {"hand_r": {"flexion": -115, "deviation": 40}}},
@@ -82,18 +83,19 @@
   {"name": "raised arm with the shoulder pulled down", "by": ["blade_shrug"], "angles": {"upper_arm_r": {"flexion": 175}, "scapula_r": {"elevation": -10}}},
   {"name": "raised arm pushed forward 25", "by": ["blade_forward"], "angles": {"upper_arm_r": {"flexion": 175}, "scapula_r": {"protraction": 25}}},
   {"name": "raised arm with the blade turned up 40 more", "by": ["blade_up"], "angles": {"upper_arm_r": {"flexion": 175}, "scapula_r": {"upward": 40}}},
-  {"name": "wrist bent back 115 with the fingers bent back 30", "by": ["fingers_back"], "angles": {"hand_r": {"flexion": -115}, "index_01_r": {"flexion": -30}, "middle_01_r": {"flexion": -30}, "ring_01_r": {"flexion": -30}, "little_01_r": {"flexion": -30}}}
+  {"name": "wrist bent back 100 with the fingers bent back 50", "by": ["fingers_back"], "angles": {"hand_r": {"flexion": -100}, "index_01_r": {"flexion": -50}, "middle_01_r": {"flexion": -50}, "ring_01_r": {"flexion": -50}, "little_01_r": {"flexion": -50}}}
  ],
  "room": [
   {"name": "thigh with a straight knee", "joint": "thigh_r", "rotation": "flexion", "low": [-30, -30], "high": [140, 140], "angles": {}},
   {"name": "thigh with the knee bent 10", "joint": "thigh_r", "rotation": "flexion", "low": [-30, -30], "high": [140, 145], "angles": {"shin_r": {"flexion": 10}}},
   {"name": "knee with the thigh back 25", "joint": "shin_r", "rotation": "flexion", "low": [-5, -5], "high": [95, 120], "angles": {"thigh_r": {"flexion": -25}}},
-  {"name": "straight knee turned", "joint": "shin_r", "rotation": "rotation", "low": [-5, -5], "high": [10, 10], "angles": {}},
+  {"name": "straight knee turned", "joint": "shin_r", "rotation": "rotation", "low": [-5, -5], "high": [10, 10], "angles": {"shin_r": {"flexion": -3}}},
+  {"name": "knee bent 5 between its bones, turned", "joint": "shin_r", "rotation": "rotation", "low": [-12, -12], "high": [25, 25], "angles": {"shin_r": {"flexion": 2}}},
   {"name": "square knee turned", "joint": "shin_r", "rotation": "rotation", "low": [-30, -30], "high": [40, 40], "angles": {"shin_r": {"flexion": 90}}},
   {"name": "hanging arm drawn in", "joint": "upper_arm_r", "rotation": "abduction", "low": [-12, -5], "high": [130, 138], "angles": {}},
   {"name": "arm turned out raised to the side", "joint": "upper_arm_r", "rotation": "abduction", "low": [-14, -4], "high": [165, 170], "angles": {"upper_arm_r": {"rotation": 60}}},
-  {"name": "foot with a straight knee", "joint": "foot_r", "rotation": "dorsiflexion", "low": [-60, -60], "high": [30, 30], "angles": {}},
-  {"name": "elbow of an arm straight up", "joint": "forearm_r", "rotation": "flexion", "low": [-8, -8], "high": [125, 140], "angles": {"upper_arm_r": {"flexion": 178, "abduction": -10.5}}},
+  {"name": "foot with a straight knee", "joint": "foot_r", "rotation": "dorsiflexion", "low": [-79, -70], "high": [30, 30], "angles": {}},
+  {"name": "elbow of an arm straight up", "joint": "forearm_r", "rotation": "flexion", "low": [-26, -22], "high": [125, 140], "angles": {"upper_arm_r": {"flexion": 178, "abduction": -10.5}}},
   {"name": "square elbow turned in towards the belly", "joint": "upper_arm_r", "rotation": "rotation", "low": [-70, -30], "high": [75, 100], "angles": {"forearm_r": {"flexion": 90}}},
   {"name": "a leg already too far back may only come forward", "joint": "thigh_r", "rotation": "flexion", "low": [-45, -45], "high": [140, 140], "angles": {"thigh_r": {"flexion": -45}}}
  ]

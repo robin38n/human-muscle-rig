@@ -3,15 +3,15 @@ poses:
     hold: {heel: floor, ball: floor}
     reach: [thigh]
     thigh: {flexion: 0.25, abduction: 5.35, rotation: 4.67}
-    foot: {dorsiflexion: -0.05, inversion: 4.67}
+    foot: {dorsiflexion: -0.22, inversion: 4.67}
     upper_arm: {flexion: 80.6}
     forearm: {flexion: 6}
     radius: {supination: -160}
   hop_low:
     base: hop_stand
-    thigh: {flexion: 80.29, abduction: 8.59, rotation: 8.67}
-    shin: {flexion: 62.25, rotation: -13.43}
-    foot: {dorsiflexion: 18.81, inversion: 10.1}
+    thigh: {flexion: 80.29, abduction: 8.57, rotation: 8.77}
+    shin: {flexion: 62.06, rotation: -13.66}
+    foot: {dorsiflexion: 19.48, inversion: 10.66}
     upper_arm: {flexion: 109.85, rotation: -15}
     radius: {supination: -145}
     neck: {flexion: -8.01}

@@ -34,18 +34,36 @@ function slerp(a: Q, b: Q, t: number): Q {
   return out.map((v) => v / length) as Q;
 }
 
-const slerpAll = (a: Q[], b: Q[], t: number) => a.map((q, j) => slerp(q, b[j], t));
+function bentAbout(axis: THREE.Vector3, [x, y, z, w]: Q): number {
+  return 2 * Math.atan2((axis.x * x + axis.y * y + axis.z * z) * (w < 0 ? -1 : 1), Math.abs(w));
+}
 
-function through(poses: Q[][], times: number[], k: number, first: number, last: number, t: number): Q[] {
-  const [p1, p2, t1, t2] = [poses[k], poses[k + 1], times[k], times[k + 1]];
-  const [p0, t0] = k > first ? [poses[k - 1], times[k - 1]] : [p1, 2 * t1 - t2];
-  const [p3, t3] = k + 1 < last ? [poses[k + 2], times[k + 2]] : [p2, 2 * t2 - t1];
-  const a1 = slerpAll(p0, p1, (t - t0) / (t1 - t0));
-  const a2 = slerpAll(p1, p2, (t - t1) / (t2 - t1));
-  const a3 = slerpAll(p2, p3, (t - t2) / (t3 - t2));
-  const b1 = slerpAll(a1, a2, (t - t0) / (t2 - t0));
-  const b2 = slerpAll(a2, a3, (t - t1) / (t3 - t1));
-  return slerpAll(b1, b2, (t - t1) / (t2 - t1));
+interface Moment {
+  first: number;
+  last: number;
+  key: number;
+  gone: number;
+  clock: number;
+}
+
+function blended<T>(
+  { first, last, key: k, gone, clock }: Moment,
+  times: number[],
+  key: (k: number) => T,
+  between: (a: T, b: T, t: number) => T,
+): T {
+  if (last === first + 1) return between(key(first), key(last), gone);
+  const [from, to] = [times[k], times[k + 1]];
+  const before = k > first ? times[k - 1] : 2 * from - to;
+  const after = k + 1 < last ? times[k + 2] : 2 * to - from;
+  const share = (a: number, b: number) => (clock - a) / (b - a);
+  const [here, next] = [key(k), key(k + 1)];
+  const came = k > first ? key(k - 1) : here;
+  const goes = k + 1 < last ? key(k + 2) : next;
+  const middle = between(here, next, share(from, to));
+  const one = between(between(came, here, share(before, from)), middle, share(before, to));
+  const other = between(middle, between(next, goes, share(to, after)), share(from, after));
+  return between(one, other, share(from, to));
 }
 
 const { clamp } = THREE.MathUtils;
@@ -55,7 +73,13 @@ const roundHalfEven = (x: number) => {
   return Math.abs(x % 1) === 0.5 && r % 2 ? r - 1 : r;
 };
 
-export function sample(keys: KeySpec[], poses: Record<string, KeyPose>, fps = FPS, label = "clip"): Frames {
+export function sample(
+  keys: KeySpec[],
+  poses: Record<string, KeyPose>,
+  fps = FPS,
+  label = "clip",
+  hinges: (THREE.Vector3 | null)[] = [],
+): Frames {
   const at = keys.map((key) => key.time);
   if (keys.length < 2 || at[0] !== 0 || at.some((time, k) => k && time <= at[k - 1])) {
     throw new Error(`${label}: the keys begin at 0 s and follow each other in time`);
@@ -68,7 +92,7 @@ export function sample(keys: KeySpec[], poses: Record<string, KeyPose>, fps = FP
   }
   const times = Array.from({ length: roundHalfEven(at[at.length - 1] * fps) + 1 }, (_, f) => f / fps);
   let made: Omit<Frames, "times"> | undefined;
-  const sampled = () => (made ??= between(keys, poses, at, stops, times));
+  const sampled = () => (made ??= between(keys, poses, at, stops, times, hinges));
   return {
     times,
     get rotations() {
@@ -80,7 +104,14 @@ export function sample(keys: KeySpec[], poses: Record<string, KeyPose>, fps = FP
   };
 }
 
-function between(keys: KeySpec[], poses: Record<string, KeyPose>, at: number[], stops: number[], times: number[]) {
+function between(
+  keys: KeySpec[],
+  poses: Record<string, KeyPose>,
+  at: number[],
+  stops: number[],
+  times: number[],
+  hinges: (THREE.Vector3 | null)[],
+) {
   const stopAt = stops.map((k) => at[k]);
   const local = keys.map((key) => poses[key.pose].rotations.map((q) => [q.x, q.y, q.z, q.w] as Q));
   const lifts = keys.map((key) => poses[key.pose].lift ?? 0);
@@ -90,17 +121,18 @@ function between(keys: KeySpec[], poses: Record<string, KeyPose>, at: number[], 
     const [a, b] = [stops[run], stops[run + 1]];
     const s = clamp((t - at[a]) / (at[b] - at[a]), 0, 1);
     const u = THREE.MathUtils.smoothstep(s, 0, 1);
-    let [k, v, q] = [a, u, null as Q[] | null];
-    if (b === a + 1) {
-      q = slerpAll(local[a], local[a + 1], u);
-    } else {
-      const clock = at[a] + u * (at[b] - at[a]);
-      k = a + clamp(upTo(at.slice(a, b + 1), clock) - 1, 0, b - a - 1);
-      v = (clock - at[k]) / (at[k + 1] - at[k]);
-      q = through(local, at, k, a, b, clock);
-    }
+    const clock = at[a] + u * (at[b] - at[a]);
+    const k = a + clamp(upTo(at.slice(a, b + 1), clock) - 1, 0, b - a - 1);
+    const v = b === a + 1 ? u : (clock - at[k]) / (at[k + 1] - at[k]);
+    const now = { first: a, last: b, key: k, gone: u, clock };
+    const rotations = local[a].map((_, j) => {
+      const axis = hinges[j];
+      if (!axis) return new THREE.Quaternion(...blended(now, at, (key) => local[key][j], slerp));
+      const turn = blended(now, at, (key) => bentAbout(axis, local[key][j]), THREE.MathUtils.lerp);
+      return new THREE.Quaternion().setFromAxisAngle(axis, turn);
+    });
     const h = clamp((t - at[k]) / (at[k + 1] - at[k]), 0, 1);
-    frames.rotations.push(q.map((r) => new THREE.Quaternion(...r)));
+    frames.rotations.push(rotations);
     frames.lift.push((1 - v) * lifts[k] + v * lifts[k + 1] + (keys[k + 1].hop ?? 0) * 4 * h * (1 - h));
   }
   return frames;
@@ -266,7 +298,7 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
   const poses = Object.fromEntries(
     names.filter((pose) => motion.poses?.[pose]).map((pose) => [pose, solvePose(rig, motion, pose)]),
   );
-  const frames = sample(clip.keys, poses, FPS, label);
+  const frames = sample(clip.keys, poses, FPS, label, rig.hinges);
   const props = clip.setup ? motion.setups![clip.setup].props : [];
   const places = placesOf(rig, meta, motion.anchors);
   holds.define(places);

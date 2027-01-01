@@ -70,12 +70,21 @@ def test_the_half_way_joint_can_carry_a_muscle_alone_in_the_middle():
 
 
 def test_the_side_a_limb_folds_to_is_handed_over_along_a_span_of_its_own():
-    sk, crook = eased_skeleton(1), {"span": [-0.03, 0.03], "deep": 0.04}
+    sk, crook = eased_skeleton(1), {"span": [-0.03, 0.03], "deep": [0, 0.04]}
     folded = moved(sk, np.array([[0.0, 1.5, 0.0]]), np.array([[0, 1.0, 0, 0]]), limb={"flexion": 60})[0][0]
     for z, same in ((-0.05, True), (0.05, False)):
         points, W = row(np.sign(folded[2]) * z)
         plain, own = (handed.over(W, points, sk, 1, -0.1, 0.1, crook=at)[:, 1] for at in (None, crook))
         assert np.allclose(own, plain if same else [0, 0, 0.5, 1, 1])
+
+
+def test_the_span_changes_across_the_muscle_from_one_depth_to_another():
+    sk, crook = eased_skeleton(1), {"span": [-0.03, 0.03], "deep": [-0.01, 0.03]}
+    points, W = row(0.0)
+    inward = handed.place(sk.positions[1] + np.eye(3), sk, 1)[1]
+    for deep, end in ((-0.02, 0.1), (0.01, 0.065), (0.04, 0.03)):
+        found = handed.over(W, points + deep * inward, sk, 1, -0.1, 0.1, crook=crook)
+        assert np.allclose(found, handed.over(W, points, sk, 1, -end, end))
 
 
 def test_a_muscle_turns_with_a_bone_step_by_step_along_its_own_span_and_the_next_bone_keeps_its_share():

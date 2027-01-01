@@ -474,12 +474,12 @@ pub struct Capsule {
     square: f64,
 }
 
-fn within(grid: &[f64], x: f64) -> (usize, f64) {
+pub fn within(grid: &[f64], x: f64) -> (usize, f64) {
     let k = grid.partition_point(|at| *at <= x).clamp(1, grid.len() - 1) - 1;
     (k, ((x - grid[k]) / (grid[k + 1] - grid[k])).clamp(0.0, 1.0))
 }
 
-fn mixed(below: f64, above: f64, share: f64) -> f64 {
+pub fn mixed(below: f64, above: f64, share: f64) -> f64 {
     (1.0 - share) * below + share * above
 }
 
@@ -713,9 +713,9 @@ impl Rules<'_> {
     fn read(&self, figure: &Figure, joint: usize, reading: &Option<Three>, turn: Turn, out: &mut [f64]) {
         let own = span(&figure.first_axis, joint);
         let Some(three) = reading else {
-            if let [axis] = figure.axes[own] {
+            if let [axis] = figure.axes[own.clone()] {
                 let [x, y, z, w] = turn;
-                out[0] = wrapped((2.0 * dot(&[x, y, z], &axis).atan2(w)).to_degrees());
+                out[0] = within_turn((2.0 * dot(&[x, y, z], &axis).atan2(w)).to_degrees(), self.read_within[own.start]);
             }
             return;
         };
