@@ -30,6 +30,7 @@ ROUNDS = 8
 NEAR = 0.01
 THIN = (0.35, 1.6)
 AGAIN = 1.5
+EXACT = 1e-11
 NOWHERE = 1e6
 ROOM = 4
 
@@ -411,7 +412,7 @@ class Tissue:
         right[:, 0] -= self.wall * ask[:, 0, 0] * self.spacing
         start = self.start if start is None else start
         right[self.lonely] = self.start[self.lonely]
-        return self.system.solve(right, [(0, 1), (1, 0), (2, 0)], start, rtol=3e-7).T, ask
+        return self.system.solve(right, [(0, 1), (1, 0), (2, 0)], start, rtol=EXACT).T, ask
 
     def carried(self, moved, ask, cells=None):
         where, stretch = self.fixed.copy(), self.fixed_slope.copy()

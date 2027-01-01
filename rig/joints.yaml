@@ -627,6 +627,7 @@ binding:
         even: 0.018
         blend: 20
         fair: 45
+        female: {fair: 80}
         contact: [12000000, 0, 96000000]
       trapezius:
         muscles: [trapezius_upper, trapezius_middle, trapezius_lower]
@@ -809,7 +810,7 @@ binding:
         trunk: true
         contact: [24000000, 1000000]
         volume: [2000, 4]
-        even: 0.015
+        even: 0.016
         fair: 70
         flat: [100, 0.025]
         male: {contact: [56000000, 1000000], even: 0.012, fair: 250, flat: [450, 0.025], enclosed: 1400,
