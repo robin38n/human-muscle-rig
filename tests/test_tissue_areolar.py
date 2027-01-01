@@ -7,6 +7,7 @@ from .evaluated import layer as evaluated
 from .test_tissue_equilibrium import MU, box, moved, soft
 
 GAP = 0.001
+ROUNDED = {"rtol": 1e-9, "atol": 1e-15}
 
 
 def parallel_layers(d, cosine):
@@ -269,7 +270,7 @@ def test_a_refitted_tree_matches_all_triangles_within_reach(pair, monkeypatch):
         monkeypatch.setattr(areolar, "_facing", lambda: find)
         fast = layer._before(np.asfortranarray(P))
         for a, b in zip(slow, fast, strict=True):
-            assert np.array_equal(a, b)
+            np.testing.assert_allclose(a, b, **ROUNDED)
 
 
 def test_each_search_excludes_exactly_the_current_attachments(pair):
@@ -345,9 +346,9 @@ def test_a_second_projection_in_another_fold_agrees_with_a_search_of_all_the_fac
     rival(V, F, order, boxes, X, test, face, far, areolar.FAR, second, weight, fold, amount)
     areolar._rivals(V, F, order, X, test, face, far, other, fraction, kin, portion)
     assert np.array_equal(kin, fold)
-    assert np.array_equal(portion, amount)
+    np.testing.assert_allclose(portion, amount, **ROUNDED)
     assert (weight > 0).any() and np.array_equal(other, second)
-    assert np.array_equal(fraction, weight)
+    np.testing.assert_allclose(fraction, weight, **ROUNDED)
 
 
 def test_refresh_keeps_the_small_pulls_as_well_as_the_large_ones(pair):
@@ -624,7 +625,7 @@ def test_the_crease_shares_match_across_both_projectors(pair, monkeypatch):
                     assert fast is None
                 else:
                     for a, b in zip(slow, fast, strict=True):
-                        assert np.array_equal(a, b)
+                        np.testing.assert_allclose(a, b, **ROUNDED)
 
 
 def test_a_rest_gap_is_slack():

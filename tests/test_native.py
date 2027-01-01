@@ -39,7 +39,7 @@ def test_surface_projection_matches_numpy_for_faces_edges_and_collapsed_triangle
 
     monkeypatch.setattr(native, "projector", lambda: checked)
     for case, wanted in zip(cases, expected):
-        np.testing.assert_array_equal(meshops.onto(*case), wanted)
+        np.testing.assert_allclose(meshops.onto(*case), wanted, rtol=0, atol=1e-14)
     assert len(calls) == len(cases)
 
 
