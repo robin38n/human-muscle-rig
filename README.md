@@ -140,61 +140,26 @@ uv run python -m pipeline motion my-poses.json   # writes build/motion/my-poses/
 ```mermaid
 flowchart LR
     source["BodyParts3D"]
-    given["catalog and rig"]
     geometry["geometry"]
-    tissue["tissue solver"]
-    models["models"]
     build["build"]
-    dist["unreleased/dist/"]
     render["render"]
     runtime["runtime"]
     contact["contact"]
     verify["verify"]
     source --> geometry
-    given --> geometry
-    given --> models
-    geometry --> models
-    geometry --> tissue
-    tissue --> models
-    models --> build
-    models --> render
-    models --> verify
-    build --> dist
-    dist --> runtime
-    dist --> verify
+    geometry --> build
+    build --> render
+    build --> runtime
+    build --> verify
     render --> contact
-    render --> verify
     runtime --> contact
-    runtime --> verify
 ```
 
-`pipeline all` runs all of this but the tissue solver. That one takes hours and runs before a release; a build uses what it left in `rig/tissue/` ([how it works](docs/muscle-mechanics.md)).
+- `geometry` makes clean meshes from the source, and `build` rigs them and writes the GLB and USDZ.
+- Blender (`render`) and three.js and RealityKit (`runtime`) draw the same poses, and `contact` lays the pictures side by side.
+- `verify` checks the model, the files and the pictures.
 
-### Renders and checks
-
-```mermaid
-flowchart LR
-    models["models"]
-    glb["unreleased/dist/*.glb"]
-    usdz["unreleased/dist/*.usdz"]
-    three["three.js viewer"]
-    blender["Blender"]
-    validator["glTF-Validator"]
-    realitykit["RealityKit"]
-    usdchecker["usdchecker"]
-    sheet["contact sheet"]
-    models --> blender
-    glb --> blender
-    glb --> three
-    glb --> validator
-    usdz --> realitykit
-    usdz --> usdchecker
-    three --> sheet
-    blender --> sheet
-    realitykit --> sheet
-```
-
-Blender draws the reference pictures from the models, and opens the GLB to check that it imports as it should.
+The muscles of the limbs can also be solved as volumes. That takes hours, so it is a stage of its own, which runs before a release ([how it works](docs/muscle-mechanics.md)).
 
 Decisions: [docs/adr](docs/adr/README.md); changes: [CHANGELOG.md](CHANGELOG.md), and [in pictures](docs/progress/README.md).
 
