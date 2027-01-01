@@ -211,6 +211,22 @@ def written(m):
     return anchors.listed(sk, meta["anchors"]), props.load(meta["setups"]), poses, clips
 
 
+def _jumps(worlds, held):
+    places = {}
+    for f, frame in enumerate(held):
+        for anchor, target, on in frame.targets:
+            if anchor.joint is not None and (on is None or target.kind == "plane"):
+                places.setdefault((anchor, on), {})[f] = target.direction
+    for (anchor, on), ups in places.items():
+        frames, at = np.array([*ups]), anchor.point(worlds[[*ups]])
+        if on is not None:
+            up = np.array([*ups.values()], float)
+            at = at - np.einsum("fa,fa->f", at, up)[:, None] * up
+        far = np.linalg.norm(np.diff(at, n=2, axis=0), axis=1) * (frames[2:] - frames[:-2] == 2)
+        if len(far):
+            yield float(far.max()), f"frame {frames[1 + np.argmax(far)]}: {anchor.name} jumps"
+
+
 def check_anchors(m, named, setups, poses, clips, against=None, values=None, shown=None):
     sk, against = m.skeleton, against or Against(m)
     body = against.figure.surface

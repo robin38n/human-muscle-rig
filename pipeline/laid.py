@@ -12,7 +12,21 @@ ASLANT = 0.5
 TOGETHER = 2.0
 CONTACT = 2e6, 1.2e4
 FAIR, OUT = 3.0, 0.004
-COSTS = "contact", "volume", "fair", "flat", "stands", "settled", "stay", "pull", "blend", "fills", "deep", "enclosed"
+COSTS = (
+    "contact",
+    "volume",
+    "fair",
+    "flat",
+    "stands",
+    "settled",
+    "stay",
+    "pull",
+    "blend",
+    "fills",
+    "deep",
+    "enclosed",
+    "keeps",
+)
 LEAST, MOST, SLACK = 0.0005, 0.0015, 0.001
 OUTSIDE = 0.6, 0.003
 TOUCH = 0.0025
@@ -210,7 +224,7 @@ def _touching(sheet, moves, beneath, above, trunk, contact, stands, settled, cov
 def searched(
     sheet, matrices, joints, held, given, start, beneath, above=None, trunk=None, *, contact=CONTACT, volume=VOLUME,
     fair=FAIR, flat=(0.0, AS_BROAD), stands=np.inf, settled=0.0, stay=0.0, pull=TOGETHER, beside=None, rises=None,
-    covered=None, blend=0, fills=False, deep=(1.0, 0.0), enclosed=0.0,
+    covered=None, blend=0, fills=False, deep=(1.0, 0.0), enclosed=0.0, keeps=LEAST,
 ):  # fmt: skip
     n, poses, moves = len(sheet.V), len(matrices), ~held
     cost.units(n * poses)
