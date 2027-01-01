@@ -96,7 +96,7 @@ def test_the_same_faces_and_shade_reach_both_sides_of_the_model(tmp_path, monkey
         "a/weights": weights(n)[1],
     }
     meshes = {"a": [("a", V, F)]}
-    monkeypatch.setattr(model.lattice, "load_meshes", lambda: meshes)
+    monkeypatch.setattr(model.shaping, "meshes", lambda: meshes)
     monkeypatch.setattr(model.rig, "build", lambda: sk)
     a = SimpleNamespace(layer="muscles", id="a", instances=[("a_r", 1, "r"), ("a_l", 2, "l")])
     monkeypatch.setattr(model.catalog, "load", lambda: [a])

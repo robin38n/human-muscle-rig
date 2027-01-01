@@ -1,6 +1,6 @@
 import numpy as np
 
-from .. import forms, lattice, meshops, pose
+from .. import forms, meshops, pose, shaping
 from ..paths import DIST
 from ..tissue import anatomy
 from . import files
@@ -70,7 +70,7 @@ def _coverage(region, spec, names, turns, places):
 
 
 def check_tissue(m):
-    meshes = lattice.load_meshes()
+    meshes = shaping.meshes()
     fitted = forms.load(m.skeleton, meshes, lambda *_: None)
     if fitted.changed:
         return False, f"changed since they were worked out, run `pipeline tissue`: {', '.join(fitted.changed)}"

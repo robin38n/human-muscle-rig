@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .. import catalog, lattice, meshops, rig, stretch, tables
+from .. import catalog, meshops, rig, shaping, stretch, tables
 from ..paths import RIG
 from ..tree import Tree
 from . import measure
@@ -70,7 +70,7 @@ def beside(half, names, bones, matrices):
 
 def load():
     layer = {s.id: s.layer for s in catalog.load()}
-    meshes, skeleton = lattice.load_meshes(), rig.build()
+    meshes, skeleton = shaping.meshes(), rig.build()
     soft, bones, weights = {}, {}, {}
     fixed = rig.bone_weights(skeleton, meshes)
     for sid, parts in meshes.items():

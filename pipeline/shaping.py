@@ -1,8 +1,8 @@
 import numpy as np
 
-from . import curves, graph, meshops, solvers, tree, voxel
+from . import catalog, curves, graph, meshops, solvers, tree, voxel
 from .evened import blurred
-from .lattice import H
+from .lattice import H, load_meshes
 
 LAYER = 0.003
 BESIDE = 0.008
@@ -71,6 +71,13 @@ def tucked(V, over, by):
     if not hidden.any() or hidden.all():
         raise ValueError("a part tucks its edge under one that covers none of it in the middle")
     return np.where(np.outer(hidden, [True, False, False]), -by, V)
+
+
+def meshes():
+    out = load_meshes()
+    for s in (s for s in catalog.load() if s.stands_out):
+        out = standing_out(out, s)
+    return out
 
 
 def standing_out(meshes, s):

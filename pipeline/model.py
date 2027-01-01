@@ -96,7 +96,7 @@ def untouched(m):
         return m
     if getattr(m, "divided", False):
         return _assemble(lambda _: None, forms.Fitted())
-    meshes, layers = lattice.load_meshes(), {name: replace(layer) for name, layer in m.layers.items()}
+    meshes, layers = shaping.meshes(), {name: replace(layer) for name, layer in m.layers.items()}
     for name in {i.structure.layer for i in m.instances if i.structure.id in m.plain}:
         layer = layers[name]
         layer.V, layer.joints, layer.weights = layer.V.copy(), layer.joints.copy(), layer.weights.copy()
@@ -184,13 +184,6 @@ def _pieces(structures, meshes):
     return instances, sorted(out, key=lambda p: (LAYER_ORDER.index(p.structure.layer), p.structure.id in face))
 
 
-def _meshes():
-    meshes = lattice.load_meshes()
-    for s in (s for s in catalog.load() if s.stands_out):
-        meshes = shaping.standing_out(meshes, s)
-    return meshes
-
-
 def _shaded(log):
     stored = BUILD / "shade.npz"
     kept.apart("shade", "model._store_shade", [stored], log, tight=True)
@@ -199,7 +192,7 @@ def _shaded(log):
 
 
 def _store_shade():
-    ao, line = _shade(_pieces(catalog.load(), _meshes())[1], print)
+    ao, line = _shade(_pieces(catalog.load(), shaping.meshes())[1], print)
     lattice.savez(BUILD / "shade.npz", {"ao": ao, "line": line})
 
 
@@ -365,7 +358,7 @@ def _split_shade(pieces, edges, values):
 
 
 def _assemble(log, fitted=None):
-    structures, meshes, skeleton = catalog.load(), lattice.load_meshes(), rig.build()
+    structures, meshes, skeleton = catalog.load(), shaping.meshes(), rig.build()
     with parallel.threads(1) as pool:
         shaded = pool.submit(_shaded, log)
         weights, lighter = _weights(structures, meshes, skeleton, log)

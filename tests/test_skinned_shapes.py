@@ -7,7 +7,7 @@ from pxr import Usd, UsdGeom, UsdSkel
 from scipy.sparse import csr_matrix
 from scipy.spatial import cKDTree
 
-from pipeline import build, compact, export_glb, export_usd, forms, lattice, meshops, metadata, model, pack, pose
+from pipeline import build, compact, export_glb, export_usd, forms, meshops, metadata, model, pack, pose, shaping
 from pipeline.checks import files, tissue
 from pipeline.paths import BODY, CARRIED, DIST, ROOT
 from pipeline.tissue import anatomy
@@ -155,7 +155,7 @@ def exported_parts(release, request, tmp_path_factory):
 
 def test_fitted_and_held_surfaces_after_skinning(release, exported_parts):
     kind, _, parts = exported_parts
-    meshes, proofs = lattice.load_meshes(), forms.proofs()
+    meshes, proofs = shaping.meshes(), forms.proofs()
     assert proofs
     for region, (names, turns, places) in proofs.items():
         own, faces = tissue._region(release.rigged, meshes, names)

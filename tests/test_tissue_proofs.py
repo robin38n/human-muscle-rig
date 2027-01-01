@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pipeline import forms, lattice, pose
+from pipeline import forms, pose, shaping
 from pipeline.checks import tissue
 from pipeline.tissue import anatomy, fit
 
@@ -39,7 +39,7 @@ def _model(monkeypatch, names):
     parts = [
         SimpleNamespace(structure=SimpleNamespace(id=n, layer="muscles"), side="r", cell=i) for i, n in enumerate(names)
     ]
-    monkeypatch.setattr(lattice, "load_meshes", lambda: meshes)
+    monkeypatch.setattr(shaping, "meshes", lambda: meshes)
     monkeypatch.setattr(forms, "load", lambda *_: SimpleNamespace(changed=[]))
     monkeypatch.setattr(pose, "matrices", lambda *_: np.eye(4)[None])
     return SimpleNamespace(skeleton=None, instances=parts, layers={"muscles": layer})
