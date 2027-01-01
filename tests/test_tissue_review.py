@@ -217,6 +217,20 @@ def test_a_rejected_target_leaves_the_contacts_pressures_and_load_at_the_start(m
     assert not any(changed.values()), changed
 
 
+def test_a_pose_that_finds_no_rest_is_given_back_after_a_few_tries(monkeypatch):
+    s, tried = _block(), []
+
+    def restless(x, T, at, *given):
+        tried.append(at)
+        return x, equilibrium.Report(at, False, "surfaces still crossing")
+
+    monkeypatch.setattr(s, "_cleared", restless)
+    shut = lambda t: np.zeros((2, len(s.on.faces)), bool)  # noqa: E731
+    *_, (at, _, report) = s.follow(moved((0, 0, 0.001)), s.X, step=1, most=1, shut=shut)
+    assert tried == equilibrium.ENDS * [1.0] and at < 1
+    assert not report.settled and report.why == "surfaces still crossing"
+
+
 def test_a_barred_step_does_not_open_a_face_on_the_shorter_way(monkeypatch):
     s = _block()
     T = moved((0, 0, 0.001))

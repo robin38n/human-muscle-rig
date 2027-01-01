@@ -263,6 +263,9 @@ def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and
     assert np.array_equal(own.shut(T), [parted, tight]) and own._looked[1] is looked
     T[1, 2, 3] = -0.045
     assert np.array_equal(own.shut(T), [facing, facing])
+    own.parted = 0.004
+    parted, tight = own.shut(T)
+    assert not parted.any() and np.array_equal(tight, facing)
     T[1, 2, 3] = -0.041
     on.bare, tight = own.shut(T)
     assert not tight.any() and on.covered()[0] is None

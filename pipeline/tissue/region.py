@@ -78,6 +78,7 @@ class Region:
     joints: list = field(default_factory=list)
     tone: float = TONE
     crowded: list = field(default_factory=list)
+    parted: float = PARTED[0]
     divided: dict = field(default_factory=dict)
     reinforce: dict = field(default_factory=dict)
     _looked: ClassVar = None, ()
@@ -112,7 +113,7 @@ class Region:
             self._looked = pose, [self._facing(T, *joint) for joint in self.joints]
         for (a, b), (faces, far, across, size, closes, inside) in zip(self.joints, self._looked[1]):
             walls = self.system.bones[a].name.startswith("beside/") and self.bones[b].startswith("beside/")
-            for own, (reach, facing) in zip(out, (TIGHT if walls else PARTED, TIGHT)):
+            for own, (reach, facing) in zip(out, (TIGHT if walls else (self.parted, PARTED[1]), TIGHT)):
                 under = closes & (far < reach)
                 if facing > -1:
                     under[under] = across[under] > facing * size[under] * far[under]
@@ -582,7 +583,7 @@ def _reinforce(system, flesh, volume, local, pins):
 
 def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print, before=None, active=(), beside=(),
           opens=OPENS, tone=TONE, crowded=(), refine_from=None, shared_pins=False, reinforce=None,
-          half_side=(), slide=None):  # fmt: skip
+          half_side=(), slide=None, parted=PARTED[0]):  # fmt: skip
     if unknown := set(half_side).difference(names):
         raise ValueError(f"unknown muscles with half the grid spacing: {sorted(unknown)}")
     bones = [part for name in frame for part in half.parts(name)]
@@ -751,4 +752,5 @@ def build(half, names, frame, poses=(), wraps=(), turns=(), side=SIDE, log=print
     share = {n: 100 * (cages[n].filled.sum(1) * (gives[n] < 1)).sum() / cages[n].filled.sum() for n in names}
     log("in joints: " + ", ".join(f"{q:.1f} % of {n}" for n, q in share.items() if q > 0.05))
     made = cages, ways, unclear, bridges, list(sleeves), list(turns), evens, tones, held, gives, list(active), joints
-    return Region(system, names, hard, half, *made, tone, [list(one) for one in crowded], divided, reinforce or {})
+    made += tone, [list(one) for one in crowded], parted, divided, reinforce or {}
+    return Region(system, names, hard, half, *made)

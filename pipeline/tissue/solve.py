@@ -89,7 +89,7 @@ def build(name, halves=None, log=print, side=None, spec=None):
     given = spec["wraps"], spec["turns"], side or spec["side"]
     others = spec.get("active", ()), spec["beside"], spec.get("opens", region.OPENS), spec.get("tone", region.TONE)
     others += (spec.get("crowded", ()), spec.get("refine"), spec.get("shared_pins", False), spec.get("reinforce"))
-    others += spec.get("half_side", ()), spec.get("slide")
+    others += spec.get("half_side", ()), spec.get("slide"), spec.get("parted", region.PARTED[0])
     with device.on("cpu"):
         return region.build(half, spec["soft"], spec["bones"], poses, *given, log, before, *others)
 
@@ -98,8 +98,8 @@ def _parts(own):
     s = own.system
     shapes = [(b.name, b.V, b.F, b.cells.corners, b.cells.volume, b.nodes, b.share, b.bound) for b in s.softs]
     bones = [(b.name, b.V, b.F) for b in s.bones]
-    crowded = [own.crowded] if getattr(own, "crowded", None) else []
-    given = s.on.tied, s.on.reach, own.tone, s.of_soft, s.core, s.on.gives, *crowded
+    own_numbers = [own.crowded] * bool(getattr(own, "crowded", None)) + [own.parted] * (own.parted != region.PARTED[0])
+    given = s.on.tied, s.on.reach, own.tone, s.of_soft, s.core, s.on.gives, *own_numbers
     return shapes, bones, *given
 
 

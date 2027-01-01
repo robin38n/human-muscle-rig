@@ -24,7 +24,7 @@ GROWN = 1.15
 LEAST = 2e-5
 PASSING = 0.2, None
 EASES, EASING, EASED = 4, 8, (2e-3, None)
-TRIES = 2
+TRIES, ENDS = 2, 3
 AHEAD, MET, LEFT = 4, 60, 0.95
 MORE = 0.02
 STRAYS, EDGE = 0.01, 0.005
@@ -953,6 +953,7 @@ class System(device.Sent):
             return
         self._hold(self._held_at(x, self._looked(P)))
         state, tries, eased, trail, soothed, stuck, wider = None, 0, EASES + 1, [], np.inf, (np.inf, 0), 1.0
+        missed = 0
         while ends:
             step, self.wider = min(step, most), wider
             ahead = s + sign * min(step, abs(ends[0] - s))
@@ -1060,7 +1061,7 @@ class System(device.Sent):
                         log(report)
                     if asked:
                         ends.pop(0)
-                        trail, soothed, stuck = [], np.inf, (np.inf, 0)
+                        trail, soothed, stuck, missed = [], np.inf, (np.inf, 0), 0
                         yield s, x, report
                     step *= next(more for steps, more in GROWTH if report.steps <= steps)
                     continue
@@ -1071,7 +1072,7 @@ class System(device.Sent):
                 if previous is not None:
                     load.r = previous
                 self.on.retied()
-                share, why = 0.5, report.why
+                share, why, missed = 0.5, report.why, missed + asked
             elif tries < TRIES and step > FINE * most:
                 step, tries = abs(ahead - s) * max(0.1, 0.8 * share), tries + 1
                 continue
@@ -1084,7 +1085,7 @@ class System(device.Sent):
                     x, P = y, self.points(y, T)
                     continue
                 self._hold(pressures)
-            step = abs(ahead - s) * max(0.25, min(0.8 * share, 0.5))
+            step = abs(ahead - s) * max(0.25, min(0.8 * share, 0.5)) if missed < ENDS else 0.0
             last = step < LEAST * abs(stop - start)
             if yielding and eased > EASES and blocked:
                 tied, pressures, given = self.on.tied.copy(), self.pressures, len(self.given)

@@ -197,6 +197,7 @@ regions:
     beside: [erector_spinae, deep_spinal_muscles, splenius, semispinalis_capitis, scalenes, sternocleidomastoid,
              serratus_posterior_inferior, intercostals, external_oblique, rectus_abdominis]
     crowded: [[scapula, ribs, 0.5]]
+    parted: 0.004
     wraps: []
     side: 0.010
     turns: [upper_arm.flexion, upper_arm.abduction, upper_arm.horizontal, upper_arm.rotation]
@@ -225,6 +226,7 @@ regions:
     beside: [external_oblique, internal_oblique, transversus_abdominis, rectus_abdominis, quadratus_lumborum,
              erector_spinae, latissimus_dorsi, biceps_femoris_short, gastrocnemius_medial, gastrocnemius_lateral,
              popliteus]
+    parted: 0.004
     wraps: [thigh]
     side: 0.012
     turns: [thigh.flexion, thigh.abduction, thigh.rotation]
