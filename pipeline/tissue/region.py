@@ -5,7 +5,7 @@ from typing import ClassVar
 
 import numpy as np
 
-from .. import catalog, graph, meshops, pose, stretch
+from .. import catalog, graph, meshops, parallel, pose, stretch
 from ..forms import spec_of
 from ..tree import Tree
 from . import anatomy, areolar, cage, cells, equilibrium, fibres, law, measure, refine, sheet, touch, wrap
@@ -110,7 +110,7 @@ class Region:
     def shut(self, T):
         out, pose = np.zeros((2, len(self.system.on.faces)), bool), np.asarray(T).tobytes()
         if self._looked[0] != pose:
-            self._looked = pose, [self._facing(T, *joint) for joint in self.joints]
+            self._looked = pose, parallel.tmap(lambda joint: self._facing(T, *joint), self.joints)
         for (a, b), (faces, far, across, size, closes, inside) in zip(self.joints, self._looked[1]):
             walls = self.system.bones[a].name.startswith("beside/") and self.bones[b].startswith("beside/")
             for own, (reach, facing) in zip(out, (TIGHT if walls else (self.parted, PARTED[1]), TIGHT)):
@@ -124,7 +124,7 @@ class Region:
         s, one, (W, G) = self.system, self.system.bones[a], self.half.bones[self.bones[b]]
         reach, M = TIGHT[0], np.linalg.solve(T[b], T[a])
         corners = (one.V @ M[:3, :3].T + M[:3, 3])[one.F]
-        at, low, high = corners.mean(1), W.min(0), W.max(0)
+        at, low, high = (corners[:, 0] + corners[:, 1] + corners[:, 2]) / 3, W.min(0), W.max(0)
         near = np.flatnonzero(((at > low - reach) & (at < high + reach)).all(1))
         if not len(near):
             return near, np.zeros(0), np.zeros(0), np.zeros(0), np.zeros(0, bool), np.zeros(0, bool)

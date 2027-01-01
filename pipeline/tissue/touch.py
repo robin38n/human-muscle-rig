@@ -78,10 +78,10 @@ class Surfaces:
     def _covered(self, bare):
         points, left = np.zeros(len(self.body), bool), self.faces[~bare]
         points[self.faces[bare]] = True
-        some = np.flatnonzero(points[self.edges].all(1))
+        some, beside = np.flatnonzero(points[self.edges].all(1)), left[points[left].sum(1) > 1]
         points[left] = False
         edges = np.zeros(len(self.edges), bool)
-        edges[some] = ~np.isin(self.key(self.edges[some]), self.key(left[:, SIDES]))
+        edges[some] = ~np.isin(self.key(self.edges[some]), self.key(beside[:, SIDES]))
         return points, edges, bare
 
     def covered(self):
