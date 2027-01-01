@@ -15,6 +15,12 @@ const held: { clips: Record<string, { lift: number[]; rotations: Quat[][] }> } |
 const surfaces = restedSurfaces();
 
 const SAMPLED = 0.001;
+const CROUCHED = [
+  [129, 24.6, 7, 148, 22, 17.6, 10.5],
+  [120, 25, 10, 135, 25, 15, 10],
+  [104, 34.6, 31, 154.4, 8.6, 3, -5.2],
+];
+const TWISTED = [120, 15, 0, 140, 40, 40, -15];
 
 describe.skipIf(!examples || !baked || !surfaces)("the sampler on the examples' clips", () => {
   if (!meta || !examples || !baked || !surfaces) return;
@@ -64,20 +70,27 @@ describe.skipIf(!examples || !baked || !surfaces)("the sampler on the examples' 
   });
 
   it("bends legs right up over the floor without turning a shin into the thigh bone", () => {
-    const crouched = {
-      angles: {
-        upper_arm: { flexion: 90 },
-        thigh: { flexion: 129, abduction: 24.6, rotation: 7 },
-        shin: { flexion: 148, rotation: 22 },
-        foot: { dorsiflexion: 17.6, inversion: 10.5 },
-      },
-      hold: { heel: { prop: "floor" }, ball: { prop: "floor" } },
-      reach: ["thigh"],
-    };
+    const hold: HoldSpec = { heel: { prop: "floor" }, ball: { prop: "floor" } };
     const keys = [0, 1].map((time) => ({ time, pose: "crouched" }));
-    const { rotations } = playClip(rig, holds, meta!, { poses: { crouched }, clips: { c: { keys } } }, "c");
-    const past = new Together(rig, meta!).outside(rig.anglesOf(rotations[0]));
-    expect(past.filter(({ rule, by }) => rule === "knee_rotation" && by > 1e-3)).toEqual([]);
+    const together = new Together(rig, meta!);
+    const placed = ([flexion, abduction, rotation, bend, turn, dorsiflexion, inversion]: number[]) => {
+      const leg = {
+        upper_arm: { flexion: 90 },
+        thigh: { flexion, abduction, rotation },
+        shin: { flexion: bend, rotation: turn },
+        foot: { dorsiflexion, inversion },
+      };
+      const angles = Object.fromEntries(Object.entries(leg).flatMap(([j, a]) => ["_r", "_l"].map((s) => [j + s, a])));
+      const motion = { poses: { crouched: { angles, hold, reach: ["thigh"] } }, clips: { c: { keys } } };
+      return rig.anglesOf(playClip(rig, holds, meta!, motion, "c").rotations[0]);
+    };
+    for (const given of CROUCHED) {
+      const found = placed(given);
+      expect(found.shin_r.flexion).toBeGreaterThan(130);
+      const past = together.outside(found).filter(({ rule, by }) => rule === "knee_rotation" && by > 1e-3);
+      expect(past, `${given}`).toEqual([]);
+    }
+    expect(() => placed(TWISTED)).toThrow(/thigh_r cannot reach/);
   });
 
   it("refuses legs that reach without their feet held, as the pipeline does", () => {

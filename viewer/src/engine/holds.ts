@@ -453,9 +453,14 @@ export class Holds {
       ];
     };
     const facing = turn.clone().multiply(q[0]);
-    const { theta: x, residual } = steps(rows, [0, 0, 0, 0, 0, 0, ...bent.flat()], toward, bounds, (step) => {
+    const steady = (step: number[], x: number[]) => {
       felt(facing, step, 1e-9).toArray(step);
-    });
+      const [turns, moves] = [angles(x), angles(step)];
+      limbs.forEach((limb, k) => limb.steady(moves[k], turns[k]));
+      step.splice(cuts[1], width, ...moves.flat());
+    };
+    const start = [0, 0, 0, 0, 0, 0, ...bent.flat()];
+    const { theta: x, residual } = steps(rows, start, toward, bounds, steady);
     const { now, there, p } = posed(x);
     let rotations = p;
     const missed: [Limb, Off][] = [];

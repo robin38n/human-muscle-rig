@@ -100,6 +100,11 @@ poses:
     thigh: {flexion: 120, abduction: 15}
     shin: {flexion: 140, rotation: 40}
     foot: {dorsiflexion: 40, inversion: -15}
+  sinking:
+    base: crouched
+    thigh: {flexion: 120, abduction: 25, rotation: 10}
+    shin: {flexion: 135, rotation: 25}
+    foot: {dorsiflexion: 15, inversion: 10}
 """
 
 
@@ -107,11 +112,12 @@ def test_a_leg_bent_right_up_finds_the_floor_without_turning_its_shin_into_the_t
     path = tmp_path / "crouched.yaml"
     path.write_text(CROUCHED)
     motion, together = motion_of(m, path), limits.Together(m.skeleton)
-    q, root = placing.place_pose(m, motion, "crouched")
-    assert feet(m, motion, q, root)[1].max() < 1e-4
-    past = together.breaches(together.excess_of(q[None])[0], slack=1e-3)
-    assert not [breach for breach in past if breach.rule == "knee_rotation"]
-    with pytest.raises(ValueError, match="thigh_r cannot reach: the sole ends"):
+    for name in ("crouched", "sinking"):
+        q, root = placing.place_pose(m, motion, name)
+        assert feet(m, motion, q, root)[1].max() < 1e-4, name
+        past = together.breaches(together.excess_of(q[None])[0], slack=1e-3)
+        assert not [breach for breach in past if breach.rule == "knee_rotation"], name
+    with pytest.raises(ValueError, match="thigh_r cannot reach"):
         placing.place_pose(m, motion, "twisted")
 
 

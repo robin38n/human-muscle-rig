@@ -176,7 +176,7 @@ trait Bent {
     fn look(&mut self, x: &[f64], out: &mut Look);
     fn toward(&self, x: &[f64], out: &mut Vec<f64>);
     fn bounds(&self, x: &[f64], low: &mut Vec<f64>, high: &mut Vec<f64>);
-    fn steady(&self, _: &mut [f64]) {}
+    fn steady(&self, x: &[f64], step: &mut [f64]);
 }
 
 fn steps(bent: &mut impl Bent, x: &mut Vec<f64>, solver: &mut Solver) -> Vec<f64> {
@@ -193,7 +193,7 @@ fn steps(bent: &mut impl Bent, x: &mut Vec<f64>, solver: &mut Solver) -> Vec<f64
         solver.used = 0;
         for _ in 0..HALVINGS {
             solver.step_within(&now, share, &toward, &low, &high);
-            bent.steady(&mut solver.step);
+            bent.steady(x, &mut solver.step);
             let longest = solver.step.iter().fold(0.0_f64, |most, x| most.max(x.abs()));
             if longest <= LONGEST {
                 let next: Vec<f64> = x.iter().zip(&solver.step).map(|(x, step)| x + step.to_degrees()).collect();
@@ -284,6 +284,16 @@ impl<'a> Bending<'a> {
             let [least, most] = self.reaching.knee_turn(theta[self.bend]);
             low[from + turn] = (low[from + turn] * share).max(least);
             high[from + turn] = (high[from + turn] * share).min(most);
+        }
+    }
+
+    fn steady(&self, theta: &[f64], step: &mut [f64]) {
+        if let Some(turn) = self.turn {
+            let [bend, turned] = [self.bend, turn].map(|k| theta[k] + step[k].to_degrees());
+            let [least, most] = self.reaching.knee_turn(bend);
+            if turned < least || turned > most {
+                step[turn] = (turned.clamp(least, most) - theta[turn]).to_radians();
+            }
         }
     }
 
@@ -401,6 +411,10 @@ impl Bent for One<'_, '_> {
         high.clear();
         self.bend.bounds(theta, low, high);
     }
+
+    fn steady(&self, theta: &[f64], step: &mut [f64]) {
+        self.bend.steady(theta, step);
+    }
 }
 
 struct Whole<'a, 'b, 'c> {
@@ -500,9 +514,12 @@ impl Bent for Whole<'_, '_, '_> {
         }
     }
 
-    fn steady(&self, step: &mut [f64]) {
+    fn steady(&self, x: &[f64], step: &mut [f64]) {
         let turn = felt(multiplied(self.turn, self.local[0]), &from_fn(|k| step[k]), UNFELT);
         step[..3].copy_from_slice(&turn);
+        for (bend, own) in self.bends.iter().zip(self.starts.windows(2)) {
+            bend.steady(&x[own[0]..own[1]], &mut step[own[0]..own[1]]);
+        }
     }
 }
 
