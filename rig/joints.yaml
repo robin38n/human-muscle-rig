@@ -584,6 +584,7 @@ binding:
           - *arched
           - *drawn_back
           - *hang
+          - {upper_arm: {abduction: 150, rotation: 45}}
         rises:
           with: blade_angle
           joints: [clavicle, trapezius_clavicle, blade_angle, spine_04]
@@ -659,8 +660,49 @@ binding:
         volume: [80, 12]
       latissimus_dorsi:
         <<: *latissimus
-        even: 0.008
-        fair: 180
+        fair: 212
+      rhomboids: &rhomboids_covered
+        <<: *rhomboids
+        poses: *round_the_blade
+        also:
+          - *arms_far_back
+          - {scapula: {protraction: -15}, upper_arm: {flexion: -50}}
+          - {scapula: {protraction: -15, elevation: 10}, upper_arm: {flexion: -50}}
+          - {scapula: {elevation: -8}, upper_arm: {flexion: -90, rotation: -38}}
+          - {upper_arm: {flexion: -85}}
+          - {scapula: {elevation: 8}, upper_arm: {flexion: -80}}
+        cover: [trapezius_upper, trapezius_middle, trapezius_lower, latissimus_dorsi]
+        ends:
+          - {bones: [scapula], within: 0.001, joints: [scapula, blade_root, blade_angle, blade_top]}
+          - {bones: [scapula], within: 0.004, joints: [scapula, blade_root, blade_angle, blade_top],
+             clear: {blade_root: 0.07}}
+          - {bones: [cervical_vertebrae, thoracic_vertebrae], within: 0.006,
+             joints: [spine_03, spine_04, spine_05, neck_01, neck_02]}
+        even: 0.018
+        blend: 20
+        fair: 60
+        contact: [2000000, 0, 48000000]
+      levator_scapulae:
+        <<: *rhomboids_covered
+        muscles: [levator_scapulae]
+        under: [cervical_vertebrae, thoracic_vertebrae, ribs, intercostals, splenius, semispinalis_capitis, scalenes,
+                erector_spinae, deep_spinal_muscles, serratus_anterior, rhomboids]
+        joints: [spine_05, neck_01, neck_02, head, scapula, blade_top, blade_root, blade_angle, shoulder, acromion,
+                 clavicle]
+        also:
+          - {neck: {rotation: [16, 22, 22]}}
+          - {neck: {rotation: [-16, -22, -22]}}
+          - {neck: {flexion: 15}}
+          - {neck: {flexion: -15}}
+          - {neck: {side_bend: [12, 12, 8]}}
+          - {neck: {side_bend: [-12, -12, -8]}}
+          - {scapula: {protraction: -4, elevation: -2}, upper_arm: {flexion: 173, abduction: -15, rotation: -47}}
+          - {spine: {side_bend: -6}, scapula: {protraction: -4, elevation: -2},
+             upper_arm: {flexion: 173, abduction: -15, rotation: -47}}
+          - *arms_far_back
+        ends:
+          - {bones: [scapula], within: 0.004, joints: [scapula, blade_top, blade_root, blade_angle]}
+          - {bones: [cervical_vertebrae], within: 0.006, joints: [neck_01, neck_02, head]}
       subscapularis:
         under: [scapula, humerus]
         poses: &round_the_shoulder
@@ -707,6 +749,35 @@ binding:
         fair: 200
         flat: [300, 0.020]
         stay: 0.02
+      coracobrachialis:
+        under: [scapula, humerus, subscapularis, teres_major, latissimus_dorsi]
+        poses: &along_the_blade
+          - {upper_arm: {abduction: 90}}
+          - {upper_arm: {abduction: 150, rotation: 45}}
+          - {upper_arm: {flexion: 90}}
+          - *forward_175
+          - {upper_arm: {abduction: 90, horizontal: 90}}
+          - &back_50 {upper_arm: {flexion: -50}}
+          - *back_50
+          - *back_and_bent
+          - *back_and_bent
+          - *far_back
+          - *far_back
+          - {upper_arm: {rotation: 60}}
+          - {upper_arm: {rotation: -70}}
+          - *hang
+        joints: [scapula, upper_arm, upper_arm_ease1, upper_arm_ease2, coracoid, coracobrachialis_arm]
+        ends:
+          - {bones: [scapula], within: 0.003, joints: [scapula, coracoid]}
+          - {bones: [humerus], within: 0.003, joints: [upper_arm, coracobrachialis_arm]}
+        closed: 0.004
+        contact: [6000000, 0]
+        volume: [40, 40]
+        enclosed: 30000
+        even: 0.012
+        fair: 1500
+        flat: [300, 0.025]
+        stay: 0.02
       pectoralis_major:
         muscles: [pectoralis_major_clavicular, pectoralis_major_sternocostal, pectoralis_major_abdominal]
         under: [sternum, ribs, costal_cartilage, intercostals, clavicle, scapula, pectoralis_minor, serratus_anterior,
@@ -738,29 +809,14 @@ binding:
         trunk: true
         contact: [24000000, 1000000]
         volume: [2000, 4]
-        even: 0.012
-        fair: 160
-        flat: [450, 0.025]
-        enclosed: 1400
-        settled: 6000000
-        stands: 0.002
+        even: 0.015
+        fair: 70
+        flat: [100, 0.025]
+        male: {contact: [56000000, 1000000], even: 0.012, fair: 250, flat: [450, 0.025], enclosed: 1400,
+               settled: 10000000, stands: 0.002}
       triceps_long:
         under: [scapula, humerus, subscapularis, teres_major, triceps_medial, triceps_lateral]
-        poses: &along_the_blade
-          - {upper_arm: {abduction: 90}}
-          - {upper_arm: {abduction: 150, rotation: 45}}
-          - {upper_arm: {flexion: 90}}
-          - *forward_175
-          - {upper_arm: {abduction: 90, horizontal: 90}}
-          - &back_50 {upper_arm: {flexion: -50}}
-          - *back_50
-          - *back_and_bent
-          - *back_and_bent
-          - *far_back
-          - *far_back
-          - {upper_arm: {rotation: 60}}
-          - {upper_arm: {rotation: -70}}
-          - *hang
+        poses: *along_the_blade
         joints: [scapula, upper_arm, upper_arm_ease1, upper_arm_ease2, triceps_blade, triceps_arm, teres_major_arm, coracoid]
         ends:
           - {bones: [scapula], within: 0.008, joints: [scapula, triceps_blade]}
@@ -833,21 +889,6 @@ binding:
           - {thigh: {abduction: 80, rotation: 30}}
           - {thigh: {flexion: -20}}
           - {thigh: {rotation: -40}}
-      coracobrachialis:
-        under: [scapula, humerus, subscapularis, teres_major, latissimus_dorsi]
-        poses: *along_the_blade
-        joints: [scapula, upper_arm, upper_arm_ease1, upper_arm_ease2, coracoid, coracobrachialis_arm]
-        ends:
-          - {bones: [scapula], within: 0.003, joints: [scapula, coracoid]}
-          - {bones: [humerus], within: 0.003, joints: [upper_arm, coracobrachialis_arm]}
-        closed: 0.004
-        contact: [6000000, 0]
-        volume: [40, 40]
-        enclosed: 30000
-        even: 0.012
-        fair: 1500
-        flat: [300, 0.025]
-        stay: 0.02
   strapped:
     flexor_digitorum_superficialis: &fingers
       along: [[index_01, index_02, index_03], [middle_01, middle_02, middle_03], [ring_01, ring_02, ring_03],
@@ -859,7 +900,7 @@ binding:
       - muscles: [triceps_long]
         joint: forearm
         bones: [ulna]
-        reach: 0.032
+        reach: 0.026
         halfway: 1.75
         within: 0.15
         near: 0.030

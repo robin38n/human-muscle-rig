@@ -309,6 +309,7 @@ def _weights(structures, meshes, skeleton, log):
     asked_of_skeleton = skeleton.names, skeleton.chains
     begun, lighter = dict(evened), ChainMap({}, evened)
     for name, spec in flat.get("sheets", {}).items():
+        spec = spec | spec.get(skeleton.body, {})
         now = lighter if spec.get("lighter") else evened
         parts = [((sid, key), V, F) for sid in spec.get("muscles", [name]) for key, V, F in meshes[sid]]
         under, *others = (of(spec.get(key, ()), now) for key in ("under", "beside", "follows", "cover"))
