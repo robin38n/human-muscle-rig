@@ -24,13 +24,17 @@
   <img alt="glTF 2.0" src="https://img.shields.io/badge/glTF-2.0-1f7a8c">
   <img alt="USDZ for RealityKit" src="https://img.shields.io/badge/USDZ-RealityKit-1f7a8c">
   <a href="https://www.python.org"><img alt="Python" src="https://img.shields.io/badge/Python-5c5f9e"></a>
+  <a href="https://rust-lang.org"><img alt="Rust" src="https://img.shields.io/badge/Rust-5c5f9e"></a>
   <a href="https://www.blender.org"><img alt="Blender" src="https://img.shields.io/badge/Blender-5c5f9e"></a>
   <a href="https://openusd.org"><img alt="OpenUSD" src="https://img.shields.io/badge/OpenUSD-5c5f9e"></a>
   <a href="https://threejs.org"><img alt="three.js" src="https://img.shields.io/badge/three.js-c75a2a"></a>
   <a href="https://svelte.dev"><img alt="Svelte" src="https://img.shields.io/badge/Svelte-c75a2a"></a>
 </p>
 
-328 structures (muscles, bones, tendons and fasciae, eyes) on a skeleton of 122 joints. Bend a joint and they follow; pick a muscle and it lights up. You pose the figure by setting joint angles, and an app makes its movements the same way. Exercises and routines belong to the app that uses the model. The last release, 1.2.0, has all of this on 118 joints.
+328 structures (muscles, bones, tendons and fasciae, eyes) on a skeleton of 122 joints. Bend a joint and they follow; pick a muscle and it lights up. You pose the figure by setting joint angles, and an app makes its movements the same way. Exercises and routines belong to the app that uses the model. The last release, 1.2.0, has 118 joints and does not work out yet how hard the muscles work.
+
+> [!IMPORTANT]
+> This is not a medical product. The anatomy is simplified, stretch and muscle work are estimates, and the model can contain errors. Don't use it for diagnosis, treatment or medical advice. It comes without any warranty, as its [licences](#licence-and-attribution) say.
 
 ## Try it
 
@@ -52,7 +56,7 @@ The figures at the top, from left to right:
 |---|---|
 | **Anatomy** | Each muscle, bone, tendon and fascia is a structure of its own. |
 | **Highlight** | Any structure or group changes colour at runtime: repaint its cell of one palette texture. The mesh stays untouched and no shader is needed. |
-| **Activation** | The muscles a movement uses, coloured by role: driving, assisting, holding. As a clip plays, each lights up when it works. |
+| **Activation** | How hard each muscle works in a pose or movement, worked out as physics from the body's weight and from what it touches and carries. An app can also name the muscles itself, by role: driving, assisting, holding. |
 | **Poses** | A pose is a set of joint angles within their limits. Holds keep hands, feet, knees or the back on the floor, a wall or a bar. |
 | **Stretch** | Which muscles a pose lengthens, and how far, is computed from the pose. |
 | **X-ray** | The bones and chosen structures stay solid behind the translucent rest. |
@@ -63,7 +67,7 @@ Everything comes as GLB (web, Android) and USDZ (RealityKit) with JSON metadata,
 
 ## Run it
 
-Needs [uv](https://docs.astral.sh/uv/), [Rust](https://rustup.rs), Node 22.18+ and [pnpm](https://pnpm.io). The RealityKit check also needs macOS with Xcode; it is skipped elsewhere.
+It builds on macOS and Windows and needs [uv](https://docs.astral.sh/uv/), [Rust](https://rustup.rs), Node 22.18+ and [pnpm](https://pnpm.io). The RealityKit check also needs macOS with Xcode; it is skipped elsewhere.
 
 ```sh
 npm install -g pnpm                 # once
@@ -136,7 +140,10 @@ uv run python -m pipeline motion my-poses.json   # writes build/motion/my-poses/
 ```mermaid
 flowchart LR
     source["BodyParts3D"]
+    given["catalog and rig"]
     geometry["geometry"]
+    tissue["tissue solver"]
+    models["models"]
     build["build"]
     dist["unreleased/dist/"]
     render["render"]
@@ -144,19 +151,30 @@ flowchart LR
     contact["contact"]
     verify["verify"]
     source --> geometry
-    geometry --> build
+    given --> geometry
+    given --> models
+    geometry --> models
+    geometry --> tissue
+    tissue --> models
+    models --> build
+    models --> render
+    models --> verify
     build --> dist
-    build --> render
-    build --> runtime
+    dist --> runtime
+    dist --> verify
     render --> contact
+    render --> verify
     runtime --> contact
-    contact --> verify
+    runtime --> verify
 ```
+
+`pipeline all` runs all of this but the tissue solver. That one takes hours and runs before a release; a build uses what it left in `rig/tissue/` ([how it works](docs/muscle-mechanics.md)).
 
 ### Renders and checks
 
 ```mermaid
 flowchart LR
+    models["models"]
     glb["unreleased/dist/*.glb"]
     usdz["unreleased/dist/*.usdz"]
     three["three.js viewer"]
@@ -165,8 +183,9 @@ flowchart LR
     realitykit["RealityKit"]
     usdchecker["usdchecker"]
     sheet["contact sheet"]
-    glb --> three
+    models --> blender
     glb --> blender
+    glb --> three
     glb --> validator
     usdz --> realitykit
     usdz --> usdchecker
@@ -175,7 +194,13 @@ flowchart LR
     realitykit --> sheet
 ```
 
-Decisions: [docs/adr](docs/adr/README.md); changes: [CHANGELOG.md](CHANGELOG.md), and [in pictures](docs/progress/README.md); taking part: [CONTRIBUTING.md](CONTRIBUTING.md).
+Blender draws the reference pictures from the models, and opens the GLB to check that it imports as it should.
+
+Decisions: [docs/adr](docs/adr/README.md); changes: [CHANGELOG.md](CHANGELOG.md), and [in pictures](docs/progress/README.md).
+
+## Taking part
+
+Found a mistake, or is something missing? [Open an issue](https://github.com/robin38n/human-muscle-rig/issues). If you want to change something yourself, [CONTRIBUTING.md](CONTRIBUTING.md) explains how, and the issues marked [help wanted](https://github.com/robin38n/human-muscle-rig/labels/help%20wanted) are a good place to start.
 
 ## Licence and attribution
 
@@ -184,7 +209,7 @@ Decisions: [docs/adr](docs/adr/README.md); changes: [CHANGELOG.md](CHANGELOG.md)
 | The repository: pipeline, rig definitions, catalog, schemas, viewer, tools, tests and docs | [MIT](LICENSE) |
 | The release, every file the pipeline generates (models, clips, setups, palette, metadata, motion and reference data), and the pictures in `docs/img` | [CC BY 4.0](LICENSES/CC-BY-4.0.txt) |
 | BodyParts3D releases 4.0 and 3.0: the source meshes the build downloads and the release is adapted from, and the element IDs and concept names in `catalog/structures.yaml` | CC BY 4.0, © The Database Center for Life Science |
-| The greatest forces of the muscles, in `rig/muscles.yaml` and in `muscles` of the metadata, after two published models | CC BY 4.0 and MIT, © in [NOTICE.md](NOTICE.md) |
+| The greatest forces of the muscles and the lengths of their fibres, in `rig/muscles.yaml`, `rig/fibres.yaml` and the metadata, after two published models | CC BY 4.0 and MIT, © in [NOTICE.md](NOTICE.md) |
 
 If you ship the release files or anything made from them, show this credit where your app lists its licences:
 
@@ -197,4 +222,4 @@ The files carry the same text in their metadata. An app that ships the metadata 
 - **BodyParts3D**, releases 4.0 and 3.0, Database Center for Life Science (DBCLS), distributed by the NBDC Life Science Database Archive. [doi:10.18908/lsdba.nbdc00837-000](https://doi.org/10.18908/lsdba.nbdc00837-000). The only third-party geometry in the model. The build uses exactly four files, pinned by checksum. Of release 4.0: the polygon meshes `isa_BP3D_4.0_obj_99.zip` ([doi:10.18908/lsdba.nbdc00837-007](https://doi.org/10.18908/lsdba.nbdc00837-007)) and the table `isa_element_parts.txt`. Of [release 3.0](https://dbarchive.biosciencedbc.jp/data/bodyparts3d/20110915/README_e.html), for six muscles of the trunk that 4.0 lacks: `BodyParts3D_3.0_obj_99.zip` and `parts_list_e.txt`. The checksums are in [docs/sources.md](docs/sources.md).
 - Mitsuhashi N, Fujieda K, Tamura T, Kawamoto S, Takagi T, Okubo K. *BodyParts3D: 3D structure database for anatomical concepts.* Nucleic Acids Research 37 (Database issue): D782–D785, 2009. [doi:10.1093/nar/gkn613](https://doi.org/10.1093/nar/gkn613)
 - FIPAT. *Terminologia Anatomica.* 2nd ed. FIPAT.library.dal.ca. Federative International Programme for Anatomical Terminology, 2019. The Latin names of the structures.
-- Built with [Blender](https://www.blender.org) (`bpy`), [OpenUSD](https://openusd.org) (`usd-core`), NumPy and scikit-image for the pipeline; [three.js](https://threejs.org), [Svelte](https://svelte.dev) and [Vite](https://vite.dev) for the viewer; [glTF-Validator](https://github.com/KhronosGroup/glTF-Validator) and [glTF-Transform](https://gltf-transform.dev) for checks and compression.
+- Built with [Blender](https://www.blender.org) (`bpy`), [OpenUSD](https://openusd.org) (`usd-core`), NumPy, scikit-image and [Rust](https://rust-lang.org) for the pipeline, and [Warp](https://github.com/NVIDIA/warp) for the tissue solver; [three.js](https://threejs.org), [Svelte](https://svelte.dev) and [Vite](https://vite.dev) for the viewer; [glTF-Validator](https://github.com/KhronosGroup/glTF-Validator) and [glTF-Transform](https://gltf-transform.dev) for checks and compression.
