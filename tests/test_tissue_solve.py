@@ -144,9 +144,30 @@ def test_a_way_that_failed_is_gone_round_and_none_is_left_open():
     assert solve.plan([at(60, 0)], {REST: None}, {(at(60, 0), REST)}) == []
 
 
-def _work(tmp_path, monkeypatch, wanted, *rests):
+def test_a_way_through_a_wall_is_taken_only_where_there_is_no_other():
+    beside, before, goal = at(20, 20), at(50, 0), at(60, 20)
+    wanted, shut = [beside, before, goal], {(goal, beside)}
+    passes = lambda p, q: (p, q) not in shut  # noqa: E731
+    assert dict(solve.plan(wanted, {REST: None}))[goal] == beside
+    ways = dict(solve.plan(wanted, {REST: None}, passes=passes))
+    assert ways == {beside: REST, before: REST, goal: before}
+    shut |= {(goal, before), (goal, REST)}
+    assert dict(solve.plan(wanted, {REST: None}, passes=passes))[goal] in (beside, before)
+
+
+@pytest.mark.parametrize("walls, passes", [((15.0, 45.0), False), ((45.0, 90.0), True), ((0.0, 25.0), True)])
+def test_a_way_passes_where_no_bone_lies_in_a_wall_that_neither_end_stands_in(walls, passes):
     own = object.__new__(solve._Work)
-    own.name, own.log, own.folder, own.path, own.own, own.stamp = "arm", lambda *_: None, tmp_path, None, None, ""
+    low, high = walls
+    own.own = types.SimpleNamespace(
+        clash=lambda angles, walls: [("humerus", "beside/ribs")] if walls and low <= angles[0] <= high else []
+    )
+    assert own._passes(at(50, 0), at(10, 0)) == passes
+
+
+def _work(tmp_path, monkeypatch, wanted, *rests):
+    own, free = object.__new__(solve._Work), types.SimpleNamespace(clash=lambda *_, **__: [])
+    own.name, own.log, own.folder, own.path, own.own, own.stamp = "arm", lambda *_: None, tmp_path, None, free, ""
     own.wanted, own.done, own.busy, own.barred, own.missed = wanted, dict.fromkeys(rests), set(), set(), {}
     own.deep = np.inf
     own.ways = solve.plan(wanted, own.done)
@@ -215,7 +236,7 @@ def test_a_failure_on_one_way_is_not_taken_for_that_on_another(tmp_path, monkeyp
 class _Pressed:
     turns, system = ["flexion", "abduction"], types.SimpleNamespace(X=np.zeros((4, 3)), matrix=None)
 
-    def clash(self, angles):
+    def clash(self, angles, walls=False):
         return [("ribs", "humerus"), ("humerus", "ribs")] if angles == (20.0, -20.0) else []
 
     def none(self):

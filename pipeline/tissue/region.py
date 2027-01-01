@@ -91,12 +91,12 @@ class Region:
     def matrices(self, angles):
         return self.motion.matrices(angles)
 
-    def clash(self, angles):
+    def clash(self, angles, walls=False):
         T, bones, out = self.matrices(angles), self.half.bones, []
-        layer = {s.id: s.layer for s in catalog.load()}
+        hard = {s.id for s in catalog.load() if s.layer == "bones"}
         for a, b in self.joints:
             one, other = self.bones[a], self.bones[b]
-            if any(layer.get(name.partition("/")[0]) != "bones" for name in (one, other)):
+            if sum(name.partition("/")[0] in hard for name in (one, other)) < 2 - walls:
                 continue
             (V, _), (W, G), M = bones[one], bones[other], np.linalg.solve(T[b], T[a])
             at = V @ M[:3, :3].T + M[:3, 3]

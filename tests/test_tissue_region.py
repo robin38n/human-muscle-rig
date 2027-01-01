@@ -287,6 +287,8 @@ def test_bones_that_no_joint_closes_are_told_where_one_lies_in_the_other(monkeyp
     monkeypatch.setattr(region.Region, "matrices", moved)
     assert own.clash(0.0) == own.clash(0.025) == []
     assert {frozenset(pair) for pair in own.clash(0.04)} == {frozenset(("humerus", "ribs/R7"))}
+    in_walls = {frozenset(("humerus", bone)) for bone in ("ribs/R7", "beside/ribs")}
+    assert {frozenset(pair) for pair in own.clash(0.04, walls=True)} == in_walls
 
 
 def test_flesh_where_bones_close_on_each_other_gives_way_and_the_rest_does_not():

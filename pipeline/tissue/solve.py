@@ -20,6 +20,7 @@ FIRST, MOST = 0.5, 8.0
 TRIES = 2
 BACK = 3.0
 DEEP = 8.0
+DETOUR, BETWEEN = 1e3, (0.2, 0.4, 0.6, 0.8)
 
 
 @dataclass
@@ -329,23 +330,33 @@ def _deeper(p, q, deep):
     return abs(max(p[0][0] - deep, 0.0) - max(q[0][0] - deep, 0.0)) * (1 + 1e-3 * float(np.abs(p[0][1:]).sum()))
 
 
-def plan(places, done, barred=(), deep=np.inf):
+def plan(places, done, barred=(), deep=np.inf, passes=None):
     left = {n: p for n, p in enumerate(places) if p not in done}
-    sources, best, out = list(done), {}, []
-    while left:
-        for n, p in left.items():
-            for q in sources:
-                if (p, q) in barred:
-                    continue
+    known, best, out, looked = list(done), {}, [], {}
+
+    def nearer(n, sources):
+        p = left[n]
+        for q in sources:
+            if (p, q) not in barred:
                 cost = far(p, q) + BACK * _undone(p, q) + DEEP * _deeper(p, q, deep)
+                cost += DETOUR * (not looked.get((p, q), True))
                 if n not in best or cost < best[n][0]:
                     best[n] = cost, q
-        if not best:
-            break
+
+    for n in left:
+        nearer(n, known)
+    while best:
         n = min(best, key=lambda i: (best[i][0], i))
-        p = left.pop(n)
-        out.append((p, best.pop(n)[1]))
-        sources = [p]
+        p, q = left[n], best.pop(n)[1]
+        if passes and (p, q) not in looked:
+            looked[p, q] = passes(p, q)
+            nearer(n, known)
+            continue
+        del left[n]
+        out.append((p, q))
+        known.append(p)
+        for n in left:
+            nearer(n, [p])
     return out
 
 
@@ -392,7 +403,7 @@ class _Work:
         for stage in STAGES:
             if stage != ("activation",) or "activation" in sets:
                 places = [p for p in places_of(spec, stage, load) if p not in known and not self._without_room(p)]
-                of |= dict(plan(places, known, deep=self.deep))
+                of |= dict(plan(places, known, deep=self.deep, passes=self._passes))
                 known |= dict.fromkeys(places)
         asked, on = [p for p in places_of(spec, sets, load) if p in of], set()
         for place in asked:
@@ -401,6 +412,15 @@ class _Work:
                 place = of[place]
         ways = [(place, source) for place, source in of.items() if place in on]
         return sorted(ways, key=lambda way: -max(way[0][0][0] - self.deep, 0.0))
+
+    def _passes(self, place, source):
+        here, there = np.array(source[0]), np.array(place[0])
+
+        def met(shares):
+            every = (self.own.clash(tuple(here + share * (there - here)), walls=True) for share in shares)
+            return {frozenset(pair) for pairs in every for pair in pairs}
+
+        return met(BETWEEN) <= met((0, 1))
 
     def _without_room(self, place):
         pairs = sorted({tuple(sorted(pair)) for pair in self.own.clash(place[0])})
@@ -451,7 +471,7 @@ class _Work:
                 asked = [p for p in self.wanted if p not in self.done and self.tried(p) < TRIES]
                 if self.busy or not self.barred or not asked:
                     return None
-                self.ways = plan(asked, sorted(self.done, key=named), self.barred, self.deep)
+                self.ways = plan(asked, sorted(self.done, key=named), self.barred, self.deep, self._passes)
                 if not self.ways:
                     return None
 
