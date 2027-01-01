@@ -267,6 +267,13 @@ def test_a_pose_without_room_is_told_at_once_and_no_way_leads_to_it_or_on_from_i
     assert len(said) == 1 and found.report.why in said[0]
     assert solve.pickle.loads((tmp_path / f"{solve.named(pressed)}.pkl").read_bytes()).id == pressed
 
+    table |= {"fit": [near[0], far[0]], "blocked": [pressed[0]]}
+    own = solve._Work("shoulder", ("fit",), "reference", None, tmp_path, said.append)
+    assert own.ways == [(near, REST), (far, near)] and len(said) == 2 and found.report.why in said[1]
+    table["blocked"] = [[10, 0]]
+    with pytest.raises(ValueError, match="its bones have room"):
+        solve._Work("shoulder", ("fit",), "reference", None, tmp_path, said.append)
+
 
 def test_poses_that_are_added_later_change_no_way_to_the_others(tmp_path, monkeypatch):
     table = {"turns": _Pressed.turns, "fit": [[40, 0], [80, 0]], "held": [[80, 30]]}
@@ -298,7 +305,8 @@ def test_the_regions_of_the_table_name_what_they_need():
         fitted, back = spec["fit"] + spec.get("more", []), spec["held"] + spec["moves"]
         assert not {tuple(a) for a in fitted} & {tuple(a) for a in back}, name
         assert len(back) >= 0.2 * len(fitted + back), f"{name}: a fifth of the poses is kept back from the fit"
-        for kind in ("fit", "more", "pilot", "held", "moves"):
+        assert not {tuple(a) for a in spec.get("blocked", [])} & {tuple(a) for a in fitted + back}, name
+        for kind in ("fit", "more", "pilot", "held", "moves", "blocked"):
             assert all(len(angles) == len(spec["turns"]) for angles in spec.get(kind, []))
         assert all(turn.count(".") == 1 for turn in spec["turns"])
 

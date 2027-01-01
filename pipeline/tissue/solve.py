@@ -386,6 +386,9 @@ class _Work:
 
     def _laid(self, spec, sets, load):
         of, known = {}, dict(self.done)
+        for place in places_of(spec, ("blocked",), load):
+            if not self._without_room(place):
+                raise ValueError(f"{self.name} {named(place)}: its bones have room, so it is not blocked")
         for stage in STAGES:
             if stage != ("activation",) or "activation" in sets:
                 places = [p for p in places_of(spec, stage, load) if p not in known and not self._without_room(p)]
