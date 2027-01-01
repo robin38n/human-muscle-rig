@@ -112,10 +112,7 @@ pub fn shared([x, y, z, w]: Turn, shares: &[f64], mut give: impl FnMut(usize, Tu
 
 pub fn between(from: Turn, to: Turn, share: f64) -> Turn {
     let alike = (0..4).fold(0.0, |sum, k| sum + from[k] * to[k]);
-    on_the_way(from, if alike < -LEVEL { to.map(|x| -x) } else { to }, share)
-}
-
-pub fn on_the_way(from: Turn, to: Turn, share: f64) -> Turn {
+    let to = if alike < -LEVEL { to.map(|x| -x) } else { to };
     let [apart, along]: [Turn; 2] = [from_fn(|k| from[k] - to[k]), from_fn(|k| from[k] + to[k])];
     let [apart, along] = [apart, along].map(|v| v.iter().fold(0.0, |sum, x| sum + x * x).sqrt());
     if apart == 0.0 {

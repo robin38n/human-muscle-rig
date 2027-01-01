@@ -359,7 +359,8 @@ class Motion:
             raise ValueError(f"clip {clip_name}: the motion stops at its first and last key; they cannot pass")
         frames, lift = np.empty((len(times), len(self.skeleton.names), 4)), np.empty(len(times))
         turns, lifts = (np.array(given, float) for given in zip(*poses))
-        hinges = np.array([len(self.skeleton.axes.get(joint, ())) == 1 for joint in self.skeleton.names])
+        own = [list(self.skeleton.axes.get(joint, {}).values()) for joint in self.skeleton.names]
+        hinges = np.array([axes[0] / np.linalg.norm(axes[0]) if len(axes) == 1 else np.zeros(3) for axes in own])
         given = key_times, np.array(stops, np.int64), turns.reshape(-1, 4), hinges, lifts, np.array(hops, float)
         native.compiled("sampled")(float(FPS), *given, frames, lift)
         self._solved[cached] = (times, frames, lift)

@@ -55,6 +55,28 @@ describe.skipIf(!meta)("the way of a figure from one pose to another", () => {
     turns.forEach((q, j) => expect(q.angleTo(ruled[j]), rig.joints[j].name).toBeLessThan(1e-6));
   });
 
+  it("turns a joint with one axis through its range, also where the other way round is shorter", () => {
+    const joint = rig.index.get("radius_r")!;
+    const turned = (supination: number): Posed => ({ turns: rig.solve({ radius_r: { supination } }), root: [0, 0, 0] });
+    for (const [down, up] of [
+      [-175, 10],
+      [-170, 10],
+    ]) {
+      for (const [from, to] of [
+        [turned(down), turned(up)],
+        [turned(up), turned(down)],
+      ]) {
+        const way = new Passage(walker, from, to);
+        const angles = [0.2, 0.5, 0.8].map((share) => {
+          return rig.decompose(joint, way.at(share * way.seconds, to).turns[joint]).supination;
+        });
+        expect(Math.abs(angles[1] - (down + up) / 2)).toBeLessThan(1);
+        expect(Math.max(...angles)).toBeLessThan(up);
+        expect(Math.min(...angles)).toBeGreaterThan(down);
+      }
+    }
+  });
+
   it("goes a longer way in a longer time, or in the time it is given", () => {
     const seconds = (a: string, b: string) => new Passage(walker, pose(a), pose(b)).seconds;
     expect(seconds("stand", "arms_overhead")).toBeLessThan(seconds("stand", "handstand"));

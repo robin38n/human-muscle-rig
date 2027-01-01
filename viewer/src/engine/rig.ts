@@ -115,8 +115,8 @@ export class Rig {
     }
   }
 
-  get hinges(): boolean[] {
-    return this.joints.map((j) => j.dof.length === 1);
+  get hinges(): (THREE.Vector3 | null)[] {
+    return this.joints.map(({ dof }) => (dof.length === 1 ? dof[0][1] : null));
   }
 
   limit(joint: number, dof: string): [number, number] {

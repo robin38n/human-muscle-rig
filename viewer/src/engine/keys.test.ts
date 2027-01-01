@@ -157,15 +157,18 @@ describe("the sampler on made-up keys", () => {
   });
 
   it("takes the way through the rest pose where a joint has one axis, also when it is the longer one", () => {
-    const ends = { down: turn(-178), up: turn(6) };
+    const [ends, hinge] = [{ down: turn(-178), up: turn(6) }, [new THREE.Vector3(0, 0, 1)]];
     for (const [from, to] of [
       ["down", "up"],
       ["up", "down"],
     ]) {
-      const { rotations } = sample(keys([0, from], [1, to]), ends, 2, "clip", [true]);
+      const { rotations } = sample(keys([0, from], [1, to]), ends, 2, "clip", hinge);
       expect(degrees(rotations[1][0], turn(-86).rotations[0])).toBeLessThan(1e-4);
-      const passed = sample(keys([0, from], [1, to, { pass: true }], [2, from]), ends, 30, "clip", [true]).rotations;
-      passed.slice(1).forEach(([q], f) => expect(degrees(q, passed[f][0])).toBeLessThan(20));
+      for (const time of [0.3, 0.6]) {
+        const run = keys([0, from], [time, to, { pass: true }], [1.2, from]);
+        const passed = sample(run, ends, 30, "clip", hinge).rotations;
+        passed.slice(1).forEach(([q], f) => expect(degrees(q, passed[f][0])).toBeLessThan(30));
+      }
     }
   });
 

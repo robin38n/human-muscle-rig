@@ -28,6 +28,10 @@ function vectorOf(q: THREE.Quaternion): THREE.Vector3 {
   return new THREE.Vector3(q.x, q.y, q.z).multiplyScalar(sign * by);
 }
 
+function theOtherWay(turn: THREE.Vector3): THREE.Vector3 {
+  return turn.clone().multiplyScalar(1 - (2 * Math.PI) / turn.length());
+}
+
 function turnOf(vector: THREE.Vector3, out = new THREE.Quaternion()): THREE.Quaternion {
   const angle = vector.length();
   return angle < 1e-9 ? out.identity() : out.setFromAxisAngle(_v.copy(vector).divideScalar(angle), angle);
@@ -45,8 +49,8 @@ function shifted(w: THREE.Vector3, v: THREE.Vector3, back = false): THREE.Vector
 
 function screwOf(from: Posed, to: Posed): { turn: THREE.Vector3; shift: THREE.Vector3 } {
   const back = from.turns[0].clone().multiply(_q.copy(to.turns[0]).invert());
-  const turn = vectorOf(back);
-  if (turn.length() > TURNED && turn.x > 0) turn.multiplyScalar(1 - (2 * Math.PI) / turn.length());
+  const shortest = vectorOf(back);
+  const turn = shortest.length() > TURNED && shortest.x > 0 ? theOtherWay(shortest) : shortest;
   const moved = new THREE.Vector3(...from.root).sub(new THREE.Vector3(...to.root).applyQuaternion(back));
   return { turn, shift: shifted(turn, moved, true) };
 }
@@ -58,9 +62,7 @@ function speedOf(left: THREE.Vector3, was: THREE.Vector3, step: number, seconds:
 }
 
 const alike = (turn: THREE.Vector3, to: THREE.Vector3) =>
-  turn.dot(to) < 0 && turn.length() + to.length() > Math.PI
-    ? turn.clone().multiplyScalar(1 - (2 * Math.PI) / turn.length())
-    : turn;
+  turn.dot(to) < 0 && turn.length() + to.length() > Math.PI ? theOtherWay(turn) : turn;
 
 export interface Walker {
   rig: Rig;
@@ -90,11 +92,15 @@ export class Passage {
     this.seconds = seconds ?? Math.min(SHORT + LONGER * far, LONG);
     this.#floor = [Math.min(0, walker.lowest(start)), Math.min(0, walker.lowest(goal))];
     const missing = (posed: Posed) =>
-      rig.joints.map((j, i) =>
-        i === 0 || j.ease || j.keeps !== undefined
-          ? null
-          : vectorOf(posed.turns[i].clone().multiply(_q.copy(to.turns[i]).invert())),
-      );
+      rig.joints.map((j, i) => {
+        if (i === 0 || j.ease || j.keeps !== undefined) return null;
+        const left = vectorOf(posed.turns[i].clone().multiply(_q.copy(to.turns[i]).invert()));
+        if (j.dof.length !== 1) return left;
+        const [[name, axis]] = j.dof;
+        const [now, then] = [posed, to].map(({ turns }) => rig.decompose(i, turns[i])[name]);
+        const leavesItsRange = Math.abs(now - then) > 90 && (now - then) * left.dot(axis) < 0;
+        return leavesItsRange ? theOtherWay(left) : left;
+      });
     this.#left = missing(from);
     this.still = far < SAME && this.#left.every((left) => !left || left.length() < SAME);
     const was = before ? missing(before.posed) : this.#left;
