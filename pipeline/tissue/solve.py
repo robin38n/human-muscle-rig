@@ -384,7 +384,7 @@ ALL = tuple(kind for stage in STAGES[:3] for kind in stage)
 class _Work:
     starts = None
 
-    def __init__(self, name, sets, load, side, folder, log, warm=False, halves=None):
+    def __init__(self, name, sets, load, side, folder, log, warm=False, halves=None, poses=()):
         self.name, self.log, self.busy = name, log, set()
         self.folder = folder or KEPT / name
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -401,10 +401,10 @@ class _Work:
         self.done = {p.id: p for p in (at_rest(self.own, given, self.stamp) for given in loads)}
         self.barred, self.missed, self.looked, spec = set(), {}, set(), anatomy.table()["regions"][name]
         self.deep = spec.get("deep", np.inf)
-        self.ways = self._laid(spec, sets, load)
+        self.ways = self._laid(spec, sets, load, poses)
         self.wanted = [place for place, _ in self.ways]
 
-    def _laid(self, spec, sets, load):
+    def _laid(self, spec, sets, load, poses=()):
         of, known = {}, dict(self.done)
         for place in places_of(spec, ("blocked",), load):
             if not self._without_room(place):
@@ -414,7 +414,7 @@ class _Work:
                 places = [p for p in places_of(spec, stage, load) if p not in known and not self._without_room(p)]
                 of |= dict(plan(places, known, deep=self.deep, passes=self._passes))
                 known |= dict.fromkeys(places)
-        asked, on = [p for p in places_of(spec, sets, load) if p in of], set()
+        asked, on = [p for p in places_of(spec, sets, load) if p in of and (not poses or p[0] in poses)], set()
         for place in asked:
             while place in of and place not in on:
                 on.add(place)
@@ -533,12 +533,13 @@ def run(
     threads=1,
     keep_regions=True,
     warm=False,
+    poses=(),
 ):
     works, halves = [], None
     for name in names:
         if halves is None:
             halves = rest.load(log=log)
-        work = _Work(name, sets, load, side, folder, log, warm, halves)
+        work = _Work(name, sets, load, side, folder, log, warm, halves, poses)
         if not keep_regions and all(place[1] != "passive" for place in work.wanted):
             motion = work.own.motion
             if work.starts:

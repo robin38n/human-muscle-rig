@@ -319,6 +319,9 @@ def test_poses_that_are_added_later_change_no_way_to_the_others(tmp_path, monkey
     assert every[:3] == before and dict(every)[at(60, 0)] == at(40, 0) and dict(every)[at(60, 30)] == at(60, 0)
     assert ways("moves") == [(p, q) for p, q in every if p != at(80, 0) and p != at(80, 30)]
     assert ways("held") == before
+    given = ("held", "moves"), "reference", None, tmp_path, lambda *_: None
+    assert solve._Work("shoulder", *given, poses={(80.0, 30.0)}).ways == before
+    assert solve._Work("shoulder", *given, poses={(20.0, 0.0)}).ways == [(at(20, 0), REST)]
 
 
 def test_a_load_counts_as_a_way_of_its_own():

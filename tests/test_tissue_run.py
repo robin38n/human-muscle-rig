@@ -195,6 +195,21 @@ def test_activation_and_reference_are_judged_apart(tmp_path, monkeypatch):
     assert len(report["places"]) == 14 and report["missing"] == [{"angles": list(angles), "load": load}]
 
 
+def test_a_single_pose_is_solved_and_judged_alone_and_never_fitted(monkeypatch):
+    regions = {"arm": {"turns": ["x"], "fit": [[1], [2]]}, "leg": {"turns": ["x"], "fit": [[3]]}}
+    monkeypatch.setattr(anatomy, "table", lambda: {"regions": regions})
+    seen = []
+    monkeypatch.setattr(solve, "run", lambda names, *_, poses, **__: seen.append((names, poses)) or {})
+    rows = lambda *given: ([{"angles": angles, "load": load} for angles, load in given[3]], [])  # noqa: E731
+    monkeypatch.setattr(judge, "table", rows)
+    monkeypatch.setattr(judge, "passes", lambda _: [])
+    run.run(poses=["2"])
+    assert seen == [(["arm"], {(2.0,)})]
+    for given in ((["leg"], None), (["arm"], "fit")):
+        with pytest.raises(SystemExit, match="no such pose"):
+            run.run(*given, poses=["2"])
+
+
 def test_an_activation_run_only_counts_requested_targets(monkeypatch):
     expected = solve.places_of(anatomy.table()["regions"]["arm"], ("activation",))
     rest = solve.Place((0, 0), "reference", None, None, equilibrium.Report(1, True))
@@ -205,8 +220,8 @@ def test_an_activation_run_only_counts_requested_targets(monkeypatch):
     del found[expected[-1]]
     seen, lines = [], []
 
-    def solved(regions, *_, keep_regions, warm):
-        assert not keep_regions and not warm
+    def solved(regions, *_, keep_regions, warm, poses):
+        assert not keep_regions and not warm and not poses
         seen.extend(regions)
         return {"arm": (None, found)}
 

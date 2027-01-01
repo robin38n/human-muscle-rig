@@ -55,6 +55,12 @@ def main():
     parser.add_argument(
         "--set", help="tissue: comma-separated sets of its poses: pilot, fit, held, more, moves, activation"
     )
+    parser.add_argument(
+        "--pose",
+        action="append",
+        help="tissue: solve and judge only this pose of the sets, and those on the way to it: its angles in the order "
+        "of the region's turns, --pose=60,-160",
+    )
     parser.add_argument("--load", help="tissue: reference (default), passive or an activation from 0 to 1")
     parser.add_argument("--limb", action="append", choices=["arm", "leg", "trunk"], help="space: a limb (default all)")
     parser.add_argument("--level", choices=["easy", "limit"], help="space: one level of the limits (default both)")
@@ -117,7 +123,7 @@ def main():
     if args.stage == "tissue":
         from .tissue import run
 
-        run.run(args.region, args.only, args.set, args.load, args.jobs, warm=args.warm)
+        run.run(args.region, args.only, args.set, args.load, args.jobs, warm=args.warm, poses=args.pose)
         return
     if args.stage == "record":
         from . import record
