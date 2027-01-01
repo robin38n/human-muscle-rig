@@ -14,7 +14,7 @@ SIDE = 0.008
 MU = 1000.0
 FIBRE = 5.0
 TENDON_MATRIX, TENDON_FIBRE = 5.0, 10000.0
-FASCIA, THICK = 300.0, 0.001
+FASCIA, THICK, SUPPLE = 300.0, 0.001, 0.1
 BULK = 900.0
 LOOSE, FIRM = 0.003, 2048.0
 REACH = 0.0003
@@ -217,7 +217,7 @@ def _apart(R, ones, others):
 
 class _Tone:
     def __init__(self, way, cage, tone=TONE):
-        self.tone, self.most = tone, tone * MOST / TONE
+        self.tone, self.most = tone, 1 - (1 - MOST) ** (tone / TONE)
         flesh = cage.filled * way.clear * (1 - way.tendon)
         level = np.nan_to_num(way.potential)[np.maximum(cage.corners, 0)][:, cells.KUHN].mean(2)
         free = flesh * ((level > FREE) & (level < 1 - FREE))
@@ -570,7 +570,8 @@ def _joined(both, ours, theirs, shared):
 
 
 def _reinforce(system, flesh, volume, local, pins):
-    system.membrane = sheet.Membrane.of(sheet.Sheet.of(system.rest, flesh, THICK, FASCIA * MU))
+    skin = sheet.Membrane.of(sheet.Sheet.of(system.rest, flesh, THICK, FASCIA * MU))
+    system.membrane = replace(skin, scale=skin.scale * np.where(system.yields[flesh].any(1), 1.0, SUPPLE))
     system.cells.support(system.stress)
     system.firmness = (*system.firmness[:2], system.firmness[2] * volume)
     system.straying *= local

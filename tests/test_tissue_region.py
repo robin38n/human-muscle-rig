@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from pipeline import meshops
-from pipeline.tissue import anatomy, cage, cells, equilibrium, fibres, region, touch
+from pipeline.tissue import anatomy, cage, cells, equilibrium, fibres, region, sheet, touch
 
 from .test_tissue_equilibrium import box
 
@@ -223,6 +223,8 @@ def test_the_tone_of_a_muscle_fixed_to_its_bone_all_along_grows_with_the_fibres_
     at = lambda low, high: np.median(tone[flesh & (y > low) & (y < high)]) / region.TONE  # noqa: E731
     assert at(0.01, 0.04) == pytest.approx(1, abs=0.02)
     assert at(0.10, 0.11) == pytest.approx(0.5, abs=0.1) and at(0.15, LONG) < 0.2
+    strong = region._Tone(way, own, 2 * region.TONE)(1.0)
+    assert np.isfinite(strong).all() and strong.max() < 1 and (strong[flesh] >= tone[flesh]).all()
 
 
 def test_of_two_bones_that_nearly_meet_only_what_faces_the_other_is_left_out_and_the_rims_still_hold():
@@ -440,13 +442,27 @@ def test_reinforcing_a_joint_keeps_the_rim_and_its_material():
     before, pins, local = s.firmness[2], s.firm.copy(), s.straying.copy()
     material = s.cells.bulk.copy()
     assert s.membrane is None and not s.cells.padding.any()
-    region._reinforce(s, s.on.faces[: s.first_face[1]], volume=3.0, local=2.0, pins=2.0)
+    flesh = s.on.faces[: s.first_face[1]]
+    region._reinforce(s, flesh, volume=3.0, local=2.0, pins=2.0)
     assert s.membrane is not None and s.cells.padding.shape == s.cells.volume.shape
     assert s.firmness[2] == 3.0 * before
     assert np.array_equal(s.firm[s.core], 2.0 * pins[s.core])
     assert np.array_equal(s.firm[~s.core], pins[~s.core])
     assert np.array_equal(s.cells.firm, 2.0 * local)
     assert np.array_equal(s.cells.bulk, material)
+
+
+def test_the_skin_is_firm_on_flesh_that_a_joint_squeezes_and_supple_on_a_belly_that_has_to_thicken():
+    s = _bar().system
+    flesh = s.on.faces[: s.first_face[1]]
+    s.yields = np.zeros(len(s.rest), bool)
+    s.yields[flesh[0, 0]] = True
+    region._reinforce(s, flesh, volume=3.0, local=2.0, pins=2.0)
+    whole = sheet.Sheet.of(s.rest, flesh, region.THICK, region.FASCIA * region.MU)
+    squeezed = (flesh == flesh[0, 0]).any(1)
+    assert 0 < squeezed.sum() < len(flesh)
+    share = s.membrane.scale / (whole.volume * whole.mu)
+    assert np.allclose(share[squeezed], 1) and np.allclose(share[~squeezed], region.SUPPLE)
 
 
 def test_reinforcement_invalidates_a_result_without_changing_its_grid():

@@ -14,7 +14,7 @@ from ..tree import Tree
 from . import anatomy, areolar, cage, cells, device, equilibrium, expel, fibres, law, region, rest, wrap
 
 KEPT = BUILD / "tissue"
-VERSION = 33
+VERSION = 34
 LOAD = 30.0
 FIRST, MOST = 0.5, 8.0
 TRIES = 2
@@ -69,9 +69,10 @@ SHAPING = {
                   "BLENDS", "LEVELS"),
     law: ("TOE", "TAUT"),
     fibres: ("FAINT", "FAINT_FLOW", "BINS", "BELLY", "TENDON", "ALONG", "ACROSS"),
-    region: ("MU", "FIBRE", "TENDON_MATRIX", "TENDON_FIBRE", "FASCIA", "THICK", "BULK", "LOOSE", "FIRM", "REACH",
-             "CLEFT", "PARTLY", "GIVES", "ROUND", "CRUSH", "CLEAR", "SHUT", "FACING", "FINER", "OPENS", "SHORTEST",
-             "LONGEST", "TONE", "WAKING", "MOST", "LEAST", "TOUCHING", "BRIDGE", "FREE", "WIDER", "WIDENED"),
+    region: ("MU", "FIBRE", "TENDON_MATRIX", "TENDON_FIBRE", "FASCIA", "THICK", "SUPPLE", "BULK", "LOOSE", "FIRM",
+             "REACH", "CLEFT", "PARTLY", "GIVES", "ROUND", "CRUSH", "CLEAR", "SHUT", "FACING", "FINER", "OPENS",
+             "SHORTEST", "LONGEST", "TONE", "WAKING", "MOST", "LEAST", "TOUCHING", "BRIDGE", "FREE", "WIDER",
+             "WIDENED"),
     wrap: ("ROUND", "ALONG", "OFF"),
 }  # fmt: skip
 

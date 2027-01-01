@@ -52,7 +52,7 @@ ends:
   calcaneal_tendon: {from: [gastrocnemius_medial, gastrocnemius_lateral, soleus], to: [foot_bones]}
   popliteus: {from: [femur], to: [tibia]}
   biceps_femoris_long: {from: [hip_bone], to: [fibula]}
-  biceps_femoris_short: {from: [femur], to: [fibula], heights: {femur: [shin, 0.065, 0.5]}}
+  biceps_femoris_short: {from: [femur], to: [biceps_femoris_long], heights: {femur: [shin, 0.065, 0.5]}}
   semitendinosus: {from: [hip_bone], to: [tibia], heights: {tibia: [shin, -0.15, -0.06]}}
   semimembranosus: {from: [hip_bone], to: [tibia]}
   gracilis: {from: [hip_bone], to: [tibia], heights: {tibia: [shin, -0.15, -0.06]}}
@@ -86,7 +86,7 @@ ends:
 slack:
   pronator_teres: [ulna]
 
-fleshy: [pectoralis_major_abdominal, rhomboids]
+fleshy: [pectoralis_major_abdominal, rhomboids, biceps_femoris_short]
 
 grown:
   flexors: {from: humerus, within: 0.06, muscles: [pronator_teres, flexor_carpi_radialis, palmaris_longus,
@@ -124,7 +124,7 @@ wraps:
 regions:
   arm:
     refine: arm
-    half_side: [extensor_carpi_ulnaris]
+    half_side: [extensor_carpi_ulnaris, triceps_medial]
     slide: {humerus: [brachioradialis, triceps_medial, extensor_carpi_ulnaris]}
     shared_pins: true
     reinforce: {volume: 6.0, local: 2.0, pins: 4.0}
@@ -158,6 +158,7 @@ regions:
             [-7, -100]]
     prove: [[31.5, 0], [71, 0]]
   leg:
+    tone: 0.3
     reinforce: {volume: 3.0, local: 2.0, pins: 2.0}
     soft: [gastrocnemius_medial, gastrocnemius_lateral, soleus, calcaneal_tendon, popliteus, biceps_femoris_long,
            biceps_femoris_short, semitendinosus, semimembranosus, gracilis, sartorius, adductor_magnus]
