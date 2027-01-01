@@ -95,7 +95,7 @@ class Cube:
     def stiffness(self, x):
         sharp, soft = (device.zeros((1, 36), Matrix) for _ in range(2))
         crooked, count, x = device.zeros(6, wp.int32), device.zeros(1, wp.int32), device.given(x, Vector)
-        device.run(elements.stiffen, 1, self.cubes, x, self.cubes.lift, 3, sharp, soft, crooked, count)
+        device.run(elements.stiffen, 1, self.cubes, x, self.cubes.lift, 3, sharp, soft, count, crooked)
         device.run(elements.straighten, int(number(count)), self.cubes, x, self.cubes.lift, crooked, soft)
         return [whole(K.numpy())[0] for K in (sharp, soft)]
 

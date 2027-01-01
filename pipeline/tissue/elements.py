@@ -349,15 +349,16 @@ def part(m: Nine, i: int, j: int):
     return out
 
 
-@device.kernel
+@device.shared
 def forces(
+    begin: int,
     cubes: Cubes,
     x: wp.array(dtype=Vector),
     lift: wp.array(dtype=f),
     energy: wp.array(dtype=f),
     force: wp.array2d(dtype=Vector),
 ):
-    c = wp.tid()
+    c = begin + wp.tid()
     for i in range(8):
         force[c, i] = Vector()
     s = squeezed(cubes, x, c)
@@ -376,18 +377,19 @@ def forces(
     energy[c] = total
 
 
-@device.kernel
+@device.listing
 def stiffen(
+    begin: int,
     cubes: Cubes,
     x: wp.array(dtype=Vector),
     lift: wp.array(dtype=f),
     asked: int,
     sharp: wp.array2d(dtype=Matrix),
     soft: wp.array2d(dtype=Matrix),
-    crooked: wp.array(dtype=wp.int32),
     count: wp.array(dtype=wp.int32),
+    crooked: wp.array(dtype=wp.int32),
 ):
-    c = wp.tid()
+    c = begin + wp.tid()
     s = squeezed(cubes, x, c)
     push, share = pushed(cubes, s, lift, c), (cubes.bulk[c] - cubes.loose[c]) / s.total
     grows = Corners()
@@ -424,15 +426,16 @@ def stiffen(
                 soft[c, slot(i, j)] += block
 
 
-@device.kernel
+@device.shared
 def straighten(
+    begin: int,
     cubes: Cubes,
     x: wp.array(dtype=Vector),
     lift: wp.array(dtype=f),
     crooked: wp.array(dtype=wp.int32),
     soft: wp.array2d(dtype=Matrix),
 ):
-    which = crooked[wp.tid()]
+    which = crooked[begin + wp.tid()]
     c, t = which // 6, which % 6
     push = pushed(cubes, squeezed(cubes, x, c), lift, c)
     tangent = cubes.volume[c, t] * positive(nine(strained(cubes, gradient(cubes, x, c, t), c, t, push)))
@@ -503,9 +506,9 @@ def contained(
                     wp.atomic_add(slopes, m, corners[c, TETS[t, 0]], -grows[r])
 
 
-@device.kernel
-def keeps(cubes: Cubes, x: wp.array(dtype=Vector), move: wp.array(dtype=Vector), least: wp.array(dtype=f)):
-    c = wp.tid()
+@device.listing
+def keeps(begin: int, cubes: Cubes, x: wp.array(dtype=Vector), move: wp.array(dtype=Vector), least: wp.array(dtype=f)):
+    c = begin + wp.tid()
     low, one, keep = f(1.0), f(1.0), f(1.0 - KEPT)
     for t in range(6):
         if not cubes.volume[c, t] > f(0.0):
@@ -530,9 +533,9 @@ def keeps(cubes: Cubes, x: wp.array(dtype=Vector), move: wp.array(dtype=Vector),
         wp.atomic_min(least, 0, low)
 
 
-@device.kernel
-def strays(cubes: Cubes, x: wp.array(dtype=Vector), out: wp.array2d(dtype=f)):
-    c = wp.tid()
+@device.shared
+def strays(begin: int, cubes: Cubes, x: wp.array(dtype=Vector), out: wp.array2d(dtype=f)):
+    c = begin + wp.tid()
     for t in range(6):
         out[c, t] = f(0.0)
         if cubes.volume[c, t] > f(0.0):
@@ -545,9 +548,11 @@ def strays(cubes: Cubes, x: wp.array(dtype=Vector), out: wp.array2d(dtype=f)):
                 out[c, t] -= cubes.volume[c, t] * cubes.bulk[c] * (f(1.0) - z) * (f(1.0) - z) * wp.log(z)
 
 
-@device.kernel
-def stretches(cubes: Cubes, x: wp.array(dtype=Vector), ways: wp.array2d(dtype=Vector), out: wp.array2d(dtype=Vector)):
-    c = wp.tid()
+@device.shared
+def stretches(
+    begin: int, cubes: Cubes, x: wp.array(dtype=Vector), ways: wp.array2d(dtype=Vector), out: wp.array2d(dtype=Vector)
+):
+    c = begin + wp.tid()
     for t in range(6):
         F = wp.identity(n=3, dtype=f)
         if cubes.volume[c, t] > f(0.0):

@@ -95,9 +95,12 @@ class Cells(device.Sent):
         many, count = len(self.corners), device.zeros(1, wp.int32)
         K = [device.empty((many if asked else 0, 36), Matrix) for asked in (sharp, soft)]
         crooked, given = device.empty(6 * many if soft else 0, wp.int32), (self.cubes, x, lift)
-        device.run(elements.stiffen, many, *given, SHARP * sharp + SOFT * soft, *K, crooked, count)
+        asked = SHARP * sharp + SOFT * soft
+        device.listed(elements.stiffen, many, *given, asked, *K, count=count, lists=[crooked])
         if soft:
-            device.run(elements.straighten, device.number(count), *given, crooked, K[1])
+            bent = device.number(count)
+            cube = lambda: crooked.numpy()[:bent] // 6  # noqa: E731
+            device.run(elements.straighten, bent, *given, crooked, K[1], owner=cube)
         return K
 
 

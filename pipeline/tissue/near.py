@@ -12,8 +12,9 @@ WORDS = 4
 POINTS, EDGES, FACES = 0, 1, 2
 
 
-@device.kernel
+@device.shared
 def spans(
+    begin: int,
     x: wp.array(dtype=Vector),
     move: wp.array(dtype=Vector),
     within: wp.array(dtype=f),
@@ -21,7 +22,7 @@ def spans(
     low: wp.array(dtype=Vector),
     high: wp.array(dtype=Vector),
 ):
-    p = wp.tid()
+    p = begin + wp.tid()
     there, wide = Vector(x[p]), pad
     if move.shape[0] > 0:
         there += move[p]
@@ -44,8 +45,9 @@ def apart(low: Vector, high: Vector, lowest: Vector, highest: Vector):
     return False
 
 
-@device.kernel
+@device.shared
 def boxes(
+    begin: int,
     items: wp.array2d(dtype=wp.int32),
     low: wp.array(dtype=Vector),
     high: wp.array(dtype=Vector),
@@ -54,7 +56,7 @@ def boxes(
     under: wp.array(dtype=wp.vec3),
     over: wp.array(dtype=wp.vec3),
 ):
-    i = wp.tid()
+    i = begin + wp.tid()
     a, b = Vector(low[items[i, 0]]), Vector(high[items[i, 0]])
     for k in range(1, items.shape[1]):
         a, b = wp.min(a, low[items[i, k]]), wp.max(b, high[items[i, k]])
@@ -89,8 +91,9 @@ class Items:
     apart: wp.array2d(dtype=wp.uint64)
 
 
-@device.kernel
+@device.listing
 def meet(
+    begin: int,
     tree: wp.uint64,
     same: int,
     one: Items,
@@ -98,7 +101,7 @@ def meet(
     count: wp.array(dtype=wp.int32),
     keys: wp.array(dtype=wp.int64),
 ):
-    i = wp.tid()
+    i = begin + wp.tid()
     held, body = (one.body[i] & HELD) != 0, one.body[i] & BODY
     gives, tight = (one.body[i] & GIVES) != 0, (one.body[i] & TIGHT) != 0
     if (one.body[i] & GONE) != 0 or (same != 0 and held):
@@ -124,8 +127,9 @@ def meet(
             keys[slot] = (wp.int64(first) << wp.int64(32)) + wp.int64(second)
 
 
-@device.kernel
+@device.shared
 def listed(
+    begin: int,
     keys: wp.array(dtype=wp.int64),
     one: wp.array2d(dtype=wp.int32),
     other: wp.array2d(dtype=wp.int32),
@@ -133,7 +137,7 @@ def listed(
     pairs: wp.array2d(dtype=wp.int32),
     sides: wp.array2d(dtype=wp.int32),
 ):
-    t = wp.tid()
+    t = begin + wp.tid()
     i, j = wp.int32(keys[t] >> wp.int64(32)), wp.int32(keys[t] & wp.int64(0xFFFFFFFF))
     for k in range(one.shape[1]):
         pairs[start + t, k] = one[i, k]
@@ -143,8 +147,9 @@ def listed(
     sides[start + t, 1] = j
 
 
-@device.kernel
+@device.shared
 def beside(
+    begin: int,
     tree: wp.uint64,
     lowest: wp.array(dtype=Vector),
     highest: wp.array(dtype=Vector),
@@ -152,7 +157,7 @@ def beside(
     x: wp.array(dtype=Vector),
     flag: wp.array(dtype=wp.bool),
 ):
-    i = wp.tid()
+    i = begin + wp.tid()
     low, high = Vector(x[items[i, 0]]), Vector(x[items[i, 0]])
     for k in range(1, items.shape[1]):
         low, high = wp.min(low, x[items[i, k]]), wp.max(high, x[items[i, k]])
@@ -235,7 +240,8 @@ class Search:
         while True:
             keys = device.empty(2 * self.room[kind], wp.int64)
             self.count.zero_()
-            device.run(meet, len(a.lowest), self.trees[other].id, int(one == other), a, b, self.count, keys)
+            given = self.trees[other].id, int(one == other), a, b
+            device.listed(meet, len(a.lowest), *given, count=self.count, lists=[keys], spare=2)
             many = device.number(self.count)
             if many <= self.room[kind]:
                 break

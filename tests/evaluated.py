@@ -49,10 +49,9 @@ def step(on, P, move, bow=None):
 
 
 def kept(body, x, move):
-    told = device.given(np.ones(1), f)
-    device.run(
-        cells.elements.keeps, len(body.corners), body.cubes, device.given(x, Vector), device.given(move, Vector), told
-    )
+    told = device.given(np.array([1.0, 0.0]), f)
+    given = body.cubes, device.given(x, Vector), device.given(move, Vector)
+    device.listed(cells.elements.keeps, len(body.corners), *given, count=told)
     return device.number(told)
 
 

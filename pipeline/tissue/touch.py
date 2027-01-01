@@ -126,7 +126,7 @@ class Lists:
 
     def _closer(self, x, which, many, margin):
         count, found = device.zeros(1, wp.int32), device.empty(many, wp.int32)
-        device.run(contact.closing, many, self.surface, x, which, margin, count, found)
+        device.listed(contact.closing, many, self.surface, x, which, margin, count=count, lists=[found])
         return device.cut(found, 0, device.number(count))
 
     def shortened(self, x):
@@ -168,7 +168,7 @@ class Lists:
         which = self.short if bow is None and self._near_enough(move, drift) else self.all
         many = len(which) if which is self.short else self.near.many
         found, times = device.empty(many, wp.int32), device.empty(many, f)
-        device.run(contact.advance, many, self.surface, X, D, far, which, told, found, times)
+        device.listed(contact.advance, many, self.surface, X, D, far, which, count=told, lists=[found, times])
         least, count = told.numpy()
         return float(least), (self.near, found, times, int(count))
 

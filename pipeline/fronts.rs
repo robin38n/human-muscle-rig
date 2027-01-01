@@ -1,6 +1,8 @@
 mod handed;
 
-use handed::{Filled, Given};
+use handed::{Filled, Given, Shared};
+use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard};
 
 const NONE: usize = usize::MAX;
 const LEAST: f64 = 1e-12;
@@ -477,8 +479,6 @@ pub extern "C" fn together(
     at as i64
 }
 
-use std::cell::RefCell;
-
 type Letter = *const u8;
 #[cfg(wide_blas)]
 type Count = i64;
@@ -498,69 +498,87 @@ fn dim(n: usize) -> Count {
     n.try_into().expect("too many rows for BLAS")
 }
 
-#[derive(Default)]
 struct Reserve {
-    free: Vec<(Vec<f64>, usize)>,
+    free: BTreeMap<(usize, usize), (Vec<f64>, usize)>,
+    left: BTreeMap<(usize, usize), Vec<f64>>,
     lent: usize,
+    given: usize,
     run: usize,
 }
 
+static ROOM: Mutex<Reserve> =
+    Mutex::new(Reserve { free: BTreeMap::new(), left: BTreeMap::new(), lent: 0, given: 0, run: 0 });
+
+fn room() -> MutexGuard<'static, Reserve> {
+    ROOM.lock().unwrap()
+}
+
 impl Reserve {
-    fn take(&mut self, n: usize) -> Result<Vec<f64>, i64> {
-        let fit = self
-            .free
-            .iter()
-            .enumerate()
-            .filter(|(_, (v, _))| v.capacity() >= n && v.capacity() <= 2 * n + 4096)
-            .min_by_key(|(_, (v, _))| v.capacity())
-            .map(|(i, _)| i);
-        let mut v = if let Some(i) = fit {
-            self.free.swap_remove(i).0
-        } else {
-            let mut v = Vec::new();
-            v.try_reserve_exact(n).map_err(|_| -1_i64)?;
-            v
-        };
-        v.resize(n, 0.0);
-        self.lent += 1;
-        Ok(v)
+    fn fitting(&mut self, n: usize) -> Option<Vec<f64>> {
+        let key = *self.free.range((n, 0)..=(2 * n + 4096, NONE)).next()?.0;
+        self.free.remove(&key).map(|(v, _)| v)
     }
 
     fn give(&mut self, v: Vec<f64>) {
         self.lent -= 1;
+        self.given += 1;
         if self.free.len() < 8192 {
-            self.free.push((v, self.run))
+            self.free.insert((v.capacity(), self.given), (v, self.run));
         }
     }
 
     fn finish(&mut self) {
         self.run += 1;
-        self.free.retain(|(_, since)| self.run - since <= 32);
+        let run = self.run;
+        self.free.retain(|_, (_, since)| run - *since <= 32);
     }
 }
 
-thread_local! {
-    static ROOM:RefCell<Reserve>=RefCell::new(Reserve::default());
+fn take(n: usize) -> Result<Vec<f64>, i64> {
+    let kept = room().fitting(n);
+    let mut v = kept.unwrap_or_default();
+    if v.capacity() < n {
+        v.try_reserve_exact(n).map_err(|_| -1_i64)?
+    }
+    v.resize(n, 0.0);
+    room().lent += 1;
+    Ok(v)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn lent() -> i64 {
-    ROOM.with_borrow(|r| r.lent as i64)
+    room().lent as i64
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn spared() -> i64 {
-    ROOM.with_borrow(|r| r.free.iter().map(|(v, _)| (8 * v.capacity()) as i64).sum())
+    room().free.values().map(|(v, _)| (8 * v.capacity()) as i64).sum()
 }
 
-struct Plan<'a> {
-    first: &'a [usize],
-    reach: &'a [usize],
-    bound: &'a [usize],
-    panel: &'a [usize],
+#[repr(C)]
+pub struct Tree<'a> {
+    pub first: Given<'a, usize>,
+    pub reach: Given<'a, usize>,
+    pub bound: Given<'a, usize>,
+    pub panel: Given<'a, usize>,
+    pub children: Given<'a, usize>,
+    pub child: Given<'a, usize>,
+    pub start: Given<'a, usize>,
+    pub rows: Given<'a, usize>,
+    pub order: Given<'a, usize>,
+    pub branches: Given<'a, usize>,
+    pub compact: Given<'a, i64>,
+    pub widest: usize,
+    pub inside: usize,
+    pub dpotrf: Potrf,
+    pub dtrsm: Trsm,
+    pub dsyrk: Syrk,
+    pub dgemm: Gemm,
+    pub dtrsv: Trsv,
+    pub dgemv: Gemv,
 }
 
-impl Plan<'_> {
+impl Tree<'_> {
     fn beyond(&self, s: usize) -> &[usize] {
         &self.bound[self.reach[s]..self.reach[s + 1]]
     }
@@ -569,6 +587,9 @@ impl Plan<'_> {
     }
     fn range(&self, s: usize) -> std::ops::Range<usize> {
         self.panel[s]..self.panel[s + 1]
+    }
+    fn trunk(&self) -> &[usize] {
+        &self.order[*self.branches.last().unwrap()..]
     }
 
     fn place(&self, s: usize, row: usize, k: &mut usize) -> usize {
@@ -581,6 +602,81 @@ impl Plan<'_> {
         }
         self.pivots(s) + *k
     }
+
+    fn diagonal(&self, p: &mut [f64], n1: usize, n2: usize, trunk: bool) -> bool {
+        let tall = n1 + n2;
+        assert_eq!(p.len(), n1 * tall);
+        let ld = dim(tall);
+        let block = if trunk { 128 } else { n1.max(1) };
+        let tile = if trunk { 192 } else { tall.max(1) };
+        for k in (0..n1).step_by(block) {
+            let wide = block.min(n1 - k);
+            let below = tall - k - wide;
+            let w = dim(wide);
+            let d = p[k * (tall + 1)..].as_mut_ptr();
+            let mut info = 0;
+            unsafe { (self.dpotrf)(&b'L', &w, d, &ld, &mut info) }
+            if info != 0 {
+                return false;
+            }
+            for offset in (0..below).step_by(tile) {
+                let rows = dim(tile.min(below - offset));
+                unsafe { (self.dtrsm)(&b'R', &b'L', &b'T', &b'N', &rows, &w, &1.0, d, &ld, d.add(wide + offset), &ld) }
+            }
+            let left = n1 - k - wide;
+            for j in (0..left).step_by(block) {
+                let columns = dim(block.min(left - j));
+                for i in (0..below).step_by(tile) {
+                    let rows = tile.min(below - i);
+                    if i + rows <= j {
+                        continue;
+                    }
+                    unsafe {
+                        (self.dgemm)(
+                            &b'N',
+                            &b'T',
+                            &dim(rows),
+                            &columns,
+                            &w,
+                            &-1.0,
+                            d.add(wide + i),
+                            &ld,
+                            d.add(wide + j),
+                            &ld,
+                            &1.0,
+                            d.add((wide + j) * tall + wide + i),
+                            &ld,
+                        )
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    fn update(&self, p: &[f64], u: &mut [f64], n1: usize, n2: usize, trunk: bool) {
+        assert_eq!(p.len(), n1 * (n1 + n2));
+        assert_eq!(u.len(), n2 * n2);
+        let ld = dim(n1 + n2);
+        let stride = dim(n2);
+        let tile = if trunk { 192 } else { n2 };
+        for i in (0..n2).step_by(tile) {
+            let rows = dim(tile.min(n2 - i));
+            let a = p[n1 + i..].as_ptr();
+            for j in (0..=i).step_by(tile) {
+                let to = u[j * n2 + i..].as_mut_ptr();
+                if i == j {
+                    unsafe { (self.dsyrk)(&b'L', &b'N', &rows, &dim(n1), &-1.0, a, &ld, &0.0, to, &stride) }
+                } else {
+                    let cols = dim(tile.min(n2 - j));
+                    let b = p[n1 + j..].as_ptr();
+                    unsafe {
+                        (self.dgemm)(&b'N', &b'T', &rows, &cols, &dim(n1), &-1.0, a, &ld, b, &ld, &0.0, to, &stride)
+                    }
+                }
+            }
+        }
+    }
 }
 
 struct Mapping {
@@ -590,11 +686,11 @@ struct Mapping {
 }
 
 impl Mapping {
-    fn new(plan: &Plan, s: usize, child: usize) -> Self {
+    fn new(tree: &Tree, s: usize, child: usize) -> Self {
         let mut k = 0;
-        let place: Vec<_> = plan.beyond(child).iter().map(|&row| 3 * plan.place(s, row, &mut k)).collect();
+        let place: Vec<_> = tree.beyond(child).iter().map(|&row| 3 * tree.place(s, row, &mut k)).collect();
         let size = place.len();
-        let inner = place.partition_point(|&p| p < 3 * plan.pivots(s));
+        let inner = place.partition_point(|&p| p < 3 * tree.pivots(s));
         let mut end = vec![0; size];
         for i in (0..size).rev() {
             end[i] = if i + 1 < size && i + 1 != inner && place[i + 1] == place[i] + 3 { end[i + 1] } else { i + 1 };
@@ -632,108 +728,21 @@ impl Mapping {
     }
 }
 
-struct Factor {
-    potrf: Potrf,
-    trsm: Trsm,
-    syrk: Syrk,
-    gemm: Gemm,
-}
-
-impl Factor {
-    fn diagonal(&self, p: &mut [f64], n1: usize, n2: usize, trunk: bool) -> bool {
-        let tall = n1 + n2;
-        assert_eq!(p.len(), n1 * tall);
-        let ld = dim(tall);
-        let block = if trunk { 128 } else { n1.max(1) };
-        let tile = if trunk { 192 } else { tall.max(1) };
-        for k in (0..n1).step_by(block) {
-            let wide = block.min(n1 - k);
-            let below = tall - k - wide;
-            let w = dim(wide);
-            let d = p[k * (tall + 1)..].as_mut_ptr();
-            let mut info = 0;
-            unsafe { (self.potrf)(&b'L', &w, d, &ld, &mut info) }
-            if info != 0 {
-                return false;
-            }
-            for offset in (0..below).step_by(tile) {
-                let rows = dim(tile.min(below - offset));
-                unsafe { (self.trsm)(&b'R', &b'L', &b'T', &b'N', &rows, &w, &1.0, d, &ld, d.add(wide + offset), &ld) }
-            }
-            let left = n1 - k - wide;
-            for j in (0..left).step_by(block) {
-                let columns = dim(block.min(left - j));
-                for i in (0..below).step_by(tile) {
-                    let rows = tile.min(below - i);
-                    if i + rows <= j {
-                        continue;
-                    }
-                    unsafe {
-                        (self.gemm)(
-                            &b'N',
-                            &b'T',
-                            &dim(rows),
-                            &columns,
-                            &w,
-                            &-1.0,
-                            d.add(wide + i),
-                            &ld,
-                            d.add(wide + j),
-                            &ld,
-                            &1.0,
-                            d.add((wide + j) * tall + wide + i),
-                            &ld,
-                        )
-                    }
-                }
-            }
-        }
-        true
-    }
-
-    fn update(&self, p: &[f64], u: &mut [f64], n1: usize, n2: usize, trunk: bool) {
-        assert_eq!(p.len(), n1 * (n1 + n2));
-        assert_eq!(u.len(), n2 * n2);
-        let ld = dim(n1 + n2);
-        let stride = dim(n2);
-        let tile = if trunk { 192 } else { n2 };
-        for i in (0..n2).step_by(tile) {
-            let rows = dim(tile.min(n2 - i));
-            let a = p[n1 + i..].as_ptr();
-            for j in (0..=i).step_by(tile) {
-                let to = u[j * n2 + i..].as_mut_ptr();
-                if i == j {
-                    unsafe { (self.syrk)(&b'L', &b'N', &rows, &dim(n1), &-1.0, a, &ld, &0.0, to, &stride) }
-                } else {
-                    let cols = dim(tile.min(n2 - j));
-                    let b = p[n1 + j..].as_ptr();
-                    unsafe {
-                        (self.gemm)(&b'N', &b'T', &rows, &cols, &dim(n1), &-1.0, a, &ld, b, &ld, &0.0, to, &stride)
-                    }
-                }
-            }
-        }
-    }
-}
-
-struct Assembly<'a> {
-    plan: Plan<'a>,
-    children: &'a [usize],
-    child: &'a [usize],
-    start: &'a [usize],
-    rows: &'a [usize],
+struct Growth<'a> {
+    tree: &'a Tree<'a>,
     values: &'a [Block],
-    factor: Factor,
+    lower: Shared<'a, f64>,
+    key: usize,
 }
 
-impl Assembly<'_> {
+impl Growth<'_> {
     fn blocks(&self, s: usize, p: &mut [f64], tall: usize) {
-        let first = self.plan.first[s];
+        let first = self.tree.first[s];
         p.fill(0.0);
-        for c in 0..self.plan.pivots(s) {
+        for c in 0..self.tree.pivots(s) {
             let mut k = 0;
-            for index in self.start[first + c]..self.start[first + c + 1] {
-                let at = 3 * self.plan.place(s, self.rows[index], &mut k);
+            for index in self.tree.start[first + c]..self.tree.start[first + c + 1] {
+                let at = 3 * self.tree.place(s, self.tree.rows[index], &mut k);
                 let block = self.values[index];
                 for j in 0..3 {
                     let column = &mut p[(3 * c + j) * tall + at..][..3];
@@ -745,113 +754,88 @@ impl Assembly<'_> {
         }
     }
 
-    fn one(
-        &self,
-        s: usize,
-        trunk: bool,
-        p: &mut [f64],
-        updates: &mut [Option<Vec<f64>>],
-        room: &mut Reserve,
-    ) -> Result<(), i64> {
-        let n1 = 3 * self.plan.pivots(s);
-        let n2 = 3 * self.plan.beyond(s).len();
+    fn one(&self, s: usize, trunk: bool, updates: &mut [Option<Vec<f64>>]) -> Result<(), i64> {
+        let (tree, own) = (self.tree, self.tree.range(s));
+        let p = unsafe { self.lower.part_of_this_thread_alone(own.start, own.len()) };
+        let n1 = 3 * tree.pivots(s);
+        let n2 = 3 * tree.beyond(s).len();
         let tall = n1 + n2;
         self.blocks(s, p, tall);
-        let kids = &self.child[self.children[s]..self.children[s + 1]];
+        let kids = &tree.child[tree.children[s]..tree.children[s + 1]];
         let mut mappings = Vec::with_capacity(kids.len());
         for &c in kids {
-            if let Some(v) = &updates[c] {
-                let m = Mapping::new(&self.plan, s, c);
-                m.add(v, p, tall, 0, 0..m.inner);
-                mappings.push((c, m));
+            let Some(v) = updates[c].take().or_else(|| room().left.remove(&(self.key, c))) else { continue };
+            let m = Mapping::new(tree, s, c);
+            m.add(&v, p, tall, 0, 0..m.inner);
+            mappings.push((v, m));
+        }
+        let mut end = if tree.diagonal(p, n1, n2, trunk) { Ok(()) } else { Err(s as i64 + 1) };
+        if end.is_ok() && n2 != 0 {
+            match take(n2 * n2) {
+                Ok(mut u) => {
+                    tree.update(p, &mut u, n1, n2, trunk);
+                    updates[s] = Some(u)
+                }
+                Err(code) => end = Err(code),
             }
         }
-        if !self.factor.diagonal(p, n1, n2, trunk) {
-            return Err(s as i64 + 1);
-        }
-        if n2 != 0 {
-            let mut u = room.take(n2 * n2)?;
-            self.factor.update(p, &mut u, n1, n2, trunk);
-            updates[s] = Some(u);
-        }
-        for (c, m) in mappings {
-            let v = updates[c].take().unwrap();
-            if m.inner < m.place.len() {
-                m.add(&v, updates[s].as_mut().unwrap(), n2, n1, m.inner..m.place.len())
+        for (v, m) in mappings {
+            if let Some(u) = &mut updates[s]
+                && m.inner < m.place.len()
+            {
+                m.add(&v, u, n2, n1, m.inner..m.place.len())
             }
-            room.give(v);
+            room().give(v);
         }
-        Ok(())
-    }
-
-    fn run(&self, order: &[usize], split: usize, lower: &mut [f64], room: &mut Reserve) -> i64 {
-        let mut updates = vec![None; order.len()];
-        let mut failed = 0;
-        for (i, &s) in order.iter().enumerate() {
-            let p = &mut lower[self.plan.range(s)];
-            if let Err(code) = self.one(s, i >= split, p, &mut updates, room) {
-                failed = code;
-                break;
-            }
-        }
-        for v in updates.into_iter().flatten() {
-            room.give(v)
-        }
-        room.finish();
-        failed
+        end
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn factorize(
-    first: Given<usize>,
-    reach: Given<usize>,
-    bound: Given<usize>,
-    children: Given<usize>,
-    child: Given<usize>,
-    panel: Given<usize>,
-    start: Given<usize>,
-    rows: Given<usize>,
+    tree: &Tree,
     values: Given<[[f64; 3]; 3]>,
-    mut lower: Filled<f64>,
+    lower: Shared<f64>,
     order: Given<usize>,
     split: usize,
-    potrf: Potrf,
-    trsm: Trsm,
-    syrk: Syrk,
-    gemm: Gemm,
+    begin: usize,
+    end: usize,
 ) -> i64 {
-    let a = Assembly {
-        plan: Plan { first: &first, reach: &reach, bound: &bound, panel: &panel },
-        children: &children,
-        child: &child,
-        start: &start,
-        rows: &rows,
-        values: &values,
-        factor: Factor { potrf, trsm, syrk, gemm },
-    };
-    ROOM.with_borrow_mut(|r| a.run(&order, split, &mut lower, r))
+    let key = unsafe { lower.part_of_this_thread_alone(0, 0).as_ptr() as usize };
+    let growth = Growth { tree, values: &values, lower, key };
+    let mut updates = vec![None; order.len()];
+    let failed = (begin..end).find_map(|i| growth.one(order[i], i >= split, &mut updates).err());
+    let mut room = room();
+    for (s, v) in updates.into_iter().enumerate() {
+        match v {
+            Some(v) if failed.is_none() => drop(room.left.insert((key, s), v)),
+            Some(v) => room.give(v),
+            None => (),
+        }
+    }
+    failed.unwrap_or(0)
 }
 
-const GROUPS: usize = 6;
+#[unsafe(no_mangle)]
+pub extern "C" fn finished(lower: Given<f64>) {
+    let (key, mut room) = (lower.as_ptr() as usize, room());
+    let left: Vec<_> = room.left.range((key, 0)..(key + 1, 0)).map(|(&of, _)| of).collect();
+    for of in left {
+        let v = room.left.remove(&of).unwrap();
+        room.give(v)
+    }
+    room.finish()
+}
 
 struct Solver<'a> {
-    plan: Plan<'a>,
-    order: &'a [usize],
-    branches: &'a [usize],
-    compact: &'a [i64],
-    inside: usize,
+    tree: &'a Tree<'a>,
     lower: &'a [f64],
+    x: Shared<'a, f64>,
     sides: usize,
     span: usize,
-    trsm: Trsm,
-    gemm: Gemm,
-    trsv: Trsv,
-    gemv: Gemv,
 }
 
 struct Workspace<'a> {
-    x: &'a mut [f64],
     held: &'a mut [f64],
     near: &'a mut [f64],
     which: Vec<usize>,
@@ -862,19 +846,46 @@ struct Group<'a> {
     told: &'a mut [bool],
 }
 
-impl Solver<'_> {
+fn in_group(n: usize, groups: usize) -> usize {
+    if (n / groups).is_multiple_of(2) { n % groups } else { groups - 1 - n % groups }
+}
+
+impl<'a> Solver<'a> {
+    fn new(tree: &'a Tree<'a>, lower: &'a [f64], x: Shared<'a, f64>, sides: usize) -> Self {
+        Self { tree, lower, x, sides, span: 3 * tree.first[tree.order.len()] }
+    }
+
+    fn own(&self, from: usize, many: usize) -> &'a mut [f64] {
+        unsafe { self.x.part_of_this_thread_alone(from, many) }
+    }
+
+    fn branches(&self, group: usize, groups: usize) -> impl Iterator<Item = &[usize]> {
+        let own = self.tree.branches.windows(2).enumerate().filter(move |&(n, _)| in_group(n, groups) == group);
+        own.map(|(_, range)| &self.tree.order[range[0]..range[1]])
+    }
+
+    fn with_room(&self, work: impl FnOnce(&mut Workspace)) -> i64 {
+        let size = self.tree.widest * self.sides;
+        let Ok(mut temp) = take(2 * size) else { return -1 };
+        let (held, near) = temp.split_at_mut(size);
+        work(&mut Workspace { held, near, which: Vec::with_capacity(self.sides) });
+        room().give(temp);
+        0
+    }
+
     fn down(&self, s: usize, w: &mut Workspace, mut group: Option<&mut Group>) {
-        let start = 3 * self.plan.first[s];
-        let later = self.plan.beyond(s);
-        let n1 = 3 * self.plan.pivots(s);
+        let tree = self.tree;
+        let start = 3 * tree.first[s];
+        let later = tree.beyond(s);
+        let n1 = 3 * tree.pivots(s);
         let n2 = 3 * later.len();
         let tall = n1 + n2;
-        let p = &self.lower[self.plan.range(s)];
+        let p = &self.lower[tree.range(s)];
         assert_eq!(p.len(), n1 * tall);
         let large = group.is_none() && n1 * tall * self.sides >= 200000;
         w.which.clear();
         for k in 0..self.sides {
-            let from = &w.x[k * self.span + start..][..n1];
+            let from = self.own(k * self.span + start, n1);
             if from.iter().any(|&v| v != 0.0) {
                 w.near[w.which.len() * n1..][..n1].copy_from_slice(from);
                 w.which.push(k);
@@ -889,13 +900,13 @@ impl Solver<'_> {
         let single = m == 1 && !large;
         unsafe {
             if single {
-                (self.trsv)(&b'L', &b'N', &b'N', &cols, p.as_ptr(), &ld, near.as_mut_ptr(), &1)
+                (tree.dtrsv)(&b'L', &b'N', &b'N', &cols, p.as_ptr(), &ld, near.as_mut_ptr(), &1)
             } else {
-                (self.trsm)(&b'L', &b'L', &b'N', &b'N', &cols, &count, &1.0, p.as_ptr(), &ld, near.as_mut_ptr(), &cols)
+                (tree.dtrsm)(&b'L', &b'L', &b'N', &b'N', &cols, &count, &1.0, p.as_ptr(), &ld, near.as_mut_ptr(), &cols)
             }
         }
         for (i, &k) in w.which.iter().enumerate() {
-            w.x[k * self.span + start..][..n1].copy_from_slice(&near[i * n1..][..n1])
+            self.own(k * self.span + start, n1).copy_from_slice(&near[i * n1..][..n1])
         }
         if n2 == 0 {
             return;
@@ -903,7 +914,7 @@ impl Solver<'_> {
         let held = &mut w.held[..n2 * m];
         if single {
             unsafe {
-                (self.gemv)(
+                (tree.dgemv)(
                     &b'N',
                     &dim(n2),
                     &cols,
@@ -922,7 +933,7 @@ impl Solver<'_> {
             for a in (0..n2).step_by(tile) {
                 let rows = dim(tile.min(n2 - a));
                 unsafe {
-                    (self.gemm)(
+                    (tree.dgemm)(
                         &b'N',
                         &b'N',
                         &rows,
@@ -942,7 +953,7 @@ impl Solver<'_> {
         }
         for (k, &side) in w.which.iter().enumerate() {
             let mut own = group.as_mut().map(|g| {
-                let values = &mut g.values[side * self.inside..][..self.inside];
+                let values = &mut g.values[side * tree.inside..][..tree.inside];
                 if !g.told[side] {
                     values.fill(0.0);
                     g.told[side] = true
@@ -951,8 +962,8 @@ impl Solver<'_> {
             });
             for (i, &node) in later.iter().enumerate() {
                 let dest = match &mut own {
-                    Some(v) if self.compact[node] >= 0 => &mut v[3 * self.compact[node] as usize..],
-                    _ => &mut w.x[side * self.span + 3 * node..],
+                    Some(v) if tree.compact[node] >= 0 => &mut v[3 * tree.compact[node] as usize..],
+                    _ => self.own(side * self.span + 3 * node, 3),
                 };
                 for a in 0..3 {
                     dest[a] -= held[k * n2 + 3 * i + a]
@@ -962,27 +973,28 @@ impl Solver<'_> {
     }
 
     fn up(&self, s: usize, w: &mut Workspace, trunk: bool) {
-        let start = 3 * self.plan.first[s];
-        let later = self.plan.beyond(s);
-        let n1 = 3 * self.plan.pivots(s);
+        let tree = self.tree;
+        let start = 3 * tree.first[s];
+        let later = tree.beyond(s);
+        let n1 = 3 * tree.pivots(s);
         let n2 = 3 * later.len();
         let tall = n1 + n2;
-        let p = &self.lower[self.plan.range(s)];
+        let p = &self.lower[tree.range(s)];
         assert_eq!(p.len(), n1 * tall);
         let m = self.sides;
         let large = trunk && n1 * tall * m >= 200000;
         let held = &mut w.held[..n2 * m];
         for k in 0..m {
             for (i, &node) in later.iter().enumerate() {
-                held[k * n2 + 3 * i..][..3].copy_from_slice(&w.x[k * self.span + 3 * node..][..3])
+                held[k * n2 + 3 * i..][..3].copy_from_slice(self.own(k * self.span + 3 * node, 3))
             }
         }
         let (cols, count, ld, pitch) = (dim(n1), dim(m), dim(tall), dim(self.span));
-        let y = &mut w.x[start..][..(m - 1) * self.span + n1];
+        let y = self.own(start, (m - 1) * self.span + n1);
         if m == 1 && !large {
             unsafe {
                 if n2 > 0 {
-                    (self.gemv)(
+                    (tree.dgemv)(
                         &b'T',
                         &dim(n2),
                         &cols,
@@ -996,7 +1008,7 @@ impl Solver<'_> {
                         &1,
                     )
                 }
-                (self.trsv)(&b'L', &b'T', &b'N', &cols, p.as_ptr(), &ld, y.as_mut_ptr(), &1)
+                (tree.dtrsv)(&b'L', &b'T', &b'N', &cols, p.as_ptr(), &ld, y.as_mut_ptr(), &1)
             }
             return;
         }
@@ -1005,7 +1017,7 @@ impl Solver<'_> {
             for a in (0..n1).step_by(tile) {
                 let rows = dim(tile.min(n1 - a));
                 unsafe {
-                    (self.gemm)(
+                    (tree.dgemm)(
                         &b'T',
                         &b'N',
                         &rows,
@@ -1023,109 +1035,75 @@ impl Solver<'_> {
                 }
             }
         }
-        unsafe { (self.trsm)(&b'L', &b'L', &b'T', &b'N', &cols, &count, &1.0, p.as_ptr(), &ld, y.as_mut_ptr(), &pitch) }
+        unsafe {
+            (tree.dtrsm)(&b'L', &b'L', &b'T', &b'N', &cols, &count, &1.0, p.as_ptr(), &ld, y.as_mut_ptr(), &pitch)
+        }
     }
+}
 
-    fn solve(&self, w: &mut Workspace, half: i32, blocks: &mut [f64]) {
-        let trunk = &self.order[*self.branches.last().unwrap()..];
-        if half >= 0 {
-            let m = self.sides;
-            let mut told = vec![false; GROUPS * m];
-            for g in 0..GROUPS {
-                let mut group = Group {
-                    values: &mut blocks[g * m * self.inside..][..m * self.inside],
-                    told: &mut told[g * m..][..m],
-                };
-                for (n, range) in self.branches.windows(2).enumerate() {
-                    let k = if n / GROUPS % 2 == 0 { n % GROUPS } else { GROUPS - 1 - n % GROUPS };
-                    if k == g {
-                        for &s in &self.order[range[0]..range[1]] {
-                            self.down(s, w, Some(&mut group))
-                        }
-                    }
-                }
-            }
+#[unsafe(no_mangle)]
+pub extern "C" fn down(
+    tree: &Tree,
+    lower: Given<f64>,
+    x: Shared<f64>,
+    sides: usize,
+    group: usize,
+    groups: usize,
+    beside: Shared<f64>,
+    told: Shared<bool>,
+) -> i64 {
+    let (solver, size) = (Solver::new(tree, &lower, x, sides), sides * tree.inside);
+    let mut own = unsafe {
+        Group {
+            values: beside.part_of_this_thread_alone(group * size, size),
+            told: told.part_of_this_thread_alone(group * sides, sides),
+        }
+    };
+    solver.with_room(|w| solver.branches(group, groups).flatten().for_each(|&s| solver.down(s, w, Some(&mut own))))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn across(
+    tree: &Tree,
+    lower: Given<f64>,
+    x: Shared<f64>,
+    sides: usize,
+    way: i32,
+    beside: Given<f64>,
+    told: Given<bool>,
+) -> i64 {
+    let solver = Solver::new(tree, &lower, x, sides);
+    solver.with_room(|w| {
+        if way >= 0 {
             let mut offset = 0;
-            for &s in trunk {
-                let start = 3 * self.plan.first[s];
-                let size = 3 * self.plan.pivots(s);
-                for (k, &used) in told.iter().enumerate() {
-                    if !used {
-                        continue;
-                    }
-                    let src = &blocks[k * self.inside + offset..][..size];
-                    let dest = &mut w.x[(k % m) * self.span + start..][..size];
+            for &s in tree.trunk() {
+                let start = 3 * tree.first[s];
+                let size = 3 * tree.pivots(s);
+                for (k, _) in told.iter().enumerate().filter(|&(_, &used)| used) {
+                    let src = &beside[k * tree.inside + offset..][..size];
+                    let dest = solver.own((k % sides) * solver.span + start, size);
                     for i in 0..size {
                         dest[i] += src[i]
                     }
                 }
                 offset += size;
             }
-            for &s in trunk {
-                self.down(s, w, None)
+            for &s in tree.trunk() {
+                solver.down(s, w, None)
             }
         }
-        if half <= 0 {
-            for &s in trunk.iter().rev() {
-                self.up(s, w, true)
-            }
-            for pair in self.branches.windows(2) {
-                for &s in self.order[pair[0]..pair[1]].iter().rev() {
-                    self.up(s, w, false)
-                }
+        if way <= 0 {
+            for &s in tree.trunk().iter().rev() {
+                solver.up(s, w, true)
             }
         }
-    }
+    })
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn substitute(
-    first: Given<usize>,
-    reach: Given<usize>,
-    bound: Given<usize>,
-    panel: Given<usize>,
-    order: Given<usize>,
-    branches: Given<usize>,
-    compact: Given<i64>,
-    widest: usize,
-    inside: usize,
-    lower: Given<f64>,
-    mut x: Filled<f64>,
-    sides: usize,
-    half: i32,
-    trsm: Trsm,
-    gemm: Gemm,
-    trsv: Trsv,
-    gemv: Gemv,
-) -> i64 {
-    let span = 3 * first[order.len()];
-    if sides == 0 || span == 0 {
-        return 0;
-    }
-    assert_eq!(x.len(), span * sides);
-    let solver = Solver {
-        plan: Plan { first: &first, reach: &reach, bound: &bound, panel: &panel },
-        order: &order,
-        branches: &branches,
-        compact: &compact,
-        inside,
-        lower: &lower,
-        sides,
-        span,
-        trsm,
-        gemm,
-        trsv,
-        gemv,
-    };
-    ROOM.with_borrow_mut(|room| {
-        let size = widest * sides;
-        let blocks = if half < 0 { 0 } else { GROUPS * inside * sides };
-        let Ok(mut temp) = room.take(2 * size + blocks) else { return -1 };
-        let (held, rest) = temp.split_at_mut(size);
-        let (near, groups) = rest.split_at_mut(size);
-        let mut work = Workspace { x: &mut x, held, near, which: Vec::with_capacity(sides) };
-        solver.solve(&mut work, half, groups);
-        room.give(temp);
-        0
+pub extern "C" fn up(tree: &Tree, lower: Given<f64>, x: Shared<f64>, sides: usize, group: usize, groups: usize) -> i64 {
+    let solver = Solver::new(tree, &lower, x, sides);
+    solver.with_room(|w| {
+        solver.branches(group, groups).flat_map(|own| own.iter().rev()).for_each(|&s| solver.up(s, w, false))
     })
 }

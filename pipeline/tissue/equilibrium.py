@@ -518,8 +518,8 @@ class System(device.Sent):
         if not np.abs(D).max(initial=0) < self.length:
             return 0.0, None
         told = device.given(np.array([1.0, 0.0]), f)
-        given = self.sent("x", x, Vector), device.given(move, Vector), told
-        device.run(elements.keeps, len(self.cells.corners), self.cells.cubes, *given)
+        given = self.sent("x", x, Vector), device.given(move, Vector)
+        device.listed(elements.keeps, len(self.cells.corners), self.cells.cubes, *given, count=told)
         return self.on.lists.advance(P, D, bow, told)
 
     def allowed(self, x, move, P, D, bow=None):

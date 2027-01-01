@@ -277,7 +277,9 @@ def _region(path):
     return _open["region"]
 
 
-def _reach(path, place, source, key, before=None):
+def _reach(path, place, source, key, before=None, threads=None):
+    if threads:
+        os.environ["PIPELINE_JOBS"] = str(threads)
     own, count, begin = _region(path), [0], time.perf_counter()
 
     def log(report):
@@ -530,7 +532,7 @@ def run(
     log=print,
     side=None,
     folder=None,
-    threads=1,
+    threads=None,
     keep_regions=True,
     warm=False,
     poses=(),
@@ -548,8 +550,8 @@ def run(
             anatomy.release()
         works.append(work)
     del halves
-    workers = workers or device.workers(parallel.jobs())
-    given = {"PIPELINE_JOBS": str(threads), "OPENBLAS_NUM_THREADS": str(threads)}
+    cores, workers = parallel.jobs(), workers or device.workers(parallel.jobs())
+    given = {"PIPELINE_JOBS": str(threads or 1), "OPENBLAS_NUM_THREADS": str(threads or 1)}
     before, running = {k: os.environ.get(k) for k in given}, {}
     os.environ.update(given)
     try:
@@ -558,7 +560,8 @@ def run(
                 while len(running) < workers and (ready := _longest_first(works)):
                     work, place, source = ready[0]
                     work.busy.add(place)
-                    running[pool.submit(_reach, *work.job(place, source))] = work, place, source
+                    each = threads or device.threads(cores, min(workers, len(running) + len(ready)))
+                    running[pool.submit(_reach, *work.job(place, source), each)] = work, place, source
                 if not running:
                     break
                 for future in wait(running, return_when=FIRST_COMPLETED).done:

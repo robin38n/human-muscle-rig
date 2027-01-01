@@ -47,8 +47,9 @@ def planar(pairs: wp.array2d(dtype=wp.int32), x: wp.array(dtype=Vector), t: int,
     return (x[pairs[t, 1]] - base) * inverse[0, k] + (x[pairs[t, 2]] - base) * inverse[1, k]
 
 
-@device.kernel
+@device.shared
 def taut(
+    begin: int,
     pairs: wp.array2d(dtype=wp.int32),
     x: wp.array(dtype=Vector),
     inverse: wp.array(dtype=Flat),
@@ -57,7 +58,7 @@ def taut(
     pushed: wp.array(dtype=Vector),
     curve: wp.array2d(dtype=Matrix),
 ):
-    t, half, one, two = wp.tid(), f(0.5), f(1.0), f(2.0)
+    t, half, one, two = begin + wp.tid(), f(0.5), f(1.0), f(2.0)
     a, b = planar(pairs, x, t, inverse[t], 0), planar(pairs, x, t, inverse[t], 1)
     p, q, r = wp.length_sq(a) - one, wp.length_sq(b) - one, wp.dot(a, b)
     d = half * (p - q)
@@ -103,8 +104,9 @@ def spanned(a: Arms, c: Matrix, t: int, curve: wp.array2d(dtype=Matrix)):
             curve[t, slot(i, j)] = a[i] * a[j] * c
 
 
-@device.kernel
+@device.shared
 def folds(
+    begin: int,
     pairs: wp.array2d(dtype=wp.int32),
     x: wp.array(dtype=Vector),
     shares: wp.array(dtype=Arms),
@@ -114,7 +116,7 @@ def folds(
     pushed: wp.array(dtype=Vector),
     curve: wp.array2d(dtype=Matrix),
 ):
-    t, none = wp.tid(), f(0.0)
+    t, none = begin + wp.tid(), f(0.0)
     at, a = four(pairs, x, t), shares[t]
     way = a[0] * at[0] + a[1] * at[1] + a[2] * at[2] + a[3] * at[3]
     long = wp.max(wp.length(way), f(1e-300))
@@ -133,8 +135,9 @@ def folds(
         handed(pairs, t, i, a[i] * firm[t] * over * way, pushed)
 
 
-@device.kernel
+@device.shared
 def opens(
+    begin: int,
     pairs: wp.array2d(dtype=wp.int32),
     x: wp.array(dtype=Vector),
     shares: wp.array(dtype=Arms),
@@ -145,7 +148,7 @@ def opens(
     pushed: wp.array(dtype=Vector),
     curve: wp.array2d(dtype=Matrix),
 ):
-    t = wp.tid()
+    t = begin + wp.tid()
     at, a = four(pairs, x, t), shares[t]
     short = levels[t] - wp.dot(a[0] * at[0] + a[1] * at[1] + a[2] * at[2], ways[t])
     if curve.shape[0] > 0:
@@ -160,8 +163,9 @@ def opens(
         handed(pairs, t, i, -a[i] * firm[t] * short * ways[t], pushed)
 
 
-@device.kernel
+@device.shared
 def pulls(
+    begin: int,
     pairs: wp.array2d(dtype=wp.int32),
     x: wp.array(dtype=Vector),
     faces: wp.array2d(dtype=Vector),
@@ -171,7 +175,7 @@ def pulls(
     pushed: wp.array(dtype=Vector),
     curve: wp.array2d(dtype=Matrix),
 ):
-    t, none, one, comes = wp.tid(), f(0.0), f(1.0), f(COMES)
+    t, none, one, comes = begin + wp.tid(), f(0.0), f(1.0), f(COMES)
     at = wp.matrix_from_rows(x[pairs[t, 0]], faces[t, 0], faces[t, 1], faces[t, 2])
     near = nearest(FACE, at)
     d = wp.sqrt(near.square)
@@ -199,8 +203,9 @@ def pulls(
     handed(pairs, t, 0, slope * w, pushed)
 
 
-@device.kernel
+@device.shared
 def bonds(
+    begin: int,
     pairs: wp.array2d(dtype=wp.int32),
     x: wp.array(dtype=Vector),
     firm: wp.array(dtype=f),
@@ -208,7 +213,7 @@ def bonds(
     pushed: wp.array(dtype=Vector),
     curve: wp.array2d(dtype=Matrix),
 ):
-    t = wp.tid()
+    t = begin + wp.tid()
     if curve.shape[0] > 0:
         emptied(curve, t)
         curve[t, slot(0, 0)] = firm[t] * wp.identity(n=3, dtype=f)
@@ -221,8 +226,9 @@ def bonds(
     handed(pairs, t, 1, -firm[t] * off, pushed)
 
 
-@device.kernel
+@device.shared
 def stretch(
+    begin: int,
     pairs: wp.array2d(dtype=wp.int32),
     x: wp.array(dtype=Vector),
     inverse: wp.array(dtype=Flat),
@@ -232,7 +238,7 @@ def stretch(
     sharp: wp.array2d(dtype=Matrix),
     soft: wp.array2d(dtype=Matrix),
 ):
-    t, one, two = wp.tid(), f(1.0), f(2.0)
+    t, one, two = begin + wp.tid(), f(1.0), f(2.0)
     a, b = planar(pairs, x, t, inverse[t], 0), planar(pairs, x, t, inverse[t], 1)
     c00, c01, c11 = wp.length_sq(a), wp.dot(a, b), wp.length_sq(b)
     det = c00 * c11 - c01 * c01
@@ -276,8 +282,9 @@ def stretch(
             bounded(bent, scale[t], t, soft)
 
 
-@device.kernel
+@device.shared
 def bend(
+    begin: int,
     pairs: wp.array2d(dtype=wp.int32),
     x: wp.array(dtype=Vector),
     rest: wp.array(dtype=f),
@@ -286,7 +293,7 @@ def bend(
     pushed: wp.array(dtype=Vector),
     curve: wp.array2d(dtype=Matrix),
 ):
-    t, whole, two = wp.tid(), f(2.0 * wp.pi), f(2.0)
+    t, whole, two = begin + wp.tid(), f(2.0 * wp.pi), f(2.0)
     at = four(pairs, x, t)
     e = at[1] - at[0]
     a, b, long = wp.cross(e, at[2] - at[0]), wp.cross(at[3] - at[0], e), wp.length(e)
@@ -322,7 +329,7 @@ class Layer(device.Sent):
         return self.kernel, len(self.pairs), self.sent("pairs", self.pairs, wp.int32), x, *own
 
     def press(self, x, told, pushed):
-        device.run(*self._given(x), told, pushed, *[device.zeros((0, 0), Matrix)] * self.curves)
+        device.run(*self._given(x), told, pushed, *[device.zeros((0, 0), Matrix)] * self.curves, whole=True)
 
     def bend(self, x):
         curves = [device.empty((len(self.pairs), 10), Matrix) for _ in range(self.curves)]

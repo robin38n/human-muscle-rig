@@ -144,8 +144,9 @@ def reach_of(s: Surface, t: int):
     return wp.min(a, wp.min(s.reach[s.pairs[t, 2]], s.reach[s.pairs[t, 3]]))
 
 
-@device.kernel
+@device.listing
 def closing(
+    begin: int,
     s: Surface,
     x: wp.array(dtype=Vector),
     which: wp.array(dtype=wp.int32),
@@ -153,7 +154,7 @@ def closing(
     count: wp.array(dtype=wp.int32),
     found: wp.array(dtype=wp.int32),
 ):
-    t = wp.tid()
+    t = begin + wp.tid()
     if which.shape[0] > 0:
         t = which[t]
     kind = wp.where(t < s.faces, FACE, EDGE)
@@ -369,8 +370,9 @@ def leeway(s: Surface, bow: wp.array(dtype=f), t: int, raw: Four, by: Four):
     return most * wp.min(f(2.0) * wp.sqrt(off / far), f(1.0))
 
 
-@device.kernel
+@device.listing
 def advance(
+    begin: int,
     s: Surface,
     x: wp.array(dtype=Vector),
     move: wp.array(dtype=Vector),
@@ -380,7 +382,7 @@ def advance(
     found: wp.array(dtype=wp.int32),
     times: wp.array(dtype=f),
 ):
-    t, one, slack = wp.tid(), f(1.0), f(SLACK)
+    t, one, slack = begin + wp.tid(), f(1.0), f(SLACK)
     if which.shape[0] > 0:
         t = which[t]
     kind = wp.where(t < s.faces, FACE, EDGE)
