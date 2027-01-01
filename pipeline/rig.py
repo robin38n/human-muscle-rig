@@ -244,12 +244,13 @@ def _unit(v):
 
 def _placed(joint, structures, mesh=lattice.part_mesh):
     if "rolling" not in joint["at"]:
-        return _position(joint["at"], structures, mesh)
+        return _position(joint["at"], structures, mesh), {}
     spec = joint["at"]["rolling"]
     still, moving = (meshops.merge([mesh(p) for p in _parts(structures, ref)]) for ref in spec["bones"])
     start = _ball(still[0], moving[0])
     axis = _axis(joint["dof"]["flexion"], start, None, moving[0].mean(0), structures, mesh)
-    return _rolling(still, moving, axis, start, np.arange(spec["from"], spec["to"] + 1, 10), spec["apart"])
+    bends = np.arange(spec["from"], spec["to"] + 1, 10)
+    return _rolling(still, moving, axis, start, bends, spec["apart"]), {"flexion": axis}
 
 
 def _axis(spec, position, child, bound, structures, mesh=lattice.part_mesh):
@@ -260,8 +261,7 @@ def _axis(spec, position, child, bound, structures, mesh=lattice.part_mesh):
         axis = _unit(_position(axis["towards"], structures, mesh) - position)
     elif isinstance(axis, dict) and "across" in axis:
         pts = _points(structures, axis["across"], mesh)
-        middle = _position(axis["round"], structures, mesh) if "round" in axis else position
-        near = pts[np.linalg.norm(pts - middle, axis=1) < axis.get("reach", 0.045)]
+        near = pts[np.linalg.norm(pts - position, axis=1) < axis.get("reach", 0.045)]
         axis = solvers.principal_ways(near)[0]
     elif isinstance(axis, dict):
         ((kind, refs),) = axis.items()
@@ -313,11 +313,11 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
 
     base = {}
     for joint in config["joints"]:
-        position = _placed(joint, structures, mesh)
+        position, axes = _placed(joint, structures, mesh)
         paired = joint.get("side") == "paired"
         if not paired:
             position[0] = 0.0
-        base[joint["name"]] = {"spec": joint, "position": position, "paired": paired}
+        base[joint["name"]] = {"spec": joint, "position": position, "paired": paired, "axes": axes}
     bound = {}
     for s in structures.values():
         for part in s.parts if s.layer == "bones" else ():
@@ -333,7 +333,10 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
         child = base[children[name][0]]["position"] if name in children else None
         centre = np.concatenate(bound[name]).mean(0) if name in bound else None
         entry["dof"] = dof
-        entry["axes"] = {k: _axis(v, entry["position"], child, centre, structures, mesh) for k, v in dof.items()}
+        entry["axes"] = {
+            k: entry["axes"][k] if k in entry["axes"] else _axis(v, entry["position"], child, centre, structures, mesh)
+            for k, v in dof.items()
+        }
         entry["ends"] = [
             _position(v["axis"]["towards"], structures, mesh) for v in dof.values() if "towards" in v["axis"]
         ]

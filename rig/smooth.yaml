@@ -24,6 +24,7 @@ poses:
   knee bent 90: {shin: {flexion: 90}}
   knee bent 100: {shin: {flexion: 100}}
   knee bent 140: {shin: {flexion: 140}}
+  knee bent 155: {shin: {flexion: 155}}
   toes bent up 60: {toes: {extension: 60}}
   foot down 45: {foot: {dorsiflexion: -45}}
   foot down 60: {foot: {dorsiflexion: -60}}
@@ -650,6 +651,16 @@ places:
     of: [iliotibial_tract]
     measures:
       over: {limit: {male: 0.4, female: 0.3}, of: [patella, vastus_lateralis], under: [iliotibial_tract], within: 8}
+  leg-15:
+    where: front of the thigh over the outer condyle, knee bent as far as it goes
+    pose: knee bent 155
+    view: [330, 5]
+    at: {male: [-0.083, 0.415, 0.108], female: [-0.075, 0.381, 0.105]}
+    radius: 40
+    part: leg
+    of: [rectus_femoris, vastus_lateralis]
+    measures:
+      over: {limit: {male: 0.1, female: 0.1}, of: [femur], under: [rectus_femoris, vastus_lateralis], within: 14}
 
 everywhere:
   poses: [rest, arms forward 90 and knees bent 60, arms forward 130 and fists, arms overhead, hang, arms out 45 and turned out, arms out 45 and turned in, arms out 90 and elbows bent, arms out 150, arm across the chest, arms back 50, arms far back, blades up, blades back and down, trunk forward, trunk back, trunk to the left, trunk to the right, turned to the left, turned to the right, hips and knees bent 90, squatting]

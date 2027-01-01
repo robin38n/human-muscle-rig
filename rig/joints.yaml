@@ -141,7 +141,7 @@ joints:
     at: {rolling: {bones: [femur, tibia], from: 20, to: 150, apart: 0.003}}
     ease: 1
     dof:
-      flexion: {axis: {across: [femur], round: {ball: [femur, tibia]}}, positive: [0, 0, -1]}
+      flexion: {axis: {across: [femur]}, positive: [0, 0, -1]}
       rotation: {axis: bone}
   - name: foot
     side: paired
@@ -184,7 +184,7 @@ riders:
   trapezius_outer: {parent: scapula, at: [-0.1218, 0.0920, -0.0348], keeps: spine_05}
   trapezius_clavicle: {parent: clavicle, at: [-0.0780, 0.0310, -0.0580], keeps: spine_05}
   fibula_head: {parent: shin, at: [-0.0409, -0.0480, -0.0099], keeps: thigh}
-  kneecap: {parent: shin_ease1, at: [0, 0.094, -0.046], glides: {of: shin, share: 0.15}}
+  kneecap: {parent: shin_ease1, at: [0, 0.079, -0.045], glides: {of: shin, share: 0.16}}
 
 limbs:
   upper_arm: {joined: 0.06}
@@ -993,14 +993,21 @@ binding:
       - {joint: shin, span: [-0.14, 0.08], halfway: 1, muscles: [semitendinosus, semimembranosus, gracilis, sartorius]}
       - &on_the_kneecap
         joint: shin
-        span: [-0.11, 0]
-        halfway: 0.25
+        span: [-0.112, -0.006]
+        halfway: 0.12
         rider: kneecap
+        lifted: {bones: [femur], within: 0.046, much: 0.36, until: [-0.04, -0.02]}
         onward: [0.017, 0.036]
-        muscles: [rectus_femoris, vastus_intermedius, vastus_lateralis, patellar_ligament]
+        muscles: [rectus_femoris, vastus_intermedius, patellar_ligament]
       - <<: *on_the_kneecap
-        span: [-0.095, 0.01]
-        lifted: {bones: [femur], within: 0.05, much: 0.9, until: [-0.02, 0.03]}
+        span: [-0.1, 0.007]
+        halfway: 0.35
+        lifted: {bones: [femur], within: 0.045, much: 0.34, until: [-0.027, 0.003]}
+        muscles: [vastus_lateralis]
+      - <<: *on_the_kneecap
+        span: [-0.102, 0.008]
+        halfway: 0.25
+        lifted: {bones: [femur], within: 0.05, much: 0.75, until: [-0.008, 0.04]}
         muscles: [vastus_medialis]
       - {joint: shin, span: [-0.10, 0.03], halfway: 1, muscles: [gastrocnemius_medial, gastrocnemius_lateral, soleus]}
       - {joint: shin, span: [-0.05, 0.05], muscles: [popliteus]}

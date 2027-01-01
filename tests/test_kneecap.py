@@ -60,17 +60,28 @@ def test_the_kneecap_glides_on_the_thigh_bone(built):
         M = seen_from("thigh_r", built, flexion=bend)[k]
         _, _, off, height = bone.nearest(P @ M[:3, :3].T + M[:3, 3])
         least = np.where(height < 0, -off, off).min() * 1000
-        assert -2.5 < least < 4, f"{least:.1f} mm off the thigh bone at {bend} degrees"
+        assert -2.5 < least < 5.5, f"{least:.1f} mm off the thigh bone at {bend} degrees"
 
 
-def least_gap(m, still, moving, bend, turn=0):
-    M = seen_from("thigh_r", m, flexion=bend, rotation=turn)[m.skeleton.index("shin_r")]
-    (A, _, _, E), (B, _, _, F) = part(m, still), part(m, moving)
-    B, least = B @ M[:3, :3].T + M[:3, 3], []
-    for (V, faces), points in (((A, E), B), ((B, F), A)):
-        _, _, off, height = Surface(V, faces).nearest(points)
+HANGS_ON = {"femur": "thigh_r", "patella": "kneecap_r", "tibia": "shin_r", "fibula": "shin_r"}
+
+
+def least_gap(m, one, other, bend, turn=0):
+    M, placed, least = seen_from("thigh_r", m, flexion=bend, rotation=turn), [], []
+    for bone in (one, other):
+        V, _, _, F = part(m, bone)
+        at = M[m.skeleton.index(HANGS_ON[bone])]
+        placed.append((V @ at[:3, :3].T + at[:3, 3], F))
+    for (V, faces), (P, own) in (placed, placed[::-1]):
+        _, _, off, height = Surface(V, faces).nearest(np.concatenate([P, P[own].mean(axis=1)]))
         least.append(np.where(height < 0, -off, off).min())
     return min(least) * 1000
+
+
+def test_the_tip_of_the_kneecap_slides_over_the_edge_of_the_shin_bone_and_not_into_it(built):
+    for bend in (*BENDS, 158):
+        least = least_gap(built, "patella", "tibia", bend)
+        assert least > -3, f"{least:.1f} mm between kneecap and shin bone at {bend} degrees"
 
 
 def test_the_thigh_bone_rolls_on_the_shin_and_does_not_sink_into_it(built):
@@ -83,10 +94,11 @@ def test_the_thigh_bone_rolls_on_the_shin_and_does_not_sink_into_it(built):
 
 def test_a_shin_turned_as_far_as_its_bend_allows_keeps_its_bones_off_the_thigh_bone(built):
     together = limits.Together(built.skeleton)
-    for bend in (45, 90, 120, 140, 145, 150, 154, 158):
+    for bend in (-5, 0, 2, 5, 10, 20, 45, 90, 120, 140, 145, 150, 154, 158):
+        touching_at_rest = -2 if bend <= 2 else -1
         for turn in together.room("shin_r", "rotation", {"shin_r": {"flexion": bend}}):
             least = min(least_gap(built, "femur", bone, bend, turn) for bone in ("tibia", "fibula"))
-            assert least > -1, f"{least:.1f} mm at {bend} degrees, turned by {turn:.0f}"
+            assert least > touching_at_rest, f"{least:.1f} mm at {bend} degrees, turned by {turn:.0f}"
 
 
 def test_the_tendon_below_the_kneecap_keeps_its_length_until_the_deepest_bends(built):

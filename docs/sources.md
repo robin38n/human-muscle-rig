@@ -188,7 +188,7 @@ What the joints `shin` and `kneecap` in `rig/joints.yaml` go by.
 | the cartilage between them | both layers together 3.6 mm thick on the inner side and 4.4 on the outer in 57 men, 2.9 and 3.6 in 40 women | [Osteoarthritis Cartilage 2007;15:666](https://doi.org/10.1016/j.joca.2006.12.003) |
 | the kneecap's share of the bend | it turned 65 % as far as the knee bent in 97 healthy people, and 0.66 times as far, evenly up to a bend of 165, in nine | [Knee 2023;41:9](https://doi.org/10.1016/j.knee.2022.12.011), [Int Orthop 2013](https://doi.org/10.1007/s00264-013-1958-6) |
 
-One axis cannot roll both ends as measured. The axis of the knee stands where the two bones stay 3 mm apart, about the thickness of the cartilage, as evenly as they can from 20 to 150 degrees. That is worked out on the bones of each body. The place of the kneecap's axis is a choice of this project: there it stays near the thigh bone and the tendon below it keeps its length best over the whole bend, on both bodies. That it takes its share of a turn of the shin about its own bone as well is another.
+One axis cannot roll both ends as measured. The axis of the knee stands where the two bones stay 3 mm apart, about the thickness of the cartilage, as evenly as they can from 20 to 150 degrees. That is worked out on the bones of each body. The place of the kneecap's axis is a choice of this project: there it stays near the thigh bone, its tip, which rests on the shin bone when the knee is straight, hardly sinks into it, and the tendon below it keeps its length best over the whole bend, on both bodies. That it takes its share of a turn of the shin about its own bone as well is another.
 
 ## The weight of the body's parts
 
