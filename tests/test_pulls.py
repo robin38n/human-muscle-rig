@@ -172,6 +172,16 @@ def test_a_muscle_of_the_arm_is_as_strong_beside_others_as_its_section_is_large(
     assert least / 1.15 < share < most * 1.15
 
 
+@pytest.mark.parametrize("angle", [-60, -90, -120])
+def test_with_the_arm_drawn_back_the_middle_of_the_deltoid_is_stretched_less_than_its_front_and_more_than_its_rear(
+    body, angle
+):
+    drawn_back = body.motion.solve({"upper_arm": {"flexion": angle}})
+    found = stretch.ratios(body.skeleton, stretch._drawn(body.skeleton, {*DELTOID}), drawn_back)
+    front, middle, rear = (found[part] for part in DELTOID)
+    assert rear < middle < front
+
+
 def test_another_body_has_its_places_where_its_tissue_went_and_winds_round_what_is_as_much_smaller():
     if not (build_of("female") / "model.pkl").exists():
         pytest.skip("build the female model first")

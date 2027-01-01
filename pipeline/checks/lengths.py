@@ -249,7 +249,9 @@ def check_pulling(m, clips, motion, paths=None, does=None):
     apart = [(0.0, "none")]
     for muscle, own in zip(paths, rest["stretch"]):
         if muscle in alone:
-            by = np.abs(longer["stretch"][muscle] - longer["work"][muscle]) / own
+            known = does.get(muscle, {}).keys() | series.keys() - turned.keys()
+            judged = np.repeat([name in known for name in series], [len(q) for q in series.values()])
+            by = np.abs(longer["stretch"][muscle] - longer["work"][muscle]) / own * judged
             apart.append((float(by.max()), "{} at {} step {}".format(muscle, *step_of(int(by.argmax())))))
     apart.sort(reverse=True)
     problems += [f"{where} is stretched otherwise than it pulls by {by:.2f}" for by, where in apart if by > APART][:5]
@@ -271,6 +273,6 @@ def check_pulling(m, clips, motion, paths=None, does=None):
         f"{len(found)} directions of {len(paths)} paths of the stretch and {len(strands)} lines of work over "
         f"{len(turned)} ranges; the furthest the wrong way {found[0][0] * 100:.2f} cm (limit {LEVER * 100:g}), "
         f"{found[0][1]}; a line for the stretch alone at most {apart[0][0]:.2f} of a muscle's length from the others "
-        f"(limit {APART:g}), {apart[0][1]}; {len(jumped)} jumps in {len(Q)} steps and frames"
+        f"in what the muscle does (limit {APART:g}), {apart[0][1]}; {len(jumped)} jumps in {len(Q)} steps and frames"
     )
     return not problems, "; ".join(problems + [detail])
