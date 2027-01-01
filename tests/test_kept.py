@@ -101,6 +101,13 @@ class Shape:
     tags: set
 
 
+def test_a_result_that_another_run_made_anew_out_of_nothing_kept_has_nothing_to_settle(tmp_path):
+    stamp, said = tmp_path / "shade.json", []
+    stamp.write_text(json.dumps({"used": {"files": {}}}), encoding="utf-8")
+    kept._settle(stamp, said.append)
+    assert not said
+
+
 def test_key_changes_with_every_kind_of_value(tmp_path):
     path = tmp_path / "a.yaml"
     path.write_text("x: 1")
