@@ -344,6 +344,39 @@ places:
     of: [palmaris_longus]
     measures:
       over: {limit: {male: 0.1, female: 0.1}, of: [flexor_retinaculum], under: [palmaris_longus], within: 12}
+  arm-12:
+    where: outer side of the bent elbow, between brachioradialis and triceps
+    pose: elbow bent 100
+    view: [240, 0]
+    at: {male: [-0.222, 1.09, 0.06], female: [-0.198, 1.002, 0.061]}
+    radius: 26
+    part: arm
+    follow: [triceps_lateral]
+    of: [brachioradialis]
+    measures:
+      open: {limit: {male: 0.1, female: 0.1}, bare: [humerus]}
+  arm-13:
+    where: outer side of the elbow bent far, between brachioradialis and triceps
+    pose: elbow bent 145
+    view: [240, 0]
+    at: {male: [-0.222, 1.09, 0.06], female: [-0.198, 1.002, 0.061]}
+    radius: 26
+    part: arm
+    follow: [triceps_lateral]
+    of: [brachioradialis]
+    measures:
+      open: {limit: {male: 0.1, female: 0.1}, bare: [humerus]}
+  arm-14:
+    where: front of the bent elbow, between brachioradialis and brachialis
+    pose: elbow bent 100
+    view: [300, 15]
+    at: {male: [-0.22, 1.08, 0.072], female: [-0.197, 0.992, 0.072]}
+    radius: 30
+    part: arm
+    follow: [brachialis]
+    of: [brachioradialis]
+    measures:
+      open: {limit: {male: 0.1, female: 0.5}, bare: [humerus]}
   trunk-1:
     where: middle of the back, where both sides meet
     pose: side bend

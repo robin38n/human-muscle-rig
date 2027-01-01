@@ -930,29 +930,29 @@ binding:
         held: [hip_bone]
     over:
       - joint: forearm
-        span: [-0.06, 0.07]
-        crook: {span: [-0.06, 0.03], deep: 0.04}
+        span: [-0.072, 0.065]
+        crook: {span: [-0.042, 0.035], deep: [-0.014, 0.027]}
         halfway: 2
         muscles: [brachioradialis]
       - joint: forearm
         span: [-0.075, 0.06]
-        crook: {span: [-0.075, 0.02], deep: 0.04}
+        crook: {span: [-0.075, 0.02], deep: [0, 0.04]}
         halfway: 2
         muscles: [extensor_carpi_radialis_longus]
       - joint: forearm
         span: [-0.055, 0.05]
-        crook: {span: [-0.055, 0.015], deep: 0.03}
+        crook: {span: [-0.055, 0.015], deep: [0, 0.03]}
         halfway: 2
         muscles: [extensor_carpi_radialis_brevis]
       - joint: forearm
         span: [-0.04, 0.06]
-        crook: {span: [-0.04, 0.025], deep: 0.03}
+        crook: {span: [-0.04, 0.025], deep: [0, 0.03]}
         halfway: 2
         muscles: [extensor_digitorum, extensor_carpi_ulnaris, supinator,
                   flexor_carpi_radialis, palmaris_longus, flexor_digitorum_superficialis, pronator_teres]
       - joint: forearm
         span: [-0.06, 0.055]
-        crook: {span: [-0.06, 0.02], deep: 0.03}
+        crook: {span: [-0.06, 0.02], deep: [0, 0.03]}
         halfway: 2
         muscles: [flexor_carpi_ulnaris]
       - {joint: forearm, span: [-0.03, 0.037], halfway: 2, muscles: [anconeus]}
