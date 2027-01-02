@@ -60,7 +60,10 @@ export class Materials {
     for (const material of this.#made.values()) this.#dress(material);
   }
 
-  #look = (name: string) => this.#finishes[name.replace(/_deep$/, "")] ?? PLAIN;
+  #look(name: string): Finish {
+    const finish = name.replace(/_deep$/, "");
+    return Object.hasOwn(this.#finishes, finish) ? this.#finishes[finish] : PLAIN;
+  }
 
   #dress(material: THREE.MeshStandardMaterial) {
     const look = this.#look(material.name);

@@ -35,7 +35,7 @@ import type { Picker } from "../engine/pick";
 import { Materials, dropProps, propsOf, showSetup } from "../engine/props";
 import { Pulls } from "../engine/pulls";
 import { type Angles, Rig, fromRotations, toRotations } from "../engine/rig";
-import { placeRings, ringHold, ringsOf } from "../engine/rings";
+import { lastBegun, placeRings, ringHold, ringsOf } from "../engine/rings";
 import { CLEAR_WORK, type Role } from "../engine/roles";
 import { Stretch } from "../engine/stretch";
 import { type Worked, Course, Work, between } from "../engine/work";
@@ -162,7 +162,7 @@ export class Figure {
   structureOf: Map<number, string>;
   patchOf: Map<number, Patch>;
   #cells: Map<string, number> | undefined;
-  #skins = new Map<string, Skin>();
+  #skins = new Map<string, { of: Anchor | null; skin: Skin }>();
   #exampleReach: { poses: Record<string, string[]>; clips: Record<string, { time: number; reach: string[] }[]> };
   #loader: AbortController | null = null;
   #pending: { clip: string; then: () => void; done: Promise<void> } | null = null;
@@ -821,7 +821,7 @@ export class Figure {
       return new THREE.Matrix4().compose(goal.position[j], goal.rotation[j], new THREE.Vector3(1, 1, 1));
     };
     const world = this.#choices.otherSide ? this.#mirror.world(shown) : shown;
-    placeBands(group, bandsOf(props, this.meta.anchors, world));
+    placeBands(group, bandsOf(props, this.motion.anchors, world));
     const clip = this.clip ? this.clips[this.clip] : null;
     const hold = clip
       ? ringHold(clip.holds ?? [], props, this.time)
@@ -844,21 +844,14 @@ export class Figure {
   putOn(setup: string | null) {
     if (!this.own.angles) return;
     this.showSetup(setup);
-    this.#letGoOfWhatIsNotThere();
+    this.own.letGoOfWhatIsGone();
   }
 
   putBack(own: OwnSnapshot, setup: string | null) {
     const there = setup !== null && this.setups.has(setup) ? setup : null;
     if (there !== this.setup) this.showSetup(there);
     this.own.restore(own);
-    this.#letGoOfWhatIsNotThere();
-  }
-
-  #letGoOfWhatIsNotThere() {
-    const props = new Set(this.props().map((p) => p.id));
-    const held = this.own.holds ?? [];
-    const kept = held.filter(({ target: { prop } }) => !prop || prop === "floor" || props.has(prop));
-    if (kept.length !== held.length) this.own.hold(kept);
+    this.own.letGoOfWhatIsGone();
   }
 
   setHold(name: string, on: string | null) {
@@ -896,10 +889,10 @@ export class Figure {
   }
 
   skin(anchor: string): Skin {
+    const spec = anchor === FLOOR ? null : this.placer.anchors.get(anchor)!;
     const key = `${this.variant}/${anchor}`;
     const known = this.#skins.get(key);
-    if (known) return known;
-    const spec = anchor === FLOOR ? null : this.placer.anchors.get(anchor)!;
+    if (known && known.of === spec) return known.skin;
     const region = new Set(spec?.region);
     const near = spec?.within ? spec.offset.clone().add(this.rig.joints[spec.joint!].position) : null;
     const skin = { positions: [] as number[], joints: [] as number[], weights: [] as number[] };
@@ -920,7 +913,7 @@ export class Figure {
       });
     }
     model.setPose(this.model, null, 0, shown);
-    this.#skins.set(key, skin);
+    this.#skins.set(key, { of: spec, skin });
     return skin;
   }
 
@@ -950,7 +943,7 @@ export class Figure {
       const mine =
         this.clip === this.#making().madeKey ? this.#making().made : at?.file.clips.find((c) => c.name === at.name);
       const timeline = mine ? mine.frames.reach : (this.#exampleReach.clips[this.clip] ?? []);
-      return timeline.filter((r) => r.time <= this.time + 1e-6).at(-1)?.reach ?? [];
+      return lastBegun(timeline, this.time)?.reach ?? [];
     }
     if (!this.pose) return [];
     const at = this.motion.fileOf(this.pose);
@@ -967,6 +960,7 @@ export class Figure {
   }
 
   open(opened: Opened | null) {
+    const brought = Object.entries(opened?.setups ?? {}).map(([name, props]) => propsOf(name, props, this.materials));
     this.drop();
     this.failed = { poses: {}, clips: {} };
     for (const pose of this.seen) if (pose.startsWith(FILE)) this.seen.delete(pose);
@@ -981,17 +975,16 @@ export class Figure {
     }
     showSetup(this.loadedSetups, null);
     for (const [name, group] of this.loadedSetups) this.setups.set(name, group);
-    for (const [name, props] of Object.entries(opened?.setups ?? {})) {
-      const group = propsOf(name, props, this.materials);
+    for (const group of brought) {
       stage?.add(group);
-      this.setups.set(name, group);
+      this.setups.set(group.name, group);
     }
     this.opened = opened;
   }
 
   #heldNow(shown: Pose): Held[] | null {
     const hold = this.clip
-      ? this.clips[this.clip]?.holds?.filter((h) => h.time <= this.time + 1e-6).at(-1)?.hold
+      ? lastBegun(this.clips[this.clip]?.holds ?? [], this.time)?.hold
       : this.pose && this.poses[this.pose].hold;
     if (!hold) return null;
     return this.own.heldIn(hold, this.rig.world(fromRotations(this.rig, shown.rotations), shown.rootTranslation));
@@ -1106,7 +1099,7 @@ export class Figure {
         return { q, world: this.rig.world(q, rootTranslation) };
       },
       support: (frame, world) => {
-        const hold = holds?.filter((h) => h.time <= frame / 30 + 1e-6).at(-1)?.hold;
+        const hold = lastBegun(holds ?? [], frame / 30)?.hold;
         if (hold && !Object.keys(hold).length) return null;
         return { held: hold ? this.own.heldIn(hold, world) : [], props };
       },

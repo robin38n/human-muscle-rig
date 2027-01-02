@@ -86,11 +86,14 @@ export function sample(
   if (stops[0] !== 0 || stops.at(-1) !== keys.length - 1) {
     throw new Error(`${label}: the motion stops at its first and last key; they cannot pass`);
   }
-  const times = Array.from({ length: frameOf(at[at.length - 1], fps) + 1 }, (_, f) => f / fps);
+  let times: number[] | undefined;
+  const counted = () => (times ??= Array.from({ length: frameOf(at[at.length - 1], fps) + 1 }, (_, f) => f / fps));
   let made: Omit<Frames, "times"> | undefined;
-  const sampled = () => (made ??= between(keys, poses, at, stops, times, hinges));
+  const sampled = () => (made ??= between(keys, poses, at, stops, counted(), hinges));
   return {
-    times,
+    get times() {
+      return counted();
+    },
     get rotations() {
       return sampled().rotations;
     },
@@ -223,7 +226,12 @@ export function reachOf(written: string[] | undefined, rig: Pick<Rig, "index">):
   return (written ?? []).flatMap((name) => (rig.index.has(name) ? [name] : [`${name}_r`, `${name}_l`]));
 }
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const given = (v: object) => Object.entries(v).filter(([, value]) => value !== undefined);
+function same(a: unknown, b: unknown): boolean {
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b) return a === b;
+  const [one, other] = [given(a), new Map(given(b))];
+  return one.length === other.size && one.every(([key, value]) => other.has(key) && same(value, other.get(key)));
+}
 
 export function reaching(
   holds: Holds,
@@ -393,9 +401,10 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
   if (plumb.length && !timeline.length) {
     throw new Error(`${label}: plumb needs a hold: it turns the figure about the axis its holds leave free`);
   }
-  const { times } = frames;
   return {
-    times,
+    get times() {
+      return frames.times;
+    },
     get rotations() {
       return frames.rotations;
     },

@@ -106,6 +106,7 @@ export class Holds {
   readonly limbs: Limbs;
   readonly segments: Segment[];
   readonly #surface?: Surface;
+  readonly #places = new Map<string, string>();
 
   constructor(meta: Meta, rig: Rig, surface?: Surface) {
     this.rig = rig;
@@ -123,6 +124,9 @@ export class Holds {
       return j;
     };
     for (const [name, a] of Object.entries(places)) {
+      const place = JSON.stringify(a);
+      if (this.#places.get(name) === place) continue;
+      this.#places.set(name, place);
       this.anchors.set(name, {
         name,
         joint: a.joint === undefined ? null : index(a.joint),

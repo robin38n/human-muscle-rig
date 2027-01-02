@@ -10,6 +10,9 @@ const roundHalfEven = (x: number) => {
 
 export const frameOf = (time: number, fps = FPS) => roundHalfEven(time * fps);
 
+export const lastBegun = <T extends { time: number }>(entries: T[], time: number, fps = FPS): T | undefined =>
+  entries.filter((entry) => frameOf(entry.time, fps) <= frameOf(time, fps)).at(-1);
+
 export const STRAP = { width: 0.038, thickness: 0.003 };
 
 export interface RingParts {
@@ -58,9 +61,8 @@ export function ringTargets(holds: { time: number; hold: Hold }[], props: PropSp
 }
 
 export function ringHold(holds: { time: number; hold: Hold }[], props: PropSpec[], time: number, fps = FPS) {
-  const f = frameOf(time, fps);
-  const now = holds.filter((h) => frameOf(h.time, fps) <= f).at(-1)?.hold;
-  return now && { ...now, ...ringTargets(holds, props, f, fps) };
+  const now = lastBegun(holds, time, fps)?.hold;
+  return now && { ...now, ...ringTargets(holds, props, frameOf(time, fps), fps) };
 }
 
 const basis = (x: THREE.Vector3, y: THREE.Vector3, z: THREE.Vector3) =>

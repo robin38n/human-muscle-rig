@@ -269,6 +269,13 @@ describe("the sampler on made-up keys", () => {
     expect([frames.rotations.length, frames.lift.length, read]).toEqual([31, 31, 2]);
   });
 
+  it("counts no frame before it is asked for, so that a file may have thousands of long clips", () => {
+    const before = process.memoryUsage().heapUsed;
+    const clips = Array.from({ length: 3000 }, () => sample(keys([0, "a"], [300, "c"]), poses));
+    expect(process.memoryUsage().heapUsed - before).toBeLessThan(50e6);
+    expect(clips[0].times.length).toBe(9001);
+  });
+
   it("throws the pipeline's errors", () => {
     const fails = (run: KeySpec[], message: RegExp) => expect(() => sample(run, poses, 30, "clip x")).toThrow(message);
     fails(keys([0.1, "a"], [1, "b"]), /clip x: the keys begin at 0 s and follow each other in time/);

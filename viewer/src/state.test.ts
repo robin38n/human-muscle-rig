@@ -648,7 +648,8 @@ describe.skipIf(!meta)("what the panel and the keys ask of the viewer", () => {
   it("takes only the marks of a state that lie somewhere", async () => {
     const { v } = viewer(m);
     const mark = { structure: "femur_r", layer: "bones", vertex: 3, rest: [0, 1, 0], point: [0.1, 1, 0] };
-    const marks = [mark, { ...mark, point: undefined }, { ...mark, point: [1, 2] }, { ...mark, point: [null, 1, 2] }];
+    const nowhere = [undefined, [1, 2], [null, 1, 2], "abc"].map((point) => ({ ...mark, point }));
+    const marks = [mark, null, ...nowhere];
     await v.setState({ marks } as unknown as Partial<DebugState>);
     expect(v.marks).toEqual([mark]);
     expect(() => v.render()).not.toThrow();

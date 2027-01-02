@@ -154,10 +154,6 @@ describe("reading a motion file", () => {
       "c/effort/x",
     ],
     [
-      '{"clips": {"c": {"keys": [{"time": 0, "pose": "a"}, {"time": 1, "pose": "a"}], "effort": {"x": [5, 9]}}}}',
-      "c/effort: 'x' is not in `use`",
-    ],
-    [
       '{"clips": {"c": {"keys": [{"time": 0, "pose": "a"}, {"time": 1e7, "pose": "a"}]}}}',
       "keys/1/time: must be at most",
     ],
@@ -410,6 +406,23 @@ describe.skipIf(!examples || !surfaces)("motion files on the built model", { tim
     }
   });
 
+  it("takes the same hold at two keys for one, in whatever order they name its anchors", () => {
+    const ring = { kind: "ring", strap: 0.5, radius: 0.104, tube: 0.014 };
+    const props = [
+      { ...ring, id: "ring_r", at: [-0.25, 3, 0] },
+      { ...ring, id: "ring_l", at: [0.25, 3, 0] },
+    ];
+    const hold = { palm_r: { prop: "ring_r" }, palm_l: { prop: "ring_l" } };
+    const reversed = Object.fromEntries(Object.entries(hold).reverse());
+    const keys = [0, 1].map((time) => ({ time, pose: time ? "then" : "first" }));
+    const { clips } = opened({
+      poses: { first: { setup: "rings", hold }, then: { setup: "rings", hold: reversed } },
+      clips: { c: { setup: "rings", keys } },
+      setups: { rings: { props } },
+    });
+    expect(clips[0].holds).toHaveLength(1);
+  });
+
   it("names what it cannot show, and the place", () => {
     const fails = (file: object, message: RegExp) => expect(() => opened(file)).toThrow(message);
     fails({ poses: { a: { base: "nowhere" } } }, /pose a: base 'nowhere' does not exist/);
@@ -459,6 +472,17 @@ describe.skipIf(!examples || !surfaces)("motion files on the built model", { tim
       /pose a: `lift` belongs to the floor rule/,
     );
     fails({ poses: { a: { reach: ["forearm"] } } }, /pose a: reach takes legs and arms/);
+    fails(
+      { poses: { a: { hold: { heel_r: { prop: "floor" } }, reach: ["thigh_r"] } } },
+      /pose a: thigh_r reaches, so heel_r and ball_r need a hold/,
+    );
+    expect(() => opened({ poses: { a: { reach: ["thigh_r"] } } })).not.toThrow();
+    fails({ poses: { a: { use: { drives: { femur: 1 } } } } }, /pose a: use: 'femur' is no muscle/);
+    const keys = [0, 1].map((time) => ({ time, pose: "stand" }));
+    const twice = { use: { drives: { soleus: 1 }, holds: { soleus_r: 0.5 } } };
+    fails({ clips: { c: { keys, ...twice } } }, /clip c: use: 'soleus_r' is there twice/);
+    const idle = { use: { drives: { soleus: 1 } }, effort: { gluteus_maximus: [10, 80] } };
+    fails({ clips: { c: { keys, ...idle } } }, /clip c: effort: 'gluteus_maximus' is not in `use`/);
     fails(
       {
         clips: {

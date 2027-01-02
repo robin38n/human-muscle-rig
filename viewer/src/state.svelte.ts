@@ -783,9 +783,12 @@ export class Viewer {
 
   #chosenAgain({ clip, time, pose }: Snapshot) {
     const { figure } = this;
-    if (clip && (clip in figure.clips || figure.model.clips.has(clip)))
+    if (clip && (clip in figure.clips || figure.model.clips.has(clip))) {
       void figure.whenPlaced(clip, () => figure.applyPose(clip, time));
-    else if (pose && figure.poses[pose]) figure.applyPose(null, 0, pose);
+      return;
+    }
+    figure.drop();
+    if (pose && figure.poses[pose]) figure.applyPose(null, 0, pose);
   }
 
   get pointed() {
@@ -945,7 +948,7 @@ export class Viewer {
     const duration = figure.duration();
     const time = figure.time + seconds * this.speed * begun(figure.arrived);
     if (time < duration) figure.applyPose(clip, time);
-    else if (!this.loop) {
+    else if (!this.loop || !duration) {
       this.playing = false;
       figure.applyPose(clip, duration);
     } else if (figure.closes(clip!)) figure.applyPose(clip, time % duration);

@@ -17,7 +17,8 @@
     input!.value = "";
     try {
       if (file.size > MOST_MEGABYTES * 1e6) throw new Error(`larger than ${MOST_MEGABYTES} MB`);
-      viewer.figure.motion.openFile(await file.text(), file.name);
+      const text = await file.text();
+      viewer.figure.motion.openFile(text, file.name);
       onproblem("");
     } catch (error) {
       const problem = t(lang, "openFailed", { name: file.name, reason: (error as Error).message });

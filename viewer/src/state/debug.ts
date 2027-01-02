@@ -162,7 +162,9 @@ export class DebugStates {
     if (scene.shading) this.#hooks.keepShading();
     this.#hooks.applyLook();
     if (s.marks)
-      this.#viewer.marks = s.marks.filter(({ point }) => point?.length === 3 && point.every(Number.isFinite));
+      this.#viewer.marks = s.marks.filter(
+        (mark) => Array.isArray(mark?.point) && mark.point.length === 3 && mark.point.every(Number.isFinite),
+      );
     this.#figure.restretch();
     this.#figure.repaint();
     this.#hooks.view.state.dirty = true;

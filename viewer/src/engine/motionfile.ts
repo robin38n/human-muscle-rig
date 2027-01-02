@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { sided } from "./effort";
+import { checkUse, sided } from "./effort";
 import { type Holds, type SavedHold, placesOf, turned } from "./holds";
 import {
   type ClipPlan,
@@ -45,6 +45,7 @@ export interface Opened {
   reach: Record<string, string[]>;
   clips: (Clip & { frames: Played })[];
   setups: Record<string, PropSpec[]>;
+  anchors: Meta["anchors"];
   hung: Record<string, string[]>;
   loaded(clip: string): boolean;
   load(clip: string, progress?: (done: number) => void, signal?: AbortSignal): Promise<void>;
@@ -162,11 +163,6 @@ const key = object(
 const clip: Check = (v, at) => {
   const effort = byName(list(between(0, 100), 2));
   object({ setup: name, loop: flag, checkAt: list(number(0), 1), keys: list(key, 2), use, effort }, ["keys"])(v, at);
-  const { use: used = {}, effort: work = {} } = v as ClipSpec;
-  const named = new Set(Object.values(used).flatMap(Object.keys));
-  for (const id of Object.keys(work))
-    if (![id, id.replace(/_[rl]$/, ""), `${id}_r`, `${id}_l`].some((side) => named.has(side)))
-      fail(`${at}/effort`, `'${id}' is not in \`use\``);
 };
 const vec3: Check = (v, at) => (list(number())(v, at), (v as number[]).length === 3 || fail(at, "needs 3 numbers"));
 const prop: Check = (v, at) => {
@@ -251,8 +247,11 @@ const outside = (p: BoxProp | CylinderProp, point: Vec3) => {
 const setup: Check = (v, at) => {
   object({ props: list(prop, 1) }, ["props"])(v, at);
   const props = (v as { props: PropSpec[] }).props;
-  const twice = props.find(({ id }, k) => props.findIndex((p) => p.id === id) < k);
-  if (twice) fail(at, `two props are called '${twice.id}'`);
+  const ids = new Set<string>();
+  for (const { id } of props) {
+    if (ids.has(id)) fail(at, `two props are called '${id}'`);
+    ids.add(id);
+  }
   const solid = props.filter((p) => p.kind === "box" || p.kind === "cylinder");
   for (const band of props.filter((p) => p.kind === "band")) {
     if (Math.abs(band.at[1]) > 0.01 && !solid.some((p) => outside(p, band.at) <= 0.01))
@@ -399,6 +398,8 @@ export function resolved(
 }
 
 const idsOf = (meta: Meta) => new Set(meta.structures.map((s) => s.id));
+const musclesOf = (meta: Meta) =>
+  new Set(meta.structures.filter(({ layer }) => layer === "muscles" || layer === "shell").map((s) => s.id));
 
 function useOf(ids: ReadonlySet<string>, use: Use): Use {
   return Object.fromEntries(Object.entries(use).map(([role, muscles]) => [role, sided(muscles, ids)]));
@@ -437,6 +438,9 @@ export function open(
   baked: (clip: string) => Promise<Baked | null> = async () => null,
 ): Opened {
   const file = checked(data);
+  const muscles = musclesOf(meta);
+  for (const [pose, spec] of Object.entries(file.poses ?? {})) checkUse(spec, muscles, `pose ${pose}`);
+  for (const [clip, spec] of Object.entries(file.clips ?? {})) checkUse(spec, muscles, `clip ${clip}`);
   const [shipped, written] = [examples.poses ?? {}, file.poses ?? {}];
   const setups = { ...examples.setups, ...file.setups };
   const keyed = Object.values(file.clips ?? {}).flatMap((c) => c.keys.map((k) => k.pose));
@@ -468,7 +472,7 @@ export function open(
     const shown = spec.hold && holdOf(spec.hold, props, anchors);
     if (shown && spec.lift)
       throw new Error(`${where}: \`lift\` belongs to the floor rule; with \`hold\` it means nothing`);
-    const legs = spec.reach ? reaching(holds, spec.reach, shown, where, false) : [];
+    const legs = spec.reach ? reaching(holds, spec.reach, shown, where, !!shown) : [];
     reach[pose] = legs;
     lazily(placed, pose, () => {
       holds.define(places);
@@ -499,6 +503,7 @@ export function open(
     reach,
     clips,
     setups: own,
+    anchors,
     hung,
     loaded: (clip) => !!placements.get(clip)?.frames.made,
     load: async (clip, progress, signal) => {
