@@ -1,10 +1,14 @@
 import contextlib
 import ctypes
 import functools
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+
+_counting = threading.Lock()
+_within = []
 
 
 def _provider(library):
@@ -48,11 +52,16 @@ def addresses(*keys):
 @contextlib.contextmanager
 def undivided():
     api = provider()
-    before = api.get() if api and api.get else 1
-    if before != 1:
+    if not api or not api.get:
+        yield
+        return
+    with _counting:
+        _within.append(_within[0] if _within else api.get())
         api.put(1)
     try:
         yield
     finally:
-        if before != 1:
-            api.put(before)
+        with _counting:
+            before = _within.pop()
+            if not _within:
+                api.put(before)

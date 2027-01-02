@@ -39,6 +39,7 @@ KNOWN = Path(".cache") / "pieces"
 VERSIONS = 8
 _known = {}
 _knowing = threading.Lock()
+_taking = threading.Lock()
 _hashed = {}
 _numbers = itertools.count()
 
@@ -702,16 +703,23 @@ def of(used):
 
 
 def once(fn):
-    made = {}
+    made, making = {}, {}
+
+    def make(args):
+        with recording(callers=0) as used, cost.spending() as spending:
+            value = fn(*args)
+        used.told = True
+        used.shared[f"{os.getpid()}.{next(_numbers)}"] = spending.spent
+        return value, used.names()
 
     @functools.wraps(fn)
     def take(*args):
         if args not in made:
-            with recording(callers=0) as used, cost.spending() as spending:
-                value = fn(*args)
-            used.told = True
-            used.shared[f"{os.getpid()}.{next(_numbers)}"] = spending.spent
-            made[args] = value, used.names()
+            with _taking:
+                alone = making.setdefault(args, threading.RLock())
+            with alone:
+                if args not in made:
+                    made[args] = make(args)
         value, names = made[args]
         for outer in _targets():
             outer.add(names)

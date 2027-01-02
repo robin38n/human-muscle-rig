@@ -3,11 +3,13 @@ import importlib
 import inspect
 import itertools
 import json
+import os
 import shutil
 import subprocess
 import sys
 import textwrap
 import threading
+import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -145,6 +147,7 @@ def repo(tmp_path, monkeypatch):
     monkeypatch.setattr(trace, "PACKAGE", tmp_path / "pipeline")
     monkeypatch.setattr(trace, "_parsed", {})
     monkeypatch.setattr(trace, "_known", {})
+    monkeypatch.setattr(trace, "_hashed", {})
     return tmp_path
 
 
@@ -157,11 +160,17 @@ def run(repo, work, check=True):
     return json.loads(done.stdout.splitlines()[-1]) if check else done
 
 
+def put_later(path, text):
+    before = path.stat().st_mtime_ns
+    path.write_text(text)
+    os.utime(path, ns=2 * (max(path.stat().st_mtime_ns, before + 10**6),))
+
+
 def edit(repo, name, old, new):
     path = repo / name
     text = path.read_text()
     assert old in text
-    path.write_text(text.replace(old, new))
+    put_later(path, text.replace(old, new))
 
 
 def test_a_record_names_the_functions_that_ran_and_what_they_mention_of_the_top_level(repo):
@@ -203,7 +212,7 @@ def test_a_source_is_taken_apart_once_for_all_processes_and_again_when_it_change
     assert trace.changed(used) == ["code pipeline/a.py f"] and asked == [(repo / "pipeline/a.py").read_text()]
     later()
     assert trace.changed(used) == ["code pipeline/a.py f"] and not asked
-    (repo / "pipeline/a.py").write_text(source)
+    put_later(repo / "pipeline/a.py", source)
     later()
     assert trace.changed(used) == [] and not asked
     for kept_apart in (repo / trace.KNOWN).glob("pipeline-a-*"):
@@ -445,11 +454,11 @@ def test_files_count_by_content_folders_by_their_names_and_asked_paths_by_being_
     used = run(repo, "from pipeline import a\na.reads(), a.lists(), a.asks()")
     assert set(used["files"]) == {"rig/data.yaml"} and set(used["folders"]) == {"rig/motion"}
     assert used["paths"] == {"rig/optional.yaml": "missing"}
-    (repo / "rig" / "data.yaml").write_text("x: 1\n")
+    put_later(repo / "rig" / "data.yaml", "x: 1\n")
     (repo / "rig" / "unread.yaml").write_text("y: 2\n")
     (repo / "rig" / "motion" / ".DS_Store").write_text("")
     assert trace.changed(used) == []
-    (repo / "rig" / "data.yaml").write_text("x: 2\n")
+    put_later(repo / "rig" / "data.yaml", "x: 2\n")
     (repo / "rig" / "motion" / "two.yaml").write_text("")
     (repo / "rig" / "optional.yaml").write_text("")
     assert trace.changed(used) == ["file rig/data.yaml", "folder rig/motion", "path rig/optional.yaml"]
@@ -512,6 +521,50 @@ def test_each_piece_of_work_that_shares_a_worker_is_told_all_the_worker_ran_for_
                 assert "double" in trace.of(each)["code"]["pipeline/b.py"], x
     """
     run(repo, work)
+
+
+def test_a_worker_that_began_before_any_recording_hands_back_what_it_runs_for_one(repo):
+    (repo / "pipeline" / "c.py").write_text(
+        "from .paths import ROOT\n\ndef read(_):\n    return (ROOT / 'rig' / 'data.yaml').read_text()\n"
+    )
+    script = """
+        import json
+        from pipeline import parallel, trace
+        from pipeline.b import double
+        from pipeline.c import read
+        with parallel.Pool(max_workers=1) as pool:
+            assert pool.call(double, 1) == 2
+            with trace.recording(callers=0) as used:
+                assert pool.call(read, 1) == "x: 1\\n"
+        print(json.dumps(used.record()))
+    """
+    done = subprocess.run([sys.executable, "-c", textwrap.dedent(script)], cwd=repo, capture_output=True, text=True)
+    assert not done.returncode, done.stderr
+    used = json.loads(done.stdout)
+    assert "rig/data.yaml" in used["files"] and used["code"]["pipeline/b.py"] and used["code"]["pipeline/c.py"]
+
+
+def test_what_threads_take_at_once_is_made_once_and_told_to_all_of_them(monkeypatch):
+    monkeypatch.setattr(parallel, "jobs", lambda: 4)
+    together, made = threading.Barrier(4), []
+
+    def slow(specs):
+        made.append(specs)
+        time.sleep(0.05)
+        return carry._alike({name: {"thigh": {"flexion": 30}} for name in specs})
+
+    shared = trace.once(slow)
+
+    def take(_):
+        together.wait()
+        with trace.recording(callers=0) as used:
+            value = shared("ab")
+        used.told = True
+        return value, "_alike" in used.record()["code"]["pipeline/carry.py"]
+
+    first, *others = parallel.tmap(take, range(4))
+    assert made == ["ab"] and all(other[0] is first[0] for other in others)
+    assert all(told for _, told in (first, *others))
 
 
 def test_a_thread_that_opened_no_recording_is_recorded_with_the_work_that_is_open(repo):

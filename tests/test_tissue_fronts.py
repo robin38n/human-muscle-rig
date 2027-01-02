@@ -428,6 +428,21 @@ def test_a_blas_caller_puts_the_thread_count_back_after_failure(monkeypatch):
     assert threads == [3, 1, 3]
 
 
+def test_blas_stays_undivided_until_the_last_of_its_callers_has_left(monkeypatch):
+    from types import SimpleNamespace
+
+    threads = [3]
+    fake = SimpleNamespace(get=lambda: threads[-1], put=threads.append)
+    monkeypatch.setattr(fronts.blas, "provider", lambda: fake)
+    first, second = fronts.blas.undivided(), fronts.blas.undivided()
+    first.__enter__()
+    second.__enter__()
+    first.__exit__(None, None, None)
+    assert threads[-1] == 1
+    second.__exit__(None, None, None)
+    assert threads[-1] == 3
+
+
 def test_a_stiffness_times_a_move_is_the_same_as_its_blocks():
     body, *_ = _system((3, 2, 2))
     rng = np.random.default_rng(1)
