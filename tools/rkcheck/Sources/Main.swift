@@ -30,6 +30,7 @@ struct Report: Encodable {
         let meta = try loadJSON(Metadata.self, metadataPath)
         let shots = try loadJSON(Shots.self, fixtures + "/shots.json")
         let reference = try loadJSON(Reference.self, fixtures + "/reference.json")
+        try PaletteBuilder.check(meta, highlighted: shots.shots.flatMap(\.highlightCells))
         try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
 
         let scene = try FigureScene(usdz: usdz, meta: meta, size: shots.size)
@@ -40,7 +41,7 @@ struct Report: Encodable {
         let restPose = checker.restPose()
         var checks = [checker.fileLoads(), checker.jointNames(), checker.timeline(), try checker.jointSamples(), restPose]
         checks.append(checker.paletteSwap())
-        checks.append(try checker.clipFiles(directory: (usdz as NSString).deletingLastPathComponent))
+        checks.append(try checker.clipFiles(folder: URL(fileURLWithPath: usdz).deletingLastPathComponent()))
         checks.append(checker.setupFiles())
         let motion = Result {
             try MotionInput(meta: meta, folder: URL(fileURLWithPath: metadataPath).deletingLastPathComponent(),

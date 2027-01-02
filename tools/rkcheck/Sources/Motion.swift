@@ -193,13 +193,15 @@ extension Checker {
                 failures += differences(frames, clip, joints: Set(dof.keys)).map { "baked \(clip.name): \($0)" }
             }
         }
-        for (setup, spec) in setups.merging(baked.setups, uniquingKeysWith: { a, _ in a }) {
-            guard let shipped = meta.setups[setup], shipped.props.count == spec.props.count else {
-                failures.append("setup \(setup) is not the metadata's"); continue
-            }
-            for (prop, other) in zip(spec.props, shipped.props)
-            where prop.id != other.id || prop.kind != other.kind || zip(prop.at, other.at).contains(where: { abs(Float($0) - $1) > 1e-6 }) {
-                failures.append("setup \(setup): prop \(prop.id)")
+        for (source, given) in [("examples", setups), ("baked", baked.setups)] {
+            for (setup, spec) in given {
+                guard let shipped = meta.setups[setup], shipped.props.count == spec.props.count else {
+                    failures.append("\(source): setup \(setup) is not the metadata's"); continue
+                }
+                for (prop, other) in zip(spec.props, shipped.props)
+                where prop.id != other.id || prop.kind != other.kind || zip(prop.at, other.at).contains(where: { abs(Float($0) - $1) > 1e-6 }) {
+                    failures.append("\(source): setup \(setup): prop \(prop.id)")
+                }
             }
         }
         let frames = baked.clips.reduce(0) { $0 + $1.frames }

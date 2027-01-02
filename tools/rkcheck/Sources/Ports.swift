@@ -103,7 +103,7 @@ extension Checker {
                        angleByChord(parts.ring.rotation, reference.ring.rotation),
                        angleByChord(parts.strap.rotation, reference.strap.rotation),
                        abs(parts.strap.scale.y - Float(reference.strap.stretch ?? 1))]
-            if off.contains(where: { $0 > 1e-4 }) { failures.append("\(label): \(id) drawn \(off.max()!) off") }
+            if !off.allSatisfy({ $0 <= 1e-4 }) { failures.append("\(label): \(id) drawn \(off.max()!) off") }
         }
         return failures
     }
@@ -121,7 +121,7 @@ extension Checker {
             let off = [simd_length(parts.end - SIMD3<Float>(reference.to)), simd_length(SIMD3<Float>(prop.at) - SIMD3<Float>(reference.from)),
                        abs(radius * strand.scale.x - reference.radius),
                        simd_length(SIMD3<Float>(prop.at) + strand.translation * 2 - parts.end)]
-            if off.contains(where: { $0 > 1e-4 }) { failures.append("\(label): \(id) drawn \(off.max()!) off") }
+            if !off.allSatisfy({ $0 <= 1e-4 }) { failures.append("\(label): \(id) drawn \(off.max()!) off") }
         }
         return failures
     }
@@ -161,7 +161,7 @@ extension Checker {
         var failures: [String] = []
 
         func rotations(_ listed: [String: [Float]], _ label: String) {
-            for (joint, q) in listed where dof[joint] == nil || q.count != 4 || abs(simd_length(SIMD4<Float>(q)) - 1) > 1e-5 {
+            for (joint, q) in listed where dof[joint] == nil || q.count != 4 || !(abs(simd_length(SIMD4<Float>(q)) - 1) <= 1e-5) {
                 failures.append("\(label): \(joint)")
             }
         }

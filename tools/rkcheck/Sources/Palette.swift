@@ -1,5 +1,16 @@
 import CoreGraphics
 
+extension CGImage {
+    static func painted(_ pixels: [UInt8], width: Int, height: Int, space: CFString = CGColorSpace.sRGB,
+                        alpha: CGImageAlphaInfo = .premultipliedLast) -> CGImage {
+        var pixels = pixels
+        return pixels.withUnsafeMutableBytes { bytes in
+            CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                      space: CGColorSpace(name: space)!, bitmapInfo: alpha.rawValue)!.makeImage()!
+        }
+    }
+}
+
 enum PaletteBuilder {
     struct Role {
         let color: [Int]
@@ -8,6 +19,17 @@ enum PaletteBuilder {
 
         func color(at intensity: Double) -> [Int] {
             zip(light, color).map { Int((Double($0) + Double($1 - $0) * intensity + 0.5).rounded(.down)) }
+        }
+    }
+
+    static func check(_ meta: Metadata, highlighted: [Int]) throws {
+        let p = meta.palette
+        var cells = highlighted + meta.structures.map(\.cell)
+        cells += (meta.patches ?? []).map(\.cell)
+        for layer in meta.layers { cells += layer.allCells }
+        guard p.rows > 1, p.rows <= p.height, p.cells * p.cellPixels <= p.width,
+              cells.allSatisfy({ (0..<p.cells).contains($0) }) else {
+            throw RKError("a cell lies outside the palette of \(p.cells) cells in \(p.width)x\(p.height) pixels")
         }
     }
 
@@ -65,10 +87,7 @@ enum PaletteBuilder {
                 }
             }
         }
-        let ctx = CGContext(data: &px, width: p.width, height: p.height, bitsPerComponent: 8, bytesPerRow: p.width * 4,
-                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        return ctx.makeImage()!
+        return .painted(px, width: p.width, height: p.height)
     }
 
     static func withPatches(_ meta: Metadata, _ cells: Set<Int>) -> Set<Int> {
@@ -90,9 +109,6 @@ enum PaletteBuilder {
                 }
             }
         }
-        let ctx = CGContext(data: &px, width: p.width, height: p.height, bitsPerComponent: 8, bytesPerRow: p.width * 4,
-                            space: CGColorSpace(name: CGColorSpace.linearSRGB)!,
-                            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-        return ctx.makeImage()!
+        return .painted(px, width: p.width, height: p.height, space: CGColorSpace.linearSRGB, alpha: .noneSkipLast)
     }
 }

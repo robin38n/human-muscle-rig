@@ -49,7 +49,8 @@ struct LayerMapping {
         let roles = PaletteBuilder.roles(meta, shot.roles, ramps: shots.roleColors, normal: !solidOnly)
         var out = originals
         for layer in meta.layers {
-            guard let i = mapping.materialIndexOfLayer[layer.id], var m = originals[i] as? PhysicallyBasedMaterial else {
+            guard let i = mapping.materialIndexOfLayer[layer.id], originals.indices.contains(i),
+                  var m = originals[i] as? PhysicallyBasedMaterial else {
                 throw RKError("material for layer \(layer.id) is not a PhysicallyBasedMaterial")
             }
             let image = PaletteBuilder.image(meta, highlight: highlight, highlightColor: shots.highlightColor,
@@ -75,7 +76,8 @@ struct LayerMapping {
         let image = PaletteBuilder.image(meta, highlight: [], highlightColor: shots.highlightColor)
         var out = originals
         for layer in meta.layers {
-            guard let i = mapping.materialIndexOfLayer[layer.id], var m = originals[i] as? PhysicallyBasedMaterial else {
+            guard let i = mapping.materialIndexOfLayer[layer.id], originals.indices.contains(i),
+                  var m = originals[i] as? PhysicallyBasedMaterial else {
                 throw RKError("material for layer \(layer.id) is not a PhysicallyBasedMaterial")
             }
             m.baseColor = .init(tint: .white, texture: .init(try texture(image), sampler: sampler))
