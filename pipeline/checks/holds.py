@@ -523,32 +523,33 @@ BAND_LIMITS = {"sunk": 0.008}
 BAND_END, BAND_STEP = 0.02, 0.005
 
 
-def _in_props(band, setup):
+def _in_props(band, setup, rings):
     many = max(2, int(np.ceil(band.length / BAND_STEP)) + 1)
     P = band.start + np.outer(np.linspace(0.0, 1.0, many), band.end - band.start)
     near = P[np.linalg.norm(P - band.start, axis=1) > BAND_END]
     into = {props.FLOOR: float(np.max(-P[:, 1], initial=0.0))}
     for name, prop in setup.items():
-        if prop.kind in ("box", "cylinder", "ring"):
-            into[name] = float(np.max(-prop.distance(near), initial=0.0))
+        if prop.kind != "band":
+            into[name] = float(np.max(-rings.get(name, prop).distance(near), initial=0.0))
     where = max(into, key=into.get)
     return {"props": into[where], "where": where}
 
 
 def against_bands(skeleton, closed, named, frames):
-    rotations, roots, setups = zip(*frames)
+    rotations, roots, setups, held = zip(*frames)
     worlds = pose.world_matrices(skeleton, np.array(rotations), np.array(roots))
     drawn = [anchors.bands(setup, named, world) for setup, world in zip(setups, worlds)]
+    hung = [anchors.rings(*own) for own in zip(setups, held, worlds)]
     of = [n for n, bands in enumerate(drawn) for _ in bands]
     lines = np.array([(band.start, band.end) for bands in drawn for band in bands.values()])
     deep = iter(judged.threaded(closed, pose.skin_matrices(skeleton, worlds), of, lines, BAND_END).tolist())
     return [
         {
             name: {"short": band.band.length - band.length, "over": band.length - band.band.longest, "body": next(deep)}
-            | _in_props(band, setup)
+            | _in_props(band, setup, rings)
             for name, band in bands.items()
         }
-        for bands, setup in zip(drawn, setups)
+        for bands, setup, rings in zip(drawn, setups, hung)
     ]
 
 
@@ -558,25 +559,27 @@ def check_bands(m, named, setups, poses, clips, closed, values=None):
     has_band = {s for s, props_ in setups.items() if any(p.kind == "band" for p in props_.values())}
 
     tasks = []
-    for where, q, root, setup, _ in poses:
+    for where, q, root, setup, hold in poses:
         if setup in has_band:
-            tasks.append((where, where, q, root, setup))
-    for name, rotations, root, _, setup, _ in clips:
+            tasks.append((where, where, q, root, setup, anchors.pose_frame(hold, named).targets))
+    for name, rotations, root, hold, setup, _ in clips:
         if setup in has_band:
-            for f in range(len(rotations)):
-                tasks.append((f"clip {name}", f"{name} frame {f}", rotations[f], root[f], setup))
+            frames = anchors.clip_frames(m.skeleton, rotations, root, hold, named, setups[setup])
+            for f, frame in enumerate(frames):
+                tasks.append((f"clip {name}", f"{name} frame {f}", rotations[f], root[f], setup, frame.targets))
 
     unique = {}
     task_keys = []
-    for _example, _where, q, root, setup in tasks:
-        key = (q.tobytes(), np.asarray(root).tobytes(), setup)
+    for _example, _where, q, root, setup, held in tasks:
+        leaning = tuple((on, *target.point, target.tilt) for _, target, on in held if target.tilt is not None)
+        key = (q.tobytes(), np.asarray(root).tobytes(), setup, leaning)
         task_keys.append(key)
         if key not in unique:
-            unique[key] = (q, root, setups.get(setup, {}))
+            unique[key] = (q, root, setups[setup], held)
     if unique:
         unique = dict(zip(unique, against_bands(m.skeleton, closed, named, list(unique.values()))))
 
-    for (example, where, _q, _root, _setup), key in zip(tasks, task_keys):
+    for (example, where, *_), key in zip(tasks, task_keys):
         for name, found in unique[key].items():
             judged += 1
             for k in worst:

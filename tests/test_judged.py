@@ -5,7 +5,7 @@ import pytest
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from pipeline import judged, native, pose, props, rays, shapes, space, trace
+from pipeline import anchors, judged, native, pose, props, rays, shapes, space, trace
 from pipeline.checks import body, holds
 
 from .shapes import _muscles, box, chain_skeleton, crossings_by_hand, sphere
@@ -297,6 +297,28 @@ def test_a_band_through_the_body_is_refused_and_one_beside_it_is_not():
         passed, said = holds.check_bands(m, named, {"tied": {"band": band}}, poses, [], figure, values)
         assert passed != through and ("through the body" in said) == through
         assert (values["still"]["band_body"] > holds.BAND_LIMITS["sunk"]) == through
+
+
+def test_a_band_is_measured_against_a_ring_where_the_hand_holds_it():
+    skeleton, _, m = _closed()
+    figure, q = judged.Figure(pose.Surface(m)), np.tile([0.0, 0.0, 0.0, 1.0], (len(skeleton.names), 1))
+    ring = props.Prop("ring", "ring", (1.0, 1.0, 0.0), strap=0.4, radius=0.1, tube=0.014)
+    grip = ring.grip((0.2, 0.0), 20)
+    hand = anchors.Anchor("palm_r", joint=0, offset=tuple(grip), along=(0.0, 0.0, 1.0), back=(1.0, 0.0, 0.0))
+    hold = {"palm_r": {"kind": "point", "prop": "ring", "point": grip.tolist(), "tilt": 20}}
+    held = ring.held(grip, hand.along, hand.back, 20).centre - [0.0, 0.1, 0.0]
+    clip = np.stack([q, q]), np.zeros((2, 3)), [{"time": 0.0, "hold": hold}], "both", False
+    for at, met in ((held, True), (np.array([1.0, 1 - 0.4 - 0.2, 0.0]), False)):
+        band = props.Prop(
+            "band", "band", tuple(at - [0.0, 0.0, 0.3]), anchor="end", length=0.3, longest=2, radius=0.006
+        )
+        named, values = {"palm_r": hand, "end": SimpleNamespace(point=lambda world, at=at: at + [0.0, 0.0, 0.3])}, {}
+        setups, poses = {"both": {"ring": ring, "band": band}}, [("still", q, np.zeros(3), "both", hold)]
+        passed, said = holds.check_bands(m, named, setups, poses, [("moving", *clip)], figure, values)
+        assert passed != met and ("through the ring" in said or "through ring" in said) == met, said
+        assert [values[name]["band_props"] > holds.BAND_LIMITS["sunk"] for name in ("still", "clip moving")] == [
+            met
+        ] * 2
 
 
 def test_the_core_of_a_prop_goes_as_deep_through_a_closed_body_as_a_search_through_all_its_faces_says():

@@ -588,8 +588,11 @@ def _tipping(her, name, clip, his):
         if lack[worst] > 0:
             world = pose.world_matrices(her.sk, clip["rotations"][worst], clip["root_translation"][worst])
             falls = her.mass.centre(world)[1] / -masses.GRAVITY[1]
-            moved = np.interp(range(len(lack)), at, np.isin(at, pair))
-            gain = (moved - falls * balance._rate(moved, clip["loop"]))[worst]
+            moves = np.isin(at, pair)
+            if clip["loop"]:
+                moves[[0, -1]] = moves[0] or moves[-1]
+            moved = np.interp(range(len(lack)), at, moves)
+            gain = max(1.0, (moved - falls * balance._rate(moved, clip["loop"]))[worst])
             for f in pair:
                 out[name, f] = max(out.get((name, f), way[:0]), lack[worst] * way[worst] / gain, key=np.linalg.norm)
     return out

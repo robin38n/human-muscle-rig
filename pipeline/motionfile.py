@@ -54,7 +54,8 @@ class _Yaml(tables.LOADER):
 @tables.once
 def _packed(file):
     with open(file, encoding="utf-8") as f:
-        data = (json.load(f, object_pairs_hook=_object) if file.suffix == ".json" else yaml.load(f, _Yaml)) or {}
+        data = json.load(f, object_pairs_hook=_object) if file.suffix == ".json" else yaml.load(f, _Yaml)
+    data = {} if data is None else data
     if isinstance(data, dict):
         for section in SECTIONS:
             if section in data:
@@ -71,6 +72,8 @@ def read(file, strict=False):
         raise ValueError(f"{file.name}: {problem}") from None
     if strict:
         check(data if file.suffix == ".json" else public_form(data), file.name)
+    elif not isinstance(data, dict):
+        raise ValueError(f"{file.name}: not an object with {', '.join(SECTIONS)}")
     elif unknown := set(data) - {*SECTIONS, "$schema", "body"}:
         raise ValueError(f"{file.name}: unknown section {sorted(unknown)[0]!r}")
     return short_form(data)
@@ -103,6 +106,14 @@ def _entries(data, pose, clip):
     return out
 
 
+def _joined(pose, joint, given, more):
+    if not isinstance(given, dict) or not isinstance(more, dict):
+        return more
+    if twice := sorted(set(given) & set(more)):
+        raise ValueError(f"pose {pose}: {joint}.{twice[0]} is given twice")
+    return {**given, **more}
+
+
 def _hold(hold, target):
     return {anchor: target(t) for anchor, t in hold.items()} if isinstance(hold, dict) else hold
 
@@ -123,13 +134,14 @@ def public_form(data):
                 out[entry] = _hold(value, target)
             elif entry in ("angles", "chains") and isinstance(value, dict):
                 for joint, rotations in value.items():
-                    out.setdefault(entry, {})[joint] = dict(rotations) if isinstance(rotations, dict) else rotations
+                    section = out.setdefault(entry, {})
+                    section[joint] = _joined(name, joint, section.get(joint, {}), rotations)
             elif entry in KEYWORDS or not isinstance(value, dict):
                 out[entry] = value
             else:
                 for rotation, v in value.items():
                     section = out.setdefault("chains" if isinstance(v, list) else "angles", {})
-                    section.setdefault(entry, {})[rotation] = v
+                    section[entry] = _joined(name, entry, section.get(entry, {}), {rotation: v})
         return out
 
     def key(written):
@@ -161,12 +173,11 @@ def short_form(data):
         for entry, value in spec.items():
             if entry in ("angles", "chains") and isinstance(value, dict):
                 for joint, rotations in value.items():
-                    given = out.get(joint, {})
-                    if twice := sorted(set(given) & set(rotations)):
-                        raise ValueError(f"pose {name}: {joint}.{twice[0]} is given in both angles and chains")
-                    out[joint] = {**given, **rotations}
-            else:
+                    out[joint] = _joined(name, joint, out.get(joint, {}), rotations)
+            elif entry in KEYWORDS:
                 out[entry] = _hold(value, target) if entry == "hold" else value
+            else:
+                out[entry] = _joined(name, entry, out.get(entry, {}), value)
         return out
 
     def key(written):

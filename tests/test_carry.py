@@ -174,6 +174,24 @@ def test_the_poses_around_a_place_shift_the_weight_where_a_clip_nearly_tips_and_
     assert gained == pytest.approx(0.010)
 
 
+@pytest.mark.parametrize("frames", [(0, 30, 60), (0, 12, 15, 21), (0, 2, 4, 8)])
+@pytest.mark.parametrize("loop", [True, False])
+def test_the_weight_is_shifted_towards_the_support_also_where_a_loop_closes(loop, frames):
+    count, way = frames[-1] + 1, np.array([0.6, -0.8])
+    keys = [[f / pose.FPS, str(f), {}] for f in frames]
+    clip = {"rotations": np.tile(pose.IDENTITY, (count, 1, 1)), "root_translation": np.zeros((count, 3)), "loop": loop}
+    for worst in range(count):
+        inside = np.where(np.arange(count) == worst, 0.004, 0.02)
+        her = SimpleNamespace(
+            sk=chain_skeleton(),
+            motion=SimpleNamespace(clips={"clip": {"keys": keys}}),
+            mass=SimpleNamespace(centre=lambda world: np.array([0.0, 2.0, 0.0])),
+            borne=lambda clip, inside=inside: (inside, np.tile(way, (count, 1))),
+        )
+        for shift in carry._tipping(her, "clip", clip, lambda: np.full(count, 0.02)).values():
+            assert 0 < shift @ way <= 0.010 + 1e-12, worst
+
+
 @made
 def test_one_or_several_threads_carry_a_file_to_the_same_angles(monkeypatch, to_her):
     his = motionfile.load(motionfile.examples(BODIES[0]))

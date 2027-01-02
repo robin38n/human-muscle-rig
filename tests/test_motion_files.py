@@ -98,10 +98,31 @@ def test_the_short_form_turns_into_the_public_one_and_back():
     assert back["clips"] == short["clips"] and motionfile.short_form(back) == back
     assert back["poses"]["deeper"] == {"base": "bent", "all": {"flexion": [1, 2, 3], "rotation": 4}, "j1": {"x": 2}}
     assert back["poses"]["held"]["hold"] == {**public["poses"]["held"]["hold"], "ball": "pin"}
-    with pytest.raises(ValueError, match="pose p: all.flexion is given in both angles and chains"):
+    with pytest.raises(ValueError, match="pose p: all.flexion is given twice"):
         motionfile.short_form(
             {"poses": {"p": {"angles": {"all": {"flexion": 1}}, "chains": {"all": {"flexion": [1, 2, 3]}}}}}
         )
+
+
+@pytest.mark.parametrize("strict", [True, False])
+@pytest.mark.parametrize(
+    "first, then", [("j1: {%s: 1}", "angles: {j1: {y: 2}}"), ("angles: {j1: {%s: 1}}", "j1: {y: 2}")]
+)
+def test_a_joint_given_in_both_forms_keeps_all_its_rotations_and_none_may_be_given_twice(tmp_path, strict, first, then):
+    path = tmp_path / "mine.yaml"
+    path.write_text(f"poses: {{up: {{{first % 'x'}, {then}}}}}")
+    assert motionfile.load(path, strict)["poses"]["up"] == {"j1": {"x": 1, "y": 2}}
+    (tmp_path / "twice.yaml").write_text(f"poses: {{up: {{{first % 'y'}, {then}}}}}")
+    with pytest.raises(ValueError, match="pose up: j1.y is given twice"):
+        motionfile.load(tmp_path / "twice.yaml", strict)
+
+
+@pytest.mark.parametrize("strict", [True, False])
+@pytest.mark.parametrize("name, text", [("a.json", "[{}]"), ("b.json", "[]"), ("c.json", "0"), ("d.yaml", "- {}")])
+def test_a_file_that_is_no_object_of_sections_is_refused_with_its_name(tmp_path, strict, name, text):
+    (tmp_path / name).write_text(text)
+    with pytest.raises(ValueError, match=f"^{name}: .*(not an object|not of type 'object')"):
+        motionfile.load(tmp_path / name, strict)
 
 
 def test_a_file_adds_places_of_its_own_beside_the_rigs_and_hang_may_be_unset(tmp_path):
