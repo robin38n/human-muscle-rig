@@ -316,7 +316,7 @@ async function shadesFigure(page) {
     for (const shading of ["baked", "fine"]) await draw(shading, compare);
     for (const [from, to] of panes) {
       const is = await compared(from, to);
-      if (Math.abs(is.brightness - 1) > 0.03 || is.changed < 0.15 || is.alike < 0.94)
+      if (!(Math.abs(is.brightness - 1) <= 0.03 && is.changed >= 0.15 && is.alike >= 0.94))
         throw new Error(
           `the shade on the figure${compare ? `, pane from ${from},` : ""} is off: ${JSON.stringify(is)}`,
         );

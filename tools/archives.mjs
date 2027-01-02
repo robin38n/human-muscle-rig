@@ -1,30 +1,34 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { filesOf } from "./body.mjs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { basename, join } from "node:path";
+import { BODIES, filesOf } from "./body.mjs";
+
+const library = createRequire(new URL("../viewer/package.json", import.meta.url));
+const { unzipSync, zipSync } = library("three/addons/libs/fflate.module.js");
 
 export const sumsOf = (id) => `${filesOf(id).name}.SHA256SUMS`;
+
+function plain(file) {
+  if (!/^\w[\w.-]*$/.test(file)) throw new Error(`${file} is no name of a file in an archive of this project`);
+  return file;
+}
 
 function checked(folder, id) {
   const lines = readFileSync(join(folder, sumsOf(id)), "utf8")
     .trim()
     .split("\n");
   return lines.map((line) => {
-    const [sum, file] = line.split(/\s+/);
+    const [sum, file = ""] = line.split(/\s+/);
     const found = createHash("sha256")
-      .update(readFileSync(join(folder, file)))
+      .update(readFileSync(join(folder, plain(file))))
       .digest("hex");
     if (found !== sum) throw new Error(`${file} is not the one the release lists`);
     return [file, sum];
   });
 }
 
-function put(listed, id, target) {
-  mkdirSync(target);
-  for (const [file, , folder] of listed) copyFileSync(join(folder, file), join(target, file));
-  writeFileSync(join(target, sumsOf(id)), listed.map(([file, sum]) => `${sum}  ${file}\n`).join(""));
-}
+const listing = (files) => files.map(([file, sum]) => `${sum}  ${file}\n`).join("");
 
 export function archivesOf(id, version, files) {
   const { name } = filesOf(id);
@@ -53,15 +57,22 @@ export function pack(folder, id, out) {
     listed.map(([file]) => file),
   );
   return Object.entries(archives).map(([archive, files]) => {
-    const own = listed.filter(([file]) => files.includes(file)).map((entry) => [...entry, folder]);
-    put(own, id, join(out, archive));
-    execFileSync("zip", ["-q", "-r", `${archive}.zip`, archive], { cwd: out });
-    rmSync(join(out, archive), { recursive: true });
+    const own = listed.filter(([file]) => files.includes(file));
+    const content = Object.fromEntries(own.map(([file]) => [file, readFileSync(join(folder, file))]));
+    content[sumsOf(id)] = Buffer.from(listing(own));
+    writeFileSync(join(out, `${archive}.zip`), zipSync({ [archive]: content }));
     return `${archive}.zip`;
   });
 }
 
-export function unpack(folders, id, target) {
+export function extract(zip, folder) {
+  mkdirSync(folder);
+  for (const [path, bytes] of Object.entries(unzipSync(readFileSync(zip))))
+    if (!path.endsWith("/")) writeFileSync(join(folder, plain(path.split("/").at(-1))), bytes);
+  return folder;
+}
+
+function gathered(folders, id) {
   const all = new Map();
   for (const folder of folders) {
     for (const [file, sum] of checked(folder, id)) {
@@ -69,10 +80,21 @@ export function unpack(folders, id, target) {
       all.set(file, [file, sum, folder]);
     }
   }
-  put(
-    [...all.keys()].sort().map((file) => all.get(file)),
-    id,
-    target,
-  );
-  return all.size;
+  return [...all.keys()].sort().map((file) => all.get(file));
+}
+
+export function unpack(folders, root) {
+  const found = BODIES.map((id) => ({ id, own: folders.filter((folder) => existsSync(join(folder, sumsOf(id)))) }));
+  if (!found[0].own.length) throw new Error(`the release has no ${sumsOf(BODIES[0])}`);
+  const whole = found
+    .filter(({ own }) => own.length)
+    .map(({ id, own }) => ({ id, files: gathered(own, id), release: filesOf(id).release }));
+  for (const { release } of whole)
+    if (existsSync(join(root, release))) throw new Error(`${release}/ is there already: move it away to fetch it anew`);
+  for (const { id, files, release } of whole) {
+    mkdirSync(join(root, release));
+    for (const [file, , folder] of files) copyFileSync(join(folder, file), join(root, release, file));
+    writeFileSync(join(root, release, sumsOf(id)), listing(files));
+  }
+  return whole.map(({ id, files, release }) => ({ id, release, count: files.length }));
 }

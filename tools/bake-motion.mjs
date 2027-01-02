@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { BODIES, filesOf, motionOf, root } from "./body.mjs";
-import { BAKED, SKELETON, isMotion } from "./library.mjs";
+import { BAKED, SKELETON, forgetOthers, isMotion } from "./library.mjs";
 
 const source = motionOf(BODIES[0]);
 const files = readdirSync(source).filter((f) => f.endsWith(".json") && isMotion(join(source, f)));
@@ -43,6 +43,7 @@ try {
         copyFileSync(join(out, f), join(frames, f.slice(before.length)));
       }
     }
+    forgetOthers(folder, new Set(files.map((file) => basename(file, ".json"))));
     copyFileSync(join(scratch, id, SKELETON), join(folder, SKELETON));
   }
 } finally {

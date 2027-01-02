@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { BODIES } from "./body.mjs";
 
 export const BAKED = ".json.deflate";
@@ -21,3 +22,18 @@ export function isMotion(path) {
 }
 
 export const bodyOf = (path) => read(path)?.body ?? BODIES[0];
+
+const isBaked = (path) => {
+  const frames = statSync(path).isDirectory() ? readdirSync(path) : [];
+  return frames.length > 0 && frames.every((file) => file.endsWith(BAKED));
+};
+
+export function forgetOthers(folder, moves) {
+  return readdirSync(folder).filter((entry) => {
+    const path = join(folder, entry);
+    if (moves.has(entry.replace(/\.json$/, ""))) return false;
+    if (!(entry.endsWith(".json") ? isMotion(path) : isBaked(path))) return false;
+    rmSync(path, { recursive: true });
+    return true;
+  });
+}
