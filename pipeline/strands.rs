@@ -6,6 +6,7 @@ use std::f64::consts::PI;
 
 const SHORTEST: f64 = 1e-9;
 const UNTURNED: f64 = 1e-12;
+const HALF_A_TURN: f64 = 1e-6;
 const NEAR: i32 = 6;
 
 type Way = [f64; 3];
@@ -90,9 +91,21 @@ fn moved(world: &[f64], joint: i64, offset: Way) -> Way {
 fn turn_from(above: &Turn, own: &Turn) -> (Way, f64) {
     let r: Turn = from_fn(|i| from_fn(|j| above[0][i] * own[0][j] + above[1][i] * own[1][j] + above[2][i] * own[2][j]));
     let twice = [r[2][1] - r[1][2], r[0][2] - r[2][0], r[1][0] - r[0][1]];
-    let size = norm(twice);
+    let (size, along) = (norm(twice), r[0][0] + r[1][1] + r[2][2] - 1.0);
+    let angle = size.atan2(along);
+    if size < HALF_A_TURN && along < 0.0 {
+        return (axis_of_half_a_turn(&r, along / 2.0, twice), angle);
+    }
     let least = higher(size, UNTURNED);
-    (from_fn(|k| twice[k] / least), size.atan2(r[0][0] + r[1][1] + r[2][2] - 1.0))
+    (from_fn(|k| twice[k] / least), angle)
+}
+
+fn axis_of_half_a_turn(r: &Turn, cosine: f64, twice: Way) -> Way {
+    let along = |i: usize| -> Way { from_fn(|j| (r[i][j] + r[j][i]) / 2.0 - if i == j { cosine } else { 0.0 }) };
+    let most = (0..3).fold(0, |most, k| if r[k][k] > r[most][most] { k } else { most });
+    let way = along(most);
+    let size = norm(way).copysign(dot(way, twice));
+    from_fn(|k| way[k] / size)
 }
 
 fn about(axis: Way, angle: f64, v: Way) -> Way {

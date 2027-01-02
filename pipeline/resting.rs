@@ -129,6 +129,9 @@ impl Body<'_> {
                 out = [out[0] - much * x, 0.0, out[2] - much * z];
             }
             let size = norm(&out);
+            if size <= BEYOND {
+                break;
+            }
             let out = out.map(|x| x / size);
             let Some(angle) = self.swept(region, &now, (&at, &out), among, (skin, bones, lowest)) else { break };
             let turn = rows(about(&cross(&[0.0, 1.0, 0.0], &out), angle.to_degrees()));

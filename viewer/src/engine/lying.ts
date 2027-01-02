@@ -2,6 +2,7 @@ import * as THREE from "three";
 
 export const REST_TOUCH = 1e-6;
 const REST_STEPS = 100;
+const BALANCED = 1e-12;
 
 const _m = new THREE.Matrix4();
 
@@ -33,6 +34,7 @@ export function rolled(P: Float64Array, c: THREE.Vector3, height: number): { R: 
       const along = new THREE.Vector3(tip.along[0], 0, tip.along[1]);
       out.addScaledVector(along, -out.dot(along));
     }
+    if (out.length() <= BALANCED) break;
     out.normalize();
     let angle = Infinity;
     for (let i = 0; i < n; i++) {

@@ -136,6 +136,14 @@ def test_a_head_on_the_floor_pushes_on_the_midline_and_not_at_a_side_that_the_la
         assert touch.joint == figure.body.index["head"] and abs(touch.point[0]) < 1e-6
 
 
+def test_a_wall_pushes_no_place_that_has_no_skin_of_its_own(m, figure):
+    collar = anchors.Anchor("collar", region=(m.skeleton.index("clavicle_r"),))
+    wall = props.Prop("wall", "box", (0.0, 1.0, -1.0), size=(2.0, 2.0, 0.1))
+    world = np.asarray(pose.world_matrices(m.skeleton, np.tile(pose.IDENTITY, (len(m.skeleton.names), 1))))
+    alone = figure.contacts(world, (), {})
+    assert len(figure.contacts(world, [(collar, wall.target("front"), "wall")], {"wall": wall})) == len(alone) > 0
+
+
 def test_the_floor_carries_a_figure_that_stands_at_ease_and_nothing_works_hard(figure, moment):
     at_ease = moment("rest")
     found = at_ease.solve()

@@ -611,6 +611,16 @@ def test_a_box_let_go_on_a_corner_comes_down_flat(monkeypatch):
         assert np.allclose(up, [0, 0, 1], atol=1e-9)
 
 
+@pytest.mark.parametrize("touching", [[[0, 0, 0]], [[0, 0, -0.25], [0, 0, 0.5]], [[-0.5, 0, 0], [0.25, 0, 0]]])
+def test_a_figure_balanced_over_one_or_two_points_stays_as_it_is(monkeypatch, touching):
+    heavy_at(monkeypatch, 0.0, 0.45, 0.0)
+    m, V = tiny_model(), np.array([*touching, [0.5, 1, 0.5], [-0.5, 1, 0.5], [0, 1, -0.5]], np.float32)
+    layer = m.layers["muscles"]
+    own = replace(layer, V=V, joints=layer.joints[: len(V)], weights=layer.weights[: len(V)])
+    turn, root = placing.placement(m.skeleton, {"muscles": own}, REST, held=[(WHOLE, FLOOR)])
+    assert np.allclose(turn, pose.IDENTITY) and np.allclose(root, 0, atol=1e-9)
+
+
 def test_a_figure_rolls_to_the_same_rest_whatever_the_order_of_its_vertices(monkeypatch):
     heavy_at(monkeypatch, 0.0, 0.45, 0.0)
     m, tilted = tiny_model(), REST.copy()

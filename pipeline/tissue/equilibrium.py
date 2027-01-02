@@ -836,7 +836,9 @@ class System(device.Sent):
         v = np.where(self.free[:, None], np.random.default_rng(0).normal(size=x.shape), 0.0)
         for _ in range(POWERS):
             v = v - self.factor.solve(np.where(self.free[:, None], bears(v), 0.0))
-            v /= np.abs(v).max()
+            if not (most := np.abs(v).max()) > 0:
+                return None
+            v /= most
         if float((v * bears(v)).sum()) >= 0:
             return None
         best = None
