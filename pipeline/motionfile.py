@@ -54,14 +54,19 @@ class _Yaml(tables.LOADER):
 @tables.once
 def _packed(file):
     with open(file, encoding="utf-8") as f:
-        data = json.load(f, object_pairs_hook=_object) if file.suffix == ".json" else yaml.load(f, _Yaml)
-    data = {} if data is None else data
-    if isinstance(data, dict):
-        for section in SECTIONS:
-            if section in data:
-                entries = data[section] or {}
-                data[section] = {n: e or {} for n, e in entries.items()} if isinstance(entries, dict) else entries
+        data = json.load(f, object_pairs_hook=_object) if file.suffix == ".json" else _unwritten_as_empty(f)
     return pickle.dumps(data)
+
+
+def _unwritten_as_empty(file):
+    data = yaml.load(file, _Yaml)
+    data = {} if data is None else data
+    for section in SECTIONS if isinstance(data, dict) else ():
+        if section in data and data[section] is None:
+            data[section] = {}
+        elif isinstance(data.get(section), dict):
+            data[section] = {name: {} if entry is None else entry for name, entry in data[section].items()}
+    return data
 
 
 def read(file, strict=False):
@@ -76,6 +81,8 @@ def read(file, strict=False):
         raise ValueError(f"{file.name}: not an object with {', '.join(SECTIONS)}")
     elif unknown := set(data) - {*SECTIONS, "$schema", "body"}:
         raise ValueError(f"{file.name}: unknown section {sorted(unknown)[0]!r}")
+    elif odd := [section for section in SECTIONS if not isinstance(data.get(section, {}), dict)]:
+        raise ValueError(f"{file.name}: {odd[0]} is not an object of names")
     return short_form(data)
 
 

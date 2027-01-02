@@ -118,11 +118,30 @@ def test_a_joint_given_in_both_forms_keeps_all_its_rotations_and_none_may_be_giv
 
 
 @pytest.mark.parametrize("strict", [True, False])
-@pytest.mark.parametrize("name, text", [("a.json", "[{}]"), ("b.json", "[]"), ("c.json", "0"), ("d.yaml", "- {}")])
-def test_a_file_that_is_no_object_of_sections_is_refused_with_its_name(tmp_path, strict, name, text):
-    (tmp_path / name).write_text(text)
-    with pytest.raises(ValueError, match=f"^{name}: .*(not an object|not of type 'object')"):
-        motionfile.load(tmp_path / name, strict)
+@pytest.mark.parametrize("suffix", ["json", "yaml"])
+@pytest.mark.parametrize("text", ["[{}]", "[]", "0", "false", '{"poses": []}', '{"clips": 0}'])
+def test_a_file_that_is_no_object_of_sections_is_refused_with_its_name(tmp_path, strict, suffix, text):
+    (tmp_path / f"a.{suffix}").write_text(text)
+    with pytest.raises(ValueError, match=rf"^a\.{suffix}: .*(not an object|not of type 'object')"):
+        motionfile.load(tmp_path / f"a.{suffix}", strict)
+
+
+def test_only_what_a_yaml_file_leaves_unwritten_is_empty(tmp_path):
+    (tmp_path / "a.yaml").write_text("poses:\n  up:\nclips:\n")
+    (tmp_path / "b.yaml").write_text("")
+    empty = {section: {} for section in motionfile.SECTIONS}
+    assert motionfile.load(tmp_path / "a.yaml", strict=True) == {**empty, "poses": {"up": {}}}
+    assert motionfile.load(tmp_path / "b.yaml", strict=True) == empty
+    for name, text in (
+        ("c.json", "null"),
+        ("d.json", '{"clips": null}'),
+        ("e.json", '{"poses": {"up": null}}'),
+        ("f.json", '{"poses": {"up": false}}'),
+        ("g.yaml", "poses: {up: false}"),
+    ):
+        (tmp_path / name).write_text(text)
+        with pytest.raises(ValueError, match=f"^{name}: .*not of type 'object'"):
+            motionfile.load(tmp_path / name, strict=True)
 
 
 def test_a_file_adds_places_of_its_own_beside_the_rigs_and_hang_may_be_unset(tmp_path):

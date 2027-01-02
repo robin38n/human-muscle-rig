@@ -14,7 +14,7 @@ import pytest
 
 from pipeline import contact, geometry, kept, runtime, stages, trace, verify
 from pipeline.__main__ import HELD, _all, main
-from pipeline.paths import BODIES, ROOT
+from pipeline.paths import BODIES, DIST, NAME, ROOT
 from pipeline.paths import BUILD as BODY_BUILD
 from tests.test_trace import edit
 
@@ -119,7 +119,17 @@ def test_the_build_runs_in_a_process_of_its_own_and_stands_while_what_it_used_an
     assert stale(repo) == "made other files"
 
 
-def test_a_fixture_that_the_checks_and_the_viewers_tests_read_is_made_again_when_it_is_gone():
+def test_a_skin_check_runs_again_when_the_figure_whose_bones_it_takes_changes(monkeypatch):
+    monkeypatch.setattr(runtime, "_existing", lambda *paths: list(paths))
+    checks = {name: task for name, *task in runtime._web() if name.startswith("web-skin")}
+    assert len(checks) == 5
+    for name, (command, given, _) in checks.items():
+        figure = f"{NAME}.meshopt.glb" if "--meshopt" in command else f"{NAME}.glb"
+        assert DIST / figure in given, name
+
+
+def test_a_fixture_that_the_checks_and_the_viewers_tests_read_is_made_again_when_it_is_gone(monkeypatch):
+    monkeypatch.setattr(runtime, "_existing", lambda *paths: list(paths))
     verified, by_the_tests = BODY_BUILD / "verify", re.compile(r"higher-bars|viewer-\w+")
     read = {p.stem for _, _, given, _ in runtime._web() for p in given if getattr(p, "parent", None) == verified}
     for path in (ROOT / "viewer" / "src").rglob("*.ts"):

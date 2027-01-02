@@ -132,10 +132,12 @@ def _web():
 
     def skin_task(name, flags, glb, ref_name, out_name):
         out = BUILD / "verify" / out_name
+        figure = f"{NAME}.meshopt.glb" if "--meshopt" in flags else f"{NAME}.glb"
+        read = {meta_path, DIST / figure, DIST / glb, BUILD / "verify" / ref_name}
         return _task(
             name,
             ["node", "tools/viewer-skin-check.mjs", *flags],
-            (node, *engine, *_existing(meta_path, DIST / glb, BUILD / "verify" / ref_name)),
+            (node, *engine, *_existing(*sorted(read))),
             [out],
         )
 

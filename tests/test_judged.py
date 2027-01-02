@@ -304,21 +304,25 @@ def test_a_band_is_measured_against_a_ring_where_the_hand_holds_it():
     figure, q = judged.Figure(pose.Surface(m)), np.tile([0.0, 0.0, 0.0, 1.0], (len(skeleton.names), 1))
     ring = props.Prop("ring", "ring", (1.0, 1.0, 0.0), strap=0.4, radius=0.1, tube=0.014)
     grip = ring.grip((0.2, 0.0), 20)
-    hand = anchors.Anchor("palm_r", joint=0, offset=tuple(grip), along=(0.0, 0.0, 1.0), back=(1.0, 0.0, 0.0))
-    hold = {"palm_r": {"kind": "point", "prop": "ring", "point": grip.tolist(), "tilt": 20}}
+    way = {"joint": 0, "along": (0.0, 0.0, 1.0), "back": (1.0, 0.0, 0.0)}
+    hand = anchors.Anchor("palm_r", offset=tuple(grip), **way)
+    far = anchors.Anchor("false_grip_r", offset=tuple(grip + [0.0, 0.0, 5.0]), **way)
+    target = {"kind": "point", "prop": "ring", "point": grip.tolist(), "tilt": 20}
+    hold, elsewhere = {"palm_r": target}, {"false_grip_r": target}
     held = ring.held(grip, hand.along, hand.back, 20).centre - [0.0, 0.1, 0.0]
     clip = np.stack([q, q]), np.zeros((2, 3)), [{"time": 0.0, "hold": hold}], "both", False
     for at, met in ((held, True), (np.array([1.0, 1 - 0.4 - 0.2, 0.0]), False)):
         band = props.Prop(
             "band", "band", tuple(at - [0.0, 0.0, 0.3]), anchor="end", length=0.3, longest=2, radius=0.006
         )
-        named, values = {"palm_r": hand, "end": SimpleNamespace(point=lambda world, at=at: at + [0.0, 0.0, 0.3])}, {}
-        setups, poses = {"both": {"ring": ring, "band": band}}, [("still", q, np.zeros(3), "both", hold)]
+        end = SimpleNamespace(point=lambda world, at=at: at + [0.0, 0.0, 0.3])
+        named, values = {"palm_r": hand, "false_grip_r": far, "end": end}, {}
+        poses = [(name, q, np.zeros(3), "both", by) for name, by in (("still", hold), ("by the other", elsewhere))]
+        setups = {"both": {"ring": ring, "band": band}}
         passed, said = holds.check_bands(m, named, setups, poses, [("moving", *clip)], figure, values)
         assert passed != met and ("through the ring" in said or "through ring" in said) == met, said
-        assert [values[name]["band_props"] > holds.BAND_LIMITS["sunk"] for name in ("still", "clip moving")] == [
-            met
-        ] * 2
+        sunk = [values[name]["band_props"] > holds.BAND_LIMITS["sunk"] for name in ("still", "clip moving")]
+        assert sunk == [met, met] and values["by the other"]["band_props"] <= holds.BAND_LIMITS["sunk"]
 
 
 def test_the_core_of_a_prop_goes_as_deep_through_a_closed_body_as_a_search_through_all_its_faces_says():

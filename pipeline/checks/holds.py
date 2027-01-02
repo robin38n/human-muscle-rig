@@ -571,7 +571,7 @@ def check_bands(m, named, setups, poses, clips, closed, values=None):
     unique = {}
     task_keys = []
     for _example, _where, q, root, setup, held in tasks:
-        leaning = tuple((on, *target.point, target.tilt) for _, target, on in held if target.tilt is not None)
+        leaning = tuple((by.name, on, *at.point, at.tilt) for by, at, on in held if at.tilt is not None)
         key = (q.tobytes(), np.asarray(root).tobytes(), setup, leaning)
         task_keys.append(key)
         if key not in unique:
