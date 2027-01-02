@@ -69,6 +69,23 @@ describe.skipIf(!meta)("undo", () => {
     expect([v.figure.pose, v.opacity]).toEqual(["plank", 0.4]);
   });
 
+  it("shows the pose or the clip chosen after an edit again as it is redone", async () => {
+    const { v } = viewer(m);
+    const edited = () => v.figure.own.angles?.forearm_r.flexion;
+    v.setTab("joints");
+    v.figure.own.setAngle("forearm_r", "flexion", 50);
+    v.setTab("poses");
+    v.selectPose("handstand");
+    expect([v.undo(), v.undo(), v.redo(), edited()]).toEqual([true, false, true, undefined]);
+    expect(v.figure.pose).toBe("handstand");
+    v.undo();
+    expect(edited()).not.toBe(50);
+    await v.selectClip("turn");
+    v.scrub(0.5);
+    expect([v.redo(), v.figure.clip]).toEqual([true, null]);
+    expect([v.undo(), v.figure.clip, v.figure.time]).toEqual([true, "turn", 0.5]);
+  });
+
   it("leaves what was chosen since a step as it is", () => {
     const { v } = viewer(m);
     const thigh = cellOf(m, "rectus_femoris_r");

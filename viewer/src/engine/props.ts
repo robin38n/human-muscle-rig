@@ -130,6 +130,11 @@ export function propsOf(name: string, props: PropSpec[], materials: Materials): 
   return group;
 }
 
+export function dropProps(group: THREE.Group) {
+  group.removeFromParent();
+  group.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
+}
+
 export function showSetup(setups: Map<string, THREE.Group>, name: string | null) {
   for (const [id, group] of setups) group.visible = id === name;
 }

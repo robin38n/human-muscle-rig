@@ -51,6 +51,17 @@ describe.skipIf(!meta)("a part of the figure that is on its way", () => {
     expect(on()).toEqual(["full", "lite"]);
   });
 
+  it("is there when a state that shows it is set up", async () => {
+    const { v, asked } = lite();
+    let shown = false;
+    const setUp = v.setState({ variant: "lite", pose: "plank" }).then(() => (shown = true));
+    await settled();
+    expect([shown, v.figure.variant, v.figure.pose]).toEqual([false, "full", "plank"]);
+    asked[0].end();
+    await setUp;
+    expect(v.figure.variant).toBe("lite");
+  });
+
   it("is waited for no more once something else is chosen, or the wait is stopped", async () => {
     const { v, asked } = lite();
     v.setVariant("lite");

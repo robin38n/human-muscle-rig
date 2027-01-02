@@ -43,6 +43,7 @@ const PARALLEL_KEY = "hmr.parallel";
 const NAME_DELAY_SECONDS = 0.09;
 const NAME_AGAIN_SECONDS = 0.12;
 const LEAP = 0.32;
+const LONGEST_STEP = 0.25;
 const OPACITY = 0.22;
 
 const begun = (share: number) => THREE.MathUtils.smoothstep(share, 0.6, 1);
@@ -229,7 +230,7 @@ export class Viewer {
     this.#reshow();
   }
 
-  #show(variant: Variant, compare: boolean) {
+  #show(variant: Variant, compare: boolean): Promise<void> {
     if (!this.figure.files[variant]) throw new Error(`no ${variant} model`);
     if (compare && !this.figure.hasLite) throw new Error("no lighter model to compare with");
     if (compare && blocked(this.layout, "models")) throw new Error("compare the two models or the two sexes, not both");
@@ -238,10 +239,13 @@ export class Viewer {
     this.comingModel = comes ? { variant, compare } : null;
     if (comes) {
       const back = () => (this.comingModel = null);
-      void this.#want("lite", back, () => this.#show(variant, compare));
-      return;
+      return this.#want("lite", back, () => void this.#show(variant, compare));
     }
-    if (variant === this.figure.variant && compare === this.compare) return;
+    if (variant !== this.figure.variant || compare !== this.compare) this.#draw(variant, compare);
+    return Promise.resolve();
+  }
+
+  #draw(variant: Variant, compare: boolean) {
     this.figure.show(variant, compare);
     this.beside?.show(variant, false);
     this.beside?.only("none");
@@ -265,8 +269,10 @@ export class Viewer {
   setTab(tab: Tab) {
     this.tab = tab;
     save(TAB_KEY, tab);
-    if (tab !== "joints") this.handle = null;
-    else {
+    if (tab !== "joints") {
+      this.endDrag();
+      this.handle = null;
+    } else {
       this.setOtherSide(false);
       if (!this.figure.own.angles) this.figure.takeOver();
     }
@@ -337,8 +343,8 @@ export class Viewer {
     for (const figure of this.#figures()) figure.repaint();
   }
 
-  setVariant(variant: Variant) {
-    this.#show(variant, false);
+  setVariant(variant: Variant): Promise<void> {
+    return this.#show(variant, false);
   }
 
   async setBody(body: BodyId) {
@@ -389,7 +395,7 @@ export class Viewer {
     if (blocked(this.layout, "sexes")) throw new Error("compare the two models or the two sexes, not both");
     if (!this.otherBody) throw new Error("no other body is built");
     this.#leaveBodies();
-    if (this.comingModel?.compare) this.#show(this.figure.variant, this.compare);
+    if (this.comingModel?.compare) void this.#show(this.figure.variant, this.compare);
     this.#setLayout("sexes");
     this.otherLoading = true;
     this.#view.state.dirty = true;
@@ -420,8 +426,8 @@ export class Viewer {
     return paneUses(this.layout, this.figure.variant, this.figure.body);
   }
 
-  setCompare(on: boolean) {
-    this.#show("full", on);
+  setCompare(on: boolean): Promise<void> {
+    return this.#show("full", on);
   }
 
   setHighlight(cells: Iterable<number>) {
@@ -553,12 +559,12 @@ export class Viewer {
     for (const figure of this.#figures()) figure.applyLayers();
   }
 
-  setHead(head: Head, keep = true) {
+  setHead(head: Head, keep = true): Promise<void> {
     this.head = head;
     if (keep) save(HEAD_KEY, head);
     for (const figure of this.#figures()) figure.applyLayers();
     this.#repaint();
-    void this.#wearHead();
+    return this.#wearHead();
   }
 
   async #wearHead() {
@@ -568,6 +574,7 @@ export class Viewer {
 
   setUiVisible(on: boolean) {
     this.uiVisible = on;
+    if (!on) this.endDrag();
     document.documentElement.classList.toggle("bare", !on);
     const { theme, ...scene } = on ? { theme: look.startTheme(), ...look.startScene() } : look.REFERENCE;
     this.theme = theme;
@@ -613,6 +620,7 @@ export class Viewer {
   }
 
   render() {
+    this.#other?.follow();
     const { azimuth, elevation } = this.#view.shown;
     for (const figure of this.#figures()) {
       figure.shape();
@@ -631,7 +639,6 @@ export class Viewer {
       this.#drawOnly(null);
     } else this.#view.render();
     this.#place();
-    this.#other?.follow();
     this.drawn++;
   }
 
@@ -761,16 +768,24 @@ export class Viewer {
   }
 
   #snapshot(): Snapshot {
-    return { ...this.figure.own.snapshot(), setup: this.figure.setup, ...this.maker.snapshot() };
+    const { setup, clip, time, pose } = this.figure;
+    return { ...this.figure.own.snapshot(), setup, clip, time, pose, ...this.maker.snapshot() };
   }
 
   #restore(s: Snapshot) {
+    const remade = s.making !== this.maker.making;
     this.maker.restore(s, !s.angles);
-    if (!s.angles) return;
-    this.figure.drop();
-    if (s.setup !== this.figure.setup)
-      this.figure.showSetup(s.setup && this.figure.setups.has(s.setup) ? s.setup : null);
-    this.figure.own.restore(s);
+    if (s.angles) {
+      this.figure.drop();
+      this.figure.putBack(s, s.setup);
+    } else if (!remade || this.figure.own.angles) this.#chosenAgain(s);
+  }
+
+  #chosenAgain({ clip, time, pose }: Snapshot) {
+    const { figure } = this;
+    if (clip && (clip in figure.clips || figure.model.clips.has(clip)))
+      void figure.whenPlaced(clip, () => figure.applyPose(clip, time));
+    else if (pose && figure.poses[pose]) figure.applyPose(null, 0, pose);
   }
 
   click(clientX: number, clientY: number, twice = false) {
@@ -875,7 +890,8 @@ export class Viewer {
     this.#runs = true;
     let last = performance.now();
     const frame = (now: number) => {
-      const seconds = (now - last) / 1000;
+      requestAnimationFrame(frame);
+      const seconds = THREE.MathUtils.clamp((now - last) / 1000, 0, LONGEST_STEP);
       last = now;
       if (this.#pace?.behind(now / 1000, this.#view.busy)) this.#shadeCoarser();
       if (this.playing && this.figure.clip) this.#play(seconds);
@@ -887,7 +903,6 @@ export class Viewer {
       if (dirty) this.render();
       this.#nameUnder(now / 1000);
       this.#pace?.end(dirty, performance.now() / 1000);
-      requestAnimationFrame(frame);
     };
     frame(last);
     this.#listen();

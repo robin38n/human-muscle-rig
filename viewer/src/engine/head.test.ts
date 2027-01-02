@@ -27,11 +27,17 @@ it("leaves out the head that is not chosen and what is hidden, and draws them ag
   const model = { layers: Object.fromEntries([layer("muscles", [3, 4, 3]), layer("bones", [4]), layer("shell", [2])]) };
   const drawn = () =>
     Object.fromEntries(
-      Object.values(model.layers).map(({ id, mesh }) => [id, [...(mesh.geometry.index!.array as Uint16Array)]]),
+      Object.values(model.layers).map(({ id, mesh: { geometry } }) => {
+        const faces = [...(geometry.index!.array as Uint16Array)];
+        return [id, faces.slice(0, geometry.drawRange.count)];
+      }),
     );
   const whole = drawn();
-  const without = (head: Head, hidden: number[] = []) =>
+  const lists = new Set<THREE.BufferAttribute>();
+  const without = (head: Head, hidden: number[] = []) => {
     leaveOut(model as unknown as Model, meta, head, new Set(hidden));
+    lists.add(model.layers.muscles.mesh.geometry.index!);
+  };
   without("plain");
   expect(drawn()).toEqual({ ...whole, muscles: [3, 4, 5] });
   without("plain", [4]);
@@ -40,6 +46,9 @@ it("leaves out the head that is not chosen and what is hidden, and draws them ag
   expect(drawn()).toEqual({ muscles: [0, 1, 2, 6, 7, 8], bones: [], shell: [] });
   without("face");
   expect(drawn()).toEqual({ ...whole, shell: [] });
+  for (const hidden of [[3], [], [4], []]) without("face", hidden);
+  expect(drawn()).toEqual({ ...whole, shell: [] });
+  expect(lists.size).toBe(2);
 });
 
 it("takes the parts of the face on its own bones, hidden until they are asked for", () => {

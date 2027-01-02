@@ -103,6 +103,35 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", { tim
     expect(placed.rootTranslation[30]).not.toEqual([0, 0.5, 0]);
   });
 
+  it("lets go of a prop that went with its file as an edit before that is undone", () => {
+    const { v } = posed();
+    v.figure.motion.openFile(text, "mine.json");
+    v.selectPose("file/boxed");
+    v.setTab("joints");
+    v.figure.own.setAngle("spine_02", "flexion", 9);
+    expect([v.figure.setup, v.figure.own.heldOn("heel_r")]).toEqual(["step", "top"]);
+    v.figure.motion.closeFile();
+    while (v.undo()) {
+      expect([v.figure.setup, v.figure.own.holds]).toEqual([null, null]);
+      expect(v.figure.poseText()).not.toContain("hold");
+    }
+  });
+
+  it("leaves nothing on the card of the clips and the equipment of a file that is closed", async () => {
+    const { v, figures } = posed();
+    for (const name of ["mine.json", "yours.json"]) {
+      v.figure.motion.openFile(text, name);
+      await v.selectClip("file/sink");
+      const clip = figures.full.clips.get("file/sink")!;
+      const [top] = v.figure.setups.get("step")!.children[0].children as THREE.Mesh[];
+      const [played, freed] = [() => figures.full.mixer.existingAction(clip), vi.fn()];
+      top.geometry.addEventListener("dispose", freed);
+      expect([!!played(), freed.mock.calls.length]).toEqual([true, 0]);
+      v.figure.motion.closeFile();
+      expect([!!played(), freed.mock.calls.length]).toEqual([false, 1]);
+    }
+  });
+
   it("shows the poses and clips of a file opened beside the examples, each by a key that names the file", async () => {
     const { v, figures } = posed();
     v.figure.motion.openFile(text, "mine.json");

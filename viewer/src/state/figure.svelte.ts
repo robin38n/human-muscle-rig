@@ -42,7 +42,7 @@ import { Extent, Outline } from "../engine/outline";
 import { createPaletteTexture, paintPalette } from "../engine/palette";
 import { Passage, type Posed } from "../engine/passage";
 import { type Picker, createPicker } from "../engine/pick";
-import { Materials, loadSetups, propsOf, showSetup } from "../engine/props";
+import { Materials, dropProps, loadSetups, propsOf, showSetup } from "../engine/props";
 import { Pulls } from "../engine/pulls";
 import { type Angles, Rig, fromRotations, toRotations } from "../engine/rig";
 import { placeRings, ringGrip, ringHold, ringsOf } from "../engine/rings";
@@ -62,7 +62,7 @@ import { paintedCells, surfaceCells } from "../selection";
 import { MotionFiles, type Shelf, type Shelved, readLibrary } from "./files";
 import type { Limb, Spot } from "./framing";
 import { EXAMPLE, FILE, MAKING } from "./names";
-import { OwnPose } from "./own.svelte";
+import { OwnPose, type OwnSnapshot } from "./own.svelte";
 
 export interface Choices {
   readonly mode: Mode;
@@ -659,14 +659,18 @@ export class Figure {
       figure!.clips.set(key, model.framesClip(figure!, key, joints, frames));
   }
 
-  setMade() {
+  #forgetClips(shelf: string) {
     for (const figure of Object.values(this.models)) {
       for (const [key, clip] of figure!.clips) {
-        if (!key.startsWith(MAKING)) continue;
+        if (!key.startsWith(shelf)) continue;
         figure!.mixer.uncacheClip(clip);
         figure!.clips.delete(key);
       }
     }
+  }
+
+  setMade() {
+    this.#forgetClips(MAKING);
     const { made, madeKey } = this.#making();
     if (made) this.#put(madeKey!, made.frames);
   }
@@ -809,6 +813,7 @@ export class Figure {
 
   applyPose(clip: string | null, time: number, pose: string | null = null) {
     if (pose && !this.poses[pose]) throw new Error(`unknown pose ${pose}`);
+    if (clip && !this.model.clips.has(clip)) throw new Error(`unknown clip ${clip}`);
     this.clip = clip;
     this.time = time;
     this.pose = clip ? null : pose;
@@ -868,9 +873,21 @@ export class Figure {
   putOn(setup: string | null) {
     if (!this.own.angles) return;
     this.showSetup(setup);
+    this.#letGoOfWhatIsNotThere();
+  }
+
+  putBack(own: OwnSnapshot, setup: string | null) {
+    const there = setup !== null && this.setups.has(setup) ? setup : null;
+    if (there !== this.setup) this.showSetup(there);
+    this.own.restore(own);
+    this.#letGoOfWhatIsNotThere();
+  }
+
+  #letGoOfWhatIsNotThere() {
     const props = new Set(this.props().map((p) => p.id));
-    const kept = (this.own.holds ?? []).filter(({ target: { prop } }) => !prop || prop === "floor" || props.has(prop));
-    if (kept.length !== (this.own.holds ?? []).length) this.own.hold(kept);
+    const held = this.own.holds ?? [];
+    const kept = held.filter(({ target: { prop } }) => !prop || prop === "floor" || props.has(prop));
+    if (kept.length !== held.length) this.own.hold(kept);
   }
 
   setHold(name: string, on: string | null) {
@@ -1011,16 +1028,13 @@ export class Figure {
     this.drop();
     this.failed = { poses: {}, clips: {} };
     for (const pose of this.seen) if (pose.startsWith(FILE)) this.seen.delete(pose);
-    for (const figure of Object.values(this.models)) {
-      for (const key of figure!.clips.keys()) if (key.startsWith(FILE)) figure!.clips.delete(key);
-    }
+    this.#forgetClips(FILE);
     for (const clip of opened?.clips ?? []) {
       if (opened!.loaded(clip.name)) this.#put(FILE + clip.name, clip.frames);
     }
     const stage = this.model.scene.parent;
     for (const name of Object.keys(this.opened?.setups ?? {})) {
-      const group = this.setups.get(name);
-      group?.removeFromParent();
+      dropProps(this.setups.get(name)!);
       this.setups.delete(name);
     }
     showSetup(this.loadedSetups, null);
@@ -1206,7 +1220,8 @@ export class Figure {
         ? (this.#deep ??= model.deepCells(this.models.full!, this.meta))
         : undefined;
     paintPalette(this.palette, this.meta, { highlight, colored, solidOnly, bared, glass });
-    paintPalette(this.veilPalette, this.meta, { highlight, colored, copyPatches: solidOnly, glass, veil: true });
+    if (glass || this.#choices.mode === "xray")
+      paintPalette(this.veilPalette, this.meta, { highlight, colored, copyPatches: solidOnly, glass, veil: true });
     for (const v of this.shown) this.pickers[v]!.sync(this.palette);
     this.#hooks.redraw();
   }

@@ -30,6 +30,16 @@ describe("the picker", () => {
     expect(await picker.cellSoon(new THREE.PerspectiveCamera(), 0, 0, 10, 10)).toBe(2);
   });
 
+  it("sends what can be picked to the card only where that has changed", () => {
+    const palette = new THREE.DataTexture(new Uint8Array(4 * 8 * 2).fill(255), 8, 2);
+    const sent = vi.spyOn(THREE.Texture.prototype, "needsUpdate", "set");
+    const times = () => (picker.sync(palette), sent.mock.calls.length);
+    expect([times(), times()]).toEqual([0, 0]);
+    palette.image.data![7] = 0;
+    expect([times(), times()]).toEqual([1, 1]);
+    sent.mockRestore();
+  });
+
   it("counts how much is seen of some cells through each camera", () => {
     const cameras = [1, 2, 3].map(() => new THREE.PerspectiveCamera());
     const seen: THREE.Camera[] = [];

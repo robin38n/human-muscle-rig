@@ -46,7 +46,7 @@ type Uses = Pick<
 export interface DebugHooks {
   view: Pick<View, "camera" | "shotView" | "setCamera" | "state">;
   clearHistory(): void;
-  show(variant: Variant, compare: boolean): void;
+  show(variant: Variant, compare: boolean): Promise<void>;
   applyLook(): void;
   keepShading(): void;
 }
@@ -130,11 +130,12 @@ export class DebugStates {
       const { key = null, ...making } = s.making ?? {};
       this.#viewer.maker.rebuild(s.making ? (making as Making) : null, key);
     }
-    if (s.compare && this.#figure.hasLite) this.#hooks.show("full", true);
-    else if (s.variant && this.#figure.files[s.variant]) this.#viewer.setVariant(s.variant);
-    else if (s.compare === false && this.#viewer.compare) this.#viewer.setCompare(false);
+    const comes: Promise<void>[] = [];
+    if (s.compare && this.#figure.hasLite) comes.push(this.#hooks.show("full", true));
+    else if (s.variant && this.#figure.files[s.variant]) comes.push(this.#viewer.setVariant(s.variant));
+    else if (s.compare === false && this.#viewer.compare) comes.push(this.#viewer.setCompare(false));
     if (s.layers) this.#viewer.setLayers(s.layers);
-    if (s.head) this.#viewer.setHead(s.head, false);
+    if (s.head) comes.push(this.#viewer.setHead(s.head, false));
     if (s.mode && this.#viewer.modes.includes(s.mode)) this.#viewer.setMode(s.mode, s.opacity ?? this.#viewer.opacity);
     const cells = (ids: string[]) => ids.map((id) => this.#figure.cellOf.get(id)).filter((cell) => cell !== undefined);
     if (s.highlight) this.#viewer.setHighlight(cells(s.highlight));
@@ -145,7 +146,8 @@ export class DebugStates {
     if (s.use !== undefined) this.#viewer.useShown = s.use;
     if (s.given !== undefined || s.about !== undefined) this.#viewer.useGiven = !!s.given;
     const clip = s.clip ? this.#figure.motion.keyOf("clip", s.clip.name) : null;
-    const shown = this.#figure.whenPlaced(clip, () => this.#setRest(s, clip));
+    comes.push(this.#figure.whenPlaced(clip, () => this.#setRest(s, clip)));
+    const shown = Promise.all(comes).then(() => {});
     return s.compareBodies ? shown.then(() => this.#viewer.setCompareBodies(true)) : shown;
   }
 
@@ -159,7 +161,8 @@ export class DebugStates {
     Object.assign(this.#viewer.scene, scene);
     if (scene.shading) this.#hooks.keepShading();
     this.#hooks.applyLook();
-    if (s.marks) this.#viewer.marks = s.marks;
+    if (s.marks)
+      this.#viewer.marks = s.marks.filter(({ point }) => point?.length === 3 && point.every(Number.isFinite));
     this.#figure.restretch();
     this.#figure.repaint();
     this.#hooks.view.state.dirty = true;

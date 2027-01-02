@@ -5,7 +5,7 @@
   import { handleColor, isPivot, nearest } from "./joints";
 
   let { viewer, clear, below }: { viewer: Viewer; clear: number; below: number } = $props();
-  let dragging = false;
+  let held: number | null = null;
   let hover: { id: string; pane: number } | null = $state(null);
 
   const name = (h: Handle) => partName(viewer.lang, h.part, h.side);
@@ -44,9 +44,9 @@
   const labelTop = (y: number) => (y === 0 ? (below ? 12 + below + 8 : 26) : y + 10);
 
   function down(e: PointerEvent, id: string, pane: number) {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || held !== null) return;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    dragging = true;
+    held = e.pointerId;
     if (e.pointerType === "touch") {
       const stage = viewer.canvas.getBoundingClientRect();
       id = nearest(columns[pane].at, e.clientX - stage.left, e.clientY - stage.top) ?? id;
@@ -54,14 +54,16 @@
     viewer.beginDrag(id, pane);
   }
   function move(e: PointerEvent) {
-    if (dragging) viewer.dragTo(e.clientX, e.clientY);
+    if (e.pointerId === held) viewer.dragTo(e.clientX, e.clientY);
   }
-  function up() {
-    if (!dragging) return;
-    dragging = false;
+  function up(e: PointerEvent) {
+    if (e.pointerId !== held) return;
+    held = null;
     viewer.endDrag();
   }
 </script>
+
+<svelte:window onpointerup={up} onpointercancel={up} onlostpointercapture={up} />
 
 <svg class="overlay" aria-hidden="true" oncontextmenu={(e) => e.preventDefault()}>
   {#if split}
@@ -83,8 +85,6 @@
         role="presentation"
         onpointerdown={(e) => down(e, h.id, pane)}
         onpointermove={move}
-        onpointerup={up}
-        onpointercancel={up}
         onpointerenter={() => (hover = { id: h.id, pane })}
         onpointerleave={() => (hover = hover?.id === h.id && hover.pane === pane ? null : hover)}
       >

@@ -86,6 +86,17 @@ describe("the view with two panes", () => {
     expect(draws[0].position).not.toEqual([3, 1, 2]);
   });
 
+  it("looks at its target from the front where a camera is said to be at the target itself", () => {
+    const view = made(1000, 800);
+    for (const type of ["perspective", "orthographic"] as const) {
+      view.setCamera({ type, position: [0, 1, 0], target: [0, 1, 0] });
+      const { position, target } = view.camera();
+      expect(position.every(Number.isFinite)).toBe(true);
+      expect(target).toEqual([0, 1, 0]);
+      expect(view.shotView().azimuth).toBeCloseTo(15.9, 1);
+    }
+  });
+
   it("stacks the halves, the full model on top, on a narrow stage", () => {
     const view = made(300, 800);
     view.split(true);
