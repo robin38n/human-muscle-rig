@@ -78,8 +78,7 @@ struct RKError: Error, CustomStringConvertible {
             let v = UInt8((235 - 105 * t).rounded())
             for x in 0..<w { for c in 0..<3 { px[(y * w + x) * 4 + c] = v } }
         }
-        let sky = CGImage.painted(px, width: w, height: h)
-        let env = try EnvironmentResource(equirectangular: sky, options: .init())
+        let env = try EnvironmentResource(equirectangular: .painted(px, width: w, height: h), options: .init())
         renderer.lighting.resource = env
         keyLight.light.intensity = 1000
     }

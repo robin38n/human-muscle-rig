@@ -36,6 +36,16 @@ env:
   PIPELINE_REALITYKIT: 0
 
 jobs:
+  realitykit:
+    name: RealityKit check compiles
+    if: github.event.action != 'labeled'
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code (checkout 7.0.1)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Compile the check, which runs only on a Mac with a graphics card
+        run: tools/rkcheck/build.sh
   model:
     name: ${{ matrix.body == 'male' && 'build and checks' || 'build and checks (female)' }}
     if: github.event.action != 'labeled' || github.event.label.name == 'male' || github.event.label.name == 'female'
@@ -53,9 +63,6 @@ jobs:
     steps:
       - name: Check out the code (checkout 7.0.1)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Compile the RealityKit check, which draws only on a Mac with a graphics card
-        if: strategy.job-index == 0
-        run: tools/rkcheck/build.sh
       - name: Install Node (setup-node 7.2.0)
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
