@@ -323,7 +323,8 @@ export class Holds {
       },
       held,
     );
-    return { turn: settled.turn, root: settled.root, rotations: settled.rotations };
+    const straight = settled.missed.flatMap(([leg]) => (leg.aligned ? leg.joints[0] : []));
+    return { turn: settled.turn, root: settled.root, rotations: settled.rotations, straight };
   }
 
   reaching<T extends Bent>(

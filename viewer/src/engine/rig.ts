@@ -344,7 +344,8 @@ function directions(joint: RigJoint) {
   const axes = joint.dof.slice(-3);
   const ranges = axes.map(([name]) => joint.limits[name]?.limit ?? FREE);
   const read = threeAxes(axes, ranges);
-  const fits = (q: number[]) => q.every((x, k) => x >= ranges[k][0] && x <= ranges[k][1]);
+  const slack = deg(ROUNDING);
+  const fits = (q: number[]) => q.every((x, k) => x >= ranges[k][0] - slack && x <= ranges[k][1] + slack);
   const size = (q: number[]) => Math.abs(q[0]) + Math.abs(q[1]) + Math.abs(q[2]);
   const extra = joint.dof.length === 4 ? joint.dof[0] : null;
   const result = (q: number[], lead = 0) => {

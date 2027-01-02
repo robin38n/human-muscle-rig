@@ -549,7 +549,7 @@ export class Viewer {
   }
 
   setLayers(flags: Record<string, boolean>) {
-    for (const [id, on] of Object.entries(flags)) if (id in this.layers) this.layers[id] = !!on;
+    for (const [id, on] of Object.entries(flags)) if (Object.hasOwn(this.layers, id)) this.layers[id] = !!on;
     for (const figure of this.#figures()) figure.applyLayers();
   }
 

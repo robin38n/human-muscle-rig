@@ -4,7 +4,7 @@ import { type Holds, type Placement, placesOf, turned } from "./holds";
 import { subtree } from "./limbs";
 import type { Hold, HoldSpec, HoldTarget, KeySpec, Meta, MotionFile, PropSpec, TargetSpec, Vec3 } from "./meta";
 import type { Rig } from "./rig";
-import { FPS, ringGrip } from "./rings";
+import { FPS, frameOf, ringGrip } from "./rings";
 
 export { FPS };
 
@@ -68,10 +68,6 @@ function blended<T>(
 
 const { clamp } = THREE.MathUtils;
 const upTo = (values: number[], x: number) => values.filter((v) => v <= x).length;
-const roundHalfEven = (x: number) => {
-  const r = Math.round(x);
-  return Math.abs(x % 1) === 0.5 && r % 2 ? r - 1 : r;
-};
 
 export function sample(
   keys: KeySpec[],
@@ -90,7 +86,7 @@ export function sample(
   if (stops[0] !== 0 || stops.at(-1) !== keys.length - 1) {
     throw new Error(`${label}: the motion stops at its first and last key; they cannot pass`);
   }
-  const times = Array.from({ length: roundHalfEven(at[at.length - 1] * fps) + 1 }, (_, f) => f / fps);
+  const times = Array.from({ length: frameOf(at[at.length - 1], fps) + 1 }, (_, f) => f / fps);
   let made: Omit<Frames, "times"> | undefined;
   const sampled = () => (made ??= between(keys, poses, at, stops, times, hinges));
   return {
@@ -156,27 +152,33 @@ export function faceOf(normal: Vec3): string {
 
 function targetOf(written: TargetSpec, props: PropSpec[]): HoldTarget {
   if (written.pin) return { kind: "pin" };
-  const { at, face } = written;
+  const { at, face, swing, tilt } = written;
   const prop = written.prop!;
-  if (prop === "floor") return { kind: "plane", prop, point: [0, 0, 0], normal: [0, 1, 0] };
+  if (prop === "floor") {
+    if ([at, face, swing, tilt].some((option) => option !== undefined))
+      throw new Error("the floor takes a hold as it is, without `at`, `face`, `swing` or `tilt`");
+    return { kind: "plane", prop, point: [0, 0, 0], normal: [0, 1, 0] };
+  }
   const p = props.find((candidate) => candidate.id === prop);
   if (!p) throw new Error(`no prop ${prop}`);
   if (p.kind === "band") throw new Error(`${prop} is a band: it holds nothing, and its end is its own \`anchor\``);
   if (p.kind === "ring") {
     if (at !== undefined || face !== undefined)
       throw new Error(`${prop} is a ring: a hold on it takes \`swing\` and \`tilt\``);
-    return { kind: "point", prop, point: ringGrip(p, written.swing, written.tilt), tilt: written.tilt ?? 0 };
+    return { kind: "point", prop, point: ringGrip(p, swing, tilt), tilt: tilt ?? 0 };
   }
-  if (written.swing !== undefined || written.tilt !== undefined)
+  if (swing !== undefined || tilt !== undefined)
     throw new Error(`${prop} is a ${p.kind}: \`swing\` and \`tilt\` belong to a ring`);
   const unit = (i: number, sign = 1) => [0, 1, 2].map((k) => (k === i ? sign : 0)) as Vec3;
   const along = (d: Vec3, s: number) => p.at.map((v, k) => v + s * d[k]) as Vec3;
   if (p.kind === "cylinder") {
+    if (face !== undefined) throw new Error(`${prop} is a cylinder and has no face '${face}'`);
     const axis = unit("xyz".indexOf(p.axis));
     return at === undefined
       ? { kind: "line", prop, point: p.at, axis }
       : { kind: "point", prop, point: along(axis, at) };
   }
+  if (at !== undefined) throw new Error(`${prop} is a box: \`at\` only places a hold along a cylinder`);
   const [i, sign] = FACES[face ?? "top"];
   const normal = unit(i, sign);
   return { kind: "plane", prop, point: along(normal, p.size[i] / 2), normal };
@@ -186,12 +188,18 @@ export function holdOf(spec: HoldSpec, props: PropSpec[], anchors: Meta["anchors
   const out: Hold = {};
   for (const [name, written] of Object.entries(spec)) {
     for (const anchor of name in anchors ? [name] : [`${name}_r`, `${name}_l`]) {
+      if (!(anchor in anchors)) throw new Error(`no anchor ${name}`);
+      if (anchor in out) throw new Error(`${anchor} is held twice`);
       if (written.anchor === undefined) {
         out[anchor] = targetOf(written, props);
+        if (!anchors[anchor].joint && out[anchor].kind !== "plane")
+          throw new Error(`${anchor} is a region: it can only rest on a plane`);
         continue;
       }
       const on = written.anchor in anchors ? written.anchor : written.anchor + (anchor.match(/_[rl]$/)?.[0] ?? "");
       if (!(on in anchors)) throw new Error(`no anchor ${written.anchor} to hold ${anchor} on`);
+      if (on === anchor || !anchors[anchor].joint || !anchors[on].joint)
+        throw new Error(`${anchor}: a hold on the body holds a point on the point of another anchor`);
       out[anchor] = { kind: "body", anchor: on };
     }
   }
@@ -203,6 +211,12 @@ export function holdOf(spec: HoldSpec, props: PropSpec[], anchors: Meta["anchors
     if (twice.length > 1) throw new Error(`a ring holds one hand, not ${twice.map(([a]) => a).join(" and ")}`);
   }
   return out;
+}
+
+export function tiesBands(setup: string | undefined, props: PropSpec[], anchors: Meta["anchors"]) {
+  for (const band of props)
+    if (band.kind === "band" && !anchors[band.anchor]?.joint)
+      throw new Error(`setup ${setup}: band ${band.id} ends at a point anchor with its side, not '${band.anchor}'`);
 }
 
 export function reachOf(written: string[] | undefined, rig: Pick<Rig, "index">): string[] {
@@ -303,6 +317,7 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
   const places = placesOf(rig, meta, motion.anchors);
   holds.define(places);
   const anchors = { ...meta.anchors, ...places };
+  tiesBands(clip.setup, props, anchors);
   const timeline: { time: number; hold: Hold }[] = [];
   const reach: { time: number; reach: string[] }[] = [];
   let now: string[] = [];

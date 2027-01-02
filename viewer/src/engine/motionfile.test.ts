@@ -157,6 +157,34 @@ describe("reading a motion file", () => {
       '{"clips": {"c": {"keys": [{"time": 0, "pose": "a"}, {"time": 1, "pose": "a"}], "effort": {"x": [5, 9]}}}}',
       "c/effort: 'x' is not in `use`",
     ],
+    [
+      '{"clips": {"c": {"keys": [{"time": 0, "pose": "a"}, {"time": 1e7, "pose": "a"}]}}}',
+      "keys/1/time: must be at most",
+    ],
+    [
+      '{"setups": {"s": {"props": [{"id": "b", "kind": "box", "at": [0, 0, 0], "size": [1e4, 1e4, 1], "finish": "concrete"}]}}}',
+      "props/0/size/0: must be at most",
+    ],
+    [
+      '{"setups": {"s": {"props": [{"id": "c", "kind": "cylinder", "at": [0, 0, 0], "axis": "x", "radius": 1, "length": 1e9}]}}}',
+      "props/0/length: must be at most",
+    ],
+    ['{"poses": {"constructor": {}}}', "'constructor' is no name"],
+    ['{"poses": {"a": {"constructor": {}}}}', "poses/a: unknown entry 'constructor'"],
+    ['{"poses": {"a": {"__proto__": {}}}}', "poses/a: unknown entry '__proto__'"],
+    [
+      '{"poses": {"a": {"setup": "constructor", "hold": {"palm_r": {"prop": "floor"}}}}}',
+      "poses/a/setup: must be a name",
+    ],
+    ['{"poses": {"a": {"base": "constructor"}}}', "poses/a/base: must be a name"],
+    [
+      '{"setups": {"s": {"props": [{"id": "b", "kind": "box", "at": [0, 0, 0], "size": [1, 1, 1]}, {"id": "b", "kind": "box", "at": [2, 0, 0], "size": [1, 1, 1]}]}}}',
+      "setups/s: two props are called 'b'",
+    ],
+    [
+      '{"setups": {"s": {"props": [{"id": "c", "kind": "cylinder", "at": [0, 1, 0], "axis": "y", "radius": 0.1, "length": 1, "finish": "tape"}]}}}',
+      "props/0/finish: tape is a level cylinder",
+    ],
   ])("refuses %s", (text, where) => {
     expect(() => checked(JSON.parse(text))).toThrow(new RegExp(where.replace(/[[\]{}]/g, "\\$&")));
   });
@@ -168,7 +196,32 @@ describe("reading a motion file", () => {
     const keys = MINE.clips!.sink.keys;
     const effort = { soleus_r: [10, 80], soleus_l: [20, 80] };
     expect(checked({ clips: { rise: { keys, use, effort } } })).toBeDefined();
+    const ofOneSide = { use: { drives: { soleus_r: 0.8 } }, effort: { soleus: [10, 80] } };
+    expect(checked({ clips: { rise: { keys, ...ofOneSide } } })).toBeDefined();
     if (examples) expect(checked(examples)).toBe(examples);
+  });
+
+  it("ties a band to a bent bar where its curves and legs are, as the pipeline measures it", () => {
+    const bar = { id: "bar", kind: "cylinder", axis: "x", at: [0, 1, 0], radius: 0.02, length: 1, bend: 0.3 };
+    const leg = { id: "leg", kind: "cylinder", axis: "y", at: [0.5, 0.5, 0], radius: 0.02, length: 1, bend: 0.3 };
+    const tied = (at: number[], ...to: object[]) =>
+      checked({
+        setups: {
+          s: {
+            props: [...to, { id: "band", kind: "band", at, anchor: "palm_r", length: 0.5, longest: 1, radius: 0.005 }],
+          },
+        },
+      });
+    const half = 0.3 * Math.SQRT1_2;
+    for (const at of [
+      [0.1, 1, 0.02],
+      [0.2 + half, 0.7 + half, 0.02],
+      [-0.5, 0.71, 0.02],
+    ])
+      expect(tied(at, bar), `${at}`).toBeDefined();
+    expect(tied([0.5, 0.6, 0.02], leg)).toBeDefined();
+    expect(() => tied([0.5, 1, 0], bar)).toThrow(/band band is tied to a box, a cylinder or the floor/);
+    expect(() => tied([0.5, 0.9, 0.02], leg)).toThrow(/band band is tied/);
   });
 
   it("fills in a base as the pipeline does: a name the pose gives replaces it, in angles and chains", () => {
@@ -187,6 +240,8 @@ describe("reading a motion file", () => {
       lift: 0.1,
     });
     expect(based({}, poses, "c").hold).toEqual({});
+    const marked = { a: { lift: 0.1, step: true, use: { drives: { soleus: 1 } } }, b: { base: "a" } };
+    expect(based({}, marked, "b")).toEqual({ lift: 0.1 });
     expect(() => based({}, { a: { base: "x" } }, "a")).toThrow(/pose a: base 'x' does not exist/);
     expect(() => based({}, { a: { base: "b" }, b: { base: "a" } }, "a")).toThrow(/leads back to itself/);
   });
@@ -521,9 +576,10 @@ describe("saving the own pose", () => {
     });
     const stage = [...props, bar, ring("ring_a", 0.3), ring("ring_b", -0.3)];
     const names = ["heel", "ball", "palm", "fist", "hand", "knee", "elbow"].flatMap((n) => [`${n}_r`, `${n}_l`]);
-    const anchors = Object.fromEntries(
-      [...names, "back"].map((n) => [n, { region: [], along: [1, 0, 0] }]),
-    ) as Meta["anchors"];
+    const anchors = {
+      ...Object.fromEntries(names.map((n) => [n, { joint: n, region: [], along: [1, 0, 0] }])),
+      back: { region: [] },
+    } as Meta["anchors"];
     const joints = { index: new Map(["thigh_r", "thigh_l", "upper_arm_r", "upper_arm_l"].map((n, i) => [n, i])) };
     const written: HoldSpec = {
       heel: { prop: "floor" },

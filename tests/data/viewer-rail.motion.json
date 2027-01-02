@@ -1,0 +1,59 @@
+{
+  "poses": {
+    "my_clip_1": {
+      "angles": {
+        "upper_arm": {"flexion": 5}
+      }
+    },
+    "my_clip_2": {
+      "setup": "rail",
+      "angles": {
+        "upper_arm": {"flexion": 45, "abduction": 20},
+        "forearm": {"flexion": 45}
+      }
+    }
+  },
+  "clips": {
+    "my_clip": {
+      "setup": "rail",
+      "loop": true,
+      "keys": [
+        {
+          "time": 0,
+          "pose": "my_clip_1",
+          "hold": {
+            "heel": {"prop": "floor"},
+            "ball": {"prop": "floor"}
+          }
+        },
+        {
+          "time": 0.75,
+          "pose": "my_clip_2",
+          "hold": {
+            "palm": {"prop": "rail"},
+            "heel": {"prop": "floor"},
+            "ball": {"prop": "floor"}
+          },
+          "reach": ["upper_arm"]
+        },
+        {
+          "time": 1.15,
+          "pose": "my_clip_2",
+          "letGo": ["palm"]
+        },
+        {
+          "time": 1.75,
+          "pose": "my_clip_1",
+          "reach": []
+        }
+      ]
+    }
+  },
+  "setups": {
+    "rail": {
+      "props": [
+        {"id": "rail", "kind": "cylinder", "at": [0, 1.05, 0.42], "axis": "x", "radius": 0.014, "length": 1.8}
+      ]
+    }
+  }
+}

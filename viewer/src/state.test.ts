@@ -35,6 +35,17 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
     expect(() => v.setVariant("medium" as Variant)).toThrow(/no medium model/);
   });
 
+  it("knows no pose, clip or layer by the name of what every object inherits", async () => {
+    const { v } = viewer(m);
+    const layers = Object.keys(v.layers);
+    for (const name of ["toString", "constructor", "__proto__"]) {
+      expect(() => v.setPose({ pose: name })).toThrow(`unknown pose ${name}`);
+      expect([v.figure.has({ pose: name }), v.figure.has({ clip: { name, time: 0 } })]).toEqual([false, false]);
+      v.setLayers({ [name]: true });
+    }
+    expect(Object.keys(v.layers)).toEqual(layers);
+  });
+
   it("falls back to solid on the way to the lighter model and refuses the other modes there", () => {
     const { v } = viewer(m);
     v.setMode("xray", 0.5);

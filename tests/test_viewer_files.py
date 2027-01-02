@@ -11,6 +11,7 @@ SAVED = ROOT / "tests" / "data" / "viewer-saved.motion.json"
 CLIP = ROOT / "tests" / "data" / "viewer-clip.motion.json"
 ARMS = ROOT / "tests" / "data" / "viewer-arms.motion.json"
 LETGO = ROOT / "tests" / "data" / "viewer-letgo.motion.json"
+RAIL = ROOT / "tests" / "data" / "viewer-rail.motion.json"
 
 
 def test_a_saved_file_is_in_the_public_format_and_read_back():
@@ -67,9 +68,15 @@ def test_a_saved_clip_that_lets_go_of_a_hand_is_read_back_with_the_key_that_lets
     assert clip["keys"][3][2]["hold"] == {"flat_palm": {"prop": "floor"}, "ball": {"prop": "floor"}}
 
 
+def test_a_clip_that_takes_a_rail_while_it_stands_is_in_the_public_format_with_keys_half_way_between_frames():
+    motionfile.check(json.loads(RAIL.read_text(encoding="utf-8")), RAIL.name)
+    times = [key[0] for key in motionfile.load(RAIL, strict=True)["clips"]["my_clip"]["keys"]]
+    assert [time * pose.FPS % 1 for time in times] == [0, 0.5, 0.5, 0.5]
+
+
 @pytest.mark.parametrize(
     ("path", "frames", "held"),
-    [(CLIP, 97, [0, 1.6, 2.7]), (ARMS, 73, None), (LETGO, 73, [0, 1.2, 2.4])],
+    [(CLIP, 97, [0, 1.6, 2.7]), (ARMS, 73, None), (LETGO, 73, [0, 1.2, 2.4]), (RAIL, 53, [0, 0.75, 1.15])],
     ids=lambda value: value.name if hasattr(value, "name") else None,
 )
 def test_pipeline_motion_bakes_a_saved_clip_and_writes_what_the_viewer_plays_it_against(m, path, frames, held):

@@ -15,7 +15,7 @@ import type { Limb } from "./limbs";
 import { centreOfMass } from "./mass";
 import type { Hold, PropSpec, Vec3 } from "./meta";
 import type { Rig } from "./rig";
-import { FPS, ringTargets } from "./rings";
+import { FPS, frameOf, ringTargets } from "./rings";
 
 export type Reach = { time: number; reach: string[] }[];
 
@@ -37,7 +37,7 @@ type Fade = { leg: Limb; start: number; end: number; turns: Map<number, THREE.Qu
 const IDENTITY = new THREE.Quaternion();
 const GRAVITY = new THREE.Vector3(0, -9.81, 0);
 
-const nextKey = (keys: number[], f: number, fps: number) => keys.find((t) => Math.round(t * fps) > f) ?? f / fps;
+const nextKey = (keys: number[], f: number, fps: number) => keys.find((t) => frameOf(t, fps) > f) ?? f / fps;
 
 function keep(f: number, start: number, end: number, fps: number): number {
   const span = end - start / fps;
@@ -81,7 +81,7 @@ export function* clipFrames(holds: Holds, clip: HeldClip): Generator<Placement, 
     yield* heldFrames(holds, clip);
     return;
   }
-  const at = plumb.map(({ time }) => Math.round(time * fps));
+  const at = plumb.map(({ time }) => frameOf(time, fps));
   const placedBy: [Held[], Limb[]][] = [];
   const placed: Placement[] = [];
   const angles: number[] = [];
@@ -127,7 +127,7 @@ function* heldFrames(
     const now = latest(reach, time)?.reach ?? [];
     const at = timeline.filter((h) => h.time === time);
     for (const { hold } of at.length ? at : [latest(timeline, time)!]) {
-      const f = Math.round(time * fps);
+      const f = frameOf(time, fps);
       begins.set(f, [...(begins.get(f) ?? []), { hold: holds.targets(hold, props), reach: now }]);
     }
   }
@@ -139,6 +139,7 @@ function* heldFrames(
   let turn = new THREE.Quaternion();
   let legs: Limb[] = [];
   let soft = new Set<string>();
+  const straight = new Set<number>();
   let fading: Fade[] = [];
   let shifts: { start: number; end: number; shift: THREE.Vector3 }[] = [];
   let takeoff: { frame: number; turn: THREE.Quaternion; out: Placement } | null = null;
@@ -177,7 +178,11 @@ function* heldFrames(
         let { turn: was, root } = holds.placement(q, before, { lift: lift[f], near, turn, soft });
         let posed = turned(q, was);
         if (first) legs = holds.limbs.legs(begin.reach, before, rig.world(posed, root), hold);
-        if (legs.length) ({ turn: was, root, rotations: posed } = holds.settled(q, was, root, before, legs));
+        if (legs.length) {
+          const bent = holds.settled(q, was, root, before, legs);
+          ({ turn: was, root, rotations: posed } = bent);
+          for (const arm of bent.straight) straight.add(arm);
+        }
         if (first && takeoff) {
           const took = takeoff.out;
           const from = rig.world(took.rotations ?? turned(frames[takeoff.frame], took.turn), took.root);
@@ -197,7 +202,9 @@ function* heldFrames(
             .legs(begin.reach, [...before, ...taken], world, hold)
             .filter((leg) => leg.held.some(({ anchor }) => taken.some((h) => h.anchor === anchor)));
           if (coming.length) {
-            const bent = holds.reaching(posed, root, coming, (legs) => holds.limbs.bend(posed, root, legs));
+            const bend = (legs: Limb[]) => holds.limbs.bend(posed, root, legs);
+            const bent = holds.reaching(posed, root, coming, bend, [...before, ...taken]);
+            for (const [{ aligned, joints }] of bent.missed) if (aligned) straight.add(joints[0]);
             posed = bent.rotations;
             world = rig.world(posed, root);
           }
@@ -211,7 +218,9 @@ function* heldFrames(
             .map(({ anchor }) => [anchor, pins.get(anchor) ?? toTarget("point", holds.at(anchor, world))]),
         );
         fixed = hold.map(({ anchor, target }) => ({ anchor, target: pins.get(anchor) ?? (target as Target) }));
-        legs = holds.limbs.legs(begin.reach, fixed, world, hold);
+        legs = holds.limbs
+          .legs(begin.reach, fixed, world, hold)
+          .map((leg) => (straight.has(leg.joints[0]) ? { ...leg, aligned: true } : leg));
         soft = new Set(legs.flatMap((leg) => leg.held.map(({ anchor }) => anchor.name)));
         for (const leg of legs) reached.set(leg.joints[0], leg);
       }

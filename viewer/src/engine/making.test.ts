@@ -20,7 +20,7 @@ import {
   withoutKey,
 } from "./making";
 import type { MotionFile, Quat, Vec3 } from "./meta";
-import { open } from "./motionfile";
+import { LONGEST_CLIP, open } from "./motionfile";
 import { Rig } from "./rig";
 
 type Baked = {
@@ -36,7 +36,7 @@ type Baked = {
   }[];
   surfaces: Record<string, Skin>;
 };
-const FIXTURES = ["viewer-clip", "viewer-arms", "viewer-letgo"];
+const FIXTURES = ["viewer-clip", "viewer-arms", "viewer-letgo", "viewer-rail"];
 
 const made = (...keys: [number, string, object?][]): Making => ({
   name: "c",
@@ -70,14 +70,25 @@ describe("a clip being made", () => {
   });
 
   it("moves a key by changing places with its neighbour, the times staying", () => {
-    const m = made([0, "a"], [1, "b", { pass: true, hold: { heel: { pin: true } } }], [2, "c"]);
+    const m = made([0, "a"], [1, "b", { hold: { heel: { pin: true } } }], [2, "c"]);
     const moved = movedKey(m, 1, 1);
     expect(moved.clip.keys).toEqual([
       { time: 0, pose: "a" },
       { time: 1, pose: "c" },
-      { time: 2, pose: "b", pass: true, hold: { heel: { pin: true } } },
+      { time: 2, pose: "b", hold: { heel: { pin: true } } },
     ]);
     expect(movedKey(m, 0, -1)).toBe(m);
+  });
+
+  it("stops at a key that passed once it is the first or the last, as the motion stops there", () => {
+    const m = made([0, "a"], [1, "b", { pass: true }], [2, "c", { pass: true }], [3, "d"]);
+    const passing = (made: Making) => made.clip.keys.map((key) => !!key.pass);
+    expect(passing(withoutKey(m, 3))).toEqual([false, true, false]);
+    expect(passing(withoutKey(m, 0))).toEqual([false, true, false]);
+    expect(passing(movedKey(m, 2, 1))).toEqual([false, true, false, false]);
+    expect(passing(timedKey(m, 1, 4)!.making)).toEqual([false, true, false, false]);
+    expect(timedKey(m, 1, 4)!.index).toBe(3);
+    expect(passing(passedKey(m, 3, true))).toEqual([false, true, true, false]);
   });
 
   it("changes a time to 0.01 s, in its place in time, and refuses one another key has", () => {
@@ -94,6 +105,7 @@ describe("a clip being made", () => {
     expect(timedKey(m, 1, 2.004)).toBeNull();
     expect(keyTime(1.23456)).toBe(1.23);
     expect(keyTime(-1)).toBe(0);
+    expect(keyTime(1e7)).toBe(LONGEST_CLIP);
   });
 
   it("marks a key passed or not, and puts another pose into a key with its hold, the time and pass staying", () => {
@@ -178,7 +190,7 @@ describe("a clip being made", () => {
   });
 });
 
-describe.each(FIXTURES)("%s saved by the viewer, as the pipeline bakes it", (fixture) => {
+describe.each(FIXTURES)("%s, as the pipeline bakes it", (fixture) => {
   const baked: Baked | null = built(`build/verify/${fixture}.json`);
   const rig = meta && new Rig(meta);
   const holds = meta && baked && new Holds(meta, rig!, (name) => baked.surfaces[name]);

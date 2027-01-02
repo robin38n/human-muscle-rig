@@ -6,6 +6,7 @@
   import { say } from "./shared.svelte";
   import { tip } from "./tip";
 
+  const MOST_MEGABYTES = 5;
   let { viewer, onproblem }: { viewer: Viewer; onproblem: (text: string) => void } = $props();
   const lang = $derived(viewer.lang);
   let input: HTMLInputElement | undefined = $state();
@@ -15,6 +16,7 @@
     if (!file) return;
     input!.value = "";
     try {
+      if (file.size > MOST_MEGABYTES * 1e6) throw new Error(`larger than ${MOST_MEGABYTES} MB`);
       viewer.figure.motion.openFile(await file.text(), file.name);
       onproblem("");
     } catch (error) {

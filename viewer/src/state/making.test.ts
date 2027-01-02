@@ -205,6 +205,20 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(holding(v)).toEqual([[0, HELD]]);
   });
 
+  it("stops at a passing key that became the last one, and keeps it chosen", () => {
+    const { v } = posed();
+    pike(v);
+    v.maker.setKeyPass(1, true);
+    v.maker.goToKey(1);
+    v.maker.removeKey(2);
+    expect(v.maker.madeProblem).toBe("");
+    expect(v.maker.making!.clip.keys.map((key) => [key.time, !!key.pass])).toEqual([
+      [0, false],
+      [1.2, false],
+    ]);
+    expect(v.maker.key).toBe(1);
+  });
+
   it("refuses a letting go that the clip cannot be played with, as the runtime says", () => {
     const { v } = posed();
     pike(v);
