@@ -62,7 +62,7 @@ def write_sheets(sources, shots, out):
 
 
 def run(log=print):
-    spec = json.load(open(BUILD / "verify" / "shots.json"))
+    spec = json.loads((BUILD / "verify" / "shots.json").read_text(encoding="utf-8"))
     out = BUILD / "renders" / "contact"
     files = write_sheets(there(SOURCES), [s["name"] for s in spec["shots"]], out)
     log(f"{len(files)} contact sheets in {out}")

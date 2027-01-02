@@ -770,7 +770,6 @@ def kind(file):
 def _now(files, folders, paths, code):
     with aside():
         return {
-            "format": FORMAT,
             "python": sys.version,
             "lock": lock(),
             "rust": rust.version(),
@@ -781,18 +780,10 @@ def _now(files, folders, paths, code):
         }
 
 
-def state(files=(), folders=(), paths=(), code=()):
-    now = _now(files, folders, paths, sorted({*_sources(), *code}))
-    return {**now, "whole": _hash(json.dumps({file: found[WHOLE] for file, found in now["code"].items()}))}
-
-
-def changed(record, now=None):
-    if now is None:
-        if record.get("format") != FORMAT:
-            return ["format"]
-        now = _now(record["files"], record["folders"], record["paths"], record["code"])
-    if record.get("format") != now["format"]:
+def changed(record):
+    if record.get("format") != FORMAT:
         return ["format"]
+    now = _now(record["files"], record["folders"], record["paths"], record["code"])
     out = [name for name in ("python", "lock", "rust") if record[name] != now[name]]
     for file, found in record["code"].items():
         moved = [piece for piece, was in found.items() if now["code"].get(file, {}).get(piece) != was]
@@ -801,7 +792,7 @@ def changed(record, now=None):
         out += [f"{word} {name}" for name, was in record[section].items() if now[section].get(name) != was]
     for stamp, made in record.get("kept", {}).items():
         try:
-            gone = unkept(json.loads((ROOT / stamp).read_text()))
+            gone = unkept(json.loads((ROOT / stamp).read_text(encoding="utf-8")))
         except (OSError, ValueError, TypeError, KeyError):
             gone = True
         if gone:

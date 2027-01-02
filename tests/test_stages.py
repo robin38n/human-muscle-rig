@@ -259,6 +259,21 @@ def whole_run(monkeypatch):
     return run, did
 
 
+def test_a_run_that_fails_after_blender_has_begun_leaves_no_blender_behind(whole_run, monkeypatch):
+    run, did = whole_run
+
+    def fail():
+        raise SystemExit("release could not be made")
+
+    monkeypatch.setattr(stages, "models_stand", lambda: False)
+    monkeypatch.setattr(stages, "models", fail)
+    monkeypatch.setattr(kept, "begin", lambda *_: did.append("begun"))
+    monkeypatch.setattr(kept, "dismiss", lambda: did.append("dismissed"))
+    with pytest.raises(SystemExit, match="release could not be made"):
+        run(None)
+    assert did == ["begun", "dismissed"]
+
+
 def test_the_checks_begin_while_blender_draws_and_wait_for_it_before_the_first_that_reads_the_renders(whole_run):
     run, did = whole_run
     judging = threading.Event()

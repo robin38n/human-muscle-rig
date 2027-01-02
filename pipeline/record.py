@@ -135,9 +135,11 @@ def record(only=None):
         why = next((w for w in whys if w != "made from other values"), whys[0])
         here = VALUES.relative_to(ROOT)
         raise SystemExit(f"{here} is not of the repository as it is ({why}): run `uv run python -m pipeline all` first")
-    held = {"examples": {}, "cost": {}, "tools": None} | (json.loads(RECORD.read_text()) if RECORD.exists() else {})
+    held = {"examples": {}, "cost": {}, "tools": None} | (
+        json.loads(RECORD.read_text(encoding="utf-8")) if RECORD.exists() else {}
+    )
     if only != "cost":
-        values, before = json.loads(VALUES.read_text())["examples"], held["examples"]
+        values, before = json.loads(VALUES.read_text(encoding="utf-8"))["examples"], held["examples"]
         both = [(e, k) for side in (values, before) for e in side for k in side[e]]
         changed = sum(values.get(e, {}).get(k) != before.get(e, {}).get(k) for e, k in both)
         held["examples"] = values
@@ -149,5 +151,5 @@ def record(only=None):
     held["cost"] = _settled(now, held["cost"], same)
     if any(row["instructions"] for row in now.values()):
         held["tools"] = used
-    RECORD.write_text(json.dumps(held, indent=1, sort_keys=True) + "\n")
+    RECORD.write_text(json.dumps(held, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     print(f"{RECORD.relative_to(ROOT)}: the cost of {len(held['cost'])} stages, sheets and checks recorded")

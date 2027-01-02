@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -86,6 +87,19 @@ def test_the_glb_writes_one_key_for_a_joint_at_rest_and_shares_arrays_that_repea
     back = verify.glb_clips(tmp_path / "a.glb")["bend"]
     assert degrees_between(back[0], clip["rotations"]).max() < 1e-3
     assert np.abs(back[1] - clip["root_translation"]).max() < 1e-6
+
+
+def test_the_times_of_a_key_say_their_range_also_where_a_shape_has_the_same_numbers_as_shares():
+    frames = np.arange(31)
+    clip = tiny_clip(tiny_model(), len(frames))
+    first, second = (
+        SimpleNamespace(of_rotations=lambda rotations, at=at, share=share: np.interp(frames, at, share)[:, None])
+        for at, share in (((0, 9, 30), (0.0, 0.4, 1.0)), ((0, 12, 30), (0.0, 1.0, 0.0)))
+    )
+    buf = export_glb._Buffer()
+    made = export_glb._animation(buf, tiny_model().skeleton, clip, [(7, first), (8, second)])
+    times = [buf.accessors[sampler["input"]] for sampler in made["samplers"]]
+    assert {"min": [0.0], "max": [1.0]}.items() <= times[-1].items() and all("min" in own for own in times)
 
 
 def usd_samples(path):

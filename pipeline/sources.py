@@ -1,7 +1,9 @@
 import hashlib
+import os
 import sys
 import urllib.request
 
+from . import parallel
 from .paths import CACHE
 
 BASE = "https://dbarchive.biosciencedbc.jp/data/bodyparts3d/LATEST/"
@@ -52,13 +54,18 @@ def fetch(name):
             raise RuntimeError(f"{path} does not match the pinned checksum; delete it and fetch again")
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
+    with parallel.alone(path.with_suffix(path.suffix + ".lock")):
+        if not path.exists():
+            os.replace(_download(src, path), path)
+    return path
+
+
+def _download(src, path):
     try:
-        part = _download_on_one_connection(src, src["url"], path.with_suffix(path.suffix + ".part"))
+        return _download_on_one_connection(src, src["url"], path.with_suffix(path.suffix + ".part"))
     except (OSError, RuntimeError) as error:
         print(f"not from the archive ({error}): taking our copy", file=sys.stderr)
-        part = _download_on_one_connection(src, COPIES + src["file"], path.with_suffix(path.suffix + ".copy"))
-    part.rename(path)
-    return path
+        return _download_on_one_connection(src, COPIES + src["file"], path.with_suffix(path.suffix + ".copy"))
 
 
 def _download_on_one_connection(src, url, part):

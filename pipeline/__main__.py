@@ -253,6 +253,15 @@ def _run(args):
 
 
 def _all(args, used):
+    from . import kept
+
+    try:
+        _all_stages(args, used)
+    finally:
+        kept.dismiss()
+
+
+def _all_stages(args, used):
     from . import geometry, kept, parallel, render, runtime, stages, timing, trace
     from .paths import CARRIED
 

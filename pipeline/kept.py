@@ -80,8 +80,11 @@ def _why(stamp, given=None, made=None, above=True):
 
 def _write(path, data):
     tmp = path.with_name(f".tmp.{os.getpid()}.{path.name}")
-    tmp.write_bytes(data)
-    os.replace(tmp, path)
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _keep(stamp, used, given, made, value=None, record=None, spent=None):
