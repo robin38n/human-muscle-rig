@@ -93,7 +93,7 @@ def _rate(P, loop, second=True):
     n = SMOOTH + 1
     if loop and len(P) > 2:
         Q = P[:-1]
-        padded = np.concatenate([Q[-n:], Q, Q[:n]])
+        padded = Q[np.arange(-n, len(Q) + n) % len(Q)]
     else:
         padded = np.concatenate([P[:1].repeat(n, axis=0), P, P[-1:].repeat(n, axis=0)])
     if second:

@@ -1,10 +1,19 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
-const { bakedBeside, bakedOn, flatOf, libraryFolders, pruneShots, servedFiles } = await import(
+const { bakedBeside, bakedOn, flatOf, libraryFolders, pruneShots, servedFiles, syncFile } = await import(
   new URL("../../tools/viewer-assets.mjs", import.meta.url).href
 );
 const { BODIES, filesOf, motionOf } = await import(new URL("../../tools/body.mjs", import.meta.url).href);
@@ -44,6 +53,23 @@ describe("what the viewer loads of a body", () => {
       "a.motion.json",
     ]);
   });
+});
+
+it("nothing outside the folder of the model is served, whatever the metadata names", () => {
+  const files = { glb: "a.glb", glbMeshopt: "a.meshopt.glb", notice: "../README.md" };
+  expect(() => servedFiles({ files, setups: {} }, "a")).toThrow("../README.md is no name of a file");
+});
+
+it("a file is copied over one of the same size and time with other contents, and over its like no more", () => {
+  const folder = mkdtempSync(join(tmpdir(), "assets-"));
+  onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+  const [from, to] = ["new", "old"].map((text) => {
+    writeFileSync(join(folder, text), text);
+    utimesSync(join(folder, text), 1.7e9, 1.7e9);
+    return join(folder, text);
+  });
+  expect([syncFile(from, to), syncFile(from, to)]).toEqual([true, false]);
+  expect(readFileSync(to, "utf8")).toBe("new");
 });
 
 it("names the page and its picture to a link preview by absolute addresses", () => {

@@ -159,8 +159,9 @@ describe.skipIf(!meta)("the pointer on the figure", () => {
       const patches = m.patches!.filter((p) => p.variants.includes("full")).map((p) => p.cell);
       layers.muscles.mesh.geometry = faces([...inLayer("muscles"), ...patches]);
       const drawn = () => {
-        const { index, attributes } = layers.muscles.mesh.geometry;
-        return new Set([...index!.array].map((i) => Math.floor(attributes.uv.getX(i) * CELLS)));
+        const { index, attributes, drawRange } = layers.muscles.mesh.geometry;
+        const faces = [...index!.array].slice(0, drawRange.count);
+        return new Set(faces.map((i) => Math.floor(attributes.uv.getX(i) * CELLS)));
       };
       const pixel = (cell: number) => [...(w.palette.image.data as Uint8Array).slice(4 * cell * cellPixels, 4 * cell * cellPixels + 4)]; // prettier-ignore
       return {

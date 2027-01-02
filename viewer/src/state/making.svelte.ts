@@ -1,5 +1,5 @@
 import { nameOf } from "../debug";
-import { FPS, type Played, reachOf, reaching } from "../engine/keys";
+import { type Played, reachOf, reaching } from "../engine/keys";
 import {
   type LetGoRefused,
   type Making,
@@ -19,8 +19,9 @@ import {
   withoutKey,
 } from "../engine/making";
 import type { Clip, Hold, MotionFile, PoseSpec } from "../engine/meta";
-import { based, legsSpec, played, poseOf, resolved, spelled } from "../engine/motionfile";
+import { based, isName, legsSpec, played, poseOf, resolved, spelled } from "../engine/motionfile";
 import type { Angles } from "../engine/rig";
+import { frameOf } from "../engine/rings";
 import { fold } from "../selection";
 import type { Viewer } from "../state.svelte";
 import type { Figure } from "./figure.svelte";
@@ -89,7 +90,7 @@ export class ClipMaker {
   }
 
   renameClip(name: string) {
-    if (!this.making || !/^[a-z][a-z0-9_]*$/.test(name)) return;
+    if (!this.making || !isName(name)) return;
     if (name !== this.making.name && this.#figure.opened?.file.clips?.[name]) return;
     this.#hooks.record();
     this.#remake({ ...this.making, name });
@@ -165,7 +166,7 @@ export class ClipMaker {
     this.#figure.showSetup(m.clip.setup && this.#figure.setups.has(m.clip.setup) ? m.clip.setup : null);
     const made = this.made;
     if (made) {
-      const f = Math.min(Math.round(key.time * FPS), made.frames.times.length - 1);
+      const f = Math.min(frameOf(key.time), made.frames.times.length - 1);
       const [q, root] = [made.frames.rotations[f], made.frames.rootTranslation[f]];
       this.#figure.own.keep(
         angles,
@@ -360,7 +361,7 @@ export class ClipMaker {
 
   #keepKey(m: Making, next: Making, index?: number) {
     const chosen = this.key === null ? undefined : m.clip.keys[this.key];
-    const at = index ?? (chosen ? next.clip.keys.indexOf(chosen) : -1);
+    const at = index ?? next.clip.keys.findIndex((key) => key.time === chosen?.time);
     this.key = at >= 0 ? at : null;
     this.#remake(next);
   }

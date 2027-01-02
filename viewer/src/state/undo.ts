@@ -6,6 +6,9 @@ import type { OwnSnapshot } from "./own.svelte";
 
 export interface Snapshot extends OwnSnapshot {
   setup: string | null;
+  clip: string | null;
+  time: number;
+  pose: string | null;
   making: Making | null;
   key: number | null;
   keyPose: { pose: string; angles: Angles } | null;

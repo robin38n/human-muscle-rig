@@ -36,6 +36,16 @@ env:
   PIPELINE_REALITYKIT: 0
 
 jobs:
+  realitykit:
+    name: RealityKit check compiles
+    if: github.event.action != 'labeled'
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code (checkout 7.0.1)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Compile the check, which runs only on a Mac with a graphics card
+        run: tools/rkcheck/build.sh
   model:
     name: ${{ matrix.body == 'male' && 'build and checks' || 'build and checks (female)' }}
     if: github.event.action != 'labeled' || github.event.label.name == 'male' || github.event.label.name == 'female'
@@ -51,10 +61,10 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
-      - name: Check out the code
-        uses: actions/checkout@v7
-      - name: Install Node
-        uses: actions/setup-node@v7
+      - name: Check out the code (checkout 7.0.1)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install Node (setup-node 7.2.0)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: lts/*
       - name: Install Node packages
@@ -64,9 +74,9 @@ jobs:
       - name: Install the browser
         run: pnpm exec playwright install --only-shell chromium
       - name: Install Python packages
-        run: pipx install uv && uv sync --locked
-      - name: Restore the last build of main
-        uses: actions/cache/restore@v6
+        run: pipx install uv==0.11.25 && uv sync --locked
+      - name: Restore the last build of main (cache 6.1.0)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: &kept |
             .cache/sources
@@ -96,6 +106,9 @@ jobs:
       - name: Run the tests
         if: ${{ !cancelled() && matrix.body == 'male' }}
         run: uv run --no-sync python -m pipeline test 2>&1 | tee tests.log
+      - name: Run the tests of the viewer, most of which need the model
+        if: ${{ !cancelled() && matrix.body == 'male' }}
+        run: pnpm test 2>&1 | tee viewer.log
       - name: Run the tests of the female body
         if: ${{ !cancelled() && matrix.body == 'female' }}
         run: uv run --no-sync pytest -q -k "female or test_shape or test_carry" 2>&1 | tee tests.log
@@ -111,16 +124,16 @@ jobs:
             done
             echo "A step that stopped without such a line says why at the end of its log. The pictures before and after are attached below."
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload the pictures
+      - name: Upload the pictures (upload-artifact 7.0.2)
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: pictures-${{ matrix.body }}
           path: build/${{ matrix.body == 'female' && 'female/' || '' }}renders/contact
           retention-days: 14
-      - name: Save this build for pull requests
-        uses: actions/cache/save@v6
-        if: ${{ github.ref == 'refs/heads/main' && !cancelled() }}
+      - name: Save this build for pull requests (cache 6.1.0)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: github.ref == 'refs/heads/main'
         with:
           path: *kept
           key: model-2-${{ matrix.body }}-${{ github.sha }}

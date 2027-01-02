@@ -5,7 +5,7 @@ import { type Held, Holds } from "./holds";
 import type { Clip, Hold, Meta, Pose, PropSpec, Quat, Vec3 } from "./meta";
 import { Pulls } from "./pulls";
 import { Rig, fromRotations } from "./rig";
-import { type Load, Columns, Course, Work, shareLoad } from "./work";
+import { type Load, type Reel, Columns, Course, Work, shareLoad } from "./work";
 
 describe("shareLoad", () => {
   const shared = (load: number) => {
@@ -33,6 +33,20 @@ describe("shareLoad", () => {
     const { x, residual } = shared(-8);
     expect([...x]).toEqual([0, 0, 0]);
     expect(residual[0]).toBeCloseTo(-8, 3);
+  });
+});
+
+describe("a clip's course", () => {
+  it.each([1, 2, 3, 4, 7, 30])("is looked at within its frames, the last one being %i", (last) => {
+    const asked: number[] = [];
+    const still = { q: [], world: {} } as unknown as ReturnType<Reel["posed"]>;
+    const moment = { work: {}, falls: false, needs: 0, flies: false };
+    const work = { of: () => moment, masses: () => [], lengths: () => new Float64Array(0), none: moment };
+    const posed = (frame: number) => (asked.push(frame), still);
+    const reel = { last, loop: false, posed, support: () => ({}) };
+    expect(new Course(work as unknown as Work, reel).whole).toEqual(moment);
+    expect(Math.min(...asked)).toBe(0);
+    expect(Math.max(...asked)).toBeLessThanOrEqual(last);
   });
 });
 
@@ -72,6 +86,28 @@ describe.each([
     expect(off(found.work, wanted.work)).toEqual([]);
     expect(found.falls).toBe(wanted.falls);
     expect(found.needs).toBeCloseTo(wanted.needs, 2);
+  });
+
+  it("works out a pose as before after one whose load is no number", () => {
+    const { rotations, rootTranslation } = meta.poses.squat_stand;
+    const q = fromRotations(rig, rotations);
+    const [fresh, used] = [1, 2].map(() => new Work(meta, rig, new Pulls(meta, rig)));
+    const at = [{ joint: "hand_r", offset: [0, 0, 0] as Vec3 }];
+    const of = (own: Work, mass: number) =>
+      own.of(q, rig.world(q, rootTranslation), { stands: true, loads: [{ at, mass }] });
+    of(used, NaN);
+    expect(of(used, 10)).toEqual(of(fresh, 10));
+  });
+
+  it("is not pushed by a wall at a place that has no skin of its own", () => {
+    const { rotations, rootTranslation } = meta.poses.squat_stand;
+    const q = fromRotations(rig, rotations);
+    const world = rig.world(q, rootTranslation);
+    const wall: PropSpec = { id: "wall", kind: "box", at: [0, 1, -1], size: [2, 2, 0.1] };
+    const hold: Hold = { collar: { kind: "plane", prop: "wall", point: [0, 1, -0.95], normal: [0, 0, 1] } };
+    const collars = new Holds({ ...meta, anchors: { collar: { region: ["clavicle_r"] } } }, rig);
+    const held = collars.targets(hold, [wall]) as Held[];
+    expect(work.of(q, world, { held, props: [wall], stands: true }).falls).toBe(false);
   });
 
   it.each(["x", "y"] as const)("lets a bar along %s push soles, and nobody hang from it by them", (along) => {

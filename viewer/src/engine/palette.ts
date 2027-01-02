@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { type Meta, type Palette, type Rgb, layersOf } from "./meta";
+import { type Meta, type Palette, type Rgb, cellsById, layersOf } from "./meta";
 
 export const HIGHLIGHT: Rgb = [214, 48, 38];
 
@@ -14,6 +14,14 @@ export function createPaletteTexture(palette: Palette): THREE.DataTexture {
   texture.generateMipmaps = false;
   texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
   return texture;
+}
+
+const plain = new WeakMap<Meta, ReturnType<typeof defaultCellColors>>();
+
+function plainColors(meta: Meta) {
+  const known = plain.get(meta) ?? defaultCellColors(meta);
+  plain.set(meta, known);
+  return known;
 }
 
 function defaultCellColors(meta: Meta) {
@@ -50,7 +58,7 @@ interface Paint {
 function paintPatches(paints: Paint[], meta: Meta, options: PaintOptions) {
   if (!meta.patches?.length) return;
   const { highlight, solidOnly, copyPatches = solidOnly, glass } = options;
-  const cellOf = new Map(meta.structures.map((s) => [s.id, s.cell]));
+  const cellOf = cellsById(meta);
   for (const patch of meta.patches) {
     const cover = cellOf.get(patch.covering);
     if (cover === undefined) continue;
@@ -62,7 +70,7 @@ function paintPatches(paints: Paint[], meta: Meta, options: PaintOptions) {
 export function paintPalette(texture: THREE.DataTexture, meta: Meta, options: PaintOptions) {
   const { highlight, solidOnly = false, colored, glass, veil = false } = options;
   const { cells, cellPixels, rows, width, shadeMin, isolateShadeMin } = meta.palette;
-  const { colors, soft } = defaultCellColors(meta);
+  const { colors, soft } = plainColors(meta);
   const data = texture.image.data as Uint8Array;
   const paints: Paint[] = [];
   for (let c = 0; c < cells; c++) {
@@ -75,11 +83,18 @@ export function paintPalette(texture: THREE.DataTexture, meta: Meta, options: Pa
     });
   }
   paintPatches(paints, meta, options);
-  for (let c = 0; c < cells; c++) {
-    const { base, alpha, floor } = paints[c];
-    for (let r = 0; r < rows; r++) {
-      const color = base.map((v) => Math.round(v * (floor + (1 - floor) * (r / (rows - 1)))));
-      for (let p = 0; p < cellPixels; p++) data.set([...color, alpha], (r * width + c * cellPixels + p) * 4);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cells; c++) {
+      const { base, alpha, floor } = paints[c];
+      const shade = floor + (1 - floor) * (r / (rows - 1));
+      const [red, green, blue] = base.map((v) => Math.round(v * shade));
+      const end = (r * width + (c + 1) * cellPixels) * 4;
+      for (let at = end - 4 * cellPixels; at < end; at += 4) {
+        data[at] = red;
+        data[at + 1] = green;
+        data[at + 2] = blue;
+        data[at + 3] = alpha;
+      }
     }
   }
   texture.needsUpdate = true;

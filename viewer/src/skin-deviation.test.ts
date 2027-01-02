@@ -73,6 +73,35 @@ describe("the skinning check of a compressed file", () => {
   });
 });
 
+describe.each([true, false])("the skinning check of a figure that lacks points (the nearest taken: %s)", (nearest) => {
+  it("has nothing to say of a layer without a point to measure it at", () => {
+    const layers = [
+      { reference, got: reference },
+      { reference: [], got: reference },
+    ];
+    expect(() => measureFrame(layers, nearest)).toThrow("no point to measure");
+  });
+
+  it.each([
+    ["all", 0],
+    ["the last ones", 150],
+  ])("fails where it lacks %s", (_, kept) => {
+    const m = measure(reference, skinned(() => [0, 0, 0]).slice(0, kept), nearest);
+    expect(m.max).toBeGreaterThan(0.04);
+    for (const compressed of [true, false]) expect(passes(m, TOLERANCE, compressed)).toBe(false);
+  });
+});
+
+it("measures a figure that is metres away", () => {
+  expect(
+    measure(
+      reference,
+      skinned(() => [0, 0, 3]),
+      true,
+    ).max,
+  ).toBeCloseTo(3, 9);
+});
+
 describe("the skinning check of an uncompressed file", () => {
   it("keeps its limit: a rigid shift of 0.8 mm fails", () => {
     expect(

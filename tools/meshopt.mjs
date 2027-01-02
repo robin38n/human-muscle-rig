@@ -138,7 +138,7 @@ class RigIO extends NodeIO {
     }
     const slice = (b) => raw.subarray(b.byteOffset, b.byteOffset + b.byteLength);
     g.bufferViews = [];
-    for (const image of g.images) {
+    for (const image of g.images ?? []) {
       const bytes = slice(old[image.bufferView]);
       image.bufferView = g.bufferViews.length;
       g.bufferViews.push({ buffer: 0, byteOffset: append(bytes), byteLength: bytes.length });
@@ -191,8 +191,8 @@ class RigIO extends NodeIO {
     }
     resources["@glb.bin"] = Buffer.concat(chunks);
     g.buffers = [{ byteLength: total }, { byteLength: fallback, extensions: { [extension]: { fallback: true } } }];
-    g.extensionsUsed.push(extension);
-    g.extensionsRequired.push(extension);
+    (g.extensionsUsed ??= []).push(extension);
+    (g.extensionsRequired ??= []).push(extension);
     return data;
   }
 }

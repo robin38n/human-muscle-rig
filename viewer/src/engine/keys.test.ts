@@ -2,9 +2,9 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { DEGREES, METRES, built, degrees, examples, meta, metres, quat, restedSurfaces } from "./built";
 import { Holds } from "./holds";
-import { type KeyPose, playClip, sample, solvePose } from "./keys";
+import { type KeyPose, holdOf, playClip, sample, solvePose, tiesBands } from "./keys";
 import { Together } from "./limits";
-import type { HoldSpec, KeySpec, Quat, Vec3 } from "./meta";
+import type { HoldSpec, KeySpec, Meta, PropSpec, Quat, Vec3 } from "./meta";
 import { Rig } from "./rig";
 
 const baked: {
@@ -126,6 +126,49 @@ describe.skipIf(!examples || !baked || !surfaces)("the sampler on the examples' 
   });
 });
 
+describe("what a hold may ask for, as pipeline/anchors.py and pipeline/props.py have it", () => {
+  const point = (joint: string) => ({ joint, offset: [0, 0, 0], region: [] });
+  const anchors = {
+    ...{ palm_r: { ...point("hand_r"), along: [1, 0, 0] }, palm_l: { ...point("hand_l"), along: [1, 0, 0] } },
+    ...{ knee_r: point("shin_r"), knee_l: point("shin_l"), back: { region: ["spine_03"] } },
+  } as unknown as Meta["anchors"];
+  const props: PropSpec[] = [
+    { id: "bar", kind: "cylinder", at: [0, 2, 0], axis: "x", radius: 0.014, length: 1.2 },
+    { id: "step", kind: "box", at: [0, 0.1, 0], size: [0.4, 0.2, 0.3] },
+    { id: "ring", kind: "ring", at: [0, 3, 0], strap: 0.5, radius: 0.1, tube: 0.014 },
+  ];
+  const hold = (spec: HoldSpec) => holdOf(spec, props, anchors);
+
+  it.each<[HoldSpec, RegExp]>([
+    [{ palm_r: { prop: "floor", at: 0.1 } }, /the floor takes a hold as it is/],
+    [{ palm_r: { prop: "floor", face: "top" } }, /the floor takes a hold as it is/],
+    [{ palm_r: { prop: "bar", face: "top" } }, /bar is a cylinder and has no face 'top'/],
+    [{ palm_r: { prop: "step", at: 0.1 } }, /step is a box: `at` only places a hold along a cylinder/],
+    [{ palm_r: { prop: "ring", at: 0.1 } }, /ring is a ring/],
+    [{ palm: { prop: "floor" }, palm_r: { prop: "bar" } }, /palm_r is held twice/],
+    [{ elbow: { prop: "floor" } }, /no anchor elbow/],
+    [{ back: { prop: "bar" } }, /back is a region: it can only rest on a plane/],
+    [{ back: { pin: true } }, /back is a region/],
+    [{ palm_r: { anchor: "palm_r" } }, /palm_r: a hold on the body holds a point on the point of another anchor/],
+    [{ palm_r: { anchor: "back" } }, /on the point of another anchor/],
+  ])("refuses %j", (spec, message) => {
+    expect(() => hold(spec)).toThrow(message);
+  });
+
+  it("takes what stands beside each other", () => {
+    expect(Object.keys(hold({ palm: { anchor: "knee" }, back: { prop: "step", face: "front" } }))).toEqual([
+      "palm_r",
+      "palm_l",
+      "back",
+    ]);
+    const band = { id: "band", kind: "band", at: [0, 0, 0], length: 0.5, longest: 1, radius: 0.005 };
+    const tied = (anchor: string) => tiesBands("s", [{ ...band, anchor } as PropSpec], anchors);
+    expect(() => tied("palm_r")).not.toThrow();
+    for (const anchor of ["palm", "back"])
+      expect(() => tied(anchor)).toThrow(`setup s: band band ends at a point anchor with its side, not '${anchor}'`);
+  });
+});
+
 describe("the sampler on made-up keys", () => {
   const turn = (degrees: number, lift = 0): KeyPose => ({
     rotations: [new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), THREE.MathUtils.degToRad(degrees))],
@@ -224,6 +267,13 @@ describe("the sampler on made-up keys", () => {
     expect([frames.times.length, read]).toEqual([31, 0]);
     expect(frames.rotations).toBe(frames.rotations);
     expect([frames.rotations.length, frames.lift.length, read]).toEqual([31, 31, 2]);
+  });
+
+  it("counts no frame before it is asked for, so that a file may have thousands of long clips", () => {
+    const before = process.memoryUsage().heapUsed;
+    const clips = Array.from({ length: 3000 }, () => sample(keys([0, "a"], [300, "c"]), poses));
+    expect(process.memoryUsage().heapUsed - before).toBeLessThan(50e6);
+    expect(clips[0].times.length).toBe(9001);
   });
 
   it("throws the pipeline's errors", () => {

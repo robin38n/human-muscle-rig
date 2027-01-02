@@ -146,7 +146,7 @@ def _animation(buf, sk, clip, shaped=()):
             (key_times.astype("<f4"), "SCALAR", True),
             (values.astype("<f4"), kind, False),
         ):
-            key = (array.tobytes(), component)
+            key = (array.tobytes(), component, bounds)
             if key not in buf.made:
                 buf.made[key] = buf.pooled(array, FLOAT, component, bounds)
             arrays.append(buf.made[key])

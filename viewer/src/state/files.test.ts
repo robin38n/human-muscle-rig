@@ -2,10 +2,10 @@ import { deflateRawSync } from "node:zlib";
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import { type DebugState, nameOf } from "../debug";
-import type { MotionFile, Vec3 } from "../engine/meta";
+import type { MotionFile, PropSpec, Vec3 } from "../engine/meta";
 import type { Viewer } from "../state.svelte";
 import { readLibrary } from "./files";
-import { FEMALE, bone, examples, meta, rebuilt, stubBrowser, surfaces, viewer } from "./harness";
+import { FEMALE, bone, examples, meta, rebuilt, running, stubBrowser, surfaces, viewer } from "./harness";
 
 stubBrowser();
 
@@ -101,6 +101,131 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", { tim
     expect(taken.rotations[30][spine + 1].angleTo(new THREE.Quaternion())).toBe(0);
     expect(placed.rootTranslation).toHaveLength(31);
     expect(placed.rootTranslation[30]).not.toEqual([0, 0.5, 0]);
+  });
+
+  it("lets go of a prop that went with its file as an edit before that is undone", () => {
+    const { v } = posed();
+    v.figure.motion.openFile(text, "mine.json");
+    v.selectPose("file/boxed");
+    v.setTab("joints");
+    v.figure.own.setAngle("spine_02", "flexion", 9);
+    expect([v.figure.setup, v.figure.own.heldOn("heel_r")]).toEqual(["step", "top"]);
+    v.figure.motion.closeFile();
+    while (v.undo()) {
+      expect([v.figure.setup, v.figure.own.holds]).toEqual([null, null]);
+      expect(v.figure.poseText()).not.toContain("hold");
+      v.figure.own.reset();
+      expect([v.figure.own.holds, v.figure.own.reach, v.figure.own.edited]).toEqual([null, [], false]);
+      v.undo();
+    }
+  });
+
+  it("resets to the holds it began with once their equipment is there again", () => {
+    const { v } = posed();
+    v.figure.motion.openFile(text, "mine.json");
+    v.selectPose("file/boxed");
+    v.setTab("joints");
+    v.figure.putOn(null);
+    expect(v.figure.own.heldOn("heel_r")).toBeNull();
+    v.figure.putOn("step");
+    v.figure.own.reset();
+    expect([v.figure.own.heldOn("heel_r"), v.figure.own.reach]).toEqual(["top", ["thigh_r", "thigh_l"]]);
+  });
+
+  it("shows the pose that a step forward chooses again, whatever clip was still being placed", async () => {
+    const { v } = posed();
+    v.figure.motion.openFile(text, "mine.json");
+    v.setTab("joints");
+    v.figure.own.setAngle("spine_02", "flexion", 9);
+    v.setTab("poses");
+    v.selectPose("plank");
+    v.undo();
+    const placing = v.selectClip("file/sink");
+    expect([v.figure.loading?.clip, v.redo()]).toEqual(["file/sink", true]);
+    await placing;
+    expect([v.figure.clip, v.figure.pose, v.figure.loading]).toEqual([null, "plank", null]);
+  });
+
+  it("stops at its start a clip that is too short for a second frame, also where it is to repeat", async () => {
+    const shown = posed();
+    const { v } = shown;
+    const keys = [0, 0.01].map((time) => ({ time, pose: "squat_stand" }));
+    v.figure.motion.openFile(JSON.stringify({ clips: { blink: { loop: true, keys } } }), "brief.json");
+    await v.selectClip("file/blink");
+    expect([v.loop, v.playing]).toEqual([true, true]);
+    running(shown)(20, 3);
+    expect([v.figure.time, v.playing]).toEqual([0, false]);
+  });
+
+  it("takes over what the last key of a clip holds, though the clip ends on the frame before it", async () => {
+    const { v } = posed();
+    const keys = [
+      { time: 0, pose: "squat_stand" },
+      { time: 0.35, pose: "squat_stand", hold: { heel: { prop: "floor" } }, reach: [] },
+    ];
+    v.figure.motion.openFile(JSON.stringify({ clips: { settle: { keys } } }), "mine.json");
+    await v.selectClip("file/settle");
+    v.scrub(v.figure.duration());
+    v.setTab("joints");
+    expect(v.figure.own.holds!.map((h) => h.anchor.name)).toEqual(["heel_r", "heel_l"]);
+    expect(v.figure.own.reach).toEqual([]);
+  });
+
+  it("keeps the file and its equipment where those of another cannot be made", () => {
+    const { v } = posed();
+    v.figure.motion.openFile(text, "mine.json");
+    const [opened, group] = [v.figure.opened!, v.figure.setups.get("step")!];
+    const broken = { ...opened, setups: { step: [{ id: "top", kind: "box", at: [0, 0, 0] } as unknown as PropSpec] } };
+    expect(() => v.figure.open(broken)).toThrow();
+    expect([v.figure.opened, v.figure.setups.get("step"), !!group.parent]).toEqual([opened, group, true]);
+  });
+
+  const TIED: MotionFile = {
+    anchors: { wrist: { joint: "hand", at: [0, 0.1, 0] } },
+    poses: { pull: { setup: "tied" } },
+    setups: {
+      tied: {
+        props: [
+          { id: "strand", kind: "band", at: [0, 0, 0], anchor: "wrist_r", length: 0.01, longest: 9, radius: 0.005 },
+        ],
+      },
+    },
+  };
+
+  it.each(["file/", "library/tied.json/"])("draws a band to a place that its own file names (%s)", (from) => {
+    const library = from === "file/" ? [] : [{ name: "tied.json", text: JSON.stringify(TIED) }];
+    const { v } = viewer(m, "full", new Map(), { motion: examples!, surface: (name) => surfaces![name], library });
+    if (from === "file/") v.figure.motion.openFile(JSON.stringify(TIED), "tied.json");
+    v.selectPose(`${from}pull`);
+    v.figure.placeEquipment();
+    const strand = v.figure.setups.get("tied")!.getObjectByName("band")!;
+    expect([strand.visible, strand.scale.y]).toEqual([true, expect.closeTo(0.1, 9)]);
+  });
+
+  it("takes the skin of a place from the file that is open, and keeps it while the place stays the same", () => {
+    const { v } = posed();
+    const points = (region: string) => {
+      v.figure.motion.openFile(JSON.stringify({ anchors: { spot: { region: [region] } } }), "mine.json");
+      return v.figure.skin("spot");
+    };
+    const [all, head] = [points("root"), points("head")];
+    expect([all.positions.length > 0, head.positions.length]).toEqual([true, 0]);
+    expect(points("head")).toBe(head);
+  });
+
+  it("leaves nothing on the card of the clips and the equipment of a file that is closed", async () => {
+    const { v, figures } = posed();
+    for (const name of ["mine.json", "yours.json"]) {
+      v.figure.motion.openFile(text, name);
+      await v.selectClip("file/sink");
+      const clip = figures.full.clips.get("file/sink")!;
+      const [top] = v.figure.setups.get("step")!.children[0].children as THREE.Mesh[];
+      const [played, freed] = [() => figures.full.mixer.existingAction(clip), vi.fn()];
+      top.geometry.addEventListener("dispose", freed);
+      expect([!!played(), freed.mock.calls.length]).toEqual([true, 0]);
+      v.figure.motion.closeFile();
+      expect([!!played(), freed.mock.calls.length]).toEqual([false, 1]);
+    }
   });
 
   it("shows the poses and clips of a file opened beside the examples, each by a key that names the file", async () => {

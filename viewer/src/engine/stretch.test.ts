@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { built, meta } from "./built";
+import { cellsById } from "./meta";
 import { Rig, fromRotations } from "./rig";
 import { Stretch, wrapped } from "./stretch";
 
@@ -69,7 +70,7 @@ describe.skipIf(!meta || !reference)("stretch on the built model", () => {
   });
 
   it("shows the hamstrings in front and psoas and pectineus behind as stretched in the front split", () => {
-    const cellOf = new Map(meta!.structures.map((s) => [s.id, s.cell]));
+    const cellOf = cellsById(meta!);
     const cells = stretch.stretchedCells(fromRotations(rig, meta!.poses.front_split.rotations));
     for (const id of ["semitendinosus_r", "biceps_femoris_long_r", "psoas_major_l", "pectineus_l"]) {
       expect(cells.has(cellOf.get(id)!), id).toBe(true);
@@ -81,7 +82,7 @@ describe.skipIf(!meta || !reference)("stretch on the built model", () => {
   it("gives each stretched structure how far beyond the threshold it is, as the pipeline's ratios say", () => {
     expect(stretch.full).toBe(reference!.full);
     const { threshold, full, poses } = reference!;
-    const cellOf = new Map(meta!.structures.map((s) => [s.id, s.cell]));
+    const cellOf = cellsById(meta!);
     for (const pose of ["front_split", "deep_lunge", "arms_overhead"]) {
       const cells = stretch.stretchedCells(fromRotations(rig, meta!.poses[pose].rotations));
       for (const [id, posed] of Object.entries(poses[pose])) {

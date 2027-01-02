@@ -3,6 +3,16 @@ import type { Anchor, Hold, HoldTarget, PropSpec, RingProp, Vec3 } from "./meta"
 
 export const FPS = 30;
 
+const roundHalfEven = (x: number) => {
+  const r = Math.round(x);
+  return Math.abs(x % 1) === 0.5 && r % 2 ? r - 1 : r;
+};
+
+export const frameOf = (time: number, fps = FPS) => roundHalfEven(time * fps);
+
+export const lastBegun = <T extends { time: number }>(entries: T[], time: number, fps = FPS): T | undefined =>
+  entries.filter((entry) => frameOf(entry.time, fps) <= frameOf(time, fps)).at(-1);
+
 export const STRAP = { width: 0.038, thickness: 0.003 };
 
 export interface RingParts {
@@ -51,9 +61,8 @@ export function ringTargets(holds: { time: number; hold: Hold }[], props: PropSp
 }
 
 export function ringHold(holds: { time: number; hold: Hold }[], props: PropSpec[], time: number, fps = FPS) {
-  const f = Math.round(time * fps);
-  const now = holds.filter((h) => Math.round(h.time * fps) <= f).at(-1)?.hold;
-  return now && { ...now, ...ringTargets(holds, props, f, fps) };
+  const now = lastBegun(holds, time, fps)?.hold;
+  return now && { ...now, ...ringTargets(holds, props, frameOf(time, fps), fps) };
 }
 
 const basis = (x: THREE.Vector3, y: THREE.Vector3, z: THREE.Vector3) =>

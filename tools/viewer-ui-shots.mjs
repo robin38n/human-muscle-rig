@@ -1,16 +1,22 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { drawn, knobAt, openBrowser, picture, root } from "./viewer-session.mjs";
 
-const arg = (name, fallback) => {
-  const i = process.argv.indexOf(`--${name}`);
-  return i > 0 ? process.argv[i + 1] : fallback;
-};
-const phone = process.argv.includes("--phone");
-const outDir = resolve(root, arg("out", "build/renders/ui"));
-const sizes = arg("size", phone ? "390x664,844x340,320x454" : "1440x900,900x700,640x800").split(",");
-const langs = arg("lang", "en").split(",");
-const themes = arg("theme", "light,dark").split(",");
+const { values } = parseArgs({
+  options: {
+    phone: { type: "boolean", default: false },
+    out: { type: "string", default: "build/renders/ui" },
+    size: { type: "string" },
+    lang: { type: "string", default: "en" },
+    theme: { type: "string", default: "light,dark" },
+  },
+});
+const { phone } = values;
+const outDir = resolve(root, values.out);
+const sizes = (values.size ?? (phone ? "390x664,844x340,320x454" : "1440x900,900x700,640x800")).split(",");
+const langs = values.lang.split(",");
+const themes = values.theme.split(",");
 const PAGES = 3;
 
 const rail = (page, kind) => page.locator(`:is(.rail, .view-tools) .${kind} > .rail-button`);

@@ -56,7 +56,7 @@ for (const layers of Map.groupBy(ref.vertexSamples, (s) => `${s.clip} ${s.time}`
 
 const worst = (key) => Math.max(...samples.map((s) => s[key]));
 const [maxDeviation, shift, left] = ["maxDeviation", "shift", "left"].map(worst);
-const ok = passes({ max: maxDeviation, shift, left }, ref.tolerance, meshopt) && errors.length === 0;
+const ok = vertices > 0 && passes({ max: maxDeviation, shift, left }, ref.tolerance, meshopt) && errors.length === 0;
 const note =
   meshopt && shift > SHIFT_LIMIT
     ? `rigid shift ${mm(shift)} mm exceeds ${SHIFT_LIMIT * 1000} mm: a root further than 2 m from the origin exceeds what 12 bits hold; \`--level medium\` of glTF-Transform's meshopt (pipeline/build.py) stores the animation exactly`

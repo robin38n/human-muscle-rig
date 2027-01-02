@@ -19,6 +19,11 @@ struct CheckResult: Encodable {
     }
 }
 
+func farthest<V: SIMD>(_ a: V, _ b: V) -> Float where V.Scalar == Float {
+    let off = a - b
+    return off.indices.reduce(Float(0)) { most, k in off[k].isFinite ? max(most, abs(off[k])) : .infinity }
+}
+
 struct Comparison {
     private(set) var worst: (Float, String) = (0, "")
     private(set) var samples = 0
@@ -26,10 +31,10 @@ struct Comparison {
 
     mutating func add(_ got: [Transform], _ want: [Transform], _ label: String) {
         guard got.count == want.count else { failures.append("\(label): \(got.count) joints"); return }
-        var deviation = simd_reduce_max(simd_abs(want[0].translation - got[0].translation)) * 10
+        var deviation = farthest(want[0].translation, got[0].translation) * 10
         for (a, b) in zip(want, got) {
             let sign: Float = simd_dot(a.rotation.vector, b.rotation.vector) < 0 ? -1 : 1
-            deviation = max(deviation, simd_reduce_max(simd_abs(a.rotation.vector - sign * b.rotation.vector)))
+            deviation = max(deviation, farthest(a.rotation.vector, sign * b.rotation.vector))
         }
         if deviation > worst.0 { worst = (deviation, label) }
         samples += 1
@@ -86,13 +91,13 @@ struct Comparison {
             guard let clip = meta.clip(named: s.clip) else { failures.append("unknown clip \(s.clip)"); continue }
             try scene.pose(clip: clip, time: s.time)
             let count = scene.rig.jointTransforms.count
-            guard count == s.rotations.count else { failures.append("\(s.clip)@\(s.time): \(count) joints"); continue }
+            guard s.fits(count) else { failures.append("\(s.clip)@\(s.time): not a turn for each of \(count) joints"); continue }
             let (rot, tr) = deviation(from: s)
             worstRot = max(worstRot, rot); worstTr = max(worstTr, tr)
             if rot > 1e-3 || tr > 1e-4 { failures.append("\(s.clip)@\(s.time): rot \(rot), root \(tr)") }
         }
         let detail = "\(reference.jointSamples.count) samples, worst rotation deviation \(worstRot), worst root translation deviation \(worstTr) m"
-        return .init(name: name, detail: detail, failures: failures)
+        return .init(name: name, detail: detail, failures: failures, judged: !reference.jointSamples.isEmpty)
     }
 
     func deviation(from s: Reference.JointSample) -> (rotation: Float, root: Float) {
@@ -101,9 +106,9 @@ struct Comparison {
         for (j, r) in s.rotations.enumerated() {
             var want = simd_quatf(ix: r[0], iy: r[1], iz: r[2], r: r[3])
             if simd_dot(want.vector, t[j].rotation.vector) < 0 { want = simd_quatf(vector: -want.vector) }
-            rotation = max(rotation, simd_reduce_max(simd_abs(want.vector - t[j].rotation.vector)))
+            rotation = max(rotation, farthest(want.vector, t[j].rotation.vector))
         }
-        return (rotation, simd_reduce_max(simd_abs(t[0].translation - SIMD3<Float>(s.rootTranslation))))
+        return (rotation, farthest(t[0].translation, SIMD3<Float>(s.rootTranslation)))
     }
 
     func setupFiles() -> CheckResult {
@@ -119,14 +124,13 @@ struct Comparison {
                 }
                 let (low, high) = prop.bounds
                 if prop.kind == "band" {
-                    let deviation = simd_reduce_max(simd_abs(part.position(relativeTo: nil) - low))
+                    let deviation = farthest(part.position(relativeTo: nil), low)
                     worst = max(worst, deviation)
                     if deviation > 1e-4 { failures.append("\(setup).\(prop.id): \(deviation) m off") }
                     continue
                 }
                 let bounds = part.visualBounds(relativeTo: nil)
-                let deviation = max(simd_reduce_max(simd_abs(bounds.min - low)),
-                                    simd_reduce_max(simd_abs(bounds.max - high)))
+                let deviation = max(farthest(bounds.min, low), farthest(bounds.max, high))
                 worst = max(worst, deviation)
                 if deviation > 1e-4 { failures.append("\(setup).\(prop.id): \(deviation) m off") }
             }
@@ -136,12 +140,12 @@ struct Comparison {
         return .init(name: name, detail: detail, failures: failures)
     }
 
-    func clipFiles(directory: String) throws -> CheckResult {
+    func clipFiles(folder: URL) throws -> CheckResult {
         let name = "9 clip files drive the figure (rotation 1e-3, root translation 1e-4)"
         var worst: Float = 0
         var failures: [String] = []
         for clip in meta.clips {
-            let entity = try Entity.load(contentsOf: URL(fileURLWithPath: directory + "/" + clip.usdFile))
+            let entity = try Entity.load(contentsOf: folder.appending(path: clip.usdFile))
             let models = FigureScene.collect(entity).compactMap { $0 as? ModelEntity }
             guard let carrier = models.first, let resource = FigureScene.timeline(of: carrier) else {
                 failures.append("\(clip.usdFile): no joint animation"); continue
@@ -150,7 +154,9 @@ struct Comparison {
             if abs(resource.definition.duration - clip.duration) > 1.0 / Double(clip.fps) {
                 failures.append("\(clip.usdFile): duration \(resource.definition.duration) s, expected \(clip.duration) s")
             }
-            for s in reference.jointSamples where s.clip == clip.name {
+            let samples = reference.jointSamples.filter { $0.clip == clip.name && $0.fits(carrier.jointNames.count) }
+            if samples.isEmpty { failures.append("\(clip.usdFile): nothing to compare it with") }
+            for s in samples {
                 try scene.play(resource, time: s.time)
                 let (rotation, root) = self.deviation(from: s)
                 let deviation = max(rotation, root * 10)
@@ -160,30 +166,39 @@ struct Comparison {
         }
         try scene.pose(clip: nil, time: 0)
         let detail = "\(meta.clips.count) clip files, worst deviation \(worst)"
-        return .init(name: name, detail: detail, failures: failures)
+        return .init(name: name, detail: detail, failures: failures, judged: !meta.clips.isEmpty)
     }
 
     func restPose() -> CheckResult {
         let name = "5 rest pose: identity joint rotations without animation"
-        let worst = scene.restTransforms.map { simd_reduce_max(simd_abs($0.rotation.vector - simd_quatf(ix: 0, iy: 0, iz: 0, r: 1).vector)) }.max() ?? 0
+        let worst = scene.restTransforms.map { farthest($0.rotation.vector, [0, 0, 0, 1]) }.max() ?? .infinity
         return .init(name: name, ok: worst < 1e-5, detail: "worst deviation from identity \(worst) (\(scene.restTransforms.count) joints)")
     }
 
     func paletteSwap() -> CheckResult {
         let name = "6 palette swap applies to all materials"
         do {
-            guard var model = scene.rig.model else { throw RKError("no model") }
+            guard let shipped = scene.rig.model else { throw RKError("no model") }
+            defer { scene.rig.model = shipped }
             let tex = try Materials.texture(PaletteBuilder.image(meta, highlight: [], highlightColor: [255, 0, 0]))
-            for i in model.materials.indices {
-                guard var m = model.materials[i] as? PhysicallyBasedMaterial else { throw RKError("material \(i) not PBR") }
-                m.baseColor = .init(tint: .white, texture: .init(tex, sampler: Materials.sampler))
-                model.materials[i] = m
-            }
-            let applied = model.materials.allSatisfy { ($0 as? PhysicallyBasedMaterial)?.baseColor.texture != nil }
-            return .init(name: name, ok: applied, detail: "\(model.materials.count) materials now sample the generated \(meta.palette.width)x\(meta.palette.height) texture")
+            let bare = try texturedAfterWearing(nil)
+            let worn = try texturedAfterWearing(.init(tex, sampler: Materials.sampler))
+            let applied = worn.count == shipped.materials.count && !bare.contains(true) && !worn.contains(false)
+            return .init(name: name, ok: applied, detail: "\(worn.count) materials now sample the generated \(meta.palette.width)x\(meta.palette.height) texture")
         } catch {
             return .init(name: name, ok: false, detail: "\(error)")
         }
+    }
+
+    private func texturedAfterWearing(_ texture: MaterialParameters.Texture?) throws -> [Bool] {
+        guard var model = scene.rig.model else { throw RKError("no model") }
+        for i in model.materials.indices {
+            guard var m = model.materials[i] as? PhysicallyBasedMaterial else { throw RKError("material \(i) not PBR") }
+            m.baseColor = .init(tint: .white, texture: texture)
+            model.materials[i] = m
+        }
+        scene.rig.model = model
+        return (scene.rig.model?.materials ?? []).map { ($0 as? PhysicallyBasedMaterial)?.baseColor.texture != nil }
     }
 
     static func coverage(_ px: [UInt8]) -> Double {

@@ -1,6 +1,6 @@
 import type { Played } from "../engine/keys";
 import { unused, withClip } from "../engine/making";
-import type { Clip, MotionFile, Pose, PoseSpec, PropSpec } from "../engine/meta";
+import type { Clip, Meta, MotionFile, Pose, PoseSpec, PropSpec } from "../engine/meta";
 import { type Baked, type Opened, formatFile, open, resolved, withPose } from "../engine/motionfile";
 import { nameOf } from "../debug";
 import type { Figure } from "./figure.svelte";
@@ -77,7 +77,8 @@ export class MotionFiles {
     poses: Record<string, Pose>;
     clips: Record<string, Clip & { frames: Played }>;
     setups: Record<string, PropSpec[]>;
-  } = { poses: {}, clips: {}, setups: {} };
+    anchors: Record<string, Meta["anchors"]>;
+  } = { poses: {}, clips: {}, setups: {}, anchors: {} };
   #figure: Uses;
   #hooks: Hooks;
 
@@ -113,28 +114,22 @@ export class MotionFiles {
     }
     for (const clip of clips) s.clips[at + clip.name] = clip;
     for (const [setup, props] of Object.entries(setups)) {
-      if (this.#figure.addSetup(setup, props)) s.setups[setup] = props;
+      if (this.#figure.addSetup(setup, props)) [s.setups[setup], s.anchors[setup]] = [props, file.opened!.anchors];
     }
     this.#figure.shelves = [...this.#figure.shelves, file];
   }
 
   get poses(): Record<string, Pose> {
-    const opened = this.#figure.opened;
-    return opened || this.library.length
-      ? layered(this.#figure.meta.poses, this.#shelved.poses, opened ? prefixed(FILE, opened.poses) : undefined)
-      : this.#figure.meta.poses;
+    const { meta, opened } = this.#figure;
+    return layered(meta.poses, this.#joined.poses, opened ? prefixed(FILE, opened.poses) : undefined);
   }
 
   get clips(): Record<string, Clip> {
     const { made: clip } = this.#hooks.making();
     const made = clip ? { [MAKING + clip.name]: clip } : {};
     const mine = Object.fromEntries((this.#figure.opened?.clips ?? []).map((c) => [FILE + c.name, c]));
-    return {
-      ...made,
-      ...mine,
-      ...this.#joined.clips,
-      ...Object.fromEntries(this.#figure.meta.clips.map((c) => [c.name, c])),
-    };
+    const shipped = Object.fromEntries(this.#figure.meta.clips.map((c) => [c.name, c]));
+    return Object.assign(Object.create(null), made, mine, this.#joined.clips, shipped);
   }
 
   get origins(): Origin[] {
@@ -244,6 +239,12 @@ export class MotionFiles {
     if (!setup) return [];
     const { opened, meta } = this.#figure;
     return opened?.setups[setup] ?? meta.setups[setup]?.props ?? this.#shelved.setups[setup] ?? [];
+  }
+
+  get anchors(): Meta["anchors"] {
+    const { opened, meta, setup } = this.#figure;
+    if (!setup) return meta.anchors;
+    return opened?.setups[setup] ? opened.anchors : (this.#shelved.anchors[setup] ?? meta.anchors);
   }
 
   #read(text: string, name: string, baked?: Shelved["baked"]): Opened {

@@ -104,7 +104,7 @@ function figure(meta: Meta, layers: { id: string; with?: string }[]): Model {
       userData: {},
       morphAttributes: {},
       index: new THREE.Uint16BufferAttribute([], 1),
-      setIndex() {},
+      setIndex: () => ({ setDrawRange() {} }),
       attributes: {
         position: { count: 1 },
         uv: new THREE.Float32BufferAttribute([0, 0], 2),
@@ -274,7 +274,11 @@ export function running({ v }: { v: Viewer }, still = false) {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: still && query.includes("reduced-motion"), ...listens }));
   v.start();
   return (ms = 20, times = 1) => {
-    for (let i = 0; i < times; i++) next((now += ms));
+    for (let i = 0; i < times; i++) {
+      const frame = next;
+      next = () => {};
+      frame((now += ms));
+    }
   };
 }
 

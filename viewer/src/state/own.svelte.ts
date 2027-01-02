@@ -159,6 +159,17 @@ export class OwnPose {
     this.hold(null);
   }
 
+  letGoOfWhatIsGone() {
+    const there = this.#there(this.holds);
+    if (there !== this.holds) this.hold(there);
+  }
+
+  #there(holds: Held[] | null): Held[] | null {
+    const props = new Set(["floor", ...this.#figure.props().map((p) => p.id)]);
+    const there = holds?.filter(({ target: { prop } }) => !prop || props.has(prop)) ?? [];
+    return there.length === (holds?.length ?? 0) ? holds : there.length ? there : null;
+  }
+
   holdOn(anchor: Anchor, target: Target | null) {
     this.#figure.record();
     const was = this.holds ?? [];
@@ -255,8 +266,10 @@ export class OwnPose {
     const base = this.base;
     if (!base) return;
     this.#figure.record();
-    this.holds = base.holds;
-    this.reach = base.reach;
+    this.holds = this.#there(base.holds);
+    if (this.holds !== base.holds)
+      this.base = { ...base, holds: this.holds, reach: base.reach.filter((joint) => this.canReach(joint)) };
+    this.reach = this.base!.reach;
     this.#show(base.angles, base.rootTranslation);
     this.#keepHolds();
   }

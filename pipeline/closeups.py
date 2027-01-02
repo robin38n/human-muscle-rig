@@ -158,7 +158,7 @@ def run(log=print):
     start = time.time()
     m = pickle.loads((BUILD / "model.pkl").read_bytes())
     motion = pose.Motion.of(m)
-    meta = json.load(open(DIST / f"{build.NAME}.json"))
+    meta = json.loads((DIST / f"{build.NAME}.json").read_text(encoding="utf-8"))
     listed = views(m, meta, motion, build.sample_clips(m, motion), log)
     log(f"views worked out in {time.time() - start:.0f} s")
     render(listed, log)

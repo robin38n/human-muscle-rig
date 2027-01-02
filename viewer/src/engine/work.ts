@@ -129,6 +129,7 @@ export function shareLoad(
       }
     }
     const way = solveSymmetric(matrix, now.left);
+    if (!way) break;
     let rise = 0;
     for (let i = 0; i < turns; i++) rise += now.left[i] * way[i];
     let next = now;
@@ -142,7 +143,7 @@ export function shareLoad(
   return { x: now.x, multipliers: now.multipliers, residual, done: done() };
 }
 
-function solveSymmetric(M: Float64Array, b: Float64Array): Float64Array {
+function solveSymmetric(M: Float64Array, b: Float64Array): Float64Array | null {
   const n = b.length;
   const x = Float64Array.from(b);
   for (let r = 0; r < n; r++) {
@@ -151,6 +152,7 @@ function solveSymmetric(M: Float64Array, b: Float64Array): Float64Array {
       const other = c * n;
       let sum = M[row + c];
       for (let k = 0; k < c; k++) sum -= M[row + k] * M[other + k];
+      if (c === r && !(sum > 0)) return null;
       M[row + c] = c < r ? sum / M[other + c] : Math.sqrt(sum);
     }
     for (let k = 0; k < r; k++) x[r] -= M[row + k] * x[k];
@@ -359,11 +361,12 @@ export class Work {
       const from = multipliers.map((m, i) => (Math.abs(m) < 10 * slack * loose[i] ? m / 10 : m));
       found = share(slack, from);
     }
-    this.#before = [first.multipliers, found.multipliers];
+    const solved: [Float64Array, Float64Array] = [first.multipliers, found.multipliers];
+    this.#before = solved.every((own) => own.every(Number.isFinite)) ? solved : null;
 
     const most = FALLS * GRAVITY * this.#table.weight;
     const [force, moment] = [found.residual.subarray(0, 3), found.residual.subarray(3, 6)];
-    const falls = Math.hypot(...force) > most || Math.hypot(...moment) > most;
+    const falls = !(Math.hypot(...force) <= most && Math.hypot(...moment) <= most);
     let [sum, counts] = [0, 1e-9];
     for (let k = 0; k < lines; k++) {
       const count = this.#table.volumes[k >> 1] * found.x[k] * (found.x[k] + SMALL);
@@ -445,6 +448,7 @@ export class Work {
         placed({ joint: anchor.joint, offset: anchor.offset.toArray() }, world),
         normal,
       );
+    if (!mine.length) return [];
     const nearest = mine.reduce((a, b) => (Math.abs(off(b)) < Math.abs(off(a)) ? b : a));
     return this.#pushed(this.#rig.index.get("pelvis")!, skin[nearest], normal);
   }
@@ -567,7 +571,7 @@ export class Work {
       lean(tip, strut, costs.bone);
       lean(tip, times(strut, -1), costs.ligament);
       const trunk = new THREE.Vector3(...UP).applyQuaternion(world.rotation[index.get("spine_05")!]).toArray();
-      const raised = THREE.MathUtils.radToDeg(Math.asin(dot(trunk, strut)));
+      const raised = THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(dot(trunk, strut), -1, 1)));
       const rise = unit(plus(trunk, strut, -dot(trunk, strut)));
       collarbone.forEach((stop, k) =>
         lean(tip, times(rise, (k ? -1 : 1) * stopped(stop, raised)), costs.bone, stop.most / LOAD),
@@ -660,7 +664,9 @@ export class Course {
   get whole(): Worked {
     if (!this.#whole) {
       const { last } = this.#reel;
-      const frames = Array.from({ length: MOMENTS }, (_, i) => Math.round((last * i) / MOMENTS / STEP) * STEP);
+      const frames = Array.from({ length: MOMENTS }, (_, i) =>
+        Math.min(Math.round((last * i) / MOMENTS / STEP) * STEP, last),
+      );
       const moments = [...new Set(frames)].map((frame) => this.moment(frame));
       const work: Record<string, number> = {};
       for (const moment of moments)

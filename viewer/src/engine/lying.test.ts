@@ -1,7 +1,20 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { hull2, tipOver } from "./lying";
+import { hull2, rolled, tipOver } from "./lying";
 
 describe("what a lying figure rests on", () => {
+  it("leaves a figure as it is that is balanced over one or two points, as the pipeline does", () => {
+    const above = [0.5, 1, 0.5, -0.5, 1, 0.5, 0, 1, -0.5];
+    for (const touching of [
+      [0, 0, 0],
+      [0, 0, -0.25, 0, 0, 0.5],
+    ])
+      for (const off of [0, 1e-17]) {
+        const { R, T } = rolled(Float64Array.from([...touching, ...above]), new THREE.Vector3(off, 0.45, 0), 0);
+        expect([R.elements, T.toArray()]).toEqual([new THREE.Matrix3().elements, [0, 0, 0]]);
+      }
+  });
+
   it("finds the hull of what touches and where a figure tips over it, as the pipeline does", () => {
     const corners = hull2([
       [1, 1],

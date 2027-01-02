@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pipeline import anchors, balance, carry, kept, limits, motionfile, placing, pose
+from pipeline import anchors, balance, carry, kept, limits, motionfile, placing, pose, refit
 from pipeline.checks import holds
 from pipeline.paths import BODIES, RIG, ROOT, build_of, dist_of
 from tests.shapes import chain_skeleton
@@ -23,7 +23,7 @@ made = pytest.mark.skipif(
 @functools.cache
 def built(body):
     m, light = (pickle.loads((build_of(body) / f"{name}.pkl").read_bytes()) for name in ("model", "lite"))
-    return carry.Figure(m, light, None), pose.Body(m), anchors.load(m.skeleton)
+    return refit.Figure(m, light, None), pose.Body(m), anchors.load(m.skeleton)
 
 
 @pytest.fixture
@@ -107,8 +107,8 @@ def test_poses_that_a_clip_joins_or_that_have_the_same_angles_are_fitted_togethe
 def test_a_passed_key_is_reached_where_the_shared_clock_shows_its_time():
     passed = {"pass": True}
     keys = [[0.0, "a", {}], [1.0, "b", passed], [2.0, "c", {}], [3.0, "d", passed], [5.0, "e", {}]]
-    *others, f, last = carry._reached(keys, 151)
-    assert others == [0, 30, 60] and last == 150 and carry._reached(keys, 141)[-1] == 140
+    *others, f, last = refit.reached(keys, 151)
+    assert others == [0, 30, 60] and last == 150 and refit.reached(keys, 141)[-1] == 140
     s = (f / pose.FPS - 2.0) / 3.0
     assert s * s * (3 - 2 * s) == pytest.approx(1 / 3, abs=0.01) and f > 90
 
@@ -119,11 +119,11 @@ def test_the_later_of_two_holds_says_how_a_hand_keeps_its_direction(monkeypatch)
 
     monkeypatch.setattr(anchors, "_is_arm", lambda _, joint: joint == 1)
     sk, hand, fingers = SimpleNamespace(below=lambda _: [1, 2, 3]), SimpleNamespace(joint=2), SimpleNamespace(joint=3)
-    assert carry._grips(sk, [1], [(hand, target("plane")), (hand, target("line"))]) == {2: "line"}
-    assert carry._grips(sk, [1], [(hand, target("line")), (hand, target("point"))]) == {2: None}
-    assert carry._grips(sk, [1], [(hand, target("plane", tilt=30.0))]) == {}
-    assert carry._grips(sk, [1], [(hand, target("line")), (fingers, target("line"))]) == {}
-    assert carry._grips(sk, [0], [(hand, target("line"))]) == {}
+    assert refit.grips(sk, [1], [(hand, target("plane")), (hand, target("line"))]) == {2: "line"}
+    assert refit.grips(sk, [1], [(hand, target("line")), (hand, target("point"))]) == {2: None}
+    assert refit.grips(sk, [1], [(hand, target("plane", tilt=30.0))]) == {}
+    assert refit.grips(sk, [1], [(hand, target("line")), (fingers, target("line"))]) == {}
+    assert refit.grips(sk, [0], [(hand, target("line"))]) == {}
 
 
 def test_the_poses_around_a_place_give_way_where_a_clip_goes_farther_past_a_rule_than_he_does():
@@ -174,6 +174,24 @@ def test_the_poses_around_a_place_shift_the_weight_where_a_clip_nearly_tips_and_
     assert gained == pytest.approx(0.010)
 
 
+@pytest.mark.parametrize("frames", [(0, 30, 60), (0, 12, 15, 21), (0, 2, 4, 8)])
+@pytest.mark.parametrize("loop", [True, False])
+def test_the_weight_is_shifted_towards_the_support_also_where_a_loop_closes(loop, frames):
+    count, way = frames[-1] + 1, np.array([0.6, -0.8])
+    keys = [[f / pose.FPS, str(f), {}] for f in frames]
+    clip = {"rotations": np.tile(pose.IDENTITY, (count, 1, 1)), "root_translation": np.zeros((count, 3)), "loop": loop}
+    for worst in range(count):
+        inside = np.where(np.arange(count) == worst, 0.004, 0.02)
+        her = SimpleNamespace(
+            sk=chain_skeleton(),
+            motion=SimpleNamespace(clips={"clip": {"keys": keys}}),
+            mass=SimpleNamespace(centre=lambda world: np.array([0.0, 2.0, 0.0])),
+            borne=lambda clip, inside=inside: (inside, np.tile(way, (count, 1))),
+        )
+        for shift in carry._tipping(her, "clip", clip, lambda: np.full(count, 0.02)).values():
+            assert 0 < shift @ way <= 0.010 + 1e-12, worst
+
+
 @made
 def test_one_or_several_threads_carry_a_file_to_the_same_angles(monkeypatch, to_her):
     his = motionfile.load(motionfile.examples(BODIES[0]))
@@ -191,10 +209,10 @@ def test_one_or_several_threads_carry_a_file_to_the_same_angles(monkeypatch, to_
 @made
 def test_a_pose_carried_to_the_body_it_is_written_on_stays_as_it_is():
     m, light = (pickle.loads((build_of(BODIES[0]) / f"{name}.pkl").read_bytes()) for name in ("model", "lite"))
-    him, changed = carry.Figure(m, light, pose.Motion.of(m)), {}
+    him, changed = refit.Figure(m, light, pose.Motion.of(m)), {}
     for name in him.motion.poses:
-        seen = carry.touches(him, [name], [], keyed=set())
-        fit, again = (carry.Fit(him, seen, [name], 1.0, him.sk.offsets[0]) for _ in range(2))
+        seen = refit.touches(him, [name], [], keyed=set())
+        fit, again = (refit.Fit(him, seen, [name], 1.0, him.sk.offsets[0]) for _ in range(2))
         angles, (most, *_) = fit.solve()
         assert again.solve()[0] == angles and again.x.tobytes() == fit.x.tobytes(), name
         changed[name] = abs(most)
@@ -238,7 +256,7 @@ def test_what_holds_her_turns_her_as_it_turns_him_and_hardly_where_that_is_much(
         return float(np.degrees(2 * np.arccos(min(1.0, abs(q[3])))))
 
     his, hers = turns
-    much = {name for name, turn in his.items() if degrees(turn) > carry.TURNED}
+    much = {name for name, turn in his.items() if degrees(turn) > refit.TURNED}
     assert much and len(his) > 2 * len(much)
     for name, turn in hers.items():
         apart = degrees(turn) if name in much else degrees(pose.qmul(turn, pose.qconj(his[name])))
@@ -601,9 +619,9 @@ def test_the_lighter_shell_clears_the_floor_away_from_its_supports(support):
     result = _floor(support, skin, lite, (0,), (0, 1), matrices)
     np.testing.assert_array_equal(result[:, 0], [1, 0, 0, 0, 0])
     np.testing.assert_array_equal(result[:, 1:4], np.tile([0, 1, 2], (5, 1)))
-    np.testing.assert_allclose(result[:4, 4], (2 * sunk + clearance) / carry.DEEPER)
+    np.testing.assert_allclose(result[:4, 4], (2 * sunk + clearance) / refit.DEEPER)
     assert result[-1, 4] == 0
-    np.testing.assert_allclose(result[:, 5] / carry.HELD, heights / carry.HELD)
+    np.testing.assert_allclose(result[:, 5] / refit.HELD, heights / refit.HELD)
     held = _floor(support, skin, lite, (0,), (0, 1, 2), matrices)
     assert not held[:, :3].any()
 
@@ -644,8 +662,8 @@ def test_the_contact_residual_uses_the_same_shaped_point_that_triggered_the_retr
     skin = pose.Surface(m)
     result = _floor(support, skin, skin, (2, 4), (2, 4), np.array([M, next_pose]))
     np.testing.assert_array_equal(result[0, :4], [1, 0, 1, point])
-    assert result[0, 4] == pytest.approx((0.001 - expected) / carry.DEEPER)
-    assert result[1, 5] / carry.HELD == pytest.approx(true_height / carry.HELD)
+    assert result[0, 4] == pytest.approx((0.001 - expected) / refit.DEEPER)
+    assert result[1, 5] / refit.HELD == pytest.approx(true_height / refit.HELD)
 
 
 male_models = pytest.mark.skipif(
@@ -659,11 +677,11 @@ def test_paired_anchors_aim_to_touch_even_when_the_source_leaves_a_gap(support):
     from tests.test_fitting import laid
 
     full, light = (pickle.loads((build_of(BODIES[0]) / file).read_bytes()) for file in ("model.pkl", "lite.pkl"))
-    him = carry.Figure(full, light, pose.Motion.of(full))
+    him = refit.Figure(full, light, pose.Motion.of(full))
     name = "crunch_top"
-    (touch,) = carry.touches(him, [name], [], set())
+    (touch,) = refit.touches(him, [name], [], set())
     touch.held, touch.watched, touch.floor = [], {}, ()
-    fit = carry.Fit(him, [touch], [name], 1.0, him.sk.offsets[0])
+    fit = refit.Fit(him, [touch], [name], 1.0, him.sk.offsets[0])
     q, root = placing.place_pose(full, him.motion, name)
     world = pose.world_matrices(him.sk, q, root)
     named = him.motion.anchors
@@ -675,14 +693,14 @@ def test_paired_anchors_aim_to_touch_even_when_the_source_leaves_a_gap(support):
     together = support("at_rest", *laid(him), fit._task(align=True))
     touch.joined = []
     apart = support("at_rest", *laid(him), fit._task(align=True))
-    assert 2 * (together - apart) == pytest.approx((np.linalg.norm(expected) / carry.HELD) ** 2)
+    assert 2 * (together - apart) == pytest.approx((np.linalg.norm(expected) / refit.HELD) ** 2)
 
 
 @male_models
 def test_the_fit_keeps_the_pin_at_the_start_of_the_hold():
     full, light = (pickle.loads((build_of(BODIES[0]) / file).read_bytes()) for file in ("model.pkl", "lite.pkl"))
-    him = carry.Figure(full, light, pose.Motion.of(full))
-    touches = carry.touches(him, [], ["push_up"], set())
+    him = refit.Figure(full, light, pose.Motion.of(full))
+    touches = refit.touches(him, [], ["push_up"], set())
     assert len(touches) == len(him.motion.clips["push_up"]["keys"])
     for side in ("_l", "_r"):
         pin = [point for t in touches for n, point, fixes, _ in t.held if n == "ball" + side and fixes is None]
@@ -697,13 +715,13 @@ def test_the_sole_is_levelled_only_with_heel_and_ball_on_the_floor(support):
     from tests.test_fitting import laid
 
     full, light = (pickle.loads((build_of(BODIES[0]) / file).read_bytes()) for file in ("model.pkl", "lite.pkl"))
-    him = carry.Figure(full, light, pose.Motion.of(full))
-    stance, toes, bent, kneeling = carry.touches(
+    him = refit.Figure(full, light, pose.Motion.of(full))
+    stance, toes, bent, kneeling = refit.touches(
         him, ["doorway_stretch", "plank", "squat_bottom", "half_kneeling_stretch"], [], set()
     )
     assert stance.soles == (("heel_r", "ball_r"), ("heel_l", "ball_l"))
     assert not (toes.soles or bent.soles or kneeling.soles)
-    fit = carry.Fit(him, [stance], [stance.pose], 1.0, him.sk.offsets[0])
+    fit = refit.Fit(him, [stance], [stance.pose], 1.0, him.sk.offsets[0])
     world = pose.world_matrices(him.sk, *placing.place_pose(full, him.motion, stance.pose))
     with_soles = support("at_rest", *laid(him), fit._task(align=True))
     soles = stance.soles
@@ -713,5 +731,5 @@ def test_the_sole_is_levelled_only_with_heel_and_ball_on_the_floor(support):
     for heel, ball in soles:
         across = limbs.across(him.sk, him.motion.anchors[heel], him.motion.anchors[ball])
         joint = him.motion.anchors[heel].joint
-        expected.append(np.degrees(np.arcsin(world[joint, 1, :3] @ across)) / carry.TURN)
+        expected.append(np.degrees(np.arcsin(world[joint, 1, :3] @ across)) / refit.TURN)
     assert 2 * (with_soles - without) == pytest.approx(np.sum(np.square(expected)), abs=1e-10)

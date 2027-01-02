@@ -39,6 +39,7 @@ KNOWN = Path(".cache") / "pieces"
 VERSIONS = 8
 _known = {}
 _knowing = threading.Lock()
+_taking = threading.Lock()
 _hashed = {}
 _numbers = itertools.count()
 
@@ -218,8 +219,8 @@ def _hand_on(made, of_file):
             made.parent.mkdir(parents=True, exist_ok=True)
             tmp.write_text(json.dumps(_known[made]), encoding="utf-8")
             os.replace(tmp, made)
-            versions = sorted(made.parent.glob(f"{of_file}-{'?' * 16}.json"), key=os.path.getmtime)
-            for old in versions[:-VERSIONS]:
+            others = set(made.parent.glob(f"{of_file}-{'?' * 16}.json")) - {made}
+            for old in sorted(others, key=os.path.getmtime)[: max(len(others) - VERSIONS + 1, 0)]:
                 old.unlink(missing_ok=True)
         finally:
             tmp.unlink(missing_ok=True)
@@ -702,16 +703,23 @@ def of(used):
 
 
 def once(fn):
-    made = {}
+    made, making = {}, {}
+
+    def make(args):
+        with recording(callers=0) as used, cost.spending() as spending:
+            value = fn(*args)
+        used.told = True
+        used.shared[f"{os.getpid()}.{next(_numbers)}"] = spending.spent
+        return value, used.names()
 
     @functools.wraps(fn)
     def take(*args):
         if args not in made:
-            with recording(callers=0) as used, cost.spending() as spending:
-                value = fn(*args)
-            used.told = True
-            used.shared[f"{os.getpid()}.{next(_numbers)}"] = spending.spent
-            made[args] = value, used.names()
+            with _taking:
+                alone = making.setdefault(args, threading.RLock())
+            with alone:
+                if args not in made:
+                    made[args] = make(args)
         value, names = made[args]
         for outer in _targets():
             outer.add(names)
@@ -762,7 +770,6 @@ def kind(file):
 def _now(files, folders, paths, code):
     with aside():
         return {
-            "format": FORMAT,
             "python": sys.version,
             "lock": lock(),
             "rust": rust.version(),
@@ -773,18 +780,10 @@ def _now(files, folders, paths, code):
         }
 
 
-def state(files=(), folders=(), paths=(), code=()):
-    now = _now(files, folders, paths, sorted({*_sources(), *code}))
-    return {**now, "whole": _hash(json.dumps({file: found[WHOLE] for file, found in now["code"].items()}))}
-
-
-def changed(record, now=None):
-    if now is None:
-        if record.get("format") != FORMAT:
-            return ["format"]
-        now = _now(record["files"], record["folders"], record["paths"], record["code"])
-    if record.get("format") != now["format"]:
+def changed(record):
+    if record.get("format") != FORMAT:
         return ["format"]
+    now = _now(record["files"], record["folders"], record["paths"], record["code"])
     out = [name for name in ("python", "lock", "rust") if record[name] != now[name]]
     for file, found in record["code"].items():
         moved = [piece for piece, was in found.items() if now["code"].get(file, {}).get(piece) != was]
@@ -793,7 +792,7 @@ def changed(record, now=None):
         out += [f"{word} {name}" for name, was in record[section].items() if now[section].get(name) != was]
     for stamp, made in record.get("kept", {}).items():
         try:
-            gone = unkept(json.loads((ROOT / stamp).read_text()))
+            gone = unkept(json.loads((ROOT / stamp).read_text(encoding="utf-8")))
         except (OSError, ValueError, TypeError, KeyError):
             gone = True
         if gone:

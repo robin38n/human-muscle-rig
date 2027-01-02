@@ -1,21 +1,21 @@
 import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
 import { PUBLIC_MOVES } from "./body.mjs";
 import { drawn, openViewer } from "./viewer-session.mjs";
 
 process.env.VIEWER_LIBRARY ??= PUBLIC_MOVES;
 
-const arg = (name, fallback) => {
-  const i = process.argv.indexOf(`--${name}`);
-  return i > 0 ? process.argv[i + 1] : fallback;
-};
+const { values } = parseArgs({
+  options: { lang: { type: "string", default: "en,de" }, theme: { type: "string", default: "light,dark" } },
+});
 if (!process.env.AXE_CORE) {
   console.error("AXE_CORE names the axe.min.js of an axe-core copy: the repo does not carry one");
   process.exit(64);
 }
 const AXE = readFileSync(process.env.AXE_CORE, "utf8");
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
-const langs = arg("lang", "en,de").split(",");
-const themes = arg("theme", "light,dark").split(",");
+const langs = values.lang.split(",");
+const themes = values.theme.split(",");
 
 const hold = { flat_palm: { prop: "floor" }, ball: { prop: "floor" } };
 const making = {

@@ -35,6 +35,9 @@
     [turning, pointer] = [true, null];
     [press.x, press.y] = [e.clientX, e.clientY];
   }
+  function lost() {
+    [press, turning] = [null, false];
+  }
   function up(e: PointerEvent) {
     if (e.pointerId !== press?.id) return;
     const to = turning ? settled(viewer.side) : press.end && pressed(press.end, viewer.side);
@@ -50,7 +53,8 @@
   onpointerdown={down}
   onpointermove={move}
   onpointerup={up}
-  onpointercancel={() => ([press, turning] = [null, false])}
+  onpointercancel={lost}
+  onlostpointercapture={lost}
   onpointerleave={() => (pointer = null)}
 >
   <svg viewBox="-48 -48 96 96">

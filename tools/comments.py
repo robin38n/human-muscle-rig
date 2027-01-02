@@ -60,8 +60,8 @@ def found(text, suffix):
 
 
 def tracked():
-    names = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    return [path for name in names.split("\0") if name and (path := ROOT / name).is_file()]
+    names = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, encoding="utf-8", check=True)
+    return [path for name in names.stdout.split("\0") if name and (path := ROOT / name).is_file()]
 
 
 def _edited_in_this_repository(path):

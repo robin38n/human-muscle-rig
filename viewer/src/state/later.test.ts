@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { type FigureParts, type Later, loadFigure } from "./figure.svelte";
+import type { FigureParts, Later } from "./figure.svelte";
+import { loadFigure } from "./loading";
 import { FEMALE, MALE, bone, examples, figureParts, meta, stubBrowser, surfaces, viewer } from "./harness";
 
 stubBrowser();
@@ -49,6 +50,17 @@ describe.skipIf(!meta)("a part of the figure that is on its way", () => {
     expect(own.angleTo(other)).toBeLessThan(1e-3);
     v.setCompare(true);
     expect(on()).toEqual(["full", "lite"]);
+  });
+
+  it("is there when a state that shows it is set up", async () => {
+    const { v, asked } = lite();
+    let shown = false;
+    const setUp = v.setState({ variant: "lite", pose: "plank" }).then(() => (shown = true));
+    await settled();
+    expect([shown, v.figure.variant, v.figure.pose]).toEqual([false, "full", "plank"]);
+    asked[0].end();
+    await setUp;
+    expect(v.figure.variant).toBe("lite");
   });
 
   it("is waited for no more once something else is chosen, or the wait is stopped", async () => {

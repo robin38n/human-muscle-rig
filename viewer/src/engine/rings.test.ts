@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { PropSpec } from "./meta";
 import { Materials, propsOf } from "./props";
-import { hanging, held, placeRings, ringGrip, ringHold, ringsOf, ringTargets } from "./rings";
+import { frameOf, hanging, held, placeRings, ringGrip, ringHold, ringsOf, ringTargets } from "./rings";
 
 const RING: PropSpec = { id: "ring_r", kind: "ring", at: [-0.25, 3, 0], strap: 0.5, radius: 0.104, tube: 0.014 };
 const v = (a: number[]) => new THREE.Vector3(...a);
@@ -46,6 +46,17 @@ describe("rings (pipeline/props.py Prop.grip and Prop.held)", () => {
       point: to.point.map((x) => expect.closeTo(x, 12)),
     });
     expect(ringTargets(holds.slice(0, 1), [RING], 7)).toEqual({});
+  });
+
+  it("takes a time half way between two frames for the even one, as the pipeline does", () => {
+    expect([0.35, 0.75, 0.85, 1.15, 1.2].map((time) => frameOf(time))).toEqual([10, 22, 26, 34, 36]);
+    const plumb = { kind: "point" as const, prop: "ring_r", point: ringGrip(RING), tilt: 0 };
+    const leaning = { ...plumb, point: ringGrip(RING, [0, 0], 10), tilt: 10 };
+    const holds = [
+      { time: 0, hold: { palm_r: plumb } },
+      { time: 0.35, hold: { palm_r: leaning } },
+    ];
+    expect([9, 10].map((frame) => ringHold(holds, [RING], frame / 30)!.palm_r)).toEqual([plumb, leaning]);
   });
 
   it("puts the ring and the strap of a setup's group where the hand holds them, else hanging", () => {

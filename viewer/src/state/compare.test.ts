@@ -62,6 +62,25 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
     expect(colour(m, hers.palette, cell)).not.toEqual(plain);
   });
 
+  it("draws both bodies at the same time of a clip", async () => {
+    const { his, her } = pair();
+    await his.v.setCompareBodies(true);
+    await his.v.setPose({ clip: "turn", time: 0.5 });
+    his.v.render();
+    await his.v.other!.shown;
+    const times: number[][] = [];
+    const draw = his.view.render;
+    his.view.render = (each) => (times.push([his.v.figure.time, her().time]), draw(each));
+    for (const time of [0.75, 1]) {
+      his.v.scrub(time);
+      his.v.render();
+    }
+    expect(times).toEqual([
+      [0.75, 0.75],
+      [1, 1],
+    ]);
+  });
+
   it("plays a clip on the other body at the time of this one", async () => {
     const { his, her } = pair();
     await his.v.setCompareBodies(true);

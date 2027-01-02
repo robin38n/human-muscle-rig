@@ -42,6 +42,8 @@ def _start(packed, recorded):
 
 
 def _work(fn, item, recorded):
+    if recorded and not trace.open_here():
+        trace.recording(callers=0).__enter__()
     value = fn(item)
     return value, trace.handed() if recorded else None, cost.handed()
 

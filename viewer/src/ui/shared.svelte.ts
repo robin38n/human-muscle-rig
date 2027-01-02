@@ -4,10 +4,11 @@ const FOLDS_KEY = "hmr.folds";
 const HINT_KEY = "hmr.keysHint";
 const RAIL_KEY = "hmr.rail";
 
-function stored<T>(key: string, fallback: T): T {
+function stored<T extends boolean | Record<string, boolean>>(key: string, fallback: T): T {
   try {
-    const text = localStorage.getItem(key);
-    return text ? (JSON.parse(text) as T) : fallback;
+    const value: unknown = JSON.parse(localStorage.getItem(key)!);
+    const fits = value !== null && !Array.isArray(value) && typeof value === typeof fallback;
+    return fits ? (value as T) : fallback;
   } catch {
     return fallback;
   }
@@ -27,7 +28,7 @@ export const help = $state({ open: false });
 
 export const about = $state({ open: false });
 
-export const hint = $state({ seen: stored(HINT_KEY, false) });
+export const hint = $state({ seen: stored<boolean>(HINT_KEY, false) });
 
 export function hintSeen() {
   hint.seen = true;

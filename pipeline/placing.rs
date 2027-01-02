@@ -360,8 +360,8 @@ impl Stage<'_> {
         let (mut reached, mut made) = (state.bent.clone(), vec![false; state.soft.len()]);
         let (mut changes, mut flies) = (false, false);
         for entry in begins {
-            if self.times.first_held[entry] == self.times.first_held[entry + 1] {
-                flies = true;
+            flies = self.times.first_held[entry] == self.times.first_held[entry + 1];
+            if flies {
                 continue;
             }
             changes = true;

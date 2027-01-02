@@ -1,12 +1,15 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const args = process.argv.slice(2);
-const of = args.indexOf("--of");
-const checkout = of < 0 ? root : resolve(args.splice(of, 2)[1]);
-const [topic, state] = args;
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { of: { type: "string", default: root } },
+});
+const checkout = resolve(values.of);
+const [topic, state] = positionals;
 if (!topic || !state) {
   console.error('usage: node tools/progress-pictures.mjs <topic> "<state>" [--of <checkout>]');
   process.exit(64);

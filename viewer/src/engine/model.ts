@@ -2,7 +2,17 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { Forms } from "./forms";
-import { type Head, type Meta, type Mode, type Pose, type Quat, type Variant, type Vec3, withoutOn } from "./meta";
+import {
+  type Head,
+  type Meta,
+  type Mode,
+  type Pose,
+  type Quat,
+  type Variant,
+  type Vec3,
+  cellsById,
+  withoutOn,
+} from "./meta";
 import { shaded } from "./occluded";
 import { SOFT_LAYERS } from "./palette";
 
@@ -52,7 +62,7 @@ function nameStructures({ attributes }: THREE.BufferGeometry, meta: Meta) {
   const { cells } = meta.palette;
   const names = new Uint16Array(cells);
   for (const s of meta.structures) if (SOFT_LAYERS.has(s.layer)) names[s.cell] = s.cell + 1;
-  const cellOf = new Map(meta.structures.map((s) => [s.id, s.cell]));
+  const cellOf = cellsById(meta);
   for (const patch of meta.patches ?? []) names[patch.cell] = names[cellOf.get(patch.covering)!];
   const { uv } = attributes;
   const of = new Uint8Array(2 * uv.count);
@@ -202,22 +212,29 @@ export function leaveOut(model: Model, meta: Meta, head: Head, hidden: ReadonlyS
   for (const { mesh } of Object.values(model.layers)) {
     const now = [...cells].sort((a, b) => a - b).join();
     const { geometry } = mesh;
-    const kept = geometry.userData as { whole?: THREE.BufferAttribute; without?: string; cells?: Uint16Array };
+    const kept = geometry.userData as {
+      whole?: THREE.BufferAttribute;
+      some?: THREE.BufferAttribute;
+      without?: string;
+      cells?: Uint16Array;
+    };
     const whole = (kept.whole ??= geometry.index!);
     if ((kept.without ??= "") === now) continue;
     kept.without = now;
     const cellOf = (kept.cells ??= faceCells(geometry, meta.palette.cells));
     const stays = Uint8Array.from({ length: meta.palette.cells }, (_, cell) => +!cells.has(cell));
     const all = whole.array;
-    const index = all.slice();
+    const some = (kept.some ??= new THREE.BufferAttribute(all.slice(), 1).setUsage(THREE.DynamicDrawUsage));
     let count = 0;
     for (let i = 0; i < all.length; i += 3) {
       if (!stays[cellOf[i / 3]]) continue;
-      index[count++] = all[i];
-      index[count++] = all[i + 1];
-      index[count++] = all[i + 2];
+      some.array[count++] = all[i];
+      some.array[count++] = all[i + 1];
+      some.array[count++] = all[i + 2];
     }
-    geometry.setIndex(count < all.length ? new THREE.BufferAttribute(index.slice(0, count), 1) : whole);
+    some.needsUpdate = true;
+    const drawn = count < all.length ? some : whole;
+    geometry.setIndex(drawn).setDrawRange(0, drawn === some ? count : Infinity);
   }
 }
 

@@ -1,9 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { chromium } from "playwright";
-import { startServer } from "./serve.mjs";
-import { ensureBuilt, root } from "./viewer-session.mjs";
+import { openViewer, root } from "./viewer-session.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -16,58 +14,55 @@ const { values } = parseArgs({
 });
 const GOAL = 33.3;
 
-if (!process.env.VIEWER_BUILT) ensureBuilt();
-const { server, port } = await startServer(0, join(root, "viewer", "dist"));
-const browser = await chromium.launch({
-  channel: "chromium",
-  args: ["--enable-gpu", "--ignore-gpu-blocklist", "--force_low_power_gpu"].concat(
-    process.platform === "win32" ? ["--use-angle=d3d11"] : [],
-  ),
-});
-const page = await browser.newPage(
-  values.desktop
-    ? { viewport: { width: 1280, height: 800 } }
-    : { viewport: { width: 390, height: 664 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true },
-);
-await page.goto(`http://localhost:${port}/?body=${values.body}`);
-await page.evaluate(() => window.hmr.ready);
-const devtools = await page.context().newCDPSession(page);
-await devtools.send("Emulation.setCPUThrottlingRate", { rate: Number(values.slower) });
-
-const measured = await page.evaluate(
-  async ([clips, frames]) => {
-    const canvas = document.querySelector("canvas");
-    const gl = canvas.getContext("webgl2");
-    const chip = gl.getExtension("WEBGL_debug_renderer_info");
-    const meta = await fetch(
-      [...performance.getEntriesByType("resource")].find((r) => /human-muscle-rig(\.\w+)?\.json/.test(r.name)).name,
-    );
-    const lengths = Object.fromEntries((await meta.json()).clips.map((c) => [c.name, c.duration]));
-    const pixel = new Uint8Array(4);
-    const out = {};
-    for (const clip of clips) {
-      if (!lengths[clip]) throw new Error(`no clip ${clip}`);
-      const took = [];
-      for (let k = -10; k < frames; k++) {
-        await new Promise(requestAnimationFrame);
-        const begin = performance.now();
-        await window.hmr.setPose({ clip, time: (Math.max(k, 0) / frames) * lengths[clip] });
-        window.hmr.render();
-        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-        if (k >= 0) took.push(performance.now() - begin);
-      }
-      out[clip] = took;
-    }
-    return {
-      chip: gl.getParameter(chip ? chip.UNMASKED_RENDERER_WEBGL : gl.RENDERER),
-      size: [canvas.width, canvas.height],
-      out,
-    };
+const weakChip = ["--enable-gpu", "--ignore-gpu-blocklist", "--force_low_power_gpu"];
+const { page, close } = await openViewer({
+  ...(values.desktop ? {} : { viewport: { width: 390, height: 664 }, scale: 3, touch: true }),
+  motion: true,
+  body: values.body,
+  launch: {
+    channel: "chromium",
+    args: process.platform === "win32" ? [...weakChip, "--use-angle=d3d11"] : weakChip,
   },
-  [values.clips.split(","), Number(values.frames)],
-);
-await browser.close();
-server.close();
+});
+
+async function measure([clips, frames]) {
+  const canvas = document.querySelector("canvas");
+  const gl = canvas.getContext("webgl2");
+  const chip = gl.getExtension("WEBGL_debug_renderer_info");
+  const meta = await fetch(
+    [...performance.getEntriesByType("resource")].find((r) => /human-muscle-rig(\.\w+)?\.json/.test(r.name)).name,
+  );
+  const lengths = Object.fromEntries((await meta.json()).clips.map((c) => [c.name, c.duration]));
+  const pixel = new Uint8Array(4);
+  const out = {};
+  for (const clip of clips) {
+    if (!lengths[clip]) throw new Error(`no clip ${clip}`);
+    const took = [];
+    for (let k = -10; k < frames; k++) {
+      await new Promise(requestAnimationFrame);
+      const begin = performance.now();
+      await window.hmr.setPose({ clip, time: (Math.max(k, 0) / frames) * lengths[clip] });
+      window.hmr.render();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      if (k >= 0) took.push(performance.now() - begin);
+    }
+    out[clip] = took;
+  }
+  return {
+    chip: gl.getParameter(chip ? chip.UNMASKED_RENDERER_WEBGL : gl.RENDERER),
+    size: [canvas.width, canvas.height],
+    out,
+  };
+}
+
+let measured;
+try {
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Emulation.setCPUThrottlingRate", { rate: Number(values.slower) });
+  measured = await page.evaluate(measure, [values.clips.split(","), Number(values.frames)]);
+} finally {
+  await close();
+}
 
 const at = (sorted, share) => sorted[Math.min(sorted.length - 1, Math.ceil(share * sorted.length) - 1)];
 const rows = Object.entries(measured.out).map(([clip, took]) => {

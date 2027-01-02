@@ -154,6 +154,17 @@ def test_no_line_jumps_as_a_joint_turns_from_end_to_end(body):
             assert np.abs(np.diff(lengths, axis=0)).max() < 0.005 * np.ptp(angles) / 300, (joint, rotation)
 
 
+def test_no_line_jumps_where_a_joint_has_turned_by_exactly_half_a_turn(body):
+    pull, sk, oblique = body.pull, body.skeleton, np.array([0.48, -0.6, 0.64])
+    still = np.tile(pose.IDENTITY, (len(sk.names), 1))
+    for joint in np.unique(pull.wind_joint):
+        for axis in (*np.eye(3), *-np.eye(3), oblique):
+            half, *beside = (worlds(sk, turned(sk, still, joint, axis, np.pi + a)) for a in (0, -1e-7, 1e-7))
+            for of, off in ((pull.lengths, 1e-6), (lambda world: pull.arms(world, *pull.axes(world)), 1e-5)):
+                here = of(half)
+                assert np.min([np.abs(of(world) - here) for world in beside], axis=0).max() < off, (joint, axis)
+
+
 def test_the_metadata_has_every_line_in_the_form_its_schema_asks_for(body):
     block = json.loads(json.dumps(pulls.describe(body.skeleton)))
     schema = json.loads((ROOT / "schema" / "metadata.schema.json").read_text(encoding="utf-8"))

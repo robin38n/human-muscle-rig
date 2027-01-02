@@ -1,19 +1,25 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { BODIES, filesOf } from "./body.mjs";
 import { drawn, openViewer, root } from "./viewer-session.mjs";
 
-const file = process.argv[2];
-if (!file || file.startsWith("--")) {
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    out: { type: "string", default: join(root, "build/renders/state.png") },
+    ui: { type: "boolean", default: false },
+    tab: { type: "string" },
+  },
+});
+const [file] = positionals;
+if (!file) {
   console.error("usage: node tools/viewer-state.mjs state.json [--out file.png] [--ui [--tab poses]]");
   process.exit(64);
 }
 const state = JSON.parse(readFileSync(file, "utf8"));
-const outArg = process.argv.indexOf("--out");
-const out = resolve(outArg > 0 ? process.argv[outArg + 1] : join(root, "build/renders/state.png"));
-const ui = process.argv.includes("--ui");
-const tabArg = process.argv.indexOf("--tab");
-const tab = tabArg > 0 ? process.argv[tabArg + 1] : null;
+const out = resolve(values.out);
+const { ui, tab } = values;
 const [width, height] = state.viewport ?? [1100, 900];
 const body = BODIES.find((id) => filesOf(id).name === state.model?.name) ?? BODIES[0];
 const { name, dist } = filesOf(body);

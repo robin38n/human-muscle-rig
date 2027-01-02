@@ -1,6 +1,6 @@
 import type { SavedHold } from "./holds";
 import type { ClipSpec, Hold, KeySpec, MotionFile, PoseSpec, PropSpec } from "./meta";
-import { holdSpec, legsSpec } from "./motionfile";
+import { LONGEST_CLIP, holdSpec, legsSpec } from "./motionfile";
 
 export interface Making {
   name: string;
@@ -10,7 +10,8 @@ export interface Making {
 
 export const STEP = 0.01;
 
-export const keyTime = (time: number) => Math.max(0, Number((Math.round(time / STEP) * STEP).toFixed(2)));
+export const keyTime = (time: number) =>
+  Math.min(Math.max(0, Number((Math.round(time / STEP) * STEP).toFixed(2))), LONGEST_CLIP);
 
 export function keyOf(time: number, pose: string, hold: SavedHold | null, reach: string[], props: PropSpec[]): KeySpec {
   const written = hold && holdSpec(hold, props);
@@ -27,9 +28,15 @@ function pruned(m: Making): Making {
   return { ...m, poses: Object.fromEntries(Object.entries(m.poses).filter(([name]) => named.has(name))) };
 }
 
+function stopping({ pass: _, ...key }: KeySpec): KeySpec {
+  return key;
+}
+
 const withKeys = (m: Making, keys: KeySpec[]): Making => {
   const { effort: _staleEffort, ...clip } = m.clip;
-  return pruned({ ...m, clip: { ...clip, keys } });
+  const ends = [keys[0], keys.at(-1)];
+  const stops = keys.map((key) => (key.pass && ends.includes(key) ? stopping(key) : key));
+  return pruned({ ...m, clip: { ...clip, keys: stops } });
 };
 
 export function withKey(m: Making, key: KeySpec, pose?: { name: string; spec: PoseSpec }): Making {
@@ -64,8 +71,7 @@ export function timedKey(m: Making, k: number, time: number): { making: Making; 
 export function passedKey(m: Making, k: number, pass: boolean): Making {
   const keys = m.clip.keys.map((key, i) => {
     if (i !== k) return key;
-    const { pass: _, ...rest } = key;
-    return pass ? { ...rest, pass: true } : rest;
+    return pass ? { ...stopping(key), pass: true } : stopping(key);
   });
   return withKeys(m, keys);
 }

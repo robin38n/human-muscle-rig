@@ -35,6 +35,8 @@ export interface Shape {
 
 export const layersOf = (meta: Meta): Layer[] => meta.layers.filter((layer) => !layer.with);
 
+export const cellsById = ({ structures }: Meta): Map<string, number> => new Map(structures.map((s) => [s.id, s.cell]));
+
 export interface Structure {
   id: string;
   cell: number;

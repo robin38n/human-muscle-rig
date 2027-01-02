@@ -87,6 +87,28 @@ def test_compiled_code_has_nothing_to_do_on_empty_arrays():
     assert native.compiled("carried", "taken")(*block, (0, 0, 0), 0.1, 1.0, whole, np.zeros(0, np.float32)) == 0
 
 
+def test_an_empty_array_is_handed_on_at_an_address_that_rust_may_make_a_slice_of():
+    numbers = np.zeros(40, np.uint8)
+    numbers = numbers[-numbers.ctypes.data % 8 :]
+    none = numbers[1:25].view(np.float64)[:0]
+    assert none.flags.aligned and none.ctypes.data % 8 == 1
+    handed = native.handed(none)
+    assert handed.many == 0 and handed.at and handed.at % 8 == 0
+
+
+def test_compiled_code_writes_into_no_array_that_is_only_to_be_read():
+    squares, solid, out = np.ones(4, np.float32), np.ones(4, bool), np.zeros(4)
+    squares.flags.writeable = solid.flags.writeable = False
+    signed, marked = native.compiled("voxel", "signed"), native.compiled("voxel", "surface")
+    signed(squares, solid, 1.0, 1.0, out)
+    assert (out == -0.5).all()
+    out.flags.writeable = False
+    with pytest.raises(ctypes.ArgumentError):
+        signed(squares, solid, 1.0, 1.0, out)
+    with pytest.raises(ctypes.ArgumentError):
+        marked(np.zeros((3, 3)), np.array([[0, 1, 2]]), 1.0, (1, 2, 2), solid)
+
+
 def _rays_by_hand(V, F, directions, step):
     waiting = set()
     for d in (tuple(float(x) for x in d) for d in directions):

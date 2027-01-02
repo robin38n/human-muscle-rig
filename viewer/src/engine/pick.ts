@@ -86,8 +86,12 @@ export function createPicker(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
     },
     sync(palette) {
       const alpha = palette.image.data as Uint8Array;
-      for (let i = 3; i < data.length; i += 4) data[i] = alpha[i];
-      ids.needsUpdate = true;
+      let same = true;
+      for (let i = 3; i < data.length; i += 4) {
+        same &&= data[i] === alpha[i];
+        data[i] = alpha[i];
+      }
+      if (!same) ids.needsUpdate = true;
     },
     cell(...at) {
       draw(...at);

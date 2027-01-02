@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -13,13 +14,14 @@ import pytest
 
 from pipeline import contact, geometry, kept, runtime, stages, trace, verify
 from pipeline.__main__ import HELD, _all, main
-from pipeline.paths import BODIES
+from pipeline.paths import BODIES, DIST, NAME, ROOT
+from pipeline.paths import BUILD as BODY_BUILD
 from tests.test_trace import edit
 
 REAL = Path(stages.__file__).parent
 BUILD = '''import time
 
-from . import shape
+from . import shape, stages
 from .paths import BUILD, DIST, RIG
 
 
@@ -33,7 +35,7 @@ def run(release):
     DIST.mkdir(parents=True, exist_ok=True)
     (BUILD / "verify").mkdir(parents=True, exist_ok=True)
     (DIST / "model.json").write_text(release["made"])
-    for name in ("shots", "reference", "stretch", "pulls", "holds", "motion", "baked"):
+    for name in stages.FIXTURES:
         (BUILD / "verify" / f"{name}.json").write_text("{}")
     write_record_and_sums()
 
@@ -115,6 +117,25 @@ def test_the_build_runs_in_a_process_of_its_own_and_stands_while_what_it_used_an
     make(repo)
     (dist / "more.json").write_text("{}")
     assert stale(repo) == "made other files"
+
+
+def test_a_skin_check_runs_again_when_the_figure_whose_bones_it_takes_changes(monkeypatch):
+    monkeypatch.setattr(runtime, "_existing", lambda *paths: list(paths))
+    checks = {name: task for name, *task in runtime._web() if name.startswith("web-skin")}
+    assert len(checks) == 5
+    for name, (command, given, _) in checks.items():
+        figure = f"{NAME}.meshopt.glb" if "--meshopt" in command else f"{NAME}.glb"
+        assert DIST / figure in given, name
+
+
+def test_a_fixture_that_the_checks_and_the_viewers_tests_read_is_made_again_when_it_is_gone(monkeypatch):
+    monkeypatch.setattr(runtime, "_existing", lambda *paths: list(paths))
+    verified, by_the_tests = BODY_BUILD / "verify", re.compile(r"higher-bars|viewer-\w+")
+    read = {p.stem for _, _, given, _ in runtime._web() for p in given if getattr(p, "parent", None) == verified}
+    for path in (ROOT / "viewer" / "src").rglob("*.ts"):
+        read |= set(re.findall(r"verify/([\w-]+)\.json", path.read_text(encoding="utf-8")))
+    assert {"reference-face", "written"} <= read
+    assert {name for name in read if not by_the_tests.fullmatch(name)} <= set(stages.FIXTURES)
 
 
 def test_what_only_counts_time_and_cost_makes_nothing_anew(repo):
@@ -248,6 +269,21 @@ def whole_run(monkeypatch):
     return run, did
 
 
+def test_a_run_that_fails_after_blender_has_begun_leaves_no_blender_behind(whole_run, monkeypatch):
+    run, did = whole_run
+
+    def fail():
+        raise SystemExit("release could not be made")
+
+    monkeypatch.setattr(stages, "models_stand", lambda: False)
+    monkeypatch.setattr(stages, "models", fail)
+    monkeypatch.setattr(kept, "begin", lambda *_: did.append("begun"))
+    monkeypatch.setattr(kept, "dismiss", lambda: did.append("dismissed"))
+    with pytest.raises(SystemExit, match="release could not be made"):
+        run(None)
+    assert did == ["begun", "dismissed"]
+
+
 def test_the_checks_begin_while_blender_draws_and_wait_for_it_before_the_first_that_reads_the_renders(whole_run):
     run, did = whole_run
     judging = threading.Event()
@@ -329,7 +365,7 @@ def assembled():
 
 def test_the_build_runs_again_when_code_that_ran_only_where_a_result_it_took_was_made_changed(repo):
     (repo / "pipeline" / "model.py").write_text(KEPT)
-    edit(repo, "pipeline/build.py", "from . import shape", "from . import model, shape")
+    edit(repo, "pipeline/build.py", "from . import shape, stages", "from . import model, shape, stages")
     read = '(RIG / "data.yaml").read_text())'
     edit(repo, "pipeline/build.py", read, f"{read} + model.build()")
     make(repo)

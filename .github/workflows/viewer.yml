@@ -10,6 +10,8 @@ on:
       - "!tools/rkcheck/**"
       - tests/data/**
       - docs/INTEGRATION.md
+      - docs/integration/prop-looks.md
+      - docs/img/social-preview.jpg
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
@@ -31,8 +33,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - name: checkout 7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: setup-node 7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: lts/*
       - run: npm install --global --allow-scripts=pnpm "$(jq -r .packageManager package.json)"
@@ -47,7 +51,8 @@ jobs:
       - run: node tools/viewer-tour.mjs
         env:
           VIEWER_BUILT: 1
-      - uses: actions/upload-pages-artifact@v5
+      - name: upload-pages-artifact 5.0.1
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
         if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
         with:
           path: viewer/dist

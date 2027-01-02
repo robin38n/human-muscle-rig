@@ -77,6 +77,15 @@ def test_a_hand_round_a_bar_and_a_place_on_an_upright_face_hold_a_turn_the_way_t
     assert pushed(2.305, (1.0, -0.04)) == pytest.approx(-0.26) and pushed(2.305, (-0.15, -0.04)) < -0.2
 
 
+@pytest.mark.parametrize("second", [True, False])
+def test_a_loop_of_a_few_frames_moves_as_fast_as_when_it_is_played_over_and_over(second):
+    for frames in range(2, 12):
+        once = np.random.default_rng(frames).uniform(size=(frames, 3))
+        again = np.concatenate([*[once] * 9, once[:1]])
+        middle = balance._rate(again, False, second)[4 * frames : 5 * frames + 1]
+        assert np.allclose(balance._rate(np.concatenate([once, once[:1]]), True, second), middle)
+
+
 def test_momentum_towards_the_support_carries_the_centre_of_mass_over_its_edge_with_just_the_energy_it_needs():
     centre = np.array([-0.2, 0.8, 0.5])
     R = np.hypot(0.2, 0.8)

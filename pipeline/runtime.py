@@ -116,6 +116,10 @@ def _run_subtasks(tasks, log, *, max_workers=4, prepare=None):
     return all(passed for passed, _ in results)
 
 
+def _draws_the_viewer():
+    return "card" if platform.system() == "Darwin" and os.environ.get("PIPELINE_GPU") != "0" else "processor"
+
+
 def _web():
     node = node_version()
     meta_path = DIST / f"{NAME}.json"
@@ -128,10 +132,12 @@ def _web():
 
     def skin_task(name, flags, glb, ref_name, out_name):
         out = BUILD / "verify" / out_name
+        figure = f"{NAME}.meshopt.glb" if "--meshopt" in flags else f"{NAME}.glb"
+        read = {meta_path, DIST / figure, DIST / glb, BUILD / "verify" / ref_name}
         return _task(
             name,
             ["node", "tools/viewer-skin-check.mjs", *flags],
-            (node, *engine, *_existing(meta_path, DIST / glb, BUILD / "verify" / ref_name)),
+            (node, *engine, *_existing(*sorted(read))),
             [out],
         )
 
@@ -141,6 +147,7 @@ def _web():
             ["node", "tools/viewer-shots.mjs", "--out", shots_out],
             (
                 node,
+                _draws_the_viewer(),
                 *viewer(),
                 *tools("viewer-shots", "viewer-session", "viewer-assets", "serve", "library"),
                 *_existing(

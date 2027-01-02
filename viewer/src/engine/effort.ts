@@ -1,8 +1,29 @@
 import type { Effort, Use } from "./meta";
 
-export function sided<T>(given: Record<string, T>, known: { has(id: string): boolean }): Record<string, T> {
-  const sides = (id: string) => (!known.has(id) && known.has(`${id}_r`) ? [`${id}_r`, `${id}_l`] : [id]);
-  return Object.fromEntries(Object.entries(given).flatMap(([id, value]) => sides(id).map((each) => [each, value])));
+type Known = { has(id: string): boolean };
+
+const sides = (name: string, known: Known) =>
+  known.has(name) ? [name] : [`${name}_r`, `${name}_l`].filter((id) => known.has(id));
+
+export function sided<T>(given: Record<string, T>, known: Known): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(given).flatMap(([name, value]) => {
+      const found = sides(name, known);
+      return (found.length ? found : [name]).map((id) => [id, value]);
+    }),
+  );
+}
+
+export function checkUse({ use = {}, effort = {} }: { use?: Use; effort?: Effort }, muscles: Known, at: string) {
+  const used = new Set<string>();
+  for (const muscle of Object.values(use).flatMap(Object.keys)) {
+    const found = sides(muscle, muscles);
+    if (!found.length) throw new Error(`${at}: use: '${muscle}' is no muscle`);
+    if (found.some((id) => used.has(id))) throw new Error(`${at}: use: '${muscle}' is there twice`);
+    for (const id of found) used.add(id);
+  }
+  for (const muscle of Object.keys(effort))
+    if (!sides(muscle, used).length) throw new Error(`${at}: effort: '${muscle}' is not in \`use\``);
 }
 
 function changed(use: Use, change: (id: string, intensity: number) => number): Use {

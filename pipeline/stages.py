@@ -5,7 +5,8 @@ from .paths import BUILD, DIST, NAME, ROOT
 
 RELEASE = BUILD / "release.pkl"
 REWRITTEN = tuple(DIST / f"{NAME}.{name}" for name in ("build.json", "NOTICE.md", "SHA256SUMS"))
-FIXTURES = ("shots", "reference", "stretch", "pulls", "holds", "motion", "baked")
+FIXTURES = ("shots", "reference", "reference-face", "reference-complete", "stretch", "pulls", "work", "holds",
+            "motion", "written", "baked")  # fmt: skip
 
 
 def files(*roots):

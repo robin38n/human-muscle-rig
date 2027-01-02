@@ -11,6 +11,7 @@ ROOM = 4096, 100
 SIDE, TILE, PART = 48, 2304, 128
 ROUNDS, MOST, TIGHT = 3, 12, 1e-11
 STIFF = 1e6
+STOOD, STANDSTILL = 2, "the card's queue stood still"
 Whole, Single, Double = (wp.array(dtype=kind) for kind in (wp.int32, wp.float32, f))
 Points = wp.array(dtype=wp.vec3)
 
@@ -478,18 +479,19 @@ def applied(a: Lower, z: Points, dots: Double, r: wp.array(dtype=Vector), out: w
 
 @device.kernel
 def stepped(
-    z: Points, w: wp.array(dtype=Vector), sums: wp.array2d(dtype=f), at: int, x: wp.array(dtype=Vector),
-    r: wp.array(dtype=Vector), p: wp.array(dtype=Vector), s: wp.array(dtype=Vector), single: Points,
+    z: Points, w: wp.array(dtype=Vector), counter: Whole, sums: wp.array2d(dtype=f), at: int,
+    x: wp.array(dtype=Vector), r: wp.array(dtype=Vector), p: wp.array(dtype=Vector), s: wp.array(dtype=Vector),
+    single: Points,
 ):  # fmt: skip
     i, g, beta, bend = wp.tid(), sums[at, 0], f(0.0), f(sums[at, 1])
     if at == 0:
         x[i] = Vector()
         p[i] = Vector()
         s[i] = Vector()
-    elif g > f(0.0):
+    elif g > f(0.0) and sums[at - 1, 2] > f(0.0):
         beta = g / sums[at - 1, 0]
         bend -= beta * g / sums[at - 1, 2]
-    alpha = wp.where(g > f(0.0), g / bend, f(0.0))
+    alpha = wp.where(g > f(0.0) and bend > f(0.0), g / bend, f(0.0))
     p[i] = Vector(z[i]) + beta * p[i]
     s[i] = w[i] + beta * s[i]
     x[i] += alpha * p[i]
@@ -497,6 +499,7 @@ def stepped(
     single[i] = wp.vec3(r[i])
     if i == 0:
         sums[at, 2] = alpha
+        sums[at, 3] = f(counter[STOOD])
 
 
 @device.kernel
@@ -588,7 +591,7 @@ class Descent:
             steps.append((mended, n, W, eases, z))
             steps.append((dotted, shape, a.lower.wide, z, after))
         steps.append((applied, n, a.lower, z, after, self.r, self.w, self.sums[k]))
-        steps.append((stepped, n, z, self.w, self.sums, k, self.x, self.r, self.p, self.s, self.single))
+        steps.append((stepped, n, z, self.w, jobs.counter, self.sums, k, self.x, self.r, self.p, self.s, self.single))
         return [device.run(*step, block=256, record=True) for step in steps]
 
     def __call__(self, a, b):
@@ -603,8 +606,10 @@ class Descent:
             for command in self.rounds[k]:
                 command.launch()
             if k + 1 >= ROUNDS:
-                g = self.sums.numpy()[: k + 1, 0]
-                if not g[0] > 0 or g[-1] / np.sqrt(g[0] * g[-2]) <= TIGHT:
+                g, _, _, stood = self.sums.numpy()[: k + 1].T
+                if stood.any():
+                    raise RuntimeError(STANDSTILL)
+                if not g[[0, -2, -1]].min() > 0 or g[-1] / np.sqrt(g[0] * g[-2]) <= TIGHT:
                     break
         self.end.launch()
         return self.out.numpy()[0]
@@ -644,9 +649,9 @@ class Factor(fronts.Assembly):
         device.run(placed, len(self.place), self.blocks.values, self.place, self.singles)
         device.run(factor, FACTORS, self.jobs(0, 1, counter), self.singles, self.tiles, block=64)
         self.lower.wide, self.lower.firm = self.none
-        _, _, stuck, failed = counter.numpy()
-        if stuck:
-            raise RuntimeError("the card's queue stood still")
+        stood, failed = counter.numpy()[STOOD:]
+        if stood:
+            raise RuntimeError(STANDSTILL)
         if failed:
             raise fronts.NotPositive("the stiffness has a direction it does not resist")
 
@@ -654,7 +659,8 @@ class Factor(fronts.Assembly):
         span, room = 3 * SIDE * self.unknowns.count, TILE * self.pieces
         lanes, y = len(F) // span, device.empty(len(F), wp.float32)
         x, u = device.empty(len(F), wp.float32) if x is None else x, device.empty(lanes * room, wp.float32)
-        jobs = self.jobs(2, lanes, device.zeros(4, wp.int32))
+        self.counter = device.zeros(4, wp.int32)
+        jobs = self.jobs(2, lanes, self.counter)
         device.run(solve_many, WIDE, jobs, self.tiles, F, y, x, u, span, room, block=64)
         return x
 
@@ -663,7 +669,10 @@ class Factor(fronts.Assembly):
         a, b, parts = len(left) // span, len(right) // span, -(-rows // 1536)
         out = device.zeros(a * b * TILE, f)
         device.run(cross, 64 * a * b * parts, rows, parts, b, span, left, right, out, block=64)
-        return out.numpy().reshape(a, b, SIDE, SIDE).transpose(0, 2, 1, 3).reshape(a * SIDE, b * SIDE)
+        found = out.numpy().reshape(a, b, SIDE, SIDE).transpose(0, 2, 1, 3).reshape(a * SIDE, b * SIDE)
+        if self.counter.numpy()[STOOD]:
+            raise RuntimeError(STANDSTILL)
+        return found
 
     def widen(self, firm, slopes):
         many, n = len(firm), self.unknowns.count

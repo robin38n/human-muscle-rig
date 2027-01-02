@@ -7,6 +7,7 @@ import { drag, handlePoint, handles } from "./solver";
 
 const deg = (rad: number) => (rad * 180) / Math.PI;
 const misfit = (a: THREE.Quaternion, b: THREE.Quaternion) => 1 - Math.abs(a.dot(b));
+const ROUNDED = 1e-4;
 
 it("uses the fourth axis when the last three oblique axes cannot produce the turn", () => {
   const dof = { horizontal: [0, 1, 0], flexion: [1, 0, 0], abduction: [0, 0, 1], rotation: [0, 0.6, 0.8] };
@@ -178,7 +179,10 @@ describe.skipIf(!meta)("rig on the built model", () => {
   it("reads an arm back with `horizontal` 0 where the other three rotations give it exactly", () => {
     const arm = rig.index.get("upper_arm_r")!;
     const inside = (angles: Record<string, number>) =>
-      Object.entries(angles).every(([dof, v]) => v >= rig.limit(arm, dof)[0] && v <= rig.limit(arm, dof)[1]);
+      Object.entries(angles).every(([dof, v]) => {
+        const [low, high] = rig.limit(arm, dof);
+        return v >= low - ROUNDED && v <= high + ROUNDED;
+      });
     const plain = rig.decompose(arm, rig.compose(arm, { flexion: 40, abduction: 30, rotation: 20 }));
     expect(plain.horizontal).toBe(0);
     expect(plain.flexion).toBeCloseTo(40, 6);
@@ -194,6 +198,20 @@ describe.skipIf(!meta)("rig on the built model", () => {
     expect(Math.abs(turned.horizontal)).toBeGreaterThan(1);
     expect(inside(turned)).toBe(true);
     expect(misfit(rig.compose(arm, turned), inward)).toBeLessThan(1e-12);
+  });
+
+  it("reads a joint turned to the very ends of its ranges back within them", () => {
+    for (const joint of rig.joints.filter((j) => j.dof.length > 2 && !j.driven)) {
+      const turns = joint.dof.slice(-3).map(([name]) => ({ name, ends: rig.limit(joint.index, name) }));
+      for (const corner of [0, 1, 2, 3, 4, 5, 6, 7]) {
+        const given = Object.fromEntries(turns.map(({ name, ends }, k) => [name, ends[(corner >> k) & 1]]));
+        for (const [name, v] of Object.entries(rig.decompose(joint.index, rig.compose(joint.index, given)))) {
+          const [low, high] = rig.limit(joint.index, name);
+          expect(v, `${joint.name}.${name} of ${JSON.stringify(given)}`).toBeGreaterThan(low - ROUNDED);
+          expect(v, `${joint.name}.${name} of ${JSON.stringify(given)}`).toBeLessThan(high + ROUNDED);
+        }
+      }
+    }
   });
 
   it("turns the shin about its own length: positive turns the foot outward on either side, the ankle stays", () => {

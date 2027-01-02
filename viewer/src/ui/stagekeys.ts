@@ -49,7 +49,7 @@ interface KeyRow {
   label: Key;
 }
 
-export function caps(mac: boolean) {
+function caps(mac: boolean) {
   return {
     up: "↑",
     down: "↓",

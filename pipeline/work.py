@@ -160,6 +160,8 @@ class Figure:
         off = (P - target.point) @ normal
         near = own & (np.abs(off) < self.table["touch"]) & target.over(P)
         if not near.any():
+            if anchor.joint is None and not own.any():
+                return []
             joint = self.body.index["pelvis"] if anchor.joint is None else anchor.joint
             point = P[own][np.argmin(np.abs(off[own]))] if anchor.joint is None else anchor.point(world)
             return self._pushed(int(joint), point, normal)
@@ -266,7 +268,7 @@ class Figure:
             push("collarbone", acromion, strut)
             push("collarbone's joint", acromion, -strut, costs["ligament"])
             trunk = world[body.index["spine_05"], :3, 1]
-            raised = np.degrees(np.arcsin(trunk @ strut))
+            raised = np.degrees(np.arcsin(np.clip(trunk @ strut, -1, 1)))
             rise = unit(trunk - (trunk @ strut) * strut)
             for stop, way in zip(self.table["collarbone"], (rise, -rise), strict=True):
                 push("collarbone's stop", acromion, way * stopped(stop, raised), most=stop["most"] / LOAD)

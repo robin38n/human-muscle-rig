@@ -35,6 +35,17 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
     expect(() => v.setVariant("medium" as Variant)).toThrow(/no medium model/);
   });
 
+  it("knows no pose, clip or layer by the name of what every object inherits", async () => {
+    const { v } = viewer(m);
+    const layers = Object.keys(v.layers);
+    for (const name of ["toString", "constructor", "__proto__"]) {
+      expect(() => v.setPose({ pose: name })).toThrow(`unknown pose ${name}`);
+      expect([v.figure.has({ pose: name }), v.figure.has({ clip: { name, time: 0 } })]).toEqual([false, false]);
+      v.setLayers({ [name]: true });
+    }
+    expect(Object.keys(v.layers)).toEqual(layers);
+  });
+
   it("falls back to solid on the way to the lighter model and refuses the other modes there", () => {
     const { v } = viewer(m);
     v.setMode("xray", 0.5);
@@ -593,6 +604,55 @@ describe.skipIf(!meta)("what the panel and the keys ask of the viewer", () => {
     v.closeClip();
     v.stepFrame(1);
     expect(v.figure.clip).toBeNull();
+  });
+
+  it("ends a drag as the joints are left or the interface is hidden, and drags nothing after that", () => {
+    for (const leave of [(v: Viewer) => v.setTab("poses"), (v: Viewer) => v.setUiVisible(false)]) {
+      const { v } = viewer(m);
+      v.setTab("joints");
+      v.beginDrag("elbow_r");
+      v.dragTo(10, 10);
+      expect(v.dragging).toBe(true);
+      leave(v);
+      const { angles } = v.figure.own;
+      v.dragTo(200, 200);
+      expect([v.dragging, v.figure.own.angles]).toEqual([false, angles]);
+    }
+  });
+
+  it("goes on drawing after a frame that failed, and never skips far ahead in a clip", () => {
+    const shown = viewer(m);
+    const { v } = shown;
+    void v.selectClip("turn");
+    v.speed = 0.5;
+    const step = running(shown);
+    vi.spyOn(v, "render").mockImplementationOnce(() => {
+      throw new Error("a shader was lost");
+    });
+    expect(() => step()).toThrow("a shader was lost");
+    const [drawn, { time }] = [v.drawn, v.figure];
+    step();
+    expect([v.drawn > drawn, v.figure.time > time]).toEqual([true, true]);
+    const before = v.figure.time;
+    step(60_000);
+    expect(v.figure.time).toBeCloseTo(before + 0.5 * 0.25, 6);
+  });
+
+  it("leaves what is shown as it is where a clip is asked for that it has not", () => {
+    const { v } = viewer(m);
+    v.selectPose("plank");
+    for (const clip of ["leap", "toString"]) expect(() => v.figure.applyPose(clip, 0)).toThrow(`unknown clip ${clip}`);
+    expect([v.figure.clip, v.figure.pose]).toEqual([null, "plank"]);
+  });
+
+  it("takes only the marks of a state that lie somewhere", async () => {
+    const { v } = viewer(m);
+    const mark = { structure: "femur_r", layer: "bones", vertex: 3, rest: [0, 1, 0], point: [0.1, 1, 0] };
+    const nowhere = [undefined, [1, 2], [null, 1, 2], "abc"].map((point) => ({ ...mark, point }));
+    const marks = [mark, null, ...nowhere];
+    await v.setState({ marks } as unknown as Partial<DebugState>);
+    expect(v.marks).toEqual([mark]);
+    expect(() => v.render()).not.toThrow();
   });
 
   it("resets all to a first visit but what was chosen to look at, and gives back all but the view in one step", () => {

@@ -6,23 +6,23 @@ if (!paths.length) {
   console.error("usage: validate-gltf.mjs file.glb [file2.glb ...]");
   process.exit(64);
 }
-const reports = await Promise.all(
-  paths.map(async (path) => ({
-    path,
-    report: await validator.validateBytes(new Uint8Array(readFileSync(path)), { maxIssues: 200 }),
-  })),
-);
-let failed = false;
-for (const { path, report } of reports) {
-  const { numErrors, numWarnings, numInfos, numHints, messages } = report.issues;
-  const info = report.info;
-  console.log(
-    `${path}: ${numErrors} errors, ${numWarnings} warnings, ${numInfos} infos, ${numHints} hints | ` +
-      `${info.totalTriangleCount} triangles, ${info.totalVertexCount} vertices, ${info.drawCallCount} draw calls, ` +
-      `${info.animationCount} animations, max influences ${info.maxInfluences}`,
-  );
-  for (const m of messages)
-    console.log(`  [${["error", "warning", "info", "hint"][m.severity]}] ${m.code} ${m.pointer ?? ""}: ${m.message}`);
-  if (numErrors + numWarnings > 0) failed = true;
+const KINDS = ["error", "warning", "info", "hint"];
+const problemOf = (problem) => `no glTF that can be read: ${problem?.message ?? problem}`;
+
+async function validated(path) {
+  const { issues, info } = await validator.validateBytes(new Uint8Array(readFileSync(path)), { maxIssues: 200 });
+  const { numErrors, numWarnings, numInfos, numHints, messages } = issues;
+  const counted = `${numErrors} errors, ${numWarnings} warnings, ${numInfos} infos, ${numHints} hints`;
+  const drawn =
+    info &&
+    `${info.totalTriangleCount} triangles, ${info.totalVertexCount} vertices, ${info.drawCallCount} draw calls, ` +
+      `${info.animationCount} animations, max influences ${info.maxInfluences}`;
+  const lines = messages.map((m) => `  [${KINDS[m.severity]}] ${m.code} ${m.pointer ?? ""}: ${m.message}`);
+  return { said: [[counted, drawn].filter(Boolean).join(" | "), ...lines], valid: !(numErrors + numWarnings) };
 }
-process.exit(failed ? 1 : 0);
+
+const found = await Promise.all(
+  paths.map((path) => validated(path).catch((problem) => ({ said: [problemOf(problem)], valid: false }))),
+);
+found.forEach(({ said }, i) => console.log(`${paths[i]}: ${said.join("\n")}`));
+process.exit(found.every(({ valid }) => valid) ? 0 : 1);

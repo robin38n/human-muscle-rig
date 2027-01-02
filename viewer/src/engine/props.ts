@@ -60,7 +60,10 @@ export class Materials {
     for (const material of this.#made.values()) this.#dress(material);
   }
 
-  #look = (name: string) => this.#finishes[name.replace(/_deep$/, "")] ?? PLAIN;
+  #look(name: string): Finish {
+    const finish = name.replace(/_deep$/, "");
+    return Object.hasOwn(this.#finishes, finish) ? this.#finishes[finish] : PLAIN;
+  }
 
   #dress(material: THREE.MeshStandardMaterial) {
     const look = this.#look(material.name);
@@ -128,6 +131,11 @@ export function propsOf(name: string, props: PropSpec[], materials: Materials): 
   }
   group.traverse((o) => o.layers.enable(SHADE_LAYER));
   return group;
+}
+
+export function dropProps(group: THREE.Group) {
+  group.removeFromParent();
+  group.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
 }
 
 export function showSetup(setups: Map<string, THREE.Group>, name: string | null) {

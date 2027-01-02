@@ -1,7 +1,18 @@
 import * as THREE from "three";
-import { sided } from "./effort";
+import { checkUse, sided } from "./effort";
 import { type Holds, type SavedHold, placesOf, turned } from "./holds";
-import { type ClipPlan, type Played, faceOf, holdOf, placeAll, placeClip, planClip, playClip, reaching } from "./keys";
+import {
+  type ClipPlan,
+  type Played,
+  faceOf,
+  holdOf,
+  placeAll,
+  placeClip,
+  planClip,
+  playClip,
+  reaching,
+  tiesBands,
+} from "./keys";
 import type {
   Clip,
   ClipSpec,
@@ -34,11 +45,14 @@ export interface Opened {
   reach: Record<string, string[]>;
   clips: (Clip & { frames: Played })[];
   setups: Record<string, PropSpec[]>;
+  anchors: Meta["anchors"];
   hung: Record<string, string[]>;
   loaded(clip: string): boolean;
   load(clip: string, progress?: (done: number) => void, signal?: AbortSignal): Promise<void>;
 }
 
+export const LONGEST_CLIP = 300;
+const WIDEST_PROP = 50;
 const NAME = /^[a-z][a-z0-9_]*$/;
 const FACES = ["top", "bottom", "left", "right", "front", "back"];
 type Check = (value: unknown, at: string) => void;
@@ -47,13 +61,14 @@ const fail = (at: string, message: string): never => {
   throw new Error(`${at}: ${message}`);
 };
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isName = (v: unknown): v is string => typeof v === "string" && NAME.test(v) && !(v in Object.prototype);
 
 function object(known: Record<string, Check>, required: string[] = []): Check {
   return (value, at) => {
     if (!isObject(value)) return fail(at, "must be an object");
-    for (const key of Object.keys(value)) if (!(key in known)) fail(at, `unknown entry '${key}'`);
-    for (const key of required) if (!(key in value)) fail(at, `needs '${key}'`);
-    for (const [key, check] of Object.entries(known)) if (key in value) check(value[key], `${at}/${key}`);
+    for (const key of Object.keys(value)) if (!Object.hasOwn(known, key)) fail(at, `unknown entry '${key}'`);
+    for (const key of required) if (!Object.hasOwn(value, key)) fail(at, `needs '${key}'`);
+    for (const [key, check] of Object.entries(known)) if (Object.hasOwn(value, key)) check(value[key], `${at}/${key}`);
   };
 }
 const byName =
@@ -62,7 +77,7 @@ const byName =
     if (!isObject(value)) return fail(at, "must be an object");
     if (Object.keys(value).length < least) fail(at, "is empty");
     for (const [key, v] of Object.entries(value)) {
-      if (!NAME.test(key)) fail(at, `'${key}' is no name (lowercase letters, digits and _)`);
+      if (!isName(key)) fail(at, `'${key}' is no name (lowercase letters, digits and _)`);
       each(v, `${at}/${key}`);
     }
   };
@@ -74,13 +89,15 @@ const list =
     value.forEach((v, i) => each(v, `${at}/${i}`));
   };
 const number =
-  (above = -Infinity, orEqual = true): Check =>
+  (above = -Infinity, orEqual = true, most = Infinity): Check =>
   (v, at) => {
     if (typeof v !== "number" || !Number.isFinite(v)) fail(at, "must be a number");
     if ((v as number) < above || (!orEqual && v === above))
       fail(at, `must be ${orEqual ? "at least" : "above"} ${above}`);
+    if ((v as number) > most) fail(at, `must be at most ${most}`);
   };
-const name: Check = (v, at) => (typeof v === "string" && NAME.test(v)) || fail(at, "must be a name");
+const metresOfProp = number(0, false, WIDEST_PROP);
+const name: Check = (v, at) => isName(v) || fail(at, "must be a name");
 const flag: Check = (v, at) => typeof v === "boolean" || fail(at, "must be true or false");
 const names: Check = (v, at) => {
   list(name)(v, at);
@@ -132,7 +149,7 @@ const pose = object({
 });
 const key = object(
   {
-    time: number(0),
+    time: number(0, true, LONGEST_CLIP),
     pose: name,
     hold,
     reach: names,
@@ -146,25 +163,23 @@ const key = object(
 const clip: Check = (v, at) => {
   const effort = byName(list(between(0, 100), 2));
   object({ setup: name, loop: flag, checkAt: list(number(0), 1), keys: list(key, 2), use, effort }, ["keys"])(v, at);
-  const { use: used = {}, effort: work = {} } = v as ClipSpec;
-  const named = new Set(Object.values(used).flatMap(Object.keys));
-  for (const id of Object.keys(work))
-    if (!named.has(id) && !named.has(id.replace(/_[rl]$/, ""))) fail(`${at}/effort`, `'${id}' is not in \`use\``);
 };
 const vec3: Check = (v, at) => (list(number())(v, at), (v as number[]).length === 3 || fail(at, "needs 3 numbers"));
 const prop: Check = (v, at) => {
   const kind = isObject(v) && v.kind;
+  if (isObject(v) && v.finish === "tape" && (kind !== "cylinder" || v.axis === "y"))
+    fail(`${at}/finish`, "tape is a level cylinder, the line it runs along");
   const id: Check = (i, where) => (name(i, where), i !== "floor" || fail(where, "'floor' is taken"));
   const looks = { finish: name, edge: number(0, false) };
   if (kind === "box") {
-    const size: Check = (s, where) => (vec3(s, where), list(number(0, false))(s, where));
+    const size: Check = (s, where) => (vec3(s, where), list(metresOfProp)(s, where));
     object({ id, kind: () => {}, at: vec3, size, ...looks }, ["id", "at", "size"])(v, at);
     const { size: sides, edge = 0 } = v as unknown as BoxProp;
     return rounds(edge, Math.min(...sides) / 2, at);
   }
   if (kind === "cylinder") {
     const axis: Check = (a, where) => ["x", "y", "z"].includes(a as string) || fail(where, "must be x, y or z");
-    const sizes = { radius: number(0, false), length: number(0, false), bend: number(0, false) };
+    const sizes = { radius: metresOfProp, length: metresOfProp, bend: metresOfProp };
     object({ id, kind: () => {}, at: vec3, axis, ...sizes, ...looks }, ["id", "at", "axis", "radius", "length"])(v, at);
     const {
       at: [, height],
@@ -185,9 +200,9 @@ const prop: Check = (v, at) => {
       id,
       kind: () => {},
       at: vec3,
-      strap: number(0, false),
-      radius: number(0, false),
-      tube: number(0, false),
+      strap: metresOfProp,
+      radius: metresOfProp,
+      tube: metresOfProp,
       finish: name,
     };
     object(known, ["id", "at", "strap", "radius", "tube"])(v, at);
@@ -200,9 +215,9 @@ const prop: Check = (v, at) => {
       kind: () => {},
       at: vec3,
       anchor: name,
-      length: number(0, false),
-      longest: number(0, false),
-      radius: number(0, false),
+      length: metresOfProp,
+      longest: metresOfProp,
+      radius: metresOfProp,
       finish: name,
     };
     object(known, ["id", "at", "anchor", "length", "longest", "radius"])(v, at);
@@ -215,18 +230,28 @@ const rounds = (edge: number, most: number, at: string) => {
   if (edge > most) fail(`${at}/edge`, "is rounded by more than the prop is thin");
 };
 const outside = (p: BoxProp | CylinderProp, point: Vec3) => {
-  const local = point.map((v, k) => Math.abs(v - p.at[k]));
-  let out: number[];
-  if (p.kind === "box") out = local.map((v, k) => v - p.size[k] / 2);
-  else {
-    const i = "xyz".indexOf(p.axis);
-    out = [Math.hypot(...local.filter((_, k) => k !== i)) - p.radius, local[i] - p.length / 2];
-  }
-  return Math.hypot(...out.map((v) => Math.max(v, 0))) + Math.min(Math.max(...out), 0);
+  const local = point.map((v, k) => v - p.at[k]);
+  const from = (out: number[]) => Math.hypot(...out.map((v) => Math.max(v, 0))) + Math.min(Math.max(...out), 0);
+  if (p.kind === "box") return from(local.map((v, k) => Math.abs(v) - p.size[k] / 2));
+  const { radius, length, axis, bend = 0 } = p;
+  const [along, up] = ["xyz".indexOf(axis), 1];
+  if (axis === "y") local[up] += bend / 2;
+  const straight = length / 2 - (axis === "y" ? bend / 2 : bend);
+  const across = Math.hypot(...local.filter((_, k) => k !== along));
+  const off = from([across - radius, Math.abs(local[along]) - straight]);
+  if (!bend || axis === "y") return off;
+  const [x, y] = [Math.abs(local[along]) - straight, local[up] + bend];
+  const curve = x >= 0 && y >= 0 ? Math.hypot(x, y) - bend : Math.min(Math.hypot(x, y - bend), Math.hypot(x - bend, y));
+  return Math.min(off, Math.hypot(curve, local[2 - along]) - radius);
 };
 const setup: Check = (v, at) => {
   object({ props: list(prop, 1) }, ["props"])(v, at);
   const props = (v as { props: PropSpec[] }).props;
+  const ids = new Set<string>();
+  for (const { id } of props) {
+    if (ids.has(id)) fail(at, `two props are called '${id}'`);
+    ids.add(id);
+  }
   const solid = props.filter((p) => p.kind === "box" || p.kind === "cylinder");
   for (const band of props.filter((p) => p.kind === "band")) {
     if (Math.abs(band.at[1]) > 0.01 && !solid.some((p) => outside(p, band.at) <= 0.01))
@@ -262,10 +287,14 @@ export interface Written {
   hung?: Record<string, Angles>;
 }
 
-const WRITTEN: Record<string, Written> =
-  Object.values(
-    import.meta.glob<Record<string, Written>>("../../../build/verify/written.json", { eager: true, import: "default" }),
-  )[0] ?? {};
+const WRITTEN: Record<string, Written> = import.meta.env.DEV
+  ? (Object.values(
+      import.meta.glob<Record<string, Written>>("../../../build/verify/written.json", {
+        eager: true,
+        import: "default",
+      }),
+    )[0] ?? {})
+  : {};
 
 type Specs = Record<string, PoseSpec>;
 const unchanged = new WeakMap<object, boolean>();
@@ -300,7 +329,8 @@ function filled(
     Object.fromEntries(Object.entries(section ?? {}).filter(([target]) => !named.has(target)));
   const angles = { ...kept(from.spec.angles), ...spec.angles };
   const chains = { ...kept(from.spec.chains), ...spec.chains };
-  const out: PoseSpec = { ...from.spec, ...given };
+  const { step: _step, use: _use, ...handed } = from.spec;
+  const out: PoseSpec = { ...handed, ...given };
   delete out.angles;
   delete out.chains;
   return {
@@ -368,6 +398,8 @@ export function resolved(
 }
 
 const idsOf = (meta: Meta) => new Set(meta.structures.map((s) => s.id));
+const musclesOf = (meta: Meta) =>
+  new Set(meta.structures.filter(({ layer }) => layer === "muscles" || layer === "shell").map((s) => s.id));
 
 function useOf(ids: ReadonlySet<string>, use: Use): Use {
   return Object.fromEntries(Object.entries(use).map(([role, muscles]) => [role, sided(muscles, ids)]));
@@ -406,6 +438,9 @@ export function open(
   baked: (clip: string) => Promise<Baked | null> = async () => null,
 ): Opened {
   const file = checked(data);
+  const muscles = musclesOf(meta);
+  for (const [pose, spec] of Object.entries(file.poses ?? {})) checkUse(spec, muscles, `pose ${pose}`);
+  for (const [clip, spec] of Object.entries(file.clips ?? {})) checkUse(spec, muscles, `clip ${clip}`);
   const [shipped, written] = [examples.poses ?? {}, file.poses ?? {}];
   const setups = { ...examples.setups, ...file.setups };
   const keyed = Object.values(file.clips ?? {}).flatMap((c) => c.keys.map((k) => k.pose));
@@ -433,10 +468,11 @@ export function open(
     const spec = resolvedPoses[pose];
     const where = `pose ${pose}`;
     const props = spec.setup ? setups[spec.setup].props : [];
+    tiesBands(spec.setup, props, anchors);
     const shown = spec.hold && holdOf(spec.hold, props, anchors);
     if (shown && spec.lift)
       throw new Error(`${where}: \`lift\` belongs to the floor rule; with \`hold\` it means nothing`);
-    const legs = spec.reach ? reaching(holds, spec.reach, shown, where, false) : [];
+    const legs = spec.reach ? reaching(holds, spec.reach, shown, where, !!shown) : [];
     reach[pose] = legs;
     lazily(placed, pose, () => {
       holds.define(places);
@@ -467,6 +503,7 @@ export function open(
     reach,
     clips,
     setups: own,
+    anchors,
     hung,
     loaded: (clip) => !!placements.get(clip)?.frames.made,
     load: async (clip, progress, signal) => {

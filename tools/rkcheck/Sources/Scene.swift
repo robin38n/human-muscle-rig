@@ -49,9 +49,9 @@ struct RKError: Error, CustomStringConvertible {
         renderer = try RealityRenderer()
         try setUpLighting()
         renderer.entities.append(root)
-        let directory = (usdz as NSString).deletingLastPathComponent
+        let folder = URL(fileURLWithPath: usdz).deletingLastPathComponent()
         for (name, setup) in meta.setups {
-            let entity = try Entity.load(contentsOf: URL(fileURLWithPath: directory + "/" + setup.files.usdz))
+            let entity = try Entity.load(contentsOf: folder.appending(path: setup.files.usdz))
             entity.isEnabled = false
             renderer.entities.append(entity)
             setups[name] = entity
@@ -78,9 +78,7 @@ struct RKError: Error, CustomStringConvertible {
             let v = UInt8((235 - 105 * t).rounded())
             for x in 0..<w { for c in 0..<3 { px[(y * w + x) * 4 + c] = v } }
         }
-        let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        let env = try EnvironmentResource(equirectangular: ctx.makeImage()!, options: .init())
+        let env = try EnvironmentResource(equirectangular: .painted(px, width: w, height: h), options: .init())
         renderer.lighting.resource = env
         keyLight.light.intensity = 1000
     }
@@ -97,9 +95,8 @@ struct RKError: Error, CustomStringConvertible {
         camera.components.set(ortho)
         camera.look(at: center, from: center + 4 * dir, relativeTo: nil)
 
-        let forward = -dir
-        let right = normalize(cross(forward, [0, 1, 0]))
-        let up = cross(right, forward)
+        let right = SIMD3<Float>(cos(az), 0, -sin(az))
+        let up = cross(right, -dir)
         keyLight.look(at: center, from: center + 3 * dir + 2 * up - 2 * right, relativeTo: nil)
     }
 
@@ -195,13 +192,10 @@ struct RKError: Error, CustomStringConvertible {
     }
 
     func writePNG(_ bytes: [UInt8], to path: String) throws {
-        var bytes = bytes
-        let ctx = CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         guard let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, UTType.png.identifier as CFString, 1, nil) else {
             throw RKError("cannot write \(path)")
         }
-        CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
-        CGImageDestinationFinalize(dest)
+        CGImageDestinationAddImage(dest, .painted(bytes, width: width, height: height), nil)
+        guard CGImageDestinationFinalize(dest) else { throw RKError("cannot write \(path)") }
     }
 }

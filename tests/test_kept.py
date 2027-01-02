@@ -10,6 +10,7 @@ import zlib
 from dataclasses import dataclass
 
 import numpy as np
+import pytest
 
 from pipeline import kept
 from tests.test_trace import edit, repo  # noqa: F401
@@ -106,6 +107,16 @@ def test_a_result_that_another_run_made_anew_out_of_nothing_kept_has_nothing_to_
     stamp.write_text(json.dumps({"used": {"files": {}}}), encoding="utf-8")
     kept._settle(stamp, said.append)
     assert not said
+
+
+def test_a_stamp_that_cannot_be_written_leaves_no_file_behind(tmp_path, monkeypatch):
+    def refused(*_):
+        raise PermissionError("held by a virus scanner")
+
+    monkeypatch.setattr(kept.os, "replace", refused)
+    with pytest.raises(PermissionError):
+        kept._write(tmp_path / "a.json", b"{}")
+    assert not list(tmp_path.iterdir())
 
 
 def test_key_changes_with_every_kind_of_value(tmp_path):

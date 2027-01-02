@@ -3,7 +3,7 @@ import pickle
 import numpy as np
 import pytest
 
-from pipeline import anchors, bodies, carry, motionfile, native, pose
+from pipeline import anchors, bodies, carry, motionfile, native, pose, refit
 from pipeline.paths import BODIES, build_of
 
 made = pytest.mark.skipif(
@@ -89,7 +89,7 @@ def figures():
     def figure(body, data):
         m, light = (pickle.loads((build_of(body) / f"{name}.pkl").read_bytes()) for name in ("model", "lite"))
         motion = pose.Motion(m.skeleton, [data], pose.Body(m), anchors.load(m.skeleton))
-        return carry.Figure(m, light, motion)
+        return refit.Figure(m, light, motion)
 
     his = motionfile.load(motionfile.examples(BODIES[0]))
     return figure(BODIES[0], his), figure(
@@ -105,8 +105,8 @@ def around(tmp_path_factory):
 
 
 def fit_of(name, him, her):
-    seen = carry.touches(him, [name], [], keyed=set())
-    return carry.Fit(her, seen, [name], bodies.load("female")["stature"], him.sk.offsets[0])
+    seen = refit.touches(him, [name], [], keyed=set())
+    return refit.Fit(her, seen, [name], bodies.load("female")["stature"], him.sk.offsets[0])
 
 
 def laid(figure):

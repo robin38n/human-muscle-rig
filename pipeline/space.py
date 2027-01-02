@@ -332,7 +332,7 @@ def written(charts, log=print):
         drawn = [f"{r['render']} ({r['combination']}, {r['measure']})" for r in c["rows"] if "render" in r]
         lines += ["", f"Renders: {'; '.join(drawn)}."] if drawn else []
         lines.append("")
-    (OUT / "map.md").write_text("\n".join(lines))
+    (OUT / "map.md").write_text("\n".join(lines), encoding="utf-8")
     log(f"map in {OUT / 'map.md'}")
 
 

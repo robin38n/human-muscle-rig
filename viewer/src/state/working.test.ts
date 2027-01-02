@@ -70,6 +70,18 @@ describe.skipIf(!meta?.work || !examples || !surfaces)("the muscles at work", { 
     expect(at(0)).toBe(low);
   });
 
+  it("carry a body that lands at the last key, though the clip ends on the frame before it", async () => {
+    const keys = [
+      { time: 0, pose: "squat_stand", letGo: ["heel", "ball"] },
+      { time: 0.35, pose: "squat_stand" },
+    ];
+    const { v } = shelved();
+    v.figure.motion.openFile(JSON.stringify({ clips: { hop: { keys } } }), "hop.json");
+    await v.selectClip("file/hop");
+    const flies = (time: number) => (v.scrub(time), v.figure.worked!.flies);
+    expect([flies(0.2), flies(v.figure.duration())]).toEqual([true, false]);
+  });
+
   it("leave a muscle blue that is stretched further than it works", () => {
     const { v, palette } = shelved();
     v.setStretchShown(true);

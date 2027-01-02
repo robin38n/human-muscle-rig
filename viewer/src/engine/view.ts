@@ -259,7 +259,7 @@ export function createView(
     const target = new THREE.Vector3(...s.target);
     const way = new THREE.Vector3(...s.position).sub(target);
     const away = way.length();
-    const side = { azimuth: Math.atan2(way.x, way.z), elevation: Math.asin(way.y / away) };
+    const side = away > 0 ? { azimuth: Math.atan2(way.x, way.z), elevation: Math.asin(way.y / away) } : HOME;
     if (s.type === "orthographic") return cut({ target, ...side, span: s.height ?? 2 }, ortho);
     if (s.fov) persp.fov = s.fov;
     cut({ target, ...side, span: 2 * THREE.MathUtils.clamp(away, NEAREST, FARTHEST) * tan() }, persp);

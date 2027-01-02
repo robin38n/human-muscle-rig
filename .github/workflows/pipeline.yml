@@ -18,8 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Check out with the commit before, for the test that accepted decisions stay as they are
-        uses: actions/checkout@v7
+      - name: Check out with the commit before, for the test that accepted decisions stay as they are (checkout 7.0.1)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 2
       - name: Fetch the last commit that main had before the push and still has, for the same test
@@ -31,7 +31,7 @@ jobs:
           BEFORE=$(gh api "repos/$GITHUB_REPOSITORY/compare/$PUSH" --jq .merge_base_commit.sha)
           git fetch --depth 1 origin "$BEFORE"
           echo "BEFORE_PUSH=$BEFORE" >> "$GITHUB_ENV"
-      - run: pipx install uv
+      - run: pipx install uv==0.11.25
       - run: uv sync --locked --no-install-package bpy --group tissue
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync ruff format --check .

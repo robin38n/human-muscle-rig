@@ -1,5 +1,8 @@
 import hashlib
 import io
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from urllib.error import URLError
 
 import pytest
@@ -56,6 +59,23 @@ def test_a_damaged_download_is_removed(server, tmp_path):
         sources.fetch("a")
     server.asked.clear()
     assert sources.fetch("a").read_bytes() == DATA and server.asked == [(ARCHIVE, 0)]
+
+
+def test_a_file_that_several_ask_for_at_once_comes_down_once(server, monkeypatch):
+    together, answer = threading.Barrier(4), sources.urllib.request.urlopen
+
+    def slowly(request, timeout):
+        time.sleep(0.05)
+        return answer(request, timeout)
+
+    def fetch(_):
+        together.wait()
+        return sources.fetch("a").read_bytes()
+
+    monkeypatch.setattr(sources.urllib.request, "urlopen", slowly)
+    with ThreadPoolExecutor(4) as pool:
+        assert list(pool.map(fetch, range(4))) == [DATA] * 4
+    assert server.asked == [(ARCHIVE, 0)]
 
 
 @pytest.mark.parametrize("archive", [None, b"x" + DATA[1:], DATA[:500], DATA + b"x"])

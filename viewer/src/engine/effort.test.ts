@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { differ, sided, useAt } from "./effort";
+import { checkUse, differ, sided, useAt } from "./effort";
 import type { Use } from "./meta";
 
 const IDS = new Set(["soleus_r", "soleus_l", "tibialis_r", "tibialis_l", "diaphragm"]);
@@ -13,6 +13,19 @@ describe("the muscles in use over a clip", () => {
       diaphragm: 3,
       gone: 4,
     });
+  });
+
+  it("are muscles of the model, each in one role, and only one in use has an effort, as the pipeline has it", () => {
+    const check =
+      (use: Use, effort = {}) =>
+      () =>
+        checkUse({ use, effort }, IDS, "pose a");
+    const both = { drives: { soleus: 1 }, holds: { tibialis_r: 0.5 } };
+    expect(check(both, { soleus_r: [1, 2], tibialis: [1, 2] })).not.toThrow();
+    expect(check({ drives: { gone: 1 } })).toThrow("pose a: use: 'gone' is no muscle");
+    for (const twice of ["soleus", "soleus_r"])
+      expect(check({ drives: { soleus: 1 }, holds: { [twice]: 0.5 } }), twice).toThrow(`'${twice}' is there twice`);
+    expect(check({ drives: { soleus_r: 1 } }, { soleus_l: [1, 2] })).toThrow("effort: 'soleus_l' is not in `use`");
   });
 
   const use: Use = { drives: { soleus_r: 0.8 }, holds: { tibialis_r: 0.3 } };

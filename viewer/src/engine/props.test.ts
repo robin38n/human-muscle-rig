@@ -79,7 +79,8 @@ describe("what props are made of", () => {
     expect(srgb(materials.of("wood"))).toEqual(WOOD.color);
     expect(srgb(materials.of("wood_deep"))).toEqual(WOOD.deep);
     expect(materials.of("wood_deep").roughness).toBe(WOOD.roughness);
-    for (const none of [materials.of("gold"), new Materials().of("steel")]) {
+    const unknown = ["gold", "constructor", "constructor_deep"].map((word) => materials.of(word));
+    for (const none of [...unknown, new Materials().of("steel")]) {
       expect(srgb(none)).toEqual([72, 76, 84]);
       expect([none.metalness, none.roughness]).toEqual([0, 0.8]);
     }
