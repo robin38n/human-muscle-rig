@@ -3,10 +3,12 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { BODIES, filesOf, motionOf, root } from "./body.mjs";
-import { BAKED, SKELETON, forgetOthers, isMotion } from "./library.mjs";
+import { BAKED, SKELETON, forgetOthers, isMotion, replaceable } from "./library.mjs";
 
 const source = motionOf(BODIES[0]);
 const files = readdirSync(source).filter((f) => f.endsWith(".json") && isMotion(join(source, f)));
+const framesOf = (id, file) => replaceable(join(motionOf(id), basename(file, ".json")));
+for (const id of BODIES) for (const file of files) framesOf(id, file);
 const scratch = mkdtempSync(join(tmpdir(), "bake-motion-"));
 const pipeline = (...args) =>
   execFileSync("uv", ["run", "python", "-m", "pipeline", ...args], { cwd: root, stdio: "inherit" });
@@ -20,6 +22,7 @@ function carried(id, file) {
 try {
   for (const id of BODIES) {
     const { name, dist } = filesOf(id);
+    mkdirSync(join(scratch, id));
     for (const file of files) {
       const out = join(scratch, id, basename(file, ".json"));
       const own = id === BODIES[0] ? join(source, file) : carried(id, file);
@@ -35,7 +38,7 @@ try {
     for (const file of files) {
       const out = join(scratch, id, basename(file, ".json"));
       if (id !== BODIES[0]) copyFileSync(join(out, "motion.json"), join(folder, file));
-      const frames = join(folder, basename(file, ".json"));
+      const frames = framesOf(id, file);
       rmSync(frames, { recursive: true, force: true });
       mkdirSync(frames);
       const before = `${name}.clip.`;

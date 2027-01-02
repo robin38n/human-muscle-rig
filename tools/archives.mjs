@@ -1,18 +1,13 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, join } from "node:path";
-import { BODIES, filesOf } from "./body.mjs";
+import { join } from "node:path";
+import { BODIES, filesOf, plain } from "./body.mjs";
 
 const library = createRequire(new URL("../viewer/package.json", import.meta.url));
 const { unzipSync, zipSync } = library("three/addons/libs/fflate.module.js");
 
 export const sumsOf = (id) => `${filesOf(id).name}.SHA256SUMS`;
-
-function plain(file) {
-  if (!/^\w[\w.-]*$/.test(file)) throw new Error(`${file} is no name of a file in an archive of this project`);
-  return file;
-}
 
 function checked(folder, id) {
   const lines = readFileSync(join(folder, sumsOf(id)), "utf8")
@@ -60,7 +55,7 @@ export function pack(folder, id, out) {
     const own = listed.filter(([file]) => files.includes(file));
     const content = Object.fromEntries(own.map(([file]) => [file, readFileSync(join(folder, file))]));
     content[sumsOf(id)] = Buffer.from(listing(own));
-    writeFileSync(join(out, `${archive}.zip`), zipSync({ [archive]: content }));
+    writeFileSync(join(out, `${plain(archive)}.zip`), zipSync({ [archive]: content }));
     return `${archive}.zip`;
   });
 }
@@ -83,12 +78,20 @@ function gathered(folders, id) {
   return [...all.keys()].sort().map((file) => all.get(file));
 }
 
+function versionOf(id, files) {
+  const metadata = `${filesOf(id).name}.json`;
+  const [, , folder] = files.find(([file]) => file === metadata) ?? [];
+  if (!folder) throw new Error(`the release has no ${metadata}`);
+  return JSON.parse(readFileSync(join(folder, metadata), "utf8")).version;
+}
+
 export function unpack(folders, root) {
   const found = BODIES.map((id) => ({ id, own: folders.filter((folder) => existsSync(join(folder, sumsOf(id)))) }));
   if (!found[0].own.length) throw new Error(`the release has no ${sumsOf(BODIES[0])}`);
   const whole = found
     .filter(({ own }) => own.length)
-    .map(({ id, own }) => ({ id, files: gathered(own, id), release: filesOf(id).release }));
+    .map(({ id, own }) => ({ id, files: gathered(own, id), release: filesOf(id).release }))
+    .map((found) => ({ ...found, version: versionOf(found.id, found.files) }));
   for (const { release } of whole)
     if (existsSync(join(root, release))) throw new Error(`${release}/ is there already: move it away to fetch it anew`);
   for (const { id, files, release } of whole) {
@@ -96,5 +99,5 @@ export function unpack(folders, root) {
     for (const [file, , folder] of files) copyFileSync(join(folder, file), join(root, release, file));
     writeFileSync(join(root, release, sumsOf(id)), listing(files));
   }
-  return whole.map(({ id, files, release }) => ({ id, release, count: files.length }));
+  return whole.map(({ id, files, release, version }) => ({ id, release, version, count: files.length }));
 }

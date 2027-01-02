@@ -39,12 +39,23 @@ describe("a library's motion files", () => {
     for (const name of ["stays.json", "gone.json", "female/stays.json"])
       writeFileSync(join(own, name), '{"poses": {"a": {}}}');
     writeFileSync(join(own, "other.json"), '{"jointNames": []}');
+    writeFileSync(join(own, "torn.json"), '{"poses": {');
+    for (const folder of ["folder.json", "nested/turn.json.deflate"]) mkdirSync(join(own, folder), { recursive: true });
     writeFileSync(join(own, "mixed/note.md"), "");
     writeFileSync(join(own, "skeleton.sha256"), "");
     expect(forgetOthers(own, new Set(["stays"])).sort()).toEqual(["gone", "gone.json"]);
-    expect(readdirSync(own).sort()).toEqual(
-      ["empty", "female", "mixed", "other.json", "skeleton.sha256", "stays", "stays.json"].sort(),
-    );
+    expect(readdirSync(own).sort()).toEqual([
+      "empty",
+      "female",
+      "folder.json",
+      "mixed",
+      "nested",
+      "other.json",
+      "skeleton.sha256",
+      "stays",
+      "stays.json",
+      "torn.json",
+    ]);
   });
 
   it("leaves out the baked file and other JSON", () => {

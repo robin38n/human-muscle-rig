@@ -21,10 +21,10 @@ function scratch() {
   return dir;
 }
 
-function build(folder: string, name: string, ends = [...SHARED, ...FIGURE, ...HEAD]) {
+function build(folder: string, name: string, ends = [...SHARED, ...FIGURE, ...HEAD], version = "9.9.9") {
   mkdirSync(folder);
   const lines = ends.map((end) => {
-    const text = end === "json" ? '{"version": "9.9.9"}' : `${name} ${end}`;
+    const text = end === "json" ? JSON.stringify({ version }) : `${name} ${end}`;
     writeFileSync(join(folder, `${name}.${end}`), text);
     return `${sumOf(text)}  ${name}.${end}\n`;
   });
@@ -75,8 +75,8 @@ it("a file attached by itself names its body, the male one too", () => {
 it("all together are the release as it was built, to the byte", () => {
   const { built, folders, root } = release();
   expect(unpack(folders, root)).toEqual([
-    { id: "male", release: "dist", count: 15 },
-    { id: "female", release: "dist-female", count: 15 },
+    { id: "male", release: "dist", version: "9.9.9", count: 15 },
+    { id: "female", release: "dist-female", version: "9.9.9", count: 15 },
   ]);
   for (const [i, folder] of ["dist", "dist-female"].entries()) {
     expect(readdirSync(join(root, folder)).sort()).toEqual(readdirSync(built[i]).sort());
@@ -92,6 +92,27 @@ it("a file that is not the one listed is refused, and nothing of the release is 
   expect(readdirSync(root)).toEqual([]);
 });
 
+it("where the metadata of one body cannot be read, the other body is not laid down either", () => {
+  const { folders, root } = release();
+  for (const folder of folders.slice(2)) {
+    const [metadata, list] = ["json", "SHA256SUMS"].map((end) => join(folder, `${HER}.${end}`));
+    const sums = readFileSync(list, "utf8").replace(sumOf(readFileSync(metadata)), sumOf('{"version": '));
+    writeFileSync(metadata, '{"version": ');
+    writeFileSync(list, sums);
+  }
+  expect(() => unpack(folders, root)).toThrow(SyntaxError);
+  expect(readdirSync(root)).toEqual([]);
+});
+
+it("an archive is written into the folder asked for, whatever version the metadata names", () => {
+  const dir = scratch();
+  const out = join(dir, "out");
+  mkdirSync(out);
+  const built = build(join(dir, "built"), HIS, ["json"], "x/../../outside");
+  expect(() => pack(built, "male", out)).toThrow("is no name of a file");
+  expect(readdirSync(dir).sort()).toEqual(["built", "out"]);
+});
+
 it("where one body's folder is there already, the other body is not laid down either", () => {
   const { folders, root } = release();
   mkdirSync(join(root, "dist-female"));
@@ -103,7 +124,7 @@ it.each(["../secret.txt", "..", "sub/secret.txt", "sub\\secret.txt", ""])("a lis
   const { dir, folders, root } = release();
   writeFileSync(join(dir, "secret.txt"), "secret");
   writeFileSync(join(folders[0], `${HIS}.SHA256SUMS`), `${sumOf("secret")}  ${file}\n`);
-  expect(() => unpack(folders, root)).toThrow("is no name of a file in an archive of this project");
+  expect(() => unpack(folders, root)).toThrow("is no name of a file");
   expect(readdirSync(root)).toEqual([]);
 });
 

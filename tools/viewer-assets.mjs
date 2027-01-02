@@ -1,27 +1,16 @@
-import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, delimiter, dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BODIES, body, filesOf, motionOf, root } from "./body.mjs";
+import { BODIES, body, filesOf, motionOf, plain, root } from "./body.mjs";
 import { BAKED, SKELETON, bodyOf, isMotion } from "./library.mjs";
 
-function fileHash(path) {
-  return createHash("sha256").update(readFileSync(path)).digest("hex");
-}
-
-function sameFile(src, dst) {
-  if (!existsSync(dst)) return false;
-  const a = statSync(src);
-  const b = statSync(dst);
-  if (a.size !== b.size) return false;
-  if (Math.abs(a.mtimeMs - b.mtimeMs) < 1) return true;
-  return fileHash(src) === fileHash(dst);
-}
+const sameFile = (src, dst) =>
+  existsSync(dst) && statSync(src).size === statSync(dst).size && readFileSync(src).equals(readFileSync(dst));
 
 export function syncFile(src, dst) {
   if (sameFile(src, dst)) return false;
   mkdirSync(dirname(dst), { recursive: true });
-  cpSync(src, dst, { preserveTimestamps: true });
+  cpSync(src, dst);
   return true;
 }
 
@@ -121,7 +110,7 @@ export function servedFiles(meta, name, { publish = false } = {}) {
   if (!publish) files.push(meta.files.glb, ...(lite ? [lite.glb] : []));
   if (meta.files.motion) files.push(meta.files.motion);
   files.push(...Object.values(meta.setups).map(({ files: setup }) => setup.glb));
-  return files;
+  return files.map(plain);
 }
 
 function parsed(path, needed) {

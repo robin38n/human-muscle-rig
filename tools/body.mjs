@@ -18,6 +18,10 @@ export const filesOf = (id) => {
     build: own ? "build" : `build/${id}`,
   };
 };
+export function plain(file) {
+  if (!/^\w[\w.-]*$/.test(file)) throw new Error(`${file} is no name of a file of this project`);
+  return file;
+}
 export const motionOf = (id, released = false) =>
   join(root, "motion", released ? "released" : "", id === BODIES[0] ? "" : id);
 export const PUBLIC_MOVES = BODIES.map((id) => motionOf(id)).join(delimiter);

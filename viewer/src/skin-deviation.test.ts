@@ -74,6 +74,14 @@ describe("the skinning check of a compressed file", () => {
 });
 
 describe.each([true, false])("the skinning check of a figure that lacks points (the nearest taken: %s)", (nearest) => {
+  it("has nothing to say of a layer without a point to measure it at", () => {
+    const layers = [
+      { reference, got: reference },
+      { reference: [], got: reference },
+    ];
+    expect(() => measureFrame(layers, nearest)).toThrow("no point to measure");
+  });
+
   it.each([
     ["all", 0],
     ["the last ones", 150],

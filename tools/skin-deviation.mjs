@@ -39,6 +39,7 @@ export function nearestFinder(points, cell = 0.005) {
 }
 
 export function measureFrame(layers, nearest) {
+  if (!layers.every(({ reference }) => reference.length)) throw new Error("a layer has no point to measure");
   const measured = layers.map(({ reference, got }) => {
     const find = nearest && nearestFinder(got);
     const vectors = reference.map((r, i) => sub(find ? find(r) : (got[i] ?? NOWHERE), r));

@@ -114,8 +114,11 @@ export async function openBrowser({
     newPage,
     errors,
     async close() {
-      await browser.close();
-      server.close();
+      try {
+        await browser.close();
+      } finally {
+        server.close();
+      }
     },
   };
 }
@@ -146,7 +149,7 @@ export async function openViewer(options = {}) {
   try {
     return { page: await newPage(), errors, close };
   } catch (problem) {
-    await close();
+    await close().catch(() => {});
     throw problem;
   }
 }
