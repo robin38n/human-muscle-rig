@@ -14,7 +14,8 @@ struct Metadata: Decodable {
         let cells: [Int]
         let moreCells: [[Int]]?
 
-        var allCells: Set<Int> { Set(([cells] + (moreCells ?? [])).flatMap { Array($0[0]...$0[1]) }) }
+        var ranges: [[Int]] { [cells] + (moreCells ?? []) }
+        var allCells: Set<Int> { Set(ranges.flatMap { Array($0[0]...$0[1]) }) }
     }
     struct Structure: Decodable {
         let id: String
@@ -98,7 +99,7 @@ struct Metadata: Decodable {
 
     func clip(named name: String) -> Clip? { clips.first { $0.name == name } }
     func layer(ofCell cell: Int) -> Layer? {
-        layers.first { layer in ([layer.cells] + (layer.moreCells ?? [])).contains { $0[0] <= cell && cell <= $0[1] } }
+        layers.first { layer in layer.ranges.contains { $0[0] <= cell && cell <= $0[1] } }
     }
     func color(ofCell cell: Int) -> [Int]? {
         structures.first { $0.cell == cell }?.defaultColor ?? layer(ofCell: cell)?.defaultColor
@@ -135,6 +136,10 @@ struct Reference: Decodable {
         let time: Double
         let rotations: [[Float]]
         let rootTranslation: [Float]
+
+        func fits(_ joints: Int) -> Bool {
+            rotations.count == joints && rotations.allSatisfy { $0.count == 4 } && rootTranslation.count == 3
+        }
     }
     let jointNames: [String]
     let jointSamples: [JointSample]

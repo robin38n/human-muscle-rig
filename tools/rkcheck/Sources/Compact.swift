@@ -40,7 +40,8 @@ extension Checker {
                     || abs(clip.duration - info.duration) > 1e-6 || clip.usdFile != info.usdFile || clip.dataFile != info.dataFile {
                     compared.failures.append("\(info.dataFile): not the metadata's clip"); continue
                 }
-                for s in reference.jointSamples where s.clip == info.name {
+                guard clip.whole else { compared.failures.append("\(info.dataFile): not a value for every frame"); continue }
+                for s in reference.jointSamples where s.clip == info.name && s.fits(joints.count) {
                     var want = restTransforms
                     for (j, r) in s.rotations.enumerated() { want[j].rotation = simd_quatf(ix: r[0], iy: r[1], iz: r[2], r: r[3]) }
                     want[0].translation = SIMD3<Float>(s.rootTranslation)

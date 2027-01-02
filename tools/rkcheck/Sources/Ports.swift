@@ -187,7 +187,8 @@ extension Checker {
         if Set(ports.clips.keys) != Set(keyed.keys) { failures.append("clips \(ports.clips.keys.sorted())") }
         for (clip, values) in ports.clips.sorted(by: { $0.key < $1.key }) {
             let duration = keyed[clip]?.keys.last?.time ?? 0
-            if values.frames != Int((duration * Double(values.fps)).rounded()) + 1 { failures.append("\(clip): \(values.frames) frames") }
+            let last = (duration * Double(values.fps)).rounded(.toNearestOrEven)
+            if values.frames != Int(last) + 1 { failures.append("\(clip): \(values.frames) frames") }
             let counts = [values.lift.count, values.turns.count, values.rootTranslation.count]
                 + values.sampled.values.map(\.count) + values.rotations.values.map(\.count)
             if counts.contains(where: { $0 != values.frames }) { failures.append("\(clip): not a value for every frame") }

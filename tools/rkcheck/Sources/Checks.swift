@@ -91,7 +91,7 @@ struct Comparison {
             guard let clip = meta.clip(named: s.clip) else { failures.append("unknown clip \(s.clip)"); continue }
             try scene.pose(clip: clip, time: s.time)
             let count = scene.rig.jointTransforms.count
-            guard count == s.rotations.count else { failures.append("\(s.clip)@\(s.time): \(count) joints"); continue }
+            guard s.fits(count) else { failures.append("\(s.clip)@\(s.time): not a turn for each of \(count) joints"); continue }
             let (rot, tr) = deviation(from: s)
             worstRot = max(worstRot, rot); worstTr = max(worstTr, tr)
             if rot > 1e-3 || tr > 1e-4 { failures.append("\(s.clip)@\(s.time): rot \(rot), root \(tr)") }
@@ -142,7 +142,7 @@ struct Comparison {
 
     func clipFiles(folder: URL) throws -> CheckResult {
         let name = "9 clip files drive the figure (rotation 1e-3, root translation 1e-4)"
-        var worst: Float = 0, compared = 0
+        var worst: Float = 0
         var failures: [String] = []
         for clip in meta.clips {
             let entity = try Entity.load(contentsOf: folder.appending(path: clip.usdFile))
@@ -154,18 +154,19 @@ struct Comparison {
             if abs(resource.definition.duration - clip.duration) > 1.0 / Double(clip.fps) {
                 failures.append("\(clip.usdFile): duration \(resource.definition.duration) s, expected \(clip.duration) s")
             }
-            for s in reference.jointSamples where s.clip == clip.name {
+            let samples = reference.jointSamples.filter { $0.clip == clip.name && $0.fits(carrier.jointNames.count) }
+            if samples.isEmpty { failures.append("\(clip.usdFile): nothing to compare it with") }
+            for s in samples {
                 try scene.play(resource, time: s.time)
                 let (rotation, root) = self.deviation(from: s)
                 let deviation = max(rotation, root * 10)
                 worst = max(worst, deviation)
-                compared += 1
                 if deviation > 1e-3 { failures.append("\(clip.usdFile)@\(s.time): deviation \(deviation)") }
             }
         }
         try scene.pose(clip: nil, time: 0)
         let detail = "\(meta.clips.count) clip files, worst deviation \(worst)"
-        return .init(name: name, detail: detail, failures: failures, judged: compared > 0)
+        return .init(name: name, detail: detail, failures: failures, judged: !meta.clips.isEmpty)
     }
 
     func restPose() -> CheckResult {
@@ -179,21 +180,25 @@ struct Comparison {
         do {
             guard let shipped = scene.rig.model else { throw RKError("no model") }
             defer { scene.rig.model = shipped }
-            var model = shipped
             let tex = try Materials.texture(PaletteBuilder.image(meta, highlight: [], highlightColor: [255, 0, 0]))
-            for i in model.materials.indices {
-                guard var m = model.materials[i] as? PhysicallyBasedMaterial else { throw RKError("material \(i) not PBR") }
-                m.baseColor = .init(tint: .white, texture: .init(tex, sampler: Materials.sampler))
-                model.materials[i] = m
-            }
-            scene.rig.model = model
-            let worn = scene.rig.model?.materials ?? []
-            let applied = worn.count == model.materials.count
-                && worn.allSatisfy { ($0 as? PhysicallyBasedMaterial)?.baseColor.texture != nil }
-            return .init(name: name, ok: applied, detail: "\(model.materials.count) materials now sample the generated \(meta.palette.width)x\(meta.palette.height) texture")
+            let bare = try texturedAfterWearing(nil)
+            let worn = try texturedAfterWearing(.init(tex, sampler: Materials.sampler))
+            let applied = worn.count == shipped.materials.count && !bare.contains(true) && !worn.contains(false)
+            return .init(name: name, ok: applied, detail: "\(worn.count) materials now sample the generated \(meta.palette.width)x\(meta.palette.height) texture")
         } catch {
             return .init(name: name, ok: false, detail: "\(error)")
         }
+    }
+
+    private func texturedAfterWearing(_ texture: MaterialParameters.Texture?) throws -> [Bool] {
+        guard var model = scene.rig.model else { throw RKError("no model") }
+        for i in model.materials.indices {
+            guard var m = model.materials[i] as? PhysicallyBasedMaterial else { throw RKError("material \(i) not PBR") }
+            m.baseColor = .init(tint: .white, texture: texture)
+            model.materials[i] = m
+        }
+        scene.rig.model = model
+        return (scene.rig.model?.materials ?? []).map { ($0 as? PhysicallyBasedMaterial)?.baseColor.texture != nil }
     }
 
     static func coverage(_ px: [UInt8]) -> Double {

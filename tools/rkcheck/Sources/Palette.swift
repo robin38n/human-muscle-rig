@@ -24,12 +24,17 @@ enum PaletteBuilder {
 
     static func check(_ meta: Metadata, highlighted: [Int]) throws {
         let p = meta.palette
+        guard p.cells > 0, p.cellPixels > 0, p.cellPixels <= p.width / p.cells, p.rows > 1, p.rows <= p.height else {
+            throw RKError("\(p.cells) cells in \(p.rows) rows do not fit a palette of \(p.width)x\(p.height) pixels")
+        }
         var cells = highlighted + meta.structures.map(\.cell)
         cells += (meta.patches ?? []).map(\.cell)
-        for layer in meta.layers { cells += layer.allCells }
-        guard p.rows > 1, p.rows <= p.height, p.cells * p.cellPixels <= p.width,
-              cells.allSatisfy({ (0..<p.cells).contains($0) }) else {
-            throw RKError("a cell lies outside the palette of \(p.cells) cells in \(p.width)x\(p.height) pixels")
+        for range in meta.layers.flatMap(\.ranges) {
+            guard range.count == 2, range[0] <= range[1] else { throw RKError("\(range) is no range of cells") }
+            cells += range
+        }
+        guard cells.allSatisfy({ (0..<p.cells).contains($0) }) else {
+            throw RKError("a cell lies outside the palette of \(p.cells) cells")
         }
     }
 

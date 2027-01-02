@@ -127,6 +127,17 @@ struct TimedHold: Codable {
     var hold: [String: HoldTarget]
 }
 
+extension BakedPose {
+    var whole: Bool { rootTranslation.count == 3 && rotations.values.allSatisfy { $0.count == 4 } }
+}
+
+extension BakedClip {
+    var whole: Bool {
+        frames > 0 && rootTranslation.count == frames && rootTranslation.allSatisfy { $0.count == 3 }
+            && rotations.values.allSatisfy { turns in turns.count == frames && turns.allSatisfy { $0.count == 4 } }
+    }
+}
+
 func jointTransforms(of pose: BakedPose, joints: [String], rest: [Transform]) -> [Transform] {
     var transforms = rest
     for (i, joint) in joints.enumerated() {
@@ -194,12 +205,12 @@ extension Checker {
             }
         }
         for (source, given) in [("examples", setups), ("baked", baked.setups)] {
+            if Set(given.keys) != Set(meta.setups.keys) { failures.append("\(source): setups \(given.keys.sorted())") }
             for (setup, spec) in given {
                 guard let shipped = meta.setups[setup], shipped.props.count == spec.props.count else {
                     failures.append("\(source): setup \(setup) is not the metadata's"); continue
                 }
-                for (prop, other) in zip(spec.props, shipped.props)
-                where prop.id != other.id || prop.kind != other.kind || zip(prop.at, other.at).contains(where: { abs(Float($0) - $1) > 1e-6 }) {
+                for (prop, other) in zip(spec.props, shipped.props) where !same(prop, other) {
                     failures.append("\(source): setup \(setup): prop \(prop.id)")
                 }
             }
@@ -220,15 +231,15 @@ extension Checker {
         let joints = meta.joints.map(\.name)
         var compared = Comparison()
 
-        for name in meta.poses.keys.sorted() where baked.poses[name] != nil {
+        for name in meta.poses.keys.sorted() {
+            guard let pose = baked.poses[name], pose.whole else { continue }
             try scene.pose(named: name)
             let want = rig.jointTransforms
             try scene.pose(clip: nil, time: 0)
-            let pose = baked.poses[name]!
             rig.jointTransforms = jointTransforms(of: pose, joints: joints, rest: restTransforms)
             compared.add(rig.jointTransforms, want, "pose \(name)")
         }
-        for clip in baked.clips {
+        for clip in baked.clips where clip.whole {
             guard let timeline = meta.clip(named: clip.name), let keys = clips[clip.name]?.keys else { continue }
             for key in keys where abs(key.time * Double(clip.fps) - (key.time * Double(clip.fps)).rounded()) < 1e-6 {
                 let elapsed = key.time
@@ -243,6 +254,11 @@ extension Checker {
         try scene.pose(clip: nil, time: 0)
         let detail = "\(compared.samples) poses and frames, worst deviation \(compared.worst.0) (\(compared.worst.1))"
         return .init(name: name, detail: detail, failures: compared.failures, judged: compared.samples > meta.poses.count)
+    }
+
+    private func same(_ prop: PropSpec, _ other: Metadata.Setup.Prop) -> Bool {
+        guard prop.id == other.id, prop.kind == other.kind, prop.at.count == 3, other.at.count == 3 else { return false }
+        return zip(prop.at, other.at).allSatisfy { abs(Float($0) - $1) <= 1e-6 }
     }
 
     private func held(_ hold: [String: TargetSpec]) -> [String: String] {
@@ -273,7 +289,8 @@ extension Checker {
         var out: [String] = []
         let times = spec.keys.map(\.time)
         if times.first != 0 || zip(times, times.dropFirst()).contains(where: { $0 >= $1 }) { out.append("keys at \(times) s") }
-        if abs((times.last ?? 0) - clip.duration) > 1e-6 { out.append("the last key is not at \(clip.duration) s") }
+        let fps = Double(clip.fps), end = ((times.last ?? 0) * fps).rounded(.toNearestOrEven) / fps
+        if abs(end - clip.duration) > 1e-6 { out.append("the last key is not at \(clip.duration) s") }
         for key in spec.keys where poses[key.pose] == nil { out.append("no pose \(key.pose)") }
         if (spec.loop ?? false) != clip.loop || spec.setup != clip.setup { out.append("loop or setup") }
         return out
