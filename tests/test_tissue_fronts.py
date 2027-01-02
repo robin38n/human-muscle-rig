@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -223,6 +224,52 @@ def test_what_is_too_stiff_for_single_precision_the_processor_solves_from_the_sa
     assert np.allclose(felt, asked, atol=1e-4 * np.abs(asked).max())
 
 
+def test_an_exact_answer_ends_the_descent_of_the_card_at_its_first_look_at_it():
+    if not wp.is_cuda_available():
+        pytest.skip("no graphics card")
+    with device.on("cuda:0"):
+        body, free, *_ = _system((1, 1, 1))
+        K = np.tile(4 * np.eye(24), (len(body.corners), 1, 1))
+        matrix = gathered(_factor(_plain(free), body.corners, kind=card.Factor), body.corners, [K, K])
+        matrix.factorize()
+        b = np.arange(3.0 * len(free)).reshape(-1, 3)
+        with np.errstate(all="raise"):
+            x = matrix.solve(b)
+    assert len(matrix.descents[0].rounds) == card.ROUNDS and np.array_equal(4 * x[free], b[free])
+
+
+def test_an_answer_of_a_queue_of_the_card_that_stood_still_is_refused(monkeypatch):
+    if not wp.is_cuda_available():
+        pytest.skip("no graphics card")
+    begun = np.array([0, -9, 0, 0], np.int32)
+    with device.on("cuda:0"):
+        body, _, matrix, _ = _system((9, 4, 3), factor=card.Factor)
+        b, loads, zeros = np.ones_like(body.X), _loads(body, 3), device.zeros
+        matrix.factorize()
+        matrix.solve(b)
+        descent = matrix.descents[0]
+        monkeypatch.setattr(descent, "counters", _Begun(descent.counters, begun))
+        with pytest.raises(RuntimeError, match="stood still"):
+            matrix.solve(b)
+        monkeypatch.setattr(
+            device, "zeros", lambda n, kind: device.given(begun, kind) if kind is wp.int32 else zeros(n, kind)
+        )
+        matrix.release()
+        with pytest.raises(RuntimeError, match="stood still"):
+            matrix.press(*loads)
+
+
+class _Begun:
+    def __init__(self, counters, begun):
+        self.counters, self.begun = counters, begun
+
+    def zero_(self):
+        self.counters.assign(np.tile(self.begun, (len(self.counters), 1)))
+
+    def __getitem__(self, k):
+        return self.counters[k]
+
+
 def test_fixed_nodes_do_not_contribute_to_the_volume_pressure_correction(factor):
     body, free, matrix, _ = _system((4, 2, 2), factor=factor)
     rng, found = np.random.default_rng(16), []
@@ -417,8 +464,6 @@ def test_retry_starts_with_the_branch_that_failed_and_keeps_the_same_solution():
 
 
 def test_a_blas_caller_puts_the_thread_count_back_after_failure(monkeypatch):
-    from types import SimpleNamespace
-
     threads = [3]
     fake = SimpleNamespace(get=lambda: threads[-1], put=threads.append)
     monkeypatch.setattr(fronts.blas, "provider", lambda: fake)
@@ -429,8 +474,6 @@ def test_a_blas_caller_puts_the_thread_count_back_after_failure(monkeypatch):
 
 
 def test_blas_stays_undivided_until_the_last_of_its_callers_has_left(monkeypatch):
-    from types import SimpleNamespace
-
     threads = [3]
     fake = SimpleNamespace(get=lambda: threads[-1], put=threads.append)
     monkeypatch.setattr(fronts.blas, "provider", lambda: fake)
