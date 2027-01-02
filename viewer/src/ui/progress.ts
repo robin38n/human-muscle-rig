@@ -2,7 +2,7 @@ export const SHOW_AFTER = 1000;
 
 export const SHOW_AT_LEAST = 500;
 
-export const START = 0.1;
+const START = 0.1;
 
 export function shownShare(done: number): number {
   const x = Math.min(1, Math.max(0, done));

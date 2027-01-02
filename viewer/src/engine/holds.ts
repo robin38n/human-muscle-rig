@@ -8,7 +8,7 @@ import { type Angles, type Rig, jointsNamed } from "./rig";
 
 type World = ReturnType<Rig["world"]>;
 
-export const MET = 1e-6;
+const MET = 1e-6;
 const TURNS = 50;
 const TURN_CUT = 1e-3;
 const UNTURNED = 1e-7;

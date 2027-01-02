@@ -8,6 +8,7 @@ import {
   type Region,
   type Structure,
   type Variant,
+  cellsById,
   withoutOn,
   layersOf,
 } from "./engine/meta";
@@ -23,7 +24,7 @@ export function toggleCells(current: ReadonlySet<number>, cells: number[]): Set<
 }
 
 export function surfaceCells(meta: Meta): Map<number, number[]> {
-  const cellOf = new Map(meta.structures.map((s) => [s.id, s.cell]));
+  const cellOf = cellsById(meta);
   return new Map(meta.structures.map((s) => [s.cell, (s.surface ?? []).map((id) => cellOf.get(id)!)]));
 }
 

@@ -33,6 +33,7 @@ import {
   type Use,
   type Variant,
   type Vec3,
+  cellsById,
 } from "../engine/meta";
 import { Mirror } from "../engine/mirror";
 import * as model from "../engine/model";
@@ -1056,7 +1057,7 @@ export class Figure {
   }
 
   get cellOf(): Map<string, number> {
-    return (this.#cells ??= new Map(this.meta.structures.map((x) => [x.id, x.cell])));
+    return (this.#cells ??= cellsById(this.meta));
   }
 
   named(cell: number): Structure | null {

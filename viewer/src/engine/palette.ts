@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { type Meta, type Palette, type Rgb, layersOf } from "./meta";
+import { type Meta, type Palette, type Rgb, cellsById, layersOf } from "./meta";
 
 export const HIGHLIGHT: Rgb = [214, 48, 38];
 
@@ -58,7 +58,7 @@ interface Paint {
 function paintPatches(paints: Paint[], meta: Meta, options: PaintOptions) {
   if (!meta.patches?.length) return;
   const { highlight, solidOnly, copyPatches = solidOnly, glass } = options;
-  const cellOf = new Map(meta.structures.map((s) => [s.id, s.cell]));
+  const cellOf = cellsById(meta);
   for (const patch of meta.patches) {
     const cover = cellOf.get(patch.covering);
     if (cover === undefined) continue;

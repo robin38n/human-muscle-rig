@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-export const REST_TOUCH = 1e-6;
+const REST_TOUCH = 1e-6;
 const REST_STEPS = 100;
 const BALANCED = 1e-12;
 

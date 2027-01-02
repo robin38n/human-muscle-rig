@@ -2,7 +2,17 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { Forms } from "./forms";
-import { type Head, type Meta, type Mode, type Pose, type Quat, type Variant, type Vec3, withoutOn } from "./meta";
+import {
+  type Head,
+  type Meta,
+  type Mode,
+  type Pose,
+  type Quat,
+  type Variant,
+  type Vec3,
+  cellsById,
+  withoutOn,
+} from "./meta";
 import { shaded } from "./occluded";
 import { SOFT_LAYERS } from "./palette";
 
@@ -52,7 +62,7 @@ function nameStructures({ attributes }: THREE.BufferGeometry, meta: Meta) {
   const { cells } = meta.palette;
   const names = new Uint16Array(cells);
   for (const s of meta.structures) if (SOFT_LAYERS.has(s.layer)) names[s.cell] = s.cell + 1;
-  const cellOf = new Map(meta.structures.map((s) => [s.id, s.cell]));
+  const cellOf = cellsById(meta);
   for (const patch of meta.patches ?? []) names[patch.cell] = names[cellOf.get(patch.covering)!];
   const { uv } = attributes;
   const of = new Uint8Array(2 * uv.count);

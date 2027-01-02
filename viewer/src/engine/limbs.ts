@@ -17,13 +17,13 @@ export interface Limb {
   aligned?: boolean;
 }
 
-export const REACH_STEPS = 30;
+const REACH_STEPS = 30;
 const REACH_STILL = 1e-10;
 const REACH_LONGEST = 0.2;
 const REACH_SLACK = 1e-3;
 const REACH_HALVINGS = 12;
 export const REACH_MISS = 0.005;
-export const REACH_TURN = 3;
+const REACH_TURN = 3;
 const KNEE_LOCK = 90;
 
 export type Off = { metres: number; anchor: string; degrees: number };
