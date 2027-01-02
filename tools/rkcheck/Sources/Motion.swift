@@ -231,11 +231,11 @@ extension Checker {
         let joints = meta.joints.map(\.name)
         var compared = Comparison()
 
-        for name in meta.poses.keys.sorted() {
-            guard let pose = baked.poses[name], pose.whole else { continue }
+        for name in meta.poses.keys.sorted() where baked.poses[name]?.whole == true {
             try scene.pose(named: name)
             let want = rig.jointTransforms
             try scene.pose(clip: nil, time: 0)
+            let pose = baked.poses[name]!
             rig.jointTransforms = jointTransforms(of: pose, joints: joints, rest: restTransforms)
             compared.add(rig.jointTransforms, want, "pose \(name)")
         }
