@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pipeline import carry, native, pose, props, shapes, tiles
+from pipeline import native, pose, props, refit, shapes, tiles
 from tests.shapes import chain_skeleton
 
 BOX = props.Prop("box", "box", (0.1, 0.3, 0.0), size=(0.5, 0.6, 0.4))
@@ -23,7 +23,7 @@ def layer(n, seed=0):
 def figure():
     sk, V, joints, weights = layer(5000)
     skin, names = pose.Skinned(sk, V, joints, weights), sk.names
-    made = carry.Figure.__new__(carry.Figure)
+    made = refit.Figure.__new__(refit.Figure)
     made.sk, made.skin, made.tiles = sk, skin, (tiles.skin(V, joints, weights),) * 2
     made.mass = SimpleNamespace(centre=lambda world: world[:, :3, 3].mean(axis=0))
     rng = np.random.default_rng(1)
@@ -64,7 +64,7 @@ def test_what_is_near_a_prop_is_what_a_look_at_every_point_finds(figure):
         for joint in np.unique(lead[ids]):
             own, got = ids[lead[ids] == joint], []
             for v in own[np.argsort(off[own], kind="stable")]:
-                if len(got) < carry.WATCHED and all(np.linalg.norm(P[v] - P[w]) > 0.02 for w in got):
+                if len(got) < refit.WATCHED and all(np.linalg.norm(P[v] - P[w]) > 0.02 for w in got):
                     got.append(v)
             few += got
         assert watched[on][0].tolist() == few
