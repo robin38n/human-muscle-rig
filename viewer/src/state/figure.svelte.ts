@@ -1,21 +1,10 @@
 import * as THREE from "three";
-import { fetchFile } from "../ahead";
 import type { Body, BodyId } from "../bodies";
 import { type DebugState, type UseSource, nameOf, poseSpec, tidyAngles } from "../debug";
 import type { Theme } from "../engine/backdrop";
 import { bandsOf, placeBands } from "../engine/bands";
 import { differ, sided, useAt } from "../engine/effort";
-import {
-  FLOOR,
-  type Anchor,
-  type Held,
-  type Skin,
-  type Surface,
-  type Target,
-  Holds,
-  halfOf,
-  toTarget,
-} from "../engine/holds";
+import { FLOOR, type Anchor, type Held, type Skin, type Surface, type Target, Holds } from "../engine/holds";
 import { type Played, reachOf } from "../engine/keys";
 import type { Making } from "../engine/making";
 import { type Guide, type Segment, centreOfMass, createGuide, guideTop, segmentsOf } from "../engine/mass";
@@ -40,30 +29,23 @@ import * as model from "../engine/model";
 import type { Opened } from "../engine/motionfile";
 import { cellsBox } from "../engine/navigate";
 import { Extent, Outline } from "../engine/outline";
-import { createPaletteTexture, paintPalette } from "../engine/palette";
+import { paintPalette } from "../engine/palette";
 import { Passage, type Posed } from "../engine/passage";
-import { type Picker, createPicker } from "../engine/pick";
-import { Materials, dropProps, loadSetups, propsOf, showSetup } from "../engine/props";
+import type { Picker } from "../engine/pick";
+import { Materials, dropProps, propsOf, showSetup } from "../engine/props";
 import { Pulls } from "../engine/pulls";
 import { type Angles, Rig, fromRotations, toRotations } from "../engine/rig";
-import { placeRings, ringGrip, ringHold, ringsOf } from "../engine/rings";
-import {
-  CLEAR_WORK,
-  LEAST_WORK,
-  type Role,
-  type Roles,
-  ROLES,
-  intensities,
-  roleColors,
-  workColor,
-} from "../engine/roles";
+import { placeRings, ringHold, ringsOf } from "../engine/rings";
+import { CLEAR_WORK, type Role } from "../engine/roles";
 import { Stretch } from "../engine/stretch";
 import { type Worked, Course, Work, between } from "../engine/work";
 import { paintedCells, surfaceCells } from "../selection";
-import { MotionFiles, type Shelf, type Shelved, readLibrary } from "./files";
+import { choicesOn, targetOn } from "./equipment";
+import { MotionFiles, type Shelf, type Shelved } from "./files";
 import type { Limb, Spot } from "./framing";
 import { EXAMPLE, FILE, MAKING } from "./names";
 import { OwnPose, type OwnSnapshot } from "./own.svelte";
+import { coloursShown, glassOver, rolesShown } from "./painting";
 
 export interface Choices {
   readonly mode: Mode;
@@ -378,18 +360,6 @@ export class Figure {
   get #seesThrough(): boolean {
     const { deepShown, mode } = this.#choices;
     return deepShown && mode === "normal" && this.variant === "full" && !this.compare;
-  }
-
-  #glass(roles: Roles): ReadonlySet<number> {
-    const { highlight } = this.#choices;
-    const sought = new Set(highlight);
-    for (const [id, t] of Object.entries(this.workedWhole?.work ?? {}))
-      if (t >= CLEAR_WORK) sought.add(this.cellOf.get(id)!);
-    for (const role of ROLES) if (role !== "stretched") for (const c of intensities(roles[role]).keys()) sought.add(c);
-    const patches = this.meta.patches ?? [];
-    const over = patches.filter(({ deep }) => deep.some((id) => sought.has(this.cellOf.get(id) ?? -1)));
-    const covers = (over.length ? over : patches).map(({ covering }) => this.cellOf.get(covering)!);
-    return new Set(covers.filter((cell) => !highlight.has(cell)));
   }
 
   #hidden(): ReadonlySet<number> {
@@ -901,32 +871,7 @@ export class Figure {
 
   target(anchor: Anchor, on: string): Target {
     const world = this.rig.world(this.rig.solve(this.own.angles!), this.own.rootTranslation);
-    if (on === "floor") return toTarget("plane", new THREE.Vector3(), new THREE.Vector3(0, 1, 0), "floor");
-    if (on === "pin") return toTarget("point", this.placer.at(anchor, world));
-    const prop = this.props().find((p) => p.id === on)!;
-    const at = new THREE.Vector3(...prop.at);
-    if (prop.kind === "ring")
-      return { ...toTarget("point", new THREE.Vector3(...ringGrip(prop)), null, prop.id), tilt: 0 };
-    if (prop.kind === "band") throw new Error(`${prop.id} is a band: it holds nothing`);
-    if (prop.kind === "cylinder") {
-      const axis = new THREE.Vector3().setComponent("xyz".indexOf(prop.axis), 1);
-      return toTarget("line", at, axis, prop.id);
-    }
-    const joints = anchor.joint !== null ? [] : anchor.region.map((j) => world.position[j]);
-    const near =
-      anchor.joint !== null
-        ? this.placer.at(anchor, world)
-        : joints.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(joints.length);
-    const away = near
-      .sub(at)
-      .toArray()
-      .map((d, i) => d / prop.size[i]);
-    const i = away.map(Math.abs).indexOf(Math.max(...away.map(Math.abs)));
-    const normal = new THREE.Vector3().setComponent(i, Math.sign(away[i]) || 1);
-    return {
-      ...toTarget("plane", at.addScaledVector(normal, prop.size[i] / 2), normal, prop.id),
-      half: halfOf(prop.size),
-    };
+    return targetOn(on, anchor, this.props(), this.placer, world);
   }
 
   props(): PropSpec[] {
@@ -935,11 +880,7 @@ export class Figure {
 
   holdChoices(name: string): string[] {
     const point = this.placer.anchors.get(name)?.joint !== null;
-    const hand = !!this.meta.anchors[name]?.along;
-    const props = this.props().filter((p) =>
-      p.kind === "ring" ? hand : p.kind !== "band" && (point || p.kind === "box"),
-    );
-    return ["floor", ...(point ? ["pin"] : []), ...props.map((p) => p.id)];
+    return choicesOn(this.props(), { point, hand: !!this.meta.anchors[name]?.along });
   }
 
   poseText(): string {
@@ -1184,44 +1125,26 @@ export class Figure {
   }
 
   repaint() {
-    const highlight = paintedCells(this.#choices.highlight, this.#choices.mode, this.surfaceOf);
-    const cellOf = this.cellOf;
+    const { cellOf, surfaceOf, worked, stretched } = this;
+    const { mode, roles: chosen } = this.#choices;
+    const highlight = paintedCells(this.#choices.highlight, mode, surfaceOf);
     const { use, atWork } = (this.#painted =
       this.#choices.useShown && !this.worksOut
         ? { use: this.#useNow(), atWork: this.atWork }
         : { use: null, atWork: false });
-    const add = (cells: Map<number, number>, cell: number | undefined, t: number) => {
-      if (cell === undefined) return;
-      for (const c of paintedCells(new Set([cell]), this.#choices.mode, this.surfaceOf)) {
-        cells.set(c, Math.max(t, cells.get(c) ?? 0));
-      }
-    };
-    const roles: Roles = Object.fromEntries(
-      ROLES.map((role) => {
-        const cells = new Map<number, number>();
-        for (const [id, t] of Object.entries(this.#choices.roles[role] ?? {})) add(cells, cellOf.get(id), t);
-        if (role === "stretched") for (const [c, t] of this.stretched) add(cells, c, t);
-        else for (const [id, t] of Object.entries(use?.[role] ?? {})) add(cells, cellOf.get(id), t);
-        return [role, cells];
-      }),
-    );
-    const colored = roleColors(roles, atWork);
-    const working = new Map<number, number>();
-    const { worked } = this;
     const drawn = worked && this.#turning ? between(this.#turning, worked, this.arrived) : worked;
-    for (const [id, t] of Object.entries(drawn?.work ?? {})) if (t > LEAST_WORK) add(working, cellOf.get(id), t);
-    const { stretched, ...given } = roles;
-    const [blue, taken] = [intensities(stretched), Object.values(given).map(intensities)];
-    for (const [cell, t] of working)
-      if (t >= (blue.get(cell) ?? 0) && !taken.some((cells) => cells.has(cell))) colored.set(cell, workColor(t));
-    const solidOnly = this.#choices.mode !== "normal";
-    const glass = this.#seesThrough ? this.#glass(roles) : undefined;
+    const painted = { mode, chosen, use, atWork, stretched, work: drawn?.work ?? {} };
+    const roles = rolesShown(painted, { cellOf, surfaceOf });
+    const colored = coloursShown(roles, painted, { cellOf, surfaceOf });
+    const solidOnly = mode !== "normal";
+    const sought = { highlight: this.#choices.highlight, work: this.workedWhole?.work ?? {} };
+    const glass = this.#seesThrough ? glassOver(this.meta, roles, sought, cellOf) : undefined;
     const bared =
       glass || (this.variant === "full" && this.#hidden().size)
         ? (this.#deep ??= model.deepCells(this.models.full!, this.meta))
         : undefined;
     paintPalette(this.palette, this.meta, { highlight, colored, solidOnly, bared, glass });
-    if (glass || this.#choices.mode === "xray")
+    if (glass || mode === "xray")
       paintPalette(this.veilPalette, this.meta, { highlight, colored, copyPatches: solidOnly, glass, veil: true });
     for (const v of this.shown) this.pickers[v]!.sync(this.palette);
     this.#hooks.redraw();
@@ -1268,70 +1191,4 @@ function reachOfExamples(rig: Rig, motion: MotionFile) {
     }),
   );
   return { poses, clips };
-}
-
-export async function loadFigure(
-  base: string,
-  shelf: string,
-  body: Body,
-  glb: string | null = null,
-  progress?: (share: number) => void,
-): Promise<Omit<FigureParts, "pickers">> {
-  const res = await fetchFile(base + body.metadata);
-  if (!res.ok) throw new Error(`metadata not found (${res.status})`);
-  const meta: Meta = await res.json();
-  const palette = createPaletteTexture(meta.palette);
-  const veilPalette = createPaletteTexture(meta.palette);
-  const lite = meta.variants?.lite;
-  const files: Partial<Record<Variant, string>> = { full: meta.files.glbMeshopt, lite: lite?.files.glbMeshopt };
-  let start: Variant = "full";
-  if (glb && /^[\w.-]+\.glb$/.test(glb)) {
-    start = lite && Object.values(lite.files).includes(glb) ? "lite" : "full";
-    files[start] = glb;
-  }
-  const examples = async (): Promise<MotionFile> => {
-    if (!meta.files.motion) return {};
-    const found = await fetch(base + meta.files.motion);
-    if (!found.ok) throw new Error(`motion file not found (${found.status})`);
-    return found.json();
-  };
-  const materials = new Materials(meta.finishes);
-  const load = (v: Variant, hears?: (share: number) => void) =>
-    model.loadModel(base + files[v], meta, palette, veilPalette, v, hears, fetchFile(base + files[v]));
-  const [full, lighter, setups, motion] = await Promise.all([
-    load("full", progress),
-    start === "lite" ? load("lite") : undefined,
-    loadSetups(base, meta, materials),
-    examples(),
-  ]);
-
-  const own = body.id === "male" ? shelf : `${shelf}${body.id}/`;
-  const later: FigureParts["later"] = {
-    async library(figure, hears) {
-      const pause = () => new Promise((done) => setTimeout(done));
-      for (const file of await readLibrary(own, hears)) {
-        const read = figure.motion.read(file);
-        await pause();
-        figure.motion.shelve(read);
-        await pause();
-      }
-    },
-  };
-  if (files.lite && !lighter) later.lite = async (figure, hears) => figure.addLite(await load("lite", hears));
-  if (meta.face) {
-    const face = { file: meta.face.files.glbMeshopt, layers: meta.face.layers };
-    later.face = async (figure, hears) =>
-      figure.addBeside(face, await model.loadBeside(base, face, hears, fetchFile(base + face.file)));
-  }
-  const figures = { full, ...(lighter && { lite: lighter }) };
-  const drawn = { figures, setups, materials, palette, veilPalette, outline: Outline.of(full, meta) };
-  return { meta, body, files, start, motion, later, ...drawn };
-}
-
-export function pickersOf(
-  renderer: THREE.WebGLRenderer,
-  stage: THREE.Scene,
-  { meta, figures }: Pick<FigureParts, "meta" | "figures">,
-): Partial<Record<Variant, Picker>> {
-  return Object.fromEntries(Object.entries(figures).map(([v, m]) => [v, createPicker(renderer, stage, m!, meta)]));
 }

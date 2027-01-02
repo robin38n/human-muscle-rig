@@ -10,7 +10,7 @@ import { type CameraAction, type ScrollUse, type ViewNote, noteOf, sideOf } from
 import { SHADINGS } from "./engine/occlusion";
 import { Pace } from "./engine/pace";
 import { type Pane } from "./engine/panes";
-import { type Picker, createPicker, surfaceAt } from "./engine/pick";
+import { createPicker } from "./engine/pick";
 import type { Angles } from "./engine/rig";
 import { type Handle, drag, handlePoint, handles } from "./engine/solver";
 import { type Role, ROLES } from "./engine/roles";
@@ -18,14 +18,16 @@ import { type Side, type Sight, axesOf } from "./engine/sight";
 import { wireStage } from "./engine/stage";
 import { type View, createView } from "./engine/view";
 import * as look from "./look";
-import { patchPick, toggleCells } from "./selection";
+import { toggleCells } from "./selection";
 import { DebugStates } from "./state/debug";
 import { ClipMaker } from "./state/making.svelte";
 import { FILE, LIBRARY } from "./state/names";
 import { OtherBody, alike, shownOn, viewInstead } from "./state/other.svelte";
-import { Figure, type FigureParts, type Later, loadFigure, pickersOf } from "./state/figure.svelte";
+import { Figure, type FigureParts, type Later } from "./state/figure.svelte";
 import { Framing } from "./state/framing";
 import { type Layout, type PaneUse, blocked, paneUses } from "./state/layout";
+import { loadFigure, pickersOf } from "./state/loading";
+import { Pointing } from "./state/pointing.svelte";
 import { type Drawn, History, type Snapshot } from "./state/undo";
 import { save, saved } from "./storage";
 
@@ -40,8 +42,6 @@ const SCROLL_KEY = "hmr.scroll";
 const TAB_KEY = "hmr.tab";
 const HEAD_KEY = "hmr.head";
 const PARALLEL_KEY = "hmr.parallel";
-const NAME_DELAY_SECONDS = 0.09;
-const NAME_AGAIN_SECONDS = 0.12;
 const LEAP = 0.32;
 const LONGEST_STEP = 0.25;
 const OPACITY = 0.22;
@@ -69,8 +69,6 @@ export class Viewer {
   viewNote = $state.raw<(ViewNote & { n: number }) | null>(null);
   highlight = $state.raw<ReadonlySet<number>>(new Set());
   hidden = $state.raw<ReadonlySet<number>>(new Set());
-  pointed = $state.raw<{ cell: number; x: number; y: number } | null>(null);
-  asked = $state.raw<{ cells: number[]; x: number; y: number; name?: string; from?: HTMLElement } | null>(null);
   resets = $state(0);
   side = $state.raw<Side>({ azimuth: 0, elevation: 0 });
   parallel = $state(false);
@@ -122,9 +120,7 @@ export class Viewer {
   #runs = false;
   #bent: Angles | null = null;
   #modeBeforeIsolate: Mode = "normal";
-  #over: { x: number; y: number; since: number; asked: number | null } | null = null;
-  #asking = false;
-  #picked: number[] = [];
+  #pointing: Pointing;
   #drag: { handle: Handle; plane: THREE.Plane; pane: number; start: Angles } | null = null;
   #shows = false;
   #history: History;
@@ -191,6 +187,10 @@ export class Viewer {
       snapshot: () => this.#snapshot(),
       drawn: (step) => this.#drawn(Object.keys(step) as (keyof Drawn)[]),
       restore: (step) => ("making" in step ? this.#restore(step) : this.#redraw(step)),
+    });
+    this.#pointing = new Pointing(this, {
+      view: this.#view,
+      drawOnly: (use, pick) => this.#drawOnly(use, pick),
     });
     this.#debug = new DebugStates(this, {
       view: this.#view,
@@ -788,46 +788,28 @@ export class Viewer {
     else if (pose && figure.poses[pose]) figure.applyPose(null, 0, pose);
   }
 
+  get pointed() {
+    return this.#pointing.pointed;
+  }
+
+  get asked() {
+    return this.#pointing.asked;
+  }
+
+  set asked(asked) {
+    this.#pointing.asked = asked;
+  }
+
   click(clientX: number, clientY: number, twice = false) {
-    const pane = this.#view.paneAt(clientX, clientY);
-    const use = this.paneUses[pane] ?? this.paneUses[0];
-    if (!(this.marking && this.tab === "debug")) {
-      if (twice) return this.comeTo(this.#picked);
-      this.#picked = this.#pickedBy(this.#cellAt(use, pane, clientX, clientY));
-      if (this.#picked.length) this.toggleHighlight(this.#picked);
-      return;
-    }
-    if (use.figure === "other") return;
-    const figure = this.figure.models[use.variant]!;
-    const alpha = this.figure.palette.image.data as Uint8Array;
-    const hit = surfaceAt(figure, this.figure.meta, this.#view.ray(clientX, clientY, pane), alpha);
-    if (hit) {
-      const { cell, layer, point, vertex } = hit;
-      const rest = model.restPosition(figure, layer, vertex);
-      this.marks = [...this.marks, { structure: this.figure.cellName(cell), layer, point, vertex, rest }];
-      this.#view.state.dirty = true;
-    }
+    this.#pointing.click(clientX, clientY, twice);
   }
 
   ask(at: { x: number; y: number } | null) {
-    const { left, top, width, height } = this.canvas.getBoundingClientRect();
-    this.pointed = null;
-    if (at) this.asked = { cells: this.#structureAt(at), ...at };
-    else {
-      const middle = { x: left + width / 2, y: top + height / 2 };
-      this.asked = { cells: [...this.highlight].slice(-1), ...middle, from: this.canvas };
-    }
+    this.#pointing.ask(at);
   }
 
   chosen(): number[] {
-    return this.highlight.size || !this.#over ? [...this.highlight] : this.#structureAt(this.#over);
-  }
-
-  #structureAt({ x, y }: { x: number; y: number }): number[] {
-    const pane = this.#view.paneAt(x, y);
-    const cell = this.#cellAt(this.paneUses[pane] ?? this.paneUses[0], pane, x, y);
-    const named = cell === null ? null : this.figure.named(cell);
-    return named ? [named.cell] : [];
+    return this.#pointing.chosen();
   }
 
   comeTo(cells: number[], byName = false) {
@@ -842,13 +824,6 @@ export class Viewer {
     const [now, view] = [this.#view.sight, this.#view.shotView()];
     const turned = now.azimuth !== azimuth || now.elevation !== elevation;
     this.#tell(turned ? sideOf(view.azimuth, view.elevation) : noteOf({ kind: "frame" }, view, part.length > 0));
-  }
-
-  #pickedBy(cell: number | null): number[] {
-    if (cell === null) return [];
-    const patch = this.figure.patchOf.get(cell);
-    if (patch) return patchPick(patch, this.figure.cellOf, this.highlight);
-    return this.figure.structureOf.has(cell) ? [cell] : [];
   }
 
   #seen(cells: number[], from: Sight[]): number[] {
@@ -901,7 +876,7 @@ export class Viewer {
       this.#holdBent();
       const { dirty } = this.#view.state;
       if (dirty) this.render();
-      this.#nameUnder(now / 1000);
+      this.#pointing.nameUnder(now / 1000);
       this.#pace?.end(dirty, performance.now() / 1000);
     };
     frame(last);
@@ -914,7 +889,7 @@ export class Viewer {
     const { meta, models, pickers, variant } = this.figure;
     const lite = meta.variants?.lite;
     await pickers[variant]!.prepare();
-    await this.#cellSoon(this.paneUses[0], 0, 0, 0).catch(() => {});
+    await this.#pointing.cellSoon(this.paneUses[0], 0, 0, 0).catch(() => {});
     for (const way of ["opaque", "cutout", "depthOnly", "veil"] as const)
       await this.#view.prepare(model.layersIn(models.full!, (layer) => layer[way]));
     if (lite) await this.#view.prepare(model.sampleLayer(lite.doubleSided));
@@ -1133,33 +1108,6 @@ export class Viewer {
     return this.beside ? [this.figure, this.beside] : [this.figure];
   }
 
-  #cellAt(use: PaneUse, pane: number, clientX: number, clientY: number): number | null {
-    return this.#look(use, pane, clientX, clientY, (picker, at) => picker.cell(...at)) ?? null;
-  }
-
-  async #cellSoon(use: PaneUse, pane: number, clientX: number, clientY: number): Promise<number | null> {
-    return (await this.#look(use, pane, clientX, clientY, (picker, at) => picker.cellSoon(...at))) ?? null;
-  }
-
-  #look<T>(
-    use: PaneUse,
-    pane: number,
-    clientX: number,
-    clientY: number,
-    look: (picker: Picker, at: Parameters<Picker["cell"]>) => T,
-  ): T | undefined {
-    const figure = use.figure === "this" ? this.figure : this.beside;
-    if (!figure) return undefined;
-    const { x, y, width, height } = this.#view.pixel(clientX, clientY, pane);
-    const through = this.mode === "xray" && this.xrayPick;
-    this.#drawOnly(use, true);
-    try {
-      return look(figure.pickers[use.variant]!, [this.#view.state.camera, x, y, width, height, through]);
-    } finally {
-      this.#drawOnly(null);
-    }
-  }
-
   #setLayout(layout: Layout) {
     this.layout = layout;
     this.#view.split(layout !== "one");
@@ -1177,29 +1125,7 @@ export class Viewer {
       free: () => this.#drag === null,
       click: ({ x, y }, twice) => this.click(x, y, twice),
       menu: (at) => this.ask(at),
-      hover: (at) => this.#hover(at),
+      hover: (at) => this.#pointing.hover(at),
     });
-  }
-
-  #hover(at: { x: number; y: number } | null) {
-    this.#over = at && { ...at, since: performance.now() / 1000, asked: null };
-    if (!at) this.pointed = null;
-    else if (this.pointed) this.pointed = { ...this.pointed, ...at };
-  }
-
-  #nameUnder(now: number) {
-    const over = this.#over;
-    if (!over || this.#asking || (over.asked !== null && this.drawn === over.asked)) return;
-    if (now - over.since < (over.asked !== null ? NAME_AGAIN_SECONDS : this.pointed ? 0 : NAME_DELAY_SECONDS)) return;
-    [this.#asking, over.asked, over.since] = [true, this.drawn, now];
-    const pane = this.#view.paneAt(over.x, over.y);
-    const answer = this.#cellSoon(this.paneUses[pane] ?? this.paneUses[0], pane, over.x, over.y);
-    void answer
-      .catch(() => null)
-      .then((cell) => {
-        this.#asking = false;
-        const named = cell === null ? null : this.figure.named(cell);
-        if (this.#over) this.pointed = named && { cell: named.cell, x: this.#over.x, y: this.#over.y };
-      });
   }
 }

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { type FigureParts, type Later, loadFigure } from "./figure.svelte";
+import type { FigureParts, Later } from "./figure.svelte";
+import { loadFigure } from "./loading";
 import { FEMALE, MALE, bone, examples, figureParts, meta, stubBrowser, surfaces, viewer } from "./harness";
 
 stubBrowser();
