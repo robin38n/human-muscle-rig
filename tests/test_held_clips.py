@@ -199,6 +199,29 @@ def test_a_hop_comes_down_with_its_centre_of_mass_where_it_left_whatever_pose_it
     assert np.linalg.norm((feet[1] - feet[0])[[0, 2]]) < 0.02
 
 
+LET_GO_AND_TAKEN_ON_ONE_FRAME = """
+clips:
+  shuffle:
+    keys:
+      - [0.0, hop_stand]
+      - [0.34, hop_low, {let_go: [heel, ball]}]
+      - [0.35, hop_low]
+      - [1.0, hop_stand]
+"""
+
+
+def test_a_clip_that_lets_go_and_lands_within_one_frame_stays_on_its_feet_to_the_end(m, tmp_path):
+    sk = m.skeleton
+    own = tmp_path / "shuffle.yaml"
+    own.write_text(LET_GO_AND_TAKEN_ON_ONE_FRAME)
+    motion = motion_of(m, DATA / "hop.yaml", own)
+    _, rotations, lift = motion.sample("shuffle")
+    q, root = placing.place_clip(m, motion, "shuffle", rotations, lift)
+    heel = motion.anchors["heel_r"]
+    heights = [heel.at(sk, m.layers, pose.world_matrices(sk, *frame))[1] for frame in zip(q, root)]
+    assert len(heights) == 31 and np.ptp(heights) < 1e-6
+
+
 def test_the_keys_of_a_clip_stand_where_the_clip_stands_when_it_rests_at_them_and_nowhere_in_the_air(m):
     sk, motion, flying = m.skeleton, motion_of(m), 0
     for name in ("side_bend", "handstand_push_up", "jumping_jack"):

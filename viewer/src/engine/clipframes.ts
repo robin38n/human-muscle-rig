@@ -166,10 +166,8 @@ function* heldFrames(
       let flies = false;
       for (const begin of begins.get(f) ?? []) {
         const { hold } = begin;
-        if (!hold.length) {
-          flies = true;
-          continue;
-        }
+        flies = !hold.length;
+        if (flies) continue;
         now = begin.reach;
         const first = !started;
         started = true;

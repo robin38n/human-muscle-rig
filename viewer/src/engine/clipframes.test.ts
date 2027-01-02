@@ -41,4 +41,15 @@ describe("the frames of a clip whose keys lie half way between two of them", () 
     expect(heights).toHaveLength(FRAMES);
     expect([9, 10, 21, 22].map((f) => heights[f])).toEqual([0, 0.1, 0.1, 0.2]);
   });
+
+  it("go on to the end where one key lets go of everything and the next lands on the same frame", () => {
+    const holds = [
+      { time: 0, hold: level(0) },
+      { time: 0.34, hold: {} },
+      { time: 0.35, hold: level(0.1) },
+    ];
+    const heights = [...clipFrames(standing(), clip({ holds }))].map(({ root }) => root[1]);
+    expect(heights).toHaveLength(FRAMES);
+    expect([9, 10, 22].map((f) => heights[f])).toEqual([0, 0.1, 0.1]);
+  });
 });
