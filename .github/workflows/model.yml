@@ -54,7 +54,7 @@ jobs:
       - name: Check out the code (checkout 7.0.1)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Compile the RealityKit check, which draws only on a Mac with a graphics card
-        if: matrix.body == 'male'
+        if: strategy.job-index == 0
         run: tools/rkcheck/build.sh
       - name: Install Node (setup-node 7.2.0)
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -99,6 +99,9 @@ jobs:
       - name: Run the tests
         if: ${{ !cancelled() && matrix.body == 'male' }}
         run: uv run --no-sync python -m pipeline test 2>&1 | tee tests.log
+      - name: Run the tests of the viewer, most of which need the model
+        if: ${{ !cancelled() && matrix.body == 'male' }}
+        run: pnpm test 2>&1 | tee viewer.log
       - name: Run the tests of the female body
         if: ${{ !cancelled() && matrix.body == 'female' }}
         run: uv run --no-sync pytest -q -k "female or test_shape or test_carry" 2>&1 | tee tests.log
