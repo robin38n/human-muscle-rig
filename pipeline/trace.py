@@ -219,8 +219,8 @@ def _hand_on(made, of_file):
             made.parent.mkdir(parents=True, exist_ok=True)
             tmp.write_text(json.dumps(_known[made]), encoding="utf-8")
             os.replace(tmp, made)
-            versions = sorted(made.parent.glob(f"{of_file}-{'?' * 16}.json"), key=os.path.getmtime)
-            for old in versions[:-VERSIONS]:
+            others = set(made.parent.glob(f"{of_file}-{'?' * 16}.json")) - {made}
+            for old in sorted(others, key=os.path.getmtime)[: max(len(others) - VERSIONS + 1, 0)]:
                 old.unlink(missing_ok=True)
         finally:
             tmp.unlink(missing_ok=True)
