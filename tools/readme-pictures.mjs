@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { BODIES, filesOf, PUBLIC_MOVES } from "./body.mjs";
 import { drawn, openViewer, root } from "./viewer-session.mjs";
 
@@ -83,8 +84,9 @@ const RENDER = 1800;
 const RENDER_METRES = 3.6;
 const CENTRE = [0, 1.0, 0];
 
-const outArg = process.argv.indexOf("--out");
-const out = resolve(root, outArg > 0 ? process.argv[outArg + 1] : "docs/img");
+const { values } = parseArgs({ options: { out: { type: "string", default: "docs/img" } } });
+const out = resolve(root, values.out);
+mkdirSync(out, { recursive: true });
 process.env.VIEWER_LIBRARY = PUBLIC_MOVES;
 
 const shown = filesOf(BODIES[0]);

@@ -116,6 +116,10 @@ def _run_subtasks(tasks, log, *, max_workers=4, prepare=None):
     return all(passed for passed, _ in results)
 
 
+def _draws_the_viewer():
+    return "card" if platform.system() == "Darwin" and os.environ.get("PIPELINE_GPU") != "0" else "processor"
+
+
 def _web():
     node = node_version()
     meta_path = DIST / f"{NAME}.json"
@@ -141,6 +145,7 @@ def _web():
             ["node", "tools/viewer-shots.mjs", "--out", shots_out],
             (
                 node,
+                _draws_the_viewer(),
                 *viewer(),
                 *tools("viewer-shots", "viewer-session", "viewer-assets", "serve", "library"),
                 *_existing(

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, delimiter, dirname, extname, join, relative, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { BODIES, body, filesOf, motionOf, root } from "./body.mjs";
 import { BAKED, SKELETON, bodyOf, isMotion } from "./library.mjs";
 
@@ -219,6 +219,6 @@ export function syncAssets({ publish = false } = {}) {
   if (count) console.log(`synced ${count} motion file${count > 1 ? "s" : ""} to viewer/public/library/`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
   syncAssets({ publish: process.argv.includes("--publish") });
 }

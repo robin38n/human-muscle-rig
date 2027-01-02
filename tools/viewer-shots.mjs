@@ -3,15 +3,20 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import os from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { build, dist, name } from "./body.mjs";
 import { pruneShots, syncAssets } from "./viewer-assets.mjs";
-import { bundleKey, openBrowser, picture, root } from "./viewer-session.mjs";
+import { CHROMIUM_ARGS, bundleKey, openBrowser, picture, root } from "./viewer-session.mjs";
 
-const outArg = process.argv.indexOf("--out");
-const onlyArg = process.argv.indexOf("--only");
-const only = onlyArg > 0 ? process.argv[onlyArg + 1] : null;
-const fresh = process.argv.includes("--fresh") || Boolean(process.env.PIPELINE_FRESH);
-const outDir = resolve(root, outArg > 0 ? process.argv[outArg + 1] : `${build}/renders/web`);
+const { values } = parseArgs({
+  options: {
+    out: { type: "string", default: `${build}/renders/web` },
+    only: { type: "string", default: "" },
+    fresh: { type: "boolean", default: Boolean(process.env.PIPELINE_FRESH) },
+  },
+});
+const { only, fresh } = values;
+const outDir = resolve(root, values.out);
 const fixture = JSON.parse(readFileSync(join(root, build, "verify/shots.json"), "utf8"));
 const metaPath = join(root, dist, `${name}.json`);
 const meta = JSON.parse(readFileSync(metaPath, "utf8"));
@@ -70,9 +75,11 @@ function shotKey(shot) {
         metaHash,
         glbHash: sha256(join(root, dist, meta.files.glb)),
         meshoptHash: sha256(join(root, dist, meta.files.glbMeshopt)),
+        faceHash: meta.face ? sha256(join(root, dist, meta.face.files.glbMeshopt)) : "",
         setupHash: setupPath ? sha256(setupPath) : "",
         viewerHash,
         scriptHash,
+        drawnBy: CHROMIUM_ARGS,
       }),
     )
     .digest("hex");
@@ -81,7 +88,7 @@ function shotKey(shot) {
 mkdirSync(outDir, { recursive: true });
 const planned = [];
 for (const shot of fixture.shots) {
-  if (only && !shot.name.startsWith(only)) continue;
+  if (!shot.name.startsWith(only)) continue;
   const file = join(outDir, `${shot.name}.png`);
   const stamp = join(outDir, `${shot.name}.key`);
   const key = shotKey(shot);

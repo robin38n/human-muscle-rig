@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import * as bodies from "./body.mjs";
 import { startServer } from "./serve.mjs";
@@ -72,21 +72,26 @@ export function ensureBuilt() {
 }
 
 const SAME_ICON_EDGES_EVERY_RUN = "--disable-partial-raster";
-const CHROMIUM_ARGS =
+export const CHROMIUM_ARGS =
   process.platform === "darwin" && process.env.PIPELINE_GPU !== "0"
     ? ["--use-angle=metal", "--ignore-gpu-blocklist", SAME_ICON_EDGES_EVERY_RUN]
     : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
 
 export async function openBrowser({
   viewport = { width: 1280, height: 800 },
+  scale = 1,
   touch = false,
   motion = false,
   query = "",
   body = bodies.body,
+  launch = { args: CHROMIUM_ARGS },
 } = {}) {
   if (!process.env.VIEWER_BUILT) ensureBuilt();
   const { server, port } = await startServer(0, join(root, "viewer", "dist"));
-  const browser = await chromium.launch({ args: CHROMIUM_ARGS });
+  const browser = await chromium.launch(launch).catch((problem) => {
+    server.close();
+    throw problem;
+  });
   const asked = new URLSearchParams(query);
   asked.set("body", body);
   const url = `http://localhost:${port}/?${asked}`;
@@ -94,7 +99,7 @@ export async function openBrowser({
   async function newPage() {
     const page = await browser.newPage({
       viewport,
-      deviceScaleFactor: 1,
+      deviceScaleFactor: scale,
       isMobile: touch,
       hasTouch: touch,
       reducedMotion: motion ? "no-preference" : "reduce",
@@ -137,12 +142,16 @@ export async function knobAt(page, side) {
 }
 
 export async function openViewer(options = {}) {
-  const session = await openBrowser(options);
-  const page = await session.newPage();
-  return { page, errors: session.errors, close: session.close };
+  const { newPage, errors, close } = await openBrowser(options);
+  try {
+    return { page: await newPage(), errors, close };
+  } catch (problem) {
+    await close();
+    throw problem;
+  }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const rebuilt = ensureBuilt();
   console.log(rebuilt ? "viewer built" : "viewer bundle unchanged (assets synced)");
 }
