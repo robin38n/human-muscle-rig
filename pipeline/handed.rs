@@ -98,12 +98,16 @@ impl<T> Clone for Shared<'_, T> {
 impl<T> Copy for Shared<'_, T> {}
 
 impl<'a, T> Shared<'a, T> {
-    pub unsafe fn part_of_this_thread_alone(self, from: usize, many: usize) -> &'a mut [T] {
+    pub fn address(self, from: usize, many: usize) -> *mut T {
         assert!(from <= self.many && many <= self.many - from);
-        unsafe { slice::from_raw_parts_mut(self.at.add(from), many) }
+        unsafe { self.at.add(from) }
     }
 
-    pub unsafe fn while_nobody_writes(self) -> &'a [T] {
-        unsafe { slice::from_raw_parts(self.at, self.many) }
+    pub unsafe fn part_of_this_thread_alone(self, from: usize, many: usize) -> &'a mut [T] {
+        unsafe { slice::from_raw_parts_mut(self.address(from, many), many) }
+    }
+
+    pub unsafe fn part_nobody_writes(self, from: usize, many: usize) -> &'a [T] {
+        unsafe { slice::from_raw_parts(self.address(from, many), many) }
     }
 }

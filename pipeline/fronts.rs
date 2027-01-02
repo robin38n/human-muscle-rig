@@ -801,7 +801,7 @@ pub extern "C" fn factorize(
     begin: usize,
     end: usize,
 ) -> i64 {
-    let key = unsafe { lower.part_of_this_thread_alone(0, 0).as_ptr() as usize };
+    let key = lower.address(0, 0) as usize;
     let growth = Growth { tree, values: &values, lower, key };
     let mut updates = vec![None; order.len()];
     let failed = (begin..end).find_map(|i| growth.one(order[i], i >= split, &mut updates).err());
@@ -857,6 +857,10 @@ impl<'a> Solver<'a> {
 
     fn own(&self, from: usize, many: usize) -> &'a mut [f64] {
         unsafe { self.x.part_of_this_thread_alone(from, many) }
+    }
+
+    fn above(&self, from: usize, many: usize) -> &'a [f64] {
+        unsafe { self.x.part_nobody_writes(from, many) }
     }
 
     fn branches(&self, group: usize, groups: usize) -> impl Iterator<Item = &[usize]> {
@@ -986,29 +990,17 @@ impl<'a> Solver<'a> {
         let held = &mut w.held[..n2 * m];
         for k in 0..m {
             for (i, &node) in later.iter().enumerate() {
-                held[k * n2 + 3 * i..][..3].copy_from_slice(self.own(k * self.span + 3 * node, 3))
+                held[k * n2 + 3 * i..][..3].copy_from_slice(self.above(k * self.span + 3 * node, 3))
             }
         }
         let (cols, count, ld, pitch) = (dim(n1), dim(m), dim(tall), dim(self.span));
-        let y = self.own(start, (m - 1) * self.span + n1);
+        let y = self.x.address(start, (m - 1) * self.span + n1);
         if m == 1 && !large {
             unsafe {
                 if n2 > 0 {
-                    (tree.dgemv)(
-                        &b'T',
-                        &dim(n2),
-                        &cols,
-                        &-1.0,
-                        p[n1..].as_ptr(),
-                        &ld,
-                        held.as_ptr(),
-                        &1,
-                        &1.0,
-                        y.as_mut_ptr(),
-                        &1,
-                    )
+                    (tree.dgemv)(&b'T', &dim(n2), &cols, &-1.0, p[n1..].as_ptr(), &ld, held.as_ptr(), &1, &1.0, y, &1)
                 }
-                (tree.dtrsv)(&b'L', &b'T', &b'N', &cols, p.as_ptr(), &ld, y.as_mut_ptr(), &1)
+                (tree.dtrsv)(&b'L', &b'T', &b'N', &cols, p.as_ptr(), &ld, y, &1)
             }
             return;
         }
@@ -1029,15 +1021,13 @@ impl<'a> Solver<'a> {
                         held.as_ptr(),
                         &dim(n2),
                         &1.0,
-                        y[a..].as_mut_ptr(),
+                        y.add(a),
                         &pitch,
                     )
                 }
             }
         }
-        unsafe {
-            (tree.dtrsm)(&b'L', &b'L', &b'T', &b'N', &cols, &count, &1.0, p.as_ptr(), &ld, y.as_mut_ptr(), &pitch)
-        }
+        unsafe { (tree.dtrsm)(&b'L', &b'L', &b'T', &b'N', &cols, &count, &1.0, p.as_ptr(), &ld, y, &pitch) }
     }
 }
 

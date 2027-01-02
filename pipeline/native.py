@@ -23,24 +23,28 @@ KINDS = {
     "u32": np.uint32, "u16": np.uint16, "u8": np.uint8, "bool": np.bool_, "AtomicBool": np.bool_,
 }  # fmt: skip
 NONE = np.iinfo(np.int64).max
+ALIGNED_FOR_ALL_AND_NOT_NULL = 64
 
 
 class Handed(ctypes.Structure):
     _fields_ = [("at", ctypes.c_void_p), ("many", ctypes.c_int64)]
 
 
-def handed(array, row=()):
+def handed(array, row=(), written=False):
     fits = array.shape[array.ndim - len(row) :] == row
     if not (fits and array.flags.c_contiguous and array.flags.aligned):
         raise TypeError(f"{array.dtype} {array.shape} is not made of rows {row} in one piece")
-    return Handed(array.ctypes.data, array.size // math.prod(row))
+    if written and not array.flags.writeable:
+        raise TypeError(f"{array.dtype} {array.shape} is only to be read")
+    at = array.ctypes.data if array.size else ALIGNED_FOR_ALL_AND_NOT_NULL
+    return Handed(at, array.size // math.prod(row))
 
 
-def _array(kind, row):
+def _array(kind, row, written):
     def from_param(array):
         if array.dtype != kind:
             raise TypeError(f"{array.dtype} is not {np.dtype(kind)}")
-        return handed(array, row)
+        return handed(array, row, written)
 
     return SimpleNamespace(from_param=from_param)
 
@@ -55,8 +59,9 @@ def _row(kind):
 
 
 def _rows(rust):
-    if array := re.fullmatch(r"(?:Given|Filled|Shared)<(?:'a, )?\[*(\w+)([^>]*)>", rust):
-        return KINDS[array[1]], tuple(map(int, re.findall(r"\d+", array[2])))[::-1]
+    if array := re.fullmatch(r"(Given|Filled|Shared)<(?:'a, )?\[*(\w+)([^>]*)>", rust):
+        written = array[1] != "Given" or array[2].startswith("Atomic")
+        return KINDS[array[2]], tuple(map(int, re.findall(r"\d+", array[3])))[::-1], written
 
 
 def _numbers(rust):
@@ -133,7 +138,7 @@ def struct(name, kind, home=HERE, **given):
     for field, written in fields.items():
         if rows := _rows(written):
             out.arrays[field] = np.ascontiguousarray(given[field], rows[0]).reshape(-1, *rows[1])
-            setattr(out, field, handed(out.arrays[field], rows[1]))
+            setattr(out, field, handed(out.arrays[field], *rows[1:]))
         elif written.startswith("&") and isinstance(given[field], ctypes.Structure):
             out.borrowed[field] = given[field]
             setattr(out, field, ctypes.addressof(given[field]))

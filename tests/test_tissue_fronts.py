@@ -248,6 +248,15 @@ def test_the_factor_and_its_answers_are_the_same_to_the_last_digit_however_many_
     assert all(np.array_equal(a, b) for other in found[1:] for a, b in zip(found[0], other))
 
 
+def test_several_sides_are_solved_beside_each_other_as_each_of_them_alone(monkeypatch):
+    matrix = _system((14, 11, 9))[2]
+    monkeypatch.setenv("PIPELINE_JOBS", "4")
+    matrix.factorize()
+    asked = np.random.default_rng(11).normal(size=(3, matrix.many))
+    alone = np.concatenate([matrix._substituted(one[None].copy(), 0) for one in asked])
+    assert np.allclose(matrix._substituted(asked.copy(), 0), alone, rtol=0, atol=1e-11 * np.abs(alone).max())
+
+
 def test_a_front_whose_children_all_end_in_it_is_worked_out_by_all_threads_as_by_one(monkeypatch):
     inner, middle, root = np.split(np.arange(510), [150, 210])
     sets = [np.concatenate([inner, middle])[None], np.concatenate([middle, root])[None]]
